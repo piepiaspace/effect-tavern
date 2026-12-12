@@ -9,6 +9,8 @@ import {
   count,
   defaultView,
   digest,
+  directed,
+  directRole,
   drafted,
   firstSentence,
   above,
@@ -582,4 +584,28 @@ test("runCodeDetail and stepOps project run_code script, host bridge calls, cons
     events: ["E1"],
   })
   assert.deepEqual(digest(recRow, facts).pills, [{ text: "心情" }])
+})
+
+test("direct calls separate pre-turn and post-turn roles, skip 1/2 ordinals across roles, and parse beats/motifs", () => {
+  const rs = rows([call("direct"), call("narrate"), call("record"), call("direct")], { end: "end" })
+  assert.equal(directRole(rs, 0), "pre-turn")
+  assert.equal(directRole(rs, 3), "post-turn")
+  assert.deepEqual(ordinals(rs), [undefined, undefined, undefined, undefined])
+
+  const rerun = rows([call("direct"), call("narrate"), call("direct"), call("direct")], { end: "end" })
+  assert.deepEqual(ordinals(rerun), [undefined, undefined, 1, 2])
+
+  const post = row({
+    phase: "direct",
+    out: { beats: ["礼拜堂内只剩理与新牧师。", "等待决定。"], motifs: ["白纱", "烛光"] },
+  })
+  assert.deepEqual(directed(post), {
+    beats: ["礼拜堂内只剩理与新牧师。", "等待决定。"],
+    motifs: ["白纱", "烛光"],
+  })
+  assert.deepEqual(digest(post, facts), {
+    pills: [{ word: "motifs", n: 2 }],
+    line: "礼拜堂内只剩理与新牧师。",
+  })
+  assert.deepEqual(directed(row({ phase: "direct", out: {} })), {})
 })

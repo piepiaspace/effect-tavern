@@ -55,6 +55,7 @@ import {
   Package,
   Play,
   Prev,
+  Read,
   Record as RecordIcon,
   Reword,
   Status,
@@ -71,6 +72,7 @@ import {
   committedValue,
   defaultView,
   digest,
+  directed,
   flat,
   labelOf,
   landing,
@@ -91,6 +93,7 @@ import {
   totals,
   unfolded,
   type Call,
+  type Directed,
   type Facts,
   type Line,
   type Op,
@@ -173,7 +176,9 @@ const Pills = (props: { pills: readonly Pill[] }) => {
               ? t("inspector.failed")
               : p.word === "sentences"
                 ? t("inspector.sentences", { n: p.n ?? 0 })
-                : ""
+                : p.word === "motifs"
+                  ? t("inspector.motifsCount", { n: p.n ?? 0 })
+                  : ""
   return (
     <For each={props.pills} keyed={false}>
       {(p) => (
@@ -206,7 +211,7 @@ const glyphOf = (line: Line, facts: Facts): Glyph => {
     case "untold":
       return EyeOff
     case "notebook":
-      return List
+      return Read
     case "record":
       return RecordIcon
     case "step": {
@@ -299,6 +304,13 @@ const Name = (props: { line: Line; facts: Facts }) => (
           >
             {labelOf(props.facts, of().row.call.product!)}
           </Show>
+          <Show when={of().role}>
+            {(role) => (
+              <span class="tag font-normal">
+                {t(role() === "pre-turn" ? "inspector.directPre" : "inspector.directPost")}
+              </span>
+            )}
+          </Show>
           <Show when={of().ord}>{(n) => <span class="text-ink-3 font-normal">{n()}</span>}</Show>
           <Show when={of().row.call.wrap}>
             <WrapMark />
@@ -364,49 +376,52 @@ const Summary = (props: { line: Line; facts: Facts; shown: Shown }) => {
   )
 }
 
-const Lines = (props: { lines: readonly Line[]; shown: Shown }) => (
-  <For each={props.lines} keyed={(l) => l.id}>
-    {(line) => {
-      const facts = createMemo(() => factsFor(line(), props.shown.facts))
-      const hits = createMemo(() => allHits(line(), props.shown.q))
-      const cost = createMemo(() => spent(line()))
-      return (
-        <TreeItem value={line().id}>
-          <TreeItemLabel
-            class={{
-              "ln flex items-center gap-2 px-2 rounded-base cursor-pointer select-none": true,
-              step: line().of.kind === "step",
-              bad: trouble(line()).bad,
-            }}
-          >
-            <Icon of={glyphOf(line(), facts())} />
-            <span class="nm truncate inline-flex items-center gap-1">
-              <Name line={line()} facts={facts()} />
-            </span>
+const Lines = (props: { lines: readonly Line[]; shown: Shown }) => {
+  const firstMeta = createMemo(() => props.lines.find((l) => l.of.kind === "untold" || l.of.kind === "notebook")?.id)
+  return (
+    <For each={props.lines} keyed={(l) => l.id}>
+      {(line) => {
+        const facts = createMemo(() => factsFor(line(), props.shown.facts))
+        const hits = createMemo(() => allHits(line(), props.shown.q))
+        const cost = createMemo(() => spent(line()))
+        return (
+          <TreeItem value={line().id} class={line().id === firstMeta() ? "mt-2" : undefined}>
+            <TreeItemLabel
+              class={{
+                "ln flex items-center gap-2 px-2 rounded-base cursor-pointer select-none": true,
+                step: line().of.kind === "step",
+                bad: trouble(line()).bad,
+              }}
+            >
+              <Icon of={glyphOf(line(), facts())} />
+              <span class="nm truncate inline-flex items-center gap-1">
+                <Name line={line()} facts={facts()} />
+              </span>
+              <Show when={line().kids}>
+                <TreeItemIndicator class="tw shrink-0 grid place-items-center h-full -mx-2 text-ink-3">
+                  <Next aria-hidden="true" />
+                </TreeItemIndicator>
+              </Show>
+              <Show when={hits()}>{(h) => <span class={HITS}>{h()}</span>}</Show>
+              <Summary line={line()} facts={facts()} shown={props.shown} />
+              <span class="cost shrink-0 grid grid-cols-[3rem_3.25rem] text-ink-3 font-mono text-caption text-end">
+                <span>{cost().ms === undefined ? "" : secs(cost().ms!)}</span>
+                <span>{cost().usage ? `↓${fmt(cost().usage!.output)}` : ""}</span>
+              </span>
+            </TreeItemLabel>
             <Show when={line().kids}>
-              <TreeItemIndicator class="tw shrink-0 grid place-items-center h-full -mx-2 text-ink-3">
-                <Next aria-hidden="true" />
-              </TreeItemIndicator>
+              {(kids) => (
+                <TreeGroup class="kids">
+                  <Lines lines={kids()} shown={props.shown} />
+                </TreeGroup>
+              )}
             </Show>
-            <Show when={hits()}>{(h) => <span class={HITS}>{h()}</span>}</Show>
-            <Summary line={line()} facts={facts()} shown={props.shown} />
-            <span class="cost shrink-0 grid grid-cols-[3rem_3.25rem] text-ink-3 font-mono text-caption text-end">
-              <span>{cost().ms === undefined ? "" : secs(cost().ms!)}</span>
-              <span>{cost().usage ? `↓${fmt(cost().usage!.output)}` : ""}</span>
-            </span>
-          </TreeItemLabel>
-          <Show when={line().kids}>
-            {(kids) => (
-              <TreeGroup class="kids">
-                <Lines lines={kids()} shown={props.shown} />
-              </TreeGroup>
-            )}
-          </Show>
-        </TreeItem>
-      )
-    }}
-  </For>
-)
+          </TreeItem>
+        )
+      }}
+    </For>
+  )
+}
 
 // ───────── The detail ─────────
 
@@ -492,6 +507,37 @@ const Fault = (props: { call: Call }) => (
   <Show when={props.call.fault}>{(f) => <p class="m-0 text-danger wrap-anywhere">{failureText(f())}</p>}</Show>
 )
 
+const DirectResult = (props: { of: Directed; q: string }) => (
+  <Show
+    when={props.of.nextDirection || props.of.beats?.length || props.of.offscreen?.length || props.of.motifs?.length}
+    fallback={<p class="dim">{t("readings.none")}</p>}
+  >
+    <For each={NOTEBOOK_FIELDS}>
+      {(field) => (
+        <Show when={props.of[field]}>
+          {(v) => (
+            <Part icon={List} title={t(`notebook.${field}`)}>
+              <p class={PTEXT}>
+                <Marked
+                  text={typeof v() === "string" ? (v() as string) : (v() as readonly string[]).join("\n")}
+                  q={props.q}
+                />
+              </p>
+            </Part>
+          )}
+        </Show>
+      )}
+    </For>
+    <Show when={props.of.motifs?.length}>
+      <Part icon={Reword} title={t("inspector.motifs")}>
+        <div class="flex flex-wrap gap-1">
+          <For each={props.of.motifs}>{(m) => <span class="tag">{m}</span>}</For>
+        </div>
+      </Part>
+    </Show>
+  </Show>
+)
+
 /** What one call answered. */
 const Answer = (props: { row: Row; facts: Facts; q: string }) => {
   const c = () => props.row.call
@@ -508,6 +554,7 @@ const Answer = (props: { row: Row; facts: Facts; q: string }) => {
       </Show>
       <Switch>
         <Match when={recorded(props.row)}>{(r) => <Draft of={r()} facts={props.facts} />}</Match>
+        <Match when={directed(props.row)}>{(d) => <DirectResult of={d()} q={props.q} />}</Match>
         <Match when={nativeTrace(c().out)}>
           {(trace) => (
             <>
@@ -906,21 +953,7 @@ const Detail = (props: {
               </For>
             </Match>
             <Match when={is(of(), "notebook")}>
-              <Show when={hasNotebook(props.node.notebook)} fallback={<p class="dim">{t("readings.none")}</p>}>
-                <For each={NOTEBOOK_FIELDS}>
-                  {(field) => (
-                    <Show when={props.node.notebook?.[field]}>
-                      {(value) => (
-                        <Part icon={List} title={t(`notebook.${field}`)}>
-                          <p class={PTEXT}>
-                            {typeof value() === "string" ? value() : (value() as readonly string[]).join("\n")}
-                          </p>
-                        </Part>
-                      )}
-                    </Show>
-                  )}
-                </For>
-              </Show>
+              <DirectResult of={props.node.notebook ?? {}} q={props.q} />
             </Match>
             <Match when={is(of(), "record")?.landed}>
               <For each={is(of(), "record")?.rows.filter((r) => r.status === "failed") ?? []} keyed={false}>

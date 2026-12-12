@@ -10,6 +10,8 @@ import type { Asked, Event, Phase } from "@effect-tavern/runtime/src/session.ts"
 import type { JsonPatchOp } from "@effect-tavern/runtime/src/state.ts"
 import { tokensToPointer } from "@effect-tavern/runtime/src/state.ts"
 import type { Line as DecisionLine } from "@effect-tavern/runtime/src/decision.ts"
+import { directed, directRole, type Directed, type DirectRole } from "./inspect-direct.ts"
+export { directed, directRole, type Directed, type DirectRole }
 
 export type Call = Extract<Event, { kind: "call" }>
 export type Message = Call["msgs"][number]
@@ -45,7 +47,7 @@ export type Subject =
   | { kind: "untold" }
   | { kind: "notebook" }
   | { kind: "record"; rows: Row[]; landed: boolean } // landed: its detail is what the node keeps
-  | { kind: "call"; row: Row; ord?: number }
+  | { kind: "call"; row: Row; ord?: number; role?: DirectRole }
   | { kind: "step"; row: Row; step: StageStep }
 export interface Line {
   id: string // stable as calls are filed: their place in the trace
@@ -59,12 +61,14 @@ export const chain = (rs: readonly Row[], has: { landed: boolean; untold: boolea
     const i = rs.indexOf(row)
     const id = `call:${i}`
     const steps = nativeTrace(row.call.out)?.steps.filter((s) => s.calls.length || reasoning(s) || said(s)) ?? []
+    const role = directRole(rs, i)
     return {
       id,
       of: {
         kind: "call",
         row,
         ...(ords[i] !== undefined && { ord: ords[i] }),
+        ...(role !== undefined && { role }),
       },
       ...(steps.length && {
         kids: steps.map((step): Line => ({ id: `${id}:${step.index}`, of: { kind: "step", row, step } })),
@@ -376,11 +380,16 @@ export const recordedDeltas = (rec: Recorded | undefined, f: Pick<Facts, "label"
 /** The ordinal after a stage's name, only when that stage ran more than once in the node; a stage's pre-check
  *  (`via: "decision"`) counts apart from its LLM call, with separate counts for each phase. */
 export const ordinals = (rs: readonly Row[]): (number | undefined)[] => {
-  const key = (r: Row) =>
-    r.call.product ? `${r.phase}:product:${r.call.product}` : r.call.via ? `${r.phase}:${r.call.via}` : r.phase
-  return rs.map((r) => {
-    const same = rs.filter((x) => key(x) === key(r))
-    return same.length > 1 ? same.indexOf(r) + 1 : undefined
+  const key = (r: Row, i: number) => {
+    if (r.call.product) return `${r.phase}:product:${r.call.product}`
+    if (r.call.via) return `${r.phase}:${r.call.via}`
+    const role = directRole(rs, i)
+    return role ? `${r.phase}:${role}` : r.phase
+  }
+  const keys = rs.map(key)
+  return keys.map((k, i) => {
+    const same = keys.reduce<number[]>((acc, x, j) => (x === k ? (acc.push(j), acc) : acc), [])
+    return same.length > 1 ? same.indexOf(i) + 1 : undefined
   })
 }
 /** Whether the cache slot exists: any call of the turn read or wrote the cache. */
@@ -391,7 +400,7 @@ export const firstSentence = (text: string): string =>
   /^[^\n]*?(?:[。！？!?][”’"'」』）)]*|(?=\n)|$)/.exec(text.trim())![0].trim()
 
 /** An interface word a pill carries; the drawing turns it into the locale's word. */
-export type Word = "precheck" | "escalate" | "stopped" | "exhausted" | "failed" | "sentences"
+export type Word = "precheck" | "escalate" | "stopped" | "exhausted" | "failed" | "sentences" | "motifs"
 export type Tone = "ok" | "bad" | "warn" | "soft"
 /** A pill: the card's own text, or an interface word (`n` for its count). */
 export interface Pill {
@@ -551,8 +560,15 @@ export const digest = (r: Row, f: Facts): Digest => {
       const names = deliveredTitles(cvObj, f)
       return { pills: [...(bad ? [bad] : []), ...names.map((text) => ({ text }))], ...(dir && { line: dir }) }
     }
-    case "direct":
-      return { pills: bad ? [bad] : [], ...(dir && { line: dir }) }
+    case "direct": {
+      const d = directed(r)
+      const summary = d?.nextDirection ?? d?.beats?.[0] ?? d?.offscreen?.[0]
+      const pills: Pill[] = [
+        ...(bad ? [bad] : []),
+        ...(d?.motifs?.length ? [{ word: "motifs" as const, n: d.motifs.length }] : []),
+      ]
+      return { pills, ...(summary && { line: firstSentence(summary) }) }
+    }
     case "narrate": {
       return {
         pills: r.status === "stopped" ? [{ word: "stopped", tone: "warn" }] : [],

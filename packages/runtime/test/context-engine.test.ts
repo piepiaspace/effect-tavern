@@ -1,6 +1,7 @@
 import assert from "node:assert/strict"
 import { fake, type BoundDecision, type FakeCall, type FakeReply } from "@effect-tavern/provider"
 import { Effect, Stream } from "effect"
+import { planPreTurnDirect } from "../src/context-engine/pre-turn.ts"
 import { test } from "vite-plus/test"
 import type { Card } from "../src/card.ts"
 import { contextLookup, resourcesAt } from "../src/context.ts"
@@ -719,4 +720,25 @@ test("sandbox host.lore exposes unheld sections, planDeliveries catches >8 cap w
     ["card:e1", "card:e1#sec"],
   )
   assert.equal(t2.direction, "Merged turn 2 dir")
+})
+
+test("planPreTurnDirect mechanically skips empty director turns without playbook, notebook, rules, or fresh context", () => {
+  const base = {
+    hasDirector: true,
+    playbook: undefined,
+    notebook: undefined,
+    hasRules: false,
+    first: true,
+    freshContext: false,
+    needLookup: false,
+  }
+  assert.equal(planPreTurnDirect({ ...base, hasDirector: false, playbook: "Arc" }), "skip")
+  assert.equal(planPreTurnDirect(base), "skip")
+  assert.equal(planPreTurnDirect({ ...base, first: false }), "skip")
+  assert.equal(planPreTurnDirect({ ...base, needLookup: true }), "run")
+  assert.equal(planPreTurnDirect({ ...base, playbook: "Guide." }), "run")
+  assert.equal(planPreTurnDirect({ ...base, playbook: "Guide.", first: false }), "probe")
+  assert.equal(planPreTurnDirect({ ...base, notebook: { beats: ["b1"] }, first: false }), "probe")
+  assert.equal(planPreTurnDirect({ ...base, hasRules: true }), "run")
+  assert.equal(planPreTurnDirect({ ...base, freshContext: true, first: false }), "run")
 })

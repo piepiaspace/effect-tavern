@@ -70,12 +70,34 @@ export interface PrepareTurnResult {
   readonly stages: { -readonly [K in StageKey]?: StageRecord }
 }
 
+export type PreTurnDirectPlan = "skip" | "probe" | "run"
+
+/** Pure mechanical gate for pre-turn `direct`: skips with 0ms pass-through when there is no playbook,
+ *  inherited notebook, rules, fresh deliveries/offers, or pending lookup to steer. */
+export const planPreTurnDirect = (input: {
+  readonly hasDirector: boolean
+  readonly playbook?: string
+  readonly notebook?: StageNotebook
+  readonly hasRules: boolean
+  readonly first: boolean
+  readonly freshContext: boolean
+  readonly needLookup: boolean
+}): PreTurnDirectPlan => {
+  if (!input.hasDirector) return "skip"
+  if (input.needLookup) return "run"
+  const hasMaterial = Boolean(input.playbook || input.notebook || input.hasRules || input.freshContext)
+  if (!hasMaterial) return "skip"
+  return input.first || input.freshContext ? "run" : "probe"
+}
+
 export const makePrepareTurn = (deps: ContextEngineDeps) => {
   const { card, compiledState, named, rules, calls, evidence, runCodeModeEffect } = deps
   const hasSandbox = Boolean(runCodeModeEffect)
   const directorSpec = card.director
   const playbook =
-    typeof directorSpec === "object" && directorSpec.playbook !== undefined ? named(directorSpec.playbook) : undefined
+    typeof directorSpec === "object" && directorSpec.playbook !== undefined
+      ? named(directorSpec.playbook).trim() || undefined
+      : undefined
   const hasDirector = Boolean(directorSpec)
 
   const checkDeviation = (emit: Emit, parent: Turn, notebook: StageNotebook | undefined, input: Input) => {
@@ -196,18 +218,23 @@ export const makePrepareTurn = (deps: ContextEngineDeps) => {
       const preGate = runGate(looked)
 
       let needDirect = false
-      if (hasDirector) {
-        const freshContext = selectedCount > 0 || lookup.delivered.length > 0 || preGate.offered.length > 0
-        // Only probe deviation when trying to take the 0ms pass-through; if lookup already enters Phase 3,
-        // merge direct into that single LLM call so we save a decision round-trip and stay fresh after deliveries.
-        if (first || freshContext || needLookup) {
-          needDirect = true
-        } else if (parent) {
-          const probe = yield* untilStop(signal, Effect.result(checkDeviation(emit, parent, notebook, input)))
-          if (Option.isNone(probe)) return undefined
-          if (probe.value._tag === "Failure") stages.direct = failed(probe.value.failure)
-          else needDirect = Boolean(probe.value.success)
-        }
+      const freshContext = selectedCount > 0 || lookup.delivered.length > 0 || preGate.offered.length > 0
+      const directPlan = planPreTurnDirect({
+        hasDirector,
+        playbook,
+        notebook,
+        hasRules: rules().length > 0,
+        first,
+        freshContext,
+        needLookup,
+      })
+      if (directPlan === "run") {
+        needDirect = true
+      } else if (directPlan === "probe" && parent) {
+        const probe = yield* untilStop(signal, Effect.result(checkDeviation(emit, parent, notebook, input)))
+        if (Option.isNone(probe)) return undefined
+        if (probe.value._tag === "Failure") stages.direct = failed(probe.value.failure)
+        else needDirect = Boolean(probe.value.success)
       }
 
       // ── Phase 2: 0ms zero-call pass-through ──
