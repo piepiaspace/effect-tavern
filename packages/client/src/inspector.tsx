@@ -999,6 +999,7 @@ const Detail = (props: {
                   traces={c().trace}
                   tool={c().tool}
                   wrap={c().wrap}
+                  cache={c().cache ?? (c().wrap ? "off" : undefined)}
                   wireError={c().wireError}
                   deliver={c().deliver}
                   q={props.q}

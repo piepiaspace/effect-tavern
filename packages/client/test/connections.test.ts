@@ -495,7 +495,7 @@ test("Hat prose delivery (`text` omitted, `tool` explicit) and narrate routing c
       anthropic: { url: "", exactPrefix: false },
       gemini: { url: "", exactPrefix: false },
     },
-    ttl: "5m",
+    cache: "5m",
     proxy: "inherit",
     proxyUrl: "",
     headers: [],
@@ -505,7 +505,7 @@ test("Hat prose delivery (`text` omitted, `tool` explicit) and narrate routing c
   const full: Provider = {
     ...p,
     endpoints: { anthropic: { url: "https://a", exactPrefix: true } },
-    cacheTtl: "1h",
+    cache: "1h",
     proxy: "http://proxy:8080",
     headers: { "x-a": "1" },
   }
@@ -516,7 +516,7 @@ test("Hat prose delivery (`text` omitted, `tool` explicit) and narrate routing c
       anthropic: { url: "https://a", exactPrefix: true },
       gemini: { url: "", exactPrefix: false },
     },
-    ttl: "1h",
+    cache: "1h",
     proxy: "custom",
     proxyUrl: "http://proxy:8080",
     headers: [["x-a", "1"]],
@@ -532,7 +532,7 @@ test("Hat prose delivery (`text` omitted, `tool` explicit) and narrate routing c
       anthropic: { url: " https://a/ ", exactPrefix: false },
       gemini: { url: "https://g", exactPrefix: true },
     },
-    ttl: "5m",
+    cache: "5m",
     proxy: "custom",
     proxyUrl: "  ",
     headers: [
@@ -548,6 +548,8 @@ test("Hat prose delivery (`text` omitted, `tool` explicit) and narrate routing c
   })
   assert.equal(applied(full, { ...requestOf(full), proxy: "direct" }).proxy, false)
   assert.equal(applied(full, { ...requestOf(full), proxy: "inherit" }).proxy, undefined)
+  assert.equal(applied(p, { ...requestOf(p), cache: "off" }).cache, "off")
+  assert.equal(requestOf({ ...p, cache: "off" }).cache, "off")
   assert.equal(applied(full, { ...requestOf(full), proxyUrl: " http://q " }).proxy, "http://q")
   assert.equal("headers" in applied(full, { ...requestOf(full), headers: [] }), false)
   // Routing pairs: one menu value and back; why a pair is not on offer

@@ -324,7 +324,7 @@ export const proxyMode = (value?: string | false) =>
 export interface Request {
   defaultFormat: Format
   endpoints: Record<Format, { url: string; exactPrefix: boolean }>
-  ttl: "5m" | "1h"
+  cache: "5m" | "1h" | "off"
   proxy: ReturnType<typeof proxyMode>
   proxyUrl: string
   headers: [string, string][]
@@ -334,7 +334,7 @@ export const requestOf = (p: Provider): Request => ({
   endpoints: Object.fromEntries(
     FORMATS.map((f) => [f, { url: p.endpoints[f]?.url ?? "", exactPrefix: !!p.endpoints[f]?.exactPrefix }]),
   ) as Request["endpoints"],
-  ttl: p.cacheTtl ?? "5m",
+  cache: p.cache ?? "5m",
   proxy: proxyMode(p.proxy),
   proxyUrl: typeof p.proxy === "string" && p.proxy !== "system" ? p.proxy : "",
   headers: Object.entries(p.headers ?? {}),
@@ -343,7 +343,7 @@ export const requestOf = (p: Provider): Request => ({
  *  headers) left out, a custom proxy with no URL inherits the install default, headers with an empty name dropped. */
 export const applied = (p: Provider, r: Request): Provider => {
   const headers = Object.fromEntries(r.headers.filter(([k]) => k.trim()).map(([k, v]) => [k.trim(), v]))
-  const { cacheTtl: _t, proxy: _p, headers: _h, ...rest } = p
+  const { cache: _c, proxy: _p, headers: _h, ...rest } = p
   return {
     ...rest,
     defaultFormat: r.defaultFormat,
@@ -353,7 +353,7 @@ export const applied = (p: Provider, r: Request): Provider => {
         { url: r.endpoints[f].url.trim(), ...(r.endpoints[f].exactPrefix && { exactPrefix: true }) },
       ]),
     ),
-    ...(r.ttl === "1h" && { cacheTtl: "1h" as const }),
+    ...(r.cache !== "5m" && { cache: r.cache }),
     ...(r.proxy === "system" && { proxy: "system" }),
     ...(r.proxy === "direct" && { proxy: false as const }),
     ...(r.proxy === "custom" && r.proxyUrl.trim() && { proxy: r.proxyUrl.trim() }),

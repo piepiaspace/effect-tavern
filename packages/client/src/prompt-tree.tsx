@@ -830,6 +830,7 @@ export const PromptTreePage = () => {
                   traces={r().traces}
                   tool={r().connection.tool}
                   wrap={r().wrap}
+                  cache={r().connection.cache}
                   wireError={r().wireError}
                   deliver={r().connection.deliver}
                   selectedKey={selectedKey()}

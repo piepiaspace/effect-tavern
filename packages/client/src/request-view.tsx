@@ -224,6 +224,7 @@ export interface RequestViewProps {
   /** The hat's wrap (#220): the wrapped messages' traces and their sections in `tool.description`; `messages` and
    *  `traces` are then the outer shell, after the tool in the order the model meets them. */
   wrap?: Pick<WrapTrace, "traces" | "sections" | "context">
+  cache?: "5m" | "1h" | "off"
   wireError?: WireErrorInfo
   deliver?: "text" | "tool"
   q?: string
@@ -590,11 +591,12 @@ export const RequestView = (props: RequestViewProps) => {
           </section>
         )}
       </Show>
-      {/* where a breakpoint would be marked: under the wrap there is none, the prefix cache is off */}
-      <Show when={props.wrap}>
-        <div class="rv-bp off" title={t("promptTree.cacheOffWhy")}>
+      <Show when={props.cache === "off" || props.wrap}>
+        <div class="rv-bp off" title={t(props.wrap ? "promptTree.cacheOffWhy" : "promptTree.cacheOffConnection")}>
           <span>{t("promptTree.cacheOff")}</span>
         </div>
+      </Show>
+      <Show when={props.wrap}>
         <div class="px-2 text-ink-2 text-caption font-semibold select-none">{t("promptTree.outerMessages")}</div>
       </Show>
 

@@ -591,7 +591,7 @@ const DecisionDetail = (props: { onBack: () => void; onVault: () => void }) => {
       p?.enabled,
       p?.secret,
       p?.headers,
-      p?.cacheTtl,
+      p?.cache,
       p?.proxy ?? globalProxy(),
     ])
   })
@@ -1225,16 +1225,17 @@ const RequestDrawer = (props: { id: string; ready: () => Promise<void>; onClose:
               {/* no auth menu here: how a key is sent is the key's (the vault's), not the endpoint's */}
               <div class="grid grid-cols-2 gap-3">
                 <div class="field-group">
-                  <span class="label">{t("providers.cacheTtl")}</span>
+                  <span class="label">{t("providers.cache")}</span>
                   <Menu
                     small
-                    label={t("providers.cacheTtl")}
-                    value={d().ttl}
+                    label={t("providers.cache")}
+                    value={d().cache}
                     options={[
                       { value: "5m", label: t("providers.fiveMinutes") },
                       { value: "1h", label: t("providers.oneHour") },
+                      { value: "off", label: t("providers.cacheOff") },
                     ]}
-                    onPick={(ttl) => edit((x) => ({ ...x, ttl }))}
+                    onPick={(cache) => edit((x) => ({ ...x, cache }))}
                   />
                 </div>
                 <ProxyField
