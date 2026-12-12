@@ -4,7 +4,7 @@ import { activeLore } from "./card.ts"
 // Shared `narrate` request preparation and design-time Prompt Tree preview (facets: hat, card, story).
 // Both `session.ts` (real play) and `previewNarrate` assemble the narrate document through `prepareNarrate`,
 // guaranteeing identical head (<standing_context>, <fiction>), hat, history, turn and tail output.
-import { signedOnly, wire, type CacheTtl, type Message } from "@effect-tavern/provider/src/call.ts"
+import { signedOnly, wire, type CacheMode, type Message } from "@effect-tavern/provider/src/call.ts"
 import type { Format } from "@effect-tavern/provider/src/url.ts"
 import { shownGreeting, type Card } from "./card.ts"
 import { holds, lookup, type Cond, type State as Paths } from "./cond.ts"
@@ -68,7 +68,7 @@ export interface PreviewConnectionMeta {
    *  the wrapped messages, and the prefix cache is off. */
   wrap?: true
   reasoningBack: boolean
-  ttl?: CacheTtl
+  cache?: CacheMode
   contextTokens?: number
   foldThreshold?: number
   providerId?: string
@@ -261,7 +261,7 @@ export interface PrepareNarrateInput {
   card: Card
   resolvedTrace: ResolvedTrace
   hat?: Hat
-  wire: { format?: Format; prefill?: boolean; reasoningBack?: boolean; ttl?: CacheTtl }
+  wire: { format?: Format; prefill?: boolean; reasoningBack?: boolean; cache?: CacheMode }
   state: Paths
   history: readonly Msg[]
   summarized: boolean
@@ -283,6 +283,8 @@ export interface PrepareNarrateResult {
   /** request.ts `DetailedRequest`: the delivery tool under tool delivery, the wrapped context under wrap. */
   tool?: DeliveryToolTrace
   wrap?: WrapTrace & { messages: Message[] }
+  /** `"off"` when prefix caching is disabled for this request (connection `cache: "off"` or hat wrap). */
+  cache?: "off"
 }
 
 export const evaluateCondition = (
@@ -713,7 +715,7 @@ export const prepareNarrate = (o: PrepareNarrateInput): PrepareNarrateResult => 
   }
   const detailed = requestDetailed(common, ask, {
     reasoningBack: w.reasoningBack,
-    ttl: w.ttl,
+    cache: w.cache,
     ...(prepHat && { hat: prepHat.hat, hatSources: prepHat.sources }),
   })
 
@@ -738,9 +740,9 @@ export const prepareNarrate = (o: PrepareNarrateInput): PrepareNarrateResult => 
     if (toolPrefill) wireError = prefillError(toolPrefillMessage)
   } else {
     try {
-      wiredMessages = wire(w.format, detailed.messages, toolPrefill ? false : w.prefill)
+      wiredMessages = wire(w.format, detailed.messages, toolPrefill ? false : w.prefill, detailed.cache)
     } catch (err) {
-      wiredMessages = wire(w.format, detailed.messages, true)
+      wiredMessages = wire(w.format, detailed.messages, true, detailed.cache)
       wireError = prefillError(toolPrefill ? toolPrefillMessage : err instanceof Error ? err.message : String(err))
     }
     // wire() leaves out a message anthropic would get empty (signedOnly): it has no wired role, the rest keep their order
@@ -769,6 +771,7 @@ export const prepareNarrate = (o: PrepareNarrateInput): PrepareNarrateResult => 
     ...(wireError && { wireError }),
     ...(detailed.tool && { tool: detailed.tool }),
     ...(detailed.wrap && { wrap: detailed.wrap }),
+    ...(detailed.cache && { cache: detailed.cache }),
   }
 }
 
@@ -1040,7 +1043,7 @@ export const previewNarrate = (opts: PreviewNarrateInput): PreviewNarrateResult 
       format: connection.format,
       prefill: connection.prefill,
       reasoningBack: connection.reasoningBack,
-      ttl: connection.ttl,
+      cache: connection.cache,
     },
     state: s1Context,
     history: story ? here.history() : narratorHistory(basePath),
@@ -1061,6 +1064,7 @@ export const previewNarrate = (opts: PreviewNarrateInput): PreviewNarrateResult 
     ...(effectiveDeliver === "tool" && { toolChoice: hat?.toolChoice ?? "auto" }),
     ...(prepped.tool && { tool: prepped.tool }),
     ...(prepped.wrap && { wrap: true }),
+    ...(prepped.cache && { cache: prepped.cache }),
   }
 
   if (effectiveDeliver === "tool" && connection.tools === false) {

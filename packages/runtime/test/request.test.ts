@@ -331,7 +331,7 @@ test("cache breakpoints, head TTL, and reasoningBack", () => {
   assert.deepEqual(marks(summarized), [1, 2, 4])
   assert.equal(text(summarized[2]), "<story_summary>\nSummary: N1\n</story_summary>")
 
-  const wired = request(c({ text: "x" }), asks.narrate, { ttl: "1h", reasoningBack: true })
+  const wired = request(c({ text: "x" }), asks.narrate, { cache: "1h", reasoningBack: true })
   assert.deepEqual([cc(wired[1]).ttl, cc(wired[3]).ttl], ["1h", undefined])
   assert.deepEqual(wired[3].content, reply.parts)
   assert.equal(line.narrate[3].content, "PROSE#1")
@@ -341,8 +341,8 @@ test("hats and player tail: slot ordering, stage isolation, blank omission, and 
   // Empty hat and empty tail leave every stage identical.
   for (const s of stages) {
     assert.deepEqual(
-      request({ ...c(drawn), tail: [] }, asks[s], { hat: { id: HatId.make("bare"), name: "bare" }, ttl: "1h" }),
-      request(c(drawn), asks[s], { ttl: "1h" }),
+      request({ ...c(drawn), tail: [] }, asks[s], { hat: { id: HatId.make("bare"), name: "bare" }, cache: "1h" }),
+      request(c(drawn), asks[s], { cache: "1h" }),
       s,
     )
   }
@@ -440,7 +440,7 @@ test("hats and player tail: slot ordering, stage isolation, blank omission, and 
 
   const detailed = requestDetailed({ ...c(drawn), tail: [{ role: "system", text: "PLAYER-TAIL" }] }, asks.narrate, {
     hat: shellHat,
-    ttl: "1h",
+    cache: "1h",
   })
 
   assert.deepEqual(
@@ -533,7 +533,7 @@ test("hats and player tail: slot ordering, stage isolation, blank omission, and 
 
   // review.head compiles tool handshakes + reasoning inside the cached prefix on review stages.
   for (const s of ["polish", "record"] as const) {
-    const rev = request(c(drawn), asks[s], { hat: shellHat, ttl: "5m" })
+    const rev = request(c(drawn), asks[s], { hat: shellHat, cache: "5m" })
     assert.deepEqual(
       rev.slice(2, 5).map((m) => m.role),
       ["assistant", "tool", "assistant"],
@@ -568,7 +568,7 @@ test("requestDetailed trace spans, turn placement, and XML attribute escaping", 
       history: [{ role: "system", text: "Summary: N1" }, ...history],
       summarized: true,
     },
-    { hat, ttl: "1h" },
+    { hat, cache: "1h" },
   )
 
   // Breakpoints in traces match message cacheControl marks.
@@ -702,7 +702,7 @@ test("delivery tool and wrap mode: resolution, partitioning, offsets, reasoning 
       tool: { name: "actual_content", description: "Story follows. {{context}} End." },
       narrate: { lead: [{ role: "system", text: "SHELL" }] },
     }),
-    ttl: "1h",
+    cache: "1h",
   })
   assert.deepEqual(
     leadOnly.messages.map((m) => m.role),
@@ -749,7 +749,8 @@ test("delivery tool and wrap mode: resolution, partitioning, offsets, reasoning 
     },
   })
   const full = { ...c(drawn), tail: [{ role: "system" as const, text: "PLAYER-TAIL" }] }
-  const wrapped = requestDetailed(full, asks.narrate, { hat: hatLT, ttl: "1h", reasoningBack: true })
+  const wrapped = requestDetailed(full, asks.narrate, { hat: hatLT, cache: "1h", reasoningBack: true })
+  assert.equal(wrapped.cache, "off")
   assert.deepEqual(wrapped.messages.map(text), ["SYS", "U1", "A1", "U2"])
   const unwrapped = requestDetailed(full, asks.narrate, { hat: { ...hatLT, wrap: undefined }, reasoningBack: true })
   const inner = unwrapped.traces.filter((t) => t.subzone !== "hat-lead" && t.subzone !== "hat-tail")

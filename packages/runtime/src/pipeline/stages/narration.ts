@@ -35,19 +35,24 @@ const narrativeDelivery = (hat: Hat | undefined, req: Pick<DetailedRequest, "too
     : undefined
 const deliveryMeta = (
   delivery: ReturnType<typeof narrativeDelivery>,
-  req: Pick<DetailedRequest, "wrap">,
-): DeliveryMeta | undefined =>
-  delivery && {
-    deliver: "tool",
-    ...(delivery.deliverTool && { tool: delivery.deliverTool }),
-    ...(req.wrap && {
-      wrap: {
-        traces: stripTraceRawText(req.wrap.traces),
-        sections: req.wrap.sections,
-        context: req.wrap.context,
-      },
+  req: Pick<DetailedRequest, "wrap" | "cache">,
+): DeliveryMeta | undefined => {
+  if (!delivery && !req.cache) return undefined
+  return {
+    ...(delivery && {
+      deliver: "tool" as const,
+      ...(delivery.deliverTool && { tool: delivery.deliverTool }),
+      ...(req.wrap && {
+        wrap: {
+          traces: stripTraceRawText(req.wrap.traces),
+          sections: req.wrap.sections,
+          context: req.wrap.context,
+        },
+      }),
     }),
+    ...(req.cache && { cache: req.cache }),
   }
+}
 
 const checkDeliver = (delivery: ReturnType<typeof narrativeDelivery>, M: Model, msgs: readonly Message[]) => {
   if (!delivery) return undefined
@@ -223,7 +228,7 @@ export const narrationFor = (
           const segment = (
             msgs: Message[],
             delivery: ReturnType<typeof narrativeDelivery>,
-            req: Pick<DetailedRequest, "wrap">,
+            req: Pick<DetailedRequest, "wrap" | "cache">,
             meta: { trace?: readonly MessageTrace[]; wireError?: WireErrorInfo },
             priorParts: readonly { type: "text" | "reasoning"; text: string }[] = [],
           ) =>
@@ -251,7 +256,11 @@ export const narrationFor = (
               const streaming = Effect.gen(function* () {
                 const invalid = checkDeliver(delivery, M, msgs)
                 if (invalid) return yield* Effect.fail(invalid)
-                const { parts, reply } = yield* streamed(M, msgs, { ...opts, ...delivery })
+                const { parts, reply } = yield* streamed(M, msgs, {
+                  ...opts,
+                  ...delivery,
+                  ...(req.cache && { cache: req.cache }),
+                })
                 yield* Stream.runForEach(parts, (part) => {
                   if (part.type === "text-delta") text += part.text
                   if (part.type === "finish") finished = true
@@ -313,7 +322,7 @@ export const narrationFor = (
               format: M.format,
               prefill: M.prefill,
               reasoningBack: M.reasoningBack,
-              ttl: M.ttl,
+              cache: M.cache,
             },
             state: pre,
             history: boundary ? [] : here.history(),

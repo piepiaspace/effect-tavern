@@ -34,7 +34,7 @@
 // Spans: each slot, entry and line of wording is pushed where it lands, so a span slices back to its source's text;
 // tags and comments are written raw.
 import type { CardId } from "./ids.ts"
-import { breakpoint, type CacheTtl, type Message } from "@effect-tavern/provider/src/call.ts"
+import { breakpoint, type CacheMode, type CacheTtl, type Message } from "@effect-tavern/provider/src/call.ts"
 import {
   NARRATIVE_PARAM_DESCRIPTION,
   NARRATIVE_TOOL,
@@ -97,10 +97,10 @@ const POLISH =
 /** A harness constant's source: built in, by its id. */
 const builtIn = (id: string): SourceRef => ({ kind: "harness", builtIn: true, path: `harness.${id}`, label: id })
 
-/** The connection's say: whether past reasoning parts go back, and the head's cache lifetime. */
+/** The connection's say: whether past reasoning parts go back, and the cache policy. */
 export interface Wire {
   reasoningBack?: boolean
-  ttl?: CacheTtl
+  cache?: CacheMode
   hat?: Hat
   hatSources?: {
     lead?: readonly (HatSource | undefined)[]
@@ -309,6 +309,8 @@ export interface DetailedRequest {
   tool?: DeliveryToolTrace
   /** narrate under a hat's wrap: the wrapped messages as they would have been sent, with their traces and sections. */
   wrap?: WrapTrace & { messages: Message[] }
+  /** `"off"` when prefix caching is disabled for this request (either the connection's `cache: "off"` or hat wrap). */
+  cache?: "off"
 }
 
 const writer = () => {
@@ -710,6 +712,8 @@ const wrapNarrate = (
 export const requestDetailed = (c: Common, a: Ask, w: Wire = {}): DetailedRequest => {
   const omitted: OmittedItem[] = []
   const standing = c.frame
+  const ttl: CacheTtl | undefined = w.cache === "1h" ? "1h" : w.cache === "5m" ? "5m" : undefined
+  const connCacheOff = w.cache === "off"
   const offstage = (review: boolean): Message[] => {
     const messages: Message[] = [sys(STAGE_ROLE)]
     if (standing.length) messages.push(sys(standingBlock(standing, c, NOTE.reference).text()))
@@ -718,7 +722,7 @@ export const requestDetailed = (c: Common, a: Ask, w: Wire = {}): DetailedReques
       messages.push(...hat.flatMap((item) => item.messages.map((x) => x.msg)))
     }
     const last = messages.length - 1
-    messages[last] = breakpoint(messages[last], w.ttl)
+    messages[last] = breakpoint(messages[last], ttl)
     return messages
   }
   switch (a.stage) {
@@ -814,6 +818,7 @@ export const requestDetailed = (c: Common, a: Ask, w: Wire = {}): DetailedReques
       const messages: Message[] = []
       const traces: MessageTrace[] = []
       const wraps = hatWraps(w.hat)
+      const cacheOff = connCacheOff || wraps
       const tool = w.hat?.deliver === "tool" ? deliveryTool(w.hat, wraps, omitted) : undefined
       const pushMsg = (
         zoneName: MessageZone,
@@ -934,18 +939,18 @@ export const requestDetailed = (c: Common, a: Ask, w: Wire = {}): DetailedReques
         for (const hm of item.messages) pushHeadHat("hat-head", hm)
       }
       head.forEach((d, i) => {
-        const isLast = i === head.length - 1 && !wraps
-        const msg = isLast ? breakpoint(d.msg, w.ttl) : d.msg
+        const isLast = i === head.length - 1
+        const msg = isLast ? breakpoint(d.msg, ttl) : d.msg
         pushMsg("head", d.subzone, msg, d.spans, {
           source: d.source,
           ...(d.wholeMessage && { wholeMessage: true }),
-          ...(isLast && { breakpoint: { zone: "head", ...(w.ttl && { ttl: w.ttl }) } }),
+          ...(isLast && !cacheOff && { breakpoint: { zone: "head", ...(ttl && { ttl }) } }),
         })
       })
 
       // 2. History: the fold, when there is one, inside `<story_summary>`, its span on its own text
       a.history.forEach((m, i, all) => {
-        const bp = !wraps && (i === all.length - 1 || (i === 0 && a.summarized))
+        const bp = i === all.length - 1 || (i === 0 && a.summarized)
         const isSummary = i === 0 && a.summarized
         const src: SourceRef = m.source ?? {
           kind: "story",
@@ -961,7 +966,7 @@ export const requestDetailed = (c: Common, a: Ask, w: Wire = {}): DetailedReques
           const msg = sys(sw.text())
           pushMsg("history", "summary", bp ? breakpoint(msg) : msg, sw.spans, {
             source: src,
-            ...(bp && { breakpoint: { zone: "summary" } }),
+            ...(bp && !cacheOff && { breakpoint: { zone: "summary" } }),
           })
           return
         }
@@ -974,7 +979,7 @@ export const requestDetailed = (c: Common, a: Ask, w: Wire = {}): DetailedReques
         pushMsg("history", "history", msg, spans, {
           source: src,
           ...(isParts && { wholeMessage: true }),
-          ...(bp && { breakpoint: { zone: "history" } }),
+          ...(bp && !cacheOff && { breakpoint: { zone: "history" } }),
         })
       })
 
@@ -1054,9 +1059,16 @@ export const requestDetailed = (c: Common, a: Ask, w: Wire = {}): DetailedReques
       for (const item of compileHatSlot(w.hat?.narrate?.tail, w.hatSources?.tail, w, "narrate", "tail", omitted)) {
         for (const hm of item.messages) pushHatMsg("tail", "hat-tail", hm)
       }
-      if (!tool) return { messages, traces, omitted }
-      if (!wraps) return { messages, traces, omitted, tool: finalTool(tool, tool.template) }
-      return wrapNarrate(messages, traces, omitted, tool)
+      if (!tool) return { messages, traces, omitted, ...(cacheOff && { cache: "off" as const }) }
+      if (!wraps)
+        return {
+          messages,
+          traces,
+          omitted,
+          tool: finalTool(tool, tool.template),
+          ...(cacheOff && { cache: "off" as const }),
+        }
+      return { ...wrapNarrate(messages, traces, omitted, tool), cache: "off" as const }
     }
     case "polish": {
       // deduplicated `<guide>` strategies and optional `<writing_tail>` after the shared head cache breakpoint, `<draft>` with `<target>` marks below

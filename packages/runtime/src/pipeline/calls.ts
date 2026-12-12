@@ -84,6 +84,7 @@ export const failedCall = (
     ...(meta?.deliver && { deliver: meta.deliver }),
     ...(meta?.tool && { tool: meta.tool }),
     ...(meta?.wrap && { wrap: meta.wrap }),
+    ...(meta?.cache && { cache: meta.cache }),
     fault: readFault(e),
   } satisfies Event
 }
@@ -91,7 +92,7 @@ export const failedCall = (
 /** What a record call reports of what it asked. */
 type AskMeta = Pick<Extract<Event, { kind: "call" }>, "product" | "asks" | "mode">
 /** What a narrate call under tool delivery reports beside its messages: the tool as sent, and the wrap when it wrapped. */
-export type DeliveryMeta = Partial<Pick<Extract<Event, { kind: "call" }>, "deliver" | "tool" | "wrap">>
+export type DeliveryMeta = Partial<Pick<Extract<Event, { kind: "call" }>, "deliver" | "tool" | "wrap" | "cache">>
 export interface ModelServices {
   model: (phase: Phase, onExchange?: OnExchange) => Model
   decision?: ((onExchange?: OnExchange) => BoundDecision | undefined) | undefined
@@ -141,7 +142,7 @@ export const callsFor = (A: Assembly, { model: modelFor, decision: decisionFor, 
       a,
       {
         reasoningBack: M.reasoningBack,
-        ttl: M.ttl,
+        cache: M.cache,
         ...(prepHat && { hat: prepHat.hat, hatSources: prepHat.sources }),
       },
     )
@@ -164,13 +165,14 @@ export const callsFor = (A: Assembly, { model: modelFor, decision: decisionFor, 
       // effort and the output ceiling are the bound model entry's own: the harness names neither (an unset one sends
       // nothing), since a thinking model's reasoning counts against any ceiling the harness would pick
       const model = nameOf(M.model)
+      const cacheOff = M.cache === "off" ? ({ cache: "off" as const } as const) : undefined
       const r = yield* object(M, schema, msgs, {
         name: phase,
         effort: M.effort,
         maxOutputTokens: M.maxOutputTokens,
       }).pipe(
         Effect.tap((result) => Effect.try({ try: () => validate?.(result.value), catch: modelError })),
-        Effect.tapError((e) => emit({ ...failedCall(phase, msgs, model, t0, e), ...askAbout })),
+        Effect.tapError((e) => emit({ ...failedCall(phase, msgs, model, t0, e, cacheOff), ...askAbout })),
         // cut by a Stop or a skip: the call is still the node's, said cancelled
         Effect.onInterrupt(() =>
           emit({
@@ -183,6 +185,7 @@ export const callsFor = (A: Assembly, { model: modelFor, decision: decisionFor, 
             at: t0,
             ms: Date.now() - t0,
             ...(model && { model }),
+            ...cacheOff,
           }),
         ),
       )
@@ -196,6 +199,7 @@ export const callsFor = (A: Assembly, { model: modelFor, decision: decisionFor, 
         at: t0,
         ms: Date.now() - t0,
         ...(model && { model }),
+        ...cacheOff,
       })
       return r.value
     })
@@ -306,6 +310,7 @@ export const callsFor = (A: Assembly, { model: modelFor, decision: decisionFor, 
             at: started,
             ms: Date.now() - started,
             ...(model && { model }),
+            ...(M.cache === "off" && { cache: "off" as const }),
             ...(fault && { fault }),
           })
         })
