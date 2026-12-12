@@ -13,6 +13,55 @@ import { open } from "../src/data.ts"
 const SETTLEMENT = ["committed-work", "committed-empty", "pending", "failed", "skipped", "absent"] as const
 const PASSAGE = ["absent", "pending", "committed", "skipped", "failed"] as const
 
+test("v25 libraries receive the v26 routing and stage cleanup", () => {
+  const dir = mkdtempSync(join(tmpdir(), "tavern-v25-remnants-"))
+  const file = join(dir, "tavern.db")
+  try {
+    open(file).close()
+    const db = new Database(file)
+    const model = { provider: "p", model: "m" }
+    db.query("insert into routing(id,json) values(1,?)").run(
+      JSON.stringify({
+        default: model,
+        stages: { decide: model, check: model, record: model },
+        stageHats: { check: "old", record: "current" },
+      }),
+    )
+    db.query("insert into story(id,card,head,next,updated) values(1,'old',0,1,1)").run()
+    db.query("insert into node(story,id,parent,json) values(1,0,null,?)").run(
+      JSON.stringify({
+        id: 0,
+        parent: null,
+        sibling: "rewrite",
+        stages: { check: { status: "committed" }, record: { status: "committed" } },
+        theaters: { aside: "legacy output" },
+      }),
+    )
+    db.exec("pragma user_version=25")
+    db.close()
+    open(file).close()
+    const after = new Database(file)
+    try {
+      assert.equal(after.query("pragma user_version").values()[0][0], 26)
+      assert.deepEqual(JSON.parse((after.query("select json from routing").get() as { json: string }).json), {
+        default: model,
+        stages: { record: model },
+        stageHats: { record: "current" },
+      })
+      assert.deepEqual(JSON.parse((after.query("select json from node").get() as { json: string }).json), {
+        id: 0,
+        parent: null,
+        stages: { record: { status: "committed" } },
+        theaters: { aside: "legacy output" },
+      })
+    } finally {
+      after.close()
+    }
+  } finally {
+    rmSync(dir, { recursive: true, force: true })
+  }
+})
+
 const old = (settlement: (typeof SETTLEMENT)[number], passage: (typeof PASSAGE)[number], id: number) => {
   const work = settlement === "committed-work"
   return {
@@ -89,7 +138,7 @@ test("v17 → v18: every old settlement and passage status becomes the node's st
 
     open(file).close()
     const after = new Database(file)
-    assert.equal(after.query("pragma user_version").values()[0][0], 25)
+    assert.equal(after.query("pragma user_version").values()[0][0], 26)
     const rows = after.query("select id, json from node where story = 1 order by id").all() as {
       id: number
       json: string

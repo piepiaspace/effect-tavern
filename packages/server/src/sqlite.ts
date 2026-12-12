@@ -53,7 +53,7 @@ import {
   migrateStarterTags,
 } from "./sqlite-pack-selection.ts"
 import { migrateLocalAssembly, type OldPack, type LegacyProduct } from "./sqlite-writing.ts"
-import { migrateStateTree } from "./sqlite-state-tree.ts"
+import { migrateStateTree, migrateStateTreeRemnants } from "./sqlite-state-tree.ts"
 import {
   checkpointStore,
   migrateCheckpoints,
@@ -76,7 +76,8 @@ export type { StoryHead, ViewRows } from "./sqlite-view.ts"
 export { traced } from "./sqlite-calls.ts"
 import { editPacks, writeLocal, localValue, patchStory, useCardPack, newStory, packSteps } from "./sqlite-pack-edits.ts"
 import { batch, run, rows, type Step } from "./sqlite-batch.ts"
-import { isTurnInput, migrateNodeSearch, searchStories, upsertNodeTextStep } from "./sqlite-search.ts"
+import { migrateNodeSearch, searchStories, upsertNodeTextStep } from "./sqlite-search.ts"
+import { isTurnInput } from "@effect-tavern/runtime/src/journal.ts"
 export { fold } from "./sqlite-search.ts"
 import type { Hat } from "@effect-tavern/runtime/src/fragment.ts"
 import { type Layer, type Local } from "@effect-tavern/runtime/src/layer.ts"
@@ -420,6 +421,7 @@ const steps: readonly (string | ((db: Database) => void))[] = [
   THEME_TABLES_SQL,
   migrateStateTree,
   migrateStripMemoryResources,
+  migrateStateTreeRemnants,
 ]
 const latest = baseline + steps.length
 const upgrade = (db: Database, version: number) => {

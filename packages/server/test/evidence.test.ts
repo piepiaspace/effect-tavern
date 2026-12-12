@@ -6,6 +6,7 @@ import { Database } from "bun:sqlite"
 import { test } from "vite-plus/test"
 import type { Card } from "@effect-tavern/runtime/src/card.ts"
 import { MAX_EVIDENCE_BYTES, utf8Bytes } from "@effect-tavern/runtime/src/context-engine/evidence.ts"
+import { createMemoryEvidencePort } from "@effect-tavern/runtime/src/context-engine/memory-port.ts"
 import { CardId, NodeId } from "@effect-tavern/runtime/src/ids.ts"
 import type { Turn } from "@effect-tavern/runtime/src/journal.ts"
 import * as Log from "@effect-tavern/runtime/src/log.ts"
@@ -210,18 +211,37 @@ test("SQLite v25 migration strips residual memory: resources from node deliverie
     try {
       const snap = upgraded.store<Turn>(storyId).read()!
       assert.equal(snap.nodes.length, 1)
-      assert.deepEqual(
-        snap.nodes[0].deliveries.map((d) => d.resourceId),
-        ["card:keep"],
-      )
+      assert.deepEqual(snap.nodes[0].deliveries, [legacyNode.deliveries[0]])
       assert.deepEqual(snap.nodes[0].input.invoke, ["card:keep"])
     } finally {
       upgraded.close()
     }
     const checkDb = new Database(file)
-    assert.equal(checkDb.query("pragma user_version").values()[0][0], 25)
+    assert.equal(checkDb.query("pragma user_version").values()[0][0], 26)
     checkDb.close()
   } finally {
     rmSync(dir, { recursive: true, force: true })
+  }
+})
+
+test("SQLite and memory evidence share snippet boundaries, turn numbering and safe cursor checks", () => {
+  const data = open(":memory:")
+  try {
+    const cardId = CardId.make("snippet-parity")
+    data.cards.put(stubCard(cardId, "Snippets"), stubFacets, { via: "file" })
+    const turns = [
+      makeTurn(0, null, "", "needle" + "a".repeat(130)),
+      makeTurn(1, 0, "", "b".repeat(200) + "needle"),
+      makeTurn(2, 1, "", "c".repeat(200) + "needle" + "d".repeat(200), ""),
+    ]
+    const story = writeTree(data, cardId, turns, NodeId.make(2))
+    let log = Log.of<Turn>()
+    for (const turn of turns) [log] = Log.add(log, turn)
+    const memory = createMemoryEvidencePort(() => log)
+    const sqlite = data.evidence(story)
+    const query = { anchorNodeId: NodeId.make(2), query: "needle" }
+    assert.deepEqual(sqlite.searchHistory(query), memory.searchHistory(query))
+  } finally {
+    data.close()
   }
 })

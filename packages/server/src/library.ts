@@ -175,7 +175,7 @@ const PreviewRequest = Schema.Union([
     cardId: Schema.optional(CardId),
     candidateCard: Schema.optional(Schema.Unknown),
     greetingIndex: Schema.optional(Schema.NullOr(Schema.Int)),
-    fields: Schema.optional(Schema.Record(Schema.String, Schema.Union([Schema.String, Schema.Number, Schema.Boolean]))),
+    fields: Schema.optional(Schema.Record(Schema.String, Schema.Json)),
     events: Schema.optional(Schema.Array(Schema.String)),
   }),
   Schema.Struct({

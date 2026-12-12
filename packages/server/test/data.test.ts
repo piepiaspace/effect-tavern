@@ -243,7 +243,7 @@ test("A populated pre-checkpoint file with auto_vacuum=NONE", () => {
     const db = new Database(file)
     db.exec("pragma foreign_keys=on")
     assert.equal(db.query("select 1 from blob where hash=?").get(hashUtf8(branchText)), null)
-    assert.equal(db.query("pragma user_version").values()[0][0], 25)
+    assert.equal(db.query("pragma user_version").values()[0][0], 26)
     assert.equal(db.query("select count(*) from checkpoint where kind='local'").values()[0][0], 0)
     assert.equal(db.query("pragma auto_vacuum").values()[0][0], 2)
     assert.equal(
@@ -1248,7 +1248,7 @@ test("Nodes written before Step 2/3 (holding `reply` and `products` without `set
   assert.deepEqual(migrated["deliveries"], [])
   assert.deepEqual(migrated["patches"], [])
   assert.deepEqual(migrated["events"], [])
-  assert.deepEqual(migrated["theaters"], { notes: "N" })
+  assert.deepEqual(migrated["theaters"], {})
   opened.close()
   rmSync(dir, { recursive: true, force: true })
 })
@@ -1737,7 +1737,7 @@ test("v23 -> v24 migration converts cards, packs, anchors, facets, and nodes to 
       data.close()
     }
     const raw = new Database(file, { readonly: true })
-    assert.equal(raw.query("pragma user_version").values()[0][0], 25)
+    assert.equal(raw.query("pragma user_version").values()[0][0], 26)
     raw.close()
   } finally {
     rmSync(dir, { recursive: true, force: true })

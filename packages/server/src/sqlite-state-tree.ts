@@ -163,6 +163,16 @@ where json_type(json, '$.patches') is null
    or ${OLD_NODE_KEYS.map((k) => `json_type(json, '$.${k}') is not null`).join("\n   or ")}`
 
 export function migrateStateTree(db: Database) {
+  // Keep the old role declarations until the corresponding node outputs have been cut.
+  db.exec(`create temp table retired_products as
+    select s.id as story, json_extract(p.value, '$.id') as id from story s join card c on c.id = s.card,
+      json_each(c.json, '$.products') p where coalesce(json_extract(p.value, '$.role'), 'theater') != 'theater'
+    union
+    select s.id, json_extract(product.value, '$.id') from story s
+      left join local l on l.card = s.card
+      join pack p on p.id = coalesce(s.pack, json_extract(l.json, '$.pack'), (select pack from pack_default where id = 1)),
+      json_each(p.json, '$.products') product where coalesce(json_extract(product.value, '$.role'), 'theater') != 'theater';`)
+
   rewrite(db, "pack", "id", packOf)
   rewrite(db, "card", "id", cardOf)
   // the anchors are cut the same way, so a row nobody edited stays clean and a pin still reverts to what it held
@@ -176,7 +186,8 @@ export function migrateStateTree(db: Database) {
     .all()
   for (const a of anchors) {
     const body = JSON.parse(a.body) as Json
-    const obj = checkpointObject(checkpointValue(a.kind, a.kind === "card" ? cardOf(body) : packOf(body)))
+    const migrated = a.kind === "card" ? cardOf(body) : packOf(body)
+    const obj = checkpointObject(checkpointValue(a.kind, migrated))
     for (const step of anchorSteps(a.kind, a.entity_id, obj, !!a.origin_edited, a.updated_at))
       db.query(step.sql).run(...(step.params ?? []))
   }
@@ -191,4 +202,22 @@ export function migrateStateTree(db: Database) {
     }
   // Push node cleanup into a single SQLite JSON statement so MyGo `/__db` stays O(1) round-trips.
   db.exec(MIGRATE_NODES_SQL)
+  db.exec(`update node set json = json_set(json, '$.theaters', json(coalesce((
+    select json_group_object(output.key, case output.type
+      when 'object' then json(output.value) when 'array' then json(output.value)
+      when 'true' then json('true') when 'false' then json('false') else output.value end)
+    from json_each(node.json, '$.theaters') output where output.key not in
+      (select id from retired_products where retired_products.story = node.story)
+  ), '{}'))) where story in (select story from retired_products);
+  drop table retired_products;`)
+}
+
+/** v26 repairs keys missed by the v24 cut for libraries already on v25. */
+export const migrateStateTreeRemnants = (db: Database): void => {
+  db.exec(`
+    update routing set json = json_remove(json, '$.stages.decide', '$.stages.check', '$.stageHats.check');
+    update node set json = json_remove(json, '$.stages.check');
+    update node set json = json_remove(json, '$.sibling') where json_extract(json, '$.sibling') = 'rewrite';
+
+  `)
 }

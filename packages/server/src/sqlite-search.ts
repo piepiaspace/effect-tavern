@@ -1,5 +1,6 @@
 // Extracted node text projection and FTS5 trigram search over story lines.
 import { StoryId } from "@effect-tavern/runtime/src/ids.ts"
+import { isTurnInput } from "@effect-tavern/runtime/src/journal.ts"
 import type { Hit } from "@effect-tavern/runtime/src/library.ts"
 import type { Database } from "bun:sqlite"
 import { run, type Step } from "./sqlite-batch.ts"
@@ -16,17 +17,6 @@ const snippet = (text: string, q: string, before = 30, after = 90): string => {
   const start = Math.max(0, i - before)
   const end = Math.min(text.length, i + q.length + after)
   return `${start > 0 ? "…" : ""}${text.slice(start, end)}${end < text.length ? "…" : ""}`
-}
-
-/** Shared turn-counting predicate for both `story.turns` and `node_text.is_turn` so they never drift. */
-export const isTurnInput = (input: unknown): boolean => {
-  if (!input || typeof input !== "object") return false
-  const i = input as { text?: unknown; note?: unknown; invoke?: unknown }
-  return (
-    (typeof i.text === "string" && i.text !== "") ||
-    (i.note !== undefined && i.note !== null) ||
-    (Array.isArray(i.invoke) && i.invoke.length > 0)
-  )
 }
 
 /** Extract searchable plain text and turn flag from an in-memory node (matching the v21 backfill SQL). */

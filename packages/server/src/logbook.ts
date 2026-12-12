@@ -329,7 +329,8 @@ export const openLogbook = (
         const requests = new Map<number, { url: string; requestBody?: string }>()
         const failedAttempts: FailedAttempt[] = []
         const sent: Partial<Record<Phase, number>> = {}
-        const exchange = ({ phase, model, attempt, exchange: x }: Extract<Event, { kind: "exchange" }>) => {
+        const decisionRequests: Partial<Record<Phase, number>> = {}
+        const exchange = ({ phase, model, attempt, exchange: x, via }: Extract<Event, { kind: "exchange" }>) => {
           const p = paint()
           const n = cells(screen)
           const head = (arrow: "→" | "←", facts: string[], status?: string, failed?: boolean) =>
@@ -337,6 +338,7 @@ export const openLogbook = (
           if (x.kind === "request") {
             requests.set(attempt, { url: x.url, ...(x.body !== undefined && { requestBody: x.body }) })
             sent[phase] = (sent[phase] ?? 0) + 1
+            if (via === "decision") decisionRequests[phase] = (decisionRequests[phase] ?? 0) + 1
             if (level === "full") {
               // narrate's one tool is its delivery tool: its description is what the model reads (all of it under wrap)
               const body = x.body === undefined ? [] : content(x.body, n, p, phase === "narrate")
@@ -424,6 +426,7 @@ export const openLogbook = (
             ...(at !== undefined && { node: at }),
             calls,
             requests: sent,
+            decisionRequests,
             ...(failed && {
               ...((failedAt ?? run.phase) && { phase: failedAt ?? run.phase }),
               fault: factsOf(exit.cause),

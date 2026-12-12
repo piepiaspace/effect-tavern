@@ -45,6 +45,7 @@ export interface Entry {
   calls: readonly Call[]
   /** The requests each stage sent (its exchanges): a tool stage's steps are one call each. */
   requests?: Partial<Record<Phase, number>>
+  decisionRequests?: Partial<Record<Phase, number>>
   /** A failed action: the stage it failed in, and what failed. */
   phase?: Phase
   fault?: Facts
@@ -140,11 +141,15 @@ const PIPELINE: readonly Phase[] = ["lookup", "direct", "narrate", "polish", "re
 /** The stages that ran, in pipeline order, by phase id: `narrate record`, `record ×2` when a stage made more than one
  *  call. A call is a request sent (each step of a tool stage is one, each `#n` of the call heads); where no request was
  *  observed, a stage's own call. A pre-check on the decision model is its pill's, not a stage's call. */
-const ran = (calls: readonly Call[], requests: Partial<Record<Phase, number>> = {}): string[] =>
+const ran = (
+  calls: readonly Call[],
+  requests: Partial<Record<Phase, number>> = {},
+  decisionRequests: Partial<Record<Phase, number>> = {},
+): string[] =>
   PIPELINE.flatMap((phase) => {
     const of = calls.filter((c) => c.phase === phase)
     const decided = of.filter((c) => c.via === "decision").length
-    const n = Math.max(of.length - decided, (requests[phase] ?? 0) - decided)
+    const n = Math.max(of.length - decided, (requests[phase] ?? 0) - Math.max(decided, decisionRequests[phase] ?? 0))
     return n > 0 ? [n > 1 ? `${phase} ×${n}` : phase] : []
   })
 
@@ -189,7 +194,7 @@ export const finished = (e: Entry, cells: number, p: Paint): string[] => {
   const name = fitName(e, Math.max(room, 1), p) ?? clip(named(p.lang, e.title, e.story, e.action), Math.max(room, 1))
   const marked = mark === "-" ? mark : tint(p, mark === "✗" ? 31 : 32, mark)
   // a failed stage that is the last one listed takes its pill in place: `─ narrate 失败`, not `─ narrate · narrate 失败`
-  const stages = ran(e.calls, e.requests)
+  const stages = ran(e.calls, e.requests, e.decisionRequests)
   const states = pills(e, p.lang)
   const last = stages.at(-1)
   if (e.end === "failed" && e.phase && last && (last === e.phase || last.startsWith(`${e.phase} ×`))) {

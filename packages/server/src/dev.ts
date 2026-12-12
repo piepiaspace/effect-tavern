@@ -56,7 +56,6 @@ const answer = (o: FakeCall) => {
       // canned rows for the starter pack's products (runtime starter-pack.ts); any other product decodes to nothing here
       const canned: Record<string, unknown> = {
         inner: "对方垂眼看着桌面，心里在想你究竟是从哪里听来这件事的。",
-        notes: `第${n}幕：两人隔着一张桌子说话，各自试探对方的来意。`,
         options: [
           "我把带来的东西放在桌上：「我是来还这个的。」",
           "「既然不愿多说，那就换个问法。」我往前走了一步。",

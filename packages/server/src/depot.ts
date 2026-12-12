@@ -23,7 +23,7 @@ import {
   type DepotRow,
   type DepotView,
 } from "@effect-tavern/runtime/src/library.ts"
-import { parseCard } from "@effect-tavern/runtime/support/author.ts"
+import { parseCard } from "@effect-tavern/runtime/support/yaml.ts"
 import { Schema } from "effect"
 import { isAbsolute, join, relative, resolve, sep } from "node:path"
 import type { Data } from "./data.ts"

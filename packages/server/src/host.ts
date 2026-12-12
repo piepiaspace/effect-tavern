@@ -37,7 +37,7 @@ export const standalone = (
   },
   logbook = openLogbook({ level: "quiet" }),
 ) => {
-  const model = scripted ? fake((call) => defaultAnswer(readStage(call), { notes: "", options: [] })) : undefined
+  const model = scripted ? fake((call) => defaultAnswer(readStage(call), { options: [] })) : undefined
   return tavern({
     data,
     scripted,

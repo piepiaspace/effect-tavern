@@ -70,7 +70,7 @@ const Version = GlobalFlag.Action({
   run: (_, { version }) => Console.log(`tavern ${version}`),
 })
 // effect/cli's --wizard, --completions and --log-level are left out: the built-ins are help and version only.
-/** What a compile can change that a scenario plays: the state tree, its logic and the ending. */
+/** Card mechanics compared after compile when deciding whether to replay its scenario. */
 const mechanics = (c: Card) => JSON.stringify([c.state, c.logic, c.over])
 const builtIns = CliConfig.layer({ builtIns: [GlobalFlag.Help, Version] })
 
@@ -251,7 +251,7 @@ const tree = (world: World) => {
       }),
   ).pipe(
     Command.withDescription(
-      "Compile rules and bindings from selected card prose and intent; leaves new prose slots empty",
+      "Compile state, ending, theater wiring and bindings from selected card prose and intent; leaves theater text empty",
     ),
   )
   const sort = Command.make(

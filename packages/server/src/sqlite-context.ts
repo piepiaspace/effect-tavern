@@ -14,8 +14,7 @@ import {
 } from "@effect-tavern/runtime/src/context-engine/evidence.ts"
 import { NodeId, StoryId } from "@effect-tavern/runtime/src/ids.ts"
 import type { Database } from "bun:sqlite"
-import { run, type Step } from "./sqlite-batch.ts"
-import { ftsRecallPhrase, upsertNodeTextStep } from "./sqlite-search.ts"
+import { ftsRecallPhrase } from "./sqlite-search.ts"
 
 const MATCH_EXPR = "(instr(lower(nt.text), ?1) > 0 or instr(lower(nt.note), ?1) > 0 or instr(lower(nt.prose), ?1) > 0)"
 
@@ -29,15 +28,15 @@ const SNIPPET_SELECT = `
   case
     when instr(lower(o.text), ?1) > 0 then
       (case when instr(lower(o.text), ?1) > 41 then '…' else '' end) ||
-      substr(o.text, max(1, instr(lower(o.text), ?1) - 40), length(?1) + 160) ||
+      substr(o.text, max(1, instr(lower(o.text), ?1) - 40), length(?1) + min(40, instr(lower(o.text), ?1) - 1) + 120) ||
       (case when instr(lower(o.text), ?1) + length(?1) + 119 < length(o.text) then '…' else '' end)
     when instr(lower(o.note), ?1) > 0 then
       (case when instr(lower(o.note), ?1) > 41 then '…' else '' end) ||
-      substr(o.note, max(1, instr(lower(o.note), ?1) - 40), length(?1) + 160) ||
+      substr(o.note, max(1, instr(lower(o.note), ?1) - 40), length(?1) + min(40, instr(lower(o.note), ?1) - 1) + 120) ||
       (case when instr(lower(o.note), ?1) + length(?1) + 119 < length(o.note) then '…' else '' end)
     else
       (case when instr(lower(o.prose), ?1) > 41 then '…' else '' end) ||
-      substr(o.prose, max(1, instr(lower(o.prose), ?1) - 40), length(?1) + 160) ||
+      substr(o.prose, max(1, instr(lower(o.prose), ?1) - 40), length(?1) + min(40, instr(lower(o.prose), ?1) - 1) + 120) ||
       (case when instr(lower(o.prose), ?1) + length(?1) + 119 < length(o.prose) then '…' else '' end)
   end as snippet`
 
@@ -236,50 +235,34 @@ where id = ?1`
 /** v25 (#331 Wave 4 / #332 Stage A): strip removed `memory:` resources from persisted node deliveries & invocations,
  *  and resync `node_text.is_turn` + `story.{turns, last_input}` for affected stories in one batch. */
 export const migrateStripMemoryResources = (db: Database): void => {
-  const rows = db
-    .query<{ story: number; id: number; json: string }, []>(
-      `select story, id, json from node where json like '%"memory:%' or json like '%"source":"memory"%'`,
-    )
-    .all()
-  if (!rows.length) return
-  const steps: Step[] = []
-  const invokeChangedStories = new Set<number>()
-  for (const r of rows) {
-    const node = JSON.parse(r.json) as Record<string, unknown>
-    let changed = false
-    let invokeChanged = false
-    if (Array.isArray(node["deliveries"])) {
-      const next = node["deliveries"].filter((d) => {
-        if (!d || typeof d !== "object") return true
-        const rec = d as { source?: unknown; resourceId?: unknown }
-        return rec.source !== "memory" && !(typeof rec.resourceId === "string" && rec.resourceId.startsWith("memory:"))
-      })
-      if (next.length !== node["deliveries"].length) {
-        node["deliveries"] = next
-        changed = true
-      }
-    }
-    const input = node["input"]
-    if (input && typeof input === "object" && Array.isArray((input as { invoke?: unknown }).invoke)) {
-      const invoke = (input as { invoke: unknown[] }).invoke
-      const next = invoke.filter((id) => !(typeof id === "string" && id.startsWith("memory:")))
-      if (next.length !== invoke.length) {
-        ;(input as { invoke?: unknown[] }).invoke = next.length ? next : undefined
-        changed = true
-        invokeChanged = true
-      }
-    }
-    if (changed) {
-      steps.push(run("update node set json = ? where story = ? and id = ?", JSON.stringify(node), r.story, r.id))
-      if (invokeChanged) {
-        steps.push(upsertNodeTextStep(StoryId.make(r.story), r.id, node))
-        invokeChangedStories.add(r.story)
-      }
-    }
-  }
-  for (const story of invokeChangedStories) {
-    steps.push(run(RECOMPUTE_STORY_SUMMARY_SQL, story))
-  }
-  // Caller (`sqlite.ts` `upgrade`) already wraps this step in a single `begin immediate ... commit` transaction.
-  for (const step of steps) db.query(step.sql).run(...(step.params ?? []))
+  db.exec(`
+    create temp table memory_cleanup as select story, id, json from node where
+      exists (select 1 from json_each(node.json, '$.deliveries') d where
+        case when d.type = 'object' then json_extract(d.value, '$.source') = 'memory'
+          or substr(json_extract(d.value, '$.resourceId'), 1, 7) = 'memory:' else 0 end)
+      or exists (select 1 from json_each(node.json, '$.input.invoke') i where i.type = 'text' and substr(i.value, 1, 7) = 'memory:');
+    update node set json = json_set(json, '$.deliveries', json(coalesce((
+      select json_group_array(case when d.type in ('object', 'array') then json(d.value)
+        when d.type = 'true' then json('true') when d.type = 'false' then json('false') else d.value end)
+      from json_each(node.json, '$.deliveries') d where
+        case when d.type = 'object' then coalesce(json_extract(d.value, '$.source'), '') != 'memory'
+          and substr(coalesce(json_extract(d.value, '$.resourceId'), ''), 1, 7) != 'memory:' else 1 end
+    ), '[]'))) where (story, id) in (select story, id from memory_cleanup) and json_type(json, '$.deliveries') = 'array';
+    update node set json = json_set(json, '$.input.invoke', json(coalesce((
+      select json_group_array(case when i.type in ('object', 'array') then json(i.value)
+        when i.type = 'true' then json('true') when i.type = 'false' then json('false') else i.value end)
+      from json_each(node.json, '$.input.invoke') i where i.type != 'text' or substr(i.value, 1, 7) != 'memory:'
+    ), '[]'))) where (story, id) in (select story, id from memory_cleanup) and json_type(json, '$.input.invoke') = 'array';
+    update node set json = json_remove(json, '$.input.invoke')
+      where (story, id) in (select story, id from memory_cleanup) and json_array_length(json, '$.input.invoke') = 0;
+    insert into node_text (story, node, text, note, prose, is_turn)
+      select n.story, n.id, coalesce(json_extract(n.json, '$.input.text'), ''), coalesce(json_extract(n.json, '$.input.note'), ''),
+        coalesce((select group_concat(json_extract(p.value, '$.text'), '') from json_each(n.json, '$.reply') p where json_extract(p.value, '$.type') = 'text'), ''),
+        case when coalesce(json_extract(n.json, '$.input.text'), '') != '' or json_type(n.json, '$.input.note') not in ('null')
+          or coalesce(json_array_length(n.json, '$.input.invoke'), 0) > 0 then 1 else 0 end
+      from node n join memory_cleanup m on m.story = n.story and m.id = n.id where true
+      on conflict (story, node) do update set text = excluded.text, note = excluded.note, prose = excluded.prose, is_turn = excluded.is_turn;
+    ${RECOMPUTE_STORY_SUMMARY_SQL.replace("where s.id = ?1", "where s.id in (select story from memory_cleanup)").replace("where id = ?1", "where id in (select story from memory_cleanup)")};
+    drop table memory_cleanup;
+  `)
 }
