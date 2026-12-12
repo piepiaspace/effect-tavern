@@ -422,6 +422,8 @@ const steps: readonly (string | ((db: Database) => void))[] = [
   migrateStateTree,
   migrateStripMemoryResources,
   migrateStateTreeRemnants,
+  // provider.cacheTtl ("5m" | "1h") -> provider.cache ("5m" | "1h" | "off") (#334)
+  "update provider set json = json_remove(json_set(json, '$.cache', json_extract(json, '$.cacheTtl')), '$.cacheTtl') where json_type(json, '$.cacheTtl') is not null",
 ]
 const latest = baseline + steps.length
 const upgrade = (db: Database, version: number) => {

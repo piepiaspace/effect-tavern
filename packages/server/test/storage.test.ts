@@ -114,7 +114,7 @@ test("a checkpoint request reverts, pins or is refused", () => {
   const tree = L.hold(data.store(story))
   const calls = data.calls(story)
   for (const wrapped of [false, true]) {
-    const req = requestDetailed(common, ask, { hat: { ...hat, wrap: wrapped }, ttl: "1h" })
+    const req = requestDetailed(common, ask, { hat: { ...hat, wrap: wrapped }, cache: "1h" })
     const { messages, traces, tool, wrap } = req
     assert.ok(tool)
     const trace: Call = {

@@ -1130,7 +1130,7 @@ export const library = ({
               tools: caps.tools,
               deliver,
               reasoningBack: caps.reasoningBack,
-              ttl: p.cacheTtl,
+              cache: p.cache,
               contextTokens: m.contextTokens,
               ...(r.foldThreshold !== undefined && { foldThreshold: r.foldThreshold }),
               providerId: p.id,
@@ -1146,7 +1146,7 @@ export const library = ({
               tools: envModel.tools ?? true,
               deliver,
               reasoningBack: envModel.reasoningBack ?? false,
-              ttl: envModel.ttl,
+              cache: envModel.cache,
               routingSource: "env",
             }
           : { prefill: true, tools: true, deliver, reasoningBack: true, routingSource: "none" }

@@ -90,7 +90,7 @@ test("POST /preview card/hat facets, unsaved candidates, routing/connection meta
       enabled: false,
       defaultFormat: "anthropic",
       endpoints: { anthropic: { url: "https://api.anthropic.com" } },
-      cacheTtl: "1h",
+      cache: "1h",
       models: [{ id: ModelId.make("claude-test"), contextTokens: 128000 }],
     })
     lib.routing.write({ stages: { narrate: { provider: "anthropic-nosecret", model: "claude-test" } } })

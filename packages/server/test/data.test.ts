@@ -243,7 +243,7 @@ test("A populated pre-checkpoint file with auto_vacuum=NONE", () => {
     const db = new Database(file)
     db.exec("pragma foreign_keys=on")
     assert.equal(db.query("select 1 from blob where hash=?").get(hashUtf8(branchText)), null)
-    assert.equal(db.query("pragma user_version").values()[0][0], 26)
+    assert.equal(db.query("pragma user_version").values()[0][0], 27)
     assert.equal(db.query("select count(*) from checkpoint where kind='local'").values()[0][0], 0)
     assert.equal(db.query("pragma auto_vacuum").values()[0][0], 2)
     assert.equal(
@@ -1737,8 +1737,58 @@ test("v23 -> v24 migration converts cards, packs, anchors, facets, and nodes to 
       data.close()
     }
     const raw = new Database(file, { readonly: true })
-    assert.equal(raw.query("pragma user_version").values()[0][0], 26)
+    assert.equal(raw.query("pragma user_version").values()[0][0], 27)
     raw.close()
+  } finally {
+    rmSync(dir, { recursive: true, force: true })
+  }
+})
+
+test("provider cacheTtl migrates cleanly to cache in user_version 27", () => {
+  const dir = mkdtempSync(join(tmpdir(), "tavern-cache-mig-"))
+  const file = join(dir, "tavern.db")
+  try {
+    const seed = open(file)
+    seed.close()
+    const raw = new Database(file)
+    raw.exec("pragma user_version = 26")
+    raw.query("insert into provider (id, name, json) values (?, ?, ?)").run(
+      "p-1h",
+      "One Hour",
+      JSON.stringify({
+        enabled: true,
+        defaultFormat: "anthropic",
+        endpoints: { anthropic: { url: "https://api.anthropic.com" } },
+        cacheTtl: "1h",
+        models: [],
+      }),
+    )
+    raw.query("insert into provider (id, name, json) values (?, ?, ?)").run(
+      "p-bare",
+      "Bare",
+      JSON.stringify({
+        enabled: true,
+        defaultFormat: "gemini",
+        endpoints: { gemini: { url: "https://generativelanguage.googleapis.com" } },
+        models: [],
+      }),
+    )
+    raw.close()
+
+    const upgraded = open(file)
+    try {
+      const list = upgraded.providers.list()
+      const oneHour = list.find((p) => p.id === "p-1h")
+      const bare = list.find((p) => p.id === "p-bare")
+      assert.equal(oneHour?.cache, "1h")
+      assert.equal("cacheTtl" in (oneHour as Record<string, unknown>), false)
+      assert.equal(bare?.cache, undefined)
+    } finally {
+      upgraded.close()
+    }
+    const check = new Database(file, { readonly: true })
+    assert.equal(check.query("pragma user_version").values()[0][0], 27)
+    check.close()
   } finally {
     rmSync(dir, { recursive: true, force: true })
   }

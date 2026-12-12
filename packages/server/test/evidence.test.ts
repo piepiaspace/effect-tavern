@@ -217,7 +217,7 @@ test("SQLite v25 migration strips residual memory: resources from node deliverie
       upgraded.close()
     }
     const checkDb = new Database(file)
-    assert.equal(checkDb.query("pragma user_version").values()[0][0], 26)
+    assert.equal(checkDb.query("pragma user_version").values()[0][0], 27)
     checkDb.close()
   } finally {
     rmSync(dir, { recursive: true, force: true })

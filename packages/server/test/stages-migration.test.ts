@@ -45,7 +45,7 @@ test("v25 libraries receive the v26 routing and stage cleanup", () => {
     open(file).close()
     const after = new Database(file)
     try {
-      assert.equal(after.query("pragma user_version").values()[0][0], 26)
+      assert.equal(after.query("pragma user_version").values()[0][0], 27)
       assert.deepEqual(JSON.parse((after.query("select json from routing").get() as { json: string }).json), {
         default: model,
         stages: { record: model },
@@ -145,7 +145,7 @@ test("v17 → v18: every old settlement and passage status becomes the node's st
 
     open(file).close()
     const after = new Database(file)
-    assert.equal(after.query("pragma user_version").values()[0][0], 26)
+    assert.equal(after.query("pragma user_version").values()[0][0], 27)
     const rows = after.query("select id, json from node where story = 1 order by id").all() as {
       id: number
       json: string
