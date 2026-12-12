@@ -27,7 +27,7 @@ import { leaveArea, leaveInput, type Save } from "./layer-tabs.tsx"
 import { isConstrainedFiction as isConstrainedFragment } from "@effect-tavern/runtime/src/fragment.ts"
 import type { RenamedItem } from "@effect-tavern/runtime/src/pack-assets.ts"
 import { ItemTransferActions, TabTransferMenu } from "./pack-transfer.tsx"
-import { PackToolbar, PROMPT_CLS as C } from "./pack-workbench.tsx"
+import { PackToolbar, PROMPT_CLS as C, PromptScrolledBar } from "./pack-workbench.tsx"
 import {
   layerOf,
   MAX_ENTRY_SECTIONS,
@@ -119,8 +119,10 @@ export const PromptsTab = (props: PromptsTabProps) => {
 
   // a prompt just made opens on its title; under a finger the dialog takes the focus and a tap the field (viewport.ts)
   const [fresh, setFresh] = createSignal(false)
+  const [scrolled, setScrolled] = createSignal(false)
   let focusSecFor: string | null = null
   let secTitleInput: HTMLInputElement | undefined
+  let canvasEl: HTMLDivElement | undefined
 
   const source = (): PromptSource => props.source
   let basePack = untrack(() => (props.source === "pack" ? props.pack : undefined))
@@ -175,6 +177,7 @@ export const PromptsTab = (props: PromptsTabProps) => {
     setEditingId(null)
     setActiveSecId(null)
     setActiveLayerIdx(0)
+    setScrolled(false)
   }
 
   createEffect(
@@ -375,6 +378,7 @@ export const PromptsTab = (props: PromptsTabProps) => {
     setEditingId(id),
     setActiveSecId(null),
     setActiveLayerIdx(0),
+    setScrolled(false),
     void editor.open()
   )
 
@@ -404,6 +408,7 @@ export const PromptsTab = (props: PromptsTabProps) => {
     setActiveSecId(null)
     setActiveLayerIdx(0)
     setFresh(false)
+    setScrolled(false)
   }
 
   const createPrompt = () => {
@@ -704,11 +709,6 @@ export const PromptsTab = (props: PromptsTabProps) => {
               const residencyOptions = (): readonly PromptResidency[] =>
                 item().mode === "manual" ? ["turn", "window"] : ["window", "turn", "permanent"]
               const totalChars = () => charCountOf(item())
-              const peekSummary = () => {
-                const cur = item()
-                if (cur.mode !== "always" && cur.hint.trim()) return cur.hint.trim()
-                return firstLineOf(cur.body)
-              }
               const peekMeta = () => {
                 const parts: string[] = []
                 if (item().position === "tail") parts.push(t("prompts.positionTail"))
@@ -723,36 +723,6 @@ export const PromptsTab = (props: PromptsTabProps) => {
                   <DialogTitle class="sr-only">{displayTitle()}</DialogTitle>
                   {saveNotice()}
                   <div class={C.grab} aria-hidden="true" />
-
-                  <div class="flex-none pt-2 px-4 min-[72rem]:pt-3 min-[72rem]:px-6">
-                    <div class={C.peek} data-disabled={item().enabled ? "false" : "true"}>
-                      <span class={C.peekDot} data-on={item().enabled ? "true" : "false"} aria-hidden="true" />
-                      <div class="prompt-peek-main flex flex-col flex-1 min-w-0 gap-0.5">
-                        <div class="flex items-baseline gap-1 min-w-0">
-                          <span
-                            class={{
-                              "truncate text-footnote": true,
-                              "text-ink-3 font-[450]": !item().title.trim() && item().from?.kind !== "fiction",
-                              "text-ink font-[550]": Boolean(item().title.trim() || item().from?.kind === "fiction"),
-                            }}
-                          >
-                            {displayTitle()}
-                          </span>
-                          <Show when={activeSection()}>
-                            {(sec) => (
-                              <span class="flex-[0_1_auto] min-w-0 truncate text-caption text-ink-3">
-                                / {sec().title.trim() || t("packs.untitledSection")}
-                              </span>
-                            )}
-                          </Show>
-                        </div>
-                        <Show when={peekSummary()}>
-                          {(sum) => <span class="truncate text-caption text-ink-3 leading-tight">{sum()}</span>}
-                        </Show>
-                      </div>
-                      <span class={C.peekMeta}>{peekMeta()}</span>
-                    </div>
-                  </div>
 
                   <header class={C.modalHead}>
                     <Segment
@@ -934,252 +904,121 @@ export const PromptsTab = (props: PromptsTabProps) => {
                     </DialogClose>
                   </header>
 
-                  <div class={C.canvas} data-disabled={item().enabled ? "false" : "true"}>
-                    <div class="flex flex-col flex-none gap-2">
-                      <input
-                        type="text"
-                        class={C.titleIn}
-                        enterkeyhint="done"
-                        placeholder={t("prompts.titlePlaceholder")}
-                        aria-label={t("prompts.titleLabel")}
-                        value={item().title}
-                        onInput={(e) => {
-                          const v = e.currentTarget.value
-                          updateItem(
-                            item().id,
-                            (draft) => {
-                              draft.title = v
-                            },
-                            "debounced",
-                          )
-                        }}
-                        onBlur={flushSave}
-                        onKeyDown={leaveInput}
-                      />
+                  <PromptScrolledBar
+                    open={scrolled()}
+                    enabled={item().enabled}
+                    title={displayTitle()}
+                    untitled={!item().title.trim() && item().from?.kind !== "fiction"}
+                    section={activeSection() ? activeSection()!.title.trim() || t("packs.untitledSection") : undefined}
+                    meta={peekMeta()}
+                    onBackToTop={() => canvasEl?.scrollTo({ top: 0, behavior: "smooth" })}
+                  />
 
-                      <Show when={source() === "pack"}>
-                        <div
-                          class="prompt-tag-field flex items-center flex-wrap gap-2"
-                          data-empty={item().tag ? undefined : "true"}
-                        >
-                          <span class="flex-none whitespace-nowrap text-caption font-medium text-ink-3">
-                            {t("prompts.standTag")}
-                          </span>
-                          <Menu
-                            small
-                            label={t("prompts.standTag")}
-                            value={item().tag ?? "none"}
-                            options={paletteOptions(item().tag)}
-                            onPick={(tag) =>
-                              updateItem(item().id, (draft) => {
-                                draft.tag = tag === "none" ? undefined : tag
-                              })
-                            }
-                          />
-                        </div>
-                      </Show>
-
-                      <Show when={!constrainedFiction()}>
-                        <div
-                          class="prompt-hint-collapse"
-                          data-open={item().mode !== "always" ? "true" : "false"}
-                          aria-hidden={item().mode === "always" ? "true" : "false"}
-                        >
-                          <div class="overflow-hidden">
-                            <textarea
-                              class={C.hint}
-                              rows="1"
-                              tabindex={item().mode === "always" ? -1 : 0}
-                              ref={autosize(() => item().hint)}
-                              placeholder={t("prompts.hintPlaceholder")}
-                              aria-label={t("prompts.hintLabel")}
-                              value={item().hint}
-                              onInput={(e) => {
-                                const v = e.currentTarget.value
-                                updateItem(
-                                  item().id,
-                                  (draft) => {
-                                    draft.hint = v
-                                  },
-                                  "debounced",
-                                )
-                              }}
-                              onBlur={flushSave}
-                              onKeyDown={leaveArea}
-                            />
-                          </div>
-                        </div>
-                        <div
-                          class="prompt-hint-collapse"
-                          data-open={item().mode === "auto" ? "true" : "false"}
-                          aria-hidden={item().mode === "auto" ? "false" : "true"}
-                        >
-                          <div class="overflow-hidden">
-                            <input
-                              type="text"
-                              class={C.hint}
-                              enterkeyhint="done"
-                              tabindex={item().mode === "auto" ? 0 : -1}
-                              placeholder={t("prompts.judgeLabel")}
-                              aria-label={t("prompts.judgeLabel")}
-                              value={item().judge ?? ""}
-                              onInput={(e) => {
-                                const v = e.currentTarget.value
-                                updateItem(
-                                  item().id,
-                                  (draft) => {
-                                    draft.judge = v
-                                  },
-                                  "debounced",
-                                )
-                              }}
-                              onBlur={flushSave}
-                              onKeyDown={leaveInput}
-                            />
-                          </div>
-                        </div>
-                      </Show>
-
-                      <Show when={multiLayer()}>
-                        <SegmentedControl
-                          class={C.secRail}
-                          aria-label={t("prompts.layersRail")}
-                          value={activeSecId() ? `sec:${activeSecId()}` : `layer:${activeLayerIdx()}`}
-                          onValueChange={(v) => {
-                            if (!v) return
-                            blurField()
-                            if (v.startsWith("sec:")) {
-                              setActiveSecId(v.slice(4))
-                            } else if (v.startsWith("layer:")) {
-                              setActiveSecId(null)
-                              setActiveLayerIdx(Number(v.slice(6)))
-                            }
+                  <div
+                    class={C.canvas}
+                    data-disabled={item().enabled ? "false" : "true"}
+                    ref={(el) => (canvasEl = el)}
+                    onScroll={(e) => {
+                      const top = e.currentTarget.scrollTop
+                      if (!scrolled() && top > 56) setScrolled(true)
+                      else if (scrolled() && top < 24) setScrolled(false)
+                    }}
+                  >
+                    <div class={C.canvasIn}>
+                      <div class="flex flex-col flex-none">
+                        <input
+                          type="text"
+                          class={C.titleIn}
+                          enterkeyhint="done"
+                          placeholder={t("prompts.titlePlaceholder")}
+                          aria-label={t("prompts.titleLabel")}
+                          value={item().title}
+                          onInput={(e) => {
+                            const v = e.currentTarget.value
+                            updateItem(
+                              item().id,
+                              (draft) => {
+                                draft.title = v
+                              },
+                              "debounced",
+                            )
                           }}
-                        >
-                          <For each={item().layers} keyed={false}>
-                            {(_, idx) => (
-                              <SegmentedControlItem class={C.secTab} value={`layer:${idx}`}>
-                                {t("prompts.layerN", { n: idx + 1 })}
-                              </SegmentedControlItem>
-                            )}
-                          </For>
-                          <For each={item().sections} keyed={(s) => s.id}>
-                            {(sec) => (
-                              <SegmentedControlItem
-                                class={[C.secTab, { untitled: !sec().title.trim() }]}
-                                value={`sec:${sec().id}`}
-                              >
-                                {sec().title.trim() || t("packs.untitledSection")}
-                              </SegmentedControlItem>
-                            )}
-                          </For>
-                        </SegmentedControl>
-                      </Show>
+                          onBlur={flushSave}
+                          onKeyDown={leaveInput}
+                        />
 
-                      <Show when={canHaveSections()}>
-                        <div class={C.secRail} role="group" aria-label={t("prompts.sectionsRail")}>
-                          <Show when={hasSections()}>
-                            <button
-                              type="button"
-                              class={C.secTab}
-                              aria-pressed={activeSecId() === null ? "true" : "false"}
-                              onClick={() => (blurField(), setActiveSecId(null))}
-                            >
-                              {t("prompts.overviewTab")}
-                            </button>
-                            <For each={item().sections} keyed={(s) => s.id}>
-                              {(sec) => (
-                                <button
-                                  type="button"
-                                  class={[C.secTab, { untitled: !sec().title.trim() }]}
-                                  aria-pressed={activeSecId() === sec().id ? "true" : "false"}
-                                  onClick={() => (blurField(), setActiveSecId(sec().id))}
-                                >
-                                  {sec().title.trim() || t("packs.untitledSection")}
-                                </button>
-                              )}
-                            </For>
-                          </Show>
-
-                          <button
-                            type="button"
-                            class="prompt-sec-add inline-flex items-center gap-1 py-1 text-footnote whitespace-nowrap"
-                            disabled={item().sections.length >= MAX_ENTRY_SECTIONS}
-                            title={
-                              item().sections.length >= MAX_ENTRY_SECTIONS
-                                ? t("prompts.sectionsLimit", { n: MAX_ENTRY_SECTIONS })
-                                : undefined
-                            }
-                            onClick={() => addSection(item().id)}
+                        <Show when={source() === "pack"}>
+                          <div
+                            class="prompt-tag-field flex items-center flex-wrap gap-2 mt-2"
+                            data-empty={item().tag ? undefined : "true"}
                           >
-                            <Plus aria-hidden="true" />
-                            <span>{t("packs.addSection")}</span>
-                          </button>
-
-                          <Show when={hasSections()}>
-                            <span class="ml-auto text-caption text-ink-3 tabular-nums">
-                              {item().sections.length}/{MAX_ENTRY_SECTIONS}
+                            <span class="flex-none whitespace-nowrap text-caption font-medium text-ink-3">
+                              {t("prompts.standTag")}
                             </span>
-                          </Show>
-                        </div>
-                      </Show>
-                    </div>
+                            <Menu
+                              small
+                              label={t("prompts.standTag")}
+                              value={item().tag ?? "none"}
+                              options={paletteOptions(item().tag)}
+                              onPick={(tag) =>
+                                updateItem(item().id, (draft) => {
+                                  draft.tag = tag === "none" ? undefined : tag
+                                })
+                              }
+                            />
+                          </div>
+                        </Show>
 
-                    <div class="flex flex-col flex-1 min-h-0 pt-3">
-                      <Show
-                        when={activeSection()}
-                        fallback={
-                          <textarea
-                            class={C.editor}
-                            placeholder={
-                              hasSections() ? t("prompts.overviewPlaceholder") : t("prompts.bodyPlaceholder")
-                            }
-                            aria-label={t("prompts.bodyLabel")}
-                            value={multiLayer() ? (item().layers![activeLayerIdx()] ?? "") : item().body}
-                            onInput={(e) => {
-                              const v = e.currentTarget.value
-                              if (multiLayer() && !v.trim()) return
-                              const idx = activeLayerIdx()
-                              updateItem(
-                                item().id,
-                                (draft) => {
-                                  if (draft.layers && draft.layers.length > 1) {
-                                    draft.layers[idx] = v
-                                    if (idx === 0) draft.body = v
-                                  } else {
-                                    draft.body = v
-                                  }
-                                },
-                                "debounced",
-                              )
-                            }}
-                            onBlur={(e) => {
-                              if (multiLayer() && !e.currentTarget.value.trim())
-                                e.currentTarget.value = item().layers![activeLayerIdx()]
-                              flushSave()
-                            }}
-                            onKeyDown={leaveArea}
-                          />
-                        }
-                      >
-                        {(sec) => (
-                          <>
-                            <div class="flex items-center flex-none gap-2 pb-2">
-                              <input
-                                type="text"
-                                class={C.secTitle}
-                                enterkeyhint="done"
-                                placeholder={t("packs.sectionTitle")}
-                                aria-label={t("packs.sectionTitle")}
-                                value={sec().title}
-                                ref={(el) => (secTitleInput = el)}
+                        <Show when={!constrainedFiction()}>
+                          <div
+                            class="prompt-hint-collapse"
+                            data-open={item().mode !== "always" ? "true" : "false"}
+                            aria-hidden={item().mode === "always" ? "true" : "false"}
+                          >
+                            <div class="overflow-hidden">
+                              <textarea
+                                class={C.hint}
+                                rows="1"
+                                tabindex={item().mode === "always" ? -1 : 0}
+                                ref={autosize(() => item().hint)}
+                                placeholder={t("prompts.hintPlaceholder")}
+                                aria-label={t("prompts.hintLabel")}
+                                value={item().hint}
                                 onInput={(e) => {
                                   const v = e.currentTarget.value
                                   updateItem(
                                     item().id,
                                     (draft) => {
-                                      const target = draft.sections.find((s) => s.id === sec().id)
-                                      if (target) target.title = v
+                                      draft.hint = v
+                                    },
+                                    "debounced",
+                                  )
+                                }}
+                                onBlur={flushSave}
+                                onKeyDown={leaveArea}
+                              />
+                            </div>
+                          </div>
+                          <div
+                            class="prompt-hint-collapse"
+                            data-open={item().mode === "auto" ? "true" : "false"}
+                            aria-hidden={item().mode === "auto" ? "false" : "true"}
+                          >
+                            <div class="overflow-hidden">
+                              <input
+                                type="text"
+                                class={C.hint}
+                                enterkeyhint="done"
+                                tabindex={item().mode === "auto" ? 0 : -1}
+                                placeholder={t("prompts.judgeLabel")}
+                                aria-label={t("prompts.judgeLabel")}
+                                value={item().judge ?? ""}
+                                onInput={(e) => {
+                                  const v = e.currentTarget.value
+                                  updateItem(
+                                    item().id,
+                                    (draft) => {
+                                      draft.judge = v
                                     },
                                     "debounced",
                                   )
@@ -1187,42 +1026,198 @@ export const PromptsTab = (props: PromptsTabProps) => {
                                 onBlur={flushSave}
                                 onKeyDown={leaveInput}
                               />
-                              <Show when={sec().body.trim().length > 0}>
-                                <span class="text-caption text-ink-3 tabular-nums whitespace-nowrap">
-                                  {t("common.chars", { n: sec().body.trim().length })}
-                                </span>
-                              </Show>
+                            </div>
+                          </div>
+                        </Show>
+
+                        <Show when={multiLayer()}>
+                          <SegmentedControl
+                            class={C.secRail}
+                            aria-label={t("prompts.layersRail")}
+                            value={activeSecId() ? `sec:${activeSecId()}` : `layer:${activeLayerIdx()}`}
+                            onValueChange={(v) => {
+                              if (!v) return
+                              blurField()
+                              if (v.startsWith("sec:")) {
+                                setActiveSecId(v.slice(4))
+                              } else if (v.startsWith("layer:")) {
+                                setActiveSecId(null)
+                                setActiveLayerIdx(Number(v.slice(6)))
+                              }
+                            }}
+                          >
+                            <For each={item().layers} keyed={false}>
+                              {(_, idx) => (
+                                <SegmentedControlItem class={C.secTab} value={`layer:${idx}`}>
+                                  {t("prompts.layerN", { n: idx + 1 })}
+                                </SegmentedControlItem>
+                              )}
+                            </For>
+                            <For each={item().sections} keyed={(s) => s.id}>
+                              {(sec) => (
+                                <SegmentedControlItem
+                                  class={[C.secTab, { untitled: !sec().title.trim() }]}
+                                  value={`sec:${sec().id}`}
+                                >
+                                  {sec().title.trim() || t("packs.untitledSection")}
+                                </SegmentedControlItem>
+                              )}
+                            </For>
+                          </SegmentedControl>
+                        </Show>
+
+                        <Show when={canHaveSections()}>
+                          <div class={C.secRail} role="group" aria-label={t("prompts.sectionsRail")}>
+                            <Show when={hasSections()}>
                               <button
                                 type="button"
-                                class="icon sm prompt-del-btn"
-                                aria-label={t("packs.deleteSection")}
-                                onClick={() => removeSection(item().id, sec())}
+                                class={C.secTab}
+                                aria-pressed={activeSecId() === null ? "true" : "false"}
+                                onClick={() => (blurField(), setActiveSecId(null))}
                               >
-                                <Trash aria-hidden="true" />
+                                {t("prompts.overviewTab")}
                               </button>
-                            </div>
+                              <For each={item().sections} keyed={(s) => s.id}>
+                                {(sec) => (
+                                  <button
+                                    type="button"
+                                    class={[C.secTab, { untitled: !sec().title.trim() }]}
+                                    aria-pressed={activeSecId() === sec().id ? "true" : "false"}
+                                    onClick={() => (blurField(), setActiveSecId(sec().id))}
+                                  >
+                                    {sec().title.trim() || t("packs.untitledSection")}
+                                  </button>
+                                )}
+                              </For>
+                            </Show>
+
+                            <button
+                              type="button"
+                              class="prompt-sec-add inline-flex items-center gap-1 py-1 text-footnote whitespace-nowrap"
+                              disabled={item().sections.length >= MAX_ENTRY_SECTIONS}
+                              title={
+                                item().sections.length >= MAX_ENTRY_SECTIONS
+                                  ? t("prompts.sectionsLimit", { n: MAX_ENTRY_SECTIONS })
+                                  : undefined
+                              }
+                              onClick={() => addSection(item().id)}
+                            >
+                              <Plus aria-hidden="true" />
+                              <span>{t("packs.addSection")}</span>
+                            </button>
+
+                            <Show when={hasSections()}>
+                              <span class="ml-auto text-caption text-ink-3 tabular-nums">
+                                {item().sections.length}/{MAX_ENTRY_SECTIONS}
+                              </span>
+                            </Show>
+                          </div>
+                        </Show>
+                      </div>
+
+                      <div class="flex flex-col flex-1 pt-2 min-[72rem]:pt-3">
+                        <Show
+                          when={activeSection()}
+                          fallback={
                             <textarea
                               class={C.editor}
-                              placeholder={t("packs.sectionBody")}
-                              aria-label={t("packs.sectionBody")}
-                              value={sec().body}
+                              ref={autosize(() =>
+                                multiLayer() ? (item().layers![activeLayerIdx()] ?? "") : item().body,
+                              )}
+                              placeholder={
+                                hasSections() ? t("prompts.overviewPlaceholder") : t("prompts.bodyPlaceholder")
+                              }
+                              aria-label={t("prompts.bodyLabel")}
+                              value={multiLayer() ? (item().layers![activeLayerIdx()] ?? "") : item().body}
                               onInput={(e) => {
                                 const v = e.currentTarget.value
+                                if (multiLayer() && !v.trim()) return
+                                const idx = activeLayerIdx()
                                 updateItem(
                                   item().id,
                                   (draft) => {
-                                    const target = draft.sections.find((s) => s.id === sec().id)
-                                    if (target) target.body = v
+                                    if (draft.layers && draft.layers.length > 1) {
+                                      draft.layers[idx] = v
+                                      if (idx === 0) draft.body = v
+                                    } else {
+                                      draft.body = v
+                                    }
                                   },
                                   "debounced",
                                 )
                               }}
-                              onBlur={flushSave}
+                              onBlur={(e) => {
+                                if (multiLayer() && !e.currentTarget.value.trim())
+                                  e.currentTarget.value = item().layers![activeLayerIdx()]
+                                flushSave()
+                              }}
                               onKeyDown={leaveArea}
                             />
-                          </>
-                        )}
-                      </Show>
+                          }
+                        >
+                          {(sec) => (
+                            <>
+                              <div class="flex items-center flex-none gap-2 pb-2">
+                                <input
+                                  type="text"
+                                  class={C.secTitle}
+                                  enterkeyhint="done"
+                                  placeholder={t("packs.sectionTitle")}
+                                  aria-label={t("packs.sectionTitle")}
+                                  value={sec().title}
+                                  ref={(el) => (secTitleInput = el)}
+                                  onInput={(e) => {
+                                    const v = e.currentTarget.value
+                                    updateItem(
+                                      item().id,
+                                      (draft) => {
+                                        const target = draft.sections.find((s) => s.id === sec().id)
+                                        if (target) target.title = v
+                                      },
+                                      "debounced",
+                                    )
+                                  }}
+                                  onBlur={flushSave}
+                                  onKeyDown={leaveInput}
+                                />
+                                <Show when={sec().body.trim().length > 0}>
+                                  <span class="text-caption text-ink-3 tabular-nums whitespace-nowrap">
+                                    {t("common.chars", { n: sec().body.trim().length })}
+                                  </span>
+                                </Show>
+                                <button
+                                  type="button"
+                                  class="icon sm prompt-del-btn"
+                                  aria-label={t("packs.deleteSection")}
+                                  onClick={() => removeSection(item().id, sec())}
+                                >
+                                  <Trash aria-hidden="true" />
+                                </button>
+                              </div>
+                              <textarea
+                                class={C.editor}
+                                ref={autosize(() => sec().body)}
+                                placeholder={t("packs.sectionBody")}
+                                aria-label={t("packs.sectionBody")}
+                                value={sec().body}
+                                onInput={(e) => {
+                                  const v = e.currentTarget.value
+                                  updateItem(
+                                    item().id,
+                                    (draft) => {
+                                      const target = draft.sections.find((s) => s.id === sec().id)
+                                      if (target) target.body = v
+                                    },
+                                    "debounced",
+                                  )
+                                }}
+                                onBlur={flushSave}
+                                onKeyDown={leaveArea}
+                              />
+                            </>
+                          )}
+                        </Show>
+                      </div>
                     </div>
                   </div>
                 </>

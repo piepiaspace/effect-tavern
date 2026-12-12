@@ -217,14 +217,50 @@
     &:is([data-starting-style], [data-ending-style], [data-closed]) {
       translate: 0 100%;
     }
+    @media (height < 34rem) {
+      height: 100dvh;
+      max-height: 100dvh;
+      padding-top: var(--safe-top);
+      border-radius: 0;
+      .prompt-grab,
+      .prompt-scrolled-bar {
+        display: none;
+      }
+      .prompt-modal-head {
+        min-height: 40px;
+      }
+      .prompt-modal-canvas-in {
+        padding-top: var(--space-2);
+        padding-bottom: var(--space-3);
+      }
+    }
   }
 }
 
-.prompt-peek {
-  transition: opacity var(--dur-2) var(--ease);
-  &[data-disabled="true"] :is(.prompt-peek-main, .prompt-peek-meta) {
-    opacity: 0.5;
+.prompt-scrolled-bar {
+  flex: none;
+  display: grid;
+  grid-template-rows: 0fr;
+  opacity: 0;
+  visibility: hidden;
+  transition:
+    grid-template-rows var(--dur-2) var(--ease),
+    opacity var(--dur-2) var(--ease),
+    visibility var(--dur-2) var(--ease);
+  &[data-open="true"] {
+    grid-template-rows: 1fr;
+    opacity: 1;
+    visibility: visible;
   }
+  > div {
+    overflow: hidden;
+  }
+  &[data-disabled="true"] .prompt-scrolled-btn {
+    opacity: 0.56;
+  }
+}
+.prompt-scrolled-btn {
+  transition: background var(--dur-2) var(--ease);
 }
 .prompt-peek-dot {
   background: var(--alpha-3);
@@ -287,17 +323,23 @@
     color: var(--ink-2);
   }
 }
+.prompt-editor-textarea {
+  field-sizing: content;
+}
 .prompt-hint-collapse {
   display: grid;
   grid-template-rows: 0fr;
+  margin-top: 0;
   opacity: 0;
   visibility: hidden;
   transition:
     grid-template-rows var(--dur-3) var(--ease),
+    margin-top var(--dur-3) var(--ease),
     opacity var(--dur-2) var(--ease),
     visibility var(--dur-2) var(--ease);
   &[data-open="true"] {
     grid-template-rows: 1fr;
+    margin-top: var(--space-1);
     opacity: 1;
     visibility: visible;
   }
@@ -375,7 +417,7 @@
     background: var(--ghost-hover);
     box-shadow: none;
   }
-  :is(.prompt-palette-head, .prompt-palette-card-trigger):hover {
+  :is(.prompt-palette-head, .prompt-palette-card-trigger, .prompt-scrolled-btn):hover {
     background: var(--ghost-hover);
   }
   .prompt-del-btn:hover {

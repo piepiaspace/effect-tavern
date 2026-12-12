@@ -29,19 +29,21 @@ export const PROMPT_CLS = {
   palCard: "prompt-palette-card rounded-card bg-surface-2 overflow-hidden",
   caret: "prompt-palette-caret flex-none w-[14px] h-[14px] text-ink-3",
   secTab: "prompt-sec-tab truncate py-1 rounded-none text-footnote max-w-[12rem]",
-  secRail: "prompt-sec-rail flex items-center flex-wrap gap-y-1 gap-x-4 py-2",
+  secRail: "prompt-sec-rail flex items-center flex-wrap gap-y-1 gap-x-4 pt-2 pb-1",
   hint: "prompt-hint-input block w-full py-2 border-0 bg-transparent text-footnote leading-body resize-none",
   editor:
-    "prompt-editor-textarea scroller flex-1 min-h-0 w-full pt-1 pb-6 border-0 bg-transparent text-ink text-field leading-prose resize-none outline-none wrap-anywhere",
-  canvas:
-    "prompt-modal-canvas flex flex-col flex-1 min-h-0 w-full max-w-measure mx-auto pt-6 px-6 pb-[calc(var(--space-5)+var(--safe-bottom))]",
+    "prompt-editor-textarea flex-[1_0_auto] w-full pt-1 pb-4 border-0 bg-transparent text-ink text-field leading-prose resize-none outline-none overflow-hidden wrap-anywhere",
+  canvas: "prompt-modal-canvas scroller flex-1 min-h-0 w-full",
+  canvasIn:
+    "prompt-modal-canvas-in flex flex-col min-h-full w-full max-w-measure mx-auto pt-3 px-6 pb-[calc(var(--space-5)+var(--safe-bottom))] min-[72rem]:pt-6",
   pop: "prompt-pop flex flex-col gap-3 p-4 origin-top-right",
   popGroup: "prompt-pop-group flex flex-col gap-2",
   popLabel: "text-caption font-semibold text-ink-2",
-  grab: "flex-none w-9 h-1 mt-2 mx-auto rounded-pill bg-alpha-3 min-[72rem]:hidden",
-  peek: "prompt-peek flex items-center gap-2 py-2 px-3 rounded-base bg-surface-1",
+  grab: "prompt-grab flex-none w-9 h-1 mt-2 mx-auto rounded-pill bg-alpha-3 min-[72rem]:hidden",
+  scrolledBtn:
+    "prompt-scrolled-btn w-full flex items-center gap-2 py-1.5 px-4 min-[72rem]:px-6 rounded-none bg-surface-1 text-start cursor-pointer",
   peekDot: "prompt-peek-dot flex-none w-1.5 h-1.5 rounded-pill",
-  peekMeta: "prompt-peek-meta flex-none text-caption text-ink-3 tabular-nums whitespace-nowrap",
+  peekMeta: "prompt-peek-meta flex-none ml-auto text-caption text-ink-3 tabular-nums whitespace-nowrap",
   modalHead: "prompt-modal-head flex items-center flex-none gap-2 min-h-[46px] px-4 min-[72rem]:gap-3 min-[72rem]:px-6",
   titleIn:
     "prompt-title-input w-full py-1 border-0 bg-transparent text-ink text-title font-semibold leading-tight tracking-[-0.02em] outline-none",
@@ -322,4 +324,47 @@ export const PackSection = (props: { count: number; head?: string; listClass?: s
       <div class={props.listClass ?? ["flex", "flex-col", "gap-2"]}>{props.children}</div>
     </div>
   </Show>
+)
+
+export const PromptScrolledBar = (props: {
+  open: boolean
+  enabled: boolean
+  title: string
+  untitled: boolean
+  section?: string
+  meta: string
+  onBackToTop: () => void
+}) => (
+  <div
+    class="prompt-scrolled-bar"
+    data-open={props.open ? "true" : "false"}
+    data-disabled={props.enabled ? "false" : "true"}
+    inert={!props.open}
+  >
+    <div>
+      <button
+        type="button"
+        class={PROMPT_CLS.scrolledBtn}
+        onClick={(e) => {
+          e.currentTarget.blur()
+          props.onBackToTop()
+        }}
+      >
+        <span class={PROMPT_CLS.peekDot} data-on={props.enabled ? "true" : "false"} aria-hidden="true" />
+        <span
+          class={{
+            "truncate text-footnote": true,
+            "text-ink-3 font-[450]": props.untitled,
+            "text-ink font-[550]": !props.untitled,
+          }}
+        >
+          {props.title}
+        </span>
+        <Show when={props.section}>
+          {(sec) => <span class="flex-[0_1_auto] min-w-0 truncate text-caption text-ink-3">/ {sec()}</span>}
+        </Show>
+        <span class={PROMPT_CLS.peekMeta}>{props.meta}</span>
+      </button>
+    </div>
+  </div>
 )
