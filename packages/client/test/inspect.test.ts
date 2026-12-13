@@ -281,6 +281,9 @@ test("the digest shows the director note and what each record call wrote", () =>
     { word: "precheck", tone: "bad", hint: "blocked:x" },
     { word: "escalate" },
   ])
+  assert.deepEqual(pre({ lines: [], verdict: "skip", error: "blocked:x" }), [
+    { word: "precheck", tone: "bad", hint: "blocked:x" },
+  ])
   assert.deepEqual(pre({ lines: [], verdict: "pass", delivered: ["李鹤。", "刺青。"] }, "lookup"), [
     { word: "precheck" },
     { text: "李鹤。" },

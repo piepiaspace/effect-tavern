@@ -517,7 +517,7 @@ export const precheck = (
   return {
     // the runtime marks the delivered lines itself (by id: two units may share a title)
     lines: phase === "lookup" ? lines.sort((a, b) => (b.p ?? -1) - (a.p ?? -1)).slice(0, RANKED) : lines,
-    escalate: o.verdict !== "pass",
+    escalate: o.verdict === "escalate",
     delivered,
     ...(o.error !== undefined && { error: o.error }),
   }
