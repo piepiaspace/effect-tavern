@@ -19,7 +19,7 @@ import { directAsk, lookupAsk, tag, turnDirection } from "../request.ts"
 import type { TurnError } from "../session.ts"
 import type { StageKey, StageRecord } from "../stage-state.ts"
 import { sandboxSessionFor } from "./sandbox-session.ts"
-import { recentScenes, shouldUseDirectCodeMode, type ContextEngineDeps } from "./shared.ts"
+import { isRecord, recentScenes, shouldUseDirectCodeMode, type ContextEngineDeps } from "./shared.ts"
 
 const DEVIATION =
   "Does the player's new input sharply redirect the story away from the previous scene, stage directions or established outline? Answer yes only for a material change of course that needs fresh direction. An ordinary continuation, pause or stylistic request is no."
@@ -30,8 +30,6 @@ const LookupWithDirectorOutput = Schema.Struct({
   nextDirection: Schema.optionalKey(Schema.NullOr(Schema.String)),
 })
 const DirectionOnlyOutput = Schema.Struct({ nextDirection: Schema.optionalKey(Schema.NullOr(Schema.String)) })
-
-const isRecord = (v: unknown): v is Record<string, unknown> => typeof v === "object" && v !== null && !Array.isArray(v)
 
 export interface PrepareTurnInput {
   readonly emit: Emit

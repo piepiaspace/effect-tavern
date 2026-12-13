@@ -765,23 +765,29 @@ test("what ran and the Inspector's pills, from a turn's exchanges and calls", as
   assert.equal(said.length, 1)
   assert.match(said[0], /─ narrate record ×2 · lookup 预检 转交 · record 超出预算 · [\d.]+s ↑2,200 ↓30 ↻1,100 ─/)
 
+  const landed = (one: Call) =>
+    summaries(
+      finished(
+        {
+          story: StoryId.make(3),
+          title: { card: "伴星" },
+          action: "act",
+          at: T0,
+          ms: 100,
+          end: "landed",
+          calls: [one],
+        },
+        99,
+        { lang: "zh", color: false, full: false },
+      ),
+    )
+  // A last `inspect` taken as the commit is still over budget
+  const taken = { status: "completed", degraded: "inspect_as_commit" }
+  assert.ok(landed(call("lookup", 50, u(0, 0), { out: taken }).e as Call)[0].includes("lookup 超出预算"))
+
   // A decision precheck with verdict "skip" (no downstream fallback) prints `预检` without `转交`
-  const skipped = summaries(
-    finished(
-      {
-        story: StoryId.make(3),
-        title: { card: "伴星" },
-        action: "act",
-        at: T0,
-        ms: 100,
-        end: "landed",
-        calls: [
-          call("polish", 50, u(0, 0), { via: "decision", out: { verdict: "skip", error: "blocked:safety" } }).e as Call,
-        ],
-      },
-      99,
-      { lang: "zh", color: false, full: false },
-    ),
+  const skipped = landed(
+    call("polish", 50, u(0, 0), { via: "decision", out: { verdict: "skip", error: "blocked:safety" } }).e as Call,
   )
   assert.ok(skipped[0].includes("polish 预检"))
   assert.ok(!skipped[0].includes("转交"))

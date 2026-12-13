@@ -26,6 +26,10 @@ export const StageRecord = Schema.Struct({
 })
 export type StageRecord = typeof StageRecord.Type
 
+/** How a tool stage's call finished short of its protocol (its `out.degraded`): out of steps, its last `inspect` was
+ *  taken as the commit. */
+export type Degraded = "inspect_as_commit"
+
 /** A node's stage outcomes, sparse. lookup and direct are keyed
  *  only when they degraded (failed, the turn went on without them); narrate only when its prose was cut off upstream
  *  (`end: "truncated"`). */

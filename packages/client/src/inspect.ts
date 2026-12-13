@@ -7,6 +7,7 @@ import type { StageStep, StageEvent, StageBudget } from "@effect-tavern/provider
 // per call (what the provider reports); a region's size is its characters.
 import type { Turn } from "@effect-tavern/runtime/src/journal.ts"
 import type { Asked, Event, Phase } from "@effect-tavern/runtime/src/session.ts"
+import type { Degraded } from "@effect-tavern/runtime/src/stage-state.ts"
 import type { JsonPatchOp } from "@effect-tavern/runtime/src/state.ts"
 import { tokensToPointer } from "@effect-tavern/runtime/src/state.ts"
 import type { Line as DecisionLine } from "@effect-tavern/runtime/src/decision.ts"
@@ -266,7 +267,7 @@ export const nativeTrace = (
   const value = out as {
     status: string
     reason?: string
-    degraded?: string // a stage out of steps whose last `inspect` was taken as its commit (sandbox-session.ts)
+    degraded?: Degraded
     budget?: StageBudget
     trace?: StageStep[]
     events?: StageEvent[]

@@ -11,6 +11,9 @@ import type { StoryEvidencePort } from "./evidence.ts"
 
 export const RECORD_STATE_SNAPSHOT_MAX_BYTES = 16 * 1024
 
+export const isRecord = (v: unknown): v is Record<string, unknown> =>
+  typeof v === "object" && v !== null && !Array.isArray(v)
+
 export interface ContextEngineDeps {
   readonly card: Card
   readonly compiledState: CompiledState

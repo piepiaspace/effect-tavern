@@ -1,6 +1,6 @@
 import { test } from "vite-plus/test"
 import { ProductId } from "@effect-tavern/runtime/src/ids.ts"
-import { nativeTrace } from "../src/inspect.ts"
+import { committedValue, nativeTrace } from "../src/inspect.ts"
 // The pipeline projection: only the calls that ran, the second-draft loop and a stop read off the order, the drafts
 // folded into trays, a request split into regions at its cache breakpoints, one turn's totals.
 import assert from "node:assert/strict"
@@ -356,6 +356,18 @@ test("the digest shows the director note and what each record call wrote", () =>
   ])
   assert.deepEqual(digest(row({ phase: "lookup", out: { status: "budget_exhausted", trace: [] } }), facts).pills, [
     { word: "exhausted", tone: "warn" },
+  ])
+  // a last `inspect` taken as the commit reads as one, under the same pill
+  const taken = {
+    status: "completed",
+    degraded: "inspect_as_commit",
+    value: { kind: "commit", value: { deliver: ["card:a"] } },
+    trace: [],
+  }
+  assert.deepEqual(committedValue(taken), { deliver: ["card:a"] })
+  assert.deepEqual(digest(row({ phase: "lookup", out: taken }), facts).pills, [
+    { word: "exhausted", tone: "warn" },
+    { text: "card:a" },
   ])
   assert.deepEqual(stepOps(step([]) as never), [])
   // a failed call (its `fault`, filed with the node it failed under) is a failed row with the failed pill; a fast pass's

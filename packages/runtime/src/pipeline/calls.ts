@@ -27,6 +27,7 @@ import { prepareHat } from "../preview.ts"
 import { request, type Ask } from "../request.ts"
 import type { MessageTrace, WireErrorInfo } from "../trace.ts"
 import type { Line } from "../decision.ts"
+import type { Degraded } from "../stage-state.ts"
 import type { BlockedBackoff } from "./backoff.ts"
 import type { Emit } from "./events.ts"
 import type { Event, Phase } from "../session.ts"
@@ -261,7 +262,7 @@ export const callsFor = (
       const exposed = M?.mode === "native" ? fullText : undefined
       const connection = JSON.stringify([M?.connection, M?.modelId])
       const t0 = Date.now()
-      if (M && exposed && !exposed.asked && backoff.cooling(exposed.path, connection)) {
+      if (M && exposed && !exposed.asked && backoff.cooling(exposed, connection)) {
         const skipped = "backoff:blocked"
         backoff.note(exposed.node, connection, "skipped")
         onError?.({ blocked: true, error: skipped })
@@ -331,7 +332,7 @@ export const callsFor = (
     about?: AskMeta & {
       readonly extraUsage?: () => Usage
       readonly resolved?: Model
-      readonly settle?: (r: StageOutcome) => StageOutcome & { readonly degraded?: string }
+      readonly settle?: (r: StageOutcome) => StageOutcome & { readonly degraded?: Degraded }
     },
   ) =>
     Effect.gen(function* () {

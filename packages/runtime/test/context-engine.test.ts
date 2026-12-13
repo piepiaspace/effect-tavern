@@ -154,6 +154,39 @@ test("Code Mode validates normalized catalog changes while retaining closed hist
   }
 })
 
+test("record never takes a look at the state on its last step as a commit", async () => {
+  const S = makeSession({
+    card: {
+      ...chat,
+      theaters: [],
+      state: {
+        schema: { type: "object", properties: { mood: { type: "string" } }, required: ["mood"] },
+        initial: { mood: "calm" },
+      },
+      logic: "export function normalize(next) { return next; }",
+    },
+    rows: () => ({}),
+    preparePure: bunPreparePure,
+    runCodeModeEffect: bunRunCodeModeEffect,
+    model: (phase) =>
+      fake((o) =>
+        phase === "record"
+          ? {
+              text: "",
+              toolCalls: [
+                { name: "run_code", input: { code: 'return { kind: "inspect", value: { state: host.state.get() } }' } },
+              ],
+            }
+          : defaultAnswer(readStage(o)),
+      ),
+  })
+  const { node, calls } = await collect(S.act(null, { text: "go" }))
+  assert.equal(node.stages?.record?.status, "failed")
+  assert.match(node.stages?.record?.error ?? "", /budget_exhausted: steps/)
+  const out = calls.find((c) => c.phase === "record")!.out as Record<string, unknown>
+  assert.deepEqual([out["status"], out["degraded"]], ["budget_exhausted", undefined])
+})
+
 test("source.ts strips export default wrappers (arrow, function, object literal) in Tier 1 Code Mode", async () => {
   const signal = new AbortController().signal
   const r1 = await Effect.runPromise(

@@ -14,7 +14,7 @@ import type { NodeId, StoryId } from "@effect-tavern/runtime/src/ids.ts"
 // Meaning never rests on colour: without it the same rows, the same glyphs, no escapes.
 import type { Usage } from "@effect-tavern/provider"
 import type { Event, Phase } from "@effect-tavern/runtime/src/session.ts"
-import type { StageMap } from "@effect-tavern/runtime/src/stage-state.ts"
+import type { Degraded, StageMap } from "@effect-tavern/runtime/src/stage-state.ts"
 import { clip, width, wrap, wrapKept, type Facts, type Lang } from "../term/index.ts"
 import { terminalText } from "../term/screen.ts"
 import type { Reading, Said } from "./body.ts"
@@ -160,7 +160,7 @@ const pills = (e: Entry, lang: Lang): string[] => {
   const w = words[lang]
   const out: string[] = []
   for (const c of e.calls) {
-    const o = (c.out ?? {}) as { status?: unknown; verdict?: unknown; degraded?: unknown }
+    const o = (c.out ?? {}) as { status?: unknown; verdict?: unknown; degraded?: Degraded }
     if (c.via === "decision") out.push(`${c.phase} ${w.precheck}${o.verdict === "escalate" ? ` ${w.escalate}` : ""}`)
     else if (o.status === "budget_exhausted" || o.degraded) out.push(`${c.phase} ${w.exhausted}`)
   }
