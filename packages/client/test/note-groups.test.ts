@@ -4,7 +4,7 @@ import { test } from "vite-plus/test"
 import type { NoteMeta } from "@effect-tavern/runtime/src/context-engine/notes.ts"
 import { NodeId } from "@effect-tavern/runtime/src/ids.ts"
 import { chain, digest, directed, directRole, rows, type Call } from "../src/inspect.ts"
-import { isNoteKey, noteGroups } from "../src/note-groups.ts"
+import { formatTurnRanges, isNoteKey, noteGroups } from "../src/note-groups.ts"
 
 const note = (key: string): NoteMeta => ({ key, summary: key, turnRefs: [NodeId.make(1)] }) as unknown as NoteMeta
 
@@ -50,4 +50,12 @@ test("a dream is told from the turn's own direct calls, with the notes it wrote"
     chain([], { landed: false, untold: true, notebook: true, notes: true }).map((l) => l.id),
     ["input", "untold", "notebook", "notes"],
   )
+})
+
+test("formatTurnRanges collapses consecutive turns into compact ranges and caps disjoint runs", () => {
+  assert.equal(formatTurnRanges([]), "")
+  assert.equal(formatTurnRanges([1]), "1")
+  assert.equal(formatTurnRanges([2, 1, 2]), "1–2")
+  assert.equal(formatTurnRanges([1, 2, 3, 5, 8, 9]), "1–3, 5, 8–9")
+  assert.equal(formatTurnRanges([1, 3, 5, 7, 9]), "1–9 · 5")
 })

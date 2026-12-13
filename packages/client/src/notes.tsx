@@ -6,6 +6,7 @@ import type { NodeId, StoryId } from "@effect-tavern/runtime/src/ids.ts"
 import { Accordion, AccordionHeader, AccordionItem, AccordionPanel, AccordionTrigger } from "@ui-sdk/solid/accordion"
 import { Button } from "@ui-sdk/solid/button"
 import { Collapsible, CollapsiblePanel, CollapsibleTrigger } from "@ui-sdk/solid/collapsible"
+import { Popover, PopoverContent, PopoverTitle, PopoverTrigger } from "@ui-sdk/solid/popover"
 import { createEffect, createMemo, createSignal, For, Show } from "solid-js"
 import { AsyncView } from "./async-view.tsx"
 import { autosize } from "./autosize.ts"
@@ -14,7 +15,7 @@ import { ask, dialogHandle, Modal } from "./controls.tsx"
 import { t } from "./i18n.ts"
 import { Archive, Caret, Edit } from "./icons.tsx"
 import { PTEXT } from "./inspect-part.tsx"
-import { isNoteKey, noteGroups } from "./note-groups.ts"
+import { formatTurnRanges, isNoteKey, noteGroups } from "./note-groups.ts"
 import { open } from "./pages.ts"
 import { Marked } from "./request-view.tsx"
 import { dreaming, log, working } from "./store.ts"
@@ -186,6 +187,7 @@ const NoteBody = (props: { story: StoryId; id: NodeId; note: NoteMeta; q: string
     for (let at = all().nodes.get(id); at; at = at.parent === null ? undefined : all().nodes.get(at.parent)) n++
     return n
   }
+  const refs = createMemo(() => props.note.turnRefs.map((id) => ({ id, n: place(id) })).sort((a, b) => a.n - b.n))
   const archive = () => {
     const { story, id } = props
     const { key } = props.note
@@ -216,17 +218,39 @@ const NoteBody = (props: { story: StoryId; id: NodeId; note: NoteMeta; q: string
         )}
       </Show>
       <div class="flex flex-wrap items-center gap-1">
-        <For each={props.note.turnRefs} keyed={(id) => id}>
-          {(id) => (
+        <Show when={refs().length === 1 && refs()[0]}>
+          {(only) => (
             <Button
-              class="btn xs"
-              aria-label={t("notes.fromTurn", { key: props.note.key, n: place(id()) })}
-              onClick={() => open({ inspect: id() })}
+              class="btn xs tabular-nums"
+              aria-label={t("notes.fromTurn", { key: props.note.key, n: only().n })}
+              onClick={() => open({ inspect: only().id })}
             >
-              {t("common.turnN", { n: place(id()) })}
+              {t("common.turnN", { n: only().n })}
             </Button>
           )}
-        </For>
+        </Show>
+        <Show when={refs().length > 1}>
+          <Popover>
+            <PopoverTrigger class="btn xs tabular-nums" aria-label={t("notes.fromTurns", { key: props.note.key })}>
+              <span>{t("notes.turnsRange", { range: formatTurnRanges(refs().map((r) => r.n)) })}</span>
+              <Caret class="size-3 text-ink-3" aria-hidden="true" />
+            </PopoverTrigger>
+            <PopoverContent class="popup-list max-h-60 overflow-y-auto" sideOffset={4} align="start">
+              <PopoverTitle class="sr-only">{t("notes.fromTurns", { key: props.note.key })}</PopoverTitle>
+              <For each={refs()} keyed={(r) => r.id}>
+                {(r) => (
+                  <Button
+                    class="item tabular-nums"
+                    aria-label={t("notes.fromTurn", { key: props.note.key, n: r().n })}
+                    onClick={() => open({ inspect: r().id })}
+                  >
+                    {t("common.turnN", { n: r().n })}
+                  </Button>
+                )}
+              </For>
+            </PopoverContent>
+          </Popover>
+        </Show>
         <span class="ms-auto inline-flex gap-1">
           <NoteEditor
             story={props.story}

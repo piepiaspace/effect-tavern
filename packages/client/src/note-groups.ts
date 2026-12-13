@@ -24,3 +24,17 @@ export const noteGroups = (notes: readonly NoteMeta[]): NoteGroup[] => {
     ...(lone.length ? [{ notes: lone.map((note) => ({ note, label: note.key })) }] : []),
   ]
 }
+
+/** Compresses sorted turn numbers into compact ranges (`1–3, 5, 8–9`, or `1–32 · 16` when > 3 disjoint runs). */
+export const formatTurnRanges = (turns: readonly number[]): string => {
+  const uniq = [...new Set(turns)].sort((a, b) => a - b)
+  if (!uniq.length) return ""
+  const runs: [number, number][] = []
+  for (const n of uniq) {
+    const last = runs.at(-1)
+    if (last && n === last[1] + 1) last[1] = n
+    else runs.push([n, n])
+  }
+  if (runs.length > 3) return `${uniq[0]}–${uniq.at(-1)} · ${uniq.length}`
+  return runs.map(([a, b]) => (a === b ? String(a) : `${a}–${b}`)).join(", ")
+}
