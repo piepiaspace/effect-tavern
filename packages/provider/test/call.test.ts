@@ -16,6 +16,8 @@ import {
   object,
   streamed,
   text,
+  Usage,
+  usage,
   type CallOptions,
   type Message,
   type Model,
@@ -889,4 +891,39 @@ test("openai-compatible object(): strict schema shape, json mode carries the sch
   assert.ok(last)
   assert.equal(last.role, "system")
   assert.match(last.content, /JSON Schema:\n\{.*"again"/)
+})
+
+test("Usage.reasoning captures reasoningTokens while remaining backward-compatible with stored JSON", () => {
+  const withReasoning = usage({
+    inputTokens: 120,
+    outputTokens: 80,
+    totalTokens: 200,
+    inputTokenDetails: { noCacheTokens: 100, cacheReadTokens: 20, cacheWriteTokens: 0 },
+    outputTokenDetails: { textTokens: 30, reasoningTokens: 50 },
+  })
+  assert.deepEqual(withReasoning, { input: 120, output: 80, cacheRead: 20, cacheWrite: 0, reasoning: 50 })
+
+  const withoutReasoning = usage({
+    inputTokens: 120,
+    outputTokens: 30,
+    totalTokens: 150,
+    inputTokenDetails: { noCacheTokens: 120, cacheReadTokens: 0, cacheWriteTokens: 0 },
+    outputTokenDetails: { textTokens: 30, reasoningTokens: 0 },
+  })
+  assert.deepEqual(withoutReasoning, { input: 120, output: 30, cacheRead: 0, cacheWrite: 0 })
+
+  const decode = Schema.decodeUnknownSync(Usage)
+  assert.deepEqual(decode({ input: 10, output: 5, cacheRead: 0, cacheWrite: 0 }), {
+    input: 10,
+    output: 5,
+    cacheRead: 0,
+    cacheWrite: 0,
+  })
+  assert.deepEqual(decode({ input: 10, output: 5, cacheRead: 0, cacheWrite: 0, reasoning: 3 }), {
+    input: 10,
+    output: 5,
+    cacheRead: 0,
+    cacheWrite: 0,
+    reasoning: 3,
+  })
 })

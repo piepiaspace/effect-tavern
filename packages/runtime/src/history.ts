@@ -1,9 +1,9 @@
-// One token-budget boundary drives the narrator transcript, fact ledger and window-resident deliveries.
-// The folded prefix may carry a summary built from discrete turn events.
+// Two-gate sticky windowing and Epoch Handoff for the narrator transcript (#332 Stage C).
+// Active transcript grows monotonically until swapCeiling, then swaps once to a sticky NodeId anchor
+// (aligned to a prewarmed prose handoff when available) while keeping >= 4 turns and >= 1 fixed assistant reply.
 import type { Msg } from "./fragment.ts"
+import type { NodeId } from "./ids.ts"
 import { prose, type Turn } from "./journal.ts"
-
-export const factsOf = (t: Turn): readonly string[] => t.events
 
 export const boundaryIndex = (path: readonly Turn[]) =>
   Math.max(
@@ -18,56 +18,166 @@ export interface Summary {
   text: string
 }
 
-export const makeSummaries = () => {
-  const table = new Map<string, { sum: Summary; over: readonly Turn[] }>()
-  const current = (over: readonly Turn[], path: readonly Turn[]) =>
-    over.length <= path.length && over.every((t, i) => t === path[i])
-  return {
-    compress: (path: readonly Turn[], keepLast: number): Summary | undefined => {
-      const range = path.slice(0, Math.max(0, path.length - keepLast))
-      if (!range.length) return undefined
-      const k = `${range[0].id}-${range[range.length - 1].id}`
-      const hit = table.get(k)
-      if (hit && current(hit.over, range)) return hit.sum
-      const facts = range.flatMap(factsOf)
-      if (!facts.length) return undefined
-      const s: Summary = { from: range[0].id, to: range[range.length - 1].id, text: `Summary: ${facts.join(" ")}` }
-      table.set(k, { sum: s, over: range })
-      return s
-    },
-  }
-}
-
 export interface Policy {
-  budget: number // estimated tokens (tokens.ts) the unfolded tail may hold
-  keep: number // turns the tail always keeps
-  block: number // the boundary moves this many turns at a time
+  /** Target active window tokens to keep after a swap. */
+  readonly lowTarget: number
+  /** Active window watermark (tokens) where background dreaming prewarms a standby handoff. */
+  readonly prewarm: number
+  /** Active window ceiling (tokens) that triggers an instant sticky swap. */
+  readonly swapCeiling: number
+  /** Minimum turns always kept in the active tail (locks Gemini's fixed model-turn cache anchor). */
+  readonly keep: number
 }
 
-export const defaultContextTokens = 1_048_576
+export const DEFAULT_CONTEXT_TOKENS = 128_000
+export const LOW_TARGET_CAP = 16_000
+export const PREWARM_CAP = 32_000
+export const SWAP_CEILING_CAP = 48_000
+export const MIN_KEEP_TURNS = 4
 export const share = 0.5
-export const reserve = 8000
+export const reserve = 8_000
+
 export const policyFor = (contextTokens?: number, threshold = share): Policy => {
   const ratio = Number.isFinite(threshold) ? Math.max(0.1, Math.min(1, threshold)) : share
-  const window = contextTokens ?? defaultContextTokens
-  return {
-    budget: ratio >= 1 ? Number.POSITIVE_INFINITY : Math.max(0, Math.floor(window * ratio) - reserve),
-    keep: 2,
-    block: 2,
+  if (ratio >= 1) {
+    return {
+      lowTarget: Number.POSITIVE_INFINITY,
+      prewarm: Number.POSITIVE_INFINITY,
+      swapCeiling: Number.POSITIVE_INFINITY,
+      keep: MIN_KEEP_TURNS,
+    }
   }
+  const window = contextTokens ?? DEFAULT_CONTEXT_TOKENS
+  const usable = Math.max(0, Math.floor(window * ratio) - reserve)
+  const swapCeiling = Math.min(SWAP_CEILING_CAP, usable)
+  const prewarm = Math.min(PREWARM_CAP, Math.floor((swapCeiling * 2) / 3))
+  const lowTarget = Math.min(LOW_TARGET_CAP, Math.floor(swapCeiling / 3))
+  return { lowTarget, prewarm, swapCeiling, keep: MIN_KEEP_TURNS }
 }
 
-export const folded = (path: readonly Turn[], cost: (t: Turn) => number, p: Policy) => {
-  const cap = Math.max(0, Math.floor((path.length - p.keep) / p.block) * p.block)
-  let j = path.length
-  for (let sum = 0; j > 0 && (sum += cost(path[j - 1])) <= p.budget; j--);
-  return Math.min(cap, Math.ceil(j / p.block) * p.block)
+const hasInput = (t: Turn): boolean => Boolean(t.input.text || t.input.note || t.input.invoke?.length)
+const hasAssistantReply = (t: Turn): boolean => prose(t).trim().length > 0
+
+/** Sticky window start index within `turns` (already sliced from `boundaryIndex`), or 0 when unswapped. */
+export const stickyStartIndex = (turns: readonly Turn[]): number => {
+  for (let i = turns.length - 1; i >= 0; i--) {
+    const target = turns[i].windowStart
+    if (target === undefined) continue
+    const idx = turns.findIndex((t) => t.id === target)
+    return idx > 0 ? idx : 0
+  }
+  return 0
+}
+
+/** Latest prewarmed prose handoff in the folded prefix `turns[0..start-1]`, or undefined when none exists. */
+export const handoffBefore = (turns: readonly Turn[], start: number): Summary | undefined => {
+  if (start <= 0) return undefined
+  for (let i = start - 1; i >= 0; i--) {
+    const text = turns[i].handoff?.trim()
+    if (text) return { from: turns[0].id, to: turns[i].id, text }
+  }
+  return undefined
+}
+
+/** Whether `turns.slice(start)` (after narratorHistory's user-turn alignment) still holds >= 1 fixed assistant reply. */
+const keepsAssistantAnchor = (turns: readonly Turn[], start: number): boolean => {
+  const slice = turns.slice(start)
+  const firstUser = start > 0 ? slice.findIndex(hasInput) : 0
+  if (firstUser < 0) return false
+  return slice.slice(firstUser).some(hasAssistantReply)
+}
+
+/** Computes a new sticky start index within `turns` when the active window exceeds `p.swapCeiling`, else undefined.
+ *  Prefers aligning directly after the latest prewarmed `handoff` so handoff + tail have zero gap and zero overlap,
+ *  while always keeping >= `p.keep` turns and >= 1 fixed assistant reply. */
+export const chooseSwapStart = (
+  turns: readonly Turn[],
+  currentStart: number,
+  cost: (t: Turn) => number,
+  headCost: number,
+  p: Policy,
+): number | undefined => {
+  if (!Number.isFinite(p.swapCeiling)) return undefined
+  let activeTokens = headCost
+  for (let i = currentStart; i < turns.length; i++) activeTokens += cost(turns[i])
+  if (activeTokens <= p.swapCeiling) return undefined
+
+  let maxStart = turns.length - p.keep
+  while (maxStart > currentStart && !keepsAssistantAnchor(turns, maxStart)) maxStart--
+  if (maxStart <= currentStart) return undefined
+
+  // Prefer aligning right after the latest warm-standby handoff in [currentStart, maxStart - 1]
+  for (let i = maxStart - 1; i >= currentStart; i--) {
+    if (!turns[i].handoff?.trim()) continue
+    const aligned = i + 1
+    let alignedTokens = headCost
+    for (let j = aligned; j < turns.length; j++) alignedTokens += cost(turns[j])
+    if (alignedTokens <= p.swapCeiling && keepsAssistantAnchor(turns, aligned)) return aligned
+    break
+  }
+
+  // Fallback: retain roughly lowTarget tokens from the newest end, clamped to [currentStart + 1, maxStart]
+  let targetStart = turns.length
+  let keptTokens = headCost
+  while (targetStart > currentStart + 1) {
+    const nextCost = cost(turns[targetStart - 1])
+    if (keptTokens + nextCost > p.lowTarget && turns.length - targetStart >= p.keep) break
+    keptTokens += nextCost
+    targetStart--
+  }
+  const candidate = Math.min(maxStart, Math.max(currentStart + 1, targetStart))
+  let chosen = candidate
+  while (chosen > currentStart && !keepsAssistantAnchor(turns, chosen)) chosen--
+  return chosen > currentStart ? chosen : undefined
+}
+
+export interface ActiveWindow {
+  readonly boundary: number
+  readonly turns: readonly Turn[]
+  readonly start: number
+  readonly absolute: number
+  readonly tokens: number
+  readonly summary: Summary | undefined
+  readonly hasPrewarmedHandoff: boolean
+  readonly swapStart: number | undefined
+  readonly swapNodeId: NodeId | undefined
+}
+
+/** Resolves the current epoch's sticky window, token watermark, handoff summary, and whether a swap is due. */
+export const resolveWindow = (
+  path: readonly Turn[],
+  cost: (t: Turn) => number,
+  headCost: number,
+  p: Policy,
+): ActiveWindow => {
+  const boundary = boundaryIndex(path)
+  const turns = path.slice(boundary)
+  const start = stickyStartIndex(turns)
+  let activeTokens = headCost
+  let hasPrewarmedHandoff = false
+  for (let i = start; i < turns.length; i++) {
+    activeTokens += cost(turns[i])
+    if (turns[i].handoff?.trim()) hasPrewarmedHandoff = true
+  }
+  const swapStart = chooseSwapStart(turns, start, cost, headCost, p)
+  const effectiveStart = swapStart ?? start
+  return {
+    boundary,
+    turns,
+    start: effectiveStart,
+    absolute: boundary + effectiveStart,
+    tokens: activeTokens,
+    summary: handoffBefore(turns, effectiveStart),
+    hasPrewarmedHandoff,
+    swapStart,
+    swapNodeId: swapStart !== undefined ? turns[swapStart].id : undefined,
+  }
 }
 
 export const narratorHistory = (path: readonly Turn[], sum?: Summary, start = 0): Msg[] => {
   path = epoch(path).slice(start)
   if (start > 0) {
-    const first = path.findIndex((t) => t.input.text || t.input.note || t.input.invoke?.length)
+    const first = path.findIndex(hasInput)
     path = first < 0 ? [] : path.slice(first)
   }
   return [
@@ -82,7 +192,7 @@ export const narratorHistory = (path: readonly Turn[], sum?: Summary, start = 0)
         ]
       : []),
     ...path.flatMap((t): Msg[] => [
-      ...(t.input.text || t.input.note || t.input.invoke?.length
+      ...(hasInput(t)
         ? [
             {
               role: "user",

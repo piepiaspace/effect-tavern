@@ -18,7 +18,7 @@ const sandbox = await prepareSandbox(
 type Turn = TurnOf
 // Scripted prose is a few tokens a turn, so a budget of 0 folds as early as `keep` and `block` allow: two turns kept,
 // the boundary a block of two behind them.
-const derivedOf = (card: Card, policy = { budget: 0, keep: 2, block: 2 }) => {
+const derivedOf = (card: Card, policy = { lowTarget: 0, prewarm: 0, swapCeiling: 0, keep: 2 }) => {
   const A = assemble(prepareCard(card, 0, undefined, { preparePure: sandbox.preparePure }), {})
   return makeDerived(
     () => A,
@@ -140,6 +140,7 @@ test("The summary, history and residency read one window over the same immutable
     path = add(path, {
       input: { text: i === 2 ? "" : String(i) },
       events: ["T" + i, "D" + i],
+      ...(i === 1 ? { handoff: "Handoff for T0..T1" } : {}),
       deliveries: [
         {
           resourceId: ResourceId.make("card:" + i),
@@ -153,10 +154,10 @@ test("The summary, history and residency read one window over the same immutable
     })
   }
   const view = () => d.at(path)
-  // two turns folded into the summary, built from their events
+  // two turns folded into the prewarmed prose handoff
   assert.equal(view().fold(), 2)
-  assert.equal(view().summary()?.text, "Summary: T0 D0 T1 D1")
-  assert.equal(view().summary(), view().summary())
+  assert.equal(view().summary()?.text, "Handoff for T0..T1")
+  assert.deepEqual(view().summary(), view().summary())
   // the folded window starts at the first turn with a line: turn 2 is a passage (none), so history starts at 3
   assert.deepEqual(
     view()

@@ -55,15 +55,13 @@ export interface CallOptions {
   deliver?: DeliverMode
   /** Narrative tool choice defaults to auto. */
   toolChoice?: "auto" | "force"
-  /** The delivery tool's name, description and `text` parameter description under `deliver: "tool"`; an absent or
-   *  blank field keeps the default. A name not every vendor accepts fails the call before it is sent. */
+  /** The delivery tool's name, description and `text` parameter description under `deliver: "tool"`. */
   deliverTool?: DeliverTool
   /** `"off"`: disable cache writes (Anthropic strips breakpoints; Gemini sends `cache_control: { mode: "off" }`). */
   cache?: "off"
-  /** Merged under the model's own provider key; use for anything the connection config does not name. */
+  /** Merged under the model's own provider key. */
   providerOptions?: Record<string, Record<string, unknown>>
 }
-
 export { breakpoint, type CacheMode, type CacheTtl } from "./cache.ts"
 
 const GEMINI_BUDGET: Record<Effort, number> = { off: 0, low: 2048, medium: 8192, high: 24576, max: 32768 }
@@ -237,6 +235,7 @@ export const Usage = Schema.Struct({
   output: Schema.mutableKey(Schema.Number),
   cacheRead: Schema.mutableKey(Schema.Number),
   cacheWrite: Schema.mutableKey(Schema.Number),
+  reasoning: Schema.optionalKey(Schema.mutableKey(Schema.Number)),
 })
 export type Usage = typeof Usage.Type
 const ZERO_USAGE: Usage = { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 }
@@ -245,6 +244,7 @@ export const usage = (u: LanguageModelUsage): Usage => ({
   output: u.outputTokens ?? 0,
   cacheRead: u.inputTokenDetails.cacheReadTokens ?? 0,
   cacheWrite: u.inputTokenDetails.cacheWriteTokens ?? 0,
+  ...(u.outputTokenDetails?.reasoningTokens ? { reasoning: u.outputTokenDetails.reasoningTokens } : {}),
 })
 
 export class ModelError extends Schema.TaggedError<ModelError>()("tavern/ModelError", {

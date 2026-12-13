@@ -51,7 +51,12 @@ test("only a confirmed motif paragraph reaches the writer", async () => {
       assert.ok(prompt.includes(`<recent_motifs>\n${motif}\n</recent_motifs>`))
       return { text: JSON.stringify({ "hit-1": "Moonlight reached the water." }) }
     }
-    assert.ok(!prompt.includes(motif))
+    if (doc.phase === "narrate" && echo) {
+      // Active parent motifs are projected into Zone 4 (<avoid_motifs>) when echo suppression is enabled
+      if (prompt.includes(motif)) assert.ok(prompt.includes("<avoid_motifs>"))
+    } else {
+      assert.ok(!prompt.includes(motif))
+    }
     return { text: answer }
   })
   const s = makeSession({

@@ -22,7 +22,9 @@ import {
   type StateBand,
 } from "./state-schema.ts"
 
+import { newsState } from "./state-news.ts"
 export { parseScopePath, readScopePath } from "./state-path.ts"
+export { newsState }
 
 export {
   classify,
@@ -44,9 +46,7 @@ export {
   type FieldKind,
   type StateAnnotations,
 } from "./state-schema.ts"
-
 export { renderTsSignature, selectVisibleUnionBranch } from "./state-representation.ts"
-
 export const JsonPatchOp = Schema.Union([
   Schema.Struct({
     op: Schema.Literal("add"),
@@ -74,11 +74,9 @@ export const StateSpec = Schema.Struct({
   initial: Schema.Json,
 })
 export type StateSpec = typeof StateSpec.Type
-
 export const CardLogic = Schema.Union([Schema.String, Schema.Struct({ source: Schema.String })])
 export type CardLogic = typeof CardLogic.Type
 export const cardLogicSource = (logic: CardLogic): string => (typeof logic === "string" ? logic : logic.source)
-
 export class StateError extends Schema.TaggedError<StateError>()("tavern/StateError", {
   message: Schema.String,
   path: Schema.optionalKey(Schema.String),
@@ -112,6 +110,7 @@ export interface CompiledState {
   readonly resolvePointer: (path: string) => ResolvedNode | undefined
   readonly listFields: () => readonly ResolvedNode[]
   readonly visibleState: (state: Schema.Json) => Schema.Json
+  readonly newsState: (state: Schema.Json) => Schema.Json
   readonly bandOf: (path: string, value: unknown) => StateBand | undefined
   readonly bakePatch: (
     base: Schema.Json,
@@ -446,6 +445,7 @@ export const compileState = (spec: StateSpec = EMPTY_STATE_SPEC): CompiledState 
     resolvePointer,
     listFields,
     visibleState,
+    newsState: (state) => newsState(initial, state),
     bandOf,
     bakePatch,
     setAtPointer,

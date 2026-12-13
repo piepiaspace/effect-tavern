@@ -162,7 +162,11 @@ export const runStageTools = (model: Model, initial: readonly Message[], options
           signal.throwIfAborted()
           model.exchange?.finish(replyText(r.response.messages))
           const used = usage(r.usage)
-          for (const k of Object.keys(total) as (keyof Usage)[]) total[k] += used[k]
+          total.input += used.input
+          total.output += used.output
+          total.cacheRead += used.cacheRead
+          total.cacheWrite += used.cacheWrite
+          if (used.reasoning) total.reasoning = (total.reasoning ?? 0) + used.reasoning
           step.usage = used
           step.response = copy(r.response.messages)
           step.finishReason = r.finishReason

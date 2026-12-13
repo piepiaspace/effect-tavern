@@ -322,6 +322,7 @@ export const makePrepareTurn = (deps: ContextEngineDeps) => {
               anchorNodeId,
               anchorPath: path,
               state: visibleState ?? {},
+              initialState: compiledState.visibleState(compiledState.initial),
               derived: (pre.derived as Readonly<Record<string, unknown>> | undefined) ?? {},
               notebook,
               notes,

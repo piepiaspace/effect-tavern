@@ -16,7 +16,7 @@ import {
 } from "../../context-engine/dream.ts"
 import type { StoryContextPort } from "../../context-engine/evidence.ts"
 import { mergeNoteOps } from "../../context-engine/notes.ts"
-import { DREAM } from "../../context-engine/prompts.ts"
+import { DREAM, DREAM_HANDOFF } from "../../context-engine/prompts.ts"
 import type { NodeId } from "../../ids.ts"
 import { prepareNarrate } from "../../preview.ts"
 import { Rejected } from "../../rejected.ts"
@@ -75,13 +75,17 @@ export const dreamerFor = (
     const path = story.chain(base)
     const node = path.at(-1)!
     const fresh = freshTurns(path)
+    const prewarm = scene.derived.at(path).needsPrewarm()
     if (asked) {
       if (!fresh.length) throw new Rejected({ message: `node ${base}: no turn since its notes were last kept` })
     } else {
       if (node.end !== "end" || (node.stages?.record && node.stages.record.status !== "committed")) return
+      if (!fresh.length) return
       const unkept = freshTurns(path, (t) => !!t.dreamt || story.tried.has(t.id))
-      if (!unkept.length || (!node.boundary && freshTokens(unkept) < DREAM_AFTER_TOKENS)) return
+      const triggerByPrewarm = prewarm && !story.tried.has(base)
+      if (!triggerByPrewarm && (!unkept.length || (!node.boundary && freshTokens(unkept) < DREAM_AFTER_TOKENS))) return
     }
+    const prompt = prewarm ? `${DREAM}${DREAM_HANDOFF}` : DREAM
     story.tried.add(base)
     return emitting(
       (emit) =>
@@ -97,7 +101,7 @@ export const dreamerFor = (
               stage: "direct",
               sleep: "dream",
               reference: blocks,
-              task: DREAM,
+              task: prompt,
             })
             return { out: yield* calls.obj(emit, "direct", DreamOutput, messages, task), open }
           })
@@ -106,7 +110,7 @@ export const dreamerFor = (
           const onTop = (resolved: Model, prefix: readonly Message[]) =>
             Effect.gen(function* () {
               const { blocks, open } = reference(fresh, true)
-              const messages = (): Message[] => [...prefix, { role: "user", content: [...blocks, DREAM].join("\n\n") }]
+              const messages = (): Message[] => [...prefix, { role: "user", content: [...blocks, prompt].join("\n\n") }]
               const out = yield* calls.obj(emit, "direct", DreamOutput, messages, {
                 ...task,
                 resolved,
@@ -123,12 +127,18 @@ export const dreamerFor = (
           if (!story.held.log.nodes.has(base)) return
           const at = story.chain(base)
           const { ops, bodies, refused } = planDream(at, { before, now: scene.derived.at(at).notes(), open }, out)
-          if (refused.length && refused.length === (out.notes?.length ?? 0) + (out.forget?.length ?? 0))
+          const handoff = prewarm ? out.handoff?.trim() || undefined : undefined
+          if (!handoff && refused.length && refused.length === (out.notes?.length ?? 0) + (out.forget?.length ?? 0))
             return yield* modelError(new Error(`no note could be kept: ${refused[0]}`))
           const change = scene.amend(
             base,
             (cur) => ({
-              node: { ...cur, ...(ops.length && { noteOps: mergeNoteOps(cur.noteOps, ops) }), dreamt: true as const },
+              node: {
+                ...cur,
+                ...(ops.length && { noteOps: mergeNoteOps(cur.noteOps, ops) }),
+                ...(handoff && { handoff }),
+                dreamt: true as const,
+              },
               fold: false,
               bodies,
             }),

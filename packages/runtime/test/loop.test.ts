@@ -95,7 +95,7 @@ const scripted = fake((o) => script(o))
 const model = () => scripted
 // Scripted prose is a few tokens a turn, so a budget of 0 folds as early as `keep` and `block` allow: two turns kept,
 // the boundary a block of two behind them.
-const policy = { budget: 0, keep: 2, block: 2 }
+const policy = { lowTarget: 0, prewarm: 0, swapCeiling: 0, keep: 2 }
 const S = makeSession({ card: full, rows: () => player, model, policy }) // the RPG card
 test("scripted turns preserve streaming, state, deliveries, caching and branch edits", async () => {
   assert.equal(S.meta.hasPlayerCharacter, true) // the default channel the client opens on: undeclared is act
@@ -252,36 +252,27 @@ test("scripted turns preserve streaming, state, deliveries, caching and branch e
     assert.ok(str(lastNarr()).includes(full.lore.find((e) => e.id === "li")!.layers![2]))
     assert.equal(stateOf(S.node(t6.id)).bond, 16)
 
-    // Compression in the loop: at 4 turns on the path, the first block (t1, t2) is folded.
+    // Compression in the loop: at 4 turns on the path, the first turns (t1, t2) fold out and windowStart locks at t3.
     const v6 = str(lastNarr())
-    assert.ok(
-      v6.includes("Summary:") &&
-        !v6.includes(prose(t1)) &&
-        !v6.includes(prose(t2)) &&
-        v6.includes(prose(t3)) &&
-        v6.includes(prose(t5)),
-    )
+    assert.ok(!v6.includes(prose(t1)) && !v6.includes(prose(t2)) && v6.includes(prose(t3)) && v6.includes(prose(t5)))
+    assert.equal(t6.windowStart, t3.id)
     assert.ok(
       v6.includes(full.lore.find((e) => e.id === "li")!.layers![1]) &&
         v6.includes(full.lore.find((e) => e.id === "li")!.layers![0]),
     ) // lore delivered inside the folded range survives in the fold
-    const summary = (v: string) => v.match(/Summary:[^]*?(?=\n(?:user|assistant):|$)/)?.[0]
-    // Boundary moves in blocks: one more turn keeps the same summary; lore dedupe still sees the folded deliveries.
+    // Lore dedupe still sees the folded deliveries; advancing under swapCeiling=0 moves the sticky start forward.
     i = calls().length
     const t7 = yield* go(S.act(t6.id, { text: "speak about Li" }))
     assert.deepEqual(since(i), ["narrate", "record", "record"])
     assert.deepEqual(t7.read, [])
-    assert.ok(str(lastNarr()).includes("Summary:") && str(lastNarr()).includes(prose(t3)))
     yield* go(S.act(t7.id, { text: "wait more" }))
     const v8 = str(lastNarr())
     assert.ok(!v8.includes(prose(t3)) && v8.includes(prose(t6)))
-    // The view is a function of (path, policy), not of what other branches have cached: a sibling of t7 re-renders the
-    // shorter path and still folds only the first block, even though a longer fold was just built for t8.
+    // A sibling of t7 re-renders the shorter path under t6, independent of t8's further fold.
     const t7b = yield* go(S.swipe(t7.id))
     const v7b = str(lastNarr())
     assert.deepEqual([t7b.parent, t7b.input], [t6.id, t7.input])
-    assert.ok(v7b.includes(prose(t3)) && v7b.includes(prose(t5)) && !v7b.includes(prose(t2)))
-    assert.notEqual(summary(v7b), summary(v8))
+    assert.ok(v7b.includes(prose(t5)) && v7b.includes(prose(t6)) && !v7b.includes(prose(t2)))
 
     // Reword keeps the frozen direction and deliveries under the same parent.
     i = calls().length

@@ -1,38 +1,16 @@
 // The document each stage reads, assembled in one place: every wrapper, label and line of harness wording lives here,
 // so one module owns what a model reads (fragment.ts evaluates the slots, history.ts the views, layer.ts the split).
 // Two skeletons, one function, one tag vocabulary: story material inside named tags, instructions apart from it.
-// Narrate goes out in five zones whose order is hardcoded here, never configured:
-//   head     the hat's narrate.lead; the DELIVER line under tool delivery; `<standing_context>`; the card's fiction;
-//            the hat's narrate.head. Cache breakpoint on its last message (the connection's TTL).
-//   history  the fold as `<story_summary>` (a breakpoint), then the transcript (a breakpoint on its last message).
-//   input    the hat's narrate.turn, then the player's line ("Continue." for a note-only turn).
-//   turn     one system message: the boundary comment, `<recalled_context>` (lookup's deliveries, title and text),
-//            `<turn_state>` (Known, Current) and the frozen `<stage_directions>`.
-//            It sits directly after the user message, the one place Anthropic takes
-//            a mid-conversation system message (verified live).
-//   tail     the player's tail fragments as one `<writing_tail>`, then the hat's narrate.tail.
-// Inside a zone every source keeps its authored order and nothing moves by role: `<standing_context>` holds the persona,
-// then the card's entries, then the pack's (the tail the card's, then the pack's); the fiction goes in card order, each
-// run of consecutive system fragments one `<fiction>` message and each user/assistant fragment its own message in
-// place; a hat's slot goes in the hat's order, tool handshakes included. `when` and `enabled` only filter (fragment.ts),
-// never move. A container with nothing in it is never sent. Everything before this turn's input is a cached read next
-// turn. Roles go out as written: the provider's `wire()` alone relabels a system message a vendor refuses as user, its
-// content and position untouched.
-// Under a hat's delivery tool (#221) and its wrap (#220): the narrate document is built exactly as above, then
-// `wrapNarrate` partitions it by subzone. The hat's lead and tail stay `messages[]`; every other message goes, in
-// document order and as it would have been sent, into the delivery tool's description as role-marked text sections
-// (`<message role="…">`), placed at its `{{context}}` hole or after its own wording. No message carries a cache
-// breakpoint then: the tool definition precedes everything in every vendor's cache order and changes each turn.
-// The off-stage passes classify or extract (#167): `STAGE_ROLE` and a read-only `<standing_context>` as the cached head (polish and record
-// wear the hat's review.head after it; lookup and direct wear nothing), one system message of
-// reference in tags (`<story_summary>`, `<recalled_context>`, `<rules>`, `<state>`, `<guide>`;
-// lookup's Available block and the Player note as lines), then one user message holding the
-// tagged material (`<input>`, `<draft>`, `<scene>`) followed after its closing tag by the stage's task: the same
-// message boundary on Anthropic, Gemini and OpenAI-compatible, never an assistant prefill or a bare story line that
-// invites a roleplay continuation. A note accompanies the line in lookup, direct and narrate. A note alone also serves as
-// the input for stages that classify the player's line.
-// Spans: each slot, entry and line of wording is pushed where it lands, so a span slices back to its source's text;
-// tags and comments are written raw.
+// Narrate goes out in five zones (order hardcoded):
+//   head     hat.lead, DELIVER (tool mode), `<standing_context>`, card fiction, hat.head; cache breakpoint on last msg.
+//   history  fold as `<story_summary>` (breakpoint), then transcript (breakpoint on last msg).
+//   input    hat.turn, then player's line ("Continue." for note-only).
+//   turn     one system msg: boundary comment, `<recalled_context>`, `<turn_state>`, `<stage_directions>`, `<avoid_motifs>`.
+//   tail     player's `<writing_tail>`, then hat.tail.
+// Inside a zone sources keep authored order (`when`/`enabled` only filter, never move). Empty containers are omitted.
+// Under hat tool-wrap (#220/#221), `wrapNarrate` moves non-lead/tail messages into the delivery tool description with no cache breakpoints.
+// Off-stage passes open with STAGE_ROLE + read-only `<standing_context>`, one system reference message, and one user task message.
+// Spans: each slot, entry and line of wording is pushed where it lands; tags and comments are raw.
 import type { CardId } from "./ids.ts"
 import { breakpoint, type CacheMode, type CacheTtl, type Message } from "@effect-tavern/provider/src/call.ts"
 import {
@@ -153,6 +131,7 @@ export type Ask =
       told: readonly { title: string; text: string; sourceRef?: SourceRef }[]
       state?: string // visible world state snapshot when non-empty
       direction?: string
+      motifs?: readonly string[] // parent node's active motifs projected into Zone 4 (#332)
     }
   | { stage: "polish"; guide: readonly string[]; prose: string; motifs?: readonly string[] }
   | {
@@ -1012,6 +991,16 @@ export const requestDetailed = (c: Common, a: Ask, w: Wire = {}): DetailedReques
       const directions: Piece[] = a.direction
         ? [{ text: a.direction, kind: "turn", source: { kind: "story", label: "direction", path: "direction" } }]
         : []
+      const cleanMotifs = (a.motifs ?? []).map((m) => m.trim()).filter(Boolean)
+      const avoid: Piece[] = cleanMotifs.length
+        ? [
+            {
+              text: `Avoid repeating recent overused motifs: ${cleanMotifs.join("; ")}.`,
+              kind: "turn",
+              source: { kind: "story", label: "motifs", path: "motifs" },
+            },
+          ]
+        : []
       const recalled = a.told
         .filter((d) => d.text.trim())
         .map((d): Piece => ({
@@ -1026,13 +1015,14 @@ export const requestDetailed = (c: Common, a: Ask, w: Wire = {}): DetailedReques
             rawText: d.text,
           },
         }))
-      if (recalled.length || state.length || directions.length) {
+      if (recalled.length || state.length || directions.length || avoid.length) {
         const nw = writer()
         nw.raw(NOTE.turn)
         for (const [name, pieces, sep] of [
           ["recalled_context", recalled, "\n\n"],
           ["turn_state", state, "\n"],
           ["stage_directions", directions, "\n"],
+          ["avoid_motifs", avoid, "\n"],
         ] as const) {
           if (!pieces.length) continue
           nw.raw("\n\n")
@@ -1040,7 +1030,7 @@ export const requestDetailed = (c: Common, a: Ask, w: Wire = {}): DetailedReques
         }
         pushMsg(
           "turn",
-          recalled.length && !state.length && !directions.length ? "context" : "turn",
+          recalled.length && !state.length && !directions.length && !avoid.length ? "context" : "turn",
           sys(nw.text()),
           nw.spans,
         )
