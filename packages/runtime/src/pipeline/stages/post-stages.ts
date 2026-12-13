@@ -127,11 +127,21 @@ export const postStagesFor = (scene: Scene, story: StoryLog, calls: ReturnType<t
       // Wrap all Decision passes and the final Polish LLM call inside one guard so Skip/Stop interrupt cleanly.
       const work = Effect.gen(function* () {
         let keptZero = zeroTargets
+        let fullTextBlocked = false
         // Native-only false-positive gate applies ONLY to zero-tolerance lexicon hits; frequency-capped rules stay.
         if (keptZero.length) {
           const gq = polishGateQuestions({ prose: text, targets: keptZero })
-          const gated = yield* decisionPass(emit, "polish", gq.state, gq.questions, (answers) =>
-            polishGateFilter(answers, keptZero),
+          const gated = yield* decisionPass(
+            emit,
+            "polish",
+            gq.state,
+            gq.questions,
+            (answers) => polishGateFilter(answers, keptZero),
+            {
+              onError: ({ blocked }) => {
+                if (blocked) fullTextBlocked = true
+              },
+            },
           )
           if (gated !== undefined) keptZero = gated
         }
@@ -151,12 +161,12 @@ export const postStagesFor = (scene: Scene, story: StoryLog, calls: ReturnType<t
                   tq.state,
                   tq.questions,
                   (answers) => polishTailTargets(answers, tailJudges, tq.lastPara),
-                  { semantic: true },
+                  { semantic: true, onUnsettled: "skip" },
                 ),
               )
             }
           }
-          if (paraJudges.length) {
+          if (paraJudges.length && !fullTextBlocked) {
             const pq = polishParagraphQuestions({ prose: text, judges: paraJudges })
             if (pq.paras.length) {
               judgePasses.push(
@@ -166,7 +176,7 @@ export const postStagesFor = (scene: Scene, story: StoryLog, calls: ReturnType<t
                   pq.state,
                   pq.questions,
                   (answers) => polishParagraphTargets(answers, paraJudges, pq.paras),
-                  { semantic: true },
+                  { semantic: true, onUnsettled: "skip" },
                 ),
               )
             }

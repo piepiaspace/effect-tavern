@@ -223,9 +223,13 @@ export const callsFor = (A: Assembly, { model: modelFor, decision: decisionFor, 
     {
       semantic = false,
       decided, // the stage's decision model as it already resolved it, not resolved again
+      onUnsettled = "escalate",
+      onError,
     }: {
       semantic?: boolean
       decided?: Decided
+      onUnsettled?: "escalate" | "skip"
+      onError?: (info: { readonly blocked: boolean; readonly error: string }) => void
     } = {},
   ) =>
     Effect.gen(function* () {
@@ -242,11 +246,19 @@ export const callsFor = (A: Assembly, { model: modelFor, decision: decisionFor, 
         ? yield* M.decide(state, questions, { maxRetries: 0 }).pipe(
             Effect.match({
               onSuccess: (ok) => ({ ok }),
-              onFailure: (e) => ({ error: blocked(e) ? `blocked:${blocked(e)}` : e.message, fault: readFault(e) }),
+              onFailure: (e) => {
+                const reason = blocked(e)
+                return {
+                  error: reason ? `blocked:${reason}` : e.message,
+                  isBlocked: Boolean(reason),
+                  fault: readFault(e),
+                }
+              },
             }),
           )
-        : { error: error ?? "", fault }
+        : { error: error ?? "", isBlocked: false, fault }
       yield* active
+      if ("error" in r) onError?.({ blocked: r.isBlocked, error: r.error })
       const v = "ok" in r && M ? read(r.ok.answers, M.mode) : undefined
       const model = M?.modelId
       yield* emit({
@@ -256,7 +268,7 @@ export const callsFor = (A: Assembly, { model: modelFor, decision: decisionFor, 
         msgs: [{ role: "user", content: state }],
         out: {
           lines: v?.lines ?? [],
-          verdict: v?.value !== undefined ? "pass" : "escalate",
+          verdict: v?.value !== undefined ? "pass" : onUnsettled,
           ...("error" in r && { error: r.error }),
           ...(v?.delivered && { delivered: v.delivered }),
         },

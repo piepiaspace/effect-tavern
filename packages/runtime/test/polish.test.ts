@@ -1,9 +1,14 @@
 // src/polish.ts: the sentence splitter, the wildcard, the dialogue skip, the floor, density ceiling, switch, and splice.
 import { test } from "vite-plus/test"
-import { Schema } from "effect"
+import { Effect, Schema, Stream } from "effect"
 import assert from "node:assert/strict"
 import { readFileSync, writeFileSync } from "node:fs"
+import { fake, ModelError } from "@effect-tavern/provider"
 import type { Card } from "../src/card.ts"
+import { PackId } from "../src/ids.ts"
+import { makeSession, outcome, type Event } from "../src/session.ts"
+import { defaultAnswer, readStage } from "../support/script.ts"
+import { chat } from "./cards/index.ts"
 import { fieldLexicon } from "../src/lint.ts"
 import { compileState, pointerToTokens } from "../src/state.ts"
 import {
@@ -507,3 +512,72 @@ const lex: Rule[] = [{ pattern: "指节.{0,18}?白", tag: "cliche" }, { pattern:
 
 // max: hits allowed per 1000 characters of scanned prose; only strictly above max marks all hit sentences.
 const padTo = (s: string, len: number) => `${"雨".repeat(len - s.length - 1)}。${s}`
+
+test("polish short-circuits full-text paragraph judge after gate block and marks unsettled tail/paragraph judges as skip", async () => {
+  const safetyErr = () =>
+    new ModelError({
+      message: "Bad Request",
+      cause: new Error("safety"),
+      fault: {
+        code: "upstream",
+        status: 400,
+        message: "Bad Request",
+        body: JSON.stringify({ error: { code: "safety" } }),
+      },
+    })
+  const draft = `${"雨".repeat(FLOOR)}。他的指节攥得发白。\n\n第二段继续推进。\n\n第三段：不知道下次会是谁呢？`
+  const seenStates: string[] = []
+  const S = makeSession({
+    card: { ...chat, lore: [], theaters: [] },
+    rows: () => ({
+      pack: {
+        id: PackId.make("p1"),
+        name: "p1",
+        lexicon: [{ id: "knuckle", pattern: "指节.{0,18}?白", tag: "cliche" as const }],
+        polish: {
+          judges: [
+            { id: "j-tail", label: "结尾钩子", judge: "结尾是否有反问？", scope: "tail" as const },
+            { id: "j-para", label: "越权心理", judge: "是否替玩家下心理结论？", scope: "paragraph" as const },
+          ],
+        },
+      },
+    }),
+    model: (phase) =>
+      fake((o) => {
+        if (phase === "narrate") return { text: draft }
+        if (phase === "polish") return { text: JSON.stringify({ "hit-1": "他握紧了拳。" }) }
+        return defaultAnswer(readStage(o))
+      }),
+    decision: () => ({
+      mode: "native",
+      modelId: "fake-decision",
+      decide: (state) => {
+        seenStates.push(typeof state === "string" ? state : JSON.stringify(state))
+        return Effect.fail(safetyErr())
+      },
+    }),
+  })
+  const g = S.greet({ text: "开场。" }).node!
+  const calls: Extract<Event, { kind: "call" }>[] = []
+  await Effect.runPromise(
+    outcome(
+      S.act(g.id, { text: "继续" }).pipe(
+        Stream.tap((e) =>
+          Effect.sync(() => {
+            if (e.kind === "call") calls.push(e)
+          }),
+        ),
+      ),
+    ),
+  )
+  // Gate (full text with <t id="t0">) and tail (trailing 2 paragraphs only) ran; paragraph (full text with <p id="p0">) was short-circuited
+  assert.equal(seenStates.length, 2)
+  assert.ok(seenStates[0].includes('<t id="t0">'))
+  assert.ok(seenStates[1].includes("第三段") && !seenStates[1].includes("指节攥得发白"))
+  assert.ok(!seenStates.some((s) => s.includes('<p id="p0">')))
+
+  const polishDecisions = calls.filter((c) => c.phase === "polish" && c.via === "decision")
+  assert.equal(polishDecisions.length, 2)
+  assert.equal((polishDecisions[0].out as { verdict: string }).verdict, "escalate")
+  assert.equal((polishDecisions[1].out as { verdict: string }).verdict, "skip")
+})
