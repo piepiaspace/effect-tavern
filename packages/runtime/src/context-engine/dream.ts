@@ -6,9 +6,18 @@ import { Rejected } from "../rejected.ts"
 import { tag } from "../request.ts"
 import type { ObjectId } from "../storage.ts"
 import { tokens } from "../tokens.ts"
-import { MAX_EVIDENCE_BYTES, utf8Bytes } from "./evidence.ts"
+import { foldAscii, MAX_EVIDENCE_BYTES, utf8Bytes } from "./evidence.ts"
 import { noteDirectory } from "./notes-host.ts"
-import { cleanKey, joinPlans, planForget, planUpsert, withoutTouched, type NotePlan, type Notes } from "./notes.ts"
+import {
+  cleanKey,
+  joinPlans,
+  planForget,
+  planUpsert,
+  withoutTouched,
+  type NoteMeta,
+  type NotePlan,
+  type Notes,
+} from "./notes.ts"
 
 /** Fresh prose, in estimated tokens, that starts a dream on its own. */
 export const DREAM_AFTER_TOKENS = 8000
@@ -53,20 +62,41 @@ const whole = (t: Turn) => {
   return `<turn id="${t.id}">\n${line ? `Player's line: ${line}\n\n` : ""}${prose(t)}\n</turn>`
 }
 
-/** The request's reference: the directory, the bodies that fit (last written first, each whole), and the fresh turns,
- *  in full or, when the transcript above already holds them, as the ids to cite. `open`: the notes it may rewrite. */
+const SUMMARY_SEP = /[\s,.;:!?'"()[\]{}，。；：！？、“”‘’（）【】《》、—…/]+/u
+const nonAscii = (s: string) => Array.from(s).some((ch) => (ch.codePointAt(0) ?? 0) > 0x7f)
+
+/** Relevance tier of a note to `freshText`: 2 if any key segment hits, 1 if any summary token hits, else 0. */
+const noteRelevance = (note: NoteMeta, freshText: string): number => {
+  if (!freshText) return 0
+  for (const seg of foldAscii(note.key).split("/")) {
+    if ((seg.length >= 2 || nonAscii(seg)) && freshText.includes(seg)) return 2
+  }
+  for (const tok of foldAscii(note.summary).split(SUMMARY_SEP)) {
+    if (tok.length >= 2 && freshText.includes(tok)) return 1
+  }
+  return 0
+}
+
+/** The request's reference: the directory, the bodies that fit (relevant to `fresh` first, then last written first,
+ *  each whole), and the fresh turns, in full or, when the transcript above already holds them, as the ids to cite.
+ *  `open`: the notes it may rewrite. */
 export const dreamReference = (
   fresh: readonly Turn[],
   notes: Notes,
   readBodies: (hashes: readonly ObjectId[]) => ReadonlyMap<ObjectId, string>,
   inTranscript: boolean,
 ): { readonly blocks: readonly string[]; readonly open: ReadonlySet<string> } => {
-  const newest = [...notes.values()].reverse()
-  const texts = readBodies(newest.map((n) => n.bodyHash))
+  const freshText = foldAscii(fresh.map((t) => `${said(t)}\n${prose(t)}`).join("\n"))
+  const ranked = [...notes.values()]
+    .reverse()
+    .map((note) => ({ note, rank: noteRelevance(note, freshText) }))
+    .sort((a, b) => b.rank - a.rank)
+    .map((entry) => entry.note)
+  const texts = readBodies(ranked.map((n) => n.bodyHash))
   const open = new Set<string>()
   const bodies: string[] = []
   let room = MAX_EVIDENCE_BYTES
-  for (const n of newest) {
+  for (const n of ranked) {
     const body = `<note key=${JSON.stringify(n.key)}>\n${texts.get(n.bodyHash) ?? ""}\n</note>`
     const size = utf8Bytes(body) + 2
     if (size > room) continue

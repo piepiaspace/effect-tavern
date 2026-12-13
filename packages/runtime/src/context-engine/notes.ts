@@ -19,6 +19,8 @@ export const NoteKey = Schema.String.check(
   Schema.isMaxLength(120),
 )
 const isKey = Schema.is(NoteKey)
+/** Whether `raw`, once normalized, is a valid note key (1..4 segments, <=120 chars, no control characters). */
+export const isNoteKey = (raw: string): boolean => isKey(cleanKey(raw))
 
 export interface NoteMeta {
   readonly key: string

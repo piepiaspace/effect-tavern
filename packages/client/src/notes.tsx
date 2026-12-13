@@ -191,14 +191,13 @@ const NoteBody = (props: { story: StoryId; id: NodeId; note: NoteMeta; q: string
       <div class="flex flex-wrap items-center gap-1">
         <For each={props.note.turnRefs} keyed={(id) => id}>
           {(id) => (
-            <button
-              type="button"
+            <Button
               class="btn xs"
               aria-label={t("notes.fromTurn", { key: props.note.key, n: place(id()) })}
               onClick={() => open({ inspect: id() })}
             >
               {t("common.turnN", { n: place(id()) })}
-            </button>
+            </Button>
           )}
         </For>
         <span class="ms-auto inline-flex gap-1">

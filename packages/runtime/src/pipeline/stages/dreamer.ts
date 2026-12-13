@@ -79,7 +79,8 @@ export const dreamerFor = (
       if (!fresh.length) throw new Rejected({ message: `node ${base}: no turn since its notes were last kept` })
     } else {
       if (node.end !== "end" || (node.stages?.record && node.stages.record.status !== "committed")) return
-      if (freshTokens(freshTurns(path, (t) => !!t.dreamt || story.tried.has(t.id))) < DREAM_AFTER_TOKENS) return
+      const unkept = freshTurns(path, (t) => !!t.dreamt || story.tried.has(t.id))
+      if (!unkept.length || (!node.boundary && freshTokens(unkept) < DREAM_AFTER_TOKENS)) return
     }
     story.tried.add(base)
     return emitting(
@@ -100,21 +101,24 @@ export const dreamerFor = (
             })
             return { out: yield* calls.obj(emit, "direct", DreamOutput, messages, task), open }
           })
-          const narrator = yield* calls.resolveModel("narrate", emit, { task: "dream" }, "direct")
-          const prefix = warmPrefix(narrator, path, fresh)
-          const onTop = (prefix: readonly Message[]) =>
+          const narrator = yield* calls.tryModel("narrate", emit, "direct")
+          const prefix = narrator._tag === "Some" ? warmPrefix(narrator.value, path, fresh) : undefined
+          const onTop = (resolved: Model, prefix: readonly Message[]) =>
             Effect.gen(function* () {
               const { blocks, open } = reference(fresh, true)
               const messages = (): Message[] => [...prefix, { role: "user", content: [...blocks, DREAM].join("\n\n") }]
               const out = yield* calls.obj(emit, "direct", DreamOutput, messages, {
                 ...task,
-                resolved: narrator,
+                resolved,
                 spoken: true,
               })
               return { out, open }
             })
           // a narrator that answers in prose anyway is asked the other way, once
-          const asking = prefix ? onTop(prefix).pipe(Effect.catchTag("tavern/ModelError", () => alone)) : alone
+          const asking =
+            narrator._tag === "Some" && prefix
+              ? onTop(narrator.value, prefix).pipe(Effect.catchTag("tavern/ModelError", () => alone))
+              : alone
           const { out, open } = yield* asking
           if (!story.held.log.nodes.has(base)) return
           const at = story.chain(base)

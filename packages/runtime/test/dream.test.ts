@@ -1,9 +1,10 @@
 import assert from "node:assert/strict"
-import { fake, fakeText, type FakeCall, type FakeReply, type Model } from "@effect-tavern/provider"
+import { fake, fakeText, NoModel, type FakeCall, type FakeReply, type Model } from "@effect-tavern/provider"
 import { Effect, Stream } from "effect"
 import { test } from "vite-plus/test"
 import type { Card } from "../src/card.ts"
 import { createOffstageHost } from "../src/context-engine/host.ts"
+import { dreamReference } from "../src/context-engine/dream.ts"
 import { MAX_EVIDENCE_BYTES, utf8Bytes } from "../src/context-engine/evidence.ts"
 import { noteDirectory } from "../src/context-engine/notes-host.ts"
 import { makeNoteFold, planUpsert, type NoteDeltaOp } from "../src/context-engine/notes.ts"
@@ -280,4 +281,109 @@ test("every off-stage pass is told the notes; host.notes reads them within the b
   assert.ok(utf8Bytes(JSON.stringify(read)) <= MAX_EVIDENCE_BYTES)
   assert.throws(() => call("notes.read", ["无"]), /no note "无"/)
   assert.throws(() => call("notes.search", 3), TypeError)
+})
+
+test("a dream committing first does not drop a concurrent prepareNotebook on the same node", async () => {
+  const bound: Model = fake((call) => {
+    if (isDream(call)) return { text: JSON.stringify(keep("人物/林晚", "She counts exits.", [1])) }
+    const doc = readStage(call)
+    if (doc.phase === "narrate") return { text: LONG }
+    if (doc.phase === "direct") return { text: JSON.stringify({ nextDirection: "Watch the bell tower." }) }
+    return defaultAnswer(doc, { options: [] })
+  })
+  const card: Card = { ...chat, director: { playbook: "The west gate is closed." } }
+  const s = makeSession({ card, rows: () => ({}), model: () => bound })
+  const root = s.greet({ text: "Fog." }).node!.id
+  const base = (await Effect.runPromise(outcome(s.act(root, { text: "Wait." })))).id
+
+  let dreamed = false
+  await Effect.runPromise(
+    Stream.runForEach(
+      s.prepareNotebook(base, () => true)!,
+      (e) =>
+        e.kind === "call" && !dreamed
+          ? Effect.promise(async () => {
+              dreamed = true
+              await Effect.runPromise(Stream.runDrain(s.prepareDream(base)!))
+              assert.equal(s.note(base, "人物/林晚").body, "She counts exits.")
+              assert.equal(s.log.nodes.get(base)!.dreamt, true)
+              assert.ok((s.log.nodes.get(base)!.stageRevision ?? 0) >= 1)
+            })
+          : Effect.void,
+    ),
+  )
+  assert.equal(dreamed, true)
+  assert.equal(s.log.nodes.get(base)!.notebook?.nextDirection, "Watch the bell tower.")
+  assert.equal(s.note(base, "人物/林晚").body, "She counts exits.")
+})
+
+test("dreamReference prioritizes older notes mentioned in fresh turns ahead of unrelated newer notes", () => {
+  const pad = "x".repeat(12_000)
+  const { notes, bodies } = notesOf([
+    ["人物/林晚", `old core body ${pad}`],
+    ["地点/雾港", `old summary body ${pad}`],
+    ["杂项/一", pad],
+    ["杂项/二", pad],
+    ["杂项/三", pad],
+  ])
+  // Give 地点/雾港 a summary token that appears in the fresh turn
+  const adjusted = new Map(notes)
+  adjusted.set("地点/雾港", { ...adjusted.get("地点/雾港")!, summary: "铁钥匙藏在灯塔下" })
+  const fresh: Turn = {
+    ...turn,
+    input: { text: "我问林晚铁钥匙藏在灯塔下是不是真的。" },
+    reply: [{ type: "text", text: "她没有回答。" }],
+  }
+  const { open } = dreamReference([fresh], adjusted, (hs) => new Map(hs.map((h) => [h, bodies.get(h)!])), false)
+  assert.ok(open.has("人物/林晚"), "key-matched older note stays open")
+  assert.ok(open.has("地点/雾港"), "summary-matched older note stays open")
+  assert.ok(open.size < adjusted.size, "budget still caps total bodies")
+})
+
+test("a chapter boundary triggers automatic dreaming under the token threshold; missing narrate falls back to direct", async () => {
+  const directModel: Model = fake((call) => {
+    if (isDream(call)) return { text: JSON.stringify(keep("章节/第一幕", "Act one closed.", [1])) }
+    const doc = readStage(call)
+    return defaultAnswer(doc, { options: [] })
+  })
+  const narrateModel: Model = fake((call) => {
+    const doc = readStage(call)
+    return doc.phase === "narrate" ? { text: "Short boundary scene." } : defaultAnswer(doc, { options: [] })
+  })
+  const card: Card = {
+    ...chat,
+    director: { playbook: "The west gate is closed." },
+    passages: [{ when: { all: [] }, boundary: true, note: "Act two." }],
+  }
+  let dropNarrate = false
+  const s = makeSession({
+    card,
+    rows: () => ({}),
+    model: (phase) => {
+      if (phase === "narrate") {
+        if (dropNarrate) throw new NoModel({})
+        return narrateModel
+      }
+      return directModel
+    },
+  })
+  const root = s.greet({ text: "Short opening." }).node!.id
+  const endOfAct = (await Effect.runPromise(outcome(s.act(root, { text: "Cross the gate." })))).id
+  assert.equal(s.log.nodes.get(endOfAct)!.boundary, true)
+
+  dropNarrate = true
+  const events = s.prepareDream(endOfAct)
+  assert.ok(events, "boundary node triggers automatic dream below 8K tokens")
+  const calls: Calls = []
+  await Effect.runPromise(
+    Stream.runForEach(events, (e) =>
+      Effect.sync(() => {
+        if (e.kind === "call") calls.push(e)
+      }),
+    ),
+  )
+  assert.equal(calls.length, 1)
+  assert.equal(calls[0].fault, undefined, "missing narrate records no fault before falling back to direct")
+  assert.equal(s.note(endOfAct, "章节/第一幕").body, "Act one closed.")
+  assert.equal(s.prepareDream(endOfAct), undefined, "already dreamt boundary does not re-trigger")
 })
