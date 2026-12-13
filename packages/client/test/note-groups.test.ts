@@ -20,8 +20,11 @@ test("notes that share a first name stand together where the newest is, the lone
   assert.deepEqual(noteGroups([]), [])
 })
 
-test("a key is one to four names", () => {
-  assert.deepEqual(["", " / ", "a", "a/b/c/d", "a/b/c/d/e"].map(isNoteKey), [false, false, true, true, false])
+test("a key is one to four names, at most 120 chars and without control characters", () => {
+  assert.deepEqual(
+    ["", " / ", "a", "a/b/c/d", "a/b/c/d/e", "a".repeat(120), "a".repeat(121), "a/b\u0000c", "a/b\nc"].map(isNoteKey),
+    [false, false, true, true, false, true, false, false, false],
+  )
 })
 
 test("a dream is told from the turn's own direct calls, with the notes it wrote", () => {

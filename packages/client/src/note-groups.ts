@@ -1,4 +1,5 @@
-import type { NoteMeta } from "@effect-tavern/runtime/src/context-engine/notes.ts"
+import { isNoteKey, type NoteMeta } from "@effect-tavern/runtime/src/context-engine/notes.ts"
+export { isNoteKey }
 
 export interface NoteGroup {
   /** The first name its keys share; none for notes that share theirs with no other. */
@@ -22,10 +23,4 @@ export const noteGroups = (notes: readonly NoteMeta[]): NoteGroup[] => {
       })),
     ...(lone.length ? [{ notes: lone.map((note) => ({ note, label: note.key })) }] : []),
   ]
-}
-
-/** One to four names joined by "/", as the harness keeps a key. */
-export const isNoteKey = (raw: string): boolean => {
-  const names = raw.split("/").filter((s) => s.trim())
-  return names.length >= 1 && names.length <= 4
 }

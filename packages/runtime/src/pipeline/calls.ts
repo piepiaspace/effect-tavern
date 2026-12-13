@@ -160,12 +160,17 @@ export const callsFor = (
       },
     })
   /** A stage's model, which sends no request once the run is stopped: a stage cut by a Stop can be on its way to
-   *  its call (a record starting beside a theater) when the Stop lands, and the call never leaves. `as`: the phase whose
-   *  call it makes, when that is another's. */
-  const resolveModel = (phase: Phase, emit: Emit, about?: AskMeta, as: Phase = phase) =>
-    configured(() => modelFor(phase, emit.observe(as))).pipe(
-      Effect.tapError((e) => emit({ ...failedCall(as, [], undefined, Date.now(), e), ...about })),
+   *  its call (a record starting beside a theater) when the Stop lands, and the call never leaves. */
+  const resolveModel = (phase: Phase, emit: Emit, about?: AskMeta) =>
+    configured(() => modelFor(phase, emit.observe(phase))).pipe(
+      Effect.tapError((e) => emit({ ...failedCall(phase, [], undefined, Date.now(), e), ...about })),
       Effect.map((M) => unlessStopped(M, emit.stopped)),
+    )
+  /** Resolves `phase`'s model without recording a fault when absent (for optional probes like warm dreaming). */
+  const tryModel = (phase: Phase, emit: Emit, as: Phase = phase) =>
+    configured(() => modelFor(phase, emit.observe(as))).pipe(
+      Effect.map((M) => unlessStopped(M, emit.stopped)),
+      Effect.option,
     )
   // Binding a Decision connection is local. Only decide() sends a request.
   const hasDecision = () => Effect.runSync(configured(() => !!decisionFor?.()).pipe(Effect.orElseSucceed(() => false)))
@@ -429,5 +434,5 @@ export const callsFor = (
         ),
       )
     })
-  return { ask, resolveModel, resolveDecision, hasDecision, obj, native, decisionPass }
+  return { ask, resolveModel, tryModel, resolveDecision, hasDecision, obj, native, decisionPass }
 }
