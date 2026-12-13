@@ -21,6 +21,7 @@ Full-stack harness for AI roleplay and interactive fiction — breaking SillyTav
 ## Working Pointers
 
 - **Fresh worktree or branch:** run `vp install --frozen-lockfile` first.
+- **LayerFS (optional):** project `tavern/effect-tavern`, Sandbox `work` — fork tasks from `setup` (Linux `node_modules` committed; reinstall after a lockfile change) and deliver by PR without `/.lww`; see the `develop-in-layerfs` skill.
 - **Working notes & archive:** keep briefs, source-reading notes, prototypes, and one-off reviews out of this repo — put them in the local sibling archive repo `../effect-tavern-archive` (`docs/`, `design/`, `review/`).
 - **Frontend UI (`packages/client`):** build controls on `@ui-sdk` primitives — read `packages/client/node_modules/@ui-sdk/core/skills/ui-sdk/SKILL.md`.
 - **Solid 2.0 & diagnostics:** before writing Solid code or resolving reactivity/perf warnings, read `packages/client/node_modules/solid-js/skills/` (`solid-2.0`, `solid-2.0-cheatsheet`, `reactivity-diagnostics`) and `packages/client/node_modules/@solidjs/diagnostics/skills/agent-loops/SKILL.md`.
