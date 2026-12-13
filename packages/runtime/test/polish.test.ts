@@ -382,6 +382,33 @@ test("Polish v2: alternation, widened wildcard, inline scare-quotes, mergeTarget
   assert.equal(filtered.value.length, 1)
   assert.deepEqual(filtered.value[0].hits, ["指节捏得发白"])
 
+  // only the hits' paragraphs are sent, each with its place; a target across a break keeps both of its paragraphs
+  const at = (text: string, hit: string, through = hit) => ({
+    id: hit,
+    start: text.indexOf(hit),
+    end: text.indexOf(through) + through.length,
+    hits: [hit],
+    tags: [],
+  })
+  const scattered = "一段甲。\n\n二段乙乙。\n三段丙。\n\n四段丁。\n五段戊。"
+  assert.equal(
+    polishGateQuestions({
+      prose: scattered,
+      targets: [at(scattered, "二段"), at(scattered, "乙。"), at(scattered, "丁", "五段")],
+    }).state,
+    [
+      "<draft>",
+      '<p index="2">',
+      '<t id="t0">二段</t>乙<t id="t1">乙。</t>',
+      "</p>",
+      "",
+      '<p index="4">',
+      '四段<t id="t2">丁。\n五段</t>戊。',
+      "</p>",
+      "</draft>",
+    ].join("\n"),
+  )
+
   const multiPara = "第一段很干净。\n\n第二段也没问题。\n\n第三段：不知道下次会是谁呢？"
   const tailJudges = [{ id: "j-hook", label: "迎合钩子", judge: "结尾是否有互动反问？", scope: "tail" as const }]
   const tq = polishTailQuestions({ prose: multiPara, judges: tailJudges })
@@ -568,9 +595,9 @@ test("polish short-circuits full-text paragraph judge after gate block and marks
       ),
     ),
   )
-  // Gate (full text with <t id="t0">) and tail (trailing 2 paragraphs only) ran; paragraph (full text with <p id="p0">) was short-circuited
+  // Gate (the hit's paragraph only) and tail (trailing 2 paragraphs only) ran; paragraph (full text with <p id="p0">) was short-circuited
   assert.equal(seenStates.length, 2)
-  assert.ok(seenStates[0].includes('<t id="t0">'))
+  assert.ok(seenStates[0].includes('<t id="t0">') && !seenStates[0].includes("第二段"))
   assert.ok(seenStates[1].includes("第三段") && !seenStates[1].includes("指节攥得发白"))
   assert.ok(!seenStates.some((s) => s.includes('<p id="p0">')))
 
