@@ -11,6 +11,7 @@ export * from "./host.ts"
 export * from "./memory-port.ts"
 export * from "./post-turn.ts"
 export * from "./pre-turn.ts"
+export * from "./sandbox-session.ts"
 export * from "./shared.ts"
 
 export const createContextEngine = (deps: ContextEngineDeps) => {

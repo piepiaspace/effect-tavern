@@ -11,10 +11,8 @@ import type { TurnSignal } from "../pipeline/signal.ts"
 import { directAsk, recordAsk } from "../request.ts"
 import type { TurnError } from "../session.ts"
 import { utf8Bytes } from "./evidence.ts"
-import { createOffstageHost, createRunCodeTool, isRunCodeCommit } from "./host.ts"
+import { sandboxSessionFor } from "./sandbox-session.ts"
 import {
-  decideUsageValue,
-  emptyDecideUsage,
   recentScenes,
   RECORD_STATE_SNAPSHOT_MAX_BYTES,
   shouldUseDirectCodeMode,
@@ -60,6 +58,7 @@ export interface RunRecordCodeModeInput<T> {
 export const makePostTurn = (deps: ContextEngineDeps) => {
   const { card, compiledState, named, rules, calls, evidence, runCodeModeEffect } = deps
   const hasSandbox = Boolean(runCodeModeEffect)
+  const sandbox = runCodeModeEffect && sandboxSessionFor({ calls, evidence, runCodeModeEffect })
   const directorSpec = card.director
   const playbook =
     typeof directorSpec === "object" && directorSpec.playbook !== undefined ? named(directorSpec.playbook) : undefined
@@ -90,43 +89,13 @@ export const makePostTurn = (deps: ContextEngineDeps) => {
         hasSandbox,
       })
 
-      if (useCode && runCodeModeEffect) {
-        const decider = yield* Effect.result(calls.resolveDecision("direct", emit))
-        const decision = decider._tag === "Success" ? decider.success : undefined
-        const decideUsage = emptyDecideUsage()
-        const host = createOffstageHost({
-          anchorNodeId: node.id,
-          anchorPath: path,
-          evidence,
-          state: visibleState,
-          derived: (pre.derived as Readonly<Record<string, unknown>> | undefined) ?? {},
-          notebook: inherited,
-          lookup,
-          decision,
-          decideUsage,
-        })
+      if (useCode && sandbox) {
         const decodeNotes = review ? decodeEditorialNotes : decodeStageNotebook
-        let committed: typeof EditorialNotesOutput.Type = {}
-        const tool = createRunCodeTool({
-          runCodeModeEffect,
-          host,
-          signal,
-          seed: node.seed ?? 0,
-          maxSteps: 4,
-          decideUsage,
-          validateCommit: (val) => {
-            try {
-              committed = decodeNotes(val ?? {})
-              return { ok: true, value: committed }
-            } catch (cause) {
-              return { ok: false, message: cause instanceof Error ? cause.message : String(cause) }
-            }
-          },
-        })
-        const outcome = yield* calls.native(
+        const run = yield* sandbox<typeof EditorialNotesOutput.Type>({
           emit,
-          "direct",
-          calls.ask(
+          signal,
+          phase: "direct",
+          messages: calls.ask(
             pre,
             node.input,
             directAsk({
@@ -141,15 +110,28 @@ export const makePostTurn = (deps: ContextEngineDeps) => {
               recalled: node.deliveries.map((d) => d.text),
             }),
           ),
-          {
-            tools: { run_code: tool },
-            completion: { tool: "run_code", when: isRunCodeCommit },
-            budget: { maxSteps: 4, maxTotalOutputTokens: 8192, timeoutMs: 60000 },
-            call: { name: "direct" },
+          model,
+          seed: node.seed ?? 0,
+          maxSteps: 4,
+          host: {
+            anchorNodeId: node.id,
+            anchorPath: path,
+            state: visibleState,
+            derived: (pre.derived as Readonly<Record<string, unknown>> | undefined) ?? {},
+            notebook: inherited,
+            lookup,
           },
-          { extraUsage: () => decideUsageValue(decideUsage), resolved: model },
-        )
-        return outcome.status === "completed" ? committed : {}
+          commitKeys: Object.keys((review ? EditorialNotesOutput : StageNotebook).fields),
+          validateCommit: (val) => {
+            try {
+              return { ok: true, value: decodeNotes(val ?? {}) }
+            } catch (cause) {
+              return { ok: false, message: cause instanceof Error ? cause.message : String(cause) }
+            }
+          },
+        })
+        // No commit leaves the branch's notes as they are: the node inherits its ancestors' notebook.
+        return run.status === "committed" ? run.value : {}
       }
 
       return yield* calls.obj(
@@ -176,7 +158,7 @@ export const makePostTurn = (deps: ContextEngineDeps) => {
 
   const runRecordCodeMode = <T>(args: RunRecordCodeModeInput<T>): Effect.Effect<T, TurnError> =>
     Effect.gen(function* () {
-      if (!runCodeModeEffect) return yield* modelError(new Error("sandbox is unavailable for record code mode"))
+      if (!sandbox) return yield* modelError(new Error("sandbox is unavailable for record code mode"))
       const {
         emit,
         signal,
@@ -192,48 +174,14 @@ export const makePostTurn = (deps: ContextEngineDeps) => {
         bake,
         resolvedModel,
       } = args
-      const decider = yield* Effect.result(calls.resolveDecision("record", emit))
-      const decision = decider._tag === "Success" ? decider.success : undefined
-      const decideUsage = emptyDecideUsage()
-      const host = createOffstageHost({
-        anchorNodeId,
-        anchorPath: path,
-        evidence,
-        state: baseState,
-        derived: (context.derived as Readonly<Record<string, unknown>> | undefined) ?? {},
-        decision,
-        decideUsage,
-      })
-
-      let baked: T | undefined
-      const tool = createRunCodeTool({
-        runCodeModeEffect,
-        host,
-        signal,
-        seed,
-        maxSteps: 3,
-        decideUsage,
-        validateCommit: (val) => {
-          if (!isRecord(val)) return { ok: false, message: "commit value must be an object `{ state?, events? }`" }
-          const rawEvents = val["events"]
-          if (rawEvents !== undefined && (!Array.isArray(rawEvents) || !rawEvents.every((x) => typeof x === "string")))
-            return { ok: false, message: "`events` must be an array of strings" }
-          try {
-            baked = bake(val["state"] as Schema.Json | undefined, (rawEvents as readonly string[] | undefined) ?? [])
-            return { ok: true, value: baked }
-          } catch (cause) {
-            return { ok: false, message: cause instanceof Error ? cause.message : String(cause) }
-          }
-        },
-      })
-
       const stateJson = JSON.stringify(baseState)
       const inlineState = utf8Bytes(stateJson) <= RECORD_STATE_SNAPSHOT_MAX_BYTES ? stateJson : undefined
 
-      const outcome = yield* calls.native(
+      const run = yield* sandbox<T>({
         emit,
-        "record",
-        calls.ask(
+        signal,
+        phase: "record",
+        messages: calls.ask(
           context,
           input,
           recordAsk({
@@ -244,18 +192,34 @@ export const makePostTurn = (deps: ContextEngineDeps) => {
             codeMode: true,
           }),
         ),
-        {
-          tools: { run_code: tool },
-          completion: { tool: "run_code", when: isRunCodeCommit },
-          budget: { maxSteps: 3, maxTotalOutputTokens: 8192, timeoutMs: 60000 },
-          call: { name: "record" },
+        model: resolvedModel,
+        seed,
+        maxSteps: 3,
+        host: {
+          anchorNodeId,
+          anchorPath: path,
+          state: baseState,
+          derived: (context.derived as Readonly<Record<string, unknown>> | undefined) ?? {},
         },
-        { extraUsage: () => decideUsageValue(decideUsage), ...(resolvedModel && { resolved: resolvedModel }) },
-      )
-      if (outcome.status !== "completed" || baked === undefined) {
-        return yield* modelError(new Error(`record code mode did not commit (${outcome.status})`))
-      }
-      return baked
+        commitKeys: ["state", "events"],
+        validateCommit: (val) => {
+          if (!isRecord(val)) return { ok: false, message: "commit value must be an object `{ state?, events? }`" }
+          const rawEvents = val["events"]
+          if (rawEvents !== undefined && (!Array.isArray(rawEvents) || !rawEvents.every((x) => typeof x === "string")))
+            return { ok: false, message: "`events` must be an array of strings" }
+          try {
+            return {
+              ok: true,
+              value: bake(val["state"] as Schema.Json | undefined, (rawEvents as readonly string[] | undefined) ?? []),
+            }
+          } catch (cause) {
+            return { ok: false, message: cause instanceof Error ? cause.message : String(cause) }
+          }
+        },
+      })
+
+      if (run.status !== "committed") return yield* modelError(new Error(`record ${run.error}`))
+      return run.value
     })
 
   return { prepareSleep, runRecordCodeMode }

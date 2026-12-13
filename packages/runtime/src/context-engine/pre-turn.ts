@@ -18,14 +18,8 @@ import { untilStop, type TurnSignal } from "../pipeline/signal.ts"
 import { directAsk, lookupAsk, tag, turnDirection } from "../request.ts"
 import type { TurnError } from "../session.ts"
 import type { StageKey, StageRecord } from "../stage-state.ts"
-import { createOffstageHost, createRunCodeTool, isRunCodeCommit } from "./host.ts"
-import {
-  decideUsageValue,
-  emptyDecideUsage,
-  recentScenes,
-  shouldUseDirectCodeMode,
-  type ContextEngineDeps,
-} from "./shared.ts"
+import { sandboxSessionFor } from "./sandbox-session.ts"
+import { recentScenes, shouldUseDirectCodeMode, type ContextEngineDeps } from "./shared.ts"
 
 const DEVIATION =
   "Does the player's new input sharply redirect the story away from the previous scene, stage directions or established outline? Answer yes only for a material change of course that needs fresh direction. An ordinary continuation, pause or stylistic request is no."
@@ -93,6 +87,7 @@ export const planPreTurnDirect = (input: {
 export const makePrepareTurn = (deps: ContextEngineDeps) => {
   const { card, compiledState, named, rules, calls, evidence, runCodeModeEffect } = deps
   const hasSandbox = Boolean(runCodeModeEffect)
+  const sandbox = runCodeModeEffect && sandboxSessionFor({ calls, evidence, runCodeModeEffect })
   const directorSpec = card.director
   const playbook =
     typeof directorSpec === "object" && directorSpec.playbook !== undefined
@@ -283,30 +278,37 @@ export const makePrepareTurn = (deps: ContextEngineDeps) => {
             catalog: catalogBlock(view!, { includeJudge }),
           })
 
-        if (useCode && runCodeModeEffect) {
-          const d = phase === "lookup" && decider ? decider : yield* Effect.result(calls.resolveDecision(phase, emit))
-          const decision = decisionFailed ? undefined : d._tag === "Success" ? d.success : undefined
-          const decideUsage = emptyDecideUsage()
-          const host = createOffstageHost({
-            anchorNodeId,
-            anchorPath: path,
-            evidence,
-            state: visibleState ?? {},
-            derived: (pre.derived as Readonly<Record<string, unknown>> | undefined) ?? {},
-            notebook,
-            lookup,
-            decision,
-            decideUsage,
-          })
-
-          let committed: { deliver: readonly string[]; hasDirection: boolean; nextDirection?: string } | undefined
-          const tool = createRunCodeTool({
-            runCodeModeEffect,
-            host,
+        if (useCode && sandbox) {
+          const askDoc = needLookup
+            ? buildLookupAsk(true)
+            : directAsk({
+                codeMode: true,
+                playbook,
+                rules: rules(),
+                history,
+                state: visibleState ?? {},
+                derived: pre.derived as Readonly<Record<string, unknown>> | undefined,
+                notebook,
+                recalled: deliveries.map((x) => x.text),
+              })
+          const run = yield* sandbox<{ readonly deliver: readonly string[]; readonly nextDirection?: string }>({
+            emit,
             signal,
+            phase,
+            messages: calls.ask(pre, input, askDoc),
+            model,
             seed,
             maxSteps: 4,
-            decideUsage,
+            host: {
+              anchorNodeId,
+              anchorPath: path,
+              state: visibleState ?? {},
+              derived: (pre.derived as Readonly<Record<string, unknown>> | undefined) ?? {},
+              notebook,
+              lookup,
+            },
+            decided: decisionFailed ? "off" : phase === "lookup" ? decider : undefined,
+            commitKeys: [...(needLookup ? ["deliver"] : []), ...(needDirect ? ["nextDirection"] : [])],
             validateCommit: (val) => {
               if (!isRecord(val)) return { ok: false, message: "commit value must be an object" }
               let deliver: string[] = []
@@ -323,53 +325,21 @@ export const makePrepareTurn = (deps: ContextEngineDeps) => {
               const rawDir = val["nextDirection"]
               if (needDirect && rawDir !== undefined && rawDir !== null && typeof rawDir !== "string")
                 return { ok: false, message: "`nextDirection` must be a string or null when provided" }
-              const hasDir = needDirect && Object.hasOwn(val, "nextDirection")
-              committed = {
-                deliver,
-                hasDirection: hasDir,
-                ...(hasDir && typeof rawDir === "string" && rawDir.trim() ? { nextDirection: rawDir.trim() } : {}),
-              }
-              return { ok: true, value: committed }
+              const nextDirection = needDirect && typeof rawDir === "string" ? rawDir.trim() : ""
+              return { ok: true, value: { deliver, ...(nextDirection && { nextDirection }) } }
             },
           })
-
-          const askDoc = needLookup
-            ? buildLookupAsk(true)
-            : directAsk({
-                codeMode: true,
-                playbook,
-                rules: rules(),
-                history,
-                state: visibleState ?? {},
-                derived: pre.derived as Readonly<Record<string, unknown>> | undefined,
-                notebook,
-                recalled: deliveries.map((x) => x.text),
-              })
-
-          const outcome = yield* calls.native(
-            emit,
-            phase,
-            calls.ask(pre, input, askDoc),
-            {
-              tools: { run_code: tool },
-              completion: { tool: "run_code", when: isRunCodeCommit },
-              budget: { maxSteps: 4, maxTotalOutputTokens: 8192, timeoutMs: 60000 },
-              call: { name: phase },
-            },
-            { extraUsage: () => decideUsageValue(decideUsage), resolved: model },
-          )
-          if (outcome.status !== "completed" || !committed) {
-            stages[phase] = { status: "failed", error: `stage did not commit (${outcome.status})` }
+          // Degrades in place: what phase 1 delivered and the prepared direction stand, and the stage says why.
+          if (run.status !== "committed") {
+            stages[phase] = { status: "failed", error: run.error }
             if (needLookup && needDirect) stages.direct = stages[phase]
             return
           }
-          if (committed.deliver.length) {
-            const res = lookup.read(committed.deliver)
+          if (run.value.deliver.length) {
+            const res = lookup.read(run.value.deliver)
             if (!res.ok) return yield* modelError(new Error(res.message))
           }
-          if (needDirect) {
-            finalDirection = committed.hasDirection ? committed.nextDirection : undefined
-          }
+          if (needDirect) finalDirection = run.value.nextDirection
           return
         }
 

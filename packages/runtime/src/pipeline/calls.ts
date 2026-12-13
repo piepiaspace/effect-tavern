@@ -12,6 +12,7 @@ import {
   type Usage,
   type StageEvent,
   type StageOptions,
+  type StageOutcome,
   type BoundDecision,
   type Question,
   type Fault,
@@ -282,20 +283,25 @@ export const callsFor = (A: Assembly, { model: modelFor, decision: decisionFor, 
       return v?.value
     })
 
-  /** Native tool stages report the full SDK tool trace, including cancellation and nested decide usage. */
+  /** Native tool stages report the full SDK tool trace, including cancellation and nested decide usage. `settle` reads
+   *  the run's outcome once more before it is reported; an outcome it changed says how in `degraded`. */
   const native = (
     emit: Emit,
     phase: "lookup" | "direct" | "record",
     messages: (model: Model) => Message[],
     options: StageOptions,
-    about?: AskMeta & { readonly extraUsage?: () => Usage; readonly resolved?: Model },
+    about?: AskMeta & {
+      readonly extraUsage?: () => Usage
+      readonly resolved?: Model
+      readonly settle?: (r: StageOutcome) => StageOutcome & { readonly degraded?: string }
+    },
   ) =>
     Effect.gen(function* () {
       yield* emit({ kind: "stage", phase })
       const started = Date.now()
       const events: StageEvent[] = []
       let reported = false
-      const { extraUsage, resolved, ...askAbout } = about ?? {}
+      const { extraUsage, resolved, settle, ...askAbout } = about ?? {}
       const M = resolved ?? (yield* resolveModel(phase, emit, askAbout))
       const msgs = messages(M)
       const model = nameOf(M.model)
@@ -327,6 +333,7 @@ export const callsFor = (A: Assembly, { model: modelFor, decision: decisionFor, 
           })
         })
       return yield* runStageTools(M, msgs, { ...options, onEvent: (e) => events.push(e) }).pipe(
+        Effect.map((r) => settle?.(r) ?? r),
         Effect.tap((r) => report(r, r.usage)),
         Effect.tapError((e) => report({ status: "failed", message: e.message, trace: e.trace }, e.usage, readFault(e))),
         Effect.mapError((e) => new ModelError({ message: e.message, cause: e })),

@@ -273,6 +273,43 @@ test("Infinite inspect loop is bounded at maxSteps=4", async () => {
   assert.equal((f.calls.find((c) => c.phase === "lookup")!.out as { status: string }).status, "budget_exhausted")
 })
 
+test("A commit labeled inspect on the last step is taken as the commit, and its call says so", async () => {
+  const f = fixture(
+    entries,
+    (_, n) =>
+      n < 3
+        ? runCode('return { kind: "inspect", value: { deliver: ["card:b"] } }')
+        : runCode('return { kind: "inspect", value: { deliver: ["card:a"] } }'),
+    undefined,
+    "opening",
+    { playbook: "", codeMode: true },
+  )
+  const t = await f.go(f.S.act(f.g.id, { text: "find" }))
+  assert.equal(f.lookup.length, 4)
+  assert.deepEqual(
+    t.deliveries.map((d) => d.resourceId),
+    ["card:a"],
+  )
+  assert.equal(t.stages?.lookup, undefined)
+  const out = f.calls.find((c) => c.phase === "lookup")!.out as Record<string, unknown>
+  assert.deepEqual([out["status"], out["degraded"]], ["completed", "inspect_as_commit"])
+})
+
+test("A last inspect that is not wholly a commit stays data: the stage says why and keeps the prepared direction", async () => {
+  for (const value of ['{ deliver: ["card:a"], seen: 1 }', "{}", '{ deliver: ["card:none"] }']) {
+    const f = fixture(entries, () => runCode(`return { kind: "inspect", value: ${value} }`), undefined, "opening", {
+      playbook: "Arc.",
+      codeMode: true,
+    })
+    f.S.setNotebook(f.g.id, { nextDirection: "The storm breaks." })
+    const t = await f.go(f.S.act(f.g.id, { text: "find" }))
+    assert.deepEqual(t.deliveries, [])
+    assert.equal(t.direction, "The storm breaks.")
+    assert.equal(t.stages?.lookup?.status, "failed")
+    assert.match(t.stages?.lookup?.error ?? "", /budget_exhausted: steps/)
+  }
+})
+
 test("Relabeling an entry or section keeps its delivered text resident", () => {
   // Relabeling an entry or section keeps its delivered text resident. Editing the body invalidates it.
   for (const source of ["card", "pack"] as const) {
