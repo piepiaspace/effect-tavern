@@ -509,7 +509,7 @@ test("sleep-time motifs belong to this prose window and only reach the next turn
       prompts.map((p) => p.phase),
       ["narrate", "polish", "record"],
     )
-    assert.ok(!prompts[0].text.includes(motif))
+    assert.equal(prompts[0].text.includes(motif), parent === river)
     assert.equal(prompts[1].text.includes(motif), parent === river)
     if (parent === river) {
       await prepare(child)

@@ -89,6 +89,7 @@ export function encode(value: unknown, max: number): string {
 
 export interface SandboxSnapshot {
   readonly state?: Json
+  readonly newsState?: Json
   readonly derived?: Readonly<Record<string, Json>>
   readonly notebook?: Json
 }

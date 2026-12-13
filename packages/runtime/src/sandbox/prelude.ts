@@ -128,7 +128,11 @@ export const bootstrap = String.raw`(function(bridge, namesJson, snapshotJson) {
       return cur;
     };
     const stateNs = Object.create(null);
-    stateNs.get = () => structuredClone(snap.state);
+    stateNs.get = (mode) => {
+      if (mode === undefined || mode === "full") return structuredClone(snap.state);
+      if (mode === "news") return structuredClone(snap.newsState !== undefined ? snap.newsState : snap.state);
+      throw new TypeError('host.state.get(mode?): mode must be "full" or "news"');
+    };
     stateNs.pointer = (path) => {
       const val = readPtr(snap.state, path);
       return val === undefined ? undefined : structuredClone(val);

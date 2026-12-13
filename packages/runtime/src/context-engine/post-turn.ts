@@ -122,6 +122,7 @@ export const makePostTurn = (deps: ContextEngineDeps) => {
             anchorNodeId: node.id,
             anchorPath: path,
             state: visibleState,
+            initialState: compiledState.visibleState(compiledState.initial),
             derived: (pre.derived as Readonly<Record<string, unknown>> | undefined) ?? {},
             notebook: inherited,
             notes,
@@ -208,6 +209,7 @@ export const makePostTurn = (deps: ContextEngineDeps) => {
           anchorPath: path,
           notes,
           state: baseState,
+          initialState: compiledState.initial,
           derived: (context.derived as Readonly<Record<string, unknown>> | undefined) ?? {},
         },
         // no `commitKeys`: looking at the state has the shape of writing it, and the world changes only by an explicit commit

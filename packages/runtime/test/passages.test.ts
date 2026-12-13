@@ -64,7 +64,7 @@ test("a passage opens a new window over the state it carries on", async () => {
   const A = assemble(prepareCard({ ...card, lore: [] }, 0), theatersOff)
   const D = makeDerived(
     () => A,
-    () => ({ budget: 0, keep: 2, block: 2 }),
+    () => ({ lowTarget: 0, prewarm: 0, swapCeiling: 0, keep: 2 }),
   )
   assert.equal(D.at(path).summary(), undefined)
   assert.deepEqual(
@@ -104,7 +104,7 @@ test("a passage opens a new window over the state it carries on", async () => {
         hasPlayerCharacter: false,
         passages: [{ ...card.passages![0], when: { path: "clock", is: 3 } }],
       },
-      policy: { budget: 0, keep: 2, block: 1 },
+      policy: { lowTarget: 0, prewarm: 0, swapCeiling: 0, keep: 2 },
       model: () =>
         fake((o) => {
           const doc = readStage(o)
@@ -164,7 +164,7 @@ test("a passage opens a new window over the state it carries on", async () => {
   const ldA = assemble(prepareCard({ ...card, lore: [entry] }, 0), theatersOff)
   const ld = makeDerived(
     () => ldA,
-    () => ({ budget: 0, keep: 2, block: 2 }),
+    () => ({ lowTarget: 0, prewarm: 0, swapCeiling: 0, keep: 2 }),
   )
   const lp = path.map((t, i) =>
     i === 1
@@ -190,17 +190,19 @@ test("a passage opens a new window over the state it carries on", async () => {
   )
   assert.equal((ld.at(lp).context().lore as Record<string, { floor: number }>).secret.floor, 1)
   const longer = [
-    ...lp,
+    ...lp.map((t, idx) => (idx === 0 ? { ...t, handoff: "day note handoff" } : t)),
     ...[3, 4, 5].map((id) => ({
       ...p,
       id: NodeId.make(id),
       parent: NodeId.make(id - 1),
+      input: { text: `turn ${id}` },
       boundary: undefined,
       events: ["new epoch"],
+      ...(id === 3 ? { handoff: "new epoch handoff" } : {}),
     })),
   ]
-  assert.ok(ld.at(longer).summary()?.text.includes("new epoch"))
-  assert.ok(!ld.at(longer).summary()?.text.includes("day note"))
+  assert.ok(ld.at(longer).summary()?.text.includes("new epoch handoff"))
+  assert.ok(!ld.at(longer).summary()?.text.includes("day note handoff"))
   // A failed passage is the node's outcome; skipping it preserves the committed player record.
   assert.equal(R.timelineNode(pending).stages?.record?.status, "committed")
   failPassage = true

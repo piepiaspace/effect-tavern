@@ -15,10 +15,13 @@ export const POLISH =
 
 export const HOST_TS_DECLARATION = `declare namespace host {
   namespace state {
-    function get(): Readonly<State>;
+    /** World state snapshot: "full" (default) returns the complete state; "news" collapses unchanged initial default subtrees. */
+    function get(mode?: "full" | "news"): Readonly<State>;
     function pointer(path: string): unknown;
     function derived(): Readonly<Record<string, unknown>>;
     function notebook(): Readonly<StageNotebook> | undefined;
+    /** RFC 6902 JSON Patch from sinceNodeId (default: previous turn; null: initial state) to the current anchor state. */
+    function diff(sinceNodeId?: number | null): Promise<ReadonlyArray<{ op: "add" | "remove" | "replace"; path: string; value?: unknown }>>;
   }
   namespace lore {
     function catalog(): Promise<ReadonlyArray<{ resourceId: string; title: string; summary?: string; resident?: true; sections?: ReadonlyArray<{ resourceId: string; title: string; summary?: string }> }>>;
@@ -52,6 +55,9 @@ From the turns listed in <turns>, keep what later scenes will need once this tex
 - \`turnRefs\`: the numbers (without #) of the turns the note rests on, from <turns> or from the note's own list in <notes>. Never empty.
 - \`forget\`: keys of notes that no longer hold.
 Answer with one JSON object and nothing else: {"notes":[{"key":string,"summary":string,"body":string,"turnRefs":number[]}],"forget":string[]}. Leave both lists empty when there is nothing to keep.`
+
+export const DREAM_HANDOFF = `
+- \`handoff\`: also include a concise prose handoff (2-4 short paragraphs, in the story's own language) capturing the active epoch up to the latest turn — current place, emotional state, immediate tensions and unresolved beats — so narration can resume smoothly when earlier turns leave the window. Plain prose only; never list raw event IDs or state keys.`
 
 const LOOKUP_CRITERIA =
   "When a catalog line carries [judge: ...], select it if <recent_scenes> and <input> satisfy that criterion; otherwise select entries that <input> (and player note) names, asks about, or acts on, skipping incidental comparisons and explicitly declined entries."

@@ -23,8 +23,8 @@ const recentSceneCount = (path: readonly Turn[]) => {
  *  node, and neither waits for the other. */
 const sameScene = (a: Turn | undefined, b: Turn) => {
   if (a === b || !a) return a === b
-  const { noteOps: _a, dreamt: _b, stageRevision: _e, ...x } = a
-  const { noteOps: _c, dreamt: _d, stageRevision: _f, ...y } = b
+  const { noteOps: _a, dreamt: _b, handoff: _g, stageRevision: _e, ...x } = a
+  const { noteOps: _c, dreamt: _d, handoff: _h, stageRevision: _f, ...y } = b
   const keys = new Set([...Object.keys(x), ...Object.keys(y)]) as Set<keyof typeof x>
   return [...keys].every((k) => x[k] === y[k])
 }

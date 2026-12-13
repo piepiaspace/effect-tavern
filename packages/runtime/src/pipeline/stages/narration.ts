@@ -18,6 +18,7 @@ import { type DetailedRequest } from "../../request.ts"
 import type { MessageTrace, WireErrorInfo } from "../../trace.ts"
 import type { Emit } from "../events.ts"
 import type { StoryLog } from "../story.ts"
+import { echoEnabled } from "../notebook.ts"
 import { failed, type Scene, type Reading, type Transition } from "../scene.ts"
 import { nameOf, failedCall, NO_USAGE, type ModelServices, type DeliveryMeta, type callsFor } from "../calls.ts"
 import type { Turn, Event, TurnError, DraftTarget } from "../../session.ts"
@@ -216,7 +217,9 @@ export const narrationFor = (
       const visibleStateText = compiledState.isEmpty ? undefined : JSON.stringify(compiledState.visibleState(openState))
       const end: Turn["end"] = reused && base!.end === "over" && !base!.beforeOver ? "over" : "end"
       const gateEvents = [...openEvents, ...here.post]
-      const sum = boundary ? undefined : here.summary()
+      const win = boundary ? undefined : here.window()
+      const sum = win?.summary
+      const swapNodeId = win?.swapNodeId
       /** narrate, streamed: a stop halts the stream and keeps what it wrote; a `length` finish is asked to go on once
        *  with the partial as a trailing assistant message when the connection declares `prefill`. */
       const narrate = (target: DraftTarget): Effect.Effect<Narrated, TurnError> =>
@@ -317,6 +320,10 @@ export const narrationFor = (
               return { parts: done.parts, text: done.text, finishReason: done.finishReason }
             })
           const worn = M.hat === undefined ? undefined : hat?.(M.hat)
+          const activeMotifs =
+            !boundary && echoEnabled(layer().polish?.echo) && path.at(-1)?.motifs?.length
+              ? path.at(-1)!.motifs
+              : undefined
           const prep = prepareNarrate({
             card,
             resolvedTrace: layerTrace(),
@@ -333,6 +340,7 @@ export const narrationFor = (
             told: latest([...resident, ...deliveries]),
             stateText: visibleStateText,
             direction,
+            ...(activeMotifs && { motifs: activeMotifs }),
             input,
             events: gateEvents,
             packNames: packNames(),
@@ -392,6 +400,7 @@ export const narrationFor = (
         ...(sibling && { sibling }),
         ...(base?.passage && { passage: true as const }),
         ...(base?.boundary && { boundary: true as const }),
+        ...(swapNodeId !== undefined && { windowStart: swapNodeId }),
         ...transition,
         end: ended === "end" ? (transition?.end ?? end) : ended,
         ...((openPatches.length || openEvents.length) && { opening: { patches: openPatches, events: openEvents } }),

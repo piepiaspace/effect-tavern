@@ -1,71 +1,97 @@
-import { test } from "vite-plus/test"
-import { NodeId } from "../src/ids.ts"
 import assert from "node:assert/strict"
-import { folded, makeSummaries, policyFor } from "../src/history.ts"
+import { test } from "vite-plus/test"
+import {
+  chooseSwapStart,
+  handoffBefore,
+  LOW_TARGET_CAP,
+  MIN_KEEP_TURNS,
+  policyFor,
+  PREWARM_CAP,
+  resolveWindow,
+  SWAP_CEILING_CAP,
+  type Policy,
+} from "../src/history.ts"
+import { NodeId } from "../src/ids.ts"
 import type { Turn } from "../src/journal.ts"
 
-function turn(id: number, parent: number | null, note: string): Turn {
+function turn(id: number, parent: number | null, extra: Partial<Turn> = {}): Turn {
   return {
     id: NodeId.make(id),
     parent: parent === null ? null : NodeId.make(parent),
     input: { text: "continue" },
     theaters: {},
     patches: [],
-    events: note ? [note] : [],
+    events: [],
     deliveries: [],
     read: [],
     end: "end",
-    reply: [],
+    reply: [{ type: "text", text: `reply ${id}` }],
+    ...extra,
   }
 }
 
-// An amendment keeps the turn id. Both branches must see the events from the prefix they pass in.
-const summaries = makeSummaries()
-const root = turn(0, null, "The door is shut.")
-const child = turn(1, 0, "Li finds a key.")
-const tail = turn(2, 1, "Li waits.")
-const amended = { ...root, events: ["The door is open."] }
-test("a compressed range uses the amended node", () => {
-  assert.deepEqual(summaries.compress([root, child, tail], 1), {
-    from: 0,
-    to: 1,
-    text: "Summary: The door is shut. Li finds a key.",
-  })
-  assert.equal(summaries.compress([amended, child, tail], 1)?.text, "Summary: The door is open. Li finds a key.")
-  assert.equal(summaries.compress([root, child, tail], 1)?.text, "Summary: The door is shut. Li finds a key.")
-})
-
-// The fold boundary (§18.4): the fewest leading turns, in blocks, that leave the tail within the token budget, never
-// fewer than `keep` turns in the tail. Growing a path never moves it back, so the summary is stable between moves.
-test("The fold boundary (§18.4): the fewest leading turns, in blocks, that leave the tail within the token budget", () => {
-  const line = Array.from({ length: 40 }, (_, id) => turn(id, id === 0 ? null : id - 1, ""))
-  const along = (cost: (t: Turn) => number, p = { budget: 10, keep: 2, block: 2 }) =>
-    line.map((_, i) => folded(line.slice(0, i + 1), cost, p))
-  assert.deepEqual(along(() => 3).slice(0, 12), [0, 0, 0, 2, 2, 4, 4, 6, 6, 8, 8, 10]) // three turns fit
-  assert.ok(along(() => 0.2).every((n) => n === 0)) // under budget: never folds
-  assert.deepEqual(along(() => 100).slice(0, 6), [0, 0, 0, 2, 2, 4]) // over budget: the tail is `keep`, in blocks
-  const costs = line.map((_, i) => (i * 7919) % 13) // uneven turns
-  for (const block of [1, 2, 3]) {
-    const ns = along((t) => costs[t.id], { budget: 20, keep: 2, block })
-    ns.forEach((n, i) => assert.ok(n % block === 0 && i + 1 - n >= Math.min(2, i + 1) && n >= (ns[i - 1] ?? 0)))
-  }
-})
-
-test("The fold budget off the narrate model's window: threshold of it less the head-and-reply reserve", () => {
-  // The fold budget off the narrate model's window: threshold of it less the head-and-reply reserve;
-  // unknown window defaults to 1M (1048576), threshold = 1 disables folding (Infinity).
+test("policyFor derives sweet-spot two-gate caps from contextTokens and disables swap at threshold = 1", () => {
   assert.deepEqual(
-    [32000, 128000, 200000, 16000, 8000, undefined].map((w) => policyFor(w).budget),
-    [8000, 56000, 92000, 0, 0, 516288],
+    [32000, 128000, 200000, 16000, 8000, undefined].map((w) => policyFor(w).swapCeiling),
+    [8000, SWAP_CEILING_CAP, SWAP_CEILING_CAP, 0, 0, SWAP_CEILING_CAP],
   )
-  assert.equal(policyFor(200000, 0.8).budget, 152000)
-  assert.equal(policyFor(200000, 1).budget, Number.POSITIVE_INFINITY)
+  assert.deepEqual(policyFor(200000), {
+    lowTarget: LOW_TARGET_CAP,
+    prewarm: PREWARM_CAP,
+    swapCeiling: SWAP_CEILING_CAP,
+    keep: MIN_KEEP_TURNS,
+  })
+  assert.equal(policyFor(200000, 0.8).swapCeiling, SWAP_CEILING_CAP)
+  assert.equal(policyFor(200000, 1).swapCeiling, Number.POSITIVE_INFINITY)
+  const line = Array.from({ length: 10 }, (_, id) => turn(id, id === 0 ? null : id - 1))
   assert.equal(
-    folded(
-      Array.from({ length: 10 }, (_, id) => ({ id }) as never),
-      () => 100000,
-      policyFor(200000, 1),
-    ),
-    0,
+    chooseSwapStart(line, 0, () => 100000, 0, policyFor(200000, 1)),
+    undefined,
   )
+})
+
+test("two-gate swap aligns to prewarmed handoff, locks sticky windowStart, and keeps >= keep turns with an assistant anchor", () => {
+  const p: Policy = { lowTarget: 20, prewarm: 40, swapCeiling: 60, keep: 4 }
+  const cost = () => 10
+  // 6 turns = 60 tokens -> at ceiling, no swap yet
+  const six = Array.from({ length: 6 }, (_, id) =>
+    turn(id, id === 0 ? null : id - 1, id === 2 ? { handoff: "Act one summary prose." } : {}),
+  )
+  const w6 = resolveWindow(six, cost, 0, p)
+  assert.equal(w6.swapStart, undefined)
+  assert.equal(w6.start, 0)
+  assert.equal(w6.summary, undefined)
+  assert.equal(w6.hasPrewarmedHandoff, true)
+
+  // 7th turn pushes to 70 > 60 -> aligns right after turn #2's handoff (start = 3, keeping 4 turns: #3..#6)
+  const seven = [...six, turn(6, 5)]
+  const w7 = resolveWindow(seven, cost, 0, p)
+  assert.equal(w7.swapStart, 3)
+  assert.equal(w7.swapNodeId, NodeId.make(3))
+  assert.deepEqual(w7.summary, { from: 0, to: 2, text: "Act one summary prose." })
+
+  // Once turn #7 commits windowStart: 3, subsequent turns stay pinned at start = 3 with no re-swap
+  const eight = [...seven, turn(7, 6, { windowStart: NodeId.make(3) })]
+  const w8 = resolveWindow(eight, cost, 0, p)
+  assert.equal(w8.start, 3)
+  assert.equal(w8.swapStart, undefined)
+  assert.equal(w8.summary?.text, "Act one summary prose.")
+
+  // Without any handoff, handoffBefore never synthesizes fake event-ID summaries
+  const bare = Array.from({ length: 8 }, (_, id) => turn(id, id === 0 ? null : id - 1, { events: [`flag_${id}`] }))
+  assert.equal(handoffBefore(bare, 4), undefined)
+})
+
+test("chooseSwapStart refuses to cut away the last fixed assistant reply anchor", () => {
+  const p: Policy = { lowTarget: 10, prewarm: 20, swapCeiling: 30, keep: 2 }
+  // Only turn #1 has assistant prose; turns #2..#5 have empty replies
+  const line = [
+    turn(0, null, { reply: [] }),
+    turn(1, 0, { reply: [{ type: "text", text: "anchored prose" }] }),
+    turn(2, 1, { reply: [] }),
+    turn(3, 2, { reply: [] }),
+    turn(4, 3, { reply: [] }),
+  ]
+  const start = chooseSwapStart(line, 0, () => 15, 0, p)
+  assert.equal(start, 1, "cut stops at turn #1 so the retained tail keeps a fixed assistant reply")
 })

@@ -11,7 +11,7 @@ import {
   type DeliverySnapshot,
   type Resource,
 } from "./context.ts"
-import { boundaryIndex, folded, makeSummaries, narratorHistory, type Policy } from "./history.ts"
+import { narratorHistory, resolveWindow, type Policy } from "./history.ts"
 import type { NodeId } from "./ids.ts"
 import { deliveredIn, deliveredOn, textOf as proseOf, type Turn } from "./journal.ts"
 import { key, type Disclosure } from "./lore.ts"
@@ -109,7 +109,6 @@ export type MechanicsCache = ReturnType<typeof makeMechanics>
 
 export interface TurnMemoCore {
   readonly costs: WeakMap<Turn, number>
-  readonly summaries: ReturnType<typeof makeSummaries>
   readonly notes: ReturnType<typeof makeNoteFold>
   settledFor(mechanicsKey: string, compiled: CompiledState, logic?: CompiledLogic): MechanicsCache
 }
@@ -119,7 +118,6 @@ export const makeTurnMemoCore = (): TurnMemoCore => {
   const mechanics = new Map<string, MechanicsCache>()
   return {
     costs: new WeakMap(),
-    summaries: makeSummaries(),
     notes: makeNoteFold(),
     settledFor: (key, compiled, logic) => {
       const m = mechanics.get(key) ?? makeMechanics(compiled, logic)
@@ -142,12 +140,29 @@ export const derivedFor = (core: TurnMemoCore, assembly: Assembly, policy: () =>
   const lore = prepared.activeLore
   const L = assembly.lore
   const { deriveOf, settleTurn, gateTables } = core.settledFor(mechanicsKey, compiled, logic)
-  const { costs, summaries } = core
+  const { costs } = core
 
+  /** Standing Head baseline (Zone 1 persona, standing entries, and card fiction), counted once per window. */
+  const standingHeadTokens = (() => {
+    const parts: string[] = []
+    for (const f of assembly.resolved.frame) {
+      if (f.text) parts.push(f.text)
+      if (f.persona?.name) parts.push(f.persona.name)
+      if (f.persona?.text) parts.push(f.persona.text)
+    }
+    for (const s of assembly.resolved.standing) {
+      if (s.text) parts.push(s.text)
+    }
+    for (const f of prepared.card.fiction) {
+      if (f.text) parts.push(f.text)
+    }
+    return parts.length ? tokens(parts.join("\n")) : 0
+  })()
+
+  /** Transcript token cost of one turn (Zone 2 only: excludes Zone 4 `t.deliveries` and unreturned reasoning parts). */
   const costIn = (t: Turn) => {
     let c = costs.get(t)
-    if (c === undefined)
-      costs.set(t, (c = tokens([t.input.text, proseOf(t.reply), ...t.deliveries.map((d) => d.text)].join("\n"))))
+    if (c === undefined) costs.set(t, (c = tokens([t.input.text, proseOf(t.reply)].join("\n"))))
     return c
   }
 
@@ -290,16 +305,7 @@ export const derivedFor = (core: TurnMemoCore, assembly: Assembly, policy: () =>
   const once = (ds: readonly Disclosure[]) => [...new Map(ds.map((d) => [key(d), d])).values()]
 
   const at = (path: readonly Turn[]) => {
-    const readWindow = () => {
-      const boundary = boundaryIndex(path)
-      const turns = path.slice(boundary)
-      const start = folded(turns, costIn, policy())
-      return {
-        start,
-        absolute: boundary + start,
-        summary: summaries.compress(turns, turns.length - start),
-      }
-    }
+    const readWindow = () => resolveWindow(path, costIn, standingHeadTokens, policy())
     let window: ReturnType<typeof readWindow> | undefined
     const retained = () => (window ??= readWindow())
     let all: ReturnType<typeof settledAlong> | undefined
@@ -340,6 +346,12 @@ export const derivedFor = (core: TurnMemoCore, assembly: Assembly, policy: () =>
       lookup: () => {
         const rs = ownResources()
         return contextLookup(rs, resident(path, retained().absolute, rs))
+      },
+      window: () => retained(),
+      needsPrewarm: () => {
+        const w = retained()
+        const p = policy()
+        return Number.isFinite(p.prewarm) && w.tokens >= p.prewarm && !w.hasPrewarmedHandoff
       },
       fold: () => retained().start,
       summary: () => retained().summary,

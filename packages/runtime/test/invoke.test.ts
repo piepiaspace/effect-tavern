@@ -92,7 +92,12 @@ test("the retired manual invoke is refused", async () => {
     }
     return defaultAnswer(doc, { notes: "a note", scene: { place: "Here", present: [] }, people: [] })
   })
-  const S = makeSession({ card, rows: () => rows, model: () => model, policy: { budget: 0, keep: 2, block: 2 } })
+  const S = makeSession({
+    card,
+    rows: () => rows,
+    model: () => model,
+    policy: { lowTarget: 0, prewarm: 0, swapCeiling: 0, keep: 2 },
+  })
   await Effect.runPromise(
     Effect.gen(function* () {
       const g = S.greet({ text: "Opening" }).node!

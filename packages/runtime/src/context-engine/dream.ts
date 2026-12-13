@@ -36,6 +36,7 @@ export const DreamOutput = Schema.Struct({
     ),
   ),
   forget: Schema.optionalKey(Schema.Array(Schema.String)),
+  handoff: Schema.optionalKey(Schema.String),
 })
 
 const said = (t: Turn) => [t.input.text, t.input.note].filter((s) => s?.trim()).join("\n")

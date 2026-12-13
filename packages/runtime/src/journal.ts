@@ -55,6 +55,8 @@ export interface Turn {
   motifs?: readonly string[] // offstage editorial material, separate from the player's notebook (#327)
   noteOps?: readonly NoteDeltaOp[] // what this node changed in the branch's notes, one op a key (context-engine/notes.ts)
   dreamt?: true // a dream has read the branch up to here, whether or not it wrote a note (#332)
+  handoff?: string // prose Epoch Handoff covering the branch up to this node, prewarmed by dreaming (#332)
+  windowStart?: NodeId // sticky start of the active narrate transcript locked when a window swap triggers (#332)
   reply: readonly Part[] // model output as parts; prose is `textOf(reply)` and non-authoritative
   rawProse?: string // narrator prose before polish, kept only when polish changed it
   sibling?: SiblingKind // which action made this sibling; absent on a player's own turn

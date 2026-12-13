@@ -1,6 +1,6 @@
 // Main-thread async `host.{lore, history, notes, decide}` bridge + sync `Start.snapshot` assembly and `run_code` StageTool.
 import { type BoundDecision, type Question, type StageTool, type Usage, stageTool } from "@effect-tavern/provider"
-import { Effect, Schema, Semaphore } from "effect"
+import { Effect, JsonPatch, Schema, Semaphore } from "effect"
 import type { contextLookup } from "../context.ts"
 import { NodeId } from "../ids.ts"
 import { isTurnInput, textOf as proseOf, type StageNotebook, type Turn } from "../journal.ts"
@@ -13,6 +13,8 @@ import {
   type SandboxSnapshot,
 } from "../sandbox/index.ts"
 import type { Json } from "../sandbox/policy.ts"
+import { newsState } from "../state.ts"
+import { replayPatch } from "../state-replay.ts"
 import { packRecentTurns, type StoryContextPort } from "./evidence.ts"
 import { notesHost } from "./notes-host.ts"
 import type { Notes } from "./notes.ts"
@@ -92,6 +94,8 @@ export interface OffstageHostOptions {
   /** The notes in force at the anchor. */
   readonly notes: Notes
   readonly state: Schema.Json
+  /** Card's initial state default; enables News-Only state projection and `host.state.diff`. */
+  readonly initialState?: Schema.Json
   readonly derived: Readonly<Record<string, unknown>>
   readonly notebook?: StageNotebook
   readonly lookup?: ReturnType<typeof contextLookup>
@@ -106,8 +110,50 @@ export interface OffstageHost {
 
 /** Assemble sync `Start.snapshot` (`host.state.*`) and main-thread async RPC bridges (`host.{lore, history, notes, decide}`). */
 export const createOffstageHost = (opts: OffstageHostOptions): OffstageHost => {
-  const { anchorNodeId, anchorPath, evidence, notes, state, derived, notebook, lookup, decision, decideUsage } = opts
+  const {
+    anchorNodeId,
+    anchorPath,
+    evidence,
+    notes,
+    state,
+    initialState,
+    derived,
+    notebook,
+    lookup,
+    decision,
+    decideUsage,
+  } = opts
   const semaphore = Semaphore.makeUnsafe(MAX_DECIDE_CONCURRENCY)
+
+  const stateAtTurnIndex = (upToIndex: number): Schema.Json => {
+    let cur: Schema.Json = initialState ?? {}
+    for (let i = 0; i <= upToIndex && i < anchorPath.length; i++) {
+      const t = anchorPath[i]
+      if (t.opening?.patches?.length) cur = replayPatch(cur, t.opening.patches)
+      if (t.patches.length) cur = replayPatch(cur, t.patches)
+      if (t.adjustPatch?.length) cur = replayPatch(cur, t.adjustPatch)
+    }
+    return cur
+  }
+
+  const diffState = (rawSince?: unknown): Json => {
+    if (rawSince === null) {
+      return asJson(JsonPatch.get(initialState ?? {}, state))
+    }
+    if (rawSince === undefined) {
+      if (!anchorPath.length) return asJson([])
+      const prev = anchorPath.length > 1 ? stateAtTurnIndex(anchorPath.length - 2) : (initialState ?? {})
+      return asJson(JsonPatch.get(prev, state))
+    }
+    if (typeof rawSince !== "number" || !Number.isInteger(rawSince)) {
+      throw new TypeError("host.state.diff(sinceNodeId?): sinceNodeId must be an integer node id, null, or omitted")
+    }
+    const idx = anchorPath.findIndex((t) => t.id === rawSince)
+    if (idx < 0) {
+      throw new RangeError(`host.state.diff: node #${rawSince} is not on this branch`)
+    }
+    return asJson(JsonPatch.get(stateAtTurnIndex(idx), state))
+  }
 
   const recentTurns = (rawCount?: unknown) => {
     const requested = typeof rawCount === "number" && Number.isFinite(rawCount) ? Math.floor(rawCount) : 5
@@ -129,11 +175,13 @@ export const createOffstageHost = (opts: OffstageHostOptions): OffstageHost => {
 
   const snapshot: SandboxSnapshot = {
     state: asJson(state),
+    ...(initialState !== undefined && { newsState: asJson(newsState(initialState, state)) }),
     derived: asJson(derived) as Readonly<Record<string, Json>>,
     ...(notebook !== undefined && { notebook: asJson(notebook) }),
   }
 
   const tools: HostTools = {
+    "state.diff": ([rawSince]) => diffState(rawSince),
     "lore.catalog": () => asJson(lookup ? lookup.units() : []),
     "lore.search": ([query, rawLimit]) => {
       if (typeof query !== "string") throw new TypeError("host.lore.search(query, limit?): query must be a string")

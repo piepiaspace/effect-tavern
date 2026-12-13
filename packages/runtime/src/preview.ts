@@ -268,6 +268,7 @@ export interface PrepareNarrateInput {
   told: readonly DeliverySnapshot[]
   stateText?: string
   direction?: string
+  motifs?: readonly string[]
   input: Input
   events?: readonly string[]
   packNames?: Readonly<Record<string, string>>
@@ -706,6 +707,7 @@ export const prepareNarrate = (o: PrepareNarrateInput): PrepareNarrateResult => 
     })),
     state: o.stateText,
     direction: o.direction,
+    ...(o.motifs?.length && { motifs: o.motifs }),
   }
   const common: Common = {
     cardId,
