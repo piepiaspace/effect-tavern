@@ -1,11 +1,13 @@
 import { Button } from "@ui-sdk/solid/button"
 import type { StageNotebook } from "@effect-tavern/runtime/src/journal.ts"
 import type { NodeId, StoryId } from "@effect-tavern/runtime/src/ids.ts"
-import { createEffect, createMemo, createSignal, For, Show } from "solid-js"
+import { createEffect, createMemo, createSignal, For, Show, untrack } from "solid-js"
+import { autosize } from "./autosize.ts"
 import { read } from "./bridge.ts"
 import { dialogHandle, Modal } from "./controls.tsx"
 import { Edit } from "./icons.tsx"
 import { t } from "./i18n.ts"
+import { Marked } from "./request-view.tsx"
 import { card, stories, working } from "./store.ts"
 import { notify } from "./toast.ts"
 import { AsyncView } from "./async-view.tsx"
@@ -13,7 +15,8 @@ import { saveNotebook } from "./story-wire.ts"
 import { fetchDetail } from "./wire.ts"
 
 export const NOTEBOOK_FIELDS = ["nextDirection", "beats", "offscreen"] as const
-type NotebookField = (typeof NOTEBOOK_FIELDS)[number]
+export type NotebookField = (typeof NOTEBOOK_FIELDS)[number]
+type NotebookDraft = Record<NotebookField, string>
 
 const entries = (text: string, original?: readonly string[]) =>
   original?.join("\n") === text ? original : text.split("\n").filter((line) => line.trim())
@@ -24,43 +27,56 @@ export const hasNotebook = (nb?: StageNotebook): boolean =>
 export const notebookSummary = (nb?: StageNotebook): string =>
   nb?.nextDirection?.trim() || nb?.beats?.[0] || nb?.offscreen?.[0] || ""
 
-export const NotebookEditAction = (props: {
-  story: StoryId
-  id: NodeId
+const fieldText = (nb: StageNotebook | undefined, field: NotebookField): string => {
+  const v = nb?.[field]
+  if (typeof v === "string") return v
+  return Array.isArray(v) ? v.join("\n") : ""
+}
+
+/** Shared full-modal draft/save controller for Inspector and Timeline notebook editing. */
+export const createNotebookEditor = (source: {
+  story: () => StoryId | undefined
+  id: () => NodeId
   notebook: () => StageNotebook | undefined
-  label: string
-  class: string
 }) => {
-  const busy = read(working)
-  const editor = dialogHandle()
-  const [draft, setDraft] = createSignal<Record<NotebookField, string>>()
+  const controller = dialogHandle()
+  const [draft, setDraft] = createSignal<NotebookDraft>()
   const [saving, setSaving] = createSignal(false)
+  const [focusField, setFocusField] = createSignal<NotebookField>("nextDirection")
   let original: StageNotebook | undefined
   let editingTarget: { story: StoryId; id: NodeId } | undefined
 
-  const begin = () => {
-    const nb = props.notebook()
+  const drop = () => {
+    if (!editingTarget) return
+    editingTarget = undefined
+    setDraft(undefined)
+    controller.close()
+  }
+
+  const open = (field: NotebookField = "nextDirection") => {
+    const story = source.story()
+    if (story === undefined) return
+    const nb = source.notebook()
     original = nb
-    editingTarget = { story: props.story, id: props.id }
+    editingTarget = { story, id: source.id() }
+    setFocusField(field)
     setDraft({
       nextDirection: nb?.nextDirection ?? "",
       beats: nb?.beats?.join("\n") ?? "",
       offscreen: nb?.offscreen?.join("\n") ?? "",
     })
-    void editor.open()
+    void controller.open()
   }
 
   // Switching story or node drops any open editor so a delayed edit never lands on another node.
   createEffect(
-    () => [props.story, props.id] as const,
+    () => [source.story(), source.id()] as const,
     ([story, id]) => {
-      if (editingTarget && (editingTarget.story !== story || editingTarget.id !== id)) {
-        editingTarget = undefined
-        setDraft(undefined)
-        editor.close()
-      }
+      if (editingTarget && (editingTarget.story !== story || editingTarget.id !== id)) drop()
     },
   )
+
+  const setField = (field: NotebookField, value: string) => setDraft((d) => d && { ...d, [field]: value })
 
   const save = async () => {
     const form = draft()
@@ -76,11 +92,7 @@ export const NotebookEditAction = (props: {
     setSaving(true)
     try {
       await saveNotebook(target.story, target.id, next)
-      if (editingTarget === target) {
-        editingTarget = undefined
-        setDraft(undefined)
-        editor.close()
-      }
+      if (editingTarget === target) drop()
     } catch {
       notify.error(t("common.saveFailed"))
     } finally {
@@ -88,52 +100,129 @@ export const NotebookEditAction = (props: {
     }
   }
 
+  return { controller, draft, saving, focusField, open, drop, save, setField }
+}
+
+export type NotebookEditorState = ReturnType<typeof createNotebookEditor>
+
+/** Full-screen modal editor for StageNotebook, matching the Prompts long-text editing canvas. */
+export const NotebookEditorModal = (props: { editor: NotebookEditorState }) => {
+  const busy = read(working)
+  return (
+    <Modal full title={t("notebook.edit")} controller={props.editor.controller} onClose={props.editor.drop}>
+      <Show when={props.editor.draft()}>
+        {(form) => (
+          <>
+            <div class="modal-body">
+              <For each={NOTEBOOK_FIELDS}>
+                {(field) => (
+                  <label class="grid gap-1.5 text-footnote font-medium text-ink-2">
+                    <span>{t(`notebook.${field}`)}</span>
+                    <textarea
+                      ref={(el) => {
+                        autosize(() => form()[field])(el)
+                        if (untrack(props.editor.focusField) === field) queueMicrotask(() => el.focus())
+                      }}
+                      class="field min-h-28"
+                      rows={4}
+                      aria-label={t(`notebook.${field}`)}
+                      value={form()[field]}
+                      disabled={props.editor.saving()}
+                      onInput={(e) => props.editor.setField(field, e.currentTarget.value)}
+                    />
+                  </label>
+                )}
+              </For>
+            </div>
+            <div class="modal-foot">
+              <Button
+                class="btn ghost"
+                disabled={props.editor.saving()}
+                onClick={() => props.editor.controller.close()}
+              >
+                {t("common.cancel")}
+              </Button>
+              <Button
+                class="btn primary"
+                disabled={props.editor.saving() || busy()}
+                onClick={() => void props.editor.save()}
+              >
+                {t("common.save")}
+              </Button>
+            </div>
+          </>
+        )}
+      </Show>
+    </Modal>
+  )
+}
+
+/** Card list view for Inspector's StageNotebook: each field is a crisp summary card opening the full modal editor. */
+export const NotebookCards = (props: {
+  notebook: StageNotebook | undefined
+  q: string
+  disabled?: boolean
+  onEdit: (field: NotebookField) => void
+}) => (
+  <div class="flex flex-col gap-2">
+    <For each={NOTEBOOK_FIELDS}>
+      {(field) => {
+        const text = () => fieldText(props.notebook, field)
+        const preview = () => text().replace(/\s+/g, " ").trim()
+        const chars = () => text().trim().length
+        return (
+          <button
+            type="button"
+            disabled={props.disabled}
+            class="flex items-center gap-4 w-full px-4 py-3 rounded-card bg-surface-2 shadow-1 text-left transition-colors hover:enabled:bg-surface-3 active:enabled:bg-surface-3 disabled:opacity-60"
+            onClick={() => props.onEdit(field)}
+          >
+            <span class="flex flex-col flex-1 min-w-0 gap-1">
+              <span class="text-body font-[550] leading-tight text-ink">{t(`notebook.${field}`)}</span>
+              <Show
+                when={preview()}
+                fallback={<span class="text-footnote text-ink-3 leading-body">{t("readings.none")}</span>}
+              >
+                {(line) => (
+                  <span class="truncate text-footnote text-ink-3 leading-body">
+                    <Marked text={line()} q={props.q} />
+                  </span>
+                )}
+              </Show>
+            </span>
+            <Show when={chars() > 0}>
+              <span class="flex-none text-caption text-ink-3 tabular-nums whitespace-nowrap">
+                {t("common.chars", { n: chars() })}
+              </span>
+            </Show>
+          </button>
+        )
+      }}
+    </For>
+  </div>
+)
+
+const NotebookEditAction = (props: {
+  story: StoryId
+  id: NodeId
+  notebook: () => StageNotebook | undefined
+  label: string
+  class: string
+}) => {
+  const busy = read(working)
+  const editor = createNotebookEditor({
+    story: () => props.story,
+    id: () => props.id,
+    notebook: () => props.notebook(),
+  })
+
   return (
     <>
-      <Button class={props.class} disabled={busy()} onClick={begin}>
+      <Button class={props.class} disabled={busy()} onClick={() => editor.open()}>
         <Edit aria-hidden="true" />
         {props.label}
       </Button>
-      <Modal
-        title={t("notebook.edit")}
-        controller={editor}
-        onClose={() => {
-          editingTarget = undefined
-          setDraft(undefined)
-        }}
-      >
-        <Show when={draft()}>
-          {(form) => (
-            <>
-              <div class="drawer-body">
-                <For each={NOTEBOOK_FIELDS}>
-                  {(field) => (
-                    <label class="grid gap-1 text-footnote text-ink-2">
-                      <span>{t(`notebook.${field}`)}</span>
-                      <textarea
-                        class="field min-h-20 py-2"
-                        rows={3}
-                        aria-label={t(`notebook.${field}`)}
-                        value={form()[field]}
-                        disabled={saving()}
-                        onInput={(e) => setDraft({ ...form(), [field]: e.currentTarget.value })}
-                      />
-                    </label>
-                  )}
-                </For>
-              </div>
-              <div class="modal-foot">
-                <Button class="btn ghost" disabled={saving()} onClick={() => editor.close()}>
-                  {t("common.cancel")}
-                </Button>
-                <Button class="btn primary" disabled={saving() || busy()} onClick={() => void save()}>
-                  {t("common.save")}
-                </Button>
-              </div>
-            </>
-          )}
-        </Show>
-      </Modal>
+      <NotebookEditorModal editor={editor} />
     </>
   )
 }

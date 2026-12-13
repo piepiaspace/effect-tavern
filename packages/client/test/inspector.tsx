@@ -346,6 +346,7 @@ const run = async () => {
   await until(() => named(t("notes.editNamed", { key }))?.disabled === false)
   named(t("notes.editNamed", { key }))?.click()
   await until(() => notebookDialog()?.querySelector("textarea"))
+  check(notebookDialog()?.classList.contains("full"), "editing a note opens a full modal")
   const noteBox = notebookDialog()?.querySelector<HTMLTextAreaElement>("textarea")
   check(noteBox?.value === kept.get(key)!.body, "rewriting starts with the stored note")
   if (noteBox) {
@@ -441,6 +442,7 @@ const run = async () => {
   )
   notebookEditBtn()?.click()
   await until(() => notebookDialog()?.querySelector("textarea"))
+  check(notebookDialog()?.classList.contains("full"), "editing a notebook opens a full modal")
   const box = notebookDialog()?.querySelector<HTMLTextAreaElement>("textarea")
   check(box?.value === books.get(1)!.nextDirection, "editing starts with the stored note")
   if (box) {

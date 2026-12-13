@@ -8,6 +8,7 @@ import { Button } from "@ui-sdk/solid/button"
 import { Collapsible, CollapsiblePanel, CollapsibleTrigger } from "@ui-sdk/solid/collapsible"
 import { createEffect, createMemo, createSignal, For, Show } from "solid-js"
 import { AsyncView } from "./async-view.tsx"
+import { autosize } from "./autosize.ts"
 import { read } from "./bridge.ts"
 import { ask, dialogHandle, Modal } from "./controls.tsx"
 import { t } from "./i18n.ts"
@@ -23,7 +24,7 @@ import { fetchNote } from "./wire.ts"
 
 const CARET = "shrink-0 size-4 text-ink-3 transition-transform in-aria-expanded:rotate-180"
 
-/** Writes a note at `id`: `of` rewritten under its own key, or a new one. */
+/** Writes a note at `id` in a full-screen modal: `of` rewritten under its own key, or a new one. */
 const NoteEditor = (props: {
   story: StoryId
   id: NodeId
@@ -84,6 +85,7 @@ const NoteEditor = (props: {
         </Show>
       </Button>
       <Modal
+        full
         title={props.name}
         controller={editor}
         onClose={() => {
@@ -94,9 +96,9 @@ const NoteEditor = (props: {
         <Show when={draft()}>
           {(form) => (
             <>
-              <div class="drawer-body">
+              <div class="modal-body">
                 <Show when={!props.of}>
-                  <label class="grid gap-1 text-footnote text-ink-2">
+                  <label class="grid gap-1.5 text-footnote font-medium text-ink-2">
                     <span>{t("notes.key")}</span>
                     <input
                       class="field"
@@ -108,7 +110,7 @@ const NoteEditor = (props: {
                     />
                   </label>
                 </Show>
-                <label class="grid gap-1 text-footnote text-ink-2">
+                <label class="grid gap-1.5 text-footnote font-medium text-ink-2">
                   <span>{t("notes.summary")}</span>
                   <input
                     class="field"
@@ -119,10 +121,11 @@ const NoteEditor = (props: {
                     onInput={(e) => set({ summary: e.currentTarget.value })}
                   />
                 </label>
-                <label class="grid gap-1 text-footnote text-ink-2">
+                <label class="grid gap-1.5 text-footnote font-medium text-ink-2">
                   <span>{t("notes.body")}</span>
                   <textarea
-                    class="field min-h-40 py-2"
+                    ref={autosize(() => form().body)}
+                    class="field min-h-48"
                     rows={8}
                     aria-label={t("notes.body")}
                     value={form().body}
@@ -195,7 +198,7 @@ const NoteBody = (props: { story: StoryId; id: NodeId; note: NoteMeta; q: string
     )
   }
   return (
-    <div class="grid gap-3 pb-3 px-2">
+    <div class="grid gap-3 pt-1 pb-3.5 px-4">
       <p class={PTEXT}>
         <Marked text={text().body} q={props.q} />
       </p>
@@ -255,23 +258,25 @@ export const NoteList = (props: { story: StoryId; id: NodeId; notes: readonly No
       <Accordion multiple class="grid gap-4" value={opened()} onValueChange={setOpened}>
         <For each={groups()} keyed={(g) => g.name}>
           {(group) => (
-            <section class="grid gap-1">
+            <section class="grid gap-2">
               <Show when={group().name}>
-                {(name) => <h3 class="m-0 px-2 text-footnote font-semibold text-ink-2">{name()}</h3>}
+                {(name) => <h3 class="m-0 px-1 text-footnote font-semibold text-ink-2">{name()}</h3>}
               </Show>
               <For each={group().notes} keyed={(n) => n.note.key}>
                 {(row) => (
-                  <AccordionItem value={row().note.key}>
+                  <AccordionItem value={row().note.key} class="rounded-card bg-surface-2 shadow-1 overflow-hidden">
                     <AccordionHeader class="m-0">
                       <AccordionTrigger
-                        class="w-full min-h-10 flex items-center gap-3 px-2 rounded-base text-start"
+                        class="w-full flex items-center gap-4 px-4 py-3 text-start"
                         aria-label={row().note.key}
                       >
-                        <span class="shrink-0 max-w-[40%] truncate text-body font-semibold text-ink">
-                          <Marked text={row().label} q={props.q} />
-                        </span>
-                        <span class="flex-1 min-w-0 truncate text-footnote font-normal text-ink-3">
-                          <Marked text={row().note.summary} q={props.q} />
+                        <span class="flex flex-col flex-1 min-w-0 gap-1">
+                          <span class="truncate text-body font-[550] leading-tight text-ink">
+                            <Marked text={row().label} q={props.q} />
+                          </span>
+                          <span class="truncate text-footnote font-normal leading-body text-ink-3">
+                            <Marked text={row().note.summary} q={props.q} />
+                          </span>
                         </span>
                         <Caret class={CARET} aria-hidden="true" />
                       </AccordionTrigger>

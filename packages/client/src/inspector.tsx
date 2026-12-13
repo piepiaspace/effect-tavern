@@ -1,7 +1,8 @@
-import { hasNotebook, NotebookEditAction, notebookSummary } from "./notebook.tsx"
+import { createNotebookEditor, hasNotebook, NotebookCards, NotebookEditorModal, notebookSummary } from "./notebook.tsx"
 import { DirectResult, From, FROM, Icon, Part, PTEXT, type Glyph } from "./inspect-part.tsx"
 import { NoteActions, NoteList } from "./notes.tsx"
 import { polishTagDisplay } from "./polish-tag.ts"
+import { Button } from "@ui-sdk/solid/button"
 import { Tabs, TabsList, TabsPanel, TabsTab } from "@ui-sdk/solid/tabs"
 import { Tree, TreeGroup, TreeItem, TreeItemIndicator, TreeItemLabel } from "@ui-sdk/solid/tree"
 import type { TimelineNode as Node } from "@effect-tavern/runtime/src/projection.ts"
@@ -95,7 +96,20 @@ import { Marked, RequestView } from "./request-view.tsx"
 import { previewFromPlay, sourceDestination } from "./prompt-tree-state.ts"
 import { channelOf, fields, lineOf, versions, whens, type Element } from "./record.ts"
 import { openSettings } from "./settings-navigation.ts"
-import { packs, activeOf, card, cards, isFreeChat, log, path, registry, stories, tabs, type Id } from "./store.ts"
+import {
+  packs,
+  activeOf,
+  card,
+  cards,
+  isFreeChat,
+  log,
+  path,
+  registry,
+  stories,
+  tabs,
+  working,
+  type Id,
+} from "./store.ts"
 import { close, editCard, open } from "./pages.ts"
 import { t, type Key } from "./i18n.ts"
 import { failureText } from "./failure.ts"
@@ -197,6 +211,7 @@ const glyphOf = (line: Line, facts: Facts): Glyph => {
     case "untold":
       return EyeOff
     case "notebook":
+      return List
     case "notes":
       return Read
     case "record":
@@ -796,6 +811,19 @@ const Detail = (props: {
       setTimeout(() => setCopied(false), 1500)
     })
   }
+  const busyTurn = read(working)
+  const currentStory = read(stories)
+  const nb = createNotebookEditor({
+    story: () => currentStory()?.current ?? undefined,
+    id: () => props.node.id,
+    notebook: () => props.node.notebook,
+  })
+  createEffect(
+    () => is(of(), "notebook"),
+    (on) => {
+      if (!on) nb.drop()
+    },
+  )
   const bare = () => !props.changes.length && !props.node.events.length && !Object.keys(props.node.theaters).length
   return (
     <Tabs class={COL} value={view()} onValueChange={(v) => v && setPick({ q: props.q, view: v })}>
@@ -810,16 +838,12 @@ const Detail = (props: {
             {t("promptTree.afterNode")}
           </button>
         </Show>
-        <Show when={is(of(), "notebook") && read(stories)()?.current}>
-          {(story) => (
-            <NotebookEditAction
-              story={story()}
-              id={props.node.id}
-              notebook={() => props.node.notebook}
-              label={t("notebook.edit")}
-              class="btn sm ms-auto"
-            />
-          )}
+        <Show when={is(of(), "notebook") && currentStory()?.current !== undefined}>
+          <Button class="btn sm ms-auto" disabled={busyTurn()} onClick={() => nb.open()}>
+            <Edit aria-hidden="true" />
+            {t("notebook.edit")}
+          </Button>
+          <NotebookEditorModal editor={nb} />
         </Show>
         <Show when={is(of(), "notes") && read(stories)()?.current}>
           {(story) => <NoteActions story={story()} id={props.node.id} fresh={props.node.freshTurns > 0} />}
@@ -883,7 +907,12 @@ const Detail = (props: {
               </For>
             </Match>
             <Match when={is(of(), "notebook")}>
-              <DirectResult of={props.node.notebook ?? {}} q={props.q} />
+              <NotebookCards
+                notebook={props.node.notebook}
+                q={props.q}
+                disabled={busyTurn() || currentStory()?.current === undefined}
+                onEdit={(field) => nb.open(field)}
+              />
             </Match>
             <Match when={is(of(), "notes") && read(stories)()?.current}>
               {(story) => <NoteList story={story()} id={props.node.id} notes={props.node.notes} q={props.q} />}

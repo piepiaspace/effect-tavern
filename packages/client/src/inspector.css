@@ -386,7 +386,7 @@
       height: var(--icon-sm);
       color: var(--ink-3);
     }
-    :is(.metrics, .btn) {
+    > :is(.metrics, .btn) {
       margin-inline-start: auto;
     }
   }
