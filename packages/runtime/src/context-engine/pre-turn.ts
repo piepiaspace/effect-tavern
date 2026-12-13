@@ -160,7 +160,8 @@ export const makePrepareTurn = (deps: ContextEngineDeps) => {
       const hasInput = Boolean(input.text || input.note || input.invoke?.length)
       const lookup = contextLookup(resources, latest([...resident, ...deliveries]))
       const visibleState = compiledState.isEmpty ? undefined : compiledState.visibleState(openState)
-      const visibleStateText = visibleState !== undefined ? JSON.stringify(visibleState) : undefined
+      const newsVisibleState = visibleState !== undefined ? compiledState.newsState(visibleState) : undefined
+      const visibleStateText = newsVisibleState !== undefined ? JSON.stringify(newsVisibleState) : undefined
       const parent = !boundary ? path.at(-1) : undefined
       const ready = parent?.notebook?.nextDirection
       const notebook = hasDirector ? resolveNotebook(path, ready) : undefined
@@ -304,7 +305,7 @@ export const makePrepareTurn = (deps: ContextEngineDeps) => {
                 playbook,
                 rules: rules(),
                 history,
-                state: visibleState ?? {},
+                state: newsVisibleState ?? {},
                 derived: pre.derived as Readonly<Record<string, unknown>> | undefined,
                 notebook,
                 recalled: deliveries.map((x) => x.text),
@@ -322,7 +323,8 @@ export const makePrepareTurn = (deps: ContextEngineDeps) => {
               anchorNodeId,
               anchorPath: path,
               state: visibleState ?? {},
-              initialState: compiledState.visibleState(compiledState.initial),
+              initialState: compiledState.initial,
+              projectState: compiledState.visibleState,
               derived: (pre.derived as Readonly<Record<string, unknown>> | undefined) ?? {},
               notebook,
               notes,
@@ -392,7 +394,7 @@ export const makePrepareTurn = (deps: ContextEngineDeps) => {
               playbook,
               rules: rules(),
               history,
-              state: visibleState ?? {},
+              state: newsVisibleState ?? {},
               derived: pre.derived as Readonly<Record<string, unknown>> | undefined,
               notebook,
               recalled: deliveries.map((d) => d.text),

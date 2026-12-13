@@ -396,11 +396,13 @@ export const callsFor = (
       const sumUsage = (u: Usage): Usage => {
         const extra = extraUsage?.()
         if (!extra) return u
+        const reasoning = (u.reasoning ?? 0) + (extra.reasoning ?? 0)
         return {
           input: u.input + extra.input,
           output: u.output + extra.output,
           cacheRead: u.cacheRead + extra.cacheRead,
           cacheWrite: u.cacheWrite + extra.cacheWrite,
+          ...(reasoning ? { reasoning } : {}),
         }
       }
       const report = (out: object, usage: Usage, fault?: Fault) =>

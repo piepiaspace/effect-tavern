@@ -1051,7 +1051,9 @@ export const previewNarrate = (opts: PreviewNarrateInput): PreviewNarrateResult 
     history: story ? here.history() : narratorHistory(basePath),
     summarized: sum !== undefined,
     told: latest([...resident, ...deliveries]),
-    stateText: compiledState.isEmpty ? undefined : JSON.stringify(compiledState.visibleState(overriddenState)),
+    stateText: compiledState.isEmpty
+      ? undefined
+      : JSON.stringify(compiledState.newsState(compiledState.visibleState(overriddenState))),
     direction,
     input,
     events: gateEvents,

@@ -510,6 +510,8 @@ export const makeSession = ({
         motifs: _motifs,
         noteOps: _noteOps,
         dreamt: _dreamt,
+        handoff: _handoff,
+        windowStart: _windowStart,
         beforeOver,
         ...t
       } = turnOf(nodeId)

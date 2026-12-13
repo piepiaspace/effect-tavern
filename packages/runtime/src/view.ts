@@ -212,7 +212,8 @@ export const view = (card: Card, rows: Rows, o: Options = {}): View => {
     ...(constant(e.offer) ? [] : explain(`lore.${e.id}.offer`, e.offer, events, offerState)),
   ])
 
-  const visibleStateText = compiled.isEmpty ? undefined : JSON.stringify(compiled.visibleState(s))
+  const visibleState = compiled.isEmpty ? undefined : compiled.newsState(compiled.visibleState(s))
+  const visibleStateText = visibleState !== undefined ? JSON.stringify(visibleState) : undefined
   const inputText = o.input ?? ""
   const proseText = o.prose ?? ""
   const polishTargets =
@@ -249,7 +250,7 @@ export const view = (card: Card, rows: Rows, o: Options = {}): View => {
               ? expand(card.director.playbook, R.names)
               : undefined,
           rules: lines(card.guard, R.names),
-          state: compiled.visibleState(s),
+          state: visibleState ?? {},
           derived: logic?.hasDerive ? logic.derive(s) : {},
           recalled: sent.map((d) => d.text),
         })

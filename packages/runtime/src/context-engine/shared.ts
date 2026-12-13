@@ -30,6 +30,7 @@ export interface DecideUsageAccumulator {
   output: number
   cacheRead: number
   cacheWrite: number
+  reasoning: number
   calls: number
 }
 
@@ -38,6 +39,7 @@ export const emptyDecideUsage = (): DecideUsageAccumulator => ({
   output: 0,
   cacheRead: 0,
   cacheWrite: 0,
+  reasoning: 0,
   calls: 0,
 })
 
@@ -46,6 +48,7 @@ export const decideUsageValue = (acc: DecideUsageAccumulator): Usage => ({
   output: acc.output,
   cacheRead: acc.cacheRead,
   cacheWrite: acc.cacheWrite,
+  ...(acc.reasoning ? { reasoning: acc.reasoning } : {}),
 })
 
 export const recentScenes = (path: readonly Turn[]) => {

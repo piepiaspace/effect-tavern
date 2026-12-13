@@ -140,7 +140,7 @@ test("The summary, history and residency read one window over the same immutable
     path = add(path, {
       input: { text: i === 2 ? "" : String(i) },
       events: ["T" + i, "D" + i],
-      ...(i === 1 ? { handoff: "Handoff for T0..T1" } : {}),
+      ...(i === 0 ? { handoff: "Handoff for T0" } : {}),
       deliveries: [
         {
           resourceId: ResourceId.make("card:" + i),
@@ -154,18 +154,17 @@ test("The summary, history and residency read one window over the same immutable
     })
   }
   const view = () => d.at(path)
-  // two turns folded into the prewarmed prose handoff
-  assert.equal(view().fold(), 2)
-  assert.equal(view().summary()?.text, "Handoff for T0..T1")
+  // turn 2 has no user input, so the cut steps back to turn 1 rather than silently dropping turn 2
+  assert.equal(view().fold(), 1)
+  assert.equal(view().summary()?.text, "Handoff for T0")
   assert.deepEqual(view().summary(), view().summary())
-  // the folded window starts at the first turn with a line: turn 2 is a passage (none), so history starts at 3
   assert.deepEqual(
     view()
       .history()
       .map((m) => m.role),
-    ["system", "user", "assistant"],
+    ["system", "user", "assistant", "assistant", "user", "assistant"],
   )
-  assert.equal(view().history()[1]?.text, "3")
+  assert.equal(view().history()[1]?.text, "1")
   assert.deepEqual(
     view()
       .resident()

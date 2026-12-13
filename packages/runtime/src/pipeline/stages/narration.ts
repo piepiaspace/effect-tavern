@@ -214,7 +214,9 @@ export const narrationFor = (
       if (!prepared) return undefined
       deliveries = prepared.deliveries
       const { disclosures, direction, stages } = prepared
-      const visibleStateText = compiledState.isEmpty ? undefined : JSON.stringify(compiledState.visibleState(openState))
+      const visibleStateText = compiledState.isEmpty
+        ? undefined
+        : JSON.stringify(compiledState.newsState(compiledState.visibleState(openState)))
       const end: Turn["end"] = reused && base!.end === "over" && !base!.beforeOver ? "over" : "end"
       const gateEvents = [...openEvents, ...here.post]
       const win = boundary ? undefined : here.window()

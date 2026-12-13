@@ -94,8 +94,10 @@ export interface OffstageHostOptions {
   /** The notes in force at the anchor. */
   readonly notes: Notes
   readonly state: Schema.Json
-  /** Card's initial state default; enables News-Only state projection and `host.state.diff`. */
+  /** Full card initial state default (before visibility projection); enables `newsState` and safe `host.state.diff` replay. */
   readonly initialState?: Schema.Json
+  /** Optional visibility projector applied to replayed snapshots before `host.state.diff` and `newsState` comparison. */
+  readonly projectState?: (state: Schema.Json) => Schema.Json
   readonly derived: Readonly<Record<string, unknown>>
   readonly notebook?: StageNotebook
   readonly lookup?: ReturnType<typeof contextLookup>
@@ -117,6 +119,7 @@ export const createOffstageHost = (opts: OffstageHostOptions): OffstageHost => {
     notes,
     state,
     initialState,
+    projectState,
     derived,
     notebook,
     lookup,
@@ -124,6 +127,7 @@ export const createOffstageHost = (opts: OffstageHostOptions): OffstageHost => {
     decideUsage,
   } = opts
   const semaphore = Semaphore.makeUnsafe(MAX_DECIDE_CONCURRENCY)
+  const project = projectState ?? ((s: Schema.Json) => s)
 
   const stateAtTurnIndex = (upToIndex: number): Schema.Json => {
     let cur: Schema.Json = initialState ?? {}
@@ -133,16 +137,16 @@ export const createOffstageHost = (opts: OffstageHostOptions): OffstageHost => {
       if (t.patches.length) cur = replayPatch(cur, t.patches)
       if (t.adjustPatch?.length) cur = replayPatch(cur, t.adjustPatch)
     }
-    return cur
+    return project(cur)
   }
 
   const diffState = (rawSince?: unknown): Json => {
     if (rawSince === null) {
-      return asJson(JsonPatch.get(initialState ?? {}, state))
+      return asJson(JsonPatch.get(project(initialState ?? {}), state))
     }
     if (rawSince === undefined) {
       if (!anchorPath.length) return asJson([])
-      const prev = anchorPath.length > 1 ? stateAtTurnIndex(anchorPath.length - 2) : (initialState ?? {})
+      const prev = anchorPath.length > 1 ? stateAtTurnIndex(anchorPath.length - 2) : project(initialState ?? {})
       return asJson(JsonPatch.get(prev, state))
     }
     if (typeof rawSince !== "number" || !Number.isInteger(rawSince)) {
@@ -175,7 +179,7 @@ export const createOffstageHost = (opts: OffstageHostOptions): OffstageHost => {
 
   const snapshot: SandboxSnapshot = {
     state: asJson(state),
-    ...(initialState !== undefined && { newsState: asJson(newsState(initialState, state)) }),
+    ...(initialState !== undefined && { newsState: asJson(newsState(project(initialState), state)) }),
     derived: asJson(derived) as Readonly<Record<string, Json>>,
     ...(notebook !== undefined && { notebook: asJson(notebook) }),
   }
@@ -252,6 +256,7 @@ export const createOffstageHost = (opts: OffstageHostOptions): OffstageHost => {
               decideUsage.output += result.usage.output
               decideUsage.cacheRead += result.usage.cacheRead
               decideUsage.cacheWrite += result.usage.cacheWrite
+              decideUsage.reasoning += result.usage.reasoning ?? 0
               decideUsage.calls += 1
             }
             return asJson(result.answers)
@@ -323,8 +328,9 @@ export const createRunCodeTool = <T>({
       const dOut = decideUsage.output - beforeDecide.output
       const dCr = decideUsage.cacheRead - beforeDecide.cacheRead
       const dCw = decideUsage.cacheWrite - beforeDecide.cacheWrite
-      if (dIn === 0 && dOut === 0 && dCr === 0 && dCw === 0) return undefined
-      return { input: dIn, output: dOut, cacheRead: dCr, cacheWrite: dCw }
+      const dRe = decideUsage.reasoning - beforeDecide.reasoning
+      if (dIn === 0 && dOut === 0 && dCr === 0 && dCw === 0 && dRe === 0) return undefined
+      return { input: dIn, output: dOut, cacheRead: dCr, cacheWrite: dCw, ...(dRe ? { reasoning: dRe } : {}) }
     }
 
     try {

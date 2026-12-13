@@ -1,4 +1,5 @@
-// News-Only state projection (#332 Stage C): collapses unchanged initial defaults/zero/empty subtrees.
+// News-Only state projection (#332 Stage C): collapses dormant subtrees that still equal `initial` zero/empty defaults,
+// while preserving non-zero initial state (e.g. hp: 100, act: 1) and explicit transitions to zero (e.g. hp: 100 -> 0).
 import type { Schema } from "effect"
 
 const OMIT_NEWS = Symbol("omit-news")
@@ -18,10 +19,17 @@ const jsonEqual = (a: Schema.Json, b: Schema.Json): boolean => {
   return false
 }
 
-/** Returns only state paths that differ from `initial`, collapsing untouched default/empty subtrees. */
+const isDormant = (v: Schema.Json): boolean => {
+  if (v === null || v === false || v === 0 || v === "") return true
+  if (Array.isArray(v)) return v.length === 0
+  if (isPlainJsonObject(v)) return Object.values(v).every(isDormant)
+  return false
+}
+
+/** Returns state with untouched dormant (zero/empty/false/null) initial subtrees collapsed. */
 export const newsState = (initial: Schema.Json, current: Schema.Json): Schema.Json => {
   const prune = (init: Schema.Json | undefined, cur: Schema.Json): Schema.Json | typeof OMIT_NEWS => {
-    if (init !== undefined && jsonEqual(init, cur)) return OMIT_NEWS
+    if (init !== undefined && jsonEqual(init, cur) && isDormant(cur)) return OMIT_NEWS
     if (isPlainJsonObject(cur)) {
       const initObj = init !== undefined && isPlainJsonObject(init) ? init : undefined
       const out: Record<string, Schema.Json> = {}
