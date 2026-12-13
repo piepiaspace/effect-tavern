@@ -259,11 +259,14 @@ export const defaultView = (r: Row, q: string): "result" | "prompt" =>
 /** Successful, exhausted and failed attempts carry steps; cancellation retains incremental events. */
 export const nativeTrace = (
   out: unknown,
-): { steps: readonly StageStep[]; status: string; reason?: string; budget?: StageBudget } | undefined => {
+):
+  | { steps: readonly StageStep[]; status: string; reason?: string; degraded?: string; budget?: StageBudget }
+  | undefined => {
   if (!out || typeof out !== "object" || !("status" in out)) return undefined
   const value = out as {
     status: string
     reason?: string
+    degraded?: string // a stage out of steps whose last `inspect` was taken as its commit (sandbox-session.ts)
     budget?: StageBudget
     trace?: StageStep[]
     events?: StageEvent[]
@@ -548,7 +551,7 @@ export const digest = (r: Row, f: Facts): Digest => {
       ],
     }
   }
-  const bad = native ? abnormal(native.status) : undefined
+  const bad = native ? abnormal(native.degraded ? "budget_exhausted" : native.status) : undefined
   const cv = committedValue(out)
   const cvObj = isObj(cv) ? cv : undefined
   const dir =

@@ -160,9 +160,9 @@ const pills = (e: Entry, lang: Lang): string[] => {
   const w = words[lang]
   const out: string[] = []
   for (const c of e.calls) {
-    const o = (c.out ?? {}) as { status?: unknown; verdict?: unknown }
+    const o = (c.out ?? {}) as { status?: unknown; verdict?: unknown; degraded?: unknown }
     if (c.via === "decision") out.push(`${c.phase} ${w.precheck}${o.verdict === "escalate" ? ` ${w.escalate}` : ""}`)
-    else if (o.status === "budget_exhausted") out.push(`${c.phase} ${w.exhausted}`)
+    else if (o.status === "budget_exhausted" || o.degraded) out.push(`${c.phase} ${w.exhausted}`)
   }
   // the node's own outcomes: a pre stage that degraded, prose cut off upstream, a later stage failed or skipped
   const s = e.stages ?? {}
