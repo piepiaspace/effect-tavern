@@ -222,7 +222,6 @@ export const view = (card: Card, rows: Rows, o: Options = {}): View => {
     card,
     needDirect: stage === "direct" || Boolean(card.director),
     catalog: lookupCatalog,
-    hasReadableSections: lookupContext.hasReadableSections(),
     model: {},
     hasSandbox: true,
   })

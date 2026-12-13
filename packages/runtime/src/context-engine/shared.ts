@@ -81,20 +81,18 @@ export const shouldUseDirectCodeMode = ({
   card,
   needDirect = true,
   catalog,
-  hasReadableSections,
   model,
   hasSandbox,
 }: {
   readonly card: Card
   readonly needDirect?: boolean
   readonly catalog?: Pick<Catalog, "complete">
-  readonly hasReadableSections?: boolean
   readonly model: Pick<Model, "tools">
   readonly hasSandbox: boolean
 }): boolean => {
   if (!hasSandbox || model.tools === false) return false
   const explicit = explicitCodeMode(card)
   if (explicit === false) return false
-  if (!needDirect) return catalog?.complete === false || Boolean(hasReadableSections)
-  return explicit === true || catalog?.complete === false || Boolean(hasReadableSections)
+  if (!needDirect) return catalog?.complete === false
+  return explicit === true || catalog?.complete === false
 }

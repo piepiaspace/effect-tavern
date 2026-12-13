@@ -221,21 +221,23 @@ export type Catalog =
 const CATALOG_UNITS = 256
 export const CATALOG_CHARS = 10000
 const headOf = (u: { title: string; summary?: string }) => [u.title, u.summary].filter(Boolean).join(" — ")
-const lineOf = (u: Unit) =>
+const lineOf = (u: Unit, includeJudge = false) =>
   [
-    `${u.resourceId} ${headOf(u)}${u.resident ? " (resident: sections only)" : ""}`,
+    `${u.resourceId} ${headOf(u)}${u.resident ? " (resident: sections only)" : ""}${includeJudge && !u.resident && u.judge ? ` [judge: ${u.judge}]` : ""}`,
     ...(u.sections ?? []).map((x) => `  ${x.resourceId} ${sectionTitle(u.title, x.title)}`),
   ].join("\n")
 /** The catalog as the LLM loop's first request reads it (and `card view --stage lookup`). */
-export const catalogBlock = (c: Catalog) =>
-  c.complete
-    ? [`Available (${c.units.length}, complete):`, ...c.units.map(lineOf)].join("\n")
+export const catalogBlock = (c: Catalog, opts?: { readonly includeJudge?: boolean }) => {
+  const includeJudge = Boolean(opts?.includeJudge)
+  return c.complete
+    ? [`Available (${c.units.length}, complete):`, ...c.units.map((u) => lineOf(u, includeJudge))].join("\n")
     : [
         `Available (${Object.values(c.counts).reduce((n, x) => n + x, 0)}): ${Object.entries(c.counts)
           .map(([s, n]) => `${s} ${n}`)
           .join(", ")}`,
-        ...(c.matched.length ? ["Matching <input>:", ...c.matched.map(lineOf)] : []),
+        ...(c.matched.length ? ["Matching <input>:", ...c.matched.map((u) => lineOf(u, includeJudge))] : []),
       ].join("\n")
+}
 
 export const contextLookup = (resources: readonly Resource[], injected: readonly DeliverySnapshot[]) => {
   const byId = new Map<string, Resource>()
@@ -390,24 +392,21 @@ export const contextLookup = (resources: readonly Resource[], injected: readonly
       ...(!r.title && !summary && { excerpt: r.text.trim().slice(0, 160) }),
     }
   }
-  const buildUnits = (allSections: boolean): Unit[] =>
+  const units = (): Unit[] =>
     readable().map((r) => {
       const xs = sectionsOf(r.resourceId)
-      const showSections = (allSections || !unheld(r)) && xs.length > 0
       return {
         ...label(r),
         ...(unheld(r) ? r.judge && { judge: r.judge } : { resident: true as const }),
-        ...(showSections ? { sections: xs.map(label) } : {}),
+        ...(xs.length > 0 ? { sections: xs.map(label) } : {}),
       }
     })
-  // Catalog keeps unread entries' sections hidden for compact prompt economy; sandbox exposes all authorized sections.
-  const units = () => buildUnits(false)
-  const sandboxUnits = () => buildUnits(true)
   const catalog = (query: string): Catalog => {
     const pool = readable()
     const all = units()
     const n = all.reduce((n, u) => n + (u.resident ? 0 : 1) + (u.sections?.length ?? 0), 0)
-    if (n <= CATALOG_UNITS && all.map(lineOf).join("\n").length <= CATALOG_CHARS) return { complete: true, units: all }
+    if (n <= CATALOG_UNITS && all.map((u) => lineOf(u)).join("\n").length <= CATALOG_CHARS)
+      return { complete: true, units: all }
     const counts: Partial<Record<Source, number>> = {}
     for (const r of pool) counts[r.source] = (counts[r.source] ?? 0) + 1
     return { complete: false, counts, matched: query.trim() ? search(query) : [] }
@@ -434,13 +433,10 @@ export const contextLookup = (resources: readonly Resource[], injected: readonly
     }
     return { ok: true as const, value: out }
   }
-  const hasReadableSections = () => readable().some((r) => sectionsOf(r.resourceId).length > 0)
   return {
     readable,
     units,
-    sandboxUnits,
     search,
-    hasReadableSections,
     catalog,
     planDeliveries,
     read,

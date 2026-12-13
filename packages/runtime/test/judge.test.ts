@@ -3,12 +3,19 @@
 import assert from "node:assert/strict"
 import { it } from "@effect/vitest"
 import { Effect, Stream } from "effect"
-import { fake, fakeDecision, type BoundDecision, type FakeCall, type ScriptedAnswers } from "@effect-tavern/provider"
+import {
+  fake,
+  fakeDecision,
+  ModelError,
+  type BoundDecision,
+  type FakeCall,
+  type ScriptedAnswers,
+} from "@effect-tavern/provider"
 import { makeSession, outcome, type Event } from "../src/session.ts"
 import { decodeCard, type Card } from "../src/card.ts"
 import { catalogBlock, contextLookup, loreResource } from "../src/context.ts"
 import { lookupQuestions } from "../src/decision.ts"
-import { ProductId } from "../src/ids.ts"
+import { PackId, ProductId } from "../src/ids.ts"
 import { validateTheater, type Theater } from "../src/theater.ts"
 import { defaultAnswer, readStage } from "../support/script.ts"
 import { chat } from "./cards/index.ts"
@@ -298,4 +305,96 @@ it.effect("a rerun of a theater its judge skipped generates it, with no decision
     const again = yield* outcome(S.runStage({ kind: "runStage", stage: "theater", node: t.id }))
     assert.deepEqual([asked, again.theaters.aside], [1, "an aside"])
   }),
+)
+
+const safetyBlocked = () =>
+  new ModelError({
+    message: "Bad Request",
+    cause: new Error("safety"),
+    fault: {
+      code: "upstream",
+      status: 400,
+      message: "Bad Request",
+      body: JSON.stringify({ error: { code: "safety" } }),
+    },
+  })
+
+it.effect(
+  "blocked native decision on a judged pack entry with section escalates to single-step obj with adjacent scene and [judge], while settled low-probability rejection never leaks judge",
+  () =>
+    Effect.gen(function* () {
+      const styleJudge = "当前场景进入亲密或古风戏码时启用"
+      const pack = {
+        id: PackId.make("p1"),
+        name: "p1",
+        entries: [
+          {
+            id: "style",
+            title: "古风文风",
+            text: "请用古白话行文。",
+            activation: "on_demand" as const,
+            residency: "window" as const,
+            judge: styleJudge,
+            sections: [{ id: "few", title: "示例片段", text: "花房玉茎示例。" }],
+          },
+        ],
+      }
+      // 1) Blocked native decision -> single-step calls.obj (no run_code), receives adjacent scene + [judge] + section, delivers both
+      const blockedLookupCalls: FakeCall[] = []
+      const blockedSession = makeSession({
+        card: { ...chat, lore: [], theaters: [] },
+        rows: () => ({ pack }),
+        model: (p) =>
+          p === "lookup"
+            ? fake((o) => {
+                blockedLookupCalls.push(o)
+                return { text: JSON.stringify({ deliver: ["pack:p1/style", "pack:p1/style#few"] }) }
+              })
+            : fake((o) => defaultAnswer(readStage(o))),
+        decision: () => ({
+          mode: "native",
+          modelId: "fake-decision",
+          decide: () => Effect.fail(safetyBlocked()),
+        }),
+      })
+      const g1 = blockedSession.greet({ text: "太虚宗主峰，涵玉殿内暖香袅袅。" }).node!
+      const res1 = yield* run(blockedSession, g1.id)
+      assert.equal(blockedLookupCalls.length, 1)
+      assert.ok(
+        !blockedLookupCalls[0].tools?.length,
+        "small catalog with section should use single-step obj, not run_code",
+      )
+      const prompt1 = JSON.stringify(blockedLookupCalls[0].prompt)
+      assert.ok(
+        prompt1.includes("太虚宗主峰，涵玉殿内暖香袅袅。"),
+        "lookup without director must receive adjacent scene",
+      )
+      assert.ok(prompt1.includes(`[judge: ${styleJudge}]`), "unsettled judge must pass through to fallback lookup")
+      assert.ok(prompt1.includes("pack:p1/style#few"), "unread entry sections must appear in catalog")
+      assert.deepEqual(
+        res1.t.deliveries.map((d) => d.resourceId),
+        ["pack:p1/style", "pack:p1/style#few"],
+      )
+
+      // 2) Normal low-probability settlement (llm decision settled judged entry, plain entry still escalates) -> judge must NOT leak
+      const settledLookupCalls: FakeCall[] = []
+      const settledSession = makeSession({
+        card: { ...chat, lore: [lore("plain")], theaters: [] },
+        rows: () => ({ pack }),
+        model: (p) =>
+          p === "lookup"
+            ? fake((o) => {
+                settledLookupCalls.push(o)
+                return { text: JSON.stringify({ deliver: [] }) }
+              })
+            : fake((o) => defaultAnswer(readStage(o))),
+        decision: () =>
+          fakeDecision((c) => Object.fromEntries(Object.keys(c.questions).map((k) => [k, yes(0.1)])), "llm"),
+      })
+      const g2 = settledSession.greet({ text: "寻常午后。" }).node!
+      yield* run(settledSession, g2.id)
+      assert.equal(settledLookupCalls.length, 1)
+      const prompt2 = JSON.stringify(settledLookupCalls[0].prompt)
+      assert.ok(!prompt2.includes(styleJudge), "settled judged entry must not leak [judge] to downstream lookup")
+    }),
 )

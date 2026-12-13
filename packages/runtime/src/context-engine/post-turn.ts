@@ -86,7 +86,6 @@ export const makePostTurn = (deps: ContextEngineDeps) => {
       const useCode = shouldUseDirectCodeMode({
         card,
         catalog: catalogView,
-        hasReadableSections: lookup.hasReadableSections(),
         model,
         hasSandbox,
       })

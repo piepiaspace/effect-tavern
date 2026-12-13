@@ -125,7 +125,7 @@ export const createOffstageHost = (opts: OffstageHostOptions): OffstageHost => {
   }
 
   const tools: HostTools = {
-    "lore.catalog": () => asJson(lookup ? lookup.sandboxUnits() : []),
+    "lore.catalog": () => asJson(lookup ? lookup.units() : []),
     "lore.search": ([query, rawLimit]) => {
       if (typeof query !== "string") throw new TypeError("host.lore.search(query, limit?): query must be a string")
       if (!lookup) return []

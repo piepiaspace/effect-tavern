@@ -92,9 +92,7 @@ test("A standing card face exposes sections on turn one", async () => {
     offer: { all: [] },
   }
   const tail = { id: "closing", activation: "always", at: "tail", text: "Close the scene." } as const
-  const f = fixture([atlas, growing, tail], () =>
-    runCode('return { kind: "commit", value: { deliver: ["card:atlas#dock"] } }'),
-  )
+  const f = fixture([atlas, growing, tail], () => deliver(["card:atlas#dock"]))
   const first = await f.go(f.S.act(f.g.id, { text: "visit the docks" }))
   const lookup = JSON.stringify(f.lookup[0].prompt)
   assert.ok(lookup.includes("resident: sections only") && lookup.includes("card:atlas#dock"))
@@ -576,7 +574,7 @@ test("Native lookup continues into sections during the same turn", async () => {
   const scene = `开场。\n\n${"钟声从教堂传来。".repeat(200)}\n\n落幕。`
   const f = fixture(
     [...entries, mira],
-    () => runCode('return { kind: "commit", value: { deliver: ["card:mira#past"] } }'),
+    () => deliver(["card:mira#past"]),
     () => decision,
     scene,
   )

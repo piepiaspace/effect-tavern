@@ -163,6 +163,8 @@ export const makePrepareTurn = (deps: ContextEngineDeps) => {
       // ── Phase 1: 0-LLM pre-checks (BoundDecision lookup + gate offers + deviation probe) ──
       let decider: Decided | undefined
       let needLookup = false
+      let judgedSettled = false
+      let decisionFailed = false
       if (hasInput && lookup.readable().length > 0) {
         const scene = !boundary && path.length ? proseOf(path.at(-1)!) : ""
         const pass = (units: ReturnType<typeof lookup.units>, settles: boolean, semantic: boolean, d: Decided) => {
@@ -176,6 +178,7 @@ export const makePrepareTurn = (deps: ContextEngineDeps) => {
               const s = lookupSelect(answers, units)
               const r = s.ids && lookup.read(s.ids)
               if (!r || !r.ok) return { lines: s.lines.map(({ read: _read, ...l }) => l) }
+              judgedSettled = true
               const delivered = s.ids?.map((id) => q.asked.find((u) => u.resourceId === id)!.label) ?? []
               return {
                 lines: s.lines,
@@ -186,7 +189,13 @@ export const makePrepareTurn = (deps: ContextEngineDeps) => {
                 delivered,
               }
             },
-            { semantic, decided: d },
+            {
+              semantic,
+              decided: d,
+              onError: () => {
+                decisionFailed = true
+              },
+            },
           )
         }
         const preLookup = Effect.gen(function* () {
@@ -255,14 +264,13 @@ export const makePrepareTurn = (deps: ContextEngineDeps) => {
           card,
           needDirect,
           catalog: view,
-          hasReadableSections: lookup.hasReadableSections(),
           model,
           hasSandbox,
         })
 
         if (useCode && runCodeModeEffect) {
           const d = phase === "lookup" && decider ? decider : yield* Effect.result(calls.resolveDecision(phase, emit))
-          const decision = d._tag === "Success" ? d.success : undefined
+          const decision = decisionFailed ? undefined : d._tag === "Success" ? d.success : undefined
           const decideUsage = emptyDecideUsage()
           const host = createOffstageHost({
             anchorNodeId,
@@ -318,10 +326,10 @@ export const makePrepareTurn = (deps: ContextEngineDeps) => {
                 notebook: needDirect ? notebook : undefined,
                 playbook: needDirect ? playbook : undefined,
                 rules: needDirect ? rules() : undefined,
-                history: needDirect ? history : undefined,
+                history: needDirect ? history : history.slice(-1),
                 hasDirector: needDirect,
                 codeMode: true,
-                catalog: catalogBlock(view!),
+                catalog: catalogBlock(view!, { includeJudge: !judgedSettled }),
               })
             : directAsk({
                 codeMode: true,
@@ -378,9 +386,9 @@ export const makePrepareTurn = (deps: ContextEngineDeps) => {
                 notebook: needDirect ? notebook : undefined,
                 playbook: needDirect ? playbook : undefined,
                 rules: needDirect ? rules() : undefined,
-                history: needDirect ? history : undefined,
+                history: needDirect ? history : history.slice(-1),
                 hasDirector: needDirect,
-                catalog: catalogBlock(view!),
+                catalog: catalogBlock(view!, { includeJudge: !judgedSettled }),
               }),
             ),
             { resolved: model },
