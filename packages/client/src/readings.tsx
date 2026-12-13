@@ -356,6 +356,8 @@ export const StageMenu = (props: { node: Node; n: number; lazy?: boolean }) => {
 
 type El<K extends Element["kind"]> = Extract<Element, { kind: K }>
 const scalarText = (v: unknown) => (typeof v === "object" && v !== null ? JSON.stringify(v) : String(v))
+const isProseValue = (was: string, now: string, changed: boolean) =>
+  was.includes("\n") || now.includes("\n") || now.length > 20 || (changed && was.length + now.length > 24)
 const is = <K extends Element["kind"]>(el: Element, kind: K): El<K> | undefined =>
   el.kind === kind ? (el as El<K>) : undefined
 
@@ -493,17 +495,36 @@ export const Reading = (props: { el: Element }) => (
       }}
     </Match>
     <Match when={is(props.el, "value")}>
-      {(el) => (
-        <div class="row value">
-          <span class="label">{el().label}</span>
-          <span class="num">
-            <Show when={el().was !== el().now}>
-              {scalarText(el().was)} <Change aria-hidden="true" />
-            </Show>
-            {scalarText(el().now)}
-          </span>
-        </div>
-      )}
+      {(el) => {
+        const changed = () => el().was !== el().now
+        const wasText = () => scalarText(el().was)
+        const nowText = () => scalarText(el().now)
+        const prose = () => isProseValue(wasText(), nowText(), changed())
+        return (
+          <Show
+            when={prose()}
+            fallback={
+              <div class="row value">
+                <span class="label">{el().label}</span>
+                <span class="num">
+                  <Show when={changed()}>
+                    {wasText()} <Change aria-hidden="true" />
+                  </Show>
+                  {nowText()}
+                </span>
+              </div>
+            }
+          >
+            <div class="value-block">
+              <span class="label">{el().label}</span>
+              <Show when={changed()}>
+                <p class="val-was">{wasText()}</p>
+              </Show>
+              <p class="val-now">{nowText()}</p>
+            </div>
+          </Show>
+        )
+      }}
     </Match>
     <Match when={is(props.el, "clue")}>
       {(el) => (

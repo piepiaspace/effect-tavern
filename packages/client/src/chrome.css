@@ -157,8 +157,9 @@ button.record-pill:active {
     }
   }
   .label {
+    flex: none;
     font-weight: 600;
-    max-width: 7em;
+    max-width: 10em;
   }
   .num {
     display: inline-flex;
@@ -168,9 +169,34 @@ button.record-pill:active {
     font-variant-numeric: tabular-nums;
     color: var(--ink-2);
     svg {
+      flex: none;
       width: var(--icon-sm);
       height: var(--icon-sm);
       color: var(--ink-3);
+    }
+  }
+  .value-block {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-1);
+    .label {
+      max-width: none;
+      white-space: normal;
+    }
+    .val-was,
+    .val-now {
+      margin: 0;
+      white-space: pre-wrap;
+      overflow-wrap: anywhere;
+    }
+    .val-was {
+      font-size: var(--text-footnote);
+      color: var(--ink-3);
+      text-decoration: line-through;
+      text-decoration-color: var(--alpha-4);
+    }
+    .val-now {
+      color: var(--ink-2);
     }
   }
   .track {

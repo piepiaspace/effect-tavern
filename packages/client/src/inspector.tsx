@@ -423,8 +423,10 @@ const Draft = (props: { of: Recorded; facts: Facts }) => {
     <Show when={props.of.events.length || deltas().length}>
       <Part icon={Status} title={t("inspector.state")}>
         <Show when={props.of.events.length}>
-          <div class="flex flex-wrap gap-1">
-            <For each={props.of.events}>{(e) => <span class="tag">{e}</span>}</For>
+          <div class="flex flex-wrap gap-1.5">
+            <For each={props.of.events}>
+              {(e) => <span class="tag h-auto whitespace-normal py-1 leading-snug">{e}</span>}
+            </For>
           </div>
         </Show>
         <Show when={deltas().length ? deltas() : undefined}>
@@ -893,8 +895,10 @@ const Detail = (props: {
               <Show when={props.changes.length || props.node.events.length}>
                 <Part icon={Status} title={t("inspector.state")}>
                   <Show when={props.node.events.length}>
-                    <div class="flex flex-wrap gap-1">
-                      <For each={props.node.events}>{(e) => <span class="tag">{e}</span>}</For>
+                    <div class="flex flex-wrap gap-1.5">
+                      <For each={props.node.events}>
+                        {(e) => <span class="tag h-auto whitespace-normal py-1 leading-snug">{e}</span>}
+                      </For>
                     </div>
                   </Show>
                   <div class="record">
@@ -977,12 +981,9 @@ const InspectBody = (props: { id: Id; q: string; onOpen: () => void }) => {
   })
   const facts = createMemo((): Facts => {
     const v = view()
-    const n = node()
-    const titles = new Map<string, string>((n?.deliveries ?? []).map((d) => [d.resourceId, d.title]))
     return {
       product: (id) => v?.layer.theaters.find((p) => p.id === id),
       label: labels(compiledOf(v?.state)),
-      resourceTitle: (id) => titles.get(id) || undefined,
     }
   })
   const lines = createMemo(() => {

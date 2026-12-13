@@ -426,8 +426,6 @@ export interface Facts {
   product: (id: string) => Asked | undefined
   /** A state path's shown name: the field's `x-label`, else its dot path. */
   label: (pointer: string) => string
-  /** Optional resourceId -> title map (e.g. from the node's frozen deliveries). */
-  resourceTitle?: (id: string) => string | undefined
 }
 
 /** A theater's shown name. */
@@ -438,20 +436,15 @@ export const asAsked = (rs: readonly Row[], f: Facts): Facts => ({
   product: (id) => rs.flatMap((r) => r.call.asks ?? []).findLast((p) => p.id === id) ?? f.product(id),
 })
 
-/** The fields a settlement actually wrote, by their shown names. */
-const written = (r: Row, f: Pick<Facts, "label">): string[] => [
-  ...new Set(recordedDeltas(recorded(r), f).map((d) => d.key)),
-]
-/** Delivered resource titles from a lookup commit (`calls.obj` or `run_code`). */
-const deliveredTitles = (cvObj: Record<string, unknown> | undefined, f: Pick<Facts, "resourceTitle">): string[] => {
-  if (!cvObj || !Array.isArray(cvObj["deliver"])) return []
-  const out: string[] = []
-  for (const id of cvObj["deliver"]) {
-    if (typeof id !== "string") continue
-    const label = f.resourceTitle?.(id) || id
-    if (!out.includes(label)) out.push(label)
-  }
-  return out
+/** Number of distinct fields a settlement actually wrote. */
+const writtenCount = (r: Row, f: Pick<Facts, "label">): number =>
+  new Set(recordedDeltas(recorded(r), f).map((d) => d.key)).size
+/** Number of distinct delivered resources from a lookup commit (`calls.obj` or `run_code`). */
+const deliveredCount = (cvObj: Record<string, unknown> | undefined): number => {
+  if (!cvObj || !Array.isArray(cvObj["deliver"])) return 0
+  const ids = new Set<string>()
+  for (const id of cvObj["deliver"]) if (typeof id === "string") ids.add(id)
+  return ids.size
 }
 const unescapeAttr = (s: string) =>
   s
@@ -551,7 +544,7 @@ export const digest = (r: Row, f: Facts): Digest => {
       pills: [
         { word: "precheck", ...(x.error !== undefined && { tone: "bad" as const, hint: x.error }) },
         ...(x.escalate ? [{ word: "escalate" as const }] : []),
-        ...x.delivered.map((text) => ({ text })),
+        ...(x.delivered.length ? [{ text: String(x.delivered.length) }] : []),
       ],
     }
   }
@@ -564,8 +557,8 @@ export const digest = (r: Row, f: Facts): Digest => {
       : undefined
   switch (r.phase) {
     case "lookup": {
-      const names = deliveredTitles(cvObj, f)
-      return { pills: [...(bad ? [bad] : []), ...names.map((text) => ({ text }))], ...(dir && { line: dir }) }
+      const n = deliveredCount(cvObj)
+      return { pills: [...(bad ? [bad] : []), ...(n ? [{ text: String(n) }] : [])], ...(dir && { line: dir }) }
     }
     case "direct": {
       const d = directed(r)
@@ -583,7 +576,10 @@ export const digest = (r: Row, f: Facts): Digest => {
       }
     }
     case "record": {
-      if (!r.call.product) return { pills: [...(bad ? [bad] : []), ...written(r, f).map((text) => ({ text }))] }
+      if (!r.call.product) {
+        const n = writtenCount(r, f)
+        return { pills: [...(bad ? [bad] : []), ...(n ? [{ text: String(n) }] : [])] }
+      }
       const value = cvObj?.[r.call.product]
       if (typeof value === "string" && value.trim()) return { pills: [], line: firstSentence(value) }
       return { pills: Array.isArray(value) && value.length ? [{ text: String(value.length) }] : [] }

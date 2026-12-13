@@ -226,7 +226,6 @@ const facts: Facts = {
   product: (id) => (id === "mood" ? { id: ProductId.make(id), label: "心情", from: "card" } : undefined),
   label: (pointer) =>
     pointer === "/affinity" ? "好感度" : pointer === "/mood" ? "心情" : pointer.replace(/^\//, "").replaceAll("/", "."),
-  resourceTitle: (id) => (id === "x" ? "竹林" : undefined),
 }
 
 const row = (c: Partial<Call>, end: "end" | "stopped" = "end") =>
@@ -286,8 +285,7 @@ test("the digest shows the director note and what each record call wrote", () =>
   ])
   assert.deepEqual(pre({ lines: [], verdict: "pass", delivered: ["李鹤。", "刺青。"] }, "lookup"), [
     { word: "precheck" },
-    { text: "李鹤。" },
-    { text: "刺青。" },
+    { text: "2" },
   ])
   assert.deepEqual(precheck({ lines: checked, verdict: "escalate" }, "direct"), {
     lines: checked,
@@ -328,12 +326,12 @@ test("the digest shows the director note and what each record call wrote", () =>
       trace: [step([inspected]), step([committed], 1)],
     },
   })
-  assert.deepEqual(digest(lookup, facts), { pills: [{ text: "竹林" }], line: "先看竹林。" })
+  assert.deepEqual(digest(lookup, facts), { pills: [{ text: "1" }], line: "先看竹林。" })
   const lookupObj = row({
     phase: "lookup",
-    out: { deliver: ["x"], nextDirection: "从渡口起笔。" },
+    out: { deliver: ["x", "y"], nextDirection: "从渡口起笔。" },
   })
-  assert.deepEqual(digest(lookupObj, facts), { pills: [{ text: "竹林" }], line: "从渡口起笔。" })
+  assert.deepEqual(digest(lookupObj, facts), { pills: [{ text: "2" }], line: "从渡口起笔。" })
   assert.deepEqual(stepOps(step([inspected, committed]) as never), [
     { kind: "code", mode: "inspect", calls: 1 },
     { kind: "code", mode: "commit", calls: 0 },
@@ -345,7 +343,7 @@ test("the digest shows the director note and what each record call wrote", () =>
       events: ["door_opened"],
     },
   })
-  assert.deepEqual(digest(record, facts).pills, [{ text: "心情" }, { text: "notes" }])
+  assert.deepEqual(digest(record, facts).pills, [{ text: "2" }])
   const ops = [
     { ...inspected, name: "check_scene", toolCallId: "p", result: { ok: true, value: { changed: true } } },
     { ...inspected, name: "insert_npc", toolCallId: "i", result: { ok: false, code: "invalid_change", message: "" } },
@@ -367,7 +365,7 @@ test("the digest shows the director note and what each record call wrote", () =>
   assert.deepEqual(committedValue(taken), { deliver: ["card:a"] })
   assert.deepEqual(digest(row({ phase: "lookup", out: taken }), facts).pills, [
     { word: "exhausted", tone: "warn" },
-    { text: "card:a" },
+    { text: "1" },
   ])
   assert.deepEqual(stepOps(step([]) as never), [])
   // a failed call (its `fault`, filed with the node it failed under) is a failed row with the failed pill; a fast pass's
@@ -598,7 +596,7 @@ test("runCodeDetail and stepOps project run_code script, host bridge calls, cons
     patches: [{ op: "replace", path: "/mood", value: "calm" }],
     events: ["E1"],
   })
-  assert.deepEqual(digest(recRow, facts).pills, [{ text: "心情" }])
+  assert.deepEqual(digest(recRow, facts).pills, [{ text: "1" }])
 })
 
 test("direct calls separate pre-turn and post-turn roles, skip 1/2 ordinals across roles, and parse beats/motifs", () => {
