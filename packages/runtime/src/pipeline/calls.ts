@@ -20,12 +20,14 @@ import {
 import { Effect, Result, Schema } from "effect"
 import type { State as Paths } from "../cond.ts"
 import { staged, type Hat } from "../fragment.ts"
-import type { Input } from "../journal.ts"
+import type { NodeId } from "../ids.ts"
+import type { Input, Turn } from "../journal.ts"
 import type { Assembly } from "../assembly.ts"
 import { prepareHat } from "../preview.ts"
 import { request, type Ask } from "../request.ts"
 import type { MessageTrace, WireErrorInfo } from "../trace.ts"
 import type { Line } from "../decision.ts"
+import type { BlockedBackoff } from "./backoff.ts"
 import type { Emit } from "./events.ts"
 import type { Event, Phase } from "../session.ts"
 
@@ -48,6 +50,7 @@ const unlessStopped = (M: Model, stopped: () => boolean): Model => {
 const running = (stopped: () => boolean) =>
   Effect.suspend(() => (stopped() ? Effect.fail(modelError(stoppedError())) : Effect.void))
 const unlessStoppedDecision = (D: BoundDecision, stopped: () => boolean): BoundDecision => ({
+  ...(D.connection !== undefined && { connection: D.connection }),
   mode: D.mode,
   modelId: D.modelId,
   decide: (state, questions, options) =>
@@ -99,7 +102,18 @@ export interface ModelServices {
   decision?: ((onExchange?: OnExchange) => BoundDecision | undefined) | undefined
   hat?: ((id: string) => Hat | undefined) | undefined
 }
-export const callsFor = (A: Assembly, { model: modelFor, decision: decisionFor, hat }: ModelServices) => {
+/** A pass that sends a whole scene, which a moderated service may refuse for any of it: the turn's own node, and the
+ *  branch before it. `asked`: the player asked for this run, so it is sent whatever the branch's count says. */
+export interface FullText {
+  readonly node: NodeId
+  readonly path: readonly Turn[]
+  readonly asked?: boolean
+}
+export const callsFor = (
+  A: Assembly,
+  { model: modelFor, decision: decisionFor, hat }: ModelServices,
+  backoff: BlockedBackoff,
+) => {
   const card = A.prepared.card
   const layer = () => A.resolved
   // ───────── The document each stage reads (src/request.ts) ─────────
@@ -211,7 +225,8 @@ export const callsFor = (A: Assembly, { model: modelFor, decision: decisionFor, 
    *  or blocked call, a config that threw, an answer that does not settle) hands the stage to its language model.
    *  A pass runs on a native decision model only, as a pre-check a language model could make itself; `semantic`: the
    *  pass asks what only it can (an author's `judge`, #314), and runs on an `llm` decision model too. A stage that read
-   *  the model's mode first hands its resolution over (`decided`). */
+   *  the model's mode first hands its resolution over (`decided`). A `fullText` pass of a native model is not sent
+   *  while its branch cools down from blocked ones (backoff.ts): its row says so, and the stage goes on as if blocked. */
   const decisionPass = <V>(
     emit: Emit,
     phase: "lookup" | "direct" | "polish" | "record",
@@ -226,11 +241,13 @@ export const callsFor = (A: Assembly, { model: modelFor, decision: decisionFor, 
       decided, // the stage's decision model as it already resolved it, not resolved again
       onUnsettled = "escalate",
       onError,
+      fullText,
     }: {
       semantic?: boolean
       decided?: Decided
       onUnsettled?: "escalate" | "skip"
       onError?: (info: { readonly blocked: boolean; readonly error: string }) => void
+      fullText?: FullText | undefined
     } = {},
   ) =>
     Effect.gen(function* () {
@@ -241,8 +258,27 @@ export const callsFor = (A: Assembly, { model: modelFor, decision: decisionFor, 
       const error = config._tag === "Failure" ? config.failure.message : undefined
       const fault = config._tag === "Failure" ? readFault(config.failure) : undefined
       if ((M?.mode === "llm" && !semantic) || (!M && error === undefined)) return undefined
-      yield* emit({ kind: "stage", phase })
+      const exposed = M?.mode === "native" ? fullText : undefined
+      const connection = JSON.stringify([M?.connection, M?.modelId])
       const t0 = Date.now()
+      if (M && exposed && !exposed.asked && backoff.cooling(exposed.path, connection)) {
+        const skipped = "backoff:blocked"
+        backoff.note(exposed.node, connection, "skipped")
+        onError?.({ blocked: true, error: skipped })
+        yield* emit({
+          kind: "call",
+          phase,
+          via: "decision",
+          msgs: [],
+          out: { lines: [], verdict: onUnsettled, error: skipped },
+          usage: NO_USAGE,
+          at: t0,
+          ms: 0,
+          model: M.modelId,
+        })
+        return undefined
+      }
+      yield* emit({ kind: "stage", phase })
       const r = M
         ? yield* M.decide(state, questions, { maxRetries: 0 }).pipe(
             Effect.match({
@@ -259,6 +295,8 @@ export const callsFor = (A: Assembly, { model: modelFor, decision: decisionFor, 
           )
         : { error: error ?? "", isBlocked: false, fault }
       yield* active
+      if (exposed && ("ok" in r || r.isBlocked))
+        backoff.note(exposed.node, connection, "ok" in r ? "passed" : "blocked")
       if ("error" in r) onError?.({ blocked: r.isBlocked, error: r.error })
       const v = "ok" in r && M ? read(r.ok.answers, M.mode) : undefined
       const model = M?.modelId

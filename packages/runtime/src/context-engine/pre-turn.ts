@@ -10,7 +10,7 @@ import { epoch } from "../history.ts"
 import type { NodeId } from "../ids.ts"
 import { prose as proseOf, type Input, type StageNotebook, type Turn } from "../journal.ts"
 import type { Disclosure } from "../lore.ts"
-import type { callsFor, Decided } from "../pipeline/calls.ts"
+import type { callsFor, Decided, FullText } from "../pipeline/calls.ts"
 import type { Emit } from "../pipeline/events.ts"
 import { resolveNotebook } from "../pipeline/notebook.ts"
 import { failed } from "../pipeline/scene.ts"
@@ -38,6 +38,8 @@ export interface PrepareTurnInput {
   readonly signal: TurnSignal
   readonly path: readonly Turn[]
   readonly anchorNodeId: NodeId | null
+  /** The id this turn's node will have. */
+  readonly nodeId: NodeId
   readonly seed: number
   readonly boundary: boolean
   readonly reused: boolean
@@ -95,7 +97,13 @@ export const makePrepareTurn = (deps: ContextEngineDeps) => {
       : undefined
   const hasDirector = Boolean(directorSpec)
 
-  const checkDeviation = (emit: Emit, parent: Turn, notebook: StageNotebook | undefined, input: Input) => {
+  const checkDeviation = (
+    emit: Emit,
+    parent: Turn,
+    notebook: StageNotebook | undefined,
+    input: Input,
+    fullText: FullText,
+  ) => {
     const material = [
       tag("scene", proseOf(parent)),
       playbook && tag("playbook", playbook),
@@ -113,7 +121,7 @@ export const makePrepareTurn = (deps: ContextEngineDeps) => {
         const p = probabilityOf(answers.deviation)
         return { lines: [{ label: DEVIATION, p, band: [HI, HI] }], ...(p !== null && { value: p > HI }) }
       },
-      { semantic: true },
+      { semantic: true, fullText },
     )
   }
 
@@ -124,6 +132,7 @@ export const makePrepareTurn = (deps: ContextEngineDeps) => {
         signal,
         path,
         anchorNodeId,
+        nodeId,
         seed,
         boundary,
         reused,
@@ -187,6 +196,7 @@ export const makePrepareTurn = (deps: ContextEngineDeps) => {
             {
               semantic,
               decided: d,
+              fullText: scene ? { node: nodeId, path } : undefined,
               onError: () => {
                 decisionFailed = true
               },
@@ -235,7 +245,10 @@ export const makePrepareTurn = (deps: ContextEngineDeps) => {
       if (directPlan === "run") {
         needDirect = true
       } else if (directPlan === "probe" && parent) {
-        const probe = yield* untilStop(signal, Effect.result(checkDeviation(emit, parent, notebook, input)))
+        const probe = yield* untilStop(
+          signal,
+          Effect.result(checkDeviation(emit, parent, notebook, input, { node: nodeId, path })),
+        )
         if (Option.isNone(probe)) return undefined
         if (probe.value._tag === "Failure") stages.direct = failed(probe.value.failure)
         else needDirect = Boolean(probe.value.success)

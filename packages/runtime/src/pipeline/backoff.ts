@@ -1,0 +1,40 @@
+// Session memory of native decision probes refused for what the story's full text says.
+import type { NodeId } from "../ids.ts"
+
+/** Turns in a row whose full-text probe was blocked before a branch stops asking. */
+const BLOCKED_TURNS = 2
+/** Turns a branch then goes without asking, before one probe tries again. */
+const COOLDOWN_TURNS = 5
+
+/** How a turn's full-text probes ended. One that failed for any other reason leaves nothing. */
+type Mark = "skipped" | "passed" | "blocked"
+const RANK: Record<Mark, number> = { skipped: 0, passed: 1, blocked: 2 }
+
+/** Each turn's mark is kept by its node, so a branch reads its own ancestors and siblings never share a count. It
+ *  lives as long as the session: never on a `Turn`, never stored. */
+export const makeBlockedBackoff = () => {
+  const marks = new Map<NodeId, { readonly connection: string; readonly mark: Mark }>()
+  return {
+    /** A turn starts under the id its node will have: one that landed no node leaves nothing to the next. */
+    begin: (node: NodeId) => void marks.delete(node),
+    note: (node: NodeId, connection: string, mark: Mark) => {
+      const was = marks.get(node)
+      if (was?.connection === connection && RANK[was.mark] > RANK[mark]) return
+      marks.set(node, { connection, mark })
+    },
+    /** Whether a turn after `path` goes without its full-text probes. Another connection or model starts afresh. */
+    cooling: (path: readonly { readonly id: NodeId }[], connection: string): boolean => {
+      let blocked = 0
+      let left = 0
+      for (const { id } of path) {
+        const at = marks.get(id)
+        if (!at) continue
+        if (at.connection !== connection || at.mark === "passed") blocked = left = 0
+        else if (at.mark === "skipped") left--
+        else if (++blocked >= BLOCKED_TURNS) left = COOLDOWN_TURNS
+      }
+      return left > 0
+    },
+  }
+}
+export type BlockedBackoff = ReturnType<typeof makeBlockedBackoff>
