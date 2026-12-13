@@ -16,7 +16,7 @@ import type { ListedModel as Listed } from "@effect-tavern/provider/src/provider
 import { readCache } from "./read-cache.ts"
 import { make } from "./atom.ts"
 import { createStageSync, tierOf } from "./stage-sync.ts"
-import type { ActiveContextView, TurnDetail } from "@effect-tavern/runtime/src/projection.ts"
+import type { ActiveContextView, NoteText, TurnDetail } from "@effect-tavern/runtime/src/projection.ts"
 // The seam to packages/server: `GET /card`, `GET /nodes` (nodes and head) and the library (`/stories`, `/personas`,
 // `/locals`, `/cards/<id>/local`) are the snapshot, `POST /` is one action whose events come back as SSE. A story call (open, new, delete)
 // answers the listing with the story to be on (`current`, none on an empty library): the client names it on every
@@ -51,6 +51,7 @@ import {
   apply,
   updateTimeline,
   openStreams,
+  dreaming,
   preparing,
   card,
   cards,
@@ -91,9 +92,10 @@ const storyUpdated = make((get) => {
   const listing = get(stories)
   return listing?.stories.find((row) => row.id === listing.current)?.updated
 })
-const detailVersion = make((get) => [get(log), get(selectedStory), get(storyUpdated), get(preparing)])
+const detailVersion = make((get) => [get(log), get(selectedStory), get(storyUpdated), get(preparing), get(dreaming)])
 const details = readCache<TurnDetail>(8)
 const traces = readCache<readonly Call[]>(1)
+const notes = readCache<NoteText>(16)
 // Include story identity even when two stories use the same numeric node id.
 const readKey = (node: NodeId | null) => `${registry.get(stories)?.current}/${node}`
 export const fetchContext = (node: NodeId | null): Promise<ApiSuccess<"story", "context">> =>
@@ -102,6 +104,11 @@ export const fetchDetail = (node: NodeId): Promise<ApiSuccess<"story", "nodeDeta
   details(readKey(node), detailVersion(), () => got(call(`${base}/nodes/${node}/detail`)))
 export const fetchTrace = (node: NodeId): Promise<readonly Call[]> =>
   traces(readKey(node), detailVersion(), () => got(call(`${base}/nodes/${node}/trace`)))
+/** One note in force at `node`, in full. */
+export const fetchNote = (node: NodeId, key: string): Promise<NoteText> =>
+  notes(`${readKey(node)}/${key}`, detailVersion(), () =>
+    got(call(`${base}/nodes/${node}/note?key=${encodeURIComponent(key)}`)),
+  )
 
 export const fetchNodes = async (): Promise<void> => {
   const story = registry.get(stories)?.current

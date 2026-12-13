@@ -7,7 +7,7 @@ import type { PackEntry } from "@effect-tavern/runtime/src/layer.ts"
 import { facets } from "@effect-tavern/runtime/src/assembly.ts"
 import { checkpointObject } from "./checkpoint.ts"
 import { anchorSteps, historicalCheckpoint } from "./sqlite-checkpoints.ts"
-import { gcSteps } from "./sqlite-queries.ts"
+import { gcSteps, unreachableBeforeNotes } from "./sqlite-queries.ts"
 
 export type LegacyFragment = Fragment & { mode?: string }
 type Kind = "card" | "pack" | "local" | "persona"
@@ -109,7 +109,7 @@ function migrateAssets(db: Database, convert: (kind: Kind, raw: Record<string, u
     for (const step of anchorSteps(a.kind, a.entity_id, obj, !!a.origin_edited, a.updated_at))
       db.query(step.sql).run(...(step.params ?? []))
   }
-  for (const step of gcSteps()) db.exec(step.sql)
+  for (const step of gcSteps(64, unreachableBeforeNotes)) db.exec(step.sql)
 }
 
 export function migrateUnifiedEntries(db: Database) {

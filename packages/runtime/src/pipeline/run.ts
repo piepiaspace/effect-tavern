@@ -1,7 +1,7 @@
 import { Effect, Stream } from "effect"
 import type { Assembly } from "../assembly.ts"
 import type { Greeting } from "../card.ts"
-import { cardRules, createContextEngine, type StoryEvidencePort } from "../context-engine/index.ts"
+import { cardRules, createContextEngine, type StoryContextPort } from "../context-engine/index.ts"
 import type { Derived } from "../derived.ts"
 import { NodeId } from "../ids.ts"
 import type { Input, Opening } from "../journal.ts"
@@ -17,6 +17,7 @@ import { recordedTo, type RecordResult } from "./outcome.ts"
 import { readScene, sceneFor, unreadable, type Passage, type Transition } from "./scene.ts"
 import { guard, skippable, type TurnSignal } from "./signal.ts"
 import { directorFor } from "./stages/director.ts"
+import { dreamerFor } from "./stages/dreamer.ts"
 import { narrationFor, type Landed } from "./stages/narration.ts"
 import { postStagesFor } from "./stages/post-stages.ts"
 import type { StoryLog } from "./story.ts"
@@ -26,7 +27,7 @@ export const pipelineFor = (
   story: StoryLog,
   derived: Derived,
   models: ModelServices,
-  runtime: { readonly evidence: StoryEvidencePort; readonly runCodeModeEffect?: RunCodeModeEffect },
+  runtime: { readonly evidence: StoryContextPort; readonly runCodeModeEffect?: RunCodeModeEffect },
 ) => {
   const calls = callsFor(A, models, story.backoff)
   const contextEngine = createContextEngine({
@@ -41,6 +42,7 @@ export const pipelineFor = (
   })
   const scene = sceneFor(A, story, derived, calls, contextEngine)
   const director = directorFor(scene, story, calls, contextEngine)
+  const dreamer = dreamerFor(scene, story, calls, models.hat, runtime.evidence)
   const compose = narrationFor(scene, story, calls, models.hat, contextEngine)
   const { polishStage, theaters, theatersAgain, theaterOutcome } = postStagesFor(scene, story, calls)
   const {
@@ -208,6 +210,7 @@ export const pipelineFor = (
     project: scene.project,
     change,
     prepareNotebook: director.prepareNotebook,
+    prepareDream: dreamer.prepareDream,
     amend: scene.amend,
     turn,
     sibling,

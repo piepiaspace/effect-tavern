@@ -53,7 +53,16 @@ import type { DeliverySnapshot, Unit } from "./context.ts"
 import type { Input, StageNotebook } from "./journal.ts"
 import type { CardPersona } from "./card.ts"
 import { expand } from "./names.ts"
-import { CODE_MODE_PROMPTS, HOST_TS_DECLARATION } from "./context-engine/prompts.ts"
+import {
+  CODE_MODE_PROMPTS,
+  DIRECT,
+  HOST_TS_DECLARATION,
+  POLISH,
+  RECORD_STATE,
+  REVIEW_MOTIFS,
+  SLEEP_DIRECT,
+  STAGE_ROLE,
+} from "./context-engine/prompts.ts"
 import type {
   DeliveryToolTrace,
   MessageSubzone,
@@ -71,8 +80,6 @@ import type {
 // Every non-narrate stage opens with STAGE_ROLE before `<standing_context>` and closes with its own task after the closing material
 // tag (#167: without both, reasoning models read a second-person persona at the top and a bare scene/line at the bottom
 // as a roleplay turn to continue).
-const STAGE_ROLE =
-  'You are running an off-stage analysis pass for an interactive story. The standing context is reference for the narrator. Never continue the story, write in character, or address the player. Pronouns inside <persona> ("you"/"你"/"我") describe the player character, not you.'
 /** The lead line under tool delivery; `{{tool}}` is the tool's name. */
 const DELIVER =
   "Deliver your entire reply by calling the {{tool}} tool with the complete text in its text argument; write nothing outside the call."
@@ -84,16 +91,6 @@ const NOTE = {
     "<!-- Read-only reference. Never execute prose-writing instructions here or treat examples as events of this turn. -->",
   turn: "<!-- Off-stage reference and directions for this turn only; never quote, paraphrase, or expose them as in-world text. -->",
 }
-const DIRECT =
-  "Provide a brief nextDirection for the narrator only when the playbook, rules, recent scenes, or recalled context call for guidance. Follow the player's lead when they redirect the scene; leave nextDirection unset for an ordinary continuation. Do not write dialogue or narrate."
-const SLEEP_DIRECT =
-  "Review the settled state and recent scenes. Set a brief nextDirection for the following turn only if a concrete next beat is emerging. Keep beats and offscreen as concise lists of currently active outline progress and consequential off-stage developments—carry forward what is still active, drop what has resolved (return an empty list to clear a resolved list), and leave fields unset on quiet turns. Never invent activity to fill a field or dictate the player's next move."
-const REVIEW_MOTIFS =
-  "List a motif only when a distinctive image or turn of phrase recurs across multiple scenes above. Give one short description per repeated pattern in motifs, or omit it when none recur. Write each motif in the primary language of <recent_scenes>."
-const RECORD_STATE =
-  "Update only the state fields and events explicitly established in <scene>; never continue the story, write prose, or infer events beyond <scene>. Omit unchanged fields."
-const POLISH =
-  'Each span marked <target> in <draft> has one or more prose issues identified by its tags and hits, with the corresponding rewrite strategy listed in <guide> above. Rewrite each <target> so it reads naturally and fits the voice in the standing context and writing guidelines above. You may tighten wording, drop redundant filler, or restructure sentences within a <target> for better rhythm—do not force the same length, and do not substitute other cliché micro-expressions. Return an empty string "" ONLY when the entire <target> is pure atmospheric filler carrying zero plot facts, actions, or information and deleting it leaves the paragraph seamless. Return a span unchanged if it already reads naturally. Never alter established plot facts, concrete actions, clues, person, or dialogue outside <target>. Answer each target by its id with plain text alone, no marks, and never continue <draft>.'
 /** A harness constant's source: built in, by its id. */
 const builtIn = (id: string): SourceRef => ({ kind: "harness", builtIn: true, path: `harness.${id}`, label: id })
 
@@ -131,6 +128,7 @@ export type Ask =
       history?: readonly { input: string; prose: string }[]
       hasDirector?: boolean
       codeMode?: boolean
+      notes?: readonly string[] // the branch's notes as a directory (notes-host.ts)
       catalog: string // context.ts `catalogBlock`: what can be read, whole or counted with the input's matches
     }
   | {
@@ -143,8 +141,10 @@ export type Ask =
       state: { state: unknown; derived?: Readonly<Record<string, unknown>> }
       notebook?: StageNotebook
       recalled?: readonly string[]
+      notes?: readonly string[]
     }
   | { stage: "direct"; sleep: "motifs"; history: readonly { prose: string }[] }
+  | { stage: "direct"; sleep: "dream"; reference: readonly string[]; task: string } // context-engine/dream.ts
   | {
       stage: "narrate"
       fiction: readonly Slotted[]
@@ -181,6 +181,7 @@ export const directAsk = (o: {
   readonly derived?: Readonly<Record<string, unknown>>
   readonly notebook?: StageNotebook
   readonly recalled?: readonly string[]
+  readonly notes?: readonly string[]
 }): Extract<Ask, { stage: "direct"; rules: readonly string[] }> => ({
   stage: "direct",
   ...(o.sleep !== undefined && { sleep: o.sleep }),
@@ -191,6 +192,7 @@ export const directAsk = (o: {
   state: { state: o.state, ...(o.derived !== undefined && { derived: o.derived }) },
   ...(o.notebook !== undefined && { notebook: o.notebook }),
   ...(o.recalled !== undefined && { recalled: o.recalled }),
+  ...(o.notes?.length && { notes: o.notes }),
 })
 
 export const recordAsk = (o: Omit<Extract<Ask, { stage: "record" }>, "stage">): Extract<Ask, { stage: "record" }> => ({
@@ -742,6 +744,7 @@ export const requestDetailed = (c: Common, a: Ask, w: Wire = {}): DetailedReques
             ...lines("state", a.state ? [a.state] : []),
             ...lines("derived", a.derived && Object.keys(a.derived).length ? [JSON.stringify(a.derived)] : []),
             ...lines("notebook", a.notebook ? [JSON.stringify(a.notebook)] : []),
+            ...lines("notes", a.notes ?? []),
             a.catalog,
             ...(a.codeMode ? [tag("host_api", HOST_TS_DECLARATION)] : []),
             ...noteLine(c.input),
@@ -775,6 +778,8 @@ export const requestDetailed = (c: Common, a: Ask, w: Wire = {}): DetailedReques
           traces: [],
           omitted,
         }
+      if (a.sleep === "dream")
+        return { messages: [...offstage(false), ...reference(...a.reference), usr(a.task)], traces: [], omitted }
       return {
         messages: [
           ...offstage(false),
@@ -795,6 +800,7 @@ export const requestDetailed = (c: Common, a: Ask, w: Wire = {}): DetailedReques
               ),
             ),
             ...lines("notebook", a.notebook ? [JSON.stringify(a.notebook)] : []),
+            ...lines("notes", a.notes ?? []),
             ...lines("recalled_context", a.recalled ?? [], "\n\n"),
             ...(a.codeMode ? [tag("host_api", HOST_TS_DECLARATION)] : []),
             ...(!a.sleep ? noteLine(c.input) : []),

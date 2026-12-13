@@ -2,6 +2,7 @@
 // scripted models answer from, and a well-formed answer per stage. loop.ts, the dev server's MODEL=fake and the server
 // tests answer through it, each overriding only what its scenario needs; test/request.test.ts asserts it against the writer.
 import { fakeText, ModelError, type FakeCall, type FakeReply } from "@effect-tavern/provider"
+import { DREAM } from "../src/context-engine/prompts.ts"
 import type { Phase } from "../src/session.ts"
 
 export interface StageDoc {
@@ -72,7 +73,9 @@ export const readStage = (o: FakeCall): StageDoc => {
     subject: unwrap(last),
     phase: (hasRunCode
       ? runCodePhase
-      : (o.responseFormat?.type === "json" && o.responseFormat.name) || "narrate") as Phase,
+      : last.endsWith(DREAM)
+        ? "direct"
+        : (o.responseFormat?.type === "json" && o.responseFormat.name) || "narrate") as Phase,
     asked: recordTask.flatMap((l) => /^(\w+): /.exec(l)?.[1] ?? []),
     ...(schemas && { schemas }),
     targets: [...last.matchAll(/<target id="(hit-\d+)"[^>]*>(.*?)<\/target>/g)].map(

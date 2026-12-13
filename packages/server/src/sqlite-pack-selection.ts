@@ -9,7 +9,7 @@ import { facets } from "@effect-tavern/runtime/src/assembly.ts"
 import type { Card } from "@effect-tavern/runtime/src/card.ts"
 import { checkpointObject } from "./checkpoint.ts"
 import { anchorSteps } from "./sqlite-checkpoints.ts"
-import { gcSteps } from "./sqlite-queries.ts"
+import { gcSteps, unreachableBeforeNotes } from "./sqlite-queries.ts"
 
 type Asset = Record<string, unknown>
 type Kind = "pack" | "card"
@@ -117,7 +117,7 @@ export function migratePackSelection(db: Database) {
     for (const step of anchorSteps(a.kind, a.entity_id, obj, !!a.origin_edited, a.updated_at))
       db.query(step.sql).run(...(step.params ?? []))
   }
-  for (const step of gcSteps()) db.exec(step.sql)
+  for (const step of gcSteps(64, unreachableBeforeNotes)) db.exec(step.sql)
 }
 
 // Only the v15 preview shipped the stock entries without their display labels.
@@ -155,7 +155,7 @@ export function migrateStarterTags(db: Database) {
   if (pin && anchor) {
     for (const step of anchorSteps("pack", "starter", checkpointObject(anchor), !!pin.origin_edited, pin.updated_at))
       db.query(step.sql).run(...(step.params ?? []))
-    for (const step of gcSteps()) db.exec(step.sql)
+    for (const step of gcSteps(64, unreachableBeforeNotes)) db.exec(step.sql)
   }
 }
 
@@ -222,7 +222,7 @@ export function migratePolishTags(db: Database) {
         db.query(step.sql).run(...(step.params ?? []))
     }
   }
-  if (touchedCheckpoint) for (const step of gcSteps()) db.exec(step.sql)
+  if (touchedCheckpoint) for (const step of gcSteps(64, unreachableBeforeNotes)) db.exec(step.sql)
 }
 
 // v16 → v17: at most one enabled entry per palette tag in a pack (keep the first enabled entry per tag).
@@ -260,5 +260,5 @@ export function migrateExclusivePalette(db: Database) {
     for (const step of anchorSteps("pack", a.entity_id, checkpointObject(fixed), !!a.origin_edited, a.updated_at))
       db.query(step.sql).run(...(step.params ?? []))
   }
-  if (touched) for (const step of gcSteps()) db.exec(step.sql)
+  if (touched) for (const step of gcSteps(64, unreachableBeforeNotes)) db.exec(step.sql)
 }

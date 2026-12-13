@@ -47,6 +47,7 @@ export type Subject =
   | { kind: "input" }
   | { kind: "untold" }
   | { kind: "notebook" }
+  | { kind: "notes" }
   | { kind: "record"; rows: Row[]; landed: boolean } // landed: its detail is what the node keeps
   | { kind: "call"; row: Row; ord?: number; role?: DirectRole }
   | { kind: "step"; row: Row; step: StageStep }
@@ -56,7 +57,10 @@ export interface Line {
   kids?: Line[]
 }
 /** The turn's lines in order. `landed`: the node keeps something; `untold`: hooks are left. */
-export const chain = (rs: readonly Row[], has: { landed: boolean; untold: boolean; notebook?: boolean }): Line[] => {
+export const chain = (
+  rs: readonly Row[],
+  has: { landed: boolean; untold: boolean; notebook?: boolean; notes?: boolean },
+): Line[] => {
   const ords = ordinals(rs)
   const call = (row: Row): Line => {
     const i = rs.indexOf(row)
@@ -94,8 +98,7 @@ export const chain = (rs: readonly Row[], has: { landed: boolean; untold: boolea
       )
     if (line.of.kind === "record" && line.of.rows.length) line.kids = line.of.rows.map(call)
   }
-  if (has.untold) out.push({ id: "untold", of: { kind: "untold" } })
-  if (has.notebook) out.push({ id: "notebook", of: { kind: "notebook" } })
+  for (const kind of ["untold", "notebook", "notes"] as const) if (has[kind]) out.push({ id: kind, of: { kind } })
   return out
 }
 /** Every line, parents before their children. */
@@ -404,7 +407,7 @@ export const firstSentence = (text: string): string =>
   /^[^\n]*?(?:[。！？!?][”’"'」』）)]*|(?=\n)|$)/.exec(text.trim())![0].trim()
 
 /** An interface word a pill carries; the drawing turns it into the locale's word. */
-export type Word = "precheck" | "escalate" | "stopped" | "exhausted" | "failed" | "sentences" | "motifs"
+export type Word = "precheck" | "escalate" | "stopped" | "exhausted" | "failed" | "sentences" | "motifs" | "notes"
 export type Tone = "ok" | "bad" | "warn" | "soft"
 /** A pill: the card's own text, or an interface word (`n` for its count). */
 export interface Pill {
@@ -567,11 +570,11 @@ export const digest = (r: Row, f: Facts): Digest => {
     case "direct": {
       const d = directed(r)
       const summary = d?.nextDirection ?? d?.beats?.[0] ?? d?.offscreen?.[0]
-      const pills: Pill[] = [
-        ...(bad ? [bad] : []),
-        ...(d?.motifs?.length ? [{ word: "motifs" as const, n: d.motifs.length }] : []),
-      ]
-      return { pills, ...(summary && { line: firstSentence(summary) }) }
+      const counts = (["motifs", "notes"] as const).flatMap((word) => {
+        const n = d?.[word]?.length
+        return n ? [{ word, n }] : []
+      })
+      return { pills: [...(bad ? [bad] : []), ...counts], ...(summary && { line: firstSentence(summary) }) }
     }
     case "narrate": {
       return {

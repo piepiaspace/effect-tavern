@@ -2,6 +2,7 @@ import { replayPatch } from "./state-replay.ts"
 import type { Schema } from "effect"
 import type { Assembly } from "./assembly.ts"
 import { holds, type Cond, type State as Paths } from "./cond.ts"
+import { makeNoteFold } from "./context-engine/notes.ts"
 import {
   catalogEntry,
   contextLookup,
@@ -109,6 +110,7 @@ export type MechanicsCache = ReturnType<typeof makeMechanics>
 export interface TurnMemoCore {
   readonly costs: WeakMap<Turn, number>
   readonly summaries: ReturnType<typeof makeSummaries>
+  readonly notes: ReturnType<typeof makeNoteFold>
   settledFor(mechanicsKey: string, compiled: CompiledState, logic?: CompiledLogic): MechanicsCache
 }
 
@@ -118,6 +120,7 @@ export const makeTurnMemoCore = (): TurnMemoCore => {
   return {
     costs: new WeakMap(),
     summaries: makeSummaries(),
+    notes: makeNoteFold(),
     settledFor: (key, compiled, logic) => {
       const m = mechanics.get(key) ?? makeMechanics(compiled, logic)
       mechanics.delete(key)
@@ -341,6 +344,8 @@ export const derivedFor = (core: TurnMemoCore, assembly: Assembly, policy: () =>
       fold: () => retained().start,
       summary: () => retained().summary,
       history: () => narratorHistory(path, retained().summary, retained().start),
+      /** The notes in force here, by key, in the order they were last written. */
+      notes: () => core.notes(path),
       settle: (t: Turn) => settleTurn(last().state, t),
       node: (withCatalog = true): Node => {
         const t = path.at(-1)!

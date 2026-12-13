@@ -1,8 +1,9 @@
-import { hasNotebook, NOTEBOOK_FIELDS, NotebookEditAction, notebookSummary } from "./notebook.tsx"
-import { dynamic } from "@solidjs/web"
+import { hasNotebook, NotebookEditAction, notebookSummary } from "./notebook.tsx"
+import { DirectResult, From, FROM, Icon, Part, PTEXT, type Glyph } from "./inspect-part.tsx"
+import { NoteActions, NoteList } from "./notes.tsx"
+import { polishTagDisplay } from "./polish-tag.ts"
 import { Tabs, TabsList, TabsPanel, TabsTab } from "@ui-sdk/solid/tabs"
 import { Tree, TreeGroup, TreeItem, TreeItemIndicator, TreeItemLabel } from "@ui-sdk/solid/tree"
-import type { JSX } from "@solidjs/web"
 import type { TimelineNode as Node } from "@effect-tavern/runtime/src/projection.ts"
 import type { SourceRef } from "@effect-tavern/runtime/src/trace.ts"
 import { AsyncView } from "./async-view.tsx"
@@ -26,20 +27,8 @@ import {
 import { read } from "./bridge.ts"
 import { copyText } from "./host.ts"
 
-const POLISH_TAG: Record<string, { key: Key; tone: string }> = {
-  cliche: { key: "polish.tagCliche", tone: "warn" },
-  filler: { key: "polish.tagFiller", tone: "bad" },
-  density: { key: "polish.tagDensity", tone: "density" },
-  tone: { key: "polish.tagTone", tone: "tone" },
-  echo: { key: "polish.tagEcho", tone: "ok" },
-}
-const polishTagDisplay = (tag: string): { label: string; tone: string } | undefined => {
-  const entry = POLISH_TAG[tag]
-  return entry ? { label: t(entry.key), tone: entry.tone } : undefined
-}
 import {
   Back,
-  Card,
   Change,
   Chat,
   Check,
@@ -52,7 +41,6 @@ import {
   List,
   Model,
   Next,
-  Package,
   Play,
   Prev,
   Read,
@@ -93,7 +81,6 @@ import {
   totals,
   unfolded,
   type Call,
-  type Directed,
   type Facts,
   type Line,
   type Op,
@@ -127,8 +114,6 @@ const CHANNEL = { act: "act", note: "note", both: "act + note", invoke: "invoke"
 // the path's last node; prev / next walk the path, `[` `]` too, Escape goes back (pages.ts).
 const fmt = (n: number) => n.toLocaleString("en-US")
 const secs = (ms: number) => `${(ms / 1000).toFixed(ms < 10_000 ? 2 : 1)}s`
-const PTEXT = "m-0 text-body leading-prose whitespace-pre-wrap"
-const FROM = "from shrink-0 inline-flex items-center gap-1 text-ink-3 text-caption font-normal"
 const TRUNC = "min-w-0 truncate"
 const UNDER = "under shrink-0 inline-flex items-center gap-0.5 text-warn text-caption"
 const HITS = "hits shrink-0 px-1 rounded-pill bg-ink text-surface-1 font-mono text-caption"
@@ -178,7 +163,9 @@ const Pills = (props: { pills: readonly Pill[] }) => {
                 ? t("inspector.sentences", { n: p.n ?? 0 })
                 : p.word === "motifs"
                   ? t("inspector.motifsCount", { n: p.n ?? 0 })
-                  : ""
+                  : p.word === "notes"
+                    ? t("notes.count", { n: p.n ?? 0 })
+                    : ""
   return (
     <For each={props.pills} keyed={false}>
       {(p) => (
@@ -193,7 +180,6 @@ const Pills = (props: { pills: readonly Pill[] }) => {
 const is = <T extends { kind: string }, K extends T["kind"]>(o: T, k: K) =>
   o.kind === k ? (o as Extract<T, { kind: K }>) : undefined
 
-type Glyph = typeof Check
 const STAGE = {
   lookup: Clue,
   direct: List,
@@ -211,6 +197,7 @@ const glyphOf = (line: Line, facts: Facts): Glyph => {
     case "untold":
       return EyeOff
     case "notebook":
+    case "notes":
       return Read
     case "record":
       return RecordIcon
@@ -225,11 +212,6 @@ const glyphOf = (line: Line, facts: Facts): Glyph => {
     }
   }
 }
-const Icon = (props: { of: Glyph }) => {
-  const Shown = dynamic(() => props.of)
-  return <Shown aria-hidden="true" />
-}
-
 const factsFor = (line: Line, facts: Facts): Facts =>
   line.of.kind === "call" || line.of.kind === "step"
     ? asAsked([line.of.row], facts)
@@ -294,6 +276,7 @@ const Name = (props: { line: Line; facts: Facts }) => (
     <Match when={props.line.of.kind === "input"}>{t("inspector.input")}</Match>
     <Match when={props.line.of.kind === "untold"}>{t("inspector.untold")}</Match>
     <Match when={props.line.of.kind === "notebook"}>{t("notebook.title")}</Match>
+    <Match when={props.line.of.kind === "notes"}>{t("notes.title")}</Match>
     <Match when={props.line.of.kind === "record"}>{props.line.of.kind}</Match>
     <Match when={is(props.line.of, "call")}>
       {(of) => (
@@ -307,7 +290,13 @@ const Name = (props: { line: Line; facts: Facts }) => (
           <Show when={of().role}>
             {(role) => (
               <span class="tag font-normal">
-                {t(role() === "pre-turn" ? "inspector.directPre" : "inspector.directPost")}
+                {t(
+                  role() === "pre-turn"
+                    ? "inspector.directPre"
+                    : role() === "dream"
+                      ? "inspector.dream"
+                      : "inspector.directPost",
+                )}
               </span>
             )}
           </Show>
@@ -337,6 +326,7 @@ interface Shown {
   input: string
   untold: number
   notebook: string
+  notes: number
 }
 /** The rest of a line: what its stage decided, in what room is left. */
 const Summary = (props: { line: Line; facts: Facts; shown: Shown }) => {
@@ -359,6 +349,7 @@ const Summary = (props: { line: Line; facts: Facts; shown: Shown }) => {
           <span class="min-w-0 truncate">{props.shown.input}</span>
         </Match>
         <Match when={props.line.of.kind === "untold"}>{props.shown.untold}</Match>
+        <Match when={props.line.of.kind === "notes"}>{props.shown.notes || ""}</Match>
         <Match when={props.line.of.kind === "notebook"}>
           <span class="min-w-0 truncate">{props.shown.notebook}</span>
         </Match>
@@ -425,41 +416,6 @@ const Lines = (props: { lines: readonly Line[]; shown: Shown }) => {
 
 // ───────── The detail ─────────
 
-/** Whose product it is: the card's, or a pack's by its name. */
-const From = (props: { of: string | undefined }) => {
-  const all = read(packs)
-  return (
-    <Show when={props.of}>
-      {(from) => (
-        <span class={FROM}>
-          <Show
-            when={from() === "card"}
-            fallback={
-              <>
-                <Package class="size-[13px]" aria-hidden="true" />
-                {all().find((p) => p.id === from())?.name ?? from()}
-              </>
-            }
-          >
-            <Card class="size-[13px]" aria-hidden="true" />
-            {t("card.card")}
-          </Show>
-        </span>
-      )}
-    </Show>
-  )
-}
-const Part = (props: { icon: Glyph; title: JSX.Element; from?: string; children?: JSX.Element }) => (
-  <section class="part flex flex-col gap-2">
-    <h3 class="m-0 flex items-center gap-2 text-body font-semibold">
-      <Icon of={props.icon} />
-      <span>{props.title}</span>
-      <From of={props.from} />
-    </h3>
-    <div class="min-w-0 ps-[calc(var(--icon-sm)+var(--space-2))] flex flex-col gap-2">{props.children}</div>
-  </section>
-)
-
 /** A settlement's answer: the events it named, then each value its draft wrote under its field's name. */
 const Draft = (props: { of: Recorded; facts: Facts }) => {
   const deltas = createMemo(() => recordedDeltas(props.of, props.facts))
@@ -505,37 +461,6 @@ const Theaters = (props: { of: Readonly<Record<string, unknown>>; facts: Facts }
 )
 const Fault = (props: { call: Call }) => (
   <Show when={props.call.fault}>{(f) => <p class="m-0 text-danger wrap-anywhere">{failureText(f())}</p>}</Show>
-)
-
-const DirectResult = (props: { of: Directed; q: string }) => (
-  <Show
-    when={props.of.nextDirection || props.of.beats?.length || props.of.offscreen?.length || props.of.motifs?.length}
-    fallback={<p class="dim">{t("readings.none")}</p>}
-  >
-    <For each={NOTEBOOK_FIELDS}>
-      {(field) => (
-        <Show when={props.of[field]}>
-          {(v) => (
-            <Part icon={List} title={t(`notebook.${field}`)}>
-              <p class={PTEXT}>
-                <Marked
-                  text={typeof v() === "string" ? (v() as string) : (v() as readonly string[]).join("\n")}
-                  q={props.q}
-                />
-              </p>
-            </Part>
-          )}
-        </Show>
-      )}
-    </For>
-    <Show when={props.of.motifs?.length}>
-      <Part icon={Reword} title={t("inspector.motifs")}>
-        <div class="flex flex-wrap gap-1">
-          <For each={props.of.motifs}>{(m) => <span class="tag">{m}</span>}</For>
-        </div>
-      </Part>
-    </Show>
-  </Show>
 )
 
 /** What one call answered. */
@@ -894,6 +819,9 @@ const Detail = (props: {
             />
           )}
         </Show>
+        <Show when={is(of(), "notes") && read(stories)()?.current}>
+          {(story) => <NoteActions story={story()} id={props.node.id} fresh={props.node.freshTurns > 0} />}
+        </Show>
         <Show when={call()?.mode === "demand"}>
           <span class={FROM}>
             <Lightning class="size-[13px]" aria-hidden="true" />
@@ -954,6 +882,9 @@ const Detail = (props: {
             </Match>
             <Match when={is(of(), "notebook")}>
               <DirectResult of={props.node.notebook ?? {}} q={props.q} />
+            </Match>
+            <Match when={is(of(), "notes") && read(stories)()?.current}>
+              {(story) => <NoteList story={story()} id={props.node.id} notes={props.node.notes} q={props.q} />}
             </Match>
             <Match when={is(of(), "record")?.landed}>
               <For each={is(of(), "record")?.rows.filter((r) => r.status === "failed") ?? []} keyed={false}>
@@ -1060,6 +991,7 @@ const InspectBody = (props: { id: Id; q: string; onOpen: () => void }) => {
           landed: !!(changes().length || n.events.length || Object.keys(n.theaters).length),
           untold: context().playerCatalog.length > 0,
           notebook: hasNotebook(n.notebook) || !!view()?.director,
+          notes: true,
         })
       : []
   })
@@ -1132,6 +1064,7 @@ const InspectBody = (props: { id: Id; q: string; onOpen: () => void }) => {
                     input: lineOf(n()),
                     untold: context().playerCatalog.length,
                     notebook: notebookSummary(n().notebook),
+                    notes: n().notes.length,
                   }}
                 />
               </Tree>

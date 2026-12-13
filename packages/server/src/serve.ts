@@ -254,6 +254,22 @@ export const handle = (
     return asked
   }
 
+  /** A request about one node of the story it names. */
+  const onNode = <A>(
+    headers: { readonly "x-tavern-story"?: string | undefined },
+    params: { readonly id: string },
+    f: (at: { story: StoryId; s: ReturnType<typeof lib.session>; id: NodeId }) => A,
+  ) => {
+    const story = requireStory(headers["x-tavern-story"])
+    if (typeof story !== "number") return Effect.succeed(story)
+    return reply(() => {
+      const s = lib.session(story)
+      const id = readNode(params.id)
+      if (!s.log.nodes.has(id)) throw new InvalidRequest({ message: `no node ${id}` })
+      return f({ story, s, id })
+    }, 404)
+  }
+
   const HostLive = HttpApiBuilder.group(TavernApi, "host", (h) =>
     h.handle("get", () => Effect.succeed({ version, scripted, page, pid: process.pid })),
   )
@@ -555,31 +571,16 @@ export const handle = (
         if (typeof story !== "number") return Effect.succeed(story)
         return reply(() => lib.session(story).timeline())
       })
-      .handle("dropNode", ({ headers, params }) => {
-        const story = requireStory(headers["x-tavern-story"])
-        if (typeof story !== "number") return Effect.succeed(story)
-        return reply(() => lib.drop(story, readNode(params.id)), 404)
-      })
-      .handle("nodeDetail", ({ headers, params }) => {
-        const story = requireStory(headers["x-tavern-story"])
-        if (typeof story !== "number") return Effect.succeed(story)
-        return reply(() => {
-          const s = lib.session(story)
-          const id = readNode(params.id)
-          if (!s.log.nodes.has(id)) throw new InvalidRequest({ message: `no node ${id}` })
-          return s.detail(id)
-        }, 404)
-      })
-      .handle("nodeTrace", ({ headers, params }) => {
-        const story = requireStory(headers["x-tavern-story"])
-        if (typeof story !== "number") return Effect.succeed(story)
-        return reply(() => {
-          const s = lib.session(story)
-          const id = readNode(params.id)
-          if (!s.log.nodes.has(id)) throw new InvalidRequest({ message: `no node ${id}` })
-          return lib.trace(story, id)
-        }, 404)
-      })
+      .handle("dropNode", ({ headers, params }) => onNode(headers, params, ({ story, id }) => lib.drop(story, id)))
+      .handle("nodeDetail", ({ headers, params }) => onNode(headers, params, ({ s, id }) => s.detail(id)))
+      .handle("nodeTrace", ({ headers, params }) => onNode(headers, params, ({ story, id }) => lib.trace(story, id)))
+      .handle("nodeNote", ({ headers, params, query }) => onNode(headers, params, ({ s, id }) => s.note(id, query.key)))
+      .handle("dream", ({ headers, params }) =>
+        onNode(headers, params, ({ story, id }) => {
+          lib.turn(story).dream(id)
+          return { dreaming: id }
+        }),
+      )
       .handle("stop", ({ headers }) => {
         const story = requireStory(headers["x-tavern-story"])
         if (typeof story !== "number") return Effect.succeed(story)

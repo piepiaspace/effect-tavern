@@ -5,7 +5,7 @@ import type { Layer, Local } from "@effect-tavern/runtime/src/layer.ts"
 import { uniqueAssetName } from "@effect-tavern/runtime/src/library.ts"
 import { checkpointObject } from "./checkpoint.ts"
 import { anchorSteps } from "./sqlite-checkpoints.ts"
-import { gcSteps } from "./sqlite-queries.ts"
+import { gcSteps, unreachableBeforeNotes } from "./sqlite-queries.ts"
 
 /** A product row as libraries before v24 stored it (the runtime's `Product` then): read by the migrations only. */
 export type LegacyProduct = {
@@ -189,5 +189,5 @@ export function migrateLocalAssembly(db: Database) {
     else db.query("delete from local where card=?").run(row.card)
   }
   db.exec("delete from checkpoint where kind='local'")
-  for (const step of gcSteps()) db.exec(step.sql)
+  for (const step of gcSteps(64, unreachableBeforeNotes)) db.exec(step.sql)
 }

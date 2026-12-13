@@ -19,6 +19,16 @@ const recentSceneCount = (path: readonly Turn[]) => {
   return count
 }
 
+/** The same turn as far as its direction goes: the branch's notes are kept beside this work (dreamer.ts), on the same
+ *  node, and neither waits for the other. */
+const sameScene = (a: Turn | undefined, b: Turn) => {
+  if (a === b || !a) return a === b
+  const { noteOps: _a, dreamt: _b, ...x } = a
+  const { noteOps: _c, dreamt: _d, ...y } = b
+  const keys = new Set([...Object.keys(x), ...Object.keys(y)]) as Set<keyof typeof x>
+  return [...keys].every((k) => x[k] === y[k])
+}
+
 export const directorFor = (
   scene: Scene,
   story: StoryLog,
@@ -37,7 +47,7 @@ export const directorFor = (
     const direct = !!spec && !node.notebookEdited
     // Free chat can inherit a lexicon. A dormant rule alone never starts a model call.
     if (!direct && (!review || (node.rawProse === undefined && !calls.hasDecision()))) return
-    const current = () => active() && path.every((t) => story.held.log.nodes.get(t.id) === t)
+    const current = () => active() && path.every((t) => sameScene(story.held.log.nodes.get(t.id), t))
     return emitting(
       (emit) =>
         Effect.gen(function* () {
@@ -54,6 +64,7 @@ export const directorFor = (
               pre: state,
               resources: here.resources(),
               resident: here.resident(false),
+              notes: here.notes(),
               inherited,
               direct,
               review,

@@ -1,0 +1,162 @@
+// Notes at rest (#332): bodies shared by hash, the edges that keep them, and what is left when the nodes go.
+import assert from "node:assert/strict"
+import { mkdtempSync, rmSync } from "node:fs"
+import { tmpdir } from "node:os"
+import { join } from "node:path"
+import { Database } from "bun:sqlite"
+import { fake } from "@effect-tavern/provider"
+import { makeSession, type Turn } from "@effect-tavern/runtime/src/session.ts"
+import { hashUtf8 } from "@effect-tavern/runtime/src/storage.ts"
+import { test } from "vite-plus/test"
+import { chat } from "../../runtime/test/cards/index.ts"
+import { open } from "../src/data.ts"
+import { library } from "../src/library.ts"
+
+const model = () => fake(() => ({ text: "" }))
+const withLibrary = (
+  body: (x: { lib: ReturnType<typeof library>; db: Database; data: ReturnType<typeof open> }) => void,
+) => {
+  const dir = mkdtempSync(join(tmpdir(), "tavern-notes-"))
+  const path = join(dir, "library.sqlite")
+  const data = open(path)
+  const lib = library({ data, model })
+  const db = new Database(path, { readonly: true })
+  try {
+    lib.cards.install(chat, { via: "file" })
+    body({ lib, db, data })
+  } finally {
+    lib.abort()
+    db.close()
+    data.close()
+    rmSync(dir, { recursive: true, force: true })
+  }
+}
+const held = (db: Database, ...bodies: string[]) =>
+  bodies.filter((b) => db.query("select 1 from blob where hash = ?").get(hashUtf8(b)))
+const edges = (db: Database) => db.query("select count(*) from note_ref").values()[0][0]
+
+test("branches share a body, and the last node that names it takes it along", () =>
+  withLibrary(({ lib, db, data }) => {
+    const story = lib.stories.create(chat.id)
+    const s = lib.session(story)
+    const root = s.greet({ text: "Fog." }).node!.id
+    const left = s.greet({ text: "Left." }, root).node!.id
+    const right = s.greet({ text: "Right." }, root).node!.id
+    s.setNote(root, { key: "k", summary: "s", body: "root body" })
+    s.setNote(left, { key: "k", summary: "s", body: "shared body" })
+    s.setNote(right, { key: "other", summary: "s", body: "shared body" })
+    assert.deepEqual(db.query("select count(*) from blob where hash = ?").values(hashUtf8("shared body")), [[1]])
+    assert.equal(s.note(left, "k").body, "shared body")
+    assert.equal(s.note(left, "k").before, "root body")
+    assert.equal(s.note(right, "k").body, "root body") // a sibling's rewrite never crosses over
+
+    // the tree as another process reads it
+    const other = makeSession({
+      card: chat,
+      rows: () => ({}),
+      model,
+      store: data.store(story),
+      evidence: data.evidence(story),
+    })
+    assert.deepEqual(other.detail(left).notes, s.detail(left).notes)
+    assert.equal(other.note(right, "other").body, "shared body")
+
+    s.drop(left)
+    assert.deepEqual(held(db, "root body", "shared body"), ["root body", "shared body"])
+    s.drop(right)
+    assert.deepEqual(held(db, "root body", "shared body"), ["root body"])
+
+    // rewritten in place: the node keeps the body it replaced, and lets go of the one before that
+    s.setNote(root, { key: "k", summary: "s", body: "second" })
+    s.setNote(root, { key: "k", summary: "s", body: "third" })
+    assert.deepEqual(held(db, "root body", "second", "third"), ["second", "third"])
+    s.setField(root, [{ op: "replace", path: "/bond", value: 4 }]) // an amend that says nothing of the notes
+    assert.equal(s.note(root, "k").body, "third")
+    s.drop(root)
+    assert.equal(edges(db), 0)
+    assert.deepEqual(db.query("select count(*) from blob where hash not in (select hash from checkpoint)").values(), [
+      [0],
+    ])
+  }))
+
+test("a deleted story leaves no edge and no body; another story's stay", () =>
+  withLibrary(({ lib, db, data }) => {
+    const [a, b] = [lib.stories.create(chat.id), lib.stories.create(chat.id)]
+    for (const [story, own] of [
+      [a, "only a"],
+      [b, "only b"],
+    ] as const) {
+      const s = lib.session(story)
+      const root = s.greet({ text: "Fog." }).node!.id
+      s.setNote(root, { key: "own", summary: "s", body: own })
+      s.setNote(root, { key: "both", summary: "s", body: "both" })
+    }
+    // a story reads its own notes only, though the blob is one
+    assert.deepEqual(
+      [
+        ...data
+          .evidence(a)
+          .readNoteBodies([hashUtf8("only b"), hashUtf8("both")])
+          .values(),
+      ],
+      ["both"],
+    )
+    const x = lib.stories.export(a)!
+    assert.deepEqual(new Set(x.notes.values()), new Set(["only a", "both"]))
+    lib.stories.del(a)
+    assert.deepEqual(held(db, "only a", "only b", "both"), ["only b", "both"])
+    lib.stories.del(b)
+    assert.deepEqual(held(db, "only a", "only b", "both"), [])
+    assert.equal(edges(db), 0)
+  }))
+
+test("SQLite and memory answer the same for a story's notes", () => {
+  const data = open(":memory:")
+  const lib = library({ data, model })
+  try {
+    lib.cards.install(chat, { via: "file" })
+    const sessions = [lib.session(lib.stories.create(chat.id)), makeSession({ card: chat, rows: () => ({}), model })]
+    const told = sessions.map((s) => {
+      const root = s.greet({ text: "Fog." }).node!.id
+      const kid = s.greet({ text: "Rain." }, root).node!.id
+      s.setNote(root, { key: "a/b", summary: "one", body: "first" })
+      s.setNote(kid, { key: "a/b", summary: "two", body: "second" })
+      s.setNote(kid, { key: "a/c", summary: "three", body: "third" })
+      s.forgetNote(kid, "a/c")
+      const at = [s.detail(root).notes, s.detail(kid).notes, s.note(root, "a/b"), s.note(kid, "a/b")]
+      s.drop(kid)
+      return { at, after: [s.log.nodes.get(root)!.noteOps, s.note(root, "a/b")] }
+    })
+    assert.deepEqual(told[0], told[1])
+  } finally {
+    lib.abort()
+    data.close()
+  }
+})
+
+test("v27 gains note_ref and keeps every blob it had", () => {
+  const dir = mkdtempSync(join(tmpdir(), "tavern-v28-"))
+  const path = join(dir, "library.sqlite")
+  try {
+    const first = open(path)
+    const lib = library({ data: first, model })
+    lib.cards.install(chat, { via: "file" })
+    const story = lib.stories.create(chat.id)
+    lib.session(story).greet({ text: "Fog." })
+    lib.abort()
+    first.close()
+    const raw = new Database(path)
+    raw.exec("drop table note_ref; pragma user_version = 27")
+    const blobs = raw.query("select hash from blob order by hash").values()
+    raw.close()
+    const data = open(path)
+    const db = new Database(path, { readonly: true })
+    assert.equal(db.query("pragma user_version").values()[0][0], 28)
+    assert.deepEqual(db.query("select hash from blob order by hash").values(), blobs)
+    assert.equal(data.store<Turn>(story).read()!.nodes.length, 1)
+    db.close()
+    data.close()
+  } finally {
+    rmSync(dir, { recursive: true, force: true })
+  }
+})

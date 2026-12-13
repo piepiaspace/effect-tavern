@@ -21,7 +21,7 @@ const jsonOf = (raw: string): Schema.Json => {
 /** `path=value` as the patch op that sets it: `add` on an object member replaces it or creates it (RFC 6902). */
 const setOp = (path: string, raw: string) => ({ op: "add" as const, path: normalizePointer(path), value: jsonOf(raw) })
 const help =
-  "/greet [index], /act text, /note text, /pin resource-id text, /set /path=value, /notebook [json], /swipe [node], /reword [note], /checkout node|root, /tree, /context, /detail [node], /inspect [node], /attach, /stop, /quit"
+  "/greet [index], /act text, /note text, /pin resource-id text, /set /path=value, /notebook [json], /notes [key|json], /forget key, /dream [node], /swipe [node], /reword [note], /checkout node|root, /tree, /context, /detail [node], /inspect [node], /attach, /stop, /quit"
 
 export const play = async (
   host: CliHost,
@@ -127,6 +127,20 @@ export const play = async (
       case "/notebook":
         if (!rest) return show("notebook", (await host.detail(story, node())).notebook ?? {})
         return send({ kind: "setNotebook", node: node(), notebook: JSON.parse(rest) })
+      case "/notes": {
+        if (!rest) return show("notes", (await host.detail(story, node())).notes)
+        if (!rest.startsWith("{")) return show("note", await host.note(story, node(), rest))
+        const { key, summary, body } = JSON.parse(rest)
+        return send({ kind: "setNote", node: node(), key, summary, body })
+      }
+      case "/forget":
+        return send({ kind: "forgetNote", node: node(), key: rest })
+      case "/dream": {
+        const at = node(rest)
+        await host.dream(story, at)
+        while ((await host.list()).some((s) => s.id === story && s.dreaming !== undefined)) await Bun.sleep(200)
+        return show("notes", (await host.detail(story, at)).notes)
+      }
       case "/swipe":
         return send({ kind: "swipe", node: node(rest) })
       case "/reword":

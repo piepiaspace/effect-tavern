@@ -1,0 +1,182 @@
+// Plane 2: what a branch has learned, as keyed notes. A node carries only the changes made on it (`Turn.noteOps`); the
+// notes in force anywhere are those changes folded from the root, so a branch inherits its ancestors' notes, overrides
+// them by key and never sees a sibling's. Bodies live apart, by content hash (StoryContextPort), shared by every branch.
+import { Schema } from "effect"
+import type { NodeId } from "../ids.ts"
+import type { Turn } from "../journal.ts"
+import { Rejected } from "../rejected.ts"
+import { hashUtf8, type ObjectId } from "../storage.ts"
+import { foldAscii, matchesTerms, searchTerms } from "./evidence.ts"
+
+export const MAX_KEY_DEPTH = 4
+export const MAX_SUMMARY_CHARS = 200
+/** The evidence a note keeps: the newest of what it cites, so a note rewritten for a hundred turns stays small. */
+export const MAX_TURN_REFS = 32
+
+/** A path of one to four names, in any script: `人物/林晚/态度`. The harness reads nothing into it but its prefixes. */
+export const NoteKey = Schema.String.check(
+  Schema.isPattern(/^(?:[^/\s\p{C}](?:[^/\p{C}]*[^/\s\p{C}])?)(?:\/[^/\s\p{C}](?:[^/\p{C}]*[^/\s\p{C}])?){0,3}$/u),
+  Schema.isMaxLength(120),
+)
+const isKey = Schema.is(NoteKey)
+
+export interface NoteMeta {
+  readonly key: string
+  readonly summary: string
+  readonly bodyHash: ObjectId
+  readonly turnRefs: readonly NodeId[] // the turns it was learned from, never empty, all on the node's own branch
+  readonly updatedAtTurn: NodeId
+  readonly supersedes?: ObjectId // the body this one replaced
+}
+export type NoteDeltaOp =
+  | { readonly op: "upsert"; readonly note: NoteMeta }
+  | { readonly op: "forget"; readonly key: string }
+export type Notes = ReadonlyMap<string, NoteMeta>
+
+/** A note as it is written: whole, its body in full. */
+export interface NoteDraft {
+  readonly key: string
+  readonly summary: string
+  readonly body: string
+  readonly turnRefs: readonly number[]
+}
+/** Ops ready to land on a node, and the bodies they name. */
+export interface NotePlan {
+  readonly ops: readonly NoteDeltaOp[]
+  readonly bodies: ReadonlyMap<ObjectId, string>
+}
+
+const keyOf = (op: NoteDeltaOp) => (op.op === "upsert" ? op.note.key : op.key)
+
+const applied = (notes: Notes, ops: readonly NoteDeltaOp[]): Notes => {
+  const next = new Map(notes)
+  for (const op of ops) {
+    // a rewritten note moves to the end: the map's order is the order notes were last written
+    next.delete(keyOf(op))
+    if (op.op === "upsert") next.set(op.note.key, op.note)
+  }
+  return next
+}
+
+/** The notes in force at the end of a path, remembered per turn: a turn that wrote none costs a field read. */
+export const makeNoteFold = () => {
+  interface Prefix {
+    readonly prev: Prefix | undefined
+    readonly notes: Notes
+  }
+  const base: Prefix = { prev: undefined, notes: new Map() }
+  const byTurn = new WeakMap<Turn, Prefix>()
+  return (path: readonly Turn[]): Notes => {
+    let at = base
+    for (const t of path) {
+      if (!t.noteOps?.length) continue
+      const hit = byTurn.get(t)
+      if (hit?.prev === at) at = hit
+      else byTurn.set(t, (at = { prev: at, notes: applied(at.notes, t.noteOps) }))
+    }
+    return at.notes
+  }
+}
+
+/** The bodies a node keeps alive: each note's own, and the one it replaced. */
+export const noteHashes = (ops: readonly NoteDeltaOp[] | undefined): ObjectId[] => [
+  ...new Set(
+    (ops ?? []).flatMap((op) =>
+      op.op === "upsert" ? [op.note.bodyHash, ...(op.note.supersedes ? [op.note.supersedes] : [])] : [],
+    ),
+  ),
+]
+
+/** A node's ops after `next`: one op a key, the later one standing. */
+export const mergeNoteOps = (
+  had: readonly NoteDeltaOp[] | undefined,
+  next: readonly NoteDeltaOp[],
+): readonly NoteDeltaOp[] => {
+  const keys = new Set(next.map(keyOf))
+  return [...(had ?? []).filter((op) => !keys.has(keyOf(op))), ...next]
+}
+
+/** `ops` without the keys whose note changed between `then` and `now`: someone else wrote them while the ops were made. */
+export const withoutTouched = (ops: readonly NoteDeltaOp[], then: Notes, now: Notes): readonly NoteDeltaOp[] =>
+  ops.filter((op) => then.get(keyOf(op)) === now.get(keyOf(op)))
+
+export const cleanKey = (raw: string): string =>
+  raw
+    .normalize("NFC")
+    .split("/")
+    .map((s) => s.trim())
+    .filter(Boolean)
+    .join("/")
+
+/** What writing `draft` on the last node of `path` does. A note cites the turns it came from, and every one must be on
+ *  this branch: one without a source, or with a sibling's, is refused. */
+export const planUpsert = (path: readonly Turn[], notes: Notes, draft: NoteDraft): NotePlan => {
+  const anchor = path.at(-1)
+  if (!anchor) throw new Rejected({ message: "a note needs a turn to stand on" })
+  const key = cleanKey(draft.key)
+  if (!isKey(key)) throw new Rejected({ message: `"${draft.key}": a key is 1 to ${MAX_KEY_DEPTH} names joined by "/"` })
+  const summary = draft.summary.trim()
+  const body = draft.body.trim()
+  if (!summary || !body) throw new Rejected({ message: `"${key}": a note needs a summary and a body` })
+  if (Array.from(summary).length > MAX_SUMMARY_CHARS)
+    throw new Rejected({ message: `"${key}": the summary is longer than ${MAX_SUMMARY_CHARS} characters` })
+  if (!draft.turnRefs.length) throw new Rejected({ message: `"${key}": turnRefs is empty` })
+  const own = new Map(path.map((t) => [t.id as number, t.id]))
+  const refs = [...new Set(draft.turnRefs)].map((ref) => {
+    const id = own.get(ref)
+    if (id === undefined) throw new Rejected({ message: `"${key}": turn #${ref} is not on this branch` })
+    return id
+  })
+  let bodyHash: ObjectId
+  try {
+    bodyHash = hashUtf8(body)
+  } catch {
+    throw new Rejected({ message: `"${key}": the body is not well-formed text` })
+  }
+  const had = notes.get(key)
+  const supersedes = had?.bodyHash === bodyHash ? had.supersedes : had?.bodyHash
+  return {
+    ops: [
+      {
+        op: "upsert",
+        note: {
+          key,
+          summary,
+          bodyHash,
+          turnRefs: refs.sort((a, b) => a - b).slice(-MAX_TURN_REFS),
+          updatedAtTurn: anchor.id,
+          ...(supersedes && { supersedes }),
+        },
+      },
+    ],
+    bodies: new Map([[bodyHash, body]]),
+  }
+}
+
+/** Retiring a note. The op stays on the node, so the key stays retired here even when an ancestor writes it later. */
+export const planForget = (notes: Notes, rawKey: string): NotePlan => {
+  const key = cleanKey(rawKey)
+  if (!notes.has(key)) throw new Rejected({ message: `"${key}": no such note here` })
+  return { ops: [{ op: "forget", key }], bodies: new Map() }
+}
+
+export const joinPlans = (plans: readonly NotePlan[]): NotePlan => ({
+  ops: plans.reduce<readonly NoteDeltaOp[]>((had, p) => mergeNoteOps(had, p.ops), []),
+  bodies: new Map(plans.flatMap((p) => [...p.bodies])),
+})
+
+const under = (key: string, prefix: string) => key === prefix || key.startsWith(`${prefix}/`)
+/** Notes under a key prefix, whole names only: `人物/林` does not reach `人物/林晚`. */
+export const notesUnder = (notes: Notes, rawPrefix = ""): NoteMeta[] => {
+  const prefix = cleanKey(rawPrefix)
+  return [...notes.values()].filter((n) => !prefix || under(n.key, prefix))
+}
+
+/** Notes that hold every term of `query` in their key, summary or body; `bodyOf` is read only for what they lack. */
+export const searchNotes = (notes: Notes, query: string, bodies: () => ReadonlyMap<ObjectId, string>): NoteMeta[] => {
+  const terms = searchTerms(query)
+  if (!terms.length) return []
+  return [...notes.values()]
+    .filter((n) => matchesTerms(foldAscii(`${n.key}\n${n.summary}\n${bodies().get(n.bodyHash) ?? ""}`), terms))
+    .reverse()
+}

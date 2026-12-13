@@ -13,11 +13,13 @@ export const STORY_LIST_BY_ID = `${STORY_LIST_COLS} where s.id = ?`
 /** One story row constrained to a card (uses `story` PK). */
 export const STORY_LIST_BY_CARD_AND_ID = `${STORY_LIST_COLS} where s.id = ? and s.card = ?`
 
-export const unreachable =
+/** What kept a blob before v28 gave notes their own edge: the migrations below it, and the doctor on such a file. */
+export const unreachableBeforeNotes =
   "not exists (select 1 from checkpoint where hash = blob.hash) and not exists (select 1 from call_ref where hash = blob.hash)"
+export const unreachable = `${unreachableBeforeNotes} and not exists (select 1 from note_ref where hash = blob.hash)`
 
-export function gcSteps(pages = 64): Step[] {
-  const steps: Step[] = [{ mode: "exec", sql: `delete from blob where ${unreachable}` }]
+export function gcSteps(pages = 64, unreachable_ = unreachable): Step[] {
+  const steps: Step[] = [{ mode: "exec", sql: `delete from blob where ${unreachable_}` }]
   if (Number.isSafeInteger(pages) && pages > 0) steps.push({ mode: "exec", sql: `pragma incremental_vacuum(${pages})` })
   return steps
 }

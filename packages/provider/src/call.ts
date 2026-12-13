@@ -532,7 +532,7 @@ const malformedNarrativeMessage = (err?: unknown) => {
   return `malformed narrative tool arguments${detail ? `: ${detail}` : ""}`
 }
 
-const parseJsonText = (raw: string): unknown => {
+export const parseJsonText = (raw: string): unknown => {
   const trimmed = raw.trim()
   const unfenced = /^```(?:json)?\s*([\s\S]*?)\s*```$/i.exec(trimmed)?.[1] ?? trimmed
   return JSON.parse(unfenced)

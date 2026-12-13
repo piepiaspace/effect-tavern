@@ -36,7 +36,11 @@ import { expandInput } from "./names.ts"
 import type { MessageTrace, WireErrorInfo, WrapTrace } from "./trace.ts"
 import type { Theater } from "./theater.ts"
 import { applyPatch, StateError } from "./state.ts"
-import { createMemoryEvidencePort, type StoryEvidencePort } from "./context-engine/index.ts"
+import type { StoryContextPort } from "./context-engine/index.ts"
+import { freshTurns } from "./context-engine/dream.ts"
+import { contextFor, notesFor } from "./session-notes.ts"
+import { sameFlags, sameValue } from "./same.ts"
+import type { ObjectId } from "./storage.ts"
 import type { RunCodeModeEffect } from "./sandbox/index.ts"
 import type { PureInvoker } from "./state-check.ts"
 import { pipelineFor } from "./pipeline/run.ts"
@@ -97,6 +101,7 @@ export type Event =
       product?: string // the theater product this call generates
       asks?: readonly Asked[] // record: the products the call asked for, as they were declared then
       mode?: TheaterMode // theater: what ran it
+      task?: "dream" // direct: keeping the branch's notes, not the turn's direction
       via?: "decision"
       model?: string
       fault?: Fault
@@ -117,7 +122,12 @@ export type Call = Extract<Event, { kind: "call" }>
 /** What a commit files beside its change, in the same store write (log.ts `Store`'s meta): the calls an action reported
  *  since its last filing, under the node they belong to. A node change takes them under its node; calls no node change
  *  takes ride a node-less change (head where it is) under the node the action last reported, or the one it is about. */
-export type Filed = { readonly node: NodeId; readonly calls: readonly Call[] }
+export type Filed = {
+  readonly node: NodeId
+  readonly calls: readonly Call[]
+  /** The note bodies the change's nodes name and the store may not hold yet, by content hash. */
+  readonly bodies?: ReadonlyMap<ObjectId, string>
+}
 export type Store = Log.Store<Turn, Filed>
 /** A product as a call asked for it: what its answer is called, how it is drawn, and whose it is (layer.ts `From`). */
 export type Asked = Pick<Theater, "id" | "label" | "schema" | "surface"> & { from: string }
@@ -190,13 +200,14 @@ export const makeSession = ({
   preparePure?: (source: string) => PureInvoker
   /** Optional QuickJS Tier 1 Code Mode runner for off-stage stages. */
   runCodeModeEffect?: RunCodeModeEffect
-  /** Optional read-only branch evidence port (defaults to in-memory Log.chain adapter). */
-  evidence?: StoryEvidencePort
+  /** The branch's evidence and its notes' bodies; none = read off the log and what this session filed. */
+  evidence?: StoryContextPort
 }) => {
   const fixed = typeof card === "function" ? undefined : prepareCard(card, 0, undefined, { preparePure })
   const getPrepared = typeof card === "function" ? card : () => fixed!
-  const story = storyLog(store)
-  const evidencePort = evidence ?? createMemoryEvidencePort(() => story.held.log)
+  const context = contextFor(store, evidence)
+  const story = storyLog(context.store)
+  const contextPort = context.port(() => story.held.log)
   const { held, chain, turnOf, rest, commit } = story
   let policy: Policy | undefined // one read for a synchronous snapshot; never retained across requests
   const policyOf = () => (typeof P === "function" ? P() : P)
@@ -211,7 +222,7 @@ export const makeSession = ({
       story,
       derived,
       { model: modelFor, decision: decisionFor, hat },
-      { evidence: evidencePort, runCodeModeEffect },
+      { evidence: contextPort, runCodeModeEffect },
     )
     const { card, compiledState, theaters, catalogs, layer, change } = pipeline
     const views = A.prepared.views
@@ -288,32 +299,6 @@ export const makeSession = ({
         value: Assembly
       }
     | undefined
-  const sameValue = (a: unknown, b: unknown): boolean => {
-    if (Object.is(a, b)) return true
-    if (typeof a !== "object" || a === null || typeof b !== "object" || b === null) return false
-    if (Array.isArray(a)) {
-      if (!Array.isArray(b) || a.length !== b.length) return false
-      for (let i = 0; i < a.length; i++) if (!sameValue(a[i], b[i])) return false
-      return true
-    }
-    if (Array.isArray(b)) return false
-    const ka = Object.keys(a)
-    const kb = Object.keys(b)
-    if (ka.length !== kb.length) return false
-    const oa = a as Record<string, unknown>
-    const ob = b as Record<string, unknown>
-    for (let i = 0; i < ka.length; i++) {
-      const k = ka[i]
-      if (!Object.prototype.hasOwnProperty.call(ob, k) || !sameValue(oa[k], ob[k])) return false
-    }
-    return true
-  }
-  const sameFlags = (a: readonly (boolean | undefined)[] | undefined, b: readonly { on?: boolean }[] | undefined) => {
-    if (!a) return !b
-    if (!b || a.length !== b.length) return false
-    for (let i = 0; i < a.length; i++) if (a[i] !== b[i].on) return false
-    return true
-  }
   /** The request's assembly: the card's latest version under the player's rows as they stand now. */
   const assembly = () => {
     const prepared = getPrepared()
@@ -345,6 +330,7 @@ export const makeSession = ({
   const now = () => scope(assembly())
 
   return {
+    ...notesFor(now, chain, contextPort),
     greet: (...args: Parameters<ReturnType<typeof scope>["greet"]>) => now().greet(...args),
     /** The greet action: greeting `greeting` (0 by default; none on a card without greetings, when a note is given), with
      *  the player's `opening` (effects on `start` fields only) after its `do` and the player's `note` after its own.
@@ -439,6 +425,8 @@ export const makeSession = ({
         S.derived.at(path.slice(0, -1)).state,
         S.compiledState,
         resolveNotebook(path, t.notebook?.nextDirection),
+        S.derived.at(path).notes(),
+        freshTurns(path).length,
       )
     },
     node: (id: NodeId): Node => now().project(turnOf(id)),
@@ -520,6 +508,8 @@ export const makeSession = ({
         notebook: _notebook,
         notebookEdited: _edited,
         motifs: _motifs,
+        noteOps: _noteOps,
+        dreamt: _dreamt,
         beforeOver,
         ...t
       } = turnOf(nodeId)
@@ -556,6 +546,8 @@ export const makeSession = ({
       const A = assembly()
       return scope(A).prepareNotebook(id, () => active() && assembly() === A)
     },
+    /** Keeps the branch's notes up to `id` (pipeline/stages/dreamer.ts); none when there is nothing to do there. */
+    prepareDream: (id: NodeId, asked?: boolean): Events | undefined => now().prepareDream(id, asked),
     setNotebook: (id: NodeId, notebook: StageNotebook): Change =>
       now().amend(id, (cur) => ({ node: { ...cur, notebook, notebookEdited: true }, fold: true }))!,
     /** Player sovereignty: validates each patch op against its target sub-schema on the current node and appends to
@@ -608,6 +600,10 @@ export const perform = (s: Session, a: Action, signal: TurnSignal = unsignalled(
           return s.edit(a.node, a, signal)
         case "setNotebook":
           return Stream.succeed<Event>({ kind: "change", ...s.setNotebook(a.node, a.notebook) })
+        case "setNote":
+          return Stream.succeed<Event>({ kind: "change", ...s.setNote(a.node, a) })
+        case "forgetNote":
+          return Stream.succeed<Event>({ kind: "change", ...s.forgetNote(a.node, a.key) })
         case "setField":
           return Stream.succeed<Event>({ kind: "change", ...s.setField(a.node, a.patches) })
         case "runStage":

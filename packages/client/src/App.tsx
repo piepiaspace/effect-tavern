@@ -76,6 +76,7 @@ import {
   path,
   prose,
   registry,
+  isRunning,
   stories,
   revise,
   revising,
@@ -1002,11 +1003,10 @@ const LazyPage = (props: { settings?: boolean; children: JSX.Element }) => (
 export const App = () => {
   const pg = drawnPage(read(page))
   const covered = createMemo(() => pg() !== "reader")
-  // Refresh the shelf while any foreground turn or director rehearsal is running.
+  // Refresh the shelf while any foreground turn, director rehearsal or note keeping is running.
   onSettled(() => {
     const id = setInterval(() => {
-      if (registry.get(stories)?.stories.some((s) => s.busy !== null || s.preparing !== undefined))
-        fetchStories().catch(() => {}) // the dots stay until a read succeeds
+      if (registry.get(stories)?.stories.some(isRunning)) fetchStories().catch(() => {}) // the dots stay until a read succeeds
     }, 5000)
     return () => clearInterval(id)
   })

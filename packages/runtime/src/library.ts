@@ -98,10 +98,13 @@ export interface StoredStory {
   turns: number
   last: Input | null
 }
-export interface StoryRow extends StoredStory {
+/** What a story is doing now: the running turn's phase, and the background work under it, by the node it stands on. */
+export interface Activity {
   busy: Phase | null
-  preparing?: NodeId
+  preparing?: NodeId // the next turn's notes, given up when the player goes on
+  dreaming?: NodeId // the branch's notes, which go on under later turns
 }
+export interface StoryRow extends StoredStory, Activity {}
 export interface Listing {
   current: StoryId | null
   stories: readonly StoryRow[]

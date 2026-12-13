@@ -1,0 +1,139 @@
+// Keeping the branch's notes (context-engine/dream.ts) after a turn, in the background. Two ways to ask:
+//  - warm: the next narrate request's own head and history, then the task. It is for an upstream that caches prefixes by
+//    itself, where that prefix is already paid for, so nothing in it may differ: no tool, no response format.
+//  - fresh: the standing context, the notes and only the turns since the last dream, on direct's model.
+// Neither writes a cache (`cache: "off"`): the request ends where no later one goes on.
+import { modelError, type Message, type Model } from "@effect-tavern/provider"
+import { Effect } from "effect"
+import {
+  DREAM_AFTER_TOKENS,
+  DreamOutput,
+  dreamReference,
+  freshTokens,
+  freshTurns,
+  newestTurns,
+  planDream,
+} from "../../context-engine/dream.ts"
+import type { StoryContextPort } from "../../context-engine/evidence.ts"
+import { mergeNoteOps } from "../../context-engine/notes.ts"
+import { DREAM } from "../../context-engine/prompts.ts"
+import type { NodeId } from "../../ids.ts"
+import { prepareNarrate } from "../../preview.ts"
+import { Rejected } from "../../rejected.ts"
+import type { Events, Turn } from "../../session.ts"
+import { tokens } from "../../tokens.ts"
+import type { callsFor, ModelServices } from "../calls.ts"
+import { emitting } from "../events.ts"
+import type { Scene } from "../scene.ts"
+import type { StoryLog } from "../story.ts"
+
+/** A cached token costs about a tenth of a fresh one: past ten times the fresh turns, the prefix costs more than they do. */
+const WARM_RATIO = 10
+
+export const dreamerFor = (
+  scene: Scene,
+  story: StoryLog,
+  calls: ReturnType<typeof callsFor>,
+  hat: ModelServices["hat"],
+  evidence: StoryContextPort,
+) => {
+  /** The head and history a narration after `path` opens with, when asking on top of them is the cheaper way. Anthropic's
+   *  cache is read only at a breakpoint, which `cache: "off"` takes away, so there the prefix would be paid in full. */
+  const warmPrefix = (M: Model, path: readonly Turn[], fresh: readonly Turn[]): Message[] | undefined => {
+    const worn = M.hat === undefined ? undefined : hat?.(M.hat)
+    if (M.format === "anthropic" || M.cache === "off" || worn?.deliver === "tool") return undefined
+    const here = scene.derived.at(path)
+    const history = here.history()
+    const shown = new Set(history.map((m) => m.nodeId))
+    if (!fresh.every((t) => shown.has(t.id))) return undefined
+    const prep = prepareNarrate({
+      card: scene.card,
+      resolvedTrace: scene.layerTrace(),
+      hat: worn,
+      wire: { format: M.format, prefill: M.prefill, reasoningBack: M.reasoningBack, cache: M.cache },
+      state: here.context(),
+      history,
+      summarized: here.summary() !== undefined,
+      told: [],
+      input: { text: "" },
+      events: here.post,
+      packNames: scene.packNames(),
+    })
+    const prefix = prep.traces.flatMap((t) =>
+      t.zone === "head" || t.zone === "history" ? [prep.messages[t.index]] : [],
+    )
+    const size = prefix.reduce(
+      (n, m) => n + tokens(typeof m.content === "string" ? m.content : JSON.stringify(m.content)),
+      0,
+    )
+    return size < WARM_RATIO * freshTokens(fresh) ? prefix : undefined
+  }
+
+  /** The dream at `base`, or none when little has happened since the last. `asked`: the player wants it now. It stands on
+   *  `base` alone, so turns written under it meanwhile neither end it nor appear in it. */
+  const prepareDream = (base: NodeId, asked = false): Events | undefined => {
+    const path = story.chain(base)
+    const node = path.at(-1)!
+    const fresh = freshTurns(path)
+    if (asked) {
+      if (!fresh.length) throw new Rejected({ message: `node ${base}: no turn since its notes were last kept` })
+    } else {
+      if (node.end !== "end" || (node.stages?.record && node.stages.record.status !== "committed")) return
+      if (freshTokens(freshTurns(path, (t) => !!t.dreamt || story.tried.has(t.id))) < DREAM_AFTER_TOKENS) return
+    }
+    story.tried.add(base)
+    return emitting(
+      (emit) =>
+        Effect.gen(function* () {
+          const before = scene.derived.at(path).notes()
+          const task = { task: "dream", cache: "off" } as const
+          const reference = (turns: readonly Turn[], inTranscript: boolean) =>
+            dreamReference(turns, before, evidence.readNoteBodies, inTranscript)
+
+          const alone = Effect.gen(function* () {
+            const { blocks, open } = reference(newestTurns(fresh), false)
+            const messages = calls.ask(scene.derived.at(path).context(), node.input, {
+              stage: "direct",
+              sleep: "dream",
+              reference: blocks,
+              task: DREAM,
+            })
+            return { out: yield* calls.obj(emit, "direct", DreamOutput, messages, task), open }
+          })
+          const narrator = yield* calls.resolveModel("narrate", emit, { task: "dream" }, "direct")
+          const prefix = warmPrefix(narrator, path, fresh)
+          const onTop = (prefix: readonly Message[]) =>
+            Effect.gen(function* () {
+              const { blocks, open } = reference(fresh, true)
+              const messages = (): Message[] => [...prefix, { role: "user", content: [...blocks, DREAM].join("\n\n") }]
+              const out = yield* calls.obj(emit, "direct", DreamOutput, messages, {
+                ...task,
+                resolved: narrator,
+                spoken: true,
+              })
+              return { out, open }
+            })
+          // a narrator that answers in prose anyway is asked the other way, once
+          const asking = prefix ? onTop(prefix).pipe(Effect.catchTag("tavern/ModelError", () => alone)) : alone
+          const { out, open } = yield* asking
+          if (!story.held.log.nodes.has(base)) return
+          const at = story.chain(base)
+          const { ops, bodies, refused } = planDream(at, { before, now: scene.derived.at(at).notes(), open }, out)
+          if (refused.length && refused.length === (out.notes?.length ?? 0) + (out.forget?.length ?? 0))
+            return yield* modelError(new Error(`no note could be kept: ${refused[0]}`))
+          const change = scene.amend(
+            base,
+            (cur) => ({
+              node: { ...cur, ...(ops.length && { noteOps: mergeNoteOps(cur.noteOps, ops) }), dreamt: true as const },
+              fold: false,
+              bodies,
+            }),
+            emit,
+          )!
+          yield* emit({ kind: "change", ...change })
+        }),
+      (left) => story.file(base, left),
+    )
+  }
+  return { prepareDream }
+}

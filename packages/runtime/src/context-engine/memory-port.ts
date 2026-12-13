@@ -1,6 +1,7 @@
-// Pure in-memory StoryEvidencePort backed by Log.chain for runtime tests and offline `tavern card test`.
+// Pure in-memory StoryContextPort backed by Log.chain for runtime tests and offline `tavern card test`.
 import { isTurnInput, textOf, type Turn } from "../journal.ts"
 import * as Log from "../log.ts"
+import type { ObjectId } from "../storage.ts"
 import {
   clampLimit,
   clampMaxBytes,
@@ -12,8 +13,10 @@ import {
   searchTerms,
   type HistorySearchHit,
   type HistoryWindowTurn,
+  type StoryContextPort,
   type StoryEvidencePort,
 } from "./evidence.ts"
+import { noteHashes } from "./notes.ts"
 
 export const createMemoryEvidencePort = (getLog: () => Log.Log<Turn>): StoryEvidencePort => ({
   searchHistory: ({ anchorNodeId, query, limit, cursor, maxBytes }) => {
@@ -81,5 +84,22 @@ export const createMemoryEvidencePort = (getLog: () => Log.Log<Turn>): StoryEvid
     }
 
     return packWindowTurns(anchorNodeId, aroundNodeId, slice, clampMaxBytes(maxBytes))
+  },
+})
+
+/** `bodies`: what the story's writes have filed (session.ts). Like the stored one, it answers only for live nodes. */
+export const createMemoryContextPort = (
+  getLog: () => Log.Log<Turn>,
+  bodies: ReadonlyMap<ObjectId, string>,
+): StoryContextPort => ({
+  ...createMemoryEvidencePort(getLog),
+  readNoteBodies: (hashes) => {
+    const live = new Set([...getLog().nodes.values()].flatMap((t) => noteHashes(t.noteOps)))
+    return new Map(
+      hashes.flatMap((h) => {
+        const body = live.has(h) ? bodies.get(h) : undefined
+        return body === undefined ? [] : [[h, body] as const]
+      }),
+    )
   },
 })

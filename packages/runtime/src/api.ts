@@ -17,7 +17,7 @@ import { HttpApi, HttpApiEndpoint, HttpApiGroup } from "effect/http-api"
 import type { Diagnostic } from "./lint.ts"
 import { Card, type Card as CardType } from "./card.ts"
 import { Hat, type Hat as HatType } from "./fragment.ts"
-import { CardId, ModelId, StoryId, StoredPackId, StoredPersonaId } from "./ids.ts"
+import { CardId, ModelId, type NodeId, StoryId, StoredPackId, StoredPersonaId } from "./ids.ts"
 import type { Layer, Local } from "./layer.ts"
 import type { CardRow, CardView, DepotRow, DepotView, Hit, Listing, Persona, StoryRow } from "./library.ts"
 import type { Theme } from "./theme.ts"
@@ -25,7 +25,7 @@ import type * as L from "./log.ts"
 import { Name as PersonaName, Names } from "./names.ts"
 import type { RenamedItem } from "./pack-assets.ts"
 import type { PreviewNarrateResult } from "./preview.ts"
-import type { ActiveContextView, TimelineNode, TurnDetail } from "./projection.ts"
+import type { ActiveContextView, NoteText, TimelineNode, TurnDetail } from "./projection.ts"
 import { Routing, type Routing as RoutingType } from "./session.ts"
 import { CheckpointMutation, type CheckpointStanding } from "./storage.ts"
 import type { SortOutput } from "./workshop.ts"
@@ -342,6 +342,8 @@ const StoryGroup = HttpApiGroup.make("story")
   .add(del("dropNode", "/nodes/:id", ok<NodeDropChange>(), withStory))
   .add(get("nodeDetail", "/nodes/:id/detail", ok<TurnDetail>(), withStory))
   .add(get("nodeTrace", "/nodes/:id/trace", ok<readonly unknown[]>(), withStory))
+  .add(get("nodeNote", "/nodes/:id/note", ok<NoteText>(), { headers: StoryHeader, query: { key: Schema.String } }))
+  .add(post("dream", "/nodes/:id/dream", ok<{ readonly dreaming: NodeId }>(), withStory))
   .add(post("stop", "/stop", ok<StopResult>(), withStory))
 
 export const TavernApi = HttpApi.make("tavern")

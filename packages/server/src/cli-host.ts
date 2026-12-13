@@ -12,7 +12,13 @@ import {
 } from "@effect-tavern/runtime/src/ids.ts"
 import type { Layer } from "@effect-tavern/runtime/src/layer.ts"
 import type { CardRow, CardView, DepotRow, DepotView, Listing } from "@effect-tavern/runtime/src/library.ts"
-import type { ActiveContextView, Attach, TimelineNode, TurnDetail } from "@effect-tavern/runtime/src/projection.ts"
+import type {
+  ActiveContextView,
+  Attach,
+  NoteText,
+  TimelineNode,
+  TurnDetail,
+} from "@effect-tavern/runtime/src/projection.ts"
 import type { Action } from "@effect-tavern/runtime/src/session.ts"
 import { readTurnEvents } from "@effect-tavern/runtime/src/sse.ts"
 import { Cause, Effect } from "effect"
@@ -60,6 +66,9 @@ export interface CliHost {
   context(id: StoryId, node: NodeId | null): Promise<ActiveContextView>
   detail(id: StoryId, node: NodeId): Promise<TurnDetail>
   trace(id: StoryId, node: NodeId): Promise<unknown>
+  note(id: StoryId, node: NodeId, key: string): Promise<NoteText>
+  /** Starts keeping the branch's notes up to `node`; `list` says while it goes on. */
+  dream(id: StoryId, node: NodeId): Promise<unknown>
   /** The story's card as a client draws it (`GET /card`): its channel, the products the merge declares. */
   card(id: StoryId): Promise<CardView>
   submit(id: StoryId, action: Action, emit: Emit): Promise<void>
@@ -217,6 +226,9 @@ export const host = (wire: Wire): CliHost => {
       runApi(api.story.context({ headers: storyHeader(id), query: { node: String(node ?? "root") } })),
     detail: (id, node) => runApi(api.story.nodeDetail({ headers: storyHeader(id), params: { id: String(node) } })),
     trace: (id, node) => runApi(api.story.nodeTrace({ headers: storyHeader(id), params: { id: String(node) } })),
+    note: (id, node, key) =>
+      runApi(api.story.nodeNote({ headers: storyHeader(id), params: { id: String(node) }, query: { key } })),
+    dream: (id, node) => runApi(api.story.dream({ headers: storyHeader(id), params: { id: String(node) } })),
     card: (id) => runApi(api.story.card({ headers: storyHeader(id) })),
     submit: async (id, action, emit) => readEvents(await rawRequest("/", "POST", action, id), emit),
     attach: async (id, emit) => readEvents(await rawRequest("/turn", "GET", undefined, id), emit),

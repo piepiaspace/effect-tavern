@@ -11,6 +11,7 @@ import {
   StoryId,
   StoredPersonaId,
 } from "@effect-tavern/runtime/src/ids.ts"
+import { noteHashes } from "@effect-tavern/runtime/src/context-engine/notes.ts"
 import { readInput } from "./request-input.ts"
 import { mask, modelError, ModelError } from "@effect-tavern/provider"
 import { diagnose, publicFailure } from "./failure.ts"
@@ -121,7 +122,7 @@ import {
   decideCheckpoint,
 } from "./checkpoint.ts"
 import { deriveStanding, type CheckpointKind, type CheckpointMutation } from "@effect-tavern/runtime/src/storage.ts"
-import type { Origin } from "@effect-tavern/runtime/src/library.ts"
+import type { Activity, Origin } from "@effect-tavern/runtime/src/library.ts"
 import { Busy, makeTurn, type Out, type Turn } from "./turn.ts"
 import { SESSIONS, sessionCache } from "./session-cache.ts"
 
@@ -221,7 +222,7 @@ export const library = ({
   const liveCards = new Map<CardId, number>()
   const sessions = sessionCache<StoryId, { session: Session; turn: Turn; card: CardId }>({
     capacity: sessionCap,
-    pinned: (s) => s.turn.busy !== null || s.turn.preparing !== undefined || s.turn.pendingFailure,
+    pinned: (s) => s.turn.pinned,
     dropped: (s) => {
       s.turn.abort()
       const n = (liveCards.get(s.card) ?? 0) - 1
@@ -625,10 +626,7 @@ export const library = ({
     return opened
   }
   const session = (id: StoryId): Session => open(id).session
-  const activity = (id: StoryId) => {
-    const turn = sessions.peek(id)?.turn
-    return { busy: turn?.busy ?? null, ...(turn?.preparing !== undefined && { preparing: turn.preparing }) }
-  }
+  const activity = (id: StoryId): Activity => sessions.peek(id)?.turn.activity ?? { busy: null }
   const timelineChange = (s: Session, { invalidated, node, nodes: _nodes, ...change }: Change) => ({
     ...change,
     ...(node && { node: s.projectTimeline(node) }),
@@ -789,10 +787,12 @@ export const library = ({
         const story = data.stories.list(undefined, id)[0]
         if (!story) return undefined
         const found = data.cards.row(story.card)
+        const snapshot = data.store<Logged>(id).read()!
         return {
           card: found ?? { id: story.card, title: story.card },
           story,
-          snapshot: data.store<Logged>(id).read()!,
+          snapshot,
+          notes: data.evidence(id).readNoteBodies(snapshot.nodes.flatMap((t) => noteHashes(t.noteOps))),
           theaters: found
             ? cardView(cards.prepared(story.card), rowsOf(story.card, undefined, story.pack)).layer.theaters
             : [],
