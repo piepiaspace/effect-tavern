@@ -3,21 +3,15 @@
 import assert from "node:assert/strict"
 import { it } from "@effect/vitest"
 import { Effect, Stream } from "effect"
-import {
-  fake,
-  fakeDecision,
-  ModelError,
-  type BoundDecision,
-  type FakeCall,
-  type ScriptedAnswers,
-} from "@effect-tavern/provider"
+import { fake, fakeDecision, type BoundDecision, type FakeCall, type ScriptedAnswers } from "@effect-tavern/provider"
 import { makeSession, outcome, type Event } from "../src/session.ts"
 import { decodeCard, type Card } from "../src/card.ts"
 import { catalogBlock, contextLookup, loreResource } from "../src/context.ts"
 import { lookupQuestions } from "../src/decision.ts"
 import { PackId, ProductId } from "../src/ids.ts"
 import { validateTheater, type Theater } from "../src/theater.ts"
-import { defaultAnswer, readStage } from "../support/script.ts"
+import { bunRunCodeModeEffect } from "../support/sandbox.ts"
+import { defaultAnswer, readStage, safetyBlocked } from "../support/script.ts"
 import { chat } from "./cards/index.ts"
 
 const JUDGE = "当对话出现试探或言不由衷时 zzz"
@@ -307,18 +301,6 @@ it.effect("a rerun of a theater its judge skipped generates it, with no decision
   }),
 )
 
-const safetyBlocked = () =>
-  new ModelError({
-    message: "Bad Request",
-    cause: new Error("safety"),
-    fault: {
-      code: "upstream",
-      status: 400,
-      message: "Bad Request",
-      body: JSON.stringify({ error: { code: "safety" } }),
-    },
-  })
-
 it.effect(
   "blocked native decision on a judged pack entry with section escalates to single-step obj with adjacent scene and [judge], while settled low-probability rejection never leaks judge",
   () =>
@@ -396,5 +378,68 @@ it.effect(
       assert.equal(settledLookupCalls.length, 1)
       const prompt2 = JSON.stringify(settledLookupCalls[0].prompt)
       assert.ok(!prompt2.includes(styleJudge), "settled judged entry must not leak [judge] to downstream lookup")
+    }),
+)
+
+it.effect(
+  "incomplete catalog Matching <input> carries [judge] when includeJudge is true, and Phase 1 decision block disables host.decide in Phase 3 run_code",
+  () =>
+    Effect.gen(function* () {
+      // 1) Incomplete catalog (`complete: false`) preserves `judge` on search matches when `includeJudge: true`
+      const many = Array.from({ length: 260 }, (_, i) =>
+        loreResource(
+          {
+            id: `e${i}`,
+            title: i === 0 ? "古风文风" : `条目 ${i}`,
+            layers: [i === 0 ? "古白话行文规范" : `正文 ${i}`],
+            ...(i === 0 && { judge: "亲密古风戏码时启用" }),
+          },
+          1,
+        ),
+      )
+      const look = contextLookup(many, [])
+      const view = look.catalog("古风文风", { includeJudge: true })
+      assert.equal(view.complete, false)
+      assert.ok(!catalogBlock(view).includes("[judge:"))
+      assert.ok(catalogBlock(view, { includeJudge: true }).includes("[judge: 亲密古风戏码时启用]"))
+
+      // 2) Phase 1 decision block disables `host.decide` in Phase 3 `run_code` (returns null, zero retry)
+      let decideCalls = 0
+      const S = makeSession({
+        card: {
+          ...chat,
+          director: { codeMode: true },
+          lore: [lore("j", "亲密古风戏码时启用")],
+          theaters: [],
+        },
+        rows: () => ({}),
+        runCodeModeEffect: bunRunCodeModeEffect,
+        model: (p) =>
+          p === "lookup"
+            ? fake(() => ({
+                text: "",
+                toolCalls: [
+                  {
+                    name: "run_code",
+                    input: {
+                      code: 'const ans = await host.decide({ q: { type: "boolean", instructions: "test?" } }, "ctx"); if (ans !== null) throw new Error("expected null"); return { kind: "commit", value: { deliver: [] } }',
+                    },
+                  },
+                ],
+              }))
+            : fake((o) => defaultAnswer(readStage(o))),
+        decision: () => ({
+          mode: "native",
+          modelId: "fake-decision",
+          decide: () => {
+            decideCalls++
+            return Effect.fail(safetyBlocked())
+          },
+        }),
+      })
+      const g = S.greet({ text: "开场。" }).node!
+      const { t } = yield* run(S, g.id)
+      assert.equal(decideCalls, 1, "Phase 3 run_code must not re-invoke a blocked decision model")
+      assert.equal(t.stages?.lookup, undefined, "run_code must observe host.decide() === null and commit cleanly")
     }),
 )

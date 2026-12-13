@@ -323,7 +323,8 @@ export const contextLookup = (resources: readonly Resource[], injected: readonly
           resourceId: r.resourceId,
           revision: r.revision,
           ...(held.has(r.resourceId) && unheld(r) ? { supersedes: held.get(r.resourceId)!.revision } : {}),
-          ...(unheld(r) ? {} : { resident: true }), // only its sections are left to read
+          ...(unheld(r) && r.judge ? { judge: r.judge } : {}),
+          ...(unheld(r) ? {} : { resident: true as const }), // only its sections are left to read
           // ponytail: every unread section, bounded by lint's 8 per entry; page them when an entry may hold more
           ...(sections.length
             ? { sections: directory([...sections.filter(hit), ...sections.filter((x) => !hit(x))]) }
@@ -401,11 +402,12 @@ export const contextLookup = (resources: readonly Resource[], injected: readonly
         ...(xs.length > 0 ? { sections: xs.map(label) } : {}),
       }
     })
-  const catalog = (query: string): Catalog => {
+  const catalog = (query: string, opts?: { readonly includeJudge?: boolean }): Catalog => {
+    const includeJudge = Boolean(opts?.includeJudge)
     const pool = readable()
     const all = units()
     const n = all.reduce((n, u) => n + (u.resident ? 0 : 1) + (u.sections?.length ?? 0), 0)
-    if (n <= CATALOG_UNITS && all.map((u) => lineOf(u)).join("\n").length <= CATALOG_CHARS)
+    if (n <= CATALOG_UNITS && all.map((u) => lineOf(u, includeJudge)).join("\n").length <= CATALOG_CHARS)
       return { complete: true, units: all }
     const counts: Partial<Record<Source, number>> = {}
     for (const r of pool) counts[r.source] = (counts[r.source] ?? 0) + 1

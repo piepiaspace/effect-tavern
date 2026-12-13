@@ -154,14 +154,14 @@ const ran = (
   })
 
 /** The Inspector's pills for a turn (client inspect.ts `digest`), each by its stage: a pre-check (and `转交` when its
- *  verdict was not a pass), a tool stage over budget, then the turn's end (`narrate 失败`; `已停止` for a stop, which
+ *  verdict was `escalate`), a tool stage over budget, then the turn's end (`narrate 失败`; `已停止` for a stop, which
  *  before the first character withdraws the turn, after it halts the prose: GLOSSARY `Stop`). */
 const pills = (e: Entry, lang: Lang): string[] => {
   const w = words[lang]
   const out: string[] = []
   for (const c of e.calls) {
     const o = (c.out ?? {}) as { status?: unknown; verdict?: unknown }
-    if (c.via === "decision") out.push(`${c.phase} ${w.precheck}${o.verdict !== "pass" ? ` ${w.escalate}` : ""}`)
+    if (c.via === "decision") out.push(`${c.phase} ${w.precheck}${o.verdict === "escalate" ? ` ${w.escalate}` : ""}`)
     else if (o.status === "budget_exhausted") out.push(`${c.phase} ${w.exhausted}`)
   }
   // the node's own outcomes: a pre stage that degraded, prose cut off upstream, a later stage failed or skipped

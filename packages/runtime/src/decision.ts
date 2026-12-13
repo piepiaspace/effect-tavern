@@ -266,7 +266,7 @@ export const polishTailTargets = (
   answers: Readonly<Record<string, unknown>>,
   judges: readonly PolishJudgeRule[],
   lastPara: { start: number; end: number } | undefined,
-): { lines: Line[]; value: Target[] } => {
+): { lines: Line[]; value?: Target[] } => {
   const lines = boolLines(
     answers,
     judges,
@@ -274,6 +274,7 @@ export const polishTailTargets = (
     (j) => j.label,
     [HI, HI],
   )
+  if (lines.length > 0 && lines.every((l) => l.p === null)) return { lines }
   const fired = lastPara ? judges.filter((_, i) => (lines[i].p ?? 0) > HI) : []
   return { lines, value: lastPara && fired.length ? [judgeTarget(1, lastPara, fired)] : [] }
 }
@@ -323,7 +324,7 @@ export const polishParagraphTargets = (
   answers: Readonly<Record<string, unknown>>,
   judges: readonly PolishJudgeRule[],
   paras: readonly { start: number; end: number }[],
-): { lines: Line[]; value: Target[] } => {
+): { lines: Line[]; value?: Target[] } => {
   const pairs = judges.flatMap((j, ji) => paras.map((_, pi) => ({ j, ji, pi })))
   const lines = boolLines(
     answers,
@@ -332,6 +333,7 @@ export const polishParagraphTargets = (
     (x) => `${x.j.label}#p${x.pi + 1}`,
     [HI, HI],
   )
+  if (lines.length > 0 && lines.every((l) => l.p === null)) return { lines }
   const byPara = new Map<number, PolishJudgeRule[]>()
   pairs.forEach(({ j, pi }, i) => {
     if ((lines[i].p ?? 0) > HI) (byPara.get(pi) ?? byPara.set(pi, []).get(pi)!).push(j)

@@ -163,7 +163,7 @@ export const makePrepareTurn = (deps: ContextEngineDeps) => {
       // ── Phase 1: 0-LLM pre-checks (BoundDecision lookup + gate offers + deviation probe) ──
       let decider: Decided | undefined
       let needLookup = false
-      let judgedSettled = false
+      let judgesEvaluated = false
       let decisionFailed = false
       if (hasInput && lookup.readable().length > 0) {
         const scene = !boundary && path.length ? proseOf(path.at(-1)!) : ""
@@ -178,7 +178,7 @@ export const makePrepareTurn = (deps: ContextEngineDeps) => {
               const s = lookupSelect(answers, units)
               const r = s.ids && lookup.read(s.ids)
               if (!r || !r.ok) return { lines: s.lines.map(({ read: _read, ...l }) => l) }
-              judgedSettled = true
+              judgesEvaluated = true
               const delivered = s.ids?.map((id) => q.asked.find((u) => u.resourceId === id)!.label) ?? []
               return {
                 lines: s.lines,
@@ -258,7 +258,8 @@ export const makePrepareTurn = (deps: ContextEngineDeps) => {
       let finalDirection = ready
 
       const llmStep = Effect.gen(function* () {
-        const view = needLookup ? lookup.catalog(queryText) : undefined
+        const includeJudge = !judgesEvaluated
+        const view = needLookup ? lookup.catalog(queryText, { includeJudge }) : undefined
         const model = yield* calls.resolveModel(phase, emit)
         const useCode = shouldUseDirectCodeMode({
           card,
@@ -267,6 +268,20 @@ export const makePrepareTurn = (deps: ContextEngineDeps) => {
           model,
           hasSandbox,
         })
+        const buildLookupAsk = (codeMode: boolean) =>
+          lookupAsk({
+            context: latest([...resident, ...deliveries]).map(lookup.told),
+            state: visibleStateText,
+            derived:
+              codeMode || needDirect ? (pre.derived as Readonly<Record<string, unknown>> | undefined) : undefined,
+            notebook: needDirect ? notebook : undefined,
+            playbook: needDirect ? playbook : undefined,
+            rules: needDirect ? rules() : undefined,
+            history: needDirect ? history : history.slice(-1),
+            hasDirector: needDirect,
+            ...(codeMode && { codeMode: true }),
+            catalog: catalogBlock(view!, { includeJudge }),
+          })
 
         if (useCode && runCodeModeEffect) {
           const d = phase === "lookup" && decider ? decider : yield* Effect.result(calls.resolveDecision(phase, emit))
@@ -319,18 +334,7 @@ export const makePrepareTurn = (deps: ContextEngineDeps) => {
           })
 
           const askDoc = needLookup
-            ? lookupAsk({
-                context: latest([...resident, ...deliveries]).map(lookup.told),
-                state: visibleStateText,
-                derived: pre.derived as Readonly<Record<string, unknown>> | undefined,
-                notebook: needDirect ? notebook : undefined,
-                playbook: needDirect ? playbook : undefined,
-                rules: needDirect ? rules() : undefined,
-                history: needDirect ? history : history.slice(-1),
-                hasDirector: needDirect,
-                codeMode: true,
-                catalog: catalogBlock(view!, { includeJudge: !judgedSettled }),
-              })
+            ? buildLookupAsk(true)
             : directAsk({
                 codeMode: true,
                 playbook,
@@ -372,27 +376,9 @@ export const makePrepareTurn = (deps: ContextEngineDeps) => {
         // Fast Path B: single 0-tool `calls.obj`
         if (needLookup) {
           const outSchema = needDirect ? LookupWithDirectorOutput : LookupOnlyOutput
-          const result = (yield* calls.obj(
-            emit,
-            "lookup",
-            outSchema,
-            calls.ask(
-              pre,
-              input,
-              lookupAsk({
-                context: latest([...resident, ...deliveries]).map(lookup.told),
-                state: visibleStateText,
-                derived: needDirect ? (pre.derived as Readonly<Record<string, unknown>> | undefined) : undefined,
-                notebook: needDirect ? notebook : undefined,
-                playbook: needDirect ? playbook : undefined,
-                rules: needDirect ? rules() : undefined,
-                history: needDirect ? history : history.slice(-1),
-                hasDirector: needDirect,
-                catalog: catalogBlock(view!, { includeJudge: !judgedSettled }),
-              }),
-            ),
-            { resolved: model },
-          )) as { deliver?: readonly string[]; nextDirection?: string | null }
+          const result = (yield* calls.obj(emit, "lookup", outSchema, calls.ask(pre, input, buildLookupAsk(false)), {
+            resolved: model,
+          })) as { deliver?: readonly string[]; nextDirection?: string | null }
           const validIds: string[] = []
           for (const id of result.deliver ?? []) {
             if (lookup.planDeliveries([...validIds, id]).ok) validIds.push(id)

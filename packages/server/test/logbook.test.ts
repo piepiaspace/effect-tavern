@@ -764,6 +764,27 @@ test("what ran and the Inspector's pills, from a turn's exchanges and calls", as
   const said = summaries(screen.shown())
   assert.equal(said.length, 1)
   assert.match(said[0], /─ narrate record ×2 · lookup 预检 转交 · record 超出预算 · [\d.]+s ↑2,200 ↓30 ↻1,100 ─/)
+
+  // A decision precheck with verdict "skip" (no downstream fallback) prints `预检` without `转交`
+  const skipped = summaries(
+    finished(
+      {
+        story: StoryId.make(3),
+        title: { card: "伴星" },
+        action: "act",
+        at: T0,
+        ms: 100,
+        end: "landed",
+        calls: [
+          call("polish", 50, u(0, 0), { via: "decision", out: { verdict: "skip", error: "blocked:safety" } }).e as Call,
+        ],
+      },
+      99,
+      { lang: "zh", color: false, full: false },
+    ),
+  )
+  assert.ok(skipped[0].includes("polish 预检"))
+  assert.ok(!skipped[0].includes("转交"))
 })
 
 test("a failed stage that is the last one listed takes its pill in place", () => {

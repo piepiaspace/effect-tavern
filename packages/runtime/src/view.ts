@@ -217,7 +217,7 @@ export const view = (card: Card, rows: Rows, o: Options = {}): View => {
   const proseText = o.prose ?? ""
   const polishTargets =
     stage === "polish" && proseText ? selectTargets(mergeTargets(proseText, scan(proseText, R.lexicon, 0))) : []
-  const lookupCatalog = lookupContext.catalog(expand(inputText || o.note || "", R.names))
+  const lookupCatalog = lookupContext.catalog(expand(inputText || o.note || "", R.names), { includeJudge: true })
   const directCode = shouldUseDirectCodeMode({
     card,
     needDirect: stage === "direct" || Boolean(card.director),
@@ -257,8 +257,8 @@ export const view = (card: Card, rows: Rows, o: Options = {}): View => {
         ? lookupAsk({
             context: frozen.map(lookupContext.told),
             state: visibleStateText,
+            history: g?.text ? [{ input: "", prose: expand(g.text, R.names) }] : undefined,
             ...(card.director && {
-              history: g?.text ? [{ input: "", prose: expand(g.text, R.names) }] : undefined,
               playbook:
                 typeof card.director === "object" && card.director.playbook !== undefined
                   ? expand(card.director.playbook, R.names)
@@ -267,7 +267,7 @@ export const view = (card: Card, rows: Rows, o: Options = {}): View => {
               hasDirector: true,
             }),
             codeMode: directCode,
-            catalog: catalogBlock(lookupCatalog),
+            catalog: catalogBlock(lookupCatalog, { includeJudge: true }),
           })
         : stage === "polish"
           ? {

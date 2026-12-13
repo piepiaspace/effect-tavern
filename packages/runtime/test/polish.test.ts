@@ -3,11 +3,11 @@ import { test } from "vite-plus/test"
 import { Effect, Schema, Stream } from "effect"
 import assert from "node:assert/strict"
 import { readFileSync, writeFileSync } from "node:fs"
-import { fake, ModelError } from "@effect-tavern/provider"
+import { fake } from "@effect-tavern/provider"
 import type { Card } from "../src/card.ts"
 import { PackId } from "../src/ids.ts"
 import { makeSession, outcome, type Event } from "../src/session.ts"
-import { defaultAnswer, readStage } from "../support/script.ts"
+import { defaultAnswer, readStage, safetyBlocked } from "../support/script.ts"
 import { chat } from "./cards/index.ts"
 import { fieldLexicon } from "../src/lint.ts"
 import { compileState, pointerToTokens } from "../src/state.ts"
@@ -388,8 +388,9 @@ test("Polish v2: alternation, widened wildcard, inline scare-quotes, mergeTarget
   assert.ok(!tq.state.includes("第一段"))
   assert.ok(tq.state.includes("第三段"))
   const tOut = polishTailTargets({ j0: { probability: 0.95 } }, tailJudges, tq.lastPara)
-  assert.equal(tOut.value.length, 1)
+  assert.equal(tOut.value?.length, 1)
   assert.equal(multiPara.slice(tOut.value[0].start, tOut.value[0].end), "第三段：不知道下次会是谁呢？")
+  assert.equal(polishTailTargets({ j0: { type: "refusal" } }, tailJudges, tq.lastPara).value, undefined)
 
   const paraJudges = [{ id: "j-mind", label: "越权心理", judge: "是否替玩家下心理结论？", scope: "paragraph" as const }]
   const pq = polishParagraphQuestions({ prose: multiPara, judges: paraJudges })
@@ -399,8 +400,16 @@ test("Polish v2: alternation, widened wildcard, inline scare-quotes, mergeTarget
     paraJudges,
     pq.paras,
   )
-  assert.equal(pOut.value.length, 1)
+  assert.equal(pOut.value?.length, 1)
   assert.equal(multiPara.slice(pOut.value[0].start, pOut.value[0].end), "第二段也没问题。")
+  assert.equal(
+    polishParagraphTargets(
+      { j0_p0: { type: "refusal" }, j0_p1: { type: "refusal" }, j0_p2: { type: "refusal" } },
+      paraJudges,
+      pq.paras,
+    ).value,
+    undefined,
+  )
 
   // 7b. >12 paragraphs are chunked into 12 contiguous blocks so trailing paragraphs are never dropped
   const longProse = Array.from({ length: 15 }, (_, i) => `第${i + 1}段正文。`).join("\n\n")
@@ -514,17 +523,6 @@ const lex: Rule[] = [{ pattern: "指节.{0,18}?白", tag: "cliche" }, { pattern:
 const padTo = (s: string, len: number) => `${"雨".repeat(len - s.length - 1)}。${s}`
 
 test("polish short-circuits full-text paragraph judge after gate block and marks unsettled tail/paragraph judges as skip", async () => {
-  const safetyErr = () =>
-    new ModelError({
-      message: "Bad Request",
-      cause: new Error("safety"),
-      fault: {
-        code: "upstream",
-        status: 400,
-        message: "Bad Request",
-        body: JSON.stringify({ error: { code: "safety" } }),
-      },
-    })
   const draft = `${"雨".repeat(FLOOR)}。他的指节攥得发白。\n\n第二段继续推进。\n\n第三段：不知道下次会是谁呢？`
   const seenStates: string[] = []
   const S = makeSession({
@@ -553,7 +551,7 @@ test("polish short-circuits full-text paragraph judge after gate block and marks
       modelId: "fake-decision",
       decide: (state) => {
         seenStates.push(typeof state === "string" ? state : JSON.stringify(state))
-        return Effect.fail(safetyErr())
+        return Effect.fail(safetyBlocked())
       },
     }),
   })
