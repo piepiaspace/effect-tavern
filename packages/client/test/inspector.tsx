@@ -8,6 +8,7 @@ import * as L from "@effect-tavern/runtime/src/log.ts"
 import type { Asked } from "@effect-tavern/runtime/src/session.ts"
 import { t } from "../src/i18n.ts"
 import type { Call } from "../src/inspect.ts"
+import { Confirm } from "../src/controls.tsx"
 import { Inspect } from "../src/inspector.tsx"
 import { card, log, packs, registry, stories, type CardView } from "../src/store.ts"
 import { timelineNode } from "./fixtures.ts"
@@ -152,13 +153,14 @@ registry.set(
   log,
   L.of({ nodes: [timelineNode(1, null, "正文", "我把钥匙递过去，问他今晚有没有人来过。")], head: NodeId.make(1) }),
 )
-const listing = (id: number, updated = 1, preparing?: NodeId) => ({
+const listing = (id: number, updated = 1, preparing?: NodeId, dreaming?: NodeId) => ({
   current: StoryId.make(id),
   stories: [1, 2].map((key) => ({
     id: StoryId.make(key),
     card: CardId.make("fixture"),
     updated: key === id ? updated : 1,
     preparing: key === id ? preparing : undefined,
+    dreaming: key === id ? dreaming : undefined,
     title: null,
     starred: false,
     pack: null,
@@ -192,6 +194,14 @@ const books = new Map([
   [1, { nextDirection: "追问为什么钟楼锁着。" }],
   [2, { nextDirection: "等待渡船。" }],
 ])
+const kept = new Map([
+  ["阿列/钥匙", { summary: "铜钥匙已归还", body: "他还的是铜的那把，铁的不见了。", before: "他手里有两把钥匙。" }],
+  ["阿列/灯", { summary: "灯油将尽", body: "灯只够再烧一夜。" }],
+  ["渡口", { summary: "船停了", body: "雾散之前没有船。" }],
+])
+let freshTurns = 2
+let dreams = 0
+let dreamingNode: NodeId | undefined
 let detailReads = 0
 let traceReads = 0
 globalThis.fetch = tracked(async (input: RequestInfo | URL, init?: RequestInit) => {
@@ -201,12 +211,30 @@ globalThis.fetch = tracked(async (input: RequestInfo | URL, init?: RequestInit) 
   if (url.endsWith("/api") && init?.method === "POST") {
     if (typeof init.body !== "string") throw Error("expected a JSON body")
     const write = JSON.parse(init.body)
-    if (write.kind !== "setNotebook" || write.node !== 1) throw Error("unexpected action")
-    books.set(story, write.notebook)
+    if (write.node !== 1) throw Error("unexpected node")
+    if (write.kind === "setNotebook") books.set(story, write.notebook)
+    else if (write.kind === "setNote") kept.set(write.key, { summary: write.summary, body: write.body })
+    else if (write.kind === "forgetNote") kept.delete(write.key)
+    else throw Error("unexpected action")
     const event = { kind: "change", head: 1, node: registry.get(log).nodes.get(NodeId.make(1)) }
     return new Response(`data: ${JSON.stringify(event)}\n\nevent: end\n\n`)
   }
-  if (url.endsWith("/stories")) return Response.json(registry.get(stories))
+  if (url.endsWith("/nodes/1/dream") && init?.method === "POST") {
+    dreams++
+    dreamingNode = NodeId.make(1)
+    return Response.json({ dreaming: 1 })
+  }
+  if (url.includes("/nodes/1/note?")) {
+    const key = new URL(url, location.href).searchParams.get("key")!
+    const { body, before } = { before: undefined, ...kept.get(key)! }
+    return Response.json({ key, body, before })
+  }
+  if (url.endsWith("/stories")) {
+    const current = registry.get(stories)
+    return Response.json(
+      dreamingNode === undefined ? current : listing(Number(current?.current ?? 1), 1, undefined, dreamingNode),
+    )
+  }
   if (url.endsWith("/trace")) {
     traceReads++
     return Response.json(trace)
@@ -216,6 +244,8 @@ globalThis.fetch = tracked(async (input: RequestInfo | URL, init?: RequestInit) 
     return Response.json({
       id: 1,
       notebook: books.get(story),
+      notes: [...kept].map(([key, { summary }]) => ({ key, summary, turnRefs: [1] })),
+      freshTurns,
       direction: "看守人不肯走开。",
       deliveries: [],
       patches,
@@ -238,7 +268,15 @@ globalThis.fetch = tracked(async (input: RequestInfo | URL, init?: RequestInit) 
 window.addEventListener("error", (e) => failures.push(`uncaught: ${e.message}`))
 window.addEventListener("unhandledrejection", (e) => failures.push(`unhandled: ${String(e.reason)}`))
 flush() // the writes above land first: the head reads them outside what loads, and would hold the mount with it
-render(() => <Inspect id={NodeId.make(1)} />, document.getElementById("root")!)
+render(
+  () => (
+    <>
+      <Inspect id={NodeId.make(1)} />
+      <Confirm />
+    </>
+  ),
+  document.getElementById("root")!,
+)
 
 const $ = <E extends HTMLElement>(sel: string) => document.querySelector<E>(sel)
 const lines = () => [...document.querySelectorAll<HTMLElement>(".trace .ln")].filter((el) => el.offsetParent)
@@ -268,6 +306,7 @@ const run = async () => {
         "接下来的行动",
         t("inspector.untold"),
         t("notebook.title"),
+        t("notes.title"),
       ]),
     `the chain: ${JSON.stringify(names())}`,
   )
@@ -286,6 +325,58 @@ const run = async () => {
     [...(detailPane()?.querySelectorAll<HTMLButtonElement>("button") ?? [])].find((b) =>
       b.textContent?.includes(t("notebook.edit")),
     )
+  const named = (label: string) => document.querySelector<HTMLButtonElement>(`button[aria-label="${label}"]`)
+  const key = "阿列/钥匙"
+  line(t("notes.title"))!.click()
+  check(
+    await until(() => body().includes("铜钥匙已归还") && body().includes("船停了")),
+    "the notes in force are listed",
+  )
+  check(!body().includes("他还的是铜的那把，铁的不见了。"), "a note is closed until it is opened")
+  named(key)?.click()
+  check(await until(() => body().includes("他还的是铜的那把，铁的不见了。")), "a row opens on the note in full")
+  check(named(t("notes.fromTurn", { key, n: 1 })), "a note names the turn it was learned from")
+  named(t("notes.beforeOf", { key }))?.click()
+  check(await until(() => body().includes("他手里有两把钥匙。")), "a note shows what it replaced")
+  await until(() => named(t("notes.editNamed", { key }))?.disabled === false)
+  named(t("notes.editNamed", { key }))?.click()
+  await until(() => notebookDialog()?.querySelector("textarea"))
+  const noteBox = notebookDialog()?.querySelector<HTMLTextAreaElement>("textarea")
+  check(noteBox?.value === kept.get(key)!.body, "rewriting starts with the stored note")
+  if (noteBox) {
+    noteBox.value = "铁的那把在他靴子里。"
+    noteBox.dispatchEvent(new InputEvent("input", { bubbles: true }))
+  }
+  await quiet()
+  notebookSaveBtn()?.click()
+  check(
+    await until(() => body().includes("铁的那把在他靴子里。") && !notebookDialog()?.querySelector("textarea")),
+    "a rewritten note lands and the open row shows it",
+  )
+  named(t("notes.archiveNamed", { key: "渡口" }))?.click()
+  check(!notebookDialog(), "a closed row offers no actions")
+  named("渡口")?.click()
+  await until(() => named(t("notes.archiveNamed", { key: "渡口" }))?.disabled === false)
+  named(t("notes.archiveNamed", { key: "渡口" }))?.click()
+  await until(() => $("[data-agent-confirm]"))
+  $("[data-agent-confirm]")?.click()
+  check(await until(() => !body().includes("船停了") && !kept.has("渡口")), "an archived note leaves the list")
+  const keepBtn = (word: string) =>
+    [...(detailPane()?.querySelectorAll<HTMLButtonElement>("button") ?? [])].find((b) => b.textContent?.trim() === word)
+  keepBtn(t("notes.keep"))?.click()
+  check(await until(() => dreams === 1 && keepBtn(t("notes.keeping"))?.disabled), "organizing shows while it runs")
+  await quiet()
+  kept.set("钟楼", { summary: "门锁着", body: "钥匙孔里有新的划痕。" })
+  freshTurns = 0
+  dreamingNode = undefined
+  registry.set(stories, listing(1))
+  check(await until(() => body().includes("门锁着")), "the notes it wrote arrive when it ends")
+  check(await until(() => keepBtn(t("notes.keep"))?.disabled), "with no turn since, there is nothing to organize")
+  await quiet()
+  if (phone) {
+    toPane(t("inspector.pipeline"))
+    await until(() => shows(".pane.pipeline"))
+  }
   const loadedReads = detailReads
   line(t("notebook.title"))!.click()
   check(

@@ -3,7 +3,7 @@ import { facets } from "@effect-tavern/runtime/src/assembly.ts"
 import type { Card } from "@effect-tavern/runtime/src/card.ts"
 import { checkpointObject, checkpointValue } from "./checkpoint.ts"
 import { anchorSteps } from "./sqlite-checkpoints.ts"
-import { gcSteps } from "./sqlite-queries.ts"
+import { gcSteps, unreachableBeforeNotes } from "./sqlite-queries.ts"
 import type { LegacyProduct } from "./sqlite-writing.ts"
 // v24 (#331 Wave 3): one state tree. Cards, packs and nodes leave the product / rules era in one step, by cutting keys,
 // never by rebuilding what they meant: a card's `rules`, its world and chronicle products and a greeting's `do` go (the
@@ -191,7 +191,7 @@ export function migrateStateTree(db: Database) {
     for (const step of anchorSteps(a.kind, a.entity_id, obj, !!a.origin_edited, a.updated_at))
       db.query(step.sql).run(...(step.params ?? []))
   }
-  for (const step of gcSteps()) db.exec(step.sql)
+  for (const step of gcSteps(64, unreachableBeforeNotes)) db.exec(step.sql)
   // the facets the shelf files a card by are read off the new card (`fields` from its state, `theaters`)
   const setFacets = db.query("update card set facets = ? where id = ?")
   for (const r of db.query<{ id: string; json: string }, []>("select id, json from card").all())

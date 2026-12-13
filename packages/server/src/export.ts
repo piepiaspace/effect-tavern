@@ -6,22 +6,25 @@ import { textOf, type Input } from "@effect-tavern/runtime/src/journal.ts"
 import * as L from "@effect-tavern/runtime/src/log.ts"
 import { isComposerTheater, renderTheater, type Theater } from "@effect-tavern/runtime/src/theater.ts"
 import type { Turn } from "@effect-tavern/runtime/src/session.ts"
+import type { ObjectId } from "@effect-tavern/runtime/src/storage.ts"
 import type { StoryRow } from "./data.ts"
 
 export interface Exported {
   card: { id: string; title: string }
   story: StoryRow
   snapshot: L.Snapshot<Turn>
+  notes: ReadonlyMap<ObjectId, string> // the bodies the snapshot's `noteOps` name, by hash
   theaters: readonly Pick<Theater, "id" | "label" | "surface">[] // the card's, as declared
 }
 /** The backup: a format name and version first, so a reader knows what it holds before the tree. */
 export const backup = (x: Exported, at = new Date()) => ({
   format: "effect-tavern/story",
-  version: 5, // 5: theater stage outcomes and state/tree shape after #331
+  version: 6, // 6: the branch's notes, their bodies beside the tree (#332)
   exported: at.toISOString(),
   card: x.card,
   story: { id: x.story.id, title: x.story.title, starred: x.story.starred, updated: x.story.updated },
   snapshot: x.snapshot,
+  notes: Object.fromEntries(x.notes),
 })
 
 /** What a turn asked for, as a quote: the line, and under it the note to the narrator, marked. */

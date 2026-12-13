@@ -58,9 +58,14 @@ export const readStoryEvents = async (
   return readTurnEvents(broke ? watched(response.body, broke) : response.body, emit, signal)
 }
 
-export const saveNotebook = async (story: StoryId, node: NodeId, notebook: StageNotebook): Promise<void> => {
+/** A write to what a node keeps beside its scene: its notebook, or its branch's notes. */
+export const saveBeside = async (
+  story: StoryId,
+  action: Extract<Action, { kind: "setNotebook" | "setNote" | "forgetNote" }>,
+): Promise<void> => {
+  const { node } = action
   const before = latest(log)
-  const response = await postAction({ kind: "setNotebook", node, notebook }, story)
+  const response = await postAction(action, story)
   let committed = false
   const ended = await readStoryEvents(response, (event) => {
     if (event.kind === "error") throw new Error(event.message)
@@ -68,11 +73,19 @@ export const saveNotebook = async (story: StoryId, node: NodeId, notebook: Stage
       committed = true
       if (latest(stories)?.current === story) {
         const current = latest(log)
-        // A notebook changes only the detail. A later checkout or amendment owns the newer timeline.
+        // It changes only the detail. A later checkout or amendment owns the newer timeline.
         updateTimeline(current === before ? event : { head: current.head })
       }
     }
   })
   if (!ended || !committed) throw new Error(t("common.saveFailed"))
   void fetchStories().catch(() => {})
+}
+export const saveNotebook = (story: StoryId, node: NodeId, notebook: StageNotebook): Promise<void> =>
+  saveBeside(story, { kind: "setNotebook", node, notebook })
+
+/** Starts keeping the branch's notes up to `node`; the listing says while it goes on. */
+export const keepNotes = async (story: StoryId, node: NodeId): Promise<void> => {
+  await responseValue(await callStory(`/api/nodes/${node}/dream`, { method: "POST" }, story))
+  await fetchStories()
 }

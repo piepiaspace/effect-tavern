@@ -94,6 +94,8 @@ const detail = {
   beforeState: {},
   afterState: {},
   events: [],
+  notes: [],
+  freshTurns: 0,
   theaters: {},
 }
 registry.set(providers, [provider])

@@ -113,6 +113,9 @@ Add `--model fake` to try it without spending tokens. `--input` runs one line an
 | `/pin <entry> <text>` | Sends the text and uses that entry for the turn |
 | `/set <field=value>` | Changes a field |
 | `/notebook [json]` | Shows the current turn’s notebook. Supply JSON to replace it, or `{}` to clear it. |
+| `/notes [key\|json]` | Lists the branch’s notes, or shows one in full. Supply JSON (`key`, `summary`, `body`) to write one. |
+| `/forget <key>` | Archives a note |
+| `/dream [node]` | Organizes the branch’s notes now |
 | `/swipe [node]`, `/reword [note]` | Redoes the whole turn, or only its prose |
 | `/checkout <node\|root>` | Switches branches, or returns to the start |
 | `/tree`, `/context`, `/detail [node]`, `/inspect [node]` | Shows the story tree, current state, turn details or model calls |

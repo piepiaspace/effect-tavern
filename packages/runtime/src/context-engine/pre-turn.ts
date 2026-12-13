@@ -18,6 +18,8 @@ import { untilStop, type TurnSignal } from "../pipeline/signal.ts"
 import { directAsk, lookupAsk, tag, turnDirection } from "../request.ts"
 import type { TurnError } from "../session.ts"
 import type { StageKey, StageRecord } from "../stage-state.ts"
+import { noteDirectory } from "./notes-host.ts"
+import type { Notes } from "./notes.ts"
 import { sandboxSessionFor } from "./sandbox-session.ts"
 import { isRecord, recentScenes, shouldUseDirectCodeMode, type ContextEngineDeps } from "./shared.ts"
 
@@ -46,6 +48,8 @@ export interface PrepareTurnInput {
   readonly pre: Parameters<ReturnType<typeof callsFor>["ask"]>[0]
   readonly resources: readonly Resource[]
   readonly resident: readonly DeliverySnapshot[]
+  /** The notes in force on `path`. */
+  readonly notes: Notes
   readonly deliveries: DeliverySnapshot[]
   readonly looked: Disclosure[]
   readonly selectedCount: number
@@ -139,6 +143,7 @@ export const makePrepareTurn = (deps: ContextEngineDeps) => {
         pre,
         resources,
         resident,
+        notes,
         deliveries: initialDeliveries,
         looked,
         selectedCount,
@@ -261,6 +266,7 @@ export const makePrepareTurn = (deps: ContextEngineDeps) => {
       // ── Phase 3: At most ONE LLM call tailored to (needLookup, needDirect) ──
       const phase: "lookup" | "direct" = needLookup ? "lookup" : "direct"
       const history = boundary ? [] : recentScenes(epoch(path))
+      const directory = noteDirectory(notes)
       let finalDirection = ready
 
       const llmStep = Effect.gen(function* () {
@@ -286,6 +292,7 @@ export const makePrepareTurn = (deps: ContextEngineDeps) => {
             history: needDirect ? history : history.slice(-1),
             hasDirector: needDirect,
             ...(codeMode && { codeMode: true }),
+            notes: directory,
             catalog: catalogBlock(view!, { includeJudge }),
           })
 
@@ -301,6 +308,7 @@ export const makePrepareTurn = (deps: ContextEngineDeps) => {
                 derived: pre.derived as Readonly<Record<string, unknown>> | undefined,
                 notebook,
                 recalled: deliveries.map((x) => x.text),
+                notes: directory,
               })
           const run = yield* sandbox<{ readonly deliver: readonly string[]; readonly nextDirection?: string }>({
             emit,
@@ -316,6 +324,7 @@ export const makePrepareTurn = (deps: ContextEngineDeps) => {
               state: visibleState ?? {},
               derived: (pre.derived as Readonly<Record<string, unknown>> | undefined) ?? {},
               notebook,
+              notes,
               lookup,
             },
             decided: decisionFailed ? "off" : phase === "lookup" ? decider : undefined,
@@ -386,6 +395,7 @@ export const makePrepareTurn = (deps: ContextEngineDeps) => {
               derived: pre.derived as Readonly<Record<string, unknown>> | undefined,
               notebook,
               recalled: deliveries.map((d) => d.text),
+              notes: directory,
             }),
           ),
           { resolved: model },

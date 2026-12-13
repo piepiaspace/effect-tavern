@@ -1,4 +1,5 @@
 import { Schema, type JsonPatch } from "effect"
+import type { NoteDeltaOp } from "./context-engine/notes.ts"
 import type { DeliverySnapshot } from "./context.ts"
 import type { Part } from "./fragment.ts"
 import type { NodeId, ResourceId } from "./ids.ts"
@@ -52,6 +53,8 @@ export interface Turn {
   notebook?: StageNotebook // branch-local notes for the next turn
   notebookEdited?: true // a player's complete replacement, including an explicit clear
   motifs?: readonly string[] // offstage editorial material, separate from the player's notebook (#327)
+  noteOps?: readonly NoteDeltaOp[] // what this node changed in the branch's notes, one op a key (context-engine/notes.ts)
+  dreamt?: true // a dream has read the branch up to here, whether or not it wrote a note (#332)
   reply: readonly Part[] // model output as parts; prose is `textOf(reply)` and non-authoritative
   rawProse?: string // narrator prose before polish, kept only when polish changed it
   sibling?: SiblingKind // which action made this sibling; absent on a player's own turn

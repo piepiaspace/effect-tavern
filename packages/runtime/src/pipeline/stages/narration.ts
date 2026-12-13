@@ -202,6 +202,7 @@ export const narrationFor = (
         pre,
         resources,
         resident,
+        notes: here.notes(),
         deliveries,
         looked,
         selectedCount: selected.length,

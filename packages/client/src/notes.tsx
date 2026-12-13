@@ -1,0 +1,272 @@
+// The branch's notes in the inspector: what is in force at a node, by the first name of their keys. A row opens on the
+// note in full, what it replaced, and the turns it was learned from; the player rewrites, adds and archives here, and
+// what they write stands over what is kept later on the same node.
+import type { NoteMeta } from "@effect-tavern/runtime/src/context-engine/notes.ts"
+import type { NodeId, StoryId } from "@effect-tavern/runtime/src/ids.ts"
+import { Accordion, AccordionHeader, AccordionItem, AccordionPanel, AccordionTrigger } from "@ui-sdk/solid/accordion"
+import { Button } from "@ui-sdk/solid/button"
+import { Collapsible, CollapsiblePanel, CollapsibleTrigger } from "@ui-sdk/solid/collapsible"
+import { createMemo, createSignal, For, Show } from "solid-js"
+import { AsyncView } from "./async-view.tsx"
+import { read } from "./bridge.ts"
+import { ask, dialogHandle, Modal } from "./controls.tsx"
+import { t } from "./i18n.ts"
+import { Archive, Caret, Edit } from "./icons.tsx"
+import { PTEXT } from "./inspect-part.tsx"
+import { isNoteKey, noteGroups } from "./note-groups.ts"
+import { open } from "./pages.ts"
+import { Marked } from "./request-view.tsx"
+import { dreaming, log, working } from "./store.ts"
+import { keepNotes, saveBeside } from "./story-wire.ts"
+import { notify } from "./toast.ts"
+import { fetchNote } from "./wire.ts"
+
+const CARET = "shrink-0 size-4 text-ink-3 transition-transform in-aria-expanded:rotate-180"
+
+/** Writes a note at `id`: `of` rewritten under its own key, or a new one. The page remounts this for another node. */
+const NoteEditor = (props: {
+  story: StoryId
+  id: NodeId
+  of?: { readonly key: string; readonly summary: string; readonly body: string }
+  name: string
+  class: string
+}) => {
+  const busy = read(working)
+  const editor = dialogHandle()
+  const [draft, setDraft] = createSignal<{ key: string; summary: string; body: string }>()
+  const [saving, setSaving] = createSignal(false)
+  const begin = () => {
+    setDraft({ key: props.of?.key ?? "", summary: props.of?.summary ?? "", body: props.of?.body ?? "" })
+    void editor.open()
+  }
+  const ready = () => {
+    const d = draft()
+    return !!d && isNoteKey(d.key) && !!d.summary.trim() && !!d.body.trim()
+  }
+  const save = async () => {
+    const d = draft()
+    if (!d || !ready() || saving()) return
+    const { story, id } = props
+    setSaving(true)
+    try {
+      await saveBeside(story, { kind: "setNote", node: id, ...d })
+      editor.close()
+    } catch {
+      notify.error(t("common.saveFailed"))
+    } finally {
+      setSaving(false)
+    }
+  }
+  const set = (patch: Partial<NonNullable<ReturnType<typeof draft>>>) => setDraft((d) => d && { ...d, ...patch })
+  return (
+    <>
+      <Button class={props.class} disabled={busy()} aria-label={props.name} onClick={begin}>
+        <Show when={props.of} fallback={t("notes.add")}>
+          <Edit aria-hidden="true" />
+          {t("common.edit")}
+        </Show>
+      </Button>
+      <Modal title={props.name} controller={editor} onClose={() => setDraft(undefined)}>
+        <Show when={draft()}>
+          {(form) => (
+            <>
+              <div class="drawer-body">
+                <Show when={!props.of}>
+                  <label class="grid gap-1 text-footnote text-ink-2">
+                    <span>{t("notes.key")}</span>
+                    <input
+                      class="field"
+                      aria-label={t("notes.key")}
+                      maxlength={120}
+                      value={form().key}
+                      disabled={saving()}
+                      onInput={(e) => set({ key: e.currentTarget.value })}
+                    />
+                  </label>
+                </Show>
+                <label class="grid gap-1 text-footnote text-ink-2">
+                  <span>{t("notes.summary")}</span>
+                  <input
+                    class="field"
+                    aria-label={t("notes.summary")}
+                    maxlength={200}
+                    value={form().summary}
+                    disabled={saving()}
+                    onInput={(e) => set({ summary: e.currentTarget.value })}
+                  />
+                </label>
+                <label class="grid gap-1 text-footnote text-ink-2">
+                  <span>{t("notes.body")}</span>
+                  <textarea
+                    class="field min-h-40 py-2"
+                    rows={8}
+                    aria-label={t("notes.body")}
+                    value={form().body}
+                    disabled={saving()}
+                    onInput={(e) => set({ body: e.currentTarget.value })}
+                  />
+                </label>
+              </div>
+              <div class="modal-foot">
+                <Button class="btn ghost" disabled={saving()} onClick={() => editor.close()}>
+                  {t("common.cancel")}
+                </Button>
+                <Button class="btn primary" disabled={!ready() || saving() || busy()} onClick={() => void save()}>
+                  {t("common.save")}
+                </Button>
+              </div>
+            </>
+          )}
+        </Show>
+      </Modal>
+    </>
+  )
+}
+
+/** The head's actions: keep the notes up to this node now, and write one by hand. */
+export const NoteActions = (props: { story: StoryId; id: NodeId; fresh: boolean }) => {
+  const keeping = read(dreaming)
+  const [asked, setAsked] = createSignal(false)
+  const keep = async () => {
+    const { story, id } = props
+    setAsked(true)
+    try {
+      await keepNotes(story, id)
+    } catch {
+      notify.error(t("notes.keepFailed"))
+    } finally {
+      setAsked(false)
+    }
+  }
+  const running = () => asked() || keeping() !== undefined
+  return (
+    <span class="ms-auto inline-flex gap-1">
+      <NoteEditor story={props.story} id={props.id} name={t("notes.add")} class="btn sm ghost" />
+      <Button class="btn sm" disabled={running() || !props.fresh} onClick={() => void keep()}>
+        {running() ? t("notes.keeping") : t("notes.keep")}
+      </Button>
+    </span>
+  )
+}
+
+const NoteBody = (props: { story: StoryId; id: NodeId; note: NoteMeta; q: string }) => {
+  const busy = read(working)
+  const all = read(log)
+  const text = createMemo(() => fetchNote(props.id, props.note.key))
+  /** A turn's place on its branch, as the head counts it. */
+  const place = (id: NodeId) => {
+    let n = 0
+    for (let at = all().nodes.get(id); at; at = at.parent === null ? undefined : all().nodes.get(at.parent)) n++
+    return n
+  }
+  const archive = () => {
+    const { story, id } = props
+    const { key } = props.note
+    ask(
+      t("notes.confirmArchive", { key }),
+      () => {
+        saveBeside(story, { kind: "forgetNote", node: id, key }).catch(() => notify.error(t("common.saveFailed")))
+      },
+      "notes.archive",
+    )
+  }
+  return (
+    <div class="grid gap-3 pb-3 px-2">
+      <p class={PTEXT}>
+        <Marked text={text().body} q={props.q} />
+      </p>
+      <Show when={text().before}>
+        {(before) => (
+          <Collapsible>
+            <CollapsibleTrigger class="btn xs ghost" aria-label={t("notes.beforeOf", { key: props.note.key })}>
+              {t("notes.before")}
+              <Caret class={CARET} aria-hidden="true" />
+            </CollapsibleTrigger>
+            <CollapsiblePanel>
+              <p class="m-0 pt-2 text-body leading-prose whitespace-pre-wrap text-ink-3">{before()}</p>
+            </CollapsiblePanel>
+          </Collapsible>
+        )}
+      </Show>
+      <div class="flex flex-wrap items-center gap-1">
+        <For each={props.note.turnRefs} keyed={(id) => id}>
+          {(id) => (
+            <button
+              type="button"
+              class="btn xs"
+              aria-label={t("notes.fromTurn", { key: props.note.key, n: place(id()) })}
+              onClick={() => open({ inspect: id() })}
+            >
+              {t("common.turnN", { n: place(id()) })}
+            </button>
+          )}
+        </For>
+        <span class="ms-auto inline-flex gap-1">
+          <NoteEditor
+            story={props.story}
+            id={props.id}
+            of={{ key: props.note.key, summary: props.note.summary, body: text().body }}
+            name={t("notes.editNamed", { key: props.note.key })}
+            class="btn xs ghost"
+          />
+          <Button
+            class="btn xs ghost"
+            disabled={busy()}
+            aria-label={t("notes.archiveNamed", { key: props.note.key })}
+            onClick={archive}
+          >
+            <Archive aria-hidden="true" />
+            {t("notes.archive")}
+          </Button>
+        </span>
+      </div>
+    </div>
+  )
+}
+
+export const NoteList = (props: { story: StoryId; id: NodeId; notes: readonly NoteMeta[]; q: string }) => {
+  const groups = createMemo(() => noteGroups(props.notes))
+  const [opened, setOpened] = createSignal<string[]>([])
+  return (
+    <Show when={props.notes.length} fallback={<p class="dim">{t("readings.none")}</p>}>
+      <Accordion multiple class="grid gap-4" value={opened()} onValueChange={setOpened}>
+        <For each={groups()} keyed={(g) => g.name}>
+          {(group) => (
+            <section class="grid gap-1">
+              <Show when={group().name}>
+                {(name) => <h3 class="m-0 px-2 text-footnote font-semibold text-ink-2">{name()}</h3>}
+              </Show>
+              <For each={group().notes} keyed={(n) => n.note.key}>
+                {(row) => (
+                  <AccordionItem value={row().note.key}>
+                    <AccordionHeader class="m-0">
+                      <AccordionTrigger
+                        class="w-full min-h-10 flex items-center gap-3 px-2 rounded-base text-start"
+                        aria-label={row().note.key}
+                      >
+                        <span class="shrink-0 max-w-[40%] truncate text-body font-semibold text-ink">
+                          <Marked text={row().label} q={props.q} />
+                        </span>
+                        <span class="flex-1 min-w-0 truncate text-footnote font-normal text-ink-3">
+                          <Marked text={row().note.summary} q={props.q} />
+                        </span>
+                        <Caret class={CARET} aria-hidden="true" />
+                      </AccordionTrigger>
+                    </AccordionHeader>
+                    <AccordionPanel>
+                      <Show when={opened().includes(row().note.key)}>
+                        <AsyncView>
+                          <NoteBody story={props.story} id={props.id} note={row().note} q={props.q} />
+                        </AsyncView>
+                      </Show>
+                    </AccordionPanel>
+                  </AccordionItem>
+                )}
+              </For>
+            </section>
+          )}
+        </For>
+      </Accordion>
+    </Show>
+  )
+}

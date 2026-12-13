@@ -8,7 +8,7 @@ import type { callsFor, Decided } from "../pipeline/calls.ts"
 import type { Emit } from "../pipeline/events.ts"
 import type { TurnSignal } from "../pipeline/signal.ts"
 import type { RunCodeModeEffect } from "../sandbox/index.ts"
-import type { StoryEvidencePort } from "./evidence.ts"
+import type { StoryContextPort } from "./evidence.ts"
 import { createOffstageHost, createRunCodeTool, isRunCodeCommit, type OffstageHostOptions } from "./host.ts"
 import { decideUsageValue, emptyDecideUsage, isRecord } from "./shared.ts"
 
@@ -49,7 +49,7 @@ const mislabeledCommit = (r: StageOutcome, keys: readonly string[] | undefined):
 
 export const sandboxSessionFor = (deps: {
   readonly calls: ReturnType<typeof callsFor>
-  readonly evidence: StoryEvidencePort
+  readonly evidence: StoryContextPort
   readonly runCodeModeEffect: RunCodeModeEffect
 }) => {
   const { calls, evidence, runCodeModeEffect } = deps

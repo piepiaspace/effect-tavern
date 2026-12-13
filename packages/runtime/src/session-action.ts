@@ -54,6 +54,15 @@ export const Action = Schema.Union([
     node: NodeId,
     notebook: StageNotebook,
   }),
+  // a note of the branch written whole, on the node the player is at (context-engine/notes.ts)
+  Schema.Struct({
+    kind: Schema.Literal("setNote"),
+    node: NodeId,
+    key: Schema.String,
+    summary: Schema.String,
+    body: Schema.String,
+  }),
+  Schema.Struct({ kind: Schema.Literal("forgetNote"), node: NodeId, key: Schema.String }),
 ])
 export type Action = typeof Action.Type
 const decode = Schema.decodeUnknownSync(Action)

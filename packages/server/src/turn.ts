@@ -14,6 +14,7 @@ import { InvalidRequest } from "./errors.ts"
 // (snapshot, then the `error`); a new action clears it. The action's stream passes through `observe` (the server's
 // logbook, a reader only: the session's store files the calls with their nodes), whoever listens. The broadcast is
 // one Queue per subscriber, private to the run.
+import type { Activity } from "@effect-tavern/runtime/src/library.ts"
 import type { Draft } from "@effect-tavern/runtime/src/projection.ts"
 export type { Draft } from "@effect-tavern/runtime/src/projection.ts"
 import { textOf } from "@effect-tavern/runtime/src/journal.ts"
@@ -85,14 +86,20 @@ interface Run {
 import { Busy } from "./errors.ts"
 export { Busy } from "./errors.ts"
 
-export type ObservedAction = Action | { readonly kind: "sleepDirect"; readonly node: NodeId }
+/** Work on a landed node that goes on with no turn in flight. */
+interface Background {
+  readonly node: NodeId
+  fiber?: Fiber.Fiber<void, unknown>
+}
+
+export type ObservedAction = Action | { readonly kind: "sleepDirect" | "dream"; readonly node: NodeId }
 export const makeTurn = (
   s: Session,
   observe: (action: ObservedAction, events: Events) => Events,
   settled: () => void = () => {}, // the story may be idle now: its run ended, or its unheard failure was heard
 ) => {
   let run: Run | undefined
-  let preparing: { readonly node: NodeId; fiber?: Fiber.Fiber<void, unknown> } | undefined
+  let preparing: Background | undefined
   const cancelPreparation = () => {
     const job = preparing
     preparing = undefined
@@ -100,7 +107,7 @@ export const makeTurn = (
     return job !== undefined
   }
   const prepare = (node: NodeId) => {
-    const job: NonNullable<typeof preparing> = { node }
+    const job: Background = { node }
     const events = s.prepareNotebook(node, () => preparing === job)
     if (!events) return
     preparing = job
@@ -117,6 +124,35 @@ export const makeTurn = (
       ),
     )
   }
+  // The branch's notes, kept in the background one dream at a time. It stands on its node alone: a later turn or a Stop
+  // leaves it running, and it ends early only when that node is dropped or the story closes. A dream due while one runs
+  // is passed over; the turns it would have read stay fresh for the next.
+  let dreaming: Background | undefined
+  const dream = (node: NodeId, asked = false) => {
+    if (dreaming) return
+    const events = s.prepareDream(node, asked)
+    if (!events) return
+    const job: Background = { node }
+    dreaming = job
+    job.fiber = Effect.runFork(
+      Stream.runDrain(observe({ kind: "dream", node }, events)).pipe(
+        Effect.ignoreCause,
+        Effect.ensuring(
+          Effect.sync(() => {
+            if (dreaming !== job) return
+            dreaming = undefined
+            settled()
+          }),
+        ),
+      ),
+    )
+  }
+  const cancelDream = () => {
+    const job = dreaming
+    dreaming = undefined
+    if (job?.fiber) Effect.runFork(Fiber.interrupt(job.fiber))
+    return job !== undefined
+  }
   let failed: { phase: Phase; draft: Draft | null; at: number; cause: Cause.Cause<unknown> } | undefined
   const subscribe = (r: Run): Stream.Stream<Out> => {
     const q = Effect.runSync(Queue.unbounded<Out, Cause.Done>())
@@ -129,7 +165,10 @@ export const makeTurn = (
     if (mine) run = undefined
     for (const q of r.subs) Queue.endUnsafe(q)
     if (mine) {
-      if (prepareAt !== undefined) prepare(prepareAt)
+      if (prepareAt !== undefined) {
+        prepare(prepareAt)
+        dream(prepareAt)
+      }
       settled()
     }
   }
@@ -173,6 +212,17 @@ export const makeTurn = (
     },
     get preparing(): NodeId | undefined {
       return preparing?.node
+    },
+    get activity(): Activity {
+      return {
+        busy: run?.phase ?? null,
+        ...(preparing && { preparing: preparing.node }),
+        ...(dreaming && { dreaming: dreaming.node }),
+      }
+    },
+    /** Work or an unheard failure only this object holds: the session stays open. */
+    get pinned(): boolean {
+      return !!run || !!preparing || !!dreaming || !!failed
     },
     /** Decodes and submits an action; a busy turn accepts only a skip of one of its stages. */
     start: (raw: unknown): Stream.Stream<Out> => {
@@ -230,8 +280,16 @@ export const makeTurn = (
       if (run) throw new Busy()
       if (!s.log.nodes.has(node)) throw new InvalidRequest({ message: `no node ${node}` })
       const change = s.drop(node)
-      if (cancelPreparation()) settled()
+      const prepared = cancelPreparation()
+      const dreamt = !!dreaming && !s.log.nodes.has(dreaming.node) && cancelDream()
+      if (prepared || dreamt) settled()
       return change
+    },
+    /** The player's own "keep the notes up to here", now and whatever little there is. */
+    dream: (node: NodeId): void => {
+      if (dreaming) throw new Busy()
+      if (!s.log.nodes.has(node)) throw new InvalidRequest({ message: `no node ${node}` })
+      dream(node, true)
     },
     /** "withdrawn" before the first character with nothing of the run landed (nothing is saved, the story is free at
      *  once), "halted" after it (the run ends at once on the same streams: narrate's prose so far lands as a `stopped`
@@ -256,6 +314,7 @@ export const makeTurn = (
     /** Interrupts any turn in flight at once without saving a node, when the story or its card is being removed. */
     abort: () => {
       cancelPreparation()
+      cancelDream()
       failed = undefined
       const r = run
       if (!r) return

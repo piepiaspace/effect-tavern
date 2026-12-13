@@ -1,5 +1,6 @@
 // Read-only branch-isolated episodic evidence port (Plane 0) for off-stage Context Engine.
 import type { NodeId } from "../ids.ts"
+import type { ObjectId } from "../storage.ts"
 
 /** Hard single-response payload ceiling (32 KiB UTF-8) for evidence queries. */
 export const MAX_EVIDENCE_BYTES = 32 * 1024
@@ -64,6 +65,13 @@ export interface HistoryWindowResult {
 export interface StoryEvidencePort {
   readonly searchHistory: (req: HistorySearchRequest) => HistorySearchResult
   readonly readHistoryWindow: (req: HistoryWindowRequest) => HistoryWindowResult
+}
+
+/** What a story keeps outside its turns: the evidence, and the bodies its notes name (notes.ts). Bodies are written with
+ *  the node that names them, in the store's one write (session.ts `Filed`), so no note ever points at a missing one. */
+export interface StoryContextPort extends StoryEvidencePort {
+  /** The bodies of this story's notes by hash; one no live node names is absent. */
+  readonly readNoteBodies: (hashes: readonly ObjectId[]) => ReadonlyMap<ObjectId, string>
 }
 
 const encoder = new TextEncoder()
@@ -137,6 +145,10 @@ export const searchTerms = (query: string): string[] => {
   }
   return [...terms]
 }
+
+/** Whether folded text holds every one of `terms`. */
+export const matchesTerms = (folded: string, terms: readonly string[]): boolean =>
+  terms.every((t) => folded.includes(t))
 
 /** Where a node answers `terms`: each term must be in one of its fields. The snippet comes from the first field that
  *  holds them all, else the first that holds any, around that field's first term in query order. */

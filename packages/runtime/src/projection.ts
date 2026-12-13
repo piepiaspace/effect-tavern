@@ -1,5 +1,6 @@
 import { JsonPatch, type Schema } from "effect"
 import type { DeliverySnapshot, Source } from "./context.ts"
+import type { NoteMeta } from "./context-engine/notes.ts"
 import type { Node } from "./derived.ts"
 import { isResourceId, type NodeId, type ResourceId, type StoryId } from "./ids.ts"
 import type { Input, Turn } from "./journal.ts"
@@ -53,8 +54,17 @@ export interface TurnDetail {
   events: readonly string[]
   direction?: string
   notebook?: Turn["notebook"]
+  freshTurns: number // turns on this branch since its notes were last kept
+  notes: readonly NoteMeta[] // in force here, the last written first; a body is read on its own (`NoteText`)
   theaters: Readonly<Record<string, unknown>>
   rawProse?: string
+}
+
+/** One note's body, and the one it replaced while that is still kept. */
+export interface NoteText {
+  key: string
+  body: string
+  before?: string
 }
 
 export interface ActiveContextView {
@@ -126,6 +136,8 @@ export const turnDetail = (
   before: Schema.Json,
   compiled: CompiledState,
   notebook: Turn["notebook"] = n.turn.notebook,
+  notes: ReadonlyMap<string, NoteMeta> = new Map(),
+  freshTurns = 0,
 ): TurnDetail => {
   const beforeState = compiled.visibleState(before)
   const afterState = compiled.visibleState(n.state)
@@ -138,6 +150,8 @@ export const turnDetail = (
     events: n.events,
     ...(n.turn.direction && { direction: n.turn.direction }),
     ...(notebook && { notebook }),
+    notes: [...notes.values()].reverse(),
+    freshTurns,
     theaters: n.turn.theaters,
     ...(n.turn.rawProse !== undefined && { rawProse: n.turn.rawProse }),
   }

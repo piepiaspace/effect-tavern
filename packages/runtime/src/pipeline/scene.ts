@@ -16,6 +16,7 @@ import { recordAsk } from "../request.ts"
 import { Rejected } from "../rejected.ts"
 import type { Asked, Change, TheaterMode, Turn, TurnError } from "../session.ts"
 import { PostStageId, setStage, type StageKey, type StageRecord } from "../stage-state.ts"
+import type { ObjectId } from "../storage.ts"
 import { applyPatch, mergeDraft, recordOutputSchema } from "../state.ts"
 import { compileTheaterSchema, isAutoTheater, theaterAsk, type Theater } from "../theater.ts"
 import { failedCall, type callsFor } from "./calls.ts"
@@ -129,6 +130,7 @@ export const sceneFor = (
           emit,
           signal,
           path,
+          notes: derived.at(path).notes(),
           anchorNodeId,
           seed: scene.seed ?? 0,
           context,
@@ -238,7 +240,9 @@ export const sceneFor = (
 
   const amend = (
     nodeId: NodeId,
-    reduce: (t: Turn) => { readonly node: Turn; readonly fold: boolean } | undefined,
+    reduce: (
+      t: Turn,
+    ) => { readonly node: Turn; readonly fold: boolean; readonly bodies?: ReadonlyMap<ObjectId, string> } | undefined,
     emit?: Emit,
   ): Change | undefined => {
     const r = reduce(turnOf(nodeId))
@@ -255,7 +259,7 @@ export const sceneFor = (
       }
     }
     const next = Log.replaceMany(held.log, updated)
-    const c = change(emit ? commit(emit, next) : held.commit(next))
+    const c = change(commit(emit, next, r.bodies))
     return invalidated.length ? { ...c, invalidated } : c
   }
 

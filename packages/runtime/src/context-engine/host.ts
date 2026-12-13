@@ -1,4 +1,4 @@
-// Main-thread async `host.{lore, history, decide}` bridge + sync `Start.snapshot` assembly and `run_code` StageTool.
+// Main-thread async `host.{lore, history, notes, decide}` bridge + sync `Start.snapshot` assembly and `run_code` StageTool.
 import { type BoundDecision, type Question, type StageTool, type Usage, stageTool } from "@effect-tavern/provider"
 import { Effect, Schema, Semaphore } from "effect"
 import type { contextLookup } from "../context.ts"
@@ -13,7 +13,9 @@ import {
   type SandboxSnapshot,
 } from "../sandbox/index.ts"
 import type { Json } from "../sandbox/policy.ts"
-import { packRecentTurns, type StoryEvidencePort } from "./evidence.ts"
+import { packRecentTurns, type StoryContextPort } from "./evidence.ts"
+import { notesHost } from "./notes-host.ts"
+import type { Notes } from "./notes.ts"
 import { isRecord, type DecideUsageAccumulator } from "./shared.ts"
 
 const MAX_DECIDE_CONCURRENCY = 4
@@ -86,7 +88,9 @@ export interface OffstageHostOptions {
   readonly anchorNodeId: NodeId | null
   /** Branch path from root to anchorNodeId (inclusive). */
   readonly anchorPath: readonly Turn[]
-  readonly evidence: StoryEvidencePort
+  readonly evidence: StoryContextPort
+  /** The notes in force at the anchor. */
+  readonly notes: Notes
   readonly state: Schema.Json
   readonly derived: Readonly<Record<string, unknown>>
   readonly notebook?: StageNotebook
@@ -100,9 +104,9 @@ export interface OffstageHost {
   readonly snapshot: SandboxSnapshot
 }
 
-/** Assemble sync `Start.snapshot` (`host.state.*`) and main-thread async RPC bridges (`host.{lore, history, decide}`). */
+/** Assemble sync `Start.snapshot` (`host.state.*`) and main-thread async RPC bridges (`host.{lore, history, notes, decide}`). */
 export const createOffstageHost = (opts: OffstageHostOptions): OffstageHost => {
-  const { anchorNodeId, anchorPath, evidence, state, derived, notebook, lookup, decision, decideUsage } = opts
+  const { anchorNodeId, anchorPath, evidence, notes, state, derived, notebook, lookup, decision, decideUsage } = opts
   const semaphore = Semaphore.makeUnsafe(MAX_DECIDE_CONCURRENCY)
 
   const recentTurns = (rawCount?: unknown) => {
@@ -176,6 +180,8 @@ export const createOffstageHost = (opts: OffstageHostOptions): OffstageHost => {
         }),
       )
     },
+
+    ...notesHost(notes, evidence),
 
     decide: {
       quota: "decision",

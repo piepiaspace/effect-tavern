@@ -4,7 +4,9 @@ import {
   readFault,
   type OnExchange,
   object,
+  parseJsonText,
   runStageTools,
+  text,
   ModelError,
   modelError,
   type Message,
@@ -94,8 +96,38 @@ export const failedCall = (
   } satisfies Event
 }
 
-/** What a record call reports of what it asked. */
-type AskMeta = Pick<Extract<Event, { kind: "call" }>, "product" | "asks" | "mode">
+/** `object` asked in words alone: no response format and no tool, so the request is the model's prose request with more
+ *  said at its end, and an upstream that caches by prefix reads the one it already has. */
+const spokenObject = <S extends Schema.Top & Schema.Constraint & Schema.ConstraintDecoder<unknown>>(
+  M: Model,
+  schema: S,
+  msgs: readonly Message[],
+  o: Parameters<typeof text>[2],
+) =>
+  text(M, msgs, o).pipe(
+    Effect.flatMap((r) =>
+      Effect.tryPromise({
+        try: async () => ({
+          value: await Schema.decodeUnknownPromise(schema)(parseJsonText(r.text)),
+          usage: r.usage,
+        }),
+        catch: (cause) => {
+          const message = `the reply is not the JSON asked for (finishReason: ${r.finishReason})`
+          const model = nameOf(M.model)
+          return new ModelError({
+            message,
+            cause,
+            fault: { code: "upstream", status: 200, ...(model && { model }), message },
+            usage: r.usage,
+            ...(r.text && { partial: r.text }),
+          })
+        },
+      }),
+    ),
+  )
+
+/** What a call reports of what it asked. */
+type AskMeta = Pick<Extract<Event, { kind: "call" }>, "product" | "asks" | "mode" | "task">
 /** What a narrate call under tool delivery reports beside its messages: the tool as sent, and the wrap when it wrapped. */
 export type DeliveryMeta = Partial<Pick<Extract<Event, { kind: "call" }>, "deliver" | "tool" | "wrap" | "cache">>
 export interface ModelServices {
@@ -128,10 +160,11 @@ export const callsFor = (
       },
     })
   /** A stage's model, which sends no request once the run is stopped: a stage cut by a Stop can be on its way to
-   *  its call (a record starting beside a theater) when the Stop lands, and the call never leaves. */
-  const resolveModel = (phase: Phase, emit: Emit, about?: AskMeta) =>
-    configured(() => modelFor(phase, emit.observe(phase))).pipe(
-      Effect.tapError((e) => emit({ ...failedCall(phase, [], undefined, Date.now(), e), ...about })),
+   *  its call (a record starting beside a theater) when the Stop lands, and the call never leaves. `as`: the phase whose
+   *  call it makes, when that is another's. */
+  const resolveModel = (phase: Phase, emit: Emit, about?: AskMeta, as: Phase = phase) =>
+    configured(() => modelFor(phase, emit.observe(as))).pipe(
+      Effect.tapError((e) => emit({ ...failedCall(as, [], undefined, Date.now(), e), ...about })),
       Effect.map((M) => unlessStopped(M, emit.stopped)),
     )
   // Binding a Decision connection is local. Only decide() sends a request.
@@ -170,23 +203,34 @@ export const callsFor = (
     phase: Phase,
     schema: S,
     messages: (model: Model) => Message[],
-    about?: AskMeta & { readonly resolved?: Model; readonly validate?: (value: S["Type"]) => void },
+    about?: AskMeta & {
+      readonly resolved?: Model
+      readonly validate?: (value: S["Type"]) => void
+      readonly cache?: "off"
+      /** Asked in words, with no response format (`spokenObject`). */
+      readonly spoken?: boolean
+    },
   ) =>
     Effect.gen(function* () {
       yield* emit({ kind: "stage", phase })
       const t0 = Date.now()
-      const { resolved, validate, ...askAbout } = about ?? {}
+      const { resolved, validate, cache, spoken, ...askAbout } = about ?? {}
       const M = resolved ?? (yield* resolveModel(phase, emit, askAbout))
       const msgs = messages(M)
       // effort and the output ceiling are the bound model entry's own: the harness names neither (an unset one sends
       // nothing), since a thinking model's reasoning counts against any ceiling the harness would pick
       const model = nameOf(M.model)
-      const cacheOff = M.cache === "off" ? ({ cache: "off" as const } as const) : undefined
-      const r = yield* object(M, schema, msgs, {
+      const cacheOff = cache === "off" || M.cache === "off" ? ({ cache: "off" as const } as const) : undefined
+      const options = {
         name: phase,
         effort: M.effort,
         maxOutputTokens: M.maxOutputTokens,
-      }).pipe(
+        ...cacheOff,
+      }
+      const asked: Effect.Effect<{ readonly value: S["Type"]; readonly usage: Usage }, ModelError> = spoken
+        ? spokenObject(M, schema, msgs, options)
+        : object(M, schema, msgs, options)
+      const r = yield* asked.pipe(
         Effect.tap((result) => Effect.try({ try: () => validate?.(result.value), catch: modelError })),
         Effect.tapError((e) => emit({ ...failedCall(phase, msgs, model, t0, e, cacheOff), ...askAbout })),
         // cut by a Stop or a skip: the call is still the node's, said cancelled

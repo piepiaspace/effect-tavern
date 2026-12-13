@@ -11,6 +11,8 @@ import type { TurnSignal } from "../pipeline/signal.ts"
 import { directAsk, recordAsk } from "../request.ts"
 import type { TurnError } from "../session.ts"
 import { utf8Bytes } from "./evidence.ts"
+import { noteDirectory } from "./notes-host.ts"
+import type { Notes } from "./notes.ts"
 import { sandboxSessionFor } from "./sandbox-session.ts"
 import {
   isRecord,
@@ -33,6 +35,8 @@ export interface PrepareSleepInput {
   readonly pre: Parameters<ReturnType<typeof callsFor>["ask"]>[0]
   readonly resources: readonly Resource[]
   readonly resident: readonly DeliverySnapshot[]
+  /** The notes in force on `path`. */
+  readonly notes: Notes
   readonly inherited?: StageNotebook
   readonly direct: boolean
   readonly review: boolean
@@ -42,6 +46,7 @@ export interface RunRecordCodeModeInput<T> {
   readonly emit: Emit
   readonly signal: TurnSignal
   readonly path: readonly Turn[]
+  readonly notes: Notes
   readonly anchorNodeId: NodeId | null
   readonly seed: number
   readonly context: Parameters<ReturnType<typeof callsFor>["ask"]>[0]
@@ -64,7 +69,7 @@ export const makePostTurn = (deps: ContextEngineDeps) => {
 
   const prepareSleep = (args: PrepareSleepInput): Effect.Effect<typeof EditorialNotesOutput.Type, TurnError> =>
     Effect.gen(function* () {
-      const { emit, signal, path, node, pre, resources, resident, inherited, direct, review } = args
+      const { emit, signal, path, node, pre, resources, resident, notes, inherited, direct, review } = args
       const history = recentScenes(epoch(path))
       if (!direct) {
         return yield* calls.obj(
@@ -107,6 +112,7 @@ export const makePostTurn = (deps: ContextEngineDeps) => {
               derived: pre.derived as Readonly<Record<string, unknown>> | undefined,
               notebook: inherited,
               recalled: node.deliveries.map((d) => d.text),
+              notes: noteDirectory(notes),
             }),
           ),
           model,
@@ -118,6 +124,7 @@ export const makePostTurn = (deps: ContextEngineDeps) => {
             state: visibleState,
             derived: (pre.derived as Readonly<Record<string, unknown>> | undefined) ?? {},
             notebook: inherited,
+            notes,
             lookup,
           },
           commitKeys: Object.keys((review ? EditorialNotesOutput : StageNotebook).fields),
@@ -149,6 +156,7 @@ export const makePostTurn = (deps: ContextEngineDeps) => {
             derived: pre.derived as Readonly<Record<string, unknown>> | undefined,
             notebook: inherited,
             recalled: node.deliveries.map((d) => d.text),
+            notes: noteDirectory(notes),
           }),
         ),
         { resolved: model },
@@ -162,6 +170,7 @@ export const makePostTurn = (deps: ContextEngineDeps) => {
         emit,
         signal,
         path,
+        notes,
         anchorNodeId,
         seed,
         context,
@@ -197,6 +206,7 @@ export const makePostTurn = (deps: ContextEngineDeps) => {
         host: {
           anchorNodeId,
           anchorPath: path,
+          notes,
           state: baseState,
           derived: (context.derived as Readonly<Record<string, unknown>> | undefined) ?? {},
         },

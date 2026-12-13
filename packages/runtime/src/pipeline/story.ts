@@ -1,9 +1,12 @@
 import { NodeId } from "../ids.ts"
+import type { ObjectId } from "../storage.ts"
 import * as Log from "../log.ts"
 import { makeBlockedBackoff } from "./backoff.ts"
 import type { Emit } from "./events.ts"
 import type { Turn, Call, Store, Filed } from "../session.ts"
 
+/** A story's log and what its runs remember beside it: the blocked passes (`backoff`), and the nodes a dream was started
+ *  at (`tried`), so one that fails is not started again every turn. */
 export const storyLog = (store: Store | undefined) => {
   const held = Log.hold<Turn, Filed>(store)
   for (const t of held.log.nodes.values()) {
@@ -19,12 +22,13 @@ export const storyLog = (store: Store | undefined) => {
   const chain = (id: NodeId | null) => Log.chain(held.log, id)
   const turnOf = (id: NodeId) => Log.get(held.log, id)
   /** An action's node change, with every call the action reported since its last filing filed under that node in the
-   *  same store write. A commit that is not the running action's (a skip, a field set, a checkout, a drop) goes to
+   *  same store write, and the note bodies the change names. A commit that is not the running action's (a skip, a field set, a checkout, a drop) goes to
    *  `held.commit` itself and takes no action's calls. */
-  const commit = (emit: Emit, written: Log.Written<Turn>) => {
+  const commit = (emit: Emit | undefined, written: Log.Written<Turn>, bodies?: ReadonlyMap<ObjectId, string>) => {
     const node = written[1].node ?? written[1].nodes?.[0]
-    const calls = node ? emit.take() : []
-    return held.commit(written, node && calls.length ? { node: node.id, calls } : undefined)
+    const calls = node && emit ? emit.take() : []
+    const filed = node && (calls.length || bodies?.size)
+    return held.commit(written, filed ? { node: node.id, calls, ...(bodies?.size && { bodies }) } : undefined)
   }
   /** Calls no node change took, filed under `at` with a node-less change (head where it is): nothing on the stream. A
    *  node no longer in the log files nothing; the store files nothing under a node its rows no longer hold (a late
@@ -40,6 +44,6 @@ export const storyLog = (store: Store | undefined) => {
     (named?: NodeId) =>
     (calls: readonly Call[], last: NodeId | undefined): void =>
       file(last ?? named, calls)
-  return { held, chain, turnOf, commit, file, rest, backoff: makeBlockedBackoff() }
+  return { held, chain, turnOf, commit, file, rest, backoff: makeBlockedBackoff(), tried: new Set<NodeId>() }
 }
 export type StoryLog = ReturnType<typeof storyLog>

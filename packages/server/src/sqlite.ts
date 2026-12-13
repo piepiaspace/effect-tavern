@@ -11,7 +11,7 @@ import {
   StoryId,
 } from "@effect-tavern/runtime/src/ids.ts"
 import { THEME_TABLES_SQL, themesStore } from "./sqlite-themes.ts"
-import { createSqliteEvidencePort, migrateStripMemoryResources } from "./sqlite-context.ts"
+import { createSqliteContextPort, migrateStripMemoryResources } from "./sqlite-context.ts"
 import { InvalidRequest } from "./errors.ts"
 // The install's library: one SQLite file through `bun:sqlite`, used as a document store: a row is an id and a JSON column, trace rows share long text through blob references.
 // Asset tables mirror the types: `pack`, `pack_default`, `local`, `persona`, `persona_default`, `hat`, `secret`, `provider`, `routing`, `names`, `card`, `depot`, `decision`.
@@ -76,6 +76,7 @@ export type { StoryHead, ViewRows } from "./sqlite-view.ts"
 export { traced } from "./sqlite-calls.ts"
 import { editPacks, writeLocal, localValue, patchStory, useCardPack, newStory, packSteps } from "./sqlite-pack-edits.ts"
 import { batch, run, rows, type Step } from "./sqlite-batch.ts"
+import { NOTE_REF_SQL, noteSteps, releasedHashes } from "./sqlite-notes.ts"
 import { migrateNodeSearch, searchStories, upsertNodeTextStep } from "./sqlite-search.ts"
 import { isTurnInput } from "@effect-tavern/runtime/src/journal.ts"
 import type { Hat } from "@effect-tavern/runtime/src/fragment.ts"
@@ -423,6 +424,7 @@ const steps: readonly (string | ((db: Database) => void))[] = [
   migrateStateTreeRemnants,
   // provider.cacheTtl ("5m" | "1h") -> provider.cache ("5m" | "1h" | "off") (#334)
   "update provider set json = json_remove(json_set(json, '$.cache', json_extract(json, '$.cacheTtl')), '$.cacheTtl') where json_type(json, '$.cacheTtl') is not null",
+  NOTE_REF_SQL,
 ]
 const latest = baseline + steps.length
 const upgrade = (db: Database, version: number) => {
@@ -985,14 +987,15 @@ export const openSqlite = (file: string, onClose?: () => void) => {
       search: (card: string | undefined, query: string): Hit[] => searchStories(db, card, query),
     },
     calls: (story: StoryId) => storyCalls(db, story),
-    evidence: (story: StoryId) => createSqliteEvidencePort(db, story),
+    evidence: (story: StoryId) => createSqliteContextPort(db, story),
     /** What a card's view stands on, in one batch (sqlite-view.ts): at a top-level read boundary, never inside a
      *  transaction. */
     viewRows: (ask: Parameters<typeof viewRows>[1]): ViewRows => viewRows(db, ask),
     /** log.ts's Store over one story: read the tree whole, write each Change as rows in one transaction, with the calls
      *  it files (session.ts `Filed`) in the same batch, after the node's row (sqlite-calls.ts `file`). The trace never
      *  costs the node: when the calls cannot be prepared or the batch that carries them fails, the change is written
-     *  alone and `lost` hears why; a failure of the change itself is still thrown. */
+     *  alone and `lost` hears why; a failure of the change itself is still thrown. A note's body is part of the change:
+     *  it lands in the same batch as the node that names it, and leaves with the last node that does. */
     store: <T extends Noded>(story: StoryId, lost?: (cause: unknown) => void): Store<T, Filed> => ({
       read: (): Snapshot<T> => {
         const s = q("select head, next from story where id = ?").get(story) as Row | null
@@ -1008,7 +1011,8 @@ export const openSqlite = (file: string, onClose?: () => void) => {
       },
       write: (c: Change<T>, log: Log<T>, filed?: Filed) => {
         const steps = (c.dropped ?? []).map((id) => run("delete from node where story=? and id=?", story, id))
-        for (const node of c.nodes?.length ? (c.node ? [c.node, ...c.nodes] : c.nodes) : c.node ? [c.node] : [])
+        const landed = c.nodes?.length ? (c.node ? [c.node, ...c.nodes] : c.nodes) : c.node ? [c.node] : []
+        for (const node of landed)
           // REPLACE deletes the row and cascades to the trace that an amendment must keep.
           steps.push(
             run(
@@ -1021,6 +1025,7 @@ export const openSqlite = (file: string, onClose?: () => void) => {
             ),
             upsertNodeTextStep(story, node.id, node),
           )
+        steps.push(...noteSteps(story, landed, filed?.bodies))
         const { turns, lastInput } = storySummary(log)
         steps.push(
           run(
@@ -1033,13 +1038,7 @@ export const openSqlite = (file: string, onClose?: () => void) => {
             story,
           ),
         )
-        const droppedHashes = c.dropped?.length
-          ? (
-              q(
-                "select distinct r.hash from call c join call_ref r on r.seq=c.seq where c.story=? and c.node in (select value from json_each(?))",
-              ).all(story, JSON.stringify(c.dropped)) as { hash: string }[]
-            ).map((r) => r.hash)
-          : []
+        const droppedHashes = releasedHashes(db, story, c.dropped ?? [], landed)
         const gc = gcHashesSteps(droppedHashes)
         let trace: Step[] = []
         if (filed?.calls.length)

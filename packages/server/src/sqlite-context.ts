@@ -1,4 +1,4 @@
-// SQLite StoryEvidencePort adapter reusing `node_text` + `node_fts` (single-query pushdown, /__db compatible).
+// SQLite StoryContextPort adapter reusing `node_text` + `node_fts` (single-query pushdown, /__db compatible).
 import {
   clampLimit,
   clampMaxBytes,
@@ -10,10 +10,11 @@ import {
   searchTerms,
   type HistorySearchHit,
   type HistoryWindowTurn,
-  type StoryEvidencePort,
+  type StoryContextPort,
 } from "@effect-tavern/runtime/src/context-engine/evidence.ts"
 import { NodeId, StoryId } from "@effect-tavern/runtime/src/ids.ts"
 import type { Database } from "bun:sqlite"
+import { readNoteBodies } from "./sqlite-notes.ts"
 import { ftsRecallPhrase } from "./sqlite-search.ts"
 
 /** `ordered`: the anchor (?2) and its ancestors in story ?1 with their text and turn number; `step` counts back from
@@ -137,7 +138,9 @@ type WindowRow = {
   prose: string
 }
 
-export const createSqliteEvidencePort = (db: Database, storyId: StoryId): StoryEvidencePort => ({
+export const createSqliteContextPort = (db: Database, storyId: StoryId): StoryContextPort => ({
+  readNoteBodies: (hashes) => readNoteBodies(db, storyId, hashes),
+
   searchHistory: ({ anchorNodeId, query, limit, cursor, maxBytes }) => {
     if (anchorNodeId === null) return { anchorNodeId: null, hits: [], truncated: false }
     const offset = decodeEvidenceCursor(cursor, anchorNodeId)

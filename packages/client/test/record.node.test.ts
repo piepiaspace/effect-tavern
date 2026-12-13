@@ -70,6 +70,8 @@ test("a composer list is offered above the input box, whatever its id; a 小剧�
   assert.equal(meter({ min: 0, max: 100, view: "scale" }).scale, true)
   const detail: TurnDetail = {
     id: NodeId.make(1),
+    notes: [],
+    freshTurns: 0,
     deliveries: [
       {
         resourceId: ResourceId.make("card:li"),

@@ -7,7 +7,7 @@ import type { callsFor } from "../pipeline/calls.ts"
 import type { RunCodeModeEffect } from "../sandbox/index.ts"
 import type { CompiledState } from "../state.ts"
 import type { CompiledLogic } from "../state-check.ts"
-import type { StoryEvidencePort } from "./evidence.ts"
+import type { StoryContextPort } from "./evidence.ts"
 
 export const RECORD_STATE_SNAPSHOT_MAX_BYTES = 16 * 1024
 
@@ -21,7 +21,7 @@ export interface ContextEngineDeps {
   readonly named: (text: string) => string
   readonly rules: () => readonly string[]
   readonly calls: ReturnType<typeof callsFor>
-  readonly evidence: StoryEvidencePort
+  readonly evidence: StoryContextPort
   readonly runCodeModeEffect?: RunCodeModeEffect
 }
 
