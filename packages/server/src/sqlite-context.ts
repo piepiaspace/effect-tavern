@@ -5,9 +5,9 @@ import {
   clampRadius,
   decodeEvidenceCursor,
   encodeEvidenceCursor,
-  foldAscii,
   packSearchHits,
   packWindowTurns,
+  searchTerms,
   type HistorySearchHit,
   type HistoryWindowTurn,
   type StoryEvidencePort,
@@ -16,94 +16,9 @@ import { NodeId, StoryId } from "@effect-tavern/runtime/src/ids.ts"
 import type { Database } from "bun:sqlite"
 import { ftsRecallPhrase } from "./sqlite-search.ts"
 
-const MATCH_EXPR = "(instr(lower(nt.text), ?1) > 0 or instr(lower(nt.note), ?1) > 0 or instr(lower(nt.prose), ?1) > 0)"
-
-/** Slice a bounded snippet window inside SQLite so full prose never crosses the MyGo `/__db` sync bridge. */
-const SNIPPET_SELECT = `
-  case
-    when instr(lower(o.text), ?1) > 0 then 'input'
-    when instr(lower(o.note), ?1) > 0 then 'note'
-    else 'reply'
-  end as kind,
-  case
-    when instr(lower(o.text), ?1) > 0 then
-      (case when instr(lower(o.text), ?1) > 41 then '…' else '' end) ||
-      substr(o.text, max(1, instr(lower(o.text), ?1) - 40), length(?1) + min(40, instr(lower(o.text), ?1) - 1) + 120) ||
-      (case when instr(lower(o.text), ?1) + length(?1) + 119 < length(o.text) then '…' else '' end)
-    when instr(lower(o.note), ?1) > 0 then
-      (case when instr(lower(o.note), ?1) > 41 then '…' else '' end) ||
-      substr(o.note, max(1, instr(lower(o.note), ?1) - 40), length(?1) + min(40, instr(lower(o.note), ?1) - 1) + 120) ||
-      (case when instr(lower(o.note), ?1) + length(?1) + 119 < length(o.note) then '…' else '' end)
-    else
-      (case when instr(lower(o.prose), ?1) > 41 then '…' else '' end) ||
-      substr(o.prose, max(1, instr(lower(o.prose), ?1) - 40), length(?1) + min(40, instr(lower(o.prose), ?1) - 1) + 120) ||
-      (case when instr(lower(o.prose), ?1) + length(?1) + 119 < length(o.prose) then '…' else '' end)
-  end as snippet`
-
-const BRANCH_FTS_SEARCH_SQL = `with recursive
-ancestors(id, parent, step) as (
-  select n.id, n.parent, 0
-  from node n
-  where n.story = ?2 and n.id = ?3
-  union all
-  select n.id, n.parent, a.step + 1
-  from ancestors a
-  join node n on n.story = ?2 and n.id = a.parent
-),
-ordered as (
-  select
-    a.id,
-    a.step,
-    coalesce(nt.text, '') as text,
-    coalesce(nt.note, '') as note,
-    coalesce(nt.prose, '') as prose,
-    sum(coalesce(nt.is_turn, 0)) over (order by a.step desc rows between unbounded preceding and current row) as turn
-  from ancestors a
-  left join node_text nt on nt.story = ?2 and nt.node = a.id
-),
-fts_hits as materialized (
-  select nt.node as id
-  from node_fts
-  join node_text nt on nt.id = node_fts.rowid
-  where nt.story = ?2
-    and node_fts match ?4
-    and ${MATCH_EXPR}
-)
-select o.id, o.turn, ${SNIPPET_SELECT}
-from ordered o
-join fts_hits h on h.id = o.id
-order by o.step asc
-limit ?5 offset ?6`
-
-const BRANCH_SHORT_SEARCH_SQL = `with recursive
-ancestors(id, parent, step) as (
-  select n.id, n.parent, 0
-  from node n
-  where n.story = ?2 and n.id = ?3
-  union all
-  select n.id, n.parent, a.step + 1
-  from ancestors a
-  join node n on n.story = ?2 and n.id = a.parent
-),
-ordered as (
-  select
-    a.id,
-    a.step,
-    coalesce(nt.text, '') as text,
-    coalesce(nt.note, '') as note,
-    coalesce(nt.prose, '') as prose,
-    sum(coalesce(nt.is_turn, 0)) over (order by a.step desc rows between unbounded preceding and current row) as turn
-  from ancestors a
-  left join node_text nt on nt.story = ?2 and nt.node = a.id
-)
-select o.id, o.turn, ${SNIPPET_SELECT}
-from ordered o
-where instr(lower(o.text), ?1) > 0 or instr(lower(o.note), ?1) > 0 or instr(lower(o.prose), ?1) > 0
-order by o.step asc
-limit ?4 offset ?5`
-
-const BRANCH_WINDOW_SQL = `with recursive
-ancestors(id, parent, step) as (
+/** `ordered`: the anchor (?2) and its ancestors in story ?1 with their text and turn number; `step` counts back from
+ *  the anchor. */
+const BRANCH_CTE = `ancestors(id, parent, step) as (
   select n.id, n.parent, 0
   from node n
   where n.story = ?1 and n.id = ?2
@@ -115,25 +30,97 @@ ancestors(id, parent, step) as (
 ordered as (
   select
     a.id,
-    row_number() over (order by a.step desc) - 1 as pos,
+    a.step,
     coalesce(nt.text, '') as text,
+    coalesce(nt.note, '') as note,
     coalesce(nt.prose, '') as prose,
     sum(coalesce(nt.is_turn, 0)) over (order by a.step desc rows between unbounded preceding and current row) as turn
   from ancestors a
   left join node_text nt on nt.story = ?1 and nt.node = a.id
+)`
+
+// The terms are one JSON array (?3), so the statement is the same for any number of them.
+const holdsAll = (field: string) =>
+  `not exists (select 1 from json_each(?3) t where instr(lower(${field}), t.value) = 0)`
+const holdsAny = (field: string) => `exists (select 1 from json_each(?3) t where instr(lower(${field}), t.value) > 0)`
+
+/** evidence.ts `matchTerms` in SQL, over one page of the branch, newest first: the snippet is cut here so full prose
+ *  never crosses the MyGo `/__db` sync bridge. */
+const branchSearchSql = (fts: boolean) => `with recursive
+${BRANCH_CTE},
+${
+  fts
+    ? `fts_hits as materialized (
+  select nt.node as id
+  from node_fts
+  join node_text nt on nt.id = node_fts.rowid
+  where nt.story = ?1 and node_fts match ?6
 ),
+`
+    : ""
+}page as materialized (
+  select o.*
+  from ordered o
+  where not exists (
+    select 1 from json_each(?3) t
+    where instr(lower(o.text), t.value) = 0
+      and instr(lower(o.note), t.value) = 0
+      and instr(lower(o.prose), t.value) = 0
+  )${fts ? " and o.id in (select id from fts_hits)" : ""}
+  order by o.step
+  limit ?4 offset ?5
+),
+kinds as (
+  select p.*, case
+    when ${holdsAll("p.text")} then 'input'
+    when ${holdsAll("p.note")} then 'note'
+    when ${holdsAll("p.prose")} then 'reply'
+    when ${holdsAny("p.text")} then 'input'
+    when ${holdsAny("p.note")} then 'note'
+    else 'reply'
+  end as kind
+  from page p
+),
+fields as (
+  select id, step, turn, kind, case kind when 'input' then text when 'note' then note else prose end as field
+  from kinds
+),
+terms as (
+  select f.*, (
+    select t.value from json_each(?3) t where instr(lower(f.field), t.value) > 0 order by t.key limit 1
+  ) as term
+  from fields f
+),
+located as (
+  select *, instr(lower(field), term) as at from terms
+)
+select id, turn, kind,
+  (case when at > 41 then '…' else '' end) ||
+  substr(field, max(1, at - 40), length(term) + min(40, at - 1) + 120) ||
+  (case when at + length(term) + 119 < length(field) then '…' else '' end) as snippet
+from located
+order by step`
+
+const BRANCH_FTS_SEARCH_SQL = branchSearchSql(true)
+const BRANCH_SHORT_SEARCH_SQL = branchSearchSql(false)
+
+/** Enough phrases to narrow the recall; the exact check reads every term. */
+const MAX_FTS_PHRASES = 8
+
+const BRANCH_WINDOW_SQL = `with recursive
+${BRANCH_CTE},
 target as (
-  select pos from ordered where id = ?3
+  select step from ordered where id = ?3
 ),
 windowed as (
-  select o.id, o.pos, o.turn, o.text, o.prose
+  select o.id, o.step, o.turn, o.text, o.prose
   from ordered o
-  join target t on o.pos between t.pos - ?4 and t.pos + ?5
+  join target t on o.step between t.step - ?5 and t.step + ?4
 )
 select w.id, w.turn, w.text, json_extract(n.json, '$.input.note') as note, w.prose
 from windowed w
 join node n on n.story = ?1 and n.id = w.id
-order by w.pos asc`
+order by w.step desc`
 
 type SearchRow = {
   id: number
@@ -154,17 +141,18 @@ export const createSqliteEvidencePort = (db: Database, storyId: StoryId): StoryE
   searchHistory: ({ anchorNodeId, query, limit, cursor, maxBytes }) => {
     if (anchorNodeId === null) return { anchorNodeId: null, hits: [], truncated: false }
     const offset = decodeEvidenceCursor(cursor, anchorNodeId)
-    const needle = foldAscii(query.trim())
-    if (!needle) return { anchorNodeId, hits: [], truncated: false }
+    const terms = searchTerms(query)
+    if (!terms.length) return { anchorNodeId, hits: [], truncated: false }
 
     const cappedLimit = clampLimit(limit)
     const cappedBytes = clampMaxBytes(maxBytes)
-    const phrase = ftsRecallPhrase(needle)
+    const phrases = terms.flatMap((t) => ftsRecallPhrase(t) ?? []).slice(0, MAX_FTS_PHRASES)
     // Fetch limit + 1 bounded SQL snippets so pagination never hauls the whole branch across /__db.
+    const params = [storyId, anchorNodeId, JSON.stringify(terms), cappedLimit + 1, offset] as const
     const rows = (
-      phrase !== null
-        ? db.query(BRANCH_FTS_SEARCH_SQL).all(needle, storyId, anchorNodeId, phrase, cappedLimit + 1, offset)
-        : db.query(BRANCH_SHORT_SEARCH_SQL).all(needle, storyId, anchorNodeId, cappedLimit + 1, offset)
+      phrases.length
+        ? db.query(BRANCH_FTS_SEARCH_SQL).all(...params, phrases.join(" AND "))
+        : db.query(BRANCH_SHORT_SEARCH_SQL).all(...params)
     ) as SearchRow[]
 
     const hasMoreSql = rows.length > cappedLimit

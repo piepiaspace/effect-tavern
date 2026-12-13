@@ -6,10 +6,10 @@ import {
   clampMaxBytes,
   clampRadius,
   decodeEvidenceCursor,
-  extractSnippet,
-  foldAscii,
+  matchTerms,
   packSearchHits,
   packWindowTurns,
+  searchTerms,
   type HistorySearchHit,
   type HistoryWindowTurn,
   type StoryEvidencePort,
@@ -19,8 +19,8 @@ export const createMemoryEvidencePort = (getLog: () => Log.Log<Turn>): StoryEvid
   searchHistory: ({ anchorNodeId, query, limit, cursor, maxBytes }) => {
     if (anchorNodeId === null) return { anchorNodeId: null, hits: [], truncated: false }
     const offset = decodeEvidenceCursor(cursor, anchorNodeId)
-    const needle = foldAscii(query.trim())
-    if (!needle) return { anchorNodeId, hits: [], truncated: false }
+    const terms = searchTerms(query)
+    if (!terms.length) return { anchorNodeId, hits: [], truncated: false }
     const log = getLog()
     if (!log.nodes.has(anchorNodeId)) return { anchorNodeId, hits: [], truncated: false }
 
@@ -36,16 +36,15 @@ export const createMemoryEvidencePort = (getLog: () => Log.Log<Turn>): StoryEvid
     // Newest-first along the ancestor chain (matches SQLite adapter ordering)
     for (let i = numbered.length - 1; i >= 0; i--) {
       const { node, turn: turnNo } = numbered[i]
-      const input = node.input.text ?? ""
-      const note = node.input.note ?? ""
-      const prose = textOf(node.reply)
-      if (foldAscii(input).includes(needle)) {
-        allHits.push({ nodeId: node.id, turn: turnNo, kind: "input", snippet: extractSnippet(input, needle) })
-      } else if (foldAscii(note).includes(needle)) {
-        allHits.push({ nodeId: node.id, turn: turnNo, kind: "note", snippet: extractSnippet(note, needle) })
-      } else if (foldAscii(prose).includes(needle)) {
-        allHits.push({ nodeId: node.id, turn: turnNo, kind: "reply", snippet: extractSnippet(prose, needle) })
-      }
+      const hit = matchTerms(
+        [
+          { kind: "input", text: node.input.text ?? "" },
+          { kind: "note", text: node.input.note ?? "" },
+          { kind: "reply", text: textOf(node.reply) },
+        ],
+        terms,
+      )
+      if (hit) allHits.push({ nodeId: node.id, turn: turnNo, ...hit })
     }
 
     return packSearchHits(anchorNodeId, allHits, offset, clampLimit(limit), clampMaxBytes(maxBytes))

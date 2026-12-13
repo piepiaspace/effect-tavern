@@ -78,7 +78,6 @@ import { editPacks, writeLocal, localValue, patchStory, useCardPack, newStory, p
 import { batch, run, rows, type Step } from "./sqlite-batch.ts"
 import { migrateNodeSearch, searchStories, upsertNodeTextStep } from "./sqlite-search.ts"
 import { isTurnInput } from "@effect-tavern/runtime/src/journal.ts"
-export { fold } from "./sqlite-search.ts"
 import type { Hat } from "@effect-tavern/runtime/src/fragment.ts"
 import { type Layer, type Local } from "@effect-tavern/runtime/src/layer.ts"
 import { legacyStarter } from "./sqlite-starter.ts"
@@ -981,7 +980,7 @@ export const openSqlite = (file: string, onClose?: () => void) => {
       /** The card's stories (every card's when it is absent) whose head's line holds `q` in a player's line, a note or the prose (the text parts of
        *  the reply), one Hit per story: the earliest hit node on the line (a snippet of the field that hit, the
        *  line first, then the note, then the prose), numbered by the turns up to it, and the count of hit nodes.
-       *  ASCII case folds (`fold`, SQLite's lower()); a blank query hits nothing. Uses FTS5 trigram recall over
+       *  ASCII case folds (`foldAscii`, SQLite's lower()); a blank query hits nothing. Uses FTS5 trigram recall over
        *  `node_text` for >=3-codepoint NUL-free queries and `node_text` direct scan for shorter/NUL queries. */
       search: (card: string | undefined, query: string): Hit[] => searchStories(db, card, query),
     },

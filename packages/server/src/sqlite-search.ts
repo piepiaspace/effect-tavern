@@ -1,23 +1,10 @@
 // Extracted node text projection and FTS5 trigram search over story lines.
+import { extractSnippet, foldAscii } from "@effect-tavern/runtime/src/context-engine/evidence.ts"
 import { StoryId } from "@effect-tavern/runtime/src/ids.ts"
 import { isTurnInput } from "@effect-tavern/runtime/src/journal.ts"
 import type { Hit } from "@effect-tavern/runtime/src/library.ts"
 import type { Database } from "bun:sqlite"
 import { run, type Step } from "./sqlite-batch.ts"
-
-/** ASCII case folded, exactly what SQLite's lower() does: the query and the text fold the same way on both sides,
- *  and a fold never changes a string's length (JS's toLowerCase can: İ becomes two code units), so an index found
- *  in the folded text is an index in the text. */
-export const fold = (s: string): string => s.replace(/[A-Z]+/g, (m) => m.toLowerCase())
-
-/** A window of `text` around the first `q` (both folded), with ellipses where cut. */
-const snippet = (text: string, q: string, before = 30, after = 90): string => {
-  const i = fold(text).indexOf(q)
-  if (i < 0) return text.slice(0, before + after)
-  const start = Math.max(0, i - before)
-  const end = Math.min(text.length, i + q.length + after)
-  return `${start > 0 ? "…" : ""}${text.slice(start, end)}${end < text.length ? "…" : ""}`
-}
 
 /** Extract searchable plain text and turn flag from an in-memory node (matching the v21 backfill SQL). */
 const extractNodeText = (node: unknown): { text: string; note: string; prose: string; isTurn: 0 | 1 } => {
@@ -123,6 +110,23 @@ const FIELD_SELECT = `
     else nt.prose
   end as field`
 
+/** `line`: each seeded story's nodes from its head back to the root, with their turn numbers. `seed` names the story
+ *  row `s`; `matched` adds a column read off the node's text `nt`. */
+const headLineCte = (
+  seed: string,
+  matched?: string,
+) => `line(story, id, parent, turn, is_turn${matched ? ", matched" : ""}) as (
+  select s.id, n.id, n.parent, s.turns, coalesce(nt.is_turn, 0)${matched ? `, ${matched}` : ""}
+  from ${seed}
+  join node n on n.story = s.id and n.id = s.head
+  left join node_text nt on nt.story = n.story and nt.node = n.id
+  union all
+  select l.story, n.id, n.parent, l.turn - l.is_turn, coalesce(nt.is_turn, 0)${matched ? `, ${matched}` : ""}
+  from line l
+  join node n on n.story = l.story and n.id = l.parent
+  left join node_text nt on nt.story = n.story and nt.node = n.id
+)`
+
 const ftsSearchSql = (byCard: boolean) => `with recursive
 hits as materialized (
   select nt.story, nt.node as id
@@ -136,18 +140,7 @@ hits as materialized (
 candidate_stories as (
   select distinct story from hits
 ),
-line(story, id, parent, turn, is_turn) as (
-  select s.id, n.id, n.parent, s.turns, coalesce(nt.is_turn, 0)
-  from candidate_stories cs
-  join story s on s.id = cs.story
-  join node n on n.story = s.id and n.id = s.head
-  left join node_text nt on nt.story = n.story and nt.node = n.id
-  union all
-  select l.story, n.id, n.parent, l.turn - l.is_turn, coalesce(nt.is_turn, 0)
-  from line l
-  join node n on n.story = l.story and n.id = l.parent
-  left join node_text nt on nt.story = n.story and nt.node = n.id
-),
+${headLineCte("candidate_stories cs join story s on s.id = cs.story")},
 matched as (
   select h.story, h.id, l.turn
   from hits h
@@ -166,20 +159,10 @@ order by s.story`
 
 /** Short / NUL queries walk only each story's head line over `node_text`, avoiding off-branch scans and honoring `story_card_updated`. */
 const shortSearchSql = (byCard: boolean) => `with recursive
-line(story, id, parent, turn, is_turn, matched) as (
-  select s.id, n.id, n.parent, s.turns, coalesce(nt.is_turn, 0),
-    case when nt.id is not null and ${MATCH_EXPR} then 1 else 0 end
-  from story s
-  join node n on n.story = s.id and n.id = s.head
-  left join node_text nt on nt.story = n.story and nt.node = n.id
-  ${byCard ? "where s.card = ?2" : ""}
-  union all
-  select l.story, n.id, n.parent, l.turn - l.is_turn, coalesce(nt.is_turn, 0),
-    case when nt.id is not null and ${MATCH_EXPR} then 1 else 0 end
-  from line l
-  join node n on n.story = l.story and n.id = l.parent
-  left join node_text nt on nt.story = n.story and nt.node = n.id
-),
+${headLineCte(
+  byCard ? "(select id, head, turns from story where card = ?2) s" : "story s",
+  `case when nt.id is not null and ${MATCH_EXPR} then 1 else 0 end`,
+)},
 summary as (
   select story, min(id) as first_id, count(*) as count
   from line
@@ -224,7 +207,7 @@ type SearchRow = {
 
 /** Search stories on their current head line, returning one Hit per matching story in a single query. */
 export const searchStories = (db: Database, card: string | undefined, query: string): Hit[] => {
-  const needle = fold(query.trim())
+  const needle = foldAscii(query.trim())
   if (!needle) return []
   const phrase = ftsRecallPhrase(needle)
   const rows = (
@@ -240,7 +223,7 @@ export const searchStories = (db: Database, card: string | undefined, query: str
     id: StoryId.make(Number(r.story)),
     turn: Number(r.turn),
     kind: r.kind,
-    text: snippet(r.field ?? "", needle),
+    text: extractSnippet(r.field ?? "", needle, 30, 90),
     count: Number(r.count),
   }))
 }

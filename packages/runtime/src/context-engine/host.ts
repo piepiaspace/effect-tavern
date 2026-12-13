@@ -13,7 +13,7 @@ import {
   type SandboxSnapshot,
 } from "../sandbox/index.ts"
 import type { Json } from "../sandbox/policy.ts"
-import type { StoryEvidencePort } from "./evidence.ts"
+import { packRecentTurns, type StoryEvidencePort } from "./evidence.ts"
 import type { DecideUsageAccumulator } from "./shared.ts"
 
 const MAX_DECIDE_CONCURRENCY = 4
@@ -113,9 +113,16 @@ export const createOffstageHost = (opts: OffstageHostOptions): OffstageHost => {
     let turn = 0
     const numbered = anchorPath.map((node) => {
       if (isTurnInput(node.input)) turn++
-      return { nodeId: Number(node.id), turn, input: node.input.text ?? "", prose: proseOf(node.reply) }
+      return { node, turn }
     })
-    return numbered.slice(-limit)
+    return packRecentTurns(
+      numbered.slice(-limit).map(({ node, turn }) => ({
+        nodeId: node.id,
+        turn,
+        input: node.input.text ?? "",
+        prose: proseOf(node.reply),
+      })),
+    )
   }
 
   const snapshot: SandboxSnapshot = {
