@@ -3,6 +3,8 @@ import { mkdtempSync, rmSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { Database } from "bun:sqlite"
+import { it } from "@effect/vitest"
+import { Arbitrary, Schema } from "effect"
 import { test } from "vite-plus/test"
 import type { Card } from "@effect-tavern/runtime/src/card.ts"
 import { MAX_EVIDENCE_BYTES, utf8Bytes } from "@effect-tavern/runtime/src/context-engine/evidence.ts"
@@ -223,6 +225,42 @@ test("SQLite v25 migration strips residual memory: resources from node deliverie
     rmSync(dir, { recursive: true, force: true })
   }
 })
+
+const word = Arbitrary.schema(Schema.Literals(["Elena", "艾琳娜", "打火机", "雾", "🌊", "a%_", "it's", "黄铜 "]))
+const fieldText = Arbitrary.map(Arbitrary.array(word, { maxLength: 60 }), (words) => words.join(""))
+
+it.prop(
+  "SQLite and memory answer every multi-term query alike, page by page",
+  {
+    nodes: Arbitrary.array(Arbitrary.all({ text: fieldText, note: fieldText, prose: fieldText }), {
+      minLength: 1,
+      maxLength: 6,
+    }),
+    words: Arbitrary.array(word, { minLength: 1, maxLength: 4 }),
+    quoted: Schema.Boolean,
+  },
+  ({ nodes, words, quoted }) => {
+    const data = open(":memory:")
+    try {
+      const cardId = CardId.make("parity")
+      data.cards.put(stubCard(cardId, "Parity"), stubFacets, { via: "file" })
+      const turns = nodes.map((n, i) => makeTurn(i, i ? i - 1 : null, n.text, n.prose, n.note))
+      const anchorNodeId = NodeId.make(turns.length - 1)
+      const sqlite = data.evidence(writeTree(data, cardId, turns, anchorNodeId))
+      const memory = createMemoryEvidencePort(() => Log.of<Turn>({ nodes: turns, head: anchorNodeId }))
+      const query = quoted ? `"${words.join("")}"` : words.join(" ")
+      let cursor: string | undefined
+      do {
+        const ask = { anchorNodeId, query, limit: 2, cursor }
+        const got = sqlite.searchHistory(ask)
+        assert.deepEqual(got, memory.searchHistory(ask))
+        cursor = got.nextCursor
+      } while (cursor)
+    } finally {
+      data.close()
+    }
+  },
+)
 
 test("SQLite and memory evidence share snippet boundaries, turn numbering and safe cursor checks", () => {
   const data = open(":memory:")

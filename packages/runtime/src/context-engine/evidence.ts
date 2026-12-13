@@ -11,6 +11,7 @@ export const MAX_WINDOW_RADIUS = 10
 export interface HistorySearchRequest {
   /** Explicit branch anchor node; searches strictly along ancestors(anchorNodeId), never story.head. */
   readonly anchorNodeId: NodeId | null
+  /** Whitespace-separated terms (a "quoted phrase" is one term); a node matches when it holds every term. */
   readonly query: string
   readonly limit?: number
   /** Opaque cursor bound to `anchorNodeId`; mismatched anchors are rejected. */
@@ -69,22 +70,34 @@ const encoder = new TextEncoder()
 
 export const utf8Bytes = (text: string): number => encoder.encode(text).byteLength
 
-/** Truncate `text` to fit within `maxBytes` UTF-8 bytes without splitting surrogate pairs. */
+const jsonBytes = (value: unknown): number => utf8Bytes(JSON.stringify(value))
+
+const utf8Cost = (cp: number): number => (cp <= 0x7f ? 1 : cp <= 0x7ff ? 2 : cp <= 0xffff ? 3 : 4)
+/** A code point's bytes inside a JSON string: the short escapes cost 2, other controls and lone surrogates 6. */
+const jsonCost = (cp: number): number => {
+  if (cp === 0x22 || cp === 0x5c || (cp >= 0x08 && cp <= 0x0d && cp !== 0x0b)) return 2
+  return cp < 0x20 || (cp >= 0xd800 && cp <= 0xdfff) ? 6 : utf8Cost(cp)
+}
+
+/** Truncate `text` to fit within `maxBytes` without splitting surrogate pairs, counted as UTF-8 or as a JSON string. */
 export const truncateUtf8 = (
   text: string,
   maxBytes: number,
+  as: "utf8" | "json" = "utf8",
 ): { readonly text: string; readonly truncated: boolean } => {
   if (maxBytes <= 0) return { text: "", truncated: text.length > 0 }
-  if (utf8Bytes(text) <= maxBytes) return { text, truncated: false }
+  if ((as === "utf8" ? utf8Bytes(text) : jsonBytes(text) - 2) <= maxBytes) return { text, truncated: false }
+  const cost = as === "utf8" ? utf8Cost : jsonCost
   const ellipsis = "…"
   const ellipsisBytes = utf8Bytes(ellipsis)
+  if (maxBytes < ellipsisBytes) return { text: "", truncated: true }
   const target = Math.max(0, maxBytes - ellipsisBytes)
   let bytes = 0
   let end = 0
   for (let i = 0; i < text.length;) {
     const cp = text.codePointAt(i)!
     const step = cp > 0xffff ? 2 : 1
-    const cpBytes = cp <= 0x7f ? 1 : cp <= 0x7ff ? 2 : cp <= 0xffff ? 3 : 4
+    const cpBytes = cost(cp)
     if (bytes + cpBytes > target) break
     bytes += cpBytes
     end = i + step
@@ -93,16 +106,52 @@ export const truncateUtf8 = (
   return { text: `${text.slice(0, end)}${ellipsis}`, truncated: true }
 }
 
-/** ASCII case fold matching SQLite's lower() without changing string code-unit length. */
+/** ASCII case folded, exactly what SQLite's lower() does: the query and the text fold the same way on both sides,
+ *  and a fold never changes a string's length (JS's toLowerCase can: İ becomes two code units), so an index found
+ *  in the folded text is an index in the text. */
 export const foldAscii = (s: string): string => s.replace(/[A-Z]+/g, (m) => m.toLowerCase())
 
-/** Extract a bounded snippet around the first occurrence of folded `needle` in `text`. */
+/** A window of `text` around the first folded `needle`, with ellipses where cut. `before` and `after` count code
+ *  points, as SQLite's substr does, so neither side splits a surrogate pair. */
 export const extractSnippet = (text: string, needle: string, before = 40, after = 120): string => {
-  const i = foldAscii(text).indexOf(needle)
-  if (i < 0) return text.slice(0, before + after)
-  const start = Math.max(0, i - before)
-  const end = Math.min(text.length, i + needle.length + after)
-  return `${start > 0 ? "…" : ""}${text.slice(start, end)}${end < text.length ? "…" : ""}`
+  const at = Math.max(0, foldAscii(text).indexOf(needle))
+  const end = Math.min(text.length, at + needle.length)
+  // one unit past the widest window: a pair cut at that edge is never among the code points kept
+  const head = Array.from(text.slice(Math.max(0, at - 2 * before - 1), at))
+    .slice(-before)
+    .join("")
+  const tail = Array.from(text.slice(end, end + 2 * after + 1))
+    .slice(0, after)
+    .join("")
+  return `${head.length < at ? "…" : ""}${head}${text.slice(at, end)}${tail}${end + tail.length < text.length ? "…" : ""}`
+}
+
+/** A query's distinct folded terms in the order written: a "quoted phrase" whole, the rest split on whitespace.
+ *  NUL separates too: neither FTS5 nor json_each carries one. */
+export const searchTerms = (query: string): string[] => {
+  const terms = new Set<string>()
+  const folded = foldAscii(query).replaceAll("\0", " ")
+  for (const [word, phrase] of folded.matchAll(/"([^"]+)"|\S+/g)) {
+    const term = (phrase ?? word).trim()
+    if (term) terms.add(term)
+  }
+  return [...terms]
+}
+
+/** Where a node answers `terms`: each term must be in one of its fields. The snippet comes from the first field that
+ *  holds them all, else the first that holds any, around that field's first term in query order. */
+export const matchTerms = (
+  fields: readonly { readonly kind: HistorySearchHit["kind"]; readonly text: string }[],
+  terms: readonly string[],
+): Pick<HistorySearchHit, "kind" | "snippet"> | undefined => {
+  const held = fields.flatMap((f) => {
+    const folded = foldAscii(f.text)
+    const own = terms.filter((t) => folded.includes(t))
+    return own.length ? [{ ...f, own }] : []
+  })
+  if (!terms.every((t) => held.some((f) => f.own.includes(t)))) return undefined
+  const at = held.find((f) => f.own.length === terms.length) ?? held[0]
+  return at && { kind: at.kind, snippet: extractSnippet(at.text, at.own[0]) }
 }
 
 export const clampMaxBytes = (maxBytes?: number): number => {
@@ -183,6 +232,45 @@ export const packSearchHits = (
   }
 }
 
+/** A turn too large for `maxBytes` on its own, cut to fit: the note keeps at most a quarter of the room, then the input
+ *  and the prose share the rest evenly, each taking what the other leaves. */
+const clipTurn = (raw: HistoryWindowTurn, maxBytes: number): HistoryWindowTurn => {
+  const { note } = raw
+  const size = (text: string) => jsonBytes(text) - 2
+  const clip = (text: string, bytes: number) => truncateUtf8(text, bytes, "json").text
+  const shell = { ...raw, input: "", ...(note !== undefined && { note: "" }), prose: "", truncated: true }
+  const room = Math.max(0, maxBytes - jsonBytes(shell) - 1)
+  const noteRoom = note === undefined ? 0 : Math.min(size(note), Math.floor(room / 4))
+  const rest = room - noteRoom
+  const inputRoom = Math.min(size(raw.input), Math.max(Math.floor(rest / 2), rest - size(raw.prose)))
+  return {
+    ...shell,
+    input: clip(raw.input, inputRoom),
+    ...(note !== undefined && { note: clip(note, noteRoom) }),
+    prose: clip(raw.prose, rest - inputRoom),
+  }
+}
+
+/** The newest turns of a chronological `slice` that fit `maxBytes`, oldest first. The newest is always there, cut and
+ *  marked `truncated` when it alone is too large; an older one that does not fit ends the list. */
+export const packRecentTurns = (
+  slice: readonly HistoryWindowTurn[],
+  maxBytes = MAX_EVIDENCE_BYTES,
+): HistoryWindowTurn[] => {
+  const turns: HistoryWindowTurn[] = []
+  let usedBytes = 2 // the array's brackets
+  for (const raw of slice.toReversed()) {
+    const rawBytes = jsonBytes(raw) + 1
+    if (usedBytes + rawBytes > maxBytes) {
+      if (!turns.length) turns.push(clipTurn(raw, maxBytes - usedBytes))
+      break
+    }
+    turns.push(raw)
+    usedBytes += rawBytes
+  }
+  return turns.reverse()
+}
+
 /** Pack a chronological window of turns within `maxBytes`, placing `aroundNodeId` first then expanding symmetrically. */
 export const packWindowTurns = (
   anchorNodeId: NodeId,
@@ -216,28 +304,8 @@ export const packWindowTurns = (
     }
     truncated = true
     if (chosen.size === 0) {
-      // Center turn alone exceeds maxBytes: trim prose/input to guarantee the target anchor is returned
-      const remaining = Math.max(128, maxBytes - usedBytes)
-      const fixedBytes =
-        72 +
-        String(raw.nodeId).length +
-        String(raw.turn).length +
-        utf8Bytes(raw.input) +
-        (raw.note ? utf8Bytes(raw.note) : 0)
-      const proseBudget = Math.max(0, remaining - fixedBytes)
-      if (proseBudget > 0) {
-        chosen.set(idx, { ...raw, prose: truncateUtf8(raw.prose, proseBudget).text, truncated: true })
-      } else {
-        const half = Math.max(32, Math.floor((remaining - 72) / 2))
-        chosen.set(idx, {
-          nodeId: raw.nodeId,
-          turn: raw.turn,
-          input: truncateUtf8(raw.input, half).text,
-          ...(raw.note ? { note: truncateUtf8(raw.note, 64).text } : {}),
-          prose: truncateUtf8(raw.prose, half).text,
-          truncated: true,
-        })
-      }
+      // Center turn alone exceeds maxBytes: trim it to guarantee the target anchor is returned
+      chosen.set(idx, clipTurn(raw, maxBytes - usedBytes))
       break
     }
   }

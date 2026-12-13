@@ -4,7 +4,7 @@ import { basename, dirname, join } from "node:path"
 import { alive } from "./announce.ts"
 import { openSqlite } from "./sqlite.ts"
 
-export { fold, LibraryNewer, STORY_ROW, traced, type Data, type Hit, type Persona, type StoryRow } from "./sqlite.ts"
+export { LibraryNewer, STORY_ROW, traced, type Data, type Hit, type Persona, type StoryRow } from "./sqlite.ts"
 
 /** A library another live process holds (its pid in the lock): what `open` refuses with, by a code the terminal words
  *  (term/explain.ts). */
