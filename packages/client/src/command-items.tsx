@@ -146,7 +146,7 @@ export const buildCommandItems = (input: BuildInput) => {
       : mainNotes(input.providers, input.hats, edit(input.route))
     void putRouting(edit).then(
       () => {
-        for (const n of after) if (!before.includes(n)) notify.info(noteText(n))
+        for (const n of after) if (!before.includes(n)) notify.hint(`hat-note:${n}`, noteText(n))
       },
       () => notify.error(t("common.saveFailed")),
     )

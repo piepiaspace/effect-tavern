@@ -29,7 +29,7 @@ import {
 } from "@ui-sdk/solid/number-input"
 import { Family } from "./family.tsx"
 import { copyText } from "./host.ts"
-import { Back, Caret, Check, Close, Clue, Minus, Plus, User, Wrapped } from "./icons.tsx"
+import { Back, Caret, Check, Close, Clue, Minus, Plus, Tool, User, Wrapped } from "./icons.tsx"
 import { names } from "./store.ts"
 import { type Key, t } from "./i18n.ts"
 
@@ -80,6 +80,13 @@ export interface Option<T extends string> {
 export const WrapMark = () => (
   <span class="wrap-mark" role="img" aria-label={t("settings.wrapMark")} title={t("settings.wrapMark")}>
     <Wrapped aria-hidden="true" />
+  </span>
+)
+/** The mark of a template that delivers prose through tool calling without wrapping; paired with `WrapMark` in the
+ *  template list so delivery mode stays a compact icon rather than a wide text tag. */
+export const ToolMark = () => (
+  <span class="tool-mark" role="img" aria-label={t("settings.hatDeliverTool")} title={t("settings.hatDeliverTool")}>
+    <Tool aria-hidden="true" />
   </span>
 )
 /** A select without <select>, on @ui-sdk/solid/select: a trigger and its list, the pick lit (no check column), a bottom sheet on a

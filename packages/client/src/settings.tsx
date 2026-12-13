@@ -37,6 +37,7 @@ import {
   Switch,
   Tick,
   ToList,
+  ToolMark,
   WrapMark,
   type Pane,
 } from "./controls.tsx"
@@ -68,6 +69,7 @@ import {
   hatOptions,
   hatTemplateConflicts,
   hatTemplateNotes,
+  type HatNote,
   isHatStage,
   mainConflicts,
   mainNotes,
@@ -114,6 +116,9 @@ import { notify } from "./toast.tsx"
 
 const saveFail = () => notify.error(t("common.saveFailed"))
 const deleteFail = () => notify.error(t("common.deleteFailed"))
+const toastNewNotes = (before: readonly HatNote[], after: readonly HatNote[]) => {
+  for (const n of after) if (!before.includes(n)) notify.hint(`hat-note:${n}`, noteText(n))
+}
 import {
   activeOf,
   cards,
@@ -269,13 +274,10 @@ const Routing = (props: { onDecision: () => void; onProviders: () => void }) => 
         ? stageNotes(list(), hatList(), r, "narrate")
         : mainNotes(list(), hatList(), r)
   const applyRoute = (edit: Parameters<typeof putRouting>[0], stage?: Parameters<typeof stageNotes>[3]) => {
-    const cur = route()
-    const next = edit(cur)
-    const before = effectiveNotes(cur, stage)
-    const after = effectiveNotes(next, stage)
-    void putRouting(edit).then(() => {
-      for (const n of after) if (!before.includes(n)) notify.info(noteText(n))
-    }, saveFail)
+    const cur = route(),
+      before = effectiveNotes(cur, stage),
+      after = effectiveNotes(edit(cur), stage)
+    void putRouting(edit).then(() => toastNewNotes(before, after), saveFail)
   }
   return (
     <section class="detail-card" aria-label={t("settings.routing")}>
@@ -667,9 +669,12 @@ const Templates = (props: Pane) => {
     if (commit) void save(next)
   }
   const saveDelivery = (next: Hat) => {
+    const cur = hat()
+    const before = cur && cur.id === next.id ? hatTemplateNotes(providerList(), route(), cur) : []
+    const after = hatTemplateNotes(providerList(), route(), next)
     pin(next.id)
     setDraft(next)
-    void save(next)
+    void save(next).then((ok) => ok && toastNewNotes(before, after))
   }
   /** A typed tool field staged, as a slot's text is: written on change, or by `commitPending` before a tap elsewhere. */
   const stageDelivery = (next: Hat) => {
@@ -688,8 +693,14 @@ const Templates = (props: Pane) => {
     void save(next)
     return name
   }
-  const toggleMount = (id: string, stage?: HatStage) =>
-    void putRouting((r) => (stage ? toggleStageHat(r, stage, id) : toggleMainHat(r, id))).catch(saveFail)
+  const toggleMount = (id: string, stage?: HatStage) => {
+    const cur = route(),
+      h = hat(),
+      edit = (r: ReturnType<typeof route>) => (stage ? toggleStageHat(r, stage, id) : toggleMainHat(r, id))
+    const before = h?.id === id ? hatTemplateNotes(providerList(), cur, h) : []
+    const after = h?.id === id ? hatTemplateNotes(providerList(), edit(cur), h) : []
+    void putRouting(edit).then(() => toastNewNotes(before, after), saveFail)
+  }
   const openModal = (s: Slot, index: number | null) => {
     const h = hat()
     if (!h) return
@@ -815,7 +826,14 @@ const Templates = (props: Pane) => {
                   onClick={() => pick(h().id)}
                 >
                   <span class="p-name">{h().name}</span>
-                  <Show when={hatWraps(h())}>
+                  <Show
+                    when={hatWraps(h())}
+                    fallback={
+                      <Show when={h().deliver === "tool"}>
+                        <ToolMark />
+                      </Show>
+                    }
+                  >
                     <WrapMark />
                   </Show>
                   <Show when={targets()[0]}>
@@ -825,10 +843,6 @@ const Templates = (props: Pane) => {
                         {targets().length > 1 ? ` +${targets().length - 1}` : ""}
                       </span>
                     )}
-                  </Show>
-                  {/* the wrap mark already says tool delivery: no second tag for it, and the count keeps its room */}
-                  <Show when={h().deliver === "tool" && !hatWraps(h())}>
-                    <span class="tag">{t("settings.hatDeliverTool")}</span>
                   </Show>
                   <span class="tag tabular-nums">{SLOTS.reduce((n, s) => n + slotOf(h(), s).length, 0)}</span>
                 </button>
@@ -874,9 +888,6 @@ const Templates = (props: Pane) => {
               { equals: sameArray },
             )
             const conflicts = createMemo(() => hatTemplateConflicts(providerList(), route(), h()), {
-              equals: sameArray,
-            })
-            const notes = createMemo(() => hatTemplateNotes(providerList(), route(), h()), {
               equals: sameArray,
             })
             const tailConflictIdx = createMemo(() => {
@@ -960,7 +971,6 @@ const Templates = (props: Pane) => {
                     </p>
                   </Show>
                   <For each={conflicts()}>{(c) => <div class="warn">{conflictText(c)}</div>}</For>
-                  <For each={notes()}>{(n) => <div class="note">{noteText(n)}</div>}</For>
                   <div class="hat-deliver flex flex-col rounded-card bg-surface-2 shadow-1">
                     <div class="hat-deliver-bar flex flex-wrap items-center justify-between gap-x-3 gap-y-2 py-3">
                       <h3 class="text-body font-semibold">{t("settings.hatDeliver")}</h3>

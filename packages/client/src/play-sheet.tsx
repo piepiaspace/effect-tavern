@@ -57,6 +57,7 @@ import {
   working,
 } from "./store.ts"
 import { writingLine } from "./pack.ts"
+import { notify } from "./toast.ts"
 import { putRouting } from "./wire.ts"
 import { t } from "./i18n.ts"
 
@@ -107,8 +108,20 @@ export const PlaySheet = (props: { card: string; story: string; unnamed: boolean
   const narrateLabel = () => t("settings.stageNarrate")
   const conflicts = () =>
     byStage() ? stageConflicts(list(), hatList(), route(), "narrate") : mainConflicts(list(), hatList(), route())
-  const notes = () =>
-    byStage() ? stageNotes(list(), hatList(), route(), "narrate") : mainNotes(list(), hatList(), route())
+  const effectiveNotes = (r: ReturnType<typeof route>) =>
+    r.stages ? stageNotes(list(), hatList(), r, "narrate") : mainNotes(list(), hatList(), r)
+  const applyRoute = (edit: Parameters<typeof putRouting>[0]) => {
+    const cur = route()
+    const next = edit(cur)
+    const before = effectiveNotes(cur)
+    const after = effectiveNotes(next)
+    void putRouting(edit).then(
+      () => {
+        for (const n of after) if (!before.includes(n)) notify.hint(`hat-note:${n}`, noteText(n))
+      },
+      () => notify.error(t("common.saveFailed")),
+    )
+  }
   /** A way to a page: the sheet goes first, so the page is not opened under it. */
   const leave = (go: () => void) => {
     sheet.close()
@@ -217,9 +230,7 @@ export const PlaySheet = (props: { card: string; story: string; unnamed: boolean
               }
               stale={staleModelOption(list(), byStage() ? route().stages?.narrate : route().default)}
               onPick={(k) =>
-                void putRouting(
-                  byStage() ? withStagePair("narrate", k ? pairOf(k) : undefined) : withDefaultPair(pairOf(k)),
-                )
+                applyRoute(byStage() ? withStagePair("narrate", k ? pairOf(k) : undefined) : withDefaultPair(pairOf(k)))
               }
             />
           </div>
@@ -241,16 +252,13 @@ export const PlaySheet = (props: { card: string; story: string; unnamed: boolean
                   : [{ value: "", label: t("settings.noHat") }, ...hatChoices()]
               }
               stale={staleHatOption(hatList(), byStage() ? route().stageHats?.narrate : route().hat)}
-              onPick={(v) => void putRouting(byStage() ? withStageHat("narrate", v) : withMainHat(v || undefined))}
+              onPick={(v) => applyRoute(byStage() ? withStageHat("narrate", v) : withMainHat(v || undefined))}
             />
           </div>
           <For each={conflicts()}>
             {(c) => (
               <div class="warn py-2 px-3 rounded-base text-footnote bg-warn-soft text-warn">{conflictText(c)}</div>
             )}
-          </For>
-          <For each={notes()}>
-            {(n) => <div class="py-2 px-3 rounded-base text-footnote bg-alpha-1 text-ink-2">{noteText(n)}</div>}
           </For>
         </div>
         <div class="play-story flex flex-col gap-2 pt-3">

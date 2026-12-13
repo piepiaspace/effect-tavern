@@ -68,6 +68,7 @@ import user from "kubai-icons/line/icons/user"
 import volume2 from "kubai-icons/line/icons/volume-2"
 import volumeX from "kubai-icons/line/icons/volume-x"
 import wand from "kubai-icons/line/icons/wand"
+import wrench from "kubai-icons/line/icons/wrench"
 import x from "kubai-icons/line/icons/x"
 import zap from "kubai-icons/line/icons/zap"
 import {
@@ -221,6 +222,7 @@ export const SoundOn = /* @__PURE__ */ make(volume2)
 export const SoundOff = /* @__PURE__ */ make(volumeX)
 export const Stack = /* @__PURE__ */ make(layers)
 export const Wrapped = /* @__PURE__ */ make(mail, "fill") // a template that wraps its story context into the delivery tool (#220): sealed in, as a letter
+export const Tool = /* @__PURE__ */ make(wrench, "fill") // a template that delivers prose through tool calling without wrapping
 export const Anchor = /* @__PURE__ */ make(anchor) // single-layer checkpoint anchor (#238)
 export const Pin = /* @__PURE__ */ make(pin) // pin current working state as the new checkpoint anchor (#238)
 export const More = /* @__PURE__ */ make(moreHorizontal)

@@ -104,19 +104,12 @@
       overflow-wrap: anywhere;
     }
   }
-  .warn,
-  .note {
+  .warn {
     padding: var(--space-2) var(--space-3);
     border-radius: var(--radius);
     font-size: var(--text-footnote);
-  }
-  .warn {
     background: var(--warn-soft);
     color: var(--warn);
-  }
-  .note {
-    background: var(--alpha-1);
-    color: var(--ink-2);
   }
 }
 

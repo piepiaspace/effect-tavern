@@ -426,15 +426,15 @@
   }
 }
 
-.wrap-mark {
+:is(.wrap-mark, .tool-mark) {
   display: inline-flex;
   align-items: center;
   flex: none;
   color: var(--ink-2);
   line-height: 0;
 }
-.wrap-mark svg,
-.popup-list .item .wrap-mark svg {
+:is(.wrap-mark, .tool-mark) svg,
+.popup-list .item :is(.wrap-mark, .tool-mark) svg {
   width: 14px;
   height: 14px;
 }

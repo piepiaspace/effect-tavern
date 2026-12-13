@@ -258,6 +258,13 @@ const run = async () => {
       segItem("调用方式", "自动")?.hasAttribute("data-checked"),
     "tool delivery starts in auto",
   )
+  const selectedRow = document.querySelector<HTMLButtonElement>('.master-list .p-row[aria-selected="true"]')
+  check(
+    !!selectedRow?.querySelector('.tool-mark[role="img"][aria-label="工具调用"]') &&
+      ![...(selectedRow?.querySelectorAll(".tag") ?? [])].some((el) => el.textContent?.trim() === "工具调用") &&
+      !document.querySelector(".detail-card .note"),
+    "tool delivery uses compact ToolMark icon in template list and renders no persistent .note banner",
+  )
   hatResponse = Promise.resolve(
     Response.json(registry.get(hats).map((h) => (h.id === "hat-gemini" ? { ...h, toolChoice: "force" } : h))),
   )
