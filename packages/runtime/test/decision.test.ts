@@ -4,6 +4,7 @@ import { Effect, Stream } from "effect"
 import assert from "node:assert/strict"
 import { assemble, preparedOf } from "../src/assembly.ts"
 import { makeSession } from "../src/session.ts"
+import { makeBlockedBackoff } from "../src/pipeline/backoff.ts"
 import { callsFor } from "../src/pipeline/calls.ts"
 import { emitting } from "../src/pipeline/events.ts"
 import { makeSignal } from "../src/pipeline/signal.ts"
@@ -12,14 +13,15 @@ import { chat } from "./cards/index.ts"
 test("a Decision request prepared before Stop refuses to send when executed afterwards", async () => {
   const halt = makeSignal()
   let sent = 0
-  const calls = callsFor(assemble(preparedOf(chat), {}), {
+  const models = {
     model: () => assert.fail("unexpected language model"),
     decision: () =>
       fakeDecision(() => {
         sent++
         return { reply: { type: "boolean", probability: 1 } }
       }, "llm"),
-  })
+  }
+  const calls = callsFor(assemble(preparedOf(chat), {}), models, makeBlockedBackoff())
   const run = emitting(
     (emit) =>
       Effect.gen(function* () {

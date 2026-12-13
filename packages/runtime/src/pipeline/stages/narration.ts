@@ -125,7 +125,7 @@ export const narrationFor = (
   contextEngine: ContextEngine,
 ) => {
   const { card, compiledState, derived, layer, layerTrace, packNames, L, change, passageDone } = scene
-  const { held, chain, turnOf, commit } = story
+  const { held, chain, turnOf, commit, backoff } = story
   const { resolveModel } = calls
   /** One turn up to its node: lookup and direct degrade in place (their failure is a stage outcome on the node, the turn
    *  goes on without them), narrate lands the node the moment it has prose. Nothing (undefined)
@@ -187,11 +187,13 @@ export const narrationFor = (
         )
         looked.push(...added.flatMap((r) => r.disclosures))
       }
+      backoff.begin(held.log.next)
       const prepared = yield* contextEngine.prepareTurn({
         emit,
         signal,
         path,
         anchorNodeId: parent,
+        nodeId: held.log.next,
         seed: held.log.next,
         boundary: !!boundary,
         reused,

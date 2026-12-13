@@ -1,5 +1,6 @@
 import { NodeId } from "../ids.ts"
 import * as Log from "../log.ts"
+import { makeBlockedBackoff } from "./backoff.ts"
 import type { Emit } from "./events.ts"
 import type { Turn, Call, Store, Filed } from "../session.ts"
 
@@ -39,6 +40,6 @@ export const storyLog = (store: Store | undefined) => {
     (named?: NodeId) =>
     (calls: readonly Call[], last: NodeId | undefined): void =>
       file(last ?? named, calls)
-  return { held, chain, turnOf, commit, file, rest }
+  return { held, chain, turnOf, commit, file, rest, backoff: makeBlockedBackoff() }
 }
 export type StoryLog = ReturnType<typeof storyLog>

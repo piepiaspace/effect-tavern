@@ -127,7 +127,7 @@ export const postStagesFor = (scene: Scene, story: StoryLog, calls: ReturnType<t
       // Wrap all Decision passes and the final Polish LLM call inside one guard so Skip/Stop interrupt cleanly.
       const work = Effect.gen(function* () {
         let keptZero = zeroTargets
-        let fullTextBlocked = false
+        let fullTextBlocked = false // the gate sends only the hits' paragraphs, but the full text holds them too
         // Native-only false-positive gate applies ONLY to zero-tolerance lexicon hits; frequency-capped rules stay.
         if (keptZero.length) {
           const gq = polishGateQuestions({ prose: text, targets: keptZero })
@@ -176,7 +176,11 @@ export const postStagesFor = (scene: Scene, story: StoryLog, calls: ReturnType<t
                   pq.state,
                   pq.questions,
                   (answers) => polishParagraphTargets(answers, paraJudges, pq.paras),
-                  { semantic: true, onUnsettled: "skip" },
+                  {
+                    semantic: true,
+                    onUnsettled: "skip",
+                    fullText: { node: nodeId, path: chain(t.parent), asked: again },
+                  },
                 ),
               )
             }
@@ -252,7 +256,7 @@ export const postStagesFor = (scene: Scene, story: StoryLog, calls: ReturnType<t
               const r = theaterSkips(answers, judged)
               return { lines: r.lines, value: r.skip }
             },
-            { semantic: true },
+            { semantic: true, fullText: { node: nodeId, path: chain(scene.parent) } },
           )
         : undefined
       yield* Effect.forEach(

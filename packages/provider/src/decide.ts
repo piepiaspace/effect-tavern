@@ -61,6 +61,8 @@ export interface DecisionResult<Q extends Questions = Questions> {
 }
 export interface BoundDecision {
   readonly modelId: string
+  /** What tells this connection from another that serves a model of the same id. */
+  readonly connection?: string
   readonly mode: DecisionMode
   decide<const Q extends Questions>(
     state: DecisionState,

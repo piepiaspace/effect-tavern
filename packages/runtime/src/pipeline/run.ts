@@ -28,7 +28,7 @@ export const pipelineFor = (
   models: ModelServices,
   runtime: { readonly evidence: StoryEvidencePort; readonly runCodeModeEffect?: RunCodeModeEffect },
 ) => {
-  const calls = callsFor(A, models)
+  const calls = callsFor(A, models, story.backoff)
   const contextEngine = createContextEngine({
     card: A.prepared.card,
     compiledState: A.prepared.state,

@@ -595,6 +595,7 @@ export const library = ({
         return {
           mode: c.mode,
           modelId: c.mode === "native" ? c.model.trim() : c.target.model,
+          connection: c.mode === "native" ? JSON.stringify([c.driver, c.url, c.secret]) : c.target.provider,
           decide: (state, questions, options) =>
             Effect.suspend(() => {
               try {
