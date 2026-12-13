@@ -116,10 +116,10 @@ export const startEffect = (
       const { handler, data, lib } = yield* Effect.acquireRelease(
         Effect.tryPromise({ try: () => openHost({ ...c, page: !!root }, logbook), catch: (e) => e }),
         ({ data, lib }) =>
-          Effect.sync(() => {
-            lib.abort()
-            data.close()
-          }),
+          Effect.ensuring(
+            lib.close,
+            Effect.sync(() => data.close()),
+          ),
       )
       // Scripted hosts stay offline; normal production startup refreshes the vendored name table.
       if (!c.fake) void refresh(data)

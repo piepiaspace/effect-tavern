@@ -302,12 +302,15 @@ test("no empty XML containers or bare comment messages in any stage", () => {
   const emptyTag = /<([a-z_]+)[^>]*>\n(?:<!--[^\n]*-->\n)?\n?<\/\1>/
   const bareComment = /^<!--[^\n]*-->$/
   const bareAsks: Ask[] = [
-    { stage: "lookup", context: [], catalog: "Available (0, complete):" },
+    { stage: "lookup", context: [], state: "{}", catalog: "Available (0, complete):" },
     { stage: "direct", rules: [], state: { state: {} }, history: [] },
-    bareNarrate,
+    { ...bareNarrate, state: "{}" },
     { stage: "polish", guide: [], prose: "P" },
     { stage: "record", asks: [], prose: "P" },
   ]
+  assert.ok(!doc(request(c({ text: "go" }), bareAsks[0])).includes("<state>"))
+  assert.ok(!doc(request(c({ text: "go" }), bareAsks[1])).includes("<state>"))
+  assert.ok(!doc(request(c({ text: "go" }), bareAsks[2])).includes("<turn_state>"))
   for (const common of [c(drawn), { frame: [], tail: [], input: { text: "x" } }]) {
     for (const a of [...stages.map((s) => asks[s]), ...bareAsks]) {
       for (const m of request(common, a)) {

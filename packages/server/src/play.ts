@@ -139,7 +139,23 @@ export const play = async (
         const at = node(rest)
         await host.dream(story, at)
         while ((await host.list()).some((s) => s.id === story && s.dreaming !== undefined)) await Bun.sleep(200)
-        return show("notes", (await host.detail(story, at)).notes)
+        const detail = await host.detail(story, at)
+        if (detail.freshTurns > 0) {
+          const calls = (await host.trace(story, at)) as readonly {
+            task?: string
+            fault?: { code?: string; message?: string; status?: number; body?: string }
+          }[]
+          const fault = [...calls].reverse().find((c) => c.task === "dream" && c.fault)?.fault
+          const message = [
+            `story ${story} · dream`,
+            fault?.status && `HTTP ${fault.status}`,
+            fault?.body || fault?.message || fault?.code || "dream failed",
+          ]
+            .filter(Boolean)
+            .join("\n")
+          throw Object.assign(new Error(terminalText(message)), fault?.code ? { code: fault.code, fault } : {})
+        }
+        return show("notes", detail.notes)
       }
       case "/swipe":
         return send({ kind: "swipe", node: node(rest) })
@@ -183,7 +199,11 @@ export const play = async (
         ...(options.set && { patches: Object.entries(options.set).map(([path, v]) => setOp(path, v)) }),
         ...(options.note !== undefined && { note: options.note }),
       })
-    if (options.input !== undefined) return await line(options.input)
+    if (options.input !== undefined) {
+      await line(options.input)
+      await host.drain?.(30_000)
+      return
+    }
     const interactive = Boolean(process.stdin.isTTY)
     const terminal = interactive && !options.jsonl
     // Serialize regular lines; stop bypasses the queue so it can interrupt the active turn.

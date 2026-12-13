@@ -35,6 +35,7 @@ test("every knob set: the entry's over the format's defaults (anthropic: no pref
     hat: "h",
   })
   assert.deepEqual(full, {
+    connection: "relay/claude",
     format: "anthropic",
     tools: true,
     prefill: true,
@@ -50,7 +51,14 @@ test("every knob set: the entry's over the format's defaults (anthropic: no pref
 test("nothing set: the format's defaults (gemini: prefill false), and no key for what is absent", () => {
   const { cache: _, ...bare } = p
   const { model: _plainModel, ...plain } = bind(connection(bare, { id: ModelId.make("g"), format: "gemini" }, key))
-  assert.deepEqual(plain, { format: "gemini", tools: true, prefill: false, structured: "schema", reasoningBack: true })
+  assert.deepEqual(plain, {
+    connection: "relay/g",
+    format: "gemini",
+    tools: true,
+    prefill: false,
+    structured: "schema",
+    reasoningBack: true,
+  })
   assert.equal(bind(connection(p, { id: ModelId.make("text-only"), capabilities: { tools: false } }, key)).tools, false)
   assert.equal(
     bind(

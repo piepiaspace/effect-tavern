@@ -22,7 +22,7 @@ import {
   type StateBand,
 } from "./state-schema.ts"
 
-import { newsState } from "./state-news.ts"
+import { newsState, newsStateText as formatNewsState } from "./state-news.ts"
 export { parseScopePath, readScopePath } from "./state-path.ts"
 export { newsState }
 
@@ -69,10 +69,7 @@ export const JsonPatchOp = Schema.Union([
 export type JsonPatchOp = typeof JsonPatchOp.Type
 export const JsonPatchSchema = Schema.Array(JsonPatchOp)
 
-export const StateSpec = Schema.Struct({
-  schema: Schema.Record(Schema.String, Schema.Unknown),
-  initial: Schema.Json,
-})
+export const StateSpec = Schema.Struct({ schema: Schema.Record(Schema.String, Schema.Unknown), initial: Schema.Json })
 export type StateSpec = typeof StateSpec.Type
 export const CardLogic = Schema.Union([Schema.String, Schema.Struct({ source: Schema.String })])
 export type CardLogic = typeof CardLogic.Type
@@ -111,6 +108,7 @@ export interface CompiledState {
   readonly listFields: () => readonly ResolvedNode[]
   readonly visibleState: (state: Schema.Json) => Schema.Json
   readonly newsState: (state: Schema.Json) => Schema.Json
+  readonly newsStateText: (state: Schema.Json) => string | undefined
   readonly bandOf: (path: string, value: unknown) => StateBand | undefined
   readonly bakePatch: (
     base: Schema.Json,
@@ -186,10 +184,8 @@ export const compileState = (spec: StateSpec = EMPTY_STATE_SPEC): CompiledState 
   const validateEffect = (value: unknown): Effect.Effect<Schema.Json, StateError> =>
     Effect.try({
       try: () => validate(value),
-      catch: (cause) =>
-        cause instanceof StateError
-          ? cause
-          : new StateError({ message: cause instanceof Error ? cause.message : String(cause) }),
+      catch: (e) =>
+        e instanceof StateError ? e : new StateError({ message: e instanceof Error ? e.message : String(e) }),
     })
 
   const initial = validate(spec.initial)
@@ -431,6 +427,8 @@ export const compileState = (spec: StateSpec = EMPTY_STATE_SPEC): CompiledState 
     ]
   }
 
+  let visibleInitial: Schema.Json | undefined
+  const visInit = () => (visibleInitial ??= visibleState(initial))
   return {
     spec,
     jsonSchema,
@@ -445,7 +443,8 @@ export const compileState = (spec: StateSpec = EMPTY_STATE_SPEC): CompiledState 
     resolvePointer,
     listFields,
     visibleState,
-    newsState: (state) => newsState(initial, state),
+    newsState: (raw) => (isEmpty ? {} : newsState(visInit(), visibleState(raw))),
+    newsStateText: (raw) => (isEmpty ? undefined : formatNewsState(visInit(), visibleState(raw))),
     bandOf,
     bakePatch,
     setAtPointer,

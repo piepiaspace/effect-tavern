@@ -66,12 +66,15 @@ export const secs = (ms: number): string => `${(ms / 1000).toFixed(ms < 10_000 ?
 const fmt = (n: number): string => n.toLocaleString("en-US")
 
 export const sum = (calls: readonly Call[]): Usage =>
-  calls.reduce(
+  calls.reduce<Usage>(
     (u, c) => ({
       input: u.input + c.usage.input,
       output: u.output + c.usage.output,
       cacheRead: u.cacheRead + c.usage.cacheRead,
       cacheWrite: u.cacheWrite + c.usage.cacheWrite,
+      ...(u.reasoning !== undefined || c.usage.reasoning !== undefined
+        ? { reasoning: (u.reasoning ?? 0) + (c.usage.reasoning ?? 0) }
+        : {}),
     }),
     { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
   )

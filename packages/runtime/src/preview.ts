@@ -41,6 +41,7 @@ import { type Disclosure, type Lore } from "./lore.ts"
 import { expand, expandInput, fill, keepHoles, unfilled, type Names } from "./names.ts"
 import { conditionChildren, unlockPath, unlocks } from "./paths.ts"
 import { cond, labels } from "./phrase.ts"
+import { echoEnabled } from "./pipeline/notebook.ts"
 import { applyPatch, compileState, fieldLabel, getAtPointer, type FieldKind } from "./state.ts"
 import type { Schema } from "effect"
 import { turnDirection, requestDetailed, type Ask, type Common, type HatSource } from "./request.ts"
@@ -1037,6 +1038,9 @@ export const previewNarrate = (opts: PreviewNarrateInput): PreviewNarrateResult 
   const direction = turnDirection(assumed.assumedDirection ?? basePath.at(-1)?.notebook?.nextDirection, input.note)
   deliveries = withLoreOffers(deliveries, resident, L.entries, gate.offered)
 
+  const activeMotifs =
+    echoEnabled(RT.resolved.polish?.echo) && basePath.at(-1)?.motifs?.length ? basePath.at(-1)!.motifs : undefined
+
   const prepped = prepareNarrate({
     card,
     resolvedTrace: RT,
@@ -1051,10 +1055,9 @@ export const previewNarrate = (opts: PreviewNarrateInput): PreviewNarrateResult 
     history: story ? here.history() : narratorHistory(basePath),
     summarized: sum !== undefined,
     told: latest([...resident, ...deliveries]),
-    stateText: compiledState.isEmpty
-      ? undefined
-      : JSON.stringify(compiledState.newsState(compiledState.visibleState(overriddenState))),
+    stateText: compiledState.newsStateText(overriddenState),
     direction,
+    ...(activeMotifs && { motifs: activeMotifs }),
     input,
     events: gateEvents,
     packNames,

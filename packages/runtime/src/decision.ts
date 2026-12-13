@@ -10,7 +10,7 @@ import type { Unit } from "./context.ts"
 import { sectionTitle } from "./lore.ts"
 import { POLISH_GUIDE, type BuiltinTag, type Target } from "./polish.ts"
 import { tag } from "./request.ts"
-export const TOP = 8 // read_context's per-call cap
+export const TOP = 8 // per-call lore delivery cap (contextLookup.read)
 
 // The questions, each followed by the unit's title, the rule or the entry's text. Measured in Chinese by server
 // bin/decision-lookup.ts (#168), decision-replay.ts and decision-probe.ts; kept as measured.

@@ -48,7 +48,9 @@ export const policyFor = (contextTokens?: number, threshold = share): Policy => 
     }
   }
   const window = contextTokens ?? DEFAULT_CONTEXT_TOKENS
-  const usable = Math.max(0, Math.floor(window * ratio) - reserve)
+  const budget = Math.floor(window * ratio)
+  const effectiveReserve = Math.min(reserve, Math.floor(budget * 0.25))
+  const usable = Math.max(0, budget - effectiveReserve)
   const swapCeiling = Math.min(SWAP_CEILING_CAP, usable)
   const prewarm = Math.min(PREWARM_CAP, Math.floor((swapCeiling * 2) / 3))
   const lowTarget = Math.min(LOW_TARGET_CAP, Math.floor(swapCeiling / 3))
@@ -155,30 +157,37 @@ export const resolveWindow = (
   const boundary = boundaryIndex(path)
   const turns = path.slice(boundary)
   const start = stickyStartIndex(turns)
-  let activeTokens = headCost
-  let lastHandoffIdx = -1
-  let tokensAfterHandoff = 0
-  for (let i = start; i < turns.length; i++) {
-    const c = cost(turns[i])
-    activeTokens += c
-    if (turns[i].handoff?.trim()) {
-      lastHandoffIdx = i
-      tokensAfterHandoff = 0
-    } else if (lastHandoffIdx >= 0) {
-      tokensAfterHandoff += c
+  const measureFrom = (from: number) => {
+    let activeTokens = headCost
+    let lastHandoffIdx = -1
+    let tokensAfterHandoff = 0
+    for (let i = from; i < turns.length; i++) {
+      const c = cost(turns[i])
+      activeTokens += c
+      if (turns[i].handoff?.trim()) {
+        lastHandoffIdx = i
+        tokensAfterHandoff = 0
+      } else if (lastHandoffIdx >= 0) {
+        tokensAfterHandoff += c
+      }
+    }
+    return {
+      tokens: activeTokens,
+      hasPrewarmedHandoff: p.prewarm > 0 && lastHandoffIdx >= from && tokensAfterHandoff < p.prewarm,
     }
   }
-  const hasPrewarmedHandoff = lastHandoffIdx >= start && tokensAfterHandoff < p.prewarm
-  const swapStart = chooseSwapStart(turns, start, cost, headCost, p, activeTokens)
+  const beforeSwap = measureFrom(start)
+  const swapStart = chooseSwapStart(turns, start, cost, headCost, p, beforeSwap.tokens)
   const effectiveStart = swapStart ?? start
+  const metrics = swapStart !== undefined ? measureFrom(effectiveStart) : beforeSwap
   return {
     boundary,
     turns,
     start: effectiveStart,
     absolute: boundary + effectiveStart,
-    tokens: activeTokens,
+    tokens: metrics.tokens,
     summary: handoffBefore(turns, effectiveStart),
-    hasPrewarmedHandoff,
+    hasPrewarmedHandoff: metrics.hasPrewarmedHandoff,
     swapStart,
     swapNodeId: swapStart !== undefined ? turns[swapStart].id : undefined,
   }

@@ -305,17 +305,14 @@ export const replyText = (messages: readonly ModelMessage[]) =>
     .join("\n")
 
 export interface Model {
+  connection?: string
   exchange?: Observer
   format: Format
   model: LanguageModel
-  /** Explicitly false disables native tool stages; absence uses the format baseline. */
-  tools?: boolean
-  /** The connection's `capabilities.prefill`; false rejects a request ending in an assistant message at the wire. */
-  prefill: boolean
-  /** The connection's `capabilities.structured`: `"schema"`, `"tool"` (forced single tool), or `"json"`. */
-  structured?: Capabilities["structured"]
-  /** The connection's `capabilities.reasoningBack`: past turns' reasoning parts are sent back. */
-  reasoningBack?: boolean
+  tools?: boolean // explicitly false disables native tool stages; absence uses the format baseline
+  prefill: boolean // connection's `capabilities.prefill`; false rejects a trailing assistant message at the wire
+  structured?: Capabilities["structured"] // `"schema"`, `"tool"` (forced single tool), or `"json"`
+  reasoningBack?: boolean // connection's `capabilities.reasoningBack`: past turns' reasoning parts are sent back
   effort?: Effort
   maxOutputTokens?: number
   cache?: CacheMode // the connection's cache policy ("5m" | "1h" | "off")
@@ -562,6 +559,7 @@ const spyGenerate = (model: LanguageModel) => {
             output: res.usage.outputTokens.total ?? 0,
             cacheRead: res.usage.inputTokens.cacheRead ?? 0,
             cacheWrite: res.usage.inputTokens.cacheWrite ?? 0,
+            ...(res.usage.outputTokens.reasoning ? { reasoning: res.usage.outputTokens.reasoning } : {}),
           },
         }
         return res

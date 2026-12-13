@@ -135,27 +135,16 @@ export type PublicEvent = TimelineEvent | PublicError
  *  `ConnectionError`) rides it the same way, into Settings → 服务商, and every other failure by its fault code. */
 import { NoModel } from "@effect-tavern/provider/src/providers.ts"
 export { NoModel } from "@effect-tavern/provider/src/providers.ts"
-
 import { PreviewError } from "./errors.ts"
-
 const FREE_CHAT_PREPARED = prepareCard(
-  {
-    id: CardId.make(FREE_CHAT_ID),
-    title: "自由对话",
-    fiction: [],
-    greetings: [],
-    lore: [],
-    guard: [],
-  },
+  { id: CardId.make(FREE_CHAT_ID), title: "自由对话", fiction: [], greetings: [], lore: [], guard: [] },
   0,
 )
-
 const PreviewInputSchema = Schema.Struct({
   text: Schema.String,
   note: Schema.optional(Schema.String),
   invoke: Schema.optional(Schema.Array(ResourceId)),
 })
-
 const PreviewHead = {
   hatId: Schema.optional(Schema.NullOr(HatId)),
   candidateHat: Schema.optional(Schema.Unknown),
@@ -279,7 +268,7 @@ export const library = ({
     return env(phase === "author" ? "record" : phase, onExchange)
   }
   /** The fold policy off the narrate pair's model entry (the one stage that reads the unfolded tail), never throwing:
-   *  `GET /nodes` folds before any model is needed, on a fresh install too. No pair, no entry, or pinned → 1M default. */
+   *  `GET /nodes` folds before any model is needed, on a fresh install too. No pair, no entry, or pinned → 128K default. */
   const policy = () => {
     const r = activeRouting()
     const pair = r.stages?.narrate ?? r.default
@@ -619,7 +608,12 @@ export const library = ({
       return { card: r?.cardTitle ?? cards.prepared(cardId).card.title ?? cardId, story: r?.title ?? null }
     }
     // a turn's end may leave one idle session too many: it counts against the cap from then on
-    const turn = makeTurn(session, logbook.turn(id, title), () => sessions.evict())
+    const turn = makeTurn(
+      session,
+      logbook.turn(id, title),
+      () => sessions.evict(),
+      () => void model("direct"),
+    )
     const opened = { session, turn, card: cardId }
     liveCards.set(cardId, (liveCards.get(cardId) ?? 0) + 1)
     sessions.set(id, opened)
@@ -650,6 +644,10 @@ export const library = ({
         if (e.kind !== "change") return e
         return { kind: "change", ...timelineChange(s, e) }
       }),
+    )
+  const eachTurn = (f: (t: Turn) => Effect.Effect<void>) =>
+    Effect.suspend(() =>
+      Effect.forEach([...sessions.values()], ({ turn }) => f(turn), { concurrency: "unbounded", discard: true }),
     )
   return {
     reportDefect: logbook.defect,
@@ -686,6 +684,8 @@ export const library = ({
     abort: () => {
       for (const { turn } of sessions.values()) turn.abort()
     },
+    close: eachTurn((t) => t.close),
+    drain: eachTurn((t) => t.drain),
     /** A story's turn in flight (turn.ts), beside its session. */
     turn: (id: StoryId): Turn => open(id).turn,
     submit: (id: StoryId, action: unknown) => {

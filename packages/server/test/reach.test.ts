@@ -294,7 +294,7 @@ test("a command reaches its library in process or over a listener", async () => 
         assert.equal(r.at, undefined)
         assert.deepEqual(await r.host.cards(), [])
         assert.equal(readFileSync(lockFile(nobody), "utf8"), String(process.pid))
-        r.host.close()
+        await r.host.close()
         assert.ok(!existsSync(lockFile(nobody)))
       }
       assert.equal(process.listenerCount("SIGTERM"), 0)
@@ -306,7 +306,7 @@ test("a command reaches its library in process or over a listener", async () => 
       const stale = await reach({ data: nobody, fake: true })
       assert.equal(stale.at, undefined)
       assert.ok(!existsSync(addressFile(nobody)))
-      stale.host.close()
+      await stale.host.close()
 
       // an owner that announced: reached over the network, found, and checked under MODEL=fake
       const owned = join(dir, "owned")

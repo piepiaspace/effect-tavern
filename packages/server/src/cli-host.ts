@@ -74,7 +74,9 @@ export interface CliHost {
   submit(id: StoryId, action: Action, emit: Emit): Promise<void>
   attach(id: StoryId, emit: Emit): Promise<void>
   stop(id: StoryId): Promise<unknown>
-  close(): void
+  /** Awaits in-process background notebook/dream tasks before exiting a single-shot CLI run. */
+  drain?(timeoutMs?: number): Promise<void>
+  close(): void | Promise<void>
 }
 
 // SSE frames may be split at any byte; the shared decoder preserves split UTF-8 characters and rejects truncated frames.

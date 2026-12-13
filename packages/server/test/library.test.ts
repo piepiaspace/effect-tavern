@@ -552,7 +552,7 @@ test("Routing: a stage runs on its own pair, else the default's, else the enviro
   lib.providers.put(relay)
   lib.routing.write({ default: pair("m"), stages: { lookup: pair("n") } })
   assert.deepEqual([on(lib.model("lookup")), on(lib.model("narrate"))], ["n", "m"])
-  assert.deepEqual([lib.policy(), lib.policy().swapCeiling], [policyFor(16000), 0]) // a 16k window folds everything it may
+  assert.deepEqual([lib.policy(), lib.policy().swapCeiling], [policyFor(16000), 6000]) // a 16k window keeps a positive breathing band
   lib.routing.write({ default: pair("m"), foldThreshold: 1, stages: { lookup: pair("n") } })
   assert.equal(lib.policy().swapCeiling, Number.POSITIVE_INFINITY) // 100% disables folding
   lib.routing.write({ default: pair("m"), stages: { lookup: pair("n") } })

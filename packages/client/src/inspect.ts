@@ -569,7 +569,7 @@ export const digest = (r: Row, f: Facts): Digest => {
     }
     case "direct": {
       const d = directed(r)
-      const summary = d?.nextDirection ?? d?.beats?.[0] ?? d?.offscreen?.[0]
+      const summary = d?.nextDirection ?? d?.beats?.[0] ?? d?.offscreen?.[0] ?? d?.handoff
       const counts = (["motifs", "notes"] as const).flatMap((word) => {
         const n = d?.[word]?.length
         return n ? [{ word, n }] : []

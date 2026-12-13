@@ -927,3 +927,39 @@ test("Usage.reasoning captures reasoningTokens while remaining backward-compatib
     reasoning: 3,
   })
 })
+
+test("bind attaches connection id and spyGenerate preserves outputTokens.reasoning on ToolChoiceViolationError", async () => {
+  const Check = Schema.Struct({ ok: Schema.Boolean })
+  const m = bind(
+    {
+      id: "conn/reasoning-check",
+      format: "openai-compatible",
+      endpoint: { url: "https://bridge.example", resolution: "format-default" },
+      credential: { type: "api_key", key: "sk-test0123456789abcdef" },
+      model: "gpt-5",
+      capabilities: { structured: "tool" },
+    },
+    {
+      fetch: async () =>
+        Response.json({
+          id: "chatcmpl_block",
+          object: "chat.completion",
+          created: 1,
+          model: "gpt-5",
+          choices: [{ index: 0, message: { role: "assistant", content: "blocked" }, finish_reason: "content_filter" }],
+          usage: {
+            prompt_tokens: 12,
+            completion_tokens: 18,
+            total_tokens: 30,
+            completion_tokens_details: { reasoning_tokens: 11 },
+          },
+        }),
+    },
+  )
+  assert.equal(m.connection, "conn/reasoning-check")
+  const res = await Effect.runPromise(
+    Effect.result(object(m, Check, [{ role: "user", content: "hi" }], { name: "check" })),
+  )
+  assert.equal(res._tag, "Failure")
+  assert.equal(res.failure.usage?.reasoning, 11)
+})

@@ -14,6 +14,7 @@ export interface Directed {
   motifs?: readonly string[]
   notes?: readonly { readonly key: string; readonly body: string }[]
   forget?: readonly string[]
+  handoff?: string
 }
 
 export const directRole = (rs: readonly Row[], i: number): DirectRole | undefined => {
@@ -41,6 +42,7 @@ export const directed = (r: Row): Directed | undefined => {
       : [],
   )
   const forget = strings(v["forget"])
+  const handoff = typeof v["handoff"] === "string" ? v["handoff"].trim() : ""
   return {
     ...(nextDirection && { nextDirection }),
     ...(beats.length && { beats }),
@@ -48,5 +50,6 @@ export const directed = (r: Row): Directed | undefined => {
     ...(motifs.length && { motifs }),
     ...(notes.length && { notes }),
     ...(forget.length && { forget }),
+    ...(handoff && { handoff }),
   }
 }

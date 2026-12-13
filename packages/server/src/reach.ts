@@ -58,10 +58,15 @@ const defaultInProcess = async (c: Pick<Config, "data" | "fake">): Promise<CliHo
   const { lib, data } = await openHost({ data: c.data, fake: c.fake })
   return {
     ...host(handle(lib, { dirs: true, scripted: c.fake })),
-    close: () => {
-      lib.abort()
-      data.close()
-    },
+    drain: (timeoutMs = 30_000) =>
+      Effect.runPromise(lib.drain.pipe(Effect.timeoutOption(Duration.millis(timeoutMs)), Effect.asVoid)),
+    close: () =>
+      Effect.runPromise(
+        Effect.ensuring(
+          lib.close,
+          Effect.sync(() => data.close()),
+        ),
+      ),
   }
 }
 

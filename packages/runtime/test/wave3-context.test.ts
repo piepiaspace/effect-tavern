@@ -16,6 +16,7 @@ import type { Policy } from "../src/history.ts"
 import { NodeId, PackId } from "../src/ids.ts"
 import type { Turn } from "../src/journal.ts"
 import * as Log from "../src/log.ts"
+import { previewNarrate } from "../src/preview.ts"
 import { prepareSandbox } from "../src/sandbox/index.ts"
 import { makeSession, outcome } from "../src/session.ts"
 import { compileState, newsState } from "../src/state.ts"
@@ -346,4 +347,49 @@ test("prewarm in alone mode includes full active window and prior handoff even a
     /UNIQUE_EARLIER_TURN_ZERO/,
     "prewarm alone path includes active window turns before the last dreamt marker",
   )
+})
+
+test("dormant all-zero newsState omits empty state tags and previewNarrate projects activeMotifs", () => {
+  const dormant = compileState({
+    schema: {
+      type: "object",
+      properties: {
+        score: { type: "number" },
+        secret: { type: "string", "x-hidden": true },
+      },
+    },
+    initial: { score: 0, secret: "hidden" },
+  })
+  assert.deepEqual(dormant.newsState({ score: 0, secret: "changed" }), {})
+  assert.equal(dormant.newsStateText({ score: 0, secret: "changed" }), undefined)
+  assert.equal(dormant.newsStateText({ score: 5, secret: "changed" }), '{"score":5}')
+
+  // previewNarrate projects parent Turn.motifs into <avoid_motifs> identically to narration.ts
+  const t0: Turn = {
+    id: NodeId.make(0),
+    parent: null,
+    input: { text: "start" },
+    deliveries: [],
+    read: [],
+    end: "end",
+    reply: [{ type: "text", text: "A lantern flickered." }],
+    patches: [],
+    events: [],
+    theaters: {},
+    motifs: ["flickering lantern", "cold iron"],
+  }
+  const pv = previewNarrate({
+    card: chat,
+    rows: {},
+    connection: { format: "openai-compatible", prefill: true, reasoningBack: false, routingSource: "stage" },
+    facet: "story",
+    storyId: "s1" as never,
+    nodeId: t0.id,
+    storyPath: [t0],
+    branchHead: t0.id,
+    input: { text: "Look up." },
+  })
+  const allPreview = pv.messages.map((m) => (typeof m.content === "string" ? m.content : "")).join("\n")
+  assert.match(allPreview, /<avoid_motifs>/)
+  assert.match(allPreview, /flickering lantern; cold iron/)
 })

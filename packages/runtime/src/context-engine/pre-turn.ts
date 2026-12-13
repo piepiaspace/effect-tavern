@@ -160,8 +160,8 @@ export const makePrepareTurn = (deps: ContextEngineDeps) => {
       const hasInput = Boolean(input.text || input.note || input.invoke?.length)
       const lookup = contextLookup(resources, latest([...resident, ...deliveries]))
       const visibleState = compiledState.isEmpty ? undefined : compiledState.visibleState(openState)
-      const newsVisibleState = visibleState !== undefined ? compiledState.newsState(visibleState) : undefined
-      const visibleStateText = newsVisibleState !== undefined ? JSON.stringify(newsVisibleState) : undefined
+      const newsVisibleState = compiledState.isEmpty ? undefined : compiledState.newsState(openState)
+      const visibleStateText = compiledState.newsStateText(openState)
       const parent = !boundary ? path.at(-1) : undefined
       const ready = parent?.notebook?.nextDirection
       const notebook = hasDirector ? resolveNotebook(path, ready) : undefined

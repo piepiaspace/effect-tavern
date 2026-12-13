@@ -721,6 +721,7 @@ const en: Dict = {
     count: "{n|note|notes}",
     editNamed: "Edit note “{key}”",
     fromTurn: "“{key}”, turn {n}",
+    handoff: "Handoff",
     keep: "Organize notes",
     keepFailed: "Could not start organizing notes",
     keeping: "Organizing",

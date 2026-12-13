@@ -13,6 +13,7 @@ import {
   joinPlans,
   planForget,
   planUpsert,
+  pruneNoteBodies,
   withoutTouched,
   type NoteMeta,
   type NotePlan,
@@ -40,12 +41,13 @@ export const DreamOutput = Schema.Struct({
 })
 
 const said = (t: Turn) => [t.input.text, t.input.note].filter((s) => s?.trim()).join("\n")
+export const hasTurnText = (t: Turn): boolean => Boolean(said(t).trim() || prose(t).trim())
 const turnTokens = (t: Turn) => tokens(said(t)) + tokens(prose(t))
 export const freshTokens = (turns: readonly Turn[]) => turns.reduce((n, t) => n + turnTokens(t), 0)
 
 /** The turns after the last one `kept` says the notes were kept to, those with any text. */
 export const freshTurns = (path: readonly Turn[], kept: (t: Turn) => boolean = (t) => !!t.dreamt): readonly Turn[] =>
-  path.slice(path.findLastIndex(kept) + 1).filter((t) => said(t).trim() || prose(t).trim())
+  path.slice(path.findLastIndex(kept) + 1).filter(hasTurnText)
 
 /** The newest of `turns` within the request's ceiling, never none. */
 export const newestTurns = (turns: readonly Turn[]): readonly Turn[] => {
@@ -137,7 +139,7 @@ export const planDream = (
       return []
     }
   }
-  const { ops, bodies } = joinPlans([
+  const joined = joinPlans([
     ...(out.forget ?? []).flatMap((key) => attempt(() => planForget(now, key))),
     ...(out.notes ?? []).flatMap((draft) =>
       attempt(() => {
@@ -147,5 +149,6 @@ export const planDream = (
       }),
     ),
   ])
-  return { ops: withoutTouched(ops, before, now), bodies, refused }
+  const ops = withoutTouched(joined.ops, before, now)
+  return { ops, bodies: pruneNoteBodies(ops, joined.bodies), refused }
 }

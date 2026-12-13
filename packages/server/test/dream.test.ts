@@ -1,12 +1,17 @@
 import { fake, fakeText, type FakeCall } from "@effect-tavern/provider"
 import { DREAM } from "@effect-tavern/runtime/src/context-engine/prompts.ts"
+import { ModelId, ProviderId } from "@effect-tavern/runtime/src/ids.ts"
 import { hashUtf8 } from "@effect-tavern/runtime/src/storage.ts"
 import { defaultAnswer, readStage } from "@effect-tavern/runtime/support/script.ts"
+import { Effect } from "effect"
 import { test, vi } from "vite-plus/test"
 import assert from "node:assert/strict"
 import { chat } from "../../runtime/test/cards/index.ts"
+import { host } from "../src/cli-host.ts"
 import { open } from "../src/data.ts"
 import { library } from "../src/library.ts"
+import { play } from "../src/play.ts"
+import { handle } from "../src/serve.ts"
 import { collect } from "./helpers.ts"
 
 const LONG = "雾港的夜里，她数着出口。".repeat(700)
@@ -98,5 +103,190 @@ test("dropping the dream's node, or closing the story, ends it; dropping another
       d.lib.abort()
       d.data.close()
     }
+  }
+})
+
+test("lib.drain awaits background dreaming naturally, and lib.close interrupts and awaits before DB close", async () => {
+  // 1. lib.drain waits for the in-flight dream to finish and commit
+  const d1 = await dreaming()
+  try {
+    let drained = false
+    const draining = Effect.runPromise(d1.lib.drain).then(() => {
+      drained = true
+    })
+    await Promise.resolve()
+    assert.equal(drained, false)
+    d1.release.resolve()
+    await draining
+    assert.equal(drained, true)
+    assert.equal(d1.lib.session(d1.story).log.nodes.get(d1.base)!.dreamt, true)
+  } finally {
+    d1.release.resolve()
+    await Effect.runPromise(d1.lib.close)
+    d1.data.close()
+  }
+
+  // 2. lib.close interrupts the in-flight dream and waits for it to settle before data.close()
+  const d2 = await dreaming()
+  try {
+    d2.release.resolve()
+    await Effect.runPromise(d2.lib.close)
+    assert.equal(d2.lib.turn(d2.story).activity.dreaming, undefined)
+    d2.data.close()
+  } finally {
+    d2.release.resolve()
+    d2.data.close()
+  }
+})
+
+test("POST /nodes/:id/dream returns 404 for missing node, 400 for Rejected or misconfigured model, 200 non-blocking otherwise", async () => {
+  const data = open(":memory:")
+  const lib = library({ data })
+  const wire = handle(lib)
+  try {
+    lib.cards.install(chat, { via: "file" })
+    const story = lib.stories.create(chat.id)
+    const root = lib.session(story).greet({ text: "Fog." }).node!.id
+    const postDream = (node: number) =>
+      wire(
+        new Request(`http://tavern/nodes/${node}/dream`, {
+          method: "POST",
+          headers: { "x-tavern-story": String(story) },
+        }),
+      )
+
+    // Missing node -> 404
+    const missing = await postDream(999)
+    assert.equal(missing.status, 404)
+
+    // Pre-flight model check: no model configured -> 400 no-model synchronously
+    const noModel = await postDream(root)
+    assert.equal(noModel.status, 400)
+    assert.equal((await noModel.json()).code, "no-model")
+
+    // Pre-flight model check: disabled provider -> 400 ConnectionError synchronously
+    data.providers.put({
+      id: ProviderId.make("p1"),
+      name: "P1",
+      enabled: false,
+      defaultFormat: "openai-compatible",
+      endpoints: { "openai-compatible": { url: "https://example.com/v1" } },
+      models: [{ id: ModelId.make("m1") }],
+    })
+    data.routing.write({ default: { provider: "p1", model: "m1" } })
+    const disabled = await postDream(root)
+    assert.equal(disabled.status, 400)
+    assert.equal((await disabled.json()).code, "provider-disabled")
+  } finally {
+    await Effect.runPromise(lib.close)
+    data.close()
+  }
+
+  // With a working model: Rejected (greeting has no fresh turns) -> 400, valid turn -> 200 non-blocking
+  const data2 = open(":memory:")
+  const model = fake((call) => {
+    if (fakeText(call.prompt.at(-1)!).endsWith(DREAM))
+      return {
+        text: JSON.stringify({ notes: [{ key: "地点/雾港", summary: "a port", body: "Foggy.", turnRefs: [1] }] }),
+      }
+    return defaultAnswer(readStage(call), { options: [] })
+  })
+  const lib2 = library({ data: data2, model: () => model })
+  const wire2 = handle(lib2)
+  try {
+    lib2.cards.install(chat, { via: "file" })
+    const story = lib2.stories.create(chat.id)
+    const root = lib2.session(story).greet({ text: "" }).node!.id
+    const postDream = (node: number) =>
+      wire2(
+        new Request(`http://tavern/nodes/${node}/dream`, {
+          method: "POST",
+          headers: { "x-tavern-story": String(story) },
+        }),
+      )
+
+    const rejected = await postDream(root)
+    assert.equal(rejected.status, 400)
+    assert.equal((await rejected.json()).code, "rejected")
+
+    await collect(lib2.submit(story, { kind: "act", input: { text: "Walk." } }))
+    const turnNode = lib2.session(story).log.head!
+    const ok = await postDream(turnNode)
+    assert.equal(ok.status, 200)
+    assert.deepEqual(await ok.json(), { dreaming: turnNode })
+    await Effect.runPromise(lib2.drain)
+    assert.equal(lib2.session(story).log.nodes.get(turnNode)!.dreamt, true)
+    // Dreaming again on the same node with no new turns -> 400 rejected
+    const again = await postDream(turnNode)
+    assert.equal(again.status, 400)
+    assert.equal((await again.json()).code, "rejected")
+  } finally {
+    await Effect.runPromise(lib2.close)
+    data2.close()
+  }
+})
+
+test("play /dream throws when dream fails mid-flight, and --input drains background work before returning", async () => {
+  const log = vi.spyOn(console, "log").mockImplementation(() => {})
+  const err = vi.spyOn(console, "error").mockImplementation(() => {})
+  try {
+    // 1. Mid-flight dream failure in /dream
+    const data = open(":memory:")
+    const failing = fake((call) => {
+      if (fakeText(call.prompt.at(-1)!).endsWith(DREAM)) throw new Error("dream upstream boom")
+      return defaultAnswer(readStage(call), { options: [] })
+    })
+    const lib = library({ data, model: () => failing })
+    try {
+      lib.cards.install(chat, { via: "file" })
+      const story = lib.stories.create(chat.id)
+      await collect(lib.submit(story, { kind: "greet" }))
+      await collect(lib.submit(story, { kind: "act", input: { text: "Look around." } }))
+      let drained = false
+      const cli = {
+        ...host(handle(lib)),
+        drain: async () => {
+          await Effect.runPromise(lib.drain)
+          drained = true
+        },
+      }
+      await assert.rejects(
+        () => play(cli, String(story), { input: "/dream", jsonl: true }),
+        /dream upstream boom|dream/,
+      )
+      assert.equal(drained, false)
+    } finally {
+      await Effect.runPromise(lib.close)
+      data.close()
+    }
+
+    // 2. Single-shot --input drains background work before exiting play()
+    const d = await dreaming()
+    try {
+      let drained = false
+      const drainEntered = Promise.withResolvers<void>()
+      const cli = {
+        ...host(handle(d.lib)),
+        drain: async () => {
+          drainEntered.resolve()
+          await Effect.runPromise(d.lib.drain)
+          drained = true
+        },
+      }
+      const p = play(cli, String(d.story), { input: "/tree", jsonl: true })
+      await drainEntered.promise
+      assert.equal(drained, false)
+      d.release.resolve()
+      await p
+      assert.equal(drained, true)
+      assert.equal(d.lib.session(d.story).log.nodes.get(d.base)!.dreamt, true)
+    } finally {
+      d.release.resolve()
+      await Effect.runPromise(d.lib.close)
+      d.data.close()
+    }
+  } finally {
+    log.mockRestore()
+    err.mockRestore()
   }
 })

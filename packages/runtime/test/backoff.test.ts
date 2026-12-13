@@ -122,3 +122,100 @@ test("a turn's first blocked probe stands for the rest of that turn", async () =
     ["record", "backoff:blocked"],
   ])
 })
+
+test("asked: true bypasses ancestor cooldown but never a same-node blocked mark", () => {
+  const b = makeBlockedBackoff()
+  b.note(NodeId.make(1), "c", "blocked")
+  b.note(NodeId.make(2), "c", "blocked")
+  const ancestors = [{ id: NodeId.make(1) }, { id: NodeId.make(2) }]
+  assert.equal(b.cooling({ node: NodeId.make(3), path: ancestors, asked: false }, "c"), true)
+  assert.equal(b.cooling({ node: NodeId.make(3), path: ancestors, asked: true }, "c"), false)
+  b.note(NodeId.make(3), "c", "blocked")
+  assert.equal(b.cooling({ node: NodeId.make(3), path: ancestors, asked: true }, "c"), true)
+})
+
+test("polish gate slice probe runs during cooldown without resetting it, and a blocked slice stops full-text probes on the same turn", async () => {
+  let blockGate = false
+  let blockFull = true
+  const calls: string[] = []
+  const decision = (): BoundDecision => ({
+    mode: "native",
+    modelId: "m",
+    connection: "one",
+    decide: (state, questions) => {
+      const isGate = Object.keys(questions).some((k) => k.startsWith("t"))
+      calls.push(isGate ? "gate" : "full")
+      if (isGate && blockGate) return Effect.fail(safetyBlocked())
+      if (!isGate && blockFull) return Effect.fail(safetyBlocked())
+      return Effect.succeed({
+        answers: Object.fromEntries(Object.keys(questions).map((k) => [k, 0.1])) as never,
+        usage: { input: 1, output: 1, cacheRead: 0, cacheWrite: 0 },
+      })
+    },
+  })
+  const S = makeSession({
+    card: {
+      ...chat,
+      lore: [],
+      guard: ["Stay in character."],
+      theaters: [{ id: ProductId.make("aside"), text: "aside", on: true, judge: "is it night?" }],
+    },
+    rows: () => ({
+      pack: {
+        id: "p" as never,
+        name: "p",
+        lexicon: [{ id: "l1", pattern: "forbidden", max: 0 }],
+      },
+    }),
+    model: () =>
+      fake((o) => {
+        const doc = readStage(o)
+        if (doc.phase === "narrate")
+          return {
+            text: `A forbidden lantern glowed by the harbor. ${"The night fog drifted slowly across the wet stone pier. ".repeat(5)}`,
+          }
+        return defaultAnswer(doc, { aside: "an aside" })
+      }),
+    decision,
+  })
+  const root = S.greet({ text: "Dusk." }).node!.id
+  const runTurn = async (parent: NodeId) => {
+    calls.length = 0
+    const probes: [string, unknown][] = []
+    const node = await Effect.runPromise(
+      outcome(
+        S.act(parent, { text: "go on" }).pipe(
+          Stream.tap((e) =>
+            Effect.sync(() => {
+              if (e.kind === "call" && e.via) probes.push([e.phase, (e.out as { error?: string }).error])
+            }),
+          ),
+        ),
+      ),
+    )
+    return { id: node.id, probes, sent: [...calls] }
+  }
+
+  // Turn 1 & 2: gate (slice) passes, paraJudges (full) gets blocked -> triggers branch cooldown
+  const t1 = await runTurn(root)
+  const t2 = await runTurn(t1.id)
+  assert.deepEqual(t1.sent, ["gate", "full"])
+  assert.deepEqual(t2.sent, ["gate", "full"])
+
+  // Turn 3 (during cooldown): gate (slice) STILL runs and passes, and MUST NOT reset cooldown for full-text probes
+  const t3 = await runTurn(t2.id)
+  assert.deepEqual(t3.sent, ["gate"])
+  assert.ok(t3.probes.some(([p, err]) => p === "polish" && err === "backoff:blocked"))
+  assert.ok(t3.probes.some(([p, err]) => p === "record" && err === "backoff:blocked"))
+
+  // Fresh sibling branch: if gate (slice) itself gets blocked, paraJudges AND theaters both skip
+  blockGate = true
+  blockFull = false
+  const sib = await runTurn(root)
+  assert.deepEqual(sib.sent, ["gate"])
+  assert.deepEqual(sib.probes, [
+    ["polish", "blocked:safety"],
+    ["polish", "backoff:blocked"],
+    ["record", "backoff:blocked"],
+  ])
+})

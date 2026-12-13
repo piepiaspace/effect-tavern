@@ -623,4 +623,13 @@ test("direct calls separate pre-turn and post-turn roles, skip 1/2 ordinals acro
     line: "礼拜堂内只剩理与新牧师。",
   })
   assert.deepEqual(directed(row({ phase: "direct", out: {} })), {})
+
+  const dream = row({
+    phase: "direct",
+    task: "dream",
+    out: { notes: [], handoff: "雾已落满钟楼阶梯。\n众人退回门廊。" },
+  })
+  assert.equal(directRole([dream], 0), "dream")
+  assert.deepEqual(directed(dream), { handoff: "雾已落满钟楼阶梯。\n众人退回门廊。" })
+  assert.deepEqual(digest(dream, facts), { pills: [], line: "雾已落满钟楼阶梯。" })
 })

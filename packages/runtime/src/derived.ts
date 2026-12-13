@@ -1,4 +1,4 @@
-import { replayPatch } from "./state-replay.ts"
+import { replayTurnState } from "./state-replay.ts"
 import type { Schema } from "effect"
 import type { Assembly } from "./assembly.ts"
 import { holds, type Cond, type State as Paths } from "./cond.ts"
@@ -72,9 +72,7 @@ const makeMechanics = (compiled: CompiledState, logic?: CompiledLogic) => {
   // static greeting has no gate, so its opening's events wait for the next turn's; a narrated opening read them itself.
   const settleFresh = (prev: Schema.Json, t: Turn) => {
     const openEvents = t.opening?.events ?? []
-    const pre = replayPatch(prev, t.opening?.patches ?? [])
-    const afterTurn = replayPatch(pre, t.patches)
-    const state = replayPatch(afterTurn, t.adjustPatch ?? [])
+    const { pre, state } = replayTurnState(prev, t)
     const gated = !!(t.input.text || t.input.note || t.input.invoke?.length)
     return {
       state,
@@ -351,7 +349,7 @@ export const derivedFor = (core: TurnMemoCore, assembly: Assembly, policy: () =>
       needsPrewarm: () => {
         const w = retained()
         const p = policy()
-        return Number.isFinite(p.prewarm) && w.tokens >= p.prewarm && !w.hasPrewarmedHandoff
+        return Number.isFinite(p.prewarm) && p.prewarm > 0 && w.tokens >= p.prewarm && !w.hasPrewarmedHandoff
       },
       fold: () => retained().start,
       summary: () => retained().summary,

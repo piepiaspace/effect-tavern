@@ -1010,6 +1010,7 @@ export const openSqlite = (file: string, onClose?: () => void) => {
         }
       },
       write: (c: Change<T>, log: Log<T>, filed?: Filed) => {
+        if (closed) return
         const steps = (c.dropped ?? []).map((id) => run("delete from node where story=? and id=?", story, id))
         const landed = c.nodes?.length ? (c.node ? [c.node, ...c.nodes] : c.nodes) : c.node ? [c.node] : []
         for (const node of landed)

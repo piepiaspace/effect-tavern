@@ -148,6 +148,7 @@ const trace: Call[] = [
     },
   ),
   call("record", 25000, 10000, { state: afterState, events: ["钟楼门开"] }),
+  call("direct", 25002, 1200, { notes: [], handoff: "雾已落满钟楼阶梯，众人退回门廊。" }, { task: "dream" }),
 ]
 registry.set(
   log,
@@ -199,6 +200,7 @@ const kept = new Map([
   ["阿列/灯", { summary: "灯油将尽", body: "灯只够再烧一夜。" }],
   ["渡口", { summary: "船停了", body: "雾散之前没有船。" }],
 ])
+const noteWriteStories: number[] = []
 let freshTurns = 2
 let dreams = 0
 let dreamingNode: NodeId | undefined
@@ -213,8 +215,10 @@ globalThis.fetch = tracked(async (input: RequestInfo | URL, init?: RequestInit) 
     const write = JSON.parse(init.body)
     if (write.node !== 1) throw Error("unexpected node")
     if (write.kind === "setNotebook") books.set(story, write.notebook)
-    else if (write.kind === "setNote") kept.set(write.key, { summary: write.summary, body: write.body })
-    else if (write.kind === "forgetNote") kept.delete(write.key)
+    else if (write.kind === "setNote") {
+      noteWriteStories.push(story)
+      kept.set(write.key, { summary: write.summary, body: write.body })
+    } else if (write.kind === "forgetNote") kept.delete(write.key)
     else throw Error("unexpected action")
     const event = { kind: "change", head: 1, node: registry.get(log).nodes.get(NodeId.make(1)) }
     return new Response(`data: ${JSON.stringify(event)}\n\nevent: end\n\n`)
@@ -304,6 +308,7 @@ const run = async () => {
         t("inspector.settle"),
         "阿列没说出口的话",
         "接下来的行动",
+        `direct${t("inspector.dream")}`,
         t("inspector.untold"),
         t("notebook.title"),
         t("notes.title"),
@@ -373,6 +378,40 @@ const run = async () => {
   check(await until(() => body().includes("门锁着")), "the notes it wrote arrive when it ends")
   check(await until(() => keepBtn(t("notes.keep"))?.disabled), "with no turn since, there is nothing to organize")
   await quiet()
+  named(t("notes.add"))?.click()
+  await until(() => notebookDialog()?.querySelector("textarea"))
+  const addKey = notebookDialog()?.querySelector<HTMLInputElement>(`input[aria-label="${t("notes.key")}"]`)
+  const addSummary = notebookDialog()?.querySelector<HTMLInputElement>(`input[aria-label="${t("notes.summary")}"]`)
+  const addBody = notebookDialog()?.querySelector<HTMLTextAreaElement>(`textarea[aria-label="${t("notes.body")}"]`)
+  if (addKey && addSummary && addBody) {
+    addKey.value = "钟楼/石阶"
+    addKey.dispatchEvent(new InputEvent("input", { bubbles: true }))
+    addSummary.value = "湿滑"
+    addSummary.dispatchEvent(new InputEvent("input", { bubbles: true }))
+    addBody.value = "青苔盖住了半级石阶。"
+    addBody.dispatchEvent(new InputEvent("input", { bubbles: true }))
+  }
+  await quiet()
+  const writesBefore = noteWriteStories.length
+  notebookSaveBtn()?.click()
+  registry.set(stories, listing(2))
+  await quiet()
+  check(
+    noteWriteStories.length === writesBefore + 1 && noteWriteStories.at(-1) === 1,
+    "a delayed note save targets the story it began on",
+  )
+  check(!notebookDialog()?.querySelector("textarea"), "switching stories closes an open note editor")
+  registry.set(stories, listing(1))
+  await quiet()
+  if (phone) {
+    toPane(t("inspector.pipeline"))
+    await until(() => shows(".pane.pipeline"))
+  }
+  line(`direct${t("inspector.dream")}`)!.click()
+  check(
+    await until(() => body().includes(t("notes.handoff")) && body().includes("雾已落满钟楼阶梯，众人退回门廊。")),
+    "a prewarm dream call renders its prose handoff instead of None",
+  )
   if (phone) {
     toPane(t("inspector.pipeline"))
     await until(() => shows(".pane.pipeline"))

@@ -28,7 +28,7 @@ import {
   type Session,
 } from "@effect-tavern/runtime/src/session.ts"
 import { makeSignal, type SignalAction } from "@effect-tavern/runtime/src/pipeline/signal.ts"
-import { Cause, Effect, Fiber, Queue, Stream } from "effect"
+import { Cause, Effect, Exit, FiberHandle, Queue, Scope, Stream } from "effect"
 
 /** What a subscriber reads: the session's events, and the failure as a last element (the wire's `error` event). */
 export type Out = Event | { kind: "error"; phase: Phase; at: number; cause: Cause.Cause<unknown> }
@@ -80,7 +80,6 @@ interface Run {
   halts: boolean
   next: NodeId // the log's next id when the run began: a node of the run has landed once it moved
   send: (a: SignalAction) => boolean
-  fiber?: Fiber.Fiber<void>
   subs: Set<Queue.Queue<Out, Cause.Done>>
 }
 import { Busy } from "./errors.ts"
@@ -89,7 +88,6 @@ export { Busy } from "./errors.ts"
 /** Work on a landed node that goes on with no turn in flight. */
 interface Background {
   readonly node: NodeId
-  fiber?: Fiber.Fiber<void, unknown>
 }
 
 export type ObservedAction = Action | { readonly kind: "sleepDirect" | "dream"; readonly node: NodeId }
@@ -97,29 +95,39 @@ export const makeTurn = (
   s: Session,
   observe: (action: ObservedAction, events: Events) => Events,
   settled: () => void = () => {}, // the story may be idle now: its run ended, or its unheard failure was heard
+  checkDreamModel: () => void = () => {},
 ) => {
+  const scope = Effect.runSync(Scope.make())
+  const runHandle = Effect.runSync(FiberHandle.make<void>().pipe(Scope.provide(scope)))
+  const prepareHandle = Effect.runSync(FiberHandle.make<void, never>().pipe(Scope.provide(scope)))
+  const dreamHandle = Effect.runSync(FiberHandle.make<void, never>().pipe(Scope.provide(scope)))
+  let closed = false
   let run: Run | undefined
   let preparing: Background | undefined
   const cancelPreparation = () => {
     const job = preparing
     preparing = undefined
-    if (job?.fiber) Effect.runFork(Fiber.interrupt(job.fiber))
+    if (job) Effect.runFork(FiberHandle.clear(prepareHandle))
     return job !== undefined
   }
   const prepare = (node: NodeId) => {
+    if (closed) return
     const job: Background = { node }
     const events = s.prepareNotebook(node, () => preparing === job)
     if (!events) return
     preparing = job
-    job.fiber = Effect.runFork(
-      Stream.runDrain(observe({ kind: "sleepDirect", node }, events)).pipe(
-        Effect.ignoreCause,
-        Effect.ensuring(
-          Effect.sync(() => {
-            if (preparing !== job) return
-            preparing = undefined
-            settled()
-          }),
+    FiberHandle.setUnsafe(
+      prepareHandle,
+      Effect.runFork(
+        Stream.runDrain(observe({ kind: "sleepDirect", node }, events)).pipe(
+          Effect.ignoreCause,
+          Effect.ensuring(
+            Effect.sync(() => {
+              if (preparing !== job) return
+              preparing = undefined
+              settled()
+            }),
+          ),
         ),
       ),
     )
@@ -129,20 +137,23 @@ export const makeTurn = (
   // is passed over; the turns it would have read stay fresh for the next.
   let dreaming: Background | undefined
   const dream = (node: NodeId, asked = false) => {
-    if (dreaming) return
+    if (closed || dreaming) return
     const events = s.prepareDream(node, asked)
     if (!events) return
     const job: Background = { node }
     dreaming = job
-    job.fiber = Effect.runFork(
-      Stream.runDrain(observe({ kind: "dream", node }, events)).pipe(
-        Effect.ignoreCause,
-        Effect.ensuring(
-          Effect.sync(() => {
-            if (dreaming !== job) return
-            dreaming = undefined
-            settled()
-          }),
+    FiberHandle.setUnsafe(
+      dreamHandle,
+      Effect.runFork(
+        Stream.runDrain(observe({ kind: "dream", node }, events)).pipe(
+          Effect.ignoreCause,
+          Effect.ensuring(
+            Effect.sync(() => {
+              if (dreaming !== job) return
+              dreaming = undefined
+              settled()
+            }),
+          ),
         ),
       ),
     )
@@ -150,7 +161,7 @@ export const makeTurn = (
   const cancelDream = () => {
     const job = dreaming
     dreaming = undefined
-    if (job?.fiber) Effect.runFork(Fiber.interrupt(job.fiber))
+    if (job) Effect.runFork(FiberHandle.clear(dreamHandle))
     return job !== undefined
   }
   let failed: { phase: Phase; draft: Draft | null; at: number; cause: Cause.Cause<unknown> } | undefined
@@ -247,31 +258,34 @@ export const makeTurn = (
       run = r
       const events = subscribe(r)
       let prepareAt: NodeId | undefined
-      r.fiber = Effect.runFork(
-        Stream.runForEach(observe(a, perform(s, a, signal)), (e) =>
-          Effect.sync(() => {
-            track(r, e)
-            for (const q of r.subs) Queue.offerUnsafe(q, e)
-          }),
-        ).pipe(
-          Effect.tap(() =>
+      FiberHandle.setUnsafe(
+        runHandle,
+        Effect.runFork(
+          Stream.runForEach(observe(a, perform(s, a, signal)), (e) =>
             Effect.sync(() => {
-              if (r.node === undefined) return
-              // A passage may be the last node the run landed. Use that node even when the action named its parent.
-              const landed = r.node >= r.next && (a.kind !== "greet" || !!s.log.nodes.get(r.next)?.input.note)
-              if (landed || (a.kind === "runStage" && a.stage === "record")) prepareAt = r.node
+              track(r, e)
+              for (const q of r.subs) Queue.offerUnsafe(q, e)
             }),
+          ).pipe(
+            Effect.tap(() =>
+              Effect.sync(() => {
+                if (r.node === undefined) return
+                // A passage may be the last node the run landed. Use that node even when the action named its parent.
+                const landed = r.node >= r.next && (a.kind !== "greet" || !!s.log.nodes.get(r.next)?.input.note)
+                if (landed || (a.kind === "runStage" && a.stage === "record")) prepareAt = r.node
+              }),
+            ),
+            Effect.catchCause((cause) =>
+              Effect.sync(() => {
+                if (Cause.hasInterruptsOnly(cause)) return
+                const at = Date.now()
+                if (r.subs.size)
+                  for (const q of r.subs) Queue.offerUnsafe(q, { kind: "error", phase: r.phase, at, cause })
+                else failed = { phase: r.phase, at, draft: r.draft, cause } // nobody heard it: the next attach does
+              }),
+            ),
+            Effect.ensuring(Effect.sync(() => end(r, signal.stopped() ? undefined : prepareAt))),
           ),
-          Effect.catchCause((cause) =>
-            Effect.sync(() => {
-              if (Cause.hasInterruptsOnly(cause)) return
-              const at = Date.now()
-              if (r.subs.size)
-                for (const q of r.subs) Queue.offerUnsafe(q, { kind: "error", phase: r.phase, at, cause })
-              else failed = { phase: r.phase, at, draft: r.draft, cause } // nobody heard it: the next attach does
-            }),
-          ),
-          Effect.ensuring(Effect.sync(() => end(r, signal.stopped() ? undefined : prepareAt))),
         ),
       )
       return events
@@ -289,6 +303,7 @@ export const makeTurn = (
     dream: (node: NodeId): void => {
       if (dreaming) throw new Busy()
       if (!s.log.nodes.has(node)) throw new InvalidRequest({ message: `no node ${node}` })
+      checkDreamModel()
       dream(node, true)
     },
     /** "withdrawn" before the first character with nothing of the run landed (nothing is saved, the story is free at
@@ -307,7 +322,7 @@ export const makeTurn = (
         r.send({ kind: "stop" })
         return "halted"
       }
-      if (r.fiber) Effect.runFork(Fiber.interrupt(r.fiber))
+      Effect.runFork(FiberHandle.clear(runHandle))
       end(r)
       return "withdrawn"
     },
@@ -318,9 +333,26 @@ export const makeTurn = (
       failed = undefined
       const r = run
       if (!r) return
-      if (r.fiber) Effect.runFork(Fiber.interrupt(r.fiber))
+      Effect.runFork(FiberHandle.clear(runHandle))
       end(r)
     },
+    /** Interrupts all in-flight turn and background fibers and awaits their finalizers. */
+    close: Effect.suspend(() => {
+      closed = true
+      preparing = undefined
+      dreaming = undefined
+      failed = undefined
+      const r = run
+      if (r) end(r)
+      return Scope.close(scope, Exit.void)
+    }),
+    /** Awaits background notebook preparation and dreaming fibers to complete naturally. */
+    drain: Effect.suspend(() =>
+      Effect.all([FiberHandle.awaitEmpty(prepareHandle), FiberHandle.awaitEmpty(dreamHandle)], {
+        concurrency: "unbounded",
+        discard: true,
+      }),
+    ),
     /** The snapshot and the live events while a turn runs; a failure nobody heard, once; none when idle. */
     attach: (): { phase: Phase | null; node?: NodeId; draft: Draft | null; events: Stream.Stream<Out> } | undefined => {
       if (run)

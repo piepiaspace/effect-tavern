@@ -6,11 +6,12 @@ import { join } from "node:path"
 import { Database } from "bun:sqlite"
 import { fake } from "@effect-tavern/provider"
 import { makeSession, type Turn } from "@effect-tavern/runtime/src/session.ts"
-import { hashUtf8 } from "@effect-tavern/runtime/src/storage.ts"
+import { hashUtf8, type ObjectId } from "@effect-tavern/runtime/src/storage.ts"
 import { test } from "vite-plus/test"
 import { chat } from "../../runtime/test/cards/index.ts"
 import { open } from "../src/data.ts"
 import { library } from "../src/library.ts"
+import { noteSteps } from "../src/sqlite-notes.ts"
 
 const model = () => fake(() => ({ text: "" }))
 const withLibrary = (
@@ -160,3 +161,44 @@ test("v27 gains note_ref and keeps every blob it had", () => {
     rmSync(dir, { recursive: true, force: true })
   }
 })
+
+test("noteSteps skips unreferenced orphan bodies and store.write is a no-op after close", () =>
+  withLibrary(({ lib, db }) => {
+    const story = lib.stories.create(chat.id)
+    const s = lib.session(story)
+    const root = s.greet({ text: "Fog." }).node!.id
+    const keptHash = hashUtf8("kept body")
+    const orphanHash = hashUtf8("orphan body")
+    const node = {
+      ...s.log.nodes.get(root)!,
+      noteOps: [
+        {
+          op: "upsert" as const,
+          note: { key: "k", summary: "s", bodyHash: keptHash, turnRefs: [root], updatedAtTurn: root },
+        },
+      ],
+    }
+    const steps = noteSteps(
+      story,
+      [node],
+      new Map<ObjectId, string>([
+        [keptHash, "kept body"],
+        [orphanHash, "orphan body"],
+      ]),
+    )
+    const blobParams = steps.filter((st) => st.sql.includes("insert or ignore into blob")).map((st) => st.params?.[0])
+    assert.deepEqual(blobParams, [keptHash])
+    assert.deepEqual(held(db, "orphan body"), [])
+
+    // Defense-in-depth: store.write after data.close() is a silent no-op (no throw)
+    const mem = open(":memory:")
+    const memLib = library({ data: mem, model })
+    memLib.cards.install(chat, { via: "file" })
+    const memStory = memLib.stories.create(chat.id)
+    const store = mem.store<Turn>(memStory)
+    const memSession = memLib.session(memStory)
+    const change = memSession.greet({ text: "Hi." })
+    const landed = memSession.log.nodes.get(change.node!.id)!
+    mem.close()
+    assert.doesNotThrow(() => store.write({ head: memSession.log.head, node: landed }, memSession.log))
+  }))

@@ -212,8 +212,8 @@ export const view = (card: Card, rows: Rows, o: Options = {}): View => {
     ...(constant(e.offer) ? [] : explain(`lore.${e.id}.offer`, e.offer, events, offerState)),
   ])
 
-  const visibleState = compiled.isEmpty ? undefined : compiled.newsState(compiled.visibleState(s))
-  const visibleStateText = visibleState !== undefined ? JSON.stringify(visibleState) : undefined
+  const visibleState = compiled.isEmpty ? undefined : compiled.newsState(s)
+  const visibleStateText = compiled.newsStateText(s)
   const inputText = o.input ?? ""
   const proseText = o.prose ?? ""
   const polishTargets =

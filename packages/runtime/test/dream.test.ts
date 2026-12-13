@@ -387,3 +387,77 @@ test("a chapter boundary triggers automatic dreaming under the token threshold; 
   assert.equal(s.note(endOfAct, "章节/第一幕").body, "Act one closed.")
   assert.equal(s.prepareDream(endOfAct), undefined, "already dreamt boundary does not re-trigger")
 })
+
+test("heterogeneous direct vs narrate skips warm onTop and runs alone on direct", async () => {
+  const narrateAsked: FakeCall[] = []
+  const directAsked: FakeCall[] = []
+  const narrateModel: Model = {
+    ...fake((call): FakeReply => {
+      narrateAsked.push(call)
+      return { text: LONG }
+    }),
+    connection: "conn/narrate",
+    format: "openai-compatible",
+  }
+  const directModel: Model = {
+    ...fake((call): FakeReply => {
+      directAsked.push(call)
+      if (isDream(call)) return { text: JSON.stringify(keep("地点/雾港", "Foggy pier.", [1])) }
+      return defaultAnswer(readStage(call), { options: [] })
+    }),
+    connection: "conn/direct",
+    format: "openai-compatible",
+  }
+  const card: Card = { ...chat, director: { playbook: "The west gate is closed." } }
+  const s = makeSession({
+    card,
+    rows: () => ({}),
+    model: (phase) => (phase === "narrate" ? narrateModel : directModel),
+  })
+  const root = s.greet({ text: "Fog." }).node!.id
+  const first = (await Effect.runPromise(outcome(s.act(root, { text: "Wait." })))).id
+  narrateAsked.length = 0
+  directAsked.length = 0
+  const events = s.prepareDream(first)
+  assert.ok(events)
+  await Effect.runPromise(Stream.runDrain(events))
+  assert.equal(narrateAsked.length, 0, "heterogeneous direct must not call narrate for warm onTop")
+  assert.equal(directAsked.length, 1, "dream runs alone on direct")
+  assert.equal(directAsked[0].responseFormat?.type, "json")
+  assert.equal(s.note(first, "地点/雾港").body, "Foggy pier.")
+})
+
+test("prewarm with valid handoff and all notes refused commits handoff without setting dreamt", async () => {
+  const proseChunk = "The harbour mist thickens around the stone pier. ".repeat(6)
+  const model: Model = {
+    ...fake((call): FakeReply => {
+      const last = fakeText(call.prompt.at(-1)!)
+      if (last.includes(DREAM)) {
+        return {
+          text: JSON.stringify({
+            notes: [{ key: "bad", summary: "bad", body: "bad", turnRefs: [999] }],
+            handoff: "Standby handoff preserved despite refused note.",
+          }),
+        }
+      }
+      const doc = readStage(call)
+      return doc.phase === "narrate" ? { text: proseChunk } : defaultAnswer(doc, { options: [] })
+    }),
+    format: "anthropic",
+  }
+  const s = makeSession({
+    card: chat,
+    rows: () => ({}),
+    model: () => model,
+    policy: { lowTarget: 950, prewarm: 850, swapCeiling: 1600, keep: 4 },
+  })
+  const n0 = s.greet({ text: proseChunk }).node!.id
+  const n1 = (await Effect.runPromise(outcome(s.act(n0, { text: "Walk." })))).id
+  const n2 = (await Effect.runPromise(outcome(s.act(n1, { text: "Listen." })))).id
+  const events = s.prepareDream(n2)
+  assert.ok(events)
+  await Effect.runPromise(Stream.runDrain(events))
+  const committed = s.log.nodes.get(n2)!
+  assert.equal(committed.handoff, "Standby handoff preserved despite refused note.")
+  assert.equal(committed.dreamt, undefined, "dreamt must stay unset when all note ops were refused")
+})

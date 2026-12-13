@@ -1,4 +1,5 @@
 import type { JsonPatch, Schema } from "effect"
+import type { Turn } from "./journal.ts"
 import { applyPatch } from "./state.ts"
 
 /** A stored patch replayed over its parent's state as it is now. A correction on an ancestor (setField) is never
@@ -24,4 +25,15 @@ export const replayPatch = (base: Schema.Json, patch: readonly JsonPatch.JsonPat
     }
     return cur
   }
+}
+
+/** Replays a turn's opening patches, turn patches, and player adjustPatch in canonical order. */
+export const replayTurnState = (
+  prev: Schema.Json,
+  turn: Pick<Turn, "opening" | "patches" | "adjustPatch">,
+): { readonly pre: Schema.Json; readonly state: Schema.Json } => {
+  const pre = replayPatch(prev, turn.opening?.patches ?? [])
+  const afterTurn = replayPatch(pre, turn.patches)
+  const state = replayPatch(afterTurn, turn.adjustPatch ?? [])
+  return { pre, state }
 }

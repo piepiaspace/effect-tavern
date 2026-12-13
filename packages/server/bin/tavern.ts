@@ -110,7 +110,9 @@ const tree = (world: World) => {
     Effect.scoped(
       Effect.gen(function* () {
         const c = yield* configured(more ?? {})
-        const reached = yield* Effect.acquireRelease(reachEffect(c), ({ host }) => Effect.sync(() => host.close()))
+        const reached = yield* Effect.acquireRelease(reachEffect(c), ({ host }) =>
+          Effect.promise(() => Promise.resolve(host.close())),
+        )
         if (reached.found)
           note(c.lang === "en" ? `through the tavern running at ${reached.at}` : `经由正在运行的酒馆 ${reached.at}`)
         yield* Effect.tryPromise({ try: () => f(reached.host, c), catch: (e) => e })

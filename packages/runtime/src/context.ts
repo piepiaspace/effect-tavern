@@ -359,7 +359,7 @@ export const contextLookup = (resources: readonly Resource[], injected: readonly
       }
     return { ok: true as const, value: selected }
   }
-  /** Deliver up to 8 resources: read_context's handler, and the host's on the decision path (session.ts lookup). */
+  /** Deliver up to 8 resources on the lookup path (pre-turn decision, object, or code-mode commit). */
   const read = (refs: readonly string[]) => {
     const planned = planDeliveries(refs)
     if (!planned.ok) return planned

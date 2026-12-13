@@ -22,7 +22,7 @@ import { readRequest } from "../src/logbook/body.ts"
 import { open } from "../src/data.ts"
 import { library } from "../src/library.ts"
 import { openLogbook } from "../src/logbook.ts"
-import { callHead, finished, type Call, type Title } from "../src/logbook/lines.ts"
+import { callHead, finished, sum, type Call, type Title } from "../src/logbook/lines.ts"
 import { words } from "../src/logbook/words.ts"
 import { memoryScreen, screenOn, width, type Lang, type Screen } from "../src/term/index.ts"
 
@@ -994,4 +994,22 @@ test("readRequest does not count Gemini cache_control { mode: 'off' } as a cache
   assert.ok(r)
   assert.equal(r.cache, 0)
   assert.ok(r.facts.some((f) => f.includes('cache_control {"mode":"off"}')))
+})
+
+test("sum aggregates optional Usage.reasoning tokens when present and omits when absent", () => {
+  const base = (usage: Usage): Call => ({ kind: "call", phase: "narrate", msgs: [], out: {}, usage, ms: 10 })
+  assert.deepEqual(sum([base({ input: 10, output: 5, cacheRead: 2, cacheWrite: 1 })]), {
+    input: 10,
+    output: 5,
+    cacheRead: 2,
+    cacheWrite: 1,
+  })
+  assert.deepEqual(
+    sum([
+      base({ input: 10, output: 5, cacheRead: 2, cacheWrite: 1, reasoning: 40 }),
+      base({ input: 20, output: 15, cacheRead: 0, cacheWrite: 0 }),
+      base({ input: 5, output: 5, cacheRead: 0, cacheWrite: 0, reasoning: 60 }),
+    ]),
+    { input: 35, output: 25, cacheRead: 2, cacheWrite: 1, reasoning: 100 },
+  )
 })

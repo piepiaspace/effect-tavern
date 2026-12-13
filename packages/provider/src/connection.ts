@@ -157,6 +157,7 @@ export const bind = (c: Connection, o?: CompileOptions): Model => {
   const caps = capabilities(c)
   const exchange = o?.onExchange && observe(o.onExchange, c.model, secret(c.credential), c.headers)
   return {
+    connection: c.id,
     format: c.format,
     model: compile(c, exchange ? { ...o, fetch: exchange.wrap(o?.fetch ?? fetchFor(c)) } : o),
     ...(exchange && { exchange }),

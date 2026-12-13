@@ -31,7 +31,7 @@ beforeAll(async () => {
     // run as a script, import.meta as a module in the page has it (no `main`)
     code = (await Bun.file(join(outdir, "server.js")).text())
       .replace(
-        /import\{preparePageSandbox as (\w+)\}from"\.\/sandbox\.js";/,
+        /import\{preparePageSandbox as ([\w$]+)\}from"\.\/sandbox\.js";/,
         "const $1=async()=>({preparePure:globalThis.pageSandbox.preparePure,runCodeModeEffect:globalThis.pageSandbox.runCodeModeEffect});",
       )
       .replaceAll("import.meta", "({ url: location.href })")

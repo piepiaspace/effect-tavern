@@ -162,10 +162,26 @@ export const planForget = (notes: Notes, rawKey: string): NotePlan => {
   return { ops: [{ op: "forget", key }], bodies: new Map() }
 }
 
-export const joinPlans = (plans: readonly NotePlan[]): NotePlan => ({
-  ops: plans.reduce<readonly NoteDeltaOp[]>((had, p) => mergeNoteOps(had, p.ops), []),
-  bodies: new Map(plans.flatMap((p) => [...p.bodies])),
-})
+/** Keeps only body entries referenced by `noteHashes(ops)` so dropped/conflicting ops never leave orphan blobs. */
+export const pruneNoteBodies = (
+  ops: readonly NoteDeltaOp[],
+  bodies: ReadonlyMap<ObjectId, string>,
+): Map<ObjectId, string> => {
+  const keep = new Set(noteHashes(ops))
+  const pruned = new Map<ObjectId, string>()
+  for (const [h, body] of bodies) {
+    if (keep.has(h)) pruned.set(h, body)
+  }
+  return pruned
+}
+
+export const joinPlans = (plans: readonly NotePlan[]): NotePlan => {
+  const ops = plans.reduce<readonly NoteDeltaOp[]>((had, p) => mergeNoteOps(had, p.ops), [])
+  return {
+    ops,
+    bodies: pruneNoteBodies(ops, new Map(plans.flatMap((p) => [...p.bodies]))),
+  }
+}
 
 const under = (key: string, prefix: string) => key === prefix || key.startsWith(`${prefix}/`)
 /** Notes under a key prefix, whole names only: `人物/林` does not reach `人物/林晚`. */
@@ -174,11 +190,28 @@ export const notesUnder = (notes: Notes, rawPrefix = ""): NoteMeta[] => {
   return [...notes.values()].filter((n) => !prefix || under(n.key, prefix))
 }
 
-/** Notes that hold every term of `query` in their key, summary or body; `bodyOf` is read only for what they lack. */
-export const searchNotes = (notes: Notes, query: string, bodies: () => ReadonlyMap<ObjectId, string>): NoteMeta[] => {
+/** Notes that hold every term of `query` in their key, summary or body; `bodies` is batch-read only for notes that did not already match on key + summary. */
+export const searchNotes = (
+  notes: Notes,
+  query: string,
+  bodies: (hashes: readonly ObjectId[]) => ReadonlyMap<ObjectId, string>,
+): NoteMeta[] => {
   const terms = searchTerms(query)
   if (!terms.length) return []
-  return [...notes.values()]
-    .filter((n) => matchesTerms(foldAscii(`${n.key}\n${n.summary}\n${bodies().get(n.bodyHash) ?? ""}`), terms))
-    .reverse()
+  const all = [...notes.values()]
+  const matched = new Set<NoteMeta>()
+  const pending: NoteMeta[] = []
+  for (const n of all) {
+    if (matchesTerms(foldAscii(`${n.key}\n${n.summary}`), terms)) matched.add(n)
+    else pending.push(n)
+  }
+  if (pending.length) {
+    const texts = bodies([...new Set(pending.map((n) => n.bodyHash))])
+    for (const n of pending) {
+      if (matchesTerms(foldAscii(`${n.key}\n${n.summary}\n${texts.get(n.bodyHash) ?? ""}`), terms)) {
+        matched.add(n)
+      }
+    }
+  }
+  return all.filter((n) => matched.has(n)).reverse()
 }

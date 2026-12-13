@@ -2,6 +2,7 @@ import assert from "node:assert/strict"
 import { fake } from "@effect-tavern/provider"
 import { test } from "vite-plus/test"
 import {
+  joinPlans,
   makeNoteFold,
   mergeNoteOps,
   noteHashes,
@@ -15,7 +16,7 @@ import {
 import { NodeId } from "../src/ids.ts"
 import type { Turn } from "../src/journal.ts"
 import { makeSession, Rejected } from "../src/session.ts"
-import { hashUtf8 } from "../src/storage.ts"
+import { hashUtf8, type ObjectId } from "../src/storage.ts"
 import { chat } from "./cards/index.ts"
 
 const turn = (id: number, parent: number | null, noteOps?: readonly NoteDeltaOp[]): Turn => ({
@@ -151,4 +152,44 @@ test("the player writes, reads and retires a note; an edited sibling starts with
   assert.equal(s.detail(root).notes.length, 1)
   assert.throws(() => s.note(child, "人物/林晚"), Rejected)
   assert.throws(() => s.forgetNote(child, "人物/林晚"), Rejected)
+})
+
+test("joinPlans prunes orphan bodies and searchNotes only batch-reads bodies for non-key/summary matches", () => {
+  const path = [turn(0, null)]
+  const p1 = upsert(path, "人物/林", "old body")
+  const p2 = upsert(path, "人物/林", "new body")
+  const joined = joinPlans([p1, p2])
+  assert.equal(joined.bodies.has(hashUtf8("old body")), false, "overwritten op body is pruned")
+  assert.equal(joined.bodies.has(hashUtf8("new body")), true)
+
+  const notes = makeNoteFold()([
+    {
+      ...path[0],
+      noteOps: [
+        ...upsert(path, "人物/林", "wears a Copper ring").ops,
+        ...upsert(path, "地点/雾港", "silent harbor").ops,
+      ],
+    },
+  ])
+  const requested: ObjectId[][] = []
+  const readBodies = (hashes: readonly ObjectId[]) => {
+    requested.push([...hashes])
+    return new Map([
+      [hashUtf8("wears a Copper ring"), "wears a Copper ring"],
+      [hashUtf8("silent harbor"), "silent harbor"],
+    ])
+  }
+  // Matches on key+summary for "人物/林" (summary is "人物/林"), only "地点/雾港" needs body read
+  const byKey = searchNotes(notes, "人物", readBodies)
+  assert.deepEqual(
+    byKey.map((n) => n.key),
+    ["人物/林"],
+  )
+  assert.deepEqual(requested, [[hashUtf8("silent harbor")]])
+
+  // When every note matches on key+summary, bodies callback is not called at all
+  requested.length = 0
+  const allBySummary = searchNotes(notes, "/", readBodies)
+  assert.equal(allBySummary.length, 2)
+  assert.equal(requested.length, 0)
 })

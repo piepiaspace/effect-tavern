@@ -6,7 +6,7 @@ import type { NodeId, StoryId } from "@effect-tavern/runtime/src/ids.ts"
 import { Accordion, AccordionHeader, AccordionItem, AccordionPanel, AccordionTrigger } from "@ui-sdk/solid/accordion"
 import { Button } from "@ui-sdk/solid/button"
 import { Collapsible, CollapsiblePanel, CollapsibleTrigger } from "@ui-sdk/solid/collapsible"
-import { createMemo, createSignal, For, Show } from "solid-js"
+import { createEffect, createMemo, createSignal, For, Show } from "solid-js"
 import { AsyncView } from "./async-view.tsx"
 import { read } from "./bridge.ts"
 import { ask, dialogHandle, Modal } from "./controls.tsx"
@@ -23,7 +23,7 @@ import { fetchNote } from "./wire.ts"
 
 const CARET = "shrink-0 size-4 text-ink-3 transition-transform in-aria-expanded:rotate-180"
 
-/** Writes a note at `id`: `of` rewritten under its own key, or a new one. The page remounts this for another node. */
+/** Writes a note at `id`: `of` rewritten under its own key, or a new one. */
 const NoteEditor = (props: {
   story: StoryId
   id: NodeId
@@ -35,22 +35,39 @@ const NoteEditor = (props: {
   const editor = dialogHandle()
   const [draft, setDraft] = createSignal<{ key: string; summary: string; body: string }>()
   const [saving, setSaving] = createSignal(false)
+  let editingTarget: { story: StoryId; id: NodeId } | undefined
   const begin = () => {
+    editingTarget = { story: props.story, id: props.id }
     setDraft({ key: props.of?.key ?? "", summary: props.of?.summary ?? "", body: props.of?.body ?? "" })
     void editor.open()
   }
+  // Switching story or node drops any open editor so a delayed edit never lands on another node.
+  createEffect(
+    () => [props.story, props.id] as const,
+    ([story, id]) => {
+      if (editingTarget && (editingTarget.story !== story || editingTarget.id !== id)) {
+        editingTarget = undefined
+        setDraft(undefined)
+        editor.close()
+      }
+    },
+  )
   const ready = () => {
     const d = draft()
     return !!d && isNoteKey(d.key) && !!d.summary.trim() && !!d.body.trim()
   }
   const save = async () => {
     const d = draft()
-    if (!d || !ready() || saving()) return
-    const { story, id } = props
+    const target = editingTarget
+    if (!d || !target || !ready() || saving()) return
     setSaving(true)
     try {
-      await saveBeside(story, { kind: "setNote", node: id, ...d })
-      editor.close()
+      await saveBeside(target.story, { kind: "setNote", node: target.id, ...d })
+      if (editingTarget === target) {
+        editingTarget = undefined
+        setDraft(undefined)
+        editor.close()
+      }
     } catch {
       notify.error(t("common.saveFailed"))
     } finally {
@@ -66,7 +83,14 @@ const NoteEditor = (props: {
           {t("common.edit")}
         </Show>
       </Button>
-      <Modal title={props.name} controller={editor} onClose={() => setDraft(undefined)}>
+      <Modal
+        title={props.name}
+        controller={editor}
+        onClose={() => {
+          editingTarget = undefined
+          setDraft(undefined)
+        }}
+      >
         <Show when={draft()}>
           {(form) => (
             <>

@@ -80,10 +80,9 @@ export const makePostTurn = (deps: ContextEngineDeps) => {
         )
       }
 
-      const visibleState = compiledState.isEmpty
-        ? ({} as Schema.Json)
-        : compiledState.visibleState(pre.state as Schema.Json)
-      const newsVisibleState = compiledState.isEmpty ? ({} as Schema.Json) : compiledState.newsState(visibleState)
+      const rawState = pre.state as Schema.Json
+      const visibleState = compiledState.isEmpty ? ({} as Schema.Json) : compiledState.visibleState(rawState)
+      const newsVisibleState = compiledState.newsState(rawState)
       const lookup = contextLookup(resources, latest([...resident, ...node.deliveries]))
       const catalogView = lookup.catalog("")
       const model = yield* calls.resolveModel("direct", emit)

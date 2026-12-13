@@ -36,6 +36,20 @@ import type { Event, Phase } from "../session.ts"
 
 const stoppedError = () => new Error("the run was stopped")
 
+const rawSdk = new WeakMap<object, unknown>()
+const unwrapSdk = (m: Model["model"]): unknown => (typeof m === "object" && m !== null ? (rawSdk.get(m) ?? m) : m)
+
+/** Whether two bound models point to the same upstream model/connection (so prefix cache sharing makes sense). */
+export const sameModel = (a: Model, b: Model): boolean => {
+  if (a.connection !== undefined && b.connection !== undefined) {
+    return a.connection === b.connection && nameOf(a.model) === nameOf(b.model)
+  }
+  if (a.connection === undefined && b.connection === undefined) {
+    return unwrapSdk(a.model) === unwrapSdk(b.model)
+  }
+  return false
+}
+
 /** `M` refusing every request once `stopped()`: the request never leaves. The refusal fails the stage's call, which
  *  the Stop has already cut (signal.ts `guard` reads a failure after a Stop as the Stop). */
 const unlessStopped = (M: Model, stopped: () => boolean): Model => {
@@ -48,6 +62,7 @@ const unlessStopped = (M: Model, stopped: () => boolean): Model => {
     doGenerate: (o: unknown) => (stopped() ? refuse() : generate(o)),
     doStream: (o: unknown) => (stopped() ? refuse() : stream(o)),
   })
+  rawSdk.set(model as object, rawSdk.get(sdk) ?? sdk)
   return { ...M, model: model as typeof sdk }
 }
 const running = (stopped: () => boolean) =>
@@ -135,12 +150,15 @@ export interface ModelServices {
   decision?: ((onExchange?: OnExchange) => BoundDecision | undefined) | undefined
   hat?: ((id: string) => Hat | undefined) | undefined
 }
-/** A pass that sends a whole scene, which a moderated service may refuse for any of it: the turn's own node, and the
- *  branch before it. `asked`: the player asked for this run, so it is sent whatever the branch's count says. */
+/** A pass that sends a whole scene (or a slice of it), which a moderated service may refuse for any of it: the turn's
+ *  own node, and the branch before it. `asked`: the player asked for this run, bypassing ancestor cooldown (never a
+ *  same-node `"blocked"` mark from this turn). `scope: "slice"` probes partial text: never gated by cooldown and never
+ *  resets it, but a block marks the node `"blocked"` so remaining full-text probes on this turn skip. */
 export interface FullText {
   readonly node: NodeId
   readonly path: readonly Turn[]
   readonly asked?: boolean
+  readonly scope?: "full" | "slice"
 }
 export const callsFor = (
   A: Assembly,
@@ -309,9 +327,10 @@ export const callsFor = (
       const fault = config._tag === "Failure" ? readFault(config.failure) : undefined
       if ((M?.mode === "llm" && !semantic) || (!M && error === undefined)) return undefined
       const exposed = M?.mode === "native" ? fullText : undefined
+      const isSlice = exposed?.scope === "slice"
       const connection = JSON.stringify([M?.connection, M?.modelId])
       const t0 = Date.now()
-      if (M && exposed && !exposed.asked && backoff.cooling(exposed, connection)) {
+      if (M && exposed && !isSlice && backoff.cooling(exposed, connection)) {
         const skipped = "backoff:blocked"
         backoff.note(exposed.node, connection, "skipped")
         onError?.({ blocked: true, error: skipped })
@@ -345,8 +364,13 @@ export const callsFor = (
           )
         : { error: error ?? "", isBlocked: false, fault }
       yield* active
-      if (exposed && ("ok" in r || r.isBlocked))
-        backoff.note(exposed.node, connection, "ok" in r ? "passed" : "blocked")
+      if (exposed) {
+        if (isSlice) {
+          if ("error" in r && r.isBlocked) backoff.note(exposed.node, connection, "blocked")
+        } else if ("ok" in r || r.isBlocked) {
+          backoff.note(exposed.node, connection, "ok" in r ? "passed" : "blocked")
+        }
+      }
       if ("error" in r) onError?.({ blocked: r.isBlocked, error: r.error })
       const v = "ok" in r && M ? read(r.ok.answers, M.mode) : undefined
       const model = M?.modelId

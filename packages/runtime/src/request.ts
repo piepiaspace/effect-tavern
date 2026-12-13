@@ -259,7 +259,7 @@ const standingBlock = (items: readonly Slotted[], c: Common, note?: string) => {
   )
   return w
 }
-/** The fold's opening, before its text: the same bytes in narrate's transcript and the off-stage ledger. */
+/** The fold's opening tag before its handoff text in narrate's transcript. */
 const SUMMARY = "<story_summary>\n"
 /** Lines in a tag, or nothing when there are none. */
 const lines = (name: string, ls: readonly string[], sep = "\n") => (ls.length ? [tag(name, ls.join(sep))] : [])
@@ -720,7 +720,7 @@ export const requestDetailed = (c: Common, a: Ask, w: Wire = {}): DetailedReques
               "\n\n",
             ),
             ...lines("recalled_context", a.context.map(lookupEntry), "\n\n"),
-            ...lines("state", a.state ? [a.state] : []),
+            ...lines("state", a.state && a.state.trim() !== "{}" ? [a.state] : []),
             ...lines("derived", a.derived && Object.keys(a.derived).length ? [JSON.stringify(a.derived)] : []),
             ...lines("notebook", a.notebook ? [JSON.stringify(a.notebook)] : []),
             ...lines("notes", a.notes ?? []),
@@ -759,6 +759,20 @@ export const requestDetailed = (c: Common, a: Ask, w: Wire = {}): DetailedReques
         }
       if (a.sleep === "dream")
         return { messages: [...offstage(false), ...reference(...a.reference), usr(a.task)], traces: [], omitted }
+      const hasDerived = Boolean(a.state.derived && Object.keys(a.state.derived).length)
+      const sVal = a.state.state
+      const hasState =
+        sVal !== undefined &&
+        !(typeof sVal === "object" && sVal !== null && !Array.isArray(sVal) && !Object.keys(sVal).length)
+      const statePayload =
+        hasDerived && hasState
+          ? { state: sVal, derived: a.state.derived }
+          : hasDerived
+            ? { derived: a.state.derived }
+            : hasState
+              ? sVal
+              : undefined
+      const stateBlock = statePayload !== undefined ? [tag("state", JSON.stringify(statePayload))] : []
       return {
         messages: [
           ...offstage(false),
@@ -770,14 +784,7 @@ export const requestDetailed = (c: Common, a: Ask, w: Wire = {}): DetailedReques
               a.history.map((scene) => tag("scene", sceneBody({ text: scene.input }, scene.prose))),
               "\n\n",
             ),
-            tag(
-              "state",
-              JSON.stringify(
-                a.state.derived && Object.keys(a.state.derived).length
-                  ? { state: a.state.state, derived: a.state.derived }
-                  : a.state.state,
-              ),
-            ),
+            ...stateBlock,
             ...lines("notebook", a.notebook ? [JSON.stringify(a.notebook)] : []),
             ...lines("notes", a.notes ?? []),
             ...lines("recalled_context", a.recalled ?? [], "\n\n"),
@@ -985,9 +992,10 @@ export const requestDetailed = (c: Common, a: Ask, w: Wire = {}): DetailedReques
       })
 
       // 4. This turn's reference and directions: one system message after the input, the boundary comment first
-      const state: Piece[] = a.state
-        ? [{ text: a.state, kind: "turn", source: { kind: "story", label: "state", path: "state" } }]
-        : []
+      const state: Piece[] =
+        a.state && a.state.trim() !== "{}"
+          ? [{ text: a.state, kind: "turn", source: { kind: "story", label: "state", path: "state" } }]
+          : []
       const directions: Piece[] = a.direction
         ? [{ text: a.direction, kind: "turn", source: { kind: "story", label: "direction", path: "direction" } }]
         : []
@@ -1107,7 +1115,7 @@ export const requestDetailed = (c: Common, a: Ask, w: Wire = {}): DetailedReques
         messages: [
           ...offstage(true),
           ...reference(
-            ...lines("state", a.state ? [a.state] : []),
+            ...lines("state", a.state && a.state.trim() !== "{}" ? [a.state] : []),
             ...lines("state_schema", a.schema ? [a.schema] : []),
             ...lines("stage_directions", a.direction ? [a.direction] : []),
             ...(a.codeMode ? [tag("host_api", HOST_TS_DECLARATION)] : []),

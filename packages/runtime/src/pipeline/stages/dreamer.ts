@@ -11,18 +11,20 @@ import {
   dreamReference,
   freshTokens,
   freshTurns,
+  hasTurnText,
   newestTurns,
   planDream,
 } from "../../context-engine/dream.ts"
 import type { StoryContextPort } from "../../context-engine/evidence.ts"
 import { mergeNoteOps } from "../../context-engine/notes.ts"
 import { DREAM, DREAM_HANDOFF } from "../../context-engine/prompts.ts"
+import { handoffBefore, stickyStartIndex } from "../../history.ts"
 import type { NodeId } from "../../ids.ts"
 import { prepareNarrate } from "../../preview.ts"
 import { Rejected } from "../../rejected.ts"
 import type { Events, Turn } from "../../session.ts"
 import { tokens } from "../../tokens.ts"
-import type { callsFor, ModelServices } from "../calls.ts"
+import { sameModel, type callsFor, type ModelServices } from "../calls.ts"
 import { emitting } from "../events.ts"
 import type { Scene } from "../scene.ts"
 import type { StoryLog } from "../story.ts"
@@ -39,7 +41,12 @@ export const dreamerFor = (
 ) => {
   /** The head and history a narration after `path` opens with, when asking on top of them is the cheaper way. Anthropic's
    *  cache is read only at a breakpoint, which `cache: "off"` takes away, so there the prefix would be paid in full. */
-  const warmPrefix = (M: Model, path: readonly Turn[], fresh: readonly Turn[]): Message[] | undefined => {
+  const warmPrefix = (
+    M: Model,
+    path: readonly Turn[],
+    fresh: readonly Turn[],
+    aloneTokens: number,
+  ): Message[] | undefined => {
     const worn = M.hat === undefined ? undefined : hat?.(M.hat)
     if (M.format === "anthropic" || M.cache === "off" || worn?.deliver === "tool") return undefined
     const here = scene.derived.at(path)
@@ -66,7 +73,7 @@ export const dreamerFor = (
       (n, m) => n + tokens(typeof m.content === "string" ? m.content : JSON.stringify(m.content)),
       0,
     )
-    return size < WARM_RATIO * freshTokens(fresh) ? prefix : undefined
+    return size < WARM_RATIO * aloneTokens ? prefix : undefined
   }
 
   /** The dream at `base`, or none when little has happened since the last. `asked`: the player wants it now. It stands on
@@ -97,21 +104,43 @@ export const dreamerFor = (
           const reference = (turns: readonly Turn[], inTranscript: boolean, priorHandoff?: string) =>
             dreamReference(turns, before, evidence.readNoteBodies, inTranscript, priorHandoff)
 
+          // When prewarming a handoff in `alone` mode, supply the pre-swap active window (non-empty turns, always
+          // covering `fresh`) + its prior handoff so the prose handoff covers the whole epoch even after an earlier
+          // 8K dream or when a swap is due on the next turn.
+          const preSwapStart = stickyStartIndex(win.turns)
+          const priorHandoff = prewarm ? handoffBefore(win.turns, preSwapStart)?.text : undefined
+          const aloneScope = prewarm
+            ? (() => {
+                const freshIds = new Set(fresh.map((t) => t.id))
+                const absStart = win.boundary + preSwapStart
+                return path.filter((t, i) => freshIds.has(t.id) || (i >= absStart && hasTurnText(t)))
+              })()
+            : fresh
+          const aloneTurns = newestTurns(aloneScope)
+          const aloneTokens = freshTokens(aloneTurns) + (priorHandoff ? tokens(priorHandoff) : 0)
+
+          const directModel = yield* calls.tryModel("direct", emit)
+          const narrator = yield* calls.tryModel("narrate", emit, "direct")
+          const sameRoute =
+            directModel._tag === "Some" && narrator._tag === "Some" && sameModel(narrator.value, directModel.value)
+          const prefix = sameRoute ? warmPrefix(narrator.value, path, fresh, aloneTokens) : undefined
+
           const alone = Effect.gen(function* () {
-            // When prewarming a handoff in `alone` mode, supply the full active window (capped to 32K) + prior handoff
-            // so the prose handoff covers the whole epoch, not just residual turns since the last 8K dream.
-            const scope = prewarm ? win.turns.slice(win.start) : fresh
-            const { blocks, open } = reference(newestTurns(scope), false, prewarm ? win.summary?.text : undefined)
+            const { blocks, open } = reference(aloneTurns, false, priorHandoff)
             const messages = calls.ask(here.context(), node.input, {
               stage: "direct",
               sleep: "dream",
               reference: blocks,
               task: prompt,
             })
-            return { out: yield* calls.obj(emit, "direct", DreamOutput, messages, task), open }
+            return {
+              out: yield* calls.obj(emit, "direct", DreamOutput, messages, {
+                ...task,
+                ...(directModel._tag === "Some" && { resolved: directModel.value }),
+              }),
+              open,
+            }
           })
-          const narrator = yield* calls.tryModel("narrate", emit, "direct")
-          const prefix = narrator._tag === "Some" ? warmPrefix(narrator.value, path, fresh) : undefined
           const onTop = (resolved: Model, prefix: readonly Message[]) =>
             Effect.gen(function* () {
               const { blocks, open } = reference(fresh, true)
@@ -133,8 +162,9 @@ export const dreamerFor = (
           const at = story.chain(base)
           const { ops, bodies, refused } = planDream(at, { before, now: scene.derived.at(at).notes(), open }, out)
           const handoff = prewarm ? out.handoff?.trim() || undefined : undefined
-          if (!handoff && refused.length && refused.length === (out.notes?.length ?? 0) + (out.forget?.length ?? 0))
+          if (!handoff && refused.length && ops.length === 0)
             return yield* modelError(new Error(`no note could be kept: ${refused[0]}`))
+          const markDreamt = !refused.length || ops.length > 0
           const change = scene.amend(
             base,
             (cur) => ({
@@ -142,7 +172,7 @@ export const dreamerFor = (
                 ...cur,
                 ...(ops.length && { noteOps: mergeNoteOps(cur.noteOps, ops) }),
                 ...(handoff && { handoff }),
-                dreamt: true as const,
+                ...(markDreamt && { dreamt: true as const }),
               },
               fold: false,
               bodies,

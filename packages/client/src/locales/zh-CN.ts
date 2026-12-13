@@ -717,6 +717,7 @@ const zh = {
     count: "{n} 条笔记",
     editNamed: "编辑笔记「{key}」",
     fromTurn: "「{key}」第 {n} 轮",
+    handoff: "前情承接",
     keep: "整理笔记",
     keepFailed: "没能开始整理笔记",
     keeping: "整理中",

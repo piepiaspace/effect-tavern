@@ -63,7 +63,7 @@ const structuredHat: Hat = {
 }
 const hatsById = new Map([toolHat, structuredHat].map((h) => [h.id, h]))
 const options = { card, rows: {}, connection: { prefill: false, reasoningBack: false } }
-const storyPath = Array.from({ length: 4 }, (_, i) => ({
+const storyPath = Array.from({ length: 6 }, (_, i) => ({
   id: NodeId.make(i + 1),
   parent: i ? NodeId.make(i) : null,
   input: { text: `Walk ${i + 1}` },
@@ -82,7 +82,7 @@ const storyFor = (nodeId?: number | null) =>
     facet: "story",
     storyId: StoryId.make(3),
     nodeId: nodeId == null ? null : NodeId.make(nodeId),
-    branchHead: NodeId.make(4),
+    branchHead: NodeId.make(6),
     connection: { ...options.connection, contextTokens: 32 },
     storyPath: nodeId === null ? [] : nodeId === undefined ? storyPath : storyPath.slice(0, nodeId),
   })
@@ -97,7 +97,7 @@ globalThis.fetch = tracked(async (input, init) => {
   if (url.endsWith("/stories/9/nodes")) {
     init?.signal?.addEventListener("abort", () => nodeAborts++, { once: true })
     await holdNodes
-    return Response.json({ nodes: storyPath, head: 4 })
+    return Response.json({ nodes: storyPath, head: 6 })
   }
   if (typeof init?.body !== "string") throw Error("Expected preview request")
   const req = JSON.parse(init.body)

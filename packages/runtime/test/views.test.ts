@@ -33,8 +33,14 @@ function turn(id: number, parent: number | null, extra: Partial<Turn> = {}): Tur
 test("policyFor derives sweet-spot two-gate caps from contextTokens and disables swap at threshold = 1", () => {
   assert.deepEqual(
     [32000, 128000, 200000, 16000, 8000, undefined].map((w) => policyFor(w).swapCeiling),
-    [8000, SWAP_CEILING_CAP, SWAP_CEILING_CAP, 0, 0, SWAP_CEILING_CAP],
+    [12000, SWAP_CEILING_CAP, SWAP_CEILING_CAP, 6000, 3000, SWAP_CEILING_CAP],
   )
+  assert.deepEqual(policyFor(16000, 0.5), {
+    lowTarget: 2000,
+    prewarm: 4000,
+    swapCeiling: 6000,
+    keep: MIN_KEEP_TURNS,
+  })
   assert.deepEqual(policyFor(200000), {
     lowTarget: LOW_TARGET_CAP,
     prewarm: PREWARM_CAP,
@@ -48,6 +54,21 @@ test("policyFor derives sweet-spot two-gate caps from contextTokens and disables
     chooseSwapStart(line, 0, () => 100000, 0, policyFor(200000, 1)),
     undefined,
   )
+})
+
+test("resolveWindow recomputes tokens and hasPrewarmedHandoff against post-swap effectiveStart", () => {
+  const p: Policy = { lowTarget: 20, prewarm: 40, swapCeiling: 60, keep: 4 }
+  const cost = () => 10
+  // 7 turns = 70 tokens > swapCeiling (60); handoff on turn 2 aligns swap to start = 3 (4 turns = 40 tokens)
+  const seven = Array.from({ length: 7 }, (_, id) =>
+    turn(id, id === 0 ? null : id - 1, id === 2 ? { handoff: "Act one summary." } : {}),
+  )
+  const w = resolveWindow(seven, cost, 0, p)
+  assert.equal(w.swapStart, 3)
+  assert.equal(w.start, 3)
+  assert.equal(w.tokens, 40, "tokens reflects the post-swap active window [3..6], not pre-swap [0..6]")
+  assert.equal(w.hasPrewarmedHandoff, false, "turn 2's handoff is now before effectiveStart, not inside the new window")
+  assert.equal(w.summary?.text, "Act one summary.")
 })
 
 test("two-gate swap aligns to prewarmed handoff, locks sticky windowStart, and keeps >= keep turns with an assistant anchor", () => {

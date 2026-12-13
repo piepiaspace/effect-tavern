@@ -63,7 +63,8 @@ export const DirectResult = (props: { of: Directed; q: string }) => (
       props.of.offscreen?.length ||
       props.of.motifs?.length ||
       props.of.notes?.length ||
-      props.of.forget?.length
+      props.of.forget?.length ||
+      props.of.handoff
     }
     fallback={<p class="dim">{t("readings.none")}</p>}
   >
@@ -105,6 +106,15 @@ export const DirectResult = (props: { of: Directed; q: string }) => (
           <For each={props.of.forget}>{(key) => <span class="tag">{key}</span>}</For>
         </div>
       </Part>
+    </Show>
+    <Show when={props.of.handoff}>
+      {(text) => (
+        <Part icon={Read} title={t("notes.handoff")}>
+          <p class={PTEXT}>
+            <Marked text={text()} q={props.q} />
+          </p>
+        </Part>
+      )}
     </Show>
   </Show>
 )

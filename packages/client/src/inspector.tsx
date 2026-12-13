@@ -956,6 +956,7 @@ const Detail = (props: {
 const InspectBody = (props: { id: Id; q: string; onOpen: () => void }) => {
   const all = read(log)
   const view = read(card)
+  const currentStory = read(stories)
   const trace = createMemo(() => fetchTrace(props.id))
   const detail = createMemo(() => fetchDetail(props.id))
   const context = createMemo(() => {
@@ -1073,7 +1074,7 @@ const InspectBody = (props: { id: Id; q: string; onOpen: () => void }) => {
               </Show>
             </section>
             <section class="pane node" aria-label={t("inspector.detail")} data-selectable>
-              <Show when={currentId() && `${props.id}/${currentId()}`} keyed>
+              <Show when={currentId() && `${currentStory()?.current ?? ""}/${props.id}/${currentId()}`} keyed>
                 <Show when={current()}>
                   {(l) => (
                     <Detail

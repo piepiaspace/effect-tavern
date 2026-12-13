@@ -259,15 +259,16 @@ export const handle = (
     headers: { readonly "x-tavern-story"?: string | undefined },
     params: { readonly id: string },
     f: (at: { story: StoryId; s: ReturnType<typeof lib.session>; id: NodeId }) => A,
+    status = 404,
   ) => {
     const story = requireStory(headers["x-tavern-story"])
     if (typeof story !== "number") return Effect.succeed(story)
     return reply(() => {
       const s = lib.session(story)
       const id = readNode(params.id)
-      if (!s.log.nodes.has(id)) throw new InvalidRequest({ message: `no node ${id}` })
+      if (!s.log.nodes.has(id)) return notFoundResponse(`no node ${id}`)
       return f({ story, s, id })
-    }, 404)
+    }, status)
   }
 
   const HostLive = HttpApiBuilder.group(TavernApi, "host", (h) =>
@@ -576,10 +577,7 @@ export const handle = (
       .handle("nodeTrace", ({ headers, params }) => onNode(headers, params, ({ story, id }) => lib.trace(story, id)))
       .handle("nodeNote", ({ headers, params, query }) => onNode(headers, params, ({ s, id }) => s.note(id, query.key)))
       .handle("dream", ({ headers, params }) =>
-        onNode(headers, params, ({ story, id }) => {
-          lib.turn(story).dream(id)
-          return { dreaming: id }
-        }),
+        onNode(headers, params, ({ story, id }) => (lib.turn(story).dream(id), { dreaming: id }), 400),
       )
       .handle("stop", ({ headers }) => {
         const story = requireStory(headers["x-tavern-story"])

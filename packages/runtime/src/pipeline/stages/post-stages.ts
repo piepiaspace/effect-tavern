@@ -126,8 +126,8 @@ export const postStagesFor = (scene: Scene, story: StoryLog, calls: ReturnType<t
 
       // Wrap all Decision passes and the final Polish LLM call inside one guard so Skip/Stop interrupt cleanly.
       const work = Effect.gen(function* () {
+        if (again) story.backoff.begin(nodeId)
         let keptZero = zeroTargets
-        let fullTextBlocked = false // the gate sends only the hits' paragraphs, but the full text holds them too
         // Native-only false-positive gate applies ONLY to zero-tolerance lexicon hits; frequency-capped rules stay.
         if (keptZero.length) {
           const gq = polishGateQuestions({ prose: text, targets: keptZero })
@@ -138,9 +138,7 @@ export const postStagesFor = (scene: Scene, story: StoryLog, calls: ReturnType<t
             gq.questions,
             (answers) => polishGateFilter(answers, keptZero),
             {
-              onError: ({ blocked }) => {
-                if (blocked) fullTextBlocked = true
-              },
+              fullText: { node: nodeId, path: chain(t.parent), scope: "slice" },
             },
           )
           if (gated !== undefined) keptZero = gated
@@ -161,12 +159,16 @@ export const postStagesFor = (scene: Scene, story: StoryLog, calls: ReturnType<t
                   tq.state,
                   tq.questions,
                   (answers) => polishTailTargets(answers, tailJudges, tq.lastPara),
-                  { semantic: true, onUnsettled: "skip" },
+                  {
+                    semantic: true,
+                    onUnsettled: "skip",
+                    fullText: { node: nodeId, path: chain(t.parent), scope: "slice" },
+                  },
                 ),
               )
             }
           }
-          if (paraJudges.length && !fullTextBlocked) {
+          if (paraJudges.length) {
             const pq = polishParagraphQuestions({ prose: text, judges: paraJudges })
             if (pq.paras.length) {
               judgePasses.push(

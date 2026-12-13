@@ -20,21 +20,16 @@ export const noteSteps = (
   story: StoryId,
   landed: readonly Noded[],
   bodies: ReadonlyMap<ObjectId, string> = new Map(),
-): Step[] => [
-  ...[...bodies].map(([hash, body]) =>
-    run(
-      `insert or ignore into blob(hash,encoding,body,byte_len,created_at)
-       values(?1,'utf8',?2,length(cast(?2 as blob)),?3)`,
-      hash,
-      body,
-      Date.now(),
-    ),
-  ),
-  ...landed.flatMap((node) => {
+): Step[] => {
+  const referenced = new Set<ObjectId>()
+  const edgeSteps: Step[] = []
+  for (const node of landed) {
     const ops = opsOf(node)
-    if (!ops) return []
-    const named = JSON.stringify(noteHashes(ops))
-    return [
+    if (!ops) continue
+    const hashes = noteHashes(ops)
+    for (const h of hashes) referenced.add(h)
+    const named = JSON.stringify(hashes)
+    edgeSteps.push(
       run(
         "delete from note_ref where story=? and node=? and hash not in (select value from json_each(?))",
         story,
@@ -42,9 +37,24 @@ export const noteSteps = (
         named,
       ),
       run("insert or ignore into note_ref(story,node,hash) select ?,?,value from json_each(?)", story, node.id, named),
-    ]
-  }),
-]
+    )
+  }
+  const now = Date.now()
+  const blobSteps: Step[] = []
+  for (const [hash, body] of bodies) {
+    if (!referenced.has(hash)) continue
+    blobSteps.push(
+      run(
+        `insert or ignore into blob(hash,encoding,body,byte_len,created_at)
+         values(?1,'utf8',?2,length(cast(?2 as blob)),?3)`,
+        hash,
+        body,
+        now,
+      ),
+    )
+  }
+  return [...blobSteps, ...edgeSteps]
+}
 
 /** The blobs a write may let go of, read before it: all a dropped node names, and what a rewritten note named. */
 export const releasedHashes = (

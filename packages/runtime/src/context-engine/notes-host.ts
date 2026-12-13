@@ -47,8 +47,14 @@ const entry = (n: NoteMeta) => ({
 
 /** `host.notes`: read-only, each answer within the evidence budget. */
 export const notesHost = (notes: Notes, port: Pick<StoryContextPort, "readNoteBodies">): HostTools => {
-  let all: ReadonlyMap<ObjectId, string> | undefined
-  const bodies = () => (all ??= port.readNoteBodies([...notes.values()].map((n) => n.bodyHash)))
+  const cache = new Map<ObjectId, string>()
+  const bodies = (hashes: readonly ObjectId[]): ReadonlyMap<ObjectId, string> => {
+    const missing = [...new Set(hashes)].filter((h) => !cache.has(h))
+    if (missing.length) {
+      for (const [h, body] of port.readNoteBodies(missing)) cache.set(h, body)
+    }
+    return cache
+  }
   const listed = (found: readonly NoteMeta[]): Json => {
     const fit: ReturnType<typeof entry>[] = []
     let used = 64 // the envelope
