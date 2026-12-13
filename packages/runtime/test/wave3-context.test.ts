@@ -170,10 +170,12 @@ test("parent Turn.motifs are projected into narrate Zone 4 when echo is enabled 
   assert.doesNotMatch(offAll, /<avoid_motifs>/)
 })
 
-test("newsState collapses unchanged initial subtrees and host.state.get('news') / host.state.diff() work in QuickJS", async () => {
+test("newsState keeps non-zero initial state and zero transitions while collapsing dormant subtrees; host.state.diff hides private paths", async () => {
   const initial: Schema.Json = {
     hp: 100,
     act: 1,
+    location: "码头",
+    secret: { code: "hidden-init" },
     quests: {
       main: { active: false, step: 0 },
       side: { unlocked: false, items: [] },
@@ -181,19 +183,31 @@ test("newsState collapses unchanged initial subtrees and host.state.get('news') 
     flags: [],
   }
   const current: Schema.Json = {
-    hp: 80,
+    hp: 0,
     act: 1,
+    location: "码头",
+    secret: { code: "hidden-updated" },
     quests: {
-      main: { active: true, step: 1 },
+      main: { active: true, step: 0 },
       side: { unlocked: false, items: [] },
     },
     flags: [],
   }
-  assert.deepEqual(newsState(initial, current), {
-    hp: 80,
-    quests: { main: { active: true, step: 1 } },
+  // On untouched initial state: non-zero fields remain, dormant zero/empty subtrees collapse
+  assert.deepEqual(newsState(initial, initial), {
+    hp: 100,
+    act: 1,
+    location: "码头",
+    secret: { code: "hidden-init" },
   })
-  assert.deepEqual(newsState(initial, initial), {})
+  // Explicit transition to zero (hp: 100 -> 0) is preserved; dormant quests.main.step & quests.side collapse
+  assert.deepEqual(newsState(initial, current), {
+    hp: 0,
+    act: 1,
+    location: "码头",
+    secret: { code: "hidden-updated" },
+    quests: { main: { active: true } },
+  })
 
   const compiled = compileState({
     schema: {
@@ -201,6 +215,12 @@ test("newsState collapses unchanged initial subtrees and host.state.get('news') 
       properties: {
         hp: { type: "number" },
         act: { type: "number" },
+        location: { type: "string" },
+        secret: {
+          type: "object",
+          "x-hidden": true,
+          properties: { code: { type: "string" } },
+        },
         quests: {
           type: "object",
           properties: {
@@ -216,9 +236,12 @@ test("newsState collapses unchanged initial subtrees and host.state.get('news') 
     },
     initial,
   })
-  assert.deepEqual(compiled.newsState(current), {
-    hp: 80,
-    quests: { main: { active: true, step: 1 } },
+  const visibleCurrent = compiled.visibleState(current)
+  assert.deepEqual(compiled.newsState(visibleCurrent), {
+    hp: 0,
+    act: 1,
+    location: "码头",
+    quests: { main: { active: true } },
   })
 
   const t0: Turn = {
@@ -229,7 +252,10 @@ test("newsState collapses unchanged initial subtrees and host.state.get('news') 
     read: [],
     end: "end",
     reply: [{ type: "text", text: "opening" }],
-    patches: [{ op: "replace", path: "/hp", value: 90 }],
+    patches: [
+      { op: "replace", path: "/hp", value: 90 },
+      { op: "replace", path: "/secret/code", value: "hidden-step-0" },
+    ],
     events: [],
     theaters: {},
   }
@@ -238,9 +264,9 @@ test("newsState collapses unchanged initial subtrees and host.state.get('news') 
     id: NodeId.make(1),
     parent: NodeId.make(0),
     patches: [
-      { op: "replace", path: "/hp", value: 80 },
+      { op: "replace", path: "/hp", value: 0 },
+      { op: "replace", path: "/secret/code", value: "hidden-updated" },
       { op: "replace", path: "/quests/main/active", value: true },
-      { op: "replace", path: "/quests/main/step", value: 1 },
     ],
   }
   const log = Log.of({ nodes: [t0, t1], head: t1.id })
@@ -249,8 +275,9 @@ test("newsState collapses unchanged initial subtrees and host.state.get('news') 
     anchorPath: [t0, t1],
     evidence: createMemoryContextPort(() => log, new Map()),
     notes: new Map(),
-    state: current,
-    initialState: initial,
+    state: visibleCurrent,
+    initialState: compiled.initial,
+    projectState: compiled.visibleState,
     derived: {},
   })
 
@@ -274,11 +301,49 @@ test("newsState collapses unchanged initial subtrees and host.state.get('news') 
     ),
   )
   const val = res.value as Record<string, unknown>
-  assert.deepEqual(val.full, current)
-  assert.deepEqual(val.news, { hp: 80, quests: { main: { active: true, step: 1 } } })
+  assert.deepEqual(val.full, visibleCurrent)
+  assert.deepEqual(val.news, { hp: 0, act: 1, location: "码头", quests: { main: { active: true } } })
   assert.deepEqual(val.lastDiff, val.since0)
-  assert.ok(Array.isArray(val.lastDiff) && (val.lastDiff as { path: string }[]).some((op) => op.path === "/hp"))
-  assert.ok(Array.isArray(val.sinceInit) && (val.sinceInit as { path: string }[]).length >= 3)
+  const diffPaths = (val.sinceInit as { path: string }[]).map((op) => op.path)
+  assert.ok(diffPaths.includes("/hp") && diffPaths.includes("/quests/main/active"))
+  assert.ok(!diffPaths.some((p) => p.includes("secret")), "hidden paths never leak or crash host.state.diff")
   assert.equal(val.badMode, true)
   assert.equal(val.offBranch, true)
+})
+
+test("prewarm in alone mode includes full active window and prior handoff even after an earlier dreamt turn", async () => {
+  const proseChunk = "The harbour mist thickens around the stone pier. ".repeat(6)
+  const dreamPrompts: string[] = []
+  const model: Model = fake((call): FakeReply => {
+    if (isDream(call)) {
+      dreamPrompts.push(call.prompt.map(fakeText).join("\n"))
+      return {
+        text: JSON.stringify({
+          notes: [],
+          handoff: "Complete epoch handoff covering n0..n2.",
+        }),
+      }
+    }
+    const doc = readStage(call)
+    return doc.phase === "narrate" ? { text: proseChunk } : defaultAnswer(doc, { options: [] })
+  })
+  // Force `alone` mode via format: "anthropic"
+  const anthropicModel: Model = { ...model, format: "anthropic" }
+  const policy: Policy = { lowTarget: 950, prewarm: 850, swapCeiling: 1600, keep: 4 }
+  const s = makeSession({ card: chat, rows: () => ({}), model: () => anthropicModel, policy })
+  const n0 = s.greet({ text: "UNIQUE_EARLIER_TURN_ZERO" }).node!.id
+  const n1 = (await Effect.runPromise(outcome(s.act(n0, { text: "Walk to dock." })))).id
+  // Simulate an earlier 8K dream having marked n1.dreamt = true without a handoff
+  ;(s.log.nodes as Map<NodeId, Turn>).set(n1, { ...s.log.nodes.get(n1)!, dreamt: true })
+  const n2 = (await Effect.runPromise(outcome(s.act(n1, { text: "Check the bell." })))).id
+
+  const events = s.prepareDream(n2)
+  assert.ok(events, "prewarm triggers even when n1 was already dreamt")
+  await Effect.runPromise(Stream.runDrain(events))
+  assert.equal(dreamPrompts.length, 1)
+  assert.match(
+    dreamPrompts[0],
+    /UNIQUE_EARLIER_TURN_ZERO/,
+    "prewarm alone path includes active window turns before the last dreamt marker",
+  )
 })

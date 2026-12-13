@@ -86,6 +86,7 @@ export const dreamReference = (
   notes: Notes,
   readBodies: (hashes: readonly ObjectId[]) => ReadonlyMap<ObjectId, string>,
   inTranscript: boolean,
+  priorHandoff?: string,
 ): { readonly blocks: readonly string[]; readonly open: ReadonlySet<string> } => {
   const freshText = foldAscii(fresh.map((t) => `${said(t)}\n${prose(t)}`).join("\n"))
   const ranked = [...notes.values()]
@@ -109,6 +110,7 @@ export const dreamReference = (
     blocks: [
       ...(notes.size ? [tag("notes", noteDirectory(notes).join("\n"))] : []),
       ...(bodies.length ? [tag("note_bodies", bodies.join("\n\n"))] : []),
+      ...(!inTranscript && priorHandoff?.trim() ? [tag("story_summary", priorHandoff.trim())] : []),
       inTranscript
         ? tag("turns", fresh.map((t) => `#${t.id} — ${opening(t)}`).join("\n"))
         : tag("turns", fresh.map(whole).join("\n\n")),

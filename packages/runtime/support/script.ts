@@ -73,7 +73,7 @@ export const readStage = (o: FakeCall): StageDoc => {
     subject: unwrap(last),
     phase: (hasRunCode
       ? runCodePhase
-      : last.endsWith(DREAM)
+      : last.includes(DREAM)
         ? "direct"
         : (o.responseFormat?.type === "json" && o.responseFormat.name) || "narrate") as Phase,
     asked: recordTask.flatMap((l) => /^(\w+): /.exec(l)?.[1] ?? []),

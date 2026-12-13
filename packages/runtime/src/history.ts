@@ -79,31 +79,32 @@ export const handoffBefore = (turns: readonly Turn[], start: number): Summary | 
   return undefined
 }
 
-/** Whether `turns.slice(start)` (after narratorHistory's user-turn alignment) still holds >= 1 fixed assistant reply. */
-const keepsAssistantAnchor = (turns: readonly Turn[], start: number): boolean => {
-  const slice = turns.slice(start)
-  const firstUser = start > 0 ? slice.findIndex(hasInput) : 0
-  if (firstUser < 0) return false
-  return slice.slice(firstUser).some(hasAssistantReply)
+/** Whether `turns.slice(start)` starts cleanly on a user-input turn (when `start > 0`) and holds >= 1 fixed assistant reply. */
+const validCutStart = (turns: readonly Turn[], start: number): boolean => {
+  if (start > 0 && !hasInput(turns[start])) return false
+  return turns.slice(start).some(hasAssistantReply)
 }
 
 /** Computes a new sticky start index within `turns` when the active window exceeds `p.swapCeiling`, else undefined.
  *  Prefers aligning directly after the latest prewarmed `handoff` so handoff + tail have zero gap and zero overlap,
- *  while always keeping >= `p.keep` turns and >= 1 fixed assistant reply. */
+ *  while always keeping >= `p.keep` turns, a user-input start turn (no dropped passage), and >= 1 fixed assistant reply. */
 export const chooseSwapStart = (
   turns: readonly Turn[],
   currentStart: number,
   cost: (t: Turn) => number,
   headCost: number,
   p: Policy,
+  precomputedActiveTokens?: number,
 ): number | undefined => {
   if (!Number.isFinite(p.swapCeiling)) return undefined
-  let activeTokens = headCost
-  for (let i = currentStart; i < turns.length; i++) activeTokens += cost(turns[i])
+  let activeTokens = precomputedActiveTokens ?? headCost
+  if (precomputedActiveTokens === undefined) {
+    for (let i = currentStart; i < turns.length; i++) activeTokens += cost(turns[i])
+  }
   if (activeTokens <= p.swapCeiling) return undefined
 
   let maxStart = turns.length - p.keep
-  while (maxStart > currentStart && !keepsAssistantAnchor(turns, maxStart)) maxStart--
+  while (maxStart > currentStart && !validCutStart(turns, maxStart)) maxStart--
   if (maxStart <= currentStart) return undefined
 
   // Prefer aligning right after the latest warm-standby handoff in [currentStart, maxStart - 1]
@@ -112,7 +113,7 @@ export const chooseSwapStart = (
     const aligned = i + 1
     let alignedTokens = headCost
     for (let j = aligned; j < turns.length; j++) alignedTokens += cost(turns[j])
-    if (alignedTokens <= p.swapCeiling && keepsAssistantAnchor(turns, aligned)) return aligned
+    if (alignedTokens <= p.swapCeiling && validCutStart(turns, aligned)) return aligned
     break
   }
 
@@ -127,7 +128,7 @@ export const chooseSwapStart = (
   }
   const candidate = Math.min(maxStart, Math.max(currentStart + 1, targetStart))
   let chosen = candidate
-  while (chosen > currentStart && !keepsAssistantAnchor(turns, chosen)) chosen--
+  while (chosen > currentStart && !validCutStart(turns, chosen)) chosen--
   return chosen > currentStart ? chosen : undefined
 }
 
@@ -138,6 +139,7 @@ export interface ActiveWindow {
   readonly absolute: number
   readonly tokens: number
   readonly summary: Summary | undefined
+  /** True when a handoff exists in the active window and the uncovered tail after it is still below `p.prewarm`. */
   readonly hasPrewarmedHandoff: boolean
   readonly swapStart: number | undefined
   readonly swapNodeId: NodeId | undefined
@@ -154,12 +156,20 @@ export const resolveWindow = (
   const turns = path.slice(boundary)
   const start = stickyStartIndex(turns)
   let activeTokens = headCost
-  let hasPrewarmedHandoff = false
+  let lastHandoffIdx = -1
+  let tokensAfterHandoff = 0
   for (let i = start; i < turns.length; i++) {
-    activeTokens += cost(turns[i])
-    if (turns[i].handoff?.trim()) hasPrewarmedHandoff = true
+    const c = cost(turns[i])
+    activeTokens += c
+    if (turns[i].handoff?.trim()) {
+      lastHandoffIdx = i
+      tokensAfterHandoff = 0
+    } else if (lastHandoffIdx >= 0) {
+      tokensAfterHandoff += c
+    }
   }
-  const swapStart = chooseSwapStart(turns, start, cost, headCost, p)
+  const hasPrewarmedHandoff = lastHandoffIdx >= start && tokensAfterHandoff < p.prewarm
+  const swapStart = chooseSwapStart(turns, start, cost, headCost, p, activeTokens)
   const effectiveStart = swapStart ?? start
   return {
     boundary,

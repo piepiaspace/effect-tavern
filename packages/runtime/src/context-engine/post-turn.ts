@@ -83,6 +83,7 @@ export const makePostTurn = (deps: ContextEngineDeps) => {
       const visibleState = compiledState.isEmpty
         ? ({} as Schema.Json)
         : compiledState.visibleState(pre.state as Schema.Json)
+      const newsVisibleState = compiledState.isEmpty ? ({} as Schema.Json) : compiledState.newsState(visibleState)
       const lookup = contextLookup(resources, latest([...resident, ...node.deliveries]))
       const catalogView = lookup.catalog("")
       const model = yield* calls.resolveModel("direct", emit)
@@ -108,7 +109,7 @@ export const makePostTurn = (deps: ContextEngineDeps) => {
               playbook,
               rules: rules(),
               history,
-              state: visibleState,
+              state: newsVisibleState,
               derived: pre.derived as Readonly<Record<string, unknown>> | undefined,
               notebook: inherited,
               recalled: node.deliveries.map((d) => d.text),
@@ -122,7 +123,8 @@ export const makePostTurn = (deps: ContextEngineDeps) => {
             anchorNodeId: node.id,
             anchorPath: path,
             state: visibleState,
-            initialState: compiledState.visibleState(compiledState.initial),
+            initialState: compiledState.initial,
+            projectState: compiledState.visibleState,
             derived: (pre.derived as Readonly<Record<string, unknown>> | undefined) ?? {},
             notebook: inherited,
             notes,
@@ -153,7 +155,7 @@ export const makePostTurn = (deps: ContextEngineDeps) => {
             playbook,
             rules: rules(),
             history,
-            state: visibleState,
+            state: newsVisibleState,
             derived: pre.derived as Readonly<Record<string, unknown>> | undefined,
             notebook: inherited,
             recalled: node.deliveries.map((d) => d.text),

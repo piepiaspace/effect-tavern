@@ -90,14 +90,19 @@ export const dreamerFor = (
     return emitting(
       (emit) =>
         Effect.gen(function* () {
-          const before = scene.derived.at(path).notes()
+          const here = scene.derived.at(path)
+          const before = here.notes()
+          const win = here.window()
           const task = { task: "dream", cache: "off" } as const
-          const reference = (turns: readonly Turn[], inTranscript: boolean) =>
-            dreamReference(turns, before, evidence.readNoteBodies, inTranscript)
+          const reference = (turns: readonly Turn[], inTranscript: boolean, priorHandoff?: string) =>
+            dreamReference(turns, before, evidence.readNoteBodies, inTranscript, priorHandoff)
 
           const alone = Effect.gen(function* () {
-            const { blocks, open } = reference(newestTurns(fresh), false)
-            const messages = calls.ask(scene.derived.at(path).context(), node.input, {
+            // When prewarming a handoff in `alone` mode, supply the full active window (capped to 32K) + prior handoff
+            // so the prose handoff covers the whole epoch, not just residual turns since the last 8K dream.
+            const scope = prewarm ? win.turns.slice(win.start) : fresh
+            const { blocks, open } = reference(newestTurns(scope), false, prewarm ? win.summary?.text : undefined)
+            const messages = calls.ask(here.context(), node.input, {
               stage: "direct",
               sleep: "dream",
               reference: blocks,
