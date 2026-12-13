@@ -13,6 +13,7 @@ import type { TurnError } from "../session.ts"
 import { utf8Bytes } from "./evidence.ts"
 import { sandboxSessionFor } from "./sandbox-session.ts"
 import {
+  isRecord,
   recentScenes,
   RECORD_STATE_SNAPSHOT_MAX_BYTES,
   shouldUseDirectCodeMode,
@@ -23,8 +24,6 @@ const MotifsOutput = Schema.Struct({ motifs: Schema.optionalKey(Schema.Array(Sch
 const EditorialNotesOutput = Schema.Struct({ ...StageNotebook.fields, ...MotifsOutput.fields })
 const decodeEditorialNotes = Schema.decodeUnknownSync(EditorialNotesOutput)
 const decodeStageNotebook = Schema.decodeUnknownSync(StageNotebook)
-
-const isRecord = (v: unknown): v is Record<string, unknown> => typeof v === "object" && v !== null && !Array.isArray(v)
 
 export interface PrepareSleepInput {
   readonly emit: Emit
@@ -201,7 +200,7 @@ export const makePostTurn = (deps: ContextEngineDeps) => {
           state: baseState,
           derived: (context.derived as Readonly<Record<string, unknown>> | undefined) ?? {},
         },
-        commitKeys: ["state", "events"],
+        // no `commitKeys`: looking at the state has the shape of writing it, and the world changes only by an explicit commit
         validateCommit: (val) => {
           if (!isRecord(val)) return { ok: false, message: "commit value must be an object `{ state?, events? }`" }
           const rawEvents = val["events"]

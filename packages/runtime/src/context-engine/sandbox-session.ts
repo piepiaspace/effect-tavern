@@ -10,7 +10,7 @@ import type { TurnSignal } from "../pipeline/signal.ts"
 import type { RunCodeModeEffect } from "../sandbox/index.ts"
 import type { StoryEvidencePort } from "./evidence.ts"
 import { createOffstageHost, createRunCodeTool, isRunCodeCommit, type OffstageHostOptions } from "./host.ts"
-import { decideUsageValue, emptyDecideUsage } from "./shared.ts"
+import { decideUsageValue, emptyDecideUsage, isRecord } from "./shared.ts"
 
 export type CommitCheck<T> = { readonly ok: true; readonly value: T } | { readonly ok: false; readonly message: string }
 
@@ -25,8 +25,9 @@ export interface SandboxSession<T> {
   readonly host: Omit<OffstageHostOptions, "evidence" | "decision" | "decideUsage">
   /** The stage's decision model when it is already resolved; `off`: `host.decide` answers null. */
   readonly decided?: Decided | "off"
-  /** The commit's own keys: what tells a commit labeled `inspect` from data the script only looked at. */
-  readonly commitKeys: readonly string[]
+  /** The commit's own keys: what tells a commit labeled `inspect` from data the script only looked at, so one on the
+   *  last step is taken as the commit. Without them only an explicit commit counts. */
+  readonly commitKeys?: readonly string[]
   readonly validateCommit: (value: unknown) => CommitCheck<T>
 }
 
@@ -34,12 +35,10 @@ export type SandboxResult<T> =
   | { readonly status: "committed"; readonly value: T }
   | { readonly status: "exhausted"; readonly error: string }
 
-const isRecord = (v: unknown): v is Record<string, unknown> => typeof v === "object" && v !== null && !Array.isArray(v)
-
 /** The value of an `inspect` that used up the last step, when it has the shape of a commit: no step is left to relabel
  *  it. Commit checks are lenient (an empty object commits nothing), so every key must be the commit's own. */
-const mislabeledCommit = (r: StageOutcome, keys: readonly string[]): unknown => {
-  if (r.status !== "budget_exhausted" || r.reason !== "steps") return undefined
+const mislabeledCommit = (r: StageOutcome, keys: readonly string[] | undefined): unknown => {
+  if (!keys || r.status !== "budget_exhausted" || r.reason !== "steps") return undefined
   const result = r.trace.at(-1)?.calls.at(-1)?.result
   if (!result?.ok || !isRecord(result.value) || result.value["kind"] !== "inspect") return undefined
   const value = result.value["value"]
@@ -89,10 +88,11 @@ export const sandboxSessionFor = (deps: {
           ...(s.model && { resolved: s.model }),
           settle: (r) => {
             const value = mislabeledCommit(r, s.commitKeys)
-            return value !== undefined && validateCommit(value).ok
+            const checked = value === undefined ? undefined : validateCommit(value)
+            return checked?.ok
               ? {
                   status: "completed",
-                  value: { kind: "commit", value },
+                  value: { kind: "commit", value: checked.value },
                   trace: r.trace,
                   usage: r.usage,
                   degraded: "inspect_as_commit",

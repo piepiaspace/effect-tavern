@@ -22,8 +22,14 @@ export const makeBlockedBackoff = () => {
       if (was?.connection === connection && RANK[was.mark] > RANK[mark]) return
       marks.set(node, { connection, mark })
     },
-    /** Whether a turn after `path` goes without its full-text probes. Another connection or model starts afresh. */
-    cooling: (path: readonly { readonly id: NodeId }[], connection: string): boolean => {
+    /** Whether the turn of `node`, after `path`, goes without its (remaining) full-text probes: its branch cools down,
+     *  or one of its own was just blocked. Another connection or model starts afresh. */
+    cooling: (
+      { node, path }: { readonly node: NodeId; readonly path: readonly { readonly id: NodeId }[] },
+      connection: string,
+    ): boolean => {
+      const own = marks.get(node)
+      if (own?.connection === connection && own.mark === "blocked") return true
       let blocked = 0
       let left = 0
       for (const { id } of path) {

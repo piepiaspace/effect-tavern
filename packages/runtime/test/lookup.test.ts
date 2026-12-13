@@ -279,7 +279,7 @@ test("A commit labeled inspect on the last step is taken as the commit, and its 
     (_, n) =>
       n < 3
         ? runCode('return { kind: "inspect", value: { deliver: ["card:b"] } }')
-        : runCode('return { kind: "inspect", value: { deliver: ["card:a"] } }'),
+        : runCode('return { kind: "inspect", value: { deliver: ["card:a", "card:a"] } }'),
     undefined,
     "opening",
     { playbook: "", codeMode: true },
@@ -293,6 +293,7 @@ test("A commit labeled inspect on the last step is taken as the commit, and its 
   assert.equal(t.stages?.lookup, undefined)
   const out = f.calls.find((c) => c.phase === "lookup")!.out as Record<string, unknown>
   assert.deepEqual([out["status"], out["degraded"]], ["completed", "inspect_as_commit"])
+  assert.deepEqual(out["value"], { kind: "commit", value: { deliver: ["card:a"] } }, "reported as checked, not as sent")
 })
 
 test("A last inspect that is not wholly a commit stays data: the stage says why and keeps the prepared direction", async () => {

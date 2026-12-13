@@ -14,11 +14,9 @@ import {
 } from "../sandbox/index.ts"
 import type { Json } from "../sandbox/policy.ts"
 import { packRecentTurns, type StoryEvidencePort } from "./evidence.ts"
-import type { DecideUsageAccumulator } from "./shared.ts"
+import { isRecord, type DecideUsageAccumulator } from "./shared.ts"
 
 const MAX_DECIDE_CONCURRENCY = 4
-
-const isRecord = (v: unknown): v is Record<string, unknown> => typeof v === "object" && v !== null && !Array.isArray(v)
 
 const asJson = (value: unknown): Json => value as Json
 
