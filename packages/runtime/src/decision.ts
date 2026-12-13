@@ -163,21 +163,42 @@ const POLISH_GATE_CRITERIA = {
   false: "未违反作者规则，属于具体物理动作、字面事实或贴合当下场景的自然描写，不应误判。",
 } as const
 
+/** The paragraphs that hold a target, each with its place in the text and its targets marked; one target across a
+ *  break keeps its paragraphs together. The rest of the text is left out. */
+const markedParagraphs = (prose: string, targets: readonly PolishSpanTarget[]): string => {
+  const paras = paragraphSpans(prose)
+  const slices: { first: number; last: number; marked: { i: number; start: number; end: number }[] }[] = []
+  targets.forEach(({ start, end }, i) => {
+    const first = paras.findIndex((p) => p.end > start)
+    const last = paras.findLastIndex((p) => p.start < end)
+    const open = slices.at(-1)
+    if (open && first <= open.last) {
+      open.last = Math.max(open.last, last)
+      open.marked.push({ i, start, end })
+    } else slices.push({ first, last, marked: [{ i, start, end }] })
+  })
+  return slices
+    .map(({ first, last, marked }) => {
+      let at = paras[first].start
+      const parts = marked.flatMap(({ i, start, end }) => {
+        const before = prose.slice(at, start)
+        at = end
+        return [before, `<t id="t${i}">`, prose.slice(start, end), "</t>"]
+      })
+      return `<p index="${first + 1}">\n${parts.join("")}${prose.slice(at, paras[last].end)}\n</p>`
+    })
+    .join("\n\n")
+}
+
 /** False-positive gate for lexicon hits (native decision only): asks whether each hit in `<draft>` is genuinely
- *  cliché/slop rather than natural physical or literal usage. */
+ *  cliché/slop rather than natural physical or literal usage. `<draft>` holds only the hits' own paragraphs, so a
+ *  moderated service never refuses them for the rest of the scene. */
 export const polishGateQuestions = (o: {
   prose: string
   targets: readonly PolishSpanTarget[]
 }): { state: string; questions: Record<string, Question> } => {
-  const parts: string[] = []
-  let at = 0
-  o.targets.forEach((t, i) => {
-    parts.push(o.prose.slice(at, t.start), `<t id="t${i}">`, o.prose.slice(t.start, t.end), "</t>")
-    at = t.end
-  })
-  parts.push(o.prose.slice(at))
   return {
-    state: tag("draft", parts.join("")),
+    state: tag("draft", markedParagraphs(o.prose, o.targets)),
     questions: Object.fromEntries(
       o.targets.map((t, i) => {
         const reason = t.tags.map((tag) => POLISH_GUIDE[tag].split("：")[0]).join("；")
