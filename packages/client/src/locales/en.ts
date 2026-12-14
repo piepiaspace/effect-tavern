@@ -985,6 +985,7 @@ const en: Dict = {
     service: "Service",
     model: "Model ID",
     noKey: "No key",
+    selectModelFirst: "Select a model first",
   },
   promptTree: {
     title: "Prompt Tree",

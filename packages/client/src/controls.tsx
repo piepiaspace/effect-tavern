@@ -187,11 +187,18 @@ export const Segment = <T extends string>(props: {
     </For>
   </SegmentedControl>
 )
-export const Switch = (props: { on: boolean; label: string; onFlip: () => void; disabled?: boolean }) => (
+export const Switch = (props: {
+  on: boolean
+  label: string
+  onFlip: () => void
+  disabled?: boolean
+  title?: string
+}) => (
   <Toggle
     class="switch"
     checked={props.on}
     disabled={props.disabled}
+    title={props.title}
     aria-label={props.label}
     onCheckedChange={() => props.onFlip()}
   >

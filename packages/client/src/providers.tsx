@@ -653,6 +653,7 @@ const DecisionDetail = (props: { onBack: () => void; onVault: () => void }) => {
               label={t("decision.title")}
               on={mode() === saved()?.mode && !!saved()?.enabled}
               disabled={mode() === "llm" && !target()}
+              title={mode() === "llm" && !target() ? t("decision.selectModelFirst") : undefined}
               onFlip={() => {
                 if (mode() === "native")
                   void persist((value) =>

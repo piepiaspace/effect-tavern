@@ -18,7 +18,7 @@ import { MenuCheckboxItem, MenuItemIndicator } from "@ui-sdk/solid/menu"
 import { Textarea } from "@ui-sdk/solid/textarea"
 import { createMemo, createSignal, For, Show } from "solid-js"
 import { autosize } from "./autosize.ts"
-import { ask, blurField, Menu, Modal, newId, type Option, Segment, Switch } from "./controls.tsx"
+import { ask, blurField, Modal, newId, type Option, Segment, Switch } from "./controls.tsx"
 import { type Key, t } from "./i18n.ts"
 import { notify } from "./toast.tsx"
 import { Caret, Check } from "./icons.tsx"
@@ -658,10 +658,10 @@ export const PolishTab = (props: {
 
                         <div class="mfield">
                           <span>{t("polish.tagLabel")}</span>
-                          <Menu
+                          <Segment<PolishTag>
                             label={t("polish.tagLabel")}
                             value={lexCur().tag}
-                            options={POLISH_TAGS.map((value): Option<PolishTag> => ({
+                            options={POLISH_TAGS.map((value) => ({
                               value,
                               label: tagLabel(value),
                             }))}
