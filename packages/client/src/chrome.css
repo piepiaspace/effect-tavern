@@ -51,6 +51,19 @@ button.record-pill:active {
   @media (width < 72rem) {
     padding-inline: var(--safe-left) var(--safe-right);
   }
+  &[data-presentation="sheet"] {
+    overflow: visible;
+    /* Covers the gap rubber-band overscroll opens beneath the sheet when dragging upward (mirrors drawer-content). */
+    &::after {
+      content: "";
+      position: absolute;
+      top: 100%;
+      inset-inline: 0;
+      height: 6rem;
+      background: inherit;
+      pointer-events: none;
+    }
+  }
   header {
     position: relative;
     display: flex;
@@ -773,6 +786,10 @@ textarea.field {
 
 /* Tag manager geometry kept in CSS so test/touch.tsx can mount .tagman-chips > .chip directly. */
 .tagman-chips {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
   display: flex;
   flex-wrap: wrap;
   align-content: flex-start;

@@ -183,7 +183,7 @@ export const Manager = (props: {
           />
         </div>
         <div
-          class="scroller flex-1 min-h-0 overflow-y-auto overscroll-contain flex flex-col gap-2 -mx-2 py-1 px-2 max-h-[calc(7*40px+6*var(--space-2))] snap-y snap-proximity"
+          class="scroller flex-1 min-h-0 overflow-y-auto overscroll-contain flex flex-col gap-2 -mx-2 py-1 px-2 snap-y snap-proximity"
           role="list"
         >
           <For each={list()} keyed={(s) => s.id}>
