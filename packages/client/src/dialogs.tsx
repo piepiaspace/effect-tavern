@@ -227,7 +227,7 @@ export const StoryDialogs = (props: { onLeave?: () => void }) => {
           <a
             class="btn"
             href={exporting() ? exportUrl(exporting()!.id, "json") : undefined}
-            title={t("side.exportJsonHint")}
+            data-tip={t("side.exportJsonHint")}
             download
             onClick={saveExport}
           >
@@ -236,7 +236,7 @@ export const StoryDialogs = (props: { onLeave?: () => void }) => {
           <a
             class="btn primary"
             href={exporting() ? exportUrl(exporting()!.id, "md") : undefined}
-            title={t("side.exportMdHint")}
+            data-tip={t("side.exportMdHint")}
             download
             onClick={saveExport}
           >
@@ -303,7 +303,7 @@ export const StoryDialogs = (props: { onLeave?: () => void }) => {
                         }}
                       />
                     </Show>
-                    <span class="text-caption tabular-nums text-ink-3" title={t("tags.cards", { n: row()[1] })}>
+                    <span class="text-caption tabular-nums text-ink-3" data-tip={t("tags.cards", { n: row()[1] })}>
                       {row()[1]}
                     </span>
                     <button

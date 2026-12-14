@@ -68,7 +68,7 @@ export interface Option<T extends string> {
   value: T
   label: string
   icon?: (p: JSX.SvgSVGAttributes<SVGSVGElement>) => JSX.Element
-  title?: string
+  tip?: string
   disabled?: boolean
   glyph?: string // a model id: its family glyph leads the row
   wrap?: boolean // a template that wraps (#220): its mark follows the name
@@ -175,38 +175,33 @@ export const Segment = <T extends string>(props: {
     <SegmentedControlIndicator class="seg-pill-ind" />
     <For each={props.options} keyed={(o) => o.value}>
       {(o) => (
-        <SegmentedControlItem
-          value={o().value}
-          class={{ "seg-pill-item": true, glyph: !!o().icon }}
-          data-dot={o().dot ? "" : undefined}
-          disabled={o().disabled}
-          title={o().title}
-        >
-          <Show when={o().icon} fallback={o().label}>
-            {(icon) => (
-              <>
-                <Dynamic component={icon()} aria-hidden="true" />
-                <span class="sr-only">{o().label}</span>
-              </>
-            )}
-          </Show>
-        </SegmentedControlItem>
+        <span class="tip-wrap" data-tip={o().disabled ? o().tip : undefined}>
+          <SegmentedControlItem
+            value={o().value}
+            class={{ "seg-pill-item": true, glyph: !!o().icon }}
+            data-dot={o().dot ? "" : undefined}
+            data-tip={!o().disabled ? o().tip : undefined}
+            disabled={o().disabled}
+          >
+            <Show when={o().icon} fallback={o().label}>
+              {(icon) => (
+                <>
+                  <Dynamic component={icon()} aria-hidden="true" />
+                  <span class="sr-only">{o().label}</span>
+                </>
+              )}
+            </Show>
+          </SegmentedControlItem>
+        </span>
       )}
     </For>
   </SegmentedControl>
 )
-export const Switch = (props: {
-  on: boolean
-  label: string
-  onFlip: () => void
-  disabled?: boolean
-  title?: string
-}) => (
+export const Switch = (props: { on: boolean; label: string; onFlip: () => void; disabled?: boolean }) => (
   <Toggle
     class="switch"
     checked={props.on}
     disabled={props.disabled}
-    title={props.title}
     aria-label={props.label}
     onCheckedChange={() => props.onFlip()}
   >
@@ -218,13 +213,12 @@ export const Tick = (props: {
   label?: string
   on: boolean
   onFlip: () => void
-  /** Kept as it is and out of reach; `title` says why. */
+  /** Kept as it is and out of reach. */
   disabled?: boolean
-  title?: string
   class?: string
   children: JSX.Element
 }) => (
-  <label class={props.class} title={props.title}>
+  <label class={props.class}>
     <Checkbox
       class="checkbox"
       aria-label={props.label}
@@ -308,13 +302,28 @@ export const Name = (props: {
     />
   </div>
 )
+const SUPPORTS_TEXT_SECURITY = typeof CSS !== "undefined" && CSS.supports("-webkit-text-security", "disc")
+
+const forwardEvent = <E extends Event>(
+  handler: JSX.EventHandlerUnion<HTMLInputElement, E> | undefined,
+  event: E & { currentTarget: HTMLInputElement; target: Element },
+) => {
+  if (!handler) return
+  if (typeof handler === "function") handler(event)
+  else handler[0](handler[1], event)
+}
+
 /** Non-login secret input (API keys, tokens): uses type="text" and only applies CSS masking while a value is present,
- *  so browsers and extensions like iCloud Passwords (which also scan -webkit-text-security) don't pop up autofill on focus. */
-export const SecretInput = (props: JSX.InputHTMLAttributes<HTMLInputElement> & { masked?: boolean }) => {
-  const rest = omit(props, "class", "masked")
+ *  so browsers and extensions like iCloud Passwords (which also scan -webkit-text-security) don't pop up autofill on focus.
+ *  Falls back to type="password" on engines without -webkit-text-security (Firefox), and blocks copy/cut while masked. */
+export const SecretInput = (
+  props: Omit<JSX.InputHTMLAttributes<HTMLInputElement>, "value" | "type"> & { value: string; masked?: boolean },
+) => {
+  const rest = omit(props, "class", "masked", "onCopy", "onCut")
+  const isMasked = () => props.masked !== false && Boolean(props.value)
   return (
     <input
-      type="text"
+      type={!SUPPORTS_TEXT_SECURITY && isMasked() ? "password" : "text"}
       autocomplete="off"
       autocapitalize="none"
       autocorrect="off"
@@ -323,7 +332,15 @@ export const SecretInput = (props: JSX.InputHTMLAttributes<HTMLInputElement> & {
       data-lpignore="true"
       data-bwignore="true"
       data-form-type="other"
-      class={[{ "secret-mask": props.masked !== false && Boolean(props.value) }, props.class]}
+      class={[{ "secret-mask": SUPPORTS_TEXT_SECURITY && isMasked() }, props.class]}
+      onCopy={(e) => {
+        if (props.masked !== false) e.preventDefault()
+        forwardEvent(props.onCopy, e)
+      }}
+      onCut={(e) => {
+        if (props.masked !== false) e.preventDefault()
+        forwardEvent(props.onCut, e)
+      }}
       {...rest}
     />
   )

@@ -378,28 +378,9 @@
 
 .prompt-pop {
   width: min(20rem, calc(100vw - 2 * var(--space-4)));
-  max-height: var(--available-height);
+  max-height: var(--available-height, 60dvh);
   overflow-y: auto;
   overscroll-behavior: contain;
-  transition: opacity var(--dur-2) var(--ease);
-  &:is([data-starting-style], [data-ending-style], [data-closed]) {
-    opacity: 0;
-  }
-  @media (prefers-reduced-motion: no-preference) {
-    transition:
-      opacity var(--dur-2) var(--ease),
-      scale var(--dur-3) var(--ease-spring),
-      translate var(--dur-3) var(--ease-spring);
-    &:is([data-starting-style], [data-ending-style], [data-closed]) {
-      opacity: 0;
-      scale: 0.94 0.96;
-      translate: 0 calc(-1 * var(--space-1));
-    }
-    &:is([data-ending-style], [data-closed]) {
-      transition-duration: var(--dur-2);
-      transition-timing-function: var(--ease);
-    }
-  }
 }
 .prompt-pop-group {
   & + & {

@@ -165,7 +165,7 @@ export const General = () => {
                 type="button"
                 class="general-version-pill"
                 aria-label={t("general.copyVersion")}
-                title={t("general.copyVersion")}
+                data-tip={t("general.copyVersion")}
                 onClick={copyVersion}
               >
                 <span class="tabular-nums">{displayVersion()}</span>
@@ -185,7 +185,7 @@ export const General = () => {
                         target="_blank"
                         rel="noopener noreferrer"
                         draggable="false"
-                        title={t(updateDisabledKey(up().disabledReason))}
+                        data-tip={t(updateDisabledKey(up().disabledReason))}
                       >
                         <span>{t("updater.openReleases")}</span>
                         <Jump class="update-jump-icon" aria-hidden="true" />

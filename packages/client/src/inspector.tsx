@@ -137,7 +137,7 @@ const COL = "flex-1 min-h-0 flex flex-col"
 /** The number slots: time, ↑ in, ↓ out, and the cache (read, or written when nothing was read) when the turn has
  *  any. The words live in each slot's hint. */
 const Slot = (p: { tip: Key; mark: string; value?: number }) => (
-  <span class="empty:hidden" title={t(p.tip)}>
+  <span class="empty:hidden" data-tip={t(p.tip)}>
     <Show when={p.value !== undefined}>
       <i class="not-italic opacity-70">{p.mark}</i>
       {fmt(p.value!)}
@@ -146,7 +146,7 @@ const Slot = (p: { tip: Key; mark: string; value?: number }) => (
 )
 const Metrics = (props: { ms?: number; usage?: Call["usage"]; cache: boolean }) => (
   <span class="metrics inline-flex shrink-0 gap-3 text-ink-3 font-mono text-caption whitespace-nowrap">
-    <span class="empty:hidden" title={t("inspector.time")}>
+    <span class="empty:hidden" data-tip={t("inspector.time")}>
       {props.ms === undefined ? "" : secs(props.ms)}
     </span>
     <Slot tip="inspector.in" mark="↑" value={props.usage?.input} />
@@ -184,7 +184,7 @@ const Pills = (props: { pills: readonly Pill[] }) => {
   return (
     <For each={props.pills} keyed={false}>
       {(p) => (
-        <span class={{ tag: true, [p().tone ?? "plain"]: true }} title={p().hint}>
+        <span class={{ tag: true, [p().tone ?? "plain"]: true }} data-tip={p().hint}>
           {p().text ?? word(p())}
         </span>
       )}
@@ -354,7 +354,7 @@ const Summary = (props: { line: Line; facts: Facts; shown: Shown }) => {
     <span class="sum flex-1 min-w-0 items-center gap-1 overflow-hidden text-ink-3 whitespace-nowrap">
       <Show when={trouble(props.line).under}>
         {(n) => (
-          <span class={UNDER} title={t("inspector.failed")}>
+          <span class={UNDER} data-tip={t("inspector.failed")}>
             <Warning class="size-3" aria-hidden="true" />
             {n()}
           </span>

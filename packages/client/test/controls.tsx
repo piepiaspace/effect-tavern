@@ -56,11 +56,13 @@ import {
   Modal,
   Prompt,
   SearchField,
+  SecretInput,
   Segment,
   Stepper,
   Switch,
   Tick,
 } from "../src/controls.tsx"
+import { installPress } from "../src/press.ts"
 import { openExport, openPicker, StoryDialogs } from "../src/dialogs.tsx"
 import { closeLightbox, Lightbox, MediaFrame, openLightbox } from "../src/lightbox.tsx"
 import { Edge } from "../src/edge.tsx"
@@ -1868,25 +1870,37 @@ const run = async () => {
   notify.dismiss("probe-retry")
   await quiet()
 
-  // AppTooltip: shared global controller opens on keyboard focus with shortcut, swaps payload in place, and closes on Escape.
+  // AppTooltip: shared global controller opens on keyboard focus with shortcut, avoids double aria-describedby,
+  // tracks dynamic data-tip changes, resets position before measuring, and intercepts Escape cleanly.
   const tipHost = document.createElement("div")
   document.body.append(tipHost)
+  const [dynLabel, setDynLabel] = createSignal("Tooltip Probe B")
+  const [secretMasked, setSecretMasked] = createSignal(true)
   const closeTip = render(
     () => (
       <div class="flex gap-1">
         <Tip label="Tooltip Probe A" shortcut="mod+b" class="icon sm">
           A
         </Tip>
-        <Tip label="Tooltip Probe B" class="icon sm">
+        <Tip label={dynLabel()} aria-label="Dynamic Trigger" class="icon sm">
           B
         </Tip>
+        <button type="button" class="select" aria-label="Select Press Probe">
+          <span class="select-face">Pick</span>
+        </button>
+        <SecretInput value="sk-probe-secret" masked={secretMasked()} aria-label="Secret Copy Probe" />
       </div>
     ),
     tipHost,
   )
   await quiet()
   checkAllNamed()
-  const [tipA, tipB] = Array.from(tipHost.querySelectorAll<HTMLButtonElement>("button"))
+  const [tipA, tipB, selectProbe] = Array.from(tipHost.querySelectorAll<HTMLButtonElement>("button"))
+  const secretEl = tipHost.querySelector<HTMLInputElement>("input")
+  check(
+    Boolean(tipA?.getAttribute("aria-keyshortcuts")),
+    "Tip sets aria-keyshortcuts via @ui-sdk/solid/shortcuts when shortcut is provided",
+  )
   // Pointer-initiated programmatic focus (e.g. tapping a drawer trigger that auto-focuses a Tip) must not open a tooltip.
   document.dispatchEvent(new PointerEvent("pointerdown", { bubbles: true, pointerType: "touch" }))
   await quiet()
@@ -1907,6 +1921,15 @@ const run = async () => {
       Boolean(tipEl?.querySelector(".app-tooltip-key")),
     "AppTooltip opens on focus with label and formatted shortcut key",
   )
+  check(
+    !tipA?.hasAttribute("aria-describedby"),
+    "AppTooltip omits aria-describedby when tooltip label matches trigger aria-label",
+  )
+  // Move to sibling trigger whose data-tip differs from its aria-label (supplemental info).
+  if (tipEl) {
+    tipEl.style.left = `${window.innerWidth - 10}px`
+    tipEl.style.top = "9999px"
+  }
   tipB?.focus()
   await quiet()
   const tipSwapped = document.querySelector<HTMLElement>(".app-tooltip[data-open]")
@@ -1916,12 +1939,49 @@ const run = async () => {
       !tipSwapped?.querySelector(".app-tooltip-key"),
     "AppTooltip swaps payload in place when moving to sibling trigger",
   )
-  if (tipB) key(tipB, "Escape")
+  check(
+    tipB?.getAttribute("aria-describedby") === "app-tooltip",
+    "AppTooltip sets aria-describedby when tooltip label differs from trigger accessible name",
+  )
+  check(
+    Boolean(tipSwapped) && Number.parseFloat(tipSwapped!.style.top) < 9000,
+    "AppTooltip resets stale left/top before measuring and placing",
+  )
+  // Dynamic data-tip change while open updates tooltip immediately.
+  setDynLabel("Tooltip Probe B Updated")
   await quiet()
   check(
-    !document.querySelector(".app-tooltip[data-open]") && document.activeElement === tipB,
-    "AppTooltip closes on Escape while keeping focus on trigger",
+    Boolean(document.querySelector(".app-tooltip[data-open]")?.textContent?.includes("Tooltip Probe B Updated")),
+    "AppTooltip observes dynamic data-tip updates while open",
   )
+  let escPrevented = false
+  if (tipB) {
+    const esc = new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true })
+    tipB.dispatchEvent(esc)
+    escPrevented = esc.defaultPrevented
+  }
+  await quiet()
+  check(
+    escPrevented && !document.querySelector(".app-tooltip[data-open]") && document.activeElement === tipB,
+    "AppTooltip calls preventDefault on Escape and closes while keeping focus on trigger",
+  )
+  // press.ts: keyboard activation on .select targets its .select-face child.
+  const stopPress = installPress(document)
+  const selectFace = selectProbe?.querySelector<HTMLElement>(".select-face")
+  selectProbe?.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true }))
+  check(Boolean(selectFace?.hasAttribute("data-pressed")), "press.ts keyboard Enter on .select presses .select-face")
+  stopPress()
+  // SecretInput: blocks copy/cut while masked, allows when unmasked.
+  const copyBlocked = new ClipboardEvent("copy", { bubbles: true, cancelable: true })
+  secretEl?.dispatchEvent(copyBlocked)
+  const cutBlocked = new ClipboardEvent("cut", { bubbles: true, cancelable: true })
+  secretEl?.dispatchEvent(cutBlocked)
+  check(copyBlocked.defaultPrevented && cutBlocked.defaultPrevented, "SecretInput blocks copy and cut while masked")
+  setSecretMasked(false)
+  await quiet()
+  const copyAllowed = new ClipboardEvent("copy", { bubbles: true, cancelable: true })
+  secretEl?.dispatchEvent(copyAllowed)
+  check(!copyAllowed.defaultPrevented, "SecretInput allows copy when unmasked")
   closeTip()
   tipHost.remove()
 }

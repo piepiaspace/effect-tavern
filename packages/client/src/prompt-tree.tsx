@@ -671,7 +671,7 @@ export const PromptTreePage = () => {
                     value: "story",
                     label: t("promptTree.modeStory"),
                     disabled: !cardStories().length,
-                    title: cardStories().length ? undefined : t("promptTree.noStoriesForCard"),
+                    tip: cardStories().length ? undefined : t("promptTree.noStoriesForCard"),
                   },
                 ]}
                 onPick={switchMode}
@@ -687,7 +687,7 @@ export const PromptTreePage = () => {
                 <button
                   type="button"
                   class={{ "pt-conn": true, warn: isNone() }}
-                  title={connectionTooltip()}
+                  data-tip={connectionTooltip()}
                   onClick={() => openSettings("routing")}
                 >
                   <Show
@@ -764,7 +764,7 @@ export const PromptTreePage = () => {
                     )}
                   </Show>
                   <Show when={reviewHeld(r().connection.hatId)}>
-                    <span class={ABSENT} title={t("promptTree.reviewNotPreviewed")}>
+                    <span class={ABSENT} data-tip={t("promptTree.reviewNotPreviewed")}>
                       <EyeOff class="size-[1em]" aria-hidden="true" />
                       {t("settings.slotReview")}
                     </span>
@@ -795,7 +795,7 @@ export const PromptTreePage = () => {
                       class="icon sm"
                       aria-label={t("promptTree.toggleExpandAll")}
                       aria-pressed={allExpanded() ? "true" : "false"}
-                      title={t("promptTree.toggleExpandAll")}
+                      data-tip={t("promptTree.toggleExpandAll")}
                       onClick={toggleExpandAll}
                     >
                       <Fold aria-hidden="true" />
@@ -894,7 +894,7 @@ export const PromptTreePage = () => {
                                   <span class="tag soft">{omittedReasonLabel(item().reason)}</span>
                                   <Show when={item().source.whenText}>
                                     {(w) => (
-                                      <span class={COND} title={w()}>
+                                      <span class={COND} data-tip={w()}>
                                         {w()}
                                       </span>
                                     )}
@@ -1246,7 +1246,7 @@ export const PromptTreePage = () => {
                     class="icon sm pt-reset disabled:invisible"
                     disabled={modifiedFieldCount() === 0}
                     aria-label={t("promptTree.resetFields")}
-                    title={t("promptTree.resetFields")}
+                    data-tip={t("promptTree.resetFields")}
                     onClick={resetFields}
                   >
                     <Swipe aria-hidden="true" />
@@ -1263,13 +1263,13 @@ export const PromptTreePage = () => {
                       return (
                         <div class={{ "pt-field": true, changed: changed() }}>
                           <div class="flex items-center gap-1 min-w-0 flex-1 select-none">
-                            <span class="text-footnote truncate" title={f().path}>
+                            <span class="text-footnote truncate" data-tip={f().path}>
                               {f().label}
                             </span>
                             <Show when={f().hidden}>
                               <span
                                 class="inline-flex items-center text-ink-3 shrink-0"
-                                title={t("promptTree.hiddenField")}
+                                data-tip={t("promptTree.hiddenField")}
                                 aria-label={t("promptTree.hiddenField")}
                               >
                                 <EyeOff class="size-[13px]" aria-hidden="true" />

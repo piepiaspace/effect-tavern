@@ -358,7 +358,7 @@ export const Appearance = () => {
                       class="appearance-preset"
                       pressed={presetMatchesConfig(preset.config, draft())}
                       aria-label={t(PRESET_LABEL[preset.key])}
-                      title={t(PRESET_LABEL[preset.key])}
+                      data-tip={t(PRESET_LABEL[preset.key])}
                       onPressedChange={() => pickBuiltin(preset)}
                     >
                       <svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true">

@@ -22,7 +22,17 @@
     }
   }
 }
-:where(.prompt-pop, .pack-transfer-pop, .tag-pop, .facet-pop, .versions, .manifest .spec-pop, .checkpoint-pop) {
+:where(
+  .prompt-pop,
+  .pack-transfer-pop,
+  .tag-pop,
+  .facet-pop,
+  .versions,
+  .manifest .spec-pop,
+  .checkpoint-pop,
+  .snippets,
+  .popup-list:not([data-presentation="sheet"])
+) {
   border: 0;
   border-radius: var(--radius-card);
   background: color-mix(in oklab, var(--surface-3) 88%, transparent);
@@ -31,44 +41,8 @@
   color: var(--ink);
   box-shadow: var(--shadow-pop);
   outline: none;
-  transform-origin: center top;
+  transform-origin: var(--transform-origin, center top);
   transition: opacity var(--dur-2) ease-out;
-  &[data-side="top"] {
-    transform-origin: center bottom;
-    &[data-align="start"] {
-      transform-origin: left bottom;
-    }
-    &[data-align="end"] {
-      transform-origin: right bottom;
-    }
-  }
-  &[data-side="bottom"] {
-    transform-origin: center top;
-    &[data-align="start"] {
-      transform-origin: left top;
-    }
-    &[data-align="end"] {
-      transform-origin: right top;
-    }
-  }
-  &[data-side="left"] {
-    transform-origin: right center;
-    &[data-align="start"] {
-      transform-origin: right top;
-    }
-    &[data-align="end"] {
-      transform-origin: right bottom;
-    }
-  }
-  &[data-side="right"] {
-    transform-origin: left center;
-    &[data-align="start"] {
-      transform-origin: left top;
-    }
-    &[data-align="end"] {
-      transform-origin: left bottom;
-    }
-  }
   &:is([data-starting-style], [data-ending-style], [data-closed]) {
     opacity: 0;
   }
@@ -380,7 +354,8 @@
   background: var(--alpha-1);
   &.full {
     width: 100%;
-    .seg-pill-item {
+    .seg-pill-item,
+    > .tip-wrap {
       flex: 1;
     }
   }
@@ -1015,6 +990,12 @@ a[download].icon {
   color: var(--ink-3);
 }
 
+.tip-wrap {
+  display: inline-flex;
+  &:has(> :disabled, > [aria-disabled="true"]) > :is(:disabled, [aria-disabled="true"]) {
+    pointer-events: none;
+  }
+}
 .app-tooltip {
   position: fixed;
   inset: auto;
@@ -1037,7 +1018,7 @@ a[download].icon {
   user-select: none;
   opacity: 0;
   transition: opacity var(--dur-1) ease-in;
-  &:not([data-open]) {
+  &:empty {
     display: none;
   }
   &[data-open] {
@@ -1049,6 +1030,12 @@ a[download].icon {
   }
   &[data-instant] {
     transition: none;
+  }
+  @media (prefers-reduced-motion: reduce) {
+    transition: none;
+    &[data-open] {
+      transition: none;
+    }
   }
 }
 .app-tooltip-label {

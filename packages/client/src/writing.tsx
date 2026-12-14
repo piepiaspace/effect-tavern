@@ -199,7 +199,7 @@ export const WritingPage = () => {
               type="button"
               class="icon ms-auto"
               aria-label={t("promptTree.preview")}
-              title={t("promptTree.preview")}
+              data-tip={t("promptTree.preview")}
               onClick={() => void preview()}
             >
               <Stack />

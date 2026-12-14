@@ -59,7 +59,7 @@ export const DeliveryToolBadge = (props: { hat: Hat; onSave: (next: Hat) => void
       <button
         type="button"
         class="hat-tool-badge"
-        title={t("settings.hatToolDef")}
+        data-tip={t("settings.hatToolDef")}
         aria-label={`${t("settings.hatToolDef")}: ${label()}`}
         onClick={openEditor}
       >

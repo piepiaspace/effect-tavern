@@ -1093,20 +1093,24 @@ export const PromptsTab = (props: PromptsTabProps) => {
                               </For>
                             </Show>
 
-                            <button
-                              type="button"
-                              class="prompt-sec-add inline-flex items-center gap-1 py-1 text-footnote whitespace-nowrap"
-                              disabled={item().sections.length >= MAX_ENTRY_SECTIONS}
-                              title={
+                            <span
+                              class="tip-wrap"
+                              data-tip={
                                 item().sections.length >= MAX_ENTRY_SECTIONS
                                   ? t("prompts.sectionsLimit", { n: MAX_ENTRY_SECTIONS })
                                   : undefined
                               }
-                              onClick={() => addSection(item().id)}
                             >
-                              <Plus aria-hidden="true" />
-                              <span>{t("packs.addSection")}</span>
-                            </button>
+                              <button
+                                type="button"
+                                class="prompt-sec-add inline-flex items-center gap-1 py-1 text-footnote whitespace-nowrap"
+                                disabled={item().sections.length >= MAX_ENTRY_SECTIONS}
+                                onClick={() => addSection(item().id)}
+                              >
+                                <Plus aria-hidden="true" />
+                                <span>{t("packs.addSection")}</span>
+                              </button>
+                            </span>
 
                             <Show when={hasSections()}>
                               <span class="ml-auto text-caption text-ink-3 tabular-nums">

@@ -650,19 +650,23 @@ const DecisionDetail = (props: { onBack: () => void; onVault: () => void }) => {
                 setMode(v)
               }}
             />
-            <Switch
-              label={t("decision.title")}
-              on={mode() === saved()?.mode && !!saved()?.enabled}
-              disabled={mode() === "llm" && !target()}
-              title={mode() === "llm" && !target() ? t("decision.selectModelFirst") : undefined}
-              onFlip={() => {
-                if (mode() === "native")
-                  void persist((value) =>
-                    value?.mode === "native" ? { ...value, enabled: !value.enabled } : { ...BLANK, enabled: true },
-                  )
-                else void persist((value) => (value?.mode === "llm" ? { ...value, enabled: !value.enabled } : null))
-              }}
-            />
+            <span
+              class="tip-wrap"
+              data-tip={mode() === "llm" && !target() ? t("decision.selectModelFirst") : undefined}
+            >
+              <Switch
+                label={t("decision.title")}
+                on={mode() === saved()?.mode && !!saved()?.enabled}
+                disabled={mode() === "llm" && !target()}
+                onFlip={() => {
+                  if (mode() === "native")
+                    void persist((value) =>
+                      value?.mode === "native" ? { ...value, enabled: !value.enabled } : { ...BLANK, enabled: true },
+                    )
+                  else void persist((value) => (value?.mode === "llm" ? { ...value, enabled: !value.enabled } : null))
+                }}
+              />
+            </span>
           </div>
           <Show when={saveFailed()}>
             <p class="warn" role="alert">

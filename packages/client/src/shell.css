@@ -792,7 +792,7 @@
 .tag-pop,
 .facet-pop {
   width: var(--anchor-width);
-  max-height: var(--available-height);
+  max-height: var(--available-height, 60dvh);
   padding: var(--space-2);
   overflow-y: auto;
   overscroll-behavior: contain;

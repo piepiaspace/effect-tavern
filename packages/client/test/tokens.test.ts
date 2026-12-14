@@ -17,6 +17,7 @@ for (const f of readdirSync(src)) {
 const runtime = new Set([
   "--anchor-width",
   "--available-height",
+  "--transform-origin",
   "--segmented-control-indicator-top",
   "--segmented-control-indicator-left",
   "--segmented-control-indicator-width",

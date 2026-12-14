@@ -35,10 +35,12 @@ const sessions = new Map<HTMLElement, Session>()
 
 function matchTarget(node: EventTarget | null): HTMLElement | null {
   if (!(node instanceof Element)) return null
-  const el = node.closest<HTMLElement>(TARGET)
+  const el =
+    node.closest<HTMLElement>(TARGET) ??
+    (node.matches(".select") ? node.querySelector<HTMLElement>(".select-face") : null)
   if (!el) return null
-  if (el.matches(DISABLED) || el.closest(DISABLED)) return null
-  if (el.closest('[data-press="off"], .btn-join')) return null
+  if (node.matches(DISABLED) || el.matches(DISABLED) || el.closest(DISABLED)) return null
+  if (node.closest('[data-press="off"], .btn-join') || el.closest('[data-press="off"], .btn-join')) return null
   return el
 }
 

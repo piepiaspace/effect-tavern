@@ -116,7 +116,7 @@ const CHARS = "text-ink-3 text-caption shrink-0 font-mono"
 const LABEL = "shrink-0 font-medium text-ink max-w-52 truncate"
 
 const SourceKindGlyph = (props: { kind: SourceKind; title?: string }) => (
-  <span class="rv-kind-ico" data-kind={props.kind} title={props.title ?? kindLabel(props.kind)}>
+  <span class="rv-kind-ico" data-kind={props.kind} data-tip={props.title ?? kindLabel(props.kind)}>
     <Dynamic component={SOURCE_GLYPH[props.kind]} aria-hidden="true" />
   </span>
 )
@@ -162,7 +162,7 @@ export const SourceDetailCard = (props: {
             class="icon sm"
             aria-label={showRaw() ? t("promptTree.showExpanded") : t("promptTree.showRawTemplate")}
             aria-pressed={showRaw() ? "true" : "false"}
-            title={showRaw() ? t("promptTree.showExpanded") : t("promptTree.showRawTemplate")}
+            data-tip={showRaw() ? t("promptTree.showExpanded") : t("promptTree.showRawTemplate")}
             onClick={() => setShowRaw((v) => !v)}
           >
             <Template aria-hidden="true" />
@@ -342,7 +342,7 @@ export const RequestView = (props: RequestViewProps) => {
                   {tr().zone === tr().subzone ? tr().zone : `${tr().zone} · ${tr().subzone}`}
                 </span>
                 <Show when={rewritten()} fallback={<span class={["tag", "mono", TONE[tr().role]]}>{tr().role}</span>}>
-                  <span class="inline-flex items-center gap-1" title={t("promptTree.roleRewritten")}>
+                  <span class="inline-flex items-center gap-1" data-tip={t("promptTree.roleRewritten")}>
                     <span class={["tag", "mono", TONE[tr().role]]}>{tr().role}</span>
                     <span class="text-ink-3 text-caption" aria-hidden="true">
                       →
@@ -369,7 +369,7 @@ export const RequestView = (props: RequestViewProps) => {
                   class="icon sm aria-pressed:bg-alpha-1 aria-pressed:text-ink"
                   aria-label={expanded() ? t("promptTree.collapseText") : t("promptTree.expandText")}
                   aria-pressed={expanded() ? "true" : "false"}
-                  title={expanded() ? t("promptTree.collapseText") : t("promptTree.expandText")}
+                  data-tip={expanded() ? t("promptTree.collapseText") : t("promptTree.expandText")}
                   onClick={() => toggleExpand(p.expandAt(tr().index))}
                 >
                   <Show when={expanded()} fallback={<Expand aria-hidden="true" />}>
@@ -446,7 +446,7 @@ export const RequestView = (props: RequestViewProps) => {
                               <span class={LABEL}>{sourceLabel(sp().source)}</span>
                               <Show when={sp().source.whenText}>
                                 {(w) => (
-                                  <span class="tag clip ok mono" title={w()}>
+                                  <span class="tag clip ok mono" data-tip={w()}>
                                     ✓ {w()}
                                   </span>
                                 )}
@@ -473,7 +473,7 @@ export const RequestView = (props: RequestViewProps) => {
 
             <Show when={p.outer && tr().breakpoint}>
               {(bp) => (
-                <div class="rv-bp" title={t("inspector.breakpoint")}>
+                <div class="rv-bp" data-tip={t("inspector.breakpoint")}>
                   <span>
                     {bpLabel(bp().zone)} · {fmt(bpMap().get(tr().index) ?? 0)}c
                     <Show when={bp().ttl}>{(ttl) => ` · ${t("promptTree.bpTtl", { ttl: ttl() })}`}</Show>
@@ -592,7 +592,7 @@ export const RequestView = (props: RequestViewProps) => {
         )}
       </Show>
       <Show when={props.cache === "off" || props.wrap}>
-        <div class="rv-bp off" title={t(props.wrap ? "promptTree.cacheOffWhy" : "promptTree.cacheOffConnection")}>
+        <div class="rv-bp off" data-tip={t(props.wrap ? "promptTree.cacheOffWhy" : "promptTree.cacheOffConnection")}>
           <span>{t("promptTree.cacheOff")}</span>
         </div>
       </Show>
@@ -619,7 +619,7 @@ export const RequestView = (props: RequestViewProps) => {
                     )}
                   </For>
                   <Show when={r().breakpoint && props.cache !== "off"}>
-                    <div class="bp" title={t("inspector.breakpoint")}>
+                    <div class="bp" data-tip={t("inspector.breakpoint")}>
                       {r().name} {fmt(r().chars)}c
                     </div>
                   </Show>

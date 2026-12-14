@@ -1,27 +1,33 @@
 import { type JSX } from "@solidjs/web"
+import { ariaKeyshortcuts, formatShortcut } from "@ui-sdk/solid/shortcuts"
 import { Show, createSignal, onSettled, omit } from "solid-js"
 
 const TIP_ID = "app-tooltip"
 const OPEN_DELAY_MS = 500
 const WARM_WINDOW_MS = 400
+const EXIT_FALLBACK_MS = 200
 const OFFSET_PX = 6
 const VIEWPORT_PAD_PX = 8
 
-const APPLE = typeof navigator !== "undefined" && /Mac|iPhone|iPad|iPod/.test(navigator.platform || navigator.userAgent)
+const normalize = (s: string | null | undefined): string => (s ?? "").replace(/\s+/g, " ").trim()
 
-const formatKey = (raw: string): string =>
-  raw
-    .split("+")
-    .map((part) => {
-      const k = part.toLowerCase()
-      if (k === "mod") return APPLE ? "⌘" : "Ctrl"
-      if (k === "shift") return APPLE ? "⇧" : "Shift"
-      if (k === "alt") return APPLE ? "⌥" : "Alt"
-      if (k === "enter") return "↵"
-      if (k === "esc" || k === "escape") return "Esc"
-      return part.length === 1 ? part.toUpperCase() : part
-    })
-    .join(APPLE ? "" : "+")
+const accessibleName = (el: HTMLElement): string => {
+  const labelledBy = el.getAttribute("aria-labelledby")
+  if (labelledBy) {
+    const parts = labelledBy
+      .trim()
+      .split(/\s+/)
+      .map((id) => normalize(document.getElementById(id)?.textContent))
+      .filter(Boolean)
+    if (parts.length > 0) return parts.join(" ")
+  }
+  const ariaLabel = normalize(el.getAttribute("aria-label"))
+  if (ariaLabel) return ariaLabel
+  return normalize(el.textContent)
+}
+
+const prefersReducedMotion = (): boolean =>
+  typeof window !== "undefined" && Boolean(window.matchMedia?.("(prefers-reduced-motion: reduce)").matches)
 
 interface ActiveTip {
   label: string
@@ -30,7 +36,8 @@ interface ActiveTip {
 }
 
 export const AppTooltip = () => {
-  const [state, setState] = createSignal<ActiveTip | null>(null)
+  const [tip, setTip] = createSignal<ActiveTip | null>(null)
+  const [open, setOpen] = createSignal(false)
   let el: HTMLDivElement | undefined
 
   onSettled(() => {
@@ -40,6 +47,8 @@ export const AppTooltip = () => {
     let suppressed: HTMLElement | null = null
     let describedByUs: HTMLElement | null = null
     let openTimer: ReturnType<typeof setTimeout> | undefined
+    let closeTimer: ReturnType<typeof setTimeout> | undefined
+    let closeListener: ((e: TransitionEvent) => void) | undefined
     let placeFrame: number | undefined
     let pointerModality = false
     let closedAt = 0
@@ -51,11 +60,40 @@ export const AppTooltip = () => {
       describedByUs = null
     }
 
-    const place = (trigger: HTMLElement) => {
-      const tip = el
-      if (!tip) return
+    const cancelClose = () => {
+      if (closeTimer !== undefined) {
+        clearTimeout(closeTimer)
+        closeTimer = undefined
+      }
+      if (closeListener && el) {
+        el.removeEventListener("transitionend", closeListener)
+        closeListener = undefined
+      }
+    }
+
+    const finishClose = () => {
+      cancelClose()
+      if (active) return
+      setTip(null)
       try {
-        if (!tip.matches(":popover-open")) tip.showPopover()
+        if (el?.matches(":popover-open")) el.hidePopover()
+      } catch {}
+    }
+
+    const observer = new MutationObserver(() => {
+      if (!active) return
+      if (!active.isConnected) {
+        hide(false)
+        return
+      }
+      show(active, true)
+    })
+
+    const place = (trigger: HTMLElement) => {
+      const node = el
+      if (!node) return
+      try {
+        if (!node.matches(":popover-open")) node.showPopover()
       } catch {
         // Fallback when Popover API is unavailable
       }
@@ -64,7 +102,9 @@ export const AppTooltip = () => {
         hide(false)
         return
       }
-      const t = tip.getBoundingClientRect()
+      node.style.left = "0px"
+      node.style.top = "0px"
+      const t = node.getBoundingClientRect()
       let top = r.top - t.height - OFFSET_PX
       let side: "top" | "bottom" = "top"
       if (top < VIEWPORT_PAD_PX) {
@@ -73,9 +113,9 @@ export const AppTooltip = () => {
       }
       const maxLeft = Math.max(VIEWPORT_PAD_PX, window.innerWidth - t.width - VIEWPORT_PAD_PX)
       const left = Math.min(maxLeft, Math.max(VIEWPORT_PAD_PX, r.left + (r.width - t.width) / 2))
-      tip.dataset["side"] = side
-      tip.style.left = `${Math.round(left)}px`
-      tip.style.top = `${Math.round(top)}px`
+      node.dataset["side"] = side
+      node.style.left = `${Math.round(left)}px`
+      node.style.top = `${Math.round(top)}px`
     }
 
     const hide = (recordWarm = true) => {
@@ -85,19 +125,29 @@ export const AppTooltip = () => {
         cancelAnimationFrame(placeFrame)
         placeFrame = undefined
       }
+      observer.disconnect()
       pending = null
       if (!active) return
       active = null
       clearDescribe()
       if (recordWarm) closedAt = Date.now()
-      setState(null)
-      try {
-        if (el?.matches(":popover-open")) el.hidePopover()
-      } catch {}
+      const current = tip()
+      setOpen(false)
+      const node = el
+      if (!node || !current || current.instant || prefersReducedMotion()) {
+        finishClose()
+        return
+      }
+      cancelClose()
+      closeListener = (e: TransitionEvent) => {
+        if (e.target === node && e.propertyName === "opacity") finishClose()
+      }
+      node.addEventListener("transitionend", closeListener)
+      closeTimer = setTimeout(finishClose, EXIT_FALLBACK_MS)
     }
 
     const show = (trigger: HTMLElement, instant: boolean) => {
-      const label = (trigger.dataset["tip"] || trigger.getAttribute("aria-label"))?.trim()
+      const label = normalize(trigger.dataset["tip"] || trigger.getAttribute("aria-label"))
       if (!label) {
         hide(false)
         return
@@ -105,13 +155,22 @@ export const AppTooltip = () => {
       clearTimeout(openTimer)
       openTimer = undefined
       pending = null
-      if (active !== trigger) clearDescribe()
+      cancelClose()
+      if (active !== trigger) {
+        clearDescribe()
+        observer.disconnect()
+        observer.observe(trigger, { attributes: true, attributeFilter: ["data-tip", "data-tip-key", "aria-label"] })
+      }
       active = trigger
-      if (!trigger.hasAttribute("aria-describedby")) {
+      const needsDescribe = label !== accessibleName(trigger)
+      if (needsDescribe && !trigger.hasAttribute("aria-describedby")) {
         trigger.setAttribute("aria-describedby", TIP_ID)
         describedByUs = trigger
+      } else if (!needsDescribe && describedByUs === trigger) {
+        clearDescribe()
       }
-      setState({ label, shortcut: trigger.dataset["tipKey"] || undefined, instant })
+      setTip({ label, shortcut: trigger.dataset["tipKey"] || undefined, instant })
+      setOpen(true)
       queueMicrotask(() => {
         if (active === trigger) place(trigger)
       })
@@ -171,6 +230,7 @@ export const AppTooltip = () => {
     const onKeyDown = (e: KeyboardEvent) => {
       if (!e.metaKey && !e.ctrlKey && !e.altKey) pointerModality = false
       if (e.key === "Escape" && active) {
+        e.preventDefault()
         e.stopPropagation()
         hide(false)
       }
@@ -205,6 +265,8 @@ export const AppTooltip = () => {
 
     return () => {
       clearTimeout(openTimer)
+      cancelClose()
+      observer.disconnect()
       if (placeFrame !== undefined) cancelAnimationFrame(placeFrame)
       clearDescribe()
       document.removeEventListener("pointerover", onPointerOver, true)
@@ -225,14 +287,14 @@ export const AppTooltip = () => {
       ref={(node) => (el = node)}
       role="tooltip"
       class="app-tooltip"
-      data-open={state() ? "" : undefined}
-      data-instant={state()?.instant ? "" : undefined}
+      data-open={open() ? "" : undefined}
+      data-instant={tip()?.instant ? "" : undefined}
     >
-      <Show when={state()}>
+      <Show when={tip()}>
         {(s) => (
           <>
             <span class="app-tooltip-label">{s().label}</span>
-            <Show when={s().shortcut}>{(k) => <kbd class="app-tooltip-key">{formatKey(k())}</kbd>}</Show>
+            <Show when={s().shortcut}>{(k) => <kbd class="app-tooltip-key">{formatShortcut(k())}</kbd>}</Show>
           </>
         )}
       </Show>
@@ -253,6 +315,7 @@ export const Tip = (props: TipProps): JSX.Element => {
       data-tip={props.label}
       data-tip-key={props.shortcut}
       aria-label={props["aria-label"] ?? props.label}
+      aria-keyshortcuts={props.shortcut ? ariaKeyshortcuts(props.shortcut) : undefined}
       {...rest}
     />
   )

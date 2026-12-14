@@ -187,7 +187,7 @@ const DecisionSettings = (props: { onDecision: () => void }) => {
         type="button"
         class="btn sm"
         aria-label={t("settings.setUpDecision")}
-        title={t("settings.setUpDecision")}
+        data-tip={t("settings.setUpDecision")}
         onClick={() => props.onDecision()}
       >
         {t("decision.title")}

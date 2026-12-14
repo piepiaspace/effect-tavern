@@ -62,10 +62,10 @@
     display: inline-flex;
     align-items: center;
     justify-content: center;
-    gap: 3px;
+    gap: var(--space-1);
     border-radius: var(--radius-pill);
-    font-family: var(--font-mono);
     font-size: var(--text-caption);
+    font-variant-numeric: tabular-nums;
     color: var(--ink-3);
     pointer-events: auto;
     transition:
@@ -88,9 +88,11 @@
       border-radius: var(--radius-pill);
       background: currentColor;
     }
-    &:hover {
-      background: var(--alpha-1);
-      color: var(--ink);
+    @media (hover: hover) {
+      &:hover {
+        background: var(--alpha-1);
+        color: var(--ink);
+      }
     }
     &:active {
       background: var(--alpha-2);
@@ -105,22 +107,27 @@
     z-index: 4;
     display: inline-flex;
     align-items: center;
-    gap: 2px;
-    padding: 4px;
+    gap: var(--space-half);
+    padding: var(--space-1);
     border-radius: var(--radius-pill);
     background: color-mix(in oklab, var(--surface-3) 88%, transparent);
     backdrop-filter: blur(18px) saturate(160%);
     -webkit-backdrop-filter: blur(18px) saturate(160%);
     box-shadow: var(--shadow-pop);
+    @media (prefers-reduced-transparency: reduce) {
+      background: var(--surface-3);
+      backdrop-filter: none;
+      -webkit-backdrop-filter: none;
+    }
   }
   .tl-dock-btn {
     display: inline-flex;
     align-items: center;
     justify-content: center;
-    gap: 5px;
+    gap: var(--space-1);
     height: 30px;
     min-width: 30px;
-    padding: 0 7px;
+    padding: 0 var(--space-2);
     border-radius: var(--radius-pill);
     color: var(--ink-2);
     font-size: var(--text-caption);
@@ -133,9 +140,11 @@
       height: 15px;
       flex: none;
     }
-    &:hover:enabled {
-      background: var(--alpha-1);
-      color: var(--ink);
+    @media (hover: hover) {
+      &:hover:enabled {
+        background: var(--alpha-1);
+        color: var(--ink);
+      }
     }
     &:active:enabled {
       background: var(--alpha-2);
@@ -149,15 +158,17 @@
       color: var(--ink);
     }
     &.head {
-      padding: 0 10px;
+      padding: 0 var(--space-3);
       font-weight: 600;
       &[data-away] {
         background: var(--ink);
         color: var(--surface-1);
-        &:hover:enabled {
-          background: var(--ink);
-          color: var(--surface-1);
-          opacity: 0.9;
+        @media (hover: hover) {
+          &:hover:enabled {
+            background: var(--ink);
+            color: var(--surface-1);
+            opacity: 0.9;
+          }
         }
       }
     }

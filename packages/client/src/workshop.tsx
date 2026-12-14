@@ -410,7 +410,7 @@ export const ManuscriptPage = () => {
               <button
                 type="button"
                 class="btn sm workshop-error-btn"
-                title={t(NOTICE[n().is])}
+                data-tip={t(NOTICE[n().is])}
                 onClick={() => void errorDialog.open()}
               >
                 {t("workshop.failed")}
