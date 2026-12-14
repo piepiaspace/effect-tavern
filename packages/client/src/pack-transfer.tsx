@@ -381,11 +381,10 @@ export const ItemTransferActions = (props: {
   return (
     <>
       <Button
-        type="button"
         class="icon sm"
-        disabled={busy()}
         aria-label={t("packs.exportItem")}
-        title={t("packs.exportItem")}
+        data-tip={t("packs.exportItem")}
+        disabled={busy()}
         onClick={() => void exportItem()}
       >
         <Export aria-hidden="true" />
@@ -396,7 +395,7 @@ export const ItemTransferActions = (props: {
             class="icon sm"
             disabled={busy()}
             aria-label={t("packs.copyToPack")}
-            title={t("packs.copyToPack")}
+            data-tip={t("packs.copyToPack")}
           >
             <Copy aria-hidden="true" />
           </PopoverTrigger>
@@ -438,7 +437,7 @@ export const ItemTransferActions = (props: {
             class="icon sm"
             disabled={busy()}
             aria-label={t("packs.moveToPack")}
-            title={t("packs.moveToPack")}
+            data-tip={t("packs.moveToPack")}
           >
             <Change aria-hidden="true" />
           </PopoverTrigger>

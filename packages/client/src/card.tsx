@@ -39,6 +39,7 @@ import {
 import { activeOf, card, isFreeChat, log, path, routing, stories, tabs, working } from "./store.ts"
 import type { CardView } from "./store.ts"
 import { cardFile, fetchContext, fetchDetail, onDownload } from "./wire.ts"
+import { Tip } from "./tooltip.tsx"
 import { t } from "./i18n.ts"
 
 const compact = new Intl.NumberFormat("en-US", { notation: "compact", maximumFractionDigits: 1 })
@@ -309,34 +310,22 @@ export const CardPage = () => {
                 </h1>
                 <Show when={!isFreeChat(c())}>
                   <span class="title-actions inline-flex items-center flex-none gap-0.5 text-ink-2">
-                    <button
-                      type="button"
-                      class="icon sm"
-                      aria-label={t("side.workshop")}
-                      title={t("side.workshop")}
-                      onClick={() => void editCard(c().id)}
-                    >
+                    <Tip class="icon sm" label={t("side.workshop")} onClick={() => void editCard(c().id)}>
                       <Edit />
-                    </button>
+                    </Tip>
                     <a
                       class="icon sm"
                       href={cardFile(c().id)}
                       download
                       aria-label={t("cards.exportCard")}
-                      title={t("cards.exportCard")}
+                      data-tip={t("cards.exportCard")}
                       onClick={(e) => void onDownload(e)?.catch(() => {})}
                     >
                       <Export />
                     </a>
-                    <button
-                      type="button"
-                      class="icon sm"
-                      aria-label={t("cards.removeCard")}
-                      title={t("cards.removeCard")}
-                      onClick={() => askRemoveCard(c())}
-                    >
+                    <Tip class="icon sm" label={t("cards.removeCard")} onClick={() => askRemoveCard(c())}>
                       <Trash />
-                    </button>
+                    </Tip>
                   </span>
                 </Show>
               </div>

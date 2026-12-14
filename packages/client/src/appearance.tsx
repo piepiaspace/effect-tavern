@@ -34,6 +34,7 @@ import {
 } from "./theme-engine.ts"
 import { deleteTheme, putTheme } from "./theme-wire.ts"
 import { notify } from "./toast.ts"
+import { Tip } from "./tooltip.tsx"
 import { saveFile } from "./wire.ts"
 
 const PRESET_LABEL: Record<(typeof BUILTIN_THEMES)[number]["key"], Key> = {
@@ -244,22 +245,22 @@ export const Appearance = () => {
               <span>{t("appearance.saveTheme")}</span>
             </button>
             <Show when={savedList().some((x) => x.id === selectedId())}>
-              <button type="button" class="icon" aria-label={t("appearance.deleteTheme")} onClick={removeSelected}>
+              <Tip class="icon" label={t("appearance.deleteTheme")} onClick={removeSelected}>
                 <Trash aria-hidden="true" />
-              </button>
+              </Tip>
             </Show>
           </div>
         </div>
         <div class="appearance-header-acts">
-          <button type="button" class="icon" aria-label={t("appearance.import")} onClick={() => fileInput?.click()}>
+          <Tip class="icon" label={t("appearance.import")} onClick={() => fileInput?.click()}>
             <Import aria-hidden="true" />
-          </button>
-          <button type="button" class="icon" aria-label={t("appearance.export")} onClick={exportJson}>
+          </Tip>
+          <Tip class="icon" label={t("appearance.export")} onClick={exportJson}>
             <Export aria-hidden="true" />
-          </button>
-          <button type="button" class="icon" aria-label={t("appearance.reset")} onClick={resetAll}>
+          </Tip>
+          <Tip class="icon" label={t("appearance.reset")} onClick={resetAll}>
             <Restore aria-hidden="true" />
-          </button>
+          </Tip>
           <input
             ref={fileInput}
             type="file"

@@ -227,9 +227,9 @@ export const CheckpointControl = (props: CheckpointControlProps) => {
       <PopoverTrigger
         class={{ icon: true, sm: props.small !== false, "checkpoint-trigger": true }}
         data-status={reloadPending() ? "reload-pending" : (badgeStanding()?.status ?? "clean")}
+        data-tip={badgeTitle()}
         disabled={!props.id}
         aria-label={t("checkpoint.title")}
-        title={badgeTitle()}
       >
         <Anchor aria-hidden="true" />
         <span

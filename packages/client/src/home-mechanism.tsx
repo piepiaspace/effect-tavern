@@ -11,6 +11,7 @@ import { DEFAULT_SOUND_PROFILE, type MechanicalSound } from "./home-sound.ts"
 import { active } from "./host.ts"
 import { Pause, Play, SoundOff, SoundOn } from "./icons.tsx"
 import { locale, t } from "./i18n.ts"
+import { Tip } from "./tooltip.tsx"
 import { hovers } from "./viewport.ts"
 
 const reducedMotion = () =>
@@ -431,27 +432,25 @@ export const HomeMechanism = (props: {
           000.0° · 1.00×
         </span>
         <span class="home-mech-sep" aria-hidden="true" />
-        <button
-          type="button"
+        <Tip
+          label={soundOn() ? t("home.soundOff") : t("home.soundOn")}
           class="home-mech-toggle home-mech-sound"
           data-active={soundOn() ? "true" : "false"}
-          aria-label={soundOn() ? t("home.soundOff") : t("home.soundOn")}
           onClick={toggleSound}
         >
           <Show when={soundOn()} fallback={<SoundOff aria-hidden="true" />}>
             <SoundOn aria-hidden="true" />
           </Show>
-        </button>
-        <button
-          type="button"
+        </Tip>
+        <Tip
+          label={paused() ? t("home.playMotion") : t("home.pauseMotion")}
           class="home-mech-toggle"
-          aria-label={paused() ? t("home.playMotion") : t("home.pauseMotion")}
           onClick={toggleMotion}
         >
           <Show when={paused()} fallback={<Pause aria-hidden="true" />}>
             <Play aria-hidden="true" />
           </Show>
-        </button>
+        </Tip>
       </div>
     </div>
   )

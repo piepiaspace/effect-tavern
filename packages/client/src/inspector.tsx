@@ -112,6 +112,7 @@ import {
 } from "./store.ts"
 import { close, editCard, open } from "./pages.ts"
 import { t, type Key } from "./i18n.ts"
+import { Tip } from "./tooltip.tsx"
 import { failureText } from "./failure.ts"
 
 // the input's channel in the harness's own words (the inspector speaks English like its stage names)
@@ -867,11 +868,11 @@ const Detail = (props: {
               {(v) => <TabsTab value={v()}>{t(`inspector.${v()}`)}</TabsTab>}
             </For>
           </TabsList>
-          <button type="button" class="icon" aria-label={t("inspector.copyJson")} onClick={copy}>
+          <Tip label={t("inspector.copyJson")} class="icon" onClick={copy}>
             <Show when={copied()} fallback={<Copy />}>
               <Check />
             </Show>
-          </button>
+          </Tip>
         </div>
       </Show>
       <div class="dscroll flex-1 min-h-0 overflow-y-auto overscroll-contain" ref={(el) => (scroller = el)}>
@@ -1180,9 +1181,9 @@ export const Inspect = (props: { id: Id }) => {
         </button>
         <h1>{view()?.title}</h1>
         <span class="nodenav inline-flex items-center gap-0.5 p-0.5 rounded-base bg-alpha-1 whitespace-nowrap">
-          <button class="icon" aria-label={t("inspector.prevNode")} disabled={at() <= 0} onClick={() => go(-1)}>
+          <Tip label={t("inspector.prevNode")} shortcut="[" class="icon" disabled={at() <= 0} onClick={() => go(-1)}>
             <Prev />
-          </button>
+          </Tip>
           <span class="px-2 text-ink-2 inline-flex gap-1">
             <b class="text-ink">{at() >= 0 ? t("common.turnN", { n: at() + 1 }) : `#${props.id}`}</b>
             <Show when={vs().list.length > 1}>
@@ -1191,14 +1192,15 @@ export const Inspect = (props: { id: Id }) => {
               </span>
             </Show>
           </span>
-          <button
+          <Tip
+            label={t("inspector.nextNode")}
+            shortcut="]"
             class="icon"
-            aria-label={t("inspector.nextNode")}
             disabled={at() < 0 || at() === line().length - 1}
             onClick={() => go(1)}
           >
             <Next />
-          </button>
+          </Tip>
         </span>
         <span class="spacer" />
         <SearchField

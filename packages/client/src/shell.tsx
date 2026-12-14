@@ -21,6 +21,7 @@ import { ImportCardDialog } from "./cards.tsx"
 import { CommandPalette } from "./command-palette.tsx"
 import { Confirm } from "./controls.tsx"
 import { AppToasts } from "./toast.tsx"
+import { AppTooltip, Tip } from "./tooltip.tsx"
 import { StoryDialogs } from "./dialogs.tsx"
 import { UpdateDialog } from "./update-dialog.tsx"
 import { BrandGlyph } from "./home.tsx"
@@ -111,17 +112,25 @@ export const Shell = (props: { loading?: boolean; children: JSX.Element }) => {
     store(WIDTH, String(w))
   }
   const toggle = () => (folded() ? dock() : fold())
-  // the float: the pointer at the screen's left edge brings the folded sidebar over the stage; leaving it (not onto
-  // the key, which docks it) lets it go after a moment
+  // the float: the pointer at the screen's left edge brings the folded sidebar over the stage after a brief rest;
+  // leaving it (not onto the key, which docks it) holds a 300ms grace window so a slight slip does not collapse it
+  const PEEK_OPEN_MS = 200
+  const PEEK_CLOSE_MS = 300
   let peekTimer: ReturnType<typeof setTimeout> | undefined
   const openPeek = () => {
     clearTimeout(peekTimer)
-    if (!folded()) return
-    clearTimeout(resetTimer)
-    setWidth(SIDE.default)
-    setPeek(true)
+    if (!folded() || peek()) return
+    peekTimer = setTimeout(() => {
+      if (!folded()) return
+      clearTimeout(resetTimer)
+      setWidth(SIDE.default)
+      setPeek(true)
+    }, PEEK_OPEN_MS)
   }
-  const closePeek = (delay = 90) => {
+  const cancelOpenPeek = () => {
+    if (!peek()) clearTimeout(peekTimer)
+  }
+  const closePeek = (delay = PEEK_CLOSE_MS) => {
     clearTimeout(peekTimer)
     peekTimer = setTimeout(() => setPeek(false), delay)
   }
@@ -183,19 +192,13 @@ export const Shell = (props: { loading?: boolean; children: JSX.Element }) => {
    *  pressed state. */
   const Keys = (keys: { inspector: boolean }) => (
     <>
-      <button
-        type="button"
-        class={{ icon: true, sm: wide() }}
-        aria-label={t("common.timeline")}
-        onClick={() => open("timeline")}
-      >
+      <Tip label={t("common.timeline")} class={{ icon: true, sm: wide() }} onClick={() => open("timeline")}>
         <Tree />
-      </button>
+      </Tip>
       <Show when={keys.inspector}>
-        <button
-          type="button"
+        <Tip
+          label={t("side.inspector")}
           class={{ icon: true, sm: wide() }}
-          aria-label={t("side.inspector")}
           disabled={line().length === 0}
           onClick={() => {
             const id = line().at(-1)?.id
@@ -203,19 +206,18 @@ export const Shell = (props: { loading?: boolean; children: JSX.Element }) => {
           }}
         >
           <Probe />
-        </button>
+        </Tip>
       </Show>
       {/* a card with nothing to read (no shown field, no lore, no world product) has no 读数 page: no key */}
       <Show when={hasReadings(view())}>
-        <button
-          type="button"
+        <Tip
+          label={t("side.readings")}
           class={{ icon: true, sm: wide() }}
-          aria-label={t("side.readings")}
           disabled={line().length === 0}
           onClick={() => open("status")}
         >
           <Status />
-        </button>
+        </Tip>
       </Show>
     </>
   )
@@ -232,18 +234,18 @@ export const Shell = (props: { loading?: boolean; children: JSX.Element }) => {
               </button>
             }
           >
-            <button
-              type="button"
+            <Tip
+              label={folded() ? t("side.expand") : t("side.collapse")}
+              shortcut="mod+b"
               class="icon sm"
               ref={(el) => (key = el)}
-              aria-label={folded() ? t("side.expand") : t("side.collapse")}
               aria-expanded={folded() ? "false" : "true"}
               onClick={toggle}
               onPointerEnter={holdPeek}
               onPointerLeave={(e) => leaving(e, space)}
             >
               <SidebarGlyph />
-            </button>
+            </Tip>
             {/* the tabs (tabs.ts): equal-width; the icon is the route (the page on the stage), the text is where the tab
               is (card › story, card, or 主页); another tab clicked switches to it, the active one does nothing */}
             <For each={strip().list} keyed={(x) => x.id}>
@@ -310,16 +312,16 @@ export const Shell = (props: { loading?: boolean; children: JSX.Element }) => {
                     >
                       <i class="busy-dot" role="status" aria-label={t("side.storyBusy")} />
                     </Show>
-                    <button type="button" class="x" aria-label={t("side.closeTab")} onClick={() => void remove(x().id)}>
+                    <Tip label={t("side.closeTab")} class="x" onClick={() => void remove(x().id)}>
                       <Close />
-                    </button>
+                    </Tip>
                   </div>
                 )
               }}
             </For>
-            <button type="button" class="icon sm" aria-label={t("side.newTab")} onClick={() => void add()}>
+            <Tip label={t("side.newTab")} class="icon sm" onClick={() => void add()}>
               <Plus />
-            </button>
+            </Tip>
           </Show>
           <span class="top-end">
             <CommandPalette onToggleSidebar={toggle} sidebarFolded={folded()} />
@@ -337,7 +339,7 @@ export const Shell = (props: { loading?: boolean; children: JSX.Element }) => {
       >
         <Show when={wide()}>
           {/* the screen's left edge, live while folded: the pointer there floats the sidebar */}
-          <div class="edge" onPointerEnter={openPeek} />
+          <div class="edge" onPointerEnter={openPeek} onPointerLeave={cancelOpenPeek} />
           <aside
             class="side"
             ref={(el) => (space = el)}
@@ -478,6 +480,7 @@ export const Shell = (props: { loading?: boolean; children: JSX.Element }) => {
       <UpdateDialog />
       <Confirm />
       <AppToasts />
+      <AppTooltip />
       <Lightbox />
     </>
   )

@@ -37,6 +37,7 @@ import { PromptsTab } from "./prompts-tab.tsx"
 import type { CardDiagnostic } from "./response.ts"
 import { activeOf, cards, characterCards, focus, registry, tabs } from "./store.ts"
 import { notify } from "./toast.ts"
+import { Tip } from "./tooltip.tsx"
 import { cardFile, reloadAsset, onDownload, saveCard, saveUrl, wholeCard } from "./wire.ts"
 import { NOTICE, WorkshopDiagnosticsModal, type UnsavedStanding } from "./workshop-diagnostics.tsx"
 import { WorkshopAliases } from "./workshop-names.tsx"
@@ -190,18 +191,14 @@ export const Workshop = () => {
                       href={cardFile(c().id)}
                       download
                       aria-label={t("cards.exportCard")}
+                      data-tip={t("cards.exportCard")}
                       onClick={(e) => void onDownload(e)?.catch(() => {})}
                     >
                       <Export />
                     </a>
-                    <button
-                      type="button"
-                      class="icon sm"
-                      aria-label={t("cards.removeCard")}
-                      onClick={() => askRemoveCard(c())}
-                    >
+                    <Tip label={t("cards.removeCard")} class="icon sm" onClick={() => askRemoveCard(c())}>
                       <Trash />
-                    </button>
+                    </Tip>
                   </span>
                 </li>
               )}
@@ -434,6 +431,7 @@ export const ManuscriptPage = () => {
                   href={cardFile(id())}
                   download
                   aria-label={t("cards.exportCard")}
+                  data-tip={t("cards.exportCard")}
                   onClick={(e) => {
                     const d = here()?.desk
                     if (!host() && (!d || d.clean())) return
@@ -447,10 +445,9 @@ export const ManuscriptPage = () => {
                 >
                   <Export />
                 </a>
-                <button
-                  type="button"
+                <Tip
+                  label={t("cards.removeCard")}
                   class="icon sm"
-                  aria-label={t("cards.removeCard")}
                   onClick={() => {
                     const d = here()?.desk
                     askRemoveCard(
@@ -464,7 +461,7 @@ export const ManuscriptPage = () => {
                   }}
                 >
                   <Trash />
-                </button>
+                </Tip>
               </>
             )}
           </Show>

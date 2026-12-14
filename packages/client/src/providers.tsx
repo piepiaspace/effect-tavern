@@ -71,6 +71,7 @@ import { clear, createProbing, IDLE, land, refused, result, start, type Slot } f
 import { pendingTable } from "./pending.ts"
 import { decision, defaultProxy, names, providers, registry, secrets } from "./store.ts"
 import { notify } from "./toast.tsx"
+import { Tip } from "./tooltip.tsx"
 import { VaultDrawer } from "./vault.tsx"
 import { type Key as I18nKey, t } from "./i18n.ts"
 import {
@@ -508,14 +509,13 @@ export const Providers = (props: Pane) => {
           <button type="button" class="btn" onClick={() => openAdd()}>
             <Plus /> <span>{t("providers.addProvider")}</span>
           </button>
-          <button
-            type="button"
+          <Tip
             class="icon boxed"
-            aria-label={t("common.vault")}
+            label={t("common.vault")}
             onClick={() => (props.onPick(props.picked ?? ""), openVault(undefined))}
           >
             <Key />
-          </button>
+          </Tip>
         </div>
       </aside>
       <section class="detail-card" aria-label={t("providers.providerDetail")}>
@@ -699,9 +699,9 @@ const DecisionDetail = (props: { onBack: () => void; onVault: () => void }) => {
                 }
                 onPick={(k) => void save((x) => (k ? { ...x, secret: k } : without(x, "secret")))}
               />
-              <button type="button" class="icon boxed" aria-label={t("common.vault")} onClick={() => props.onVault()}>
+              <Tip class="icon boxed" label={t("common.vault")} onClick={() => props.onVault()}>
                 <Key />
-              </button>
+              </Tip>
             </div>
           </div>
         </Show>
@@ -877,10 +877,9 @@ const ProviderDetail = (props: {
             <ToList onBack={props.onBack} />
             <Name value={x().name} label={t("providers.name")} onCommit={(name) => save((y) => ({ ...y, name }))} />
             <span class="spacer" />
-            <button
-              type="button"
+            <Tip
               class="icon sm"
-              aria-label={t("providers.deleteProvider")}
+              label={t("providers.deleteProvider")}
               onClick={() =>
                 ask(
                   t("providers.confirmDelete", { name: x().name }),
@@ -889,7 +888,7 @@ const ProviderDetail = (props: {
               }
             >
               <Trash />
-            </button>
+            </Tip>
             <Switch on={props.isEnabled(x())} label={t("providers.enabled")} onFlip={() => props.onFlipEnabled(x())} />
           </header>
           <div class="detail-scroll scroller">
@@ -939,44 +938,40 @@ const ProviderDetail = (props: {
                     onInput={(e) => (setTyped(e.currentTarget.value), setPlain(null))}
                     onKeyDown={(e) => e.key === "Enter" && void storeKey()}
                   />
-                  <button
-                    type="button"
+                  <Tip
                     class="icon sm"
-                    aria-label={reveal() ? t("common.hideKey") : t("common.showKey")}
+                    label={reveal() ? t("common.hideKey") : t("common.showKey")}
                     onClick={() => void flipReveal()}
                   >
                     <Show when={reveal()} fallback={<Eye />}>
                       <EyeOff />
                     </Show>
-                  </button>
-                  <button
-                    type="button"
+                  </Tip>
+                  <Tip
                     class="icon sm"
-                    aria-label={t("common.copyKey")}
+                    label={t("common.copyKey")}
                     onClick={() => void copyKey(typed().trim() || stored(x()), setCopied)}
                   >
                     <Show when={copied()} fallback={<Copy />}>
                       <Check />
                     </Show>
-                  </button>
+                  </Tip>
                 </div>
-                <button
-                  type="button"
+                <Tip
                   class="icon boxed"
-                  aria-label={t("common.vault")}
+                  label={t("common.vault")}
                   onClick={() => (typed().trim() && void storeKey(), props.onVault())}
                 >
                   <Key />
-                </button>
-                <button
-                  type="button"
+                </Tip>
+                <Tip
                   class="icon boxed"
-                  aria-label={t("providers.probeLabel")}
+                  label={t("providers.probeLabel")}
                   disabled={reach().state === "running"}
                   onClick={() => void probing.reach()}
                 >
                   <Lightning />
-                </button>
+                </Tip>
               </div>
               {/* a failed probe explains itself under the row; a 404 does not: the address answered, it just lists nothing */}
               <Show when={result(reach())}>
@@ -1016,29 +1011,23 @@ const ProviderDetail = (props: {
                     }
                   />
                 </div>
-                <button
-                  type="button"
-                  class="icon boxed"
-                  aria-label={t("providers.requestConfig")}
-                  onClick={() => open("endpoint")}
-                >
+                <Tip class="icon boxed" label={t("providers.requestConfig")} onClick={() => open("endpoint")}>
                   <Gear />
-                </button>
+                </Tip>
               </div>
             </div>
 
             <div class="flex flex-col gap-2">
               <div class="block-title">
                 <h3>{t("providers.models")}</h3>
-                <button
-                  type="button"
+                <Tip
                   class="icon sm"
-                  aria-label={t("providers.toggleGroup")}
+                  label={t("providers.toggleGroup")}
                   aria-pressed={folded() ? "true" : "false"}
                   onClick={() => setFolded(!folded())}
                 >
                   <Fold />
-                </button>
+                </Tip>
                 <label class="inline-search" data-open={searching() || !!mq() ? "true" : "false"}>
                   <Clue aria-hidden="true" />
                   <CodeInput
@@ -1075,14 +1064,9 @@ const ProviderDetail = (props: {
                     <button type="button" class="btn sm" onClick={() => open("sync")}>
                       <Sync /> <span>{t("providers.sync")}</span>
                     </button>
-                    <button
-                      type="button"
-                      class="btn sm"
-                      aria-label={t("providers.addManually")}
-                      onClick={() => openAddModel()}
-                    >
+                    <Tip class="btn sm" label={t("providers.addManually")} onClick={() => openAddModel()}>
                       <Plus />
-                    </button>
+                    </Tip>
                   </div>
                 </div>
               </div>
@@ -1101,14 +1085,13 @@ const ProviderDetail = (props: {
                     </div>
                   }
                   actions={(ids) => (
-                    <button
-                      type="button"
+                    <Tip
                       class="icon sm"
-                      aria-label={t("providers.removeGroup")}
+                      label={t("providers.removeGroup")}
                       onClick={quiet(() => removeModels(x(), ids))}
                     >
                       <Trash />
-                    </button>
+                    </Tip>
                   )}
                   row={(id) => {
                     const probe = () => test(id())
@@ -1124,22 +1107,20 @@ const ProviderDetail = (props: {
                             label={t("providers.probeOne", { model: id() })}
                             onClick={() => void probing.test(id())}
                           />
-                          <button
-                            type="button"
+                          <Tip
                             class="icon sm"
-                            aria-label={t("providers.modelSettings")}
+                            label={t("providers.modelSettings")}
                             onClick={() => openModel(x().models.find((m) => m.id === id())!)}
                           >
                             <Gear />
-                          </button>
-                          <button
-                            type="button"
+                          </Tip>
+                          <Tip
                             class="icon sm"
-                            aria-label={t("providers.removeModel")}
+                            label={t("providers.removeModel")}
                             onClick={() => removeModels(x(), [id()])}
                           >
                             <Minus />
-                          </button>
+                          </Tip>
                         </div>
                         <Show when={failed(probe())}>{(pr) => <ProbeError probe={pr()} />}</Show>
                       </>

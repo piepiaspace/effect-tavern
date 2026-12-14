@@ -469,7 +469,7 @@ const run = async () => {
   const trigger = el<HTMLButtonElement>(".checkpoint-trigger")
   check(
     !trigger.hasAttribute("data-open") &&
-      trigger.title === t("checkpoint.reloadFailed") &&
+      trigger.dataset["tip"] === t("checkpoint.reloadFailed") &&
       getComputedStyle(el(".checkpoint-dot")).opacity === "1",
     "dismissing the panel keeps the reload warning on the trigger",
   )

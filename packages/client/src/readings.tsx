@@ -304,7 +304,7 @@ const StageMenuPopup = (props: { node: Node; n: number; polish: boolean; record:
         if (id === "polish" || id === "record") turn.runStage(props.node.id, id)
       }}
     >
-      <MenuTrigger class="icon" aria-label={t("readings.stagesOf", { n: props.n })}>
+      <MenuTrigger class="icon" aria-label={t("readings.stagesOf", { n: props.n })} data-tip="">
         <More />
       </MenuTrigger>
       <MenuContent class="popup-list" side="top" align="end" sideOffset={4}>
@@ -369,6 +369,7 @@ export const StageMenu = (props: { node: Node; n: number; lazy?: boolean; menuOn
             type="button"
             class="icon"
             aria-label={t("readings.stagesOf", { n: props.n })}
+            data-tip=""
             aria-haspopup="menu"
             aria-expanded="false"
             onClick={() => setArmed(true)}
@@ -657,7 +658,7 @@ export const Rewrite = (props: {
       copyTimer = setTimeout(() => setCopied(false), 1200)
     })
   const act = (label: Key, run: () => void, icon: JSX.Element) => (
-    <button type="button" class="icon" aria-label={t(label)} title={t(label)} onClick={run}>
+    <button type="button" class="icon" aria-label={t(label)} data-tip="" onClick={run}>
       {icon}
     </button>
   )
@@ -678,7 +679,7 @@ export const Rewrite = (props: {
           type="button"
           class="icon"
           aria-label={t("common.copy")}
-          title={t("common.copy")}
+          data-tip=""
           disabled={!props.text}
           onClick={copy}
         >
@@ -721,8 +722,8 @@ const DemandMenu = (props: {
       <MenuTrigger
         class="icon"
         disabled={props.busy}
-        title={t("readings.aside")}
         aria-label={t("readings.asideOf", { n: props.n })}
+        data-tip={t("readings.aside")}
       >
         <Aside aria-hidden="true" />
       </MenuTrigger>
@@ -758,8 +759,8 @@ export const Demand = (props: { node: Node; n: number; consumedIds?: ReadonlySet
               type="button"
               class="icon"
               disabled={busy()}
-              title={t("readings.aside")}
               aria-label={t("readings.asideOf", { n: props.n })}
+              data-tip={t("readings.aside")}
               aria-haspopup="menu"
               aria-expanded="false"
               onClick={() => setArmed(true)}
@@ -858,8 +859,10 @@ export const Theater = (props: {
               {(n) => (
                 <span class="acts">
                   <button
+                    type="button"
                     class="icon"
                     aria-label={t("readings.again")}
+                    data-tip={t("readings.again")}
                     disabled={busy()}
                     onClick={() => (dismiss(), turn.demand(n().id, p().id))}
                   >
@@ -904,7 +907,7 @@ const RecordPill = (props: { node: Node; n: number }) => {
   }
   return (
     <>
-      <button type="button" class="icon" title={t("common.record")} aria-label={t("common.record")} onClick={open}>
+      <button type="button" class="icon" aria-label={t("common.record")} data-tip="" onClick={open}>
         <Record aria-hidden="true" />
       </button>
       <Show when={mounted()}>

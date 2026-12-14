@@ -92,6 +92,7 @@ import {
   type Page,
   working,
 } from "./store.ts"
+import { Tip } from "./tooltip.tsx"
 import { turn } from "./turn.ts"
 import { fetchStories } from "./wire.ts"
 import { leadKind, settleKind, TurnStatus } from "./turn-status.tsx"
@@ -190,12 +191,12 @@ const Editor = (props: { text: string; onDone: (text?: string) => void }) => {
         onKeyDown={(e) => (e.key === "Escape" ? props.onDone() : ime.keyDown(e))}
       />
       <div class="editkeys">
-        <button type="button" class="icon" aria-label={t("common.cancel")} onClick={() => props.onDone()}>
+        <Tip label={t("common.cancel")} shortcut="esc" class="icon" onClick={() => props.onDone()}>
           <Close />
-        </button>
-        <button type="button" class="icon" aria-label={t("common.save")} onClick={submit}>
+        </Tip>
+        <Tip label={t("common.save")} shortcut="mod+enter" class="icon" onClick={submit}>
           <Check />
-        </button>
+        </Tip>
       </div>
     </>
   )
@@ -659,10 +660,10 @@ const Said = (props: {
             type="button"
             class="icon"
             aria-label={field() === "note" ? t("app.reviseNote") : t("app.reviseLine")}
+            data-tip=""
             disabled={!props.node || busy()}
             onClick={() => {
               revise(props.node!, field())
-              // the note's box opens with the revision: focus it once it is there
               const box = field() === "note" ? ".composer textarea.note" : ".composer textarea:not(.note)"
               requestAnimationFrame(() => document.querySelector<HTMLTextAreaElement>(box)?.focus())
             }}
@@ -673,6 +674,7 @@ const Said = (props: {
             type="button"
             class="icon"
             aria-label={t("common.copy")}
+            data-tip=""
             disabled={(!props.node && !props.canCopy) || !(props.input[field()] ?? "")}
             onClick={copy}
           >
@@ -768,16 +770,21 @@ const VersionsPicker = (props: {
   onGo: (i: number) => void
 }) => {
   const [armed, setArmed] = createSignal(false)
+  const step = (delta: number, label: string, off: boolean, icon: JSX.Element) => (
+    <button
+      type="button"
+      class="icon"
+      aria-label={label}
+      data-tip=""
+      disabled={off}
+      onClick={() => props.onGo(props.index + delta)}
+    >
+      {icon}
+    </button>
+  )
   return (
     <span class="siblings">
-      <button
-        class="icon"
-        aria-label={t("app.prevVersion")}
-        disabled={props.busy || props.index === 0}
-        onClick={() => props.onGo(props.index - 1)}
-      >
-        <Prev />
-      </button>
+      {step(-1, t("app.prevVersion"), props.busy || props.index === 0, <Prev />)}
       {/* the counter opens the list: which action made each version, its opening, how many nodes follow it */}
       <Show
         when={armed()}
@@ -803,14 +810,7 @@ const VersionsPicker = (props: {
           onGo={props.onGo}
         />
       </Show>
-      <button
-        class="icon"
-        aria-label={t("app.nextVersion")}
-        disabled={props.busy || props.index === props.siblings.length - 1}
-        onClick={() => props.onGo(props.index + 1)}
-      >
-        <Next />
-      </button>
+      {step(1, t("app.nextVersion"), props.busy || props.index === props.siblings.length - 1, <Next />)}
     </span>
   )
 }

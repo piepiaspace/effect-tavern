@@ -32,6 +32,7 @@ import type { Host, UpdateState } from "../src/host.ts"
 import { CommandPalette } from "../src/command-palette.tsx"
 import { UpdateDialog } from "../src/update-dialog.tsx"
 import { AppToasts, notify } from "../src/toast.tsx"
+import { AppTooltip, Tip } from "../src/tooltip.tsx"
 import { closeUpdateDialog, ensureUpdaterWired, openUpdateDialog } from "../src/updater.ts"
 import {
   cards,
@@ -382,6 +383,7 @@ render(
       <Composer />
       <Confirm />
       <AppToasts />
+      <AppTooltip />
       <CommandPalette />
       <StoryDialogs />
       <Lightbox />
@@ -1861,5 +1863,51 @@ const run = async () => {
   check(toastRetried, "AppToasts action button invokes onAction")
   notify.dismiss("probe-retry")
   await quiet()
+
+  // AppTooltip: shared global controller opens on keyboard focus with shortcut, swaps payload in place, and closes on Escape.
+  const tipHost = document.createElement("div")
+  document.body.append(tipHost)
+  const closeTip = render(
+    () => (
+      <div class="flex gap-1">
+        <Tip label="Tooltip Probe A" shortcut="mod+b" class="icon sm">
+          A
+        </Tip>
+        <Tip label="Tooltip Probe B" class="icon sm">
+          B
+        </Tip>
+      </div>
+    ),
+    tipHost,
+  )
+  await quiet()
+  checkAllNamed()
+  const [tipA, tipB] = Array.from(tipHost.querySelectorAll<HTMLButtonElement>("button"))
+  tipA?.focus()
+  await quiet()
+  const tipEl = document.querySelector<HTMLElement>(".app-tooltip[data-open]")
+  check(
+    Boolean(tipEl) &&
+      Boolean(tipEl?.textContent?.includes("Tooltip Probe A")) &&
+      Boolean(tipEl?.querySelector(".app-tooltip-key")),
+    "AppTooltip opens on focus with label and formatted shortcut key",
+  )
+  tipB?.focus()
+  await quiet()
+  const tipSwapped = document.querySelector<HTMLElement>(".app-tooltip[data-open]")
+  check(
+    Boolean(tipSwapped) &&
+      Boolean(tipSwapped?.textContent?.includes("Tooltip Probe B")) &&
+      !tipSwapped?.querySelector(".app-tooltip-key"),
+    "AppTooltip swaps payload in place when moving to sibling trigger",
+  )
+  if (tipB) key(tipB, "Escape")
+  await quiet()
+  check(
+    !document.querySelector(".app-tooltip[data-open]") && document.activeElement === tipB,
+    "AppTooltip closes on Escape while keeping focus on trigger",
+  )
+  closeTip()
+  tipHost.remove()
 }
 fixture.run(run, { snapshot: () => agent.snapshot() })

@@ -22,6 +22,7 @@ import { PromptsTab } from "./prompts-tab.tsx"
 import { type Key, t } from "./i18n.ts"
 import { pendingTable } from "./pending.ts"
 import { notify } from "./toast.tsx"
+import { Tip } from "./tooltip.tsx"
 import { deletePack, forkPack, pendingPackWrite, putPack, saveFile } from "./wire.ts"
 
 import { packNavigation, takePackTarget, type PackTab } from "./settings-navigation.ts"
@@ -122,6 +123,15 @@ export const Packs = (props: Pane) => {
       setNotice({ id, text: t("packs.exportFailed"), error: true })
     }
   }
+  const fork = async (id: PackId) => {
+    blurField()
+    try {
+      const copy = await forkPack(id)
+      props.onPick(copy.id)
+    } catch {
+      setNotice({ id, text: t("writing.forkFailed"), error: true })
+    }
+  }
 
   return (
     <>
@@ -148,14 +158,9 @@ export const Packs = (props: Pane) => {
           <button type="button" class="btn" onClick={() => void create()}>
             <Plus /> <span>{t("packs.newPack")}</span>
           </button>
-          <button
-            type="button"
-            class="icon boxed"
-            aria-label={t("packs.loadStarter")}
-            onClick={() => void loadStarter()}
-          >
+          <Tip label={t("packs.loadStarter")} class="icon boxed" onClick={() => void loadStarter()}>
             <Package />
-          </button>
+          </Tip>
           <PackImport
             packs={list()}
             onImported={(id, renamed) => {
@@ -188,53 +193,31 @@ export const Packs = (props: Pane) => {
                       {(row) => <TabsTab value={row()[0]}>{t(row()[1])}</TabsTab>}
                     </For>
                   </TabsList>
-                  <button
-                    type="button"
-                    class="icon sm"
-                    aria-label={t("packs.fork")}
-                    title={t("packs.fork")}
-                    onClick={async () => {
-                      blurField()
-                      const id = p().id
-                      try {
-                        const copy = await forkPack(id)
-                        props.onPick(copy.id)
-                      } catch {
-                        setNotice({ id, text: t("writing.forkFailed"), error: true })
-                      }
-                    }}
-                  >
+                  <Tip label={t("packs.fork")} class="icon sm" onClick={() => void fork(p().id)}>
                     <Copy aria-hidden="true" />
-                  </button>
+                  </Tip>
                   <CheckpointControl
                     kind="pack"
                     id={p().id}
                     watch={p()}
                     onReload={() => setPromptReload((n) => n + 1)}
                   />
-                  <button
-                    type="button"
+                  <Tip
+                    label={t("packs.defaultPack")}
                     class="icon sm"
-                    aria-label={t("packs.defaultPack")}
                     aria-pressed={isDefault(p()) ? "true" : "false"}
                     onClick={() => void toggleDefault(p())}
                   >
                     <Show when={isDefault(p())} fallback={<Star aria-hidden="true" />}>
                       <StarFill aria-hidden="true" />
                     </Show>
-                  </button>
-                  <button
-                    type="button"
-                    class="icon sm"
-                    aria-label={t("common.export")}
-                    onClick={() => void exportPack(p().id)}
-                  >
+                  </Tip>
+                  <Tip label={t("common.export")} class="icon sm" onClick={() => void exportPack(p().id)}>
                     <Export />
-                  </button>
-                  <button
-                    type="button"
+                  </Tip>
+                  <Tip
+                    label={t("packs.deletePack")}
                     class="icon sm"
-                    aria-label={t("packs.deletePack")}
                     onClick={() => (
                       blurField(),
                       ask(
@@ -244,7 +227,7 @@ export const Packs = (props: Pane) => {
                     )}
                   >
                     <Trash />
-                  </button>
+                  </Tip>
                 </header>
 
                 <Show when={notice().id === p().id && notice().text}>

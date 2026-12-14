@@ -41,6 +41,7 @@ import {
 import { openPromptTree } from "./prompt-tree-state.ts"
 import { openSettings } from "./settings-navigation.ts"
 import { notify } from "./toast.ts"
+import { Tip } from "./tooltip.tsx"
 import { browse, editCard, open, openStory, reached, requestCardTab, showCard, toHome } from "./pages.ts"
 import {
   admits,
@@ -103,13 +104,13 @@ export const InstallKeys = (props: { onLeave?: () => void; leaveFor?: (go: () =>
         : (props.onLeave?.(), openSettings())
   return (
     <>
-      <button type="button" class="icon sm settings-entry-btn" aria-label={t("common.settings")} onClick={toSettings}>
+      <Tip label={t("common.settings")} shortcut="mod+," class="icon sm settings-entry-btn" onClick={toSettings}>
         <Settings />
         <Show when={hasAvailableUpdate()}>
           <span class="update-dot" aria-hidden="true" />
         </Show>
-      </button>
-      <button type="button" class="icon sm" aria-label={t(THEME_NAME[pick()])} onClick={cycle}>
+      </Tip>
+      <Tip label={t(THEME_NAME[pick()])} class="icon sm" onClick={cycle}>
         <Switch fallback={<Shade />}>
           <Match when={pick() === "light"}>
             <Sun />
@@ -118,7 +119,7 @@ export const InstallKeys = (props: { onLeave?: () => void; leaveFor?: (go: () =>
             <Moon />
           </Match>
         </Switch>
-      </button>
+      </Tip>
     </>
   )
 }
@@ -353,14 +354,9 @@ export const Sidebar = (props: {
         </Show>
         <span class="side-top-end">
           <Show when={which() === "shelf"}>
-            <button
-              type="button"
-              class="icon sm"
-              aria-label={t("cards.importFile")}
-              onClick={() => openSheet(() => openImportCard())}
-            >
+            <Tip label={t("cards.importFile")} class="icon sm" onClick={() => openSheet(() => openImportCard())}>
               <Import />
-            </button>
+            </Tip>
           </Show>
           <Show when={which() === "workspace"}>
             <Show when={!freeChat() && card()}>
@@ -370,31 +366,25 @@ export const Sidebar = (props: {
                   href={cardFile(c().id)}
                   download
                   aria-label={t("cards.exportCard")}
+                  data-tip={t("cards.exportCard")}
                   onClick={(e) => void onDownload(e)?.catch(() => notify.error(t("workshop.exportFailed")))}
                 >
                   <Export />
                 </a>
               )}
             </Show>
-            <button
-              type="button"
-              class="icon sm"
-              aria-label={t("side.manager")}
-              disabled={!card()}
-              onClick={() => openSheet(openManager)}
-            >
+            <Tip label={t("side.manager")} class="icon sm" disabled={!card()} onClick={() => openSheet(openManager)}>
               <Archive />
-            </button>
+            </Tip>
             <Show when={!freeChat() && card()}>
               {(c) => (
-                <button
-                  type="button"
+                <Tip
+                  label={t("cards.removeCard")}
                   class="icon sm"
-                  aria-label={t("cards.removeCard")}
                   onClick={() => openSheet(() => askRemoveCard(c(), { onDone: () => props.onLeave?.() }))}
                 >
                   <Trash />
-                </button>
+                </Tip>
               )}
             </Show>
           </Show>

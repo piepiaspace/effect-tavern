@@ -27,6 +27,7 @@ import {
   turnOf,
   working,
 } from "./store.ts"
+import { Tip } from "./tooltip.tsx"
 import { turn } from "./turn.ts"
 import { t } from "./i18n.ts"
 
@@ -245,6 +246,8 @@ export const Composer = () => {
             <PopoverTrigger
               class="icon"
               aria-label={t("composer.snippets")}
+              data-tip={t("composer.snippets")}
+              data-tip-key="/"
               onPointerDown={(e) => {
                 setMenuKeyboard(false)
                 keep(e)
@@ -342,56 +345,45 @@ export const Composer = () => {
             />
           </div>
           <Show when={revise()}>
-            <button
-              type="button"
+            <Tip
+              label={t("composer.keepProse")}
               class="icon"
-              aria-label={t("composer.keepProse")}
-              title={t("composer.keepProse")}
               disabled={!filled() || busy()}
               onPointerDown={keep}
               onClick={() => submit(true)}
             >
               <Check />
-            </button>
+            </Tip>
           </Show>
           <Show when={!busy() && preheating() !== undefined}>
-            <button
-              type="button"
+            <Tip
+              label={t("notebook.stop")}
               class="icon"
-              aria-label={t("notebook.stop")}
-              title={t("notebook.stop")}
               disabled={turn.stoppingPreparation() !== null}
               onPointerDown={keep}
               onClick={() => void turn.stop()}
             >
               <Stop />
-            </button>
+            </Tip>
           </Show>
           <Show
             when={busy()}
             fallback={
-              <button
+              <Tip
+                label={t("composer.send")}
+                shortcut="mod+enter"
                 type="submit"
                 class="send"
-                aria-label={t("composer.send")}
-                title={t("composer.send")}
                 disabled={!filled() || busy() || waiting()}
                 onPointerDown={keep}
               >
                 <Send />
-              </button>
+              </Tip>
             }
           >
-            <button
-              type="button"
-              class="send"
-              aria-label={t("composer.stop")}
-              title={t("composer.stop")}
-              onPointerDown={keep}
-              onClick={() => void turn.stop()}
-            >
+            <Tip label={t("composer.stop")} class="send" onPointerDown={keep} onClick={() => void turn.stop()}>
               <Stop />
-            </button>
+            </Tip>
           </Show>
         </div>
       </div>

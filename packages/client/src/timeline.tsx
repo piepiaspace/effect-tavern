@@ -17,6 +17,7 @@ import { card, draft, draftParent, type Id, log, path, prose, registry, working 
 import { turn } from "./turn.ts"
 import { dropNodes } from "./wire.ts"
 import { notify } from "./toast.tsx"
+import { Tip } from "./tooltip.tsx"
 import { t } from "./i18n.ts"
 
 // px: station width, lane gap, row step, turn ruler, padding, thread band, thread gap, and knot offset
@@ -439,41 +440,36 @@ export const Timeline = () => {
                           {t("timeline.checkoutNode", { id: target() ?? "" })}
                         </button>
                       </Show>
-                      <button
-                        type="button"
+                      <Tip
+                        label={t("timeline.openInReader")}
                         class="icon size-7 text-ink-2 [&_svg]:size-[15px]"
-                        aria-label={t("timeline.openInReader")}
                         disabled={busy() && !onLine().has(n().id)}
                         onClick={() => openInReader(n().id)}
                       >
                         <Chat />
-                      </button>
-                      <button
-                        type="button"
+                      </Tip>
+                      <Tip
+                        label={t("side.inspector")}
                         class="icon size-7 text-ink-2 [&_svg]:size-[15px]"
-                        aria-label={t("side.inspector")}
                         onClick={() => inspect(n().id)}
                       >
                         <Probe />
-                      </button>
-                      <button
-                        type="button"
+                      </Tip>
+                      <Tip
+                        label={t("promptTree.afterNode")}
                         class="icon size-7 text-ink-2 [&_svg]:size-[15px]"
-                        aria-label={t("promptTree.afterNode")}
-                        title={t("promptTree.afterNode")}
                         onClick={() => previewFromPlay({ nodeId: n().id })}
                       >
                         <Stack aria-hidden="true" />
-                      </button>
-                      <button
-                        type="button"
+                      </Tip>
+                      <Tip
+                        label={t("timeline.dropSubtree")}
                         class="icon size-7 text-ink-2 [&_svg]:size-[15px] hover:enabled:bg-[color-mix(in_srgb,var(--danger)_12%,transparent)] hover:enabled:text-danger active:enabled:bg-[color-mix(in_srgb,var(--danger)_12%,transparent)] active:enabled:text-danger"
-                        aria-label={t("timeline.dropSubtree")}
                         disabled={busy()}
                         onClick={() => ask(dropAsk(n().id), () => void drop(n().id))}
                       >
                         <Trash />
-                      </button>
+                      </Tip>
                     </span>
                   </div>
                   <div class="flex flex-wrap items-center gap-1 font-mono text-caption text-ink-3 [&>span+span]:before:content-['·_']">
