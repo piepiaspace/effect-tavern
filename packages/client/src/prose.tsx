@@ -20,8 +20,71 @@ import { turn } from "./turn.ts"
 export { plain } from "./markdown.ts"
 
 const SAFE = /^(https?:|mailto:)/i
-/** The slot after the last glyph: read inside JSX, so it is reactive where it lands. */
-type Tail = () => JSX.Element
+const BLUR_IN_MS = 340
+const MAX_BLUR_JUMP = 64
+const MAX_INITIAL_BLUR = 32
+
+type BirthBatch = { start: number; end: number; born: number }
+type RevealState = { batches: readonly BirthBatch[]; now: number }
+type WalkState = { offset: number; reveal: RevealState }
+
+let activeWalk: WalkState | undefined
+
+/** Total visible text length across parsed Markdown nodes, independent of raw syntax markers (`**`, `*`, etc.). */
+const inlineLength = (n: PhrasingContent): number => {
+  switch (n.type) {
+    case "text":
+    case "inlineCode":
+    case "html":
+      return n.value.length
+    case "image":
+    case "imageReference":
+      return (n.alt ?? "").length
+    case "strong":
+    case "emphasis":
+    case "delete":
+    case "link":
+    case "linkReference": {
+      let total = 0
+      for (const c of n.children) total += inlineLength(c)
+      return total
+    }
+    default:
+      return 0
+  }
+}
+
+const blockLength = (ns: readonly RootContent[]): number => {
+  let total = 0
+  for (const n of ns) {
+    switch (n.type) {
+      case "paragraph":
+      case "heading":
+        for (const c of n.children) total += inlineLength(c)
+        break
+      case "blockquote":
+      case "list":
+      case "listItem":
+      case "footnoteDefinition":
+        total += blockLength(n.children)
+        break
+      case "code":
+      case "html":
+        total += n.value.length
+        break
+      case "table":
+        for (const row of n.children) {
+          for (const cell of row.children) {
+            for (const c of cell.children) total += inlineLength(c)
+          }
+        }
+        break
+      default:
+        break
+    }
+  }
+  return total
+}
 
 /** A text with any `{{hole}}` left in it marked: a hole the card's own text leaves open goes out and lands as written
  *  (#170, runtime names.ts), in an opening and in the new-story page's preview alike; the player sees it and may name it. */
@@ -30,10 +93,49 @@ const marked = (s: string): JSX.Element => {
   return parts.length === 1 ? s : parts.map((p, i) => (i % 2 ? <mark class="hole">{p}</mark> : p))
 }
 
+/** Render a text leaf, wrapping only characters born within `BLUR_IN_MS` in `.prose-in` spans keyed by birth time. */
+const revealedText = (value: string): JSX.Element => {
+  const w = activeWalk
+  if (!w || !w.reveal.batches.length || value.length === 0) {
+    if (w) w.offset += value.length
+    return marked(value)
+  }
+  const start = w.offset
+  const end = start + value.length
+  w.offset = end
+  const firstLive = w.reveal.batches[0].start
+  if (end <= firstLive) return marked(value)
+
+  const out: JSX.Element[] = []
+  let pos = start
+  if (pos < firstLive) {
+    out.push(marked(value.slice(0, firstLive - start)))
+    pos = firstLive
+  }
+  for (const b of w.reveal.batches) {
+    if (b.end <= pos) continue
+    if (b.start >= end) break
+    if (b.start > pos) {
+      out.push(marked(value.slice(pos - start, b.start - start)))
+      pos = b.start
+    }
+    const segEnd = Math.min(end, b.end)
+    const age = Math.max(0, Math.round(w.reveal.now - b.born))
+    out.push(
+      <span class="prose-in" style={{ "animation-delay": `-${age}ms` }}>
+        {marked(value.slice(pos - start, segEnd - start))}
+      </span>,
+    )
+    pos = segEnd
+  }
+  if (pos < end) out.push(marked(value.slice(pos - start)))
+  return out
+}
+
 const inline = (n: PhrasingContent): JSX.Element => {
   switch (n.type) {
     case "text":
-      return marked(n.value)
+      return revealedText(n.value)
     case "strong":
       return <strong>{n.children.map(inline)}</strong>
     case "emphasis":
@@ -41,7 +143,7 @@ const inline = (n: PhrasingContent): JSX.Element => {
     case "delete":
       return <del>{n.children.map(inline)}</del>
     case "inlineCode":
-      return <code>{n.value}</code>
+      return <code>{revealedText(n.value)}</code>
     case "break":
       return <br />
     case "link":
@@ -56,9 +158,9 @@ const inline = (n: PhrasingContent): JSX.Element => {
       return n.children.map(inline)
     case "image":
     case "imageReference":
-      return n.alt ?? ""
+      return revealedText(n.alt ?? "")
     case "html":
-      return n.value
+      return revealedText(n.value)
     case "footnoteReference":
       return <sup>[{n.label ?? n.identifier}]</sup>
     default:
@@ -66,26 +168,24 @@ const inline = (n: PhrasingContent): JSX.Element => {
   }
 }
 
-/** Blocks in a row, the tail in the last one. */
-const run = (ns: readonly RootContent[], tail?: Tail): JSX.Element =>
-  ns.length ? ns.map((c, k) => block(c, k === ns.length - 1 ? tail : undefined)) : tail?.()
+/** Blocks in a row. */
+const run = (ns: readonly RootContent[], reveal?: RevealState): JSX.Element => {
+  if (!reveal) return ns.length ? ns.map((c) => block(c)) : undefined
+  const prev = activeWalk
+  activeWalk = { offset: 0, reveal }
+  try {
+    return ns.length ? ns.map((c) => block(c)) : undefined
+  } finally {
+    activeWalk = prev
+  }
+}
 
-const block = (n: RootContent, tail?: Tail): JSX.Element => {
+const block = (n: RootContent): JSX.Element => {
   switch (n.type) {
     case "paragraph":
-      return (
-        <p>
-          {n.children.map(inline)}
-          {tail?.()}
-        </p>
-      )
+      return <p>{n.children.map(inline)}</p>
     case "heading": {
-      const kids = (
-        <>
-          {n.children.map(inline)}
-          {tail?.()}
-        </>
-      )
+      const kids = <>{n.children.map(inline)}</>
       switch (n.depth) {
         case 1:
           return <h1>{kids}</h1>
@@ -102,50 +202,38 @@ const block = (n: RootContent, tail?: Tail): JSX.Element => {
       }
     }
     case "thematicBreak":
-      return [<hr />, tail?.()] // nothing to ride on: the cursor waits under the rule
+      return <hr />
     case "blockquote":
-      return <blockquote>{run(n.children, tail)}</blockquote>
+      return <blockquote>{run(n.children)}</blockquote>
     case "list":
-      return n.ordered ? (
-        <ol start={n.start ?? undefined}>{run(n.children, tail)}</ol>
-      ) : (
-        <ul>{run(n.children, tail)}</ul>
-      )
+      return n.ordered ? <ol start={n.start ?? undefined}>{run(n.children)}</ol> : <ul>{run(n.children)}</ul>
     case "listItem":
       return (
         <li>
           {n.checked === true ? "☑ " : n.checked === false ? "☐ " : ""}
-          {run(n.children, tail)}
+          {run(n.children)}
         </li>
       )
     case "code":
       return (
         <pre>
-          <code data-lang={n.lang ?? undefined}>
-            {n.value}
-            {tail?.()}
-          </code>
+          <code data-lang={n.lang ?? undefined}>{revealedText(n.value)}</code>
         </pre>
       )
     case "table": {
       const [head, ...rows] = n.children
-      const cells = (r: (typeof n.children)[number], th: boolean, last: boolean) =>
+      const cells = (r: (typeof n.children)[number], th: boolean) =>
         r.children.map((c, i) => {
-          const kids = (
-            <>
-              {c.children.map(inline)}
-              {last && i === r.children.length - 1 && tail?.()}
-            </>
-          )
+          const kids = <>{c.children.map(inline)}</>
           const align = n.align?.[i] ?? undefined
           return th ? <th style={{ "text-align": align }}>{kids}</th> : <td style={{ "text-align": align }}>{kids}</td>
         })
-      const body = rows.map((r, k) => <tr>{cells(r, false, k === rows.length - 1)}</tr>) // the tree is static: parsed once per text
+      const body = rows.map((r) => <tr>{cells(r, false)}</tr>) // the tree is static: parsed once per text
       return (
         <table>
           {head && (
             <thead>
-              <tr>{cells(head, true, !rows.length)}</tr>
+              <tr>{cells(head, true)}</tr>
             </thead>
           )}
           <tbody>{body}</tbody>
@@ -153,20 +241,15 @@ const block = (n: RootContent, tail?: Tail): JSX.Element => {
       )
     }
     case "html":
-      return (
-        <p>
-          {n.value}
-          {tail?.()}
-        </p>
-      )
+      return <p>{revealedText(n.value)}</p>
     case "footnoteDefinition":
       return (
         <div class="footnote">
-          [{n.label ?? n.identifier}] {run(n.children, tail)}
+          [{n.label ?? n.identifier}] {run(n.children)}
         </div>
       )
     default:
-      return tail?.()
+      return undefined
   }
 }
 
@@ -202,31 +285,45 @@ const StaticBlock = (props: { text: string }) => {
   return <>{ns().length ? run(ns()) : block({ type: "paragraph", children: [] })}</>
 }
 
-const LiveBlock = (props: { text: string; open?: boolean; last: boolean; tail?: JSX.Element }) => {
+const LiveBlock = (props: { text: string; open?: boolean; last: boolean }) => {
   // the same string in → the same nodes: a block that is no longer last, or no longer streaming, holds its DOM
   const text = createMemo(() => (props.open && props.last ? mend(props.text) : props.text))
   const nodes = createMemo(() => parse(text()))
-  const tail: Tail = () => (props.last ? props.tail : undefined)
-  return <>{nodes().length ? run(nodes(), tail) : block({ type: "paragraph", children: [] }, tail)}</>
+  let prevLen = 0
+  let prevBatches: BirthBatch[] = []
+  const reveal = createMemo<RevealState | undefined>(() => {
+    const ns = nodes()
+    if (!props.open || !props.last) {
+      prevLen = 0
+      prevBatches = []
+      return undefined
+    }
+    const len = blockLength(ns)
+    const now = performance.now()
+    const active = prevBatches.filter((b) => now - b.born < BLUR_IN_MS)
+    if (len > prevLen) {
+      const delta = len - prevLen
+      const snapshot = prevLen === 0 && delta > MAX_INITIAL_BLUR
+      if (!snapshot && delta <= MAX_BLUR_JUMP) {
+        active.push({ start: prevLen, end: len, born: now })
+      }
+    } else if (len < prevLen) {
+      active.length = 0
+    }
+    prevLen = len
+    prevBatches = active
+    return active.length ? { batches: active, now } : undefined
+  })
+  return <>{nodes().length ? run(nodes(), reveal()) : block({ type: "paragraph", children: [] })}</>
 }
 
-/** The prose as blocks. `open`: the last block is still being written (its marks are mended for display); `tail`
- *  rides after the last glyph, and an empty text with a tail is one empty paragraph holding it. */
-export const Prose = (props: {
-  text: string
-  open?: boolean
-  tail?: JSX.Element
-  node?: Node
-  lazyMedia?: boolean
-}) => {
+/** The prose as blocks. `open`: the last block is still being written (its marks are mended for display and fresh
+ *  units blur in). */
+export const Prose = (props: { text: string; open?: boolean; node?: Node; lazyMedia?: boolean }) => {
   const busy = read(working)
-  const bs = createMemo(
-    () => {
-      const bs = blocks(props.text)
-      return bs.length || !("tail" in props) ? bs : [""]
-    },
-    { equals: (a, b) => a.length === b.length && a.every((x, i) => x === b[i]) },
-  )
+  const bs = createMemo(() => blocks(props.text), {
+    equals: (a, b) => a.length === b.length && a.every((x, i) => x === b[i]),
+  })
   const last = createMemo(() => bs().length - 1)
   const nodeId = createMemo(() => props.node?.id)
   // equal by its picks: a node read back (a reload, a reconnect, a sibling's record landing) carries a fresh but same
@@ -260,7 +357,7 @@ export const Prose = (props: {
     },
     { equals: sameIllustrationBuckets },
   )
-  const hasTail = "tail" in props
+  const isLive = "open" in props
   // `.md` scopes reader.css's block styles; display: contents, so the blocks stay the host's own flex children.
   // Selectable on a touch screen too, where the chrome around it is not (reader.css)
   return (
@@ -268,11 +365,7 @@ export const Prose = (props: {
       <For each={bs()} keyed={false}>
         {(b, i) => (
           <>
-            {hasTail ? (
-              <LiveBlock text={b()} open={props.open} last={i === last()} tail={props.tail} />
-            ) : (
-              <StaticBlock text={b()} />
-            )}
+            {isLive ? <LiveBlock text={b()} open={props.open} last={i === last()} /> : <StaticBlock text={b()} />}
             <Show when={byParagraph()?.get(i + 1)}>
               {(ills) => (
                 <For each={ills()} keyed={(ill) => `${ill.catalog}\0${ill.id}\0${ill.occurrence}`}>

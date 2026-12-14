@@ -561,7 +561,7 @@ export const Draft = (props: {
         canCopy={props.error !== null}
       />
       <div class="drafts">
-        <div class="now">
+        <div class="now" aria-busy={writing() ? "true" : undefined}>
           <Show
             when={hasProse() || !writing()}
             fallback={
@@ -572,15 +572,7 @@ export const Draft = (props: {
               />
             }
           >
-            <Prose
-              text={renderedText()}
-              open={writing()}
-              tail={
-                <Show when={writing() && hasProse()}>
-                  <span class="cursor" aria-hidden="true" />
-                </Show>
-              }
-            />
+            <Prose text={renderedText()} open={writing()} />
           </Show>
         </div>
       </div>

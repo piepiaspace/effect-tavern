@@ -55,7 +55,7 @@ test("the path runs to head and follows a checkout", () => {
   apply({ kind: "delta", part: { type: "text-delta", id: "0", text: "llo" } })
   assert.equal(registry.get(draft)!.text, "") // nothing until the frame
   tick()
-  assert.equal(registry.get(draft)!.text, "h") // the first frame reveals one grapheme, however much piled up
+  assert.equal(registry.get(draft)!.text, "hello") // the first frame reveals one whole unit, however much piled up
   assert.equal(registry.get(draft)!.thinking, undefined) // prose started: thinking clears
   while (registry.get(draft)!.text !== "hello" && n++ < 120) tick()
   assert.equal(registry.get(draft)!.text, "hello") // the rest plays out at the stream's rate, well within two seconds
@@ -224,5 +224,39 @@ test("a covered reader suspends 60fps grapheme playout and flushes deltas direct
   assert.ok(frames.length > 0)
   while (registry.get(draft)?.text !== "一二三四五六" && frames.length) tick()
   assert.equal(registry.get(draft)?.text, "一二三四五六")
+  apply({ kind: "streamEnd" })
+})
+
+test("playout keeps CJK closing punctuation attached and wakes cleanly after a pause without dumping a burst", () => {
+  apply({ kind: "attach", phase: "narrate", draft: { parent: NodeId.make(12), input: { text: "go" }, text: "" } })
+  apply({ kind: "delta", part: { type: "text-delta", id: "u1", text: "好。" } })
+  tick()
+  assert.equal(registry.get(draft)?.text, "好。", "closing CJK punctuation lands with the character before it")
+  assert.equal(frames.length, 0, "idle after draining the buffer")
+
+  // Simulate a 300ms Claude-like stall between chunks before a 20-char burst arrives.
+  clock += 300
+  apply({
+    kind: "delta",
+    part: { type: "text-delta", id: "u2", text: "风吹过长廊，灯影摇晃不定，远处传来脚步声。" },
+  })
+  tick()
+  const afterWake = registry.get(draft)!.text
+  assert.equal(
+    afterWake,
+    "好。风",
+    `waking after a pause reveals a single unit instead of dumping a multi-frame burst: ${afterWake}`,
+  )
+  // Drain to completion when narrate ends (held change triggers ~0.3s catch-up).
+  apply({
+    kind: "change",
+    head: NodeId.make(13),
+    node: node(13, 12, "好。风吹过长廊，灯影摇晃不定，远处传来脚步声。"),
+  })
+  let steps = 0
+  while (frames.length && steps++ < 40) tick()
+  assert.equal(frames.length, 0)
+  assert.ok(steps <= 25, `end-of-stream catch-up finishes within ~0.3s (took ${steps} frames)`)
+  assert.equal(registry.get(draft), null)
   apply({ kind: "streamEnd" })
 })

@@ -113,25 +113,31 @@ section {
   }
 }
 
-.cursor {
-  display: inline-block;
-  vertical-align: text-bottom;
-  width: 2px;
-  height: 1em;
-  margin-left: var(--space-half);
-  border-radius: var(--radius-pill);
-  background: var(--ink-2);
-  opacity: 0.65;
-  @media (prefers-reduced-motion: no-preference) {
-    animation: cursor-breathe 1.1s var(--ease-pulse) infinite alternate;
+.prose-in {
+  animation: prose-blur-in 340ms cubic-bezier(0, 0, 0.2, 1) both;
+  @media (prefers-reduced-motion: reduce) {
+    animation: prose-fade-in 120ms ease-out both;
   }
 }
-@keyframes cursor-breathe {
+@keyframes prose-blur-in {
+  0% {
+    opacity: 0;
+    filter: blur(0.09em);
+  }
+  60% {
+    filter: none;
+  }
+  100% {
+    opacity: 1;
+    filter: none;
+  }
+}
+@keyframes prose-fade-in {
   from {
-    opacity: 0.85;
+    opacity: 0;
   }
   to {
-    opacity: 0.15;
+    opacity: 1;
   }
 }
 

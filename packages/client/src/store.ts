@@ -347,49 +347,61 @@ export const turnOf = (line: readonly Node[], id: Id): string => {
 
 export const prose = (n: Node): string => n.prose
 
-// Playout: Cherry Studio's adaptive jitter buffer (src/renderer/hooks/useSmoothStream.ts), as one module-level queue.
-// Deltas arrive in bursts (token groups, SSE coalescing); they are queued as graphemes and released at the stream's
-// sustained inbound rate — fast model fast, slow model slow — pulled toward a small cushion sized to the stalls this
-// stream has shown (a decaying peak of gaps that dwarf its own cadence, clamped to FLOOR..CAP seconds), so a gap
-// does not underrun into a stutter. Nothing is dropped: a backlog past the ceiling plays faster. One deviation: when
-// the prose has ended (stage polish or record) the rest plays out at the rate instead of being dumped in one frame.
+// Playout: steady-rate backlog-paced buffer as one module-level queue.
+// Deltas arrive in bursts (token groups, SSE coalescing); they append to a buffer and release in whole display units
+// (Latin words, CJK graphemes with closing punctuation kept attached) at a smoothed rate targeting a ~0.4s cushion
+// behind arrival. When the stream ends (or a post-prose event is waiting), the tail drains smoothly within ~0.3s.
+// Idling resets the frame clock so waking after a pause never dumps a multi-frame burst.
 const segmenter = new Intl.Segmenter()
-const FLOOR = 0.08
-const CAP = 0.8
-const ARM_MIN = 250 // ms; a gap is a stall past max(this, ARM_FACTOR × the recent median gap)
-const ARM_FACTOR = 6
-const RELEASE = 6 // s; the armed cushion decays back toward FLOOR
-const GAPS = 32
-const RELAX = 0.3 // s; time constant of the pull toward the cushion
-const BACKLOG = 400 // graphemes; hard latency ceiling against the live model
-const MAX_DT = 100 // ms; a tab coming back from the background must not dump the queue
-const SUSTAINED_MIN = 1000 // ms; floor under the rate's denominator (a first burst must not divide by ~0)
-const play = {
-  queue: [] as string[],
-  head: 0,
-  total: 0, // graphemes since the first chunk
-  first: -1, // when the first chunk came
-  last: 0, // last arrival
-  seen: false, // the startup gap arms the cushion but stays out of the cadence samples
-  gaps: [] as number[],
-  stall: 0, // s; decaying peak of stall lengths
-  credit: 0, // sub-grapheme playout budget carried between frames
-  at: 0, // last frame
-  frame: undefined as number | undefined,
-  ended: true, // nothing more to play: the loop stops when the queue is empty
+const BASE_SPEED = 95 // chars/s nominal pace; floor is 40% (~38 chars/s) when backlog is small
+const MIN_SPEED_RATIO = 0.4
+const BUFFER_TARGET = 0.4 // s; cushion behind live chunks so irregular bursts (e.g. Claude) don't underrun
+const END_DRAIN = 0.3 // s; finish remaining prose smoothly once narrate ends
+const SMOOTH_K = 5 // 1/s; first-order EMA smoothing on playout rate
+const FRAME_DT = 1 / 60 // s; nominal step on the first frame after waking from idle
+const MAX_DT = 0.05 // s; cap frame step so a tab hiccup never dumps a huge burst
+const BACKLOG_CAP = 400 // chars; hard latency ceiling against the live model
+const CLOSING_PUNCT = /^[.,!?;:)\]}"'，。！？；：、）】》」』”’…—~]+/
+const LATIN_WORD = /^[A-Za-z0-9'_]+/
+const WHITESPACE = /^[ \t]+|^\n+/
+
+const nextUnitEnd = (buf: string, start: number): number => {
+  const rest = buf.slice(start)
+  const ws = WHITESPACE.exec(rest)
+  if (ws) return start + Math.min(ws[0].length, 4)
+
+  const word = LATIN_WORD.exec(rest)
+  let end: number
+  if (word) {
+    end = start + Math.min(word[0].length, 24)
+  } else {
+    const first = segmenter.segment(rest)[Symbol.iterator]().next().value
+    end = start + (first ? first.segment.length : 1)
+  }
+
+  if (end < buf.length) {
+    const punct = CLOSING_PUNCT.exec(buf.slice(end))
+    if (punct) end += Math.min(punct[0].length, 4)
+  }
+  return end
 }
-const queued = () => play.queue.length - play.head
+
+const play = {
+  buf: "",
+  head: 0,
+  rate: 0, // chars/s smoothed playout rate
+  credit: 0, // sub-unit playout budget carried between frames
+  at: 0, // last frame timestamp (0 while parked idle)
+  frame: undefined as number | undefined,
+  ended: true, // nothing more to play: the loop stops when the buffer is empty
+}
+const queued = () => play.buf.length - play.head
 const resetPlay = (ended = true) => {
   if (play.frame !== undefined) cancelAnimationFrame(play.frame)
   Object.assign(play, {
-    queue: [],
+    buf: "",
     head: 0,
-    total: 0,
-    first: -1,
-    last: 0,
-    seen: false,
-    gaps: [],
-    stall: 0,
+    rate: 0,
     credit: 0,
     at: 0,
     frame: undefined,
@@ -404,7 +416,7 @@ export const discardQueuedProse = (): void => {
 let readerCovered = false
 const hiddenPage = () => typeof document !== "undefined" && document.hidden
 const suspended = () => hiddenPage() || readerCovered
-/** Suspend 60fps per-grapheme playout while the reader is covered by a full-stage page (Timeline, Settings, etc.). */
+/** Suspend 60fps playout while the reader is covered by a full-stage page (Timeline, Settings, etc.). */
 export const setReaderCovered = (covered: boolean): void => {
   readerCovered = covered
   if (covered) flushHiddenProse()
@@ -413,71 +425,55 @@ const appendProse = (text: string) =>
   registry.update(draft, (d) => (d ? { ...d, text: d.text + text, thinking: undefined } : d))
 
 const enqueue = (chunk: string) => {
-  if (!registry.get(draft)) return
+  if (!registry.get(draft) || chunk.length === 0) return
   if (suspended()) {
     appendProse(chunk)
     return
   }
-  const chars = Array.from(segmenter.segment(chunk), (x) => x.segment)
-  if (chars.length === 0) return
-  const now = performance.now()
-  for (let i = 0; i < chars.length; i++) play.queue.push(chars[i])
-  if (play.first < 0) play.first = now
-  play.total += chars.length
-  const prev = play.last
-  play.last = now
-  if (prev > 0) {
-    const gap = now - prev
-    if (play.seen) {
-      play.gaps.push(gap)
-      if (play.gaps.length > GAPS) play.gaps.shift()
-    }
-    const sorted = [...play.gaps].sort((a, b) => a - b)
-    const median = sorted[sorted.length >> 1] ?? 0
-    if (gap > Math.max(ARM_MIN, ARM_FACTOR * median)) play.stall = Math.max(play.stall, Math.min(gap / 1000, CAP))
-  }
-  play.seen = true
+  play.buf += chunk
   play.frame ??= requestAnimationFrame(tick)
 }
 const tick = () => {
   play.frame = undefined
   drain()
-  const q = play.queue
   const pending = queued()
   if (pending === 0) {
-    if (!play.ended && play.last === 0) play.last = performance.now() // idling before the first token: that gap is the startup stall
+    play.at = 0
+    play.credit = 0
     return
   }
   const now = performance.now()
-  let count: number
-  if (play.at === 0) {
-    count = 1 // first frame: no rate yet, and a pile-up before the loop started must not land at once
-  } else {
-    const dt = Math.min(now - play.at, MAX_DT)
-    const rate = (play.total / Math.max(now - play.first, SUSTAINED_MIN)) * 1000
-    play.stall *= Math.exp(-dt / 1000 / RELEASE)
-    const target = rate * Math.min(CAP, Math.max(FLOOR, play.stall))
-    const adjusted = play.ended ? rate : rate + (pending - target) / RELAX
-    if (adjusted > 0) {
-      play.credit += (adjusted * dt) / 1000
-      count = Math.floor(play.credit)
-      play.credit -= count
-    } else {
-      count = 1 // drained below the cushion during a stall: keep dribbling rather than freeze
-      play.credit = 0
-    }
-    if (pending - count > BACKLOG) count = pending - BACKLOG
+  const waking = play.at === 0
+  const dtSec = waking ? FRAME_DT : Math.min(Math.max((now - play.at) / 1000, 0), MAX_DT)
+  const draining = play.ended || held.length > 0
+  const target = draining
+    ? Math.max(BASE_SPEED, pending / END_DRAIN)
+    : Math.max(BASE_SPEED * MIN_SPEED_RATIO, pending / BUFFER_TARGET)
+  if (play.rate === 0) play.rate = target
+  else play.rate += (target - play.rate) * Math.min(1, dtSec * SMOOTH_K)
+
+  play.credit += play.rate * dtSec
+  if (waking && play.credit < 1) play.credit = 1
+
+  const startHead = play.head
+  while (play.head < play.buf.length && play.credit >= 1) {
+    const end = nextUnitEnd(play.buf, play.head)
+    play.credit -= end - play.head
+    play.head = end
   }
+  while (play.buf.length - play.head > BACKLOG_CAP) {
+    play.head = nextUnitEnd(play.buf, play.head)
+    play.credit = 0
+  }
+
   play.at = now
-  count = Math.min(count, pending)
-  if (count > 0) {
-    const text = q.slice(play.head, play.head + count).join("")
-    play.head += count
-    if (play.head >= q.length) {
-      play.queue = []
+  if (play.head > startHead) {
+    const text = play.buf.slice(startHead, play.head)
+    if (play.head >= play.buf.length) {
+      play.buf = ""
       play.head = 0
-    } else if (play.head >= 1024 && play.head * 2 >= q.length) {
-      play.queue = q.slice(play.head)
+    } else if (play.head >= 2048 && play.head * 2 >= play.buf.length) {
+      play.buf = play.buf.slice(play.head)
       play.head = 0
     }
     appendProse(text)
@@ -485,14 +481,14 @@ const tick = () => {
   if (queued() > 0 || held.length > 0) play.frame ??= requestAnimationFrame(tick)
 }
 
-// An event that arrives while graphemes are still queued waits behind them, so the stage, the node and an
+// An event that arrives while prose is still queued waits behind it, so the stage, the node and an
 // error never overtake the prose on screen (a fast model ends narrate with a cushion still to play). Deltas flow while
 // nothing waits; behind a waiting event they wait too, in order.
 let held: Wire[] = []
 const flows = (e: Wire) => e.kind === "delta"
 export const apply = (e: Wire): void => {
   // An attach is a full snapshot of server state. Anything queued before the disconnect is stale, including
-  // streamEnd and events held behind unplayed graphemes, so the snapshot must start a new playout immediately.
+  // streamEnd and events held behind unplayed prose, so the snapshot must start a new playout immediately.
   if (e.kind === "attach") {
     held = []
     applyNow(e)
@@ -505,10 +501,10 @@ export const apply = (e: Wire): void => {
 const drain = () => {
   while (held.length && (queued() === 0 || flows(held[0]))) applyNow(held.shift()!)
 }
-/** Hidden or covered readers flush queued graphemes in one step without running the 60fps playout loop. */
+/** Hidden or covered readers flush queued prose in one step without running the 60fps playout loop. */
 export const flushHiddenProse = () => {
   if (!suspended() || (queued() === 0 && !held.length && play.frame === undefined)) return
-  if (queued() > 0) appendProse(play.head === 0 ? play.queue.join("") : play.queue.slice(play.head).join(""))
+  if (queued() > 0) appendProse(play.head === 0 ? play.buf : play.buf.slice(play.head))
   resetPlay(play.ended)
   drain()
 }
