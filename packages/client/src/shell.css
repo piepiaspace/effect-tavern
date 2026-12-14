@@ -792,7 +792,10 @@
 .tag-pop,
 .facet-pop {
   width: var(--anchor-width);
+  max-height: var(--available-height);
   padding: var(--space-2);
+  overflow-y: auto;
+  overscroll-behavior: contain;
   color: inherit;
   box-shadow: var(--shadow-pop);
   &:popover-open {

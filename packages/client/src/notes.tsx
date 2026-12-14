@@ -235,7 +235,7 @@ const NoteBody = (props: { story: StoryId; id: NodeId; note: NoteMeta; q: string
               <span>{t("notes.turnsRange", { range: formatTurnRanges(refs().map((r) => r.n)) })}</span>
               <Caret class="size-3 text-ink-3" aria-hidden="true" />
             </PopoverTrigger>
-            <PopoverContent class="popup-list max-h-60 overflow-y-auto" sideOffset={4} align="start">
+            <PopoverContent class="popup-list" sideOffset={4} align="start">
               <PopoverTitle class="sr-only">{t("notes.fromTurns", { key: props.note.key })}</PopoverTitle>
               <For each={refs()} keyed={(r) => r.id}>
                 {(r) => (

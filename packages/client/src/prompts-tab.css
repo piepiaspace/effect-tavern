@@ -376,6 +376,9 @@
 
 .prompt-pop {
   width: min(20rem, calc(100vw - 2 * var(--space-4)));
+  max-height: var(--available-height);
+  overflow-y: auto;
+  overscroll-behavior: contain;
   transition: opacity var(--dur-2) var(--ease);
   &:is([data-starting-style], [data-ending-style], [data-closed]) {
     opacity: 0;
