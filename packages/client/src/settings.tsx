@@ -1,10 +1,6 @@
 import type { PersonaId } from "@effect-tavern/runtime/src/ids.ts"
 // Install-wide settings layer (#33): providers, routing, templates, personas, packs, cards, and general.
-import {
-  NARRATIVE_PARAM_DESCRIPTION,
-  NARRATIVE_TOOL,
-  NARRATIVE_TOOL_DESCRIPTION,
-} from "@effect-tavern/provider/src/deliver.ts"
+import { DeliveryTool, DeliveryToolBadge } from "./delivery-tool.tsx"
 import { hatEntryActive, hatToolName, hatWraps, type Hat, type HatEntry } from "@effect-tavern/runtime/src/fragment.ts"
 import { NumberInput, NumberInputControl, NumberInputGroup } from "@ui-sdk/solid/number-input"
 import { Popover, PopoverContent, PopoverTitle, PopoverTrigger } from "@ui-sdk/solid/popover"
@@ -49,8 +45,6 @@ import {
   Export,
   Import,
   Jump,
-  Next,
-  Restore,
   Send,
   Plus,
   Stack,
@@ -87,7 +81,6 @@ import {
   staleModelOption,
   toggleMainHat,
   toggleStageHat,
-  toolNameOk,
   uniqueAssetName,
   validToolInput,
   withDefaultPair,
@@ -96,8 +89,6 @@ import {
   withMainHat,
   withStageHat,
   withStagePair,
-  withTool,
-  withWrap,
   type HatStage,
 } from "./connections.ts"
 import { Appearance } from "./appearance.tsx"
@@ -676,11 +667,6 @@ const Templates = (props: Pane) => {
     setDraft(next)
     void save(next).then((ok) => ok && toastNewNotes(before, after))
   }
-  /** A typed tool field staged, as a slot's text is: written on change, or by `commitPending` before a tap elsewhere. */
-  const stageDelivery = (next: Hat) => {
-    pin(next.id)
-    setDraft(next)
-  }
   /** A rename onto another template's name keeps a numbered one (`uniqueAssetName`), which may be its own: no write then. */
   const rename = (raw: string): string => {
     const h = hat()
@@ -973,7 +959,12 @@ const Templates = (props: Pane) => {
                   <For each={conflicts()}>{(c) => <div class="warn">{conflictText(c)}</div>}</For>
                   <div class="hat-deliver flex flex-col rounded-card bg-surface-2 shadow-1">
                     <div class="hat-deliver-bar flex flex-wrap items-center justify-between gap-x-3 gap-y-2 py-3">
-                      <h3 class="text-body font-semibold">{t("settings.hatDeliver")}</h3>
+                      <div class="flex items-center gap-2 min-w-0">
+                        <h3 class="text-body font-semibold">{t("settings.hatDeliver")}</h3>
+                        <Show when={h().deliver === "tool"}>
+                          <DeliveryToolBadge hat={h()} onSave={saveDelivery} />
+                        </Show>
+                      </div>
                       <Segment
                         label={t("settings.hatDeliver")}
                         value={h().deliver === "tool" ? "tool" : "text"}
@@ -987,7 +978,7 @@ const Templates = (props: Pane) => {
                       />
                     </div>
                     <Show when={h().deliver === "tool"}>
-                      <DeliveryTool hat={h()} onStage={stageDelivery} onSave={saveDelivery} />
+                      <DeliveryTool hat={h()} onSave={saveDelivery} />
                     </Show>
                   </div>
                   <div class="hat-stack flex flex-col gap-3">
@@ -1133,139 +1124,6 @@ const Templates = (props: Pane) => {
  *  text to edit, the default included; text equal to that default, or none, is stored blank (the default follows).
  *  Fields stage as typed and write on change (or by the page's `commitPending` before a tap elsewhere: touch WebKit
  *  fires no change then); a name no vendor accepts is shown with why and never staged. */
-export const DeliveryTool = (props: { hat: Hat; onStage: (next: Hat) => void; onSave: (next: Hat) => void }) => {
-  type Field = keyof NonNullable<Hat["tool"]>
-  // what is typed, held until written, so a field cleared mid-edit does not snap back to its default under the caret
-  const [typed, setTyped] = createSignal<{ id: string; field: Field; raw: string } | null>(null)
-  const fallback = (field: Field) =>
-    field === "name"
-      ? NARRATIVE_TOOL
-      : field === "description"
-        ? NARRATIVE_TOOL_DESCRIPTION
-        : NARRATIVE_PARAM_DESCRIPTION
-  const shown = (field: Field) => {
-    const cur = typed()
-    return cur && cur.id === props.hat.id && cur.field === field ? cur.raw : props.hat.tool?.[field] || fallback(field)
-  }
-  const stored = (field: Field, raw: string) => withTool(props.hat, field, raw.trim() === fallback(field) ? "" : raw)
-  const nameOk = () => toolNameOk(shown("name"))
-  createEffect(
-    nameOk,
-    reportHatInput(() => setTyped(null)),
-  )
-  const custom = () => Boolean(props.hat.tool)
-  const wraps = () => hatWraps(props.hat)
-  const textField = (field: "description" | "param") => (
-    <label class="hat-tool-row">
-      <span class="hat-field-label">
-        {field === "description" ? t("settings.hatToolDescription") : t("settings.hatToolParam")}
-      </span>
-      <textarea
-        ref={autosize(() => shown(field))}
-        class="msg-text"
-        rows="1"
-        value={shown(field)}
-        onKeyDown={leaveArea}
-        onInput={(e) => {
-          const raw = e.currentTarget.value
-          setTyped({ id: props.hat.id, field, raw })
-          props.onStage(stored(field, raw))
-        }}
-        onChange={(e) => {
-          setTyped(null)
-          props.onSave(stored(field, e.currentTarget.value))
-        }}
-      />
-    </label>
-  )
-  return (
-    <div class="flex flex-col">
-      <div class="hat-tool-choice flex items-center justify-between gap-3 py-2 min-h-[44px]">
-        <h3 class="text-body font-semibold">{t("settings.hatToolChoice")}</h3>
-        <Segment
-          small
-          label={t("settings.hatToolChoice")}
-          value={props.hat.toolChoice ?? "auto"}
-          options={[
-            { value: "auto", label: t("settings.hatToolAuto") },
-            { value: "force", label: t("settings.hatToolForce") },
-          ]}
-          onPick={(v) => props.onSave(withDeliver(props.hat, v))}
-        />
-      </div>
-      <div class="hat-wrap flex items-center justify-between gap-3 py-3">
-        <div class="flex flex-col gap-0.5 min-w-0">
-          <div class="flex items-center gap-2">
-            <h3 class="text-body font-semibold">{t("settings.hatWrap")}</h3>
-            <Show when={wraps()}>
-              <WrapMark />
-            </Show>
-          </div>
-          <p class="m-0 text-ink-3 text-caption leading-tight">{t("settings.hatWrapExplain")}</p>
-        </div>
-        <Switch on={wraps()} label={t("settings.hatWrap")} onFlip={() => props.onSave(withWrap(props.hat, !wraps()))} />
-      </div>
-      <details class="hat-tool-def">
-        <summary class="hat-tool-summary flex items-center gap-2 min-h-10 py-2 cursor-pointer">
-          <Next class="hat-tool-chev flex-none size-3.5 text-ink-3" aria-hidden="true" />
-          <span class="text-footnote font-semibold text-ink-2">{t("settings.hatToolDef")}</span>
-          <code class="tag mono hat-tool-pill">{hatToolName(props.hat) ?? NARRATIVE_TOOL}</code>
-        </summary>
-        <div class="hat-tool-body">
-          <div class={{ "msg-capsule": true, "hat-tool-card": true, conflict: !nameOk() }}>
-            <label class="hat-tool-row">
-              <span class="hat-field-label">{t("settings.toolName")}</span>
-              <input
-                type="text"
-                class="hat-tool-name"
-                autocapitalize="none"
-                autocorrect="off"
-                spellcheck="false"
-                enterkeyhint="done"
-                aria-invalid={nameOk() ? undefined : "true"}
-                value={shown("name")}
-                onKeyDown={leaveInput}
-                onInput={(e) => {
-                  const raw = e.currentTarget.value
-                  setTyped({ id: props.hat.id, field: "name", raw })
-                  if (toolNameOk(raw)) props.onStage(stored("name", raw))
-                }}
-                onChange={(e) => {
-                  const raw = e.currentTarget.value
-                  if (!toolNameOk(raw)) return
-                  setTyped(null)
-                  props.onSave(stored("name", raw))
-                }}
-              />
-            </label>
-            <Show when={custom()}>
-              <button
-                type="button"
-                class="icon sm hat-tool-reset col-start-3 row-start-1 self-center me-2"
-                aria-label={t("packs.restoreDefault")}
-                onClick={() => {
-                  setTyped(null)
-                  const { tool: _, ...rest } = props.hat
-                  props.onSave(rest)
-                }}
-              >
-                <Restore />
-              </button>
-            </Show>
-            <Show when={!nameOk()}>
-              <span class="hat-tool-bad col-span-full px-3 text-warn text-caption" role="alert">
-                {t("settings.hatToolNameBad")}
-              </span>
-            </Show>
-            {textField("description")}
-            {textField("param")}
-          </div>
-        </div>
-      </details>
-    </div>
-  )
-}
-
 /** Shared message / reasoning / tool-handshake fields for both inline SlotCapsule and Modal editor. */
 const MessageFields = (props: {
   mode: "inline" | "modal"

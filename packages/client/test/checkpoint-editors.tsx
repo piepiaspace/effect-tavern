@@ -386,8 +386,6 @@ const run = async () => {
   await fetchHats()
   openSettings("templates", "tools")
   await quiet()
-  el<HTMLDetailsElement>(".hat-tool-def").open = true
-  change(el<HTMLInputElement>(".hat-tool-name"), "invalid tool")
   change(el<HTMLTextAreaElement>("textarea.hat-tool-input"), "{")
   await click(t("checkpoint.title"))
   check(
@@ -399,9 +397,9 @@ const run = async () => {
   await click(t("checkpoint.confirmRevert"))
   check(
     requestsTo("checkpoints/hat/tools", "POST")[0]?.status === 200 &&
-      el<HTMLInputElement>(".hat-tool-name").value === "story_tool" &&
+      el(".hat-tool-badge code").textContent === "story_tool" &&
       el<HTMLTextAreaElement>("textarea.hat-tool-input").value === "{}",
-    "Revert restores the tool name and JSON even when only the local fields had changed",
+    "Revert restores the tool JSON even when only the local fields had changed",
   )
 
   await newCard("Baseline")

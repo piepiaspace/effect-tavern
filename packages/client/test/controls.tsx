@@ -14,7 +14,7 @@ import { Composer } from "../src/composer.tsx"
 import { CardPage } from "../src/card.tsx"
 import { CheckpointControl } from "../src/checkpoint-control.tsx"
 import { ModelDialog } from "../src/models.tsx"
-import { DeliveryTool } from "../src/settings.tsx"
+import { DeliveryTool, DeliveryToolBadge } from "../src/delivery-tool.tsx"
 import { Appearance } from "../src/appearance.tsx"
 import { InstallKeys, Sidebar } from "../src/side.tsx"
 import type { Host, UpdateState } from "../src/host.ts"
@@ -240,7 +240,6 @@ const [wave, setWave] = createSignal<Hat>({
   toolChoice: "auto",
 })
 let waveSaved: Hat | undefined
-let waveStaged: Hat | undefined
 
 const fillView = (id: string, html: string): CompiledView => ({
   id,
@@ -336,11 +335,8 @@ render(
         onPick={(v) => (setSectionPicked(v), (section = v))}
       />
       <SearchField value={searchProbe()} onInput={setSearchProbe} placeholder="搜索…" label="共享搜索" />
-      <DeliveryTool
-        hat={wave()}
-        onStage={(h) => (setWave(h), (waveStaged = h))}
-        onSave={(h) => (setWave(h), (waveSaved = h))}
-      />
+      <DeliveryToolBadge hat={wave()} onSave={(h) => (setWave(h), (waveSaved = h))} />
+      <DeliveryTool hat={wave()} onSave={(h) => (setWave(h), (waveSaved = h))} />
       <Menu
         label="叙事模板"
         value={template()}
@@ -591,41 +587,51 @@ const run = async () => {
     dtRes.ok && waveSaved?.toolChoice === "force" && waveSaved.wrap === true,
     `delivery tool: ${dtRes.error?.message}`,
   )
-  const toolDef = document.querySelector<HTMLDetailsElement>("details")!
-  check(!toolDef.open, "the delivery tool starts folded")
-  toolDef.querySelector<HTMLElement>("summary")!.click()
+  const badge = document.querySelector<HTMLButtonElement>(".hat-tool-badge")!
+  check(badge.querySelector("code")?.textContent === "narrative", "the delivery tool badge shows its current name")
+  badge.click()
   await quiet()
-  check(toolDef.open, "the delivery tool's summary opens it")
-  const nameBox = toolDef.querySelector<HTMLInputElement>("input[type=text]")!
-  const descBox = toolDef.querySelector<HTMLTextAreaElement>("textarea")!
+  const toolModal = document.querySelector<HTMLElement>(".modal[data-open]")!
+  const nameBox = toolModal.querySelector<HTMLInputElement>("#hat-tool-name")!
+  const descBox = toolModal.querySelector<HTMLTextAreaElement>("#hat-tool-description")!
   check(
     nameBox.value === "narrative" &&
       descBox.value === "Deliver the complete scene narration." &&
-      !toolDef.querySelector(`button[aria-label="${t("packs.restoreDefault")}"]`),
+      ![...toolModal.querySelectorAll("button")].some((b) => b.textContent === t("packs.restoreDefault")),
     `the default tool reads as editable text: ${nameBox.value} / ${descBox.value}`,
   )
   nameBox.value = "1 bad"
   nameBox.dispatchEvent(new Event("input", { bubbles: true }))
   await quiet()
+  const saveBtn = [...toolModal.querySelectorAll<HTMLButtonElement>("button")].find(
+    (b) => b.textContent === t("common.save"),
+  )!
   check(
-    nameBox.getAttribute("aria-invalid") === "true" && !!toolDef.querySelector('[role="alert"]') && !waveStaged?.tool,
-    "a bad tool name is refused as typed",
+    nameBox.getAttribute("aria-invalid") === "true" && !!toolModal.querySelector('[role="alert"]') && saveBtn.disabled,
+    "a bad tool name is refused and disables save",
   )
   nameBox.value = "actual_content"
   nameBox.dispatchEvent(new Event("input", { bubbles: true }))
-  nameBox.dispatchEvent(new Event("change", { bubbles: true }))
+  await quiet()
+  saveBtn.click()
   await quiet()
   check(
-    !toolDef.querySelector('[role="alert"]') &&
-      waveSaved?.tool?.name === "actual_content" &&
+    waveSaved?.tool?.name === "actual_content" &&
       waveSaved.wrap === true &&
-      nameBox.value === "actual_content",
+      badge.querySelector("code")?.textContent === "actual_content",
     `a good tool name is written with the wrap kept: ${JSON.stringify(waveSaved)}`,
   )
-  toolDef.querySelector<HTMLButtonElement>(`button[aria-label="${t("packs.restoreDefault")}"]`)!.click()
+  badge.click()
+  await quiet()
+  const reopened = document.querySelector<HTMLElement>(".modal[data-open]")!
+  ;[...reopened.querySelectorAll<HTMLButtonElement>("button")]
+    .find((b) => b.textContent === t("packs.restoreDefault"))!
+    .click()
+  await quiet()
+  ;[...reopened.querySelectorAll<HTMLButtonElement>("button")].find((b) => b.textContent === t("common.save"))!.click()
   await quiet()
   check(
-    !waveSaved?.tool && waveSaved?.wrap === true && nameBox.value === "narrative",
+    !waveSaved?.tool && waveSaved?.wrap === true && badge.querySelector("code")?.textContent === "narrative",
     `restoring the default drops the tool's own wording: ${JSON.stringify(waveSaved)}`,
   )
 
