@@ -157,9 +157,10 @@ export const Segment = <T extends string>(props: {
   onPick: (v: T) => void
   label: string
   small?: boolean
+  full?: boolean
 }) => (
   <SegmentedControl
-    class={{ "seg-pill": true, sm: !!props.small }}
+    class={{ "seg-pill": true, sm: !!props.small, full: !!props.full }}
     aria-label={props.label}
     value={props.value}
     onValueChange={(v) => v !== null && props.onPick(v)}

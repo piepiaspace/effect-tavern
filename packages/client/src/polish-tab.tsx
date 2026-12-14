@@ -615,6 +615,7 @@ export const PolishTab = (props: {
                   <div class="mfield">
                     <span>{t("polish.ruleType")}</span>
                     <Segment
+                      full
                       label={t("polish.ruleType")}
                       value={cur().kind}
                       options={kindOptions()}
@@ -665,6 +666,7 @@ export const PolishTab = (props: {
                         <div class="mfield">
                           <span>{t("polish.tagLabel")}</span>
                           <Segment<PolishTag>
+                            full
                             label={t("polish.tagLabel")}
                             value={lexCur().tag}
                             options={POLISH_TAGS.map((value) => ({
@@ -758,6 +760,7 @@ export const PolishTab = (props: {
                         <div class="mfield">
                           <span>{t("polish.judgeScope")}</span>
                           <Segment
+                            full
                             label={t("polish.judgeScope")}
                             value={jCur().scope}
                             options={scopeOptions()}

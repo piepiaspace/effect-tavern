@@ -272,6 +272,7 @@ export const InputsTab = (props: {
                   <div class="mfield">
                     <span>{t("polish.ruleType")}</span>
                     <Segment
+                      full
                       label={t("polish.ruleType")}
                       value={e().snippet ? "snippets" : "format"}
                       options={kindOptions()}
@@ -296,6 +297,7 @@ export const InputsTab = (props: {
                   <div class="mfield">
                     <span>{t("writing.channelLabel")}</span>
                     <Segment
+                      full
                       label={t("writing.channelLabel")}
                       value={e().draft.note ? "note" : "story"}
                       options={channelOptions()}
@@ -306,6 +308,7 @@ export const InputsTab = (props: {
                 <div class="mfield">
                   <span>{t("writing.caret")}</span>
                   <Segment
+                    full
                     label={t("writing.caretLabel")}
                     value={e().draft.between ? "middle" : "end"}
                     options={caretOptions()}

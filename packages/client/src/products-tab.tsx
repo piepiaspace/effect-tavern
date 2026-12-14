@@ -290,6 +290,7 @@ export const ProductsTab = (props: {
                   <div class="mfield">
                     <span>{t("packs.kind")}</span>
                     <Segment
+                      full
                       label={t("packs.kind")}
                       value={d().kind}
                       options={kindOptions()}
@@ -313,6 +314,7 @@ export const ProductsTab = (props: {
                   <div class="mfield">
                     <span>{t("packs.trigger")}</span>
                     <Segment
+                      full
                       label={t("packs.trigger")}
                       value={d().trigger}
                       options={triggerOptions()}

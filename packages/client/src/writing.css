@@ -157,12 +157,6 @@
     font-size: var(--text-footnote);
     color: var(--ink-3);
   }
-  > .seg-pill {
-    width: 100%;
-    .seg-pill-item {
-      flex: 1;
-    }
-  }
 }
 .mpair {
   display: grid;

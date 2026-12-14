@@ -781,6 +781,7 @@ export const PromptsTab = (props: PromptsTabProps) => {
                               </div>
                               <Segment
                                 small
+                                full
                                 label={t("invoke.residency")}
                                 value={item().residency}
                                 options={residencyOptions().map((r) => ({ value: r, label: residencyLabel(r) }))}
@@ -837,6 +838,7 @@ export const PromptsTab = (props: PromptsTabProps) => {
                               </div>
                               <Segment
                                 small
+                                full
                                 label={t("prompts.positionLabel")}
                                 value={item().position}
                                 options={(["head", "tail"] as const).map((p) => ({

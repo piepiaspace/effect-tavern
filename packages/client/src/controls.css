@@ -360,10 +360,18 @@
   isolation: isolate;
   display: inline-flex;
   align-items: center;
+  width: fit-content;
+  max-width: 100%;
   gap: var(--space-half);
   padding: var(--space-half);
   border-radius: var(--radius-pill);
   background: var(--alpha-1);
+  &.full {
+    width: 100%;
+    .seg-pill-item {
+      flex: 1;
+    }
+  }
   &.sm .seg-pill-item {
     height: 22px;
     padding: 0 var(--space-2);
@@ -391,12 +399,16 @@
 }
 .seg-pill-item,
 .sw-rail-item {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
   height: 28px;
   padding: 0 var(--space-3);
   border-radius: var(--radius-pill);
   color: var(--ink-2);
   font-size: var(--text-footnote);
   font-weight: 550;
+  text-align: center;
   white-space: nowrap;
   transition: color var(--dur-1) var(--ease);
   &:active:not(:disabled),
