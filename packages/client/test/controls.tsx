@@ -1854,9 +1854,13 @@ const run = async () => {
   checkAllNamed()
   const toastEl = document.querySelector<HTMLElement>('.app-toast[data-type="error"]')
   const toastAction = toastEl?.querySelector<HTMLButtonElement>(".app-toast-action")
+  const toastRect = toastEl?.getBoundingClientRect()
   check(
-    Boolean(toastEl?.querySelector(".app-toast-icon")) && Boolean(toastAction),
-    "AppToasts renders concentric icon tile and action button",
+    Boolean(toastAction) &&
+      Boolean(toastRect) &&
+      toastRect!.left >= 0 &&
+      Math.abs((toastRect!.left + toastRect!.right) / 2 - window.innerWidth / 2) < 8,
+    "AppToasts renders centered at top with action button",
   )
   toastAction?.click()
   await quiet()

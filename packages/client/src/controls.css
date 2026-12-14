@@ -841,6 +841,7 @@ a[download].icon {
   position: fixed;
   inset-inline: var(--space-4);
   top: calc(var(--space-3) + var(--safe-top));
+  translate: none;
   z-index: 60;
   gap: var(--space-2);
   pointer-events: none;
@@ -877,7 +878,7 @@ a[download].icon {
   gap: var(--space-2);
   min-height: 40px;
   max-width: min(440px, 100%);
-  padding: var(--space-1) var(--space-2);
+  padding: var(--space-1) var(--space-2) var(--space-1) var(--space-3);
   border-radius: var(--radius-dialog);
   background: color-mix(in oklab, var(--surface-3) 94%, transparent);
   backdrop-filter: blur(18px) saturate(160%);
@@ -909,20 +910,13 @@ a[download].icon {
     animation: toast-sheen 720ms var(--ease) both;
   }
   &[data-type="error"] {
+    color: var(--danger);
     box-shadow:
       var(--shadow-pop),
       inset 0 0 0 var(--hairline) color-mix(in oklab, var(--danger) 30%, transparent);
-    .app-toast-icon {
-      background: var(--danger-soft);
-      color: var(--danger);
-    }
     .app-toast-action {
       color: var(--danger);
     }
-  }
-  &[data-type="success"] .app-toast-icon {
-    background: var(--ok-wash);
-    color: var(--ok);
   }
   &[data-swiping] {
     transition: none;
@@ -966,24 +960,9 @@ a[download].icon {
     }
   }
 }
-.app-toast-icon {
-  flex: none;
-  width: 24px;
-  height: 24px;
-  display: grid;
-  place-items: center;
-  border-radius: var(--radius);
-  background: var(--alpha-1);
-  color: var(--ink-2);
-  svg {
-    width: 14px;
-    height: 14px;
-  }
-}
 .app-toast-desc {
   flex: 1;
   min-width: 0;
-  padding-inline: var(--space-half);
 }
 .app-toast-action {
   flex: none;
