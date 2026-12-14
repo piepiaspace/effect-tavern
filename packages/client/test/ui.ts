@@ -733,7 +733,7 @@ const ANIMATION_PLAYBACK_RATE = 50
 async function navigateWithCdp(
   stderr: ReadableStream<Uint8Array>,
   targetUrl: string,
-  options: { size?: { width: number; height: number }; mobile: boolean; playbackRate: number },
+  options: { size?: { width: number; height: number }; mobile: boolean; playbackRate: number; downloadPath: string },
 ): Promise<WebSocket> {
   const reader = stderr.getReader()
   const dec = new TextDecoder()
@@ -795,6 +795,11 @@ async function navigateWithCdp(
     await cdp("Animation.enable", {}, attached.sessionId)
     await cdp("Animation.setPlaybackRate", { playbackRate: options.playbackRate }, attached.sessionId)
   }
+  // Keep browser downloads inside the temporary profile directory instead of the user's ~/Downloads.
+  await cdp("Browser.setDownloadBehavior", {
+    behavior: "allow",
+    downloadPath: options.downloadPath,
+  })
   await cdp("Page.navigate", { url: targetUrl }, attached.sessionId)
   return ws
 }
@@ -901,6 +906,7 @@ async function runFixture(
         size: winSize,
         mobile: flags.includes(COARSE),
         playbackRate: ANIMATION_PLAYBACK_RATE,
+        downloadPath: join(profileDir, "downloads"),
       })
     }
     const { failures, snapshot } = await result.promise
