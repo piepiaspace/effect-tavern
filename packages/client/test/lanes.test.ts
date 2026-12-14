@@ -64,13 +64,13 @@ test("the sample tree: under 2, 3 and 5 have subtrees (branches)", () => {
     assert.deepEqual(at(l, 5), [0, 3, 2])
     assert.deepEqual(at(l, 6), [0, 4, 2])
     assert.deepEqual(l.at.get(NodeId.make(8))!.ids, [8, 9])
-    assert.deepEqual(at(l, 8), [0, 3, 3])
+    assert.deepEqual(at(l, 8), [0, 3, 1])
     assert.deepEqual(at(l, 7), [1, 0, 0])
     assert.deepEqual(at(l, 12), [1, 1, 0])
     assert.deepEqual(
       l.threads.map((t) => [t.root, t.rows, t.lanes]),
       [
-        [0, 5, 4],
+        [0, 5, 3],
         [7, 2, 1],
       ],
     )
@@ -80,10 +80,35 @@ test("the sample tree: under 2, 3 and 5 have subtrees (branches)", () => {
   l = lay(tree, 6, 6)
   assert.deepEqual(at(l, DRAFT), [0, 5, 2])
   l = lay(tree, 6, 2)
-  assert.deepEqual(at(l, DRAFT), [0, 3, 1])
+  assert.deepEqual(at(l, DRAFT), [0, 3, 3])
   l = lay(tree, 6, null)
   assert.deepEqual([at(l, DRAFT), l.threads.at(-1)!.root], [[2, 0, 0], null])
   l = lay([], null, null)
   assert.deepEqual([at(l, DRAFT), l.threads.length], [[0, 0, 0], 1])
   assert.deepEqual(lay([], null), { threads: [], cells: [], at: new Map() })
+})
+
+test("continuing trunk stays in lane 0 even after earlier dead-end swipes", () => {
+  // #1 -> #2 (swipe cluster with #3, dead-end) vs #4 -> #5 (active continuation)
+  const tree = [
+    n(1, null, "open"),
+    n(2, 1, "look"),
+    n(3, 1, "look"),
+    n(4, 1, "look"),
+    n(5, 4, "enter"),
+    n(6, 5, "speak"),
+    n(7, 5, "speak"),
+    n(8, 5, "speak"),
+    n(9, 8, "leave"),
+  ]
+  const res = lay(tree, 9)
+  // Continuing trunk (#1 -> #4 -> #5 -> #8 -> #9) stays anchored in lane 0; dead-end swipe clusters pack into lane 1.
+  assert.deepEqual(at(res, 1), [0, 0, 0])
+  assert.deepEqual(at(res, 4), [0, 1, 0])
+  assert.deepEqual(at(res, 5), [0, 2, 0])
+  assert.deepEqual(at(res, 8), [0, 3, 0])
+  assert.deepEqual(at(res, 9), [0, 4, 0])
+  assert.deepEqual(at(res, 2), [0, 1, 1])
+  assert.deepEqual(at(res, 6), [0, 3, 1])
+  assert.equal(res.threads[0].lanes, 2)
 })

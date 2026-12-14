@@ -11,10 +11,53 @@ import "../src/app.css"
 
 runBrowserFixture(
   ({ check }) => {
-    registry.set(log, L.of({ nodes: [timelineNode(1, null, "正文")], head: NodeId.make(1) }))
+    registry.set(
+      log,
+      L.of({
+        nodes: [
+          timelineNode(1, null, "开场正文", "推门入内"),
+          timelineNode(2, 1, "旧分支正文", "我仔细观察了一下"),
+          timelineNode(3, 1, "延续正文", "我仔细观察了一下"),
+          timelineNode(4, 3, "继续深入", "进门一看，果真是不一样"),
+        ],
+        head: NodeId.make(4),
+      }),
+    )
     flush() // a write shows after Solid's flush, and the Timeline's body reads the log under an owner, where get does not flush
     render(() => <Timeline />, document.getElementById("root")!)
     flush()
+
+    // Sticky turn rail & floating nav dock exist and step cleanly along the path.
+    const rail = document.querySelector<HTMLElement>(".tl-rail")
+    check(Boolean(rail) && getComputedStyle(rail!).position === "sticky", "turn rail is sticky on the left")
+    const prevBtn = document.querySelector<HTMLButtonElement>(`button[aria-label="${t("timeline.prevTurn")}"]`)
+    const headBtn = document.querySelector<HTMLButtonElement>(`button[aria-label="${t("timeline.jumpHead")}"]`)
+    const zoomBtn = document.querySelector<HTMLButtonElement>(`button[aria-label="${t("timeline.overview")}"]`)
+    check(Boolean(prevBtn) && Boolean(headBtn) && Boolean(zoomBtn), "floating nav dock renders prev/HEAD/overview")
+    prevBtn!.click()
+    flush()
+    const activeTickAfterPrev = document.querySelector<HTMLButtonElement>(".tl-tick[data-active]")
+    check(activeTickAfterPrev?.textContent?.trim() === "T2", "prevTurn steps from T3 (#4) to T2 (#3)")
+    const tick1 = document.querySelector<HTMLButtonElement>(`button[aria-label="${t("timeline.jumpTurn", { n: 1 })}"]`)
+    tick1!.click()
+    flush()
+    check(
+      document.querySelector<HTMLButtonElement>(".tl-tick[data-active]")?.textContent?.trim() === "T1",
+      "clicking T1 in the sticky rail selects turn 1",
+    )
+    headBtn!.click()
+    flush()
+    check(
+      document.querySelector<HTMLButtonElement>(".tl-tick[data-active]")?.textContent?.trim() === "T3",
+      "clicking HEAD returns selection to HEAD (#4)",
+    )
+    zoomBtn!.click()
+    flush()
+    check(
+      Boolean(document.querySelector<HTMLButtonElement>(`button[aria-label="${t("timeline.actualSize")}"]`)),
+      "overview toggle switches zoom state",
+    )
+
     const nodeTab = [...document.querySelectorAll<HTMLButtonElement>('[role="radio"]')].find((tab) =>
       tab.textContent?.includes(t("common.node")),
     )

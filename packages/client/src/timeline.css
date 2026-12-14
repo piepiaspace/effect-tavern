@@ -1,10 +1,19 @@
-/* Timeline page (.timeline on .inspect base): log-tree SVG rail graph + responsive graph pane overrides. */
+/* Timeline page (.timeline on .inspect base): log-tree SVG rail graph, sticky turn ruler, and floating nav dock. */
 .timeline {
   .pane.graph {
+    position: relative;
+    display: flex;
+    flex-direction: column;
     padding: 0;
+    overflow: hidden;
+    scrollbar-gutter: auto;
+    mask-image: none;
+  }
+  .tl-scroll {
+    flex: 1;
+    min-height: 0;
     overflow: auto;
     overscroll-behavior: contain;
-    mask-image: none;
     @media (width < 64rem) {
       padding: 0 var(--safe-right) var(--safe-bottom) var(--safe-left);
     }
@@ -31,6 +40,133 @@
         stroke-dasharray: 3 3;
       }
     }
+  }
+  .tl-canvas {
+    position: absolute;
+    left: 0;
+    top: 0;
+    transform-origin: 0 0;
+  }
+  .tl-rail {
+    position: sticky;
+    left: 0;
+    z-index: 3;
+    pointer-events: none;
+    background: linear-gradient(to right, var(--surface-1) 76%, color-mix(in srgb, var(--surface-1) 0%, transparent));
+  }
+  .tl-tick {
+    position: absolute;
+    left: 6px;
+    width: 42px;
+    height: 24px;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 3px;
+    border-radius: var(--radius-pill);
+    font-family: var(--font-mono);
+    font-size: var(--text-caption);
+    color: var(--ink-3);
+    pointer-events: auto;
+    transition:
+      background-color var(--dur-1) var(--ease),
+      color var(--dur-1) var(--ease);
+    &[data-lit] {
+      color: var(--ink-2);
+      font-weight: 600;
+    }
+    &[data-active] {
+      color: var(--ink);
+      background: var(--alpha-2);
+      font-weight: 600;
+    }
+    &[data-head]::before {
+      content: "";
+      flex: none;
+      width: 4px;
+      height: 4px;
+      border-radius: var(--radius-pill);
+      background: currentColor;
+    }
+    &:hover {
+      background: var(--alpha-1);
+      color: var(--ink);
+    }
+    &:active {
+      background: var(--alpha-2);
+      color: var(--ink);
+    }
+  }
+  .tl-dock {
+    position: absolute;
+    left: 50%;
+    bottom: max(14px, var(--safe-bottom));
+    transform: translateX(-50%);
+    z-index: 4;
+    display: inline-flex;
+    align-items: center;
+    gap: 2px;
+    padding: 4px;
+    border-radius: var(--radius-pill);
+    background: color-mix(in oklab, var(--surface-3) 88%, transparent);
+    backdrop-filter: blur(18px) saturate(160%);
+    -webkit-backdrop-filter: blur(18px) saturate(160%);
+    box-shadow: var(--shadow-pop);
+  }
+  .tl-dock-btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 5px;
+    height: 30px;
+    min-width: 30px;
+    padding: 0 7px;
+    border-radius: var(--radius-pill);
+    color: var(--ink-2);
+    font-size: var(--text-caption);
+    transition:
+      background-color var(--dur-1) var(--ease),
+      color var(--dur-1) var(--ease),
+      opacity var(--dur-1) var(--ease);
+    svg {
+      width: 15px;
+      height: 15px;
+      flex: none;
+    }
+    &:hover:enabled {
+      background: var(--alpha-1);
+      color: var(--ink);
+    }
+    &:active:enabled {
+      background: var(--alpha-2);
+      color: var(--ink);
+    }
+    &:disabled {
+      opacity: 0.32;
+    }
+    &[aria-pressed="true"] {
+      background: var(--alpha-2);
+      color: var(--ink);
+    }
+    &.head {
+      padding: 0 10px;
+      font-weight: 600;
+      &[data-away] {
+        background: var(--ink);
+        color: var(--surface-1);
+        &:hover:enabled {
+          background: var(--ink);
+          color: var(--surface-1);
+          opacity: 0.9;
+        }
+      }
+    }
+  }
+  .tl-head-dot {
+    width: 6px;
+    height: 6px;
+    border-radius: var(--radius-pill);
+    background: currentColor;
   }
   .dot {
     fill: var(--surface-1);

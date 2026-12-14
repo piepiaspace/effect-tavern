@@ -1,10 +1,9 @@
-// The log tree as threads of rows and lanes: a root is a thread, drawn
-// on its own; row = depth within the thread; the first unit under a parent continues its lane, every other unit
-// takes the first lane right of it that is free from that row on. A unit is one child with a subtree, or the childless
-// children that share a line (the versions of a turn no one read on from: a version cluster). Static: a function of
-// ids, parents and lines only, never of head, so the picture holds still while head and the reading line move over it
-// (they are highlights, drawn by the view). The draft (the node being written) is placed under its parent as DRAFT.
-// Pure: no Solid, no DOM. (Not timeline.ts: a .ts beside a .tsx of one name confuses the type-aware lint.)
+// The log tree as threads of rows and lanes: a root is a thread, drawn on its own; row = depth within the thread.
+// Under each parent, units are ordered deepest-subtree first (ties by earliest id), so continuing story trunks stay
+// anchored left beside the turn ruler while dead-end swipe clusters and shorter side branches step right into the
+// first free lane (reusing lanes whose earlier rows/branches have ended). Static: a function of ids, parents and
+// lines only, never of head, so the picture holds still while head and the reading line move over it. The draft
+// (the node being written) is placed under its parent as DRAFT. Pure: no Solid, no DOM.
 import * as L from "@effect-tavern/runtime/src/log.ts"
 
 export const DRAFT = -1
@@ -39,6 +38,19 @@ export const layout = <T extends L.Noded>(log: L.Log<T>, line: (n: T) => string,
   for (const list of childrenByParent.values()) {
     if (list.length > 1) list.sort((a, b) => a.id - b.id)
   }
+  const heightCache = new Map<L.Id, number>()
+  const heightOf = (id: L.Id): number => {
+    const hit = heightCache.get(id)
+    if (hit !== undefined) return hit
+    const kids = childrenByParent.get(id)
+    let h = 0
+    if (kids) {
+      for (const k of kids) h = Math.max(h, 1 + heightOf(k.id))
+    }
+    heightCache.set(id, h)
+    return h
+  }
+  const unitHeight = (ids: L.Id[]) => (ids.length === 1 ? heightOf(ids[0]) : 0)
   const units = (parent: L.Id): L.Id[][] => {
     const kids = childrenByParent.get(parent)
     if (!kids) return []
@@ -56,6 +68,9 @@ export const layout = <T extends L.Noded>(log: L.Log<T>, line: (n: T) => string,
         }
         u.push(k.id)
       }
+    }
+    if (out.length > 1) {
+      out.sort((a, b) => unitHeight(b) - unitHeight(a) || a[0] - b[0])
     }
     return out
   }
@@ -79,19 +94,33 @@ export const layout = <T extends L.Noded>(log: L.Log<T>, line: (n: T) => string,
   }
   for (const r of childrenByParent.get(null) ?? []) {
     const t = open(r.id)
-    const end: number[] = [] // per lane, the last row it holds
-    // ponytail: a lane frees from the row after its branch ends and is never reused above a later branch, so wide
-    // trees waste lanes to the right. Interval packing if it ever shows.
-    const free = (row: number, from: number) => {
-      let l = from
-      while ((end[l] ?? -1) >= row) l++
-      return l
+    const used: Set<number>[] = [] // per lane, occupied row indices
+    const free = (fromRow: number, toRow: number, fromLane: number) => {
+      let l = fromLane
+      while (true) {
+        const set = used[l]
+        if (!set) return l
+        let clash = false
+        for (let row = fromRow; row <= toRow; row++) {
+          if (set.has(row)) {
+            clash = true
+            break
+          }
+        }
+        if (!clash) return l
+        l++
+      }
     }
     const visit = (ids: L.Id[], parent: L.Id | null, row: number, lane: number) => {
       place(t, ids, parent, row, lane)
-      end[lane] = Math.max(end[lane] ?? -1, row)
-      if (ids.length === 1)
-        units(ids[0]).forEach((u, i) => visit(u, ids[0], row + 1, i === 0 ? lane : free(row + 1, lane + 1)))
+      let set = used[lane]
+      if (!set) used[lane] = set = new Set()
+      set.add(row)
+      if (ids.length === 1) {
+        units(ids[0]).forEach((u, i) =>
+          visit(u, ids[0], row + 1, i === 0 ? lane : free(row + 1, row + 1 + unitHeight(u), lane + 1)),
+        )
+      }
     }
     visit([r.id], null, 0, 0)
   }
