@@ -278,7 +278,6 @@ const en: Dict = {
   models: {
     addModel: "Add model",
     compat: "Protocol compatibility",
-    compatNote: "Matched to the protocol by default; change only when troubleshooting.",
     contextWindow: "Context window",
     contextWindowHint: "Defaults to 1M.",
     defaultFormat: "Default ({format})",

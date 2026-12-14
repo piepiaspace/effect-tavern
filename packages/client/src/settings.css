@@ -625,19 +625,26 @@
 }
 
 .model-compat {
-  padding-top: var(--space-3);
+  margin-top: var(--space-1);
   > summary {
-    display: flex;
+    display: inline-flex;
     align-items: center;
-    gap: var(--space-2);
-    min-height: var(--control);
-    font-size: var(--text-footnote);
-    font-weight: 600;
-    color: var(--ink-2);
+    gap: var(--space-1);
+    padding: var(--space-1) 0;
+    border-radius: var(--radius-sm);
+    font-size: var(--text-caption);
+    font-weight: 500;
+    color: var(--ink-3);
     cursor: default;
     list-style: "";
+    outline: none;
+    transition: color var(--dur-1) var(--ease);
     &::-webkit-details-marker {
       display: none;
+    }
+    &:focus-visible {
+      outline: 2px solid var(--primary);
+      outline-offset: 2px;
     }
   }
   .compat-chevron {
@@ -645,6 +652,19 @@
   }
   &[open] .compat-chevron {
     rotate: 90deg;
+  }
+  &::details-content {
+    interpolate-size: allow-keywords;
+    overflow: clip;
+    contain: layout;
+    @media (prefers-reduced-motion: no-preference) {
+      transition:
+        block-size var(--dur-2) var(--ease),
+        content-visibility var(--dur-2) allow-discrete;
+    }
+  }
+  &:not([open])::details-content {
+    block-size: 0;
   }
 }
 

@@ -277,7 +277,6 @@ const zh = {
   models: {
     addModel: "添加模型",
     compat: "协议兼容",
-    compatNote: "默认已按协议适配，非排障无需修改",
     contextWindow: "上下文上限",
     contextWindowHint: "留空默认 1M",
     defaultFormat: "默认 ({format})",

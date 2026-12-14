@@ -84,7 +84,7 @@ export const ModelDialog = (props: { id: string; opener: Opener<ModelEntry> }) =
       <Show when={entry() && p() ? { m: entry()!, x: p()! } : undefined}>
         {(c) => (
           <>
-            <div class="modal-body scroller">
+            <div class="modal-body scroller gap-3 py-2">
               <div class="field-group">
                 <span class="label">{t("models.endpointFormat")}</span>
                 <Menu
@@ -120,15 +120,14 @@ export const ModelDialog = (props: { id: string; opener: Opener<ModelEntry> }) =
 
               <details class="model-compat">
                 <summary>
+                  <Next class="compat-chevron size-3 text-ink-3" aria-hidden="true" />
                   <span>{t("models.compat")}</span>
                   <Show when={hasCompatOverrides(c().x, c().m)}>
                     <span class="compat-dot size-1.5 rounded-pill bg-warn" aria-hidden="true" />
                   </Show>
-                  <Next class="compat-chevron ml-auto size-3.5 text-ink-3" aria-hidden="true" />
                 </summary>
-                <div class="flex flex-col gap-2 pt-2">
-                  <p class="m-0 mb-1 text-caption text-ink-3 leading-[1.5]">{t("models.compatNote")}</p>
-                  <div class="flex items-center justify-between gap-3 min-h-[var(--control-lg)]">
+                <div class="flex flex-col gap-1.5 pt-2 text-footnote text-ink-2">
+                  <div class="flex items-center justify-between gap-3 min-h-[var(--control)]">
                     <span>{t("models.prefill")}</span>
                     <Switch
                       on={capOf(c().x, c().m, "prefill")}
@@ -136,7 +135,7 @@ export const ModelDialog = (props: { id: string; opener: Opener<ModelEntry> }) =
                       onFlip={() => setCap("prefill", !capOf(c().x, c().m, "prefill"))}
                     />
                   </div>
-                  <div class="flex items-center justify-between gap-3 min-h-[var(--control-lg)]">
+                  <div class="flex items-center justify-between gap-3 min-h-[var(--control)]">
                     <span>{t("models.thinkingHistory")}</span>
                     <Switch
                       on={capOf(c().x, c().m, "reasoningBack")}
@@ -144,7 +143,7 @@ export const ModelDialog = (props: { id: string; opener: Opener<ModelEntry> }) =
                       onFlip={() => setCap("reasoningBack", !capOf(c().x, c().m, "reasoningBack"))}
                     />
                   </div>
-                  <div class="inline-row flex items-center justify-between gap-3 min-h-[var(--control-lg)]">
+                  <div class="inline-row flex items-center justify-between gap-3 min-h-[var(--control)]">
                     <span>{t("models.structured")}</span>
                     <Menu
                       small
