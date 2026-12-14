@@ -570,7 +570,7 @@
   }
 }
 .popup-list {
-  min-width: var(--anchor-width);
+  min-width: var(--anchor-width, 0px);
   max-width: min(30rem, calc(100vw - 2 * var(--space-4)));
   max-height: min(16rem, var(--available-height));
   padding: var(--space-1);
@@ -627,6 +627,11 @@
     }
     &[data-highlighted] {
       background: var(--ghost-hover);
+    }
+    &[data-disabled] {
+      color: var(--ink-3);
+      opacity: 0.45;
+      pointer-events: none;
     }
     svg {
       width: 14px;

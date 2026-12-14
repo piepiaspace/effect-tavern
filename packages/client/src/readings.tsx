@@ -308,27 +308,40 @@ const StageMenuPopup = (props: { node: Node; n: number; polish: boolean; record:
         <More />
       </MenuTrigger>
       <MenuContent class="popup-list" side="top" align="end" sideOffset={4}>
-        <Show when={props.polish}>
-          <MenuItem class="item" value="polish">
-            {t("readings.repolish")}
-          </MenuItem>
-        </Show>
-        <Show when={props.node.canUnpolish}>
-          <MenuItem class="item" value="restore">
-            {t("readings.restoreProse")}
-          </MenuItem>
-        </Show>
-        <Show when={props.record}>
-          <MenuItem class="item" value="record">
-            {t("readings.recalculate")}
-          </MenuItem>
-        </Show>
+        <MenuItem class="item" value="polish" disabled={!props.polish}>
+          {t("readings.repolish")}
+        </MenuItem>
+        <MenuItem class="item" value="restore" disabled={!props.node.canUnpolish}>
+          {t("readings.restoreProse")}
+        </MenuItem>
+        <MenuItem class="item" value="record" disabled={!props.record}>
+          {t("readings.recalculate")}
+        </MenuItem>
       </MenuContent>
     </Menu>
   )
 }
 
-export const StageMenu = (props: { node: Node; n: number; lazy?: boolean }) => {
+export const SettleTurn = (props: { node: Node }) => {
+  const busy = read(working)
+  const record = () => !!props.node.stages?.record || !compiledOf(storyCard.current?.state).isEmpty
+  return (
+    <Show
+      when={
+        !busy() &&
+        (props.node.input.text || props.node.input.note || props.node.input.invoke?.length) &&
+        record() &&
+        isUnsettledHead(props.node.id)
+      }
+    >
+      <button type="button" class="btn ghost sm" onClick={() => turn.runStage(props.node.id, "record")}>
+        {t("readings.settleTurn")}
+      </button>
+    </Show>
+  )
+}
+
+export const StageMenu = (props: { node: Node; n: number; lazy?: boolean; menuOnly?: boolean }) => {
   const busy = read(working)
   const [armed, setArmed] = createSignal(false)
   const polish = () =>
@@ -344,7 +357,7 @@ export const StageMenu = (props: { node: Node; n: number; lazy?: boolean }) => {
         (polish() || record())
       }
     >
-      <Show when={isUnsettledHead(props.node.id)}>
+      <Show when={!props.menuOnly && isUnsettledHead(props.node.id)}>
         <button type="button" class="btn ghost sm" onClick={() => turn.runStage(props.node.id, "record")}>
           {t("readings.settleTurn")}
         </button>
@@ -631,6 +644,7 @@ export const Rewrite = (props: {
   rerun: boolean // the turn has an input to run the narrator from again; an opening has not, only Edit & Copy show
   node: Id
   text: string
+  extra?: JSX.Element
 }) => {
   const busy = read(working)
   const [copied, setCopied] = createSignal(false)
@@ -672,6 +686,7 @@ export const Rewrite = (props: {
             <Check />
           </Show>
         </button>
+        {props.extra}
       </span>
     </Show>
   )

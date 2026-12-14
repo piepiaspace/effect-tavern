@@ -45,6 +45,7 @@ import {
   sameIds,
   sameViews,
   StageMenu,
+  SettleTurn,
   Settlement,
   Rewrite,
   SiblingKind,
@@ -904,12 +905,17 @@ const Section = (props: { node: Node; n: number; last: boolean; recent: boolean;
           <span class="end">{t("app.truncated")}</span>
         </Show>
         <Show when={!props.covered}>
-          <StageMenu node={props.node} n={props.n} lazy={!props.recent} />
+          <SettleTurn node={props.node} />
         </Show>
         <Rewrite
           rerun={!!lineOf(props.node) || !!props.node.input.invoke?.length}
           node={props.node.id}
           text={prose(props.node)}
+          extra={
+            <Show when={!props.covered}>
+              <StageMenu node={props.node} n={props.n} lazy={!props.recent} menuOnly />
+            </Show>
+          }
         />
       </footer>
       <Show when={props.last && !busy() && options().length}>

@@ -479,7 +479,8 @@ p {
   }
 }
 :is(.spoke, .illust, .group > summary):focus-within .acts,
-main > section:focus-within > :is(.actions, .theater) .acts {
+main > section:focus-within > :is(.actions, .theater) .acts,
+:is(.spoke, .actions, .theater, .illust, .group > summary) .acts:has([aria-expanded="true"]) {
   opacity: 1;
   translate: 0 0;
 }
