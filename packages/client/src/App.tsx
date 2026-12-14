@@ -906,7 +906,11 @@ const Section = (props: { node: Node; n: number; last: boolean; recent: boolean;
         <Show when={!props.covered}>
           <StageMenu node={props.node} n={props.n} lazy={!props.recent} />
         </Show>
-        <Rewrite rerun={!!lineOf(props.node) || !!props.node.input.invoke?.length} node={props.node.id} />
+        <Rewrite
+          rerun={!!lineOf(props.node) || !!props.node.input.invoke?.length}
+          node={props.node.id}
+          text={prose(props.node)}
+        />
       </footer>
       <Show when={props.last && !busy() && options().length}>
         <Options items={options()} />

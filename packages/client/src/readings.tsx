@@ -14,7 +14,8 @@ import { Button } from "@ui-sdk/solid/button"
 import { Dialog, DialogClose, DialogContent, DialogTitle } from "@ui-sdk/solid/dialog"
 import { createMenuController, Menu, MenuContent, MenuItem, MenuTrigger } from "@ui-sdk/solid/menu"
 import { type DialogHandle, dialogHandle } from "./controls.tsx"
-import { Back, Change, Close, Clue, Die, Edit, More, Record, Reword, Swipe, Warning } from "./icons.tsx"
+import { copyText } from "./host.ts"
+import { Back, Change, Check, Close, Clue, Copy, Die, Edit, More, Record, Reword, Swipe, Warning } from "./icons.tsx"
 import { MediaFrame } from "./lightbox.tsx"
 import { activePortraits, illustrationTheaterIds } from "./media.ts"
 import { close } from "./pages.ts"
@@ -607,14 +608,25 @@ const TurnRecord = (props: { node: Node }) => (
 )
 
 /** The sibling actions on a node: Swipe (the turn again), Reword (the same turn from narrate, keeping
- *  this turn's deliveries and direction) and Edit (the prose editable in place, App.tsx `Editor`). Three icons
- *  at the end of the row under each turn's prose (App.tsx `Section`'s footer, after the Record pill and the version
- *  count), shown the way the line's bubble shows its own (reader.css). 小剧场 is not one of them (`Demand`). */
+ *  this turn's deliveries and direction), Edit (the prose editable in place, App.tsx `Editor`), and Copy (the prose
+ *  onto the clipboard). Shown at the end of the row under each turn's prose (App.tsx `Section`'s footer, after the
+ *  Record pill and the version count), the way the line's bubble shows its own (reader.css). 小剧场 is not one of them
+ *  (`Demand`). */
 export const Rewrite = (props: {
-  rerun: boolean // the turn has an input to run the narrator from again; an opening has not, only Edit shows
+  rerun: boolean // the turn has an input to run the narrator from again; an opening has not, only Edit & Copy show
   node: Id
+  text: string
 }) => {
   const busy = read(working)
+  const [copied, setCopied] = createSignal(false)
+  let copyTimer: ReturnType<typeof setTimeout> | undefined
+  const copy = () =>
+    void copyText(props.text).then((ok) => {
+      if (!ok) return
+      setCopied(true)
+      clearTimeout(copyTimer)
+      copyTimer = setTimeout(() => setCopied(false), 1200)
+    })
   const act = (label: Key, run: () => void, icon: JSX.Element) => (
     <button type="button" class="icon" aria-label={t(label)} title={t(label)} onClick={run}>
       {icon}
@@ -633,6 +645,18 @@ export const Rewrite = (props: {
           () => registry.set(editing, registry.get(editing) === props.node ? null : props.node),
           <Edit />,
         )}
+        <button
+          type="button"
+          class="icon"
+          aria-label={t("common.copy")}
+          title={t("common.copy")}
+          disabled={!props.text}
+          onClick={copy}
+        >
+          <Show when={copied()} fallback={<Copy />}>
+            <Check />
+          </Show>
+        </button>
       </span>
     </Show>
   )
