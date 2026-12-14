@@ -133,7 +133,9 @@ export const Timeline = () => {
     const cy = hc ? geo().threads[hc.thread].rows + hc.row * STEP : 0
     return { minY: Math.max(0, cy - 600 - OVERSCAN), maxY: cy + 600 + OVERSCAN }
   })
-  const [viewRange, setViewRange] = createSignal(initialRange)
+  const [viewRange, setViewRange] = createSignal(initialRange, {
+    equals: (a, b) => a.minY === b.minY && a.maxY === b.maxY,
+  })
   const sliceBounds = (pick: (b: ReturnType<typeof cellBounds>[number], minY: number, maxY: number) => boolean) =>
     createMemo(
       () => {
@@ -241,7 +243,10 @@ export const Timeline = () => {
       }
       const cur = untrack(viewRange)
       if (!force && top >= cur.minY + HYSTERESIS && bottom <= cur.maxY - HYSTERESIS) return
-      setViewRange({ minY: Math.max(0, top - OVERSCAN), maxY: bottom + OVERSCAN })
+      const minY = Math.max(0, top - OVERSCAN)
+      const maxY = bottom + OVERSCAN
+      if (minY === cur.minY && maxY === cur.maxY) return
+      setViewRange({ minY, maxY })
     }
     syncGraph = syncView
     const hc = untrack(headCell)

@@ -162,7 +162,7 @@ export const AppTooltip = () => {
         observer.observe(trigger, { attributes: true, attributeFilter: ["data-tip", "data-tip-key", "aria-label"] })
       }
       active = trigger
-      const needsDescribe = label !== accessibleName(trigger)
+      const needsDescribe = !trigger.classList.contains("tip-wrap") && label !== accessibleName(trigger)
       if (needsDescribe && !trigger.hasAttribute("aria-describedby")) {
         trigger.setAttribute("aria-describedby", TIP_ID)
         describedByUs = trigger
@@ -294,7 +294,13 @@ export const AppTooltip = () => {
         {(s) => (
           <>
             <span class="app-tooltip-label">{s().label}</span>
-            <Show when={s().shortcut}>{(k) => <kbd class="app-tooltip-key">{formatShortcut(k())}</kbd>}</Show>
+            <Show when={s().shortcut}>
+              {(k) => (
+                <kbd class="app-tooltip-key" aria-hidden="true">
+                  {formatShortcut(k())}
+                </kbd>
+              )}
+            </Show>
           </>
         )}
       </Show>

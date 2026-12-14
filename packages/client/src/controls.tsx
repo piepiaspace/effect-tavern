@@ -174,8 +174,8 @@ export const Segment = <T extends string>(props: {
   >
     <SegmentedControlIndicator class="seg-pill-ind" />
     <For each={props.options} keyed={(o) => o.value}>
-      {(o) => (
-        <span class="tip-wrap" data-tip={o().disabled ? o().tip : undefined}>
+      {(o) => {
+        const item = () => (
           <SegmentedControlItem
             value={o().value}
             class={{ "seg-pill-item": true, glyph: !!o().icon }}
@@ -192,8 +192,17 @@ export const Segment = <T extends string>(props: {
               )}
             </Show>
           </SegmentedControlItem>
-        </span>
-      )}
+        )
+        return (
+          <Show when={o().disabled && o().tip} fallback={item()}>
+            {(tip) => (
+              <span class="tip-wrap" data-tip={tip()}>
+                {item()}
+              </span>
+            )}
+          </Show>
+        )
+      }}
     </For>
   </SegmentedControl>
 )
@@ -304,23 +313,19 @@ export const Name = (props: {
 )
 const SUPPORTS_TEXT_SECURITY = typeof CSS !== "undefined" && CSS.supports("-webkit-text-security", "disc")
 
-const forwardEvent = <E extends Event>(
-  handler: JSX.EventHandlerUnion<HTMLInputElement, E> | undefined,
-  event: E & { currentTarget: HTMLInputElement; target: Element },
-) => {
-  if (!handler) return
-  if (typeof handler === "function") handler(event)
-  else handler[0](handler[1], event)
-}
-
-/** Non-login secret input (API keys, tokens): uses type="text" and only applies CSS masking while a value is present,
- *  so browsers and extensions like iCloud Passwords (which also scan -webkit-text-security) don't pop up autofill on focus.
- *  Falls back to type="password" on engines without -webkit-text-security (Firefox), and blocks copy/cut while masked. */
+/** Non-login secret input (API keys, tokens): CSS-masked while non-empty so password autofill stays quiet; falls back
+ *  to type="password" where -webkit-text-security is unsupported (Firefox) and blocks copy/cut while masked. */
 export const SecretInput = (
   props: Omit<JSX.InputHTMLAttributes<HTMLInputElement>, "value" | "type"> & { value: string; masked?: boolean },
 ) => {
   const rest = omit(props, "class", "masked", "onCopy", "onCut")
   const isMasked = () => props.masked !== false && Boolean(props.value)
+  const clip = (key: "onCopy" | "onCut", e: ClipboardEvent & { currentTarget: HTMLInputElement; target: Element }) => {
+    if (props.masked !== false) e.preventDefault()
+    const fn = props[key]
+    if (typeof fn === "function") fn(e)
+    else fn?.[0](fn[1], e)
+  }
   return (
     <input
       type={!SUPPORTS_TEXT_SECURITY && isMasked() ? "password" : "text"}
@@ -333,14 +338,8 @@ export const SecretInput = (
       data-bwignore="true"
       data-form-type="other"
       class={[{ "secret-mask": SUPPORTS_TEXT_SECURITY && isMasked() }, props.class]}
-      onCopy={(e) => {
-        if (props.masked !== false) e.preventDefault()
-        forwardEvent(props.onCopy, e)
-      }}
-      onCut={(e) => {
-        if (props.masked !== false) e.preventDefault()
-        forwardEvent(props.onCut, e)
-      }}
+      onCopy={(e) => clip("onCopy", e)}
+      onCut={(e) => clip("onCut", e)}
       {...rest}
     />
   )
