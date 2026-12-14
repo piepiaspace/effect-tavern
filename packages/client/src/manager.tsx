@@ -61,7 +61,11 @@ export const Manager = (props: {
     void stars
       .ask(String(s.id), next, () => starStory(s.id, next))
       .then((ok) => {
-        if (!ok) notify.error(t("common.saveFailed"))
+        if (!ok) {
+          notify.error(t("common.saveFailed"), {
+            action: { label: t("common.retry"), onAction: () => toggleStar(s) },
+          })
+        }
       })
   }
   let search!: HTMLInputElement

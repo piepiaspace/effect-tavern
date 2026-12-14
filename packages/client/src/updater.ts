@@ -23,9 +23,8 @@ export const updateDialog = createDialogController()
 let dialogOpen = false
 
 const notifyUpdate = (description: string, type: "info" | "error" = "info"): void => {
-  notify.dismiss()
-  if (type === "error") notify.error(description)
-  else notify.info(description)
+  if (type === "error") notify.error(description, "updater")
+  else notify.info(description, "updater")
 }
 
 export const openUpdateDialog = (): void => {
@@ -174,6 +173,7 @@ export const downloadUpdate = async (): Promise<void> => {
   try {
     await u.download()
   } catch {
+    notify.error(t("common.saveFailed"))
     void u
       .state()
       .then((s) => setUpdateState(s))
@@ -188,6 +188,7 @@ export const installUpdate = async (): Promise<void> => {
   try {
     await u.install()
   } catch {
+    notify.error(t("common.saveFailed"))
     void u
       .state()
       .then((s) => setUpdateState(s))
@@ -203,6 +204,7 @@ export const setUpdatePrefs = async (prefs: UpdatePrefs): Promise<void> => {
     const next = await u.setPrefs(prefs)
     setUpdateState(next)
   } catch {
+    notify.error(t("common.saveFailed"))
     void u
       .state()
       .then((s) => setUpdateState(s))

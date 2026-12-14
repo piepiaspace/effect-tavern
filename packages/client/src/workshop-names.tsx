@@ -4,7 +4,6 @@ import { ask, dialogHandle, Modal } from "./controls.tsx"
 import { t } from "./i18n.ts"
 import { Plus } from "./icons.tsx"
 import { validNameKey } from "./manuscript.ts"
-import { notify } from "./toast.ts"
 
 const MAX_WORKSHOP_ALIASES = 6
 
@@ -26,11 +25,13 @@ export const WorkshopAliases = (props: {
   const [target, setTarget] = createSignal<AliasTarget | null>(null)
   const [keyDraft, setKeyDraft] = createSignal("")
   const [valDraft, setValDraft] = createSignal("")
+  const [formError, setFormError] = createSignal("")
 
   const openAdd = () => {
     setTarget({ initialKey: null, initialValue: "", inNames: false, lockKey: false })
     setKeyDraft("")
     setValDraft("")
+    setFormError("")
     void editor.open()
   }
 
@@ -40,6 +41,7 @@ export const WorkshopAliases = (props: {
     setTarget({ initialKey: nameKey, initialValue: val, inNames, lockKey: !inNames })
     setKeyDraft(nameKey)
     setValDraft(val)
+    setFormError("")
     overflowModal.close()
     void editor.open()
   }
@@ -51,21 +53,22 @@ export const WorkshopAliases = (props: {
     const key = keyDraft().trim()
     const val = valDraft().trim()
     if (!validNameKey(key)) {
-      notify.error(t("workshop.aliasKeyInvalid"))
+      setFormError(t("workshop.aliasKeyInvalid"))
       return
     }
     if (key !== current.initialKey && props.keys.includes(key)) {
-      notify.error(t("workshop.aliasKeyDuplicate"))
+      setFormError(t("workshop.aliasKeyDuplicate"))
       return
     }
     if (!val) {
-      notify.error(t("workshop.aliasValueRequired"))
+      setFormError(t("workshop.aliasValueRequired"))
       return
     }
     if (!nameOk(val)) {
-      notify.error(t("workshop.aliasValueInvalid"))
+      setFormError(t("workshop.aliasValueInvalid"))
       return
     }
+    setFormError("")
     props.onCommit(current.initialKey, key, val)
     editor.close()
   }
@@ -140,7 +143,15 @@ export const WorkshopAliases = (props: {
           </button>
         </Show>
       </div>
-      <Modal title={modalTitle()} narrow controller={editor} onClose={() => setTarget(null)}>
+      <Modal
+        title={modalTitle()}
+        narrow
+        controller={editor}
+        onClose={() => {
+          setTarget(null)
+          setFormError("")
+        }}
+      >
         <Show when={target()}>
           {(cur) => (
             <form onSubmit={submit}>
@@ -154,7 +165,10 @@ export const WorkshopAliases = (props: {
                     value={keyDraft()}
                     placeholder={t("workshop.aliasKeyPlaceholder")}
                     aria-label={t("workshop.aliasKey")}
-                    onInput={(e) => setKeyDraft(e.currentTarget.value)}
+                    onInput={(e) => {
+                      setKeyDraft(e.currentTarget.value)
+                      setFormError("")
+                    }}
                   />
                 </label>
                 <label class="grid gap-1 text-footnote text-ink-2">
@@ -165,9 +179,19 @@ export const WorkshopAliases = (props: {
                     value={valDraft()}
                     placeholder={t("packs.defaultValue")}
                     aria-label={t("workshop.aliasValue")}
-                    onInput={(e) => setValDraft(e.currentTarget.value)}
+                    onInput={(e) => {
+                      setValDraft(e.currentTarget.value)
+                      setFormError("")
+                    }}
                   />
                 </label>
+                <Show when={formError()}>
+                  {(err) => (
+                    <p class="tag warn self-start" role="alert">
+                      {err()}
+                    </p>
+                  )}
+                </Show>
               </div>
               <div class="modal-foot">
                 <Show when={cur().inNames}>

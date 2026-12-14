@@ -33,6 +33,7 @@ import {
   themes,
 } from "./theme-engine.ts"
 import { deleteTheme, putTheme } from "./theme-wire.ts"
+import { notify } from "./toast.ts"
 import { saveFile } from "./wire.ts"
 
 const PRESET_LABEL: Record<(typeof BUILTIN_THEMES)[number]["key"], Key> = {
@@ -85,7 +86,9 @@ export const Appearance = () => {
     const targetName = existing ? existing.name : t("appearance.customTheme")
     setSelectedOverride(targetId)
     applyUserTheme(next, { persist: true })
-    void putTheme(targetId, { name: targetName, config: next, default: true })
+    void putTheme(targetId, { name: targetName, config: next, default: true }).catch(() =>
+      notify.error(t("common.saveFailed")),
+    )
   }
 
   const updateSeed = (nextSeed: OklchSeed, commit: boolean) => {
@@ -117,7 +120,10 @@ export const Appearance = () => {
       setSelectedOverride(preset.id)
       applyUserTheme(null, { persist: true })
       const cur = activeSaved()
-      if (cur) void putTheme(cur.id, { name: cur.name, config: cur.config, default: false })
+      if (cur)
+        void putTheme(cur.id, { name: cur.name, config: cur.config, default: false }).catch(() =>
+          notify.error(t("common.saveFailed")),
+        )
       return
     }
     persistDraft(next, CUSTOM_ID)
@@ -127,7 +133,9 @@ export const Appearance = () => {
     setSelectedOverride(item.id)
     setDraftOverride(cloneThemeConfig(item.config))
     applyUserTheme(item.config, { persist: true })
-    void putTheme(item.id, { name: item.name, config: item.config, default: true })
+    void putTheme(item.id, { name: item.name, config: item.config, default: true }).catch(() =>
+      notify.error(t("common.saveFailed")),
+    )
   }
 
   const saveAsNew = () => {
@@ -138,16 +146,18 @@ export const Appearance = () => {
     setSelectedOverride(id)
     setDraftOverride(next)
     applyUserTheme(next, { persist: true })
-    void putTheme(id, { name, config: next, default: true })
+    void putTheme(id, { name, config: next, default: true }).catch(() => notify.error(t("common.saveFailed")))
   }
 
   const removeSelected = () => {
     const cur = savedList().find((x) => x.id === selectedId())
     if (!cur) return
-    void deleteTheme(cur.id).then(() => {
-      setSelectedOverride(BUILTIN_THEMES[0].id)
-      setDraftOverride(cloneThemeConfig(BUILTIN_THEMES[0].config))
-    })
+    void deleteTheme(cur.id)
+      .then(() => {
+        setSelectedOverride(BUILTIN_THEMES[0].id)
+        setDraftOverride(cloneThemeConfig(BUILTIN_THEMES[0].config))
+      })
+      .catch(() => notify.error(t("common.deleteFailed")))
   }
 
   const resetAll = () => {
@@ -155,7 +165,10 @@ export const Appearance = () => {
     setSelectedOverride(BUILTIN_THEMES[0].id)
     applyUserTheme(null, { persist: true })
     const cur = activeSaved()
-    if (cur) void putTheme(cur.id, { name: cur.name, config: cur.config, default: false })
+    if (cur)
+      void putTheme(cur.id, { name: cur.name, config: cur.config, default: false }).catch(() =>
+        notify.error(t("common.saveFailed")),
+      )
   }
 
   const commitHex = () => {
@@ -168,19 +181,24 @@ export const Appearance = () => {
     const cur = savedList().find((x) => x.id === selectedId())
     const name = cur?.name ?? t("appearance.customTheme")
     const body = JSON.stringify({ name, config: draft() }, null, 2)
-    void saveFile(new Blob([body], { type: "application/json" }), `${name}.theme.json`)
+    void saveFile(new Blob([body], { type: "application/json" }), `${name}.theme.json`).catch(() =>
+      notify.error(t("workshop.exportFailed")),
+    )
   }
 
   const importJson = async (file: File | undefined) => {
     if (!file) return
     const parsed = parseThemeImport(await file.text())
-    if (!parsed) return
+    if (!parsed) {
+      notify.error(t("appearance.invalidFile"))
+      return
+    }
     const id = newId("theme") as unknown as ThemeId
     const name = parsed.name ?? file.name.replace(/\.theme\.json$|\.json$/i, "")
     setSelectedOverride(id)
     setDraftOverride(cloneThemeConfig(parsed.config))
     applyUserTheme(parsed.config, { persist: true })
-    void putTheme(id, { name, config: parsed.config, default: true })
+    void putTheme(id, { name, config: parsed.config, default: true }).catch(() => notify.error(t("common.saveFailed")))
   }
 
   const grade = () =>

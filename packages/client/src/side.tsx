@@ -40,6 +40,7 @@ import {
 } from "./icons.tsx"
 import { openPromptTree } from "./prompt-tree-state.ts"
 import { openSettings } from "./settings-navigation.ts"
+import { notify } from "./toast.ts"
 import { browse, editCard, open, openStory, reached, requestCardTab, showCard, toHome } from "./pages.ts"
 import {
   admits,
@@ -369,7 +370,7 @@ export const Sidebar = (props: {
                   href={cardFile(c().id)}
                   download
                   aria-label={t("cards.exportCard")}
-                  onClick={(e) => void onDownload(e)?.catch(() => {})}
+                  onClick={(e) => void onDownload(e)?.catch(() => notify.error(t("workshop.exportFailed")))}
                 >
                   <Export />
                 </a>

@@ -36,3 +36,30 @@ test("notify.hint silences repeated advisory hints during the cooldown window", 
   assert.equal(toaster.toasts().length, 1)
   notify.dismiss()
 })
+
+test("notify supports success, action options, and targeted id dismissal", () => {
+  notify.dismiss()
+  let retried = 0
+  notify.success("Saved", "save-ok")
+  notify.error("Save failed", {
+    id: "save-err",
+    action: {
+      label: "Retry",
+      onAction: () => {
+        retried++
+      },
+    },
+  })
+  assert.equal(toaster.toasts().length, 2)
+  const errToast = toaster.toasts().find((x) => x.id === "save-err")
+  assert.equal(errToast?.type, "error")
+  assert.equal(errToast?.action?.label, "Retry")
+  assert.equal(errToast?.duration, 5500)
+  assert.equal(typeof errToast?.action?.onAction, "function")
+  assert.equal(retried, 0)
+
+  notify.dismiss("save-err")
+  assert.equal(toaster.toasts().length, 1)
+  assert.equal(toaster.toasts()[0]?.id, "save-ok")
+  notify.dismiss()
+})

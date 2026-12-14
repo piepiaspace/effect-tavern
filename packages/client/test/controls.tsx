@@ -31,7 +31,7 @@ import { InstallKeys, Sidebar } from "../src/side.tsx"
 import type { Host, UpdateState } from "../src/host.ts"
 import { CommandPalette } from "../src/command-palette.tsx"
 import { UpdateDialog } from "../src/update-dialog.tsx"
-import { AppToasts } from "../src/toast.tsx"
+import { AppToasts, notify } from "../src/toast.tsx"
 import { closeUpdateDialog, ensureUpdaterWired, openUpdateDialog } from "../src/updater.ts"
 import {
   cards,
@@ -1836,5 +1836,30 @@ const run = async () => {
   )
   closeSub()
   subHost.remove()
+
+  // AppToasts: top-center region renders concentric icon + action button, passes accessible-name checks, and triggers action.
+  let toastRetried = false
+  notify.error(t("common.saveFailed"), {
+    id: "probe-retry",
+    action: {
+      label: t("common.retry"),
+      onAction: () => {
+        toastRetried = true
+      },
+    },
+  })
+  await quiet()
+  checkAllNamed()
+  const toastEl = document.querySelector<HTMLElement>('.app-toast[data-type="error"]')
+  const toastAction = toastEl?.querySelector<HTMLButtonElement>(".app-toast-action")
+  check(
+    Boolean(toastEl?.querySelector(".app-toast-icon")) && Boolean(toastAction),
+    "AppToasts renders concentric icon tile and action button",
+  )
+  toastAction?.click()
+  await quiet()
+  check(toastRetried, "AppToasts action button invokes onAction")
+  notify.dismiss("probe-retry")
+  await quiet()
 }
 fixture.run(run, { snapshot: () => agent.snapshot() })

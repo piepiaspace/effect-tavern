@@ -245,8 +245,7 @@ export const ManuscriptPage = () => {
   const errorDialog = dialogHandle()
   const reportStanding = (next: Standing) => {
     setStanding(next)
-    if (unsaved(next)) notify.error(t(NOTICE[next.is]))
-    else errorDialog.close()
+    if (!unsaved(next)) errorDialog.close()
   }
   // the checkpoint standing is read again after a write the shelf took, never on a save that sent nothing (#317)
   const [checkpointTick, setCheckpointTick] = createSignal(0)

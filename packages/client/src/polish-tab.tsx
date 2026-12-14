@@ -465,7 +465,13 @@ export const PolishTab = (props: {
                 checked={polish()?.echo !== false}
                 onCheckedChange={(checked) => {
                   blurField()
-                  void setPolish((p) => ({ ...p, echo: checked })).catch(() => notify.error(t("common.saveFailed")))
+                  const saveEcho = () =>
+                    void setPolish((p) => ({ ...p, echo: checked })).catch(() =>
+                      notify.error(t("common.saveFailed"), {
+                        action: { label: t("common.retry"), onAction: saveEcho },
+                      }),
+                    )
+                  saveEcho()
                 }}
               >
                 <span class="name">

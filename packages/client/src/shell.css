@@ -1762,14 +1762,6 @@
   }
 }
 
-.update-toast {
-  color: var(--ink);
-  box-shadow: var(--shadow-pop);
-  &[data-type="error"] {
-    color: var(--danger);
-  }
-}
-
 .update-dialog-msg {
   margin: 0;
   color: var(--ink-2);

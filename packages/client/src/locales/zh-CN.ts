@@ -516,6 +516,7 @@ const zh = {
     fontSerif: "衬线",
     hue: "色相",
     import: "导入主题 JSON",
+    invalidFile: "不是有效的主题文件",
     lightness: "明度",
     polarity: "明暗极性",
     presetDefault: "素墨",

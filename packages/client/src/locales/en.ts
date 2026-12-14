@@ -520,6 +520,7 @@ const en: Dict = {
     fontSerif: "Serif",
     hue: "Hue",
     import: "Import theme JSON",
+    invalidFile: "Not a valid theme file",
     lightness: "Lightness",
     polarity: "Polarity",
     presetDefault: "Default",
