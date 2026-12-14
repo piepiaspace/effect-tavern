@@ -122,6 +122,14 @@ const write = <T extends Noded>(log: Log<T>, c: Change<T>): Written<T> => [apply
 /** A new node under its parent (null: a root); it becomes head. */
 export const add = <T extends Noded>(log: Log<T>, node: Omit<T, "id">): Written<T> =>
   write(log, { node: { ...node, id: log.next } as T, head: log.next })
+/** A new node under its parent (null: a root) together with existing nodes replaced in one atomic Change; the new node becomes head. */
+export const addWith = <T extends Noded>(log: Log<T>, node: Omit<T, "id">, also: readonly T[]): Written<T> => {
+  for (const existing of also) {
+    const was = get(log, existing.id)
+    if (was.parent !== existing.parent) throw new Error(`node ${existing.id}: a replacement keeps its parent`)
+  }
+  return write(log, { node: { ...node, id: log.next } as T, ...(also.length && { nodes: also }), head: log.next })
+}
 /** The node replaced in place: id, parent and head kept. */
 export const amend = <T extends Noded>(log: Log<T>, id: Id, patch: Partial<Omit<T, "id" | "parent">>): Written<T> =>
   write(log, { node: { ...get(log, id), ...patch }, head: log.head })

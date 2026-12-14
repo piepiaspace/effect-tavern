@@ -78,7 +78,7 @@ export function storyCalls(db: BatchDatabase, story: StoryId) {
         const body = objects.get(hash)!
         steps.push(
           run(
-            `insert into blob(hash,encoding,body,byte_len,created_at)
+            `insert or ignore into blob(hash,encoding,body,byte_len,created_at)
              select ?1,'utf8',?2,length(cast(?2 as blob)),?3 where ${standing("?4", "?5")}`,
             hash,
             body,

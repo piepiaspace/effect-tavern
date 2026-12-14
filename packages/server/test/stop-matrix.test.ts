@@ -5,10 +5,11 @@ import type { Card } from "@effect-tavern/runtime/src/card.ts"
 import { full } from "../../runtime/test/cards/index.ts"
 import { defaultAnswer, readStage } from "@effect-tavern/runtime/support/script.ts"
 import { prose } from "@effect-tavern/runtime/src/journal.ts"
-import { Effect, Stream } from "effect"
+import { Effect, Fiber, Stream } from "effect"
 import assert from "node:assert/strict"
 import { open } from "../src/data.ts"
 import { library } from "../src/library.ts"
+import { makeTurn } from "../src/turn.ts"
 import { collect } from "./helpers.ts"
 // The player's Stop at every point of a run, and a skip of one stage
 // while another runs beside it. Each point is held by a gate on the model's call (no timers): the run is stopped there,
@@ -267,6 +268,97 @@ test("skipping the record while it runs beside a theater cuts the record alone; 
   } finally {
     record.open()
     theater.open()
+    data.close()
+  }
+})
+
+test("stop immediately after first prose chunk returns halted even before track() drains delta", async () => {
+  // Hold the first `delta` event inside `observe` (between emitting() and turn.ts's track()),
+  // proving that `r.halts` is still false while `signal.hasProse()` synchronously forces "halted".
+  const deltaHeld = gate()
+  const streamGate = { ...gate(), after: true }
+  const { lib, data, id } = story({ narrate: streamGate })
+  try {
+    const s = lib.session(id)
+    const root = s.log.head
+    let heldFirstDelta = false
+    const turn = makeTurn(s, (_a, events) =>
+      events.pipe(
+        Stream.tap((e) => {
+          if (e.kind === "delta" && e.part.type === "text-delta" && !heldFirstDelta) {
+            heldFirstDelta = true
+            deltaHeld.enter()
+            return Effect.promise(() => deltaHeld.wait)
+          }
+          return Effect.void
+        }),
+      ),
+    )
+    const run = collect(turn.start({ kind: "act", input: { text: "我拔剑。" } }))
+    await deltaHeld.entered
+    // `track()` has NOT seen the delta yet (blocked in `observe`), yet `stop()` must return "halted"
+    assert.equal(turn.stop(), "halted")
+    deltaHeld.open()
+    streamGate.open()
+    const events = await run
+    assert.ok(events.every((e) => e.kind !== "error"))
+    const versions = [...s.log.nodes.values()].filter((t) => t.parent === root)
+    assert.equal(versions.length, 1)
+    assert.equal(versions[0].end, "stopped")
+    assert.ok(prose(versions[0]).length > 0)
+  } finally {
+    deltaHeld.open()
+    streamGate.open()
+    data.close()
+  }
+})
+
+test("withdrawn signals stopped immediately so a re-entrant start has no cross-run interference", async () => {
+  const g = gate()
+  const { lib, data, id } = story({ lookup: g })
+  try {
+    const s = lib.session(id)
+    const root = s.log.head
+    const first = collect(lib.submit(id, { kind: "act", input: { text: "第一句" } }))
+    await g.entered
+    assert.equal(lib.stop(id), "withdrawn")
+    // Release the old lookup gate and immediately start a new turn
+    g.open()
+    const second = collect(lib.submit(id, { kind: "act", input: { text: "第二句" } }))
+    const [e1, e2] = await Promise.all([first, second])
+    assert.ok(e1.every((e) => e.kind !== "error"))
+    assert.ok(e2.every((e) => e.kind !== "error"))
+    const children = [...s.log.nodes.values()].filter((t) => t.parent === root)
+    assert.equal(children.length, 1)
+    assert.equal(children[0].input.text, "第二句")
+  } finally {
+    g.open()
+    data.close()
+  }
+})
+
+test("unheard failure after subscriber disconnects is retained for the next attach()", async () => {
+  const g = gate()
+  const { lib, data, id } = story({ narrate: g }, { fail: "narrate" })
+  try {
+    const stream = lib.submit(id, { kind: "act", input: { text: "测试断开" } })
+    // Start consuming then disconnect (interrupt) as soon as narrate starts
+    const sub = Effect.runFork(Stream.runDrain(stream))
+    await g.entered
+    await Effect.runPromise(Fiber.interrupt(sub))
+    g.open()
+    // Wait for the run to fail and finish
+    while (lib.turn(id).busy !== null) await new Promise((r) => setTimeout(r, 5))
+    assert.equal(lib.turn(id).pendingFailure, true)
+    const attached = lib.turn(id).attach()
+    assert.ok(attached)
+    assert.equal(attached.phase, null)
+    const errs = await collect(attached.events)
+    assert.equal(errs.length, 1)
+    assert.equal(errs[0].kind, "error")
+    assert.equal(lib.turn(id).pendingFailure, false)
+  } finally {
+    g.open()
     data.close()
   }
 })

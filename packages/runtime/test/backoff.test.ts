@@ -219,3 +219,96 @@ test("polish gate slice probe runs during cooldown without resetting it, and a b
     ["record", "backoff:blocked"],
   ])
 })
+
+test("a blocked slice probe during an active cooldown does not extend or reset the cooldown window", async () => {
+  // Unit check: halt stops same-node full-text probes (even with asked: true) without extending ancestor cooldown.
+  const b = makeBlockedBackoff()
+  b.note(NodeId.make(1), "c", "blocked")
+  b.note(NodeId.make(2), "c", "blocked")
+  const ids = [1, 2]
+  for (const id of [3, 4, 5, 6, 7]) {
+    const node = NodeId.make(id)
+    assert.equal(b.cooling({ node, path: ids.map((n) => ({ id: NodeId.make(n) })) }, "c"), true)
+    b.halt(node, "c")
+    assert.equal(
+      b.cooling({ node, path: ids.map((n) => ({ id: NodeId.make(n) })), asked: true }, "c"),
+      true,
+      "halt still blocks same-node full-text probes even when asked: true",
+    )
+    b.note(node, "c", "skipped")
+    ids.push(id)
+  }
+  assert.equal(cooling(b, ids), false, "cooldown expires after COOLDOWN_TURNS despite blocked slice probes")
+
+  // Session check: blocked polish gate (scope: "slice") on every cooldown turn still lets full-text probe run after 5 turns.
+  let blockGate = false
+  let blockFull = true
+  const calls: string[] = []
+  const decision = (): BoundDecision => ({
+    mode: "native",
+    modelId: "m",
+    connection: "one",
+    decide: (_state, questions) => {
+      const isGate = Object.keys(questions).some((k) => k.startsWith("t"))
+      calls.push(isGate ? "gate" : "full")
+      if (isGate && blockGate) return Effect.fail(safetyBlocked())
+      if (!isGate && blockFull) return Effect.fail(safetyBlocked())
+      return Effect.succeed({
+        answers: Object.fromEntries(Object.keys(questions).map((k) => [k, 0.1])) as never,
+        usage: { input: 1, output: 1, cacheRead: 0, cacheWrite: 0 },
+      })
+    },
+  })
+  const S = makeSession({
+    card: {
+      ...chat,
+      lore: [],
+      guard: ["Stay in character."],
+      theaters: [{ id: ProductId.make("aside"), text: "aside", on: true, judge: "is it night?" }],
+    },
+    rows: () => ({
+      pack: {
+        id: "p" as never,
+        name: "p",
+        lexicon: [{ id: "l1", pattern: "forbidden", max: 0 }],
+      },
+    }),
+    model: () =>
+      fake((o) => {
+        const doc = readStage(o)
+        if (doc.phase === "narrate")
+          return {
+            text: `A forbidden lantern glowed by the harbor. ${"The night fog drifted slowly across the wet stone pier. ".repeat(5)}`,
+          }
+        return defaultAnswer(doc, { aside: "an aside" })
+      }),
+    decision,
+  })
+  const root = S.greet({ text: "Dusk." }).node!.id
+  const runTurn = async (parent: NodeId) => {
+    calls.length = 0
+    const node = await Effect.runPromise(outcome(S.act(parent, { text: "go on" })))
+    return { id: node.id, sent: [...calls] }
+  }
+
+  // Turns 1 & 2: full-text probes get blocked -> enters 5-turn cooldown
+  const t1 = await runTurn(root)
+  const t2 = await runTurn(t1.id)
+  assert.deepEqual(t1.sent, ["gate", "full"])
+  assert.deepEqual(t2.sent, ["gate", "full"])
+
+  // Turns 3..7 (5 cooldown turns): gate (slice) gets blocked on every turn, full-text probes skip
+  blockGate = true
+  let parent = t2.id
+  for (let i = 0; i < 5; i++) {
+    const t = await runTurn(parent)
+    assert.deepEqual(t.sent, ["gate"])
+    parent = t.id
+  }
+
+  // Turn 8: cooldown must have expired; when gate passes, full-text probes run again
+  blockGate = false
+  blockFull = false
+  const t8 = await runTurn(parent)
+  assert.deepEqual(t8.sent, ["gate", "full", "full"])
+})

@@ -74,9 +74,15 @@ export const withPort = <A, E>(
                 },
                 { once: true },
               )
-              instance.onmessage = (e: MessageEvent<GuestEvent>) => post(e.data)
-              instance.onerror = (e) => post({ kind: "error", message: e.message || "Sandbox worker failed" })
-              instance.onmessageerror = () => post({ kind: "error", message: "Invalid sandbox worker message" })
+              instance.onmessage = (e: MessageEvent<GuestEvent>) => {
+                if (!terminating) post(e.data)
+              }
+              instance.onerror = (e) => {
+                if (!terminating) post({ kind: "error", message: e.message || "Sandbox worker failed" })
+              }
+              instance.onmessageerror = () => {
+                if (!terminating) post({ kind: "error", message: "Invalid sandbox worker message" })
+              }
               instance.postMessage({ kind: "start", data: { image, request, stop } } satisfies WorkerRequest)
               return instance
             } catch (cause) {
@@ -89,7 +95,10 @@ export const withPort = <A, E>(
         }),
         (worker) =>
           use({
-            reply: (value: Reply) => worker.postMessage({ kind: "reply", value } satisfies WorkerRequest),
+            reply: (value: Reply) => {
+              if (terminating) return
+              worker.postMessage({ kind: "reply", value } satisfies WorkerRequest)
+            },
           }),
         (instance) =>
           Effect.gen(function* () {

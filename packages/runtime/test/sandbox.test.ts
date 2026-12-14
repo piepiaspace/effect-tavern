@@ -1,7 +1,11 @@
 import assert from "node:assert/strict"
+import { Effect } from "effect"
 import { test } from "vite-plus/test"
 import { makeSignal } from "../src/pipeline/signal.ts"
 import { prepareSandbox, SandboxError, type HostTools } from "../src/sandbox/index.ts"
+import { withPort, type Port } from "../src/sandbox/launcher.ts"
+import { limits, OFFSTAGE } from "../src/sandbox/policy.ts"
+import { prepareRealm } from "../src/sandbox/realm.ts"
 
 const bytes = await Bun.file(new URL(import.meta.resolve("quickjs-wasi/quickjs.wasm"))).arrayBuffer()
 const worker = () => new Worker(new URL("../src/sandbox/worker.ts", import.meta.url))
@@ -235,4 +239,92 @@ test("worker admission is bounded across sandboxes and cancels queued calls with
   }
   assert.equal((await one.runCodeMode("return 5", {}, signal())).value, 5)
   assert.equal(started, 3)
+})
+
+test("aborts in-flight host tools before worker teardown and never posts replies to a terminating worker", async () => {
+  for (const mode of ["cancel", "timeout"] as const) {
+    const events: string[] = []
+    let repliesAfterTerminate = 0
+    const ready = Promise.withResolvers<void>()
+    const finishTool = Promise.withResolvers<string>()
+    let hostSignal: AbortSignal | undefined
+
+    const wrappedWorker = () => {
+      const real = worker()
+      let terminated = false
+      const origPostMessage = real.postMessage.bind(real)
+      const origTerminate = real.terminate.bind(real)
+      real.postMessage = ((msg: unknown, ...rest: unknown[]) => {
+        if (terminated && typeof msg === "object" && msg !== null && (msg as { kind?: string }).kind === "reply") {
+          repliesAfterTerminate++
+        }
+        return (origPostMessage as (...a: unknown[]) => void)(msg, ...rest)
+      }) as typeof real.postMessage
+      real.terminate = () => {
+        terminated = true
+        events.push(`terminate:aborted=${hostSignal?.aborted ?? false}`)
+        finishTool.resolve("late-value")
+        return origTerminate()
+      }
+      return real
+    }
+
+    const isolated = await prepareSandbox(bytes, { worker: wrappedWorker })
+    const stop = new AbortController()
+    const task = isolated.runCodeMode(
+      "return await host.wait()",
+      {
+        wait: (_args, sig) => {
+          hostSignal = sig
+          sig.addEventListener("abort", () => events.push("abort"), { once: true })
+          ready.resolve()
+          return finishTool.promise
+        },
+      },
+      stop.signal,
+      { launcher: "worker", timeoutMs: mode === "timeout" ? 100 : 5000 },
+    )
+
+    await ready.promise
+    if (mode === "cancel") stop.abort()
+    await assert.rejects(task, mode === "cancel" ? /cancelled/ : /wall timeout/)
+    await Promise.resolve()
+    await Promise.resolve()
+
+    assert.equal(hostSignal?.aborted, true)
+    assert.deepEqual(events, ["abort", "terminate:aborted=true"])
+    assert.equal(repliesAfterTerminate, 0)
+  }
+})
+
+test("withPort drops late reply calls once worker termination begins", async () => {
+  const image = prepareRealm(new WebAssembly.Module(bytes), limits(OFFSTAGE, {}))
+  let postedReplies = 0
+  let capturedPort: Port | undefined
+  const fakeWorker = {
+    addEventListener: () => {},
+    postMessage: (msg: { kind: string }) => {
+      if (msg.kind === "reply") postedReplies++
+    },
+    terminate: () => {
+      // Simulate a late reply arriving during worker teardown.
+      capturedPort?.reply({ id: 1, ok: true, value: "late" })
+    },
+  } as unknown as Worker
+
+  await Effect.runPromise(
+    withPort(
+      image,
+      { source: "return 1", names: [], decisions: [], budget: limits(OFFSTAGE, {}) },
+      () => {},
+      () => fakeWorker,
+      (port) => {
+        capturedPort = port
+        return Effect.void
+      },
+    ),
+  )
+  // Also verify calling reply after release completed is a no-op.
+  capturedPort?.reply({ id: 2, ok: true, value: "after-close" })
+  assert.equal(postedReplies, 0)
 })

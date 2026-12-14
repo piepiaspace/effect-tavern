@@ -8,7 +8,7 @@ import { Effect, Stream, type Schema } from "effect"
 import { replayPatch } from "../../state-replay.ts"
 import type { Hat } from "../../fragment.ts"
 import { textOf as proseOf, type Input, type Opening } from "../../journal.ts"
-import type { SiblingKind, StageMap } from "../../stage-state.ts"
+import { setStage, type SiblingKind, type StageMap } from "../../stage-state.ts"
 import type { TurnSignal } from "../signal.ts"
 import * as Log from "../../log.ts"
 import type { Disclosure } from "../../lore.ts"
@@ -125,7 +125,7 @@ export const narrationFor = (
   hat: ModelServices["hat"],
   contextEngine: ContextEngine,
 ) => {
-  const { card, compiledState, derived, layer, layerTrace, packNames, L, change, passageDone } = scene
+  const { card, compiledState, derived, layer, layerTrace, packNames, L, change, project } = scene
   const { held, chain, turnOf, commit, backoff } = story
   const { resolveModel } = calls
   /** One turn up to its node: lookup and direct degrade in place (their failure is a stage outcome on the node, the turn
@@ -140,6 +140,7 @@ export const narrationFor = (
     base?: Turn,
     start?: Opening, // a new root's or passage's opening; a sibling carries its base's
     transition?: Transition,
+    onLanded?: (landed: Landed) => void,
   ): Effect.Effect<Landed | undefined, TurnError> =>
     Effect.gen(function* () {
       const input = base ? submitted : expandInput(submitted, layer().names)
@@ -268,7 +269,10 @@ export const narrationFor = (
                   ...(req.cache && { cache: req.cache }),
                 })
                 yield* Stream.runForEach(parts, (part) => {
-                  if (part.type === "text-delta") text += part.text
+                  if (part.type === "text-delta") {
+                    text += part.text
+                    if (part.text.length > 0 && text.trim().length > 0) signal.markProse()
+                  }
                   if (part.type === "finish") finished = true
                   return part.type === "text-delta" || part.type === "reasoning-delta"
                     ? emit({ kind: "delta", part })
@@ -410,22 +414,29 @@ export const narrationFor = (
         ...(Object.keys(outcomes).length ? { stages: outcomes } : {}),
       })
       /** The node lands, with the calls since the last filing; a passage's first node closes its parent's passage in
-       *  the same synchronous step. */
+       *  the same atomic store write. */
       const land = (reply: Turn["reply"], ended: Turn["end"], outcomes: StageMap, sibling?: SiblingKind) =>
-        Effect.suspend(() => {
-          const closed = transition && parent !== null ? passageDone(parent) : undefined
-          const added = commit(emit, Log.add(held.log, nodeOf(reply, ended, outcomes, sibling)))
-          return (closed ? emit({ kind: "change", ...change(closed) }) : Effect.void).pipe(
-            Effect.andThen(emit({ kind: "change", ...change(added) })),
-            Effect.as(added.node!.id),
-          )
-        })
+        Effect.uninterruptible(
+          Effect.suspend(() => {
+            const amendedParent =
+              transition && parent !== null ? setStage(turnOf(parent), "passage", { status: "committed" }) : undefined
+            const written = amendedParent
+              ? Log.addWith(held.log, nodeOf(reply, ended, outcomes, sibling), [amendedParent])
+              : Log.add(held.log, nodeOf(reply, ended, outcomes, sibling))
+            const added = commit(emit, written)
+            const result: Landed = { id: added.node!.id, frame }
+            onLanded?.(result)
+            return (
+              amendedParent ? emit({ kind: "change", head: parent!, node: project(turnOf(parent!)) }) : Effect.void
+            ).pipe(Effect.andThen(emit({ kind: "change", ...change(added) })), Effect.as(result))
+          }),
+        )
       const target: DraftTarget = { parent, input: transition ? { text: "" } : input }
       const frame: Frame = { from, input, pre }
-      if (from === "record") return { id: yield* land(base!.reply, "end", stages, "edit"), frame }
+      if (from === "record") return yield* land(base!.reply, "end", stages, "edit")
       const n = yield* narrate(target)
       if (n.kind === "none") return undefined
-      return { id: yield* land(n.parts, n.end, narrated(stages, n), base && SIBLING[from]), frame }
+      return yield* land(n.parts, n.end, narrated(stages, n), base && SIBLING[from])
     })
   return compose
 }

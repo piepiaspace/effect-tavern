@@ -59,7 +59,7 @@ const dreaming = async () => {
 const held = (d: Awaited<ReturnType<typeof dreaming>>) =>
   d.data.evidence(d.story).readNoteBodies([hashUtf8("It floods.")]).size
 
-test("a dream goes on under later turns and a Stop, one at a time, and lands on its own node", async () => {
+test("a dream goes on under later turns and a Stop, one at a time, and re-triggers pendingDream when finished", async () => {
   const d = await dreaming()
   try {
     await collect(d.lib.submit(d.story, { kind: "act", input: { text: "Go on." } }))
@@ -68,16 +68,36 @@ test("a dream goes on under later turns and a Stop, one at a time, and lands on 
     const child = s.log.head!
     assert.equal(s.log.nodes.get(child)!.parent, d.base)
     assert.equal(d.call.abortSignal?.aborted, false)
-    assert.equal(d.dreams(), 1) // the second long turn crossed the threshold too
+    assert.equal(d.dreams(), 1) // still one at a time while the first dream is in flight
     assert.throws(() => d.lib.turn(d.story).dream(child))
     d.release.resolve()
     await d.idle()
+    assert.equal(d.dreams(), 2) // pendingDream re-triggered for child once base finished
     assert.equal(s.log.nodes.get(d.base)!.dreamt, true)
-    assert.equal(s.log.nodes.get(child)!.noteOps, undefined)
+    assert.equal(s.log.nodes.get(child)!.dreamt, true)
     assert.equal(s.note(child, "地点/雾港").body, "It floods.")
     assert.equal(held(d), 1)
     d.lib.drop(d.story, d.root)
     assert.equal(held(d), 0)
+  } finally {
+    d.release.resolve()
+    d.lib.abort()
+    d.data.close()
+  }
+})
+
+test("dropping a pendingDream node before the active dream finishes prevents re-triggering it", async () => {
+  const d = await dreaming()
+  try {
+    await collect(d.lib.submit(d.story, { kind: "act", input: { text: "Will drop." } }))
+    const s = d.lib.session(d.story)
+    const child = s.log.head!
+    assert.equal(d.dreams(), 1)
+    d.lib.drop(d.story, child)
+    d.release.resolve()
+    await d.idle()
+    assert.equal(d.dreams(), 1)
+    assert.equal(s.log.nodes.get(d.base)!.dreamt, true)
   } finally {
     d.release.resolve()
     d.lib.abort()

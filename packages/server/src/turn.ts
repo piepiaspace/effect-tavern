@@ -78,6 +78,7 @@ interface Run {
   // a stop halts through the signal, no longer withdraws: a character of prose has streamed, a node of the run has
   // landed, or the action is about a node already there (an edit lands the player's prose first, a stage run on a node)
   halts: boolean
+  hasProse: () => boolean
   next: NodeId // the log's next id when the run began: a node of the run has landed once it moved
   send: (a: SignalAction) => boolean
   subs: Set<Queue.Queue<Out, Cause.Done>>
@@ -133,11 +134,16 @@ export const makeTurn = (
     )
   }
   // The branch's notes, kept in the background one dream at a time. It stands on its node alone: a later turn or a Stop
-  // leaves it running, and it ends early only when that node is dropped or the story closes. A dream due while one runs
-  // is passed over; the turns it would have read stay fresh for the next.
+  // leaves it running, and it ends early only when that node is dropped or the story closes. If a new turn finishes
+  // while a dream runs, its node is remembered (latest wins) and re-checked once the active dream finishes.
   let dreaming: Background | undefined
+  let pendingDream: NodeId | undefined
   const dream = (node: NodeId, asked = false) => {
-    if (closed || dreaming) return
+    if (closed) return
+    if (dreaming) {
+      if (!asked) pendingDream = node
+      return
+    }
     const events = s.prepareDream(node, asked)
     if (!events) return
     const job: Background = { node }
@@ -151,6 +157,9 @@ export const makeTurn = (
             Effect.sync(() => {
               if (dreaming !== job) return
               dreaming = undefined
+              const next = pendingDream
+              pendingDream = undefined
+              if (!closed && next !== undefined && s.log.nodes.has(next)) dream(next)
               settled()
             }),
           ),
@@ -161,6 +170,7 @@ export const makeTurn = (
   const cancelDream = () => {
     const job = dreaming
     dreaming = undefined
+    pendingDream = undefined
     if (job) Effect.runFork(FiberHandle.clear(dreamHandle))
     return job !== undefined
   }
@@ -168,7 +178,14 @@ export const makeTurn = (
   const subscribe = (r: Run): Stream.Stream<Out> => {
     const q = Effect.runSync(Queue.unbounded<Out, Cause.Done>())
     r.subs.add(q)
-    return Stream.fromQueue(q).pipe(Stream.ensuring(Effect.sync(() => void r.subs.delete(q))))
+    return Stream.fromQueue(q).pipe(
+      Stream.ensuring(
+        Effect.sync(() => {
+          r.subs.delete(q)
+          Queue.endUnsafe(q)
+        }),
+      ),
+    )
   }
   /** The run over: no longer the story's, every subscriber's stream ends. Idempotent. */
   const end = (r: Run, prepareAt?: NodeId) => {
@@ -251,6 +268,7 @@ export const makeTurn = (
         ...(about ? { node: a.node } : {}),
         draft: draftOf(s, a),
         halts: about || a.kind === "edit",
+        hasProse: signal.hasProse,
         next: s.log.next,
         send,
         subs: new Set(),
@@ -264,7 +282,7 @@ export const makeTurn = (
           Stream.runForEach(observe(a, perform(s, a, signal)), (e) =>
             Effect.sync(() => {
               track(r, e)
-              for (const q of r.subs) Queue.offerUnsafe(q, e)
+              for (const q of r.subs) if (!Queue.offerUnsafe(q, e)) r.subs.delete(q)
             }),
           ).pipe(
             Effect.tap(() =>
@@ -279,9 +297,13 @@ export const makeTurn = (
               Effect.sync(() => {
                 if (Cause.hasInterruptsOnly(cause)) return
                 const at = Date.now()
-                if (r.subs.size)
-                  for (const q of r.subs) Queue.offerUnsafe(q, { kind: "error", phase: r.phase, at, cause })
-                else failed = { phase: r.phase, at, draft: r.draft, cause } // nobody heard it: the next attach does
+                const err: Out = { kind: "error", phase: r.phase, at, cause }
+                let delivered = 0
+                for (const q of r.subs) {
+                  if (Queue.offerUnsafe(q, err)) delivered++
+                  else r.subs.delete(q)
+                }
+                if (delivered === 0) failed = { phase: r.phase, at, draft: r.draft, cause } // nobody heard it: the next attach does
               }),
             ),
             Effect.ensuring(Effect.sync(() => end(r, signal.stopped() ? undefined : prepareAt))),
@@ -295,6 +317,7 @@ export const makeTurn = (
       if (!s.log.nodes.has(node)) throw new InvalidRequest({ message: `no node ${node}` })
       const change = s.drop(node)
       const prepared = cancelPreparation()
+      if (pendingDream !== undefined && !s.log.nodes.has(pendingDream)) pendingDream = undefined
       const dreamt = !!dreaming && !s.log.nodes.has(dreaming.node) && cancelDream()
       if (prepared || dreamt) settled()
       return change
@@ -317,11 +340,12 @@ export const makeTurn = (
         return "halted"
       }
       // the session commits on this thread, so its log says at once whether a node of the run landed, ahead of the
-      // run's events reaching `track`
-      if (r.halts || s.log.next !== r.next) {
+      // run's events reaching `track`; `hasProse()` does the same for the first streamed prose chunk.
+      if (r.halts || r.hasProse() || s.log.next !== r.next) {
         r.send({ kind: "stop" })
         return "halted"
       }
+      r.send({ kind: "stop" })
       Effect.runFork(FiberHandle.clear(runHandle))
       end(r)
       return "withdrawn"
@@ -333,6 +357,7 @@ export const makeTurn = (
       failed = undefined
       const r = run
       if (!r) return
+      r.send({ kind: "stop" })
       Effect.runFork(FiberHandle.clear(runHandle))
       end(r)
     },
@@ -341,9 +366,13 @@ export const makeTurn = (
       closed = true
       preparing = undefined
       dreaming = undefined
+      pendingDream = undefined
       failed = undefined
       const r = run
-      if (r) end(r)
+      if (r) {
+        r.send({ kind: "stop" })
+        end(r)
+      }
       return Scope.close(scope, Exit.void)
     }),
     /** Awaits background notebook preparation and dreaming fibers to complete naturally. */

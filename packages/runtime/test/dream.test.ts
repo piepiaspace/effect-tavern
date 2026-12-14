@@ -461,3 +461,111 @@ test("prewarm with valid handoff and all notes refused commits handoff without s
   assert.equal(committed.handoff, "Standby handoff preserved despite refused note.")
   assert.equal(committed.dreamt, undefined, "dreamt must stay unset when all note ops were refused")
 })
+
+test("amending base or an ancestor while prepareDream is in flight aborts stale commit and allows retry", async () => {
+  for (const target of ["base", "ancestor"] as const) {
+    let amendInFlight: (() => void) | undefined
+    const bound: Model = {
+      ...fake((call): FakeReply => {
+        const last = fakeText(call.prompt.at(-1)!)
+        if (last.includes(DREAM)) {
+          amendInFlight?.()
+          amendInFlight = undefined
+          return {
+            text: JSON.stringify({
+              ...keep("人物/林晚", "Dream body.", [1]),
+              handoff: "Dream handoff.",
+            }),
+          }
+        }
+        const doc = readStage(call)
+        return doc.phase === "narrate" ? { text: LONG } : defaultAnswer(doc, { options: [] })
+      }),
+      format: "anthropic",
+    }
+    const s = makeSession({
+      card: chat,
+      rows: () => ({}),
+      model: () => bound,
+      policy: { lowTarget: 950, prewarm: 850, swapCeiling: 1600, keep: 4 },
+    })
+    const root = s.greet({ text: "Fog." }).node!.id
+    const base = (await Effect.runPromise(outcome(s.act(root, { text: "Wait." })))).id
+
+    let amended = false
+    amendInFlight = () => {
+      amended = true
+      assert.equal(s.log.nodes.get(base)!.dreamt, undefined)
+      s.setField(target === "base" ? base : root, [{ op: "replace", path: "/hp", value: 42 }])
+    }
+    const events = s.prepareDream(base)!
+    assert.ok(events)
+    await Effect.runPromise(Stream.runDrain(events))
+    assert.equal(amended, true)
+    const afterStale = s.log.nodes.get(base)!
+    assert.equal(afterStale.dreamt, undefined, `${target}: stale dream must not set dreamt`)
+    assert.equal(afterStale.noteOps, undefined, `${target}: stale dream must not write noteOps`)
+    assert.equal(afterStale.handoff, undefined, `${target}: stale dream must not write handoff`)
+
+    // Because base was removed from story.tried on stale abort, prepareDream(base) can run again on the updated scene.
+    const retry = s.prepareDream(base)
+    assert.ok(retry, `${target}: updated scene at base must be eligible to dream again`)
+    await Effect.runPromise(Stream.runDrain(retry))
+    assert.equal(s.log.nodes.get(base)!.dreamt, true)
+    assert.equal(s.note(base, "人物/林晚").body, "Dream body.")
+    assert.equal(s.log.nodes.get(base)!.handoff, "Dream handoff.")
+  }
+})
+
+test("concurrent prepareNotebook and setNote on another key do not invalidate an in-flight prepareDream", async () => {
+  const dreamStarted = Promise.withResolvers<void>()
+  const bound: Model = {
+    ...fake((call): FakeReply => {
+      const last = fakeText(call.prompt.at(-1)!)
+      if (last.includes(DREAM)) {
+        dreamStarted.resolve()
+        return {
+          delay: 30,
+          text: JSON.stringify({
+            ...keep("人物/林晚", "Dreamt note.", [1]),
+            handoff: "Fresh handoff.",
+          }),
+        }
+      }
+      const doc = readStage(call)
+      if (doc.phase === "narrate") return { text: LONG }
+      if (doc.phase === "direct") return { text: JSON.stringify({ nextDirection: "Head to the bell tower." }) }
+      return defaultAnswer(doc, { options: [] })
+    }),
+    format: "anthropic",
+  }
+  const card: Card = { ...chat, director: { playbook: "The west gate is closed." } }
+  const s = makeSession({
+    card,
+    rows: () => ({}),
+    model: () => bound,
+    policy: { lowTarget: 950, prewarm: 850, swapCeiling: 1600, keep: 4 },
+  })
+  const root = s.greet({ text: "Fog." }).node!.id
+  const base = (await Effect.runPromise(outcome(s.act(root, { text: "Wait." })))).id
+
+  const dreamEvents = s.prepareDream(base)!
+  assert.ok(dreamEvents)
+  const dreaming = Effect.runPromise(Stream.runDrain(dreamEvents))
+  await dreamStarted.promise
+  // Both prepareNotebook (which updates notebook + bumps stageRevision) and setNote (another key)
+  // commit while prepareDream is still in flight.
+  await Effect.runPromise(Stream.runDrain(s.prepareNotebook(base, () => true)!))
+  s.setNote(base, { key: "地点/雾港", summary: "player note", body: "Player wrote this." })
+  assert.equal(s.log.nodes.get(base)!.dreamt, undefined, "prepareDream should still be in flight")
+  assert.equal(s.log.nodes.get(base)!.notebook?.nextDirection, "Head to the bell tower.")
+  assert.ok((s.log.nodes.get(base)!.stageRevision ?? 0) >= 1)
+
+  await dreaming
+  const committed = s.log.nodes.get(base)!
+  assert.equal(committed.dreamt, true)
+  assert.equal(committed.handoff, "Fresh handoff.")
+  assert.equal(committed.notebook?.nextDirection, "Head to the bell tower.")
+  assert.equal(s.note(base, "人物/林晚").body, "Dreamt note.")
+  assert.equal(s.note(base, "地点/雾港").body, "Player wrote this.")
+})

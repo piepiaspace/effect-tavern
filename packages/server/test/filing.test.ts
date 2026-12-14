@@ -1,6 +1,8 @@
 import { it } from "@effect/vitest"
 import { vi } from "vite-plus/test"
+import type { NoteDeltaOp } from "@effect-tavern/runtime/src/context-engine/notes.ts"
 import { CardId, NodeId } from "@effect-tavern/runtime/src/ids.ts"
+import { hashUtf8 } from "@effect-tavern/runtime/src/storage.ts"
 // Calls filed at the store's seam (log.ts `Store` meta, session.ts `Filed`, sqlite.ts `store`): a node change and the
 // calls that ride on it are one write batch; calls with no node change ride a node-less change under a node already
 // there; a turn that fails after its node landed files its failed call under it; an amend keeps the node's trace; a
@@ -22,6 +24,7 @@ import type { Call } from "../src/turn.ts"
 
 interface N extends L.Noded {
   text: string
+  noteOps?: readonly NoteDeltaOp[]
 }
 const call = (phase: Call["phase"], out: unknown = null): Call => ({
   kind: "call",
@@ -181,3 +184,50 @@ it.effect("a record that fails after its node landed files the failed call under
     data.close()
   }),
 )
+
+it("a commit sharing a new blob hash between a note body and a call trace preserves both without traceLost", () => {
+  const data = open(":memory:")
+  try {
+    const story = data.stories.create(CardId.make("filed"))
+    const lost: unknown[] = []
+    const h = L.hold(data.store<N>(story, (cause) => lost.push(cause)))
+    const shared = "A shared note body and call payload long enough to dehydrate into the blob table. ".repeat(3)
+    const hash = hashUtf8(shared)
+    const noteCall: Call = {
+      kind: "call",
+      phase: "record",
+      out: shared,
+      msgs: [{ role: "user", content: shared }],
+      usage: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
+      ms: 0,
+    }
+    h.commit(
+      L.add(h.log, {
+        parent: null,
+        text: "a",
+        noteOps: [
+          {
+            op: "upsert",
+            note: {
+              key: "k",
+              summary: "s",
+              bodyHash: hash,
+              turnRefs: [NodeId.make(0)],
+              updatedAtTurn: NodeId.make(0),
+            },
+          },
+        ],
+      }),
+      {
+        node: NodeId.make(0),
+        calls: [noteCall],
+        bodies: new Map([[hash, shared]]),
+      },
+    )
+    assert.deepEqual(lost, [])
+    assert.equal(data.evidence(story).readNoteBodies([hash]).get(hash), shared)
+    assert.deepEqual(data.calls(story).get(NodeId.make(0)), [noteCall])
+  } finally {
+    data.close()
+  }
+})

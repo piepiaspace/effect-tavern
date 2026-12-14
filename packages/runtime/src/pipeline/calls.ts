@@ -152,8 +152,8 @@ export interface ModelServices {
 }
 /** A pass that sends a whole scene (or a slice of it), which a moderated service may refuse for any of it: the turn's
  *  own node, and the branch before it. `asked`: the player asked for this run, bypassing ancestor cooldown (never a
- *  same-node `"blocked"` mark from this turn). `scope: "slice"` probes partial text: never gated by cooldown and never
- *  resets it, but a block marks the node `"blocked"` so remaining full-text probes on this turn skip. */
+ *  same-node block from this turn). `scope: "slice"` probes partial text: never gated by cooldown and never resets or
+ *  extends it, but a block halts remaining full-text probes on this turn. */
 export interface FullText {
   readonly node: NodeId
   readonly path: readonly Turn[]
@@ -366,7 +366,7 @@ export const callsFor = (
       yield* active
       if (exposed) {
         if (isSlice) {
-          if ("error" in r && r.isBlocked) backoff.note(exposed.node, connection, "blocked")
+          if ("error" in r && r.isBlocked) backoff.halt(exposed.node, connection)
         } else if ("ok" in r || r.isBlocked) {
           backoff.note(exposed.node, connection, "ok" in r ? "passed" : "blocked")
         }

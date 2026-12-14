@@ -20,6 +20,10 @@ export interface TurnSignal {
   readonly onStop: Effect.Effect<void>
   /** Subscribe only while this stage is active. Leaving it removes its address from the running action. */
   readonly onSkip: (node: NodeId, stage: PostStageId) => Effect.Effect<void>
+  /** Synchronously marks that non-empty prose has started streaming, ahead of event queue drain. */
+  readonly markProse: () => void
+  /** Whether non-empty prose has started streaming in this run. */
+  readonly hasProse: () => boolean
 }
 
 /** A signal and its sender, one per run. An unmatched skip can be refused immediately by the host. */
@@ -27,6 +31,7 @@ export const makeSignal = (): { readonly signal: TurnSignal; readonly send: (a: 
   const stopped = Deferred.makeUnsafe<void>()
   const skips = new Map<string, Deferred.Deferred<void>>()
   const onStop = Deferred.await(stopped)
+  let prose = false
   return {
     signal: {
       isStopped: Effect.sync(() => Deferred.isDoneUnsafe(stopped)),
@@ -39,6 +44,10 @@ export const makeSignal = (): { readonly signal: TurnSignal; readonly send: (a: 
           skips.set(key, d)
           return Deferred.await(d).pipe(Effect.ensuring(Effect.sync(() => void skips.delete(key))))
         }),
+      markProse: () => {
+        prose = true
+      },
+      hasProse: () => prose,
     },
     send: (a) => {
       const d = a.kind === "stop" ? stopped : skips.get(`${a.node}:${a.stage}`)

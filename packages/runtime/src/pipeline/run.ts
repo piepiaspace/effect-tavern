@@ -56,7 +56,6 @@ export const pipelineFor = (
     record,
     concluded,
     passageAt,
-    passageDone,
     closeScene,
     mark,
   } = scene
@@ -124,20 +123,27 @@ export const pipelineFor = (
     })
 
   const greet = (g: Greeting, parent: NodeId | null = null, transition?: Transition, emit?: Emit): Change => {
-    const next = Log.add(held.log, {
-      parent,
-      seed: held.log.next,
-      input: { text: "" },
-      read: [],
-      deliveries: [],
-      end: "end",
-      reply: [{ type: "text", text: named(g.text ?? "") }],
-      ...((g.patches?.length || g.events?.length) && { opening: { patches: g.patches ?? [], events: g.events ?? [] } }),
-      patches: [],
-      events: [],
-      theaters: {},
-      ...transition,
-    })
+    const also = transition && parent !== null ? [setStage(turnOf(parent), "passage", { status: "committed" })] : []
+    const next = Log.addWith(
+      held.log,
+      {
+        parent,
+        seed: held.log.next,
+        input: { text: "" },
+        read: [],
+        deliveries: [],
+        end: "end",
+        reply: [{ type: "text", text: named(g.text ?? "") }],
+        ...((g.patches?.length || g.events?.length) && {
+          opening: { patches: g.patches ?? [], events: g.events ?? [] },
+        }),
+        patches: [],
+        events: [],
+        theaters: {},
+        ...transition,
+      },
+      also,
+    )
     derived.at(chain(parent)).settle(next[1].node!)
     return change(emit ? commit(emit, next) : held.commit(next))
   }
@@ -151,11 +157,11 @@ export const pipelineFor = (
         ...(p.end && { end: "over" as const }),
       }
       if (!p.note?.trim()) {
-        const closed = passageDone(nodeId)
         const child = greet(p, nodeId, transition, emit)
-        yield* emit({ kind: "change", ...change(closed) })
+        yield* emit({ kind: "change", head: nodeId, node: scene.project(turnOf(nodeId)) })
         return yield* emit({ kind: "change", ...child })
       }
+      let landed: Landed | undefined
       const c = yield* skippable(
         signal,
         nodeId,
@@ -169,10 +175,14 @@ export const pipelineFor = (
           undefined,
           { patches: p.patches, events: p.events },
           transition,
+          (l) => {
+            landed = l
+          },
         ),
       )
+      const committed = c.kind === "done" ? c.value : landed
+      if (committed) return yield* after(emit, signal, committed)
       if (c.kind !== "done") return yield* concluded(emit, nodeId, "passage", c, () => Effect.void)
-      if (c.value) yield* after(emit, signal, c.value)
     })
 
   const turn = (

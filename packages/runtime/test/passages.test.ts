@@ -437,3 +437,72 @@ test("a filtered dynamic ending lands its fragment without checking or polishing
     [true, "truncated", "failed", undefined],
   )
 })
+
+test("static and dynamic passages commit parent passage:committed and child node in one atomic store write", async () => {
+  for (const mode of ["static", "dynamic"] as const) {
+    const writes: { node?: number; nodes?: readonly number[] }[] = []
+    const passageCard: Card = {
+      ...card,
+      passages: [
+        mode === "static"
+          ? { when: { path: "clock", op: "gte", value: 1 }, text: "atomic dawn", boundary: true, patches: [clock(0)] }
+          : { when: { path: "clock", op: "gte", value: 1 }, note: "atomic dawn", boundary: true, patches: [clock(0)] },
+      ],
+    }
+    const session = makeSession({
+      card: passageCard,
+      rows: () => theatersOff,
+      model: () => fake((o) => defaultAnswer(readStage(o), tick)),
+      store: {
+        read: () => undefined,
+        write: (c) => {
+          writes.push({ node: c.node?.id, nodes: c.nodes?.map((n) => n.id) })
+        },
+      },
+    })
+    const root = session.greet(passageCard.greetings[0])
+    const child = await Effect.runPromise(outcome(session.act(root.head, { text: "go" })))
+    assert.equal(child.passage, true)
+    assert.equal(session.log.nodes.get(child.parent!)!.stages?.passage?.status, "committed")
+    const passageWrite = writes.find((w) => w.node === child.id)
+    assert.ok(passageWrite, `${mode}: expected write for passage child`)
+    assert.deepEqual(
+      passageWrite.nodes,
+      [child.parent!],
+      `${mode}: parent amendment must land in the same atomic write`,
+    )
+  }
+})
+
+test("skipStage('passage') racing after passage child lands still settles the child node", async () => {
+  const sig = makeSignal()
+  let skippedAfterLand = false
+  const passageCard: Card = {
+    ...card,
+    passages: [
+      { when: { path: "clock", op: "gte", value: 1 }, note: "race dawn", boundary: true, patches: [clock(0)] },
+    ],
+  }
+  const session = makeSession({
+    card: passageCard,
+    rows: () => theatersOff,
+    model: () => fake((o) => defaultAnswer(readStage(o), tick)),
+    store: {
+      read: () => undefined,
+      write: (c) => {
+        // Fire skipStage("passage") synchronously the instant the passage child commits to the store,
+        // before emit({ kind: "change" }) yields back through skippable().
+        if (c.node?.passage && c.node.parent !== null && !skippedAfterLand) {
+          skippedAfterLand = true
+          sig.send({ kind: "skip", node: c.node.parent, stage: "passage" })
+        }
+      },
+    },
+  })
+  const root = session.greet(passageCard.greetings[0])
+  const child = await Effect.runPromise(outcome(session.act(root.head, { text: "go" }, sig.signal)))
+  assert.equal(skippedAfterLand, true)
+  assert.equal(child.passage, true)
+  assert.equal(session.log.nodes.get(child.parent!)!.stages?.passage?.status, "committed")
+  assert.equal(session.log.nodes.get(child.id)!.stages?.record?.status, "committed")
+})

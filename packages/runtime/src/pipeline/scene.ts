@@ -284,9 +284,6 @@ export const sceneFor = (
   const mark = (emit: Emit, nodeId: NodeId, key: StageKey, record: StageRecord) =>
     patch(emit, nodeId, (t) => setStage(t, key, record))
 
-  const passageDone = (nodeId: NodeId) =>
-    held.commit(Log.replace(held.log, setStage(turnOf(nodeId), "passage", { status: "committed" })))
-
   const saveTheaters = (emit: Emit, nodeId: NodeId, got: Turn["theaters"]) =>
     patch(emit, nodeId, (t) => ({ ...t, theaters: { ...t.theaters, ...got } }))
 
@@ -362,7 +359,6 @@ export const sceneFor = (
     declined,
     amend,
     passageAt,
-    passageDone,
     readingOf,
     closeScene,
     saveTheaters,

@@ -14,14 +14,21 @@ const RANK: Record<Mark, number> = { skipped: 0, passed: 1, blocked: 2 }
  *  lives as long as the session: never on a `Turn`, never stored. */
 export const makeBlockedBackoff = () => {
   const marks = new Map<NodeId, { readonly connection: string; readonly mark: Mark }>()
+  const halted = new Map<NodeId, string>()
   return {
     /** A turn starts under the id its node will have: one that landed no node leaves nothing to the next. */
-    begin: (node: NodeId) => void marks.delete(node),
+    begin: (node: NodeId) => {
+      marks.delete(node)
+      halted.delete(node)
+    },
     note: (node: NodeId, connection: string, mark: Mark) => {
       const was = marks.get(node)
       if (was?.connection === connection && RANK[was.mark] > RANK[mark]) return
       marks.set(node, { connection, mark })
     },
+    /** A partial-text (`scope: "slice"`) probe was blocked on `node`: stop remaining full-text probes on this turn
+     *  without writing a branch-level `"blocked"` mark that would extend or reset ancestor cooldown. */
+    halt: (node: NodeId, connection: string) => void halted.set(node, connection),
     /** Whether the turn of `node`, after `path`, goes without its (remaining) full-text probes: its branch cools down,
      *  or one of its own was just blocked. `asked` bypasses ancestor cooldown, never a same-node `"blocked"` mark.
      *  Another connection or model starts afresh. */
@@ -34,7 +41,7 @@ export const makeBlockedBackoff = () => {
       connection: string,
     ): boolean => {
       const own = marks.get(node)
-      if (own?.connection === connection && own.mark === "blocked") return true
+      if ((own?.connection === connection && own.mark === "blocked") || halted.get(node) === connection) return true
       if (asked) return false
       let blocked = 0
       let left = 0
@@ -42,8 +49,9 @@ export const makeBlockedBackoff = () => {
         const at = marks.get(id)
         if (!at) continue
         if (at.connection !== connection || at.mark === "passed") blocked = left = 0
-        else if (at.mark === "skipped") left--
-        else if (++blocked >= BLOCKED_TURNS) left = COOLDOWN_TURNS
+        else if (at.mark === "skipped") {
+          if (left > 0) left--
+        } else if (++blocked >= BLOCKED_TURNS) left = COOLDOWN_TURNS
       }
       return left > 0
     },

@@ -253,6 +253,12 @@ function makeSandbox(wasm: WebAssembly.Module, options: { worker?: () => Worker 
           }
         }
 
+        const finalize = () => {
+          controller.abort()
+          for (const { trace, start } of pending.values()) trace.ms = performance.now() - start
+          pending.clear()
+        }
+
         const execution = withPort(
           image,
           { source, names, decisions, budget, ...(policy.snapshot && { snapshot: policy.snapshot }) },
@@ -260,7 +266,7 @@ function makeSandbox(wasm: WebAssembly.Module, options: { worker?: () => Worker 
           policy.launcher === "inline" ? undefined : options.worker,
           (opened) => {
             port = opened
-            return Deferred.await(done)
+            return Deferred.await(done).pipe(Effect.ensuring(Effect.sync(finalize)))
           },
         )
         const cancelled = ("onStop" in signal ? signal.onStop : awaitAbort(signal)).pipe(
@@ -275,15 +281,7 @@ function makeSandbox(wasm: WebAssembly.Module, options: { worker?: () => Worker 
             }),
           ),
         )
-        return yield* timed.pipe(
-          Effect.ensuring(
-            Effect.sync(() => {
-              controller.abort()
-              for (const { trace, start } of pending.values()) trace.ms = performance.now() - start
-              pending.clear()
-            }),
-          ),
-        )
+        return yield* timed.pipe(Effect.ensuring(Effect.sync(finalize)))
       }).pipe(Effect.catch((cause) => Effect.fail(toSandboxError(cause))))
     })
   }

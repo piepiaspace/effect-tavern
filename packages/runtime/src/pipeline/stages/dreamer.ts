@@ -32,6 +32,34 @@ import type { StoryLog } from "../story.ts"
 /** A cached token costs about a tenth of a fresh one: past ten times the fresh turns, the prefix costs more than they do. */
 const WARM_RATIO = 10
 
+/** The same turn as far as its scene goes: background notebook/motifs preparation (director.ts) and note edits
+ *  may land alongside a dream on the same node, while prose/state/stage amendments invalidate an in-flight dream. */
+const sameScene = (a: Turn | undefined, b: Turn) => {
+  if (a === b || !a) return a === b
+  const {
+    notebook: _na,
+    notebookEdited: _nea,
+    motifs: _ma,
+    noteOps: _oa,
+    dreamt: _da,
+    handoff: _ha,
+    stageRevision: _sa,
+    ...x
+  } = a
+  const {
+    notebook: _nb,
+    notebookEdited: _neb,
+    motifs: _mb,
+    noteOps: _ob,
+    dreamt: _db,
+    handoff: _hb,
+    stageRevision: _sb,
+    ...y
+  } = b
+  const keys = new Set([...Object.keys(x), ...Object.keys(y)]) as Set<keyof typeof x>
+  return [...keys].every((k) => x[k] === y[k])
+}
+
 export const dreamerFor = (
   scene: Scene,
   story: StoryLog,
@@ -93,6 +121,8 @@ export const dreamerFor = (
       if (!triggerByPrewarm && (!unkept.length || (!node.boundary && freshTokens(unkept) < DREAM_AFTER_TOKENS))) return
     }
     const prompt = prewarm ? `${DREAM}${DREAM_HANDOFF}` : DREAM
+    const current = () =>
+      story.held.log.nodes.has(base) && path.every((t) => sameScene(story.held.log.nodes.get(t.id), t))
     story.tried.add(base)
     return emitting(
       (emit) =>
@@ -158,7 +188,10 @@ export const dreamerFor = (
               ? onTop(narrator.value, prefix).pipe(Effect.catchTag("tavern/ModelError", () => alone))
               : alone
           const { out, open } = yield* asking
-          if (!story.held.log.nodes.has(base)) return
+          if (!current()) {
+            story.tried.delete(base)
+            return
+          }
           const at = story.chain(base)
           const { ops, bodies, refused } = planDream(at, { before, now: scene.derived.at(at).notes(), open }, out)
           const handoff = prewarm ? out.handoff?.trim() || undefined : undefined
@@ -181,7 +214,9 @@ export const dreamerFor = (
           )!
           yield* emit({ kind: "change", ...change })
         }),
-      (left) => story.file(base, left),
+      (left) => {
+        if (left.length && current()) story.file(base, left)
+      },
     )
   }
   return { prepareDream }
