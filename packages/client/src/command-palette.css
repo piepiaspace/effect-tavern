@@ -71,13 +71,15 @@
   overscroll-behavior: contain;
   opacity: 0;
   transition:
-    opacity var(--dur-2) var(--ease),
-    scale var(--dur-2) var(--ease),
-    display var(--dur-2) var(--ease),
-    overlay var(--dur-2) var(--ease);
+    opacity 90ms ease-out,
+    translate 240ms var(--ease-spring),
+    scale 240ms var(--ease-spring),
+    display var(--dur-3) var(--ease),
+    overlay var(--dur-3) var(--ease);
   transition-behavior: allow-discrete;
   @media (prefers-reduced-motion: no-preference) {
-    scale: 0.985;
+    translate: -50% 8px;
+    scale: 0.94;
   }
   &[data-open] {
     display: flex;
@@ -86,14 +88,26 @@
       opacity: 0;
     }
     @media (prefers-reduced-motion: no-preference) {
+      translate: -50% 0;
       scale: 1;
       @starting-style {
-        scale: 0.985;
+        translate: -50% 8px;
+        scale: 0.94;
       }
     }
   }
   &[data-ending-style] {
     display: flex;
+    transition:
+      opacity var(--dur-2) ease-out,
+      translate var(--dur-2) var(--ease),
+      scale var(--dur-2) var(--ease),
+      display var(--dur-2) var(--ease),
+      overlay var(--dur-2) var(--ease);
+    @media (prefers-reduced-motion: no-preference) {
+      translate: -50% 4px;
+      scale: 0.97;
+    }
   }
   @media (prefers-reduced-motion: reduce) {
     transition-duration: var(--dur-1);

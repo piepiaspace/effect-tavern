@@ -209,14 +209,23 @@
   overflow: hidden;
   outline: none;
   transition:
-    opacity var(--dur-3) var(--ease),
-    scale var(--dur-3) var(--ease);
+    opacity 110ms ease-out,
+    scale 280ms var(--ease-spring);
   &:is([data-starting-style], [data-ending-style], [data-closed]) {
     opacity: 0;
-    scale: 0.96;
+    scale: 0.92;
   }
   &:is([data-ending-style], [data-closed]) {
-    transition-duration: var(--dur-2);
+    transition:
+      opacity var(--dur-2) ease-out,
+      scale var(--dur-2) var(--ease);
+    scale: 0.96;
+  }
+  @media (prefers-reduced-motion: reduce) {
+    transition: opacity var(--dur-2) ease-out;
+    &:is([data-starting-style], [data-ending-style], [data-closed]) {
+      scale: 1;
+    }
   }
 }
 .lightbox-stage {

@@ -185,6 +185,7 @@
   --dur-4: 300ms; /* sheet */
   --dur-5: 450ms; /* page-level */
   --ease: cubic-bezier(0.16, 1, 0.3, 1);
+  --ease-pop: cubic-bezier(0.2, 1.35, 0.35, 1); /* subtle overshoot for trigger-anchored menus & popovers */
   --ease-spring: linear(
     0,
     0.012,
@@ -291,6 +292,8 @@
     --dur-stack-open: 120ms;
     --dur-stack-close: 120ms;
     --dur-stack-lift: 120ms;
+    --ease-pop: ease-out;
+    --ease-spring: ease-out;
     --media-reveal-dur: 0ms;
     --media-reveal-blur: 0px;
   }

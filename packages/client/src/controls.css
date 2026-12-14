@@ -778,9 +778,9 @@ a[download].icon {
   translate: var(--toast-swipe-x, 0) var(--toast-swipe-y, 0);
   scale: 1;
   transition:
-    opacity var(--dur-2) var(--ease),
-    translate var(--dur-3) var(--ease),
-    scale var(--dur-2) var(--ease);
+    opacity var(--dur-2) ease-out,
+    translate 260ms var(--ease-spring),
+    scale 240ms var(--ease-spring);
   transition-behavior: allow-discrete;
   &[data-type="error"] {
     color: var(--danger);
@@ -800,7 +800,10 @@ a[download].icon {
     opacity: 0;
     translate: 0 8px;
     scale: 0.96;
-    transition-duration: var(--dur-2);
+    transition:
+      opacity var(--dur-2) ease-out,
+      translate var(--dur-2) var(--ease),
+      scale var(--dur-2) var(--ease);
   }
   @media (prefers-reduced-motion: reduce) {
     translate: none;
