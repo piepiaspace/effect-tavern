@@ -1099,12 +1099,6 @@
 }
 
 /* Writing packs */
-.pack-transfer-pop {
-  transition: opacity var(--dur-2) var(--ease);
-  &:is([data-starting-style], [data-ending-style], [data-closed]) {
-    opacity: 0;
-  }
-}
 .name-chips {
   display: flex;
   flex-wrap: wrap;

@@ -182,6 +182,7 @@
   --dur-1: 60ms; /* press, focus ring */
   --dur-2: 120ms; /* chip, toggle */
   --dur-3: 200ms; /* hover, menu, card */
+  --dur-pop: 260ms; /* overlay spring/overshoot enter */
   --dur-4: 300ms; /* sheet */
   --dur-5: 450ms; /* page-level */
   --ease: cubic-bezier(0.16, 1, 0.3, 1);
@@ -287,6 +288,7 @@
     --dur-1: 60ms;
     --dur-2: 120ms;
     --dur-3: 120ms;
+    --dur-pop: 120ms;
     --dur-4: 120ms;
     --dur-5: 120ms;
     --dur-stack-open: 120ms;

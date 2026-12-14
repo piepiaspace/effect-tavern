@@ -35,17 +35,10 @@
   position: fixed;
   inset: 0;
   background: color-mix(in oklab, var(--scrim) 65%, transparent);
-  opacity: 0;
-  transition:
-    opacity var(--dur-2) var(--ease),
-    display var(--dur-2) var(--ease),
-    overlay var(--dur-2) var(--ease);
-  transition-behavior: allow-discrete;
-  &[data-open] {
-    opacity: 1;
-    @starting-style {
-      opacity: 0;
-    }
+  opacity: 1;
+  transition: opacity var(--dur-2) var(--ease);
+  &:is([data-starting-style], [data-ending-style], [data-closed]) {
+    opacity: 0;
   }
 }
 
@@ -53,7 +46,8 @@
   position: fixed;
   inset: clamp(11vh, 14vh, 152px) auto auto 50%;
   translate: -50% 0;
-  display: none;
+  scale: 1;
+  display: flex;
   flex-direction: column;
   width: min(580px, calc(100vw - 32px));
   max-height: min(468px, 68vh);
@@ -69,48 +63,36 @@
   overflow: hidden;
   user-select: none;
   overscroll-behavior: contain;
-  opacity: 0;
-  transition:
-    opacity 90ms ease-out,
-    translate 240ms var(--ease-spring),
-    scale 240ms var(--ease-spring),
-    display var(--dur-3) var(--ease),
-    overlay var(--dur-3) var(--ease);
-  transition-behavior: allow-discrete;
+  opacity: 1;
+  transition: opacity var(--dur-2) ease-out;
+  &:is([data-starting-style], [data-ending-style], [data-closed]) {
+    opacity: 0;
+  }
   @media (prefers-reduced-motion: no-preference) {
-    translate: -50% 8px;
-    scale: 0.94;
-  }
-  &[data-open] {
-    display: flex;
-    opacity: 1;
-    @starting-style {
-      opacity: 0;
-    }
-    @media (prefers-reduced-motion: no-preference) {
-      translate: -50% 0;
-      scale: 1;
-      @starting-style {
-        translate: -50% 8px;
-        scale: 0.94;
-      }
-    }
-  }
-  &[data-ending-style] {
-    display: flex;
     transition:
       opacity var(--dur-2) ease-out,
-      translate var(--dur-2) var(--ease),
-      scale var(--dur-2) var(--ease),
-      display var(--dur-2) var(--ease),
-      overlay var(--dur-2) var(--ease);
-    @media (prefers-reduced-motion: no-preference) {
+      translate var(--dur-pop) var(--ease-spring),
+      scale var(--dur-pop) var(--ease-spring);
+    &:is([data-starting-style], [data-closed]) {
+      translate: -50% 8px;
+      scale: 0.94;
+    }
+    &[data-ending-style] {
+      transition:
+        opacity var(--dur-2) ease-out,
+        translate var(--dur-2) var(--ease),
+        scale var(--dur-2) var(--ease);
       translate: -50% 4px;
       scale: 0.97;
     }
   }
   @media (prefers-reduced-motion: reduce) {
     transition-duration: var(--dur-1);
+  }
+  @media (prefers-reduced-transparency: reduce) {
+    background: var(--surface-2);
+    backdrop-filter: none;
+    -webkit-backdrop-filter: none;
   }
 }
 

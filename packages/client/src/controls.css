@@ -25,10 +25,86 @@
 :where(.prompt-pop, .pack-transfer-pop, .tag-pop, .facet-pop, .versions, .manifest .spec-pop, .checkpoint-pop) {
   border: 0;
   border-radius: var(--radius-card);
-  background: var(--surface-3);
+  background: color-mix(in oklab, var(--surface-3) 88%, transparent);
+  backdrop-filter: blur(18px) saturate(160%);
+  -webkit-backdrop-filter: blur(18px) saturate(160%);
   color: var(--ink);
   box-shadow: var(--shadow-pop);
   outline: none;
+  transform-origin: center top;
+  transition: opacity var(--dur-2) ease-out;
+  &[data-side="top"] {
+    transform-origin: center bottom;
+    &[data-align="start"] {
+      transform-origin: left bottom;
+    }
+    &[data-align="end"] {
+      transform-origin: right bottom;
+    }
+  }
+  &[data-side="bottom"] {
+    transform-origin: center top;
+    &[data-align="start"] {
+      transform-origin: left top;
+    }
+    &[data-align="end"] {
+      transform-origin: right top;
+    }
+  }
+  &[data-side="left"] {
+    transform-origin: right center;
+    &[data-align="start"] {
+      transform-origin: right top;
+    }
+    &[data-align="end"] {
+      transform-origin: right bottom;
+    }
+  }
+  &[data-side="right"] {
+    transform-origin: left center;
+    &[data-align="start"] {
+      transform-origin: left top;
+    }
+    &[data-align="end"] {
+      transform-origin: left bottom;
+    }
+  }
+  &:is([data-starting-style], [data-ending-style], [data-closed]) {
+    opacity: 0;
+  }
+  @media (prefers-reduced-motion: no-preference) {
+    transition:
+      opacity var(--dur-2) ease-out,
+      translate var(--dur-pop) var(--ease-pop),
+      scale var(--dur-pop) var(--ease-pop);
+    &:is([data-starting-style], [data-ending-style], [data-closed]) {
+      translate: 0 calc(-1 * var(--space-1));
+      scale: 0.96 0.92;
+    }
+    &[data-side="top"]:is([data-starting-style], [data-ending-style], [data-closed]) {
+      translate: 0 var(--space-1);
+      scale: 0.96 0.92;
+    }
+    &[data-side="left"]:is([data-starting-style], [data-ending-style], [data-closed]) {
+      translate: var(--space-1) 0;
+      scale: 0.92 0.96;
+    }
+    &[data-side="right"]:is([data-starting-style], [data-ending-style], [data-closed]) {
+      translate: calc(-1 * var(--space-1)) 0;
+      scale: 0.92 0.96;
+    }
+    &:is([data-ending-style], [data-closed]) {
+      transition:
+        opacity var(--dur-2) ease-out,
+        translate var(--dur-2) var(--ease),
+        scale var(--dur-2) var(--ease);
+    }
+  }
+  @media (prefers-reduced-transparency: reduce) {
+    background: var(--surface-3);
+    backdrop-filter: none;
+    -webkit-backdrop-filter: none;
+  }
 }
 .icon.sm {
   flex: none;
@@ -787,8 +863,8 @@ a[download].icon {
   scale: 1;
   transition:
     opacity var(--dur-2) ease-out,
-    translate 260ms var(--ease-spring),
-    scale 240ms var(--ease-spring);
+    translate var(--dur-pop) var(--ease-spring),
+    scale var(--dur-pop) var(--ease-spring);
   transition-behavior: allow-discrete;
   &[data-type="error"] {
     color: var(--danger);

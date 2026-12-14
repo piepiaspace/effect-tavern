@@ -496,9 +496,9 @@
   transition: opacity var(--dur-2) ease-out;
   @media (prefers-reduced-motion: no-preference) {
     transition:
-      translate 240ms var(--ease-pop),
-      scale 240ms var(--ease-pop),
-      opacity 120ms ease-out;
+      translate var(--dur-pop) var(--ease-pop),
+      scale var(--dur-pop) var(--ease-pop),
+      opacity var(--dur-2) ease-out;
   }
   &:is([data-starting-style], [data-ending-style], [data-closed]) {
     opacity: 0;
@@ -590,9 +590,9 @@
   &:not([data-presentation="sheet"]) {
     transform-origin: center top;
     transition:
-      opacity 140ms ease-out,
-      translate 280ms var(--ease-pop),
-      scale 280ms var(--ease-pop);
+      opacity var(--dur-2) ease-out,
+      translate var(--dur-pop) var(--ease-pop),
+      scale var(--dur-pop) var(--ease-pop);
     &[data-side="top"] {
       transform-origin: center bottom;
       &[data-align="start"] {
@@ -673,6 +673,27 @@
     &[data-highlighted] {
       background: var(--ghost-hover);
     }
+    &[data-slot="menu-trigger"] {
+      &[data-open] {
+        background: var(--ghost-hover);
+        color: var(--ink);
+        .chevron {
+          color: var(--ink-2);
+          translate: 2px 0;
+        }
+      }
+      &:dir(rtl)[data-open] .chevron {
+        translate: -2px 0;
+      }
+      .chevron {
+        flex: none;
+        margin-inline-start: auto;
+        color: var(--ink-3);
+        transition:
+          color var(--dur-1) var(--ease),
+          translate var(--dur-2) var(--ease);
+      }
+    }
     &[data-disabled] {
       color: var(--ink-3);
       opacity: 0.45;
@@ -682,6 +703,14 @@
       width: 14px;
       height: 14px;
     }
+  }
+  [data-slot="menu-group-label"] {
+    padding: var(--space-1) var(--space-3) var(--space-half);
+    color: var(--ink-3);
+    font-size: var(--text-caption);
+    font-weight: 600;
+    line-height: var(--leading-tight);
+    user-select: none;
   }
   .name {
     display: flex;
@@ -759,9 +788,9 @@
   line-height: var(--leading-body);
   outline: none;
   transition:
-    opacity 110ms ease-out,
-    translate 240ms var(--ease-spring),
-    scale 240ms var(--ease-spring);
+    opacity var(--dur-2) ease-out,
+    translate var(--dur-pop) var(--ease-spring),
+    scale var(--dur-pop) var(--ease-spring);
   &:is([data-starting-style], [data-ending-style], [data-closed]) {
     opacity: 0;
     translate: 0 4px;
@@ -884,9 +913,9 @@ textarea.field {
     border-radius: var(--radius-dialog);
     box-shadow: var(--shadow-pop);
     transition:
-      opacity 120ms ease-out,
-      translate 240ms var(--ease),
-      scale 240ms var(--ease);
+      opacity var(--dur-2) ease-out,
+      translate var(--dur-pop) var(--ease),
+      scale var(--dur-pop) var(--ease);
     &:is([data-starting-style], [data-ending-style], [data-closed]) {
       transform: none;
       translate: 0 6px;
@@ -928,7 +957,7 @@ textarea.field {
 
 @media (prefers-reduced-motion: reduce) {
   :is(.sheet[data-presentation="dialog"], .snippets, .popup-list, .confirm) {
-    transition: opacity 150ms ease;
+    transition: opacity var(--dur-2) ease;
   }
   :is(.sheet[data-presentation="dialog"], .snippets, .popup-list:not([data-presentation="sheet"]), .confirm):is(
     [data-starting-style],
@@ -941,10 +970,10 @@ textarea.field {
     opacity: 0;
   }
   :is(.snippets, .popup-list:not([data-presentation="sheet"]), .confirm):is([data-ending-style], [data-closed]) {
-    transition: opacity 150ms ease;
+    transition: opacity var(--dur-2) ease;
   }
   :is(.sheet[data-presentation="dialog"], .confirm)::backdrop {
-    transition: opacity 150ms ease;
+    transition: opacity var(--dur-2) ease;
   }
 }
 

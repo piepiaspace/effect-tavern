@@ -6,6 +6,17 @@ import { ItemTransferActions, PackImport } from "../src/pack-transfer.tsx"
 // guards the shared @ui-sdk primitives and the browser-only edge cases not covered there.
 import { render } from "@solidjs/web"
 import { createAgent } from "@ui-sdk/solid/agent"
+import {
+  Menu as SdkMenu,
+  MenuContent,
+  MenuGroup,
+  MenuGroupLabel,
+  MenuItem,
+  MenuSub,
+  MenuSubContent,
+  MenuSubTrigger,
+  MenuTrigger,
+} from "@ui-sdk/solid/menu"
 import { createSignal, flush, untrack } from "solid-js"
 import { cardView } from "@effect-tavern/runtime/src/session.ts"
 import type { ModelEntry, Provider } from "@effect-tavern/provider/src/providers.ts"
@@ -1747,5 +1758,83 @@ const run = async () => {
     await quiet()
   }
   check(!document.querySelector(".cmd-dialog[data-open]"), "CommandPalette closes cleanly on Escape")
+
+  // Cascading MenuSub on .popup-list: keyboard open/close, active trigger data-open, nested content data-nested, and action close.
+  const subHost = document.createElement("div")
+  document.body.append(subHost)
+  let pickedSub = ""
+  const closeSub = render(
+    () => (
+      <SdkMenu delay={180} onAction={(v) => (pickedSub = v)}>
+        <MenuTrigger class="btn sm">Cascade Probe</MenuTrigger>
+        <MenuContent class="popup-list" side="bottom" align="start" sideOffset={4}>
+          <MenuGroup>
+            <MenuGroupLabel>Root Actions</MenuGroupLabel>
+            <MenuItem value="plain" class="item">
+              Plain Row
+            </MenuItem>
+            <MenuSub>
+              <MenuSubTrigger class="item">
+                <span>Nested Folder</span>
+                <span class="chevron" aria-hidden="true">
+                  ›
+                </span>
+              </MenuSubTrigger>
+              <MenuSubContent class="popup-list" sideOffset={-8}>
+                <MenuGroup>
+                  <MenuGroupLabel>Nested Folder</MenuGroupLabel>
+                  <MenuItem value="deep-one" class="item">
+                    Deep Action
+                  </MenuItem>
+                </MenuGroup>
+              </MenuSubContent>
+            </MenuSub>
+          </MenuGroup>
+        </MenuContent>
+      </SdkMenu>
+    ),
+    subHost,
+  )
+  await quiet()
+  checkAllNamed()
+  const cascadeBtn = subHost.querySelector<HTMLButtonElement>("button")
+  cascadeBtn?.click()
+  await quiet()
+  const rootMenu = document.querySelector<HTMLElement>('[data-slot="menu-content"]:not([data-nested])[data-open]')
+  const subTrigger = rootMenu?.querySelector<HTMLElement>('[data-slot="menu-trigger"]')
+  check(Boolean(rootMenu) && Boolean(subTrigger), "Cascade Menu opens root level with MenuSubTrigger")
+  if (subTrigger) {
+    subTrigger.focus()
+    key(subTrigger, "ArrowRight")
+    await quiet()
+    const subContent = document.querySelector<HTMLElement>('[data-slot="menu-content"][data-nested][data-open]')
+    check(
+      subTrigger.hasAttribute("data-open") && Boolean(subContent) && Boolean(subContent?.getAttribute("data-side")),
+      "MenuSub opens on ArrowRight with data-open on trigger and data-nested/data-side on submenu",
+    )
+    const deepItem = subContent?.querySelector<HTMLElement>('[data-slot="menu-item"]')
+    if (deepItem) {
+      key(deepItem, "ArrowLeft")
+      await quiet()
+      check(
+        !subTrigger.hasAttribute("data-open") &&
+          !document.querySelector('[data-slot="menu-content"][data-nested][data-open]'),
+        "ArrowLeft closes submenu and clears trigger data-open",
+      )
+      key(subTrigger, "Enter")
+      await quiet()
+      const reopenedItem = document.querySelector<HTMLElement>(
+        '[data-slot="menu-content"][data-nested][data-open] [data-slot="menu-item"]',
+      )
+      reopenedItem?.click()
+      await quiet()
+    }
+  }
+  check(
+    pickedSub === "deep-one" && !document.querySelector('[data-slot="menu-content"][data-open]'),
+    "Selecting nested MenuItem fires onAction and closes the entire menu tree",
+  )
+  closeSub()
+  subHost.remove()
 }
 fixture.run(run, { snapshot: () => agent.snapshot() })
