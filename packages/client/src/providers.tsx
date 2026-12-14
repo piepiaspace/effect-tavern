@@ -27,6 +27,7 @@ import {
   newId,
   type Opener,
   SearchField,
+  SecretInput,
   Switch,
   Segment,
   ToList,
@@ -929,8 +930,9 @@ const ProviderDetail = (props: {
                 }
               >
                 <div class="input-box grow">
-                  <CodeInput
-                    type={reveal() ? "text" : "password"}
+                  <SecretInput
+                    class="mono"
+                    masked={!reveal()}
                     enterkeyhint="done"
                     value={shownKey(x())}
                     placeholder={vault().find((s) => s.id === x().secret)?.hint ?? t("providers.keyPlaceholder")}
@@ -1493,9 +1495,8 @@ const AddProviderDialog = (props: { opener: Opener<undefined>; onAdded: (id: str
             </label>
             <label class="field-group">
               <span class="label">{t("providers.apiKey")}</span>
-              <CodeInput
-                class="field"
-                type="password"
+              <SecretInput
+                class="field mono"
                 placeholder={t("providers.enterKey")}
                 value={draft().key}
                 onInput={(e) => setDraft((d) => ({ ...d, key: e.currentTarget.value }))}

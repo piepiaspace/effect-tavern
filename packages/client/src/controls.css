@@ -118,6 +118,9 @@
 .mono {
   font-family: var(--font-mono);
 }
+.secret-mask {
+  -webkit-text-security: disc;
+}
 .spacer,
 .rv-spacer {
   flex: 1;

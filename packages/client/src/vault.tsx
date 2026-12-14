@@ -4,7 +4,7 @@
 import type { SecretView } from "@effect-tavern/provider/src/providers.ts"
 import { createSignal, For, Show } from "solid-js"
 import { read } from "./bridge.ts"
-import { ask, copyKey, Menu } from "./controls.tsx"
+import { ask, copyKey, Menu, SecretInput } from "./controls.tsx"
 import { Check, Close, Copy, Eye, EyeOff, Trash } from "./icons.tsx"
 import { providers, secrets } from "./store.ts"
 import { addSecret, deleteSecret, putProvider, secretValue, setSecret } from "./wire.ts"
@@ -80,13 +80,8 @@ export const VaultDrawer = (props: { for: string | undefined; onClose: () => voi
           </div>
           <div class="row">
             <div class="input-box sm grow">
-              <input
-                type="password"
+              <SecretInput
                 class="mono"
-                autocomplete="off"
-                autocapitalize="none"
-                autocorrect="off"
-                spellcheck="false"
                 enterkeyhint="done"
                 placeholder={t("vault.key")}
                 aria-label={t("vault.key")}

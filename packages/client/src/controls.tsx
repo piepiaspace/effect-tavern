@@ -6,7 +6,7 @@ import { Drawer as SdkDrawer, DrawerBackdrop, DrawerContent } from "@ui-sdk/soli
 import { lookup } from "@effect-tavern/provider/src/names.ts"
 import type { Format } from "@effect-tavern/provider/src/url.ts"
 import { Dynamic, type JSX } from "@solidjs/web"
-import { For, Show } from "solid-js"
+import { For, omit, Show } from "solid-js"
 import {
   AlertDialog,
   AlertDialogClose,
@@ -308,6 +308,26 @@ export const Name = (props: {
     />
   </div>
 )
+/** Non-login secret input (API keys, tokens): uses type="text" and only applies CSS masking while a value is present,
+ *  so browsers and extensions like iCloud Passwords (which also scan -webkit-text-security) don't pop up autofill on focus. */
+export const SecretInput = (props: JSX.InputHTMLAttributes<HTMLInputElement> & { masked?: boolean }) => {
+  const rest = omit(props, "class", "masked")
+  return (
+    <input
+      type="text"
+      autocomplete="off"
+      autocapitalize="none"
+      autocorrect="off"
+      spellcheck="false"
+      data-1p-ignore=""
+      data-lpignore="true"
+      data-bwignore="true"
+      data-form-type="other"
+      class={[{ "secret-mask": props.masked !== false && Boolean(props.value) }, props.class]}
+      {...rest}
+    />
+  )
+}
 /** Shared search box on @ui-sdk/solid/input with IME-safe Escape-to-clear-and-blur and focus-preserving InputClear. */
 export const SearchField = (props: {
   value: string
