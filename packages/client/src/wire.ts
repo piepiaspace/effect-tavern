@@ -676,6 +676,7 @@ export const fetchSettings = (): Promise<unknown> =>
 export interface Ends {
   lost?: (heard: boolean) => void
   idle?: () => void
+  done?: () => void
 }
 /** Sends one action; returns what closes its stream (the turn goes on on the server). */
 export const send = (action: Action, ends?: Ends): (() => void) =>
@@ -737,6 +738,7 @@ export const listen = (
       if (ac.signal.aborted) return
       if (!ended && !finished && ends.lost) return ends.lost(heard)
       finished = true
+      if (ended) ends.done?.()
       void fetchStories() // the open story's row: its size, its last line, its time
     } catch (e) {
       if (ac.signal.aborted || finished) return

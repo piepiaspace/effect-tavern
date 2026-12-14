@@ -52,6 +52,7 @@ export interface Transport {
   nodes?: () => Promise<void> // the story's timeline read again (wire.ts `fetchNodes`)
   whenActive?: (go: () => void) => () => void // `go` once the page is watched (host.ts); returns what calls it off
   notifyError?: (msg: string) => void
+  notifyInfo?: (msg: string) => void
 }
 
 // A lost stream (wire.ts `Ends`: the transport failed, typically the phone put in the background) is a lost
@@ -104,6 +105,7 @@ export const createTurn = ({
   nodes = wire.fetchNodes,
   whenActive = watched,
   notifyError,
+  notifyInfo,
 }: Transport) => {
   let streams: (() => void)[] = [] // every response this story opened: what a story switch closes
   let era = 0 // a story left, or a new action sent: a reconnect begun before it lands nothing
@@ -190,7 +192,20 @@ export const createTurn = ({
     asked = action
     registry.set(demanded, action.kind === "runStage" && action.stage === "theater" ? action.node : null)
     registry.set(runNode, action.kind === "runStage" || action.kind === "skipStage" ? action.node : null)
-    streams.push(send(action, ends))
+    const mine = era
+    const streamEnds: wire.Ends =
+      action.kind === "runStage" && action.stage === "polish"
+        ? {
+            ...ends,
+            done: () => {
+              if (mine !== era || registry.get(error)) return
+              const prev = snap.nodes.get(action.node)?.prose
+              const next = registry.get(log).nodes.get(action.node)?.prose
+              if (prev !== undefined && next === prev) notifyInfo?.(t("readings.polishUnchanged"))
+            },
+          }
+        : ends
+    streams.push(send(action, streamEnds))
   }
   /** A draft under `parent`, then the action. `text`: an edit's draft is the player's prose, shown while
    *  record runs over it. A fresh line (an act, a revised line) is nowhere else: a failed turn puts it back in the box. */
@@ -396,4 +411,5 @@ export const turn: Turn = createTurn({
   attach: wire.attach,
   stop: wire.stop,
   notifyError: (msg) => notify.error(msg),
+  notifyInfo: (msg) => notify.info(msg),
 })

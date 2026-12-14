@@ -408,6 +408,7 @@ const en: Dict = {
     settleTurn: "Settle this turn",
     stagesOf: "Stage actions for turn {n}",
     repolish: "Polish again",
+    polishUnchanged: "No polish rules matched; prose unchanged.",
     restoreProse: "Restore original prose",
     recalculate: "Recalculate state",
     degraded: "{stage} degraded",

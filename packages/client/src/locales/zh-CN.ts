@@ -407,6 +407,7 @@ const zh = {
     settleTurn: "结算此轮",
     stagesOf: "第 {n} 轮的阶段操作",
     repolish: "重新润色",
+    polishUnchanged: "未命中润色规则，正文未改动",
     restoreProse: "还原原稿",
     recalculate: "重算状态",
     degraded: "{stage}降级",
