@@ -40,9 +40,8 @@ export const AppTooltip = () => {
     let suppressed: HTMLElement | null = null
     let describedByUs: HTMLElement | null = null
     let openTimer: ReturnType<typeof setTimeout> | undefined
-    let pointerDownTimer: ReturnType<typeof setTimeout> | undefined
     let placeFrame: number | undefined
-    let recentPointerDown = false
+    let pointerModality = false
     let closedAt = 0
 
     const clearDescribe = () => {
@@ -61,6 +60,10 @@ export const AppTooltip = () => {
         // Fallback when Popover API is unavailable
       }
       const r = trigger.getBoundingClientRect()
+      if (r.width === 0 && r.height === 0) {
+        hide(false)
+        return
+      }
       const t = tip.getBoundingClientRect()
       let top = r.top - t.height - OFFSET_PX
       let side: "top" | "bottom" = "top"
@@ -147,20 +150,16 @@ export const AppTooltip = () => {
     }
 
     const onPointerDown = (e: PointerEvent) => {
-      recentPointerDown = true
-      clearTimeout(pointerDownTimer)
-      pointerDownTimer = setTimeout(() => {
-        recentPointerDown = false
-      }, 0)
+      pointerModality = true
       const target = findTip(e.target)
       if (target) suppressed = target
       if (active || pending) hide(false)
     }
 
     const onFocusIn = (e: FocusEvent) => {
-      if (recentPointerDown) return
+      if (pointerModality) return
       const target = findTip(e.target)
-      if (!target || target.matches(":disabled")) return
+      if (!target || target.matches(":disabled") || !target.matches(":focus-visible")) return
       show(target, Boolean(active))
     }
 
@@ -170,10 +169,15 @@ export const AppTooltip = () => {
     }
 
     const onKeyDown = (e: KeyboardEvent) => {
+      if (!e.metaKey && !e.ctrlKey && !e.altKey) pointerModality = false
       if (e.key === "Escape" && active) {
         e.stopPropagation()
         hide(false)
       }
+    }
+
+    const onTransitionEnd = (e: TransitionEvent) => {
+      if (active && e.target instanceof Element && e.target.contains(active)) onScrollOrResize()
     }
 
     const onScrollOrResize = () => {
@@ -195,12 +199,12 @@ export const AppTooltip = () => {
     document.addEventListener("focusin", onFocusIn, true)
     document.addEventListener("focusout", onFocusOut, true)
     document.addEventListener("keydown", onKeyDown, true)
+    document.addEventListener("transitionend", onTransitionEnd, true)
     window.addEventListener("scroll", onScrollOrResize, { capture: true, passive: true })
     window.addEventListener("resize", onScrollOrResize, { passive: true })
 
     return () => {
       clearTimeout(openTimer)
-      clearTimeout(pointerDownTimer)
       if (placeFrame !== undefined) cancelAnimationFrame(placeFrame)
       clearDescribe()
       document.removeEventListener("pointerover", onPointerOver, true)
@@ -209,6 +213,7 @@ export const AppTooltip = () => {
       document.removeEventListener("focusin", onFocusIn, true)
       document.removeEventListener("focusout", onFocusOut, true)
       document.removeEventListener("keydown", onKeyDown, true)
+      document.removeEventListener("transitionend", onTransitionEnd, true)
       window.removeEventListener("scroll", onScrollOrResize, true)
       window.removeEventListener("resize", onScrollOrResize)
     }

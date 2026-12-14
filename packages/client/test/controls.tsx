@@ -1887,6 +1887,17 @@ const run = async () => {
   await quiet()
   checkAllNamed()
   const [tipA, tipB] = Array.from(tipHost.querySelectorAll<HTMLButtonElement>("button"))
+  // Pointer-initiated programmatic focus (e.g. tapping a drawer trigger that auto-focuses a Tip) must not open a tooltip.
+  document.dispatchEvent(new PointerEvent("pointerdown", { bubbles: true, pointerType: "touch" }))
+  await quiet()
+  tipA?.focus()
+  await quiet()
+  check(
+    !document.querySelector(".app-tooltip[data-open]"),
+    "AppTooltip stays closed on programmatic focus after a pointer tap",
+  )
+  tipA?.blur()
+  key(document.body, "Tab")
   tipA?.focus()
   await quiet()
   const tipEl = document.querySelector<HTMLElement>(".app-tooltip[data-open]")
