@@ -118,6 +118,7 @@ test("(c) the server halts it (after a character): nothing runs after it, the st
   await turn.stop()
   assert.deepEqual([registry.get(stage), last().aborted], ["narrate", false])
   last().emit({ kind: "change", node: node(was, 1, "abc", "go"), head: NodeId.make(was) })
+  playOut()
   assert.equal(registry.get(log).nodes.size, was + 1)
   assert.deepEqual([registry.get(draft), registry.get(stage), registry.get(error)], [null, null, null])
 })

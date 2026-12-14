@@ -247,16 +247,59 @@ test("playout keeps CJK closing punctuation attached and wakes cleanly after a p
     "好。风",
     `waking after a pause reveals a single unit instead of dumping a multi-frame burst: ${afterWake}`,
   )
-  // Drain to completion when narrate ends (held change triggers ~0.3s catch-up).
+  // Drain to completion when narrate ends (held change triggers ~0.3s catch-up, then waits out the 340ms reveal settle).
+  const fullProse = "好。风吹过长廊，灯影摇晃不定，远处传来脚步声。"
   apply({
     kind: "change",
     head: NodeId.make(13),
-    node: node(13, 12, "好。风吹过长廊，灯影摇晃不定，远处传来脚步声。"),
+    node: node(13, 12, fullProse),
   })
-  let steps = 0
-  while (frames.length && steps++ < 40) tick()
+  let playSteps = 0
+  while (registry.get(draft)?.text !== fullProse && playSteps++ < 40) tick()
+  assert.equal(registry.get(draft)?.text, fullProse)
+  assert.ok(playSteps <= 25, `end-of-stream catch-up finishes within ~0.3s (took ${playSteps} frames)`)
+  assert.notEqual(registry.get(draft), null, "held change waits for the reveal settle window before landing")
+  let settleSteps = 0
+  while (frames.length && settleSteps++ < 40) tick()
   assert.equal(frames.length, 0)
-  assert.ok(steps <= 25, `end-of-stream catch-up finishes within ~0.3s (took ${steps} frames)`)
   assert.equal(registry.get(draft), null)
+  apply({ kind: "streamEnd" })
+})
+
+test("held settling stage and change wait for the reveal settle window, while flushHiddenProse bypasses it", () => {
+  apply({ kind: "attach", phase: "narrate", draft: { parent: NodeId.make(13), input: { text: "go" }, text: "" } })
+  apply({ kind: "delta", part: { type: "text-delta", id: "s1", text: "终。" } })
+  tick()
+  assert.equal(registry.get(draft)?.text, "终。")
+
+  // Settling stage and landing change arrive immediately after the last emitted chunk.
+  apply({ kind: "stage", phase: "polish" })
+  apply({ kind: "change", head: NodeId.make(14), node: node(14, 13, "终。") })
+
+  // Still inside the 340ms reveal settle window (~320ms elapsed = 20 frames of 16ms): both remain held.
+  for (let i = 0; i < 20; i++) tick()
+  assert.equal(registry.get(stage), "narrate", "settling stage waits while trailing blur-in is active")
+  assert.notEqual(registry.get(draft), null, "draft stays mounted until reveal settle window elapses")
+
+  // Two more frames push elapsed time past 340ms: held events drain cleanly.
+  tick()
+  tick()
+  assert.equal(registry.get(draft), null)
+  assert.equal(registry.get(log).head, 14)
+  assert.equal(frames.length, 0)
+  apply({ kind: "streamEnd" })
+
+  // Covering/hiding the reader bypasses the reveal settle wait immediately.
+  apply({ kind: "attach", phase: "narrate", draft: { parent: NodeId.make(14), input: { text: "go" }, text: "" } })
+  apply({ kind: "delta", part: { type: "text-delta", id: "s2", text: "即。" } })
+  tick()
+  apply({ kind: "stage", phase: "record" })
+  apply({ kind: "change", head: NodeId.make(15), node: node(15, 14, "即。") })
+  assert.notEqual(registry.get(draft), null)
+  setReaderCovered(true)
+  assert.equal(registry.get(draft), null, "flushHiddenProse bypasses reveal settle wait immediately")
+  assert.equal(registry.get(log).head, 15)
+  assert.equal(frames.length, 0)
+  setReaderCovered(false)
   apply({ kind: "streamEnd" })
 })

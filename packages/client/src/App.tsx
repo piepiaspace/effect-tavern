@@ -536,8 +536,8 @@ const Latest = () => {
   )
 }
 
-/** The node being written: anchored at the top when it starts, quiet status before first character, live cursor while
- *  streaming, settling pill once prose finishes. A failed turn stays as a grey ghost with
+/** The node being written: anchored at the top when it starts, quiet status before first character, blur-in prose
+ *  reveal while streaming, settling pill once prose finishes. A failed turn stays as a grey ghost with
  *  the error under it (its line is back in the box unless the reader already started typing, and copy remains available). */
 export const Draft = (props: {
   d: DraftState

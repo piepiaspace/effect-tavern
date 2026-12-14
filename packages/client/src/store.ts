@@ -352,35 +352,24 @@ export const prose = (n: Node): string => n.prose
 // (Latin words, CJK graphemes with closing punctuation kept attached) at a smoothed rate targeting a ~0.4s cushion
 // behind arrival. When the stream ends (or a post-prose event is waiting), the tail drains smoothly within ~0.3s.
 // Idling resets the frame clock so waking after a pause never dumps a multi-frame burst.
+// Playout pacing: nominal/floor speed (chars/s), cushion & end-drain (s), EMA K, frame dt bounds (s), backlog cap, blur-in settle (ms)
 const segmenter = new Intl.Segmenter()
-const BASE_SPEED = 95 // chars/s nominal pace; floor is 40% (~38 chars/s) when backlog is small
-const MIN_SPEED_RATIO = 0.4
-const BUFFER_TARGET = 0.4 // s; cushion behind live chunks so irregular bursts (e.g. Claude) don't underrun
-const END_DRAIN = 0.3 // s; finish remaining prose smoothly once narrate ends
-const SMOOTH_K = 5 // 1/s; first-order EMA smoothing on playout rate
-const FRAME_DT = 1 / 60 // s; nominal step on the first frame after waking from idle
-const MAX_DT = 0.05 // s; cap frame step so a tab hiccup never dumps a huge burst
-const BACKLOG_CAP = 400 // chars; hard latency ceiling against the live model
+const [BASE_SPEED, MIN_SPEED_RATIO, BUFFER_TARGET, END_DRAIN] = [95, 0.4, 0.4, 0.3]
+const [SMOOTH_K, FRAME_DT, MAX_DT, BACKLOG_CAP, REVEAL_SETTLE_MS] = [5, 1 / 60, 0.05, 400, 340]
 const CLOSING_PUNCT = /^[.,!?;:)\]}"'，。！？；：、）】》」』”’…—~]+/
 const LATIN_WORD = /^[A-Za-z0-9'_]+/
 const WHITESPACE = /^[ \t]+|^\n+/
 
 const nextUnitEnd = (buf: string, start: number): number => {
-  const rest = buf.slice(start)
+  const rest = buf.slice(start, start + 32)
   const ws = WHITESPACE.exec(rest)
   if (ws) return start + Math.min(ws[0].length, 4)
-
   const word = LATIN_WORD.exec(rest)
-  let end: number
-  if (word) {
-    end = start + Math.min(word[0].length, 24)
-  } else {
-    const first = segmenter.segment(rest)[Symbol.iterator]().next().value
-    end = start + (first ? first.segment.length : 1)
-  }
-
+  let end = word
+    ? start + Math.min(word[0].length, 24)
+    : start + (segmenter.segment(rest)[Symbol.iterator]().next().value?.segment.length ?? 1)
   if (end < buf.length) {
-    const punct = CLOSING_PUNCT.exec(buf.slice(end))
+    const punct = CLOSING_PUNCT.exec(buf.slice(end, end + 8))
     if (punct) end += Math.min(punct[0].length, 4)
   }
   return end
@@ -389,24 +378,17 @@ const nextUnitEnd = (buf: string, start: number): number => {
 const play = {
   buf: "",
   head: 0,
-  rate: 0, // chars/s smoothed playout rate
-  credit: 0, // sub-unit playout budget carried between frames
-  at: 0, // last frame timestamp (0 while parked idle)
+  rate: 0,
+  credit: 0,
+  at: 0,
+  lastEmitAt: undefined as number | undefined,
   frame: undefined as number | undefined,
-  ended: true, // nothing more to play: the loop stops when the buffer is empty
+  ended: true,
 }
 const queued = () => play.buf.length - play.head
 const resetPlay = (ended = true) => {
   if (play.frame !== undefined) cancelAnimationFrame(play.frame)
-  Object.assign(play, {
-    buf: "",
-    head: 0,
-    rate: 0,
-    credit: 0,
-    at: 0,
-    frame: undefined,
-    ended,
-  })
+  Object.assign(play, { buf: "", head: 0, rate: 0, credit: 0, at: 0, lastEmitAt: undefined, frame: undefined, ended })
 }
 /** Discard prose left from a stream that can no longer be resumed. */
 export const discardQueuedProse = (): void => {
@@ -416,6 +398,11 @@ export const discardQueuedProse = (): void => {
 let readerCovered = false
 const hiddenPage = () => typeof document !== "undefined" && document.hidden
 const suspended = () => hiddenPage() || readerCovered
+const reducedMotion = () => typeof matchMedia === "function" && matchMedia("(prefers-reduced-motion: reduce)").matches
+const revealWaiting = (now = performance.now()): boolean =>
+  play.lastEmitAt !== undefined && !suspended() && !reducedMotion() && now - play.lastEmitAt < REVEAL_SETTLE_MS
+const needsRevealSettle = (e: Wire): boolean =>
+  (e.kind === "stage" && settling(e.phase)) || (e.kind === "change" && e.node !== undefined)
 /** Suspend 60fps playout while the reader is covered by a full-stage page (Timeline, Settings, etc.). */
 export const setReaderCovered = (covered: boolean): void => {
   readerCovered = covered
@@ -440,6 +427,7 @@ const tick = () => {
   if (pending === 0) {
     play.at = 0
     play.credit = 0
+    if (held.length > 0) play.frame ??= requestAnimationFrame(tick)
     return
   }
   const now = performance.now()
@@ -476,6 +464,7 @@ const tick = () => {
       play.buf = play.buf.slice(play.head)
       play.head = 0
     }
+    play.lastEmitAt = now
     appendProse(text)
   }
   if (queued() > 0 || held.length > 0) play.frame ??= requestAnimationFrame(tick)
@@ -483,7 +472,8 @@ const tick = () => {
 
 // An event that arrives while prose is still queued waits behind it, so the stage, the node and an
 // error never overtake the prose on screen (a fast model ends narrate with a cushion still to play). Deltas flow while
-// nothing waits; behind a waiting event they wait too, in order.
+// nothing waits; behind a waiting event they wait too, in order. Terminal settling/landing events also wait out the
+// reveal settle window after the last emitted chunk so trailing `.prose-in` spans finish before switching to StaticBlock.
 let held: Wire[] = []
 const flows = (e: Wire) => e.kind === "delta"
 export const apply = (e: Wire): void => {
@@ -495,11 +485,17 @@ export const apply = (e: Wire): void => {
     return
   }
   if (suspended()) flushHiddenProse()
-  if (held.length || (queued() > 0 && !flows(e))) held.push(e)
-  else applyNow(e)
+  if (held.length || (queued() > 0 && !flows(e)) || (needsRevealSettle(e) && revealWaiting())) {
+    held.push(e)
+    if (queued() === 0) play.frame ??= requestAnimationFrame(tick)
+  } else {
+    applyNow(e)
+  }
 }
 const drain = () => {
-  while (held.length && (queued() === 0 || flows(held[0]))) applyNow(held.shift()!)
+  const now = performance.now()
+  while (held.length && (queued() === 0 || flows(held[0])) && !(needsRevealSettle(held[0]) && revealWaiting(now)))
+    applyNow(held.shift()!)
 }
 /** Hidden or covered readers flush queued prose in one step without running the 60fps playout loop. */
 export const flushHiddenProse = () => {

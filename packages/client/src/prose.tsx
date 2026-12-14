@@ -1,10 +1,7 @@
 // The prose drawn: each block of src/markdown.ts as the reader's DOM. A block parses under a memo keyed by its
 // text, so a landed turn never re-renders and the draft re-renders only the block being written, per frame; a
 // block that stops being the last one, or a draft that stops streaming, keeps its DOM (its text is the same
-// string). `tail` is what rides after the last glyph (the draft's cursor): a reactive slot inside the last
-// block's last text holder (the paragraph, the heading, the quote's last paragraph, the list's last item, the
-// fence, the table's last cell), so moving on to a new block only moves the cursor and never rebuilds a <p>.
-// A link is a link only on http(s) or mailto; raw HTML and an image are text, as markdown.ts says.
+// string). A link is a link only on http(s) or mailto; raw HTML and an image are text, as markdown.ts says.
 import type { TimelineNode as Node } from "@effect-tavern/runtime/src/projection.ts"
 import { type JSX } from "@solidjs/web"
 import { createMemo, For, Show } from "solid-js"
@@ -21,6 +18,7 @@ export { plain } from "./markdown.ts"
 
 const SAFE = /^(https?:|mailto:)/i
 const BLUR_IN_MS = 340
+const BATCH_BUCKET_MS = 50
 const MAX_BLUR_JUMP = 64
 const MAX_INITIAL_BLUR = 32
 
@@ -289,14 +287,25 @@ const LiveBlock = (props: { text: string; open?: boolean; last: boolean }) => {
   // the same string in → the same nodes: a block that is no longer last, or no longer streaming, holds its DOM
   const text = createMemo(() => (props.open && props.last ? mend(props.text) : props.text))
   const nodes = createMemo(() => parse(text()))
+  let prevNodes: readonly RootContent[] | undefined
   let prevLen = 0
   let prevBatches: BirthBatch[] = []
-  const reveal = createMemo<RevealState | undefined>(() => {
+  const reveal = createMemo<RevealState | undefined>((prev) => {
     const ns = nodes()
-    if (!props.open || !props.last) {
+    if (!props.open) {
+      prevNodes = undefined
       prevLen = 0
       prevBatches = []
       return undefined
+    }
+    if (!props.last) {
+      if (prevNodes === undefined) {
+        prevNodes = ns
+        prevLen = blockLength(ns)
+        prevBatches = []
+        return undefined
+      }
+      if (ns === prevNodes) return prev
     }
     const len = blockLength(ns)
     const now = performance.now()
@@ -305,11 +314,17 @@ const LiveBlock = (props: { text: string; open?: boolean; last: boolean }) => {
       const delta = len - prevLen
       const snapshot = prevLen === 0 && delta > MAX_INITIAL_BLUR
       if (!snapshot && delta <= MAX_BLUR_JUMP) {
-        active.push({ start: prevLen, end: len, born: now })
+        const latest = active[active.length - 1]
+        if (latest && now - latest.born < BATCH_BUCKET_MS && latest.end === prevLen) {
+          active[active.length - 1] = { start: latest.start, end: len, born: latest.born }
+        } else {
+          active.push({ start: prevLen, end: len, born: now })
+        }
       }
     } else if (len < prevLen) {
       active.length = 0
     }
+    prevNodes = ns
     prevLen = len
     prevBatches = active
     return active.length ? { batches: active, now } : undefined

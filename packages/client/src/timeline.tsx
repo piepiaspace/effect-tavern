@@ -1,7 +1,18 @@
 // Timeline: log-tree page over the reader (lanes.ts layout, .inspect chrome, timeline.css rail/node pane).
 import * as L from "@effect-tavern/runtime/src/log.ts"
 import type { TimelineNode as Node } from "@effect-tavern/runtime/src/projection.ts"
-import { createMemo, createProjection, createSignal, For, Match, onSettled, Show, Switch, untrack } from "solid-js"
+import {
+  createEffect,
+  createMemo,
+  createProjection,
+  createSignal,
+  For,
+  Match,
+  onSettled,
+  Show,
+  Switch,
+  untrack,
+} from "solid-js"
 import { read } from "./bridge.ts"
 import { Segment } from "./controls.tsx"
 import { Back } from "./icons.tsx"
@@ -254,6 +265,15 @@ export const Timeline = () => {
       ro.disconnect()
     }
   })
+  createEffect(
+    () => [headCell(), all().head, geo()] as const,
+    () => {
+      if (!syncGraph) return
+      const raf = requestAnimationFrame(() => syncGraph?.(true))
+      return () => cancelAnimationFrame(raf)
+    },
+    { defer: true },
+  )
 
   const Single = (p: { c: Cell; id: Id }) => {
     const n = () => node(p.id)!
@@ -301,8 +321,12 @@ export const Timeline = () => {
   // list is where one is picked; a station is too narrow to hold a key per version
   const Cluster = (p: { c: Cell }) => {
     const at = () => {
-      const i = p.c.ids.indexOf(selected()!)
-      return Math.max(0, i < 0 ? p.c.ids.indexOf(all().head!) : i)
+      for (const id of [selected(), all().head, target()]) {
+        if (id === null) continue
+        const i = p.c.ids.indexOf(id)
+        if (i >= 0) return i
+      }
+      return 0
     }
     const shown = () => node(p.c.ids[at()])!
     return (
@@ -320,9 +344,19 @@ export const Timeline = () => {
             {at() + 1}/{p.c.ids.length}
           </span>
           <span class={CELL_WHERE} />
-          <Show when={p.c.ids.some(isHead)}>
-            <span class="tag solid h-auto px-1">HEAD</span>
-          </Show>
+          <Switch>
+            <Match when={p.c.ids.some(isHead)}>
+              <span class="tag solid h-auto px-1">HEAD</span>
+            </Match>
+            <Match when={p.c.ids.some(isTarget)}>
+              <span class="tag ok h-auto px-1">→leaf</span>
+            </Match>
+            <Match when={shown().end === "stopped" || shown().end === "truncated"}>
+              <span class="tag bad h-auto px-1">
+                {t(shown().end === "stopped" ? "timeline.stopBadge" : "timeline.truncBadge")}
+              </span>
+            </Match>
+          </Switch>
         </div>
         <div class={CELL_ROW2}>{textOf(shown())}</div>
       </button>

@@ -1,6 +1,6 @@
 // Sticky turn ruler and floating bottom navigation dock for the Timeline graph pane (timeline.tsx).
 import type { TimelineNode as Node } from "@effect-tavern/runtime/src/projection.ts"
-import { For, Show } from "solid-js"
+import { createMemo, For, Show } from "solid-js"
 import { Caret, Expand, Up } from "./icons.tsx"
 import { type Cell, DRAFT, type Thread } from "./lanes.ts"
 import { Tip } from "./tooltip.tsx"
@@ -21,39 +21,46 @@ export const TimelineRail = (props: {
 }) => (
   <div class="tl-rail" style={{ width: `${props.rulerWidth}px`, height: `${props.plotHeight}px` }}>
     <For each={props.threads} keyed={(th) => th.root ?? DRAFT}>
-      {(th, i) => (
-        <For
-          each={(() => {
+      {(th, i) => {
+        const range = createMemo(
+          () => {
             const { minY, maxY } = props.viewRange
             const base = props.threadRowsTop(i())
             const start = Math.max(0, Math.floor((minY - base) / props.step))
             const end = Math.min(th().rows - 1, Math.ceil((maxY - base) / props.step))
-            return end < start ? [] : Array.from({ length: end - start + 1 }, (_, k) => start + k)
-          })()}
-          keyed={false}
-        >
-          {(r) => (
-            <button
-              type="button"
-              class="tl-tick"
-              data-lit={props.line[0]?.id === th().root && r() < props.line.length ? "" : undefined}
-              data-active={props.selCell?.thread === i() && props.selCell?.row === r() ? "" : undefined}
-              data-head={props.headCell?.thread === i() && props.headCell?.row === r() ? "" : undefined}
-              aria-label={
-                props.threads.length > 1 && th().root !== null
-                  ? t("timeline.jumpTurnThread", { root: th().root!, n: r() + 1 })
-                  : t("timeline.jumpTurn", { n: r() + 1 })
-              }
-              style={{
-                top: `${Math.round((props.threadRowsTop(i()) + r() * props.step + 23) * props.scale - 12)}px`,
-              }}
-              onClick={() => props.onJumpTurn(i(), r())}
-            >
-              T{r() + 1}
-            </button>
-          )}
-        </For>
-      )}
+            return end < start ? { start: 0, end: -1 } : { start, end }
+          },
+          { equals: (a, b) => a.start === b.start && a.end === b.end },
+        )
+        const rows = createMemo(() => {
+          const { start, end } = range()
+          return end < start ? [] : Array.from({ length: end - start + 1 }, (_, k) => start + k)
+        })
+        return (
+          <For each={rows()}>
+            {(r) => (
+              <button
+                type="button"
+                class="tl-tick"
+                data-lit={props.line[0]?.id === th().root && r < props.line.length ? "" : undefined}
+                data-active={props.selCell?.thread === i() && props.selCell?.row === r ? "" : undefined}
+                data-head={props.headCell?.thread === i() && props.headCell?.row === r ? "" : undefined}
+                aria-label={
+                  props.threads.length > 1 && th().root !== null
+                    ? t("timeline.jumpTurnThread", { root: th().root!, n: r + 1 })
+                    : t("timeline.jumpTurn", { n: r + 1 })
+                }
+                style={{
+                  top: `${Math.round((props.threadRowsTop(i()) + r * props.step + 23) * props.scale - 12)}px`,
+                }}
+                onClick={() => props.onJumpTurn(i(), r)}
+              >
+                T{r + 1}
+              </button>
+            )}
+          </For>
+        )
+      }}
     </For>
   </div>
 )
