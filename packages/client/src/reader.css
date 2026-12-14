@@ -559,7 +559,7 @@ main > section:focus-within > :is(.actions, .theater) .acts,
 }
 .versions {
   width: min(20rem, calc(100vw - 2 * var(--space-4)));
-  max-height: min(18rem, var(--available-height));
+  max-height: min(18rem, var(--available-height, 18rem));
   overflow-y: auto;
   overscroll-behavior: contain;
   padding: var(--space-1);

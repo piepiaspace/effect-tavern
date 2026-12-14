@@ -16,7 +16,7 @@ interface Feel {
 const POINTER: Feel = { grow: 3.5, maxScale: 1.07, stretch: 3.5, pull: 5, press: [420, 29], release: [230, 23.5] }
 const TOUCH: Feel = { grow: 8, maxScale: 1.14, stretch: 5, pull: 7, press: [515, 27], release: [250, 12.5] }
 
-const TARGET = ".btn, .select, .switch, .seg-pill-item, .send"
+const TARGET = ".btn, .select-face, .switch, .seg-pill-item, .send"
 const NO_STRETCH = ".seg-pill-item"
 const DISABLED = ':disabled, [aria-disabled="true"]'
 const HELD_MS = 120
@@ -37,7 +37,7 @@ function matchTarget(node: EventTarget | null): HTMLElement | null {
   if (!(node instanceof Element)) return null
   const el = node.closest<HTMLElement>(TARGET)
   if (!el) return null
-  if (el.matches(DISABLED)) return null
+  if (el.matches(DISABLED) || el.closest(DISABLED)) return null
   if (el.closest('[data-press="off"], .btn-join')) return null
   return el
 }

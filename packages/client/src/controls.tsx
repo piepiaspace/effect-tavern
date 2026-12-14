@@ -121,17 +121,24 @@ export const Menu = <T extends string>(props: {
       presentation="auto"
     >
       <SelectTrigger class={{ select: true, sm: !!props.small }} aria-label={props.label}>
-        <Show when={current()?.glyph}>{(g) => <Family id={g()} />}</Show>
-        <span class="label">{current()?.label ?? props.placeholder ?? ""}</span>
-        <Show when={current()?.wrap}>
-          <WrapMark />
-        </Show>
-        <Show when={reason()}>
-          {(r) => <span class="tag warn">{r() === "removed" ? t("settings.removed") : t("settings.disabled")}</span>}
-        </Show>
-        <Caret class="caret" />
+        <span class="select-face">
+          <Show when={current()?.glyph}>{(g) => <Family id={g()} />}</Show>
+          <span class="label">{current()?.label ?? props.placeholder ?? ""}</span>
+          <Show when={current()?.wrap}>
+            <WrapMark />
+          </Show>
+          <Show when={reason()}>
+            {(r) => <span class="tag warn">{r() === "removed" ? t("settings.removed") : t("settings.disabled")}</span>}
+          </Show>
+          <Caret class="caret" />
+        </span>
       </SelectTrigger>
-      <SelectContent class={{ "popup-list": true, framed: true, fit: !!props.fit }} sideOffset={4} align="start">
+      <SelectContent
+        class={{ "popup-list": true, framed: true, fit: !!props.fit }}
+        sideOffset={4}
+        align="start"
+        collisionPadding={8}
+      >
         <div class="rows scroller">
           <For each={props.options} keyed={(o) => o.value}>
             {(o) => (
