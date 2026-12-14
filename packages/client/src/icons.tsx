@@ -25,6 +25,7 @@ import cloudDownload from "kubai-icons/line/icons/cloud-download"
 import copy from "kubai-icons/line/icons/copy"
 import cornerDownLeft from "kubai-icons/line/icons/corner-down-left"
 import cube from "kubai-icons/line/icons/cube"
+import curtains from "kubai-icons/line/icons/curtains"
 import dice from "kubai-icons/line/icons/dice"
 import download from "kubai-icons/line/icons/download"
 import eye from "kubai-icons/line/icons/eye"
@@ -181,6 +182,7 @@ export const Write = /* @__PURE__ */ make(feather) // the Writing workbench (sid
 export const Clue = /* @__PURE__ */ make(search)
 export const Read = /* @__PURE__ */ make(bookOpen) // lookup's read of entries (inspector.tsx)
 export const Record = /* @__PURE__ */ make(notebook)
+export const Aside = /* @__PURE__ */ make(curtains) // 小剧场 (readings.tsx Demand)
 export const Plus = /* @__PURE__ */ make(plus) // one more of a list
 export const Stop = /* @__PURE__ */ make(square)
 export const Close = /* @__PURE__ */ make(x)

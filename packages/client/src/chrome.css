@@ -9,7 +9,7 @@
 .record-pill {
   position: relative;
   height: var(--control-sm);
-  padding: 0 var(--space-1);
+  padding: 0 var(--space-2);
   border-radius: var(--radius-pill);
   background: var(--alpha-1);
   display: inline-flex;
@@ -23,10 +23,6 @@
     width: var(--icon-sm);
     height: var(--icon-sm);
   }
-}
-button.record-pill:active {
-  background: var(--ghost-active);
-  scale: 0.96;
 }
 
 .sheet {
@@ -807,9 +803,6 @@ textarea.field {
 }
 
 @media (hover: hover) and (pointer: fine) {
-  button.record-pill:hover {
-    background: var(--ghost-active);
-  }
   .sheet header > .picked-bar .icon.danger:hover:not(:disabled) {
     background: var(--danger-soft);
   }

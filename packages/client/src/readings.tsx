@@ -15,7 +15,22 @@ import { Dialog, DialogClose, DialogContent, DialogTitle } from "@ui-sdk/solid/d
 import { createMenuController, Menu, MenuContent, MenuItem, MenuTrigger } from "@ui-sdk/solid/menu"
 import { type DialogHandle, dialogHandle } from "./controls.tsx"
 import { copyText } from "./host.ts"
-import { Back, Change, Check, Close, Clue, Copy, Die, Edit, More, Record, Reword, Swipe, Warning } from "./icons.tsx"
+import {
+  Aside,
+  Back,
+  Change,
+  Check,
+  Close,
+  Clue,
+  Copy,
+  Die,
+  Edit,
+  More,
+  Record,
+  Reword,
+  Swipe,
+  Warning,
+} from "./icons.tsx"
 import { MediaFrame } from "./lightbox.tsx"
 import { activePortraits, illustrationTheaterIds } from "./media.ts"
 import { close } from "./pages.ts"
@@ -688,8 +703,13 @@ const DemandMenu = (props: {
         if (chosen) turn.demand(props.node.id, chosen.value)
       }}
     >
-      <MenuTrigger class="btn" disabled={props.busy} aria-label={t("readings.asideOf", { n: props.n })}>
-        {t("readings.aside")}
+      <MenuTrigger
+        class="icon"
+        disabled={props.busy}
+        title={t("readings.aside")}
+        aria-label={t("readings.asideOf", { n: props.n })}
+      >
+        <Aside aria-hidden="true" />
       </MenuTrigger>
       <MenuContent class="popup-list" side="top" align="start" sideOffset={4}>
         <For each={props.demands} keyed={(o) => o.value}>
@@ -721,14 +741,15 @@ export const Demand = (props: { node: Node; n: number; consumedIds?: ReadonlySet
           fallback={
             <button
               type="button"
-              class="btn"
+              class="icon"
               disabled={busy()}
+              title={t("readings.aside")}
               aria-label={t("readings.asideOf", { n: props.n })}
               aria-haspopup="menu"
               aria-expanded="false"
               onClick={() => setArmed(true)}
             >
-              {t("readings.aside")}
+              <Aside aria-hidden="true" />
             </button>
           }
         >
@@ -868,7 +889,7 @@ const RecordPill = (props: { node: Node; n: number }) => {
   }
   return (
     <>
-      <button class="record-pill" aria-label={t("common.record")} onClick={open}>
+      <button type="button" class="icon" title={t("common.record")} aria-label={t("common.record")} onClick={open}>
         <Record aria-hidden="true" />
       </button>
       <Show when={mounted()}>
