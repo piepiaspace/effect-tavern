@@ -5,7 +5,7 @@ sidebar:
   order: 6
 ---
 
-视图（`ViewShell`）是显示在正文下方的 HTML 和 CSS 模板，适合做状态栏、面板和选项按钮。它不运行脚本，也不会交给模型。
+视图（`Card.views`，由统一的 **Frontend Provider** 驱动）是运行在隔离 `<iframe sandbox="allow-scripts">` 与严格 CSP（`connect-src 'none'`）里的 HTML、CSS 与 JavaScript/TypeScript 组件，适合做流内状态栏、小剧场面板、常驻侧栏 Dock，乃至整屏交互舞台。视图内容永远不会发给模型，且玩家随时可以通过顶栏的「原生阅读视图」开关回到原生界面。
 
 完整规则见[视图参考](https://github.com/piepiaspace/effect-tavern/blob/main/skills/card-author/references/views.md)，也可以直接参考[示例卡](https://github.com/piepiaspace/effect-tavern/blob/main/skills/card-author/examples/status-view.yaml)。
 
@@ -22,56 +22,63 @@ views:
       .fill { display: block; height: 100%; width: calc(var(--ratio, 0) * 100%); background: var(--ok); }
       [data-band="out"] .fill { background: var(--danger); }
     html: |
-      <div class="gauge" role="meter" aria-label="炉温" data-var-ratio="meta.warmth.ratio" data-attr-band="meta.warmth.band">
+      <div class="gauge" id="gauge" role="meter" aria-label="炉温">
         <span class="fill"></span>
       </div>
-      <p><span data-text="meta.warmth.bandLabel"></span> (<span data-text="state.warmth"></span> / <span data-text="meta.warmth.max"></span>)</p>
+      <p id="label"></p>
+    script: |
+      const gauge = document.getElementById("gauge")!
+      const label = document.getElementById("label")!
+      const render = (snap: typeof tavern.current) => {
+        const meta = snap.meta.warmth
+        gauge.style.setProperty("--ratio", String(meta?.ratio ?? 0))
+        if (meta?.band) gauge.dataset.band = meta.band
+        label.textContent = `${meta?.bandLabel ?? ""} (${snap.state.warmth} / ${meta?.max ?? 100})`
+      }
+      render(tavern.current)
+      tavern.subscribe(render)
 ```
 
-## 显示在哪一轮
+## 表面与驻留方式
 
-- `latest`：只显示在最新一轮，可以读取 `derived` 值。没有接管小剧场时，默认使用这种方式。
-- `turn`：显示在每个有对应小剧场的回合，只读取那一轮的数据。接管了小剧场时，默认使用这种方式。
+- `surface: "inline"`（默认）嵌入阅读流中：
+  - `residency: "latest"`（未接管小剧场时默认）挂载在正文底部的稳定尾槽中，跨流式生成与回合结算持续保活，零重载。
+  - `residency: "past"` 只显示在历史回合，方便与同一小剧场的 `latest` 实时 HUD 配对。
+  - `residency: "turn"`（接管小剧场时默认）显示在每个有对应小剧场的回合，并通过视口虚拟化按需挂载。
+- `surface: "dock"` 常驻在阅读器一侧（`dock: "side" | "top" | "bottom"`）。
+- `surface: "stage"` 接管整个阅读视口，并接收分支 `history` 与 `checkout` 切换事件。
 
-`consumes` 用来接管小剧场，让视图代替默认界面。由 `latest` 视图接管的小剧场，不会在历史回合显示；需要保留时，请改用 `turn` 视图。
+`consumes` 用来接管一个或多个小剧场，让视图代替默认界面。
 
-## 可以读取什么
+## `window.tavern` SDK
 
-每个指令读取一条路径，不支持表达式或宏。
+每个视图首帧即可同步读取 `tavern.current`，并订阅后续变化：
 
-| 路径 | 内容 | 限制 |
-| --- | --- | --- |
-| `state.*` | 那一轮的状态 | 无 |
-| `meta.*` | 字段的名称、范围、比例和分段 | 无 |
-| `derived.*` | 卡片 `logic` 算出的值 | 仅 `latest` |
-| `theater.*` | 本轮小剧场 | 无 |
-| `value` | 被接管小剧场的值 | 只接管一个小剧场时可用 |
-| `consts.*`、`names.*`、`media.*` | 固定内容、代称和图片 | 无 |
-
-## 常用指令
-
-| 指令 | 用途 |
+| API | 用途 |
 | --- | --- |
-| `data-text` | 显示文字 |
-| `data-if`、`data-unless` | 按条件显示 |
-| `data-each` 配合 `data-as` | 重复显示列表项 |
-| `data-attr-*`、`data-var-*` | 把数据交给 CSS，用来换色或绘制比例 |
-| `data-media` | 显示目录中的图片 |
-| `data-fill` | 点击按钮，把文字填入输入框，但不发送 |
+| `tavern.current` / `tavern.subscribe(fn)` | 读取当前 `FrontendSnapshot`（`state`、`meta`、`derived`、`theaters`、`value`、`turn`、`media`、`status`、`theme`、`composer`、`history`）并响应更新 |
+| `tavern.on(event, fn)` | 订阅 `prose:delta`、`state:patch`、`theater:update`、`status:change`、`theme:change`、`composer:change` 或 `snapshot` 事件 |
+| `tavern.media(catalog, item?)` | 读取立绘（`tavern.media("ri")`）或目录资源（`tavern.media("scenes", "dusk")`） |
+| `tavern.fill(text \| { text, note })` | 把文字或导演备注填入宿主输入框，但不发送 |
+| `tavern.send(text, opts?)` / `tavern.demand(id)` | 提交一轮对话或按需触发一个小剧场 |
+| `tavern.act(type, payload?)` | 在 Tier 2 QuickJS 中执行确定性 `card.logic.act`（`<2ms`），零模型调用 |
+| `tavern.lightbox(catalog, item)` | 在宿主灯箱中打开目录图片 |
 
-颜色优先使用 `--ink`、`--line`、`--primary` 等界面变量，或使用 `light-dark()`，以便适配深浅主题。
+宿主会自动注入可选的 `@layer tavern` 样式表（`.tv-card`、`.tv-bar`、`.tv-btn`、`.tv-chip` 等）与深浅主题变量（`--ink`、`--line`、`--primary` 等），方便适配深浅主题。
 
-## 检查与预览
+## 类型生成、检查与预览
 
 ```sh
+tavern card types my-card.yaml --out tavern.d.ts
 tavern card check my-card.yaml
+tavern card dev my-card.yaml
 tavern card view my-card.yaml --views --scenario scenario.yaml
 ```
 
-`check` 会指出视图出错的行和列。`view --views` 会用测试场景输出视图挂载状态与每条绑定的求值结果，不会调用模型。
+`card types` 生成面向当前卡片的严格 `tavern.d.ts`；`card dev` 启动本地热重载预览服务；`view --views` 用测试场景输出视图挂载状态与投影快照，不会调用模型。
 
-<Aside type="caution" title="视图的限制">
-  视图不能运行脚本、使用行内样式、加载外部样式或字体，也不能修改状态或播放声音。图片要通过目录添加。切换到新一轮时，`latest` 视图中的页签和折叠状态会重置。
+<Aside type="caution" title="沙箱边界">
+  视图运行在不透明源 iframe 与 `connect-src 'none'` 约束下：无法访问 `window.parent`、`localStorage`、cookie 或外部网络请求。图片与音频需通过 `catalogs` 声明。
 </Aside>
 
 ## 图片与音频

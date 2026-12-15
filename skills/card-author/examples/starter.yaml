@@ -2,7 +2,7 @@
 # Copy this file to start a new card: replace names, prose, fields, and view styling.
 id: starter
 title: 起点模板
-summary: 中立最小模板卡：演示状态树与阶梯（x-bands/meta）、卡片逻辑派生量（derived）、视图常量（consts）与流内视图。
+summary: 中立最小模板卡：演示状态树与阶梯（x-bands/meta）、卡片逻辑派生量（derived）与沙箱流内视图（window.tavern）。
 version: "1.0"
 source: hand
 names:

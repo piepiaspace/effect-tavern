@@ -12,6 +12,7 @@ import {
 import type { Schema } from "effect"
 import { Button } from "@ui-sdk/solid/button"
 import { createMemo, createSignal, For, onSettled, Show } from "solid-js"
+import { Stepper, Switch } from "../controls.tsx"
 import { t } from "../i18n.ts"
 import { FrontendSandbox } from "./surfaces.tsx"
 import { currentThemeScheme } from "./tokens.ts"
@@ -34,8 +35,22 @@ export const FrontendPreviewPanel = (props: { readonly card: Card }) => {
 
   const compiled = createMemo(() => compileState(props.card.state))
   const fields = createMemo(() => compiled().listFields())
-  const [stateVal, setStateVal] = createSignal<Schema.Json>(() => compiled().initial)
+  const stateForOpening = (idx: number): Schema.Json => {
+    const base = compiled().initial
+    const patches = props.card.greetings[idx]?.patches
+    if (!patches?.length) return base
+    try {
+      return applyPatch(base, patches)
+    } catch {
+      return base
+    }
+  }
   const [openingIdx, setOpeningIdx] = createSignal(0)
+  const [stateVal, setStateVal] = createSignal<Schema.Json>(() => stateForOpening(0))
+  const selectOpening = (idx: number) => {
+    setOpeningIdx(idx)
+    setStateVal(stateForOpening(idx))
+  }
   const [streamingProse, setStreamingProse] = createSignal<{ prose: string; turnNumber: number } | null>(null)
   const [status, setStatus] = createSignal<FrontendStatus>({ phase: "idle", busy: false, streaming: false })
   const [diagnostics, setDiagnostics] = createSignal<
@@ -86,8 +101,8 @@ export const FrontendPreviewPanel = (props: { readonly card: Card }) => {
     const opening = props.card.greetings[openingIdx()]
     const media = projectFrontendMedia({
       catalogs: props.card.catalogs,
-      resolveUrl: (catalog, item) =>
-        resolveCatalogUrl(props.card.catalogs, { kind: "illustration", nodeId: 0, catalog, item }),
+      nodeId: 0,
+      resolveTarget: (target) => resolveCatalogUrl(props.card.catalogs, target),
     })
     return projectFrontendSnapshot({
       view,
@@ -136,7 +151,7 @@ export const FrontendPreviewPanel = (props: { readonly card: Card }) => {
                 <Button
                   class="btn sm"
                   aria-pressed={openingIdx() === i() ? "true" : "false"}
-                  onClick={() => setOpeningIdx(i())}
+                  onClick={() => selectOpening(i())}
                 >
                   {`#${i() + 1}`}
                 </Button>
@@ -158,28 +173,18 @@ export const FrontendPreviewPanel = (props: { readonly card: Card }) => {
               return (
                 <div class="flex items-center gap-2 text-footnote">
                   <span class="text-ink-2">{label()}</span>
-                  <Show
-                    when={
-                      (f().kind === "integer" || f().kind === "number") &&
-                      f().min !== undefined &&
-                      f().max !== undefined
-                    }
-                  >
-                    <input
-                      type="range"
-                      aria-label={label()}
+                  <Show when={f().kind === "integer" || f().kind === "number"}>
+                    <Stepper
+                      label={label()}
                       min={f().min}
                       max={f().max}
                       step={f().kind === "integer" ? 1 : 0.1}
                       value={Number(val() ?? f().min ?? 0)}
-                      onInput={(e) => updateField(f(), Number(e.currentTarget.value))}
+                      onChange={(n) => updateField(f(), n)}
                     />
-                    <span class="text-ink-3">{Number(val() ?? f().min ?? 0)}</span>
                   </Show>
                   <Show when={f().kind === "boolean"}>
-                    <Button class="btn sm" onClick={() => updateField(f(), !val())}>
-                      {String(Boolean(val()))}
-                    </Button>
+                    <Switch label={label()} on={Boolean(val())} onFlip={() => updateField(f(), !val())} />
                   </Show>
                 </div>
               )

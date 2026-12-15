@@ -131,7 +131,9 @@ const desk = (read: Card, at: string, say: (s: Standing) => void, wrote: () => v
 type Desk = ReturnType<typeof desk>
 
 const WORKSHOP_TABS: readonly WorkshopTab[] = ["card", "prompts"]
-const tabLabel = (k: WorkshopTab) => (k === "card" ? t("workshop.tabCard") : t("prompts.tab"))
+const isWorkshopTab = (v: string | null): v is WorkshopTab => v === "card" || v === "prompts" || v === "frontend"
+const tabLabel = (k: WorkshopTab) =>
+  k === "card" ? t("workshop.tabCard") : k === "prompts" ? t("prompts.tab") : t("workshop.tabFrontend")
 
 const NewCard = (props: { primary?: boolean }) => (
   <button
@@ -378,6 +380,10 @@ export const ManuscriptPage = () => {
   const otherNames = createMemo(() => cardHoles(manuscript(), here()?.card ?? undefined), {
     equals: (a, b) => a.length === b.length && a.every((x, i) => x === b[i]),
   })
+  const liveCard = createMemo(() => {
+    const d = here()?.desk
+    return d ? cardOf(d.read, manuscript()) : null
+  })
   const notice = () => {
     const s = standing()
     return unsaved(s) ? s : null
@@ -386,7 +392,7 @@ export const ManuscriptPage = () => {
     <Tabs
       class="status-page workshop-page"
       value={tab()}
-      onValueChange={(next) => (next === "card" || next === "prompts") && (blurField(), setTab(next))}
+      onValueChange={(next) => isWorkshopTab(next) && (blurField(), setTab(next))}
     >
       <header class="justify-start gap-2">
         <button type="button" class="icon" aria-label={t("common.back")} onClick={() => void leave(close)}>
@@ -564,9 +570,7 @@ export const ManuscriptPage = () => {
           </Show>
         </TabsPanel>
         <TabsPanel value="frontend" class="workshop-prompts">
-          <Show when={(tab() as string) === "frontend" && here()?.desk?.read}>
-            {(c) => <FrontendPreviewPanel card={c()} />}
-          </Show>
+          <Show when={tab() === "frontend" && liveCard()}>{(c) => <FrontendPreviewPanel card={c()} />}</Show>
         </TabsPanel>
       </Show>
       <Modal title={t("workshop.summary")} full controller={summaryEditor}>

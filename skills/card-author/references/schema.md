@@ -115,4 +115,4 @@ Source of truth: `packages/runtime/src/card.ts`, `state.ts`, `state-check.ts`, `
 
 ## Static Checks (`card check`)
 
-Schema decode + `packages/runtime/src/lint.ts` / `state-check.ts` / `view-check.ts`. Every JSON Pointer in a `Cond`, a greeting or passage patch, `heading` and a view binding is checked against the state schema (`state-path`, `state-type`, `state-band`, `state-patch`, `state-schema`); the others are `duplicate-id`, `empty-greeting`, `empty-passage`, `empty-theater`, `empty-text`, `unfilled-name`, `view`, `view-binding`, `media`, `lore`, `lexicon`, `theater`, `storybook-graph`. `card check --json` lists each with its path.
+Schema decode + `packages/runtime/src/lint.ts` / `state-check.ts`. Every JSON Pointer in a `Cond`, a greeting or passage patch, and `heading` is checked against the state schema (`state-path`, `state-type`, `state-band`, `state-patch`, `state-schema`); the others are `duplicate-id`, `empty-greeting`, `empty-passage`, `empty-theater`, `empty-text`, `unfilled-name`, `view`, `media`, `lore`, `lexicon`, `theater`, `storybook-graph`. `card check --json` lists each with its path.

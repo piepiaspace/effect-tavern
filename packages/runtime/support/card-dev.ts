@@ -1,4 +1,4 @@
-import { watch } from "node:fs"
+import { statSync, watch } from "node:fs"
 import { dirname } from "node:path"
 import { buildFrontendDocument } from "../src/frontend/document.ts"
 import { previewFrontendViews } from "../src/frontend/project.ts"
@@ -45,7 +45,7 @@ export const startCardDevServer = async (cardPath: string, options: CardDevOptio
           return `<section class="panel"><h3>${escapeHtml(v.label ?? v.id)} (${escapeHtml(v.id)})</h3><p>Not mounted: ${escapeHtml(rep?.reason ?? "unknown")}</p></section>`
         }
         const doc = buildFrontendDocument({ view: v, snapshot: snap })
-        return `<section class="panel"><h3>${escapeHtml(v.label ?? v.id)} (${escapeHtml(v.id)})</h3><iframe sandbox="allow-scripts" srcdoc="${escapeHtml(doc)}" style="width:100%;min-height:240px;border:1px solid #d4d4d4;border-radius:10px;background:transparent"></iframe></section>`
+        return `<section class="panel"><h3>${escapeHtml(v.label ?? v.id)} (${escapeHtml(v.id)})</h3><iframe class="tv-frame" data-view-id="${escapeHtml(v.id)}" sandbox="allow-scripts" srcdoc="${escapeHtml(doc)}" style="width:100%;height:240px;border:1px solid #d4d4d4;border-radius:10px;background:transparent"></iframe></section>`
       })
       .join("\n")
 
@@ -63,6 +63,23 @@ export const startCardDevServer = async (cardPath: string, options: CardDevOptio
 <body>
   ${frames}
   <script>
+    for (const frame of document.querySelectorAll("iframe.tv-frame")) {
+      const ch = new MessageChannel();
+      ch.port1.onmessage = (ev) => {
+        const msg = ev.data;
+        if (!msg || typeof msg !== "object") return;
+        if ((msg.kind === "ready" || msg.kind === "resize") && typeof msg.height === "number" && msg.height > 0) {
+          frame.style.height = msg.height + "px";
+        } else if (msg.kind === "diagnostic" && msg.diagnostic) {
+          const d = msg.diagnostic;
+          console.warn("[tavern card dev]", d.viewId, d.kind, d.message || d.text || d.code || "");
+        }
+      };
+      ch.port1.start();
+      frame.addEventListener("load", () => {
+        frame.contentWindow && frame.contentWindow.postMessage({ type: "__tavern_port__" }, "*", [ch.port2]);
+      }, { once: true });
+    }
     const es = new EventSource("/__events");
     es.addEventListener("reload", () => location.reload());
   </script>
@@ -71,7 +88,8 @@ export const startCardDevServer = async (cardPath: string, options: CardDevOptio
   }
 
   let debounce: ReturnType<typeof setTimeout> | undefined
-  const watcher = watch(dirname(cardPath), () => {
+  const watchTarget = statSync(cardPath).isDirectory() ? cardPath : dirname(cardPath)
+  const watcher = watch(watchTarget, () => {
     clearTimeout(debounce)
     debounce = setTimeout(broadcast, 80)
   })

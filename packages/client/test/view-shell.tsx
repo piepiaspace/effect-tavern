@@ -10,7 +10,7 @@ import { App } from "../src/App.tsx"
 import { FrontendPreviewPanel } from "../src/frontend/preview-panel.tsx"
 import { FrontendSandbox, setNativeViewOnly } from "../src/frontend/surfaces.tsx"
 import { t } from "../src/i18n.ts"
-import { boot, showCard } from "../src/pages.ts"
+import { boot, editCard, showCard } from "../src/pages.ts"
 import { turn } from "../src/turn.ts"
 import { composition, log, registry, updateComposition, working } from "../src/store.ts"
 import { importCard } from "../src/wire.ts"
@@ -347,6 +347,19 @@ const run = async () => {
     require(!document.querySelector(".frontend-stage"), "escape hatch hides stage sandbox")
     require(Boolean(document.querySelector(".scroll")), "escape hatch restores native reading flow immediately")
     setNativeViewOnly(false)
+
+    // Real Workshop entry: open card in Workshop and click the "frontend" tab (catches WorkshopTab union drift).
+    await editCard(imported.id)
+    await quiet()
+    const frontendTab = [...document.querySelectorAll<HTMLButtonElement>('[role="tab"]')].find(
+      (b) => b.textContent?.trim() === t("workshop.tabFrontend"),
+    )
+    require(Boolean(frontendTab), "workshop renders frontend preview tab")
+    frontendTab?.click()
+    require(await until(
+      () => Boolean(document.querySelector('[data-slot="frontend-preview"] iframe')),
+      3000,
+    ), "clicking workshop frontend tab mounts FrontendPreviewPanel iframe")
   }
 
   // 4. Wave 3 Workshop FrontendPreviewPanel: runtime-error & unknown tavern.media() diagnostics appear <100ms without crashing host.

@@ -30,7 +30,7 @@ Code and cards share these names. This page gives a one-line definition of the c
 | `Patch` | One change to state, from an opening, a passage, `record` or the player |
 | `Lore` / `Section` | Setting that is always on, searchable or revealed in layers, and background material to look up when needed |
 | `Theater` | A side scene or options for the player only, written after the prose |
-| `Catalog` / `ViewShell` | A list of attachments, and a view shown in the story |
+| `Catalog` / `Frontend Provider` (`Card.views`) | A list of attachments, and sandboxed HTML/CSS/JS views rendered via `window.tavern` |
 | `Guard` / `Lexicon` | Constraints for semantic polish, and phrases matched for local polish |
 | `Notes` | What a branch remembers beyond its recent scenes, each under a key, with the turns it came from |
 | `Dream` | The background task that keeps a branch's `Notes`, controlled by `memory.dreaming` (default on) |
@@ -45,7 +45,7 @@ Code and cards share these names. This page gives a one-line definition of the c
 | `Log` / `Node` / `head` | The story tree, one turn on it, and your current node |
 | `swipe` / `reword` / `edit` | Three ways to redo a turn, described under [The log tree](/start/concepts/#the-log-tree) |
 | `Derived` | Results computed along the story's path and never stored separately |
-| `Logic` | A card's pure code that keeps state within its rules and computes `derived` values |
+| `Logic` | A card's pure code (`normalize`, `derive`, `act`) that keeps state within its rules, computes `derived` values, and handles deterministic `tavern.act()` mechanics |
 | `Fold` | How patches settle into state along a path, or how older history is compressed |
 | `Head` / `Tail` | The prompt zones before and after the history |
 
