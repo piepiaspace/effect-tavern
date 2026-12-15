@@ -1,7 +1,7 @@
 // Workshop Memory (Dreaming) toggle and lightweight external Storybook mount row + modal (#343).
 // Deliberately no visual graph editor or free-text textarea: clicking the row opens a drop/file modal aligned with ImportCardDialog.
 import type { Card } from "@effect-tavern/runtime/src/card.ts"
-import { CardId } from "@effect-tavern/runtime/src/ids.ts"
+import type { CardId } from "@effect-tavern/runtime/src/ids.ts"
 import { lint, type Diagnostic } from "@effect-tavern/runtime/src/lint.ts"
 import { decodeStorybook, storybookSummary, type StorybookSpec } from "@effect-tavern/runtime/src/storybook.ts"
 import { Button } from "@ui-sdk/solid/button"
@@ -37,7 +37,7 @@ const formatDiagnostics = (errors: readonly Diagnostic[]): string =>
   errors.map((d) => `${d.path}: ${d.message}`).join("\n")
 
 export const MemoryAndStorybookFields = (props: {
-  cardId: string
+  cardId: CardId
   card?: Card | null
   manuscript: Manuscript
   write: (edit: (m: Manuscript) => Manuscript) => void
@@ -64,8 +64,7 @@ export const MemoryAndStorybookFields = (props: {
     },
   )
 
-  const baseCard = (): Card =>
-    props.card ?? { id: CardId.make(props.cardId), fiction: [], greetings: [], lore: [], guard: [] }
+  const baseCard = (): Card => props.card ?? { id: props.cardId, fiction: [], greetings: [], lore: [], guard: [] }
 
   const attachedLines = createMemo(() => {
     if (!props.manuscript.storybook) return ""

@@ -43,7 +43,7 @@ export const loreTextSlots = (entries: Card["lore"]): [string, string][] =>
   ])
 
 /** Author-written prose slots on a card (used by prose lint rules like `field-in-prose` and `inline-theater`). */
-export const cardProseSlots = (card: Card): [string, string][] => [
+export const cardProseSlots = (card: Omit<Card, "id">): [string, string][] => [
   ...(card.persona?.text ? [["persona.text", card.persona.text] as [string, string]] : []),
   ...card.fiction.flatMap((f): [string, string][] => (f.text ? [[`fiction.${f.id}.text`, f.text]] : [])),
   ...card.greetings.flatMap((g, i): [string, string][] => [
@@ -59,7 +59,10 @@ export const cardProseSlots = (card: Card): [string, string][] => [
 ]
 
 /** Every author-written text slot on a card where name or state holes can sit, with its canonical path. */
-export const cardTextSlots = (card: Card, options: { readonly includePersona?: boolean } = {}): [string, string][] => {
+export const cardTextSlots = (
+  card: Omit<Card, "id">,
+  options: { readonly includePersona?: boolean } = {},
+): [string, string][] => {
   const prose =
     options.includePersona === false
       ? cardProseSlots(card).filter(([path]) => path !== "persona.text")

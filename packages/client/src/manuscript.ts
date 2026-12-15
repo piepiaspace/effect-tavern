@@ -14,7 +14,6 @@ import {
   type LoreEntry,
 } from "@effect-tavern/runtime/src/card.ts"
 import { cardTextSlots } from "@effect-tavern/runtime/src/card-slots.ts"
-import { CardId } from "@effect-tavern/runtime/src/ids.ts"
 import { policy } from "@effect-tavern/runtime/src/lore.ts"
 import { isConstrainedFiction, type Fragment } from "@effect-tavern/runtime/src/fragment.ts"
 import { holes } from "@effect-tavern/runtime/src/names.ts"
@@ -149,7 +148,7 @@ export const manuscriptOf = (card: Card): Manuscript => ({
   prompts: cardPromptsOf(card),
 })
 
-const BLANK_CARD: Card = { id: CardId.make("_"), fiction: [], greetings: [], lore: [], guard: [] }
+const BLANK_CARD: Omit<Card, "id"> = { fiction: [], greetings: [], lore: [], guard: [] }
 
 /** Every `{{key}}` placeholder referenced across the manuscript's texts (and any read-only card texts), plus any keys already in `m.names`. */
 export const cardHoles = (m: Manuscript, card?: Card): string[] => {
@@ -207,7 +206,7 @@ const put = <T extends object, K extends keyof T>(o: T, key: K, v: T[K] | undefi
 
 /** `card`, the card the manuscript was read from, with the manuscript written into it. One just read off a card writes
  *  that same card back, key for key. */
-export const cardOf = (card: Card, m: Manuscript): Card => {
+export const cardOf = <T extends Omit<Card, "id">>(card: T, m: Manuscript): T => {
   const greetings: Greeting[] = m.openings.flatMap((o): Greeting[] => {
     if (o.from && o.text === (o.from.text ?? "") && o.note === o.from.note) return [o.from]
     const greeting = put<Greeting, "text">(o.from ?? {}, "text", said(o.text) ? o.text : undefined)
