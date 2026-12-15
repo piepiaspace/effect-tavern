@@ -571,7 +571,7 @@ export const makeSession = ({
         throw new Rejected({ message: cause instanceof Error ? cause.message : String(cause) })
       }
       const adjustPatch = [...(t.adjustPatch ?? []), ...patches]
-      const res = S.amend(nodeId, ({ activeKnots: _drop, ...cur }) => ({ node: { ...cur, adjustPatch }, fold: true }))!
+      const res = S.amend(nodeId, (cur) => ({ node: { ...cur, adjustPatch }, fold: true }))!
       return { invalidated: [], ...res }
     },
   }

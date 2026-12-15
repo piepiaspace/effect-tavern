@@ -207,9 +207,13 @@ test("Seam 1: STATE_HOLE expansion, SourceRef metadata, turn-0 LLM greet project
     model: () => fake((call) => defaultAnswer(readStage(call), { options: [] })),
   })
   const r0 = sInit.greet({ text: "静默开场。" }).node!.id
-  assert.deepEqual(sInit.log.nodes.get(r0)!.activeKnots, ["e"])
+  assert.equal(sInit.log.nodes.get(r0)!.activeKnots, undefined)
+  assert.deepEqual(
+    sInit.detail(r0).activeKnots?.map((k) => k.id),
+    ["e"],
+  )
 
-  // setField clears stale activeKnots on target & descendants and re-derives pure when cleanly
+  // setField re-derives pure when cleanly on target & strips stale activeKnots on descendants
   const r1 = (await Effect.runPromise(outcome(s.act(n0, { text: "继续。" })))).id
   s.setField(n0, [{ op: "replace", path: "/bond", value: 1 }])
   assert.equal(s.log.nodes.get(n0)!.activeKnots, undefined)
@@ -217,6 +221,38 @@ test("Seam 1: STATE_HOLE expansion, SourceRef metadata, turn-0 LLM greet project
   assert.deepEqual(
     s.detail(n0).activeKnots?.map((k) => k.id),
     ["s"],
+  )
+
+  // setField on a turn with a semantic cue landing preserves that cue landing
+  const sCue = makeSession({
+    card,
+    rows: () => ({}),
+    decision: () => ({
+      mode: "native",
+      modelId: "test-decision",
+      decide: (_state, questions) => {
+        const answers = Object.fromEntries(Object.keys(questions).map((k) => [k, { probability: 0.9 }]))
+        return Effect.succeed({
+          answers: answers as never,
+          usage: { input: 5, output: 1, cacheRead: 0, cacheWrite: 0 },
+        })
+      },
+    }),
+    model: () =>
+      fake((call) => {
+        const doc = readStage(call)
+        if (doc.phase === "narrate") return { text: "告别。" }
+        if (doc.phase === "record") return { text: JSON.stringify({ state: { bond: 6 }, events: [] }) }
+        return defaultAnswer(doc, { options: [] })
+      }),
+  })
+  const c0 = (await Effect.runPromise(outcome(sCue.begin({ greeting: 0 })))).id
+  assert.deepEqual(sCue.log.nodes.get(c0)!.activeKnots, ["e"])
+  sCue.setField(c0, [{ op: "replace", path: "/bond", value: 1 }])
+  assert.deepEqual(sCue.log.nodes.get(c0)!.activeKnots, ["e"])
+  assert.deepEqual(
+    sCue.detail(c0).activeKnots?.map((k) => k.id),
+    ["e"],
   )
 })
 

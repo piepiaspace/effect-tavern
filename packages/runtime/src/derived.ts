@@ -18,7 +18,7 @@ import { key, type Disclosure } from "./lore.ts"
 import type { PlayerCatalogItem } from "./projection.ts"
 import { fieldMeta, getAtPointer, type CompiledState } from "./state.ts"
 import type { CompiledLogic } from "./state-check.ts"
-import { activeKnotsOn, settlePureDiverts } from "./storybook.ts"
+import { settlePureDiverts, startKnots, type KnotId } from "./storybook.ts"
 import { tokens } from "./tokens.ts"
 
 const title = (ref: string, state: Schema.Json): string | undefined => {
@@ -362,14 +362,35 @@ export const derivedFor = (core: TurnMemoCore, assembly: Assembly, policy: () =>
       history: () => narratorHistory(path, retained().summary, retained().start),
       /** The notes in force here, by key, in the order they were last written. */
       notes: () => core.notes(path),
-      /** Active storybook knot ids folded along `path` with pure `when` diverts settled to fixpoint. */
+      /** Active storybook knot ids folded per-turn along `path`: semantic `cue` landings persist in `Turn.activeKnots`,
+       *  while deterministic `when` diverts settle to fixpoint at each turn's state/events in 0ms. */
       activeKnots: (openState?: Schema.Json, gateEvents?: readonly string[]) => {
         const book = prepared.card.storybook
         if (!book) return []
-        const base = activeKnotsOn(book, path)
-        const scope = gated(path, [], openState ?? last().state, along())
-        const evs = gateEvents ?? last().events
-        return settlePureDiverts(book, base, scope, evs)
+        const valid = new Set(book.knots.map((k) => k.id))
+        const settled = along()
+        let ids: readonly KnotId[] = startKnots(book)
+        if (!path.length) {
+          const scope = gated(path, [], openState ?? compiled.initial, settled)
+          return settlePureDiverts(book, ids, scope, gateEvents ?? [])
+        }
+        for (let i = 0; i < path.length; i++) {
+          const t = path[i]
+          const sub = path.slice(0, i + 1)
+          const subSettled = settled.slice(0, i + 1)
+          const cur = settled[i]
+          if (t.activeKnots !== undefined) {
+            const kept = t.activeKnots.filter((id) => valid.has(id))
+            ids = kept.length ? kept : startKnots(book)
+          }
+          const scope = gated(sub, [], cur.state, subSettled)
+          ids = settlePureDiverts(book, ids, scope, cur.events)
+        }
+        if (openState !== undefined || gateEvents !== undefined) {
+          const scope = gated(path, [], openState ?? last().state, settled)
+          ids = settlePureDiverts(book, ids, scope, gateEvents ?? last().events)
+        }
+        return ids
       },
       settle: (t: Turn) => settleTurn(last().state, t),
       node: (withCatalog = true): Node => {

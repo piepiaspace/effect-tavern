@@ -235,22 +235,6 @@ export const storybookSummary = (spec: StorybookSpec) => ({
   ends: spec.knots.filter((k) => k.kind === "end").length,
 })
 
-/** Active knot ids folded along `path`: starts at `kind === "start"`, overridden by the latest `Turn.activeKnots`. */
-export const activeKnotsOn = (
-  spec: StorybookSpec | undefined,
-  path: readonly { readonly activeKnots?: readonly KnotId[] }[],
-): readonly KnotId[] => {
-  if (!spec) return []
-  const valid = new Set(spec.knots.map((k) => k.id))
-  for (let i = path.length - 1; i >= 0; i--) {
-    const raw = path[i].activeKnots
-    if (raw === undefined) continue
-    const kept = raw.filter((id) => valid.has(id))
-    return kept.length ? kept : startKnots(spec)
-  }
-  return startKnots(spec)
-}
-
 /** The active knots whose optional `when` gate holds at `(state, events)` — unreached knots are never projected. */
 export const projectedKnots = (
   spec: StorybookSpec | undefined,

@@ -11,14 +11,7 @@ import { Rejected } from "../rejected.ts"
 import type { RunCodeModeEffect } from "../sandbox/index.ts"
 import type { Change, Events, StageAction, Turn, TurnError } from "../session.ts"
 import { setStage, type PostStageId } from "../stage-state.ts"
-import {
-  activeKnotsOn,
-  applyDiverts,
-  expandStorybookText,
-  planDiverts,
-  settlePureDiverts,
-  type KnotId,
-} from "../storybook.ts"
+import { applyDiverts, expandStorybookText, planDiverts, settlePureDiverts, type KnotId } from "../storybook.ts"
 import { callsFor, type ModelServices } from "./calls.ts"
 import { emitting, type Emit } from "./events.ts"
 import { recordedTo, type RecordResult } from "./outcome.ts"
@@ -101,7 +94,6 @@ export const pipelineFor = (
       const book = scene.card.storybook
       if (!book) return undefined
       const parentPath = chain(draft.parent)
-      const persistedBase = activeKnotsOn(book, parentPath)
       const parentDerived = derived.at(parentPath)
       const pre = parentDerived.settle(draft).pre
       const preEvents = [...(draft.opening?.events ?? []), ...parentDerived.post]
@@ -130,14 +122,8 @@ export const pipelineFor = (
         )
         if (decided?.length) firedCueIds = new Set(decided)
       }
-      const nextIds = settlePureDiverts(
-        book,
-        applyDiverts(beforeIds, pureFired, firedCueIds, cueProbes),
-        scope,
-        after.events,
-      )
-      const changed = nextIds.length !== persistedBase.length || nextIds.some((id, i) => id !== persistedBase[i])
-      return changed ? nextIds : undefined
+      if (!firedCueIds.size) return undefined
+      return settlePureDiverts(book, applyDiverts(beforeIds, pureFired, firedCueIds, cueProbes), scope, after.events)
     })
 
   const settle = (emit: Emit, signal: TurnSignal, nodeId: NodeId, again = false): Effect.Effect<void, TurnError> =>
@@ -229,16 +215,6 @@ export const pipelineFor = (
     const next = Log.addWith(held.log, draft, also)
     const added = next[1].node!
     derived.at(parentPath).settle(added)
-    const book = scene.card.storybook
-    if (book) {
-      const persistedBase = activeKnotsOn(book, parentPath)
-      const nextIds = derived.at([...parentPath, added]).activeKnots()
-      if (nextIds.length !== persistedBase.length || nextIds.some((id, i) => id !== persistedBase[i])) {
-        const updated = Log.addWith(held.log, { ...draft, activeKnots: nextIds }, also)
-        derived.at(parentPath).settle(updated[1].node!)
-        return change(emit ? commit(emit, updated) : held.commit(updated))
-      }
-    }
     return change(emit ? commit(emit, next) : held.commit(next))
   }
 

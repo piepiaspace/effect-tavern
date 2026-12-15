@@ -169,8 +169,8 @@ test("runtime: projects only active knot into Zone 4 (zero spoilers), advances o
   assert.doesNotMatch(narrates[0], /驿道雨急|夜深人静|竹林深处/)
   assert.match(narrates[0], /the player's line above and any Player note decide what happens next/)
 
-  // After turn 1 settles with bond=3, pure `when` divert advances active knot to `stay`
-  assert.deepEqual(s.log.nodes.get(t1)!.activeKnots, ["stay"])
+  // After turn 1 settles with bond=3, pure `when` divert folds to `stay` in 0ms without persisting Turn.activeKnots
+  assert.equal(s.log.nodes.get(t1)!.activeKnots, undefined)
   assert.deepEqual(
     s.detail(t1).activeKnots?.map((k) => k.id),
     ["stay"],
@@ -334,7 +334,11 @@ test("runtime: cue expands {{user}} placeholder, layer.holes finds storybook hol
     ["s"],
   )
 
-  // 5. static greet with opening patches evaluates pure when diverts immediately
+  // 5. static greet with opening patches folds pure when diverts immediately in derived.activeKnots
   const jumped = s.greet({ text: "直接满好感开局。", patches: [{ op: "replace", path: "/bond", value: 5 }] }).node!.id
-  assert.deepEqual(s.log.nodes.get(jumped)!.activeKnots, ["e"])
+  assert.equal(s.log.nodes.get(jumped)!.activeKnots, undefined)
+  assert.deepEqual(
+    s.detail(jumped).activeKnots?.map((k) => k.id),
+    ["e"],
+  )
 })
