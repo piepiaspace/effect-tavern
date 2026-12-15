@@ -111,6 +111,7 @@ export type Ask =
       history: readonly Msg[]
       summarized: boolean // history[0] is the fold
       told: readonly { title: string; text: string; sourceRef?: SourceRef }[]
+      storybook?: readonly { readonly id: string; readonly title: string; readonly text: string }[]
       state?: string // visible world state snapshot when non-empty
       direction?: string
       motifs?: readonly string[] // parent node's active motifs projected into Zone 4 (#332)
@@ -920,12 +921,27 @@ export const requestDetailed = (c: Common, a: Ask, w: Wire = {}): DetailedReques
             rawText: d.text,
           },
         }))
-      if (recalled.length || state.length || directions.length || avoid.length) {
+      const storybook: Piece[] = (a.storybook ?? [])
+        .filter((k) => k.text.trim())
+        .map((k): Piece => ({
+          text: k.text,
+          element: "entry",
+          title: k.title,
+          kind: "turn",
+          source: {
+            kind: "card",
+            ...(c.cardId && { cardId: c.cardId }),
+            label: k.title,
+            path: `storybook.knots.${k.id}`,
+          },
+        }))
+      if (recalled.length || state.length || storybook.length || directions.length || avoid.length) {
         const nw = writer()
         nw.raw(NOTE.turn)
         for (const [name, pieces, sep] of [
           ["recalled_context", recalled, "\n\n"],
           ["turn_state", state, "\n"],
+          ["storybook", storybook, "\n\n"],
           ["stage_directions", directions, "\n"],
           ["avoid_motifs", avoid, "\n"],
         ] as const) {
@@ -935,7 +951,9 @@ export const requestDetailed = (c: Common, a: Ask, w: Wire = {}): DetailedReques
         }
         pushMsg(
           "turn",
-          recalled.length && !state.length && !directions.length && !avoid.length ? "context" : "turn",
+          recalled.length && !state.length && !storybook.length && !directions.length && !avoid.length
+            ? "context"
+            : "turn",
           sys(nw.text()),
           nw.spans,
         )

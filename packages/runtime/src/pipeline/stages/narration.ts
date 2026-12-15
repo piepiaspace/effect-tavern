@@ -12,7 +12,8 @@ import { setStage, type SiblingKind, type StageMap } from "../../stage-state.ts"
 import type { TurnSignal } from "../signal.ts"
 import * as Log from "../../log.ts"
 import type { Disclosure } from "../../lore.ts"
-import { expandInput } from "../../names.ts"
+import { expand, expandInput } from "../../names.ts"
+import { projectedKnots } from "../../storybook.ts"
 import { prepareNarrate, stripTraceRawText } from "../../preview.ts"
 import { type DetailedRequest } from "../../request.ts"
 import type { MessageTrace, WireErrorInfo } from "../../trace.ts"
@@ -340,6 +341,14 @@ export const narrationFor = (
                 })
               })()
             : []
+          const names = layer().names
+          const activeStorybook = card.storybook
+            ? projectedKnots(card.storybook, here.activeKnots(), pre, gateEvents).map((k) => ({
+                id: k.id,
+                title: expand(k.title, names),
+                text: expand(k.brief, names),
+              }))
+            : []
           const prep = prepareNarrate({
             card,
             resolvedTrace: layerTrace(),
@@ -355,6 +364,7 @@ export const narrationFor = (
             summarized: sum !== undefined,
             told: latest([...resident, ...deliveries]),
             ...(recalledNoteBodies.length && { recalledNotes: recalledNoteBodies }),
+            ...(activeStorybook.length && { storybook: activeStorybook }),
             stateText: visibleStateText,
             direction,
             ...(activeMotifs && { motifs: activeMotifs }),

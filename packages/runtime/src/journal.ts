@@ -5,6 +5,7 @@ import type { Part } from "./fragment.ts"
 import type { NodeId, ResourceId } from "./ids.ts"
 import type { Disclosure } from "./lore.ts"
 import type { SiblingKind, StageMap, TurnEnd } from "./stage-state.ts"
+import type { KnotId } from "./storybook.ts"
 
 export interface Input {
   text: string
@@ -44,6 +45,7 @@ export interface Turn {
   end: TurnEnd
   beforeOver?: Exclude<TurnEnd, "over"> // how this leaf ended before record made card.over hold
   direction?: string // complete direction supplied to the narrator for this turn
+  activeKnots?: readonly KnotId[] // storybook active knot pointers after this turn's post-turn diverts (#343)
   motifs?: readonly string[] // offstage editorial material: recent overused imagery for the next turn to avoid (#327)
   noteOps?: readonly NoteDeltaOp[] // what this node changed in the branch's notes, one op a key (context-engine/notes.ts)
   dreamt?: true // a dream has read the branch up to here, whether or not it wrote a note (#332)

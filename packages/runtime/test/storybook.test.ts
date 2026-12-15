@@ -1,9 +1,15 @@
-// StorybookSpec schema, static graph validator, and `validateCard` integration (#343).
+// StorybookSpec schema, static graph validator, `validateCard` integration, and runtime projection/diverts (#343).
 import assert from "node:assert/strict"
+import { fake, fakeText, ModelError, type FakeCall } from "@effect-tavern/provider"
+import { Effect } from "effect"
 import { test } from "vite-plus/test"
 import { validateCard } from "../src/author.ts"
+import { makeSession, outcome } from "../src/session.ts"
 import { checkStorybook, decodeStorybook, startKnots, storybookSummary, type StorybookSpec } from "../src/storybook.ts"
+import { defaultAnswer, readStage } from "../support/script.ts"
 import { chat } from "./cards/index.ts"
+
+const said = (call: FakeCall) => call.prompt.map((m) => ({ role: m.role, text: fakeText(m) }))
 
 const validBook: StorybookSpec = decodeStorybook({
   knots: [
@@ -117,5 +123,135 @@ test("validateCard checks storybook when conditions against card.state", () => {
     checked.diagnostics.some(
       (d) => d.rule === "state-path" && d.path === "storybook.knots.s.diverts[0].when" && d.level === "error",
     ),
+  )
+})
+
+test("runtime: projects only active knot into Zone 4 (zero spoilers), advances on pure when divert, and rolls back on branch", async () => {
+  const narrates: string[] = []
+  let recordTurn = 0
+  const s = makeSession({
+    card: { ...chat, lore: [], storybook: validBook },
+    rows: () => ({}),
+    model: () =>
+      fake((call) => {
+        const doc = readStage(call)
+        if (doc.phase === "narrate") {
+          narrates.push(
+            said(call)
+              .map((m) => m.text)
+              .join("\n"),
+          )
+          return { text: "你听完师兄低声叮嘱，心里有了计较。" }
+        }
+        if (doc.phase === "record") {
+          recordTurn++
+          // First turn raises /bond to 3 -> triggers pure `when: { path: "/bond", op: "gte", value: 3 }` divert to `stay`
+          return {
+            text: JSON.stringify(recordTurn === 1 ? { state: { bond: 3 }, events: [] } : { state: {}, events: [] }),
+          }
+        }
+        return defaultAnswer(doc, { options: [] })
+      }),
+  })
+  const root = s.greet({ text: "涵玉殿晨钟未歇。" }).node!.id
+  assert.deepEqual(
+    s.detail(root).activeKnots?.map((k) => k.id),
+    ["opening"],
+  )
+
+  // Turn 1: only `opening` brief is projected; `road`, `stay`, `finale` are 0 bytes (zero spoilers)
+  await Effect.runPromise(outcome(s.act(root, { text: "与师兄深谈。" })))
+  const t1 = s.log.head!
+  assert.match(narrates[0], /<storybook>[\s\S]*师门议事将散，师兄暗中递来一封密信。[\s\S]*<\/storybook>/)
+  assert.doesNotMatch(narrates[0], /驿道雨急|夜深人静|竹林深处/)
+  assert.match(narrates[0], /the player's line above and any Player note decide what happens next/)
+
+  // After turn 1 settles with bond=3, pure `when` divert advances active knot to `stay`
+  assert.deepEqual(s.log.nodes.get(t1)!.activeKnots, ["stay"])
+  assert.deepEqual(
+    s.detail(t1).activeKnots?.map((k) => k.id),
+    ["stay"],
+  )
+
+  // Turn 2: projects ONLY `stay` brief (opening & finale absent)
+  await Effect.runPromise(outcome(s.act(t1, { text: "追问旧案。" })))
+  assert.match(narrates[1], /<storybook>[\s\S]*夜深人静，师兄在偏殿吐露旧案端倪。[\s\S]*<\/storybook>/)
+  assert.doesNotMatch(narrates[1], /师门议事将散|竹林深处/)
+
+  // Branch from `root` (rollback): active knot atomically resets to `opening`
+  await Effect.runPromise(outcome(s.act(root, { text: "转身离开，不听废话。" })))
+  const branch = s.log.head!
+  assert.match(narrates[2], /<storybook>[\s\S]*师门议事将散，师兄暗中递来一封密信。[\s\S]*<\/storybook>/)
+  assert.doesNotMatch(narrates[2], /夜深人静/)
+  // No Decision model bound -> cue divert to `road` does NOT fire, stays on `opening`
+  assert.equal(s.log.nodes.get(branch)!.activeKnots, undefined)
+  assert.deepEqual(
+    s.detail(branch).activeKnots?.map((k) => k.id),
+    ["opening"],
+  )
+})
+
+test("runtime: cue divert advances on clear Decision hit and stays put when Decision is blocked or uncertain", async () => {
+  let mode: "hit" | "blocked" | "low" = "blocked"
+  const s = makeSession({
+    card: { ...chat, lore: [], storybook: validBook },
+    rows: () => ({}),
+    decision: () => ({
+      mode: "native",
+      modelId: "test-decision",
+      decide: (_state, questions) => {
+        if (mode === "blocked") {
+          return Effect.fail(
+            new ModelError({
+              message: "blocked by safety",
+              cause: new Error("blocked"),
+              fault: { code: "upstream", status: 400, message: "blocked" },
+            }),
+          )
+        }
+        const p = mode === "hit" ? 0.95 : 0.4
+        const answers = Object.fromEntries(Object.keys(questions).map((k) => [k, { probability: p }]))
+        return Effect.succeed({
+          answers: answers as never,
+          usage: { input: 10, output: 2, cacheRead: 0, cacheWrite: 0 },
+        })
+      },
+    }),
+    model: () =>
+      fake((call) => {
+        const doc = readStage(call)
+        if (doc.phase === "narrate") return { text: "你收起密信，推开山门步入夜色。" }
+        if (doc.phase === "record") return { text: JSON.stringify({ state: {}, events: [] }) }
+        return defaultAnswer(doc, { options: [] })
+      }),
+  })
+  const root = s.greet({ text: "开局。" }).node!.id
+
+  // 1. Blocked Decision probe -> stays on `opening`
+  mode = "blocked"
+  await Effect.runPromise(outcome(s.act(root, { text: "独自出发。" })))
+  const tBlocked = s.log.head!
+  assert.deepEqual(
+    s.detail(tBlocked).activeKnots?.map((k) => k.id),
+    ["opening"],
+  )
+
+  // 2. Uncertain (p <= HI) Decision probe -> stays on `opening`
+  mode = "low"
+  await Effect.runPromise(outcome(s.act(root, { text: "犹豫不决。" })))
+  const tLow = s.log.head!
+  assert.deepEqual(
+    s.detail(tLow).activeKnots?.map((k) => k.id),
+    ["opening"],
+  )
+
+  // 3. Clear hit (p > HI) Decision probe -> advances to `road`
+  mode = "hit"
+  await Effect.runPromise(outcome(s.act(root, { text: "收下密信离开山门。" })))
+  const tHit = s.log.head!
+  assert.deepEqual(s.log.nodes.get(tHit)!.activeKnots, ["road"])
+  assert.deepEqual(
+    s.detail(tHit).activeKnots?.map((k) => k.id),
+    ["road"],
   )
 })

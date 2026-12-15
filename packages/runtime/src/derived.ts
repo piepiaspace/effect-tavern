@@ -18,6 +18,7 @@ import { key, type Disclosure } from "./lore.ts"
 import type { PlayerCatalogItem } from "./projection.ts"
 import { fieldMeta, getAtPointer, type CompiledState } from "./state.ts"
 import type { CompiledLogic } from "./state-check.ts"
+import { activeKnotsOn } from "./storybook.ts"
 import { tokens } from "./tokens.ts"
 
 const title = (ref: string, state: Schema.Json): string | undefined => {
@@ -356,6 +357,8 @@ export const derivedFor = (core: TurnMemoCore, assembly: Assembly, policy: () =>
       history: () => narratorHistory(path, retained().summary, retained().start),
       /** The notes in force here, by key, in the order they were last written. */
       notes: () => core.notes(path),
+      /** Active storybook knot ids folded along `path` (empty when the card has no storybook). */
+      activeKnots: () => activeKnotsOn(prepared.card.storybook, path),
       settle: (t: Turn) => settleTurn(last().state, t),
       node: (withCatalog = true): Node => {
         const t = path.at(-1)!

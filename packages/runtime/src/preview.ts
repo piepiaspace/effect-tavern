@@ -262,6 +262,7 @@ export interface PrepareNarrateInput {
   summarized: boolean
   told: readonly DeliverySnapshot[]
   recalledNotes?: readonly { readonly key: string; readonly text: string }[]
+  storybook?: readonly { readonly id: string; readonly title: string; readonly text: string }[]
   stateText?: string
   direction?: string
   motifs?: readonly string[]
@@ -709,6 +710,7 @@ export const prepareNarrate = (o: PrepareNarrateInput): PrepareNarrateResult => 
       })),
     ],
     state: o.stateText,
+    ...(o.storybook?.length && { storybook: o.storybook }),
     direction: o.direction,
     ...(o.motifs?.length && { motifs: o.motifs }),
   }

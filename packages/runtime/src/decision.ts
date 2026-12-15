@@ -158,6 +158,41 @@ export const theaterSkips = (
   return { lines, skip: products.filter((_, i) => (lines[i].p ?? 1) < LO).map((x) => x.id) }
 }
 
+export interface DivertProbe {
+  readonly id: string
+  readonly label: string
+  readonly cue: string
+}
+
+/** Post-turn storybook divert probes: backward-looking over the completed `<scene>` and `<input>`. */
+export const divertQuestions = (o: {
+  scene: string
+  input: { text?: string; note?: string }
+  probes: readonly DivertProbe[]
+}): { state: string; questions: Record<string, Question> } => ({
+  state: sceneState(o.scene, o.input),
+  questions: Object.fromEntries(o.probes.map((p) => [p.id, boolQ(`${JUDGE_ASK}${p.cue}`)])),
+})
+
+/** Fires only diverts with a clear yes (`p > HI`). Missing probability (`null`) or uncertain never fires. */
+export const divertSelect = (
+  answers: Readonly<Record<string, unknown>>,
+  probes: readonly DivertProbe[],
+): { lines: Line[]; value: string[] } => {
+  const lines = boolLines(
+    answers,
+    probes,
+    (p) => p.id,
+    (p) => p.label,
+    [HI, HI],
+  )
+  const fired = probes.filter((_, i) => (lines[i].p ?? 0) > HI).map((p) => p.id)
+  return {
+    lines: lines.map((l, i) => (fired.includes(probes[i].id) ? { ...l, read: true as const } : l)),
+    value: fired,
+  }
+}
+
 export const probabilityOf = (a: unknown): number | null => {
   const x = (a as { probability?: unknown } | undefined)?.probability
   return typeof x === "number" ? x : null

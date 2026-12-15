@@ -1,7 +1,7 @@
 // External Storybook topology contract (Ink Knot & Divert / Storylet skeleton, #343).
 // Authored externally (.storybook.yaml / .storybook.json), statically validated on import and by `tavern card check`.
 import { Schema } from "effect"
-import { Cond } from "./cond.ts"
+import { Cond, holds, type State as Paths } from "./cond.ts"
 
 export const KnotId = Schema.String.check(Schema.isPattern(/^[a-zA-Z0-9_\-\u4e00-\u9fff]{1,64}$/u))
 export type KnotId = typeof KnotId.Type
@@ -180,3 +180,125 @@ export const storybookSummary = (spec: StorybookSpec) => ({
   starts: spec.knots.filter((k) => k.kind === "start").map((k) => k.title || k.id),
   ends: spec.knots.filter((k) => k.kind === "end").length,
 })
+
+/** Active knot ids folded along `path`: starts at `kind === "start"`, overridden by the latest `Turn.activeKnots`. */
+export const activeKnotsOn = (
+  spec: StorybookSpec | undefined,
+  path: readonly { readonly activeKnots?: readonly KnotId[] }[],
+): readonly KnotId[] => {
+  if (!spec) return []
+  const valid = new Set(spec.knots.map((k) => k.id))
+  for (let i = path.length - 1; i >= 0; i--) {
+    const raw = path[i].activeKnots
+    if (raw === undefined) continue
+    const kept = raw.filter((id) => valid.has(id))
+    return kept.length ? kept : startKnots(spec)
+  }
+  return startKnots(spec)
+}
+
+/** Resolves active knot ids to lightweight `{ id, title, kind }` views for TurnDetail / Inspector. */
+export const activeKnotViews = (
+  spec: StorybookSpec | undefined,
+  ids: readonly KnotId[],
+): readonly { readonly id: KnotId; readonly title: string; readonly kind: KnotKind }[] | undefined => {
+  if (!spec) return undefined
+  return ids.flatMap((kid) => {
+    const k = spec.knots.find((x) => x.id === kid)
+    return k ? [{ id: k.id, title: k.title, kind: k.kind }] : []
+  })
+}
+
+/** The active knots whose optional `when` gate holds at `(state, events)` — unreached knots are never projected. */
+export const projectedKnots = (
+  spec: StorybookSpec | undefined,
+  activeIds: readonly KnotId[],
+  state: Paths,
+  events: readonly string[],
+): readonly StorybookKnot[] => {
+  if (!spec || !activeIds.length) return []
+  const byId = new Map(spec.knots.map((k) => [k.id, k]))
+  const out: StorybookKnot[] = []
+  for (const id of activeIds) {
+    const k = byId.get(id)
+    if (!k) continue
+    if (k.when && !holds(k.when, state, events)) continue
+    out.push(k)
+  }
+  return out
+}
+
+export interface PlannedCueProbe {
+  readonly id: string
+  readonly from: KnotId
+  readonly to: KnotId
+  readonly label: string
+  readonly cue: string
+}
+
+/** Splits outgoing diverts of `activeIds` whose deterministic `when` holds into immediate pure targets and semantic cue probes. */
+export const planDiverts = (
+  spec: StorybookSpec,
+  activeIds: readonly KnotId[],
+  state: Paths,
+  events: readonly string[],
+): {
+  readonly pureFired: ReadonlyMap<KnotId, readonly KnotId[]>
+  readonly cueProbes: readonly PlannedCueProbe[]
+} => {
+  const byId = new Map(spec.knots.map((k) => [k.id, k]))
+  const pureFired = new Map<KnotId, KnotId[]>()
+  const cueProbes: PlannedCueProbe[] = []
+  for (const id of activeIds) {
+    const k = byId.get(id)
+    if (!k || k.kind === "end" || !k.diverts?.length) continue
+    k.diverts.forEach((d, idx) => {
+      if (d.when && !holds(d.when, state, events)) return
+      const target = byId.get(d.to)
+      if (!target) return
+      if (d.cue === undefined) {
+        const list = pureFired.get(id) ?? []
+        if (!list.includes(d.to)) list.push(d.to)
+        pureFired.set(id, list)
+      } else {
+        cueProbes.push({
+          id: `${id}:${idx}`,
+          from: id,
+          to: d.to,
+          label: `${k.title || k.id} → ${target.title || target.id}`,
+          cue: d.cue,
+        })
+      }
+    })
+  }
+  return { pureFired, cueProbes }
+}
+
+/** Computes the next active knot ids from fired pure diverts and fired cue probes; any knot with no fired divert stays active. */
+export const applyDiverts = (
+  activeIds: readonly KnotId[],
+  pureFired: ReadonlyMap<KnotId, readonly KnotId[]>,
+  firedCueIds: ReadonlySet<string>,
+  cueProbes: readonly PlannedCueProbe[],
+): readonly KnotId[] => {
+  const cueByFrom = new Map<KnotId, KnotId[]>()
+  for (const p of cueProbes) {
+    if (!firedCueIds.has(p.id)) continue
+    const list = cueByFrom.get(p.from) ?? []
+    if (!list.includes(p.to)) list.push(p.to)
+    cueByFrom.set(p.from, list)
+  }
+  const next: KnotId[] = []
+  const pushUnique = (id: KnotId) => {
+    if (!next.includes(id)) next.push(id)
+  }
+  for (const id of activeIds) {
+    const targets = [...(pureFired.get(id) ?? []), ...(cueByFrom.get(id) ?? [])]
+    if (targets.length) {
+      for (const t of targets) pushUnique(t)
+    } else {
+      pushUnique(id)
+    }
+  }
+  return next
+}

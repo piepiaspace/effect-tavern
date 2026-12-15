@@ -3,13 +3,15 @@ import type { Assembly } from "../assembly.ts"
 import type { Greeting } from "../card.ts"
 import { createContextEngine, type StoryContextPort } from "../context-engine/index.ts"
 import type { Derived } from "../derived.ts"
+import { divertQuestions, divertSelect } from "../decision.ts"
 import { NodeId } from "../ids.ts"
-import type { Input, Opening } from "../journal.ts"
+import { prose as proseOf, type Input, type Opening } from "../journal.ts"
 import * as Log from "../log.ts"
 import { Rejected } from "../rejected.ts"
 import type { RunCodeModeEffect } from "../sandbox/index.ts"
 import type { Change, Events, StageAction, Turn, TurnError } from "../session.ts"
 import { setStage, type PostStageId } from "../stage-state.ts"
+import { applyDiverts, planDiverts } from "../storybook.ts"
 import { callsFor, type ModelServices } from "./calls.ts"
 import { emitting, type Emit } from "./events.ts"
 import { recordedTo, type RecordResult } from "./outcome.ts"
@@ -117,9 +119,48 @@ export const pipelineFor = (
           : Effect.void
       const [rec] = yield* Effect.all([recording, playing], { concurrency: 2 })
       if (rec !== "done" || (yield* signal.isStopped)) return
+      yield* advanceStorybook(emit, nodeId)
+      if (yield* signal.isStopped) return
       if (turnOf(nodeId).stages?.passage?.status === "skipped") return
       const p = yield* readScene(nodeId, () => passageAt(nodeId))
       if (p) yield* passage(emit, signal, nodeId, p)
+    })
+
+  /** Post-turn backward storybook divert evaluation: pure `when` edges fire in 0ms; semantic `cue` edges use
+   *  `calls.decisionPass` over the completed `<scene>`. When the probe is absent, blocked, or unsettled (`undefined`),
+   *  the knot stays put — never speculatively advancing or injecting directions. */
+  const advanceStorybook = (emit: Emit, nodeId: NodeId): Effect.Effect<void, TurnError> =>
+    Effect.gen(function* () {
+      const book = scene.card.storybook
+      if (!book) return
+      const cur = turnOf(nodeId)
+      const parentPath = chain(cur.parent)
+      const beforeIds = derived.at(parentPath).activeKnots()
+      const settledPath = chain(nodeId)
+      const after = derived.at(settledPath)
+      const scope = after.context()
+      const { pureFired, cueProbes } = planDiverts(book, beforeIds, scope, after.events)
+      let firedCueIds = new Set<string>()
+      if (cueProbes.length) {
+        const text = proseOf(cur)
+        const q = divertQuestions({ scene: text, input: cur.input, probes: cueProbes })
+        const decided = yield* calls.decisionPass(
+          emit,
+          "record",
+          q.state,
+          q.questions,
+          (answers) => divertSelect(answers, cueProbes),
+          { semantic: true, onUnsettled: "skip", fullText: text ? { node: nodeId, path: settledPath } : undefined },
+        )
+        if (decided?.length) firedCueIds = new Set(decided)
+      }
+      const nextIds = applyDiverts(beforeIds, pureFired, firedCueIds, cueProbes)
+      const changed = nextIds.length !== beforeIds.length || nextIds.some((id, i) => id !== beforeIds[i])
+      if (changed) {
+        yield* patch(emit, nodeId, (t) => ({ ...t, activeKnots: nextIds }))
+      } else if (cur.activeKnots !== undefined) {
+        yield* patch(emit, nodeId, ({ activeKnots: _drop, ...rest }) => rest)
+      }
     })
 
   const greet = (g: Greeting, parent: NodeId | null = null, transition?: Transition, emit?: Emit): Change => {

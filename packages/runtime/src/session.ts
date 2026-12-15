@@ -22,6 +22,7 @@ import type { Hat } from "./fragment.ts"
 import { policyFor, type Policy } from "./history.ts"
 import type { Input, Turn as TurnOf } from "./journal.ts"
 import type { PostStageId } from "./stage-state.ts"
+import { activeKnotViews } from "./storybook.ts"
 import type { Action, StageAction } from "./session-action.ts"
 export { Action, StageAction, decodeAction } from "./session-action.ts"
 import { unsignalled, type TurnSignal } from "./pipeline/signal.ts"
@@ -421,12 +422,14 @@ export const makeSession = ({
     detail: (id: NodeId) => {
       const S = now()
       const path = chain(id)
+      const at = S.derived.at(path)
       return turnDetail(
-        S.derived.at(path).node(false),
+        at.node(false),
         S.derived.at(path.slice(0, -1)).state,
         S.compiledState,
-        S.derived.at(path).notes(),
+        at.notes(),
         freshTurns(path).length,
+        activeKnotViews(S.card.storybook, at.activeKnots()),
       )
     },
     node: (id: NodeId): Node => now().project(turnOf(id)),
