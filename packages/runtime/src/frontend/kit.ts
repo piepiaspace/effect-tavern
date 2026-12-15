@@ -64,6 +64,7 @@ export const TAVERN_KIT_CSS = `@layer tavern.tokens, tavern.base, tavern.kit;
 
 @layer tavern.base {
   *, *::before, *::after { box-sizing: border-box; }
+  [hidden] { display: none !important; }
   html, body {
     margin: 0;
     padding: 0;

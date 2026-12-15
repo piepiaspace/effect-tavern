@@ -42,10 +42,12 @@ const compiledStateFor = (card: CardView): CompiledState | undefined => {
   return hit
 }
 
-const namesOf = (card: CardView): Readonly<Record<string, string>> => {
-  const raw = card.layer?.names
-  return raw && typeof raw === "object" ? { ...raw } : {}
-}
+const namesOf = (card: CardView): Readonly<Record<string, string>> =>
+  card.layer?.names && typeof card.layer.names === "object" ? { ...card.layer.names } : {}
+const toAbsoluteUrl = (url: string | undefined): string | undefined =>
+  url?.startsWith("/") && typeof window !== "undefined" && window.location?.origin
+    ? new URL(url, window.location.origin).href
+    : url
 
 export const buildNodeSnapshot = (input: {
   readonly view: ViewSpec
@@ -67,7 +69,7 @@ export const buildNodeSnapshot = (input: {
     catalogs: input.card.catalogs,
     nodeMedia: input.node.media,
     nodeId: input.node.id,
-    resolveTarget: (target) => resolveCatalogUrl(input.card.catalogs, target),
+    resolveTarget: (target) => toAbsoluteUrl(resolveCatalogUrl(input.card.catalogs, target)),
   })
   return projectFrontendSnapshot({
     view: input.view,
