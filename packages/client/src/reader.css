@@ -1080,6 +1080,7 @@ button.chip:active:not(:disabled) {
   display: flex;
   flex-direction: column;
   gap: var(--gap-item);
+  margin-top: calc(var(--gap-item) - var(--gap-turn));
 }
 main:has(> .frontend-latest-slot) > section:last-of-type {
   min-height: 0;
@@ -1088,6 +1089,7 @@ main:has(> .frontend-latest-slot) > section:last-of-type {
   display: flex;
   flex-direction: column;
   gap: var(--gap-item);
+  margin-top: calc(var(--gap-item) - var(--gap-turn));
 }
 
 .frontend-node-slot {
