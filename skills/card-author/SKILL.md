@@ -5,7 +5,7 @@ description: Author, revise, test, or remaster cards for Effect Tavern. Trigger 
 
 # Card Author
 
-Use canonical terms from `GLOSSARY.md`: `stage`, `turn`, `slot`, `band`, `state`, `patch`, `passage`, `boundary`, `lore`, `section`, `ContextPolicy`, `theater`, `catalog`, `ViewShell`.
+Use canonical terms from `GLOSSARY.md`: `stage`, `turn`, `slot`, `band`, `state`, `patch`, `passage`, `boundary`, `lore`, `section`, `ContextPolicy`, `theater`, `catalog`, `ViewSpec`.
 
 ## 1. Core Model
 
@@ -21,7 +21,7 @@ Turn spine: `lookup (when needed) → narrate → polish → record ∥ theater 
 - **`narrate`** is the only stage that reads `fiction` and `transcript`. Numbers reach prose through `when`-gated `fiction` bands; the narrator also sees the visible state tree, never `x-hidden` fields.
 - **`record`** reads the prose and writes a state update guided by each field's `x-prompt` (light cards use single-step structured output; nested/array state trees or cards with `logic` automatically run sandboxed Code Mode); the host merges it, runs `logic.normalize`, validates it against the schema, and stores a JsonPatch.
 - **Heterogeneous stage routing:** Recommend pairing a flagship prose model for `narrate` with a fast, high-discipline model for off-stage `record` / `lookup` and the background `direct` route (motifs, dreams). Code Mode turns on by itself: for `lookup` when the catalog is too big to list whole, for `record` when state is complex or has `logic.normalize`.
-- **Separation of concerns:** Prompt framing belongs to the runtime (`request.ts` / `Hat`); story constraints belong to `guard` (semantic polish); slop rewrites belong to `lexicon` (`polish`); UI status bars, panels, and option buttons belong to `views` (`ViewShell`, never sent to any model).
+- **Separation of concerns:** Prompt framing belongs to the runtime (`request.ts` / `Hat`); story constraints belong to `guard` (semantic polish); slop rewrites belong to `lexicon` (`polish`); UI status bars, panels, docks, and interactive game stages belong to `views` (`ViewSpec` / Frontend Provider, never sent to any model).
 - **Dreaming (`memory.dreaming`) & External Storybook (`storybook`):** Background dreaming is on by default for every card (set `memory: { dreaming: false }` only if `state` already carries everything a long story needs). Leave `storybook` unset for free-form RP and open sandboxes — put enduring world premise in `fiction` or `always` `lore`. Use an external `storybook` (`.storybook.yaml` / `.storybook.json`, validated by `tavern card check`) only for genuine multi-act / branching-converging plots: declare at least one `start` and one `end` knot (`id`, `kind`, `title`, `brief`, optional `when`, `diverts: [{ to, when?, cue? }]`). Every knot must be reachable from `start`, and every non-`end` knot must have a path to an `end`. Pure `when` diverts advance in 0ms post-`record`; semantic `cue` diverts evaluate backward via `DecisionModel` (staying put if absent or blocked).
 
 ## 2. Two-Hat Workflow
@@ -48,7 +48,7 @@ When editing an existing card or running Workshop tools (`compile` / `sort` / `r
 
 Start from a working file rather than from scratch, and verify offline with zero model tokens:
 
-- **[examples/starter.yaml](examples/starter.yaml)** — Minimal neutral template (state tree with `x-bands` + `meta.*`, `logic.derive`, `views[].consts`, a composer theater, `ViewShell`). Copy to start a new card.
+- **[examples/starter.yaml](examples/starter.yaml)** — Minimal neutral template (state tree with `x-bands` + `meta.*`, `logic.derive`, a composer theater, `ViewSpec` using `.tv-*` + `window.tavern`). Copy to start a new card.
 - **[examples/status-view.yaml](examples/status-view.yaml)** + **[status-view.scenario.yaml](examples/status-view.scenario.yaml)** — Full view showcase (`latest` HUD + `turn` history view, state-driven & theater-picked `catalog` images, tabs, `data-fill` buttons, `derived`, `consts`).
 - **[scripts/verify-card.sh](scripts/verify-card.sh)** — One-command offline check loop:
   ```sh
@@ -59,7 +59,7 @@ Start from a working file rather than from scratch, and verify offline with zero
 ## 5. References (Load On Demand)
 
 - **[references/schema.md](references/schema.md)** — Load when mapping concepts to `Card` fields: the `state` tree and its `x-*` annotations, `logic`, patches, `lore`/`sections`/`ContextPolicy`, `theaters`/`catalogs`, `Cond`, or static lint codes.
-- **[references/views.md](references/views.md)** — Load when writing or debugging `views` (`ViewShell`): data scope, `residency`/`consumes`, directives, HTML/CSS whitelist, patterns, and preview loop.
+- **[references/views.md](references/views.md)** — Load when writing or debugging `views` (`ViewSpec` / Frontend Provider): `surface` & `residency`, `window.tavern` SDK, `.tv-*` kit, `card.logic.act`, `tavern card types` / `card dev`.
 - **[references/prose-craft.md](references/prose-craft.md)** — Load during Hat 2 (Novelist) when writing card prose, `greetings`, or standing voice/pacing instructions: authenticity, committing to a premise's internal logic, and collaborative vs. wishful prompts.
 - **[references/pitfalls.md](references/pitfalls.md)** — Load when writing `x-prompt` judgments, multi-opening state, `persona` vs. `fiction` placement, or surveying live-verified fixture cards.
 - **[references/workshop-and-testing.md](references/workshop-and-testing.md)** — Load when porting a SillyTavern V2/V3 card (`unroll` → `sort`), running Workshop CLI commands, or authoring `scenario.yaml` assertions.

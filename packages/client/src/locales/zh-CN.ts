@@ -784,6 +784,7 @@ const zh = {
     diagnostics: "前端诊断",
     clearDiagnostics: "清空",
     noDiagnostics: "暂无运行时报错或契约告警",
+    sampleStream: "风声穿过檐角，|灯火在桌面上轻轻晃动，|远处的渡口隐约传来一声钟响。",
     unreadable: "读不到这张卡",
     untitled: "未命名卡片",
   },

@@ -302,8 +302,12 @@ export const LatestViewSlot = (props: {
   const open = read(drafting)
   const d = read(draft)
   const comp = read(composition)
-  const status = createMemo<FrontendStatus>(() => ({ phase: phase() ?? "idle", busy: busy(), streaming: open() }))
-  const composer = createMemo(() => ({ text: comp().text, note: comp().note }))
+  const status = createMemo<FrontendStatus>(() => ({ phase: phase() ?? "idle", busy: busy(), streaming: open() }), {
+    equals: (a, b) => a.phase === b.phase && a.busy === b.busy && a.streaming === b.streaming,
+  })
+  const composer = createMemo(() => ({ text: comp().text, note: comp().note }), {
+    equals: (a, b) => a.text === b.text && a.note === b.note,
+  })
   let prevHead: Node | undefined
   const reason = createMemo<"update" | "checkout">(() => {
     const next = props.headNode

@@ -54,7 +54,7 @@ export const FrontendPreviewPanel = (props: { readonly card: Card }) => {
 
   const simulateStream = () => {
     stopStream()
-    const chunks = ["风声穿过檐角，", "灯火在桌面上轻轻晃动，", "远处的渡口隐约传来一声钟响。"]
+    const chunks = t("workshop.sampleStream").split("|")
     let idx = 0
     let acc = ""
     setStatus({ phase: "narrate", busy: true, streaming: true })

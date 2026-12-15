@@ -788,6 +788,8 @@ const en: Dict = {
     diagnostics: "Diagnostics",
     clearDiagnostics: "Clear",
     noDiagnostics: "No runtime errors or contract warnings",
+    sampleStream:
+      "Wind brushes the eaves, |lantern light trembles across the table, |and a distant bell rings from the ferry.",
     unreadable: "This card could not be read",
     untitled: "Untitled card",
   },

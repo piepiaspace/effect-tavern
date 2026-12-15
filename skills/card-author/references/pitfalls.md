@@ -18,7 +18,7 @@
 Inspect these cards for concrete YAML idioms:
 
 - **`skills/card-author/examples/starter.yaml`** — Minimal neutral template (`x-bands`/`meta`, `logic.derive`, `consts`, a composer theater, `views`).
-- **`skills/card-author/examples/status-view.yaml`** — Full `ViewShell` showcase (`latest` HUD + `turn` history view, catalogs, tabs, `data-fill`, `derived`, `consts`).
+- **`skills/card-author/examples/status-view.yaml`** — Full `ViewSpec` showcase (`latest` HUD + `turn` history view, catalogs, tabs, `tavern.fill`, `derived`, `.tv-*` kit).
 - **`packages/runtime/test/cards/banxing.yaml`** — Pure chat (no state, no lore, `fiction` voice samples).
 - **`packages/runtime/test/cards/ri.yaml`** — Multi-stage affection (`x-bands` + `meta.*`, `views[].consts`, `x-hidden` route switches, 3 greetings, a latching confession, expression/portrait catalogs).
 - **`packages/runtime/test/cards/wuxia.yaml`** — Small RPG + memory (`x-prompt`-judged combat and `bond` with events, 3-layer `lore`, a nested scene object and an `x-fold: append` roster, `over`, `guard`).

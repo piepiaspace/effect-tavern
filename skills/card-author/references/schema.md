@@ -1,6 +1,6 @@
 # Card Schema & Placement Reference
 
-Source of truth: `packages/runtime/src/card.ts`, `state.ts`, `state-check.ts`, `theater.ts`, `fragment.ts`, `cond.ts`, `lore.ts`, `context.ts`, `derived.ts`, `media.ts`, `view-shell.ts`, `lint.ts`.
+Source of truth: `packages/runtime/src/card.ts`, `state.ts`, `state-check.ts`, `theater.ts`, `fragment.ts`, `cond.ts`, `lore.ts`, `context.ts`, `derived.ts`, `media.ts`, `frontend/schema.ts`, `lint.ts`.
 
 ## Stage Visibility Matrix
 
@@ -90,7 +90,7 @@ Source of truth: `packages/runtime/src/card.ts`, `state.ts`, `state-check.ts`, `
 ### 7. `media` & `views`
 
 - **`media`**: `{ illustrations?: [{ theater }], portraits?: [{ id?, label?, catalog }], gallery?: string[], bgm?: { theater } }`. An illustration theater's value is `[{ afterParagraph, id }]` with `id` an `x-catalog` string. Bound catalogs require `https://` `baseUrl` and relative `variants`. `bgm` is a runtime contract only (no client audio player yet).
-- **`views` (`ViewShell`)**: `[{ id, label?, consumes?: string[], residency?: "latest" | "turn", when?: Cond, consts?: Record<string, ConstValue>, media?: [{ id, catalog, label? }], html, css? }]`. Full reference in [views.md](views.md).
+- **`views` (`ViewSpec`)**: `[{ id, label?, surface?: "inline" | "dock" | "stage", dock?: "side" | "top" | "bottom", residency?: "latest" | "past" | "turn", when?: Cond, consumes?: ProductId[], html, css?, script? }]`. Full reference in [views.md](views.md).
 
 ### 8. `Cond`, `names`, `guard`, `lexicon`, `heading`, `memory` & `storybook`
 
