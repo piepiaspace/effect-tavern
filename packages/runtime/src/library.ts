@@ -58,6 +58,7 @@ export interface CardView {
   facets: Facets // what the card is, off its structure (session.ts `facets`): the keys a client draws in its own words
   heading?: string // what titles a turn (Card.heading); absent, turns have no titles
   hasPlayerCharacter?: boolean
+  dreaming?: boolean // the card's default dreaming policy (Card.memory?.dreaming)
   greetings: readonly Greeting[] // the openings: a story starts with one (greet, by index) or, with none, with the player's line
   guard: number // must-nots check enforces: a count, never the words
   lore: { entries: number; layers: number } // the card's size; what is readable now is on the node

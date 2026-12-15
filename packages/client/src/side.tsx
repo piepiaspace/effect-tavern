@@ -17,6 +17,7 @@ import { createPopoverController, Popover, PopoverContent, PopoverTrigger } from
 import { createMemo, createSignal, For, latest, Match, onSettled, Show, Switch } from "solid-js"
 import { read } from "./bridge.ts"
 import { askRemoveCard, openImportCard } from "./cards.tsx"
+import { StoryDreamingRow } from "./storybook-fields.tsx"
 import { openManager, openPicker, openTagManager } from "./dialogs.tsx"
 import { ShelfEmpty } from "./empty-art.tsx"
 import {
@@ -157,6 +158,11 @@ export const Sidebar = (props: {
     const own = rows().filter((s) => s.card === at())
     return (own.find((s) => s.id === lib()?.current) ?? own[0])?.id
   }
+  const activeStoryRow = () => {
+    const cur = lib()?.current
+    return cur == null ? undefined : rows().find((s) => s.id === cur && s.card === at())
+  }
+  const dreamingOn = () => activeStoryRow()?.dreaming ?? view()?.dreaming ?? true
   const freeChat = () => isFreeChat(card() ?? at(), shelf())
   // who the player is here (the open story's persona, else the card's default), and the writing in force: a change rewrites the cached prefix, no new story
   const allPacks = read(packs)
@@ -708,6 +714,7 @@ export const Sidebar = (props: {
                 </span>
                 <span class="val">{t("side.promptTreeHint")}</span>
               </button>
+              <Show when={activeStoryRow()}>{(s) => <StoryDreamingRow storyId={s().id} on={dreamingOn()} />}</Show>
             </div>
             <div class="input-box sm">
               <Clue aria-hidden="true" />

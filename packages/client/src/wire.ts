@@ -259,6 +259,9 @@ export const starStory = (id: StoryId, starred: boolean): Promise<void> => patch
 export const followStoryPersona = (id: StoryId): Promise<void> => stage.wrote(patchStory(id, { follow: true }))
 export const pickStoryPersona = (id: StoryId, persona: PersonaId | null): Promise<void> =>
   stage.wrote(patchStory(id, { persona }))
+/** This story's own dreaming switch (null follows the card). */
+export const setStoryDreaming = (id: StoryId, dreaming: boolean | null): Promise<void> =>
+  stage.wrote(patchStory(id, { dreaming }))
 /** The manager's search: the stories whose turns hold `q`, as hits by story (stories.ts `Hit`). */
 export const searchStories = (q: string): Promise<Hit[]> =>
   got<Hit[]>(call(`${base}/stories/search?q=${encodeURIComponent(q)}`))

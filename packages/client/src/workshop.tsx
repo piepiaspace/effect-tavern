@@ -9,6 +9,7 @@ import { askRemoveCard, openImportCard } from "./cards.tsx"
 import { CheckpointControl, type CheckpointSession } from "./checkpoint-control.tsx"
 import { ask, blurField, dialogHandle, Modal } from "./controls.tsx"
 import { PersonaFields, WorkshopRow } from "./workshop-fields.tsx"
+import { MemoryAndStorybookFields } from "./storybook-fields.tsx"
 import { host } from "./host.ts"
 import { Back, Export, Import, Stack, Trash } from "./icons.tsx"
 import { t } from "./i18n.ts"
@@ -220,6 +221,7 @@ const EMPTY: Manuscript = {
   title: "",
   summary: "",
   hasPlayerCharacter: true,
+  dreaming: true,
   personaName: "",
   personaText: "",
   names: {},
@@ -525,6 +527,7 @@ export const ManuscriptPage = () => {
                 </ul>
               </div>
               <PersonaFields manuscript={manuscript()} write={write} />
+              <MemoryAndStorybookFields cardId={here()!.id} manuscript={manuscript()} write={write} />
               <WorkshopAliases
                 keys={otherNames()}
                 names={manuscript().names}

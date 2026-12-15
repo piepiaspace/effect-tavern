@@ -553,6 +553,7 @@ export const library = ({
       pack: rows.pack?.id ?? null,
       persona: c.hasPlayerCharacter === false || (on.yields && hasCardPersona(c)) ? null : (picked?.id ?? null),
       cardPersonaLabel: personaLabel(c.persona) || undefined,
+      ...(c.memory?.dreaming !== undefined && { dreaming: c.memory.dreaming }),
       personaChoice: on.yields ? "follow" : on.id == null ? "none" : "picked",
       follows: hasCardPersona(c) || c.hasPlayerCharacter === false ? null : picks.defaultPersona(),
     }

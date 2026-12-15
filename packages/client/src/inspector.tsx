@@ -836,6 +836,41 @@ const Detail = (props: {
                   </For>
                 </div>
               </Show>
+              <Show when={props.node.recalledNotes?.length}>
+                <Part icon={Read} title={t("inspector.recalledNotes")}>
+                  <div class="flex flex-col gap-1.5">
+                    <For each={props.node.recalledNotes ?? []} keyed={(n) => n.key}>
+                      {(n) => (
+                        <div class="flex flex-col gap-0.5 rounded-base bg-alpha-1 px-2.5 py-1.5 text-footnote">
+                          <div class="flex items-center justify-between gap-2">
+                            <span class="font-semibold text-ink">{n().key}</span>
+                            <span class="text-caption text-ink-3 tabular-nums">
+                              {n()
+                                .turnRefs.map((id) => `#${id}`)
+                                .join(", ")}
+                            </span>
+                          </div>
+                          <span class="text-ink-2">{n().summary}</span>
+                        </div>
+                      )}
+                    </For>
+                  </div>
+                </Part>
+              </Show>
+              <Show when={props.node.activeKnots?.length}>
+                <Part icon={List} title={t("inspector.storybook")}>
+                  <div class="flex flex-wrap gap-1.5">
+                    <For each={props.node.activeKnots ?? []} keyed={(k) => k.id}>
+                      {(k) => (
+                        <span class="tag h-auto py-1">
+                          {k().title || k().id}
+                          <span class="text-ink-3 ml-1">{k().kind}</span>
+                        </span>
+                      )}
+                    </For>
+                  </div>
+                </Part>
+              </Show>
               <Show when={props.node.direction}>
                 {(direction) => (
                   <Part icon={List} title={t("inspector.direction")}>

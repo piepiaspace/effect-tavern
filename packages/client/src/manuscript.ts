@@ -16,6 +16,7 @@ import {
 import { policy } from "@effect-tavern/runtime/src/lore.ts"
 import { isConstrainedFiction, type Fragment } from "@effect-tavern/runtime/src/fragment.ts"
 import { holes } from "@effect-tavern/runtime/src/names.ts"
+import type { StorybookSpec } from "@effect-tavern/runtime/src/storybook.ts"
 import {
   cleanEntrySlug,
   cleanReferenceEntry,
@@ -39,6 +40,8 @@ export interface Manuscript {
   title: string
   summary: string
   hasPlayerCharacter: boolean
+  dreaming: boolean
+  storybook?: StorybookSpec
   personaName: string
   personaText: string
   names: Readonly<Record<string, string>>
@@ -135,6 +138,8 @@ export const manuscriptOf = (card: Card): Manuscript => ({
   title: card.title ?? "",
   summary: card.summary ?? "",
   hasPlayerCharacter: card.hasPlayerCharacter !== false,
+  dreaming: card.memory?.dreaming !== false,
+  ...(card.storybook && { storybook: card.storybook }),
   personaName: card.persona?.name ?? "",
   personaText: card.persona?.text ?? "",
   names: card.names ? { ...card.names } : {},
@@ -329,6 +334,9 @@ export const cardOf = (card: Card, m: Manuscript): Card => {
   next = put(next, "summary", word(m.summary, card.summary))
   if (m.hasPlayerCharacter !== (card.hasPlayerCharacter !== false))
     next = put(next, "hasPlayerCharacter", m.hasPlayerCharacter ? undefined : false)
+  if (m.dreaming !== (card.memory?.dreaming !== false))
+    next = put(next, "memory", m.dreaming ? undefined : { ...card.memory, dreaming: false })
+  if (m.storybook !== card.storybook) next = put(next, "storybook", m.storybook)
   const name = word(m.personaName, card.persona?.name)
   const text = word(m.personaText, card.persona?.text)
   if (name !== card.persona?.name || text !== card.persona?.text)

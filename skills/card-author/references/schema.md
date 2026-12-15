@@ -18,6 +18,7 @@ Source of truth: `packages/runtime/src/card.ts`, `state.ts`, `state-check.ts`, `
 | `greetings`                                                      | Node `0` (`patches`/`events` open the state; `note` triggers dynamic narration)                                                                                          |
 | `passages`                                                       | Post-`record` transition child node (first-match `when`; `patches`/`events`, optional `boundary`, optional `end`)                                                        |
 | `media` + `views`                                                | Host validation & client Shadow DOM / `MediaFrame` rendering only (never sent to any model)                                                                              |
+| `storybook`                                                      | Active knots projected into `narrate` Zone 4 `<storybook>` (0ms, zero spoilers); outgoing `diverts` evaluated post-`record` (`when` in 0ms, `cue` via `DecisionModel`)   |
 | `title`, `summary`, `version`, `source`                          | Card page metadata only (never sent to any model)                                                                                                                        |
 
 ---
@@ -108,6 +109,7 @@ Source of truth: `packages/runtime/src/card.ts`, `state.ts`, `state-check.ts`, `
   - `judges`: optional semantic checks run via `BoundDecision` (silent no-op when unconfigured or blocked). `scope: "tail"` inspects only the last 2 paragraphs; `scope: "paragraph"` (default) pinpoints offending paragraphs (chunked to at most 12 blocks). Supports `{{name}}` expansion.
 - **`heading`:** a state path (`scene.place`) whose value titles each turn.
 - **`memory`:** `{ dreaming?: boolean }`. `dreaming: false` stops the background dream that keeps the branch's notes (default on); a story can still turn it back on, and the window's prose handoff runs either way. Turn it off only where the card's own state already carries everything a long story needs.
+- **`storybook`:** `{ knots: [{ id, kind: "start" | "beat" | "end", title, brief, when?, diverts?: [{ to, when?, cue? }] }] }`. Optional external plot graph imported as `.storybook.json` (or authored in card YAML). Static `storybook-graph` checks require ≥2 knots, ≥1 `start` and ≥1 `end`, unique IDs, valid divert targets, every knot reachable from `start`, and every non-`end` knot able to reach an `end`. Only active knots whose optional `when` holds enter `narrate` Zone 4 `<storybook>`; pure `when` diverts fire in 0ms post-`record`, and semantic `cue` diverts evaluate backward via `DecisionModel` (staying put if absent/blocked/uncertain).
 
 ---
 

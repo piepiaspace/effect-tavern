@@ -73,7 +73,7 @@ export const shouldUseRecordCodeMode = ({
 }
 
 /** Max dormant notes before pre-turn `lookup` escalates from single-shot `calls.obj` to QuickJS sandbox. */
-export const LOOKUP_NOTES_FAST_MAX = 16
+const LOOKUP_NOTES_FAST_MAX = 16
 
 /** Auto-enable predicate for pre-turn `lookup` Code Mode: an incomplete catalog or many dormant notes. */
 export const shouldUseLookupCodeMode = ({

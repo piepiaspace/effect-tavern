@@ -81,6 +81,7 @@ test("A new standing entry is visible to background stages unless its author sel
     title: "",
     summary: "",
     hasPlayerCharacter: true,
+    dreaming: true,
     personaName: "",
     personaText: "",
     names: {},
