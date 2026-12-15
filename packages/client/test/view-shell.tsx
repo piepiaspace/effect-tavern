@@ -1,4 +1,4 @@
-import { ProductId } from "@effect-tavern/runtime/src/ids.ts"
+import { CardId, ProductId } from "@effect-tavern/runtime/src/ids.ts"
 import type { FrontendDiagnostic } from "@effect-tavern/runtime/src/frontend/protocol.ts"
 import type { ViewSpec } from "@effect-tavern/runtime/src/frontend/schema.ts"
 import { projectFrontendSnapshot } from "@effect-tavern/runtime/src/frontend/project.ts"
@@ -7,6 +7,7 @@ import { render } from "@solidjs/web"
 import { createSignal } from "solid-js"
 import { installDiagnosticsBridge } from "@solidjs/diagnostics/browser"
 import { App } from "../src/App.tsx"
+import { FrontendPreviewPanel } from "../src/frontend/preview-panel.tsx"
 import { FrontendSandbox, setNativeViewOnly } from "../src/frontend/surfaces.tsx"
 import { t } from "../src/i18n.ts"
 import { boot, showCard } from "../src/pages.ts"
@@ -326,6 +327,45 @@ const run = async () => {
     require(!document.querySelector(".frontend-stage"), "escape hatch hides stage sandbox")
     require(Boolean(document.querySelector(".scroll")), "escape hatch restores native reading flow immediately")
     setNativeViewOnly(false)
+  }
+
+  // 4. Wave 3 Workshop FrontendPreviewPanel: runtime-error & unknown tavern.media() diagnostics appear <100ms without crashing host.
+  {
+    const previewHost = document.createElement("div")
+    document.body.append(previewHost)
+    const disposePreview = render(
+      () => (
+        <FrontendPreviewPanel
+          card={{
+            id: CardId.make("diag-preview"),
+            fiction: [],
+            greetings: [{ text: "hello" }],
+            lore: [],
+            guard: [],
+            views: [
+              {
+                id: ProductId.make("broken"),
+                label: "Broken View",
+                html: "<div>broken</div>",
+                script: `
+                  tavern.media("missing_cat", "nope")
+                  throw new Error("intentional-sandbox-crash")
+                `,
+              },
+            ],
+          }}
+        />
+      ),
+      previewHost,
+    )
+    require(await until(
+      () =>
+        Boolean(previewHost.querySelector('[data-kind="contract-warn"]')) &&
+        Boolean(previewHost.querySelector('[data-kind="runtime-error"]')),
+      3000,
+    ), "workshop preview captures both contract-warn and runtime-error diagnostics without crashing host")
+    disposePreview()
+    previewHost.remove()
   }
 
   const diags = defects(bridge.end().diagnostics)

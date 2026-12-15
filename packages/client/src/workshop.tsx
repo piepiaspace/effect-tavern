@@ -12,6 +12,7 @@ import { PersonaFields, WorkshopRow } from "./workshop-fields.tsx"
 import { MemoryAndStorybookFields } from "./storybook-fields.tsx"
 import { host } from "./host.ts"
 import { Back, Export, Import, Stack, Trash } from "./icons.tsx"
+import { FrontendPreviewPanel } from "./frontend/preview-panel.tsx"
 import { t } from "./i18n.ts"
 import {
   added,
@@ -397,6 +398,9 @@ export const ManuscriptPage = () => {
             <For each={WORKSHOP_TABS} keyed={(k) => k}>
               {(k) => <TabsTab value={k()}>{tabLabel(k())}</TabsTab>}
             </For>
+            <Show when={here()?.desk?.read.views?.length}>
+              <TabsTab value="frontend">{t("workshop.tabFrontend")}</TabsTab>
+            </Show>
           </TabsList>
         </Show>
         <span class="workshop-end flex items-center ml-auto gap-2 min-w-0">
@@ -557,6 +561,11 @@ export const ManuscriptPage = () => {
               reload={promptReload()}
               onChange={(prompts) => write((m) => ({ ...m, prompts }))}
             />
+          </Show>
+        </TabsPanel>
+        <TabsPanel value="frontend" class="workshop-prompts">
+          <Show when={(tab() as string) === "frontend" && here()?.desk?.read}>
+            {(c) => <FrontendPreviewPanel card={c()} />}
           </Show>
         </TabsPanel>
       </Show>
