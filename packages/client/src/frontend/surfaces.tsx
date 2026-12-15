@@ -335,13 +335,6 @@ export const LatestViewSlot = (props: {
   const composer = createMemo(() => ({ text: comp().text, note: comp().note }), {
     equals: (a, b) => a.text === b.text && a.note === b.note,
   })
-  let prevHead: Node | undefined
-  const reason = createMemo<"update" | "checkout">(() => {
-    const next = props.headNode
-    const r = isCheckoutTransition(prevHead, next) ? "checkout" : "update"
-    prevHead = next
-    return r
-  })
   const views = createMemo(
     () => {
       if (nativeViewOnly() || !props.card?.views?.length || !props.headNode) return []
@@ -354,47 +347,62 @@ export const LatestViewSlot = (props: {
   )
 
   return (
-    <Show when={views().length && props.card && props.headNode}>
-      <div class="frontend-latest-slot" data-slot="latest-views">
-        <For each={views()} keyed={(v) => `${storyId()}:${v.id}`}>
-          {(view) => {
-            const snap = createMemo(() =>
-              buildNodeSnapshot({
-                view: view(),
-                card: props.card!,
-                node: props.headNode!,
-                turnNumber: props.turnNumber,
-                latest: true,
-                interactive: !status().busy,
-                status: status(),
-              }),
-            )
-            const streaming = createMemo(() =>
-              d()?.text !== undefined && props.headNode ? { prose: d()!.text, turnNumber: props.turnNumber + 1 } : null,
-            )
-            const handleRpc = (call: FrontendRpcCall, signal: AbortSignal) =>
-              props.onRpc
-                ? props.onRpc(call, signal)
-                : runReaderRpc(
-                    call,
-                    { view: view(), card: props.card!, head: props.headNode, turnNumber: props.turnNumber },
-                    signal,
+    <For each={[storyId()]} keyed={(id) => id}>
+      {() => {
+        let prevHead: Node | undefined
+        const reason = createMemo<"update" | "checkout">(() => {
+          const next = props.headNode
+          const r = isCheckoutTransition(prevHead, next) ? "checkout" : "update"
+          prevHead = next
+          return r
+        })
+        return (
+          <Show when={views().length && props.card && props.headNode}>
+            <div class="frontend-latest-slot" data-slot="latest-views">
+              <For each={views()} keyed={(v) => v.id}>
+                {(view) => {
+                  const snap = createMemo(() =>
+                    buildNodeSnapshot({
+                      view: view(),
+                      card: props.card!,
+                      node: props.headNode!,
+                      turnNumber: props.turnNumber,
+                      latest: true,
+                      interactive: !status().busy,
+                      status: status(),
+                    }),
                   )
-            return (
-              <FrontendSandbox
-                view={view()}
-                snapshot={snap()}
-                snapshotReason={reason()}
-                streamingProse={streaming()}
-                status={status()}
-                composer={composer()}
-                onRpc={handleRpc}
-              />
-            )
-          }}
-        </For>
-      </div>
-    </Show>
+                  const streaming = createMemo(() =>
+                    d()?.text !== undefined && props.headNode
+                      ? { prose: d()!.text, turnNumber: props.turnNumber + 1 }
+                      : null,
+                  )
+                  const handleRpc = (call: FrontendRpcCall, signal: AbortSignal) =>
+                    props.onRpc
+                      ? props.onRpc(call, signal)
+                      : runReaderRpc(
+                          call,
+                          { view: view(), card: props.card!, head: props.headNode, turnNumber: props.turnNumber },
+                          signal,
+                        )
+                  return (
+                    <FrontendSandbox
+                      view={view()}
+                      snapshot={snap()}
+                      snapshotReason={reason()}
+                      streamingProse={streaming()}
+                      status={status()}
+                      composer={composer()}
+                      onRpc={handleRpc}
+                    />
+                  )
+                }}
+              </For>
+            </div>
+          </Show>
+        )
+      }}
+    </For>
   )
 }
 

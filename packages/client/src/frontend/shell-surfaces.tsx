@@ -37,13 +37,6 @@ const DockSurface = (props: {
   readonly composer: { readonly text: string; readonly note: string }
   readonly slot: "side" | "top" | "bottom"
 }) => {
-  let prevHead: Node | undefined
-  const reason = createMemo<"update" | "checkout">(() => {
-    const next = props.headNode
-    const r = isCheckoutTransition(prevHead, next) ? "checkout" : "update"
-    prevHead = next
-    return r
-  })
   const views = createMemo(
     () => {
       if (nativeViewOnly() || !props.card?.views?.length || !props.headNode) return []
@@ -56,47 +49,60 @@ const DockSurface = (props: {
   )
 
   return (
-    <Show when={views().length && props.card && props.headNode}>
-      <aside class="frontend-dock" data-dock={props.slot}>
-        <For each={views()} keyed={(v) => `${props.storyId}:${v.id}`}>
-          {(view) => {
-            const snap = createMemo(() =>
-              buildNodeSnapshot({
-                view: view(),
-                card: props.card!,
-                node: props.headNode!,
-                turnNumber: props.turnNumber,
-                latest: true,
-                interactive: !props.status.busy,
-                status: props.status,
-              }),
-            )
-            const streaming = createMemo(() =>
-              props.draftProse !== undefined && props.headNode
-                ? { prose: props.draftProse, turnNumber: props.turnNumber + 1 }
-                : null,
-            )
-            const handleRpc = (call: FrontendRpcCall, signal: AbortSignal) =>
-              runReaderRpc(
-                call,
-                { view: view(), card: props.card!, head: props.headNode, turnNumber: props.turnNumber },
-                signal,
-              )
-            return (
-              <FrontendSandbox
-                view={view()}
-                snapshot={snap()}
-                snapshotReason={reason()}
-                streamingProse={streaming()}
-                status={props.status}
-                composer={props.composer}
-                onRpc={handleRpc}
-              />
-            )
-          }}
-        </For>
-      </aside>
-    </Show>
+    <For each={[props.storyId]} keyed={(id) => id}>
+      {() => {
+        let prevHead: Node | undefined
+        const reason = createMemo<"update" | "checkout">(() => {
+          const next = props.headNode
+          const r = isCheckoutTransition(prevHead, next) ? "checkout" : "update"
+          prevHead = next
+          return r
+        })
+        return (
+          <Show when={views().length && props.card && props.headNode}>
+            <aside class="frontend-dock" data-dock={props.slot}>
+              <For each={views()} keyed={(v) => v.id}>
+                {(view) => {
+                  const snap = createMemo(() =>
+                    buildNodeSnapshot({
+                      view: view(),
+                      card: props.card!,
+                      node: props.headNode!,
+                      turnNumber: props.turnNumber,
+                      latest: true,
+                      interactive: !props.status.busy,
+                      status: props.status,
+                    }),
+                  )
+                  const streaming = createMemo(() =>
+                    props.draftProse !== undefined && props.headNode
+                      ? { prose: props.draftProse, turnNumber: props.turnNumber + 1 }
+                      : null,
+                  )
+                  const handleRpc = (call: FrontendRpcCall, signal: AbortSignal) =>
+                    runReaderRpc(
+                      call,
+                      { view: view(), card: props.card!, head: props.headNode, turnNumber: props.turnNumber },
+                      signal,
+                    )
+                  return (
+                    <FrontendSandbox
+                      view={view()}
+                      snapshot={snap()}
+                      snapshotReason={reason()}
+                      streamingProse={streaming()}
+                      status={props.status}
+                      composer={props.composer}
+                      onRpc={handleRpc}
+                    />
+                  )
+                }}
+              </For>
+            </aside>
+          </Show>
+        )
+      }}
+    </For>
   )
 }
 
@@ -123,13 +129,6 @@ export const ReaderFrontendShell = (props: {
   })
   const headNode = () => props.nodes.at(-1)
 
-  let prevHead: Node | undefined
-  const reason = createMemo<"update" | "checkout">(() => {
-    const next = headNode()
-    const r = isCheckoutTransition(prevHead, next) ? "checkout" : "update"
-    prevHead = next
-    return r
-  })
   const stageViews = createMemo(
     () => {
       const head = headNode()
@@ -160,52 +159,65 @@ export const ReaderFrontendShell = (props: {
       <Show
         when={!stageViews().length}
         fallback={
-          <div class="frontend-stage" data-slot="stage-view">
-            <For each={stageViews()} keyed={(v) => `${storyId()}:${v.id}`}>
-              {(view) => {
-                const snap = createMemo(() =>
-                  buildNodeSnapshot({
-                    view: view(),
-                    card: props.card!,
-                    node: headNode()!,
-                    turnNumber: props.nodes.length,
-                    latest: true,
-                    interactive: !status().busy,
-                    status: status(),
-                    history: history(),
-                  }),
-                )
-                const streaming = createMemo(() =>
-                  d()?.text !== undefined && headNode()
-                    ? { prose: d()!.text, turnNumber: props.nodes.length + 1 }
-                    : null,
-                )
-                const handleRpc = (call: FrontendRpcCall, signal: AbortSignal) =>
-                  runReaderRpc(
-                    call,
-                    {
-                      view: view(),
-                      card: props.card!,
-                      head: headNode(),
-                      turnNumber: props.nodes.length,
-                      history,
-                    },
-                    signal,
-                  )
-                return (
-                  <FrontendSandbox
-                    view={view()}
-                    snapshot={snap()}
-                    snapshotReason={reason()}
-                    streamingProse={streaming()}
-                    status={status()}
-                    composer={composer()}
-                    onRpc={handleRpc}
-                  />
-                )
-              }}
-            </For>
-          </div>
+          <For each={[storyId()]} keyed={(id) => id}>
+            {() => {
+              let prevHead: Node | undefined
+              const reason = createMemo<"update" | "checkout">(() => {
+                const next = headNode()
+                const r = isCheckoutTransition(prevHead, next) ? "checkout" : "update"
+                prevHead = next
+                return r
+              })
+              return (
+                <div class="frontend-stage" data-slot="stage-view">
+                  <For each={stageViews()} keyed={(v) => v.id}>
+                    {(view) => {
+                      const snap = createMemo(() =>
+                        buildNodeSnapshot({
+                          view: view(),
+                          card: props.card!,
+                          node: headNode()!,
+                          turnNumber: props.nodes.length,
+                          latest: true,
+                          interactive: !status().busy,
+                          status: status(),
+                          history: history(),
+                        }),
+                      )
+                      const streaming = createMemo(() =>
+                        d()?.text !== undefined && headNode()
+                          ? { prose: d()!.text, turnNumber: props.nodes.length + 1 }
+                          : null,
+                      )
+                      const handleRpc = (call: FrontendRpcCall, signal: AbortSignal) =>
+                        runReaderRpc(
+                          call,
+                          {
+                            view: view(),
+                            card: props.card!,
+                            head: headNode(),
+                            turnNumber: props.nodes.length,
+                            history,
+                          },
+                          signal,
+                        )
+                      return (
+                        <FrontendSandbox
+                          view={view()}
+                          snapshot={snap()}
+                          snapshotReason={reason()}
+                          streamingProse={streaming()}
+                          status={status()}
+                          composer={composer()}
+                          onRpc={handleRpc}
+                        />
+                      )
+                    }}
+                  </For>
+                </div>
+              )
+            }}
+          </For>
         }
       >
         <div class="reader-body">

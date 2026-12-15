@@ -110,6 +110,13 @@ logic: |
   }
 lore: []
 guard: []
+catalogs:
+  - id: portraits
+    kind: image
+    items:
+      - id: calm
+        label: 平静
+        focus: [0.5, 0.34]
 views:
   - id: stage_app
     label: 商店舞台
@@ -299,6 +306,17 @@ const run = async () => {
     require(Boolean(
       tailFrameBefore && tailFrameAfter === tailFrameBefore,
     ), "latest iframe instance is strictly preserved across streaming -> record -> next turn")
+
+    // Same-card story switch: starting a second story of the SAME card must tear down & rebuild the iframe instance.
+    await showCard(imported.id)
+    await quiet()
+    const beginBtn2 = document.querySelector<HTMLButtonElement>(".manifest button.begin")
+    require(Boolean(beginBtn2), "CardPage renders .begin button for second story")
+    beginBtn2?.click()
+    require(await until(() => {
+      const nextFrame = document.querySelector<HTMLIFrameElement>(".frontend-latest-slot iframe")
+      return Boolean(nextFrame && nextFrame !== tailFrameAfter)
+    }, 5000), "switching to a new story of the same card rebuilds latest iframe (zero cross-story state leak)")
 
     // Escape hatch (FR-8 / DP-8): toggle native reading view in top bar.
     const escapeBtn = [...document.querySelectorAll<HTMLButtonElement>("button")].find(

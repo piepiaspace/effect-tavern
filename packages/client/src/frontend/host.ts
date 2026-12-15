@@ -52,6 +52,15 @@ const nextFrame = Effect.callback<void>((resume) => {
 
 const sameJson = (a: unknown, b: unknown): boolean => a === b || JSON.stringify(a) === JSON.stringify(b)
 
+/** Single outbound seam: immune to Solid store / projection Proxy objects that fail Structured Clone. */
+const postToPort = (port: MessagePort, msg: HostToGuestMessage): void => {
+  try {
+    port.postMessage(msg)
+  } catch {
+    port.postMessage(JSON.parse(JSON.stringify(msg)) as HostToGuestMessage)
+  }
+}
+
 /**
  * Scoped Effect v4 host controller for a single sandboxed `<iframe>`.
  * Owns `MessageChannel`, `load` handshake, `Deferred` port readiness, `rAF`-coalesced outbound pump,
@@ -65,7 +74,7 @@ export const mountFrontendHost = (iframe: HTMLIFrameElement, handlers: FrontendH
   const rpcGate = Semaphore.makeUnsafe(1)
 
   let closed = false
-  let lastSnapshot: FrontendSnapshot | null = handlers.initialSnapshot ?? null
+  let sentSnapshot: FrontendSnapshot | null = handlers.initialSnapshot ?? null
   let pendingSnapshot: Extract<HostToGuestMessage, { kind: "snapshot" }> | null = null
   let pendingProse: Extract<HostToGuestMessage, { kind: "prose:delta" }> | null = null
   let pendingStatus: Extract<HostToGuestMessage, { kind: "status:change" }> | null = null
@@ -83,45 +92,45 @@ export const mountFrontendHost = (iframe: HTMLIFrameElement, handlers: FrontendH
       pendingStatus = null
       pendingStatePatch = null
       pendingTheaters.clear()
-      lastSnapshot = msg.snapshot
-      port.postMessage(msg)
+      sentSnapshot = msg.snapshot
+      postToPort(port, msg)
     }
     if (pendingTheme) {
       const msg = pendingTheme
       pendingTheme = null
-      port.postMessage(msg)
+      postToPort(port, msg)
     }
     if (pendingStatus) {
       const msg = pendingStatus
       pendingStatus = null
-      port.postMessage(msg)
+      postToPort(port, msg)
     }
     if (pendingStatePatch) {
       const msg = pendingStatePatch
       pendingStatePatch = null
-      port.postMessage(msg)
+      postToPort(port, msg)
     }
     if (pendingTheaters.size) {
       for (const [theaterId, value] of pendingTheaters) {
-        port.postMessage({ kind: "theater:update", theaterId, value } satisfies HostToGuestMessage)
+        postToPort(port, { kind: "theater:update", theaterId, value })
       }
       pendingTheaters.clear()
     }
     if (pendingSnapshot) {
       const msg = pendingSnapshot
       pendingSnapshot = null
-      lastSnapshot = msg.snapshot
-      port.postMessage(msg)
+      sentSnapshot = msg.snapshot
+      postToPort(port, msg)
     }
     if (pendingProse) {
       const msg = pendingProse
       pendingProse = null
-      port.postMessage(msg)
+      postToPort(port, msg)
     }
     if (pendingComposer) {
       const msg = pendingComposer
       pendingComposer = null
-      port.postMessage(msg)
+      postToPort(port, msg)
     }
   }
 
@@ -139,26 +148,29 @@ export const mountFrontendHost = (iframe: HTMLIFrameElement, handlers: FrontendH
     Effect.runFork(FiberHandle.run(pumpHandle, flushEffect))
   }
 
-  /** Diffs consecutive `update` snapshots so `tavern.on("state:patch" | "theater:update")` always fire cleanly. */
+  /** Diffs against the last actually-sent snapshot so same-frame coalesced updates never drop intermediate patches. */
   const enqueueSnapshotTransition = (
     reason: "init" | "update" | "checkout",
     snapshot: FrontendSnapshot,
     tokensCss?: string,
   ) => {
-    const prev = lastSnapshot
+    const prev = sentSnapshot
     if (reason === "update" && prev) {
       const patches = JsonPatch.get(prev.state as Schema.Json, snapshot.state as Schema.Json)
       if (patches.length > 0 || !sameJson(prev.turn.events, snapshot.turn.events)) {
         pendingStatePatch = {
           kind: "state:patch",
-          patches: patches,
+          patches,
           before: prev.state,
           after: snapshot.state,
           derived: snapshot.derived,
           meta: snapshot.meta,
           events: snapshot.turn.events,
         }
+      } else {
+        pendingStatePatch = null
       }
+      pendingTheaters.clear()
       const prevTheaters = prev.theaters
       const nextTheaters = snapshot.theaters
       const keys = new Set([...Object.keys(prevTheaters), ...Object.keys(nextTheaters)])
@@ -169,7 +181,6 @@ export const mountFrontendHost = (iframe: HTMLIFrameElement, handlers: FrontendH
       }
     }
     pendingSnapshot = { kind: "snapshot", reason, snapshot, ...(tokensCss !== undefined ? { tokensCss } : {}) }
-    lastSnapshot = snapshot
     schedulePump()
   }
 
@@ -207,12 +218,12 @@ export const mountFrontendHost = (iframe: HTMLIFrameElement, handlers: FrontendH
               if (!handlers.onRpc) {
                 return Effect.sync(() => {
                   if (closed) return
-                  port.postMessage({
+                  postToPort(port, {
                     kind: "ack",
                     reqId: msg.reqId,
                     ok: false,
                     error: "rpc-unavailable",
-                  } satisfies HostToGuestMessage)
+                  })
                 })
               }
               return Effect.tryPromise({
@@ -226,31 +237,31 @@ export const mountFrontendHost = (iframe: HTMLIFrameElement, handlers: FrontendH
                       if (snapshot) enqueueSnapshotTransition("update", snapshot)
                       // Flush-before-Ack: guarantee causal read-your-writes before guest Promise resolves.
                       drainToPort(port)
-                      const ackSnap = snapshot ?? lastSnapshot ?? undefined
-                      port.postMessage({
+                      const ackSnap = snapshot ?? sentSnapshot ?? undefined
+                      postToPort(port, {
                         kind: "ack",
                         reqId: msg.reqId,
                         ok: true,
                         ...(ackSnap ? { snapshot: ackSnap } : {}),
-                      } satisfies HostToGuestMessage)
+                      })
                     } catch (err) {
                       const message = err instanceof Error ? err.message : String(err)
-                      port.postMessage({
+                      postToPort(port, {
                         kind: "ack",
                         reqId: msg.reqId,
                         ok: false,
                         error: message,
-                      } satisfies HostToGuestMessage)
+                      })
                     }
                   },
                   onFailure: (error) => {
                     if (closed) return
-                    port.postMessage({
+                    postToPort(port, {
                       kind: "ack",
                       reqId: msg.reqId,
                       ok: false,
                       error,
-                    } satisfies HostToGuestMessage)
+                    })
                   },
                 }),
               )
@@ -261,12 +272,12 @@ export const mountFrontendHost = (iframe: HTMLIFrameElement, handlers: FrontendH
               Effect.sync(() => {
                 if (closed) return
                 try {
-                  port.postMessage({
+                  postToPort(port, {
                     kind: "ack",
                     reqId: msg.reqId,
                     ok: false,
                     error: "interrupted",
-                  } satisfies HostToGuestMessage)
+                  })
                 } catch {
                   // port already closed
                 }

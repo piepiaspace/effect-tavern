@@ -106,7 +106,7 @@ export const projectFrontendMedia = ({
         label: item.label ?? item.id,
         ...(src !== undefined ? { src } : {}),
         ...(item.aspect !== undefined ? { aspect: item.aspect } : {}),
-        ...(item.focus !== undefined ? { focus: item.focus } : {}),
+        ...(item.focus !== undefined ? { focus: [item.focus[0], item.focus[1]] as const } : {}),
       }
     }
     catalogMap[cat.id] = items
@@ -121,7 +121,7 @@ export const projectFrontendMedia = ({
       label: base?.label ?? p.item,
       ...(src !== undefined ? { src } : {}),
       ...(base?.aspect !== undefined ? { aspect: base.aspect } : {}),
-      ...(base?.focus !== undefined ? { focus: base.focus } : {}),
+      ...(base?.focus !== undefined ? { focus: [base.focus[0], base.focus[1]] as const } : {}),
     }
   }
 
