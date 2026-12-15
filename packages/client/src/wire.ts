@@ -681,6 +681,7 @@ export interface Ends {
   lost?: (heard: boolean) => void
   idle?: () => void
   done?: () => void
+  fail?: (message: string) => void
 }
 /** Sends one action; returns what closes its stream (the turn goes on on the server). */
 export const send = (action: Action, ends?: Ends): (() => void) =>
@@ -708,13 +709,24 @@ export const listen = (
   let broken = false // the transport failed: the request, or a read of the open stream
   let heard = false
   let finished = false // a confirmed end or a terminal error
+  let streamError: string | undefined
   const closed = () => {
     if (!opened) return
     opened = false
     registry.update(openStreams, (count) => count - 1)
     if (finished && !ac.signal.aborted && !registry.get(openStreams)) emit({ kind: "streamEnd" })
   }
-  ac.signal.addEventListener("abort", closed, { once: true })
+  ac.signal.addEventListener(
+    "abort",
+    () => {
+      closed()
+      if (!finished) {
+        finished = true
+        ends.fail?.("aborted")
+      }
+    },
+    { once: true },
+  )
   void (async () => {
     try {
       const res = await open(ac.signal).catch((e: unknown) => {
@@ -729,7 +741,10 @@ export const listen = (
         res,
         (e) => {
           heard = true
-          if (e.kind === "error") finished = true
+          if (e.kind === "error") {
+            finished = true
+            streamError = e.message
+          }
           emit(e)
         },
         ac.signal,
@@ -742,17 +757,20 @@ export const listen = (
       if (ac.signal.aborted) return
       if (!ended && !finished && ends.lost) return ends.lost(heard)
       finished = true
-      if (ended) ends.done?.()
+      if (streamError !== undefined) ends.fail?.(streamError)
+      else if (ended) ends.done?.()
       void fetchStories() // the open story's row: its size, its last line, its time
     } catch (e) {
       if (ac.signal.aborted || finished) return
       if ((broken || isIncompleteStream(e)) && ends.lost) return ends.lost(heard)
       finished = true
+      const message = e instanceof Error ? e.message : String(e)
       emit({
         kind: "error",
-        message: e instanceof Error ? e.message : String(e),
+        message,
         ...(e instanceof Error && "code" in e && typeof e.code === "string" ? { code: e.code } : {}),
       })
+      ends.fail?.(message)
     } finally {
       closed()
     }

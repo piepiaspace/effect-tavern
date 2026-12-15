@@ -2,26 +2,21 @@ import { buildFrontendDocument } from "@effect-tavern/runtime/src/frontend/docum
 import {
   eligibleLatestViews,
   eligibleNodeViews,
-  projectFrontendMedia,
-  projectFrontendSnapshot,
+  isViewInteractive,
 } from "@effect-tavern/runtime/src/frontend/project.ts"
 import type {
   FrontendDiagnostic,
   FrontendRpcCall,
   FrontendSnapshot,
   FrontendStatus,
-  StageTurnEntry,
 } from "@effect-tavern/runtime/src/frontend/protocol.ts"
 import { effectiveSurface, type ViewSpec } from "@effect-tavern/runtime/src/frontend/schema.ts"
 import type { CardView } from "@effect-tavern/runtime/src/library.ts"
-import { resolveCatalogUrl } from "@effect-tavern/runtime/src/media.ts"
 import type { TimelineNode as Node } from "@effect-tavern/runtime/src/projection.ts"
-import { compileState, fieldMeta, type CompiledState } from "@effect-tavern/runtime/src/state.ts"
-import { createEffect, createMemo, createSignal, flush, For, onSettled, Show } from "solid-js"
+import { createEffect, createMemo, createSignal, For, onSettled, Show } from "solid-js"
 import { read } from "../bridge.ts"
 import { openLightbox } from "../lightbox.tsx"
-import { composition, draft, drafting, log, registry, stage, stories, updateComposition, working } from "../store.ts"
-import { turn } from "../turn.ts"
+import { composition, draft, drafting, registry, stage, stories, updateComposition, working } from "../store.ts"
 import {
   getCachedViewHeight,
   mountFrontendHost,
@@ -29,80 +24,10 @@ import {
   setCachedViewHeight,
   type FrontendHostSession,
 } from "./host.ts"
-import { currentThemeScheme, extractHostTokensCss, observeHostTheme } from "./tokens.ts"
+import { buildNodeSnapshot, createSettledNodes, runReaderRpc } from "./snapshot.ts"
+import { extractHostTokensCss, observeHostTheme } from "./tokens.ts"
 
-const compiledStateCache = new WeakMap<object, CompiledState>()
-const compiledStateFor = (card: CardView): CompiledState | undefined => {
-  if (!card.state) return undefined
-  let hit = compiledStateCache.get(card.state)
-  if (!hit) {
-    hit = compileState(card.state)
-    compiledStateCache.set(card.state, hit)
-  }
-  return hit
-}
-
-const namesOf = (card: CardView): Readonly<Record<string, string>> =>
-  card.layer?.names && typeof card.layer.names === "object" ? { ...card.layer.names } : {}
-const toSandboxMediaUrl = (url: string | undefined): string | undefined => {
-  if (!url || typeof window === "undefined" || !window.location?.origin) return url
-  if (url.startsWith("/")) return new URL(url, window.location.origin).href
-  if (import.meta.env.DEV && url.startsWith("https://")) {
-    const parsed = new URL(url)
-    if (parsed.hostname === "tavern.example" || parsed.hostname.endsWith(".tavern.example")) {
-      return `${window.location.origin}/__dev-media/${parsed.host}${parsed.pathname}${parsed.search}`
-    }
-  }
-  return url
-}
-
-export const buildNodeSnapshot = (input: {
-  readonly view: ViewSpec
-  readonly card: CardView
-  readonly node: Node
-  readonly turnNumber?: number
-  readonly latest: boolean
-  readonly interactive: boolean
-  readonly status: FrontendStatus
-  readonly draftProse?: string
-  readonly history?: readonly StageTurnEntry[]
-  readonly composer?: { readonly text: string; readonly note: string }
-}): FrontendSnapshot => {
-  const state = input.node.latestContext?.state ?? input.node.state ?? {}
-  const derived = input.node.latestContext?.derived ?? input.node.derived ?? {}
-  const compiled = compiledStateFor(input.card)
-  const meta = compiled ? fieldMeta(compiled, state) : {}
-  const media = projectFrontendMedia({
-    catalogs: input.card.catalogs,
-    nodeMedia: input.node.media,
-    nodeId: input.node.id,
-    resolveTarget: (target) => toSandboxMediaUrl(resolveCatalogUrl(input.card.catalogs, target)),
-  })
-  return projectFrontendSnapshot({
-    view: input.view,
-    latest: input.latest,
-    interactive: input.interactive,
-    status: input.status,
-    state,
-    derived,
-    meta,
-    theaters: input.node.theater,
-    turn: {
-      id: input.node.id,
-      number: input.turnNumber ?? input.node.id,
-      heading: input.node.heading,
-      input: { text: input.node.input?.text ?? "", ...(input.node.input?.note ? { note: input.node.input.note } : {}) },
-      prose: input.draftProse !== undefined ? input.draftProse : input.node.prose,
-      events: input.node.events ?? [],
-      end: input.node.end,
-    },
-    names: namesOf(input.card),
-    ...(input.history !== undefined ? { history: input.history } : {}),
-    media,
-    composer: input.composer,
-    scheme: currentThemeScheme(),
-  })
-}
+export { buildNodeSnapshot, createSettledNodes, runReaderRpc } from "./snapshot.ts"
 
 export interface FrontendSandboxProps {
   readonly view: ViewSpec
@@ -158,7 +83,12 @@ export const FrontendSandbox = (props: FrontendSandboxProps) => {
       onRpc: props.onRpc,
       onDiagnostic: props.onDiagnostic,
     })
-    el.srcdoc = buildFrontendDocument({ view: props.view, snapshot: snap, tokensCss })
+    el.srcdoc = buildFrontendDocument({
+      view: props.view,
+      snapshot: snap,
+      tokensCss,
+      mediaOrigin: typeof window !== "undefined" ? window.location.origin : undefined,
+    })
     return host
   }
 
@@ -240,49 +170,6 @@ export const FrontendSandbox = (props: FrontendSandboxProps) => {
   )
 }
 
-export const runReaderRpc = async (
-  call: FrontendRpcCall,
-  ctx: {
-    readonly view: ViewSpec
-    readonly card: CardView
-    readonly head: Node | undefined
-    readonly turnNumber: number
-    readonly history?: () => readonly StageTurnEntry[]
-  },
-  signal?: AbortSignal,
-): Promise<FrontendSnapshot | undefined> => {
-  if (call.method === "send") {
-    await turn.sendAction(
-      {
-        text: call.text,
-        ...(call.note !== undefined ? { note: call.note } : {}),
-        ...(call.invoke?.length ? { invoke: call.invoke } : {}),
-      },
-      signal,
-    )
-  } else if (call.method === "demand") {
-    if (!ctx.head) throw new Error("no-head-node")
-    await turn.demandAsync(ctx.head.id, call.theaterId, signal)
-  } else if (call.method === "act") {
-    if (!ctx.head) throw new Error("no-head-node")
-    await turn.logicAct(ctx.head.id, call.type, call.payload, signal)
-  }
-  flush()
-  const curLog = registry.get(log)
-  const freshHead = curLog.head !== null ? curLog.nodes.get(curLog.head) : ctx.head
-  if (!freshHead) return undefined
-  return buildNodeSnapshot({
-    view: ctx.view,
-    card: ctx.card,
-    node: freshHead,
-    turnNumber: ctx.turnNumber,
-    latest: true,
-    interactive: !registry.get(working),
-    status: { phase: registry.get(stage) ?? "idle", busy: registry.get(working), streaming: registry.get(drafting) },
-    ...(ctx.history ? { history: ctx.history() } : {}),
-  })
-}
-
 /**
  * Stable tail slot for `surface: "inline", residency: "latest"` views.
  * Mounted directly in `<main>` after `<For>` and `<Draft>` so `iframe` instances are NEVER reparented
@@ -306,8 +193,7 @@ export const hasLatestViews = (card: CardView | null | undefined, headNode: Node
 
 export const LatestViewSlot = (props: {
   readonly card: CardView | null | undefined
-  readonly headNode: Node | undefined
-  readonly turnNumber: number
+  readonly nodes: readonly Node[]
   readonly onRpc?: (call: FrontendRpcCall, signal: AbortSignal) => Promise<FrontendSnapshot | undefined>
 }) => {
   const phase = read(stage)
@@ -317,6 +203,13 @@ export const LatestViewSlot = (props: {
   const comp = read(composition)
   const lib = read(stories)
   const storyId = () => String(lib()?.current ?? "story")
+  const settled = createSettledNodes(
+    () => props.card,
+    () => props.nodes,
+    storyId,
+  )
+  const headNode = () => settled().at(-1)
+  const turnNumber = () => settled().length
   const status = createMemo<FrontendStatus>(() => ({ phase: phase() ?? "idle", busy: busy(), streaming: open() }), {
     equals: (a, b) => a.phase === b.phase && a.busy === b.busy && a.streaming === b.streaming,
   })
@@ -325,10 +218,11 @@ export const LatestViewSlot = (props: {
   })
   const views = createMemo(
     () => {
-      if (!props.card?.views?.length || !props.headNode) return []
+      const head = headNode()
+      if (!props.card?.views?.length || !head) return []
       return eligibleLatestViews(props.card.views, {
-        theater: props.headNode.theater,
-        applicableViews: props.headNode.applicableViews,
+        theater: head.theater,
+        applicableViews: head.applicableViews,
       })
     },
     { equals: sameViews },
@@ -339,40 +233,36 @@ export const LatestViewSlot = (props: {
       {() => {
         let prevHead: Node | undefined
         const reason = createMemo<"update" | "checkout">(() => {
-          const next = props.headNode
+          const next = headNode()
           const r = isCheckoutTransition(prevHead, next) ? "checkout" : "update"
           prevHead = next
           return r
         })
         return (
-          <Show when={views().length && props.card && props.headNode}>
+          <Show when={views().length && props.card && headNode()}>
             <div class="frontend-latest-slot" data-slot="latest-views">
               <For each={views()} keyed={(v) => v.id}>
                 {(view) => {
-                  const snap = createMemo(() =>
-                    buildNodeSnapshot({
+                  const snap = createMemo(() => {
+                    const c = registry.get(composition)
+                    return buildNodeSnapshot({
                       view: view(),
                       card: props.card!,
-                      node: props.headNode!,
-                      turnNumber: props.turnNumber,
+                      node: headNode()!,
+                      turnNumber: turnNumber(),
                       latest: true,
-                      interactive: !status().busy,
+                      interactive: isViewInteractive(view(), { head: true, busy: status().busy }),
                       status: status(),
-                    }),
-                  )
+                      composer: { text: c.text, note: c.note },
+                    })
+                  })
                   const streaming = createMemo(() =>
-                    d()?.text !== undefined && props.headNode
-                      ? { prose: d()!.text, turnNumber: props.turnNumber + 1 }
-                      : null,
+                    d()?.text !== undefined && headNode() ? { prose: d()!.text, turnNumber: turnNumber() + 1 } : null,
                   )
                   const handleRpc = (call: FrontendRpcCall, signal: AbortSignal) =>
                     props.onRpc
                       ? props.onRpc(call, signal)
-                      : runReaderRpc(
-                          call,
-                          { view: view(), card: props.card!, head: props.headNode, turnNumber: props.turnNumber },
-                          signal,
-                        )
+                      : runReaderRpc(call, { view: view(), card: props.card! }, signal)
                   return (
                     <FrontendSandbox
                       view={view()}
@@ -459,7 +349,7 @@ const VirtualizedNodeView = (props: {
       card: props.card,
       node: props.node,
       latest: props.head,
-      interactive: false,
+      interactive: isViewInteractive(props.view, { head: props.head }),
       status: { phase: "idle", busy: false, streaming: false },
     }),
   )

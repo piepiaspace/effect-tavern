@@ -290,6 +290,13 @@ export const layer = Atom.make<"shelf" | "workspace">((get) => (get(focus) === n
   Atom.keepAlive,
 )
 
+/** Marks an optimistic checkout Log reference so persistent views wait for the server's authoritative state. */
+const optimisticCheckouts = new WeakSet<L.Log<Node>>()
+export const markOptimisticCheckout = (l: L.Log<Node>): void => {
+  optimisticCheckouts.add(l)
+}
+export const isOptimisticCheckout = (l: L.Log<Node>): boolean => optimisticCheckouts.has(l)
+
 /** The reading line: root → head. */
 const emptyPath: Node[] = []
 export const path = Atom.make((get) => {
@@ -497,12 +504,17 @@ const drain = () => {
   while (held.length && (queued() === 0 || flows(held[0])) && !(needsRevealSettle(held[0]) && revealWaiting(now)))
     applyNow(held.shift()!)
 }
-/** Hidden or covered readers flush queued prose in one step without running the 60fps playout loop. */
-export const flushHiddenProse = () => {
-  if (!suspended() || (queued() === 0 && !held.length && play.frame === undefined)) return
+/** Flushes all queued prose and held terminal wire events immediately so callers see the committed log. */
+export const flushPlayout = (): void => {
+  if (queued() === 0 && !held.length && play.frame === undefined) return
   if (queued() > 0) appendProse(play.head === 0 ? play.buf : play.buf.slice(play.head))
   resetPlay(play.ended)
   drain()
+}
+/** Hidden or covered readers flush queued prose in one step without running the 60fps playout loop. */
+export const flushHiddenProse = () => {
+  if (!suspended()) return
+  flushPlayout()
 }
 export const updateTimeline = (e: L.Change<Node> & { updated?: readonly Node[] }) => {
   registry.update(log, (l) => {

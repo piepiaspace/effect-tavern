@@ -393,7 +393,9 @@ const Latest = () => {
     },
   )
   onSettled(() => {
-    const mainEl = document.querySelector("main")!
+    const mainEl = document.querySelector<HTMLElement>("main")
+    const scrollEl = document.querySelector<HTMLElement>(".scroll")
+    if (!mainEl || !scrollEl) return
     // Keep the selected text at its viewport position when a settled illustration is inserted above it.
     // The main element can keep its min-height through the insertion, so ResizeObserver alone misses it.
     let selection: { range: Range; top: number } | undefined
@@ -487,23 +489,25 @@ const Latest = () => {
     if (box) boxRo.observe(box)
     // a tab's scroll (tabs.ts): read when it is left; put back on the way in once the story has rendered (after the
     // landing's stick), where following holds only when that is within reach of the end
-    scroll.get = () => scroller().scrollTop
+    scroll.get = () => (scrollEl.isConnected ? scrollEl.scrollTop : 0)
     scroll.set = (top) =>
       void requestAnimationFrame(() => {
+        if (!scrollEl.isConnected) return
         follow.landing = false
         follow.checkout = null
         applyFoot()
-        const s = scroller()
-        s.scrollTop = top
-        follow.ours = s.scrollTop
+        scrollEl.scrollTop = top
+        follow.ours = scrollEl.scrollTop
         follow.on = gap() <= 40
         syncLift()
         setAway(!follow.on && hidden() > 120)
       })
     const inputs = ["wheel", "touchmove", "keydown", "pointerdown"] as const
-    scroller().addEventListener("scroll", onScroll, { passive: true })
+    scrollEl.addEventListener("scroll", onScroll, { passive: true })
     for (const e of inputs) addEventListener(e, onInput, { passive: true })
     return () => {
+      scroll.get = () => 0
+      scroll.set = () => {}
       if (syncFrame !== undefined) cancelAnimationFrame(syncFrame)
       lastLift = -1
       lastFoot = null
@@ -512,7 +516,7 @@ const Latest = () => {
       mediaChanges.disconnect()
       ro.disconnect()
       boxRo.disconnect()
-      scroller().removeEventListener("scroll", onScroll)
+      scrollEl.removeEventListener("scroll", onScroll)
       for (const e of inputs) removeEventListener(e, onInput)
     }
   })
@@ -869,7 +873,7 @@ const Reader = (props: { covered?: boolean }) => {
   return (
     <ReaderFrontendShell
       card={storyCard.current}
-      nodes={shown()}
+      nodes={line()}
       covered={props.covered}
       scrollContent={
         <div class="scroll">
@@ -890,7 +894,7 @@ const Reader = (props: { covered?: boolean }) => {
             <Show when={d()}>
               {(dr) => <Draft d={dr()} phase={phase()} error={err()} lost={gone()} covered={!!props.covered} />}
             </Show>
-            <LatestViewSlot card={storyCard.current} headNode={headNode()} turnNumber={shown().length} />
+            <LatestViewSlot card={storyCard.current} nodes={line()} />
             <Show when={headHasLatest() && headNode()}>
               {(head) => (
                 <div class="head-actions" data-node-id={head().id}>

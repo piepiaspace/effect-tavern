@@ -1,5 +1,4 @@
-import { ProductId } from "@effect-tavern/runtime/src/ids.ts"
-import type { FrontendDiagnostic } from "@effect-tavern/runtime/src/frontend/protocol.ts"
+import { NodeId, ProductId } from "@effect-tavern/runtime/src/ids.ts"
 import type { ViewSpec } from "@effect-tavern/runtime/src/frontend/schema.ts"
 import { projectFrontendSnapshot } from "@effect-tavern/runtime/src/frontend/project.ts"
 import "../src/theme.ts"
@@ -9,15 +8,40 @@ import { installDiagnosticsBridge } from "@solidjs/diagnostics/browser"
 import { App } from "../src/App.tsx"
 import { FrontendSandbox } from "../src/frontend/surfaces.tsx"
 import { boot, showCard } from "../src/pages.ts"
+import * as tabs from "../src/tabs.ts"
 import { turn } from "../src/turn.ts"
-import { composition, log, registry, updateComposition, working } from "../src/store.ts"
-import { importCard } from "../src/wire.ts"
+import { composition, log, registry, tabs as tabsAtom, updateComposition, working } from "../src/store.ts"
+import { fetchDetail, importCard } from "../src/wire.ts"
 import { defects, quiet, tracked, until } from "./settle.ts"
 import { postResult } from "./media-transport.ts"
 import "../src/app.css"
 
+let failNextLogicAct409 = false
+let checkoutGate: Promise<void> | null = null
+let checkoutSeen = false
 const rawFetch = globalThis.fetch.bind(globalThis)
-globalThis.fetch = tracked(rawFetch)
+const baseTrackedFetch = tracked(rawFetch)
+const interceptedFetch: typeof fetch = Object.assign(
+  async (input: RequestInfo | URL, init?: RequestInit): Promise<Response> => {
+    const body = typeof init?.body === "string" ? init.body : ""
+    if (failNextLogicAct409 && body.includes('"logicAct"')) {
+      failNextLogicAct409 = false
+      return new Response(JSON.stringify({ error: "busy" }), {
+        status: 409,
+        headers: { "content-type": "application/json" },
+      })
+    }
+    if (checkoutGate && body.includes('"checkout"')) {
+      const gate = checkoutGate
+      checkoutGate = null
+      checkoutSeen = true
+      await gate
+    }
+    return baseTrackedFetch(input, init)
+  },
+  { preconnect: rawFetch.preconnect },
+)
+globalThis.fetch = interceptedFetch
 
 const FRONTEND_TEST_CARD = `id: frontend_provider_card
 title: 沙箱契约卡
@@ -56,7 +80,7 @@ views:
     residency: latest
     consumes: [inner, options]
     html: |
-      <details class="tv-fold" id="fold" open>
+      <details id="fold" open>
         <summary>状态 <span id="phase">idle</span></summary>
         <div id="favor"></div>
         <div id="prose"></div>
@@ -76,7 +100,7 @@ views:
     label: 往日心声
     residency: past
     consumes: [inner]
-    html: '<div class="tv-card" id="val"></div>'
+    html: '<div id="val"></div>'
     script: |
       document.getElementById("val")!.textContent = String(tavern.current.value ?? "")
 `
@@ -104,7 +128,7 @@ logic: |
     if (action.type === "buy") {
       return { state: { gold: state.gold - 5, clicks: state.clicks + 1 }, events: ["bought"] }
     }
-    return state
+    return { state }
   }
 lore: []
 guard: []
@@ -122,19 +146,53 @@ views:
     html: '<div id="stage">stage</div>'
     script: |
       let patchCount = 0
+      const timelineLog = []
       tavern.on("state:patch", (ev) => {
         if (ev.patches.length > 0) patchCount++
+        timelineLog.push({ kind: "patch", gold: ev.after?.gold })
+      })
+      tavern.on("snapshot", (ev) => {
+        if (ev.reason === "checkout") {
+          timelineLog.push({ kind: "checkout", id: ev.snapshot.turn.id, gold: ev.snapshot.state?.gold })
+          tavern.fill("CHECKOUT_LOG:" + JSON.stringify(timelineLog))
+        }
       })
       void (async () => {
         try {
           const [s1, s2] = await Promise.all([tavern.act("buy"), tavern.act("buy")])
+          const sent = await tavern.send("好。")
+          const afterSendAct = await tavern.act("buy")
           const ok =
             s1.state.gold === 15 &&
             s2.state.gold === 10 &&
             s2.state.clicks === 2 &&
-            tavern.current.state.gold === 10 &&
+            sent.turn.id !== s2.turn.id &&
+            sent.turn.number === 2 &&
+            sent.state.gold === 10 &&
+            afterSendAct.turn.id === sent.turn.id &&
+            afterSendAct.state.gold === 5 &&
+            tavern.current.state.gold === 5 &&
             patchCount >= 1
-          tavern.fill(ok ? "ACT_SERIAL_OK" : "ACT_MISMATCH:" + JSON.stringify({ s1: s1.state, s2: s2.state, cur: tavern.current.state, patchCount }))
+          if (!ok) {
+            tavern.fill("ACT_MISMATCH:" + JSON.stringify({ s1: s1.state, s2: s2.state, sent: { id: sent.turn.id, n: sent.turn.number, state: sent.state }, afterSendAct: { id: afterSendAct.turn.id, state: afterSendAct.state }, cur: tavern.current.state, patchCount }))
+            return
+          }
+          tavern.fill("ACT_SEND_OK:" + JSON.stringify({ rootId: s2.turn.id, childId: afterSendAct.turn.id }))
+          // Wait for host to arm 409 fault injection via composer:change
+          const waitForTrigger = (marker) => new Promise((resolve) => {
+            const off = tavern.on("composer:change", (c) => {
+              if (c.text === marker) { off(); resolve() }
+            })
+          })
+          await waitForTrigger("RUN_409_TEST")
+          let rejected = false
+          try {
+            await tavern.act("buy")
+          } catch {
+            rejected = true
+          }
+          const recovered = await tavern.act("buy")
+          tavern.fill("ACT_409_RESULT:" + JSON.stringify({ rejected, gold: recovered.state.gold }))
         } catch (err) {
           tavern.fill("ACT_ERR:" + String(err))
         }
@@ -150,17 +208,16 @@ const run = async () => {
   const bridge = installDiagnosticsBridge()
   bridge.begin()
 
-  // 1. Isolated FrontendSandbox: synchronous tavern.current, CSP/sandbox security, fill, prose:delta & zero-reload state preservation.
+  // 1. Isolated FrontendSandbox: full <!doctype html> with author theme (zero .tv-*), CSP, prose:delta & inline grow/shrink.
   {
-    const logs: string[] = []
-    const diags: FrontendDiagnostic[] = []
-    let filled = ""
+    const fills: string[] = []
     const probeView: ViewSpec = {
       id: ProductId.make("probe"),
       label: "Probe",
-      html: `<details id="d"><summary>toggle</summary><span id="out"></span></details>`,
+      html: `<!doctype html><html data-theme="author-own"><head><style>body{margin:0}#box{height:300px}</style></head><body><details id="d"><summary>toggle</summary><div id="box"></div></details></body></html>`,
       script: `
         const syncOk = tavern.current.view.id === "probe" && (tavern.current.state as { hp: number }).hp === 10
+        const themePreserved = document.documentElement.dataset.theme === "author-own"
         let parentBlocked = false
         try { void window.parent.document.title } catch { parentBlocked = true }
         let storageBlocked = false
@@ -173,17 +230,29 @@ const run = async () => {
         tavern.on("prose:delta", (ev) => {
           localCounter++
           sawDelta += ev.delta
-          console.log("DELTA:" + JSON.stringify({ localCounter, open: details.open, delta: sawDelta }))
+          tavern.fill("DELTA:" + JSON.stringify({ localCounter, open: details.open, delta: sawDelta }))
         })
         tavern.on("status:change", (st) => {
           if (st.streaming) sawStreaming = true
-          console.log("STATUS:" + JSON.stringify({ sawStreaming, streaming: st.streaming, localCounter, open: details.open }))
+          tavern.fill("STATUS:" + JSON.stringify({ sawStreaming, streaming: st.streaming, localCounter, open: details.open }))
         })
-        fetch("https://example.com/blocked").then(
-          () => console.log("SEC:" + JSON.stringify({ syncOk, parentBlocked, storageBlocked, fetchBlocked: false })),
-          () => console.log("SEC:" + JSON.stringify({ syncOk, parentBlocked, storageBlocked, fetchBlocked: true })),
-        )
-        tavern.fill("来自沙箱的填充")
+        tavern.on("composer:change", (c) => {
+          if (c.text === "SHRINK") {
+            const box = document.getElementById("box")!
+            box.style.height = "40px"
+            tavern.fill("SHRUNK:" + JSON.stringify({ box: box.offsetHeight, body: document.body.offsetHeight, rect: document.body.getBoundingClientRect().height }))
+          }
+        })
+        const checkImgBlocked = new Promise((resolve) => {
+          const img = new Image()
+          img.onload = () => resolve(false)
+          img.onerror = () => resolve(true)
+          img.src = "https://example.com/blocked.png"
+        })
+        const checkFetchBlocked = fetch("https://example.com/blocked").then(() => false, () => true)
+        Promise.all([checkFetchBlocked, checkImgBlocked]).then(([fetchBlocked, imgBlocked]) => {
+          tavern.fill("SEC:" + JSON.stringify({ syncOk, themePreserved, parentBlocked, storageBlocked, fetchBlocked, imgBlocked }))
+        })
       `,
     }
 
@@ -199,6 +268,7 @@ const run = async () => {
     const [snap, setSnap] = createSignal(baseSnap)
     const [streamingProse, setStreamingProse] = createSignal<{ prose: string; turnNumber: number } | null>(null)
     const [status, setStatus] = createSignal(baseSnap.status)
+    const [comp, setComp] = createSignal({ text: "", note: "" })
 
     const host = document.createElement("div")
     document.body.append(host)
@@ -209,48 +279,57 @@ const run = async () => {
           snapshot={snap()}
           streamingProse={streamingProse()}
           status={status()}
+          composer={comp()}
           onFill={(p) => {
-            filled = p.text ?? ""
-          }}
-          onDiagnostic={(d) => {
-            diags.push(d)
-            if (d.kind === "console") logs.push(d.text)
+            if (p.text) fills.push(p.text)
           }}
         />
       ),
       host,
     )
 
+    const sandboxEl = host.querySelector<HTMLElement>(".frontend-sandbox")
     const frame = host.querySelector("iframe")
     require(Boolean(frame), "FrontendSandbox mounts an iframe")
     require(await until(
-      () => logs.some((l) => l.startsWith("SEC:")),
+      () => fills.some((l) => l.startsWith("SEC:")),
       4000,
-    ), `security & sync check ran (${JSON.stringify(logs)})`)
-    const secLine = logs.find((l) => l.startsWith("SEC:"))!
+    ), `security & sync check ran (${JSON.stringify(fills)})`)
+    const secLine = fills.find((l) => l.startsWith("SEC:"))!
     const sec = JSON.parse(secLine.slice(4)) as {
       syncOk: boolean
+      themePreserved: boolean
       parentBlocked: boolean
       storageBlocked: boolean
       fetchBlocked: boolean
+      imgBlocked: boolean
     }
     require(sec.syncOk, "tavern.current is synchronously populated on script line 1")
+    require(sec.themePreserved, "full HTML document preserves its own data-theme attribute")
     require(sec.parentBlocked, "sandbox physically blocks window.parent.document")
     require(sec.storageBlocked, "sandbox physically blocks localStorage")
     require(sec.fetchBlocked, "CSP connect-src 'none' physically blocks external fetch")
+    require(sec.imgBlocked, "CSP img-src physically blocks arbitrary external https images")
+
+    // Inline iframe expand (300px) -> collapse (40px) shrinks height back down.
     require(await until(
-      () => filled === "来自沙箱的填充",
-      2000,
-    ), `tavern.fill delivers text to host (${JSON.stringify(filled)})`)
+      () => parseInt(sandboxEl?.style.height || "0", 10) >= 280,
+      3000,
+    ), `inline iframe expands to content height (${sandboxEl?.style.height})`)
+    setComp({ text: "SHRINK", note: "" })
+    require(await until(() => {
+      const h = parseInt(sandboxEl?.style.height || "0", 10)
+      return h > 0 && h <= 100
+    }, 3000), `inline iframe shrinks back after collapse (${sandboxEl?.style.height}, fills=${JSON.stringify(fills.filter((f) => f.startsWith("SHRUNK:")))})`)
 
     // Simulate streaming phase + prose:delta without reloading iframe.
     setStatus({ phase: "narrate", busy: true, streaming: true })
     setStreamingProse({ prose: "晚风拂过", turnNumber: 1 })
     require(await until(
-      () => logs.some((l) => l.startsWith("DELTA:")) && logs.some((l) => l.startsWith("STATUS:")),
+      () => fills.some((l) => l.startsWith("DELTA:")) && fills.some((l) => l.startsWith("STATUS:")),
       3000,
-    ), `prose:delta & status:change delivered (${JSON.stringify(logs)})`)
-    const deltaPayload = JSON.parse(logs.findLast((l) => l.startsWith("DELTA:"))!.slice(6)) as {
+    ), `prose:delta & status:change delivered (${JSON.stringify(fills)})`)
+    const deltaPayload = JSON.parse(fills.findLast((l) => l.startsWith("DELTA:"))!.slice(6)) as {
       localCounter: number
       open: boolean
       delta: string
@@ -328,7 +407,7 @@ const run = async () => {
       return Boolean(nextFrame && nextFrame !== tailFrameAfter)
     }, 5000), "switching to a new story of the same card rebuilds latest iframe (zero cross-story state leak)")
 
-    // 3. Wave 2 Stage takeover + Tier 2 tavern.act loop.
+    // 3. Stage takeover + Tier 2 tavern.act + send->act save isolation + 409 recovery + atomic checkout + tab nav.
     const stageCard = await importCard(STAGE_MECHANICS_CARD)
     await showCard(stageCard.id)
     await quiet()
@@ -340,17 +419,133 @@ const run = async () => {
       5000,
     ), "surface: stage takes over reader viewport")
     require(!document.querySelector(".scroll"), "native .scroll is hidden while stage view owns viewport")
-    const serialOk = await until(() => {
-      const head = registry.get(log).head
-      const st =
-        head !== null
-          ? (registry.get(log).nodes.get(head)?.latestContext?.state as { gold?: number; clicks?: number } | undefined)
-          : undefined
-      return st?.gold === 10 && st?.clicks === 2 && registry.get(composition).text === "ACT_SERIAL_OK"
-    }, 5000)
-    const stageHead = registry.get(log).head
-    const stageSt = stageHead !== null ? registry.get(log).nodes.get(stageHead)?.latestContext?.state : undefined
-    require(serialOk, `rapid double tavern.act serializes cleanly (state=${JSON.stringify(stageSt)} comp=${JSON.stringify(registry.get(composition).text)})`)
+    const sendActOk = await until(() => registry.get(composition).text.startsWith("ACT_SEND_OK:"), 8000)
+    const sendActText = registry.get(composition).text
+    require(sendActOk, `rapid act + send + act completes on new head (comp=${JSON.stringify(sendActText)})`)
+    if (sendActOk) {
+      const { rootId, childId } = JSON.parse(sendActText.slice("ACT_SEND_OK:".length)) as {
+        rootId: number
+        childId: number
+      }
+      // Verify server-side persisted node states: node 0 MUST stay at gold=10, node 1 at gold=5.
+      const detail0 = await fetchDetail(NodeId.make(rootId))
+      const detail1 = await fetchDetail(NodeId.make(childId))
+      const gold0 = (detail0.afterState as { gold?: number } | undefined)?.gold
+      const gold1 = (detail1.afterState as { gold?: number } | undefined)?.gold
+      require(gold0 === 10, `node 0 gold preserved at 10 (got ${gold0})`)
+      require(gold1 === 5, `node 1 gold committed at 5 (got ${gold1})`)
+
+      // HTTP 409 rejects RPC Promise immediately without deadlocking the next valid tavern.act.
+      failNextLogicAct409 = true
+      updateComposition({ text: "RUN_409_TEST" })
+      const got409 = await until(() => registry.get(composition).text.startsWith("ACT_409_RESULT:"), 5000)
+      const res409Text = registry.get(composition).text
+      require(got409, `409 rejection + recovery completed (comp=${JSON.stringify(res409Text)})`)
+      if (got409) {
+        const res409 = JSON.parse(res409Text.slice("ACT_409_RESULT:".length)) as { rejected: boolean; gold: number }
+        require(res409.rejected === true, "HTTP 409 rejects tavern.act Promise")
+        require(res409.gold === 0, `subsequent tavern.act succeeds after 409 (gold=${res409.gold})`)
+      }
+
+      // Create sibling branch (node 2, gold=10) via swipe, then gated checkout back to childId (node 1, gold=0).
+      turn.swipe(NodeId.make(childId))
+      require(await until(
+        () => !registry.get(working) && registry.get(log).nodes.size >= 3 && registry.get(log).head !== childId,
+        8000,
+      ), "swipe creates sibling branch")
+      let releaseCheckout!: () => void
+      checkoutSeen = false
+      checkoutGate = new Promise<void>((r) => {
+        releaseCheckout = r
+      })
+      turn.checkout(NodeId.make(childId))
+      require(await until(() => checkoutSeen, 3000), "checkout request intercepted while in flight")
+      await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)))
+      require(!registry
+        .get(composition)
+        .text.startsWith(
+          "CHECKOUT_LOG:",
+        ), `no premature checkout emitted before server response (comp=${JSON.stringify(registry.get(composition).text)})`)
+      releaseCheckout()
+      const gotCheckout = await until(() => registry.get(composition).text.startsWith("CHECKOUT_LOG:"), 5000)
+      const checkoutText = registry.get(composition).text
+      require(gotCheckout, `atomic checkout observed (comp=${JSON.stringify(checkoutText)})`)
+      if (gotCheckout) {
+        const entries = JSON.parse(checkoutText.slice("CHECKOUT_LOG:".length)) as Array<{
+          kind: string
+          id?: number
+          gold?: number
+        }>
+        const checkouts = entries.filter((e) => e.kind === "checkout")
+        const lastCheckout = checkouts.at(-1)
+        const afterCheckoutPatches = entries
+          .slice(entries.lastIndexOf(lastCheckout!) + 1)
+          .filter((e) => e.kind === "patch")
+        require(checkouts.length === 1 &&
+          lastCheckout?.id === childId &&
+          lastCheckout?.gold === 0, `single atomic checkout with full gold=0 (checkouts=${JSON.stringify(checkouts)})`)
+        require(afterCheckoutPatches.length ===
+          0, `no spurious state:patch after checkout (entries=${JSON.stringify(entries)})`)
+      }
+
+      // Host tab management works cleanly while stage owns the viewport (no scrollTop null crash).
+      const beforeTab = registry.get(tabsAtom).active
+      let tabErr: unknown = null
+      try {
+        await tabs.add()
+        const addedTab = registry.get(tabsAtom).active
+        await tabs.select(beforeTab)
+        await tabs.remove(addedTab)
+      } catch (e) {
+        tabErr = e
+      }
+      require(tabErr === null, `host tab add/select/remove works under stage takeover (err=${String(tabErr)})`)
+    }
+
+    // 4. Conditional stage view (when: gold > 0) unmounts cleanly once gold drops to 0.
+    const conditionalStageCard = await importCard(`id: conditional_stage_card
+title: 条件舞台卡
+summary: 验证 when 条件失效后条件舞台正确卸载。
+version: "1.0"
+source: hand
+fiction:
+  - id: base
+    text: 柜台。
+greetings:
+  - text: 开始。
+state:
+  schema:
+    type: object
+    properties:
+      gold: { type: integer, minimum: 0, maximum: 99 }
+    required: [gold]
+  initial: { gold: 5 }
+logic: |
+  export function act(state, action) {
+    if (action.type === "spend") return { state: { gold: 0 } }
+    return { state }
+  }
+lore: []
+guard: []
+views:
+  - id: cond_stage
+    label: 条件舞台
+    surface: stage
+    when: { path: "/gold", op: gt, value: 0 }
+    html: '<div id="cond">active</div>'
+    script: |
+      void tavern.act("spend")
+`)
+    await showCard(conditionalStageCard.id)
+    await quiet()
+    document.querySelector<HTMLButtonElement>(".manifest button.begin")?.click()
+    require(await until(
+      () =>
+        registry.get(log).nodes.size >= 1 &&
+        !document.querySelector(".frontend-stage") &&
+        Boolean(document.querySelector(".scroll")),
+      5000,
+    ), "conditional stage view unmounts cleanly when `when` becomes false")
   }
 
   const diags = defects(bridge.end().diagnostics)

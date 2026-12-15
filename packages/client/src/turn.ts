@@ -27,10 +27,12 @@ import {
   draft,
   apply,
   error,
+  flushPlayout,
   type Id,
   inputOf,
   log,
   lost,
+  markOptimisticCheckout,
   discardQueuedProse,
   composition,
   prose,
@@ -187,7 +189,7 @@ export const createTurn = ({
     streams.push(attach({ lost: (heard) => (heard ? cut() : failed()), idle: () => void over() }))
   }
   const go = (action: Action, snap: L.Log<Node> = registry.get(log), onDone?: (err?: string) => void) => {
-    clearCheckout()
+    if (action.kind !== "checkout") clearCheckout()
     quiet() // this stream is the story's now: a reconnect for an older one would attach to it a second time
     before = snap
     asked = action
@@ -212,7 +214,12 @@ export const createTurn = ({
             baseEnds.lost?.(heard)
             onDone("connection-lost")
           },
+          fail: (message) => {
+            baseEnds.fail?.(message)
+            onDone(message)
+          },
           done: () => {
+            flushPlayout()
             baseEnds.done?.()
             const err = registry.get(error)
             onDone(err ? err.message : undefined)
@@ -304,7 +311,10 @@ export const createTurn = ({
       else registry.set(error, null)
       const next = id === null ? L.apply(prev, { head: null }) : prev.nodes.has(id) ? L.checkout(prev, id)[0] : null
       const optimistic = next && next.head !== prev.head ? next : null
-      if (optimistic) registry.set(log, optimistic)
+      if (optimistic) {
+        markOptimisticCheckout(optimistic)
+        registry.set(log, optimistic)
+      }
       go({ kind: "checkout", node: id }, prev)
       if (!optimistic && baseHead === prev.head) return
       const targetHead = optimistic ? optimistic.head : prev.head

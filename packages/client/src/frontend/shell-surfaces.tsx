@@ -1,24 +1,20 @@
-import { eligibleSurfaceViews } from "@effect-tavern/runtime/src/frontend/project.ts"
-import type { FrontendRpcCall, FrontendStatus, StageTurnEntry } from "@effect-tavern/runtime/src/frontend/protocol.ts"
+import { eligibleSurfaceViews, isViewInteractive, toStageHistory } from "@effect-tavern/runtime/src/frontend/project.ts"
+import type { FrontendRpcCall, FrontendStatus } from "@effect-tavern/runtime/src/frontend/protocol.ts"
 import { effectiveDock } from "@effect-tavern/runtime/src/frontend/schema.ts"
 import type { CardView } from "@effect-tavern/runtime/src/library.ts"
 import type { TimelineNode as Node } from "@effect-tavern/runtime/src/projection.ts"
 import { type JSX } from "@solidjs/web"
 import { createMemo, For, Show } from "solid-js"
 import { read } from "../bridge.ts"
-import { composition, draft, drafting, stage, stories, working } from "../store.ts"
-import { buildNodeSnapshot, FrontendSandbox, isCheckoutTransition, runReaderRpc, sameViews } from "./surfaces.tsx"
-
-const toStageHistory = (nodes: readonly Node[]): readonly StageTurnEntry[] =>
-  nodes.map((n, i) => ({
-    id: n.id,
-    number: i + 1,
-    ...(n.heading !== undefined ? { heading: n.heading } : {}),
-    input: { text: n.input?.text ?? "", ...(n.input?.note ? { note: n.input.note } : {}) },
-    prose: n.prose,
-    theaters: n.theater,
-    events: n.events ?? [],
-  }))
+import { composition, draft, drafting, registry, stage, stories, working } from "../store.ts"
+import {
+  buildNodeSnapshot,
+  createSettledNodes,
+  FrontendSandbox,
+  isCheckoutTransition,
+  runReaderRpc,
+  sameViews,
+} from "./surfaces.tsx"
 
 const DockSurface = (props: {
   readonly card: CardView | null | undefined
@@ -56,28 +52,26 @@ const DockSurface = (props: {
             <aside class="frontend-dock" data-dock={props.slot}>
               <For each={views()} keyed={(v) => v.id}>
                 {(view) => {
-                  const snap = createMemo(() =>
-                    buildNodeSnapshot({
+                  const snap = createMemo(() => {
+                    const c = registry.get(composition)
+                    return buildNodeSnapshot({
                       view: view(),
                       card: props.card!,
                       node: props.headNode!,
                       turnNumber: props.turnNumber,
                       latest: true,
-                      interactive: !props.status.busy,
+                      interactive: isViewInteractive(view(), { head: true, busy: props.status.busy }),
                       status: props.status,
-                    }),
-                  )
+                      composer: { text: c.text, note: c.note },
+                    })
+                  })
                   const streaming = createMemo(() =>
                     props.draftProse !== undefined && props.headNode
                       ? { prose: props.draftProse, turnNumber: props.turnNumber + 1 }
                       : null,
                   )
                   const handleRpc = (call: FrontendRpcCall, signal: AbortSignal) =>
-                    runReaderRpc(
-                      call,
-                      { view: view(), card: props.card!, head: props.headNode, turnNumber: props.turnNumber },
-                      signal,
-                    )
+                    runReaderRpc(call, { view: view(), card: props.card! }, signal)
                   return (
                     <FrontendSandbox
                       view={view()}
@@ -120,7 +114,12 @@ export const ReaderFrontendShell = (props: {
   const composer = createMemo(() => ({ text: comp().text, note: comp().note }), {
     equals: (a, b) => a.text === b.text && a.note === b.note,
   })
-  const headNode = () => props.nodes.at(-1)
+  const settled = createSettledNodes(
+    () => props.card,
+    () => props.nodes,
+    storyId,
+  )
+  const headNode = () => settled().at(-1)
 
   const stageViews = createMemo(
     () => {
@@ -141,7 +140,7 @@ export const ReaderFrontendShell = (props: {
       applicableViews: head.applicableViews,
     }).some((v) => effectiveDock(v) === "side")
   })
-  const history = createMemo(() => toStageHistory(props.nodes))
+  const history = createMemo(() => toStageHistory(settled()))
 
   return (
     <div
@@ -165,35 +164,27 @@ export const ReaderFrontendShell = (props: {
                 <div class="frontend-stage" data-slot="stage-view">
                   <For each={stageViews()} keyed={(v) => v.id}>
                     {(view) => {
-                      const snap = createMemo(() =>
-                        buildNodeSnapshot({
+                      const snap = createMemo(() => {
+                        const c = registry.get(composition)
+                        return buildNodeSnapshot({
                           view: view(),
                           card: props.card!,
                           node: headNode()!,
-                          turnNumber: props.nodes.length,
+                          turnNumber: settled().length,
                           latest: true,
-                          interactive: !status().busy,
+                          interactive: isViewInteractive(view(), { head: true, busy: status().busy }),
                           status: status(),
+                          composer: { text: c.text, note: c.note },
                           history: history(),
-                        }),
-                      )
+                        })
+                      })
                       const streaming = createMemo(() =>
                         d()?.text !== undefined && headNode()
-                          ? { prose: d()!.text, turnNumber: props.nodes.length + 1 }
+                          ? { prose: d()!.text, turnNumber: settled().length + 1 }
                           : null,
                       )
                       const handleRpc = (call: FrontendRpcCall, signal: AbortSignal) =>
-                        runReaderRpc(
-                          call,
-                          {
-                            view: view(),
-                            card: props.card!,
-                            head: headNode(),
-                            turnNumber: props.nodes.length,
-                            history,
-                          },
-                          signal,
-                        )
+                        runReaderRpc(call, { view: view(), card: props.card! }, signal)
                       return (
                         <FrontendSandbox
                           view={view()}
@@ -218,7 +209,7 @@ export const ReaderFrontendShell = (props: {
             card={props.card}
             headNode={headNode()}
             storyId={storyId()}
-            turnNumber={props.nodes.length}
+            turnNumber={settled().length}
             status={status()}
             draftProse={d()?.text}
             composer={composer()}
@@ -229,7 +220,7 @@ export const ReaderFrontendShell = (props: {
             card={props.card}
             headNode={headNode()}
             storyId={storyId()}
-            turnNumber={props.nodes.length}
+            turnNumber={settled().length}
             status={status()}
             draftProse={d()?.text}
             composer={composer()}
@@ -241,7 +232,7 @@ export const ReaderFrontendShell = (props: {
           card={props.card}
           headNode={headNode()}
           storyId={storyId()}
-          turnNumber={props.nodes.length}
+          turnNumber={settled().length}
           status={status()}
           draftProse={d()?.text}
           composer={composer()}
