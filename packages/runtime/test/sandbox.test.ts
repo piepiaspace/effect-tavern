@@ -282,12 +282,15 @@ test("aborts in-flight host tools before worker teardown and never posts replies
         },
       },
       stop.signal,
-      { launcher: "worker", timeoutMs: mode === "timeout" ? 100 : 5000 },
+      { launcher: "worker", timeoutMs: mode === "timeout" ? 750 : 5000 },
     )
 
-    await ready.promise
+    // Caught before the tool is reached: the wall clock counts the worker's start, so a start slower than the timeout
+    // ends the run before `ready`, and fails the assertions below rather than leaving the rejection unhandled.
+    const rejected = assert.rejects(task, mode === "cancel" ? /cancelled/ : /wall timeout/)
+    await Promise.race([ready.promise, rejected])
     if (mode === "cancel") stop.abort()
-    await assert.rejects(task, mode === "cancel" ? /cancelled/ : /wall timeout/)
+    await rejected
     await Promise.resolve()
     await Promise.resolve()
 
