@@ -6,12 +6,15 @@ import type { NodeId } from "../ids.ts"
 import type { Turn } from "../journal.ts"
 import { Rejected } from "../rejected.ts"
 import { hashUtf8, type ObjectId } from "../storage.ts"
-import { foldAscii, matchesTerms, searchTerms } from "./evidence.ts"
+import { foldAscii, matchesTerms, searchTerms, utf8Bytes } from "./evidence.ts"
 
 export const MAX_KEY_DEPTH = 4
 export const MAX_SUMMARY_CHARS = 200
 /** The evidence a note keeps: the newest of what it cites, so a note rewritten for a hundred turns stays small. */
 export const MAX_TURN_REFS = 32
+/** A note's body, in UTF-8 bytes: half the evidence budget, so `host.notes.read` of one note always gives it whole and a
+ *  dream can rewrite any note it opens. A longer subject is two notes, linked with [[other/key]]. */
+export const MAX_NOTE_BODY_BYTES = 16 * 1024
 
 /** A path of one to four names, in any script: `人物/林晚/态度`. The harness reads nothing into it but its prefixes. */
 export const NoteKey = Schema.String.check(
@@ -120,6 +123,10 @@ export const planUpsert = (path: readonly Turn[], notes: Notes, draft: NoteDraft
   const summary = draft.summary.trim()
   const body = draft.body.trim()
   if (!summary || !body) throw new Rejected({ message: `"${key}": a note needs a summary and a body` })
+  if (utf8Bytes(body) > MAX_NOTE_BODY_BYTES)
+    throw new Rejected({
+      message: `"${key}": the body is longer than ${MAX_NOTE_BODY_BYTES / 1024} KiB; split it into linked notes`,
+    })
   if (Array.from(summary).length > MAX_SUMMARY_CHARS)
     throw new Rejected({ message: `"${key}": the summary is longer than ${MAX_SUMMARY_CHARS} characters` })
   if (!draft.turnRefs.length) throw new Rejected({ message: `"${key}": turnRefs is empty` })

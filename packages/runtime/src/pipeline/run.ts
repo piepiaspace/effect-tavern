@@ -34,7 +34,6 @@ export const pipelineFor = (
 ) => {
   const calls = callsFor(A, models, story.backoff)
   const contextEngine = createContextEngine({
-    card: A.prepared.card,
     compiledState: A.prepared.state,
     compiledLogic: A.prepared.logic,
     calls,

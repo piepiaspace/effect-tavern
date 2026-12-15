@@ -54,6 +54,7 @@ import {
 } from "./sqlite-pack-selection.ts"
 import { migrateLocalAssembly, type OldPack, type LegacyProduct } from "./sqlite-writing.ts"
 import { migrateStateTree, migrateStateTreeRemnants } from "./sqlite-state-tree.ts"
+import { migrateCutDirector } from "./sqlite-cut-director.ts"
 import {
   checkpointStore,
   migrateCheckpoints,
@@ -425,13 +426,7 @@ const steps: readonly (string | ((db: Database) => void))[] = [
   // provider.cacheTtl ("5m" | "1h") -> provider.cache ("5m" | "1h" | "off") (#334)
   "update provider set json = json_remove(json_set(json, '$.cache', json_extract(json, '$.cacheTtl')), '$.cacheTtl') where json_type(json, '$.cacheTtl') is not null",
   NOTE_REF_SQL,
-  // the off-stage director is gone (#343): a card's `director` (its playbook with it), a node's stage notebook and its
-  // `direct` stage outcome, dropped whole; a map left with no stage is no map
-  `update card set json = json_remove(json, '$.director') where json_type(json, '$.director') is not null;
-update node set json = json_remove(json, '$.notebook', '$.notebookEdited', '$.stages.direct')
-  where json_type(json, '$.notebook') is not null or json_type(json, '$.notebookEdited') is not null
-    or json_type(json, '$.stages.direct') is not null;
-update node set json = json_remove(json, '$.stages') where json(json_extract(json, '$.stages')) = '{}';`,
+  migrateCutDirector,
   // a story's own dreaming switch (#343): null follows its card's `memory.dreaming`
   "alter table story add column dreaming integer",
 ]

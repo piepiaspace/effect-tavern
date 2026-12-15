@@ -93,13 +93,18 @@ export const noteBodies = (
   return { ...(blocks.length && { block: tag("note_bodies", blocks.join("\n\n")) }), shown }
 }
 
-/** A dream's reference: the directory, the bodies it is shown (none in the sandbox: it reads them), the fresh turns in
- *  full, and in the sandbox the host it reads with. */
+/** A dream's reference: what the state already tracks, the directory, the bodies it is shown (none in the sandbox: it
+ *  reads them), the fresh turns in full, and in the sandbox the host it reads with. */
 export const dreamReference = (
   fresh: readonly Turn[],
   notes: Notes,
-  { bodies, codeMode = false }: { readonly bodies?: string | undefined; readonly codeMode?: boolean } = {},
+  {
+    state,
+    bodies,
+    codeMode = false,
+  }: { readonly state?: string | undefined; readonly bodies?: string | undefined; readonly codeMode?: boolean } = {},
 ): readonly string[] => [
+  ...(state ? [tag("state", state)] : []),
   ...(notes.size ? [tag("notes", noteDirectory(notes).join("\n"))] : []),
   ...(bodies ? [bodies] : []),
   tag("turns", fresh.map(whole).join("\n\n")),

@@ -8,14 +8,14 @@ import {
   type FakeReply,
   type Model,
 } from "@effect-tavern/provider"
-import { Effect, Stream } from "effect"
+import { Effect, Fiber, Stream } from "effect"
 import { test } from "vite-plus/test"
 import type { Card } from "../src/card.ts"
 import { createOffstageHost } from "../src/context-engine/host.ts"
 import { noteBodies, planDream } from "../src/context-engine/dream.ts"
 import { MAX_EVIDENCE_BYTES, utf8Bytes } from "../src/context-engine/evidence.ts"
 import { noteDirectory } from "../src/context-engine/notes-host.ts"
-import { makeNoteFold, planUpsert, type NoteDeltaOp } from "../src/context-engine/notes.ts"
+import { makeNoteFold, MAX_NOTE_BODY_BYTES, planUpsert, type NoteDeltaOp } from "../src/context-engine/notes.ts"
 import {
   DREAM,
   DREAM_CODE,
@@ -28,7 +28,7 @@ import type { Policy } from "../src/history.ts"
 import { NodeId } from "../src/ids.ts"
 import type { Turn } from "../src/journal.ts"
 import { makeSession, outcome, Rejected, type Event, type Events } from "../src/session.ts"
-import type { ObjectId } from "../src/storage.ts"
+import { hashUtf8, type ObjectId } from "../src/storage.ts"
 import { bunRunCodeModeEffect } from "../support/sandbox.ts"
 import { defaultAnswer, readStage } from "../support/script.ts"
 import { chat } from "./cards/index.ts"
@@ -164,15 +164,28 @@ const turn: Turn = {
   events: [],
   theaters: {},
 }
+/** Notes as a library holds them, also ones longer than `MAX_NOTE_BODY_BYTES` (kept before the cap). */
 const notesOf = (drafts: readonly (readonly [key: string, body: string])[]) => {
   const bodies = new Map<ObjectId, string>()
-  const noteOps = drafts.flatMap(([key, body]): readonly NoteDeltaOp[] => {
-    const plan = planUpsert([turn], new Map(), { key, summary: `about ${key}`, body, turnRefs: [7] })
-    for (const [h, b] of plan.bodies) bodies.set(h, b)
-    return plan.ops
+  const noteOps = drafts.map(([key, body]): NoteDeltaOp => {
+    const bodyHash = hashUtf8(body)
+    bodies.set(bodyHash, body)
+    return {
+      op: "upsert",
+      note: { key, summary: `about ${key}`, bodyHash, turnRefs: [turn.id], updatedAtTurn: turn.id },
+    }
   })
   return { notes: makeNoteFold()([{ ...turn, noteOps }]), bodies }
 }
+
+test("a note's body is at most 16 KiB, so one read of it is always whole", () => {
+  const draft = (body: string) => ({ key: "人物/林晚", summary: "s", body, turnRefs: [turn.id] })
+  assert.equal(planUpsert([turn], new Map(), draft("林".repeat(MAX_NOTE_BODY_BYTES / 3))).ops.length, 1)
+  assert.throws(
+    () => planUpsert([turn], new Map(), draft("林".repeat(MAX_NOTE_BODY_BYTES / 3 + 1))),
+    /longer than 16 KiB/,
+  )
+})
 
 test("the directory names each note and its turns, and groups by first name past 64", () => {
   assert.deepEqual(noteDirectory(new Map()), [])
@@ -509,6 +522,56 @@ test("the story's own switch stands over its card's; null follows the card", asy
   assert.equal(t.s.prepareDream(first), undefined)
   on = null
   assert.ok(t.s.prepareDream(first))
+})
+
+test("a dream switched off while it runs writes nothing, and the node may dream again once it is back on", async () => {
+  let on: boolean | null = true
+  const t = stage(
+    () => {
+      on = false
+      return keep("人物/林晚", "She counts exits.", [1])
+    },
+    {},
+    { dreaming: () => on },
+  )
+  const root = t.s.greet({ text: "Fog." }).node!.id
+  const first = await t.act("Wait.", root)
+  await t.run(t.s.prepareDream(first))
+  assert.equal(t.dreams().length, 1)
+  assert.equal(t.s.log.nodes.get(first)!.dreamt, undefined)
+  assert.equal(t.s.log.nodes.get(first)!.noteOps, undefined)
+  on = true
+  assert.ok(t.s.prepareDream(first), "not counted as tried")
+})
+
+test("an interrupted dream is not counted as tried", async () => {
+  let asked!: () => void
+  const dreaming = new Promise<void>((f) => (asked = f))
+  const bound = fake((call): FakeReply => {
+    if (isDream(call)) {
+      asked()
+      return { text: JSON.stringify(keep("人物/林晚", "She counts exits.", [1])), delay: 2000 }
+    }
+    const doc = readStage(call)
+    return doc.phase === "narrate" ? { text: LONG } : defaultAnswer(doc, { options: [] })
+  })
+  const s = makeSession({ card: chat, rows: () => ({}), model: () => bound })
+  const root = s.greet({ text: "Fog." }).node!.id
+  const first = (await Effect.runPromise(outcome(s.act(root, { text: "Wait." })))).id
+  const fiber = Effect.runFork(Stream.runDrain(s.prepareDream(first)!))
+  await dreaming
+  await Effect.runPromise(Fiber.interrupt(fiber))
+  assert.equal(s.log.nodes.get(first)!.dreamt, undefined)
+  assert.ok(s.prepareDream(first), "the next turn's check starts it again")
+})
+
+test("a dream is told what the state already holds", async () => {
+  const t = stage(() => ({}))
+  const root = t.s.greet({ text: "Fog." }).node!.id
+  const first = await t.act("Wait.", root)
+  t.s.setField(first, [{ op: "replace", path: "/hp", value: 42 }])
+  await t.run(t.s.prepareDream(first, true))
+  assert.match(asText(t.dreams()[0]), /<state>[\s\S]*42[\s\S]*<\/state>/)
 })
 
 test("a handoff is kept at the prewarm mark whether or not the story dreams, on its own node, once", async () => {

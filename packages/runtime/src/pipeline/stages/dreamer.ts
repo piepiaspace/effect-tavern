@@ -3,7 +3,9 @@
 //    kept whether or not the story dreams: the window swaps either way.
 //  - dream: the branch's notes from the turns since the last dream, once enough has happened or the player asks. A story
 //    or card that does not dream starts none on its own.
-// Both ask direct's model with the standing context and their own reference; neither writes a cache (`cache: "off"`).
+// Both ask direct's model with the standing context and their own reference. A one-shot request writes no cache
+// (`cache: "off"`); a dream's sandbox loop reuses its prefix across steps and writes a short one (post-turn.ts).
+// Neither is ended by a turn's Stop: only by its fiber's interruption (server turn.ts), which forgets that it was tried.
 import { modelError } from "@effect-tavern/provider"
 import { Effect } from "effect"
 import {
@@ -28,19 +30,7 @@ import { emitting } from "../events.ts"
 import { unsignalled } from "../signal.ts"
 import type { Scene } from "../scene.ts"
 import type { StoryLog } from "../story.ts"
-
-/** The same turn as far as its scene goes: background motifs preparation (motifs.ts), note edits and the other keeping
- *  job may land alongside on the same node, while prose/state/stage amendments invalidate an in-flight one. */
-const sameScene = (a: Turn | undefined, b: Turn) => {
-  if (a === b || !a) return a === b
-  const { motifs: _ma, noteOps: _oa, dreamt: _da, handoff: _ha, stageRevision: _sa, ...x } = a
-  const { motifs: _mb, noteOps: _ob, dreamt: _db, handoff: _hb, stageRevision: _sb, ...y } = b
-  const keys = new Set([...Object.keys(x), ...Object.keys(y)]) as Set<keyof typeof x>
-  return [...keys].every((k) => x[k] === y[k])
-}
-
-/** A turn that ended and settled: what either job may stand on. */
-const settled = (t: Turn) => t.end === "end" && (!t.stages?.record || t.stages.record.status === "committed")
+import { sameScene, settled } from "./background.ts"
 
 export const dreamerFor = (
   scene: Scene,
@@ -86,7 +76,7 @@ export const dreamerFor = (
           if (!handoff) return yield* modelError(new Error("the handoff came back empty"))
           const change = scene.amend(base, (cur) => ({ node: { ...cur, handoff }, fold: false }), emit)!
           yield* emit({ kind: "change", ...change })
-        }),
+        }).pipe(Effect.onInterrupt(() => Effect.sync(() => void story.handed.delete(base)))),
       (left) => {
         if (left.length && current()) story.file(base, left)
       },
@@ -114,8 +104,7 @@ export const dreamerFor = (
         Effect.gen(function* () {
           const here = scene.derived.at(path)
           const before = here.notes()
-          // a dream ends by its fiber's interruption (server turn.ts), never by a turn's Stop
-          const { out, read } = yield* contextEngine.keepNotes({
+          const { out, read } = yield* contextEngine.runDream({
             emit,
             signal: unsignalled(),
             path,
@@ -123,8 +112,10 @@ export const dreamerFor = (
             fresh: newestTurns(fresh),
             notes: before,
             state: here.state,
+            derived: here.derived,
           })
-          if (!current()) {
+          // switched off meanwhile (the story's switch ends it at once; a card's edit is read here)
+          if (!current() || (!asked && !dreams())) {
             story.tried.delete(base)
             return
           }
@@ -146,7 +137,7 @@ export const dreamerFor = (
             emit,
           )!
           yield* emit({ kind: "change", ...change })
-        }),
+        }).pipe(Effect.onInterrupt(() => Effect.sync(() => void story.tried.delete(base)))),
       (left) => {
         if (left.length && current()) story.file(base, left)
       },

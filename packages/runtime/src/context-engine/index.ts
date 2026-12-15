@@ -19,12 +19,12 @@ export const createContextEngine = (deps: ContextEngineDeps) => {
   const { compiledState, compiledLogic, runCodeModeEffect } = deps
   const hasSandbox = Boolean(runCodeModeEffect)
   const prepareTurn = makePrepareTurn(deps)
-  const { prepareMotifs, keepNotes, runRecordCodeMode } = makePostTurn(deps)
+  const { prepareMotifs, runDream, runRecordCodeMode } = makePostTurn(deps)
 
   return {
     prepareTurn,
     prepareMotifs,
-    keepNotes,
+    runDream,
     runRecordCodeMode,
     hasSandbox,
     shouldUseRecordCodeMode: (model: Pick<Model, "tools">) =>

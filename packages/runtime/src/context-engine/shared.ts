@@ -1,6 +1,5 @@
 // Shared types, constants, and routing predicates for Context Engine (Stage A).
 import type { Model, Usage } from "@effect-tavern/provider"
-import type { Card } from "../card.ts"
 import type { Catalog } from "../context.ts"
 import { prose as proseOf, type Turn } from "../journal.ts"
 import type { callsFor } from "../pipeline/calls.ts"
@@ -15,7 +14,6 @@ export const isRecord = (v: unknown): v is Record<string, unknown> =>
   typeof v === "object" && v !== null && !Array.isArray(v)
 
 export interface ContextEngineDeps {
-  readonly card: Card
   readonly compiledState: CompiledState
   readonly compiledLogic?: CompiledLogic
   readonly calls: ReturnType<typeof callsFor>

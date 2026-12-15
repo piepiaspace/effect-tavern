@@ -123,10 +123,9 @@ export const fetchNodes = async (): Promise<void> => {
 export const fetchStoryNodes = (storyId: StoryId, signal?: AbortSignal): Promise<TimelineSnapshot> =>
   got<TimelineSnapshot>(fetch(`${base}/nodes`, { headers: { "x-tavern-story": String(storyId) }, signal }))
 
-/** What the lookup is assumed to have read and the direction assumed for the turn: a preview runs no stage. */
+/** What the lookup is assumed to have read: a preview runs no stage. */
 type PreviewAssumed = {
   assumedReads?: readonly string[]
-  assumedDirection?: string
 }
 
 /** The body of `POST /preview`: one of three nesting facets, the template alone, a card at an opening, or a story's

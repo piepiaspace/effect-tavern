@@ -6,6 +6,7 @@ import { mkdtempSync, rmSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { open } from "../src/data.ts"
+import { checkpointObject, checkpointValue } from "../src/checkpoint.ts"
 // v17 → v18 (sqlite.ts `migrateTurnStages`): every pair of the old settlement
 // and passage statuses becomes the node's stage outcomes, a running one ("pending") none; the five old keys and the
 // "cap" end are gone; the rest of the node and the calls filed under it stay as they were.
@@ -187,6 +188,16 @@ test("v28 libraries lose the director whole: the card's spec, a node's notebook 
     const db = new Database(file)
     const card = { id: "c", fiction: [], greetings: [], lore: [], guard: [], director: { playbook: "两句简介" } }
     db.query("insert into card(id,title,json,updated) values('c','c',?,1)").run(JSON.stringify(card))
+    // the card's anchor, pinned before the cut: it carries the director too
+    const pinned = checkpointObject(checkpointValue("card", card))
+    db.query("insert into blob(hash,encoding,body,byte_len,created_at) values(?,'utf8',?,?,1)").run(
+      pinned.hash,
+      pinned.body,
+      pinned.size,
+    )
+    db.query("insert into checkpoint(kind,entity_id,hash,origin_edited,updated_at) values('card','c',?,0,null)").run(
+      pinned.hash,
+    )
     db.query("insert into story(id,card,head,next,updated) values(1,'c',1,2,1)").run()
     db.query("insert into node(story,id,parent,json) values(1,0,null,?)").run(
       JSON.stringify({
@@ -214,6 +225,12 @@ test("v28 libraries lose the director whole: the card's spec, a node's notebook 
       assert.equal(after.query("pragma user_version").values()[0][0], 30)
       const { director: _, ...kept } = card
       assert.deepEqual(JSON.parse((after.query("select json from card").get() as { json: string }).json), kept)
+      // the anchor is cut the same way: the card stays clean against it, and the old body is collected
+      const anchor = after.query("select hash from checkpoint where kind='card' and entity_id='c'").get() as {
+        hash: string
+      }
+      assert.equal(anchor.hash, checkpointObject(checkpointValue("card", kept)).hash)
+      assert.equal(after.query("select count(*) from blob where hash = ?").values(pinned.hash)[0][0], 0)
       const node = (id: number) =>
         JSON.parse((after.query("select json from node where id = ?").get(id) as { json: string }).json)
       // the frozen direction a past narration read stays: it is what was sent

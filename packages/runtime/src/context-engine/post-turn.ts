@@ -1,4 +1,4 @@
-// Post-turn & sleep off-stage orchestration (`prepareMotifs`, `keepNotes` and `runRecordCodeMode`).
+// Post-turn & sleep off-stage orchestration (`prepareMotifs`, `runDream` and `runRecordCodeMode`).
 import { modelError, type Model } from "@effect-tavern/provider"
 import { Effect, Schema } from "effect"
 import { epoch } from "../history.ts"
@@ -20,13 +20,12 @@ const MotifsOutput = Schema.Struct({ motifs: Schema.optionalKey(Schema.Array(Sch
 
 export interface PrepareMotifsInput {
   readonly emit: Emit
-  readonly signal: TurnSignal
   readonly path: readonly Turn[]
   readonly node: Turn
   readonly pre: Parameters<ReturnType<typeof callsFor>["ask"]>[0]
 }
 
-export interface KeepNotesInput {
+export interface RunDreamInput {
   readonly emit: Emit
   readonly signal: TurnSignal
   /** The branch up to the node the dream stands on. */
@@ -36,7 +35,9 @@ export interface KeepNotesInput {
   readonly fresh: readonly Turn[]
   /** The notes in force at the node. */
   readonly notes: Notes
+  /** The state at the node, and what the card derives from it: what the notes need not repeat. */
   readonly state: Schema.Json
+  readonly derived: Readonly<Record<string, Schema.Json>>
 }
 
 export interface RunRecordCodeModeInput<T> {
@@ -77,24 +78,27 @@ export const makePostTurn = (deps: ContextEngineDeps) => {
   /** A dream's answer, and the notes it read whole (all it may rewrite). With tools and notes to read, the sandbox:
    *  it opens what it judges worth checking. Without, the notes it is shown: every body when they fit the evidence
    *  budget, else first the ones it picks from the directory. */
-  const keepNotes = (
-    args: KeepNotesInput,
+  const runDream = (
+    args: RunDreamInput,
   ): Effect.Effect<{ readonly out: DreamOutput; readonly read: ReadonlySet<string> }, TurnError> =>
     Effect.gen(function* () {
-      const { emit, signal, path, pre, fresh, notes, state } = args
+      const { emit, signal, path, pre, fresh, notes, state, derived } = args
       const node = path.at(-1)!
+      const stateText = compiledState.newsStateText(state)
       const ask = (reference: readonly string[], task: string) =>
         calls.ask(pre, node.input, { stage: "direct", sleep: "dream", reference, task })
       const model = yield* calls.resolveModel("direct", emit, { task: "dream" })
       if (sandbox && model.tools !== false && notes.size) {
         const read = new Set<string>()
+        // the loop reads its prefix back within seconds: a short-lived cache pays, an hour's write does not
+        const loop = model.cache === "1h" ? { ...model, cache: "5m" as const } : model
         const run = yield* sandbox<DreamOutput>({
           emit,
           signal,
           phase: "direct",
           task: "dream",
-          messages: ask(dreamReference(fresh, notes, { codeMode: true }), DREAM_CODE),
-          model,
+          messages: ask(dreamReference(fresh, notes, { state: stateText, codeMode: true }), DREAM_CODE),
+          model: loop,
           seed: node.seed ?? node.id,
           maxSteps: 4,
           host: {
@@ -104,7 +108,7 @@ export const makePostTurn = (deps: ContextEngineDeps) => {
             state: compiledState.visibleState(state),
             initialState: compiledState.initial,
             projectState: compiledState.visibleState,
-            derived: {},
+            derived,
             readNotes: read,
           },
           decided: "off",
@@ -125,19 +129,31 @@ export const makePostTurn = (deps: ContextEngineDeps) => {
       }
       const answer = (shown: { readonly block?: string; readonly shown: ReadonlySet<string> }) =>
         calls
-          .obj(emit, "direct", DreamOutput, ask(dreamReference(fresh, notes, { bodies: shown.block }), DREAM), {
-            task: "dream",
-            cache: "off",
-            resolved: model,
-          })
+          .obj(
+            emit,
+            "direct",
+            DreamOutput,
+            ask(dreamReference(fresh, notes, { state: stateText, bodies: shown.block }), DREAM),
+            {
+              task: "dream",
+              cache: "off",
+              resolved: model,
+            },
+          )
           .pipe(Effect.map((out) => ({ out, read: shown.shown })))
       const all = noteBodies([...notes.keys()], notes, evidence.readNoteBodies)
       if (all.shown.size === notes.size) return yield* answer(all)
-      const pick = yield* calls.obj(emit, "direct", DreamPick, ask(dreamReference(fresh, notes), DREAM_PICK), {
-        task: "dream",
-        cache: "off",
-        resolved: model,
-      })
+      const pick = yield* calls.obj(
+        emit,
+        "direct",
+        DreamPick,
+        ask(dreamReference(fresh, notes, { state: stateText }), DREAM_PICK),
+        {
+          task: "dream",
+          cache: "off",
+          resolved: model,
+        },
+      )
       return yield* answer(noteBodies(pick.inspect, notes, evidence.readNoteBodies))
     })
 
@@ -210,5 +226,5 @@ export const makePostTurn = (deps: ContextEngineDeps) => {
       return run.value
     })
 
-  return { prepareMotifs, keepNotes, runRecordCodeMode }
+  return { prepareMotifs, runDream, runRecordCodeMode }
 }
