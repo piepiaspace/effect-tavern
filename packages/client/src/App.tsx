@@ -12,10 +12,8 @@ import type { TimelineNode as Node, InvocationToken } from "@effect-tavern/runti
 // a turn in flight keeps streaming. The sheets are dialogs and the snippet menu a popover over the box, both
 // @ui-sdk's (#181): it holds the behaviour, the styles are ours. This file is the reader: the flow and the column; readings.tsx draws the
 // Record's pieces, composer.tsx the box, inspector.tsx the Inspect page, bridge.ts the atom → accessor read they all use.
-import * as L from "@effect-tavern/runtime/src/log.ts"
 import type { Phase } from "@effect-tavern/runtime/src/session.ts"
 import type { JSX } from "@solidjs/web"
-import { createPopoverController, Popover, PopoverContent, PopoverTrigger } from "@ui-sdk/solid/popover"
 import {
   createEffect,
   createMemo,
@@ -30,14 +28,14 @@ import {
 } from "solid-js"
 import { read } from "./bridge.ts"
 import { ReaderFrontendShell } from "./frontend/shell-surfaces.tsx"
-import { LatestViewSlot, NodeViewSlots } from "./frontend/surfaces.tsx"
+import { hasLatestViews, LatestViewSlot, NodeViewSlots } from "./frontend/surfaces.tsx"
 import { Composer } from "./composer.tsx"
 import { copyText } from "./host.ts"
 import { Home } from "./home.tsx"
 import { imeController } from "./ime.ts"
-import { Back, Check, Close, Copy, Down, Edit, Insert, Next, Prev, Warning } from "./icons.tsx"
+import { Back, Check, Close, Copy, Down, Edit, Insert, Warning } from "./icons.tsx"
 import { blocks } from "./markdown.ts"
-import { plain, Prose } from "./prose.tsx"
+import { Prose } from "./prose.tsx"
 import {
   claimedNodeTheaters,
   Demand,
@@ -48,15 +46,15 @@ import {
   SettleTurn,
   Settlement,
   Rewrite,
-  SiblingKind,
   StatusPage,
   Theater,
 } from "./readings.tsx"
-import { apart, lineOf, suggestions, versions } from "./record.ts"
+import { lineOf, suggestions, versions } from "./record.ts"
 import { Shell } from "./shell.tsx"
 import { shrinkwrap } from "./shrinkwrap.ts"
 import { Swipe } from "./swipe.ts"
-import { gutter, wide } from "./viewport.ts"
+import { VersionsPicker } from "./versions-picker.tsx"
+import { wide } from "./viewport.ts"
 import {
   childrenByParent,
   updateComposition,
@@ -709,121 +707,18 @@ const hasOwnKeys = (obj: Readonly<Record<string, unknown>>): boolean => {
   return false
 }
 
-const VersionsPopover = (props: {
-  node: Node
-  siblings: readonly Node[]
-  index: number
-  varied: boolean
-  busy: boolean
-  onGo: (i: number) => void
-}) => {
-  const all = read(log)
-  const told = createMemo(() => apart(props.siblings.map((s) => plain(prose(s)))), { lazy: true })
-  const versionsPop = createPopoverController()
-  onSettled(() => void versionsPop.open())
-  return (
-    <Popover controller={versionsPop}>
-      <PopoverTrigger class="count" disabled={props.busy}>
-        {props.index + 1}/{props.siblings.length}
-      </PopoverTrigger>
-      <PopoverContent
-        id={`versions-${props.node.id}`}
-        class="versions"
-        aria-label={t("common.view")}
-        side="top"
-        align="center"
-        sideOffset={8}
-        collisionPadding={gutter()}
-      >
-        <For each={props.siblings} keyed={(s) => s.id}>
-          {(s, i) => (
-            <button
-              type="button"
-              class="version"
-              disabled={props.busy}
-              aria-current={s().id === props.node.id ? "true" : undefined}
-              onClick={() => {
-                versionsPop.close()
-                props.onGo(i())
-              }}
-            >
-              <SiblingKind of={s().sibling} class="kind" fallback={<span class="kind" />} />
-              <span class="first">{props.varied ? `${lineOf(s())} · ${told()[i()]}` : told()[i()]}</span>
-              <Show when={L.below(all(), s().id)}>{(n) => <span class="below">{n()}</span>}</Show>
-            </button>
-          )}
-        </For>
-      </PopoverContent>
-    </Popover>
-  )
-}
-
-const VersionsPicker = (props: {
-  node: Node
-  siblings: readonly Node[]
-  index: number
-  varied: boolean
-  busy: boolean
-  onGo: (i: number) => void
-}) => {
-  const [armed, setArmed] = createSignal(false)
-  const step = (delta: number, label: string, off: boolean, icon: JSX.Element) => (
-    <button
-      type="button"
-      class="icon"
-      aria-label={label}
-      data-tip=""
-      disabled={off}
-      onClick={() => props.onGo(props.index + delta)}
-    >
-      {icon}
-    </button>
-  )
-  return (
-    <span class="siblings">
-      {step(-1, t("app.prevVersion"), props.busy || props.index === 0, <Prev />)}
-      {/* the counter opens the list: which action made each version, its opening, how many nodes follow it */}
-      <Show
-        when={armed()}
-        fallback={
-          <button
-            type="button"
-            class="count"
-            disabled={props.busy}
-            aria-haspopup="dialog"
-            aria-expanded="false"
-            onClick={() => setArmed(true)}
-          >
-            {props.index + 1}/{props.siblings.length}
-          </button>
-        }
-      >
-        <VersionsPopover
-          node={props.node}
-          siblings={props.siblings}
-          index={props.index}
-          varied={props.varied}
-          busy={props.busy}
-          onGo={props.onGo}
-        />
-      </Show>
-      {step(1, t("app.nextVersion"), props.busy || props.index === props.siblings.length - 1, <Next />)}
-    </span>
-  )
-}
-
-const Section = (props: {
+const TurnFooter = (props: {
   node: Node
   n: number
   head: boolean
   last: boolean
   recent: boolean
   covered?: boolean
+  consumedIds?: ReadonlySet<string>
 }) => {
   const busy = read(working)
   const all = read(log)
   const byParent = read(childrenByParent)
-  const revised = read(revising)
   const vs = createMemo(() => versions(all(), props.node, byParent().get(props.node.parent)), {
     equals: (a, b) =>
       a.index === b.index &&
@@ -843,12 +738,74 @@ const Section = (props: {
     }
     turn.checkout(siblings()[i].id)
   }
+  const ownConsumed = createMemo(
+    () =>
+      props.consumedIds ??
+      (storyCard.current?.views?.length
+        ? claimedNodeTheaters(storyCard.current, props.node, props.head)
+        : emptyConsumed),
+    { equals: sameIds },
+  )
+  const options = () => suggestions(storyCard.current?.layer.theaters, props.node, ownConsumed())
+  return (
+    <>
+      <Show when={!isEditing(props.node.id)}>
+        <footer class="actions">
+          <RecordSheet node={props.node} n={props.n} />
+          <Demand node={props.node} n={props.n} consumedIds={ownConsumed()} lazy={!props.recent} />
+          <Show when={siblings().length > 1}>
+            <VersionsPicker
+              node={props.node}
+              siblings={siblings()}
+              index={vs().index}
+              varied={vs().varied}
+              busy={busy()}
+              onGo={go}
+            />
+          </Show>
+          <Show when={props.node.end === "stopped"}>
+            <span class="end">{t("app.stopped")}</span>
+          </Show>
+          <Show when={props.node.end === "truncated"}>
+            <span class="end">{t("app.truncated")}</span>
+          </Show>
+          <Show when={!props.covered}>
+            <SettleTurn node={props.node} />
+          </Show>
+          <Rewrite
+            rerun={!!lineOf(props.node) || !!props.node.input.invoke?.length}
+            node={props.node.id}
+            text={prose(props.node)}
+            extra={
+              <Show when={!props.covered}>
+                <StageMenu node={props.node} n={props.n} lazy={!props.recent} menuOnly />
+              </Show>
+            }
+          />
+        </footer>
+      </Show>
+      <Show when={props.last && !busy() && options().length}>
+        <Options items={options()} />
+      </Show>
+    </>
+  )
+}
+
+const Section = (props: {
+  node: Node
+  n: number
+  head: boolean
+  last: boolean
+  recent: boolean
+  deferFooter?: boolean
+  covered?: boolean
+}) => {
+  const revised = read(revising)
   const consumedIds = createMemo(
     () =>
       storyCard.current?.views?.length ? claimedNodeTheaters(storyCard.current, props.node, props.head) : emptyConsumed,
     { equals: sameIds },
   )
-  const options = () => suggestions(storyCard.current?.layer.theaters, props.node, consumedIds())
   const done = (text?: string) => {
     registry.set(editing, null)
     if (text !== undefined) turn.edit(props.node.id, text)
@@ -873,44 +830,16 @@ const Section = (props: {
         <Theater values={props.node.theater} consumedIds={consumedIds()} node={props.node} />
       </Show>
       <NodeViewSlots card={storyCard.current} node={props.node} head={props.head} />
-      {/* the turn's row (#101): the Record pill (a ledger to open), 小剧场, the version count, "stopped"; then, at the right end, this turn's
-          actions (readings.tsx `Rewrite`), which a pointer sees on the latest turn always and on a past one while it
-          is over the section, a touch screen always (reader.css) */}
-      <footer class="actions">
-        <RecordSheet node={props.node} n={props.n} />
-        <Demand node={props.node} n={props.n} consumedIds={consumedIds()} lazy={!props.recent} />
-        <Show when={siblings().length > 1}>
-          <VersionsPicker
-            node={props.node}
-            siblings={siblings()}
-            index={vs().index}
-            varied={vs().varied}
-            busy={busy()}
-            onGo={go}
-          />
-        </Show>
-        <Show when={props.node.end === "stopped"}>
-          <span class="end">{t("app.stopped")}</span>
-        </Show>
-        <Show when={props.node.end === "truncated"}>
-          <span class="end">{t("app.truncated")}</span>
-        </Show>
-        <Show when={!props.covered}>
-          <SettleTurn node={props.node} />
-        </Show>
-        <Rewrite
-          rerun={!!lineOf(props.node) || !!props.node.input.invoke?.length}
-          node={props.node.id}
-          text={prose(props.node)}
-          extra={
-            <Show when={!props.covered}>
-              <StageMenu node={props.node} n={props.n} lazy={!props.recent} menuOnly />
-            </Show>
-          }
+      <Show when={!props.deferFooter}>
+        <TurnFooter
+          node={props.node}
+          n={props.n}
+          head={props.head}
+          last={props.last}
+          recent={props.recent}
+          covered={props.covered}
+          consumedIds={consumedIds()}
         />
-      </footer>
-      <Show when={props.last && !busy() && options().length}>
-        <Options items={options()} />
       </Show>
     </section>
   )
@@ -928,6 +857,7 @@ const Reader = (props: { covered?: boolean }) => {
     equals: (a, b) => a.length === b.length && a.every((n, i) => n === b[i]),
   })
   const headNode = () => shown().at(-1)
+  const headHasLatest = createMemo(() => hasLatestViews(storyCard.current, headNode()))
   createEffect(
     () => !!props.covered,
     (isCovered) => {
@@ -951,6 +881,7 @@ const Reader = (props: { covered?: boolean }) => {
                   covered={!!props.covered}
                   head={i() === shown().length - 1}
                   last={!open() && i() === shown().length - 1}
+                  deferFooter={i() === shown().length - 1 && headHasLatest()}
                   recent={i() >= shown().length - 4}
                 />
               )}
@@ -959,6 +890,13 @@ const Reader = (props: { covered?: boolean }) => {
               {(dr) => <Draft d={dr()} phase={phase()} error={err()} lost={gone()} covered={!!props.covered} />}
             </Show>
             <LatestViewSlot card={storyCard.current} headNode={headNode()} turnNumber={shown().length} />
+            <Show when={headHasLatest() && headNode()}>
+              {(head) => (
+                <div class="head-actions" data-node-id={head().id}>
+                  <TurnFooter node={head()} n={shown().length} head last={!open()} recent covered={!!props.covered} />
+                </div>
+              )}
+            </Show>
           </main>
         </div>
       }

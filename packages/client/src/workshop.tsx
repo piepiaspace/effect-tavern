@@ -12,7 +12,6 @@ import { PersonaFields, WorkshopRow } from "./workshop-fields.tsx"
 import { MemoryAndStorybookFields } from "./storybook-fields.tsx"
 import { host } from "./host.ts"
 import { Back, Export, Import, Stack, Trash } from "./icons.tsx"
-import { FrontendPreviewPanel } from "./frontend/preview-panel.tsx"
 import { t } from "./i18n.ts"
 import {
   added,
@@ -131,9 +130,7 @@ const desk = (read: Card, at: string, say: (s: Standing) => void, wrote: () => v
 type Desk = ReturnType<typeof desk>
 
 const WORKSHOP_TABS: readonly WorkshopTab[] = ["card", "prompts"]
-const isWorkshopTab = (v: string | null): v is WorkshopTab => v === "card" || v === "prompts" || v === "frontend"
-const tabLabel = (k: WorkshopTab) =>
-  k === "card" ? t("workshop.tabCard") : k === "prompts" ? t("prompts.tab") : t("workshop.tabFrontend")
+const tabLabel = (k: WorkshopTab) => (k === "card" ? t("workshop.tabCard") : t("prompts.tab"))
 
 const NewCard = (props: { primary?: boolean }) => (
   <button
@@ -380,10 +377,6 @@ export const ManuscriptPage = () => {
   const otherNames = createMemo(() => cardHoles(manuscript(), here()?.card ?? undefined), {
     equals: (a, b) => a.length === b.length && a.every((x, i) => x === b[i]),
   })
-  const liveCard = createMemo(() => {
-    const d = here()?.desk
-    return d ? cardOf(d.read, manuscript()) : null
-  })
   const notice = () => {
     const s = standing()
     return unsaved(s) ? s : null
@@ -392,7 +385,7 @@ export const ManuscriptPage = () => {
     <Tabs
       class="status-page workshop-page"
       value={tab()}
-      onValueChange={(next) => isWorkshopTab(next) && (blurField(), setTab(next))}
+      onValueChange={(next) => (next === "card" || next === "prompts") && (blurField(), setTab(next))}
     >
       <header class="justify-start gap-2">
         <button type="button" class="icon" aria-label={t("common.back")} onClick={() => void leave(close)}>
@@ -404,9 +397,6 @@ export const ManuscriptPage = () => {
             <For each={WORKSHOP_TABS} keyed={(k) => k}>
               {(k) => <TabsTab value={k()}>{tabLabel(k())}</TabsTab>}
             </For>
-            <Show when={here()?.desk?.read.views?.length}>
-              <TabsTab value="frontend">{t("workshop.tabFrontend")}</TabsTab>
-            </Show>
           </TabsList>
         </Show>
         <span class="workshop-end flex items-center ml-auto gap-2 min-w-0">
@@ -568,9 +558,6 @@ export const ManuscriptPage = () => {
               onChange={(prompts) => write((m) => ({ ...m, prompts }))}
             />
           </Show>
-        </TabsPanel>
-        <TabsPanel value="frontend" class="workshop-prompts">
-          <Show when={tab() === "frontend" && liveCard()}>{(c) => <FrontendPreviewPanel card={c()} />}</Show>
         </TabsPanel>
       </Show>
       <Modal title={t("workshop.summary")} full controller={summaryEditor}>

@@ -7,14 +7,7 @@ import { type JSX } from "@solidjs/web"
 import { createMemo, For, Show } from "solid-js"
 import { read } from "../bridge.ts"
 import { composition, draft, drafting, stage, stories, working } from "../store.ts"
-import {
-  buildNodeSnapshot,
-  FrontendSandbox,
-  isCheckoutTransition,
-  nativeViewOnly,
-  runReaderRpc,
-  sameViews,
-} from "./surfaces.tsx"
+import { buildNodeSnapshot, FrontendSandbox, isCheckoutTransition, runReaderRpc, sameViews } from "./surfaces.tsx"
 
 const toStageHistory = (nodes: readonly Node[]): readonly StageTurnEntry[] =>
   nodes.map((n, i) => ({
@@ -39,7 +32,7 @@ const DockSurface = (props: {
 }) => {
   const views = createMemo(
     () => {
-      if (nativeViewOnly() || !props.card?.views?.length || !props.headNode) return []
+      if (!props.card?.views?.length || !props.headNode) return []
       return eligibleSurfaceViews(props.card.views, "dock", {
         theater: props.headNode.theater,
         applicableViews: props.headNode.applicableViews,
@@ -132,7 +125,7 @@ export const ReaderFrontendShell = (props: {
   const stageViews = createMemo(
     () => {
       const head = headNode()
-      if (nativeViewOnly() || !props.card?.views?.length || !head) return []
+      if (!props.card?.views?.length || !head) return []
       return eligibleSurfaceViews(props.card.views, "stage", {
         theater: head.theater,
         applicableViews: head.applicableViews,
@@ -142,7 +135,7 @@ export const ReaderFrontendShell = (props: {
   )
   const hasSideDock = createMemo(() => {
     const head = headNode()
-    if (stageViews().length || nativeViewOnly() || !props.card?.views?.length || !head) return false
+    if (stageViews().length || !props.card?.views?.length || !head) return false
     return eligibleSurfaceViews(props.card.views, "dock", {
       theater: head.theater,
       applicableViews: head.applicableViews,

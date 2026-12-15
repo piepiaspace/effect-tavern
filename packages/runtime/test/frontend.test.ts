@@ -224,7 +224,6 @@ describe("frontend/dts & card types CLI", () => {
     const { join, resolve } = await import("node:path")
     const { parseCard } = await import("../support/author.ts")
     const { decodeCard } = await import("../src/card.ts")
-    const { startCardDevServer } = await import("../support/card-dev.ts")
 
     const samplePaths = [
       resolve(import.meta.dirname, "../../../samples/ferry/ferry.yaml"),
@@ -259,18 +258,6 @@ describe("frontend/dts & card types CLI", () => {
           stderr: "pipe",
         })
         expect(proc.exitCode, `${card.id} tsc stderr:\n${proc.stdout.toString()}\n${proc.stderr.toString()}`).toBe(0)
-      }
-
-      // Verify `startCardDevServer` renders HTML cleanly and closes cleanly.
-      const devServer = await startCardDevServer(samplePaths[0])
-      try {
-        const res = await fetch(devServer.url)
-        expect(res.status).toBe(200)
-        const html = await res.text()
-        expect(html).toContain("ferry_hud")
-        expect(html).toContain("/__events")
-      } finally {
-        devServer.close()
       }
     } finally {
       rmSync(dir, { recursive: true, force: true })

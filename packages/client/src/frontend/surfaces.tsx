@@ -31,11 +31,6 @@ import {
 } from "./host.ts"
 import { currentThemeScheme, extractHostTokensCss, observeHostTheme } from "./tokens.ts"
 
-/** Session-level escape hatch (FR-8 / DP-8): suspends all card frontend sandboxes and restores native reading UI. */
-const [nativeViewOnly, setNativeViewOnly] = createSignal(false)
-export { nativeViewOnly, setNativeViewOnly }
-export const toggleNativeViewOnly = () => setNativeViewOnly((v) => !v)
-
 const compiledStateCache = new WeakMap<object, CompiledState>()
 const compiledStateFor = (card: CardView): CompiledState | undefined => {
   if (!card.state) return undefined
@@ -316,6 +311,16 @@ export const sameViews = (a: readonly ViewSpec[], b: readonly ViewSpec[]) =>
 export const isCheckoutTransition = (prev: Node | undefined, next: Node | undefined): boolean =>
   Boolean(prev && next && next.id !== prev.id && next.parent !== prev.id)
 
+export const hasLatestViews = (card: CardView | null | undefined, headNode: Node | undefined): boolean =>
+  Boolean(
+    card?.views?.length &&
+    headNode &&
+    eligibleLatestViews(card.views, {
+      theater: headNode.theater,
+      applicableViews: headNode.applicableViews,
+    }).length,
+  )
+
 export const LatestViewSlot = (props: {
   readonly card: CardView | null | undefined
   readonly headNode: Node | undefined
@@ -337,7 +342,7 @@ export const LatestViewSlot = (props: {
   })
   const views = createMemo(
     () => {
-      if (nativeViewOnly() || !props.card?.views?.length || !props.headNode) return []
+      if (!props.card?.views?.length || !props.headNode) return []
       return eligibleLatestViews(props.card.views, {
         theater: props.headNode.theater,
         applicableViews: props.headNode.applicableViews,
@@ -421,7 +426,7 @@ export const NodeViewSlots = (props: {
   const storyKey = () => props.storyKey ?? String(lib()?.current ?? "story")
   const views = createMemo(
     () => {
-      if (nativeViewOnly() || !props.card?.views?.length) return []
+      if (!props.card?.views?.length) return []
       return eligibleNodeViews(props.card.views, {
         head: props.head,
         theater: props.node.theater,

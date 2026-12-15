@@ -1,4 +1,4 @@
-import { CardId, ProductId } from "@effect-tavern/runtime/src/ids.ts"
+import { ProductId } from "@effect-tavern/runtime/src/ids.ts"
 import type { FrontendDiagnostic } from "@effect-tavern/runtime/src/frontend/protocol.ts"
 import type { ViewSpec } from "@effect-tavern/runtime/src/frontend/schema.ts"
 import { projectFrontendSnapshot } from "@effect-tavern/runtime/src/frontend/project.ts"
@@ -7,10 +7,8 @@ import { render } from "@solidjs/web"
 import { createSignal } from "solid-js"
 import { installDiagnosticsBridge } from "@solidjs/diagnostics/browser"
 import { App } from "../src/App.tsx"
-import { FrontendPreviewPanel } from "../src/frontend/preview-panel.tsx"
-import { FrontendSandbox, setNativeViewOnly } from "../src/frontend/surfaces.tsx"
-import { t } from "../src/i18n.ts"
-import { boot, editCard, showCard } from "../src/pages.ts"
+import { FrontendSandbox } from "../src/frontend/surfaces.tsx"
+import { boot, showCard } from "../src/pages.ts"
 import { turn } from "../src/turn.ts"
 import { composition, log, registry, updateComposition, working } from "../src/store.ts"
 import { importCard } from "../src/wire.ts"
@@ -272,9 +270,8 @@ const run = async () => {
     host.remove()
   }
 
-  // 2. Full Reader App integration: stable tail slot across a real turn + native view escape hatch.
+  // 2. Full Reader App integration: prose -> latest view -> head actions order + stable tail slot across turns.
   {
-    setNativeViewOnly(false)
     await boot()
     const root = document.getElementById("root")!
     render(() => <App />, root)
@@ -307,6 +304,19 @@ const run = async () => {
       tailFrameBefore && tailFrameAfter === tailFrameBefore,
     ), "latest iframe instance is strictly preserved across streaming -> record -> next turn")
 
+    // Verify reading flow order: head prose section -> latest view slot -> head actions footer (no footer stranded in the middle).
+    const headSec = document.querySelector<HTMLElement>(`#node-${registry.get(log).head}`)
+    const latestSlot = document.querySelector<HTMLElement>(".frontend-latest-slot")
+    const headFooter = document.querySelector<HTMLElement>(".head-actions > footer.actions")
+    require(Boolean(
+      headSec &&
+      latestSlot &&
+      headFooter &&
+      !headSec.querySelector("footer.actions") &&
+      Boolean(headSec.compareDocumentPosition(latestSlot) & Node.DOCUMENT_POSITION_FOLLOWING) &&
+      Boolean(latestSlot.compareDocumentPosition(headFooter) & Node.DOCUMENT_POSITION_FOLLOWING),
+    ), "reading flow places latest view between head prose and head actions footer")
+
     // Same-card story switch: starting a second story of the SAME card must tear down & rebuild the iframe instance.
     await showCard(imported.id)
     await quiet()
@@ -318,21 +328,7 @@ const run = async () => {
       return Boolean(nextFrame && nextFrame !== tailFrameAfter)
     }, 5000), "switching to a new story of the same card rebuilds latest iframe (zero cross-story state leak)")
 
-    // Escape hatch (FR-8 / DP-8): toggle native reading view in top bar.
-    const escapeBtn = [...document.querySelectorAll<HTMLButtonElement>("button")].find(
-      (b) => b.getAttribute("aria-label") === t("side.nativeView"),
-    )
-    require(Boolean(escapeBtn), "top bar renders native reading view escape toggle")
-    escapeBtn?.click()
-    await quiet()
-    require(!document.querySelector(".frontend-latest-slot"), "native view toggle hides sandbox immediately")
-    require(escapeBtn?.getAttribute("aria-pressed") === "true", "escape toggle reflects aria-pressed=true")
-    // Toggle back off.
-    escapeBtn?.click()
-    await quiet()
-    require(Boolean(document.querySelector(".frontend-latest-slot iframe")), "toggling off restores sandbox")
-
-    // 3. Wave 2 Stage takeover + Tier 2 tavern.act loop + escape hatch.
+    // 3. Wave 2 Stage takeover + Tier 2 tavern.act loop.
     const stageCard = await importCard(STAGE_MECHANICS_CARD)
     await showCard(stageCard.id)
     await quiet()
@@ -355,68 +351,6 @@ const run = async () => {
     const stageHead = registry.get(log).head
     const stageSt = stageHead !== null ? registry.get(log).nodes.get(stageHead)?.latestContext?.state : undefined
     require(serialOk, `rapid double tavern.act serializes cleanly (state=${JSON.stringify(stageSt)} comp=${JSON.stringify(registry.get(composition).text)})`)
-
-    const stageEscape = [...document.querySelectorAll<HTMLButtonElement>("button")].find(
-      (b) => b.getAttribute("aria-label") === t("side.nativeView"),
-    )
-    require(Boolean(stageEscape), "escape hatch remains accessible outside stage sandbox")
-    stageEscape?.click()
-    await quiet()
-    require(!document.querySelector(".frontend-stage"), "escape hatch hides stage sandbox")
-    require(Boolean(document.querySelector(".scroll")), "escape hatch restores native reading flow immediately")
-    setNativeViewOnly(false)
-
-    // Real Workshop entry: open card in Workshop and click the "frontend" tab (catches WorkshopTab union drift).
-    await editCard(imported.id)
-    await quiet()
-    const frontendTab = [...document.querySelectorAll<HTMLButtonElement>('[role="tab"]')].find(
-      (b) => b.textContent?.trim() === t("workshop.tabFrontend"),
-    )
-    require(Boolean(frontendTab), "workshop renders frontend preview tab")
-    frontendTab?.click()
-    require(await until(
-      () => Boolean(document.querySelector('[data-slot="frontend-preview"] iframe')),
-      3000,
-    ), "clicking workshop frontend tab mounts FrontendPreviewPanel iframe")
-  }
-
-  // 4. Wave 3 Workshop FrontendPreviewPanel: runtime-error & unknown tavern.media() diagnostics appear <100ms without crashing host.
-  {
-    const previewHost = document.createElement("div")
-    document.body.append(previewHost)
-    const disposePreview = render(
-      () => (
-        <FrontendPreviewPanel
-          card={{
-            id: CardId.make("diag-preview"),
-            fiction: [],
-            greetings: [{ text: "hello" }],
-            lore: [],
-            guard: [],
-            views: [
-              {
-                id: ProductId.make("broken"),
-                label: "Broken View",
-                html: "<div>broken</div>",
-                script: `
-                  tavern.media("missing_cat", "nope")
-                  throw new Error("intentional-sandbox-crash")
-                `,
-              },
-            ],
-          }}
-        />
-      ),
-      previewHost,
-    )
-    require(await until(
-      () =>
-        Boolean(previewHost.querySelector('[data-kind="contract-warn"]')) &&
-        Boolean(previewHost.querySelector('[data-kind="runtime-error"]')),
-      3000,
-    ), "workshop preview captures both contract-warn and runtime-error diagnostics without crashing host")
-    disposePreview()
-    previewHost.remove()
   }
 
   const diags = defects(bridge.end().diagnostics)

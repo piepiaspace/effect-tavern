@@ -1077,6 +1077,18 @@ button.chip:active:not(:disabled) {
   flex-direction: column;
   gap: var(--gap-item);
 }
+main:has(> .frontend-latest-slot) > section:last-of-type {
+  min-height: 0;
+}
+.head-actions {
+  display: flex;
+  flex-direction: column;
+  gap: var(--gap-item);
+  > .actions .acts {
+    opacity: 1;
+    translate: 0 0;
+  }
+}
 
 .frontend-node-slot {
   display: block;

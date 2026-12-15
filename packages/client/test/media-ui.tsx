@@ -674,7 +674,8 @@ const runPhaseOne = async (isDesktop: boolean) => {
   sel.removeAllRanges()
 
   // Inline `Editor` renders pure text without `.illust`
-  sec2.querySelector<HTMLButtonElement>(`button[aria-label="${t("common.edit")}"]`)?.click()
+  const sec2Actions = document.querySelector<HTMLElement>(`.head-actions[data-node-id="${sec2.id.slice(5)}"]`) ?? sec2
+  sec2Actions.querySelector<HTMLButtonElement>(`button[aria-label="${t("common.edit")}"]`)?.click()
   check(await until(() => Boolean(sec2.querySelector(".editor[contenteditable]"))), "inline Editor opens on Turn 1")
   check(!sec2.querySelector(".illust"), "inline Editor uses pure text with zero .illust figures")
   sec2.querySelector<HTMLButtonElement>(`button[aria-label="${t("common.cancel")}"]`)?.click()
@@ -975,8 +976,10 @@ const runPhaseTwo = async (isDesktop: boolean) => {
   check(registry.get(page) === "reader", "started story on 渡口速写")
 
   const sec1 = document.getElementById("node-0")!
+  const sec1Actions = () =>
+    document.querySelector<HTMLElement>(`.head-actions[data-node-id="${sec1.id.slice(5)}"]`) ?? sec1
   const demandLabel = t("readings.asideOf", { n: 1 })
-  check(Boolean(findButton(demandLabel, sec1)), "initial Turn 1 shows 小剧场 Demand menu trigger")
+  check(Boolean(findButton(demandLabel, sec1Actions())), "initial Turn 1 shows 小剧场 Demand menu trigger")
   check(sec1.querySelectorAll(".product.theater").length === 0, "initially zero generic .product.theater blocks")
   check(sec1.querySelectorAll(".illust").length === 0, "initially zero .illust figures")
 
@@ -995,13 +998,17 @@ const runPhaseTwo = async (isDesktop: boolean) => {
   const withChoices = { ...longTurn, theater: { options: ["招呼船家", "点灯", "登岸", "等候"] } }
   apply({ kind: "change", head: NodeId.make(1), node: withChoices })
   await quiet()
-  check(!document.querySelector("#node-1 .options"), "choices wait for the record stream to finish")
+  check(
+    !document.querySelector("#node-1 .options, .head-actions[data-node-id='1'] .options"),
+    "choices wait for the record stream to finish",
+  )
   apply({ kind: "streamEnd" })
   registry.set(openStreams, 0)
   check(
     await until(
       () =>
-        document.querySelector("#node-1 .options") && scroll.scrollHeight - scroll.scrollTop - scroll.clientHeight <= 2,
+        document.querySelector("#node-1 .options, .head-actions[data-node-id='1'] .options") &&
+        scroll.scrollHeight - scroll.scrollTop - scroll.clientHeight <= 2,
     ),
     "a reader at the bottom follows the late choices",
   )
@@ -1040,7 +1047,7 @@ const runPhaseTwo = async (isDesktop: boolean) => {
   )
   await quiet()
   check(sec1.querySelector(".product.theater .plabel")?.textContent === "渡客随笔", "generic <Theater> shows 渡客随笔")
-  check(Boolean(findButton(demandLabel, sec1)), "custom_sketch (江岸速写) still remains in Demand menu")
+  check(Boolean(findButton(demandLabel, sec1Actions())), "custom_sketch (江岸速写) still remains in Demand menu")
 
   // 2. Demand custom-ID media theater `custom_sketch` ("江岸速写") with empty queue -> `defaultAnswer(doc)` synthesizes 1 row!
   const askSketch = await agent.act({ steps: [{ ref: demandLabel, action: "press", args: ["江岸速写"] }] })
@@ -1060,7 +1067,7 @@ const runPhaseTwo = async (isDesktop: boolean) => {
       ![...sec1.querySelectorAll(".product.theater .plabel")].some((el) => el.textContent === "江岸速写"),
     "custom_sketch is deduplicated out of generic <Theater> (zero product-name hardcoding)",
   )
-  check(!findButton(demandLabel, sec1), "once custom_sketch has >= 1 effective row, it leaves Demand menu")
+  check(!findButton(demandLabel, sec1Actions()), "once custom_sketch has >= 1 effective row, it leaves Demand menu")
   const sketchRerollBtn = sec1.querySelector<HTMLButtonElement>(
     `.illust .acts button[aria-label="${t("readings.again")}"]`,
   )
@@ -1073,7 +1080,7 @@ const runPhaseTwo = async (isDesktop: boolean) => {
     await until(
       () =>
         sec1.querySelectorAll(".illust").length === 0 &&
-        Boolean(findButton(demandLabel, sec1)) &&
+        Boolean(findButton(demandLabel, sec1Actions())) &&
         !registry.get(working),
     ),
     "empty table [] removes .illust and returns custom_sketch (江岸速写) to Demand menu",
@@ -1091,7 +1098,7 @@ const runPhaseTwo = async (isDesktop: boolean) => {
   await until(() => !registry.get(working))
   await quiet()
   check(
-    sec1.querySelectorAll(".illust").length === 0 && Boolean(findButton(demandLabel, sec1)),
+    sec1.querySelectorAll(".illust").length === 0 && Boolean(findButton(demandLabel, sec1Actions())),
     "out-of-range row has 0 effective illustrations and keeps 江岸速写 in Demand menu",
   )
 
@@ -1118,7 +1125,7 @@ const runPhaseTwo = async (isDesktop: boolean) => {
     "re-demanded 2 rows on paragraph 2 render & decode in order",
   )
   await quiet()
-  check(!findButton(demandLabel, sec1), "2 effective rows remove 江岸速写 from Demand menu again")
+  check(!findButton(demandLabel, sec1Actions()), "2 effective rows remove 江岸速写 from Demand menu again")
 
   // Imported stationery owns its product and consumes only the answer. The story keeps it across unmount/remount.
   const packId = "stationery"

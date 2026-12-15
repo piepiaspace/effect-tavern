@@ -5,7 +5,7 @@ sidebar:
   order: 6
 ---
 
-A view (`Card.views`, powered by the unified **Frontend Provider**) is an HTML, CSS and JavaScript/TypeScript component rendered inside an isolated `<iframe sandbox="allow-scripts">` with strict CSP (`connect-src 'none'`). Use views for inline status bars, theater panels, persistent side docks, or full-viewport interactive stages. Views are never sent to a model, and players always have a host-chrome toggle to return to the native reading view.
+A view (`Card.views`, powered by the unified **Frontend Provider**) is an HTML, CSS and JavaScript/TypeScript component rendered inside an isolated `<iframe sandbox="allow-scripts">` with strict CSP (`connect-src 'none'`). Use views for inline status bars, theater panels, persistent side docks, or full-viewport interactive stages. Views are never sent to a model.
 
 See the [view reference](https://github.com/piepiaspace/effect-tavern/blob/main/skills/card-author/references/views.md) for all the rules, or start from the [example card](https://github.com/piepiaspace/effect-tavern/blob/main/skills/card-author/examples/status-view.yaml).
 
@@ -71,11 +71,10 @@ An opt-in `@layer tavern` stylesheet (`.tv-card`, `.tv-bar`, `.tv-btn`, `.tv-chi
 ```sh
 tavern card types my-card.yaml --out tavern.d.ts
 tavern card check my-card.yaml
-tavern card dev my-card.yaml
 tavern card view my-card.yaml --views --scenario scenario.yaml
 ```
 
-`card types` generates a strict card-specific `tavern.d.ts`. `card dev` starts a local hot-reload preview server. `view --views` plays a test scenario and prints mount status and projected snapshots without calling a model.
+`card types` generates a strict card-specific `tavern.d.ts`. `view --views` plays a test scenario and prints mount status and projected snapshots without calling a model.
 
 <Aside type="caution" title="Sandbox boundary">
   Views run in an opaque-origin iframe with `connect-src 'none'`: they cannot access `window.parent`, `localStorage`, cookies, or external network requests. Images and audio must come from `catalogs`.

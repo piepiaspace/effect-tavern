@@ -62,6 +62,5 @@ Classes: `.tv-card`, `.tv-glass`, `.tv-row`, `.tv-stack`, `.tv-fold`, `.tv-meter
 ## Authoring & Verification Loop
 
 1. `bun run tavern card types <card.yaml> --out tavern.d.ts` — generate card-specific `State`, `Theaters`, and `CatalogMap` types for IDE completion and `tsc --noEmit`.
-2. `bun run tavern card dev <card.yaml>` — live-reloading local browser preview.
-3. `bun run tavern card view <card.yaml> --views [--scenario <file>]` — inspect view mount status and projected snapshots offline.
-4. `bun run tavern card test <card.yaml> <scenario.yaml>` — run headless scenarios including deterministic `act: { type, payload }` steps.
+2. `bun run tavern card view <card.yaml> --views [--scenario <file>]` — inspect view mount status and projected snapshots offline.
+3. `bun run tavern card test <card.yaml> <scenario.yaml>` — run headless scenarios including deterministic `act: { type, payload }` steps.

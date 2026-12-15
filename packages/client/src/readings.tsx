@@ -1,5 +1,4 @@
 import { claimedNodeTheaters as runtimeClaimedTheaters } from "@effect-tavern/runtime/src/frontend/project.ts"
-import { nativeViewOnly } from "./frontend/surfaces.tsx"
 import type { CardView } from "./store.ts"
 import { AsyncView } from "./async-view.tsx"
 // The Record's pieces: one renderer per reading element (src/record.ts projects them; this file only draws), the
@@ -792,13 +791,13 @@ const emptyConsumed: ReadonlySet<string> = new Set()
 
 export const sameIds = (a: ReadonlySet<string>, b: ReadonlySet<string>) =>
   a.size === b.size && [...a].every((id) => b.has(id))
-/** Theaters the default chrome leaves alone on a node; returns empty when `nativeViewOnly()` escape hatch is active. */
+/** Theaters the default chrome leaves alone on a node: those claimed by an active view on that node. */
 export const claimedNodeTheaters = (
   view: CardView | null | undefined,
   node: Node,
   head = false,
 ): ReadonlySet<string> => {
-  if (nativeViewOnly() || !view?.views?.length) return emptyConsumed
+  if (!view?.views?.length) return emptyConsumed
   return runtimeClaimedTheaters(view.views, {
     head,
     theater: node.theater,

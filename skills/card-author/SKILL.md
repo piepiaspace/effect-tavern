@@ -59,7 +59,7 @@ Start from a working file rather than from scratch, and verify offline with zero
 ## 5. References (Load On Demand)
 
 - **[references/schema.md](references/schema.md)** — Load when mapping concepts to `Card` fields: the `state` tree and its `x-*` annotations, `logic`, patches, `lore`/`sections`/`ContextPolicy`, `theaters`/`catalogs`, `Cond`, or static lint codes.
-- **[references/views.md](references/views.md)** — Load when writing or debugging `views` (`ViewSpec` / Frontend Provider): `surface` & `residency`, `window.tavern` SDK, `.tv-*` kit, `card.logic.act`, `tavern card types` / `card dev`.
+- **[references/views.md](references/views.md)** — Load when writing or debugging `views` (`ViewSpec` / Frontend Provider): `surface` & `residency`, `window.tavern` SDK, `.tv-*` kit, `card.logic.act`, `tavern card types`.
 - **[references/prose-craft.md](references/prose-craft.md)** — Load during Hat 2 (Novelist) when writing card prose, `greetings`, or standing voice/pacing instructions: authenticity, committing to a premise's internal logic, and collaborative vs. wishful prompts.
 - **[references/pitfalls.md](references/pitfalls.md)** — Load when writing `x-prompt` judgments, multi-opening state, `persona` vs. `fiction` placement, or surveying live-verified fixture cards.
 - **[references/workshop-and-testing.md](references/workshop-and-testing.md)** — Load when porting a SillyTavern V2/V3 card (`unroll` → `sort`), running Workshop CLI commands, or authoring `scenario.yaml` assertions.

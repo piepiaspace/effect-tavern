@@ -11,7 +11,6 @@ import { Hat, hatToolProblem, normalizeHatDelivery } from "../src/fragment.ts"
 import { view, viewStages } from "../src/view.ts"
 import { renderFrontendDts } from "../src/frontend/dts.ts"
 import { formatFrontendPreview, previewFrontendViews } from "../src/frontend/project.ts"
-import { startCardDevServer } from "../support/card-dev.ts"
 import { plain, starter } from "../support/rows.ts"
 import { bunPreparePure } from "../support/sandbox.ts"
 import { viewNode } from "../support/view-node.ts"
@@ -377,40 +376,5 @@ const types = Command.make(
     }),
 ).pipe(Command.withDescription("Emit card-specific tavern.d.ts type declarations for frontend view authoring"))
 
-const dev = Command.make(
-  "dev",
-  {
-    card,
-    port: Flag.Int("port").pipe(Flag.optional, Flag.withDescription("local port to listen on (default: random)")),
-    view: Flag.String("view").pipe(Flag.optional, Flag.withDescription("only preview a single view id")),
-  },
-  ({ card: name, port, view: viewId }) =>
-    Effect.gen(function* () {
-      const cardPath = yield* here(name)
-      const server = yield* Effect.tryPromise({
-        try: () =>
-          startCardDevServer(cardPath, {
-            port: Option.getOrUndefined(port),
-            viewId: Option.getOrUndefined(viewId),
-          }),
-        catch: (e) => (e instanceof Error ? e.message : String(e)),
-      })
-      yield* Console.log(`tavern card dev listening at ${server.url} (Ctrl-C to stop)`)
-      yield* Effect.callback<void>((resume) => {
-        const stop = () => {
-          server.close()
-          resume(Effect.void)
-        }
-        process.once("SIGINT", stop)
-        process.once("SIGTERM", stop)
-        return Effect.sync(() => {
-          process.off("SIGINT", stop)
-          process.off("SIGTERM", stop)
-          server.close()
-        })
-      })
-    }),
-).pipe(Command.withDescription("Serve a live-reloading local preview of a card's frontend views"))
-
-/** The offline authoring commands (`init`, `check`, `view`, `test`, `types`, `dev`). */
-export const authorCommands = [init, check, show, test, types, dev] as const
+/** The offline authoring commands (`init`, `check`, `view`, `test`, `types`). */
+export const authorCommands = [init, check, show, test, types] as const
