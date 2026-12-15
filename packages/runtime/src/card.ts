@@ -127,6 +127,12 @@ export type ShownGreeting = ReturnType<typeof shownGreeting>
 export const MemoryPolicy = Schema.Struct({ dreaming: Schema.optionalKey(Schema.Boolean) })
 export type MemoryPolicy = typeof MemoryPolicy.Type
 
+/** Effective dreaming flag: story-level override wins over card-level policy, defaulting to `true`. */
+export const effectiveDreaming = (
+  storyDreaming: boolean | null | undefined,
+  cardDreaming: boolean | undefined,
+): boolean => storyDreaming ?? cardDreaming ?? true
+
 export const Card = Schema.Struct({
   id: CardId,
   title: Schema.optionalKey(Schema.String),

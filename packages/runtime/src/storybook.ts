@@ -1,7 +1,7 @@
 // External Storybook topology contract (Ink Knot & Divert / Storylet skeleton, #343).
 // Authored externally (.storybook.yaml / .storybook.json), statically validated on import and by `tavern card check`.
 import { Schema } from "effect"
-import { Cond, holds, type State as Paths } from "./cond.ts"
+import { Cond, expandState, holds, type State as Paths } from "./cond.ts"
 import { expand, type Names } from "./names.ts"
 
 export const KnotId = Schema.String.check(Schema.isPattern(/^[a-zA-Z0-9_\-\u4e00-\u9fff]{1,64}$/u))
@@ -76,11 +76,15 @@ export const checkStorybook = (spec: StorybookSpec): StorybookDiagnostic[] => {
     if (k.kind === "end") ends.push(k.id)
     if (!k.title.trim()) err(`storybook.knots.${k.id}.title`, `knot "${k.id}" has an empty title`)
     if (!k.brief.trim()) err(`storybook.knots.${k.id}.brief`, `knot "${k.id}" has an empty brief`)
-    ;(k.diverts ?? []).forEach((d, j) => {
-      if (d.cue !== undefined && !d.cue.trim()) {
-        err(`storybook.knots.${k.id}.diverts[${j}].cue`, `divert cue on "${k.id}" is empty`)
-      }
-    })
+    if (k.kind === "end" && k.diverts?.length) {
+      err(`storybook.knots.${k.id}.diverts`, `end knot "${k.id}" cannot declare diverts`)
+    } else {
+      ;(k.diverts ?? []).forEach((d, j) => {
+        if (d.cue !== undefined && !d.cue.trim()) {
+          err(`storybook.knots.${k.id}.diverts[${j}].cue`, `divert cue on "${k.id}" is empty`)
+        }
+      })
+    }
   })
 
   if (!starts.length) err("storybook.knots", 'storybook needs at least one knot with kind "start"')
@@ -94,6 +98,7 @@ export const checkStorybook = (spec: StorybookSpec): StorybookDiagnostic[] => {
   }
 
   for (const k of byId.values()) {
+    if (k.kind === "end") continue
     ;(k.diverts ?? []).forEach((d, j) => {
       if (!byId.has(d.to)) {
         err(`storybook.knots.${k.id}.diverts[${j}].to`, `divert target "${d.to}" does not exist`)
@@ -173,21 +178,37 @@ export const storybookTexts = (spec?: StorybookSpec): [string, string][] =>
     ),
   ])
 
+/** Expands both name holes (`{{user}}`) and state holes (`{{/path}}`, `{{state.x}}`, `{{derived.x}}`, `{{meta.x}}`, `{{lore.x}}`). */
+export const expandStorybookText = (text: string, names?: Names, state?: Paths): string => {
+  const named = names ? expand(text, names) : text
+  return state ? expandState(named, state) : named
+}
+
 export interface ActiveKnotView {
   readonly id: KnotId
   readonly title: string
   readonly kind: KnotKind
 }
 
+export interface ProjectedStorybookKnot {
+  readonly id: KnotId
+  readonly title: string
+  readonly text: string
+  readonly rawText: string
+  readonly when?: Cond
+}
+
 /** Resolves active knot ids to lightweight `ActiveKnotView` entries for TurnDetail / Inspector. */
 export const activeKnotViews = (
   spec: StorybookSpec | undefined,
   ids: readonly KnotId[],
+  names?: Names,
+  state?: Paths,
 ): readonly ActiveKnotView[] | undefined => {
   if (!spec) return undefined
   return ids.flatMap((kid) => {
     const k = spec.knots.find((x) => x.id === kid)
-    return k ? [{ id: k.id, title: k.title, kind: k.kind }] : []
+    return k ? [{ id: k.id, title: expandStorybookText(k.title, names, state), kind: k.kind }] : []
   })
 }
 
@@ -198,11 +219,13 @@ export const projectedStorybook = (
   state: Paths,
   events: readonly string[],
   names: Names,
-): readonly { readonly id: KnotId; readonly title: string; readonly text: string }[] =>
+): readonly ProjectedStorybookKnot[] =>
   projectedKnots(spec, activeIds, state, events).map((k) => ({
     id: k.id,
-    title: expand(k.title, names),
-    text: expand(k.brief, names),
+    title: expandStorybookText(k.title, names, state),
+    text: expandStorybookText(k.brief, names, state),
+    rawText: k.brief,
+    ...(k.when && { when: k.when }),
   }))
 
 /** Compact read-only summary of a StorybookSpec for UI display. */
@@ -271,26 +294,55 @@ export const planDiverts = (
   for (const id of activeIds) {
     const k = byId.get(id)
     if (!k || k.kind === "end" || !k.diverts?.length) continue
+    const pureTargets: KnotId[] = []
+    for (const d of k.diverts) {
+      if (d.cue !== undefined) continue
+      if (d.when && !holds(d.when, state, events)) continue
+      if (!byId.has(d.to)) continue
+      if (!pureTargets.includes(d.to)) pureTargets.push(d.to)
+    }
+    if (pureTargets.length) pureFired.set(id, pureTargets)
+    const pureSet = new Set(pureTargets)
     k.diverts.forEach((d, idx) => {
+      if (d.cue === undefined) return
       if (d.when && !holds(d.when, state, events)) return
       const target = byId.get(d.to)
-      if (!target) return
-      if (d.cue === undefined) {
-        const list = pureFired.get(id) ?? []
-        if (!list.includes(d.to)) list.push(d.to)
-        pureFired.set(id, list)
-      } else {
-        cueProbes.push({
-          id: `${id}:${idx}`,
-          from: id,
-          to: d.to,
-          label: `${k.title || k.id} → ${target.title || target.id}`,
-          cue: d.cue,
-        })
-      }
+      if (!target || pureSet.has(d.to)) return
+      cueProbes.push({
+        id: `${id}:${idx}`,
+        from: id,
+        to: d.to,
+        label: `${k.title || k.id} → ${target.title || target.id}`,
+        cue: d.cue,
+      })
     })
   }
   return { pureFired, cueProbes }
+}
+
+const EMPTY_SET: ReadonlySet<string> = new Set()
+
+/** Repeatedly applies pure `when` diverts (`cue === undefined`) until fixpoint, guarded against cycles. */
+export const settlePureDiverts = (
+  spec: StorybookSpec,
+  activeIds: readonly KnotId[],
+  state: Paths,
+  events: readonly string[],
+): readonly KnotId[] => {
+  if (!activeIds.length) return activeIds
+  let cur = activeIds
+  const seen = new Set<string>([cur.join("\0")])
+  const limit = spec.knots.length + 1
+  for (let step = 0; step < limit; step++) {
+    const { pureFired } = planDiverts(spec, cur, state, events)
+    if (!pureFired.size) break
+    const next = applyDiverts(cur, pureFired, EMPTY_SET, [])
+    const sig = next.join("\0")
+    if (seen.has(sig)) break
+    seen.add(sig)
+    cur = next
+  }
+  return cur
 }
 
 /** Computes the next active knot ids from fired pure diverts and fired cue probes; any knot with no fired divert stays active. */

@@ -11,7 +11,14 @@ import { Rejected } from "../rejected.ts"
 import type { RunCodeModeEffect } from "../sandbox/index.ts"
 import type { Change, Events, StageAction, Turn, TurnError } from "../session.ts"
 import { setStage, type PostStageId } from "../stage-state.ts"
-import { applyDiverts, planDiverts } from "../storybook.ts"
+import {
+  activeKnotsOn,
+  applyDiverts,
+  expandStorybookText,
+  planDiverts,
+  settlePureDiverts,
+  type KnotId,
+} from "../storybook.ts"
 import { callsFor, type ModelServices } from "./calls.ts"
 import { emitting, type Emit } from "./events.ts"
 import { recordedTo, type RecordResult } from "./outcome.ts"
@@ -32,6 +39,7 @@ export const pipelineFor = (
     readonly evidence: StoryContextPort
     readonly runCodeModeEffect?: RunCodeModeEffect
     readonly dreaming?: () => boolean | null | undefined
+    readonly cardDreaming?: () => boolean | undefined
   },
 ) => {
   const calls = callsFor(A, models, story.backoff)
@@ -44,8 +52,8 @@ export const pipelineFor = (
   })
   const scene = sceneFor(A, story, derived, calls, contextEngine)
   const motifs = motifsFor(scene, story, calls, contextEngine)
-  const dreamer = dreamerFor(scene, story, calls, contextEngine, runtime.dreaming)
-  const compose = narrationFor(scene, story, calls, models.hat, contextEngine, runtime.evidence)
+  const dreamer = dreamerFor(scene, story, calls, contextEngine, runtime.dreaming, runtime.cardDreaming)
+  const compose = narrationFor(scene, story, calls, models.hat, contextEngine)
   const { polishStage, theaters, theatersAgain, theaterOutcome } = postStagesFor(scene, story, calls)
   const {
     named,
@@ -74,6 +82,64 @@ export const pipelineFor = (
 
   const EMPTY_RECORD: RecordResult = { patches: [], events: [] }
 
+  const withActiveKnots = (t: Turn, nextIds: readonly KnotId[] | undefined): Turn => {
+    if (nextIds !== undefined) return { ...t, activeKnots: nextIds }
+    if (t.activeKnots === undefined) return t
+    const { activeKnots: _drop, ...rest } = t
+    return rest
+  }
+
+  /** Post-turn backward storybook divert evaluation: pure `when` edges fire in 0ms; semantic `cue` edges use
+   *  `calls.decisionPass` over the completed `<scene>`. When the probe is absent, blocked, or unsettled (`undefined`),
+   *  the knot stays put — never speculatively advancing or injecting directions. */
+  const evaluateStorybook = (
+    emit: Emit,
+    nodeId: NodeId,
+    draft: Turn,
+  ): Effect.Effect<readonly KnotId[] | undefined, TurnError> =>
+    Effect.gen(function* () {
+      const book = scene.card.storybook
+      if (!book) return undefined
+      const parentPath = chain(draft.parent)
+      const persistedBase = activeKnotsOn(book, parentPath)
+      const parentDerived = derived.at(parentPath)
+      const pre = parentDerived.settle(draft).pre
+      const preEvents = [...(draft.opening?.events ?? []), ...parentDerived.post]
+      const beforeIds = parentDerived.activeKnots(pre, preEvents)
+      const settledPath = [...parentPath, draft]
+      const after = derived.at(settledPath)
+      const scope = after.context()
+      const { pureFired, cueProbes } = planDiverts(book, beforeIds, scope, after.events)
+      let firedCueIds = new Set<string>()
+      if (cueProbes.length) {
+        const text = proseOf(draft)
+        const names = scene.layer().names
+        const expandedProbes = cueProbes.map((p) => ({
+          ...p,
+          label: expandStorybookText(p.label, names, scope),
+          cue: expandStorybookText(p.cue, names, scope),
+        }))
+        const q = divertQuestions({ scene: text, input: draft.input, probes: expandedProbes })
+        const decided = yield* calls.decisionPass(
+          emit,
+          "record",
+          q.state,
+          q.questions,
+          (answers) => divertSelect(answers, expandedProbes),
+          { semantic: true, onUnsettled: "skip", fullText: text ? { node: nodeId, path: settledPath } : undefined },
+        )
+        if (decided?.length) firedCueIds = new Set(decided)
+      }
+      const nextIds = settlePureDiverts(
+        book,
+        applyDiverts(beforeIds, pureFired, firedCueIds, cueProbes),
+        scope,
+        after.events,
+      )
+      const changed = nextIds.length !== persistedBase.length || nextIds.some((id, i) => id !== persistedBase[i])
+      return changed ? nextIds : undefined
+    })
+
   const settle = (emit: Emit, signal: TurnSignal, nodeId: NodeId, again = false): Effect.Effect<void, TurnError> =>
     Effect.gen(function* () {
       if (yield* signal.isStopped) return
@@ -92,20 +158,37 @@ export const pipelineFor = (
               signal,
               nodeId,
               "record",
-              work.needsRecord
-                ? record(emit, signal, chain(nodeId), nodeId, work.context, work.pre, node)
-                : Effect.succeed(EMPTY_RECORD),
+              Effect.gen(function* () {
+                const rec = work.needsRecord
+                  ? yield* record(emit, signal, chain(nodeId), nodeId, work.context, work.pre, node)
+                  : EMPTY_RECORD
+                const draft = closeScene(recordedTo(turnOf(nodeId), rec))
+                const activeKnots = yield* evaluateStorybook(emit, nodeId, draft)
+                return { rec, activeKnots }
+              }),
             ).pipe(
               Effect.flatMap((g) =>
-                concluded(emit, nodeId, "record", g, (rec) =>
-                  amended(emit, nodeId, (cur) => ({ node: closeScene(recordedTo(cur, rec)), fold: true })),
+                concluded(emit, nodeId, "record", g, ({ rec, activeKnots }) =>
+                  amended(emit, nodeId, (cur) => ({
+                    node: withActiveKnots(closeScene(recordedTo(cur, rec)), activeKnots),
+                    fold: true,
+                  })),
                 ),
               ),
             )
-          : Effect.suspend(() => {
+          : Effect.gen(function* () {
               const cur = turnOf(nodeId)
               const closed = closeScene(cur)
-              return (closed === cur ? Effect.void : patch(emit, nodeId, () => closed)).pipe(Effect.as("done"))
+              const activeKnots = yield* evaluateStorybook(emit, nodeId, closed)
+              if (yield* signal.isStopped) return "stop"
+              const next = withActiveKnots(closed, activeKnots)
+              if (next !== cur) {
+                const knotsChanged = next.activeKnots !== cur.activeKnots
+                yield* knotsChanged
+                  ? amended(emit, nodeId, (t) => ({ node: withActiveKnots(closeScene(t), activeKnots), fold: true }))
+                  : patch(emit, nodeId, (t) => closeScene(t))
+              }
+              return "done"
             })
       const playing =
         !again && work.theaters.length
@@ -119,49 +202,9 @@ export const pipelineFor = (
           : Effect.void
       const [rec] = yield* Effect.all([recording, playing], { concurrency: 2 })
       if (rec !== "done" || (yield* signal.isStopped)) return
-      yield* advanceStorybook(emit, nodeId)
-      if (yield* signal.isStopped) return
       if (turnOf(nodeId).stages?.passage?.status === "skipped") return
       const p = yield* readScene(nodeId, () => passageAt(nodeId))
       if (p) yield* passage(emit, signal, nodeId, p)
-    })
-
-  /** Post-turn backward storybook divert evaluation: pure `when` edges fire in 0ms; semantic `cue` edges use
-   *  `calls.decisionPass` over the completed `<scene>`. When the probe is absent, blocked, or unsettled (`undefined`),
-   *  the knot stays put — never speculatively advancing or injecting directions. */
-  const advanceStorybook = (emit: Emit, nodeId: NodeId): Effect.Effect<void, TurnError> =>
-    Effect.gen(function* () {
-      const book = scene.card.storybook
-      if (!book) return
-      const cur = turnOf(nodeId)
-      const parentPath = chain(cur.parent)
-      const beforeIds = derived.at(parentPath).activeKnots()
-      const settledPath = chain(nodeId)
-      const after = derived.at(settledPath)
-      const scope = after.context()
-      const { pureFired, cueProbes } = planDiverts(book, beforeIds, scope, after.events)
-      let firedCueIds = new Set<string>()
-      if (cueProbes.length) {
-        const text = proseOf(cur)
-        const expandedProbes = cueProbes.map((p) => ({ ...p, label: named(p.label), cue: named(p.cue) }))
-        const q = divertQuestions({ scene: text, input: cur.input, probes: expandedProbes })
-        const decided = yield* calls.decisionPass(
-          emit,
-          "record",
-          q.state,
-          q.questions,
-          (answers) => divertSelect(answers, expandedProbes),
-          { semantic: true, onUnsettled: "skip", fullText: text ? { node: nodeId, path: settledPath } : undefined },
-        )
-        if (decided?.length) firedCueIds = new Set(decided)
-      }
-      const nextIds = applyDiverts(beforeIds, pureFired, firedCueIds, cueProbes)
-      const changed = nextIds.length !== beforeIds.length || nextIds.some((id, i) => id !== beforeIds[i])
-      if (changed) {
-        yield* patch(emit, nodeId, (t) => ({ ...t, activeKnots: nextIds }))
-      } else if (cur.activeKnots !== undefined) {
-        yield* patch(emit, nodeId, ({ activeKnots: _drop, ...rest }) => rest)
-      }
     })
 
   const greet = (g: Greeting, parent: NodeId | null = null, transition?: Transition, emit?: Emit): Change => {
@@ -187,12 +230,10 @@ export const pipelineFor = (
     const added = next[1].node!
     derived.at(parentPath).settle(added)
     const book = scene.card.storybook
-    if (book && (g.patches?.length || g.events?.length)) {
-      const beforeIds = derived.at(parentPath).activeKnots()
-      const after = derived.at([...parentPath, added])
-      const { pureFired, cueProbes } = planDiverts(book, beforeIds, after.context(), after.events)
-      const nextIds = applyDiverts(beforeIds, pureFired, new Set(), cueProbes)
-      if (nextIds.length !== beforeIds.length || nextIds.some((id, i) => id !== beforeIds[i])) {
+    if (book) {
+      const persistedBase = activeKnotsOn(book, parentPath)
+      const nextIds = derived.at([...parentPath, added]).activeKnots()
+      if (nextIds.length !== persistedBase.length || nextIds.some((id, i) => id !== persistedBase[i])) {
         const updated = Log.addWith(held.log, { ...draft, activeKnots: nextIds }, also)
         derived.at(parentPath).settle(updated[1].node!)
         return change(emit ? commit(emit, updated) : held.commit(updated))

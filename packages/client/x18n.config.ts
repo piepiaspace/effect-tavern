@@ -116,8 +116,8 @@ export default {
     {
       term: "节点",
       translations: { en: "node" },
-      forms: { en: ["node"] },
-      note: "a version on the tree: Timeline and Inspector only",
+      forms: { en: ["node", "knot"] },
+      note: "a version on the tree (Timeline / Inspector) or a storybook knot",
     },
     { term: "主线", translations: { en: "main line" } },
     { term: "检索", translations: { en: "Lookup" }, forms: { en: ["lookup", "looking up"] }, note: "the lookup stage" },

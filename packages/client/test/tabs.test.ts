@@ -35,20 +35,10 @@ import {
   working,
 } from "../src/store.ts"
 import { add, CAP, home, remove, restore, scroll, select, shed, unread } from "../src/tabs.ts"
+import { makeStoryRow } from "./fixtures.ts"
 
-const row = (id: number, cardId: string, updated = id): StoryRow => ({
-  id: StoryId.make(id),
-  card: CardId.make(cardId),
-  busy: null,
-  title: null,
-  starred: false,
-  dreaming: null,
-  pack: null,
-  persona: null,
-  updated,
-  turns: 1,
-  last: null,
-})
+const row = (id: number, cardId: string, updated = id): StoryRow =>
+  makeStoryRow({ id: StoryId.make(id), card: CardId.make(cardId), updated, turns: 1 })
 let rows = [row(1, "a"), row(2, "b"), row(3, "a")]
 const cardOf = (id: number | null | undefined) => rows.find((s) => s.id === id)?.card
 const opened: number[] = [] // the stories the Reading read afresh: one per real switch

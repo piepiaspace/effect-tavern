@@ -4,10 +4,11 @@
 // the text). Rules are the list at the bottom; there is no plugin system and no config.
 import type { Card } from "./card.ts"
 import { hasCardPersona, normalizeLore } from "./card.ts"
+import { cardConds, cardProseSlots, cardTextSlots, loreTextSlots } from "./card-slots.ts"
 import { type Cond, holds, reads, STATE_HOLE, stateNamespaces } from "./cond.ts"
 import { mediaAspectError, mediaBaseUrlError, mediaFileError, mediaFocusError } from "./media.ts"
 import { HOLE, unfilled } from "./names.ts"
-import { unlockPath, unlocks, whenPaths } from "./paths.ts"
+import { unlockPath, unlocks } from "./paths.ts"
 import { isValidPattern, type Rule as PolishRule, scan } from "./polish.ts"
 import {
   cardLogicSource,
@@ -21,10 +22,10 @@ import {
   type ResolvedNode,
 } from "./state.ts"
 import { checkCondAgainstState, checkPatchAgainstState } from "./state-check.ts"
-import { checkStorybook, storybookConds, storybookTexts } from "./storybook.ts"
+import { checkStorybook } from "./storybook.ts"
 import { catalogOfTheater, compileTheaterSchema, DEFAULT_THEATER_SCHEMA, type Theater } from "./theater.ts"
 import { checkViewBindings, closest } from "./view-check.ts"
-import { consumableSurface, type ConstValue, type TemplateNode } from "./view-shell.ts"
+import { consumableSurface, type TemplateNode } from "./view-shell.ts"
 import { inspectView, type ViewProblem } from "./view-template.ts"
 
 const dupes = (ids: readonly string[]) => [...new Set(ids.filter((x, i) => ids.indexOf(x) !== i))]
@@ -48,22 +49,7 @@ const leaves = (c: Cond): Leaf[] =>
   "all" in c ? c.all.flatMap(leaves) : "any" in c ? c.any.flatMap(leaves) : "not" in c ? leaves(c.not) : [c]
 const pathLeaves = (c: Cond) => leaves(c).filter((l): l is PathLeaf => "path" in l)
 const eventsOf = (c: Cond) => leaves(c).flatMap((l) => ("event" in l ? [l.event] : []))
-/** Every Cond over state in the card, with its place. */
-const conds = (card: Card): [string, Cond][] => [
-  ...(card.passages ?? []).map((p, i): [string, Cond] => [`passages[${i}].when`, p.when]),
-  ...whenPaths("fiction", card.fiction),
-  ...(card.over ? [["over", card.over] as [string, Cond]] : []),
-  ...card.lore.flatMap((e): [string, Cond][] => [
-    ...unlocks(e).map((c, i): [string, Cond] => [unlockPath(e, i), c]),
-    ...(e.offer ? [[`lore.${e.id}.offer`, e.offer] as [string, Cond]] : []),
-  ]),
-  ...whenPaths("theaters", card.theaters ?? []),
-  ...(card.views ?? []).flatMap((v): [string, Cond][] => (v.when ? [["views." + v.id + ".when", v.when]] : [])),
-  ...(card.catalogs ?? []).flatMap((c) =>
-    c.items.flatMap((i): [string, Cond][] => (i.when ? [[`catalogs.${c.id}.items.${i.id}.when`, i.when]] : [])),
-  ),
-  ...storybookConds(card.storybook),
-]
+const conds = cardConds
 const openings = (card: Card) => [
   ...card.greetings.map((g, i) => ({ ...g, path: `greetings[${i}]` })),
   ...(card.passages ?? []).map((g, i) => ({ ...g, path: `passages[${i}]` })),
@@ -211,35 +197,8 @@ const satisfiable = (c: Cond, compiled: CompiledState): boolean => {
 const NEVER = (c: Cond) => "any" in c && c.any.length === 0 // `{ any: [] }`: the card's way of saying "not in play"
 
 // ───────── prose: the lexicon matcher (polish.ts) over the card's own text ─────────
-/** An entry's text: its face (title, summary, judge), its layers, then its sections. */
-const loreTexts = (entries: Card["lore"]): [string, string][] =>
-  entries.flatMap((e) => [
-    ...(e.title !== undefined ? [[`lore.${e.id}.title`, e.title] as [string, string]] : []),
-    ...(e.summary !== undefined ? [[`lore.${e.id}.summary`, e.summary] as [string, string]] : []),
-    ...(e.judge !== undefined ? [[`lore.${e.id}.judge`, e.judge] as [string, string]] : []),
-    ...(e.text !== undefined && (e.text.trim() || !e.sections?.length)
-      ? [[`lore.${e.id}.text`, e.text] as [string, string]]
-      : []),
-    ...(e.layers ?? []).map((t, i): [string, string] => [`lore.${e.id}.layers[${i}]`, t]),
-    ...(e.sections ?? []).flatMap((section): [string, string][] => {
-      const path = "lore." + e.id + ".sections." + section.id
-      return section.title === undefined
-        ? [[path, section.text]]
-        : [
-            [path + ".title", section.title],
-            [path, section.text],
-          ]
-    }),
-  ])
-const texts = (card: Card): [string, string][] => [
-  ...(card.persona?.text ? [["persona.text", card.persona.text] as [string, string]] : []),
-  ...card.fiction.flatMap((f): [string, string][] => (f.text ? [[`fiction.${f.id}.text`, f.text]] : [])),
-  ...loreTexts(card.lore.filter((e) => e.enabled !== false)),
-  ...openings(card).flatMap((g): [string, string][] => [
-    ...(g.text ? [[`${g.path}.text`, g.text] as [string, string]] : []),
-    ...(g.note ? [[`${g.path}.note`, g.note] as [string, string]] : []),
-  ]),
-]
+const loreTexts = loreTextSlots
+const texts = cardProseSlots
 const prose = (
   card: Card,
   rule: string,
@@ -287,33 +246,12 @@ const INLINE: readonly { pattern: string; hint: string }[] = [
   { pattern: "end of each response", hint: TAIL },
 ]
 
-/** The card's text a hole can sit in: the prose, its theaters' asks, its guard lines, its view constants. */
-const constStrings = (path: string, v: ConstValue): [string, string][] =>
-  typeof v === "string"
-    ? [[path, v]]
-    : typeof v === "object"
-      ? Object.entries(v).flatMap(([k, x]) => constStrings(path + "." + k, x))
-      : []
 const theaterTexts = (card: Card): [string, string | undefined][] =>
   (card.theaters ?? []).flatMap((t): [string, string | undefined][] => [
     [`theaters.${t.id}.text`, t.text],
     [`theaters.${t.id}.judge`, t.judge],
   ])
-const promptStrings = (node: unknown, path: string): [string, string][] => {
-  if (!node || typeof node !== "object") return []
-  if (Array.isArray(node)) return node.flatMap((x, i) => promptStrings(x, `${path}[${i}]`))
-  return Object.entries(node).flatMap(([k, v]): [string, string][] =>
-    k === "x-prompt" && typeof v === "string" ? [[path + ".x-prompt", v]] : promptStrings(v, path + "." + k),
-  )
-}
-const named = (card: Card): [string, string][] => [
-  ...texts(card),
-  ...(card.views ?? []).flatMap((v) => constStrings("views." + v.id + ".consts", v.consts ?? {})),
-  ...theaterTexts(card).filter((x): x is [string, string] => x[1] !== undefined),
-  ...card.guard.map((g, i): [string, string] => [`guard[${i}]`, g]),
-  ...storybookTexts(card.storybook),
-  ...(card.state ? promptStrings(card.state.schema, "state.schema") : []),
-]
+const named = cardTextSlots
 // ───────── JSON Schema fragments: catalogs and media shapes ─────────
 /** The `x-catalog` names a JSON Schema carries, each with its place. */
 const catalogRefs = (node: unknown, path: string): [string, string][] => {
@@ -599,41 +537,9 @@ const rules: Rule[] = [
   // against the compiled state (state-check.ts); a lore counter names a declared entry, metadata a declared field.
   (card, compiled, options) => {
     const out: Diagnostic[] = []
-    const entries = new Set(card.lore.map((e) => e.id))
+    const loreIds = new Set(card.lore.map((e) => e.id))
     for (const [at, c] of conds(card)) {
-      const state: PathLeaf[] = []
-      for (const l of pathLeaves(c)) {
-        const v = varOf(l.path)
-        const miss = (message: string, hint: string) =>
-          out.push({ rule: "state-path", level: "error", path: at, message: `${l.path}: ${message}`, hint })
-        if (v.ns === "lore") {
-          const dot = v.key.lastIndexOf(".")
-          if (!entries.has(v.key.slice(0, dot)) || !["since", "shown", "floor"].includes(v.key.slice(dot + 1)))
-            miss(
-              "not a counter of a declared lore entry",
-              "read lore.<id>.since, .shown or .floor of an entry the card has",
-            )
-        } else if (v.ns === "meta") {
-          const node = compiled.resolvePointer(v.pointer)
-          const keys = !node
-            ? []
-            : [
-                "label",
-                ...(node.min !== undefined ? ["min"] : []),
-                ...(node.max !== undefined ? ["max"] : []),
-                ...(node.min !== undefined && node.max !== undefined ? ["ratio"] : []),
-                ...(node.annotations.bands ? ["band", "bandLabel"] : []),
-              ]
-          if (!keys.includes(v.key))
-            miss(
-              node
-                ? `${dotted(v.pointer)} has no metadata ${v.key}`
-                : `${dotted(v.pointer)} is not a field of card.state`,
-              node ? `its metadata: ${keys.join(", ")}` : "fix the spelling, or declare the field",
-            )
-        } else state.push(l)
-      }
-      if (state.length) out.push(...checkCondAgainstState({ all: state }, compiled, at, options))
+      out.push(...checkCondAgainstState(c, compiled, at, { ...options, loreIds }))
     }
     if (card.heading) {
       const node = compiled.resolvePointer(card.heading)

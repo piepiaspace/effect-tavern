@@ -73,7 +73,7 @@ export const ShelfEmpty = (props: { hasCards: boolean; onImport: () => void }) =
 export const ImportDropStage = (props: { accept: readonly string[]; label?: string }) => (
   <FileInputDropzone class="dropzone import-dropzone">
     <div class="import-dropzone-grid" aria-hidden="true" />
-    <FileInputTrigger class="card-stack-entry is-drop" aria-label={t("cards.chooseFile")}>
+    <FileInputTrigger class="card-stack-entry is-drop" aria-label={props.label ?? t("cards.chooseFile")}>
       <CardStackArt />
       <span class="card-stack-action">
         <Import aria-hidden="true" />

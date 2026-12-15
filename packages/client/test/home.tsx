@@ -29,6 +29,7 @@ import { add, select } from "../src/tabs.ts"
 import { Workshop } from "../src/workshop.tsx"
 import { WritingPage } from "../src/writing.tsx"
 import { createBrowserFixture } from "./fixture-runner.ts"
+import { makeStoryRow } from "./fixtures.ts"
 import { quiet, tracked, until } from "./settle.ts"
 import "../src/app.css"
 
@@ -54,22 +55,7 @@ globalThis.fetch = tracked(async (input: RequestInfo | URL, init?: RequestInit) 
   if (method === "POST" && path === "/stories") {
     const { card: cid } = JSON.parse(body) as { card: string }
     const id = 10 + storyRows.length
-    storyRows = [
-      {
-        id: StoryId.make(id),
-        card: CardId.make(cid),
-        title: null,
-        starred: false,
-        dreaming: null,
-        pack: null,
-        persona: null,
-        updated: Date.now(),
-        turns: 0,
-        last: null,
-        busy: null,
-      },
-      ...storyRows,
-    ]
+    storyRows = [makeStoryRow({ id: StoryId.make(id), card: CardId.make(cid), updated: Date.now() }), ...storyRows]
     return Response.json({ current: id, stories: storyRows })
   }
   if (method === "PUT" && path.startsWith("/stories/")) {

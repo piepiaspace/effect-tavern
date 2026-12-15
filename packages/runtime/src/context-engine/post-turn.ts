@@ -10,7 +10,7 @@ import type { TurnSignal } from "../pipeline/signal.ts"
 import { recordAsk } from "../request.ts"
 import type { TurnError } from "../session.ts"
 import { utf8Bytes } from "./evidence.ts"
-import { DreamOutput, DreamPick, dreamReference, noteBodies, planDream } from "./dream.ts"
+import { DreamOutput, DreamPick, dreamReference, noteBodies, validateDreamCommit } from "./dream.ts"
 import type { Notes } from "./notes.ts"
 import { DREAM, DREAM_CODE, DREAM_PICK } from "./prompts.ts"
 import { sandboxSessionFor } from "./sandbox-session.ts"
@@ -51,7 +51,6 @@ export interface RunRecordCodeModeInput<T> {
   readonly baseState: Schema.Json
   readonly stateSignature: string
   readonly input: Input
-  readonly direction?: string
   readonly prose: string
   readonly bake: (nextState: Schema.Json | undefined, events: readonly string[]) => T
   readonly resolvedModel?: Model
@@ -88,7 +87,7 @@ export const makePostTurn = (deps: ContextEngineDeps) => {
       const ask = (reference: readonly string[], task: string) =>
         calls.ask(pre, node.input, { stage: "direct", sleep: "dream", reference, task })
       const model = yield* calls.resolveModel("direct", emit, { task: "dream" })
-      if (sandbox && model.tools !== false && notes.size) {
+      if (sandbox && model.tools !== false) {
         const read = new Set<string>()
         // the loop reads its prefix back within seconds: a short-lived cache pays, an hour's write does not
         const loop = model.cache === "1h" ? { ...model, cache: "5m" as const } : model
@@ -120,8 +119,7 @@ export const makePostTurn = (deps: ContextEngineDeps) => {
                 ok: false,
                 message: "commit value must be `{ notes?: [{ key, summary, body, turnRefs }], forget?: string[] }`",
               }
-            const { refused } = planDream(path, { before: notes, now: notes, read }, decoded.value)
-            return refused.length ? { ok: false, message: refused.join("\n") } : { ok: true, value: decoded.value }
+            return validateDreamCommit(path, notes, read, decoded.value)
           },
         })
         if (run.status !== "committed") return yield* modelError(new Error(`dream ${run.error}`))
@@ -133,11 +131,15 @@ export const makePostTurn = (deps: ContextEngineDeps) => {
             emit,
             "direct",
             DreamOutput,
-            ask(dreamReference(fresh, notes, { state: stateText, bodies: shown.block }), DREAM),
+            ask(dreamReference(fresh, notes, { state: stateText, derived, bodies: shown.block }), DREAM),
             {
               task: "dream",
               cache: "off",
               resolved: model,
+              validate: (value) => {
+                const check = validateDreamCommit(path, notes, shown.shown, value)
+                if (!check.ok) throw new Error(check.message)
+              },
             },
           )
           .pipe(Effect.map((out) => ({ out, read: shown.shown })))
@@ -147,7 +149,7 @@ export const makePostTurn = (deps: ContextEngineDeps) => {
         emit,
         "direct",
         DreamPick,
-        ask(dreamReference(fresh, notes, { state: stateText }), DREAM_PICK),
+        ask(dreamReference(fresh, notes, { state: stateText, derived }), DREAM_PICK),
         {
           task: "dream",
           cache: "off",
@@ -171,7 +173,6 @@ export const makePostTurn = (deps: ContextEngineDeps) => {
         baseState,
         stateSignature,
         input,
-        direction,
         prose,
         bake,
         resolvedModel,
@@ -189,7 +190,6 @@ export const makePostTurn = (deps: ContextEngineDeps) => {
           recordAsk({
             state: inlineState,
             schema: stateSignature,
-            direction,
             prose,
             codeMode: true,
           }),

@@ -338,9 +338,9 @@ test("unfilled-name: a hole the card gives no default, wherever its text is; `us
   assert.deepEqual(said(holed, "unfilled-name"), [
     "warn persona.text: {{a}} has no default in the card's names",
     "warn fiction.f.text: {{b}} has no default in the card's names",
+    "warn greetings[0].text: {{c}} has no default in the card's names",
     "warn lore.l.layers[0]: {{d}} has no default in the card's names",
     "warn lore.l.sections.map.title: {{dock}} has no default in the card's names",
-    "warn greetings[0].text: {{c}} has no default in the card's names",
     "warn theaters.town.text: {{f}} has no default in the card's names",
     "warn guard[0]: {{g}} has no default in the card's names",
   ])

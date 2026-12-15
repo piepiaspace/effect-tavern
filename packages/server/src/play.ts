@@ -231,6 +231,7 @@ export const play = async (
       })
     }
     await pending
+    await host.drain?.(30_000)
   } finally {
     process.off("SIGINT", stop)
   }

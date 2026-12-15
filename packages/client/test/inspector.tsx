@@ -10,8 +10,8 @@ import { t } from "../src/i18n.ts"
 import type { Call } from "../src/inspect.ts"
 import { Confirm } from "../src/controls.tsx"
 import { Inspect } from "../src/inspector.tsx"
-import { card, log, packs, registry, stories, type CardView } from "../src/store.ts"
-import { timelineNode } from "./fixtures.ts"
+import { card, log, packs, registry, stories } from "../src/store.ts"
+import { makeCardView, makeStoryRow, timelineNode } from "./fixtures.ts"
 import { createBrowserFixture } from "./fixture-runner.ts"
 import { quiet, tracked, until } from "./settle.ts"
 import "../src/app.css"
@@ -156,42 +156,38 @@ registry.set(
 )
 const listing = (id: number, updated = 1, preparing?: NodeId, dreaming?: NodeId) => ({
   current: StoryId.make(id),
-  stories: [1, 2].map((key) => ({
-    id: StoryId.make(key),
-    card: CardId.make("fixture"),
-    updated: key === id ? updated : 1,
-    preparing: key === id ? preparing : undefined,
-    keeping: key === id ? dreaming : undefined,
-    title: null,
-    starred: false,
-    dreaming: null,
-    pack: null,
-    persona: null,
-    turns: 1,
-    last: null,
-    busy: null,
-  })),
+  stories: [1, 2].map((key) =>
+    makeStoryRow({
+      id: StoryId.make(key),
+      card: CardId.make("fixture"),
+      updated: key === id ? updated : 1,
+      preparing: key === id ? preparing : undefined,
+      keeping: key === id ? dreaming : undefined,
+      turns: 1,
+    }),
+  ),
 })
 registry.set(stories, listing(1))
 registry.set(packs, [{ id: "night", name: "夜航写作包" }] as never)
 // the card has since dropped every theater it asked for: the page reads them off the calls
-registry.set(card, {
-  id: CardId.make("fixture"),
-  title: "雾港教堂",
-  state: {
-    schema: {
-      type: "object",
-      properties: {
-        信任: { type: "integer", minimum: 0, maximum: 10 },
-        烛火: { type: "string" },
-        钟楼: { type: "string" },
+registry.set(
+  card,
+  makeCardView({
+    id: CardId.make("fixture"),
+    title: "雾港教堂",
+    state: {
+      schema: {
+        type: "object",
+        properties: {
+          信任: { type: "integer", minimum: 0, maximum: 10 },
+          烛火: { type: "string" },
+          钟楼: { type: "string" },
+        },
       },
+      initial: beforeState,
     },
-    initial: beforeState,
-  },
-  fiction: [],
-  layer: { theaters: [] },
-} as unknown as CardView)
+  }),
+)
 const kept = new Map([
   ["阿列/钥匙", { summary: "铜钥匙已归还", body: "他还的是铜的那把，铁的不见了。", before: "他手里有两把钥匙。" }],
   ["阿列/灯", { summary: "灯油将尽", body: "灯只够再烧一夜。" }],

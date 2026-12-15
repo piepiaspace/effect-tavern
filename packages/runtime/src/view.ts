@@ -20,11 +20,11 @@ import { conditionChildren, unlockPath, unlocks, whenPaths } from "./paths.ts"
 import { cond, labels } from "./phrase.ts"
 import { guideOf, marked, mergeTargets, scan, selectTargets } from "./polish.ts"
 import { prepareHat } from "./preview.ts"
-import { lookupAsk, recordAsk, requestDetailed, turnDirection, type Ask } from "./request.ts"
+import { lookupAsk, recordAsk, requestDetailed, type Ask } from "./request.ts"
 import type { Phase } from "./session.ts"
 import { applyPatch, cardLogicSource, compileState, fieldMeta, type CompiledState } from "./state.ts"
 import { compileCardLogic, type PureInvoker } from "./state-check.ts"
-import { projectedStorybook, startKnots } from "./storybook.ts"
+import { projectedStorybook, settlePureDiverts, startKnots, storybookConds } from "./storybook.ts"
 import { tokens } from "./tokens.ts"
 import type { OmittedItem } from "./trace.ts"
 
@@ -210,6 +210,7 @@ export const view = (card: Card, rows: Rows, o: Options = {}): View => {
     ...whens("fiction", fiction),
     ...whens("theaters", R.theaters),
     ...(card.over ? explain("over", card.over) : []),
+    ...storybookConds(card.storybook).flatMap(([path, c]) => explain(path, c, events, gated)),
   ]
   const constant = (c: Cond) => ("all" in c && !c.all.length) || ("any" in c && !c.any.length)
   const loreGates = activeLore(card).flatMap((e) => [
@@ -256,7 +257,6 @@ export const view = (card: Card, rows: Rows, o: Options = {}): View => {
           ? recordAsk({
               state: recordStateInline,
               schema: compiled.isEmpty ? undefined : expand(compiled.tsSignature, R.names),
-              direction: turnDirection(undefined, o.note && expand(o.note, R.names)),
               prose: proseText,
               codeMode: recordCode,
             })
@@ -267,10 +267,15 @@ export const view = (card: Card, rows: Rows, o: Options = {}): View => {
               summarized: false,
               told: sent,
               ...(card.storybook && {
-                storybook: projectedStorybook(card.storybook, startKnots(card.storybook), context, events, R.names),
+                storybook: projectedStorybook(
+                  card.storybook,
+                  settlePureDiverts(card.storybook, startKnots(card.storybook), context, events),
+                  context,
+                  events,
+                  R.names,
+                ),
               }),
               state: visibleStateText,
-              direction: turnDirection(undefined, o.note && expand(o.note, R.names)),
             }
   const worn = o.hat && prepareHat(o.hat, R.names)
   const detailed = requestDetailed(
@@ -278,7 +283,7 @@ export const view = (card: Card, rows: Rows, o: Options = {}): View => {
       frame: at.frame,
       hasPlayerCharacter: card.hasPlayerCharacter,
       tail: at.tail,
-      input: { text: inputText, ...(o.note !== undefined ? { note: o.note } : {}) },
+      input: { text: inputText, ...(o.note !== undefined ? { note: expand(o.note, R.names) } : {}) },
     },
     ask,
     worn ? { hat: worn.hat, hatSources: worn.sources } : {},

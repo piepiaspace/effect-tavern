@@ -116,6 +116,16 @@ test("In process: run(argv, world) with the world's stdout and stderr as strings
     assert.ok(existsSync(join(elsewhere, "tavern.db")))
     const { id } = JSON.parse(await done("story", "new", "one", "--json"))
     assert.equal(JSON.parse(await done("story", "list", "--json"))[0].id, id)
+    assert.deepEqual(JSON.parse(await done("story", "dreaming", String(id), "off", "--json")), { id, dreaming: false })
+    assert.equal(JSON.parse(await done("story", "list", "--json"))[0].dreaming, false)
+    assert.equal(await done("story", "dreaming", String(id), "on"), `Story ${id}: dreaming on\n`)
+    assert.equal(JSON.parse(await done("story", "list", "--json"))[0].dreaming, true)
+    assert.deepEqual(JSON.parse(await done("story", "dreaming", String(id), "default", "--json")), {
+      id,
+      dreaming: null,
+    })
+    assert.equal(JSON.parse(await done("story", "list", "--json"))[0].dreaming, null)
+    assert.ok((await done("story", "--help")).includes("dreaming"))
     assert.deepEqual(JSON.parse(await done("story", "remove", String(id), "--json")), { id, removed: true })
     // `story delete` stays for one release, out of help
     const again = JSON.parse(await done("story", "new", "one", "--json")).id

@@ -100,12 +100,19 @@ export const dreamReference = (
   notes: Notes,
   {
     state,
+    derived,
     bodies,
     codeMode = false,
-  }: { readonly state?: string | undefined; readonly bodies?: string | undefined; readonly codeMode?: boolean } = {},
+  }: {
+    readonly state?: string | undefined
+    readonly derived?: Readonly<Record<string, unknown>> | undefined
+    readonly bodies?: string | undefined
+    readonly codeMode?: boolean
+  } = {},
 ): readonly string[] => [
   ...(state ? [tag("state", state)] : []),
-  ...(notes.size ? [tag("notes", noteDirectory(notes).join("\n"))] : []),
+  ...(!codeMode && derived && Object.keys(derived).length ? [tag("derived", JSON.stringify(derived))] : []),
+  ...(notes.size ? [tag("notes", noteDirectory(notes, { grouped: codeMode }).join("\n"))] : []),
   ...(bodies ? [bodies] : []),
   tag("turns", fresh.map(whole).join("\n\n")),
   ...(codeMode ? [tag("host_api", DREAM_HOST_TS_DECLARATION)] : []),
@@ -148,4 +155,15 @@ export const planDream = (
   ])
   const ops = withoutTouched(joined.ops, before, now)
   return { ops, bodies: pruneNoteBodies(ops, joined.bodies), refused }
+}
+
+/** Shared commit validator for both sandbox and 0-tool `calls.obj` dream runs: refuses partial invalid writes. */
+export const validateDreamCommit = (
+  path: readonly Turn[],
+  notes: Notes,
+  read: ReadonlySet<string>,
+  value: DreamOutput,
+): { readonly ok: true; readonly value: DreamOutput } | { readonly ok: false; readonly message: string } => {
+  const { refused } = planDream(path, { before: notes, now: notes, read }, value)
+  return refused.length ? { ok: false, message: refused.join("\n") } : { ok: true, value }
 }

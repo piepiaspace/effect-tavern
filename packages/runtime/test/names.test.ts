@@ -357,7 +357,7 @@ test("What a client reads: the holes nothing fills, derived from the text", () =
   const on = { id: "local", name: "local", card: chat.id }
   // in order of appearance, `user` a hole like any other, the disabled fragment and the pack's own name out
   const mounted = { pack: kit, local: on }
-  assert.deepEqual(view(shelf, mounted), ["b", "c", "d", "e", "a", "user", "g", "f", "i", "j", "k"])
+  assert.deepEqual(view(shelf, mounted), ["b", "c", "d", "e", "a", "user", "f", "g", "i", "j", "k"])
   // a player's name fills it; a slot the player's fragment overrides does not go out, so its hole is not one
   const mine = { ...on, entries: [{ activation: "always" as const, id: "style", text: "plain" }], names: { b: "B" } }
   assert.deepEqual(view(shelf, { local: mine }), ["c", "d", "e", "a", "user", "f"])

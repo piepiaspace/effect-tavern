@@ -113,15 +113,13 @@ test("a dream starts after enough fresh prose, or when asked; asking twice at on
   )
 })
 
-test("a dream lands on its own node under what the player wrote meanwhile, citing only that branch", async () => {
+test("a dream lands on its own node under what the player wrote meanwhile, and refuses invalid partial commits", async () => {
   const held = Promise.withResolvers<void>()
   const t = stage(() => ({
     notes: [
       { key: "人物/林晚", summary: "theirs", body: "dreamt", turnRefs: [1] },
       { key: "地点/雾港", summary: "a port", body: "It floods.", turnRefs: [0, 1] },
-      { key: "人物/阿七", summary: "from elsewhere", body: "x", turnRefs: [99] },
     ],
-    forget: ["没有"],
   }))
   const root = t.s.greet({ text: "Fog." }).node!.id
   const base = await t.act("Wait.", root)
@@ -150,6 +148,18 @@ test("a dream lands on its own node under what the player wrote meanwhile, citin
       .sort(),
     ["人物/林晚", "地点/雾港"],
   )
+  // Partially-invalid commit (off-branch turnRef or missing forget key) fails validation cleanly instead of marking dreamt
+  const bad = stage(() => ({
+    notes: [
+      { key: "地点/雾港", summary: "a port", body: "It floods.", turnRefs: [0, 1] },
+      { key: "人物/阿七", summary: "from elsewhere", body: "x", turnRefs: [99] },
+    ],
+    forget: ["没有"],
+  }))
+  const badRoot = bad.s.greet({ text: "Fog." }).node!.id
+  const badBase = await bad.act("Wait.", badRoot)
+  await assert.rejects(bad.run(bad.s.prepareDream(badBase, true)), /not on this branch|no such note/)
+  assert.equal(bad.s.log.nodes.get(badBase)!.dreamt, undefined)
 })
 
 const turn: Turn = {
@@ -872,13 +882,13 @@ test("a sandbox dream that commits {} is kept with no note changes", async () =>
   for (const c of calls) assert.deepEqual([c.phase, c.task], ["direct", "dream"])
 })
 
-test("with no notes to read, a dream answers directly even with a sandbox", async () => {
-  const t = dreamer(() => keep("人物/林晚", "She counts exits.", [0]))
+test("with a sandbox and tools, even the first dream (no existing notes) runs in the sandbox", async () => {
+  const t = dreamer(() => runCode(commit(keep("人物/林晚", "She counts exits.", [0]))))
   const next = t.s.greet({ text: "林晚 counts the exits." }, t.root).node!.id
   const calls = await drain(t.s.prepareDream(next, true))
   assert.equal(t.dreams.length, 1)
-  assert.ok(isDream(t.dreams[0]))
-  assert.ok(!t.dreams[0].tools?.some((tool) => tool.type === "function" && tool.name === "run_code"))
+  assert.ok(isDreamCode(t.dreams[0]))
+  assert.ok(t.dreams[0].tools?.some((tool) => tool.type === "function" && tool.name === "run_code"))
   assert.deepEqual(
     calls.map((c) => [c.phase, c.task]),
     [["direct", "dream"]],
@@ -910,9 +920,9 @@ test("without tools, notes that fit are all shown in one answer", async () => {
   }
 })
 
-test("without tools, notes past the budget are picked first, and only a picked one may be rewritten", async () => {
+test("without tools, notes past the budget are picked first; rewriting an unpicked note is refused cleanly", async () => {
   let next = NodeId.make(0)
-  const t = dreamer(
+  const bad = dreamer(
     (_call, n) =>
       n === 0
         ? { inspect: ["地点/雾港", "无"] }
@@ -926,9 +936,31 @@ test("without tools, notes past the budget are picked first, and only a picked o
     ["地点/雾港", "y"],
     ["物件/铁钥匙", "z"],
   ] as const)
+    bad.s.setNote(bad.root, { key, summary: `about ${key}`, body: ch.repeat(12_000) })
+  next = bad.s.greet({ text: "The tide rises." }, bad.root).node!.id
+  await assert.rejects(drain(bad.s.prepareDream(next, true)), /rewritten without reading it whole first/)
+  assert.equal(bad.s.log.nodes.get(next)!.dreamt, undefined, "partial refusal must not mark dreamt")
+  assert.equal(bad.s.note(next, "人物/林晚").body, "x".repeat(12_000))
+
+  // Rewriting only the picked note commits cleanly
+  let next2 = NodeId.make(0)
+  const t = dreamer(
+    (_call, n) =>
+      n === 0
+        ? { inspect: ["地点/雾港", "无"] }
+        : {
+            notes: [note("地点/雾港", "It floods twice a year.", [next2])],
+          },
+    { model: { tools: false } },
+  )
+  for (const [key, ch] of [
+    ["人物/林晚", "x"],
+    ["地点/雾港", "y"],
+    ["物件/铁钥匙", "z"],
+  ] as const)
     t.s.setNote(t.root, { key, summary: `about ${key}`, body: ch.repeat(12_000) })
-  next = t.s.greet({ text: "The tide rises." }, t.root).node!.id
-  const calls = await drain(t.s.prepareDream(next, true))
+  next2 = t.s.greet({ text: "The tide rises." }, t.root).node!.id
+  const calls = await drain(t.s.prepareDream(next2, true))
   assert.equal(t.dreams.length, 2)
   const [pick, answer] = t.dreams.map(asText)
   assert.ok(pick.endsWith(DREAM_PICK))
@@ -944,9 +976,8 @@ test("without tools, notes past the budget are picked first, and only a picked o
       ["direct", "dream"],
     ],
   )
-  assert.equal(t.s.note(next, "地点/雾港").body, "It floods twice a year.")
-  assert.equal(t.s.note(next, "人物/林晚").body, "x".repeat(12_000), "an unpicked note is not rewritten")
-  assert.equal(t.s.log.nodes.get(next)!.dreamt, true)
+  assert.equal(t.s.note(next2, "地点/雾港").body, "It floods twice a year.")
+  assert.equal(t.s.log.nodes.get(next2)!.dreamt, true)
 })
 
 test("step 4 end-to-end: free-RP card dreams, slides out of window, recalls note body into Zone 4, narrator echoes it", async () => {

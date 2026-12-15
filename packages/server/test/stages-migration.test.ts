@@ -233,8 +233,8 @@ test("v28 libraries lose the director whole: the card's spec, a node's notebook 
       assert.equal(after.query("select count(*) from blob where hash = ?").values(pinned.hash)[0][0], 0)
       const node = (id: number) =>
         JSON.parse((after.query("select json from node where id = ?").get(id) as { json: string }).json)
-      // the frozen direction a past narration read stays: it is what was sent
-      assert.deepEqual(node(0), { id: 0, parent: null, direction: "Player note: 独自出发" })
+      // director, notebook, direction, and direct stage are all stripped
+      assert.deepEqual(node(0), { id: 0, parent: null })
       assert.deepEqual(node(1), { id: 1, parent: 0, motifs: ["灯影"], stages: { record: { status: "committed" } } })
     } finally {
       after.close()

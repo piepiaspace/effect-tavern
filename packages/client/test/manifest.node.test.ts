@@ -12,6 +12,7 @@ import { full } from "../../runtime/test/cards/index.ts"
 import { admitsOpening, chips, firstLine, openingTag, openingTags } from "../src/manifest.ts"
 import { activeStoryMatchesCard, galleryReadsEvent, resolveGallery } from "../src/media.ts"
 import type { CardView, StoryRow } from "../src/store.ts"
+import { makeStoryRow } from "./fixtures.ts"
 
 const view = (over: Partial<CardView>): CardView => ({
   id: CardId.make("t"),
@@ -175,16 +176,5 @@ test("Card gallery derivations on `samples/ferry/ferry.yaml` + story-match guard
   assert.equal(activeStoryMatchesCard("ferry", { current: null, stories: runningFerryLib.stories }), false)
 })
 
-const storyRow = (id: number, cardId: string): StoryRow => ({
-  id: StoryId.make(id),
-  card: CardId.make(cardId),
-  busy: null,
-  title: null,
-  starred: false,
-  dreaming: null,
-  pack: null,
-  persona: null,
-  updated: 1,
-  turns: 2,
-  last: null,
-})
+const storyRow = (id: number, cardId: string): StoryRow =>
+  makeStoryRow({ id: StoryId.make(id), card: CardId.make(cardId), turns: 2 })

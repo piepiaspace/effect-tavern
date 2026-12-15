@@ -2,7 +2,7 @@ import { withLoreOffers } from "../../lore-delivery.ts"
 import { NodeId } from "../../ids.ts"
 import { Rejected } from "../../rejected.ts"
 import { turnDeliveries, freeze, latest, type DeliverySnapshot } from "../../context.ts"
-import type { ContextEngine, StoryContextPort } from "../../context-engine/index.ts"
+import type { ContextEngine } from "../../context-engine/index.ts"
 import { ModelError, modelError, streamed, type Message, type Model, type Usage } from "@effect-tavern/provider"
 import { Effect, Stream, type Schema } from "effect"
 import { replayPatch } from "../../state-replay.ts"
@@ -125,7 +125,6 @@ export const narrationFor = (
   calls: ReturnType<typeof callsFor>,
   hat: ModelServices["hat"],
   contextEngine: ContextEngine,
-  evidence: Pick<StoryContextPort, "readNoteBodies">,
 ) => {
   const { card, compiledState, derived, layer, layerTrace, packNames, L, change, project } = scene
   const { held, chain, turnOf, commit, backoff } = story
@@ -212,19 +211,14 @@ export const narrationFor = (
         activeWindowIds,
         deliveries,
         looked,
-        baseDirection: base?.direction,
         baseRecalledNotes: base?.recalledNotes,
         runGate: (before) => here.gate({ state: openState, events: openEvents, before }),
         applyOffers: (cur, offered) => withLoreOffers(cur, resident, L().entries, offered),
       })
       if (!prepared) return undefined
       deliveries = prepared.deliveries
-      const { recalledNotes, disclosures, direction, stages } = prepared
-      // Snapshot recalled note bodies from CAS immediately before streaming narrate so a concurrent background dream
-      // rewriting/GC-ing blobs during streaming cannot trigger a note_ref FK failure when this turn lands.
-      const recalledBodies = recalledNotes.length
-        ? evidence.readNoteBodies(recalledNotes.map((n) => n.bodyHash))
-        : undefined
+      const { recalledNotes, recalledBodies, disclosures, stages } = prepared
+      const commitBodies = recalledBodies.size ? recalledBodies : undefined
       const visibleStateText = compiledState.newsStateText(openState)
       const end: Turn["end"] = reused && base!.end === "over" && !base!.beforeOver ? "over" : "end"
       const gateEvents = [...openEvents, ...here.post]
@@ -337,14 +331,17 @@ export const narrationFor = (
             !boundary && echoEnabled(layer().polish?.echo) && path.at(-1)?.motifs?.length
               ? path.at(-1)!.motifs
               : undefined
-          const recalledNoteBodies =
-            recalledNotes.length && recalledBodies
-              ? recalledNotes.flatMap((n) => {
-                  const text = recalledBodies.get(n.bodyHash)
-                  return text ? [{ key: n.key, text }] : []
-                })
-              : []
-          const activeStorybook = projectedStorybook(card.storybook, here.activeKnots(), pre, gateEvents, layer().names)
+          const recalledNoteBodies = recalledNotes.flatMap((n) => {
+            const text = recalledBodies.get(n.bodyHash)
+            return text ? [{ key: n.key, text }] : []
+          })
+          const activeStorybook = projectedStorybook(
+            card.storybook,
+            here.activeKnots(openState, gateEvents),
+            pre,
+            gateEvents,
+            layer().names,
+          )
           const prep = prepareNarrate({
             card,
             resolvedTrace: layerTrace(),
@@ -362,7 +359,6 @@ export const narrationFor = (
             ...(recalledNoteBodies.length && { recalledNotes: recalledNoteBodies }),
             ...(activeStorybook.length && { storybook: activeStorybook }),
             stateText: visibleStateText,
-            direction,
             ...(activeMotifs && { motifs: activeMotifs }),
             input,
             events: gateEvents,
@@ -419,7 +415,6 @@ export const narrationFor = (
         read: disclosures,
         deliveries,
         ...(recalledNotes.length && { recalledNotes }),
-        ...(direction && { direction }),
         reply,
         ...(sibling && { sibling }),
         ...(base?.passage && { passage: true as const }),
@@ -443,7 +438,7 @@ export const narrationFor = (
             const written = amendedParent
               ? Log.addWith(held.log, nodeOf(reply, ended, outcomes, sibling), [amendedParent])
               : Log.add(held.log, nodeOf(reply, ended, outcomes, sibling))
-            const added = commit(emit, written, recalledBodies)
+            const added = commit(emit, written, commitBodies)
             const result: Landed = { id: added.node!.id, frame }
             onLanded?.(result)
             return (

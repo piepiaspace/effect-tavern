@@ -11,7 +11,7 @@ import {
   StoredPersonaId,
 } from "@effect-tavern/runtime/src/ids.ts"
 import type { Layer } from "@effect-tavern/runtime/src/layer.ts"
-import type { CardRow, CardView, DepotRow, DepotView, Listing } from "@effect-tavern/runtime/src/library.ts"
+import type { CardRow, CardView, DepotRow, DepotView, Listing, StoryRow } from "@effect-tavern/runtime/src/library.ts"
 import type {
   ActiveContextView,
   Attach,
@@ -60,6 +60,8 @@ export interface CliHost {
   create(card: string): Promise<StoryId>
   /** Wear a library persona with this name on a single story. */
   wearName(story: StoryId, user: string): Promise<void>
+  /** Set a story's dreaming switch (`null` follows its card). */
+  setDreaming(id: StoryId, dreaming: boolean | null): Promise<StoryRow>
   drop(id: StoryId): Promise<void>
   export(id: StoryId, format: "md" | "json"): Promise<string>
   timeline(id: StoryId): Promise<{ head: NodeId | null; nodes: readonly TimelineNode[] }>
@@ -74,7 +76,7 @@ export interface CliHost {
   submit(id: StoryId, action: Action, emit: Emit): Promise<void>
   attach(id: StoryId, emit: Emit): Promise<void>
   stop(id: StoryId): Promise<unknown>
-  /** Awaits in-process background motifs/dream tasks before exiting a single-shot CLI run. */
+  /** Awaits in-process background motifs/dream tasks before exiting a CLI play run. */
   drain?(timeoutMs?: number): Promise<void>
   close(): void | Promise<void>
 }
@@ -219,6 +221,8 @@ export const host = (wire: Wire): CliHost => {
       if (!existing) await runApi(api.personas.put({ params: { id }, payload: { name, text: "" } }))
       await runApi(api.stories.patch({ params: { id: String(story) }, payload: { persona: StoredPersonaId.make(id) } }))
     },
+    setDreaming: async (id, dreaming) =>
+      (await runApi(api.stories.patch({ params: { id: String(id) }, payload: { dreaming } }))).story,
     drop: async (id) => {
       await runApi(api.stories.remove({ params: { id: String(id) }, headers: {} }))
     },

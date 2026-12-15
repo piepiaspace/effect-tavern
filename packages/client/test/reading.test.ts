@@ -2,14 +2,14 @@ import { test } from "vite-plus/test"
 import { CardId, StoryId } from "@effect-tavern/runtime/src/ids.ts"
 import { composition, draft, revise, revising, settle, updateComposition } from "../src/store.ts"
 import { emptyDraft } from "../src/composition.ts"
-import { timelineNode, token } from "./fixtures.ts"
+import { makeCardView, timelineNode, token } from "./fixtures.ts"
 // The Reading (src/reading.ts) on a faked wire: a story left keeps its boxes and invoke in a record and gets them back,
 // while its log is read again every time (open, nodes, attach); the same story again asks nothing; a ninth record
 // drops the oldest; a deactivate with nothing in the slots is harmless; no story names none: slots and log empty, `current` null.
 import * as L from "@effect-tavern/runtime/src/log.ts"
 import assert from "node:assert/strict"
 import { createReading } from "../src/reading.ts"
-import { card, type CardView, log, registry, stories } from "../src/store.ts"
+import { card, log, registry, stories } from "../src/store.ts"
 
 const opened: number[] = []
 let nodes = 0
@@ -23,7 +23,7 @@ const reading = createReading({
     seen.push(registry.get(composition).text) // what the composer holds while the story is read
     registry.set(log, L.of({ nodes: [], head: null }))
   },
-  fetchCard: async () => registry.set(card, { id: CardId.make("c"), greetings: [] } as unknown as CardView),
+  fetchCard: async () => registry.set(card, makeCardView({ id: CardId.make("c") })),
   attach: () => {
     attached++
   },

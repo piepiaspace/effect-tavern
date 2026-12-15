@@ -74,7 +74,7 @@ import { Settlement, StageMenu, Sheet } from "../src/readings.tsx"
 import { ViewBlock } from "../src/view-shell.tsx"
 import { compileView } from "@effect-tavern/runtime/src/view-template.ts"
 import type { CompiledView } from "@effect-tavern/runtime/src/view-shell.ts"
-import { card, page, registry, type CardView, type StoryRow } from "../src/store.ts"
+import { card, page, registry, type StoryRow } from "../src/store.ts"
 import { t } from "../src/i18n.ts"
 import { paletteLabel } from "../src/pack.ts"
 import { PolishTab } from "../src/polish-tab.tsx"
@@ -82,7 +82,7 @@ import { ProductsTab } from "../src/products-tab.tsx"
 import { InputsTab } from "../src/inputs-tab.tsx"
 import { PromptsTab } from "../src/prompts-tab.tsx"
 import * as Log from "@effect-tavern/runtime/src/log.ts"
-import { timelineNode } from "./fixtures.ts"
+import { makeCardView, makeStoryRow, timelineNode } from "./fixtures.ts"
 import { createBrowserFixture } from "./fixture-runner.ts"
 import { quiet, touch, tracked, until } from "./settle.ts"
 import { Check, Plus } from "../src/icons.tsx"
@@ -193,40 +193,29 @@ globalThis.fetch = tracked(async (input: RequestInfo | URL, init?: RequestInit) 
     })
   return new Response("", { headers: { "content-type": "text/event-stream" } })
 })
-registry.set(card, {
-  id: CardId.make("fixture"),
-  input: "act",
-  persona: null,
-  follows: null,
-  personaChoice: "follow",
-  greetings: [],
-  pack: PackId.make("p"),
-  layer: {
-    products: [{ id: ProductId.make("diary"), label: "日记", role: "theater", shape: { kind: "text" }, on: true }],
-    snippets: [
-      { id: "continue", name: "继续", text: "继续" },
-      { id: "aside", name: "场外", text: "写细一点。", note: true },
-    ],
-    format: [],
-    names: {},
-  },
-} as unknown as CardView)
+registry.set(
+  card,
+  makeCardView({
+    id: CardId.make("fixture"),
+    pack: PackId.make("p"),
+    layer: {
+      snippets: [
+        { id: "continue", name: "继续", text: "继续", from: "card" },
+        { id: "aside", name: "场外", text: "写细一点。", note: true, from: "card" },
+      ],
+    },
+  }),
+)
 registry.set(stories, {
   current: StoryId.make(1),
   stories: [
-    {
+    makeStoryRow({
       id: StoryId.make(1),
       card: CardId.make("fixture"),
-      title: null,
-      starred: false,
-      dreaming: null,
       pack: PackId.make("p"),
-      persona: null,
       updated: 0,
       turns: 2,
-      last: null,
-      busy: null,
-    },
+    }),
   ],
 })
 
@@ -271,10 +260,10 @@ const nameless = fillView(
   "nameless",
   '<button class="fill-text" data-fill="value" data-text="state.empty"></button><button class="fill-hidden" data-fill="value"><span aria-hidden="true">→</span></button><button class="fill-unless" data-fill="value"><span data-unless="value">无</span></button>',
 )
-const fillCard = {
+const fillCard = makeCardView({
   id: CardId.make("fills"),
-  layer: { theaters: [{ id: ProductId.make("diary"), text: "" }], names: {} },
-} as unknown as CardView
+  layer: { theaters: [{ id: ProductId.make("diary"), text: "", from: "card" }] },
+})
 const fillNode = {
   ...timelineNode(9, null, "正文"),
   theater: { diary: "雨停了" },

@@ -31,6 +31,7 @@ import type { DeliverySnapshot, Unit } from "./context.ts"
 import type { Input } from "./journal.ts"
 import type { CardPersona } from "./card.ts"
 import { expand } from "./names.ts"
+import type { ProjectedStorybookKnot } from "./storybook.ts"
 import {
   CODE_MODE_PROMPTS,
   HOST_TS_DECLARATION,
@@ -111,9 +112,8 @@ export type Ask =
       history: readonly Msg[]
       summarized: boolean // history[0] is the fold
       told: readonly { title: string; text: string; sourceRef?: SourceRef }[]
-      storybook?: readonly { readonly id: string; readonly title: string; readonly text: string }[]
+      storybook?: readonly ProjectedStorybookKnot[]
       state?: string // visible world state snapshot when non-empty
-      direction?: string
       motifs?: readonly string[] // parent node's active motifs projected into Zone 4 (#332)
     }
   | { stage: "polish"; guide: readonly string[]; prose: string; motifs?: readonly string[] }
@@ -121,7 +121,6 @@ export type Ask =
       stage: "record"
       state?: string // current state JSON snapshot (omitted when > 16 KiB in codeMode)
       schema?: string // compact TS State signature with @x-prompt annotations
-      direction?: string
       asks?: readonly string[] // companion theater prompts
       prose: string
       codeMode?: boolean
@@ -228,9 +227,8 @@ const reference = (...blocks: readonly string[]) => (blocks.length ? [sys(blocks
 // ───────── The input and scene material ─────────
 /** The note supplies this turn’s user message when no line was submitted; an invocation-only turn uses "Continue.". */
 const inputText = (i: Input) => (i.text.trim() ? i.text : i.note?.trim() ? i.note : i.invoke?.length ? "Continue." : "")
-/** Freeze both sources together so replay uses the actual directions sent. */
-export const turnDirection = (base?: string, note?: string): string | undefined =>
-  [base?.trim(), note?.trim() && `Player note: ${note}`].filter(Boolean).join("\n") || undefined
+/** Derive `<stage_directions>` text directly from the turn's `input.note`. */
+export const noteDirection = (note?: string): string | undefined => (note?.trim() ? `Player note: ${note}` : undefined)
 /** An off-stage pass's single user message: the material enclosed in an XML tag, then the stage's task after it. */
 const tagged = (name: "input" | "draft" | "scene", body: string, ...tasks: readonly string[]): Message =>
   usr([tag(name, body), ...tasks.filter(Boolean)].join("\n\n"))
@@ -894,8 +892,9 @@ export const requestDetailed = (c: Common, a: Ask, w: Wire = {}): DetailedReques
         a.state && a.state.trim() !== "{}"
           ? [{ text: a.state, kind: "turn", source: { kind: "story", label: "state", path: "state" } }]
           : []
-      const directions: Piece[] = a.direction
-        ? [{ text: a.direction, kind: "turn", source: { kind: "story", label: "direction", path: "direction" } }]
+      const direction = noteDirection(c.input.note)
+      const directions: Piece[] = direction
+        ? [{ text: direction, kind: "turn", source: { kind: "story", label: "direction", path: "direction" } }]
         : []
       const cleanMotifs = (a.motifs ?? []).map((m) => m.trim()).filter(Boolean)
       const avoid: Piece[] = cleanMotifs.length
@@ -933,6 +932,8 @@ export const requestDetailed = (c: Common, a: Ask, w: Wire = {}): DetailedReques
             ...(c.cardId && { cardId: c.cardId }),
             label: k.title,
             path: `storybook.knots.${k.id}`,
+            rawText: k.rawText,
+            ...(k.when && { when: k.when }),
           },
         }))
       if (recalled.length || state.length || storybook.length || directions.length || avoid.length) {
@@ -1025,14 +1026,15 @@ export const requestDetailed = (c: Common, a: Ask, w: Wire = {}): DetailedReques
         omitted,
       }
     }
-    case "record":
+    case "record": {
+      const direction = noteDirection(c.input.note)
       return {
         messages: [
           ...offstage(true),
           ...reference(
             ...lines("state", a.state && a.state.trim() !== "{}" ? [a.state] : []),
             ...lines("state_schema", a.schema ? [a.schema] : []),
-            ...lines("stage_directions", a.direction ? [a.direction] : []),
+            ...lines("stage_directions", direction ? [direction] : []),
             ...(a.codeMode ? [tag("host_api", HOST_TS_DECLARATION)] : []),
           ),
           tagged(
@@ -1044,6 +1046,7 @@ export const requestDetailed = (c: Common, a: Ask, w: Wire = {}): DetailedReques
         traces: [],
         omitted,
       }
+    }
   }
 }
 

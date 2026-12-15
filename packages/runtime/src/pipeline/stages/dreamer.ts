@@ -8,6 +8,7 @@
 // Neither is ended by a turn's Stop: only by its fiber's interruption (server turn.ts), which forgets that it was tried.
 import { modelError } from "@effect-tavern/provider"
 import { Effect } from "effect"
+import { effectiveDreaming } from "../../card.ts"
 import {
   DREAM_AFTER_TOKENS,
   freshTokens,
@@ -38,9 +39,10 @@ export const dreamerFor = (
   calls: ReturnType<typeof callsFor>,
   contextEngine: ReturnType<typeof createContextEngine>,
   storyDreaming?: () => boolean | null | undefined,
+  cardDreaming?: () => boolean | undefined,
 ) => {
-  /** Whether the story dreams on its own: its own switch, else its card's, else it does. */
-  const dreams = () => storyDreaming?.() ?? scene.card.memory?.dreaming ?? true
+  /** Whether the story dreams on its own: its own switch, else its live card's, else it does. */
+  const dreams = () => effectiveDreaming(storyDreaming?.(), cardDreaming ? cardDreaming() : scene.card.memory?.dreaming)
   const unchanged = (base: NodeId, path: readonly Turn[]) => () =>
     story.held.log.nodes.has(base) && path.every((t) => sameScene(story.held.log.nodes.get(t.id), t))
 
@@ -93,9 +95,8 @@ export const dreamerFor = (
     if (asked) {
       if (!fresh.length) throw new Rejected({ message: `node ${base}: no turn since its notes were last kept` })
     } else {
-      if (!dreams() || !settled(node) || !fresh.length) return
-      const unkept = freshTurns(path, (t) => !!t.dreamt || story.tried.has(t.id))
-      if (!unkept.length || (!node.boundary && freshTokens(unkept) < DREAM_AFTER_TOKENS)) return
+      if (!dreams() || !settled(node) || !fresh.length || story.tried.has(base)) return
+      if (!node.boundary && freshTokens(fresh) < DREAM_AFTER_TOKENS) return
     }
     const current = unchanged(base, path)
     story.tried.add(base)

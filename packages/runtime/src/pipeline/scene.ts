@@ -98,7 +98,7 @@ export const sceneFor = (
     anchorNodeId: NodeId,
     context: Context,
     baseState: Schema.Json,
-    scene: Pick<Turn, "input" | "reply" | "deliveries" | "direction" | "seed">,
+    scene: Pick<Turn, "input" | "reply" | "deliveries" | "seed">,
   ): Effect.Effect<RecordResult, TurnError> =>
     Effect.gen(function* () {
       if (compiledState.isEmpty) return { patches: [], events: [] }
@@ -142,7 +142,6 @@ export const sceneFor = (
             .filter(Boolean)
             .join("\n"),
           input: scene.input,
-          direction: scene.direction,
           prose: proseOf(scene.reply),
           bake: bakeFull,
           resolvedModel: model,
@@ -156,7 +155,6 @@ export const sceneFor = (
         recordAsk({
           state: JSON.stringify(baseState),
           schema: stateSignature,
-          direction: scene.direction,
           prose: proseOf(scene.reply),
         }),
       )
@@ -191,7 +189,7 @@ export const sceneFor = (
   const theater = (
     emit: Emit,
     t: Theater,
-    scene: Pick<Turn, "input" | "reply" | "deliveries" | "direction">,
+    scene: Pick<Turn, "input" | "reply" | "deliveries">,
     { context }: Pick<ReturnType<typeof sceneContext>, "context">,
     mode: TheaterMode,
   ) =>
@@ -204,7 +202,6 @@ export const sceneFor = (
         state: compiledState.isEmpty
           ? undefined
           : JSON.stringify(compiledState.visibleState(context.state as Schema.Json)),
-        direction: scene.direction,
         asks: [`${t.id}: ${theaterAsk(t, context)}`],
         prose: proseOf(scene.reply),
       })
@@ -254,7 +251,7 @@ export const sceneFor = (
     if (r.fold && invalidated.length) {
       for (const id of invalidated) {
         const cur = turnOf(id)
-        const cleaned = stripMachinePreparation(cur)
+        const cleaned = stripMachinePreparation(cur, { stripActiveKnots: true })
         if (cleaned !== cur) updated.push(cleaned)
       }
     }

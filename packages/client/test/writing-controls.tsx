@@ -24,6 +24,7 @@ import { t } from "../src/i18n.ts"
 import { getPromptTreeMemory } from "../src/prompt-tree-state.ts"
 import { edit } from "../src/tabs.ts"
 import { WritingPage } from "../src/writing.tsx"
+import { makeStoryRow } from "./fixtures.ts"
 import { quiet, tracked } from "./settle.ts"
 
 function check(ok: unknown, why: string): asserts ok {
@@ -68,19 +69,11 @@ export async function verifyWritingControls(agent: ReturnType<typeof createAgent
   }
   let library = [shared, { id: PackId.make("other"), name: "备选包" }]
   let saved: Local = { id: "local", card: CardId.make("blank"), name: "渡口", tags: ["原标签"] }
-  let storyRow: StoryRow = {
+  let storyRow: StoryRow = makeStoryRow({
     id: StoryId.make(3),
     card: CardId.make("blank"),
-    title: null,
-    starred: false,
-    dreaming: null,
-    pack: null,
-    persona: null,
     updated: 0,
-    turns: 0,
-    last: null,
-    busy: null,
-  }
+  })
   let free = false
   const view = (inStory: boolean) => {
     const id = inStory ? storyRow.pack : free || saved.pack === undefined ? shared.id : saved.pack

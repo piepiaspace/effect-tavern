@@ -266,6 +266,22 @@ SetDreaming(on) ==
           >>
 
 (*
+  Foreground: SaveCardDreaming(on)
+  Models saving a card edit that toggles `card.memory.dreaming` (when `story.dreaming` is null): flips `dreamingOn`
+  without interrupting an in-flight dream fiber; `dreamer.ts` re-reads live `cardDreaming()` before commit.
+*)
+SaveCardDreaming(on) ==
+  /\ dreamingOn /= on
+  /\ dreamingOn' = on
+  /\ UNCHANGED <<
+       head, sceneRev, noteVal, hasMotifs, dreamt, tried, handed, handoffAt,
+       mfActive, mfNode, mfSnapRev,
+       keepKind, keepBase, keepSnapRev, keepUserTouched,
+       pendingKeep, prewarmCrossed,
+       staleMotifsCommit, staleKeepCommit, lostUserNoteEdit, offDreamCommit, orphanWrite
+     >>
+
+(*
   Background: MotifsCommit
   Models motifs.ts prepareMotifs commit: checks sameScene across 1..mfNode before writing.
 *)
@@ -303,7 +319,8 @@ KeepCommit(wantDream) ==
        isHandoff == keepKind = "handoff"
        live == keepBase >= 1 /\ keepBase <= head
        fresh == SameSceneUpTo(keepBase, keepSnapRev)
-       doCommit == live /\ (~CheckSameSceneOnKeep \/ fresh)
+       allowed == isHandoff \/ dreamingOn \/ ~CancelDreamOnOff
+       doCommit == live /\ (~CheckSameSceneOnKeep \/ fresh) /\ allowed
        canWriteNote == doCommit /\ ~isHandoff /\ ~keepUserTouched
        newNoteVal == IF canWriteNote THEN [noteVal EXCEPT ![keepBase] = "dream"] ELSE noteVal
        newDreamt == IF doCommit /\ ~isHandoff THEN [dreamt EXCEPT ![keepBase] = TRUE] ELSE dreamt
@@ -340,6 +357,7 @@ Next ==
   \/ \E n \in Nodes : UserSetNote(n)
   \/ \E k \in Nodes : DropSubtree(k)
   \/ \E on \in BOOLEAN : SetDreaming(on)
+  \/ \E on \in BOOLEAN : SaveCardDreaming(on)
   \/ MotifsCommit
   \/ \E wd \in BOOLEAN : KeepCommit(wd)
 

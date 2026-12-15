@@ -17,10 +17,10 @@ const lineOf = (n: NoteMeta) =>
     .map((id) => `#${id}`)
     .join(", ")}]`
 
-/** The notes in force as a directory, by key: a line each, or a line a first name when there are many. */
-export const noteDirectory = (notes: Notes): string[] => {
+/** The notes in force as a directory, by key: a line each, or a line a first name when there are many and `grouped` is true. */
+export const noteDirectory = (notes: Notes, { grouped = true }: { readonly grouped?: boolean } = {}): string[] => {
   const all = [...notes.values()].sort(byKey)
-  if (all.length <= MAX_LISTED_NOTES) return all.map(lineOf)
+  if (!grouped || all.length <= MAX_LISTED_NOTES) return all.map(lineOf)
   const groups = new Map<string, NoteMeta[]>()
   for (const n of all) {
     const first = n.key.split("/", 1)[0]

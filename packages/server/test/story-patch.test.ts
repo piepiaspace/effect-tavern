@@ -95,3 +95,36 @@ test("a /stories/:id path that cannot name a story is a 404 on every method", as
     assert.deepEqual([r.status, await r.json()], [404, { code: "not-found", message: "Invalid story ID" }], method)
   }
 })
+
+test("stories.patch skips card loading on non-dreaming edits and succeeds when the card is gone", async () => {
+  const data = open(":memory:")
+  let cardSnapshots = 0
+  let hideCard = false
+  const spied: Data = {
+    ...data,
+    cards: {
+      ...data.cards,
+      row: (id) => (hideCard ? undefined : data.cards.row(id)),
+      snapshot: (id) => (cardSnapshots++, hideCard ? null : data.cards.snapshot(id)),
+    },
+  }
+  const lib = library({ data: spied })
+  try {
+    lib.cards.install(chat, { via: "file" })
+    const story = lib.stories.create(chat.id)
+    cardSnapshots = 0
+    // Title/star/dreaming edits with no open session never load or prepare the card
+    assert.equal(lib.stories.patch(story, { title: "雾港" }).title, "雾港")
+    assert.equal(lib.stories.patch(story, { starred: true }).starred, true)
+    assert.equal(lib.stories.patch(story, { dreaming: false }).dreaming, false)
+    assert.equal(cardSnapshots, 0)
+
+    // Even when the card is missing from the shelf, renaming/starring/resetting dreaming still succeeds
+    hideCard = true
+    assert.equal(lib.stories.patch(story, { title: "遗失卡片" }).title, "遗失卡片")
+    assert.equal(lib.stories.patch(story, { dreaming: null }).dreaming, null)
+    assert.equal(cardSnapshots, 0)
+  } finally {
+    data.close()
+  }
+})

@@ -6,6 +6,7 @@ import { isResourceId, type NodeId, type ResourceId, type StoryId } from "./ids.
 import type { Input, Turn } from "./journal.ts"
 import type { Change, Id } from "./log.ts"
 import type { NodeMedia } from "./media.ts"
+import { noteDirection } from "./request.ts"
 import type { Event, Phase } from "./session.ts"
 import type { CompiledState } from "./state.ts"
 import type { ActiveKnotView } from "./storybook.ts"
@@ -143,6 +144,7 @@ export const turnDetail = (
 ): TurnDetail => {
   const beforeState = compiled.visibleState(before)
   const afterState = compiled.visibleState(n.state)
+  const direction = noteDirection(n.turn.input.note)
   return {
     id: n.id,
     deliveries: n.delivered,
@@ -151,7 +153,7 @@ export const turnDetail = (
     beforeState,
     afterState,
     events: n.events,
-    ...(n.turn.direction && { direction: n.turn.direction }),
+    ...(direction && { direction }),
     ...(activeKnots?.length && { activeKnots }),
     notes: [...notes.values()].reverse(),
     freshTurns,

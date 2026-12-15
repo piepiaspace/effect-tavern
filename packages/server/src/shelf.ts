@@ -64,11 +64,13 @@ export const shelf = (
   data: Data,
   {
     removing = () => {},
+    updated = () => {},
     live = () => false,
     budget,
     preparePure,
   }: {
     removing?: (id: string) => void
+    updated?: (id: CardId, prepared: PreparedCard) => void
     live?: (id: CardId) => boolean // a card some open session is on (library.ts): its prepared form is never dropped
     budget?: number // the browse pool's bytes (prepared-cache.ts `PREPARED_BYTES`)
     preparePure?: (source: string) => PureInvoker
@@ -110,7 +112,9 @@ export const shelf = (
     const p = prepareCard(card, 0, cache.get(card.id), pureOpt)
     const written = store(p.meta.facets)
     if (written === undefined) return undefined
-    cache.set(card.id, { ...p, bytes: written.bytes })
+    const next = { ...p, bytes: written.bytes }
+    cache.set(card.id, next)
+    updated(card.id, next)
     return written.row
   }
   const put = (card: Card, origin: Origin, anchor = true, preJson?: string): CardRow =>

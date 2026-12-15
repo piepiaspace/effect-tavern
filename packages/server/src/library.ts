@@ -221,11 +221,16 @@ export const library = ({
   })
   const cards = shelf(data, {
     removing: (card) => {
-      for (const [id, cached] of sessions.entries()) {
-        if (cached.card !== card) continue
-        cached.turn.abort()
+      for (const [id, s] of sessions.entries()) {
+        if (s.card !== card) continue
+        s.turn.abort()
         sessions.delete(id)
       }
+    },
+    updated: (card, { card: c }) => {
+      if (c.memory?.dreaming !== false) return
+      for (const [id, s] of sessions.entries())
+        if (s.card === card && data.stories.get(id)?.dreaming === null) s.turn.stopDreaming()
     },
     live: (card) => liveCards.has(card),
     ...(preparedBytes !== undefined && { budget: preparedBytes }),
@@ -746,20 +751,16 @@ export const library = ({
             status: 409,
           })
       },
-      /** One story's own metadata (`PATCH /stories/:id`): its name (empty or blank clears it: null, "never named"),
-       *  its star, its persona (null: explicit none; `follow`: back on the card's persona or the install's default),
-       *  its pack, its dreaming switch (null: the card's; off ends a dream in flight), each in force from its next
-       *  request. Checked whole, then written and read back in one batch (one crossing of the app's bridge), so a
-       *  refused field leaves every other one unwritten. The story's row as it now stands, off its head's line alone. */
+      /** One story's own metadata (`PATCH /stories/:id`): title (blank clears to null), star, persona (null: none;
+       *  `follow`: card/default), pack, and dreaming (null: card's; off ends a dream in flight). Checked whole and
+       *  written in one batch, returning the updated row off its head's line alone. */
       patch: (id: StoryId, { title, ...change }: StoryPatch): StoryRow => {
-        const story = data.stories.patch(
-          id,
-          { ...change, ...(title !== undefined && { title: title?.trim() || null }) },
-          storedOnly(change.persona),
-        )
+        const next = { ...change, ...(title !== undefined && { title: title?.trim() || null }) }
+        const story = data.stories.patch(id, next, storedOnly(change.persona))
         if (!story) throw new NoStory({ id })
-        const dreams = story.dreaming ?? cards.prepared(story.card).card.memory?.dreaming ?? true
-        if (change.dreaming !== undefined && !dreams) sessions.peek(id)?.turn.stopDreaming()
+        const cached = change.dreaming !== undefined ? sessions.peek(id) : undefined
+        const cardDream = () => (cards.has(story.card) ? cards.prepared(story.card).card.memory?.dreaming : undefined)
+        if (cached && (story.dreaming ?? cardDream() ?? true) === false) cached.turn.stopDreaming()
         return { ...story, ...activity(id) }
       },
       /** A new, empty story of `card`, on the persona the card is on (`personaFor`), copied: a later change of the

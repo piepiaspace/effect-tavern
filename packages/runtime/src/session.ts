@@ -32,7 +32,6 @@ import { assemble, prepareCard, preparedOf, type Assembly, type PreparedCard } f
 import { residency, viewMount } from "./view-shell.ts"
 import { displayedImages, viewBindings } from "./view-bindings.ts"
 import { nodeCondition, projectNodeMedia } from "./media.ts"
-import { turnDirection } from "./request.ts"
 import { expandInput } from "./names.ts"
 import type { MessageTrace, WireErrorInfo, WrapTrace } from "./trace.ts"
 import type { Theater } from "./theater.ts"
@@ -225,7 +224,7 @@ export const makeSession = ({
       story,
       derived,
       { model: modelFor, decision: decisionFor, hat },
-      { evidence: contextPort, runCodeModeEffect, dreaming },
+      { evidence: contextPort, runCodeModeEffect, dreaming, cardDreaming: () => getPrepared().card.memory?.dreaming },
     )
     const { card, compiledState, theaters, catalogs, layer, change } = pipeline
     const views = A.prepared.views
@@ -429,7 +428,7 @@ export const makeSession = ({
         S.compiledState,
         at.notes(),
         freshTurns(path).length,
-        activeKnotViews(S.card.storybook, at.activeKnots()),
+        activeKnotViews(S.card.storybook, at.activeKnots(), S.layer().names, at.context()),
       )
     },
     node: (id: NodeId): Node => now().project(turnOf(id)),
@@ -490,12 +489,7 @@ export const makeSession = ({
         nodeId,
         "narrate",
         signal,
-        extra
-          ? {
-              input: { ...turn.input, note: [turn.input.note, extra].filter(Boolean).join("\n") },
-              direction: turnDirection(turn.direction, extra),
-            }
-          : undefined,
+        extra ? { input: { ...turn.input, note: [turn.input.note, extra].filter(Boolean).join("\n") } } : undefined,
       )
     },
     /** The player's edit lands immediately as a sibling and settles its own prose. */
@@ -577,7 +571,8 @@ export const makeSession = ({
         throw new Rejected({ message: cause instanceof Error ? cause.message : String(cause) })
       }
       const adjustPatch = [...(t.adjustPatch ?? []), ...patches]
-      return { invalidated: [], ...S.amend(nodeId, (cur) => ({ node: { ...cur, adjustPatch }, fold: true }))! }
+      const res = S.amend(nodeId, ({ activeKnots: _drop, ...cur }) => ({ node: { ...cur, adjustPatch }, fold: true }))!
+      return { invalidated: [], ...res }
     },
   }
 }

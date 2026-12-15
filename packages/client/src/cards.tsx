@@ -10,13 +10,10 @@ import type { CardId } from "@effect-tavern/runtime/src/ids.ts"
 // otherwise, and a card taken is a copy that stays when its library is removed. An id already on the shelf is never
 // replaced without being asked: in the import dialog in place, elsewhere by the one confirm. What the server refuses
 // is worded here by its code.
-import { CARD_BYTES } from "@effect-tavern/runtime/src/library.ts"
-import { FileInput } from "@ui-sdk/solid/file-input"
 import { createEffect, createSignal, For, Show } from "solid-js"
 import { read } from "./bridge.ts"
 import { CardRow } from "./card-row.tsx"
 import { ask, dialogHandle, Modal, ToList, type Pane } from "./controls.tsx"
-import { ImportDropStage } from "./empty-art.tsx"
 import { Export, Import, Sync, Trash } from "./icons.tsx"
 import { type Key, t } from "./i18n.ts"
 import { removeCard } from "./pages.ts"
@@ -30,7 +27,7 @@ import {
   type Origin,
   type ShelfCard,
 } from "./store.ts"
-import { coarse } from "./viewport.ts"
+import { STRUCTURED_MB, StructuredFileDrop } from "./structured-file-drop.tsx"
 import { addDepot, cardFile, importCard, importLink, onDownload, pullCard, removeDepot, viewDepot } from "./wire.ts"
 
 /** The list's first row: the shelf itself, beside the libraries. */
@@ -44,20 +41,13 @@ const REFUSED: Record<string, Key> = {
   "link-unreadable": "cards.linkUnreadable",
   "too-large": "cards.tooLarge",
 }
-/** What a card file is, to the picker and the drop: the two forms a card is written in. */
-const ACCEPT = [".yaml", ".yml", ".json"]
-const isAndroid = () => typeof navigator !== "undefined" && /\bAndroid\b/i.test(navigator.userAgent)
-/** Touch/Android native pickers filter by OS MIME tables where `.yaml` is often unknown or `application/octet-stream`,
- *  greying out `.yaml` files when `accept` lists `.json`. Validate by filename here so every `.yaml`/`.yml`/`.json` can be picked. */
-const validCardFile = (f: File) => (/\.(?:ya?ml|json)$/i.test(f.name) ? null : "file-type")
-const MB = CARD_BYTES / (1024 * 1024)
 type Note = { text: string; lines?: string }
 /** A refusal in the client's words by its code, and under a card that failed the gate the lines it failed on. */
 const worded = (e: unknown): Note => {
   const code = codeOf(e)
   const key = code === undefined ? undefined : REFUSED[code]
   return {
-    text: key ? t(key, { n: MB }) : e instanceof Error ? e.message : String(e),
+    text: key ? t(key, { n: STRUCTURED_MB }) : e instanceof Error ? e.message : String(e),
     ...(code === "card-invalid" && e instanceof Error && { lines: e.message }),
   }
 }
@@ -125,8 +115,10 @@ const bringCard = (card: Arrival, replace = false) => {
     )
     .finally(() => ((importBusy = false), setImporting(false)))
 }
-const importFromFile = (f: File) =>
-  void f.text().then((text) => bringCard({ name: f.name, run: (r) => importCard(text, r) }))
+const importFromFile = (f: File) => {
+  const text = f.text()
+  bringCard({ name: f.name, run: async (r) => importCard(await text, r) })
+}
 const importFromLink = (at = importUrl()) => {
   const clean = at.trim()
   if (clean) bringCard({ name: hostOf(clean), run: (r) => importLink(clean, r) })
@@ -149,25 +141,15 @@ export const ImportCardDialog = () => (
   >
     <div class="modal-body import-card" data-importing={importing() ? "true" : undefined}>
       {/* a file dropped or picked is imported at once and never held: the zone is a way in, not a list */}
-      <FileInput
-        accept={coarse() || isAndroid() ? undefined : ACCEPT}
-        validate={validCardFile}
-        maxSize={CARD_BYTES}
+      <StructuredFileDrop
         disabled={importing()}
-        onValueChange={(_files, details) => {
-          const f = details.added[0]
-          details.cancel()
-          if (f) importFromFile(f)
-        }}
-        onReject={(rejected) => {
+        invalidMessage={t("cards.invalid")}
+        onFile={importFromFile}
+        onReject={(text) => {
           setAsking(null)
-          setRefusedImport({
-            text: rejected[0]?.reasons.includes("file-too-large") ? t("cards.tooLarge", { n: MB }) : t("cards.invalid"),
-          })
+          setRefusedImport({ text })
         }}
-      >
-        <ImportDropStage accept={ACCEPT} />
-      </FileInput>
+      />
       <div class="import-link-group">
         <div class="import-divider">
           <label class="import-divider-label" for="card-link">

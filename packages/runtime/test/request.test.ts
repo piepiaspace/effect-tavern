@@ -3,7 +3,7 @@ import type { FakeCall, Message } from "@effect-tavern/provider"
 import assert from "node:assert/strict"
 import type { Hat, Msg, Slotted } from "../src/fragment.ts"
 import { CardId, HatId, ResourceId } from "../src/ids.ts"
-import { request, requestDetailed, turnDirection, type Ask, type Common } from "../src/request.ts"
+import { noteDirection, request, requestDetailed, type Ask, type Common } from "../src/request.ts"
 import { readStage } from "../support/script.ts"
 
 const frame: Slotted[] = [
@@ -48,7 +48,6 @@ const asks: Record<Stage, Ask> = {
     summarized: false,
     told: [{ title: "Li", text: "A's lost friend." }],
     state: '{"scene":{"place":"P"}}',
-    direction: turnDirection("quiet", drawn.note),
   },
   polish: {
     stage: "polish",
@@ -86,15 +85,7 @@ const marks = (ms: Message[]) =>
     .filter((i) => i >= 0)
 const cc = (m: Message) => (m.providerOptions!.anthropic as { cacheControl: { ttl?: string } }).cacheControl
 const allStages = (input: Common["input"]) =>
-  Object.fromEntries(
-    stages.map((s) => [
-      s,
-      request(
-        c(input),
-        s === "narrate" ? ({ ...asks.narrate, direction: turnDirection("quiet", input.note) } as Ask) : asks[s],
-      ),
-    ]),
-  ) as Record<Stage, Message[]>
+  Object.fromEntries(stages.map((s) => [s, request(c(input), asks[s])])) as Record<Stage, Message[]>
 
 test("stage skeletons, authored head order, and visibility boundaries", () => {
   // Bare narrate produces only the player's user message.
@@ -196,7 +187,7 @@ test("narrate turn message ordering, recalled entry privacy, and omissions", () 
   assert.ok(iRecalled < iState && iState < iDir)
   assert.ok(turn.includes('<entry title="Li">\nA\'s lost friend.\n</entry>'))
   assert.ok(turn.includes('{"scene":{"place":"P"}}'))
-  assert.ok(turn.includes("quiet\nPlayer note: 虚晃一招"))
+  assert.ok(turn.includes("Player note: 虚晃一招"))
   assert.ok(!/revision=|\[li|supersedes/.test(doc(narrate)))
 
   // Untitled recalled entry omits the title attribute.
@@ -240,10 +231,10 @@ test("off-stage stage-specific sections, omissions, and readStage compatibility"
   assert.equal(noGuide.length, 3)
   assert.ok(!doc(noGuide).includes("<guide>\n"))
 
-  // record: state + schema above, <scene> with player line + prose, asks, no <invoked_context>
+  // record: state + schema + stage_directions (from input.note) above, <scene> with player line + prose, asks, no <invoked_context>
   assert.equal(
     text(line.record[2]),
-    '<state>\n{"scene":{"place":"P"}}\n</state>\n\n<state_schema>\ntype State = { scene: { place: string } };\n</state_schema>',
+    '<state>\n{"scene":{"place":"P"}}\n</state>\n\n<state_schema>\ntype State = { scene: { place: string } };\n</state_schema>\n\n<stage_directions>\nPlayer note: 虚晃一招\n</stage_directions>',
   )
   const recordUser = text(line.record[3])
   assert.ok(recordUser.startsWith("<scene>\nPlayer's line: 我拔剑。\n\nPROSE#2\n</scene>\n\n"))
@@ -275,7 +266,7 @@ test("off-stage stage-specific sections, omissions, and readStage compatibility"
 test("player note routing and note-only input across stages", () => {
   const withBoth = allStages(drawn)
   for (const s of stages) {
-    assert.equal(doc(withBoth[s]).includes("Player note:"), s === "lookup" || s === "narrate", s)
+    assert.equal(doc(withBoth[s]).includes("Player note:"), s === "lookup" || s === "narrate" || s === "record", s)
   }
 
   const noteOnly = allStages({ text: "", note: "继续。" })
@@ -596,7 +587,7 @@ test("requestDetailed trace spans, turn placement, and XML attribute escaping", 
   }
   assert.deepEqual(slice("summary"), ["Summary: N1"])
   assert.deepEqual(slice("standing_context"), ["Write in Chinese.", "张三", "边境小镇。", "用第二人称写玩家。"])
-  assert.equal(slice("turn").at(-1), turnDirection("quiet", drawn.note))
+  assert.equal(slice("turn").at(-1), noteDirection(drawn.note))
   assert.deepEqual(slice("tail"), ["TAIL-1", "TAIL-2"])
   assert.equal(rich.traces[rich.traces.find((t) => t.subzone === "turn")!.index - 1].subzone, "input")
 

@@ -28,7 +28,7 @@ import { cards, card, layer, log, page, providers, registry, routing, stories, t
 import type { StoryRow } from "../src/store.ts"
 import { SWIPE, Swipe } from "../src/swipe.ts"
 import { createBrowserFixture } from "./fixture-runner.ts"
-import { timelineNode } from "./fixtures.ts"
+import { makeStoryRow, timelineNode } from "./fixtures.ts"
 import { quiet, touch, tracked, until } from "./settle.ts"
 import "../src/app.css"
 
@@ -44,19 +44,13 @@ const provider: Provider = {
   endpoints: { "openai-compatible": { url: "https://relay.example/v1" } },
   models: [{ id: ModelId.make("m-main") }],
 }
-const storyRow: StoryRow = {
+const storyRow: StoryRow = makeStoryRow({
   id: StoryId.make(10),
   card: CardId.make(CARD),
   title: "第三夜",
-  starred: false,
-  dreaming: null,
-  pack: null,
-  persona: null,
   updated: Date.now(),
   turns: 2,
-  last: null,
-  busy: null,
-}
+})
 const { meta, ...view } = cardView(
   {
     id: CardId.make(CARD),

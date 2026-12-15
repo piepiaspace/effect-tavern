@@ -15,9 +15,10 @@ import type { callsFor, Decided } from "../pipeline/calls.ts"
 import type { Emit } from "../pipeline/events.ts"
 import { failed } from "../pipeline/scene.ts"
 import { untilStop, type TurnSignal } from "../pipeline/signal.ts"
-import { lookupAsk, turnDirection } from "../request.ts"
+import { lookupAsk } from "../request.ts"
 import type { TurnError } from "../session.ts"
 import type { StageKey, StageRecord } from "../stage-state.ts"
+import type { ObjectId } from "../storage.ts"
 import { noteDirectory } from "./notes-host.ts"
 import { cleanKey, dormantNotes, type NoteMeta, type NoteRecallSnapshot, type Notes } from "./notes.ts"
 import { sandboxSessionFor } from "./sandbox-session.ts"
@@ -51,7 +52,6 @@ export interface PrepareTurnInput {
   readonly activeWindowIds?: ReadonlySet<NodeId>
   readonly deliveries: DeliverySnapshot[]
   readonly looked: Disclosure[]
-  readonly baseDirection?: string
   readonly baseRecalledNotes?: readonly NoteRecallSnapshot[]
   readonly runGate: (before: readonly Disclosure[]) => {
     readonly offered: readonly Disclosure[]
@@ -63,8 +63,8 @@ export interface PrepareTurnInput {
 export interface PrepareTurnResult {
   readonly deliveries: DeliverySnapshot[]
   readonly recalledNotes: readonly NoteRecallSnapshot[]
+  readonly recalledBodies: ReadonlyMap<ObjectId, string>
   readonly disclosures: readonly Disclosure[]
-  readonly direction?: string
   readonly stages: { -readonly [K in StageKey]?: StageRecord }
 }
 
@@ -93,7 +93,6 @@ export const makePrepareTurn = (deps: ContextEngineDeps) => {
         activeWindowIds,
         deliveries: initialDeliveries,
         looked,
-        baseDirection,
         baseRecalledNotes,
         runGate,
         applyOffers,
@@ -102,20 +101,47 @@ export const makePrepareTurn = (deps: ContextEngineDeps) => {
       let deliveries = [...initialDeliveries]
       const stages: { -readonly [K in StageKey]?: StageRecord } = {}
 
-      if (reused)
+      const bindRecalled = (
+        snapshots: readonly NoteRecallSnapshot[],
+        preloaded?: ReadonlyMap<ObjectId, string>,
+      ): {
+        readonly recalledNotes: readonly NoteRecallSnapshot[]
+        readonly recalledBodies: ReadonlyMap<ObjectId, string>
+      } => {
+        if (!snapshots.length) return { recalledNotes: [], recalledBodies: new Map() }
+        const bodies = new Map<ObjectId, string>()
+        const missing: ObjectId[] = []
+        for (const n of snapshots) {
+          const hit = preloaded?.get(n.bodyHash)
+          if (hit !== undefined) bodies.set(n.bodyHash, hit)
+          else if (!bodies.has(n.bodyHash)) missing.push(n.bodyHash)
+        }
+        if (missing.length) {
+          for (const [hash, body] of evidence.readNoteBodies(missing)) bodies.set(hash, body)
+        }
+        const kept = snapshots.filter((n) => bodies.has(n.bodyHash))
+        return { recalledNotes: kept, recalledBodies: bodies }
+      }
+
+      if (reused) {
+        const bound = bindRecalled(baseRecalledNotes ?? [])
         return {
           deliveries,
-          recalledNotes: baseRecalledNotes ? [...baseRecalledNotes] : [],
+          recalledNotes: bound.recalledNotes,
+          recalledBodies: bound.recalledBodies,
           disclosures: looked,
-          direction: baseDirection,
           stages,
         }
+      }
 
       const hasInput = Boolean(input.text || input.note || input.invoke?.length)
       const lookup = contextLookup(resources, latest([...resident, ...deliveries]))
       const windowIds = activeWindowIds ?? new Set(boundary ? [] : path.map((t) => t.id))
       const dormant = dormantNotes(notes, windowIds)
       const dormantList = [...dormant.values()]
+      // Snapshot dormant note bodies from CAS before any async LLM call so a concurrent background dream
+      // rewriting/GC-ing blobs cannot drop a recalled body before this turn lands.
+      const dormantBodies = dormantList.length ? evidence.readNoteBodies(dormantList.map((n) => n.bodyHash)) : undefined
       const visibleState = compiledState.isEmpty ? undefined : compiledState.visibleState(openState)
       const visibleStateText = compiledState.newsStateText(openState)
       const queryText = input.text || input.note || ""
@@ -216,23 +242,22 @@ export const makePrepareTurn = (deps: ContextEngineDeps) => {
 
       // Pure gate preview; actual `applyOffers` runs after lookup so layer-1 deliveries always precede layer-2 offers.
       const preGate = runGate(looked)
-      const direction = turnDirection(undefined, input.note)
 
       // ── Phase 2: 0ms zero-call pass-through ──
       if (!needLookup) {
         deliveries = applyOffers(deliveries, preGate.offered)
+        const bound = bindRecalled(snapshotNotes(recalledKeys), dormantBodies)
         return {
           deliveries,
-          recalledNotes: snapshotNotes(recalledKeys),
+          recalledNotes: bound.recalledNotes,
+          recalledBodies: bound.recalledBodies,
           disclosures: preGate.disclosures,
-          direction,
           stages,
         }
       }
 
       // ── Phase 3: one LLM call choosing what to deliver ──
       const history = boundary ? [] : recentScenes(epoch(path)).slice(-1)
-      const directory = dormant.size ? noteDirectory(dormant) : []
 
       const llmStep = Effect.gen(function* () {
         const includeJudge = !judgesEvaluated
@@ -244,6 +269,7 @@ export const makePrepareTurn = (deps: ContextEngineDeps) => {
           model,
           hasSandbox,
         })
+        const directory = dormant.size ? noteDirectory(dormant, { grouped: useCode }) : []
         const askDoc = lookupAsk({
           context: latest([...resident, ...deliveries]).map(lookup.told),
           state: visibleStateText,
@@ -339,11 +365,12 @@ export const makePrepareTurn = (deps: ContextEngineDeps) => {
       const gate = lookup.disclosures.length > beforeDisclosures ? runGate(looked) : preGate
       deliveries = applyOffers(deliveries, gate.offered)
 
+      const bound = bindRecalled(snapshotNotes(recalledKeys), dormantBodies)
       return {
         deliveries,
-        recalledNotes: snapshotNotes(recalledKeys),
+        recalledNotes: bound.recalledNotes,
+        recalledBodies: bound.recalledBodies,
         disclosures: gate.disclosures,
-        direction,
         stages,
       }
     })

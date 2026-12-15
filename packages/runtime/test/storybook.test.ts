@@ -316,7 +316,7 @@ test("runtime: cue expands {{user}} placeholder, layer.holes finds storybook hol
       fake((call) => {
         const doc = readStage(call)
         if (doc.phase === "narrate") return { text: "沈照点头答应与阿青同行。" }
-        if (doc.phase === "record") return { text: JSON.stringify({ state: { bond: 5 }, events: [] }) }
+        if (doc.phase === "record") return { text: JSON.stringify({ state: { bond: 3 }, events: [] }) }
         return defaultAnswer(doc, { options: [] })
       }),
   })

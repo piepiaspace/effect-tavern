@@ -7,6 +7,7 @@ import { activeLore } from "./card.ts"
 import { signedOnly, wire, type CacheMode, type Message } from "@effect-tavern/provider/src/call.ts"
 import type { Format } from "@effect-tavern/provider/src/url.ts"
 import { shownGreeting, type Card } from "./card.ts"
+import { cardConds } from "./card-slots.ts"
 import { holds, lookup, type Cond, type State as Paths } from "./cond.ts"
 import {
   catalogBlock,
@@ -43,9 +44,9 @@ import { conditionChildren, unlockPath, unlocks } from "./paths.ts"
 import { cond, labels } from "./phrase.ts"
 import { echoEnabled } from "./pipeline/motifs.ts"
 import { applyPatch, compileState, fieldLabel, getAtPointer, type FieldKind } from "./state.ts"
-import { projectedStorybook } from "./storybook.ts"
+import { projectedStorybook, type ProjectedStorybookKnot } from "./storybook.ts"
 import type { Schema } from "effect"
-import { turnDirection, requestDetailed, type Ask, type Common, type HatSource } from "./request.ts"
+import { requestDetailed, type Ask, type Common, type HatSource } from "./request.ts"
 import {
   type ConditionDetail,
   type DeliveryToolTrace,
@@ -263,9 +264,8 @@ export interface PrepareNarrateInput {
   summarized: boolean
   told: readonly DeliverySnapshot[]
   recalledNotes?: readonly { readonly key: string; readonly text: string }[]
-  storybook?: readonly { readonly id: string; readonly title: string; readonly text: string }[]
+  storybook?: readonly ProjectedStorybookKnot[]
   stateText?: string
-  direction?: string
   motifs?: readonly string[]
   input: Input
   events?: readonly string[]
@@ -712,7 +712,6 @@ export const prepareNarrate = (o: PrepareNarrateInput): PrepareNarrateResult => 
     ],
     state: o.stateText,
     ...(o.storybook?.length && { storybook: o.storybook }),
-    direction: o.direction,
     ...(o.motifs?.length && { motifs: o.motifs }),
   }
   const common: Common = {
@@ -791,7 +790,7 @@ const eventOptions = (card: Card): string[] => {
     if ("event" in c) events.add(c.event)
     else for (const [, child] of conditionChildren("", c)) collect(child)
   }
-  for (const entry of card.lore) if (entry.offer && entry.enabled !== false) collect(entry.offer)
+  for (const [, c] of cardConds(card)) collect(c)
   return [...events]
 }
 
@@ -1040,14 +1039,13 @@ export const previewNarrate = (opts: PreviewNarrateInput): PreviewNarrateResult 
 
   // 4. Gate + disclosures + open windows
   const gate = here.gate({ state: overriddenState, events: turnEvents, before: preDisclosures })
-  const direction = turnDirection(undefined, input.note)
   deliveries = withLoreOffers(deliveries, resident, L.entries, gate.offered)
 
   const activeMotifs =
     echoEnabled(RT.resolved.polish?.echo) && basePath.at(-1)?.motifs?.length ? basePath.at(-1)!.motifs : undefined
   const activeStorybook = projectedStorybook(
     card.storybook,
-    here.activeKnots(),
+    here.activeKnots(overriddenState, gateEvents),
     s1Context,
     gateEvents,
     RT.resolved.names,
@@ -1069,7 +1067,6 @@ export const previewNarrate = (opts: PreviewNarrateInput): PreviewNarrateResult 
     told: latest([...resident, ...deliveries]),
     ...(activeStorybook.length && { storybook: activeStorybook }),
     stateText: compiledState.newsStateText(overriddenState),
-    direction,
     ...(activeMotifs && { motifs: activeMotifs }),
     input,
     events: gateEvents,

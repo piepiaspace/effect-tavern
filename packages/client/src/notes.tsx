@@ -25,6 +25,59 @@ import { fetchNote } from "./wire.ts"
 
 const CARET = "shrink-0 size-4 text-ink-3 transition-transform in-aria-expanded:rotate-180"
 
+/** Branch turn numbers for a note's `turnRefs`, with click-to-jump into the inspector. */
+const TurnRefs = (props: { noteKey: string; turnRefs: readonly NodeId[] }) => {
+  const all = read(log)
+  const place = (id: NodeId) => {
+    let n = 0
+    for (let at = all().nodes.get(id); at; at = at.parent === null ? undefined : all().nodes.get(at.parent)) n++
+    return n
+  }
+  const refs = createMemo(() =>
+    props.turnRefs
+      .map((id) => ({ id, n: place(id) }))
+      .filter((r) => r.n > 0)
+      .sort((a, b) => a.n - b.n),
+  )
+  return (
+    <>
+      <Show when={refs().length === 1 && refs()[0]}>
+        {(only) => (
+          <Button
+            class="btn xs tabular-nums"
+            aria-label={t("notes.fromTurn", { key: props.noteKey, n: only().n })}
+            onClick={() => open({ inspect: only().id })}
+          >
+            {t("common.turnN", { n: only().n })}
+          </Button>
+        )}
+      </Show>
+      <Show when={refs().length > 1}>
+        <Popover>
+          <PopoverTrigger class="btn xs tabular-nums" aria-label={t("notes.fromTurns", { key: props.noteKey })}>
+            <span>{t("notes.turnsRange", { range: formatTurnRanges(refs().map((r) => r.n)) })}</span>
+            <Caret class="size-3 text-ink-3" aria-hidden="true" />
+          </PopoverTrigger>
+          <PopoverContent class="popup-list" sideOffset={4} align="start">
+            <PopoverTitle class="sr-only">{t("notes.fromTurns", { key: props.noteKey })}</PopoverTitle>
+            <For each={refs()} keyed={(r) => r.id}>
+              {(r) => (
+                <Button
+                  class="item tabular-nums"
+                  aria-label={t("notes.fromTurn", { key: props.noteKey, n: r().n })}
+                  onClick={() => open({ inspect: r().id })}
+                >
+                  {t("common.turnN", { n: r().n })}
+                </Button>
+              )}
+            </For>
+          </PopoverContent>
+        </Popover>
+      </Show>
+    </>
+  )
+}
+
 /** Writes a note at `id` in a full-screen modal: `of` rewritten under its own key, or a new one. */
 const NoteEditor = (props: {
   story: StoryId
@@ -179,15 +232,7 @@ export const NoteActions = (props: { story: StoryId; id: NodeId; fresh: boolean 
 
 const NoteBody = (props: { story: StoryId; id: NodeId; note: NoteMeta; q: string }) => {
   const busy = read(working)
-  const all = read(log)
   const text = createMemo(() => fetchNote(props.id, props.note.key))
-  /** A turn's place on its branch, as the head counts it. */
-  const place = (id: NodeId) => {
-    let n = 0
-    for (let at = all().nodes.get(id); at; at = at.parent === null ? undefined : all().nodes.get(at.parent)) n++
-    return n
-  }
-  const refs = createMemo(() => props.note.turnRefs.map((id) => ({ id, n: place(id) })).sort((a, b) => a.n - b.n))
   const archive = () => {
     const { story, id } = props
     const { key } = props.note
@@ -218,39 +263,7 @@ const NoteBody = (props: { story: StoryId; id: NodeId; note: NoteMeta; q: string
         )}
       </Show>
       <div class="flex flex-wrap items-center gap-1">
-        <Show when={refs().length === 1 && refs()[0]}>
-          {(only) => (
-            <Button
-              class="btn xs tabular-nums"
-              aria-label={t("notes.fromTurn", { key: props.note.key, n: only().n })}
-              onClick={() => open({ inspect: only().id })}
-            >
-              {t("common.turnN", { n: only().n })}
-            </Button>
-          )}
-        </Show>
-        <Show when={refs().length > 1}>
-          <Popover>
-            <PopoverTrigger class="btn xs tabular-nums" aria-label={t("notes.fromTurns", { key: props.note.key })}>
-              <span>{t("notes.turnsRange", { range: formatTurnRanges(refs().map((r) => r.n)) })}</span>
-              <Caret class="size-3 text-ink-3" aria-hidden="true" />
-            </PopoverTrigger>
-            <PopoverContent class="popup-list" sideOffset={4} align="start">
-              <PopoverTitle class="sr-only">{t("notes.fromTurns", { key: props.note.key })}</PopoverTitle>
-              <For each={refs()} keyed={(r) => r.id}>
-                {(r) => (
-                  <Button
-                    class="item tabular-nums"
-                    aria-label={t("notes.fromTurn", { key: props.note.key, n: r().n })}
-                    onClick={() => open({ inspect: r().id })}
-                  >
-                    {t("common.turnN", { n: r().n })}
-                  </Button>
-                )}
-              </For>
-            </PopoverContent>
-          </Popover>
-        </Show>
+        <TurnRefs noteKey={props.note.key} turnRefs={props.note.turnRefs} />
         <span class="ms-auto inline-flex gap-1">
           <NoteEditor
             story={props.story}
@@ -271,6 +284,63 @@ const NoteBody = (props: { story: StoryId; id: NodeId; note: NoteMeta; q: string
         </span>
       </div>
     </div>
+  )
+}
+
+const RecalledNoteBody = (props: { id: NodeId; noteKey: string; q: string }) => {
+  const text = createMemo(() => fetchNote(props.id, props.noteKey))
+  return (
+    <div class="pt-1 pb-3 px-3">
+      <p class={PTEXT}>
+        <Marked text={text().body} q={props.q} />
+      </p>
+    </div>
+  )
+}
+
+/** Recalled notes injected into a turn's input: clickable branch turn refs and expandable CAS body preview. */
+export const RecalledNoteList = (props: {
+  id: NodeId
+  notes: readonly Pick<NoteMeta, "key" | "summary" | "turnRefs">[]
+  q: string
+}) => {
+  const [opened, setOpened] = createSignal<string[]>([])
+  return (
+    <Accordion multiple class="flex flex-col gap-1.5" value={opened()} onValueChange={setOpened}>
+      <For each={props.notes} keyed={(n) => n.key}>
+        {(n) => (
+          <AccordionItem value={n().key} class="rounded-base bg-alpha-1 overflow-hidden">
+            <div class="flex items-center gap-2 pr-2.5">
+              <AccordionHeader class="m-0 flex-1 min-w-0">
+                <AccordionTrigger class="w-full flex items-center gap-3 px-3 py-2 text-start" aria-label={n().key}>
+                  <span class="flex flex-col flex-1 min-w-0 gap-0.5">
+                    <span class="truncate text-footnote font-semibold text-ink">
+                      <Marked text={n().key} q={props.q} />
+                    </span>
+                    <span class="text-footnote font-normal text-ink-2">
+                      <Marked text={n().summary} q={props.q} />
+                    </span>
+                  </span>
+                  <Caret class={CARET} aria-hidden="true" />
+                </AccordionTrigger>
+              </AccordionHeader>
+              <Show when={n().turnRefs.length}>
+                <span class="shrink-0">
+                  <TurnRefs noteKey={n().key} turnRefs={n().turnRefs} />
+                </span>
+              </Show>
+            </div>
+            <AccordionPanel>
+              <Show when={opened().includes(n().key)}>
+                <AsyncView>
+                  <RecalledNoteBody id={props.id} noteKey={n().key} q={props.q} />
+                </AsyncView>
+              </Show>
+            </AccordionPanel>
+          </AccordionItem>
+        )}
+      </For>
+    </Accordion>
   )
 }
 

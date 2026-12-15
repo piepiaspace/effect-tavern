@@ -12,6 +12,7 @@ import {
 } from "./lore.ts"
 import { Schema } from "effect"
 import { hasCardPersona, normalizeLore, type CardPersona, type Card } from "./card.ts"
+import { cardTextSlots } from "./card-slots.ts"
 import { Format, Fragment, Snippet, type Slotted } from "./fragment.ts"
 import { expand, nameOk, Names, unfilled } from "./names.ts"
 import { Entry as LexiconEntry, PolishConfig } from "./polish.ts"
@@ -393,27 +394,9 @@ export const resolveWithTrace = (
   // every text that goes out, or that a client fills and sends: what a player may be asked to name
   const out = [
     profile,
-    ...card.fiction.flatMap((x) => x.text ?? []),
-    ...card.greetings.flatMap((g) => [g.text ?? "", g.note ?? ""]),
-    ...(card.passages ?? []).flatMap((g) => [g.text ?? "", g.note ?? ""]),
-    ...card.lore
-      .filter((e) => e.enabled !== false)
-      .map(normalizeLore)
-      .flatMap((e) => [
-        ...(e.title ? [e.title] : []),
-        ...(e.summary ? [e.summary] : []),
-        ...(e.judge ? [e.judge] : []),
-        ...e.layers,
-        ...(e.sections ?? []).flatMap((s) => [s.title ?? "", s.text]),
-      ]),
+    ...cardTextSlots(card, { includePersona: false }).map(([, text]) => text),
     ...written.flatMap(entryTexts),
-    ...card.guard,
-    ...(card.storybook?.knots ?? []).flatMap((k) => [
-      k.title,
-      k.brief,
-      ...(k.diverts ?? []).flatMap((d) => (d.cue !== undefined ? [d.cue] : [])),
-    ]),
-    ...raw.flatMap((t) => [t.text, t.judge ?? ""]),
+    ...raw.filter((t) => t.from !== "card").flatMap((t) => [t.text, t.judge ?? ""]),
     ...allSnippets.flatMap((s) => [s.text, s.after ?? ""]),
     ...(pack?.polish?.judges ?? []).filter((j) => j.enabled !== false).flatMap((j) => [j.label, j.judge]),
   ]

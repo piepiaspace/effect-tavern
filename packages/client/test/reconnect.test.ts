@@ -22,7 +22,6 @@ import {
   registry,
   updateComposition,
   working,
-  type CardView,
   type Wire,
   apply,
 } from "../src/store.ts"
@@ -30,7 +29,7 @@ import { failureText } from "../src/failure.ts"
 import { t } from "../src/i18n.ts"
 import { createTurn } from "../src/turn.ts"
 import { listen, type Ends } from "../src/wire.ts"
-import { timelineNode as node } from "./fixtures.ts"
+import { makeCardView, timelineNode as node } from "./fixtures.ts"
 
 let frames: (() => void)[] = []
 ;(globalThis as any).requestAnimationFrame = (f: () => void) => frames.push(f)
@@ -124,7 +123,7 @@ const act = (text: string) => {
   playOut()
 }
 
-registry.set(card, { input: "act", greetings: [] } as unknown as CardView)
+registry.set(card, makeCardView())
 registry.set(log, server)
 
 // (a) cut mid-stream with the page active: the timeline read at once and the turn re-attached; its later events

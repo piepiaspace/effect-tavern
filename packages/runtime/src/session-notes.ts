@@ -38,13 +38,22 @@ export const notesFor = (
     return S.amend(id, (cur) => ({ node: { ...cur, noteOps: mergeNoteOps(cur.noteOps, ops) }, fold: false, bodies }))!
   }
   return {
-    /** One note in force at `id`, in full. */
+    /** One note in force at `id` (or recalled on `id` if later forgotten/overwritten), in full. */
     note: (id: NodeId, key: string): NoteText => {
-      const note = now().derived.at(chain(id)).notes().get(cleanKey(key))
-      if (!note) throw new Rejected({ message: `node ${id}: no note "${key}"` })
-      const texts = port.readNoteBodies([note.bodyHash, ...(note.supersedes ? [note.supersedes] : [])])
-      const before = note.supersedes && texts.get(note.supersedes)
-      return { key: note.key, body: texts.get(note.bodyHash) ?? "", ...(before !== undefined && { before }) }
+      const path = chain(id)
+      const cleaned = cleanKey(key)
+      const live = now().derived.at(path).notes().get(cleaned)
+      if (live) {
+        const texts = port.readNoteBodies([live.bodyHash, ...(live.supersedes ? [live.supersedes] : [])])
+        const before = live.supersedes && texts.get(live.supersedes)
+        return { key: live.key, body: texts.get(live.bodyHash) ?? "", ...(before !== undefined && { before }) }
+      }
+      const recalled = path.at(-1)?.recalledNotes?.find((n) => cleanKey(n.key) === cleaned)
+      if (recalled) {
+        const texts = port.readNoteBodies([recalled.bodyHash])
+        return { key: recalled.key, body: texts.get(recalled.bodyHash) ?? "" }
+      }
+      throw new Rejected({ message: `node ${id}: no note "${key}"` })
     },
     /** A note the player writes: it cites the turns it already did, or the one it is written at. */
     setNote: (id: NodeId, draft: { key: string; summary: string; body: string }): Change =>

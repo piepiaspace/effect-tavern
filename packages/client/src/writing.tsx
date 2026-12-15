@@ -1,3 +1,5 @@
+import { effectiveDreaming } from "@effect-tavern/runtime/src/card.ts"
+import type { StoryId } from "@effect-tavern/runtime/src/ids.ts"
 import { PALETTE_TAGS, type PackEntry, type PaletteTag } from "@effect-tavern/runtime/src/layer.ts"
 import { expand } from "@effect-tavern/runtime/src/names.ts"
 import { Button } from "@ui-sdk/solid/button"
@@ -99,7 +101,21 @@ export const WritingPage = () => {
   const ownStoryRow = () => stories()?.stories.find((row) => row.id === current().story && row.card === cid())
   const ownStory = () => ownStoryRow()?.id
   const story = () => (onCardPage(current()) ? undefined : ownStory())
-  const dreamingOn = () => ownStoryRow()?.dreaming ?? view()?.dreaming ?? true
+  const dreamingPending = pendingTable<boolean>()
+  const dreamingOn = () => {
+    const sid = story()
+    const confirmed = effectiveDreaming(ownStoryRow()?.dreaming, view()?.dreaming)
+    return sid === undefined ? confirmed : dreamingPending.shown(String(sid), confirmed)
+  }
+  const toggleDreaming = async (sid: StoryId) => {
+    const next = !dreamingOn()
+    const cardDefault = view()?.dreaming ?? true
+    setError("")
+    if (
+      !(await dreamingPending.ask(String(sid), next, () => setStoryDreaming(sid, next === cardDefault ? null : next)))
+    )
+      failed()
+  }
   const reuseStory = () => (onCardPage(current()) && log().nodes.size === 0 ? ownStory() : undefined)
   const canChoose = () => story() !== undefined || !isFreeChat(view())
   const selected = () => list().find((p) => p.id === view()?.pack)
@@ -241,11 +257,7 @@ export const WritingPage = () => {
               {(sid) => (
                 <div class="flex items-center gap-2.5 flex-none">
                   <span class="text-footnote font-semibold text-ink-2">{t("workshop.dreaming")}</span>
-                  <Switch
-                    label={t("workshop.dreaming")}
-                    on={dreamingOn()}
-                    onFlip={() => act(setStoryDreaming(sid(), !dreamingOn()))}
-                  />
+                  <Switch label={t("workshop.dreaming")} on={dreamingOn()} onFlip={() => void toggleDreaming(sid())} />
                 </div>
               )}
             </Show>

@@ -31,11 +31,9 @@ export interface Line {
 }
 
 /** The scene's prose ("" leaves the tag out), then `<input>`: the line and the note. */
-const sceneState = (scene: string, input: { text?: string; note?: string }, direction?: string) => {
-  const line = [input.text, !direction && input.note && `Player note: ${input.note}`].filter(Boolean).join("\n")
-  return [scene && tag("scene", scene), line && tag("input", line), direction && tag("stage_directions", direction)]
-    .filter(Boolean)
-    .join("\n\n")
+const sceneState = (scene: string, input: { text?: string; note?: string }) => {
+  const line = [input.text, input.note?.trim() && `Player note: ${input.note}`].filter(Boolean).join("\n")
+  return [scene && tag("scene", scene), line && tag("input", line)].filter(Boolean).join("\n\n")
 }
 
 const boolQ = (instructions: string, criteria?: { readonly true: string; readonly false: string }): Question =>
@@ -136,10 +134,9 @@ export const lookupSelect = (
 export const theaterQuestions = (o: {
   scene: string
   input: { text?: string; note?: string }
-  direction?: string
   products: readonly { id: string; judge?: string }[]
 }): { state: string; questions: Record<string, Question> } => ({
-  state: sceneState(o.scene, o.input, o.direction),
+  state: sceneState(o.scene, o.input),
   questions: Object.fromEntries(o.products.map((x) => [x.id, boolQ(`${JUDGE_ASK}${x.judge ?? ""}`)])),
 })
 /** The answers read back per theater, and the ones to skip: only a clear no (under `LO`); a middle answer, a clear

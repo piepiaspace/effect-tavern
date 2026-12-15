@@ -385,7 +385,7 @@ test("a story that does not dream still keeps its window's handoff at the prewar
       await collect(lib.submit(story, { kind: "act", input: { text: "Wait." } }))
       const base = lib.session(story).log.head!
       await Effect.runPromise(lib.drain)
-      await vi.waitFor(() => assert.equal(lib.turn(story).activity.keeping, undefined))
+      assert.equal(lib.turn(story).activity.keeping, undefined)
       const node = lib.session(story).log.nodes.get(base)!
       assert.deepEqual(asked, own ? ["handoff", "dream"] : ["handoff"])
       assert.equal(node.handoff, "They wait by the port.")
@@ -393,6 +393,26 @@ test("a story that does not dream still keeps its window's handoff at the prewar
     } finally {
       await Effect.runPromise(lib.close)
       data.close()
+    }
+  }
+})
+
+test("saving a card with memory.dreaming: false stops an active dream on stories following the card", async () => {
+  for (const own of [null, true] as const) {
+    const d = await dreaming({ card: chat, ...(own !== null && { dreams: own }) })
+    try {
+      const { card } = d.lib.cards.whole(chat.id)
+      d.lib.cards.save(chat.id, { ...card, memory: { dreaming: false } })
+      const stops = own === null
+      assert.equal(d.lib.turn(d.story).activity.keeping, stops ? undefined : d.base)
+      await vi.waitFor(() => assert.equal(d.call.abortSignal?.aborted, stops))
+      d.release.resolve()
+      await d.idle()
+      assert.equal(held(d), stops ? 0 : 1)
+    } finally {
+      d.release.resolve()
+      d.lib.abort()
+      d.data.close()
     }
   }
 })

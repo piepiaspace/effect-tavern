@@ -87,7 +87,6 @@ test("a rapid next turn and Stop preempt sleep-time motifs while the composer is
         assert.ok(events.every((e) => e.kind !== "error"))
         const child = s.log.nodes.get(s.log.head!)!
         assert.equal(child.parent, anchor)
-        assert.equal(child.direction, undefined)
       }
       assert.equal(call.abortSignal?.aborted, true)
       release.resolve()

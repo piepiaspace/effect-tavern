@@ -31,7 +31,7 @@ import {
   type StoryRow,
 } from "../src/store.ts"
 import { createBrowserFixture } from "./fixture-runner.ts"
-import { timelineNode } from "./fixtures.ts"
+import { makeStoryRow, timelineNode } from "./fixtures.ts"
 import { quiet, tracked, until } from "./settle.ts"
 import "../src/app.css"
 
@@ -81,19 +81,14 @@ let pack: Pack = {
   ],
 }
 const local: Local = { id: "local", card: FERRY, name: "渡口" }
-const story: StoryRow = {
+const story: StoryRow = makeStoryRow({
   id: StoryId.make(10),
   card: FERRY,
   title: "第一夜",
-  starred: false,
-  dreaming: null,
   pack: pack.id,
-  persona: null,
   updated: 0,
   turns: 50,
-  last: null,
-  busy: null,
-}
+})
 const viewOf = (c: Card, withPack: boolean) => {
   const { meta, ...projection } = cardView(c, withPack ? { pack, local } : {})
   return {

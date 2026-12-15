@@ -66,18 +66,66 @@ export interface CondLeaf {
 const walkCondLeaves = (c: CondLeaf): CondLeaf[] =>
   c.all ? c.all.flatMap(walkCondLeaves) : c.any ? c.any.flatMap(walkCondLeaves) : c.not ? walkCondLeaves(c.not) : [c]
 
+export interface CheckCondOptions {
+  readonly derivedKeys?: ReadonlySet<string>
+  readonly loreIds?: ReadonlySet<string>
+}
+
 export const checkCondAgainstState = (
   cond: CondLeaf,
   compiled: CompiledState,
   at: string,
-  options: { readonly derivedKeys?: ReadonlySet<string> } = {},
+  options: CheckCondOptions = {},
 ): readonly StateDiagnostic[] => {
   const diagnostics: StateDiagnostic[] = []
   for (const leaf of walkCondLeaves(cond)) {
     if (leaf.event !== undefined || leaf.path === undefined) continue
     const tokens = pointerToTokens(leaf.path)
     const head = tokens[0]
-    if (head === "lore") continue
+    if (head === "lore") {
+      if (options.loreIds) {
+        const key = tokens.slice(1).join(".")
+        const dot = key.lastIndexOf(".")
+        const id = dot < 0 ? "" : key.slice(0, dot)
+        const counter = dot < 0 ? "" : key.slice(dot + 1)
+        if (!options.loreIds.has(id) || !["since", "shown", "floor"].includes(counter)) {
+          diagnostics.push({
+            rule: "state-path",
+            level: "error",
+            path: at,
+            message: `${leaf.path}: not a counter of a declared lore entry`,
+            hint: "read lore.<id>.since, .shown or .floor of an entry the card has",
+          })
+        }
+      }
+      continue
+    }
+    if (head === "meta") {
+      const rest = tokens.slice(1)
+      const pointer = tokensToPointer(rest.slice(0, -1))
+      const key = rest.at(-1) ?? ""
+      const node = compiled.resolvePointer(pointer)
+      const keys = !node
+        ? []
+        : [
+            "label",
+            ...(node.min !== undefined ? ["min"] : []),
+            ...(node.max !== undefined ? ["max"] : []),
+            ...(node.min !== undefined && node.max !== undefined ? ["ratio"] : []),
+            ...(node.annotations.bands ? ["band", "bandLabel"] : []),
+          ]
+      if (!keys.includes(key)) {
+        const dotted = pointerToTokens(pointer).join(".")
+        diagnostics.push({
+          rule: "state-path",
+          level: "error",
+          path: at,
+          message: `${leaf.path}: ${node ? `${dotted} has no metadata ${key}` : `${dotted} is not a field of card.state`}`,
+          hint: node ? `its metadata: ${keys.join(", ")}` : "fix the spelling, or declare the field",
+        })
+      }
+      continue
+    }
     if (head === "derived") {
       if (options.derivedKeys && tokens.length >= 2 && !options.derivedKeys.has(tokens[1])) {
         diagnostics.push({

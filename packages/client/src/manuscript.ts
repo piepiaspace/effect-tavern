@@ -13,6 +13,8 @@ import {
   type Greeting,
   type LoreEntry,
 } from "@effect-tavern/runtime/src/card.ts"
+import { cardTextSlots } from "@effect-tavern/runtime/src/card-slots.ts"
+import { CardId } from "@effect-tavern/runtime/src/ids.ts"
 import { policy } from "@effect-tavern/runtime/src/lore.ts"
 import { isConstrainedFiction, type Fragment } from "@effect-tavern/runtime/src/fragment.ts"
 import { holes } from "@effect-tavern/runtime/src/names.ts"
@@ -147,42 +149,13 @@ export const manuscriptOf = (card: Card): Manuscript => ({
   prompts: cardPromptsOf(card),
 })
 
+const BLANK_CARD: Card = { id: CardId.make("_"), fiction: [], greetings: [], lore: [], guard: [] }
+
 /** Every `{{key}}` placeholder referenced across the manuscript's texts (and any read-only card texts), plus any keys already in `m.names`. */
 export const cardHoles = (m: Manuscript, card?: Card): string[] => {
-  const promptsIn = (value: unknown): string[] => {
-    if (!value || typeof value !== "object") return []
-    return Object.entries(value).flatMap(([key, child]) => [
-      ...(key === "x-prompt" && typeof child === "string" ? [child] : []),
-      ...promptsIn(child),
-    ])
-  }
-  const stringsIn = (value: unknown): string[] =>
-    typeof value === "string"
-      ? [value]
-      : value && typeof value === "object"
-        ? Object.values(value).flatMap(stringsIn)
-        : []
-  const text = [
-    m.personaText,
-    ...m.openings.flatMap((o) => [o.text, o.note ?? ""]),
-    ...m.prompts.flatMap((p) => [
-      p.title,
-      p.hint,
-      p.judge ?? "",
-      ...(p.layers ?? [p.body]),
-      ...p.sections.flatMap((s) => [s.title, s.body]),
-    ]),
-    ...(card?.guard ?? []),
-    ...((m.storybook ?? card?.storybook)?.knots ?? []).flatMap((k) => [
-      k.title,
-      k.brief,
-      ...(k.diverts ?? []).flatMap((d) => (d.cue !== undefined ? [d.cue] : [])),
-    ]),
-    ...(card?.passages ?? []).flatMap((g) => [g.text ?? "", g.note ?? ""]),
-    ...(card?.theaters ?? []).flatMap((p) => [p.text, p.judge ?? ""]),
-    ...promptsIn(card?.state),
-    ...(card?.views ?? []).flatMap((view) => stringsIn(view.consts)),
-  ].join("\n")
+  const text = cardTextSlots(cardOf(card ?? BLANK_CARD, m))
+    .map(([, slot]) => slot)
+    .join("\n")
   const found = holes(text)
   for (const k of Object.keys(m.names)) if (!found.includes(k)) found.push(k)
   return found.filter((k) => k !== "user")

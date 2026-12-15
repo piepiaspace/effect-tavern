@@ -21,10 +21,6 @@ type NoteBearing = {
   readonly noteOps?: readonly NoteDeltaOp[]
   readonly recalledNotes?: readonly NoteRecallSnapshot[]
 }
-const hasNoteRefs = (node: Noded) => {
-  const n = node as NoteBearing
-  return n.noteOps !== undefined || n.recalledNotes !== undefined
-}
 
 /** The bodies a change files, then each landed node's edges as they stand now: after the nodes' own rows. */
 export const noteSteps = (
@@ -35,8 +31,11 @@ export const noteSteps = (
   const referenced = new Set<ObjectId>()
   const edgeSteps: Step[] = []
   for (const node of landed) {
-    if (!hasNoteRefs(node)) continue
     const hashes = turnNoteHashes(node as NoteBearing)
+    if (!hashes.length) {
+      edgeSteps.push(run("delete from note_ref where story=? and node=?", story, node.id))
+      continue
+    }
     for (const h of hashes) referenced.add(h)
     const named = JSON.stringify(hashes)
     edgeSteps.push(
@@ -66,22 +65,22 @@ export const noteSteps = (
   return [...blobSteps, ...edgeSteps]
 }
 
-/** The blobs a write may let go of, read before it: all a dropped node names, and what a rewritten note named. */
+/** The blobs a write may let go of, read before it: all a dropped node names, and what a rewritten node named. */
 export const releasedHashes = (
   db: Database,
   story: StoryId,
   dropped: readonly NodeId[],
   landed: readonly Noded[],
 ): string[] => {
-  const noted = landed.filter(hasNoteRefs).map((n) => n.id)
-  if (!dropped.length && !noted.length) return []
+  const touched = landed.map((n) => n.id)
+  if (!dropped.length && !touched.length) return []
   const rows = db
     .query(
       `select r.hash from call c join call_ref r on r.seq=c.seq
          where c.story=?1 and c.node in (select value from json_each(?2))
        union select hash from note_ref where story=?1 and node in (select value from json_each(?3))`,
     )
-    .all(story, JSON.stringify(dropped), JSON.stringify([...dropped, ...noted])) as { hash: string }[]
+    .all(story, JSON.stringify(dropped), JSON.stringify([...dropped, ...touched])) as { hash: string }[]
   return rows.map((r) => r.hash)
 }
 

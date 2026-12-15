@@ -31,6 +31,7 @@ import type { ActiveContextView, NoteText, TurnDetail } from "@effect-tavern/run
 import type { DecisionConfig, DecisionProbe } from "@effect-tavern/provider/src/decision.ts"
 import type { Probe, Provider, SecretView } from "@effect-tavern/provider/src/providers.ts"
 import type { Card } from "@effect-tavern/runtime/src/card.ts"
+import type { StorybookSpec } from "@effect-tavern/runtime/src/storybook.ts"
 import type { Hat } from "@effect-tavern/runtime/src/fragment.ts"
 import type { Input } from "@effect-tavern/runtime/src/journal.ts"
 import { acceptListing, callStory as call, fetchStories, postAction, readStoryEvents } from "./story-wire.ts"
@@ -380,6 +381,9 @@ const shelved = (res: Promise<Response>): Promise<ShelfCard> =>
   )
 export const importCard = (text: string, replace = false): Promise<ShelfCard> =>
   shelved(call(`${base}/cards${replace ? "?replace=1" : ""}`, { method: "POST", body: text }))
+/** Parses a raw YAML/JSON external storybook on the server and returns the decoded spec. */
+export const parseStorybook = async (text: string): Promise<StorybookSpec> =>
+  (await got<{ storybook: StorybookSpec }>(call(`${base}/storybook/parse`, { method: "POST", body: text }))).storybook
 /** One card at its own https link: the server reads it once and it goes through the same gate as a file. */
 export const importLink = (url: string, replace = false): Promise<ShelfCard> =>
   shelved(call(`${base}/cards/link`, json("POST", { url, replace } satisfies ApiPayload<"cards", "link">)))

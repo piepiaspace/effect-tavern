@@ -10,6 +10,7 @@ import { Confirm } from "../src/controls.tsx"
 import { registry, stories, type DepotRow, type DepotView, type ShelfCard } from "../src/store.ts"
 import "../src/app.css"
 import { createBrowserFixture } from "./fixture-runner.ts"
+import { makeStoryRow } from "./fixtures.ts"
 import { quiet, tracked } from "./settle.ts"
 
 const fixture = createBrowserFixture()
@@ -323,21 +324,7 @@ const run = async () => {
   shelf = [...shelf, { id: CardId.make("busy"), title: "有故事", origin: { via: "workshop" } }]
   registry.set(stories, {
     current: StoryId.make(1),
-    stories: [
-      {
-        id: StoryId.make(1),
-        card: CardId.make("busy"),
-        title: "旧档",
-        starred: false,
-        dreaming: null,
-        pack: null,
-        persona: null,
-        updated: 1,
-        turns: 2,
-        last: null,
-        busy: null,
-      },
-    ],
+    stories: [makeStoryRow({ id: StoryId.make(1), card: CardId.make("busy"), title: "旧档", turns: 2 })],
   })
   await give("gamma.yaml", "id: gamma\ntitle: 丙\n") // any write reads the shelf again
   check(rows().includes("有故事工坊"), `a workshop card says so: ${rows().join("|")}`)

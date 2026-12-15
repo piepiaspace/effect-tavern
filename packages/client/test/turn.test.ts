@@ -1,8 +1,7 @@
 import { test } from "vite-plus/test"
 import { NodeId, ProductId, StoryId } from "@effect-tavern/runtime/src/ids.ts"
-import { timelineNode as node } from "./fixtures.ts"
+import { makeCardView, timelineNode as node, token } from "./fixtures.ts"
 import { composition, updateComposition } from "../src/store.ts"
-import { token } from "./fixtures.ts"
 // The turn in flight (src/turn.ts) on a scripted wire: an act lands; a stop the server withdraws puts the line back in
 // its box, one it halts waits on the same stream for the stopped node (or record's error, the line back); a failed
 // revision keeps the revision and gives the line back; a story switch drops the stream without withdrawing; a demand
@@ -24,7 +23,6 @@ import {
   stage,
   stories,
   working,
-  type CardView,
   type StoryRow,
   type Wire,
 } from "../src/store.ts"
@@ -66,7 +64,7 @@ const turn = createTurn({
   notifyError: (msg) => void notices.push(msg),
 })
 
-registry.set(card, { input: "act", greetings: [] } as unknown as CardView)
+registry.set(card, makeCardView())
 registry.set(log, L.of({ nodes: [node(0, null, "root")], head: NodeId.make(0) }))
 
 // (a) act → lookup → narrate → deltas → the node lands: nothing in flight, nothing left over

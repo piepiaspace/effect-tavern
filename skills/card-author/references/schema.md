@@ -92,7 +92,7 @@ Source of truth: `packages/runtime/src/card.ts`, `state.ts`, `state-check.ts`, `
 - **`media`**: `{ illustrations?: [{ theater }], portraits?: [{ id?, label?, catalog }], gallery?: string[], bgm?: { theater } }`. An illustration theater's value is `[{ afterParagraph, id }]` with `id` an `x-catalog` string. Bound catalogs require `https://` `baseUrl` and relative `variants`. `bgm` is a runtime contract only (no client audio player yet).
 - **`views` (`ViewShell`)**: `[{ id, label?, consumes?: string[], residency?: "latest" | "turn", when?: Cond, consts?: Record<string, ConstValue>, media?: [{ id, catalog, label? }], html, css? }]`. Full reference in [views.md](views.md).
 
-### 8. `Cond`, `names`, `guard`, `lexicon` & `heading`
+### 8. `Cond`, `names`, `guard`, `lexicon`, `heading`, `memory` & `storybook`
 
 - **`Cond`:** `{ path, is }`, `{ path, op: "lt" | "lte" | "gt" | "gte", value }`, `{ path, band: string | string[] }`, `{ all: Cond[] }`, `{ any: Cond[] }`, `{ not: Cond }`, `{ event: string }`.
   - Paths: a JSON Pointer or dot path into state (`/scene/place`, `scene.place`, `bond`), `derived.<key>`, `meta.<path>.<prop>`, `lore.<id>.since | shown | floor`.
@@ -115,4 +115,4 @@ Source of truth: `packages/runtime/src/card.ts`, `state.ts`, `state-check.ts`, `
 
 ## Static Checks (`card check`)
 
-Schema decode + `packages/runtime/src/lint.ts` / `state-check.ts` / `view-check.ts`. Every JSON Pointer in a `Cond`, a greeting or passage patch, `heading` and a view binding is checked against the state schema (`state-path`, `state-type`, `state-band`, `state-patch`, `state-schema`); the others are `duplicate-id`, `empty-greeting`, `empty-passage`, `empty-theater`, `empty-text`, `unfilled-name`, `view`, `view-binding`, `media`, `lore`, `lexicon`, `theater`. `card check --json` lists each with its path.
+Schema decode + `packages/runtime/src/lint.ts` / `state-check.ts` / `view-check.ts`. Every JSON Pointer in a `Cond`, a greeting or passage patch, `heading` and a view binding is checked against the state schema (`state-path`, `state-type`, `state-band`, `state-patch`, `state-schema`); the others are `duplicate-id`, `empty-greeting`, `empty-passage`, `empty-theater`, `empty-text`, `unfilled-name`, `view`, `view-binding`, `media`, `lore`, `lexicon`, `theater`, `storybook-graph`. `card check --json` lists each with its path.

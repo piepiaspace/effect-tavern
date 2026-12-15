@@ -1,10 +1,12 @@
 import { t } from "../src/i18n.ts"
 import { CardId } from "@effect-tavern/runtime/src/ids.ts"
+import { CARD_BYTES } from "@effect-tavern/runtime/src/library.ts"
 // The workshop in a real browser (test/ui.ts builds this beside test/cards.tsx): its two pages as the app mounts them,
 // over a stand-in for the server's shelf. Verifies the dual-tab ManuscriptPage (Tab 1: 卡面与开场, Tab 2: 提示词
 // reusing PromptsTab(source="card")), POV/persona controls, lossless round-trip, access.player=false
 // preservation on card lore, conflict handling, export/delete, and zero Solid 2.0 diagnostics.
 import { render } from "@solidjs/web"
+import { createAgent } from "@ui-sdk/solid/agent"
 import { loreLayers, type Card } from "@effect-tavern/runtime/src/card.ts"
 import { Show } from "solid-js"
 import { read } from "../src/bridge.ts"
@@ -535,14 +537,36 @@ const run = async () => {
   )
 
   // Storybook secondary entry: clicking WorkshopRow opens import modal; invalid state path shows inline alert; valid mounts & removes
-  await press("外挂剧本")
-  const sendBook = (obj: unknown, name: string) => {
+  const agent = createAgent({ allow: () => true })
+  await press("管理外挂剧本")
+  check(
+    await until(() => Boolean(document.querySelector('.import-modal .import-card input[type="file"]'))),
+    "storybook import modal opens via distinct trigger label",
+  )
+  const modalSnap = agent.snapshot()
+  const modalLabels = modalSnap.map((e) => e.label).filter(Boolean)
+  const dupLabels = modalLabels.filter((l, i) => modalLabels.indexOf(l) !== i)
+  check(dupLabels.length === 0, `storybook modal has no duplicate accessible names: ${dupLabels.join(", ")}`)
+
+  const sendBookFile = (file: File) => {
     const bookInput = document.querySelector<HTMLInputElement>('.import-modal .import-card input[type="file"]')!
     const dtBook = new DataTransfer()
-    dtBook.items.add(new File([JSON.stringify(obj)], name, { type: "application/json" }))
+    dtBook.items.add(file)
     bookInput.files = dtBook.files
     bookInput.dispatchEvent(new Event("change", { bubbles: true }))
   }
+  const sendBook = (obj: unknown, name: string) =>
+    sendBookFile(new File([JSON.stringify(obj)], name, { type: "application/json" }))
+
+  // Oversized file hits shared StructuredFileDrop file-too-large check
+  sendBookFile(new File([new Uint8Array(CARD_BYTES + 1)], "huge.storybook.json", { type: "application/json" }))
+  check(
+    await until(() =>
+      flat(document.body.textContent).includes(flat(t("cards.tooLarge", { n: CARD_BYTES / (1024 * 1024) }))),
+    ),
+    "storybook modal reports file-too-large via shared StructuredFileDrop",
+  )
+
   sendBook(
     {
       knots: [
@@ -559,8 +583,16 @@ const run = async () => {
     "bad.storybook.json",
   )
   check(
-    await until(() => !held.get("made")?.storybook && flat(document.body.textContent).includes("剧本校验未通过")),
-    "workshop refuses storybook with invalid state path inline in modal",
+    await until(() => {
+      const alert = document.querySelector('.import-modal [role="alert"]')
+      const pre = alert?.querySelector("pre.mono")
+      return (
+        !held.get("made")?.storybook &&
+        Boolean(alert?.textContent?.includes(t("workshop.storybookInvalid"))) &&
+        Boolean(pre?.textContent?.includes("storybook.knots.s.diverts[0].when"))
+      )
+    }),
+    "workshop refuses storybook with invalid state path inline in modal with monospace diagnostic block",
   )
   sendBook(
     {
@@ -583,7 +615,7 @@ const run = async () => {
     ),
     "workshop mounts valid storybook and displays summary in WorkshopRow",
   )
-  await press("外挂剧本")
+  await press("管理外挂剧本")
   check(
     await until(
       () =>

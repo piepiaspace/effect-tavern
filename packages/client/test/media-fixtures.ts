@@ -2,20 +2,10 @@
 import { CardId, ProductId, StoryId } from "@effect-tavern/runtime/src/ids.ts"
 import type { Theater } from "@effect-tavern/runtime/src/theater.ts"
 import type { StoryRow } from "../src/store.ts"
+import { makeStoryRow } from "./fixtures.ts"
 
-export const storyRow = (id: number, cardId: string): StoryRow => ({
-  id: StoryId.make(id),
-  card: CardId.make(cardId),
-  busy: null,
-  title: null,
-  starred: false,
-  dreaming: null,
-  pack: null,
-  persona: null,
-  updated: 1,
-  turns: 1,
-  last: null,
-})
+export const storyRow = (id: number, cardId: string): StoryRow =>
+  makeStoryRow({ id: StoryId.make(id), card: CardId.make(cardId), turns: 1 })
 
 /** A theater of the player's own making, under an id no code knows. */
 export const customSketch: Theater = {

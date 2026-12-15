@@ -34,7 +34,7 @@ import {
   type Tabs,
 } from "../src/store.ts"
 import { createBrowserFixture } from "./fixture-runner.ts"
-import { timelineNode } from "./fixtures.ts"
+import { makeStoryRow, timelineNode } from "./fixtures.ts"
 import { quiet, touch, tracked, until } from "./settle.ts"
 import "../src/app.css"
 
@@ -61,19 +61,13 @@ const hatList: Hat[] = [
   // tool handshakes in the review slots alone: a conflict on a model without tools only where review runs
   { id: HatId.make("hat-review"), name: "复核握手", review: { head: [{ role: "tool", toolName: "ack", text: "ok" }] } },
 ]
-let storyRow: StoryRow = {
+let storyRow: StoryRow = makeStoryRow({
   id: StoryId.make(10),
   card: CardId.make(CARD),
   title: STORY_TITLE,
-  starred: false,
-  dreaming: null,
-  pack: null,
-  persona: null,
   updated: Date.now(),
   turns: 1,
-  last: null,
-  busy: null,
-}
+})
 const readerTabs = (): Tabs => ({
   list: [{ id: 1, story: StoryId.make(10), card: CardId.make(CARD), page: "reader", under: [] }],
   active: 1,

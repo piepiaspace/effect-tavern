@@ -18,7 +18,7 @@ import { key, type Disclosure } from "./lore.ts"
 import type { PlayerCatalogItem } from "./projection.ts"
 import { fieldMeta, getAtPointer, type CompiledState } from "./state.ts"
 import type { CompiledLogic } from "./state-check.ts"
-import { activeKnotsOn } from "./storybook.ts"
+import { activeKnotsOn, settlePureDiverts } from "./storybook.ts"
 import { tokens } from "./tokens.ts"
 
 const title = (ref: string, state: Schema.Json): string | undefined => {
@@ -350,15 +350,27 @@ export const derivedFor = (core: TurnMemoCore, assembly: Assembly, policy: () =>
       needsPrewarm: () => {
         const w = retained()
         const p = policy()
-        return Number.isFinite(p.prewarm) && p.prewarm > 0 && w.tokens >= p.prewarm && !w.hasPrewarmedHandoff
+        return (
+          Number.isFinite(p.prewarm) &&
+          p.prewarm > 0 &&
+          Math.max(w.tokens, w.preSwapTokens) >= p.prewarm &&
+          !w.hasPrewarmedHandoff
+        )
       },
       fold: () => retained().start,
       summary: () => retained().summary,
       history: () => narratorHistory(path, retained().summary, retained().start),
       /** The notes in force here, by key, in the order they were last written. */
       notes: () => core.notes(path),
-      /** Active storybook knot ids folded along `path` (empty when the card has no storybook). */
-      activeKnots: () => activeKnotsOn(prepared.card.storybook, path),
+      /** Active storybook knot ids folded along `path` with pure `when` diverts settled to fixpoint. */
+      activeKnots: (openState?: Schema.Json, gateEvents?: readonly string[]) => {
+        const book = prepared.card.storybook
+        if (!book) return []
+        const base = activeKnotsOn(book, path)
+        const scope = gated(path, [], openState ?? last().state, along())
+        const evs = gateEvents ?? last().events
+        return settlePureDiverts(book, base, scope, evs)
+      },
       settle: (t: Turn) => settleTurn(last().state, t),
       node: (withCatalog = true): Node => {
         const t = path.at(-1)!

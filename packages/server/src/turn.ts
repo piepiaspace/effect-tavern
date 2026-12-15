@@ -391,12 +391,15 @@ export const makeTurn = (
       return Scope.close(scope, Exit.void)
     }),
     /** Awaits background motifs preparation and keeping (handoff, dream) fibers to complete naturally. */
-    drain: Effect.suspend(() =>
-      Effect.all([FiberHandle.awaitEmpty(prepareHandle), FiberHandle.awaitEmpty(keepHandle)], {
-        concurrency: "unbounded",
-        discard: true,
-      }),
-    ),
+    drain: Effect.whileLoop({
+      while: () => !closed && (preparing !== undefined || keeping !== undefined || pendingKeep !== undefined),
+      body: () =>
+        Effect.all([FiberHandle.awaitEmpty(prepareHandle), FiberHandle.awaitEmpty(keepHandle)], {
+          concurrency: "unbounded",
+          discard: true,
+        }),
+      step: () => {},
+    }),
     /** The snapshot and the live events while a turn runs; a failure nobody heard, once; none when idle. */
     attach: (): { phase: Phase | null; node?: NodeId; draft: Draft | null; events: Stream.Stream<Out> } | undefined => {
       if (run)

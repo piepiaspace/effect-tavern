@@ -141,6 +141,8 @@ export interface ActiveWindow {
   readonly start: number
   readonly absolute: number
   readonly tokens: number
+  /** Active window tokens before any swap computed on this turn (used by `needsPrewarm` when a turn jumps across `swapCeiling`). */
+  readonly preSwapTokens: number
   readonly summary: Summary | undefined
   /** True when a handoff exists in the active window and the uncovered tail after it is still below `p.prewarm`. */
   readonly hasPrewarmedHandoff: boolean
@@ -187,6 +189,7 @@ export const resolveWindow = (
     start: effectiveStart,
     absolute: boundary + effectiveStart,
     tokens: metrics.tokens,
+    preSwapTokens: beforeSwap.tokens,
     summary: handoffBefore(turns, effectiveStart),
     hasPrewarmedHandoff: metrics.hasPrewarmedHandoff,
     swapStart,

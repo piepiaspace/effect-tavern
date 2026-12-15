@@ -1,31 +1,20 @@
 // Workshop Memory (Dreaming) toggle and lightweight external Storybook mount row + modal (#343).
 // Deliberately no visual graph editor or free-text textarea: clicking the row opens a drop/file modal aligned with ImportCardDialog.
 import type { Card } from "@effect-tavern/runtime/src/card.ts"
-import { CARD_BYTES } from "@effect-tavern/runtime/src/library.ts"
-import { compileState } from "@effect-tavern/runtime/src/state.ts"
-import { checkCondAgainstState } from "@effect-tavern/runtime/src/state-check.ts"
-import {
-  checkStorybook,
-  decodeStorybook,
-  storybookConds,
-  storybookSummary,
-  type StorybookSpec,
-} from "@effect-tavern/runtime/src/storybook.ts"
+import { CardId } from "@effect-tavern/runtime/src/ids.ts"
+import { lint, type Diagnostic } from "@effect-tavern/runtime/src/lint.ts"
+import { decodeStorybook, storybookSummary, type StorybookSpec } from "@effect-tavern/runtime/src/storybook.ts"
 import { Button } from "@ui-sdk/solid/button"
-import { FileInput } from "@ui-sdk/solid/file-input"
-import { createSignal, Show } from "solid-js"
+import { createEffect, createMemo, createSignal, Show } from "solid-js"
 import { dialogHandle, Modal, Switch } from "./controls.tsx"
-import { ImportDropStage } from "./empty-art.tsx"
-import { t } from "./i18n.ts"
+import { locale, t } from "./i18n.ts"
 import { Export, Next, Trash } from "./icons.tsx"
-import type { Manuscript } from "./manuscript.ts"
+import { cardOf, type Manuscript } from "./manuscript.ts"
+import { StructuredFileDrop } from "./structured-file-drop.tsx"
 import { notify } from "./toast.ts"
-import { coarse } from "./viewport.ts"
-import { saveFile } from "./wire.ts"
+import { parseStorybook, saveFile } from "./wire.ts"
 
-const ACCEPT = [".yaml", ".yml", ".json"]
-const isAndroid = () => typeof navigator !== "undefined" && /\bAndroid\b/i.test(navigator.userAgent)
-const validBookFile = (f: File) => (/\.(?:ya?ml|json)$/i.test(f.name) ? null : "file-type")
+type RefusalNote = { text: string; lines?: string }
 
 const parseStorybookFile = async (file: File): Promise<StorybookSpec | null> => {
   if (!/\.(?:ya?ml|json)$/i.test(file.name)) return null
@@ -35,12 +24,17 @@ const parseStorybookFile = async (file: File): Promise<StorybookSpec | null> => 
   try {
     return decodeStorybook(JSON.parse(text) as unknown)
   } catch {
-    const res = await fetch("/api/storybook/parse", { method: "POST", body: text })
-    if (!res.ok) return null
-    const data = (await res.json()) as { storybook?: unknown }
-    return decodeStorybook(data.storybook)
+    return decodeStorybook(await parseStorybook(text))
   }
 }
+
+const storybookErrors = (candidate: Card): Diagnostic[] =>
+  lint(candidate).filter(
+    (d) => d.level === "error" && (d.rule.startsWith("storybook") || d.path.startsWith("storybook")),
+  )
+
+const formatDiagnostics = (errors: readonly Diagnostic[]): string =>
+  errors.map((d) => `${d.path}: ${d.message}`).join("\n")
 
 export const MemoryAndStorybookFields = (props: {
   cardId: string
@@ -49,37 +43,65 @@ export const MemoryAndStorybookFields = (props: {
   write: (edit: (m: Manuscript) => Manuscript) => void
 }) => {
   const modal = dialogHandle()
-  const [refused, setRefused] = createSignal<string | null>(null)
+  const [refused, setRefused] = createSignal<RefusalNote | null>(null)
   const [importing, setImporting] = createSignal(false)
+  let busy = false
+  let seq = 0
+
+  const cancelPending = () => {
+    seq++
+    busy = false
+    setImporting(false)
+    setRefused(null)
+  }
+
+  createEffect(
+    () => props.cardId,
+    (_id, prev) => {
+      if (prev === undefined) return
+      cancelPending()
+      modal.close()
+    },
+  )
+
+  const baseCard = (): Card =>
+    props.card ?? { id: CardId.make(props.cardId), fiction: [], greetings: [], lore: [], guard: [] }
+
+  const attachedLines = createMemo(() => {
+    if (!props.manuscript.storybook) return ""
+    return formatDiagnostics(storybookErrors(cardOf(baseCard(), props.manuscript)))
+  })
+
+  const shownRefusal = (): RefusalNote | null =>
+    refused() ?? (attachedLines() ? { text: t("workshop.storybookInvalid"), lines: attachedLines() } : null)
 
   const importFile = async (file: File) => {
+    if (busy) return
+    const run = ++seq
+    busy = true
     setRefused(null)
     setImporting(true)
     try {
       const spec = await parseStorybookFile(file)
+      if (run !== seq) return
       if (!spec) {
-        setRefused(t("workshop.storybookInvalid"))
+        setRefused({ text: t("workshop.storybookInvalid") })
         return
       }
-      const graphErrors = checkStorybook(spec)
-      if (graphErrors.length) {
-        setRefused(t("workshop.storybookInvalidDetail", { detail: graphErrors[0].message }))
-        return
-      }
-      const compiled = compileState(props.card?.state)
-      const condErrors = storybookConds(spec)
-        .flatMap(([path, cond]) => checkCondAgainstState(cond, compiled, path))
-        .filter((d) => d.level === "error")
-      if (condErrors.length) {
-        setRefused(t("workshop.storybookInvalidDetail", { detail: condErrors[0].message }))
+      const errors = storybookErrors(cardOf(baseCard(), { ...props.manuscript, storybook: spec }))
+      if (errors.length) {
+        setRefused({ text: t("workshop.storybookInvalid"), lines: formatDiagnostics(errors) })
         return
       }
       props.write((m) => ({ ...m, storybook: spec }))
       modal.close()
     } catch {
-      setRefused(t("workshop.storybookInvalid"))
+      if (run === seq) setRefused({ text: t("workshop.storybookInvalid") })
     } finally {
-      setImporting(false)
+      if (run === seq) {
+        busy = false
+        setImporting(false)
+      }
     }
   }
 
@@ -94,7 +116,11 @@ export const MemoryAndStorybookFields = (props: {
     const book = props.manuscript.storybook
     if (!book) return ""
     const s = storybookSummary(book)
-    return t("workshop.storybookSummary", { total: s.total, start: s.starts[0] ?? "", ends: s.ends })
+    return t("workshop.storybookSummary", {
+      total: s.total,
+      start: s.starts.join(locale() === "zh-CN" ? "、" : ", "),
+      ends: s.ends,
+    })
   }
 
   return (
@@ -116,26 +142,20 @@ export const MemoryAndStorybookFields = (props: {
           </h2>
           <Button
             class="btn sm ghost min-w-0 max-w-[65%] gap-1 pr-1.5 text-ink-2 font-normal"
-            aria-label={t("workshop.storybook")}
+            aria-label={t("workshop.storybookManage")}
             onClick={() => {
               setRefused(null)
               void modal.open()
             }}
           >
-            <span class={{ truncate: true, "text-ink-3": !summary() }}>
+            <span class={{ truncate: true, "text-ink-3": !summary(), "text-warn": Boolean(attachedLines()) }}>
               {summary() || t("workshop.storybookEmpty")}
             </span>
             <Next class="size-3.5 flex-none text-ink-3" aria-hidden="true" />
           </Button>
         </div>
       </section>
-      <Modal
-        title={t("workshop.storybook")}
-        narrow
-        class="import-modal"
-        controller={modal}
-        onClose={() => setRefused(null)}
-      >
+      <Modal title={t("workshop.storybook")} narrow class="import-modal" controller={modal} onClose={cancelPending}>
         <div class="modal-body import-card" data-importing={importing() ? "true" : undefined}>
           <Show when={props.manuscript.storybook}>
             <div class="flex items-center justify-between gap-2 px-3 py-2.5 rounded-base bg-alpha-1 text-footnote">
@@ -157,25 +177,23 @@ export const MemoryAndStorybookFields = (props: {
               </span>
             </div>
           </Show>
-          <FileInput
-            accept={coarse() || isAndroid() ? undefined : ACCEPT}
-            validate={validBookFile}
-            maxSize={CARD_BYTES}
+          <StructuredFileDrop
             disabled={importing()}
-            onValueChange={(_files, details) => {
-              const f = details.added[0]
-              details.cancel()
-              if (f) void importFile(f)
-            }}
-            onReject={() => setRefused(t("workshop.storybookInvalid"))}
-          >
-            <ImportDropStage accept={ACCEPT} label={t("workshop.storybookDrop")} />
-          </FileInput>
-          <Show when={refused()}>
-            {(msg) => (
-              <p class="py-2 px-3 m-0 rounded-base bg-warn-soft text-warn text-footnote" role="alert">
-                {msg()}
-              </p>
+            label={t("workshop.storybookDrop")}
+            invalidMessage={t("workshop.storybookInvalid")}
+            onFile={(f) => void importFile(f)}
+            onReject={(text) => setRefused({ text })}
+          />
+          <Show when={shownRefusal()}>
+            {(note) => (
+              <div class="py-2 px-3 rounded-base bg-warn-soft text-warn text-footnote" role="alert">
+                <span>{note().text}</span>
+                <Show when={note().lines}>
+                  {(lines) => (
+                    <pre class="mono mt-2 mb-0 whitespace-pre-wrap wrap-anywhere text-caption">{lines()}</pre>
+                  )}
+                </Show>
+              </div>
             )}
           </Show>
         </div>

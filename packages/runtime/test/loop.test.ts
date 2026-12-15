@@ -116,7 +116,7 @@ test("scripted turns preserve streaming, state, deliveries, caching and branch e
   const program = Effect.gen(function* () {
     const c0 = yield* go(C.act(null, { text: "hello" }))
     assert.deepEqual(calls(), ["narrate", "record", "record"])
-    assert.deepEqual([c0.read, c0.direction], [[], undefined])
+    assert.deepEqual(c0.read, [])
     // The event stream: a stage announced before each call, the prose streamed by part, the node last.
     assert.deepEqual(
       events.filter((e) => e.kind === "stage").map((e) => e.phase),
@@ -168,8 +168,8 @@ test("scripted turns preserve streaming, state, deliveries, caching and branch e
     assert.deepEqual(S.node(t2.id).playerCatalog, [])
     assert.deepEqual(t2.read, [])
     assert.ok(str(lastNarr()).includes('"place":"P#2"'))
-    assert.equal(t2.direction, "Player note: NOTE#2")
-    assert.ok(str(lastNarr()).includes(t2.direction))
+    assert.equal(t2.input.note, "NOTE#2")
+    assert.ok(str(lastNarr()).includes("Player note: NOTE#2"))
     assert.ok(!str(lastNarr()).includes("<ledger>"))
 
     // Turn 3: history carries both lore layers; the previous note and tone are gone; head is byte-identical.
@@ -275,7 +275,7 @@ test("scripted turns preserve streaming, state, deliveries, caching and branch e
     i = calls().length
     const w = yield* go(S.reword(t2.id))
     assert.deepEqual(since(i), ["narrate", "record", "record"])
-    assert.deepEqual([w.parent, w.read, w.deliveries, w.direction], [t2.parent, t2.read, t2.deliveries, t2.direction])
+    assert.deepEqual([w.parent, w.read, w.deliveries, w.input.note], [t2.parent, t2.read, t2.deliveries, t2.input.note])
     assert.deepEqual([t2.sibling, t7b.sibling, w.sibling], [undefined, "swipe", "reword"]) // which action made it, for a version list
     // a reword with a word to the narrator: it rides as this sibling's note, in the request and on the record
     const w2 = yield* go(S.reword(t2.id, "plainer"))
@@ -341,8 +341,8 @@ test("scripted turns preserve streaming, state, deliveries, caching and branch e
     const e = yield* go(S.edit(t2.id, { text: "EDITED: the sleeve tears, a crane tattoo" }))
     assert.deepEqual(since(i), ["record", "record"])
     assert.deepEqual(
-      [e.parent, e.read, e.direction, prose(e)],
-      [t2.parent, t2.read, t2.direction, "EDITED: the sleeve tears, a crane tattoo"],
+      [e.parent, e.read, e.input.note, prose(e)],
+      [t2.parent, t2.read, t2.input.note, "EDITED: the sleeve tears, a crane tattoo"],
     )
     assert.equal(e.sibling, "edit")
     assert.ok(str(prompts("record").at(-1)!).includes("EDITED"))
@@ -351,8 +351,8 @@ test("scripted turns preserve streaming, state, deliveries, caching and branch e
     const r = yield* go(S.edit(t2.id, { input: { text: "REVISED line" } }))
     assert.deepEqual(since(i), ["record", "record"])
     assert.deepEqual(
-      [r.parent, r.input.text, prose(r), r.direction, r.sibling],
-      [t2.parent, "REVISED line", prose(t2), t2.direction, "edit"],
+      [r.parent, r.input.text, prose(r), r.input.note, r.sibling],
+      [t2.parent, "REVISED line", prose(t2), undefined, "edit"],
     )
     assert.ok(str(prompts("record").at(-1)!).includes("REVISED line"))
     // edit whose prose breaks a rule: the player's words stand when record runs
@@ -583,8 +583,8 @@ test("scripted turns preserve streaming, state, deliveries, caching and branch e
     assert.equal(stateOf(dyn.node(d0.id)).bond, 8)
     assert.ok(str(lastNarr()).includes(full.fiction[2].text!) && !str(lastNarr()).includes("SHOWN")) // text not prepended
     assert.ok(d0.read.some((d) => d.id === "li" && d.layer === 3))
-    // Record receives the same frozen direction as narration; its scene still consists of the published prose.
-    assert.ok(str(prompts("record").at(-1)!).includes(d0.direction!))
+    // Record receives the same direction derived from input.note as narration; its scene still consists of the published prose.
+    assert.ok(str(prompts("record").at(-1)!).includes(`Player note: ${d0.input.note}`))
     // a swipe and a reword of the dynamic root keep its opening, and their state is the opened one
     const ds = yield* go(perform(dyn, { kind: "swipe", node: d0.id }))
     const dr = yield* go(perform(dyn, { kind: "reword", node: d0.id }))

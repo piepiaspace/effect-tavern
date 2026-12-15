@@ -19,29 +19,18 @@ import {
   type Hit,
 } from "../src/stories.ts"
 import type { StoryRow } from "../src/store.ts"
+import { makeStoryRow } from "./fixtures.ts"
 
-const row = (id: number, p: Partial<StoryRow> = {}): StoryRow => ({
-  id: StoryId.make(id),
-  card: CardId.make("wuxia"),
-  busy: null,
-  title: null,
-  starred: false,
-  dreaming: null,
-  pack: null,
-  persona: null,
-  updated: 100 - id, // newest first, as the listing comes
-  turns: 1,
-  last: { text: `line ${id}` },
-  ...p,
-})
-const rows = [
-  row(1),
-  row(2, { starred: true }),
-  row(3),
-  row(4),
-  row(5, { starred: true, dreaming: null, title: "五" }),
-  row(6),
-]
+const row = (id: number, p: Partial<StoryRow> = {}): StoryRow =>
+  makeStoryRow({
+    id: StoryId.make(id),
+    card: CardId.make("wuxia"),
+    updated: 100 - id, // newest first, as the listing comes
+    turns: 1,
+    last: { text: `line ${id}` },
+    ...p,
+  })
+const rows = [row(1), row(2, { starred: true }), row(3), row(4), row(5, { starred: true, title: "五" }), row(6)]
 test("starred stories come first, each group newest first", () => {
   assert.deepEqual(
     ranked(rows).map((s) => s.id),

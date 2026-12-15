@@ -1433,3 +1433,36 @@ test("Path params are decoded once, long IDs work past 100 chars, and sync read 
   assert.deepEqual(await failed.json(), { code: "internal", message: "" })
   assert.equal(defects.length, 1)
 })
+
+test("POST /storybook/parse returns 400 on bad YAML/schema without reporting defects and accepts bodies past 1 MiB", async () => {
+  const data = open(":memory:")
+  const defects: string[] = []
+  const lib = library({ data })
+  lib.reportDefect = (msg) => defects.push(msg)
+  const wire = handle(lib)
+  try {
+    const badYaml = await wire(
+      new Request("http://tavern/storybook/parse", { method: "POST", body: "knots:\n  - id: [unterminated" }),
+    )
+    assert.equal(badYaml.status, 400)
+    assert.equal(((await badYaml.json()) as { code: string }).code, "rejected")
+
+    const badSchema = await wire(
+      new Request("http://tavern/storybook/parse", { method: "POST", body: "knots: not-an-array\n" }),
+    )
+    assert.equal(badSchema.status, 400)
+    assert.equal(((await badSchema.json()) as { code: string }).code, "rejected")
+    assert.equal(defects.length, 0)
+
+    // > 1 MiB payload succeeds under the CARD_BYTES ceiling
+    const bigBrief = "a".repeat((1 << 20) + 1024)
+    const largeYaml = `knots:\n  - id: start\n    kind: start\n    title: Start\n    brief: "${bigBrief}"\n    diverts:\n      - to: end\n  - id: end\n    kind: end\n    title: End\n    brief: Done\n`
+    const ok = await wire(new Request("http://tavern/storybook/parse", { method: "POST", body: largeYaml }))
+    assert.equal(ok.status, 200)
+    const parsed = (await ok.json()) as { storybook: { knots: { id: string; brief: string }[] } }
+    assert.equal(parsed.storybook.knots.length, 2)
+    assert.equal(parsed.storybook.knots[0].brief.length, bigBrief.length)
+  } finally {
+    data.close()
+  }
+})

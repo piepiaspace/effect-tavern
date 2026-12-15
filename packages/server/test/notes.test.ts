@@ -232,3 +232,23 @@ test("recalledNotes keeps its CAS body alive in note_ref across rewrites and rel
     s.drop(recallNode)
     assert.deepEqual(held(db, "v1 body", "v2 body", "v3 body"), ["v2 body", "v3 body"])
   }))
+
+test("amending a node in place to clear noteOps and recalledNotes deletes note_ref and GCs released blobs", () =>
+  withLibrary(({ lib, db, data }) => {
+    const story = lib.stories.create(chat.id)
+    const s = lib.session(story)
+    const root = s.greet({ text: "Fog." }).node!.id
+    s.setNote(root, { key: "k", summary: "s", body: "only here" })
+    assert.deepEqual(held(db, "only here"), ["only here"])
+    assert.equal(edges(db), 1)
+
+    // Amend root in place with both noteOps and recalledNotes cleared (undefined)
+    const store = data.store<Turn>(story)
+    const { noteOps: _n, recalledNotes: _r, ...cleared } = s.log.nodes.get(root)!
+    const nextNodes = new Map(s.log.nodes)
+    nextNodes.set(root, cleared)
+    store.write({ head: root, node: cleared }, { ...s.log, nodes: nextNodes })
+
+    assert.equal(edges(db), 0)
+    assert.deepEqual(held(db, "only here"), [])
+  }))

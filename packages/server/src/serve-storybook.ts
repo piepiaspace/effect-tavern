@@ -2,6 +2,18 @@
 import { decodeStorybook } from "@effect-tavern/runtime/src/storybook.ts"
 import { Effect } from "effect"
 import { HttpRouter, HttpServerRequest, HttpServerResponse } from "effect/http"
+import { InvalidRequest } from "./errors.ts"
+import { readInput } from "./request-input.ts"
+
+const parseStorybook = (text: string) => {
+  let raw: unknown
+  try {
+    raw = Bun.YAML.parse(text)
+  } catch (e) {
+    throw new InvalidRequest({ message: e instanceof Error ? e.message : "Invalid storybook YAML", cause: e })
+  }
+  return readInput(decodeStorybook, raw, "Invalid storybook")
+}
 
 export const storybookParseRoute = (
   replyResponse: (
@@ -13,7 +25,7 @@ export const storybookParseRoute = (
     req.text.pipe(
       Effect.orElseSucceed(() => ""),
       Effect.flatMap((text) =>
-        replyResponse(() => HttpServerResponse.jsonUnsafe({ storybook: decodeStorybook(Bun.YAML.parse(text)) }), 400),
+        replyResponse(() => HttpServerResponse.jsonUnsafe({ storybook: parseStorybook(text) }), 400),
       ),
     ),
   )

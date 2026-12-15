@@ -244,7 +244,6 @@ export const postStagesFor = (scene: Scene, story: StoryLog, calls: ReturnType<t
         ? theaterQuestions({
             scene: proseOf(scene.reply),
             input: scene.input,
-            direction: scene.direction,
             products: judged,
           })
         : undefined

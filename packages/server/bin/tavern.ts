@@ -490,7 +490,7 @@ const tree = (world: World) => {
       }),
     ).pipe(Command.withDescription("Remove a story and all of its nodes"))
   const story = Command.make("story").pipe(
-    Command.withDescription("Stories: create, list, read, export, remove"),
+    Command.withDescription("Stories: create, list, read, export, dreaming, remove"),
     Command.withSubcommands([
       Command.make(
         "new",
@@ -539,6 +539,25 @@ const tree = (world: World) => {
             out(await host.export(StoryId.make(id), c.json ? "json" : Option.getOrElse(format, () => "md" as const)))
           }),
       ).pipe(Command.withDescription("Export a story as Markdown or JSON")),
+      Command.make(
+        "dreaming",
+        {
+          id: storyId,
+          mode: Argument.Literals("mode", ["on", "off", "default"]).pipe(
+            Argument.withDescription("on (always dream), off (stop and disable), or default (follow the card)"),
+          ),
+        },
+        ({ id, mode }) =>
+          hosted(async (host, c) => {
+            const dreaming = mode === "on" ? true : mode === "off" ? false : null
+            const updated = await host.setDreaming(StoryId.make(id), dreaming)
+            out(
+              c.json
+                ? JSON.stringify({ id: updated.id, dreaming: updated.dreaming })
+                : `Story ${updated.id}: dreaming ${mode}`,
+            )
+          }),
+      ).pipe(Command.withDescription("Set a story's dreaming switch (on, off, or default to follow its card)")),
       storyRemove("remove"),
       // the old name, for one release
       storyRemove("delete").pipe(Command.unlisted),
