@@ -307,7 +307,7 @@ const pureSchemas = (): Plugin => ({
   name: "tavern-pure-schemas",
   apply: "build",
   transform(code, id) {
-    if (!/\/(?:runtime|provider)\/src\/[^/]+\.ts$/.test(id) || !code.includes("Schema.")) return null
+    if (!/\/(?:runtime|provider)\/src\/.+\.ts$/.test(id) || !code.includes("Schema.")) return null
     const next = wrapPureSchemas(code)
     return next ? { code: next, map: null } : null
   },
