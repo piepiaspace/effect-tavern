@@ -1,13 +1,12 @@
 # Card Frontend Views (`ViewSpec` / Frontend Provider)
 
-Source of truth: `packages/runtime/src/frontend/{schema,protocol,project,kit,document,dts}.ts`, `packages/client/src/frontend/{host,surfaces,shell-surfaces,preview-panel}.tsx`.
+Source of truth: `packages/runtime/src/frontend/{schema,protocol,project,kit,document,dts}.ts`, `packages/client/src/frontend/{host,surfaces,shell-surfaces}.tsx`.
 
 ## Overview
 
 A card's `views` run inside an isolated `<iframe sandbox="allow-scripts">` with strict CSP (`connect-src 'none'`). Views never reach any LLM. Because isolation is physical, authors write standard HTML, CSS, and JS/TypeScript (transpiled with `sucrase`), or drop in a full single-file `<!doctype html>` app built with Vite/React/Vue/Pixi.
 
 - **Zero-view cards** remain fully playable through the host reader, `<Theater>`, and Readings page.
-- **Native escape hatch**: players can always toggle "Native reading view" in the host top bar to suspend card frontends and return to native reading UI.
 
 ## Schema (`ViewSpec`)
 

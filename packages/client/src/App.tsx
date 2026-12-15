@@ -216,9 +216,10 @@ const follow = {
 const scroller = () => document.querySelector<HTMLElement>(".scroll")!
 const gap = () => scroller().scrollHeight - scroller().clientHeight - scroller().scrollTop
 const lastEl = () => {
-  let last = document.querySelector("main > section:last-of-type")?.lastElementChild
+  const tail = document.querySelector("main > .head-actions") ?? document.querySelector("main > section:last-of-type")
+  let last = tail?.lastElementChild
   if (last && !last.getClientRects().length) last = last.previousElementSibling // .actions is display: none while editing
-  return last
+  return last ?? document.querySelector("main > .frontend-latest-slot")
 }
 /** How much of the latest turn's content is below the viewport. The last section is at least a screen tall so a
  *  turn can land at its top; that filler is not something to jump to, so the way-back button reads the content's end. */
