@@ -1,5 +1,5 @@
 // Wave 3 (Stage C) Context Engine invariants:
-// 1. Two-gate sticky windowing + Dreaming prewarmed Epoch Handoff + Zone 4 deliveries excluded from costIn
+// 1. Two-gate sticky windowing + prewarmed Epoch Handoff (prepareHandoff) + Zone 4 deliveries excluded from costIn
 // 2. Parent Turn.motifs projected into narrate Zone 4 (right of history cache breakpoint)
 // 3. News-Only state projection + host.state.get("full" | "news") & host.state.diff(sinceNodeId?)
 import assert from "node:assert/strict"
@@ -10,7 +10,7 @@ import { assemble, prepareCard } from "../src/assembly.ts"
 import type { Card } from "../src/card.ts"
 import { createOffstageHost } from "../src/context-engine/host.ts"
 import { createMemoryContextPort } from "../src/context-engine/memory-port.ts"
-import { DREAM, DREAM_HANDOFF } from "../src/context-engine/prompts.ts"
+import { HANDOFF } from "../src/context-engine/prompts.ts"
 import { makeDerived } from "../src/derived.ts"
 import type { Policy } from "../src/history.ts"
 import { NodeId, PackId } from "../src/ids.ts"
@@ -27,25 +27,17 @@ const sandbox = await prepareSandbox(
   await Bun.file(new URL(import.meta.resolve("quickjs-wasi/quickjs.wasm"))).arrayBuffer(),
 )
 
-const isDream = (call: FakeCall) => {
-  const last = fakeText(call.prompt.at(-1)!)
-  return last.includes(DREAM)
-}
+const isHandoff = (call: FakeCall) => fakeText(call.prompt.at(-1)!).endsWith(HANDOFF)
 
-test("prewarmed dream writes prose handoff without cutting; hitting swapCeiling locks sticky windowStart", async () => {
+test("prewarmed handoff is written without cutting; hitting swapCeiling locks sticky windowStart", async () => {
   const proseChunk = "The harbour mist thickens around the stone pier. ".repeat(6)
   const asked: FakeCall[] = []
   const model: Model = fake((call): FakeReply => {
     asked.push(call)
-    if (isDream(call)) {
-      assert.ok(fakeText(call.prompt.at(-1)!).includes(DREAM_HANDOFF), "prewarm dream asks for a prose handoff")
+    if (isHandoff(call))
       return {
-        text: JSON.stringify({
-          notes: [{ key: "地点/雾港", summary: "雾很浓", body: "码头起雾了。", turnRefs: [1] }],
-          handoff: "The travellers waited by the foggy stone pier until the bell struck.",
-        }),
+        text: JSON.stringify({ handoff: "The travellers waited by the foggy stone pier until the bell struck." }),
       }
-    }
     const doc = readStage(call)
     return doc.phase === "narrate" ? { text: proseChunk } : defaultAnswer(doc, { options: [] })
   })
@@ -60,10 +52,14 @@ test("prewarmed dream writes prose handoff without cutting; hitting swapCeiling 
   const n1 = (await Effect.runPromise(outcome(s.act(n0, { text: "Look around." })))).id
   const n2 = (await Effect.runPromise(outcome(s.act(n1, { text: "Walk to the pier." })))).id
 
-  // Crossed prewarm (~540 tokens >= 500), below swapCeiling (950): dream triggers automatically with handoff
-  const dreamEvents = s.prepareDream(n2)
-  assert.ok(dreamEvents, "prewarm watermark triggers background dream automatically")
-  await Effect.runPromise(Stream.runDrain(dreamEvents))
+  // Crossed prewarm (850), below swapCeiling (1220): the handoff is due; a dream is not (far short of its threshold)
+  assert.equal(s.prepareHandoff(n1), undefined, "short of the prewarm mark")
+  assert.equal(s.prepareDream(n2), undefined)
+  const handoffEvents = s.prepareHandoff(n2)
+  assert.ok(handoffEvents, "prewarm watermark makes the handoff due")
+  await Effect.runPromise(Stream.runDrain(handoffEvents))
+  assert.equal(s.log.nodes.get(n2)!.dreamt, undefined)
+  assert.equal(s.log.nodes.get(n2)!.noteOps, undefined)
   assert.equal(s.log.nodes.get(n2)!.handoff, "The travellers waited by the foggy stone pier until the bell struck.")
   // Window is NOT cut yet on n2 -> n3 still sees full history without summary
   const n3 = (await Effect.runPromise(outcome(s.act(n2, { text: "Listen to the bell." })))).id
@@ -82,12 +78,30 @@ test("prewarmed dream writes prose handoff without cutting; hitting swapCeiling 
   assert.equal(pinnedStart, n3, "swap aligns cleanly right after n2's prewarmed handoff")
 
   // Verify the narrate call that swapped included the prose handoff AND kept fixed assistant replies
-  const narrateCalls = asked.filter((c) => !isDream(c) && readStage(c).phase === "narrate")
+  const narrateCalls = asked.filter((c) => !isHandoff(c) && readStage(c).phase === "narrate")
   const swappedCall = narrateCalls.at(-1)!
   const allText = swappedCall.prompt.map(fakeText).join("\n")
   assert.match(allText, /The travellers waited by the foggy stone pier until the bell struck\./)
   const assistantReplies = swappedCall.prompt.filter((m) => m.role === "assistant")
   assert.ok(assistantReplies.length >= 1, "swapped narrate retains at least one fixed assistant reply anchor")
+
+  // The next handoff, past the swap, carries the one before the sticky start as its summary and the turns after it
+  let head = n7
+  let next = s.prepareHandoff(head)
+  for (const text of ["Wait.", "Turn back.", "Sit down.", "Sleep."]) {
+    if (next) break
+    head = (await Effect.runPromise(outcome(s.act(head, { text })))).id
+    next = s.prepareHandoff(head)
+  }
+  assert.ok(next, "the swapped window reaches its own prewarm mark")
+  await Effect.runPromise(Stream.runDrain(next))
+  const second = asked.filter(isHandoff).at(-1)!.prompt.map(fakeText).join("\n")
+  assert.match(
+    second,
+    /<story_summary>\nThe travellers waited by the foggy stone pier until the bell struck\.\n<\/story_summary>/,
+  )
+  assert.doesNotMatch(second, new RegExp(`<turn id="${n2}">`), "turns the summary covers are not sent again")
+  assert.match(second, new RegExp(`<turn id="${pinnedStart}">`))
 })
 
 test("costIn excludes Zone 4 deliveries and includes Standing Head baseline", () => {
@@ -312,41 +326,36 @@ test("newsState keeps non-zero initial state and zero transitions while collapsi
   assert.equal(val.offBranch, true)
 })
 
-test("prewarm in alone mode includes full active window and prior handoff even after an earlier dreamt turn", async () => {
+test("a prewarm handoff reads the full active window, even past an earlier dreamt turn", async () => {
   const proseChunk = "The harbour mist thickens around the stone pier. ".repeat(6)
-  const dreamPrompts: string[] = []
+  const handoffPrompts: string[] = []
   const model: Model = fake((call): FakeReply => {
-    if (isDream(call)) {
-      dreamPrompts.push(call.prompt.map(fakeText).join("\n"))
-      return {
-        text: JSON.stringify({
-          notes: [],
-          handoff: "Complete epoch handoff covering n0..n2.",
-        }),
-      }
+    if (isHandoff(call)) {
+      handoffPrompts.push(call.prompt.map(fakeText).join("\n"))
+      return { text: JSON.stringify({ handoff: "Complete epoch handoff covering n0..n2." }) }
     }
     const doc = readStage(call)
     return doc.phase === "narrate" ? { text: proseChunk } : defaultAnswer(doc, { options: [] })
   })
-  // Force `alone` mode via format: "anthropic"
   const anthropicModel: Model = { ...model, format: "anthropic" }
   const policy: Policy = { lowTarget: 950, prewarm: 850, swapCeiling: 1600, keep: 4 }
   const s = makeSession({ card: chat, rows: () => ({}), model: () => anthropicModel, policy })
   const n0 = s.greet({ text: "UNIQUE_EARLIER_TURN_ZERO" }).node!.id
   const n1 = (await Effect.runPromise(outcome(s.act(n0, { text: "Walk to dock." })))).id
-  // Simulate an earlier 8K dream having marked n1.dreamt = true without a handoff
+  // Simulate an earlier dream having marked n1.dreamt = true without a handoff
   ;(s.log.nodes as Map<NodeId, Turn>).set(n1, { ...s.log.nodes.get(n1)!, dreamt: true })
   const n2 = (await Effect.runPromise(outcome(s.act(n1, { text: "Check the bell." })))).id
 
-  const events = s.prepareDream(n2)
-  assert.ok(events, "prewarm triggers even when n1 was already dreamt")
+  const events = s.prepareHandoff(n2)
+  assert.ok(events, "prewarm makes the handoff due even when n1 was already dreamt")
   await Effect.runPromise(Stream.runDrain(events))
-  assert.equal(dreamPrompts.length, 1)
+  assert.equal(handoffPrompts.length, 1)
   assert.match(
-    dreamPrompts[0],
+    handoffPrompts[0],
     /UNIQUE_EARLIER_TURN_ZERO/,
-    "prewarm alone path includes active window turns before the last dreamt marker",
+    "the handoff reads the active window's turns before the last dreamt marker",
   )
+  assert.equal(s.log.nodes.get(n2)!.handoff, "Complete epoch handoff covering n0..n2.")
 })
 
 test("dormant all-zero newsState omits empty state tags and previewNarrate projects activeMotifs", () => {

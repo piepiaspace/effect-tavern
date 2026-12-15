@@ -121,6 +121,11 @@ export type Passage = typeof Passage.Type
 export const shownGreeting = ({ note, ...g }: Greeting) => ({ ...g, text: g.text ?? note?.split("\n")[0] ?? "" })
 export type ShownGreeting = ReturnType<typeof shownGreeting>
 
+/** How the story keeps what slides out of the window. `dreaming`: background notes, on unless the card says no; a
+ *  story's own switch stands over it (library.ts `story.dreaming`). A handoff for the window swap is kept either way. */
+export const MemoryPolicy = Schema.Struct({ dreaming: Schema.optionalKey(Schema.Boolean) })
+export type MemoryPolicy = typeof MemoryPolicy.Type
+
 export const Card = Schema.Struct({
   id: CardId,
   title: Schema.optionalKey(Schema.String),
@@ -139,6 +144,7 @@ export const Card = Schema.Struct({
   over: Schema.optionalKey(Cond),
   lore: Schema.Array(LoreEntry),
   guard: Schema.Array(Schema.String),
+  memory: Schema.optionalKey(MemoryPolicy),
   views: Schema.optionalKey(Schema.Array(ViewShell)),
   catalogs: Schema.optionalKey(Schema.Array(Catalog)),
   theaters: Schema.optionalKey(Schema.Array(Theater)),

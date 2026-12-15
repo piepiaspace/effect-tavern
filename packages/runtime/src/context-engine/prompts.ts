@@ -51,8 +51,9 @@ From the turns listed in <turns>, keep what later scenes will need once this tex
 - \`forget\`: keys of notes that no longer hold.
 Answer with one JSON object and nothing else: {"notes":[{"key":string,"summary":string,"body":string,"turnRefs":number[]}],"forget":string[]}. Leave both lists empty when there is nothing to keep.`
 
-export const DREAM_HANDOFF = `
-- \`handoff\`: also include a concise prose handoff (2-4 short paragraphs, in the story's own language) capturing the active epoch up to the latest turn — current place, emotional state, immediate tensions and unresolved beats — so narration can resume smoothly when earlier turns leave the window. Plain prose only; never list raw event IDs or state keys.`
+export const HANDOFF = `This is an off-stage request, not the player's line: do not continue the scene or answer in character. The oldest turns of this story are about to leave the narrator's view.
+Write \`handoff\`: 2-4 short paragraphs of plain prose, in the story's own language, that carry the story from <story_summary> (when given) through the turns in <turns> up to the latest one: where things stand, who is present and how they feel, the tensions and promises still open. It replaces those turns for the narrator, so keep what the next scene needs and nothing it will not. Never list event ids or state keys.
+Answer with one JSON object and nothing else: {"handoff":string}.`
 
 const LOOKUP_CRITERIA =
   "When a catalog line carries [judge: ...], select it if <recent_scenes> and <input> satisfy that criterion; otherwise select entries that <input> (and player note) names, asks about, or acts on, skipping incidental comparisons and explicitly declined entries."

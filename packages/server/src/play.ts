@@ -135,7 +135,7 @@ export const play = async (
       case "/dream": {
         const at = node(rest)
         await host.dream(story, at)
-        while ((await host.list()).some((s) => s.id === story && s.dreaming !== undefined)) await Bun.sleep(200)
+        while ((await host.list()).some((s) => s.id === story && s.keeping !== undefined)) await Bun.sleep(200)
         const detail = await host.detail(story, at)
         if (detail.freshTurns > 0) {
           const calls = (await host.trace(story, at)) as readonly {

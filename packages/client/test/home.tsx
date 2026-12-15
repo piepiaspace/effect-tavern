@@ -60,6 +60,7 @@ globalThis.fetch = tracked(async (input: RequestInfo | URL, init?: RequestInit) 
         card: CardId.make(cid),
         title: null,
         starred: false,
+        dreaming: null,
         pack: null,
         persona: null,
         updated: Date.now(),

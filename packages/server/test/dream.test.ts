@@ -1,5 +1,6 @@
 import { fake, fakeText, type FakeCall } from "@effect-tavern/provider"
-import { DREAM } from "@effect-tavern/runtime/src/context-engine/prompts.ts"
+import { DREAM, HANDOFF } from "@effect-tavern/runtime/src/context-engine/prompts.ts"
+import type { Card } from "@effect-tavern/runtime/src/card.ts"
 import { ModelId, ProviderId } from "@effect-tavern/runtime/src/ids.ts"
 import { hashUtf8 } from "@effect-tavern/runtime/src/storage.ts"
 import { defaultAnswer, readStage } from "@effect-tavern/runtime/support/script.ts"
@@ -14,15 +15,20 @@ import { play } from "../src/play.ts"
 import { handle } from "../src/serve.ts"
 import { collect } from "./helpers.ts"
 
-const LONG = "雾港的夜里，她数着出口。".repeat(700)
+// one scene past a dream's 16000 fresh tokens on its own (about 21000); two pass the default 128K policy's prewarm
+const LONG = "雾港的夜里，她数着出口。".repeat(1400)
+const isDream = (call: FakeCall) => fakeText(call.prompt.at(-1)!).endsWith(DREAM)
+const isHandoff = (call: FakeCall) => fakeText(call.prompt.at(-1)!).endsWith(HANDOFF)
 
-/** A story whose first long turn has started a dream, held at its request. */
-const dreaming = async () => {
+/** A story whose first long turn has started a dream, held at its request. `dreams`: the story's own switch, set
+ *  before its first turn; `card`: the card it is on. */
+const dreaming = async ({ card = chat, dreams: own }: { card?: Card; dreams?: boolean } = {}) => {
   const entered = Promise.withResolvers<FakeCall>()
   const release = Promise.withResolvers<void>()
   let dreams = 0
-  const isDream = (call: FakeCall) => fakeText(call.prompt.at(-1)!).endsWith(DREAM)
+  let handoffs = 0
   const model = fake((call) => {
+    if (isHandoff(call)) return { text: JSON.stringify({ handoff: "They wait by the flooded port." }) }
     if (isDream(call))
       return {
         text: JSON.stringify({ notes: [{ key: "地点/雾港", summary: "a port", body: "It floods.", turnRefs: [1] }] }),
@@ -34,6 +40,7 @@ const dreaming = async () => {
   assert.ok(typeof sdk === "object" && sdk.specificationVersion === "v4")
   const generate = sdk.doGenerate.bind(sdk)
   sdk.doGenerate = async (call) => {
+    if (isHandoff(call)) handoffs++
     if (isDream(call)) {
       dreams++
       entered.resolve(call)
@@ -43,23 +50,24 @@ const dreaming = async () => {
   }
   const data = open(":memory:")
   const lib = library({ data, model: () => model })
-  lib.cards.install(chat, { via: "file" })
-  const story = lib.stories.create(chat.id)
+  lib.cards.install(card, { via: "file" })
+  const story = lib.stories.create(card.id)
+  if (own !== undefined) lib.stories.patch(story, { dreaming: own })
   await collect(lib.submit(story, { kind: "greet" }))
   const root = lib.session(story).log.head!
   await collect(lib.submit(story, { kind: "act", input: { text: "Wait." } }))
   const call = await entered.promise
   const base = lib.session(story).log.head!
-  assert.equal(lib.stories.list()[0].dreaming, base)
-  const idle = () => vi.waitFor(() => assert.equal(lib.turn(story).activity.dreaming, undefined))
-  return { data, lib, story, root, base, call, release, idle, dreams: () => dreams }
+  assert.equal(lib.stories.list()[0].keeping, base)
+  const idle = () => vi.waitFor(() => assert.equal(lib.turn(story).activity.keeping, undefined))
+  return { data, lib, story, root, base, call, release, idle, dreams: () => dreams, handoffs: () => handoffs }
 }
 
 /** Whether a live node still names the dreamt body. */
 const held = (d: Awaited<ReturnType<typeof dreaming>>) =>
   d.data.evidence(d.story).readNoteBodies([hashUtf8("It floods.")]).size
 
-test("a dream goes on under later turns and a Stop, one at a time, and re-triggers pendingDream when finished", async () => {
+test("a dream goes on under later turns and a Stop, one at a time; the node it held back gets its handoff, then its dream", async () => {
   const d = await dreaming()
   try {
     await collect(d.lib.submit(d.story, { kind: "act", input: { text: "Go on." } }))
@@ -69,11 +77,16 @@ test("a dream goes on under later turns and a Stop, one at a time, and re-trigge
     assert.equal(s.log.nodes.get(child)!.parent, d.base)
     assert.equal(d.call.abortSignal?.aborted, false)
     assert.equal(d.dreams(), 1) // still one at a time while the first dream is in flight
+    assert.equal(d.handoffs(), 0) // the child's window passed its prewarm mark, and waits its turn too
     assert.throws(() => d.lib.turn(d.story).dream(child))
     d.release.resolve()
     await d.idle()
-    assert.equal(d.dreams(), 2) // pendingDream re-triggered for child once base finished
+    // once base finished: the child's handoff first, then the child is checked again, for its dream
+    assert.equal(d.handoffs(), 1)
+    assert.equal(d.dreams(), 2)
     assert.equal(s.log.nodes.get(d.base)!.dreamt, true)
+    assert.equal(s.log.nodes.get(d.base)!.handoff, undefined)
+    assert.equal(s.log.nodes.get(child)!.handoff, "They wait by the flooded port.")
     assert.equal(s.log.nodes.get(child)!.dreamt, true)
     assert.equal(s.note(child, "地点/雾港").body, "It floods.")
     assert.equal(held(d), 1)
@@ -151,7 +164,7 @@ test("lib.drain awaits background dreaming naturally, and lib.close interrupts a
   try {
     d2.release.resolve()
     await Effect.runPromise(d2.lib.close)
-    assert.equal(d2.lib.turn(d2.story).activity.dreaming, undefined)
+    assert.equal(d2.lib.turn(d2.story).activity.keeping, undefined)
     d2.data.close()
   } finally {
     d2.release.resolve()
@@ -308,5 +321,78 @@ test("play /dream throws when dream fails mid-flight, and --input drains backgro
   } finally {
     log.mockRestore()
     err.mockRestore()
+  }
+})
+
+test("a story switched off ends the dream in flight, unwritten; one left on, or back on its card's, does not", async () => {
+  const off: Card = { ...chat, memory: { dreaming: false } }
+  for (const [card, own, patches, ends] of [
+    [chat, undefined, [{ dreaming: true }, { dreaming: null }, { title: "雾港" }], false],
+    [chat, undefined, [{ dreaming: false }], true],
+    // the story dreams over its card's no; back on the card's switch, it stops
+    [off, true, [{ dreaming: true }], false],
+    [off, true, [{ dreaming: null }], true],
+  ] as const) {
+    const d = await dreaming({ card, ...(own !== undefined && { dreams: own }) })
+    const label = JSON.stringify([card.memory, own, patches])
+    try {
+      for (const patch of patches) {
+        const row = d.lib.stories.patch(d.story, patch)
+        if ("dreaming" in patch) assert.equal(row.dreaming, patch.dreaming, label)
+        assert.equal(row.keeping, ends ? undefined : d.base, label)
+      }
+      await vi.waitFor(() => assert.equal(d.call.abortSignal?.aborted, ends, label))
+      d.release.resolve()
+      await d.idle()
+      assert.equal(held(d), ends ? 0 : 1, label)
+      assert.equal(d.lib.session(d.story).log.nodes.get(d.base)!.dreamt, ends ? undefined : true, label)
+      assert.equal(d.dreams(), 1, label)
+    } finally {
+      d.release.resolve()
+      d.lib.abort()
+      d.data.close()
+    }
+  }
+})
+
+test("a story that does not dream still keeps its window's handoff at the prewarm mark; one that dreams keeps both", async () => {
+  for (const own of [false, true]) {
+    const asked: string[] = []
+    const model = fake((call) => {
+      if (isHandoff(call))
+        return (asked.push("handoff"), { text: JSON.stringify({ handoff: "They wait by the port." }) })
+      if (isDream(call))
+        return (
+          asked.push("dream"),
+          {
+            text: JSON.stringify({
+              notes: [{ key: "地点/雾港", summary: "a port", body: "It floods.", turnRefs: [1] }],
+            }),
+          }
+        )
+      const doc = readStage(call)
+      return doc.phase === "narrate" ? { text: LONG } : defaultAnswer(doc, { options: [] })
+    })
+    const data = open(":memory:")
+    const lib = library({ data, model: () => model })
+    try {
+      // a tenth of the default 128K window: prewarm at 6400 tokens, which the first long scene passes
+      data.routing.write({ foldThreshold: 0.1 })
+      lib.cards.install(chat, { via: "file" })
+      const story = lib.stories.create(chat.id)
+      lib.stories.patch(story, { dreaming: own })
+      await collect(lib.submit(story, { kind: "greet" }))
+      await collect(lib.submit(story, { kind: "act", input: { text: "Wait." } }))
+      const base = lib.session(story).log.head!
+      await Effect.runPromise(lib.drain)
+      await vi.waitFor(() => assert.equal(lib.turn(story).activity.keeping, undefined))
+      const node = lib.session(story).log.nodes.get(base)!
+      assert.deepEqual(asked, own ? ["handoff", "dream"] : ["handoff"])
+      assert.equal(node.handoff, "They wait by the port.")
+      assert.equal(node.dreamt, own ? true : undefined)
+    } finally {
+      await Effect.runPromise(lib.close)
+      data.close()
+    }
   }
 })

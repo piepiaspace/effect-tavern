@@ -181,6 +181,7 @@ const storyRow = (id: number, cardId: string): StoryRow => ({
   busy: null,
   title: null,
   starred: false,
+  dreaming: null,
   pack: null,
   persona: null,
   updated: 1,

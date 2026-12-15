@@ -80,6 +80,7 @@ export function patchStory(
     persona?: PersonaId | null
     pack?: PackId | null
     follow?: true
+    dreaming?: boolean | null
   },
   checkPersona: boolean,
 ): StoredStory | undefined {
@@ -92,6 +93,10 @@ export function patchStory(
   if (change.pack !== undefined) steps.push(run("update story set pack=? where id=?", change.pack, id))
   if (change.title !== undefined) steps.push(run("update story set title=? where id=?", change.title, id))
   if (change.starred !== undefined) steps.push(run("update story set starred=? where id=?", change.starred ? 1 : 0, id))
+  if (change.dreaming !== undefined)
+    steps.push(
+      run("update story set dreaming=? where id=?", change.dreaming === null ? null : change.dreaming ? 1 : 0, id),
+    )
   if (change.persona !== undefined)
     steps.push(run("update story set persona=?, yields=0 where id=?", change.persona, id))
   if (change.follow)

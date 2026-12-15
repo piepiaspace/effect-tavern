@@ -26,7 +26,11 @@ export const pipelineFor = (
   story: StoryLog,
   derived: Derived,
   models: ModelServices,
-  runtime: { readonly evidence: StoryContextPort; readonly runCodeModeEffect?: RunCodeModeEffect },
+  runtime: {
+    readonly evidence: StoryContextPort
+    readonly runCodeModeEffect?: RunCodeModeEffect
+    readonly dreaming?: () => boolean | null | undefined
+  },
 ) => {
   const calls = callsFor(A, models, story.backoff)
   const contextEngine = createContextEngine({
@@ -39,7 +43,7 @@ export const pipelineFor = (
   })
   const scene = sceneFor(A, story, derived, calls, contextEngine)
   const motifs = motifsFor(scene, story, calls, contextEngine)
-  const dreamer = dreamerFor(scene, story, calls, models.hat, runtime.evidence)
+  const dreamer = dreamerFor(scene, story, calls, runtime.evidence, runtime.dreaming)
   const compose = narrationFor(scene, story, calls, models.hat, contextEngine)
   const { polishStage, theaters, theatersAgain, theaterOutcome } = postStagesFor(scene, story, calls)
   const {
@@ -218,6 +222,7 @@ export const pipelineFor = (
     change,
     prepareMotifs: motifs.prepareMotifs,
     prepareDream: dreamer.prepareDream,
+    prepareHandoff: dreamer.prepareHandoff,
     amend: scene.amend,
     turn,
     sibling,

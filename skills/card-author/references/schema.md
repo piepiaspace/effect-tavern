@@ -107,6 +107,7 @@ Source of truth: `packages/runtime/src/card.ts`, `state.ts`, `state-check.ts`, `
   - `echo`: cross-turn repetition detector over the last 5 turns (default `true`; set `echo: false` to disable). Automatically whitelists `names` and standing/lore titles.
   - `judges`: optional semantic checks run via `BoundDecision` (silent no-op when unconfigured or blocked). `scope: "tail"` inspects only the last 2 paragraphs; `scope: "paragraph"` (default) pinpoints offending paragraphs (chunked to at most 12 blocks). Supports `{{name}}` expansion.
 - **`heading`:** a state path (`scene.place`) whose value titles each turn.
+- **`memory`:** `{ dreaming?: boolean }`. `dreaming: false` stops the background dream that keeps the branch's notes (default on); a story can still turn it back on, and the window's prose handoff runs either way. Turn it off only where the card's own state already carries everything a long story needs.
 
 ---
 

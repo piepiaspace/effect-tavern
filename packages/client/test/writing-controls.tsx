@@ -73,6 +73,7 @@ export async function verifyWritingControls(agent: ReturnType<typeof createAgent
     card: CardId.make("blank"),
     title: null,
     starred: false,
+    dreaming: null,
     pack: null,
     persona: null,
     updated: 0,

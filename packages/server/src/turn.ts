@@ -91,7 +91,7 @@ interface Background {
   readonly node: NodeId
 }
 
-export type ObservedAction = Action | { readonly kind: "motifs" | "dream"; readonly node: NodeId }
+export type ObservedAction = Action | { readonly kind: "motifs" | "handoff" | "dream"; readonly node: NodeId }
 export const makeTurn = (
   s: Session,
   observe: (action: ObservedAction, events: Events) => Events,
@@ -101,7 +101,7 @@ export const makeTurn = (
   const scope = Effect.runSync(Scope.make())
   const runHandle = Effect.runSync(FiberHandle.make<void>().pipe(Scope.provide(scope)))
   const prepareHandle = Effect.runSync(FiberHandle.make<void, never>().pipe(Scope.provide(scope)))
-  const dreamHandle = Effect.runSync(FiberHandle.make<void, never>().pipe(Scope.provide(scope)))
+  const keepHandle = Effect.runSync(FiberHandle.make<void, never>().pipe(Scope.provide(scope)))
   let closed = false
   let run: Run | undefined
   let preparing: Background | undefined
@@ -133,33 +133,37 @@ export const makeTurn = (
       ),
     )
   }
-  // The branch's notes, kept in the background one dream at a time. It stands on its node alone: a later turn or a Stop
-  // leaves it running, and it ends early only when that node is dropped or the story closes. If a new turn finishes
-  // while a dream runs, its node is remembered (latest wins) and re-checked once the active dream finishes.
-  let dreaming: Background | undefined
-  let pendingDream: NodeId | undefined
-  const dream = (node: NodeId, asked = false) => {
+  // What slides out of the window, kept in the background one job at a time (runtime pipeline/stages/dreamer.ts): the
+  // window's handoff first when it is due, then the branch's notes. A job stands on its node alone: a later turn or a
+  // Stop leaves it running, and it ends early only when that node is dropped, the story closes, or (a dream) the story
+  // stops dreaming. If a new turn finishes while one runs, its node is remembered (latest wins) and checked once the
+  // job finishes; after a handoff its own node is checked again, for the dream it went ahead of.
+  let keeping: (Background & { readonly kind: "handoff" | "dream" }) | undefined
+  let pendingKeep: NodeId | undefined
+  const keep = (node: NodeId, asked = false) => {
     if (closed) return
-    if (dreaming) {
-      if (!asked) pendingDream = node
+    if (keeping) {
+      if (!asked) pendingKeep = node
       return
     }
-    const events = s.prepareDream(node, asked)
+    const handoff = asked ? undefined : s.prepareHandoff(node)
+    const kind = handoff ? "handoff" : "dream"
+    const events = handoff ?? s.prepareDream(node, asked)
     if (!events) return
-    const job: Background = { node }
-    dreaming = job
+    const job = { node, kind } as const
+    keeping = job
     FiberHandle.setUnsafe(
-      dreamHandle,
+      keepHandle,
       Effect.runFork(
-        Stream.runDrain(observe({ kind: "dream", node }, events)).pipe(
+        Stream.runDrain(observe({ kind, node }, events)).pipe(
           Effect.ignoreCause,
           Effect.ensuring(
             Effect.sync(() => {
-              if (dreaming !== job) return
-              dreaming = undefined
-              const next = pendingDream
-              pendingDream = undefined
-              if (!closed && next !== undefined && s.log.nodes.has(next)) dream(next)
+              if (keeping !== job) return
+              keeping = undefined
+              const next = pendingKeep ?? (kind === "handoff" ? node : undefined)
+              pendingKeep = undefined
+              if (!closed && next !== undefined && s.log.nodes.has(next)) keep(next)
               settled()
             }),
           ),
@@ -167,11 +171,11 @@ export const makeTurn = (
       ),
     )
   }
-  const cancelDream = () => {
-    const job = dreaming
-    dreaming = undefined
-    pendingDream = undefined
-    if (job) Effect.runFork(FiberHandle.clear(dreamHandle))
+  const cancelKeep = () => {
+    const job = keeping
+    keeping = undefined
+    pendingKeep = undefined
+    if (job) Effect.runFork(FiberHandle.clear(keepHandle))
     return job !== undefined
   }
   let failed: { phase: Phase; draft: Draft | null; at: number; cause: Cause.Cause<unknown> } | undefined
@@ -195,7 +199,7 @@ export const makeTurn = (
     if (mine) {
       if (prepareAt !== undefined) {
         prepare(prepareAt)
-        dream(prepareAt)
+        keep(prepareAt)
       }
       settled()
     }
@@ -245,12 +249,12 @@ export const makeTurn = (
       return {
         busy: run?.phase ?? null,
         ...(preparing && { preparing: preparing.node }),
-        ...(dreaming && { dreaming: dreaming.node }),
+        ...(keeping && { keeping: keeping.node }),
       }
     },
     /** Work or an unheard failure only this object holds: the session stays open. */
     get pinned(): boolean {
-      return !!run || !!preparing || !!dreaming || !!failed
+      return !!run || !!preparing || !!keeping || !!failed
     },
     /** Decodes and submits an action; a busy turn accepts only a skip of one of its stages. */
     start: (raw: unknown): Stream.Stream<Out> => {
@@ -317,17 +321,28 @@ export const makeTurn = (
       if (!s.log.nodes.has(node)) throw new InvalidRequest({ message: `no node ${node}` })
       const change = s.drop(node)
       const prepared = cancelPreparation()
-      if (pendingDream !== undefined && !s.log.nodes.has(pendingDream)) pendingDream = undefined
-      const dreamt = !!dreaming && !s.log.nodes.has(dreaming.node) && cancelDream()
-      if (prepared || dreamt) settled()
+      if (pendingKeep !== undefined && !s.log.nodes.has(pendingKeep)) pendingKeep = undefined
+      const kept = !!keeping && !s.log.nodes.has(keeping.node) && cancelKeep()
+      if (prepared || kept) settled()
       return change
     },
     /** The player's own "keep the notes up to here", now and whatever little there is. */
     dream: (node: NodeId): void => {
-      if (dreaming) throw new Busy()
+      if (keeping) throw new Busy()
       if (!s.log.nodes.has(node)) throw new InvalidRequest({ message: `no node ${node}` })
       checkDreamModel()
-      dream(node, true)
+      keep(node, true)
+    },
+    /** The story stopped dreaming: a dream in flight ends now, unwritten; a handoff runs on, and a remembered node is
+     *  still checked, for the handoff it may need. */
+    stopDreaming: (): void => {
+      if (keeping?.kind !== "dream") return
+      keeping = undefined
+      Effect.runFork(FiberHandle.clear(keepHandle))
+      const next = pendingKeep
+      pendingKeep = undefined
+      if (next !== undefined && s.log.nodes.has(next)) keep(next)
+      settled()
     },
     /** "withdrawn" before the first character with nothing of the run landed (nothing is saved, the story is free at
      *  once), "halted" after it (the run ends at once on the same streams: narrate's prose so far lands as a `stopped`
@@ -353,7 +368,7 @@ export const makeTurn = (
     /** Interrupts any turn in flight at once without saving a node, when the story or its card is being removed. */
     abort: () => {
       cancelPreparation()
-      cancelDream()
+      cancelKeep()
       failed = undefined
       const r = run
       if (!r) return
@@ -365,8 +380,8 @@ export const makeTurn = (
     close: Effect.suspend(() => {
       closed = true
       preparing = undefined
-      dreaming = undefined
-      pendingDream = undefined
+      keeping = undefined
+      pendingKeep = undefined
       failed = undefined
       const r = run
       if (r) {
@@ -375,9 +390,9 @@ export const makeTurn = (
       }
       return Scope.close(scope, Exit.void)
     }),
-    /** Awaits background motifs preparation and dreaming fibers to complete naturally. */
+    /** Awaits background motifs preparation and keeping (handoff, dream) fibers to complete naturally. */
     drain: Effect.suspend(() =>
-      Effect.all([FiberHandle.awaitEmpty(prepareHandle), FiberHandle.awaitEmpty(dreamHandle)], {
+      Effect.all([FiberHandle.awaitEmpty(prepareHandle), FiberHandle.awaitEmpty(keepHandle)], {
         concurrency: "unbounded",
         discard: true,
       }),

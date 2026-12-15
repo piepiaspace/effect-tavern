@@ -205,7 +205,7 @@ test("SQLite v25 migration strips residual memory: resources from node deliverie
     rawDb
       .query("insert into node (story, id, parent, json) values (?, ?, ?, ?)")
       .run(storyId, 0, null, JSON.stringify(legacyNode))
-    rawDb.exec("pragma user_version = 24")
+    rawDb.exec("alter table story drop column dreaming; pragma user_version = 24")
     rawDb.close()
 
     // Re-open to trigger v25 migration
@@ -219,7 +219,7 @@ test("SQLite v25 migration strips residual memory: resources from node deliverie
       upgraded.close()
     }
     const checkDb = new Database(file)
-    assert.equal(checkDb.query("pragma user_version").values()[0][0], 29)
+    assert.equal(checkDb.query("pragma user_version").values()[0][0], 30)
     checkDb.close()
   } finally {
     rmSync(dir, { recursive: true, force: true })

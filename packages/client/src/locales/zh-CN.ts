@@ -242,6 +242,7 @@ const zh = {
     motifs: "重复意象",
     motifsCount: "{n} 条意象",
     dream: "笔记",
+    handoff: "交接",
     time: "用时",
     in: "入",
     out: "出",

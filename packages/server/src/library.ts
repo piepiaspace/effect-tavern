@@ -600,6 +600,7 @@ export const library = ({
       hat,
       policy,
       evidence: data.evidence(id),
+      dreaming: () => row(id)?.dreaming,
       ...(runCodeModeEffect && { runCodeModeEffect }),
     })
     const title = () => {
@@ -746,9 +747,9 @@ export const library = ({
       },
       /** One story's own metadata (`PATCH /stories/:id`): its name (empty or blank clears it: null, "never named"),
        *  its star, its persona (null: explicit none; `follow`: back on the card's persona or the install's default),
-       *  its pack, each in force from its next request. Checked whole, then written and read back in one batch (one
-       *  crossing of the app's bridge), so a refused field leaves every other one unwritten. The story's row as it now
-       *  stands, read off its own head's line alone. */
+       *  its pack, its dreaming switch (null: the card's; off ends a dream in flight), each in force from its next
+       *  request. Checked whole, then written and read back in one batch (one crossing of the app's bridge), so a
+       *  refused field leaves every other one unwritten. The story's row as it now stands, off its head's line alone. */
       patch: (id: StoryId, { title, ...change }: StoryPatch): StoryRow => {
         const story = data.stories.patch(
           id,
@@ -756,6 +757,8 @@ export const library = ({
           storedOnly(change.persona),
         )
         if (!story) throw new NoStory({ id })
+        const dreams = story.dreaming ?? cards.prepared(story.card).card.memory?.dreaming ?? true
+        if (change.dreaming !== undefined && !dreams) sessions.peek(id)?.turn.stopDreaming()
         return { ...story, ...activity(id) }
       },
       /** A new, empty story of `card`, on the persona the card is on (`personaFor`), copied: a later change of the

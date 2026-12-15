@@ -16,24 +16,30 @@ import { dreamReference } from "../src/context-engine/dream.ts"
 import { MAX_EVIDENCE_BYTES, utf8Bytes } from "../src/context-engine/evidence.ts"
 import { noteDirectory } from "../src/context-engine/notes-host.ts"
 import { makeNoteFold, planUpsert, type NoteDeltaOp } from "../src/context-engine/notes.ts"
-import { DREAM } from "../src/context-engine/prompts.ts"
-import type { Hat } from "../src/fragment.ts"
-import { HatId, NodeId } from "../src/ids.ts"
+import { DREAM, HANDOFF } from "../src/context-engine/prompts.ts"
+import type { Policy } from "../src/history.ts"
+import { NodeId } from "../src/ids.ts"
 import type { Turn } from "../src/journal.ts"
 import { makeSession, outcome, Rejected, type Event, type Events } from "../src/session.ts"
 import type { ObjectId } from "../src/storage.ts"
 import { defaultAnswer, readStage } from "../support/script.ts"
 import { chat } from "./cards/index.ts"
 
-const LONG = "雾港的夜里，她数着出口。".repeat(700)
+// one scene past DREAM_AFTER_TOKENS (16000) on its own: 16800 Han characters, about 21000 tokens
+const LONG = "雾港的夜里，她数着出口。".repeat(1400)
 const isDream = (call: FakeCall) => fakeText(call.prompt.at(-1)!).endsWith(DREAM)
+const isHandoff = (call: FakeCall) => fakeText(call.prompt.at(-1)!).endsWith(HANDOFF)
 const said = (call: FakeCall) => call.prompt.map((m) => ({ role: m.role, text: fakeText(m) }))
 const keep = (key: string, body: string, turnRefs: readonly number[]) => ({
   notes: [{ key, summary: `about ${key}`, body, turnRefs }],
 })
 type Calls = Extract<Event, { kind: "call" }>[]
 
-const stage = (answer: (call: FakeCall) => unknown, model: Partial<Model> = {}, hats: Record<string, Hat> = {}) => {
+const stage = (
+  answer: (call: FakeCall) => unknown,
+  model: Partial<Model> = {},
+  { card = chat, dreaming }: { card?: Card; dreaming?: () => boolean | null } = {},
+) => {
   const asked: FakeCall[] = []
   const reply = (call: FakeCall): FakeReply => {
     asked.push(call)
@@ -45,7 +51,7 @@ const stage = (answer: (call: FakeCall) => unknown, model: Partial<Model> = {}, 
     return doc.phase === "narrate" ? { text: LONG } : defaultAnswer(doc, { options: [] })
   }
   const bound: Model = { ...fake(reply), ...model }
-  const s = makeSession({ card: chat, rows: () => ({}), model: () => bound, hat: (id) => hats[id] })
+  const s = makeSession({ card, rows: () => ({}), model: () => bound, ...(dreaming && { dreaming }) })
   const run = async (events: Events | undefined) => {
     const calls: Calls = []
     await Effect.runPromise(
@@ -62,74 +68,12 @@ const stage = (answer: (call: FakeCall) => unknown, model: Partial<Model> = {}, 
   return { s, asked, run, act, dreams: () => asked.filter(isDream) }
 }
 
-test("a warm dream is the next narration's own prefix with the task after it: no tool, no format, no cache write", async () => {
-  const t = stage(() => ({}), { format: "openai-compatible" })
-  const root = t.s.greet({ text: "Fog." }).node!.id
-  const first = await t.act("Wait.", root)
-  const calls = await t.run(t.s.prepareDream(first))
-  assert.equal(calls.length, 1)
-  assert.equal(calls[0].task, "dream")
-  assert.equal(calls[0].cache, "off")
-  await t.act("Go on.")
-  const [dream] = t.dreams()
-  const narrate = t.asked.filter((c) => !isDream(c) && readStage(c).phase === "narrate").at(-1)!
-  const prefix = said(dream).slice(0, -1)
-  assert.ok(prefix.some((m) => m.text === LONG))
-  assert.deepEqual(said(narrate).slice(0, prefix.length), prefix)
-  assert.deepEqual(dream.tools, narrate.tools)
-  assert.deepEqual(dream.toolChoice, narrate.toolChoice)
-  assert.deepEqual(dream.responseFormat, narrate.responseFormat)
-  assert.match(fakeText(dream.prompt.at(-1)!), new RegExp(`#${first} — Wait\\.`))
-})
-
-test("where the prefix is not read back for free, a dream sends the fresh turns alone", async () => {
-  const tool: Hat = { id: HatId.make("tool"), name: "tool", deliver: "tool" }
-  for (const [model, hats] of [
-    [{ format: "anthropic" }, {}],
-    [{ format: "openai-compatible", cache: "off" }, {}],
-    [{ format: "openai-compatible", hat: "tool" }, { tool }],
-  ] as [Partial<Model>, Record<string, Hat>][]) {
-    const t = stage(() => ({}), model, hats)
-    const root = t.s.greet({ text: "Fog." }).node!.id
-    // written straight into the log: the tool hat's narration is not what is tested
-    const first = t.s.greet({ text: LONG }, root).node!.id
-    const calls = await t.run(t.s.prepareDream(first))
-    assert.equal(calls[0].cache, "off")
-    const [dream] = t.dreams()
-    assert.equal(dream.responseFormat?.type, "json")
-    assert.match(
-      said(dream)
-        .map((m) => m.text)
-        .join("\n"),
-      new RegExp(`<turn id="${first}">`),
-    )
-  }
-})
-
-test("a narrator that answers in prose is asked once more on its own; what fails is not tried every turn", async () => {
-  let spoken = 0
-  const t = stage(
-    (call) =>
-      call.responseFormat?.type === "json" ? keep("人物/林晚", "She counts exits.", [1]) : (spoken++, "She smiles."),
-    {
-      format: "openai-compatible",
-    },
-  )
-  const root = t.s.greet({ text: "Fog." }).node!.id
-  const first = await t.act("Wait.", root)
-  const calls = await t.run(t.s.prepareDream(first))
-  assert.equal(spoken, 1)
-  assert.deepEqual(
-    calls.map((c) => !!c.fault),
-    [true, false],
-  )
-  assert.equal(t.s.note(first, "人物/林晚").body, "She counts exits.")
-  assert.equal(t.s.log.nodes.get(first)!.dreamt, true)
-
+test("a dream that fails is not tried again at its node, and the next one still reads its turns", async () => {
   const broken = stage(() => "no", { format: "anthropic" })
   const r = broken.s.greet({ text: "Fog." }).node!.id
-  const one = await broken.act("Wait.", r)
-  await assert.rejects(broken.run(broken.s.prepareDream(one)))
+  // written short, straight into the log, and asked for: the next scene alone then passes the threshold, and both fit
+  const one = broken.s.greet({ text: "She counts the exits." }, r).node!.id
+  await assert.rejects(broken.run(broken.s.prepareDream(one, true)))
   assert.equal(broken.s.log.nodes.get(one)!.dreamt, undefined)
   assert.equal(broken.s.prepareDream(one), undefined)
   // the next stretch as long is tried, and still reads the turns the failed one did
@@ -314,7 +258,6 @@ test("a dream committing first does not drop concurrent motifs on the same node"
     const doc = readStage(call)
     if (Object.keys(doc.schemas ?? {}).includes("motifs"))
       return { text: JSON.stringify({ motifs: ["The bell tower at dusk."] }) }
-    // past three long scenes the dream also asks for a handoff, so its task no longer ends the request
     if (isDream(call) || doc.phase === "direct")
       return { text: JSON.stringify(keep("人物/林晚", "She counts exits.", [1])) }
     if (doc.phase === "narrate") return { text: LONG }
@@ -363,13 +306,14 @@ test("dreamReference prioritizes older notes mentioned in fresh turns ahead of u
     input: { text: "我问林晚铁钥匙藏在灯塔下是不是真的。" },
     reply: [{ type: "text", text: "她没有回答。" }],
   }
-  const { open } = dreamReference([fresh], adjusted, (hs) => new Map(hs.map((h) => [h, bodies.get(h)!])), false)
+  const { open, blocks } = dreamReference([fresh], adjusted, (hs) => new Map(hs.map((h) => [h, bodies.get(h)!])))
   assert.ok(open.has("人物/林晚"), "key-matched older note stays open")
   assert.ok(open.has("地点/雾港"), "summary-matched older note stays open")
   assert.ok(open.size < adjusted.size, "budget still caps total bodies")
+  assert.match(blocks.at(-1)!, /<turn id="7">\nPlayer's line: 我问林晚/, "fresh turns are always sent in full")
 })
 
-test("a chapter boundary triggers automatic dreaming under the token threshold; missing narrate falls back to direct", async () => {
+test("a chapter boundary triggers automatic dreaming under the token threshold; the dream asks direct alone, narrate or not", async () => {
   const directModel: Model = fake((call) => {
     if (isDream(call)) return { text: JSON.stringify(keep("章节/第一幕", "Act one closed.", [1])) }
     const doc = readStage(call)
@@ -401,7 +345,7 @@ test("a chapter boundary triggers automatic dreaming under the token threshold; 
 
   dropNarrate = true
   const events = s.prepareDream(endOfAct)
-  assert.ok(events, "boundary node triggers automatic dream below 8K tokens")
+  assert.ok(events, "boundary node triggers automatic dream below the token threshold")
   const calls: Calls = []
   await Effect.runPromise(
     Stream.runForEach(events, (e) =>
@@ -411,82 +355,9 @@ test("a chapter boundary triggers automatic dreaming under the token threshold; 
     ),
   )
   assert.equal(calls.length, 1)
-  assert.equal(calls[0].fault, undefined, "missing narrate records no fault before falling back to direct")
+  assert.equal(calls[0].fault, undefined, "a dream never asks narrate, so a missing one records no fault")
   assert.equal(s.note(endOfAct, "章节/第一幕").body, "Act one closed.")
   assert.equal(s.prepareDream(endOfAct), undefined, "already dreamt boundary does not re-trigger")
-})
-
-test("heterogeneous direct vs narrate skips warm onTop and runs alone on direct", async () => {
-  const narrateAsked: FakeCall[] = []
-  const directAsked: FakeCall[] = []
-  const narrateModel: Model = {
-    ...fake((call): FakeReply => {
-      narrateAsked.push(call)
-      return { text: LONG }
-    }),
-    connection: "conn/narrate",
-    format: "openai-compatible",
-  }
-  const directModel: Model = {
-    ...fake((call): FakeReply => {
-      directAsked.push(call)
-      if (isDream(call)) return { text: JSON.stringify(keep("地点/雾港", "Foggy pier.", [1])) }
-      return defaultAnswer(readStage(call), { options: [] })
-    }),
-    connection: "conn/direct",
-    format: "openai-compatible",
-  }
-  const s = makeSession({
-    card: chat,
-    rows: () => ({}),
-    model: (phase) => (phase === "narrate" ? narrateModel : directModel),
-  })
-  const root = s.greet({ text: "Fog." }).node!.id
-  const first = (await Effect.runPromise(outcome(s.act(root, { text: "Wait." })))).id
-  narrateAsked.length = 0
-  directAsked.length = 0
-  const events = s.prepareDream(first)
-  assert.ok(events)
-  await Effect.runPromise(Stream.runDrain(events))
-  assert.equal(narrateAsked.length, 0, "heterogeneous direct must not call narrate for warm onTop")
-  assert.equal(directAsked.length, 1, "dream runs alone on direct")
-  assert.equal(directAsked[0].responseFormat?.type, "json")
-  assert.equal(s.note(first, "地点/雾港").body, "Foggy pier.")
-})
-
-test("prewarm with valid handoff and all notes refused commits handoff without setting dreamt", async () => {
-  const proseChunk = "The harbour mist thickens around the stone pier. ".repeat(6)
-  const model: Model = {
-    ...fake((call): FakeReply => {
-      const last = fakeText(call.prompt.at(-1)!)
-      if (last.includes(DREAM)) {
-        return {
-          text: JSON.stringify({
-            notes: [{ key: "bad", summary: "bad", body: "bad", turnRefs: [999] }],
-            handoff: "Standby handoff preserved despite refused note.",
-          }),
-        }
-      }
-      const doc = readStage(call)
-      return doc.phase === "narrate" ? { text: proseChunk } : defaultAnswer(doc, { options: [] })
-    }),
-    format: "anthropic",
-  }
-  const s = makeSession({
-    card: chat,
-    rows: () => ({}),
-    model: () => model,
-    policy: { lowTarget: 950, prewarm: 850, swapCeiling: 1600, keep: 4 },
-  })
-  const n0 = s.greet({ text: proseChunk }).node!.id
-  const n1 = (await Effect.runPromise(outcome(s.act(n0, { text: "Walk." })))).id
-  const n2 = (await Effect.runPromise(outcome(s.act(n1, { text: "Listen." })))).id
-  const events = s.prepareDream(n2)
-  assert.ok(events)
-  await Effect.runPromise(Stream.runDrain(events))
-  const committed = s.log.nodes.get(n2)!
-  assert.equal(committed.handoff, "Standby handoff preserved despite refused note.")
-  assert.equal(committed.dreamt, undefined, "dreamt must stay unset when all note ops were refused")
 })
 
 test("amending base or an ancestor while prepareDream is in flight aborts stale commit and allows retry", async () => {
@@ -498,12 +369,7 @@ test("amending base or an ancestor while prepareDream is in flight aborts stale 
         if (last.includes(DREAM)) {
           amendInFlight?.()
           amendInFlight = undefined
-          return {
-            text: JSON.stringify({
-              ...keep("人物/林晚", "Dream body.", [1]),
-              handoff: "Dream handoff.",
-            }),
-          }
+          return { text: JSON.stringify(keep("人物/林晚", "Dream body.", [1])) }
         }
         const doc = readStage(call)
         return doc.phase === "narrate" ? { text: LONG } : defaultAnswer(doc, { options: [] })
@@ -532,7 +398,6 @@ test("amending base or an ancestor while prepareDream is in flight aborts stale 
     const afterStale = s.log.nodes.get(base)!
     assert.equal(afterStale.dreamt, undefined, `${target}: stale dream must not set dreamt`)
     assert.equal(afterStale.noteOps, undefined, `${target}: stale dream must not write noteOps`)
-    assert.equal(afterStale.handoff, undefined, `${target}: stale dream must not write handoff`)
 
     // Because base was removed from story.tried on stale abort, prepareDream(base) can run again on the updated scene.
     const retry = s.prepareDream(base)
@@ -540,7 +405,7 @@ test("amending base or an ancestor while prepareDream is in flight aborts stale 
     await Effect.runPromise(Stream.runDrain(retry))
     assert.equal(s.log.nodes.get(base)!.dreamt, true)
     assert.equal(s.note(base, "人物/林晚").body, "Dream body.")
-    assert.equal(s.log.nodes.get(base)!.handoff, "Dream handoff.")
+    assert.equal(s.log.nodes.get(base)!.handoff, undefined, `${target}: a dream never writes the handoff`)
   }
 })
 
@@ -553,10 +418,7 @@ test("concurrent motifs and setNote on another key do not invalidate an in-fligh
         dreamStarted.resolve()
         return {
           delay: 30,
-          text: JSON.stringify({
-            ...keep("人物/林晚", "Dreamt note.", [1]),
-            handoff: "Fresh handoff.",
-          }),
+          text: JSON.stringify(keep("人物/林晚", "Dreamt note.", [1])),
         }
       }
       const doc = readStage(call)
@@ -592,8 +454,134 @@ test("concurrent motifs and setNote on another key do not invalidate an in-fligh
   await dreaming
   const committed = s.log.nodes.get(base)!
   assert.equal(committed.dreamt, true)
-  assert.equal(committed.handoff, "Fresh handoff.")
   assert.deepEqual(committed.motifs, ["The bell tower at dusk."])
   assert.equal(s.note(base, "人物/林晚").body, "Dreamt note.")
   assert.equal(s.note(base, "地点/雾港").body, "Player wrote this.")
+})
+
+const SHORT = "The harbour mist thickens around the stone pier. ".repeat(6)
+// chat's standing head (~660 tokens) and ~85 a turn: three turns pass 850, short of a dream's 16000 fresh tokens
+const SMALL: Policy = { lowTarget: 950, prewarm: 850, swapCeiling: 1600, keep: 4 }
+const quiet = (card: Card, handoff: (call: FakeCall) => string, dreaming?: () => boolean | null) => {
+  const asked: FakeCall[] = []
+  const bound: Model = {
+    ...fake((call): FakeReply => {
+      asked.push(call)
+      if (isHandoff(call)) return { text: handoff(call) }
+      if (isDream(call)) return { text: JSON.stringify(keep("人物/林晚", "She counts exits.", [1])) }
+      const doc = readStage(call)
+      return doc.phase === "narrate" ? { text: SHORT } : defaultAnswer(doc, { options: [] })
+    }),
+    format: "anthropic",
+  }
+  const s = makeSession({ card, rows: () => ({}), model: () => bound, policy: SMALL, ...(dreaming && { dreaming }) })
+  return { s, asked }
+}
+const drain = async (events: Events | undefined) => {
+  const calls: Calls = []
+  await Effect.runPromise(
+    Stream.runForEach(events!, (e) =>
+      Effect.sync(() => {
+        if (e.kind === "call") calls.push(e)
+      }),
+    ),
+  )
+  return calls
+}
+
+test("a card that does not dream starts no dream on its own, and an asked dream still runs", async () => {
+  const t = stage(
+    () => keep("人物/林晚", "She counts exits.", [1]),
+    {},
+    { card: { ...chat, memory: { dreaming: false } } },
+  )
+  const root = t.s.greet({ text: "Fog." }).node!.id
+  const first = await t.act("Wait.", root)
+  assert.equal(t.s.prepareDream(first), undefined, "past the threshold, the card's switch keeps it asleep")
+  await t.run(t.s.prepareDream(first, true))
+  assert.equal(t.s.log.nodes.get(first)!.dreamt, true)
+  assert.equal(t.s.note(first, "人物/林晚").body, "She counts exits.")
+})
+
+test("the story's own switch stands over its card's; null follows the card", async () => {
+  const off: Card = { ...chat, memory: { dreaming: false } }
+  for (const [card, dreaming, dreams] of [
+    [chat, () => false, false],
+    [off, () => true, true],
+    [off, () => null, false],
+    [chat, () => null, true],
+    [chat, undefined, true],
+  ] as const) {
+    const t = stage(() => ({}), {}, { card, ...(dreaming && { dreaming }) })
+    const root = t.s.greet({ text: "Fog." }).node!.id
+    const first = await t.act("Wait.", root)
+    assert.equal(!!t.s.prepareDream(first), dreams, `card ${card.memory?.dreaming}, story ${dreaming?.()}`)
+  }
+  // read on every trigger: a switch flipped between turns is in force at the next one
+  let on: boolean | null = false
+  const t = stage(() => ({}), {}, { dreaming: () => on })
+  const root = t.s.greet({ text: "Fog." }).node!.id
+  const first = await t.act("Wait.", root)
+  assert.equal(t.s.prepareDream(first), undefined)
+  on = null
+  assert.ok(t.s.prepareDream(first))
+})
+
+test("a handoff is kept at the prewarm mark whether or not the story dreams, on its own node, once", async () => {
+  for (const dreaming of [() => false, () => true] as const) {
+    const t = quiet(chat, () => JSON.stringify({ handoff: "They wait by the pier." }), dreaming)
+    const n0 = t.s.greet({ text: SHORT }).node!.id
+    const n1 = (await Effect.runPromise(outcome(t.s.act(n0, { text: "Walk." })))).id
+    assert.equal(t.s.prepareHandoff(n1), undefined, "short of the prewarm mark")
+    const n2 = (await Effect.runPromise(outcome(t.s.act(n1, { text: "Listen." })))).id
+    assert.equal(t.s.prepareDream(n2), undefined, "far short of a dream's threshold")
+    const calls = await drain(t.s.prepareHandoff(n2))
+    assert.deepEqual(
+      calls.map((c) => [c.phase, c.task, c.cache, !!c.fault]),
+      [["direct", "handoff", "off", false]],
+    )
+    const [ask] = t.asked.filter(isHandoff)
+    const text = ask.prompt.map(fakeText).join("\n")
+    for (const id of [n0, n1, n2]) assert.match(text, new RegExp(`<turn id="${id}">`), "the window's turns, in full")
+    assert.doesNotMatch(text, /<\/story_summary>/, "no earlier handoff to carry")
+    const node = t.s.log.nodes.get(n2)!
+    assert.equal(node.handoff, "They wait by the pier.")
+    assert.equal(node.dreamt, undefined, "a handoff is not a dream")
+    assert.equal(node.noteOps, undefined)
+    assert.equal(t.s.prepareHandoff(n2), undefined, "tried at this node")
+  }
+})
+
+test("a failed handoff is not tried again at its node; a stale one writes nothing and may be tried again", async () => {
+  const broken = quiet(chat, () => "no")
+  const b0 = broken.s.greet({ text: SHORT }).node!.id
+  const b1 = (await Effect.runPromise(outcome(broken.s.act(b0, { text: "Walk." })))).id
+  const b2 = (await Effect.runPromise(outcome(broken.s.act(b1, { text: "Listen." })))).id
+  await assert.rejects(drain(broken.s.prepareHandoff(b2)))
+  assert.equal(broken.s.log.nodes.get(b2)!.handoff, undefined)
+  assert.equal(broken.s.prepareHandoff(b2), undefined, "a failure is not retried every turn")
+  const empty = quiet(chat, () => JSON.stringify({ handoff: "  " }))
+  const e0 = empty.s.greet({ text: SHORT }).node!.id
+  const e1 = (await Effect.runPromise(outcome(empty.s.act(e0, { text: "Walk." })))).id
+  const e2 = (await Effect.runPromise(outcome(empty.s.act(e1, { text: "Listen." })))).id
+  await assert.rejects(drain(empty.s.prepareHandoff(e2)), /came back empty/)
+
+  for (const target of ["base", "ancestor"] as const) {
+    let amend: (() => void) | undefined
+    const t = quiet(chat, () => {
+      amend?.()
+      amend = undefined
+      return JSON.stringify({ handoff: "Kept." })
+    })
+    const n0 = t.s.greet({ text: SHORT }).node!.id
+    const n1 = (await Effect.runPromise(outcome(t.s.act(n0, { text: "Walk." })))).id
+    const n2 = (await Effect.runPromise(outcome(t.s.act(n1, { text: "Listen." })))).id
+    amend = () => t.s.setField(target === "base" ? n2 : n0, [{ op: "replace", path: "/hp", value: 42 }])
+    await drain(t.s.prepareHandoff(n2))
+    assert.equal(t.s.log.nodes.get(n2)!.handoff, undefined, `${target}: a stale handoff writes nothing`)
+    const retry = t.s.prepareHandoff(n2)
+    assert.ok(retry, `${target}: the scene as it now stands gets its own`)
+    await drain(retry)
+    assert.equal(t.s.log.nodes.get(n2)!.handoff, "Kept.")
+  }
 })

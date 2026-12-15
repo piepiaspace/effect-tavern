@@ -329,6 +329,7 @@ const run = async () => {
         card: CardId.make("busy"),
         title: "旧档",
         starred: false,
+        dreaming: null,
         pack: null,
         persona: null,
         updated: 1,

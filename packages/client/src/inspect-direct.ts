@@ -5,8 +5,9 @@ const isObj = (v: unknown): v is Record<string, unknown> => typeof v === "object
 const strings = (v: unknown) =>
   Array.isArray(v) ? v.filter((x): x is string => typeof x === "string" && x.trim().length > 0) : []
 
-/** Which off-stage job a `direct` LLM call did: the recent scenes' motifs, or keeping the branch's notes. */
-export type DirectRole = "motifs" | "dream"
+/** Which off-stage job a `direct` LLM call did: the recent scenes' motifs, the window's handoff, or keeping the
+ *  branch's notes. */
+export type DirectRole = "motifs" | "handoff" | "dream"
 export interface Directed {
   motifs?: readonly string[]
   notes?: readonly { readonly key: string; readonly body: string }[]
@@ -16,10 +17,10 @@ export interface Directed {
 
 export const directRole = (r: Row | undefined): DirectRole | undefined => {
   if (!r || r.phase !== "direct" || r.call.via === "decision") return undefined
-  return r.call.task === "dream" ? "dream" : "motifs"
+  return r.call.task === "dream" || r.call.task === "handoff" ? r.call.task : "motifs"
 }
 
-/** Structured off-stage answer: the motifs, or the notes a dream kept and its handoff. */
+/** Structured off-stage answer: the motifs, the window's handoff, or the notes a dream kept. */
 export const directed = (r: Row): Directed | undefined => {
   if (r.phase !== "direct" || r.call.via === "decision" || r.call.fault) return undefined
   const v = committedValue(r.call.out)

@@ -100,7 +100,7 @@ export type Event =
       product?: string // the theater product this call generates
       asks?: readonly Asked[] // record: the products the call asked for, as they were declared then
       mode?: TheaterMode // theater: what ran it
-      task?: "dream" // direct: keeping the branch's notes, not the turn's direction
+      task?: "dream" | "handoff" // direct: keeping the branch's notes, or the window's prose handoff, not motifs
       via?: "decision"
       model?: string
       fault?: Fault
@@ -179,6 +179,7 @@ export const makeSession = ({
   preparePure,
   runCodeModeEffect,
   evidence,
+  dreaming,
 }: {
   /** The card: one fixed card, or its latest version read on every request (library.ts: the shelf's `prepared`), so a
    *  card edit reaches an open story with no new session. */
@@ -199,6 +200,8 @@ export const makeSession = ({
   preparePure?: (source: string) => PureInvoker
   /** Optional QuickJS Tier 1 Code Mode runner for off-stage stages. */
   runCodeModeEffect?: RunCodeModeEffect
+  /** The story's own dreaming switch, read on every trigger (library.ts `story.dreaming`); null or none follows the card. */
+  dreaming?: () => boolean | null | undefined
   /** The branch's evidence and its notes' bodies; none = read off the log and what this session filed. */
   evidence?: StoryContextPort
 }) => {
@@ -221,7 +224,7 @@ export const makeSession = ({
       story,
       derived,
       { model: modelFor, decision: decisionFor, hat },
-      { evidence: contextPort, runCodeModeEffect },
+      { evidence: contextPort, runCodeModeEffect, dreaming },
     )
     const { card, compiledState, theaters, catalogs, layer, change } = pipeline
     const views = A.prepared.views
@@ -546,6 +549,9 @@ export const makeSession = ({
     },
     /** Keeps the branch's notes up to `id` (pipeline/stages/dreamer.ts); none when there is nothing to do there. */
     prepareDream: (id: NodeId, asked?: boolean): Events | undefined => now().prepareDream(id, asked),
+    /** The prose handoff for the window swap ahead, kept on `id` (pipeline/stages/dreamer.ts); none when the window has
+     *  not reached its prewarm mark, already holds one, or one was already tried there. */
+    prepareHandoff: (id: NodeId): Events | undefined => now().prepareHandoff(id),
     /** Player sovereignty: validates each patch op against its target sub-schema on the current node and appends to
      *  `adjustPatch` (applied last in the fold). Never refuses a player edit because of old descendant branches. */
     setField: (nodeId: NodeId, patches: readonly JsonPatch.JsonPatchOperation[]): Change => {

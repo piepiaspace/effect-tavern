@@ -20,8 +20,8 @@ import {
   type Notes,
 } from "./notes.ts"
 
-/** Fresh prose, in estimated tokens, that starts a dream on its own. */
-export const DREAM_AFTER_TOKENS = 8000
+/** Fresh prose, in estimated tokens, that starts a dream on its own: a scene or two, not a few lines of talk. */
+export const DREAM_AFTER_TOKENS = 16000
 /** The most fresh prose one request carries in full: past it, the newest. */
 const MAX_DREAM_TOKENS = 32000
 
@@ -37,8 +37,9 @@ export const DreamOutput = Schema.Struct({
     ),
   ),
   forget: Schema.optionalKey(Schema.Array(Schema.String)),
-  handoff: Schema.optionalKey(Schema.String),
 })
+
+export const HandoffOutput = Schema.Struct({ handoff: Schema.String })
 
 const said = (t: Turn) => [t.input.text, t.input.note].filter((s) => s?.trim()).join("\n")
 export const hasTurnText = (t: Turn): boolean => Boolean(said(t).trim() || prose(t).trim())
@@ -56,10 +57,6 @@ export const newestTurns = (turns: readonly Turn[]): readonly Turn[] => {
   return turns.slice(from)
 }
 
-const opening = (t: Turn) => {
-  const line = Array.from((said(t) || prose(t)).replace(/\s+/g, " ").trim())
-  return line.length > 60 ? `${line.slice(0, 60).join("")}…` : line.join("")
-}
 const whole = (t: Turn) => {
   const line = said(t)
   return `<turn id="${t.id}">\n${line ? `Player's line: ${line}\n\n` : ""}${prose(t)}\n</turn>`
@@ -81,14 +78,11 @@ const noteRelevance = (note: NoteMeta, freshText: string): number => {
 }
 
 /** The request's reference: the directory, the bodies that fit (relevant to `fresh` first, then last written first,
- *  each whole), and the fresh turns, in full or, when the transcript above already holds them, as the ids to cite.
- *  `open`: the notes it may rewrite. */
+ *  each whole), and the fresh turns in full. `open`: the notes it may rewrite. */
 export const dreamReference = (
   fresh: readonly Turn[],
   notes: Notes,
   readBodies: (hashes: readonly ObjectId[]) => ReadonlyMap<ObjectId, string>,
-  inTranscript: boolean,
-  priorHandoff?: string,
 ): { readonly blocks: readonly string[]; readonly open: ReadonlySet<string> } => {
   const freshText = foldAscii(fresh.map((t) => `${said(t)}\n${prose(t)}`).join("\n"))
   const ranked = [...notes.values()]
@@ -112,14 +106,17 @@ export const dreamReference = (
     blocks: [
       ...(notes.size ? [tag("notes", noteDirectory(notes).join("\n"))] : []),
       ...(bodies.length ? [tag("note_bodies", bodies.join("\n\n"))] : []),
-      ...(!inTranscript && priorHandoff?.trim() ? [tag("story_summary", priorHandoff.trim())] : []),
-      inTranscript
-        ? tag("turns", fresh.map((t) => `#${t.id} — ${opening(t)}`).join("\n"))
-        : tag("turns", fresh.map(whole).join("\n\n")),
+      tag("turns", fresh.map(whole).join("\n\n")),
     ],
     open,
   }
 }
+
+/** The handoff request's reference: the window's earlier handoff, when it has one, and its turns in full. */
+export const handoffReference = (turns: readonly Turn[], priorHandoff?: string): readonly string[] => [
+  ...(priorHandoff?.trim() ? [tag("story_summary", priorHandoff.trim())] : []),
+  tag("turns", turns.map(whole).join("\n\n")),
+]
 
 /** What an answer does to the notes at the end of `path`. Each change is judged alone: one that cites a turn off the
  *  branch, or rewrites a note whose body it was not shown, is left out and said why. A note that changed since `before`

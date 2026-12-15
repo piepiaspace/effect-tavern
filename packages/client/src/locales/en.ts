@@ -243,6 +243,7 @@ const en: Dict = {
     motifs: "Repeated motifs",
     motifsCount: "{n|motif|motifs}",
     dream: "Notes",
+    handoff: "Handoff",
     time: "time",
     in: "in",
     out: "out",

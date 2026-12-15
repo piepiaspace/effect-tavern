@@ -25,6 +25,7 @@ const story = {
   card: CardId.make("wuxia"),
   title: "竹林夜话",
   starred: true,
+  dreaming: null,
   persona: null,
   pack: null,
   updated: 1700000000000,
@@ -86,7 +87,7 @@ test("a story exports as Markdown", () => {
     version: 6,
     exported: "2026-10-28T12:00:00.000Z",
     card: { id: "wuxia", title: "竹林" },
-    story: { id: 7, title: "竹林夜话", starred: true, updated: 1700000000000 },
+    story: { id: 7, title: "竹林夜话", starred: true, dreaming: null, updated: 1700000000000 },
     snapshot,
     notes: { [hashUtf8("他怕剑。")]: "他怕剑。" },
   })

@@ -5,8 +5,8 @@ import { makeBlockedBackoff } from "./backoff.ts"
 import type { Emit } from "./events.ts"
 import type { Turn, Call, Store, Filed } from "../session.ts"
 
-/** A story's log and what its runs remember beside it: the blocked passes (`backoff`), and the nodes a dream was started
- *  at (`tried`), so one that fails is not started again every turn. */
+/** A story's log and what its runs remember beside it: the blocked passes (`backoff`), and the nodes a dream (`tried`)
+ *  or a handoff (`handed`) was started at, so one that fails is not started again every turn. */
 export const storyLog = (store: Store | undefined) => {
   const held = Log.hold<Turn, Filed>(store)
   for (const t of held.log.nodes.values()) {
@@ -44,6 +44,16 @@ export const storyLog = (store: Store | undefined) => {
     (named?: NodeId) =>
     (calls: readonly Call[], last: NodeId | undefined): void =>
       file(last ?? named, calls)
-  return { held, chain, turnOf, commit, file, rest, backoff: makeBlockedBackoff(), tried: new Set<NodeId>() }
+  return {
+    held,
+    chain,
+    turnOf,
+    commit,
+    file,
+    rest,
+    backoff: makeBlockedBackoff(),
+    tried: new Set<NodeId>(),
+    handed: new Set<NodeId>(),
+  }
 }
 export type StoryLog = ReturnType<typeof storyLog>

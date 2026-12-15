@@ -22,7 +22,13 @@ export const backup = (x: Exported, at = new Date()) => ({
   version: 6, // 6: the branch's notes, their bodies beside the tree (#332)
   exported: at.toISOString(),
   card: x.card,
-  story: { id: x.story.id, title: x.story.title, starred: x.story.starred, updated: x.story.updated },
+  story: {
+    id: x.story.id,
+    title: x.story.title,
+    starred: x.story.starred,
+    dreaming: x.story.dreaming,
+    updated: x.story.updated,
+  },
   snapshot: x.snapshot,
   notes: Object.fromEntries(x.notes),
 })

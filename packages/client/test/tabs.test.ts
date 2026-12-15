@@ -42,6 +42,7 @@ const row = (id: number, cardId: string, updated = id): StoryRow => ({
   busy: null,
   title: null,
   starred: false,
+  dreaming: null,
   pack: null,
   persona: null,
   updated,

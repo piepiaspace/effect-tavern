@@ -37,6 +37,7 @@ test("PATCH /stories/:id writes one story's metadata and answers its row alone, 
   const { data, lib, listed, send } = setup()
   const others = [lib.stories.create(chat.id), lib.stories.create(chat.id)]
   const story = lib.stories.create(chat.id)
+  assert.equal(data.stories.list(undefined, story)[0].dreaming, null, "a new story follows its card")
   for (const [body, check] of [
     [{ title: "  渡口 " }, (s: StoryRow) => s.title === "渡口"],
     [{ starred: true }, (s: StoryRow) => s.starred],
@@ -45,6 +46,9 @@ test("PATCH /stories/:id writes one story's metadata and answers its row alone, 
     [{ persona: null }, (s: StoryRow) => s.persona === null],
     [{ follow: true }, (s: StoryRow) => s.persona === null],
     [{ title: null, starred: false, pack: null }, (s: StoryRow) => !s.title && !s.starred && s.pack === null],
+    [{ dreaming: false }, (s: StoryRow) => s.dreaming === false],
+    [{ dreaming: true }, (s: StoryRow) => s.dreaming === true],
+    [{ dreaming: null }, (s: StoryRow) => s.dreaming === null],
   ] as const) {
     listed.length = 0
     const r = await send("PATCH", `/stories/${story}`, body)
@@ -57,7 +61,7 @@ test("PATCH /stories/:id writes one story's metadata and answers its row alone, 
   }
   for (const other of others) assert.deepEqual(data.stories.get(other)?.pack, "starter")
   // what PATCH refuses: a session action, a field it does not know, a mistyped value, a pack or persona not here
-  for (const body of [{ open: true }, { useCardPack: true }, { color: "red" }, { starred: "yes" }])
+  for (const body of [{ open: true }, { useCardPack: true }, { color: "red" }, { starred: "yes" }, { dreaming: "off" }])
     assert.equal((await send("PATCH", `/stories/${story}`, body)).status, 400, JSON.stringify(body))
   assert.notEqual((await send("PATCH", `/stories/${story}`, { pack: "gone" })).status, 200)
   assert.equal((await send("PATCH", "/stories/999", { title: "x" })).status, 404)

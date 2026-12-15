@@ -285,11 +285,7 @@ const Name = (props: { line: Line; facts: Facts }) => (
           >
             {labelOf(props.facts, of().row.call.product!)}
           </Show>
-          <Show when={of().role}>
-            {(role) => (
-              <span class="tag font-normal">{t(role() === "dream" ? "inspector.dream" : "inspector.motifs")}</span>
-            )}
-          </Show>
+          <Show when={of().role}>{(role) => <span class="tag font-normal">{t(`inspector.${role()}`)}</span>}</Show>
           <Show when={of().ord}>{(n) => <span class="text-ink-3 font-normal">{n()}</span>}</Show>
           <Show when={of().row.call.wrap}>
             <WrapMark />

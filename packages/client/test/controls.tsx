@@ -219,6 +219,7 @@ registry.set(stories, {
       card: CardId.make("fixture"),
       title: null,
       starred: false,
+      dreaming: null,
       pack: PackId.make("p"),
       persona: null,
       updated: 0,

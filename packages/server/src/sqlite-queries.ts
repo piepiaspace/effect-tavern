@@ -1,9 +1,9 @@
 // Library queries shared with the read-only doctor command.
 import { run, type Step } from "./sqlite-batch.ts"
 export const STORY_ROW =
-  "select s.id, s.card, s.persona, s.pack, s.yields, s.title, c.title as cardTitle from story s left join card c on c.id = s.card where s.id = ?"
+  "select s.id, s.card, s.persona, s.pack, s.yields, s.dreaming, s.title, c.title as cardTitle from story s left join card c on c.id = s.card where s.id = ?"
 const STORY_LIST_COLS =
-  "select s.id, s.card, s.title, s.starred, s.persona, s.pack, s.updated, s.turns, s.last_input as last from story s"
+  "select s.id, s.card, s.title, s.starred, s.persona, s.pack, s.dreaming, s.updated, s.turns, s.last_input as last from story s"
 /** All stories in display order (uses `story_updated_id`). */
 export const STORY_LIST = `${STORY_LIST_COLS} order by s.updated desc, s.id desc`
 /** One card's stories in display order (uses `story_card_updated`). */

@@ -53,6 +53,7 @@ const storyRow: StoryRow = {
   card: CardId.make(CARD),
   title: "第三夜",
   starred: false,
+  dreaming: null,
   pack: null,
   persona: null,
   updated: Date.now(),

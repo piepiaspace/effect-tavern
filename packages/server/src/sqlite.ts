@@ -432,6 +432,8 @@ update node set json = json_remove(json, '$.notebook', '$.notebookEdited', '$.st
   where json_type(json, '$.notebook') is not null or json_type(json, '$.notebookEdited') is not null
     or json_type(json, '$.stages.direct') is not null;
 update node set json = json_remove(json, '$.stages') where json(json_extract(json, '$.stages')) = '{}';`,
+  // a story's own dreaming switch (#343): null follows its card's `memory.dreaming`
+  "alter table story add column dreaming integer",
 ]
 const latest = baseline + steps.length
 const upgrade = (db: Database, version: number) => {

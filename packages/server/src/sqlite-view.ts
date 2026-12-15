@@ -19,14 +19,17 @@ export interface StoryHead {
   persona: PersonaId | null
   pack: PackId | null
   yields: boolean
+  dreaming: boolean | null // the story's own dreaming switch; null follows the card
   title: string | null
   cardTitle: string
 }
+const dreamingOf = (v: unknown): boolean | null => (v == null ? null : v === 1)
 export const storyHead = (r: Row): StoryHead => ({
   id: StoryId.make(Number(r["id"])),
   card: CardId.make(r["card"] as string, { disableChecks: true }),
   persona: r["persona"] == null ? null : PersonaId.make(r["persona"] as string, { disableChecks: true }),
   yields: r["yields"] === 1,
+  dreaming: dreamingOf(r["dreaming"]),
   pack: r["pack"] == null ? null : PackId.make(r["pack"] as string, { disableChecks: true }),
   title: (r["title"] as string | null) ?? null,
   cardTitle: (r["cardTitle"] as string | null) ?? (r["card"] as string),
@@ -39,6 +42,7 @@ export const storyRow = (r: Row): StoredStory => ({
   starred: r["starred"] === 1,
   persona: r["persona"] == null ? null : PersonaId.make(r["persona"] as string, { disableChecks: true }),
   pack: r["pack"] == null ? null : PackId.make(r["pack"] as string, { disableChecks: true }),
+  dreaming: dreamingOf(r["dreaming"]),
   updated: r["updated"] as number,
   turns: r["turns"] as number,
   last: r["last"] ? (JSON.parse(r["last"] as string) as Input) : null,

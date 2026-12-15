@@ -21,7 +21,8 @@ export interface Summary {
 export interface Policy {
   /** Target active window tokens to keep after a swap. */
   readonly lowTarget: number
-  /** Active window watermark (tokens) where background dreaming prewarms a standby handoff. */
+  /** Active window watermark (tokens) where the background handoff job (dreamer.ts `prepareHandoff`) prewarms a
+   *  standby handoff, whether or not the story dreams. */
   readonly prewarm: number
   /** Active window ceiling (tokens) that triggers an instant sticky swap. */
   readonly swapCeiling: number

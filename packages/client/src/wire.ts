@@ -51,7 +51,7 @@ import {
   apply,
   updateTimeline,
   openStreams,
-  dreaming,
+  keeping,
   preparing,
   card,
   cards,
@@ -92,7 +92,7 @@ const storyUpdated = make((get) => {
   const listing = get(stories)
   return listing?.stories.find((row) => row.id === listing.current)?.updated
 })
-const detailVersion = make((get) => [get(log), get(selectedStory), get(storyUpdated), get(preparing), get(dreaming)])
+const detailVersion = make((get) => [get(log), get(selectedStory), get(storyUpdated), get(preparing), get(keeping)])
 const details = readCache<TurnDetail>(8)
 const traces = readCache<readonly Call[]>(1)
 const notes = readCache<NoteText>(16)

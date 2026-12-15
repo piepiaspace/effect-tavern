@@ -66,6 +66,7 @@ let storyRow: StoryRow = {
   card: CardId.make(CARD),
   title: STORY_TITLE,
   starred: false,
+  dreaming: null,
   pack: null,
   persona: null,
   updated: Date.now(),

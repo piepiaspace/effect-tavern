@@ -36,20 +36,6 @@ import type { Event, Phase } from "../session.ts"
 
 const stoppedError = () => new Error("the run was stopped")
 
-const rawSdk = new WeakMap<object, unknown>()
-const unwrapSdk = (m: Model["model"]): unknown => (typeof m === "object" && m !== null ? (rawSdk.get(m) ?? m) : m)
-
-/** Whether two bound models point to the same upstream model/connection (so prefix cache sharing makes sense). */
-export const sameModel = (a: Model, b: Model): boolean => {
-  if (a.connection !== undefined && b.connection !== undefined) {
-    return a.connection === b.connection && nameOf(a.model) === nameOf(b.model)
-  }
-  if (a.connection === undefined && b.connection === undefined) {
-    return unwrapSdk(a.model) === unwrapSdk(b.model)
-  }
-  return false
-}
-
 /** `M` refusing every request once `stopped()`: the request never leaves. The refusal fails the stage's call, which
  *  the Stop has already cut (signal.ts `guard` reads a failure after a Stop as the Stop). */
 const unlessStopped = (M: Model, stopped: () => boolean): Model => {
@@ -62,7 +48,6 @@ const unlessStopped = (M: Model, stopped: () => boolean): Model => {
     doGenerate: (o: unknown) => (stopped() ? refuse() : generate(o)),
     doStream: (o: unknown) => (stopped() ? refuse() : stream(o)),
   })
-  rawSdk.set(model as object, rawSdk.get(sdk) ?? sdk)
   return { ...M, model: model as typeof sdk }
 }
 const running = (stopped: () => boolean) =>

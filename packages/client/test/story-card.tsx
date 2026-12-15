@@ -86,6 +86,7 @@ const story: StoryRow = {
   card: FERRY,
   title: "第一夜",
   starred: false,
+  dreaming: null,
   pack: pack.id,
   persona: null,
   updated: 0,

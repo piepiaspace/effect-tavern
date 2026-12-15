@@ -78,17 +78,17 @@ export const card = Atom.make<CardView | null>(null).pipe(Atom.keepAlive)
 export const stories = Atom.make<{ current: StoryId | null; stories: readonly StoryRow[] } | null>(null).pipe(
   Atom.keepAlive,
 )
-/** Something runs on the story: its turn, the next turn's direction, or the keeping of its notes. */
+/** Something runs on the story: its turn, its motifs, or the keeping of its window's handoff and notes. */
 export const isRunning = (s: StoryRow): boolean =>
-  s.busy !== null || s.preparing !== undefined || s.dreaming !== undefined
-const background = (kind: "preparing" | "dreaming") =>
+  s.busy !== null || s.preparing !== undefined || s.keeping !== undefined
+const background = (kind: "preparing" | "keeping") =>
   Atom.make((get) => {
     const listing = get(stories)
     return listing?.stories.find((s) => s.id === listing.current)?.[kind]
   })
-/** The open story's background work, by the node it stands on: the next turn's direction, and the branch's notes. */
+/** The open story's background work, by the node it stands on: motifs, and the window's handoff or the branch's notes. */
 export const preparing = background("preparing")
-export const dreaming = background("dreaming")
+export const keeping = background("keeping")
 type Library = { readonly current: StoryId | null; readonly stories: readonly StoryRow[] } | null
 /** The card the open story plays: none with no story open. */
 const activeStoryCard = (lib: Library = stories()): CardId | undefined =>

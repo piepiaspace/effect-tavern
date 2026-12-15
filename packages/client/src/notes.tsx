@@ -18,7 +18,7 @@ import { PTEXT } from "./inspect-part.tsx"
 import { formatTurnRanges, isNoteKey, noteGroups } from "./note-groups.ts"
 import { open } from "./pages.ts"
 import { Marked } from "./request-view.tsx"
-import { dreaming, log, working } from "./store.ts"
+import { keeping as keepingNode, log, working } from "./store.ts"
 import { keepNotes, saveBeside } from "./story-wire.ts"
 import { notify } from "./toast.ts"
 import { fetchNote } from "./wire.ts"
@@ -153,7 +153,7 @@ const NoteEditor = (props: {
 
 /** The head's actions: keep the notes up to this node now, and write one by hand. */
 export const NoteActions = (props: { story: StoryId; id: NodeId; fresh: boolean }) => {
-  const keeping = read(dreaming)
+  const keeping = read(keepingNode)
   const [asked, setAsked] = createSignal(false)
   const keep = async () => {
     const { story, id } = props

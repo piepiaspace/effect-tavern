@@ -219,6 +219,7 @@ export const StoryPatchPayload = strictStruct({
   persona: Schema.optionalKey(Schema.NullOr(StoredPersonaId)),
   pack: Schema.optionalKey(Schema.NullOr(StoredPackId)),
   follow: Schema.optionalKey(Schema.Literal(true)),
+  dreaming: Schema.optionalKey(Schema.NullOr(Schema.Boolean)), // null: back on the card's
 })
 export const StoryIdsPayload = Schema.Struct({ ids: Schema.Array(StoryId) })
 export const NewStoryPayload = Schema.Struct({ card: CardId })
