@@ -1,4 +1,4 @@
-import type { CardId, NodeId, StoryId, ResourceId } from "@effect-tavern/runtime/src/ids.ts"
+import type { CardId, HatId, NodeId, StoryId, ResourceId } from "@effect-tavern/runtime/src/ids.ts"
 // Pure state, per-tab return memory, and source navigation helpers for Prompt Tree.
 import type { Message } from "@effect-tavern/provider/src/call.ts"
 import type {
@@ -11,7 +11,7 @@ import type {
 } from "@effect-tavern/runtime/src/trace.ts"
 import type { PreviewDiagnostic, PreviewFieldView, PreviewNarrateResult } from "@effect-tavern/runtime/src/preview.ts"
 import { parseScopePath } from "@effect-tavern/runtime/src/state.ts"
-import { onCardPage, type PreviewRequest } from "./wire.ts"
+import { onCardPage, type PreviewFields, type PreviewRequest } from "./wire.ts"
 import { textOf } from "./inspect.ts"
 import { activeOf, isFreeChat, registry, stories, tabs, type Tab } from "./store.ts"
 import { open, trade } from "./pages.ts"
@@ -29,7 +29,7 @@ export interface PromptTreeMemory {
   /** With a card: at an opening (`sandbox`) or at a story's node (`story`, once `storyId` names one). */
   mode: "sandbox" | "story"
   greetingIndex?: number | null
-  fields: Record<string, unknown>
+  fields: PreviewFields
   events: string[]
   inputText: string
   inputNote: string
@@ -38,7 +38,7 @@ export interface PromptTreeMemory {
   storyId?: StoryId
   /** Absent: the story's head. Null: before its first turn. */
   nodeId?: NodeId | null
-  hatId?: string
+  hatId?: HatId
   selectedKey: string | null
   expandedMessages: number[]
   showOmitted: boolean
@@ -94,7 +94,7 @@ export const clearPromptTreeMemory = (tabId: number): void => {
 }
 
 export type OpenPromptTreeOptions =
-  | { owner: "hat"; hatId: string }
+  | { owner: "hat"; hatId: HatId }
   | { owner: "card"; cardId: CardId }
   /** No `storyId`: the card at its default opening. No `nodeId`: the story's head. */
   | { owner: "play"; cardId: CardId; storyId?: StoryId; nodeId?: NodeId | null }

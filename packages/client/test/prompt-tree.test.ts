@@ -96,7 +96,7 @@ test("no sample is the template alone again", () => {
 })
 
 test("another template starts clean", () => {
-  openPromptTree({ owner: "hat", hatId: "hat-2" })
+  openPromptTree({ owner: "hat", hatId: HatId.make("hat-2") })
   assert.equal(getPromptTreeMemory(10)!.cardId, null)
   assert.deepEqual(getPromptTreeMemory(10)!.fields, {})
   assert.equal(getPromptTreeMemory(10)!.inputText, "")
@@ -176,7 +176,11 @@ test("No second Prompt Tree on the stack (#219)", () => {
     list: [{ id: 11, story: null, card: CardId.make("island"), page: "manuscript", under: ["home", "prompt-tree"] }],
     active: 11,
   })
-  patchPromptTreeMemory(11, { ...defaultMemory("hat", CardId.make("island")), hatId: "hat-1", inputText: "Hello" })
+  patchPromptTreeMemory(11, {
+    ...defaultMemory("hat", CardId.make("island")),
+    hatId: HatId.make("hat-1"),
+    inputText: "Hello",
+  })
   openPromptTree({ owner: "card", cardId: CardId.make("island") })
   assert.equal(registry.get(page), "prompt-tree")
   assert.deepEqual(activeOf(registry.get(tabs)).under, ["home", "manuscript"])
@@ -306,7 +310,7 @@ test("a card with no open story is its default opening, for the player's eyes", 
 test("Returning to a preview after deleting its Hat uses the route's current Hat on every affected tab", () => {
   patchPromptTreeMemory(10, { hatId: draftHat.id })
   patchPromptTreeMemory(11, { hatId: draftHat.id })
-  patchPromptTreeMemory(12, { hatId: "other" })
+  patchPromptTreeMemory(12, { hatId: HatId.make("other") })
   forgetPreviewHat(draftHat.id)
   assert.equal("hatId" in buildPreviewRequest(getPromptTreeMemory(10)!), false)
   assert.equal(getPromptTreeMemory(11)!.hatId, undefined)

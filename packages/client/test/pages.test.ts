@@ -1,5 +1,5 @@
 import { test } from "vite-plus/test"
-import { CardId, NodeId, StoryId } from "@effect-tavern/runtime/src/ids.ts"
+import { CardId, HatId, NodeId, StoryId } from "@effect-tavern/runtime/src/ids.ts"
 import { timelineNode } from "./fixtures.ts"
 // The page over the reader (src/pages.ts) on a stubbed wire: close returns to the page under, the reader at the
 // bottom; landing on a story decides card or reader, forgets what was under, closes the old story's stream, reads the
@@ -185,7 +185,7 @@ test("a Prompt Tree opened from Settings, jumped to the Workshop: the Workshop's
   // a Prompt Tree opened from Settings, jumped to the Workshop: the Workshop's preview goes back to it, and its Back
   // to Settings
   open("settings")
-  openPromptTree({ owner: "hat", hatId: "h" })
+  openPromptTree({ owner: "hat", hatId: HatId.make("h") })
   patchPromptTreeMemory(previewTab().id, { cardId: CardId.make("first") })
   void openPreviewEditor(CardId.make("first"), "manuscript")
   assert.deepEqual([at(), previewTab().under], ["manuscript", ["settings", "prompt-tree"]])
@@ -203,7 +203,7 @@ test("the preview had applied another card than its tab's: the Workshop on that 
   // the preview had applied another card than its tab's: the Workshop on that card was opened over its address, and the
   // Workshop's preview closes back to it there
   open("settings")
-  openPromptTree({ owner: "hat", hatId: "h" })
+  openPromptTree({ owner: "hat", hatId: HatId.make("h") })
   patchPromptTreeMemory(previewTab().id, { cardId: CardId.make("second") })
   await openPreviewEditor(CardId.make("second"), "manuscript")
   assert.deepEqual([at(), previewTab().card], ["manuscript", "second"])

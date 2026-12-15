@@ -33,10 +33,9 @@ import type { Probe, Provider, SecretView } from "@effect-tavern/provider/src/pr
 import type { Card } from "@effect-tavern/runtime/src/card.ts"
 import type { StorybookSpec } from "@effect-tavern/runtime/src/storybook.ts"
 import type { Hat } from "@effect-tavern/runtime/src/fragment.ts"
-import type { Input } from "@effect-tavern/runtime/src/journal.ts"
 import { acceptListing, fetchStories, postAction, readStoryEvents } from "./story-wire.ts"
 import { callStory as call, req, request } from "./route.ts"
-import type { ModelId } from "@effect-tavern/runtime/src/ids.ts"
+import type { ModelId, ProviderId } from "@effect-tavern/runtime/src/ids.ts"
 export { fetchStories } from "./story-wire.ts"
 import type { Layer, Local } from "@effect-tavern/runtime/src/layer.ts"
 import * as L from "@effect-tavern/runtime/src/log.ts"
@@ -107,11 +106,8 @@ export const fetchContext = (node: NodeId | null): Promise<RouteSuccess<"GET /co
   )
 export const fetchDetail = (node: NodeId): Promise<RouteSuccess<"GET /nodes/:id/detail">> =>
   details(readKey(node), detailVersion(), () => req("GET /nodes/:id/detail", { params: { id: node } }))
-/** The contract leaves a trace's calls opaque; inspect.ts reads them as its `Call`. */
 export const fetchTrace = (node: NodeId): Promise<readonly Call[]> =>
-  traces(readKey(node), detailVersion(), () =>
-    req("GET /nodes/:id/trace", { params: { id: node } }).then((calls) => calls as readonly Call[]),
-  )
+  traces(readKey(node), detailVersion(), () => req("GET /nodes/:id/trace", { params: { id: node } }))
 /** One note in force at `node`, in full. */
 export const fetchNote = (node: NodeId, key: string): Promise<NoteText> =>
   notes(`${readKey(node)}/${key}`, detailVersion(), () =>
@@ -131,25 +127,11 @@ export const fetchNodes = async (): Promise<void> => {
 export const fetchStoryNodes = (storyId: StoryId, signal?: AbortSignal): Promise<TimelineSnapshot> =>
   req("GET /nodes", { story: storyId, signal })
 
-/** What the lookup is assumed to have read: a preview runs no stage. */
-type PreviewAssumed = {
-  assumedReads?: readonly string[]
-}
-
-/** The body of `POST /preview`: one of three nesting facets, the template alone, a card at an opening, or a story's
- *  node (`nodeId` absent: the story's head; null: before its first turn). */
-export type PreviewRequest = { hatId?: string | null; candidateHat?: Hat; input?: Input } & (
-  | { facet: "hat" }
-  | ({
-      facet: "card"
-      cardId?: string
-      candidateCard?: Card
-      greetingIndex?: number | null
-      fields?: Readonly<Record<string, unknown>> // a value per state pointer, over the opening's
-      events?: readonly string[]
-    } & PreviewAssumed)
-  | ({ facet: "story"; storyId: StoryId; nodeId?: NodeId | null } & PreviewAssumed)
-)
+/** The body of `POST /preview` (runtime preview-request.ts): one of three nesting facets, the template alone, a card
+ *  at an opening, or a story's node. */
+export type PreviewRequest = RoutePayload<"POST /preview">
+/** A card preview's state values over its opening's, by path. */
+export type PreviewFields = NonNullable<Extract<PreviewRequest, { facet: "card" }>["fields"]>
 
 /** Read-only Prompt Tree Stage 1 (`narrate`) preview: zero LLM calls, zero DB writes. It reads the sum of every asset
  *  and the routing, so it is sent once the writes already on their way have landed: an editor left with Back saves as
@@ -392,17 +374,13 @@ export const ensureFreeChat = (title?: string): Promise<ShelfCard> =>
   shelved(req("POST /cards/free-chat", { payload: title ? { title } : {} }))
 export const wholeCard = (id: string): Promise<RouteSuccess<"GET /cards/:id/whole">> =>
   req("GET /cards/:id/whole", { params: { id } })
-const KEEPALIVE = 60_000 // a browser's ceiling on keepalive bodies is 64 KiB, all such requests together
-export const saveCard = (card: Card, rev: string, last = false): Promise<string> => {
-  const payload = { card, rev }
-  const keepalive = last && new Blob([JSON.stringify(payload)]).size < KEEPALIVE
-  return stage.wrote(
-    req("PUT /cards/:id/whole", { params: { id: card.id }, payload, keepalive }).then((answer) => {
+export const saveCard = (card: Card, rev: string, last = false): Promise<string> =>
+  stage.wrote(
+    req("PUT /cards/:id/whole", { params: { id: card.id }, payload: { card, rev }, keepalive: last }).then((answer) => {
       registry.set(cards, answer.cards)
       return answer.rev
     }),
   )
-}
 /** Gone from the shelf, together with its stories and local row. pages.ts `removeCard` cleans up open tabs. */
 export const removeCard = async (id: string): Promise<void> => {
   registry.set(cards, await req("DELETE /cards/:id", { params: { id } }))
@@ -479,12 +457,8 @@ export const deleteProvider = async (id: string): Promise<void> => (
 )
 export type { ListedModel as Listed } from "@effect-tavern/provider/src/providers.ts"
 export const listModels = (id: string): Promise<Listed[]> => req("GET /providers/:id/models", { params: { id } })
-export const testProvider = (id: string, model?: string): Promise<Probe[]> =>
-  req("POST /providers/:id/test", {
-    params: { id },
-    // oxlint-disable-next-line tavern/no-id-assertion -- upstream model names accept every string.
-    payload: model === undefined ? {} : { model: model as ModelId },
-  })
+export const testProvider = (id: ProviderId, model?: ModelId): Promise<Probe[]> =>
+  req("POST /providers/:id/test", { params: { id }, payload: model === undefined ? {} : { model } })
 const fetchSecrets = async (): Promise<void> => registry.set(secrets, await req("GET /secrets"))
 export const addSecret = async (s: { name: string; type?: SecretView["type"]; value: string }): Promise<SecretView> => {
   const made = await req("POST /secrets", { payload: s })
@@ -536,7 +510,9 @@ export const deleteHat = async (id: string): Promise<void> => {
 }
 export const fetchPacks = async (): Promise<void> => registry.set(packs, await req("GET /packs"))
 export const pendingPackWrite = () => pendingAssetWrite("pack")
-export const transferPackItems = (body: object): Promise<RouteSuccess<"POST /pack-transfers">> =>
+export const transferPackItems = (
+  body: RoutePayload<"POST /pack-transfers">,
+): Promise<RouteSuccess<"POST /pack-transfers">> =>
   stage.wrote(
     req("POST /pack-transfers", { payload: body }).then(async (result) => {
       await fetchPacks()

@@ -401,14 +401,17 @@ export const HAT_STAGE_KEYS: Record<HatStage, Key> = {
 export const isHatStage = (s: RouteStage): s is HatStage => (HAT_STAGES as readonly string[]).includes(s)
 /** The stage hat menu's value for "no template" (`null` in `stageHats`); `""` is "follow the main template". */
 export const HAT_NONE = "__none__"
+/** A template menu's value: `""` (no template, or a stage following the main one), `HAT_NONE` (none), or the id. */
+export type HatMenuValue = HatId | "" | typeof HAT_NONE
+export const hatOf = (v: HatMenuValue): HatId | undefined => (v === "" || v === HAT_NONE ? undefined : v)
 /** One menu row (controls.tsx `Option`), and one a menu cannot offer, marked with why. */
-export interface RouteOption {
-  value: string
+export interface RouteOption<T extends string = string> {
+  value: T
   label: string
   glyph?: string
   wrap?: boolean
 }
-export interface StaleOption extends RouteOption {
+export interface StaleOption<T extends string = string> extends RouteOption<T> {
   reason: "removed" | "disabled"
 }
 /** Every model of every enabled provider, as menu rows keyed by `pairKey`. */
@@ -423,7 +426,7 @@ export const modelOptions = (providers: readonly Provider[]): RouteOption[] =>
       })),
     )
 /** The template menu's rows; a wrapping template's row carries the wrap mark (controls.tsx `WrapMark`). */
-export const hatOptions = (hats: readonly Hat[]): RouteOption[] =>
+export const hatOptions = (hats: readonly Hat[]): RouteOption<HatId>[] =>
   hats.map((h) => ({ value: h.id, label: h.name, ...(hatWraps(h) && { wrap: true }) }))
 /** A pair the menus cannot offer (its provider off, or it or its model gone) still shows what the row holds, marked;
  *  the next turn on it fails naming the provider, so the trigger must not look unset. */
@@ -432,7 +435,7 @@ export const staleModelOption = (providers: readonly Provider[], pair: Pair | un
   return s && { value: pairKey(pair!), label: `${s.name} · ${s.model}`, reason: s.reason, glyph: s.model }
 }
 /** A template id no template holds any more, shown as its id. */
-export const staleHatOption = (hats: readonly Hat[], id: string | null | undefined): StaleOption | undefined =>
+export const staleHatOption = (hats: readonly Hat[], id: HatId | null | undefined): StaleOption<HatId> | undefined =>
   id && !hats.some((h) => h.id === id) ? { value: id, label: id, reason: "removed" } : undefined
 
 /** A pair as the model menu names it (its row, or its stale marker's words); undefined when unset. What a "follow
@@ -449,7 +452,7 @@ export const hatLabel = (hats: readonly Hat[], id: string | null | undefined): s
 /** The pair a stage runs on: its own, else the main model's. */
 export const stagePair = (route: Routing, stage: RouteStage): Pair | undefined => route.stages?.[stage] ?? route.default
 /** The stage hat menu's value: `""` follows the main template, `HAT_NONE` is none, else the template's id. */
-export const stageHatValue = (route: Routing, stage: HatStage): string => {
+export const stageHatValue = (route: Routing, stage: HatStage): HatMenuValue => {
   const v = route.stageHats?.[stage]
   return v === null ? HAT_NONE : (v ?? "")
 }
@@ -467,11 +470,10 @@ export const withStagePair =
   }
 /** The main template, or (undefined) none. */
 export const withMainHat =
-  (id: string | undefined) =>
+  (id: HatId | undefined) =>
   (r: Routing): Routing => {
     const { hat: _, ...rest } = r
-    // oxlint-disable-next-line tavern/no-id-assertion -- the menu's values past "" are the listed hats' own ids.
-    return id ? { ...rest, hat: id as HatId } : rest
+    return id ? { ...rest, hat: id } : rest
   }
 /** Global history fold threshold ratio (0.1–1; omitted at default 0.5). */
 export const withFoldThreshold =
@@ -483,11 +485,10 @@ export const withFoldThreshold =
 /** A stage's template from its menu value (`stageHatValue`): `""` follows the main one, `HAT_NONE` is none; an empty
  *  `stageHats` is left out. */
 export const withStageHat =
-  (stage: HatStage, value: string) =>
+  (stage: HatStage, value: HatMenuValue) =>
   ({ stageHats, ...base }: Routing): Routing => {
     const { [stage]: _, ...rest } = stageHats ?? {}
-    // oxlint-disable-next-line tavern/no-id-assertion -- the menu's values past its sentinels are the listed hats' own ids.
-    const next = value === "" ? rest : { ...rest, [stage]: value === HAT_NONE ? null : (value as HatId) }
+    const next = value === "" ? rest : { ...rest, [stage]: value === HAT_NONE ? null : value }
     return Object.keys(next).length ? { ...base, stageHats: next } : base
   }
 /** By stage on (an empty `stages`) or off (`stages` and `stageHats` both dropped). */

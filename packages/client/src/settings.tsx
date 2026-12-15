@@ -60,6 +60,8 @@ import {
   HAT_STAGE_KEYS,
   HAT_STAGES,
   hatMounts,
+  hatOf,
+  type HatMenuValue,
   hatOptions,
   hatTemplateConflicts,
   hatTemplateNotes,
@@ -204,6 +206,7 @@ const DecisionSettings = (props: { onDecision: () => void }) => {
 }
 
 type MenuProps = Parameters<typeof Menu<string>>[0]
+type HatMenuProps = Parameters<typeof Menu<HatMenuValue>>[0]
 const RoutingCard = (props: {
   title: string
   modelLabel: string
@@ -215,10 +218,10 @@ const RoutingCard = (props: {
   hat?: {
     active: boolean
     label: string
-    value: string
-    options: MenuProps["options"]
-    stale: MenuProps["stale"]
-    onPick: (v: string) => void
+    value: HatMenuValue
+    options: HatMenuProps["options"]
+    stale: HatMenuProps["stale"]
+    onPick: (v: HatMenuValue) => void
   }
   conflicts: readonly ReturnType<typeof mainConflicts>[number][]
   extra?: JSX.Element
@@ -257,7 +260,7 @@ const Routing = (props: { onDecision: () => void; onProviders: () => void }) => 
   const pairs = createMemo(() => modelOptions(list()))
   const hatChoices = createMemo(() => hatOptions(hatList()))
   const stale = (pair: Pair | undefined) => staleModelOption(list(), pair)
-  const staleHat = (id: string | null | undefined) => staleHatOption(hatList(), id)
+  const staleHat = (id: HatId | null | undefined) => staleHatOption(hatList(), id)
   const effectiveNotes = (r: ReturnType<typeof route>, stage?: Parameters<typeof stageNotes>[3]) =>
     stage
       ? stageNotes(list(), hatList(), r, stage)
@@ -294,7 +297,7 @@ const Routing = (props: { onDecision: () => void; onProviders: () => void }) => 
               value: route().hat ?? "",
               options: [{ value: "", label: t("settings.noHat") }, ...hatChoices()],
               stale: staleHat(route().hat),
-              onPick: (v) => applyRoute(withMainHat(v || undefined)),
+              onPick: (v) => applyRoute(withMainHat(hatOf(v))),
             }}
             conflicts={mainConflicts(list(), hatList(), route())}
             extra={

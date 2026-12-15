@@ -1,7 +1,7 @@
 // Single declarative HTTP API contract (effect/http-api) shared by:
 // - packages/server/src/serve.ts (HttpApiBuilder server implementation)
 // - packages/server/src/cli-host.ts (HttpApiClient typed client over Wire)
-// - packages/client/src/route.ts (`import type` only, by route — zero Effect runtime in browser)
+// - packages/client/src/route.ts (`import type` only, by route: no TavernApi or schema value in the browser bundle)
 //
 // Streaming SSE routes (`POST /`, `GET /turn`), file downloads (`/stories/:id/export.{md,json}`,
 // `/cards/:id/export.yaml`) and raw text uploads (`POST /cards`, `POST /storybook/parse`) live beside this contract
@@ -18,15 +18,16 @@ import type { Diagnostic } from "./lint.ts"
 import { Card, type Card as CardType } from "./card.ts"
 import { Hat, type Hat as HatType } from "./fragment.ts"
 import { CardId, ModelId, type NodeId, StoryId, StoredPackId, StoredPersonaId } from "./ids.ts"
-import type { Layer, Local } from "./layer.ts"
+import { Local as LocalSchema, type Layer, type Local } from "./layer.ts"
 import type { CardRow, CardView, DepotRow, DepotView, Hit, Listing, Persona, StoryRow } from "./library.ts"
 import type { Theme } from "./theme.ts"
 import type * as L from "./log.ts"
 import { Name as PersonaName, Names } from "./names.ts"
-import type { RenamedItem } from "./pack-assets.ts"
+import { PackTransfer, type RenamedItem } from "./pack-assets.ts"
 import type { PreviewNarrateResult } from "./preview.ts"
+import type { PreviewPayload } from "./preview-request.ts"
 import type { ActiveContextView, NoteText, TimelineNode, TurnDetail } from "./projection.ts"
-import { Routing, type Routing as RoutingType } from "./session.ts"
+import { type Call, Routing, type Routing as RoutingType } from "./session.ts"
 import { CheckpointMutation, type CheckpointStanding } from "./storage.ts"
 import type { SortOutput } from "./workshop.ts"
 
@@ -48,6 +49,16 @@ const pathParams = (path: string) => {
   return names.length ? Object.fromEntries(names.map((k) => [k, Schema.String])) : undefined
 }
 
+/** The browser sends and reads a route's values as they are (no encoder: client route.ts), so each schema here decodes
+ *  to its own wire form: an id's brand is erased on the wire, a transformation is not; a query value is a string. */
+type AsSent<S> = S extends Schema.Top ? (S["Type"] extends S["Encoded"] ? unknown : never) : unknown
+type QueryAsSent<Q> = Q extends Schema.Struct.Fields ? StringValued<Schema.Struct<Q>> : StringValued<Q>
+type StringValued<S> = S extends Schema.Top
+  ? S["Type"] extends S["Encoded"] & { readonly [k: string]: string | undefined }
+    ? unknown
+    : never
+  : unknown
+
 const route =
   <M extends "GET" | "POST" | "PUT" | "PATCH" | "DELETE">(method: M) =>
   <
@@ -60,11 +71,11 @@ const route =
   >(
     id: Id,
     path: Path,
-    success: Success,
+    success: Success & AsSent<Success>,
     opts?: {
-      readonly query?: Query
+      readonly query?: Query & QueryAsSent<Query>
       readonly headers?: Headers
-      readonly payload?: Payload
+      readonly payload?: Payload & AsSent<Payload>
     },
   ) => {
     const params = pathParams(path)
@@ -121,6 +132,9 @@ export interface StopResult {
 
 export type NodeDropChange = L.Change<TimelineNode> & { updated?: readonly TimelineNode[] }
 export type TimelineSnapshot = L.Snapshot<TimelineNode>
+
+/** A pack written whole under its route's id; `default` marks it the install's default. */
+export type PackPayload = Omit<Layer, "id"> & { readonly default?: boolean }
 
 export interface CompileResult {
   candidate: CardType
@@ -188,6 +202,11 @@ export const PackPickPayload = Schema.Struct({
   reuseStory: Schema.optionalKey(StoryId),
 })
 export const BindingsPayload = Schema.Struct({ names: Names })
+/** A card's local tags and persona pick (`PUT /cards/:id/local`); the server decodes it itself. */
+export const LocalMetadataPayload = Schema.Struct({
+  tags: LocalSchema.fields.tags,
+  persona: Schema.optionalKey(Schema.NullOr(StoredPersonaId)),
+})
 export const ForkPayload = Schema.Struct({ fallbackName: Schema.optionalKey(Schema.String) })
 export const TogglePayload = Schema.Struct({
   kind: Schema.Literals(["entries", "products", "lexicon", "fiction"]),
@@ -224,7 +243,8 @@ export const StoryPatchPayload = strictStruct({
 export const StoryIdsPayload = Schema.Struct({ ids: Schema.Array(StoryId) })
 export const NewStoryPayload = Schema.Struct({ card: CardId })
 export const NewCardPayload = Schema.Struct({ title: Schema.optionalKey(Schema.String) })
-export const WholeCardPayload = Schema.Struct({ card: Schema.Unknown, rev: Schema.optionalKey(Schema.String) })
+/** The card is the server's to judge (`card-invalid` with its diagnostics), so the contract only names its type. */
+export const WholeCardPayload = Schema.Struct({ card: ok<CardType>(), rev: Schema.optionalKey(Schema.String) })
 export const DepotCreatePayload = Schema.Struct({ location: Schema.String })
 export const LinkCardPayload = Schema.Struct({ url: Schema.String, replace: Schema.optionalKey(Schema.Boolean) })
 export const PullCardPayload = Schema.Struct({ entry: CardId, replace: Schema.optionalKey(Schema.Boolean) })
@@ -276,11 +296,11 @@ const HatsGroup = HttpApiGroup.make("hats")
   .add(del("remove", "/hats/:id", ok<readonly HatType[]>()))
 
 const PacksGroup = HttpApiGroup.make("packs")
-  .add(post("transfer", "/pack-transfers", ok<PackTransferResult>(), { payload: Schema.Unknown }))
+  .add(post("transfer", "/pack-transfers", ok<PackTransferResult>(), { payload: ok<typeof PackTransfer.Type>() }))
   .add(get("list", "/packs", ok<readonly Layer[]>()))
   .add(post("fork", "/packs/:id/fork", ok<Layer>(), { payload: ForkPayload }))
   .add(put("toggle", "/packs/:id/toggle", ok<{ ok: true; pack: Layer }>(), { payload: TogglePayload }))
-  .add(put("put", "/packs/:id", ok<readonly Layer[]>(), { payload: Schema.Unknown }))
+  .add(put("put", "/packs/:id", ok<readonly Layer[]>(), { payload: ok<PackPayload>() }))
   .add(del("remove", "/packs/:id", ok<readonly Layer[]>()))
 
 const SecretsGroup = HttpApiGroup.make("secrets")
@@ -318,7 +338,7 @@ const CardsGroup = HttpApiGroup.make("cards")
   .add(get("whole", "/cards/:id/whole", ok<CardWholeResult>()))
   .add(put("saveWhole", "/cards/:id/whole", ok<CardSaveResult>(), { payload: WholeCardPayload }))
   .add(get("local", "/cards/:id/local", ok<Local>()))
-  .add(put("setLocal", "/cards/:id/local", ok<Local>(), { payload: Schema.Unknown }))
+  .add(put("setLocal", "/cards/:id/local", ok<Local>(), { payload: ok<typeof LocalMetadataPayload.Type>() }))
   .add(put("setLocalPack", "/cards/:id/local/pack", ok<Local>(), { payload: PackPickPayload }))
   .add(put("setLocalNames", "/cards/:id/local/names", ok<Local>(), { payload: BindingsPayload }))
   .add(put("toggle", "/cards/:id/toggle", ok<{ ok: true; card: CardRow }>(), { payload: TogglePayload }))
@@ -334,7 +354,7 @@ const AuthorGroup = HttpApiGroup.make("author")
   .add(post("compile", "/author/compile", ok<CompileResult>(), { payload: CompilePayload }))
   .add(post("sort", "/author/sort", ok<SortResult>(), { payload: SortPayload }))
   .add(post("review", "/author/review", ok<ReviewResult>(), { payload: ReviewPayload }))
-  .add(post("preview", "/preview", ok<PreviewNarrateResult>(), { payload: Schema.Unknown }))
+  .add(post("preview", "/preview", ok<PreviewNarrateResult>(), { payload: ok<PreviewPayload>() }))
 
 const StoryGroup = HttpApiGroup.make("story")
   .add(get("card", "/card", ok<CardView>(), withStory))
@@ -342,7 +362,7 @@ const StoryGroup = HttpApiGroup.make("story")
   .add(get("nodes", "/nodes", ok<TimelineSnapshot>(), withStory))
   .add(del("dropNode", "/nodes/:id", ok<NodeDropChange>(), withStory))
   .add(get("nodeDetail", "/nodes/:id/detail", ok<TurnDetail>(), withStory))
-  .add(get("nodeTrace", "/nodes/:id/trace", ok<readonly unknown[]>(), withStory))
+  .add(get("nodeTrace", "/nodes/:id/trace", ok<readonly Call[]>(), withStory))
   .add(get("nodeNote", "/nodes/:id/note", ok<NoteText>(), { headers: StoryHeader, query: { key: Schema.String } }))
   .add(post("dream", "/nodes/:id/dream", ok<{ readonly dreaming: NodeId }>(), withStory))
   .add(post("stop", "/stop", ok<StopResult>(), withStory))
@@ -363,20 +383,20 @@ export const TavernApi = HttpApi.make("tavern")
   .add(AuthorGroup)
   .add(StoryGroup)
 
-// ── Type-only helpers for zero-Effect browser client (`packages/client/src/wire.ts`) ─────────────────────────────────
+// ── Type-only views of the contract ──────────────────────────────────────────────────────────────────────────────────
 
 type Groups = (typeof TavernApi)["groups"]
 type GroupByName<G extends keyof Groups> = Groups[G]
-type EndpointByName<
-  G extends keyof Groups,
-  E extends keyof GroupByName<G>["endpoints"],
-> = GroupByName<G>["endpoints"][E]
+type TypeOf<S> = [S] extends [never] ? never : S extends Schema.Top ? S["Type"] : never
 
-/** Request payload type of an endpoint in `TavernApi`. */
-export type ApiPayload<G extends keyof Groups, E extends keyof GroupByName<G>["endpoints"]> =
-  EndpointByName<G, E> extends { readonly "~Payload": { readonly Type: infer A } } ? A : never
+/** Request payload type of an endpoint by group and name (`cli-host.ts`, which sends through `HttpApiClient`). */
+export type ApiPayload<G extends keyof Groups, E extends keyof GroupByName<G>["endpoints"]> = TypeOf<
+  HttpApiEndpoint.Payload<GroupByName<G>["endpoints"][E]>
+>
 
-// ── Route-keyed view of the same contract: `"PUT /providers/:id"` names one endpoint ───────────────────────────────
+// The browser client (`packages/client/src/route.ts`) names an endpoint by `"<METHOD> <path>"` and reads these with
+// `import type` only: its bundle carries no `TavernApi` and no schema (the client build's `typeOnlyIds` gate), so it
+// sends values as they are, with no encoder; `route` above refuses a schema that would need one.
 
 type AnyEndpoint = { [G in keyof Groups]: Groups[G]["endpoints"][keyof Groups[G]["endpoints"]] }[keyof Groups]
 type RouteOf<E> = E extends { readonly method: infer M extends string; readonly path: infer P extends string }
@@ -387,11 +407,15 @@ export type ApiRoute = RouteOf<AnyEndpoint>
 type At<R extends ApiRoute> = R extends `${infer M} ${infer P}`
   ? Extract<AnyEndpoint, { readonly method: M; readonly path: P }>
   : never
-type Decoded<S> = [S] extends [never] ? never : S extends { readonly Type: infer A } ? A : never
 /** The path's `:name` segments. */
 export type RouteParamName<R extends ApiRoute> = PathParamNames<R extends `${string} ${infer P}` ? P : never>
-export type RouteSuccess<R extends ApiRoute> = Decoded<At<R>["~Success"]>
+export type RouteSuccess<R extends ApiRoute> = TypeOf<HttpApiEndpoint.Success<At<R>>>
 /** `never` when the route takes no body. */
-export type RoutePayload<R extends ApiRoute> = Decoded<At<R>["~Payload"]>
+export type RoutePayload<R extends ApiRoute> = TypeOf<HttpApiEndpoint.Payload<At<R>>>
 /** `never` when the route takes no query. */
-export type RouteQuery<R extends ApiRoute> = Decoded<At<R>["~Query"]>
+export type RouteQuery<R extends ApiRoute> = TypeOf<HttpApiEndpoint.Query<At<R>>>
+/** The routes that read the open story from `x-tavern-story`. */
+export type StoryRoute = {
+  [R in ApiRoute]: NamesStory<TypeOf<HttpApiEndpoint.Headers<At<R>>>> extends true ? R : never
+}[ApiRoute]
+type NamesStory<H> = [H] extends [never] ? false : "x-tavern-story" extends keyof H ? true : false

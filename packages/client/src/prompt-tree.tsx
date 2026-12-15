@@ -106,7 +106,7 @@ export const PromptTreePage = () => {
     // A page restored with no memory: its owner is read off the page under it
     const origin = tab().under.at(-1)
     if (origin === "settings") {
-      const hatId = picked().templates
+      const hatId = hatList().find((h) => h.id === picked().templates)?.id
       return { ...defaultMemory("hat", null), ...(hatId !== undefined && { hatId }) }
     }
     const fallbackCard = tab().card ?? characterCards(shelf())[0]?.id ?? FREE_CHAT_ID
@@ -471,7 +471,7 @@ export const PromptTreePage = () => {
     }
   }
 
-  const setField = (path: string, value: unknown, timing: Timing = "immediate") => {
+  const setField = (path: string, value: PromptTreeMemory["fields"][string], timing: Timing = "immediate") => {
     update({ fields: { ...mem().fields, [path]: value } }, timing)
   }
 

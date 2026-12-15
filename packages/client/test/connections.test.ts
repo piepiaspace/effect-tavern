@@ -598,10 +598,10 @@ test("Hat prose delivery (`text` omitted, `tool` explicit) and narrate routing c
     glyph: "z",
   })
   assert.deepEqual(staleModelOption([], pair), { value: pairKey(pair), label: "p · a", reason: "removed", glyph: "a" })
-  assert.equal(staleHatOption([{ id: HatId.make("h1"), name: "One" }], "h1"), undefined)
+  assert.equal(staleHatOption([{ id: HatId.make("h1"), name: "One" }], HatId.make("h1")), undefined)
   assert.equal(staleHatOption([], undefined), undefined)
   assert.equal(staleHatOption([], null), undefined)
-  assert.deepEqual(staleHatOption([], "gone"), { value: "gone", label: "gone", reason: "removed" })
+  assert.deepEqual(staleHatOption([], HatId.make("gone")), { value: "gone", label: "gone", reason: "removed" })
   assert.ok(isHatStage("record") && !isHatStage("direct") && !isHatStage("author"))
   // what a "follow main" row names: the menu's own words for the pair or template, stale ones too
   assert.equal(pairLabel([p], pair), "Proxy · a")
@@ -621,11 +621,11 @@ test("Hat prose delivery (`text` omitted, `tool` explicit) and narrate routing c
     stages: { narrate: pair },
   }) // cleared: follows the main model again
   assert.deepEqual(withStagePair("narrate", undefined)(base), { ...base, stages: {} })
-  assert.deepEqual(withMainHat("h2")(base), { default: pair, hat: "h2" })
+  assert.deepEqual(withMainHat(HatId.make("h2"))(base), { default: pair, hat: "h2" })
   assert.deepEqual(withMainHat(undefined)(base), { default: pair })
   assert.equal("hat" in withMainHat(undefined)(base), false)
   const staged: Routing = { ...base, stages: {}, stageHats: { narrate: HatId.make("h2") } }
-  assert.deepEqual(withStageHat("polish", "h3")(staged), {
+  assert.deepEqual(withStageHat("polish", HatId.make("h3"))(staged), {
     ...base,
     stages: {},
     stageHats: { narrate: "h2", polish: "h3" },

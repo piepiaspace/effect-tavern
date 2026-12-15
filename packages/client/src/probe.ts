@@ -3,6 +3,7 @@
 // configuration it ran on, so the store watches the provider: the address, proxy, headers, key or default protocol
 // changed clears every slot and tries the address again; a model's own protocol changed clears that model's. The
 // slots are the detail's, which remounts per provider: another provider's results would answer another configuration.
+import type { ModelId, ProviderId } from "@effect-tavern/provider/src/ids.ts"
 import type { Probe, Provider } from "@effect-tavern/provider/src/providers.ts"
 import type { Format } from "@effect-tavern/provider/src/url.ts"
 import { type Accessor, createEffect, createSignal, untrack } from "solid-js"
@@ -54,9 +55,9 @@ export interface Probing {
   /** Connectivity: the listing from every endpoint the provider has, through its proxy with its key. */
   reach: () => Promise<void>
   /** One model: a request for a few tokens under its format. */
-  test: (model: string) => Promise<void>
+  test: (model: ModelId) => Promise<void>
   /** The given models, WORKERS at a time in that order; `stop` lets those in flight finish and starts no more. */
-  testAll: (models: readonly string[]) => Promise<void>
+  testAll: (models: readonly ModelId[]) => Promise<void>
   stop: () => void
   /** Every result forgotten and the address tried again: for a key replaced in place, which changes nothing the
    *  store watches. */
@@ -68,7 +69,7 @@ export const createProbing = (opts: {
   /** Awaited before any request goes out: the key field's write in flight, or the probe would go out keyless. */
   ready: () => Promise<void>
   /** The wire: the connectivity's probes without a model, that model's one probe with it. */
-  run: (id: string, model?: string) => Promise<Probe[]>
+  run: (id: ProviderId, model?: ModelId) => Promise<Probe[]>
 }): Probing => {
   const [probes, setProbes] = createSignal<Probes>(NONE)
   const [batch, setBatch] = createSignal(false)
@@ -98,7 +99,7 @@ export const createProbing = (opts: {
     const got = await opts.run(id).catch((e: unknown) => [refused(e)])
     setProbes((p) => ({ ...p, reach: land(p.reach, run, got) ?? p.reach }))
   }
-  const test = async (model: string) => {
+  const test = async (model: ModelId) => {
     const id = current()
     if (id === undefined) return
     await opts.ready()
@@ -117,7 +118,7 @@ export const createProbing = (opts: {
       return s ? { ...p, tests: { ...p.tests, [model]: s } } : p
     })
   }
-  const testAll = async (models: readonly string[]) => {
+  const testAll = async (models: readonly ModelId[]) => {
     if (batching) return
     const mine = ++batchRun
     batching = true

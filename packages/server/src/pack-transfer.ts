@@ -3,6 +3,7 @@ import { decodeLayer, entryProblem, Layer, PackPaletteError } from "@effect-tave
 import { AssetValidationError } from "@effect-tavern/runtime/src/lore.ts"
 import {
   packSections,
+  PackTransfer,
   PackTransferError,
   selectPackItems,
   type PackItems,
@@ -11,18 +12,6 @@ import {
 import { isValidPattern } from "@effect-tavern/runtime/src/polish.ts"
 import type { Data } from "./data.ts"
 import { MissingPack } from "./sqlite-pack-edits.ts"
-
-const ids = Schema.optionalKey(Schema.Array(Schema.String))
-const selection = Schema.Struct({ entries: ids, theaters: ids, lexicon: ids, snippets: ids, format: ids, judges: ids })
-const Transfer = Schema.Union([
-  Schema.Struct({ action: Schema.Literals(["copy", "move"]), source: Schema.String, target: Schema.String, selection }),
-  Schema.Struct({
-    action: Schema.Literal("import"),
-    file: Schema.Unknown,
-    target: Schema.NullOr(Schema.String),
-    name: Schema.String,
-  }),
-])
 
 export function transferPack(data: Data, raw: unknown) {
   try {
@@ -76,7 +65,7 @@ function importPack(body: unknown): Layer {
 }
 
 function applyTransfer(data: Data, raw: unknown) {
-  const op = Schema.decodeUnknownSync(Transfer)(raw, { onExcessProperty: "error" })
+  const op = Schema.decodeUnknownSync(PackTransfer)(raw, { onExcessProperty: "error" })
   if (op.action !== "import" && op.source === op.target)
     throw new PackTransferError({ reason: "same-pack", message: "Choose a different destination pack" })
   if (op.action === "import" && op.target === null && !op.name.trim())

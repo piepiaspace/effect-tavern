@@ -29,6 +29,7 @@ import {
   staleModelOption,
   withDefaultPair,
   withMainHat,
+  hatOf,
   withStageHat,
   withStagePair,
 } from "./connections.ts"
@@ -252,7 +253,7 @@ export const PlaySheet = (props: { card: string; story: string; unnamed: boolean
                   : [{ value: "", label: t("settings.noHat") }, ...hatChoices()]
               }
               stale={staleHatOption(hatList(), byStage() ? route().stageHats?.narrate : route().hat)}
-              onPick={(v) => applyRoute(byStage() ? withStageHat("narrate", v) : withMainHat(v || undefined))}
+              onPick={(v) => applyRoute(byStage() ? withStageHat("narrate", v) : withMainHat(hatOf(v)))}
             />
           </div>
           <For each={conflicts()}>

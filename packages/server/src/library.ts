@@ -7,9 +7,7 @@ import {
   PersonaId,
   ProviderId,
   SecretId,
-  ResourceId,
   StoryId,
-  StoredPersonaId,
 } from "@effect-tavern/runtime/src/ids.ts"
 import { turnNoteHashes } from "@effect-tavern/runtime/src/context-engine/notes.ts"
 import { readInput } from "./request-input.ts"
@@ -71,16 +69,9 @@ import { transferPack } from "./pack-transfer.ts"
 import { hasCardPersona, personaLabel, type Card } from "@effect-tavern/runtime/src/card.ts"
 import { validateCard } from "@effect-tavern/runtime/src/author.ts"
 import { Hat, hatToolProblem, normalizeHatDelivery } from "@effect-tavern/runtime/src/fragment.ts"
-import {
-  decodeLayer,
-  decodeStoredLayer,
-  Local as LocalSchema,
-  type Layer,
-  type Local,
-  type Rows,
-} from "@effect-tavern/runtime/src/layer.ts"
+import { decodeLayer, decodeStoredLayer, type Layer, type Local, type Rows } from "@effect-tavern/runtime/src/layer.ts"
 import * as Log from "@effect-tavern/runtime/src/log.ts"
-import type { StoryPatchPayload } from "@effect-tavern/runtime/src/api.ts"
+import { LocalMetadataPayload, type StoryPatchPayload } from "@effect-tavern/runtime/src/api.ts"
 import { prepareCard, preparedOf, type PreparedCard } from "@effect-tavern/runtime/src/assembly.ts"
 import type { RunCodeModeEffect } from "@effect-tavern/runtime/src/sandbox/index.ts"
 import type { PureInvoker } from "@effect-tavern/runtime/src/state-check.ts"
@@ -136,46 +127,11 @@ export type PublicEvent = TimelineEvent | PublicError
 import { NoModel } from "@effect-tavern/provider/src/providers.ts"
 export { NoModel } from "@effect-tavern/provider/src/providers.ts"
 import { PreviewError } from "./errors.ts"
+import { PreviewAssumed, PreviewRequest } from "@effect-tavern/runtime/src/preview-request.ts"
 const FREE_CHAT_PREPARED = prepareCard(
   { id: CardId.make(FREE_CHAT_ID), title: "自由对话", fiction: [], greetings: [], lore: [], guard: [] },
   0,
 )
-const PreviewInputSchema = Schema.Struct({
-  text: Schema.String,
-  note: Schema.optional(Schema.String),
-  invoke: Schema.optional(Schema.Array(ResourceId)),
-})
-const PreviewHead = {
-  hatId: Schema.optional(Schema.NullOr(HatId)),
-  candidateHat: Schema.optional(Schema.Unknown),
-  input: Schema.optional(PreviewInputSchema),
-}
-const PreviewAssumed = {
-  assumedReads: Schema.optional(Schema.Array(Schema.String)),
-}
-/** The facet a preview cuts: the hat alone; a card at an opening (`cardId` or `candidateCard`); a story's node (`nodeId`
- *  absent: the story's head; null: before its first turn). */
-const PreviewRequest = Schema.Union([
-  Schema.Struct({ ...PreviewHead, facet: Schema.Literal("hat") }),
-  Schema.Struct({
-    ...PreviewHead,
-    ...PreviewAssumed,
-    facet: Schema.Literal("card"),
-    cardId: Schema.optional(CardId),
-    candidateCard: Schema.optional(Schema.Unknown),
-    greetingIndex: Schema.optional(Schema.NullOr(Schema.Int)),
-    fields: Schema.optional(Schema.Record(Schema.String, Schema.Json)),
-    events: Schema.optional(Schema.Array(Schema.String)),
-  }),
-  Schema.Struct({
-    ...PreviewHead,
-    ...PreviewAssumed,
-    facet: Schema.Literal("story"),
-    storyId: StoryId,
-    nodeId: Schema.optional(Schema.NullOr(NodeId)),
-  }),
-])
-type PreviewRequest = typeof PreviewRequest.Type
 type Assumed = Pick<Extract<PreviewRequest, { facet: "card" }>, keyof typeof PreviewAssumed>
 const decodePreviewRequest = Schema.decodeUnknownSync(PreviewRequest)
 const decodeHat = Schema.decodeUnknownSync(Hat)
@@ -478,9 +434,7 @@ export const library = ({
   const checkPersonaReference = (id: PersonaId | null | undefined) => {
     if (storedOnly(id) && !data.personas.get(id)) throw new InvalidRequest({ message: "Invalid persona ID" })
   }
-  const decodeShelf = Schema.decodeUnknownSync(
-    Schema.Struct({ tags: LocalSchema.fields.tags, persona: Schema.optionalKey(Schema.NullOr(StoredPersonaId)) }),
-  )
+  const decodeShelf = Schema.decodeUnknownSync(LocalMetadataPayload)
   type Toggle = { kind: "entries" | "fiction" | "products" | "lexicon"; id: string; enabled: boolean }
   /** One item of a card or a pack on or off, through the card gate for a card; the owner as it now stands, also when
    *  the item already was as asked. */
