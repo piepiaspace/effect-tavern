@@ -225,7 +225,7 @@ const run = async () => {
   // a conflict only a review stage has, shown by stage off (mainConflicts covers all four template stages)
   registry.set(routing, {
     default: { provider: ProviderId.make("p"), model: ModelId.make("m-notools") },
-    hat: "hat-review",
+    hat: HatId.make("hat-review"),
   })
   await quiet()
   const warns = () => [...(sheet()?.querySelectorAll<HTMLElement>(".play .warn") ?? [])].map((w) => w.textContent)
@@ -237,7 +237,7 @@ const run = async () => {
   // by stage on: the narrate stage's own rows, each naming what following main resolves to
   registry.set(routing, {
     default: { provider: ProviderId.make("p"), model: ModelId.make("m-main") },
-    hat: "hat-claude",
+    hat: HatId.make("hat-claude"),
     stages: {},
   })
   await quiet()

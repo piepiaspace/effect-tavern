@@ -7,6 +7,7 @@ import { copyText, host } from "./host.ts"
 import { chooseLocale, locale, localePick, t, type LocalePick } from "./i18n.ts"
 import { Check, Copy, GitHub, History, Issue, Jump, Read } from "./icons.tsx"
 import { SavedProxy } from "./providers.tsx"
+import { req } from "./route.ts"
 import { defaultProxy } from "./store.ts"
 import { choose as chooseTheme, pick as themePick, type Appearance } from "./theme.ts"
 import {
@@ -32,11 +33,10 @@ let versionLoading = false
 const loadVersion = () => {
   if (versionLoaded || versionLoading) return
   versionLoading = true
-  void fetch("/api/host")
-    .then((r) => (r.ok ? r.json() : null))
+  void req("GET /host")
     .then(
-      (data: { version?: unknown } | null) => {
-        if (typeof data?.version === "string" && data.version) {
+      (data) => {
+        if (data.version) {
           versionLoaded = true
           setVersion(data.version)
         }

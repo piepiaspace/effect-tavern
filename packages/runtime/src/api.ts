@@ -1,10 +1,10 @@
 // Single declarative HTTP API contract (effect/http-api) shared by:
 // - packages/server/src/serve.ts (HttpApiBuilder server implementation)
 // - packages/server/src/cli-host.ts (HttpApiClient typed client over Wire)
-// - packages/client/src/wire.ts (`import type` only — zero Effect runtime in browser)
+// - packages/client/src/route.ts (`import type` only, by route — zero Effect runtime in browser)
 //
 // Streaming SSE routes (`POST /`, `GET /turn`), file downloads (`/stories/:id/export.{md,json}`,
-// `/cards/:id/export.yaml`) and raw text card uploads (`POST /cards`) live beside this contract
+// `/cards/:id/export.yaml`) and raw text uploads (`POST /cards`, `POST /storybook/parse`) live beside this contract
 // on native `HttpRouter` routes in serve.ts.
 import type { DecisionConfig as DecisionConfigType, DecisionProbe } from "@effect-tavern/provider/src/decision.ts"
 import { DecisionConfig } from "@effect-tavern/provider/src/decision.ts"
@@ -372,10 +372,26 @@ type EndpointByName<
   E extends keyof GroupByName<G>["endpoints"],
 > = GroupByName<G>["endpoints"][E]
 
-/** Decoded success response type of an endpoint in `TavernApi`. */
-export type ApiSuccess<G extends keyof Groups, E extends keyof GroupByName<G>["endpoints"]> =
-  EndpointByName<G, E> extends { readonly "~Success": { readonly Type: infer A } } ? A : never
-
 /** Request payload type of an endpoint in `TavernApi`. */
 export type ApiPayload<G extends keyof Groups, E extends keyof GroupByName<G>["endpoints"]> =
   EndpointByName<G, E> extends { readonly "~Payload": { readonly Type: infer A } } ? A : never
+
+// ── Route-keyed view of the same contract: `"PUT /providers/:id"` names one endpoint ───────────────────────────────
+
+type AnyEndpoint = { [G in keyof Groups]: Groups[G]["endpoints"][keyof Groups[G]["endpoints"]] }[keyof Groups]
+type RouteOf<E> = E extends { readonly method: infer M extends string; readonly path: infer P extends string }
+  ? `${M} ${P}`
+  : never
+/** Every endpoint in `TavernApi` as `"<METHOD> <path>"`. */
+export type ApiRoute = RouteOf<AnyEndpoint>
+type At<R extends ApiRoute> = R extends `${infer M} ${infer P}`
+  ? Extract<AnyEndpoint, { readonly method: M; readonly path: P }>
+  : never
+type Decoded<S> = [S] extends [never] ? never : S extends { readonly Type: infer A } ? A : never
+/** The path's `:name` segments. */
+export type RouteParamName<R extends ApiRoute> = PathParamNames<R extends `${string} ${infer P}` ? P : never>
+export type RouteSuccess<R extends ApiRoute> = Decoded<At<R>["~Success"]>
+/** `never` when the route takes no body. */
+export type RoutePayload<R extends ApiRoute> = Decoded<At<R>["~Payload"]>
+/** `never` when the route takes no query. */
+export type RouteQuery<R extends ApiRoute> = Decoded<At<R>["~Query"]>

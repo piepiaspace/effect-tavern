@@ -298,15 +298,15 @@ test("Hat prose delivery (`text` omitted, `tool` explicit) and narrate routing c
     ["prefill"],
   )
   // Lightweight Hat mounting, live template conflicts, and JSON import/export round-trip
-  let routeState = toggleMainHat({}, "h-tail")
+  let routeState = toggleMainHat({}, HatId.make("h-tail"))
   assert.deepEqual(routeState, { hat: "h-tail" })
   assert.deepEqual(hatMounts(routeState, "h-tail"), { main: true, stages: [] })
-  routeState = toggleStageHat(routeState, "narrate", "h-tail")
+  routeState = toggleStageHat(routeState, "narrate", HatId.make("h-tail"))
   assert.deepEqual(hatMounts(routeState, "h-tail"), { main: true, stages: ["narrate"] })
-  routeState = toggleStageHat(routeState, "narrate", "h-tail")
+  routeState = toggleStageHat(routeState, "narrate", HatId.make("h-tail"))
   assert.deepEqual(hatMounts(routeState, "h-tail"), { main: true, stages: [] })
   assert.equal("stageHats" in routeState, false)
-  routeState = toggleMainHat(routeState, "h-tail")
+  routeState = toggleMainHat(routeState, HatId.make("h-tail"))
   assert.equal("hat" in routeState, false)
   // Intrinsic tool+prefill conflict shows even when unmounted; prefill model conflict shows once mounted on narrate
   assert.deepEqual(hatTemplateConflicts([conflictProv], {}, toolTailHat), ["deliver_prefill"])
@@ -314,7 +314,7 @@ test("Hat prose delivery (`text` omitted, `tool` explicit) and narrate routing c
   assert.deepEqual(
     hatTemplateConflicts(
       [conflictProv],
-      { default: { provider: ProviderId.make("p"), model: ModelId.make("no-prefill") }, hat: "h-tail" },
+      { default: { provider: ProviderId.make("p"), model: ModelId.make("no-prefill") }, hat: HatId.make("h-tail") },
       tailHat,
     ),
     ["prefill"],
@@ -410,7 +410,7 @@ test("Hat prose delivery (`text` omitted, `tool` explicit) and narrate routing c
   assert.deepEqual(
     hatTemplateConflicts(
       [conflictProv],
-      { default: { provider: ProviderId.make("p"), model: ModelId.make("no-tools") }, hat: "h-tool-end" },
+      { default: { provider: ProviderId.make("p"), model: ModelId.make("no-tools") }, hat: HatId.make("h-tool-end") },
       handshakeAfterAsstTail,
     ),
     ["handshake_tools"],
@@ -613,7 +613,7 @@ test("Hat prose delivery (`text` omitted, `tool` explicit) and narrate routing c
   assert.equal(hatLabel([{ id: HatId.make("h1"), name: "One" }], undefined), undefined)
   assert.equal(hatLabel([{ id: HatId.make("h1"), name: "One" }], null), undefined)
   const other = { provider: ProviderId.make("p"), model: ModelId.make("d") }
-  const base: Routing = { default: pair, hat: "h1" }
+  const base: Routing = { default: pair, hat: HatId.make("h1") }
   assert.deepEqual(withDefaultPair(other)(base), { default: other, hat: "h1" })
   assert.deepEqual(withStagePair("author", other)(base), { ...base, stages: { author: other } })
   assert.deepEqual(withStagePair("author", undefined)({ ...base, stages: { author: other, narrate: pair } }), {
@@ -624,7 +624,7 @@ test("Hat prose delivery (`text` omitted, `tool` explicit) and narrate routing c
   assert.deepEqual(withMainHat("h2")(base), { default: pair, hat: "h2" })
   assert.deepEqual(withMainHat(undefined)(base), { default: pair })
   assert.equal("hat" in withMainHat(undefined)(base), false)
-  const staged: Routing = { ...base, stages: {}, stageHats: { narrate: "h2" } }
+  const staged: Routing = { ...base, stages: {}, stageHats: { narrate: HatId.make("h2") } }
   assert.deepEqual(withStageHat("polish", "h3")(staged), {
     ...base,
     stages: {},
