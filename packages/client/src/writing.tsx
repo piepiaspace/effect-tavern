@@ -6,7 +6,7 @@ import { Listbox, ListboxItem } from "@ui-sdk/solid/listbox"
 import { Toggle, ToggleGroup } from "@ui-sdk/solid/toggle"
 import { createEffect, createMemo, createSignal, For, onSettled, Show } from "solid-js"
 import { read } from "./bridge.ts"
-import { blurField, dialogHandle, Modal } from "./controls.tsx"
+import { blurField, dialogHandle, Modal, Switch } from "./controls.tsx"
 import { Back, Caret, Check, Next, Stack, StarFill } from "./icons.tsx"
 import { t } from "./i18n.ts"
 import { leaveInput } from "./layer-tabs.tsx"
@@ -16,7 +16,15 @@ import { pendingTable } from "./pending.ts"
 import { previewFromPlay } from "./prompt-tree-state.ts"
 import { openSettings } from "./settings-navigation.ts"
 import { activeOf, card, cardTitle, isFreeChat, log, packs, stories, tabs } from "./store.ts"
-import { onCardPage, pendingLocalWrite, pickLocalPack, pickStoryPack, putLocalNames, toggleAsset } from "./wire.ts"
+import {
+  onCardPage,
+  pendingLocalWrite,
+  pickLocalPack,
+  pickStoryPack,
+  putLocalNames,
+  setStoryDreaming,
+  toggleAsset,
+} from "./wire.ts"
 import { OutputsSection, type Output } from "./writing-outputs.tsx"
 
 function palette(entries: readonly PackEntry[]) {
@@ -98,8 +106,10 @@ export const WritingPage = () => {
   const list = read(packs)
   const current = () => activeOf(tabs())
   const cid = () => view()?.id
-  const ownStory = () => stories()?.stories.find((row) => row.id === current().story && row.card === cid())?.id
+  const ownStoryRow = () => stories()?.stories.find((row) => row.id === current().story && row.card === cid())
+  const ownStory = () => ownStoryRow()?.id
   const story = () => (onCardPage(current()) ? undefined : ownStory())
+  const dreamingOn = () => ownStoryRow()?.dreaming ?? view()?.dreaming ?? true
   const reuseStory = () => (onCardPage(current()) && log().nodes.size === 0 ? ownStory() : undefined)
   const canChoose = () => story() !== undefined || !isFreeChat(view())
   const selected = () => list().find((p) => p.id === view()?.pack)
@@ -283,6 +293,18 @@ export const WritingPage = () => {
               </div>
             </Show>
           </div>
+          <Show when={story()}>
+            {(sid) => (
+              <div class="flex items-center justify-between gap-3 py-3 px-4 rounded-card bg-surface-2 shadow-1">
+                <span class="text-footnote font-semibold text-ink-2">{t("workshop.dreaming")}</span>
+                <Switch
+                  label={t("workshop.dreaming")}
+                  on={dreamingOn()}
+                  onFlip={() => act(setStoryDreaming(sid(), !dreamingOn()))}
+                />
+              </div>
+            )}
+          </Show>
           <Show when={groups().length}>
             <section class="flex flex-col flex-none min-h-0 gap-2" aria-label={t("writing.palette")}>
               <h3>{t("writing.palette")}</h3>

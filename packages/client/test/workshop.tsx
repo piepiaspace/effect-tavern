@@ -534,11 +534,10 @@ const run = async () => {
     "desk keeps saving edits after a failed delete",
   )
 
-  // Storybook slot: invalid state path is refused; valid storybook mounts summary + Replace/Export/Remove and removes cleanly
-  const bookInput = document.querySelector<HTMLInputElement>(
-    'section[aria-labelledby="workshop-storybook"] input[type="file"]',
-  )!
+  // Storybook secondary entry: clicking WorkshopRow opens import modal; invalid state path shows inline alert; valid mounts & removes
+  await press("外挂剧本")
   const sendBook = (obj: unknown, name: string) => {
+    const bookInput = document.querySelector<HTMLInputElement>('.import-modal .import-card input[type="file"]')!
     const dtBook = new DataTransfer()
     dtBook.items.add(new File([JSON.stringify(obj)], name, { type: "application/json" }))
     bookInput.files = dtBook.files
@@ -561,7 +560,7 @@ const run = async () => {
   )
   check(
     await until(() => !held.get("made")?.storybook && flat(document.body.textContent).includes("剧本校验未通过")),
-    "workshop refuses storybook with invalid state path before autosave",
+    "workshop refuses storybook with invalid state path inline in modal",
   )
   sendBook(
     {
@@ -580,14 +579,18 @@ const run = async () => {
   )
   check(
     await until(
+      () => held.get("made")?.storybook?.knots.length === 2 && flat(document.body.textContent).includes("盐道启程"),
+    ),
+    "workshop mounts valid storybook and displays summary in WorkshopRow",
+  )
+  await press("外挂剧本")
+  check(
+    await until(
       () =>
-        held.get("made")?.storybook?.knots.length === 2 &&
-        flat(document.body.textContent).includes("盐道启程") &&
-        Boolean(document.querySelector('[aria-label="替换外挂剧本"]')) &&
         Boolean(document.querySelector('[aria-label="导出外挂剧本"]')) &&
         Boolean(document.querySelector('[aria-label="移除外挂剧本"]')),
     ),
-    "workshop mounts valid storybook with summary and Replace/Export/Remove buttons",
+    "storybook modal shows Export and Remove buttons when mounted",
   )
   await press("移除外挂剧本")
   check(await until(() => held.get("made")?.storybook === undefined), "removing storybook clears Card.storybook")
