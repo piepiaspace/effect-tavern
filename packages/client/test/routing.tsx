@@ -531,7 +531,7 @@ const run = async () => {
   )
   registry.set(routing, {
     default: { provider: ProviderId.make("p"), model: ModelId.make("m-notools") },
-    hat: "hat-gemini",
+    hat: HatId.make("hat-gemini"),
   })
   await quiet()
   check(
@@ -542,7 +542,7 @@ const run = async () => {
   )
   registry.set(routing, {
     default: { provider: ProviderId.make("p"), model: ModelId.make("m-main") },
-    hat: "hat-gemini",
+    hat: HatId.make("hat-gemini"),
   })
   await quiet()
 

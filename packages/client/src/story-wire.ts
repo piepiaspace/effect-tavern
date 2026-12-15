@@ -4,27 +4,16 @@ import type { Listing } from "@effect-tavern/runtime/src/library.ts"
 import type { Action } from "@effect-tavern/runtime/src/session.ts"
 import { readTurnEvents, type TurnStreamEvent } from "@effect-tavern/runtime/src/sse-stream.ts"
 import { t } from "./i18n.ts"
-import { responseError, responseValue } from "./response.ts"
+import { responseError } from "./response.ts"
+import { callStory, req } from "./route.ts"
 import { log, registry, stories, updateTimeline } from "./store.ts"
-
-export const callStory = (
-  url: string,
-  init: RequestInit = {},
-  id = registry.get(stories)?.current,
-): Promise<Response> => {
-  if (id == null) return fetch(url, init)
-  const headers = new Headers(init.headers)
-  headers.set("x-tavern-story", String(id))
-  return fetch(url, { ...init, headers })
-}
 
 /** A listing read or answered by a write keeps the client's own `current`: to a request that names no story (a tab on
  *  a card's page) the server names its newest, and which story the client is on is its tabs' (tabs.ts). The first
  *  listing, at boot, is taken as given. */
 export const acceptListing = (l: Listing): void =>
   registry.update(stories, (prev) => (prev ? { ...l, current: prev.current } : l))
-export const fetchStories = async (): Promise<void> =>
-  acceptListing(await responseValue(await callStory("/api/stories")))
+export const fetchStories = async (): Promise<void> => acceptListing(await req("GET /stories"))
 export const postAction = (action: Action, story?: StoryId, signal?: AbortSignal): Promise<Response> =>
   callStory("/api", { method: "POST", body: JSON.stringify(action), signal }, story)
 
@@ -83,6 +72,6 @@ export const saveBeside = async (
 
 /** Starts keeping the branch's notes up to `node`; the listing says while it goes on. */
 export const keepNotes = async (story: StoryId, node: NodeId): Promise<void> => {
-  await responseValue(await callStory(`/api/nodes/${node}/dream`, { method: "POST" }, story))
+  await req("POST /nodes/:id/dream", { params: { id: node }, story })
   await fetchStories()
 }

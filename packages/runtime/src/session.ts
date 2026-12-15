@@ -68,10 +68,10 @@ export const Routing = Schema.Struct({
 })
 export type Routing = {
   default?: typeof Pair.Type
-  hat?: string
+  hat?: HatId
   foldThreshold?: number
   stages?: Partial<Record<Phase | "author", typeof Pair.Type>>
-  stageHats?: Partial<Record<HatPhase, string | null>>
+  stageHats?: Partial<Record<HatPhase, HatId | null>>
 }
 export type Pair = typeof Pair.Type
 

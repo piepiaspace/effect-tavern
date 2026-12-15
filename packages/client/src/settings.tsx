@@ -1,4 +1,4 @@
-import type { PersonaId } from "@effect-tavern/runtime/src/ids.ts"
+import type { HatId, PersonaId } from "@effect-tavern/runtime/src/ids.ts"
 // Install-wide settings layer (#33): providers, routing, templates, personas, packs, cards, and general.
 import { DeliveryTool, DeliveryToolBadge } from "./delivery-tool.tsx"
 import { hatEntryActive, hatToolName, hatWraps, type Hat, type HatEntry } from "@effect-tavern/runtime/src/fragment.ts"
@@ -679,7 +679,7 @@ const Templates = (props: Pane) => {
     void save(next)
     return name
   }
-  const toggleMount = (id: string, stage?: HatStage) => {
+  const toggleMount = (id: HatId, stage?: HatStage) => {
     const cur = route(),
       h = hat(),
       edit = (r: ReturnType<typeof route>) => (stage ? toggleStageHat(r, stage, id) : toggleMainHat(r, id))

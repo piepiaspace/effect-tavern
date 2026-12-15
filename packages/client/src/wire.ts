@@ -1,8 +1,8 @@
 import type {
-  ApiPayload,
-  ApiSuccess,
+  CardInstallResult,
   CheckpointStatus,
-  NodeDropChange as Change,
+  RoutePayload,
+  RouteSuccess,
   TimelineSnapshot,
 } from "@effect-tavern/runtime/src/api.ts"
 import type { CardId, NodeId, PackId, PersonaId, StoryId } from "@effect-tavern/runtime/src/ids.ts"
@@ -34,7 +34,9 @@ import type { Card } from "@effect-tavern/runtime/src/card.ts"
 import type { StorybookSpec } from "@effect-tavern/runtime/src/storybook.ts"
 import type { Hat } from "@effect-tavern/runtime/src/fragment.ts"
 import type { Input } from "@effect-tavern/runtime/src/journal.ts"
-import { acceptListing, callStory as call, fetchStories, postAction, readStoryEvents } from "./story-wire.ts"
+import { acceptListing, fetchStories, postAction, readStoryEvents } from "./story-wire.ts"
+import { callStory as call, req, request } from "./route.ts"
+import type { ModelId } from "@effect-tavern/runtime/src/ids.ts"
 export { fetchStories } from "./story-wire.ts"
 import type { Layer, Local } from "@effect-tavern/runtime/src/layer.ts"
 import * as L from "@effect-tavern/runtime/src/log.ts"
@@ -99,22 +101,27 @@ const traces = readCache<readonly Call[]>(1)
 const notes = readCache<NoteText>(16)
 // Include story identity even when two stories use the same numeric node id.
 const readKey = (node: NodeId | null) => `${registry.get(stories)?.current}/${node}`
-export const fetchContext = (node: NodeId | null): Promise<ApiSuccess<"story", "context">> =>
-  contexts(readKey(node), registry.get(contextVersion), () => got(call(`${base}/context?node=${node ?? "root"}`)))
-export const fetchDetail = (node: NodeId): Promise<ApiSuccess<"story", "nodeDetail">> =>
-  details(readKey(node), detailVersion(), () => got(call(`${base}/nodes/${node}/detail`)))
+export const fetchContext = (node: NodeId | null): Promise<RouteSuccess<"GET /context">> =>
+  contexts(readKey(node), registry.get(contextVersion), () =>
+    req("GET /context", { query: { node: String(node ?? "root") } }),
+  )
+export const fetchDetail = (node: NodeId): Promise<RouteSuccess<"GET /nodes/:id/detail">> =>
+  details(readKey(node), detailVersion(), () => req("GET /nodes/:id/detail", { params: { id: node } }))
+/** The contract leaves a trace's calls opaque; inspect.ts reads them as its `Call`. */
 export const fetchTrace = (node: NodeId): Promise<readonly Call[]> =>
-  traces(readKey(node), detailVersion(), () => got(call(`${base}/nodes/${node}/trace`)))
+  traces(readKey(node), detailVersion(), () =>
+    req("GET /nodes/:id/trace", { params: { id: node } }).then((calls) => calls as readonly Call[]),
+  )
 /** One note in force at `node`, in full. */
 export const fetchNote = (node: NodeId, key: string): Promise<NoteText> =>
   notes(`${readKey(node)}/${key}`, detailVersion(), () =>
-    got(call(`${base}/nodes/${node}/note?key=${encodeURIComponent(key)}`)),
+    req("GET /nodes/:id/note", { params: { id: node }, query: { key } }),
   )
 
 export const fetchNodes = async (): Promise<void> => {
   const story = registry.get(stories)?.current
   const landed = stage.nodesRead()
-  const snapshot = await got<TimelineSnapshot>(call(`${base}/nodes`))
+  const snapshot = await req("GET /nodes")
   if (registry.get(stories)?.current === story) {
     registry.set(log, L.of(snapshot))
     landed()
@@ -122,7 +129,7 @@ export const fetchNodes = async (): Promise<void> => {
 }
 /** Read-only timeline snapshot for any story by id (used by Prompt Tree story-branch mode without switching active story). */
 export const fetchStoryNodes = (storyId: StoryId, signal?: AbortSignal): Promise<TimelineSnapshot> =>
-  got<TimelineSnapshot>(fetch(`${base}/nodes`, { headers: { "x-tavern-story": String(storyId) }, signal }))
+  req("GET /nodes", { story: storyId, signal })
 
 /** What the lookup is assumed to have read: a preview runs no stage. */
 type PreviewAssumed = {
@@ -150,9 +157,9 @@ export type PreviewRequest = { hatId?: string | null; candidateHat?: Hat; input?
 export const fetchPreview = async (
   body: PreviewRequest,
   signal?: AbortSignal,
-): Promise<ApiSuccess<"author", "preview">> => {
+): Promise<RouteSuccess<"POST /preview">> => {
   await writesLanded()
-  return got<ApiSuccess<"author", "preview">>(call(`${base}/preview`, { ...json("POST", body), signal }))
+  return req("POST /preview", { payload: body, signal })
 }
 const sameNames = (a: Local["names"], b: Local["names"]): boolean => {
   if (a === b) return true
@@ -174,26 +181,27 @@ export const sameLocal = (a: Local | undefined, b: Local | undefined): boolean =
     (a.tags ?? []).every((tag, i) => tag === b.tags?.[i]) &&
     sameNames(a.names, b.names))
 let cardRead = 0 // a newer card read supersedes an older refresh, even on the same tab
-const readCardAt = async (url: string, current: () => boolean): Promise<void> => {
+const readCardAt = async (read: () => Promise<CardView>, current: () => boolean): Promise<void> => {
   const request = ++cardRead
   const landed = stage.cardRead()
-  const view = await got<CardView>(call(url))
+  const view = await read()
   if (request === cardRead && current()) {
     registry.set(card, view)
     registry.update(locals, (m) => (sameLocal(m[view.id], view.local) ? m : { ...m, [view.id]: view.local }))
     landed()
   }
 }
-export const fetchCard = (current: () => boolean = () => true): Promise<void> => readCardAt(`${base}/card`, current)
+export const fetchCard = (current: () => boolean = () => true): Promise<void> =>
+  readCardAt(() => req("GET /card"), current)
 /** A card's page by id, no story needed: where an empty library lands. */
 export const fetchCardOf = (id: string, current: () => boolean = () => true): Promise<void> =>
-  readCardAt(`${base}/cards/${encodeURIComponent(id)}`, current)
+  readCardAt(() => req("GET /cards/:id", { params: { id } }), current)
 export const dropNodes = async (id: NodeId): Promise<void> => {
-  const c = await got<Change>(call(`${base}/nodes/${id}`, { method: "DELETE" }))
+  const c = await req("DELETE /nodes/:id", { params: { id } })
   updateTimeline(c)
   await fetchStories() // the head moved: the row's last line and size follow
 }
-export const fetchPersonas = async (): Promise<void> => registry.set(personas, await got(call(`${base}/personas`)))
+export const fetchPersonas = async (): Promise<void> => registry.set(personas, await req("GET /personas"))
 /** The card page and its tools edit preferences for the next opening, even when Begin reuses a zero-node story. */
 export const onCardPage = (t: Tab): boolean => t.page === "card" || t.under.includes("card")
 export const fetchTabCard = async (t: Tab, valid: () => boolean): Promise<void> => {
@@ -228,26 +236,21 @@ export const stage = createStageSync({
 /** The player's row on every card on the shelf, in one answer (`GET /locals`): in the app each request ends in
  *  synchronous calls to the host's SQLite on the page's own thread, and a request a card is what a cold start cannot
  *  afford (#226). The answer is the whole map: a card gone from the shelf is gone from it. */
-export const fetchLocals = async (): Promise<void> =>
-  registry.set(locals, await got<Record<string, Local>>(call(`${base}/locals`)))
+export const fetchLocals = async (): Promise<void> => registry.set(locals, await req("GET /locals"))
 
-const listing = (res: Promise<Response>) => got<Listing>(res)
 // The story calls answer the listing with the story to be on; what the client does with it is pages.ts's (`land`).
 export const openStory = (id: StoryId): Promise<Listing> =>
-  listing(call(`${base}/stories/${id}`, json("PUT", { open: true } satisfies ApiPayload<"stories", "update">)))
-export const newStory = (card: CardId): Promise<Listing> =>
-  listing(call(`${base}/stories`, { method: "POST", body: JSON.stringify({ card }) }))
-export const deleteStory = (id: StoryId): Promise<Listing> =>
-  listing(call(`${base}/stories/${id}`, { method: "DELETE" }))
+  req("PUT /stories/:id", { params: { id }, payload: { open: true } })
+export const newStory = (card: CardId): Promise<Listing> => req("POST /stories", { payload: { card } })
+export const deleteStory = (id: StoryId): Promise<Listing> => req("DELETE /stories/:id", { params: { id } })
 /** The cleanup: several at once (`DELETE /stories` with the ids), one listing back. */
-export const deleteStories = (ids: readonly StoryId[]): Promise<Listing> =>
-  listing(call(`${base}/stories`, { method: "DELETE", body: JSON.stringify({ ids }) }))
+export const deleteStories = (ids: readonly StoryId[]): Promise<Listing> => req("DELETE /stories", { payload: { ids } })
 /** One story's own metadata (`PATCH /stories/:id`): its row comes back alone and takes that row's place in the
  *  listing; no other row moves. Each goes out once the story writes before it have answered, so an older row never
  *  lands over a newer one, and a read after `writesLanded` sees it. */
-const patchStory = (id: StoryId, change: ApiPayload<"stories", "patch">): Promise<void> =>
+const patchStory = (id: StoryId, change: RoutePayload<"PATCH /stories/:id">): Promise<void> =>
   writes.story.run(String(id), async () => {
-    const { story } = await got<ApiSuccess<"stories", "patch">>(call(`${base}/stories/${id}`, json("PATCH", change)))
+    const { story } = await req("PATCH /stories/:id", { params: { id }, payload: change })
     registry.update(stories, (prev) =>
       prev ? { ...prev, stories: prev.stories.map((s) => (s.id === story.id ? story : s)) } : prev,
     )
@@ -264,11 +267,9 @@ export const pickStoryPersona = (id: StoryId, persona: PersonaId | null): Promis
 export const setStoryDreaming = (id: StoryId, dreaming: boolean | null): Promise<void> =>
   stage.wrote(patchStory(id, { dreaming }))
 /** The manager's search: the stories whose turns hold `q`, as hits by story (stories.ts `Hit`). */
-export const searchStories = (q: string): Promise<Hit[]> =>
-  got<Hit[]>(call(`${base}/stories/search?q=${encodeURIComponent(q)}`))
+export const searchStories = (q: string): Promise<Hit[]> => req("GET /stories/search", { query: { q } })
 /** Where a story's export is: a link the browser downloads (the server names the file by the title). */
 export const exportUrl = (id: StoryId, ext: "md" | "json"): string => `${base}/stories/${id}/export.${ext}`
-const at = (id: string) => `${base}/personas/${encodeURIComponent(id)}`
 function serialWrites() {
   let last = Promise.resolve()
   let owner: string | undefined
@@ -301,13 +302,13 @@ export const putPersona = (id: PersonaId, edit: (p: Persona) => Persona): Promis
   stage.wrote(
     writes.persona.run(id, async () => {
       const { id: _, ...body } = edit(registry.get(personas).find((p) => p.id === id) ?? { id, name: "", text: "" })
-      registry.set(personas, await got(call(at(id), json("PUT", body))))
+      registry.set(personas, await req("PUT /personas/:id", { params: { id }, payload: body }))
     }),
   )
 export const deletePersona = (id: string): Promise<void> =>
   stage.wrote(
     (async () => {
-      registry.set(personas, await got(call(at(id), { method: "DELETE" })))
+      registry.set(personas, await req("DELETE /personas/:id", { params: { id } }))
       await Promise.all([fetchLocals(), fetchStories()]) // the pick on any card or story it held is gone with it
     })(),
   )
@@ -318,8 +319,7 @@ type LocalMetadata = Pick<Local, "tags" | "persona">
  *  not (the view's `local` is replaced in place). */
 const writeLocal = (
   cardId: CardId,
-  endpoint: "" | "/pack" | "/names",
-  bodyOf: (row: Local) => Pick<Local, "pack" | "names"> | LocalMetadata,
+  send: (row: Local) => Promise<Local>,
   { reports = true }: { reports?: boolean } = {},
 ): Promise<void> => {
   const write = writes.local.run(cardId, async () => {
@@ -329,9 +329,7 @@ const writeLocal = (
         name: cardId,
         card: cardId,
       }
-    const saved = await got<Local>(
-      call(`${base}/cards/${encodeURIComponent(cardId)}/local${endpoint}`, json("PUT", bodyOf(current))),
-    )
+    const saved = await send(current)
     registry.update(locals, (m) => ({ ...m, [cardId]: saved }))
     registry.update(card, (v) => (v?.id === cardId ? { ...v, local: saved } : v))
   })
@@ -347,69 +345,59 @@ export const putLocalMetadata = (
 ) =>
   writeLocal(
     id,
-    "",
     (row) => {
       const { persona, tags } = edit(row)
-      return { persona, tags }
+      return req("PUT /cards/:id/local", { params: { id }, payload: { persona, tags } })
     },
     { reports },
   )
 export const pickLocalPack = (card: CardId, pack?: PackId | null, reuseStory?: StoryId): Promise<void> =>
-  writeLocal(card, "/pack", () => ({ pack, reuseStory })).then(() =>
-    reuseStory === undefined ? undefined : fetchStories(),
-  )
+  writeLocal(card, () =>
+    req("PUT /cards/:id/local/pack", { params: { id: card }, payload: { pack, reuseStory } }),
+  ).then(() => (reuseStory === undefined ? undefined : fetchStories()))
 /** At Begin a reused empty story takes the same current card preference as a newly created story. */
 export const useCardPack = async (id: StoryId) =>
-  acceptListing(await got(call(`${base}/stories/${id}`, json("PUT", { useCardPack: true }))))
+  acceptListing(await req("PUT /stories/:id", { params: { id }, payload: { useCardPack: true } }))
 export const pickStoryPack = (id: StoryId, pack: PackId | null): Promise<void> => stage.wrote(patchStory(id, { pack }))
 
 // The settings (/providers, /secrets, /routing, /hats): each write answers the list it changed, which replaces the
 // atom; nothing is optimistic. A key goes up once (POST /secrets) and comes back as a hint only;
 // the eye and copy read one value on purpose (secretValue).
-const json = (method: string, v: unknown) => ({ method, body: JSON.stringify(v) })
-const enc = encodeURIComponent
-export const fetchCards = async (): Promise<void> => registry.set(cards, await got(call(`${base}/cards`)))
+export const fetchCards = async (): Promise<void> => registry.set(cards, await req("GET /cards"))
 // The shelf and the card libraries (server shelf.ts, depot.ts). A card arrives as a file's text or from a library; both
 // answer the shelf with the card's row, and both refuse an id already there (`card-exists`) until asked with `replace`.
 // The card under the page may be the one replaced, so its view is read again.
-const shelved = (res: Promise<Response>): Promise<ShelfCard> =>
+const shelved = (answer: Promise<CardInstallResult>): Promise<ShelfCard> =>
   stage.wrote(
-    got<ApiSuccess<"cards", "create">>(res).then(({ card: row, cards: list }) => {
+    answer.then(({ card: row, cards: list }) => {
       registry.set(cards, list)
       return row
     }),
   )
 export const importCard = (text: string, replace = false): Promise<ShelfCard> =>
-  shelved(call(`${base}/cards${replace ? "?replace=1" : ""}`, { method: "POST", body: text }))
+  shelved(got(call(`${base}/cards${replace ? "?replace=1" : ""}`, { method: "POST", body: text })))
 /** Parses a raw YAML/JSON external storybook on the server and returns the decoded spec. */
 export const parseStorybook = async (text: string): Promise<StorybookSpec> =>
   (await got<{ storybook: StorybookSpec }>(call(`${base}/storybook/parse`, { method: "POST", body: text }))).storybook
 /** One card at its own https link: the server reads it once and it goes through the same gate as a file. */
 export const importLink = (url: string, replace = false): Promise<ShelfCard> =>
-  shelved(call(`${base}/cards/link`, json("POST", { url, replace } satisfies ApiPayload<"cards", "link">)))
+  shelved(req("POST /cards/link", { payload: { url, replace } }))
 // The workshop (server shelf.ts `create`, `whole`, `save`): a blank card, the card whole with its revision, and the
 // card written whole from that revision. There is no copy beside the card, so a save is the card from then on; it
 // answers the shelf like any other arrival, and the revision the next save is written from. `last` is a save on the
 // way out of the window: sent `keepalive`, so it outlives the page, where the body is small enough to be allowed to.
-export const newCard = (title: string): Promise<ShelfCard> =>
-  shelved(call(`${base}/cards/new`, json("POST", { title } satisfies ApiPayload<"cards", "create">)))
+export const newCard = (title: string): Promise<ShelfCard> => shelved(req("POST /cards/new", { payload: { title } }))
 /** Ensures the built-in free-chat blank card exists on the shelf (idempotent, lazy on first home send). */
 export const ensureFreeChat = (title?: string): Promise<ShelfCard> =>
-  shelved(
-    call(`${base}/cards/free-chat`, json("POST", (title ? { title } : {}) satisfies ApiPayload<"cards", "freeChat">)),
-  )
-export const wholeCard = (id: string): Promise<ApiSuccess<"cards", "whole">> =>
-  got(call(`${base}/cards/${enc(id)}/whole`))
+  shelved(req("POST /cards/free-chat", { payload: title ? { title } : {} }))
+export const wholeCard = (id: string): Promise<RouteSuccess<"GET /cards/:id/whole">> =>
+  req("GET /cards/:id/whole", { params: { id } })
 const KEEPALIVE = 60_000 // a browser's ceiling on keepalive bodies is 64 KiB, all such requests together
 export const saveCard = (card: Card, rev: string, last = false): Promise<string> => {
-  const init = json("PUT", { card, rev } satisfies ApiPayload<"cards", "saveWhole">)
+  const payload = { card, rev }
+  const keepalive = last && new Blob([JSON.stringify(payload)]).size < KEEPALIVE
   return stage.wrote(
-    got<ApiSuccess<"cards", "saveWhole">>(
-      call(`${base}/cards/${enc(card.id)}/whole`, {
-        ...init,
-        ...(last && new Blob([init.body]).size < KEEPALIVE && { keepalive: true }),
-      }),
-    ).then((answer) => {
+    req("PUT /cards/:id/whole", { params: { id: card.id }, payload, keepalive }).then((answer) => {
       registry.set(cards, answer.cards)
       return answer.rev
     }),
@@ -417,7 +405,7 @@ export const saveCard = (card: Card, rev: string, last = false): Promise<string>
 }
 /** Gone from the shelf, together with its stories and local row. pages.ts `removeCard` cleans up open tabs. */
 export const removeCard = async (id: string): Promise<void> => {
-  registry.set(cards, await got(call(`${base}/cards/${enc(id)}`, { method: "DELETE" })))
+  registry.set(cards, await req("DELETE /cards/:id", { params: { id } }))
   if (registry.get(card)?.id === id) registry.set(card, null)
   // the player's row and stories on it went with it on the server
   registry.update(locals, ({ [id]: _gone, ...rest }) => rest)
@@ -431,7 +419,7 @@ export const removeCard = async (id: string): Promise<void> => {
   )
 }
 /** Where a card downloads from as a file: a plain link, the browser's own download. */
-export const cardFile = (id: string): string => `${base}/cards/${enc(id)}/export.yaml`
+export const cardFile = (id: string): string => `${base}/cards/${encodeURIComponent(id)}/export.yaml`
 
 // A file the page made (a pack, the lexicon), saved: the host seam's (host.ts), where the browser downloads it and
 // the app's host has the player pick the place.
@@ -455,19 +443,19 @@ export const saveUrl = async (href: string): Promise<boolean> => {
 /** Downloads via browser natively, or fetches and hands to the host app (returning false if picker cancelled). */
 export const onDownload = (e: MouseEvent & { currentTarget: HTMLAnchorElement }): Promise<boolean> | undefined =>
   host() ? (e.preventDefault(), downloadHref(e.currentTarget.href)) : undefined
-const fetchDepots = async (): Promise<void> => registry.set(depots, await got(call(`${base}/depots`)))
+const fetchDepots = async (): Promise<void> => registry.set(depots, await req("GET /depots"))
 export const addDepot = async (location: string): Promise<readonly DepotRow[]> => {
-  const rows = await got<readonly DepotRow[]>(call(`${base}/depots`, json("POST", { location })))
+  const rows = await req("POST /depots", { payload: { location } })
   registry.set(depots, rows)
   return rows
 }
 export const removeDepot = async (id: string): Promise<void> =>
-  registry.set(depots, await got(call(`${base}/depots/${enc(id)}`, { method: "DELETE" })))
-export const viewDepot = (id: string): Promise<DepotView> => got(call(`${base}/depots/${enc(id)}`))
-export const pullCard = (depot: string, entry: string, replace = false): Promise<ShelfCard> =>
-  shelved(call(`${base}/depots/${enc(depot)}/pull`, json("POST", { entry, replace })))
-export const fetchNames = async (): Promise<void> => registry.set(names, await got(call(`${base}/models/names`)))
-export const fetchProviders = async (): Promise<void> => registry.set(providers, await got(call(`${base}/providers`)))
+  registry.set(depots, await req("DELETE /depots/:id", { params: { id } }))
+export const viewDepot = (id: string): Promise<DepotView> => req("GET /depots/:id", { params: { id } })
+export const pullCard = (depot: string, entry: CardId, replace = false): Promise<ShelfCard> =>
+  shelved(req("POST /depots/:id/pull", { params: { id: depot }, payload: { entry, replace } }))
+export const fetchNames = async (): Promise<void> => registry.set(names, await req("GET /models/names"))
+export const fetchProviders = async (): Promise<void> => registry.set(providers, await req("GET /providers"))
 let providerWrite = Promise.resolve()
 const writeProvider = (run: () => Provider | undefined): Promise<void> =>
   (providerWrite = providerWrite
@@ -476,7 +464,7 @@ const writeProvider = (run: () => Provider | undefined): Promise<void> =>
       const entry = run()
       if (!entry) return
       const { id, ...body } = entry
-      registry.set(providers, await got(call(`${base}/providers/${enc(id)}`, json("PUT", body))))
+      registry.set(providers, await req("PUT /providers/:id", { params: { id }, payload: body }))
       await fetchRouting()
     }))
 export const putProvider = (entry: Provider): Promise<void> => writeProvider(() => entry)
@@ -486,43 +474,47 @@ export const patchProvider = (id: Provider["id"], fn: (p: Provider) => Provider)
     return cur && fn(cur)
   })
 export const deleteProvider = async (id: string): Promise<void> => (
-  registry.set(providers, await got(call(`${base}/providers/${enc(id)}`, { method: "DELETE" }))),
+  registry.set(providers, await req("DELETE /providers/:id", { params: { id } })),
   await fetchRouting()
 )
 export type { ListedModel as Listed } from "@effect-tavern/provider/src/providers.ts"
-export const listModels = (id: string): Promise<Listed[]> => got(call(`${base}/providers/${enc(id)}/models`))
+export const listModels = (id: string): Promise<Listed[]> => req("GET /providers/:id/models", { params: { id } })
 export const testProvider = (id: string, model?: string): Promise<Probe[]> =>
-  got(call(`${base}/providers/${enc(id)}/test`, json("POST", model === undefined ? {} : { model })))
-const fetchSecrets = async (): Promise<void> => registry.set(secrets, await got(call(`${base}/secrets`)))
+  req("POST /providers/:id/test", {
+    params: { id },
+    // oxlint-disable-next-line tavern/no-id-assertion -- upstream model names accept every string.
+    payload: model === undefined ? {} : { model: model as ModelId },
+  })
+const fetchSecrets = async (): Promise<void> => registry.set(secrets, await req("GET /secrets"))
 export const addSecret = async (s: { name: string; type?: SecretView["type"]; value: string }): Promise<SecretView> => {
-  const made = await got<SecretView>(call(`${base}/secrets`, json("POST", s)))
+  const made = await req("POST /secrets", { payload: s })
   await fetchSecrets()
   return made
 }
 export const setSecret = async (
   id: string,
   s: { name: string; type?: SecretView["type"]; value?: string }, // a value replaces the key in place, and retypes it when no type is given
-): Promise<void> => registry.set(secrets, await got(call(`${base}/secrets/${enc(id)}`, json("PUT", s))))
+): Promise<void> => registry.set(secrets, await req("PUT /secrets/:id", { params: { id }, payload: s }))
 /** The one key the server answers (GET /secrets/<id>/value): read per click for the eye or copy, kept nowhere. */
 export const secretValue = async (id: string): Promise<string> =>
-  (await got<ApiSuccess<"secrets", "value">>(call(`${base}/secrets/${enc(id)}/value`))).value
+  (await req("GET /secrets/:id/value", { params: { id } })).value
 export const deleteSecret = async (id: string): Promise<void> =>
-  registry.set(secrets, await got(call(`${base}/secrets/${enc(id)}`, { method: "DELETE" })))
+  registry.set(secrets, await req("DELETE /secrets/:id", { params: { id } }))
 export const putDefaultProxy = async (value: string | false | null): Promise<void> =>
-  registry.set(defaultProxy, await got(call(`${base}/network/proxy`, json("PUT", value))))
-const fetchDecision = async (): Promise<void> => registry.set(decision, await got(call(`${base}/decision`)))
+  registry.set(defaultProxy, await req("PUT /network/proxy", { payload: value }))
+const fetchDecision = async (): Promise<void> => registry.set(decision, await req("GET /decision"))
 const decisionWrites = serialWrites()
 export const putDecision = (edit: (saved: DecisionConfig | null) => DecisionConfig | null): Promise<void> =>
   decisionWrites.run("decision", async () => {
     const next = edit(registry.get(decision))
-    if (next) registry.set(decision, await got(call(`${base}/decision`, json("PUT", next))))
+    if (next) registry.set(decision, await req("PUT /decision", { payload: next }))
   })
 /** One minimal real request through the saved config (POST /decision/test); a refusal is its configuration. */
 export const testDecision = async (): Promise<DecisionProbe> => {
   await decisionWrites.settle()
-  return got(call(`${base}/decision/test`, { method: "POST" }))
+  return req("POST /decision/test")
 }
-export const fetchRouting = async (): Promise<void> => registry.set(routing, await got(call(`${base}/routing`)))
+export const fetchRouting = async (): Promise<void> => registry.set(routing, await req("GET /routing"))
 let routingWrite: Promise<void> = Promise.resolve()
 /** Each click edits the route acknowledged by the previous write, even when several clicks arrive together. */
 export const putRouting = (edit: (r: Routing) => Routing): Promise<void> =>
@@ -530,23 +522,23 @@ export const putRouting = (edit: (r: Routing) => Routing): Promise<void> =>
     .catch(() => {})
     .then(async () => {
       const next = edit(registry.get(routing))
-      registry.set(routing, await got(call(`${base}/routing`, json("PUT", next))))
+      registry.set(routing, await req("PUT /routing", { payload: next }))
     }))
-export const fetchHats = async (): Promise<void> => registry.set(hats, await got(call(`${base}/hats`)))
+export const fetchHats = async (): Promise<void> => registry.set(hats, await req("GET /hats"))
 export const putHat = ({ id, ...body }: Hat): Promise<void> =>
-  writes.hat.run(id, async () => registry.set(hats, await got(call(`${base}/hats/${enc(id)}`, json("PUT", body)))))
+  writes.hat.run(id, async () => registry.set(hats, await req("PUT /hats/:id", { params: { id }, payload: body })))
 /** Every write still on its way, each settled (a refused one stands refused; the read after it reads what is there). */
 const writesLanded = (): Promise<unknown> =>
   Promise.all([...Object.values(writes).map((w) => w.settle()), routingWrite.catch(() => {})])
 export const deleteHat = async (id: string): Promise<void> => {
-  registry.set(hats, await got(call(`${base}/hats/${enc(id)}`, { method: "DELETE" })))
+  registry.set(hats, await req("DELETE /hats/:id", { params: { id } }))
   await fetchRouting() // any routing slot naming it is cleared with it
 }
-export const fetchPacks = async (): Promise<void> => registry.set(packs, await got(call(`${base}/packs`)))
+export const fetchPacks = async (): Promise<void> => registry.set(packs, await req("GET /packs"))
 export const pendingPackWrite = () => pendingAssetWrite("pack")
-export const transferPackItems = (body: object): Promise<ApiSuccess<"packs", "transfer">> =>
+export const transferPackItems = (body: object): Promise<RouteSuccess<"POST /pack-transfers">> =>
   stage.wrote(
-    got<ApiSuccess<"packs", "transfer">>(call(`${base}/pack-transfers`, json("POST", body))).then(async (result) => {
+    req("POST /pack-transfers", { payload: body }).then(async (result) => {
       await fetchPacks()
       return result
     }),
@@ -558,19 +550,17 @@ export const putPack = (id: PackId, edit: (p: Layer) => Layer): Promise<void> =>
     writes.pack.run(id, async () => {
       const current = registry.get(packs).find((p) => p.id === id) ?? { id, name: id }
       const { id: _, ...body } = edit(current)
-      registry.set(packs, await got(call(`${base}/packs/${enc(id)}`, json("PUT", body))))
+      registry.set(packs, await req("PUT /packs/:id", { params: { id }, payload: body }))
     }),
   )
 export const forkPack = async (id: string): Promise<Layer> => {
   await pendingPackWrite()
-  const pack = await got<Layer>(
-    call(`${base}/packs/${enc(id)}/fork`, json("POST", { fallbackName: t("packs.newPack") })),
-  )
+  const pack = await req("POST /packs/:id/fork", { params: { id }, payload: { fallbackName: t("packs.newPack") } })
   await fetchPacks()
   return pack
 }
 
-export type ToggleKind = ApiPayload<"packs", "toggle">["kind"]
+export type ToggleKind = RoutePayload<"PUT /packs/:id/toggle">["kind"]
 /** A switch on a pack or a card: each answers its own row, which replaces the one in its list. */
 export const toggleAsset = (
   owner: "cards" | "packs",
@@ -579,16 +569,15 @@ export const toggleAsset = (
   id: string,
   enabled: boolean,
 ): Promise<void> => {
-  const payload = { kind, id, enabled } satisfies ApiPayload<"packs", "toggle">
-  const write = () => call(`${base}/${owner}/${enc(source)}/toggle`, json("PUT", payload))
+  const toggle = { params: { id: source }, payload: { kind, id, enabled } }
   return stage.wrote(
     owner === "packs"
       ? writes.pack.run(source, async () => {
-          const { pack } = await got<ApiSuccess<"packs", "toggle">>(write())
+          const { pack } = await req("PUT /packs/:id/toggle", toggle)
           registry.update(packs, (list) => list.map((p) => (p.id === source ? { ...pack, default: p.default } : p)))
         })
       : writes.card.run(source, async () => {
-          const { card: row } = await got<ApiSuccess<"cards", "toggle">>(write())
+          const { card: row } = await req("PUT /cards/:id/toggle", toggle)
           registry.update(cards, (list) => list.map((c) => (c.id === source ? row : c)))
         }),
   )
@@ -596,7 +585,7 @@ export const toggleAsset = (
 export const deletePack = (id: string): Promise<void> =>
   stage.wrote(
     (async () => {
-      registry.set(packs, await got(call(`${base}/packs/${enc(id)}`, { method: "DELETE" })))
+      registry.set(packs, await req("DELETE /packs/:id", { params: { id } }))
       await Promise.all([fetchLocals(), fetchStories()])
     })(),
   )
@@ -620,14 +609,14 @@ export type CheckpointOutcome =
   | { ok: false; code: "checkpoint-conflict"; conflict: CheckpointConflict }
 
 export const fetchCheckpoint = (kind: CheckpointKind, id: string, signal?: AbortSignal): Promise<CheckpointStatus> =>
-  got<CheckpointStatus>(call(`${base}/checkpoints/${enc(kind)}/${enc(id)}`, { signal }))
+  req("GET /checkpoints/:kind/:id", { params: { kind, id }, signal })
 
 export const mutateCheckpoint = async (
   kind: CheckpointKind,
   id: string,
   body: CheckpointMutation,
 ): Promise<CheckpointOutcome> => {
-  const res = await call(`${base}/checkpoints/${enc(kind)}/${enc(id)}`, json("POST", body))
+  const res = await request("POST /checkpoints/:kind/:id", { params: { kind, id }, payload: body })
   if (res.ok) {
     const data = await responseValue<CheckpointStatus>(res)
     return { ok: true, ...data }
@@ -667,7 +656,7 @@ export const fetchSettings = (): Promise<unknown> =>
     fetchSecrets(),
     fetchRouting(),
     fetchDecision(),
-    got<string | false | null>(call(`${base}/network/proxy`)).then((value) => registry.set(defaultProxy, value)),
+    req("GET /network/proxy").then((value) => registry.set(defaultProxy, value)),
     fetchHats(),
     fetchPacks(),
     fetchCards().then(fetchLocals),
@@ -696,8 +685,7 @@ export const sendTo = async (storyId: StoryId, action: Action): Promise<void> =>
 /** The turn in flight on this story, if any (`GET /turn`): its `attach` then its events; returns what closes it. */
 export const attach = (ends?: Ends): (() => void) => listen((signal) => call(`${base}/turn`, { signal }), apply, ends)
 /** The player's stop (`POST /stop`): "withdrawn" before the first character, "halted" after it, null when idle. */
-export const stop = async (): Promise<ApiSuccess<"story", "stop">["stopped"]> =>
-  (await got<ApiSuccess<"story", "stop">>(call(`${base}/stop`, { method: "POST" }))).stopped
+export const stop = async (): Promise<RouteSuccess<"POST /stop">["stopped"]> => (await req("POST /stop")).stopped
 /** Reads an SSE response into `emit` until it ends or is closed; a 204 is nothing to read. */
 export const listen = (
   open: (signal: AbortSignal) => Promise<Response>,

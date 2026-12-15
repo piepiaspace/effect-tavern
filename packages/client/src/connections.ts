@@ -19,6 +19,7 @@ import {
   type HatEntry,
 } from "@effect-tavern/runtime/src/fragment.ts"
 import { type Key, t } from "./i18n.ts"
+import type { HatId } from "@effect-tavern/runtime/src/ids.ts"
 import type { Pair, Routing } from "./store.ts"
 /** A hat's name no other hat holds (runtime fragment.ts, the library's `hats.put` holds writes to the same rule). */
 export { uniqueAssetName } from "@effect-tavern/runtime/src/library.ts"
@@ -162,11 +163,9 @@ export const hatMounts = (route: Routing, hatId: string): { main: boolean; stage
   main: route.hat === hatId,
   stages: route.stages ? HAT_STAGES.filter((s) => route.stageHats?.[s] === hatId) : [],
 })
-export const toggleMainHat = (route: Routing, hatId: string): Routing => {
-  const { hat, ...rest } = route
-  return hat === hatId ? rest : { ...rest, hat: hatId }
-}
-export const toggleStageHat = (route: Routing, stage: HatStage, hatId: string): Routing => {
+export const toggleMainHat = (route: Routing, hatId: HatId): Routing =>
+  withMainHat(route.hat === hatId ? undefined : hatId)(route)
+export const toggleStageHat = (route: Routing, stage: HatStage, hatId: HatId): Routing => {
   const active = !!route.stages && route.stageHats?.[stage] === hatId
   const { [stage]: _, ...restHats } = route.stageHats ?? {}
   const nextHats = active ? restHats : { ...restHats, [stage]: hatId }
@@ -471,7 +470,8 @@ export const withMainHat =
   (id: string | undefined) =>
   (r: Routing): Routing => {
     const { hat: _, ...rest } = r
-    return id ? { ...rest, hat: id } : rest
+    // oxlint-disable-next-line tavern/no-id-assertion -- the menu's values past "" are the listed hats' own ids.
+    return id ? { ...rest, hat: id as HatId } : rest
   }
 /** Global history fold threshold ratio (0.1–1; omitted at default 0.5). */
 export const withFoldThreshold =
@@ -486,7 +486,8 @@ export const withStageHat =
   (stage: HatStage, value: string) =>
   ({ stageHats, ...base }: Routing): Routing => {
     const { [stage]: _, ...rest } = stageHats ?? {}
-    const next = value === "" ? rest : { ...rest, [stage]: value === HAT_NONE ? null : value }
+    // oxlint-disable-next-line tavern/no-id-assertion -- the menu's values past its sentinels are the listed hats' own ids.
+    const next = value === "" ? rest : { ...rest, [stage]: value === HAT_NONE ? null : (value as HatId) }
     return Object.keys(next).length ? { ...base, stageHats: next } : base
   }
 /** By stage on (an empty `stages`) or off (`stages` and `stageHats` both dropped). */
