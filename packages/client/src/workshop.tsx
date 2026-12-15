@@ -527,7 +527,12 @@ export const ManuscriptPage = () => {
                 </ul>
               </div>
               <PersonaFields manuscript={manuscript()} write={write} />
-              <MemoryAndStorybookFields cardId={here()!.id} manuscript={manuscript()} write={write} />
+              <MemoryAndStorybookFields
+                cardId={here()!.id}
+                card={here()!.card}
+                manuscript={manuscript()}
+                write={write}
+              />
               <WorkshopAliases
                 keys={otherNames()}
                 names={manuscript().names}

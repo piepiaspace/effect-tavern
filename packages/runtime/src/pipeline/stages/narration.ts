@@ -12,8 +12,8 @@ import { setStage, type SiblingKind, type StageMap } from "../../stage-state.ts"
 import type { TurnSignal } from "../signal.ts"
 import * as Log from "../../log.ts"
 import type { Disclosure } from "../../lore.ts"
-import { expand, expandInput } from "../../names.ts"
-import { projectedKnots } from "../../storybook.ts"
+import { expandInput } from "../../names.ts"
+import { projectedStorybook } from "../../storybook.ts"
 import { prepareNarrate, stripTraceRawText } from "../../preview.ts"
 import { type DetailedRequest } from "../../request.ts"
 import type { MessageTrace, WireErrorInfo } from "../../trace.ts"
@@ -220,6 +220,11 @@ export const narrationFor = (
       if (!prepared) return undefined
       deliveries = prepared.deliveries
       const { recalledNotes, disclosures, direction, stages } = prepared
+      // Snapshot recalled note bodies from CAS immediately before streaming narrate so a concurrent background dream
+      // rewriting/GC-ing blobs during streaming cannot trigger a note_ref FK failure when this turn lands.
+      const recalledBodies = recalledNotes.length
+        ? evidence.readNoteBodies(recalledNotes.map((n) => n.bodyHash))
+        : undefined
       const visibleStateText = compiledState.newsStateText(openState)
       const end: Turn["end"] = reused && base!.end === "over" && !base!.beforeOver ? "over" : "end"
       const gateEvents = [...openEvents, ...here.post]
@@ -332,23 +337,14 @@ export const narrationFor = (
             !boundary && echoEnabled(layer().polish?.echo) && path.at(-1)?.motifs?.length
               ? path.at(-1)!.motifs
               : undefined
-          const recalledNoteBodies = recalledNotes.length
-            ? (() => {
-                const bodies = evidence.readNoteBodies(recalledNotes.map((n) => n.bodyHash))
-                return recalledNotes.flatMap((n) => {
-                  const text = bodies.get(n.bodyHash)
+          const recalledNoteBodies =
+            recalledNotes.length && recalledBodies
+              ? recalledNotes.flatMap((n) => {
+                  const text = recalledBodies.get(n.bodyHash)
                   return text ? [{ key: n.key, text }] : []
                 })
-              })()
-            : []
-          const names = layer().names
-          const activeStorybook = card.storybook
-            ? projectedKnots(card.storybook, here.activeKnots(), pre, gateEvents).map((k) => ({
-                id: k.id,
-                title: expand(k.title, names),
-                text: expand(k.brief, names),
-              }))
-            : []
+              : []
+          const activeStorybook = projectedStorybook(card.storybook, here.activeKnots(), pre, gateEvents, layer().names)
           const prep = prepareNarrate({
             card,
             resolvedTrace: layerTrace(),
@@ -447,7 +443,7 @@ export const narrationFor = (
             const written = amendedParent
               ? Log.addWith(held.log, nodeOf(reply, ended, outcomes, sibling), [amendedParent])
               : Log.add(held.log, nodeOf(reply, ended, outcomes, sibling))
-            const added = commit(emit, written)
+            const added = commit(emit, written, recalledBodies)
             const result: Landed = { id: added.node!.id, frame }
             onLanded?.(result)
             return (

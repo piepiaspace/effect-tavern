@@ -4,8 +4,11 @@ import { fake, fakeText, ModelError, type FakeCall } from "@effect-tavern/provid
 import { Effect } from "effect"
 import { test } from "vite-plus/test"
 import { validateCard } from "../src/author.ts"
+import { resolve } from "../src/layer.ts"
+import { previewNarrate } from "../src/preview.ts"
 import { makeSession, outcome } from "../src/session.ts"
 import { checkStorybook, decodeStorybook, startKnots, storybookSummary, type StorybookSpec } from "../src/storybook.ts"
+import { view } from "../src/view.ts"
 import { defaultAnswer, readStage } from "../support/script.ts"
 import { chat } from "./cards/index.ts"
 
@@ -254,4 +257,84 @@ test("runtime: cue divert advances on clear Decision hit and stays put when Deci
     s.detail(tHit).activeKnots?.map((k) => k.id),
     ["road"],
   )
+})
+
+test("runtime: cue expands {{user}} placeholder, layer.holes finds storybook holes, skipStage(record) clears activeKnots, preview/view project <storybook>", async () => {
+  const namedBook = decodeStorybook({
+    knots: [
+      {
+        id: "s",
+        kind: "start",
+        title: "初见{{companion}}",
+        brief: "{{user}}与{{companion}}在渡口相遇。",
+        diverts: [
+          { to: "e", cue: "{{user}}答应与{{companion}}同行" },
+          { to: "e", when: { path: "/bond", op: "gte", value: 5 } },
+        ],
+      },
+      { id: "e", kind: "end", title: "终局", brief: "旅程结束。" },
+    ],
+  })
+  const card = { ...chat, lore: [], names: { companion: "阿青" }, persona: { name: "沈照" }, storybook: namedBook }
+
+  // 1. layer.resolve().holes finds unfilled storybook holes (title, brief, cue)
+  const resolved = resolve({ ...card, names: {} }, {})
+  assert.ok(resolved.holes.includes("companion"))
+
+  // 2. previewNarrate and view() both project <storybook> with expanded names
+  const preview = previewNarrate({
+    facet: "card",
+    card,
+    rows: {},
+    connection: { prefill: false, reasoningBack: false },
+    input: { text: "你好" },
+  })
+  const previewText = preview.messages.map((m) => (typeof m.content === "string" ? m.content : "")).join("\n")
+  assert.match(previewText, /<storybook>[\s\S]*沈照与阿青在渡口相遇。[\s\S]*<\/storybook>/)
+
+  const viewed = view(card, {}, { stage: "narrate", input: "你好" })
+  assert.match(viewed.text, /<storybook>[\s\S]*沈照与阿青在渡口相遇。[\s\S]*<\/storybook>/)
+
+  // 3. cue sent to Decision has {{user}} and {{companion}} expanded
+  const seenQuestions: string[] = []
+  const s = makeSession({
+    card,
+    rows: () => ({}),
+    decision: () => ({
+      mode: "native",
+      modelId: "test-decision",
+      decide: (_state, questions) => {
+        for (const q of Object.values(questions)) seenQuestions.push(q.instructions)
+        const answers = Object.fromEntries(Object.keys(questions).map((k) => [k, { probability: 0.95 }]))
+        return Effect.succeed({
+          answers: answers as never,
+          usage: { input: 10, output: 2, cacheRead: 0, cacheWrite: 0 },
+        })
+      },
+    }),
+    model: () =>
+      fake((call) => {
+        const doc = readStage(call)
+        if (doc.phase === "narrate") return { text: "沈照点头答应与阿青同行。" }
+        if (doc.phase === "record") return { text: JSON.stringify({ state: { bond: 5 }, events: [] }) }
+        return defaultAnswer(doc, { options: [] })
+      }),
+  })
+  const root = s.greet({ text: "开局。" }).node!.id
+  await Effect.runPromise(outcome(s.act(root, { text: "一起走吧。" })))
+  const t1 = s.log.head!
+  assert.ok(seenQuestions.some((q) => q.includes("沈照答应与阿青同行") && !q.includes("{{user}}")))
+  assert.deepEqual(s.log.nodes.get(t1)!.activeKnots, ["e"])
+
+  // 4. skipStage(record) clears activeKnots back to parent's active knots
+  s.skipStage(t1, "record")
+  assert.equal(s.log.nodes.get(t1)!.activeKnots, undefined)
+  assert.deepEqual(
+    s.detail(t1).activeKnots?.map((k) => k.id),
+    ["s"],
+  )
+
+  // 5. static greet with opening patches evaluates pure when diverts immediately
+  const jumped = s.greet({ text: "直接满好感开局。", patches: [{ op: "replace", path: "/bond", value: 5 }] }).node!.id
+  assert.deepEqual(s.log.nodes.get(jumped)!.activeKnots, ["e"])
 })

@@ -534,6 +534,64 @@ const run = async () => {
     "desk keeps saving edits after a failed delete",
   )
 
+  // Storybook slot: invalid state path is refused; valid storybook mounts summary + Replace/Export/Remove and removes cleanly
+  const bookInput = document.querySelector<HTMLInputElement>(
+    'section[aria-labelledby="workshop-storybook"] input[type="file"]',
+  )!
+  const sendBook = (obj: unknown, name: string) => {
+    const dtBook = new DataTransfer()
+    dtBook.items.add(new File([JSON.stringify(obj)], name, { type: "application/json" }))
+    bookInput.files = dtBook.files
+    bookInput.dispatchEvent(new Event("change", { bubbles: true }))
+  }
+  sendBook(
+    {
+      knots: [
+        {
+          id: "s",
+          kind: "start",
+          title: "起点",
+          brief: "开局",
+          diverts: [{ to: "e", when: { path: "/ghost", is: 1 } }],
+        },
+        { id: "e", kind: "end", title: "终局", brief: "结束" },
+      ],
+    },
+    "bad.storybook.json",
+  )
+  check(
+    await until(() => !held.get("made")?.storybook && flat(document.body.textContent).includes("剧本校验未通过")),
+    "workshop refuses storybook with invalid state path before autosave",
+  )
+  sendBook(
+    {
+      knots: [
+        {
+          id: "s",
+          kind: "start",
+          title: "盐道启程",
+          brief: "开局",
+          diverts: [{ to: "e", when: { path: "/warmth", op: "gte", value: 5 } }],
+        },
+        { id: "e", kind: "end", title: "终局", brief: "结束" },
+      ],
+    },
+    "good.storybook.json",
+  )
+  check(
+    await until(
+      () =>
+        held.get("made")?.storybook?.knots.length === 2 &&
+        flat(document.body.textContent).includes("盐道启程") &&
+        Boolean(document.querySelector('[aria-label="替换外挂剧本"]')) &&
+        Boolean(document.querySelector('[aria-label="导出外挂剧本"]')) &&
+        Boolean(document.querySelector('[aria-label="移除外挂剧本"]')),
+    ),
+    "workshop mounts valid storybook with summary and Replace/Export/Remove buttons",
+  )
+  await press("移除外挂剧本")
+  check(await until(() => held.get("made")?.storybook === undefined), "removing storybook clears Card.storybook")
+
   // Deleting from ManuscriptPage returns to Workshop list
   await press("删除卡片")
   await press("删除", document.querySelector(".confirm")!)

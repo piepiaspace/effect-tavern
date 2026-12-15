@@ -24,6 +24,7 @@ import { lookupAsk, recordAsk, requestDetailed, turnDirection, type Ask } from "
 import type { Phase } from "./session.ts"
 import { applyPatch, cardLogicSource, compileState, fieldMeta, type CompiledState } from "./state.ts"
 import { compileCardLogic, type PureInvoker } from "./state-check.ts"
+import { projectedStorybook, startKnots } from "./storybook.ts"
 import { tokens } from "./tokens.ts"
 import type { OmittedItem } from "./trace.ts"
 
@@ -265,6 +266,9 @@ export const view = (card: Card, rows: Rows, o: Options = {}): View => {
               history: [],
               summarized: false,
               told: sent,
+              ...(card.storybook && {
+                storybook: projectedStorybook(card.storybook, startKnots(card.storybook), context, events, R.names),
+              }),
               state: visibleStateText,
               direction: turnDirection(undefined, o.note && expand(o.note, R.names)),
             }

@@ -143,13 +143,14 @@ export const pipelineFor = (
       let firedCueIds = new Set<string>()
       if (cueProbes.length) {
         const text = proseOf(cur)
-        const q = divertQuestions({ scene: text, input: cur.input, probes: cueProbes })
+        const expandedProbes = cueProbes.map((p) => ({ ...p, label: named(p.label), cue: named(p.cue) }))
+        const q = divertQuestions({ scene: text, input: cur.input, probes: expandedProbes })
         const decided = yield* calls.decisionPass(
           emit,
           "record",
           q.state,
           q.questions,
-          (answers) => divertSelect(answers, cueProbes),
+          (answers) => divertSelect(answers, expandedProbes),
           { semantic: true, onUnsettled: "skip", fullText: text ? { node: nodeId, path: settledPath } : undefined },
         )
         if (decided?.length) firedCueIds = new Set(decided)
@@ -165,27 +166,38 @@ export const pipelineFor = (
 
   const greet = (g: Greeting, parent: NodeId | null = null, transition?: Transition, emit?: Emit): Change => {
     const also = transition && parent !== null ? [setStage(turnOf(parent), "passage", { status: "committed" })] : []
-    const next = Log.addWith(
-      held.log,
-      {
-        parent,
-        seed: held.log.next,
-        input: { text: "" },
-        read: [],
-        deliveries: [],
-        end: "end",
-        reply: [{ type: "text", text: named(g.text ?? "") }],
-        ...((g.patches?.length || g.events?.length) && {
-          opening: { patches: g.patches ?? [], events: g.events ?? [] },
-        }),
-        patches: [],
-        events: [],
-        theaters: {},
-        ...transition,
-      },
-      also,
-    )
-    derived.at(chain(parent)).settle(next[1].node!)
+    const parentPath = chain(parent)
+    const draft: Omit<Turn, "id"> = {
+      parent,
+      seed: held.log.next,
+      input: { text: "" },
+      read: [],
+      deliveries: [],
+      end: "end",
+      reply: [{ type: "text", text: named(g.text ?? "") }],
+      ...((g.patches?.length || g.events?.length) && {
+        opening: { patches: g.patches ?? [], events: g.events ?? [] },
+      }),
+      patches: [],
+      events: [],
+      theaters: {},
+      ...transition,
+    }
+    const next = Log.addWith(held.log, draft, also)
+    const added = next[1].node!
+    derived.at(parentPath).settle(added)
+    const book = scene.card.storybook
+    if (book && (g.patches?.length || g.events?.length)) {
+      const beforeIds = derived.at(parentPath).activeKnots()
+      const after = derived.at([...parentPath, added])
+      const { pureFired, cueProbes } = planDiverts(book, beforeIds, after.context(), after.events)
+      const nextIds = applyDiverts(beforeIds, pureFired, new Set(), cueProbes)
+      if (nextIds.length !== beforeIds.length || nextIds.some((id, i) => id !== beforeIds[i])) {
+        const updated = Log.addWith(held.log, { ...draft, activeKnots: nextIds }, also)
+        derived.at(parentPath).settle(updated[1].node!)
+        return change(emit ? commit(emit, updated) : held.commit(updated))
+      }
+    }
     return change(emit ? commit(emit, next) : held.commit(next))
   }
 

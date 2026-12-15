@@ -2,6 +2,7 @@
 // Authored externally (.storybook.yaml / .storybook.json), statically validated on import and by `tavern card check`.
 import { Schema } from "effect"
 import { Cond, holds, type State as Paths } from "./cond.ts"
+import { expand, type Names } from "./names.ts"
 
 export const KnotId = Schema.String.check(Schema.isPattern(/^[a-zA-Z0-9_\-\u4e00-\u9fff]{1,64}$/u))
 export type KnotId = typeof KnotId.Type
@@ -103,19 +104,24 @@ export const checkStorybook = (spec: StorybookSpec): StorybookDiagnostic[] => {
     })
   }
 
-  // Forward reachability from all start knots
-  if (starts.length) {
-    const reachable = new Set<string>(starts)
-    const queue = [...starts]
+  const reachableFrom = (seeds: readonly string[], edges: ReadonlyMap<string, readonly string[]>) => {
+    const visited = new Set<string>(seeds)
+    const queue = [...seeds]
     while (queue.length) {
       const cur = queue.shift()!
-      for (const next of adj.get(cur) ?? []) {
-        if (!reachable.has(next)) {
-          reachable.add(next)
+      for (const next of edges.get(cur) ?? []) {
+        if (!visited.has(next)) {
+          visited.add(next)
           queue.push(next)
         }
       }
     }
+    return visited
+  }
+
+  // Forward reachability from all start knots
+  if (starts.length) {
+    const reachable = reachableFrom(starts, adj)
     for (const k of byId.values()) {
       if (!reachable.has(k.id)) {
         err(
@@ -129,17 +135,7 @@ export const checkStorybook = (spec: StorybookSpec): StorybookDiagnostic[] => {
 
   // Reverse reachability from all end knots (every non-end knot must be able to reach an end)
   if (ends.length) {
-    const canEnd = new Set<string>(ends)
-    const queue = [...ends]
-    while (queue.length) {
-      const cur = queue.shift()!
-      for (const prev of rev.get(cur) ?? []) {
-        if (!canEnd.has(prev)) {
-          canEnd.add(prev)
-          queue.push(prev)
-        }
-      }
-    }
+    const canEnd = reachableFrom(ends, rev)
     for (const k of byId.values()) {
       if (k.kind !== "end" && !canEnd.has(k.id)) {
         err(
@@ -167,12 +163,47 @@ export const storybookConds = (spec?: StorybookSpec): [string, Cond][] =>
     ),
   ])
 
-/** Author-written text slots on a storybook's knots, with their lint paths. */
+/** Author-written text slots on a storybook's knots and divert cues, with their lint paths. */
 export const storybookTexts = (spec?: StorybookSpec): [string, string][] =>
   (spec?.knots ?? []).flatMap((k): [string, string][] => [
     [`storybook.knots.${k.id}.title`, k.title],
     [`storybook.knots.${k.id}.brief`, k.brief],
+    ...(k.diverts ?? []).flatMap((d, j): [string, string][] =>
+      d.cue !== undefined ? [[`storybook.knots.${k.id}.diverts[${j}].cue`, d.cue]] : [],
+    ),
   ])
+
+export interface ActiveKnotView {
+  readonly id: KnotId
+  readonly title: string
+  readonly kind: KnotKind
+}
+
+/** Resolves active knot ids to lightweight `ActiveKnotView` entries for TurnDetail / Inspector. */
+export const activeKnotViews = (
+  spec: StorybookSpec | undefined,
+  ids: readonly KnotId[],
+): readonly ActiveKnotView[] | undefined => {
+  if (!spec) return undefined
+  return ids.flatMap((kid) => {
+    const k = spec.knots.find((x) => x.id === kid)
+    return k ? [{ id: k.id, title: k.title, kind: k.kind }] : []
+  })
+}
+
+/** Projects active knots whose `when` holds into expanded Zone 4 `<storybook>` entries (0 bytes for unreached knots). */
+export const projectedStorybook = (
+  spec: StorybookSpec | undefined,
+  activeIds: readonly KnotId[],
+  state: Paths,
+  events: readonly string[],
+  names: Names,
+): readonly { readonly id: KnotId; readonly title: string; readonly text: string }[] =>
+  projectedKnots(spec, activeIds, state, events).map((k) => ({
+    id: k.id,
+    title: expand(k.title, names),
+    text: expand(k.brief, names),
+  }))
 
 /** Compact read-only summary of a StorybookSpec for UI display. */
 export const storybookSummary = (spec: StorybookSpec) => ({
@@ -195,18 +226,6 @@ export const activeKnotsOn = (
     return kept.length ? kept : startKnots(spec)
   }
   return startKnots(spec)
-}
-
-/** Resolves active knot ids to lightweight `{ id, title, kind }` views for TurnDetail / Inspector. */
-export const activeKnotViews = (
-  spec: StorybookSpec | undefined,
-  ids: readonly KnotId[],
-): readonly { readonly id: KnotId; readonly title: string; readonly kind: KnotKind }[] | undefined => {
-  if (!spec) return undefined
-  return ids.flatMap((kid) => {
-    const k = spec.knots.find((x) => x.id === kid)
-    return k ? [{ id: k.id, title: k.title, kind: k.kind }] : []
-  })
 }
 
 /** The active knots whose optional `when` gate holds at `(state, events)` — unreached knots are never projected. */

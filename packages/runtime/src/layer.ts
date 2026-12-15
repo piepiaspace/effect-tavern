@@ -408,6 +408,11 @@ export const resolveWithTrace = (
       ]),
     ...written.flatMap(entryTexts),
     ...card.guard,
+    ...(card.storybook?.knots ?? []).flatMap((k) => [
+      k.title,
+      k.brief,
+      ...(k.diverts ?? []).flatMap((d) => (d.cue !== undefined ? [d.cue] : [])),
+    ]),
     ...raw.flatMap((t) => [t.text, t.judge ?? ""]),
     ...allSnippets.flatMap((s) => [s.text, s.after ?? ""]),
     ...(pack?.polish?.judges ?? []).filter((j) => j.enabled !== false).flatMap((j) => [j.label, j.judge]),

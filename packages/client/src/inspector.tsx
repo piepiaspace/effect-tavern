@@ -864,7 +864,15 @@ const Detail = (props: {
                       {(k) => (
                         <span class="tag h-auto py-1">
                           {k().title || k().id}
-                          <span class="text-ink-3 ml-1">{k().kind}</span>
+                          <span class="text-ink-3 ml-1">
+                            {t(
+                              k().kind === "start"
+                                ? "inspector.knotStart"
+                                : k().kind === "end"
+                                  ? "inspector.knotEnd"
+                                  : "inspector.knotBeat",
+                            )}
+                          </span>
                         </span>
                       )}
                     </For>

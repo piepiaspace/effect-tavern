@@ -27,5 +27,7 @@ export const unpolished = (t: Turn): Turn =>
 export const recordedTo = (t: Turn, rec: RecordResult): Turn =>
   setStage({ ...t, patches: rec.patches, events: rec.events }, "record", { status: "committed" })
 
-export const unrecordedTo = (t: Turn): Turn =>
-  setStage({ ...t, patches: [], events: [] }, "record", { status: "skipped" })
+export const unrecordedTo = (t: Turn): Turn => {
+  const { activeKnots: _drop, ...rest } = t
+  return setStage({ ...rest, patches: [], events: [] }, "record", { status: "skipped" })
+}

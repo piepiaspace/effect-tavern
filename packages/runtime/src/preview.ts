@@ -43,6 +43,7 @@ import { conditionChildren, unlockPath, unlocks } from "./paths.ts"
 import { cond, labels } from "./phrase.ts"
 import { echoEnabled } from "./pipeline/motifs.ts"
 import { applyPatch, compileState, fieldLabel, getAtPointer, type FieldKind } from "./state.ts"
+import { projectedStorybook } from "./storybook.ts"
 import type { Schema } from "effect"
 import { turnDirection, requestDetailed, type Ask, type Common, type HatSource } from "./request.ts"
 import {
@@ -1044,6 +1045,13 @@ export const previewNarrate = (opts: PreviewNarrateInput): PreviewNarrateResult 
 
   const activeMotifs =
     echoEnabled(RT.resolved.polish?.echo) && basePath.at(-1)?.motifs?.length ? basePath.at(-1)!.motifs : undefined
+  const activeStorybook = projectedStorybook(
+    card.storybook,
+    here.activeKnots(),
+    s1Context,
+    gateEvents,
+    RT.resolved.names,
+  )
 
   const prepped = prepareNarrate({
     card,
@@ -1059,6 +1067,7 @@ export const previewNarrate = (opts: PreviewNarrateInput): PreviewNarrateResult 
     history: story ? here.history() : narratorHistory(basePath),
     summarized: sum !== undefined,
     told: latest([...resident, ...deliveries]),
+    ...(activeStorybook.length && { storybook: activeStorybook }),
     stateText: compiledState.newsStateText(overriddenState),
     direction,
     ...(activeMotifs && { motifs: activeMotifs }),

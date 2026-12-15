@@ -17,6 +17,7 @@ import {
   StoryId,
 } from "@effect-tavern/runtime/src/ids.ts"
 import { makeThemesLive } from "./serve-themes.ts"
+import { storybookParseRoute } from "./serve-storybook.ts"
 import { CARD_BYTES } from "@effect-tavern/runtime/src/library.ts"
 import { TURN_END_FRAME } from "@effect-tavern/runtime/src/sse.ts"
 import { CheckpointKind } from "@effect-tavern/runtime/src/storage.ts"
@@ -81,7 +82,8 @@ const defaultsEmptyJsonObject = (method: string, pathname: string): boolean =>
     /^\/packs\/[^/]+\/fork$/.test(pathname) ||
     /^\/providers\/[^/]+\/test$/.test(pathname))
 
-const isRawTextRoute = (method: string, pathname: string): boolean => method === "POST" && pathname === "/cards"
+const isRawTextRoute = (method: string, pathname: string): boolean =>
+  method === "POST" && (pathname === "/cards" || pathname === "/storybook/parse")
 
 const StrictForkBody = Schema.decodeUnknownSync(ForkPayload, { onExcessProperty: "error" })
 
@@ -666,6 +668,7 @@ export const handle = (
         })
       }),
     ),
+    storybookParseRoute(replyResponse),
     HttpRouter.route("GET", "/cards/:id/export.yaml", () =>
       Effect.gen(function* () {
         const { params } = yield* HttpRouter.RouteContext

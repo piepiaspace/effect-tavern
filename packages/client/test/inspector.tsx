@@ -244,6 +244,8 @@ globalThis.fetch = tracked(async (input: RequestInfo | URL, init?: RequestInit) 
     return Response.json({
       id: 1,
       notes: [...kept].map(([key, { summary }]) => ({ key, summary, turnRefs: [1] })),
+      recalledNotes: [{ key: "阿列/钥匙", summary: "铜钥匙已归还", bodyHash: "0".repeat(64), turnRefs: [0] }],
+      activeKnots: [{ id: "opening", title: "钟楼初见", kind: "start" }],
       freshTurns,
       direction: "看守人不肯走开。",
       deliveries: [],

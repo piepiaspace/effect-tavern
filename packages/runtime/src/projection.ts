@@ -8,7 +8,7 @@ import type { Change, Id } from "./log.ts"
 import type { NodeMedia } from "./media.ts"
 import type { Event, Phase } from "./session.ts"
 import type { CompiledState } from "./state.ts"
-import type { KnotId, KnotKind } from "./storybook.ts"
+import type { ActiveKnotView } from "./storybook.ts"
 import type { Theater } from "./theater.ts"
 
 export type { NodeMedia } from "./media.ts"
@@ -55,7 +55,7 @@ export interface TurnDetail {
   afterState: Schema.Json
   events: readonly string[]
   direction?: string
-  activeKnots?: readonly { readonly id: KnotId; readonly title: string; readonly kind: KnotKind }[]
+  activeKnots?: readonly ActiveKnotView[]
   freshTurns: number // turns on this branch since its notes were last kept
   notes: readonly NoteMeta[] // in force here, the last written first; a body is read on its own (`NoteText`)
   theaters: Readonly<Record<string, unknown>>
@@ -139,7 +139,7 @@ export const turnDetail = (
   compiled: CompiledState,
   notes: ReadonlyMap<string, NoteMeta> = new Map(),
   freshTurns = 0,
-  activeKnots?: readonly { readonly id: KnotId; readonly title: string; readonly kind: KnotKind }[],
+  activeKnots?: readonly ActiveKnotView[],
 ): TurnDetail => {
   const beforeState = compiled.visibleState(before)
   const afterState = compiled.visibleState(n.state)

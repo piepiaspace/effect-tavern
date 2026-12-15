@@ -173,6 +173,11 @@ export const cardHoles = (m: Manuscript, card?: Card): string[] => {
       ...p.sections.flatMap((s) => [s.title, s.body]),
     ]),
     ...(card?.guard ?? []),
+    ...((m.storybook ?? card?.storybook)?.knots ?? []).flatMap((k) => [
+      k.title,
+      k.brief,
+      ...(k.diverts ?? []).flatMap((d) => (d.cue !== undefined ? [d.cue] : [])),
+    ]),
     ...(card?.passages ?? []).flatMap((g) => [g.text ?? "", g.note ?? ""]),
     ...(card?.theaters ?? []).flatMap((p) => [p.text, p.judge ?? ""]),
     ...promptsIn(card?.state),
