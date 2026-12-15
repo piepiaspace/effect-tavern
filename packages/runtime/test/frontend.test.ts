@@ -2,6 +2,7 @@ import { Option, Schema } from "effect"
 import { describe, expect, it } from "vite-plus/test"
 import type { Card } from "../src/card.ts"
 import {
+  buildFrontendCsp,
   buildFrontendDocument,
   claimedNodeTheaters,
   decodeGuestMessage,
@@ -10,17 +11,21 @@ import {
   eligibleLatestViews,
   eligibleNodeViews,
   eligibleSurfaceViews,
+  FRAGMENT_BASE_CSS,
   FRONTEND_CSP,
+  isViewInteractive,
+  previewFrontendViews,
   projectFrontendMedia,
   projectFrontendSnapshot,
   renderFrontendDts,
   residencyOverlaps,
-  TAVERN_KIT_CSS,
   transpileViewScript,
   viewMount,
   ViewSpec,
 } from "../src/frontend/index.ts"
-import { CardId, ProductId } from "../src/ids.ts"
+import { CardId, NodeId, ProductId } from "../src/ids.ts"
+import { lint } from "../src/lint.ts"
+import { compileState } from "../src/state.ts"
 
 const decodeView = Schema.decodeUnknownSync(ViewSpec)
 
@@ -135,8 +140,8 @@ describe("frontend/document & kit", () => {
 
     const view = decodeView({
       id: "hud",
-      html: `<div class="tv-card" id="root"></div>`,
-      css: `.tv-card { padding: 8px; }`,
+      html: `<div class="panel" id="root"></div>`,
+      css: `.panel { padding: 8px; }`,
       script: `const label: string = tavern.current.turn.prose; document.getElementById("root")!.textContent = label;`,
     })
     const snap = projectFrontendSnapshot({
@@ -150,17 +155,19 @@ describe("frontend/document & kit", () => {
 
     const doc = buildFrontendDocument({ view, snapshot: snap })
     expect(doc).toContain(FRONTEND_CSP)
-    expect(doc).toContain(TAVERN_KIT_CSS.slice(0, 40))
+    expect(doc).toContain(FRAGMENT_BASE_CSS.slice(0, 30))
+    expect(doc).not.toContain(".tv-card")
+    expect(doc).not.toContain("console[level]")
     expect(doc).toContain(`window, "tavern"`)
     expect(doc).not.toContain("</script><script>alert(1)</script>")
     expect(doc).toContain("<\\/script>")
   })
 
-  it("weaves prelude and CSP cleanly into a full single-file <!doctype html> document", () => {
+  it("weaves prelude and CSP cleanly into a full single-file <!doctype html> document without reset or theme hijack", () => {
     const view = decodeView({
       id: "app",
       surface: "stage",
-      html: `<!doctype html><html><head><title>Game</title></head><body><div id="app"></div></body></html>`,
+      html: `<!doctype html><html data-theme="author-own"><head><title>Game</title></head><body><div id="app"></div></body></html>`,
       script: `const s: string = "ok";`,
     })
     const snap = projectFrontendSnapshot({
@@ -171,11 +178,130 @@ describe("frontend/document & kit", () => {
       state: {},
       turn: { id: 0, number: 0, prose: "" },
     })
-    const doc = buildFrontendDocument({ view, snapshot: snap })
+    const doc = buildFrontendDocument({ view, snapshot: snap, mediaOrigin: "https://tavern.local:8443/path" })
     expect(doc).toContain("<title>Game</title>")
-    expect(doc).toContain(FRONTEND_CSP)
+    expect(doc).toContain(buildFrontendCsp("https://tavern.local:8443"))
+    expect(doc).not.toContain("img-src data: blob: http: https:")
+    expect(doc).not.toContain("__tavern_base__")
+    expect(doc).toContain("manageRootTheme = false")
     expect(doc).toContain('id="__tavern_prelude__"')
     expect(doc).toContain('id="__tavern_author_js__"')
+
+    // Declared HTTPS catalog media origins are allowlisted in CSP alongside host origin.
+    const snapWithCatalog = projectFrontendSnapshot({
+      view,
+      latest: true,
+      interactive: true,
+      status: { phase: "idle", busy: false, streaming: false },
+      state: {},
+      turn: { id: 0, number: 0, prose: "" },
+      media: {
+        portraits: {},
+        catalogs: {
+          scenes: {
+            dusk: { id: "dusk", label: "Dusk", src: "https://media.example.org/snowline/dusk.webp" },
+          },
+        },
+      },
+    })
+    const docWithCatalog = buildFrontendDocument({
+      view,
+      snapshot: snapWithCatalog,
+      mediaOrigin: "https://tavern.local:8443",
+    })
+    expect(docWithCatalog).toContain(buildFrontendCsp(["https://tavern.local:8443", "https://media.example.org"]))
+    expect(docWithCatalog).not.toContain("https:;")
+  })
+
+  it("viewNode supplies full branch history so CLI previewFrontendViews reports accurate turn.number and history", async () => {
+    const { viewNode } = await import("../support/view-node.ts")
+    const card: Card = {
+      id: CardId.make("stage-cli-history"),
+      fiction: [{ id: "base", text: "Room." }],
+      greetings: [{ text: "Opening." }],
+      lore: [],
+      guard: [],
+      views: [decodeView({ id: "stage_main", surface: "stage", html: "<div>stage</div>" })],
+    }
+    const input = await viewNode(card, {
+      scenario: {
+        greeting: 0,
+        steps: [{ text: "Second turn." }],
+      },
+    })
+    const reports = previewFrontendViews(input)
+    expect(reports[0]?.mounted).toBe(true)
+    expect(reports[0]?.snapshot?.turn.number).toBe(2)
+    expect(reports[0]?.snapshot?.history?.length).toBe(2)
+    expect(reports[0]?.snapshot?.history?.map((h) => h.number)).toEqual([1, 2])
+  })
+
+  it("unifies stage takeover and turn interactivity in previewFrontendViews and stops guessing hidden reads for scripted views", () => {
+    const views = [
+      decodeView({ id: "stage_main", surface: "stage", html: "<div>stage</div>" }),
+      decodeView({ id: "side_dock", surface: "dock", html: "<div>dock</div>" }),
+      decodeView({ id: "inline_turn", consumes: ["memo"], html: "<div>memo</div>" }),
+    ]
+    const compiled = compileState({
+      schema: {
+        type: "object",
+        properties: { secret: { type: "integer", "x-hidden": true } },
+        required: ["secret"],
+      },
+      initial: { secret: 7 },
+    })
+    const reports = previewFrontendViews({
+      views,
+      node: {
+        id: NodeId.make(1),
+        parent: NodeId.make(0),
+        input: { text: "go" },
+        prose: "hello",
+        theater: { memo: "note" },
+        end: "end",
+        state: { secret: 7 },
+        invocations: [],
+        deliverySummary: [],
+        changeSummary: { patches: 0, deliveries: 0, theaters: 0 },
+      },
+      theaters: [],
+      compiledState: compiled,
+      names: {},
+      head: true,
+    })
+    const byId = Object.fromEntries(reports.map((r) => [r.id, r]))
+    expect(byId.stage_main.mounted).toBe(true)
+    expect(byId.stage_main.snapshot?.view.interactive).toBe(true)
+    expect(byId.side_dock.eligible).toBe(true)
+    expect(byId.side_dock.mounted).toBe(false)
+    expect(byId.side_dock.reason).toBe("stage-takeover")
+    expect(byId.inline_turn.mounted).toBe(false)
+    expect(byId.inline_turn.reason).toBe("stage-takeover")
+    expect(isViewInteractive(views[2], { head: true })).toBe(false)
+
+    // Inline full-HTML script reading hidden fields dynamically must not trigger dead-field.
+    const card: Card = {
+      id: CardId.make("scripted-hidden"),
+      fiction: [],
+      greetings: [{ text: "hi" }],
+      lore: [],
+      guard: [],
+      state: {
+        schema: {
+          type: "object",
+          properties: { secret: { type: "integer", "x-hidden": true } },
+          required: ["secret"],
+        },
+        initial: { secret: 7 },
+      },
+      views: [
+        decodeView({
+          id: "app",
+          html: `<!doctype html><html><body><script>window.tavern.current.state["sec" + "ret"]</script></body></html>`,
+        }),
+      ],
+    }
+    expect(lint(card).filter((d) => d.rule === "dead-field")).toEqual([])
   })
 })
 

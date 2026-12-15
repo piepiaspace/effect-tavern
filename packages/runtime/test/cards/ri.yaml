@@ -452,6 +452,8 @@ views:
         --ri-btn-bg: light-dark(rgba(255, 252, 245, 0.88), rgba(58, 51, 41, 0.86));
         --ri-btn-hover: light-dark(#fffdf7, #463d30);
       }
+      *, *::before, *::after { box-sizing: border-box; }
+      [hidden] { display: none !important; }
       body {
         font-family: "Songti SC", "Noto Serif SC", "Source Han Serif SC", Georgia, serif;
         color: var(--ri-ink);
@@ -825,13 +827,40 @@ views:
     label: 往日心声
     residency: past
     consumes: [inner]
+    css: |
+      details {
+        border-radius: var(--radius, 8px);
+        background: var(--surface-1);
+        box-shadow: inset 0 0 0 1px var(--line);
+        padding: 8px 12px;
+      }
+      summary {
+        list-style: none;
+        cursor: pointer;
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 8px;
+        font-size: var(--text-sm, 12.5px);
+        color: var(--ink-2);
+      }
+      summary::-webkit-details-marker { display: none; }
+      .mood {
+        padding: 2px 8px;
+        border-radius: 999px;
+        font-size: var(--text-xs, 11px);
+        background: var(--alpha-1);
+        color: var(--ink-2);
+      }
+      .mood[hidden] { display: none; }
+      .whisper { font-family: var(--font-prose, Georgia, serif); line-height: 1.65; margin: 8px 0 0; }
     html: |
-      <details class="tv-fold">
+      <details>
         <summary>
           <span id="title">心声</span>
-          <span class="tv-badge" id="mood" hidden></span>
+          <span class="mood" id="mood" hidden></span>
         </summary>
-        <p class="tv-prose" id="whisper"></p>
+        <p class="whisper" id="whisper"></p>
       </details>
     script: |
       const snap = tavern.current

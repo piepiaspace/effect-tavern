@@ -82,15 +82,58 @@ views:
     label: 状态栏
     residency: latest
     consumes: [options]
+    css: |
+      .card {
+        display: flex;
+        flex-direction: column;
+        gap: 8px;
+        background: var(--surface-2);
+        color: var(--ink);
+        border-radius: var(--radius-card, 12px);
+        box-shadow: inset 0 0 0 1px var(--line);
+        padding: 12px 16px;
+      }
+      .kv { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; }
+      .muted { color: var(--ink-3); font-size: var(--text-sm, 12.5px); }
+      .meter {
+        position: relative;
+        height: 6px;
+        border-radius: 999px;
+        background: var(--alpha-2);
+        overflow: hidden;
+      }
+      .meter::after {
+        content: "";
+        display: block;
+        height: 100%;
+        width: calc(clamp(0, var(--ratio, 0), 1) * 100%);
+        border-radius: inherit;
+        background: var(--ink);
+      }
+      .meter[data-tone="ok"]::after { background: var(--ok); }
+      .meter[data-tone="danger"]::after { background: var(--danger); }
+      .row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+      .chip {
+        appearance: none;
+        border: 0;
+        background: var(--fill);
+        color: var(--ink);
+        font: inherit;
+        font-size: var(--text-sm, 12.5px);
+        padding: 5px 10px;
+        border-radius: 999px;
+        cursor: pointer;
+      }
+      .chip:hover { background: var(--fill-hover); }
     html: |
-      <section class="tv-card tv-stack">
-        <div class="tv-kv">
+      <section class="card">
+        <div class="kv">
           <strong id="char"></strong>
-          <span class="tv-muted" id="meta"></span>
+          <span class="muted" id="meta"></span>
         </div>
-        <div class="tv-meter" id="trust" role="meter" aria-label="信任"></div>
-        <div class="tv-muted">随身物件：<span id="pack">0</span> 件</div>
-        <div class="tv-row" id="chips"></div>
+        <div class="meter" id="trust" role="meter" aria-label="信任"></div>
+        <div class="muted">随身物件：<span id="pack">0</span> 件</div>
+        <div class="row" id="chips"></div>
       </section>
     script: |
       const QUICK = [
@@ -113,7 +156,7 @@ views:
         for (const item of items) {
           const btn = document.createElement("button")
           btn.type = "button"
-          btn.className = "tv-chip"
+          btn.className = "chip"
           btn.textContent = item.label
           btn.addEventListener("click", () => tavern.fill(item.prompt))
           chips.appendChild(btn)

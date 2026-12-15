@@ -1,10 +1,47 @@
 import { transform } from "sucrase"
-import { DEFAULT_TAVERN_TOKENS_CSS, TAVERN_KIT_CSS } from "./kit.ts"
+import { DEFAULT_TAVERN_TOKENS_CSS, FRAGMENT_BASE_CSS } from "./kit.ts"
 import type { FrontendSnapshot } from "./protocol.ts"
 import { effectiveSurface, type ViewSpec } from "./schema.ts"
 
-export const FRONTEND_CSP =
-  "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data: blob: http: https:; media-src data: blob: http: https:; font-src data: http: https:; connect-src 'none';"
+const normalizeOrigin = (origin?: string): string | undefined => {
+  if (!origin) return undefined
+  try {
+    const parsed = new URL(origin)
+    if (parsed.protocol === "http:" || parsed.protocol === "https:") return parsed.origin
+  } catch {
+    // ignore invalid origins
+  }
+  return undefined
+}
+
+/**
+ * Builds the sandbox CSP. Blocks all script/fetch network connections and restricts media/fonts to
+ * `data:`/`blob:` plus the allowlisted origins (host origin and origins declared in card `catalogs`),
+ * keeping arbitrary undeclared remote hosts blocked.
+ */
+export const buildFrontendCsp = (mediaOrigins?: string | readonly string[]): string => {
+  const list = typeof mediaOrigins === "string" ? [mediaOrigins] : (mediaOrigins ?? [])
+  const origins = [...new Set(list.map(normalizeOrigin).filter((o): o is string => o !== undefined))].sort()
+  const extra = origins.length ? ` ${origins.join(" ")}` : ""
+  return `default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data: blob:${extra}; media-src data: blob:${extra}; font-src data:${extra}; connect-src 'none';`
+}
+
+export const FRONTEND_CSP = buildFrontendCsp()
+
+const collectMediaOrigins = (snapshot: FrontendSnapshot, mediaOrigin?: string): readonly string[] => {
+  const origins: string[] = []
+  if (mediaOrigin) origins.push(mediaOrigin)
+  if (snapshot.media.bgm?.src) origins.push(snapshot.media.bgm.src)
+  for (const p of Object.values(snapshot.media.portraits)) {
+    if (p.src) origins.push(p.src)
+  }
+  for (const cat of Object.values(snapshot.media.catalogs)) {
+    for (const item of Object.values(cat)) {
+      if (item.src) origins.push(item.src)
+    }
+  }
+  return origins
+}
 
 const escapeScriptText = (text: string): string => text.replace(/<\/script/gi, "<\\/script")
 const escapeStyleText = (text: string): string => text.replace(/<\/style/gi, "<\\/style")
@@ -13,7 +50,11 @@ const escapeStyleText = (text: string): string => text.replace(/<\/style/gi, "<\
 export const transpileViewScript = (source: string): string =>
   transform(source, { transforms: ["typescript"], disableESTransforms: true }).code
 
-const buildPreludeScript = (initialSnapshot: FrontendSnapshot, singleConsumed?: string): string => {
+const buildPreludeScript = (
+  initialSnapshot: FrontendSnapshot,
+  singleConsumed: string | undefined,
+  manageRootTheme: boolean,
+): string => {
   const serialized = escapeScriptText(JSON.stringify(initialSnapshot))
   const consumedLiteral = singleConsumed !== undefined ? JSON.stringify(singleConsumed) : "null"
   return `(function(){
@@ -21,6 +62,7 @@ const buildPreludeScript = (initialSnapshot: FrontendSnapshot, singleConsumed?: 
   var viewId = snap.view.id;
   var surface = snap.view.surface;
   var singleConsumed = ${consumedLiteral};
+  var manageRootTheme = ${manageRootTheme ? "true" : "false"};
   var port = null;
   var outbox = [];
   var subs = new Set();
@@ -55,7 +97,7 @@ const buildPreludeScript = (initialSnapshot: FrontendSnapshot, singleConsumed?: 
   function updateTokens(tokensCss, scheme) {
     var el = document.getElementById("__tavern_tokens__");
     if (el && typeof tokensCss === "string") el.textContent = "@layer tavern.tokens {\\n" + tokensCss + "\\n}";
-    if (scheme === "light" || scheme === "dark") {
+    if (manageRootTheme && (scheme === "light" || scheme === "dark")) {
       document.documentElement.dataset.theme = scheme;
       document.documentElement.style.colorScheme = scheme;
     }
@@ -123,9 +165,12 @@ const buildPreludeScript = (initialSnapshot: FrontendSnapshot, singleConsumed?: 
   }
   function measureHeight() {
     var body = document.body;
-    var root = document.documentElement;
-    if (!body || !root) return 0;
-    return Math.ceil(Math.max(body.scrollHeight, body.offsetHeight, root.scrollHeight));
+    if (!body) return 0;
+    var cs = window.getComputedStyle ? window.getComputedStyle(body) : null;
+    var mt = cs ? parseFloat(cs.marginTop) || 0 : 0;
+    var mb = cs ? parseFloat(cs.marginBottom) || 0 : 0;
+    var rect = body.getBoundingClientRect ? body.getBoundingClientRect().height : 0;
+    return Math.max(0, Math.ceil(Math.max(rect, body.offsetHeight) + mt + mb));
   }
   function sendReady() {
     if (readySent) return;
@@ -148,33 +193,36 @@ const buildPreludeScript = (initialSnapshot: FrontendSnapshot, singleConsumed?: 
   window.addEventListener("unhandledrejection", function(ev) {
     reportError(ev.reason || "Unhandled rejection");
   });
-  ["log", "warn", "error"].forEach(function(level) {
-    var orig = console[level];
-    console[level] = function() {
-      var parts = [];
-      for (var i = 0; i < arguments.length; i++) {
-        var a = arguments[i];
-        try { parts.push(typeof a === "string" ? a : JSON.stringify(a)); } catch (_) { parts.push(String(a)); }
-      }
-      post({ kind: "diagnostic", diagnostic: { kind: "console", viewId: viewId, level: level, text: parts.join(" ") } });
-      if (typeof orig === "function") orig.apply(console, arguments);
-    };
-  });
   if (surface === "inline") {
     var lastH = -1;
+    var sizeQueued = false;
+    var observing = false;
     var syncSize = function() {
+      sizeQueued = false;
       var h = measureHeight();
       if (h !== lastH) { lastH = h; post({ kind: "resize", height: h }); }
     };
-    window.addEventListener("DOMContentLoaded", function() {
-      sendReady();
+    var scheduleSize = function() {
+      if (sizeQueued) return;
+      sizeQueued = true;
+      setTimeout(syncSize, 0);
+    };
+    var startObserving = function() {
+      if (observing || !document.body) return;
+      observing = true;
       if (typeof ResizeObserver === "function") {
-        var ro = new ResizeObserver(syncSize);
-        if (document.body) ro.observe(document.body);
-        ro.observe(document.documentElement);
+        var ro = new ResizeObserver(scheduleSize);
+        ro.observe(document.body);
       }
-    });
-    window.addEventListener("load", function() { sendReady(); syncSize(); });
+      if (typeof MutationObserver === "function") {
+        var mo = new MutationObserver(scheduleSize);
+        mo.observe(document.body, { childList: true, subtree: true, attributes: true, characterData: true });
+      }
+    };
+    var onDomReady = function() { sendReady(); startObserving(); syncSize(); };
+    if (document.readyState !== "loading") onDomReady();
+    else document.addEventListener("DOMContentLoaded", onDomReady);
+    window.addEventListener("load", onDomReady);
   } else {
     window.addEventListener("DOMContentLoaded", sendReady);
     window.addEventListener("load", sendReady);
@@ -253,23 +301,26 @@ export interface BuildDocumentOptions {
   readonly view: Pick<ViewSpec, "id" | "surface" | "consumes" | "html" | "css" | "script">
   readonly snapshot: FrontendSnapshot
   readonly tokensCss?: string
+  readonly mediaOrigin?: string
 }
 
 /**
  * Assembles the self-contained sandbox `srcdoc` HTML string.
  * Supports both full single-file HTML documents (`<!doctype html>`) and HTML fragments with optional `css` / `script`.
  */
-export const buildFrontendDocument = ({ view, snapshot, tokensCss }: BuildDocumentOptions): string => {
+export const buildFrontendDocument = ({ view, snapshot, tokensCss, mediaOrigin }: BuildDocumentOptions): string => {
   const surface = effectiveSurface(view)
   const scheme = snapshot.theme.scheme
+  const fullDoc = isFullDocument(view.html)
   const singleConsumed = view.consumes?.length === 1 ? view.consumes[0] : undefined
   const rawTokens = tokensCss ?? DEFAULT_TAVERN_TOKENS_CSS
+  const csp = buildFrontendCsp(collectMediaOrigins(snapshot, mediaOrigin))
   const headInjection = [
     `<meta charset="utf-8">`,
-    `<meta http-equiv="Content-Security-Policy" content="${FRONTEND_CSP}">`,
-    `<style id="__tavern_kit__">${escapeStyleText(TAVERN_KIT_CSS)}</style>`,
+    `<meta http-equiv="Content-Security-Policy" content="${csp}">`,
+    ...(!fullDoc ? [`<style id="__tavern_base__">${escapeStyleText(FRAGMENT_BASE_CSS)}</style>`] : []),
     `<style id="__tavern_tokens__">@layer tavern.tokens {\n${escapeStyleText(rawTokens)}\n}</style>`,
-    `<script id="__tavern_prelude__">${buildPreludeScript(snapshot, singleConsumed)}</script>`,
+    `<script id="__tavern_prelude__">${buildPreludeScript(snapshot, singleConsumed, !fullDoc)}</script>`,
   ].join("\n")
 
   const authorCss = view.css ? `\n<style id="__tavern_author_css__">${escapeStyleText(view.css)}</style>` : ""
@@ -277,7 +328,7 @@ export const buildFrontendDocument = ({ view, snapshot, tokensCss }: BuildDocume
     ? `\n<script id="__tavern_author_js__">\n${escapeScriptText(transpileViewScript(view.script))}\n</script>`
     : ""
 
-  if (isFullDocument(view.html)) {
+  if (fullDoc) {
     let doc =
       insertAfterFirstTag(view.html, /<head[^>]*>/i, headInjection) ??
       insertAfterFirstTag(view.html, /<html[^>]*>/i, `<head>\n${headInjection}\n</head>`) ??

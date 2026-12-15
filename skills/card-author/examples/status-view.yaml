@@ -127,36 +127,120 @@ views:
     residency: latest
     consumes: [options]
     css: |
+      .hud {
+        display: flex;
+        flex-direction: column;
+        gap: 8px;
+        background: var(--surface-2);
+        color: var(--ink);
+        border-radius: var(--radius-card, 12px);
+        box-shadow: inset 0 0 0 1px var(--line);
+        padding: 12px 16px;
+      }
       .hud[data-weather="暴雪"] { background: light-dark(#e6edf5, #18202b); }
       .hud[data-weather="晴"] { background: light-dark(#fbf3df, #262014); }
+      .row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+      .stack { display: flex; flex-direction: column; gap: 8px; }
+      .badge {
+        display: inline-flex;
+        align-items: center;
+        padding: 2px 8px;
+        border-radius: 999px;
+        font-size: var(--text-xs, 11px);
+        background: var(--alpha-1);
+        color: var(--ink-2);
+      }
+      .muted { color: var(--ink-3); font-size: var(--text-sm, 12.5px); margin: 0; }
+      .mono { font-family: var(--font-mono, monospace); font-variant-numeric: tabular-nums; margin: 6px 0 0; }
+      .meter {
+        position: relative;
+        height: 6px;
+        border-radius: 999px;
+        background: var(--alpha-2);
+        overflow: hidden;
+      }
+      .meter::after {
+        content: "";
+        display: block;
+        height: 100%;
+        width: calc(clamp(0, var(--ratio, 0), 1) * 100%);
+        border-radius: inherit;
+        background: var(--ink);
+      }
+      .meter[data-tone="ok"]::after { background: var(--ok); }
+      .meter[data-tone="warn"]::after { background: var(--warn); }
+      .meter[data-tone="danger"]::after { background: var(--danger); }
+      .tabs {
+        display: inline-flex;
+        align-self: flex-start;
+        gap: 2px;
+        padding: 3px;
+        border-radius: var(--radius, 8px);
+        background: var(--alpha-1);
+      }
+      .tabs > button {
+        appearance: none;
+        border: 0;
+        background: transparent;
+        color: var(--ink-2);
+        font: inherit;
+        font-size: var(--text-sm, 12.5px);
+        padding: 4px 10px;
+        border-radius: 6px;
+        cursor: pointer;
+      }
+      .tabs > button[aria-selected="true"] {
+        background: var(--surface-2);
+        color: var(--ink);
+        box-shadow: inset 0 0 0 1px var(--line);
+      }
+      .fold {
+        border-radius: var(--radius, 8px);
+        background: var(--surface-1);
+        box-shadow: inset 0 0 0 1px var(--line);
+        padding: 8px 12px;
+      }
+      .fold > summary { cursor: pointer; font-size: var(--text-sm, 12.5px); color: var(--ink-2); }
+      .chip {
+        appearance: none;
+        border: 0;
+        background: var(--fill);
+        color: var(--ink);
+        font: inherit;
+        font-size: var(--text-sm, 12.5px);
+        padding: 5px 10px;
+        border-radius: 999px;
+        cursor: pointer;
+      }
+      .chip:hover { background: var(--fill-hover); }
       .scene { width: 100%; aspect-ratio: 16 / 9; object-fit: cover; border-radius: var(--radius); cursor: pointer; background: var(--alpha-1); }
-      .panel[hidden] { display: none; }
+      .scene[hidden], .panel[hidden] { display: none; }
       ul { margin: 0; padding-left: 1.2em; }
     html: |
-      <section class="tv-card tv-stack hud" id="hud">
-        <header class="tv-row">
+      <section class="hud" id="hud">
+        <header class="row">
           <strong id="char"></strong>
-          <span class="tv-badge" id="weather"></span>
-          <span class="tv-badge" id="band"></span>
-          <span class="tv-badge" id="lamp"></span>
+          <span class="badge" id="weather"></span>
+          <span class="badge" id="band"></span>
+          <span class="badge" id="lamp"></span>
         </header>
-        <div class="tv-meter" id="warmth" role="meter" aria-label="炉温"></div>
-        <div class="tv-tabs" role="tablist">
+        <div class="meter" id="warmth" role="meter" aria-label="炉温"></div>
+        <div class="tabs" role="tablist">
           <button type="button" id="tab-room" aria-selected="true">屋内</button>
           <button type="button" id="tab-store" aria-selected="false">存货（<span id="supply-total">0</span>）</button>
         </div>
-        <div class="panel tv-stack" id="panel-room">
+        <div class="panel stack" id="panel-room">
           <img class="scene" id="scene-img" alt="窗外" hidden />
-          <p class="tv-muted" id="door-line"></p>
+          <p class="muted" id="door-line"></p>
         </div>
         <div class="panel" id="panel-store" hidden>
           <ul id="supply-list"></ul>
         </div>
-        <details class="tv-fold">
+        <details class="fold">
           <summary><span id="warmth-label">炉温</span>读数</summary>
-          <p class="tv-mono" id="warmth-num"></p>
+          <p class="mono" id="warmth-num"></p>
         </details>
-        <div class="tv-row" id="moves"></div>
+        <div class="row" id="moves"></div>
       </section>
     script: |
       const CHORES = [
@@ -226,7 +310,7 @@ views:
         for (const item of items) {
           const btn = document.createElement("button")
           btn.type = "button"
-          btn.className = "tv-chip"
+          btn.className = "chip"
           btn.textContent = item.label
           btn.addEventListener("click", () => tavern.fill(item.prompt))
           moves.appendChild(btn)
@@ -240,12 +324,19 @@ views:
     label: 电台
     consumes: [voices]
     css: |
+      details {
+        border-radius: var(--radius, 8px);
+        background: var(--surface-1);
+        box-shadow: inset 0 0 0 1px var(--line);
+        padding: 8px 12px;
+      }
+      summary { cursor: pointer; font-size: var(--text-sm, 12.5px); color: var(--ink-2); }
       ul { list-style: none; margin: 8px 0 0; padding: 0; display: flex; flex-direction: column; gap: 8px; }
       li { display: flex; gap: 10px; align-items: flex-start; }
       .face { width: 40px; height: 40px; flex: none; border-radius: var(--radius-sm); object-fit: cover; cursor: pointer; background: var(--alpha-1); }
       p { margin: 2px 0 0; }
     html: |
-      <details class="tv-fold" id="radio">
+      <details id="radio">
         <summary id="summary">电台</summary>
         <ul id="list"></ul>
       </details>

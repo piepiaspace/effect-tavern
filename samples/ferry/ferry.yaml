@@ -251,10 +251,55 @@ views:
     label: 沧江渡口风物栏
     residency: latest
     css: |
+      .hud {
+        border-radius: var(--radius, 8px);
+        background: var(--surface-1);
+        box-shadow: inset 0 0 0 1px var(--line);
+        padding: 8px 12px;
+      }
+      .hud > summary {
+        list-style: none;
+        cursor: pointer;
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 8px;
+        font-size: var(--text-sm, 12.5px);
+        color: var(--ink-2);
+        user-select: none;
+      }
+      .hud > summary::-webkit-details-marker { display: none; }
+      .row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+      .badge {
+        display: inline-flex;
+        align-items: center;
+        padding: 2px 8px;
+        border-radius: 999px;
+        font-size: var(--text-xs, 11px);
+        background: var(--alpha-1);
+        color: var(--ink-2);
+      }
+      .muted { color: var(--ink-3); font-size: var(--text-sm, 12.5px); }
       .hud[data-weather="雨"] {
         background: color-mix(in oklab, var(--surface-2) 86%, var(--ink) 4%);
       }
-      .tide-meter { width: 76px; }
+      .tide-meter {
+        position: relative;
+        display: inline-block;
+        width: 76px;
+        height: 6px;
+        border-radius: 999px;
+        background: var(--alpha-2);
+        overflow: hidden;
+      }
+      .tide-meter::after {
+        content: "";
+        display: block;
+        height: 100%;
+        width: calc(clamp(0, var(--ratio, 0), 1) * 100%);
+        border-radius: inherit;
+        background: var(--ink);
+      }
       .cast {
         margin-top: 10px;
         padding-top: 10px;
@@ -264,6 +309,7 @@ views:
         gap: 12px;
       }
       .person { display: flex; align-items: center; gap: 8px; min-width: 0; }
+      .person[hidden] { display: none; }
       .avatar {
         width: 40px;
         height: 40px;
@@ -273,28 +319,28 @@ views:
         background: var(--alpha-1);
       }
     html: |
-      <details class="tv-fold hud" id="hud" open>
+      <details class="hud" id="hud" open>
         <summary>
-          <span class="tv-row">
+          <span class="row">
             <strong>白沙渡</strong>
-            <span class="tv-badge" id="moor"></span>
-            <span class="tv-badge" id="weather"></span>
+            <span class="badge" id="moor"></span>
+            <span class="badge" id="weather"></span>
           </span>
-          <span class="tv-meter tide-meter" id="tide" aria-hidden="true"></span>
+          <span class="tide-meter" id="tide" aria-hidden="true"></span>
         </summary>
         <div class="cast">
           <div class="person" id="ferryman-wrap">
             <img class="avatar" id="ferryman-img" alt="守渡船夫" />
             <div>
               <div id="char-name"></div>
-              <div class="tv-muted">守渡船夫</div>
+              <div class="muted">守渡船夫</div>
             </div>
           </div>
           <div class="person" id="passenger-wrap">
             <img class="avatar" id="passenger-img" alt="同船夜渡客" />
             <div>
               <div>沈寄舟</div>
-              <div class="tv-muted">同船夜渡客</div>
+              <div class="muted">同船夜渡客</div>
             </div>
           </div>
         </div>
@@ -355,8 +401,10 @@ views:
         padding: 10px 14px;
         border-inline-start: 2px solid var(--line-strong);
         color: var(--ink-2);
+        font-family: var(--font-prose, Georgia, serif);
+        line-height: 1.65;
       }
-    html: '<blockquote class="tv-prose"><p id="letter"></p></blockquote>'
+    html: '<blockquote><p id="letter"></p></blockquote>'
     script: |
       const el = document.getElementById("letter")!
       const render = (snap: typeof tavern.current) => {
