@@ -812,12 +812,18 @@ const VersionsPicker = (props: {
   )
 }
 
-const Section = (props: { node: Node; n: number; last: boolean; recent: boolean; covered?: boolean }) => {
+const Section = (props: {
+  node: Node
+  n: number
+  head: boolean
+  last: boolean
+  recent: boolean
+  covered?: boolean
+}) => {
   const busy = read(working)
   const all = read(log)
   const byParent = read(childrenByParent)
   const revised = read(revising)
-  // versions that differ in the player's line are told apart by it; otherwise by the prose
   const vs = createMemo(() => versions(all(), props.node, byParent().get(props.node.parent)), {
     equals: (a, b) =>
       a.index === b.index &&
@@ -828,8 +834,6 @@ const Section = (props: { node: Node; n: number; last: boolean; recent: boolean;
       ),
   })
   const siblings = () => vs().list
-  // the version's whole follow-up comes back: the server moves head to its newest leaf; the turn's top stays put when
-  // already in view, or lands at the column's top when a long version had scrolled it past the head
   const go = (i: number) => {
     const sec = document.getElementById(`node-${props.node.id}`)
     if (sec) {
@@ -841,11 +845,10 @@ const Section = (props: { node: Node; n: number; last: boolean; recent: boolean;
   }
   const consumedIds = createMemo(
     () =>
-      storyCard.current?.views?.length ? claimedNodeTheaters(storyCard.current, props.node, props.last) : emptyConsumed,
+      storyCard.current?.views?.length ? claimedNodeTheaters(storyCard.current, props.node, props.head) : emptyConsumed,
     { equals: sameIds },
   )
   const options = () => suggestions(storyCard.current?.layer.theaters, props.node, consumedIds())
-  // the editor's close: with text, the edit is sent; without (Escape, unchanged, empty), it is only closed
   const done = (text?: string) => {
     registry.set(editing, null)
     if (text !== undefined) turn.edit(props.node.id, text)
@@ -869,7 +872,7 @@ const Section = (props: { node: Node; n: number; last: boolean; recent: boolean;
       <Show when={hasOwnKeys(props.node.theater)}>
         <Theater values={props.node.theater} consumedIds={consumedIds()} node={props.node} />
       </Show>
-      <NodeViewSlots card={storyCard.current} node={props.node} head={props.last} />
+      <NodeViewSlots card={storyCard.current} node={props.node} head={props.head} />
       {/* the turn's row (#101): the Record pill (a ledger to open), 小剧场, the version count, "stopped"; then, at the right end, this turn's
           actions (readings.tsx `Rewrite`), which a pointer sees on the latest turn always and on a past one while it
           is over the section, a touch screen always (reader.css) */}
@@ -946,6 +949,7 @@ const Reader = (props: { covered?: boolean }) => {
                   node={n()}
                   n={i() + 1}
                   covered={!!props.covered}
+                  head={i() === shown().length - 1}
                   last={!open() && i() === shown().length - 1}
                   recent={i() >= shown().length - 4}
                 />

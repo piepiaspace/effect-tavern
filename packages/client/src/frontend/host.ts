@@ -7,14 +7,15 @@ import {
   type HostToGuestMessage,
 } from "@effect-tavern/runtime/src/frontend/protocol.ts"
 import type { FieldMeta, JsonPatchOp } from "@effect-tavern/runtime/src/state.ts"
-import { Deferred, Effect, Exit, FiberHandle, Option, Scope } from "effect"
+import { Deferred, Effect, Exit, FiberHandle, FiberSet, JsonPatch, Option, Scope, Semaphore, type Schema } from "effect"
 
 export interface FrontendHostHandlers {
   readonly viewId: string
+  readonly initialSnapshot?: FrontendSnapshot
   readonly onHeight?: (height: number) => void
   readonly onFill?: (payload: { readonly text?: string; readonly note?: string }) => void
   readonly onLightbox?: (catalog: string, item: string) => void
-  readonly onRpc?: (call: FrontendRpcCall) => Promise<FrontendSnapshot | undefined>
+  readonly onRpc?: (call: FrontendRpcCall, signal: AbortSignal) => Promise<FrontendSnapshot | undefined>
   readonly onDiagnostic?: (diagnostic: FrontendDiagnostic) => void
 }
 
@@ -49,19 +50,22 @@ const nextFrame = Effect.callback<void>((resume) => {
   return Effect.sync(() => cancelAnimationFrame(id))
 })
 
+const sameJson = (a: unknown, b: unknown): boolean => a === b || JSON.stringify(a) === JSON.stringify(b)
+
 /**
  * Scoped Effect v4 host controller for a single sandboxed `<iframe>`.
- * Owns the `MessageChannel`, `load` handshake, `Deferred` port readiness,
- * `rAF`-coalesced outbound pump (`FiberHandle`), and scoped inbound RPC fibers.
+ * Owns `MessageChannel`, `load` handshake, `Deferred` port readiness, `rAF`-coalesced outbound pump,
+ * snapshot transition differ (`state:patch` / `theater:update`), and a serialized RPC queue with flush-before-ack.
  */
 export const mountFrontendHost = (iframe: HTMLIFrameElement, handlers: FrontendHostHandlers): FrontendHostSession => {
   const scope = Effect.runSync(Scope.make())
   const readyPort = Effect.runSync(Deferred.make<MessagePort>())
   const pumpHandle = Effect.runSync(FiberHandle.make<void, never>().pipe(Scope.provide(scope)))
-  const rpcHandle = Effect.runSync(FiberHandle.make<void, never>().pipe(Scope.provide(scope)))
+  const rpcFibers = Effect.runSync(FiberSet.make<void, never>().pipe(Scope.provide(scope)))
+  const rpcGate = Semaphore.makeUnsafe(1)
 
-  // Coalescing mailbox drained once per animation frame.
   let closed = false
+  let lastSnapshot: FrontendSnapshot | null = handlers.initialSnapshot ?? null
   let pendingSnapshot: Extract<HostToGuestMessage, { kind: "snapshot" }> | null = null
   let pendingProse: Extract<HostToGuestMessage, { kind: "prose:delta" }> | null = null
   let pendingStatus: Extract<HostToGuestMessage, { kind: "status:change" }> | null = null
@@ -72,13 +76,14 @@ export const mountFrontendHost = (iframe: HTMLIFrameElement, handlers: FrontendH
   let pumpScheduled = false
 
   const drainToPort = (port: MessagePort) => {
-    if (pendingSnapshot) {
+    if (pendingSnapshot?.reason === "checkout") {
       const msg = pendingSnapshot
       pendingSnapshot = null
       pendingProse = null
       pendingStatus = null
       pendingStatePatch = null
       pendingTheaters.clear()
+      lastSnapshot = msg.snapshot
       port.postMessage(msg)
     }
     if (pendingTheme) {
@@ -101,6 +106,12 @@ export const mountFrontendHost = (iframe: HTMLIFrameElement, handlers: FrontendH
         port.postMessage({ kind: "theater:update", theaterId, value } satisfies HostToGuestMessage)
       }
       pendingTheaters.clear()
+    }
+    if (pendingSnapshot) {
+      const msg = pendingSnapshot
+      pendingSnapshot = null
+      lastSnapshot = msg.snapshot
+      port.postMessage(msg)
     }
     if (pendingProse) {
       const msg = pendingProse
@@ -126,6 +137,40 @@ export const mountFrontendHost = (iframe: HTMLIFrameElement, handlers: FrontendH
       })
     })
     Effect.runFork(FiberHandle.run(pumpHandle, flushEffect))
+  }
+
+  /** Diffs consecutive `update` snapshots so `tavern.on("state:patch" | "theater:update")` always fire cleanly. */
+  const enqueueSnapshotTransition = (
+    reason: "init" | "update" | "checkout",
+    snapshot: FrontendSnapshot,
+    tokensCss?: string,
+  ) => {
+    const prev = lastSnapshot
+    if (reason === "update" && prev) {
+      const patches = JsonPatch.get(prev.state as Schema.Json, snapshot.state as Schema.Json)
+      if (patches.length > 0 || !sameJson(prev.turn.events, snapshot.turn.events)) {
+        pendingStatePatch = {
+          kind: "state:patch",
+          patches: patches,
+          before: prev.state,
+          after: snapshot.state,
+          derived: snapshot.derived,
+          meta: snapshot.meta,
+          events: snapshot.turn.events,
+        }
+      }
+      const prevTheaters = prev.theaters
+      const nextTheaters = snapshot.theaters
+      const keys = new Set([...Object.keys(prevTheaters), ...Object.keys(nextTheaters)])
+      for (const k of keys) {
+        if (!sameJson(prevTheaters[k], nextTheaters[k])) {
+          pendingTheaters.set(k, nextTheaters[k])
+        }
+      }
+    }
+    pendingSnapshot = { kind: "snapshot", reason, snapshot, ...(tokensCss !== undefined ? { tokensCss } : {}) }
+    lastSnapshot = snapshot
+    schedulePump()
   }
 
   const handleInbound = (port: MessagePort, raw: unknown) => {
@@ -156,48 +201,84 @@ export const mountFrontendHost = (iframe: HTMLIFrameElement, handlers: FrontendH
         handlers.onDiagnostic?.(msg.diagnostic)
         break
       case "rpc": {
-        const rpcEffect = !handlers.onRpc
-          ? Effect.sync(() => {
-              if (closed) return
-              port.postMessage({
-                kind: "ack",
-                reqId: msg.reqId,
-                ok: false,
-                error: "rpc-unavailable",
-              } satisfies HostToGuestMessage)
-            })
-          : Effect.tryPromise({
-              try: () => handlers.onRpc!(msg.call),
-              catch: (err) => (err instanceof Error ? err.message : String(err)),
-            }).pipe(
-              Effect.match({
-                onSuccess: (snapshot) => {
-                  if (closed) return
-                  port.postMessage({
-                    kind: "ack",
-                    reqId: msg.reqId,
-                    ok: true,
-                    ...(snapshot ? { snapshot } : {}),
-                  } satisfies HostToGuestMessage)
-                },
-                onFailure: (error) => {
+        const rpcEffect = rpcGate
+          .withPermits(1)(
+            Effect.suspend(() => {
+              if (!handlers.onRpc) {
+                return Effect.sync(() => {
                   if (closed) return
                   port.postMessage({
                     kind: "ack",
                     reqId: msg.reqId,
                     ok: false,
-                    error,
+                    error: "rpc-unavailable",
                   } satisfies HostToGuestMessage)
-                },
+                })
+              }
+              return Effect.tryPromise({
+                try: (signal) => handlers.onRpc!(msg.call, signal),
+                catch: (err) => (err instanceof Error ? err.message : String(err)),
+              }).pipe(
+                Effect.match({
+                  onSuccess: (snapshot) => {
+                    if (closed) return
+                    try {
+                      if (snapshot) enqueueSnapshotTransition("update", snapshot)
+                      // Flush-before-Ack: guarantee causal read-your-writes before guest Promise resolves.
+                      drainToPort(port)
+                      const ackSnap = snapshot ?? lastSnapshot ?? undefined
+                      port.postMessage({
+                        kind: "ack",
+                        reqId: msg.reqId,
+                        ok: true,
+                        ...(ackSnap ? { snapshot: ackSnap } : {}),
+                      } satisfies HostToGuestMessage)
+                    } catch (err) {
+                      const message = err instanceof Error ? err.message : String(err)
+                      port.postMessage({
+                        kind: "ack",
+                        reqId: msg.reqId,
+                        ok: false,
+                        error: message,
+                      } satisfies HostToGuestMessage)
+                    }
+                  },
+                  onFailure: (error) => {
+                    if (closed) return
+                    port.postMessage({
+                      kind: "ack",
+                      reqId: msg.reqId,
+                      ok: false,
+                      error,
+                    } satisfies HostToGuestMessage)
+                  },
+                }),
+              )
+            }),
+          )
+          .pipe(
+            Effect.onInterrupt(() =>
+              Effect.sync(() => {
+                if (closed) return
+                try {
+                  port.postMessage({
+                    kind: "ack",
+                    reqId: msg.reqId,
+                    ok: false,
+                    error: "interrupted",
+                  } satisfies HostToGuestMessage)
+                } catch {
+                  // port already closed
+                }
               }),
-            )
-        Effect.runFork(FiberHandle.run(rpcHandle, rpcEffect))
+            ),
+          )
+        Effect.runFork(FiberSet.run(rpcFibers, rpcEffect))
         break
       }
     }
   }
 
-  // Acquire MessageChannel and iframe load handshake inside the session Scope.
   const setup = Effect.acquireRelease(
     Effect.sync(() => {
       const channel = new MessageChannel()
@@ -230,10 +311,7 @@ export const mountFrontendHost = (iframe: HTMLIFrameElement, handlers: FrontendH
   Effect.runSync(setup.pipe(Scope.provide(scope)))
 
   return {
-    pushSnapshot(reason, snapshot, tokensCss) {
-      pendingSnapshot = { kind: "snapshot", reason, snapshot, ...(tokensCss !== undefined ? { tokensCss } : {}) }
-      schedulePump()
-    },
+    pushSnapshot: enqueueSnapshotTransition,
     pushProseDelta(delta, prose, turnNumber) {
       if (pendingProse && pendingProse.turnNumber === turnNumber) {
         pendingProse = { kind: "prose:delta", delta: pendingProse.delta + delta, prose, turnNumber }

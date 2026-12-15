@@ -12,7 +12,7 @@ import { FrontendSandbox, setNativeViewOnly } from "../src/frontend/surfaces.tsx
 import { t } from "../src/i18n.ts"
 import { boot, showCard } from "../src/pages.ts"
 import { turn } from "../src/turn.ts"
-import { log, registry, updateComposition, working } from "../src/store.ts"
+import { composition, log, registry, updateComposition, working } from "../src/store.ts"
 import { importCard } from "../src/wire.ts"
 import { defects, quiet, tracked, until } from "./settle.ts"
 import { postResult } from "./media-transport.ts"
@@ -116,7 +116,24 @@ views:
     surface: stage
     html: '<div id="stage">stage</div>'
     script: |
-      void tavern.act("buy")
+      let patchCount = 0
+      tavern.on("state:patch", (ev) => {
+        if (ev.patches.length > 0) patchCount++
+      })
+      void (async () => {
+        try {
+          const [s1, s2] = await Promise.all([tavern.act("buy"), tavern.act("buy")])
+          const ok =
+            s1.state.gold === 15 &&
+            s2.state.gold === 10 &&
+            s2.state.clicks === 2 &&
+            tavern.current.state.gold === 10 &&
+            patchCount >= 1
+          tavern.fill(ok ? "ACT_SERIAL_OK" : "ACT_MISMATCH:" + JSON.stringify({ s1: s1.state, s2: s2.state, cur: tavern.current.state, patchCount }))
+        } catch (err) {
+          tavern.fill("ACT_ERR:" + String(err))
+        }
+      })()
 `
 
 const failures: string[] = []
@@ -309,14 +326,17 @@ const run = async () => {
       5000,
     ), "surface: stage takes over reader viewport")
     require(!document.querySelector(".scroll"), "native .scroll is hidden while stage view owns viewport")
-    require(await until(() => {
+    const serialOk = await until(() => {
       const head = registry.get(log).head
       const st =
         head !== null
           ? (registry.get(log).nodes.get(head)?.latestContext?.state as { gold?: number; clicks?: number } | undefined)
           : undefined
-      return st?.gold === 15 && st?.clicks === 1
-    }, 5000), "tavern.act mutates state + x-hidden field via Tier 2 QuickJS without LLM call")
+      return st?.gold === 10 && st?.clicks === 2 && registry.get(composition).text === "ACT_SERIAL_OK"
+    }, 5000)
+    const stageHead = registry.get(log).head
+    const stageSt = stageHead !== null ? registry.get(log).nodes.get(stageHead)?.latestContext?.state : undefined
+    require(serialOk, `rapid double tavern.act serializes cleanly (state=${JSON.stringify(stageSt)} comp=${JSON.stringify(registry.get(composition).text)})`)
 
     const stageEscape = [...document.querySelectorAll<HTMLButtonElement>("button")].find(
       (b) => b.getAttribute("aria-label") === t("side.nativeView"),

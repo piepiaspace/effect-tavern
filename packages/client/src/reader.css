@@ -1138,3 +1138,9 @@ button.chip:active:not(:disabled) {
   flex: 1;
   height: 100%;
 }
+
+@media (min-width: 60rem) {
+  .stage-card:has(.panel.has-side-dock) > .stage-keys {
+    inset-inline-end: calc(340px + var(--space-3));
+  }
+}

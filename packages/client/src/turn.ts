@@ -186,7 +186,7 @@ export const createTurn = ({
     }
     streams.push(attach({ lost: (heard) => (heard ? cut() : failed()), idle: () => void over() }))
   }
-  const go = (action: Action, snap: L.Log<Node> = registry.get(log)) => {
+  const go = (action: Action, snap: L.Log<Node> = registry.get(log), onDone?: (err?: string) => void) => {
     clearCheckout()
     quiet() // this stream is the story's now: a reconnect for an older one would attach to it a second time
     before = snap
@@ -194,7 +194,7 @@ export const createTurn = ({
     registry.set(demanded, action.kind === "runStage" && action.stage === "theater" ? action.node : null)
     registry.set(runNode, action.kind === "runStage" || action.kind === "skipStage" ? action.node : null)
     const mine = era
-    const streamEnds: wire.Ends =
+    const baseEnds: wire.Ends =
       action.kind === "runStage" && action.stage === "polish"
         ? {
             ...ends,
@@ -206,11 +206,49 @@ export const createTurn = ({
             },
           }
         : ends
+    const streamEnds: wire.Ends = onDone
+      ? {
+          lost: (heard) => {
+            baseEnds.lost?.(heard)
+            onDone("connection-lost")
+          },
+          done: () => {
+            baseEnds.done?.()
+            const err = registry.get(error)
+            onDone(err ? err.message : undefined)
+          },
+        }
+      : baseEnds
     streams.push(send(action, streamEnds))
   }
+  const awaitAction = (run: (done: (err?: string) => void) => void, signal?: AbortSignal): Promise<void> =>
+    new Promise<void>((resolve, reject) => {
+      if (signal?.aborted) {
+        reject(new Error("aborted"))
+        return
+      }
+      let settled = false
+      const finish = (err?: string) => {
+        if (settled) return
+        settled = true
+        signal?.removeEventListener("abort", onAbort)
+        if (err) reject(new Error(err))
+        else resolve()
+      }
+      const onAbort = () => finish("aborted")
+      signal?.addEventListener("abort", onAbort, { once: true })
+      run(finish)
+    })
   /** A draft under `parent`, then the action. `text`: an edit's draft is the player's prose, shown while
    *  record runs over it. A fresh line (an act, a revised line) is nowhere else: a failed turn puts it back in the box. */
-  const start = (parent: Id | null, input: Input, action: Action, text = "", submitted?: DraftModel) => {
+  const start = (
+    parent: Id | null,
+    input: Input,
+    action: Action,
+    text = "",
+    submitted?: DraftModel,
+    onDone?: (err?: string) => void,
+  ) => {
     registry.set(error, null)
     registry.set(draft, {
       parent,
@@ -222,7 +260,7 @@ export const createTurn = ({
         ("node" in action && action.node !== null ? registry.get(log).nodes.get(action.node)?.invocations : undefined),
       fresh: action.kind === "act" || registry.get(revising) !== null,
     })
-    go(action)
+    go(action, undefined, onDone)
   }
   const node = (id: Id) => L.get(registry.get(log), id)
   /** The revised input (the invoke kept, a cleared note gone) and the node it revises. */
@@ -334,33 +372,35 @@ export const createTurn = ({
     },
     setField: (id: Id, patches: Extract<Action, { kind: "setField" }>["patches"]): void =>
       go({ kind: "setField", node: id, patches }),
-    logicAct: (id: Id, type: string, payload?: unknown): Promise<void> =>
-      new Promise<void>((resolve, reject) => {
-        const cleanup = () => {
-          unsubLog()
-          unsubErr()
-        }
-        const unsubLog = registry.subscribe(log, () => {
-          cleanup()
-          resolve()
-        })
-        const unsubErr = registry.subscribe(error, (e) => {
-          if (!e) return
-          cleanup()
-          reject(new Error(e.message))
-        })
-        go({
-          kind: "logicAct",
-          node: id,
-          type,
-          ...(payload !== undefined ? { payload: payload as Extract<Action, { kind: "logicAct" }>["payload"] } : {}),
-        })
-      }),
+    logicAct: (id: Id, type: string, payload?: unknown, signal?: AbortSignal): Promise<void> =>
+      awaitAction(
+        (done) =>
+          go(
+            {
+              kind: "logicAct",
+              node: id,
+              type,
+              ...(payload !== undefined
+                ? { payload: payload as Extract<Action, { kind: "logicAct" }>["payload"] }
+                : {}),
+            },
+            undefined,
+            done,
+          ),
+        signal,
+      ),
+    sendAction: (input: Input, signal?: AbortSignal): Promise<void> =>
+      awaitAction((done) => start(registry.get(log).head, input, { kind: "act", input }, "", undefined, done), signal),
     /** One 小剧场 asked for over a node's scene: a record call, the answer kept on the node, no turn and no draft. */
     demand: (id: Id, product: ProductId): void => {
       registry.set(error, null)
       go({ kind: "runStage", node: id, stage: "theater", product })
     },
+    demandAsync: (id: Id, product: ProductId, signal?: AbortSignal): Promise<void> =>
+      awaitAction((done) => {
+        registry.set(error, null)
+        go({ kind: "runStage", node: id, stage: "theater", product }, undefined, done)
+      }, signal),
     stoppingPreparation,
     stop: async (): Promise<void> => {
       if (!registry.get(working)) {
