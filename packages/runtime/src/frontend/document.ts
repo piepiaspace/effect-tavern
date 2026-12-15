@@ -1,0 +1,289 @@
+import { transform } from "sucrase"
+import { DEFAULT_TAVERN_TOKENS_CSS, TAVERN_KIT_CSS } from "./kit.ts"
+import type { FrontendSnapshot } from "./protocol.ts"
+import { effectiveSurface, type ViewSpec } from "./schema.ts"
+
+export const FRONTEND_CSP =
+  "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data: blob: http: https:; media-src data: blob: http: https:; font-src data: http: https:; connect-src 'none';"
+
+const escapeScriptText = (text: string): string => text.replace(/<\/script/gi, "<\\/script")
+const escapeStyleText = (text: string): string => text.replace(/<\/style/gi, "<\\/style")
+
+/** Strips TypeScript types from a view's `script` via sucrase (<1ms, zero bundler). */
+export const transpileViewScript = (source: string): string =>
+  transform(source, { transforms: ["typescript"], disableESTransforms: true }).code
+
+const buildPreludeScript = (initialSnapshot: FrontendSnapshot): string => {
+  const serialized = escapeScriptText(JSON.stringify(initialSnapshot))
+  return `(function(){
+  var snap = ${serialized};
+  var viewId = snap.view.id;
+  var surface = snap.view.surface;
+  var port = null;
+  var outbox = [];
+  var subs = new Set();
+  var bus = Object.create(null);
+  var pending = Object.create(null);
+  var nextReq = 1;
+  var readySent = false;
+
+  function post(msg) {
+    if (port) { try { port.postMessage(msg); } catch (_) {} }
+    else { outbox.push(msg); }
+  }
+  function emit(kind, payload) {
+    var set = bus[kind];
+    if (set) set.forEach(function(fn){ try { fn(payload); } catch (e) { reportError(e); } });
+  }
+  function notifySubs() {
+    subs.forEach(function(fn){ try { fn(snap); } catch (e) { reportError(e); } });
+  }
+  function reportError(err, line, column) {
+    var message = err && err.message ? String(err.message) : String(err);
+    var stack = err && err.stack ? String(err.stack) : undefined;
+    var diag = { kind: "runtime-error", viewId: viewId, message: message };
+    if (typeof line === "number" && Number.isInteger(line)) diag.line = line;
+    if (typeof column === "number" && Number.isInteger(column)) diag.column = column;
+    if (stack) diag.stack = stack;
+    post({ kind: "diagnostic", diagnostic: diag });
+  }
+  function warnContract(code, message) {
+    post({ kind: "diagnostic", diagnostic: { kind: "contract-warn", viewId: viewId, code: code, message: message } });
+  }
+  function updateTokens(tokensCss, scheme) {
+    var el = document.getElementById("__tavern_tokens__");
+    if (el && typeof tokensCss === "string") el.textContent = "@layer tavern.tokens {\\n" + tokensCss + "\\n}";
+    if (scheme === "light" || scheme === "dark") {
+      document.documentElement.dataset.theme = scheme;
+      document.documentElement.style.colorScheme = scheme;
+    }
+  }
+  function applyHostMessage(msg) {
+    if (!msg || typeof msg !== "object") return;
+    if (msg.kind === "snapshot") {
+      snap = msg.snapshot;
+      if (msg.tokensCss !== undefined) updateTokens(msg.tokensCss, snap.theme && snap.theme.scheme);
+      else if (snap.theme) updateTokens(undefined, snap.theme.scheme);
+      emit("snapshot", { reason: msg.reason, snapshot: snap });
+      notifySubs();
+    } else if (msg.kind === "prose:delta") {
+      snap = Object.assign({}, snap, { turn: Object.assign({}, snap.turn, { prose: msg.prose, number: msg.turnNumber }) });
+      emit("prose:delta", msg);
+      notifySubs();
+    } else if (msg.kind === "status:change") {
+      snap = Object.assign({}, snap, { status: msg.status });
+      emit("status:change", msg.status);
+      notifySubs();
+    } else if (msg.kind === "state:patch") {
+      snap = Object.assign({}, snap, {
+        state: msg.after,
+        derived: msg.derived,
+        meta: msg.meta,
+        turn: Object.assign({}, snap.turn, { events: msg.events })
+      });
+      emit("state:patch", msg);
+      notifySubs();
+    } else if (msg.kind === "theater:update") {
+      var nextTheaters = Object.assign({}, snap.theaters);
+      nextTheaters[msg.theaterId] = msg.value;
+      snap = Object.assign({}, snap, { theaters: nextTheaters });
+      emit("theater:update", msg);
+      notifySubs();
+    } else if (msg.kind === "theme:change") {
+      snap = Object.assign({}, snap, { theme: { scheme: msg.scheme } });
+      updateTokens(msg.tokensCss, msg.scheme);
+      emit("theme:change", msg);
+      notifySubs();
+    } else if (msg.kind === "composer:change") {
+      snap = Object.assign({}, snap, { composer: { text: msg.text, note: msg.note } });
+      emit("composer:change", msg);
+      notifySubs();
+    } else if (msg.kind === "ack") {
+      var entry = pending[msg.reqId];
+      if (!entry) return;
+      delete pending[msg.reqId];
+      if (msg.snapshot) {
+        snap = msg.snapshot;
+        notifySubs();
+      }
+      if (msg.ok) entry.resolve(msg.snapshot || snap);
+      else entry.reject(new Error(msg.error || "rpc-failed"));
+    }
+  }
+  function rpc(call) {
+    var id = nextReq++;
+    return new Promise(function(resolve, reject) {
+      pending[id] = { resolve: resolve, reject: reject };
+      post({ kind: "rpc", reqId: id, call: call });
+    });
+  }
+  function measureHeight() {
+    var body = document.body;
+    var root = document.documentElement;
+    if (!body || !root) return 0;
+    return Math.ceil(Math.max(body.scrollHeight, body.offsetHeight, root.scrollHeight));
+  }
+  function sendReady() {
+    if (readySent) return;
+    readySent = true;
+    post({ kind: "ready", height: surface === "inline" ? measureHeight() : 0 });
+  }
+  window.addEventListener("message", function(ev) {
+    if (port) return;
+    if (ev.data && ev.data.type === "__tavern_port__" && ev.ports && ev.ports[0]) {
+      port = ev.ports[0];
+      port.onmessage = function(pe) { applyHostMessage(pe.data); };
+      port.start();
+      for (var i = 0; i < outbox.length; i++) port.postMessage(outbox[i]);
+      outbox.length = 0;
+    }
+  });
+  window.addEventListener("error", function(ev) {
+    reportError(ev.error || ev.message || "Script error", ev.lineno, ev.colno);
+  });
+  window.addEventListener("unhandledrejection", function(ev) {
+    reportError(ev.reason || "Unhandled rejection");
+  });
+  ["log", "warn", "error"].forEach(function(level) {
+    var orig = console[level];
+    console[level] = function() {
+      var parts = [];
+      for (var i = 0; i < arguments.length; i++) {
+        var a = arguments[i];
+        try { parts.push(typeof a === "string" ? a : JSON.stringify(a)); } catch (_) { parts.push(String(a)); }
+      }
+      post({ kind: "diagnostic", diagnostic: { kind: "console", viewId: viewId, level: level, text: parts.join(" ") } });
+      if (typeof orig === "function") orig.apply(console, arguments);
+    };
+  });
+  if (surface === "inline") {
+    var lastH = -1;
+    var syncSize = function() {
+      var h = measureHeight();
+      if (h !== lastH) { lastH = h; post({ kind: "resize", height: h }); }
+    };
+    window.addEventListener("DOMContentLoaded", function() {
+      sendReady();
+      if (typeof ResizeObserver === "function") {
+        var ro = new ResizeObserver(syncSize);
+        if (document.body) ro.observe(document.body);
+        ro.observe(document.documentElement);
+      }
+    });
+    window.addEventListener("load", function() { sendReady(); syncSize(); });
+  } else {
+    window.addEventListener("DOMContentLoaded", sendReady);
+    window.addEventListener("load", sendReady);
+  }
+  var api = {
+    get current() { return snap; },
+    getSnapshot: function() { return snap; },
+    subscribe: function(fn) {
+      subs.add(fn);
+      return function() { subs.delete(fn); };
+    },
+    on: function(kind, fn) {
+      if (!bus[kind]) bus[kind] = new Set();
+      bus[kind].add(fn);
+      return function() { bus[kind].delete(fn); };
+    },
+    media: function(catalog, item) {
+      var m = snap.media || {};
+      if (item === undefined) {
+        var p = m.portraits && m.portraits[catalog];
+        if (!p) warnContract("unknown-media", 'portrait "' + catalog + '" not found');
+        return p;
+      }
+      var cat = m.catalogs && m.catalogs[catalog];
+      if (!cat) { warnContract("unknown-catalog", 'catalog "' + catalog + '" not found'); return undefined; }
+      var hit = cat[item];
+      if (!hit) { warnContract("unknown-media", 'item "' + item + '" not found in catalog "' + catalog + '"'); return undefined; }
+      return hit;
+    },
+    fill: function(input) {
+      var payload = typeof input === "string" ? { text: input } : (input || {});
+      var msg = { kind: "fill" };
+      if (typeof payload.text === "string") msg.text = payload.text;
+      if (typeof payload.note === "string") msg.note = payload.note;
+      post(msg);
+    },
+    lightbox: function(catalog, item) {
+      post({ kind: "lightbox", catalog: String(catalog), item: String(item) });
+    },
+    send: function(text, opts) {
+      var call = { method: "send", text: String(text) };
+      if (opts && typeof opts.note === "string") call.note = opts.note;
+      if (opts && Array.isArray(opts.invoke)) call.invoke = opts.invoke;
+      return rpc(call);
+    },
+    demand: function(theaterId) {
+      return rpc({ method: "demand", theaterId: String(theaterId) });
+    },
+    act: function(type, payload) {
+      var call = { method: "act", type: String(type) };
+      if (payload !== undefined) call.payload = payload;
+      return rpc(call);
+    }
+  };
+  Object.defineProperty(window, "tavern", { value: Object.freeze(api), configurable: false, enumerable: true });
+})();`
+}
+
+const isFullDocument = (html: string): boolean => /^\s*(?:<!doctype\s+html|<html[\s>])/i.test(html)
+
+export interface BuildDocumentOptions {
+  readonly view: Pick<ViewSpec, "id" | "surface" | "html" | "css" | "script">
+  readonly snapshot: FrontendSnapshot
+  readonly tokensCss?: string
+}
+
+/**
+ * Assembles the self-contained sandbox `srcdoc` HTML string.
+ * Supports both full single-file HTML documents (`<!doctype html>`) and HTML fragments with optional `css` / `script`.
+ */
+export const buildFrontendDocument = ({ view, snapshot, tokensCss }: BuildDocumentOptions): string => {
+  const surface = effectiveSurface(view)
+  const scheme = snapshot.theme.scheme
+  const rawTokens = tokensCss ?? DEFAULT_TAVERN_TOKENS_CSS
+  const headInjection = [
+    `<meta charset="utf-8">`,
+    `<meta http-equiv="Content-Security-Policy" content="${FRONTEND_CSP}">`,
+    `<style id="__tavern_kit__">${escapeStyleText(TAVERN_KIT_CSS)}</style>`,
+    `<style id="__tavern_tokens__">@layer tavern.tokens {\n${escapeStyleText(rawTokens)}\n}</style>`,
+    `<script id="__tavern_prelude__">${buildPreludeScript(snapshot)}</script>`,
+  ].join("\n")
+
+  const authorCss = view.css ? `\n<style id="__tavern_author_css__">${escapeStyleText(view.css)}</style>` : ""
+  const authorJs = view.script
+    ? `\n<script id="__tavern_author_js__">\n${escapeScriptText(transpileViewScript(view.script))}\n</script>`
+    : ""
+
+  if (isFullDocument(view.html)) {
+    let doc = view.html
+    if (/<head[^>]*>/i.test(doc)) {
+      doc = doc.replace(/<head[^>]*>/i, (m) => `${m}\n${headInjection}`)
+    } else if (/<html[^>]*>/i.test(doc)) {
+      doc = doc.replace(/<html[^>]*>/i, (m) => `${m}\n<head>\n${headInjection}\n</head>`)
+    } else {
+      doc = `${headInjection}\n${doc}`
+    }
+    if (authorCss) {
+      doc = /<\/head>/i.test(doc) ? doc.replace(/<\/head>/i, `${authorCss}\n</head>`) : `${doc}${authorCss}`
+    }
+    if (authorJs) {
+      doc = /<\/body>/i.test(doc) ? doc.replace(/<\/body>/i, `${authorJs}\n</body>`) : `${doc}${authorJs}`
+    }
+    return doc
+  }
+
+  const bodyStyle = surface === "inline" ? "" : ` style="height:100%"`
+  return `<!doctype html>
+<html data-theme="${scheme}" style="color-scheme:${scheme}${surface === "inline" ? "" : ";height:100%"}">
+<head>
+${headInjection}${authorCss}
+</head>
+<body${bodyStyle}>
+${view.html}${authorJs}
+</body>
+</html>`
+}

@@ -1,0 +1,188 @@
+import type { NodeMedia } from "../media.ts"
+import type { TurnEnd } from "../stage-state.ts"
+import type { FieldMeta } from "../state.ts"
+import type { Catalog } from "../theater.ts"
+import type { FrontendSnapshot, FrontendStatus, ResolvedMediaItem, StageTurnEntry } from "./protocol.ts"
+import { effectiveResidency, effectiveSurface, viewApplies, viewMount, type ViewSpec } from "./schema.ts"
+
+export interface ViewMountContext {
+  readonly head: boolean
+  readonly theater: Readonly<Record<string, unknown>>
+  readonly applicableViews?: readonly string[]
+}
+
+/** Inline views that should mount at a specific turn node (excludes `dock` and `stage`). */
+export const eligibleInlineViews = (
+  views: readonly ViewSpec[] | undefined,
+  at: ViewMountContext,
+): readonly ViewSpec[] => {
+  if (!views?.length) return []
+  return views.filter((v) => {
+    if (effectiveSurface(v) !== "inline") return false
+    return viewMount(v, { applies: viewApplies(v, at), head: at.head, theater: at.theater }) === undefined
+  })
+}
+
+/** Inline views mounted on a turn node excluding `latest` (which lives in the stable tail slot). */
+export const eligibleNodeViews = (
+  views: readonly ViewSpec[] | undefined,
+  at: ViewMountContext,
+): readonly ViewSpec[] =>
+  eligibleInlineViews(views, at).filter((v) => effectiveResidency(v) !== "latest")
+
+/** Inline `latest` views that should mount in the stable tail slot at the active branch head. */
+export const eligibleLatestViews = (
+  views: readonly ViewSpec[] | undefined,
+  at: Omit<ViewMountContext, "head">,
+): readonly ViewSpec[] => {
+  if (!views?.length) return []
+  return views.filter((v) => {
+    if (effectiveSurface(v) !== "inline" || effectiveResidency(v) !== "latest") return false
+    return viewMount(v, { applies: viewApplies(v, at), head: true, theater: at.theater }) === undefined
+  })
+}
+
+/** Persistent `dock` or `stage` views active at the branch head. */
+export const eligibleSurfaceViews = (
+  views: readonly ViewSpec[] | undefined,
+  surface: "dock" | "stage",
+  at: Omit<ViewMountContext, "head">,
+): readonly ViewSpec[] => {
+  if (!views?.length) return []
+  return views.filter((v) => {
+    if (effectiveSurface(v) !== surface) return false
+    return viewMount(v, { applies: viewApplies(v, at), head: true, theater: at.theater }) === undefined
+  })
+}
+
+/** Theater IDs claimed by any mounted view at the given node (including active dock/stage on head). */
+export const claimedNodeTheaters = (
+  views: readonly ViewSpec[] | undefined,
+  at: ViewMountContext,
+): ReadonlySet<string> => {
+  const claimed = new Set<string>()
+  if (!views?.length) return claimed
+  for (const v of views) {
+    if (!v.consumes?.length) continue
+    const surface = effectiveSurface(v)
+    if (surface !== "inline" && !at.head) continue
+    if (viewMount(v, { applies: viewApplies(v, at), head: at.head, theater: at.theater }) === undefined) {
+      for (const id of v.consumes) claimed.add(id)
+    }
+  }
+  return claimed
+}
+
+export interface ProjectMediaInput {
+  readonly catalogs?: readonly Catalog[]
+  readonly nodeMedia?: NodeMedia
+  readonly resolveUrl?: (catalog: string, item: string) => string | undefined
+}
+
+export const projectFrontendMedia = ({
+  catalogs,
+  nodeMedia,
+  resolveUrl,
+}: ProjectMediaInput): FrontendSnapshot["media"] => {
+  const catalogMap: Record<string, Record<string, ResolvedMediaItem>> = {}
+  for (const cat of catalogs ?? []) {
+    const items: Record<string, ResolvedMediaItem> = {}
+    for (const item of cat.items) {
+      const src = resolveUrl?.(cat.id, item.id)
+      items[item.id] = {
+        id: item.id,
+        label: item.label ?? item.id,
+        ...(src !== undefined ? { src } : {}),
+        ...(item.aspect !== undefined ? { aspect: item.aspect } : {}),
+        ...(item.focus !== undefined ? { focus: item.focus } : {}),
+      }
+    }
+    catalogMap[cat.id] = items
+  }
+
+  const portraits: Record<string, ResolvedMediaItem> = {}
+  for (const p of nodeMedia?.portraits ?? []) {
+    const hit = catalogMap[p.catalog]?.[p.item]
+    if (hit) {
+      portraits[p.id] = hit
+    } else {
+      const src = resolveUrl?.(p.catalog, p.item)
+      portraits[p.id] = { id: p.item, label: p.item, ...(src !== undefined ? { src } : {}) }
+    }
+  }
+
+  const bgm = nodeMedia?.bgm
+    ? (catalogMap[nodeMedia.bgm.catalog]?.[nodeMedia.bgm.id] ?? {
+        id: nodeMedia.bgm.id,
+        label: nodeMedia.bgm.id,
+        ...(resolveUrl?.(nodeMedia.bgm.catalog, nodeMedia.bgm.id) !== undefined
+          ? { src: resolveUrl(nodeMedia.bgm.catalog, nodeMedia.bgm.id) }
+          : {}),
+      })
+    : undefined
+
+  return {
+    portraits,
+    ...(bgm ? { bgm } : {}),
+    catalogs: catalogMap,
+  }
+}
+
+export interface ProjectSnapshotInput {
+  readonly view: Pick<ViewSpec, "id" | "surface" | "consumes">
+  readonly latest: boolean
+  readonly interactive: boolean
+  readonly status: FrontendStatus
+  readonly state: unknown
+  readonly derived?: Readonly<Record<string, unknown>>
+  readonly meta?: Readonly<Record<string, FieldMeta>>
+  readonly theaters?: Readonly<Record<string, unknown>>
+  readonly turn: {
+    readonly id: number | null
+    readonly number: number
+    readonly heading?: string
+    readonly input?: { readonly text: string; readonly note?: string }
+    readonly prose?: string
+    readonly events?: readonly string[]
+    readonly end?: TurnEnd
+  }
+  readonly history?: readonly StageTurnEntry[]
+  readonly names?: Readonly<Record<string, string>>
+  readonly media?: FrontendSnapshot["media"]
+  readonly composer?: { readonly text: string; readonly note: string }
+  readonly scheme?: "light" | "dark"
+}
+
+export const projectFrontendSnapshot = (input: ProjectSnapshotInput): FrontendSnapshot => {
+  const surface = effectiveSurface(input.view)
+  const theaters = input.theaters ?? {}
+  const singleConsumed = input.view.consumes?.length === 1 ? input.view.consumes[0] : undefined
+  return {
+    view: {
+      id: input.view.id,
+      surface,
+      latest: input.latest,
+      interactive: input.interactive,
+    },
+    status: input.status,
+    state: input.state ?? {},
+    derived: input.derived ?? {},
+    meta: input.meta ?? {},
+    theaters,
+    ...(singleConsumed !== undefined ? { value: theaters[singleConsumed] } : {}),
+    turn: {
+      id: input.turn.id,
+      number: input.turn.number,
+      ...(input.turn.heading !== undefined ? { heading: input.turn.heading } : {}),
+      input: input.turn.input ?? { text: "" },
+      prose: input.turn.prose ?? "",
+      events: input.turn.events ?? [],
+      ...(input.turn.end !== undefined ? { end: input.turn.end } : {}),
+    },
+    ...(surface === "stage" && input.history !== undefined ? { history: input.history } : {}),
+    names: input.names ?? {},
+    media: input.media ?? { portraits: {}, catalogs: {} },
+    composer: input.composer ?? { text: "", note: "" },
+    theme: { scheme: input.scheme ?? "light" },
+  }
+}
