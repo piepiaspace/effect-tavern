@@ -862,7 +862,6 @@ const zh = {
     invalidFile: "不是有效的写作包文件",
     names: "代称",
     defaultValue: "默认值",
-    unfilled: "未填写",
     sectionsCount: "{n} 节",
     addSection: "添加分节",
     deleteSection: "删除分节",

@@ -866,7 +866,6 @@ const en: Dict = {
     invalidFile: "Not a valid pack file",
     names: "Names",
     defaultValue: "Default",
-    unfilled: "Unset",
     sectionsCount: "{n|section|sections}",
     addSection: "Add section",
     deleteSection: "Delete section",

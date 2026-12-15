@@ -139,6 +139,7 @@ export async function verifyWritingControls(agent: ReturnType<typeof createAgent
     }
     if (init?.method === "PATCH" && path === "/stories/3") {
       if ("pack" in body) storyRow = { ...storyRow, pack: body.pack }
+      if ("dreaming" in body) storyRow = { ...storyRow, dreaming: body.dreaming }
       return Response.json({ story: storyRow })
     }
     if (path === "/cards/blank/toggle") {
@@ -342,16 +343,9 @@ export async function verifyWritingControls(agent: ReturnType<typeof createAgent
       "clicking the palette preview opens the full wording and editor link",
     )
     await act("Slow", "setOpen", false)
-    const alias = host.querySelector<HTMLInputElement>('input[aria-label="place"]')!
-    check(alias, "binding is available")
-    alias.focus()
-    await act("place", "setValue", "北岸")
-    check(alias.value === "北岸", "typed name persists until blur")
-    alias.blur()
-    await quiet()
     check(
-      saved.names?.place === "北岸" && groupTexts()[0] === "First 北岸.",
-      "saving a local name updates enabled text",
+      !host.querySelector(`.wstrip [role=switch][aria-label="${t("workshop.dreaming")}"]`),
+      "story dreaming switch is hidden outside a story",
     )
     const rowOf = (name: string) =>
       [...host.querySelectorAll<HTMLElement>(".wprod-row")].find(
@@ -532,6 +526,17 @@ export async function verifyWritingControls(agent: ReturnType<typeof createAgent
     edit({ page: "writing", under: ["reader"] })
     registry.set(card, view(true))
     await quiet()
+    const dreamSwitch = host.querySelector<HTMLElement>(`.wstrip [role=switch][aria-label="${t("workshop.dreaming")}"]`)
+    check(
+      dreamSwitch?.getAttribute("aria-checked") === "true",
+      "story dreaming switch sits inside wstrip and defaults on",
+    )
+    await act(t("workshop.dreaming"), "toggle")
+    await quiet()
+    check(
+      storyRow.dreaming === false && dreamSwitch?.getAttribute("aria-checked") === "false",
+      "toggling story dreaming patches the story",
+    )
     const items = await openPicker()
     check(
       items.length === 3 && !items.some((label) => label?.includes(t("writing.followPack"))),

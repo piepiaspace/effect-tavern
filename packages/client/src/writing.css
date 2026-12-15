@@ -21,26 +21,6 @@
   display: flex;
   gap: var(--space-3);
 }
-.wstrip-names {
-  padding-top: var(--space-3);
-  .name-chip {
-    flex: 0 1 auto;
-    min-width: 0;
-    max-width: 100%;
-    height: 28px;
-    input {
-      flex: 0 1 auto;
-      width: 6.5rem;
-      min-width: 4rem;
-    }
-  }
-}
-.name-chip[data-unfilled="true"] {
-  background: var(--warn-soft);
-  .hole-key {
-    color: var(--warn);
-  }
-}
 
 /* Pill tabs (packs.tsx) */
 .wtabs {
@@ -319,18 +299,6 @@
 @container stage (width >= 40rem) {
   .sw-grid {
     gap: var(--space-3);
-  }
-}
-@container stage (width >= 44rem) {
-  .wstrip[data-has-names="true"] {
-    display: grid;
-    grid-template-columns: minmax(0, 1fr) auto;
-    align-items: start;
-    gap: var(--space-4);
-  }
-  .wstrip-names {
-    padding-top: 0;
-    padding-inline-start: var(--space-4);
   }
 }
 @container stage (width >= 56rem) {

@@ -120,7 +120,7 @@ export function OutputsSection(props: {
           onPageChange={setPage}
         >
           <CarouselViewport
-            class="flex-1 min-h-0 -mx-2 overflow-x-auto overscroll-x-contain [scrollbar-width:none]"
+            class="flex-1 min-h-0 -mx-2 -mb-2 pb-2 overflow-x-auto overscroll-x-contain [scrollbar-width:none]"
             data-swipe={pages().length > 1 ? "own" : undefined}
           >
             <CarouselContent class="flex items-start">

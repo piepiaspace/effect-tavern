@@ -1,7 +1,6 @@
 import { PALETTE_TAGS, type PackEntry, type PaletteTag } from "@effect-tavern/runtime/src/layer.ts"
 import { expand } from "@effect-tavern/runtime/src/names.ts"
 import { Button } from "@ui-sdk/solid/button"
-import { Input } from "@ui-sdk/solid/input"
 import { Listbox, ListboxItem } from "@ui-sdk/solid/listbox"
 import { Toggle, ToggleGroup } from "@ui-sdk/solid/toggle"
 import { createEffect, createMemo, createSignal, For, onSettled, Show } from "solid-js"
@@ -9,22 +8,13 @@ import { read } from "./bridge.ts"
 import { blurField, dialogHandle, Modal, Switch } from "./controls.tsx"
 import { Back, Caret, Check, Next, Stack, StarFill } from "./icons.tsx"
 import { t } from "./i18n.ts"
-import { leaveInput } from "./layer-tabs.tsx"
-import { cardNameKeys, paletteLabel, withPackName, writingLine } from "./pack.ts"
+import { paletteLabel, writingLine } from "./pack.ts"
 import { close } from "./pages.ts"
 import { pendingTable } from "./pending.ts"
 import { previewFromPlay } from "./prompt-tree-state.ts"
 import { openSettings } from "./settings-navigation.ts"
 import { activeOf, card, cardTitle, isFreeChat, log, packs, stories, tabs } from "./store.ts"
-import {
-  onCardPage,
-  pendingLocalWrite,
-  pickLocalPack,
-  pickStoryPack,
-  putLocalNames,
-  setStoryDreaming,
-  toggleAsset,
-} from "./wire.ts"
+import { onCardPage, pendingLocalWrite, pickLocalPack, pickStoryPack, setStoryDreaming, toggleAsset } from "./wire.ts"
 import { OutputsSection, type Output } from "./writing-outputs.tsx"
 
 function palette(entries: readonly PackEntry[]) {
@@ -181,9 +171,6 @@ export const WritingPage = () => {
       failed()
     }
   }
-  const names = createMemo(() => cardNameKeys(view()?.layer.holes, view()?.layer.names), {
-    equals: (a, b) => a.length === b.length && a.every((name, i) => name === b[i]),
-  })
   let pageEl: HTMLDivElement | undefined
   return (
     <div class="inspect wpage overscroll-contain text-body" ref={pageEl}>
@@ -222,23 +209,20 @@ export const WritingPage = () => {
               </p>
             )}
           </Show>
-          <div
-            class="wstrip flex-col flex-none min-w-0 py-3 px-4 rounded-card bg-surface-2 shadow-1"
-            data-has-names={names().length ? "true" : undefined}
-          >
-            <div class="flex flex-col gap-2 min-w-0">
-              <span class="text-caption font-semibold text-ink-3">{t("settings.packs")}</span>
+          <div class="wstrip flex items-center justify-between flex-wrap gap-x-4 gap-y-2.5 flex-none min-w-0 py-3 px-4 rounded-card bg-surface-2 shadow-1">
+            <div class="flex items-center gap-2.5 min-w-0">
+              <span class="text-footnote font-semibold text-ink-2 flex-none">{t("settings.packs")}</span>
               <Show
                 when={canChoose()}
                 fallback={
-                  <span class="pack-badge inline-flex items-center self-start max-w-full gap-1 h-7 px-3 rounded-pill text-ink text-footnote font-[550]">
+                  <span class="pack-badge inline-flex items-center max-w-full gap-1 h-7 px-3 rounded-pill text-ink text-footnote font-[550]">
                     <span class="truncate">{selectedName()}</span>
                   </span>
                 }
               >
                 <Button
                   type="button"
-                  class="pack-badge inline-flex items-center self-start max-w-full gap-1 h-7 px-3 rounded-pill text-ink text-footnote font-[550]"
+                  class="pack-badge inline-flex items-center max-w-full gap-1 h-7 px-3 rounded-pill text-ink text-footnote font-[550]"
                   aria-label={t("writing.pickPack")}
                   onClick={() => {
                     blurField()
@@ -253,58 +237,19 @@ export const WritingPage = () => {
                 </Button>
               </Show>
             </div>
-            <Show when={names().length}>
-              <div class="wstrip-names flex flex-col gap-2 min-w-0">
-                <span class="text-caption font-semibold text-ink-3">{t("packs.names")}</span>
-                <div class="name-chips">
-                  <For each={names()} keyed={(name) => name}>
-                    {(name) => {
-                      const [draft, setDraft] = createSignal<string>()
-                      const saved = () => view()?.local.names?.[name()] ?? view()?.layer.names[name()] ?? ""
-                      const commit = async (value: string) => {
-                        const key = name()
-                        try {
-                          if (value !== saved()) await putLocalNames(cid()!, (row) => withPackName(row, key, value))
-                          if (draft() === value) setDraft(undefined)
-                        } catch {
-                          failed()
-                        }
-                      }
-                      return (
-                        <label
-                          class="name-chip"
-                          data-unfilled={view()?.layer.holes.includes(name()) ? "true" : undefined}
-                        >
-                          <span class="hole-key">{"{{" + name() + "}}"}</span>
-                          <Input
-                            value={draft() ?? saved()}
-                            onValueChange={setDraft}
-                            onBlur={(e) => void commit(e.currentTarget.value)}
-                            placeholder={t("packs.unfilled")}
-                            aria-label={name()}
-                            enterkeyhint="done"
-                            onKeyDown={leaveInput}
-                          />
-                        </label>
-                      )
-                    }}
-                  </For>
+            <Show when={story()}>
+              {(sid) => (
+                <div class="flex items-center gap-2.5 flex-none">
+                  <span class="text-footnote font-semibold text-ink-2">{t("workshop.dreaming")}</span>
+                  <Switch
+                    label={t("workshop.dreaming")}
+                    on={dreamingOn()}
+                    onFlip={() => act(setStoryDreaming(sid(), !dreamingOn()))}
+                  />
                 </div>
-              </div>
+              )}
             </Show>
           </div>
-          <Show when={story()}>
-            {(sid) => (
-              <div class="flex items-center justify-between gap-3 py-3 px-4 rounded-card bg-surface-2 shadow-1">
-                <span class="text-footnote font-semibold text-ink-2">{t("workshop.dreaming")}</span>
-                <Switch
-                  label={t("workshop.dreaming")}
-                  on={dreamingOn()}
-                  onFlip={() => act(setStoryDreaming(sid(), !dreamingOn()))}
-                />
-              </div>
-            )}
-          </Show>
           <Show when={groups().length}>
             <section class="flex flex-col flex-none min-h-0 gap-2" aria-label={t("writing.palette")}>
               <h3>{t("writing.palette")}</h3>
