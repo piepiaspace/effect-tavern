@@ -7,6 +7,7 @@ import { Media } from "./media.ts"
 import { Name, Names } from "./names.ts"
 import { Entry } from "./polish.ts"
 import { CardLogic, JsonPatchSchema, normalizePointer, parseScopePath, StateSpec, type ResolvedNode } from "./state.ts"
+import { StorybookSpec } from "./storybook.ts"
 import { Catalog, Theater } from "./theater.ts"
 import { ViewShell } from "./view-shell.ts"
 
@@ -145,6 +146,7 @@ export const Card = Schema.Struct({
   lore: Schema.Array(LoreEntry),
   guard: Schema.Array(Schema.String),
   memory: Schema.optionalKey(MemoryPolicy),
+  storybook: Schema.optionalKey(StorybookSpec),
   views: Schema.optionalKey(Schema.Array(ViewShell)),
   catalogs: Schema.optionalKey(Schema.Array(Catalog)),
   theaters: Schema.optionalKey(Schema.Array(Theater)),

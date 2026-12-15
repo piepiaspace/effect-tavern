@@ -21,6 +21,7 @@ import {
   type ResolvedNode,
 } from "./state.ts"
 import { checkCondAgainstState, checkPatchAgainstState } from "./state-check.ts"
+import { checkStorybook, storybookConds, storybookTexts } from "./storybook.ts"
 import { catalogOfTheater, compileTheaterSchema, DEFAULT_THEATER_SCHEMA, type Theater } from "./theater.ts"
 import { checkViewBindings, closest } from "./view-check.ts"
 import { consumableSurface, type ConstValue, type TemplateNode } from "./view-shell.ts"
@@ -61,6 +62,7 @@ const conds = (card: Card): [string, Cond][] => [
   ...(card.catalogs ?? []).flatMap((c) =>
     c.items.flatMap((i): [string, Cond][] => (i.when ? [[`catalogs.${c.id}.items.${i.id}.when`, i.when]] : [])),
   ),
+  ...storybookConds(card.storybook),
 ]
 const openings = (card: Card) => [
   ...card.greetings.map((g, i) => ({ ...g, path: `greetings[${i}]` })),
@@ -309,6 +311,7 @@ const named = (card: Card): [string, string][] => [
   ...(card.views ?? []).flatMap((v) => constStrings("views." + v.id + ".consts", v.consts ?? {})),
   ...theaterTexts(card).filter((x): x is [string, string] => x[1] !== undefined),
   ...card.guard.map((g, i): [string, string] => [`guard[${i}]`, g]),
+  ...storybookTexts(card.storybook),
   ...(card.state ? promptStrings(card.state.schema, "state.schema") : []),
 ]
 // ───────── JSON Schema fragments: catalogs and media shapes ─────────
@@ -1158,6 +1161,8 @@ const rules: Rule[] = [
             },
           ],
     ),
+  // External Storybook topology: start/end anchors, unique ids, valid targets, reachability, no dead ends.
+  (card) => (card.storybook ? checkStorybook(card.storybook) : []),
 ]
 
 export const lint = (card: Card, options: LintOptions = {}): Diagnostic[] => {
