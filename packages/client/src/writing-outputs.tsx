@@ -120,13 +120,13 @@ export function OutputsSection(props: {
           onPageChange={setPage}
         >
           <CarouselViewport
-            class="flex-1 min-h-0 overflow-x-auto overscroll-x-contain [scrollbar-width:none]"
+            class="flex-1 min-h-0 -mx-2 overflow-x-auto overscroll-x-contain [scrollbar-width:none]"
             data-swipe={pages().length > 1 ? "own" : undefined}
           >
             <CarouselContent class="flex items-start">
               <For each={pages()} keyed={(n) => n}>
                 {(n) => (
-                  <CarouselItem class="flex flex-col flex-[0_0_100%] min-w-0 gap-2">
+                  <CarouselItem class="flex flex-col flex-[0_0_100%] min-w-0 px-2 gap-2">
                     <For each={filtered().slice(n() * pageSize(), (n() + 1) * pageSize())} keyed={(p) => p.id}>
                       {(p, i) => {
                         const name = () => [owner(p()), n() * pageSize() + i() + 1, title(p())].join(" · ")

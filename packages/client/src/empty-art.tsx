@@ -70,14 +70,14 @@ export const ShelfEmpty = (props: { hasCards: boolean; onImport: () => void }) =
   </Show>
 )
 
-export const ImportDropStage = (props: { accept: readonly string[] }) => (
+export const ImportDropStage = (props: { accept: readonly string[]; label?: string }) => (
   <FileInputDropzone class="dropzone import-dropzone">
     <div class="import-dropzone-grid" aria-hidden="true" />
     <FileInputTrigger class="card-stack-entry is-drop" aria-label={t("cards.chooseFile")}>
       <CardStackArt />
       <span class="card-stack-action">
         <Import aria-hidden="true" />
-        <span>{t("cards.dropFile")}</span>
+        <span>{props.label ?? t("cards.dropFile")}</span>
       </span>
       <span class="import-formats" aria-label={props.accept.join(" ")}>
         <For each={props.accept} keyed={false}>

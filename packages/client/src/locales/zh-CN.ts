@@ -747,6 +747,7 @@ const zh = {
     playerCharacter: "有固定玩家角色",
     dreaming: "后台整理笔记",
     storybook: "外挂剧本",
+    storybookDrop: "点击或拖入文件",
     storybookEmpty: "未挂载",
     storybookExportLabel: "导出外挂剧本",
     storybookRemoveLabel: "移除外挂剧本",

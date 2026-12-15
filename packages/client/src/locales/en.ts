@@ -751,6 +751,7 @@ const en: Dict = {
     playerCharacter: "Fixed player character",
     dreaming: "Background notes",
     storybook: "External storybook",
+    storybookDrop: "Click or drop a file",
     storybookEmpty: "Not attached",
     storybookExportLabel: "Export storybook",
     storybookRemoveLabel: "Remove storybook",

@@ -17,12 +17,11 @@ import { createSignal, Show } from "solid-js"
 import { dialogHandle, Modal, Switch } from "./controls.tsx"
 import { ImportDropStage } from "./empty-art.tsx"
 import { t } from "./i18n.ts"
-import { Export, Trash } from "./icons.tsx"
+import { Export, Next, Trash } from "./icons.tsx"
 import type { Manuscript } from "./manuscript.ts"
 import { notify } from "./toast.ts"
 import { coarse } from "./viewport.ts"
 import { saveFile } from "./wire.ts"
-import { WorkshopRow } from "./workshop-fields.tsx"
 
 const ACCEPT = [".yaml", ".yml", ".json"]
 const isAndroid = () => typeof navigator !== "undefined" && /\bAndroid\b/i.test(navigator.userAgent)
@@ -111,20 +110,24 @@ export const MemoryAndStorybookFields = (props: {
         </div>
       </section>
       <section aria-labelledby="workshop-storybook" class="workshop-toggle-section">
-        <div class="workshop-head flex items-center justify-between min-h-control-sm pl-0.5">
-          <h2 id="workshop-storybook">{t("workshop.storybook")}</h2>
-        </div>
-        <ul>
-          <WorkshopRow
-            label={t("workshop.storybook")}
-            text={summary()}
-            empty={t("workshop.storybookEmpty")}
-            onOpen={() => {
+        <div class="workshop-head flex items-center justify-between gap-2 min-h-control-sm pl-0.5">
+          <h2 id="workshop-storybook" class="flex-none">
+            {t("workshop.storybook")}
+          </h2>
+          <Button
+            class="btn sm ghost min-w-0 max-w-[65%] gap-1 pr-1.5 text-ink-2 font-normal"
+            aria-label={t("workshop.storybook")}
+            onClick={() => {
               setRefused(null)
               void modal.open()
             }}
-          />
-        </ul>
+          >
+            <span class={{ truncate: true, "text-ink-3": !summary() }}>
+              {summary() || t("workshop.storybookEmpty")}
+            </span>
+            <Next class="size-3.5 flex-none text-ink-3" aria-hidden="true" />
+          </Button>
+        </div>
       </section>
       <Modal
         title={t("workshop.storybook")}
@@ -166,7 +169,7 @@ export const MemoryAndStorybookFields = (props: {
             }}
             onReject={() => setRefused(t("workshop.storybookInvalid"))}
           >
-            <ImportDropStage accept={ACCEPT} />
+            <ImportDropStage accept={ACCEPT} label={t("workshop.storybookDrop")} />
           </FileInput>
           <Show when={refused()}>
             {(msg) => (
