@@ -203,6 +203,27 @@ export const projectFrontendSnapshot = (input: ProjectSnapshotInput): FrontendSn
   }
 }
 
+/**
+ * Shared interactivity rule across GUI and CLI: only active head persistent views
+ * (`latest`, `dock`, `stage`) accept RPC actions. Per-turn (`turn`/`past`) inline views are read-only.
+ */
+export const isViewInteractive = (
+  view: Pick<ViewSpec, "surface" | "residency" | "consumes">,
+  at: { readonly head: boolean; readonly busy?: boolean },
+): boolean => at.head && !at.busy && (effectiveSurface(view) !== "inline" || effectiveResidency(view) === "latest")
+
+/** Projects a branch's timeline nodes into the stage view's `history` entries. */
+export const toStageHistory = (nodes: readonly TimelineNode[]): readonly StageTurnEntry[] =>
+  nodes.map((n, i) => ({
+    id: n.id,
+    number: i + 1,
+    ...(n.heading !== undefined ? { heading: n.heading } : {}),
+    input: { text: n.input?.text ?? "", ...(n.input?.note ? { note: n.input.note } : {}) },
+    prose: n.prose,
+    theaters: n.theater,
+    events: n.events ?? [],
+  }))
+
 export interface FrontendPreviewInput {
   readonly views: readonly ViewSpec[]
   readonly node: TimelineNode
@@ -212,6 +233,7 @@ export interface FrontendPreviewInput {
   readonly catalogs?: readonly Catalog[]
   readonly head: boolean
   readonly opening?: boolean
+  readonly history?: readonly TimelineNode[]
 }
 
 export interface FrontendViewReport {
@@ -220,6 +242,7 @@ export interface FrontendViewReport {
   readonly surface: ReturnType<typeof effectiveSurface>
   readonly residency: ReturnType<typeof effectiveResidency>
   readonly consumes: readonly string[]
+  readonly eligible: boolean
   readonly mounted: boolean
   readonly reason?: MountReason
   readonly snapshot?: FrontendSnapshot
@@ -233,17 +256,29 @@ export const previewFrontendViews = (input: FrontendPreviewInput): readonly Fron
   const state = input.node.latestContext?.state ?? input.node.state ?? {}
   const derived = input.node.latestContext?.derived ?? input.node.derived ?? {}
   const meta = fieldMeta(input.compiledState, state)
-  return input.views.map((view) => {
+  const historyNodes = input.history ?? [input.node]
+  const stageHistory = toStageHistory(historyNodes)
+  const turnNumber = historyNodes.length
+
+  const evaluated = input.views.map((view) => {
     const surface = effectiveSurface(view)
     const residency = effectiveResidency(view)
     const applies = viewApplies(view, input.node)
-    const reason = viewMount(view, { applies, head: input.head, theater: input.node.theater })
+    const baseReason = viewMount(view, { applies, head: input.head, theater: input.node.theater })
+    return { view, surface, residency, eligible: baseReason === undefined, baseReason }
+  })
+
+  const hasActiveStage = evaluated.some((e) => e.surface === "stage" && e.eligible)
+
+  return evaluated.map(({ view, surface, residency, eligible, baseReason }) => {
+    const reason: MountReason | undefined =
+      baseReason ?? (hasActiveStage && surface !== "stage" ? "stage-takeover" : undefined)
     const mounted = reason === undefined
     const snapshot = mounted
       ? projectFrontendSnapshot({
           view,
           latest: input.head,
-          interactive: input.head,
+          interactive: isViewInteractive(view, { head: input.head }),
           status: { phase: "idle", busy: false, streaming: false },
           state,
           derived,
@@ -251,7 +286,7 @@ export const previewFrontendViews = (input: FrontendPreviewInput): readonly Fron
           theaters: input.node.theater,
           turn: {
             id: input.node.id,
-            number: input.node.id,
+            number: turnNumber,
             heading: input.node.heading,
             input: {
               text: input.node.input?.text ?? "",
@@ -261,6 +296,7 @@ export const previewFrontendViews = (input: FrontendPreviewInput): readonly Fron
             events: input.node.events ?? [],
             end: input.node.end,
           },
+          ...(surface === "stage" ? { history: stageHistory } : {}),
           names: input.names,
           media,
         })
@@ -271,6 +307,7 @@ export const previewFrontendViews = (input: FrontendPreviewInput): readonly Fron
       surface,
       residency,
       consumes: view.consumes ?? [],
+      eligible,
       mounted,
       ...(reason ? { reason } : {}),
       ...(snapshot ? { snapshot } : {}),

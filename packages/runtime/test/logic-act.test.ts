@@ -46,12 +46,12 @@ const shopCard: Card = {
       }
       if (action.type === "roll") {
         const die = Math.floor(env.random() * 6) + 1
-        return { ...state, rolls: [...state.rolls, die] }
+        return { state: { ...state, rolls: [...state.rolls, die] } }
       }
       if (action.type === "illegal_negative") {
-        return { ...state, potions: -5 }
+        return { state: { ...state, potions: -5 } }
       }
-      return state
+      return { state }
     }
   `,
 }
@@ -101,6 +101,12 @@ describe("Tier 2 card.logic.act deterministic mechanics loop", () => {
     assert.equal((S.node(childId).state as { gold: number }).gold, 10)
     S.checkout(root.id)
     assert.equal((S.node(root.id).state as { gold: number }).gold, 15)
+
+    // Non-head node is rejected without mutating history or descendants.
+    S.checkout(childId)
+    assert.throws(() => S.logicAct(root.id, { type: "buy_potion" }), /active branch head/)
+    assert.equal((S.node(root.id).state as { gold: number }).gold, 15)
+    assert.equal((S.node(childId).state as { gold: number }).gold, 10)
   })
 
   it("supports headless act steps interleaved with narrate steps in tavern card test scenarios", async () => {
@@ -133,7 +139,7 @@ describe("Tier 2 card.logic.act deterministic mechanics loop", () => {
           if (action.type === "win") {
             return { state, events: ["jackpot"] }
           }
-          return state
+          return { state }
         }
       `,
     }
@@ -150,5 +156,77 @@ describe("Tier 2 card.logic.act deterministic mechanics loop", () => {
     S.logicAct(root.id, { type: "win" })
     assert.equal(S.node(root.id).turn.end, "over")
     assert.ok(S.timelineNode(root.id).events?.includes("jackpot"))
+  })
+
+  it("recovers from card.over when logic.act restores state and validates { state, events? } strictly", () => {
+    const hpCard: Card = {
+      id: CardId.make("hp-recovery"),
+      title: "HP Recovery",
+      fiction: [{ id: "base", text: "Arena." }],
+      greetings: [{ text: "Start." }],
+      lore: [],
+      guard: [],
+      over: { path: "/hp", op: "lte", value: 0 },
+      state: {
+        schema: {
+          type: "object",
+          properties: {
+            hp: { type: "integer", minimum: 0, maximum: 10 },
+          },
+          required: ["hp"],
+        },
+        initial: { hp: 5 },
+      },
+      logic: `
+        export function act(state, action) {
+          if (action.type === "ko") return { state: { hp: 0 } }
+          if (action.type === "revive") return { state: { hp: 1 } }
+          if (action.type === "bare") return { hp: 3 }
+          if (action.type === "bad_events") return { state: { hp: 2 }, events: [123] }
+          return { state }
+        }
+      `,
+    }
+    const model = fake(() => ({ text: "" }))
+    const S = makeSession({ card: hpCard, rows: () => plain, model: () => model, preparePure: bunPreparePure })
+    const root = S.greet(hpCard.greetings[0]).node!
+
+    S.logicAct(root.id, { type: "ko" })
+    assert.equal(S.node(root.id).turn.end, "over")
+
+    S.logicAct(root.id, { type: "revive" })
+    assert.notEqual(S.node(root.id).turn.end, "over")
+    assert.equal((S.node(root.id).state as { hp: number }).hp, 1)
+
+    assert.throws(() => S.logicAct(root.id, { type: "bare" }), /\{ state, events\? \}/)
+    assert.throws(() => S.logicAct(root.id, { type: "bad_events" }), /array of strings/)
+  })
+
+  it("handles dynamic state records containing a 'state' key without ambiguity", () => {
+    const dictCard: Card = {
+      id: CardId.make("state-key-dict"),
+      title: "Dict",
+      fiction: [{ id: "base", text: "Dict." }],
+      greetings: [{ text: "Start." }],
+      lore: [],
+      guard: [],
+      state: {
+        schema: {
+          type: "object",
+          additionalProperties: { type: "integer" },
+        },
+        initial: { state: 1 },
+      },
+      logic: `
+        export function act(s) {
+          return { state: { ...s, state: (s.state ?? 0) + 1 } }
+        }
+      `,
+    }
+    const model = fake(() => ({ text: "" }))
+    const S = makeSession({ card: dictCard, rows: () => plain, model: () => model, preparePure: bunPreparePure })
+    const root = S.greet(dictCard.greetings[0]).node!
+    S.logicAct(root.id, { type: "inc" })
+    assert.deepEqual(S.node(root.id).state, { state: 2 })
   })
 })

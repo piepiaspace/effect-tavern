@@ -44,7 +44,7 @@ export function consumableSurface(
   return !!theater && !illustrations?.some((i) => i.theater === theater.id)
 }
 
-export type MountReason = "guard-false" | "turn-nothing" | "latest-not-head" | "past-is-head"
+export type MountReason = "guard-false" | "turn-nothing" | "latest-not-head" | "past-is-head" | "stage-takeover"
 
 export const viewApplies = (
   view: Pick<ViewSpec, "id" | "when">,

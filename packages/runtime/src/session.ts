@@ -549,21 +549,22 @@ export const makeSession = ({
       const S = now()
       const logic = getPrepared().logic
       if (!logic?.hasAct) throw new Rejected({ message: "card.logic.act is not declared" })
+      if (held.log.head !== nodeId) throw new Rejected({ message: "logicAct requires the active branch head" })
       const t = turnOf(nodeId)
       let out: ReturnType<typeof computeLogicAct>
       try {
-        out = computeLogicAct(logic, S.compiledState, S.derived.at(chain(nodeId)).state, t, nodeId, action, S.card.over)
+        out = computeLogicAct(logic, S.compiledState, S.derived.at(chain(nodeId)).state, t, nodeId, action)
       } catch (cause) {
         if (cause instanceof Rejected) throw cause
         throw new Rejected({ message: cause instanceof Error ? cause.message : String(cause) })
       }
-      const patch = (cur: TurnOf) => ({
-        ...cur,
-        adjustPatch: [...(t.adjustPatch ?? []), ...out.patches],
-        events: out.events,
-        actSeq: out.actSeq,
-        ...(out.overNow && cur.end !== "over" ? { beforeOver: cur.end, end: "over" as const } : {}),
-      })
+      const patch = (cur: TurnOf) =>
+        S.closeScene({
+          ...cur,
+          adjustPatch: [...(cur.adjustPatch ?? []), ...out.patches],
+          events: out.events,
+          actSeq: out.actSeq,
+        })
       return { invalidated: [], ...S.amend(nodeId, (cur) => ({ node: patch(cur), fold: true }))! }
     },
   }

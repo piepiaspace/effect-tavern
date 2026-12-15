@@ -11,7 +11,6 @@ import { HOLE, unfilled } from "./names.ts"
 import { unlockPath, unlocks } from "./paths.ts"
 import { isValidPattern, type Rule as PolishRule, scan } from "./polish.ts"
 import {
-  cardLogicSource,
   compileState,
   fieldMeta,
   normalizePointer,
@@ -585,7 +584,9 @@ const rules: Rule[] = [
     )
   },
   // A hidden field the player never sees and nothing reads is a switch wired to nothing.
+  // When opaque author scripts (`card.logic` or scripted `card.views`) are present, stop guessing reads.
   (card, compiled) => {
+    if (card.logic || (card.views ?? []).some((v) => Boolean(v.script) || /<script[\s>]/i.test(v.html))) return []
     const read = [
       ...conds(card).flatMap(([, c]) =>
         reads(c).flatMap((r) => {
@@ -595,17 +596,9 @@ const rules: Rule[] = [
       ),
       ...(card.heading ? [normalizePointer(card.heading)] : []),
     ]
-    const logic = card.logic ? cardLogicSource(card.logic) : ""
-    const viewScripts = (card.views ?? []).map((v) => v.script ?? "").join("\n")
     return compiled
       .listFields()
-      .filter(
-        (f) =>
-          f.annotations.hidden &&
-          !read.some((p) => p === f.pointer || p.startsWith(f.pointer + "/")) &&
-          !logic.includes(pointerToTokens(f.pointer).at(-1)!) &&
-          !viewScripts.includes(pointerToTokens(f.pointer).at(-1)!),
-      )
+      .filter((f) => f.annotations.hidden && !read.some((p) => p === f.pointer || p.startsWith(f.pointer + "/")))
       .map((f) => ({
         rule: "dead-field",
         level: "warn" as const,

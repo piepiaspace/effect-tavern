@@ -3,6 +3,7 @@
 // catalogs. Nothing here re-derives the projection.
 import type { Card } from "../src/card.ts"
 import type { Layer } from "../src/layer.ts"
+import * as Log from "../src/log.ts"
 import { cardView } from "../src/session.ts"
 import { prepareCard } from "../src/assembly.ts"
 import { overrides } from "../src/view.ts"
@@ -53,12 +54,14 @@ export const viewNode = async (card: Card, at: At = {}): Promise<FrontendPreview
   const head = session.log.head!
   const patches = overrides(session.compiledState, session.node(head).state, at.state)
   if (patches.length) session.setField(head, patches)
-  const node = session.timelineNode(head)
+  const history = Log.path(session.log).map((t) => session.timelineNode(t.id))
+  const node = history.at(-1) ?? session.timelineNode(head)
   const prepared = prepareCard(card, 0, undefined, { preparePure: bunPreparePure })
   const view = cardView(prepared, at.pack ? { pack: at.pack } : plain)
   return {
     views: view.views ?? [],
     node,
+    history,
     theaters: view.layer.theaters,
     compiledState: session.compiledState,
     names: view.layer.names,

@@ -1,8 +1,7 @@
 import { Arbitrary, Effect, JsonPatch, Schema } from "effect"
 import { canonicalJson } from "./canonical-json.ts"
-import { holds, type Cond } from "./cond.ts"
 import type { Json, Policy } from "./sandbox/policy.ts"
-import { applyPatch, fieldMeta, pointerToTokens, StateError, tokensToPointer, type CompiledState } from "./state.ts"
+import { applyPatch, pointerToTokens, StateError, tokensToPointer, type CompiledState } from "./state.ts"
 
 // ───────── Tier 2 Card Logic (Pure Synchronous QuickJS WASM) ─────────
 
@@ -55,14 +54,19 @@ export const compileCardLogic = (source: string, preparePure: (src: string) => P
     act: (state, action, seed) => {
       if (!hasAct) throw new StateError({ message: "card.logic.act is not declared" })
       const out = invoke("act", [state, action], seed !== undefined ? { seed } : undefined)
-      if (out && typeof out === "object" && !Array.isArray(out) && "state" in out) {
-        const rec = out as Record<string, Schema.Json>
-        const rawEvents = rec.events
-        const events =
-          Array.isArray(rawEvents) && rawEvents.every((e): e is string => typeof e === "string") ? rawEvents : undefined
-        return { state: rec.state, ...(events?.length ? { events } : {}) }
+      if (!out || typeof out !== "object" || Array.isArray(out) || !("state" in out)) {
+        throw new StateError({ message: "card.logic.act must return an object of shape { state, events? }" })
       }
-      return { state: out }
+      const rec = out as Record<string, Schema.Json>
+      if (rec.events !== undefined) {
+        if (!Array.isArray(rec.events) || !rec.events.every((e): e is string => typeof e === "string")) {
+          throw new StateError({ message: "card.logic.act events must be an array of strings" })
+        }
+      }
+      return {
+        state: rec.state,
+        ...(rec.events && rec.events.length ? { events: rec.events } : {}),
+      }
     },
   }
 }
@@ -74,24 +78,17 @@ export const computeLogicAct = (
   turn: { readonly events: readonly string[]; readonly actSeq?: number },
   nodeId: number,
   action: { readonly type: string; readonly payload?: Schema.Json },
-  over?: Cond,
 ): {
   readonly patches: JsonPatch.JsonPatch
   readonly events: readonly string[]
   readonly actSeq: number
-  readonly overNow: boolean
 } => {
   const actSeq = (turn.actSeq ?? 0) + 1
   const seed = (((nodeId + 1) * 2654435761) ^ (actSeq * 1013904223)) >>> 0
   const result = logic.act(currentState, action, seed)
   const patches = compiledState.bakePatch(currentState, result.state, (next, prev) => logic.normalize(next, prev, seed))
   const events = result.events?.length ? [...turn.events, ...result.events] : turn.events
-  const nextState = applyPatch(currentState, patches)
-  const nextDerived = logic.hasDerive ? logic.derive(nextState, seed) : {}
-  const overNow =
-    over !== undefined &&
-    holds(over, { state: nextState, derived: nextDerived, meta: fieldMeta(compiledState, nextState) }, events)
-  return { patches, events, actSeq, overNow }
+  return { patches, events, actSeq }
 }
 
 export const validateSetFieldPatches = (

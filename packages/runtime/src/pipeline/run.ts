@@ -293,6 +293,7 @@ export const pipelineFor = (
     prepareDream: dreamer.prepareDream,
     prepareHandoff: dreamer.prepareHandoff,
     amend: scene.amend,
+    closeScene: scene.closeScene,
     turn,
     sibling,
     greet,
