@@ -29,6 +29,7 @@ import {
   Show,
 } from "solid-js"
 import { read } from "./bridge.ts"
+import { LatestViewSlot, NodeViewSlots } from "./frontend/surfaces.tsx"
 import { Composer } from "./composer.tsx"
 import { copyText } from "./host.ts"
 import { Home } from "./home.tsx"
@@ -39,18 +40,15 @@ import { plain, Prose } from "./prose.tsx"
 import {
   claimedNodeTheaters,
   Demand,
-  eligibleNodeViews,
   Failed,
   RecordSheet,
   sameIds,
-  sameViews,
   StageMenu,
   SettleTurn,
   Settlement,
   Rewrite,
   SiblingKind,
   StatusPage,
-  StateViews,
   Theater,
 } from "./readings.tsx"
 import { apart, lineOf, suggestions, versions } from "./record.ts"
@@ -60,8 +58,8 @@ import { Swipe } from "./swipe.ts"
 import { gutter, wide } from "./viewport.ts"
 import {
   childrenByParent,
+  composition,
   updateComposition,
-  latestViewsReady,
   dismiss,
   draft,
   draftParent,
@@ -704,7 +702,6 @@ const Options = (props: { items: readonly string[] }) => (
   </div>
 )
 
-const emptyViews: readonly never[] = []
 const emptyConsumed: ReadonlySet<string> = new Set()
 
 const hasOwnKeys = (obj: Readonly<Record<string, unknown>>): boolean => {
@@ -842,16 +839,9 @@ const Section = (props: { node: Node; n: number; last: boolean; recent: boolean;
     }
     turn.checkout(siblings()[i].id)
   }
-  const settled = read(latestViewsReady)
-  const views = createMemo(
-    () =>
-      storyCard.current?.views?.length
-        ? eligibleNodeViews(storyCard.current, props.node, props.last, settled())
-        : emptyViews,
-    { equals: sameViews },
-  )
   const consumedIds = createMemo(
-    () => (storyCard.current?.views?.length ? claimedNodeTheaters(storyCard.current, props.node) : emptyConsumed),
+    () =>
+      storyCard.current?.views?.length ? claimedNodeTheaters(storyCard.current, props.node, props.last) : emptyConsumed,
     { equals: sameIds },
   )
   const options = () => suggestions(storyCard.current?.layer.theaters, props.node, consumedIds())
@@ -879,9 +869,7 @@ const Section = (props: { node: Node; n: number; last: boolean; recent: boolean;
       <Show when={hasOwnKeys(props.node.theater)}>
         <Theater values={props.node.theater} consumedIds={consumedIds()} node={props.node} />
       </Show>
-      <Show when={views().length}>
-        <StateViews views={views()} view={storyCard.current} node={props.node} latest={props.last} />
-      </Show>
+      <NodeViewSlots card={storyCard.current} node={props.node} head={props.last} />
       {/* the turn's row (#101): the Record pill (a ledger to open), 小剧场, the version count, "stopped"; then, at the right end, this turn's
           actions (readings.tsx `Rewrite`), which a pointer sees on the latest turn always and on a past one while it
           is over the section, a touch screen always (reader.css) */}
@@ -931,6 +919,8 @@ const Reader = (props: { covered?: boolean }) => {
   const phase = read(stage)
   const err = read(error)
   const gone = read(lost)
+  const busy = read(working)
+  const comp = read(composition)
   // the draft hangs under its parent: a sibling of a past turn cuts the line there while it is written
   // equal by its nodes: the draft changes every frame while prose streams, and a fresh but same slice must not
   // re-run every section ([UNSTABLE_MEMO_OUTPUT] under the diagnostics)
@@ -939,6 +929,7 @@ const Reader = (props: { covered?: boolean }) => {
   const shown = createMemo(() => drawn(line(), parent() === undefined ? null : { parent: parent()! }), {
     equals: (a, b) => a.length === b.length && a.every((n, i) => n === b[i]),
   })
+  const headNode = () => shown().at(-1)
   createEffect(
     () => !!props.covered,
     (isCovered) => {
@@ -965,6 +956,14 @@ const Reader = (props: { covered?: boolean }) => {
           <Show when={d()}>
             {(dr) => <Draft d={dr()} phase={phase()} error={err()} lost={gone()} covered={!!props.covered} />}
           </Show>
+          <LatestViewSlot
+            card={storyCard.current}
+            headNode={headNode()}
+            turnNumber={shown().length}
+            status={{ phase: phase() ?? "idle", busy: busy(), streaming: open() }}
+            draftProse={d()?.text}
+            composer={{ text: comp().text, note: comp().note }}
+          />
         </main>
       </div>
       <Composer />

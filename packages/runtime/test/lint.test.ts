@@ -584,7 +584,12 @@ test("bad-view (#342): view lint checks world contracts without policing HTML/CS
     ],
     media: { illustrations: [{ theater: "cg" }] },
     views: [
-      { id: ProductId.make("hud"), residency: "latest", consumes: [ProductId.make("inner")], html: "<div>latest</div>" },
+      {
+        id: ProductId.make("hud"),
+        residency: "latest",
+        consumes: [ProductId.make("inner")],
+        html: "<div>latest</div>",
+      },
       { id: ProductId.make("past"), residency: "past", consumes: [ProductId.make("inner")], html: "<div>past</div>" },
     ],
   }

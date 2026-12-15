@@ -4,7 +4,14 @@ import type { TurnEnd } from "../stage-state.ts"
 import { fieldMeta, type CompiledState, type FieldMeta } from "../state.ts"
 import type { Catalog, Theater } from "../theater.ts"
 import type { FrontendSnapshot, FrontendStatus, ResolvedMediaItem, StageTurnEntry } from "./protocol.ts"
-import { effectiveResidency, effectiveSurface, viewApplies, viewMount, type MountReason, type ViewSpec } from "./schema.ts"
+import {
+  effectiveResidency,
+  effectiveSurface,
+  viewApplies,
+  viewMount,
+  type MountReason,
+  type ViewSpec,
+} from "./schema.ts"
 
 export interface ViewMountContext {
   readonly head: boolean
@@ -25,10 +32,7 @@ export const eligibleInlineViews = (
 }
 
 /** Inline views mounted on a turn node excluding `latest` (which lives in the stable tail slot). */
-export const eligibleNodeViews = (
-  views: readonly ViewSpec[] | undefined,
-  at: ViewMountContext,
-): readonly ViewSpec[] =>
+export const eligibleNodeViews = (views: readonly ViewSpec[] | undefined, at: ViewMountContext): readonly ViewSpec[] =>
   eligibleInlineViews(views, at).filter((v) => effectiveResidency(v) !== "latest")
 
 /** Inline `latest` views that should mount in the stable tail slot at the active branch head. */
@@ -236,11 +240,14 @@ export const previewFrontendViews = (input: FrontendPreviewInput): readonly Fron
           theaters: input.node.theater,
           turn: {
             id: input.node.id,
-            number: input.node.turnNumber,
+            number: input.node.id,
             heading: input.node.heading,
-            input: { text: input.node.input ?? "", ...(input.node.note ? { note: input.node.note } : {}) },
+            input: {
+              text: input.node.input?.text ?? "",
+              ...(input.node.input?.note ? { note: input.node.input.note } : {}),
+            },
             prose: input.node.prose,
-            events: input.node.events,
+            events: [],
             end: input.node.end,
           },
           names: input.names,

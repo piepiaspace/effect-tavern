@@ -18,6 +18,8 @@
     "src/*.d.ts",
     "src/figures/*.ts",
     "src/figures/*.tsx",
+    "src/frontend/*.ts",
+    "src/frontend/*.tsx",
     "test/*.ts",
     "test/*.tsx",
     "../server/src/*.d.ts",

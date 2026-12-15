@@ -1,5 +1,5 @@
-import { ViewBlock } from "./view-shell.tsx"
-import { viewApplies, viewMount, type CompiledView } from "@effect-tavern/runtime/src/view-shell.ts"
+import { claimedNodeTheaters as runtimeClaimedTheaters } from "@effect-tavern/runtime/src/frontend/project.ts"
+import { nativeViewOnly } from "./frontend/surfaces.tsx"
 import type { CardView } from "./store.ts"
 import { AsyncView } from "./async-view.tsx"
 // The Record's pieces: one renderer per reading element (src/record.ts projects them; this file only draws), the
@@ -790,51 +790,21 @@ export const Demand = (props: { node: Node; n: number; consumedIds?: ReadonlySet
  *  while the theaters they consume are skipped here and re-rollable via `Demand`. */
 const emptyConsumed: ReadonlySet<string> = new Set()
 
-export const sameViews = (a: readonly CompiledView[], b: readonly CompiledView[]) =>
-  a.length === b.length && a.every((v, i) => v === b[i])
 export const sameIds = (a: ReadonlySet<string>, b: ReadonlySet<string>) =>
   a.size === b.size && [...a].every((id) => b.has(id))
-const consumedTheaters = (views: readonly CompiledView[]): ReadonlySet<string> => {
-  const ids = new Set<string>()
-  for (const v of views) {
-    for (const id of v.consumes ?? []) ids.add(id)
-  }
-  return ids.size ? ids : emptyConsumed
-}
-/** The card's views that apply at a node: no `when`, or its guard held there (`applicableViews`), mounted or not. */
-const applicableNodeViews = (view: CardView | null | undefined, node: Node): CompiledView[] =>
-  view?.views?.filter((v) => viewApplies(v, node)) ?? []
-/** The views mounted on a node: a `latest` one on the last node once `record` settles, a `turn` one where it has data. */
-export const eligibleNodeViews = (
+/** Theaters the default chrome leaves alone on a node; returns empty when `nativeViewOnly()` escape hatch is active. */
+export const claimedNodeTheaters = (
   view: CardView | null | undefined,
   node: Node,
-  last: boolean,
-  settled: boolean,
-): CompiledView[] =>
-  applicableNodeViews(view, node).filter(
-    (v) => viewMount(v, { applies: true, head: last && settled, theater: node.theater }) === undefined,
-  )
-/** Theaters the default chrome leaves alone on a node: all an applicable view consumes, mounted there or not (a
- *  `latest` view on history, or on the head until `record` settles), so `.theater` never flashes or sprouts. */
-export const claimedNodeTheaters = (view: CardView | null | undefined, node: Node): ReadonlySet<string> =>
-  consumedTheaters(applicableNodeViews(view, node))
-export const StateViews = (props: {
-  views: readonly CompiledView[]
-  view: CardView | null | undefined
-  node: Node
-  latest: boolean
-  context?: Node["latestContext"]
-}) => (
-  <Show when={props.view}>
-    {(cardView) => (
-      <For each={props.views} keyed={(v) => v.id}>
-        {(v) => (
-          <ViewBlock view={v()} card={cardView()} node={props.node} latest={props.latest} context={props.context} />
-        )}
-      </For>
-    )}
-  </Show>
-)
+  head = false,
+): ReadonlySet<string> => {
+  if (nativeViewOnly() || !view?.views?.length) return emptyConsumed
+  return runtimeClaimedTheaters(view.views, {
+    head,
+    theater: node.theater,
+    applicableViews: node.applicableViews,
+  })
+}
 export const Theater = (props: {
   values: Readonly<Record<string, unknown>>
   consumedIds?: ReadonlySet<string>

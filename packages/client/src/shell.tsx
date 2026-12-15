@@ -33,6 +33,7 @@ import {
   Close,
   List,
   Probe,
+  Read,
   Settings,
   Sidebar as SidebarGlyph,
   Workshop,
@@ -46,6 +47,7 @@ import { Edge } from "./edge.tsx"
 import { remembered, SIDE } from "./fold.ts"
 import { Lightbox, MediaFrame } from "./lightbox.tsx"
 import { activePortraits } from "./media.ts"
+import { nativeViewOnly, toggleNativeViewOnly } from "./frontend/surfaces.tsx"
 import { hasReadings } from "./readings.tsx"
 import { InstallKeys, Sidebar } from "./side.tsx"
 import { closePlaySheet, openPlaySheet, PlaySheet } from "./play-sheet.tsx"
@@ -217,6 +219,16 @@ export const Shell = (props: { loading?: boolean; children: JSX.Element }) => {
           onClick={() => open("status")}
         >
           <Status />
+        </Tip>
+      </Show>
+      <Show when={view()?.views?.length}>
+        <Tip
+          label={t("side.nativeView")}
+          class={{ icon: true, sm: wide() }}
+          aria-pressed={nativeViewOnly() ? "true" : "false"}
+          onClick={toggleNativeViewOnly}
+        >
+          <Read />
         </Tip>
       </Show>
     </>

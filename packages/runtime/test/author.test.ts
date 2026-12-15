@@ -412,15 +412,14 @@ test("Workshop boundaries: no generated prose, sort copies bytes, mechanical hid
     theaters: [...detailed.theaters!, { id: ProductId.make("inner"), text: "PRIVATE INNER" }],
     views: [
       {
-        id: "hud",
+        id: ProductId.make("hud"),
         label: "PRIVATE VIEW LABEL",
         residency: "latest",
         when: { path: "mode", is: "text" },
-        media: [{ id: "hero", catalog: "images", label: "PRIVATE SLOT LABEL" }],
         html: "<p>PRIVATE HTML</p>",
         css: "p { color: red; } /* PRIVATE CSS */",
       },
-      { id: "thought", consumes: ["inner"], html: "<p data-text='value'>PRIVATE</p>" },
+      { id: ProductId.make("thought"), consumes: [ProductId.make("inner")], html: "<p>PRIVATE</p>" },
     ],
   }
   const seen = mechanical(viewing)

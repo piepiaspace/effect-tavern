@@ -634,6 +634,7 @@ const en: Dict = {
     otherBusy: "A story of another card is running",
     pickPersona: "Pick a persona",
     readings: "Readings",
+    nativeView: "Native reading view",
     renameStory: "Rename story",
     resize: "Drag to resize the sidebar",
     searchCards: "Search cards…",

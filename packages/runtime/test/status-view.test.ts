@@ -34,11 +34,14 @@ test("The `hud` and `radio` views project state, meta, derived, and media cleanl
     views: card.views ?? [],
     node: {
       id: NodeId.make(2),
-      turnNumber: 2,
+      parent: NodeId.make(1),
+      input: { text: "" },
+      invocations: [],
       prose: "",
       theater: last.theaters,
-      events: [],
-      readings: [],
+      end: undefined as never,
+      deliverySummary: [],
+      changeSummary: { patches: 0, deliveries: 0, theaters: 0 },
       state: last.state,
       latestContext: { state: last.state, derived: { supply_total: 9 } },
     },
@@ -57,8 +60,8 @@ test("The `hud` and `radio` views project state, meta, derived, and media cleanl
   assert.equal(hud.snapshot?.meta["/warmth"]?.bandLabel, "稳定")
   assert.equal(hud.snapshot?.meta["/warmth"]?.ratio, 0.6)
   assert.equal(hud.snapshot?.derived.supply_total, 9)
-  assert.equal((radio.snapshot?.value as unknown[]).length, 2)
-  assert.equal((radio.snapshot?.state as { weather: string }).weather, "晴")
+  assert.equal(Array.isArray(radio.snapshot?.value) ? radio.snapshot.value.length : -1, 2)
+  assert.equal((radio.snapshot?.state as { weather?: string } | undefined)?.weather, "晴")
   assert.equal(radio.snapshot?.media.catalogs.faces?.stranger?.id, "stranger")
 })
 

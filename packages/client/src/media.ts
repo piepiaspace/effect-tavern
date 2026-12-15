@@ -44,7 +44,7 @@ export interface Presentation {
   readonly focus?: readonly [number, number] | undefined
   readonly aspect?: string | undefined
 }
-export const presentation = (item?: Presentation) => ({
+const presentation = (item?: Presentation) => ({
   ...(item?.focus && { focus: item.focus }),
   ...(item?.aspect && {
     aspect: item.aspect
@@ -427,13 +427,6 @@ export const resolveGallery = (
           })
           if (url !== undefined) pathUrls.set(key, url)
         }
-      }
-      for (const hit of n.media?.viewImages ?? []) {
-        const url = safeCatalogUrl(view.catalogs, hit)
-        if (!url) continue
-        const key = hit.catalog + "\0" + hit.item
-        pathRevealed.add(key)
-        pathUrls.set(key, url)
       }
       if (n.media?.portraits?.length) {
         for (const p of n.media.portraits) {

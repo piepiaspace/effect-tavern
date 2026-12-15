@@ -630,6 +630,7 @@ const zh = {
     otherBusy: "其他卡片有进行中的故事",
     pickPersona: "选择人设",
     readings: "读数",
+    nativeView: "原生阅读视图",
     renameStory: "重命名故事",
     resize: "拖动调整侧栏宽度",
     searchCards: "搜索卡片…",

@@ -1,0 +1,320 @@
+import {
+  decodeGuestMessage,
+  type FrontendDiagnostic,
+  type FrontendRpcCall,
+  type FrontendSnapshot,
+  type FrontendStatus,
+  type HostToGuestMessage,
+} from "@effect-tavern/runtime/src/frontend/protocol.ts"
+import type { FieldMeta, JsonPatchOp } from "@effect-tavern/runtime/src/state.ts"
+import { Deferred, Effect, Exit, FiberHandle, Option, Scope } from "effect"
+
+export interface FrontendHostHandlers {
+  readonly viewId: string
+  readonly onHeight?: (height: number) => void
+  readonly onFill?: (payload: { readonly text?: string; readonly note?: string }) => void
+  readonly onLightbox?: (catalog: string, item: string) => void
+  readonly onRpc?: (call: FrontendRpcCall) => Promise<FrontendSnapshot | undefined>
+  readonly onDiagnostic?: (diagnostic: FrontendDiagnostic) => void
+}
+
+export interface FrontendHostSession {
+  readonly pushSnapshot: (
+    reason: "init" | "update" | "checkout",
+    snapshot: FrontendSnapshot,
+    tokensCss?: string,
+  ) => void
+  readonly pushProseDelta: (delta: string, prose: string, turnNumber: number) => void
+  readonly pushStatus: (status: FrontendStatus) => void
+  readonly pushStatePatch: (payload: {
+    readonly patches: readonly JsonPatchOp[]
+    readonly before: unknown
+    readonly after: unknown
+    readonly derived: Readonly<Record<string, unknown>>
+    readonly meta: Readonly<Record<string, FieldMeta>>
+    readonly events: readonly string[]
+  }) => void
+  readonly pushTheater: (theaterId: string, value: unknown) => void
+  readonly pushTheme: (scheme: "light" | "dark", tokensCss: string) => void
+  readonly pushComposer: (text: string, note: string) => void
+  readonly close: () => void
+}
+
+const nextFrame = Effect.callback<void>((resume) => {
+  if (typeof requestAnimationFrame !== "function") {
+    const id = setTimeout(() => resume(Effect.void), 0)
+    return Effect.sync(() => clearTimeout(id))
+  }
+  const id = requestAnimationFrame(() => resume(Effect.void))
+  return Effect.sync(() => cancelAnimationFrame(id))
+})
+
+/**
+ * Scoped Effect v4 host controller for a single sandboxed `<iframe>`.
+ * Owns the `MessageChannel`, `load` handshake, `Deferred` port readiness,
+ * `rAF`-coalesced outbound pump (`FiberHandle`), and scoped inbound RPC fibers.
+ */
+export const mountFrontendHost = (iframe: HTMLIFrameElement, handlers: FrontendHostHandlers): FrontendHostSession => {
+  const scope = Effect.runSync(Scope.make())
+  const readyPort = Effect.runSync(Deferred.make<MessagePort>())
+  const pumpHandle = Effect.runSync(FiberHandle.make<void, never>().pipe(Scope.provide(scope)))
+  const rpcHandle = Effect.runSync(FiberHandle.make<void, never>().pipe(Scope.provide(scope)))
+
+  // Coalescing mailbox drained once per animation frame.
+  let closed = false
+  let pendingSnapshot: Extract<HostToGuestMessage, { kind: "snapshot" }> | null = null
+  let pendingProse: Extract<HostToGuestMessage, { kind: "prose:delta" }> | null = null
+  let pendingStatus: Extract<HostToGuestMessage, { kind: "status:change" }> | null = null
+  let pendingStatePatch: Extract<HostToGuestMessage, { kind: "state:patch" }> | null = null
+  let pendingTheme: Extract<HostToGuestMessage, { kind: "theme:change" }> | null = null
+  let pendingComposer: Extract<HostToGuestMessage, { kind: "composer:change" }> | null = null
+  const pendingTheaters = new Map<string, unknown>()
+  let pumpScheduled = false
+
+  const drainToPort = (port: MessagePort) => {
+    if (pendingSnapshot) {
+      const msg = pendingSnapshot
+      pendingSnapshot = null
+      pendingProse = null
+      pendingStatus = null
+      pendingStatePatch = null
+      pendingTheaters.clear()
+      port.postMessage(msg)
+    }
+    if (pendingTheme) {
+      const msg = pendingTheme
+      pendingTheme = null
+      port.postMessage(msg)
+    }
+    if (pendingStatus) {
+      const msg = pendingStatus
+      pendingStatus = null
+      port.postMessage(msg)
+    }
+    if (pendingStatePatch) {
+      const msg = pendingStatePatch
+      pendingStatePatch = null
+      port.postMessage(msg)
+    }
+    if (pendingTheaters.size) {
+      for (const [theaterId, value] of pendingTheaters) {
+        port.postMessage({ kind: "theater:update", theaterId, value } satisfies HostToGuestMessage)
+      }
+      pendingTheaters.clear()
+    }
+    if (pendingProse) {
+      const msg = pendingProse
+      pendingProse = null
+      port.postMessage(msg)
+    }
+    if (pendingComposer) {
+      const msg = pendingComposer
+      pendingComposer = null
+      port.postMessage(msg)
+    }
+  }
+
+  const schedulePump = () => {
+    if (closed || pumpScheduled) return
+    pumpScheduled = true
+    const flushEffect = Effect.gen(function* () {
+      const port = yield* Deferred.await(readyPort)
+      yield* nextFrame
+      yield* Effect.sync(() => {
+        pumpScheduled = false
+        if (!closed) drainToPort(port)
+      })
+    })
+    Effect.runFork(FiberHandle.run(pumpHandle, flushEffect))
+  }
+
+  const handleInbound = (port: MessagePort, raw: unknown) => {
+    if (closed) return
+    const decoded = decodeGuestMessage(raw)
+    if (Option.isNone(decoded)) {
+      handlers.onDiagnostic?.({
+        kind: "contract-warn",
+        viewId: handlers.viewId,
+        code: "invalid-message",
+        message: "invalid-message",
+      })
+      return
+    }
+    const msg = decoded.value
+    switch (msg.kind) {
+      case "ready":
+      case "resize":
+        if (msg.height >= 0) handlers.onHeight?.(msg.height)
+        break
+      case "fill":
+        handlers.onFill?.({ text: msg.text, note: msg.note })
+        break
+      case "lightbox":
+        handlers.onLightbox?.(msg.catalog, msg.item)
+        break
+      case "diagnostic":
+        handlers.onDiagnostic?.(msg.diagnostic)
+        break
+      case "rpc": {
+        const rpcEffect = !handlers.onRpc
+          ? Effect.sync(() => {
+              if (closed) return
+              port.postMessage({
+                kind: "ack",
+                reqId: msg.reqId,
+                ok: false,
+                error: "rpc-unavailable",
+              } satisfies HostToGuestMessage)
+            })
+          : Effect.tryPromise({
+              try: () => handlers.onRpc!(msg.call),
+              catch: (err) => (err instanceof Error ? err.message : String(err)),
+            }).pipe(
+              Effect.match({
+                onSuccess: (snapshot) => {
+                  if (closed) return
+                  port.postMessage({
+                    kind: "ack",
+                    reqId: msg.reqId,
+                    ok: true,
+                    ...(snapshot ? { snapshot } : {}),
+                  } satisfies HostToGuestMessage)
+                },
+                onFailure: (error) => {
+                  if (closed) return
+                  port.postMessage({
+                    kind: "ack",
+                    reqId: msg.reqId,
+                    ok: false,
+                    error,
+                  } satisfies HostToGuestMessage)
+                },
+              }),
+            )
+        Effect.runFork(FiberHandle.run(rpcHandle, rpcEffect))
+        break
+      }
+    }
+  }
+
+  // Acquire MessageChannel and iframe load handshake inside the session Scope.
+  const setup = Effect.acquireRelease(
+    Effect.sync(() => {
+      const channel = new MessageChannel()
+      const { port1, port2 } = channel
+      let transferred = false
+      port1.onmessage = (ev) => handleInbound(port1, ev.data)
+      port1.start()
+
+      const handoff = () => {
+        if (closed || transferred || !iframe.contentWindow) return
+        transferred = true
+        try {
+          iframe.contentWindow.postMessage({ type: "__tavern_port__" }, "*", [port2])
+          Effect.runSync(Deferred.succeed(readyPort, port1))
+        } catch {
+          transferred = false
+        }
+      }
+      iframe.addEventListener("load", handoff)
+      return { port1, handoff }
+    }),
+    ({ port1, handoff }) =>
+      Effect.sync(() => {
+        iframe.removeEventListener("load", handoff)
+        port1.onmessage = null
+        port1.close()
+      }),
+  )
+
+  Effect.runSync(setup.pipe(Scope.provide(scope)))
+
+  return {
+    pushSnapshot(reason, snapshot, tokensCss) {
+      pendingSnapshot = { kind: "snapshot", reason, snapshot, ...(tokensCss !== undefined ? { tokensCss } : {}) }
+      schedulePump()
+    },
+    pushProseDelta(delta, prose, turnNumber) {
+      if (pendingProse && pendingProse.turnNumber === turnNumber) {
+        pendingProse = { kind: "prose:delta", delta: pendingProse.delta + delta, prose, turnNumber }
+      } else {
+        pendingProse = { kind: "prose:delta", delta, prose, turnNumber }
+      }
+      schedulePump()
+    },
+    pushStatus(status) {
+      pendingStatus = { kind: "status:change", status }
+      schedulePump()
+    },
+    pushStatePatch(payload) {
+      pendingStatePatch = { kind: "state:patch", ...payload }
+      schedulePump()
+    },
+    pushTheater(theaterId, value) {
+      pendingTheaters.set(theaterId, value)
+      schedulePump()
+    },
+    pushTheme(scheme, tokensCss) {
+      pendingTheme = { kind: "theme:change", scheme, tokensCss }
+      schedulePump()
+    },
+    pushComposer(text, note) {
+      pendingComposer = { kind: "composer:change", text, note }
+      schedulePump()
+    },
+    close() {
+      if (closed) return
+      closed = true
+      void Effect.runPromise(Scope.close(scope, Exit.void))
+    },
+  }
+}
+
+// ───────── Shared Single IntersectionObserver Viewport Pool & Height Cache ─────────
+
+const callbacks = new WeakMap<Element, (inView: boolean) => void>()
+let sharedObserver: IntersectionObserver | null = null
+
+const getSharedObserver = (): IntersectionObserver | null => {
+  if (typeof IntersectionObserver !== "function") return null
+  if (!sharedObserver) {
+    sharedObserver = new IntersectionObserver(
+      (entries) => {
+        for (const entry of entries) {
+          callbacks.get(entry.target)?.(entry.isIntersecting)
+        }
+      },
+      { rootMargin: "600px 0px" },
+    )
+  }
+  return sharedObserver
+}
+
+/** Observes visibility of a historical `turn`/`past` view slot via the single shared `IntersectionObserver`. */
+export const observeViewport = (el: Element, onChange: (inView: boolean) => void): (() => void) => {
+  const obs = getSharedObserver()
+  if (!obs) {
+    onChange(true)
+    return () => {}
+  }
+  callbacks.set(el, onChange)
+  obs.observe(el)
+  return () => {
+    obs.unobserve(el)
+    callbacks.delete(el)
+  }
+}
+
+const MAX_HEIGHT_CACHE = 2000
+const heightCache = new Map<string, number>()
+
+export const getCachedViewHeight = (key: string): number | undefined => heightCache.get(key)
+
+export const setCachedViewHeight = (key: string, height: number): void => {
+  if (height <= 0) return
+  if (heightCache.size >= MAX_HEIGHT_CACHE && !heightCache.has(key)) {
+    const oldest = heightCache.keys().next().value
+    if (oldest !== undefined) heightCache.delete(oldest)
+  }
+  heightCache.set(key, height)
+}

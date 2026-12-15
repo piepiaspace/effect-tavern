@@ -30,7 +30,7 @@ const blank: Card = {
   guard: [],
 }
 
-const illustrated = { ...blank, views: [{ id: "hud", html: "<span data-text='names.char'></span>" }] }
+const illustrated: Card = { ...blank, views: [{ id: ProductId.make("hud"), html: "<span></span>" }] }
 test("views come back unchanged from the manuscript", () => {
   assert.deepEqual(cardOf(illustrated, manuscriptOf(illustrated)).views, illustrated.views)
 })
@@ -393,7 +393,7 @@ test("The shipped `samples/ferry/ferry.yaml` sample card roundtrips key-for-key 
   assert.deepEqual(errors(cardOf(ferry, m)), [])
 })
 
-test("cardHoles(m, card) also scans read-only card fields, state prompts, and view constants", () => {
+test("cardHoles(m, card) also scans read-only card fields and state prompts", () => {
   const cardWithMacros: Card = {
     ...blank,
     passages: [{ when: { path: "step", op: "gte", value: 1 }, text: "来到{{town}}。", note: "{{guide}}带路。" }],
@@ -403,11 +403,11 @@ test("cardHoles(m, card) also scans read-only card fields, state prompts, and vi
       schema: { type: "object", properties: { oath: { type: "string", "x-prompt": "{{scribe}}守护誓言" } } },
       initial: {},
     },
-    views: [{ id: "hud", consts: { caption: "{{scribeName}}的旅程" }, html: "<span></span>" }],
+    views: [{ id: ProductId.make("hud"), html: "<span></span>" }],
   }
   const found = cardHoles(manuscriptOf(cardWithMacros), cardWithMacros)
   assert.ok(!found.includes("user"))
-  for (const key of ["town", "guide", "oath", "host", "item", "scribe", "scribeName"]) {
+  for (const key of ["town", "guide", "oath", "host", "item", "scribe"]) {
     assert.ok(found.includes(key), `expected ${key} in ${found.join(",")}`)
   }
 })

@@ -55,11 +55,8 @@ views:
     css: ".hud { color: rgb(10, 20, 30); }"
     html: '<div class="hud">潮</div>'
 `
-const hudShell = () => [...document.querySelectorAll<HTMLElement>(".view-shell")].find((h) => h.dataset.view === "hud")
-const hudColor = () => {
-  const hud = hudShell()?.shadowRoot?.querySelector<HTMLElement>(".hud")
-  return hud ? getComputedStyle(hud).color : null
-}
+const hudFrame = () => document.querySelector<HTMLIFrameElement>('.frontend-sandbox[data-view-id="hud"] iframe')
+const hudHasColor = (rgb: string) => Boolean(hudFrame()?.srcdoc.includes(rgb))
 const count = (since: number) => {
   const after = reads.slice(since)
   return { card: after.filter((p) => p === "/api/card").length, nodes: after.filter((p) => p === "/api/nodes").length }
@@ -82,10 +79,12 @@ const run = async () => {
   await quiet()
   await openStory(story)
   check(
-    await until(() => registry.get(page) === "reader" && registry.get(log).nodes.size === 1 && hudColor()),
-    `the reader shows the story and its view (${JSON.stringify(registry.get(page))}, ${registry.get(log).nodes.size}, ${hudColor()})`,
+    await until(
+      () => registry.get(page) === "reader" && registry.get(log).nodes.size === 1 && hudHasColor("rgb(10, 20, 30)"),
+    ),
+    `the reader shows the story and its view (${JSON.stringify(registry.get(page))}, ${registry.get(log).nodes.size})`,
   )
-  check(hudColor() === "rgb(10, 20, 30)", `the view wears its stylesheet: ${hudColor()}`)
+  check(hudHasColor("rgb(10, 20, 30)"), "the view wears its stylesheet")
 
   // The manuscript: an edit autosaves, then the card is saved whole with a new stylesheet; the reader under it sleeps.
   const atManuscript = reads.length
@@ -123,12 +122,11 @@ const run = async () => {
     JSON.stringify(count(back)) === JSON.stringify({ card: 1, nodes: 1 }),
     `one card read and one nodes read on the way back: ${JSON.stringify(count(back))}`,
   )
-  check(await until(() => hudColor() === "rgb(40, 50, 60)"), `the new stylesheet is in effect: ${hudColor()}`)
+  check(await until(() => hudHasColor("rgb(40, 50, 60)")), "the new stylesheet is in effect")
 
   // The settings page edits the story's pack (a name the timeline reads); the reader under it sleeps.
   const atSettings = reads.length
-  const shellBefore = hudShell()
-  const rootBefore = shellBefore?.shadowRoot
+  const frameBefore = hudFrame()
   openSettings("packs", "tide")
   await quiet()
   const placeField = () =>
@@ -153,8 +151,8 @@ const run = async () => {
     `one card read and one nodes read back from the settings: ${JSON.stringify(count(fromSettings))}`,
   )
   check(
-    rootBefore && hudShell() === shellBefore && hudShell()?.shadowRoot === rootBefore,
-    "the mounted view keeps its shell and shadow root across a card read that left it unchanged",
+    Boolean(frameBefore && hudFrame() === frameBefore),
+    "the mounted view keeps its iframe instance across a card read that left it unchanged",
   )
 
   const diagnostics = defects(bridge.end().diagnostics)

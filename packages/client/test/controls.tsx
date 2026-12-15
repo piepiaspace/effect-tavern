@@ -71,9 +71,6 @@ import { closable, mountBack } from "../src/back.ts"
 import { open as openPage } from "../src/pages.ts"
 import { Swipe } from "../src/swipe.ts"
 import { Settlement, StageMenu, Sheet } from "../src/readings.tsx"
-import { ViewBlock } from "../src/view-shell.tsx"
-import { compileView } from "@effect-tavern/runtime/src/view-template.ts"
-import type { CompiledView } from "@effect-tavern/runtime/src/view-shell.ts"
 import { card, page, registry, type StoryRow } from "../src/store.ts"
 import { t } from "../src/i18n.ts"
 import { paletteLabel } from "../src/pack.ts"
@@ -244,31 +241,6 @@ const [wave, setWave] = createSignal<Hat>({
   toolChoice: "auto",
 })
 let waveSaved: Hat | undefined
-
-const fillView = (id: string, html: string): CompiledView => ({
-  id,
-  consumes: ["diary"],
-  residency: "turn",
-  html,
-  tree: compileView({ html }),
-})
-const fills = fillView(
-  "fills",
-  '<button class="fill-padded" data-fill="state.padded">照抄</button><button class="fill-blank" data-fill="state.blank">空白</button>',
-)
-const nameless = fillView(
-  "nameless",
-  '<button class="fill-text" data-fill="value" data-text="state.empty"></button><button class="fill-hidden" data-fill="value"><span aria-hidden="true">→</span></button><button class="fill-unless" data-fill="value"><span data-unless="value">无</span></button>',
-)
-const fillCard = makeCardView({
-  id: CardId.make("fills"),
-  layer: { theaters: [{ id: ProductId.make("diary"), text: "", from: "card" }] },
-})
-const fillNode = {
-  ...timelineNode(9, null, "正文"),
-  theater: { diary: "雨停了" },
-  state: { padded: "  留下  ", blank: "   ", empty: "" },
-}
 const sheet = dialogHandle()
 const prompt = dialogHandle()
 const modal = dialogHandle()
@@ -389,9 +361,6 @@ render(
         />
         <MediaFrame id="media-broken-probe" as="figure" url="data:image/png;base64,broken" label="断缆旧图" lightbox />
         <MediaFrame id="media-missing-probe" as="figure" url={undefined} label="未明江景" lightbox />
-      </div>
-      <div id="fill-probe">
-        <ViewBlock view={fills} card={fillCard} node={fillNode} latest />
       </div>
       <span id="install-keys">
         <InstallKeys />
@@ -1009,39 +978,6 @@ const run = async () => {
   closeLightbox()
   await quiet()
   check(!document.querySelector(".lightbox"), "closeLightbox() dismisses Lightbox")
-
-  // ViewBlock data-fill edge cases (normal live fill is in view-shell.tsx): padded text, blank fill, nameless buttons.
-  const fillProbe = (cls: string) =>
-    document.querySelector("#fill-probe .view-shell")?.shadowRoot?.querySelector<HTMLButtonElement>(`button.${cls}`)
-  const fillEntry = (label: string) => agent.snapshot().find((e) => e.label === label && !e.offPage)
-  check(await until(() => !!fillProbe("fill-padded")), "the fill probe view mounts its buttons")
-  check(
-    fillProbe("fill-blank")?.disabled && fillEntry("空白")?.disabled && !fillEntry("空白")?.actions.length,
-    "a fill button with only whitespace at its path is disabled",
-  )
-  const fillPadded = await agent.act({ steps: [{ ref: "照抄", action: "press" }] })
-  await quiet()
-  check(
-    fillPadded.ok && registry.get(composition).text === "  留下  ",
-    `a fill button preserves surrounding whitespace: ${JSON.stringify(registry.get(composition).text)}`,
-  )
-  const namelessHost = document.createElement("div")
-  document.body.append(namelessHost)
-  const disposeNameless = render(
-    () => <ViewBlock view={nameless} card={fillCard} node={fillNode} latest />,
-    namelessHost,
-  )
-  await quiet()
-  const namelessButtons = [...(namelessHost.querySelector(".view-shell")?.shadowRoot?.querySelectorAll("button") ?? [])]
-  check(
-    namelessButtons.length === 3 &&
-      namelessButtons.every((b) => b.disabled) &&
-      agent.snapshot().every((e) => e.offPage || e.label || !e.actions.length),
-    "nameless fill buttons stay disabled and offer the agent nothing to press",
-  )
-  disposeNameless()
-  namelessHost.remove()
-  await quiet()
 
   // ModelDialog 3-way structured output menu via agent bridge.
   openModel?.({ id: ModelId.make("uncut-model") })

@@ -216,7 +216,9 @@ test("ferry & ri cards validate, project media/views, and preserve branch contra
     })
     const guardedCard = {
       ...ferry,
-      views: ferry.views!.map((v) => (v.consumes?.includes("inner") ? { ...v, when: { path: "天气", is: "晴" } } : v)),
+      views: ferry.views!.map((v) =>
+        v.consumes?.includes(ProductId.make("inner")) ? { ...v, when: { path: "天气", is: "晴" } } : v,
+      ),
     }
     const S = makeSession({ card: guardedCard, rows: () => ({}), model: () => genericFake })
     const root = S.greet(ferry.greetings[0]).node!

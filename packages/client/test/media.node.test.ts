@@ -476,18 +476,6 @@ test("media URLs, variants, theaters, portraits and the gallery", async () => {
       headContext: sunnyEbbedCtx,
     })
     const byKey = (g: ReturnType<typeof resolveGallery>) => new Map(g.items.map((i) => [`${i.catalog}/${i.id}`, i]))
-    // The server reprojects visible images for each node, including a former head after a reload.
-    const seen = { kind: "view", viewId: "water", slot: "lantern", catalog: "crossings", item: "rain_lantern" } as const
-    const node = { id: 13, prose: "潮起。", media: { viewImages: [seen] } }
-    const next = { id: 14, prose: "潮落。" }
-    for (const [branch, expected] of [
-      [[node], true],
-      [[node, next], true],
-      [[next], false],
-    ] as const) {
-      const gallery = resolveGallery(view, { storyOpen: true, pathNodes: branch })
-      assert.equal(byKey(gallery).get("crossings/rain_lantern")?.revealed, expected)
-    }
     const shortened = resolveGallery(view, {
       storyOpen: true,
       pathNodes: sunnyPath.map((n) => (n.id === 7 ? { ...n, prose: "渡口。" } : n)),

@@ -46,8 +46,10 @@ export function consumableSurface(
 
 export type MountReason = "guard-false" | "turn-nothing" | "latest-not-head" | "past-is-head"
 
-export const viewApplies = (view: Pick<ViewSpec, "id" | "when">, node: { applicableViews?: readonly string[] }): boolean =>
-  !view.when || !!node.applicableViews?.includes(view.id)
+export const viewApplies = (
+  view: Pick<ViewSpec, "id" | "when">,
+  node: { applicableViews?: readonly string[] },
+): boolean => !view.when || !!node.applicableViews?.includes(view.id)
 
 /**
  * Single mount predicate shared across runtime, client, and CLI.

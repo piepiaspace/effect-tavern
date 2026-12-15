@@ -25,7 +25,13 @@ import { checkCondAgainstState, checkPatchAgainstState } from "./state-check.ts"
 import { checkStorybook } from "./storybook.ts"
 import { catalogOfTheater, compileTheaterSchema, DEFAULT_THEATER_SCHEMA, type Theater } from "./theater.ts"
 import { transpileViewScript } from "./frontend/document.ts"
-import { consumableSurface, effectiveResidency, effectiveSurface, residencyOverlaps, type ViewResidency } from "./frontend/schema.ts"
+import {
+  consumableSurface,
+  effectiveResidency,
+  effectiveSurface,
+  residencyOverlaps,
+  type ViewResidency,
+} from "./frontend/schema.ts"
 
 const dupes = (ids: readonly string[]) => [...new Set(ids.filter((x, i) => ids.indexOf(x) !== i))]
 export const identifier = /^[\p{L}\p{N}_:.\-{}]+$/u
@@ -375,8 +381,7 @@ const rules: Rule[] = [
           const at = path ? `${path}.${k}` : k
           broken(k, at, "the key")
           // the state tree, a theater's schema, a view's constants and a patch's value are data, not the card's ids
-          const payload =
-            /^state$|^theaters\[\d+\]\.schema$/.test(at) || (k === "value" && "op" in v)
+          const payload = /^state$|^theaters\[\d+\]\.schema$/.test(at) || (k === "value" && "op" in v)
           visit(x, at, k, data || payload)
         })
     }
@@ -752,7 +757,7 @@ const rules: Rule[] = [
   },
   // Views, the closed media bindings (`Card.media`), `Catalog.kind` consistency, and production HTTPS asset paths on
   // bound catalogs.
-  (card, compiled, options) => {
+  (card) => {
     if (!card.media && !card.views?.length) return []
     const media = card.media ?? {}
     const out: Diagnostic[] = []
@@ -777,7 +782,8 @@ const rules: Rule[] = [
       const res = effectiveResidency(view)
       if (surface === "stage") {
         stageCount++
-        if (stageCount > 1) bad("a card may declare at most one stage view", path, "combine stage surfaces into one view")
+        if (stageCount > 1)
+          bad("a card may declare at most one stage view", path, "combine stage surfaces into one view")
       }
       for (const [i, cid] of (view.consumes ?? []).entries()) {
         const at = `${path}.consumes[${i}]`

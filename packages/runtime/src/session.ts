@@ -225,7 +225,7 @@ export const makeSession = ({
       { model: modelFor, decision: decisionFor, hat },
       { evidence: contextPort, runCodeModeEffect, dreaming, cardDreaming: () => getPrepared().card.memory?.dreaming },
     )
-    const { card, compiledState, theaters, catalogs, layer, change } = pipeline
+    const { card, compiledState, theaters, catalogs, change } = pipeline
     const views = A.prepared.views
     const moveHead = (next: Parameters<typeof held.commit>[0]) => {
       const old = held.log.head

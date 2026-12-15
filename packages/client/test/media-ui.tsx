@@ -463,20 +463,10 @@ const runPhaseOne = async (isDesktop: boolean) => {
   await waitTurnSettled(0)
   check(registry.get(page) === "reader", "Begin lands in Reader on sunny0 (#0)")
 
-  const hud = () => document.querySelector(".view-shell[data-view=ferry_hud]")?.shadowRoot
-  check(
-    await until(
-      () => hud()?.querySelector(".badge")?.textContent === "北岸" || !!hud()?.querySelector(".badge")?.textContent,
-    ),
-    "Greeting mounts its projected HUD",
-  )
+  const hud = () => document.querySelector<HTMLIFrameElement>('.frontend-sandbox[data-view-id="ferry_hud"] iframe')
+  check(await until(() => !!hud() && hud()!.srcdoc.includes("白沙渡")), "Greeting mounts its projected HUD")
   if (isDesktop) {
     check(!document.querySelector(".reader-portraits"), "desktop leaves the reader margin empty")
-    check(await until(() => !!hud()?.querySelector(".media-hit")), "HUD portrait loads")
-    hud()?.querySelector<HTMLButtonElement>(".media-hit")?.click()
-    check(await until(() => !!document.querySelector(".lightbox")), "HUD portrait opens the host lightbox")
-    await systemBack(1)
-    await quiet()
   } else {
     check(!document.querySelector(".reader-portraits"), "mobile Reader hides desktop .reader-portraits")
     const stripPortraits = document.querySelector<HTMLButtonElement>(".strip-portraits")
@@ -586,7 +576,7 @@ const runPhaseOne = async (isDesktop: boolean) => {
 
   const scroller = document.querySelector<HTMLElement>(".scroll")!
   const sec2 = document.getElementById("node-1")!
-  check(!hud(), "previous HUD retires while record is pending")
+  check(Boolean(hud()), "latest HUD stays mounted in stable tail slot while record is pending")
   const paras2 = [...sec2.querySelectorAll<HTMLParagraphElement>(":scope > .md > p")]
   check(paras2.length === 3, `Turn 1 rendered 3 paragraphs (got ${paras2.length})`)
   // Place paragraph 1 near the top of `.scroll` so `scrollTop > 0` and `< maxScroll`
@@ -614,14 +604,14 @@ const runPhaseOne = async (isDesktop: boolean) => {
   const heldState = await waitForMedia((s) => s.pending.length === 1)
   check(Boolean(heldState), "misty_pier image request is suspended on mediaControl hold gate")
 
-  // Dual portraits (`ferryman/high_tide` + `passenger/aboard_night`) commit & decode immediately while `misty_pier` is held!
+  // Dual portraits (`ferryman/high_tide` + `passenger/aboard_night`) commit immediately while `misty_pier` is held!
   if (isDesktop) {
     check(
       await until(() => {
-        const frames = [...(hud()?.querySelectorAll(".media-frame") ?? [])]
-        return frames.length === 2 && frames.every((f) => f.getAttribute("data-state") === "ready")
+        const portraits = registry.get(log).nodes.get(NodeId.make(1))?.media?.portraits ?? []
+        return portraits.length === 2 && Boolean(hud())
       }),
-      "desktop dual portraits (high_tide + aboard_night) decode immediately while illustration is held",
+      "desktop dual portraits (high_tide + aboard_night) commit while illustration is held",
     )
     const mainAfterPortraits = document.querySelector("main")!.getBoundingClientRect()
     check(
@@ -770,11 +760,10 @@ const runPhaseOne = async (isDesktop: boolean) => {
 
   if (isDesktop) {
     check(
-      await until(
-        () =>
-          hud()?.querySelectorAll(".media-frame").length === 1 &&
-          hud()?.querySelector("img")?.getAttribute("alt") === "船夫·静候渡客",
-      ),
+      await until(() => {
+        const portraits = registry.get(log).nodes.get(NodeId.make(3))?.media?.portraits ?? []
+        return portraits.length === 1 && portraits[0]?.item === "calm" && Boolean(hud())
+      }),
       "Turn 3 ebb tide + aboard=false removes passenger and returns ferryman to calm on desktop",
     )
   } else {
@@ -910,19 +899,17 @@ const runPhaseOne = async (isDesktop: boolean) => {
   await quiet()
 
   check(
-    (isDesktop ? hud()?.querySelectorAll(".media-frame").length : document.querySelectorAll(".strip-avatar").length) ===
-      2,
+    (isDesktop
+      ? (registry.get(log).nodes.get(NodeId.make(2))?.media?.portraits?.length ?? 0)
+      : document.querySelectorAll(".strip-avatar").length) === 2,
     "before setField, active path shows 2 portraits (ferryman/high_tide + passenger/aboard_night)",
   )
-  const beforeEdit = hud()!.querySelector("details")!
-  beforeEdit.open = false
+  const beforeEditFrame = hud()
   turn.setField(NodeId.make(1), [{ op: "replace", path: "/潮位", value: 0 }])
   check(
     await until(() => {
       const sunny2Portraits = registry.get(log).nodes.get(NodeId.make(2))?.media?.portraits ?? []
-      const domCount = isDesktop
-        ? hud()?.querySelectorAll(".media-frame").length
-        : document.querySelectorAll(".strip-avatar").length
+      const domCount = isDesktop ? sunny2Portraits.length : document.querySelectorAll(".strip-avatar").length
       return (
         sunny2Portraits.length === 1 && sunny2Portraits[0]?.item === "calm" && domCount === 1 && !registry.get(working)
       )
@@ -931,7 +918,7 @@ const runPhaseOne = async (isDesktop: boolean) => {
   )
   await quiet()
 
-  check(hud()?.querySelector("details") === beforeEdit && !beforeEdit.open, "setField preserves the folded HUD")
+  check(Boolean(beforeEditFrame && hud() === beforeEditFrame), "setField preserves the mounted HUD iframe")
 
   // ── Pre-reload checks + arm controllable `404` broken image for (g) `location.reload()` ──
   visibleControlsHaveNames("pre-reload")
@@ -1031,8 +1018,8 @@ const runPhaseTwo = async (isDesktop: boolean) => {
   )
   dismiss()
   check(
-    await until(() => document.querySelector("#node-2 [data-view=gauge]")),
-    "dismissing the draft restores the head's HUD",
+    await until(() => document.querySelector('.frontend-latest-slot [data-view-id="gauge"] iframe')),
+    "dismissing the draft keeps the head's HUD mounted",
   )
   await fetchNodes()
   check(
@@ -1153,10 +1140,10 @@ const runPhaseTwo = async (isDesktop: boolean) => {
   }))
   await mount(true)
   await modelControl({ clear: true, demands: [{ postcard: "雨灯仍在。" }] })
-  const gauge = () => sec1.querySelector("[data-view=gauge]")?.shadowRoot?.querySelector("details")
-  check(await until(() => !!gauge()?.open), "gauge opens on the current turn")
-  const folded = gauge()!
-  folded.open = false
+  const gaugeFrame = () =>
+    document.querySelector<HTMLIFrameElement>('.frontend-latest-slot [data-view-id="gauge"] iframe')
+  check(await until(() => Boolean(gaugeFrame())), "gauge mounts in stable tail slot on the current turn")
+  const beforeDemandFrame = gaugeFrame()
   turn.demand(NodeId.make(0), ProductId.make("postcard"))
   const letter = () =>
     [...sec1.querySelectorAll(".product.theater")].find((el) => el.textContent?.includes("雨灯仍在。"))
@@ -1164,7 +1151,7 @@ const runPhaseTwo = async (isDesktop: boolean) => {
     await until(() => !!letter()?.querySelector(".acts button")),
     "pack product renders its answer with a reroll button",
   )
-  check(gauge() === folded && !folded.open, "demand keeps the same folded status view")
+  check(Boolean(beforeDemandFrame && gaugeFrame() === beforeDemandFrame), "demand keeps the same status view iframe")
   await mount(false)
   check(!sec1.textContent?.includes("雨灯仍在。"), "unmounted pack stops presenting its product")
   await mount(true)

@@ -1,5 +1,5 @@
 import { Option, Schema } from "effect"
-import { describe, expect, it } from "vitest"
+import { describe, expect, it } from "vite-plus/test"
 import type { Card } from "../src/card.ts"
 import {
   buildFrontendDocument,
