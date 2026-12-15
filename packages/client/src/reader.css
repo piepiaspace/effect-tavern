@@ -480,6 +480,7 @@ p {
 }
 :is(.spoke, .illust, .group > summary):focus-within .acts,
 main > section:focus-within > :is(.actions, .theater) .acts,
+main > .head-actions:focus-within > .actions .acts,
 :is(.spoke, .actions, .theater, .illust, .group > summary) .acts:has([aria-expanded="true"]) {
   opacity: 1;
   translate: 0 0;
@@ -1040,7 +1041,10 @@ button.chip:active:not(:disabled) {
 @media (hover: hover) and (pointer: fine) {
   :is(.spoke, .illust, .group > summary):hover .acts,
   main > section:hover .illust .acts,
-  main > section:hover > :is(.actions, .theater) .acts {
+  main > section:hover > :is(.actions, .theater) .acts,
+  main > section:last-of-type:hover ~ .head-actions > .actions .acts,
+  main > .frontend-latest-slot:hover ~ .head-actions > .actions .acts,
+  main > .head-actions:hover > .actions .acts {
     opacity: 1;
     translate: 0 0;
   }
@@ -1084,10 +1088,6 @@ main:has(> .frontend-latest-slot) > section:last-of-type {
   display: flex;
   flex-direction: column;
   gap: var(--gap-item);
-  > .actions .acts {
-    opacity: 1;
-    translate: 0 0;
-  }
 }
 
 .frontend-node-slot {
