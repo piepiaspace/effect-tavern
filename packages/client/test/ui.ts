@@ -12,6 +12,7 @@ import { dirname, extname, join, resolve } from "node:path"
 import { deflateSync } from "node:zlib"
 import { fake, type FakeCall } from "@effect-tavern/provider"
 import { defaultAnswer, readStage } from "@effect-tavern/runtime/support/script.ts"
+import { bunPreparePure } from "@effect-tavern/runtime/support/sandbox.ts"
 import { open as openData } from "../../server/src/data.ts"
 import { app } from "../../server/src/serve.ts"
 import { tavern } from "../../server/src/tavern.ts"
@@ -689,6 +690,7 @@ function createMediaUiHost(): FixtureHost {
     pinned: true,
     scripted: true,
     page: true,
+    preparePure: bunPreparePure,
   })
 
   return {

@@ -82,6 +82,42 @@ views:
       document.getElementById("val")!.textContent = String(tavern.current.value ?? "")
 `
 
+const STAGE_MECHANICS_CARD = `id: stage_mechanics_card
+title: 全舞台机制卡
+summary: "验证 surface: stage 全舞台接管、tavern.act 确定性机制循环与逃生开关。"
+version: "1.0"
+source: hand
+fiction:
+  - id: base
+    text: 柜台后摆着一排药水。
+greetings:
+  - text: 欢迎来到商店。
+state:
+  schema:
+    type: object
+    properties:
+      gold: { type: integer, minimum: 0, maximum: 999 }
+      clicks: { type: integer, minimum: 0, "x-hidden": true }
+    required: [gold, clicks]
+  initial: { gold: 20, clicks: 0 }
+logic: |
+  export function act(state, action) {
+    if (action.type === "buy") {
+      return { state: { gold: state.gold - 5, clicks: state.clicks + 1 }, events: ["bought"] }
+    }
+    return state
+  }
+lore: []
+guard: []
+views:
+  - id: stage_app
+    label: 商店舞台
+    surface: stage
+    html: '<div id="stage">stage</div>'
+    script: |
+      void tavern.act("buy")
+`
+
 const failures: string[] = []
 const require = (ok: unknown, label: string) => {
   if (!ok) failures.push(label)
@@ -259,6 +295,37 @@ const run = async () => {
     escapeBtn?.click()
     await quiet()
     require(Boolean(document.querySelector(".frontend-latest-slot iframe")), "toggling off restores sandbox")
+
+    // 3. Wave 2 Stage takeover + Tier 2 tavern.act loop + escape hatch.
+    const stageCard = await importCard(STAGE_MECHANICS_CARD)
+    await showCard(stageCard.id)
+    await quiet()
+    const stageBegin = document.querySelector<HTMLButtonElement>(".manifest button.begin")
+    require(Boolean(stageBegin), "Stage card renders .begin button")
+    stageBegin?.click()
+    require(await until(
+      () => Boolean(document.querySelector(".frontend-stage iframe")),
+      5000,
+    ), "surface: stage takes over reader viewport")
+    require(!document.querySelector(".scroll"), "native .scroll is hidden while stage view owns viewport")
+    require(await until(() => {
+      const head = registry.get(log).head
+      const st =
+        head !== null
+          ? (registry.get(log).nodes.get(head)?.latestContext?.state as { gold?: number; clicks?: number } | undefined)
+          : undefined
+      return st?.gold === 15 && st?.clicks === 1
+    }, 5000), "tavern.act mutates state + x-hidden field via Tier 2 QuickJS without LLM call")
+
+    const stageEscape = [...document.querySelectorAll<HTMLButtonElement>("button")].find(
+      (b) => b.getAttribute("aria-label") === t("side.nativeView"),
+    )
+    require(Boolean(stageEscape), "escape hatch remains accessible outside stage sandbox")
+    stageEscape?.click()
+    await quiet()
+    require(!document.querySelector(".frontend-stage"), "escape hatch hides stage sandbox")
+    require(Boolean(document.querySelector(".scroll")), "escape hatch restores native reading flow immediately")
+    setNativeViewOnly(false)
   }
 
   const diags = defects(bridge.end().diagnostics)

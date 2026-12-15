@@ -29,6 +29,7 @@ import {
   Show,
 } from "solid-js"
 import { read } from "./bridge.ts"
+import { ReaderFrontendShell } from "./frontend/shell-surfaces.tsx"
 import { LatestViewSlot, NodeViewSlots } from "./frontend/surfaces.tsx"
 import { Composer } from "./composer.tsx"
 import { copyText } from "./host.ts"
@@ -58,7 +59,6 @@ import { Swipe } from "./swipe.ts"
 import { gutter, wide } from "./viewport.ts"
 import {
   childrenByParent,
-  composition,
   updateComposition,
   dismiss,
   draft,
@@ -919,11 +919,6 @@ const Reader = (props: { covered?: boolean }) => {
   const phase = read(stage)
   const err = read(error)
   const gone = read(lost)
-  const busy = read(working)
-  const comp = read(composition)
-  // the draft hangs under its parent: a sibling of a past turn cuts the line there while it is written
-  // equal by its nodes: the draft changes every frame while prose streams, and a fresh but same slice must not
-  // re-run every section ([UNSTABLE_MEMO_OUTPUT] under the diagnostics)
   const parent = read(draftParent)
   const open = read(drafting)
   const shown = createMemo(() => drawn(line(), parent() === undefined ? null : { parent: parent()! }), {
@@ -938,37 +933,38 @@ const Reader = (props: { covered?: boolean }) => {
     },
   )
   return (
-    <div class="panel" data-covered={props.covered ? "true" : undefined} inert={props.covered}>
-      <div class="scroll">
-        <main>
-          {/* keyed by id: a snapshot read back (after a stop) refreshes each section in place instead of rebuilding them */}
-          <For each={shown()} keyed={(n) => n.id}>
-            {(n, i) => (
-              <Section
-                node={n()}
-                n={i() + 1}
-                covered={!!props.covered}
-                last={!open() && i() === shown().length - 1}
-                recent={i() >= shown().length - 4}
-              />
-            )}
-          </For>
-          <Show when={d()}>
-            {(dr) => <Draft d={dr()} phase={phase()} error={err()} lost={gone()} covered={!!props.covered} />}
-          </Show>
-          <LatestViewSlot
-            card={storyCard.current}
-            headNode={headNode()}
-            turnNumber={shown().length}
-            status={{ phase: phase() ?? "idle", busy: busy(), streaming: open() }}
-            draftProse={d()?.text}
-            composer={{ text: comp().text, note: comp().note }}
-          />
-        </main>
-      </div>
-      <Composer />
-      <Latest />
-    </div>
+    <ReaderFrontendShell
+      card={storyCard.current}
+      nodes={shown()}
+      covered={props.covered}
+      scrollContent={
+        <div class="scroll">
+          <main>
+            <For each={shown()} keyed={(n) => n.id}>
+              {(n, i) => (
+                <Section
+                  node={n()}
+                  n={i() + 1}
+                  covered={!!props.covered}
+                  last={!open() && i() === shown().length - 1}
+                  recent={i() >= shown().length - 4}
+                />
+              )}
+            </For>
+            <Show when={d()}>
+              {(dr) => <Draft d={dr()} phase={phase()} error={err()} lost={gone()} covered={!!props.covered} />}
+            </Show>
+            <LatestViewSlot card={storyCard.current} headNode={headNode()} turnNumber={shown().length} />
+          </main>
+        </div>
+      }
+      footerContent={
+        <>
+          <Composer />
+          <Latest />
+        </>
+      }
+    />
   )
 }
 

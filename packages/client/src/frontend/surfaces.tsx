@@ -10,6 +10,7 @@ import type {
   FrontendRpcCall,
   FrontendSnapshot,
   FrontendStatus,
+  StageTurnEntry,
 } from "@effect-tavern/runtime/src/frontend/protocol.ts"
 import { effectiveSurface, type ViewSpec } from "@effect-tavern/runtime/src/frontend/schema.ts"
 import type { CardView } from "@effect-tavern/runtime/src/library.ts"
@@ -19,7 +20,7 @@ import { compileState, fieldMeta, type CompiledState } from "@effect-tavern/runt
 import { createEffect, createMemo, createSignal, For, onSettled, Show } from "solid-js"
 import { read } from "../bridge.ts"
 import { openLightbox } from "../lightbox.tsx"
-import { stories, updateComposition } from "../store.ts"
+import { composition, draft, drafting, stage, stories, updateComposition, working } from "../store.ts"
 import { turn } from "../turn.ts"
 import {
   getCachedViewHeight,
@@ -51,7 +52,7 @@ const namesOf = (card: CardView): Readonly<Record<string, string>> => {
   return raw && typeof raw === "object" ? raw : {}
 }
 
-const buildNodeSnapshot = (input: {
+export const buildNodeSnapshot = (input: {
   readonly view: ViewSpec
   readonly card: CardView
   readonly node: Node
@@ -60,6 +61,7 @@ const buildNodeSnapshot = (input: {
   readonly interactive: boolean
   readonly status: FrontendStatus
   readonly draftProse?: string
+  readonly history?: readonly StageTurnEntry[]
   readonly composer?: { readonly text: string; readonly note: string }
 }): FrontendSnapshot => {
   const state = input.node.latestContext?.state ?? input.node.state ?? {}
@@ -96,6 +98,7 @@ const buildNodeSnapshot = (input: {
       end: input.node.end,
     },
     names: namesOf(input.card),
+    ...(input.history !== undefined ? { history: input.history } : {}),
     media,
     composer: input.composer,
     scheme: currentThemeScheme(),
@@ -252,7 +255,10 @@ export const FrontendSandbox = (props: FrontendSandboxProps) => {
   )
 }
 
-const runReaderRpc = async (call: FrontendRpcCall, head: Node | undefined): Promise<FrontendSnapshot | undefined> => {
+export const runReaderRpc = async (
+  call: FrontendRpcCall,
+  head: Node | undefined,
+): Promise<FrontendSnapshot | undefined> => {
   if (call.method === "send") {
     updateComposition({
       text: call.text,
@@ -279,18 +285,32 @@ const runReaderRpc = async (call: FrontendRpcCall, head: Node | undefined): Prom
  * Mounted directly in `<main>` after `<For>` and `<Draft>` so `iframe` instances are NEVER reparented
  * across streaming, record settlement, or new turns (FR-2 / DP-2).
  */
-const sameViews = (a: readonly ViewSpec[], b: readonly ViewSpec[]) =>
+export const sameViews = (a: readonly ViewSpec[], b: readonly ViewSpec[]) =>
   a.length === b.length && a.every((v, i) => v === b[i])
+
+export const isCheckoutTransition = (prev: Node | undefined, next: Node | undefined): boolean =>
+  Boolean(prev && next && next.id !== prev.id && next.parent !== prev.id)
 
 export const LatestViewSlot = (props: {
   readonly card: CardView | null | undefined
   readonly headNode: Node | undefined
   readonly turnNumber: number
-  readonly status: FrontendStatus
-  readonly draftProse: string | undefined
-  readonly composer: { readonly text: string; readonly note: string }
   readonly onRpc?: (call: FrontendRpcCall) => Promise<FrontendSnapshot | undefined>
 }) => {
+  const phase = read(stage)
+  const busy = read(working)
+  const open = read(drafting)
+  const d = read(draft)
+  const comp = read(composition)
+  const status = createMemo<FrontendStatus>(() => ({ phase: phase() ?? "idle", busy: busy(), streaming: open() }))
+  const composer = createMemo(() => ({ text: comp().text, note: comp().note }))
+  let prevHead: Node | undefined
+  const reason = createMemo<"update" | "checkout">(() => {
+    const next = props.headNode
+    const r = isCheckoutTransition(prevHead, next) ? "checkout" : "update"
+    prevHead = next
+    return r
+  })
   const views = createMemo(
     () => {
       if (nativeViewOnly() || !props.card?.views?.length || !props.headNode) return []
@@ -315,22 +335,21 @@ export const LatestViewSlot = (props: {
                 node: props.headNode!,
                 turnNumber: props.turnNumber,
                 latest: true,
-                interactive: !props.status.busy,
-                status: props.status,
-                composer: props.composer,
+                interactive: !status().busy,
+                status: status(),
+                composer: composer(),
               }),
             )
             const streaming = createMemo(() =>
-              props.draftProse !== undefined && props.headNode
-                ? { prose: props.draftProse, turnNumber: props.turnNumber + 1 }
-                : null,
+              d()?.text !== undefined && props.headNode ? { prose: d()!.text, turnNumber: props.turnNumber + 1 } : null,
             )
             return (
               <FrontendSandbox
                 view={view()}
                 snapshot={snap()}
+                snapshotReason={reason()}
                 streamingProse={streaming()}
-                status={props.status}
+                status={status()}
                 onRpc={handleRpc}
               />
             )
