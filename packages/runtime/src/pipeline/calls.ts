@@ -169,12 +169,6 @@ export const callsFor = (
       Effect.tapError((e) => emit({ ...failedCall(phase, [], undefined, Date.now(), e), ...about })),
       Effect.map((M) => unlessStopped(M, emit.stopped)),
     )
-  /** Resolves `phase`'s model without recording a fault when absent (for optional probes like warm dreaming). */
-  const tryModel = (phase: Phase, emit: Emit, as: Phase = phase) =>
-    configured(() => modelFor(phase, emit.observe(as))).pipe(
-      Effect.map((M) => unlessStopped(M, emit.stopped)),
-      Effect.option,
-    )
   // Binding a Decision connection is local. Only decide() sends a request.
   const hasDecision = () => Effect.runSync(configured(() => !!decisionFor?.()).pipe(Effect.orElseSucceed(() => false)))
   const resolveDecision = (phase: Phase, emit: Emit) =>
@@ -445,5 +439,5 @@ export const callsFor = (
         ),
       )
     })
-  return { ask, resolveModel, tryModel, resolveDecision, hasDecision, obj, native, decisionPass }
+  return { ask, resolveModel, resolveDecision, hasDecision, obj, native, decisionPass }
 }

@@ -45,8 +45,13 @@ const entry = (n: NoteMeta) => ({
   updatedAtTurn: n.updatedAtTurn,
 })
 
-/** `host.notes`: read-only, each answer within the evidence budget. */
-export const notesHost = (notes: Notes, port: Pick<StoryContextPort, "readNoteBodies">): HostTools => {
+/** `host.notes`: read-only, each answer within the evidence budget. `read`: where the keys whose body came back whole
+ *  are kept, for a stage that may rewrite only what it read (a dream). */
+export const notesHost = (
+  notes: Notes,
+  port: Pick<StoryContextPort, "readNoteBodies">,
+  read?: Set<string>,
+): HostTools => {
   const cache = new Map<ObjectId, string>()
   const bodies = (hashes: readonly ObjectId[]): ReadonlyMap<ObjectId, string> => {
     const missing = [...new Set(hashes)].filter((h) => !cache.has(h))
@@ -91,6 +96,7 @@ export const notesHost = (notes: Notes, port: Pick<StoryContextPort, "readNoteBo
         const share = Math.floor(room / (found.length - i)) - utf8Bytes(JSON.stringify(shell)) - 16
         const { text: body, truncated } = truncateUtf8(texts.get(n.bodyHash) ?? "", share, "json")
         const out = { key: n.key, body, turnRefs: n.turnRefs, ...(truncated && { truncated }) }
+        if (!truncated) read?.add(n.key)
         room -= utf8Bytes(JSON.stringify(out)) + 1
         return out
       })

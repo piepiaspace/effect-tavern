@@ -1,4 +1,4 @@
-// Post-turn & sleep off-stage orchestration (`prepareMotifs` and `runRecordCodeMode`).
+// Post-turn & sleep off-stage orchestration (`prepareMotifs`, `keepNotes` and `runRecordCodeMode`).
 import { modelError, type Model } from "@effect-tavern/provider"
 import { Effect, Schema } from "effect"
 import { epoch } from "../history.ts"
@@ -10,7 +10,9 @@ import type { TurnSignal } from "../pipeline/signal.ts"
 import { recordAsk } from "../request.ts"
 import type { TurnError } from "../session.ts"
 import { utf8Bytes } from "./evidence.ts"
+import { DreamOutput, DreamPick, dreamReference, noteBodies, planDream } from "./dream.ts"
 import type { Notes } from "./notes.ts"
+import { DREAM, DREAM_CODE, DREAM_PICK } from "./prompts.ts"
 import { sandboxSessionFor } from "./sandbox-session.ts"
 import { isRecord, recentScenes, RECORD_STATE_SNAPSHOT_MAX_BYTES, type ContextEngineDeps } from "./shared.ts"
 
@@ -22,6 +24,19 @@ export interface PrepareMotifsInput {
   readonly path: readonly Turn[]
   readonly node: Turn
   readonly pre: Parameters<ReturnType<typeof callsFor>["ask"]>[0]
+}
+
+export interface KeepNotesInput {
+  readonly emit: Emit
+  readonly signal: TurnSignal
+  /** The branch up to the node the dream stands on. */
+  readonly path: readonly Turn[]
+  readonly pre: Parameters<ReturnType<typeof callsFor>["ask"]>[0]
+  /** The turns since the notes were last kept, within the request's ceiling. */
+  readonly fresh: readonly Turn[]
+  /** The notes in force at the node. */
+  readonly notes: Notes
+  readonly state: Schema.Json
 }
 
 export interface RunRecordCodeModeInput<T> {
@@ -57,6 +72,73 @@ export const makePostTurn = (deps: ContextEngineDeps) => {
         calls.ask(pre, node.input, { stage: "direct", sleep: "motifs", history }),
       )
       return [...new Set(out.motifs?.map((s) => s.trim()).filter(Boolean))]
+    })
+
+  /** A dream's answer, and the notes it read whole (all it may rewrite). With tools and notes to read, the sandbox:
+   *  it opens what it judges worth checking. Without, the notes it is shown: every body when they fit the evidence
+   *  budget, else first the ones it picks from the directory. */
+  const keepNotes = (
+    args: KeepNotesInput,
+  ): Effect.Effect<{ readonly out: DreamOutput; readonly read: ReadonlySet<string> }, TurnError> =>
+    Effect.gen(function* () {
+      const { emit, signal, path, pre, fresh, notes, state } = args
+      const node = path.at(-1)!
+      const ask = (reference: readonly string[], task: string) =>
+        calls.ask(pre, node.input, { stage: "direct", sleep: "dream", reference, task })
+      const model = yield* calls.resolveModel("direct", emit, { task: "dream" })
+      if (sandbox && model.tools !== false && notes.size) {
+        const read = new Set<string>()
+        const run = yield* sandbox<DreamOutput>({
+          emit,
+          signal,
+          phase: "direct",
+          task: "dream",
+          messages: ask(dreamReference(fresh, notes, { codeMode: true }), DREAM_CODE),
+          model,
+          seed: node.seed ?? node.id,
+          maxSteps: 4,
+          host: {
+            anchorNodeId: node.id,
+            anchorPath: path,
+            notes,
+            state: compiledState.visibleState(state),
+            initialState: compiledState.initial,
+            projectState: compiledState.visibleState,
+            derived: {},
+            readNotes: read,
+          },
+          decided: "off",
+          commitKeys: ["notes", "forget"],
+          validateCommit: (value) => {
+            const decoded = Schema.decodeUnknownExit(DreamOutput)(value)
+            if (decoded._tag === "Failure")
+              return {
+                ok: false,
+                message: "commit value must be `{ notes?: [{ key, summary, body, turnRefs }], forget?: string[] }`",
+              }
+            const { refused } = planDream(path, { before: notes, now: notes, read }, decoded.value)
+            return refused.length ? { ok: false, message: refused.join("\n") } : { ok: true, value: decoded.value }
+          },
+        })
+        if (run.status !== "committed") return yield* modelError(new Error(`dream ${run.error}`))
+        return { out: run.value, read }
+      }
+      const answer = (shown: { readonly block?: string; readonly shown: ReadonlySet<string> }) =>
+        calls
+          .obj(emit, "direct", DreamOutput, ask(dreamReference(fresh, notes, { bodies: shown.block }), DREAM), {
+            task: "dream",
+            cache: "off",
+            resolved: model,
+          })
+          .pipe(Effect.map((out) => ({ out, read: shown.shown })))
+      const all = noteBodies([...notes.keys()], notes, evidence.readNoteBodies)
+      if (all.shown.size === notes.size) return yield* answer(all)
+      const pick = yield* calls.obj(emit, "direct", DreamPick, ask(dreamReference(fresh, notes), DREAM_PICK), {
+        task: "dream",
+        cache: "off",
+        resolved: model,
+      })
+      return yield* answer(noteBodies(pick.inspect, notes, evidence.readNoteBodies))
     })
 
   const runRecordCodeMode = <T>(args: RunRecordCodeModeInput<T>): Effect.Effect<T, TurnError> =>
@@ -128,5 +210,5 @@ export const makePostTurn = (deps: ContextEngineDeps) => {
       return run.value
     })
 
-  return { prepareMotifs, runRecordCodeMode }
+  return { prepareMotifs, keepNotes, runRecordCodeMode }
 }

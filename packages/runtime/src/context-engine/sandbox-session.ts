@@ -22,6 +22,8 @@ export interface SandboxSession<T> {
   readonly model?: Model
   readonly seed: number
   readonly maxSteps: number
+  /** What the call reports it did, beside its phase (session.ts `task`). */
+  readonly task?: "dream"
   readonly host: Omit<OffstageHostOptions, "evidence" | "decision" | "decideUsage">
   /** The stage's decision model when it is already resolved; `off`: `host.decide` answers null. */
   readonly decided?: Decided | "off"
@@ -85,6 +87,7 @@ export const sandboxSessionFor = (deps: {
         },
         {
           extraUsage: () => decideUsageValue(decideUsage),
+          ...(s.task && { task: s.task }),
           ...(s.model && { resolved: s.model }),
           settle: (r) => {
             const value = mislabeledCommit(r, s.commitKeys)

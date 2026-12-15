@@ -102,6 +102,8 @@ export interface OffstageHostOptions {
   readonly lookup?: ReturnType<typeof contextLookup>
   readonly decision?: BoundDecision
   readonly decideUsage?: DecideUsageAccumulator
+  /** Filled with the keys of the notes `host.notes.read` gave back whole. */
+  readonly readNotes?: Set<string>
 }
 
 export interface OffstageHost {
@@ -123,6 +125,7 @@ export const createOffstageHost = (opts: OffstageHostOptions): OffstageHost => {
     lookup,
     decision,
     decideUsage,
+    readNotes,
   } = opts
   const semaphore = Semaphore.makeUnsafe(MAX_DECIDE_CONCURRENCY)
   const project = projectState ?? ((s: Schema.Json) => s)
@@ -227,7 +230,7 @@ export const createOffstageHost = (opts: OffstageHostOptions): OffstageHost => {
       )
     },
 
-    ...notesHost(notes, evidence),
+    ...notesHost(notes, evidence, readNotes),
 
     decide: {
       quota: "decision",

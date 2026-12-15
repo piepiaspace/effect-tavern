@@ -1,12 +1,14 @@
 // Dreaming: what a branch's notes are kept from, and what keeping them does. A node marked `dreamt` is how far the
-// notes have been kept; the turns after it are the fresh ones. The calls are pipeline/stages/dreamer.ts.
+// notes have been kept; the turns after it are the fresh ones. The calls are post-turn.ts `keepNotes`, started by
+// pipeline/stages/dreamer.ts.
 import { Schema } from "effect"
 import { prose, type Turn } from "../journal.ts"
 import { Rejected } from "../rejected.ts"
 import { tag } from "../request.ts"
 import type { ObjectId } from "../storage.ts"
 import { tokens } from "../tokens.ts"
-import { foldAscii, MAX_EVIDENCE_BYTES, utf8Bytes } from "./evidence.ts"
+import { MAX_EVIDENCE_BYTES, utf8Bytes } from "./evidence.ts"
+import { DREAM_HOST_TS_DECLARATION } from "./prompts.ts"
 import { noteDirectory } from "./notes-host.ts"
 import {
   cleanKey,
@@ -15,7 +17,6 @@ import {
   planUpsert,
   pruneNoteBodies,
   withoutTouched,
-  type NoteMeta,
   type NotePlan,
   type Notes,
 } from "./notes.ts"
@@ -38,6 +39,11 @@ export const DreamOutput = Schema.Struct({
   ),
   forget: Schema.optionalKey(Schema.Array(Schema.String)),
 })
+
+export type DreamOutput = typeof DreamOutput.Type
+
+/** The first of a dream's two answers (prompts.ts `DREAM_PICK`). */
+export const DreamPick = Schema.Struct({ inspect: Schema.Array(Schema.String) })
 
 export const HandoffOutput = Schema.Struct({ handoff: Schema.String })
 
@@ -62,55 +68,43 @@ const whole = (t: Turn) => {
   return `<turn id="${t.id}">\n${line ? `Player's line: ${line}\n\n` : ""}${prose(t)}\n</turn>`
 }
 
-const SUMMARY_SEP = /[\s,.;:!?'"()[\]{}，。；：！？、“”‘’（）【】《》、—…/]+/u
-const nonAscii = (s: string) => Array.from(s).some((ch) => (ch.codePointAt(0) ?? 0) > 0x7f)
+const noteBlock = (key: string, body: string) => `<note key=${JSON.stringify(key)}>\n${body}\n</note>`
 
-/** Relevance tier of a note to `freshText`: 2 if any key segment hits, 1 if any summary token hits, else 0. */
-const noteRelevance = (note: NoteMeta, freshText: string): number => {
-  if (!freshText) return 0
-  for (const seg of foldAscii(note.key).split("/")) {
-    if ((seg.length >= 2 || nonAscii(seg)) && freshText.includes(seg)) return 2
+/** The bodies of the notes `keys` name, in that order, each whole and together within the evidence budget; `shown`:
+ *  the keys they are, the notes the dream may rewrite. A key with no note is passed over. */
+export const noteBodies = (
+  keys: readonly string[],
+  notes: Notes,
+  readBodies: (hashes: readonly ObjectId[]) => ReadonlyMap<ObjectId, string>,
+): { readonly block?: string; readonly shown: ReadonlySet<string> } => {
+  const found = [...new Set(keys.map(cleanKey))].flatMap((k) => notes.get(k) ?? [])
+  const texts = readBodies(found.map((n) => n.bodyHash))
+  const shown = new Set<string>()
+  const blocks: string[] = []
+  let room = MAX_EVIDENCE_BYTES
+  for (const n of found) {
+    const block = noteBlock(n.key, texts.get(n.bodyHash) ?? "")
+    const size = utf8Bytes(block) + 2
+    if (size > room) continue
+    room -= size
+    shown.add(n.key)
+    blocks.push(block)
   }
-  for (const tok of foldAscii(note.summary).split(SUMMARY_SEP)) {
-    if (tok.length >= 2 && freshText.includes(tok)) return 1
-  }
-  return 0
+  return { ...(blocks.length && { block: tag("note_bodies", blocks.join("\n\n")) }), shown }
 }
 
-/** The request's reference: the directory, the bodies that fit (relevant to `fresh` first, then last written first,
- *  each whole), and the fresh turns in full. `open`: the notes it may rewrite. */
+/** A dream's reference: the directory, the bodies it is shown (none in the sandbox: it reads them), the fresh turns in
+ *  full, and in the sandbox the host it reads with. */
 export const dreamReference = (
   fresh: readonly Turn[],
   notes: Notes,
-  readBodies: (hashes: readonly ObjectId[]) => ReadonlyMap<ObjectId, string>,
-): { readonly blocks: readonly string[]; readonly open: ReadonlySet<string> } => {
-  const freshText = foldAscii(fresh.map((t) => `${said(t)}\n${prose(t)}`).join("\n"))
-  const ranked = [...notes.values()]
-    .reverse()
-    .map((note) => ({ note, rank: noteRelevance(note, freshText) }))
-    .sort((a, b) => b.rank - a.rank)
-    .map((entry) => entry.note)
-  const texts = readBodies(ranked.map((n) => n.bodyHash))
-  const open = new Set<string>()
-  const bodies: string[] = []
-  let room = MAX_EVIDENCE_BYTES
-  for (const n of ranked) {
-    const body = `<note key=${JSON.stringify(n.key)}>\n${texts.get(n.bodyHash) ?? ""}\n</note>`
-    const size = utf8Bytes(body) + 2
-    if (size > room) continue
-    room -= size
-    open.add(n.key)
-    bodies.push(body)
-  }
-  return {
-    blocks: [
-      ...(notes.size ? [tag("notes", noteDirectory(notes).join("\n"))] : []),
-      ...(bodies.length ? [tag("note_bodies", bodies.join("\n\n"))] : []),
-      tag("turns", fresh.map(whole).join("\n\n")),
-    ],
-    open,
-  }
-}
+  { bodies, codeMode = false }: { readonly bodies?: string | undefined; readonly codeMode?: boolean } = {},
+): readonly string[] => [
+  ...(notes.size ? [tag("notes", noteDirectory(notes).join("\n"))] : []),
+  ...(bodies ? [bodies] : []),
+  tag("turns", fresh.map(whole).join("\n\n")),
+  ...(codeMode ? [tag("host_api", DREAM_HOST_TS_DECLARATION)] : []),
+]
 
 /** The handoff request's reference: the window's earlier handoff, when it has one, and its turns in full. */
 export const handoffReference = (turns: readonly Turn[], priorHandoff?: string): readonly string[] => [
@@ -119,11 +113,11 @@ export const handoffReference = (turns: readonly Turn[], priorHandoff?: string):
 ]
 
 /** What an answer does to the notes at the end of `path`. Each change is judged alone: one that cites a turn off the
- *  branch, or rewrites a note whose body it was not shown, is left out and said why. A note that changed since `before`
- *  is whoever changed it's. */
+ *  branch, or rewrites a note it did not `read` whole, is left out and said why. A note that changed since `before` is
+ *  whoever changed it's. */
 export const planDream = (
   path: readonly Turn[],
-  { before, now, open }: { readonly before: Notes; readonly now: Notes; readonly open: ReadonlySet<string> },
+  { before, now, read }: { readonly before: Notes; readonly now: Notes; readonly read: ReadonlySet<string> },
   out: typeof DreamOutput.Type,
 ): NotePlan & { readonly refused: readonly string[] } => {
   const refused: string[] = []
@@ -141,7 +135,8 @@ export const planDream = (
     ...(out.notes ?? []).flatMap((draft) =>
       attempt(() => {
         const key = cleanKey(draft.key)
-        if (before.has(key) && !open.has(key)) throw new Rejected({ message: `"${key}": rewritten without its body` })
+        if (before.has(key) && !read.has(key))
+          throw new Rejected({ message: `"${key}": rewritten without reading it whole first` })
         return planUpsert(path, now, draft)
       }),
     ),

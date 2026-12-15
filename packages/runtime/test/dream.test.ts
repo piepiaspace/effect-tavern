@@ -12,16 +12,24 @@ import { Effect, Stream } from "effect"
 import { test } from "vite-plus/test"
 import type { Card } from "../src/card.ts"
 import { createOffstageHost } from "../src/context-engine/host.ts"
-import { dreamReference } from "../src/context-engine/dream.ts"
+import { noteBodies, planDream } from "../src/context-engine/dream.ts"
 import { MAX_EVIDENCE_BYTES, utf8Bytes } from "../src/context-engine/evidence.ts"
 import { noteDirectory } from "../src/context-engine/notes-host.ts"
 import { makeNoteFold, planUpsert, type NoteDeltaOp } from "../src/context-engine/notes.ts"
-import { DREAM, HANDOFF } from "../src/context-engine/prompts.ts"
+import {
+  DREAM,
+  DREAM_CODE,
+  DREAM_HOST_TS_DECLARATION,
+  DREAM_PICK,
+  HANDOFF,
+  HOST_TS_DECLARATION,
+} from "../src/context-engine/prompts.ts"
 import type { Policy } from "../src/history.ts"
 import { NodeId } from "../src/ids.ts"
 import type { Turn } from "../src/journal.ts"
 import { makeSession, outcome, Rejected, type Event, type Events } from "../src/session.ts"
 import type { ObjectId } from "../src/storage.ts"
+import { bunRunCodeModeEffect } from "../support/sandbox.ts"
 import { defaultAnswer, readStage } from "../support/script.ts"
 import { chat } from "./cards/index.ts"
 
@@ -287,30 +295,6 @@ test("a dream committing first does not drop concurrent motifs on the same node"
   assert.equal(dreamed, true)
   assert.deepEqual(s.log.nodes.get(base)!.motifs, ["The bell tower at dusk."])
   assert.equal(s.note(base, "人物/林晚").body, "She counts exits.")
-})
-
-test("dreamReference prioritizes older notes mentioned in fresh turns ahead of unrelated newer notes", () => {
-  const pad = "x".repeat(12_000)
-  const { notes, bodies } = notesOf([
-    ["人物/林晚", `old core body ${pad}`],
-    ["地点/雾港", `old summary body ${pad}`],
-    ["杂项/一", pad],
-    ["杂项/二", pad],
-    ["杂项/三", pad],
-  ])
-  // Give 地点/雾港 a summary token that appears in the fresh turn
-  const adjusted = new Map(notes)
-  adjusted.set("地点/雾港", { ...adjusted.get("地点/雾港")!, summary: "铁钥匙藏在灯塔下" })
-  const fresh: Turn = {
-    ...turn,
-    input: { text: "我问林晚铁钥匙藏在灯塔下是不是真的。" },
-    reply: [{ type: "text", text: "她没有回答。" }],
-  }
-  const { open, blocks } = dreamReference([fresh], adjusted, (hs) => new Map(hs.map((h) => [h, bodies.get(h)!])))
-  assert.ok(open.has("人物/林晚"), "key-matched older note stays open")
-  assert.ok(open.has("地点/雾港"), "summary-matched older note stays open")
-  assert.ok(open.size < adjusted.size, "budget still caps total bodies")
-  assert.match(blocks.at(-1)!, /<turn id="7">\nPlayer's line: 我问林晚/, "fresh turns are always sent in full")
 })
 
 test("a chapter boundary triggers automatic dreaming under the token threshold; the dream asks direct alone, narrate or not", async () => {
@@ -584,4 +568,309 @@ test("a failed handoff is not tried again at its node; a stale one writes nothin
     await drain(retry)
     assert.equal(t.s.log.nodes.get(n2)!.handoff, "Kept.")
   }
+})
+
+test("noteBodies keeps the asked order, skips what does not fit or does not exist, and shows only what it gave", () => {
+  const { notes, bodies } = notesOf([
+    ["人物/林晚", "x".repeat(20_000)],
+    ["地点/雾港", "y".repeat(20_000)],
+    ["人物/阿七", "He rows."],
+  ])
+  const read = (hs: readonly ObjectId[]) => new Map(hs.map((h) => [h, bodies.get(h)!]))
+  const got = noteBodies([" 地点 / 雾港 ", "无", "人物/林晚", "人物/阿七", "地点/雾港"], notes, read)
+  assert.deepEqual([...got.shown], ["地点/雾港", "人物/阿七"])
+  assert.match(
+    got.block!,
+    /^<note_bodies>\n<note key="地点\/雾港">\ny+\n<\/note>\n\n<note key="人物\/阿七">\nHe rows\.\n<\/note>/,
+  )
+  assert.doesNotMatch(got.block!, /人物\/林晚|x{10}/)
+  assert.ok(utf8Bytes(got.block!) <= MAX_EVIDENCE_BYTES + 64)
+  const none = noteBodies(["无"], notes, read)
+  assert.equal(none.block, undefined)
+  assert.equal(none.shown.size, 0)
+})
+
+test("a dream rewrites only the notes it read; a new note and a forget need no reading", () => {
+  const { notes } = notesOf([
+    ["人物/林晚", "She counts exits."],
+    ["地点/雾港", "It floods."],
+  ])
+  const draft = (key: string) => ({ notes: [{ key, summary: "s", body: "rewritten", turnRefs: [7] }] })
+  const plan = (out: Parameters<typeof planDream>[2]) =>
+    planDream([turn], { before: notes, now: notes, read: new Set(["人物/林晚"]) }, out)
+  const unread = plan(draft("地点/雾港"))
+  assert.deepEqual(unread.ops, [])
+  assert.deepEqual(unread.refused, ['"地点/雾港": rewritten without reading it whole first'])
+  const readOne = plan(draft(" 人物 / 林晚 "))
+  assert.deepEqual(readOne.refused, [])
+  assert.equal(readOne.ops.length, 1)
+  const fresh = plan(draft("人物/阿七"))
+  assert.deepEqual(fresh.refused, [])
+  assert.equal(fresh.ops.length, 1)
+  const forget = plan({ forget: ["地点/雾港"] })
+  assert.deepEqual(forget.refused, [])
+  assert.equal(forget.ops.length, 1)
+})
+
+test("host.notes.read records the notes it gave back whole, never a cut one", () => {
+  const { notes, bodies } = notesOf([
+    ["人物/林晚", "She hides the ledger."],
+    ["地点/雾港", "😀".repeat(20_000)],
+  ])
+  const readNotes = new Set<string>()
+  const { tools } = createOffstageHost({
+    anchorNodeId: turn.id,
+    anchorPath: [turn],
+    evidence: {
+      searchHistory: () => assert.fail(),
+      readHistoryWindow: () => assert.fail(),
+      readNoteBodies: (hashes) => new Map(hashes.map((h) => [h, bodies.get(h)!])),
+    },
+    notes,
+    state: {},
+    derived: {},
+    readNotes,
+  })
+  const read = (keys: string[]) => (tools["notes.read"] as (a: readonly unknown[]) => { truncated?: boolean }[])([keys])
+  assert.deepEqual(
+    read(["地点/雾港", "人物/林晚"]).map((n) => !!n.truncated),
+    [true, false],
+  )
+  assert.deepEqual([...readNotes], ["人物/林晚"])
+  ;(tools["notes.list"] as (a: readonly unknown[]) => unknown)([])
+  assert.deepEqual([...readNotes], ["人物/林晚"], "listing reads no body")
+})
+
+test("the full host declaration keeps all five namespaces in order; a dream's names only state, history and notes", () => {
+  const at = (s: string, re: RegExp) => s.search(re)
+  const order = [
+    /namespace state \{/,
+    /namespace lore \{/,
+    /namespace history \{/,
+    /namespace notes \{/,
+    /function decide\(/,
+  ]
+  const where = order.map((re) => at(HOST_TS_DECLARATION, re))
+  assert.ok(where.every((i) => i > 0))
+  assert.deepEqual(
+    where,
+    [...where].sort((x, y) => x - y),
+  )
+  assert.match(HOST_TS_DECLARATION, /^declare namespace host \{\n[\s\S]*\n\}$/)
+  assert.match(DREAM_HOST_TS_DECLARATION, /^declare namespace host \{\n[\s\S]*\n\}$/)
+  const dream = [/namespace state \{/, /namespace history \{/, /namespace notes \{/].map((re) =>
+    at(DREAM_HOST_TS_DECLARATION, re),
+  )
+  assert.ok(dream.every((i) => i > 0))
+  assert.deepEqual(
+    dream,
+    [...dream].sort((x, y) => x - y),
+  )
+  assert.doesNotMatch(DREAM_HOST_TS_DECLARATION, /namespace lore|decide/)
+})
+
+// --- keepNotes: in the sandbox, or by what it is shown
+
+const isDreamCode = (call: FakeCall) => call.prompt.some((m) => fakeText(m).includes(DREAM_CODE))
+const isPick = (call: FakeCall) => fakeText(call.prompt.at(-1)!).endsWith(DREAM_PICK)
+const runCode = (code: string): FakeReply => ({ text: "", toolCalls: [{ name: "run_code", input: { code } }] })
+const asText = (call: FakeCall) => call.prompt.map(fakeText).join("\n")
+
+/** A story whose dream answers come from `script` (the n-th dream call, from 0), every other stage the default. */
+const dreamer = (
+  script: (call: FakeCall, n: number) => unknown,
+  { model = {}, sandbox = true }: { model?: Partial<Model>; sandbox?: boolean } = {},
+) => {
+  const dreams: FakeCall[] = []
+  const bound: Model = {
+    ...fake((call): FakeReply => {
+      if (isDreamCode(call) || isDream(call) || isPick(call)) {
+        dreams.push(call)
+        const out = script(call, dreams.length - 1)
+        return isDreamCode(call) ? (out as FakeReply) : { text: JSON.stringify(out) }
+      }
+      const doc = readStage(call)
+      return doc.phase === "narrate" ? { text: "Short." } : defaultAnswer(doc, { options: [] })
+    }),
+    ...model,
+  }
+  const s = makeSession({
+    card: chat,
+    rows: () => ({}),
+    model: () => bound,
+    ...(sandbox && { runCodeModeEffect: bunRunCodeModeEffect }),
+  })
+  const root = s.greet({ text: "Fog over the harbour." }).node!.id
+  return { s, root, dreams }
+}
+const note = (key: string, body: string, turnRefs: readonly number[]) => ({
+  key,
+  summary: `about ${key}`,
+  body,
+  turnRefs,
+})
+const commit = (value: unknown) => `return { kind: "commit", value: ${JSON.stringify(value)} }`
+const readThen = (keys: string[], value: unknown) =>
+  `const got = await host.notes.read(${JSON.stringify(keys)}); if (got.some((n) => n.truncated)) throw new Error("cut"); ${commit(value)}`
+
+test("in the sandbox a dream reads a note, then rewrites it", async () => {
+  let next = NodeId.make(0)
+  const t = dreamer(() =>
+    runCode(readThen(["人物/林晚"], { notes: [note("人物/林晚", "She knows the captain lied.", [next])] })),
+  )
+  t.s.setNote(t.root, { key: "人物/林晚", summary: "trusting", body: "She trusts the captain." })
+  next = t.s.greet({ text: "The captain's lie comes out." }, t.root).node!.id
+  const calls = await drain(t.s.prepareDream(next, true))
+  assert.equal(t.dreams.length, 1)
+  assert.equal(t.s.note(next, "人物/林晚").body, "She knows the captain lied.")
+  assert.equal(t.s.log.nodes.get(next)!.dreamt, true)
+  assert.ok(calls.length >= 1)
+  for (const c of calls) assert.deepEqual([c.phase, c.task], ["direct", "dream"])
+  const ask = asText(t.dreams[0])
+  assert.match(ask, /<host_api>\ndeclare namespace host \{/)
+  for (const space of ["state", "history", "notes"]) assert.match(ask, new RegExp(`namespace ${space} \\{`))
+  assert.doesNotMatch(ask, /namespace lore|function decide/)
+  assert.doesNotMatch(ask, /<note_bodies>/, "the sandbox reads bodies; none are shown")
+  assert.match(ask, /<notes>\n人物\/林晚 — trusting/)
+  assert.ok(t.dreams[0].tools?.some((tool) => tool.type === "function" && tool.name === "run_code"))
+})
+
+test("a sandbox rewrite of a note it did not read comes back as invalid_commit, and lands once read", async () => {
+  let next = NodeId.make(0)
+  const value = () => ({ notes: [note("人物/林晚", "She knows the captain lied.", [next])] })
+  const t = dreamer((call, n) => {
+    if (n === 0) return runCode(commit(value()))
+    assert.match(JSON.stringify(call.prompt), /invalid_commit[\s\S]*rewritten without reading it whole first/)
+    return runCode(readThen(["人物/林晚"], value()))
+  })
+  t.s.setNote(t.root, { key: "人物/林晚", summary: "trusting", body: "She trusts the captain." })
+  next = t.s.greet({ text: "The captain's lie comes out." }, t.root).node!.id
+  await drain(t.s.prepareDream(next, true))
+  assert.equal(t.dreams.length, 2)
+  assert.equal(t.s.note(next, "人物/林晚").body, "She knows the captain lied.")
+})
+
+test("a sandbox dream merges two notes on one subject into one key", async () => {
+  let next = NodeId.make(0)
+  const t = dreamer(() =>
+    runCode(
+      readThen(["姜小白/保命法宝", "青玉扣/白玉小剑符"], {
+        notes: [note("姜小白/保命法宝", "青玉扣即白玉小剑符：姜小白的保命法宝，可挡一击。", [t.root, next])],
+        forget: ["青玉扣/白玉小剑符"],
+      }),
+    ),
+  )
+  t.s.setNote(t.root, { key: "姜小白/保命法宝", summary: "a charm", body: "姜小白贴身带着一枚青玉扣。" })
+  t.s.setNote(t.root, { key: "青玉扣/白玉小剑符", summary: "a sword charm", body: "白玉小剑符能挡一击。" })
+  next = t.s.greet({ text: "青玉扣碎开，原来正是白玉小剑符。" }, t.root).node!.id
+  await drain(t.s.prepareDream(next, true))
+  assert.deepEqual(
+    t.s.detail(next).notes.map((n) => n.key),
+    ["姜小白/保命法宝"],
+  )
+  assert.match(t.s.note(next, "姜小白/保命法宝").body, /白玉小剑符/)
+})
+
+test("hindsight: an old note read in one step is rewritten in the next, resting on its old turn and the new one", async () => {
+  let next = NodeId.make(0)
+  const t = dreamer((_call, n) =>
+    n === 0
+      ? runCode('return { kind: "inspect", value: await host.notes.read(["人物/阿七"]) }')
+      : runCode(commit({ notes: [note("人物/阿七", "阿七不是船夫，是盐帮的眼线。", [t.root, next])] })),
+  )
+  t.s.setNote(t.root, { key: "人物/阿七", summary: "boatman", body: "阿七是雾港的船夫。" })
+  const mid = t.s.greet({ text: "阿七摇船。" }, t.root).node!.id
+  next = t.s.greet({ text: "盐帮的人朝阿七点头。" }, mid).node!.id
+  await drain(t.s.prepareDream(next, true))
+  assert.equal(t.dreams.length, 2)
+  assert.equal(t.s.note(next, "人物/阿七").body, "阿七不是船夫，是盐帮的眼线。")
+  assert.deepEqual(t.s.detail(next).notes.find((n) => n.key === "人物/阿七")!.turnRefs, [t.root, next])
+  assert.equal(t.s.note(t.root, "人物/阿七").body, "阿七是雾港的船夫。", "the old turn keeps what was believed then")
+})
+
+test("a sandbox dream that commits {} is kept with no note changes", async () => {
+  const t = dreamer(() => runCode(commit({})))
+  t.s.setNote(t.root, { key: "人物/林晚", summary: "guarded", body: "She counts exits." })
+  const next = t.s.greet({ text: "Nothing happens." }, t.root).node!.id
+  const calls = await drain(t.s.prepareDream(next, true))
+  assert.equal(t.s.log.nodes.get(next)!.dreamt, true)
+  assert.equal(t.s.log.nodes.get(next)!.noteOps, undefined)
+  for (const c of calls) assert.deepEqual([c.phase, c.task], ["direct", "dream"])
+})
+
+test("with no notes to read, a dream answers directly even with a sandbox", async () => {
+  const t = dreamer(() => keep("人物/林晚", "She counts exits.", [0]))
+  const next = t.s.greet({ text: "林晚 counts the exits." }, t.root).node!.id
+  const calls = await drain(t.s.prepareDream(next, true))
+  assert.equal(t.dreams.length, 1)
+  assert.ok(isDream(t.dreams[0]))
+  assert.ok(!t.dreams[0].tools?.some((tool) => tool.type === "function" && tool.name === "run_code"))
+  assert.deepEqual(
+    calls.map((c) => [c.phase, c.task]),
+    [["direct", "dream"]],
+  )
+  assert.equal(t.s.note(next, "人物/林晚").body, "She counts exits.")
+})
+
+test("without tools, notes that fit are all shown in one answer", async () => {
+  for (const opts of [{ model: { tools: false } }, { sandbox: false }]) {
+    let next = NodeId.make(0)
+    const t = dreamer(() => keep("人物/林晚", "She knows.", [next]), opts)
+    t.s.setNote(t.root, { key: "人物/林晚", summary: "guarded", body: "She counts exits." })
+    t.s.setNote(t.root, { key: "地点/雾港", summary: "a port", body: "It floods." })
+    next = t.s.greet({ text: "Later." }, t.root).node!.id
+    const calls = await drain(t.s.prepareDream(next, true))
+    assert.equal(t.dreams.length, 1)
+    const ask = asText(t.dreams[0])
+    assert.ok(ask.endsWith(DREAM))
+    assert.match(
+      ask,
+      /<note_bodies>\n<note key="人物\/林晚">\nShe counts exits\.\n<\/note>\n\n<note key="地点\/雾港">\nIt floods\.\n<\/note>\n<\/note_bodies>/,
+    )
+    assert.doesNotMatch(ask, /<host_api>/)
+    assert.deepEqual(
+      calls.map((c) => [c.phase, c.task]),
+      [["direct", "dream"]],
+    )
+    assert.equal(t.s.note(next, "人物/林晚").body, "She knows.")
+  }
+})
+
+test("without tools, notes past the budget are picked first, and only a picked one may be rewritten", async () => {
+  let next = NodeId.make(0)
+  const t = dreamer(
+    (_call, n) =>
+      n === 0
+        ? { inspect: ["地点/雾港", "无"] }
+        : {
+            notes: [note("地点/雾港", "It floods twice a year.", [next]), note("人物/林晚", "Unseen rewrite.", [next])],
+          },
+    { model: { tools: false } },
+  )
+  for (const [key, ch] of [
+    ["人物/林晚", "x"],
+    ["地点/雾港", "y"],
+    ["物件/铁钥匙", "z"],
+  ] as const)
+    t.s.setNote(t.root, { key, summary: `about ${key}`, body: ch.repeat(12_000) })
+  next = t.s.greet({ text: "The tide rises." }, t.root).node!.id
+  const calls = await drain(t.s.prepareDream(next, true))
+  assert.equal(t.dreams.length, 2)
+  const [pick, answer] = t.dreams.map(asText)
+  assert.ok(pick.endsWith(DREAM_PICK))
+  assert.doesNotMatch(pick, /<note_bodies>/)
+  assert.match(pick, /<notes>\n/)
+  assert.ok(answer.endsWith(DREAM))
+  assert.match(answer, /<note key="地点\/雾港">\ny{12000}\n<\/note>/)
+  assert.doesNotMatch(answer, /<note key="人物\/林晚">|<note key="物件\/铁钥匙">/)
+  assert.deepEqual(
+    calls.map((c) => [c.phase, c.task]),
+    [
+      ["direct", "dream"],
+      ["direct", "dream"],
+    ],
+  )
+  assert.equal(t.s.note(next, "地点/雾港").body, "It floods twice a year.")
+  assert.equal(t.s.note(next, "人物/林晚").body, "x".repeat(12_000), "an unpicked note is not rewritten")
+  assert.equal(t.s.log.nodes.get(next)!.dreamt, true)
 })

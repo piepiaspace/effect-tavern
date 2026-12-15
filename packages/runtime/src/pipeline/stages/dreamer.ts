@@ -8,8 +8,6 @@ import { modelError } from "@effect-tavern/provider"
 import { Effect } from "effect"
 import {
   DREAM_AFTER_TOKENS,
-  DreamOutput,
-  dreamReference,
   freshTokens,
   freshTurns,
   HandoffOutput,
@@ -18,15 +16,16 @@ import {
   newestTurns,
   planDream,
 } from "../../context-engine/dream.ts"
-import type { StoryContextPort } from "../../context-engine/evidence.ts"
+import type { createContextEngine } from "../../context-engine/index.ts"
 import { mergeNoteOps } from "../../context-engine/notes.ts"
-import { DREAM, HANDOFF } from "../../context-engine/prompts.ts"
+import { HANDOFF } from "../../context-engine/prompts.ts"
 import { handoffBefore, stickyStartIndex } from "../../history.ts"
 import type { NodeId } from "../../ids.ts"
 import { Rejected } from "../../rejected.ts"
 import type { Events, Turn } from "../../session.ts"
 import type { callsFor } from "../calls.ts"
 import { emitting } from "../events.ts"
+import { unsignalled } from "../signal.ts"
 import type { Scene } from "../scene.ts"
 import type { StoryLog } from "../story.ts"
 
@@ -47,7 +46,7 @@ export const dreamerFor = (
   scene: Scene,
   story: StoryLog,
   calls: ReturnType<typeof callsFor>,
-  evidence: StoryContextPort,
+  contextEngine: ReturnType<typeof createContextEngine>,
   storyDreaming?: () => boolean | null | undefined,
 ) => {
   /** Whether the story dreams on its own: its own switch, else its card's, else it does. */
@@ -72,18 +71,13 @@ export const dreamerFor = (
           const start = stickyStartIndex(win.turns)
           const prior = handoffBefore(win.turns, start)?.text
           const turns = newestTurns(win.turns.slice(start).filter(hasTurnText))
-          const model = yield* calls.tryModel("direct", emit)
           const messages = calls.ask(here.context(), node.input, {
             stage: "direct",
             sleep: "handoff",
             reference: handoffReference(turns, prior),
             task: HANDOFF,
           })
-          const out = yield* calls.obj(emit, "direct", HandoffOutput, messages, {
-            task: "handoff",
-            cache: "off",
-            ...(model._tag === "Some" && { resolved: model.value }),
-          })
+          const out = yield* calls.obj(emit, "direct", HandoffOutput, messages, { task: "handoff", cache: "off" })
           if (!current()) {
             story.handed.delete(base)
             return
@@ -120,25 +114,22 @@ export const dreamerFor = (
         Effect.gen(function* () {
           const here = scene.derived.at(path)
           const before = here.notes()
-          const { blocks, open } = dreamReference(newestTurns(fresh), before, evidence.readNoteBodies)
-          const model = yield* calls.tryModel("direct", emit)
-          const messages = calls.ask(here.context(), node.input, {
-            stage: "direct",
-            sleep: "dream",
-            reference: blocks,
-            task: DREAM,
-          })
-          const out = yield* calls.obj(emit, "direct", DreamOutput, messages, {
-            task: "dream",
-            cache: "off",
-            ...(model._tag === "Some" && { resolved: model.value }),
+          // a dream ends by its fiber's interruption (server turn.ts), never by a turn's Stop
+          const { out, read } = yield* contextEngine.keepNotes({
+            emit,
+            signal: unsignalled(),
+            path,
+            pre: here.context(),
+            fresh: newestTurns(fresh),
+            notes: before,
+            state: here.state,
           })
           if (!current()) {
             story.tried.delete(base)
             return
           }
           const at = story.chain(base)
-          const { ops, bodies, refused } = planDream(at, { before, now: scene.derived.at(at).notes(), open }, out)
+          const { ops, bodies, refused } = planDream(at, { before, now: scene.derived.at(at).notes(), read }, out)
           if (refused.length && ops.length === 0)
             return yield* modelError(new Error(`no note could be kept: ${refused[0]}`))
           const change = scene.amend(
