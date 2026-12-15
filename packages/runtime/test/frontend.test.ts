@@ -216,3 +216,64 @@ describe("frontend/dts", () => {
     expect(dts).toContain("const tavern: TavernClient;")
   })
 })
+
+describe("frontend/dts & card types CLI", () => {
+  it("generates valid tavern.d.ts for all migrated sample cards and typechecks their view scripts with tsc --noEmit", async () => {
+    const { mkdtempSync, readFileSync, rmSync, writeFileSync } = await import("node:fs")
+    const { tmpdir } = await import("node:os")
+    const { join, resolve } = await import("node:path")
+    const { parseCard } = await import("../support/author.ts")
+    const { decodeCard } = await import("../src/card.ts")
+    const { startCardDevServer } = await import("../support/card-dev.ts")
+
+    const samplePaths = [
+      resolve(import.meta.dirname, "../../../samples/ferry/ferry.yaml"),
+      resolve(import.meta.dirname, "../test/cards/ri.yaml"),
+      resolve(import.meta.dirname, "../../../skills/card-author/examples/status-view.yaml"),
+      resolve(import.meta.dirname, "../../../skills/card-author/examples/starter.yaml"),
+    ]
+
+    const dir = mkdtempSync(join(tmpdir(), "tavern-dts-"))
+    try {
+      for (const p of samplePaths) {
+        const card = decodeCard(parseCard(readFileSync(p, "utf8")))
+        const dts = renderFrontendDts(card)
+        const cardDir = join(dir, card.id)
+        const { mkdirSync } = await import("node:fs")
+        mkdirSync(cardDir, { recursive: true })
+        writeFileSync(join(cardDir, "tavern.d.ts"), dts)
+        for (const v of card.views ?? []) {
+          if (v.script) {
+            writeFileSync(join(cardDir, `${v.id}.ts`), `export {};\n${v.script}\n`)
+          }
+        }
+        writeFileSync(
+          join(cardDir, "tsconfig.json"),
+          JSON.stringify({
+            compilerOptions: { strict: true, noEmit: true, target: "ES2023", lib: ["ES2023", "DOM"] },
+            include: ["*.d.ts", "*.ts"],
+          }),
+        )
+        const proc = Bun.spawnSync(["bunx", "tsc", "--noEmit", "-p", join(cardDir, "tsconfig.json")], {
+          stdout: "pipe",
+          stderr: "pipe",
+        })
+        expect(proc.exitCode, `${card.id} tsc stderr:\n${proc.stdout.toString()}\n${proc.stderr.toString()}`).toBe(0)
+      }
+
+      // Verify `startCardDevServer` renders HTML cleanly and closes cleanly.
+      const devServer = await startCardDevServer(samplePaths[0])
+      try {
+        const res = await fetch(devServer.url)
+        expect(res.status).toBe(200)
+        const html = await res.text()
+        expect(html).toContain("ferry_hud")
+        expect(html).toContain("/__events")
+      } finally {
+        devServer.close()
+      }
+    } finally {
+      rmSync(dir, { recursive: true, force: true })
+    }
+  }, 20000)
+})
