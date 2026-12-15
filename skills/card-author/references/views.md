@@ -19,7 +19,7 @@ views:
     residency: latest # when surface: inline -> "latest" | "past" | "turn"
     when: { path: hp, op: gt, value: 0 }
     consumes: [inner, options]
-    html: '<section class="tv-card" id="app"></section>'
+    html: '<section id="app"></section>'
     css: ""
     script: |
       const render = (snap: typeof tavern.current) => { /* ... */ }
@@ -31,7 +31,7 @@ views:
 
 - `surface: "inline"` (default): auto-resizing frame in the reading flow.
   - `residency: "latest"` (default when `consumes` is empty): stays mounted in a stable tail slot across streaming, `record` settlement, and new turns (zero reloads, internal DOM/JS state preserved).
-  - `residency: "turn"` (default when `consumes` is non-empty): mounts per turn where a consumed theater has a value (viewport-virtualized for 60fps scrolling).
+  - `residency: "turn"` (default when `consumes` is non-empty): mounts per turn where a consumed theater has a value (viewport-virtualized via a shared `IntersectionObserver`).
   - `residency: "past"`: mounts only on historical turns. Does **not** overlap `latest`, so you can pair a `latest` HUD with a `past` compact card consuming the same theater.
 - `surface: "dock"`: persistent companion panel (`side` | `top` | `bottom`) beside the reading flow.
 - `surface: "stage"`: full-viewport takeover (at most one per card); receives `snapshot.history` for the active branch.
@@ -40,26 +40,26 @@ views:
 
 The host injects the first-frame `FrontendSnapshot` synchronously before your script runs (`tavern.current` is always populated on line 1).
 
-| API                                                      | Description                                                                                                                                                                                                            |
-| :------------------------------------------------------- | :--------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `tavern.current` / `tavern.getSnapshot()`                | Current `FrontendSnapshot` (`state`, `derived`, `meta`, `theaters`, `value`, `turn`, `history?`, `names`, `media`, `status`, `composer`, `theme`). Includes `"x-hidden": true` state fields.                           |
-| `tavern.subscribe(fn)`                                   | Subscribe to any snapshot/state/prose/status/theme change; returns unsubscribe function.                                                                                                                               |
-| `tavern.on(event, fn)`                                   | Subscribe to discrete events: `"snapshot"` (`{ reason: "init" \| "update" \| "checkout", snapshot }`), `"prose:delta"`, `"status:change"`, `"state:patch"`, `"theater:update"`, `"theme:change"`, `"composer:change"`. |
-| `tavern.media(catalog, item)` / `tavern.media(portrait)` | O(1) synchronous lookup returning `{ id, src?, label, aspect?, focus? }`. Emits a `contract-warn` diagnostic if unknown.                                                                                               |
-| `tavern.fill(text \| { text?, note? })`                  | Populates the host composer input without sending.                                                                                                                                                                     |
-| `tavern.lightbox(catalog, item)`                         | Opens the host lightbox for a media item.                                                                                                                                                                              |
-| `tavern.send(text, opts?)`                               | Sends a player turn (`Promise<FrontendSnapshot>`).                                                                                                                                                                     |
-| `tavern.demand(theaterId)`                               | Demands an on-demand theater on the head node (`Promise<FrontendSnapshot>`).                                                                                                                                           |
-| `tavern.act(type, payload?)`                             | Calls Tier 2 QuickJS `card.logic.act(state, { type, payload }, { random })` synchronously (`<2ms`, zero LLM call) and persists the validated patch on the current branch node.                                         |
+| API                                                      | Description                                                                                                                                                                                                                 |
+| :------------------------------------------------------- | :-------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `tavern.current` / `tavern.getSnapshot()`                | Current `FrontendSnapshot` (`state`, `derived`, `meta`, `theaters`, `value`, `turn`, `history?`, `names`, `media`, `status`, `composer`, `theme`). Includes `"x-hidden": true` state fields.                                |
+| `tavern.subscribe(fn)`                                   | Subscribe to any snapshot/state/prose/status/theme change; returns unsubscribe function.                                                                                                                                    |
+| `tavern.on(event, fn)`                                   | Subscribe to discrete events: `"snapshot"` (`{ reason: "init" \| "update" \| "checkout", snapshot }`), `"prose:delta"`, `"status:change"`, `"state:patch"`, `"theater:update"`, `"theme:change"`, `"composer:change"`.      |
+| `tavern.media(catalog, item)` / `tavern.media(portrait)` | O(1) synchronous lookup returning `{ id, src?, label, aspect?, focus? }`. Emits a `contract-warn` diagnostic if unknown.                                                                                                    |
+| `tavern.fill(text \| { text?, note? })`                  | Populates the host composer input without sending.                                                                                                                                                                          |
+| `tavern.lightbox(catalog, item)`                         | Opens the host lightbox for a media item.                                                                                                                                                                                   |
+| `tavern.send(text, opts?)`                               | Sends a player turn (`Promise<FrontendSnapshot>`).                                                                                                                                                                          |
+| `tavern.demand(theaterId)`                               | Demands an on-demand theater on the head node (`Promise<FrontendSnapshot>`).                                                                                                                                                |
+| `tavern.act(type, payload?)`                             | Asynchronously invokes Tier 2 QuickJS `card.logic.act(state, { type, payload }, { random })` (zero LLM call) and persists the validated `{ state, events? }` patch on the active branch head (`Promise<FrontendSnapshot>`). |
 
-## Opt-in `.tv-*` Style Kit (`@layer tavern`)
+## Theme Tokens & Author-Owned Styles
 
-The sandbox prepends `@layer tavern.tokens, tavern.base, tavern.kit;` with live light/dark tokens (`--surface-0..3`, `--ink`, `--ink-2..3`, `--line`, `--fill`, `--primary`, `--brand`, `--ok`, `--warn`, `--danger`, `--radius-*`, `--space-*`). Any unlayered author CSS overrides the kit without `!important`.
+Authors own the DOM and CSS inside their view. Full `<!doctype html>` documents are never given a CSS reset and their `data-theme` / `color-scheme` attributes are never overwritten.
 
-Classes: `.tv-card`, `.tv-glass`, `.tv-row`, `.tv-stack`, `.tv-fold`, `.tv-meter` (`style="--ratio: 0.7"` + `data-tone="ok|warn|danger|brand|info|violet"`), `.tv-steps`, `.tv-kv`, `.tv-prose`, `.tv-muted`, `.tv-mono`, `.tv-chip`, `.tv-btn`, `.tv-badge`, `.tv-tabs`.
+The sandbox exposes live light/dark host CSS variables in `@layer tavern.tokens` (`--surface-0..3`, `--ink`, `--ink-2..3`, `--line`, `--fill`, `--primary`, `--brand`, `--ok`, `--warn`, `--danger`, `--radius-*`, `--space-*`) as an opt-in convenience; authors are free to ignore them completely.
 
 ## Authoring & Verification Loop
 
 1. `bun run tavern card types <card.yaml> --out tavern.d.ts` — generate card-specific `State`, `Theaters`, and `CatalogMap` types for IDE completion and `tsc --noEmit`.
-2. `bun run tavern card view <card.yaml> --views [--scenario <file>]` — inspect view mount status and projected snapshots offline.
+2. `bun run tavern card view <card.yaml> --views [--scenario <file>] [--json]` — inspect view mount status offline (no HTML execution, no LLM calls); pass `--json` for full projected snapshots.
 3. `bun run tavern card test <card.yaml> <scenario.yaml>` — run headless scenarios including deterministic `act: { type, payload }` steps.

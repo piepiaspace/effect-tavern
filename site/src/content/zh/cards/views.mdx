@@ -61,23 +61,23 @@ views:
 | `tavern.media(catalog, item?)` | 读取立绘（`tavern.media("ri")`）或目录资源（`tavern.media("scenes", "dusk")`） |
 | `tavern.fill(text \| { text, note })` | 把文字或导演备注填入宿主输入框，但不发送 |
 | `tavern.send(text, opts?)` / `tavern.demand(id)` | 提交一轮对话或按需触发一个小剧场 |
-| `tavern.act(type, payload?)` | 在 Tier 2 QuickJS 中执行确定性 `card.logic.act`（`<2ms`），零模型调用 |
+| `tavern.act(type, payload?)` | 在 Tier 2 QuickJS 中异步执行确定性 `card.logic.act`，零模型调用 |
 | `tavern.lightbox(catalog, item)` | 在宿主灯箱中打开目录图片 |
 
-宿主会自动注入可选的 `@layer tavern` 样式表（`.tv-card`、`.tv-bar`、`.tv-btn`、`.tv-chip` 等）与深浅主题变量（`--ink`、`--line`、`--primary` 等），方便适配深浅主题。
+宿主会在 `@layer tavern.tokens` 中暴露深浅主题 CSS 变量（`--ink`、`--line`、`--primary`、`--surface-0..3` 等），并通过 `tavern.current.theme` 与 `theme:change` 通知深浅模式。DOM 与样式完全归作者所有——完整 `<!doctype html>` 文档可以直接自带任意样式体系。
 
-## 类型生成、检查与预览
+## 类型生成、检查与投影
 
 ```sh
 tavern card types my-card.yaml --out tavern.d.ts
 tavern card check my-card.yaml
-tavern card view my-card.yaml --views --scenario scenario.yaml
+tavern card view my-card.yaml --views --scenario scenario.yaml --json
 ```
 
-`card types` 生成面向当前卡片的严格 `tavern.d.ts`；`view --views` 用测试场景输出视图挂载状态与投影快照，不会调用模型。
+`card types` 生成面向当前卡片的严格 `tavern.d.ts`；`view --views` 离线计算视图挂载状态（不会执行 HTML，也不会调用模型），加上 `--json` 可查看完整投影快照。
 
 <Aside type="caution" title="沙箱边界">
-  视图运行在不透明源 iframe 与 `connect-src 'none'` 约束下：无法访问 `window.parent`、`localStorage`、cookie 或外部网络请求。图片与音频需通过 `catalogs` 声明。
+  视图运行在不透明源 iframe 与 `connect-src 'none'` 约束下：脚本无法访问 `window.parent`、`localStorage`、cookie 或发起 `fetch`/XHR。图片、音视频与字体 CSP 仅放行 `data:`、`blob:`、宿主源及 `catalogs` 中声明的媒体源，拦截未声明的第三方外域。
 </Aside>
 
 ## 图片与音频

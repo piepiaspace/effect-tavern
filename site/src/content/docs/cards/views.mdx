@@ -61,23 +61,23 @@ Every view receives a synchronous first-frame snapshot on `tavern.current` and c
 | `tavern.media(catalog, item?)` | Resolve a portrait (`tavern.media("ri")`) or catalog item (`tavern.media("scenes", "dusk")`) |
 | `tavern.fill(text \| { text, note })` | Fill the host composer without sending |
 | `tavern.send(text, opts?)` / `tavern.demand(id)` | Submit a turn or request an on-demand theater |
-| `tavern.act(type, payload?)` | Run deterministic `card.logic.act` in Tier 2 QuickJS (`<2ms`) with zero LLM calls |
+| `tavern.act(type, payload?)` | Run deterministic `card.logic.act` asynchronously in Tier 2 QuickJS with zero LLM calls |
 | `tavern.lightbox(catalog, item)` | Open a catalog image in the host lightbox |
 
-An opt-in `@layer tavern` stylesheet (`.tv-card`, `.tv-bar`, `.tv-btn`, `.tv-chip`, etc.) and host theme tokens (`--ink`, `--line`, `--primary`, etc.) are injected automatically so views adapt to light and dark themes.
+Host theme CSS variables (`--ink`, `--line`, `--primary`, `--surface-0..3`, etc.) are exposed in `@layer tavern.tokens`, and `tavern.current.theme` / `theme:change` report light and dark mode. Authors own their own DOM and stylesheets — full `<!doctype html>` documents can bring any CSS framework or design system untouched.
 
 ## Types, check and preview
 
 ```sh
 tavern card types my-card.yaml --out tavern.d.ts
 tavern card check my-card.yaml
-tavern card view my-card.yaml --views --scenario scenario.yaml
+tavern card view my-card.yaml --views --scenario scenario.yaml --json
 ```
 
-`card types` generates a strict card-specific `tavern.d.ts`. `view --views` plays a test scenario and prints mount status and projected snapshots without calling a model.
+`card types` generates a strict card-specific `tavern.d.ts`. `view --views` prints mount status offline without executing HTML or calling a model; pass `--json` to inspect the full projected snapshots.
 
 <Aside type="caution" title="Sandbox boundary">
-  Views run in an opaque-origin iframe with `connect-src 'none'`: they cannot access `window.parent`, `localStorage`, cookies, or external network requests. Images and audio must come from `catalogs`.
+  Views run in an opaque-origin iframe with `connect-src 'none'`: scripts cannot access `window.parent`, `localStorage`, cookies, or `fetch`/XHR. Media and font CSP rules allow `data:`, `blob:`, the host origin, and origins declared in `catalogs` while blocking undeclared third-party hosts.
 </Aside>
 
 ## Images and audio
