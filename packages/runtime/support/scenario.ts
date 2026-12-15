@@ -31,6 +31,12 @@ const Scenario = Schema.Struct({
       text: Schema.optionalKey(Schema.String),
       note: Schema.optionalKey(Schema.String),
       invoke: Schema.optionalKey(Schema.Array(ResourceId)),
+      act: Schema.optionalKey(
+        Schema.Struct({
+          type: Schema.String,
+          payload: Schema.optionalKey(Schema.Json),
+        }),
+      ),
       replies: Schema.optionalKey(Schema.Record(Schema.String, Schema.Array(Schema.Unknown))),
       expect: Schema.optionalKey(Expect),
     }),
@@ -179,20 +185,26 @@ export const playScenario = async (
         if (!["lookup", "direct", "narrate", "polish", "record"].includes(phase))
           throw new Error(`unknown phase ${phase}`)
       for (const reply of replies.record ?? []) vet(reply)
-      const failed: { product: string; message: string }[] = []
-      await Effect.runPromise(
-        Stream.runForEach(
-          session.act(session.log.head, { text: step.text ?? "", note: step.note, invoke: step.invoke }),
-          (e) =>
-            Effect.sync(() => {
-              if (e.kind === "call" && e.product && e.fault)
-                failed.push({ product: e.product, message: e.fault.message })
-            }),
-        ),
-      )
-      const rejected = failed.find((f) => scripted.has(f.product))
-      if (rejected) throw new Error(`scripted theater value ${rejected.product} was rejected: ${rejected.message}`)
-      for (const [phase, queue] of Object.entries(replies)) assert.equal(queue.length, 0, `unused ${phase} replies`)
+      if (step.act) {
+        if (session.log.head === null)
+          throw new Error("act step requires an active node (set greeting or run a turn first)")
+        session.logicAct(session.log.head, step.act)
+      } else {
+        const failed: { product: string; message: string }[] = []
+        await Effect.runPromise(
+          Stream.runForEach(
+            session.act(session.log.head, { text: step.text ?? "", note: step.note, invoke: step.invoke }),
+            (e) =>
+              Effect.sync(() => {
+                if (e.kind === "call" && e.product && e.fault)
+                  failed.push({ product: e.product, message: e.fault.message })
+              }),
+          ),
+        )
+        const rejected = failed.find((f) => scripted.has(f.product))
+        if (rejected) throw new Error(`scripted theater value ${rejected.product} was rejected: ${rejected.message}`)
+        for (const [phase, queue] of Object.entries(replies)) assert.equal(queue.length, 0, `unused ${phase} replies`)
+      }
       assert.notEqual(session.log.head, null, "turn was not committed")
       const node = session.node(session.log.head!)
       const broke = Object.entries(node.turn.stages ?? {}).find(([k, r]) => k !== "theater" && r?.status === "failed")

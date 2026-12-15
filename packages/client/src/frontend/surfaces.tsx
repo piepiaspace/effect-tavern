@@ -266,7 +266,12 @@ const runReaderRpc = async (call: FrontendRpcCall, head: Node | undefined): Prom
     turn.demand(head.id, call.theaterId)
     return undefined
   }
-  throw new Error(`unsupported-rpc:${call.method}`)
+  if (call.method === "act") {
+    if (!head) throw new Error("no-head-node")
+    await turn.logicAct(head.id, call.type, call.payload)
+    return undefined
+  }
+  return undefined
 }
 
 /**

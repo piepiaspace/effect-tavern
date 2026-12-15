@@ -549,6 +549,32 @@ export const makeSession = ({
       const res = S.amend(nodeId, (cur) => ({ node: { ...cur, adjustPatch }, fold: true }))!
       return { invalidated: [], ...res }
     },
+    /** Tier 2 deterministic card mechanics (`card.logic.act`): validates, normalizes, and persists state patch on the active node. */
+    logicAct: (nodeId: NodeId, action: { readonly type: string; readonly payload?: Schema.Json }): Change => {
+      const S = now()
+      const logic = getPrepared().logic
+      if (!logic?.hasAct) throw new Rejected({ message: "card.logic.act is not declared" })
+      const t = turnOf(nodeId)
+      const currentState = S.derived.at(chain(nodeId)).state
+      const seed = (((nodeId + 1) * 2654435761) ^ ((t.adjustPatch?.length ?? 0) * 1013904223)) >>> 0
+      let patches: readonly JsonPatch.JsonPatchOperation[]
+      let nextEvents: readonly string[] | undefined
+      try {
+        const result = logic.act(currentState, action, seed)
+        patches = S.compiledState.bakePatch(currentState, result.state, (next, prev) =>
+          logic.normalize(next, prev, seed),
+        )
+        nextEvents = result.events
+      } catch (cause) {
+        if (cause instanceof Rejected) throw cause
+        if (cause instanceof StateError || Schema.isSchemaError(cause)) throw new Rejected({ message: cause.message })
+        throw new Rejected({ message: cause instanceof Error ? cause.message : String(cause) })
+      }
+      const adjustPatch = [...(t.adjustPatch ?? []), ...patches]
+      const events = nextEvents?.length ? [...t.events, ...nextEvents] : t.events
+      const res = S.amend(nodeId, (cur) => ({ node: { ...cur, adjustPatch, events }, fold: true }))!
+      return { invalidated: [], ...res }
+    },
   }
 }
 export type Session = ReturnType<typeof makeSession>
@@ -579,6 +605,11 @@ export const perform = (s: Session, a: Action, signal: TurnSignal = unsignalled(
           return Stream.succeed<Event>({ kind: "change", ...s.forgetNote(a.node, a.key) })
         case "setField":
           return Stream.succeed<Event>({ kind: "change", ...s.setField(a.node, a.patches) })
+        case "logicAct":
+          return Stream.succeed<Event>({
+            kind: "change",
+            ...s.logicAct(a.node, { type: a.type, ...(a.payload !== undefined ? { payload: a.payload } : {}) }),
+          })
         case "runStage":
           return s.runStage(a, signal)
         case "skipStage":

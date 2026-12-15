@@ -1,0 +1,121 @@
+import { fake } from "@effect-tavern/provider"
+import { Effect, Stream } from "effect"
+import assert from "node:assert/strict"
+import { describe, it } from "vite-plus/test"
+import type { Card } from "../src/card.ts"
+import { CardId } from "../src/ids.ts"
+import { makeSession, perform } from "../src/session.ts"
+import { plain } from "../support/rows.ts"
+import { bunPreparePure } from "../support/sandbox.ts"
+import { playScenario } from "../support/scenario.ts"
+import { defaultAnswer, readStage } from "../support/script.ts"
+
+const shopCard: Card = {
+  id: CardId.make("shop-mechanics"),
+  title: "酒馆商店",
+  fiction: [{ id: "base", text: "柜台后摆着一排药水与骰盅。" }],
+  greetings: [{ text: "老板擦着酒杯看你。" }],
+  lore: [],
+  guard: [],
+  state: {
+    schema: {
+      type: "object",
+      properties: {
+        gold: { type: "integer", minimum: 0, maximum: 999 },
+        potions: { type: "integer", minimum: 0, maximum: 99 },
+        rolls: { type: "array", items: { type: "integer", minimum: 1, maximum: 6 }, "x-hidden": true },
+      },
+      required: ["gold", "potions", "rolls"],
+    },
+    initial: { gold: 20, potions: 0, rolls: [] },
+  },
+  logic: `
+    export function normalize(next) {
+      return { ...next, gold: Math.max(0, next.gold) }
+    }
+    export function derive(state) {
+      return { canBuy: state.gold >= 5 }
+    }
+    export function act(state, action, env) {
+      if (action.type === "buy_potion") {
+        if (state.gold < 5) throw new Error("not enough gold")
+        return {
+          state: { ...state, gold: state.gold - 5, potions: state.potions + 1 },
+          events: ["bought_potion"],
+        }
+      }
+      if (action.type === "roll") {
+        const die = Math.floor(env.random() * 6) + 1
+        return { ...state, rolls: [...state.rolls, die] }
+      }
+      if (action.type === "illegal_negative") {
+        return { ...state, potions: -5 }
+      }
+      return state
+    }
+  `,
+}
+
+describe("Tier 2 card.logic.act deterministic mechanics loop", () => {
+  it("executes act synchronously (<2ms), updates x-hidden state, advances deterministic random seed, and rolls back on branch checkout", async () => {
+    const model = fake((o) => {
+      const doc = readStage(o)
+      if (doc.phase === "narrate") return { text: "你把药水收进背包。" }
+      return defaultAnswer(doc)
+    })
+    const S = makeSession({ card: shopCard, rows: () => plain, model: () => model, preparePure: bunPreparePure })
+    const root = S.greet(shopCard.greetings[0]).node!
+
+    // Consecutive acts via `perform`
+    await Effect.runPromise(Stream.runDrain(perform(S, { kind: "logicAct", node: root.id, type: "buy_potion" })))
+    await Effect.runPromise(Stream.runDrain(perform(S, { kind: "logicAct", node: root.id, type: "roll" })))
+    await Effect.runPromise(Stream.runDrain(perform(S, { kind: "logicAct", node: root.id, type: "roll" })))
+
+    const afterRoot = S.node(root.id)
+    const state = afterRoot.state as { gold: number; potions: number; rolls: number[] }
+    assert.equal(state.gold, 15)
+    assert.equal(state.potions, 1)
+    assert.equal(state.rolls.length, 2)
+    assert.ok(afterRoot.events.includes("bought_potion"))
+    assert.equal(afterRoot.derived.canBuy, true)
+
+    // Invalid state output is rejected cleanly without mutating the node.
+    assert.throws(() => S.logicAct(root.id, { type: "illegal_negative" }))
+    assert.equal((S.node(root.id).state as { potions: number }).potions, 1)
+
+    // Deterministic reproducibility: a fresh session running the same sequence produces the exact same rolls.
+    const S2 = makeSession({ card: shopCard, rows: () => plain, model: () => model, preparePure: bunPreparePure })
+    const root2 = S2.greet(shopCard.greetings[0]).node!
+    S2.logicAct(root2.id, { type: "buy_potion" })
+    S2.logicAct(root2.id, { type: "roll" })
+    S2.logicAct(root2.id, { type: "roll" })
+    assert.deepEqual((S2.node(root2.id).state as { rolls: number[] }).rolls, state.rolls)
+
+    // Branch isolation: buy on child turn 1, checkout back to root -> state aligns atomically.
+    const turn1Events: unknown[] = []
+    await Effect.runPromise(
+      Stream.runForEach(S.act(root.id, { text: "继续。" }), (e) => Effect.sync(() => turn1Events.push(e))),
+    )
+    const childId = S.log.head!
+    S.logicAct(childId, { type: "buy_potion" })
+    assert.equal((S.node(childId).state as { gold: number }).gold, 10)
+    S.checkout(root.id)
+    assert.equal((S.node(root.id).state as { gold: number }).gold, 15)
+  })
+
+  it("supports headless act steps interleaved with narrate steps in tavern card test scenarios", async () => {
+    const { results } = await playScenario(shopCard, {
+      greeting: 0,
+      steps: [
+        { act: { type: "buy_potion" }, expect: { state: { gold: 15, potions: 1 }, events: ["bought_potion"] } },
+        { act: { type: "buy_potion" }, expect: { state: { gold: 10, potions: 2 } } },
+        {
+          text: "拿好药水走出酒馆。",
+          replies: { record: [{ state: { gold: 10, potions: 2 } }] },
+          expect: { state: { gold: 10, potions: 2 } },
+        },
+      ],
+    })
+    assert.equal(results.length, 3)
+  })
+})

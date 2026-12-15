@@ -96,7 +96,9 @@ function makePureCompiler(wasm: WebAssembly.Module) {
             module.then(ns => { invoke = () => {
               if (!Object.hasOwn(ns, name) || typeof ns[name] !== "function") throw new TypeError("Missing pure function: " + name);
               const fn = ns[name];
-              return (${stringifyJson.toString()})(fn(...JSON.parse(input)));
+              const parsed = JSON.parse(input);
+              const out = name === "act" ? fn(parsed[0], parsed[1], { random: Math.random }) : fn(...parsed);
+              return (${stringifyJson.toString()})(out);
             }; }, error => { invoke = () => { throw error; }; });
             return () => invoke();
           }`,

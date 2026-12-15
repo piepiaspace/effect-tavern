@@ -10,22 +10,35 @@ export interface PureInvoker {
   readonly exports?: ReadonlySet<string>
 }
 
+export interface LogicActResult {
+  readonly state: Schema.Json
+  readonly events?: readonly string[]
+}
+
 export interface CompiledLogic {
   readonly source: string
   readonly hasNormalize: boolean
   readonly hasDerive: boolean
+  readonly hasAct: boolean
   readonly normalize: (next: Schema.Json, prev: Schema.Json, seed?: number) => Schema.Json
   readonly derive: (state: Schema.Json, seed?: number) => Readonly<Record<string, Schema.Json>>
+  readonly act: (
+    state: Schema.Json,
+    action: { readonly type: string; readonly payload?: Schema.Json },
+    seed?: number,
+  ) => LogicActResult
 }
 
 export const compileCardLogic = (source: string, preparePure: (src: string) => PureInvoker): CompiledLogic => {
   const invoke = preparePure(source)
   const hasNormalize = invoke.exports?.has("normalize") ?? false
   const hasDerive = invoke.exports?.has("derive") ?? false
+  const hasAct = invoke.exports?.has("act") ?? false
   return {
     source,
     hasNormalize,
     hasDerive,
+    hasAct,
     normalize: (next, prev, seed) => {
       if (!hasNormalize) return next
       return invoke("normalize", [next, prev], seed !== undefined ? { seed } : undefined)
@@ -37,6 +50,18 @@ export const compileCardLogic = (source: string, preparePure: (src: string) => P
         throw new StateError({ message: "card.logic.derive must return a plain JSON object" })
       }
       return out as Record<string, Schema.Json>
+    },
+    act: (state, action, seed) => {
+      if (!hasAct) throw new StateError({ message: "card.logic.act is not declared" })
+      const out = invoke("act", [state, action], seed !== undefined ? { seed } : undefined)
+      if (out && typeof out === "object" && !Array.isArray(out) && "state" in out) {
+        const rec = out as Record<string, Schema.Json>
+        const rawEvents = rec.events
+        const events =
+          Array.isArray(rawEvents) && rawEvents.every((e): e is string => typeof e === "string") ? rawEvents : undefined
+        return { state: rec.state, ...(events?.length ? { events } : {}) }
+      }
+      return { state: out }
     },
   }
 }

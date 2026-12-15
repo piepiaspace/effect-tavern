@@ -47,6 +47,12 @@ export const Action = Schema.Union([
     input: Schema.optionalKey(InputSchema), // the player's line revised, the prose kept
   }),
   Schema.Struct({ kind: Schema.Literal("setField"), node: NodeId, patches: JsonPatchSchema }),
+  Schema.Struct({
+    kind: Schema.Literal("logicAct"),
+    node: NodeId,
+    type: Schema.String,
+    payload: Schema.optionalKey(Schema.Json),
+  }),
   ...StageAction.members,
   // a note of the branch written whole, on the node the player is at (context-engine/notes.ts)
   Schema.Struct({

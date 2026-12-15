@@ -90,6 +90,7 @@ const answered = (a: Action, was: L.Log<Node>): boolean => {
     case "checkout":
       return now.head !== was.head
     case "setField":
+    case "logicAct":
       return !same(at(now), at(was))
     case "greet":
       return grew(was, null)
@@ -333,6 +334,28 @@ export const createTurn = ({
     },
     setField: (id: Id, patches: Extract<Action, { kind: "setField" }>["patches"]): void =>
       go({ kind: "setField", node: id, patches }),
+    logicAct: (id: Id, type: string, payload?: unknown): Promise<void> =>
+      new Promise<void>((resolve, reject) => {
+        const cleanup = () => {
+          unsubLog()
+          unsubErr()
+        }
+        const unsubLog = registry.subscribe(log, () => {
+          cleanup()
+          resolve()
+        })
+        const unsubErr = registry.subscribe(error, (e) => {
+          if (!e) return
+          cleanup()
+          reject(new Error(e.message))
+        })
+        go({
+          kind: "logicAct",
+          node: id,
+          type,
+          ...(payload !== undefined ? { payload: payload as Extract<Action, { kind: "logicAct" }>["payload"] } : {}),
+        })
+      }),
     /** One 小剧场 asked for over a node's scene: a record call, the answer kept on the node, no turn and no draft. */
     demand: (id: Id, product: ProductId): void => {
       registry.set(error, null)
