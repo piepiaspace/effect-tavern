@@ -1,6 +1,6 @@
 // One story's log, public projections and action protocol. Each action captures a fresh assembly.
 // The turn and its single-stage actions share the pipeline in pipeline/run.ts.
-import { HatId, ModelId, type NodeId, ProviderId } from "./ids.ts"
+import { type HatId, ModelId, type NodeId, ProviderId, StoredHatId } from "./ids.ts"
 import { Rejected } from "./rejected.ts"
 import { NoModel, ConnectionError } from "@effect-tavern/provider/src/providers.ts"
 import { timelineNode, turnDetail, type ActiveContextView, type TimelineNode } from "./projection.ts"
@@ -55,14 +55,14 @@ export type HatPhase = (typeof hatPhases)[number]
 export const Pair = Schema.Struct({ provider: ProviderId, model: ModelId })
 export const Routing = Schema.Struct({
   default: Schema.optionalKey(Pair),
-  hat: Schema.optionalKey(HatId),
+  hat: Schema.optionalKey(StoredHatId),
   foldThreshold: Schema.optionalKey(Schema.Number),
   stages: Schema.optionalKey(
     Schema.Struct(Object.fromEntries([...phases, "author"].map((p) => [p, Schema.optionalKey(Pair)]))),
   ),
   stageHats: Schema.optionalKey(
     Schema.Struct(
-      Object.fromEntries(hatPhases.map((p) => [p, Schema.optionalKey(Schema.Union([HatId, Schema.Null]))])),
+      Object.fromEntries(hatPhases.map((p) => [p, Schema.optionalKey(Schema.Union([StoredHatId, Schema.Null]))])),
     ),
   ),
 })

@@ -68,3 +68,17 @@ export function selectPackItems(pack: Layer, selection: PackSelection): PackItem
     throw new PackTransferError({ reason: "empty-selection", message: "Select at least one item" })
   return selected
 }
+
+const ids = Schema.optionalKey(Schema.Array(Schema.String))
+const selection = Schema.Struct({ entries: ids, theaters: ids, lexicon: ids, snippets: ids, format: ids, judges: ids })
+/** The body of `POST /pack-transfers`: items copied or moved between packs, or a pack file imported. The server
+ *  decodes it itself, so a refusal is a `PackTransferError` with its reason. */
+export const PackTransfer = Schema.Union([
+  Schema.Struct({ action: Schema.Literals(["copy", "move"]), source: Schema.String, target: Schema.String, selection }),
+  Schema.Struct({
+    action: Schema.Literal("import"),
+    file: Schema.Unknown,
+    target: Schema.NullOr(Schema.String),
+    name: Schema.String,
+  }),
+])

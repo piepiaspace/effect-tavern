@@ -1,6 +1,6 @@
 import type { Provider } from "@effect-tavern/provider/src/providers.ts"
 import type { Hat } from "@effect-tavern/runtime/src/fragment.ts"
-import type { CardId } from "@effect-tavern/runtime/src/ids.ts"
+import type { CardId, HatId } from "@effect-tavern/runtime/src/ids.ts"
 import type { CommandData, CommandDataItem } from "@ui-sdk/solid/command"
 import type { JSX } from "@solidjs/web"
 import { openImportCard } from "./cards.tsx"
@@ -154,7 +154,7 @@ export const buildCommandItems = (input: BuildInput) => {
 
   const pickModel = (key: string) => () =>
     applyRoute(byStage ? withStagePair("narrate", pairOf(key)) : withDefaultPair(pairOf(key)))
-  const pickHat = (id: string) => () =>
+  const pickHat = (id: HatId | "") => () =>
     applyRoute(byStage ? withStageHat("narrate", id || HAT_NONE) : withMainHat(id || undefined))
 
   const kwRouting = words(t("command.kwRouting"))

@@ -337,13 +337,13 @@ const EndpointFormats = (props: {
 )
 
 /** Shared grouped model accordion used by both ProviderDetail and SyncDrawer. */
-const ModelGroups = (props: {
-  ids: readonly string[]
+const ModelGroups = <T extends string>(props: {
+  ids: readonly T[]
   open: boolean
   fallback: JSX.Element
-  badge?: (ids: readonly string[]) => JSX.Element
-  actions: (ids: readonly string[]) => JSX.Element
-  row: (id: () => string) => JSX.Element
+  badge?: (ids: readonly T[]) => JSX.Element
+  actions: (ids: readonly T[]) => JSX.Element
+  row: (id: () => T) => JSX.Element
 }) => (
   <For each={grouped(props.ids)} keyed={(g) => g[0]} fallback={props.fallback}>
     {(g) => (

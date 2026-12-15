@@ -1,5 +1,5 @@
 import { test } from "vite-plus/test"
-import { HatId, PackId, PersonaId, StoryId } from "@effect-tavern/runtime/src/ids.ts"
+import { CardId, HatId, PackId, PersonaId, StoryId } from "@effect-tavern/runtime/src/ids.ts"
 import assert from "node:assert/strict"
 import { TURN_END_FRAME } from "@effect-tavern/runtime/src/sse.ts"
 import {
@@ -431,7 +431,7 @@ test("Return from Writing while a card output switch is still saving", async () 
   }
   const write = toggleAsset("cards", "island", "products", "notes", false)
   await started.promise
-  const read = fetchPreview({ facet: "card", cardId: "island" })
+  const read = fetchPreview({ facet: "card", cardId: CardId.make("island") })
   await Bun.sleep(0)
   order.push("saved")
   held.resolve(Response.json({ ok: true }))

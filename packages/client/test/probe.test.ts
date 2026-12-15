@@ -69,7 +69,7 @@ test("the connectivity probe waits for the key to save", async () => {
 })
 
 test("one model: its own slot, a failure from the wire is a refused probe, a re-run voids the first", async () => {
-  void st.test("m1")
+  void st.test(ModelId.make("m1"))
   await settle()
   assert.equal(slot("m1")?.state, "running")
   assert.equal(slot("m2"), undefined)
@@ -77,8 +77,8 @@ test("one model: its own slot, a failure from the wire is a refused probe, a re-
   await settle()
   assert.equal(result(slot("m1"))?.error, "no key")
   assert.equal(result(slot("m1"))?.ok, false)
-  void st.test("m1")
-  void st.test("m1")
+  void st.test(ModelId.make("m1"))
+  void st.test(ModelId.make("m1"))
   await settle()
   assert.equal(pending.length, 2)
   answer("m1", [probe(true, 1)])
@@ -90,7 +90,7 @@ test("one model: its own slot, a failure from the wire is a refused probe, a re-
 })
 
 test("检测全部: three at a time in order; stop lets them finish and starts no more; the batch flag follows", async () => {
-  void st.testAll(["m1", "m2", "m3", "m4", "m5"])
+  void st.testAll([ModelId.make("m1"), ModelId.make("m2"), ModelId.make("m3"), ModelId.make("m4"), ModelId.make("m5")])
   await settle()
   assert.equal(st.batch(), true)
   assert.deepEqual(
@@ -113,8 +113,8 @@ test("检测全部: three at a time in order; stop lets them finish and starts n
   assert.equal(pending.length, 0)
   assert.equal(result(slot("m3"))?.ok, false)
   assert.equal(result(slot("m4"))?.ok, true)
-  void st.testAll(["m1"])
-  void st.testAll(["m2"]) // a second batch while one runs is refused
+  void st.testAll([ModelId.make("m1")])
+  void st.testAll([ModelId.make("m2")]) // a second batch while one runs is refused
   await settle()
   assert.deepEqual(
     pending.map((x) => x.model),
@@ -127,7 +127,7 @@ test("检测全部: three at a time in order; stop lets them finish and starts n
 
 test("the configuration changed under the results: every slot idle, the in-flight one voided", async () => {
   // the configuration changed under the results: every slot idle, the in-flight one voided, the address tried again
-  void st.test("m2")
+  void st.test(ModelId.make("m2"))
   await settle()
   st.setProv((p) => p && { ...p, secret: SecretId.make("s2") })
   await settle()
@@ -150,7 +150,7 @@ test("a save that changes none of it (a name, a model added) keeps them", async 
 })
 
 test("one model's own protocol: that model's slot alone", async () => {
-  void st.test("m1")
+  void st.test(ModelId.make("m1"))
   await settle()
   answer("m1", [probe(true)])
   await settle()
@@ -177,7 +177,7 @@ test("restart (a key replaced in place): all idle and the address asked again", 
   assert.equal(reach().state, "running", "changing the default protocol probes the new configuration")
   answer(undefined, [probe(true)])
   await settle()
-  void st.test("m1")
+  void st.test(ModelId.make("m1"))
   await settle()
   st.setDefaultProxy(false)
   await settle()

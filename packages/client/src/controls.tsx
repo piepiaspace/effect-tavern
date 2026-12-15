@@ -48,8 +48,8 @@ export { newId } from "./id.ts"
  *  or `_` (the prototype's grouping). Tracked: the table arrives after the lists. */
 const groupOf = (id: string) =>
   lookup(names(), id)?.owner ?? (id.split(/[-/_]/)[0].toLowerCase() || t("common.default"))
-export const grouped = (ids: readonly string[]): [string, string[]][] => {
-  const by = new Map<string, string[]>()
+export const grouped = <T extends string>(ids: readonly T[]): [string, T[]][] => {
+  const by = new Map<string, T[]>()
   for (const id of ids) by.set(groupOf(id), [...(by.get(groupOf(id)) ?? []), id])
   return [...by]
 }
