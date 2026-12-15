@@ -44,10 +44,17 @@ const compiledStateFor = (card: CardView): CompiledState | undefined => {
 
 const namesOf = (card: CardView): Readonly<Record<string, string>> =>
   card.layer?.names && typeof card.layer.names === "object" ? { ...card.layer.names } : {}
-const toAbsoluteUrl = (url: string | undefined): string | undefined =>
-  url?.startsWith("/") && typeof window !== "undefined" && window.location?.origin
-    ? new URL(url, window.location.origin).href
-    : url
+const toSandboxMediaUrl = (url: string | undefined): string | undefined => {
+  if (!url || typeof window === "undefined" || !window.location?.origin) return url
+  if (url.startsWith("/")) return new URL(url, window.location.origin).href
+  if (import.meta.env.DEV && url.startsWith("https://")) {
+    const parsed = new URL(url)
+    if (parsed.hostname === "tavern.example" || parsed.hostname.endsWith(".tavern.example")) {
+      return `${window.location.origin}/__dev-media/${parsed.host}${parsed.pathname}${parsed.search}`
+    }
+  }
+  return url
+}
 
 export const buildNodeSnapshot = (input: {
   readonly view: ViewSpec
@@ -69,7 +76,7 @@ export const buildNodeSnapshot = (input: {
     catalogs: input.card.catalogs,
     nodeMedia: input.node.media,
     nodeId: input.node.id,
-    resolveTarget: (target) => toAbsoluteUrl(resolveCatalogUrl(input.card.catalogs, target)),
+    resolveTarget: (target) => toSandboxMediaUrl(resolveCatalogUrl(input.card.catalogs, target)),
   })
   return projectFrontendSnapshot({
     view: input.view,
@@ -123,12 +130,10 @@ export const FrontendSandbox = (props: FrontendSandboxProps) => {
   let session: FrontendHostSession | undefined
   let lastProse = ""
 
-  onSettled(() => {
-    if (!iframeEl) return
-    const snap = props.snapshot
+  const mountHost = (el: HTMLIFrameElement, snap: FrontendSnapshot): FrontendHostSession => {
     lastProse = snap.turn.prose
     const tokensCss = extractHostTokensCss()
-    const host = mountFrontendHost(iframeEl, {
+    const host = mountFrontendHost(el, {
       viewId: props.view.id,
       initialSnapshot: snap,
       onHeight: (h) => {
@@ -153,12 +158,17 @@ export const FrontendSandbox = (props: FrontendSandboxProps) => {
       onRpc: props.onRpc,
       onDiagnostic: props.onDiagnostic,
     })
-    session = host
-    iframeEl.srcdoc = buildFrontendDocument({ view: props.view, snapshot: snap, tokensCss })
-    const stopTheme = observeHostTheme((scheme, css) => host.pushTheme(scheme, css))
+    el.srcdoc = buildFrontendDocument({ view: props.view, snapshot: snap, tokensCss })
+    return host
+  }
+
+  onSettled(() => {
+    if (!iframeEl) return
+    session = mountHost(iframeEl, props.snapshot)
+    const stopTheme = observeHostTheme((scheme, css) => session?.pushTheme(scheme, css))
     return () => {
       stopTheme()
-      host.close()
+      session?.close()
       session = undefined
     }
   })
@@ -168,37 +178,8 @@ export const FrontendSandbox = (props: FrontendSandboxProps) => {
     () => sourceKey(),
     () => {
       if (!iframeEl || !session) return
-      const snap = props.snapshot
-      lastProse = snap.turn.prose
       session.close()
-      const tokensCss = extractHostTokensCss()
-      const host = mountFrontendHost(iframeEl, {
-        viewId: props.view.id,
-        initialSnapshot: snap,
-        onHeight: (h) => {
-          if (surface() !== "inline") return
-          setHeight(h)
-          if (props.cacheKey) setCachedViewHeight(props.cacheKey, h)
-        },
-        onFill: (payload) => {
-          if (props.onFill) {
-            props.onFill(payload)
-          } else {
-            updateComposition({
-              ...(payload.text !== undefined ? { text: payload.text } : {}),
-              ...(payload.note !== undefined ? { note: payload.note } : {}),
-            })
-          }
-        },
-        onLightbox: (catalog, item) => {
-          const hit = props.snapshot.media.catalogs[catalog]?.[item]
-          if (hit?.src) openLightbox({ src: hit.src, label: hit.label })
-        },
-        onRpc: props.onRpc,
-        onDiagnostic: props.onDiagnostic,
-      })
-      session = host
-      iframeEl.srcdoc = buildFrontendDocument({ view: props.view, snapshot: snap, tokensCss })
+      session = mountHost(iframeEl, props.snapshot)
     },
     { defer: true },
   )
