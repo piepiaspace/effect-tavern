@@ -55,6 +55,7 @@ export interface Turn {
   sibling?: SiblingKind // which action made this sibling; absent on a player's own turn
   patches: readonly JsonPatch.JsonPatchOperation[] // RFC 6902 world state delta (normalized & validated on write)
   adjustPatch?: readonly JsonPatch.JsonPatchOperation[] // player's manual overrides on this node (applied last in fold)
+  actSeq?: number // monotonic Tier 2 card.logic.act counter on this node for deterministic PRNG seeds
   events: readonly string[] // discrete semantic events emitted this turn
   theaters: Readonly<Record<string, unknown>> // per-turn reader-facing companion theater outputs
   stageRevision?: number // counts committed stage writes, including reruns that produced the same output

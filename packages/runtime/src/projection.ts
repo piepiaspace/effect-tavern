@@ -29,6 +29,8 @@ export interface PlayerCatalogItem extends InvocationToken {
 export interface TimelineNode {
   latestContext?: { state: Schema.Json; derived: Readonly<Record<string, Schema.Json>> }
   state?: Schema.Json
+  derived?: Readonly<Record<string, Schema.Json>>
+  events?: readonly string[]
   applicableViews?: readonly string[]
   id: NodeId
   parent: NodeId | null
@@ -113,6 +115,7 @@ export const timelineNode = (
       .map((p) => (p as { text: string }).text)
       .join(""),
     theater,
+    ...(n.events.length && { events: n.events }),
     ...(media && { media }),
     heading: n.heading,
     end: n.turn.end,

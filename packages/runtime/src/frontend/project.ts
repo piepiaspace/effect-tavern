@@ -1,4 +1,4 @@
-import type { NodeMedia } from "../media.ts"
+import type { MediaVariantTarget, NodeMedia } from "../media.ts"
 import type { TimelineNode } from "../projection.ts"
 import type { TurnEnd } from "../stage-state.ts"
 import { fieldMeta, type CompiledState, type FieldMeta } from "../state.ts"
@@ -81,19 +81,26 @@ export const claimedNodeTheaters = (
 export interface ProjectMediaInput {
   readonly catalogs?: readonly Catalog[]
   readonly nodeMedia?: NodeMedia
+  readonly nodeId?: number
+  readonly resolveTarget?: (target: MediaVariantTarget) => string | undefined
   readonly resolveUrl?: (catalog: string, item: string) => string | undefined
 }
 
 export const projectFrontendMedia = ({
   catalogs,
   nodeMedia,
+  nodeId = 0,
+  resolveTarget,
   resolveUrl,
 }: ProjectMediaInput): FrontendSnapshot["media"] => {
+  const resolveFor = (target: MediaVariantTarget): string | undefined =>
+    resolveTarget ? resolveTarget(target) : resolveUrl?.(target.catalog, target.item)
+
   const catalogMap: Record<string, Record<string, ResolvedMediaItem>> = {}
   for (const cat of catalogs ?? []) {
     const items: Record<string, ResolvedMediaItem> = {}
     for (const item of cat.items) {
-      const src = resolveUrl?.(cat.id, item.id)
+      const src = resolveFor({ kind: "illustration", nodeId, catalog: cat.id, item: item.id })
       items[item.id] = {
         id: item.id,
         label: item.label ?? item.id,
@@ -107,23 +114,27 @@ export const projectFrontendMedia = ({
 
   const portraits: Record<string, ResolvedMediaItem> = {}
   for (const p of nodeMedia?.portraits ?? []) {
-    const hit = catalogMap[p.catalog]?.[p.item]
-    if (hit) {
-      portraits[p.id] = hit
-    } else {
-      const src = resolveUrl?.(p.catalog, p.item)
-      portraits[p.id] = { id: p.item, label: p.item, ...(src !== undefined ? { src } : {}) }
+    const base = catalogMap[p.catalog]?.[p.item]
+    const src = resolveFor({ kind: "portrait", slot: p.id, catalog: p.catalog, item: p.item })
+    portraits[p.id] = {
+      id: p.item,
+      label: base?.label ?? p.item,
+      ...(src !== undefined ? { src } : {}),
+      ...(base?.aspect !== undefined ? { aspect: base.aspect } : {}),
+      ...(base?.focus !== undefined ? { focus: base.focus } : {}),
     }
   }
 
   const bgm = nodeMedia?.bgm
-    ? (catalogMap[nodeMedia.bgm.catalog]?.[nodeMedia.bgm.id] ?? {
-        id: nodeMedia.bgm.id,
-        label: nodeMedia.bgm.id,
-        ...(resolveUrl?.(nodeMedia.bgm.catalog, nodeMedia.bgm.id) !== undefined
-          ? { src: resolveUrl(nodeMedia.bgm.catalog, nodeMedia.bgm.id) }
-          : {}),
-      })
+    ? (() => {
+        const base = catalogMap[nodeMedia.bgm.catalog]?.[nodeMedia.bgm.id]
+        const src = resolveFor({ kind: "bgm", nodeId, catalog: nodeMedia.bgm.catalog, item: nodeMedia.bgm.id })
+        return {
+          id: nodeMedia.bgm.id,
+          label: base?.label ?? nodeMedia.bgm.id,
+          ...(src !== undefined ? { src } : {}),
+        }
+      })()
     : undefined
 
   return {
@@ -220,7 +231,7 @@ export const previewFrontendViews = (input: FrontendPreviewInput): readonly Fron
     nodeMedia: input.node.media,
   })
   const state = input.node.latestContext?.state ?? input.node.state ?? {}
-  const derived = input.node.latestContext?.derived ?? {}
+  const derived = input.node.latestContext?.derived ?? input.node.derived ?? {}
   const meta = fieldMeta(input.compiledState, state)
   return input.views.map((view) => {
     const surface = effectiveSurface(view)
@@ -247,7 +258,7 @@ export const previewFrontendViews = (input: FrontendPreviewInput): readonly Fron
               ...(input.node.input?.note ? { note: input.node.input.note } : {}),
             },
             prose: input.node.prose,
-            events: [],
+            events: input.node.events ?? [],
             end: input.node.end,
           },
           names: input.names,

@@ -34,7 +34,8 @@ import { nodeCondition, projectNodeMedia } from "./media.ts"
 import { expandInput } from "./names.ts"
 import type { MessageTrace, WireErrorInfo, WrapTrace } from "./trace.ts"
 import type { Theater } from "./theater.ts"
-import { applyPatch, StateError } from "./state.ts"
+import { applyPatch } from "./state.ts"
+import { computeLogicAct, validateSetFieldPatches } from "./state-check.ts"
 import type { StoryContextPort } from "./context-engine/index.ts"
 import { freshTurns } from "./context-engine/dream.ts"
 import { contextFor, notesFor } from "./session-notes.ts"
@@ -253,7 +254,10 @@ export const makeSession = ({
         Object.hasOwn(titles, id) ? titles[id] : undefined,
       )
       const applicable = views.filter((v) => !v.when || matches(v.when))
-      if (views.some((v) => effectiveResidency(v) !== "latest")) node.state = n.state
+      if (views.some((v) => effectiveResidency(v) !== "latest")) {
+        node.state = n.state
+        if (Object.keys(n.derived).length) node.derived = n.derived
+      }
       const latestContext = { state: n.state, derived: n.derived }
       const head = n.id === held.log.head
       const rendered = applicable.filter(
@@ -529,51 +533,38 @@ export const makeSession = ({
     setField: (nodeId: NodeId, patches: readonly JsonPatch.JsonPatchOperation[]): Change => {
       const S = now()
       const t = turnOf(nodeId)
-      const currentState = S.derived.at(chain(nodeId)).state
       try {
-        for (const op of patches) {
-          const targetPath = op.path.endsWith("/-") ? op.path.slice(0, -2) + "/0" : op.path
-          const node = S.compiledState.resolvePointer(targetPath)
-          if (!node) throw new Rejected({ message: `${op.path}: unknown state path` })
-          if (op.op === "remove" && !node.optional)
-            throw new Rejected({ message: `${op.path}: cannot remove required state field` })
-          if ((op.op === "add" || op.op === "replace") && node.validate) node.validate(op.value)
-        }
-        S.compiledState.validate(applyPatch(currentState, patches))
+        validateSetFieldPatches(S.compiledState, S.derived.at(chain(nodeId)).state, patches)
       } catch (cause) {
         if (cause instanceof Rejected) throw cause
-        if (cause instanceof StateError || Schema.isSchemaError(cause)) throw new Rejected({ message: cause.message })
         throw new Rejected({ message: cause instanceof Error ? cause.message : String(cause) })
       }
-      const adjustPatch = [...(t.adjustPatch ?? []), ...patches]
-      const res = S.amend(nodeId, (cur) => ({ node: { ...cur, adjustPatch }, fold: true }))!
+      const res = S.amend(nodeId, (cur) => ({
+        node: { ...cur, adjustPatch: [...(t.adjustPatch ?? []), ...patches] },
+        fold: true,
+      }))!
       return { invalidated: [], ...res }
     },
-    /** Tier 2 deterministic card mechanics (`card.logic.act`): validates, normalizes, and persists state patch on the active node. */
     logicAct: (nodeId: NodeId, action: { readonly type: string; readonly payload?: Schema.Json }): Change => {
       const S = now()
       const logic = getPrepared().logic
       if (!logic?.hasAct) throw new Rejected({ message: "card.logic.act is not declared" })
       const t = turnOf(nodeId)
-      const currentState = S.derived.at(chain(nodeId)).state
-      const seed = (((nodeId + 1) * 2654435761) ^ ((t.adjustPatch?.length ?? 0) * 1013904223)) >>> 0
-      let patches: readonly JsonPatch.JsonPatchOperation[]
-      let nextEvents: readonly string[] | undefined
+      let out: ReturnType<typeof computeLogicAct>
       try {
-        const result = logic.act(currentState, action, seed)
-        patches = S.compiledState.bakePatch(currentState, result.state, (next, prev) =>
-          logic.normalize(next, prev, seed),
-        )
-        nextEvents = result.events
+        out = computeLogicAct(logic, S.compiledState, S.derived.at(chain(nodeId)).state, t, nodeId, action, S.card.over)
       } catch (cause) {
         if (cause instanceof Rejected) throw cause
-        if (cause instanceof StateError || Schema.isSchemaError(cause)) throw new Rejected({ message: cause.message })
         throw new Rejected({ message: cause instanceof Error ? cause.message : String(cause) })
       }
-      const adjustPatch = [...(t.adjustPatch ?? []), ...patches]
-      const events = nextEvents?.length ? [...t.events, ...nextEvents] : t.events
-      const res = S.amend(nodeId, (cur) => ({ node: { ...cur, adjustPatch, events }, fold: true }))!
-      return { invalidated: [], ...res }
+      const patch = (cur: TurnOf) => ({
+        ...cur,
+        adjustPatch: [...(t.adjustPatch ?? []), ...out.patches],
+        events: out.events,
+        actSeq: out.actSeq,
+        ...(out.overNow && cur.end !== "over" ? { beforeOver: cur.end, end: "over" as const } : {}),
+      })
+      return { invalidated: [], ...S.amend(nodeId, (cur) => ({ node: patch(cur), fold: true }))! }
     },
   }
 }

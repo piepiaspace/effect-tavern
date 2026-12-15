@@ -98,7 +98,7 @@ views:
         { label: "倒茶", prompt: "我替自己和对方各添了半杯热茶。" },
       ]
       function render(snap: typeof tavern.current) {
-        const s = snap.state as { scene: { place: string; time: string } }
+        const s = snap.state
         const trust = snap.meta["/trust"]
         document.getElementById("char")!.textContent = snap.names.char ?? "同行者"
         document.getElementById("meta")!.textContent = `${s.scene.place} · ${s.scene.time} · ${trust?.bandLabel ?? ""}`

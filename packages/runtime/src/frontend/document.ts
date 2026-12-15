@@ -13,12 +13,14 @@ const escapeStyleText = (text: string): string => text.replace(/<\/style/gi, "<\
 export const transpileViewScript = (source: string): string =>
   transform(source, { transforms: ["typescript"], disableESTransforms: true }).code
 
-const buildPreludeScript = (initialSnapshot: FrontendSnapshot): string => {
+const buildPreludeScript = (initialSnapshot: FrontendSnapshot, singleConsumed?: string): string => {
   const serialized = escapeScriptText(JSON.stringify(initialSnapshot))
+  const consumedLiteral = singleConsumed !== undefined ? JSON.stringify(singleConsumed) : "null"
   return `(function(){
   var snap = ${serialized};
   var viewId = snap.view.id;
   var surface = snap.view.surface;
+  var singleConsumed = ${consumedLiteral};
   var port = null;
   var outbox = [];
   var subs = new Set();
@@ -86,7 +88,9 @@ const buildPreludeScript = (initialSnapshot: FrontendSnapshot): string => {
     } else if (msg.kind === "theater:update") {
       var nextTheaters = Object.assign({}, snap.theaters);
       nextTheaters[msg.theaterId] = msg.value;
-      snap = Object.assign({}, snap, { theaters: nextTheaters });
+      var patch = { theaters: nextTheaters };
+      if (singleConsumed === msg.theaterId) patch.value = msg.value;
+      snap = Object.assign({}, snap, patch);
       emit("theater:update", msg);
       notifySubs();
     } else if (msg.kind === "theme:change") {
@@ -225,14 +229,28 @@ const buildPreludeScript = (initialSnapshot: FrontendSnapshot): string => {
       return rpc(call);
     }
   };
+  if (snap.theme) updateTokens(undefined, snap.theme.scheme);
   Object.defineProperty(window, "tavern", { value: Object.freeze(api), configurable: false, enumerable: true });
 })();`
 }
 
 const isFullDocument = (html: string): boolean => /^\s*(?:<!doctype\s+html|<html[\s>])/i.test(html)
 
+const insertAfterFirstTag = (doc: string, re: RegExp, snippet: string): string | null => {
+  const m = re.exec(doc)
+  if (!m) return null
+  const at = m.index + m[0].length
+  return `${doc.slice(0, at)}\n${snippet}${doc.slice(at)}`
+}
+
+const insertBeforeLastTag = (doc: string, tag: string, snippet: string): string => {
+  const idx = doc.toLowerCase().lastIndexOf(tag)
+  if (idx < 0) return `${doc}${snippet}`
+  return `${doc.slice(0, idx)}${snippet}\n${doc.slice(idx)}`
+}
+
 export interface BuildDocumentOptions {
-  readonly view: Pick<ViewSpec, "id" | "surface" | "html" | "css" | "script">
+  readonly view: Pick<ViewSpec, "id" | "surface" | "consumes" | "html" | "css" | "script">
   readonly snapshot: FrontendSnapshot
   readonly tokensCss?: string
 }
@@ -244,13 +262,14 @@ export interface BuildDocumentOptions {
 export const buildFrontendDocument = ({ view, snapshot, tokensCss }: BuildDocumentOptions): string => {
   const surface = effectiveSurface(view)
   const scheme = snapshot.theme.scheme
+  const singleConsumed = view.consumes?.length === 1 ? view.consumes[0] : undefined
   const rawTokens = tokensCss ?? DEFAULT_TAVERN_TOKENS_CSS
   const headInjection = [
     `<meta charset="utf-8">`,
     `<meta http-equiv="Content-Security-Policy" content="${FRONTEND_CSP}">`,
     `<style id="__tavern_kit__">${escapeStyleText(TAVERN_KIT_CSS)}</style>`,
     `<style id="__tavern_tokens__">@layer tavern.tokens {\n${escapeStyleText(rawTokens)}\n}</style>`,
-    `<script id="__tavern_prelude__">${buildPreludeScript(snapshot)}</script>`,
+    `<script id="__tavern_prelude__">${buildPreludeScript(snapshot, singleConsumed)}</script>`,
   ].join("\n")
 
   const authorCss = view.css ? `\n<style id="__tavern_author_css__">${escapeStyleText(view.css)}</style>` : ""
@@ -259,20 +278,12 @@ export const buildFrontendDocument = ({ view, snapshot, tokensCss }: BuildDocume
     : ""
 
   if (isFullDocument(view.html)) {
-    let doc = view.html
-    if (/<head[^>]*>/i.test(doc)) {
-      doc = doc.replace(/<head[^>]*>/i, (m) => `${m}\n${headInjection}`)
-    } else if (/<html[^>]*>/i.test(doc)) {
-      doc = doc.replace(/<html[^>]*>/i, (m) => `${m}\n<head>\n${headInjection}\n</head>`)
-    } else {
-      doc = `${headInjection}\n${doc}`
-    }
-    if (authorCss) {
-      doc = /<\/head>/i.test(doc) ? doc.replace(/<\/head>/i, `${authorCss}\n</head>`) : `${doc}${authorCss}`
-    }
-    if (authorJs) {
-      doc = /<\/body>/i.test(doc) ? doc.replace(/<\/body>/i, `${authorJs}\n</body>`) : `${doc}${authorJs}`
-    }
+    let doc =
+      insertAfterFirstTag(view.html, /<head[^>]*>/i, headInjection) ??
+      insertAfterFirstTag(view.html, /<html[^>]*>/i, `<head>\n${headInjection}\n</head>`) ??
+      `${headInjection}\n${view.html}`
+    if (authorCss) doc = insertBeforeLastTag(doc, "</head>", authorCss)
+    if (authorJs) doc = insertBeforeLastTag(doc, "</body>", authorJs)
     return doc
   }
 

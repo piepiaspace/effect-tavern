@@ -277,3 +277,29 @@ describe("frontend/dts & card types CLI", () => {
     }
   }, 20000)
 })
+
+describe("frontend/document regression guards", () => {
+  it("preserves $& / $$ / </body> literals in author script and sets first-frame dark theme", () => {
+    const view = decodeView({
+      id: "full",
+      surface: "stage",
+      consumes: ["inner"],
+      html: `<!doctype html><html><head><title>App</title></head><body><script>const x = "</body>";</script></body></html>`,
+      script: `const pat = "$& $$ $\` $'"; console.log(pat);`,
+    })
+    const snap = projectFrontendSnapshot({
+      view,
+      latest: true,
+      interactive: true,
+      status: { phase: "idle", busy: false, streaming: false },
+      state: {},
+      turn: { id: 0, number: 0, prose: "" },
+      scheme: "dark",
+    })
+    const doc = buildFrontendDocument({ view, snapshot: snap })
+    expect(doc).toContain(`const pat = "$& $$ $\` $'";`)
+    expect(doc).toContain(`singleConsumed = "inner"`)
+    expect(doc.lastIndexOf("__tavern_author_js__")).toBeGreaterThan(doc.indexOf(`const x = "</body>";`))
+    expect(doc.lastIndexOf("__tavern_author_js__")).toBeLessThan(doc.lastIndexOf("</body>"))
+  })
+})

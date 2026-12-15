@@ -310,8 +310,8 @@ views:
       const passengerWrap = document.getElementById("passenger-wrap")!
       const passengerImg = document.getElementById("passenger-img") as HTMLImageElement
 
-      let ferrymanId = ""
-      let passengerId = ""
+      let ferrymanId: NonNullable<typeof tavern.current.media.portraits.ferryman>["id"] | "" = ""
+      let passengerId: NonNullable<typeof tavern.current.media.portraits.passenger>["id"] | "" = ""
 
       ferrymanImg.addEventListener("click", () => {
         if (ferrymanId) tavern.lightbox("ferryman", ferrymanId)
@@ -321,7 +321,7 @@ views:
       })
 
       function render(snap: typeof tavern.current) {
-        const s = snap.state as { 天气?: string; 潮位?: number; boat?: { moor?: string; aboard?: boolean } }
+        const s = snap.state
         hud.dataset.weather = s.天气 ?? ""
         moor.textContent = s.boat?.moor ?? ""
         weather.textContent = s.天气 ?? ""

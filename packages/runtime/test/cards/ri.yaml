@@ -490,12 +490,7 @@ views:
       tabChurch.addEventListener("click", () => setTab("church"))
 
       function render(snap: typeof tavern.current) {
-        const s = snap.state as {
-          好感度?: number
-          恋人?: boolean
-          哥哥?: boolean
-          church?: { place?: string; time?: string; attire?: string; note?: string }
-        }
+        const s = snap.state
         const favor = Number(s.好感度 ?? 0)
         const char = snap.names.char ?? "她"
         document.getElementById("char-name")!.textContent = char
@@ -508,7 +503,7 @@ views:
         else if (s.哥哥) { bond.textContent = "兄妹"; bond.hidden = false }
         else { bond.hidden = true }
 
-        const p = snap.media.portraits.ri_portraits
+        const p = snap.media.portraits.ri
         const img = document.getElementById("portrait") as HTMLImageElement
         if (p?.src) { img.src = p.src; img.hidden = false } else { img.hidden = true }
 

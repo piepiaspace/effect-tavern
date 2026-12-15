@@ -118,4 +118,37 @@ describe("Tier 2 card.logic.act deterministic mechanics loop", () => {
     })
     assert.equal(results.length, 3)
   })
+
+  it("advances deterministic random seed even across 0-patch acts and evaluates card.over", () => {
+    const diceCard: Card = {
+      ...shopCard,
+      id: CardId.make("dice-zero-patch"),
+      over: { event: "jackpot" },
+      logic: `
+        export function act(state, action, env) {
+          if (action.type === "miss_or_hit") {
+            const roll = Math.floor(env.random() * 1000)
+            return { state, events: ["roll:" + roll] }
+          }
+          if (action.type === "win") {
+            return { state, events: ["jackpot"] }
+          }
+          return state
+        }
+      `,
+    }
+    const model = fake(() => ({ text: "" }))
+    const S = makeSession({ card: diceCard, rows: () => plain, model: () => model, preparePure: bunPreparePure })
+    const root = S.greet(diceCard.greetings[0]).node!
+    S.logicAct(root.id, { type: "miss_or_hit" })
+    S.logicAct(root.id, { type: "miss_or_hit" })
+    S.logicAct(root.id, { type: "miss_or_hit" })
+    const rolls = S.node(root.id).events.filter((e) => e.startsWith("roll:"))
+    assert.equal(rolls.length, 3)
+    assert.ok(new Set(rolls).size > 1, `expected distinct rolls across 0-patch acts, got ${JSON.stringify(rolls)}`)
+
+    S.logicAct(root.id, { type: "win" })
+    assert.equal(S.node(root.id).turn.end, "over")
+    assert.ok(S.timelineNode(root.id).events?.includes("jackpot"))
+  })
 })

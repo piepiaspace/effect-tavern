@@ -169,7 +169,7 @@ views:
       const panelRoom = document.getElementById("panel-room")!
       const panelStore = document.getElementById("panel-store")!
       const sceneImg = document.getElementById("scene-img") as HTMLImageElement
-      let activeSceneId = ""
+      let activeSceneId: "clear" | "storm" | "snow" | "" = ""
 
       const setTab = (tab: "room" | "store") => {
         tabRoom.setAttribute("aria-selected", String(tab === "room"))
@@ -184,12 +184,7 @@ views:
       })
 
       function render(snap: typeof tavern.current) {
-        const s = snap.state as {
-          warmth: number
-          weather: string
-          hut: { door: string; lit: boolean }
-          supplies: { name: string; count: number }[]
-        }
+        const s = snap.state
         const meta = snap.meta["/warmth"]
         hud.dataset.weather = s.weather
         document.getElementById("char")!.textContent = snap.names.char ?? "守屋人"
@@ -256,8 +251,8 @@ views:
       </details>
     script: |
       const snap = tavern.current
-      const voices = Array.isArray(snap.value) ? (snap.value as { who: string; says: string; face: string }[]) : []
-      const s = snap.state as { weather?: string }
+      const voices = snap.theaters.voices ?? []
+      const s = snap.state
       const details = document.getElementById("radio") as HTMLDetailsElement
       details.open = snap.view.latest
       document.getElementById("summary")!.textContent = `电台 · ${voices.length} 段 · 窗外${s.weather ?? ""}`

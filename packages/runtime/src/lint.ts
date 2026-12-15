@@ -596,13 +596,15 @@ const rules: Rule[] = [
       ...(card.heading ? [normalizePointer(card.heading)] : []),
     ]
     const logic = card.logic ? cardLogicSource(card.logic) : ""
+    const viewScripts = (card.views ?? []).map((v) => v.script ?? "").join("\n")
     return compiled
       .listFields()
       .filter(
         (f) =>
           f.annotations.hidden &&
           !read.some((p) => p === f.pointer || p.startsWith(f.pointer + "/")) &&
-          !logic.includes(pointerToTokens(f.pointer).at(-1)!),
+          !logic.includes(pointerToTokens(f.pointer).at(-1)!) &&
+          !viewScripts.includes(pointerToTokens(f.pointer).at(-1)!),
       )
       .map((f) => ({
         rule: "dead-field",
@@ -766,7 +768,7 @@ const rules: Rule[] = [
     const consumers: { catalog: string; expected: "image" | "audio"; path: string }[] = []
 
     const consumedBy = new Map<string, { viewId: string; residency: ViewResidency }[]>()
-    const viewIds = (card.views ?? []).map((v) => v.id)
+    const seenViewIds = new Set<string>()
     let stageCount = 0
     for (const view of card.views ?? []) {
       const path = "views." + view.id
@@ -777,9 +779,18 @@ const rules: Rule[] = [
         level: Diagnostic["level"] = "error",
         rule = "bad-view",
       ) => out.push({ rule, level, path: at, message, ...(hint && { hint }) })
-      if (dupes(viewIds).includes(view.id)) bad(`${view.id} is declared twice`, path, "give each view its own id")
+      if (seenViewIds.has(view.id)) bad(`${view.id} is declared twice`, path, "give each view its own id")
+      else seenViewIds.add(view.id)
       const surface = effectiveSurface(view)
       const res = effectiveResidency(view)
+      if (surface !== "inline" && view.residency !== undefined && view.residency !== "latest") {
+        bad(
+          `surface "${surface}" always mounts as latest; residency "${view.residency}" is ignored`,
+          `${path}.residency`,
+          'remove residency or set residency: "latest"',
+          "warn",
+        )
+      }
       if (surface === "stage") {
         stageCount++
         if (stageCount > 1)
