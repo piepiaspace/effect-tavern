@@ -12,8 +12,7 @@ import { cardLogicSource, compileState, StateError, type CompiledState } from ".
 import { compileCardLogic, type CompiledLogic, type PureInvoker } from "./state-check.ts"
 import type { Catalog, Theater } from "./theater.ts"
 import { tokens } from "./tokens.ts"
-import type { CompiledView } from "./view-shell.ts"
-import { compileCardViews } from "./view-template.ts"
+import type { ViewSpec } from "./frontend/schema.ts"
 
 export const facets = (
   card: Card,
@@ -66,7 +65,7 @@ export interface PreparedCard {
   readonly meta: CardMeta
   readonly greetings: readonly ShownGreeting[]
   readonly fiction: readonly ShownFiction[]
-  readonly views: readonly CompiledView[]
+  readonly views: readonly ViewSpec[]
   readonly state: CompiledState
   readonly logic?: CompiledLogic
   readonly activeLore: ReturnType<typeof activeLore>
@@ -105,14 +104,13 @@ export const prepareCard = (
           })()
         : undefined
   const state = sameMechanics ? previous.state : compileState(card.state)
-  const sameViews = previous && canonicalJson(previous.card.views ?? []) === canonicalJson(card.views ?? [])
   return {
     card,
     bytes,
     meta: cardMeta(card, state),
     greetings: card.greetings.map(shownGreeting),
     fiction: card.fiction.map(({ id, label, when }) => ({ id, label, when })),
-    views: sameViews ? previous.views : compileCardViews(card.views),
+    views: card.views ?? [],
     state,
     ...(logic ? { logic } : {}),
     activeLore: activeLore(card),

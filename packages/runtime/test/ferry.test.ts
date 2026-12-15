@@ -11,9 +11,7 @@ import { resolve } from "node:path"
 import { fake } from "@effect-tavern/provider"
 import { Effect, Stream } from "effect"
 import { checkValue, validateCard } from "../src/author.ts"
-import { compileView } from "../src/view-template.ts"
-import { residency } from "../src/view-shell.ts"
-import { readPath, viewBindings } from "../src/view-bindings.ts"
+import { effectiveResidency } from "../src/frontend/schema.ts"
 import * as Log from "../src/log.ts"
 import { resolveCatalogUrl } from "../src/media.ts"
 import { cardView, makeSession, type Event, type Turn } from "../src/session.ts"
@@ -29,44 +27,14 @@ const lastNode = (es: readonly Event[]) => es.flatMap((e) => (e.kind === "change
 const ferryYaml = readFileSync(resolve(import.meta.dirname, "../../../samples/ferry/ferry.yaml"), "utf8")
 const raw = parseCard(ferryYaml)
 const checked = validateCard(raw)
-test('CSS rejection preserves `"unsupported view CSS"` prefix and reports exact construct + line:col', async () => {
+test("ferry & ri cards validate, project media/views, and preserve branch contracts", async () => {
   assert.deepEqual(checked.diagnostics, [])
   const ferry = checked.card!
-  for (const html of [
-    "<script></script>",
-    "<iframe></iframe>",
-    "<img>",
-    "<a href='x'>link</a>",
-    "<div onclick='x'></div>",
-    "<input>",
-    "<p style='color:red'></p>",
-    "<svg><use href='x'/></svg>",
-  ])
-    assert.throws(() => compileView({ html }))
-  // CSS rejection preserves `"unsupported view CSS"` prefix and reports exact construct + line:col.
-  assert.throws(
-    () => compileView({ html: "<p></p>", css: "@import 'other.css';" }),
-    /^Error: unsupported view CSS: @import at 1:1$/,
-  )
-  assert.throws(
-    () => compileView({ html: "<p></p>", css: "p {\n  background: url(https://evil.example/x.png);\n}" }),
-    /^Error: unsupported view CSS: url\(https:\/\/evil\.example\/x\.png\) at 2:15$/,
-  )
-  assert.throws(
-    () => compileView({ html: "<p></p>", css: "p {\n  background: image-set('x' 1x);\n}" }),
-    /^Error: unsupported view CSS: function image-set\(\) at 2:15$/,
-  )
-  // Safe SVG presentation attributes and CSS transform/filter functions compile cleanly.
-  assert.doesNotThrow(() =>
-    compileView({
-      html: '<svg viewBox="0 0 24 24" opacity="0.9"><path d="M2 2L22 22" stroke="var(--ink-2)" fill="var(--paper)" stroke-linecap="round" stroke-linejoin="bevel" stroke-dasharray="4 2" stroke-dashoffset="1" stroke-miterlimit="4" stroke-opacity="0.8" fill-opacity="0.5" fill-rule="evenodd" clip-rule="evenodd" vector-effect="non-scaling-stroke"/></svg>',
-      css: ".x { transform: translate3d(0, 1px, 0) scaleX(1.02) scaleY(0.98) scale3d(1, 1, 1) skew(2deg) skewX(1deg) skewY(-1deg); filter: drop-shadow(0 2px 4px rgba(0, 0, 0, 0.2)); }",
-    }),
-  )
-  assert.equal(residency({}), "latest")
-  assert.equal(residency({ consumes: [] }), "latest")
-  assert.equal(residency({ consumes: ["inner"] }), "turn")
-  assert.equal(residency({ consumes: ["inner"], residency: "latest" }), "latest")
+  assert.equal(effectiveResidency({}), "latest")
+  assert.equal(effectiveResidency({ consumes: [] }), "latest")
+  assert.equal(effectiveResidency({ consumes: [ProductId.make("inner")] }), "turn")
+  assert.equal(effectiveResidency({ consumes: [ProductId.make("inner")], residency: "latest" }), "latest")
+  assert.equal(effectiveResidency({ consumes: [ProductId.make("inner")], residency: "past" }), "past")
   for (const hint of [{ focus: [1.1, 0] }, { aspect: "1 / 0" }, { aspect: "100/1" }, { aspect: "wide" }])
     assert.ok(
       validateCard({
@@ -80,7 +48,7 @@ test('CSS rejection preserves `"unsupported view CSS"` prefix and reports exact 
       validateCard({
         ...ferry,
         views: [{ id: "bad_consumes", consumes: badConsumes, html: "<p></p>" }],
-      }).diagnostics.some((d) => d.rule === "bad-view" && d.level === "error"),
+      }).diagnostics.some((d) => d.level === "error"),
     )
   }
   {
@@ -94,7 +62,7 @@ test('CSS rejection preserves `"unsupported view CSS"` prefix and reports exact 
         {
           id: "card_deck",
           consumes: ["choices"],
-          html: "<ul data-each='value' data-as='c'><li><button data-fill='c' data-text='c'></button></li></ul>",
+          html: "<div id='deck'></div>",
         },
       ],
     })
@@ -103,78 +71,15 @@ test('CSS rejection preserves `"unsupported view CSS"` prefix and reports exact 
     const duplicate = validateCard({ ...composerCard.card, views: [deck, { ...deck, id: "second" }] })
     assert.ok(
       duplicate.diagnostics.some(
-        (d) => d.rule === "bad-view" && d.message.includes("duplicate consumed theater across views: choices"),
+        (d) =>
+          d.rule === "duplicate-consumed-theater" &&
+          d.message.includes("duplicate consumed theater across views: choices"),
       ),
-    )
-  }
-  for (const binding of ["media.unknown", "portraits.missing", "crossings:value.fake", "absent:value"]) {
-    const check = validateCard({
-      ...ferry,
-      views: [{ id: "broken", html: '<div data-media="' + binding + '"></div>' }],
-    })
-    assert.ok(
-      check.diagnostics.some((d) => d.rule === "bad-view"),
-      binding,
     )
   }
   const photoCard = { ...ferry, views: [photoView], theaters: [...ferry.theaters!, album] }
   const validatePhotos = (catalog: object, views: object[] = [photoView]) =>
     validateCard({ ...photoCard, views, catalogs: [...ferry.catalogs!, { id: "photos", ...catalog }] }).diagnostics
-  {
-    const rawAlbum = {
-      ...photoCard,
-      views: [
-        {
-          ...photoView,
-          html: '<ul data-each="value" data-as="post"><li data-if="post.show" data-media="photos:post.photo"></li></ul>',
-        },
-        {
-          id: "hud_feed",
-          residency: "latest",
-          html: '<ul data-each="theater.album" data-as="post"><li data-if="post.show" data-media="photos:post.photo"></li></ul>',
-        },
-      ],
-      media: { gallery: ["photos"] },
-      catalogs: [...ferry.catalogs!, { id: "photos", ...photos }],
-      theaters: [
-        ...ferry.theaters!,
-        {
-          ...album,
-          schema: {
-            type: "array",
-            items: {
-              type: "object",
-              properties: {
-                photo: { type: "string", "x-catalog": "photos" },
-                show: { type: "boolean" },
-              },
-              required: ["photo", "show"],
-            },
-          },
-        },
-      ],
-    }
-    const validated = validateCard(rawAlbum)
-    assert.deepEqual(validated.diagnostics, [])
-    const card = validated.card!
-    const S = makeSession({ card, rows: () => ({}), model: () => fake(() => ({ text: "" })) })
-    const root = S.greet(card.greetings[0]).node!
-    for (const show of [true, false]) {
-      const projected = S.projectTimeline({
-        ...root,
-        turn: { ...root.turn, theaters: { album: [{ photo: "portrait", show }] } },
-      })
-      assert.deepEqual(
-        projected.media?.viewImages ?? [],
-        show
-          ? [
-              { kind: "illustration", nodeId: root.id, catalog: "photos", item: "portrait" },
-              { kind: "illustration", nodeId: root.id, catalog: "photos", item: "portrait" },
-            ]
-          : [],
-      )
-    }
-  }
   assert.deepEqual(
     validatePhotos(photos).filter((d) => d.level === "error"),
     [],
@@ -200,7 +105,10 @@ test('CSS rejection preserves `"unsupported view CSS"` prefix and reports exact 
     )
     assert.deepEqual(
       ri.views?.map((v) => ({ id: v.id, label: v.label, residency: v.residency, consumes: v.consumes })),
-      [{ id: "ri_hud", label: "圣女手记", residency: "latest", consumes: ["inner", "options"] }],
+      [
+        { id: "ri_hud", label: "圣女手记", residency: "latest", consumes: ["inner", "options"] },
+        { id: "ri_past_inner", label: "往日心声", residency: "past", consumes: ["inner"] },
+      ],
     )
     const pack = {
       id: PackId.make("starter"),
@@ -237,19 +145,12 @@ test('CSS rejection preserves `"unsupported view CSS"` prefix and reports exact 
     const root = S.greet(ri.greetings[0]).node!
     const headNode = S.timelineNode(root.id)
     assert.equal((headNode.latestContext?.state as Record<string, unknown>)?.好感度, 15)
-    assert.equal("哥哥" in (headNode.latestContext!.state as Record<string, unknown>), false) // x-hidden stripped
-    const riView = cardView(ri).views![0]
-    const bound = viewBindings({
-      view: riView,
-      node: { ...headNode, theater: { inner } },
-      theaters: S.layer.theaters,
-      names: S.layer.names,
-      context: headNode.latestContext,
-    })
-    assert.equal(readPath(bound.scope, "state.好感度"), 15)
-    assert.equal(readPath(bound.scope, "names.char"), "理")
-    assert.deepEqual(readPath(bound.scope, "theater.inner"), inner)
-    assert.equal(readPath(bound.scope, "value"), undefined)
+    assert.equal("哥哥" in (headNode.latestContext!.state as Record<string, unknown>), true) // x-hidden available to frontend views
+    const riViews = cardView(ri).views!
+    assert.deepEqual(
+      riViews.map((v) => v.id),
+      ["ri_hud", "ri_past_inner"],
+    )
     const events = await collect(S.act(root.id, { text: "向她问好。" }))
     const calls = events.filter((e) => e.kind === "call")
     assert.ok(calls.some((c) => c.phase === "polish"))
@@ -277,30 +178,6 @@ test('CSS rejection preserves `"unsupported view CSS"` prefix and reports exact 
     const next = await collect(S.act(first.id, { text: "继续。" }))
     assert.ok(!next.some((e) => e.kind === "call" && e.product === "inner"))
     assert.equal(S.timelineNode(lastNode(next).id).theater.inner, undefined)
-
-    // Every surface that carries text follows the theme: its colors come from the `--ri-*` palette (`light-dark()` on
-    // :host), so dark mode never leaves text on cream. A literal is left only as a faint tint (alpha <= 0.2).
-    const css = riView.css!
-    const literal = /#[\da-f]{3,8}\b|rgba?\(([^)]*)\)/gi
-    for (const selector of [
-      ".parchment",
-      ".ribbon",
-      ".ribbon-lover",
-      ".ribbon-brother",
-      ".scale-wrap",
-      ".bond-note",
-      ".bond-note-bro",
-      ".letter",
-      ".sheet",
-    ]) {
-      const body = css.match(new RegExp(`(?:^|\\n)\\s*\\${selector} \\{([^}]*)\\}`))?.[1]
-      assert.ok(body, selector)
-      for (const [, property, value] of body.matchAll(/(?:^|;)\s*(color|background(?:-color)?|box-shadow):([^;]*)/g))
-        for (const m of value.matchAll(literal)) {
-          const alpha = m[1]?.split(/[\s,/]+/).filter(Boolean)[3]
-          assert.ok(alpha && Number(alpha) <= 0.2, `${selector} ${property} hard-codes ${m[0]}`)
-        }
-    }
   }
   // YAML print -> parse roundtrip & CardView exposure.
   const reparsed = validateCard(parseCard(printCard(ferry)))
@@ -345,8 +222,6 @@ test('CSS rejection preserves `"unsupported view CSS"` prefix and reports exact 
     const root = S.greet(ferry.greetings[0]).node!
     assert.deepEqual(S.projectTimeline(root).media, {
       portraits: [{ id: "ferryman", catalog: "ferryman", item: "calm" }],
-      viewImages: [{ kind: "view", viewId: "ferry_hud", slot: "ferryman", catalog: "ferryman", item: "calm" }],
-      viewMedia: [{ viewId: "ferry_hud", id: "ferryman", catalog: "ferryman", item: "calm" }],
     })
     assert.deepEqual(S.timelineNode(root.id).latestContext, {
       state: root.state,
@@ -355,9 +230,7 @@ test('CSS rejection preserves `"unsupported view CSS"` prefix and reports exact 
     assert.deepEqual(S.timelineNode(root.id).state, root.state) // card turn view (`ferry_letter`) exposes `node.state`
     const events = await collect(S.act(root.id, { text: "上船歇脚。" }))
     const turn1 = lastNode(events)
-    assert.equal(S.timelineNode(root.id).media?.viewMedia, undefined)
     assert.equal(S.timelineNode(root.id).latestContext, undefined)
-    assert.equal(S.timelineNode(root.id).media?.viewImages?.[0]?.item, "calm")
     const proj = S.projectTimeline(turn1)
     assert.deepEqual(proj.media?.illustrations, [
       { theaterId: "ferry_cg", catalog: "crossings", id: "misty_pier", afterParagraph: 1 },
@@ -411,8 +284,6 @@ test('CSS rejection preserves `"unsupported view CSS"` prefix and reports exact 
     const sunny0 = S.greet(ferry.greetings[0]).node!
     assert.deepEqual(S.projectTimeline(sunny0).media, {
       portraits: [{ id: "ferryman", catalog: "ferryman", item: "calm" }],
-      viewImages: [{ kind: "view", viewId: "ferry_hud", slot: "ferryman", catalog: "ferryman", item: "calm" }],
-      viewMedia: [{ viewId: "ferry_hud", id: "ferryman", catalog: "ferryman", item: "calm" }],
     })
 
     // Sunny Turn 1: tide rises 1 -> 2, passenger boards (`state.boat.aboard = true`), selects `clear_water` BGM.
@@ -428,11 +299,6 @@ test('CSS rejection preserves `"unsupported view CSS"` prefix and reports exact 
       portraits: [
         { id: "ferryman", catalog: "ferryman", item: "high_tide" },
         { id: "passenger", catalog: "passenger", item: "aboard_night" },
-      ],
-      viewImages: [{ kind: "view", viewId: "ferry_hud", slot: "ferryman", catalog: "ferryman", item: "high_tide" }],
-      viewMedia: [
-        { viewId: "ferry_hud", id: "ferryman", catalog: "ferryman", item: "high_tide" },
-        { viewId: "ferry_hud", id: "passenger", catalog: "passenger", item: "aboard_night" },
       ],
       bgm: { catalog: "ferry_bgm", id: "clear_water" },
     })
@@ -452,11 +318,6 @@ test('CSS rejection preserves `"unsupported view CSS"` prefix and reports exact 
         { id: "ferryman", catalog: "ferryman", item: "high_tide" },
         { id: "passenger", catalog: "passenger", item: "aboard_night" },
       ],
-      viewImages: [{ kind: "view", viewId: "ferry_hud", slot: "ferryman", catalog: "ferryman", item: "high_tide" }],
-      viewMedia: [
-        { viewId: "ferry_hud", id: "ferryman", catalog: "ferryman", item: "high_tide" },
-        { viewId: "ferry_hud", id: "passenger", catalog: "passenger", item: "aboard_night" },
-      ],
     })
     assert.ok(sunny2Proj.media)
     assert.equal("bgm" in sunny2Proj.media, false)
@@ -471,8 +332,6 @@ test('CSS rejection preserves `"unsupported view CSS"` prefix and reports exact 
     const sunny3 = lastNode(await collect(S.act(sunny2.id, { text: "靠岸登阶。" })))
     assert.deepEqual(S.projectTimeline(sunny3).media, {
       portraits: [{ id: "ferryman", catalog: "ferryman", item: "calm" }],
-      viewImages: [{ kind: "view", viewId: "ferry_hud", slot: "ferryman", catalog: "ferryman", item: "calm" }],
-      viewMedia: [{ viewId: "ferry_hud", id: "ferryman", catalog: "ferryman", item: "calm" }],
     })
 
     const sunnyPath = [sunny0.id, sunny1.id, sunny2.id, sunny3.id].map((id) => S.timelineNode(id))
@@ -492,8 +351,6 @@ test('CSS rejection preserves `"unsupported view CSS"` prefix and reports exact 
     const rainy0 = S.greet(ferry.greetings[1]).node!
     assert.deepEqual(S.projectTimeline(rainy0).media, {
       portraits: [{ id: "ferryman", catalog: "ferryman", item: "rain_cape" }],
-      viewImages: [{ kind: "view", viewId: "ferry_hud", slot: "ferryman", catalog: "ferryman", item: "rain_cape" }],
-      viewMedia: [{ viewId: "ferry_hud", id: "ferryman", catalog: "ferryman", item: "rain_cape" }],
     })
     plans.push({
       prose: "细雨敲打竹篾乌篷。\n\n船头风灯在雨雾里晕开暖黄光圈。",
@@ -504,8 +361,6 @@ test('CSS rejection preserves `"unsupported view CSS"` prefix and reports exact 
     assert.deepEqual(S.projectTimeline(rainy1).media, {
       illustrations: [{ theaterId: "ferry_cg", catalog: "crossings", id: "rain_lantern", afterParagraph: 2 }],
       portraits: [{ id: "ferryman", catalog: "ferryman", item: "rain_cape" }],
-      viewImages: [{ kind: "view", viewId: "ferry_hud", slot: "ferryman", catalog: "ferryman", item: "rain_cape" }],
-      viewMedia: [{ viewId: "ferry_hud", id: "ferryman", catalog: "ferryman", item: "rain_cape" }],
       bgm: { catalog: "ferry_bgm", id: "night_rain" },
     })
 
@@ -517,34 +372,12 @@ test('CSS rejection preserves `"unsupported view CSS"` prefix and reports exact 
     const restoredBgmSource = restoredIds.map((id) => S.timelineNode(id)).findLast((n) => n.media?.bgm)!
     assert.equal(restoredBgmSource.id, sunny1.id)
 
-    // Reopening the same journal with a different card template or player switches re-evaluates historical visibility.
+    // A guarded `latest` view: `applicableViews` says where its guard held, head or history, while
+    // history carries no `latestContext`, since it mounts only on the head.
     const lantern = {
-      id: "lantern",
-      media: [{ id: "light", catalog: "crossings" }],
-      html: '<section data-if="state.boat.aboard"><div data-unless="names.hide" data-media="media.light"></div></section>',
+      id: ProductId.make("lantern"),
+      html: "<div>lantern</div>",
     }
-    let hidden = false
-    const withLantern = makeSession({
-      card: { ...ferry, views: [lantern] },
-      rows: () => ({
-        local: { id: "local", name: "local", card: ferry.id, ...(hidden && { names: { hide: "yes" } }) },
-      }),
-      model: () => scripted,
-      store,
-    })
-    const hits = (id: number) => withLantern.timelineNode(NodeId.make(id)).media?.viewImages ?? []
-    assert.equal(hits(sunny1.id).length, 1)
-    assert.equal(hits(sunny3.id).length, 0)
-    assert.equal(hits(rainy0.id).length, 0)
-    assert.equal(withLantern.timelineNode(sunny1.id).latestContext, undefined)
-    assert.ok(!JSON.stringify(savedSnapshot).includes("viewImages"))
-    hidden = true
-    assert.equal(hits(sunny1.id).length, 0)
-    hidden = false
-    assert.equal(hits(sunny1.id).length, 1)
-
-    // A guarded `latest` view: `applicableViews` says where its guard held, head or history (its consumes hold there), while
-    // history carries no `latestContext` and no `viewMedia` of it, since it mounts only on the head.
     const guarded = makeSession({
       card: { ...ferry, views: [{ ...lantern, when: { path: "天气", is: "晴" } }] },
       rows: () => ({}),
@@ -556,7 +389,6 @@ test('CSS rejection preserves `"unsupported view CSS"` prefix and reports exact 
     assert.deepEqual(at(sunny1.id).applicableViews, ["lantern"])
     assert.deepEqual(at(rainy1.id).applicableViews, [])
     assert.equal(at(sunny1.id).latestContext, undefined)
-    assert.equal(at(sunny1.id).media?.viewMedia, undefined)
     assert.equal(at(rainy1.id).latestContext, undefined)
     assert.deepEqual(at(checkedOut.head).applicableViews, ["lantern"])
     assert.ok(at(checkedOut.head).latestContext)

@@ -24,9 +24,8 @@ import {
 import { checkCondAgainstState, checkPatchAgainstState } from "./state-check.ts"
 import { checkStorybook } from "./storybook.ts"
 import { catalogOfTheater, compileTheaterSchema, DEFAULT_THEATER_SCHEMA, type Theater } from "./theater.ts"
-import { checkViewBindings, closest } from "./view-check.ts"
-import { consumableSurface, type TemplateNode } from "./view-shell.ts"
-import { inspectView, type ViewProblem } from "./view-template.ts"
+import { transpileViewScript } from "./frontend/document.ts"
+import { consumableSurface, effectiveResidency, effectiveSurface, residencyOverlaps, type ViewResidency } from "./frontend/schema.ts"
 
 const dupes = (ids: readonly string[]) => [...new Set(ids.filter((x, i) => ids.indexOf(x) !== i))]
 export const identifier = /^[\p{L}\p{N}_:.\-{}]+$/u
@@ -377,7 +376,7 @@ const rules: Rule[] = [
           broken(k, at, "the key")
           // the state tree, a theater's schema, a view's constants and a patch's value are data, not the card's ids
           const payload =
-            /^state$|^views\[\d+\]\.consts$|^theaters\[\d+\]\.schema$/.test(at) || (k === "value" && "op" in v)
+            /^state$|^theaters\[\d+\]\.schema$/.test(at) || (k === "value" && "op" in v)
           visit(x, at, k, data || payload)
         })
     }
@@ -761,68 +760,73 @@ const rules: Rule[] = [
     const catalogs = new Map((card.catalogs ?? []).map((c) => [c.id, c]))
     const consumers: { catalog: string; expected: "image" | "audio"; path: string }[] = []
 
-    const consumed = new Set<string>()
+    const consumedBy = new Map<string, { viewId: string; residency: ViewResidency }[]>()
     const viewIds = (card.views ?? []).map((v) => v.id)
+    let stageCount = 0
     for (const view of card.views ?? []) {
       const path = "views." + view.id
-      const bad = (message: string, at = path, hint?: string, level: Diagnostic["level"] = "error") =>
-        out.push({ rule: "bad-view", level, path: at, message, ...(hint && { hint }) })
+      const bad = (
+        message: string,
+        at = path,
+        hint?: string,
+        level: Diagnostic["level"] = "error",
+        rule = "bad-view",
+      ) => out.push({ rule, level, path: at, message, ...(hint && { hint }) })
       if (dupes(viewIds).includes(view.id)) bad(`${view.id} is declared twice`, path, "give each view its own id")
-      for (const slot of dupes((view.media ?? []).map((s) => s.id)))
-        bad(`media slot ${slot} is declared twice`, `${path}.media`, "give each slot of a view its own id")
+      const surface = effectiveSurface(view)
+      const res = effectiveResidency(view)
+      if (surface === "stage") {
+        stageCount++
+        if (stageCount > 1) bad("a card may declare at most one stage view", path, "combine stage surfaces into one view")
+      }
       for (const [i, cid] of (view.consumes ?? []).entries()) {
         const at = `${path}.consumes[${i}]`
         if (!cid.trim()) {
           bad("consumes holds an empty theater id", at)
           continue
         }
-        if (consumed.has(cid)) {
-          if (view.consumes!.indexOf(cid) !== i) bad(`${cid} is listed twice in consumes`, at)
-          else bad(`duplicate consumed theater across views: ${cid}`, at, "a theater is drawn by one view only")
+        if (view.consumes!.indexOf(cid) !== i) {
+          bad(`${cid} is listed twice in consumes`, at)
           continue
         }
-        consumed.add(cid)
+        const owners = consumedBy.get(cid) ?? []
+        if (owners.some((o) => residencyOverlaps(o.residency, res))) {
+          bad(
+            `duplicate consumed theater across views: ${cid}`,
+            at,
+            "a theater is drawn by one view per residency window (latest and past do not overlap)",
+            "error",
+            "duplicate-consumed-theater",
+          )
+          continue
+        }
+        owners.push({ viewId: view.id, residency: res })
+        consumedBy.set(cid, owners)
         const t = theaters.get(cid)
         if (!consumableSurface(t, media.illustrations)) {
-          const near = closest(cid, theaters.keys())
           bad(
             !t
-              ? `${cid} is not a theater of this card${near ? `: did you mean ${near}?` : ""}`
+              ? `${cid} is not a theater of this card`
               : `${cid} is bound in media.illustrations, which draws it as pictures in the prose; a view cannot consume it too`,
             at,
           )
+        } else if (t) {
+          const catId = catalogOfTheater(t)
+          const cat = catId ? catalogs.get(catId) : undefined
+          if (catId) consumers.push({ catalog: catId, expected: cat?.kind ?? "image", path: at })
         }
       }
-      for (const [i, slot] of (view.media ?? []).entries()) {
-        if (!catalogs.has(slot.catalog))
+      if (view.script) {
+        try {
+          transpileViewScript(view.script)
+        } catch (err) {
           bad(
-            `${slot.catalog} is not a catalog of this card`,
-            `${path}.media[${i}].catalog`,
-            "declare it in catalogs, or fix the spelling",
+            `view script syntax error: ${err instanceof Error ? err.message : String(err)}`,
+            `${path}.script`,
+            "fix the JavaScript/TypeScript syntax error",
           )
-        else consumers.push({ catalog: slot.catalog, expected: "image", path })
+        }
       }
-      const inspected = inspectView(view)
-      const bound = checkViewBindings(inspected, view, card, compiled, options?.derivedKeys)
-      // A view that consumes a composer theater takes its chips away: without a data-fill button nothing is chosen.
-      const fills = (nodes: TemplateNode[]): boolean =>
-        nodes.some((n) => typeof n !== "string" && ("data-fill" in n.attrs || fills(n.children)))
-      const offered = (view.consumes ?? []).filter((cid) => theaters.get(cid)?.surface === "composer")
-      if (offered.length && !fills(inspected.tree))
-        bad(
-          `${offered.join(", ")} ${offered.length > 1 ? "are" : "is"} offered above the input box (surface: composer), and this view takes ${offered.length > 1 ? "their" : "its"} place without a data-fill button: the options are drawn but cannot be chosen`,
-          `${path}.html`,
-          `draw each as a button that fills the composer: <button data-fill="opt" data-text="opt"></button> inside data-each="${(view.consumes ?? []).length === 1 ? "value" : `theater.${offered[0]}`}" data-as="opt"`,
-          "warn",
-        )
-      for (const catalog of bound.imageCatalogs) consumers.push({ catalog, expected: "image", path })
-      const order = (p: ViewProblem) => [p.block === "css" ? 1 : 0, p.line ?? 0, p.column ?? 0]
-      const byPlace = (a: ViewProblem, b: ViewProblem) => {
-        const [x, y] = [order(a), order(b)]
-        return x[0] - y[0] || x[1] - y[1] || x[2] - y[2]
-      }
-      for (const p of [...inspected.problems, ...bound.problems].sort(byPlace))
-        bad(p.message, p.block ? `${path}.${p.block}${p.line ? `:${p.line}:${p.column}` : ""}` : path, p.hint, p.level)
     }
 
     const bindTheater = (

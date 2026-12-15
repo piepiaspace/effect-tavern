@@ -6,7 +6,7 @@ import type { Layer } from "../src/layer.ts"
 import { cardView } from "../src/session.ts"
 import { prepareCard } from "../src/assembly.ts"
 import { overrides } from "../src/view.ts"
-import type { PreviewInput } from "../src/view-preview.ts"
+import type { FrontendPreviewInput } from "../src/frontend/project.ts"
 import { plain } from "./rows.ts"
 import { bunPreparePure } from "./sandbox.ts"
 import { decodeScenario, playScenario } from "./scenario.ts"
@@ -19,7 +19,7 @@ export interface At {
   pack?: Layer // optional writing pack mounted for the scenario run and view projection
 }
 
-export const viewNode = async (card: Card, at: At = {}): Promise<PreviewInput & { where: string }> => {
+export const viewNode = async (card: Card, at: At = {}): Promise<FrontendPreviewInput & { where: string }> => {
   if (!card.views?.length) throw new Error(`${card.id} declares no views: there is nothing to preview`)
   let session: Awaited<ReturnType<typeof playScenario>>["session"]
   let where: string

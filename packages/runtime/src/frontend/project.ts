@@ -1,9 +1,10 @@
 import type { NodeMedia } from "../media.ts"
+import type { TimelineNode } from "../projection.ts"
 import type { TurnEnd } from "../stage-state.ts"
-import type { FieldMeta } from "../state.ts"
-import type { Catalog } from "../theater.ts"
+import { fieldMeta, type CompiledState, type FieldMeta } from "../state.ts"
+import type { Catalog, Theater } from "../theater.ts"
 import type { FrontendSnapshot, FrontendStatus, ResolvedMediaItem, StageTurnEntry } from "./protocol.ts"
-import { effectiveResidency, effectiveSurface, viewApplies, viewMount, type ViewSpec } from "./schema.ts"
+import { effectiveResidency, effectiveSurface, viewApplies, viewMount, type MountReason, type ViewSpec } from "./schema.ts"
 
 export interface ViewMountContext {
   readonly head: boolean
@@ -186,3 +187,85 @@ export const projectFrontendSnapshot = (input: ProjectSnapshotInput): FrontendSn
     theme: { scheme: input.scheme ?? "light" },
   }
 }
+
+export interface FrontendPreviewInput {
+  readonly views: readonly ViewSpec[]
+  readonly node: TimelineNode
+  readonly theaters: readonly Theater[]
+  readonly compiledState: CompiledState
+  readonly names: Readonly<Record<string, string>>
+  readonly catalogs?: readonly Catalog[]
+  readonly head: boolean
+  readonly opening?: boolean
+}
+
+export interface FrontendViewReport {
+  readonly id: string
+  readonly label?: string
+  readonly surface: ReturnType<typeof effectiveSurface>
+  readonly residency: ReturnType<typeof effectiveResidency>
+  readonly consumes: readonly string[]
+  readonly mounted: boolean
+  readonly reason?: MountReason
+  readonly snapshot?: FrontendSnapshot
+}
+
+export const previewFrontendViews = (input: FrontendPreviewInput): readonly FrontendViewReport[] => {
+  const media = projectFrontendMedia({
+    catalogs: input.catalogs,
+    nodeMedia: input.node.media,
+  })
+  const state = input.node.latestContext?.state ?? input.node.state ?? {}
+  const derived = input.node.latestContext?.derived ?? {}
+  const meta = fieldMeta(input.compiledState, state)
+  return input.views.map((view) => {
+    const surface = effectiveSurface(view)
+    const residency = effectiveResidency(view)
+    const applies = viewApplies(view, input.node)
+    const reason = viewMount(view, { applies, head: input.head, theater: input.node.theater })
+    const mounted = reason === undefined
+    const snapshot = mounted
+      ? projectFrontendSnapshot({
+          view,
+          latest: input.head,
+          interactive: input.head,
+          status: { phase: "idle", busy: false, streaming: false },
+          state,
+          derived,
+          meta,
+          theaters: input.node.theater,
+          turn: {
+            id: input.node.id,
+            number: input.node.turnNumber,
+            heading: input.node.heading,
+            input: { text: input.node.input ?? "", ...(input.node.note ? { note: input.node.note } : {}) },
+            prose: input.node.prose,
+            events: input.node.events,
+            end: input.node.end,
+          },
+          names: input.names,
+          media,
+        })
+      : undefined
+    return {
+      id: view.id,
+      ...(view.label ? { label: view.label } : {}),
+      surface,
+      residency,
+      consumes: view.consumes ?? [],
+      mounted,
+      ...(reason ? { reason } : {}),
+      ...(snapshot ? { snapshot } : {}),
+    }
+  })
+}
+
+export const formatFrontendPreview = (reports: readonly FrontendViewReport[]): string =>
+  reports
+    .map((r) => {
+      const head = `${r.id}${r.label ? ` (${r.label})` : ""} [${r.surface}/${r.residency}]`
+      if (!r.mounted) return `${head}: not mounted (${r.reason})`
+      const consumed = r.consumes.length ? ` consumes=[${r.consumes.join(", ")}]` : ""
+      return `${head}: mounted${consumed}`
+    })
+    .join("\n")

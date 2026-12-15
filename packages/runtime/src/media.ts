@@ -1,7 +1,6 @@
 // Browser-safe media schemas, node projection, deterministic variant selection, and HTTPS URL resolution.
 import { sha256 } from "@noble/hashes/sha2.js"
 import { Schema } from "effect"
-import { residency, type CompiledView } from "./view-shell.ts"
 import { holds, needsContext, type State } from "./cond.ts"
 import { catalogOfTheater, type Catalog, type Theater } from "./theater.ts"
 
@@ -31,9 +30,7 @@ export const Media = Schema.Struct({
 export type Media = typeof Media.Type
 
 export interface NodeMedia {
-  viewImages?: readonly MediaVariantTarget[]
   illustrations?: readonly { theaterId: string; catalog: string; id: string; afterParagraph: number }[]
-  viewMedia?: readonly { viewId: string; id: string; catalog: string; item: string }[]
   portraits?: readonly { id: string; catalog: string; item: string }[]
   bgm?: { catalog: string; id: string }
 }
@@ -52,12 +49,10 @@ export const projectNodeMedia = ({
   theaters,
   catalogs,
   turnTheaters,
-  views,
   state,
   events,
   context,
 }: {
-  views?: readonly CompiledView[] | undefined
   media: Media | undefined
   theaters: readonly Theater[]
   catalogs: readonly Catalog[]
@@ -66,7 +61,7 @@ export const projectNodeMedia = ({
   events: readonly string[]
   context: () => State
 }): NodeMedia | undefined => {
-  if (!media && !views?.length) return undefined
+  if (!media) return undefined
 
   // Replay checks catalog membership; an item's selection-time guard may have closed since.
   const picks = (theaterId: string) => {
@@ -122,18 +117,10 @@ export const projectNodeMedia = ({
     return matched ? [{ id: slot.id ?? slot.catalog, catalog: slot.catalog, item: matched.id }] : []
   }
   const portraits = media?.portraits?.flatMap(select)
-  const viewMedia = views
-    ?.filter(
-      (v) =>
-        (!v.when || matches(v.when)) &&
-        (residency(v) === "latest" || !v.consumes?.length || v.consumes.some((id) => turnTheaters[id] !== undefined)),
-    )
-    .flatMap((v) => (v.media ?? []).flatMap(select).map((hit) => ({ ...hit, viewId: v.id })))
-  if (!illustrations?.length && !portraits?.length && !viewMedia?.length && !bgm) return undefined
+  if (!illustrations?.length && !portraits?.length && !bgm) return undefined
   return {
     ...(illustrations?.length && { illustrations }),
     ...(portraits?.length && { portraits }),
-    ...(viewMedia?.length && { viewMedia }),
     ...(bgm && { bgm }),
   }
 }

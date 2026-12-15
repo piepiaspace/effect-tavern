@@ -520,16 +520,20 @@ describe("state (Effect JsonSchema + SchemaRepresentation + JsonPatch + Arbitrar
     )
     assert.equal(badPatch[0]?.rule, "state-type")
 
-    // Empty-state card rejects invalid state.* bindings in ViewShell, and STATE_HOLE catches unknown pointers
+    // Empty-state card rejects invalid state.* conditions in ViewSpec.when, and STATE_HOLE catches unknown pointers
     const emptyWithBadView = validateCard({
       id: "empty-view",
       fiction: [{ id: "s", text: "Ghost {{state.ghost}}." }],
       greetings: [],
       lore: [],
       guard: [],
-      views: [{ id: "hud", html: '<span data-text="state.nonexistent"></span>' }],
+      views: [{ id: "hud", when: { path: "nonexistent", is: true }, html: "<span></span>" }],
     })
-    assert.isTrue(emptyWithBadView.diagnostics.some((d) => d.rule === "bad-view" && d.message.includes("nonexistent")))
+    assert.isTrue(
+      emptyWithBadView.diagnostics.some(
+        (d) => d.rule === "state-path" && d.path === "views.hud.when" && d.message.includes("nonexistent"),
+      ),
+    )
     assert.isTrue(emptyWithBadView.diagnostics.some((d) => d.rule === "state-path" && d.message.includes("ghost")))
   })
 

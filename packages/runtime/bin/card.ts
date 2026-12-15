@@ -1,5 +1,5 @@
 // Offline authoring commands (`tavern card init|check|view|test`, run by the tree in packages/server/bin/tavern.ts);
-// pure preview lives in src/view.ts, a view shell's in src/view-preview.ts. They read files against `Here` (cli.ts) and print through the tree's Console.
+// pure preview lives in src/view.ts, view snapshots in src/frontend/project.ts. They read files against `Here` (cli.ts) and print through the tree's Console.
 import { basename } from "node:path"
 import { Console, Effect, FileSystem, Option, Schema } from "effect"
 import { Argument, Command, Flag } from "effect/cli"
@@ -9,7 +9,7 @@ import { readPack, resolveScenarioPack } from "../support/pack.ts"
 import { runScenario } from "../support/scenario.ts"
 import { Hat, hatToolProblem, normalizeHatDelivery } from "../src/fragment.ts"
 import { view, viewStages } from "../src/view.ts"
-import { previewText, previewViews } from "../src/view-preview.ts"
+import { formatFrontendPreview, previewFrontendViews } from "../src/frontend/project.ts"
 import { plain, starter } from "../support/rows.ts"
 import { bunPreparePure } from "../support/sandbox.ts"
 import { viewNode } from "../support/view-node.ts"
@@ -341,7 +341,7 @@ const views = (
         }),
       catch: (e) => (e instanceof Error ? e.message : String(e)),
     })
-    const reports = previewViews(input)
+    const reports = previewFrontendViews(input)
     const where = `${c.id} at ${JSON.stringify(input.node.state ?? input.node.latestContext?.state ?? {})}, ${input.where} (node ${input.node.id})`
     if (json)
       yield* Console.log(
@@ -352,7 +352,7 @@ const views = (
           views: reports,
         }),
       )
-    else yield* Console.log(`${where}\n${previewText(reports)}`)
+    else yield* Console.log(`${where}\n${formatFrontendPreview(reports)}`)
   })
 
 /** The offline authoring commands (`init`, `check`, `view`, `test`). */

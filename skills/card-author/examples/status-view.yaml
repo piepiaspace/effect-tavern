@@ -1,6 +1,6 @@
 # Complete in-stream view showcase for the card-author skill (references/views.md).
 # Demonstrates: a state tree with x-bands + meta.* (ratio/band/bandLabel), card logic + derived.*,
-# views[].consts, a theater's catalog-backed string + data-media, residency: latest vs. turn, and data-fill.
+# a theater's catalog-backed string + tavern.media(), residency: latest vs. turn, and tavern.fill().
 # Verified by packages/runtime/test/status-view.test.ts with zero errors and zero warnings.
 #
 # The catalogs' baseUrl (https://media.example.org/…) is a placeholder on a reserved example domain.
@@ -121,106 +121,164 @@ theaters:
       玩家角色接下来可以说或做的三件事，每条一句，用玩家角色的口吻。
 views:
   # HUD: mounts on the newest turn (`residency: latest`) so it reads `state` and `derived`.
-  # Consumes `options` (one theater → `value`), falling back to `consts.chores` before turn 1.
+  # Consumes `options` (one theater → `value`), falling back to local quick chores before turn 1.
   - id: hud
     label: 小屋状态
     residency: latest
     consumes: [options]
-    consts:
-      chores:
-        - { label: 添一块柴, prompt: 我起身从墙角抱起一块干柴，添进铸铁炉里。 }
-        - { label: 调电台旋钮, prompt: 我伸手把旧电台的旋钮微微拧动，听着杂音里的动静。 }
-    media:
-      - { id: scene, catalog: hut_scenes }
-      - { id: crest, catalog: crest }
     css: |
-      :host { display: block; font-family: var(--font-sans); color: var(--ink); }
-      .hud {
-        position: relative;
-        isolation: isolate;
-        overflow: hidden;
-        padding: 10px 14px;
-        border-radius: var(--radius-card);
-        background: light-dark(#f4f1ea, #1d1b18);
-        box-shadow: inset 0 0 0 1px var(--line);
-      }
       .hud[data-weather="暴雪"] { background: light-dark(#e6edf5, #18202b); }
       .hud[data-weather="晴"] { background: light-dark(#fbf3df, #262014); }
-      .backdrop { position: absolute; inset: 0; z-index: -1; opacity: 0.12; }
-      header { display: flex; align-items: center; gap: 8px; font-size: var(--text-body); }
-      .badge { padding: 1px 8px; border-radius: var(--radius-pill); background: var(--alpha-2); color: var(--ink-2); }
-      .gauge { position: relative; height: 6px; margin: 8px 0; border-radius: var(--radius-pill); background: var(--alpha-2); overflow: hidden; }
-      .fill { position: absolute; inset: 0 auto 0 0; width: calc(var(--ratio, 0) * 100%); background: var(--ok); }
-      .hud[data-band="out"] .fill { background: var(--danger); }
-      .hud[data-band="low"] .fill { background: var(--warn); }
-      .tabs input { position: absolute; opacity: 0; }
-      .tabs label { padding: 2px 10px; border-radius: var(--radius-pill); cursor: pointer; color: var(--ink-2); }
-      .tabs input:checked + label { background: var(--alpha-2); color: var(--ink); }
-      .panel { display: none; padding-top: 8px; }
-      #tab-room:checked ~ .room, #tab-store:checked ~ .store { display: block; }
-      .scene { width: 100%; aspect-ratio: 16 / 9; border-radius: var(--radius); overflow: hidden; }
+      .scene { width: 100%; aspect-ratio: 16 / 9; object-fit: cover; border-radius: var(--radius); cursor: pointer; background: var(--alpha-1); }
+      .panel[hidden] { display: none; }
       ul { margin: 0; padding-left: 1.2em; }
-      .moves { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
-      .moves button { padding: 4px 10px; border: 0; border-radius: var(--radius-pill); background: var(--fill); color: var(--ink); }
-      .moves button:disabled { opacity: 0.5; }
     html: |
-      <section class="hud" data-attr-weather="state.weather" data-attr-band="meta.warmth.band" data-var-ratio="meta.warmth.ratio">
-        <div class="backdrop" data-media="media.crest" data-fit="cover"></div>
-        <header>
-          <strong data-text="names.char"></strong>
-          <span class="badge" data-text="state.weather"></span>
-          <span class="badge" data-text="meta.warmth.bandLabel"></span>
-          <span class="badge" data-if="state.hut.lit">灯亮着</span>
-          <span class="badge" data-unless="state.hut.lit">灯灭了</span>
+      <section class="tv-card tv-stack hud" id="hud">
+        <header class="tv-row">
+          <strong id="char"></strong>
+          <span class="tv-badge" id="weather"></span>
+          <span class="tv-badge" id="band"></span>
+          <span class="tv-badge" id="lamp"></span>
         </header>
-        <div class="gauge" role="meter" aria-label="炉温"><span class="fill"></span></div>
-        <div class="tabs">
-          <input type="radio" name="tab" id="tab-room" checked>
-          <label for="tab-room">屋内</label>
-          <input type="radio" name="tab" id="tab-store">
-          <label for="tab-store">存货（<span data-text="derived.supply_total"></span>）</label>
-          <div class="panel room">
-            <div class="scene" data-media="media.scene" data-lightbox></div>
-            <p>门<span data-text="state.hut.door"></span>。</p>
-          </div>
-          <div class="panel store">
-            <ul data-each="state.supplies" data-as="item">
-              <li><span data-text="item.name"></span> × <span data-text="item.count"></span></li>
-            </ul>
-          </div>
+        <div class="tv-meter" id="warmth" role="meter" aria-label="炉温"></div>
+        <div class="tv-tabs" role="tablist">
+          <button type="button" id="tab-room" aria-selected="true">屋内</button>
+          <button type="button" id="tab-store" aria-selected="false">存货（<span id="supply-total">0</span>）</button>
         </div>
-        <details>
-          <summary><span data-text="meta.warmth.label"></span>读数</summary>
-          <p><span data-text="state.warmth"></span> / <span data-text="meta.warmth.max"></span></p>
+        <div class="panel tv-stack" id="panel-room">
+          <img class="scene" id="scene-img" alt="窗外" hidden />
+          <p class="tv-muted" id="door-line"></p>
+        </div>
+        <div class="panel" id="panel-store" hidden>
+          <ul id="supply-list"></ul>
+        </div>
+        <details class="tv-fold">
+          <summary><span id="warmth-label">炉温</span>读数</summary>
+          <p class="tv-mono" id="warmth-num"></p>
         </details>
-        <div class="moves" data-if="value" data-each="value" data-as="move">
-          <button data-fill="move" data-text="move"></button>
-        </div>
-        <div class="moves" data-unless="value" data-each="consts.chores" data-as="act">
-          <button data-fill="act.prompt" data-text="act.label"></button>
-        </div>
+        <div class="tv-row" id="moves"></div>
       </section>
+    script: |
+      const CHORES = [
+        { label: "添一块柴", prompt: "我起身从墙角抱起一块干柴，添进铸铁炉里。" },
+        { label: "调电台旋钮", prompt: "我伸手把旧电台的旋钮微微拧动，听着杂音里的动静。" },
+      ]
+      const hud = document.getElementById("hud")!
+      const tabRoom = document.getElementById("tab-room") as HTMLButtonElement
+      const tabStore = document.getElementById("tab-store") as HTMLButtonElement
+      const panelRoom = document.getElementById("panel-room")!
+      const panelStore = document.getElementById("panel-store")!
+      const sceneImg = document.getElementById("scene-img") as HTMLImageElement
+      let activeSceneId = ""
+
+      const setTab = (tab: "room" | "store") => {
+        tabRoom.setAttribute("aria-selected", String(tab === "room"))
+        tabStore.setAttribute("aria-selected", String(tab === "store"))
+        panelRoom.hidden = tab !== "room"
+        panelStore.hidden = tab !== "store"
+      }
+      tabRoom.addEventListener("click", () => setTab("room"))
+      tabStore.addEventListener("click", () => setTab("store"))
+      sceneImg.addEventListener("click", () => {
+        if (activeSceneId) tavern.lightbox("hut_scenes", activeSceneId)
+      })
+
+      function render(snap: typeof tavern.current) {
+        const s = snap.state as {
+          warmth: number
+          weather: string
+          hut: { door: string; lit: boolean }
+          supplies: { name: string; count: number }[]
+        }
+        const meta = snap.meta["/warmth"]
+        hud.dataset.weather = s.weather
+        document.getElementById("char")!.textContent = snap.names.char ?? "守屋人"
+        document.getElementById("weather")!.textContent = s.weather
+        document.getElementById("band")!.textContent = meta?.bandLabel ?? ""
+        document.getElementById("lamp")!.textContent = s.hut.lit ? "灯亮着" : "灯灭了"
+
+        const meter = document.getElementById("warmth")!
+        meter.style.setProperty("--ratio", String(meta?.ratio ?? 0))
+        meter.dataset.tone = meta?.band === "out" ? "danger" : meta?.band === "low" ? "warn" : "ok"
+        document.getElementById("warmth-label")!.textContent = meta?.label ?? "炉温"
+        document.getElementById("warmth-num")!.textContent = `${s.warmth} / ${meta?.max ?? 10}`
+        document.getElementById("supply-total")!.textContent = String(snap.derived.supply_total ?? 0)
+        document.getElementById("door-line")!.textContent = `门${s.hut.door}。`
+
+        const sceneKey = s.weather === "晴" ? "clear" : s.weather === "暴雪" ? "storm" : "snow"
+        const scene = tavern.media("hut_scenes", sceneKey)
+        if (scene?.src) {
+          sceneImg.src = scene.src
+          sceneImg.hidden = false
+          activeSceneId = scene.id
+        } else {
+          sceneImg.hidden = true
+        }
+
+        const list = document.getElementById("supply-list")!
+        list.replaceChildren(
+          ...s.supplies.map((item) => {
+            const li = document.createElement("li")
+            li.textContent = `${item.name} × ${item.count}`
+            return li
+          }),
+        )
+
+        const moves = document.getElementById("moves")!
+        moves.replaceChildren()
+        const opts = Array.isArray(snap.value) ? (snap.value as string[]) : []
+        const items = opts.length ? opts.map((o) => ({ label: o, prompt: o })) : CHORES
+        for (const item of items) {
+          const btn = document.createElement("button")
+          btn.type = "button"
+          btn.className = "tv-chip"
+          btn.textContent = item.label
+          btn.addEventListener("click", () => tavern.fill(item.prompt))
+          moves.appendChild(btn)
+        }
+      }
+
+      render(tavern.current)
+      tavern.subscribe(render)
   # Radio: `residency` defaults to `turn` because it consumes `voices`, keeping each turn's broadcast in history.
   - id: radio
     label: 电台
     consumes: [voices]
     css: |
-      :host { display: block; font-family: var(--font-sans); color: var(--ink); }
-      details { padding: 8px 12px; border-left: 2px solid var(--line-strong); }
-      summary { cursor: pointer; color: var(--ink-2); font-size: var(--text-footnote); }
-      li { display: flex; gap: 10px; align-items: flex-start; margin-top: 8px; }
-      .face { width: 40px; height: 40px; flex: none; border-radius: var(--radius-sm); overflow: hidden; }
+      ul { list-style: none; margin: 8px 0 0; padding: 0; display: flex; flex-direction: column; gap: 8px; }
+      li { display: flex; gap: 10px; align-items: flex-start; }
+      .face { width: 40px; height: 40px; flex: none; border-radius: var(--radius-sm); object-fit: cover; cursor: pointer; background: var(--alpha-1); }
       p { margin: 2px 0 0; }
     html: |
-      <details data-open="latest">
-        <summary>电台 · <span data-text="value.length"></span> 段 · 窗外<span data-text="state.weather"></span></summary>
-        <ul data-each="value" data-as="voice">
-          <li>
-            <div class="face" data-media="faces:voice.face" data-lightbox></div>
-            <div>
-              <strong><span data-text="voice.$num"></span>. <span data-text="voice.who"></span></strong>
-              <p data-text="voice.says"></p>
-            </div>
-          </li>
-        </ul>
+      <details class="tv-fold" id="radio">
+        <summary id="summary">电台</summary>
+        <ul id="list"></ul>
       </details>
+    script: |
+      const snap = tavern.current
+      const voices = Array.isArray(snap.value) ? (snap.value as { who: string; says: string; face: string }[]) : []
+      const s = snap.state as { weather?: string }
+      const details = document.getElementById("radio") as HTMLDetailsElement
+      details.open = snap.view.latest
+      document.getElementById("summary")!.textContent = `电台 · ${voices.length} 段 · 窗外${s.weather ?? ""}`
+      const list = document.getElementById("list")!
+      voices.forEach((v, i) => {
+        const li = document.createElement("li")
+        const face = tavern.media("faces", v.face)
+        if (face?.src) {
+          const img = document.createElement("img")
+          img.className = "face"
+          img.src = face.src
+          img.alt = face.label
+          img.addEventListener("click", () => tavern.lightbox("faces", face.id))
+          li.appendChild(img)
+        }
+        const box = document.createElement("div")
+        const strong = document.createElement("strong")
+        strong.textContent = `${i + 1}. ${v.who}`
+        const p = document.createElement("p")
+        p.textContent = v.says
+        box.append(strong, p)
+        li.appendChild(box)
+        list.appendChild(li)
+      })

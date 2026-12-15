@@ -4,14 +4,6 @@ import type { Card } from "./card.ts"
 import type { Cond } from "./cond.ts"
 import { unlockPath, unlocks, whenPaths } from "./paths.ts"
 import { storybookConds, storybookTexts } from "./storybook.ts"
-import type { ConstValue } from "./view-shell.ts"
-
-const constStrings = (path: string, v: ConstValue): [string, string][] =>
-  typeof v === "string"
-    ? [[path, v]]
-    : typeof v === "object"
-      ? Object.entries(v).flatMap(([k, x]) => constStrings(path + "." + k, x))
-      : []
 
 const promptStrings = (node: unknown, path: string): [string, string][] => {
   if (!node || typeof node !== "object") return []
@@ -69,7 +61,6 @@ export const cardTextSlots = (
       : cardProseSlots(card)
   return [
     ...prose,
-    ...(card.views ?? []).flatMap((v) => constStrings("views." + v.id + ".consts", v.consts ?? {})),
     ...(card.theaters ?? []).flatMap((t): [string, string][] => [
       [`theaters.${t.id}.text`, t.text],
       ...(t.judge !== undefined ? [[`theaters.${t.id}.judge`, t.judge] as [string, string]] : []),

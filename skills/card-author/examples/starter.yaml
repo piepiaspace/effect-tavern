@@ -82,34 +82,42 @@ views:
     label: 状态栏
     residency: latest
     consumes: [options]
-    consts:
-      quick:
-        - { label: 添柴, prompt: 我往壁炉里添了一块木柴，顺口问起前方的路况。 }
-        - { label: 倒茶, prompt: 我替自己和对方各添了半杯热茶。 }
-    css: |
-      :host { display: block; font-family: var(--font-sans); color: var(--ink); }
-      .card { padding: 10px 14px; border-radius: var(--radius-card); background: var(--surface-2); box-shadow: inset 0 0 0 1px var(--line); }
-      .row { display: flex; align-items: center; justify-content: space-between; gap: 8px; font-size: var(--text-body); }
-      .meta { font-size: var(--text-footnote); color: var(--ink-2); }
-      .bar { height: 6px; margin: 8px 0; border-radius: var(--radius-pill); background: var(--alpha-2); overflow: hidden; }
-      .fill { display: block; height: 100%; width: calc(var(--ratio, 0) * 100%); background: var(--primary); }
-      [data-band="cold"] .fill { background: var(--danger); }
-      [data-band="warm"] .fill { background: var(--ok); }
-      .chips { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
-      .chips button { padding: 4px 10px; border: 0; border-radius: var(--radius-pill); background: var(--fill); color: var(--ink); cursor: pointer; }
-      .chips button:disabled { opacity: 0.5; cursor: default; }
     html: |
-      <section class="card" data-var-ratio="meta.trust.ratio" data-attr-band="meta.trust.band">
-        <div class="row">
-          <strong data-text="names.char"></strong>
-          <span class="meta"><span data-text="state.scene.place"></span> · <span data-text="state.scene.time"></span> · <span data-text="meta.trust.bandLabel"></span></span>
+      <section class="tv-card tv-stack">
+        <div class="tv-kv">
+          <strong id="char"></strong>
+          <span class="tv-muted" id="meta"></span>
         </div>
-        <div class="bar" role="meter" aria-label="信任"><span class="fill"></span></div>
-        <div class="meta">随身物件：<span data-text="derived.pack_total"></span> 件</div>
-        <div class="chips" data-if="value" data-each="value" data-as="opt">
-          <button data-fill="opt" data-text="opt"></button>
-        </div>
-        <div class="chips" data-unless="value" data-each="consts.quick" data-as="act">
-          <button data-fill="act.prompt" data-text="act.label"></button>
-        </div>
+        <div class="tv-meter" id="trust" role="meter" aria-label="信任"></div>
+        <div class="tv-muted">随身物件：<span id="pack">0</span> 件</div>
+        <div class="tv-row" id="chips"></div>
       </section>
+    script: |
+      const QUICK = [
+        { label: "添柴", prompt: "我往壁炉里添了一块木柴，顺口问起前方的路况。" },
+        { label: "倒茶", prompt: "我替自己和对方各添了半杯热茶。" },
+      ]
+      function render(snap: typeof tavern.current) {
+        const s = snap.state as { scene: { place: string; time: string } }
+        const trust = snap.meta["/trust"]
+        document.getElementById("char")!.textContent = snap.names.char ?? "同行者"
+        document.getElementById("meta")!.textContent = `${s.scene.place} · ${s.scene.time} · ${trust?.bandLabel ?? ""}`
+        const meter = document.getElementById("trust")!
+        meter.style.setProperty("--ratio", String(trust?.ratio ?? 0))
+        meter.dataset.tone = trust?.band === "cold" ? "danger" : trust?.band === "warm" ? "ok" : ""
+        document.getElementById("pack")!.textContent = String(snap.derived.pack_total ?? 0)
+        const chips = document.getElementById("chips")!
+        chips.replaceChildren()
+        const opts = Array.isArray(snap.value) ? (snap.value as string[]) : []
+        const items = opts.length ? opts.map((o) => ({ label: o, prompt: o })) : QUICK
+        for (const item of items) {
+          const btn = document.createElement("button")
+          btn.type = "button"
+          btn.className = "tv-chip"
+          btn.textContent = item.label
+          btn.addEventListener("click", () => tavern.fill(item.prompt))
+          chips.appendChild(btn)
+        }
+      }
+      render(tavern.current)
+      tavern.subscribe(render)

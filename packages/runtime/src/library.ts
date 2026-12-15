@@ -2,7 +2,7 @@ import type { CardId, DepotId, NodeId, PackId, PersonaId, StoryId } from "./ids.
 // Shared library records and read contracts, independent of persistence and transport.
 import type { Card, ShownGreeting as Greeting } from "./card.ts"
 import type { StateSpec } from "./state.ts"
-import type { CompiledView } from "./view-shell.ts"
+import type { ViewSpec } from "./frontend/schema.ts"
 import type { Cond } from "./cond.ts"
 import type { Input } from "./journal.ts"
 import type { Local, shown } from "./layer.ts"
@@ -66,7 +66,7 @@ export interface CardView {
   fiction: readonly { id: string; label?: string; when?: Cond }[] // the fiction's modules without their text
   catalogs?: Card["catalogs"]
   media?: Card["media"]
-  views?: readonly CompiledView[]
+  views?: readonly ViewSpec[]
   state?: StateSpec
   local: Local
   pack: PackId | null

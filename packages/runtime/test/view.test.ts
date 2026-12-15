@@ -341,21 +341,11 @@ test("the catalog view, the same block in the preview and the turn (#168)", asyn
       opening.stdout,
       /^ferry at \{"潮位":1,"天气":"晴","boat":\{"aboard":false,"moor":"岸边"\}\}, opening 0 \(node 0\)\n/,
     )
-    assert.match(
-      opening.stdout,
-      /── view ferry_hud 沧江渡口风物栏 ──\nresidency latest {2}when \(none\) {2}consumes nothing\nmounted here\n/,
-    )
-    assert.match(opening.stdout, /<details> data-attr-weather state\.天气 +→ "晴" {2}· data-weather="晴"/)
-    assert.match(opening.stdout, /<span> data-text state\.boat\.moor +→ "岸边"/)
-    assert.match(opening.stdout, /<div> data-media media\.passenger +→ no hit {2}· element left out · not shown/)
-    assert.match(opening.stdout, /\n {2}state {4}潮位 1; 天气 "晴"; boat \{aboard, moor\}\n/)
-    assert.match(opening.stdout, /not mounted here: a turn view with nothing to show/)
-    assert.match(opening.stdout, /note: opening node: theater products exist only after a turn/)
-    assert.match(opening.stdout, /<p> data-text value +→ undefined \(nothing at this path\)/)
+    assert.match(opening.stdout, /ferry_hud \(沧江渡口风物栏\) \[inline\/latest\]: mounted/)
+    assert.match(opening.stdout, /ferry_letter \(船夫心声\) \[inline\/turn\]: not mounted \(turn-nothing\)/)
     // the second opening and a field set on it, as the player's 改数值 would
     const rain = await run("view", ferry, "--views", "--greeting", "1", "--state", "潮位=3")
     assert.match(rain.stdout, /^ferry at \{"潮位":3,"天气":"雨","boat":\{"aboard":false,"moor":"岸边"\}\}, opening 1/)
-    assert.match(rain.stdout, /data-var-tide state\.潮位 +→ 3 {2}· --tide: 3/)
     // a scenario: the state after its turns; --step reads an earlier node
     const dir = mkdtempSync(join(tmpdir(), "views-"))
     const scenario = join(dir, "ferry.scenario.yaml")
@@ -372,12 +362,10 @@ test("the catalog view, the same block in the preview and the turn (#168)", asyn
     const played = await run("view", ferry, "--views", "--scenario", scenario)
     assert.equal(played.exitCode, 0, played.stderr)
     assert.match(played.stdout, /after scenario step 2 of 2 \(node 2\)/)
-    assert.match(played.stdout, /<div> data-if state\.boat\.aboard +→ true {2}· shows/)
-    assert.match(played.stdout, /data-media media\.passenger +→ passenger\/\w+ {2}· https:\/\/media\.tavern\.example\//)
-    assert.match(played.stdout, /inner is made only when the player asks for it \(on: false\)/)
-    assert.doesNotMatch(played.stdout, /opening node/)
+    assert.match(played.stdout, /"aboard":true/)
     const first = await run("view", ferry, "--views", "--scenario", scenario, "--step", "1")
-    assert.match(first.stdout, /after scenario step 1 of 2 \(node 1\)[^]*state\.boat\.aboard +→ false/)
+    assert.match(first.stdout, /after scenario step 1 of 2 \(node 1\)/)
+    assert.match(first.stdout, /"aboard":false/)
     // JSON: the same report, stable keys
     const json = JSON.parse((await run("view", ferry, "--views", "--json")).stdout)
     assert.deepEqual(Object.keys(json), ["card", "node", "at", "views"])
@@ -388,16 +376,7 @@ test("the catalog view, the same block in the preview and the turn (#168)", asyn
         ["ferry_letter", false, "turn-nothing"],
       ],
     )
-    assert.deepEqual(json.views[0].bindings[2], {
-      tag: "span",
-      depth: 3,
-      directive: "data-text",
-      path: "state.boat.moor",
-      type: "string",
-      value: '"岸边"',
-      raw: "岸边",
-      shown: true,
-    })
+    assert.equal(json.views[0].snapshot.state.boat.moor, "岸边")
     // refusals: stage flags with --views, views flags without it, a step out of range, a greeting with a scenario
     for (const [args, said] of [
       [["--views", "--stage", "record"], /--stage shapes a stage's document/],

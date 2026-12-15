@@ -556,156 +556,16 @@ test("Card.media, Catalog.kind, media-bound HTTPS baseUrl/variants, and blank la
   )
 })
 
-// bad-view (#248): a view's bindings are resolved against the card, every problem is reported, each placed in its html
-// or css block (line 1 is the block's first line).
-test("bad-view (#248): a view's bindings are resolved against the card, every problem is reported", () => {
+// World-contract view linting: duplicate ids, overlapping consumes (allowing latest + past),
+// illustrations conflict, stage uniqueness, and script syntax via sucrase.
+test("bad-view (#342): view lint checks world contracts without policing HTML/CSS", () => {
   const viewed: Card = {
     ...base,
-    names: { char: "老艄公" },
-    state: {
-      schema: {
-        type: "object",
-        properties: {
-          潮位: { type: "integer", minimum: 0, maximum: 3 },
-          天气: { type: "string", enum: ["晴", "雨"] },
-          boat: {
-            type: "object",
-            properties: {
-              aboard: { type: "boolean" },
-              moor: { type: "string", enum: ["岸边", "江心"] },
-            },
-            required: ["aboard", "moor"],
-          },
-          guests: {
-            type: "array",
-            items: {
-              type: "object",
-              properties: {
-                name: { type: "string" },
-                age: { type: "integer" },
-              },
-              required: ["name", "age"],
-            },
-          },
-        },
-        required: ["潮位", "天气", "boat", "guests"],
-      },
-      initial: { 潮位: 1, 天气: "晴", boat: { aboard: false, moor: "岸边" }, guests: [] },
-    },
-    fiction: [
-      { id: "moor", text: "船。", when: { path: "/boat/mor", is: "江心" } },
-      { id: "fine", text: "岸。", when: { path: "/boat/moor", is: "岸边" } },
-    ],
     theaters: [
       { id: ProductId.make("inner"), text: "心声" },
       {
-        id: ProductId.make("board"),
-        text: "面板",
-        schema: {
-          type: "object",
-          properties: {
-            hp: { type: "integer" },
-            people: {
-              type: "array",
-              items: {
-                type: "object",
-                properties: {
-                  name: { type: "string" },
-                  face: { type: "string", "x-catalog": "faces" },
-                },
-                required: ["name", "face"],
-              },
-            },
-          },
-          required: ["hp", "people"],
-        },
-      },
-    ],
-    catalogs: [
-      { id: "faces", kind: "image", baseUrl: "https://x.example/", items: [{ id: "a", variants: ["a.png"] }] },
-    ],
-    views: [
-      {
-        id: "hud",
-        residency: "latest",
-        media: [{ id: "face", catalog: "faces" }],
-        html: [
-          '<div class="hud" data-var-tide="state.天气" data-attr-w="state.潮位">',
-          '  <span data-text="state.潮立"></span>',
-          '  <span data-text="潮位"></span>',
-          '  <span data-text="state.boat"></span>',
-          '  <ul data-each="state.boat.moor" data-as="m"><li data-text="m"></li></ul>',
-          '  <ol data-each="state.guests" data-as="g"><li><span data-text="g.nmae"></span><span data-text="g.$num"></span><span data-var-age="g.age"></span></li></ol>',
-          '  <span data-text="state.guests"></span>',
-          '  <span data-text="theater.inner"></span><span data-text="theater.extra"></span>',
-          '  <span data-text="names.char"></span><span data-text="names.villain"></span>',
-          '  <span data-if="media.face"></span><span data-text="media.face.item"></span><span data-if="media.nope"></span>',
-          '  <span data-text="value"></span>',
-          "  <p>{{char}} {{getvar::hp}}</p>",
-          '  <span data-if="state.潮位 < 2"></span>',
-          '  <ul data-each="names.villain" data-as="v"></ul><b data-text="names.villain.foo"></b><i data-media="faces:theater.extra"></i>',
-          "</div>",
-        ].join("\n"),
-      },
-      {
-        id: "turned",
-        consumes: ["board"],
-        html: [
-          '<section data-if="state.boat.aboard">',
-          '  <span data-text="hp"></span><span data-text="value.hp"></span><span data-var-hp="hp"></span>',
-          '  <div data-each="people" data-as="p"><span data-text="p.name"></span><span data-media="faces:p.face"></span><span data-media="faces:p.name"></span></div>',
-          "</section>",
-        ].join("\n"),
-      },
-      {
-        id: "broken",
-        consumes: ["ghost", "inner"],
-        html: '<div>a\n<p style="color: red">b</p><img src="x.png">',
-        css: "p { color: red; }\np { background: url(https://x.example/a.png); }\n@font-face { font-family: x; }",
-      },
-    ],
-  }
-  const views = lint(viewed).filter((d) => d.rule === "bad-view")
-  for (const d of views) assert.ok(!d.message.startsWith("Error"), d.message)
-  // Core view diagnostics are caught with exact line:col and hints
-  const hasView = (level: string, path: string, phrase: RegExp) =>
-    assert.ok(
-      views.some((d) => d.level === level && d.path === path && phrase.test(d.message)),
-      `${level} ${path} ${phrase}\n${views.map((d) => `${d.level} ${d.path}: ${d.message}`).join("\n")}`,
-    )
-  hasView("error", "views.hud.html:1:18", /not a number/)
-  hasView("error", "views.hud.html:2:9", /潮立/)
-  hasView("error", "views.hud.html:3:9", /潮位/)
-  hasView("error", "views.hud.html:4:9", /data-text cannot show/)
-  hasView("error", "views.hud.html:5:7", /not a list|not an array/i)
-  hasView("error", "views.hud.html:6:54", /nmae/)
-  hasView("error", "views.hud.html:7:9", /data-text cannot show/)
-  hasView("warn", "views.hud.html:8:48", /extra/)
-  hasView("warn", "views.hud.html:9:45", /villain/)
-  hasView("error", "views.hud.html:10:84", /nope is not a media slot/)
-  hasView("error", "views.hud.html:11:9", /value is bound only/)
-  hasView("error", "views.hud.html:12:6", /\{\{char\}\}/)
-  hasView("error", "views.hud.html:12:15", /\{\{getvar::hp\}\}/)
-  hasView("error", "views.hud.html:13:9", /is not a path/)
-  hasView("error", "views.turned.html:3:116", /faces/)
-  hasView("error", "views.broken.consumes[0]", /ghost/)
-  hasView("error", "views.broken.html:1:1", /never closed/)
-  hasView("error", "views.broken.html:2:4", /style is not allowed/)
-  hasView("error", "views.broken.html:2:28", /<img> is not a view element/)
-  hasView("error", "views.broken.css:2:17", /unsupported view CSS: url\(https:\/\/x\.example\/a\.png\)/)
-  hasView("error", "views.broken.css:3:1", /unsupported view CSS: @font-face/)
-
-  // A condition's /boat/mor typo is caught as state-path
-  assert.ok(lint(viewed).some((d) => d.rule === "state-path" && d.path === "fiction.moor.when"))
-
-  // A theater bound in media.illustrations is not consumable
-  const drawn: Card = {
-    ...viewed,
-    theaters: [
-      ...viewed.theaters!,
-      {
         id: ProductId.make("cg"),
-        text: "图",
+        text: "插画",
         schema: {
           type: "array",
           items: {
@@ -719,71 +579,37 @@ test("bad-view (#248): a view's bindings are resolved against the card, every pr
         },
       },
     ],
+    catalogs: [
+      { id: "faces", kind: "image", baseUrl: "https://x.example/", items: [{ id: "a", variants: ["a.png"] }] },
+    ],
     media: { illustrations: [{ theater: "cg" }] },
-    views: [{ id: "v", consumes: ["cg"], html: "<p data-text='value.0.id'></p>" }],
+    views: [
+      { id: ProductId.make("hud"), residency: "latest", consumes: [ProductId.make("inner")], html: "<div>latest</div>" },
+      { id: ProductId.make("past"), residency: "past", consumes: [ProductId.make("inner")], html: "<div>past</div>" },
+    ],
   }
-  assert.ok(
-    lint(drawn).some(
-      (d) => d.rule === "bad-view" && d.path === "views.v.consumes[0]" && d.message.includes("media.illustrations"),
-    ),
+  assert.deepEqual(
+    lint(viewed).filter((d) => d.rule === "bad-view" || d.rule === "duplicate-consumed-theater"),
+    [],
   )
 
-  // The fill button (#248): data-fill reads a scalar like data-text, and a view consuming a composer theater without data-fill is warned.
-  const filled: Card = {
+  const broken: Card = {
     ...viewed,
-    theaters: [
-      ...viewed.theaters!,
-      {
-        id: ProductId.make("options"),
-        surface: "composer",
-        text: "建议",
-        schema: { type: "array", items: { type: "string" }, maxItems: 3 },
-      },
-      {
-        id: ProductId.make("hints"),
-        surface: "composer",
-        text: "提示",
-        schema: { type: "array", items: { type: "string" }, maxItems: 3 },
-      },
-    ],
     views: [
-      {
-        id: "picks",
-        consumes: ["options"],
-        html: '<ul data-each="value" data-as="opt"><li><button data-fill="opt" data-text="opt"></button></li></ul>',
-      },
-      {
-        id: "rows",
-        residency: "latest",
-        html: [
-          '<div data-each="state.guests" data-as="g">',
-          '  <button data-fill="g.name">a</button><button data-fill="g.age">b</button><button data-fill="g.$num">c</button>',
-          '  <button data-fill="g.nmae">d</button><button data-fill="g">e</button><button data-fill="state.guests">f</button>',
-          "</div>",
-        ].join("\n"),
-      },
-      {
-        id: "mute",
-        consumes: ["hints", "inner"],
-        html: '<ul data-each="theater.hints" data-as="h"><li data-text="h"></li></ul>',
-      },
+      { id: ProductId.make("dup"), consumes: [ProductId.make("inner")], html: "<div>1</div>" },
+      { id: ProductId.make("dup"), consumes: [ProductId.make("inner")], html: "<div>2</div>" },
+      { id: ProductId.make("ill"), consumes: [ProductId.make("cg")], html: "<div>3</div>" },
+      { id: ProductId.make("s1"), surface: "stage", html: "<div>s1</div>" },
+      { id: ProductId.make("s2"), surface: "stage", html: "<div>s2</div>" },
+      { id: ProductId.make("bad_js"), html: "<div></div>", script: "const x: = ;" },
     ],
   }
-  const fillDiags = lint(filled).filter((d) => d.rule === "bad-view")
-  assert.ok(
-    fillDiags.some((d) => d.level === "error" && d.path === "views.rows.html:3:11" && d.message.includes("nmae")),
-  )
-  assert.ok(
-    fillDiags.some((d) => d.level === "error" && d.path === "views.rows.html:3:48" && d.message.includes("data-fill")),
-  )
-  assert.ok(
-    fillDiags.some((d) => d.level === "error" && d.path === "views.rows.html:3:80" && d.message.includes("data-fill")),
-  )
-  assert.ok(
-    fillDiags.some(
-      (d) => d.level === "warn" && d.path === "views.mute.html" && d.message.includes("surface: composer"),
-    ),
-  )
+  const diags = lint(broken)
+  assert.ok(diags.some((d) => d.rule === "bad-view" && d.message.includes("declared twice")))
+  assert.ok(diags.some((d) => d.rule === "duplicate-consumed-theater" && d.message.includes("inner")))
+  assert.ok(diags.some((d) => d.rule === "bad-view" && d.message.includes("media.illustrations")))
+  assert.ok(diags.some((d) => d.rule === "bad-view" && d.message.includes("at most one stage")))
+  assert.ok(diags.some((d) => d.rule === "bad-view" && d.path === "views.bad_js.script"))
 })
 
 // The fixture cards (test/cards): no errors, and clean lint.
@@ -819,24 +645,15 @@ test("A band union covers adjacent intervals; invalid names and non-uniform cons
   const invalid = lint({
     ...card,
     fiction: [card.fiction[0], { id: "typo", text: "B", when: { path: "heat", band: "hihg" } }],
-    views: [
-      {
-        id: "panel",
-        consts: { actions: [{ name: "one" }, { label: "two" }] },
-        html: '<span data-text="meta.heat.bandLabel"></span>',
-      },
-    ],
   })
   assert.ok(invalid.some((d) => d.rule === "state-band" && d.message.includes("high")))
   assert.ok(invalid.some((d) => d.rule === "band-gap"))
-  assert.ok(invalid.some((d) => d.rule === "bad-view" && d.message.includes("uniform")))
 })
 
 test("These strings are data, including keys whose names are also schema keywords", () => {
   const row = { id: "A name", event: "An event", options: "Two words", path: "A path", key: "A key" }
   const card: Card = {
     ...base,
-    views: [{ id: "panel", consts: { items: [row] }, html: '<p data-text="consts.items.0.id"></p>' }],
     state: {
       schema: {
         type: "object",
@@ -859,11 +676,9 @@ test("These strings are data, including keys whose names are also schema keyword
       .map((d) => d.path),
     ["fiction[0].id"],
   )
-  const broken = lint({ ...card, views: [{ ...card.views![0], consts: { items: [{ id: "bad \ud800" }] } }] })
-  assert.ok(broken.some((d) => d.rule === "broken-text" && d.path === "views[0].consts.items[0].id"))
 })
 
-test("dead fields, a band gap and bad views are reported", () => {
+test("dead fields and band gaps are reported", () => {
   const card: Card = {
     ...base,
     state: {
@@ -892,12 +707,6 @@ test("dead fields, a band gap and bad views are reported", () => {
       { id: "low", text: "Low", when: { path: "/heat", band: "low" } },
       { id: "high", text: "High", when: { path: "/heat", band: "high" } },
     ],
-    views: [
-      {
-        id: "hud",
-        html: '<p data-text="meta.heat.bandLabel"></p><p data-text="meta.heat.band.label"></p><p data-text="wat.x"></p>',
-      },
-    ],
   }
   const diagnostics = lint(card)
   assert.deepEqual(
@@ -905,10 +714,4 @@ test("dead fields, a band gap and bad views are reported", () => {
     [],
   )
   assert.ok(diagnostics.some((d) => d.rule === "band-gap" && d.message.includes("3..5")))
-  const viewErrors = diagnostics.filter((d) => d.rule === "bad-view")
-  assert.equal(viewErrors.length, 2)
-  assert.ok(viewErrors.some((d) => d.message.includes("has no key label") && d.hint?.includes("meta.heat.bandLabel")))
-  assert.ok(
-    viewErrors.some((d) => d.hint?.includes("meta.") && d.hint.includes("consts.") && d.hint.includes("derived.")),
-  )
 })

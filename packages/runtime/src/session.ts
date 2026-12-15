@@ -29,8 +29,7 @@ import { unsignalled, type TurnSignal } from "./pipeline/signal.ts"
 import * as Log from "./log.ts"
 import { shown, type Resolved, type Rows } from "./layer.ts"
 import { assemble, prepareCard, preparedOf, type Assembly, type PreparedCard } from "./assembly.ts"
-import { residency, viewMount } from "./view-shell.ts"
-import { displayedImages, viewBindings } from "./view-bindings.ts"
+import { effectiveResidency, viewMount } from "./frontend/schema.ts"
 import { nodeCondition, projectNodeMedia } from "./media.ts"
 import { expandInput } from "./names.ts"
 import type { MessageTrace, WireErrorInfo, WrapTrace } from "./trace.ts"
@@ -231,7 +230,7 @@ export const makeSession = ({
     const moveHead = (next: Parameters<typeof held.commit>[0]) => {
       const old = held.log.head
       const result = change(held.commit(next))
-      if (old === result.head || !views.some((v) => residency(v) === "latest")) return result
+      if (old === result.head || !views.some((v) => effectiveResidency(v) === "latest")) return result
       const affected = [old, result.head].filter((id): id is NodeId => id !== null && held.log.nodes.has(id))
       return { ...result, invalidated: affected }
     }
@@ -241,7 +240,6 @@ export const makeSession = ({
       const context = () => (ctx ??= derived.at([...parents, n.turn]).context())
       const matches = nodeCondition(n.state, n.events, context)
       const media = projectNodeMedia({
-        views,
         media: card.media,
         theaters: theaters(),
         catalogs: catalogs(),
@@ -255,37 +253,14 @@ export const makeSession = ({
         Object.hasOwn(titles, id) ? titles[id] : undefined,
       )
       const applicable = views.filter((v) => !v.when || matches(v.when))
-      const visible = compiledState.visibleState(n.state)
-      if (views.some((v) => residency(v) === "turn")) node.state = visible
-      const latestContext = { state: visible, derived: n.derived }
-
-      const gallery = card.media?.gallery
-      const viewImages = gallery?.length
-        ? applicable.flatMap((view) => {
-            if (viewMount(view, { applies: true, head: true, theater: node.theater }) === "turn-nothing") return []
-            const bindings = viewBindings({
-              view,
-              node,
-              theaters: theaters(),
-              names: layer().names,
-              compiledState,
-              ...(residency(view) === "latest" && { context: latestContext }),
-            })
-            return displayedImages(view.tree, bindings).filter((hit) => gallery.includes(hit.catalog))
-          })
-        : []
+      if (views.some((v) => effectiveResidency(v) !== "latest")) node.state = n.state
+      const latestContext = { state: n.state, derived: n.derived }
       const head = n.id === held.log.head
       const rendered = applicable.filter(
         (v) => viewMount(v, { applies: true, head, theater: node.theater }) !== "latest-not-head",
       )
-      if (rendered.some((v) => residency(v) === "latest")) node.latestContext = latestContext
+      if (rendered.some((v) => effectiveResidency(v) === "latest")) node.latestContext = latestContext
       if (views.some((v) => v.when)) node.applicableViews = applicable.filter((v) => v.when).map((v) => v.id)
-      if (!head && media?.viewMedia) {
-        const slots = media.viewMedia.filter((slot) => rendered.some((v) => v.id === slot.viewId))
-        if (slots.length) media.viewMedia = slots
-        else delete media.viewMedia
-      }
-      if (viewImages.length) (node.media ??= {}).viewImages = viewImages
       return node
     }
 

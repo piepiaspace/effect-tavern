@@ -7,7 +7,6 @@ import { Effect, Fiber, Schema, Stream } from "effect"
 import { makeSession, outcome, type Turn, type Event } from "../src/session.ts"
 import { makeSignal } from "../src/pipeline/signal.ts"
 import { checkValue } from "../src/author.ts"
-import { viewBindings } from "../src/view-bindings.ts"
 import { holds } from "../src/cond.ts"
 import { compileState, recordOutputSchema, type StateSpec } from "../src/state.ts"
 import type { Theater } from "../src/theater.ts"
@@ -478,16 +477,6 @@ test("A failed record writes nothing; prose was persisted before record started"
     const open = { state: { scene: { face: "ri" }, people: [{ face: "ri", name: "new" }] } }
     assert.deepEqual(decodes(true, open), open)
     assert.equal(decodes(true, { state: { scene: { face: "unknown" } } }), undefined)
-    const bindings = viewBindings({
-      view: { ...card.views[0], tree: [] },
-      node: { id: 1 },
-      names: {},
-      compiledState: compiled,
-      context: { state: compiled.initial },
-    })
-    assert.ok(bindings.image("faces:state.scene.face", {}))
-    assert.ok(bindings.image("faces:p.face", { p: "state.people.0" }))
-    assert.equal(bindings.image("faces:p.name", { p: "state.people.0" }), undefined)
   }
   // A dynamic opening's own patches stand before narration and record; the record's draft lands on them and the
   // player's correction is the last write.

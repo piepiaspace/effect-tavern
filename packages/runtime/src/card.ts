@@ -9,7 +9,7 @@ import { Entry } from "./polish.ts"
 import { CardLogic, JsonPatchSchema, normalizePointer, parseScopePath, StateSpec, type ResolvedNode } from "./state.ts"
 import { StorybookSpec } from "./storybook.ts"
 import { Catalog, Theater } from "./theater.ts"
-import { ViewShell } from "./view-shell.ts"
+import { ViewSpec } from "./frontend/schema.ts"
 
 // ───────── Display & Meter Helpers (over CompiledState ResolvedNode) ─────────
 
@@ -153,7 +153,7 @@ export const Card = Schema.Struct({
   guard: Schema.Array(Schema.String),
   memory: Schema.optionalKey(MemoryPolicy),
   storybook: Schema.optionalKey(StorybookSpec),
-  views: Schema.optionalKey(Schema.Array(ViewShell)),
+  views: Schema.optionalKey(Schema.Array(ViewSpec)),
   catalogs: Schema.optionalKey(Schema.Array(Catalog)),
   theaters: Schema.optionalKey(Schema.Array(Theater)),
   media: Schema.optionalKey(Media),
