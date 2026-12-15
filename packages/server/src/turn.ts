@@ -150,20 +150,30 @@ export const makeTurn = (
     const kind = handoff ? "handoff" : "dream"
     const events = handoff ?? s.prepareDream(node, asked)
     if (!events) return
+    let advanced = false
     const job = { node, kind } as const
     keeping = job
     FiberHandle.setUnsafe(
       keepHandle,
       Effect.runFork(
-        Stream.runDrain(observe({ kind, node }, events)).pipe(
+        Stream.runForEach(observe({ kind, node }, events), (event) =>
+          Effect.sync(() => {
+            if (kind === "dream" && event.kind === "change" && event.node?.turn.dreamt && event.node.id !== node)
+              advanced = true
+          }),
+        ).pipe(
           Effect.ignoreCause,
           Effect.ensuring(
             Effect.sync(() => {
               if (keeping !== job) return
               keeping = undefined
-              const next = pendingKeep ?? (kind === "handoff" ? node : undefined)
-              pendingKeep = undefined
-              if (!closed && next !== undefined && s.log.nodes.has(next)) keep(next)
+              if (!closed && advanced && asked && s.log.nodes.has(node)) {
+                keep(node, true)
+              } else {
+                const next = pendingKeep ?? (kind === "handoff" || advanced ? node : undefined)
+                pendingKeep = undefined
+                if (!closed && next !== undefined && s.log.nodes.has(next)) keep(next)
+              }
               settled()
             }),
           ),

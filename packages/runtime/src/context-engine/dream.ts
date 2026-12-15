@@ -9,7 +9,7 @@ import type { ObjectId } from "../storage.ts"
 import { tokens } from "../tokens.ts"
 import { MAX_EVIDENCE_BYTES, utf8Bytes } from "./evidence.ts"
 import { DREAM_HOST_TS_DECLARATION } from "./prompts.ts"
-import { noteDirectory } from "./notes-host.ts"
+import { MAX_LISTED_NOTES, noteDirectory } from "./notes-host.ts"
 import {
   cleanKey,
   joinPlans,
@@ -23,7 +23,7 @@ import {
 
 /** Fresh prose, in estimated tokens, that starts a dream on its own: a scene or two, not a few lines of talk. */
 export const DREAM_AFTER_TOKENS = 16000
-/** The most fresh prose one request carries in full: past it, the newest. */
+/** Ceiling for a contiguous slice of fresh prose. */
 const MAX_DREAM_TOKENS = 32000
 
 export const DreamOutput = Schema.Struct({
@@ -55,6 +55,13 @@ export const freshTokens = (turns: readonly Turn[]) => turns.reduce((n, t) => n 
 /** The turns after the last one `kept` says the notes were kept to, those with any text. */
 export const freshTurns = (path: readonly Turn[], kept: (t: Turn) => boolean = (t) => !!t.dreamt): readonly Turn[] =>
   path.slice(path.findLastIndex(kept) + 1).filter(hasTurnText)
+
+/** Cover a prefix without skipping turns. An oversized first turn travels alone and whole. */
+export const oldestTurns = (turns: readonly Turn[]): readonly Turn[] => {
+  let sum = 0
+  const end = turns.findIndex((turn) => (sum += turnTokens(turn)) > MAX_DREAM_TOKENS)
+  return end === -1 ? turns : turns.slice(0, Math.max(1, end))
+}
 
 /** The newest of `turns` within the request's ceiling, never none. */
 export const newestTurns = (turns: readonly Turn[]): readonly Turn[] => {
@@ -112,7 +119,9 @@ export const dreamReference = (
 ): readonly string[] => [
   ...(state ? [tag("state", state)] : []),
   ...(!codeMode && derived && Object.keys(derived).length ? [tag("derived", JSON.stringify(derived))] : []),
-  ...(notes.size ? [tag("notes", noteDirectory(notes, { grouped: codeMode }).join("\n"))] : []),
+  notes.size === 0
+    ? '<notes count="0" complete="true" />'
+    : `<notes count="${notes.size}" complete="${!codeMode || notes.size <= MAX_LISTED_NOTES}">\n${noteDirectory(notes, { grouped: codeMode }).join("\n")}\n</notes>`,
   ...(bodies ? [bodies] : []),
   tag("turns", fresh.map(whole).join("\n\n")),
   ...(codeMode ? [tag("host_api", DREAM_HOST_TS_DECLARATION)] : []),

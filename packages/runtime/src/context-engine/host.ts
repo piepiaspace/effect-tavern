@@ -268,6 +268,7 @@ export const createOffstageHost = (opts: OffstageHostOptions): OffstageHost => {
 }
 
 export interface SandboxStepMeta {
+  readonly probe?: true
   readonly calls: readonly CallTrace[]
   readonly console: readonly string[]
   readonly decideUsage?: Usage
@@ -280,6 +281,15 @@ export type RunCodeOutcome<T> =
 export const isRunCodeCommit = (v: unknown): v is { readonly kind: "commit"; readonly value: unknown } =>
   isRecord(v) && v["kind"] === "commit"
 
+/** Unwrap an optional `{ kind: "inspect", value }` envelope returned by habit in probe-only `run_code`. */
+const unwrapInspect = (v: unknown): unknown =>
+  isRecord(v) &&
+  v["kind"] === "inspect" &&
+  Object.hasOwn(v, "value") &&
+  Object.keys(v).every((k) => k === "kind" || k === "value")
+    ? v["value"]
+    : v
+
 const formatFailure = (message: string, calls: readonly CallTrace[], logs: readonly string[]): string => {
   const parts = [message]
   if (logs.length) parts.push(`console:\n${logs.join("\n")}`)
@@ -288,16 +298,16 @@ const formatFailure = (message: string, calls: readonly CallTrace[], logs: reado
   return parts.join("\n\n")
 }
 
-const RUN_CODE_TOOL_DESCRIPTION =
+const RECORD_DESCRIPTION =
   'Execute a JavaScript/TypeScript snippet in an isolated QuickJS sandbox with async/await and the `host` namespace. Return `{ kind: "inspect", value }` to inspect fetched data and continue in the next step, or return `{ kind: "commit", value }` to validate and finish the stage.'
 
-/** Constant-description `run_code` StageTool implementing the `{ kind: "inspect" | "commit" }` protocol. */
+const PROBE_DESCRIPTION =
+  "Read data in isolated QuickJS with async/await and host. Return any JSON value. Only the separate commit tool can finish the stage."
 export const createRunCodeTool = <T>({
   runCodeModeEffect,
   host,
   signal,
   seed,
-  maxSteps,
   validateCommit,
   decideUsage,
 }: {
@@ -305,15 +315,16 @@ export const createRunCodeTool = <T>({
   readonly host: OffstageHost
   readonly signal: TurnSignal
   readonly seed: number
-  readonly maxSteps: number
-  readonly validateCommit: (
+  readonly validateCommit?: (
     value: unknown,
   ) => { readonly ok: true; readonly value: T } | { readonly ok: false; readonly message: string }
   readonly decideUsage: DecideUsageAccumulator
 }): StageTool => {
-  let stepCount = 0
-  return stageTool(Schema.Struct({ code: Schema.String }), RUN_CODE_TOOL_DESCRIPTION, async ({ code }, ctx) => {
-    stepCount++
+  const description = validateCommit ? RECORD_DESCRIPTION : PROBE_DESCRIPTION
+  const tool = stageTool(Schema.Struct({ code: Schema.String }), description, async ({ code }, ctx) => {
+    const penultimate = ctx.step === ctx.maxSteps - 2
+    const reminder =
+      !validateCommit && penultimate ? { hint: "Final step remaining. Call commit next with your final result." } : {}
     const beforeDecide = { ...decideUsage }
     const abort = new AbortController()
     const onAbort = () => abort.abort()
@@ -348,6 +359,7 @@ export const createRunCodeTool = <T>({
         return {
           ok: false as const,
           code: "sandbox_error",
+          ...reminder,
           message: formatFailure(res.err.message, res.err.calls, res.err.console),
           detail,
         }
@@ -358,6 +370,8 @@ export const createRunCodeTool = <T>({
         ...(du && { decideUsage: du }),
       }
       const raw = res.value.value
+      if (!validateCommit)
+        return { ok: true, value: unwrapInspect(raw), ...reminder, detail: { ...sandbox, probe: true } }
       if (!isRecord(raw) || (raw["kind"] !== "inspect" && raw["kind"] !== "commit")) {
         return {
           ok: false as const,
@@ -371,13 +385,12 @@ export const createRunCodeTool = <T>({
         }
       }
       if (raw["kind"] === "inspect") {
-        const isPenultimate = stepCount >= maxSteps - 1
         return {
           ok: true as const,
           value: {
             kind: "inspect",
             value: raw["value"],
-            ...(isPenultimate && {
+            ...(penultimate && {
               hint: 'Final step remaining: return `{ kind: "commit", value: ... }` now.',
             }),
           } satisfies RunCodeOutcome<T>,
@@ -405,4 +418,5 @@ export const createRunCodeTool = <T>({
       ctx.signal.removeEventListener("abort", onAbort)
     }
   })
+  return validateCommit ? tool : { ...tool, probe: true }
 }

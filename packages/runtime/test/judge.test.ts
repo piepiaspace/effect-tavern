@@ -422,9 +422,10 @@ it.effect(
                   {
                     name: "run_code",
                     input: {
-                      code: 'const ans = await host.decide({ q: { type: "boolean", instructions: "test?" } }, "ctx"); if (ans !== null) throw new Error("expected null"); return { kind: "commit", value: { deliver: [] } }',
+                      code: 'const ans = await host.decide({ q: { type: "boolean", instructions: "test?" } }, "ctx"); if (ans !== null) throw new Error("expected null"); return ans',
                     },
                   },
+                  { name: "commit", input: { deliver: [] } },
                 ],
               }))
             : fake((o) => defaultAnswer(readStage(o))),

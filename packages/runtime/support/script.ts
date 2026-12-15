@@ -62,7 +62,7 @@ export const readStage = (o: FakeCall): StageDoc => {
   const tools = fnTools.map((t) => t.name)
   const rootSchema = o.responseFormat?.type === "json" ? o.responseFormat.schema : undefined
   const schemas = isRecord(rootSchema) && isRecord(rootSchema.properties) ? rootSchema.properties : undefined
-  const hasRunCode = tools.includes("run_code")
+  const hasRunCode = tools.includes("run_code") || tools.includes("commit")
   const runCodePhase: Phase = last.startsWith("<scene>")
     ? "record"
     : msgs.some((m) => m.includes("Available ("))
@@ -88,15 +88,17 @@ export const readStage = (o: FakeCall): StageDoc => {
  *  empty, polish echoes every target, record fills each asked theater from `canned`, and synthesizes one row for any uncanned enum-table schema, narrate says hello. */
 export const defaultAnswer = (doc: StageDoc, canned: Record<string, unknown> = {}): FakeReply => {
   const json = (v: unknown) => ({ text: JSON.stringify(v) })
+  const submit = (input: unknown): FakeReply =>
+    doc.tools.includes("commit") ? { text: "", toolCalls: [{ name: "commit", input }] } : json(input)
   const commitCode = (value: unknown): FakeReply => ({
     text: "",
     toolCalls: [{ name: "run_code", input: { code: `return { kind: "commit", value: ${JSON.stringify(value)} }` } }],
   })
   switch (doc.phase) {
     case "lookup":
-      return doc.tools.includes("run_code") ? commitCode({ deliver: [] }) : json({ deliver: [] })
+      return submit({ deliver: [] })
     case "direct":
-      return doc.tools.includes("run_code") ? commitCode({}) : { text: "{}" }
+      return submit({})
     case "polish":
       return json(Object.fromEntries(doc.targets))
     case "record": {
@@ -134,13 +136,11 @@ export const defaultAnswer = (doc: StageDoc, canned: Record<string, unknown> = {
 /** Scripted retrieval, used by integration fixtures. */
 export const lookupAnswer = (o: FakeCall, query?: string): FakeReply => {
   const fnTools = o.tools?.filter((t) => t.type === "function") ?? []
-  if (fnTools.some((t) => t.name === "run_code")) {
-    const code = query
-      ? `const hits = await host.lore.search(${JSON.stringify(query)}); return { kind: "commit", value: { deliver: hits.map(h => h.resourceId) } }`
-      : 'return { kind: "commit", value: { deliver: [] } }'
-    return { text: "", toolCalls: [{ name: "run_code", input: { code } }] }
-  }
-  if (!query) return { text: '{"deliver":[]}' }
+  const answer = (deliver: string[]): FakeReply =>
+    fnTools.some((t) => t.name === "commit")
+      ? { text: "", toolCalls: [{ name: "commit", input: { deliver } }] }
+      : { text: JSON.stringify({ deliver }) }
+  if (!query) return answer([])
   const needle = query.toLowerCase()
   const lines = o.prompt.map(fakeText).join("\n").split("\n")
   const deliver: string[] = []
@@ -148,7 +148,7 @@ export const lookupAnswer = (o: FakeCall, query?: string): FakeReply => {
     const m = /^\s*((?:card|pack):[^\s]+)\s+(.*)$/.exec(line)
     if (m && (m[1].toLowerCase().includes(needle) || m[2].toLowerCase().includes(needle))) deliver.push(m[1])
   }
-  return { text: JSON.stringify({ deliver }) }
+  return answer(deliver)
 }
 
 /** Upstream HTTP 400 safety block error matching Google Decisions API refusal shape. */

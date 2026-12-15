@@ -289,9 +289,16 @@ export const nativeTrace = (
   return { ...value, steps: [...steps.values()] }
 }
 
+const commitPayload = (c: StageStep["calls"][number]): { readonly value: unknown } | undefined =>
+  c.name === "commit" && c.result.ok && isObj(c.result.value) && c.result.value["kind"] === "commit"
+    ? { value: c.result.value["value"] }
+    : undefined
+
 /** A tool call's result as its step shows it: the refusal in full, a write's bare acknowledgement as nothing. */
 export const shownResult = (c: StageStep["calls"][number]): string => {
   if (!c.result.ok) return `${c.result.code}\n${c.result.message}`
+  const committed = commitPayload(c)
+  if (committed) return JSON.stringify(committed.value) === JSON.stringify(c.input) ? "" : shownValue(committed.value)
   const v = c.result.value as { changed?: unknown } | undefined
   return v?.changed === true ? "" : shownValue(c.result.value)
 }
@@ -324,7 +331,7 @@ export interface Recorded {
   state?: unknown
   events: readonly string[]
 }
-/** Unified stage commit payload extractor (works identically for `calls.obj` and `run_code` commits). */
+/** Unified stage commit payload extractor (covers native and record commits, and historical traces). */
 export const committedValue = (out: unknown): unknown => {
   const native = nativeTrace(out)
   if (!native) return out
@@ -333,6 +340,8 @@ export const committedValue = (out: unknown): unknown => {
   for (let i = native.steps.length - 1; i >= 0; i--) {
     const calls = native.steps[i].calls
     for (let j = calls.length - 1; j >= 0; j--) {
+      const committed = commitPayload(calls[j])
+      if (committed) return committed.value
       const rc = runCodeDetail(calls[j])
       if (rc?.kind === "commit") return rc.value
     }
@@ -435,7 +444,7 @@ export const asAsked = (rs: readonly Row[], f: Facts): Facts => ({
 /** Number of distinct fields a settlement actually wrote. */
 const writtenCount = (r: Row, f: Pick<Facts, "label">): number =>
   new Set(recordedDeltas(recorded(r), f).map((d) => d.key)).size
-/** Number of distinct delivered resources from a lookup commit (`calls.obj` or `run_code`). */
+/** Number of distinct delivered resources from a lookup commit. */
 const deliveredCount = (cvObj: Record<string, unknown> | undefined): number => {
   if (!cvObj || !Array.isArray(cvObj["deliver"])) return 0
   const ids = new Set<string>()
@@ -632,19 +641,21 @@ const parseSandboxMeta = (
 export const runCodeDetail = (c: StageStep["calls"][number]): RunCodeStepView | undefined => {
   if (c.name !== "run_code") return undefined
   const code = isObj(c.input) && typeof c.input["code"] === "string" ? c.input["code"] : ""
-  if (!c.result.ok) {
-    const meta = parseSandboxMeta(c.result.detail)
-    return { code, ...meta, error: c.result.message }
-  }
+  if (!c.result.ok) return { code, ...parseSandboxMeta(c.result.detail), error: c.result.message }
   const val = c.result.value
-  if (!isObj(val)) return { code, value: val, calls: [], console: [] }
-  const kind = val["kind"] === "inspect" || val["kind"] === "commit" ? val["kind"] : undefined
-  const meta = parseSandboxMeta(c.result.detail ?? val["sandbox"])
+  const probe = isObj(c.result.detail) && c.result.detail["probe"] === true
+  const wrapped =
+    isObj(val) &&
+    (probe
+      ? val["kind"] === "inspect" &&
+        Object.hasOwn(val, "value") &&
+        Object.keys(val).every((k) => k === "kind" || k === "value")
+      : val["kind"] === "inspect" || val["kind"] === "commit")
   return {
     code,
-    ...(kind && { kind }),
-    value: val["value"],
-    ...meta,
+    kind: wrapped && val["kind"] === "commit" ? "commit" : "inspect",
+    value: wrapped ? val["value"] : val,
+    ...parseSandboxMeta(c.result.detail ?? (isObj(val) ? val["sandbox"] : undefined)),
   }
 }
 

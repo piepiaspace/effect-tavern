@@ -1,5 +1,5 @@
 // Post-turn & sleep off-stage orchestration (`prepareMotifs`, `runDream` and `runRecordCodeMode`).
-import { modelError, type Model } from "@effect-tavern/provider"
+import type { Model } from "@effect-tavern/provider"
 import { Effect, Schema } from "effect"
 import { epoch } from "../history.ts"
 import type { NodeId } from "../ids.ts"
@@ -57,8 +57,8 @@ export interface RunRecordCodeModeInput<T> {
 }
 
 export const makePostTurn = (deps: ContextEngineDeps) => {
-  const { compiledState, calls, evidence, runCodeModeEffect } = deps
-  const sandbox = runCodeModeEffect && sandboxSessionFor({ calls, evidence, runCodeModeEffect })
+  const { compiledState, calls, evidence } = deps
+  const sandbox = sandboxSessionFor(deps)
 
   /** The recurring imagery of the recent scenes, trimmed and once each; none on a quiet branch. */
   const prepareMotifs = (args: PrepareMotifsInput): Effect.Effect<readonly string[], TurnError> =>
@@ -74,7 +74,7 @@ export const makePostTurn = (deps: ContextEngineDeps) => {
       return [...new Set(out.motifs?.map((s) => s.trim()).filter(Boolean))]
     })
 
-  /** A dream's answer, and the notes it read whole (all it may rewrite). With tools and notes to read, the sandbox:
+  /** A dream's answer, and the notes it read whole (all it may rewrite). With tools, the sandbox:
    *  it opens what it judges worth checking. Without, the notes it is shown: every body when they fit the evidence
    *  budget, else first the ones it picks from the directory. */
   const runDream = (
@@ -87,81 +87,50 @@ export const makePostTurn = (deps: ContextEngineDeps) => {
       const ask = (reference: readonly string[], task: string) =>
         calls.ask(pre, node.input, { stage: "direct", sleep: "dream", reference, task })
       const model = yield* calls.resolveModel("direct", emit, { task: "dream" })
-      if (sandbox && model.tools !== false) {
-        const read = new Set<string>()
-        // the loop reads its prefix back within seconds: a short-lived cache pays, an hour's write does not
-        const loop = model.cache === "1h" ? { ...model, cache: "5m" as const } : model
-        const run = yield* sandbox<DreamOutput>({
-          emit,
-          signal,
-          phase: "direct",
-          task: "dream",
-          messages: ask(dreamReference(fresh, notes, { state: stateText, codeMode: true }), DREAM_CODE),
-          model: loop,
-          seed: node.seed ?? node.id,
-          maxSteps: 4,
-          host: {
-            anchorNodeId: node.id,
-            anchorPath: path,
-            notes,
-            state: compiledState.visibleState(state),
-            initialState: compiledState.initial,
-            projectState: compiledState.visibleState,
-            derived,
-            readNotes: read,
-          },
-          decided: "off",
-          commitKeys: ["notes", "forget"],
-          validateCommit: (value) => {
-            const decoded = Schema.decodeUnknownExit(DreamOutput)(value)
-            if (decoded._tag === "Failure")
-              return {
-                ok: false,
-                message: "commit value must be `{ notes?: [{ key, summary, body, turnRefs }], forget?: string[] }`",
-              }
-            return validateDreamCommit(path, notes, read, decoded.value)
-          },
+      const read = new Set<string>()
+      const fallback = () =>
+        Effect.gen(function* () {
+          let shown = noteBodies([...notes.keys()], notes, evidence.readNoteBodies)
+          if (shown.shown.size < notes.size) {
+            const pick = yield* calls.obj(
+              emit,
+              "direct",
+              DreamPick,
+              ask(dreamReference(fresh, notes, { state: stateText, derived }), DREAM_PICK),
+              { task: "dream", cache: "off", resolved: model },
+            )
+            shown = noteBodies(pick.inspect, notes, evidence.readNoteBodies)
+          }
+          for (const key of shown.shown) read.add(key)
+          return ask(dreamReference(fresh, notes, { state: stateText, derived, bodies: shown.block }), DREAM)
         })
-        if (run.status !== "committed") return yield* modelError(new Error(`dream ${run.error}`))
-        return { out: run.value, read }
-      }
-      const answer = (shown: { readonly block?: string; readonly shown: ReadonlySet<string> }) =>
-        calls
-          .obj(
-            emit,
-            "direct",
-            DreamOutput,
-            ask(dreamReference(fresh, notes, { state: stateText, derived, bodies: shown.block }), DREAM),
-            {
-              task: "dream",
-              cache: "off",
-              resolved: model,
-              validate: (value) => {
-                const check = validateDreamCommit(path, notes, shown.shown, value)
-                if (!check.ok) throw new Error(check.message)
-              },
-            },
-          )
-          .pipe(Effect.map((out) => ({ out, read: shown.shown })))
-      const all = noteBodies([...notes.keys()], notes, evidence.readNoteBodies)
-      if (all.shown.size === notes.size) return yield* answer(all)
-      const pick = yield* calls.obj(
+      const out = yield* sandbox({
         emit,
-        "direct",
-        DreamPick,
-        ask(dreamReference(fresh, notes, { state: stateText, derived }), DREAM_PICK),
-        {
-          task: "dream",
-          cache: "off",
-          resolved: model,
+        signal,
+        phase: "direct",
+        messages: ask(dreamReference(fresh, notes, { state: stateText, codeMode: true }), DREAM_CODE),
+        model: model.cache === "1h" ? { ...model, cache: "5m" } : model,
+        seed: node.seed ?? node.id,
+        host: {
+          anchorNodeId: node.id,
+          anchorPath: path,
+          notes,
+          state: compiledState.visibleState(state),
+          initialState: compiledState.initial,
+          projectState: compiledState.visibleState,
+          derived,
+          readNotes: read,
         },
-      )
-      return yield* answer(noteBodies(pick.inspect, notes, evidence.readNoteBodies))
+        decided: "off",
+        schema: DreamOutput,
+        validateCommit: (value) => validateDreamCommit(path, notes, read, value),
+        fallback,
+      })
+      return { out, read }
     })
 
   const runRecordCodeMode = <T>(args: RunRecordCodeModeInput<T>): Effect.Effect<T, TurnError> =>
     Effect.gen(function* () {
-      if (!sandbox) return yield* modelError(new Error("sandbox is unavailable for record code mode"))
       const {
         emit,
         signal,
@@ -180,7 +149,7 @@ export const makePostTurn = (deps: ContextEngineDeps) => {
       const stateJson = JSON.stringify(baseState)
       const inlineState = utf8Bytes(stateJson) <= RECORD_STATE_SNAPSHOT_MAX_BYTES ? stateJson : undefined
 
-      const run = yield* sandbox<T>({
+      return yield* sandbox<T>({
         emit,
         signal,
         phase: "record",
@@ -196,7 +165,6 @@ export const makePostTurn = (deps: ContextEngineDeps) => {
         ),
         model: resolvedModel,
         seed,
-        maxSteps: 3,
         host: {
           anchorNodeId,
           anchorPath: path,
@@ -205,7 +173,6 @@ export const makePostTurn = (deps: ContextEngineDeps) => {
           initialState: compiledState.initial,
           derived: (context.derived as Readonly<Record<string, unknown>> | undefined) ?? {},
         },
-        // no `commitKeys`: looking at the state has the shape of writing it, and the world changes only by an explicit commit
         validateCommit: (val) => {
           if (!isRecord(val)) return { ok: false, message: "commit value must be an object `{ state?, events? }`" }
           const rawEvents = val["events"]
@@ -221,9 +188,6 @@ export const makePostTurn = (deps: ContextEngineDeps) => {
           }
         },
       })
-
-      if (run.status !== "committed") return yield* modelError(new Error(`record ${run.error}`))
-      return run.value
     })
 
   return { prepareMotifs, runDream, runRecordCodeMode }

@@ -36,6 +36,7 @@ import {
   rowHits,
   rows,
   stepOps,
+  shownResult,
   totals,
   type Call,
   type Facts,
@@ -622,4 +623,52 @@ test("direct calls separate motifs and dream roles, count ordinals per role, and
   assert.equal(directRole(dream), "dream")
   assert.deepEqual(directed(dream), { handoff: "雾已落满钟楼阶梯。\n众人退回门廊。" })
   assert.deepEqual(digest(dream, facts), { pills: [], line: "雾已落满钟楼阶梯。" })
+})
+
+test("raw probe results stay observations, and only the accepted native commit supplies the result", () => {
+  const input = { deliver: ["card:a", "card:a"] }
+  const checked = { deliver: ["card:a"] }
+  const refused = {
+    ...tool,
+    name: "commit",
+    input: { deliver: ["missing"] },
+    result: { ok: false as const, code: "invalid_commit", message: "unavailable" },
+  }
+  const accepted = {
+    ...tool,
+    name: "commit",
+    input,
+    result: { ok: true as const, value: { kind: "commit", value: checked } },
+  }
+  const trace = [step([refused]), step([accepted], 1)]
+  const out = { status: "completed", trace }
+  assert.deepEqual(committedValue(out), checked)
+  assert.equal(recovered(row({ phase: "lookup", out })), 1)
+  assert.equal(shownResult(refused), "invalid_commit\nunavailable")
+  assert.match(shownResult(accepted), /card:a/)
+  assert.equal(shownResult({ ...accepted, input: checked }), "")
+  assert.deepEqual(stepOps({ index: 0, messages: [], calls: [refused, accepted] }), [
+    { kind: "op", verb: "commit", error: "invalid_commit" },
+    { kind: "op", verb: "commit" },
+  ])
+  for (const value of [null, 0, false, [{ key: "人物" }], { notes: [] }, { kind: "commit", value: input }]) {
+    const probe = {
+      ...inspected,
+      result: { ok: true as const, value, detail: { ...inspected.result.detail, probe: true } },
+    }
+    const detail = runCodeDetail(probe)!
+    assert.equal(detail.kind, "inspect")
+    assert.deepEqual(detail.value, value)
+    assert.equal(detail.calls.length, 1)
+    assert.equal(committedValue({ status: "completed", trace: [step([probe]), step([refused], 1)] }), undefined)
+  }
+  const wrappedInspect = {
+    ...inspected,
+    result: {
+      ok: true as const,
+      value: { kind: "inspect", value: [{ key: "人物" }] },
+      detail: { ...inspected.result.detail, probe: true },
+    },
+  }
+  assert.deepEqual(runCodeDetail(wrappedInspect)!.value, [{ key: "人物" }])
 })

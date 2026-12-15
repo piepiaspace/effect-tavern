@@ -260,7 +260,9 @@ const Ops = (props: { ops: readonly Op[] }) => (
                 </>
               )}
             </Match>
-            <Match when={is(op(), "op")}>{(o) => <span class={TRUNC}>{o().verb}</span>}</Match>
+            <Match when={is(op(), "op")}>
+              {(o) => <span class={TRUNC}>{o().verb === "commit" ? t("inspector.codeCommit") : o().verb}</span>}
+            </Match>
           </Switch>
           <Show when={op().error}>{(e) => <span class="font-mono text-caption">{e()}</span>}</Show>
         </span>
@@ -589,7 +591,10 @@ const StepDetail = (props: { step: Extract<Line["of"], { kind: "step" }>["step"]
           <Show
             when={rc()}
             fallback={
-              <Part icon={c().result.ok ? Change : Warning} title={c().name}>
+              <Part
+                icon={c().result.ok ? Change : Warning}
+                title={c().name === "commit" ? `${c().name} · ${t("inspector.codeCommit")}` : c().name}
+              >
                 <pre>
                   <Marked text={shownValue(c().input)} q={props.q} />
                 </pre>

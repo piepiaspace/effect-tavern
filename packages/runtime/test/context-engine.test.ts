@@ -69,13 +69,14 @@ test("run_code forwards the live TurnSignal and cancels a pending host call", as
     },
     signal: stop.signal,
     seed: 1,
-    maxSteps: 4,
     decideUsage: emptyDecideUsage(),
     validateCommit: (value) => ({ ok: true, value }),
   })
   const pending = tool.execute(
     { code: 'await host.wait(); return { kind: "commit", value: {} };' },
     {
+      step: 0,
+      maxSteps: 4,
       toolCallId: "cancelled",
       signal: new AbortController().signal,
     },
@@ -273,10 +274,11 @@ test("host.lore.read is strictly read-only (zero disclosure) and sibling branche
                     code: `
                       const texts = await host.lore.read(["card:a", "card:b", "card:c"]);
                       console.log("peeked:", Object.keys(texts).length);
-                      return { kind: "commit", value: { deliver: ["card:a"] } };
+                      return true;
                     `,
                   },
                 },
+                { name: "commit", input: { deliver: ["card:a"] } },
               ],
             }
           }
@@ -291,10 +293,11 @@ test("host.lore.read is strictly read-only (zero disclosure) and sibling branche
                     const cat = await host.lore.catalog();
                     const ids = cat.map(u => u.resourceId).sort();
                     if (!ids.includes("card:b") || !ids.includes("card:c")) throw new Error("leaked disclosure!");
-                    return { kind: "commit", value: { deliver: ["card:b"] } };
+                    return true;
                   `,
                 },
               },
+              { name: "commit", input: { deliver: ["card:b"] } },
             ],
           }
         }
@@ -351,16 +354,17 @@ test("host.history.search & window are anchored to explicit parent branch, never
                       if (good.hits.length !== 1) throw new Error("expected amber hit");
                       const win = await host.history.window(good.hits[0].nodeId, { before: 1, after: 1 });
                       if (win.turns.length !== 2) throw new Error("expected 2 window turns, got " + win.turns.length);
-                      return { kind: "commit", value: { deliver: ["card:dock"] } };
+                      return true;
                     `,
                   },
                 },
+                { name: "commit", input: { deliver: ["card:dock"] } },
               ],
             }
           }
           return {
             text: "",
-            toolCalls: [{ name: "run_code", input: { code: 'return { kind: "commit", value: { deliver: [] } }' } }],
+            toolCalls: [{ name: "commit", input: { deliver: [] } }],
           }
         }
         if (phase === "narrate") {
@@ -433,10 +437,11 @@ test("host.decide enforces concurrency cap 4 and aggregates small-model usage in
                       host.decide(qs, { a: "4" }),
                     ]);
                     if (res.length !== 4 || res.some((r) => r === null)) throw new Error("expected 4 decisions");
-                    return { kind: "commit", value: { deliver: [] } };
+                    return true;
                   `,
                 },
               },
+              { name: "commit", input: { deliver: [] } },
             ],
           }
         }
@@ -489,7 +494,8 @@ test("Pre-turn Fast Path B asks for deliveries only and degrades with BM25 Top-K
   )
 })
 
-test("Post-turn record Code Mode mutates sync host.state.get() without doubling x-fold:append or resurrecting deleted keys", async () => {
+test("Post-turn record Code Mode mutates a large state without doubling x-fold:append or resurrecting deleted keys", async () => {
+  const existing = "arrived".repeat(2600)
   const card: Card = {
     ...chat,
     state: {
@@ -518,7 +524,7 @@ test("Post-turn record Code Mode mutates sync host.state.get() without doubling 
       },
       initial: {
         day: 1,
-        log: ["arrived"],
+        log: [existing],
         flags: { tempAlert: true, keepMe: true },
         characters: { elena: { trust: 20 } },
       },
@@ -592,15 +598,25 @@ test("Post-turn record Code Mode mutates sync host.state.get() without doubling 
   assert.equal(recordStep, 2)
   assert.ok(JSON.stringify(recordPrompts[1].prompt).includes("attempting bad update"))
   assert.deepEqual(node.events, ["TRUST_MAXED"])
-  // Verify: x-fold:append array is ["arrived", "saved-elena"] (NOT doubled!), deleted key tempAlert is GONE!
+  assert.ok(recordPrompts.every((r) => !JSON.stringify(r.prompt).includes(existing)))
+  assert.deepEqual(
+    recordPrompts[0].tools?.map((t) => t.name),
+    ["run_code"],
+  )
   assert.deepEqual(S.node(node.id).state, {
     day: 2,
-    log: ["arrived", "saved-elena"],
+    log: [existing, "saved-elena"],
     flags: { keepMe: true },
     characters: { elena: { trust: 100 } },
   })
   // Verify: sync host.state.* calls consumed 0 RPC bridge calls!
   const recCall = calls.find((c) => c.phase === "record")!
+  assert.deepEqual((recCall.out as { budget: unknown }).budget, {
+    maxSteps: 3,
+    stepTimeoutMs: 60000,
+    timeoutMs: 90000,
+    maxTotalOutputTokens: 8192,
+  })
   const trace = (recCall.out as { trace: { calls: { result: { detail?: { calls: unknown[] } } }[] }[] }).trace
   assert.equal(trace[1].calls[0].result.detail?.calls.length, 0)
 })
@@ -653,10 +669,11 @@ test("sandbox host.lore exposes unheld sections, and planDeliveries catches >8 c
                       if (!e1 || !e1.sections || e1.sections[0].resourceId !== "card:e1#sec") {
                         throw new Error("unheld section missing from host.lore.catalog()");
                       }
-                      return { kind: "commit", value: { deliver: [] } };
+                      return true;
                     `,
                   },
                 },
+                { name: "commit", input: { deliver: [] } },
               ],
             }
           }
@@ -667,10 +684,8 @@ test("sandbox host.lore exposes unheld sections, and planDeliveries catches >8 c
               text: "",
               toolCalls: [
                 {
-                  name: "run_code",
-                  input: {
-                    code: `return { kind: "commit", value: { deliver: ["card:e1#sec","card:e2#sec","card:e3#sec","card:e4#sec","card:e5#sec"] } };`,
-                  },
+                  name: "commit",
+                  input: { deliver: ["card:e1#sec", "card:e2#sec", "card:e3#sec", "card:e4#sec", "card:e5#sec"] },
                 },
               ],
             }
@@ -679,10 +694,8 @@ test("sandbox host.lore exposes unheld sections, and planDeliveries catches >8 c
             text: "",
             toolCalls: [
               {
-                name: "run_code",
-                input: {
-                  code: `return { kind: "commit", value: { deliver: ["card:e1#sec"] } };`,
-                },
+                name: "commit",
+                input: { deliver: ["card:e1#sec"] },
               },
             ],
           }

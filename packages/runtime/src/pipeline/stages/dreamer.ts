@@ -17,6 +17,7 @@ import {
   handoffReference,
   hasTurnText,
   newestTurns,
+  oldestTurns,
   planDream,
 } from "../../context-engine/dream.ts"
 import type { createContextEngine } from "../../context-engine/index.ts"
@@ -32,6 +33,8 @@ import { unsignalled } from "../signal.ts"
 import type { Scene } from "../scene.ts"
 import type { StoryLog } from "../story.ts"
 import { sameScene, settled } from "./background.ts"
+
+const RETRY_AFTER_TOKENS = 8_000
 
 export const dreamerFor = (
   scene: Scene,
@@ -85,21 +88,29 @@ export const dreamerFor = (
     )
   }
 
-  /** The dream at `base`, or none when little has happened since the last or the story does not dream. `asked`: the
-   *  player wants it now, switch or not. It stands on `base` alone, so turns written under it meanwhile neither end it
-   *  nor appear in it. */
+  /** Triggered at base, but every read and write belongs to the last turn actually covered. */
   const prepareDream = (base: NodeId, asked = false): Events | undefined => {
-    const path = story.chain(base)
-    const node = path.at(-1)!
-    const fresh = freshTurns(path)
+    const branch = story.chain(base)
+    const node = branch.at(-1)!
+    const fresh = freshTurns(branch)
     if (asked) {
       if (!fresh.length) throw new Rejected({ message: `node ${base}: no turn since its notes were last kept` })
     } else {
       if (!dreams() || !settled(node) || !fresh.length || story.tried.has(base)) return
-      if (!node.boundary && freshTokens(fresh) < DREAM_AFTER_TOKENS) return
+      if (!node.boundary) {
+        if (freshTokens(fresh) < DREAM_AFTER_TOKENS) return
+        const last = branch.findLastIndex((t) => !!t.dreamt || story.tried.has(t.id))
+        if (last >= 0 && !branch[last].dreamt) {
+          const since = branch.slice(last + 1)
+          if (!since.some((t) => t.boundary) && freshTokens(since) < RETRY_AFTER_TOKENS) return
+        }
+      }
     }
-    const current = unchanged(base, path)
-    story.tried.add(base)
+    const slice = oldestTurns(fresh)
+    const anchor = slice.at(-1)!.id
+    const path = branch.slice(0, branch.findIndex((t) => t.id === anchor) + 1)
+    const current = unchanged(anchor, path)
+    if (!asked) story.tried.add(base)
     return emitting(
       (emit) =>
         Effect.gen(function* () {
@@ -110,22 +121,22 @@ export const dreamerFor = (
             signal: unsignalled(),
             path,
             pre: here.context(),
-            fresh: newestTurns(fresh),
+            fresh: slice,
             notes: before,
             state: here.state,
             derived: here.derived,
           })
           // switched off meanwhile (the story's switch ends it at once; a card's edit is read here)
           if (!current() || (!asked && !dreams())) {
-            story.tried.delete(base)
+            if (!asked) story.tried.delete(base)
             return
           }
-          const at = story.chain(base)
+          const at = story.chain(anchor)
           const { ops, bodies, refused } = planDream(at, { before, now: scene.derived.at(at).notes(), read }, out)
           if (refused.length && ops.length === 0)
             return yield* modelError(new Error(`no note could be kept: ${refused[0]}`))
           const change = scene.amend(
-            base,
+            anchor,
             (cur) => ({
               node: {
                 ...cur,
@@ -137,10 +148,23 @@ export const dreamerFor = (
             }),
             emit,
           )!
+          // Success resets the failure watermark, including follow-up slices on the same base.
+          for (const turn of branch.slice(path.length - 1)) story.tried.delete(turn.id)
           yield* emit({ kind: "change", ...change })
-        }).pipe(Effect.onInterrupt(() => Effect.sync(() => void story.tried.delete(base)))),
+        }).pipe(
+          Effect.tapError(() =>
+            Effect.sync(() => {
+              if (!asked && !story.held.log.nodes.has(base)) story.tried.delete(base)
+            }),
+          ),
+          Effect.onInterrupt(() =>
+            Effect.sync(() => {
+              if (!asked) story.tried.delete(base)
+            }),
+          ),
+        ),
       (left) => {
-        if (left.length && current()) story.file(base, left)
+        if (left.length && current()) story.file(anchor, left)
       },
     )
   }

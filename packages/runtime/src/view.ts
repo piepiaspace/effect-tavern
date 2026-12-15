@@ -224,7 +224,7 @@ export const view = (card: Card, rows: Rows, o: Options = {}): View => {
   const polishTargets =
     stage === "polish" && proseText ? selectTargets(mergeTargets(proseText, scan(proseText, R.lexicon, 0))) : []
   const lookupCatalog = lookupContext.catalog(expand(inputText || o.note || "", R.names), { includeJudge: true })
-  const lookupCode = shouldUseLookupCodeMode({ catalog: lookupCatalog, model: {}, hasSandbox: true })
+  const lookupCode = shouldUseLookupCodeMode({ model: {}, hasSandbox: true })
   const recordCode = shouldUseRecordCodeMode({
     compiledState: compiled,
     compiledLogic: logic,

@@ -1,6 +1,5 @@
 // Shared types, constants, and routing predicates for Context Engine (Stage A).
 import type { Model, Usage } from "@effect-tavern/provider"
-import type { Catalog } from "../context.ts"
 import { prose as proseOf, type Turn } from "../journal.ts"
 import type { callsFor } from "../pipeline/calls.ts"
 import type { RunCodeModeEffect } from "../sandbox/index.ts"
@@ -72,19 +71,11 @@ export const shouldUseRecordCodeMode = ({
   return compiledState.isComplex || Boolean(compiledLogic?.hasNormalize)
 }
 
-/** Max dormant notes before pre-turn `lookup` escalates from single-shot `calls.obj` to QuickJS sandbox. */
-const LOOKUP_NOTES_FAST_MAX = 16
-
-/** Auto-enable predicate for pre-turn `lookup` Code Mode: an incomplete catalog or many dormant notes. */
+/** The card preview follows the same tool capability check as sandboxSessionFor. */
 export const shouldUseLookupCodeMode = ({
-  catalog,
-  dormantNoteCount = 0,
   model,
   hasSandbox,
 }: {
-  readonly catalog?: Pick<Catalog, "complete">
-  readonly dormantNoteCount?: number
   readonly model: Pick<Model, "tools">
   readonly hasSandbox: boolean
-}): boolean =>
-  hasSandbox && model.tools !== false && (catalog?.complete === false || dormantNoteCount > LOOKUP_NOTES_FAST_MAX)
+}): boolean => hasSandbox && model.tools !== false

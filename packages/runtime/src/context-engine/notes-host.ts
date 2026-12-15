@@ -6,7 +6,7 @@ import { MAX_EVIDENCE_BYTES, truncateUtf8, utf8Bytes, type StoryContextPort } fr
 import { cleanKey, notesUnder, searchNotes, type NoteMeta, type Notes } from "./notes.ts"
 
 /** Past this many notes the directory names groups, not notes. */
-const MAX_LISTED_NOTES = 64
+export const MAX_LISTED_NOTES = 64
 const MAX_SHOWN_REFS = 8
 const MAX_GROUP_NAMES = 12
 

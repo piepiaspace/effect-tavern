@@ -416,3 +416,106 @@ test("saving a card with memory.dreaming: false stops an active dream on stories
     }
   }
 })
+
+test("automatic dreaming drains successive 32k prefixes and stops below threshold; manual dream drains through base even when dreaming is off", async () => {
+  const data = open(":memory:")
+  const asked: string[] = []
+  const model = fake((call) => {
+    if (isHandoff(call)) return { text: JSON.stringify({ handoff: "Handoff." }) }
+    if (isDream(call)) {
+      const prompt = call.prompt.map(fakeText).join("\n")
+      asked.push(prompt)
+      const turnId = Number(/<turn id="(\d+)">/.exec(prompt)![1])
+      return {
+        text: JSON.stringify({
+          notes: [{ key: `scene/${turnId}`, summary: "s", body: `body ${turnId}`, turnRefs: [turnId] }],
+        }),
+      }
+    }
+    const doc = readStage(call)
+    return doc.phase === "narrate" ? { text: "尾声" } : defaultAnswer(doc, { options: [] })
+  })
+  const lib = library({ data, model: () => model })
+  try {
+    lib.cards.install(chat, { via: "file" })
+    // 1. Automatic background drain stops once the remaining tail at `autoBase` falls below 16k tokens.
+    const autoStory = lib.stories.create(chat.id)
+    const autoSession = lib.session(autoStory)
+    const a1 = autoSession.greet({ text: "ONE" + LONG }).node!.id
+    const a2 = autoSession.greet({ text: "TWO" + LONG }, a1).node!.id
+    autoSession.greet({ text: "雨".repeat(25600) }, a2)
+    await collect(lib.submit(autoStory, { kind: "act", input: { text: "收束" } }))
+    await Effect.runPromise(lib.drain)
+    const autoBase = autoSession.log.head!
+    const a3 = autoSession.log.nodes.get(autoBase)!.parent!
+    assert.deepEqual(
+      asked.map((p) => [...p.matchAll(/<turn id="(\d+)">/g)].map((m) => Number(m[1]))),
+      [[a1], [a2], [a3]],
+    )
+    assert.equal(autoSession.log.nodes.get(autoBase)!.dreamt, undefined)
+    for (const id of [a1, a2, a3]) {
+      assert.equal(autoSession.log.nodes.get(id)!.dreamt, true)
+      assert.equal(autoSession.note(autoBase, `scene/${id}`).body, `body ${id}`)
+    }
+
+    // 2. Manual `turn.dream(base)` preserves `asked = true` across every slice up to `base`, even with story dreaming off.
+    asked.length = 0
+    const manualStory = lib.stories.create(chat.id)
+    lib.stories.patch(manualStory, { dreaming: false })
+    const s = lib.session(manualStory)
+    const first = s.greet({ text: "ONE" + LONG }).node!.id
+    const second = s.greet({ text: "TWO" + LONG }, first).node!.id
+    const third = s.greet({ text: "雨".repeat(25600) }, second).node!.id
+    const base = s.greet({ text: "尾声" }, third).node!.id
+    lib.turn(manualStory).dream(base)
+    await Effect.runPromise(lib.drain)
+    assert.deepEqual(
+      asked.map((p) => [...p.matchAll(/<turn id="(\d+)">/g)].map((m) => Number(m[1]))),
+      [[first], [second], [third], [base]],
+    )
+    for (const id of [first, second, third, base]) {
+      assert.equal(s.log.nodes.get(id)!.dreamt, true)
+      assert.equal(s.log.nodes.get(id)!.noteOps?.length, 1)
+      assert.equal(s.note(base, `scene/${id}`).body, `body ${id}`)
+    }
+    assert.equal(s.log.head, base)
+    assert.equal(lib.turn(manualStory).activity.keeping, undefined)
+  } finally {
+    await Effect.runPromise(lib.close)
+    data.close()
+  }
+})
+
+test("automatic failure suppresses the next short turn and a manual dream runs immediately", async () => {
+  const data = open(":memory:")
+  let attempts = 0
+  let long = true
+  const model = fake((call) => {
+    if (isDream(call)) return { text: ++attempts === 1 ? "invalid" : "{}" }
+    if (isHandoff(call)) return { text: '{"handoff":"Handoff."}' }
+    const doc = readStage(call)
+    return doc.phase === "narrate" ? { text: long ? LONG : "short" } : defaultAnswer(doc, { options: [] })
+  })
+  const lib = library({ data, model: () => model })
+  try {
+    lib.cards.install(chat, { via: "file" })
+    const story = lib.stories.create(chat.id)
+    await collect(lib.submit(story, { kind: "greet" }))
+    for (const text of ["first", "second"]) {
+      await collect(lib.submit(story, { kind: "act", input: { text } }))
+      await Effect.runPromise(lib.drain)
+      assert.equal(attempts, 1)
+      long = false
+    }
+    const s = lib.session(story)
+    const base = s.log.head!
+    assert.equal(s.log.nodes.get(base)!.dreamt, undefined)
+    lib.turn(story).dream(base)
+    await Effect.runPromise(lib.drain)
+    assert.equal(attempts, 2)
+    assert.equal(s.log.nodes.get(base)!.dreamt, true)
+  } finally {
+    await Effect.runPromise(lib.close)
+    data.close()
+  }
+})

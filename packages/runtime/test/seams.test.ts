@@ -404,7 +404,7 @@ test("Seam 4: recalled notes filter missing CAS hashes, session.note falls back 
   assert.doesNotMatch(refCode, /<derived>/)
 })
 
-test("Seam 4: failed dream on earlier turn does not reset unkept token watermark for the next turn", async () => {
+test("Seam 4: a failed automatic dream backs off without losing the unkept turns", async () => {
   const LONG_TEXT = "雨声不断落下。".repeat(3500)
   let failDream = true
   const s = makeSession({
@@ -429,8 +429,9 @@ test("Seam 4: failed dream on earlier turn does not reset unkept token watermark
   // Next turn adds only a few tokens, yet total unkept tokens since last actual dreamt node still exceed threshold
   failDream = false
   const t2 = (await Effect.runPromise(outcome(s.act(t1, { text: "再来一句。" })))).id
-  const nextDream = s.prepareDream(t2)
-  assert.ok(nextDream, "story.tried on t1 must not reset unkept token watermark for t2")
+  assert.equal(s.prepareDream(t2), undefined, "a short follow-up is inside automatic backoff")
+  const nextDream = s.prepareDream(t2, true)
+  assert.ok(nextDream, "manual dreaming still sees the unkept turns")
   await drain(nextDream)
   assert.equal(s.log.nodes.get(t2)!.dreamt, true)
 })

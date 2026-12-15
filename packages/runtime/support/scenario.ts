@@ -120,16 +120,8 @@ export const playScenario = async (
         const reply = queue.shift()
         if (isObject(reply) && Array.isArray(reply.read)) {
           lookupCalled = true
-          return doc.tools.includes("run_code")
-            ? {
-                text: "",
-                toolCalls: [
-                  {
-                    name: "run_code",
-                    input: { code: `return { kind: "commit", value: { deliver: ${JSON.stringify(reply.read)} } }` },
-                  },
-                ],
-              }
+          return doc.tools.includes("commit")
+            ? { text: "", toolCalls: [{ name: "commit", input: { deliver: reply.read } }] }
             : { text: JSON.stringify({ deliver: reply.read }) }
         }
         if (isObject(reply) && typeof reply.search === "string") {
@@ -141,7 +133,7 @@ export const playScenario = async (
                   {
                     name: "run_code",
                     input: {
-                      code: `const hits = await host.lore.search(${JSON.stringify(reply.search)}); return { kind: "inspect", value: hits }`,
+                      code: `return await host.lore.search(${JSON.stringify(reply.search)})`,
                     },
                   },
                 ],

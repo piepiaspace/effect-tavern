@@ -19,8 +19,10 @@ export interface StageBudget {
   maxSteps: number
   /** Per model request, including the final request. */
   maxOutputTokens?: number
-  /** Cumulative output across this attempt. Each request is capped by the remaining allowance. */
+  /** Cumulative visible output across steps. Does not constrain reasoning or set a request limit. */
   maxTotalOutputTokens?: number
+  /** One model request and all tools in its response. */
+  stepTimeoutMs?: number
   /** Whole attempt, including tool execution. */
   timeoutMs?: number
 }
@@ -28,11 +30,17 @@ export * from "./stage-tool.ts"
 import type { StageTool, ToolResult } from "./stage-tool.ts"
 const TraceMessage = Schema.declare((v): v is Message => modelMessageSchema.safeParse(v).success)
 const ToolResultSchema = Schema.Union([
-  Schema.Struct({ ok: Schema.Literal(true), value: Schema.Unknown, detail: Schema.optionalKey(Schema.Unknown) }),
+  Schema.Struct({
+    ok: Schema.Literal(true),
+    value: Schema.Unknown,
+    hint: Schema.optionalKey(Schema.String),
+    detail: Schema.optionalKey(Schema.Unknown),
+  }),
   Schema.Struct({
     ok: Schema.Literal(false),
     code: Schema.String,
     message: Schema.String,
+    hint: Schema.optionalKey(Schema.String),
     detail: Schema.optionalKey(Schema.Unknown),
   }),
 ])
@@ -115,166 +123,198 @@ export const runStageTools = (model: Model, initial: readonly Message[], options
     const completed = (value: unknown): StageOutcome => {
       return { status: "completed", value, trace, usage: total }
     }
-    const attempt = Effect.tryPromise({
-      try: async (signal): Promise<StageOutcome> => {
-        const eff = effectiveOptions(model, options.call ?? {})
-        const messages = wireForModel(model, initial, eff.cache)
-        if (model.tools === false) throw new Error("this connection does not support native tool calling")
-        const { budget, completion } = options
-        for (const [key, value] of Object.entries(budget))
-          if (value !== undefined && (!Number.isSafeInteger(value) || value <= 0))
-            throw new Error(`${key} must be a positive safe integer`)
-        if (!Number.isSafeInteger(budget.maxSteps) || budget.maxSteps <= 0) throw new Error("maxSteps is required")
-        if ("tool" in completion && !Object.hasOwn(options.tools, completion.tool))
-          throw new Error(`completion tool ${completion.tool} is not declared`)
-        const tools: ToolSet = Object.fromEntries(
-          Object.entries(options.tools).map(([name, t]) => [
-            name,
-            {
-              description: t.description,
-              inputSchema: t.inputSchema,
-            },
-          ]),
-        )
-        const cache = new Map<string, { signature: string; result: ToolResult }>()
-        for (let index = 0; index < budget.maxSteps; index++) {
-          signal.throwIfAborted()
-          const remaining =
-            budget.maxTotalOutputTokens === undefined ? Infinity : budget.maxTotalOutputTokens - total.output
-          if (remaining <= 0) return exhausted("output_tokens")
-          const limit = Math.min(
-            remaining,
-            budget.maxOutputTokens ?? options.call?.maxOutputTokens ?? model.maxOutputTokens ?? Infinity,
+    const { budget, completion } = options
+    const fail = (cause: unknown) => {
+      const failure = model.exchange ? observedError(cause, model.exchange) : cause
+      return new StageError({
+        message: failure instanceof Error ? failure.message : String(failure),
+        trace,
+        usage: total,
+        cause: failure,
+      })
+    }
+    const timed = <T>(effect: Effect.Effect<T, StageError>, ms?: number) =>
+      ms !== undefined && Number.isSafeInteger(ms) && ms > 0
+        ? effect.pipe(Effect.timeoutOption(ms), Effect.map(Option.getOrElse(() => exhausted("timeout"))))
+        : effect
+    const attempt = Effect.gen(function* () {
+      const { eff, messages, tools } = yield* Effect.try({
+        try: () => {
+          const eff = effectiveOptions(model, options.call ?? {})
+          const messages = wireForModel(model, initial, eff.cache)
+          if (model.tools === false) throw new Error("this connection does not support native tool calling")
+          for (const [key, value] of Object.entries(budget))
+            if (value !== undefined && (!Number.isSafeInteger(value) || value <= 0))
+              throw new Error(`${key} must be a positive safe integer`)
+          if (!Number.isSafeInteger(budget.maxSteps) || budget.maxSteps <= 0) throw new Error("maxSteps is required")
+          if ("tool" in completion && !Object.hasOwn(options.tools, completion.tool))
+            throw new Error(`completion tool ${completion.tool} is not declared`)
+          const tools: ToolSet = Object.fromEntries(
+            Object.entries(options.tools).map(([name, t]) => [
+              name,
+              {
+                description: t.description,
+                inputSchema: t.inputSchema,
+              },
+            ]),
           )
-          const step: StageStep = { index, messages: copy(messages), calls: [] }
-          trace.push(step)
-          emit({ kind: "request", step: index, messages })
-          const started = Date.now()
-          const r = await generateText({
-            model: model.model,
-            ...settings(model.format, eff, typeof model.model === "string" ? model.model : model.model.modelId),
-            maxOutputTokens: Number.isFinite(limit) ? limit : undefined,
-            maxRetries: 0, // a retry is an explicit new attempt, never hidden from the budget/trace
-            messages,
-            tools,
-            abortSignal: signal,
-          })
-          signal.throwIfAborted()
-          model.exchange?.finish(replyText(r.response.messages))
-          const used = usage(r.usage)
-          total.input += used.input
-          total.output += used.output
-          total.cacheRead += used.cacheRead
-          total.cacheWrite += used.cacheWrite
-          if (used.reasoning) total.reasoning = (total.reasoning ?? 0) + used.reasoning
-          step.usage = used
-          step.response = copy(r.response.messages)
-          step.finishReason = r.finishReason
-          step.ms = Date.now() - started
-          emit({
-            kind: "response",
-            step: index,
-            messages: r.response.messages,
-            usage: used,
-            finishReason: r.finishReason,
-          })
-          // SDK already emits results for invalid calls. Replace those with our single result per call;
-          // preserve assistant text/reasoning/signatures and tool-call parts without reconstruction.
-          messages.push(...r.response.messages.filter((m) => m.role !== "tool"))
-          if (r.finishReason === "length" || total.output > (budget.maxTotalOutputTokens ?? Infinity))
-            return exhausted("output_tokens")
-          if (r.finishReason !== "stop" && r.finishReason !== "tool-calls")
-            throw new Error(`stage generation ended with ${r.finishReason}`)
-          if (!r.toolCalls.length) {
-            if ("text" in completion) return completed(r.text)
-            messages.push({
-              role: "user",
-              content: `The stage is incomplete. Call ${completion.tool} to finish after validating all required work.`,
+
+          return { eff, messages, tools }
+        },
+        catch: fail,
+      })
+      // A final probe has no subsequent request to consume its result. Leave tool choice automatic.
+      const finalTools: ToolSet =
+        budget.maxSteps > 1
+          ? Object.fromEntries(
+              Object.entries(tools).filter(
+                ([name]) => ("tool" in completion && name === completion.tool) || !options.tools[name].probe,
+              ),
+            )
+          : tools
+      const cache = new Map<string, { signature: string; result: ToolResult }>()
+      const ceiling = budget.maxTotalOutputTokens ?? Infinity
+      let visible = 0
+      const runStep = (index: number) =>
+        Effect.tryPromise({
+          try: async (signal): Promise<StageOutcome | undefined> => {
+            const step: StageStep = { index, messages: copy(messages), calls: [] }
+            trace.push(step)
+            emit({ kind: "request", step: index, messages })
+            const started = Date.now()
+            const available = index === budget.maxSteps - 1 ? finalTools : tools
+            const r = await generateText({
+              model: model.model,
+              ...settings(model.format, eff, typeof model.model === "string" ? model.model : model.model.modelId),
+              maxOutputTokens: budget.maxOutputTokens ?? options.call?.maxOutputTokens ?? model.maxOutputTokens,
+              maxRetries: 0, // a retry is an explicit new attempt, never hidden from the budget/trace
+              messages,
+              tools: available,
+              abortSignal: signal,
             })
-            continue
-          }
-          let failedThisStep = false
-          for (const [position, call] of r.toolCalls.entries()) {
             signal.throwIfAborted()
-            if (call.providerExecuted)
-              throw new Error("provider-executed tools are not supported in a staged transaction")
-            const t0 = Date.now()
-            const signature = canonical([call.toolName, call.input])
-            const previous = cache.get(call.toolCallId)
-            const isFinish = "tool" in completion && completion.tool === call.toolName
-            const isTerminalOnly = isFinish && !completion.when
-            let result: ToolResult
-            let replayed = false
-            if (previous && previous.signature !== signature)
-              throw new Error(`toolCallId ${call.toolCallId} was reused with different input`)
-            if (isFinish && (failedThisStep || (isTerminalOnly && position !== r.toolCalls.length - 1))) {
-              result = error(
-                "completion_blocked",
-                "Completion must be last, after successful preceding calls. Correct the errors and try again.",
-              )
-            } else if (previous) {
-              result = copy(previous.result)
-              replayed = true
-            } else if (call.invalid) {
-              result = error("invalid_tool_call", call.error instanceof Error ? call.error.message : String(call.error))
-            } else if (!Object.hasOwn(options.tools, call.toolName)) {
-              result = error("unknown_tool", `Unknown tool: ${call.toolName}`)
-            } else {
-              // Unexpected exceptions are fatal; only explicit validation results are recoverable.
-              result = await options.tools[call.toolName].execute(call.input, { toolCallId: call.toolCallId, signal })
-              signal.throwIfAborted()
-            }
-            // Require JSON data and detach from mutable staging before caching or retaining a trace.
-            result = JSON.parse(JSON.stringify(result)) as ToolResult
-            if (!result || typeof result.ok !== "boolean") throw new Error("tool returned an invalid result")
-            if (!previous) cache.set(call.toolCallId, { signature, result: copy(result) })
-            failedThisStep ||= !result.ok
-            const callTrace: ToolTrace = {
-              toolCallId: call.toolCallId,
-              name: call.toolName,
-              input: copy(call.input),
-              result,
-              replayed,
-              ms: Date.now() - t0,
-            }
-            step.calls.push(callTrace)
-            emit({ kind: "tool", step: index, call: callTrace })
-            const wireResult = result.ok
-              ? { ok: true, value: result.value }
-              : { ok: false, code: result.code, message: result.message }
-            messages.push({
-              role: "tool",
-              content: [
-                {
-                  type: "tool-result",
-                  toolCallId: call.toolCallId,
-                  toolName: call.toolName,
-                  output: { type: result.ok ? "text" : "error-text", value: JSON.stringify(wireResult) },
-                },
-              ],
+            model.exchange?.finish(replyText(r.response.messages))
+            const used = usage(r.usage)
+            total.input += used.input
+            total.output += used.output
+            visible += Math.max(0, used.output - (used.reasoning ?? 0))
+            total.cacheRead += used.cacheRead
+            total.cacheWrite += used.cacheWrite
+            if (used.reasoning) total.reasoning = (total.reasoning ?? 0) + used.reasoning
+            step.usage = used
+            step.response = copy(r.response.messages)
+            step.finishReason = r.finishReason
+            step.ms = Date.now() - started
+            emit({
+              kind: "response",
+              step: index,
+              messages: r.response.messages,
+              usage: used,
+              finishReason: r.finishReason,
             })
-            if (isFinish && result.ok && (!completion.when || completion.when(result.value))) {
-              return completed(result.value)
+            // SDK already emits results for invalid calls. Replace those with our single result per call;
+            // preserve assistant text/reasoning/signatures and tool-call parts without reconstruction.
+            messages.push(...r.response.messages.filter((m) => m.role !== "tool"))
+            if (r.finishReason === "length" || visible > ceiling) return exhausted("output_tokens")
+            if (r.finishReason !== "stop" && r.finishReason !== "tool-calls")
+              throw new Error(`stage generation ended with ${r.finishReason}`)
+            if (!r.toolCalls.length) {
+              if ("text" in completion) return completed(r.text)
+              messages.push({
+                role: "user",
+                content: `The stage is incomplete. Call ${completion.tool} to finish after validating all required work.`,
+              })
+              return undefined
             }
-          }
-        }
-        return exhausted("steps")
-      },
-      catch: (cause) => {
-        const failure = model.exchange ? observedError(cause, model.exchange) : cause
-        return new StageError({
-          message: failure instanceof Error ? failure.message : String(failure),
-          trace,
-          usage: total,
-          cause: failure,
+            let failedThisStep = false
+            for (const [position, call] of r.toolCalls.entries()) {
+              signal.throwIfAborted()
+              if (call.providerExecuted)
+                throw new Error("provider-executed tools are not supported in a staged transaction")
+              const t0 = Date.now()
+              const signature = canonical([call.toolName, call.input])
+              const previous = cache.get(call.toolCallId)
+              const isFinish = "tool" in completion && completion.tool === call.toolName
+              const isTerminalOnly = isFinish && !completion.when
+              let result: ToolResult
+              let replayed = false
+              if (previous && previous.signature !== signature)
+                throw new Error(`toolCallId ${call.toolCallId} was reused with different input`)
+              if (isFinish && (failedThisStep || (isTerminalOnly && position !== r.toolCalls.length - 1))) {
+                result = error(
+                  "completion_blocked",
+                  "Completion must be last, after successful preceding calls. Correct the errors and try again.",
+                )
+              } else if (previous && Object.hasOwn(available, call.toolName)) {
+                result = copy(previous.result)
+                replayed = true
+              } else if (call.invalid) {
+                result = error(
+                  "invalid_tool_call",
+                  call.error instanceof Error ? call.error.message : String(call.error),
+                )
+              } else if (!Object.hasOwn(available, call.toolName)) {
+                result = error("unknown_tool", `Unknown tool: ${call.toolName}`)
+              } else {
+                // Unexpected exceptions are fatal; only explicit validation results are recoverable.
+                result = await options.tools[call.toolName].execute(call.input, {
+                  step: index,
+                  maxSteps: budget.maxSteps,
+                  toolCallId: call.toolCallId,
+                  signal,
+                })
+                signal.throwIfAborted()
+              }
+              // Require JSON data and detach from mutable staging before caching or retaining a trace.
+              result = JSON.parse(JSON.stringify(result)) as ToolResult
+              if (!result || typeof result.ok !== "boolean") throw new Error("tool returned an invalid result")
+              if (!previous) cache.set(call.toolCallId, { signature, result: copy(result) })
+              failedThisStep ||= !result.ok
+              const callTrace: ToolTrace = {
+                toolCallId: call.toolCallId,
+                name: call.toolName,
+                input: copy(call.input),
+                result,
+                replayed,
+                ms: Date.now() - t0,
+              }
+              step.calls.push(callTrace)
+              emit({ kind: "tool", step: index, call: callTrace })
+              const wireResult = result.ok
+                ? { ok: true, value: result.value }
+                : { ok: false, code: result.code, message: result.message }
+              messages.push({
+                role: "tool",
+                content: [
+                  {
+                    type: "tool-result",
+                    toolCallId: call.toolCallId,
+                    toolName: call.toolName,
+                    output: {
+                      type: result.ok ? "text" : "error-text",
+                      value: JSON.stringify({ ...wireResult, hint: result.hint }),
+                    },
+                  },
+                ],
+              })
+              if (isFinish && result.ok && (!completion.when || completion.when(result.value))) {
+                return completed(result.value)
+              }
+            }
+          },
+          catch: fail,
         })
-      },
+      let outcome: StageOutcome | undefined
+      yield* Effect.whileLoop({
+        while: () => !outcome && trace.length < budget.maxSteps && visible < ceiling,
+        body: () => timed(runStep(trace.length), budget.stepTimeoutMs),
+        step: (result) => {
+          outcome = result
+        },
+      })
+      return outcome ?? exhausted(trace.length === budget.maxSteps ? "steps" : "output_tokens")
     })
-    const timeout = options.budget.timeoutMs
-    const bounded =
-      timeout !== undefined && Number.isSafeInteger(timeout) && timeout > 0
-        ? attempt.pipe(Effect.timeoutOption(timeout), Effect.map(Option.getOrElse(() => exhausted("timeout"))))
-        : attempt
+    const bounded = timed(attempt, budget.timeoutMs)
     return bounded.pipe(
       Effect.tap(({ status }) => Effect.sync(() => emit({ kind: "end", status, usage: total }))),
       Effect.tapError(() => Effect.sync(() => emit({ kind: "end", status: "failed", usage: total }))),

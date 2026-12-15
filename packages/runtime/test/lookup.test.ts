@@ -41,7 +41,7 @@ const fixture = (
   answer: (o: FakeCall, n: number) => FakeReply,
   decision?: () => BoundDecision | undefined,
   opening = "opening",
-  /** Pads the catalog past what a request can list whole: an incomplete catalog is what sends lookup to Code Mode. */
+  /** Pads the catalog past what a request can list whole: exercises lookup with a partial catalog. */
   codeMode = false,
 ) => {
   let n = 0
@@ -74,7 +74,10 @@ const fixture = (
     )
   return { S, g, go, lookup, calls }
 }
-const deliver = (ids: readonly string[]): FakeReply => ({ text: JSON.stringify({ deliver: ids }) })
+const deliver = (ids: readonly string[]): FakeReply => ({
+  text: "",
+  toolCalls: [{ name: "commit", input: { deliver: ids } }],
+})
 const runCode = (code: string): FakeReply => ({ text: "", toolCalls: [{ name: "run_code", input: { code } }] })
 const done = deliver([])
 const entries = [lore("a", "A points to card:b."), lore("b", "B points to card:c."), lore("c"), lore("d")]
@@ -135,11 +138,7 @@ test("Multi-hop follows run_code inspect then commit", async () => {
         assert.ok(toolResults.length)
         assert.doesNotMatch(JSON.stringify(toolResults), /"sandbox"|"calls"|"console"|"decideUsage"/)
       }
-      return n === 0
-        ? runCode('const hits = await host.lore.search("A points"); return { kind: "inspect", value: hits }')
-        : runCode(
-            'const got = await host.lore.read(["card:a", "card:b"]); return { kind: "commit", value: { deliver: Object.keys(got) } }',
-          )
+      return n === 0 ? runCode('return await host.lore.search("A points")') : deliver(["card:a", "card:b"])
     },
     undefined,
     "opening",
@@ -204,10 +203,10 @@ test("Recoverable permission errors return to the model; forbidden text never re
     ],
     (_, n) =>
       n === 0
-        ? runCode('await host.lore.read(["card:locked", "card:a"]); return { kind: "commit", value: { deliver: [] } }')
+        ? runCode('return await host.lore.read(["card:locked", "card:a"])')
         : n === 1
-          ? runCode('await host.lore.read(["card:private"]); return { kind: "commit", value: { deliver: [] } }')
-          : runCode('return { kind: "commit", value: { deliver: ["card:a"] } }'),
+          ? runCode('return await host.lore.read(["card:private"])')
+          : deliver(["card:a"]),
     undefined,
     "opening",
     true,
@@ -230,10 +229,7 @@ test("A huge catalog is incomplete: the first request carries the counts by sour
   })
   const f = fixture(
     large,
-    (_, n) =>
-      n === 0
-        ? runCode('const hits = await host.lore.search("shared"); return { kind: "inspect", value: hits }')
-        : runCode('return { kind: "commit", value: { deliver: [] } }'),
+    (_, n) => (n === 0 ? runCode('return await host.lore.search("shared")') : deliver([])),
     () => never,
   )
   await f.go(f.S.act(f.g.id, { text: "shared hook" }))
@@ -279,36 +275,58 @@ test("Infinite inspect loop is bounded at maxSteps=4", async () => {
   assert.equal((f.calls.find((c) => c.phase === "lookup")!.out as { status: string }).status, "budget_exhausted")
 })
 
-test("A commit labeled inspect on the last step is taken as the commit, and its call says so", async () => {
-  const f = fixture(
-    entries,
-    (_, n) =>
-      n < 3
-        ? runCode('return { kind: "inspect", value: { deliver: ["card:b"] } }')
-        : runCode('return { kind: "inspect", value: { deliver: ["card:a", "card:a"] } }'),
-    undefined,
-    "opening",
-    true,
-  )
+test("lookup can commit directly against the native schema even with a complete catalog", async () => {
+  const f = fixture(entries, () => deliver(["card:a", "card:a"]))
   const t = await f.go(f.S.act(f.g.id, { text: "find" }))
-  assert.equal(f.lookup.length, 4)
+  assert.equal(f.lookup.length, 1)
+  const tools = f.lookup[0].tools
+  assert.deepEqual(
+    tools?.map((t) => t.name),
+    ["run_code", "commit"],
+  )
+  assert.match(JSON.stringify(tools?.[1]), /recallNotes/)
   assert.deepEqual(
     t.deliveries.map((d) => d.resourceId),
     ["card:a"],
   )
-  assert.equal(t.stages?.lookup, undefined)
   const out = f.calls.find((c) => c.phase === "lookup")!.out as Record<string, unknown>
-  assert.deepEqual([out["status"], out["degraded"]], ["completed", "inspect_as_commit"])
-  assert.deepEqual(out["value"], { kind: "commit", value: { deliver: ["card:a"] } }, "reported as checked, not as sent")
+  assert.deepEqual(out["value"], { kind: "commit", value: { deliver: ["card:a"] } })
+  assert.deepEqual(out["budget"], { maxSteps: 4, stepTimeoutMs: 60000, timeoutMs: 90000, maxTotalOutputTokens: 8192 })
 })
 
-test("A last inspect that is not wholly a commit stays data: the stage says why", async () => {
-  for (const value of ['{ deliver: ["card:a"], seen: 1 }', "{}", '{ deliver: ["card:none"] }']) {
-    const f = fixture(entries, () => runCode(`return { kind: "inspect", value: ${value} }`), undefined, "opening", true)
+test("only commit is offered after the penultimate probe, even after text and a rejected commit", async () => {
+  const f = fixture(entries, (o, n) => {
+    if (n === 0) return { text: "thinking" }
+    if (n === 1) return deliver(["card:none"])
+    if (n === 2) return runCode('return {deliver:["card:b"]}')
+    assert.match(JSON.stringify(o.prompt), /invalid_commit/)
+    assert.match(JSON.stringify(o.prompt.at(-1)), /Final step remaining.*commit/)
+    assert.deepEqual(
+      o.tools?.map((t) => t.name),
+      ["commit"],
+    )
+    return deliver(["card:a"])
+  })
+  const t = await f.go(f.S.act(f.g.id, { text: "find" }))
+  assert.deepEqual(
+    t.deliveries.map((d) => d.resourceId),
+    ["card:a"],
+  )
+  assert.equal(f.lookup.length, 4)
+})
+
+test("a probe never delivers, even if its result has a valid commit shape", async () => {
+  for (const code of [
+    'return {deliver:["card:a"]}',
+    'return {kind:"inspect",value:{deliver:["card:a"]}}',
+    'return {kind:"commit",value:{deliver:["card:a"]}}',
+  ]) {
+    const f = fixture(entries, (_, n) => (n === 3 ? { text: "done" } : runCode(code)))
     const t = await f.go(f.S.act(f.g.id, { text: "find" }))
     assert.deepEqual(t.deliveries, [])
-    assert.equal(t.stages?.lookup?.status, "failed")
     assert.match(t.stages?.lookup?.error ?? "", /budget_exhausted: steps/)
+    const out = f.calls.find((c) => c.phase === "lookup")!.out as Record<string, unknown>
+    assert.equal(out["degraded"], undefined)
   }
 })
 
@@ -538,12 +556,12 @@ test("Session: a locked entry's sections are neither readable nor searchable", a
     ],
     (_, n) =>
       n === 0
-        ? runCode('await host.lore.read(["card:vault#deep"]); return { kind: "commit", value: { deliver: [] } }')
+        ? runCode('return await host.lore.read(["card:vault#deep"])')
         : n === 1
-          ? runCode('const hits = await host.lore.search("vault secret"); return { kind: "inspect", value: hits }')
+          ? runCode('return await host.lore.search("vault secret")')
           : n === 2
-            ? runCode('return { kind: "commit", value: { deliver: ["card:mira"] } }')
-            : runCode('return { kind: "commit", value: { deliver: [] } }'),
+            ? deliver(["card:mira"])
+            : deliver([]),
     undefined,
     "opening",
     true,
@@ -879,9 +897,7 @@ test("PackEntry Skill front matter (`title` / `summary`) & `sections` modes (#24
         const doc = readStage(o)
         if (phase === "lookup" && refs.length) {
           const ids = refs.splice(0)
-          return doc.tools.includes("run_code")
-            ? runCode(`return { kind: "commit", value: { deliver: ${JSON.stringify(ids)} } }`)
-            : deliver(ids)
+          return deliver(ids)
         }
         return defaultAnswer(doc)
       }),

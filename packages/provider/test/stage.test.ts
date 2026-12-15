@@ -183,7 +183,7 @@ test("Natural text completes read-only stages, never an explicit-finish stage", 
   assert.equal(out.status, "budget_exhausted")
 })
 
-test("Stage cumulative output budget clamps the next request; no hidden model retries", async () => {
+test("Stage cumulative output budget stops execution without clamping requests; no hidden model retries", async () => {
   const { model, requests } = script([[call("a", "read")], [call("b", "read")]])
   const o = options()
   o.tools = { ...o.tools, read: stageTool(empty, "Read", async () => ({ ok: true, value: 0 })) }
@@ -193,7 +193,7 @@ test("Stage cumulative output budget clamps the next request; no hidden model re
   if (out.status === "budget_exhausted") assert.equal(out.reason, "output_tokens")
   assert.deepEqual(
     requests.map((r) => r.maxOutputTokens),
-    [3, 1],
+    [8, 8],
   )
 })
 
@@ -219,9 +219,13 @@ test("Truncated generations never execute even an otherwise parseable mutation",
   assert.equal(executed, false)
 })
 
-it.effect.each([{ slow: "the model call" }, { slow: "a tool" }])(
+it.effect.each([
+  { slow: "the model call", stepTimeoutMs: 60_000, timeoutMs: 90_000 },
+  { slow: "a tool", stepTimeoutMs: 60_000, timeoutMs: 90_000 },
+  { slow: "a tool", stepTimeoutMs: 90_000, timeoutMs: 60_000 },
+])(
   "a timeout ends $slow on the deadline, aborts it, and never finishes a late attempt",
-  ({ slow: what }) =>
+  ({ slow: what, stepTimeoutMs, timeoutMs }) =>
     Effect.gen(function* () {
       const slowTool = what === "a tool"
       let aborted = false
@@ -242,7 +246,7 @@ it.effect.each([{ slow: "the model call" }, { slow: "a tool" }])(
         slowTool ? [[call("s", "slow"), call("f", "finish")]] : [async (r) => slow(r.abortSignal!)],
       )
       const o = options()
-      o.budget = { maxSteps: 3, timeoutMs: 60_000 }
+      o.budget = { maxSteps: 3, timeoutMs, stepTimeoutMs }
       o.tools = { ...o.tools, slow: stageTool(empty, "Slow", async (_, c) => slow(c.signal)) }
       const fiber = yield* runStageTools(model, input, o).pipe(Effect.forkChild)
       yield* Effect.promise(() => entered.promise)
@@ -404,3 +408,88 @@ test("a successful probe continues and a valid commit closes on the same tool ca
     ["commit-first"],
   )
 })
+
+test("reasoning is reported in full but consumes no visible budget or implicit request limit", async () => {
+  const { model, requests } = script([
+    async () => ({
+      content: [{ type: "text", text: "wait" }],
+      usage: { ...tokens, outputTokens: { total: 9001, reasoning: 9000, text: 1 } },
+      warnings: [],
+      finishReason: { unified: "stop", raw: undefined },
+    }),
+    [call("bad", "unknown")],
+    [call("probe", "read"), call("ok", "finish")],
+  ])
+  const o = options()
+  const seen: number[][] = []
+  const tool = stageTool(empty, "Read", async (_, ctx) => {
+    seen.push([ctx.step, ctx.maxSteps])
+    return { ok: true, value: "ok" }
+  })
+  o.tools = { read: tool, finish: tool }
+  o.budget.maxTotalOutputTokens = 5
+  const out = await run(model, o)
+  assert.equal(out.status, "completed")
+  assert.deepEqual(seen, [
+    [2, 4],
+    [2, 4],
+  ])
+  assert.deepEqual(
+    requests.map((r) => r.maxOutputTokens),
+    [undefined, undefined, undefined],
+  )
+  assert.equal(out.usage.output, 9005)
+  assert.equal(out.usage.reasoning, 9000)
+})
+
+test("the final request omits probe tools with automatic choice and never executes an unadvertised probe", async () => {
+  for (const finish of [true, false]) {
+    let probes = 0
+    const { model, requests } = script([[call("p", "inspect")], [call("last", finish ? "settle" : "inspect")]])
+    const out = await run(model, {
+      tools: {
+        inspect: { ...stageTool(empty, "read", async () => ({ ok: true, value: ++probes })), probe: true },
+        settle: stageTool(empty, "settle", async () => ({ ok: true, value: "done" })),
+      },
+      completion: { tool: "settle" },
+      budget: { maxSteps: 2 },
+    })
+    assert.deepEqual(
+      requests.map((r) => r.tools?.map((t) => t.name)),
+      [["inspect", "settle"], ["settle"]],
+    )
+    assert.equal(requests[1].toolChoice?.type, "auto")
+    assert.equal(probes, 1)
+    assert.equal(out.status, finish ? "completed" : "budget_exhausted")
+  }
+})
+
+it.effect("a new step gets a fresh timeout without resetting the whole deadline", () =>
+  Effect.gen(function* () {
+    const waits = [0, 1].map(() => ({ entered: Promise.withResolvers<void>(), release: Promise.withResolvers<void>() }))
+    const { model } = script([[call("a", "read")], [call("b", "finish")]])
+    const tool = stageTool(empty, "read", async (_, ctx) => {
+      const w = waits[ctx.step]
+      w.entered.resolve()
+      await w.release.promise
+      return { ok: true, value: ctx.step }
+    })
+    const fiber = yield* runStageTools(model, input, {
+      tools: { read: tool, finish: tool },
+      completion: { tool: "finish" },
+      budget: { maxSteps: 2, stepTimeoutMs: 60000, timeoutMs: 90000 },
+    }).pipe(Effect.forkChild)
+    yield* Effect.promise(() => waits[0].entered.promise)
+    yield* TestClock.adjust(50000)
+    waits[0].release.resolve()
+    yield* Effect.promise(() => waits[1].entered.promise)
+    yield* TestClock.adjust(39999)
+    assert.equal(fiber.pollUnsafe(), undefined)
+    yield* TestClock.adjust(1)
+    const result = yield* Fiber.join(fiber)
+    waits[1].release.resolve()
+    assert.equal(result.status, "budget_exhausted")
+    if (result.status === "budget_exhausted") assert.equal(result.reason, "timeout")
+    assert.equal(result.trace.length, 2)
+  }),
+)

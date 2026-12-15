@@ -1,7 +1,7 @@
 // Unified pre-turn decision funnel (`prepareTurn`):
 // 1. 0-LLM pre-checks (BoundDecision lookup + gate offers) -> needLookup
 // 2. 0ms pass-through when !needLookup
-// 3. At most ONE LLM call (Fast Path B `calls.obj` or Heavy Path C `run_code`) choosing what to deliver
+// 3. One lookup stage with optional read-only probes before submission
 // Nothing here writes a direction: the player's line and note lead the turn, and off-stage material is reference.
 import { modelError } from "@effect-tavern/provider"
 import { Effect, Option, Schema } from "effect"
@@ -21,8 +21,8 @@ import type { StageKey, StageRecord } from "../stage-state.ts"
 import type { ObjectId } from "../storage.ts"
 import { noteDirectory } from "./notes-host.ts"
 import { cleanKey, dormantNotes, type NoteMeta, type NoteRecallSnapshot, type Notes } from "./notes.ts"
-import { sandboxSessionFor } from "./sandbox-session.ts"
-import { isRecord, recentScenes, shouldUseLookupCodeMode, type ContextEngineDeps } from "./shared.ts"
+import { sandboxSessionFor, type CommitCheck } from "./sandbox-session.ts"
+import { recentScenes, type ContextEngineDeps } from "./shared.ts"
 
 const LookupOutput = Schema.Struct({
   deliver: Schema.Array(Schema.String),
@@ -71,7 +71,7 @@ export interface PrepareTurnResult {
 export const makePrepareTurn = (deps: ContextEngineDeps) => {
   const { compiledState, calls, evidence, runCodeModeEffect } = deps
   const hasSandbox = Boolean(runCodeModeEffect)
-  const sandbox = runCodeModeEffect && sandboxSessionFor({ calls, evidence, runCodeModeEffect })
+  const sandbox = sandboxSessionFor(deps)
 
   return (args: PrepareTurnInput): Effect.Effect<PrepareTurnResult | undefined, TurnError> =>
     Effect.gen(function* () {
@@ -256,102 +256,62 @@ export const makePrepareTurn = (deps: ContextEngineDeps) => {
         }
       }
 
-      // ── Phase 3: one LLM call choosing what to deliver ──
+      // ── Phase 3: one lookup stage choosing what to deliver ──
       const history = boundary ? [] : recentScenes(epoch(path)).slice(-1)
 
       const llmStep = Effect.gen(function* () {
         const includeJudge = !judgesEvaluated
         const view = lookup.catalog(queryText, { includeJudge })
         const model = yield* calls.resolveModel("lookup", emit)
-        const useCode = shouldUseLookupCodeMode({
-          catalog: view,
-          dormantNoteCount: dormant.size,
+        const messages = (codeMode: boolean) =>
+          calls.ask(
+            pre,
+            input,
+            lookupAsk({
+              context: latest([...resident, ...deliveries]).map(lookup.told),
+              state: visibleStateText,
+              derived: codeMode ? (pre.derived as Readonly<Record<string, unknown>> | undefined) : undefined,
+              history,
+              codeMode,
+              notes: noteDirectory(dormant, { grouped: codeMode }),
+              catalog: catalogBlock(view, { includeJudge }),
+            }),
+          )
+        const validateCommit = (val: typeof LookupOutput.Type): CommitCheck<typeof LookupOutput.Type> => {
+          const deliver = [...new Set(val.deliver)]
+          const check = lookup.planDeliveries(deliver)
+          if (!check.ok) return { ok: false, message: check.message }
+          const recallNotes = [...new Set((val.recallNotes ?? []).map(cleanKey))]
+          if (recallNotes.length > TOP)
+            return { ok: false, message: `\`recallNotes\` may recall at most ${TOP} notes per turn` }
+          for (const key of recallNotes) if (!notes.has(key)) return { ok: false, message: `unknown note key "${key}"` }
+          return { ok: true, value: { deliver, ...(recallNotes.length && { recallNotes }) } }
+        }
+        const result = yield* sandbox({
+          emit,
+          signal,
+          phase: "lookup",
           model,
-          hasSandbox,
+          seed,
+          messages: messages(true),
+          host: {
+            anchorNodeId,
+            anchorPath: path,
+            state: visibleState ?? {},
+            initialState: compiledState.initial,
+            projectState: compiledState.visibleState,
+            derived: (pre.derived as Readonly<Record<string, unknown>> | undefined) ?? {},
+            notes,
+            lookup,
+          },
+          decided: decisionFailed ? "off" : decider,
+          schema: LookupOutput,
+          validateCommit,
+          fallback: () => Effect.succeed(messages(false)),
         })
-        const directory = dormant.size ? noteDirectory(dormant, { grouped: useCode }) : []
-        const askDoc = lookupAsk({
-          context: latest([...resident, ...deliveries]).map(lookup.told),
-          state: visibleStateText,
-          derived: useCode ? (pre.derived as Readonly<Record<string, unknown>> | undefined) : undefined,
-          history,
-          ...(useCode && { codeMode: true }),
-          notes: directory,
-          catalog: catalogBlock(view, { includeJudge }),
-        })
-
-        if (useCode && sandbox) {
-          const run = yield* sandbox<{
-            readonly deliver: readonly string[]
-            readonly recallNotes?: readonly string[]
-          }>({
-            emit,
-            signal,
-            phase: "lookup",
-            messages: calls.ask(pre, input, askDoc),
-            model,
-            seed,
-            maxSteps: 4,
-            host: {
-              anchorNodeId,
-              anchorPath: path,
-              state: visibleState ?? {},
-              initialState: compiledState.initial,
-              projectState: compiledState.visibleState,
-              derived: (pre.derived as Readonly<Record<string, unknown>> | undefined) ?? {},
-              notes,
-              lookup,
-            },
-            decided: decisionFailed ? "off" : decider,
-            commitKeys: ["deliver", "recallNotes"],
-            validateCommit: (val) => {
-              if (!isRecord(val)) return { ok: false, message: "commit value must be an object" }
-              const rawDeliver = val["deliver"] ?? []
-              if (!Array.isArray(rawDeliver) || !rawDeliver.every((x) => typeof x === "string"))
-                return { ok: false, message: "`deliver` must be an array of resourceId strings" }
-              const deliver = [...new Set(rawDeliver)]
-              if (deliver.length > 0) {
-                const check = lookup.planDeliveries(deliver)
-                if (!check.ok) return { ok: false, message: check.message }
-              }
-              const rawNotes = val["recallNotes"] ?? []
-              if (!Array.isArray(rawNotes) || !rawNotes.every((x) => typeof x === "string"))
-                return { ok: false, message: "`recallNotes` must be an array of note key strings" }
-              const recallNotes = [...new Set(rawNotes.map(cleanKey))]
-              if (recallNotes.length > TOP)
-                return { ok: false, message: `\`recallNotes\` may recall at most ${TOP} notes per turn` }
-              for (const k of recallNotes) {
-                if (!notes.has(k)) return { ok: false, message: `unknown note key "${k}"` }
-              }
-              return { ok: true, value: { deliver, ...(recallNotes.length && { recallNotes }) } }
-            },
-          })
-          // Degrades in place: what phase 1 delivered stands, and the stage says why.
-          if (run.status !== "committed") {
-            stages.lookup = { status: "failed", error: run.error }
-            return
-          }
-          if (run.value.deliver.length) {
-            const res = lookup.read(run.value.deliver)
-            if (!res.ok) return yield* modelError(new Error(res.message))
-          }
-          if (run.value.recallNotes?.length) recalledKeys.push(...run.value.recallNotes)
-          return
-        }
-
-        // Fast Path B: single 0-tool `calls.obj`
-        const result = yield* calls.obj(emit, "lookup", LookupOutput, calls.ask(pre, input, askDoc), {
-          resolved: model,
-        })
-        const validIds: string[] = []
-        for (const id of result.deliver) {
-          if (lookup.planDeliveries([...validIds, id]).ok) validIds.push(id)
-        }
-        if (validIds.length) lookup.read(validIds)
-        for (const rawKey of result.recallNotes ?? []) {
-          const k = cleanKey(rawKey)
-          if (notes.has(k)) recalledKeys.push(k)
-        }
+        const res = lookup.read(result.deliver)
+        if (!res.ok) return yield* modelError(new Error(res.message))
+        if (result.recallNotes) recalledKeys.push(...result.recallNotes)
       })
 
       const beforeDelivered = lookup.delivered.length
