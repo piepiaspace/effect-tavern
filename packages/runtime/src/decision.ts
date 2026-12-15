@@ -53,25 +53,30 @@ const boolLines = <T>(
     return { label: label(item, i), p: probabilityOf(answers[key(item, i)]), ...(b && { band: b }) }
   })
 
-/** Lookup's state (the full parent scene, then `<input>`) and one boolean question per catalog unit (`u<i>`): an unread
- *  entry's face, or an unread section of a held one: LOOKUP_ASK and the unit's title, or JUDGE_ASK and the entry's own
- *  `judge` when it has one. `scene` is the parent turn's prose. */
+/** Lookup's state (the full parent scene, then `<input>`) and one boolean question per catalog unit (`u<i>`) and
+ *  dormant note (`n<i>`): an unread entry's face, an unread section of a held one, or a dormant note's key + summary.
+ *  `scene` is the parent turn's prose. */
 export const lookupQuestions = (o: {
   scene: string
   input: { text?: string; note?: string }
   units: readonly Unit[]
+  notes?: readonly { readonly key: string; readonly summary: string }[]
 }): {
   state: string
   questions: Record<string, Question>
   asked: { resourceId: string; label: string; judge?: string }[]
+  askedNotes: { key: string; label: string }[]
 } => {
   const asked = askedOf(o.units)
+  const askedNotes = (o.notes ?? []).map((n) => ({ key: n.key, label: `${n.key} — ${n.summary}` }))
   return {
     state: sceneState(o.scene, o.input),
-    questions: Object.fromEntries(
-      asked.map((u, i) => [`u${i}`, boolQ(u.judge ? `${JUDGE_ASK}${u.judge}` : `${LOOKUP_ASK}${u.label}`)]),
-    ),
+    questions: Object.fromEntries([
+      ...asked.map((u, i) => [`u${i}`, boolQ(u.judge ? `${JUDGE_ASK}${u.judge}` : `${LOOKUP_ASK}${u.label}`)]),
+      ...askedNotes.map((n, i) => [`n${i}`, boolQ(`${LOOKUP_ASK}${n.label}`)]),
+    ]),
     asked,
+    askedNotes,
   }
 }
 const unitLabel = (u: Unit) => [u.title, u.summary].filter(Boolean).join(" — ") || u.excerpt || ""
@@ -82,31 +87,47 @@ const askedOf = (units: readonly Unit[]): { resourceId: string; label: string; j
       ? (u.sections ?? []).map((s) => ({ resourceId: s.resourceId, label: sectionTitle(u.title, unitLabel(s)) }))
       : [{ resourceId: u.resourceId, label: unitLabel(u), ...(u.judge && { judge: u.judge }) }],
   )
-/** The answers read back per unit (`asked` order) and what to read: over `LOOKUP` (a judged unit: over `HI`), highest
- *  first, at most `TOP` ids;
- *  the lines to be read are marked. `ids` is undefined when an answer has no probability: the pass does not settle
- *  then. */
+/** The answers read back per unit (`asked` order) and dormant note (`n<i>`), and what to read: over `LOOKUP` (a judged
+ *  unit: over `HI`), highest first, at most `TOP` ids and `TOP` note keys; the lines to be read are marked. `ids` and
+ *  `noteKeys` are undefined when any answer has no probability: the pass does not settle then. */
 export const lookupSelect = (
   answers: Readonly<Record<string, unknown>>,
   units: readonly Unit[],
-): { lines: Line[]; ids?: string[] } => {
+  notes: readonly { readonly key: string; readonly summary: string }[] = [],
+): { lines: Line[]; ids?: string[]; noteKeys?: string[] } => {
   const asked = askedOf(units)
-  const lines = boolLines(
+  const unitLines = boolLines(
     answers,
     asked,
     (_, i) => `u${i}`,
     (u) => u.label,
     (u) => (u.judge ? [HI, HI] : undefined),
   )
+  const noteLines = boolLines(
+    answers,
+    notes,
+    (_, i) => `n${i}`,
+    (n) => `${n.key} — ${n.summary}`,
+  )
+  const lines = [...unitLines, ...noteLines]
   if (lines.some((l) => l.p === null)) return { lines }
   const picked = asked
     .map((_, i) => i)
-    .filter((i) => lines[i].p! > (asked[i].judge ? HI : LOOKUP))
-    .sort((a, b) => lines[b].p! - lines[a].p!)
+    .filter((i) => unitLines[i].p! > (asked[i].judge ? HI : LOOKUP))
+    .sort((a, b) => unitLines[b].p! - unitLines[a].p!)
+    .slice(0, TOP)
+  const pickedNotes = notes
+    .map((_, i) => i)
+    .filter((i) => noteLines[i].p! > LOOKUP)
+    .sort((a, b) => noteLines[b].p! - noteLines[a].p!)
     .slice(0, TOP)
   return {
-    lines: lines.map((l, i) => (picked.includes(i) ? { ...l, read: true as const } : l)),
+    lines: [
+      ...unitLines.map((l, i) => (picked.includes(i) ? { ...l, read: true as const } : l)),
+      ...noteLines.map((l, i) => (pickedNotes.includes(i) ? { ...l, read: true as const } : l)),
+    ],
     ids: picked.map((i) => asked[i].resourceId),
+    noteKeys: pickedNotes.map((i) => notes[i].key),
   }
 }
 

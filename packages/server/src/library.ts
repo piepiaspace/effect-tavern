@@ -11,7 +11,7 @@ import {
   StoryId,
   StoredPersonaId,
 } from "@effect-tavern/runtime/src/ids.ts"
-import { noteHashes } from "@effect-tavern/runtime/src/context-engine/notes.ts"
+import { turnNoteHashes } from "@effect-tavern/runtime/src/context-engine/notes.ts"
 import { readInput } from "./request-input.ts"
 import { mask, modelError, ModelError } from "@effect-tavern/provider"
 import { diagnose, publicFailure } from "./failure.ts"
@@ -794,7 +794,7 @@ export const library = ({
           card: found ?? { id: story.card, title: story.card },
           story,
           snapshot,
-          notes: data.evidence(id).readNoteBodies(snapshot.nodes.flatMap((t) => noteHashes(t.noteOps))),
+          notes: data.evidence(id).readNoteBodies(snapshot.nodes.flatMap(turnNoteHashes)),
           theaters: found
             ? cardView(cards.prepared(story.card), rowsOf(story.card, undefined, story.pack)).layer.theaters
             : [],

@@ -1,6 +1,6 @@
 import { JsonPatch, type Schema } from "effect"
 import type { DeliverySnapshot, Source } from "./context.ts"
-import type { NoteMeta } from "./context-engine/notes.ts"
+import type { NoteMeta, NoteRecallSnapshot } from "./context-engine/notes.ts"
 import type { Node } from "./derived.ts"
 import { isResourceId, type NodeId, type ResourceId, type StoryId } from "./ids.ts"
 import type { Input, Turn } from "./journal.ts"
@@ -48,6 +48,7 @@ export interface TimelineNode {
 export interface TurnDetail {
   id: NodeId
   deliveries: readonly DeliverySnapshot[]
+  recalledNotes?: readonly NoteRecallSnapshot[]
   patches: readonly JsonPatch.JsonPatchOperation[]
   beforeState: Schema.Json
   afterState: Schema.Json
@@ -142,6 +143,7 @@ export const turnDetail = (
   return {
     id: n.id,
     deliveries: n.delivered,
+    ...(n.turn.recalledNotes?.length && { recalledNotes: n.turn.recalledNotes }),
     patches: JsonPatch.get(beforeState, afterState),
     beforeState,
     afterState,

@@ -2,7 +2,7 @@ import { withLoreOffers } from "../../lore-delivery.ts"
 import { NodeId } from "../../ids.ts"
 import { Rejected } from "../../rejected.ts"
 import { turnDeliveries, freeze, latest, type DeliverySnapshot } from "../../context.ts"
-import type { ContextEngine } from "../../context-engine/index.ts"
+import type { ContextEngine, StoryContextPort } from "../../context-engine/index.ts"
 import { ModelError, modelError, streamed, type Message, type Model, type Usage } from "@effect-tavern/provider"
 import { Effect, Stream, type Schema } from "effect"
 import { replayPatch } from "../../state-replay.ts"
@@ -124,6 +124,7 @@ export const narrationFor = (
   calls: ReturnType<typeof callsFor>,
   hat: ModelServices["hat"],
   contextEngine: ContextEngine,
+  evidence: Pick<StoryContextPort, "readNoteBodies">,
 ) => {
   const { card, compiledState, derived, layer, layerTrace, packNames, L, change, project } = scene
   const { held, chain, turnOf, commit, backoff } = story
@@ -190,6 +191,8 @@ export const narrationFor = (
         looked.push(...added.flatMap((r) => r.disclosures))
       }
       backoff.begin(held.log.next)
+      const win = boundary ? undefined : here.window()
+      const activeWindowIds = new Set(boundary ? [] : path.slice(win!.absolute).map((t) => t.id))
       const prepared = yield* contextEngine.prepareTurn({
         emit,
         signal,
@@ -205,19 +208,20 @@ export const narrationFor = (
         resources,
         resident,
         notes: here.notes(),
+        activeWindowIds,
         deliveries,
         looked,
         baseDirection: base?.direction,
+        baseRecalledNotes: base?.recalledNotes,
         runGate: (before) => here.gate({ state: openState, events: openEvents, before }),
         applyOffers: (cur, offered) => withLoreOffers(cur, resident, L().entries, offered),
       })
       if (!prepared) return undefined
       deliveries = prepared.deliveries
-      const { disclosures, direction, stages } = prepared
+      const { recalledNotes, disclosures, direction, stages } = prepared
       const visibleStateText = compiledState.newsStateText(openState)
       const end: Turn["end"] = reused && base!.end === "over" && !base!.beforeOver ? "over" : "end"
       const gateEvents = [...openEvents, ...here.post]
-      const win = boundary ? undefined : here.window()
       const sum = win?.summary
       const swapNodeId = win?.swapNodeId
       /** narrate, streamed: a stop halts the stream and keeps what it wrote; a `length` finish is asked to go on once
@@ -327,6 +331,15 @@ export const narrationFor = (
             !boundary && echoEnabled(layer().polish?.echo) && path.at(-1)?.motifs?.length
               ? path.at(-1)!.motifs
               : undefined
+          const recalledNoteBodies = recalledNotes.length
+            ? (() => {
+                const bodies = evidence.readNoteBodies(recalledNotes.map((n) => n.bodyHash))
+                return recalledNotes.flatMap((n) => {
+                  const text = bodies.get(n.bodyHash)
+                  return text ? [{ key: n.key, text }] : []
+                })
+              })()
+            : []
           const prep = prepareNarrate({
             card,
             resolvedTrace: layerTrace(),
@@ -341,6 +354,7 @@ export const narrationFor = (
             history: boundary ? [] : here.history(),
             summarized: sum !== undefined,
             told: latest([...resident, ...deliveries]),
+            ...(recalledNoteBodies.length && { recalledNotes: recalledNoteBodies }),
             stateText: visibleStateText,
             direction,
             ...(activeMotifs && { motifs: activeMotifs }),
@@ -398,6 +412,7 @@ export const narrationFor = (
         input,
         read: disclosures,
         deliveries,
+        ...(recalledNotes.length && { recalledNotes }),
         ...(direction && { direction }),
         reply,
         ...(sibling && { sibling }),

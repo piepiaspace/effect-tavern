@@ -43,7 +43,7 @@ export const pipelineFor = (
   const scene = sceneFor(A, story, derived, calls, contextEngine)
   const motifs = motifsFor(scene, story, calls, contextEngine)
   const dreamer = dreamerFor(scene, story, calls, contextEngine, runtime.dreaming)
-  const compose = narrationFor(scene, story, calls, models.hat, contextEngine)
+  const compose = narrationFor(scene, story, calls, models.hat, contextEngine, runtime.evidence)
   const { polishStage, theaters, theatersAgain, theaterOutcome } = postStagesFor(scene, story, calls)
   const {
     named,

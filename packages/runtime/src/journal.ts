@@ -1,5 +1,5 @@
 import type { JsonPatch } from "effect"
-import type { NoteDeltaOp } from "./context-engine/notes.ts"
+import type { NoteDeltaOp, NoteRecallSnapshot } from "./context-engine/notes.ts"
 import type { DeliverySnapshot } from "./context.ts"
 import type { Part } from "./fragment.ts"
 import type { NodeId, ResourceId } from "./ids.ts"
@@ -36,6 +36,7 @@ export interface Turn {
   seed?: number // deterministic per-turn seed for Tier 2 pure functions & catalog variants
   input: Input
   deliveries: readonly DeliverySnapshot[] // frozen context actually supplied this turn
+  recalledNotes?: readonly NoteRecallSnapshot[] // dormant notes recalled into Zone 4 this turn (bodies in CAS)
   read: readonly Disclosure[] // lore disclosed through retrieval, invocation or an open offer
   opening?: Opening // fold order: prev ─opening→ pre ─patches→ afterTurn ─adjustPatch→ state
   boundary?: true // starts a new transcript window; state still folds over the full path

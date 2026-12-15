@@ -202,3 +202,33 @@ test("noteSteps skips unreferenced orphan bodies and store.write is a no-op afte
     mem.close()
     assert.doesNotThrow(() => store.write({ head: memSession.log.head, node: landed }, memSession.log))
   }))
+
+test("recalledNotes keeps its CAS body alive in note_ref across rewrites and releases it when dropped", () =>
+  withLibrary(({ lib, db, data }) => {
+    const story = lib.stories.create(chat.id)
+    const s = lib.session(story)
+    const root = s.greet({ text: "Fog." }).node!.id
+    s.setNote(root, { key: "k", summary: "s1", body: "v1 body" })
+    const v1Hash = hashUtf8("v1 body")
+    const recallNode = s.greet({ text: "Later." }, root, { boundary: true }).node!.id
+    // Simulate a turn node landing with recalledNotes pointing to v1Hash
+    const store = data.store<Turn>(story)
+    const cur = s.log.nodes.get(recallNode)!
+    const withRecall: Turn = {
+      ...cur,
+      recalledNotes: [{ key: "k", summary: "s1", bodyHash: v1Hash, turnRefs: [root] }],
+    }
+    const nextNodes = new Map(s.log.nodes)
+    nextNodes.set(recallNode, withRecall)
+    store.write({ head: recallNode, node: withRecall }, { ...s.log, nodes: nextNodes })
+
+    // Overwrite the note on root twice so root drops v1Hash even from supersedes
+    s.setNote(root, { key: "k", summary: "s2", body: "v2 body" })
+    s.setNote(root, { key: "k", summary: "s3", body: "v3 body" })
+    assert.deepEqual(held(db, "v1 body", "v2 body", "v3 body"), ["v1 body", "v2 body", "v3 body"])
+    assert.equal(data.evidence(story).readNoteBodies([v1Hash]).get(v1Hash), "v1 body")
+
+    // Dropping the recalling node releases v1Hash
+    s.drop(recallNode)
+    assert.deepEqual(held(db, "v1 body", "v2 body", "v3 body"), ["v2 body", "v3 body"])
+  }))

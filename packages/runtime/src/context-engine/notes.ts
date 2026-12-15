@@ -33,6 +33,13 @@ export interface NoteMeta {
   readonly updatedAtTurn: NodeId
   readonly supersedes?: ObjectId // the body this one replaced
 }
+/** A note recalled into Zone 4 on a turn: lightweight CAS reference, never a text copy or resident delivery. */
+export interface NoteRecallSnapshot {
+  readonly key: string
+  readonly summary: string
+  readonly bodyHash: ObjectId
+  readonly turnRefs: readonly NodeId[]
+}
 export type NoteDeltaOp =
   | { readonly op: "upsert"; readonly note: NoteMeta }
   | { readonly op: "forget"; readonly key: string }
@@ -91,6 +98,21 @@ export const noteHashes = (ops: readonly NoteDeltaOp[] | undefined): ObjectId[] 
     ),
   ),
 ]
+
+/** All note body hashes a turn node references: both its `noteOps` and its `recalledNotes`. */
+export const turnNoteHashes = (turn: {
+  readonly noteOps?: readonly NoteDeltaOp[]
+  readonly recalledNotes?: readonly NoteRecallSnapshot[]
+}): ObjectId[] => [...new Set([...noteHashes(turn.noteOps), ...(turn.recalledNotes ?? []).map((n) => n.bodyHash)])]
+
+/** Notes with at least one `turnRef` outside `activeWindowIds`, so their source is no longer in the narrator's window. */
+export const dormantNotes = (notes: Notes, activeWindowIds: ReadonlySet<NodeId>): Notes => {
+  const out = new Map<string, NoteMeta>()
+  for (const [k, n] of notes) {
+    if (n.turnRefs.some((id) => !activeWindowIds.has(id))) out.set(k, n)
+  }
+  return out
+}
 
 /** A node's ops after `next`: one op a key, the later one standing. */
 export const mergeNoteOps = (

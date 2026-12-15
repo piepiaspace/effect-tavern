@@ -16,7 +16,7 @@ import {
   type StoryContextPort,
   type StoryEvidencePort,
 } from "./evidence.ts"
-import { noteHashes } from "./notes.ts"
+import { turnNoteHashes } from "./notes.ts"
 
 export const createMemoryEvidencePort = (getLog: () => Log.Log<Turn>): StoryEvidencePort => ({
   searchHistory: ({ anchorNodeId, query, limit, cursor, maxBytes }) => {
@@ -94,7 +94,7 @@ export const createMemoryContextPort = (
 ): StoryContextPort => ({
   ...createMemoryEvidencePort(getLog),
   readNoteBodies: (hashes) => {
-    const live = new Set([...getLog().nodes.values()].flatMap((t) => noteHashes(t.noteOps)))
+    const live = new Set([...getLog().nodes.values()].flatMap(turnNoteHashes))
     return new Map(
       hashes.flatMap((h) => {
         const body = live.has(h) ? bodies.get(h) : undefined

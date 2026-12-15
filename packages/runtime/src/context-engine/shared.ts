@@ -72,13 +72,19 @@ export const shouldUseRecordCodeMode = ({
   return compiledState.isComplex || Boolean(compiledLogic?.hasNormalize)
 }
 
-/** Auto-enable predicate for pre-turn `lookup` Code Mode: a catalog too large to list whole. */
+/** Max dormant notes before pre-turn `lookup` escalates from single-shot `calls.obj` to QuickJS sandbox. */
+export const LOOKUP_NOTES_FAST_MAX = 16
+
+/** Auto-enable predicate for pre-turn `lookup` Code Mode: an incomplete catalog or many dormant notes. */
 export const shouldUseLookupCodeMode = ({
   catalog,
+  dormantNoteCount = 0,
   model,
   hasSandbox,
 }: {
   readonly catalog?: Pick<Catalog, "complete">
+  readonly dormantNoteCount?: number
   readonly model: Pick<Model, "tools">
   readonly hasSandbox: boolean
-}): boolean => hasSandbox && model.tools !== false && catalog?.complete === false
+}): boolean =>
+  hasSandbox && model.tools !== false && (catalog?.complete === false || dormantNoteCount > LOOKUP_NOTES_FAST_MAX)

@@ -1,6 +1,10 @@
 // The notes' side of a story's write (#332): bodies as shared blobs, and the edges from a node to those it names. An edge
 // goes with its node; a body goes when the last edge to it does (sqlite-queries.ts `unreachable`).
-import { noteHashes, type NoteDeltaOp } from "@effect-tavern/runtime/src/context-engine/notes.ts"
+import {
+  turnNoteHashes,
+  type NoteDeltaOp,
+  type NoteRecallSnapshot,
+} from "@effect-tavern/runtime/src/context-engine/notes.ts"
 import type { NodeId, StoryId } from "@effect-tavern/runtime/src/ids.ts"
 import type { Noded } from "@effect-tavern/runtime/src/log.ts"
 import type { ObjectId } from "@effect-tavern/runtime/src/storage.ts"
@@ -13,7 +17,14 @@ export const NOTE_REF_SQL = `create table if not exists note_ref(story integer n
   foreign key (story, node) references node(story, id) on delete cascade);
   create index if not exists note_ref_hash on note_ref(hash)`
 
-const opsOf = (node: Noded) => (node as { readonly noteOps?: readonly NoteDeltaOp[] }).noteOps
+type NoteBearing = {
+  readonly noteOps?: readonly NoteDeltaOp[]
+  readonly recalledNotes?: readonly NoteRecallSnapshot[]
+}
+const hasNoteRefs = (node: Noded) => {
+  const n = node as NoteBearing
+  return n.noteOps !== undefined || n.recalledNotes !== undefined
+}
 
 /** The bodies a change files, then each landed node's edges as they stand now: after the nodes' own rows. */
 export const noteSteps = (
@@ -24,9 +35,8 @@ export const noteSteps = (
   const referenced = new Set<ObjectId>()
   const edgeSteps: Step[] = []
   for (const node of landed) {
-    const ops = opsOf(node)
-    if (!ops) continue
-    const hashes = noteHashes(ops)
+    if (!hasNoteRefs(node)) continue
+    const hashes = turnNoteHashes(node as NoteBearing)
     for (const h of hashes) referenced.add(h)
     const named = JSON.stringify(hashes)
     edgeSteps.push(
@@ -63,7 +73,7 @@ export const releasedHashes = (
   dropped: readonly NodeId[],
   landed: readonly Noded[],
 ): string[] => {
-  const noted = landed.filter((n) => opsOf(n)).map((n) => n.id)
+  const noted = landed.filter(hasNoteRefs).map((n) => n.id)
   if (!dropped.length && !noted.length) return []
   const rows = db
     .query(

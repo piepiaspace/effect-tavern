@@ -6,7 +6,7 @@
 import { modelError } from "@effect-tavern/provider"
 import { Effect, Option, Schema } from "effect"
 import { catalogBlock, contextLookup, latest, type DeliverySnapshot, type Resource } from "../context.ts"
-import { lookupQuestions, lookupSelect } from "../decision.ts"
+import { lookupQuestions, lookupSelect, TOP } from "../decision.ts"
 import { epoch } from "../history.ts"
 import type { NodeId } from "../ids.ts"
 import { prose as proseOf, type Input, type Turn } from "../journal.ts"
@@ -19,11 +19,16 @@ import { lookupAsk, turnDirection } from "../request.ts"
 import type { TurnError } from "../session.ts"
 import type { StageKey, StageRecord } from "../stage-state.ts"
 import { noteDirectory } from "./notes-host.ts"
-import type { Notes } from "./notes.ts"
+import { cleanKey, dormantNotes, type NoteMeta, type NoteRecallSnapshot, type Notes } from "./notes.ts"
 import { sandboxSessionFor } from "./sandbox-session.ts"
 import { isRecord, recentScenes, shouldUseLookupCodeMode, type ContextEngineDeps } from "./shared.ts"
 
-const LookupOutput = Schema.Struct({ deliver: Schema.Array(Schema.String) })
+const LookupOutput = Schema.Struct({
+  deliver: Schema.Array(Schema.String),
+  recallNotes: Schema.optionalKey(Schema.Array(Schema.String)),
+})
+
+const MAX_DECISION_NOTES = 64
 
 export interface PrepareTurnInput {
   readonly emit: Emit
@@ -42,9 +47,12 @@ export interface PrepareTurnInput {
   readonly resident: readonly DeliverySnapshot[]
   /** The notes in force on `path`. */
   readonly notes: Notes
+  /** NodeIds currently inside the active narrate window; notes whose turnRefs all lie here are skipped by recall. */
+  readonly activeWindowIds?: ReadonlySet<NodeId>
   readonly deliveries: DeliverySnapshot[]
   readonly looked: Disclosure[]
   readonly baseDirection?: string
+  readonly baseRecalledNotes?: readonly NoteRecallSnapshot[]
   readonly runGate: (before: readonly Disclosure[]) => {
     readonly offered: readonly Disclosure[]
     readonly disclosures: readonly Disclosure[]
@@ -54,6 +62,7 @@ export interface PrepareTurnInput {
 
 export interface PrepareTurnResult {
   readonly deliveries: DeliverySnapshot[]
+  readonly recalledNotes: readonly NoteRecallSnapshot[]
   readonly disclosures: readonly Disclosure[]
   readonly direction?: string
   readonly stages: { -readonly [K in StageKey]?: StageRecord }
@@ -81,9 +90,11 @@ export const makePrepareTurn = (deps: ContextEngineDeps) => {
         resources,
         resident,
         notes,
+        activeWindowIds,
         deliveries: initialDeliveries,
         looked,
         baseDirection,
+        baseRecalledNotes,
         runGate,
         applyOffers,
       } = args
@@ -91,34 +102,75 @@ export const makePrepareTurn = (deps: ContextEngineDeps) => {
       let deliveries = [...initialDeliveries]
       const stages: { -readonly [K in StageKey]?: StageRecord } = {}
 
-      if (reused) return { deliveries, disclosures: looked, direction: baseDirection, stages }
+      if (reused)
+        return {
+          deliveries,
+          recalledNotes: baseRecalledNotes ? [...baseRecalledNotes] : [],
+          disclosures: looked,
+          direction: baseDirection,
+          stages,
+        }
 
       const hasInput = Boolean(input.text || input.note || input.invoke?.length)
       const lookup = contextLookup(resources, latest([...resident, ...deliveries]))
+      const windowIds = activeWindowIds ?? new Set(boundary ? [] : path.map((t) => t.id))
+      const dormant = dormantNotes(notes, windowIds)
+      const dormantList = [...dormant.values()]
       const visibleState = compiledState.isEmpty ? undefined : compiledState.visibleState(openState)
       const visibleStateText = compiledState.newsStateText(openState)
       const queryText = input.text || input.note || ""
+
+      const recalledKeys: string[] = []
+      const snapshotNotes = (keys: readonly string[]): NoteRecallSnapshot[] => {
+        const out: NoteRecallSnapshot[] = []
+        const seen = new Set<string>()
+        for (const raw of keys) {
+          const key = cleanKey(raw)
+          if (seen.has(key)) continue
+          const meta = notes.get(key)
+          if (!meta) continue
+          seen.add(key)
+          out.push({
+            key: meta.key,
+            summary: meta.summary,
+            bodyHash: meta.bodyHash,
+            turnRefs: meta.turnRefs,
+          })
+          if (out.length >= TOP) break
+        }
+        return out
+      }
 
       // ── Phase 1: 0-LLM pre-checks (BoundDecision lookup + gate offers) ──
       let decider: Decided | undefined
       let needLookup = false
       let judgesEvaluated = false
       let decisionFailed = false
-      if (hasInput && lookup.readable().length > 0) {
+      if (hasInput && (lookup.readable().length > 0 || dormantList.length > 0)) {
         const scene = !boundary && path.length ? proseOf(path.at(-1)!) : ""
-        const pass = (units: ReturnType<typeof lookup.units>, settles: boolean, semantic: boolean, d: Decided) => {
-          const q = lookupQuestions({ scene, input, units })
+        const pass = (
+          units: ReturnType<typeof lookup.units>,
+          passNotes: readonly NoteMeta[],
+          settles: boolean,
+          semantic: boolean,
+          d: Decided,
+        ) => {
+          const q = lookupQuestions({ scene, input, units, notes: passNotes })
           return calls.decisionPass(
             emit,
             "lookup",
             q.state,
             q.questions,
             (answers) => {
-              const s = lookupSelect(answers, units)
+              const s = lookupSelect(answers, units, passNotes)
               const r = s.ids && lookup.read(s.ids)
               if (!r || !r.ok) return { lines: s.lines.map(({ read: _read, ...l }) => l) }
               judgesEvaluated = true
-              const delivered = s.ids?.map((id) => q.asked.find((u) => u.resourceId === id)!.label) ?? []
+              if (s.noteKeys?.length) recalledKeys.push(...s.noteKeys)
+              const delivered = [
+                ...(s.ids?.map((id) => q.asked.find((u) => u.resourceId === id)!.label) ?? []),
+                ...(s.noteKeys?.map((k) => q.askedNotes.find((n) => n.key === k)!.label) ?? []),
+              ]
               return {
                 lines: s.lines,
                 ...(settles &&
@@ -145,10 +197,10 @@ export const makePrepareTurn = (deps: ContextEngineDeps) => {
           const units = lookup.units()
           const judged = units.filter((u) => u.judge)
           const settled =
-            !llm && firstView.complete
-              ? yield* pass(firstView.units, true, false, decider)
+            !llm && firstView.complete && dormantList.length <= MAX_DECISION_NOTES
+              ? yield* pass(firstView.units, dormantList, true, false, decider)
               : judged.length
-                ? yield* pass(judged, judged.length === units.length, true, decider)
+                ? yield* pass(judged, [], judged.length === units.length && dormantList.length === 0, true, decider)
                 : undefined
           return settled === undefined
         })
@@ -169,18 +221,29 @@ export const makePrepareTurn = (deps: ContextEngineDeps) => {
       // ── Phase 2: 0ms zero-call pass-through ──
       if (!needLookup) {
         deliveries = applyOffers(deliveries, preGate.offered)
-        return { deliveries, disclosures: preGate.disclosures, direction, stages }
+        return {
+          deliveries,
+          recalledNotes: snapshotNotes(recalledKeys),
+          disclosures: preGate.disclosures,
+          direction,
+          stages,
+        }
       }
 
       // ── Phase 3: one LLM call choosing what to deliver ──
       const history = boundary ? [] : recentScenes(epoch(path)).slice(-1)
-      const directory = noteDirectory(notes)
+      const directory = dormant.size ? noteDirectory(dormant) : []
 
       const llmStep = Effect.gen(function* () {
         const includeJudge = !judgesEvaluated
         const view = lookup.catalog(queryText, { includeJudge })
         const model = yield* calls.resolveModel("lookup", emit)
-        const useCode = shouldUseLookupCodeMode({ catalog: view, model, hasSandbox })
+        const useCode = shouldUseLookupCodeMode({
+          catalog: view,
+          dormantNoteCount: dormant.size,
+          model,
+          hasSandbox,
+        })
         const askDoc = lookupAsk({
           context: latest([...resident, ...deliveries]).map(lookup.told),
           state: visibleStateText,
@@ -192,7 +255,10 @@ export const makePrepareTurn = (deps: ContextEngineDeps) => {
         })
 
         if (useCode && sandbox) {
-          const run = yield* sandbox<{ readonly deliver: readonly string[] }>({
+          const run = yield* sandbox<{
+            readonly deliver: readonly string[]
+            readonly recallNotes?: readonly string[]
+          }>({
             emit,
             signal,
             phase: "lookup",
@@ -211,7 +277,7 @@ export const makePrepareTurn = (deps: ContextEngineDeps) => {
               lookup,
             },
             decided: decisionFailed ? "off" : decider,
-            commitKeys: ["deliver"],
+            commitKeys: ["deliver", "recallNotes"],
             validateCommit: (val) => {
               if (!isRecord(val)) return { ok: false, message: "commit value must be an object" }
               const rawDeliver = val["deliver"] ?? []
@@ -222,7 +288,16 @@ export const makePrepareTurn = (deps: ContextEngineDeps) => {
                 const check = lookup.planDeliveries(deliver)
                 if (!check.ok) return { ok: false, message: check.message }
               }
-              return { ok: true, value: { deliver } }
+              const rawNotes = val["recallNotes"] ?? []
+              if (!Array.isArray(rawNotes) || !rawNotes.every((x) => typeof x === "string"))
+                return { ok: false, message: "`recallNotes` must be an array of note key strings" }
+              const recallNotes = [...new Set(rawNotes.map(cleanKey))]
+              if (recallNotes.length > TOP)
+                return { ok: false, message: `\`recallNotes\` may recall at most ${TOP} notes per turn` }
+              for (const k of recallNotes) {
+                if (!notes.has(k)) return { ok: false, message: `unknown note key "${k}"` }
+              }
+              return { ok: true, value: { deliver, ...(recallNotes.length && { recallNotes }) } }
             },
           })
           // Degrades in place: what phase 1 delivered stands, and the stage says why.
@@ -234,6 +309,7 @@ export const makePrepareTurn = (deps: ContextEngineDeps) => {
             const res = lookup.read(run.value.deliver)
             if (!res.ok) return yield* modelError(new Error(res.message))
           }
+          if (run.value.recallNotes?.length) recalledKeys.push(...run.value.recallNotes)
           return
         }
 
@@ -246,6 +322,10 @@ export const makePrepareTurn = (deps: ContextEngineDeps) => {
           if (lookup.planDeliveries([...validIds, id]).ok) validIds.push(id)
         }
         if (validIds.length) lookup.read(validIds)
+        for (const rawKey of result.recallNotes ?? []) {
+          const k = cleanKey(rawKey)
+          if (notes.has(k)) recalledKeys.push(k)
+        }
       })
 
       const beforeDelivered = lookup.delivered.length
@@ -261,6 +341,7 @@ export const makePrepareTurn = (deps: ContextEngineDeps) => {
 
       return {
         deliveries,
+        recalledNotes: snapshotNotes(recalledKeys),
         disclosures: gate.disclosures,
         direction,
         stages,

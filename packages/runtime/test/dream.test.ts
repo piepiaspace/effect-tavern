@@ -230,11 +230,22 @@ test("lookup is told the notes; host.notes reads them within the budget", async 
   })
   const root = s.greet({ text: "Fog." }).node!.id
   s.setNote(root, { key: "人物/林晚", summary: "guarded", body: "She counts exits." })
+  // Before a swap or boundary, #0 is still in the active window so the note is not dormant.
   await Effect.runPromise(outcome(s.act(root, { text: "Wait." })))
+  assert.equal(asked.filter((c) => readStage(c).phase === "lookup").length, 1)
+  assert.doesNotMatch(
+    said(asked.filter((c) => readStage(c).phase === "lookup")[0])
+      .map((m) => m.text)
+      .join("\n"),
+    /<notes>\n/,
+  )
+  // After a chapter boundary, #0 is outside the active window so the note is dormant and shown in <notes>.
+  const ch2 = s.greet({ text: "Chapter two." }, root, { boundary: true }).node!.id
+  await Effect.runPromise(outcome(s.act(ch2, { text: "Ask about exits." })))
   const lookup = asked.filter((c) => readStage(c).phase === "lookup")
-  assert.equal(lookup.length, 1)
+  assert.equal(lookup.length, 2)
   assert.match(
-    said(lookup[0])
+    said(lookup[1])
       .map((m) => m.text)
       .join("\n"),
     /<notes>\n人物\/林晚 — guarded \[turns: #0\]\n<\/notes>/,
@@ -936,4 +947,185 @@ test("without tools, notes past the budget are picked first, and only a picked o
   assert.equal(t.s.note(next, "地点/雾港").body, "It floods twice a year.")
   assert.equal(t.s.note(next, "人物/林晚").body, "x".repeat(12_000), "an unpicked note is not rewritten")
   assert.equal(t.s.log.nodes.get(next)!.dreamt, true)
+})
+
+test("step 4 end-to-end: free-RP card dreams, slides out of window, recalls note body into Zone 4, narrator echoes it", async () => {
+  const freeCard = { ...chat, lore: [], state: undefined }
+  const seenNarrate: string[] = []
+  let lookupCalls = 0
+  const s = makeSession({
+    card: freeCard,
+    rows: () => ({}),
+    model: () =>
+      fake((call) => {
+        if (isDream(call)) {
+          return {
+            text: JSON.stringify({
+              notes: [
+                {
+                  key: "约定/青玉扣",
+                  summary: "林晚把青玉扣交给你作信物，约定中秋在城南茶楼相见",
+                  body: "林晚将一枚刻着竹叶的青玉扣交给你，说若中秋前平安脱身，便在城南老茶楼凭玉扣相认。",
+                  turnRefs: [1],
+                },
+              ],
+              forget: [],
+            }),
+          }
+        }
+        const doc = readStage(call)
+        if (doc.phase === "lookup") {
+          lookupCalls++
+          return { text: JSON.stringify({ deliver: [], recallNotes: ["约定/青玉扣"] }) }
+        }
+        if (doc.phase === "narrate") {
+          const allText = said(call)
+            .map((m) => m.text)
+            .join("\n")
+          seenNarrate.push(allText)
+          const echoed = allText.includes("刻着竹叶的青玉扣")
+            ? "你摸了摸怀里刻着竹叶的青玉扣，走向城南老茶楼。"
+            : "街上人来人往。"
+          return { text: echoed }
+        }
+        return defaultAnswer(doc, { options: [] })
+      }),
+  })
+  const root = s.greet({ text: "暮色四合。" }).node!.id
+  await Effect.runPromise(outcome(s.act(root, { text: "收下林晚的信物。" })))
+  const t1 = s.log.head!
+  // Dream writes the note on t1
+  await drain(s.prepareDream(t1, true))
+  assert.equal(
+    s.note(t1, "约定/青玉扣").body,
+    "林晚将一枚刻着竹叶的青玉扣交给你，说若中秋前平安脱身，便在城南老茶楼凭玉扣相认。",
+  )
+
+  // Before sliding out of window: note is not dormant, so lookup does NOT run (0 cost)
+  await Effect.runPromise(outcome(s.act(t1, { text: "继续赶路。" })))
+  const t2 = s.log.head!
+  assert.equal(lookupCalls, 0)
+  assert.equal(s.log.nodes.get(t2)!.recalledNotes, undefined)
+
+  // Cross a boundary so t1 slides out of the active narrate window
+  const ch2 = s.greet({ text: "数月后，中秋将至。" }, t2, { boundary: true }).node!.id
+  await Effect.runPromise(outcome(s.act(ch2, { text: "去赴林晚的约。" })))
+  const t3 = s.log.head!
+
+  assert.equal(lookupCalls, 1)
+  const node3 = s.log.nodes.get(t3)!
+  assert.equal(node3.deliveries.length, 0, "recalled note stays out of DeliverySnapshot / residency")
+  assert.deepEqual(node3.recalledNotes, [
+    {
+      key: "约定/青玉扣",
+      summary: "林晚把青玉扣交给你作信物，约定中秋在城南茶楼相见",
+      bodyHash: hashUtf8("林晚将一枚刻着竹叶的青玉扣交给你，说若中秋前平安脱身，便在城南老茶楼凭玉扣相认。"),
+      turnRefs: [t1],
+    },
+  ])
+  const lastNarrate = seenNarrate.at(-1)!
+  assert.match(lastNarrate, /<recalled_context>[\s\S]*刻着竹叶的青玉扣[\s\S]*<\/recalled_context>/)
+  assert.match(node3.reply.map((p) => p.text).join(""), /刻着竹叶的青玉扣/)
+})
+
+test("step 4 decision model: dormant note joins lookupQuestions and delivers body from CAS with zero LLM lookup calls", async () => {
+  const freeCard = { ...chat, lore: [], state: undefined }
+  let llmLookupCalls = 0
+  let decisionCalls = 0
+  const seenNarrate: string[] = []
+  const s = makeSession({
+    card: freeCard,
+    rows: () => ({}),
+    decision: () => ({
+      mode: "native",
+      modelId: "test-decision",
+      decide: (_state, questions) => {
+        decisionCalls++
+        const out: Record<string, { probability: number }> = {}
+        for (const [k, q] of Object.entries(questions)) {
+          out[k] = { probability: q.instructions.includes("青玉扣") ? 0.92 : 0.05 }
+        }
+        return Effect.succeed({
+          answers: out as never,
+          usage: { input: 10, output: 2, cacheRead: 0, cacheWrite: 0 },
+        })
+      },
+    }),
+    model: () =>
+      fake((call) => {
+        const doc = readStage(call)
+        if (doc.phase === "lookup") {
+          llmLookupCalls++
+          return { text: JSON.stringify({ deliver: [], recallNotes: [] }) }
+        }
+        if (doc.phase === "narrate") {
+          seenNarrate.push(
+            said(call)
+              .map((m) => m.text)
+              .join("\n"),
+          )
+          return { text: "ok" }
+        }
+        return defaultAnswer(doc, { options: [] })
+      }),
+  })
+  const root = s.greet({ text: "开局。" }).node!.id
+  s.setNote(root, { key: "约定/青玉扣", summary: "中秋茶楼信物", body: "青玉扣上刻着竹叶。" })
+  s.setNote(root, { key: "地点/北门", summary: "北门紧闭", body: "北门夜里落锁。" })
+  const ch2 = s.greet({ text: "第二章。" }, root, { boundary: true }).node!.id
+  await Effect.runPromise(outcome(s.act(ch2, { text: "摸出玉扣去茶楼。" })))
+  const t = s.log.head!
+
+  assert.equal(decisionCalls, 1)
+  assert.equal(llmLookupCalls, 0, "Decision hit settles without calling calls.obj")
+  assert.deepEqual(
+    s.log.nodes.get(t)!.recalledNotes?.map((n) => n.key),
+    ["约定/青玉扣"],
+  )
+  assert.match(seenNarrate.at(-1)!, /<recalled_context>[\s\S]*青玉扣上刻着竹叶。[\s\S]*<\/recalled_context>/)
+  assert.doesNotMatch(seenNarrate.at(-1)!, /北门夜里落锁/)
+})
+
+test("step 4 sandbox escalation: >16 dormant notes opens lookup Code Mode and commits recallNotes", async () => {
+  const freeCard = { ...chat, lore: [], state: undefined }
+  let sawRunCode = false
+  const seenNarrate: string[] = []
+  const s = makeSession({
+    card: freeCard,
+    rows: () => ({}),
+    runCodeModeEffect: bunRunCodeModeEffect,
+    model: () =>
+      fake((call) => {
+        const doc = readStage(call)
+        if (doc.phase === "lookup") {
+          if (call.tools?.some((t) => t.type === "function" && t.name === "run_code")) sawRunCode = true
+          return runCode(
+            'const res = await host.notes.read(["笔记/n17"]); return { kind: "commit", value: { deliver: [], recallNotes: res.map((x) => x.key) } }',
+          )
+        }
+        if (doc.phase === "narrate") {
+          seenNarrate.push(
+            said(call)
+              .map((m) => m.text)
+              .join("\n"),
+          )
+          return { text: "ok" }
+        }
+        return defaultAnswer(doc, { options: [] })
+      }),
+  })
+  const root = s.greet({ text: "开局。" }).node!.id
+  for (let i = 1; i <= 17; i++) {
+    s.setNote(root, { key: `笔记/n${i}`, summary: `摘要 ${i}`, body: `正文内容第 ${i} 条。` })
+  }
+  const ch2 = s.greet({ text: "第二章。" }, root, { boundary: true }).node!.id
+  await Effect.runPromise(outcome(s.act(ch2, { text: "查第17条。" })))
+  const t = s.log.head!
+
+  assert.equal(sawRunCode, true, "dormant notes > 16 escalates lookup into QuickJS sandbox")
+  assert.deepEqual(
+    s.log.nodes.get(t)!.recalledNotes?.map((n) => n.key),
+    ["笔记/n17"],
+  )
+  assert.match(seenNarrate.at(-1)!, /<recalled_context>[\s\S]*正文内容第 17 条。[\s\S]*<\/recalled_context>/)
 })

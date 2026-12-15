@@ -74,14 +74,14 @@ Write \`handoff\`: 2-4 short paragraphs of plain prose, in the story's own langu
 Answer with one JSON object and nothing else: {"handoff":string}.`
 
 const LOOKUP_CRITERIA =
-  "When a catalog line carries [judge: ...], select it if <recent_scenes> and <input> satisfy that criterion; otherwise select entries that <input> (and player note) names, asks about, or acts on, skipping incidental comparisons and explicitly declined entries."
+  "When a catalog line carries [judge: ...], select it if <recent_scenes> and <input> satisfy that criterion; otherwise select entries (and any dormant notes in <notes>) that <input> (and player note) names, asks about, or acts on, skipping incidental comparisons and explicitly declined entries."
 
 const LOOKUP_SANDBOX_PROTOCOL =
   'Use `run_code` to inspect lore (`host.lore.catalog/search/read`), branch history (`host.history.recent/search/window`), the kept notes listed in <notes> (`host.notes.list/search/read`), synchronous state (`host.state.*`), or decision probes (`host.decide`). `host.lore.read` is strictly read-only and delivers nothing by itself. Return `{ kind: "inspect", value }` if you need to read retrieved text before deciding, or return'
 
 export const CODE_MODE_PROMPTS = {
-  lookupObj: `Choose the context this turn needs. ${LOOKUP_CRITERIA} Return the resource IDs to deliver in \`deliver\` (empty array when nothing is needed). Never reply to <input>, write dialogue, or continue the story.`,
-  lookupCode: `Choose the context this turn needs. ${LOOKUP_CRITERIA} ${LOOKUP_SANDBOX_PROTOCOL} \`{ kind: "commit", value: { deliver?: string[] } }\` to finish. Only IDs in \`deliver\` are delivered to the narrator. Never write dialogue or continue the story.`,
+  lookupObj: `Choose the context this turn needs. ${LOOKUP_CRITERIA} Return the catalog resource IDs to deliver in \`deliver\` and any note keys from <notes> to recall in \`recallNotes\` (empty arrays when nothing is needed). Never reply to <input>, write dialogue, or continue the story.`,
+  lookupCode: `Choose the context this turn needs. ${LOOKUP_CRITERIA} ${LOOKUP_SANDBOX_PROTOCOL} \`{ kind: "commit", value: { deliver?: string[], recallNotes?: string[] } }\` to finish. Only IDs in \`deliver\` and note keys in \`recallNotes\` are delivered to the narrator. Never write dialogue or continue the story.`,
   recordCode:
     'Use `run_code` to update world state from <scene>. Clone `host.state.get()` synchronously (via `structuredClone(host.state.get())`) or read paths with `host.state.pointer(path)`, mutate only fields explicitly established in <scene>, and return `{ kind: "commit", value: { state: nextState, events?: string[] } }` with the full updated state object. Return `{ kind: "inspect", value }` only if you need to inspect large state slices first. Never invent events beyond <scene>.',
 } as const

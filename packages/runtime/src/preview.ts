@@ -261,6 +261,7 @@ export interface PrepareNarrateInput {
   history: readonly Msg[]
   summarized: boolean
   told: readonly DeliverySnapshot[]
+  recalledNotes?: readonly { readonly key: string; readonly text: string }[]
   stateText?: string
   direction?: string
   motifs?: readonly string[]
@@ -695,11 +696,18 @@ export const prepareNarrate = (o: PrepareNarrateInput): PrepareNarrateResult => 
     fiction: keptFiction,
     history: o.history,
     summarized: o.summarized,
-    told: o.told.map((d) => ({
-      title: d.title,
-      text: d.text,
-      sourceRef: sourceForDelivery(cardId, d, o.packNames, rawDelivery(d)),
-    })),
+    told: [
+      ...o.told.map((d) => ({
+        title: d.title,
+        text: d.text,
+        sourceRef: sourceForDelivery(cardId, d, o.packNames, rawDelivery(d)),
+      })),
+      ...(o.recalledNotes ?? []).map((n) => ({
+        title: n.key,
+        text: n.text,
+        sourceRef: { kind: "story" as const, label: n.key, path: `notes.${n.key}` },
+      })),
+    ],
     state: o.stateText,
     direction: o.direction,
     ...(o.motifs?.length && { motifs: o.motifs }),
