@@ -357,8 +357,6 @@ export const pickLocalPack = (card: CardId, pack?: PackId | null, reuseStory?: S
   writeLocal(card, "/pack", () => ({ pack, reuseStory })).then(() =>
     reuseStory === undefined ? undefined : fetchStories(),
   )
-export const putLocalNames = (card: CardId, edit: (row: Local) => Local) =>
-  writeLocal(card, "/names", (row) => ({ names: edit(row).names ?? {} }))
 /** At Begin a reused empty story takes the same current card preference as a newly created story. */
 export const useCardPack = async (id: StoryId) =>
   acceptListing(await got(call(`${base}/stories/${id}`, json("PUT", { useCardPack: true }))))

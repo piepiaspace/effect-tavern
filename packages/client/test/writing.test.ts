@@ -1,13 +1,12 @@
 import { test } from "vite-plus/test"
 import { PackId, ProductId } from "@effect-tavern/runtime/src/ids.ts"
 // The Writing page's and pack workbench's pure parts: the switch table against the sentences it compiles to, the
-// lexicon file format, prompt projection, and proper-noun holes over `Layer` and `Local`.
+// lexicon file format, prompt projection, and proper-noun holes over `Layer`.
 import { type Layer } from "@effect-tavern/runtime/src/layer.ts"
 import assert from "node:assert/strict"
 import { caretOf, draftOfFormat, draftOfSnippet, emptyDraft, formatOf, snippetOf } from "../src/inserts.ts"
 import { cleanJudge, cleanLex, cleanPolish, formatMax, parseMax } from "../src/lexicon.ts"
 import {
-  cardNameKeys,
   cleanEntrySlug,
   cleanReferenceEntry,
   entryModeOf,
@@ -53,21 +52,13 @@ test("Only the effective persona supplies `user`; other names remain editable", 
   const pNamed = withPackName(samplePack, "char_place", " 临安 ")
   assert.deepEqual(pNamed.names, { extra_key: "默认", char_place: "临安" })
   assert.deepEqual(withPackName(withPackName(pNamed, "char_place", ""), "extra_key", "").names, undefined)
-  assert.deepEqual(cardNameKeys(["char", "user", "char2"], { char: "伴星", char_place: "新艾利都" }), [
-    "char",
-    "char2",
-    "char_place",
-  ])
 })
 
 const fmt = { id: "f", label: "「」", text: "「", after: "」" }
 
 const snip = { id: "s", name: "继续", text: "继续", note: true }
 
-test("one order whether a key is filled or not: a field does not move when its name is typed", () => {
-  assert.deepEqual(cardNameKeys(["npc"], { place: "临安" }), cardNameKeys(["place", "npc"], {}))
-  assert.deepEqual(cardNameKeys([], { user: "林默", char: "伴星" }), ["char"])
-  assert.deepEqual(cardNameKeys(undefined, undefined), [])
+test("product editing, pack export, and reference entry modes preserve canonical shapes", () => {
   const declaredTheaters = [
     {
       id: ProductId.make("p-composer"),

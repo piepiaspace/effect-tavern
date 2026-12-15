@@ -142,14 +142,6 @@ export const withPackName = <R extends { names?: Layer["names"] }>(p: R, key: st
   return (Object.keys(next).length ? { ...base, names: next } : base) as R
 }
 
-/** The proper-noun keys shown on the Writing page: `holes ∪ Object.keys(names)`, strictly from `GET /card`, sorted: a
- *  key filled leaves `holes` for `names`, and its field stays where it was. */
-export const cardNameKeys = (
-  unfilledHoles: readonly string[] | undefined,
-  mergedNames: Readonly<Record<string, string>> | undefined,
-): string[] =>
-  [...new Set([...(unfilledHoles ?? []), ...Object.keys(mergedNames ?? {})])].filter((key) => key !== "user").sort()
-
 export const writingLine = (id: string | null | undefined, packs: readonly Layer[]) => {
   const pack = packs.find((p) => p.id === id)
   return pack ? pack.name || t("prompts.untitled") : t("writing.noPack")

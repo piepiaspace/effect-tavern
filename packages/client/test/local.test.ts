@@ -4,7 +4,7 @@ import { CardId, PackId, PersonaId } from "@effect-tavern/runtime/src/ids.ts"
 import assert from "node:assert/strict"
 import type { Layer, Local } from "@effect-tavern/runtime/src/layer.ts"
 import { locals, packs, registry } from "../src/store.ts"
-import { putLocalMetadata, pickLocalPack, putLocalNames, putPack, stage } from "../src/wire.ts"
+import { putLocalMetadata, pickLocalPack, putPack, stage } from "../src/wire.ts"
 
 const initial: Local = {
   id: "local",
@@ -34,18 +34,18 @@ test("A rejected write stays rejected, but does not block the next edit or enter
     return response
   }) as typeof fetch
   let sent = requested()
-  const names = putLocalNames(CardId.make("wuxia"), (l) => ({ ...l, names: { ally: "new" } }))
+  const tagged = putLocalMetadata(CardId.make("wuxia"), (l) => ({ ...l, tags: ["shelf", "pinned"] }))
   const mounted = pickLocalPack(CardId.make("wuxia"), PackId.make("starter"))
   await sent
   assert.equal(requests.length, 1)
   assert.equal(registry.get(locals).wuxia, initial)
   sent = requested()
   requests[0].reply(Response.json({ ...initial, ...requests[0].body }))
-  await names
+  await tagged
   await sent
-  assert.equal(requests[0].body.names?.ally, "new")
+  assert.deepEqual(requests[0].body, { persona: null, tags: ["shelf", "pinned"] })
   assert.deepEqual(requests[1].body, { pack: "starter" })
-  requests[1].reply(Response.json({ ...initial, ...requests[1].body }))
+  requests[1].reply(Response.json({ ...initial, ...requests[0].body, ...requests[1].body }))
   await mounted
   // A rejected write stays rejected, but does not block the next edit or enter its unacknowledged fields.
   const saved = registry.get(locals).wuxia
@@ -59,7 +59,7 @@ test("A rejected write stays rejected, but does not block the next edit or enter
   await sent
   assert.equal(registry.get(locals).wuxia, saved)
   assert.equal(requests[3].body.pack, undefined)
-  assert.deepEqual(requests[3].body, { persona: "me", tags: ["shelf"] })
+  assert.deepEqual(requests[3].body, { persona: "me", tags: ["shelf", "pinned"] })
   requests[3].reply(Response.json({ ...saved, ...requests[3].body }))
   await following
   assert.equal(registry.get(locals).wuxia?.persona, "me")
