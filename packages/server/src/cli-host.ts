@@ -74,7 +74,7 @@ export interface CliHost {
   submit(id: StoryId, action: Action, emit: Emit): Promise<void>
   attach(id: StoryId, emit: Emit): Promise<void>
   stop(id: StoryId): Promise<unknown>
-  /** Awaits in-process background notebook/dream tasks before exiting a single-shot CLI run. */
+  /** Awaits in-process background motifs/dream tasks before exiting a single-shot CLI run. */
   drain?(timeoutMs?: number): Promise<void>
   close(): void | Promise<void>
 }

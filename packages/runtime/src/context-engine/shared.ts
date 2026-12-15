@@ -18,8 +18,6 @@ export interface ContextEngineDeps {
   readonly card: Card
   readonly compiledState: CompiledState
   readonly compiledLogic?: CompiledLogic
-  readonly named: (text: string) => string
-  readonly rules: () => readonly string[]
   readonly calls: ReturnType<typeof callsFor>
   readonly evidence: StoryContextPort
   readonly runCodeModeEffect?: RunCodeModeEffect
@@ -60,45 +58,29 @@ export const recentScenes = (path: readonly Turn[]) => {
   return scenes.reverse()
 }
 
-const explicitCodeMode = (card: Card): boolean | undefined =>
-  typeof card.director === "object" ? card.director.codeMode : undefined
-
 /** Auto-enable predicate for post-turn `record` Code Mode. */
 export const shouldUseRecordCodeMode = ({
   compiledState,
   compiledLogic,
-  card,
   model,
   hasSandbox,
 }: {
   readonly compiledState: CompiledState
   readonly compiledLogic?: Pick<CompiledLogic, "hasNormalize">
-  readonly card: Card
   readonly model: Pick<Model, "tools">
   readonly hasSandbox: boolean
 }): boolean => {
   if (!hasSandbox || model.tools === false) return false
-  if (explicitCodeMode(card) === false) return false
   return compiledState.isComplex || Boolean(compiledLogic?.hasNormalize)
 }
 
-/** Auto-enable predicate for pre-turn `lookup + direct` and sleep `prepareNotebook` Code Mode. */
-export const shouldUseDirectCodeMode = ({
-  card,
-  needDirect = true,
+/** Auto-enable predicate for pre-turn `lookup` Code Mode: a catalog too large to list whole. */
+export const shouldUseLookupCodeMode = ({
   catalog,
   model,
   hasSandbox,
 }: {
-  readonly card: Card
-  readonly needDirect?: boolean
   readonly catalog?: Pick<Catalog, "complete">
   readonly model: Pick<Model, "tools">
   readonly hasSandbox: boolean
-}): boolean => {
-  if (!hasSandbox || model.tools === false) return false
-  const explicit = explicitCodeMode(card)
-  if (explicit === false) return false
-  if (!needDirect) return catalog?.complete === false
-  return explicit === true || catalog?.complete === false
-}
+}): boolean => hasSandbox && model.tools !== false && catalog?.complete === false

@@ -4,7 +4,6 @@ import type { TimelineNode as Node } from "@effect-tavern/runtime/src/projection
 import { createMemo, For, Show } from "solid-js"
 import { ask } from "./controls.tsx"
 import { Chat, Checkout, Probe, Stack, Trash } from "./icons.tsx"
-import { Notebook } from "./notebook.tsx"
 import { previewFromPlay } from "./prompt-tree-state.ts"
 import { plain, Prose } from "./prose.tsx"
 import { SiblingKind } from "./readings.tsx"
@@ -187,7 +186,6 @@ export const TimelineNodePane = (props: {
                 </Show>
               </div>
             </Show>
-            <Notebook id={n().id} />
             <div class="flex flex-col gap-[var(--gap-item)] font-prose text-prose leading-prose text-ink">
               <Prose text={prose(n())} />
             </div>

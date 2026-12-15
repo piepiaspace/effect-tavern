@@ -357,7 +357,7 @@ export const Composer = () => {
           </Show>
           <Show when={!busy() && preheating() !== undefined}>
             <Tip
-              label={t("notebook.stop")}
+              label={t("composer.stopPreparation")}
               class="icon"
               disabled={turn.stoppingPreparation() !== null}
               onPointerDown={keep}

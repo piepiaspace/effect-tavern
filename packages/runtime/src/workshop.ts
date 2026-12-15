@@ -14,7 +14,6 @@ export const mechanical = (card: Card) => {
     id: card.id,
     heading: card.heading,
     hasPlayerCharacter: card.hasPlayerCharacter,
-    director: typeof card.director === "object" ? { codeMode: card.director.codeMode } : card.director,
     fiction: card.fiction.map(fragment),
     greetings: card.greetings.map((g) => ({
       ...(g.patches && { patches: g.patches }),

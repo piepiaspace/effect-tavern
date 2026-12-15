@@ -1,6 +1,5 @@
 import { latest } from "solid-js"
 import type { NodeId, StoryId } from "@effect-tavern/runtime/src/ids.ts"
-import type { StageNotebook } from "@effect-tavern/runtime/src/journal.ts"
 import type { Listing } from "@effect-tavern/runtime/src/library.ts"
 import type { Action } from "@effect-tavern/runtime/src/session.ts"
 import { readTurnEvents, type TurnStreamEvent } from "@effect-tavern/runtime/src/sse-stream.ts"
@@ -58,10 +57,10 @@ export const readStoryEvents = async (
   return readTurnEvents(broke ? watched(response.body, broke) : response.body, emit, signal)
 }
 
-/** A write to what a node keeps beside its scene: its notebook, or its branch's notes. */
+/** A write to what a node keeps beside its scene: its branch's notes. */
 export const saveBeside = async (
   story: StoryId,
-  action: Extract<Action, { kind: "setNotebook" | "setNote" | "forgetNote" }>,
+  action: Extract<Action, { kind: "setNote" | "forgetNote" }>,
 ): Promise<void> => {
   const { node } = action
   const before = latest(log)
@@ -81,8 +80,6 @@ export const saveBeside = async (
   if (!ended || !committed) throw new Error(t("common.saveFailed"))
   void fetchStories().catch(() => {})
 }
-export const saveNotebook = (story: StoryId, node: NodeId, notebook: StageNotebook): Promise<void> =>
-  saveBeside(story, { kind: "setNotebook", node, notebook })
 
 /** Starts keeping the branch's notes up to `node`; the listing says while it goes on. */
 export const keepNotes = async (story: StoryId, node: NodeId): Promise<void> => {

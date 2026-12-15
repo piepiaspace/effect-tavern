@@ -21,7 +21,7 @@ const jsonOf = (raw: string): Schema.Json => {
 /** `path=value` as the patch op that sets it: `add` on an object member replaces it or creates it (RFC 6902). */
 const setOp = (path: string, raw: string) => ({ op: "add" as const, path: normalizePointer(path), value: jsonOf(raw) })
 const help =
-  "/greet [index], /act text, /note text, /pin resource-id text, /set /path=value, /notebook [json], /notes [key|json], /forget key, /dream [node], /swipe [node], /reword [note], /checkout node|root, /tree, /context, /detail [node], /inspect [node], /attach, /stop, /quit"
+  "/greet [index], /act text, /note text, /pin resource-id text, /set /path=value, /notes [key|json], /forget key, /dream [node], /swipe [node], /reword [note], /checkout node|root, /tree, /context, /detail [node], /inspect [node], /attach, /stop, /quit"
 
 export const play = async (
   host: CliHost,
@@ -124,9 +124,6 @@ export const play = async (
         if (split < 1) throw new Error("use /set /path=value (values may be JSON)")
         return send({ kind: "setField", node: node(), patches: [setOp(rest.slice(0, split), rest.slice(split + 1))] })
       }
-      case "/notebook":
-        if (!rest) return show("notebook", (await host.detail(story, node())).notebook ?? {})
-        return send({ kind: "setNotebook", node: node(), notebook: JSON.parse(rest) })
       case "/notes": {
         if (!rest) return show("notes", (await host.detail(story, node())).notes)
         if (!rest.startsWith("{")) return show("note", await host.note(story, node(), rest))

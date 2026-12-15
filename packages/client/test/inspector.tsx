@@ -191,10 +191,6 @@ registry.set(card, {
   fiction: [],
   layer: { theaters: [] },
 } as unknown as CardView)
-const books = new Map([
-  [1, { nextDirection: "追问为什么钟楼锁着。" }],
-  [2, { nextDirection: "等待渡船。" }],
-])
 const kept = new Map([
   ["阿列/钥匙", { summary: "铜钥匙已归还", body: "他还的是铜的那把，铁的不见了。", before: "他手里有两把钥匙。" }],
   ["阿列/灯", { summary: "灯油将尽", body: "灯只够再烧一夜。" }],
@@ -214,8 +210,7 @@ globalThis.fetch = tracked(async (input: RequestInfo | URL, init?: RequestInit) 
     if (typeof init.body !== "string") throw Error("expected a JSON body")
     const write = JSON.parse(init.body)
     if (write.node !== 1) throw Error("unexpected node")
-    if (write.kind === "setNotebook") books.set(story, write.notebook)
-    else if (write.kind === "setNote") {
+    if (write.kind === "setNote") {
       noteWriteStories.push(story)
       kept.set(write.key, { summary: write.summary, body: write.body })
     } else if (write.kind === "forgetNote") kept.delete(write.key)
@@ -247,7 +242,6 @@ globalThis.fetch = tracked(async (input: RequestInfo | URL, init?: RequestInit) 
     detailReads++
     return Response.json({
       id: 1,
-      notebook: books.get(story),
       notes: [...kept].map(([key, { summary }]) => ({ key, summary, turnRefs: [1] })),
       freshTurns,
       direction: "看守人不肯走开。",
@@ -310,7 +304,6 @@ const run = async () => {
         "接下来的行动",
         `direct${t("inspector.dream")}`,
         t("inspector.untold"),
-        t("notebook.title"),
         t("notes.title"),
       ]),
     `the chain: ${JSON.stringify(names())}`,
@@ -321,14 +314,10 @@ const run = async () => {
   check(document.documentElement.scrollWidth <= innerWidth, "the page does not scroll sideways")
   if (phone) check(shows(".pane.pipeline") && !shows(".pane.node"), "the phone opens on the chain")
   const detailPane = () => $(".pane.node")
-  const notebookDialog = () => document.querySelector<HTMLElement>('[role="dialog"]')
-  const notebookSaveBtn = () =>
-    [...(notebookDialog()?.querySelectorAll<HTMLButtonElement>("button") ?? [])].find(
+  const dialog = () => document.querySelector<HTMLElement>('[role="dialog"]')
+  const saveBtn = () =>
+    [...(dialog()?.querySelectorAll<HTMLButtonElement>("button") ?? [])].find(
       (b) => b.textContent?.trim() === t("common.save"),
-    )
-  const notebookEditBtn = () =>
-    [...(detailPane()?.querySelectorAll<HTMLButtonElement>("button") ?? [])].find((b) =>
-      b.textContent?.includes(t("notebook.edit")),
     )
   const named = (label: string) => document.querySelector<HTMLButtonElement>(`button[aria-label="${label}"]`)
   const key = "阿列/钥匙"
@@ -345,22 +334,22 @@ const run = async () => {
   check(await until(() => body().includes("他手里有两把钥匙。")), "a note shows what it replaced")
   await until(() => named(t("notes.editNamed", { key }))?.disabled === false)
   named(t("notes.editNamed", { key }))?.click()
-  await until(() => notebookDialog()?.querySelector("textarea"))
-  check(notebookDialog()?.classList.contains("full"), "editing a note opens a full modal")
-  const noteBox = notebookDialog()?.querySelector<HTMLTextAreaElement>("textarea")
+  await until(() => dialog()?.querySelector("textarea"))
+  check(dialog()?.classList.contains("full"), "editing a note opens a full modal")
+  const noteBox = dialog()?.querySelector<HTMLTextAreaElement>("textarea")
   check(noteBox?.value === kept.get(key)!.body, "rewriting starts with the stored note")
   if (noteBox) {
     noteBox.value = "铁的那把在他靴子里。"
     noteBox.dispatchEvent(new InputEvent("input", { bubbles: true }))
   }
   await quiet()
-  notebookSaveBtn()?.click()
+  saveBtn()?.click()
   check(
-    await until(() => body().includes("铁的那把在他靴子里。") && !notebookDialog()?.querySelector("textarea")),
+    await until(() => body().includes("铁的那把在他靴子里。") && !dialog()?.querySelector("textarea")),
     "a rewritten note lands and the open row shows it",
   )
   named(t("notes.archiveNamed", { key: "渡口" }))?.click()
-  check(!notebookDialog(), "a closed row offers no actions")
+  check(!dialog(), "a closed row offers no actions")
   named("渡口")?.click()
   await until(() => named(t("notes.archiveNamed", { key: "渡口" }))?.disabled === false)
   named(t("notes.archiveNamed", { key: "渡口" }))?.click()
@@ -380,10 +369,10 @@ const run = async () => {
   check(await until(() => keepBtn(t("notes.keep"))?.disabled), "with no turn since, there is nothing to organize")
   await quiet()
   named(t("notes.add"))?.click()
-  await until(() => notebookDialog()?.querySelector("textarea"))
-  const addKey = notebookDialog()?.querySelector<HTMLInputElement>(`input[aria-label="${t("notes.key")}"]`)
-  const addSummary = notebookDialog()?.querySelector<HTMLInputElement>(`input[aria-label="${t("notes.summary")}"]`)
-  const addBody = notebookDialog()?.querySelector<HTMLTextAreaElement>(`textarea[aria-label="${t("notes.body")}"]`)
+  await until(() => dialog()?.querySelector("textarea"))
+  const addKey = dialog()?.querySelector<HTMLInputElement>(`input[aria-label="${t("notes.key")}"]`)
+  const addSummary = dialog()?.querySelector<HTMLInputElement>(`input[aria-label="${t("notes.summary")}"]`)
+  const addBody = dialog()?.querySelector<HTMLTextAreaElement>(`textarea[aria-label="${t("notes.body")}"]`)
   if (addKey && addSummary && addBody) {
     addKey.value = "钟楼/石阶"
     addKey.dispatchEvent(new InputEvent("input", { bubbles: true }))
@@ -394,14 +383,14 @@ const run = async () => {
   }
   await quiet()
   const writesBefore = noteWriteStories.length
-  notebookSaveBtn()?.click()
+  saveBtn()?.click()
   registry.set(stories, listing(2))
   await quiet()
   check(
     noteWriteStories.length === writesBefore + 1 && noteWriteStories.at(-1) === 1,
     "a delayed note save targets the story it began on",
   )
-  check(!notebookDialog()?.querySelector("textarea"), "switching stories closes an open note editor")
+  check(!dialog()?.querySelector("textarea"), "switching stories closes an open note editor")
   registry.set(stories, listing(1))
   await quiet()
   if (phone) {
@@ -418,69 +407,23 @@ const run = async () => {
     await until(() => shows(".pane.pipeline"))
   }
   const loadedReads = detailReads
-  line(t("notebook.title"))!.click()
-  check(
-    await until(() => detailPane()?.textContent?.includes(books.get(1)!.nextDirection)),
-    "the completed director note is readable",
-  )
-  check(await until(() => notebookEditBtn()?.disabled === false), "the note is loaded before editing")
-  check(detailReads === loadedReads, "opening the Inspector notebook reuses its loaded detail")
+  line(t("notes.title"))!.click()
+  check(await until(() => detailPane()?.textContent?.includes("门锁着")), "the notes in force are readable again")
+  check(detailReads === loadedReads, "opening the Inspector notes reuses its loaded detail")
   const priorTraceReads = traceReads
-  books.set(1, { nextDirection: "抬眼看钟。" })
+  kept.set("钟楼", { summary: "钟声将起", body: "守钟人已经上楼。" })
   registry.set(stories, listing(1, 2))
   check(
-    await until(() => detailPane()?.textContent?.includes("抬眼看钟。") && traceReads > priorTraceReads),
+    await until(() => detailPane()?.textContent?.includes("钟声将起") && traceReads > priorTraceReads),
     "a completed background write refreshes detail and trace even if preparing was never observed",
   )
   registry.set(stories, listing(1, 2, NodeId.make(1)))
   await quiet()
-  books.set(1, { nextDirection: "等待钟楼落锁。" })
+  kept.set("钟楼", { summary: "钟楼落锁", body: "守钟人锁上了门。" })
   registry.set(stories, listing(1, 2))
   check(
-    await until(() => detailPane()?.textContent?.includes("等待钟楼落锁。")),
-    "observed background completion refreshes the open notebook",
-  )
-  notebookEditBtn()?.click()
-  await until(() => notebookDialog()?.querySelector("textarea"))
-  check(notebookDialog()?.classList.contains("full"), "editing a notebook opens a full modal")
-  const box = notebookDialog()?.querySelector<HTMLTextAreaElement>("textarea")
-  check(box?.value === books.get(1)!.nextDirection, "editing starts with the stored note")
-  if (box) {
-    box.value = "让钟声打断问话。"
-    box.dispatchEvent(new InputEvent("input", { bubbles: true }))
-  }
-  await quiet()
-  const priorLog = registry.get(log)
-  notebookSaveBtn()?.click()
-  check(
-    await until(
-      () =>
-        registry.get(log) !== priorLog &&
-        books.get(1)!.nextDirection === "让钟声打断问话。" &&
-        !notebookDialog()?.querySelector("textarea"),
-    ),
-    `an explicit node notebook replacement lands (stored: ${books.get(1)!.nextDirection}, editor: ${!!notebookDialog()?.querySelector("textarea")})`,
-  )
-  notebookEditBtn()?.click()
-  await until(() => notebookDialog()?.querySelector("textarea"))
-  const beforeCheckout = registry.get(log)
-  notebookSaveBtn()?.click()
-  registry.set(log, L.apply(beforeCheckout, { head: null }))
-  await quiet()
-  check(registry.get(log).head === null, "a notebook save cannot undo a later checkout in the same story")
-  registry.set(log, beforeCheckout)
-  await quiet()
-  notebookEditBtn()?.click()
-  await until(() => notebookDialog()?.querySelector("textarea"))
-  const oldStoryLog = registry.get(log)
-  notebookSaveBtn()?.click()
-  registry.set(stories, listing(2))
-  await quiet()
-  check(registry.get(log) === oldStoryLog, "a delayed save on the previous story cannot amend the current story")
-  check(!notebookDialog()?.querySelector("textarea"), "a same-numbered node in another story drops the previous editor")
-  check(
-    await until(() => detailPane()?.textContent?.includes(books.get(2)!.nextDirection)),
-    "the notebook reads the selected story",
+    await until(() => detailPane()?.textContent?.includes("钟楼落锁")),
+    "observed background completion refreshes the open notes",
   )
   registry.set(stories, { current: StoryId.make(1), stories: [] })
   await quiet()

@@ -39,8 +39,6 @@ export interface Manuscript {
   title: string
   summary: string
   hasPlayerCharacter: boolean
-  director: boolean
-  playbook: string
   personaName: string
   personaText: string
   names: Readonly<Record<string, string>>
@@ -137,8 +135,6 @@ export const manuscriptOf = (card: Card): Manuscript => ({
   title: card.title ?? "",
   summary: card.summary ?? "",
   hasPlayerCharacter: card.hasPlayerCharacter !== false,
-  director: !!card.director,
-  playbook: typeof card.director === "object" ? (card.director.playbook ?? "") : "",
   personaName: card.persona?.name ?? "",
   personaText: card.persona?.text ?? "",
   names: card.names ? { ...card.names } : {},
@@ -163,7 +159,6 @@ export const cardHoles = (m: Manuscript, card?: Card): string[] => {
         : []
   const text = [
     m.personaText,
-    m.playbook,
     ...m.openings.flatMap((o) => [o.text, o.note ?? ""]),
     ...m.prompts.flatMap((p) => [
       p.title,
@@ -334,16 +329,6 @@ export const cardOf = (card: Card, m: Manuscript): Card => {
   next = put(next, "summary", word(m.summary, card.summary))
   if (m.hasPlayerCharacter !== (card.hasPlayerCharacter !== false))
     next = put(next, "hasPlayerCharacter", m.hasPlayerCharacter ? undefined : false)
-  const director = card.director
-  const priorBook = typeof director === "object" ? (director.playbook ?? "") : ""
-  if (m.director !== !!director || m.playbook !== priorBook) {
-    const codeMode = typeof director === "object" ? director.codeMode : undefined
-    const spec =
-      m.playbook.trim() || codeMode !== undefined
-        ? { ...(m.playbook.trim() && { playbook: m.playbook }), ...(codeMode !== undefined && { codeMode }) }
-        : true
-    next = put(next, "director", m.director ? spec : undefined)
-  }
   const name = word(m.personaName, card.persona?.name)
   const text = word(m.personaText, card.persona?.text)
   if (name !== card.persona?.name || text !== card.persona?.text)

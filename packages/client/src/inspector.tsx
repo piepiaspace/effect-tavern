@@ -1,8 +1,6 @@
-import { createNotebookEditor, hasNotebook, NotebookCards, NotebookEditorModal, notebookSummary } from "./notebook.tsx"
 import { DirectResult, From, FROM, Icon, Part, PTEXT, type Glyph } from "./inspect-part.tsx"
 import { NoteActions, NoteList } from "./notes.tsx"
 import { polishTagDisplay } from "./polish-tag.ts"
-import { Button } from "@ui-sdk/solid/button"
 import { Tabs, TabsList, TabsPanel, TabsTab } from "@ui-sdk/solid/tabs"
 import { Tree, TreeGroup, TreeItem, TreeItemIndicator, TreeItemLabel } from "@ui-sdk/solid/tree"
 import type { TimelineNode as Node } from "@effect-tavern/runtime/src/projection.ts"
@@ -96,20 +94,7 @@ import { Marked, RequestView } from "./request-view.tsx"
 import { previewFromPlay, sourceDestination } from "./prompt-tree-state.ts"
 import { channelOf, fields, lineOf, versions, whens, type Element } from "./record.ts"
 import { openSettings } from "./settings-navigation.ts"
-import {
-  packs,
-  activeOf,
-  card,
-  cards,
-  isFreeChat,
-  log,
-  path,
-  registry,
-  stories,
-  tabs,
-  working,
-  type Id,
-} from "./store.ts"
+import { packs, activeOf, card, cards, isFreeChat, log, path, registry, stories, tabs, type Id } from "./store.ts"
 import { close, editCard, open } from "./pages.ts"
 import { t, type Key } from "./i18n.ts"
 import { Tip } from "./tooltip.tsx"
@@ -211,8 +196,6 @@ const glyphOf = (line: Line, facts: Facts): Glyph => {
       return Chat
     case "untold":
       return EyeOff
-    case "notebook":
-      return List
     case "notes":
       return Read
     case "record":
@@ -291,7 +274,6 @@ const Name = (props: { line: Line; facts: Facts }) => (
   <Switch>
     <Match when={props.line.of.kind === "input"}>{t("inspector.input")}</Match>
     <Match when={props.line.of.kind === "untold"}>{t("inspector.untold")}</Match>
-    <Match when={props.line.of.kind === "notebook"}>{t("notebook.title")}</Match>
     <Match when={props.line.of.kind === "notes"}>{t("notes.title")}</Match>
     <Match when={props.line.of.kind === "record"}>{props.line.of.kind}</Match>
     <Match when={is(props.line.of, "call")}>
@@ -305,15 +287,7 @@ const Name = (props: { line: Line; facts: Facts }) => (
           </Show>
           <Show when={of().role}>
             {(role) => (
-              <span class="tag font-normal">
-                {t(
-                  role() === "pre-turn"
-                    ? "inspector.directPre"
-                    : role() === "dream"
-                      ? "inspector.dream"
-                      : "inspector.directPost",
-                )}
-              </span>
+              <span class="tag font-normal">{t(role() === "dream" ? "inspector.dream" : "inspector.motifs")}</span>
             )}
           </Show>
           <Show when={of().ord}>{(n) => <span class="text-ink-3 font-normal">{n()}</span>}</Show>
@@ -341,7 +315,6 @@ interface Shown {
   q: string
   input: string
   untold: number
-  notebook: string
   notes: number
 }
 /** The rest of a line: what its stage decided, in what room is left. */
@@ -366,9 +339,6 @@ const Summary = (props: { line: Line; facts: Facts; shown: Shown }) => {
         </Match>
         <Match when={props.line.of.kind === "untold"}>{props.shown.untold}</Match>
         <Match when={props.line.of.kind === "notes"}>{props.shown.notes || ""}</Match>
-        <Match when={props.line.of.kind === "notebook"}>
-          <span class="min-w-0 truncate">{props.shown.notebook}</span>
-        </Match>
         <Match when={head()}>
           {(h) => (
             <>
@@ -384,7 +354,7 @@ const Summary = (props: { line: Line; facts: Facts; shown: Shown }) => {
 }
 
 const Lines = (props: { lines: readonly Line[]; shown: Shown }) => {
-  const firstMeta = createMemo(() => props.lines.find((l) => l.of.kind === "untold" || l.of.kind === "notebook")?.id)
+  const firstMeta = createMemo(() => props.lines.find((l) => l.of.kind === "untold" || l.of.kind === "notes")?.id)
   return (
     <For each={props.lines} keyed={(l) => l.id}>
       {(line) => {
@@ -812,19 +782,6 @@ const Detail = (props: {
       setTimeout(() => setCopied(false), 1500)
     })
   }
-  const busyTurn = read(working)
-  const currentStory = read(stories)
-  const nb = createNotebookEditor({
-    story: () => currentStory()?.current ?? undefined,
-    id: () => props.node.id,
-    notebook: () => props.node.notebook,
-  })
-  createEffect(
-    () => is(of(), "notebook"),
-    (on) => {
-      if (!on) nb.drop()
-    },
-  )
   const bare = () => !props.changes.length && !props.node.events.length && !Object.keys(props.node.theaters).length
   return (
     <Tabs class={COL} value={view()} onValueChange={(v) => v && setPick({ q: props.q, view: v })}>
@@ -838,13 +795,6 @@ const Detail = (props: {
           <button type="button" class="btn sm" onClick={() => previewFromPlay({ nodeId: props.node.id })}>
             {t("promptTree.afterNode")}
           </button>
-        </Show>
-        <Show when={is(of(), "notebook") && currentStory()?.current !== undefined}>
-          <Button class="btn sm ms-auto" disabled={busyTurn()} onClick={() => nb.open()}>
-            <Edit aria-hidden="true" />
-            {t("notebook.edit")}
-          </Button>
-          <NotebookEditorModal editor={nb} />
         </Show>
         <Show when={is(of(), "notes") && read(stories)()?.current}>
           {(story) => <NoteActions story={story()} id={props.node.id} fresh={props.node.freshTurns > 0} />}
@@ -892,7 +842,7 @@ const Detail = (props: {
               </Show>
               <Show when={props.node.direction}>
                 {(direction) => (
-                  <Part icon={List} title={t("notebook.direction")}>
+                  <Part icon={List} title={t("inspector.direction")}>
                     <p class={PTEXT}>{direction()}</p>
                   </Part>
                 )}
@@ -906,14 +856,6 @@ const Detail = (props: {
                   </Part>
                 )}
               </For>
-            </Match>
-            <Match when={is(of(), "notebook")}>
-              <NotebookCards
-                notebook={props.node.notebook}
-                q={props.q}
-                disabled={busyTurn() || currentStory()?.current === undefined}
-                onEdit={(field) => nb.open(field)}
-              />
             </Match>
             <Match when={is(of(), "notes") && read(stories)()?.current}>
               {(story) => <NoteList story={story()} id={props.node.id} notes={props.node.notes} q={props.q} />}
@@ -1022,7 +964,6 @@ const InspectBody = (props: { id: Id; q: string; onOpen: () => void }) => {
       ? chain(rows(trace(), n), {
           landed: !!(changes().length || n.events.length || Object.keys(n.theaters).length),
           untold: context().playerCatalog.length > 0,
-          notebook: hasNotebook(n.notebook) || !!view()?.director,
           notes: true,
         })
       : []
@@ -1063,18 +1004,12 @@ const InspectBody = (props: { id: Id; q: string; onOpen: () => void }) => {
         {(n) => (
           <>
             <section class="pane pipeline" aria-label={t("inspector.pipeline")}>
-              <For each={["lookup", "direct"] as const}>
-                {(stage) => (
-                  <Show when={n().stages?.[stage]?.status === "failed"}>
-                    <p class="dim m-0 px-2">
-                      {t("readings.degraded", {
-                        stage: t(stage === "lookup" ? "settings.stageLookup" : "settings.stageDirect"),
-                      })}{" "}
-                      · <StageFailure code={n().stages?.[stage]?.code} />
-                    </p>
-                  </Show>
-                )}
-              </For>
+              <Show when={n().stages?.lookup?.status === "failed"}>
+                <p class="dim m-0 px-2">
+                  {t("readings.degraded", { stage: t("settings.stageLookup") })} ·{" "}
+                  <StageFailure code={n().stages?.lookup?.code} />
+                </p>
+              </Show>
               {/* arrow keys read along the chain; a press or Enter is what opens the detail's tab on a phone */}
               <Tree
                 class="chain"
@@ -1095,7 +1030,6 @@ const InspectBody = (props: { id: Id; q: string; onOpen: () => void }) => {
                     q: props.q,
                     input: lineOf(n()),
                     untold: context().playerCatalog.length,
-                    notebook: notebookSummary(n().notebook),
                     notes: n().notes.length,
                   }}
                 />

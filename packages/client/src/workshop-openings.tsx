@@ -9,7 +9,7 @@ import {
   CarouselPrevious,
   CarouselViewport,
 } from "@ui-sdk/solid/carousel"
-import { WorkshopRow } from "./director-fields.tsx"
+import { WorkshopRow } from "./workshop-fields.tsx"
 import { t } from "./i18n.ts"
 import { Clue, Next, Plus, Prev } from "./icons.tsx"
 import type { Opening } from "./manuscript.ts"

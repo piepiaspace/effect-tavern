@@ -145,4 +145,3 @@ guard:
 lexicon:
   - { id: fingers, pattern: "手指.{0,12}?松开", tag: cliche }
   - { id: collar, pattern: "摩挲.{0,12}?衣领", tag: cliche }
-director: true

@@ -1,4 +1,4 @@
-import { Schema, type JsonPatch } from "effect"
+import type { JsonPatch } from "effect"
 import type { NoteDeltaOp } from "./context-engine/notes.ts"
 import type { DeliverySnapshot } from "./context.ts"
 import type { Part } from "./fragment.ts"
@@ -23,13 +23,6 @@ export const isTurnInput = (input: unknown): boolean => {
   )
 }
 
-export const StageNotebook = Schema.Struct({
-  nextDirection: Schema.optionalKey(Schema.String),
-  beats: Schema.optionalKey(Schema.Array(Schema.String)),
-  offscreen: Schema.optionalKey(Schema.Array(Schema.String)),
-})
-export type StageNotebook = typeof StageNotebook.Type
-
 /** A greeting's or passage's own effects, folded before anything else on the node: the state its record, gate and
  *  narrator read. Never written by a stage, so a rerun record replaces `patches` and leaves the opening standing. */
 export interface Opening {
@@ -50,9 +43,7 @@ export interface Turn {
   end: TurnEnd
   beforeOver?: Exclude<TurnEnd, "over"> // how this leaf ended before record made card.over hold
   direction?: string // complete direction supplied to the narrator for this turn
-  notebook?: StageNotebook // branch-local notes for the next turn
-  notebookEdited?: true // a player's complete replacement, including an explicit clear
-  motifs?: readonly string[] // offstage editorial material, separate from the player's notebook (#327)
+  motifs?: readonly string[] // offstage editorial material: recent overused imagery for the next turn to avoid (#327)
   noteOps?: readonly NoteDeltaOp[] // what this node changed in the branch's notes, one op a key (context-engine/notes.ts)
   dreamt?: true // a dream has read the branch up to here, whether or not it wrote a note (#332)
   handoff?: string // prose Epoch Handoff covering the branch up to this node, prewarmed by dreaming (#332)

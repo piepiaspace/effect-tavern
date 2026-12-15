@@ -273,14 +273,9 @@ test("In process: run(argv, world) with the world's stdout and stderr as strings
       return result.value
     }
     const playArgs = ["play", String(remote), "--server", url, "--jsonl", "--input"]
-    await ok(...playArgs, '/notebook {"nextDirection":"Follow the river."}')
-    const typo = await spawned(...playArgs, '/notebook {"nextDirections":"misspelled"}')
+    const typo = await spawned(...playArgs, '/notes {"key":"地点/河","summaries":"misspelled"}')
     assert.equal(typo.code, 1)
     assert.match(typo.err, /Invalid turn action/)
-    assert.deepEqual(await readCommand("/notebook", "notebook"), { nextDirection: "Follow the river." })
-    assert.deepEqual((await readCommand("/detail 0", "detail")).notebook, { nextDirection: "Follow the river." })
-    await ok(...playArgs, "/notebook {}")
-    assert.deepEqual(await readCommand("/notebook", "notebook"), {})
     await ok(...playArgs, '/notes {"key":"地点/河","summary":"a river","body":"It runs north."}')
     assert.equal((await readCommand("/notes", "notes"))[0].key, "地点/河")
     assert.deepEqual(await readCommand("/notes 地点/河", "note"), { key: "地点/河", body: "It runs north." })

@@ -8,7 +8,7 @@ import { read } from "./bridge.ts"
 import { askRemoveCard, openImportCard } from "./cards.tsx"
 import { CheckpointControl, type CheckpointSession } from "./checkpoint-control.tsx"
 import { ask, blurField, dialogHandle, Modal } from "./controls.tsx"
-import { DirectorFields, PersonaFields, WorkshopRow } from "./director-fields.tsx"
+import { PersonaFields, WorkshopRow } from "./workshop-fields.tsx"
 import { host } from "./host.ts"
 import { Back, Export, Import, Stack, Trash } from "./icons.tsx"
 import { t } from "./i18n.ts"
@@ -220,8 +220,6 @@ const EMPTY: Manuscript = {
   title: "",
   summary: "",
   hasPlayerCharacter: true,
-  director: false,
-  playbook: "",
   personaName: "",
   personaText: "",
   names: {},
@@ -527,7 +525,6 @@ export const ManuscriptPage = () => {
                 </ul>
               </div>
               <PersonaFields manuscript={manuscript()} write={write} />
-              <DirectorFields manuscript={manuscript()} write={write} />
               <WorkshopAliases
                 keys={otherNames()}
                 names={manuscript().names}

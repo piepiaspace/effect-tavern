@@ -18,7 +18,7 @@ import { type DetailedRequest } from "../../request.ts"
 import type { MessageTrace, WireErrorInfo } from "../../trace.ts"
 import type { Emit } from "../events.ts"
 import type { StoryLog } from "../story.ts"
-import { echoEnabled } from "../notebook.ts"
+import { echoEnabled } from "../motifs.ts"
 import { failed, type Scene, type Reading, type Transition } from "../scene.ts"
 import { nameOf, failedCall, NO_USAGE, type ModelServices, type DeliveryMeta, type callsFor } from "../calls.ts"
 import type { Turn, Event, TurnError, DraftTarget } from "../../session.ts"
@@ -207,7 +207,6 @@ export const narrationFor = (
         notes: here.notes(),
         deliveries,
         looked,
-        selectedCount: selected.length,
         baseDirection: base?.direction,
         runGate: (before) => here.gate({ state: openState, events: openEvents, before }),
         applyOffers: (cur, offered) => withLoreOffers(cur, resident, L().entries, offered),

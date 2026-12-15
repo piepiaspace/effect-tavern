@@ -77,4 +77,3 @@ lore:
     unlock: { all: [] }
     offer: { event: 冲突:升级 }
 guard: []
-director: true

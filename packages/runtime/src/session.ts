@@ -20,7 +20,7 @@ import type { Card } from "./card.ts"
 import { derivedFor, makeTurnMemoCore, type Node } from "./derived.ts"
 import type { Hat } from "./fragment.ts"
 import { policyFor, type Policy } from "./history.ts"
-import type { StageNotebook, Input, Turn as TurnOf } from "./journal.ts"
+import type { Input, Turn as TurnOf } from "./journal.ts"
 import type { PostStageId } from "./stage-state.ts"
 import type { Action, StageAction } from "./session-action.ts"
 export { Action, StageAction, decodeAction } from "./session-action.ts"
@@ -46,7 +46,6 @@ import type { PureInvoker } from "./state-check.ts"
 import { pipelineFor } from "./pipeline/run.ts"
 import { storyLog } from "./pipeline/story.ts"
 import { emitting } from "./pipeline/events.ts"
-import { resolveNotebook } from "./pipeline/notebook.ts"
 
 export type Turn = TurnOf
 export const phases = ["lookup", "direct", "narrate", "polish", "record"] as const
@@ -419,12 +418,10 @@ export const makeSession = ({
     detail: (id: NodeId) => {
       const S = now()
       const path = chain(id)
-      const t = path.at(-1)!
       return turnDetail(
         S.derived.at(path).node(false),
         S.derived.at(path.slice(0, -1)).state,
         S.compiledState,
-        resolveNotebook(path, t.notebook?.nextDirection),
         S.derived.at(path).notes(),
         freshTurns(path).length,
       )
@@ -505,8 +502,6 @@ export const makeSession = ({
         stages: __,
         rawProse: ___,
         stageRevision: _rev,
-        notebook: _notebook,
-        notebookEdited: _edited,
         motifs: _motifs,
         noteOps: _noteOps,
         dreamt: _dreamt,
@@ -544,14 +539,13 @@ export const makeSession = ({
         ...(patch.input && { input: expandInput(patch.input, S.layer().names) }),
       })
     },
-    prepareNotebook: (id: NodeId, active: () => boolean): Events | undefined => {
+    /** The imagery recent scenes keep reaching for, kept on `id` for the next turn to avoid (pipeline/stages/motifs.ts). */
+    prepareMotifs: (id: NodeId, active: () => boolean): Events | undefined => {
       const A = assembly()
-      return scope(A).prepareNotebook(id, () => active() && assembly() === A)
+      return scope(A).prepareMotifs(id, () => active() && assembly() === A)
     },
     /** Keeps the branch's notes up to `id` (pipeline/stages/dreamer.ts); none when there is nothing to do there. */
     prepareDream: (id: NodeId, asked?: boolean): Events | undefined => now().prepareDream(id, asked),
-    setNotebook: (id: NodeId, notebook: StageNotebook): Change =>
-      now().amend(id, (cur) => ({ node: { ...cur, notebook, notebookEdited: true }, fold: true }))!,
     /** Player sovereignty: validates each patch op against its target sub-schema on the current node and appends to
      *  `adjustPatch` (applied last in the fold). Never refuses a player edit because of old descendant branches. */
     setField: (nodeId: NodeId, patches: readonly JsonPatch.JsonPatchOperation[]): Change => {
@@ -600,8 +594,6 @@ export const perform = (s: Session, a: Action, signal: TurnSignal = unsignalled(
           return s.reword(a.node, a.note, signal)
         case "edit":
           return s.edit(a.node, a, signal)
-        case "setNotebook":
-          return Stream.succeed<Event>({ kind: "change", ...s.setNotebook(a.node, a.notebook) })
         case "setNote":
           return Stream.succeed<Event>({ kind: "change", ...s.setNote(a.node, a) })
         case "forgetNote":

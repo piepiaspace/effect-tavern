@@ -298,24 +298,6 @@ const run = async () => {
     `Tab 1 fields saved: ${JSON.stringify(last())}`,
   )
 
-  await press(t("workshop.director"))
-  await press(t("workshop.playbook"))
-  await type(t("workshop.playbook"), "第二幕从沈青离城写起。")
-  await settled()
-  const director = last().director
-  check(
-    typeof director === "object" && director.playbook === "第二幕从沈青离城写起。",
-    "the workshop saves the director's playbook",
-  )
-  await press("关闭")
-  check(
-    key(t("workshop.playbook"))?.innerText.includes("第二幕从沈青离城写起。"),
-    "playbook row previews the saved text",
-  )
-  await press(t("workshop.director"))
-  await settled()
-  check(!last().director, "the creator can turn direction off")
-
   // Custom aliases: add up to 6 (cap hides add slot), edit/rename, and delete via Modal
   for (const [k, v] of [
     ["char", "谢明昭"],

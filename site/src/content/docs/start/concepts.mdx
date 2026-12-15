@@ -9,7 +9,7 @@ Effect Tavern keeps narration, settlement and memory separate. Models judge, wri
 
 ## The turn
 
-The player writes a free-form input. The narrator streams prose, then settlement records what happened. The card can add retrieval, direction, polish and side scenes.
+The player writes a free-form input. The narrator streams prose, then settlement records what happened. The card can add retrieval, polish and side scenes.
 
 <TurnSpine lang="en" />
 
@@ -21,19 +21,16 @@ A card with no state changes or side scenes to record can finish after narration
 | --- | --- | --- |
 | `lookup` | There is unlocked lore or a pack entry to search | Finds the material this turn needs |
 | `gate` | The card declares `lore` | Works out which lore is unlocked and what may be revealed this turn |
-| `direct` | The first turn needs direction, new context was retrieved, or a connected decision model detects a sharp change of course | Reads the playbook, recent scenes and state to prepare direction for this turn |
 | `narrate` | Every turn | Writes the story |
 | `polish` | A lexicon rule, cross-turn repetition, or a semantic check matches | Rewrites only the matching sentence groups or paragraphs outside dialogue, using the pack's voice |
 | `record` | The card declares `state` | Records what the prose changed into validated state patches (automatic `theaters` run in parallel in their own calls) |
-| Background `direct` | After settlement, when preparing a director’s notebook or reviewing recurring imagery | Prepares notes for the next turn and can flag recurring imagery across the last three to five prose scenes |
+| Background `direct` | After settlement, with cross-turn repetition on and a decision connection, or after another polish rule changed the prose | Extracts recurring imagery from the last three to five prose scenes |
 
 </Disclosure>
 
-With `director: true` or a `director.playbook`, the director can leave a `notebook` while you read. Open the turn in the Inspector to edit its next direction, outline progress or offscreen events. The next direction applies once. Outline progress and offscreen events stay on the branch across quiet turns and passage boundaries. Sending input or pressing Stop cancels unfinished preparation.
+As a story grows, the harness keeps notes on the branch: who knows what, what was promised, where things were left. They are organized in the background after enough new turns have settled, without holding up your next turn. Retrieval looks them up when a scene needs them. Open a turn in the Inspector to read the notes in force there, follow one back to the turns it came from, rewrite or archive it, or organize them now. Notes belong to their branch, like state.
 
-As a story grows, the harness keeps notes on the branch: who knows what, what was promised, where things were left. They are organized in the background after enough new turns have settled, without holding up your next turn. Retrieval and direction look them up when a scene needs them. Open a turn in the Inspector to read the notes in force there, follow one back to the turns it came from, rewrite or archive it, or organize them now. Notes belong to their branch, like state.
-
-With cross-turn repetition enabled, the director can collect recurring motifs in its existing request. A separate background review runs only with a decision connection or after another polish rule changed the prose. For drafts of at least 200 characters, the decision model can flag a repeated motif by paragraph. The prose model rewrites only flagged targets.
+With cross-turn repetition enabled, a background pass collects recurring motifs from recent prose. For drafts of at least 200 characters, the decision model can flag a repeated motif by paragraph. The prose model rewrites only flagged targets.
 
 Once the prose is written it is saved, and nothing after it can lose it. A later stage that fails is marked on the turn and you can keep playing. Retry or skip the stage on that turn. Recalculating an earlier record updates the following turns, and you can retry a passage while its turn has no children. Stop ends the whole turn wherever it is: before any prose nothing is saved, after it the prose written so far stays and nothing more runs.
 
@@ -52,11 +49,11 @@ Each turn's main input joins the history. You can also attach a `note` that dire
 
 Every turn is a node in a tree, and `head` marks where you are. Switching branches never copies the story. There are three ways to redo a turn:
 
-- `swipe` starts at `lookup`, with fresh retrieval, direction and prose.
-- `reword` reuses the frozen deliveries and direction, and rewrites from `narrate`.
+- `swipe` starts at `lookup`, with fresh retrieval and prose.
+- `reword` reuses the frozen deliveries and player note, and rewrites from `narrate`.
 - `edit` changes the input or prose, saves it at once, then records it again.
 
-Nodes store the input, delivered context, direction, prose, settlement and any notebook. The current state is computed along the path from the root to `head`, so it always matches the branch you are on.
+Nodes store the input, delivered context, player note, prose and settlement. The current state is computed along the path from the root to `head`, so it always matches the branch you are on.
 
 ## State and theaters
 
@@ -69,7 +66,7 @@ Each turn settles in a fixed order: the patches of an opening or passage, then w
 ## Prompts have a head and a tail
 
 - The **head** holds fairly stable setting and writing instructions, before the history.
-- The **tail** holds this turn's retrieved material, state and direction, after the player's input.
+- The **tail** holds this turn's retrieved material, state and player note, after the player's input.
 
 Nothing is inserted into the middle of the history by depth. Past turns stay stable, which makes prefix cache hits more likely. As a story grows, older notes are compressed over fixed intervals instead of rewriting one summary every few turns.
 

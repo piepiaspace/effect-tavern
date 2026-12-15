@@ -54,7 +54,7 @@ test("a plain turn shows narrate and record", () => {
   ])
 })
 
-test("a director call after settlement stays on its own line and leaves record as the landing", () => {
+test("a motifs call after settlement stays on its own line and leaves record as the landing", () => {
   const lines = chain(rows([call("narrate"), call("record"), call("direct")], { end: "end" }), {
     landed: true,
     untold: true,
@@ -158,7 +158,7 @@ test("a narrate request: head to its breakpoint, the fold, history to its breakp
   )
 })
 
-test("a director request: head, then the ledger and the input unmarked", () => {
+test("an off-stage request: head, then the ledger and the input unmarked", () => {
   assert.deepEqual(
     regions([sys("frame", true), usr("go")]).map((r) => r.name),
     ["Head", "Input"],
@@ -260,7 +260,7 @@ test("the first sentence: cut at the first stop (its closing quote kept) or newl
   assert.equal(firstSentence("x".repeat(300)), "x".repeat(300))
 })
 
-test("the digest shows the director note and what each record call wrote", () => {
+test("the digest shows what each record call wrote", () => {
   const main = row({ phase: "record" })
   const options = row({ phase: "record", product: "options", out: { options: ["a", "b"] } })
   const inner = row({ phase: "record", product: "inner", out: { inner: "他想。走。" } })
@@ -268,7 +268,6 @@ test("the digest shows the director note and what each record call wrote", () =>
   assert.deepEqual(ordinals([main, options, inner, { ...inner }]), [undefined, undefined, 1, 2])
   assert.deepEqual(digest(options, facts), { pills: [{ text: "2" }] })
   assert.deepEqual(digest(inner, facts), { pills: [], line: "他想。" })
-  assert.deepEqual(digest(row({ phase: "direct", out: { nextDirection: "天明。" } }), facts).line, "天明。")
   assert.deepEqual(digest(row({ phase: "direct", out: {} }), facts).pills, [])
   // narrate: the first sentence; a stopped prose one amber pill
   assert.deepEqual(digest(row({ phase: "narrate", out: "门开了。风进来。" }, "stopped"), facts), {
@@ -322,16 +321,16 @@ test("the digest shows the director note and what each record call wrote", () =>
     phase: "lookup",
     out: {
       status: "completed",
-      value: { kind: "commit", value: { deliver: ["x"], nextDirection: "先看竹林。再问来人。" } },
+      value: { kind: "commit", value: { deliver: ["x"] } },
       trace: [step([inspected]), step([committed], 1)],
     },
   })
-  assert.deepEqual(digest(lookup, facts), { pills: [{ text: "1" }], line: "先看竹林。" })
+  assert.deepEqual(digest(lookup, facts), { pills: [{ text: "1" }] })
   const lookupObj = row({
     phase: "lookup",
-    out: { deliver: ["x", "y"], nextDirection: "从渡口起笔。" },
+    out: { deliver: ["x", "y"] },
   })
-  assert.deepEqual(digest(lookupObj, facts), { pills: [{ text: "2" }], line: "从渡口起笔。" })
+  assert.deepEqual(digest(lookupObj, facts), { pills: [{ text: "2" }] })
   assert.deepEqual(stepOps(step([inspected, committed]) as never), [
     { kind: "code", mode: "inspect", calls: 1 },
     { kind: "code", mode: "commit", calls: 0 },
@@ -599,27 +598,20 @@ test("runCodeDetail and stepOps project run_code script, host bridge calls, cons
   assert.deepEqual(digest(recRow, facts).pills, [{ text: "1" }])
 })
 
-test("direct calls separate pre-turn and post-turn roles, skip 1/2 ordinals across roles, and parse beats/motifs", () => {
-  const rs = rows([call("direct"), call("narrate"), call("record"), call("direct")], { end: "end" })
-  assert.equal(directRole(rs, 0), "pre-turn")
-  assert.equal(directRole(rs, 3), "post-turn")
+test("direct calls separate motifs and dream roles, count ordinals per role, and parse motifs", () => {
+  const rs = rows([call("narrate"), call("record"), call("direct"), { ...call("direct"), task: "dream" }], {
+    end: "end",
+  })
+  assert.equal(directRole(rs[2]), "motifs")
+  assert.equal(directRole(rs[3]), "dream")
   assert.deepEqual(ordinals(rs), [undefined, undefined, undefined, undefined])
 
-  const rerun = rows([call("direct"), call("narrate"), call("direct"), call("direct")], { end: "end" })
-  assert.deepEqual(ordinals(rerun), [undefined, undefined, 1, 2])
+  const rerun = rows([call("narrate"), call("direct"), call("direct")], { end: "end" })
+  assert.deepEqual(ordinals(rerun), [undefined, 1, 2])
 
-  const post = row({
-    phase: "direct",
-    out: { beats: ["礼拜堂内只剩理与新牧师。", "等待决定。"], motifs: ["白纱", "烛光"] },
-  })
-  assert.deepEqual(directed(post), {
-    beats: ["礼拜堂内只剩理与新牧师。", "等待决定。"],
-    motifs: ["白纱", "烛光"],
-  })
-  assert.deepEqual(digest(post, facts), {
-    pills: [{ word: "motifs", n: 2 }],
-    line: "礼拜堂内只剩理与新牧师。",
-  })
+  const post = row({ phase: "direct", out: { motifs: ["白纱", "烛光"] } })
+  assert.deepEqual(directed(post), { motifs: ["白纱", "烛光"] })
+  assert.deepEqual(digest(post, facts), { pills: [{ word: "motifs", n: 2 }] })
   assert.deepEqual(directed(row({ phase: "direct", out: {} })), {})
 
   const dream = row({
@@ -627,7 +619,7 @@ test("direct calls separate pre-turn and post-turn roles, skip 1/2 ordinals acro
     task: "dream",
     out: { notes: [], handoff: "雾已落满钟楼阶梯。\n众人退回门廊。" },
   })
-  assert.equal(directRole([dream], 0), "dream")
+  assert.equal(directRole(dream), "dream")
   assert.deepEqual(directed(dream), { handoff: "雾已落满钟楼阶梯。\n众人退回门廊。" })
   assert.deepEqual(digest(dream, facts), { pills: [], line: "雾已落满钟楼阶梯。" })
 })

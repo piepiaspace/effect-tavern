@@ -3,7 +3,7 @@ import { type BoundDecision, type Question, type StageTool, type Usage, stageToo
 import { Effect, JsonPatch, Schema, Semaphore } from "effect"
 import type { contextLookup } from "../context.ts"
 import { NodeId } from "../ids.ts"
-import { isTurnInput, textOf as proseOf, type StageNotebook, type Turn } from "../journal.ts"
+import { isTurnInput, textOf as proseOf, type Turn } from "../journal.ts"
 import type { TurnSignal } from "../pipeline/signal.ts"
 import {
   SandboxError,
@@ -99,7 +99,6 @@ export interface OffstageHostOptions {
   /** Optional visibility projector applied to replayed snapshots before `host.state.diff` and `newsState` comparison. */
   readonly projectState?: (state: Schema.Json) => Schema.Json
   readonly derived: Readonly<Record<string, unknown>>
-  readonly notebook?: StageNotebook
   readonly lookup?: ReturnType<typeof contextLookup>
   readonly decision?: BoundDecision
   readonly decideUsage?: DecideUsageAccumulator
@@ -121,7 +120,6 @@ export const createOffstageHost = (opts: OffstageHostOptions): OffstageHost => {
     initialState,
     projectState,
     derived,
-    notebook,
     lookup,
     decision,
     decideUsage,
@@ -178,7 +176,6 @@ export const createOffstageHost = (opts: OffstageHostOptions): OffstageHost => {
     state: asJson(state),
     ...(initialState !== undefined && { newsState: asJson(newsState(project(initialState), state)) }),
     derived: asJson(derived) as Readonly<Record<string, Json>>,
-    ...(notebook !== undefined && { notebook: asJson(notebook) }),
   }
 
   const tools: HostTools = {

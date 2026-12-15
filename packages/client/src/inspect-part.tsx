@@ -1,12 +1,11 @@
-// What the inspector's details are made of: a titled part, whose product it is, and a director call's answer.
+// What the inspector's details are made of: a titled part, whose product it is, and an off-stage call's answer.
 import { dynamic } from "@solidjs/web"
 import type { JSX } from "@solidjs/web"
 import { For, Show } from "solid-js"
 import { read } from "./bridge.ts"
 import { t } from "./i18n.ts"
-import { Card, Check, List, Package, Read, Reword } from "./icons.tsx"
+import { Card, Check, Package, Read, Reword } from "./icons.tsx"
 import type { Directed } from "./inspect-direct.ts"
-import { NOTEBOOK_FIELDS } from "./notebook.tsx"
 import { Marked } from "./request-view.tsx"
 import { packs } from "./store.ts"
 
@@ -54,36 +53,12 @@ export const Part = (props: { icon: Glyph; title: JSX.Element; from?: string; ch
   </section>
 )
 
-/** A director call's answer, or what a node's notebook holds. */
+/** An off-stage `direct` call's answer: the motifs it found, or the notes a dream kept. */
 export const DirectResult = (props: { of: Directed; q: string }) => (
   <Show
-    when={
-      props.of.nextDirection ||
-      props.of.beats?.length ||
-      props.of.offscreen?.length ||
-      props.of.motifs?.length ||
-      props.of.notes?.length ||
-      props.of.forget?.length ||
-      props.of.handoff
-    }
+    when={props.of.motifs?.length || props.of.notes?.length || props.of.forget?.length || props.of.handoff}
     fallback={<p class="dim">{t("readings.none")}</p>}
   >
-    <For each={NOTEBOOK_FIELDS}>
-      {(field) => (
-        <Show when={props.of[field]}>
-          {(v) => (
-            <Part icon={List} title={t(`notebook.${field}`)}>
-              <p class={PTEXT}>
-                <Marked
-                  text={typeof v() === "string" ? (v() as string) : (v() as readonly string[]).join("\n")}
-                  q={props.q}
-                />
-              </p>
-            </Part>
-          )}
-        </Show>
-      )}
-    </For>
     <Show when={props.of.motifs?.length}>
       <Part icon={Reword} title={t("inspector.motifs")}>
         <div class="flex flex-wrap gap-1">

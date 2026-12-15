@@ -91,7 +91,7 @@ interface Background {
   readonly node: NodeId
 }
 
-export type ObservedAction = Action | { readonly kind: "sleepDirect" | "dream"; readonly node: NodeId }
+export type ObservedAction = Action | { readonly kind: "motifs" | "dream"; readonly node: NodeId }
 export const makeTurn = (
   s: Session,
   observe: (action: ObservedAction, events: Events) => Events,
@@ -114,13 +114,13 @@ export const makeTurn = (
   const prepare = (node: NodeId) => {
     if (closed) return
     const job: Background = { node }
-    const events = s.prepareNotebook(node, () => preparing === job)
+    const events = s.prepareMotifs(node, () => preparing === job)
     if (!events) return
     preparing = job
     FiberHandle.setUnsafe(
       prepareHandle,
       Effect.runFork(
-        Stream.runDrain(observe({ kind: "sleepDirect", node }, events)).pipe(
+        Stream.runDrain(observe({ kind: "motifs", node }, events)).pipe(
           Effect.ignoreCause,
           Effect.ensuring(
             Effect.sync(() => {
@@ -375,7 +375,7 @@ export const makeTurn = (
       }
       return Scope.close(scope, Exit.void)
     }),
-    /** Awaits background notebook preparation and dreaming fibers to complete naturally. */
+    /** Awaits background motifs preparation and dreaming fibers to complete naturally. */
     drain: Effect.suspend(() =>
       Effect.all([FiberHandle.awaitEmpty(prepareHandle), FiberHandle.awaitEmpty(dreamHandle)], {
         concurrency: "unbounded",

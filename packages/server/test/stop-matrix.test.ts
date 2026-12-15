@@ -19,7 +19,6 @@ import { collect } from "./helpers.ts"
 
 const card: Card = {
   ...full,
-  director: true,
   lore: full.lore.map((e) => (e.id === "li" ? { ...e, offer: { all: [] } } : e)),
   lexicon: [{ id: "phrase", pattern: "不是.{0,18}?而是", tag: "cliche" as const }],
   theaters: [
@@ -37,10 +36,12 @@ const FIRST = "第一稿：不是这样而是那样。".repeat(24)
 const canned = { notes: "N", options: ["A", "B"], people: [], scene: { place: "P", present: [] } }
 
 /** Where a call is held, distinguishing the three record-phase tasks. */
-type Point = "lookup" | "direct" | "narrate" | "polish" | "record" | "theater" | "passage"
+type Point = "lookup" | "narrate" | "polish" | "record" | "theater" | "passage"
 const pointOf = (o: FakeCall, sawRecord = false): Point => {
   const d = readStage(o)
-  if (d.phase !== "record") return sawRecord ? "passage" : d.phase
+  // one turn leaves too few scenes for sleep-time motifs: nothing off-stage is asked
+  assert.notEqual(d.phase, "direct")
+  if (d.phase !== "record") return sawRecord ? "passage" : (d.phase as Exclude<typeof d.phase, "direct">)
   return Object.hasOwn(d.schemas ?? {}, "state") ? "record" : "theater"
 }
 
@@ -112,15 +113,13 @@ const story = (
   }
   const data = open(":memory:")
   const lib = library({ data, model: () => model })
-  const testCard = gates.direct ? { ...card, lore: [] } : card
-  lib.cards.install(testCard, { via: "file" })
-  const id = lib.stories.create(testCard.id)
+  lib.cards.install(card, { via: "file" })
+  const id = lib.stories.create(card.id)
   return { lib, data, id, asked: () => asked, log }
 }
 
 const points: readonly { at: Point; after?: boolean; withdrawn: boolean }[] = [
   { at: "lookup", withdrawn: true },
-  { at: "direct", withdrawn: true },
   { at: "narrate", withdrawn: true },
   { at: "narrate", after: true, withdrawn: false },
   { at: "polish", withdrawn: false },
@@ -182,7 +181,6 @@ test("a Stop at every point of a run: withdrawn before any word or node, halted 
         case "narrate":
           assert.deepEqual([versions.length, turn.end, FIRST.startsWith(prose(turn))], [1, "stopped", true], label)
           break
-        case "direct":
         case "lookup":
         case "polish":
         case "record":

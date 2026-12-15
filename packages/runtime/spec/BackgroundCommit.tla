@@ -3,7 +3,7 @@ EXTENDS Naturals, Sequences
 
 (*
   Model-checks concurrent foreground mutations and background writers
-  (`prepareNotebook` and `prepareDream`) on a bounded story branch.
+  (`prepareMotifs` and `prepareDream`) on a bounded story branch.
 
   Run:
     everystate -workers auto packages/runtime/spec/BackgroundCommit.tla
@@ -11,7 +11,7 @@ EXTENDS Naturals, Sequences
     # or: vp run verify:spec
 
   Code mapping:
-  - packages/runtime/src/pipeline/stages/director.ts : prepareNotebook, sameScene
+  - packages/runtime/src/pipeline/stages/motifs.ts : prepareMotifs, sameScene
   - packages/runtime/src/pipeline/stages/dreamer.ts  : prepareDream, sameScene, story.tried
   - packages/runtime/src/context-engine/dream.ts     : planDream
   - packages/runtime/src/context-engine/notes.ts     : withoutTouched
@@ -21,7 +21,7 @@ EXTENDS Naturals, Sequences
   Bounds:
   - Linear branch 1..MaxTurns (MaxTurns = 3, PrewarmAt = 2, SwapAt = 3, MaxSceneRev = 2).
   - Single representative note key K; foreground actions: LandTurn, AmendScene, UserSetNote, DropSubtree.
-  - Background writers: prepareNotebook (cancelled by LandTurn/Drop), prepareDream (single-flight,
+  - Background writers: prepareMotifs (cancelled by LandTurn/Drop), prepareDream (single-flight,
     NOT cancelled by LandTurn, cancelled by Drop when base is dropped).
 *)
 
@@ -37,14 +37,14 @@ VARIABLES
   head,                  \* 0..MaxTurns: current branch tip (active nodes are 1..head)
   sceneRev,              \* [1..MaxTurns -> 0..MaxSceneRev]: 0 if absent, >= 1 if live; bumped by AmendScene
   noteVal,               \* [1..MaxTurns -> {"none", "user", "dream"}]: note key K written at each node
-  hasNotebook,           \* [1..MaxTurns -> BOOLEAN]: machine notebook committed on node
+  hasMotifs,           \* [1..MaxTurns -> BOOLEAN]: machine motifs committed on node
   dreamt,                \* [1..MaxTurns -> BOOLEAN]: dreamt flag on node
   tried,                 \* [1..MaxTurns -> BOOLEAN]: story.tried membership
   handoffAt,             \* 0..MaxTurns: latest node holding a committed prose handoff (0 = none)
 
-  nbActive,              \* BOOLEAN: prepareNotebook fiber in flight
-  nbNode,                \* 0..MaxTurns: target node of in-flight prepareNotebook
-  nbSnapRev,             \* [1..MaxTurns -> 0..MaxSceneRev]: captured sceneRev along 1..nbNode
+  mfActive,              \* BOOLEAN: prepareMotifs fiber in flight
+  mfNode,                \* 0..MaxTurns: target node of in-flight prepareMotifs
+  mfSnapRev,             \* [1..MaxTurns -> 0..MaxSceneRev]: captured sceneRev along 1..mfNode
 
   dreamActive,           \* BOOLEAN: prepareDream fiber in flight
   dreamBase,             \* 0..MaxTurns: target node of in-flight prepareDream
@@ -55,17 +55,17 @@ VARIABLES
   pendingDream,          \* 0..MaxTurns: queued node for single-flight dream re-trigger (0 = none)
   prewarmCrossed,        \* BOOLEAN: a turn landed at >= PrewarmAt without a handoff and is still live
 
-  staleNotebookCommit,   \* BOOLEAN: error flag if prepareNotebook committed against a stale scene
+  staleMotifsCommit,   \* BOOLEAN: error flag if prepareMotifs committed against a stale scene
   staleDreamCommit,      \* BOOLEAN: error flag if prepareDream committed against a stale scene
   lostUserNoteEdit,      \* BOOLEAN: error flag if prepareDream overwrote a concurrent user note edit
   orphanWrite            \* BOOLEAN: error flag if any background writer committed to a dropped node
 
 vars == <<
-  head, sceneRev, noteVal, hasNotebook, dreamt, tried, handoffAt,
-  nbActive, nbNode, nbSnapRev,
+  head, sceneRev, noteVal, hasMotifs, dreamt, tried, handoffAt,
+  mfActive, mfNode, mfSnapRev,
   dreamActive, dreamBase, dreamPrewarm, dreamSnapRev, dreamUserTouched,
   pendingDream, prewarmCrossed,
-  staleNotebookCommit, staleDreamCommit, lostUserNoteEdit, orphanWrite
+  staleMotifsCommit, staleDreamCommit, lostUserNoteEdit, orphanWrite
 >>
 
 Nodes == 1..MaxTurns
@@ -92,13 +92,13 @@ Init ==
   /\ head = 0
   /\ sceneRev = ZeroRev
   /\ noteVal = ZeroNote
-  /\ hasNotebook = ZeroBool
+  /\ hasMotifs = ZeroBool
   /\ dreamt = ZeroBool
   /\ tried = ZeroBool
   /\ handoffAt = 0
-  /\ nbActive = FALSE
-  /\ nbNode = 0
-  /\ nbSnapRev = ZeroRev
+  /\ mfActive = FALSE
+  /\ mfNode = 0
+  /\ mfSnapRev = ZeroRev
   /\ dreamActive = FALSE
   /\ dreamBase = 0
   /\ dreamPrewarm = FALSE
@@ -106,15 +106,15 @@ Init ==
   /\ dreamUserTouched = FALSE
   /\ pendingDream = 0
   /\ prewarmCrossed = FALSE
-  /\ staleNotebookCommit = FALSE
+  /\ staleMotifsCommit = FALSE
   /\ staleDreamCommit = FALSE
   /\ lostUserNoteEdit = FALSE
   /\ orphanWrite = FALSE
 
 (*
   Foreground: LandTurn(triggerDream, startNb)
-  Models turn.ts end(): lands a new node at head + 1, cancels any in-flight prepareNotebook,
-  optionally starts prepareNotebook on the new node, and triggers prepareDream (forced when
+  Models turn.ts end(): lands a new node at head + 1, cancels any in-flight prepareMotifs,
+  optionally starts prepareMotifs on the new node, and triggers prepareDream (forced when
   crossing PrewarmAt without a handoff; never cancels an in-flight dream).
 *)
 LandTurn(triggerDream, startNb) ==
@@ -131,12 +131,12 @@ LandTurn(triggerDream, startNb) ==
        /\ head' = newHead
        /\ sceneRev' = newRev
        /\ noteVal' = [noteVal EXCEPT ![newHead] = "none"]
-       /\ hasNotebook' = [hasNotebook EXCEPT ![newHead] = FALSE]
+       /\ hasMotifs' = [hasMotifs EXCEPT ![newHead] = FALSE]
        /\ dreamt' = [dreamt EXCEPT ![newHead] = FALSE]
        /\ tried' = IF startDreamNow THEN [tried EXCEPT ![newHead] = TRUE] ELSE [tried EXCEPT ![newHead] = FALSE]
-       /\ nbActive' = startNb
-       /\ nbNode' = IF startNb THEN newHead ELSE 0
-       /\ nbSnapRev' = IF startNb THEN snapNew ELSE ZeroRev
+       /\ mfActive' = startNb
+       /\ mfNode' = IF startNb THEN newHead ELSE 0
+       /\ mfSnapRev' = IF startNb THEN snapNew ELSE ZeroRev
        /\ dreamActive' = IF startDreamNow THEN TRUE ELSE dreamActive
        /\ dreamBase' = IF startDreamNow THEN newHead ELSE dreamBase
        /\ dreamPrewarm' = IF startDreamNow THEN needPre ELSE dreamPrewarm
@@ -144,12 +144,12 @@ LandTurn(triggerDream, startNb) ==
        /\ dreamUserTouched' = IF startDreamNow THEN FALSE ELSE dreamUserTouched
        /\ pendingDream' = IF queueDream THEN newHead ELSE pendingDream
        /\ prewarmCrossed' = (prewarmCrossed \/ needPre)
-       /\ UNCHANGED <<handoffAt, staleNotebookCommit, staleDreamCommit, lostUserNoteEdit, orphanWrite>>
+       /\ UNCHANGED <<handoffAt, staleMotifsCommit, staleDreamCommit, lostUserNoteEdit, orphanWrite>>
 
 (*
   Foreground: AmendScene(n)
   Models polish / record / setField amending an existing node n in 1..head:
-  bumps sceneRev[n] (invalidating any in-flight notebook or dream whose path contains n).
+  bumps sceneRev[n] (invalidating any in-flight motifs pass or dream whose path contains n).
   When a prewarmed branch is amended while a dream is in flight and RetriggerPendingDream is enabled,
   queues head for re-dreaming once the stale dream exits (as runStage("record") calls dream(prepareAt)).
 *)
@@ -157,17 +157,17 @@ AmendScene(n) ==
   /\ n \in 1..head
   /\ sceneRev[n] < MaxSceneRev
   /\ sceneRev' = [sceneRev EXCEPT ![n] = @ + 1]
-  /\ hasNotebook' = [i \in Nodes |-> IF i >= n THEN FALSE ELSE hasNotebook[i]]
+  /\ hasMotifs' = [i \in Nodes |-> IF i >= n THEN FALSE ELSE hasMotifs[i]]
   /\ pendingDream' =
        IF RetriggerPendingDream /\ prewarmCrossed /\ handoffAt = 0 /\ dreamActive /\ pendingDream = 0
        THEN head
        ELSE pendingDream
   /\ UNCHANGED <<
        head, noteVal, dreamt, tried, handoffAt,
-       nbActive, nbNode, nbSnapRev,
+       mfActive, mfNode, mfSnapRev,
        dreamActive, dreamBase, dreamPrewarm, dreamSnapRev, dreamUserTouched,
        prewarmCrossed,
-       staleNotebookCommit, staleDreamCommit, lostUserNoteEdit, orphanWrite
+       staleMotifsCommit, staleDreamCommit, lostUserNoteEdit, orphanWrite
      >>
 
 (*
@@ -181,16 +181,16 @@ UserSetNote(n) ==
   /\ noteVal' = [noteVal EXCEPT ![n] = "user"]
   /\ dreamUserTouched' = IF dreamActive /\ n <= dreamBase THEN TRUE ELSE dreamUserTouched
   /\ UNCHANGED <<
-       head, sceneRev, hasNotebook, dreamt, tried, handoffAt,
-       nbActive, nbNode, nbSnapRev,
+       head, sceneRev, hasMotifs, dreamt, tried, handoffAt,
+       mfActive, mfNode, mfSnapRev,
        dreamActive, dreamBase, dreamPrewarm, dreamSnapRev,
        pendingDream, prewarmCrossed,
-       staleNotebookCommit, staleDreamCommit, lostUserNoteEdit, orphanWrite
+       staleMotifsCommit, staleDreamCommit, lostUserNoteEdit, orphanWrite
      >>
 
 (*
   Foreground: DropSubtree(k)
-  Models turn.ts drop(k): removes nodes k..head, cancels prepareNotebook,
+  Models turn.ts drop(k): removes nodes k..head, cancels prepareMotifs,
   and cancels prepareDream iff dreamBase >= k (dropped).
 *)
 DropSubtree(k) ==
@@ -204,13 +204,13 @@ DropSubtree(k) ==
        /\ head' = newHead
        /\ sceneRev' = [i \in Nodes |-> IF i >= k THEN 0 ELSE sceneRev[i]]
        /\ noteVal' = [i \in Nodes |-> IF i >= k THEN "none" ELSE noteVal[i]]
-       /\ hasNotebook' = [i \in Nodes |-> IF i >= k THEN FALSE ELSE hasNotebook[i]]
+       /\ hasMotifs' = [i \in Nodes |-> IF i >= k THEN FALSE ELSE hasMotifs[i]]
        /\ dreamt' = [i \in Nodes |-> IF i >= k THEN FALSE ELSE dreamt[i]]
        /\ tried' = [i \in Nodes |-> IF i >= k THEN FALSE ELSE tried[i]]
        /\ handoffAt' = newHandoff
-       /\ nbActive' = FALSE
-       /\ nbNode' = 0
-       /\ nbSnapRev' = ZeroRev
+       /\ mfActive' = FALSE
+       /\ mfNode' = 0
+       /\ mfSnapRev' = ZeroRev
        /\ dreamActive' = IF dropDream THEN FALSE ELSE dreamActive
        /\ dreamBase' = IF dropDream THEN 0 ELSE dreamBase
        /\ dreamPrewarm' = IF dropDream THEN FALSE ELSE dreamPrewarm
@@ -218,24 +218,24 @@ DropSubtree(k) ==
        /\ dreamUserTouched' = IF dropDream THEN FALSE ELSE dreamUserTouched
        /\ pendingDream' = newPending
        /\ prewarmCrossed' = FALSE
-       /\ UNCHANGED <<staleNotebookCommit, staleDreamCommit, lostUserNoteEdit, orphanWrite>>
+       /\ UNCHANGED <<staleMotifsCommit, staleDreamCommit, lostUserNoteEdit, orphanWrite>>
 
 (*
-  Background: NotebookCommit
-  Models director.ts prepareNotebook commit: checks sameScene across 1..nbNode before writing.
+  Background: MotifsCommit
+  Models motifs.ts prepareMotifs commit: checks sameScene across 1..mfNode before writing.
 *)
-NotebookCommit ==
-  /\ nbActive
+MotifsCommit ==
+  /\ mfActive
   /\ LET
-       live == nbNode >= 1 /\ nbNode <= head
-       fresh == SameSceneUpTo(nbNode, nbSnapRev)
+       live == mfNode >= 1 /\ mfNode <= head
+       fresh == SameSceneUpTo(mfNode, mfSnapRev)
      IN
-       /\ hasNotebook' = IF fresh THEN [hasNotebook EXCEPT ![nbNode] = TRUE] ELSE hasNotebook
+       /\ hasMotifs' = IF fresh THEN [hasMotifs EXCEPT ![mfNode] = TRUE] ELSE hasMotifs
        /\ orphanWrite' = (orphanWrite \/ (fresh /\ ~live))
-       /\ staleNotebookCommit' = (staleNotebookCommit \/ (fresh /\ ~SameSceneUpTo(nbNode, nbSnapRev)))
-       /\ nbActive' = FALSE
-       /\ nbNode' = 0
-       /\ nbSnapRev' = ZeroRev
+       /\ staleMotifsCommit' = (staleMotifsCommit \/ (fresh /\ ~SameSceneUpTo(mfNode, mfSnapRev)))
+       /\ mfActive' = FALSE
+       /\ mfNode' = 0
+       /\ mfSnapRev' = ZeroRev
        /\ UNCHANGED <<
             head, sceneRev, noteVal, dreamt, tried, handoffAt,
             dreamActive, dreamBase, dreamPrewarm, dreamSnapRev, dreamUserTouched,
@@ -283,14 +283,14 @@ DreamCommit ==
        /\ dreamSnapRev' = IF retrigger THEN SnapRevTo(nextBase) ELSE ZeroRev
        /\ dreamUserTouched' = FALSE
        /\ pendingDream' = 0
-       /\ UNCHANGED <<head, sceneRev, hasNotebook, nbActive, nbNode, nbSnapRev, staleNotebookCommit>>
+       /\ UNCHANGED <<head, sceneRev, hasMotifs, mfActive, mfNode, mfSnapRev, staleMotifsCommit>>
 
 Next ==
   \/ \E td \in BOOLEAN, sn \in BOOLEAN : LandTurn(td, sn)
   \/ \E n \in Nodes : AmendScene(n)
   \/ \E n \in Nodes : UserSetNote(n)
   \/ \E k \in Nodes : DropSubtree(k)
-  \/ NotebookCommit
+  \/ MotifsCommit
   \/ DreamCommit
 
 Spec == Init /\ [][Next]_vars
@@ -299,13 +299,13 @@ TypeOK ==
   /\ head \in 0..MaxTurns
   /\ sceneRev \in [Nodes -> 0..MaxSceneRev]
   /\ noteVal \in [Nodes -> {"none", "user", "dream"}]
-  /\ hasNotebook \in [Nodes -> BOOLEAN]
+  /\ hasMotifs \in [Nodes -> BOOLEAN]
   /\ dreamt \in [Nodes -> BOOLEAN]
   /\ tried \in [Nodes -> BOOLEAN]
   /\ handoffAt \in 0..MaxTurns
-  /\ nbActive \in BOOLEAN
-  /\ nbNode \in 0..MaxTurns
-  /\ nbSnapRev \in [Nodes -> 0..MaxSceneRev]
+  /\ mfActive \in BOOLEAN
+  /\ mfNode \in 0..MaxTurns
+  /\ mfSnapRev \in [Nodes -> 0..MaxSceneRev]
   /\ dreamActive \in BOOLEAN
   /\ dreamBase \in 0..MaxTurns
   /\ dreamPrewarm \in BOOLEAN
@@ -313,7 +313,7 @@ TypeOK ==
   /\ dreamUserTouched \in BOOLEAN
   /\ pendingDream \in 0..MaxTurns
   /\ prewarmCrossed \in BOOLEAN
-  /\ staleNotebookCommit \in BOOLEAN
+  /\ staleMotifsCommit \in BOOLEAN
   /\ staleDreamCommit \in BOOLEAN
   /\ lostUserNoteEdit \in BOOLEAN
   /\ orphanWrite \in BOOLEAN
@@ -322,8 +322,8 @@ NoLostUserNoteEdit ==
   /\ ~lostUserNoteEdit
   /\ \A i \in 1..head : noteVal[i] = "user" => EffectiveNote(i) = "user"
 
-NoStaleSceneNotebookCommit ==
-  ~staleNotebookCommit
+NoStaleSceneMotifsCommit ==
+  ~staleMotifsCommit
 
 NoStaleSceneDreamCommit ==
   ~staleDreamCommit
@@ -334,7 +334,7 @@ NoOrphanWriteAfterDrop ==
   /\ \A i \in (head + 1)..MaxTurns :
        /\ sceneRev[i] = 0
        /\ noteVal[i] = "none"
-       /\ ~hasNotebook[i]
+       /\ ~hasMotifs[i]
        /\ ~dreamt[i]
        /\ ~tried[i]
 

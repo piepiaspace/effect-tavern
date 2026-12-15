@@ -6,7 +6,7 @@ import { catalogBlock, contextLookup, freeze, latest, resourcesAt, turnDeliverie
 import { utf8Bytes } from "./context-engine/evidence.ts"
 import {
   RECORD_STATE_SNAPSHOT_MAX_BYTES,
-  shouldUseDirectCodeMode,
+  shouldUseLookupCodeMode,
   shouldUseRecordCodeMode,
 } from "./context-engine/shared.ts"
 import { floorAt } from "./derived.ts"
@@ -15,20 +15,24 @@ import { entryResourceId } from "./ids.ts"
 import { resolveWithTrace, type Rows } from "./layer.ts"
 import { makeLore, namedLore } from "./lore.ts"
 import { withLoreOffers } from "./lore-delivery.ts"
-import { expand, fill, lines } from "./names.ts"
+import { expand, fill } from "./names.ts"
 import { conditionChildren, unlockPath, unlocks, whenPaths } from "./paths.ts"
 import { cond, labels } from "./phrase.ts"
 import { guideOf, marked, mergeTargets, scan, selectTargets } from "./polish.ts"
 import { prepareHat } from "./preview.ts"
-import { directAsk, lookupAsk, recordAsk, requestDetailed, turnDirection, type Ask } from "./request.ts"
+import { lookupAsk, recordAsk, requestDetailed, turnDirection, type Ask } from "./request.ts"
 import type { Phase } from "./session.ts"
 import { applyPatch, cardLogicSource, compileState, fieldMeta, type CompiledState } from "./state.ts"
 import { compileCardLogic, type PureInvoker } from "./state-check.ts"
 import { tokens } from "./tokens.ts"
 import type { OmittedItem } from "./trace.ts"
 
+/** The stages whose document a card view prints: every phase but the off-stage "direct" route (motifs, dreams). */
+export const viewStages = ["lookup", "narrate", "polish", "record"] as const satisfies readonly Phase[]
+export type ViewStage = (typeof viewStages)[number]
+
 export interface Options {
-  stage?: Phase
+  stage?: ViewStage
   greeting?: number
   state?: Record<string, string>
   events?: readonly string[]
@@ -212,24 +216,16 @@ export const view = (card: Card, rows: Rows, o: Options = {}): View => {
     ...(constant(e.offer) ? [] : explain(`lore.${e.id}.offer`, e.offer, events, offerState)),
   ])
 
-  const visibleState = compiled.isEmpty ? undefined : compiled.newsState(s)
   const visibleStateText = compiled.newsStateText(s)
   const inputText = o.input ?? ""
   const proseText = o.prose ?? ""
   const polishTargets =
     stage === "polish" && proseText ? selectTargets(mergeTargets(proseText, scan(proseText, R.lexicon, 0))) : []
   const lookupCatalog = lookupContext.catalog(expand(inputText || o.note || "", R.names), { includeJudge: true })
-  const directCode = shouldUseDirectCodeMode({
-    card,
-    needDirect: stage === "direct" || Boolean(card.director),
-    catalog: lookupCatalog,
-    model: {},
-    hasSandbox: true,
-  })
+  const lookupCode = shouldUseLookupCodeMode({ catalog: lookupCatalog, model: {}, hasSandbox: true })
   const recordCode = shouldUseRecordCodeMode({
     compiledState: compiled,
     compiledLogic: logic,
-    card,
     model: {},
     hasSandbox: true,
   })
@@ -241,58 +237,37 @@ export const view = (card: Card, rows: Rows, o: Options = {}): View => {
         ? fullStateJson
         : undefined
   const ask: Ask =
-    stage === "direct"
-      ? directAsk({
-          codeMode: directCode,
-          history: proseText ? [{ input: inputText, prose: proseText }] : [],
-          playbook:
-            typeof card.director === "object" && card.director.playbook !== undefined
-              ? expand(card.director.playbook, R.names)
-              : undefined,
-          rules: lines(card.guard, R.names),
-          state: visibleState ?? {},
-          derived: logic?.hasDerive ? logic.derive(s) : {},
-          recalled: sent.map((d) => d.text),
+    stage === "lookup"
+      ? lookupAsk({
+          context: frozen.map(lookupContext.told),
+          state: visibleStateText,
+          history: g?.text ? [{ input: "", prose: expand(g.text, R.names) }] : undefined,
+          codeMode: lookupCode,
+          catalog: catalogBlock(lookupCatalog, { includeJudge: true }),
         })
-      : stage === "lookup"
-        ? lookupAsk({
-            context: frozen.map(lookupContext.told),
-            state: visibleStateText,
-            history: g?.text ? [{ input: "", prose: expand(g.text, R.names) }] : undefined,
-            ...(card.director && {
-              playbook:
-                typeof card.director === "object" && card.director.playbook !== undefined
-                  ? expand(card.director.playbook, R.names)
-                  : undefined,
-              rules: lines(card.guard, R.names),
-              hasDirector: true,
-            }),
-            codeMode: directCode,
-            catalog: catalogBlock(lookupCatalog, { includeJudge: true }),
-          })
-        : stage === "polish"
-          ? {
+      : stage === "polish"
+        ? {
+            stage,
+            guide: guideOf(polishTargets),
+            prose: polishTargets.length ? marked(proseText, polishTargets) : proseText,
+          }
+        : stage === "record"
+          ? recordAsk({
+              state: recordStateInline,
+              schema: compiled.isEmpty ? undefined : expand(compiled.tsSignature, R.names),
+              direction: turnDirection(undefined, o.note && expand(o.note, R.names)),
+              prose: proseText,
+              codeMode: recordCode,
+            })
+          : {
               stage,
-              guide: guideOf(polishTargets),
-              prose: polishTargets.length ? marked(proseText, polishTargets) : proseText,
+              fiction: head(fiction, { state: context }),
+              history: [],
+              summarized: false,
+              told: sent,
+              state: visibleStateText,
+              direction: turnDirection(undefined, o.note && expand(o.note, R.names)),
             }
-          : stage === "record"
-            ? recordAsk({
-                state: recordStateInline,
-                schema: compiled.isEmpty ? undefined : expand(compiled.tsSignature, R.names),
-                direction: turnDirection(undefined, o.note && expand(o.note, R.names)),
-                prose: proseText,
-                codeMode: recordCode,
-              })
-            : {
-                stage,
-                fiction: head(fiction, { state: context }),
-                history: [],
-                summarized: false,
-                told: sent,
-                state: visibleStateText,
-                direction: turnDirection(undefined, o.note && expand(o.note, R.names)),
-              }
   const worn = o.hat && prepareHat(o.hat, R.names)
   const detailed = requestDetailed(
     {

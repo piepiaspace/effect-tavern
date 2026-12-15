@@ -51,14 +51,13 @@ export const cardFile = (name: string) => new URL(`${name}.yaml`, import.meta.ur
 export const loadCard = async (name: string): Promise<Card> => readCard(cardFile(name))
 
 /** 竹林, the self-check card; `chat` is the same card with everything structured switched off but its state: no
- *  ending, lore or director, so a turn is narrate + record only (README §2). */
+ *  ending or lore, so a turn is narrate + record only (README §2). */
 export const full = await loadCard("wuxia")
 const { lexicon: _lexicon, names: _names, over: _over, ...bare } = full
 export const chat: Card = {
   ...bare,
   lore: [],
   guard: [],
-  director: false,
 }
 
 /** Text that a card file must carry as it is, not volume (#254): what stresses a YAML printer and parser (edge blanks,

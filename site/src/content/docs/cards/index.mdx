@@ -37,14 +37,11 @@ See the [CLI page](/reference/) for how to use each command.
 | Characters, and descriptions that change with state | `fiction` |
 | Openings | `greetings` |
 | State, and what in the prose changes it | `state` (`x-prompt`), `logic` |
-| Outline, act goals and offscreen plans | `director.playbook` |
 | Gradual reveals and background material | `lore` |
 | Side scenes and options for the player | `theaters` |
 | Chapter changes, time loops and endings | `passages` |
-| Constraints for the director and stock phrases to polish | `guard`, `lexicon` |
+| Constraints for semantic polish and stock phrases to polish | `guard`, `lexicon` |
 | Images, audio and panels in the story | `catalogs`, `media`, `views` |
-
-Set `director: true` for a general director, or use an object with an optional `playbook` and `codeMode`. Every director object enables the director stage. `{ codeMode: false }` keeps the director enabled and disables automatic Code Mode. An empty object is normalized to `true`.
 
 ## Three key mechanisms
 

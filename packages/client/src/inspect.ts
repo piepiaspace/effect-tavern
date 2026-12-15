@@ -46,7 +46,6 @@ export const rows = (calls: readonly Call[], turn: Pick<Turn, "end">): Row[] => 
 export type Subject =
   | { kind: "input" }
   | { kind: "untold" }
-  | { kind: "notebook" }
   | { kind: "notes" }
   | { kind: "record"; rows: Row[]; landed: boolean } // landed: its detail is what the node keeps
   | { kind: "call"; row: Row; ord?: number; role?: DirectRole }
@@ -57,16 +56,13 @@ export interface Line {
   kids?: Line[]
 }
 /** The turn's lines in order. `landed`: the node keeps something; `untold`: hooks are left. */
-export const chain = (
-  rs: readonly Row[],
-  has: { landed: boolean; untold: boolean; notebook?: boolean; notes?: boolean },
-): Line[] => {
+export const chain = (rs: readonly Row[], has: { landed: boolean; untold: boolean; notes?: boolean }): Line[] => {
   const ords = ordinals(rs)
   const call = (row: Row): Line => {
     const i = rs.indexOf(row)
     const id = `call:${i}`
     const steps = nativeTrace(row.call.out)?.steps.filter((s) => s.calls.length || reasoning(s) || said(s)) ?? []
-    const role = directRole(rs, i)
+    const role = directRole(row)
     return {
       id,
       of: {
@@ -98,7 +94,7 @@ export const chain = (
       )
     if (line.of.kind === "record" && line.of.rows.length) line.kids = line.of.rows.map(call)
   }
-  for (const kind of ["untold", "notebook", "notes"] as const) if (has[kind]) out.push({ id: kind, of: { kind } })
+  for (const kind of ["untold", "notes"] as const) if (has[kind]) out.push({ id: kind, of: { kind } })
   return out
 }
 /** Every line, parents before their children. */
@@ -387,10 +383,10 @@ export const recordedDeltas = (rec: Recorded | undefined, f: Pick<Facts, "label"
 /** The ordinal after a stage's name, only when that stage ran more than once in the node; a stage's pre-check
  *  (`via: "decision"`) counts apart from its LLM call, with separate counts for each phase. */
 export const ordinals = (rs: readonly Row[]): (number | undefined)[] => {
-  const key = (r: Row, i: number) => {
+  const key = (r: Row) => {
     if (r.call.product) return `${r.phase}:product:${r.call.product}`
     if (r.call.via) return `${r.phase}:${r.call.via}`
-    const role = directRole(rs, i)
+    const role = directRole(r)
     return role ? `${r.phase}:${role}` : r.phase
   }
   const keys = rs.map(key)
@@ -551,18 +547,14 @@ export const digest = (r: Row, f: Facts): Digest => {
   const bad = native ? abnormal(native.degraded ? "budget_exhausted" : native.status) : undefined
   const cv = committedValue(out)
   const cvObj = isObj(cv) ? cv : undefined
-  const dir =
-    typeof cvObj?.["nextDirection"] === "string" && cvObj["nextDirection"].trim()
-      ? firstSentence(cvObj["nextDirection"])
-      : undefined
   switch (r.phase) {
     case "lookup": {
       const n = deliveredCount(cvObj)
-      return { pills: [...(bad ? [bad] : []), ...(n ? [{ text: String(n) }] : [])], ...(dir && { line: dir }) }
+      return { pills: [...(bad ? [bad] : []), ...(n ? [{ text: String(n) }] : [])] }
     }
     case "direct": {
       const d = directed(r)
-      const summary = d?.nextDirection ?? d?.beats?.[0] ?? d?.offscreen?.[0] ?? d?.handoff
+      const summary = d?.handoff
       const counts = (["motifs", "notes"] as const).flatMap((word) => {
         const n = d?.[word]?.length
         return n ? [{ word, n }] : []

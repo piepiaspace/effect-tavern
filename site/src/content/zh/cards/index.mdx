@@ -37,14 +37,11 @@ sidebar:
 | 人物，以及随状态变化的描写 | `fiction` |
 | 开场 | `greetings` |
 | 状态，以及正文中什么会改变它 | `state`（`x-prompt`）、`logic` |
-| 大纲、幕次目标和幕后行动计划 | `director.playbook` |
 | 逐步揭示的设定和背景资料 | `lore` |
 | 给玩家的小剧场和选项 | `theaters` |
 | 章节切换、时间循环和结局 | `passages` |
-| 给导演的约束、正文里需要润色的套话 | `guard`、`lexicon` |
+| 语义润色依据的约束、正文里需要润色的套话 | `guard`、`lexicon` |
 | 图片、音频，以及正文里的面板 | `catalogs`、`media`、`views` |
-
-`director: true` 开启通用导演，也可以用对象填写可选的 `playbook` 和 `codeMode`。任何导演对象都会开启导演阶段。`{ codeMode: false }` 保持导演开启，同时关闭自动 Code Mode。空对象会归一为 `true`。
 
 ## 三个关键机制
 

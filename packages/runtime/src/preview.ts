@@ -41,7 +41,7 @@ import { type Disclosure, type Lore } from "./lore.ts"
 import { expand, expandInput, fill, keepHoles, unfilled, type Names } from "./names.ts"
 import { conditionChildren, unlockPath, unlocks } from "./paths.ts"
 import { cond, labels } from "./phrase.ts"
-import { echoEnabled } from "./pipeline/notebook.ts"
+import { echoEnabled } from "./pipeline/motifs.ts"
 import { applyPatch, compileState, fieldLabel, getAtPointer, type FieldKind } from "./state.ts"
 import type { Schema } from "effect"
 import { turnDirection, requestDetailed, type Ask, type Common, type HatSource } from "./request.ts"
@@ -140,10 +140,9 @@ export interface PreviewDiagnostic {
   source?: SourceRef
 }
 
-/** What the director and the lookup are assumed to have done: a preview runs neither. */
+/** What the lookup is assumed to have done: a preview never runs it. */
 interface Assumed {
   assumedReads?: readonly string[]
-  assumedDirection?: string
 }
 
 /** One of three nesting facets, each adding materials to the one before: the hat alone, a card at an opening, a
@@ -221,11 +220,6 @@ export interface PreviewCardPart {
       readableIds: readonly string[]
       assumedReads: readonly string[]
       rejectedReads: readonly { resourceId: string; message: string }[]
-    }
-    direct: {
-      status: "skipped_in_preview" | "not_applicable"
-      hasDirector: boolean
-      direction?: string
     }
   }
   /** The state the request read, per declared field. */
@@ -1035,7 +1029,7 @@ export const previewNarrate = (opts: PreviewNarrateInput): PreviewNarrateResult 
 
   // 4. Gate + disclosures + open windows
   const gate = here.gate({ state: overriddenState, events: turnEvents, before: preDisclosures })
-  const direction = turnDirection(assumed.assumedDirection ?? basePath.at(-1)?.notebook?.nextDirection, input.note)
+  const direction = turnDirection(undefined, input.note)
   deliveries = withLoreOffers(deliveries, resident, L.entries, gate.offered)
 
   const activeMotifs =
@@ -1328,11 +1322,6 @@ export const previewNarrate = (opts: PreviewNarrateInput): PreviewNarrateResult 
         readableIds: readableBefore,
         assumedReads,
         rejectedReads,
-      },
-      direct: {
-        status: card.director ? "skipped_in_preview" : "not_applicable",
-        hasDirector: !!card.director,
-        ...(direction && { direction }),
       },
     },
     fields: compiledState.listFields().map((f) => ({

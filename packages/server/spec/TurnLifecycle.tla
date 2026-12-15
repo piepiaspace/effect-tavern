@@ -21,7 +21,7 @@ EXTENDS Naturals
   Bounds:
   - MaxRuns = 2 (sufficient for withdrawn -> re-entrant start interference and all single-run races).
   - FixedGuards = TRUE models the hardened code; FALSE disables the four lifecycle guards.
-  - Leaves out background prepareNotebook / pendingDream scheduling and multi-subscriber fan-out.
+  - Leaves out background prepareMotifs / pendingDream scheduling and multi-subscriber fan-out.
 *)
 
 CONSTANTS

@@ -1,37 +1,29 @@
 // Unified pre-turn decision funnel (`prepareTurn`):
-// 1. 0-LLM pre-checks (BoundDecision lookup + gate offers + deviation probe) -> (needLookup, needDirect)
-// 2. 0ms pass-through when (!needLookup && !needDirect)
-// 3. At most ONE LLM call (Fast Path B `calls.obj` or Heavy Path C `run_code`) tailored to (needLookup, needDirect)
+// 1. 0-LLM pre-checks (BoundDecision lookup + gate offers) -> needLookup
+// 2. 0ms pass-through when !needLookup
+// 3. At most ONE LLM call (Fast Path B `calls.obj` or Heavy Path C `run_code`) choosing what to deliver
+// Nothing here writes a direction: the player's line and note lead the turn, and off-stage material is reference.
 import { modelError } from "@effect-tavern/provider"
 import { Effect, Option, Schema } from "effect"
 import { catalogBlock, contextLookup, latest, type DeliverySnapshot, type Resource } from "../context.ts"
-import { HI, lookupQuestions, lookupSelect, probabilityOf } from "../decision.ts"
+import { lookupQuestions, lookupSelect } from "../decision.ts"
 import { epoch } from "../history.ts"
 import type { NodeId } from "../ids.ts"
-import { prose as proseOf, type Input, type StageNotebook, type Turn } from "../journal.ts"
+import { prose as proseOf, type Input, type Turn } from "../journal.ts"
 import type { Disclosure } from "../lore.ts"
-import type { callsFor, Decided, FullText } from "../pipeline/calls.ts"
+import type { callsFor, Decided } from "../pipeline/calls.ts"
 import type { Emit } from "../pipeline/events.ts"
-import { resolveNotebook } from "../pipeline/notebook.ts"
 import { failed } from "../pipeline/scene.ts"
 import { untilStop, type TurnSignal } from "../pipeline/signal.ts"
-import { directAsk, lookupAsk, tag, turnDirection } from "../request.ts"
+import { lookupAsk, turnDirection } from "../request.ts"
 import type { TurnError } from "../session.ts"
 import type { StageKey, StageRecord } from "../stage-state.ts"
 import { noteDirectory } from "./notes-host.ts"
 import type { Notes } from "./notes.ts"
 import { sandboxSessionFor } from "./sandbox-session.ts"
-import { isRecord, recentScenes, shouldUseDirectCodeMode, type ContextEngineDeps } from "./shared.ts"
+import { isRecord, recentScenes, shouldUseLookupCodeMode, type ContextEngineDeps } from "./shared.ts"
 
-const DEVIATION =
-  "Does the player's new input sharply redirect the story away from the previous scene, stage directions or established outline? Answer yes only for a material change of course that needs fresh direction. An ordinary continuation, pause or stylistic request is no."
-
-const LookupOnlyOutput = Schema.Struct({ deliver: Schema.Array(Schema.String) })
-const LookupWithDirectorOutput = Schema.Struct({
-  deliver: Schema.Array(Schema.String),
-  nextDirection: Schema.optionalKey(Schema.NullOr(Schema.String)),
-})
-const DirectionOnlyOutput = Schema.Struct({ nextDirection: Schema.optionalKey(Schema.NullOr(Schema.String)) })
+const LookupOutput = Schema.Struct({ deliver: Schema.Array(Schema.String) })
 
 export interface PrepareTurnInput {
   readonly emit: Emit
@@ -52,7 +44,6 @@ export interface PrepareTurnInput {
   readonly notes: Notes
   readonly deliveries: DeliverySnapshot[]
   readonly looked: Disclosure[]
-  readonly selectedCount: number
   readonly baseDirection?: string
   readonly runGate: (before: readonly Disclosure[]) => {
     readonly offered: readonly Disclosure[]
@@ -68,64 +59,10 @@ export interface PrepareTurnResult {
   readonly stages: { -readonly [K in StageKey]?: StageRecord }
 }
 
-export type PreTurnDirectPlan = "skip" | "probe" | "run"
-
-/** Pure mechanical gate for pre-turn `direct`: skips with 0ms pass-through when there is no playbook,
- *  inherited notebook, rules, fresh deliveries/offers, or pending lookup to steer. */
-export const planPreTurnDirect = (input: {
-  readonly hasDirector: boolean
-  readonly playbook?: string
-  readonly notebook?: StageNotebook
-  readonly hasRules: boolean
-  readonly first: boolean
-  readonly freshContext: boolean
-  readonly needLookup: boolean
-}): PreTurnDirectPlan => {
-  if (!input.hasDirector) return "skip"
-  if (input.needLookup) return "run"
-  const hasMaterial = Boolean(input.playbook || input.notebook || input.hasRules || input.freshContext)
-  if (!hasMaterial) return "skip"
-  return input.first || input.freshContext ? "run" : "probe"
-}
-
 export const makePrepareTurn = (deps: ContextEngineDeps) => {
-  const { card, compiledState, named, rules, calls, evidence, runCodeModeEffect } = deps
+  const { compiledState, calls, evidence, runCodeModeEffect } = deps
   const hasSandbox = Boolean(runCodeModeEffect)
   const sandbox = runCodeModeEffect && sandboxSessionFor({ calls, evidence, runCodeModeEffect })
-  const directorSpec = card.director
-  const playbook =
-    typeof directorSpec === "object" && directorSpec.playbook !== undefined
-      ? named(directorSpec.playbook).trim() || undefined
-      : undefined
-  const hasDirector = Boolean(directorSpec)
-
-  const checkDeviation = (
-    emit: Emit,
-    parent: Turn,
-    notebook: StageNotebook | undefined,
-    input: Input,
-    fullText: FullText,
-  ) => {
-    const material = [
-      tag("scene", proseOf(parent)),
-      playbook && tag("playbook", playbook),
-      notebook && tag("notebook", JSON.stringify(notebook)),
-      tag("input", [input.text, input.note].filter(Boolean).join("\n")),
-    ]
-      .filter(Boolean)
-      .join("\n\n")
-    return calls.decisionPass(
-      emit,
-      "direct",
-      material,
-      { deviation: { type: "boolean", instructions: DEVIATION } },
-      (answers) => {
-        const p = probabilityOf(answers.deviation)
-        return { lines: [{ label: DEVIATION, p, band: [HI, HI] }], ...(p !== null && { value: p > HI }) }
-      },
-      { semantic: true, fullText },
-    )
-  }
 
   return (args: PrepareTurnInput): Effect.Effect<PrepareTurnResult | undefined, TurnError> =>
     Effect.gen(function* () {
@@ -146,7 +83,6 @@ export const makePrepareTurn = (deps: ContextEngineDeps) => {
         notes,
         deliveries: initialDeliveries,
         looked,
-        selectedCount,
         baseDirection,
         runGate,
         applyOffers,
@@ -160,15 +96,10 @@ export const makePrepareTurn = (deps: ContextEngineDeps) => {
       const hasInput = Boolean(input.text || input.note || input.invoke?.length)
       const lookup = contextLookup(resources, latest([...resident, ...deliveries]))
       const visibleState = compiledState.isEmpty ? undefined : compiledState.visibleState(openState)
-      const newsVisibleState = compiledState.isEmpty ? undefined : compiledState.newsState(openState)
       const visibleStateText = compiledState.newsStateText(openState)
-      const parent = !boundary ? path.at(-1) : undefined
-      const ready = parent?.notebook?.nextDirection
-      const notebook = hasDirector ? resolveNotebook(path, ready) : undefined
-      const first = !parent || (!parent.notebook && parent.parent === null && !parent.input.text && !parent.input.note)
       const queryText = input.text || input.note || ""
 
-      // ── Phase 1: 0-LLM pre-checks (BoundDecision lookup + gate offers + deviation probe) ──
+      // ── Phase 1: 0-LLM pre-checks (BoundDecision lookup + gate offers) ──
       let decider: Decided | undefined
       let needLookup = false
       let judgesEvaluated = false
@@ -231,90 +162,40 @@ export const makePrepareTurn = (deps: ContextEngineDeps) => {
         }
       }
 
-      // Pure gate preview so `needDirect` sees any offers already open before the LLM step;
-      // actual `applyOffers` runs after lookup so layer-1 deliveries always precede layer-2 offers.
+      // Pure gate preview; actual `applyOffers` runs after lookup so layer-1 deliveries always precede layer-2 offers.
       const preGate = runGate(looked)
-
-      let needDirect = false
-      const freshContext = selectedCount > 0 || lookup.delivered.length > 0 || preGate.offered.length > 0
-      const directPlan = planPreTurnDirect({
-        hasDirector,
-        playbook,
-        notebook,
-        hasRules: rules().length > 0,
-        first,
-        freshContext,
-        needLookup,
-      })
-      if (directPlan === "run") {
-        needDirect = true
-      } else if (directPlan === "probe" && parent) {
-        const probe = yield* untilStop(
-          signal,
-          Effect.result(checkDeviation(emit, parent, notebook, input, { node: nodeId, path })),
-        )
-        if (Option.isNone(probe)) return undefined
-        if (probe.value._tag === "Failure") stages.direct = failed(probe.value.failure)
-        else needDirect = Boolean(probe.value.success)
-      }
+      const direction = turnDirection(undefined, input.note)
 
       // ── Phase 2: 0ms zero-call pass-through ──
-      if (!needLookup && !needDirect) {
+      if (!needLookup) {
         deliveries = applyOffers(deliveries, preGate.offered)
-        return { deliveries, disclosures: preGate.disclosures, direction: turnDirection(ready, input.note), stages }
+        return { deliveries, disclosures: preGate.disclosures, direction, stages }
       }
 
-      // ── Phase 3: At most ONE LLM call tailored to (needLookup, needDirect) ──
-      const phase: "lookup" | "direct" = needLookup ? "lookup" : "direct"
-      const history = boundary ? [] : recentScenes(epoch(path))
+      // ── Phase 3: one LLM call choosing what to deliver ──
+      const history = boundary ? [] : recentScenes(epoch(path)).slice(-1)
       const directory = noteDirectory(notes)
-      let finalDirection = ready
 
       const llmStep = Effect.gen(function* () {
         const includeJudge = !judgesEvaluated
-        const view = needLookup ? lookup.catalog(queryText, { includeJudge }) : undefined
-        const model = yield* calls.resolveModel(phase, emit)
-        const useCode = shouldUseDirectCodeMode({
-          card,
-          needDirect,
-          catalog: view,
-          model,
-          hasSandbox,
+        const view = lookup.catalog(queryText, { includeJudge })
+        const model = yield* calls.resolveModel("lookup", emit)
+        const useCode = shouldUseLookupCodeMode({ catalog: view, model, hasSandbox })
+        const askDoc = lookupAsk({
+          context: latest([...resident, ...deliveries]).map(lookup.told),
+          state: visibleStateText,
+          derived: useCode ? (pre.derived as Readonly<Record<string, unknown>> | undefined) : undefined,
+          history,
+          ...(useCode && { codeMode: true }),
+          notes: directory,
+          catalog: catalogBlock(view, { includeJudge }),
         })
-        const buildLookupAsk = (codeMode: boolean) =>
-          lookupAsk({
-            context: latest([...resident, ...deliveries]).map(lookup.told),
-            state: visibleStateText,
-            derived:
-              codeMode || needDirect ? (pre.derived as Readonly<Record<string, unknown>> | undefined) : undefined,
-            notebook: needDirect ? notebook : undefined,
-            playbook: needDirect ? playbook : undefined,
-            rules: needDirect ? rules() : undefined,
-            history: needDirect ? history : history.slice(-1),
-            hasDirector: needDirect,
-            ...(codeMode && { codeMode: true }),
-            notes: directory,
-            catalog: catalogBlock(view!, { includeJudge }),
-          })
 
         if (useCode && sandbox) {
-          const askDoc = needLookup
-            ? buildLookupAsk(true)
-            : directAsk({
-                codeMode: true,
-                playbook,
-                rules: rules(),
-                history,
-                state: newsVisibleState ?? {},
-                derived: pre.derived as Readonly<Record<string, unknown>> | undefined,
-                notebook,
-                recalled: deliveries.map((x) => x.text),
-                notes: directory,
-              })
-          const run = yield* sandbox<{ readonly deliver: readonly string[]; readonly nextDirection?: string }>({
+          const run = yield* sandbox<{ readonly deliver: readonly string[] }>({
             emit,
             signal,
-            phase,
+            phase: "lookup",
             messages: calls.ask(pre, input, askDoc),
             model,
             seed,
@@ -326,94 +207,52 @@ export const makePrepareTurn = (deps: ContextEngineDeps) => {
               initialState: compiledState.initial,
               projectState: compiledState.visibleState,
               derived: (pre.derived as Readonly<Record<string, unknown>> | undefined) ?? {},
-              notebook,
               notes,
               lookup,
             },
-            decided: decisionFailed ? "off" : phase === "lookup" ? decider : undefined,
-            commitKeys: [...(needLookup ? ["deliver"] : []), ...(needDirect ? ["nextDirection"] : [])],
+            decided: decisionFailed ? "off" : decider,
+            commitKeys: ["deliver"],
             validateCommit: (val) => {
               if (!isRecord(val)) return { ok: false, message: "commit value must be an object" }
-              let deliver: string[] = []
-              if (needLookup && val["deliver"] !== undefined) {
-                const rawDeliver = val["deliver"]
-                if (!Array.isArray(rawDeliver) || !rawDeliver.every((x) => typeof x === "string"))
-                  return { ok: false, message: "`deliver` must be an array of resourceId strings" }
-                deliver = [...new Set(rawDeliver)]
-                if (deliver.length > 0) {
-                  const check = lookup.planDeliveries(deliver)
-                  if (!check.ok) return { ok: false, message: check.message }
-                }
+              const rawDeliver = val["deliver"] ?? []
+              if (!Array.isArray(rawDeliver) || !rawDeliver.every((x) => typeof x === "string"))
+                return { ok: false, message: "`deliver` must be an array of resourceId strings" }
+              const deliver = [...new Set(rawDeliver)]
+              if (deliver.length > 0) {
+                const check = lookup.planDeliveries(deliver)
+                if (!check.ok) return { ok: false, message: check.message }
               }
-              const rawDir = val["nextDirection"]
-              if (needDirect && rawDir !== undefined && rawDir !== null && typeof rawDir !== "string")
-                return { ok: false, message: "`nextDirection` must be a string or null when provided" }
-              const nextDirection = needDirect && typeof rawDir === "string" ? rawDir.trim() : ""
-              return { ok: true, value: { deliver, ...(nextDirection && { nextDirection }) } }
+              return { ok: true, value: { deliver } }
             },
           })
-          // Degrades in place: what phase 1 delivered and the prepared direction stand, and the stage says why.
+          // Degrades in place: what phase 1 delivered stands, and the stage says why.
           if (run.status !== "committed") {
-            stages[phase] = { status: "failed", error: run.error }
-            if (needLookup && needDirect) stages.direct = stages[phase]
+            stages.lookup = { status: "failed", error: run.error }
             return
           }
           if (run.value.deliver.length) {
             const res = lookup.read(run.value.deliver)
             if (!res.ok) return yield* modelError(new Error(res.message))
           }
-          if (needDirect) finalDirection = run.value.nextDirection
           return
         }
 
         // Fast Path B: single 0-tool `calls.obj`
-        if (needLookup) {
-          const outSchema = needDirect ? LookupWithDirectorOutput : LookupOnlyOutput
-          const result = (yield* calls.obj(emit, "lookup", outSchema, calls.ask(pre, input, buildLookupAsk(false)), {
-            resolved: model,
-          })) as { deliver?: readonly string[]; nextDirection?: string | null }
-          const validIds: string[] = []
-          for (const id of result.deliver ?? []) {
-            if (lookup.planDeliveries([...validIds, id]).ok) validIds.push(id)
-          }
-          if (validIds.length) lookup.read(validIds)
-          if (needDirect)
-            finalDirection =
-              typeof result.nextDirection === "string" ? result.nextDirection.trim() || undefined : undefined
-          return
+        const result = yield* calls.obj(emit, "lookup", LookupOutput, calls.ask(pre, input, askDoc), {
+          resolved: model,
+        })
+        const validIds: string[] = []
+        for (const id of result.deliver) {
+          if (lookup.planDeliveries([...validIds, id]).ok) validIds.push(id)
         }
-
-        const result = yield* calls.obj(
-          emit,
-          "direct",
-          DirectionOnlyOutput,
-          calls.ask(
-            pre,
-            input,
-            directAsk({
-              playbook,
-              rules: rules(),
-              history,
-              state: newsVisibleState ?? {},
-              derived: pre.derived as Readonly<Record<string, unknown>> | undefined,
-              notebook,
-              recalled: deliveries.map((d) => d.text),
-              notes: directory,
-            }),
-          ),
-          { resolved: model },
-        )
-        finalDirection = typeof result.nextDirection === "string" ? result.nextDirection.trim() || undefined : undefined
+        if (validIds.length) lookup.read(validIds)
       })
 
       const beforeDelivered = lookup.delivered.length
       const beforeDisclosures = lookup.disclosures.length
       const done = yield* untilStop(signal, Effect.result(llmStep))
       if (Option.isNone(done)) return undefined
-      if (done.value._tag === "Failure") {
-        stages[phase] = failed(done.value.failure)
-        if (needLookup && needDirect) stages.direct = stages[phase]
-      }
+      if (done.value._tag === "Failure") stages.lookup = failed(done.value.failure)
 
       if (lookup.delivered.length > beforeDelivered) deliveries.push(...lookup.delivered.slice(beforeDelivered))
       if (lookup.disclosures.length > beforeDisclosures) looked.push(...lookup.disclosures.slice(beforeDisclosures))
@@ -423,7 +262,7 @@ export const makePrepareTurn = (deps: ContextEngineDeps) => {
       return {
         deliveries,
         disclosures: gate.disclosures,
-        direction: turnDirection(finalDirection, input.note),
+        direction,
         stages,
       }
     })

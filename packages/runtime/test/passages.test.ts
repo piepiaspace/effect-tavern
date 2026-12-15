@@ -220,7 +220,6 @@ test("a passage opens a new window over the state it carries on", async () => {
   // A dynamic passage reads its own opening and the new window from lookup through record, before its node exists.
   const dynamicCard: Card = {
     ...card,
-    director: true,
     state: { ...card.state!, initial: { clock: 1, scene: { place: "old-world-place" } } },
     lore: [
       {

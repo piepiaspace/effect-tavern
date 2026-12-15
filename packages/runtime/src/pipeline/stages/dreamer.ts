@@ -32,30 +32,12 @@ import type { StoryLog } from "../story.ts"
 /** A cached token costs about a tenth of a fresh one: past ten times the fresh turns, the prefix costs more than they do. */
 const WARM_RATIO = 10
 
-/** The same turn as far as its scene goes: background notebook/motifs preparation (director.ts) and note edits
+/** The same turn as far as its scene goes: background motifs preparation (motifs.ts) and note edits
  *  may land alongside a dream on the same node, while prose/state/stage amendments invalidate an in-flight dream. */
 const sameScene = (a: Turn | undefined, b: Turn) => {
   if (a === b || !a) return a === b
-  const {
-    notebook: _na,
-    notebookEdited: _nea,
-    motifs: _ma,
-    noteOps: _oa,
-    dreamt: _da,
-    handoff: _ha,
-    stageRevision: _sa,
-    ...x
-  } = a
-  const {
-    notebook: _nb,
-    notebookEdited: _neb,
-    motifs: _mb,
-    noteOps: _ob,
-    dreamt: _db,
-    handoff: _hb,
-    stageRevision: _sb,
-    ...y
-  } = b
+  const { motifs: _ma, noteOps: _oa, dreamt: _da, handoff: _ha, stageRevision: _sa, ...x } = a
+  const { motifs: _mb, noteOps: _ob, dreamt: _db, handoff: _hb, stageRevision: _sb, ...y } = b
   const keys = new Set([...Object.keys(x), ...Object.keys(y)]) as Set<keyof typeof x>
   return [...keys].every((k) => x[k] === y[k])
 }

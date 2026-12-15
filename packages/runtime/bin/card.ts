@@ -8,8 +8,7 @@ import { checkCard, readCard, scaffold, templates } from "../support/author.ts"
 import { readPack, resolveScenarioPack } from "../support/pack.ts"
 import { runScenario } from "../support/scenario.ts"
 import { Hat, hatToolProblem, normalizeHatDelivery } from "../src/fragment.ts"
-import { view } from "../src/view.ts"
-import { phases } from "../src/session.ts"
+import { view, viewStages } from "../src/view.ts"
 import { previewText, previewViews } from "../src/view-preview.ts"
 import { plain, starter } from "../support/rows.ts"
 import { bunPreparePure } from "../support/sandbox.ts"
@@ -197,7 +196,7 @@ const show = Command.make(
     ),
     note: Flag.String("note").pipe(Flag.withDescription("sample player note for request assembly"), Flag.optional),
     prose: Flag.String("prose").pipe(
-      Flag.withDescription("sample narrator prose for direct, polish, or record stage preview"),
+      Flag.withDescription("sample narrator prose for polish or record stage preview"),
       Flag.optional,
     ),
     state: Flag.KeyValuePair("state").pipe(
@@ -208,7 +207,7 @@ const show = Command.make(
       Flag.withDescription("select the greeting to preview (0-based)"),
       Flag.optional,
     ),
-    stage: Flag.Literals("stage", phases).pipe(
+    stage: Flag.Literals("stage", viewStages).pipe(
       Flag.withDescription("the stage whose document to print (default narrate)"),
       Flag.optional,
     ),

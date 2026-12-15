@@ -315,12 +315,11 @@ test("the HTTP API over a real listener", () =>
     assert.equal(about["pov"], undefined) // undeclared = act
     // the card's projection: the openings whole, the fiction without its text, the guard and lore as counts
     assert.deepEqual(
-      [about["greetings"], about["guard"], about["lore"], about["director"], about["fiction"]],
+      [about["greetings"], about["guard"], about["lore"], about["fiction"]],
       [
         [{ text: "G" }],
         0,
         { entries: 0, layers: 0 },
-        false,
         [
           { id: "pei", label: "裴青舟" },
           { id: "pei-cool", label: "裴青舟（戒备）", when: { path: "bond", op: "lt", value: 8 } },

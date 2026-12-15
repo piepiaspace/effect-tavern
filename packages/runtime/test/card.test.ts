@@ -59,9 +59,6 @@ test("Greeting patches, card metadata, duplicate fiction id, catalogs, and theat
   assert.deepEqual(catalogued.theaters, [pics])
   assert.deepEqual(cardView(catalogued).catalogs, [cg])
   assert.throws(() => decodeCard({ ...full, catalogs: [{ id: "cg" }] }))
-  assert.equal(decodeCard({ ...full, director: {} }).director, true)
-  assert.deepEqual(decodeCard({ ...full, director: { codeMode: false } }).director, { codeMode: false })
-  assert.deepEqual(decodeCard({ ...full, director: { codeMode: true } }).director, { codeMode: true })
 })
 
 // catalogs: items by id with an optional `when` and variant files; a theater string property names one via `x-catalog`;

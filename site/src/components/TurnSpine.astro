@@ -23,14 +23,13 @@ interface Stage {
 const row1: Stage[] = [
   { id: "gate", kind: "code", role: isZh ? "按状态开放可读设定" : "Readable lore for this state" },
   { id: "lookup", kind: "hybrid", role: isZh ? "检索本轮资料" : "Retrieve context" },
-  { id: "direct", kind: "hybrid", role: isZh ? "按需刷新本轮导引" : "Refresh direction if needed" },
 ];
 
 const row2: Stage[] = [
   { id: "narrate", kind: "llm", role: isZh ? "流式叙事" : "Stream prose", always: true },
   { id: "polish", kind: "llm", role: isZh ? "去套话润色" : "Lexicon polish" },
   { id: "record ∥ theater", kind: "llm", role: isZh ? "并行记账与小剧场" : "Settle and play side scenes" },
-  { id: "direct", kind: "llm", role: isZh ? "后台准备下一轮场记" : "Prepare the next turn in the background" },
+  { id: "motifs ∥ dream", kind: "llm", role: isZh ? "后台提取意象与整理笔记" : "Motifs and notes in the background" },
 ];
 ---
 
@@ -55,8 +54,8 @@ const row2: Stage[] = [
     </div>
   </div>
 
-  <!-- Row 1: Optional retrieval and direction -->
-  <div class="ts-row grid grid-cols-2 items-stretch gap-2.5 sm:grid-cols-3">
+  <!-- Row 1: Optional retrieval -->
+  <div class="ts-row grid grid-cols-2 items-stretch gap-2.5">
     {row1.map((s, idx) => (
       <div class="ts-cell relative flex items-stretch">
         <div class="ts-node flex h-full w-full flex-col justify-between gap-1 rounded-xl border border-border bg-card px-3 py-2.5 shadow-sm">
@@ -88,7 +87,7 @@ const row2: Stage[] = [
     <span>{isZh ? "↓ 正文与结算" : "↓ Narration & commit"}</span>
   </div>
 
-  <!-- Row 2: Narration, settlement and sleep-time direction -->
+  <!-- Row 2: Narration, settlement and background upkeep -->
   <div class="ts-row mt-2.5 sm:mt-0 grid grid-cols-2 items-stretch gap-2.5 sm:grid-cols-4">
     {row2.map((s, idx) => (
       <div class="ts-cell relative flex items-stretch">

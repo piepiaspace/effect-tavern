@@ -18,7 +18,6 @@ const view = (over: Partial<CardView>): CardView => ({
   title: "t",
   origin: { via: "file" },
   greetings: [],
-  director: false,
   guard: 0,
   lore: { entries: 0, layers: 0 },
   tokens: { head: 0 },

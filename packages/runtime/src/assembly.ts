@@ -51,7 +51,6 @@ const cardMeta = (card: Card, compiled: CompiledState) => {
     source: card.source,
     heading: card.heading,
     hasPlayerCharacter: f.hasPlayerCharacter,
-    director: !!card.director,
     guard: card.guard.length,
     lore: { entries: card.lore.length, layers: card.lore.reduce((n, e) => n + loreLayers(e).length, 0) },
     tokens: { head: f.tokens },

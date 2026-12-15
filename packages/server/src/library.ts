@@ -152,7 +152,6 @@ const PreviewHead = {
 }
 const PreviewAssumed = {
   assumedReads: Schema.optional(Schema.Array(Schema.String)),
-  assumedDirection: Schema.optional(Schema.String),
 }
 /** The facet a preview cuts: the hat alone; a card at an opening (`cardId` or `candidateCard`); a story's node (`nodeId`
  *  absent: the story's head; null: before its first turn). */
@@ -1011,10 +1010,7 @@ export const library = ({
         throw new PreviewError({ status: 404, message: `no card ${id}`, code: "no-card" })
       }
 
-      const assumed = ({ assumedReads, assumedDirection }: Assumed) => ({
-        ...(assumedReads !== undefined && { assumedReads }),
-        ...(assumedDirection !== undefined && { assumedDirection }),
-      })
+      const assumed = ({ assumedReads }: Assumed) => ({ ...(assumedReads !== undefined && { assumedReads }) })
       const packNamesOf = (rows: Rows) => (rows.pack ? { [rows.pack.id]: rows.pack.name } : {})
 
       const at =

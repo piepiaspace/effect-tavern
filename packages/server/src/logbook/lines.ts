@@ -169,7 +169,7 @@ const pills = (e: Entry, lang: Lang): string[] => {
   }
   // the node's own outcomes: a pre stage that degraded, prose cut off upstream, a later stage failed or skipped
   const s = e.stages ?? {}
-  for (const k of ["lookup", "direct"] as const) if (s[k]?.status === "failed") out.push(`${k} ${w.degraded}`)
+  if (s.lookup?.status === "failed") out.push(`lookup ${w.degraded}`)
   if (s.narrate?.status === "failed") out.push(w.truncated)
   for (const k of ["polish", "record", "theater", "passage"] as const) {
     if (s[k]?.status === "failed") out.push(`${k} ${w.failed}`)

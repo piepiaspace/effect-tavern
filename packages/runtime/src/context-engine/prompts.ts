@@ -2,10 +2,6 @@
 
 export const STAGE_ROLE =
   'You are running an off-stage analysis pass for an interactive story. The standing context is reference for the narrator. Never continue the story, write in character, or address the player. Pronouns inside <persona> ("you"/"你"/"我") describe the player character, not you.'
-export const DIRECT =
-  "Provide a brief nextDirection for the narrator only when the playbook, rules, recent scenes, or recalled context call for guidance. Follow the player's lead when they redirect the scene; leave nextDirection unset for an ordinary continuation. Do not write dialogue or narrate."
-export const SLEEP_DIRECT =
-  "Review the settled state and recent scenes. Set a brief nextDirection for the following turn only if a concrete next beat is emerging. Keep beats and offscreen as concise lists of currently active outline progress and consequential off-stage developments—carry forward what is still active, drop what has resolved (return an empty list to clear a resolved list), and leave fields unset on quiet turns. Never invent activity to fill a field or dictate the player's next move."
 export const REVIEW_MOTIFS =
   "List a motif only when a distinctive image or turn of phrase recurs across multiple scenes above. Give one short description per repeated pattern in motifs, or omit it when none recur. Write each motif in the primary language of <recent_scenes>."
 export const RECORD_STATE =
@@ -19,7 +15,6 @@ export const HOST_TS_DECLARATION = `declare namespace host {
     function get(mode?: "full" | "news"): Readonly<State>;
     function pointer(path: string): unknown;
     function derived(): Readonly<Record<string, unknown>>;
-    function notebook(): Readonly<StageNotebook> | undefined;
     /** RFC 6902 JSON Patch from sinceNodeId (default: previous turn; null: initial state) to the current anchor state. */
     function diff(sinceNodeId?: number | null): Promise<ReadonlyArray<{ op: "add" | "remove" | "replace"; path: string; value?: unknown }>>;
   }
@@ -62,21 +57,12 @@ export const DREAM_HANDOFF = `
 const LOOKUP_CRITERIA =
   "When a catalog line carries [judge: ...], select it if <recent_scenes> and <input> satisfy that criterion; otherwise select entries that <input> (and player note) names, asks about, or acts on, skipping incidental comparisons and explicitly declined entries."
 
-const DIRECT_GUIDANCE =
-  "Set a brief `nextDirection` only when the playbook, rules, recent scenes, recalled context, or state call for guidance; follow the player's lead when they redirect the scene, and leave `nextDirection` unset (or null/empty) for an ordinary continuation."
-
 const LOOKUP_SANDBOX_PROTOCOL =
   'Use `run_code` to inspect lore (`host.lore.catalog/search/read`), branch history (`host.history.recent/search/window`), the kept notes listed in <notes> (`host.notes.list/search/read`), synchronous state (`host.state.*`), or decision probes (`host.decide`). `host.lore.read` is strictly read-only and delivers nothing by itself. Return `{ kind: "inspect", value }` if you need to read retrieved text before deciding, or return'
 
 export const CODE_MODE_PROMPTS = {
   lookupObj: `Choose the context this turn needs. ${LOOKUP_CRITERIA} Return the resource IDs to deliver in \`deliver\` (empty array when nothing is needed). Never reply to <input>, write dialogue, or continue the story.`,
-  lookupDirectObj: `Choose the context this turn needs in \`deliver\` (empty array when nothing is needed). ${LOOKUP_CRITERIA} ${DIRECT_GUIDANCE} Never write dialogue or continue the story.`,
   lookupCode: `Choose the context this turn needs. ${LOOKUP_CRITERIA} ${LOOKUP_SANDBOX_PROTOCOL} \`{ kind: "commit", value: { deliver?: string[] } }\` to finish. Only IDs in \`deliver\` are delivered to the narrator. Never write dialogue or continue the story.`,
-  lookupDirectCode: `Choose the context this turn needs and optional stage direction. ${LOOKUP_CRITERIA} ${DIRECT_GUIDANCE} ${LOOKUP_SANDBOX_PROTOCOL} \`{ kind: "commit", value: { deliver?: string[], nextDirection?: string | null } }\` to finish. Only IDs in \`deliver\` are delivered to the narrator. Never write dialogue or continue the story.`,
-  directCode:
-    'Use `run_code` to inspect synchronous state (`host.state.*`), lore (`host.lore.*`), branch history (`host.history.*`), kept notes (`host.notes.*`), or decision probes (`host.decide`). Return `{ kind: "inspect", value }` to examine fetched excerpts in the next step, or `{ kind: "commit", value: { nextDirection?: string | null } }` to finish (omit or pass `null` for `nextDirection` on an ordinary continuation). Never write dialogue or narrate.',
-  sleepCode:
-    'Use `run_code` to inspect synchronous state (`host.state.*`), `host.lore.*`, `host.history.*`, `host.notes.*`, and `host.decide` as needed. Return `{ kind: "inspect", value }` to examine fetched excerpts in the next step, or `{ kind: "commit", value: { nextDirection?, beats?, offscreen?, motifs? } }` to finish. Leave fields unset on quiet turns; never invent activity to fill a field.',
   recordCode:
     'Use `run_code` to update world state from <scene>. Clone `host.state.get()` synchronously (via `structuredClone(host.state.get())`) or read paths with `host.state.pointer(path)`, mutate only fields explicitly established in <scene>, and return `{ kind: "commit", value: { state: nextState, events?: string[] } }` with the full updated state object. Return `{ kind: "inspect", value }` only if you need to inspect large state slices first. Never invent events beyond <scene>.',
 } as const

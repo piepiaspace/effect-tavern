@@ -123,7 +123,7 @@ export const fetchNodes = async (): Promise<void> => {
 export const fetchStoryNodes = (storyId: StoryId, signal?: AbortSignal): Promise<TimelineSnapshot> =>
   got<TimelineSnapshot>(fetch(`${base}/nodes`, { headers: { "x-tavern-story": String(storyId) }, signal }))
 
-/** What the director and the lookup are assumed to have done: a preview runs neither. */
+/** What the lookup is assumed to have read and the direction assumed for the turn: a preview runs no stage. */
 type PreviewAssumed = {
   assumedReads?: readonly string[]
   assumedDirection?: string

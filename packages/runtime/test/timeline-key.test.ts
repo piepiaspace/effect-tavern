@@ -91,7 +91,6 @@ const Mutation = {
   fiction: Schema.Boolean,
   greetings: Schema.Boolean,
   guard: Schema.Boolean,
-  director: Schema.Boolean,
   lore: Schema.Boolean,
   cardLexicon: Schema.Literals(["keep", "disable", "text", "add", "drop"]),
   packLexicon: Schema.Literals(["keep", "disable", "text", "add", "drop"]),
@@ -138,7 +137,6 @@ const mutate = (m: Mutation): { card: Card; rows: Rows } => {
       fiction: m.fiction ? card.fiction.map((f) => ({ ...f, text: `${f.text ?? ""} 改写` })) : card.fiction,
       greetings: m.greetings ? card.greetings.map((g) => ({ ...g, text: `${g.text ?? ""} 改写` })) : card.greetings,
       guard: m.guard ? [...card.guard, "没有提到天气以外的事"] : card.guard,
-      director: m.director ? !card.director : card.director,
       lore: m.lore
         ? card.lore.map((e) =>
             e.layers ? { ...e, layers: e.layers.map((l) => l + " 改写") } : { ...e, text: `${e.text ?? ""} 改写` },

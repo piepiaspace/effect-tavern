@@ -30,12 +30,11 @@ export type StageRecord = typeof StageRecord.Type
  *  taken as the commit. */
 export type Degraded = "inspect_as_commit"
 
-/** A node's stage outcomes, sparse. lookup and direct are keyed
+/** A node's stage outcomes, sparse. lookup is keyed
  *  only when they degraded (failed, the turn went on without them); narrate only when its prose was cut off upstream
  *  (`end: "truncated"`). */
 export const StageMap = Schema.Struct({
   lookup: Schema.optionalKey(StageRecord),
-  direct: Schema.optionalKey(StageRecord),
   narrate: Schema.optionalKey(StageRecord),
   polish: Schema.optionalKey(StageRecord),
   record: Schema.optionalKey(StageRecord),

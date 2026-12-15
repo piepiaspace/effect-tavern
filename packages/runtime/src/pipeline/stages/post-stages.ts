@@ -7,7 +7,7 @@ import { textOf as proseOf } from "../../journal.ts"
 import { epoch } from "../../history.ts"
 import { setStage, type StageRecord } from "../../stage-state.ts"
 import { guard, type TurnSignal } from "../signal.ts"
-import { polishEchoEnabled } from "../notebook.ts"
+import { polishEchoEnabled } from "../motifs.ts"
 import { polishedTo } from "../outcome.ts"
 import {
   FLOOR,

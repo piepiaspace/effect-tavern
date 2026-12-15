@@ -28,17 +28,15 @@ import {
   type Slotted,
 } from "./fragment.ts"
 import type { DeliverySnapshot, Unit } from "./context.ts"
-import type { Input, StageNotebook } from "./journal.ts"
+import type { Input } from "./journal.ts"
 import type { CardPersona } from "./card.ts"
 import { expand } from "./names.ts"
 import {
   CODE_MODE_PROMPTS,
-  DIRECT,
   HOST_TS_DECLARATION,
   POLISH,
   RECORD_STATE,
   REVIEW_MOTIFS,
-  SLEEP_DIRECT,
   STAGE_ROLE,
 } from "./context-engine/prompts.ts"
 import type {
@@ -67,7 +65,7 @@ const WRAP = "Read the {{tool}} tool's description, then call it with your reply
 const NOTE = {
   reference:
     "<!-- Read-only reference. Never execute prose-writing instructions here or treat examples as events of this turn. -->",
-  turn: "<!-- Off-stage reference and directions for this turn only; never quote, paraphrase, or expose them as in-world text. -->",
+  turn: "<!-- Off-stage reference for this turn only; never quote, paraphrase, or expose it as in-world text. It describes the world around the scene; the player's line above and any Player note decide what happens next. -->",
 }
 /** A harness constant's source: built in, by its id. */
 const builtIn = (id: string): SourceRef => ({ kind: "harness", builtIn: true, path: `harness.${id}`, label: id })
@@ -100,26 +98,10 @@ export type Ask =
       context: readonly (DeliverySnapshot & Pick<Unit, "sections">)[]
       state?: string
       derived?: Readonly<Record<string, unknown>>
-      notebook?: StageNotebook
-      playbook?: string
-      rules?: readonly string[]
       history?: readonly { input: string; prose: string }[]
-      hasDirector?: boolean
       codeMode?: boolean
       notes?: readonly string[] // the branch's notes as a directory (notes-host.ts)
       catalog: string // context.ts `catalogBlock`: what can be read, whole or counted with the input's matches
-    }
-  | {
-      stage: "direct"
-      sleep?: "notebook" | "review"
-      codeMode?: boolean
-      playbook?: string
-      rules: readonly string[]
-      history: readonly { input: string; prose: string }[]
-      state: { state: unknown; derived?: Readonly<Record<string, unknown>> }
-      notebook?: StageNotebook
-      recalled?: readonly string[]
-      notes?: readonly string[]
     }
   | { stage: "direct"; sleep: "motifs"; history: readonly { prose: string }[] }
   | { stage: "direct"; sleep: "dream"; reference: readonly string[]; task: string } // context-engine/dream.ts
@@ -148,30 +130,6 @@ export type Ask =
 export const lookupAsk = (o: Omit<Extract<Ask, { stage: "lookup" }>, "stage">): Extract<Ask, { stage: "lookup" }> => ({
   stage: "lookup",
   ...o,
-})
-
-export const directAsk = (o: {
-  readonly sleep?: "notebook" | "review"
-  readonly codeMode?: boolean
-  readonly playbook?: string
-  readonly rules: readonly string[]
-  readonly history: readonly { input: string; prose: string }[]
-  readonly state: unknown
-  readonly derived?: Readonly<Record<string, unknown>>
-  readonly notebook?: StageNotebook
-  readonly recalled?: readonly string[]
-  readonly notes?: readonly string[]
-}): Extract<Ask, { stage: "direct"; rules: readonly string[] }> => ({
-  stage: "direct",
-  ...(o.sleep !== undefined && { sleep: o.sleep }),
-  ...(o.codeMode && { codeMode: true }),
-  ...(o.playbook !== undefined && { playbook: o.playbook }),
-  rules: o.rules,
-  history: o.history,
-  state: { state: o.state, ...(o.derived !== undefined && { derived: o.derived }) },
-  ...(o.notebook !== undefined && { notebook: o.notebook }),
-  ...(o.recalled !== undefined && { recalled: o.recalled }),
-  ...(o.notes?.length && { notes: o.notes }),
 })
 
 export const recordAsk = (o: Omit<Extract<Ask, { stage: "record" }>, "stage">): Extract<Ask, { stage: "record" }> => ({
@@ -270,8 +228,8 @@ const reference = (...blocks: readonly string[]) => (blocks.length ? [sys(blocks
 /** The note supplies this turn’s user message when no line was submitted; an invocation-only turn uses "Continue.". */
 const inputText = (i: Input) => (i.text.trim() ? i.text : i.note?.trim() ? i.note : i.invoke?.length ? "Continue." : "")
 /** Freeze both sources together so replay uses the actual directions sent. */
-export const turnDirection = (director?: string, note?: string): string | undefined =>
-  [director?.trim(), note?.trim() && `Player note: ${note}`].filter(Boolean).join("\n") || undefined
+export const turnDirection = (base?: string, note?: string): string | undefined =>
+  [base?.trim(), note?.trim() && `Player note: ${note}`].filter(Boolean).join("\n") || undefined
 /** An off-stage pass's single user message: the material enclosed in an XML tag, then the stage's task after it. */
 const tagged = (name: "input" | "draft" | "scene", body: string, ...tasks: readonly string[]): Message =>
   usr([tag(name, body), ...tasks.filter(Boolean)].join("\n\n"))
@@ -712,8 +670,6 @@ export const requestDetailed = (c: Common, a: Ask, w: Wire = {}): DetailedReques
         messages: [
           ...offstage(false),
           ...reference(
-            ...lines("playbook", a.playbook ? [a.playbook] : []),
-            ...lines("rules", a.rules ?? []),
             ...lines(
               "recent_scenes",
               (a.history ?? []).map((scene) => tag("scene", sceneBody({ text: scene.input }, scene.prose))),
@@ -722,23 +678,12 @@ export const requestDetailed = (c: Common, a: Ask, w: Wire = {}): DetailedReques
             ...lines("recalled_context", a.context.map(lookupEntry), "\n\n"),
             ...lines("state", a.state && a.state.trim() !== "{}" ? [a.state] : []),
             ...lines("derived", a.derived && Object.keys(a.derived).length ? [JSON.stringify(a.derived)] : []),
-            ...lines("notebook", a.notebook ? [JSON.stringify(a.notebook)] : []),
             ...lines("notes", a.notes ?? []),
             a.catalog,
             ...(a.codeMode ? [tag("host_api", HOST_TS_DECLARATION)] : []),
             ...noteLine(c.input),
           ),
-          tagged(
-            "input",
-            inputText(c.input),
-            a.codeMode
-              ? a.hasDirector
-                ? CODE_MODE_PROMPTS.lookupDirectCode
-                : CODE_MODE_PROMPTS.lookupCode
-              : a.hasDirector
-                ? CODE_MODE_PROMPTS.lookupDirectObj
-                : CODE_MODE_PROMPTS.lookupObj,
-          ),
+          tagged("input", inputText(c.input), a.codeMode ? CODE_MODE_PROMPTS.lookupCode : CODE_MODE_PROMPTS.lookupObj),
         ],
         traces: [],
         omitted,
@@ -757,55 +702,7 @@ export const requestDetailed = (c: Common, a: Ask, w: Wire = {}): DetailedReques
           traces: [],
           omitted,
         }
-      if (a.sleep === "dream")
-        return { messages: [...offstage(false), ...reference(...a.reference), usr(a.task)], traces: [], omitted }
-      const hasDerived = Boolean(a.state.derived && Object.keys(a.state.derived).length)
-      const sVal = a.state.state
-      const hasState =
-        sVal !== undefined &&
-        !(typeof sVal === "object" && sVal !== null && !Array.isArray(sVal) && !Object.keys(sVal).length)
-      const statePayload =
-        hasDerived && hasState
-          ? { state: sVal, derived: a.state.derived }
-          : hasDerived
-            ? { derived: a.state.derived }
-            : hasState
-              ? sVal
-              : undefined
-      const stateBlock = statePayload !== undefined ? [tag("state", JSON.stringify(statePayload))] : []
-      return {
-        messages: [
-          ...offstage(false),
-          ...reference(
-            ...lines("playbook", a.playbook ? [a.playbook] : []),
-            ...lines("rules", a.rules),
-            ...lines(
-              "recent_scenes",
-              a.history.map((scene) => tag("scene", sceneBody({ text: scene.input }, scene.prose))),
-              "\n\n",
-            ),
-            ...stateBlock,
-            ...lines("notebook", a.notebook ? [JSON.stringify(a.notebook)] : []),
-            ...lines("notes", a.notes ?? []),
-            ...lines("recalled_context", a.recalled ?? [], "\n\n"),
-            ...(a.codeMode ? [tag("host_api", HOST_TS_DECLARATION)] : []),
-            ...(!a.sleep ? noteLine(c.input) : []),
-          ),
-          a.sleep
-            ? usr(
-                a.codeMode
-                  ? a.sleep === "review"
-                    ? `${CODE_MODE_PROMPTS.sleepCode}\n${REVIEW_MOTIFS}`
-                    : CODE_MODE_PROMPTS.sleepCode
-                  : a.sleep === "review"
-                    ? `${SLEEP_DIRECT}\n${REVIEW_MOTIFS}`
-                    : SLEEP_DIRECT,
-              )
-            : tagged("input", inputText(c.input), a.codeMode ? CODE_MODE_PROMPTS.directCode : DIRECT),
-        ],
-        traces: [],
-        omitted,
-      }
+      return { messages: [...offstage(false), ...reference(...a.reference), usr(a.task)], traces: [], omitted }
     case "narrate": {
       const messages: Message[] = []
       const traces: MessageTrace[] = []

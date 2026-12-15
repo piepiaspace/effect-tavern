@@ -408,8 +408,8 @@ it.effect(
       const S = makeSession({
         card: {
           ...chat,
-          director: { codeMode: true },
-          lore: [lore("j", "亲密古风戏码时启用")],
+          // an incomplete catalog is what sends lookup to Code Mode
+          lore: [lore("j", "亲密古风戏码时启用"), ...Array.from({ length: 260 }, (_, i) => lore(`e${i}`))],
           theaters: [],
         },
         rows: () => ({}),

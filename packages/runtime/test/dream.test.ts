@@ -1,5 +1,13 @@
 import assert from "node:assert/strict"
-import { fake, fakeText, NoModel, type FakeCall, type FakeReply, type Model } from "@effect-tavern/provider"
+import {
+  fake,
+  fakeDecision,
+  fakeText,
+  NoModel,
+  type FakeCall,
+  type FakeReply,
+  type Model,
+} from "@effect-tavern/provider"
 import { Effect, Stream } from "effect"
 import { test } from "vite-plus/test"
 import type { Card } from "../src/card.ts"
@@ -37,8 +45,7 @@ const stage = (answer: (call: FakeCall) => unknown, model: Partial<Model> = {}, 
     return doc.phase === "narrate" ? { text: LONG } : defaultAnswer(doc, { options: [] })
   }
   const bound: Model = { ...fake(reply), ...model }
-  const card: Card = { ...chat, director: { playbook: "The west gate is closed." } }
-  const s = makeSession({ card, rows: () => ({}), model: () => bound, hat: (id) => hats[id] })
+  const s = makeSession({ card: chat, rows: () => ({}), model: () => bound, hat: (id) => hats[id] })
   const run = async (events: Events | undefined) => {
     const calls: Calls = []
     await Effect.runPromise(
@@ -233,21 +240,40 @@ test("the directory names each note and its turns, and groups by first name past
   assert.equal(lines[1], "地点/雾港 — about 地点/雾港 [turns: #7]")
 })
 
-test("every off-stage pass is told the notes; host.notes reads them within the budget", async () => {
-  const t = stage(() => ({}))
-  const root = t.s.greet({ text: "Fog." }).node!.id
-  t.s.setNote(root, { key: "人物/林晚", summary: "guarded", body: "She counts exits." })
-  const first = await t.act("Wait.", root)
-  await t.run(t.s.prepareNotebook(first, () => true))
-  const direct = t.asked.filter((c) => readStage(c).phase === "direct")
-  assert.ok(direct.length >= 2)
-  for (const c of direct)
-    assert.match(
-      said(c)
-        .map((m) => m.text)
-        .join("\n"),
-      /<notes>\n人物\/林晚 — guarded \[turns: #0\]\n<\/notes>/,
-    )
+test("lookup is told the notes; host.notes reads them within the budget", async () => {
+  const asked: FakeCall[] = []
+  const s = makeSession({
+    card: {
+      ...chat,
+      lore: [
+        {
+          id: "gate",
+          title: "West gate",
+          layers: ["The west gate is closed."],
+          unlock: { all: [] },
+          offer: { any: [] },
+        },
+      ],
+    },
+    rows: () => ({}),
+    model: () =>
+      fake((call) => {
+        asked.push(call)
+        const doc = readStage(call)
+        return doc.phase === "narrate" ? { text: LONG } : defaultAnswer(doc, { options: [] })
+      }),
+  })
+  const root = s.greet({ text: "Fog." }).node!.id
+  s.setNote(root, { key: "人物/林晚", summary: "guarded", body: "She counts exits." })
+  await Effect.runPromise(outcome(s.act(root, { text: "Wait." })))
+  const lookup = asked.filter((c) => readStage(c).phase === "lookup")
+  assert.equal(lookup.length, 1)
+  assert.match(
+    said(lookup[0])
+      .map((m) => m.text)
+      .join("\n"),
+    /<notes>\n人物\/林晚 — guarded \[turns: #0\]\n<\/notes>/,
+  )
 
   const { notes, bodies } = notesOf([
     ["人物/林晚", "She hides the ledger."],
@@ -283,23 +309,26 @@ test("every off-stage pass is told the notes; host.notes reads them within the b
   assert.throws(() => call("notes.search", 3), TypeError)
 })
 
-test("a dream committing first does not drop a concurrent prepareNotebook on the same node", async () => {
+test("a dream committing first does not drop concurrent motifs on the same node", async () => {
   const bound: Model = fake((call) => {
-    if (isDream(call)) return { text: JSON.stringify(keep("人物/林晚", "She counts exits.", [1])) }
     const doc = readStage(call)
+    if (Object.keys(doc.schemas ?? {}).includes("motifs"))
+      return { text: JSON.stringify({ motifs: ["The bell tower at dusk."] }) }
+    // past three long scenes the dream also asks for a handoff, so its task no longer ends the request
+    if (isDream(call) || doc.phase === "direct")
+      return { text: JSON.stringify(keep("人物/林晚", "She counts exits.", [1])) }
     if (doc.phase === "narrate") return { text: LONG }
-    if (doc.phase === "direct") return { text: JSON.stringify({ nextDirection: "Watch the bell tower." }) }
     return defaultAnswer(doc, { options: [] })
   })
-  const card: Card = { ...chat, director: { playbook: "The west gate is closed." } }
-  const s = makeSession({ card, rows: () => ({}), model: () => bound })
-  const root = s.greet({ text: "Fog." }).node!.id
-  const base = (await Effect.runPromise(outcome(s.act(root, { text: "Wait." })))).id
+  // Motifs need three recent scenes and, with no polish draft to compare, a decision model.
+  const s = makeSession({ card: chat, rows: () => ({}), model: () => bound, decision: () => fakeDecision(() => ({})) })
+  let base = s.greet({ text: "Fog." }).node!.id
+  for (const text of ["Wait.", "Listen.", "Look."]) base = (await Effect.runPromise(outcome(s.act(base, { text })))).id
 
   let dreamed = false
   await Effect.runPromise(
     Stream.runForEach(
-      s.prepareNotebook(base, () => true)!,
+      s.prepareMotifs(base, () => true)!,
       (e) =>
         e.kind === "call" && !dreamed
           ? Effect.promise(async () => {
@@ -313,7 +342,7 @@ test("a dream committing first does not drop a concurrent prepareNotebook on the
     ),
   )
   assert.equal(dreamed, true)
-  assert.equal(s.log.nodes.get(base)!.notebook?.nextDirection, "Watch the bell tower.")
+  assert.deepEqual(s.log.nodes.get(base)!.motifs, ["The bell tower at dusk."])
   assert.equal(s.note(base, "人物/林晚").body, "She counts exits.")
 })
 
@@ -352,7 +381,6 @@ test("a chapter boundary triggers automatic dreaming under the token threshold; 
   })
   const card: Card = {
     ...chat,
-    director: { playbook: "The west gate is closed." },
     passages: [{ when: { all: [] }, boundary: true, note: "Act two." }],
   }
   let dropNarrate = false
@@ -408,9 +436,8 @@ test("heterogeneous direct vs narrate skips warm onTop and runs alone on direct"
     connection: "conn/direct",
     format: "openai-compatible",
   }
-  const card: Card = { ...chat, director: { playbook: "The west gate is closed." } }
   const s = makeSession({
-    card,
+    card: chat,
     rows: () => ({}),
     model: (phase) => (phase === "narrate" ? narrateModel : directModel),
   })
@@ -517,7 +544,7 @@ test("amending base or an ancestor while prepareDream is in flight aborts stale 
   }
 })
 
-test("concurrent prepareNotebook and setNote on another key do not invalidate an in-flight prepareDream", async () => {
+test("concurrent motifs and setNote on another key do not invalidate an in-flight prepareDream", async () => {
   const dreamStarted = Promise.withResolvers<void>()
   const bound: Model = {
     ...fake((call): FakeReply => {
@@ -534,38 +561,39 @@ test("concurrent prepareNotebook and setNote on another key do not invalidate an
       }
       const doc = readStage(call)
       if (doc.phase === "narrate") return { text: LONG }
-      if (doc.phase === "direct") return { text: JSON.stringify({ nextDirection: "Head to the bell tower." }) }
+      if (doc.phase === "direct") return { text: JSON.stringify({ motifs: ["The bell tower at dusk."] }) }
       return defaultAnswer(doc, { options: [] })
     }),
     format: "anthropic",
   }
-  const card: Card = { ...chat, director: { playbook: "The west gate is closed." } }
+  // Motifs need three recent scenes and, with no polish draft to compare, a decision model.
   const s = makeSession({
-    card,
+    card: chat,
     rows: () => ({}),
     model: () => bound,
+    decision: () => fakeDecision(() => ({})),
     policy: { lowTarget: 950, prewarm: 850, swapCeiling: 1600, keep: 4 },
   })
-  const root = s.greet({ text: "Fog." }).node!.id
-  const base = (await Effect.runPromise(outcome(s.act(root, { text: "Wait." })))).id
+  let base = s.greet({ text: "Fog." }).node!.id
+  for (const text of ["Wait.", "Listen.", "Look."]) base = (await Effect.runPromise(outcome(s.act(base, { text })))).id
 
   const dreamEvents = s.prepareDream(base)!
   assert.ok(dreamEvents)
   const dreaming = Effect.runPromise(Stream.runDrain(dreamEvents))
   await dreamStarted.promise
-  // Both prepareNotebook (which updates notebook + bumps stageRevision) and setNote (another key)
+  // Both prepareMotifs (which writes motifs + bumps stageRevision) and setNote (another key)
   // commit while prepareDream is still in flight.
-  await Effect.runPromise(Stream.runDrain(s.prepareNotebook(base, () => true)!))
+  await Effect.runPromise(Stream.runDrain(s.prepareMotifs(base, () => true)!))
   s.setNote(base, { key: "地点/雾港", summary: "player note", body: "Player wrote this." })
   assert.equal(s.log.nodes.get(base)!.dreamt, undefined, "prepareDream should still be in flight")
-  assert.equal(s.log.nodes.get(base)!.notebook?.nextDirection, "Head to the bell tower.")
+  assert.deepEqual(s.log.nodes.get(base)!.motifs, ["The bell tower at dusk."])
   assert.ok((s.log.nodes.get(base)!.stageRevision ?? 0) >= 1)
 
   await dreaming
   const committed = s.log.nodes.get(base)!
   assert.equal(committed.dreamt, true)
   assert.equal(committed.handoff, "Fresh handoff.")
-  assert.equal(committed.notebook?.nextDirection, "Head to the bell tower.")
+  assert.deepEqual(committed.motifs, ["The bell tower at dusk."])
   assert.equal(s.note(base, "人物/林晚").body, "Dreamt note.")
   assert.equal(s.note(base, "地点/雾港").body, "Player wrote this.")
 })

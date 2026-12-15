@@ -2,7 +2,7 @@ import { test } from "vite-plus/test"
 import { HatId, NodeId, ProductId } from "../src/ids.ts"
 // Every call a stage makes is reported by exactly one `call` event, landed or failed: a failed one carries the fault
 // (provider fault.ts `readFault`) and the model's id, and comes before the stream fails. One turn on the self-check card
-// with a director and a lexicon (every stage but direct goes out: nothing is open), then the same turn failing at each stage in turn, and a demand.
+// with a lexicon (lookup, narrate, polish and record go out), then the same turn failing at each stage in turn, and a demand.
 import assert from "node:assert/strict"
 import { bind, fake, type FakeCall, type Model } from "@effect-tavern/provider"
 import { Cause, Effect, Exit, Stream } from "effect"
@@ -17,7 +17,6 @@ import { defaultAnswer, readStage } from "../support/script.ts"
 const base = await loadCard("wuxia")
 const card = {
   ...base,
-  director: true,
   hasPlayerCharacter: false,
   lexicon: [{ id: "phrase", pattern: "不是.{0,18}?而是", tag: "cliche" as const }],
 }
@@ -137,18 +136,17 @@ test("the output ceiling every stage sends is the model entry's own, and none wh
   }
 })
 
-// A failed narration or on-demand theater fails its stream. A failure in lookup, direct, polish or automatic record
+// A failed narration or on-demand theater fails its stream. A failure in lookup, polish or automatic record
 // leaves a stage outcome on the node. The call trace carries the fault in both cases.
 test("failed at each stage: the stage's call carries the fault; a stage the turn needs fails the stream", async () => {
   for (const [phase, demand, fails] of [
     ["lookup", false, false],
-    ["direct", false, false],
     ["narrate", false, true],
     ["polish", false, false],
     ["record", false, false],
     ["record", true, true],
   ] as const) {
-    const { events, exit, S } = await run(phase, demand, phase === "direct" ? { ...card, lore: [] } : undefined)
+    const { events, exit, S } = await run(phase, demand)
     const label = `${phase}${demand ? " (demand)" : ""}`
     assert.equal(calls(events).length, stages(events).length, label)
     if (!fails) {
@@ -605,15 +603,14 @@ test('HTTP-200 content-filter & empty-reply guards + Hat.deliver === "tool"', as
 
   // 4. Structured `obj()` stage (`direct`) with live `emit.observe` preserves `PROHIBITED_CONTENT` & `usage` on HTTP 200
   {
-    const guardedCard = { ...chat, director: true, guard: ["Never reveal the password."] }
-    const directSession = makeSession({
-      card: guardedCard,
+    const recordSession = makeSession({
+      card: chat,
       rows: () => theatersOff,
       model: (phase, onExchange) =>
-        phase === "direct"
+        phase === "record"
           ? bind(
               {
-                id: "g/direct",
+                id: "g/record",
                 format: "gemini",
                 endpoint: { url: "https://generativelanguage.googleapis.com", resolution: "format-default" },
                 credential: { type: "api_key", key: "AIzaSyTest0123456789abcdef" },
@@ -631,19 +628,19 @@ test('HTTP-200 content-filter & empty-reply guards + Hat.deliver === "tool"', as
             )
           : scripted(),
     })
-    const r0 = directSession.greet({ text: "Opening." }).node!
-    const directTurn = await collectEvents(directSession.act(r0.id, { text: "Speak." }))
-    // direct's failure is an outcome on the node; the turn goes on
-    assert.ok(Exit.isSuccess(directTurn.exit))
-    assert.equal(directSession.log.nodes.get(NodeId.make(1))?.stages?.direct?.status, "failed")
-    const directCall = calls(directTurn.events).find((c) => c.phase === "direct")!
-    assert.match(directCall.fault?.message ?? "", /PROHIBITED_CONTENT/)
-    assert.equal(directCall.usage.input, 12)
-    const directEx = directTurn.events.find(
-      (e) => e.kind === "exchange" && e.phase === "direct" && e.exchange.kind === "response",
+    const r0 = recordSession.greet({ text: "Opening." }).node!
+    const recordTurn = await collectEvents(recordSession.act(r0.id, { text: "Speak." }))
+    // record's failure is an outcome on the node; the turn goes on
+    assert.ok(Exit.isSuccess(recordTurn.exit))
+    assert.equal(recordSession.log.nodes.get(NodeId.make(1))?.stages?.record?.status, "failed")
+    const recordCall = calls(recordTurn.events).find((c) => c.phase === "record")!
+    assert.match(recordCall.fault?.message ?? "", /PROHIBITED_CONTENT/)
+    assert.equal(recordCall.usage.input, 12)
+    const recordEx = recordTurn.events.find(
+      (e) => e.kind === "exchange" && e.phase === "record" && e.exchange.kind === "response",
     )
-    assert.ok(directEx && directEx.kind === "exchange" && directEx.exchange.kind === "response")
-    assert.match(directEx.exchange.error ?? "", /PROHIBITED_CONTENT/)
+    assert.ok(recordEx && recordEx.kind === "exchange" && recordEx.exchange.kind === "response")
+    assert.match(recordEx.exchange.error ?? "", /PROHIBITED_CONTENT/)
   }
 
   // 5. Hat tool handshake fast-fails when `M.tools === false`
@@ -662,7 +659,6 @@ test('HTTP-200 content-filter & empty-reply guards + Hat.deliver === "tool"', as
     let polishToolsEnabled = false
     const richCard = {
       ...chat,
-      director: true,
       names: { char: "Lin" },
       guard: ["Never break character."],
       lexicon: [{ id: "phrase", pattern: "发白", tag: "cliche" as const }],

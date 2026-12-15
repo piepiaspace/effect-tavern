@@ -34,12 +34,15 @@ const lore = (id: string, body = `${id} body`): Card["lore"][number] => ({
   unlock: { all: [] },
   offer: { any: [] },
 })
+// more units than a catalog lists whole (context.ts CATALOG_UNITS = 256)
+const filler = Array.from({ length: 257 }, (_, i) => lore(`filler${i}`, "Filler."))
 const fixture = (
   entries: Card["lore"],
   answer: (o: FakeCall, n: number) => FakeReply,
   decision?: () => BoundDecision | undefined,
   opening = "opening",
-  director?: Card["director"],
+  /** Pads the catalog past what a request can list whole: an incomplete catalog is what sends lookup to Code Mode. */
+  codeMode = false,
 ) => {
   let n = 0
   const lookup: FakeCall[] = []
@@ -50,7 +53,7 @@ const fixture = (
   })
   const other = fake((o) => defaultAnswer(readStage(o), { notes: "a note" }))
   const S = makeSession({
-    card: { ...chat, lore: entries, theaters: [], ...(director !== undefined && { director }) },
+    card: { ...chat, lore: codeMode ? [...entries, ...filler] : entries, theaters: [] },
     rows: () => ({}),
     model: (p) => (p === "lookup" ? light : other),
     decision,
@@ -140,7 +143,7 @@ test("Multi-hop follows run_code inspect then commit", async () => {
     },
     undefined,
     "opening",
-    { playbook: "", codeMode: true },
+    true,
   )
   const t = await f.go(f.S.act(f.g.id, { text: "about a", note: "look carefully" }))
   assert.equal(f.lookup.length, 2)
@@ -207,7 +210,7 @@ test("Recoverable permission errors return to the model; forbidden text never re
           : runCode('return { kind: "commit", value: { deliver: ["card:a"] } }'),
     undefined,
     "opening",
-    { playbook: "", codeMode: true },
+    true,
   )
   const t = await f.go(f.S.act(f.g.id, { text: "find" }))
   assert.deepEqual(t.read, [{ id: "a", layer: 1 }])
@@ -263,10 +266,13 @@ test("A complete catalog at its character bound still keeps the first request un
 })
 
 test("Infinite inspect loop is bounded at maxSteps=4", async () => {
-  const f = fixture(entries, () => runCode('return { kind: "inspect", value: { probe: 1 } }'), undefined, "opening", {
-    playbook: "",
-    codeMode: true,
-  })
+  const f = fixture(
+    entries,
+    () => runCode('return { kind: "inspect", value: { probe: 1 } }'),
+    undefined,
+    "opening",
+    true,
+  )
   const t = await f.go(f.S.act(f.g.id, { text: "find" }))
   assert.equal(f.lookup.length, 4)
   assert.equal(t.deliveries.length, 0)
@@ -282,7 +288,7 @@ test("A commit labeled inspect on the last step is taken as the commit, and its 
         : runCode('return { kind: "inspect", value: { deliver: ["card:a", "card:a"] } }'),
     undefined,
     "opening",
-    { playbook: "", codeMode: true },
+    true,
   )
   const t = await f.go(f.S.act(f.g.id, { text: "find" }))
   assert.equal(f.lookup.length, 4)
@@ -296,16 +302,11 @@ test("A commit labeled inspect on the last step is taken as the commit, and its 
   assert.deepEqual(out["value"], { kind: "commit", value: { deliver: ["card:a"] } }, "reported as checked, not as sent")
 })
 
-test("A last inspect that is not wholly a commit stays data: the stage says why and keeps the prepared direction", async () => {
+test("A last inspect that is not wholly a commit stays data: the stage says why", async () => {
   for (const value of ['{ deliver: ["card:a"], seen: 1 }', "{}", '{ deliver: ["card:none"] }']) {
-    const f = fixture(entries, () => runCode(`return { kind: "inspect", value: ${value} }`), undefined, "opening", {
-      playbook: "Arc.",
-      codeMode: true,
-    })
-    f.S.setNotebook(f.g.id, { nextDirection: "The storm breaks." })
+    const f = fixture(entries, () => runCode(`return { kind: "inspect", value: ${value} }`), undefined, "opening", true)
     const t = await f.go(f.S.act(f.g.id, { text: "find" }))
     assert.deepEqual(t.deliveries, [])
-    assert.equal(t.direction, "The storm breaks.")
     assert.equal(t.stages?.lookup?.status, "failed")
     assert.match(t.stages?.lookup?.error ?? "", /budget_exhausted: steps/)
   }
@@ -545,7 +546,7 @@ test("Session: a locked entry's sections are neither readable nor searchable", a
             : runCode('return { kind: "commit", value: { deliver: [] } }'),
     undefined,
     "opening",
-    { playbook: "", codeMode: true },
+    true,
   )
   const t1 = await f.go(f.S.act(f.g.id, { text: "who keeps the light" }))
   assert.ok(JSON.stringify(f.lookup[1].prompt).includes("unavailable"))

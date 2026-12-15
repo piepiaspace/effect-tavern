@@ -78,8 +78,6 @@ test("Editing either half preserves the other; clearing the last meaningful fiel
 test("A new standing entry is visible to background stages unless its author selects narration only", () => {
   let m = manuscriptOf(blank)
   assert.deepEqual(m, {
-    director: false,
-    playbook: "",
     title: "",
     summary: "",
     hasPlayerCharacter: true,
@@ -292,16 +290,9 @@ test("Constrained fiction (`when` / dialogue `role`), multi-layer lore (`layers`
       },
     ],
     guard: ["不替玩家说话"],
-    director: { playbook: "留出答话的空隙。", codeMode: false },
   }
   const m = manuscriptOf(made)
   assert.ok(same(cardOf(made, m), made))
-  assert.deepEqual(cardOf(made, { ...m, playbook: "留意门外的人。" }).director, {
-    playbook: "留意门外的人。",
-    codeMode: false,
-  })
-  assert.deepEqual(cardOf(made, { ...m, playbook: "" }).director, { codeMode: false })
-  assert.equal(cardOf(made, { ...m, director: false }).director, undefined)
   assert.equal(m.prompts[3].layers?.length, 2)
   // Editing constrained fiction keeps `when`/`role` and order; editing layered/gated lore keeps `unlock`/`offer`; editing an opening keeps `note` and its effects
   const edited = cardOf(made, {
@@ -406,7 +397,6 @@ test("cardHoles(m, card) also scans read-only card fields, state prompts, and vi
     ...blank,
     passages: [{ when: { path: "step", op: "gte", value: 1 }, text: "来到{{town}}。", note: "{{guide}}带路。" }],
     guard: ["不要替{{user}}做决定，也别漏掉{{oath}}。"],
-    director: { playbook: "{{lord}}向{{envoy}}索回应兑现的诺言。" },
     theaters: [{ id: ProductId.make("note"), label: "记录", text: "记下{{item}}的去向", judge: "{{host}}在场" }],
     state: {
       schema: { type: "object", properties: { oath: { type: "string", "x-prompt": "{{scribe}}守护誓言" } } },
@@ -416,7 +406,7 @@ test("cardHoles(m, card) also scans read-only card fields, state prompts, and vi
   }
   const found = cardHoles(manuscriptOf(cardWithMacros), cardWithMacros)
   assert.ok(!found.includes("user"))
-  for (const key of ["town", "guide", "oath", "lord", "envoy", "host", "item", "scribe", "scribeName"]) {
+  for (const key of ["town", "guide", "oath", "host", "item", "scribe", "scribeName"]) {
     assert.ok(found.includes(key), `expected ${key} in ${found.join(",")}`)
   }
 })

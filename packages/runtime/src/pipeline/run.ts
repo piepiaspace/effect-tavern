@@ -1,12 +1,11 @@
 import { Effect, Stream } from "effect"
 import type { Assembly } from "../assembly.ts"
 import type { Greeting } from "../card.ts"
-import { cardRules, createContextEngine, type StoryContextPort } from "../context-engine/index.ts"
+import { createContextEngine, type StoryContextPort } from "../context-engine/index.ts"
 import type { Derived } from "../derived.ts"
 import { NodeId } from "../ids.ts"
 import type { Input, Opening } from "../journal.ts"
 import * as Log from "../log.ts"
-import { expand } from "../names.ts"
 import { Rejected } from "../rejected.ts"
 import type { RunCodeModeEffect } from "../sandbox/index.ts"
 import type { Change, Events, StageAction, Turn, TurnError } from "../session.ts"
@@ -16,7 +15,7 @@ import { emitting, type Emit } from "./events.ts"
 import { recordedTo, type RecordResult } from "./outcome.ts"
 import { readScene, sceneFor, unreadable, type Passage, type Transition } from "./scene.ts"
 import { guard, skippable, type TurnSignal } from "./signal.ts"
-import { directorFor } from "./stages/director.ts"
+import { motifsFor } from "./stages/motifs.ts"
 import { dreamerFor } from "./stages/dreamer.ts"
 import { narrationFor, type Landed } from "./stages/narration.ts"
 import { postStagesFor } from "./stages/post-stages.ts"
@@ -34,14 +33,12 @@ export const pipelineFor = (
     card: A.prepared.card,
     compiledState: A.prepared.state,
     compiledLogic: A.prepared.logic,
-    named: (text) => expand(text, A.resolved.names),
-    rules: () => cardRules(A.prepared.card, A.resolved.names),
     calls,
     evidence: runtime.evidence,
     runCodeModeEffect: runtime.runCodeModeEffect,
   })
   const scene = sceneFor(A, story, derived, calls, contextEngine)
-  const director = directorFor(scene, story, calls, contextEngine)
+  const motifs = motifsFor(scene, story, calls, contextEngine)
   const dreamer = dreamerFor(scene, story, calls, models.hat, runtime.evidence)
   const compose = narrationFor(scene, story, calls, models.hat, contextEngine)
   const { polishStage, theaters, theatersAgain, theaterOutcome } = postStagesFor(scene, story, calls)
@@ -219,7 +216,7 @@ export const pipelineFor = (
     named: scene.named,
     project: scene.project,
     change,
-    prepareNotebook: director.prepareNotebook,
+    prepareMotifs: motifs.prepareMotifs,
     prepareDream: dreamer.prepareDream,
     amend: scene.amend,
     turn,

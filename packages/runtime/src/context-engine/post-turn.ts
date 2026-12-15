@@ -1,45 +1,27 @@
-// Post-turn & sleep off-stage orchestration (`prepareSleep` and `runRecordCodeMode`).
+// Post-turn & sleep off-stage orchestration (`prepareMotifs` and `runRecordCodeMode`).
 import { modelError, type Model } from "@effect-tavern/provider"
 import { Effect, Schema } from "effect"
-import { contextLookup, latest, type DeliverySnapshot, type Resource } from "../context.ts"
 import { epoch } from "../history.ts"
 import type { NodeId } from "../ids.ts"
-import { StageNotebook, type Input, type Turn } from "../journal.ts"
+import type { Input, Turn } from "../journal.ts"
 import type { callsFor } from "../pipeline/calls.ts"
 import type { Emit } from "../pipeline/events.ts"
 import type { TurnSignal } from "../pipeline/signal.ts"
-import { directAsk, recordAsk } from "../request.ts"
+import { recordAsk } from "../request.ts"
 import type { TurnError } from "../session.ts"
 import { utf8Bytes } from "./evidence.ts"
-import { noteDirectory } from "./notes-host.ts"
 import type { Notes } from "./notes.ts"
 import { sandboxSessionFor } from "./sandbox-session.ts"
-import {
-  isRecord,
-  recentScenes,
-  RECORD_STATE_SNAPSHOT_MAX_BYTES,
-  shouldUseDirectCodeMode,
-  type ContextEngineDeps,
-} from "./shared.ts"
+import { isRecord, recentScenes, RECORD_STATE_SNAPSHOT_MAX_BYTES, type ContextEngineDeps } from "./shared.ts"
 
 const MotifsOutput = Schema.Struct({ motifs: Schema.optionalKey(Schema.Array(Schema.String)) })
-const EditorialNotesOutput = Schema.Struct({ ...StageNotebook.fields, ...MotifsOutput.fields })
-const decodeEditorialNotes = Schema.decodeUnknownSync(EditorialNotesOutput)
-const decodeStageNotebook = Schema.decodeUnknownSync(StageNotebook)
 
-export interface PrepareSleepInput {
+export interface PrepareMotifsInput {
   readonly emit: Emit
   readonly signal: TurnSignal
   readonly path: readonly Turn[]
   readonly node: Turn
   readonly pre: Parameters<ReturnType<typeof callsFor>["ask"]>[0]
-  readonly resources: readonly Resource[]
-  readonly resident: readonly DeliverySnapshot[]
-  /** The notes in force on `path`. */
-  readonly notes: Notes
-  readonly inherited?: StageNotebook
-  readonly direct: boolean
-  readonly review: boolean
 }
 
 export interface RunRecordCodeModeInput<T> {
@@ -60,109 +42,21 @@ export interface RunRecordCodeModeInput<T> {
 }
 
 export const makePostTurn = (deps: ContextEngineDeps) => {
-  const { card, compiledState, named, rules, calls, evidence, runCodeModeEffect } = deps
-  const hasSandbox = Boolean(runCodeModeEffect)
+  const { compiledState, calls, evidence, runCodeModeEffect } = deps
   const sandbox = runCodeModeEffect && sandboxSessionFor({ calls, evidence, runCodeModeEffect })
-  const directorSpec = card.director
-  const playbook =
-    typeof directorSpec === "object" && directorSpec.playbook !== undefined ? named(directorSpec.playbook) : undefined
 
-  const prepareSleep = (args: PrepareSleepInput): Effect.Effect<typeof EditorialNotesOutput.Type, TurnError> =>
+  /** The recurring imagery of the recent scenes, trimmed and once each; none on a quiet branch. */
+  const prepareMotifs = (args: PrepareMotifsInput): Effect.Effect<readonly string[], TurnError> =>
     Effect.gen(function* () {
-      const { emit, signal, path, node, pre, resources, resident, notes, inherited, direct, review } = args
+      const { emit, path, node, pre } = args
       const history = recentScenes(epoch(path))
-      if (!direct) {
-        return yield* calls.obj(
-          emit,
-          "direct",
-          MotifsOutput,
-          calls.ask(pre, node.input, { stage: "direct", sleep: "motifs", history }),
-        )
-      }
-
-      const rawState = pre.state as Schema.Json
-      const visibleState = compiledState.isEmpty ? ({} as Schema.Json) : compiledState.visibleState(rawState)
-      const newsVisibleState = compiledState.newsState(rawState)
-      const lookup = contextLookup(resources, latest([...resident, ...node.deliveries]))
-      const catalogView = lookup.catalog("")
-      const model = yield* calls.resolveModel("direct", emit)
-      const useCode = shouldUseDirectCodeMode({
-        card,
-        catalog: catalogView,
-        model,
-        hasSandbox,
-      })
-
-      if (useCode && sandbox) {
-        const decodeNotes = review ? decodeEditorialNotes : decodeStageNotebook
-        const run = yield* sandbox<typeof EditorialNotesOutput.Type>({
-          emit,
-          signal,
-          phase: "direct",
-          messages: calls.ask(
-            pre,
-            node.input,
-            directAsk({
-              sleep: review ? "review" : "notebook",
-              codeMode: true,
-              playbook,
-              rules: rules(),
-              history,
-              state: newsVisibleState,
-              derived: pre.derived as Readonly<Record<string, unknown>> | undefined,
-              notebook: inherited,
-              recalled: node.deliveries.map((d) => d.text),
-              notes: noteDirectory(notes),
-            }),
-          ),
-          model,
-          seed: node.seed ?? 0,
-          maxSteps: 4,
-          host: {
-            anchorNodeId: node.id,
-            anchorPath: path,
-            state: visibleState,
-            initialState: compiledState.initial,
-            projectState: compiledState.visibleState,
-            derived: (pre.derived as Readonly<Record<string, unknown>> | undefined) ?? {},
-            notebook: inherited,
-            notes,
-            lookup,
-          },
-          commitKeys: Object.keys((review ? EditorialNotesOutput : StageNotebook).fields),
-          validateCommit: (val) => {
-            try {
-              return { ok: true, value: decodeNotes(val ?? {}) }
-            } catch (cause) {
-              return { ok: false, message: cause instanceof Error ? cause.message : String(cause) }
-            }
-          },
-        })
-        // No commit leaves the branch's notes as they are: the node inherits its ancestors' notebook.
-        return run.status === "committed" ? run.value : {}
-      }
-
-      return yield* calls.obj(
+      const out = yield* calls.obj(
         emit,
         "direct",
-        review ? EditorialNotesOutput : StageNotebook,
-        calls.ask(
-          pre,
-          node.input,
-          directAsk({
-            sleep: review ? "review" : "notebook",
-            playbook,
-            rules: rules(),
-            history,
-            state: newsVisibleState,
-            derived: pre.derived as Readonly<Record<string, unknown>> | undefined,
-            notebook: inherited,
-            recalled: node.deliveries.map((d) => d.text),
-            notes: noteDirectory(notes),
-          }),
-        ),
-        { resolved: model },
+        MotifsOutput,
+        calls.ask(pre, node.input, { stage: "direct", sleep: "motifs", history }),
       )
+      return [...new Set(out.motifs?.map((s) => s.trim()).filter(Boolean))]
     })
 
   const runRecordCodeMode = <T>(args: RunRecordCodeModeInput<T>): Effect.Effect<T, TurnError> =>
@@ -234,5 +128,5 @@ export const makePostTurn = (deps: ContextEngineDeps) => {
       return run.value
     })
 
-  return { prepareSleep, runRecordCodeMode }
+  return { prepareMotifs, runRecordCodeMode }
 }

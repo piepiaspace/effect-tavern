@@ -53,7 +53,7 @@ test("prewarmed dream writes prose handoff without cutting; hitting swapCeiling 
   // chat Standing Head is ~660 tokens + ~85 tokens/turn:
   // 3 turns (~915) >= prewarm (850); 6 turns (~1170) <= swapCeiling (1220); 7 turns (~1255) > swapCeiling -> aligns to n3
   const policy: Policy = { lowTarget: 950, prewarm: 850, swapCeiling: 1220, keep: 4 }
-  const card: Card = { ...chat, director: { playbook: "Keep the fog ominous." } }
+  const card: Card = chat
   const s = makeSession({ card, rows: () => ({}), model: () => model, policy })
 
   const n0 = s.greet({ text: proseChunk }).node!.id

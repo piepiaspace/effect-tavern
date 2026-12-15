@@ -45,7 +45,7 @@ test("v25 libraries receive the v26 routing and stage cleanup", () => {
     open(file).close()
     const after = new Database(file)
     try {
-      assert.equal(after.query("pragma user_version").values()[0][0], 28)
+      assert.equal(after.query("pragma user_version").values()[0][0], 29)
       assert.deepEqual(JSON.parse((after.query("select json from routing").get() as { json: string }).json), {
         default: model,
         stages: { record: model },
@@ -145,7 +145,7 @@ test("v17 → v18: every old settlement and passage status becomes the node's st
 
     open(file).close()
     const after = new Database(file)
-    assert.equal(after.query("pragma user_version").values()[0][0], 28)
+    assert.equal(after.query("pragma user_version").values()[0][0], 29)
     const rows = after.query("select id, json from node where story = 1 order by id").all() as {
       id: number
       json: string
@@ -174,6 +174,54 @@ test("v17 → v18: every old settlement and passage status becomes the node's st
     const data = open(file)
     assert.equal(data.store(StoryId.make(1)).read()!.nodes.length, pairs.length + 1)
     data.close()
+  } finally {
+    rmSync(dir, { recursive: true, force: true })
+  }
+})
+
+test("v28 libraries lose the director whole: the card's spec, a node's notebook and its direct stage (#343)", () => {
+  const dir = mkdtempSync(join(tmpdir(), "tavern-v28-director-"))
+  const file = join(dir, "tavern.db")
+  try {
+    open(file).close()
+    const db = new Database(file)
+    const card = { id: "c", fiction: [], greetings: [], lore: [], guard: [], director: { playbook: "两句简介" } }
+    db.query("insert into card(id,title,json,updated) values('c','c',?,1)").run(JSON.stringify(card))
+    db.query("insert into story(id,card,head,next,updated) values(1,'c',1,2,1)").run()
+    db.query("insert into node(story,id,parent,json) values(1,0,null,?)").run(
+      JSON.stringify({
+        id: 0,
+        parent: null,
+        direction: "Player note: 独自出发",
+        notebook: { nextDirection: "天光后两人结伴上路", beats: ["辞行"] },
+        notebookEdited: true,
+        stages: { direct: { status: "failed", error: "blocked" } },
+      }),
+    )
+    db.query("insert into node(story,id,parent,json) values(1,1,0,?)").run(
+      JSON.stringify({
+        id: 1,
+        parent: 0,
+        motifs: ["灯影"],
+        stages: { direct: { status: "failed" }, record: { status: "committed" } },
+      }),
+    )
+    db.exec("pragma user_version=28")
+    db.close()
+    open(file).close()
+    const after = new Database(file)
+    try {
+      assert.equal(after.query("pragma user_version").values()[0][0], 29)
+      const { director: _, ...kept } = card
+      assert.deepEqual(JSON.parse((after.query("select json from card").get() as { json: string }).json), kept)
+      const node = (id: number) =>
+        JSON.parse((after.query("select json from node where id = ?").get(id) as { json: string }).json)
+      // the frozen direction a past narration read stays: it is what was sent
+      assert.deepEqual(node(0), { id: 0, parent: null, direction: "Player note: 独自出发" })
+      assert.deepEqual(node(1), { id: 1, parent: 0, motifs: ["灯影"], stages: { record: { status: "committed" } } })
+    } finally {
+      after.close()
+    }
   } finally {
     rmSync(dir, { recursive: true, force: true })
   }

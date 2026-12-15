@@ -1,6 +1,5 @@
-import { Predicate, Schema } from "effect"
+import { Schema } from "effect"
 import { NodeId, ProductId, ResourceId } from "./ids.ts"
-import { StageNotebook } from "./journal.ts"
 import { PatchStageId, PostStageId } from "./stage-state.ts"
 import { JsonPatchSchema } from "./state.ts"
 
@@ -49,11 +48,6 @@ export const Action = Schema.Union([
   }),
   Schema.Struct({ kind: Schema.Literal("setField"), node: NodeId, patches: JsonPatchSchema }),
   ...StageAction.members,
-  Schema.Struct({
-    kind: Schema.Literal("setNotebook"),
-    node: NodeId,
-    notebook: StageNotebook,
-  }),
   // a note of the branch written whole, on the node the player is at (context-engine/notes.ts)
   Schema.Struct({
     kind: Schema.Literal("setNote"),
@@ -66,6 +60,4 @@ export const Action = Schema.Union([
 ])
 export type Action = typeof Action.Type
 const decode = Schema.decodeUnknownSync(Action)
-// Every notebook field is optional. Stripping a misspelled key would turn a replacement into a clear.
-export const decodeAction = (input: unknown) =>
-  decode(input, Predicate.isObject(input) && input.kind === "setNotebook" ? { onExcessProperty: "error" } : undefined)
+export const decodeAction = (input: unknown) => decode(input)

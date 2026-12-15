@@ -42,7 +42,7 @@ test("only a confirmed motif paragraph reaches the writer", async () => {
     if (doc.phase === "direct") {
       assert.deepEqual(Object.keys(doc.schemas ?? {}), ["motifs"])
       for (const text of recent) assert.ok(prompt.includes(text))
-      assert.doesNotMatch(prompt, /private note|<state>|<standing_context>|<notebook>/)
+      assert.doesNotMatch(prompt, /private note|<state>|<standing_context>/)
       return { text: JSON.stringify({ motifs: [motif] }) }
     }
     if (doc.phase === "polish") {
@@ -72,14 +72,13 @@ test("only a confirmed motif paragraph reaches the writer", async () => {
   const first = await act(null, recent[0])
   const second = await act(first.id, recent[1])
   assert.equal(
-    s.prepareNotebook(second.id, () => true),
+    s.prepareMotifs(second.id, () => true),
     undefined,
   )
   const third = await act(second.id, recent[2])
-  await Effect.runPromise(Stream.runDrain(s.prepareNotebook(third.id, () => true)!))
+  await Effect.runPromise(Stream.runDrain(s.prepareMotifs(third.id, () => true)!))
   assert.deepEqual(phases.splice(0), ["narrate", "narrate", "narrate", "direct"])
   assert.deepEqual(s.log.nodes.get(third.id)?.motifs, [motif])
-  assert.equal(s.detail(third.id).notebook, undefined)
 
   const short = await act(third.id, repeat)
   assert.equal(prose(short), repeat)
@@ -102,7 +101,7 @@ test("only a confirmed motif paragraph reaches the writer", async () => {
     echo = disabled !== "echo"
     const child = await act(third.id, raw)
     assert.equal(
-      s.prepareNotebook(child.id, () => true),
+      s.prepareMotifs(child.id, () => true),
       undefined,
     )
     assert.deepEqual(phases.splice(0), ["narrate"], disabled)
@@ -111,7 +110,7 @@ test("only a confirmed motif paragraph reaches the writer", async () => {
   }
 })
 
-test("a directorless writing pack without Decision prepares motifs only after another polish rule fires", async () => {
+test("a writing pack without Decision prepares motifs only after another polish rule fires", async () => {
   const pack = createStarterPack()
   const phases: Phase[] = []
   let answer = ""
@@ -134,14 +133,14 @@ test("a directorless writing pack without Decision prepares motifs only after an
     const turn: Turn = await Effect.runPromise(outcome(s.act(parent, { text: "continue" })))
     parent = turn.id
     assert.equal(
-      s.prepareNotebook(turn.id, () => true),
+      s.prepareMotifs(turn.id, () => true),
       undefined,
     )
   }
   assert.deepEqual(phases.splice(0), ["narrate", "narrate", "narrate", "narrate"])
   answer = clean + "\n他深吸了一口气。"
   const hit = await Effect.runPromise(outcome(s.act(parent, { text: "go on" })))
-  await Effect.runPromise(Stream.runDrain(s.prepareNotebook(hit.id, () => true)!))
+  await Effect.runPromise(Stream.runDrain(s.prepareMotifs(hit.id, () => true)!))
   assert.deepEqual(phases, ["narrate", "polish", "direct"])
   assert.deepEqual(s.log.nodes.get(hit.id)?.motifs, [motif])
 })

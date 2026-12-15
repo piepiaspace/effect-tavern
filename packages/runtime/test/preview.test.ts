@@ -602,7 +602,7 @@ test("Unconfigured routing (`format: undefined`), scoped `unfilled_holes`, and h
   assert.equal(evOmitted.source.whenDetails?.[0]?.passed, false)
 })
 
-// 7. Short-circuit `any`/`all` in real session & preview, dynamic greeting outcome separation, explicit `assumedDirection`,
+// 7. Short-circuit `any`/`all` in real session & preview, dynamic greeting outcome separation,
 //    field sanitization, and multi-turn lore depth + superseded resident `modelSelectable`
 test("Short-circuit `any`/`all` in real session & preview, dynamic greeting outcome separation", async () => {
   // 7a. Short-circuit condition: `any` first branch true, second branch compares enum field as number
@@ -662,7 +662,7 @@ test("Short-circuit `any`/`all` in real session & preview, dynamic greeting outc
   await Effect.runPromise(Stream.runDrain(scSession.act(null, { text: "Go" })))
 
   // Preview on short-circuited `any` marks 2nd detail as `skipped: true`, does not leak opening `alarm` into Outcome,
-  // respects explicit `assumedDirection`, and sanitizes out-of-range/unknown fields.
+  // and sanitizes out-of-range/unknown fields.
   const scPreview = as(
     "card",
     previewNarrate({
@@ -672,17 +672,15 @@ test("Short-circuit `any`/`all` in real session & preview, dynamic greeting outc
       facet: "card",
       greetingIndex: 0,
       fields: { "/depth": 999, "/typo": 42 },
-      assumedDirection: "Stay by the lantern.",
     }),
   )
   const scSpan = scPreview.traces.flatMap((t) => t.spans).find((sp) => sp.source.fragmentId === "sc-frag")
   assert.ok(scSpan)
   assert.equal(scSpan.source.whenDetails?.[0]?.passed, true)
   assert.equal(scSpan.source.whenDetails?.[1]?.skipped, true)
-  // The opening's alarm discloses the secret before narration even without a director.
+  // The opening's alarm discloses the secret before narration.
   assert.equal(scPreview.resources.find((r) => r.resourceId === "card:secret")?.windowNextLayer, 2)
   assert.match(JSON.stringify(scPreview.messages), /Secret layer 2\./)
-  assert.match(scPreview.upstream.direct.direction!, /Stay by the lantern/)
   // Field sanitization: out-of-range `depth: 999` ignored (stays at initial 1), undeclared `typo` dropped
   assert.equal(scPreview.fields.find((f) => f.path === "/depth")?.value, 1)
   assert.deepEqual(

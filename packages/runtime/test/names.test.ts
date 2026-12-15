@@ -229,7 +229,6 @@ test("A session: known and unknown names at each entry point", async () => {
     for (const [c, phase, seen] of [
       [{ lore: [{ activation: "always" as const, id: "style", text: "F {{missing}}" }] }, "narrate", "F {{missing}}"],
       [{ fiction: [{ id: "f", text: "F {{missing}}" }] }, "narrate", "F {{missing}}"],
-      [{ director: true, guard: ["别替 {{user}} 说话"] }, "direct", "<rules>\n别替 {{user}} 说话"], // the guard line kept, the literal in it
       [{ lore: [{ id: "l", layers: ["L {{missing}}."], ...always }] }, "narrate", "L {{missing}}."],
       [{ lore: [{ id: "l", layers: ["L."], sections: [{ id: "s", text: "S {{missing}}." }], ...always }] }, "", ""],
     ] as [Partial<Card>, string, string][]) {
@@ -296,14 +295,6 @@ test("A session: known and unknown names at each entry point", async () => {
     const ran = await collect(Y.begin({ note: "开始" }))
     assert.ok(nodeOf(ran))
     assert.ok(!doc(ran, "narrate").some((m) => m.includes("{{char}}")))
-  }
-  // The director reads the guard with this story's names.
-  {
-    const guarded: Card = { ...card, director: true, lore: [], guard: ["RULE {{char}}"] }
-    const session = makeSession({ card: guarded, rows: () => plain, model: () => scripted })
-    const es = await collect(session.act(null, { text: "hi" }))
-    assert.ok(has(doc(es, "direct"), "RULE 依瑞丝"))
-    assert.ok(!has(doc(es, "narrate"), "RULE 依瑞丝"))
   }
 })
 

@@ -100,7 +100,7 @@ export const hasCardPersona = (card: { persona?: CardPersona }) =>
 export const personaLabel = (p?: CardPersona): string =>
   p?.name?.trim() || (p?.text?.trim() ?? "").split(/(?<=[。！？!?])\s*|(?<=\.)(?:\s+|$)/)[0]
 
-// ───────── Greetings, Passages, Director, Card ─────────
+// ───────── Greetings, Passages, Card ─────────
 
 export const Greeting = Schema.Struct({
   text: Schema.optionalKey(Schema.String),
@@ -121,15 +121,6 @@ export type Passage = typeof Passage.Type
 export const shownGreeting = ({ note, ...g }: Greeting) => ({ ...g, text: g.text ?? note?.split("\n")[0] ?? "" })
 export type ShownGreeting = ReturnType<typeof shownGreeting>
 
-export const DirectorSpec = Schema.Union([
-  Schema.Boolean,
-  Schema.Struct({
-    playbook: Schema.optionalKey(Schema.String),
-    codeMode: Schema.optionalKey(Schema.Boolean),
-  }),
-])
-export type DirectorSpec = typeof DirectorSpec.Type
-
 export const Card = Schema.Struct({
   id: CardId,
   title: Schema.optionalKey(Schema.String),
@@ -148,7 +139,6 @@ export const Card = Schema.Struct({
   over: Schema.optionalKey(Cond),
   lore: Schema.Array(LoreEntry),
   guard: Schema.Array(Schema.String),
-  director: Schema.optionalKey(DirectorSpec),
   views: Schema.optionalKey(Schema.Array(ViewShell)),
   catalogs: Schema.optionalKey(Schema.Array(Catalog)),
   theaters: Schema.optionalKey(Schema.Array(Theater)),
@@ -163,7 +153,5 @@ export const decodeCard = (value: unknown): Card => {
   if (value && typeof value === "object" && "lore" in value) checkContextPolicies(value.lore)
   const card = decodeCardSchema(value)
   for (const field of ["fiction", "lore", "lexicon", "theaters"] as const) checkAssetIds(field, card[field])
-  return typeof card.director === "object" && Object.keys(card.director).length === 0
-    ? { ...card, director: true }
-    : card
+  return card
 }

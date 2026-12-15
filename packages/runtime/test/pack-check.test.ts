@@ -149,7 +149,7 @@ entries:
   )
 })
 
-test("view supports pack/plain, direct/polish stages, input/note, pin section unlock, and omitted trace", () => {
+test("view supports pack/plain, polish stage, input/note, pin section unlock, and omitted trace", () => {
   const card = sampleCard()
   const pack = samplePack()
 
@@ -163,11 +163,6 @@ test("view supports pack/plain, direct/polish stages, input/note, pin section un
 
   const narratePlain = view(card, plain)
   assert.ok(!narratePlain.text.includes("冷硬笔法"))
-
-  const directView = view(card, { pack }, { stage: "direct", prose: "你被迫坐下。" })
-  assert.ok(directView.text.includes("<standing_context>"))
-  assert.ok(directView.text.includes("不得替玩家做决定"))
-  assert.ok(directView.text.includes("你被迫坐下"))
 
   const polishView = view(card, { pack }, { stage: "polish", prose: "灯火仿佛梦境一般摇晃。" })
   assert.ok(polishView.text.includes("<standing_context>"))

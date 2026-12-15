@@ -39,7 +39,7 @@ sidebar:
 | `tavern card sort <卡片> <草稿>` | 按段落把草稿放进卡片 |
 | `tavern card review <卡片>` | 检查前后是否一致 |
 
-`view` 可以用 `--stage`（`narrate`、`direct`、`record`、`lookup`、`polish`）选择阶段，用 `--pack` 或 `--plain` 切换写作包，用 `--input` / `--note` / `--prose` 提供示例文本，用 `--state` 修改字段值，用 `--hat` 加载帽子文件。`test` 可以传 `--pack`（或在 `scenario.yaml` 里写 `pack:`），并用 `expect.delivered` 断言送达的资源 ID。`compile` 和 `sort` 可以用 `-o` 把结果写入新文件。
+`view` 可以用 `--stage`（`narrate`、`record`、`lookup`、`polish`）选择阶段，用 `--pack` 或 `--plain` 切换写作包，用 `--input` / `--note` / `--prose` 提供示例文本，用 `--state` 修改字段值，用 `--hat` 加载帽子文件。`test` 可以传 `--pack`（或在 `scenario.yaml` 里写 `pack:`），并用 `expect.delivered` 断言送达的资源 ID。`compile` 和 `sort` 可以用 `-o` 把结果写入新文件。
 
 测试场景是一份 YAML 文件：
 
@@ -112,7 +112,6 @@ tavern play 1
 | `/act <文字>`、`/note <文字>` | 发送行动或场外指示 |
 | `/pin <条目> <文字>` | 发送文字，并在本轮使用指定条目 |
 | `/set <字段=值>` | 修改字段 |
-| `/notebook [JSON]` | 查看当前轮次的场记。传入 JSON 可替换场记，传入 `{}` 可清空。 |
 | `/notes [键名\|JSON]` | 列出当前分支的笔记，或查看某一条的全文。传入 JSON（`key`、`summary`、`body`）可写入一条。 |
 | `/forget <键名>` | 归档一条笔记 |
 | `/dream [节点]` | 立即整理当前分支的笔记 |

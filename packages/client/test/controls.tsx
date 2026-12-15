@@ -744,10 +744,12 @@ const run = async () => {
     })
     await quiet()
     check(
-      sendBtn()?.disabled === false && document.querySelector(`button[aria-label="${t("notebook.stop")}"]`),
+      sendBtn()?.disabled === false && document.querySelector(`button[aria-label="${t("composer.stopPreparation")}"]`),
       "sleep-time direction can be stopped independently while Send remains available",
     )
-    const stopButton = document.querySelector<HTMLButtonElement>(`button[aria-label="${t("notebook.stop")}"]`)
+    const stopButton = document.querySelector<HTMLButtonElement>(
+      `button[aria-label="${t("composer.stopPreparation")}"]`,
+    )
     stopButton?.click()
     check(await until(() => stopButton?.disabled && releaseStop), "Stop acknowledges the pending request")
     stopButton?.click()

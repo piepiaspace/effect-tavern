@@ -24,7 +24,9 @@ const reply: Msg = {
 const history: Msg[] = [{ role: "user", text: "hello" }, reply]
 const drawn = { text: "我拔剑。", note: "虚晃一招" }
 
-const asks: Record<Ask["stage"], Ask> = {
+/** The turn's stages; the off-stage "direct" route (motifs, dreams) has its own shapes (motifs.test.ts, dream.test.ts). */
+type Stage = Exclude<Ask["stage"], "direct">
+const asks: Record<Stage, Ask> = {
   lookup: {
     stage: "lookup",
     context: [
@@ -38,13 +40,6 @@ const asks: Record<Ask["stage"], Ask> = {
       },
     ],
     catalog: "Available (1, complete):\ncard:li Li.",
-  },
-  direct: {
-    stage: "direct",
-    rules: ["B does not die"],
-    state: { state: { hp: 40 } },
-    playbook: "Find Li",
-    history: [{ input: "hello", prose: "PROSE#1" }],
   },
   narrate: {
     stage: "narrate",
@@ -68,7 +63,7 @@ const asks: Record<Ask["stage"], Ask> = {
     prose: "PROSE#2",
   },
 }
-const stages = Object.keys(asks) as Ask["stage"][]
+const stages = Object.keys(asks) as Stage[]
 const offStages = stages.filter((s) => s !== "narrate")
 const bareNarrate: Extract<Ask, { stage: "narrate" }> = {
   stage: "narrate",
@@ -99,7 +94,7 @@ const allStages = (input: Common["input"]) =>
         s === "narrate" ? ({ ...asks.narrate, direction: turnDirection("quiet", input.note) } as Ask) : asks[s],
       ),
     ]),
-  ) as Record<Ask["stage"], Message[]>
+  ) as Record<Stage, Message[]>
 
 test("stage skeletons, authored head order, and visibility boundaries", () => {
   // Bare narrate produces only the player's user message.
@@ -137,10 +132,10 @@ test("stage skeletons, authored head order, and visibility boundaries", () => {
     assert.ok(text(ms[1]).includes("用第二人称写玩家"), s)
   }
 
-  // Only narrate sees card fiction. Direct reads recent prose in its own off-stage reference.
+  // Only narrate sees card fiction and the story's prose.
   for (const s of stages) {
     assert.equal(doc(line[s]).includes("A: swordsman"), s === "narrate", s)
-    assert.equal(doc(line[s]).includes("PROSE#1"), s === "narrate" || s === "direct", s)
+    assert.equal(doc(line[s]).includes("PROSE#1"), s === "narrate", s)
   }
 
   // Empty frame omits <standing_context> and places the cache breakpoint on the off-stage role message.
@@ -238,12 +233,6 @@ test("off-stage stage-specific sections, omissions, and readStage compatibility"
   assert.ok(lookupRef.includes("Player note: 虚晃一招"))
   assert.match(text(line.lookup[3]), /^<input>\n我拔剑。\n<\/input>\n\n\S/)
 
-  assert.equal(
-    text(line.direct[2]),
-    '<playbook>\nFind Li\n</playbook>\n\n<rules>\nB does not die\n</rules>\n\n<recent_scenes>\n<scene>\nPlayer\'s line: hello\n\nPROSE#1\n</scene>\n</recent_scenes>\n\n<state>\n{"hp":40}\n</state>\n\nPlayer note: 虚晃一招',
-  )
-  assert.match(text(line.direct[3]), /^<input>\n我拔剑。\n<\/input>\n\n\S/)
-
   // polish: <guide> omitted when empty, marked <draft> + task
   assert.equal(text(line.polish[2]), "<guide>\n- cliche: stock image\n</guide>")
   assert.match(text(line.polish[3]), /^<draft>\nA\. <target id="hit-1"[^>]*>指节发白。<\/target>B\.\n<\/draft>\n\n\S/)
@@ -272,12 +261,12 @@ test("off-stage stage-specific sections, omissions, and readStage compatibility"
   )
 
   // support/script.ts readStage parses structured data lines back for every stage.
-  const read = (s: Ask["stage"]) =>
+  const read = (s: Stage) =>
     readStage({ prompt: line[s], responseFormat: s === "narrate" ? undefined : { type: "json", name: s } } as FakeCall)
   assert.equal(read("narrate").phase, "narrate")
   assert.equal(read("record").phase, "record")
   assert.equal(read("lookup").phase, "lookup")
-  for (const s of ["lookup", "direct"] as const) assert.equal(read(s).subject, "我拔剑。", s)
+  assert.equal(read("lookup").subject, "我拔剑。")
   assert.equal(read("record").subject, "Player's line: 我拔剑。\n\nPROSE#2")
   assert.deepEqual(read("record").asked, ["notes", "options"])
   assert.deepEqual(read("polish").targets, [["hit-1", "指节发白。"]])
@@ -286,13 +275,11 @@ test("off-stage stage-specific sections, omissions, and readStage compatibility"
 test("player note routing and note-only input across stages", () => {
   const withBoth = allStages(drawn)
   for (const s of stages) {
-    assert.equal(doc(withBoth[s]).includes("Player note:"), s === "lookup" || s === "direct" || s === "narrate", s)
+    assert.equal(doc(withBoth[s]).includes("Player note:"), s === "lookup" || s === "narrate", s)
   }
 
   const noteOnly = allStages({ text: "", note: "继续。" })
-  for (const s of ["lookup", "direct"] as const) {
-    assert.match(text(noteOnly[s].at(-1)!), /^<input>\n继续。\n<\/input>\n\n/, s)
-  }
+  assert.match(text(noteOnly.lookup.at(-1)!), /^<input>\n继续。\n<\/input>\n\n/)
   assert.equal(text(noteOnly.narrate[4]), "Continue.")
   assert.equal(doc(noteOnly.narrate).split("继续。").length, 2)
   assert.match(text(noteOnly.record.at(-1)!), /^<scene>\nPROSE#2\n<\/scene>\n\n/)
@@ -303,14 +290,12 @@ test("no empty XML containers or bare comment messages in any stage", () => {
   const bareComment = /^<!--[^\n]*-->$/
   const bareAsks: Ask[] = [
     { stage: "lookup", context: [], state: "{}", catalog: "Available (0, complete):" },
-    { stage: "direct", rules: [], state: { state: {} }, history: [] },
     { ...bareNarrate, state: "{}" },
     { stage: "polish", guide: [], prose: "P" },
     { stage: "record", asks: [], prose: "P" },
   ]
   assert.ok(!doc(request(c({ text: "go" }), bareAsks[0])).includes("<state>"))
-  assert.ok(!doc(request(c({ text: "go" }), bareAsks[1])).includes("<state>"))
-  assert.ok(!doc(request(c({ text: "go" }), bareAsks[2])).includes("<turn_state>"))
+  assert.ok(!doc(request(c({ text: "go" }), bareAsks[1])).includes("<turn_state>"))
   for (const common of [c(drawn), { frame: [], tail: [], input: { text: "x" } }]) {
     for (const a of [...stages.map((s) => asks[s]), ...bareAsks]) {
       for (const m of request(common, a)) {
@@ -366,8 +351,7 @@ test("hats and player tail: slot ordering, stage isolation, blank omission, and 
     },
     review: { head: [{ role: "system", text: "REVIEW" }] },
   }
-  const worn = (s: Ask["stage"]) =>
-    request({ ...c(drawn), tail: [{ role: "system", text: "PLAYER-TAIL" }] }, asks[s], { hat })
+  const worn = (s: Stage) => request({ ...c(drawn), tail: [{ role: "system", text: "PLAYER-TAIL" }] }, asks[s], { hat })
   const line = allStages(drawn)
 
   // narrate places hat.head after fiction (breakpoint on last head message) and player tail + hat.tail at the end.
@@ -380,13 +364,13 @@ test("hats and player tail: slot ordering, stage isolation, blank omission, and 
   ])
   assert.deepEqual(marks(n), [4, 6])
 
-  // review.head applies only to polish and record (with breakpoint on it); lookup/direct ignore hat & tail.
+  // review.head applies only to polish and record (with breakpoint on it); lookup ignores hat & tail.
   for (const s of ["polish", "record"] as const) {
     assert.equal(text(worn(s)[2]), "REVIEW", s)
     assert.deepEqual(marks(worn(s)), [2], s)
   }
   for (const s of stages) assert.equal(/HAT-SYS|HS-|TAIL-/.test(doc(worn(s))), s === "narrate", s)
-  for (const s of ["lookup", "direct"] as const) assert.deepEqual(worn(s), line[s], s)
+  assert.deepEqual(worn("lookup"), line.lookup)
   assert.ok(!doc(worn("record")).includes("PLAYER-TAIL"))
   assert.ok(doc(worn("polish")).includes("<writing_tail>") && doc(worn("polish")).includes("PLAYER-TAIL"))
 

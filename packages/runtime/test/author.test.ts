@@ -119,7 +119,6 @@ test("the card commands author, check, preview and run a card", async () => {
     assert.equal(JSON.parse((await run("check", "missing.yml", "--json")).stdout).diagnostics[0].rule, "io")
     const card: Card = {
       ...decodeCard(Bun.YAML.parse(scaffold("contract", "rp"))),
-      director: true,
       state: {
         schema: {
           type: "object",
@@ -168,7 +167,7 @@ test("the card commands author, check, preview and run a card", async () => {
       runScenario(card, { steps: [{ text: "continue", replies: { narrate: ["one", "unused"] } }] }),
       /unused narrate/,
     )
-    const v = view(card, {}, { state: { hp: "2" }, events: ["won"], stage: "direct", pin: "secret" })
+    const v = view(card, {}, { state: { hp: "2" }, events: ["won"], pin: "secret" })
     assert.deepEqual(v.windows, ["secret→2"])
     assert.match(v.text, /<recalled_context>[\s\S]*Secret\./)
     assert.match(view(card, {}).text, /lore\.secret\.offer\.all\[0\]: false/)

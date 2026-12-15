@@ -1,7 +1,6 @@
 import assert from "node:assert/strict"
 import { fake, type BoundDecision, type FakeCall, type FakeReply } from "@effect-tavern/provider"
 import { Effect, Stream } from "effect"
-import { planPreTurnDirect } from "../src/context-engine/pre-turn.ts"
 import { test } from "vite-plus/test"
 import type { Card } from "../src/card.ts"
 import { contextLookup, resourcesAt } from "../src/context.ts"
@@ -21,6 +20,10 @@ const lore = (id: string, title: string, body: string): Card["lore"][number] => 
   unlock: { all: [] },
   offer: { any: [] },
 })
+
+/** More units than a catalog lists whole (context.ts CATALOG_UNITS = 256): an incomplete catalog is what sends
+ *  lookup to Code Mode. */
+const filler = Array.from({ length: 257 }, (_, i) => lore(`filler${i}`, `Filler ${i}`, "Filler."))
 
 const collect = async (stream: Stream.Stream<Event, unknown>) => {
   const calls: Extract<Event, { kind: "call" }>[] = []
@@ -242,11 +245,11 @@ test("Shared lore search ranks authored names above body mentions across Chinese
 test("host.lore.read is strictly read-only (zero disclosure) and sibling branches never see uncommitted peeks", async () => {
   const card: Card = {
     ...chat,
-    director: { playbook: "Guide the investigation.", codeMode: true },
     lore: [
       lore("a", "Entry A", "Secret A body."),
       lore("b", "Entry B", "Secret B body."),
       lore("c", "Entry C", "Secret C body."),
+      ...filler,
     ],
     theaters: [],
   }
@@ -270,7 +273,7 @@ test("host.lore.read is strictly read-only (zero disclosure) and sibling branche
                     code: `
                       const texts = await host.lore.read(["card:a", "card:b", "card:c"]);
                       console.log("peeked:", Object.keys(texts).length);
-                      return { kind: "commit", value: { deliver: ["card:a"], nextDirection: "Focus on A." } };
+                      return { kind: "commit", value: { deliver: ["card:a"] } };
                     `,
                   },
                 },
@@ -306,7 +309,6 @@ test("host.lore.read is strictly read-only (zero disclosure) and sibling branche
     ["card:a"],
   )
   assert.deepEqual(t1.read, [{ id: "a", layer: 1 }])
-  assert.equal(t1.direction, "Focus on A.")
 
   // Sibling branch from g.id: card:b and card:c were NEVER disclosed by t1's peek
   const t2 = (await collect(S.act(g.id, { text: "different path" }))).node
@@ -320,8 +322,7 @@ test("host.lore.read is strictly read-only (zero disclosure) and sibling branche
 test("host.history.search & window are anchored to explicit parent branch, never story.head", async () => {
   const card: Card = {
     ...chat,
-    director: { playbook: "Track clues.", codeMode: true },
-    lore: [lore("dock", "Dock", "Dock info.")],
+    lore: [lore("dock", "Dock", "Dock info."), ...filler],
     theaters: [],
   }
   let turnIndex = 0
@@ -389,8 +390,7 @@ test("host.history.search & window are anchored to explicit parent branch, never
 test("host.decide enforces concurrency cap 4 and aggregates small-model usage into StageTrace/Call", async () => {
   const card: Card = {
     ...chat,
-    director: { playbook: "Decide.", codeMode: true },
-    lore: [lore("a", "A", "A body.")],
+    lore: [lore("a", "A", "A body."), ...filler],
     theaters: [],
   }
   let inFlight = 0
@@ -432,7 +432,8 @@ test("host.decide enforces concurrency cap 4 and aggregates small-model usage in
                       host.decide(qs, { a: "3" }),
                       host.decide(qs, { a: "4" }),
                     ]);
-                    return { kind: "commit", value: { deliver: [], nextDirection: "decided:" + res.length } };
+                    if (res.length !== 4 || res.some((r) => r === null)) throw new Error("expected 4 decisions");
+                    return { kind: "commit", value: { deliver: [] } };
                   `,
                 },
               },
@@ -445,18 +446,18 @@ test("host.decide enforces concurrency cap 4 and aggregates small-model usage in
 
   const g = S.greet({ text: "Start." }).node!
   const { node, calls } = await collect(S.act(g.id, { text: "probe" }))
-  assert.equal(node.direction, "decided:4")
+  assert.equal(node.stages?.lookup, undefined)
   assert.ok(maxInFlight <= 4)
   const lookupCall = calls.find((c) => c.phase === "lookup" && !c.via)
   assert.ok(lookupCall)
 })
 
-test("Pre-turn Fast Path B omits nextDirection when !card.director and degrades with BM25 Top-K when tools: false", async () => {
+test("Pre-turn Fast Path B asks for deliveries only and degrades with BM25 Top-K when tools: false", async () => {
   const large = Array.from({ length: 120 }, (_, i) => lore(`e${i}`, `Item ${i}`, `Body for item ${i}.`))
   large[42] = lore("e42", "Crimson Compass", "Points toward the hidden shoal.")
   const seenCalls: FakeCall[] = []
   const S = makeSession({
-    card: { ...chat, lore: large, theaters: [] }, // !card.director
+    card: { ...chat, lore: large, theaters: [] },
     rows: () => ({}),
     runCodeModeEffect: bunRunCodeModeEffect,
     model: (phase) => {
@@ -475,7 +476,7 @@ test("Pre-turn Fast Path B omits nextDirection when !card.director and degrades 
   const g = S.greet({ text: "Open." }).node!
   const { node } = await collect(S.act(g.id, { text: "crimson compass" }))
   assert.equal(seenCalls.length, 1)
-  // Physically omitted nextDirection from JSON schema because !card.director
+  // Lookup writes no direction: its schema carries deliveries only
   const schema = seenCalls[0].responseFormat?.type === "json" ? seenCalls[0].responseFormat.schema : undefined
   const props = (schema as { properties?: Record<string, unknown> } | undefined)?.properties ?? {}
   assert.ok("deliver" in props)
@@ -553,7 +554,6 @@ test("Post-turn record Code Mode mutates sync host.state.get() without doubling 
                     code: `
                       const s = structuredClone(host.state.get());
                       if (host.state.pointer("/characters/elena/trust") !== 20) throw new Error("sync pointer failed");
-                      if (host.state.notebook() !== undefined) throw new Error("expected undefined notebook");
                       console.log("attempting bad update");
                       s.day = "two";
                       return { kind: "commit", value: { state: s } };
@@ -605,53 +605,7 @@ test("Post-turn record Code Mode mutates sync host.state.get() without doubling 
   assert.equal(trace[1].calls[0].result.detail?.calls.length, 0)
 })
 
-test("Background sleep prepareNotebook uses run_code on heavy cards and writes StageNotebook", async () => {
-  const card: Card = {
-    ...chat,
-    director: { playbook: "Long arc.", codeMode: true },
-    lore: [lore("arc", "Arc 1", "The storm approaches.")],
-    theaters: [],
-  }
-  let sleepCodeRan = false
-  const S = makeSession({
-    card,
-    rows: () => ({}),
-    runCodeModeEffect: bunRunCodeModeEffect,
-    model: (phase) =>
-      fake((o) => {
-        const doc = readStage(o)
-        if (phase === "direct" && doc.tools.includes("run_code")) {
-          sleepCodeRan = true
-          return {
-            text: "",
-            toolCalls: [
-              {
-                name: "run_code",
-                input: {
-                  code: `
-                    const recent = await host.history.recent(3);
-                    return { kind: "commit", value: { nextDirection: "Storm hits next (" + recent.length + ")", beats: ["arc-1"] } };
-                  `,
-                },
-              },
-            ],
-          }
-        }
-        return defaultAnswer(doc)
-      }),
-  })
-
-  const g = S.greet({ text: "Calm before storm." }).node!
-  const t1 = (await collect(S.act(g.id, { text: "look at the sky" }))).node
-  const prep = S.prepareNotebook(t1.id, () => true)
-  assert.ok(prep)
-  const amended = (await collect(prep)).node
-  assert.equal(sleepCodeRan, true)
-  assert.equal(amended.notebook?.nextDirection, "Storm hits next (2)")
-  assert.deepEqual(amended.notebook?.beats, ["arc-1"])
-})
-
-test("sandbox host.lore exposes unheld sections, planDeliveries catches >8 cap with parents, and pre-turn skips checkDeviation when needLookup", async () => {
+test("sandbox host.lore exposes unheld sections, and planDeliveries catches >8 cap with parents", async () => {
   const withSection = (id: string): Card["lore"][number] => ({
     id,
     title: `Entry ${id}`,
@@ -662,18 +616,15 @@ test("sandbox host.lore exposes unheld sections, planDeliveries catches >8 cap w
   })
   const card: Card = {
     ...chat,
-    director: { playbook: "Guide.", codeMode: true },
-    lore: [withSection("e1"), withSection("e2"), withSection("e3"), withSection("e4"), withSection("e5")],
+    lore: [withSection("e1"), withSection("e2"), withSection("e3"), withSection("e4"), withSection("e5"), ...filler],
     theaters: [],
   }
-  let directDecisionCalls = 0
   let lookupCallCount = 0
   let step2Attempt = 0
   const decision: BoundDecision = {
     mode: "llm",
     modelId: "fake-decision",
-    decide: (state) => {
-      if (typeof state === "string" && state.includes("<playbook>")) directDecisionCalls++
+    decide: () => {
       return Effect.succeed({
         answers: { deviation: { type: "boolean", probability: 0.1 } } as never,
         usage: { input: 5, output: 1, cacheRead: 0, cacheWrite: 0 },
@@ -702,7 +653,7 @@ test("sandbox host.lore exposes unheld sections, planDeliveries catches >8 cap w
                       if (!e1 || !e1.sections || e1.sections[0].resourceId !== "card:e1#sec") {
                         throw new Error("unheld section missing from host.lore.catalog()");
                       }
-                      return { kind: "commit", value: { deliver: [], nextDirection: "Turn 1 dir" } };
+                      return { kind: "commit", value: { deliver: [] } };
                     `,
                   },
                 },
@@ -718,7 +669,7 @@ test("sandbox host.lore exposes unheld sections, planDeliveries catches >8 cap w
                 {
                   name: "run_code",
                   input: {
-                    code: `return { kind: "commit", value: { deliver: ["card:e1#sec","card:e2#sec","card:e3#sec","card:e4#sec","card:e5#sec"], nextDirection: "Too many" } };`,
+                    code: `return { kind: "commit", value: { deliver: ["card:e1#sec","card:e2#sec","card:e3#sec","card:e4#sec","card:e5#sec"] } };`,
                   },
                 },
               ],
@@ -730,7 +681,7 @@ test("sandbox host.lore exposes unheld sections, planDeliveries catches >8 cap w
               {
                 name: "run_code",
                 input: {
-                  code: `return { kind: "commit", value: { deliver: ["card:e1#sec"], nextDirection: "Merged turn 2 dir" } };`,
+                  code: `return { kind: "commit", value: { deliver: ["card:e1#sec"] } };`,
                 },
               },
             ],
@@ -742,36 +693,13 @@ test("sandbox host.lore exposes unheld sections, planDeliveries catches >8 cap w
 
   const g = S.greet({ text: "Opening." }).node!
   const t1 = (await collect(S.act(g.id, { text: "turn 1" }))).node
-  assert.equal(t1.direction, "Turn 1 dir")
+  assert.equal(t1.stages?.lookup, undefined)
 
-  // Turn 2: not first, no freshContext, needLookup=true (decider.mode="llm") -> skips checkDeviation, merges direct!
+  // Turn 2: the over-cap commit is refused and retried within the same lookup
   const t2 = (await collect(S.act(t1.id, { text: "turn 2" }))).node
-  assert.equal(directDecisionCalls, 0)
   assert.equal(step2Attempt, 2)
   assert.deepEqual(
     t2.deliveries.map((d) => d.resourceId),
     ["card:e1", "card:e1#sec"],
   )
-  assert.equal(t2.direction, "Merged turn 2 dir")
-})
-
-test("planPreTurnDirect mechanically skips empty director turns without playbook, notebook, rules, or fresh context", () => {
-  const base = {
-    hasDirector: true,
-    playbook: undefined,
-    notebook: undefined,
-    hasRules: false,
-    first: true,
-    freshContext: false,
-    needLookup: false,
-  }
-  assert.equal(planPreTurnDirect({ ...base, hasDirector: false, playbook: "Arc" }), "skip")
-  assert.equal(planPreTurnDirect(base), "skip")
-  assert.equal(planPreTurnDirect({ ...base, first: false }), "skip")
-  assert.equal(planPreTurnDirect({ ...base, needLookup: true }), "run")
-  assert.equal(planPreTurnDirect({ ...base, playbook: "Guide." }), "run")
-  assert.equal(planPreTurnDirect({ ...base, playbook: "Guide.", first: false }), "probe")
-  assert.equal(planPreTurnDirect({ ...base, notebook: { beats: ["b1"] }, first: false }), "probe")
-  assert.equal(planPreTurnDirect({ ...base, hasRules: true }), "run")
-  assert.equal(planPreTurnDirect({ ...base, freshContext: true, first: false }), "run")
 })

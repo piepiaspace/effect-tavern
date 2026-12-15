@@ -36,9 +36,6 @@ function script(o: FakeCall): FakeReply {
   switch (phase) {
     case "lookup":
       return lookupAnswer(o, /about (.+)/i.exec(want)?.[1])
-    case "direct":
-      out = JSON.stringify({ nextDirection: `TONE#${n}` })
-      break
     case "record": {
       if (doc.asked.length) {
         return defaultAnswer(doc, {
@@ -102,7 +99,7 @@ test("scripted turns preserve streaming, state, deliveries, caching and branch e
   const N = makeSession({ card: { ...full, hasPlayerCharacter: false }, rows: () => player, model })
   assert.equal(N.meta.hasPlayerCharacter, false)
   assert.deepEqual(N.layer.snippets, S.layer.snippets)
-  // With no lore or director, it takes a prefill, so truncated prose can continue (the `cut` turn)
+  // With no lore, it takes a prefill, so truncated prose can continue (the `cut` turn)
   const C = makeSession({ card: chat, rows: () => player, model: () => ({ ...scripted, prefill: true }) })
   // no state and every theater off: a turn is narrate alone, record has nothing to ask and makes no call
   const { state: _noState, ...chatBare } = chat
@@ -199,7 +196,7 @@ test("scripted turns preserve streaming, state, deliveries, caching and branch e
       fiction,
       `<fiction>\n${full.fiction[0].text!}\n\n${full.fiction[1].text!}\n\n${full.fiction.at(-1)!.text!}\n</fiction>`,
     )
-    assert.deepEqual(since(i), ["direct", "narrate", "record", "record"])
+    assert.deepEqual(since(i), ["narrate", "record", "record"])
     // Cache breakpoints: the head's last message and the last history message (t2's reply, what next turn resends
     // verbatim) carry markers; this turn's input and tail do not.
     const marks = prompts("narrate")
@@ -247,7 +244,7 @@ test("scripted turns preserve streaming, state, deliveries, caching and branch e
     // Record events carry into the next turn's lore gate: t5's "warmth:close" opens li's third layer on t6.
     // At four turns on the path the first block (t1, t2) folds.
     assert.ok(S.node(t5.id).events.includes("warmth:close"))
-    assert.deepEqual(since(i), ["direct", "narrate", "record", "record"])
+    assert.deepEqual(since(i), ["narrate", "record", "record"])
     assert.ok(t6.read.some((d) => d.id === "li" && d.layer === 3))
     assert.ok(str(lastNarr()).includes(full.lore.find((e) => e.id === "li")!.layers![2]))
     assert.equal(stateOf(S.node(t6.id)).bond, 16)

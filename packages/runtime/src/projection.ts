@@ -53,7 +53,6 @@ export interface TurnDetail {
   afterState: Schema.Json
   events: readonly string[]
   direction?: string
-  notebook?: Turn["notebook"]
   freshTurns: number // turns on this branch since its notes were last kept
   notes: readonly NoteMeta[] // in force here, the last written first; a body is read on its own (`NoteText`)
   theaters: Readonly<Record<string, unknown>>
@@ -135,7 +134,6 @@ export const turnDetail = (
   n: Node,
   before: Schema.Json,
   compiled: CompiledState,
-  notebook: Turn["notebook"] = n.turn.notebook,
   notes: ReadonlyMap<string, NoteMeta> = new Map(),
   freshTurns = 0,
 ): TurnDetail => {
@@ -149,7 +147,6 @@ export const turnDetail = (
     afterState,
     events: n.events,
     ...(n.turn.direction && { direction: n.turn.direction }),
-    ...(notebook && { notebook }),
     notes: [...notes.values()].reverse(),
     freshTurns,
     theaters: n.turn.theaters,

@@ -138,9 +138,8 @@ export const bootstrap = String.raw`(function(bridge, namesJson, snapshotJson) {
       return val === undefined ? undefined : structuredClone(val);
     };
     stateNs.derived = () => structuredClone(snap.derived ?? {});
-    stateNs.notebook = () => (snap.notebook !== undefined ? structuredClone(snap.notebook) : undefined);
     root.state = stateNs;
-    for (const k of ["state.get", "state.pointer", "state.derived", "state.notebook"]) {
+    for (const k of ["state.get", "state.pointer", "state.derived"]) {
       tools[k] = stateNs[k.slice(6)];
       if (!allNames.includes(k)) allNames.push(k);
     }
