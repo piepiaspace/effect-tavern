@@ -6,7 +6,15 @@ import type { Card } from "./card.ts"
 import { hasCardPersona, normalizeLore } from "./card.ts"
 import { cardConds, cardProseSlots, cardTextSlots, loreTextSlots } from "./card-slots.ts"
 import { type Cond, holds, reads, STATE_HOLE, stateNamespaces } from "./cond.ts"
-import { mediaAspectError, mediaBaseUrlError, mediaFileError, mediaFocusError } from "./media.ts"
+import {
+  classifyCatalogBase,
+  isMediaCatalog,
+  mediaAspectError,
+  mediaExtOf,
+  MEDIA_FORMATS,
+  mediaFileError,
+  mediaFocusError,
+} from "./media.ts"
 import { HOLE, unfilled } from "./names.ts"
 import { unlockPath, unlocks } from "./paths.ts"
 import { isValidPattern, type Rule as PolishRule, scan } from "./polish.ts"
@@ -22,7 +30,13 @@ import {
 } from "./state.ts"
 import { checkCondAgainstState, checkPatchAgainstState } from "./state-check.ts"
 import { checkStorybook } from "./storybook.ts"
-import { catalogOfTheater, compileTheaterSchema, DEFAULT_THEATER_SCHEMA, type Theater } from "./theater.ts"
+import {
+  catalogOfTheater,
+  compileTheaterSchema,
+  DEFAULT_THEATER_SCHEMA,
+  type MediaKind,
+  type Theater,
+} from "./theater.ts"
 import { transpileViewScript } from "./frontend/document.ts"
 import {
   consumableSurface,
@@ -750,15 +764,15 @@ const rules: Rule[] = [
     }
     return out
   },
-  // Views, the closed media bindings (`Card.media`), `Catalog.kind` consistency, and production HTTPS asset paths on
-  // bound catalogs.
+  // Views, the closed media bindings (`Card.media`), `Catalog.kind` consistency, and the files of every media catalog:
+  // bound by the host, or one a view script reads through `tavern.media` (media.ts `isMediaCatalog`).
   (card) => {
-    if (!card.media && !card.views?.length) return []
+    if (!card.media && !card.views?.length && !card.catalogs?.length) return []
     const media = card.media ?? {}
     const out: Diagnostic[] = []
     const theaters = new Map((card.theaters ?? []).map((t) => [t.id as string, t]))
     const catalogs = new Map((card.catalogs ?? []).map((c) => [c.id, c]))
-    const consumers: { catalog: string; expected: "image" | "audio"; path: string }[] = []
+    const consumers: { catalog: string; expected: MediaKind; path: string }[] = []
 
     const consumedBy = new Map<string, { viewId: string; residency: ViewResidency }[]>()
     const seenViewIds = new Set<string>()
@@ -839,13 +853,7 @@ const rules: Rule[] = [
       }
     }
 
-    const bindTheater = (
-      id: string,
-      path: string,
-      expected: "image" | "audio",
-      ok: (t: Theater) => boolean,
-      shape: string,
-    ) => {
+    const bindTheater = (id: string, path: string, expected: MediaKind, ok: (t: Theater) => boolean, shape: string) => {
       const t = theaters.get(id)
       if (!t) {
         out.push({ rule: "unknown-theater", level: "error", path, message: `${id} is not a theater of this card` })
@@ -947,7 +955,7 @@ const rules: Rule[] = [
 
     const boundCatalogIds = new Set(consumers.map((u) => u.catalog))
     for (const cat of card.catalogs ?? []) {
-      if (!boundCatalogIds.has(cat.id)) continue
+      if (!isMediaCatalog(cat, boundCatalogIds)) continue
       const uses = consumers.filter((u) => u.catalog === cat.id)
       if (cat.kind !== undefined) {
         for (const u of uses) {
@@ -968,17 +976,9 @@ const rules: Rule[] = [
         })
       }
 
-      if (cat.baseUrl === undefined) {
-        out.push({
-          rule: "bad-media-url",
-          level: "error",
-          path: `catalogs.${cat.id}`,
-          message: `media catalog ${cat.id} requires an https:// baseUrl`,
-        })
-      } else {
-        const why = mediaBaseUrlError(cat.baseUrl)
-        if (why) out.push({ rule: "bad-media-url", level: "error", path: `catalogs.${cat.id}.baseUrl`, message: why })
-      }
+      const base = classifyCatalogBase(cat.baseUrl)
+      if (base.kind === "invalid")
+        out.push({ rule: "bad-media-url", level: "error", path: `catalogs.${cat.id}.baseUrl`, message: base.reason })
 
       if (!cat.items.length) {
         out.push({
@@ -1001,13 +1001,29 @@ const rules: Rule[] = [
           })
         } else {
           for (const [j, file] of item.variants.entries()) {
+            const path = `catalogs.${cat.id}.items.${item.id}.variants[${j}]`
             const why = mediaFileError(file)
-            if (why)
+            if (why) {
+              out.push({ rule: "bad-media-variant", level: "error", path, message: why })
+              continue
+            }
+            // a bundle file is stored and served by the host: its format is closed, and its kind the catalog's
+            if (base.kind !== "bundle") continue
+            const ext = mediaExtOf(file)
+            if (!ext)
               out.push({
                 rule: "bad-media-variant",
                 level: "error",
-                path: `catalogs.${cat.id}.items.${item.id}.variants[${j}]`,
-                message: why,
+                path,
+                message: `${file} is not a supported media file`,
+                hint: `use one of ${Object.keys(MEDIA_FORMATS).join(", ")}`,
+              })
+            else if (cat.kind !== undefined && MEDIA_FORMATS[ext].kind !== cat.kind)
+              out.push({
+                rule: "media-kind-mismatch",
+                level: "error",
+                path,
+                message: `${file} is ${MEDIA_FORMATS[ext].kind}, but catalog ${cat.id} has kind "${cat.kind}"`,
               })
           }
         }

@@ -2,7 +2,7 @@
 import { sha256 } from "@noble/hashes/sha2.js"
 import { Schema } from "effect"
 import { holds, needsContext, type State } from "./cond.ts"
-import { catalogOfTheater, type Catalog, type Theater } from "./theater.ts"
+import { catalogOfTheater, type Catalog, type MediaKind, type Theater } from "./theater.ts"
 
 export const IllustrationBinding = Schema.Struct({
   theater: Schema.String,
@@ -189,6 +189,150 @@ export const mediaFileError = (file: string): string | undefined => {
   return undefined
 }
 
+/** A path inside a card bundle as the gate takes it: a relative file path (`mediaFileError`) without surrounding
+ *  whitespace. Compared after `normalizeBundlePath` on both sides, so an NFD name on disk meets the NFC one in YAML. */
+export const bundlePathError = (path: string): string | undefined => {
+  const why = mediaFileError(path)
+  if (why) return why
+  return path !== path.trim() ? "bundle path must not have surrounding whitespace" : undefined
+}
+export const normalizeBundlePath = (path: string): string => path.normalize("NFC")
+export const joinBundlePath = (dir: string, file: string): string => normalizeBundlePath(dir ? `${dir}/${file}` : file)
+
+/** Where a catalog's variants live: a remote https directory, or a directory inside the card bundle ("" its root). */
+export type CatalogBase =
+  | { readonly kind: "remote"; readonly baseUrl: string }
+  | { readonly kind: "bundle"; readonly dir: string }
+  | { readonly kind: "invalid"; readonly reason: string }
+
+export const classifyCatalogBase = (baseUrl: string | undefined): CatalogBase => {
+  if (baseUrl === undefined) return { kind: "bundle", dir: "" }
+  if (typeof baseUrl === "string" && baseUrl.startsWith("https://")) {
+    const reason = mediaBaseUrlError(baseUrl)
+    return reason ? { kind: "invalid", reason } : { kind: "remote", baseUrl }
+  }
+  if (typeof baseUrl !== "string" || URL_SCHEME.test(baseUrl) || baseUrl.startsWith("/"))
+    return { kind: "invalid", reason: "media baseUrl must be an https:// URL or a relative directory inside the card" }
+  const dir = baseUrl.endsWith("/") ? baseUrl.slice(0, -1) : baseUrl
+  const reason = bundlePathError(dir)
+  return reason
+    ? {
+        kind: "invalid",
+        reason: reason.replace("media variant file", "media baseUrl").replace("bundle path", "media baseUrl"),
+      }
+    : { kind: "bundle", dir: normalizeBundlePath(dir) }
+}
+
+/** A catalog names media, not plain choices: a host binding draws it, or it says so itself (kind, base or variants). */
+export const isMediaCatalog = (cat: Catalog, hostBoundIds: ReadonlySet<string>): boolean =>
+  hostBoundIds.has(cat.id) ||
+  cat.kind !== undefined ||
+  cat.baseUrl !== undefined ||
+  cat.items.some((i) => i.variants !== undefined)
+
+/** Every bundle path a card's catalogs name, normalized, sorted, once each: what an install must find in its source.
+ *  Remote catalogs and malformed paths (the gate's to report) name none. */
+export const bundleAssetPaths = (catalogs: readonly Catalog[] | undefined): string[] => {
+  const out = new Set<string>()
+  for (const cat of catalogs ?? []) {
+    const base = classifyCatalogBase(cat.baseUrl)
+    if (base.kind !== "bundle") continue
+    for (const item of cat.items)
+      for (const file of item.variants ?? []) if (!bundlePathError(file)) out.add(joinBundlePath(base.dir, file))
+  }
+  return [...out].sort()
+}
+
+/** The closed set of media files a bundle may carry, by canonical extension. No SVG: it is a document that runs script. */
+export const MEDIA_FORMATS = {
+  webp: { kind: "image", mime: "image/webp" },
+  png: { kind: "image", mime: "image/png" },
+  jpg: { kind: "image", mime: "image/jpeg" },
+  gif: { kind: "image", mime: "image/gif" },
+  avif: { kind: "image", mime: "image/avif" },
+  mp3: { kind: "audio", mime: "audio/mpeg" },
+  ogg: { kind: "audio", mime: "audio/ogg" },
+  opus: { kind: "audio", mime: "audio/ogg" },
+  m4a: { kind: "audio", mime: "audio/mp4" },
+  wav: { kind: "audio", mime: "audio/wav" },
+  flac: { kind: "audio", mime: "audio/flac" },
+  mp4: { kind: "video", mime: "video/mp4" },
+  webm: { kind: "video", mime: "video/webm" },
+  woff2: { kind: "font", mime: "font/woff2" },
+  woff: { kind: "font", mime: "font/woff" },
+  ttf: { kind: "font", mime: "font/ttf" },
+  otf: { kind: "font", mime: "font/otf" },
+} as const satisfies Record<string, { kind: MediaKind; mime: string }>
+export type MediaExt = keyof typeof MEDIA_FORMATS
+export const isMediaExt = (ext: string): ext is MediaExt => Object.hasOwn(MEDIA_FORMATS, ext)
+
+/** A file's canonical media extension by its name (`.JPEG` is `jpg`), or undefined when it is no media file. */
+export const mediaExtOf = (path: string): MediaExt | undefined => {
+  const dot = path.lastIndexOf(".")
+  if (dot < 0 || dot < path.lastIndexOf("/")) return undefined
+  const raw = path.slice(dot + 1).toLowerCase()
+  const ext = raw === "jpeg" ? "jpg" : raw
+  return isMediaExt(ext) ? ext : undefined
+}
+
+const ascii = (b: Uint8Array, at: number, s: string) => {
+  if (b.length < at + s.length) return false
+  for (let i = 0; i < s.length; i++) if (b[at + i] !== s.charCodeAt(i)) return false
+  return true
+}
+const prefix = (b: Uint8Array, sig: readonly number[]) => b.length >= sig.length && sig.every((x, i) => b[i] === x)
+/** The brands of an ISO BMFF `ftyp` box at the start (major first), or undefined when there is none. */
+const ftypBrands = (b: Uint8Array): string[] | undefined => {
+  if (!ascii(b, 4, "ftyp") || b.length < 16) return undefined
+  const size = Math.min(((b[0] << 24) | (b[1] << 16) | (b[2] << 8) | b[3]) >>> 0, b.length)
+  const brand = (at: number) => String.fromCharCode(b[at], b[at + 1], b[at + 2], b[at + 3])
+  const out = [brand(8)]
+  for (let at = 16; at + 4 <= size; at += 4) out.push(brand(at))
+  return out
+}
+const IMAGE_BRANDS = new Set(["avif", "avis", "mif1", "msf1", "heic", "heix"])
+const sniffers: Record<MediaExt, (b: Uint8Array) => boolean> = {
+  webp: (b) => ascii(b, 0, "RIFF") && ascii(b, 8, "WEBP"),
+  png: (b) => prefix(b, [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]),
+  jpg: (b) => prefix(b, [0xff, 0xd8, 0xff]),
+  gif: (b) => ascii(b, 0, "GIF87a") || ascii(b, 0, "GIF89a"),
+  avif: (b) => !!ftypBrands(b)?.some((x) => x === "avif" || x === "avis"),
+  mp3: (b) => ascii(b, 0, "ID3") || (b.length >= 2 && b[0] === 0xff && (b[1] & 0xe0) === 0xe0),
+  ogg: (b) => ascii(b, 0, "OggS"),
+  opus: (b) => ascii(b, 0, "OggS"),
+  m4a: (b) => {
+    const brands = ftypBrands(b)
+    return !!brands && !IMAGE_BRANDS.has(brands[0])
+  },
+  wav: (b) => ascii(b, 0, "RIFF") && ascii(b, 8, "WAVE"),
+  flac: (b) => ascii(b, 0, "fLaC"),
+  mp4: (b) => {
+    const brands = ftypBrands(b)
+    return !!brands && !IMAGE_BRANDS.has(brands[0])
+  },
+  webm: (b) => {
+    if (!prefix(b, [0x1a, 0x45, 0xdf, 0xa3])) return false
+    for (let i = 4; i + 4 <= Math.min(b.length, 64); i++) if (ascii(b, i, "webm")) return true
+    return false
+  },
+  woff2: (b) => ascii(b, 0, "wOF2"),
+  woff: (b) => ascii(b, 0, "wOFF"),
+  ttf: (b) => prefix(b, [0x00, 0x01, 0x00, 0x00]) || ascii(b, 0, "true"),
+  otf: (b) => ascii(b, 0, "OTTO"),
+}
+
+/** A bundle file's format, checked twice: its name must be a known media extension, and its first bytes must be that
+ *  format's. What a card says is a `.png` and is really HTML never reaches the host's origin. */
+export const checkMediaBytes = (
+  path: string,
+  bytes: Uint8Array,
+): { readonly ext: MediaExt; readonly kind: MediaKind; readonly mime: string } | { readonly error: string } => {
+  const ext = mediaExtOf(path)
+  if (!ext) return { error: `${path} is not a supported media file (${Object.keys(MEDIA_FORMATS).join(", ")})` }
+  if (!sniffers[ext](bytes)) return { error: `${path} does not begin like a .${ext} file` }
+  return { ext, ...MEDIA_FORMATS[ext] }
+}
+
 /** Resolve a validated relative media file against a strict https:// catalog baseUrl. */
 export const resolveMediaUrl = (baseUrl: string, file: string): string => {
   const baseErr = mediaBaseUrlError(baseUrl)
@@ -291,12 +435,19 @@ export const resolveCatalogVariant = (
   }
 }
 
+/** A variant's URL: on its remote directory, or, for a bundle catalog, the host path the install stored it under
+ *  (`assets`, CardView's; none, no URL). */
 export const resolveCatalogUrl = (
   catalogs: readonly Catalog[] | undefined,
   target: MediaVariantTarget,
+  assets?: Readonly<Record<string, string>>,
 ): string | undefined => {
   const cat = catalogs?.find((c) => c.id === target.catalog)
-  if (!cat?.baseUrl) return undefined
+  if (!cat) return undefined
   const file = resolveCatalogVariant(catalogs, target)
-  return file === undefined ? undefined : resolveMediaUrl(cat.baseUrl, file)
+  if (file === undefined) return undefined
+  const base = classifyCatalogBase(cat.baseUrl)
+  if (base.kind === "remote") return resolveMediaUrl(base.baseUrl, file)
+  if (base.kind === "invalid" || bundlePathError(file)) return undefined
+  return assets?.[joinBundlePath(base.dir, file)]
 }

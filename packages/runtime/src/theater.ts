@@ -15,9 +15,14 @@ export const CatalogItem = Schema.Struct({
 })
 export type CatalogItem = typeof CatalogItem.Type
 
+export const MediaKind = Schema.Literals(["image", "audio", "video", "font"])
+export type MediaKind = typeof MediaKind.Type
+
 export const Catalog = Schema.Struct({
   id: Schema.String,
-  kind: Schema.optionalKey(Schema.Literals(["image", "audio"])),
+  kind: Schema.optionalKey(MediaKind),
+  /** Where the variants live: an `https://` directory, a relative directory inside the card bundle, or absent for the
+   *  bundle root (media.ts `classifyCatalogBase`). A catalog with no base, no kind and no variants is a plain enum. */
   baseUrl: Schema.optionalKey(Schema.String),
   items: Schema.Array(CatalogItem),
 })

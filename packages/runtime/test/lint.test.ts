@@ -549,9 +549,40 @@ test("Card.media, Catalog.kind, media-bound HTTPS baseUrl/variants, and blank la
       "error bad-media-variant catalogs.bad_url.items.x.variants[0]",
       "error bad-media-variant catalogs.bad_url.items.x.variants[1]",
       "error media-kind-mismatch catalogs.no_url",
-      "error bad-media-url catalogs.no_url",
       "error bad-media-variant catalogs.no_url.items.y.variants",
       "error bad-media-variant catalogs.no_url.items.z",
+    ],
+  )
+
+  // Bundle catalogs: a relative or absent base is the card's own folder; every media catalog is gated, bound or not.
+  const { media: _media, theaters: _theaters, ...plain } = validMedia
+  const bundled: Card = {
+    ...plain,
+    catalogs: [
+      { id: "root", items: [{ id: "bg", variants: ["bg.png"] }] },
+      {
+        id: "faces",
+        kind: "image",
+        baseUrl: "portraits/ferryman/",
+        items: [{ id: "calm", variants: ["calm.webp", "song.mp3", "draft.psd", "Calm.JPEG"] }],
+      },
+      { id: "sfx", kind: "audio", items: [{ id: "click" }] },
+      { id: "fonts", kind: "font", baseUrl: "fonts", items: [{ id: "serif", variants: ["serif.woff2"] }] },
+      { id: "abs", baseUrl: "/srv/media", items: [{ id: "a", variants: ["a.png"] }] },
+      { id: "file", baseUrl: "file:///tmp", items: [{ id: "a", variants: ["a.png"] }] },
+      { id: "up", baseUrl: "../shared", items: [{ id: "a", variants: ["a.png"] }] },
+      { id: "plain", items: [{ id: "x", label: "选项" }] },
+    ],
+  }
+  assert.deepEqual(
+    lint(bundled).map((d) => `${d.level} ${d.rule} ${d.path}`),
+    [
+      "error media-kind-mismatch catalogs.faces.items.calm.variants[1]",
+      "error bad-media-variant catalogs.faces.items.calm.variants[2]",
+      "error bad-media-variant catalogs.sfx.items.click",
+      "error bad-media-url catalogs.abs.baseUrl",
+      "error bad-media-url catalogs.file.baseUrl",
+      "error bad-media-url catalogs.up.baseUrl",
     ],
   )
 })

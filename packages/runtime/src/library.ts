@@ -31,6 +31,10 @@ export const uniqueAssetName = (
  *  narration or speech (test/gate-budget.test.ts, about 12 MB of Chinese text); a card of 32 MB of prose is let in by the ceiling but is not
  *  what that budget covers. */
 export const CARD_BYTES = 32 * 1024 * 1024
+/** The most a card bundle (a .zip, or a card and its files fetched one by one) may weigh where it crosses a network:
+ *  an upload, a link, a card library. A ceiling against a body that would fill memory, not a size a card should be;
+ *  a folder or .zip read from the player's own disk has none. */
+export const BUNDLE_UPLOAD_BYTES = 512 * 1024 * 1024
 /** Preferred card id for home-tab free chat: lazily created on first send and reused across free-chat stories. */
 export const FREE_CHAT_ID = "_free-chat"
 /** Whether a card row or view is the built-in free-chat container (identified by origin, never colliding with legacy user cards). */
@@ -65,6 +69,9 @@ export interface CardView {
   tokens: { head: number } // what the card's own text costs each turn, estimated
   fiction: readonly { id: string; label?: string; when?: Cond }[] // the fiction's modules without their text
   catalogs?: Card["catalogs"]
+  /** The card's bundle files: normalized bundle path to the host path that serves its bytes (`/__media/<sha256>.<ext>`).
+   *  Absent on a card without any (media.ts `resolveCatalogUrl`). */
+  assets?: Readonly<Record<string, string>>
   media?: Card["media"]
   views?: readonly ViewSpec[]
   state?: StateSpec
