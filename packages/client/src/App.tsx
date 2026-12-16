@@ -562,6 +562,7 @@ export const Draft = (props: {
         input={props.d.input}
         invocations={props.d.composition?.invocations ?? props.d.invocations}
         canCopy={props.error !== null}
+        eager
       />
       <div class="drafts">
         <div class="now" aria-busy={writing() ? "true" : undefined}>
@@ -622,6 +623,7 @@ const Said = (props: {
   node?: Node
   canCopy?: boolean
   revising?: "text" | "note"
+  eager?: boolean
 }) => {
   // Selectable text bubble with hover/touch actions: revise (landed turns) and copy (landed or failed draft).
   const Bubble = (p: { field: "text" | "note"; text: string }) => (
@@ -646,7 +648,7 @@ const Said = (props: {
     })
   // Right-aligned shrink-wrapped bubble + marginal note + actions; omitted for input-less openings (shrinkwrap.ts).
   let block: HTMLDivElement | undefined
-  onSettled(() => (block ? shrinkwrap(block) : undefined))
+  onSettled(() => (block ? shrinkwrap(block, props.eager) : undefined))
   return (
     <Show when={props.input.text || props.input.note || props.input.invoke?.length}>
       <div class="spoke" ref={(el) => (block = el)}>
@@ -821,6 +823,7 @@ const Section = (props: {
         input={props.node.input}
         node={props.node}
         revising={isRevising(props.node.id) ? revised()?.field : undefined}
+        eager={props.head}
       />
       <Show
         when={isEditing(props.node.id)}

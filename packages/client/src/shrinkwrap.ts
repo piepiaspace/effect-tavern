@@ -43,6 +43,7 @@ let column: HTMLElement | null = null
 let watching: ResizeObserver | undefined
 let observing: IntersectionObserver | undefined
 let available = 0 // the player's lane: the column's content width under the cap below, as last read
+let observedAvailable = 0 // last lane width processed by refit(); guards ResizeObserver against height-only growth
 /** The lane the player's block stands in at the column's right: this share of the column, and no wider than this
  *  many rem. reader.css `.spoke` writes the same cap as its max-width; the two change together. */
 const LANE = { share: 0.8, rem: 36 }
@@ -87,12 +88,18 @@ const fit = (block: HTMLElement) => {
     bubble.style.width = `${Math.min(available, w)}px`
   }
 }
-export const refit = () => {
-  if (!column) return
-  const s = getComputedStyle(column)
+const measureAvailable = (col: HTMLElement): number => {
+  const s = getComputedStyle(col)
   const rem = parseFloat(getComputedStyle(document.documentElement).fontSize)
-  const content = column.clientWidth - parseFloat(s.paddingLeft) - parseFloat(s.paddingRight)
-  available = Math.min(content * LANE.share, LANE.rem * rem)
+  const content = col.clientWidth - parseFloat(s.paddingLeft) - parseFloat(s.paddingRight)
+  return Math.min(content * LANE.share, LANE.rem * rem)
+}
+export const refit = (force = true) => {
+  if (!column) return
+  const next = measureAvailable(column)
+  if (!force && next === observedAvailable) return
+  available = next
+  observedAvailable = next
   if (observing) {
     // Only refit bubbles near the viewport immediately; off-screen ones refit as they approach it.
     for (const b of blocks) fitted.delete(b)
@@ -103,37 +110,48 @@ export const refit = () => {
 }
 
 /** A player's block (`.spoke`, holding its `.said` bubbles) once it is in the document: fitted when near the viewport
- *  and on every change of the column's width; returns what lets it go. */
-export const shrinkwrap = (block: HTMLElement): (() => void) => {
+ *  and on every change of the column's width; returns what lets it go. Pass `eager` for live/head blocks (`<Draft>`
+ *  and the landing `<Section>`) so they fit synchronously before paint instead of flashing wide for one IO frame. */
+export const shrinkwrap = (block: HTMLElement, eager = false): (() => void) => {
   blocks.add(block)
-  if (!watching) {
-    column = block.closest("main")
-    if (column) {
-      const root = column.closest(".scroll")
-      if (root && typeof IntersectionObserver !== "undefined") {
-        observing = new IntersectionObserver(
-          (entries) => {
-            for (const entry of entries) {
-              const el = entry.target as HTMLElement
-              if (entry.isIntersecting) {
-                visible.add(el)
-                if (!fitted.has(el)) fit(el)
-              } else {
-                visible.delete(el)
-              }
+  const nextColumn = block.closest("main")
+  if (nextColumn && (!watching || nextColumn !== column)) {
+    watching?.disconnect()
+    observing?.disconnect()
+    watching = undefined
+    observing = undefined
+    visible.clear()
+    column = nextColumn
+    available = 0
+    observedAvailable = 0
+    const root = column.closest(".scroll")
+    if (root && typeof IntersectionObserver !== "undefined") {
+      observing = new IntersectionObserver(
+        (entries) => {
+          for (const entry of entries) {
+            const el = entry.target as HTMLElement
+            if (entry.isIntersecting) {
+              visible.add(el)
+              if (!fitted.has(el)) fit(el)
+            } else {
+              visible.delete(el)
             }
-          },
-          { root, rootMargin: "600px 0px" },
-        )
-      }
-      watching = new ResizeObserver(refit)
-      watching.observe(column) // fires once on observe: the first fit of every block registered by then
-      void document.fonts?.ready.then(refit)
+          }
+        },
+        { root, rootMargin: "600px 0px" },
+      )
     }
+    watching = new ResizeObserver(() => refit(false))
+    watching.observe(column) // fires once on observe: the first fit of every block registered by then
+    void document.fonts?.ready.then(() => refit(true))
+  }
+  if (eager && column) {
+    if (available <= 0) available = measureAvailable(column)
+    fit(block)
   }
   if (observing) {
     observing.observe(block)
-  } else if (available > 0) {
+  } else if (!eager && available > 0) {
     fit(block)
   }
   return () => {

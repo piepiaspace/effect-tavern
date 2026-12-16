@@ -4,6 +4,7 @@ import { Draft } from "../src/App.tsx"
 import { read } from "../src/bridge.ts"
 import { t } from "../src/i18n.ts"
 import { RecordSheet } from "../src/readings.tsx"
+import { refit, shrinkwrap } from "../src/shrinkwrap.ts"
 import { apply, clear, draft, error, lost, registry, runNode, running, stage } from "../src/store.ts"
 import { leadKind, settleKind, TurnStatus, type TurnStatusKind } from "../src/turn-status.tsx"
 import "../src/app.css"
@@ -156,4 +157,45 @@ runBrowserFixture(async ({ check }) => {
   clear()
   flush()
   disposeFooter()
+
+  // 4. Shrinkwrap: eager blocks fit synchronously (no Draft -> Section wide flash), and refit(false) skips height-only growth
+  const scroller = document.createElement("div")
+  scroller.className = "scroll"
+  scroller.style.width = "420px"
+  scroller.style.height = "400px"
+  const main = document.createElement("main")
+  const makeSpoke = (text: string) => {
+    const spoke = document.createElement("div")
+    spoke.className = "spoke"
+    const said = document.createElement("div")
+    said.className = "said"
+    said.textContent = text
+    spoke.appendChild(said)
+    main.appendChild(spoke)
+    return { spoke, said }
+  }
+  scroller.appendChild(main)
+  root.appendChild(scroller)
+  const sample = "这是一段会在移动端或者桌面栏里自然折成两行用来验证紧缩宽度的玩家台词内容"
+  const lazy = makeSpoke(sample)
+  const eager = makeSpoke(sample)
+  const stopLazy = shrinkwrap(lazy.spoke)
+  check(lazy.said.style.width === "", "lazy shrinkwrap defers initial fit to IntersectionObserver")
+  const stopEager = shrinkwrap(eager.spoke, true)
+  const initialWidth = eager.said.style.width
+  check(
+    initialWidth.endsWith("px") && parseFloat(initialWidth) > 0,
+    `eager shrinkwrap fits synchronously: ${initialWidth}`,
+  )
+  await nextFrame()
+  await nextFrame()
+  // Height-only ResizeObserver callback (refit(false)) must not re-run fit when lane width is unchanged.
+  eager.said.style.width = "123px"
+  refit(false)
+  check(eager.said.style.width === "123px", "refit(false) skips redundant work when column width is unchanged")
+  refit(true)
+  check(eager.said.style.width === initialWidth, "refit(true) still recomputes width on font/theme changes")
+  stopEager()
+  stopLazy()
+  scroller.remove()
 })
