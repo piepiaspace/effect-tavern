@@ -21,6 +21,7 @@ import { about } from "./lifecycle.ts"
 import { releaseAt, newerVersion, versionOf } from "./release.ts"
 import { screenOf, tilde, write } from "./say.ts"
 import { needFor } from "./update.ts"
+import { mediaCheck } from "./doctor-media.ts"
 import { words, type Check } from "./words.ts"
 
 export type Mark = "ok" | "warn" | "fail"
@@ -258,6 +259,10 @@ const checks = async (c: Config, world: World): Promise<Finding[]> => {
       ...(!ok && { next: w.dataBrokenNext(show(c.data)) }),
       facts: [`data=${c.data} bytes=${size ?? "?"}`, storage].filter(Boolean).join(" "),
     })
+    if (ok && !dbError) {
+      const media = mediaCheck(c.data, c.lang)
+      if (media) add(media)
+    }
   }
 
   // free space beside the binary, against what an update needs there

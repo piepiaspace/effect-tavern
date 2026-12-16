@@ -18,6 +18,8 @@ import { runInNewContext } from "node:vm"
 import { beforeAll, test } from "vite-plus/test"
 import { bundleGuard, bundleServer, withServer } from "../web/bundle.ts"
 import { verbatim } from "../../runtime/test/cards/index.ts"
+import { packCardZip, zipSource } from "../../runtime/src/bundle.ts"
+import { MEDIA_FORMATS } from "../../runtime/src/media.ts"
 import { bunPreparePure, bunRunCodeModeEffect } from "../../runtime/support/sandbox.ts"
 
 let code: string
@@ -276,6 +278,42 @@ const verifyOrigin = async (schemeOrigin: string, locationOrigin = new URL(`${sc
   /** What Go's /__save answers the next export with (save.go), and what the page posted to it. */
   let saveAnswer: () => Response = () => Response.json({ saved: true })
   const posted: { name: string; body: unknown }[] = []
+  /** Go's media pool (media.go) as the page meets it: objects by hash, and what each PUT carried. */
+  const pool = new Map<string, Uint8Array<ArrayBuffer>>()
+  const puts: unknown[] = []
+  const sha256 = (b: Uint8Array) => new Bun.CryptoHasher("sha256").update(b).digest("hex")
+  const goMedia = async (path: string, init?: RequestInit): Promise<Response> => {
+    const method = init?.method ?? "GET"
+    if (path === "/__media/gc") {
+      assert.equal(method, "POST")
+      for (const h of (JSON.parse(init?.body as string) as { hashes: string[] }).hashes) pool.delete(h)
+      return new Response(null, { status: 204 })
+    }
+    const [, hash, ext] = /^\/__media\/([0-9a-f]{64})(?:\.(\w+))?$/.exec(path) ?? []
+    assert.ok(hash, path)
+    if (method === "PUT") {
+      puts.push(init?.body)
+      const view = init?.body as ArrayBufferView
+      assert.ok(ArrayBuffer.isView(view), "the page puts bytes, never a Blob")
+      const bytes = new Uint8Array(view.buffer, view.byteOffset, view.byteLength).slice()
+      if (sha256(bytes) !== hash) return new Response("mismatch", { status: 400 })
+      pool.set(hash, bytes)
+      return new Response(null, { status: 204 })
+    }
+    const bytes = pool.get(hash)
+    const type = ext ? MEDIA_FORMATS[ext as keyof typeof MEDIA_FORMATS]?.mime : "application/octet-stream"
+    if (!bytes || !type) return new Response(null, { status: 404 })
+    const range = /^bytes=(\d+)-(\d*)$/.exec(new Headers(init?.headers).get("range") ?? "")
+    if (!range) return new Response(method === "HEAD" ? null : bytes, { headers: { "content-type": type } })
+    const start = Number(range[1])
+    if (start >= bytes.byteLength)
+      return new Response(null, { status: 416, headers: { "content-range": `bytes */${bytes.byteLength}` } })
+    const end = Math.min(range[2] ? Number(range[2]) : Infinity, bytes.byteLength - 1)
+    return new Response(bytes.slice(start, end + 1), {
+      status: 206,
+      headers: { "content-type": type, "content-range": `bytes ${start}-${end}/${bytes.byteLength}` },
+    })
+  }
   /** A page load: a fresh realm over the same library, as a relaunch or a reload is. `search` is the address Go loads
    *  it at; `xhr` stands in for the library's protocol when the library is to fail. */
   const load = (o: { search?: string; xhr?: unknown; languages?: string[] } = {}) => {
@@ -311,6 +349,7 @@ const verifyOrigin = async (schemeOrigin: string, locationOrigin = new URL(`${sc
           return Promise.resolve(new Response(quickjsWasm, { headers: { "content-type": "application/wasm" } }))
         }
         if (raw.startsWith("data:text/plain,")) return Promise.resolve(new Response(raw.slice(16)))
+        if (raw.startsWith("/__media/")) return goMedia(raw, init)
         if (raw.startsWith("/__save?name=")) {
           posted.push({ name: decodeURIComponent(raw.slice(13)), body: init?.body })
           return Promise.resolve(saveAnswer())
@@ -786,6 +825,51 @@ const verifyOrigin = async (schemeOrigin: string, locationOrigin = new URL(`${sc
   // every card's local row in one answer, as the client's cold start asks (wire.ts `fetchLocals`)
   assert.deepEqual(await (await api("/locals")).json(), { wuxia: { id: "local", name: "wuxia", card: "wuxia" } })
 
+  // A card's own files (#265): the .zip's bytes go to Go's pool (media.go) as bytes, the library keeps pointers only,
+  // the card's view names /__media URLs that load from Go, and the export reads the bytes back into a .zip.
+  const png = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 7, 7])
+  const ferry = {
+    id: "ferry",
+    title: "渡口",
+    fiction: [],
+    greetings: [],
+    lore: [],
+    guard: [],
+    catalogs: [{ id: "faces", kind: "image", baseUrl: "faces", items: [{ id: "calm", variants: ["calm.png"] }] }],
+  }
+  before = bridgeRequests
+  statements.length = 0
+  const zipped = await api("/cards", {
+    method: "POST",
+    body: packCardZip({
+      cardText: JSON.stringify(ferry),
+      assets: [["faces/calm.png", png]],
+    }) as Uint8Array<ArrayBuffer>,
+  })
+  assert.equal(zipped.status, 200, await zipped.clone().text())
+  assert.deepEqual([...pool.keys()], [sha256(png)])
+  assert.ok(puts.every((b) => ArrayBuffer.isView(b)))
+  const crossed = JSON.stringify(statements)
+  assert.ok(!crossed.includes(toBase64(png)) && !crossed.includes(png.join(",")), "no media byte crosses /__db")
+  const ferried = (await (
+    await api("/stories", { method: "POST", headers: json, body: JSON.stringify({ card: "ferry" }) })
+  ).json()) as { current: number }
+  const ferryView = (await (
+    await api("/card", { headers: { ...json, "x-tavern-story": String(ferried.current) } })
+  ).json()) as { assets?: Record<string, string> }
+  const url = ferryView.assets?.["faces/calm.png"]
+  assert.equal(url, `/__media/${sha256(png)}.png`)
+  const loaded = await pageFetch(url)
+  assert.equal(loaded.headers.get("content-type"), "image/png")
+  assert.deepEqual(new Uint8Array(await loaded.arrayBuffer()), png)
+  const zipOut = await api("/cards/ferry/export")
+  assert.equal(zipOut.headers.get("content-type"), "application/zip")
+  assert.deepEqual(await zipSource(new Uint8Array(await zipOut.arrayBuffer())).readAsset("faces/calm.png"), png)
+  assert.equal((await api(`/stories/${ferried.current}`, { method: "DELETE" })).status, 200)
+  assert.equal((await api("/cards/ferry", { method: "DELETE" })).status, 200)
+  await new Promise((r) => setTimeout(r, 0))
+  assert.equal(pool.size, 0, "the card's files leave Go's pool with it")
+
   // tavernHost.save: bytes to Go (a Blob gets no body through WebKit's custom scheme), and the outcome from the body
   // of an answer that began before the picker opened: saved, cancelled, or why not. A failure before the picker has
   // its own status; an answer cut short is said in plain words, not as a parse error.
@@ -1049,3 +1133,16 @@ test.each([
   ["mygo://localhost", "null"], // WHATWG URL opaque origin
   ["mygo://localhost", "mygo://localhost"], // WebKit SecurityOrigin serialization
 ])("the whole page lifecycle over %s, its origin %s", (scheme, origin) => verifyOrigin(scheme, origin))
+
+// Go's closed list of media types (media.go `mediaFormats`) is the runtime's (MEDIA_FORMATS), entry for entry.
+test("Go serves the same media formats as the runtime declares", async () => {
+  const go = await Bun.file(new URL("../media.go", import.meta.url)).text()
+  const table = /var mediaFormats = map\[string\]string\{([^}]*)\}/.exec(go)?.[1]
+  assert.ok(table, "media.go declares mediaFormats")
+  const entries = [...table.matchAll(/"([^"]+)":\s*"([^"]+)"/g)].map(([, ext, mime]) => [ext, mime])
+  assert.deepEqual(
+    Object.fromEntries(entries),
+    Object.fromEntries(Object.entries(MEDIA_FORMATS).map(([ext, f]) => [ext, f.mime])),
+  )
+  assert.equal(entries.length, Object.keys(MEDIA_FORMATS).length)
+})

@@ -91,4 +91,4 @@ List the files in `catalogs`, then use `media` to say where they go:
 | `gallery` | Show a gallery on the card's page |
 | `bgm` | Record a track for each turn; the client cannot play it yet |
 
-Catalogs used by `media` need an https `baseUrl` and relative file paths.
+A catalog's files can ship with the card: leave out `baseUrl`, or give a folder beside the card (`baseUrl: portraits`), and install the card from its folder or a `.zip` (`tavern card bundle`). The tavern keeps each file once, checked by its bytes. An https `baseUrl` points at files hosted elsewhere instead.

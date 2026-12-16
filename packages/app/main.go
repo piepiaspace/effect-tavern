@@ -55,6 +55,11 @@ func main() {
 		case "/__save":
 			serveSave(w, r)
 		default:
+			// the cards' bundle files (media.go), for the page and its sandboxed frames alike
+			if strings.HasPrefix(r.URL.Path, mediaPrefix) {
+				serveMedia(w, r)
+				return
+			}
 			files.ServeHTTP(w, r)
 		}
 	})

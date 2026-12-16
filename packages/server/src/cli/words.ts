@@ -74,6 +74,11 @@ export interface Words {
     oldDirInUse: (path: string) => string
     oldDirInUseNext: string
     remove: (command: string) => string
+    media: (count: number, size: string) => string
+    mediaMissing: (count: number) => string
+    mediaMissingNext: string
+    mediaOrphans: (count: number, size: string) => string
+    mediaOrphansNext: string
     noFailure: string
     failedLast: (when: string, story: string, what: string) => string
     failedEarlier: (when: string) => string
@@ -84,7 +89,17 @@ export interface Words {
     verbose: string
   }
 }
-export type Check = "device" | "command" | "data" | "storage" | "tavern" | "network" | "tools" | "leftovers" | "failure"
+export type Check =
+  | "device"
+  | "command"
+  | "data"
+  | "media"
+  | "storage"
+  | "tavern"
+  | "network"
+  | "tools"
+  | "leftovers"
+  | "failure"
 
 export const words: Record<Lang, Words> = {
   zh: {
@@ -118,6 +133,7 @@ export const words: Record<Lang, Words> = {
         device: "设备",
         command: "命令",
         data: "数据",
+        media: "媒体",
         storage: "存储",
         tavern: "酒馆",
         network: "网络",
@@ -137,6 +153,11 @@ export const words: Record<Lang, Words> = {
       dataNew: (dir) => `${dir} 还没有建立，第一次启动时建立`,
       dataBroken: (dir) => `${dir} 读写不了`,
       dataBrokenNext: (dir) => `检查它的权限：chmod -R u+rw ${dir}`,
+      media: (n, size) => `卡片自带的 ${n} 个文件都在，${size}`,
+      mediaMissing: (n) => `卡片自带的 ${n} 个文件不见了`,
+      mediaMissingNext: "从原来的文件夹或 .zip 重新安装用到它们的卡",
+      mediaOrphans: (n, size) => `${n} 个文件没有卡在用，${size}`,
+      mediaOrphansNext: "留着无害，可以删去；--verbose 列出它们",
       free: (free) => `还剩 ${free}`,
       tight: (free) => `只剩 ${free}`,
       tightNext: (need) => `更新要约 ${need}，先清理一些空间`,
@@ -217,6 +238,7 @@ export const words: Record<Lang, Words> = {
         device: "device",
         command: "command",
         data: "data",
+        media: "media",
         storage: "storage",
         tavern: "tavern",
         network: "network",
@@ -236,6 +258,11 @@ export const words: Record<Lang, Words> = {
       dataNew: (dir) => `${dir} not made yet; the first start makes it`,
       dataBroken: (dir) => `${dir} cannot be read or written`,
       dataBrokenNext: (dir) => `Check its permissions: chmod -R u+rw ${dir}`,
+      media: (n, size) => `all ${n} files cards carry are there, ${size}`,
+      mediaMissing: (n) => `${n} files cards carry are missing`,
+      mediaMissingNext: "Install the cards that use them again from their folder or .zip",
+      mediaOrphans: (n, size) => `${n} files no card uses, ${size}`,
+      mediaOrphansNext: "Harmless and safe to delete; --verbose lists them",
       free: (free) => `${free} free`,
       tight: (free) => `only ${free} free`,
       tightNext: (need) => `An update needs about ${need}; free some space first`,

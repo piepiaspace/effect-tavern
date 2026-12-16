@@ -31,7 +31,8 @@ The first five commands work on local files and call no models. The last three u
 | Command | What it does |
 | --- | --- |
 | `tavern card init <id>` | Creates a card. Choose a template with `--template rp` or `--template novel` |
-| `tavern card check <card>` | Checks the format, rules and views |
+| `tavern card check <card>` | Checks the format, rules and views, and the files a card folder or `.zip` carries |
+| `tavern card bundle <card> -o <file.zip>` | Packs a card and only the files it names into a `.zip` |
 | `tavern card view <card>` | Shows exactly what a stage reads. Add `--views` to preview views |
 | `tavern card test <card> [scenario]` | Tests with scripted replies. Without a scenario, it tries one turn |
 | `tavern card unroll <legacy-card>` | Unrolls a SillyTavern PNG or JSON card |
@@ -75,9 +76,9 @@ The shelf holds your installed cards. Card libraries are optional places to get 
 
 | Command | What it does |
 | --- | --- |
-| `tavern card install <file-or-link>` | Puts a card on the shelf |
+| `tavern card install <file-or-link>` | Puts a card on the shelf, from a file, a folder, a `.zip` or a link |
 | `tavern card list` | Lists the cards on the shelf |
-| `tavern card export <id> -o <file>` | Exports a card |
+| `tavern card export <id> -o <file>` | Exports a card; one that carries files comes out as a `.zip` |
 | `tavern card remove <id>` | Removes a card, unless it still has stories |
 | `tavern depot add <directory-or-link>` | Adds a card library |
 | `tavern depot list` | Lists your card libraries |

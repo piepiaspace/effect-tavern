@@ -54,7 +54,7 @@ Start from a working file rather than from scratch, and verify offline with zero
   ```sh
   skills/card-author/scripts/verify-card.sh <card.yaml> [scenario.yaml]
   ```
-- **CLI discovery:** Run `bun run tavern card --help` and `bun run tavern pack --help` (and `<subcommand> --help`) for exact flags (`card init|check|view|test|unroll|compile|sort|review|install`, `pack check|list|install|export|remove|use`). All subcommands support `--json`.
+- **CLI discovery:** Run `bun run tavern card --help` and `bun run tavern pack --help` (and `<subcommand> --help`) for exact flags (`card init|check|view|test|unroll|compile|sort|review|install|bundle`; `check`, `install` and `bundle` take a card folder or `.zip` carrying its media files, `pack check|list|install|export|remove|use`). All subcommands support `--json`.
 
 ## 5. References (Load On Demand)
 

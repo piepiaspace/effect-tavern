@@ -84,12 +84,13 @@ Source of truth: `packages/runtime/src/card.ts`, `state.ts`, `state-check.ts`, `
   - `schema`: a JSON Schema fragment for the value (default `{ type: string }`); `x-catalog` strings pick images or tracks; `x-label` names a property in the reader.
   - `surface: composer` offers the value (an array of strings) above the input box; default `theater` draws it under the prose. `trigger: demand` waits for the player; `on` defaults to `true`; `judge` (automatic theaters only) is one line the decision model reads after `when` holds — a clear no skips that turn's call.
 - **`catalogs`**: `[{ id, kind?, baseUrl?, items: [{ id, label?, when?, focus?, aspect?, variants? }] }]`.
-  - `kind`: `image` or `audio`. `focus: [x, y]` (`0..1`), `aspect: "W / H"` (`0.25..4`).
+  - `kind`: `image`, `audio`, `video` or `font`. `focus: [x, y]` (`0..1`), `aspect: "W / H"` (`0.25..4`).
   - Referenced by `x-catalog` strings in `state` or a theater `schema`. `item.when` restricts what record may pick; stored values validate against the full catalog.
+  - `baseUrl`: absent or a relative directory (`portraits/ferryman`) means the files ship with the card — keep the card in a folder beside them, or a `.zip` (`tavern card bundle`). Allowed files: webp png jpg gif avif · mp3 ogg opus m4a wav flac · mp4 webm · woff2 woff ttf otf (no SVG); each is checked by its bytes on install. An `https://` `baseUrl` points at files hosted elsewhere.
 
 ### 7. `media` & `views`
 
-- **`media`**: `{ illustrations?: [{ theater }], portraits?: [{ id?, label?, catalog }], gallery?: string[], bgm?: { theater } }`. An illustration theater's value is `[{ afterParagraph, id }]` with `id` an `x-catalog` string. Bound catalogs require `https://` `baseUrl` and relative `variants`. `bgm` is a runtime contract only (no client audio player yet).
+- **`media`**: `{ illustrations?: [{ theater }], portraits?: [{ id?, label?, catalog }], gallery?: string[], bgm?: { theater } }`. An illustration theater's value is `[{ afterParagraph, id }]` with `id` an `x-catalog` string. Bound catalogs take a bundled or `https://` `baseUrl` and relative `variants`. `bgm` is a runtime contract only (no client audio player yet).
 - **`views` (`ViewSpec`)**: `[{ id, label?, surface?: "inline" | "dock" | "stage", dock?: "side" | "top" | "bottom", residency?: "latest" | "past" | "turn", when?: Cond, consumes?: ProductId[], html, css?, script? }]`. Full reference in [views.md](views.md).
 
 ### 8. `Cond`, `names`, `guard`, `lexicon`, `heading`, `memory` & `storybook`

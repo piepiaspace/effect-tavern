@@ -91,4 +91,4 @@ tavern card view my-card.yaml --views --scenario scenario.yaml --json
 | `gallery` | 在卡片页展示画廊 |
 | `bgm` | 为每轮记录一首曲目；客户端暂时不能播放 |
 
-`media` 使用的目录，需要提供 https 的 `baseUrl` 和相对文件路径。
+目录里的文件可以随卡片一起带上：不写 `baseUrl`，或写卡片旁边的文件夹（`baseUrl: portraits`），再从卡片所在文件夹或 `.zip`（`tavern card bundle`）安装。酒馆按内容校验每个文件，只存一份。https 的 `baseUrl` 则指向放在别处的文件。
