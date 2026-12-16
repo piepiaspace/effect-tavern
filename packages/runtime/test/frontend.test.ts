@@ -213,6 +213,23 @@ describe("frontend/document & kit", () => {
     expect(docWithCatalog).not.toContain("https:;")
   })
 
+  it("allowlists the host's own media for img, media and font: an http origin, or the app's mygo: scheme", () => {
+    const http = buildFrontendCsp(["http://127.0.0.1:5173/__media/ab.webp", "https://media.example.org/x.webp"])
+    for (const directive of ["img-src", "media-src", "font-src"]) {
+      expect(http).toMatch(
+        new RegExp(`${directive} data:[^;]* http://127\\.0\\.0\\.1:5173 https://media\\.example\\.org;`),
+      )
+    }
+    // the WebView's page is mygo://localhost, an opaque origin ("null") to the srcdoc sandbox: the scheme-source covers it
+    const app = buildFrontendCsp(["null", "mygo://localhost/__media/ab.webp"])
+    expect(app).toContain("img-src data: blob: mygo:;")
+    expect(app).toContain("media-src data: blob: mygo:;")
+    expect(app).toContain("font-src data: mygo:;")
+    expect(app).not.toContain("null")
+    // other schemes stay out of the list
+    expect(buildFrontendCsp(["file:///etc/x.png", "javascript:alert(1)", "blob:https://x.org/id"])).toBe(FRONTEND_CSP)
+  })
+
   it("viewNode supplies full branch history so CLI previewFrontendViews reports accurate turn.number and history", async () => {
     const { viewNode } = await import("../support/view-node.ts")
     const card: Card = {

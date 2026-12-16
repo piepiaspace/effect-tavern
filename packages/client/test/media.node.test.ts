@@ -5,7 +5,7 @@ import { ProductId, StoryId } from "@effect-tavern/runtime/src/ids.ts"
 // custom-ID theater attribution & `countEffectiveIllustrations`, portrait resolution + `activePortraits()`,
 // and gallery reveal/mask/branch/ebb/headContext/other-card rules against `samples/ferry/ferry.yaml`.
 import assert from "node:assert/strict"
-import { customSketch, ferryShelf, storyRow } from "./media-fixtures.ts"
+import { assetsOf, customSketch, ferryShelf, storyRow } from "./media-fixtures.ts"
 import { readFileSync } from "node:fs"
 import { resolve } from "node:path"
 
@@ -123,11 +123,19 @@ test("media URLs, variants, theaters, portraits and the gallery", async () => {
   const ferryYaml = readFileSync(resolve(import.meta.dirname, "../../../samples/ferry/ferry.yaml"), "utf8")
   const ferryCard = validateCard(parseCard(ferryYaml)).card!
   const { meta: ferryMeta, ...ferryProjection } = cardView(ferryCard)
+  // the ferry's catalogs live in its bundle: the server's view maps each file to its pool URL
+  const ferryAssets = assetsOf(ferryCard.catalogs)
+  const ferryUrl = (path: string) => {
+    const url = ferryAssets[path]
+    assert.ok(url, `ferry bundle has ${path}`)
+    return url
+  }
   const makeFullView = (over: Partial<CardView> = {}): CardView => {
     return {
       ...ferryMeta,
       ...ferryProjection,
       ...ferryShelf,
+      assets: ferryAssets,
       ...over,
     }
   }
@@ -324,16 +332,20 @@ test("media URLs, variants, theaters, portraits and the gallery", async () => {
     assert.equal(resolved[0].slotLabel, "船夫")
     assert.equal(resolved[0].itemLabel, "船夫·涨潮撑篙")
     assert.equal(resolved[0].label, "船夫·涨潮撑篙")
-    assert.match(
-      resolved[0].url ?? "",
-      /^https:\/\/media\.tavern\.example\/ferry\/portraits\/ferryman\/high-tide-[12]\.webp$/,
+    assert.ok(
+      ["portraits/ferryman/high-tide-1.webp", "portraits/ferryman/high-tide-2.webp"]
+        .map(ferryUrl)
+        .includes(resolved[0].url!),
+      `ferryman portrait resolves through the bundle: ${resolved[0].url}`,
     )
     assert.equal(resolved[1].id, "passenger")
     assert.equal(resolved[1].slotLabel, "乘客")
     assert.equal(resolved[1].label, "夜渡客·登船")
-    assert.match(
-      resolved[1].url ?? "",
-      /^https:\/\/media\.tavern\.example\/ferry\/portraits\/passenger\/aboard-[12]\.webp$/,
+    assert.ok(
+      ["portraits/passenger/aboard-1.webp", "portraits/passenger/aboard-2.webp"]
+        .map(ferryUrl)
+        .includes(resolved[1].url!),
+      `passenger portrait resolves through the bundle: ${resolved[1].url}`,
     )
 
     assert.equal(activeStoryMatchesCard("ferry", null), false)
@@ -372,7 +384,8 @@ test("media URLs, variants, theaters, portraits and the gallery", async () => {
         items: [{ id: "sketch_1", label: "无类型声明图", when: { event: "docked" }, variants: ["s1.webp"] }],
       },
       {
-        id: "no_base",
+        // no baseUrl: the bundle's root, shown like any bundle catalog; its file is not in the bundle, so no url
+        id: "bundle_root",
         kind: "image",
         items: [{ id: "orphan", variants: ["o.webp"] }],
       },
@@ -381,15 +394,16 @@ test("media URLs, variants, theaters, portraits and the gallery", async () => {
       catalogs: mixedCatalogs,
       media: {
         ...ferryProjection.media,
-        gallery: ["ferry_bgm", "missing_cat", "no_base", "crossings", "implicit_image", "crossings"],
+        gallery: ["ferry_bgm", "missing_cat", "bundle_root", "crossings", "implicit_image", "crossings"],
       },
     })
     assert.equal(galleryReadsEvent(mixedView), true)
     const filteredGallery = resolveGallery(mixedView)
     assert.deepEqual(
       filteredGallery.catalogs.map((c) => c.id),
-      ["crossings", "implicit_image"],
+      ["bundle_root", "crossings", "implicit_image"],
     )
+    assert.equal(filteredGallery.items.find((i) => i.id === "orphan")?.url, undefined)
 
     const staticGal = resolveGallery(view)
     assert.equal(staticGal.totalCount, 6)
@@ -402,7 +416,10 @@ test("media URLs, variants, theaters, portraits and the gallery", async () => {
         assert.equal(item.unlocked, true)
         assert.equal(item.revealed, true)
         assert.equal(item.masked, false)
-        assert.match(item.url ?? "", /^https:\/\/media\.tavern\.example\/ferry\/.*-1\.webp$/)
+        assert.equal(
+          item.url,
+          ferryUrl(item.id === "calm" ? "portraits/ferryman/calm-1.webp" : "crossings/misty-pier-1.webp"),
+        )
       } else {
         assert.equal(item.gated, true)
         assert.equal(item.unlocked, false)
@@ -417,7 +434,7 @@ test("media URLs, variants, theaters, portraits and the gallery", async () => {
     assert.equal(shownAll.revealedCount, 6)
     for (const item of shownAll.items) {
       assert.equal(item.masked, false)
-      assert.ok(item.url?.startsWith("https://media.tavern.example/ferry/"))
+      assert.ok(Object.values(ferryAssets).includes(item.url!), `${item.id} resolves through the bundle`)
     }
 
     const peekedOne = resolveGallery(view, { peekedKeys: new Set(["crossings\0night_crossing"]) })
@@ -428,7 +445,7 @@ test("media URLs, variants, theaters, portraits and the gallery", async () => {
         assert.equal(item.unlocked, false)
         assert.equal(item.revealed, true)
         assert.equal(item.masked, false)
-        assert.equal(item.url, "https://media.tavern.example/ferry/crossings/night-crossing-1.webp")
+        assert.equal(item.url, ferryUrl("crossings/night-crossing-1.webp"))
       } else if (item.gated) {
         assert.equal(item.masked, true)
         assert.equal(item.url, undefined)
@@ -487,13 +504,11 @@ test("media URLs, variants, theaters, portraits and the gallery", async () => {
     assert.equal(sunnyMap.get("crossings/night_crossing")?.unlocked, true)
     assert.equal(
       sunnyMap.get("crossings/night_crossing")?.url,
-      resolveCatalogUrl(view.catalogs, {
-        kind: "illustration",
-        nodeId: 7,
-        catalog: "crossings",
-        item: "night_crossing",
-        occurrence: 0,
-      }),
+      resolveCatalogUrl(
+        view.catalogs,
+        { kind: "illustration", nodeId: 7, catalog: "crossings", item: "night_crossing", occurrence: 0 },
+        view.assets,
+      ),
     )
     assert.equal(sunnyMap.get("ferryman/high_tide")?.unlocked, true)
     assert.equal(sunnyMap.get("crossings/rain_lantern")?.masked, true)

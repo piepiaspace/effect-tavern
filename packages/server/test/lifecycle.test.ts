@@ -598,6 +598,12 @@ test("start, status, stop, update and doctor, as a terminal shows them", () =>
     {
       const lib = join(root, "failures")
       writeFileSync(join(root, "bad.yaml"), "id: bad\nfiction: 3\n")
+      // a card folder whose card names a file it does not hold
+      mkdirSync(join(root, "unbundled"))
+      writeFileSync(
+        join(root, "unbundled", "card.yaml"),
+        "id: unbundled\nfiction: []\ngreetings: []\nlore: []\nguard: []\ncatalogs:\n  - id: faces\n    kind: image\n    baseUrl: faces\n    items:\n      - id: calm\n        variants: [calm.png]\n",
+      )
       const newer = join(root, "newer")
       mkdirSync(newer)
       const { Database } = await import("bun:sqlite")
@@ -607,6 +613,7 @@ test("start, status, stop, update and doctor, as a terminal shows them", () =>
       const cases: [string, string[], Fake, number][] = [
         ["tavern card install bad.yaml", ["card", "install", "bad.yaml"], { env: { DATA: lib } }, 1],
         ["tavern card install missing.yaml", ["card", "install", "missing.yaml"], { env: { DATA: lib } }, 1],
+        ["tavern card install (a missing file)", ["card", "install", "unbundled"], { env: { DATA: lib } }, 1],
         ["tavern story list --server (nothing there)", ["story", "list", "--server", "http://127.0.0.1:9"], {}, 3],
         ["tavern story list (a library from a newer version)", ["story", "list"], { env: { DATA: newer } }, 3],
         ["tavern update (from source)", ["update"], { self: { ...selfAt("src"), compiled: false } }, 1],

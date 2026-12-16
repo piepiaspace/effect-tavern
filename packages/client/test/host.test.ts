@@ -14,12 +14,21 @@ const kept = new Map<string, string>()
   removeItem: (k: string) => void kept.delete(k),
 }
 const asked: string[] = []
+/** A card's .zip export: bytes no text decoding survives (a lone 0xff, a NUL), which must reach the host's save whole. */
+const ZIP = new Uint8Array([0x50, 0x4b, 0x03, 0x04, 0x00, 0xff, 0xfe, 0x80])
 const first = { id: "local", name: "first", card: "first", tags: ["kept"] }
 ;(globalThis as any).fetch = async (url: string, init?: RequestInit) => {
   const path = String(url)
   asked.push(`${init?.method ?? "GET"} ${path}`)
   if (path === "/api/turn") return new Response(null, { status: 204 })
   if (path === "/api/missing.yaml") return Response.json({ message: "no card missing" }, { status: 404 })
+  if (path === "/api/cards/zipped/export")
+    return new Response(ZIP, {
+      headers: {
+        "content-type": "application/zip",
+        "content-disposition": "attachment; filename*=UTF-8''%E4%B8%80.zip",
+      },
+    })
   if (path === "/api/cards/first/export.yaml")
     return new Response("id: first\n", {
       headers: { "content-disposition": "attachment; filename*=UTF-8''%E4%B8%80.yaml" },
@@ -88,12 +97,14 @@ const wrote: string[] = []
 const copied: [string, unknown][] = []
 
 const saved: [string, string][] = []
+const savedBytes: Uint8Array[] = []
 
 let outcome: boolean | Error = true
 
 const app: Host = {
   save: async (file, name) => {
     saved.push([name, await file.text()])
+    savedBytes.push(new Uint8Array(await file.arrayBuffer()))
     if (outcome instanceof Error) throw outcome
     return outcome
   },
@@ -154,6 +165,11 @@ test("a file the page made: saved, cancelled in the picker, or failed", async ()
   outcome = true
   assert.equal(await click("/api/cards/first/export.yaml"), true)
   assert.deepEqual(saved, [["一.yaml", "id: first\n"]])
+  saved.length = 0
+  savedBytes.length = 0
+  assert.equal(await click("/api/cards/zipped/export"), true)
+  assert.equal(saved[0]?.[0], "一.zip", "a card's adaptive export saves under the name the server gave")
+  assert.deepEqual([...(savedBytes[0] ?? [])], [...ZIP], "a binary .zip reaches the host's save byte for byte")
   outcome = false
   assert.equal(await click("/api/cards/first/export.yaml"), false, "cancelled: what offered the export stays open")
   saved.length = 0

@@ -77,7 +77,13 @@ globalThis.fetch = tracked(async (input: RequestInfo | URL, init?: RequestInit) 
   const method = init?.method ?? "GET"
   const path = url.replace(/^.*\/api/, "")
   requests.push(`${method} ${path}`)
-  const body = typeof init?.body === "string" ? init.body : ""
+  // a card file goes up as its bytes (wire.ts importCard), every other write as JSON text
+  const body =
+    typeof init?.body === "string"
+      ? init.body
+      : init?.body instanceof ArrayBuffer
+        ? new TextDecoder().decode(init.body)
+        : ""
   if (method === "GET" && path === "/cards") return Response.json(shelf())
   if (method === "POST" && path === "/cards/new") {
     const card = blank("card-0001", (JSON.parse(body) as { title?: string }).title)
@@ -103,8 +109,8 @@ globalThis.fetch = tracked(async (input: RequestInfo | URL, init?: RequestInit) 
     origins.delete(id)
     return Response.json(shelf())
   }
-  if (method === "GET" && path.endsWith("/export.yaml")) {
-    const id = decodeURIComponent(path.slice(7, -12))
+  if (method === "GET" && path.endsWith("/export")) {
+    const id = decodeURIComponent(path.slice(7, -7))
     const found = held.get(id)
     if (!found) return Response.json({ message: `no card ${id}` }, { status: 404 })
     exported.push(found.title ?? id)

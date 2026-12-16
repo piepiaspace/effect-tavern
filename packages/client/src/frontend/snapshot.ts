@@ -34,16 +34,11 @@ const compiledStateFor = (card: CardView): CompiledState | undefined => {
 const namesOf = (card: CardView): Readonly<Record<string, string>> =>
   card.layer?.names && typeof card.layer.names === "object" ? { ...card.layer.names } : {}
 
-const toSandboxMediaUrl = (url: string | undefined): string | undefined => {
-  if (!url || typeof window === "undefined" || !window.location?.origin) return url
-  if (url.startsWith("/")) return new URL(url, window.location.origin).href
-  if (import.meta.env.DEV && url.startsWith("https://")) {
-    const parsed = new URL(url)
-    if (parsed.hostname === "tavern.example" || parsed.hostname.endsWith(".tavern.example")) {
-      return `${window.location.origin}/__dev-media/${parsed.host}${parsed.pathname}${parsed.search}`
-    }
-  }
-  return url
+/** The opaque srcdoc sandbox has no base of its own: a host path (`/__media/<sha256>.<ext>`) becomes absolute against
+ *  the page's href, never `location.origin`, which is "null" under the app's `mygo://localhost`. https stays as is. */
+export const toAbsoluteMediaUrl = (url: string | undefined): string | undefined => {
+  if (!url?.startsWith("/") || typeof window === "undefined") return url
+  return new URL(url, window.location.href).href
 }
 
 const hasProjectionState = (card: CardView | null | undefined, node: Node | undefined): boolean => {
@@ -102,7 +97,7 @@ export const buildNodeSnapshot = (input: {
     catalogs: input.card.catalogs,
     nodeMedia: input.node.media,
     nodeId: input.node.id,
-    resolveTarget: (target) => toSandboxMediaUrl(resolveCatalogUrl(input.card.catalogs, target)),
+    resolveTarget: (target) => toAbsoluteMediaUrl(resolveCatalogUrl(input.card.catalogs, target, input.card.assets)),
   })
   return projectFrontendSnapshot({
     view: input.view,

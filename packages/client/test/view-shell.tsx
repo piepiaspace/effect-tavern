@@ -132,13 +132,6 @@ logic: |
   }
 lore: []
 guard: []
-catalogs:
-  - id: portraits
-    kind: image
-    items:
-      - id: calm
-        label: 平静
-        focus: [0.5, 0.34]
 views:
   - id: stage_app
     label: 商店舞台

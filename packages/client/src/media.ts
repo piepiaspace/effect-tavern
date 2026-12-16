@@ -1,7 +1,10 @@
 // Browser-safe client media projections: node illustrations + theater attribution, portraits, and card gallery.
 import { holds, type Cond, type State } from "@effect-tavern/runtime/src/cond.ts"
 import {
+  bundlePathError,
+  classifyCatalogBase,
   hashMediaTuple,
+  joinBundlePath,
   mediaBaseUrlError,
   mediaFileError,
   pickBgmVariant,
@@ -115,9 +118,12 @@ export interface ResolveGalleryOptions {
   readonly peekedKeys?: ReadonlySet<string>
 }
 
+/** The card's own files: bundle path → served URL (`/__media/<sha256>.<ext>`), as CardView.assets carries them. */
+type Assets = Readonly<Record<string, string>>
 export type MediaViewLike = {
   readonly id?: string
   readonly catalogs?: readonly Catalog[]
+  readonly assets?: Assets
   readonly media?: Media
   readonly state?: StateSpec
   readonly layer?: {
@@ -138,13 +144,25 @@ export const safeMediaUrl = (baseUrl: string | undefined, file: string | undefin
 export const safeCatalogUrl = (
   catalogs: readonly Catalog[] | undefined,
   target: MediaVariantTarget,
+  assets?: Assets,
 ): string | undefined => {
   try {
-    return resolveCatalogUrl(catalogs, target)
+    return resolveCatalogUrl(catalogs, target, assets)
   } catch {
     return undefined
   }
 }
+
+/** One file of a catalog, wherever its base lives: a remote https directory or the card's own bundle. */
+const catalogFileUrl = (cat: Catalog, file: string | undefined, assets: Assets | undefined): string | undefined => {
+  const base = classifyCatalogBase(cat.baseUrl)
+  if (base.kind === "remote") return safeMediaUrl(base.baseUrl, file)
+  if (!file || base.kind === "invalid" || bundlePathError(file)) return undefined
+  return assets?.[joinBundlePath(base.dir, file)]
+}
+
+const showsInGallery = (cat: Catalog | undefined): cat is Catalog =>
+  !!cat && cat.kind !== "audio" && classifyCatalogBase(cat.baseUrl).kind !== "invalid"
 
 type RawIllustrationRow = {
   readonly catalog: string
@@ -243,13 +261,11 @@ export const resolveNodeIllustrations = (
     const cat = view?.catalogs?.find((c) => c.id === ill.catalog)
     const entry = cat?.items.find((item) => item.id === ill.id)
     const label = entry?.label ?? ill.id
-    const url = safeCatalogUrl(view?.catalogs, {
-      kind: "illustration",
-      nodeId: node.id,
-      catalog: ill.catalog,
-      item: ill.id,
-      occurrence,
-    })
+    const url = safeCatalogUrl(
+      view?.catalogs,
+      { kind: "illustration", nodeId: node.id, catalog: ill.catalog, item: ill.id, occurrence },
+      view?.assets,
+    )
     const producer = view?.layer?.theaters?.find((p) => p.id === ill.theaterId)
     const theaterId = producer && producer.on !== false ? producer.id : undefined
     const resolved: ResolvedIllustration = {
@@ -283,12 +299,11 @@ export const resolvePortraits = (
     const entry = cat?.items.find((i) => i.id === p.item)
     const itemLabel = entry?.label
     const label = itemLabel ?? slotLabel ?? p.item
-    const url = safeCatalogUrl(view?.catalogs, {
-      kind: "portrait",
-      slot: p.id,
-      catalog: p.catalog,
-      item: p.item,
-    })
+    const url = safeCatalogUrl(
+      view?.catalogs,
+      { kind: "portrait", slot: p.id, catalog: p.catalog, item: p.item },
+      view?.assets,
+    )
     return {
       id: p.id,
       catalog: p.catalog,
@@ -367,7 +382,7 @@ export const galleryReadsEvent = (view: MediaViewLike | null | undefined): boole
   if (!ids?.length) return false
   for (const id of ids) {
     const cat = view?.catalogs?.find((c) => c.id === id)
-    if (!cat || cat.kind === "audio" || !cat.baseUrl) continue
+    if (!showsInGallery(cat)) continue
     if (cat.items.some((item) => condReadsEvent(item.when))) return true
   }
   return false
@@ -403,7 +418,7 @@ export const resolveGallery = (
     if (seenCatalogs.has(id)) continue
     seenCatalogs.add(id)
     const cat = view.catalogs.find((c) => c.id === id)
-    if (cat && cat.kind !== "audio" && !!cat.baseUrl) validCatalogs.push(cat)
+    if (showsInGallery(cat)) validCatalogs.push(cat)
   }
   if (!validCatalogs.length) return emptyGallery
 
@@ -418,13 +433,11 @@ export const resolveGallery = (
         for (const { ill, occurrence } of visibleIllustrations(n.media.illustrations, blocks(n.prose).length)) {
           const key = `${ill.catalog}\0${ill.id}`
           pathRevealed.add(key)
-          const url = safeCatalogUrl(view.catalogs, {
-            kind: "illustration",
-            nodeId: n.id,
-            catalog: ill.catalog,
-            item: ill.id,
-            occurrence,
-          })
+          const url = safeCatalogUrl(
+            view.catalogs,
+            { kind: "illustration", nodeId: n.id, catalog: ill.catalog, item: ill.id, occurrence },
+            view.assets,
+          )
           if (url !== undefined) pathUrls.set(key, url)
         }
       }
@@ -432,7 +445,11 @@ export const resolveGallery = (
         for (const p of n.media.portraits) {
           const key = `${p.catalog}\0${p.item}`
           pathRevealed.add(key)
-          const url = safeCatalogUrl(view.catalogs, { kind: "portrait", slot: p.id, catalog: p.catalog, item: p.item })
+          const url = safeCatalogUrl(
+            view.catalogs,
+            { kind: "portrait", slot: p.id, catalog: p.catalog, item: p.item },
+            view.assets,
+          )
           if (url !== undefined) pathUrls.set(key, url)
         }
       }
@@ -466,7 +483,7 @@ export const resolveGallery = (
       if (revealed) revealedCount++
       const url = masked
         ? undefined
-        : ((storyOpen ? pathUrls.get(key) : undefined) ?? safeMediaUrl(cat.baseUrl, item.variants?.[0]))
+        : ((storyOpen ? pathUrls.get(key) : undefined) ?? catalogFileUrl(cat, item.variants?.[0], view.assets))
       const resolvedItem: ResolvedGalleryItem = {
         key,
         catalog: cat.id,

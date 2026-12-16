@@ -3,7 +3,7 @@ import { test } from "vite-plus/test"
 import { CardId, NodeId, StoryId } from "@effect-tavern/runtime/src/ids.ts"
 import { CLOCKED } from "./settle.ts"
 import assert from "node:assert/strict"
-import { customSketch, ferryShelf, storyRow } from "./media-fixtures.ts"
+import { assetsOf, customSketch, ferryShelf, storyRow } from "./media-fixtures.ts"
 import { readFileSync } from "node:fs"
 import { resolve } from "node:path"
 
@@ -56,6 +56,7 @@ test("activePortraits() and the prose buckets stay stable while a turn streams a
     ...meta,
     ...proj,
     ...ferryShelf,
+    assets: assetsOf(ferryCard.catalogs),
   }
 
   const n0 = {

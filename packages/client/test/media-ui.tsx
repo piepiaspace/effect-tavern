@@ -2,8 +2,8 @@ import { CardId } from "@effect-tavern/runtime/src/ids.ts"
 import { NodeId, PackId, ProductId } from "@effect-tavern/runtime/src/ids.ts"
 // End-to-end browser verification of the PR 2 media experience (#228):
 // Runs in real headless Chrome at both desktop (`1280x800`, FINE) and mobile (`390x844`, COARSE) over a real
-// `@effect-tavern/server` in-memory `tavern()` handler + scripted `MODEL=fake` + Service Worker `/__media/*` transport.
-// Exercises `samples/ferry/ferry.yaml` import -> static CardPage Gallery (spoiler masks with zero URL prefetch, manual
+// `@effect-tavern/server` in-memory `tavern()` handler + scripted `MODEL=fake`, its pictures from the library's own pool
+// through the real `/__media/*` route (gated by `/__media-control`). Exercises the `samples/ferry` bundle install -> static CardPage Gallery (spoiler masks with zero URL prefetch, manual
 // `显示全部` toggle, Lightbox + `history.back()`) -> Sunny story Turn 0 (`ferryman/calm` in the desktop HUD,
 // phone `.strip-portraits` -> `PlaySheet` `.play-portraits` -> nested Lightbox + `history.back()`, and `StatusPage`
 // standing `.portraits`) -> Turn 1 state-first / illustration-later (`mediaControl({ hold })` + delayed `record`, proving
@@ -25,10 +25,10 @@ import { t } from "../src/i18n.ts"
 import { boot, showCard, toReader } from "../src/pages.ts"
 import { openSettings } from "../src/settings-navigation.ts"
 import { apply, dismiss, log, openStreams, packs, page, path, registry, stories, working } from "../src/store.ts"
-import { fetchNodes, fetchPacks, pendingPackWrite, putPack, pickStoryPack } from "../src/wire.ts"
+import { fetchCards, fetchNodes, fetchPacks, pendingPackWrite, putPack, pickStoryPack } from "../src/wire.ts"
 import { turn } from "../src/turn.ts"
 import { timelineNode } from "./fixtures.ts"
-import { installMediaTransport, mediaControl, postResult, waitForMedia } from "./media-transport.ts"
+import { mediaControl, postResult, waitForMedia } from "./media-transport.ts"
 import { quiet, touch, tracked, until, defects } from "./settle.ts"
 import "../src/app.css"
 
@@ -104,19 +104,13 @@ const press = async (name: string, within: ParentNode = document) => {
   await quiet()
 }
 
-const importYamlFile = async (filename: string, yamlText: string) => {
-  if (!document.querySelector(".import-card")) {
-    await press(t("cards.importFile"))
-    await until(() => Boolean(document.querySelector(".import-card")))
-  }
-  const input = document.querySelector<HTMLInputElement>('.import-card input[type="file"]')
-  check(input, "import-card file input present")
-  if (!input) return
-  const dt = new DataTransfer()
-  dt.items.add(new File([yamlText], filename, { type: "application/yaml" }))
-  input.files = dt.files
-  input.dispatchEvent(new Event("change", { bubbles: true }))
-  await until(() => !document.querySelector(".import-card"))
+/** Installs a card bundle (.zip: the card and its files) as the shelf's file import sends it: the raw bytes to
+ *  POST /cards. The pictures then load from the library's own pool through `/__media/<sha256>.<ext>`. */
+const installBundle = async (fixture: string) => {
+  const bytes = await rawFetch(fixture).then((r) => r.arrayBuffer())
+  const res = await rawFetch("/api/cards", { method: "POST", body: bytes })
+  check(res.ok, `${fixture} installs: HTTP ${res.status} ${res.ok ? "" : await res.text()}`)
+  await fetchCards()
   await quiet()
 }
 
@@ -215,11 +209,6 @@ const runPhaseOne = async (isDesktop: boolean) => {
     `expected viewport width ${isDesktop ? 1280 : 390}, got ${innerWidth}x${innerHeight}`,
   )
 
-  const [ferryYaml, sketchYaml] = await Promise.all([
-    rawFetch("/__fixture/ferry.yaml").then((r) => r.text()),
-    rawFetch("/__fixture/sketch-ferry.yaml").then((r) => r.text()),
-  ])
-
   // Clear only the prompt through the pack dialog, then read the stored override back from the server.
   const packId = "stationery"
   await putPack(PackId.make(packId), (p) => ({
@@ -258,15 +247,15 @@ const runPhaseOne = async (isDesktop: boolean) => {
     `a rejected empty product preserves the original text, label and trigger: ${JSON.stringify(savedProduct)}`,
   )
 
-  // ── (a) Import `ferry.yaml` (+ `sketch-ferry.yaml`) -> static `CardPage` Gallery ──
+  // ── (a) Install the ferry bundle (+ the sketch bundle) -> static `CardPage` Gallery ──
   openSettings("cards")
   check(await until(() => Boolean(document.querySelector(".settings"))), "Settings cards page opens")
   await quiet()
   if (!isDesktop && findButton(`${t("cards.installed")}0`)) {
     await press(`${t("cards.installed")}0`)
   }
-  await importYamlFile("ferry.yaml", ferryYaml)
-  await importYamlFile("sketch-ferry.yaml", sketchYaml)
+  await installBundle("/__fixture/ferry.zip")
+  await installBundle("/__fixture/sketch-ferry.zip")
   if (!isDesktop && findButton(t("controls.backToList"))) {
     await press(t("controls.backToList"))
   }
@@ -540,7 +529,7 @@ const runPhaseOne = async (isDesktop: boolean) => {
   const mainBefore = document.querySelector("main")!.getBoundingClientRect()
   await mediaControl({
     clear: "requests",
-    hold: "https://media.tavern.example/ferry/crossings/misty-pier-2.webp",
+    hold: "ferry/crossings/misty-pier-2.webp",
   })
   await modelControl({
     clear: true,
@@ -928,7 +917,7 @@ const runPhaseOne = async (isDesktop: boolean) => {
 
   await mediaControl({
     clear: "requests",
-    fail: "https://media.tavern.example/ferry/crossings/night-crossing-*",
+    fail: "ferry/crossings/night-crossing-*",
   })
   sessionStorage.setItem(STATE_KEY, JSON.stringify({ phase: "reloaded", failures }))
   location.reload()
@@ -1175,7 +1164,6 @@ const runPhaseTwo = async (isDesktop: boolean) => {
 
 void (async () => {
   try {
-    await installMediaTransport()
     await boot()
     render(() => <App />, document.getElementById("root")!)
     await quiet()

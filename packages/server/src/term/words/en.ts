@@ -1,7 +1,7 @@
 // The terminal's words for every failure in English, the same codes as zh-CN.ts (the source) saying the same thing.
 // Places are the client's own words (client src/locales/en.ts: Settings, Providers, Default model, Cards, API URL,
 // API key, Network proxy, Context window).
-import { CARD_BYTES } from "@effect-tavern/runtime/src/library.ts"
+import { BUNDLE_UPLOAD_BYTES, CARD_BYTES } from "@effect-tavern/runtime/src/library.ts"
 import { gateLines, mb, type Facts, type Table, type Words } from "../codes.ts"
 
 const PROVIDERS = "In Settings, under Providers,"
@@ -149,7 +149,7 @@ export const en: Table = {
   }),
   "too-large": () => ({
     what: "The file is too large",
-    why: `A card file can be at most ${CARD_BYTES / 1024 / 1024} MB.`,
+    why: `A card file can be at most ${CARD_BYTES / 1024 / 1024} MB, and a card with its own files ${BUNDLE_UPLOAD_BYTES / 1024 / 1024 / 1024} GB.`,
     next: "Use a smaller file.",
   }),
   "no-file": () => ({

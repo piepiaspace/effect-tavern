@@ -1,6 +1,7 @@
 // What the media suites share. Pure data: media-reactive.test.ts loads the app only after its `document` stands.
 import { CardId, ProductId, StoryId } from "@effect-tavern/runtime/src/ids.ts"
-import type { Theater } from "@effect-tavern/runtime/src/theater.ts"
+import { bundleAssetPaths, hashMediaTuple, mediaExtOf } from "@effect-tavern/runtime/src/media.ts"
+import type { Catalog, Theater } from "@effect-tavern/runtime/src/theater.ts"
 import type { StoryRow } from "../src/store.ts"
 import { makeStoryRow } from "./fixtures.ts"
 
@@ -27,6 +28,20 @@ export const customSketch: Theater = {
     },
   },
 }
+
+/** A card's bundle files as the server's view carries them (CardView.assets): each path at a pool URL. The stand-in
+ *  hash is the path's (eight hashMediaTuple words), not the bytes': the client only ever reads the URL back. */
+export const assetsOf = (catalogs: readonly Catalog[] | undefined): Record<string, string> =>
+  Object.fromEntries(
+    bundleAssetPaths(catalogs).map((path) => {
+      const hex = Array.from({ length: 8 }, (_, i) =>
+        hashMediaTuple(["asset", path, String(i)])
+          .toString(16)
+          .padStart(8, "0"),
+      ).join("")
+      return [path, `/__media/${hex}.${mediaExtOf(path)}`]
+    }),
+  )
 
 /** The shelf's own fields on the ferry card's view. */
 export const ferryShelf = {

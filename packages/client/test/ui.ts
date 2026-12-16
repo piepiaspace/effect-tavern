@@ -8,12 +8,18 @@
 import assert from "node:assert/strict"
 import { existsSync, mkdtempSync, rmSync } from "node:fs"
 import { availableParallelism, tmpdir } from "node:os"
-import { dirname, extname, join, resolve } from "node:path"
+import { dirname, join, resolve } from "node:path"
 import { deflateSync } from "node:zlib"
 import { fake, type FakeCall } from "@effect-tavern/provider"
 import { defaultAnswer, readStage } from "@effect-tavern/runtime/support/script.ts"
 import { bunPreparePure } from "@effect-tavern/runtime/support/sandbox.ts"
+import { parseCard } from "@effect-tavern/runtime/support/author.ts"
+import { validateCard } from "@effect-tavern/runtime/src/author.ts"
+import { packCardZip } from "@effect-tavern/runtime/src/bundle.ts"
+import { bundleAssetPaths } from "@effect-tavern/runtime/src/media.ts"
 import { open as openData } from "../../server/src/data.ts"
+import { memoryMediaCas, type MediaCas } from "../../server/src/media-cas.ts"
+import { serveMedia } from "../../server/src/serve-media.ts"
 import { app } from "../../server/src/serve.ts"
 import { tavern } from "../../server/src/tavern.ts"
 import { buildBrowserFixture } from "./build-browser.ts"
@@ -29,8 +35,10 @@ export type FixtureRoute = FixtureHandler | Blob | Uint8Array | string
 export type FixtureHost = {
   /** Real or custom server handler mounted under `/api` and `/api/*` (e.g. `app(tavern(...).handler)`). */
   api?: FixtureHandler
-  /** Extra routes keyed by pathname (e.g. `"/__fixture/custom.yaml": yamlText`). `GET /__fixture/ferry.yaml` is built in. */
+  /** Extra routes keyed by pathname (e.g. `"/__fixture/custom.yaml": yamlText`). `GET /__fixture/ferry.zip` is built in. */
   routes?: Record<string, FixtureRoute>
+  /** The pool the host's library installs bundle files into: `/__media/*` answers from it. */
+  media?: MediaCas
   /** Optional teardown called after the browser exits (e.g. `() => data.close()`). */
   close?: () => void | Promise<void>
 }
@@ -42,38 +50,35 @@ export type FixtureEntry = [
   host?: FixtureSetup,
 ]
 
-const ferryYamlFile = resolve(import.meta.dirname, "../../../samples/ferry/ferry.yaml")
+const ferryDir = resolve(import.meta.dirname, "../../../samples/ferry")
 const encoder = new TextEncoder()
 
-// Service Worker script served at `GET /__sw.js`: maps `https://*.tavern.example/*` subresources (`<img>`, `<audio>`,
-// `fetch`) to same-origin `/__media/<host><pathname><search>` while preserving `https://` URLs in DOM and runtime.
-const SERVICE_WORKER_JS = `self.addEventListener("install", () => {
-  self.skipWaiting()
-})
-self.addEventListener("activate", (event) => {
-  event.waitUntil(self.clients.claim())
-})
-self.addEventListener("fetch", (event) => {
-  const url = new URL(event.request.url)
-  if (
-    url.protocol === "https:" &&
-    (url.hostname === "tavern.example" || url.hostname.endsWith(".tavern.example"))
-  ) {
-    const mapped = new URL("/__media/" + url.host + url.pathname + url.search, self.location.origin)
-    const headers = new Headers()
-    const range = event.request.headers.get("range")
-    if (range) headers.set("range", range)
-    event.respondWith(fetch(mapped, { method: event.request.method, headers }))
-  }
-})
-`
+// ── Card bundles: the pictures reach the page through the real `/__media/<sha256>.<ext>` route ──
 
-// ── Minimal valid binary media payloads so Chromium `<img>` and `<audio>` genuinely decode offline ──
+/** What a pool object is in the fixtures' words: `<card dir>/<bundle path>` (e.g. `ferry/crossings/misty-pier-2.webp`)
+ *  by its hash, so `/__media-control` holds, fails and logs by name. Each fixture file has bytes of its own. */
+const mediaNames = new Map<string, string>()
+const sha256 = (bytes: Uint8Array) => new Bun.CryptoHasher("sha256").update(bytes).digest("hex")
 
-// 16x10 VP8 WebP (62 bytes, `naturalWidth === 16, naturalHeight === 10`).
-const WEBP_BYTES = Uint8Array.fromBase64(
-  "UklGRjYAAABXRUJQVlA4ICoAAACQAQCdASoQAAoAAMASJQBOl0AAjNAA/vjqf/M1sbPKI/8gx5KehbNcAAA=",
-)
+/** A card and its files as one .zip (the shape POST /cards installs), each file named in `mediaNames`. */
+const cardZip = (dir: string, cardText: string, assets: readonly (readonly [string, Uint8Array])[]): Uint8Array => {
+  for (const [path, bytes] of assets) mediaNames.set(sha256(bytes), `${dir}/${path}`)
+  return packCardZip({ cardText, assets })
+}
+
+/** `samples/ferry`: its card and every file its catalogs name, read beside it. */
+const ferryZip = async (): Promise<Uint8Array> => {
+  const cardText = await Bun.file(join(ferryDir, "ferry.yaml")).text()
+  const { card } = validateCard(parseCard(cardText))
+  if (!card) throw new Error("samples/ferry/ferry.yaml does not validate")
+  const assets = await Promise.all(
+    bundleAssetPaths(card.catalogs).map(
+      async (path) => [path, new Uint8Array(await Bun.file(join(ferryDir, path)).arrayBuffer())] as const,
+    ),
+  )
+  return cardZip("ferry", cardText, assets)
+}
+let ferryZipBytes: Promise<Uint8Array> | undefined
 
 const crcTable = (() => {
   const table = new Uint32Array(256)
@@ -101,8 +106,9 @@ const pngChunk = (type: string, data: Uint8Array): Uint8Array => {
   return out
 }
 
-// 16x10 24-bit RGB PNG (`naturalWidth === 16, naturalHeight === 10`).
-const PNG_BYTES = (() => {
+/** A 16x10 24-bit RGB PNG of one colour (`naturalWidth === 16, naturalHeight === 10`): a colour per file keeps each
+ *  file's hash, and so its `/__media/` URL, its own. */
+const png = ([r, g, b]: readonly [number, number, number]): Uint8Array => {
   const width = 16
   const height = 10
   const ihdr = new Uint8Array(13)
@@ -116,82 +122,22 @@ const PNG_BYTES = (() => {
   for (let y = 0; y < height; y++) {
     const base = y * rowBytes
     raw[base] = 0 // filter: None
-    for (let x = 0; x < width; x++) {
-      const px = base + 1 + x * 3
-      raw[px] = 0x3a
-      raw[px + 1] = 0x5a
-      raw[px + 2] = 0x6a
-    }
+    for (let x = 0; x < width; x++) raw.set([r, g, b], base + 1 + x * 3)
   }
   const sig = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a])
-  const c1 = pngChunk("IHDR", ihdr)
-  const c2 = pngChunk("IDAT", new Uint8Array(deflateSync(raw)))
-  const c3 = pngChunk("IEND", new Uint8Array(0))
-  const png = new Uint8Array(sig.byteLength + c1.byteLength + c2.byteLength + c3.byteLength)
-  png.set(sig, 0)
-  png.set(c1, sig.byteLength)
-  png.set(c2, sig.byteLength + c1.byteLength)
-  png.set(c3, sig.byteLength + c1.byteLength + c2.byteLength)
-  return png
-})()
-
-const SVG_BYTES: Uint8Array<ArrayBuffer> = new Uint8Array(
-  encoder.encode(
-    '<svg xmlns="http://www.w3.org/2000/svg" width="16" height="10" viewBox="0 0 16 10"><rect width="16" height="10" fill="#3a5a6a"/></svg>',
-  ),
-)
-
-// 0.1s 8kHz 8-bit mono PCM RIFF WAVE (`audio/wav`).
-const WAV_BYTES = (() => {
-  const samples = 800
-  const buf = new Uint8Array(44 + samples)
-  const view = new DataView(buf.buffer)
-  buf.set(encoder.encode("RIFF"), 0)
-  view.setUint32(4, 36 + samples, true)
-  buf.set(encoder.encode("WAVEfmt "), 8)
-  view.setUint32(16, 16, true) // PCM chunk size
-  view.setUint16(20, 1, true) // PCM format
-  view.setUint16(22, 1, true) // mono
-  view.setUint32(24, 8000, true) // sample rate
-  view.setUint32(28, 8000, true) // byte rate
-  view.setUint16(32, 1, true) // block align
-  view.setUint16(34, 8, true) // bits per sample
-  buf.set(encoder.encode("data"), 36)
-  view.setUint32(40, samples, true)
-  buf.fill(0x80, 44)
-  return buf
-})()
-
-// 6 frames (~0.157s) of MPEG-1 Layer III 32kbps 44.1kHz mono silence (`audio/mpeg`).
-const MP3_BYTES = (() => {
-  const frameSize = 104
-  const frames = 6
-  const buf = new Uint8Array(frameSize * frames)
-  for (let i = 0; i < frames; i++) {
-    const offset = i * frameSize
-    buf[offset] = 0xff
-    buf[offset + 1] = 0xfb
-    buf[offset + 2] = 0x10
-    buf[offset + 3] = 0xc4
+  const chunks = [
+    sig,
+    pngChunk("IHDR", ihdr),
+    pngChunk("IDAT", new Uint8Array(deflateSync(raw))),
+    pngChunk("IEND", new Uint8Array(0)),
+  ]
+  const out = new Uint8Array(chunks.reduce((n, c) => n + c.byteLength, 0))
+  let at = 0
+  for (const c of chunks) {
+    out.set(c, at)
+    at += c.byteLength
   }
-  return buf
-})()
-
-const mediaPayloadFor = (pathname: string): { mime: string; bytes: Uint8Array<ArrayBuffer> } => {
-  switch (extname(pathname).toLowerCase()) {
-    case ".webp":
-      return { mime: "image/webp", bytes: WEBP_BYTES }
-    case ".svg":
-      return { mime: "image/svg+xml", bytes: SVG_BYTES }
-    case ".wav":
-      return { mime: "audio/wav", bytes: WAV_BYTES }
-    case ".mp3":
-    case ".m4a":
-    case ".ogg":
-      return { mime: "audio/mpeg", bytes: MP3_BYTES }
-    default:
-      return { mime: "image/png", bytes: PNG_BYTES }
-  }
+  return out
 }
 
 const decodePathSafe = (raw: string): string => {
@@ -202,18 +148,7 @@ const decodePathSafe = (raw: string): string => {
   }
 }
 
-const normalizePattern = (raw: string): string => {
-  const trimmed = raw.trim()
-  if (trimmed === "*") return "*"
-  if (trimmed.startsWith("https://") || trimmed.startsWith("http://")) {
-    const hasWildcard = trimmed.endsWith("*")
-    const clean = hasWildcard ? trimmed.slice(0, -1) : trimmed
-    const u = new URL(clean)
-    return `${u.host}${u.pathname}${hasWildcard ? "*" : ""}`
-  }
-  if (trimmed.startsWith("/__media/")) return trimmed.slice("/__media/".length)
-  return trimmed
-}
+const normalizePattern = (raw: string): string => raw.trim().replace(/^\/+/, "")
 
 const toPatternList = (input: string | readonly string[] | undefined): string[] => {
   if (input === undefined) return []
@@ -310,42 +245,26 @@ export const createMediaTransportServer = () => {
     return Response.json(state(), { headers: { "cache-control": "no-store" } })
   }
 
-  const handleMedia = async (req: Request, url: URL): Promise<Response> => {
-    const rest = url.pathname.slice("/__media/".length)
-    const slash = rest.indexOf("/")
-    if (slash <= 0) return new Response("bad media path", { status: 400 })
-    const host = rest.slice(0, slash)
-    const rawPath = rest.slice(slash)
-    const decodedPath = decodePathSafe(rawPath)
-    const key = `${host}${rawPath}`
-    const decodedKey = `${host}${decodedPath}`
-    const fullUrl = `https://${host}${rawPath}${url.search}`
-    const candidates = [
-      fullUrl,
-      `https://${host}${decodedPath}${url.search}`,
-      key,
-      decodedKey,
-      rawPath,
-      decodedPath,
-      rawPath.slice(1),
-      decodedPath.slice(1),
-    ]
+  /** `/__media/<sha256>.<ext>` answered by the host's own pool (serve-media.ts), behind the hold / fail / log gates. */
+  const handleMedia = async (req: Request, url: URL, pool: MediaCas | undefined): Promise<Response> => {
+    const file = url.pathname.slice("/__media/".length)
+    const name = mediaNames.get(file.replace(/\.[a-z0-9]+$/, "")) ?? url.pathname
+    const candidates = [url.pathname, file, name, decodePathSafe(name)]
 
     const isHeld = [...holding].some((p) => matchesPattern(p, candidates))
     const record: MediaRequestRecord = {
-      url: fullUrl,
-      host,
-      path: rawPath,
-      key,
+      url: url.pathname,
+      name,
+      path: `/${name.replace(/^\/+/, "")}`,
       status: null,
       held: isHeld,
     }
     requests.push(record)
-    counts[fullUrl] = (counts[fullUrl] ?? 0) + 1
+    counts[url.pathname] = (counts[url.pathname] ?? 0) + 1
 
     if (isHeld) {
       const gate = Promise.withResolvers<void>()
-      const entry: PendingHold = { url: fullUrl, candidates, release: gate.resolve }
+      const entry: PendingHold = { url: url.pathname, candidates, release: gate.resolve }
       pending.add(entry)
       const onAbort = () => {
         if (pending.delete(entry)) gate.resolve()
@@ -367,38 +286,13 @@ export const createMediaTransportServer = () => {
       })
     }
 
-    const { mime, bytes } = mediaPayloadFor(decodedPath)
-    const range = req.headers.get("range")
-    const rangeMatch = range ? /^bytes=(\d+)-(\d*)$/.exec(range) : null
-    if (rangeMatch && bytes.byteLength > 0) {
-      const start = Math.min(Number(rangeMatch[1]), bytes.byteLength - 1)
-      const end = rangeMatch[2] ? Math.min(Number(rangeMatch[2]), bytes.byteLength - 1) : bytes.byteLength - 1
-      if (start <= end) {
-        const slice = bytes.subarray(start, end + 1)
-        record.status = 206
-        return new Response(req.method === "HEAD" ? null : slice, {
-          status: 206,
-          headers: {
-            "content-type": mime,
-            "accept-ranges": "bytes",
-            "content-range": `bytes ${start}-${end}/${bytes.byteLength}`,
-            "content-length": String(slice.byteLength),
-            "cache-control": "no-store",
-          },
-        })
-      }
-    }
-
-    record.status = 200
-    return new Response(req.method === "HEAD" ? null : bytes, {
-      status: 200,
-      headers: {
-        "content-type": mime,
-        "accept-ranges": "bytes",
-        "content-length": String(bytes.byteLength),
-        "cache-control": "no-store",
-      },
-    })
+    const answer = (pool && (await serveMedia(req, pool))) ?? new Response(null, { status: 404 })
+    record.status = answer.status
+    // the real answer, uncached: every load reaches the log, as the fixtures count them
+    const headers = new Headers(answer.headers)
+    headers.set("cache-control", "no-store")
+    headers.delete("etag")
+    return new Response(answer.body, { status: answer.status, headers })
   }
 
   return {
@@ -554,6 +448,14 @@ type ScriptedTurnPlan = {
   recordDelay?: number
 }
 
+/** The sketch card's own files, a colour each. */
+const sketchZip = () =>
+  cardZip("sketch", SKETCH_FERRY_YAML, [
+    ["scenes/tide-sketch-1.png", png([0x3a, 0x5a, 0x6a])],
+    ["scenes/pier-sketch-1.png", png([0x6a, 0x5a, 0x3a])],
+    ["scenes/pier-sketch-2.png", png([0x5a, 0x3a, 0x6a])],
+  ])
+
 const SKETCH_FERRY_YAML = `id: sketch_ferry
 title: 渡口速写
 summary: 验证自定义剧场 ID 的按需插图小剧场去重与重选。
@@ -588,7 +490,7 @@ views:
 catalogs:
   - id: crossings
     kind: image
-    baseUrl: https://media.tavern.example/sketch/scenes
+    baseUrl: scenes
     items:
       - id: misty_pier
         label: 涨潮速写
@@ -631,6 +533,7 @@ media:
 
 function createMediaUiHost(): FixtureHost {
   const data = openData(":memory:")
+  const media = memoryMediaCas()
   const turnPlans: ScriptedTurnPlan[] = []
   const demandPlans: Record<string, unknown>[] = []
   let currentTurn: ScriptedTurnPlan | undefined
@@ -691,12 +594,14 @@ function createMediaUiHost(): FixtureHost {
     scripted: true,
     page: true,
     preparePure: bunPreparePure,
+    media,
   })
 
   return {
     api: app(handler),
+    media,
     routes: {
-      "/__fixture/sketch-ferry.yaml": SKETCH_FERRY_YAML,
+      "/__fixture/sketch-ferry.zip": sketchZip(),
       "/__fixture/model": async (req) => {
         if (req.method === "POST") {
           const body = (await req.json()) as {
@@ -838,20 +743,11 @@ async function runFixture(
     fetch: async (req) => {
       const url = new URL(req.url)
       const { pathname } = url
-      if ((req.method === "GET" || req.method === "HEAD") && pathname === "/__sw.js") {
-        return new Response(req.method === "HEAD" ? null : SERVICE_WORKER_JS, {
-          headers: {
-            "content-type": "text/javascript; charset=utf-8",
-            "service-worker-allowed": "/",
-            "cache-control": "no-store",
-          },
-        })
-      }
       if ((req.method === "GET" || req.method === "POST") && pathname === "/__media-control") {
         return media.handleControl(req)
       }
       if ((req.method === "GET" || req.method === "HEAD") && pathname.startsWith("/__media/")) {
-        return media.handleMedia(req, url)
+        return media.handleMedia(req, url, host?.media)
       }
       if (req.method === "POST" && pathname === "/__result") {
         const payload = (await req.json()) as FixtureResultPayload
@@ -862,9 +758,10 @@ async function runFixture(
       if (customRoute !== undefined) {
         return serveRoute(customRoute, req)
       }
-      if ((req.method === "GET" || req.method === "HEAD") && pathname === "/__fixture/ferry.yaml") {
-        return new Response(req.method === "HEAD" ? null : Bun.file(ferryYamlFile), {
-          headers: { "content-type": "application/yaml; charset=utf-8", "cache-control": "no-store" },
+      if ((req.method === "GET" || req.method === "HEAD") && pathname === "/__fixture/ferry.zip") {
+        const bytes = await (ferryZipBytes ??= ferryZip())
+        return new Response(req.method === "HEAD" ? null : new Uint8Array(bytes), {
+          headers: { "content-type": "application/zip", "cache-control": "no-store" },
         })
       }
       if (pathname === "/api" || pathname.startsWith("/api/")) {

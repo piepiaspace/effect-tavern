@@ -13,7 +13,7 @@ import { Effect, Stream } from "effect"
 import { checkValue, validateCard } from "../src/author.ts"
 import { effectiveResidency } from "../src/frontend/schema.ts"
 import * as Log from "../src/log.ts"
-import { resolveCatalogUrl } from "../src/media.ts"
+import { bundleAssetPaths, resolveCatalogUrl } from "../src/media.ts"
 import { cardView, makeSession, type Event, type Turn } from "../src/session.ts"
 import { applyCompile, applySort, mechanical } from "../src/workshop.ts"
 import { parseCard, printCard } from "../support/author.ts"
@@ -341,13 +341,19 @@ test("ferry & ri cards validate, project media/views, and preserve branch contra
     assert.ok(sunnyBgmNode?.media?.bgm)
     assert.equal(sunnyBgmNode.id, sunny1.id)
     assert.deepEqual(sunnyBgmNode.media.bgm, { catalog: "ferry_bgm", id: "clear_water" })
-    const sunnyBgmUrl = resolveCatalogUrl(ferry.catalogs, {
-      kind: "bgm",
-      nodeId: sunnyBgmNode.id,
-      catalog: sunnyBgmNode.media.bgm.catalog,
-      item: sunnyBgmNode.media.bgm.id,
-    })
-    assert.match(sunnyBgmUrl ?? "", /^https:\/\/media\.tavern\.example\/ferry\/audio\/clear-water-[12]\.mp3$/)
+    // the sample carries its files: each resolves through the install's assets (here, its own path as the URL)
+    const assets = Object.fromEntries(bundleAssetPaths(ferry.catalogs).map((p) => [p, `/__media/${p}`]))
+    const sunnyBgmUrl = resolveCatalogUrl(
+      ferry.catalogs,
+      {
+        kind: "bgm",
+        nodeId: sunnyBgmNode.id,
+        catalog: sunnyBgmNode.media.bgm.catalog,
+        item: sunnyBgmNode.media.bgm.id,
+      },
+      assets,
+    )
+    assert.match(sunnyBgmUrl ?? "", /^\/__media\/audio\/clear-water-[12]\.mp3$/)
 
     // Rainy branch root (Greeting 1: `patches` sets 天气=雨, 潮位=1 -> ferryman wears `rain_cape`)
     const rainy0 = S.greet(ferry.greetings[1]).node!

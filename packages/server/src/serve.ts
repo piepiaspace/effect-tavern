@@ -1,8 +1,8 @@
 // The wire adapter at the session's seam: one process, a session per story, no logic of its own.
 // All JSON routes are declared in `@effect-tavern/runtime/src/api.ts` (`TavernApi`) and mounted via
 // `HttpApiBuilder.layer`; streaming SSE routes (`POST /`, `GET /turn`), file downloads
-// (`/stories/:id/export.{md,json}`, `/cards/:id/export.yaml`) and raw text card uploads (`POST /cards`)
-// sit beside them on native `HttpRouter` routes. Both merge into a single standard Web `Wire` via
+// (`/stories/:id/export.{md,json}`, `/cards/:id/export{,.yaml}`: a .zip when the card carries files) and raw card
+// uploads, text or .zip (`POST /cards`, serve-cards.ts) sit beside them on native `HttpRouter` routes. Both merge into a single standard Web `Wire` via
 // `HttpRouter.toWebHandler`.
 import { ForkPayload, TavernApi } from "@effect-tavern/runtime/src/api.ts"
 import {

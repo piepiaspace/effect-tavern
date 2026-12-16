@@ -346,7 +346,8 @@ export const pickStoryPack = (id: StoryId, pack: PackId | null): Promise<void> =
 // atom; nothing is optimistic. A key goes up once (POST /secrets) and comes back as a hint only;
 // the eye and copy read one value on purpose (secretValue).
 export const fetchCards = async (): Promise<void> => registry.set(cards, await req("GET /cards"))
-// The shelf and the card libraries (server shelf.ts, depot.ts). A card arrives as a file's text or from a library; both
+// The shelf and the card libraries (server shelf.ts, depot.ts). A card arrives as a file (its text, or a .zip bundle
+// with its files: the server tells them apart by the first bytes) or from a library; both
 // answer the shelf with the card's row, and both refuse an id already there (`card-exists`) until asked with `replace`.
 // The card under the page may be the one replaced, so its view is read again.
 const shelved = (answer: Promise<CardInstallResult>): Promise<ShelfCard> =>
@@ -356,8 +357,10 @@ const shelved = (answer: Promise<CardInstallResult>): Promise<ShelfCard> =>
       return row
     }),
   )
-export const importCard = (text: string, replace = false): Promise<ShelfCard> =>
-  shelved(got(call(`${base}/cards${replace ? "?replace=1" : ""}`, { method: "POST", body: text })))
+/** A file's bytes go up as they are, never as a File or Blob: WebKit hands the app's custom scheme no Blob body
+ *  (docs/standards/app.md). */
+export const importCard = (body: string | ArrayBuffer, replace = false): Promise<ShelfCard> =>
+  shelved(got(call(`${base}/cards${replace ? "?replace=1" : ""}`, { method: "POST", body })))
 /** Parses a raw YAML/JSON external storybook on the server and returns the decoded spec. */
 export const parseStorybook = async (text: string): Promise<StorybookSpec> =>
   (await got<{ storybook: StorybookSpec }>(call(`${base}/storybook/parse`, { method: "POST", body: text }))).storybook
@@ -396,8 +399,9 @@ export const removeCard = async (id: string): Promise<void> => {
       : s,
   )
 }
-/** Where a card downloads from as a file: a plain link, the browser's own download. */
-export const cardFile = (id: string): string => `${base}/cards/${encodeURIComponent(id)}/export.yaml`
+/** Where a card downloads from as a file: a plain link, the browser's own download. The server answers a .zip when
+ *  the card carries files of its own, else its YAML, and names the file either way. */
+export const cardFile = (id: string): string => `${base}/cards/${encodeURIComponent(id)}/export`
 
 // A file the page made (a pack, the lexicon), saved: the host seam's (host.ts), where the browser downloads it and
 // the app's host has the player pick the place.

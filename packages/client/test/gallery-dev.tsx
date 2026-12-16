@@ -5,16 +5,17 @@ import { createAgent } from "@ui-sdk/solid/agent"
 import { CardPage } from "../src/card.tsx"
 import { t } from "../src/i18n.ts"
 import { Lightbox } from "../src/lightbox.tsx"
-import { fetchCardOf, importCard } from "../src/wire.ts"
-import { installMediaTransport } from "./media-transport.ts"
+import { fetchCardOf } from "../src/wire.ts"
 import { runBrowserFixture } from "./fixture-runner.ts"
 import { until } from "./settle.ts"
 
 runBrowserFixture(
   async () => {
-    await installMediaTransport()
-    const yaml = await fetch("/__fixture/ferry.yaml").then((r) => r.text())
-    const card = await importCard(yaml)
+    // the ferry bundle, its pictures served from the library's pool through /__media/
+    const bundle = await fetch("/__fixture/ferry.zip").then((r) => r.arrayBuffer())
+    const installed = await fetch("/api/cards", { method: "POST", body: bundle })
+    if (!installed.ok) throw new Error(`ferry.zip did not install: HTTP ${installed.status} ${await installed.text()}`)
+    const { card } = (await installed.json()) as { card: { id: string } }
     await fetchCardOf(card.id)
     const dispose = render(
       () => (

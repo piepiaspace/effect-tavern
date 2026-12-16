@@ -1,10 +1,11 @@
-// Offline authoring commands (`tavern card init|check|view|test`, run by the tree in packages/server/bin/tavern.ts);
+// Offline authoring commands (`tavern card init|check|view|test|types|bundle`, run by the tree in packages/server/bin/tavern.ts);
 // pure preview lives in src/view.ts, view snapshots in src/frontend/project.ts. They read files against `Here` (cli.ts) and print through the tree's Console.
 import { basename } from "node:path"
-import { Console, Effect, FileSystem, Option, Schema } from "effect"
+import { Console, Context, Effect, FileSystem, Option, Schema } from "effect"
 import { Argument, Command, Flag } from "effect/cli"
 import { here, Json } from "./cli.ts"
-import { checkCard, readCard, scaffold, templates } from "../support/author.ts"
+import { checkSource, readCard, scaffold, templates, unreadable } from "../support/author.ts"
+import { isZip, packCardZip, textSource, zipSource, type ReadSource } from "../src/bundle.ts"
 import { readPack, resolveScenarioPack } from "../support/pack.ts"
 import { runScenario } from "../support/scenario.ts"
 import { Hat, hatToolProblem, normalizeHatDelivery } from "../src/fragment.ts"
@@ -16,6 +17,40 @@ import { bunPreparePure } from "../support/sandbox.ts"
 import { viewNode } from "../support/view-node.ts"
 
 const card = Argument.String("card").pipe(Argument.withDescription("path to a .yaml card file"))
+
+/** A card file alone, or a .zip by its first bytes. */
+const fileSource = async (path: string): Promise<ReadSource> => {
+  const bytes = await Bun.file(path).bytes()
+  return isZip(bytes) ? zipSource(bytes) : textSource(new TextDecoder().decode(bytes), basename(path))
+}
+/** How `check` and `bundle` open what they are pointed at. The tree provides the reader that also takes a card folder,
+ *  or a card file with the files beside it (server read-source-dir.ts `sourceForPath`); alone, a card file or a .zip. */
+export const CardSource = Context.Reference<(path: string) => Promise<ReadSource>>("tavern/CardSource", {
+  defaultValue: () => fileSource,
+})
+const bundled = Argument.String("card").pipe(
+  Argument.withDescription("a card folder, a .yaml card file with its files beside it, or a .zip"),
+)
+/** The card at `name` and the files it names, checked (support/author.ts `checkSource`). */
+const checked = (name: string) =>
+  Effect.gen(function* () {
+    const path = yield* here(name)
+    const open = yield* CardSource
+    return yield* Effect.tryPromise({
+      try: () =>
+        open(path).then(
+          (source) => checkSource(source, name),
+          (e) => ({ report: unreadable(name, e), text: undefined, assets: [] }),
+        ),
+      catch: (e) => (e instanceof Error ? e.message : String(e)),
+    })
+  })
+const line = (d: { level: string; rule: string; path: string; message: string; hint?: string }) =>
+  `${d.level} ${d.rule} ${d.path}: ${d.message}${d.hint ? `\n    hint: ${d.hint}` : ""}`
+const errorCount = (name: string, diagnostics: readonly { level: string }[]) => {
+  const errors = diagnostics.filter((d) => d.level === "error").length
+  return errors ? Effect.fail(`${name}: ${errors} error${errors === 1 ? "" : "s"}`) : Effect.void
+}
 const load = (name: string) =>
   Effect.flatMap(here(name), (path) =>
     Effect.tryPromise({
@@ -76,30 +111,13 @@ const loadHat = (name: string) =>
 
 const attempt = <A>(f: () => A) => Effect.try({ try: f, catch: (e) => (e instanceof Error ? e.message : String(e)) })
 const VIEW_PLACE = /^views\..+\.(?:html|css):\d+:\d+$/
-const check = Command.make("check", { card }, ({ card: name }) =>
+const check = Command.make("check", { card: bundled }, ({ card: name }) =>
   Effect.gen(function* () {
     const json = yield* Json
-    const path = yield* here(name)
-    const report = yield* (yield* FileSystem.FileSystem).readFileString(path).pipe(
-      Effect.match({
-        onSuccess: checkCard,
-        onFailure: (error): ReturnType<typeof checkCard> => ({
-          diagnostics: [{ rule: "io", level: "error", path: name, message: error.message }],
-          fields: [],
-          fieldLines: [],
-          greetings: [],
-          sections: [],
-          total: 0,
-        }),
-      }),
-    )
+    const { report } = yield* checked(name)
     if (json) yield* Console.log(JSON.stringify(report))
     else {
-      yield* Effect.forEach(
-        report.diagnostics,
-        (d) => Console.log(`${d.level} ${d.rule} ${d.path}: ${d.message}${d.hint ? `\n    hint: ${d.hint}` : ""}`),
-        { discard: true },
-      )
+      yield* Effect.forEach(report.diagnostics, (d) => Console.log(line(d)), { discard: true })
       if (report.diagnostics.some((d) => VIEW_PLACE.test(d.path)))
         yield* Console.log(
           "note: in views.<id>.html:<line>:<column> and views.<id>.css:<line>:<column>, line 1 is the first line inside the view's html: or css: block",
@@ -112,10 +130,41 @@ const check = Command.make("check", { card }, ({ card: name }) =>
       )
       yield* Console.log(`narrate document ~${report.total} tokens`)
     }
-    const errors = report.diagnostics.filter((d) => d.level === "error").length
-    if (errors) return yield* Effect.fail(`${name}: ${errors} error${errors === 1 ? "" : "s"}`)
+    yield* errorCount(name, report.diagnostics)
   }),
-).pipe(Command.withDescription("Validate YAML, Card schema, static lint, field drawing, openings and token estimates"))
+).pipe(
+  Command.withDescription(
+    "Validate YAML, Card schema, static lint, the card's own files, field drawing, openings and token estimates",
+  ),
+)
+const bundle = Command.make(
+  "bundle",
+  {
+    card: bundled,
+    output: Flag.String("output").pipe(Flag.withAlias("o"), Flag.withDescription("the .zip to write")),
+  },
+  ({ card: name, output }) =>
+    Effect.gen(function* () {
+      const json = yield* Json
+      const { report, text, assets } = yield* checked(name)
+      // what check says, every line: a bundle is written only of a card that installs
+      if (!json) yield* Effect.forEach(report.diagnostics, (d) => Console.log(line(d)), { discard: true })
+      yield* errorCount(name, report.diagnostics)
+      const zip = packCardZip({ cardText: text!, assets })
+      const target = yield* here(output)
+      yield* (yield* FileSystem.FileSystem).writeFile(target, zip).pipe(Effect.mapError((e) => e.message))
+      const files = assets.map(([path]) => path)
+      yield* Console.log(
+        json
+          ? JSON.stringify({ output, files, bytes: zip.byteLength })
+          : `Wrote ${output}: the card and ${files.length} file${files.length === 1 ? "" : "s"}, ${zip.byteLength} bytes`,
+      )
+    }),
+).pipe(
+  Command.withDescription(
+    "Pack a card and only the files it names into a .zip (card.yaml at its root), refusing one that check refuses",
+  ),
+)
 const init = Command.make(
   "init",
   {
@@ -376,5 +425,5 @@ const types = Command.make(
     }),
 ).pipe(Command.withDescription("Emit card-specific tavern.d.ts type declarations for frontend view authoring"))
 
-/** The offline authoring commands (`init`, `check`, `view`, `test`, `types`). */
-export const authorCommands = [init, check, show, test, types] as const
+/** The offline authoring commands (`init`, `check`, `view`, `test`, `types`, `bundle`). */
+export const authorCommands = [init, check, show, test, types, bundle] as const

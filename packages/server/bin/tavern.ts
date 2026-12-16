@@ -12,11 +12,12 @@ import { PackId, StoryId } from "@effect-tavern/runtime/src/ids.ts"
 // Exit codes: 0 done; 1 refused or failed; 2 the command line was wrong (and `update` with nobody to ask and no
 // --yes); 3 the library cannot be reached (and `status` when no tavern runs).
 import { BunServices } from "@effect/platform-bun"
-import { authorCommands } from "@effect-tavern/runtime/bin/card.ts"
+import { authorCommands, CardSource } from "@effect-tavern/runtime/bin/card.ts"
 import { Here, Json } from "@effect-tavern/runtime/bin/cli.ts"
 import { packCheckCommand } from "@effect-tavern/runtime/bin/pack.ts"
 import { unrollCommand } from "@effect-tavern/runtime/bin/unroll.ts"
-import { checkCard, parseCard } from "@effect-tavern/runtime/support/author.ts"
+import { checkSource, parseCard, unreadable } from "@effect-tavern/runtime/support/author.ts"
+import { packCardZip } from "@effect-tavern/runtime/src/bundle.ts"
 import {
   checkPack,
   packIdFromFilename,
@@ -29,6 +30,7 @@ import { decodeCard, type Card } from "@effect-tavern/runtime/src/card.ts"
 import { Cause, Console, Effect, Exit, Option, Schema } from "effect"
 import { Argument, CliConfig, CliError, CliOutput, Command, Flag, GlobalFlag } from "effect/cli"
 import { existsSync, unlinkSync } from "node:fs"
+import { readFile, stat } from "node:fs/promises"
 import { basename, resolve } from "node:path"
 import { format } from "node:util"
 import { compiled, config, processWorld, version, type Config, type Flags, type World } from "../src/cli/config.ts"
@@ -42,6 +44,7 @@ import type { CliHost } from "../src/cli-host.ts"
 import { InvalidRequest } from "../src/errors.ts"
 import { play } from "../src/play.ts"
 import { reachEffect } from "../src/reach.ts"
+import { sourceForPath } from "../src/read-source-dir.ts"
 import { startEffect, told } from "../src/start.ts"
 
 export type ExitCode = 0 | 1 | 2 | 3
@@ -147,42 +150,60 @@ const tree = (world: World) => {
     "install",
     {
       file: Argument.String("file").pipe(
-        Argument.withDescription("path to a .yaml card file, or one card's https link"),
+        Argument.withDescription(
+          "a card folder, a .yaml card file (with its files beside it), a .zip, or one card's https link",
+        ),
       ),
     },
     ({ file }) =>
       hosted(async (host, c) => {
-        const linked = /^https:\/\//i.test(file)
-        const source = linked ? undefined : await Bun.file(at(file)).text()
-        if (source !== undefined) {
-          const report = checkCard(source)
-          const errors = report.diagnostics.filter((d) => d.level === "error")
-          for (const d of report.diagnostics.filter((d) => d.level !== "error"))
-            note(`${d.level} ${d.path}: ${d.message}${d.hint ? `\n  hint: ${d.hint}` : ""}`)
-          // refused here as the shelf's gate would refuse it: its own lines, and the shelf left as it was
-          if (errors.length) {
-            const id = (() => {
-              try {
-                const v = parseCard(source) as { id?: unknown } | null
-                return typeof v?.id === "string" ? v.id : undefined
-              } catch {
-                return undefined
-              }
-            })()
-            throw new Failed({
-              code: "card-invalid",
-              message: errors.map((d) => `${d.level} ${d.rule} ${d.path}: ${d.message}`).join("\n"),
-              file,
-              ...(id && { card: id }),
-            })
-          }
+        const installed = (card: { id: string }) =>
+          out(c.json ? JSON.stringify({ id: card.id, installed: true }) : `Installed ${card.id}`)
+        if (/^https:\/\//i.test(file)) return installed(await host.link(file))
+        const path = at(file)
+        await stat(path) // nothing there is `no-file`, before anything is read
+        // checked here as the shelf's gate would check it, the card's own files with it: refused with its own lines,
+        // and the shelf left as it was
+        const opened = await sourceForPath(path).then(
+          (source) => ({ source }),
+          (cause: unknown) => ({ cause }),
+        )
+        const { report, text, assets } =
+          "source" in opened
+            ? await checkSource(opened.source, file)
+            : { report: unreadable(file, opened.cause), text: undefined, assets: [] }
+        const errors = report.diagnostics.filter((d) => d.level === "error")
+        for (const d of report.diagnostics.filter((d) => d.level !== "error"))
+          note(`${d.level} ${d.path}: ${d.message}${d.hint ? `\n  hint: ${d.hint}` : ""}`)
+        if (errors.length || text === undefined) {
+          const id = (() => {
+            try {
+              const v = parseCard(text ?? "") as { id?: unknown } | null
+              return typeof v?.id === "string" ? v.id : undefined
+            } catch {
+              return undefined
+            }
+          })()
+          throw new Failed({
+            code: "card-invalid",
+            message: errors.map((d) => `${d.level} ${d.rule} ${d.path}: ${d.message}`).join("\n"),
+            file,
+            ...(id && { card: id }),
+          })
         }
-        const card = source === undefined ? await host.link(file) : await host.install(source)
-        out(c.json ? JSON.stringify({ id: card.id, installed: true }) : `Installed ${card.id}`)
+        // the host reads no path of this machine: a .zip goes as it is, a card with files as a .zip packed here (its
+        // files stored, not deflated), a card alone as its text
+        const body =
+          "source" in opened && opened.source.kind === "zip"
+            ? new Uint8Array(await readFile(path))
+            : assets.length
+              ? packCardZip({ cardText: text, assets })
+              : text
+        installed(await host.install(body))
       }),
   ).pipe(
     Command.withDescription(
-      "Validate and install a card onto the shelf from a YAML file or its https link, over the card of that id",
+      "Validate and install a card onto the shelf, over the card of that id: from its folder, its file, a .zip, or its https link",
     ),
   )
   const cardId = Argument.String("id").pipe(Argument.withDescription("installed card id"))
@@ -211,13 +232,37 @@ const tree = (world: World) => {
     if (Option.isSome(output)) await Bun.write(at(output.value), yaml)
     else out(yaml)
   }
-  const cardExport = Command.make("export", { id: cardId, output }, ({ id, output }) =>
-    hosted(async (host) => {
-      const text = await host.source(id)
-      if (Option.isSome(output)) await Bun.write(at(output.value), text)
-      else out(text)
-    }),
-  ).pipe(Command.withDescription("Print an installed card as a YAML card file"))
+  const cardExport = Command.make(
+    "export",
+    {
+      id: cardId,
+      output: Flag.String("output").pipe(
+        Flag.withAlias("o"),
+        Flag.withDescription("write to this file instead of stdout; a card with files of its own is always a .zip"),
+        Flag.optional,
+      ),
+    },
+    ({ id, output }) =>
+      hosted(async (host, c) => {
+        const got = await host.exportCard(id)
+        if ("text" in got) {
+          if (Option.isSome(output)) await Bun.write(at(output.value), got.text)
+          else out(got.text)
+          return
+        }
+        // a .zip is never written to the terminal, and never under a name that says it is something else
+        const name = Option.match(output, {
+          onNone: () => `${id}.zip`,
+          onSome: (o) => (/\.zip$/i.test(o) ? o : `${o.replace(/\.ya?ml$/i, "")}.zip`),
+        })
+        await Bun.write(at(name), got.zip)
+        out(c.json ? JSON.stringify({ id, output: name, bytes: got.zip.byteLength }) : `Wrote ${name}`)
+      }),
+  ).pipe(
+    Command.withDescription(
+      "Export an installed card: its YAML card file, or a .zip of the card and its files when it carries any",
+    ),
+  )
   const compile = Command.make(
     "compile",
     {
@@ -705,6 +750,7 @@ export const run = async (given: readonly string[], world: World): Promise<ExitC
     Command.runWith(tree(world), { version: world.self?.version ?? version })(argv).pipe(
       Effect.provideService(Console.Console, console_),
       Effect.provideService(Here, world.cwd),
+      Effect.provideService(CardSource, sourceForPath),
       Effect.provide(presenter),
       Effect.provide(CliOutput.layer(base)),
       Effect.provide(builtIns),

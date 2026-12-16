@@ -42,13 +42,21 @@ const view = (): DepotView => ({
   }),
 })
 const requests: string[] = []
+/** What each card upload's body was: bytes, never a File or Blob (WebKit drops those under the app's scheme). */
+const uploads: string[] = []
+const ZIP_HEAD = "PK\x03\x04"
 const refuse = (status: number, code: string, message: string) => Response.json({ message, code }, { status })
 globalThis.fetch = tracked(async (input: RequestInfo | URL, init?: RequestInit) => {
   const url = typeof input === "string" ? input : input instanceof URL ? input.href : input.url
   const method = init?.method ?? "GET"
   const path = url.replace(/^.*\/api/, "")
   requests.push(`${method} ${path}`)
-  const body = typeof init?.body === "string" ? init.body : ""
+  const body =
+    typeof init?.body === "string"
+      ? init.body
+      : init?.body instanceof ArrayBuffer
+        ? new TextDecoder().decode(init.body)
+        : ""
   const put = (row: ShelfCard) => {
     shelf = [...shelf.filter((c) => c.id !== row.id), row]
     return Response.json({ card: row, cards: shelf })
@@ -61,7 +69,11 @@ globalThis.fetch = tracked(async (input: RequestInfo | URL, init?: RequestInit) 
     return put({ id: CardId.make(id), title: id.toUpperCase(), origin: { via: "link", url } })
   }
   if (method === "POST" && path.startsWith("/cards")) {
-    const id = /^id: (\S+)/m.exec(body)?.[1]
+    uploads.push(init?.body instanceof ArrayBuffer ? "bytes" : init?.body instanceof Blob ? "blob" : typeof init?.body)
+    // a .zip bundle, told by its first bytes as the server does: one whose card names a file it lacks fails the gate
+    if (body.startsWith(ZIP_HEAD) && body.includes("missing"))
+      return refuse(400, "card-invalid", "error bundle-missing-asset catalogs: images/a.png is not in the bundle")
+    const id = /^id: (\S+)/m.exec(body.startsWith(ZIP_HEAD) ? body.slice(ZIP_HEAD.length) : body)?.[1]
     if (!id) return refuse(400, "card-invalid", "error schema $: no id\nerror schema $: not a card")
     if (shelf.some((c) => c.id === id) && !path.includes("replace=1"))
       return refuse(409, "card-exists", `card ${id} is already installed`)
@@ -72,8 +84,8 @@ globalThis.fetch = tracked(async (input: RequestInfo | URL, init?: RequestInit) 
     shelf = shelf.filter((c) => c.id !== id)
     return Response.json(shelf)
   }
-  if (method === "GET" && path.endsWith("/export.yaml")) {
-    const id = decodeURIComponent(path.slice(7, -12))
+  if (method === "GET" && path.endsWith("/export")) {
+    const id = decodeURIComponent(path.slice(7, -7))
     const found = shelf.find((c) => c.id === id)
     if (!found) return refuse(404, "no-card", `no card ${id}`)
     const base = (found.title || id).replace(/[\\/:*?"<>|]+/g, " ").trim() || id
@@ -202,7 +214,7 @@ const run = async () => {
   check(rows().join("|") === "甲文件", `the imported card's row: ${rows().join("|")}`)
   check(!document.querySelector(".import-card"), "a card that came in closes the dialog")
   check(
-    key("导出卡片", row("甲"))?.getAttribute("href") === "/api/cards/alpha/export.yaml",
+    key("导出卡片", row("甲"))?.getAttribute("href") === "/api/cards/alpha/export",
     `the export is a plain link: ${key("导出卡片", row("甲"))?.getAttribute("href")}`,
   )
   // the same file again: asked in the dialog under the word for what happens; leaving the dialog keeps the card
@@ -220,6 +232,27 @@ const run = async () => {
   // a file dropped on the zone comes in the same way
   await drop("beta.yaml", "id: beta\ntitle: 乙\n")
   check(rows().join("|") === "甲二文件|乙文件", `a dropped file is imported: ${rows().join("|")}`)
+  // a card's .zip bundle is a card file too, picked or dropped, and goes up as bytes like the text does
+  check(
+    flat((await dialog()).querySelector(".import-formats")?.getAttribute("aria-label")).includes(".zip"),
+    "the card importer names .zip among its files",
+  )
+  await give("bundle.zip", `${ZIP_HEAD}id: zeta\ntitle: 戊\n`)
+  check(rows().join("|") === "甲二文件|乙文件|戊文件", `a .zip bundle is imported: ${rows().join("|")}`)
+  check(
+    uploads.length > 0 && uploads.every((u) => u === "bytes"),
+    `every upload went up as bytes, none as a Blob: ${uploads.join(",")}`,
+  )
+  // a bundle that fails the gate on its files: the same words, and the bundle's own line under them
+  await drop("broken.zip", `${ZIP_HEAD}missing`)
+  check(
+    text(".import-card .refusal span")[0] === "不是可用的卡片" &&
+      text(".import-card .refusal pre")[0]?.includes("bundle-missing-asset"),
+    `a refused bundle says why: ${text(".import-card .refusal").join(" | ")}`,
+  )
+  await shut()
+  await press("删除卡片", row("戊"))
+  await answer("删除")
   // a file that is no card: the client's words, and the lines it failed on under them, in the dialog
   await give("bad.yaml", "nothing here")
   check(

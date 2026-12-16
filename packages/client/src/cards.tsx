@@ -27,7 +27,7 @@ import {
   type Origin,
   type ShelfCard,
 } from "./store.ts"
-import { STRUCTURED_MB, StructuredFileDrop } from "./structured-file-drop.tsx"
+import { fileMb, STRUCTURED_MB, StructuredFileDrop } from "./structured-file-drop.tsx"
 import { addDepot, cardFile, importCard, importLink, onDownload, pullCard, removeDepot, viewDepot } from "./wire.ts"
 
 /** The list's first row: the shelf itself, beside the libraries. */
@@ -42,17 +42,19 @@ const REFUSED: Record<string, Key> = {
   "too-large": "cards.tooLarge",
 }
 type Note = { text: string; lines?: string }
-/** A refusal in the client's words by its code, and under a card that failed the gate the lines it failed on. */
-const worded = (e: unknown): Note => {
+/** A refusal in the client's words by its code, and under a card that failed the gate the lines it failed on (a
+ *  bundle's too: its unreadable .zip, a file it names and lacks). `mb`: the ceiling `too-large` is worded with. */
+const worded = (e: unknown, mb = STRUCTURED_MB): Note => {
   const code = codeOf(e)
   const key = code === undefined ? undefined : REFUSED[code]
   return {
-    text: key ? t(key, { n: STRUCTURED_MB }) : e instanceof Error ? e.message : String(e),
+    text: key ? t(key, { n: mb }) : e instanceof Error ? e.message : String(e),
     ...(code === "card-invalid" && e instanceof Error && { lines: e.message }),
   }
 }
-/** One card on its way in, from a file or a link: what to call it when asking, and the import itself. */
-type Arrival = { name: string; run: (replace: boolean) => Promise<ShelfCard> }
+/** One card on its way in, from a file or a link: what to call it when asking, the import itself, and the ceiling a
+ *  `too-large` refusal of it is worded with. */
+type Arrival = { name: string; mb?: number; run: (replace: boolean) => Promise<ShelfCard> }
 const codeOf = (e: unknown): string | undefined =>
   e instanceof Error && "code" in e && typeof e.code === "string" ? e.code : undefined
 const TAKE: Record<DepotView["entries"][number]["state"], Key> = {
@@ -109,15 +111,16 @@ const bringCard = (card: Arrival, replace = false) => {
       },
       (e) => {
         if (codeOf(e) === "card-exists" && !replace) setAsking(card)
-        else setRefusedImport(worded(e))
+        else setRefusedImport(worded(e, card.mb))
         void importer.open()
       },
     )
     .finally(() => ((importBusy = false), setImporting(false)))
 }
+/** The file read once as bytes, a card's text or a .zip alike, and sent as those (wire.ts `importCard`). */
 const importFromFile = (f: File) => {
-  const text = f.text()
-  bringCard({ name: f.name, run: async (r) => importCard(await text, r) })
+  const bytes = f.arrayBuffer()
+  bringCard({ name: f.name, mb: fileMb(f), run: async (r) => importCard(await bytes, r) })
 }
 const importFromLink = (at = importUrl()) => {
   const clean = at.trim()
@@ -143,6 +146,7 @@ export const ImportCardDialog = () => (
       {/* a file dropped or picked is imported at once and never held: the zone is a way in, not a list */}
       <StructuredFileDrop
         disabled={importing()}
+        bundle
         invalidMessage={t("cards.invalid")}
         onFile={importFromFile}
         onReject={(text) => {

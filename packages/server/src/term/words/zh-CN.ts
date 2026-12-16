@@ -1,7 +1,7 @@
 // The terminal's words for every failure, the source (Chinese). en.ts says the same under the same codes. Next steps
 // name the client's own places by its own words (client src/locales/zh-CN.ts: 设置, 模型服务, 默认模型, 卡片,
 // API 地址, API 密钥, 网络代理, 上下文上限).
-import { CARD_BYTES } from "@effect-tavern/runtime/src/library.ts"
+import { BUNDLE_UPLOAD_BYTES, CARD_BYTES } from "@effect-tavern/runtime/src/library.ts"
 import { gateLines, mb, type Facts, type Table, type Words } from "../codes.ts"
 
 const PROVIDERS = "「设置」的「模型服务」"
@@ -116,7 +116,7 @@ export const zh: Table = {
   }),
   "too-large": () => ({
     what: "文件太大",
-    why: `卡片文件最多 ${CARD_BYTES / 1024 / 1024} MB。`,
+    why: `卡片文件最多 ${CARD_BYTES / 1024 / 1024} MB，连同它自带的文件最多 ${BUNDLE_UPLOAD_BYTES / 1024 / 1024 / 1024} GB。`,
     next: "换一个小一些的文件。",
   }),
   // the command's own

@@ -13,6 +13,7 @@ import { admitsOpening, chips, firstLine, openingTag, openingTags } from "../src
 import { activeStoryMatchesCard, galleryReadsEvent, resolveGallery } from "../src/media.ts"
 import type { CardView, StoryRow } from "../src/store.ts"
 import { makeStoryRow } from "./fixtures.ts"
+import { assetsOf } from "./media-fixtures.ts"
 
 const view = (over: Partial<CardView>): CardView => ({
   id: CardId.make("t"),
@@ -133,6 +134,7 @@ test("Card gallery derivations on `samples/ferry/ferry.yaml` + story-match guard
   const ferryView: CardView = {
     ...ferryMeta,
     ...ferryProj,
+    assets: assetsOf(ferryCard.catalogs),
     local: { id: "local", name: "渡口", card: CardId.make("ferry") },
     origin: { via: "file" },
     pack: null,
@@ -166,7 +168,7 @@ test("Card gallery derivations on `samples/ferry/ferry.yaml` + story-match guard
     ["crossings", "ferryman"],
   )
   assert.equal(
-    staticFerry.items.every((item) => (item.masked ? item.url === undefined : typeof item.url === "string")),
+    staticFerry.items.every((item) => (item.masked ? item.url === undefined : !!item.url?.startsWith("/__media/"))),
     true,
   )
   const runningFerryLib = { current: StoryId.make(1), stories: [storyRow(1, "ferry"), storyRow(2, "other")] }

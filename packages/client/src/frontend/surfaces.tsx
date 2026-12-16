@@ -87,7 +87,9 @@ export const FrontendSandbox = (props: FrontendSandboxProps) => {
       view: props.view,
       snapshot: snap,
       tokensCss,
-      mediaOrigin: typeof window !== "undefined" ? window.location.origin : undefined,
+      // the page's address, not its origin: the app's mygo://localhost has origin "null", and only the address names
+      // the scheme its /__media files come from
+      mediaOrigin: typeof window !== "undefined" ? window.location.href : undefined,
     })
     return host
   }

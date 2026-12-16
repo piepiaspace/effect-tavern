@@ -1,27 +1,41 @@
-import { CARD_BYTES } from "@effect-tavern/runtime/src/library.ts"
+import { BUNDLE_UPLOAD_BYTES, CARD_BYTES } from "@effect-tavern/runtime/src/library.ts"
 import { FileInput } from "@ui-sdk/solid/file-input"
 import { ImportDropStage } from "./empty-art.tsx"
 import { t } from "./i18n.ts"
 import { coarse } from "./viewport.ts"
 
+const MiB = 1024 * 1024
 const STRUCTURED_ACCEPT = [".yaml", ".yml", ".json"] as const
-export const STRUCTURED_MB = CARD_BYTES / (1024 * 1024)
+const BUNDLE_ACCEPT = [...STRUCTURED_ACCEPT, ".zip"] as const
+export const STRUCTURED_MB = CARD_BYTES / MiB
+export const BUNDLE_MB = BUNDLE_UPLOAD_BYTES / MiB
+/** A card bundle by its name: the picker's only use of it, the server telling a .zip by its first bytes. */
+export const isBundleFile = (f: File) => /\.zip$/i.test(f.name)
+/** The most a picked file may weigh, in MB: a bundle the upload ceiling, a card's text its own. */
+export const fileMb = (f: File) => (isBundleFile(f) ? BUNDLE_MB : STRUCTURED_MB)
 const isAndroid = () => typeof navigator !== "undefined" && /\bAndroid\b/i.test(navigator.userAgent)
 /** Touch/Android native pickers filter by OS MIME tables where `.yaml` is often unknown or `application/octet-stream`,
- *  greying out `.yaml` files when `accept` lists `.json`. Validate by filename here so every `.yaml`/`.yml`/`.json` can be picked. */
-const validStructuredFile = (f: File) => (/\.(?:ya?ml|json)$/i.test(f.name) ? null : "file-type")
+ *  greying out `.yaml` files when `accept` lists `.json`. Validate by filename here so every `.yaml`/`.yml`/`.json`
+ *  (and, where `bundle` is set, `.zip`) can be picked; the size by the kind the name says. */
+const validStructuredFile = (bundle: boolean) => (f: File) =>
+  !(/\.(?:ya?ml|json)$/i.test(f.name) || (bundle && isBundleFile(f)))
+    ? "file-type"
+    : f.size > fileMb(f) * MiB
+      ? "file-too-large"
+      : null
 
+/** `bundle`: a card's .zip is taken too (the card importer's alone; packs and storybooks are text). */
 export const StructuredFileDrop = (props: {
   disabled?: boolean
   label?: string
+  bundle?: boolean
   invalidMessage: string
   onFile: (file: File) => void
   onReject: (message: string) => void
 }) => (
   <FileInput
-    accept={coarse() || isAndroid() ? undefined : [...STRUCTURED_ACCEPT]}
-    validate={validStructuredFile}
-    maxSize={CARD_BYTES}
+    accept={coarse() || isAndroid() ? undefined : [...(props.bundle ? BUNDLE_ACCEPT : STRUCTURED_ACCEPT)]}
+    validate={validStructuredFile(props.bundle === true)}
     disabled={props.disabled}
     onValueChange={(_files, details) => {
       const f = details.added[0]
@@ -29,13 +43,14 @@ export const StructuredFileDrop = (props: {
       if (f) props.onFile(f)
     }}
     onReject={(rejected) => {
+      const first = rejected[0]
       props.onReject(
-        rejected[0]?.reasons.includes("file-too-large")
-          ? t("cards.tooLarge", { n: STRUCTURED_MB })
+        first?.reasons.includes("file-too-large")
+          ? t("cards.tooLarge", { n: fileMb(first.file) })
           : props.invalidMessage,
       )
     }}
   >
-    <ImportDropStage accept={STRUCTURED_ACCEPT} label={props.label} />
+    <ImportDropStage accept={props.bundle ? BUNDLE_ACCEPT : STRUCTURED_ACCEPT} label={props.label} />
   </FileInput>
 )

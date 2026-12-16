@@ -8,6 +8,9 @@ const normalizeOrigin = (origin?: string): string | undefined => {
   try {
     const parsed = new URL(origin)
     if (parsed.protocol === "http:" || parsed.protocol === "https:") return parsed.origin
+    // The app's WebView serves from mygo://localhost, an opaque origin to the srcdoc sandbox: a CSP source list names a
+    // custom scheme by its scheme-source alone.
+    if (parsed.protocol === "mygo:") return "mygo:"
   } catch {
     // ignore invalid origins
   }

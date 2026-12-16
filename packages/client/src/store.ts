@@ -113,9 +113,9 @@ export const storyCard = Atom.inRoot(() => {
       const next = view && view.id === id ? view : held?.id === id ? held : null
       if (next === held) return
       held = next
-      // State specs are immutable compilation inputs. Replace the whole spec on refresh so the compiler's
-      // identity cache stays valid and compiling a schema does not subscribe a view to every schema property.
-      return { current: next && { ...next, state: next.state && markRaw(next.state) } }
+      // Immutable inputs (the compiler's state spec, the files' URL map) land whole: no read subscribes to every key.
+      const [state, assets] = [next?.state, next?.assets]
+      return { current: next && { ...next, state: state && markRaw(state), assets: assets && markRaw(assets) } }
     },
     { current: null },
     { key: (x: { id?: string; path?: string }) => x?.id ?? x?.path, name: "storyCard" },

@@ -33,14 +33,17 @@ export type CliEvent = PublicEvent | Attach
 type Emit = (event: CliEvent) => void
 export interface CliHost {
   author: Library["author"]
-  /** A card file's text onto the shelf, over the card of that id when there is one: the author's own loop. */
-  install(text: string): Promise<CardRow>
+  /** A card file's text, or a card .zip's bytes, onto the shelf over the card of that id when there is one: the
+   *  author's own loop. The bytes are the bundle itself: the host never reads a path of this machine. */
+  install(body: string | Uint8Array): Promise<CardRow>
   /** The same for one card at its own https link, read by the host. */
   link(url: string): Promise<CardRow>
   cards(): Promise<readonly CardRow[]>
   remove(card: string): Promise<void>
   /** The card as a card file's text. */
   source(card: string): Promise<string>
+  /** The card as the host hands it back (`GET /cards/:id/export`): a .zip when it carries files of its own, else its text. */
+  exportCard(card: string): Promise<{ zip: Uint8Array } | { text: string }>
   packs: {
     list(): Promise<readonly (Layer & { default?: true })[]>
     put(id: string, pack: Omit<Layer, "id"> & { default?: boolean }): Promise<readonly (Layer & { default?: true })[]>
@@ -145,15 +148,22 @@ export const host = (wire: Wire): CliHost => {
   const api = Effect.runSync(
     HttpApiClient.makeWith(TavernApi, { httpClient: wireHttpClient(wire), baseUrl: "http://tavern" }),
   )
-  const rawRequest = async (path: string, method = "GET", body?: unknown, story?: StoryId, text?: string) => {
+  const rawRequest = async (
+    path: string,
+    method = "GET",
+    body?: unknown,
+    story?: StoryId,
+    text?: string | Uint8Array,
+  ) => {
     const response = await wire(
       new Request(`http://tavern${path}`, {
         method,
         headers: {
-          "content-type": text === undefined ? "application/json" : "application/yaml",
+          "content-type":
+            text === undefined ? "application/json" : typeof text === "string" ? "application/yaml" : "application/zip",
           ...(story === undefined ? {} : { "x-tavern-story": String(story) }),
         },
-        ...(text !== undefined ? { body: text } : body === undefined ? {} : { body: JSON.stringify(body) }),
+        ...(text !== undefined ? { body: text as BodyInit } : body === undefined ? {} : { body: JSON.stringify(body) }),
       }),
     )
     if (!response.ok) throw await answered(response)
@@ -175,8 +185,8 @@ export const host = (wire: Wire): CliHost => {
           Library["author"]["review"]
         >,
     },
-    install: async (text) =>
-      ((await (await rawRequest("/cards?replace=1", "POST", undefined, undefined, text)).json()) as { card: CardRow })
+    install: async (body) =>
+      ((await (await rawRequest("/cards?replace=1", "POST", undefined, undefined, body)).json()) as { card: CardRow })
         .card,
     link: async (url) => (await runApi(api.cards.link({ payload: { url, replace: true } }))).card,
     cards: () => runApi(api.cards.list()),
@@ -184,6 +194,12 @@ export const host = (wire: Wire): CliHost => {
       await runApi(api.cards.remove({ params: { id: card } }))
     },
     source: async (card) => (await rawRequest(`/cards/${encodeURIComponent(card)}/export.yaml`)).text(),
+    exportCard: async (card) => {
+      const response = await rawRequest(`/cards/${encodeURIComponent(card)}/export`)
+      return /^application\/zip\b/i.test(response.headers.get("content-type") ?? "")
+        ? { zip: new Uint8Array(await response.arrayBuffer()) }
+        : { text: await response.text() }
+    },
     packs: {
       list: () => runApi(api.packs.list()) as Promise<readonly (Layer & { default?: true })[]>,
       put: (id, pack) =>

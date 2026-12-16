@@ -23,9 +23,10 @@ import { prepareSandboxSync, type RunCodeModeEffect } from "@effect-tavern/runti
 import type { PureInvoker } from "@effect-tavern/runtime/src/state-check.ts"
 import { mkdirSync, readFileSync } from "node:fs"
 import { createRequire } from "node:module"
-import { resolve } from "node:path"
+import { join, resolve } from "node:path"
 import { announce as announceAt, local } from "./announce.ts"
 import { open } from "./data.ts"
+import { fsMediaCas } from "./media-cas-fs.ts"
 import { levels, openLogbook, type Level } from "./logbook.ts"
 import { outbound } from "./proxy-host.ts"
 import { refresh } from "./names.ts"
@@ -40,6 +41,8 @@ const dir =
 mkdirSync(dir, { recursive: true })
 const data = open(`${dir}/tavern.db`)
 void refresh(data) // the model-name table, in the background: startup never waits on models.dev
+/** The library's pool of card files beside it, as the host keeps it (host.ts): Vite answers /__media/ from it. */
+export const media = fsMediaCas(join(dir, "cas"))
 
 let n = 0
 /** A slow scripted narration gives the player time to exercise Stop while prose streams. */
@@ -120,6 +123,7 @@ const { handler: wire } = tavern({
   page: true, // Vite serves it
   preparePure,
   runCodeModeEffect,
+  media,
   // a guest on Vite's terminal: finished turns and failures only (logbook.ts), its file beside the library
   logbook: openLogbook({
     guest: true,

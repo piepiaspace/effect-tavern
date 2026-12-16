@@ -155,22 +155,25 @@ guard:
 catalogs:
   - id: ferryman
     kind: image
-    baseUrl: https://media.tavern.example/ferry/portraits/ferryman
+    baseUrl: portraits/ferryman
     items:
       - id: high_tide
         label: 船夫·涨潮撑篙
         when: { path: 潮位, op: gte, value: 2 }
         variants: [high-tide-1.webp, high-tide-2.webp]
+        aspect: 3 / 4
       - id: rain_cape
         label: 船夫·披蓑听雨
         when: { path: 天气, is: 雨 }
         variants: [rain-cape-1.webp, rain-cape-2.webp]
+        aspect: 3 / 4
       - id: calm
         label: 船夫·静候渡客
         variants: [calm-1.webp, calm-2.webp]
+        aspect: 3 / 4
   - id: passenger
     kind: image
-    baseUrl: https://media.tavern.example/ferry/portraits/passenger
+    baseUrl: portraits/passenger
     items:
       - id: aboard_night
         label: 夜渡客·登船
@@ -179,24 +182,28 @@ catalogs:
             - { path: 潮位, op: gte, value: 2 }
             - { path: boat.aboard, is: true }
         variants: [aboard-1.webp, aboard-2.webp]
+        aspect: 3 / 4
   - id: crossings
     kind: image
-    baseUrl: https://media.tavern.example/ferry/crossings
+    baseUrl: crossings
     items:
       - id: night_crossing
         label: 夜航潮涨
         when: { path: 潮位, op: gte, value: 2 }
         variants: [night-crossing-1.webp, night-crossing-2.webp]
+        aspect: 16 / 9
       - id: rain_lantern
         label: 雨夜船灯
         when: { path: 天气, is: 雨 }
         variants: [rain-lantern-1.webp, rain-lantern-2.webp]
+        aspect: 16 / 9
       - id: misty_pier
         label: 渡口薄雾
         variants: [misty-pier-1.webp, misty-pier-2.webp]
+        aspect: 16 / 9
   - id: ferry_bgm
     kind: audio
-    baseUrl: https://media.tavern.example/ferry/audio
+    baseUrl: audio
     items:
       - id: clear_water
         label: 晴江远棹
