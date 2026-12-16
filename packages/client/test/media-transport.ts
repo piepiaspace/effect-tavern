@@ -1,13 +1,13 @@
 // Browser-side helpers for `test/ui.ts` fixtures: the hold / fail / request-log gates in front of the real
 // `/__media/<sha256>.<ext>` route (`/__media-control`), and `/__result`. A file is named `<card dir>/<bundle path>`
-// (e.g. `ferry/crossings/misty-pier-2.webp`), as the harness installed it.
+// (e.g. `ferry/crossings/misty-pier.webp`), as the harness installed it.
 
 export type MediaRequestRecord = {
   /** The pool URL requested (`/__media/<sha256>.<ext>`). */
   url: string
-  /** The file's name in the fixtures (`ferry/crossings/misty-pier-1.webp`), or the URL when the harness never packed it. */
+  /** The file's name in the fixtures (`ferry/crossings/misty-pier.webp`), or the URL when the harness never packed it. */
   name: string
-  /** `/<name>`, for substring checks (e.g. `"/ferry/crossings/misty-pier-1.webp"`). */
+  /** `/<name>`, for substring checks (e.g. `"/ferry/crossings/misty-pier.webp"`). */
   path: string
   /** HTTP status sent (`200`, `206`, `404`), or `null` while suspended on a hold gate. */
   status: number | null

@@ -307,7 +307,7 @@ heading: church.place
 catalogs:
   - id: ri_expressions
     kind: image
-    baseUrl: https://media.tavern.example/ri/expressions
+    baseUrl: ri/expressions
     items:
       - id: gentle
         label: 温柔微笑
@@ -347,7 +347,7 @@ catalogs:
         variants: [fond.webp]
   - id: ri_portraits
     kind: image
-    baseUrl: https://media.tavern.example/ri/expressions
+    baseUrl: ri/expressions
     items:
       - id: lover_fond
         label: 圣女·心意相托

@@ -317,35 +317,20 @@ test("media URLs, variants, theaters, portraits and the gallery", async () => {
   // ───────── 5. Portrait resolution, `activeStoryMatchesCard`, & reactive `activePortraits()` ─────────
   function testPortraits() {
     const view = makeFullView()
-    const dualNode = {
-      ...timelineNode(2, 1, "同船夜渡。"),
-      media: {
-        portraits: [
-          { id: "ferryman", catalog: "ferryman", item: "high_tide" },
-          { id: "passenger", catalog: "passenger", item: "aboard_night" },
-        ],
-      },
+    const highNode = {
+      ...timelineNode(2, 1, "晚潮漫阶。"),
+      media: { portraits: [{ id: "ferryman", catalog: "ferryman", item: "high_tide" }] },
     }
-    const resolved = resolvePortraits(dualNode, view)
-    assert.equal(resolved.length, 2)
+    const resolved = resolvePortraits(highNode, view)
+    assert.equal(resolved.length, 1)
     assert.equal(resolved[0].id, "ferryman")
     assert.equal(resolved[0].slotLabel, "船夫")
     assert.equal(resolved[0].itemLabel, "船夫·涨潮撑篙")
     assert.equal(resolved[0].label, "船夫·涨潮撑篙")
-    assert.ok(
-      ["portraits/ferryman/high-tide-1.webp", "portraits/ferryman/high-tide-2.webp"]
-        .map(ferryUrl)
-        .includes(resolved[0].url!),
-      `ferryman portrait resolves through the bundle: ${resolved[0].url}`,
-    )
-    assert.equal(resolved[1].id, "passenger")
-    assert.equal(resolved[1].slotLabel, "乘客")
-    assert.equal(resolved[1].label, "夜渡客·登船")
-    assert.ok(
-      ["portraits/passenger/aboard-1.webp", "portraits/passenger/aboard-2.webp"]
-        .map(ferryUrl)
-        .includes(resolved[1].url!),
-      `passenger portrait resolves through the bundle: ${resolved[1].url}`,
+    assert.equal(
+      resolved[0].url,
+      ferryUrl("portraits/ferryman/high-tide.webp"),
+      "ferryman portrait resolves through the bundle",
     )
 
     assert.equal(activeStoryMatchesCard("ferry", null), false)
@@ -384,6 +369,13 @@ test("media URLs, variants, theaters, portraits and the gallery", async () => {
         items: [{ id: "sketch_1", label: "无类型声明图", when: { event: "docked" }, variants: ["s1.webp"] }],
       },
       {
+        // a sound catalog: never a gallery's
+        id: "ferry_bgm",
+        kind: "audio",
+        baseUrl: "audio",
+        items: [{ id: "clear_water", variants: ["clear-water.mp3"] }],
+      },
+      {
         // no baseUrl: the bundle's root, shown like any bundle catalog; its file is not in the bundle, so no url
         id: "bundle_root",
         kind: "image",
@@ -418,7 +410,7 @@ test("media URLs, variants, theaters, portraits and the gallery", async () => {
         assert.equal(item.masked, false)
         assert.equal(
           item.url,
-          ferryUrl(item.id === "calm" ? "portraits/ferryman/calm-1.webp" : "crossings/misty-pier-1.webp"),
+          ferryUrl(item.id === "calm" ? "portraits/ferryman/calm.webp" : "crossings/misty-pier.webp"),
         )
       } else {
         assert.equal(item.gated, true)
@@ -445,7 +437,7 @@ test("media URLs, variants, theaters, portraits and the gallery", async () => {
         assert.equal(item.unlocked, false)
         assert.equal(item.revealed, true)
         assert.equal(item.masked, false)
-        assert.equal(item.url, ferryUrl("crossings/night-crossing-1.webp"))
+        assert.equal(item.url, ferryUrl("crossings/night-crossing.webp"))
       } else if (item.gated) {
         assert.equal(item.masked, true)
         assert.equal(item.url, undefined)
@@ -464,10 +456,7 @@ test("media URLs, variants, theaters, portraits and the gallery", async () => {
         prose: twoParagraphs,
         media: {
           illustrations: [{ theaterId: "ferry_cg", catalog: "crossings", id: "misty_pier", afterParagraph: 1 }],
-          portraits: [
-            { id: "ferryman", catalog: "ferryman", item: "high_tide" },
-            { id: "passenger", catalog: "passenger", item: "aboard_night" },
-          ],
+          portraits: [{ id: "ferryman", catalog: "ferryman", item: "high_tide" }],
         },
       },
       {

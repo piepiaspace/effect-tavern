@@ -55,7 +55,7 @@ const encoder = new TextEncoder()
 
 // ── Card bundles: the pictures reach the page through the real `/__media/<sha256>.<ext>` route ──
 
-/** What a pool object is in the fixtures' words: `<card dir>/<bundle path>` (e.g. `ferry/crossings/misty-pier-2.webp`)
+/** What a pool object is in the fixtures' words: `<card dir>/<bundle path>` (e.g. `ferry/crossings/misty-pier.webp`)
  *  by its hash, so `/__media-control` holds, fails and logs by name. Each fixture file has bytes of its own. */
 const mediaNames = new Map<string, string>()
 const sha256 = (bytes: Uint8Array) => new Bun.CryptoHasher("sha256").update(bytes).digest("hex")
@@ -440,7 +440,6 @@ type ScriptedTurnPlan = {
   prose?: string
   boat?: { aboard: boolean; moor: "岸边" | "江心" | "对岸" }
   cg?: { afterParagraph: number; id: string }[]
-  score?: { id: string }[]
   tide?: "rise" | "hold" | "ebb"
   sky?: "clear" | "rain"
   canned?: Record<string, unknown>
@@ -559,7 +558,6 @@ function createMediaUiHost(): FixtureHost {
         const canned: Record<string, unknown> = {
           ...turn?.canned,
           ...(turn?.cg !== undefined && { ferry_cg: turn.cg }),
-          ...(turn?.score !== undefined && { score: turn.score }),
         }
         return {
           ...defaultAnswer(doc, canned),

@@ -3,15 +3,36 @@
 import { BunServices } from "@effect/platform-bun"
 import { Cause, Console, Effect, Exit } from "effect"
 import { CliError, Command } from "effect/cli"
+import { basename, dirname, join } from "node:path"
 import { format } from "node:util"
-import { authorCommands } from "../bin/card.ts"
+import { CardSource, authorCommands } from "../bin/card.ts"
 import { Here, Json } from "../bin/cli.ts"
 import { unrollCommand } from "../bin/unroll.ts"
+import { BundleError, isZip, zipSource, type ReadSource } from "../src/bundle.ts"
+import { bundlePathError } from "../src/media.ts"
 
 const card = Command.make("card").pipe(
   Command.withSubcommands([...authorCommands, unrollCommand]),
   Command.withGlobalFlags([Json]),
 )
+
+/** As the tavern tree opens what it is pointed at (server read-source-dir.ts `sourceForPath`), short of a folder: a
+ *  .zip, or a card file with the files it names beside it. */
+const besideSource = async (path: string): Promise<ReadSource> => {
+  const bytes = await Bun.file(path).bytes()
+  if (isZip(bytes)) return zipSource(bytes)
+  const missing = (p: string) =>
+    new BundleError({ reason: "missing-asset", message: `The card folder has no file ${p}`, path: p })
+  return {
+    kind: "dir",
+    readCardText: async () => ({ text: new TextDecoder().decode(bytes), entryPath: basename(path) }),
+    readAsset: async (p) => {
+      const f = Bun.file(join(dirname(path), p))
+      if (bundlePathError(p) || !(await f.exists())) throw missing(p)
+      return f.bytes()
+    },
+  }
+}
 
 export const runCard = async (args: string[], cwd = process.cwd()) => {
   let stdout = ""
@@ -24,6 +45,7 @@ export const runCard = async (args: string[], cwd = process.cwd()) => {
     Command.runWith(card, { version: "test" })(args).pipe(
       Effect.provideService(Console.Console, sink),
       Effect.provideService(Here, cwd),
+      Effect.provideService(CardSource, besideSource),
       Effect.provide(BunServices.layer),
     ),
   )

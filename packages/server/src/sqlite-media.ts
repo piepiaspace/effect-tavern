@@ -31,9 +31,9 @@ export interface MediaRow {
 const GC_SQL = `delete from media_blob where not exists (select 1 from card_media where card_media.hash = media_blob.hash)
   and not exists (select 1 from checkpoint_media where checkpoint_media.hash = media_blob.hash) returning hash`
 /** Deletes every object no pointer reaches; its rows are the hashes for the pool. Last in its batch. */
-export const mediaGcStep = (): Step => rows(GC_SQL)
+const mediaGcStep = (): Step => rows(GC_SQL)
 /** The hashes a `mediaGcStep` released, from its result in the batch. */
-export const releasedOf = (result: unknown): string[] => objects(result).map((r) => r["hash"] as string)
+const releasedOf = (result: unknown): string[] => objects(result).map((r) => r["hash"] as string)
 
 const copyMedia = (from: "card_media" | "checkpoint_media", to: "card_media" | "checkpoint_media", card: string) => [
   run(`delete from ${to} where card=?`, card),
@@ -41,7 +41,7 @@ const copyMedia = (from: "card_media" | "checkpoint_media", to: "card_media" | "
 ]
 
 /** An install's files: the objects known, the card's paths replaced, and the anchor's too when the install anchors. */
-export const bindMediaSteps = (card: string, media: readonly MediaRow[], anchor: boolean): Step[] => {
+const bindMediaSteps = (card: string, media: readonly MediaRow[], anchor: boolean): Step[] => {
   const json = JSON.stringify(media)
   return [
     run(
@@ -63,7 +63,7 @@ export const bindMediaSteps = (card: string, media: readonly MediaRow[], anchor:
 }
 
 /** A pin: the card keeps only the paths it names (`paths`), and the anchor becomes what the card has. */
-export const pinMediaSteps = (card: string, paths: readonly string[]): Step[] => [
+const pinMediaSteps = (card: string, paths: readonly string[]): Step[] => [
   run(
     "delete from card_media where card=? and path not in (select value from json_each(?))",
     card,
@@ -73,10 +73,10 @@ export const pinMediaSteps = (card: string, paths: readonly string[]): Step[] =>
 ]
 
 /** A revert: the card's files are the anchor's again. */
-export const revertMediaSteps = (card: string): Step[] => copyMedia("checkpoint_media", "card_media", card)
+const revertMediaSteps = (card: string): Step[] => copyMedia("checkpoint_media", "card_media", card)
 
 /** A card's files as it stands: path, object and the URL extension; sorted by path. */
-export const cardMedia = (db: BatchDatabase, card: string): { path: string; hash: string; ext: string }[] =>
+const cardMedia = (db: BatchDatabase, card: string): { path: string; hash: string; ext: string }[] =>
   objects(
     batch(db, [
       rows(
@@ -87,7 +87,7 @@ export const cardMedia = (db: BatchDatabase, card: string): { path: string; hash
   ) as { path: string; hash: string; ext: string }[]
 
 /** Every object the library points at, for a check of the pool against it (`tavern doctor`). */
-export const mediaBlobs = (db: BatchDatabase): { hash: string; ext: string; bytes: number }[] =>
+const mediaBlobs = (db: BatchDatabase): { hash: string; ext: string; bytes: number }[] =>
   objects(batch(db, [rows("select hash, ext, byte_len as bytes from media_blob order by hash")])[0]) as {
     hash: string
     ext: string

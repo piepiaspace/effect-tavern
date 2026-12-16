@@ -1,10 +1,8 @@
 # Complete in-stream view showcase for the card-author skill (references/views.md).
 # Demonstrates: a state tree with x-bands + meta.* (ratio/band/bandLabel), card logic + derived.*,
-# a theater's catalog-backed string + tavern.media(), residency: latest vs. turn, and tavern.fill().
+# a theater's structured value, residency: latest vs. turn, and tavern.fill().
 # Verified by packages/runtime/test/status-view.test.ts with zero errors and zero warnings.
-#
-# The catalogs' baseUrl (https://media.example.org/…) is a placeholder on a reserved example domain.
-# Replace it with your own https host; everything else works as written.
+# Pictures (catalogs, bundled files, tavern.media(), lightbox) are shown by samples/ferry, which carries its own.
 id: status-view
 title: 雪线小屋
 summary: |-
@@ -75,29 +73,6 @@ lore:
     text: |-
       海拔三千米的山口上有一间石砌小屋，屋里一只铸铁炉、一架木搁板、一台旧电台。风雪封山的日子，过路人只能在这里等。
 guard: []
-catalogs:
-  # State-driven image: the first item whose `when` holds fills the view's `scene` slot.
-  - id: hut_scenes
-    kind: image
-    baseUrl: https://media.example.org/snowline/scenes
-    items:
-      - { id: clear, label: 晴夜, when: { path: weather, is: 晴 }, variants: [clear.webp] }
-      - { id: storm, label: 暴雪, when: { path: weather, is: 暴雪 }, variants: [storm.webp] }
-      - { id: snow, label: 风雪, variants: [snow.webp] }
-  # Constant image: one item without `when`, always active.
-  - id: crest
-    kind: image
-    baseUrl: https://media.example.org/snowline
-    items:
-      - { id: map, label: 山口地图, variants: [map.webp], aspect: 3 / 2 }
-  # A theater's catalog-backed string (`voices[].face`, `x-catalog`): the model picks among the open items.
-  - id: faces
-    kind: image
-    baseUrl: https://media.example.org/snowline/faces
-    items:
-      - { id: host, label: 电台主持人, variants: [host.webp], focus: [0.5, 0.3] }
-      - { id: ranger, label: 护林员, variants: [ranger.webp] }
-      - { id: stranger, label: 陌生的声音, variants: [stranger.webp] }
 theaters:
   - id: voices
     label: 电台
@@ -109,10 +84,9 @@ theaters:
         properties:
           who: { type: string }
           says: { type: string }
-          face: { type: string, x-catalog: faces }
-        required: [who, says, face]
+        required: [who, says]
     text: |-
-      这一幕里旧电台传出的声音，至多两段：who 是说话的人，says 是一句话，face 是最接近说话人的那张图。
+      这一幕里旧电台传出的声音，至多两段：who 是说话的人，says 是一句话。
   - id: options
     surface: composer
     label: 接下来
@@ -213,8 +187,7 @@ views:
         cursor: pointer;
       }
       .chip:hover { background: var(--fill-hover); }
-      .scene { width: 100%; aspect-ratio: 16 / 9; object-fit: cover; border-radius: var(--radius); cursor: pointer; background: var(--alpha-1); }
-      .scene[hidden], .panel[hidden] { display: none; }
+      .panel[hidden] { display: none; }
       ul { margin: 0; padding-left: 1.2em; }
     html: |
       <section class="hud" id="hud">
@@ -230,7 +203,6 @@ views:
           <button type="button" id="tab-store" aria-selected="false">存货（<span id="supply-total">0</span>）</button>
         </div>
         <div class="panel stack" id="panel-room">
-          <img class="scene" id="scene-img" alt="窗外" hidden />
           <p class="muted" id="door-line"></p>
         </div>
         <div class="panel" id="panel-store" hidden>
@@ -252,8 +224,6 @@ views:
       const tabStore = document.getElementById("tab-store") as HTMLButtonElement
       const panelRoom = document.getElementById("panel-room")!
       const panelStore = document.getElementById("panel-store")!
-      const sceneImg = document.getElementById("scene-img") as HTMLImageElement
-      let activeSceneId: "clear" | "storm" | "snow" | "" = ""
 
       const setTab = (tab: "room" | "store") => {
         tabRoom.setAttribute("aria-selected", String(tab === "room"))
@@ -263,9 +233,6 @@ views:
       }
       tabRoom.addEventListener("click", () => setTab("room"))
       tabStore.addEventListener("click", () => setTab("store"))
-      sceneImg.addEventListener("click", () => {
-        if (activeSceneId) tavern.lightbox("hut_scenes", activeSceneId)
-      })
 
       function render(snap: typeof tavern.current) {
         const s = snap.state
@@ -283,16 +250,6 @@ views:
         document.getElementById("warmth-num")!.textContent = `${s.warmth} / ${meta?.max ?? 10}`
         document.getElementById("supply-total")!.textContent = String(snap.derived.supply_total ?? 0)
         document.getElementById("door-line")!.textContent = `门${s.hut.door}。`
-
-        const sceneKey = s.weather === "晴" ? "clear" : s.weather === "暴雪" ? "storm" : "snow"
-        const scene = tavern.media("hut_scenes", sceneKey)
-        if (scene?.src) {
-          sceneImg.src = scene.src
-          sceneImg.hidden = false
-          activeSceneId = scene.id
-        } else {
-          sceneImg.hidden = true
-        }
 
         const list = document.getElementById("supply-list")!
         list.replaceChildren(
@@ -333,7 +290,6 @@ views:
       summary { cursor: pointer; font-size: var(--text-sm, 12.5px); color: var(--ink-2); }
       ul { list-style: none; margin: 8px 0 0; padding: 0; display: flex; flex-direction: column; gap: 8px; }
       li { display: flex; gap: 10px; align-items: flex-start; }
-      .face { width: 40px; height: 40px; flex: none; border-radius: var(--radius-sm); object-fit: cover; cursor: pointer; background: var(--alpha-1); }
       p { margin: 2px 0 0; }
     html: |
       <details id="radio">
@@ -350,15 +306,6 @@ views:
       const list = document.getElementById("list")!
       voices.forEach((v, i) => {
         const li = document.createElement("li")
-        const face = tavern.media("faces", v.face)
-        if (face?.src) {
-          const img = document.createElement("img")
-          img.className = "face"
-          img.src = face.src
-          img.alt = face.label
-          img.addEventListener("click", () => tavern.lightbox("faces", face.id))
-          li.appendChild(img)
-        }
         const box = document.createElement("div")
         const strong = document.createElement("strong")
         strong.textContent = `${i + 1}. ${v.who}`

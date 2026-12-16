@@ -1,7 +1,6 @@
-# 渡口: standard media sample card (#228).
-# Exercises state-driven portraits (`ferryman`, `passenger`), after-paragraph illustrations (`ferry_cg` -> `crossings`),
-# a branch-local track choice (`score` -> `ferry_bgm`: the card declares a track per weather; the client plays none yet),
-# card gallery (`crossings`, `ferryman`), and nested-state gating (`boat.aboard`).
+# 渡口: standard media sample card (#228), its pictures bundled beside it.
+# Exercises a state-driven portrait (`ferryman`), after-paragraph illustrations (`ferry_cg` -> `crossings`),
+# card gallery (`crossings`, `ferryman`), and nested-state gating (`boat.aboard`) of fiction and lore.
 id: ferry
 title: 渡口
 summary: |-
@@ -160,29 +159,17 @@ catalogs:
       - id: high_tide
         label: 船夫·涨潮撑篙
         when: { path: 潮位, op: gte, value: 2 }
-        variants: [high-tide-1.webp, high-tide-2.webp]
-        aspect: 3 / 4
+        variants: [high-tide.webp]
+        aspect: 16 / 9
       - id: rain_cape
         label: 船夫·披蓑听雨
         when: { path: 天气, is: 雨 }
-        variants: [rain-cape-1.webp, rain-cape-2.webp]
-        aspect: 3 / 4
+        variants: [rain-cape.webp]
+        aspect: 16 / 9
       - id: calm
         label: 船夫·静候渡客
-        variants: [calm-1.webp, calm-2.webp]
-        aspect: 3 / 4
-  - id: passenger
-    kind: image
-    baseUrl: portraits/passenger
-    items:
-      - id: aboard_night
-        label: 夜渡客·登船
-        when:
-          all:
-            - { path: 潮位, op: gte, value: 2 }
-            - { path: boat.aboard, is: true }
-        variants: [aboard-1.webp, aboard-2.webp]
-        aspect: 3 / 4
+        variants: [calm.webp]
+        aspect: 16 / 9
   - id: crossings
     kind: image
     baseUrl: crossings
@@ -190,29 +177,17 @@ catalogs:
       - id: night_crossing
         label: 夜航潮涨
         when: { path: 潮位, op: gte, value: 2 }
-        variants: [night-crossing-1.webp, night-crossing-2.webp]
+        variants: [night-crossing.webp]
         aspect: 16 / 9
       - id: rain_lantern
         label: 雨夜船灯
         when: { path: 天气, is: 雨 }
-        variants: [rain-lantern-1.webp, rain-lantern-2.webp]
+        variants: [rain-lantern.webp]
         aspect: 16 / 9
       - id: misty_pier
         label: 渡口薄雾
-        variants: [misty-pier-1.webp, misty-pier-2.webp]
+        variants: [misty-pier.webp]
         aspect: 16 / 9
-  - id: ferry_bgm
-    kind: audio
-    baseUrl: audio
-    items:
-      - id: clear_water
-        label: 晴江远棹
-        when: { path: 天气, is: 晴 }
-        variants: [clear-water-1.mp3, clear-water-2.mp3]
-      - id: night_rain
-        label: 夜雨篷窗
-        when: { path: 天气, is: 雨 }
-        variants: [night-rain-1.mp3, night-rain-2.mp3]
 theaters:
   - id: ferry_cg
     label: 渡口插图
@@ -227,18 +202,6 @@ theaters:
         required: [afterParagraph, id]
     text: |-
       若本轮正文呈现出鲜明的渡口风物或江上行船画面，按自然段序号（从 1 开始计数）在对应段落后选配至多两张插图；若画面平淡无须配图，返回空数组。
-  - id: score
-    label: 江上曲目
-    schema:
-      type: array
-      maxItems: 1
-      items:
-        type: object
-        properties:
-          id: { type: string, x-catalog: ferry_bgm }
-        required: [id]
-    text: |-
-      若本轮开篇或江面晴雨、夜航氛围发生变化，选入一首契合当前意境的江上曲目；若延续上一幕氛围无需换曲，返回空数组。
   - id: inner
     surface: theater
     label: 船夫心声
@@ -249,9 +212,7 @@ media:
   illustrations: [{ theater: ferry_cg }]
   portraits:
     - { catalog: ferryman, label: 船夫 }
-    - { catalog: passenger, label: 乘客 }
   gallery: [crossings, ferryman]
-  bgm: { theater: score }
 
 views:
   - id: ferry_hud
@@ -343,13 +304,6 @@ views:
               <div class="muted">守渡船夫</div>
             </div>
           </div>
-          <div class="person" id="passenger-wrap">
-            <img class="avatar" id="passenger-img" alt="同船夜渡客" />
-            <div>
-              <div>沈寄舟</div>
-              <div class="muted">同船夜渡客</div>
-            </div>
-          </div>
         </div>
       </details>
     script: |
@@ -360,17 +314,11 @@ views:
       const charName = document.getElementById("char-name")!
       const ferrymanWrap = document.getElementById("ferryman-wrap")!
       const ferrymanImg = document.getElementById("ferryman-img") as HTMLImageElement
-      const passengerWrap = document.getElementById("passenger-wrap")!
-      const passengerImg = document.getElementById("passenger-img") as HTMLImageElement
 
       let ferrymanId: NonNullable<typeof tavern.current.media.portraits.ferryman>["id"] | "" = ""
-      let passengerId: NonNullable<typeof tavern.current.media.portraits.passenger>["id"] | "" = ""
 
       ferrymanImg.addEventListener("click", () => {
         if (ferrymanId) tavern.lightbox("ferryman", ferrymanId)
-      })
-      passengerImg.addEventListener("click", () => {
-        if (passengerId) tavern.lightbox("passenger", passengerId)
       })
 
       function render(snap: typeof tavern.current) {
@@ -387,13 +335,6 @@ views:
         if (fm?.src) {
           ferrymanImg.src = fm.src
           ferrymanId = fm.id
-        }
-
-        const ps = snap.media.portraits.passenger
-        passengerWrap.hidden = !(s.boat?.aboard && ps)
-        if (ps?.src) {
-          passengerImg.src = ps.src
-          passengerId = ps.id
         }
       }
 

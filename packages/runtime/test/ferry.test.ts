@@ -2,7 +2,7 @@ import { test } from "vite-plus/test"
 import { NodeId, PackId, ProductId } from "../src/ids.ts"
 // End-to-end verification of `samples/ferry/ferry.yaml` («渡口») and unified `ViewShell` (`consumes`) contracts (#228, #243):
 // 0 lint errors/warnings, YAML & mechanical workshop roundtrips, generic MODEL=fake enum-table fallback,
-// sunny/rainy branches, dual portraits (field + world.boat.aboard), empty-table BGM inheritance, setField invalidation,
+// sunny/rainy branches, state-driven portraits, after-paragraph illustrations, setField invalidation,
 // unified `consumes` + `{ fields, world, theater }` scope, composer consumption, unique product claims,
 // CSS `line:col` diagnostics + expanded SVG/CSS whitelist, and `ri.yaml` unified parchment HUD.
 import assert from "node:assert/strict"
@@ -13,7 +13,6 @@ import { Effect, Stream } from "effect"
 import { checkValue, validateCard } from "../src/author.ts"
 import { effectiveResidency } from "../src/frontend/schema.ts"
 import * as Log from "../src/log.ts"
-import { bundleAssetPaths, resolveCatalogUrl } from "../src/media.ts"
 import { cardView, makeSession, type Event, type Turn } from "../src/session.ts"
 import { applyCompile, applySort, mechanical } from "../src/workshop.ts"
 import { parseCard, printCard } from "../support/author.ts"
@@ -190,9 +189,8 @@ test("ferry & ri cards validate, project media/views, and preserve branch contra
   const mech = mechanical(ferry)
   assert.deepEqual(mech.media, {
     illustrations: [{ theater: "ferry_cg" }],
-    portraits: [{ catalog: "ferryman" }, { catalog: "passenger" }],
+    portraits: [{ catalog: "ferryman" }],
     gallery: ["crossings", "ferryman"],
-    bgm: { theater: "score" },
   })
   for (const cat of mech.catalogs ?? []) {
     assert.equal("baseUrl" in cat, false)
@@ -207,7 +205,7 @@ test("ferry & ri cards validate, project media/views, and preserve branch contra
   const sorted = applySort(ferry, ["江心灯火微明。"], [{ paragraphs: [0], to: "fiction.river_note" }])
   assert.deepEqual(sorted.catalogs, ferry.catalogs)
   assert.deepEqual(sorted.media, ferry.media)
-  // 1. Generic MODEL=fake (`defaultAnswer(readStage(o))` with zero card-specific canned rows) produces 1 illustration + 1 BGM!
+  // 1. Generic MODEL=fake (`defaultAnswer(readStage(o))` with zero card-specific canned rows) produces 1 illustration!
   {
     const genericFake = fake((o) => {
       const doc = readStage(o)
@@ -237,10 +235,9 @@ test("ferry & ri cards validate, project media/views, and preserve branch contra
     assert.deepEqual(proj.media?.illustrations, [
       { theaterId: "ferry_cg", catalog: "crossings", id: "misty_pier", afterParagraph: 1 },
     ])
-    assert.deepEqual(proj.media?.bgm, { catalog: "ferry_bgm", id: "clear_water" })
     assert.deepEqual(proj.media?.portraits, [{ id: "ferryman", catalog: "ferryman", item: "calm" }])
   }
-  // 2. Sunny vs Rainy branches, state.boat.aboard dual portraits, empty-table BGM continuation, checkout, and setField invalidation.
+  // 2. Sunny vs Rainy branches, tide- and weather-driven portraits, checkout, and setField invalidation.
   {
     let savedSnapshot: Log.Snapshot<Turn> | undefined
     const store: Log.Store<Turn> = {
@@ -262,7 +259,6 @@ test("ferry & ri cards validate, project media/views, and preserve branch contra
       prose: string
       state?: Record<string, unknown>
       cg: { afterParagraph: number; id: string }[]
-      score: { id: string }[]
     }
     const plans: Plan[] = []
     let activePlan: Plan | undefined
@@ -274,7 +270,6 @@ test("ferry & ri cards validate, project media/views, and preserve branch contra
       }
       if (doc.phase === "record") {
         if (doc.asked.includes("ferry_cg")) return defaultAnswer(doc, { ferry_cg: activePlan?.cg ?? [] })
-        if (doc.asked.includes("score")) return defaultAnswer(doc, { score: activePlan?.score ?? [] })
         return defaultAnswer(doc, activePlan?.state ? { state: activePlan.state } : {})
       }
       return defaultAnswer(doc)
@@ -288,72 +283,41 @@ test("ferry & ri cards validate, project media/views, and preserve branch contra
       portraits: [{ id: "ferryman", catalog: "ferryman", item: "calm" }],
     })
 
-    // Sunny Turn 1: tide rises 1 -> 2, passenger boards (`state.boat.aboard = true`), selects `clear_water` BGM.
+    // Sunny Turn 1: tide rises 1 -> 2 and the passenger boards (`state.boat.aboard = true`); the ferryman takes up his pole.
     plans.push({
       prose: "晚潮漫上青石阶。\n\n沈寄舟抱匣踏上跳板入舱。",
       state: { 潮位: 2, 天气: "晴", boat: { aboard: true, moor: "岸边" } },
       cg: [{ afterParagraph: 1, id: "misty_pier" }],
-      score: [{ id: "clear_water" }],
     })
     const sunny1 = lastNode(await collect(S.act(sunny0.id, { text: "等潮水上来，请那位夜渡客一同登船。" })))
     assert.deepEqual(S.projectTimeline(sunny1).media, {
       illustrations: [{ theaterId: "ferry_cg", catalog: "crossings", id: "misty_pier", afterParagraph: 1 }],
-      portraits: [
-        { id: "ferryman", catalog: "ferryman", item: "high_tide" },
-        { id: "passenger", catalog: "passenger", item: "aboard_night" },
-      ],
-      bgm: { catalog: "ferry_bgm", id: "clear_water" },
+      portraits: [{ id: "ferryman", catalog: "ferryman", item: "high_tide" }],
     })
 
-    // Sunny Turn 2: crossing at high tide (`night_crossing` unlocked & placed after paragraph 2), `score: []` keeps sunny1's BGM!
+    // Sunny Turn 2: crossing at high tide (`night_crossing` unlocked & placed after paragraph 2).
     plans.push({
       prose: "竹篙一点，乌篷船滑入中流。\n\n黄铜风灯映着深黑的夜潮，沙洲已在船腹之下。",
       state: { boat: { aboard: true, moor: "江心" } },
       cg: [{ afterParagraph: 2, id: "night_crossing" }],
-      score: [],
     })
     const sunny2 = lastNode(await collect(S.act(sunny1.id, { text: "解缆过江。" })))
     const sunny2Proj = S.projectTimeline(sunny2)
     assert.deepEqual(sunny2Proj.media, {
       illustrations: [{ theaterId: "ferry_cg", catalog: "crossings", id: "night_crossing", afterParagraph: 2 }],
-      portraits: [
-        { id: "ferryman", catalog: "ferryman", item: "high_tide" },
-        { id: "passenger", catalog: "passenger", item: "aboard_night" },
-      ],
+      portraits: [{ id: "ferryman", catalog: "ferryman", item: "high_tide" }],
     })
-    assert.ok(sunny2Proj.media)
-    assert.equal("bgm" in sunny2Proj.media, false)
 
-    // Sunny Turn 3: tide ebbs on arrival (`2 -> 1`), passenger stays hidden by tide<2, night_crossing stays on sunny2 in path!
+    // Sunny Turn 3: tide ebbs on arrival (`2 -> 1`): the ferryman returns to `calm`, night_crossing stays on sunny2 in path!
     plans.push({
       prose: "渡船拢向南岸青石镇埠头，晚潮渐退。",
       state: { 潮位: 1, boat: { aboard: false, moor: "对岸" } },
       cg: [],
-      score: [],
     })
     const sunny3 = lastNode(await collect(S.act(sunny2.id, { text: "靠岸登阶。" })))
     assert.deepEqual(S.projectTimeline(sunny3).media, {
       portraits: [{ id: "ferryman", catalog: "ferryman", item: "calm" }],
     })
-
-    const sunnyPath = [sunny0.id, sunny1.id, sunny2.id, sunny3.id].map((id) => S.timelineNode(id))
-    const sunnyBgmNode = sunnyPath.findLast((n) => n.media?.bgm)
-    assert.ok(sunnyBgmNode?.media?.bgm)
-    assert.equal(sunnyBgmNode.id, sunny1.id)
-    assert.deepEqual(sunnyBgmNode.media.bgm, { catalog: "ferry_bgm", id: "clear_water" })
-    // the sample carries its files: each resolves through the install's assets (here, its own path as the URL)
-    const assets = Object.fromEntries(bundleAssetPaths(ferry.catalogs).map((p) => [p, `/__media/${p}`]))
-    const sunnyBgmUrl = resolveCatalogUrl(
-      ferry.catalogs,
-      {
-        kind: "bgm",
-        nodeId: sunnyBgmNode.id,
-        catalog: sunnyBgmNode.media.bgm.catalog,
-        item: sunnyBgmNode.media.bgm.id,
-      },
-      assets,
-    )
-    assert.match(sunnyBgmUrl ?? "", /^\/__media\/audio\/clear-water-[12]\.mp3$/)
 
     // Rainy branch root (Greeting 1: `patches` sets 天气=雨, 潮位=1 -> ferryman wears `rain_cape`)
     const rainy0 = S.greet(ferry.greetings[1]).node!
@@ -363,22 +327,18 @@ test("ferry & ri cards validate, project media/views, and preserve branch contra
     plans.push({
       prose: "细雨敲打竹篾乌篷。\n\n船头风灯在雨雾里晕开暖黄光圈。",
       cg: [{ afterParagraph: 2, id: "rain_lantern" }],
-      score: [{ id: "night_rain" }],
     })
     const rainy1 = lastNode(await collect(S.act(rainy0.id, { text: "进船篷避雨喝茶。" })))
     assert.deepEqual(S.projectTimeline(rainy1).media, {
       illustrations: [{ theaterId: "ferry_cg", catalog: "crossings", id: "rain_lantern", afterParagraph: 2 }],
       portraits: [{ id: "ferryman", catalog: "ferryman", item: "rain_cape" }],
-      bgm: { catalog: "ferry_bgm", id: "night_rain" },
     })
 
-    // Checkout back to Sunny branch restores head = sunny3 and Sunny path's BGM source (`sunny1` -> `clear_water`).
+    // Checkout back to Sunny branch restores head = sunny3 and the Sunny path.
     const checkedOut = S.checkout(sunny0.id)
     assert.equal(checkedOut.head, sunny3.id)
     const restoredIds = Log.chain(S.log, checkedOut.head).map((t) => t.id)
     assert.deepEqual(restoredIds, [sunny0.id, sunny1.id, sunny2.id, sunny3.id])
-    const restoredBgmSource = restoredIds.map((id) => S.timelineNode(id)).findLast((n) => n.media?.bgm)!
-    assert.equal(restoredBgmSource.id, sunny1.id)
 
     // A guarded `latest` view: `applicableViews` says where its guard held, head or history, while
     // history carries no `latestContext`, since it mounts only on the head.

@@ -6,7 +6,7 @@ import { MEDIA_FORMATS, isMediaExt } from "@effect-tavern/runtime/src/media.ts"
 import { ObjectId } from "@effect-tavern/runtime/src/storage.ts"
 import type { MediaCas, MediaSlice } from "./media-cas.ts"
 
-export const MEDIA_PATH = /^\/__media\/([0-9a-f]{64})\.([a-z0-9]+)$/
+const MEDIA_PATH = /^\/__media\/([0-9a-f]{64})\.([a-z0-9]+)$/
 export const mediaUrl = (hash: string, ext: string): string => `/__media/${hash}.${ext}`
 
 /** One `bytes=` range against `total`: a span (end clamped), "unsatisfiable", or none (no header, several ranges, or

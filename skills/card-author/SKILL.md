@@ -49,7 +49,7 @@ When editing an existing card or running Workshop tools (`compile` / `sort` / `r
 Start from a working file rather than from scratch, and verify offline with zero model tokens:
 
 - **[examples/starter.yaml](examples/starter.yaml)** — Minimal neutral template (state tree with `x-bands` + `meta.*`, `logic.derive`, a composer theater, `ViewSpec` using `.tv-*` + `window.tavern`). Copy to start a new card.
-- **[examples/status-view.yaml](examples/status-view.yaml)** + **[status-view.scenario.yaml](examples/status-view.scenario.yaml)** — Full view showcase (`latest` HUD + `turn` history view, state-driven & theater-picked `catalog` images, tabs, `data-fill` buttons, `derived`, `consts`).
+- **[examples/status-view.yaml](examples/status-view.yaml)** + **[status-view.scenario.yaml](examples/status-view.scenario.yaml)** — Full view showcase (`latest` HUD + `turn` history view, tabs, `data-fill` buttons, `derived`, `consts`). For pictures (bundled `catalogs`, portraits, illustrations, gallery, `tavern.media`) see `samples/ferry/`, a card folder carrying its own files.
 - **[scripts/verify-card.sh](scripts/verify-card.sh)** — One-command offline check loop:
   ```sh
   skills/card-author/scripts/verify-card.sh <card.yaml> [scenario.yaml]

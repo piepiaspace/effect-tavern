@@ -69,12 +69,7 @@ test("activePortraits() and the prose buckets stay stable while a turn streams a
   }
   const n2High = {
     ...timelineNode(3, 2, "晚潮涨起。"),
-    media: {
-      portraits: [
-        { id: "ferryman", catalog: "ferryman", item: "high_tide" },
-        { id: "passenger", catalog: "passenger", item: "aboard_night" },
-      ],
-    },
+    media: { portraits: [{ id: "ferryman", catalog: "ferryman", item: "high_tide" }] },
   }
   const rainySibling = {
     ...timelineNode(4, 1, "细雨落篷。"),
@@ -111,13 +106,12 @@ test("activePortraits() and the prose buckets stay stable while a turn streams a
     assert.equal(scope.readReader(), first)
     assert.equal(scope.readReader()[0], first[0])
 
-    // Turn 3 commits with high tide + passenger -> updates both consumers identically.
+    // Turn 3 commits with high tide -> updates both consumers identically.
     apply({ kind: "change", node: n2High, head: NodeId.make(3) })
     flush()
     const high = scope.readReader()
-    assert.equal(high.length, 2)
+    assert.equal(high.length, 1)
     assert.equal(high[0].item, "high_tide")
-    assert.equal(high[1].item, "aboard_night")
     assert.equal(high, scope.readStatus())
 
     // Checkout to rainy sibling branch -> updates to `rain_cape`.
@@ -129,7 +123,8 @@ test("activePortraits() and the prose buckets stay stable while a turn streams a
     // Ancestor `setField` broadcasts `updated` nodes on active path -> updates reactively!
     apply({ kind: "change", head: NodeId.make(3) })
     flush()
-    assert.equal(scope.readReader().length, 2)
+    assert.equal(scope.readReader().length, 1)
+    assert.equal(scope.readReader()[0].item, "high_tide")
     const invalidatedN2 = {
       ...n2High,
       media: { portraits: [{ id: "ferryman", catalog: "ferryman", item: "calm" }] },

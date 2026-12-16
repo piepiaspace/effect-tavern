@@ -11,7 +11,7 @@ test("samples/ferry carries every file ferry.yaml names", () => {
   const dir = resolve(import.meta.dirname, "../../../samples/ferry")
   const card = validateCard(parseCard(readFileSync(resolve(dir, "ferry.yaml"), "utf8"))).card!
   const paths = bundleAssetPaths(card.catalogs)
-  assert.equal(paths.length, 18)
+  assert.equal(paths.length, 6)
   for (const p of paths) {
     const checked = checkMediaBytes(p, new Uint8Array(readFileSync(resolve(dir, p))))
     assert.ok(!("error" in checked), p)

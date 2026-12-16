@@ -4,15 +4,16 @@ import { NodeId, PackId, ProductId } from "@effect-tavern/runtime/src/ids.ts"
 // Runs in real headless Chrome at both desktop (`1280x800`, FINE) and mobile (`390x844`, COARSE) over a real
 // `@effect-tavern/server` in-memory `tavern()` handler + scripted `MODEL=fake`, its pictures from the library's own pool
 // through the real `/__media/*` route (gated by `/__media-control`). Exercises the `samples/ferry` bundle install -> static CardPage Gallery (spoiler masks with zero URL prefetch, manual
-// `显示全部` toggle, Lightbox + `history.back()`) -> Sunny story Turn 0 (`ferryman/calm` in the desktop HUD,
+// `显示全部` toggle, Lightbox + `history.back()`) -> `location.reload()` (a fresh document: the gallery decoded every
+// picture, and a document reuses the images it holds) -> Sunny story Turn 0 (`ferryman/calm` in the desktop HUD,
 // phone `.strip-portraits` -> `PlaySheet` `.play-portraits` -> nested Lightbox + `history.back()`, and `StatusPage`
 // standing `.portraits`) -> Turn 1 state-first / illustration-later (`mediaControl({ hold })` + delayed `record`, proving
 // active prose `Selection` and `.scroll` position remain intact before AND after `record` amendment and image decode) ->
 // shelf other-card gallery isolation -> Turn 2 (`night_crossing` after paragraph 2, flicker-free portrait DOM identity) ->
-// Turn 3 (`tide: ebb` + `aboard: false` -> `passenger` leaves while `night_crossing` stays unlocked in mid-story Gallery) ->
+// Turn 3 (`tide: ebb` -> ferryman back to `calm` while `night_crossing` stays unlocked in mid-story Gallery) ->
 // Rainy sibling branch (`rain_cape` revealed via `fetchContext(head)` despite `high_tide` portrait first-match; `rain_lantern`
 // unlocked; `checkout` back to Sunny re-masks `rain_lantern` while keeping `night_crossing`) -> ancestor `setField` on
-// `sunny0` (`潮位 = 0` invalidates descendants and drops `passenger` on `sunny1` and live Reader) -> `location.reload()` +
+// `sunny1` (`潮位 = 0` invalidates descendants and returns ferryman to `calm` on `sunny2` and live Reader) -> `location.reload()` +
 // controllable `404` broken image (`mediaControl({ fail })` -> calm alt-text fallback) -> custom-ID `theater` product
 // (`custom_sketch` deduplicated out of generic `<Theater>`, initial `Demand` menu, `<Die />` re-roll, empty `[]` and
 // out-of-range rows returning to `Demand`) -> zero unnamed controls and zero `@solidjs/diagnostics` warnings.
@@ -38,7 +39,6 @@ type ScriptedTurnPlan = {
   prose?: string
   boat?: { aboard: boolean; moor: "岸边" | "江心" | "对岸" }
   cg?: { afterParagraph: number; id: string }[]
-  score?: { id: string }[]
   tide?: "rise" | "hold" | "ebb"
   sky?: "clear" | "rain"
   canned?: Record<string, unknown>
@@ -66,7 +66,7 @@ const bridge = installDiagnosticsBridge()
 bridge.begin({ attribution: { fallbackFlashes: false } })
 
 const savedRaw = sessionStorage.getItem(STATE_KEY)
-const saved: { phase: "reloaded"; failures: string[] } | null = savedRaw ? JSON.parse(savedRaw) : null
+const saved: { phase: "story" | "reloaded"; failures: string[] } | null = savedRaw ? JSON.parse(savedRaw) : null
 const failures: string[] = saved ? [...saved.failures] : []
 const check = (ok: unknown, what: string) => {
   if (!ok) failures.push(what)
@@ -202,7 +202,7 @@ const systemBack = async (minDepth = 1) => {
   if (ready) history.back()
 }
 
-const runPhaseOne = async (isDesktop: boolean) => {
+const runGallery = async (isDesktop: boolean) => {
   touch()
   check(
     innerWidth === (isDesktop ? 1280 : 390),
@@ -440,6 +440,24 @@ const runPhaseOne = async (isDesktop: boolean) => {
     "history.back() from Lightbox keeps CardPage Gallery open",
   )
 
+  // The story runs in a fresh document: the gallery above decoded all six pictures, and a document reuses the images it
+  // holds, so (c)'s held illustration must be this document's first request for its file.
+  const galleryDiagnostics = defects(bridge.end().diagnostics)
+  check(
+    galleryDiagnostics.length === 0,
+    `unexpected Solid diagnostics in the gallery: ${JSON.stringify(galleryDiagnostics)}`,
+  )
+  sessionStorage.setItem(STATE_KEY, JSON.stringify({ phase: "story", failures }))
+  location.reload()
+}
+
+const runStory = async (isDesktop: boolean) => {
+  sessionStorage.removeItem(STATE_KEY)
+  touch()
+  await showCard(CardId.make("ferry"))
+  check(await until(() => registry.get(page) === "card"), "the reloaded page opens 渡口's CardPage")
+  await quiet()
+
   // ── (b) Start sunny story -> Turn 0 (`ferryman/calm` across desktop, phone strip -> PlaySheet -> nested Lightbox, StatusPage) ──
   const switchToOpening = await agent.act({
     steps: [{ ref: t("common.view"), action: "setValue", args: [t("card.opening")] }],
@@ -529,7 +547,7 @@ const runPhaseOne = async (isDesktop: boolean) => {
   const mainBefore = document.querySelector("main")!.getBoundingClientRect()
   await mediaControl({
     clear: "requests",
-    hold: "ferry/crossings/misty-pier-2.webp",
+    hold: "ferry/crossings/misty-pier.webp",
   })
   await modelControl({
     clear: true,
@@ -541,12 +559,11 @@ const runPhaseOne = async (isDesktop: boolean) => {
           "第三段：老艄公递过一盏温热的粗梗老茶。",
         ].join("\n\n"),
         canned: { state: { 潮位: 2, 天气: "晴", boat: { aboard: true, moor: "岸边" } } },
-        // Occurrence 0 (`afterParagraph: 99`) is skipped as out-of-range; occurrence 1 picks uncached `misty-pier-2.webp`!
+        // Occurrence 0 (`afterParagraph: 99`) is skipped as out-of-range; occurrence 1 is this document's first request for `misty-pier.webp`!
         cg: [
           { afterParagraph: 99, id: "misty_pier" },
           { afterParagraph: 1, id: "misty_pier" },
         ],
-        score: [{ id: "clear_water" }],
         recordDelay: 750,
       },
     ],
@@ -585,7 +602,7 @@ const runPhaseOne = async (isDesktop: boolean) => {
   const selectedBefore = sel.toString()
   check(selectedBefore.length === 11, `created active prose Selection "${selectedBefore}"`)
 
-  // Wait for `record` to commit dual portraits + held `misty_pier` illustration!
+  // Wait for `record` to commit the state (ferryman/high_tide) + held `misty_pier` illustration!
   check(
     await until(() => registry.get(log).nodes.get(NodeId.make(1))?.stages?.record?.status === "committed", 5000),
     "Turn 1 record settlement commits",
@@ -593,14 +610,14 @@ const runPhaseOne = async (isDesktop: boolean) => {
   const heldState = await waitForMedia((s) => s.pending.length === 1)
   check(Boolean(heldState), "misty_pier image request is suspended on mediaControl hold gate")
 
-  // Dual portraits (`ferryman/high_tide` + `passenger/aboard_night`) commit immediately while `misty_pier` is held!
+  // The tide's portrait (`ferryman/high_tide`) commits immediately while `misty_pier` is held!
   if (isDesktop) {
     check(
       await until(() => {
         const portraits = registry.get(log).nodes.get(NodeId.make(1))?.media?.portraits ?? []
-        return portraits.length === 2 && Boolean(hud())
+        return portraits.length === 1 && portraits[0]?.item === "high_tide" && Boolean(hud())
       }),
-      "desktop dual portraits (high_tide + aboard_night) commit while illustration is held",
+      "desktop portrait high_tide commits while illustration is held",
     )
     const mainAfterPortraits = document.querySelector("main")!.getBoundingClientRect()
     check(
@@ -612,9 +629,13 @@ const runPhaseOne = async (isDesktop: boolean) => {
     check(
       await until(() => {
         const avatars = [...document.querySelectorAll(".strip-avatar")]
-        return avatars.length === 2 && avatars.every((a) => a.getAttribute("data-state") === "ready")
+        return (
+          avatars.length === 1 &&
+          avatars[0].getAttribute("data-state") === "ready" &&
+          avatars[0].querySelector("img")?.getAttribute("alt") === "船夫·涨潮撑篙"
+        )
       }),
-      "mobile .strip-portraits updates to 2 ready avatars immediately while illustration is held",
+      "mobile .strip-portraits updates to the ready high_tide avatar immediately while illustration is held",
     )
   }
 
@@ -702,7 +723,7 @@ const runPhaseOne = async (isDesktop: boolean) => {
   check(await until(() => registry.get(page) === "reader"), "returning to 渡口 resumes Reader")
   await quiet()
 
-  // ── (d) Turn 2 (`night_crossing` after p2, flicker-free portrait DOM) -> Turn 3 (`tide: ebb`, `passenger` leaves, `night_crossing` kept in Gallery) ──
+  // ── (d) Turn 2 (`night_crossing` after p2, flicker-free portrait DOM) -> Turn 3 (`tide: ebb`, ferryman back to `calm`, `night_crossing` kept in Gallery) ──
   const portraitImgBeforeTurn2 = document.querySelector<HTMLImageElement>(".strip-avatar img")
   check(isDesktop || Boolean(portraitImgBeforeTurn2), "captured portrait <img> before Turn 2")
 
@@ -712,13 +733,11 @@ const runPhaseOne = async (isDesktop: boolean) => {
         prose: "竹篙一点，乌篷船滑入中流。\n\n黄铜风灯映着深黑的夜潮，沙洲已在船腹之下。",
         canned: { state: { 潮位: 2, 天气: "晴", boat: { aboard: true, moor: "江心" } } },
         cg: [{ afterParagraph: 2, id: "night_crossing" }],
-        score: [],
       },
       {
         prose: Array.from({ length: 18 }, () => "渡船拢向南岸青石镇埠头，晚潮渐退。").join("\n\n"),
         canned: { state: { 潮位: 1, 天气: "晴", boat: { aboard: false, moor: "对岸" } } },
         cg: [],
-        score: [],
       },
     ],
   })
@@ -754,7 +773,7 @@ const runPhaseOne = async (isDesktop: boolean) => {
         const portraits = registry.get(log).nodes.get(NodeId.make(3))?.media?.portraits ?? []
         return portraits.length === 1 && portraits[0]?.item === "calm" && Boolean(hud())
       }),
-      "Turn 3 ebb tide + aboard=false removes passenger and returns ferryman to calm on desktop",
+      "Turn 3 ebb tide returns ferryman to calm on desktop",
     )
   } else {
     check(
@@ -763,7 +782,7 @@ const runPhaseOne = async (isDesktop: boolean) => {
           document.querySelectorAll(".strip-avatar").length === 1 &&
           document.querySelector(".strip-avatar img")?.getAttribute("alt") === "船夫·静候渡客",
       ),
-      "Turn 3 ebb tide + aboard=false removes passenger and returns ferryman to calm on mobile",
+      "Turn 3 ebb tide returns ferryman to calm on mobile",
     )
   }
 
@@ -795,13 +814,11 @@ const runPhaseOne = async (isDesktop: boolean) => {
         prose: "暮雨忽然斜斜掠过芦苇荡，晚潮同时漫过青石阶。",
         canned: { state: { 潮位: 2, 天气: "雨", boat: { aboard: false, moor: "岸边" } } },
         cg: [],
-        score: [],
       },
       {
         prose: "细雨敲打竹篾乌篷。\n\n船头黄铜风灯在雨雾里晕开暖黄光圈。",
         canned: { state: { 潮位: 2, 天气: "雨", boat: { aboard: false, moor: "岸边" } } },
         cg: [{ afterParagraph: 2, id: "rain_lantern" }],
-        score: [{ id: "night_rain" }],
       },
     ],
   })
@@ -865,8 +882,8 @@ const runPhaseOne = async (isDesktop: boolean) => {
   check(await until(() => registry.get(page) === "reader"), "history.back() returns to Reader")
   await quiet()
 
-  // ── (f) Ancestor `setField` on `sunny1` (`潮位 = 0`) -> invalidates descendant `sunny2` & updates portraits (`passenger` leaves) ──
-  // Drop `#3` (`sunny3`) via Timeline UI and checkout `#2` (`sunny2`, currently showing 2 portraits: `high_tide` + `aboard_night`)
+  // ── (f) Ancestor `setField` on `sunny1` (`潮位 = 0`) -> invalidates descendant `sunny2` & updates the portrait (ferryman back to `calm`) ──
+  // Drop `#3` (`sunny3`) via Timeline UI and checkout `#2` (`sunny2`, currently showing `ferryman/high_tide`)
   await press(t("common.timeline"))
   check(await until(() => registry.get(page) === "timeline"), "Timeline page opens")
   await quiet()
@@ -889,22 +906,27 @@ const runPhaseOne = async (isDesktop: boolean) => {
   await quiet()
 
   check(
-    (isDesktop
-      ? (registry.get(log).nodes.get(NodeId.make(2))?.media?.portraits?.length ?? 0)
-      : document.querySelectorAll(".strip-avatar").length) === 2,
-    "before setField, active path shows 2 portraits (ferryman/high_tide + passenger/aboard_night)",
+    isDesktop
+      ? registry
+          .get(log)
+          .nodes.get(NodeId.make(2))
+          ?.media?.portraits?.map((p) => p.item)
+          .join() === "high_tide"
+      : document.querySelector(".strip-avatar img")?.getAttribute("alt") === "船夫·涨潮撑篙",
+    "before setField, active path shows ferryman/high_tide",
   )
   const beforeEditFrame = hud()
   turn.setField(NodeId.make(1), [{ op: "replace", path: "/潮位", value: 0 }])
   check(
     await until(() => {
       const sunny2Portraits = registry.get(log).nodes.get(NodeId.make(2))?.media?.portraits ?? []
-      const domCount = isDesktop ? sunny2Portraits.length : document.querySelectorAll(".strip-avatar").length
-      return (
-        sunny2Portraits.length === 1 && sunny2Portraits[0]?.item === "calm" && domCount === 1 && !registry.get(working)
-      )
+      const domCalm =
+        isDesktop ||
+        (document.querySelectorAll(".strip-avatar").length === 1 &&
+          document.querySelector(".strip-avatar img")?.getAttribute("alt") === "船夫·静候渡客")
+      return sunny2Portraits.length === 1 && sunny2Portraits[0]?.item === "calm" && domCalm && !registry.get(working)
     }),
-    "ancestor setField(sunny1, 潮位=0) invalidates sunny2, removing passenger and updating ferryman to calm!",
+    "ancestor setField(sunny1, 潮位=0) invalidates sunny2, updating ferryman to calm!",
   )
   await quiet()
 
@@ -917,7 +939,7 @@ const runPhaseOne = async (isDesktop: boolean) => {
 
   await mediaControl({
     clear: "requests",
-    fail: "ferry/crossings/night-crossing-*",
+    fail: "ferry/crossings/night-crossing.webp",
   })
   sessionStorage.setItem(STATE_KEY, JSON.stringify({ phase: "reloaded", failures }))
   location.reload()
@@ -1170,8 +1192,10 @@ void (async () => {
     const isDesktop = matchMedia("(min-width: 72rem)").matches
     if (saved?.phase === "reloaded") {
       await runPhaseTwo(isDesktop)
+    } else if (saved?.phase === "story") {
+      await runStory(isDesktop)
     } else {
-      await runPhaseOne(isDesktop)
+      await runGallery(isDesktop)
     }
   } catch (e) {
     sessionStorage.removeItem(STATE_KEY)

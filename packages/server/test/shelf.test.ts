@@ -12,7 +12,9 @@ import assert from "node:assert/strict"
 import { readFileSync } from "node:fs"
 import { createServer } from "node:http"
 import type { AddressInfo } from "node:net"
+import { textSource, zipSource } from "@effect-tavern/runtime/src/bundle.ts"
 import { open } from "../src/data.ts"
+import { sourceForPath } from "../src/read-source-dir.ts"
 import { Refused, shelf } from "../src/shelf.ts"
 import { tavern } from "../src/tavern.ts"
 import { node } from "../src/wire.ts"
@@ -23,7 +25,7 @@ const refused =
     e instanceof Refused && e.code === code
 const file = { via: "file" } as const
 
-test("a shelf installs, replaces and removes cards", () => {
+test("a shelf installs, replaces and removes cards", async () => {
   const data = open(":memory:")
   const removed: string[] = []
   const cards = shelf(data, { removing: (id) => removed.push(id) })
@@ -80,11 +82,12 @@ test("a shelf installs, replaces and removes cards", () => {
     assert.ok(!cards.has(id))
   }
 
-  // a card is its file again, and that file is the same card
+  // a card is its file again (with its own pictures, ri's), and that file is the same card
   for (const name of ["wuxia", "yandao", "banxing", "ri"]) {
-    const card = cards.install(readFileSync(cardFile(name), "utf8"), file, { replace: true })
+    const card = await cards.installFrom(await sourceForPath(cardFile(name).pathname), file, { replace: true })
     const before = cards.get(card.id)
-    cards.install(cards.text(card.id), file, { replace: true })
+    const back = await cards.exportFile(card.id)
+    await cards.installFrom(back.zip ? zipSource(back.zip) : textSource(back.text), file, { replace: true })
     assert.deepEqual(cards.get(card.id), before, name)
   }
   // and so is a card of awkward text, compared whole: what it carries, not how much, is what a file has to keep (#254)

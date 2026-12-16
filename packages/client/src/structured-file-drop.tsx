@@ -8,9 +8,9 @@ const MiB = 1024 * 1024
 const STRUCTURED_ACCEPT = [".yaml", ".yml", ".json"] as const
 const BUNDLE_ACCEPT = [...STRUCTURED_ACCEPT, ".zip"] as const
 export const STRUCTURED_MB = CARD_BYTES / MiB
-export const BUNDLE_MB = BUNDLE_UPLOAD_BYTES / MiB
+const BUNDLE_MB = BUNDLE_UPLOAD_BYTES / MiB
 /** A card bundle by its name: the picker's only use of it, the server telling a .zip by its first bytes. */
-export const isBundleFile = (f: File) => /\.zip$/i.test(f.name)
+const isBundleFile = (f: File) => /\.zip$/i.test(f.name)
 /** The most a picked file may weigh, in MB: a bundle the upload ceiling, a card's text its own. */
 export const fileMb = (f: File) => (isBundleFile(f) ? BUNDLE_MB : STRUCTURED_MB)
 const isAndroid = () => typeof navigator !== "undefined" && /\bAndroid\b/i.test(navigator.userAgent)

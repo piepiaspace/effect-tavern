@@ -53,11 +53,10 @@ test("bundle media reach the sandbox snapshot as absolute URLs on the page's hre
       status: { phase: "idle", busy: false, streaming: false },
     })
     const src = Object.values(snapshot.media.portraits)[0]?.src
-    assert.ok(
-      ["portraits/ferryman/calm-1.webp", "portraits/ferryman/calm-2.webp"]
-        .map((p) => `mygo://localhost${assets[p]}`)
-        .includes(src!),
-      `ferryman portrait reaches the sandbox from the bundle: ${src}`,
+    assert.equal(
+      src,
+      `mygo://localhost${assets["portraits/ferryman/calm.webp"]}`,
+      "ferryman portrait reaches the sandbox from the bundle",
     )
   } finally {
     if (had) Object.defineProperty(globalThis, "window", had)

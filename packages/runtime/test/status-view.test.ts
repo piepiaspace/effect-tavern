@@ -20,7 +20,7 @@ const checked = validateCard(parseCard(readFileSync(resolve(dir, "status-view.ya
   preparePure: bunPreparePure,
 })
 
-test("The `hud` and `radio` views project state, meta, derived, and media cleanly on turn 2", async () => {
+test("The `hud` and `radio` views project state, meta, derived, and theaters cleanly on turn 2", async () => {
   assert.deepEqual(checked.diagnostics, [])
   const card = checked.card!
   const theaters = resolveLayer(card, plain).theaters
@@ -62,7 +62,6 @@ test("The `hud` and `radio` views project state, meta, derived, and media cleanl
   assert.equal(hud.snapshot?.derived.supply_total, 9)
   assert.equal(Array.isArray(radio.snapshot?.value) ? radio.snapshot.value.length : -1, 2)
   assert.equal((radio.snapshot?.state as { weather?: string } | undefined)?.weather, "晴")
-  assert.equal(radio.snapshot?.media.catalogs.faces?.stranger?.id, "stranger")
 })
 
 test("card view --views prepares card logic before projecting views", async () => {
