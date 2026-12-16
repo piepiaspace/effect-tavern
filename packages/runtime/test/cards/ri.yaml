@@ -390,10 +390,22 @@ catalogs:
         focus: [0.5, 0.34]
         aspect: "2 / 3"
         variants: [gentle.webp]
+  - id: ri_bgm
+    kind: audio
+    baseUrl: ri/audio
+    items:
+      - id: chapel_sunlight
+        label: 教堂柔光
+        variants: [chapel-sunlight.mp3]
+      - id: evening_whisper
+        label: 暮色私语
+        when: { path: 好感度, op: gte, value: 40 }
+        variants: [evening-whisper.mp3]
 media:
   portraits:
     - { id: ri, label: 青空理, catalog: ri_portraits }
   gallery: [ri_expressions]
+  bgm: { theater: score }
 theaters:
   - id: inner
     surface: theater
@@ -408,6 +420,18 @@ theaters:
       required: [expression, mood, whisper]
     text: |-
       这一幕里{{char}}的神态与心底私语：expression 选最贴合她此刻表情的插图；mood 用两到四个字概括她眼下的神态或心绪（如“耳尖微红”“强装镇定”“满心欢喜”）；whisper 是她藏在心底、没有说出口的真实想法，简短一两句，保持她温柔又容易害羞的口吻。
+  - id: score
+    label: 教堂乐章
+    schema:
+      type: array
+      maxItems: 1
+      items:
+        type: object
+        properties:
+          id: { type: string, x-catalog: ri_bgm }
+        required: [id]
+    text: |-
+      若本轮开篇或教堂氛围、两人心绪发生明显转换，选入一首契合此刻意境的教堂曲目；若延续上一幕氛围无需换曲，返回空数组。
   - id: options
     surface: composer
     label: 接下来的举动
@@ -615,6 +639,67 @@ views:
       .church-cell dd { margin: 0; font-size: 12.5px; font-weight: 600; color: var(--ri-ink); }
       .church-note { margin: 0; padding-top: 8px; border-top: 1px dashed rgba(198, 154, 75, 0.3); font-size: 12.5px; line-height: 1.6; color: var(--ri-ink-soft); }
       .footnote { margin-top: 10px; text-align: center; font-size: 11px; letter-spacing: 0.08em; color: var(--ri-ink-soft); opacity: 0.85; }
+      .bgm-strip {
+        margin-top: 10px;
+        padding: 7px 10px;
+        border-radius: 10px;
+        background: var(--ri-glaze);
+        border: 1px solid rgba(198, 154, 75, 0.26);
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        flex-wrap: wrap;
+        gap: 8px;
+      }
+      .bgm-left { display: flex; align-items: center; gap: 8px; min-width: 0; }
+      .bgm-play {
+        width: 26px;
+        height: 26px;
+        flex: none;
+        border-radius: 50%;
+        border: 1px solid rgba(44, 89, 68, 0.28);
+        background: var(--ri-emerald-soft);
+        color: var(--ri-emerald);
+        display: inline-grid;
+        place-items: center;
+        padding: 0;
+        cursor: pointer;
+        transition: background-color 160ms ease, color 160ms ease, border-color 160ms ease;
+      }
+      .bgm-play:hover { border-color: var(--ri-gold); }
+      .bgm-play[aria-pressed="true"] { background: var(--ri-emerald); color: #fffdf7; border-color: var(--ri-emerald); }
+      .bgm-play .icon-pause,
+      .bgm-play[aria-pressed="true"] .icon-play { display: none; }
+      .bgm-play[aria-pressed="true"] .icon-pause { display: block; }
+      .bgm-wave { display: inline-flex; align-items: flex-end; gap: 2px; height: 10px; }
+      .bgm-wave i { display: block; width: 2px; height: 4px; border-radius: 1px; background: var(--ri-gold); opacity: 0.55; }
+      .bgm-strip[data-playing="true"] .bgm-wave i { opacity: 1; animation: ri-wave 900ms ease-in-out infinite alternate; }
+      .bgm-strip[data-playing="true"] .bgm-wave i:nth-child(2) { animation-delay: 220ms; }
+      .bgm-strip[data-playing="true"] .bgm-wave i:nth-child(3) { animation-delay: 440ms; }
+      @keyframes ri-wave {
+        from { height: 3px; }
+        to { height: 10px; }
+      }
+      .bgm-title { font-family: var(--font-sans); font-size: 11.5px; color: var(--ri-ink-soft); }
+      .bgm-pills { display: flex; align-items: center; gap: 4px; }
+      .bgm-pills button {
+        padding: 2px 9px;
+        border-radius: 999px;
+        border: 1px solid transparent;
+        background: transparent;
+        color: var(--ri-ink-soft);
+        font-family: var(--font-sans);
+        font-size: 11px;
+        cursor: pointer;
+        transition: background-color 160ms ease, color 160ms ease, border-color 160ms ease;
+      }
+      .bgm-pills button:hover { color: var(--ri-ink); background: var(--ri-btn-bg); }
+      .bgm-pills button[aria-pressed="true"] {
+        background: var(--ri-emerald-soft);
+        color: var(--ri-emerald);
+        border-color: rgba(44, 89, 68, 0.25);
+        font-weight: 600;
+      }
     html: |
       <section class="parchment" id="root">
         <svg class="corner c-tl" viewBox="0 0 16 16" aria-hidden="true"><path d="M2 14V5a3 3 0 0 1 3-3h9" fill="none" stroke="currentColor" stroke-width="1.3"/><circle cx="5" cy="5" r="1.4" fill="currentColor"/></svg>
@@ -673,7 +758,7 @@ views:
             <div class="bond-note" id="note-lover" hidden><span>♥</span><span>教堂钟声为证——她已把最珍贵的心意交托给了你。</span></div>
             <div class="bond-note bond-note-bro" id="note-brother" hidden><span>✦</span><span>她把心事轻轻折好，决定往后以兄妹之礼陪伴在你身侧。</span></div>
 
-            <details class="letter" id="whisper-box" open hidden>
+            <details class="letter" id="whisper-box" hidden>
               <summary class="letter-head">
                 <span class="seal-head">
                   <span class="wax" aria-hidden="true">
@@ -710,6 +795,19 @@ views:
               <p class="action-caption">教堂日常</p>
               <div class="quick-grid" id="rituals-church"></div>
             </div>
+          </div>
+
+          <div class="bgm-strip" id="bgm-strip" data-playing="false" hidden>
+            <div class="bgm-left">
+              <button type="button" class="bgm-play" id="bgm-play" aria-label="播放教堂乐章" aria-pressed="false">
+                <svg class="icon-play" width="10" height="10" viewBox="0 0 12 12" aria-hidden="true"><path d="M3 2.2v7.6L10 6z" fill="currentColor"/></svg>
+                <svg class="icon-pause" width="10" height="10" viewBox="0 0 12 12" aria-hidden="true"><path d="M2.5 2.2h2.6v7.6H2.5zm4.4 0h2.6v7.6H6.9z" fill="currentColor"/></svg>
+              </button>
+              <span class="bgm-wave" aria-hidden="true"><i></i><i></i><i></i></span>
+              <span class="bgm-title" id="bgm-title"></span>
+            </div>
+            <div class="bgm-pills" id="bgm-pills"></div>
+            <audio id="bgm-audio" loop preload="metadata"></audio>
           </div>
 
           <div class="footnote">✦ 祈祷 · 草药茶 · 刚出炉的司康饼 ✦</div>
@@ -752,6 +850,50 @@ views:
       fillRituals(document.getElementById("rituals-heart")!)
       fillRituals(document.getElementById("rituals-church")!)
 
+      const bgmStrip = document.getElementById("bgm-strip")!
+      const bgmPlay = document.getElementById("bgm-play") as HTMLButtonElement
+      const bgmTitle = document.getElementById("bgm-title")!
+      const bgmPills = document.getElementById("bgm-pills")!
+      const bgmAudio = document.getElementById("bgm-audio") as HTMLAudioElement
+      const RI_TRACKS = ["chapel_sunlight", "evening_whisper"] as const
+      type RiTrack = (typeof RI_TRACKS)[number]
+      let activeTrack: RiTrack | "" = ""
+      let manualTrack: RiTrack | "" = ""
+      let bgmPlaying = false
+      let lastWhisperKey = ""
+
+      const syncBgmUi = () => {
+        bgmStrip.dataset.playing = String(bgmPlaying)
+        bgmPlay.setAttribute("aria-pressed", String(bgmPlaying))
+        bgmPlay.setAttribute("aria-label", bgmPlaying ? "暂停教堂乐章" : "播放教堂乐章")
+        for (const btn of bgmPills.querySelectorAll<HTMLButtonElement>("button[data-track]")) {
+          btn.setAttribute("aria-pressed", String(btn.dataset.track === activeTrack))
+        }
+      }
+
+      const selectTrack = (id: RiTrack, autoplay: boolean) => {
+        const item = tavern.media("ri_bgm", id)
+        if (!item?.src) return
+        const changed = activeTrack !== id || bgmAudio.src !== item.src
+        activeTrack = id
+        bgmTitle.textContent = item.label || id
+        if (changed) bgmAudio.src = item.src
+        if (autoplay) {
+          bgmAudio.play().catch(() => {
+            bgmPlaying = false
+            syncBgmUi()
+          })
+        }
+        syncBgmUi()
+      }
+
+      bgmAudio.addEventListener("play", () => { bgmPlaying = true; syncBgmUi() })
+      bgmAudio.addEventListener("pause", () => { bgmPlaying = false; syncBgmUi() })
+      bgmPlay.addEventListener("click", () => {
+        if (bgmPlaying) bgmAudio.pause()
+        else if (activeTrack) selectTrack(activeTrack, true)
+      })
+
       function render(snap: typeof tavern.current) {
         const s = snap.state
         const meta = snap.meta["/好感度"]
@@ -791,13 +933,20 @@ views:
         const inner = snap.theaters.inner as { whisper?: string; mood?: string } | undefined
         const box = document.getElementById("whisper-box") as HTMLDetailsElement
         if (inner?.whisper) {
+          const whisperKey = `${snap.turn.id ?? ""}:${inner.whisper}`
+          if (whisperKey !== lastWhisperKey) {
+            box.open = false
+            lastWhisperKey = whisperKey
+          }
           box.hidden = false
           document.getElementById("whisper-title")!.textContent = `${char}的心声`
           document.getElementById("whisper-text")!.textContent = inner.whisper
           const mood = document.getElementById("mood-pill")!
           if (inner.mood) { mood.textContent = inner.mood; mood.hidden = false } else { mood.hidden = true }
         } else {
+          box.open = false
           box.hidden = true
+          lastWhisperKey = ""
         }
 
         const opts = Array.isArray(snap.theaters.options) ? (snap.theaters.options as string[]) : []
@@ -818,6 +967,34 @@ views:
         } else {
           movesBlock.hidden = true
           ritualsHeartBlock.hidden = false
+        }
+
+        const tracks = RI_TRACKS.map((id) => ({ id, item: tavern.media("ri_bgm", id) })).filter((x) => x.item?.src)
+        bgmStrip.hidden = tracks.length === 0
+        if (tracks.length) {
+          if (bgmPills.childElementCount !== tracks.length) {
+            bgmPills.replaceChildren()
+            for (const t of tracks) {
+              const btn = document.createElement("button")
+              btn.type = "button"
+              btn.dataset.track = t.id
+              btn.textContent = t.item!.label || t.id
+              btn.addEventListener("click", () => {
+                manualTrack = t.id
+                selectTrack(t.id, true)
+              })
+              bgmPills.appendChild(btn)
+            }
+          }
+          const sceneTrack: RiTrack =
+            snap.media.bgm?.id === "chapel_sunlight" || snap.media.bgm?.id === "evening_whisper"
+              ? snap.media.bgm.id
+              : Number(s.好感度 ?? 0) >= 40
+                ? "evening_whisper"
+                : "chapel_sunlight"
+          const nextTrack = manualTrack || sceneTrack
+          if (nextTrack !== activeTrack) selectTrack(nextTrack, bgmPlaying)
+          else syncBgmUi()
         }
       }
 

@@ -1,6 +1,7 @@
-# 渡口: standard media sample card (#228), its pictures bundled beside it.
+# 渡口: standard media sample card (#228), its pictures and BGM bundled beside it.
 # Exercises a state-driven portrait (`ferryman`), after-paragraph illustrations (`ferry_cg` -> `crossings`),
-# card gallery (`crossings`, `ferryman`), and nested-state gating (`boat.aboard`) of fiction and lore.
+# a branch-local BGM track (`score` -> `ferry_bgm`), card gallery (`crossings`, `ferryman`),
+# and nested-state gating (`boat.aboard`) of fiction and lore.
 id: ferry
 title: 渡口
 summary: |-
@@ -188,6 +189,18 @@ catalogs:
         label: 渡口薄雾
         variants: [misty-pier.webp]
         aspect: 16 / 9
+  - id: ferry_bgm
+    kind: audio
+    baseUrl: audio
+    items:
+      - id: clear_water
+        label: 晴江远棹
+        when: { path: 天气, is: 晴 }
+        variants: [clear-water.mp3]
+      - id: night_rain
+        label: 夜雨篷窗
+        when: { path: 天气, is: 雨 }
+        variants: [night-rain.mp3]
 theaters:
   - id: ferry_cg
     label: 渡口插图
@@ -202,6 +215,18 @@ theaters:
         required: [afterParagraph, id]
     text: |-
       若本轮正文呈现出鲜明的渡口风物或江上行船画面，按自然段序号（从 1 开始计数）在对应段落后选配至多两张插图；若画面平淡无须配图，返回空数组。
+  - id: score
+    label: 江上曲目
+    schema:
+      type: array
+      maxItems: 1
+      items:
+        type: object
+        properties:
+          id: { type: string, x-catalog: ferry_bgm }
+        required: [id]
+    text: |-
+      若本轮开篇或江面晴雨、夜航氛围发生变化，选入一首契合当前意境的江上曲目；若延续上一幕氛围无需换曲，返回空数组。
   - id: inner
     surface: theater
     label: 船夫心声
@@ -213,6 +238,7 @@ media:
   portraits:
     - { catalog: ferryman, label: 船夫 }
   gallery: [crossings, ferryman]
+  bgm: { theater: score }
 
 views:
   - id: ferry_hud
@@ -286,6 +312,72 @@ views:
         cursor: pointer;
         background: var(--alpha-1);
       }
+      .bgm {
+        margin-top: 10px;
+        padding-top: 10px;
+        box-shadow: inset 0 1px 0 var(--line);
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        flex-wrap: wrap;
+        gap: 8px;
+      }
+      .bgm-main { display: flex; align-items: center; gap: 8px; min-width: 0; }
+      .bgm-btn {
+        width: 26px;
+        height: 26px;
+        flex: none;
+        display: inline-grid;
+        place-items: center;
+        border: 1px solid var(--line);
+        border-radius: 999px;
+        background: var(--alpha-1);
+        color: var(--ink);
+        cursor: pointer;
+        padding: 0;
+        transition: background-color 140ms ease, border-color 140ms ease;
+      }
+      .bgm-btn:hover { background: var(--alpha-2); }
+      .bgm-btn[aria-pressed="true"] { background: var(--ink); color: var(--surface-1); border-color: var(--ink); }
+      .bgm-btn .icon-pause,
+      .bgm-btn[aria-pressed="true"] .icon-play { display: none; }
+      .bgm-btn[aria-pressed="true"] .icon-pause { display: block; }
+      .bgm-bars { display: inline-flex; align-items: flex-end; gap: 2px; height: 10px; }
+      .bgm-bars i {
+        display: block;
+        width: 2px;
+        height: 4px;
+        border-radius: 1px;
+        background: var(--ink-3);
+        transition: height 160ms ease, background-color 160ms ease;
+      }
+      .bgm[data-playing="true"] .bgm-bars i {
+        background: var(--ink);
+        animation: ferry-bar 900ms ease-in-out infinite alternate;
+      }
+      .bgm[data-playing="true"] .bgm-bars i:nth-child(2) { animation-delay: 220ms; }
+      .bgm[data-playing="true"] .bgm-bars i:nth-child(3) { animation-delay: 440ms; }
+      @keyframes ferry-bar {
+        from { height: 3px; }
+        to { height: 10px; }
+      }
+      .bgm-tracks { display: flex; align-items: center; gap: 4px; }
+      .bgm-pill {
+        border: 1px solid transparent;
+        border-radius: 999px;
+        padding: 2px 8px;
+        font-size: var(--text-xs, 11px);
+        background: transparent;
+        color: var(--ink-3);
+        cursor: pointer;
+        transition: background-color 140ms ease, color 140ms ease, border-color 140ms ease;
+      }
+      .bgm-pill:hover { color: var(--ink-2); background: var(--alpha-1); }
+      .bgm-pill[aria-pressed="true"] {
+        background: var(--alpha-1);
+        color: var(--ink);
+        border-color: var(--line);
+      }
     html: |
       <details class="hud" id="hud" open>
         <summary>
@@ -305,6 +397,18 @@ views:
             </div>
           </div>
         </div>
+        <div class="bgm" id="bgm" data-playing="false" hidden>
+          <div class="bgm-main">
+            <button type="button" class="bgm-btn" id="bgm-toggle" aria-label="播放背景音乐" aria-pressed="false">
+              <svg class="icon-play" width="10" height="10" viewBox="0 0 12 12" aria-hidden="true"><path d="M3 2.2v7.6L10 6z" fill="currentColor"/></svg>
+              <svg class="icon-pause" width="10" height="10" viewBox="0 0 12 12" aria-hidden="true"><path d="M2.5 2.2h2.6v7.6H2.5zm4.4 0h2.6v7.6H6.9z" fill="currentColor"/></svg>
+            </button>
+            <span class="bgm-bars" aria-hidden="true"><i></i><i></i><i></i></span>
+            <span class="muted" id="bgm-label"></span>
+          </div>
+          <div class="bgm-tracks" id="bgm-tracks"></div>
+          <audio id="bgm-audio" loop preload="metadata"></audio>
+        </div>
       </details>
     script: |
       const hud = document.getElementById("hud") as HTMLDetailsElement
@@ -314,11 +418,63 @@ views:
       const charName = document.getElementById("char-name")!
       const ferrymanWrap = document.getElementById("ferryman-wrap")!
       const ferrymanImg = document.getElementById("ferryman-img") as HTMLImageElement
+      const bgmEl = document.getElementById("bgm")!
+      const bgmToggle = document.getElementById("bgm-toggle") as HTMLButtonElement
+      const bgmLabel = document.getElementById("bgm-label")!
+      const bgmTracks = document.getElementById("bgm-tracks")!
+      const bgmAudio = document.getElementById("bgm-audio") as HTMLAudioElement
+
+      const TRACK_IDS = ["clear_water", "night_rain"] as const
+      type TrackId = (typeof TRACK_IDS)[number]
 
       let ferrymanId: NonNullable<typeof tavern.current.media.portraits.ferryman>["id"] | "" = ""
+      let activeTrack: TrackId | "" = ""
+      let manualTrack: TrackId | "" = ""
+      let playing = false
 
       ferrymanImg.addEventListener("click", () => {
         if (ferrymanId) tavern.lightbox("ferryman", ferrymanId)
+      })
+
+      function syncPlayUi() {
+        bgmEl.dataset.playing = String(playing)
+        bgmToggle.setAttribute("aria-pressed", String(playing))
+        bgmToggle.setAttribute("aria-label", playing ? "暂停背景音乐" : "播放背景音乐")
+        for (const btn of bgmTracks.querySelectorAll<HTMLButtonElement>("button[data-track]")) {
+          btn.setAttribute("aria-pressed", String(btn.dataset.track === activeTrack))
+        }
+      }
+
+      function selectTrack(id: TrackId, autoplay: boolean) {
+        const item = tavern.media("ferry_bgm", id)
+        if (!item?.src) return
+        const changed = activeTrack !== id || bgmAudio.src !== item.src
+        activeTrack = id
+        bgmLabel.textContent = item.label || id
+        if (changed) bgmAudio.src = item.src
+        if (autoplay) {
+          bgmAudio.play().catch(() => {
+            playing = false
+            syncPlayUi()
+          })
+        }
+        syncPlayUi()
+      }
+
+      bgmAudio.addEventListener("play", () => {
+        playing = true
+        syncPlayUi()
+      })
+      bgmAudio.addEventListener("pause", () => {
+        playing = false
+        syncPlayUi()
+      })
+      bgmToggle.addEventListener("click", () => {
+        if (playing) {
+          bgmAudio.pause()
+        } else if (activeTrack) {
+          selectTrack(activeTrack, true)
+        }
       })
 
       function render(snap: typeof tavern.current) {
@@ -335,6 +491,35 @@ views:
         if (fm?.src) {
           ferrymanImg.src = fm.src
           ferrymanId = fm.id
+        }
+
+        const available = TRACK_IDS.map((id) => ({ id, item: tavern.media("ferry_bgm", id) })).filter((x) => x.item?.src)
+        bgmEl.hidden = available.length === 0
+        if (available.length) {
+          if (bgmTracks.childElementCount !== available.length) {
+            bgmTracks.replaceChildren()
+            for (const t of available) {
+              const btn = document.createElement("button")
+              btn.type = "button"
+              btn.className = "bgm-pill"
+              btn.dataset.track = t.id
+              btn.textContent = t.item!.label || t.id
+              btn.addEventListener("click", () => {
+                manualTrack = t.id
+                selectTrack(t.id, true)
+              })
+              bgmTracks.appendChild(btn)
+            }
+          }
+          const sceneTrack: TrackId =
+            snap.media.bgm?.id === "night_rain" || snap.media.bgm?.id === "clear_water"
+              ? snap.media.bgm.id
+              : s.天气 === "雨"
+                ? "night_rain"
+                : "clear_water"
+          const nextTrack = manualTrack || sceneTrack
+          if (nextTrack !== activeTrack) selectTrack(nextTrack, playing)
+          else syncPlayUi()
         }
       }
 
