@@ -77,7 +77,7 @@ export type { StoryHead, ViewRows } from "./sqlite-view.ts"
 export { traced } from "./sqlite-calls.ts"
 import { editPacks, writeLocal, localValue, patchStory, useCardPack, newStory, packSteps } from "./sqlite-pack-edits.ts"
 import { batch, run, rows, type Step } from "./sqlite-batch.ts"
-import { MEDIA_TABLES_SQL, mediaPointers, putMediaSteps, type PutMedia } from "./sqlite-media.ts"
+import { cardSnapshot, MEDIA_TABLES_SQL, mediaPointers, putMediaSteps, type PutMedia } from "./sqlite-media.ts"
 import { NOTE_REF_SQL, noteSteps, releasedHashes } from "./sqlite-notes.ts"
 import { migrateNodeSearch, searchStories, upsertNodeTextStep } from "./sqlite-search.ts"
 import { isTurnInput } from "@effect-tavern/runtime/src/journal.ts"
@@ -838,8 +838,7 @@ export const openSqlite = (file: string, onClose?: () => void) => {
         void q("insert or replace into names (id, etag, json) values (1, ?, ?)").run(t.etag, JSON.stringify(t.names)),
     },
     cards: {
-      snapshot: (id: string) =>
-        db.query<{ json: string; origin: string | null }, [string]>("select json, origin from card where id=?").get(id),
+      snapshot: (id: string) => cardSnapshot(db, id),
       replace: (
         id: string,
         previous: { json: string; origin: string | null },
@@ -871,9 +870,7 @@ export const openSqlite = (file: string, onClose?: () => void) => {
         const r = q(`select ${cardColumns} from card where id = ?`).get(id) as Row | null
         return r ? cardRow(r) : undefined
       },
-      /** A card written whole, with its facets (session.ts `facets`, the caller's reading) and its origin as projections
-       *  beside the json, so the shelf's rows never decode a card. Answers what it stored (`CardWritten`). */
-      /** `media`: what becomes of the card's files (sqlite-media.ts `putMediaSteps`); none, they stand. */
+      /** A card written whole with facets, origin, and optional `media` steps (sqlite-media.ts); none leaves files as is. */
       put: (card: Card, projected: Facets, origin: Origin, anchor = true, preJson?: string, media?: PutMedia) => {
         const json = preJson ?? cardBody(card)
         const write = cardWrite(card, json, projected, origin)
@@ -895,7 +892,6 @@ export const openSqlite = (file: string, onClose?: () => void) => {
         if (mediaSteps.length) released(results.at(-1))
         return cardWritten(card, json, projected, origin)
       },
-      /** Same write as `put`, returning the updated shelf list in the same batch (one bridge crossing). */
       putWithList: (
         card: Card,
         projected: Facets,
@@ -903,15 +899,19 @@ export const openSqlite = (file: string, onClose?: () => void) => {
         anchor = true,
         gc = true,
         preJson?: string,
-      ): { written: CardWritten; cards: CardRow[] } => {
+        media?: PutMedia,
+      ) => {
         const json = preJson ?? cardBody(card)
+        const anchored = anchor && origin.via !== "builtin"
         const steps: Step[] = [cardWrite(card, json, projected, origin)]
-        if (anchor && origin.via !== "builtin") {
+        if (anchored) {
           steps.push(...anchorSteps("card", card.id, checkpointObject(checkpointValue("card", card)), !!origin.edited))
           if (gc) steps.push(...gcSteps())
         }
-        const list = batch(db, [...steps, rows(cardListSql)]).at(-1)
-        return { written: cardWritten(card, json, projected, origin), cards: objects(list).map(cardRow) }
+        const mediaSteps = putMediaSteps(card.id, media, anchored)
+        const results = batch(db, [...steps, ...mediaSteps, rows(cardListSql)])
+        if (mediaSteps.length) released(results.at(-2))
+        return { written: cardWritten(card, json, projected, origin), cards: objects(results.at(-1)).map(cardRow) }
       },
       /** One card's json column, parsed (decoded by the caller); none when the table has no such id. */
       get: (id: string): unknown => parse<unknown>(q("select json from card where id = ?").get(id) as Row | null),

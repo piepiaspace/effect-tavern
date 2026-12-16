@@ -39,16 +39,21 @@ const REFUSED: Record<string, Key> = {
   "no-depot": "cards.unreadable",
   "depot-is-card": "cards.isCard",
   "link-unreadable": "cards.linkUnreadable",
+  "media-missing": "cards.mediaMissing",
   "too-large": "cards.tooLarge",
 }
 type Note = { text: string; lines?: string }
+const limitMbOf = (e: unknown): number | undefined =>
+  e instanceof Error && "limit" in e && typeof e.limit === "number" && Number.isFinite(e.limit) && e.limit > 0
+    ? Math.max(1, Math.round(e.limit / (1024 * 1024)))
+    : undefined
 /** A refusal in the client's words by its code, and under a card that failed the gate the lines it failed on (a
- *  bundle's too: its unreadable .zip, a file it names and lacks). `mb`: the ceiling `too-large` is worded with. */
+ *  bundle's too: its unreadable .zip, a file it names and lacks). Uses the server's `limit` when present. */
 const worded = (e: unknown, mb = STRUCTURED_MB): Note => {
   const code = codeOf(e)
   const key = code === undefined ? undefined : REFUSED[code]
   return {
-    text: key ? t(key, { n: mb }) : e instanceof Error ? e.message : String(e),
+    text: key ? t(key, { n: limitMbOf(e) ?? mb }) : e instanceof Error ? e.message : String(e),
     ...(code === "card-invalid" && e instanceof Error && { lines: e.message }),
   }
 }

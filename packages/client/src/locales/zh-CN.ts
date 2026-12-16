@@ -77,6 +77,7 @@ const zh = {
     library: "卡库",
     libraryEmpty: "卡库里没有卡片",
     linkUnreadable: "读不到这个链接",
+    mediaMissing: "卡片自带的媒体文件缺失，请从原文件夹或 .zip 重新安装",
     refresh: "刷新",
     removeCard: "删除卡片",
     removeLibrary: "删除卡库",

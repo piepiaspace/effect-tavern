@@ -102,6 +102,10 @@ export const zh: Table = {
   },
   "cannot-reuse-story": () => ({ what: "无法用此存档开局", next: "回到卡片页，新建一局。" }),
   "card-changed": () => ({ what: "卡片在别处被改过了", next: "重新读取卡片，再改一次。" }),
+  "media-missing": () => ({
+    what: "卡片自带的媒体文件已从本地池中缺失",
+    next: "请从原文件夹或 .zip 重新安装这张卡片。",
+  }),
   "no-depot": () => ({ what: "没有这个卡库", next: "到「设置」的「卡片」里看看已添加的卡库。" }),
   "depot-unreadable": () => ({
     what: "读不到这个卡库",
@@ -116,7 +120,7 @@ export const zh: Table = {
   }),
   "too-large": () => ({
     what: "文件太大",
-    why: `卡片文件最多 ${CARD_BYTES / 1024 / 1024} MB，连同它自带的文件最多 ${BUNDLE_UPLOAD_BYTES / 1024 / 1024 / 1024} GB。`,
+    why: `卡片文件最多 ${CARD_BYTES / 1024 / 1024} MB，连同它自带的文件最多 ${BUNDLE_UPLOAD_BYTES / 1024 / 1024} MB。`,
     next: "换一个小一些的文件。",
   }),
   // the command's own

@@ -1007,9 +1007,16 @@ const rules: Rule[] = [
               out.push({ rule: "bad-media-variant", level: "error", path, message: why })
               continue
             }
-            // a bundle file is stored and served by the host: its format is closed, and its kind the catalog's
+            // a bundle file is stored and served by the host: its format is closed, and its kind matches the catalog's
+            // explicit kind or its inferred host binding kind (when unambiguous)
             if (base.kind !== "bundle") continue
             const ext = mediaExtOf(file)
+            const expectedKind =
+              cat.kind ??
+              (() => {
+                const kinds = new Set(uses.map((u) => u.expected))
+                return kinds.size === 1 ? [...kinds][0] : undefined
+              })()
             if (!ext)
               out.push({
                 rule: "bad-media-variant",
@@ -1018,12 +1025,12 @@ const rules: Rule[] = [
                 message: `${file} is not a supported media file`,
                 hint: `use one of ${Object.keys(MEDIA_FORMATS).join(", ")}`,
               })
-            else if (cat.kind !== undefined && MEDIA_FORMATS[ext].kind !== cat.kind)
+            else if (expectedKind !== undefined && MEDIA_FORMATS[ext].kind !== expectedKind)
               out.push({
                 rule: "media-kind-mismatch",
                 level: "error",
                 path,
-                message: `${file} is ${MEDIA_FORMATS[ext].kind}, but catalog ${cat.id} has kind "${cat.kind}"`,
+                message: `${file} is ${MEDIA_FORMATS[ext].kind}, but catalog ${cat.id} expects "${expectedKind}"`,
               })
           }
         }

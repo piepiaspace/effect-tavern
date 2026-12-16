@@ -7,6 +7,7 @@ import { CardId } from "@effect-tavern/runtime/src/ids.ts"
 import { open } from "../src/data.ts"
 import { library } from "../src/library.ts"
 import { memoryMediaCas } from "../src/media-cas.ts"
+import { Refused } from "../src/shelf.ts"
 import { app, handle } from "../src/serve.ts"
 
 const png = (tail: number) => new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, tail, tail])
@@ -178,4 +179,57 @@ test("over the wire: a .zip upload, the card's files by hash with ranges, and th
   assert.deepEqual(await back.readAsset("faces/storm.png"), png(2))
   const yaml = await wire(new Request("http://tavern/api/cards/ferry/export.yaml"))
   assert.match(yaml.headers.get("content-type")!, /yaml/)
+})
+
+test("in-flight lease keeps a shared blob alive across concurrent remove + install, and missing blob exports as media-missing", async () => {
+  const { lib, media } = setup()
+  const sharedBytes = png(7)
+  const cardA = packCardZip({
+    cardText: JSON.stringify({ ...card({ calm: "calm.png" }), id: CardId.make("card-a") }),
+    assets: [["faces/calm.png", sharedBytes]],
+  })
+  await lib.cards.installFrom(zipSource(cardA), { via: "file" })
+
+  // Install card-b referencing the same blob; pause right after its first asset is read so card-a's removal runs mid-install.
+  const gate = Promise.withResolvers<void>()
+  const entered = Promise.withResolvers<void>()
+  const baseSource = zipSource(
+    packCardZip({
+      cardText: JSON.stringify({ ...card({ calm: "calm.png", storm: "storm.png" }), id: CardId.make("card-b") }),
+      assets: [
+        ["faces/calm.png", sharedBytes],
+        ["faces/storm.png", png(8)],
+      ],
+    }),
+  )
+  const slowSource = {
+    kind: baseSource.kind,
+    readCardText: () => baseSource.readCardText(),
+    readAsset: async (path: string) => {
+      if (path === "faces/storm.png") {
+        entered.resolve()
+        await gate.promise
+      }
+      return baseSource.readAsset(path)
+    },
+  }
+  const installing = lib.cards.installFrom(slowSource, { via: "file" })
+  await entered.promise
+  // Removing card-a triggers SQLite media GC for sharedBytes, which MUST NOT unlink while card-b holds a lease.
+  lib.cards.remove(CardId.make("card-a"))
+  await Promise.resolve()
+  gate.resolve()
+  await installing
+  // card-b committed and its shared blob is still readable and exportable!
+  const exported = await lib.cards.exportFile(CardId.make("card-b"))
+  assert.ok(exported.zip)
+  assert.deepEqual(await zipSource(exported.zip).readAsset("faces/calm.png"), sharedBytes)
+
+  // If a blob disappears from disk/pool, exportFile refuses with `media-missing` (status 500), never `no-card`.
+  const h = lib.cards.media(CardId.make("card-b"))[0].hash
+  await media.deleteMany([h as never])
+  await assert.rejects(
+    lib.cards.exportFile(CardId.make("card-b")),
+    (e: unknown) => e instanceof Refused && e.code === "media-missing" && e.status === 500,
+  )
 })

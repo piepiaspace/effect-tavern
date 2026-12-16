@@ -128,7 +128,7 @@ test("the words never carry a status number, a protocol or an SDK's name; the fa
       const w = words[lang][code]({ code, message: "" })
       assert.doesNotMatch(
         `${w.what} ${w.why ?? ""} ${w.next}`,
-        /\b\d{3}\b|SSE|upstream|AI_|ai-sdk|HTTP/,
+        /\b\d{3}\b(?!\s*[KMGT]?B)|SSE|upstream|AI_|ai-sdk|HTTP/,
         `${lang} ${code}`,
       )
     }

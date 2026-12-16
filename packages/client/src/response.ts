@@ -31,7 +31,7 @@ export interface CardDiagnostic {
 // HTTP failures have the same meaning for JSON requests and failed SSE handshakes.
 export const responseError = async (
   response: Response,
-): Promise<Error & { code?: string; diagnostics?: readonly CardDiagnostic[] }> => {
+): Promise<Error & { code?: string; limit?: number; diagnostics?: readonly CardDiagnostic[] }> => {
   const text = await response.text()
   let body: unknown
   try {
@@ -39,13 +39,16 @@ export const responseError = async (
   } catch {
     /* A proxy can return plain text instead of the server envelope. */
   }
-  const error: Error & { code?: string; diagnostics?: readonly CardDiagnostic[] } = new Error(
+  const error: Error & { code?: string; limit?: number; diagnostics?: readonly CardDiagnostic[] } = new Error(
     body && typeof body === "object" && "message" in body && typeof body.message === "string"
       ? body.message || `HTTP ${response.status}`
       : text.trim() || `HTTP ${response.status}`,
   )
   if (body && typeof body === "object" && "code" in body && typeof body.code === "string") {
     error.code = body.code
+    if ("limit" in body && typeof body.limit === "number" && Number.isFinite(body.limit) && body.limit > 0) {
+      error.limit = body.limit
+    }
     if (body.code === "card-invalid" && "diagnostics" in body && Array.isArray(body.diagnostics)) {
       error.diagnostics = body.diagnostics.filter(
         (d): d is CardDiagnostic => !!d && typeof d === "object" && typeof (d as CardDiagnostic).message === "string",

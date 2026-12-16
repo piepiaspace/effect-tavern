@@ -52,6 +52,31 @@ The host injects the first-frame `FrontendSnapshot` synchronously before your sc
 | `tavern.demand(theaterId)`                               | Demands an on-demand theater on the head node (`Promise<FrontendSnapshot>`).                                                                                                                                                |
 | `tavern.act(type, payload?)`                             | Asynchronously invokes Tier 2 QuickJS `card.logic.act(state, { type, payload }, { random })` (zero LLM call) and persists the validated `{ state, events? }` patch on the active branch head (`Promise<FrontendSnapshot>`). |
 
+### Loading Bundled Audio, Video & Custom Fonts
+
+`tavern.media(catalog, item)?.src` resolves bundled files (and `https://` catalogs) to sandbox-ready URLs with `Accept-Ranges: bytes` and `Access-Control-Allow-Origin: *`:
+
+```ts
+// Audio / video (<audio> / <video>)
+const sfx = tavern.media("sfx", "chime")?.src
+if (sfx) {
+  const audio = new Audio(sfx)
+  audio.play().catch(() => {})
+}
+const clip = tavern.media("clips", "intro")?.src
+if (clip) (document.getElementById("intro") as HTMLVideoElement).src = clip
+
+// Custom font via FontFace (connect-src 'none' still permits font-src)
+const font = tavern.media("fonts", "serif")?.src
+if (font) {
+  const face = new FontFace("CardSerif", `url("${font}")`)
+  face
+    .load()
+    .then((loaded) => document.fonts.add(loaded))
+    .catch(() => {})
+}
+```
+
 ## Theme Tokens & Author-Owned Styles
 
 Authors own the DOM and CSS inside their view. Full `<!doctype html>` documents are never given a CSS reset and their `data-theme` / `color-scheme` attributes are never overwritten.

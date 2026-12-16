@@ -44,7 +44,7 @@ const SLACK = 8 << 20
 const readLimitedBytes = async (request: Request, limit = 1 << 20): Promise<Uint8Array> => {
   if (!request.body) return new Uint8Array(0)
   const over = () =>
-    new Refused({ code: "too-large", message: `body over ${Math.floor(limit / (1 << 20))} MB`, status: 413 })
+    new Refused({ code: "too-large", message: `body over ${Math.floor(limit / (1 << 20))} MB`, status: 413, limit })
   const reader = request.body.getReader()
   const chunks: Uint8Array[] = []
   let size = 0

@@ -5,7 +5,7 @@
 // unreferenced ends on `mediaGcStep`, in the same transaction: the hashes it deletes are what the caller hands the pool
 // to delete after commit (`releasedOf`).
 import type { Database } from "bun:sqlite"
-import { batch, rows, run, type BatchDatabase, type Step } from "./sqlite-batch.ts"
+import { rows, run, type Step } from "./sqlite-batch.ts"
 import type { checkpointStore } from "./sqlite-checkpoints.ts"
 import { objects } from "./sqlite-view.ts"
 
@@ -75,24 +75,37 @@ const pinMediaSteps = (card: string, paths: readonly string[]): Step[] => [
 /** A revert: the card's files are the anchor's again. */
 const revertMediaSteps = (card: string): Step[] => copyMedia("checkpoint_media", "card_media", card)
 
-/** A card's files as it stands: path, object and the URL extension; sorted by path. */
-const cardMedia = (db: BatchDatabase, card: string): { path: string; hash: string; ext: string }[] =>
-  objects(
-    batch(db, [
-      rows(
-        "select cm.path, cm.hash, mb.ext from card_media cm join media_blob mb on mb.hash=cm.hash where cm.card=? order by cm.path",
-        card,
-      ),
-    ])[0],
-  ) as { path: string; hash: string; ext: string }[]
+/** A card's files as it stands: path, object and the URL extension; sorted by path. Pure read (no write batch). */
+const cardMedia = (db: Database, card: string): { path: string; hash: string; ext: string }[] =>
+  db
+    .query<{ path: string; hash: string; ext: string }, [string]>(
+      "select cm.path, cm.hash, mb.ext from card_media cm join media_blob mb on mb.hash=cm.hash where cm.card=? order by cm.path",
+    )
+    .all(card)
 
-/** Every object the library points at, for a check of the pool against it (`tavern doctor`). */
-const mediaBlobs = (db: BatchDatabase): { hash: string; ext: string; bytes: number }[] =>
-  objects(batch(db, [rows("select hash, ext, byte_len as bytes from media_blob order by hash")])[0]) as {
-    hash: string
-    ext: string
-    bytes: number
-  }[]
+/** Every object the library points at, pure read (no write batch). */
+const mediaBlobs = (db: Database): { hash: string; ext: string; bytes: number }[] =>
+  db
+    .query<{ hash: string; ext: string; bytes: number }, []>(
+      "select hash, ext, byte_len as bytes from media_blob order by hash",
+    )
+    .all()
+
+/** Card snapshot including its `card_media` paths in a single read (avoids a second bridge crossing on workshop save). */
+export const cardSnapshot = (db: Database, id: string) => {
+  const r = db
+    .query<{ json: string; origin: string | null; media_paths: string | null }, [string]>(
+      "select c.json, c.origin, (select json_group_array(path) from card_media where card = c.id) as media_paths from card c where c.id=?",
+    )
+    .get(id)
+  return r
+    ? {
+        json: r.json,
+        origin: r.origin,
+        mediaPaths: (r.media_paths ? JSON.parse(r.media_paths) : []) as readonly string[],
+      }
+    : null
+}
 
 /** A card write's media steps, GC last: an install's rows, a revert's `"checkpoint"`, a removal's `[]` (the cascade
  *  has taken the pointers already); none, the card's files stand. */

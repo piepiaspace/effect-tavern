@@ -191,8 +191,12 @@ const tree = (world: World) => {
             ...(id && { card: id }),
           })
         }
-        // the host reads no path of this machine: a .zip goes as it is, a card with files as a .zip packed here (its
-        // files stored, not deflated), a card alone as its text
+        // In-process CLI reads the local source directly (no repacking, no 512 MiB HTTP ceiling); over a network or
+        // running dev server, pack a STORE .zip in memory so the host never reads local paths.
+        if (host.installSource && "source" in opened) {
+          installed(await host.installSource(opened.source))
+          return
+        }
         const body =
           "source" in opened && opened.source.kind === "zip"
             ? new Uint8Array(await readFile(path))

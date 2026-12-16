@@ -162,7 +162,7 @@ const catalogFileUrl = (cat: Catalog, file: string | undefined, assets: Assets |
 }
 
 const showsInGallery = (cat: Catalog | undefined): cat is Catalog =>
-  !!cat && cat.kind !== "audio" && classifyCatalogBase(cat.baseUrl).kind !== "invalid"
+  !!cat && (cat.kind === undefined || cat.kind === "image") && classifyCatalogBase(cat.baseUrl).kind !== "invalid"
 
 type RawIllustrationRow = {
   readonly catalog: string

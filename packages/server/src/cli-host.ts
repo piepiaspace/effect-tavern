@@ -10,6 +10,7 @@ import {
   StoredPackId,
   StoredPersonaId,
 } from "@effect-tavern/runtime/src/ids.ts"
+import type { ReadSource } from "@effect-tavern/runtime/src/bundle.ts"
 import type { Layer } from "@effect-tavern/runtime/src/layer.ts"
 import type { CardRow, CardView, DepotRow, DepotView, Listing, StoryRow } from "@effect-tavern/runtime/src/library.ts"
 import type {
@@ -36,6 +37,8 @@ export interface CliHost {
   /** A card file's text, or a card .zip's bytes, onto the shelf over the card of that id when there is one: the
    *  author's own loop. The bytes are the bundle itself: the host never reads a path of this machine. */
   install(body: string | Uint8Array): Promise<CardRow>
+  /** In-process direct install from a local `ReadSource` (no .zip repacking, no 512 MiB HTTP ceiling). */
+  installSource?(source: ReadSource): Promise<CardRow>
   /** The same for one card at its own https link, read by the host. */
   link(url: string): Promise<CardRow>
   cards(): Promise<readonly CardRow[]>

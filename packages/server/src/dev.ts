@@ -27,6 +27,7 @@ import { join, resolve } from "node:path"
 import { announce as announceAt, local } from "./announce.ts"
 import { open } from "./data.ts"
 import { fsMediaCas } from "./media-cas-fs.ts"
+import { fsLocalDepot } from "./read-source-dir.ts"
 import { levels, openLogbook, type Level } from "./logbook.ts"
 import { outbound } from "./proxy-host.ts"
 import { refresh } from "./names.ts"
@@ -124,6 +125,7 @@ const { handler: wire } = tavern({
   preparePure,
   runCodeModeEffect,
   media,
+  localDepot: fsLocalDepot,
   // a guest on Vite's terminal: finished turns and failures only (logbook.ts), its file beside the library
   logbook: openLogbook({
     guest: true,

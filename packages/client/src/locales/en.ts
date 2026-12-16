@@ -78,6 +78,7 @@ const en: Dict = {
     library: "Library",
     libraryEmpty: "No card in this library",
     linkUnreadable: "Can't read this link",
+    mediaMissing: "A bundled file of this card is missing; reinstall it from its folder or .zip",
     refresh: "Refresh",
     removeCard: "Delete card",
     removeLibrary: "Delete library",

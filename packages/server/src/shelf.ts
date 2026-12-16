@@ -22,10 +22,16 @@ import { prepareCard, type Facets, type PreparedCard } from "@effect-tavern/runt
 import type { PureInvoker } from "@effect-tavern/runtime/src/state-check.ts"
 import { parseCard, printCard } from "@effect-tavern/runtime/support/yaml.ts"
 import type { Data } from "./data.ts"
-import { BundleError, packCardZip, type ReadSource } from "@effect-tavern/runtime/src/bundle.ts"
-import { bundleAssetPaths, checkMediaBytes } from "@effect-tavern/runtime/src/media.ts"
+import {
+  BundleError,
+  packCardZip,
+  readBundleAssets,
+  readCardManifest,
+  type ReadSource,
+} from "@effect-tavern/runtime/src/bundle.ts"
+import { bundleAssetPaths } from "@effect-tavern/runtime/src/media.ts"
 import { hashBytes, ObjectId } from "@effect-tavern/runtime/src/storage.ts"
-import { memoryMediaCas, sliceBytes, type MediaCas } from "./media-cas.ts"
+import { leasedMediaCas, memoryMediaCas, sliceBytes, type LeasedMediaCas, type MediaCas } from "./media-cas.ts"
 import type { MediaRow } from "./sqlite-media.ts"
 import type { CardWritten } from "./sqlite.ts"
 import type { ViewRows } from "./sqlite-view.ts"
@@ -66,7 +72,12 @@ const hashJson = (json: string): string => bytesToHex(sha1(utf8ToBytes(json)))
 /** A bundle that cannot be read is the card's fault, by the gate's words; one too large is the wire's `too-large`. */
 const bundleRefusal = (e: BundleError) =>
   e.reason === "too-large"
-    ? new Refused({ code: "too-large", message: e.message, status: 413 })
+    ? new Refused({
+        code: "too-large",
+        message: e.message,
+        status: 413,
+        ...(e.limit !== undefined && { limit: e.limit }),
+      })
     : invalidCard([{ level: "error", rule: `bundle-${e.reason}`, path: e.path ?? "$", message: e.message }])
 const fromBundle = async <A>(f: () => Promise<A>): Promise<A> => {
   try {
@@ -98,7 +109,7 @@ export const shelf = (
     live = () => false,
     budget,
     preparePure,
-    media: cas = memoryMediaCas(),
+    media: rawCas = memoryMediaCas(),
   }: {
     removing?: (id: string) => void
     updated?: (id: CardId, prepared: PreparedCard) => void
@@ -106,9 +117,10 @@ export const shelf = (
     budget?: number // the browse pool's bytes (prepared-cache.ts `PREPARED_BYTES`)
     preparePure?: (source: string) => PureInvoker
     /** Where a card's bundle files go (media-cas.ts); a test's memory when none. */
-    media?: MediaCas
+    media?: MediaCas | LeasedMediaCas
   } = {},
 ) => {
+  const cas: LeasedMediaCas = "acquire" in rawCas ? rawCas : leasedMediaCas(rawCas)
   const pureOpt = preparePure ? { preparePure } : undefined
   const row = data.cards.row
   // Every card the shelf writes or reads lands here prepared (runtime assembly.ts `prepareCard`): the shelf is the only
@@ -164,30 +176,22 @@ export const shelf = (
     if (!replace && row(card.id))
       throw new Refused({ code: "card-exists", message: `card ${card.id} is already installed`, status: 409 })
   }
-  /** A card's bundle files, each read, checked (name and first bytes) and put in the pool: the rows an install binds.
-   *  Every file is checked so the refusal names them all; none is stored after the first that fails, and those stored
-   *  before it stay unreferenced in the pool (`tavern doctor` names them). */
-  const collect = async (card: Card, source: ReadSource): Promise<MediaRow[]> => {
+  /** A card's bundle files, checked through the single runtime bundle gate and put in the pool while holding in-flight
+   *  leases so concurrent GC cannot unlink a blob before Phase 2 commits its SQLite pointer. */
+  const collect = async (card: Card, source: ReadSource, leased: ObjectId[]): Promise<MediaRow[]> => {
     const out: MediaRow[] = []
-    const errors: CardDiagnostic[] = []
-    for (const path of bundleAssetPaths(card.catalogs)) {
-      let bytes: Uint8Array
-      try {
-        bytes = await source.readAsset(path)
-      } catch (e) {
-        if (!(e instanceof BundleError) || (e.reason !== "missing-asset" && e.reason !== "no-assets")) throw e
-        errors.push({ level: "error", rule: `bundle-${e.reason}`, path: "catalogs", message: e.message })
-        continue
-      }
-      const format = checkMediaBytes(path, bytes)
-      if ("error" in format) {
-        errors.push({ level: "error", rule: "bad-media-file", path: "catalogs", message: format.error })
-        continue
-      }
-      const hash = hashBytes(bytes)
-      if (!errors.length) await cas.put(hash, bytes)
-      out.push({ path, hash, ext: format.ext, mime: format.mime, bytes: bytes.byteLength })
-    }
+    const { diagnostics } = await readBundleAssets(source, card, {
+      onAsset: async ({ path, bytes, ext, mime }) => {
+        const hash = hashBytes(bytes)
+        await cas.acquire(hash)
+        leased.push(hash)
+        await cas.put(hash, bytes)
+        out.push({ path, hash, ext, mime, bytes: bytes.byteLength })
+      },
+    })
+    const errors: CardDiagnostic[] = diagnostics
+      .filter((d) => d.level === "error")
+      .map(({ level, rule, path, message }) => ({ level, rule, path, message }))
     if (errors.length) throw invalidCard(errors)
     return out
   }
@@ -197,10 +201,11 @@ export const shelf = (
     anchor = true,
     gc = true,
     preJson?: string,
+    media?: readonly MediaRow[] | "checkpoint",
   ): { card: CardRow; cards: CardRow[] } => {
     let cards!: CardRow[]
     const cardRow = write(card, (f) => {
-      const res = data.cards.putWithList(card, f, origin, anchor, gc, preJson)
+      const res = data.cards.putWithList(card, f, origin, anchor, gc, preJson, media)
       cards = res.cards
       return res.written
     })!
@@ -221,10 +226,10 @@ export const shelf = (
     const card = checkedCard(value, preparePure)
     if (card.id !== id)
       throw invalidCard([{ level: "error", rule: "schema", path: "id", message: `the card is ${card.id}, not ${id}` }])
-    // the workshop edits words, not files: a save may name only files the card already has
+    // the workshop edits words, not files: a save may name only files the card already has (from the same snapshot read)
     const files = bundleAssetPaths(card.catalogs)
     if (files.length) {
-      const have = new Set(data.media.of(id).map((m) => m.path))
+      const have = new Set(saved.mediaPaths)
       const missing = files.filter((f) => !have.has(f))
       if (missing.length)
         throw invalidCard(
@@ -315,16 +320,39 @@ export const shelf = (
       return put(card, origin, true, undefined, [])
     },
     /** A card from a source that may carry files (runtime bundle.ts: a folder, a .zip, a text): its text through the
-     *  gate, then every bundle file it names checked and stored, then the card and its files written in one
-     *  transaction. Bytes first, pointers after: a failure in between leaves bytes no card points at, never the
-     *  reverse. */
+     *  gate, then every bundle file it names checked and stored under in-flight leases, then the card and its files
+     *  written in one transaction. Bytes first, pointers after: a failure in between leaves bytes no card points at,
+     *  never the reverse. */
     installFrom: async (source: ReadSource, origin: Origin, { replace = false } = {}): Promise<CardRow> => {
-      const { text } = await fromBundle(() => source.readCardText())
+      const { text } = await fromBundle(() => readCardManifest(source))
       const card = parsedCard(text, preparePure)
       admit(card, replace)
-      const media = await fromBundle(() => collect(card, source))
+      const leased: ObjectId[] = []
+      try {
+        const media = await fromBundle(() => collect(card, source, leased))
+        admit(card, replace)
+        return put(card, origin, true, undefined, media)
+      } finally {
+        if (leased.length) cas.release(leased)
+      }
+    },
+    /** Same as `installFrom`, returning the updated shelf list in the same write batch (one bridge crossing). */
+    installFromWithList: async (
+      source: ReadSource,
+      origin: Origin,
+      { replace = false } = {},
+    ): Promise<{ card: CardRow; cards: CardRow[] }> => {
+      const { text } = await fromBundle(() => readCardManifest(source))
+      const card = parsedCard(text, preparePure)
       admit(card, replace)
-      return put(card, origin, true, undefined, media)
+      const leased: ObjectId[] = []
+      try {
+        const media = await fromBundle(() => collect(card, source, leased))
+        admit(card, replace)
+        return putWithList(card, origin, true, true, undefined, media)
+      } finally {
+        if (leased.length) cas.release(leased)
+      }
     },
     /** The card to hand back as a file: its text, and with it every file of its own it names, packed with that text
      *  as `card.yaml` (runtime bundle.ts `packCardZip`): what `installFrom` reads back to the same card. */
@@ -337,7 +365,7 @@ export const shelf = (
         const hash = stored.get(path)
         const slice = hash === undefined ? undefined : await cas.read(ObjectId.make(hash))
         if (!slice)
-          throw new Refused({ code: "no-card", message: `the file ${path} of card ${id} is gone`, status: 500 })
+          throw new Refused({ code: "media-missing", message: `the file ${path} of card ${id} is gone`, status: 500 })
         assets.push([path, await sliceBytes(slice)])
       }
       return assets.length ? { card, text, zip: packCardZip({ cardText: text, assets }) } : { card, text }

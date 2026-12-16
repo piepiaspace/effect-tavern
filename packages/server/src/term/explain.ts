@@ -84,6 +84,7 @@ const factLine = (f: Facts, lang: Lang): string | undefined => {
       break
     case "depot-unreadable":
     case "link-unreadable":
+    case "media-missing":
     case "too-large":
       parts.push(f.message)
       break

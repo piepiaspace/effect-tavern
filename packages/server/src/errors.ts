@@ -28,6 +28,7 @@ export class Refused extends Schema.TaggedError<Refused>()("tavern/Refused", {
     "card-exists",
     "card-invalid",
     "card-changed",
+    "media-missing",
     "no-depot",
     "depot-unreadable",
     "depot-is-card",
@@ -36,6 +37,7 @@ export class Refused extends Schema.TaggedError<Refused>()("tavern/Refused", {
   ]),
   message: Str,
   status: OptNum,
+  limit: OptNum,
   diagnostics: Schema.optional(Schema.Array(CardDiagnostic)),
 }) {}
 

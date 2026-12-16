@@ -6,6 +6,7 @@ import type { RunCodeModeEffect } from "@effect-tavern/runtime/src/sandbox/index
 import type { PureInvoker } from "@effect-tavern/runtime/src/state-check.ts"
 import { mkdirSync } from "node:fs"
 import { join } from "node:path"
+import type { LocalDepotProvider } from "./depot.ts"
 import type { MediaCas } from "./media-cas.ts"
 import { libraryFile } from "./announce.ts"
 import type { Config } from "./cli/config.ts"
@@ -20,10 +21,18 @@ export const openHost = async (
 ) => {
   mkdirSync(dir, { recursive: true })
   const { preparePure, runCodeModeEffect } = await prepareBunSandbox()
-  // a file pool beside the library; imported here only, so the app's browser bundle of `standalone` never meets it
-  const { fsMediaCas } = await import("./media-cas-fs.ts")
+  // a file pool and local depot reader beside the library; imported here only, so the app's browser bundle of
+  // `standalone` never meets node:fs
+  const [{ fsMediaCas }, { fsLocalDepot }] = await Promise.all([
+    import("./media-cas-fs.ts"),
+    import("./read-source-dir.ts"),
+  ])
   const media = fsMediaCas(join(dir, "cas"))
-  return standalone(open(libraryFile(dir)), { scripted, page, preparePure, runCodeModeEffect, media }, logbook)
+  return standalone(
+    open(libraryFile(dir)),
+    { scripted, page, preparePure, runCodeModeEffect, media, localDepot: fsLocalDepot },
+    logbook,
+  )
 }
 
 /** The standalone tavern over a library already open: `openHost`'s, and the app's (packages/app), whose host holds the file. */
@@ -35,8 +44,10 @@ export const standalone = (
     preparePure,
     runCodeModeEffect,
     media,
+    localDepot,
   }: {
     media?: MediaCas
+    localDepot?: LocalDepotProvider
     scripted?: boolean
     page?: boolean
     preparePure?: (source: string) => PureInvoker
@@ -52,6 +63,7 @@ export const standalone = (
     ...(preparePure && { preparePure }),
     ...(runCodeModeEffect && { runCodeModeEffect }),
     ...(media && { media }),
+    ...(localDepot && { localDepot }),
     ...(model && { model: () => model, pinned: true }),
     logbook,
   })

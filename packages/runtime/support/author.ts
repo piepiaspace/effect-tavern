@@ -2,10 +2,9 @@
 import { CardId } from "../src/ids.ts"
 // YAML is a host concern; the value report and workshop transformations also run in the browser.
 import { cardIdError, checkValue } from "../src/author.ts"
-import { BundleError, type ReadSource } from "../src/bundle.ts"
+import { BundleError, readBundleAssets, readCardManifest, type ReadSource } from "../src/bundle.ts"
 import { decodeCard, type Card } from "../src/card.ts"
 import type { Diagnostic } from "../src/lint.ts"
-import { bundleAssetPaths, checkMediaBytes } from "../src/media.ts"
 import { starter } from "./rows.ts"
 import { bunPreparePure } from "./sandbox.ts"
 import { parseCard, printCard } from "./yaml.ts"
@@ -58,45 +57,31 @@ export const checkSource = async (
 }> => {
   let text: string
   try {
-    text = (await source.readCardText()).text
+    text = (await readCardManifest(source)).text
   } catch (e) {
     return { report: unreadable(name, e), assets: [] }
   }
   const report = checkCard(text)
-  const catalogs = (() => {
+  const card = (() => {
     try {
-      return decodeCard(parseCard(text)).catalogs
+      return decodeCard(parseCard(text))
     } catch {
       return undefined // the gate has said why
     }
   })()
-  const found: Diagnostic[] = []
-  const assets: [string, Uint8Array][] = []
-  for (const path of bundleAssetPaths(catalogs)) {
-    let bytes: Uint8Array
-    try {
-      bytes = await source.readAsset(path)
-    } catch (e) {
-      const rule = e instanceof BundleError ? `bundle-${e.reason}` : "io"
-      found.push({ rule, level: "error", path: "catalogs", message: said(e) })
-      continue
+  if (!card) return { report, text, assets: [] }
+  try {
+    const { assets, diagnostics } = await readBundleAssets(source, card, { largePngBytes: LARGE_PNG_BYTES })
+    return {
+      report: diagnostics.length ? { ...report, diagnostics: [...report.diagnostics, ...diagnostics] } : report,
+      text,
+      assets: assets.map((a) => [a.path, a.bytes]),
     }
-    const format = checkMediaBytes(path, bytes)
-    if ("error" in format) {
-      found.push({ rule: "bad-media-file", level: "error", path: "catalogs", message: format.error })
-      continue
-    }
-    if (format.ext === "png" && bytes.byteLength > LARGE_PNG_BYTES)
-      found.push({
-        rule: "large-png",
-        level: "warn",
-        path: "catalogs",
-        message: `${path} is a ${(bytes.byteLength / 1024 / 1024).toFixed(1)} MB PNG`,
-        hint: "saved as WebP or AVIF (or JPEG for a photo) it is often a fraction of the size; the card carries the bytes as they are",
-      })
-    assets.push([path, bytes])
+  } catch (e) {
+    const rule = e instanceof BundleError ? `bundle-${e.reason}` : "io"
+    const diagnostic: Diagnostic = { rule, level: "error", path: "catalogs", message: said(e) }
+    return { report: { ...report, diagnostics: [...report.diagnostics, diagnostic] }, text, assets: [] }
   }
-  return { report: found.length ? { ...report, diagnostics: [...report.diagnostics, ...found] } : report, text, assets }
 }
 
 export const templates = ["rp", "novel"] as const

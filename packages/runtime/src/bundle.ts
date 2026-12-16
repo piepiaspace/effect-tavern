@@ -3,7 +3,17 @@
 // real output bytes, so a header that lies about sizes or a bomb is refused before it fills memory.
 import { Inflate, zipSync, type Zippable } from "fflate"
 import { Schema } from "effect"
-import { bundlePathError, normalizeBundlePath } from "./media.ts"
+import { CARD_BYTES } from "./library.ts"
+import type { Diagnostic } from "./lint.ts"
+import {
+  bundleAssetEntries,
+  bundlePathError,
+  checkMediaBytes,
+  normalizeBundlePath,
+  type Media,
+  type MediaExt,
+} from "./media.ts"
+import type { Catalog, MediaKind, Theater } from "./theater.ts"
 
 export const bundleReasons = [
   "no-card",
@@ -19,6 +29,7 @@ export class BundleError extends Schema.TaggedError<BundleError>()("tavern/Bundl
   reason: Schema.Literals(bundleReasons),
   message: Schema.String,
   path: Schema.optional(Schema.String),
+  limit: Schema.optional(Schema.Number),
 }) {
   readonly code = "bundle" as const
 }
@@ -204,7 +215,7 @@ export const zipSource = (bytes: Uint8Array, opts: { maxUncompressedBytes?: numb
     return (layout = { entries, ...bundlePrefix([...entries.keys()]) })
   }
 
-  const extract = (entry: ZipEntry): Uint8Array => {
+  const extract = (entry: ZipEntry, entryLimit = Infinity): Uint8Array => {
     const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength)
     if (view.getUint32(entry.local, true) !== LOCAL) throw badZip("A zip entry's local header is missing", entry.name)
     const start = entry.local + 30 + view.getUint16(entry.local + 26, true) + view.getUint16(entry.local + 28, true)
@@ -215,11 +226,19 @@ export const zipSource = (bytes: Uint8Array, opts: { maxUncompressedBytes?: numb
     const take = (chunk: Uint8Array) => {
       got += chunk.length
       total += chunk.length
+      if (got > entryLimit)
+        throw new BundleError({
+          reason: "too-large",
+          message: `The card file ${entry.name} is over ${entryLimit >> 20} MB`,
+          path: entry.name,
+          limit: entryLimit,
+        })
       if (total > limit)
         throw new BundleError({
           reason: "too-large",
           message: `The bundle unpacks to more than ${limit} bytes`,
           path: entry.name,
+          limit,
         })
       if (got > entry.size) throw badZip("A zip entry is larger than its header says", entry.name)
       chunks.push(chunk)
@@ -248,7 +267,7 @@ export const zipSource = (bytes: Uint8Array, opts: { maxUncompressedBytes?: numb
     kind: "zip",
     readCardText: async () => {
       const { entries, card } = open()
-      const bytes = extract(entries.get(card)!)
+      const bytes = extract(entries.get(card)!, CARD_BYTES)
       try {
         return { text: strictUtf8.decode(bytes), entryPath: card }
       } catch {
@@ -262,6 +281,89 @@ export const zipSource = (bytes: Uint8Array, opts: { maxUncompressedBytes?: numb
       return extract(entry)
     },
   }
+}
+
+const utf8Bytes = new TextEncoder()
+
+/** Read a card's manifest text from any `ReadSource`, enforcing the `CARD_BYTES` ceiling across text, folder, and .zip. */
+export const readCardManifest = async (source: ReadSource, maxBytes = CARD_BYTES): Promise<CardManifestSource> => {
+  const manifest = await source.readCardText()
+  if (utf8Bytes.encode(manifest.text).byteLength > maxBytes)
+    throw new BundleError({
+      reason: "too-large",
+      message: `card text over ${maxBytes >> 20} MB`,
+      path: manifest.entryPath,
+      limit: maxBytes,
+    })
+  return manifest
+}
+
+export interface CheckedBundleAsset {
+  readonly path: string
+  readonly bytes: Uint8Array
+  readonly ext: MediaExt
+  readonly kind: MediaKind
+  readonly mime: string
+}
+
+/** Single bundle asset gate shared by `card check`, `card bundle`, and `shelf.installFrom`: walks every bundle path
+ *  named by the card's catalogs, reads its bytes, checks extension + magic bytes and expected MediaKind, and reports
+ *  missing/invalid files as diagnostics. Fatal transport/archive errors (`too-large`, `bad-zip`, I/O) propagate. */
+export const readBundleAssets = async (
+  source: ReadSource,
+  card: {
+    readonly catalogs?: readonly Catalog[]
+    readonly media?: Media
+    readonly theaters?: readonly Theater[]
+  },
+  options: {
+    readonly largePngBytes?: number
+    readonly onAsset?: (asset: CheckedBundleAsset) => Promise<void> | void
+  } = {},
+): Promise<{ assets: CheckedBundleAsset[]; diagnostics: Diagnostic[] }> => {
+  const diagnostics: Diagnostic[] = []
+  const assets: CheckedBundleAsset[] = []
+  let failed = false
+  for (const { path, expectedKinds } of bundleAssetEntries(card)) {
+    let bytes: Uint8Array
+    try {
+      bytes = await source.readAsset(path)
+    } catch (e) {
+      if (!(e instanceof BundleError) || (e.reason !== "missing-asset" && e.reason !== "no-assets")) throw e
+      failed = true
+      diagnostics.push({ rule: `bundle-${e.reason}`, level: "error", path: "catalogs", message: e.message })
+      continue
+    }
+    const format = checkMediaBytes(path, bytes)
+    if ("error" in format) {
+      failed = true
+      diagnostics.push({ rule: "bad-media-file", level: "error", path: "catalogs", message: format.error })
+      continue
+    }
+    const mismatched = expectedKinds.find((k) => k !== format.kind)
+    if (mismatched !== undefined) {
+      failed = true
+      diagnostics.push({
+        rule: "media-kind-mismatch",
+        level: "error",
+        path: "catalogs",
+        message: `${path} is ${format.kind}, but a referencing catalog expects "${mismatched}"`,
+      })
+      continue
+    }
+    if (options.largePngBytes !== undefined && format.ext === "png" && bytes.byteLength > options.largePngBytes)
+      diagnostics.push({
+        rule: "large-png",
+        level: "warn",
+        path: "catalogs",
+        message: `${path} is a ${(bytes.byteLength / 1024 / 1024).toFixed(1)} MB PNG`,
+        hint: "saved as WebP or AVIF (or JPEG for a photo) it is often a fraction of the size; the card carries the bytes as they are",
+      })
+    const checked: CheckedBundleAsset = { path, bytes, ...format }
+    if (!failed) await options.onAsset?.(checked)
+    assets.push(checked)
+  }
+  return { assets, diagnostics }
 }
 
 /** DOS time's epoch, in local time as zip writers read it: the same bytes in every time zone. */

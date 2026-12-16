@@ -48,6 +48,7 @@ export default {
       "cards.unreadable",
       "cards.isCard",
       "cards.linkUnreadable",
+      "cards.mediaMissing",
       "cards.tooLarge",
       "cards.install",
       "cards.installed",

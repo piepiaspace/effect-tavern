@@ -43,12 +43,17 @@ function domain(error: Domain, routeStatus: number): Diagnosis {
       return { facts: { code: error.code, message }, httpStatus: 409 }
     case "tavern/NoStory":
       return { facts: { code: error.code, message }, httpStatus: 404 }
-    case "tavern/Refused":
+    case "tavern/Refused": {
+      const detail = {
+        ...(error.diagnostics && { diagnostics: error.diagnostics }),
+        ...(error.limit !== undefined && { limit: error.limit }),
+      }
       return {
         facts: { code: error.code, message },
         httpStatus: error.status ?? routeStatus,
-        ...(error.diagnostics && { detail: { diagnostics: error.diagnostics } }),
+        ...(Object.keys(detail).length > 0 && { detail }),
       }
+    }
     case "tavern/PackTransferError": {
       const { reason, section, index } = error
       return {

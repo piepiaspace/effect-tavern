@@ -14,6 +14,7 @@ import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { open } from "../src/data.ts"
 import { depot } from "../src/depot.ts"
+import { fsLocalDepot } from "../src/read-source-dir.ts"
 import { bytesSource, httpsDirSource } from "../src/read-source-https.ts"
 import { Refused } from "../src/shelf.ts"
 import { tavern } from "../src/tavern.ts"
@@ -50,7 +51,7 @@ const host = (files: Record<string, Uint8Array | string | Response>) => {
   }) as typeof globalThis.fetch
   return { asked, fetch }
 }
-const fresh = (fetch: typeof globalThis.fetch) => tavern({ data: open(":memory:"), fetch })
+const fresh = (fetch: typeof globalThis.fetch) => tavern({ data: open(":memory:"), fetch, localDepot: fsLocalDepot })
 const mediaOf = (t: ReturnType<typeof fresh>) => t.lib.cards.media(CardId.make("pic")).map((m) => [m.path, m.ext])
 
 test("a link: a .zip brings its files, a text card naming files is refused, a body past the ceiling is too large", async () => {
@@ -182,7 +183,7 @@ test("a local library's card reads its folder", async () => {
     writeFileSync(join(dir, "index.json"), index("zips/pic.zip"))
     await t.lib.depots.pull((await t.lib.depots.add(dir, { dirs: true })).id, CardId.make("pic"), { replace: true })
     assert.deepEqual(mediaOf(t), [["portraits/a.png", "png"]])
-    const d = depot(dir)
+    const d = depot(dir, { local: fsLocalDepot })
     assert.equal((await d.source((await d.index()).entries[0])).kind, "zip")
   } finally {
     rmSync(dir, { recursive: true, force: true })

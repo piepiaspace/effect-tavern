@@ -1,4 +1,5 @@
 import { NodeId, ProductId } from "@effect-tavern/runtime/src/ids.ts"
+import { packCardZip, zipSource } from "@effect-tavern/runtime/src/bundle.ts"
 import type { ViewSpec } from "@effect-tavern/runtime/src/frontend/schema.ts"
 import { projectFrontendSnapshot } from "@effect-tavern/runtime/src/frontend/project.ts"
 import "../src/theme.ts"
@@ -539,6 +540,96 @@ views:
         Boolean(document.querySelector(".scroll")),
       5000,
     ), "conditional stage view unmounts cleanly when `when` becomes false")
+
+    // 5. Bundled audio in opaque srcdoc sandbox (<audio> via /__media/*.wav with Range/CORS) + symmetric .zip export.
+    const makeWav = (samples = 800, rate = 8000): Uint8Array => {
+      const dataLen = samples * 2
+      const buf = new Uint8Array(44 + dataLen)
+      const v = new DataView(buf.buffer)
+      const put = (at: number, s: string) => {
+        for (let i = 0; i < s.length; i++) buf[at + i] = s.charCodeAt(i)
+      }
+      put(0, "RIFF")
+      v.setUint32(4, 36 + dataLen, true)
+      put(8, "WAVE")
+      put(12, "fmt ")
+      v.setUint32(16, 16, true)
+      v.setUint16(20, 1, true)
+      v.setUint16(22, 1, true)
+      v.setUint32(24, rate, true)
+      v.setUint32(28, rate * 2, true)
+      v.setUint16(32, 2, true)
+      v.setUint16(34, 16, true)
+      put(36, "data")
+      v.setUint32(40, dataLen, true)
+      return buf
+    }
+    const wavBytes = makeWav()
+    const mediaZip = packCardZip({
+      cardText: `id: sandbox_media_card
+title: 沙箱媒体卡
+summary: 验证不透明沙箱内加载随包音频并对称导出 .zip。
+version: "1.0"
+source: hand
+fiction:
+  - id: base
+    text: 钟楼。
+greetings:
+  - text: 钟声响起。
+lore: []
+guard: []
+catalogs:
+  - id: sfx
+    kind: audio
+    baseUrl: audio
+    items:
+      - id: chime
+        label: 钟声
+        variants: [chime.wav]
+views:
+  - id: audio_probe
+    label: 音频探针
+    surface: inline
+    html: '<audio id="a" preload="metadata"></audio>'
+    script: |
+      const item = tavern.media("sfx", "chime")
+      const el = document.getElementById("a") as HTMLAudioElement
+      if (item?.src) {
+        el.addEventListener("loadedmetadata", () => {
+          tavern.fill("MEDIA:" + JSON.stringify({ src: item.src, duration: el.duration }))
+        })
+        el.addEventListener("error", () => {
+          tavern.fill("MEDIA:ERROR")
+        })
+        el.src = item.src
+      } else {
+        tavern.fill("MEDIA:MISSING")
+      }
+`,
+      assets: [["audio/chime.wav", wavBytes]],
+    })
+    const mediaCard = await importCard(mediaZip.slice().buffer)
+    await showCard(mediaCard.id)
+    await quiet()
+    document.querySelector<HTMLButtonElement>(".manifest button.begin")?.click()
+    require(await until(
+      () => registry.get(composition).text.startsWith("MEDIA:"),
+      5000,
+    ), `sandbox bundled audio loaded (got ${JSON.stringify(registry.get(composition).text)})`)
+    const mediaMsg = registry.get(composition).text
+    require(mediaMsg.startsWith("MEDIA:{"), `sandbox audio decoded cleanly (got ${mediaMsg})`)
+    if (mediaMsg.startsWith("MEDIA:{")) {
+      const parsed = JSON.parse(mediaMsg.slice(6)) as { src: string; duration: number }
+      require(parsed.src.includes("/__media/") &&
+        parsed.src.endsWith(".wav"), `audio src uses /__media/*.wav: ${parsed.src}`)
+      require(Number.isFinite(parsed.duration) && parsed.duration > 0, `audio duration > 0 (got ${parsed.duration})`)
+    }
+    const exported = await rawFetch(`/api/cards/${mediaCard.id}/export`)
+    require(exported.ok && exported.headers.get("content-type") === "application/zip", "export returns application/zip")
+    const exportedBytes = new Uint8Array(await exported.arrayBuffer())
+    const roundtripped = await zipSource(exportedBytes).readAsset("audio/chime.wav")
+    require(roundtripped.byteLength === wavBytes.byteLength &&
+      roundtripped.every((b, i) => b === wavBytes[i]), "exported .zip carries identical audio/chime.wav bytes")
   }
 
   const diags = defects(bridge.end().diagnostics)

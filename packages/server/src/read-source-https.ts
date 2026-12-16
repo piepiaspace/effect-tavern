@@ -26,6 +26,7 @@ const cardText = (bytes: Uint8Array, entryPath: string): string | BundleError =>
       reason: "too-large",
       message: `card text over ${CARD_BYTES >> 20} MB`,
       path: entryPath,
+      limit: CARD_BYTES,
     })
   try {
     return strictUtf8.decode(bytes)
@@ -64,6 +65,7 @@ export const httpsDirSource = ({ cardUrl, text, root, read }: HttpsDir & { text:
       reason: "too-large",
       message: `The card's files add up to more than ${BUNDLE_UPLOAD_BYTES} bytes`,
       path,
+      limit: BUNDLE_UPLOAD_BYTES,
     })
   return {
     kind: "https",

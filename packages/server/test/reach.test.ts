@@ -22,6 +22,7 @@ import { addressFile, announce, announced, libraryFile, local, lockFile } from "
 import { Answered, host, type CliEvent, type CliHost } from "../src/cli-host.ts"
 import { open } from "../src/data.ts"
 import { library } from "../src/library.ts"
+import { fsLocalDepot } from "../src/read-source-dir.ts"
 import { HostNotScripted, HostSilent, reach } from "../src/reach.ts"
 import { app, handle } from "../src/serve.ts"
 import { shelf } from "../src/shelf.ts"
@@ -57,7 +58,7 @@ const refusal = async (p: Promise<unknown>) => {
 
 test("a command reaches its library in process or over a listener", async () => {
   const dir = mkdtempSync(join(tmpdir(), "tavern-reach-"))
-  const lib = library({ data: open(":memory:"), model: () => model })
+  const lib = library({ data: open(":memory:"), model: () => model, localDepot: fsLocalDepot })
   const wire = handle(lib, { dirs: true, scripted: true })
   const listener = createServer(node(app(wire))).listen(0, "127.0.0.1")
   await new Promise<void>((resolve) => listener.once("listening", resolve))

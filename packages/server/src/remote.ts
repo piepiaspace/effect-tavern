@@ -33,7 +33,8 @@ export const readHttpsBytes = async (
   }: HttpsOptions & { maxBytes: number; missing?: (url: URL) => Error },
 ): Promise<Uint8Array> => {
   const refuse = (what: string) => new Refused({ code, message: what, status: 502 })
-  const tooLarge = (url: URL) => new Refused({ code: "too-large", message: `${url.href}: too large`, status: 413 })
+  const tooLarge = (url: URL) =>
+    new Refused({ code: "too-large", message: `${url.href}: too large`, status: 413, limit: maxBytes })
   let absent: Error | undefined
   let url: URL
   try {

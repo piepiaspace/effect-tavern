@@ -96,10 +96,10 @@ import type { Code } from "./term/index.ts"
 import type { Failure, TimelineEvent } from "@effect-tavern/runtime/src/projection.ts"
 import type { Data } from "./data.ts"
 import type { ViewRows } from "./sqlite-view.ts"
-import { memoryMediaCas, type MediaCas } from "./media-cas.ts"
+import { leasedMediaCas, memoryMediaCas, type MediaCas } from "./media-cas.ts"
 import { ObjectId } from "@effect-tavern/runtime/src/storage.ts"
 import { bundleAssetPaths } from "@effect-tavern/runtime/src/media.ts"
-import { depots } from "./depot.ts"
+import { depots, type LocalDepotProvider } from "./depot.ts"
 import { openLogbook, type Logbook } from "./logbook.ts"
 import type { Exported } from "./export.ts"
 import { names } from "./names.ts"
@@ -152,10 +152,13 @@ export const library = ({
   preparePure,
   runCodeModeEffect,
   media = memoryMediaCas(),
+  localDepot,
 }: {
   data: Data
   /** The pool of cards' bundle files (media-cas.ts): a directory for a server, the app's own, a test's memory. */
   media?: MediaCas
+  /** Local directory card library backend (CLI/server hosts only; omitted in browser/WebView bundles). */
+  localDepot?: LocalDepotProvider
   model?: (phase: Phase, onExchange?: CompileOptions["onExchange"]) => Model
   pinned?: boolean
   fetch?: Fetch
@@ -166,8 +169,9 @@ export const library = ({
   runCodeModeEffect?: RunCodeModeEffect
 }) => {
   const pureOpt = preparePure ? { preparePure } : undefined
-  // bytes go after the pointers: a write's GC hands what it released to the pool once committed
-  data.media.onRelease((hashes) => void media.deleteMany(hashes.map((h) => ObjectId.make(h))).catch(() => {}))
+  const pool = leasedMediaCas(media)
+  // bytes go after the pointers: a write's GC hands what it released to the leased pool once committed
+  data.media.onRelease((hashes) => void pool.deleteMany(hashes.map((h) => ObjectId.make(h))).catch(() => {}))
   const network =
     (c: { proxy?: string | false }): Fetch =>
     (input, init) =>
@@ -199,7 +203,7 @@ export const library = ({
         if (s.card === card && data.stories.get(id)?.dreaming === null) s.turn.stopDreaming()
     },
     live: (card) => liveCards.has(card),
-    media,
+    media: pool,
     ...(preparedBytes !== undefined && { budget: preparedBytes }),
     ...pureOpt,
   })
@@ -970,7 +974,7 @@ export const library = ({
     names: () => names(data),
     /** The install's cards (shelf.ts) and the card libraries it knows (depot.ts). */
     cards,
-    depots: depots({ data, shelf: cards, fetch }),
+    depots: depots({ data, shelf: cards, fetch, local: localDepot }),
     /** One card by its own link: fetched once, through the same gate as a file, the link kept as its origin. A .zip
      *  link is the card with its files; a text link carries none, so a card naming local files is refused. */
     importLink: async (url: string, { replace = false } = {}) => {

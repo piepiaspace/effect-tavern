@@ -135,6 +135,10 @@ export const en: Table = {
     what: "The card was changed elsewhere",
     next: "Reread the card, then make the change again.",
   }),
+  "media-missing": () => ({
+    what: "A bundled file of this card is missing from the local media pool",
+    next: "Reinstall the card from its original folder or .zip.",
+  }),
   "no-depot": () => ({ what: "There is no such library", next: "See the libraries added in Settings, under Cards." }),
   "depot-unreadable": () => ({
     what: "Could not read this library",
@@ -149,7 +153,7 @@ export const en: Table = {
   }),
   "too-large": () => ({
     what: "The file is too large",
-    why: `A card file can be at most ${CARD_BYTES / 1024 / 1024} MB, and a card with its own files ${BUNDLE_UPLOAD_BYTES / 1024 / 1024 / 1024} GB.`,
+    why: `A card file can be at most ${CARD_BYTES / 1024 / 1024} MB, and a card with its own files ${BUNDLE_UPLOAD_BYTES / 1024 / 1024} MB.`,
     next: "Use a smaller file.",
   }),
   "no-file": () => ({

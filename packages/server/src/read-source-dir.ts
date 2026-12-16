@@ -2,9 +2,12 @@
 // leaves its root: bundle paths are checked, then resolved through realpath (a symlink out is refused), and a name stored
 // NFD on disk (macOS) meets the NFC one the card names. Bun/Node only.
 import { open, readdir, readFile, realpath, stat } from "node:fs/promises"
-import { basename, dirname, join, sep } from "node:path"
+import { basename, dirname, isAbsolute, join, relative, resolve as resolvePath, sep } from "node:path"
 import { BundleError, isZip, pickCardFile, zipSource, type ReadSource } from "@effect-tavern/runtime/src/bundle.ts"
+import { CARD_BYTES } from "@effect-tavern/runtime/src/library.ts"
 import { bundlePathError, normalizeBundlePath } from "@effect-tavern/runtime/src/media.ts"
+import { Refused } from "./errors.ts"
+import type { LocalDepotProvider } from "./depot.ts"
 
 const missing = (path: string, message = `The card folder has no file ${path}`) =>
   new BundleError({ reason: "missing-asset", message, path })
@@ -90,4 +93,29 @@ export const sourceForPath = async (path: string): Promise<ReadSource> => {
     return zipSource(new Uint8Array(buf.buffer, buf.byteOffset, buf.byteLength))
   }
   return dirSource(dirname(path), basename(path))
+}
+
+/** Local directory card library backend (Bun/Node only; injected by CLI/server hosts, never bundled into the app). */
+export const fsLocalDepot: LocalDepotProvider = {
+  resolve: (location) => resolvePath(location),
+  open: (location) => {
+    const root = resolvePath(location)
+    const under = (file: string) => {
+      const path = join(root, file)
+      const inside = relative(root, path)
+      if (inside === ".." || inside.startsWith(`..${sep}`) || isAbsolute(inside))
+        throw new Refused({ code: "depot-unreadable", message: `${file}: outside the library`, status: 502 })
+      return path
+    }
+    return {
+      index: async () => {
+        const file = under("index.json")
+        const info = await stat(file)
+        if (info.size > CARD_BYTES)
+          throw new Refused({ code: "depot-unreadable", message: `${location}: index too large`, status: 502 })
+        return readFile(file, "utf8")
+      },
+      source: async (file) => sourceForPath(under(file)),
+    }
+  },
 }

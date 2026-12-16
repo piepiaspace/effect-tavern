@@ -19,7 +19,6 @@ import { bytesToHex, utf8ToBytes } from "@noble/hashes/utils.js"
 import { BundleError, type ReadSource } from "@effect-tavern/runtime/src/bundle.ts"
 import {
   BUNDLE_UPLOAD_BYTES,
-  CARD_BYTES,
   type CardRow,
   type DepotEntry,
   type DepotRow,
@@ -27,11 +26,16 @@ import {
 } from "@effect-tavern/runtime/src/library.ts"
 import { parseCard } from "@effect-tavern/runtime/support/yaml.ts"
 import { Schema } from "effect"
-import { isAbsolute, join, relative, resolve, sep } from "node:path"
 import type { Data } from "./data.ts"
 import { bytesSource } from "./read-source-https.ts"
 import { readHttps, readHttpsBytes, remote } from "./remote.ts"
 import { Refused, type Shelf } from "./shelf.ts"
+
+/** Host-injected local directory reader for CLI/Node hosts; omitted in browser/WebView bundles. */
+export interface LocalDepotProvider {
+  resolve(location: string): string
+  open(location: string): { index(): Promise<string>; source(file: string): Promise<ReadSource> }
+}
 
 const Entry = Schema.Struct({
   id: CardId,
@@ -54,7 +58,7 @@ export interface Depot {
   source(entry: DepotEntry): Promise<ReadSource>
 }
 
-export const depot = (location: string, io: { fetch?: Fetch } = {}): Depot => {
+export const depot = (location: string, io: { fetch?: Fetch; local?: LocalDepotProvider } = {}): Depot => {
   const read: { index(): Promise<string>; source(file: string): Promise<ReadSource> } = remote(location)
     ? (() => {
         // the index is the address itself when it names a .json, else index.json under it; a ?query the address
@@ -85,30 +89,16 @@ export const depot = (location: string, io: { fetch?: Fetch } = {}): Depot => {
           },
         }
       })()
-    : (() => {
-        const root = resolve(location)
-        const under = (file: string) => {
-          const path = join(root, file)
-          const inside = relative(root, path)
-          if (inside === ".." || inside.startsWith(`..${sep}`) || isAbsolute(inside))
-            throw unreadable(`${file}: outside the library`)
-          return path
-        }
-        return {
+    : io.local
+      ? io.local.open(location)
+      : {
           index: async () => {
-            const source = Bun.file(under("index.json"))
-            if (source.size > CARD_BYTES) throw unreadable(`${location}: index too large`)
-            return source.text()
+            throw unreadable("a card library is an https URL")
           },
-          // a folder, a .zip or a card file with its files beside it (read-source-dir.ts), loaded only here: the app's
-          // page bundles this module and names no directory
-          source: async (file: string) => {
-            const path = under(file)
-            const { sourceForPath } = await import("./read-source-dir.ts")
-            return sourceForPath(path)
+          source: async () => {
+            throw unreadable("a card library is an https URL")
           },
         }
-      })()
   const attempt = async <A>(f: () => Promise<A>): Promise<A> => {
     try {
       return await f()
@@ -148,22 +138,32 @@ const looksLikeCard = (text: string): boolean => {
   }
 }
 
-export const depots = ({ data, shelf, fetch }: { data: Data; shelf: Shelf; fetch?: Fetch }) => {
+export const depots = ({
+  data,
+  shelf,
+  fetch,
+  local,
+}: {
+  data: Data
+  shelf: Shelf
+  fetch?: Fetch
+  local?: LocalDepotProvider
+}) => {
   const row = (id: DepotId): DepotRow => {
     const r = data.depots.get(id)
     if (!r) throw new Refused({ code: "no-depot", message: `no card library ${id}`, status: 404 })
     return r
   }
-  const open = (r: DepotRow) => depot(r.location, { fetch })
+  const open = (r: DepotRow) => depot(r.location, { fetch, local })
   return {
     list: (): DepotRow[] => data.depots.list(),
     /** A library the install will know from now on, named as its index names it: the index is read once here, so a
      *  location that is not a library is refused rather than kept. `dirs` lets a directory in (the CLI's). */
     add: async (location: string, { dirs = false } = {}): Promise<DepotRow> => {
-      const at = remote(location) ? location.trim() : resolve(location)
-      if (!remote(location) && !dirs)
+      if (!remote(location) && (!dirs || !local))
         throw new Refused({ code: "depot-unreadable", message: "a card library is an https URL" })
-      const { name } = await depot(at, { fetch })
+      const at = remote(location) ? location.trim() : local!.resolve(location)
+      const { name } = await depot(at, { fetch, local })
         .index()
         .catch(async (e: unknown) => {
           // the address may be one card's own link, pasted where a library goes: said as that, so the page can offer

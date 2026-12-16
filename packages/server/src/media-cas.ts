@@ -39,6 +39,52 @@ export const assertHash = (hash: ObjectId, bytes: Uint8Array) => {
   if (actual !== hash) throw new Error(`media bytes hash to ${actual}, not ${hash}`)
 }
 
+export interface LeasedMediaCas extends MediaCas {
+  /** Hold an in-flight lease on `hash` before Phase 1 `put`, awaiting any concurrent delete of the same hash. */
+  acquire(hash: ObjectId): Promise<void>
+  /** Release leases acquired for an install once Phase 2 commits or aborts. */
+  release(hashes: Iterable<ObjectId>): void
+}
+
+/** Wraps a `MediaCas` with in-flight hash leases so a concurrent card removal / pin GC (`deleteMany`) never unlinks a
+ *  blob that an in-flight `installFrom` is putting and about to commit into `card_media`. */
+export const leasedMediaCas = (inner: MediaCas): LeasedMediaCas => {
+  const leases = new Map<ObjectId, number>()
+  const pendingDeletes = new Map<ObjectId, Promise<void>>()
+  return {
+    has: (hash) => inner.has(hash),
+    put: (hash, bytes) => inner.put(hash, bytes),
+    read: (hash, range) => inner.read(hash, range),
+    acquire: async (hash) => {
+      leases.set(hash, (leases.get(hash) ?? 0) + 1)
+      const deleting = pendingDeletes.get(hash)
+      if (deleting) await deleting
+    },
+    release: (hashes) => {
+      for (const h of hashes) {
+        const next = (leases.get(h) ?? 0) - 1
+        if (next > 0) leases.set(h, next)
+        else leases.delete(h)
+      }
+    },
+    deleteMany: async (hashes) => {
+      const toDelete = hashes.filter((h) => !leases.has(h))
+      if (!toDelete.length) return
+      let done!: () => void
+      const p = new Promise<void>((r) => {
+        done = r
+      })
+      for (const h of toDelete) pendingDeletes.set(h, p)
+      try {
+        await inner.deleteMany(toDelete)
+      } finally {
+        for (const h of toDelete) if (pendingDeletes.get(h) === p) pendingDeletes.delete(h)
+        done()
+      }
+    },
+  }
+}
+
 /** A pool in memory: tests, and a host with no place to keep files. */
 export const memoryMediaCas = (): MediaCas & { readonly size: () => number } => {
   const objects = new Map<ObjectId, Uint8Array>()

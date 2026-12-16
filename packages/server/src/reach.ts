@@ -12,7 +12,7 @@ import { Cause, Clock, Duration, Effect } from "effect"
 import { announced, holder, libraryFile, type Address } from "./announce.ts"
 import { host, type CliHost } from "./cli-host.ts"
 import type { Config } from "./cli/config.ts"
-import { HostNotScripted, HostSilent } from "./errors.ts"
+import { Answered, HostNotScripted, HostSilent, Refused } from "./errors.ts"
 import { openHost } from "./host.ts"
 import { handle } from "./serve.ts"
 import { over, Unreachable } from "./wire.ts"
@@ -58,6 +58,14 @@ const defaultInProcess = async (c: Pick<Config, "data" | "fake">): Promise<CliHo
   const { lib, data } = await openHost({ data: c.data, fake: c.fake })
   return {
     ...host(handle(lib, { dirs: true, scripted: c.fake })),
+    installSource: async (source) => {
+      try {
+        return await lib.cards.installFrom(source, { via: "file" }, { replace: true })
+      } catch (e) {
+        if (e instanceof Refused) throw new Answered({ status: e.status ?? 400, message: e.message, code: e.code })
+        throw e
+      }
+    },
     drain: (timeoutMs = 30_000) =>
       Effect.runPromise(lib.drain.pipe(Effect.timeoutOption(Duration.millis(timeoutMs)), Effect.asVoid)),
     close: () =>

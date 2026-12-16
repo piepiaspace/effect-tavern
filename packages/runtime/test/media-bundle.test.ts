@@ -1,11 +1,13 @@
 import { test } from "vite-plus/test"
 import assert from "node:assert/strict"
 import {
+  bundleAssetEntries,
   bundleAssetPaths,
   checkMediaBytes,
   classifyCatalogBase,
   joinBundlePath,
   mediaExtOf,
+  mediaFileError,
   resolveCatalogUrl,
 } from "../src/media.ts"
 import type { Catalog } from "../src/theater.ts"
@@ -95,9 +97,23 @@ test("checkMediaBytes: extension and first bytes must agree; svg and html never 
     ["noext", b(0x89, "PNG")],
     ["a.psd", b("8BPS")],
     ["a.png", b()],
+    // ftyp box size and brand guards: stray ASCII or unknown brands never pass
+    ["a.mp4", b("<!--ftyp-->0123456789")],
+    ["a.m4a", b("<!--ftyp-->0123456789")],
+    ["a.mp4", b(0, 0, 0, 17, "ftyp", "isom", 0, 0, 0, 0, 0)], // not 4-byte aligned
+    ["a.mp4", b(0, 0, 0, 32, "ftyp", "isom", 0, 0, 0, 0)], // box size > buffer length
+    ["a.mp4", ftyp("xxxx")], // unknown brand
   ]
   for (const [path, bytes] of bad) assert.ok("error" in checkMediaBytes(path, bytes), path)
   assert.equal(mediaExtOf("dir.png/file"), undefined)
+  assert.ok(mediaFileError(" calm.webp") !== undefined)
+  assert.ok(mediaFileError("calm.webp ") !== undefined)
+  // bundleAssetEntries infers expected MediaKind from host bindings when cat.kind is omitted
+  const entries = bundleAssetEntries({
+    catalogs: [{ id: "faces", baseUrl: "faces", items: [{ id: "a", variants: ["a.png"] }] }],
+    media: { portraits: [{ catalog: "faces" }] },
+  })
+  assert.deepEqual(entries, [{ path: "faces/a.png", expectedKinds: ["image"] }])
 })
 
 test("resolveCatalogUrl: remote joins its base, a bundle variant is looked up in the card's assets", () => {

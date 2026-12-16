@@ -1050,7 +1050,7 @@ test("A body over its route's limit (1 MB; a card route has the card ceiling", a
     await done.promise
     assert.deepEqual(
       [over.status, JSON.parse(over.body!), writes],
-      [413, { message: "body over 1 MB", code: "too-large" }, 1],
+      [413, { message: "body over 1 MB", code: "too-large", limit: 1 << 20 }, 1],
     )
     done = Promise.withResolvers<void>()
     const flood = await send(story(10 << 20))
@@ -1086,7 +1086,10 @@ test("A body over its route's limit (1 MB; a card route has the card ceiling", a
         }),
       )
     const refused = await post("/stories", story((1 << 20) + 1))
-    assert.deepEqual([refused.status, await refused.json()], [413, { message: "body over 1 MB", code: "too-large" }])
+    assert.deepEqual(
+      [refused.status, await refused.json()],
+      [413, { message: "body over 1 MB", code: "too-large", limit: 1 << 20 }],
+    )
     const flooded = await post("/stories", story(10 << 20))
     assert.equal(flooded.status, 413)
     assert.equal((await post("/cards?replace=1", big("big", (1 << 20) + (64 << 10)))).status, 200)
@@ -1095,7 +1098,7 @@ test("A body over its route's limit (1 MB; a card route has the card ceiling", a
     const tooBig = await post("/cards?replace=1", ceiling(CARD_BYTES + 1))
     assert.deepEqual(
       [tooBig.status, await tooBig.json()],
-      [413, { message: "card text over 32 MB", code: "too-large" }],
+      [413, { message: "card text over 32 MB", code: "too-large", limit: CARD_BYTES }],
     )
     assert.deepEqual(shelved(), shelf)
     assert.deepEqual(await (await direct(new Request("http://tavern/host"))).json(), {

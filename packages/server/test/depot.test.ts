@@ -15,6 +15,7 @@ import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { open } from "../src/data.ts"
 import { depot, type Depot } from "../src/depot.ts"
+import { fsLocalDepot } from "../src/read-source-dir.ts"
 import { readHttps } from "../src/remote.ts"
 import { Refused } from "../src/shelf.ts"
 import { tavern } from "../src/tavern.ts"
@@ -86,7 +87,7 @@ test("a depot is read, checked and installed from", async () => {
       { id: CardId.make("escape"), title: "越界", file: "../outside.yaml" },
     ]
     for (const d of [
-      depot(join(dir, "lib")),
+      depot(join(dir, "lib"), { local: fsLocalDepot }),
       depot("https://cards.example/lib", { fetch: web }),
       depot("https://cards.example/lib/", { fetch: web }),
       depot("https://cards.example/lib/index.json", { fetch: web }),
@@ -127,17 +128,20 @@ test("a depot is read, checked and installed from", async () => {
     // a directory whose name merely starts with dots is inside the library
     mkdirSync(join(dir, "lib/..drafts"))
     writeFileSync(join(dir, "lib/..drafts/one.yaml"), printCard(one))
-    assert.equal(await cardText(depot(join(dir, "lib")), { ...entries[0], file: "..drafts/one.yaml" }), printCard(one))
-    await assert.rejects(depot(join(dir, "nowhere")).index(), refused("depot-unreadable"))
+    assert.equal(
+      await cardText(depot(join(dir, "lib"), { local: fsLocalDepot }), { ...entries[0], file: "..drafts/one.yaml" }),
+      printCard(one),
+    )
+    await assert.rejects(depot(join(dir, "nowhere"), { local: fsLocalDepot }).index(), refused("depot-unreadable"))
     await assert.rejects(depot("https://cards.example/other/", { fetch: web }).index(), /HTTP 404/)
     writeFileSync(join(dir, "outside.yaml"), "{}")
-    await assert.rejects(depot(dir).index(), refused("depot-unreadable")) // a directory with no index
+    await assert.rejects(depot(dir, { local: fsLocalDepot }).index(), refused("depot-unreadable")) // a directory with no index
     mkdirSync(join(dir, "broken"))
     writeFileSync(join(dir, "broken/index.json"), JSON.stringify({ entries: [] }))
-    await assert.rejects(depot(join(dir, "broken")).index(), /not a card library index/)
+    await assert.rejects(depot(join(dir, "broken"), { local: fsLocalDepot }).index(), /not a card library index/)
 
     // the registry: the install knows none; the wire takes https alone, the CLI may name a directory
-    const t = tavern({ data: open(":memory:"), fetch: web })
+    const t = tavern({ data: open(":memory:"), fetch: web, localDepot: fsLocalDepot })
     const { depots, cards } = t.lib
     assert.deepEqual(depots.list(), [])
     await assert.rejects(depots.add(join(dir, "lib")), /https URL/)

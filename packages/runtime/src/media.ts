@@ -178,6 +178,7 @@ export const mediaBaseUrlError = (baseUrl: string): string | undefined => {
 /** Validate a relative media file path within a catalog baseUrl; returns an error reason or undefined when valid. */
 export const mediaFileError = (file: string): string | undefined => {
   if (typeof file !== "string" || !file.trim()) return "media variant file must not be empty"
+  if (file !== file.trim()) return "media variant file must not have surrounding whitespace"
   if (hasControlChar(file)) return "media variant file must not contain control characters"
   if (file.startsWith("/")) return "media variant file must be relative (no leading /)"
   if (file.endsWith("/")) return "media variant file must name a file (no trailing /)"
@@ -189,13 +190,9 @@ export const mediaFileError = (file: string): string | undefined => {
   return undefined
 }
 
-/** A path inside a card bundle as the gate takes it: a relative file path (`mediaFileError`) without surrounding
- *  whitespace. Compared after `normalizeBundlePath` on both sides, so an NFD name on disk meets the NFC one in YAML. */
-export const bundlePathError = (path: string): string | undefined => {
-  const why = mediaFileError(path)
-  if (why) return why
-  return path !== path.trim() ? "bundle path must not have surrounding whitespace" : undefined
-}
+/** A path inside a card bundle as the gate takes it (identical rules to `mediaFileError`). Compared after
+ *  `normalizeBundlePath` on both sides, so an NFD name on disk meets the NFC one in YAML. */
+export const bundlePathError = (path: string): string | undefined => mediaFileError(path)
 export const normalizeBundlePath = (path: string): string => path.normalize("NFC")
 export const joinBundlePath = (dir: string, file: string): string => normalizeBundlePath(dir ? `${dir}/${file}` : file)
 
@@ -230,18 +227,61 @@ export const isMediaCatalog = (cat: Catalog, hostBoundIds: ReadonlySet<string>):
   cat.baseUrl !== undefined ||
   cat.items.some((i) => i.variants !== undefined)
 
-/** Every bundle path a card's catalogs name, normalized, sorted, once each: what an install must find in its source.
- *  Remote catalogs and malformed paths (the gate's to report) name none. */
-export const bundleAssetPaths = (catalogs: readonly Catalog[] | undefined): string[] => {
-  const out = new Set<string>()
-  for (const cat of catalogs ?? []) {
+/** A card's host-bound expected MediaKind per catalog id (illustrations/portraits/gallery -> image; bgm -> audio). */
+const catalogHostKinds = (card: { readonly media?: Media; readonly theaters?: readonly Theater[] }) => {
+  const byCatalog = new Map<string, Set<MediaKind>>()
+  const add = (id: string | undefined, kind: MediaKind) => {
+    if (!id) return
+    const set = byCatalog.get(id) ?? new Set<MediaKind>()
+    set.add(kind)
+    byCatalog.set(id, set)
+  }
+  const ofTheater = (id: string) => {
+    const t = card.theaters?.find((x) => x.id === id)
+    return t ? catalogOfTheater(t) : undefined
+  }
+  for (const b of card.media?.illustrations ?? []) add(ofTheater(b.theater), "image")
+  for (const s of card.media?.portraits ?? []) add(s.catalog, "image")
+  for (const g of card.media?.gallery ?? []) add(g, "image")
+  if (card.media?.bgm) add(ofTheater(card.media.bgm.theater), "audio")
+  return byCatalog
+}
+
+export interface BundleAssetEntry {
+  readonly path: string
+  readonly expectedKinds: readonly MediaKind[]
+}
+
+/** Every bundle file a card's catalogs name, normalized and sorted, paired with every expected MediaKind. */
+export const bundleAssetEntries = (card: {
+  readonly catalogs?: readonly Catalog[]
+  readonly media?: Media
+  readonly theaters?: readonly Theater[]
+}): BundleAssetEntry[] => {
+  const hostKinds = catalogHostKinds(card)
+  const out = new Map<string, Set<MediaKind>>()
+  for (const cat of card.catalogs ?? []) {
     const base = classifyCatalogBase(cat.baseUrl)
     if (base.kind !== "bundle") continue
+    const expected = cat.kind !== undefined ? [cat.kind] : [...(hostKinds.get(cat.id) ?? [])]
     for (const item of cat.items)
-      for (const file of item.variants ?? []) if (!bundlePathError(file)) out.add(joinBundlePath(base.dir, file))
+      for (const file of item.variants ?? []) {
+        if (bundlePathError(file)) continue
+        const path = joinBundlePath(base.dir, file)
+        const kinds = out.get(path) ?? new Set<MediaKind>()
+        for (const k of expected) kinds.add(k)
+        out.set(path, kinds)
+      }
   }
-  return [...out].sort()
+  return [...out.entries()]
+    .sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))
+    .map(([path, kinds]) => ({ path, expectedKinds: [...kinds].sort() }))
 }
+
+/** Every bundle path a card's catalogs name, normalized, sorted, once each: what an install must find in its source.
+ *  Remote catalogs and malformed paths (the gate's to report) name none. */
+export const bundleAssetPaths = (catalogs: readonly Catalog[] | undefined): string[] =>
+  bundleAssetEntries({ catalogs }).map((e) => e.path)
 
 /** The closed set of media files a bundle may carry, by canonical extension. No SVG: it is a document that runs script. */
 export const MEDIA_FORMATS = {
@@ -281,16 +321,28 @@ const ascii = (b: Uint8Array, at: number, s: string) => {
   return true
 }
 const prefix = (b: Uint8Array, sig: readonly number[]) => b.length >= sig.length && sig.every((x, i) => b[i] === x)
-/** The brands of an ISO BMFF `ftyp` box at the start (major first), or undefined when there is none. */
+/** The brands of an ISO BMFF `ftyp` box at the start (major first), or undefined when there is none. Requires a valid
+ *  32-bit box size (>= 16, 4-byte aligned, within the buffer) so stray ASCII like `<!--ftyp-->` never passes. */
 const ftypBrands = (b: Uint8Array): string[] | undefined => {
   if (!ascii(b, 4, "ftyp") || b.length < 16) return undefined
-  const size = Math.min(((b[0] << 24) | (b[1] << 16) | (b[2] << 8) | b[3]) >>> 0, b.length)
+  const size = ((b[0] << 24) | (b[1] << 16) | (b[2] << 8) | b[3]) >>> 0
+  if (size < 16 || (size & 3) !== 0 || size > b.length) return undefined
   const brand = (at: number) => String.fromCharCode(b[at], b[at + 1], b[at + 2], b[at + 3])
   const out = [brand(8)]
   for (let at = 16; at + 4 <= size; at += 4) out.push(brand(at))
   return out
 }
-const IMAGE_BRANDS = new Set(["avif", "avis", "mif1", "msf1", "heic", "heix"])
+const IMAGE_BRANDS = new Set("avif,avis,mif1,msf1,heic,heix".split(","))
+const M4A_BRANDS = new Set("M4A ,M4B ,mp41,mp42,isom,iso2,iso5,iso6,qt  ,dash,mmp4".split(","))
+const MP4_BRANDS = new Set(
+  "isom,iso2,iso3,iso4,iso5,iso6,mp41,mp42,avc1,hvc1,hev1,av01,M4V ,qt  ,3gp4,3gp5,3gp6,dash,msdh,msix,f4v ,mmp4".split(
+    ",",
+  ),
+)
+const isBmff = (b: Uint8Array, ok: Set<string>) => {
+  const x = ftypBrands(b)
+  return !!x && !IMAGE_BRANDS.has(x[0]) && x.some((k) => ok.has(k))
+}
 const sniffers: Record<MediaExt, (b: Uint8Array) => boolean> = {
   webp: (b) => ascii(b, 0, "RIFF") && ascii(b, 8, "WEBP"),
   png: (b) => prefix(b, [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]),
@@ -300,16 +352,10 @@ const sniffers: Record<MediaExt, (b: Uint8Array) => boolean> = {
   mp3: (b) => ascii(b, 0, "ID3") || (b.length >= 2 && b[0] === 0xff && (b[1] & 0xe0) === 0xe0),
   ogg: (b) => ascii(b, 0, "OggS"),
   opus: (b) => ascii(b, 0, "OggS"),
-  m4a: (b) => {
-    const brands = ftypBrands(b)
-    return !!brands && !IMAGE_BRANDS.has(brands[0])
-  },
+  m4a: (b) => isBmff(b, M4A_BRANDS),
   wav: (b) => ascii(b, 0, "RIFF") && ascii(b, 8, "WAVE"),
   flac: (b) => ascii(b, 0, "fLaC"),
-  mp4: (b) => {
-    const brands = ftypBrands(b)
-    return !!brands && !IMAGE_BRANDS.has(brands[0])
-  },
+  mp4: (b) => isBmff(b, MP4_BRANDS),
   webm: (b) => {
     if (!prefix(b, [0x1a, 0x45, 0xdf, 0xa3])) return false
     for (let i = 4; i + 4 <= Math.min(b.length, 64); i++) if (ascii(b, i, "webm")) return true
