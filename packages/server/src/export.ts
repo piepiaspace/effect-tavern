@@ -97,7 +97,7 @@ export const disposition = (story: StoryRow, ext: "md" | "json"): string => {
   return attachment(`${base || `story-${story.id}`}.${ext}`)
 }
 /** A card file's download name from the card's title (or its id when unnamed), sanitized and bounded by grapheme. */
-export const cardDisposition = (card: { id: string; title?: string }): string => {
+export const cardDisposition = (card: { id: string; title?: string }, ext: "yaml" | "zip" = "yaml"): string => {
   const clean = (card.title?.trim() || card.id)
     .replace(/[\\/:*?"<>|\p{Cc}]+/gu, " ")
     .replace(/\s+/gu, " ")
@@ -108,5 +108,5 @@ export const cardDisposition = (card: { id: string; title?: string }): string =>
     .join("")
     .trimEnd()
     .replace(/[. ]+$/u, "")
-  return attachment(`${base || card.id}.yaml`)
+  return attachment(`${base || card.id}.${ext}`)
 }

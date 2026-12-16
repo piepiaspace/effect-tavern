@@ -10,7 +10,7 @@ import type { Layer, Local } from "@effect-tavern/runtime/src/layer.ts"
 import { batch, rows, type BatchDatabase } from "./sqlite-batch.ts"
 import { localValue } from "./sqlite-pack-edits.ts"
 import { STORY_ROW } from "./sqlite-queries.ts"
-
+import { mediaUrl } from "./serve-media.ts"
 type Row = Record<string, unknown>
 /** The row's own columns that a request needs (identity, card, persona, pack) and what names its turns. */
 export interface StoryHead {
@@ -70,6 +70,8 @@ export interface ViewRows {
   /** Every pack and persona the story, the local row or the defaults name: at most three of each. */
   packs: readonly Layer[]
   personas: readonly Persona[]
+  /** The card's bundle files: bundle path to the host path serving its bytes; none when it has none. */
+  assets?: Readonly<Record<string, string>>
 }
 
 export const objects = (result: unknown): Row[] => {
@@ -87,7 +89,7 @@ export function viewRows(
   const story = storyId ?? null
   const card = cardId ?? null
   const cardOf = "coalesce(?2, (select card from story where id=?1))"
-  const [storyRows, cardRows, defaultRows, packRows, personaRows] = batch(db, [
+  const [storyRows, cardRows, defaultRows, packRows, personaRows, mediaRows] = batch(db, [
     rows(STORY_ROW, story),
     rows(
       `select c.id, c.origin, case when c.id in (select value from json_each(?3)) then null else c.json end as json,
@@ -113,6 +115,11 @@ export function viewRows(
       story,
       card,
     ),
+    rows(
+      `select cm.path, cm.hash, mb.ext from card_media cm join media_blob mb on mb.hash=cm.hash where cm.card=${cardOf}`,
+      story,
+      card,
+    ),
   ]).map(objects)
   const s = storyRows[0]
   const c = cardRows[0]
@@ -133,5 +140,10 @@ export function viewRows(
     },
     packs: packRows.map(packRow),
     personas: personaRows.map(personaRow),
+    ...(mediaRows.length && {
+      assets: Object.fromEntries(
+        mediaRows.map((m) => [m["path"] as string, mediaUrl(m["hash"] as string, m["ext"] as string)]),
+      ),
+    }),
   }
 }

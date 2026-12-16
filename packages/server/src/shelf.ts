@@ -22,6 +22,11 @@ import { prepareCard, type Facets, type PreparedCard } from "@effect-tavern/runt
 import type { PureInvoker } from "@effect-tavern/runtime/src/state-check.ts"
 import { parseCard, printCard } from "@effect-tavern/runtime/support/yaml.ts"
 import type { Data } from "./data.ts"
+import { BundleError, packCardZip, type ReadSource } from "@effect-tavern/runtime/src/bundle.ts"
+import { bundleAssetPaths, checkMediaBytes } from "@effect-tavern/runtime/src/media.ts"
+import { hashBytes, ObjectId } from "@effect-tavern/runtime/src/storage.ts"
+import { memoryMediaCas, sliceBytes, type MediaCas } from "./media-cas.ts"
+import type { MediaRow } from "./sqlite-media.ts"
 import type { CardWritten } from "./sqlite.ts"
 import type { ViewRows } from "./sqlite-view.ts"
 import { preparedCache } from "./prepared-cache.ts"
@@ -58,6 +63,31 @@ const checkedCard = (value: unknown, preparePure?: (source: string) => PureInvok
   return card
 }
 const hashJson = (json: string): string => bytesToHex(sha1(utf8ToBytes(json)))
+/** A bundle that cannot be read is the card's fault, by the gate's words; one too large is the wire's `too-large`. */
+const bundleRefusal = (e: BundleError) =>
+  e.reason === "too-large"
+    ? new Refused({ code: "too-large", message: e.message, status: 413 })
+    : invalidCard([{ level: "error", rule: `bundle-${e.reason}`, path: e.path ?? "$", message: e.message }])
+const fromBundle = async <A>(f: () => Promise<A>): Promise<A> => {
+  try {
+    return await f()
+  } catch (e) {
+    throw e instanceof BundleError ? bundleRefusal(e) : e
+  }
+}
+/** A card's text read as YAML or JSON, through the gate. */
+const parsedCard = (input: unknown, preparePure?: (source: string) => PureInvoker): Card => {
+  let value = input
+  if (typeof input === "string")
+    try {
+      value = parseCard(input)
+    } catch (e) {
+      throw invalidCard([
+        { level: "error", rule: "schema", path: "$", message: e instanceof Error ? e.message : String(e) },
+      ])
+    }
+  return checkedCard(value, preparePure)
+}
 const cardRevision = (stored: unknown): string => hashJson(JSON.stringify(stored))
 
 export const shelf = (
@@ -68,12 +98,15 @@ export const shelf = (
     live = () => false,
     budget,
     preparePure,
+    media: cas = memoryMediaCas(),
   }: {
     removing?: (id: string) => void
     updated?: (id: CardId, prepared: PreparedCard) => void
     live?: (id: CardId) => boolean // a card some open session is on (library.ts): its prepared form is never dropped
     budget?: number // the browse pool's bytes (prepared-cache.ts `PREPARED_BYTES`)
     preparePure?: (source: string) => PureInvoker
+    /** Where a card's bundle files go (media-cas.ts); a test's memory when none. */
+    media?: MediaCas
   } = {},
 ) => {
   const pureOpt = preparePure ? { preparePure } : undefined
@@ -117,8 +150,47 @@ export const shelf = (
     updated(card.id, next)
     return written.row
   }
-  const put = (card: Card, origin: Origin, anchor = true, preJson?: string): CardRow =>
-    write(card, (f) => data.cards.put(card, f, origin, anchor, preJson))!
+  const put = (
+    card: Card,
+    origin: Origin,
+    anchor = true,
+    preJson?: string,
+    media?: readonly MediaRow[] | "checkpoint",
+  ): CardRow => write(card, (f) => data.cards.put(card, f, origin, anchor, preJson, media))!
+  /** What an install may write over: never a built-in card, and an id already here only when the caller says so. */
+  const admit = (card: Card, replace: boolean) => {
+    if (row(card.id)?.origin.via === "builtin")
+      throw invalidCard([{ level: "error", rule: "schema", path: "id", message: `${card.id} is reserved` }])
+    if (!replace && row(card.id))
+      throw new Refused({ code: "card-exists", message: `card ${card.id} is already installed`, status: 409 })
+  }
+  /** A card's bundle files, each read, checked (name and first bytes) and put in the pool: the rows an install binds.
+   *  Every file is checked so the refusal names them all; none is stored after the first that fails, and those stored
+   *  before it stay unreferenced in the pool (`tavern doctor` names them). */
+  const collect = async (card: Card, source: ReadSource): Promise<MediaRow[]> => {
+    const out: MediaRow[] = []
+    const errors: CardDiagnostic[] = []
+    for (const path of bundleAssetPaths(card.catalogs)) {
+      let bytes: Uint8Array
+      try {
+        bytes = await source.readAsset(path)
+      } catch (e) {
+        if (!(e instanceof BundleError) || (e.reason !== "missing-asset" && e.reason !== "no-assets")) throw e
+        errors.push({ level: "error", rule: `bundle-${e.reason}`, path: "catalogs", message: e.message })
+        continue
+      }
+      const format = checkMediaBytes(path, bytes)
+      if ("error" in format) {
+        errors.push({ level: "error", rule: "bad-media-file", path: "catalogs", message: format.error })
+        continue
+      }
+      const hash = hashBytes(bytes)
+      if (!errors.length) await cas.put(hash, bytes)
+      out.push({ path, hash, ext: format.ext, mime: format.mime, bytes: bytes.byteLength })
+    }
+    if (errors.length) throw invalidCard(errors)
+    return out
+  }
   const putWithList = (
     card: Card,
     origin: Origin,
@@ -149,6 +221,21 @@ export const shelf = (
     const card = checkedCard(value, preparePure)
     if (card.id !== id)
       throw invalidCard([{ level: "error", rule: "schema", path: "id", message: `the card is ${card.id}, not ${id}` }])
+    // the workshop edits words, not files: a save may name only files the card already has
+    const files = bundleAssetPaths(card.catalogs)
+    if (files.length) {
+      const have = new Set(data.media.of(id).map((m) => m.path))
+      const missing = files.filter((f) => !have.has(f))
+      if (missing.length)
+        throw invalidCard(
+          missing.map((f) => ({
+            level: "error" as const,
+            rule: "bundle-missing-asset",
+            path: "catalogs",
+            message: `${f} is not among the card's files: install the card again from its folder or a .zip to add it`,
+          })),
+        )
+    }
     const { id: _id, ...body } = card
     const nextJson = JSON.stringify(body)
     const prev = cache.get(id) ?? stored(id, saved.json, raw)
@@ -206,27 +293,59 @@ export const shelf = (
     inactiveBytes: cache.inactiveBytes,
     revision: rev,
     revisionOf: cardRevision,
-    restore: (value: unknown, origin: Origin) => put(checkedCard(value, preparePure), origin, false),
+    /** A revert: the anchor's card, and its files with it. */
+    restore: (value: unknown, origin: Origin) =>
+      put(checkedCard(value, preparePure), origin, false, undefined, "checkpoint"),
     has: (id: string) => row(id) !== undefined,
     /** A card's text (YAML or JSON) or its value, onto the shelf as `origin` says it came. An id already here is
      *  `card-exists` unless `replace`: two authors may pick one id, and only the caller knows this is the same card again. */
     install: (input: unknown, origin: Origin, { replace = false } = {}): CardRow => {
-      let value = input
-      if (typeof input === "string")
-        try {
-          value = parseCard(input)
-        } catch (e) {
-          throw invalidCard([
-            { level: "error", rule: "schema", path: "$", message: e instanceof Error ? e.message : String(e) },
-          ])
-        }
-      const card = checkedCard(value, preparePure)
-      if (row(card.id)?.origin.via === "builtin")
-        throw invalidCard([{ level: "error", rule: "schema", path: "id", message: `${card.id} is reserved` }])
-      if (!replace && row(card.id))
-        throw new Refused({ code: "card-exists", message: `card ${card.id} is already installed`, status: 409 })
-      return put(card, origin)
+      const card = parsedCard(input, preparePure)
+      admit(card, replace)
+      const files = bundleAssetPaths(card.catalogs)
+      if (files.length)
+        throw invalidCard(
+          files.map((f) => ({
+            level: "error" as const,
+            rule: "bundle-no-assets",
+            path: "catalogs",
+            message: `the card names its own file ${f}: install it from its folder or a .zip`,
+          })),
+        )
+      return put(card, origin, true, undefined, [])
     },
+    /** A card from a source that may carry files (runtime bundle.ts: a folder, a .zip, a text): its text through the
+     *  gate, then every bundle file it names checked and stored, then the card and its files written in one
+     *  transaction. Bytes first, pointers after: a failure in between leaves bytes no card points at, never the
+     *  reverse. */
+    installFrom: async (source: ReadSource, origin: Origin, { replace = false } = {}): Promise<CardRow> => {
+      const { text } = await fromBundle(() => source.readCardText())
+      const card = parsedCard(text, preparePure)
+      admit(card, replace)
+      const media = await fromBundle(() => collect(card, source))
+      admit(card, replace)
+      return put(card, origin, true, undefined, media)
+    },
+    /** The card to hand back as a file: its text, and with it every file of its own it names, packed with that text
+     *  as `card.yaml` (runtime bundle.ts `packCardZip`): what `installFrom` reads back to the same card. */
+    exportFile: async (id: CardId): Promise<{ card: Card; text: string; zip?: Uint8Array }> => {
+      const card = get(id)
+      const text = printCard(card)
+      const stored = new Map(data.media.of(id).map((m) => [m.path, m.hash]))
+      const assets: [string, Uint8Array][] = []
+      for (const path of bundleAssetPaths(card.catalogs)) {
+        const hash = stored.get(path)
+        const slice = hash === undefined ? undefined : await cas.read(ObjectId.make(hash))
+        if (!slice)
+          throw new Refused({ code: "no-card", message: `the file ${path} of card ${id} is gone`, status: 500 })
+        assets.push([path, await sliceBytes(slice)])
+      }
+      return assets.length ? { card, text, zip: packCardZip({ cardText: text, assets }) } : { card, text }
+    },
+    /** The card's bundle files as stored: path, object, extension (sqlite-media.ts). */
+    media: (id: CardId) => data.media.of(id),
+    /** The pool the files are in. */
+    pool: cas,
     /** The built-in blank card for home-tab free chat: created lazily on first send and reused afterwards. If a legacy
      *  user card already occupies `FREE_CHAT_ID`, picks a non-colliding id so the legacy card stays untouched. */
     ensureFreeChat: (title?: string): CardRow => {

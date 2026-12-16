@@ -124,7 +124,7 @@ export const startEffect = (
       // Scripted hosts stay offline; normal production startup refreshes the vendored name table.
       if (!c.fake) void refresh(data)
       const server = yield* Effect.acquireRelease(
-        Effect.try({ try: () => listen(app(handler, root), c.bind, c.port), catch: (e) => e }),
+        Effect.try({ try: () => listen(app(handler, root, lib.cards.pool), c.bind, c.port), catch: (e) => e }),
         stopListener,
       )
       const origin = local({ address: c.bind, port: server.port! })

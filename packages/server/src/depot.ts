@@ -8,7 +8,7 @@ import { CardId, DepotId } from "@effect-tavern/runtime/src/ids.ts"
 //
 // `file` is relative to the index and stays under it. `type` is "card" when absent; an entry of a type this build does
 // not know is skipped, so an index may carry other things later. `depot(location)` only reads: the index, and one
-// entry's text. Nothing of a depot is on the shelf until `pull` takes a card, and what it takes is a copy, the player's
+// entry as a bundle source (a .zip, or a card file with the files it names beside it, under the library). Nothing of a depot is on the shelf until `pull` takes a card, and what it takes is a copy, the player's
 // from then on (shelf.ts `install`, origin `depot`): the depot is never read again for a story. An update is the same
 // pull over the card, asked for by the player; nothing here checks or fetches on its own.
 // The registry (`depots`) is the install's list of locations (data.ts `depot`). A directory is named from the CLI
@@ -16,7 +16,9 @@ import { CardId, DepotId } from "@effect-tavern/runtime/src/ids.ts"
 import type { Fetch } from "@effect-tavern/provider/src/connection.ts"
 import { sha1 } from "@noble/hashes/legacy.js"
 import { bytesToHex, utf8ToBytes } from "@noble/hashes/utils.js"
+import { BundleError, type ReadSource } from "@effect-tavern/runtime/src/bundle.ts"
 import {
+  BUNDLE_UPLOAD_BYTES,
   CARD_BYTES,
   type CardRow,
   type DepotEntry,
@@ -27,7 +29,8 @@ import { parseCard } from "@effect-tavern/runtime/support/yaml.ts"
 import { Schema } from "effect"
 import { isAbsolute, join, relative, resolve, sep } from "node:path"
 import type { Data } from "./data.ts"
-import { readHttps, remote } from "./remote.ts"
+import { bytesSource } from "./read-source-https.ts"
+import { readHttps, readHttpsBytes, remote } from "./remote.ts"
 import { Refused, type Shelf } from "./shelf.ts"
 
 const Entry = Schema.Struct({
@@ -47,12 +50,12 @@ const asError = (e: unknown) => (e instanceof Error ? e : new Error(JSON.stringi
 export interface Depot {
   /** The library's name and its cards; `depot-unreadable` when the index is missing, too large or not an index. */
   index(): Promise<{ name: string; entries: readonly DepotEntry[] }>
-  /** One entry's card file as text. */
-  text(entry: DepotEntry): Promise<string>
+  /** One entry as an install reads it: the card and the files it names, which never leave the library. */
+  source(entry: DepotEntry): Promise<ReadSource>
 }
 
 export const depot = (location: string, io: { fetch?: Fetch } = {}): Depot => {
-  const read = remote(location)
+  const read: { index(): Promise<string>; source(file: string): Promise<ReadSource> } = remote(location)
     ? (() => {
         // the index is the address itself when it names a .json, else index.json under it; a ?query the address
         // carries (a ref, a token) goes with every file, a #fragment with none. Built on first read, so an address
@@ -65,36 +68,57 @@ export const depot = (location: string, io: { fetch?: Fetch } = {}): Depot => {
           base.search = ""
           return { index, base: base.href }
         }
-        return async (file?: string) => {
-          const { index, base } = at()
-          const url = file === undefined ? index : new URL(file, base)
-          if (!url.href.startsWith(base)) throw unreadable(`${file}: outside the library`)
-          if (file !== undefined) url.search = index.search
-          return readHttps(url, { fetch: io.fetch })
+        const absent = () => new BundleError({ reason: "missing-asset", message: "absent" })
+        return {
+          index: () => readHttps(at().index, { fetch: io.fetch }),
+          source: async (file: string) => {
+            const { index, base } = at()
+            const url = new URL(file, base)
+            if (!url.href.startsWith(base)) throw unreadable(`${file}: outside the library`)
+            url.search = index.search
+            const bytes = await readHttpsBytes(url, { fetch: io.fetch, maxBytes: BUNDLE_UPLOAD_BYTES })
+            return bytesSource(bytes, file, {
+              cardUrl: url,
+              root: base,
+              read: (u, maxBytes) => readHttpsBytes(u, { fetch: io.fetch, maxBytes, missing: absent }),
+            })
+          },
         }
       })()
     : (() => {
         const root = resolve(location)
-        return async (file = "index.json") => {
+        const under = (file: string) => {
           const path = join(root, file)
           const inside = relative(root, path)
           if (inside === ".." || inside.startsWith(`..${sep}`) || isAbsolute(inside))
             throw unreadable(`${file}: outside the library`)
-          const source = Bun.file(path)
-          if (source.size > CARD_BYTES) throw unreadable(`${path}: too large`)
-          return source.text()
+          return path
+        }
+        return {
+          index: async () => {
+            const source = Bun.file(under("index.json"))
+            if (source.size > CARD_BYTES) throw unreadable(`${location}: index too large`)
+            return source.text()
+          },
+          // a folder, a .zip or a card file with its files beside it (read-source-dir.ts), loaded only here: the app's
+          // page bundles this module and names no directory
+          source: async (file: string) => {
+            const path = under(file)
+            const { sourceForPath } = await import("./read-source-dir.ts")
+            return sourceForPath(path)
+          },
         }
       })()
-  const attempt = async (file?: string) => {
+  const attempt = async <A>(f: () => Promise<A>): Promise<A> => {
     try {
-      return await read(file)
+      return await f()
     } catch (e) {
       throw e instanceof Refused ? e : unreadable(location, asError(e))
     }
   }
   return {
     index: async () => {
-      const text = await attempt()
+      const text = await attempt(() => read.index())
       try {
         const { name, entries } = decodeIndex(JSON.parse(text))
         return {
@@ -105,7 +129,7 @@ export const depot = (location: string, io: { fetch?: Fetch } = {}): Depot => {
         throw unreadable(`${location}: not a card library index`, asError(e))
       }
     },
-    text: (entry) => attempt(entry.file),
+    source: (entry) => attempt(() => read.source(entry.file)),
   }
 }
 
@@ -181,16 +205,16 @@ export const depots = ({ data, shelf, fetch }: { data: Data; shelf: Shelf; fetch
       const d = open(r)
       const e = (await d.index()).entries.find((x) => x.id === entry)
       if (!e) throw new Refused({ code: "no-card", message: `${r.name}: no card ${entry}`, status: 404 })
-      const text = await d.text(e)
+      const source = await d.source(e)
       let held: unknown
       try {
-        held = (parseCard(text) as { id?: unknown } | null)?.id
+        held = (parseCard((await source.readCardText()).text) as { id?: unknown } | null)?.id
       } catch {
         held = e.id // not readable as a card at all: the shelf's gate says so, in its own words
       }
       if (held !== e.id) throw unreadable(`${r.name}: ${e.file} holds card ${String(held)}, not ${e.id}`)
-      return shelf.install(
-        text,
+      return shelf.installFrom(
+        source,
         { via: "depot", depot: r.location, ...(e.version !== undefined && { version: e.version }) },
         { replace },
       )

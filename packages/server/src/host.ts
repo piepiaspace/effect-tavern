@@ -5,6 +5,8 @@ import { defaultAnswer, readStage } from "@effect-tavern/runtime/support/script.
 import type { RunCodeModeEffect } from "@effect-tavern/runtime/src/sandbox/index.ts"
 import type { PureInvoker } from "@effect-tavern/runtime/src/state-check.ts"
 import { mkdirSync } from "node:fs"
+import { join } from "node:path"
+import type { MediaCas } from "./media-cas.ts"
 import { libraryFile } from "./announce.ts"
 import type { Config } from "./cli/config.ts"
 import { open } from "./data.ts"
@@ -18,7 +20,10 @@ export const openHost = async (
 ) => {
   mkdirSync(dir, { recursive: true })
   const { preparePure, runCodeModeEffect } = await prepareBunSandbox()
-  return standalone(open(libraryFile(dir)), { scripted, page, preparePure, runCodeModeEffect }, logbook)
+  // a file pool beside the library; imported here only, so the app's browser bundle of `standalone` never meets it
+  const { fsMediaCas } = await import("./media-cas-fs.ts")
+  const media = fsMediaCas(join(dir, "cas"))
+  return standalone(open(libraryFile(dir)), { scripted, page, preparePure, runCodeModeEffect, media }, logbook)
 }
 
 /** The standalone tavern over a library already open: `openHost`'s, and the app's (packages/app), whose host holds the file. */
@@ -29,7 +34,9 @@ export const standalone = (
     page,
     preparePure,
     runCodeModeEffect,
+    media,
   }: {
+    media?: MediaCas
     scripted?: boolean
     page?: boolean
     preparePure?: (source: string) => PureInvoker
@@ -44,6 +51,7 @@ export const standalone = (
     page,
     ...(preparePure && { preparePure }),
     ...(runCodeModeEffect && { runCodeModeEffect }),
+    ...(media && { media }),
     ...(model && { model: () => model, pinned: true }),
     logbook,
   })

@@ -3,7 +3,7 @@ import type { Database } from "bun:sqlite"
 import type { Origin } from "@effect-tavern/runtime/src/library.ts"
 import { type CheckpointKind, type ObjectId } from "@effect-tavern/runtime/src/storage.ts"
 import { checkpointObject, checkpointValue } from "./checkpoint.ts"
-import { batch, run } from "./sqlite-batch.ts"
+import { batch, run, type Step } from "./sqlite-batch.ts"
 import { gcHashesSteps } from "./sqlite-queries.ts"
 
 type HistoricalKind = CheckpointKind | "local"
@@ -147,14 +147,15 @@ export function checkpointStore(db: Database) {
       edited: boolean,
       at: number,
       prevHash?: ObjectId,
-    ) => {
+      extra: readonly Step[] = [],
+    ): unknown[] => {
       const prev =
         prevHash ??
         db
           .query<{ hash: ObjectId }, [string, string]>("select hash from checkpoint where kind=? and entity_id=?")
           .get(kind, id)?.hash
       const gc = prev && prev !== obj.hash ? gcHashesSteps([prev]) : []
-      batch(db, [...anchorSteps(kind, id, obj, edited, at), ...gc])
+      return batch(db, [...anchorSteps(kind, id, obj, edited, at), ...gc, ...extra])
     },
   }
 }

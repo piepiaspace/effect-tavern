@@ -4,7 +4,7 @@ import { CardId, DepotId } from "@effect-tavern/runtime/src/ids.ts"
 // and over https; nothing of it is on the shelf until a card is pulled, what is pulled is a copy that says where it came
 // from, and an update is the same pull, asked for.
 import type { Card } from "@effect-tavern/runtime/src/card.ts"
-import { CARD_BYTES } from "@effect-tavern/runtime/src/library.ts"
+import { CARD_BYTES, type DepotEntry } from "@effect-tavern/runtime/src/library.ts"
 import { printCard } from "@effect-tavern/runtime/support/author.ts"
 import { chat } from "../../runtime/test/cards/index.ts"
 import assert from "node:assert/strict"
@@ -14,12 +14,14 @@ import type { AddressInfo } from "node:net"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { open } from "../src/data.ts"
-import { depot } from "../src/depot.ts"
+import { depot, type Depot } from "../src/depot.ts"
 import { readHttps } from "../src/remote.ts"
 import { Refused } from "../src/shelf.ts"
 import { tavern } from "../src/tavern.ts"
 import { node } from "../src/wire.ts"
 
+/** An entry's card file as its text, as the install reads it. */
+const cardText = async (d: Depot, e: DepotEntry) => (await (await d.source(e)).readCardText()).text
 const refused = (code: Refused["code"]) => (e: unknown) => e instanceof Refused && e.code === code
 const one: Card = { ...chat, id: CardId.make("one"), title: "一", creator: "某作者" }
 const two: Card = { ...chat, id: CardId.make("two"), title: "二" }
@@ -90,16 +92,16 @@ test("a depot is read, checked and installed from", async () => {
       depot("https://cards.example/lib/index.json", { fetch: web }),
     ]) {
       assert.deepEqual(await d.index(), { name: "样例卡库", entries })
-      assert.equal(await d.text(entries[0]), printCard(one))
+      assert.equal(await cardText(d, entries[0]), printCard(one))
       // never above the library: refused before anything is read, though the file is there on both sides
       asked.length = 0
-      await assert.rejects(d.text(entries[3]), /outside the library/)
+      await assert.rejects(d.source(entries[3]), /outside the library/)
       assert.deepEqual(asked, [])
     }
     // an address may carry a query (a ref, a token): it goes with the index and with every file, a fragment with none
     asked.length = 0
     const pinned = depot("https://cards.example/lib?ref=main#readme", { fetch: web })
-    await pinned.text((await pinned.index()).entries[0])
+    await cardText(pinned, (await pinned.index()).entries[0])
     assert.deepEqual(asked, [
       "https://cards.example/lib/index.json?ref=main",
       "https://cards.example/lib/cards/one.yaml?ref=main",
@@ -125,7 +127,7 @@ test("a depot is read, checked and installed from", async () => {
     // a directory whose name merely starts with dots is inside the library
     mkdirSync(join(dir, "lib/..drafts"))
     writeFileSync(join(dir, "lib/..drafts/one.yaml"), printCard(one))
-    assert.equal(await depot(join(dir, "lib")).text({ ...entries[0], file: "..drafts/one.yaml" }), printCard(one))
+    assert.equal(await cardText(depot(join(dir, "lib")), { ...entries[0], file: "..drafts/one.yaml" }), printCard(one))
     await assert.rejects(depot(join(dir, "nowhere")).index(), refused("depot-unreadable"))
     await assert.rejects(depot("https://cards.example/other/", { fetch: web }).index(), /HTTP 404/)
     writeFileSync(join(dir, "outside.yaml"), "{}")

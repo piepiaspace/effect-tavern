@@ -96,13 +96,18 @@ import type { Code } from "./term/index.ts"
 import type { Failure, TimelineEvent } from "@effect-tavern/runtime/src/projection.ts"
 import type { Data } from "./data.ts"
 import type { ViewRows } from "./sqlite-view.ts"
+import { memoryMediaCas, type MediaCas } from "./media-cas.ts"
+import { ObjectId } from "@effect-tavern/runtime/src/storage.ts"
+import { bundleAssetPaths } from "@effect-tavern/runtime/src/media.ts"
 import { depots } from "./depot.ts"
 import { openLogbook, type Logbook } from "./logbook.ts"
 import type { Exported } from "./export.ts"
 import { names } from "./names.ts"
 import { decisionConnection, modelEntry } from "./connections.ts"
 import { outbound } from "./proxy-host.ts"
-import { readHttps } from "./remote.ts"
+import { readHttpsBytes } from "./remote.ts"
+import { bytesSource } from "./read-source-https.ts"
+import { BUNDLE_UPLOAD_BYTES } from "@effect-tavern/runtime/src/library.ts"
 import { Refused, shelf } from "./shelf.ts"
 import {
   checkpointObject,
@@ -146,8 +151,11 @@ export const library = ({
   preparedBytes,
   preparePure,
   runCodeModeEffect,
+  media = memoryMediaCas(),
 }: {
   data: Data
+  /** The pool of cards' bundle files (media-cas.ts): a directory for a server, the app's own, a test's memory. */
+  media?: MediaCas
   model?: (phase: Phase, onExchange?: CompileOptions["onExchange"]) => Model
   pinned?: boolean
   fetch?: Fetch
@@ -158,6 +166,8 @@ export const library = ({
   runCodeModeEffect?: RunCodeModeEffect
 }) => {
   const pureOpt = preparePure ? { preparePure } : undefined
+  // bytes go after the pointers: a write's GC hands what it released to the pool once committed
+  data.media.onRelease((hashes) => void media.deleteMany(hashes.map((h) => ObjectId.make(h))).catch(() => {}))
   const network =
     (c: { proxy?: string | false }): Fetch =>
     (input, init) =>
@@ -189,6 +199,7 @@ export const library = ({
         if (s.card === card && data.stories.get(id)?.dreaming === null) s.turn.stopDreaming()
     },
     live: (card) => liveCards.has(card),
+    media,
     ...(preparedBytes !== undefined && { budget: preparedBytes }),
     ...pureOpt,
   })
@@ -397,7 +408,7 @@ export const library = ({
     const rev = kind === "card" ? cards.revisionOf(saved.raw) : undefined
     const state = { working: { hash: object.hash, originEdited: !!saved.origin?.edited }, anchor: saved.anchor, rev }
     const status = { standing: deriveStanding(object.hash, saved.anchor), ...(rev !== undefined && { rev }) }
-    return { object, state, status, origin: saved.origin }
+    return { object, state, status, origin: saved.origin, value: saved.value }
   }
   const revert = (kind: CheckpointKind, id: string, value: unknown, origin: Origin | undefined, edited: boolean) => {
     switch (kind) {
@@ -508,6 +519,7 @@ export const library = ({
       ...meta,
       ...rest,
       origin: r.card!.origin,
+      ...(r.assets && { assets: r.assets }),
       local,
       pack: rows.pack?.id ?? null,
       persona: c.hasPlayerCharacter === false || (on.yields && hasCardPersona(c)) ? null : (picked?.id ?? null),
@@ -626,12 +638,20 @@ export const library = ({
     checkpoints: {
       get: (kind: CheckpointKind, id: string) => readCheckpoint(kind, id).status,
       mutate: (kind: CheckpointKind, id: string, request: CheckpointMutation) => {
-        const { object, state, status, origin } = readCheckpoint(kind, id)
+        const { object, state, status, origin, value } = readCheckpoint(kind, id)
         const decision = decideCheckpoint(state, request, Date.now())
         if (decision.code) throw new CheckpointRefused({ detail: decision })
         if (decision.action === "unchanged") return status
         if (decision.action === "pin") {
-          data.checkpoints.pin(kind, id, object, !!origin?.edited, decision.updatedAt, state.anchor?.hash)
+          data.checkpoints.pin(
+            kind,
+            id,
+            object,
+            !!origin?.edited,
+            decision.updatedAt,
+            state.anchor?.hash,
+            kind === "card" ? bundleAssetPaths((value as Card).catalogs) : undefined,
+          )
           const anchor = { hash: object.hash, updatedAt: decision.updatedAt, originEdited: !!origin?.edited }
           return { standing: deriveStanding(object.hash, anchor), ...(state.rev !== undefined && { rev: state.rev }) }
         }
@@ -951,13 +971,13 @@ export const library = ({
     /** The install's cards (shelf.ts) and the card libraries it knows (depot.ts). */
     cards,
     depots: depots({ data, shelf: cards, fetch }),
-    /** One card by its own link: fetched once, through the same gate as a file, the link kept as its origin. */
-    importLink: async (url: string, { replace = false } = {}) =>
-      cards.install(
-        await readHttps(url.trim(), { fetch, code: "link-unreadable" }),
-        { via: "link", url: url.trim() },
-        { replace },
-      ),
+    /** One card by its own link: fetched once, through the same gate as a file, the link kept as its origin. A .zip
+     *  link is the card with its files; a text link carries none, so a card naming local files is refused. */
+    importLink: async (url: string, { replace = false } = {}) => {
+      const at = url.trim()
+      const bytes = await readHttpsBytes(at, { fetch, code: "link-unreadable", maxBytes: BUNDLE_UPLOAD_BYTES })
+      return cards.installFrom(bytesSource(bytes, at), { via: "link", url: at }, { replace })
+    },
     /** Read-only Stage 1 (`narrate`) Prompt Tree preview of one facet (hat, card or story), with zero DB writes or LLM
      *  calls. */
     preview: (raw: unknown): PreviewNarrateResult => {

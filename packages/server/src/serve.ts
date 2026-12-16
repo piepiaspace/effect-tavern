@@ -18,7 +18,10 @@ import {
 } from "@effect-tavern/runtime/src/ids.ts"
 import { makeThemesLive } from "./serve-themes.ts"
 import { storybookParseRoute } from "./serve-storybook.ts"
-import { CARD_BYTES } from "@effect-tavern/runtime/src/library.ts"
+import { cardFileRoutes } from "./serve-cards.ts"
+import { serveMedia } from "./serve-media.ts"
+import type { MediaCas } from "./media-cas.ts"
+import { BUNDLE_UPLOAD_BYTES, CARD_BYTES } from "@effect-tavern/runtime/src/library.ts"
 import { TURN_END_FRAME } from "@effect-tavern/runtime/src/sse.ts"
 import { CheckpointKind } from "@effect-tavern/runtime/src/storage.ts"
 import { Duration, Effect, Fiber, FileSystem, Layer, Path, Schedule, Schema, Stream } from "effect"
@@ -27,7 +30,7 @@ import { HttpApiBuilder } from "effect/http-api"
 import { extname, join, resolve, sep } from "node:path"
 import { version } from "./cli/config.ts"
 import { InvalidRequest, Refused } from "./errors.ts"
-import { backup, cardDisposition, disposition, markdown } from "./export.ts"
+import { backup, disposition, markdown } from "./export.ts"
 import { diagnose, publicFailure } from "./failure.ts"
 import type { Library, PublicEvent } from "./library.ts"
 import { readInput } from "./request-input.ts"
@@ -619,20 +622,6 @@ export const handle = (
         )
       }),
     ),
-    HttpRouter.route("POST", "/cards", (request: HttpServerRequest.HttpServerRequest) =>
-      Effect.gen(function* () {
-        const url = new URL(request.url, "http://tavern")
-        if (url.search && url.search !== "?replace=1") return notFoundResponse()
-        const text = yield* request.text.pipe(Effect.orElseSucceed(() => ""))
-        const replace = url.search === "?replace=1"
-        return yield* replyResponse(() =>
-          HttpServerResponse.jsonUnsafe({
-            card: lib.cards.install(text, { via: "file" }, { replace }),
-            cards: lib.cards.list(),
-          }),
-        )
-      }),
-    ),
     HttpRouter.route("GET", "/stories/:id/export.md", () =>
       Effect.gen(function* () {
         const { params } = yield* HttpRouter.RouteContext
@@ -668,23 +657,7 @@ export const handle = (
       }),
     ),
     storybookParseRoute(replyResponse),
-    HttpRouter.route("GET", "/cards/:id/export.yaml", () =>
-      Effect.gen(function* () {
-        const { params } = yield* HttpRouter.RouteContext
-        return yield* replyResponse(() => {
-          const id = routeId(CardId, params["id"] ?? "")
-          const exported = lib.cards.file(id)
-          const bytes = encoder.encode(exported.text)
-          return HttpServerResponse.uint8Array(bytes, {
-            headers: {
-              "content-length": String(bytes.byteLength),
-              "content-type": "application/yaml; charset=utf-8",
-              "content-disposition": cardDisposition(exported.card),
-            },
-          })
-        }, 404)
-      }),
-    ),
+    ...cardFileRoutes(lib, replyResponse, (raw) => routeId(CardId, raw)),
   ])
 
   const ApiLayer = HttpApiBuilder.layer(TavernApi).pipe(
@@ -732,7 +705,12 @@ export const handle = (
       const method = request.method
       let forwarded = request
       if (method !== "GET" && method !== "HEAD") {
-        const limit = isCardBodyRoute(method, at.pathname) ? CARD_BYTES : 1 << 20
+        const limit =
+          method === "POST" && at.pathname === "/cards"
+            ? BUNDLE_UPLOAD_BYTES
+            : isCardBodyRoute(method, at.pathname)
+              ? CARD_BYTES
+              : 1 << 20
         const bytes = await readLimitedBytes(request, limit)
         const headers = new Headers(request.headers)
         const bodyBytes =
@@ -836,7 +814,7 @@ export const listen = (fetch: Wire, hostname: string, port: number) =>
     port,
     development: false,
     idleTimeout: 0,
-    maxRequestBodySize: CARD_BYTES + SLACK,
+    maxRequestBodySize: BUNDLE_UPLOAD_BYTES + SLACK,
   })
 
 const types: Record<string, string> = {
@@ -851,9 +829,10 @@ const types: Record<string, string> = {
 }
 /** The whole tavern on one port, what a phone runs: the session's wire under /api (the prefix stripped, as Vite's
  *  mount does), and under everything else the client build (`vp build` → packages/client/dist): a path with an
- *  extension is that file (hashed assets cached for good) or a 404, any other path is index.html, the client's own.
+ *  extension is that file (hashed assets cached for good) or a 404, any other path is index.html, the client's own;
+ *  under /__media/ the cards' bundle files (serve-media.ts).
  *  Without dist, only /api is served. */
-export const app = (api: Wire, dist?: string): Wire => {
+export const app = (api: Wire, dist?: string, media?: MediaCas): Wire => {
   const root = dist && resolve(dist)
   const text = (status: number, s: string, headers?: Record<string, string>) =>
     new Response(encoder.encode(s), { status, ...(headers && { headers }) })
@@ -869,6 +848,9 @@ export const app = (api: Wire, dist?: string): Wire => {
         }),
       )
     }
+    // a card's bundle files, by hash, beside the API: what an opaque sandbox and a WebView's own loads reach
+    const served = media && (await serveMedia(request, media))
+    if (served) return served
     if (!root) return text(404, "not found")
     let path: string
     try {
