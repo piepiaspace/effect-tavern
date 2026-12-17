@@ -5,26 +5,44 @@ import type { Schema } from "effect"
 import type { Card } from "./card.ts"
 import type { Diagnostic, LintOptions } from "./lint.ts"
 import { fieldLabel, StateError, type CompiledState, type ResolvedNode } from "./state.ts"
-import { dottedPath, getAtPointer, schemaPathOf } from "./state-schema.ts"
+import { dottedPath, getAtPointer, pointerToTokens, schemaPathOf, tokensToPointer } from "./state-schema.ts"
 
-const ownedFields = new WeakMap<CompiledState, readonly ResolvedNode[]>()
-/** The fields card.logic alone writes (`"x-authority": "logic"`, on the field or a parent). */
-const logicOwnedFields = (compiled: CompiledState): readonly ResolvedNode[] => {
-  let hit = ownedFields.get(compiled)
-  if (!hit) ownedFields.set(compiled, (hit = compiled.listFields().filter((f) => f.annotations.authority === "logic")))
-  return hit
+interface Ownership {
+  /** The marked fields, outermost: an object marked whole stands for every field under it. */
+  readonly owned: readonly ResolvedNode[]
+  /** The fields under no mark. */
+  readonly free: readonly ResolvedNode[]
+}
+const ownerships = new WeakMap<CompiledState, Ownership>()
+const ownershipOf = (compiled: CompiledState): Ownership => {
+  const hit = ownerships.get(compiled)
+  if (hit) return hit
+  const owned = new Map<string, ResolvedNode>()
+  const free: ResolvedNode[] = []
+  for (const f of compiled.listFields()) {
+    const tokens = pointerToTokens(f.pointer)
+    let mark: ResolvedNode | undefined
+    for (let i = 1; i <= tokens.length && !mark; i++) {
+      const node = compiled.resolvePointer(tokensToPointer(tokens.slice(0, i)))
+      if (node?.annotations.authority === "logic") mark = node
+    }
+    if (mark) owned.set(mark.pointer, mark)
+    else free.push(f)
+  }
+  const made = { owned: [...owned.values()], free }
+  ownerships.set(compiled, made)
+  return made
 }
 
-/** The logic-owned fields whose value differs between `before` and `after`: what a write by anyone but card.logic may
- *  not do. Record's draft, a player's edit and the world's `patch` are all read through this one check. */
-const logicOwnedChanges = (compiled: CompiledState, before: Schema.Json, after: Schema.Json): ResolvedNode[] =>
-  logicOwnedFields(compiled).filter(
+const changedAt = (fields: readonly ResolvedNode[], before: Schema.Json, after: Schema.Json) =>
+  fields.filter(
     (f) => JSON.stringify(getAtPointer(before, f.pointer)) !== JSON.stringify(getAtPointer(after, f.pointer)),
   )
 
-/** Throws when `after` changes a field only card.logic writes. */
+/** Throws when `after` changes a field only card.logic writes: record's draft, a player's edit and the world's `patch`
+ *  are all read through this one check. */
 export const refuseLogicOwned = (compiled: CompiledState, before: Schema.Json, after: Schema.Json): void => {
-  const changed = logicOwnedChanges(compiled, before, after)
+  const changed = changedAt(ownershipOf(compiled).owned, before, after)
   if (changed.length)
     throw new StateError({
       message: `${changed.map(fieldLabel).join(", ")}: written by card.logic alone ("x-authority": "logic"); read it, never write it`,
@@ -32,17 +50,19 @@ export const refuseLogicOwned = (compiled: CompiledState, before: Schema.Json, a
     })
 }
 
+/** The fields under no mark that card.logic changed between `before` and `after`: a mechanism's data that record and
+ *  the player may still write. Deliberate when both are meant to; a card scenario names them (support/scenario.ts). */
+export const unmarkedLogicWrites = (compiled: CompiledState, before: Schema.Json, after: Schema.Json): string[] =>
+  changedAt(ownershipOf(compiled).free, before, after).map((f) => dottedPath(f.pointer))
+
 /** Lint: a field only card.logic writes, on a card whose logic writes nothing, never moves. */
 export const logicOwnedUnwritten = (card: Card, compiled: CompiledState, options: LintOptions): Diagnostic[] => {
   if (card.logic && options.logicWrites !== false) return []
-  const owned = logicOwnedFields(compiled)
-  return owned
-    .filter((f) => !owned.some((o) => f.pointer.startsWith(o.pointer + "/")))
-    .map((f) => ({
-      rule: "logic-owned-unwritten",
-      level: "warn" as const,
-      path: schemaPathOf(f.pointer),
-      message: `${dottedPath(f.pointer)} is written by card.logic alone ("x-authority": "logic"), and card.logic declares no act or normalize`,
-      hint: "write it in card.logic.act, or drop the mark so record can write it",
-    }))
+  return ownershipOf(compiled).owned.map((f) => ({
+    rule: "logic-owned-unwritten",
+    level: "warn" as const,
+    path: schemaPathOf(f.pointer),
+    message: `${dottedPath(f.pointer)} is written by card.logic alone ("x-authority": "logic"), and card.logic declares no act or normalize`,
+    hint: "write it in card.logic.act, or drop the mark so record can write it",
+  }))
 }

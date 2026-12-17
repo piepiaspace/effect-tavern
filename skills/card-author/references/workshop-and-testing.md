@@ -70,4 +70,5 @@ Rules:
 - Unknown keys fail strict decoding; every supplied stage queue must be consumed completely without running dry.
 - Every step validates the folded state against the schema and asserts that no stage of the turn but a theater failed (`stages.<stage>.status !== "failed"`).
 - In `replies.record`, one object answers all `record` calls of the turn: `state`/`events` the state record, each theater id its own call. A draft array replaces the array unless the schema marks it `x-fold: append`. A theater value the theater's schema refuses fails the step, named.
+- An `act: { type, payload? }` step runs `card.logic.act` on the current node, as a view's `tavern.act` does. When it writes a field without `"x-authority": "logic"`, the report adds one `note:` line per field (`notes` in `--json`) naming the field and the act; the run still passes. Mark the field if the mechanism alone should write it (record and the player can then no longer write it); leave it unmarked when record or the player are meant to write it too.
 - Complete working example: [examples/status-view.scenario.yaml](../examples/status-view.scenario.yaml).

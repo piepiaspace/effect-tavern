@@ -7,7 +7,7 @@ import { here, Json } from "./cli.ts"
 import { checkSource, readCard, scaffold, templates, unreadable } from "../support/author.ts"
 import { isZip, packCardZip, textSource, zipSource, type ReadSource } from "../src/bundle.ts"
 import { readPack, resolveScenarioPack } from "../support/pack.ts"
-import { runScenario } from "../support/scenario.ts"
+import { playScenario, scenarioNoteText } from "../support/scenario.ts"
 import { Hat, hatToolProblem, normalizeHatDelivery } from "../src/fragment.ts"
 import { view, viewStages } from "../src/view.ts"
 import { renderFrontendDts } from "../src/frontend/dts.ts"
@@ -206,11 +206,16 @@ const test = Command.make(
         try: () => resolveScenarioPack(value, file, overridePack),
         catch: (e) => (e instanceof Error ? e.message : String(e)),
       })
-      const results = yield* Effect.tryPromise({
-        try: () => runScenario(c, value, loadedPack ? { pack: loadedPack } : undefined),
+      const json = yield* Json
+      const { results, notes } = yield* Effect.tryPromise({
+        try: () => playScenario(c, value, loadedPack ? { pack: loadedPack } : undefined),
         catch: (e) => String(e),
       })
-      yield* Console.log(`PASS ${results.length} step(s), zero model tokens`)
+      if (json) yield* Console.log(JSON.stringify({ steps: results.length, notes }))
+      else {
+        yield* Console.log(`PASS ${results.length} step(s), zero model tokens`)
+        yield* Effect.forEach(notes, (n) => Console.log(`note: ${scenarioNoteText(n)}`), { discard: true })
+      }
     }),
 ).pipe(Command.withDescription("Run deterministic zero-token smoke or scenario assertions against the fake model"))
 

@@ -8,6 +8,7 @@ import { catalogsOf, resolve, type Layer, type Rows } from "../src/layer.ts"
 import { makeSession } from "../src/session.ts"
 import { TurnEnd } from "../src/stage-state.ts"
 import { compileState, getAtPointer } from "../src/state.ts"
+import { unmarkedLogicWrites } from "../src/state-authority.ts"
 import { compileTheaterSchema } from "../src/theater.ts"
 import { plain } from "./rows.ts"
 import { bunPreparePure, bunRunCodeModeEffect } from "./sandbox.ts"
@@ -63,6 +64,16 @@ const assertPartial = (actual: unknown, expected: unknown, path: string): void =
   }
   assert.deepEqual(actual, expected, path)
 }
+
+/** A field an act step wrote with no `"x-authority": "logic"` mark. Information, not a fault: record and the player
+ *  may write it too, which is right when they are meant to. */
+export interface ScenarioNote {
+  readonly step: number
+  readonly act: string
+  readonly field: string
+}
+export const scenarioNoteText = (n: ScenarioNote) =>
+  `step ${n.step}: act ${n.act} writes ${n.field}, which has no "x-authority": "logic". Marking it leaves it to card.logic alone: record and the player could no longer write it. Leave it unmarked when they are meant to write it too.`
 
 export const playScenario = async (
   card: Card,
@@ -167,6 +178,9 @@ export const playScenario = async (
   }
   const compiled = compileState(card.state)
   const results = []
+  /** What the run tells the author without failing it: a field an act wrote that carries no `"x-authority": "logic"`,
+   *  once a field. */
+  const notes: ScenarioNote[] = []
   for (const [i, step] of scenario.steps.slice(0, upTo).entries()) {
     try {
       records.clear()
@@ -180,7 +194,10 @@ export const playScenario = async (
       if (step.act) {
         if (session.log.head === null)
           throw new Error("act step requires an active node (set greeting or run a turn first)")
+        const before = session.node(session.log.head).state
         session.logicAct(session.log.head, step.act)
+        for (const field of unmarkedLogicWrites(compiled, before, session.node(session.log.head).state))
+          if (!notes.some((n) => n.field === field)) notes.push({ step: i + 1, act: step.act.type, field })
       } else {
         const failed: { product: string; message: string }[] = []
         await Effect.runPromise(
@@ -228,7 +245,7 @@ export const playScenario = async (
       throw new Error(`step ${i + 1}: ${said(e)}`, { cause: e })
     }
   }
-  return { session, results }
+  return { session, results, notes }
 }
 
 export const runScenario = async (card: Card, value?: unknown, options?: { pack?: Layer }) =>
