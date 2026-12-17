@@ -49,6 +49,7 @@ import {
   focus,
   hats,
   isFreeChat,
+  nameTable,
   packs,
   path,
   personas,
@@ -94,7 +95,7 @@ export const PlaySheet = (props: { card: string; story: string; unnamed: boolean
 
   const shelf = read(cards)
   const portraits = activePortraits
-  const pairs = createMemo(() => modelOptions(list()))
+  const pairs = createMemo(() => modelOptions(list(), read(nameTable)().names))
   // the template list is read again each time the settings open, mostly to the same rows: equal options are one value
   const hatChoices = createMemo(() => hatOptions(hatList()), {
     equals: (a, b) =>
@@ -104,7 +105,7 @@ export const PlaySheet = (props: { card: string; story: string; unnamed: boolean
   const byStage = () => !!route().stages
   const freeChat = () => isFreeChat(shelf().find((c) => c.id === at()) ?? at(), shelf())
   // what following the main model or template resolves to, named in the follow row and so on its trigger
-  const mainModel = () => pairLabel(list(), route().default) ?? t("settings.unset")
+  const mainModel = () => pairLabel(list(), route().default, read(nameTable)().names) ?? t("settings.unset")
   const mainHat = () => hatLabel(hatList(), route().hat) ?? t("settings.noHat")
   const narrateLabel = () => t("settings.stageNarrate")
   const conflicts = () =>
@@ -229,7 +230,11 @@ export const PlaySheet = (props: { card: string; story: string; unnamed: boolean
                   ? [{ value: "", label: t("play.followMainModel", { model: mainModel() }) }, ...pairs()]
                   : pairs()
               }
-              stale={staleModelOption(list(), byStage() ? route().stages?.narrate : route().default)}
+              stale={staleModelOption(
+                list(),
+                byStage() ? route().stages?.narrate : route().default,
+                read(nameTable)().names,
+              )}
               home={((byStage() && route().stages?.narrate) || route().default)?.provider}
               onPick={(k) =>
                 applyRoute(byStage() ? withStagePair("narrate", k ? pairOf(k) : undefined) : withDefaultPair(pairOf(k)))

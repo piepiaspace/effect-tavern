@@ -8,7 +8,7 @@ import * as L from "@effect-tavern/runtime/src/log.ts"
 import { hatEntryActive } from "@effect-tavern/runtime/src/fragment.ts"
 import { createEffect, createMemo, createSignal, For, onSettled, Show } from "solid-js"
 import { read } from "./bridge.ts"
-import { splitId } from "@effect-tavern/provider/src/names.ts"
+import { identify } from "@effect-tavern/provider/src/names.ts"
 import { Menu, Stepper, Switch, Tick, WrapMark, Segment } from "./controls.tsx"
 import { Family } from "./family.tsx"
 import { Back, EyeOff, Fold, Next, Plugs, Swipe, Warning } from "./icons.tsx"
@@ -39,6 +39,7 @@ import {
   hats,
   isFreeChat,
   log,
+  nameTable,
   packs,
   stories,
   tabs,
@@ -699,8 +700,8 @@ export const PromptTreePage = () => {
                     <Show when={c().modelId} fallback={<Plugs aria-hidden="true" />}>
                       {(mid) => <Family id={mid()} />}
                     </Show>
-                    <span class="font-mono truncate">
-                      {splitId(c().modelId ?? c().format ?? c().routingSource ?? "").bare}
+                    <span class="truncate">
+                      {identify(nameTable().names, c().modelId ?? c().format ?? c().routingSource ?? "").displayName}
                     </span>
                   </Show>
                 </button>

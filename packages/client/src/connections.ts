@@ -20,7 +20,7 @@ import {
 } from "@effect-tavern/runtime/src/fragment.ts"
 import { type Key, t } from "./i18n.ts"
 import type { HatId } from "@effect-tavern/runtime/src/ids.ts"
-import { splitId } from "@effect-tavern/provider/src/names.ts"
+import { identify, type Names } from "@effect-tavern/provider/src/names.ts"
 import { modelRows } from "./model-name.ts"
 import type { Pair, Routing } from "./store.ts"
 /** A hat's name no other hat holds (runtime fragment.ts, the library's `hats.put` holds writes to the same rule). */
@@ -418,21 +418,21 @@ export interface RouteOption<T extends string = string> {
 export interface StaleOption<T extends string = string> extends RouteOption<T> {
   reason: "removed" | "disabled"
 }
-/** Every model of every enabled provider, as menu rows keyed by `pairKey` and named by the bare model. */
-export const modelOptions = (providers: readonly Provider[]): RouteOption[] => {
+/** Every model of every enabled provider, as menu rows keyed by `pairKey` and named by `identify().displayName`. */
+export const modelOptions = (providers: readonly Provider[], names: Names = {}): RouteOption[] => {
   const models = providers
     .filter((p) => p.enabled)
     .flatMap((provider) => provider.models.map(({ id }) => ({ provider, id })))
-  return modelRows(models, (m) => pairKey({ provider: m.provider.id, model: m.id }))
+  return modelRows(models, (m) => pairKey({ provider: m.provider.id, model: m.id }), names)
 }
 /** The template menu's rows; a wrapping template's row carries the wrap mark (controls.tsx `WrapMark`). */
 export const hatOptions = (hats: readonly Hat[]): RouteOption<HatId>[] =>
   hats.map((h) => ({ value: h.id, label: h.name, ...(hatWraps(h) && { wrap: true }) }))
 /** A pair the menus cannot offer (its provider off, or it or its model gone) still shows what the row holds, marked;
  *  the next turn on it fails naming the provider, so the trigger must not look unset. */
-export const staleModelOption = (providers: readonly Provider[], pair: Pair | undefined): StaleOption | undefined => {
-  const s = stalePair(providers, pair)
-  return s && { value: pairKey(pair!), label: splitId(s.model).bare, reason: s.reason, glyph: s.model }
+export const staleModelOption = (ps: readonly Provider[], pair: Pair | undefined, names: Names = {}) => {
+  const s = stalePair(ps, pair)
+  return s && { value: pairKey(pair!), label: identify(names, s.model).displayName, reason: s.reason, glyph: s.model }
 }
 /** A template id no template holds any more, shown as its id. */
 export const staleHatOption = (hats: readonly Hat[], id: HatId | null | undefined): StaleOption<HatId> | undefined =>
@@ -440,11 +440,9 @@ export const staleHatOption = (hats: readonly Hat[], id: HatId | null | undefine
 
 /** A pair as the model menu names it (its row, or its stale marker's words); undefined when unset. What a "follow
  *  main" row says it follows (the play sheet, play-sheet.tsx). */
-export const pairLabel = (providers: readonly Provider[], pair: Pair | undefined): string | undefined => {
-  if (!pair) return undefined
-  const key = pairKey(pair)
-  return modelOptions(providers).find((o) => o.value === key)?.label ?? staleModelOption(providers, pair)?.label
-}
+export const pairLabel = (ps: readonly Provider[], pair: Pair | undefined, names: Names = {}): string | undefined =>
+  pair &&
+  (modelOptions(ps, names).find((o) => o.value === pairKey(pair))?.label ?? staleModelOption(ps, pair, names)?.label)
 /** A template as the template menu names it (its id once it is gone); undefined for none. */
 export const hatLabel = (hats: readonly Hat[], id: string | null | undefined): string | undefined =>
   id ? (hats.find((h) => h.id === id)?.name ?? id) : undefined

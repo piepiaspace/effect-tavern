@@ -52,6 +52,7 @@ import {
   cardTitle,
   characterCards,
   isFreeChat,
+  nameTable,
   type cards,
   type CardView,
   type Id,
@@ -132,7 +133,7 @@ export const buildCommandItems = (input: BuildInput) => {
     { value, ...item }
   )
   const byStage = !!input.route.stages
-  const models = modelOptions(input.providers)
+  const models = modelOptions(input.providers, nameTable().names)
   const hats = hatOptions(input.hats)
   const curPair = byStage ? (input.route.stages?.narrate ?? input.route.default) : input.route.default
   const curModelKey = curPair ? pairKey(curPair) : ""

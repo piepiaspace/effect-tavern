@@ -623,6 +623,34 @@ test("Hat prose delivery (`text` omitted, `tool` explicit) and narrate routing c
       ["x/", undefined],
     ],
   )
+  // with the name table: menus show resolved display names (including tier remainders) and disambiguate twins by displayName
+  const table = {
+    "deepseek/deepseek-v4-flash": { name: "DeepSeek V4 Flash", family: "deepseek-flash" },
+    "anthropic/claude-sonnet-4-5": { name: "Claude Sonnet 4.5", family: "claude-sonnet" },
+  }
+  assert.deepEqual(
+    modelOptions(
+      [
+        relay("r1", "One", [
+          "deepseek-v4-flash",
+          "deepseek-v4-flash-fast",
+          "anthropic/claude-sonnet-4-5",
+          "bedrock/claude-sonnet-4-5",
+        ]),
+      ],
+      table,
+    ).map((o) => [o.label, o.detail]),
+    [
+      ["DeepSeek V4 Flash", undefined],
+      ["DeepSeek V4 Flash (fast)", undefined],
+      ["Claude Sonnet 4.5", "anthropic"],
+      ["Claude Sonnet 4.5", "bedrock"],
+    ],
+  )
+  assert.equal(
+    pairLabel([], { provider: ProviderId.make("r1"), model: ModelId.make("deepseek-v4-flash-fast") }, table),
+    "DeepSeek V4 Flash (fast)",
+  )
   assert.deepEqual(hatOptions([{ id: HatId.make("h1"), name: "One" }]), [{ value: "h1", label: "One" }])
   assert.equal(staleModelOption([p], pair), undefined)
   assert.equal(staleModelOption([p], undefined), undefined)

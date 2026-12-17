@@ -119,6 +119,7 @@ import {
   decision,
   hats,
   locals,
+  nameTable,
   personas,
   providers,
   registry,
@@ -259,9 +260,9 @@ const Routing = (props: { onDecision: () => void; onProviders: () => void }) => 
   const list = read(providers)
   const route = read(routing)
   const hatList = read(hats)
-  const pairs = createMemo(() => modelOptions(list()))
+  const pairs = createMemo(() => modelOptions(list(), read(nameTable)().names))
   const hatChoices = createMemo(() => hatOptions(hatList()))
-  const stale = (pair: Pair | undefined) => staleModelOption(list(), pair)
+  const stale = (pair: Pair | undefined) => staleModelOption(list(), pair, read(nameTable)().names)
   const staleHat = (id: HatId | null | undefined) => staleHatOption(hatList(), id)
   const effectiveNotes = (r: ReturnType<typeof route>, stage?: Parameters<typeof stageNotes>[3]) =>
     stage

@@ -8,7 +8,7 @@ import {
   type Driver,
 } from "@effect-tavern/provider/src/decision.ts"
 import { validProxyAddress } from "@effect-tavern/provider/src/proxy.ts"
-import { identify, splitId } from "@effect-tavern/provider/src/names.ts"
+import { identify } from "@effect-tavern/provider/src/names.ts"
 import type { ModelEntry, Probe, Provider, SecretView } from "@effect-tavern/provider/src/providers.ts"
 import { normalize, plan, type Format, type UrlCode } from "@effect-tavern/provider/src/url.ts"
 import type { JSX } from "@solidjs/web"
@@ -117,24 +117,18 @@ const preview = (format: Format, url: string, exact: boolean | undefined, model 
 const providerOf = (id: string) => registry.get(providers).find((p) => p.id === id)
 /** For handlers and snapshots (the registry, not a tracked read); JSX reads `vault()` itself. */
 const secretOf = (p: Provider): SecretView | undefined => registry.get(secrets).find((s) => s.id === p.secret)
-/** A model id matches a search by itself or by its table name. */
+/** A model id matches a search by itself or by its resolved display name. */
 const hit = (id: string, q: string) =>
-  `${id} ${identify(read(nameTable)().names, id).known?.name ?? ""}`.toLowerCase().includes(q.toLowerCase())
-/** A model row's text: the table's name over the bare one, or the bare one alone when the table does not know it. The
- *  group above says the owner; the whole id shows only where two rows of a group share a name (`twin`). */
+  `${id} ${identify(read(nameTable)().names, id).displayName}`.toLowerCase().includes(q.toLowerCase())
+/** A model row's single-line text: the resolved display name (the raw wire id sits in the tooltip when it differs),
+ *  with an inline path/bare detail only where two rows in the same group share a display name (`twin`). */
 const ModelName = (props: { id: string; twin: boolean }) => {
   const model = createMemo(() => identify(read(nameTable)().names, props.id))
-  const id = () => <KeepTail text={props.twin ? props.id : model().bare} />
+  const detail = () => (props.twin ? model().path || model().bare : undefined)
   return (
-    <span class="m-name">
-      <Show when={model().known} fallback={id()}>
-        {(m) => (
-          <>
-            {m().name}
-            <span class="mono block text-caption font-normal text-ink-3">{id()}</span>
-          </>
-        )}
-      </Show>
+    <span class="m-name" data-tip={props.id !== model().displayName ? props.id : undefined}>
+      <KeepTail text={model().displayName} />
+      <Show when={detail()}>{(d) => <span class="detail">{d()}</span>}</Show>
     </span>
   )
 }
@@ -356,7 +350,7 @@ const ModelGroups = <T extends string>(props: {
 }) => (
   <For each={grouped(props.ids)} keyed={(g) => g[0]} fallback={props.fallback}>
     {(g) => {
-      const shared = createMemo(() => sharedNames(g()[1]))
+      const shared = createMemo(() => sharedNames(g()[1], read(nameTable)().names))
       return (
         <details class="group" open={props.open}>
           <summary>
@@ -366,7 +360,7 @@ const ModelGroups = <T extends string>(props: {
             <span class="acts">{props.actions(g()[1])}</span>
           </summary>
           <For each={g()[1]} keyed={(id) => id}>
-            {(id) => <>{props.row(id, () => shared().has(splitId(id()).bare))}</>}
+            {(id) => <>{props.row(id, () => shared().has(identify(read(nameTable)().names, id()).displayName))}</>}
           </For>
         </details>
       )
@@ -585,7 +579,7 @@ const DecisionDetail = (props: { onBack: () => void; onVault: () => void }) => {
     return value?.mode === "native" ? value : BLANK
   }
   const model = () => (mode() === "native" ? nativeDraft().model : target()?.model)
-  const stale = createMemo(() => staleModelOption(list(), target()))
+  const stale = createMemo(() => staleModelOption(list(), target(), read(nameTable)().names))
   const service = () => list().find((p) => p.id === target()?.provider)
   const globalProxy = read(defaultProxy)
   const connection = createMemo(() => {
@@ -734,7 +728,7 @@ const DecisionDetail = (props: { onBack: () => void; onVault: () => void }) => {
                   label={t("decision.model")}
                   value={target() && pairKey(target()!)}
                   placeholder={t("settings.unset")}
-                  options={modelOptions(list())}
+                  options={modelOptions(list(), read(nameTable)().names)}
                   stale={stale()}
                   home={target()?.provider}
                   onPick={(key) =>
