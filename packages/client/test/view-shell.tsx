@@ -272,6 +272,8 @@ const run = async () => {
     const [comp, setComp] = createSignal({ text: "", note: "" })
 
     const host = document.createElement("div")
+    // in the viewport: Chrome does not render a cross-origin frame out of it, so its size would not be observed
+    host.style.cssText = "position: fixed; inset: 0 0 auto 0; z-index: 1"
     document.body.append(host)
     const dispose = render(
       () => (
