@@ -11,7 +11,6 @@
 import { TavernApi } from "@effect-tavern/runtime/src/api.ts"
 import { doors, type Door, type DoorName } from "@effect-tavern/runtime/src/capabilities/doors.ts"
 import {
-  CodeSandbox,
   TraceSinkRef,
   type CapabilityTraceEvent,
   type ModelRouter,
@@ -37,7 +36,7 @@ const unrebindable = (hostname: string) =>
  *  page answered in-process) sends neither `Origin` nor `Sec-Fetch-Site`. A page sends one of them, and may call only
  *  from the tavern's own origin, at an address or `localhost`: another site's page is refused by its origin (a
  *  `no-cors` POST carries it too), and one that rebinds its own name to this machine by the name it is reached at. */
-export const gate = (headers: Readonly<Record<string, string | undefined>>): string | undefined => {
+const gate = (headers: Readonly<Record<string, string | undefined>>): string | undefined => {
   const site = headers["sec-fetch-site"]
   const origin = headers["origin"]
   if (site === undefined && origin === undefined) return undefined
@@ -121,10 +120,7 @@ export const capabilityDoors = (
 ) => {
   /** The door's call on the host's models and sandbox. */
   const call = (door: AnyDoor, input: unknown, url: string) =>
-    Effect.suspend(() => {
-      const run = routed(door.run(input), lib.capabilityModels(pickOf(url, scripted)))
-      return lib.sandbox ? Effect.provideService(run, CodeSandbox, lib.sandbox) : run
-    })
+    Effect.suspend(() => routed(door.run(input), lib.capabilityModels(pickOf(url, scripted)), lib.sandbox))
 
   const refusal = (reason: string) =>
     HttpServerResponse.jsonUnsafe({ code: "rejected", message: reason }, { status: 403 })

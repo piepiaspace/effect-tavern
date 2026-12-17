@@ -10,7 +10,9 @@ import { HandoffCapability, HandoffInput, HandoffOutput } from "./handoff.ts"
 import { LookupCapability, LookupInput, LookupOutput } from "./lookup.ts"
 import { NarrateCapability, NarrateInput, NarrateOutput } from "./narrate.ts"
 import { PolishCapability, PolishInput, PolishOutput } from "./polish.ts"
-import { CompiledPromptJson, NarratePromptRequest, PromptCompiler } from "./prompt.ts"
+import { CompiledOffstage, OffstageCompileInput, PromptCompiler } from "./compiler.ts"
+import { DivertCapability, DivertInput, DivertOutput } from "./divert.ts"
+import { CompiledPromptJson, NarratePromptRequest } from "./prompt.ts"
 import { RecordCapability, RecordInput, RecordOutput } from "./record.ts"
 import { TheaterCapability, TheaterInput, TheaterJudgeInput, TheaterJudgeOutput, TheaterOutput } from "./theater.ts"
 import {
@@ -21,6 +23,8 @@ import {
   WorldHoldsOutput,
   WorldPatchInput,
   WorldStateOutput,
+  WorldStoryInput,
+  WorldStoryOutput,
 } from "./world.ts"
 
 type Codec = Schema.Top & Schema.Constraint & Schema.ConstraintDecoder<unknown>
@@ -67,12 +71,26 @@ export const doors = {
     output: WorldHoldsOutput,
     run: WorldEngine.live.holds,
   }),
+  "world/story": door({
+    capability: "world",
+    about: "where a storybook stands at a state: its active knots, their stage switches, the cues ahead",
+    input: WorldStoryInput,
+    output: WorldStoryOutput,
+    run: WorldEngine.live.story,
+  }),
   "prompt/narrate": door({
     capability: "prompt",
     about: "the narrate document for a card and a history, compiled with no model",
     input: NarratePromptRequest,
     output: CompiledPromptJson,
     run: PromptCompiler.live.narrate,
+  }),
+  "prompt/offstage": door({
+    capability: "prompt",
+    about: "the document an off-stage stage would send for its own input, with no model asked",
+    input: OffstageCompileInput,
+    output: CompiledOffstage,
+    run: PromptCompiler.live.offstage,
   }),
   lookup: door({
     capability: "lookup",
@@ -124,6 +142,13 @@ export const doors = {
     output: HandoffOutput,
     run: HandoffCapability.live.execute,
   }),
+  divert: door({
+    capability: "divert",
+    about: "where a storybook goes after a scene: pure diverts, and cues the decision model reads",
+    input: DivertInput,
+    output: DivertOutput,
+    run: DivertCapability.live.execute,
+  }),
   dream: door({
     capability: "dream",
     about: "the notes the turns since the last kept ones teach",
@@ -139,11 +164,3 @@ export type DoorName = keyof Doors
 export type AnsweredDoor = { [K in DoorName]: Doors[K] extends { readonly streams: true } ? never : K }[DoorName]
 export const doorNames = Object.keys(doors) as DoorName[]
 export const isDoorName = (name: string): name is DoorName => Object.hasOwn(doors, name)
-
-/** What a capability service offers that no door reaches, and why: an operation whose input is not JSON. */
-export const inProcessOnly = [
-  {
-    run: PromptCompiler.live.offstage,
-    why: "its ask is a stage's own document shape (request.ts `Ask`); a caller reaches a stage's document by calling the stage",
-  },
-] as const

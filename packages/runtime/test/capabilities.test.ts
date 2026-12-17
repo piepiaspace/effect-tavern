@@ -7,7 +7,7 @@ import { lookup } from "../src/capabilities/lookup.ts"
 import { polish } from "../src/capabilities/polish.ts"
 import { act, holdsAt, patch } from "../src/capabilities/world.ts"
 import { CapabilityError, CapabilityName } from "../src/capabilities/env.ts"
-import { doors, inProcessOnly } from "../src/capabilities/doors.ts"
+import { doors } from "../src/capabilities/doors.ts"
 import * as sdk from "../src/capabilities/index.ts"
 import { ResourceId } from "../src/ids.ts"
 import { chat } from "./cards/index.ts"
@@ -123,8 +123,8 @@ test("compactHandoff and polish take an app's own turns and prose", async () => 
   assert.equal(failed.code, "model-fault")
 })
 
-test("every operation of every capability the SDK exports has a door, or says why it has none", () => {
-  const reached = new Set<unknown>([...Object.values(doors).map((d) => d.run), ...inProcessOnly.map((o) => o.run)])
+test("every operation of every capability the SDK exports has a door", () => {
+  const reached = new Set<unknown>(Object.values(doors).map((d) => d.run))
   const offered = Object.entries(sdk).flatMap(([name, value]) => {
     const live = typeof value === "function" && "live" in value ? (value.live as Record<string, unknown>) : undefined
     return live ? Object.entries(live).map(([op, run]) => ({ at: `${name}.live.${op}`, run })) : []

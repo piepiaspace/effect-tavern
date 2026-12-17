@@ -12,6 +12,7 @@ import { readTurnEvents } from "@effect-tavern/runtime/src/sse.ts"
 import { chat } from "../../runtime/test/cards/index.ts"
 import { run as tavernCli } from "../bin/tavern.ts"
 import { open } from "../src/data.ts"
+import { prepareBunSandbox } from "../src/sandbox-host.ts"
 import { app, listen } from "../src/serve.ts"
 import { tavern } from "../src/tavern.ts"
 import { withServer, withTempDir } from "./helpers.ts"
@@ -299,4 +300,27 @@ test("a caller that goes away stops the call: the model's request is cancelled",
     await response.body!.cancel()
     await sse.cancelled
   })
+})
+
+test("card code a caller sends runs in the host's QuickJS sandbox, under its limits", async () => {
+  const { preparePure, runCodeModeEffect } = await prepareBunSandbox()
+  const { handler } = tavern({ data: open(":memory:"), preparePure, runCodeModeEffect })
+  const act = (logic: string) =>
+    post(handler, "world/act", { stateSpec, logic, state: { hp: 3 }, action: { type: "hit" }, node: 1 })
+  const hit = await act(
+    "export function act(state) { return { state: { hp: state.hp - 1 }, events: ['hit'], narrative: ['A blow lands.'] } }",
+  )
+  assert.equal(hit.status, 200)
+  const out = (await hit.json()) as { state: unknown; events: string[]; narrative?: string[] }
+  assert.deepEqual([out.state, out.events, out.narrative], [{ hp: 2 }, ["hit"], ["A blow lands."]])
+  const forever = await act("export function act(state) { for (;;) {} }")
+  assert.equal(forever.status, 400)
+  assert.deepEqual(
+    { ...((await forever.json()) as object), message: undefined },
+    { code: "sandbox-fault", message: undefined, capability: "world" },
+  )
+  const escape = await act(
+    "export function act(state) { return { state: { hp: typeof process === 'undefined' ? 0 : 9 } } }",
+  )
+  assert.deepEqual(((await escape.json()) as { state: unknown }).state, { hp: 0 })
 })
