@@ -1,7 +1,15 @@
 // Narrate: the scene's prose, streamed from the narrate model over the compiled narrate document. A Stop halts the
 // stream and keeps what it wrote; a `length` finish is asked to go on once, with the partial as a trailing assistant
 // message, when the connection declares `prefill`; prose cut off upstream stands, marked truncated.
-import { CallCadenceRef, ModelError, modelError, streamed, type Message, type Model, type Usage } from "@effect-tavern/provider"
+import {
+  CallCadenceRef,
+  ModelError,
+  modelError,
+  streamed,
+  type Message,
+  type Model,
+  type Usage,
+} from "@effect-tavern/provider"
 import { readFault } from "@effect-tavern/provider/src/fault.ts"
 import { Context, Effect, Schema, Stream } from "effect"
 import type { Hat } from "../fragment.ts"
@@ -18,7 +26,13 @@ import {
   type CapabilityTraceEvent,
   type ModelFailure,
 } from "./env.ts"
-import { compileNarrate, narratePromptOf, NarratePromptRequest, type NarratePrompt, type CompiledPrompt } from "./prompt.ts"
+import {
+  compileNarrate,
+  narratePromptOf,
+  NarratePromptRequest,
+  type NarratePrompt,
+  type CompiledPrompt,
+} from "./prompt.ts"
 import { stripTraceRawText } from "./prompt-parts.ts"
 import { routed, type RouteModels } from "./router.ts"
 import { Fault } from "@effect-tavern/provider/src/fault.ts"

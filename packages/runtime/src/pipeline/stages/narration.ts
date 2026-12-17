@@ -1,7 +1,7 @@
 import { withLoreOffers } from "../../lore-delivery.ts"
 import { NodeId } from "../../ids.ts"
 import { Rejected } from "../../rejected.ts"
-import { turnDeliveries, freeze, latest, type DeliverySnapshot } from "../../context.ts"
+import { latest } from "../../context.ts"
 import { openTurn, type ContextEngine } from "../../context-engine/index.ts"
 import { Effect, type Schema } from "effect"
 import { executeNarrate, type NarrateOutput } from "../../capabilities/narrate.ts"
@@ -11,7 +11,6 @@ import type { Input, Opening } from "../../journal.ts"
 import { setStage, type SiblingKind, type StageMap } from "../../stage-state.ts"
 import type { TurnSignal } from "../signal.ts"
 import * as Log from "../../log.ts"
-import type { Disclosure } from "../../lore.ts"
 import { expandInput } from "../../names.ts"
 import { projectedStorybook } from "../../storybook.ts"
 import type { Emit } from "../events.ts"
@@ -85,7 +84,7 @@ export const narrationFor = (
         .prepareTurn({
           path,
           anchorNodeId: parent,
-            seed: held.log.next,
+          seed: held.log.next,
           boundary: !!boundary,
           reused,
           input,

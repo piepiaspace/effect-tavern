@@ -2,7 +2,7 @@
 // prose that followed; notes with their bodies. A story's turns and notes are the same with more on them (journal.ts
 // `Turn`, context-engine/notes.ts).
 import { Schema } from "effect"
-import type { NoteDeltaOp, NoteMeta, Notes } from "../context-engine/notes.ts"
+import type { NoteMeta, Notes } from "../context-engine/notes.ts"
 import { NodeId, ObjectId } from "../ids.ts"
 import { prose as proseOf, type Turn } from "../journal.ts"
 import { hashUtf8 } from "../storage.ts"

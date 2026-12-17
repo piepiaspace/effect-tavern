@@ -1,40 +1,13 @@
 // The parts of a compiled prompt: condition explanations, trace sources, and a hat prepared for the names it fills.
-import { signedOnly, wire, type CacheMode, type Message, type Model } from "@effect-tavern/provider/src/call.ts"
-import type { Format } from "@effect-tavern/provider/src/url.ts"
-import { Schema } from "effect"
-import { assemble, prepareCard } from "../assembly.ts"
-import { activeLore, Card } from "../card.ts"
 import { holds, lookup, type Cond, type State as Paths } from "../cond.ts"
 import type { DeliverySnapshot } from "../context.ts"
-import {
-  evaluateHead,
-  Hat,
-  hatToolName,
-  staged,
-  type HatEntry,
-  type HatNarrateSlot,
-  type HeadInput,
-  type Msg,
-  type Slotted,
-} from "../fragment.ts"
-import { type CardId, parseResourceId, ResourceId } from "../ids.ts"
-import type { Input } from "../journal.ts"
-import { Layer, Local, type ResolvedTrace } from "../layer.ts"
-import { expand, fill, keepHoles, Names } from "../names.ts"
+import { Hat, hatToolName, type HatEntry, type HatNarrateSlot } from "../fragment.ts"
+import { type CardId, parseResourceId } from "../ids.ts"
+import { expand, keepHoles, Names } from "../names.ts"
 import { conditionChildren } from "../paths.ts"
-import { cond, labels } from "../phrase.ts"
-import { request, requestDetailed, type Ask, type Common, type HatSource } from "../request.ts"
-import { compileState } from "../state.ts"
-import { KnotId, type ProjectedStorybookKnot } from "../storybook.ts"
-import type {
-  ConditionDetail,
-  DeliveryToolTrace,
-  MessageTrace,
-  OmittedItem,
-  SourceRef,
-  WireErrorInfo,
-  WrapTrace,
-} from "../trace.ts"
+import { cond } from "../phrase.ts"
+import { type HatSource } from "../request.ts"
+import type { ConditionDetail, MessageTrace, OmittedItem, SourceRef } from "../trace.ts"
 
 export const evaluateCondition = (
   c: Cond,
@@ -315,4 +288,3 @@ export const sourceForDelivery = (
     ...(rawText !== undefined && { rawText }),
   }
 }
-

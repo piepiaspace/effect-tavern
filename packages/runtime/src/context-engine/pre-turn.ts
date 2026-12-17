@@ -49,14 +49,17 @@ export const openTurn = (
 ): { readonly deliveries: DeliverySnapshot[]; readonly looked: Disclosure[] } | { readonly invalid: ResourceId } => {
   const invoked = [...new Set(input.invoke ?? [])]
   const selected = resources.filter((r) => invoked.includes(r.resourceId) && r.access.player)
-  const invalid = invoked.find(
-    (id) => !selected.some((r) => r.resourceId === id) && !base?.input.invoke?.includes(id),
-  )
+  const invalid = invoked.find((id) => !selected.some((r) => r.resourceId === id) && !base?.input.invoke?.includes(id))
   if (invalid !== undefined) return { invalid }
   if (!base) {
     const initial = turnDeliveries(resources, selected)
     return {
-      deliveries: initial.map((r) => freeze(r, resident.find((s) => s.resourceId === r.resourceId))),
+      deliveries: initial.map((r) =>
+        freeze(
+          r,
+          resident.find((s) => s.resourceId === r.resourceId),
+        ),
+      ),
       looked: initial.flatMap((r) => r.disclosures),
     }
   }
@@ -65,7 +68,12 @@ export const openTurn = (
   deliveries.push(
     ...added
       .filter((r) => !deliveries.some((s) => s.resourceId === r.resourceId && s.revision === r.revision))
-      .map((r) => freeze(r, [...resident, ...deliveries].findLast((s) => s.resourceId === r.resourceId))),
+      .map((r) =>
+        freeze(
+          r,
+          [...resident, ...deliveries].findLast((s) => s.resourceId === r.resourceId),
+        ),
+      ),
   )
   return { deliveries, looked: [...base.read, ...added.flatMap((r) => r.disclosures)] }
 }

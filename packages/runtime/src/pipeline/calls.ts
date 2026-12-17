@@ -1,24 +1,19 @@
 import { NoModel, ConnectionError } from "@effect-tavern/provider/src/providers.ts"
+import { cacheFor } from "@effect-tavern/provider/src/cache.ts"
 import {
-  blocked,
-  cacheFor,
-  readFault,
-  type OnExchange,
-  object,
-  parseJsonText,
-  runStageTools,
-  text,
   ModelError,
   modelError,
+  object,
+  parseJsonText,
+  text,
   type Message,
   type Model,
   type Usage,
-  type StageEvent,
-  type StageOptions,
-  type BoundDecision,
-  type Question,
-  type Fault,
-} from "@effect-tavern/provider"
+} from "@effect-tavern/provider/src/call.ts"
+import { blocked, type BoundDecision, type Question } from "@effect-tavern/provider/src/decide.ts"
+import type { OnExchange } from "@effect-tavern/provider/src/exchange.ts"
+import { readFault, type Fault } from "@effect-tavern/provider/src/fault.ts"
+import { runStageTools, type StageEvent, type StageOptions } from "@effect-tavern/provider/src/stage.ts"
 import { Effect, Result, Schema } from "effect"
 import type { Hat } from "../fragment.ts"
 import type { NodeId } from "../ids.ts"

@@ -14,8 +14,7 @@ export const historyPort = (path: readonly Turn[], bodies: ReadonlyMap<ObjectId,
   const log = Log.of({ nodes: path, head: path.at(-1)?.id ?? null })
   return {
     ...createMemoryEvidencePort(() => log),
-    readNoteBodies: (hashes) =>
-      new Map(hashes.flatMap((h) => (bodies.has(h) ? [[h, bodies.get(h)!] as const] : []))),
+    readNoteBodies: (hashes) => new Map(hashes.flatMap((h) => (bodies.has(h) ? [[h, bodies.get(h)!] as const] : []))),
   }
 }
 

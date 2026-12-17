@@ -6,11 +6,11 @@ import { Schema } from "effect"
 import { createMemoryContextPort } from "../context-engine/memory-port.ts"
 import type { StoryContextPort } from "../context-engine/evidence.ts"
 import { makeNoteFold, mergeNoteOps, type NoteDeltaOp, type Notes } from "../context-engine/notes.ts"
-import type { NodeId } from "../ids.ts"
+import { NodeId } from "../ids.ts"
 import type { Turn } from "../journal.ts"
 import * as Log from "../log.ts"
 import type { Filed } from "../session.ts"
-import type { ObjectId } from "../storage.ts"
+import { ObjectId } from "../storage.ts"
 import { branchOf, type TranscriptTurn } from "./transcript.ts"
 
 /** What a consolidation keeps: the ops on the notes, and the bodies their upserts name by hash. */
@@ -68,10 +68,12 @@ export const createMemoryStore = (from: readonly TranscriptTurn[] | MemoryStoreJ
   const nodes = saved ? (saved.nodes as unknown as Turn[]) : branchOf(from as readonly TranscriptTurn[])
   let snapshot: Log.Snapshot<Turn> = {
     nodes,
-    head: saved ? (saved.head as NodeId | null) : (nodes.at(-1)?.id ?? null),
-    ...(saved && { next: saved.next as NodeId }),
+    head: saved ? (saved.head === null ? null : NodeId.make(saved.head)) : (nodes.at(-1)?.id ?? null),
+    ...(saved && { next: NodeId.make(saved.next) }),
   }
-  const bodies = new Map<ObjectId, string>(saved ? (Object.entries(saved.bodies) as [ObjectId, string][]) : [])
+  const bodies = new Map<ObjectId, string>(
+    saved ? Object.entries(saved.bodies).map(([hash, body]) => [ObjectId.make(hash), body] as const) : [],
+  )
   const store: Log.Store<Turn, Filed> = {
     read: () => snapshot,
     write: (_change, log, filed) => {

@@ -7,37 +7,18 @@ import type { Format } from "@effect-tavern/provider/src/url.ts"
 import { Context, Effect, Schema } from "effect"
 import { assemble, prepareCard, type Assembly } from "../assembly.ts"
 import { activeLore, Card } from "../card.ts"
-import { holds, lookup, type Cond, type State as Paths } from "../cond.ts"
+import { type State as Paths } from "../cond.ts"
 import type { DeliverySnapshot } from "../context.ts"
-import {
-  evaluateHead,
-  Hat,
-  hatToolName,
-  staged,
-  type HatEntry,
-  type HatNarrateSlot,
-  type HeadInput,
-  type Msg,
-  type Slotted,
-} from "../fragment.ts"
-import { type CardId, parseResourceId, ResourceId } from "../ids.ts"
+import { evaluateHead, Hat, staged, type HeadInput, type Msg, type Slotted } from "../fragment.ts"
+import { ResourceId } from "../ids.ts"
 import type { Input } from "../journal.ts"
 import { Layer, Local, type ResolvedTrace } from "../layer.ts"
-import { expand, fill, keepHoles, Names } from "../names.ts"
-import { conditionChildren } from "../paths.ts"
-import { cond, labels } from "../phrase.ts"
-import { request, requestDetailed, type Ask, type Common, type HatSource } from "../request.ts"
+import { expand, fill, Names } from "../names.ts"
+import { labels } from "../phrase.ts"
+import { request, requestDetailed, type Ask, type Common } from "../request.ts"
 import { compileState } from "../state.ts"
 import { KnotId, type ProjectedStorybookKnot } from "../storybook.ts"
-import type {
-  ConditionDetail,
-  DeliveryToolTrace,
-  MessageTrace,
-  OmittedItem,
-  SourceRef,
-  WireErrorInfo,
-  WrapTrace,
-} from "../trace.ts"
+import type { DeliveryToolTrace, MessageTrace, OmittedItem, SourceRef, WireErrorInfo, WrapTrace } from "../trace.ts"
 import { CapabilityError } from "./env.ts"
 import { traceSource, enrichSourceWhen, prepareHat, sourceForDelivery } from "./prompt-parts.ts"
 
@@ -463,7 +444,11 @@ const compiling = <A>(f: () => A): Effect.Effect<A, CapabilityError> =>
   Effect.try({
     try: f,
     catch: (e) =>
-      new CapabilityError({ capability: "prompt", code: "rejected", message: e instanceof Error ? e.message : String(e) }),
+      new CapabilityError({
+        capability: "prompt",
+        code: "rejected",
+        message: e instanceof Error ? e.message : String(e),
+      }),
   })
 
 /** The PromptCompiler: the narrate document for a request, and an off-stage stage's document over a standing

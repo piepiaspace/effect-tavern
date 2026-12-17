@@ -9,6 +9,7 @@
       "project": ["src/**/*.ts"]
     },
     "packages/runtime": {
+      "entry": ["src/capabilities/index.ts"],
       "project": ["src/**/*.ts", "bin/**/*.ts", "support/**/*.ts"]
     },
     "packages/server": {

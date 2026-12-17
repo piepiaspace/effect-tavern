@@ -103,4 +103,3 @@ export class LookupCapability extends Context.Service<
 
 export const lookup = (input: LookupInput, models: RouteModels): Promise<LookupOutput> =>
   Effect.runPromise(routed(LookupCapability.live.execute(input), models))
-

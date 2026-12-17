@@ -1,0 +1,16 @@
+// The capabilities SDK: each capability as a direct function, a Context.Service and a plain Promise call over JSON
+// inputs and outputs, and the seams they run against (env.ts). A story runs the same functions (pipeline/bind.ts).
+export * from "./env.ts"
+export * from "./router.ts"
+export * from "./prompt.ts"
+export * from "./world.ts"
+export * from "./lookup.ts"
+export * from "./narrate.ts"
+export * from "./polish.ts"
+export * from "./record.ts"
+export * from "./theater.ts"
+export * from "./handoff.ts"
+export * from "./dream.ts"
+export * from "./transcript.ts"
+export * from "./memory-store.ts"
+export * from "./context-engine.ts"

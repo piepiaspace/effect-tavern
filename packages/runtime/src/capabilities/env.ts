@@ -1,16 +1,11 @@
 // What every capability runs against, and nothing else: the run's stop signal, where its calls report, the models it
 // may ask, and the sandbox that runs card code. A capability called alone needs none of the references (each has a
 // default) and only the services its work uses: a pure one (PromptCompiler, WorldEngine) needs none at all.
-import {
-  ModelError,
-  type BoundDecision,
-  type Message,
-  type Model,
-  type OnExchange,
-  type Question,
-  type StageOptions,
-  type Usage,
-} from "@effect-tavern/provider"
+// provider modules by path: its barrel carries developer-machine helpers (dev.ts) no browser may load
+import { ModelError, type Message, type Model, type Usage } from "@effect-tavern/provider/src/call.ts"
+import type { BoundDecision, Question } from "@effect-tavern/provider/src/decide.ts"
+import type { OnExchange } from "@effect-tavern/provider/src/exchange.ts"
+import type { StageOptions } from "@effect-tavern/provider/src/stage.ts"
 import { readFault } from "@effect-tavern/provider/src/fault.ts"
 import type { ConnectionError, NoModel } from "@effect-tavern/provider/src/providers.ts"
 import { Context, Effect, Schema } from "effect"

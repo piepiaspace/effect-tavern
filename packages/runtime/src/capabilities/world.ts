@@ -48,7 +48,6 @@ export const validateSetFieldPatches = (
   compiledState.validate(applyPatch(currentState, patches))
 }
 
-
 const WorldSource = {
   stateSpec: Schema.optionalKey(StateSpec),
   /** The card's code (`card.logic`): run in the code sandbox the caller provides. */
@@ -125,10 +124,21 @@ export const worldAct = (input: WorldActInput): Effect.Effect<WorldActOutput, Ca
   Effect.gen(function* () {
     const { compiled, logic } = yield* worldFor(input)
     if (!logic?.hasAct)
-      return yield* new CapabilityError({ capability: "world", code: "rejected", message: "card.logic.act is not declared" })
+      return yield* new CapabilityError({
+        capability: "world",
+        code: "rejected",
+        message: "card.logic.act is not declared",
+      })
     return yield* Effect.try({
       try: () => {
-        const out = computeLogicAct(logic, compiled, input.state, { events: input.events ?? [], actSeq: input.actSeq }, input.node, input.action)
+        const out = computeLogicAct(
+          logic,
+          compiled,
+          input.state,
+          { events: input.events ?? [], actSeq: input.actSeq },
+          input.node,
+          input.action,
+        )
         return { ...out, events: [...out.events], ...settled(logic, applyPatch(input.state, out.patches)) }
       },
       catch: (e) => refused(e instanceof StateError ? "rejected" : "sandbox-fault")(e),
