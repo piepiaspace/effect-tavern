@@ -55,8 +55,7 @@ export interface TurnSpec {
 }
 
 /** `bound`'s host for work of `stage`: closed when the plan closes it (capabilities/router.ts). */
-export const gated = (plan: ExecutionPlan["stages"], stage: PipelineStage) =>
-  plan[stage] ? {} : ({ closed: stage } as const)
+const gated = (plan: ExecutionPlan["stages"], stage: PipelineStage) => (plan[stage] ? {} : ({ closed: stage } as const))
 
 const narrated = (stages: StageMap, n: Extract<NarrateOutput, { kind: "prose" }>): StageMap =>
   n.end === "truncated" ? { ...stages, narrate: n.fault ? faulted(n.fault) : { status: "failed" } } : stages
