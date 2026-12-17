@@ -50,7 +50,7 @@ test("bundle media reach the sandbox snapshot as absolute URLs on the page's hre
       node,
       latest: true,
       interactive: false,
-      status: { phase: "idle", busy: false, streaming: false },
+      status: { phase: "idle", busy: false, streaming: false, runId: null },
     })
     const src = Object.values(snapshot.media.portraits)[0]?.src
     assert.equal(
