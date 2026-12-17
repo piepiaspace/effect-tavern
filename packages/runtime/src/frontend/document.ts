@@ -166,19 +166,10 @@ const buildPreludeScript = (
       post({ kind: "rpc", reqId: id, call: call });
     });
   }
-  function measureHeight() {
-    var body = document.body;
-    if (!body) return 0;
-    var cs = window.getComputedStyle ? window.getComputedStyle(body) : null;
-    var mt = cs ? parseFloat(cs.marginTop) || 0 : 0;
-    var mb = cs ? parseFloat(cs.marginBottom) || 0 : 0;
-    var rect = body.getBoundingClientRect ? body.getBoundingClientRect().height : 0;
-    return Math.max(0, Math.ceil(Math.max(rect, body.offsetHeight) + mt + mb));
-  }
   function sendReady() {
     if (readySent) return;
     readySent = true;
-    post({ kind: "ready", height: surface === "inline" ? measureHeight() : 0 });
+    post({ kind: "ready", height: 0, width: window.innerWidth || 0 });
   }
   window.addEventListener("message", function(ev) {
     if (port) return;
@@ -197,35 +188,83 @@ const buildPreludeScript = (
     reportError(ev.reason || "Unhandled rejection");
   });
   if (surface === "inline") {
+    // The frame is as tall as its content: a fragment's #__tavern_inline_root__ (a flow-root, so its children's margins
+    // stay inside it), a full document's <html> (its height is auto and its overflow hidden, so neither box is the
+    // viewport and neither sticks at the frame's height once the content shrinks). Measured as the ResizeObserver
+    // reports, after layout and before paint, and posted at once.
     var lastH = -1;
-    var sizeQueued = false;
-    var observing = false;
+    var lastW = -1;
+    var pressed = null;
+    var pressedAt = -Infinity;
+    var press = function(ev) {
+      var t = ev.target;
+      pressed = t && t.nodeType === 1 ? t : (t && t.parentElement) || null;
+      pressedAt = performance.now();
+    };
+    window.addEventListener("pointerdown", press, true);
+    window.addEventListener("keydown", press, true);
+    var sizeBox = function() {
+      return document.getElementById("__tavern_inline_root__") || document.documentElement;
+    };
     var syncSize = function() {
-      sizeQueued = false;
-      var h = measureHeight();
-      if (h !== lastH) { lastH = h; post({ kind: "resize", height: h }); }
+      var h = Math.max(0, Math.ceil(sizeBox().getBoundingClientRect().height));
+      var w = document.documentElement.clientWidth || window.innerWidth || 0;
+      if (!readySent) {
+        readySent = true;
+        lastH = h;
+        lastW = w;
+        post({ kind: "ready", height: h, width: w });
+        return;
+      }
+      if (h === lastH && w === lastW) return;
+      lastH = h;
+      lastW = w;
+      var msg = { kind: "resize", height: h, width: w, userInitiated: false };
+      if (pressed && pressed.isConnected && performance.now() - pressedAt <= 400) {
+        msg.userInitiated = true;
+        msg.anchorOffsetTop = pressed.getBoundingClientRect().top;
+      }
+      post(msg);
     };
-    var scheduleSize = function() {
-      if (sizeQueued) return;
-      sizeQueued = true;
-      setTimeout(syncSize, 0);
-    };
+    var observing = false;
     var startObserving = function() {
-      if (observing || !document.body) return;
+      if (observing || typeof ResizeObserver !== "function") return;
       observing = true;
-      if (typeof ResizeObserver === "function") {
-        var ro = new ResizeObserver(scheduleSize);
-        ro.observe(document.body);
+      new ResizeObserver(syncSize).observe(sizeBox());
+    };
+    // vh, vmin, vmax and vb inside an auto-height frame measure the frame itself: content sized by them holds the frame
+    // at whatever height it reached. Said once per document.
+    var unitsChecked = false;
+    var VIEWPORT_UNIT = /(?:^|[^A-Za-z0-9_.-])-?(?:[0-9]+[.]?[0-9]*|[.][0-9]+)[dsl]?v(?:h|min|max|b)(?![A-Za-z0-9_-])/;
+    var checkViewportUnits = function() {
+      if (unitsChecked) return;
+      unitsChecked = true;
+      var hit = false;
+      var sheets = document.styleSheets;
+      for (var i = 0; i < sheets.length && !hit; i++) {
+        var rules;
+        try { rules = sheets[i].cssRules; } catch (_) { continue; }
+        for (var j = 0; j < rules.length; j++) {
+          if (VIEWPORT_UNIT.test(rules[j].cssText)) { hit = true; break; }
+        }
       }
-      if (typeof MutationObserver === "function") {
-        var mo = new MutationObserver(scheduleSize);
-        mo.observe(document.body, { childList: true, subtree: true, attributes: true, characterData: true });
+      if (!hit) {
+        var styled = document.querySelectorAll("[style]");
+        for (var k = 0; k < styled.length; k++) {
+          if (VIEWPORT_UNIT.test(styled[k].getAttribute("style") || "")) { hit = true; break; }
+        }
+      }
+      if (hit) {
+        warnContract(
+          "inline-viewport-unit",
+          "an inline view is as tall as its content; vh/vmin/vmax measure the frame itself and hold it at its height: size with content, px or rem"
+        );
       }
     };
-    var onDomReady = function() { sendReady(); startObserving(); syncSize(); };
+    var onDomReady = function() { startObserving(); syncSize(); };
     if (document.readyState !== "loading") onDomReady();
     else document.addEventListener("DOMContentLoaded", onDomReady);
-    window.addEventListener("load", onDomReady);
+    window.addEventListener("load", function() { onDomReady(); checkViewportUnits(); });
   } else {
     window.addEventListener("DOMContentLoaded", sendReady);
     window.addEventListener("load", sendReady);
@@ -278,6 +317,17 @@ const buildPreludeScript = (
       var call = { method: "act", type: String(type) };
       if (payload !== undefined) call.payload = payload;
       return rpc(call);
+    },
+    stop: function() {
+      var runId = snap.status && snap.status.runId;
+      if (typeof runId === "string") post({ kind: "control", signal: { action: "stop", runId: runId } });
+    },
+    skipStage: function(stage, nodeId) {
+      var runId = snap.status && snap.status.runId;
+      if (typeof runId !== "string") return;
+      var signal = { action: "skipStage", runId: runId, stage: String(stage) };
+      if (nodeId !== undefined) signal.nodeId = nodeId;
+      post({ kind: "control", signal: signal });
     }
   };
   if (snap.theme) updateTokens(undefined, snap.theme.scheme);
@@ -286,6 +336,15 @@ const buildPreludeScript = (
 }
 
 const isFullDocument = (html: string): boolean => /^\s*(?:<!doctype\s+html|<html[\s>])/i.test(html)
+
+const hasViewportMeta = (html: string): boolean => /<meta\b[^>]*\bname\s*=\s*["']?viewport\b/i.test(html)
+
+/** An inline frame's own boxes, last in the head so they hold over the author's: no root scroll (CSS Overflow 3 reads a
+ *  visible viewport as auto, the scrollbar flash of #347) and no height tied to the frame. A fragment's html and body
+ *  are the host's wrapper outright; a full document keeps its body's display, margins and the rest of its layout. */
+const INLINE_FRAGMENT_FRAME_CSS = `html, body { margin: 0 !important; padding: 0 !important; overflow: hidden !important; height: auto !important; min-height: 0 !important; }`
+const INLINE_DOCUMENT_FRAME_CSS = `html { overflow: hidden !important; height: auto !important; min-height: 0 !important; }
+body { height: auto !important; min-height: 0 !important; }`
 
 const insertAfterFirstTag = (doc: string, re: RegExp, snippet: string): string | null => {
   const m = re.exec(doc)
@@ -313,6 +372,7 @@ export interface BuildDocumentOptions {
  */
 export const buildFrontendDocument = ({ view, snapshot, tokensCss, mediaOrigin }: BuildDocumentOptions): string => {
   const surface = effectiveSurface(view)
+  const inline = surface === "inline"
   const scheme = snapshot.theme.scheme
   const fullDoc = isFullDocument(view.html)
   const singleConsumed = view.consumes?.length === 1 ? view.consumes[0] : undefined
@@ -320,6 +380,9 @@ export const buildFrontendDocument = ({ view, snapshot, tokensCss, mediaOrigin }
   const csp = buildFrontendCsp(collectMediaOrigins(snapshot, mediaOrigin))
   const headInjection = [
     `<meta charset="utf-8">`,
+    ...(fullDoc && hasViewportMeta(view.html)
+      ? []
+      : [`<meta name="viewport" content="width=device-width, initial-scale=1">`]),
     `<meta http-equiv="Content-Security-Policy" content="${csp}">`,
     ...(!fullDoc ? [`<style id="__tavern_base__">${escapeStyleText(FRAGMENT_BASE_CSS)}</style>`] : []),
     `<style id="__tavern_tokens__">@layer tavern.tokens {\n${escapeStyleText(rawTokens)}\n}</style>`,
@@ -327,6 +390,9 @@ export const buildFrontendDocument = ({ view, snapshot, tokensCss, mediaOrigin }
   ].join("\n")
 
   const authorCss = view.css ? `\n<style id="__tavern_author_css__">${escapeStyleText(view.css)}</style>` : ""
+  const frameCss = inline
+    ? `\n<style id="__tavern_inline__">${fullDoc ? INLINE_DOCUMENT_FRAME_CSS : INLINE_FRAGMENT_FRAME_CSS}</style>`
+    : ""
   const authorJs = view.script
     ? `\n<script id="__tavern_author_js__">\n${escapeScriptText(transpileViewScript(view.script))}\n</script>`
     : ""
@@ -336,19 +402,19 @@ export const buildFrontendDocument = ({ view, snapshot, tokensCss, mediaOrigin }
       insertAfterFirstTag(view.html, /<head[^>]*>/i, headInjection) ??
       insertAfterFirstTag(view.html, /<html[^>]*>/i, `<head>\n${headInjection}\n</head>`) ??
       `${headInjection}\n${view.html}`
-    if (authorCss) doc = insertBeforeLastTag(doc, "</head>", authorCss)
+    if (authorCss || frameCss) doc = insertBeforeLastTag(doc, "</head>", authorCss + frameCss)
     if (authorJs) doc = insertBeforeLastTag(doc, "</body>", authorJs)
     return doc
   }
 
-  const bodyStyle = surface === "inline" ? "" : ` style="height:100%"`
+  const body = inline
+    ? `<body>\n<div id="__tavern_inline_root__" style="display:flow-root">\n${view.html}\n</div>${authorJs}\n</body>`
+    : `<body style="height:100%">\n${view.html}${authorJs}\n</body>`
   return `<!doctype html>
-<html data-theme="${scheme}" style="color-scheme:${scheme}${surface === "inline" ? "" : ";height:100%"}">
+<html data-theme="${scheme}" style="color-scheme:${scheme}${inline ? "" : ";height:100%"}">
 <head>
-${headInjection}${authorCss}
+${headInjection}${authorCss}${frameCss}
 </head>
-<body${bodyStyle}>
-${view.html}${authorJs}
-</body>
+${body}
 </html>`
 }

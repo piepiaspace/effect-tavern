@@ -5,29 +5,38 @@ import {
   isViewInteractive,
 } from "@effect-tavern/runtime/src/frontend/project.ts"
 import type {
+  FrontendControlSignal,
   FrontendDiagnostic,
   FrontendRpcCall,
   FrontendSnapshot,
   FrontendStatus,
 } from "@effect-tavern/runtime/src/frontend/protocol.ts"
-import { effectiveSurface, type ViewSpec } from "@effect-tavern/runtime/src/frontend/schema.ts"
+import { effectiveSurface, effectiveWeight, type ViewSpec } from "@effect-tavern/runtime/src/frontend/schema.ts"
 import type { CardView } from "@effect-tavern/runtime/src/library.ts"
 import type { TimelineNode as Node } from "@effect-tavern/runtime/src/projection.ts"
 import { createEffect, createMemo, createSignal, For, onSettled, Show } from "solid-js"
 import { read } from "../bridge.ts"
 import { openLightbox } from "../lightbox.tsx"
-import { composition, draft, drafting, registry, stage, stories, updateComposition, working } from "../store.ts"
+import { composition, draft, registry, stories, updateComposition } from "../store.ts"
 import {
   getCachedViewHeight,
   mountFrontendHost,
   observeViewport,
+  observeWidth,
+  readerAnchor,
   setCachedViewHeight,
   type FrontendHostSession,
 } from "./host.ts"
-import { buildNodeSnapshot, createSettledNodes, runReaderRpc } from "./snapshot.ts"
+import {
+  buildNodeSnapshot,
+  createReaderStatus,
+  createSettledNodes,
+  runReaderControl,
+  runReaderRpc,
+} from "./snapshot.ts"
 import { extractHostTokensCss, observeHostTheme } from "./tokens.ts"
 
-export { buildNodeSnapshot, createSettledNodes, runReaderRpc } from "./snapshot.ts"
+export { buildNodeSnapshot, createReaderStatus, createSettledNodes, runReaderRpc } from "./snapshot.ts"
 
 export interface FrontendSandboxProps {
   readonly view: ViewSpec
@@ -36,7 +45,12 @@ export interface FrontendSandboxProps {
   readonly streamingProse?: { readonly prose: string; readonly turnNumber: number } | null
   readonly status?: FrontendStatus
   readonly composer?: { readonly text: string; readonly note: string }
-  readonly cacheKey?: string
+  /** An inline frame's height before it first measures (a historical slot's cached one). */
+  readonly initialHeight?: number
+  /** An inline frame measured its content, at the frame's width. */
+  readonly onMeasure?: (height: number, width: number) => void
+  /** A control signal from the view; the reader's Stop and skip key when none is given. */
+  readonly onControl?: (signal: FrontendControlSignal) => void
   readonly onRpc?: (call: FrontendRpcCall, signal: AbortSignal) => Promise<FrontendSnapshot | undefined>
   readonly onDiagnostic?: (diagnostic: FrontendDiagnostic) => void
   readonly onFill?: (payload: { readonly text?: string; readonly note?: string }) => void
@@ -49,8 +63,8 @@ export interface FrontendSandboxProps {
  */
 export const FrontendSandbox = (props: FrontendSandboxProps) => {
   const surface = () => effectiveSurface(props.view)
-  const initialHeight = () => (props.cacheKey ? (getCachedViewHeight(props.cacheKey) ?? 64) : 64)
-  const [height, setHeight] = createSignal(initialHeight())
+  const [height, setHeight] = createSignal(() => props.initialHeight ?? 64)
+  let sandboxEl: HTMLDivElement | undefined
   let iframeEl: HTMLIFrameElement | undefined
   let session: FrontendHostSession | undefined
   let lastProse = ""
@@ -61,11 +75,13 @@ export const FrontendSandbox = (props: FrontendSandboxProps) => {
     const host = mountFrontendHost(el, {
       viewId: props.view.id,
       initialSnapshot: snap,
-      onHeight: (h) => {
+      onSize: ({ height: h, width, anchorOffsetTop }) => {
         if (surface() !== "inline") return
+        if (anchorOffsetTop !== undefined && sandboxEl) readerAnchor.hold(sandboxEl, anchorOffsetTop)
         setHeight(h)
-        if (props.cacheKey) setCachedViewHeight(props.cacheKey, h)
+        props.onMeasure?.(h, width)
       },
+      onControl: (signal) => (props.onControl ?? runReaderControl)(signal),
       onFill: (payload) => {
         if (props.onFill) {
           props.onFill(payload)
@@ -157,10 +173,17 @@ export const FrontendSandbox = (props: FrontendSandboxProps) => {
 
   return (
     <div
+      ref={(el) => (sandboxEl = el)}
       class="frontend-sandbox"
       data-surface={surface()}
       data-view-id={props.view.id}
-      style={surface() === "inline" ? { height: `${height()}px` } : undefined}
+      style={
+        surface() === "inline"
+          ? { height: `${height()}px` }
+          : surface() === "dock"
+            ? { "flex-grow": String(effectiveWeight(props.view)) }
+            : undefined
+      }
     >
       <iframe
         ref={(el) => (iframeEl = el)}
@@ -198,9 +221,6 @@ export const LatestViewSlot = (props: {
   readonly nodes: readonly Node[]
   readonly onRpc?: (call: FrontendRpcCall, signal: AbortSignal) => Promise<FrontendSnapshot | undefined>
 }) => {
-  const phase = read(stage)
-  const busy = read(working)
-  const open = read(drafting)
   const d = read(draft)
   const comp = read(composition)
   const lib = read(stories)
@@ -212,9 +232,7 @@ export const LatestViewSlot = (props: {
   )
   const headNode = () => settled().at(-1)
   const turnNumber = () => settled().length
-  const status = createMemo<FrontendStatus>(() => ({ phase: phase() ?? "idle", busy: busy(), streaming: open() }), {
-    equals: (a, b) => a.phase === b.phase && a.busy === b.busy && a.streaming === b.streaming,
-  })
+  const status = createReaderStatus()
   const composer = createMemo(() => ({ text: comp().text, note: comp().note }), {
     equals: (a, b) => a.text === b.text && a.note === b.note,
   })
@@ -338,12 +356,19 @@ const VirtualizedNodeView = (props: {
   readonly onRpc?: (call: FrontendRpcCall, signal: AbortSignal) => Promise<FrontendSnapshot | undefined>
 }) => {
   const [inView, setInView] = createSignal(() => props.head)
+  const [width, setWidth] = createSignal(0)
   let wrapper: HTMLDivElement | undefined
 
   onSettled(() => {
     if (!wrapper) return
-    return observeViewport(wrapper, (visible) => setInView(visible))
+    const stopViewport = observeViewport(wrapper, (visible) => setInView(visible))
+    const stopWidth = observeWidth(wrapper, setWidth)
+    return () => {
+      stopViewport()
+      stopWidth()
+    }
   })
+  const cachedHeight = () => getCachedViewHeight(props.cacheKey, width())
 
   const snap = createMemo(() =>
     buildNodeSnapshot({
@@ -352,7 +377,7 @@ const VirtualizedNodeView = (props: {
       node: props.node,
       latest: props.head,
       interactive: isViewInteractive(props.view, { head: props.head }),
-      status: { phase: "idle", busy: false, streaming: false },
+      status: { phase: "idle", busy: false, streaming: false, runId: null },
     }),
   )
 
@@ -361,10 +386,16 @@ const VirtualizedNodeView = (props: {
       ref={(el) => (wrapper = el)}
       class="frontend-node-slot"
       data-view-id={props.view.id}
-      style={!inView() ? { height: `${getCachedViewHeight(props.cacheKey) ?? 64}px` } : undefined}
+      style={!inView() ? { height: `${cachedHeight() ?? 64}px` } : undefined}
     >
       <Show when={inView()}>
-        <FrontendSandbox view={props.view} snapshot={snap()} cacheKey={props.cacheKey} onRpc={props.onRpc} />
+        <FrontendSandbox
+          view={props.view}
+          snapshot={snap()}
+          initialHeight={cachedHeight()}
+          onMeasure={(height, measuredAt) => setCachedViewHeight(props.cacheKey, measuredAt, height)}
+          onRpc={props.onRpc}
+        />
       </Show>
     </div>
   )

@@ -799,6 +799,14 @@ const rules: Rule[] = [
           "warn",
         )
       }
+      if (surface !== "dock" && view.weight !== undefined) {
+        bad(
+          `weight shares a dock slot; surface "${surface}" ignores it`,
+          `${path}.weight`,
+          'remove weight or set surface: "dock"',
+          "warn",
+        )
+      }
       if (surface === "stage") {
         stageCount++
         if (stageCount > 1)

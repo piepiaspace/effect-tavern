@@ -8,6 +8,7 @@ import {
   decodeGuestMessage,
   effectiveResidency,
   effectiveSurface,
+  effectiveWeight,
   eligibleLatestViews,
   eligibleNodeViews,
   eligibleSurfaceViews,
@@ -72,7 +73,7 @@ describe("frontend/schema", () => {
 
 describe("frontend/protocol", () => {
   it("decodes valid GuestToHostMessage payloads and rejects malformed ones", () => {
-    const okReady = decodeGuestMessage({ kind: "ready", height: 120 })
+    const okReady = decodeGuestMessage({ kind: "ready", height: 120, width: 360 })
     const okAct = decodeGuestMessage({
       kind: "rpc",
       reqId: 1,
@@ -88,6 +89,65 @@ describe("frontend/protocol", () => {
     expect(Option.isSome(okAct)).toBe(true)
     expect(Option.isSome(okDiag)).toBe(true)
     expect(Option.isNone(bad)).toBe(true)
+    expect(Option.isNone(decodeGuestMessage({ kind: "ready", height: 120 }))).toBe(true)
+  })
+
+  it("decodes a resize with the press that caused it, and a stop that names its run", () => {
+    expect(
+      decodeGuestMessage({ kind: "resize", height: 200, width: 360, userInitiated: true, anchorOffsetTop: 12 }),
+    ).toEqual(Option.some({ kind: "resize", height: 200, width: 360, userInitiated: true, anchorOffsetTop: 12 }))
+    expect(decodeGuestMessage({ kind: "resize", height: 200, width: 360, userInitiated: false })).toEqual(
+      Option.some({ kind: "resize", height: 200, width: 360, userInitiated: false }),
+    )
+    expect(Option.isNone(decodeGuestMessage({ kind: "resize", height: 200, width: 360 }))).toBe(true)
+    expect(
+      Option.isNone(
+        decodeGuestMessage({ kind: "resize", height: 200, width: 360, userInitiated: true, anchorOffsetTop: "12" }),
+      ),
+    ).toBe(true)
+
+    expect(decodeGuestMessage({ kind: "control", signal: { action: "stop", runId: "3" } })).toEqual(
+      Option.some({ kind: "control", signal: { action: "stop", runId: "3" } }),
+    )
+    expect(Option.isNone(decodeGuestMessage({ kind: "control", signal: { action: "stop" } }))).toBe(true)
+    expect(
+      decodeGuestMessage({ kind: "control", signal: { action: "skipStage", runId: "3", stage: "record", nodeId: 4 } }),
+    ).toEqual(Option.some({ kind: "control", signal: { action: "skipStage", runId: "3", stage: "record", nodeId: 4 } }))
+    expect(
+      decodeGuestMessage({ kind: "control", signal: { action: "skipStage", runId: "3", stage: "theater" } }),
+    ).toEqual(Option.some({ kind: "control", signal: { action: "skipStage", runId: "3", stage: "theater" } }))
+    for (const signal of [
+      { action: "skipStage", runId: "3", stage: "narrate" },
+      { action: "skipStage", runId: "3", stage: "record", nodeId: "4" },
+      { action: "skipStage", stage: "record" },
+    ]) {
+      expect(Option.isNone(decodeGuestMessage({ kind: "control", signal }))).toBe(true)
+    }
+    expect(Option.isNone(decodeGuestMessage({ kind: "control", signal: { action: "pause", runId: "3" } }))).toBe(true)
+  })
+})
+
+describe("frontend/schema weight", () => {
+  it("shares a dock slot by a positive finite weight, 1 when unsaid, and warns where no dock reads it", () => {
+    expect(effectiveWeight(decodeView({ id: "a", surface: "dock", html: "" }))).toBe(1)
+    expect(effectiveWeight(decodeView({ id: "b", surface: "dock", weight: 2.5, html: "" }))).toBe(2.5)
+    for (const weight of [0, -1, Number.POSITIVE_INFINITY, Number.NaN, "2"]) {
+      expect(() => decodeView({ id: "c", surface: "dock", weight, html: "" })).toThrow()
+    }
+    const card = {
+      id: CardId.make("weights"),
+      title: "Weights",
+      fiction: [{ id: "base", text: "x" }],
+      lore: [],
+      guard: [],
+      greetings: [{ text: "hi" }],
+      views: [
+        decodeView({ id: "map", surface: "dock", weight: 2, html: "<div></div>" }),
+        decodeView({ id: "hud", weight: 2, html: "<div></div>" }),
+      ],
+    } as unknown as Card
+    const warned = lint(card).filter((d) => d.path.endsWith(".weight"))
+    expect(warned.map((d) => [d.path, d.level])).toEqual([["views.hud.weight", "warn"]])
   })
 })
 
@@ -121,7 +181,7 @@ describe("frontend/project", () => {
       view: decodeView({ id: "card", consumes: ["memo"], html: "" }),
       latest: true,
       interactive: true,
-      status: { phase: "idle", busy: false, streaming: false },
+      status: { phase: "idle", busy: false, streaming: false, runId: null },
       state: { hp: 10 },
       theaters: { memo: "hello" },
       turn: { id: 1, number: 1, prose: "Once upon a time" },
@@ -148,7 +208,7 @@ describe("frontend/document & kit", () => {
       view,
       latest: true,
       interactive: true,
-      status: { phase: "idle", busy: false, streaming: false },
+      status: { phase: "idle", busy: false, streaming: false, runId: null },
       state: { note: "</script><script>alert(1)</script>" },
       turn: { id: 1, number: 1, prose: "hi" },
     })
@@ -174,7 +234,7 @@ describe("frontend/document & kit", () => {
       view,
       latest: true,
       interactive: true,
-      status: { phase: "idle", busy: false, streaming: false },
+      status: { phase: "idle", busy: false, streaming: false, runId: null },
       state: {},
       turn: { id: 0, number: 0, prose: "" },
     })
@@ -192,7 +252,7 @@ describe("frontend/document & kit", () => {
       view,
       latest: true,
       interactive: true,
-      status: { phase: "idle", busy: false, streaming: false },
+      status: { phase: "idle", busy: false, streaming: false, runId: null },
       state: {},
       turn: { id: 0, number: 0, prose: "" },
       media: {
@@ -357,6 +417,9 @@ describe("frontend/dts", () => {
     expect(dts).toContain("readonly thoughts?: string;")
     expect(dts).toContain('readonly portraits: "calm" | "angry";')
     expect(dts).toContain("const tavern: TavernClient;")
+    expect(dts).toContain("readonly runId: string | null;")
+    expect(dts).toContain("stop(): void;")
+    expect(dts).toContain('skipStage(stage: "polish" | "record" | "theater" | "passage", nodeId?: number): void;')
   })
 })
 
@@ -408,6 +471,75 @@ describe("frontend/dts & card types CLI", () => {
   }, 20000)
 })
 
+describe("frontend/document inline frame (#347)", () => {
+  const snapFor = (view: ViewSpec) =>
+    projectFrontendSnapshot({
+      view,
+      latest: true,
+      interactive: true,
+      status: { phase: "idle", busy: false, streaming: false, runId: null },
+      state: {},
+      turn: { id: 0, number: 0, prose: "" },
+    })
+  const unitPattern = (doc: string): RegExp => {
+    const source = /var VIEWPORT_UNIT = \/(.+)\/;/.exec(doc)?.[1]
+    expect(source).toBeDefined()
+    return new RegExp(source!)
+  }
+
+  it("wraps a fragment in a flow-root measuring box, locks the root scroll and sizes on the observer, not a timer", () => {
+    const view = decodeView({ id: "hud", html: "<details><summary>心声</summary><p>…</p></details>" })
+    const doc = buildFrontendDocument({ view, snapshot: snapFor(view) })
+    expect(doc).toContain('<meta name="viewport" content="width=device-width, initial-scale=1">')
+    expect(doc).toMatch(/<div id="__tavern_inline_root__" style="display:flow-root">\s*<details>/)
+    expect(doc).toContain('<style id="__tavern_inline__">html, body { margin: 0 !important; padding: 0 !important;')
+    expect(doc).toContain("overflow: hidden !important")
+    expect(doc).toContain('document.getElementById("__tavern_inline_root__")')
+    expect(doc).not.toContain("setTimeout")
+    expect(doc).not.toContain("MutationObserver")
+    expect(doc).toContain('window.addEventListener("pointerdown", press, true)')
+    expect(doc).toContain("stop: function()")
+    expect(doc).toContain("skipStage: function(stage, nodeId)")
+    expect(FRAGMENT_BASE_CSS).toContain("touch-action: manipulation")
+  })
+
+  it("leaves dock and stage fragments as full-height documents with no measuring box", () => {
+    const view = decodeView({ id: "side", surface: "dock", html: "<div>dock</div>" })
+    const doc = buildFrontendDocument({ view, snapshot: snapFor(view) })
+    expect(doc).not.toContain('id="__tavern_inline_root__"')
+    expect(doc).not.toContain('id="__tavern_inline__"')
+    expect(doc).toContain('<body style="height:100%">')
+  })
+
+  it("keeps a full document's body layout, holds its root over the author's css, and keeps its own viewport meta", () => {
+    const view = decodeView({
+      id: "full",
+      html: `<!doctype html><html><head><meta name="viewport" content="width=400"><style>body{display:grid;min-height:100vh}</style></head><body><main></main></body></html>`,
+      css: "main { padding: 4px }",
+    })
+    const doc = buildFrontendDocument({ view, snapshot: snapFor(view) })
+    expect(doc.match(/name="viewport"/g)?.length).toBe(1)
+    const frame = /<style id="__tavern_inline__">([^<]*)<\/style>/.exec(doc)?.[1] ?? ""
+    expect(frame).toContain("html { overflow: hidden !important; height: auto !important; min-height: 0 !important; }")
+    expect(frame).toContain("body { height: auto !important; min-height: 0 !important; }")
+    expect(frame).not.toContain("display")
+    expect(doc.indexOf('id="__tavern_inline__"')).toBeGreaterThan(doc.indexOf('id="__tavern_author_css__"'))
+    expect(doc.indexOf('id="__tavern_inline__"')).toBeLessThan(doc.indexOf("</head>"))
+    expect(doc).not.toContain('id="__tavern_inline_root__"')
+  })
+
+  it("names viewport units, and only them, in the inline frame's one-time diagnostic", () => {
+    const view = decodeView({ id: "hud", html: "<div></div>" })
+    const units = unitPattern(buildFrontendDocument({ view, snapshot: snapFor(view) }))
+    for (const hit of ["height: 100vh;", "min-height:50dvh", "font-size: 1.5vmin", "top: -.5svh", "width: 3vb"]) {
+      expect(units.test(hit), hit).toBe(true)
+    }
+    for (const miss of [".vh-box { }", "nav { }", "--gap-vh: 2px", "width: 100vw"]) {
+      expect(units.test(miss), miss).toBe(false)
+    }
+  })
+})
+
 describe("frontend/document regression guards", () => {
   it("preserves $& / $$ / </body> literals in author script and sets first-frame dark theme", () => {
     const view = decodeView({
@@ -421,7 +553,7 @@ describe("frontend/document regression guards", () => {
       view,
       latest: true,
       interactive: true,
-      status: { phase: "idle", busy: false, streaming: false },
+      status: { phase: "idle", busy: false, streaming: false, runId: null },
       state: {},
       turn: { id: 0, number: 0, prose: "" },
       scheme: "dark",

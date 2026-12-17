@@ -41,11 +41,11 @@ views:
 
 ## 表面与驻留方式
 
-- `surface: "inline"`（默认）嵌入阅读流中：
+- `surface: "inline"`（默认）嵌入阅读流中，外框恰好等于内容高度：折叠框展开再收起，外框回到原高。内容尺寸请用内容本身、`px` 或 `rem`；框内的 `vh` 量的是外框自己，视图会提示一次。
   - `residency: "latest"`（未接管小剧场时默认）挂载在正文底部的稳定尾槽中，跨流式生成与回合结算持续保活，零重载。
   - `residency: "past"` 只显示在历史回合，方便与同一小剧场的 `latest` 实时 HUD 配对。
   - `residency: "turn"`（接管小剧场时默认）显示在每个有对应小剧场的回合，并通过视口虚拟化按需挂载。
-- `surface: "dock"` 常驻在阅读器一侧（`dock: "side" | "top" | "bottom"`）。
+- `surface: "dock"` 常驻在阅读器一侧（`dock: "side" | "top" | "bottom"`）。同一槽位的多个 Dock 按 `weight`（默认 1）分配空间，各自独立滚动。
 - `surface: "stage"` 接管整个阅读视口，并接收分支 `history` 与 `checkout` 切换事件。
 
 `consumes` 用来接管一个或多个小剧场，让视图代替默认界面。
@@ -63,6 +63,7 @@ views:
 | `tavern.send(text, opts?)` / `tavern.demand(id)` | 提交一轮对话或按需触发一个小剧场 |
 | `tavern.act(type, payload?)` | 在 Tier 2 QuickJS 中异步执行确定性 `card.logic.act`，零模型调用 |
 | `tavern.lightbox(catalog, item)` | 在宿主灯箱中打开目录图片 |
+| `tavern.stop()` / `tavern.skipStage(stage, nodeId?)` | 停止进行中的回合，或跳过它的某个后续阶段（`polish`、`record`、`theater`、`passage`）；即使 `send` 仍在等待也立即生效，且只作用于 `status.runId` 所指的那一次运行 |
 
 宿主会在 `@layer tavern.tokens` 中暴露深浅主题 CSS 变量（`--ink`、`--line`、`--primary`、`--surface-0..3` 等），并通过 `tavern.current.theme` 与 `theme:change` 通知深浅模式。DOM 与样式完全归作者所有——完整 `<!doctype html>` 文档可以直接自带任意样式体系。
 

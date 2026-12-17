@@ -261,7 +261,7 @@ const run = async () => {
       view: probeView,
       latest: true,
       interactive: true,
-      status: { phase: "idle", busy: false, streaming: false },
+      status: { phase: "idle", busy: false, streaming: false, runId: null },
       state: { hp: 10 },
       turn: { id: 0, number: 0, prose: "" },
     })
@@ -272,6 +272,8 @@ const run = async () => {
     const [comp, setComp] = createSignal({ text: "", note: "" })
 
     const host = document.createElement("div")
+    // in the viewport: Chrome does not render a cross-origin frame out of it, so its size would not be observed
+    host.style.cssText = "position: fixed; inset: 0 0 auto 0; z-index: 1"
     document.body.append(host)
     const dispose = render(
       () => (
@@ -323,7 +325,7 @@ const run = async () => {
     }), `inline iframe shrinks back after collapse (${sandboxEl?.style.height}, fills=${JSON.stringify(fills.filter((f) => f.startsWith("SHRUNK:")))})`)
 
     // Simulate streaming phase + prose:delta without reloading iframe.
-    setStatus({ phase: "narrate", busy: true, streaming: true })
+    setStatus({ phase: "narrate", busy: true, streaming: true, runId: null })
     setStreamingProse({ prose: "晚风拂过", turnNumber: 1 })
     require(await until(
       () => fills.some((l) => l.startsWith("DELTA:")) && fills.some((l) => l.startsWith("STATUS:")),
@@ -340,7 +342,7 @@ const run = async () => {
 
     // Update snapshot after turn settles.
     setSnap({ ...baseSnap, state: { hp: 20 }, turn: { ...baseSnap.turn, id: 1, number: 1, prose: "晚风拂过。" } })
-    setStatus({ phase: "idle", busy: false, streaming: false })
+    setStatus({ phase: "idle", busy: false, streaming: false, runId: null })
     await quiet()
     require(host.querySelector("iframe") === frame, "iframe DOM reference stays identical after snapshot update")
 

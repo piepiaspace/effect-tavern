@@ -279,7 +279,7 @@ export const previewFrontendViews = (input: FrontendPreviewInput): readonly Fron
           view,
           latest: input.head,
           interactive: isViewInteractive(view, { head: input.head }),
-          status: { phase: "idle", busy: false, streaming: false },
+          status: { phase: "idle", busy: false, streaming: false, runId: null },
           state,
           derived,
           meta,
