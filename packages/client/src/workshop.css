@@ -379,7 +379,6 @@
       overscroll-behavior: contain;
       padding: var(--space-2) var(--space-4);
       margin: calc(-1 * var(--space-2)) calc(-1 * var(--space-4));
-      scrollbar-width: thin;
     }
     .workshop-openings-pane {
       min-height: 0;

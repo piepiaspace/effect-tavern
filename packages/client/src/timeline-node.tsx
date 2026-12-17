@@ -138,7 +138,7 @@ export const TimelineNodePane = (props: {
             {/* the turn's versions, over what is read: picking one changes everything under it. A row is told from
                 the others by its reply, from the sentence where they part; by its line too where the lines differ */}
             <Show when={vs().list.length > 1}>
-              <div class="flex max-h-64 flex-none flex-col gap-half overflow-y-auto overscroll-contain [scrollbar-width:thin]">
+              <div class="flex max-h-64 flex-none flex-col gap-half overflow-y-auto overscroll-contain">
                 <For each={vs().list} keyed={(s) => s.id}>
                   {(s, i) => (
                     <button

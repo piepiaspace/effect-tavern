@@ -399,7 +399,7 @@ export const CardPage = () => {
               <div class="openings-wrap">
                 {openingsHead()}
                 <ul
-                  class="openings -m-2 p-2 [list-style:''] flex flex-col gap-2 overflow-x-hidden overflow-y-auto overscroll-contain [scrollbar-width:thin]"
+                  class="openings -m-2 p-2 [list-style:''] flex flex-col gap-2 overflow-x-hidden overflow-y-auto overscroll-contain"
                   role="listbox"
                   tabindex="0"
                   aria-label={t("card.pickOpening")}

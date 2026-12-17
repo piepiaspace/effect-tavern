@@ -769,8 +769,6 @@ a.btn {
   field-sizing: content;
   overflow-wrap: anywhere;
   overscroll-behavior: contain;
-  scrollbar-width: thin;
-  scrollbar-color: var(--alpha-3) transparent;
   mask-image: linear-gradient(
     to bottom,
     transparent,

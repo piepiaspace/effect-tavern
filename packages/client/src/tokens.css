@@ -8,8 +8,14 @@
 *::after {
   box-sizing: border-box;
 }
+/* One scrollbar everywhere: a quiet thumb at a thin width, and the browser and OS decide when a bar shows. The color
+   inherits from :root; the width does not, so it is set on every element. Any later layer overrides either. */
+* {
+  scrollbar-width: thin;
+}
 :root {
   color-scheme: light dark;
+  scrollbar-color: var(--line-strong) transparent;
   &[data-theme="light"] {
     color-scheme: light;
   }

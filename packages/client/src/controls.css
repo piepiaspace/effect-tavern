@@ -1,28 +1,5 @@
 /* Site-wide base controls (controls.tsx, family.tsx) + shared cross-sheet defaults (zero-specificity :where). */
 :where(
-  .scroll,
-  .scroller,
-  .inspect .pane,
-  .inspect .dscroll,
-  .status-body,
-  .status-body > *,
-  .workshop-body,
-  .manifest .intro,
-  .manifest .opening .wscroll,
-  .field-well textarea,
-  .well-full,
-  .modal-body
-) {
-  scrollbar-width: thin;
-  scrollbar-color: transparent transparent;
-  transition: scrollbar-color var(--dur-3) var(--ease);
-  @media (hover: hover) and (pointer: fine) {
-    &:hover {
-      scrollbar-color: var(--alpha-2) transparent;
-    }
-  }
-}
-:where(
   .prompt-pop,
   .pack-transfer-pop,
   .tag-pop,
