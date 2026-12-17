@@ -6,9 +6,18 @@ import { holds, type Cond, type State as Paths } from "../cond.ts"
 import { expand } from "../names.ts"
 import { recordAsk } from "../request.ts"
 import { compileState, JsonPatchOp, mergeDraft, recordOutputSchema, StateSpec, type CompiledState } from "../state.ts"
+import { refuseLogicOwned } from "../state-authority.ts"
+import type { Hat } from "../fragment.ts"
 import type { CompiledLogic } from "../state-check.ts"
 import { Catalog } from "../theater.ts"
-import { asCapabilityError, CapabilityError, ModelRouter, type ModelFailure } from "./env.ts"
+import {
+  asCapabilityError,
+  CapabilityError,
+  CodeSandbox,
+  ModelRouter,
+  sandboxedLogic,
+  type ModelFailure,
+} from "./env.ts"
 import { OffstageContext, offstageFor } from "./prompt.ts"
 import { routed, type RouteModels } from "./router.ts"
 
@@ -50,6 +59,9 @@ export const RecordInput = Schema.Struct({
   context: Schema.optionalKey(Schema.Record(Schema.String, Schema.Json)),
   /** The seed the card's `normalize` runs under. */
   seed: Schema.optionalKey(Schema.Number),
+  /** The card's code (`card.logic`): its `normalize` shapes what Record writes, run in the code sandbox the caller
+   *  provides. */
+  logic: Schema.optionalKey(Schema.String),
 })
 
 export const RecordOutput = Schema.Struct({
@@ -58,56 +70,67 @@ export const RecordOutput = Schema.Struct({
 })
 export type RecordOutput = typeof RecordOutput.Type
 
-/** Record's input, its state given as the JSON spec or as the process's compiled handle, and the card's compiled
- *  logic when its `normalize` should shape what Record writes. */
-export type RecordInput = Omit<typeof RecordInput.Type, "stateSpec" | "context"> & {
+/** Record's input, its state and the card's code given as JSON (spec and source) or as the process's compiled
+ *  handles. */
+export type RecordInput = Omit<typeof RecordInput.Type, "stateSpec" | "context" | "logic"> & {
   readonly stateSpec: StateSpec | CompiledState
   readonly context?: Paths
-  readonly logic?: Pick<CompiledLogic, "hasNormalize" | "normalize">
+  readonly logic?: string | Pick<CompiledLogic, "hasNormalize" | "normalize">
 }
 
 export const compiledOf = (spec: StateSpec | CompiledState): CompiledState =>
   "bakePatch" in spec ? spec : compileState(spec)
 
-export const executeRecord = (input: RecordInput): Effect.Effect<RecordOutput, ModelFailure, ModelRouter> =>
-  Effect.gen(function* () {
+/** Record's document for the model that reads it: the prior state, the shape it may write, and the scene. */
+export const recordDocument = (input: RecordInput, hatOf: (id: string) => Hat | undefined) => {
+  const compiled = compiledOf(input.stateSpec)
+  const { prose, input: line } = sceneOf(input.scene)
+  const names = input.standingContext?.names ?? {}
+  return offstageFor(
+    { ...input.standingContext, input: line },
+    hatOf,
+  )(recordAsk({ state: JSON.stringify(input.priorState), schema: expand(compiled.tsSignature, names), prose }))
+}
+
+/** Record over the scene. Card code given as source is compiled in the caller's sandbox, refused when there is none; a
+ *  compiled handle (a story's) never is. */
+export function executeRecord(
+  input: RecordInput & { readonly logic?: Exclude<RecordInput["logic"], string> },
+): Effect.Effect<RecordOutput, ModelFailure, ModelRouter>
+export function executeRecord(
+  input: RecordInput,
+): Effect.Effect<RecordOutput, ModelFailure | CapabilityError, ModelRouter>
+export function executeRecord(
+  input: RecordInput,
+): Effect.Effect<RecordOutput, ModelFailure | CapabilityError, ModelRouter> {
+  return Effect.gen(function* () {
     const compiled = compiledOf(input.stateSpec)
     if (compiled.isEmpty) return { patches: [], events: [] }
     const router = yield* ModelRouter
     const base = input.priorState
     const context: Paths = input.context ?? { state: base }
-    const { prose, input: line } = sceneOf(input.scene)
-    const names = input.standingContext?.names ?? {}
-    const logic = input.logic
+    const logic = typeof input.logic === "string" ? yield* sandboxedLogic("record", input.logic) : input.logic
     const normalize = logic?.hasNormalize
       ? (next: Schema.Json, prev: Schema.Json) => logic.normalize(next, prev, input.seed)
       : undefined
     const schema = recordOutputSchema(compiled, input.catalogs ?? [], (when) => holds(when as Cond, context))
     let settled: RecordOutput = { patches: [], events: [] }
-    yield* router.object(
-      "record",
-      schema as Schema.Codec<unknown>,
-      offstageFor(
-        { ...input.standingContext, input: line },
-        router.hat,
-      )(recordAsk({ state: JSON.stringify(base), schema: expand(compiled.tsSignature, names), prose })),
-      {
-        // A sparse draft over the prior state.
-        validate: (value) => {
-          const raw = value as { state?: Schema.Json; events?: readonly string[] }
-          settled = {
-            patches: compiled.bakePatch(
-              base,
-              raw.state !== undefined ? mergeDraft(base, raw.state, compiled) : base,
-              normalize,
-            ),
-            events: raw.events ?? [],
-          }
-        },
+    yield* router.object("record", schema as Schema.Codec<unknown>, recordDocument(input, router.hat), {
+      // A sparse draft over the prior state.
+      validate: (value) => {
+        const raw = value as { state?: Schema.Json; events?: readonly string[] }
+        const draft = raw.state !== undefined ? mergeDraft(base, raw.state, compiled) : base
+        // what card.logic owns is read, never written, here
+        refuseLogicOwned(compiled, base, draft)
+        settled = {
+          patches: compiled.bakePatch(base, draft, normalize),
+          events: raw.events ?? [],
+        }
       },
-    )
+    })
     return settled
   })
+}
 
 /** @effect-expect-leaking ModelRouter: the router is the run's (its reporting and its Stop), provided per call. */
 export class RecordCapability extends Context.Service<
@@ -119,5 +142,9 @@ export class RecordCapability extends Context.Service<
   }
 }
 
-export const record = (input: RecordInput, models: RouteModels): Promise<RecordOutput> =>
-  Effect.runPromise(routed(RecordCapability.live.execute(input), models))
+/** Record on `models`; card code given as source runs in `sandbox`. */
+export const record = (
+  input: RecordInput,
+  models: RouteModels,
+  sandbox?: CodeSandbox["Service"],
+): Promise<RecordOutput> => Effect.runPromise(routed(RecordCapability.live.execute(input), models, sandbox))

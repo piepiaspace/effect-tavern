@@ -1,4 +1,5 @@
 import { Effect, JsonPatch, JsonSchema, Schema, SchemaRepresentation } from "effect"
+import { withoutLogicOwned } from "./partial-json-schema.ts"
 import { isComplexRepresentation } from "./state-complexity.ts"
 import { renderTsSignature, selectVisibleUnionBranch } from "./state-representation.ts"
 import {
@@ -456,7 +457,7 @@ export const recordOutputSchema = (
   catalogs: readonly CatalogLike[] = [],
   isOpen: (when: unknown) => boolean = () => true,
 ): Schema.Top => {
-  const partial = partialJsonSchema(compiled.spec.schema)
+  const partial = partialJsonSchema(withoutLogicOwned(compiled.spec.schema))
   const resolved = catalogs.length
     ? (resolveCatalogsInJsonSchema(partial, catalogs, isOpen) ?? {
         type: "object",

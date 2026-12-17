@@ -8,7 +8,7 @@ import { NodeId } from "../ids.ts"
 import { Rejected } from "../rejected.ts"
 import { compileState, StateSpec } from "../state.ts"
 import { engineFor, historyPort } from "./engine.ts"
-import { asCapabilityError, CapabilityError, ModelRouter, type ModelFailure } from "./env.ts"
+import { asCapabilityError, CapabilityError, CodeSandbox, ModelRouter, type ModelFailure } from "./env.ts"
 import { OffstageContext, offstageFor } from "./prompt.ts"
 import { routed, type RouteModels } from "./router.ts"
 import { branchOf, NoteJson, NoteOpJson, notesOf, TranscriptTurn } from "./transcript.ts"
@@ -79,5 +79,6 @@ export class DreamCapability extends Context.Service<
   }
 }
 
-export const dream = (input: DreamInput, models: RouteModels): Promise<DreamResult> =>
-  Effect.runPromise(routed(DreamCapability.live.execute(input), models))
+/** A dream on `models`; with a code sandbox, the model reads the history and notes in Code Mode. */
+export const dream = (input: DreamInput, models: RouteModels, sandbox?: CodeSandbox["Service"]): Promise<DreamResult> =>
+  Effect.runPromise(routed(DreamCapability.live.execute(input), models, sandbox))

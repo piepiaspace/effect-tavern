@@ -4,7 +4,7 @@
 import { compileCache, type CacheMode, type CallCadence } from "@effect-tavern/provider/src/cache.ts"
 import { signedOnly, wire, type Message, type Model } from "@effect-tavern/provider/src/call.ts"
 import type { Format } from "@effect-tavern/provider/src/url.ts"
-import { Context, Effect, Schema } from "effect"
+import { Effect, Schema } from "effect"
 import { assemble, prepareCard, type Assembly } from "../assembly.ts"
 import { activeLore, Card } from "../card.ts"
 import { type State as Paths } from "../cond.ts"
@@ -275,14 +275,14 @@ export const OffstageContext = Schema.Struct({
 })
 export type OffstageContext = typeof OffstageContext.Type
 
-export interface OffstagePromptInput extends OffstageContext {
+interface OffstagePromptInput extends OffstageContext {
   readonly ask: Ask
   readonly hat?: Hat | undefined
   readonly wire?: { readonly reasoningBack?: boolean | undefined }
 }
 
 /** An off-stage stage's messages. */
-export const compileOffstage = (o: OffstagePromptInput): Message[] => {
+const compileOffstage = (o: OffstagePromptInput): Message[] => {
   const prepHat = o.hat ? prepareHat(o.hat, o.names ?? {}) : undefined
   return request(
     {
@@ -451,22 +451,9 @@ const compiling = <A>(f: () => A): Effect.Effect<A, CapabilityError> =>
       }),
   })
 
-/** The PromptCompiler: the narrate document for a request, and an off-stage stage's document over a standing
- *  context. No model is asked. */
-export class PromptCompiler extends Context.Service<
-  PromptCompiler,
-  {
-    readonly narrate: (request: NarratePromptRequest) => Effect.Effect<CompiledPrompt, CapabilityError>
-    readonly offstage: (input: OffstagePromptInput) => Effect.Effect<Message[], CapabilityError>
-  }
->()("tavern/PromptCompiler") {
-  static readonly live: PromptCompiler["Service"] = {
-    narrate: (request) => compiling(() => compilePrompt(request)),
-    offstage: (input) => compiling(() => compileOffstage(input)),
-  }
-}
+/** The narrate document for a request (PromptCompiler's `narrate`, compiler.ts). No model is asked. */
+export const narrateDocument = (request: NarratePromptRequest): Effect.Effect<CompiledPrompt, CapabilityError> =>
+  compiling(() => compilePrompt(request))
 
 export const prompt = (request: NarratePromptRequest): Promise<CompiledPrompt> =>
-  Effect.runPromise(PromptCompiler.live.narrate(request))
-export const offstagePrompt = (input: OffstagePromptInput): Promise<Message[]> =>
-  Effect.runPromise(PromptCompiler.live.offstage(input))
+  Effect.runPromise(narrateDocument(request))

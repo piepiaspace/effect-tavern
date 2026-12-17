@@ -16,20 +16,23 @@ export const TranscriptTurn = Schema.Struct({
 })
 export type TranscriptTurn = typeof TranscriptTurn.Type
 
+/** A turn as a log node under `parent`. */
+export const turnOf = (t: TranscriptTurn, parent: number | null): Turn => ({
+  id: NodeId.make(t.id),
+  parent: parent === null ? null : NodeId.make(parent),
+  input: { text: t.input ?? "", ...(t.note !== undefined && { note: t.note }) },
+  deliveries: [],
+  read: [],
+  end: "end",
+  reply: t.prose ? [{ type: "text", text: t.prose }] : [],
+  patches: [],
+  events: [],
+  theaters: {},
+})
+
 /** A history as the branch of turns it is, each the child of the one before. */
 export const branchOf = (turns: readonly TranscriptTurn[]): Turn[] =>
-  turns.map((t, i) => ({
-    id: NodeId.make(t.id),
-    parent: i ? NodeId.make(turns[i - 1].id) : null,
-    input: { text: t.input ?? "", ...(t.note !== undefined && { note: t.note }) },
-    deliveries: [],
-    read: [],
-    end: "end",
-    reply: t.prose ? [{ type: "text", text: t.prose }] : [],
-    patches: [],
-    events: [],
-    theaters: {},
-  }))
+  turns.map((t, i) => turnOf(t, i ? turns[i - 1].id : null))
 
 /** A story's turn as the history an outside caller would hand in. */
 export const transcriptOf = (t: Turn): TranscriptTurn => ({

@@ -13,6 +13,7 @@ export interface PureInvoker {
 export interface LogicActResult {
   readonly state: Schema.Json
   readonly events?: readonly string[]
+  readonly narrative?: readonly string[]
 }
 
 export interface CompiledLogic {
@@ -55,7 +56,9 @@ export const compileCardLogic = (source: string, preparePure: (src: string) => P
       if (!hasAct) throw new StateError({ message: "card.logic.act is not declared" })
       const out = invoke("act", [state, action], seed !== undefined ? { seed } : undefined)
       if (!out || typeof out !== "object" || Array.isArray(out) || !("state" in out)) {
-        throw new StateError({ message: "card.logic.act must return an object of shape { state, events? }" })
+        throw new StateError({
+          message: "card.logic.act must return an object of shape { state, events? }",
+        })
       }
       const rec = out as Record<string, Schema.Json>
       if (rec.events !== undefined) {
@@ -63,9 +66,13 @@ export const compileCardLogic = (source: string, preparePure: (src: string) => P
           throw new StateError({ message: "card.logic.act events must be an array of strings" })
         }
       }
+      const told = typeof rec.narrative === "string" ? [rec.narrative] : rec.narrative
+      if (told !== undefined && (!Array.isArray(told) || !told.every((t): t is string => typeof t === "string")))
+        throw new StateError({ message: "card.logic.act narrative must be a string or an array of strings" })
       return {
         state: rec.state,
         ...(rec.events && rec.events.length ? { events: rec.events } : {}),
+        ...(told?.length && { narrative: told }),
       }
     },
   }

@@ -4,7 +4,6 @@ import type { Assembly } from "../assembly.ts"
 import type { Greeting } from "../card.ts"
 import { createContextEngine, type StoryContextPort } from "../context-engine/index.ts"
 import type { Derived } from "../derived.ts"
-import { divertQuestions, divertSelect } from "../decision.ts"
 import { NodeId } from "../ids.ts"
 import { prose as proseOf, type Input, type Opening } from "../journal.ts"
 import * as Log from "../log.ts"
@@ -12,7 +11,9 @@ import { Rejected } from "../rejected.ts"
 import type { RunCodeModeEffect } from "../sandbox/index.ts"
 import type { Change, Events, StageAction, Turn, TurnError } from "../session.ts"
 import { setStage, type PostStageId } from "../stage-state.ts"
-import { applyDiverts, expandStorybookText, planDiverts, settlePureDiverts, type KnotId } from "../storybook.ts"
+import type { KnotId } from "../storybook.ts"
+import { executeDivert } from "../capabilities/divert.ts"
+import { bound } from "./bind.ts"
 import { offstageOver } from "../capabilities/prompt.ts"
 import { callsFor, type ModelServices } from "./calls.ts"
 import { emitting, type Emit } from "./events.ts"
@@ -87,8 +88,8 @@ export const pipelineFor = (
     return rest
   }
 
-  /** Post-turn backward storybook divert evaluation: pure `when` edges fire in 0ms; semantic `cue` edges use
-   *  `calls.decisionPass` over the completed `<scene>`. When the probe is absent, blocked, or unsettled (`undefined`),
+  /** Post-turn backward storybook divert evaluation (capabilities/divert.ts): pure `when` edges fire in 0ms; semantic
+   *  `cue` edges ask the decision model over the completed `<scene>`. When the probe is absent, blocked, or unsettled (`undefined`),
    *  the knot stays put — never speculatively advancing or injecting directions. */
   const evaluateStorybook = (
     emit: Emit,
@@ -106,29 +107,21 @@ export const pipelineFor = (
       const settledPath = [...parentPath, draft]
       const after = derived.at(settledPath)
       const scope = after.context()
-      const { pureFired, cueProbes } = planDiverts(book, beforeIds, scope, after.events)
-      let firedCueIds = new Set<string>()
-      if (cueProbes.length) {
-        const text = proseOf(draft)
-        const names = scene.layer().names
-        const expandedProbes = cueProbes.map((p) => ({
-          ...p,
-          label: expandStorybookText(p.label, names, scope),
-          cue: expandStorybookText(p.cue, names, scope),
-        }))
-        const q = divertQuestions({ scene: text, input: draft.input, probes: expandedProbes })
-        const decided = yield* calls.decisionPass(
-          emit,
-          "record",
-          q.state,
-          q.questions,
-          (answers) => divertSelect(answers, expandedProbes),
-          { semantic: true, onUnsettled: "skip", fullText: text ? { node: nodeId, path: settledPath } : undefined },
-        )
-        if (decided?.length) firedCueIds = new Set(decided)
-      }
-      if (!firedCueIds.size) return undefined
-      return settlePureDiverts(book, applyDiverts(beforeIds, pureFired, firedCueIds, cueProbes), scope, after.events)
+      const text = proseOf(draft)
+      const { activeKnots, fired } = yield* executeDivert({
+        storybook: book,
+        activeKnots: beforeIds,
+        scene: {
+          kind: "prose",
+          prose: text,
+          playerLine: draft.input.text,
+          ...(draft.input.note !== undefined && { playerNote: draft.input.note }),
+        },
+        context: scope,
+        events: after.events,
+        names: scene.layer().names,
+      }).pipe(bound(calls, emit, undefined, { scene: { node: nodeId, path: settledPath } }))
+      return fired.length ? activeKnots : undefined
     })
 
   /** The storybook moves on the committed scene whether or not record wrote anything (#346): when record fails, or the
