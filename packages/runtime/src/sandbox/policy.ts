@@ -22,9 +22,11 @@ export interface Budget {
   maxDecisions: number
 }
 export type Policy = Partial<Budget> & { seed?: number }
+/** Card logic, run synchronously. The time limit only stops a runaway loop. It is wall time, so it is set far above what
+ *  a rule needs: a busy machine must not fail a sound one. */
 export const PURE: Budget = {
-  cpuMs: 50,
-  timeoutMs: 50,
+  cpuMs: 1000,
+  timeoutMs: 1000,
   memoryBytes: 8 << 20,
   maxBytes: 256 << 10,
   maxCalls: 0,
