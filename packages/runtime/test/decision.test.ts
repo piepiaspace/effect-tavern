@@ -62,7 +62,9 @@ test("a Stop while opening or answering a Decision ends the turn without a fallb
         assert.fail(`${phase} requested its language model (stop at ${stopAt}, stopped=${halt.signal.stopped()})`),
     })
     const root = session.greet({ text: "Opening." }).node!
-    const events = await Effect.runPromise(Stream.runCollect(session.act(root.id, { text: "gate" }, halt.signal)))
+    const events = await Effect.runPromise(
+      Stream.runCollect(session.advance({ parent: root.id, input: { text: "gate" } }, halt.signal)),
+    )
     assert.equal(sent, stopAt === "open" ? 0 : 1)
     assert.ok(events.filter((e) => e.kind === "stage" && e.phase === "lookup").length <= 1)
     const calls = events.filter((e) => e.kind === "call")

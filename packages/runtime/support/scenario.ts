@@ -195,14 +195,17 @@ export const playScenario = async (
         if (session.log.head === null)
           throw new Error("act step requires an active node (set greeting or run a turn first)")
         const before = session.node(session.log.head).state
-        session.logicAct(session.log.head, step.act)
+        session.amendAct(session.log.head, step.act)
         for (const field of unmarkedLogicWrites(compiled, before, session.node(session.log.head).state))
           if (!notes.some((n) => n.field === field)) notes.push({ step: i + 1, act: step.act.type, field })
       } else {
         const failed: { product: string; message: string }[] = []
         await Effect.runPromise(
           Stream.runForEach(
-            session.act(session.log.head, { text: step.text ?? "", note: step.note, invoke: step.invoke }),
+            session.advance({
+              parent: session.log.head,
+              input: { text: step.text ?? "", note: step.note, invoke: step.invoke },
+            }),
             (e) =>
               Effect.sync(() => {
                 if (e.kind === "call" && e.product && e.fault)

@@ -56,7 +56,7 @@ test("a host without a page serves the API alone", async () => {
           ...(body === undefined ? {} : { body: JSON.stringify(body) }),
         })
       assert.equal((await http(remote, "/bun:info")).status, 404)
-      const invalid = { kind: "act", input: { text: 42 } }
+      const invalid = { kind: "advance", input: { text: 42 } }
       assert.throws(() => lib.submit(direct, invalid))
       assert.equal((await http(remote, "/", "POST", invalid)).status, 400)
       assert.throws(() => lib.packs.put({ id: "p", name: 42 }))
@@ -94,7 +94,7 @@ test("a host without a page serves the API alone", async () => {
         record = resolve
       })
       const done = collect(
-        lib.submit(direct, { kind: "act", input: { text: "go" } }).pipe(
+        lib.submit(direct, { kind: "advance", input: { text: "go" } }).pipe(
           Stream.tap((event) =>
             Effect.sync(() => {
               if (event.kind === "stage" && event.phase === "record") record()
@@ -188,7 +188,7 @@ test("Hold one model response until the other branch has published its change on
           { via: "file" },
         )
         const id = lib.stories.create(card.id)
-        const act = { kind: "act", input: { text: "go" } }
+        const act = { kind: "advance", input: { text: "go" } }
         const s = lib.session(id)
         const ended = collect(
           lib.submit(id, act).pipe(

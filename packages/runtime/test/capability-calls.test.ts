@@ -316,7 +316,7 @@ test("a story refuses a player's edit to a field card.logic owns, and its act st
   })
   const root = S.greet({ text: "Dice on the table." }).node!
   assert.throws(() => S.setField(root.id, [{ op: "replace", path: "/rolls", value: [1] }]), /rolls.*card\.logic alone/)
-  S.logicAct(root.id, { type: "roll" })
+  S.amendAct(root.id, { type: "roll" })
   assert.deepEqual(S.node(root.id).state, { rolls: [6] })
 })
 
@@ -357,7 +357,7 @@ test("record in Code Mode is refused a commit that writes a field card.logic own
     runCodeModeEffect: bunRunCodeModeEffect,
   })
   const root = S.greet({ text: "The tavern." }).node!
-  await Effect.runPromise(Stream.runDrain(S.act(root.id, { text: "Pay five gold." })))
+  await Effect.runPromise(Stream.runDrain(S.advance({ parent: root.id, input: { text: "Pay five gold." } })))
   assert.equal(commits.length, 2)
   assert.match(commits[1], /rolls.*card\.logic alone/)
   assert.deepEqual(S.node(S.log.head!).state, { gold: 5, rolls: [] })

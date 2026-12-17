@@ -2,6 +2,7 @@ import { Effect } from "effect"
 import type { ContextEngine } from "../../context-engine/index.ts"
 import { epoch } from "../../history.ts"
 import type { NodeId } from "../../ids.ts"
+import type { ExecutionPlan } from "../../plan.ts"
 import { prose } from "../../journal.ts"
 import type { Events, Turn } from "../../session.ts"
 import { bound } from "../bind.ts"
@@ -27,13 +28,14 @@ export const motifsFor = (
   story: StoryLog,
   calls: ReturnType<typeof callsFor>,
   contextEngine: ContextEngine,
+  planAt: (id: NodeId) => ExecutionPlan["stages"],
 ) => {
   /** Nodes are immutable and replaced on amendment. Compare the captured branch immediately before the synchronous
    *  write, even if a provider returns after cancellation. */
   const prepareMotifs = (nodeId: NodeId, active: () => boolean): Events | undefined => {
     const path = story.chain(nodeId)
     const node = path.at(-1)!
-    if (!settled(node)) return
+    if (!settled(node) || !planAt(nodeId).offstage) return
     if (recentSceneCount(epoch(path)) < 3 || !echoEnabled(scene.layer().polish?.echo)) return
     // A dormant rule alone never starts a model call.
     if (node.rawProse === undefined && !calls.hasDecision()) return

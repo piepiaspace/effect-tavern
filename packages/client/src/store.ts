@@ -557,6 +557,8 @@ const applyNow = (e: Wire): void => {
       }
       running(null)
       return
+    case "plan": // the turn's plan, for those who explain it: the reader draws what lands
+      return
     case "attach":
       // the turn as it stands: its prose so far drawn at once, the live deltas playing on from there (the switch here
       // reset the playout, so the loop is told the prose is still coming). `fresh` is the server's: an act's line that
@@ -669,7 +671,6 @@ export const dismiss = (): void => {
   registry.set(draft, null)
   registry.set(error, null)
 }
-
 /** The turn did not become a node: its line and note go back into their boxes (unless the reader has typed since). */
 export const withdraw = (): void => {
   const d = registry.get(draft)
@@ -677,7 +678,6 @@ export const withdraw = (): void => {
   const b = boxesOf(d.input)
   registry.set(composition, d.composition ?? { ...b, noteOpen: !!b.note, invocations: d.invocations ?? [] })
 }
-
 // Revise: the bubble puts the turn's input in the composer, line and note in their boxes (what was there is stashed,
 // back on cancel); Send makes a new turn beside it (turn.ts `act`), Keep a sibling with the prose kept (`keep`).
 // Revising ends when the node lands (`settle`), so a failed send puts the input back under the same revision.

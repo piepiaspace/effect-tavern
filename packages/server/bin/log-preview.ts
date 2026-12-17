@@ -91,7 +91,7 @@ export const play = async (screen: Screen, lang: Lang = "zh"): Promise<void> => 
     }
     const say = async (s: StoryId, provider: (typeof providers)[number], text: string) => {
       lib.routing.write({ default: { provider: provider[0], model: provider[2] } })
-      await Effect.runPromise(Effect.exit(Stream.runDrain(lib.turn(s).start({ kind: "act", input: { text } }))))
+      await Effect.runPromise(Effect.exit(Stream.runDrain(lib.turn(s).start({ kind: "advance", input: { text } }))))
     }
     const star = story("伴星", { setting: shaped })
     await say(star, providers[0], "你好")

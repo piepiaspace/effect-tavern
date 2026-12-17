@@ -17,7 +17,7 @@ import { defects, quiet, tracked, until } from "./settle.ts"
 import { postResult } from "./media-transport.ts"
 import "../src/app.css"
 
-let failNextLogicAct409 = false
+let failNextAmendAct409 = false
 let checkoutGate: Promise<void> | null = null
 let checkoutSeen = false
 const rawFetch = globalThis.fetch.bind(globalThis)
@@ -25,8 +25,8 @@ const baseTrackedFetch = tracked(rawFetch)
 const interceptedFetch: typeof fetch = Object.assign(
   async (input: RequestInfo | URL, init?: RequestInit): Promise<Response> => {
     const body = typeof init?.body === "string" ? init.body : ""
-    if (failNextLogicAct409 && body.includes('"logicAct"')) {
-      failNextLogicAct409 = false
+    if (failNextAmendAct409 && body.includes('"amendAct"')) {
+      failNextAmendAct409 = false
       return new Response(JSON.stringify({ error: "busy" }), {
         status: 409,
         headers: { "content-type": "application/json" },
@@ -433,7 +433,7 @@ const run = async () => {
       require(gold1 === 5, `node 1 gold committed at 5 (got ${gold1})`)
 
       // HTTP 409 rejects RPC Promise immediately without deadlocking the next valid tavern.act.
-      failNextLogicAct409 = true
+      failNextAmendAct409 = true
       updateComposition({ text: "RUN_409_TEST" })
       const got409 = await until(() => registry.get(composition).text.startsWith("ACT_409_RESULT:"))
       const res409Text = registry.get(composition).text

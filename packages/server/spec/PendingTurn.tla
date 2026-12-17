@@ -20,7 +20,7 @@ EXTENDS Naturals, FiniteSets
   - packages/runtime/src/pipeline/stages/narration.ts : compose (lookup, narrate, land) -> StartNarrate, FirstProse,
                                                         Land, NarrateFail, Halt
   - packages/runtime/src/pipeline/run.ts              : turn/after/settle (post stages) -> Post; sibling -> Swipe, Reword
-  - packages/runtime/src/session.ts                   : setField, logicAct -> Amend
+  - packages/runtime/src/session.ts                   : setField, amendAct -> Amend
   - Cut 3 (not yet code): pre-logic -> StartAdvance; conditional storybook diverts -> Divert; knot policy conflict
     check + plan freeze -> Freeze; pending commit (pre, seed, frozenPlan) -> Commit; the restart sweep at story open
     -> Restart; runStage(node, "narrate") -> StartRetry.
@@ -415,7 +415,7 @@ StopArrive(m) ==
   /\ UNCHANGED <<parent, verdict, narrate, prose, amends>>
   /\ UNCHANGED <<creator, rewordOf, verdict0, amendsMade, revealed, addressed, lostRevealed, filledUnderChildren>>
 
-\* session.ts logicAct / setField on a node (as an amendment), while a run may be in flight.
+\* session.ts amendAct / setField on a node (as an amendment), while a run may be in flight.
 Amend(n) ==
   /\ up
   /\ Exists(n)

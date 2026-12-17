@@ -82,18 +82,18 @@ test("record with no prose or facts: refused when the command asks for it, off w
   // facts give polish nothing to work on
   assert.deepEqual([facts.stages.polish, facts.from.polish], [false, "unmet"])
   assert.match(refusal({ command: { narrate: false, polish: true }, supplied: { facts: true } }), /polish has no prose/)
-  assert.match(refusal({ command: { narrate: true }, supplied: { prose: true } }), /narrate has nothing to write/)
+  assert.match(refusal({ command: { narrate: true }, supplied: { prose: "caller" } }), /narrate has nothing to write/)
 })
 
 test("supplied prose is recorded, and polished when anyone asks: the default leaves a caller's words as given", () => {
-  const supplied = planned({ supplied: { prose: true } })
+  const supplied = planned({ supplied: { prose: "caller" } })
   assert.deepEqual(
     [supplied.stages.narrate, supplied.from.narrate, supplied.stages.record, supplied.stages.theater],
     [false, "unmet", true, true],
   )
   assert.deepEqual([supplied.stages.polish, supplied.from.polish], [false, "unasked"])
   for (const asked of [{ command: { polish: true } }, { card: { polish: true } }, { story: { polish: true } }]) {
-    const polished = planned({ ...asked, supplied: { prose: true } })
+    const polished = planned({ ...asked, supplied: { prose: "caller" } })
     assert.equal(polished.stages.polish, true, JSON.stringify(asked))
   }
 })
@@ -130,6 +130,15 @@ test("the story's policy clamps from outside: false beats any command, true need
   assert.deepEqual([quiet.stages.dream, quiet.from.dream], [false, "story"])
 })
 
+test("the player's own prose is never polished, though the story forces polish on and the command asks", () => {
+  const edited = planned({ card: { polish: true }, story: { polish: true }, supplied: { prose: "player" } })
+  assert.deepEqual([edited.stages.polish, edited.from.polish, edited.stages.record], [false, "unmet", true])
+  assert.match(
+    refusal({ command: { polish: true }, supplied: { prose: "player" } }),
+    /polish never rewrites the player's own prose/,
+  )
+})
+
 // ───────── properties ─────────
 
 const policy = Arbitrary.schema(PipelinePolicy)
@@ -142,7 +151,10 @@ const inputs = {
   knots,
   card: policy,
   story: policy,
-  supplied: Arbitrary.all({ prose: Arbitrary.schema(Schema.Boolean), facts: Arbitrary.schema(Schema.Boolean) }),
+  supplied: Arbitrary.all({
+    prose: Arbitrary.schema(Schema.UndefinedOr(Schema.Literals(["caller", "player"]))),
+    facts: Arbitrary.schema(Schema.Boolean),
+  }),
 }
 
 it.prop(

@@ -212,7 +212,7 @@ const scenario = async (
     const story = lib.stories.create(full.id)
     await collect(lib.submit(story, { kind: "greet" }))
     for (const text of ["Wait.", "Go on.", "Look around."]) {
-      await collect(lib.submit(story, { kind: "act", input: { text } }))
+      await collect(lib.submit(story, { kind: "advance", input: { text } }))
       await Effect.runPromise(lib.drain)
     }
     return { captured, calls: Object.values(data.calls(story).list()).flat() }

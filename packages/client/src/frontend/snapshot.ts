@@ -175,7 +175,11 @@ export const runReaderRpc = async (
   } else if (call.method === "act") {
     const headId = registry.get(log).head
     if (headId === null) throw new Error("no-head-node")
-    await turn.logicAct(headId, call.type, call.payload, signal)
+    await turn.amendAct(
+      headId,
+      { type: call.type, ...(call.payload !== undefined && { payload: call.payload }) },
+      signal,
+    )
   }
   flush()
   const freshPath = registry.get(path)

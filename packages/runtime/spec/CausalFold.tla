@@ -22,7 +22,7 @@ EXTENDS Naturals, Sequences, FiniteSets
   - runtime/src/state-replay.ts    : replayPatch (lenient: an op whose path is gone is skipped) -> Apply
   - runtime/src/derived.ts         : settleFresh (the fold) -> Fold
   - runtime/src/state-check.ts     : computeLogicAct (seed from nodeId and actSeq), validateSetFieldPatches -> Exec, SetField
-  - runtime/src/session.ts         : logicAct (head only), setField (any node) -> Act, SetField
+  - runtime/src/session.ts         : amendAct (head only), setField (any node) -> Act, SetField
   - runtime/src/pipeline/outcome.ts: recordedTo / unrecordedTo (today: overwrite turn.events) -> RunRecord
   - runtime/src/pipeline/run.ts    : settle(again) for runStage("record"); skipStage("record") -> RunRecord
 
@@ -167,7 +167,7 @@ RunRecord(p) ==
        /\ live' = FoldOf(p, next)
   /\ UNCHANGED <<pre, nextSeq, log, pre0>>
 
-(* session.ts logicAct: on the branch head, on the folded state, seed from the node's counter; appended as an act
+(* session.ts amendAct: on the branch head, on the folded state, seed from the node's counter; appended as an act
    amendment. *)
 Act(a, roll) ==
   /\ Len(amends) < MaxAmend

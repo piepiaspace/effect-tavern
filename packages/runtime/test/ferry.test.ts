@@ -153,7 +153,7 @@ test("ferry & ri cards validate, project media/views, and preserve branch contra
       riViews.map((v) => v.id),
       ["ri_hud", "ri_past_inner"],
     )
-    const events = await collect(S.act(root.id, { text: "向她问好。" }))
+    const events = await collect(S.advance({ parent: root.id, input: { text: "向她问好。" } }))
     const calls = events.filter((e) => e.kind === "call")
     assert.ok(calls.some((c) => c.phase === "polish"))
     assert.deepEqual(
@@ -187,7 +187,7 @@ test("ferry & ri cards validate, project media/views, and preserve branch contra
       "/__media/ri/audio/chapel-sunlight.mp3",
     )
     playing.theaters.find((p) => p.id === "inner")!.on = false
-    const next = await collect(S.act(first.id, { text: "继续。" }))
+    const next = await collect(S.advance({ parent: first.id, input: { text: "继续。" } }))
     assert.ok(!next.some((e) => e.kind === "call" && e.product === "inner"))
     assert.equal(S.timelineNode(lastNode(next).id).theater.inner, undefined)
   }
@@ -242,7 +242,7 @@ test("ferry & ri cards validate, project media/views, and preserve branch contra
       derived: {},
     })
     assert.deepEqual(S.timelineNode(root.id).state, root.state) // card turn view (`ferry_letter`) exposes `node.state`
-    const events = await collect(S.act(root.id, { text: "上船歇脚。" }))
+    const events = await collect(S.advance({ parent: root.id, input: { text: "上船歇脚。" } }))
     const turn1 = lastNode(events)
     assert.equal(S.timelineNode(root.id).latestContext, undefined)
     const proj = S.projectTimeline(turn1)
@@ -306,7 +306,9 @@ test("ferry & ri cards validate, project media/views, and preserve branch contra
       cg: [{ afterParagraph: 1, id: "misty_pier" }],
       score: [{ id: "clear_water" }],
     })
-    const sunny1 = lastNode(await collect(S.act(sunny0.id, { text: "等潮水上来，请那位夜渡客一同登船。" })))
+    const sunny1 = lastNode(
+      await collect(S.advance({ parent: sunny0.id, input: { text: "等潮水上来，请那位夜渡客一同登船。" } })),
+    )
     assert.deepEqual(S.projectTimeline(sunny1).media, {
       illustrations: [{ theaterId: "ferry_cg", catalog: "crossings", id: "misty_pier", afterParagraph: 1 }],
       portraits: [{ id: "ferryman", catalog: "ferryman", item: "high_tide" }],
@@ -320,7 +322,7 @@ test("ferry & ri cards validate, project media/views, and preserve branch contra
       cg: [{ afterParagraph: 2, id: "night_crossing" }],
       score: [],
     })
-    const sunny2 = lastNode(await collect(S.act(sunny1.id, { text: "解缆过江。" })))
+    const sunny2 = lastNode(await collect(S.advance({ parent: sunny1.id, input: { text: "解缆过江。" } })))
     const sunny2Proj = S.projectTimeline(sunny2)
     assert.deepEqual(sunny2Proj.media, {
       illustrations: [{ theaterId: "ferry_cg", catalog: "crossings", id: "night_crossing", afterParagraph: 2 }],
@@ -335,7 +337,7 @@ test("ferry & ri cards validate, project media/views, and preserve branch contra
       cg: [],
       score: [],
     })
-    const sunny3 = lastNode(await collect(S.act(sunny2.id, { text: "靠岸登阶。" })))
+    const sunny3 = lastNode(await collect(S.advance({ parent: sunny2.id, input: { text: "靠岸登阶。" } })))
     assert.deepEqual(S.projectTimeline(sunny3).media, {
       portraits: [{ id: "ferryman", catalog: "ferryman", item: "calm" }],
     })
@@ -370,7 +372,7 @@ test("ferry & ri cards validate, project media/views, and preserve branch contra
       cg: [{ afterParagraph: 2, id: "rain_lantern" }],
       score: [{ id: "night_rain" }],
     })
-    const rainy1 = lastNode(await collect(S.act(rainy0.id, { text: "进船篷避雨喝茶。" })))
+    const rainy1 = lastNode(await collect(S.advance({ parent: rainy0.id, input: { text: "进船篷避雨喝茶。" } })))
     assert.deepEqual(S.projectTimeline(rainy1).media, {
       illustrations: [{ theaterId: "ferry_cg", catalog: "crossings", id: "rain_lantern", afterParagraph: 2 }],
       portraits: [{ id: "ferryman", catalog: "ferryman", item: "rain_cape" }],

@@ -1,14 +1,14 @@
 // Keeping what slides out of the window, in the background (context-engine/dream.ts). Two jobs, one node each:
 //  - handoff: once the active window passes its prewarm mark, a prose handoff of that window for the swap ahead. It is
 //    kept whether or not the story dreams: the window swaps either way.
-//  - dream: the branch's notes from the turns since the last dream, once enough has happened or the player asks. A story
-//    or card that does not dream starts none on its own.
+//  - dream: the branch's notes from the turns since the last dream, once enough has happened or the player asks. A plan
+//    whose `dream` is closed there starts none on its own.
+// Both are offstage calls: a plan whose `offstage` is closed at the node starts neither (run.ts `planAt`).
 // Both ask direct's model with the standing context and their own reference, outside any turn: a request of theirs is
 // a one-shot and writes no cache (provider cache.ts), a dream's sandbox loop a burst (sandbox-session.ts).
 // Neither is ended by a turn's Stop: only by its fiber's interruption (server turn.ts), which forgets that it was tried.
 import { modelError } from "@effect-tavern/provider"
 import { Effect } from "effect"
-import { effectiveDreaming } from "../../card.ts"
 import { DREAM_AFTER_TOKENS, freshTokens, freshTurns, oldestTurns, planDream } from "../../context-engine/dream.ts"
 import type { createContextEngine } from "../../context-engine/index.ts"
 import { mergeNoteOps } from "../../context-engine/notes.ts"
@@ -17,6 +17,7 @@ import { transcriptOf } from "../../capabilities/transcript.ts"
 import { staged } from "../../fragment.ts"
 import { handoffBefore, stickyStartIndex } from "../../history.ts"
 import type { NodeId } from "../../ids.ts"
+import type { ExecutionPlan } from "../../plan.ts"
 import { Rejected } from "../../rejected.ts"
 import type { Events, Turn } from "../../session.ts"
 import { bound } from "../bind.ts"
@@ -34,11 +35,11 @@ export const dreamerFor = (
   story: StoryLog,
   calls: ReturnType<typeof callsFor>,
   contextEngine: ReturnType<typeof createContextEngine>,
-  storyDreaming?: () => boolean | null | undefined,
-  cardDreaming?: () => boolean | undefined,
+  /** The plan at a node (run.ts `planAt`): its `offstage` opens the handoff, its `dream` the story's own dreams. */
+  planAt: (id: NodeId) => ExecutionPlan["stages"],
 ) => {
-  /** Whether the story dreams on its own: its own switch, else its live card's, else it does. */
-  const dreams = () => effectiveDreaming(storyDreaming?.(), cardDreaming ? cardDreaming() : scene.card.memory?.dreaming)
+  /** Whether the story dreams on its own after `base`. */
+  const dreams = (base: NodeId) => planAt(base).dream
   const unchanged = (base: NodeId, path: readonly Turn[]) => () =>
     story.held.log.nodes.has(base) && path.every((t) => sameScene(story.held.log.nodes.get(t.id), t))
 
@@ -46,7 +47,7 @@ export const dreamerFor = (
   const prepareHandoff = (base: NodeId): Events | undefined => {
     const path = story.chain(base)
     const node = path.at(-1)!
-    if (!settled(node) || story.handed.has(base)) return
+    if (!settled(node) || story.handed.has(base) || !planAt(base).offstage) return
     const here = scene.derived.at(path)
     if (!here.needsPrewarm()) return
     const current = unchanged(base, path)
@@ -90,7 +91,7 @@ export const dreamerFor = (
     if (asked) {
       if (!fresh.length) throw new Rejected({ message: `node ${base}: no turn since its notes were last kept` })
     } else {
-      if (!dreams() || !settled(node) || !fresh.length || story.tried.has(base)) return
+      if (!dreams(base) || !settled(node) || !fresh.length || story.tried.has(base)) return
       if (!node.boundary) {
         if (freshTokens(fresh) < DREAM_AFTER_TOKENS) return
         const last = branch.findLastIndex((t) => !!t.dreamt || story.tried.has(t.id))
@@ -121,7 +122,7 @@ export const dreamerFor = (
             })
             .pipe(bound(calls, emit, unsignalled()))
           // switched off meanwhile (the story's switch ends it at once; a card's edit is read here)
-          if (!current() || (!asked && !dreams())) {
+          if (!current() || (!asked && !dreams(anchor))) {
             if (!asked) story.tried.delete(base)
             return
           }

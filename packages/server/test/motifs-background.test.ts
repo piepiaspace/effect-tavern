@@ -33,8 +33,8 @@ const play = async (lib: ReturnType<typeof library>) => {
   await collect(lib.submit(story, { kind: "greet" }))
   const s = lib.session(story)
   const root = s.log.head!
-  await collect(lib.submit(story, { kind: "act", input: { text: "Wait by the gate." } }))
-  const last = await collect(lib.submit(story, { kind: "act", input: { text: "Knock on the gate." } }))
+  await collect(lib.submit(story, { kind: "advance", input: { text: "Wait by the gate." } }))
+  const last = await collect(lib.submit(story, { kind: "advance", input: { text: "Knock on the gate." } }))
   const ended = last.flatMap((e) => (e.kind === "run" ? [e.runId] : []))[0]
   return { story, s, root, ended }
 }
@@ -84,7 +84,7 @@ test("a rapid next turn and Stop preempt sleep-time motifs while the composer is
     try {
       if (interrupt === "stop") assert.equal(lib.stop(story), "halted")
       else {
-        const events = await collect(lib.submit(story, { kind: "act", input: { text: "Leave at once." } }))
+        const events = await collect(lib.submit(story, { kind: "advance", input: { text: "Leave at once." } }))
         assert.ok(events.every((e) => e.kind !== "error"))
         const child = s.log.nodes.get(s.log.head!)!
         assert.equal(child.parent, anchor)
@@ -157,7 +157,7 @@ test("a failing background preparation clears preparing cleanly without breaking
     await vi.waitFor(() => assert.equal(lib.turn(story).preparing, undefined))
     assert.equal(failed, 1)
     assert.equal(lib.turn(story).busy, null)
-    const next = await collect(lib.submit(story, { kind: "act", input: { text: "Try again." } }))
+    const next = await collect(lib.submit(story, { kind: "advance", input: { text: "Try again." } }))
     assert.ok(next.every((e) => e.kind !== "error"))
   } finally {
     lib.abort()

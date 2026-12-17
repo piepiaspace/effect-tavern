@@ -343,7 +343,7 @@ export const startFreeChat = async (
     if (origin && isHome(origin) && origin.page === "home") {
       patchTab(originTabId, { story: storyId, card: cardId, page: "reader", under: [] })
     }
-    await wire.sendTo(storyId, { kind: "act", input: { text: line } })
+    await wire.sendTo(storyId, { kind: "advance", input: { text: line } })
     await wire.fetchStories().catch(() => {})
     return true
   } catch (e) {

@@ -149,7 +149,7 @@ test("Code Mode validates normalized catalog changes while retaining closed hist
           }
         }),
     })
-    const { node } = await collect(S.act(null, { text: "go" }))
+    const { node } = await collect(S.advance({ parent: null, input: { text: "go" } }))
     assert.equal(attempts.length, 0)
     assert.equal(node.stages?.record?.status, "committed")
     assert.ok(prompts[0].includes('@x-catalog \\"faces\\" available IDs [\\"open\\"]'))
@@ -184,7 +184,7 @@ test("record never takes a look at the state on its last step as a commit", asyn
           : defaultAnswer(readStage(o)),
       ),
   })
-  const { node, calls } = await collect(S.act(null, { text: "go" }))
+  const { node, calls } = await collect(S.advance({ parent: null, input: { text: "go" } }))
   assert.equal(node.stages?.record?.status, "failed")
   assert.match(node.stages?.record?.error ?? "", /budget_exhausted: steps/)
   const out = calls.find((c) => c.phase === "record")!.out as Record<string, unknown>
@@ -306,7 +306,7 @@ test("host.lore.read is strictly read-only (zero disclosure) and sibling branche
   })
 
   const g = S.greet({ text: "Harbor dusk." }).node!
-  const t1 = (await collect(S.act(g.id, { text: "check clues" }))).node
+  const t1 = (await collect(S.advance({ parent: g.id, input: { text: "check clues" } }))).node
   assert.deepEqual(
     t1.deliveries.map((d) => d.resourceId),
     ["card:a"],
@@ -314,7 +314,7 @@ test("host.lore.read is strictly read-only (zero disclosure) and sibling branche
   assert.deepEqual(t1.read, [{ id: "a", layer: 1 }])
 
   // Sibling branch from g.id: card:b and card:c were NEVER disclosed by t1's peek
-  const t2 = (await collect(S.act(g.id, { text: "different path" }))).node
+  const t2 = (await collect(S.advance({ parent: g.id, input: { text: "different path" } }))).node
   assert.deepEqual(
     t2.deliveries.map((d) => d.resourceId),
     ["card:b"],
@@ -377,13 +377,13 @@ test("host.history.search & window are anchored to explicit parent branch, never
   })
 
   const g = S.greet({ text: "Opening." }).node!
-  const tA = (await collect(S.act(g.id, { text: "go branch A" }))).node
+  const tA = (await collect(S.advance({ parent: g.id, input: { text: "go branch A" } }))).node
   // Create branch B from g.id so story.head is now tB
-  const tB = (await collect(S.act(g.id, { text: "go branch B" }))).node
+  const tB = (await collect(S.advance({ parent: g.id, input: { text: "go branch B" } }))).node
   assert.equal(S.log.head, tB.id)
 
   // Act on tA (not head!): sandbox must anchor at tA, zero leak from tB
-  const tA2 = (await collect(S.act(tA.id, { text: "recall amber" }))).node
+  const tA2 = (await collect(S.advance({ parent: tA.id, input: { text: "recall amber" } }))).node
   assert.equal(branchASawBranchB, false)
   assert.deepEqual(
     tA2.deliveries.map((d) => d.resourceId),
@@ -450,7 +450,7 @@ test("host.decide enforces concurrency cap 4 and aggregates small-model usage in
   })
 
   const g = S.greet({ text: "Start." }).node!
-  const { node, calls } = await collect(S.act(g.id, { text: "probe" }))
+  const { node, calls } = await collect(S.advance({ parent: g.id, input: { text: "probe" } }))
   assert.equal(node.stages?.lookup, undefined)
   assert.ok(maxInFlight <= 4)
   const lookupCall = calls.find((c) => c.phase === "lookup" && !c.via)
@@ -479,7 +479,7 @@ test("Pre-turn Fast Path B asks for deliveries only and degrades with BM25 Top-K
   })
 
   const g = S.greet({ text: "Open." }).node!
-  const { node } = await collect(S.act(g.id, { text: "crimson compass" }))
+  const { node } = await collect(S.advance({ parent: g.id, input: { text: "crimson compass" } }))
   assert.equal(seenCalls.length, 1)
   // Lookup writes no direction: its schema carries deliveries only
   const schema = seenCalls[0].responseFormat?.type === "json" ? seenCalls[0].responseFormat.schema : undefined
@@ -594,7 +594,7 @@ test("Post-turn record Code Mode mutates a large state without doubling x-fold:a
   })
 
   const g = S.greet({ text: "Day one." }).node!
-  const { node, calls } = await collect(S.act(g.id, { text: "save elena" }))
+  const { node, calls } = await collect(S.advance({ parent: g.id, input: { text: "save elena" } }))
   assert.equal(recordStep, 2)
   assert.ok(JSON.stringify(recordPrompts[1].prompt).includes("attempting bad update"))
   assert.deepEqual(node.events, ["TRUST_MAXED"])
@@ -705,11 +705,11 @@ test("sandbox host.lore exposes unheld sections, and planDeliveries catches >8 c
   })
 
   const g = S.greet({ text: "Opening." }).node!
-  const t1 = (await collect(S.act(g.id, { text: "turn 1" }))).node
+  const t1 = (await collect(S.advance({ parent: g.id, input: { text: "turn 1" } }))).node
   assert.equal(t1.stages?.lookup, undefined)
 
   // Turn 2: the over-cap commit is refused and retried within the same lookup
-  const t2 = (await collect(S.act(t1.id, { text: "turn 2" }))).node
+  const t2 = (await collect(S.advance({ parent: t1.id, input: { text: "turn 2" } }))).node
   assert.equal(step2Attempt, 2)
   assert.deepEqual(
     t2.deliveries.map((d) => d.resourceId),

@@ -36,7 +36,7 @@ test("Inactive theaters and passages have the same persistence cost as plain cha
     store: { read: () => undefined, write: (change) => writes.push(change) },
   })
   for (const text of ["first", "second"]) {
-    const node = await Effect.runPromise(outcome(T.act(T.log.head, { text })))
+    const node = await Effect.runPromise(outcome(T.advance({ parent: T.log.head, input: { text } })))
     assert.deepEqual(
       writes.splice(0).map((c) => [c.node?.id, c.node?.stages]),
       [[node.id, undefined]],
@@ -103,7 +103,7 @@ test("A failed record writes nothing; prose was persisted before record started"
     },
   })
   const state = (id: NodeId) => S.context(id).state as any
-  const go = () => Effect.runPromise(outcome(S.act(S.log.head, { text: "go" })))
+  const go = () => Effect.runPromise(outcome(S.advance({ parent: S.log.head, input: { text: "go" } })))
   replies = [json({ state: { people: [{ name: "李鹤", note: "警惕" }], scene: { place: "woods" } }, events: ["met"] })]
   const a = await go()
   assert.equal(a.stages?.record?.status, "committed")
@@ -170,7 +170,7 @@ test("A failed record writes nothing; prose was persisted before record started"
   // Branches use only ancestor patches.
   S.checkout(a.id)
   replies = [json({ state: { scene: { place: "branch" } } })]
-  const branch = await Effect.runPromise(outcome(S.act(a.id, { text: "branch" })))
+  const branch = await Effect.runPromise(outcome(S.advance({ parent: a.id, input: { text: "branch" } })))
   assert.equal(state(branch.id).scene.place, "branch")
   assert.deepEqual(state(branch.id).people, [{ name: "李鹤", note: "警惕" }])
   assert.equal(state(retried.id).scene.place, "recovered")
@@ -201,7 +201,9 @@ test("A failed record writes nothing; prose was persisted before record started"
     const parent = mode === "ancestor" ? T.greet({ text: "opening" }).node!.id : null
     const run = makeSignal()
     const fiber = Effect.runFork(
-      Stream.runCollect(T.act(parent === null ? null : NodeId.make(parent), { text: "wait" }, run.signal)),
+      Stream.runCollect(
+        T.advance({ parent: parent === null ? null : NodeId.make(parent), input: { text: "wait" } }, run.signal),
+      ),
     )
     await ready
     const node = T.log.head!
@@ -269,14 +271,14 @@ test("A failed record writes nothing; prose was persisted before record started"
       return defaultAnswer(d, { people: "李鹤" })
     })
     const T = makeSession({ card, rows: () => ({}), model: () => M })
-    const one = await Effect.runPromise(outcome(T.act(null, { text: "enter" })))
+    const one = await Effect.runPromise(outcome(T.advance({ parent: null, input: { text: "enter" } })))
     assert.ok(prompts[0].includes("PLACE=inn SCORE=0"))
     assert.ok(!prompts[0].includes("FOREST-ONLY"))
     assert.deepEqual(asked[0], [])
     assert.deepEqual(one.theaters, {})
     assert.equal(T.node(one.id).heading, "woods")
     assert.deepEqual(T.node(one.id).playerCatalog, []) // unlocked model lore is not a player command
-    const two = await Effect.runPromise(outcome(T.act(one.id, { text: "explore" })))
+    const two = await Effect.runPromise(outcome(T.advance({ parent: one.id, input: { text: "explore" } })))
     assert.ok(prompts[1].includes("PLACE=woods SCORE=0"))
     assert.ok(prompts[1].includes("FOREST-ONLY"))
     assert.deepEqual(asked[1], ["people"])
@@ -356,9 +358,9 @@ test("A failed record writes nothing; prose was persisted before record started"
       rows: () => ({}),
       model: () => fake((o) => (isStateRecord(o) ? json(replies.shift()) : defaultAnswer(readStage(o)))),
     })
-    const one = await Effect.runPromise(outcome(T.act(null, { text: "go" })))
+    const one = await Effect.runPromise(outcome(T.advance({ parent: null, input: { text: "go" } })))
     assert.deepEqual(T.context(one.id).state, { details: { a: "", b: "b" }, list: [] })
-    const two = await Effect.runPromise(outcome(T.act(one.id, { text: "go" })))
+    const two = await Effect.runPromise(outcome(T.advance({ parent: one.id, input: { text: "go" } })))
     assert.equal(two.stages?.record?.status, "failed")
     assert.deepEqual(T.context(two.id).state, { details: { a: "", b: "b" }, list: [] })
   }
@@ -386,7 +388,9 @@ test("A failed record writes nothing; prose was persisted before record started"
     })
     const T = makeSession({ card: { ...chat, catalogs, theaters: [bgm] }, rows: () => ({}), model: () => M })
     const turn = (parent: number | null) =>
-      Effect.runPromise(outcome(T.act(parent === null ? null : NodeId.make(parent), { text: "go" })))
+      Effect.runPromise(
+        outcome(T.advance({ parent: parent === null ? null : NodeId.make(parent), input: { text: "go" } })),
+      )
     picks.push(["battle"]) // battle: hp is 40, filtered out
     const one = await turn(null)
     assert.equal(one.stages?.theater?.status, "failed")
@@ -411,7 +415,7 @@ test("A failed record writes nothing; prose was persisted before record started"
       model: () => M,
     })
     const callsBefore = asked.length
-    const none = await Effect.runPromise(outcome(N.act(null, { text: "go" })))
+    const none = await Effect.runPromise(outcome(N.advance({ parent: null, input: { text: "go" } })))
     assert.equal(none.stages?.theater, undefined)
     assert.equal(asked.length, callsBefore)
     assert.ok(!("bgm" in none.theaters))
@@ -520,7 +524,7 @@ test("A failed record writes nothing; prose was persisted before record started"
     assert.throws(() => T.setField(n.id, [opening("rollback"), { op: "replace", path: "/hp", value: "full" }]))
     assert.equal((T.context(n.id).state as any).scene.place, "manual")
     const ancestor = T.greet({ text: "root" }).node!.id
-    const child = await Effect.runPromise(outcome(T.act(ancestor, { text: "unlock" })))
+    const child = await Effect.runPromise(outcome(T.advance({ parent: ancestor, input: { text: "unlock" } })))
     assert.ok(T.setField(ancestor, [{ op: "replace", path: "/bond", value: 5 }]).invalidated?.includes(child.id))
     assert.equal((T.context(child.id).state as any).bond, 5)
     assert.equal((T.context(child.id).state as any).scene.place, "MODEL")
@@ -581,7 +585,7 @@ test("A draft that merges past the schema fails the record and writes nothing", 
   const calls: Extract<Event, { kind: "call" }>[] = []
   const t = await Effect.runPromise(
     outcome(
-      T.act(null, { text: "go" }).pipe(
+      T.advance({ parent: null, input: { text: "go" } }).pipe(
         Stream.tap((event) =>
           Effect.sync(() => {
             if (event.kind === "call") calls.push(event)

@@ -93,15 +93,17 @@ export interface PlanInput {
   readonly card?: PipelinePolicy
   /** The player's policy for this story: the outer clamp. */
   readonly story?: PipelinePolicy
-  /** What the command establishes itself: prose it supplies, facts it declares. */
-  readonly supplied?: { readonly prose?: boolean; readonly facts?: boolean }
+  /** What the command establishes itself: prose it supplies, facts it declares. Supplied prose is the caller's
+   *  (polished only when a layer asks for it) or the player's: their own words, or prose they keep as it stands, never
+   *  polished, whatever any layer says. */
+  readonly supplied?: { readonly prose?: "caller" | "player"; readonly facts?: boolean }
 }
 
 /** Resolves the frozen plan. Per stage the creator's intent is the first declared of command, merged knots, card and
  *  default; the story's policy then clamps it from outside: `false` always wins, `true` turns the stage on where it
  *  can run. A stage runs only on what it works on:
  *  - narrate: no prose supplied by the command (a turn has one prose);
- *  - polish: prose, narrated or supplied;
+ *  - polish: prose, narrated or supplied by the caller (never the player's own);
  *  - record, theater: an established scene — prose, or explicit facts (their models read what happened, never an
  *    unresolved intent);
  *  - dream: an open offstage;
@@ -139,7 +141,11 @@ export const resolvePlan = (input: PlanInput): Result.Result<ExecutionPlan, Reje
   const prose = narrated || !!supplied.prose
   const scene = prose || !!supplied.facts
   decide("lookup", { idle: !narrated })
-  decide("polish", { met: prose, why: "has no prose to polish", idle: !narrated })
+  decide("polish", {
+    met: narrated || supplied.prose === "caller",
+    why: supplied.prose === "player" ? "never rewrites the player's own prose" : "has no prose to polish",
+    idle: !narrated,
+  })
   decide("record", { met: scene, why: "requires established prose or explicit facts" })
   decide("theater", { met: scene, why: "requires established prose or explicit facts" })
   decide("offstage")

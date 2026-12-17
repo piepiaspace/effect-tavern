@@ -118,7 +118,7 @@ test("Web attach()/send() end-to-end into store atoms: truncated final frame sur
         },
       }),
     )
-  const close = send({ kind: "act", input: { text: "hello" } })
+  const close = send({ kind: "advance", input: { text: "hello" } })
   while (registry.get(error) === null) await Promise.resolve()
   assert.match(registry.get(error)!.message, /incomplete event stream/)
   assert.equal(registry.get(openStreams), 0)

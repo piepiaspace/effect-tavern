@@ -463,7 +463,7 @@ test("Legacy card without media: no `media` key on cardView or TimelineNode; cat
   statePlans.push({ boat: { aboard: true, moor: "江心" }, tide: 2 })
   cgPlans.push([{ afterParagraph: 2, id: "misty_pier" }])
   scorePlans.push([{ id: "clear_water" }])
-  const t1Events = await collect(S.act(g0.id, { text: "请渡客上船，解缆开船。" }))
+  const t1Events = await collect(S.advance({ parent: g0.id, input: { text: "请渡客上船，解缆开船。" } }))
   assert.ok(
     recordPrompts.some((p) => p.includes("ferry_cg:") && p.includes('"misty_pier"') && !p.includes('"night_crossing"')),
   )
@@ -487,7 +487,7 @@ test("Legacy card without media: no `media` key on cardView or TimelineNode; cat
     { afterParagraph: 2, id: "misty_pier" },
   ])
   scorePlans.push([])
-  const t2Events = await collect(S.act(n1.id, { text: "往江心撑去。" }))
+  const t2Events = await collect(S.advance({ parent: n1.id, input: { text: "往江心撑去。" } }))
   assert.ok(
     recordPrompts.some((p) => p.includes("ferry_cg:") && p.includes('"night_crossing"') && p.includes('"misty_pier"')),
   )

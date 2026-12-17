@@ -108,8 +108,8 @@ const named = (
 /** The turn's name in at most `room` cells: whole and coloured (the story's number dim) when it fits, else cut plain
  *  (a cut never splits an escape, since the colour comes after it), or undefined when not even a few cells are left. */
 const fitName = (o: { title: Title; story: StoryId; action?: Doing }, room: number, p: Paint): string | undefined => {
-  const plain = named(p.lang, o.title, o.story, o.action ?? "act")
-  if (width(plain) <= room) return named(p.lang, o.title, o.story, o.action ?? "act", (s) => dim(p, s))
+  const plain = named(p.lang, o.title, o.story, o.action ?? "advance")
+  if (width(plain) <= room) return named(p.lang, o.title, o.story, o.action ?? "advance", (s) => dim(p, s))
   return room >= 8 ? clip(plain, room) : undefined
 }
 
@@ -279,7 +279,7 @@ export const callHead = (
   const name = fitName(o, cells - 2 - width(` · ${at}${status}`), p)
   const heads = name
     ? [`${arrow} ${bold(p, `${name} · ${at}`)}${shown}`]
-    : [`${arrow} ${bold(p, clip(named(p.lang, o.title, o.story, "act"), cells - 2))}`, `  ${bold(p, at)}${shown}`]
+    : [`${arrow} ${bold(p, clip(named(p.lang, o.title, o.story, "advance"), cells - 2))}`, `  ${bold(p, at)}${shown}`]
   const last = heads.at(-1)!
   const tail = terminalText(o.facts.join(" · "))
   if (width(last) + 2 + width(tail) <= cells) return [...heads.slice(0, -1), `${last}  ${dim(p, tail)}`]

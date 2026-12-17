@@ -20,11 +20,12 @@ import type { Card } from "./card.ts"
 import { derivedFor, makeTurnMemoCore, type Node } from "./derived.ts"
 import type { Hat } from "./fragment.ts"
 import { policyFor, type Policy } from "./history.ts"
-import type { Input, Turn as TurnOf } from "./journal.ts"
+import { textOf, type Input, type Turn as TurnOf } from "./journal.ts"
 import type { PostStageId } from "./stage-state.ts"
 import { activeKnotViews } from "./storybook.ts"
-import type { Action, StageAction } from "./session-action.ts"
-export { Action, StageAction, decodeAction } from "./session-action.ts"
+import type { AdvanceCommand, LogicTrigger, StageCommand } from "./session-command.ts"
+export { AdvanceCommand, LogicTrigger, SessionCommand, StageCommand, decodeCommand } from "./session-command.ts"
+import type { ExecutionPlan, PipelinePolicy } from "./plan.ts"
 import { unsignalled, type TurnSignal } from "./pipeline/signal.ts"
 import * as Log from "./log.ts"
 import { shown, type Resolved, type Rows } from "./layer.ts"
@@ -85,6 +86,8 @@ export interface DraftTarget {
 export type Event =
   | { kind: "exchange"; phase: Phase; attempt: number; model: string; exchange: Exchange; via?: "decision" }
   | { kind: "stage"; phase: Phase; draft?: DraftTarget }
+  // the turn's plan, frozen before its first model call: each stage on or off, and the layer that decided it (plan.ts)
+  | { kind: "plan"; plan: ExecutionPlan }
   | { kind: "delta"; part: Part }
   // `via: "decision"`: a stage's pass on the decision model (`decisionPass`), not a language model call
   // every call a stage makes, landed or failed: `model` the model's own id, `fault` (provider fault.ts) when it failed
@@ -180,6 +183,7 @@ export const makeSession = ({
   runCodeModeEffect,
   evidence,
   dreaming,
+  storyPolicy,
 }: {
   /** The card: one fixed card, or its latest version read on every request (library.ts: the shelf's `prepared`), so a
    *  card edit reaches an open story with no new session. */
@@ -204,6 +208,9 @@ export const makeSession = ({
   dreaming?: () => boolean | null | undefined
   /** The branch's evidence and its notes' bodies; none = read off the log and what this session filed. */
   evidence?: StoryContextPort
+  /** The player's policy for this story, read on every turn: the outer clamp over the card, its knots and any command
+   *  (plan.ts). Cut 3 stores it on the story. */
+  storyPolicy?: () => PipelinePolicy | undefined
 }) => {
   const fixed = typeof card === "function" ? undefined : prepareCard(card, 0, undefined, { preparePure })
   const getPrepared = typeof card === "function" ? card : () => fixed!
@@ -224,7 +231,7 @@ export const makeSession = ({
       story,
       derived,
       { model: modelFor, decision: decisionFor, hat },
-      { evidence: contextPort, runCodeModeEffect, dreaming, cardDreaming: () => getPrepared().card.memory?.dreaming },
+      { evidence: contextPort, runCodeModeEffect, story: storyPolicy, dreaming, card: () => getPrepared().card },
     )
     const { card, compiledState, theaters, catalogs, change } = pipeline
     const views = A.prepared.views
@@ -348,20 +355,17 @@ export const makeSession = ({
         })
       return emitting(
         (emit) =>
-          S.turn(
-            emit,
-            signal,
-            null,
-            { text: "", note },
-            "lookup",
-            undefined,
-            patches.length || events.length ? { patches, events } : undefined,
-          ),
+          S.turn(emit, signal, {
+            parent: null,
+            input: { text: "", note },
+            from: "lookup",
+            ...((patches.length || events.length) && { opening: { patches, events } }),
+          }),
         rest(),
         signal,
       )
     },
-    runStage: (action: Extract<StageAction, { kind: "runStage" }>, signal: TurnSignal = unsignalled()): Events =>
+    runStage: (action: Extract<StageCommand, { kind: "runStage" }>, signal: TurnSignal = unsignalled()): Events =>
       now().runStage(action, signal),
     skipStage: (node: NodeId, stage: PostStageId, signal: TurnSignal = unsignalled()): Events =>
       now().skipStage(node, stage, signal),
@@ -452,10 +456,25 @@ export const makeSession = ({
     get layer(): Resolved {
       return assembly().resolved
     },
-    /** The player's turn: a child of `parent` (null for a root), every stage the card declares. */
-    act: (parent: NodeId | null, input: Input, signal: TurnSignal = unsignalled()): Events => {
+    /** A new turn (session-command.ts `advance`): a child of `parent` (head when absent, a root when null), from its
+     *  sources, the stages its plan opens. */
+    advance: (cmd: Omit<AdvanceCommand, "kind">, signal: TurnSignal = unsignalled()): Events => {
       const S = now()
-      return emitting((emit) => S.turn(emit, signal, parent, input, "lookup"), rest(), signal)
+      const prose = cmd.prose?.trim() ? cmd.prose : undefined
+      return emitting(
+        (emit) =>
+          S.turn(emit, signal, {
+            parent: cmd.parent === undefined ? held.log.head : cmd.parent,
+            input: cmd.input ?? { text: "" },
+            from: "lookup",
+            ...(cmd.action && { action: cmd.action }),
+            ...(cmd.facts !== undefined && { facts: cmd.facts }),
+            ...(prose !== undefined && { prose: { reply: [{ type: "text", text: prose }], by: "caller" as const } }),
+            ...(cmd.stages && { stages: cmd.stages }),
+          }),
+        rest(),
+        signal,
+      )
     },
     // Siblings: the same input under the same parent, started at a later stage. Nothing of the original is reused
     // except what the stage order already fixed before the start point.
@@ -514,8 +533,11 @@ export const makeSession = ({
             }),
           rest(),
         )
+      const reply: Turn["reply"] = patch.text !== undefined ? [{ type: "text", text: patch.text }] : t.reply
+      if (!textOf(reply))
+        return Stream.fail(new Rejected({ message: `node ${nodeId}: no prose to keep under a revised line` }))
       return S.sibling(nodeId, "record", signal, {
-        ...(patch.text !== undefined && { reply: [{ type: "text", text: patch.text }] }),
+        prose: { reply, by: "player" },
         ...(patch.input && { input: expandInput(patch.input, S.layer().names) }),
       })
     },
@@ -546,11 +568,12 @@ export const makeSession = ({
       }))!
       return { invalidated: [], ...res }
     },
-    logicAct: (nodeId: NodeId, action: { readonly type: string; readonly payload?: Schema.Json }): Change => {
+    /** A move through the card's code on the head node, in place (session-command.ts `amendAct`). */
+    amendAct: (nodeId: NodeId, action: LogicTrigger): Change => {
       const S = now()
       const logic = getPrepared().logic
       if (!logic?.hasAct) throw new Rejected({ message: "card.logic.act is not declared" })
-      if (held.log.head !== nodeId) throw new Rejected({ message: "logicAct requires the active branch head" })
+      if (held.log.head !== nodeId) throw new Rejected({ message: "amendAct requires the active branch head" })
       const t = turnOf(nodeId)
       let out: ReturnType<typeof computeLogicAct>
       try {
@@ -571,45 +594,4 @@ export const makeSession = ({
   }
 }
 export type Session = ReturnType<typeof makeSession>
-
-/** One action, one stream, whatever its kind: the synchronous ones become a single `change` event. `signal`: the
- *  player's Stop and a running stage's skip (pipeline/signal.ts); none, nothing stops the run. */
-export const perform = (s: Session, a: Action, signal: TurnSignal = unsignalled()): Events =>
-  Stream.suspend(() => {
-    const node = "node" in a ? a.node : a.kind === "act" ? a.parent : undefined
-    if (node != null && !s.log.nodes.has(node)) return Stream.fail(new Rejected({ message: "no node " + node }))
-    try {
-      switch (a.kind) {
-        case "act":
-          return s.act(a.parent === undefined ? s.log.head : a.parent, a.input, signal)
-        case "greet":
-          return s.begin(a, signal)
-        case "checkout":
-          return Stream.succeed<Event>({ kind: "change", ...s.checkout(a.node) })
-        case "swipe":
-          return s.swipe(a.node, signal)
-        case "reword":
-          return s.reword(a.node, a.note, signal)
-        case "edit":
-          return s.edit(a.node, a, signal)
-        case "setNote":
-          return Stream.succeed<Event>({ kind: "change", ...s.setNote(a.node, a) })
-        case "forgetNote":
-          return Stream.succeed<Event>({ kind: "change", ...s.forgetNote(a.node, a.key) })
-        case "setField":
-          return Stream.succeed<Event>({ kind: "change", ...s.setField(a.node, a.patches) })
-        case "logicAct":
-          return Stream.succeed<Event>({
-            kind: "change",
-            ...s.logicAct(a.node, { type: a.type, ...(a.payload !== undefined ? { payload: a.payload } : {}) }),
-          })
-        case "runStage":
-          return s.runStage(a, signal)
-        case "skipStage":
-          return s.skipStage(a.node, a.stage, signal)
-      }
-    } catch (cause) {
-      if (cause instanceof Rejected) return Stream.fail(cause)
-      throw cause
-    }
-  })
+export { perform } from "./perform.ts"

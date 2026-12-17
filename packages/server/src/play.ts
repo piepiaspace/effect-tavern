@@ -2,7 +2,7 @@ import { NodeId, RunId, StoryId, isResourceId } from "@effect-tavern/runtime/src
 import type { Schema } from "effect"
 import { isComposerTheater } from "@effect-tavern/runtime/src/theater.ts"
 import { getAtPointer, normalizePointer } from "@effect-tavern/runtime/src/state.ts"
-import type { Action } from "@effect-tavern/runtime/src/session.ts"
+import type { SessionCommand } from "@effect-tavern/runtime/src/session.ts"
 import { terminalText } from "./term/screen.ts"
 import type { CliEvent, CliHost } from "./cli-host.ts"
 
@@ -68,7 +68,7 @@ export const play = async (
     head = (await host.timeline(story)).head
     if (error) throw error
   }
-  const send = async (action: Action) => {
+  const send = async (action: SessionCommand) => {
     let error: Error | undefined
     let streamed = false // a narrated opening already wrote its prose
     await host.submit(story, action, (e) => {
@@ -101,7 +101,7 @@ export const play = async (
     console.log(JSON.stringify(options.jsonl ? { kind, value } : value, null, options.jsonl ? undefined : 2))
   const line = async (text: string) => {
     if (!text.trim()) return
-    if (!text.startsWith("/")) return send({ kind: "act", input: { text } })
+    if (!text.startsWith("/")) return send({ kind: "advance", input: { text } })
     const [command, ...parts] = text.split(" ")
     const rest = parts.join(" ").trim()
     switch (command) {
@@ -111,14 +111,14 @@ export const play = async (
       case "/greet":
         return send({ kind: "greet", greeting: rest ? idOf(rest) : 0 })
       case "/act":
-        return send({ kind: "act", input: { text: rest } })
+        return send({ kind: "advance", input: { text: rest } })
       case "/note":
-        return send({ kind: "act", input: { text: "", note: rest } })
+        return send({ kind: "advance", input: { text: "", note: rest } })
       case "/pin": {
         const start = rest.search(/\s/u)
         const id = start < 0 ? rest : rest.slice(0, start)
         if (!isResourceId(id)) throw new Error("expected a resource ID after /pin")
-        return send({ kind: "act", input: { text: start < 0 ? "" : rest.slice(start).trimStart(), invoke: [id] } })
+        return send({ kind: "advance", input: { text: start < 0 ? "" : rest.slice(start).trimStart(), invoke: [id] } })
       }
       case "/set": {
         const split = rest.indexOf("=")

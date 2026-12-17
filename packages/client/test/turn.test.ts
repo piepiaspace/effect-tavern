@@ -7,7 +7,7 @@ import { composition, updateComposition } from "../src/store.ts"
 // revision keeps the revision and gives the line back; a story switch drops the stream without withdrawing; a demand
 // holds the composer with no draft; an attach draws the turn as it stands and plays on to its node or its failure.
 import * as L from "@effect-tavern/runtime/src/log.ts"
-import type { Action } from "@effect-tavern/runtime/src/session.ts"
+import type { SessionCommand } from "@effect-tavern/runtime/src/session.ts"
 import assert from "node:assert/strict"
 import {
   apply,
@@ -47,10 +47,10 @@ const delta = (text: string): Wire => ({ kind: "delta", part: { type: "text-delt
 
 // the scripted wire: each send or attach is a stream the test feeds; an aborted one applies nothing more. A stop
 // answers what the server would decide (`stopping`).
-type Stream = { action?: Action; aborted: boolean; emit: (...es: Wire[]) => void }
+type Stream = { action?: SessionCommand; aborted: boolean; emit: (...es: Wire[]) => void }
 const streams: Stream[] = []
 const last = () => streams.at(-1)!
-const open = (action?: Action, ends?: Ends) => {
+const open = (action?: SessionCommand, ends?: Ends) => {
   const s: Stream = { action, aborted: false, emit: (...es) => es.forEach((e) => !s.aborted && apply(e)) }
   streams.push(s)
   if (action) ends?.run?.(RunId.make(`run-${streams.length}`)) // the run's id, its server's first event
@@ -73,7 +73,7 @@ registry.set(log, L.of({ nodes: [node(0, null, "root")], head: NodeId.make(0) })
 test("a turn streams its draft and lands its node", () => {
   updateComposition({ text: "hi", note: "", noteOpen: false })
   turn.act()
-  assert.deepEqual(last().action, { kind: "act", input: { text: "hi" } })
+  assert.deepEqual(last().action, { kind: "advance", input: { text: "hi" } })
   assert.equal(registry.get(draft)?.parent, 0)
   last().emit({ kind: "stage", phase: "lookup" }, { kind: "stage", phase: "narrate" }, delta("hel"), delta("lo"))
   last().emit({ kind: "change", node: node(1, 0, "hello", "hi"), head: NodeId.make(1) })
@@ -143,7 +143,7 @@ test("(e) a revision that fails: the revision stays, the revised line is back in
   updateComposition({ text: "hi again", note: "", noteOpen: false })
   turn.act()
   updateComposition({ text: "", note: "", noteOpen: false })
-  assert.deepEqual(last().action, { kind: "act", parent: 0, input: { text: "hi again" } }) // beside the old one
+  assert.deepEqual(last().action, { kind: "advance", parent: 0, input: { text: "hi again" } }) // beside the old one
   last().emit({ kind: "error", message: "boom" })
   assert.equal(registry.get(revising)?.node, 1)
   assert.equal(registry.get(composition).text, "hi again")
@@ -183,7 +183,7 @@ test("(g) a demand runs a stage with no draft: the composer is held all the same
   updateComposition({ text: "revised", note: "", noteOpen: false })
   turn.act()
   updateComposition({ text: "", note: "", noteOpen: false })
-  assert.deepEqual(last().action, { kind: "act", parent: 0, input: { text: "revised" } })
+  assert.deepEqual(last().action, { kind: "advance", parent: 0, input: { text: "revised" } })
   last().emit({ kind: "change", node: node(10, 0, "new", "revised"), head: NodeId.make(10) })
   assert.equal(registry.get(revising), null)
 })
@@ -258,7 +258,7 @@ test("A stop belongs to the story whose streams it was sent on, even when its re
 test("a Stop or skip pressed before the server names the run waits for that name and goes to that run alone", async () => {
   turn.abandon()
   const asked: (RunId | undefined)[] = []
-  const skips: Action[] = []
+  const skips: SessionCommand[] = []
   let named: Ends = {}
   const gap = createTurn({
     send: (action, ends) => {
@@ -300,7 +300,7 @@ test("Chip-only turns carry all selections, clear them on send, and restore them
   updateComposition({ invocations: ["pack:guide", "pack:pack/style"].map(token) })
   updateComposition({ text: "", note: "", noteOpen: false })
   turn.act()
-  assert.deepEqual(last().action, { kind: "act", input: { text: "", invoke: ["pack:guide", "pack:pack/style"] } })
+  assert.deepEqual(last().action, { kind: "advance", input: { text: "", invoke: ["pack:guide", "pack:pack/style"] } })
   assert.deepEqual(
     registry.get(composition).invocations.map((i) => i.resourceId),
     [],

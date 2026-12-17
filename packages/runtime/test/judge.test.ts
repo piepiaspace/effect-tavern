@@ -4,7 +4,7 @@ import assert from "node:assert/strict"
 import { it } from "@effect/vitest"
 import { Effect, Stream } from "effect"
 import { fake, fakeDecision, type BoundDecision, type FakeCall, type ScriptedAnswers } from "@effect-tavern/provider"
-import { makeSession, outcome, type Event } from "../src/session.ts"
+import { makeSession, outcome, type Event, type Turn } from "../src/session.ts"
 import { decodeCard, type Card } from "../src/card.ts"
 import { catalogBlock, contextLookup, loreResource } from "../src/context.ts"
 import { lookupQuestions } from "../src/decision.ts"
@@ -24,10 +24,10 @@ const lore = (id: string, judge?: string): Card["lore"][number] => ({
   ...(judge && { judge }),
 })
 const yes = (probability: number) => ({ type: "boolean" as const, probability })
-const run = (S: ReturnType<typeof makeSession>, from: Parameters<ReturnType<typeof makeSession>["act"]>[0]) => {
+const run = (S: ReturnType<typeof makeSession>, from: Turn["id"] | null) => {
   const calls: Extract<Event, { kind: "call" }>[] = []
   return outcome(
-    S.act(from, { text: "她在试探我" }).pipe(
+    S.advance({ parent: from, input: { text: "她在试探我" } }).pipe(
       Stream.tap((e) =>
         Effect.sync(() => {
           if (e.kind === "call") calls.push(e)

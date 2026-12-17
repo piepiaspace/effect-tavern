@@ -41,16 +41,19 @@ See the [CLI page](/reference/) for how to use each command.
 | Side scenes and options for the player | `theaters` |
 | Chapter changes, time loops and endings | `passages` |
 | Background notes switch (`dreaming`) and external branching plot graph | `memory`, `storybook` |
+| Which stages a turn runs, for the whole card or one chapter (a map walked without prose, a boss scene written) | `pipeline` on the card or a storybook knot |
 | Constraints for semantic polish and stock phrases to polish | `guard`, `lexicon` |
 | Images, audio and panels in the story | `catalogs`, `media`, `views` |
 
-## Three key mechanisms
+## Key mechanisms
 
 **State bands.** Use `x-bands` to name the ranges of a numeric field. Conditions and views can then share those names instead of repeating thresholds.
 
 **Lore layers and sections.** `layers` hold truths that are revealed gradually. `unlock` sets how many layers are unlocked and never goes back down. `offer` decides whether the next one may be revealed this turn. `sections` hold background material to look up when needed. Give every entry and section a clear title. Entries can also have a summary, so a search can tell what to read.
 
 **Passages.** After each turn is recorded, the first of the `passages` whose condition holds will run. Its `patches` change state. `boundary: true` starts a new act: the history starts afresh while state and unlocked lore carry over. `end: true` ends the story there.
+
+**Pipeline.** `pipeline` switches a turn's stages (`lookup`, `narrate`, `polish`, `record`, `theater`, `offstage`, `dream`) on or off for the card or for a storybook knot. The plan is fixed after the player's action has moved the state and the chapter has changed, so stepping onto a boss tile in a chapter that writes no prose already writes the boss scene. Knots active together must agree, or the turn is refused. A turn without prose still lands, can be taken back and can change the chapter.
 
 ## Common mistakes
 

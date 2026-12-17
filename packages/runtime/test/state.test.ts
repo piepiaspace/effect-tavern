@@ -599,7 +599,7 @@ describe("state (Effect JsonSchema + SchemaRepresentation + JsonPatch + Arbitrar
     })
 
     const g = session.greet(rpgCard.greetings[0])
-    const t1 = await Effect.runPromise(outcome(session.act(g.head, { text: "上船" })))
+    const t1 = await Effect.runPromise(outcome(session.advance({ parent: g.head, input: { text: "上船" } })))
     // x-prompt expanded {{user}} and flattened the newline inside the single-line TS comment
     assert.isTrue(recordSchemaSeen.includes("@x-prompt 记录 林渡 的日程。 每轮推进日期。"))
     assert.equal(getAtPointer(session.context(t1.id).state, "/day"), 2)
@@ -609,11 +609,11 @@ describe("state (Effect JsonSchema + SchemaRepresentation + JsonPatch + Arbitrar
     // setField refuses removing a required property
     assert.throws(() => session.setField(t1.id, [{ op: "remove", path: "/day" }]), /required/)
 
-    const t2 = await Effect.runPromise(outcome(session.act(t1.id, { text: "到对岸" })))
+    const t2 = await Effect.runPromise(outcome(session.advance({ parent: t1.id, input: { text: "到对岸" } })))
     assert.equal(getAtPointer(session.context(t2.id).state, "/day"), 75)
     assert.equal((session.context(t2.id).derived as Record<string, unknown>).canFinish, true)
     assert.equal(t2.end, "over")
-    const afterOver = await Effect.runPromiseExit(outcome(session.act(t2.id, { text: "继续" })))
+    const afterOver = await Effect.runPromiseExit(outcome(session.advance({ parent: t2.id, input: { text: "继续" } })))
     assert.equal(afterOver._tag, "Failure")
   })
 

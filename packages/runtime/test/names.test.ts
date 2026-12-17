@@ -131,7 +131,7 @@ test("A session: known and unknown names at each entry point", async () => {
   const open = session().greet({ text: "G {{char}} {{missing}}" }).node!
   assert.deepEqual(open.turn.reply, [{ type: "text", text: "G 依瑞丝 {{missing}}" }])
   picks.push(["li", "li#s", "pk/x"])
-  const first = await collect(S.act(root.id, { text: "{{char}} typed" }))
+  const first = await collect(S.advance({ parent: root.id, input: { text: "{{char}} typed" } }))
   const narrate = doc(first, "narrate")
   for (const s of [
     "FRAME 依瑞丝",
@@ -168,7 +168,7 @@ test("A session: known and unknown names at each entry point", async () => {
   )
   // History: the literal holes in a past line and a past reply go back as they are
   picks.push(["held"])
-  const second = await collect(S.act(n1.id, { text: "again" }))
+  const second = await collect(S.advance({ parent: n1.id, input: { text: "again" } }))
   const history = doc(second, "narrate")
   assert.ok(has(history, "依瑞丝 typed"))
   assert.ok(has(history, "said {{char}}"))
@@ -197,9 +197,9 @@ test("A session: known and unknown names at each entry point", async () => {
     ["HELD 玩家给的."],
   )
   assert.ok(S.snapshot().nodes.length >= 3)
-  assert.ok(nodeOf(await collect(S.act(n2.id, { text: "on" }))))
+  assert.ok(nodeOf(await collect(S.advance({ parent: n2.id, input: { text: "on" } }))))
   rows = player
-  const third = await collect(S.act(n2.id, { text: "on" }))
+  const third = await collect(S.advance({ parent: n2.id, input: { text: "on" } }))
   assert.ok(has(doc(third, "narrate"), "HELD 玩家给的."))
   // Stored input is a snapshot. Editing or adding a note expands only newly authored material.
   {
@@ -207,7 +207,9 @@ test("A session: known and unknown names at each entry point", async () => {
     rows = { ...player, persona: { name: "甲", text: "" } }
     const opening = nodeOf(await collect(s.begin({ note: "开始 {{user}}" })))
     assert.equal(opening.turn.input.note, "开始 甲")
-    const first = nodeOf(await collect(s.act(opening.id, { text: "{{user}} {{later}}", note: "附言 {{user}}" })))
+    const first = nodeOf(
+      await collect(s.advance({ parent: opening.id, input: { text: "{{user}} {{later}}", note: "附言 {{user}}" } })),
+    )
     rows = { ...player, persona: { name: "乙", text: "" }, local: { ...local, names: { later: "新词" } } }
     assert.deepEqual(nodeOf(await collect(s.swipe(first.id))).turn.input, { text: "甲 {{later}}", note: "附言 甲" })
     assert.deepEqual(nodeOf(await collect(s.reword(first.id, "改为 {{user}}"))).turn.input, {
@@ -234,7 +236,7 @@ test("A session: known and unknown names at each entry point", async () => {
     ] as [Partial<Card>, string, string][]) {
       const C = at(c)
       assert.ok(C.greet(C.greetings[0]).node, JSON.stringify(c))
-      const es = await collect(C.act(null, { text: "hi" }))
+      const es = await collect(C.advance({ parent: null, input: { text: "hi" } }))
       assert.ok(nodeOf(es), JSON.stringify(c))
       if (seen) assert.ok(has(doc(es, phase), seen), seen)
     }
@@ -248,7 +250,7 @@ test("A session: known and unknown names at each entry point", async () => {
         },
       ],
     })
-    const qn = nodeOf(await collect(Q.act(null, { text: "hi" })))
+    const qn = nodeOf(await collect(Q.advance({ parent: null, input: { text: "hi" } })))
     assert.ok(
       has(
         doc(

@@ -116,6 +116,9 @@ export interface PrepareTurnInput {
   readonly seed: number
   readonly boundary: boolean
   readonly reused: boolean
+  /** Whether the turn recalls (the plan's `lookup`): the decision model's and the lookup model's choice of lore and
+   *  notes. Without it, the turn still takes what the player invoked and what the gate offers, with no call. */
+  readonly recall: boolean
   readonly input: Input
   readonly openState: Schema.Json
   readonly pre: Paths
@@ -160,6 +163,7 @@ export const makePrepareTurn = (deps: ContextEngineDeps) => {
         seed,
         boundary,
         reused,
+        recall,
         input,
         openState,
         pre,
@@ -248,7 +252,7 @@ export const makePrepareTurn = (deps: ContextEngineDeps) => {
       let needLookup = false
       let judgesEvaluated = false
       let decisionFailed = false
-      if (hasInput && (lookup.readable().length > 0 || dormantList.length > 0)) {
+      if (recall && hasInput && (lookup.readable().length > 0 || dormantList.length > 0)) {
         const scene = !boundary && path.length ? proseOf(path.at(-1)!) : ""
         const pass = (
           units: ReturnType<typeof lookup.units>,
