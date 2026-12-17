@@ -17,6 +17,7 @@ import {
   StoryId,
 } from "@effect-tavern/runtime/src/ids.ts"
 import { makeThemesLive } from "./serve-themes.ts"
+import { capabilityDoors } from "./serve-capabilities.ts"
 import { storybookParseRoute } from "./serve-storybook.ts"
 import { cardFileRoutes } from "./serve-cards.ts"
 import { serveMedia } from "./serve-media.ts"
@@ -159,8 +160,8 @@ const storyRoute = <A, E, R>(raw: string, handle: (id: StoryId) => Effect.Effect
 
 /** SSE frames as an Effect Stream: optional `first` frame, each event, then `TURN_END_FRAME`,
  *  interleaved with `: keepalive\n\n` every `keepaliveMs` on the Effect `Clock`. Halts as soon as `events` completes. */
-export const sseFrames = (
-  events: Stream.Stream<PublicEvent>,
+export const sseFrames = <E extends { readonly kind: string }>(
+  events: Stream.Stream<E>,
   first?: [string, unknown],
   keepaliveMs = KEEPALIVE_MS,
 ): Stream.Stream<Uint8Array> => {
@@ -592,6 +593,8 @@ export const handle = (
       }),
   )
 
+  const Capabilities = capabilityDoors(lib, { scripted, keepaliveMs, badHttp, sse: sseFrames })
+
   // Streaming SSE routes, file downloads, and raw YAML/JSON card uploads live on native HttpRouter.
   const RawRoutes = HttpRouter.addAll([
     HttpRouter.route("POST", "/", (request: HttpServerRequest.HttpServerRequest) =>
@@ -662,6 +665,7 @@ export const handle = (
     ),
     storybookParseRoute(replyResponse),
     ...cardFileRoutes(lib, replyResponse, (raw) => routeId(CardId, raw)),
+    ...Capabilities.routes,
   ])
 
   const ApiLayer = HttpApiBuilder.layer(TavernApi).pipe(
@@ -681,6 +685,7 @@ export const handle = (
         DepotsLive,
         AuthorLive,
         StoryLive,
+        Capabilities.live,
       ),
     ),
   )

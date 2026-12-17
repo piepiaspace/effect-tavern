@@ -84,6 +84,9 @@ export interface CliHost {
   attach(id: StoryId, emit: Emit): Promise<void>
   /** Stops the run named, or whatever runs now when none is (`POST /stop`). */
   stop(id: StoryId, runId?: RunId): Promise<StopResult>
+  /** A capability's door (`POST /capabilities/<name>`) on `input`, the JSON body as given; `query` names a route or a
+   *  model. The response is the door's: JSON, or SSE for one that streams. */
+  capability(name: string, input: string, query: Readonly<Record<string, string>>): Promise<Response>
   /** Awaits in-process background motifs/dream tasks before exiting a CLI play run. */
   drain?(timeoutMs?: number): Promise<void>
   close(): void | Promise<void>
@@ -257,6 +260,17 @@ export const host = (wire: Wire): CliHost => {
       runApi(api.story.nodeNote({ headers: storyHeader(id), params: { id: String(node) }, query: { key } })),
     dream: (id, node) => runApi(api.story.dream({ headers: storyHeader(id), params: { id: String(node) } })),
     card: (id) => runApi(api.story.card({ headers: storyHeader(id) })),
+    capability: async (name, input, query) => {
+      const response = await wire(
+        new Request(`http://tavern/capabilities/${name}?${new URLSearchParams(query)}`, {
+          method: "POST",
+          headers: { "content-type": "application/json" },
+          body: input,
+        }),
+      )
+      if (!response.ok) throw await answered(response)
+      return response
+    },
     submit: async (id, action, emit) => readEvents(await rawRequest("/", "POST", action, id), emit),
     attach: async (id, emit) => readEvents(await rawRequest("/turn", "GET", undefined, id), emit),
     stop: (id, runId) =>
