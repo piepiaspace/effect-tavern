@@ -1,4 +1,5 @@
 import type { Message } from "@effect-tavern/provider"
+import { zoneOf } from "@effect-tavern/provider/src/cache.ts"
 import type { JsonPatch, Schema } from "effect"
 import { activeLore, drawn, type Card } from "./card.ts"
 import { holds, lookup, type Cond } from "./cond.ts"
@@ -319,7 +320,8 @@ export const view = (card: Card, rows: Rows, o: Options = {}): View => {
     `\n── ${stage} document: ${doc.length} messages, ~${total} tokens ──`,
     ...doc.map(
       (m, i) =>
-        `[${i}] ${m.role}${m.providerOptions?.anthropic?.cacheControl ? " [cache breakpoint]" : ""}\n${textOf(m)}`,
+        // no connection here: the zone a message closes, which each call compiles for its vendor (provider cache.ts)
+        `[${i}] ${m.role}${zoneOf(m) ? ` [cache: ${zoneOf(m)}]` : ""}\n${textOf(m)}`,
     ),
     ...(tool
       ? [

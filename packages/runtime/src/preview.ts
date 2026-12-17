@@ -4,7 +4,8 @@ import { activeLore } from "./card.ts"
 // Shared `narrate` request preparation and design-time Prompt Tree preview (facets: hat, card, story).
 // Both `session.ts` (real play) and `previewNarrate` assemble the narrate document through `prepareNarrate`,
 // guaranteeing identical head (<standing_context>, <fiction>), hat, history, turn and tail output.
-import { signedOnly, wire, type CacheMode, type Message } from "@effect-tavern/provider/src/call.ts"
+import { compileCache, type CacheMode, type CallCadence } from "@effect-tavern/provider/src/cache.ts"
+import { signedOnly, wire, type Message } from "@effect-tavern/provider/src/call.ts"
 import type { Format } from "@effect-tavern/provider/src/url.ts"
 import { shownGreeting, type Card } from "./card.ts"
 import { cardConds } from "./card-slots.ts"
@@ -258,7 +259,8 @@ export interface PrepareNarrateInput {
   card: Card
   resolvedTrace: ResolvedTrace
   hat?: Hat
-  wire: { format?: Format; prefill?: boolean; reasoningBack?: boolean; cache?: CacheMode }
+  /** The connection's say, and the cadence the call runs under: what its cache compiles from (provider cache.ts). */
+  wire: { format?: Format; prefill?: boolean; reasoningBack?: boolean; cache?: CacheMode; cadence: CallCadence }
   state: Paths
   history: readonly Msg[]
   summarized: boolean
@@ -282,7 +284,7 @@ export interface PrepareNarrateResult {
   /** request.ts `DetailedRequest`: the delivery tool under tool delivery, the wrapped context under wrap. */
   tool?: DeliveryToolTrace
   wrap?: WrapTrace & { messages: Message[] }
-  /** `"off"` when prefix caching is disabled for this request (connection `cache: "off"` or hat wrap). */
+  /** `"off"` when the request writes no cache (provider cache.ts `CompiledCache.off`). */
   cache?: "off"
 }
 
@@ -722,17 +724,24 @@ export const prepareNarrate = (o: PrepareNarrateInput): PrepareNarrateResult => 
   }
   const detailed = requestDetailed(common, ask, {
     reasoningBack: w.reasoningBack,
-    cache: w.cache,
     ...(prepHat && { hat: prepHat.hat, hatSources: prepHat.sources }),
   })
+  // the cache as the provider sends it: its breakpoints are the traces' own, none when nothing is sent
+  const cacheCall = { format: w.format, setting: w.cache, cadence: w.cadence, wrapped: !!detailed.wrap }
+  const cache = compileCache(cacheCall, detailed.messages)
+  const messages = cache.messages
+  for (const [index, ttl] of cache.breakpoints) {
+    const tr = detailed.traces[index]
+    tr.breakpoint = { zone: tr.zone === "head" ? "head" : tr.subzone === "summary" ? "summary" : "history", ttl }
+  }
 
-  let wiredMessages: Message[] = detailed.messages
+  let wiredMessages: Message[] = messages
   let wireError: WireErrorInfo | undefined
-  const toolPrefill = hat?.deliver === "tool" && detailed.messages.at(-1)?.role === "assistant"
+  const toolPrefill = hat?.deliver === "tool" && messages.at(-1)?.role === "assistant"
   const toolPrefillMessage =
     "request ends in an assistant message, and hat deliver: tool cannot end in an assistant prefill: end the hat's tail in a user or system message"
   const prefillError = (message: string): WireErrorInfo => {
-    const messageIndex = Math.max(0, detailed.messages.length - 1)
+    const messageIndex = Math.max(0, messages.length - 1)
     const lastTrace = detailed.traces[messageIndex]
     const source = lastTrace?.spans[0]?.source ?? lastTrace?.source
     return {
@@ -747,15 +756,15 @@ export const prepareNarrate = (o: PrepareNarrateInput): PrepareNarrateResult => 
     if (toolPrefill) wireError = prefillError(toolPrefillMessage)
   } else {
     try {
-      wiredMessages = wire(w.format, detailed.messages, toolPrefill ? false : w.prefill, detailed.cache)
+      wiredMessages = wire(w.format, messages, toolPrefill ? false : w.prefill)
     } catch (err) {
-      wiredMessages = wire(w.format, detailed.messages, true, detailed.cache)
+      wiredMessages = wire(w.format, messages, true)
       wireError = prefillError(toolPrefill ? toolPrefillMessage : err instanceof Error ? err.message : String(err))
     }
     // wire() leaves out a message anthropic would get empty (signedOnly): it has no wired role, the rest keep their order
     let j = 0
     detailed.traces.forEach((tr, i) => {
-      const m = detailed.messages[i]
+      const m = messages[i]
       if (w.format === "anthropic" && m && !signedOnly(m)) return
       const wm = wiredMessages[j++]
       if (wm) tr.wiredRole = wm.role
@@ -763,7 +772,7 @@ export const prepareNarrate = (o: PrepareNarrateInput): PrepareNarrateResult => 
   }
 
   return {
-    messages: detailed.messages,
+    messages,
     wiredMessages,
     traces: detailed.traces,
     omitted: [
@@ -777,8 +786,10 @@ export const prepareNarrate = (o: PrepareNarrateInput): PrepareNarrateResult => 
     ],
     ...(wireError && { wireError }),
     ...(detailed.tool && { tool: detailed.tool }),
-    ...(detailed.wrap && { wrap: detailed.wrap }),
-    ...(detailed.cache && { cache: detailed.cache }),
+    ...(detailed.wrap && {
+      wrap: { ...detailed.wrap, messages: compileCache(cacheCall, detailed.wrap.messages).messages },
+    }),
+    ...(cache.off && { cache: "off" as const }),
   }
 }
 
@@ -1060,6 +1071,7 @@ export const previewNarrate = (opts: PreviewNarrateInput): PreviewNarrateResult 
       prefill: connection.prefill,
       reasoningBack: connection.reasoningBack,
       cache: connection.cache,
+      cadence: "session", // narrate runs inside a turn (pipeline/run.ts)
     },
     state: s1Context,
     history: story ? here.history() : narratorHistory(basePath),

@@ -2,6 +2,7 @@
 // completion validates that staging, but never commits it. Persistence belongs to the runtime.
 import { modelMessageSchema, generateText, type ToolSet } from "ai"
 import { Effect, Option, Schema } from "effect"
+import { cacheFor } from "./cache.ts"
 import {
   effectiveOptions,
   observedError,
@@ -138,10 +139,11 @@ export const runStageTools = (model: Model, initial: readonly Message[], options
         ? effect.pipe(Effect.timeoutOption(ms), Effect.map(Option.getOrElse(() => exhausted("timeout"))))
         : effect
     const attempt = Effect.gen(function* () {
+      const compiled = yield* cacheFor(model, initial, options.call?.wrapped)
       const { eff, messages, tools } = yield* Effect.try({
         try: () => {
           const eff = effectiveOptions(model, options.call ?? {})
-          const messages = wireForModel(model, initial, eff.cache)
+          const messages = wireForModel(model, compiled.messages)
           if (model.tools === false) throw new Error("this connection does not support native tool calling")
           for (const [key, value] of Object.entries(budget))
             if (value !== undefined && (!Number.isSafeInteger(value) || value <= 0))
@@ -185,7 +187,12 @@ export const runStageTools = (model: Model, initial: readonly Message[], options
             const available = index === budget.maxSteps - 1 ? finalTools : tools
             const r = await generateText({
               model: model.model,
-              ...settings(model.format, eff, typeof model.model === "string" ? model.model : model.model.modelId),
+              ...settings(
+                model.format,
+                eff,
+                typeof model.model === "string" ? model.model : model.model.modelId,
+                compiled.off,
+              ),
               maxOutputTokens: budget.maxOutputTokens ?? options.call?.maxOutputTokens ?? model.maxOutputTokens,
               maxRetries: 0, // a retry is an explicit new attempt, never hidden from the budget/trace
               messages,

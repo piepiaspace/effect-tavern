@@ -3,7 +3,15 @@ import { NodeId } from "../../ids.ts"
 import { Rejected } from "../../rejected.ts"
 import { turnDeliveries, freeze, latest, type DeliverySnapshot } from "../../context.ts"
 import type { ContextEngine } from "../../context-engine/index.ts"
-import { ModelError, modelError, streamed, type Message, type Model, type Usage } from "@effect-tavern/provider"
+import {
+  CallCadenceRef,
+  ModelError,
+  modelError,
+  streamed,
+  type Message,
+  type Model,
+  type Usage,
+} from "@effect-tavern/provider"
 import { Effect, Stream, type Schema } from "effect"
 import { replayPatch } from "../../state-replay.ts"
 import type { Hat } from "../../fragment.ts"
@@ -14,8 +22,7 @@ import * as Log from "../../log.ts"
 import type { Disclosure } from "../../lore.ts"
 import { expandInput } from "../../names.ts"
 import { projectedStorybook } from "../../storybook.ts"
-import { prepareNarrate, stripTraceRawText } from "../../preview.ts"
-import { type DetailedRequest } from "../../request.ts"
+import { prepareNarrate, stripTraceRawText, type PrepareNarrateResult } from "../../preview.ts"
 import type { MessageTrace, WireErrorInfo } from "../../trace.ts"
 import type { Emit } from "../events.ts"
 import type { StoryLog } from "../story.ts"
@@ -25,7 +32,7 @@ import { nameOf, failedCall, NO_USAGE, type ModelServices, type DeliveryMeta, ty
 import type { Turn, Event, TurnError, DraftTarget } from "../../session.ts"
 
 /** The call options a narrate request's hat asks for: the delivery tool as request.ts resolved it. */
-const narrativeDelivery = (hat: Hat | undefined, req: Pick<DetailedRequest, "tool">) =>
+const narrativeDelivery = (hat: Hat | undefined, req: Pick<PrepareNarrateResult, "tool">) =>
   hat?.deliver === "tool"
     ? {
         deliver: "tool" as const,
@@ -37,7 +44,7 @@ const narrativeDelivery = (hat: Hat | undefined, req: Pick<DetailedRequest, "too
     : undefined
 const deliveryMeta = (
   delivery: ReturnType<typeof narrativeDelivery>,
-  req: Pick<DetailedRequest, "wrap" | "cache">,
+  req: Pick<PrepareNarrateResult, "wrap" | "cache">,
 ): DeliveryMeta | undefined => {
   if (!delivery && !req.cache) return undefined
   return {
@@ -238,7 +245,7 @@ export const narrationFor = (
           const segment = (
             msgs: Message[],
             delivery: ReturnType<typeof narrativeDelivery>,
-            req: Pick<DetailedRequest, "wrap" | "cache">,
+            req: Pick<PrepareNarrateResult, "wrap" | "cache">,
             meta: { trace?: readonly MessageTrace[]; wireError?: WireErrorInfo },
             priorParts: readonly { type: "text" | "reasoning"; text: string }[] = [],
           ) =>
@@ -269,7 +276,7 @@ export const narrationFor = (
                 const { parts, reply } = yield* streamed(M, msgs, {
                   ...opts,
                   ...delivery,
-                  ...(req.cache && { cache: req.cache }),
+                  ...(req.wrap && { wrapped: true }),
                 })
                 yield* Stream.runForEach(parts, (part) => {
                   if (part.type === "text-delta") {
@@ -351,6 +358,7 @@ export const narrationFor = (
               prefill: M.prefill,
               reasoningBack: M.reasoningBack,
               cache: M.cache,
+              cadence: yield* Effect.service(CallCadenceRef),
             },
             state: pre,
             history: boundary ? [] : here.history(),
