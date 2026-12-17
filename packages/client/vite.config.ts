@@ -13,16 +13,21 @@ import { defineConfig, type Plugin, type RunnableDevEnvironment } from "vite-plu
 // the story across that. A backend that fails to load answers 500 with the reason instead of hanging the client.
 // Once Vite listens, the session says its address beside the library's lock (dev.ts `announce`), so `bun run tavern …`
 // on the dev library reaches this process by itself; Vite's close takes it back.
+type NodeHandler = (req: IncomingMessage, res: ServerResponse) => Promise<void>
 interface Session {
-  handler: (req: IncomingMessage, res: ServerResponse) => Promise<void>
+  handler: (bind: string) => NodeHandler // the session's wire behind its gate at Vite's address
   announce: (at: AddressInfo, scheme: "http" | "https") => Promise<() => void>
   media: unknown // the dev library's MediaCas, handed back to serveMedia
+  gate: (bind: string) => unknown // who may reach the session at Vite's address (server src/request-gate.ts), for refuse
 }
 interface MediaModule {
   serveMedia: (request: Request, cas: unknown) => Promise<Response | undefined>
 }
+interface GateModule {
+  refuse: (request: Request, reach: "media", gate: unknown) => Response | undefined
+}
 interface WireModule {
-  node: (wire: (request: Request) => Promise<Response>) => Session["handler"]
+  node: (wire: (request: Request) => Promise<Response>) => NodeHandler
 }
 const WASM_FILE_PREFIX = "\0quickjs-wasi-file:"
 
@@ -49,10 +54,17 @@ const api = (): Plugin => ({
     const entry = resolve(import.meta.dirname, "../server/src/dev.ts")
     const serveMediaEntry = resolve(import.meta.dirname, "../server/src/serve-media.ts")
     const wireEntry = resolve(import.meta.dirname, "../server/src/wire.ts")
+    const gateEntry = resolve(import.meta.dirname, "../server/src/request-gate.ts")
     const session = () => (server.environments["ssr"] as RunnableDevEnvironment).runner.import<Session>(entry)
     const http = server.httpServer
     let withdraw: (() => void) | undefined
     let closed = false
+    // the address Vite listens on, which the session's gate decides by (loopback alone, or beyond it); a request only
+    // arrives once it listens, and a middleware-mode server with no listener of its own counts as loopback
+    const bind = () => {
+      const at = http?.address()
+      return at && typeof at !== "string" ? at.address : "127.0.0.1"
+    }
     http?.once("listening", () => {
       const at = http.address()
       if (!at || typeof at === "string") return
@@ -73,20 +85,24 @@ const api = (): Plugin => ({
       withdraw?.()
     })
     // the card files the dev library installed, from the same pool (dev.ts `media`), answered as the server answers them
-    // (serve-media.ts: Range, HEAD, immutable caching); mounted without a path so the request keeps its own URL
+    // (serve-media.ts: Range, HEAD, immutable caching), behind the session's gate; mounted without a path so the request
+    // keeps its own URL
     server.middlewares.use(async (req, res, next) => {
       if (!req.url?.startsWith("/__media/")) return next()
       try {
         const runner = (server.environments["ssr"] as RunnableDevEnvironment).runner
-        const [{ media }, { serveMedia }, { node }] = await Promise.all([
+        const [{ media, gate }, { serveMedia }, { node }, { refuse }] = await Promise.all([
           session(),
           runner.import<MediaModule>(serveMediaEntry),
           runner.import<WireModule>(wireEntry),
+          runner.import<GateModule>(gateEntry),
         ])
-        await node(async (request) => (await serveMedia(request, media)) ?? new Response(null, { status: 404 }))(
-          req,
-          res,
-        )
+        await node(
+          async (request) =>
+            refuse(request, "media", gate(bind())) ??
+            (await serveMedia(request, media)) ??
+            new Response(null, { status: 404 }),
+        )(req, res)
       } catch (e) {
         res
           .writeHead(500, { "content-type": "text/plain" })
@@ -96,7 +112,7 @@ const api = (): Plugin => ({
     server.middlewares.use("/api", async (req, res) => {
       try {
         const { handler } = await session()
-        await handler(req, res)
+        await handler(bind())(req, res)
       } catch (e) {
         res
           .writeHead(500, { "content-type": "text/plain" })

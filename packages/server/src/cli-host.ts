@@ -101,12 +101,13 @@ export const readEvents = async (response: Response, emit: Emit): Promise<void> 
 const answered = async (response: Response) => {
   const text = await response.text()
   try {
-    const body = JSON.parse(text) as { message?: unknown; code?: unknown }
+    const body = JSON.parse(text) as { message?: unknown; code?: unknown; host?: unknown }
     if (typeof body.message === "string")
       return new Answered({
         status: response.status,
         message: body.message || `HTTP ${response.status}`,
         code: typeof body.code === "string" ? body.code : undefined,
+        host: typeof body.host === "string" ? body.host : undefined,
       })
   } catch {}
   return new Answered({ status: response.status, message: `HTTP ${response.status}` })

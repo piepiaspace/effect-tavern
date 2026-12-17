@@ -8,6 +8,7 @@ import type { MediaCas, MediaSlice } from "./media-cas.ts"
 
 const MEDIA_PATH = /^\/__media\/([0-9a-f]{64})\.([a-z0-9]+)$/
 export const mediaUrl = (hash: string, ext: string): string => `/__media/${hash}.${ext}`
+export const isMediaPath = (pathname: string): boolean => MEDIA_PATH.test(pathname)
 
 /** One `bytes=` range against `total`: a span (end clamped), "unsatisfiable", or none (no header, several ranges, or
  *  malformed: serve the whole). */

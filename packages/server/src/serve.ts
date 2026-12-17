@@ -19,7 +19,7 @@ import {
 import { makeThemesLive } from "./serve-themes.ts"
 import { storybookParseRoute } from "./serve-storybook.ts"
 import { cardFileRoutes } from "./serve-cards.ts"
-import { serveMedia } from "./serve-media.ts"
+import { isMediaPath, serveMedia } from "./serve-media.ts"
 import type { MediaCas } from "./media-cas.ts"
 import { BUNDLE_UPLOAD_BYTES, CARD_BYTES } from "@effect-tavern/runtime/src/library.ts"
 import { TURN_END_FRAME } from "@effect-tavern/runtime/src/sse.ts"
@@ -34,6 +34,7 @@ import { backup, disposition, markdown } from "./export.ts"
 import { diagnose, publicFailure } from "./failure.ts"
 import type { Library, PublicEvent } from "./library.ts"
 import { readInput } from "./request-input.ts"
+import { refuse, type Gate } from "./request-gate.ts"
 import { RunOver } from "./turn.ts"
 import type { Wire } from "./wire.ts"
 
@@ -834,15 +835,23 @@ const types: Record<string, string> = {
 /** The whole tavern on one port, what a phone runs: the session's wire under /api (the prefix stripped, as Vite's
  *  mount does), and under everything else the client build (`vp build` → packages/client/dist): a path with an
  *  extension is that file (hashed assets cached for good) or a 404, any other path is index.html, the client's own;
- *  under /__media/ the cards' bundle files (serve-media.ts).
+ *  under /__media/ the cards' bundle files (serve-media.ts). Every request passes the gate first (request-gate.ts).
  *  Without dist, only /api is served. */
-export const app = (api: Wire, dist?: string, media?: MediaCas): Wire => {
+export const app = (
+  api: Wire,
+  { dist, media, ...gate }: Gate & { readonly dist?: string | undefined; readonly media?: MediaCas | undefined },
+): Wire => {
   const root = dist && resolve(dist)
   const text = (status: number, s: string, headers?: Record<string, string>) =>
     new Response(encoder.encode(s), { status, ...(headers && { headers }) })
   return async (request: Request): Promise<Response> => {
-    const at = new URL(request.url)
-    if (at.pathname === "/api" || at.pathname.startsWith("/api/")) {
+    // a Host no URL can carry makes no URL either: the gate refuses it by its Host alone
+    const at = URL.parse(request.url)
+    const toApi = !at || at.pathname === "/api" || at.pathname.startsWith("/api/")
+    const refused = refuse(request, toApi ? "api" : isMediaPath(at.pathname) ? "media" : "page", gate)
+    if (refused) return refused
+    if (!at) return text(400, "bad url")
+    if (toApi) {
       return api(
         new Request(new URL((at.pathname.slice(4) || "/") + at.search, request.url), {
           method: request.method,

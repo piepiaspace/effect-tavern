@@ -224,7 +224,7 @@ test("start, status, stop, update and doctor, as a terminal shows them", () =>
       let said = ""
       const port = await freePort()
       const serving = start(
-        { data, fake: true, port, bind: "127.0.0.1", lang: "zh", log: "turn", version: "dev" },
+        { data, fake: true, port, bind: "127.0.0.1", lang: "zh", log: "turn", version: "dev", hosts: [] },
         {
           dist,
           screen: { write: (s) => void (said += s), columns: 48, live: false, color: false },
@@ -400,7 +400,7 @@ test("start, status, stop, update and doctor, as a terminal shows them", () =>
         const data = join(root, `still-${lang}`)
         const stopping = new AbortController()
         const serving = start(
-          { data, fake: true, port: 0, bind: "127.0.0.1", lang, log: "quiet", version: "0.9.1" },
+          { data, fake: true, port: 0, bind: "127.0.0.1", lang, log: "quiet", version: "0.9.1", hosts: [] },
           { screen: { write: () => {}, columns: 48, live: false, color: false }, signal: stopping.signal },
         )
         await until(() => existsSync(join(data, "tavern.db.address")), "the address")
