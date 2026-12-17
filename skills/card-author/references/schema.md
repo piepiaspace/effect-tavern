@@ -63,10 +63,11 @@ Source of truth: `packages/runtime/src/card.ts`, `state.ts`, `state-check.ts`, `
   - `x-prompt`: the one line `record` judges this subtree by. Name observable deeds and the change each makes (`冷淡不变；触动加 4；防线大开加 8，并记事件 warmth:close`), and the events it should emit.
   - `x-fold: append` on an array: a record draft's items are appended (a chronicle, a roster of new names); without it a draft array replaces the whole array.
   - `x-catalog: <id>` on a string: its value is a catalog item id (record narrows the choice to open items).
+  - `x-authority: logic`: mechanism data that only `card.logic` writes (its `act`, and the `normalize` it runs), the whole subtree under it included. Record reads it in its prompt but is never offered it to write, and a draft that touches it is refused; a player's edit to it is refused with a message naming it. Mark every field a view's `tavern.act` moves (a deck, a cooldown, dice results): an act runs once and is never replayed, so a field it owns has no other writer.
 - **`meta.<path>`** (read-only, `Cond` and views): `label`, `min?`, `max?`, `ratio?` (`0..1` when both bounds exist), `band?`, `bandLabel?`.
 - **UI meter (`drawn`)**: enum → `steps`; bounded integer → `scale` when `min < 0` or bands/`fiction` cut ≥ 2 thresholds, else `gauge`; anything else → `value`.
 - **`logic`** (optional, Tier 2 pure JS, no I/O, CPU-capped): `export function normalize(next, prev)` runs on every record write before validation (clamps, invariants, conserved sums, keeping a passage-owned field untouched); `export function derive(state)` returns a JSON object read as `derived.<key>`. A rule the model must never break is code here, not words in an `x-prompt`.
-- **Settlement order on a node**: `opening (greeting/passage patches) → record patches → player adjustPatch`. A player's edit (`setField`) wins last and is never refused because of later branches.
+- **Settlement order on a node**: `opening (greeting/passage patches) → record patches → player adjustPatch`. A player's edit (`setField`) wins last and is never refused because of later branches; only a field marked `x-authority: logic` refuses it.
 - **`over`**: `Cond` for code-decided story termination.
 
 ### 5. `lore`: Progressive Layers, Sections & `ContextPolicy`

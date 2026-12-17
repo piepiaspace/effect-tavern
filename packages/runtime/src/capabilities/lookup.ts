@@ -10,8 +10,9 @@ import { policyFor } from "../history.ts"
 import { withLoreOffers } from "../lore-delivery.ts"
 import { expandInput } from "../names.ts"
 import { Rejected } from "../rejected.ts"
+import { StageRecord } from "../stage-state.ts"
 import { engineFor, historyPort } from "./engine.ts"
-import { asCapabilityError, CapabilityError, ModelRouter, type ModelFailure } from "./env.ts"
+import { asCapabilityError, CapabilityError, CodeSandbox, ModelRouter, type ModelFailure } from "./env.ts"
 import { Delivery, offstageOver, StoryRows, TurnInput } from "./prompt.ts"
 import { routed, type RouteModels } from "./router.ts"
 import { branchOf, NoteJson, notesOf, TranscriptTurn } from "./transcript.ts"
@@ -36,7 +37,8 @@ export const LookupOutput = Schema.Struct({
   /** The notes recalled for the turn, with their bodies. */
   recalledNotes: Schema.Array(Schema.Struct({ key: Schema.String, summary: Schema.String, text: Schema.String })),
   /** How the lookup went when it did not simply pass: a stage that failed is recorded here, never thrown. */
-  stages: Schema.Record(Schema.String, Schema.Json),
+  /** The lookup stage's outcome when it degraded (failed, and the turn may go on without it). */
+  stages: Schema.Struct({ lookup: Schema.optionalKey(StageRecord) }),
 })
 export type LookupOutput = typeof LookupOutput.Type
 
@@ -88,7 +90,7 @@ export const executeLookup = (input: LookupInput): Effect.Effect<LookupOutput, M
         const text = prepared.recalledBodies.get(n.bodyHash)
         return text === undefined ? [] : [{ key: n.key, summary: n.summary, text }]
       }),
-      stages: prepared.stages,
+      stages: prepared.stages.lookup ? { lookup: prepared.stages.lookup } : {},
     }
   })
 
@@ -102,5 +104,9 @@ export class LookupCapability extends Context.Service<
   }
 }
 
-export const lookup = (input: LookupInput, models: RouteModels): Promise<LookupOutput> =>
-  Effect.runPromise(routed(LookupCapability.live.execute(input), models))
+/** Lookup on `models`; with a code sandbox, the lookup model may read the catalog in Code Mode. */
+export const lookup = (
+  input: LookupInput,
+  models: RouteModels,
+  sandbox?: CodeSandbox["Service"],
+): Promise<LookupOutput> => Effect.runPromise(routed(LookupCapability.live.execute(input), models, sandbox))

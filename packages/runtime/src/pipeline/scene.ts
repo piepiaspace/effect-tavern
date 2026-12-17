@@ -17,6 +17,7 @@ import type { Asked, Change, TheaterMode, Turn, TurnError } from "../session.ts"
 import { PostStageId, setStage, type StageKey, type StageRecord } from "../stage-state.ts"
 import type { ObjectId } from "../storage.ts"
 import { applyPatch } from "../state.ts"
+import { refuseLogicOwned } from "../state-authority.ts"
 import { isAutoTheater, type Theater } from "../theater.ts"
 import { executeRecord, sceneOf, type EstablishedScene } from "../capabilities/record.ts"
 import { executeTheater } from "../capabilities/theater.ts"
@@ -137,6 +138,8 @@ export const sceneFor = (
       // Code Mode scripts mutate a full state clone and return `FullNextState` directly (never through `mergeDraft`,
       // which would double `x-fold: "append"` arrays or resurrect deleted dynamic keys).
       const bakeFull = (nextState: Schema.Json | undefined, events: readonly string[]): RecordResult => {
+        // what card.logic owns is read, never written, by record (state.ts `refuseLogicOwned`)
+        refuseLogicOwned(compiledState, baseState, nextState ?? baseState)
         const patches = compiledState.bakePatch(baseState, nextState ?? baseState, normalize)
         validateCatalogChanges(compiledState, baseState, applyPatch(baseState, patches), catalogs(), (when) =>
           holds(when as Cond, context),

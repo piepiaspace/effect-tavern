@@ -43,7 +43,10 @@ EXTENDS Naturals, FiniteSets
 
   Bounds: MaxRuns = 3 (each start draws a run id; its verdict id is its run id), MaxNodes = 3, MaxAmend = 1.
   Left out: theaters, polish, passages, the storybook's post-turn cue diverts (they cannot reroll pre), background
-  commits (BackgroundCommit.tla; they start only at a run's end), several subscribers (TurnLifecycle.tla).
+  commits (BackgroundCommit.tla), several subscribers (TurnLifecycle.tla). A background lane starts only on a node
+  whose proseStatus is final and that holds what the lane reads: motifs need prose; dream and handoff need an
+  established scene (prose or explicit facts) or a narrative line the model transcript carries; a purely internal
+  step starts none. So none ever sees a pending node.
 *)
 
 CONSTANTS
