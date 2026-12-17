@@ -2,7 +2,7 @@ import { JsonPatch, type Schema } from "effect"
 import type { DeliverySnapshot, Source } from "./context.ts"
 import type { NoteMeta, NoteRecallSnapshot } from "./context-engine/notes.ts"
 import type { Node } from "./derived.ts"
-import { isResourceId, type NodeId, type ResourceId, type StoryId } from "./ids.ts"
+import { isResourceId, type NodeId, type ResourceId, type RunId, type StoryId } from "./ids.ts"
 import type { Input, Turn } from "./journal.ts"
 import type { Change, Id } from "./log.ts"
 import type { NodeMedia } from "./media.ts"
@@ -173,7 +173,11 @@ export interface Draft {
   fresh?: boolean
 }
 
-export type Attach = { kind: "attach"; phase: Phase | null; node?: NodeId; draft: Draft | null }
+/** A late subscriber's snapshot of the run in flight (`GET /turn`), with the run's id; `runId` is null when there is
+ *  none, only a failure nobody heard. */
+export type Attach = { kind: "attach"; runId: RunId | null; phase: Phase | null; node?: NodeId; draft: Draft | null }
+/** The first event of an action's answer: the id of the run it started (server turn.ts). */
+export type RunStart = { kind: "run"; runId: RunId }
 
 export interface Failure {
   message: string

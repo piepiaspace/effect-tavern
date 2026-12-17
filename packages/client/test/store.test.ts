@@ -157,7 +157,12 @@ test("Record finishes while the prose is still playing out (a backgrounded tab):
 test("a hidden page shows streamed text at once", () => {
   const page = { hidden: false }
   Object.defineProperty(globalThis, "document", { value: page, configurable: true })
-  apply({ kind: "attach", phase: "narrate", draft: { parent: NodeId.make(1), input: { text: "go" }, text: "" } })
+  apply({
+    kind: "attach",
+    runId: null,
+    phase: "narrate",
+    draft: { parent: NodeId.make(1), input: { text: "go" }, text: "" },
+  })
   apply({ kind: "delta", part: { type: "text-delta", id: "a", text: "甲" } })
   page.hidden = true
   flushHiddenProse()
@@ -173,7 +178,12 @@ test("a hidden page shows streamed text at once", () => {
   assert.deepEqual(registry.get(log).nodes.get(NodeId.make(12))?.latestContext, latestContext)
 
   page.hidden = false
-  apply({ kind: "attach", phase: "narrate", draft: { parent: NodeId.make(12), input: { text: "go" }, text: "" } })
+  apply({
+    kind: "attach",
+    runId: null,
+    phase: "narrate",
+    draft: { parent: NodeId.make(12), input: { text: "go" }, text: "" },
+  })
   apply({ kind: "delta", part: { type: "text-delta", id: "a", text: "甲乙" } })
   page.hidden = true
   flushHiddenProse()
@@ -195,7 +205,7 @@ test("a hidden page shows streamed text at once", () => {
 
 test("A dynamic passage narrates after its parent lands", () => {
   // A dynamic passage narrates after its parent lands. Its skip and stream end must take effect before another frame.
-  apply({ kind: "attach", phase: "narrate", draft: null })
+  apply({ kind: "attach", runId: null, phase: "narrate", draft: null })
   apply({ kind: "delta", part: { type: "text-delta", id: "p", text: "尚未落地的过场" } })
   apply({
     kind: "change",
@@ -209,7 +219,12 @@ test("A dynamic passage narrates after its parent lands", () => {
 })
 
 test("a covered reader suspends 60fps grapheme playout and flushes deltas directly", () => {
-  apply({ kind: "attach", phase: "narrate", draft: { parent: NodeId.make(12), input: { text: "go" }, text: "" } })
+  apply({
+    kind: "attach",
+    runId: null,
+    phase: "narrate",
+    draft: { parent: NodeId.make(12), input: { text: "go" }, text: "" },
+  })
   apply({ kind: "delta", part: { type: "text-delta", id: "c1", text: "一二三" } })
   assert.equal(registry.get(draft)?.text, "")
   assert.ok(frames.length > 0)
@@ -228,7 +243,12 @@ test("a covered reader suspends 60fps grapheme playout and flushes deltas direct
 })
 
 test("playout keeps CJK closing punctuation attached and wakes cleanly after a pause without dumping a burst", () => {
-  apply({ kind: "attach", phase: "narrate", draft: { parent: NodeId.make(12), input: { text: "go" }, text: "" } })
+  apply({
+    kind: "attach",
+    runId: null,
+    phase: "narrate",
+    draft: { parent: NodeId.make(12), input: { text: "go" }, text: "" },
+  })
   apply({ kind: "delta", part: { type: "text-delta", id: "u1", text: "好。" } })
   tick()
   assert.equal(registry.get(draft)?.text, "好。", "closing CJK punctuation lands with the character before it")
@@ -267,7 +287,12 @@ test("playout keeps CJK closing punctuation attached and wakes cleanly after a p
 })
 
 test("held settling stage and change wait for the reveal settle window, while flushHiddenProse bypasses it", () => {
-  apply({ kind: "attach", phase: "narrate", draft: { parent: NodeId.make(13), input: { text: "go" }, text: "" } })
+  apply({
+    kind: "attach",
+    runId: null,
+    phase: "narrate",
+    draft: { parent: NodeId.make(13), input: { text: "go" }, text: "" },
+  })
   apply({ kind: "delta", part: { type: "text-delta", id: "s1", text: "终。" } })
   tick()
   assert.equal(registry.get(draft)?.text, "终。")
@@ -290,7 +315,12 @@ test("held settling stage and change wait for the reveal settle window, while fl
   apply({ kind: "streamEnd" })
 
   // Covering/hiding the reader bypasses the reveal settle wait immediately.
-  apply({ kind: "attach", phase: "narrate", draft: { parent: NodeId.make(14), input: { text: "go" }, text: "" } })
+  apply({
+    kind: "attach",
+    runId: null,
+    phase: "narrate",
+    draft: { parent: NodeId.make(14), input: { text: "go" }, text: "" },
+  })
   apply({ kind: "delta", part: { type: "text-delta", id: "s2", text: "即。" } })
   tick()
   apply({ kind: "stage", phase: "record" })

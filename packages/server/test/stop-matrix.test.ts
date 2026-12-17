@@ -1,5 +1,5 @@
 import { test } from "vite-plus/test"
-import { ProductId } from "@effect-tavern/runtime/src/ids.ts"
+import { ProductId, RunId } from "@effect-tavern/runtime/src/ids.ts"
 import { fake, type FakeCall } from "@effect-tavern/provider"
 import type { Card } from "@effect-tavern/runtime/src/card.ts"
 import { full } from "../../runtime/test/cards/index.ts"
@@ -10,9 +10,9 @@ import assert from "node:assert/strict"
 import { open } from "../src/data.ts"
 import { library } from "../src/library.ts"
 import { makeTurn } from "../src/turn.ts"
-import { collect } from "./helpers.ts"
-// The player's Stop at every point of a run, and a skip of one stage
-// while another runs beside it. Each point is held by a gate on the model's call (no timers): the run is stopped there,
+import { collect, parseSse, withServer } from "./helpers.ts"
+// The player's Stop at every point of a run, a skip of one stage while another runs beside it, and the run's id: a
+// stop or skip that names a run reaches that run or nothing, however late it comes. Each point is held by a gate on the model's call (no timers): the run is stopped there,
 // then the gate opens. Before any prose and any node the action is withdrawn and nothing is written; anywhere after,
 // it is halted: what was cut leaves no outcome, its call is filed under the node as cancelled, and no model is asked
 // anything after the stop.
@@ -228,6 +228,7 @@ test("a Stop while a record runs again leaves the record failed as it was, and a
     )
   } finally {
     for (const g of Object.values(gates)) g.open()
+    await Effect.runPromise(lib.close)
     data.close()
   }
 })
@@ -357,6 +358,152 @@ test("unheard failure after subscriber disconnects is retained for the next atta
     assert.equal(lib.turn(id).pendingFailure, false)
   } finally {
     g.open()
+    data.close()
+  }
+})
+
+/** An action's events as they come, and the id its run is named by: the first of them. */
+const started = (lib: ReturnType<typeof story>["lib"], id: Parameters<typeof lib.submit>[0], action: unknown) => {
+  const named = Promise.withResolvers<RunId>()
+  const events = collect(
+    lib.submit(id, action).pipe(Stream.tap((e) => Effect.sync(() => e.kind === "run" && named.resolve(e.runId)))),
+  )
+  return { runId: named.promise, events }
+}
+
+test("a stop or skip naming a run reaches that run alone: late after it ended, late while the next one runs", async () => {
+  const gates: Partial<Record<Point, ReturnType<typeof gate>>> = {}
+  const { lib, data, id, asked } = story(gates)
+  try {
+    const s = lib.session(id)
+    const first = started(lib, id, { kind: "act", input: { text: "第一句" } })
+    const a = await first.runId
+    const done = await first.events
+    assert.deepEqual(done[0], { kind: "run", runId: a }, "the run is named first")
+    const landed = s.log.nodes.get(s.log.head!)!
+    const was = JSON.stringify([...s.log.nodes.values()])
+    // late, after it ended: nothing at all
+    assert.equal(lib.stop(id, a), null)
+    assert.throws(() => lib.submit(id, { kind: "skipStage", node: landed.id, stage: "record", runId: a }), {
+      _tag: "tavern/RunOver",
+    })
+    assert.equal(JSON.stringify([...s.log.nodes.values()]), was)
+    // late, while the next run is in its record: the next one is left to land whole
+    const record = (gates.record = gate())
+    const second = started(lib, id, { kind: "act", input: { text: "第二句" } })
+    const b = await second.runId
+    await record.entered
+    assert.notEqual(b, a)
+    const at = asked()
+    assert.equal(lib.stop(id, a), null)
+    const turn = s.log.nodes.get(s.log.head!)!
+    assert.throws(() => lib.submit(id, { kind: "skipStage", node: turn.id, stage: "record", runId: a }), {
+      _tag: "tavern/RunOver",
+    })
+    assert.notEqual(lib.turn(id).busy, null)
+    record.open()
+    const events = await second.events
+    assert.ok(events.every((e) => e.kind !== "error"))
+    const whole = s.log.nodes.get(turn.id)!
+    assert.deepEqual([whole.end, whole.stages?.record?.status], ["end", "committed"], "record committed, never skipped")
+    assert.ok(asked() > at, "the next run asked on after the late stop")
+    // the next run's own id, late too
+    assert.equal(lib.stop(id, b), null)
+    // a skip naming the run in flight is that run's
+    const again = (gates.record = gate())
+    const third = started(lib, id, { kind: "act", input: { text: "第三句" } })
+    const c = await third.runId
+    await again.entered
+    const its = s.log.head!
+    const skipped = await collect(lib.submit(id, { kind: "skipStage", node: its, stage: "record", runId: c }))
+    assert.equal(skipped.at(-1)?.kind, "change")
+    again.open()
+    await third.events
+    assert.equal(s.log.nodes.get(its)!.stages?.record?.status, "skipped")
+  } finally {
+    for (const g of Object.values(gates)) g.open()
+    await Effect.runPromise(lib.close)
+    data.close()
+  }
+})
+
+test("the run's id on the wire: first on its stream, in an attach, and a stop or skip naming another is nothing", async () => {
+  const lookup = gate()
+  const narrate = { ...gate(), after: true }
+  const gates: Partial<Record<Point, ReturnType<typeof gate> & { after?: boolean }>> = {}
+  const { lib, data, id } = story(gates)
+  try {
+    await withServer(lib, async (base) => {
+      const on = (init: RequestInit = {}) => ({ ...init, headers: { "x-tavern-story": String(id) } })
+      const post = (action: unknown) => fetch(base, on({ method: "POST", body: JSON.stringify(action) }))
+      const stop = async (runId?: string) =>
+        (await (await fetch(`${base}/stop${runId ? `?runId=${runId}` : ""}`, on({ method: "POST" }))).json()) as {
+          stopped: string | null
+        }
+      /** Reads a response until `re` has come, then hands back the reader and what came. */
+      const until = async (res: Response, re: RegExp) => {
+        const reader = res.body!.getReader()
+        let got = ""
+        while (!re.test(got)) got += new TextDecoder().decode((await reader.read()).value)
+        return { reader, got }
+      }
+      const rest = async ({ reader, got }: { reader: ReadableStreamDefaultReader<Uint8Array>; got: string }) => {
+        for (let r = await reader.read(); !r.done; r = await reader.read()) got += new TextDecoder().decode(r.value)
+        return parseSse<{ runId?: string; node?: { end?: string } }>(got)
+      }
+      const named = (got: string) => parseSse<{ runId: string }>(got).find((f) => f.event === "run")!.data.runId
+
+      // An ended run, for its id
+      const ended = named(await (await post({ kind: "greet" })).text())
+
+      // The gap: the action is sent, its run held before any word; its id is the stream's first frame, there before
+      // anything else, and a stop that names it withdraws it, while a late one for the run before is nothing.
+      gates.lookup = lookup
+      const held = await until(await post({ kind: "act", input: { text: "等等" } }), /event: run/)
+      await lookup.entered
+      const runId = named(held.got)
+      assert.ok(held.got.startsWith("event: run\n"), held.got)
+      assert.deepEqual(await stop(ended), { stopped: null })
+      assert.equal(lib.turn(id).busy, "lookup")
+      assert.deepEqual(await stop(runId), { stopped: "withdrawn" })
+      lookup.open()
+      await rest(held)
+      delete gates.lookup
+
+      // Two clients on one story: one starts a run, the other attaches and learns the same id; its stop with that id
+      // ends the run on both streams. The first client's late stop then leaves the second's next run alone, and its
+      // late skip is answered 204, nothing to read.
+      gates.narrate = narrate
+      const mine = await until(await post({ kind: "act", input: { text: "说下去" } }), /event: delta/)
+      const run1 = named(mine.got)
+      const attached = await until(await fetch(`${base}/turn`, on()), /event: attach/)
+      const snap = parseSse<{ runId: string; phase: string }>(attached.got)[0]
+      assert.deepEqual([snap.event, snap.data.runId, snap.data.phase], ["attach", run1, "narrate"])
+      assert.deepEqual(await stop(run1), { stopped: "halted" })
+      narrate.open()
+      const [a, b] = await Promise.all([rest(mine), rest(attached)])
+      assert.deepEqual([a.at(-1)?.data.node?.end, b.at(-1)?.data.node?.end], ["stopped", "stopped"])
+      delete gates.narrate
+
+      const record = (gates.record = gate())
+      const theirs = await until(await post({ kind: "act", input: { text: "再来" } }), /event: run/)
+      await record.entered
+      const head = lib.session(id).log.head!
+      assert.deepEqual(await stop(run1), { stopped: null })
+      const late = await post({ kind: "skipStage", node: head, stage: "record", runId: run1 })
+      assert.equal(late.status, 204)
+      assert.notEqual(lib.turn(id).busy, null)
+      record.open()
+      const next = await rest(theirs)
+      assert.equal(next.at(-1)?.data.node?.end, "end")
+      assert.equal(lib.session(id).log.nodes.get(head)!.stages?.record?.status, "committed")
+      // unnamed, a stop is whatever runs now: nothing, idle
+      assert.deepEqual(await stop(), { stopped: null })
+    })
+  } finally {
+    lookup.open()
+    narrate.open()
+    for (const g of Object.values(gates)) g.open()
     data.close()
   }
 })

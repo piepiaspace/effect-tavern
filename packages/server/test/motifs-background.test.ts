@@ -34,8 +34,9 @@ const play = async (lib: ReturnType<typeof library>) => {
   const s = lib.session(story)
   const root = s.log.head!
   await collect(lib.submit(story, { kind: "act", input: { text: "Wait by the gate." } }))
-  await collect(lib.submit(story, { kind: "act", input: { text: "Knock on the gate." } }))
-  return { story, s, root }
+  const last = await collect(lib.submit(story, { kind: "act", input: { text: "Knock on the gate." } }))
+  const ended = last.flatMap((e) => (e.kind === "run" ? [e.runId] : []))[0]
+  return { story, s, root, ended }
 }
 
 /** Hold the first motifs call even after abort, so a late provider response really arrives. */
@@ -59,12 +60,12 @@ const holdingMotifs = async () => {
   }
   const data = open(":memory:")
   const lib = library({ data, model: () => model })
-  const { story, s, root } = await play(lib)
+  const { story, s, root, ended } = await play(lib)
   const call = await entered.promise
   const anchor = s.log.head!
   assert.equal(lib.turn(story).busy, null)
   assert.equal(lib.stories.list()[0].preparing, anchor)
-  return { lib, story, s, root, anchor, data, call, release, answered }
+  return { lib, story, s, root, anchor, data, call, release, answered, ended }
 }
 
 const stored = (
@@ -99,6 +100,22 @@ test("a rapid next turn and Stop preempt sleep-time motifs while the composer is
       lib.abort()
       data.close()
     }
+  }
+})
+
+test("a late stop naming the run that ended leaves the background preparation running", async () => {
+  const { lib, story, anchor, data, call, release, ended } = await holdingMotifs()
+  try {
+    assert.equal(lib.stop(story, ended), null)
+    assert.equal(call.abortSignal?.aborted, false)
+    assert.equal(lib.turn(story).preparing, anchor)
+    release.resolve()
+    await vi.waitFor(() => assert.equal(lib.turn(story).preparing, undefined))
+    assert.deepEqual(lib.session(story).log.nodes.get(anchor)!.motifs, [MOTIF])
+  } finally {
+    release.resolve()
+    lib.abort()
+    data.close()
   }
 })
 

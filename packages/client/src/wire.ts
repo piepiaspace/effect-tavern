@@ -35,7 +35,7 @@ import type { StorybookSpec } from "@effect-tavern/runtime/src/storybook.ts"
 import type { Hat } from "@effect-tavern/runtime/src/fragment.ts"
 import { acceptListing, fetchStories, postAction, readStoryEvents } from "./story-wire.ts"
 import { callStory as call, req, request } from "./route.ts"
-import type { ModelId, ProviderId } from "@effect-tavern/runtime/src/ids.ts"
+import type { ModelId, ProviderId, RunId } from "@effect-tavern/runtime/src/ids.ts"
 export { fetchStories } from "./story-wire.ts"
 import type { Layer, Local } from "@effect-tavern/runtime/src/layer.ts"
 import * as L from "@effect-tavern/runtime/src/log.ts"
@@ -669,6 +669,8 @@ export interface Ends {
   idle?: () => void
   done?: () => void
   fail?: (message: string) => void
+  /** The run the stream reads, named by the server: an action's first event, an attach's snapshot. */
+  run?: (id: RunId) => void
 }
 /** Sends one action; returns what closes its stream (the turn goes on on the server). */
 export const send = (action: Action, ends?: Ends): (() => void) =>
@@ -682,8 +684,10 @@ export const sendTo = async (storyId: StoryId, action: Action): Promise<void> =>
 }
 /** The turn in flight on this story, if any (`GET /turn`): its `attach` then its events; returns what closes it. */
 export const attach = (ends?: Ends): (() => void) => listen((signal) => call(`${base}/turn`, { signal }), apply, ends)
-/** The player's stop (`POST /stop`): "withdrawn" before the first character, "halted" after it, null when idle. */
-export const stop = async (): Promise<RouteSuccess<"POST /stop">["stopped"]> => (await req("POST /stop")).stopped
+/** The player's stop (`POST /stop`) for the run named, or whatever runs now: "withdrawn" before the first character,
+ *  "halted" after it, null when it stopped nothing (idle, or that run is over). */
+export const stop = async (runId?: RunId): Promise<RouteSuccess<"POST /stop">["stopped"]> =>
+  (await req("POST /stop", { query: { runId } })).stopped
 /** Reads an SSE response into `emit` until it ends or is closed; a 204 is nothing to read. */
 export const listen = (
   open: (signal: AbortSignal) => Promise<Response>,
@@ -726,6 +730,8 @@ export const listen = (
       const ended = await readStoryEvents(
         res,
         (e) => {
+          if (e.kind === "run") return ends.run?.(e.runId)
+          if (e.kind === "attach" && e.runId !== null) ends.run?.(e.runId)
           heard = true
           if (e.kind === "error") {
             finished = true

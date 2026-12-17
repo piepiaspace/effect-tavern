@@ -83,6 +83,7 @@ test("a draft keeps its invocation chips in order with no Solid diagnostics", as
       registry.set(composition, emptyDraft())
       apply({
         kind: "attach",
+        runId: null,
         phase: null,
         draft: { parent: null, input: { text: "", invoke: [a.resourceId] }, invocations: [a], text: "", fresh: true },
       })

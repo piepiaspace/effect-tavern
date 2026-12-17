@@ -4,8 +4,10 @@ EXTENDS Naturals
 (*
   Model-checks turn request sequencing, stop (withdrawn vs halted), prose
   streaming queue lag, passage child landing vs skipStage("passage"),
-  unheard failure delivery on subscriber disconnect + attach, and re-entering
-  start() after withdrawn while the old fiber is still winding down.
+  unheard failure delivery on subscriber disconnect + attach, re-entering
+  start() after withdrawn while the old fiber is still winding down, and the
+  run's id: a stop or skip naming a run, delivered however late (after that run
+  ended, while the next runs), reaches that run or nothing.
 
   Run:
     everystate -workers auto packages/server/spec/TurnLifecycle.tla
@@ -20,7 +22,9 @@ EXTENDS Naturals
 
   Bounds:
   - MaxRuns = 2 (sufficient for withdrawn -> re-entrant start interference and all single-run races).
-  - FixedGuards = TRUE models the hardened code; FALSE disables the four lifecycle guards.
+  - FixedGuards = TRUE models the hardened code; FALSE disables the four lifecycle guards and lets a late stop or skip
+    land on whatever runs when it arrives (no run id).
+  - One stop and one skip naming each run, sent while it runs (a client learns the id only then), delivered any time.
   - Leaves out background prepareMotifs / pendingDream scheduling and multi-subscriber fan-out.
 *)
 
@@ -44,13 +48,19 @@ VARIABLES
   subState,          \* [Runs -> {"open","closing","none"}]
   errDelivered,      \* [Runs -> BOOLEAN] (live subscriber received error)
   failedStored,      \* 0 or run id stored in turn.ts:failed
-  errHeardByAttach   \* [Runs -> BOOLEAN] (attach() consumed failedStored)
+  errHeardByAttach,  \* [Runs -> BOOLEAN] (attach() consumed failedStored)
+  stopSent,          \* [Runs -> BOOLEAN] a stop naming the run is on its way (POST /stop?runId)
+  stopAsked,         \* [Runs -> BOOLEAN] some stop named the run (history)
+  skipSent,          \* [Runs -> BOOLEAN] a skip naming the run is on its way (skipStage with runId)
+  skipAsked          \* [Runs -> BOOLEAN] some skip named the run (history)
 
-vars == <<
+coreVars == <<
   runId, nextRun, pc, stopped, stopKind, hasProse, halts,
   nodeLanded, passageChild, passageSkipped, subState,
   errDelivered, failedStored, errHeardByAttach
 >>
+msgVars == <<stopSent, stopAsked, skipSent, skipAsked>>
+vars == <<coreVars, msgVars>>
 
 Init ==
   /\ runId = 0
@@ -67,6 +77,10 @@ Init ==
   /\ errDelivered = [r \in Runs |-> FALSE]
   /\ failedStored = 0
   /\ errHeardByAttach = [r \in Runs |-> FALSE]
+  /\ stopSent = [r \in Runs |-> FALSE]
+  /\ stopAsked = [r \in Runs |-> FALSE]
+  /\ skipSent = [r \in Runs |-> FALSE]
+  /\ skipAsked = [r \in Runs |-> FALSE]
 
 \* turn.ts:start — starts a new run when idle; clears any prior unheard failure.
 Start(r) ==
@@ -208,21 +222,69 @@ Attach ==
   /\ failedStored' = 0
   /\ UNCHANGED <<runId, nextRun, pc, stopped, stopKind, hasProse, halts, nodeLanded, passageChild, passageSkipped, subState, errDelivered>>
 
+\* The run a message naming m reaches: m itself (turn.ts compares the id), or, without ids, whatever runs on arrival.
+Target(m) == IF FixedGuards THEN m ELSE runId
+
+\* A client learns a run's id only while it runs (its first event, an attach) and sends a stop naming it.
+AskStop(r) ==
+  /\ runId = r
+  /\ ~stopAsked[r]
+  /\ stopSent' = [stopSent EXCEPT ![r] = TRUE]
+  /\ stopAsked' = [stopAsked EXCEPT ![r] = TRUE]
+  /\ UNCHANGED <<coreVars, skipSent, skipAsked>>
+
+\* turn.ts:stop(runId) — arrives any time; the run it names, if still in flight, decides; anything else: nothing.
+DeliverStop(m) ==
+  /\ stopSent[m]
+  /\ stopSent' = [stopSent EXCEPT ![m] = FALSE]
+  /\ UNCHANGED <<stopAsked, skipSent, skipAsked>>
+  /\ LET t == Target(m) IN
+       IF t # 0 /\ runId = t /\ stopKind[t] = "none" THEN Stop(t) ELSE UNCHANGED coreVars
+
+\* turn.ts:stop() unnamed — a person's stop of whatever runs now, at once.
+StopNow ==
+  /\ runId # 0
+  /\ stopKind[runId] = "none"
+  /\ Stop(runId)
+  /\ stopAsked' = [stopAsked EXCEPT ![runId] = TRUE]
+  /\ UNCHANGED <<stopSent, skipSent, skipAsked>>
+
+AskSkip(r) ==
+  /\ runId = r
+  /\ ~skipAsked[r]
+  /\ skipSent' = [skipSent EXCEPT ![r] = TRUE]
+  /\ skipAsked' = [skipAsked EXCEPT ![r] = TRUE]
+  /\ UNCHANGED <<coreVars, stopSent, stopAsked>>
+
+\* turn.ts:start(skipStage with runId) — the run it names takes it if its passage can still be skipped; else nothing.
+DeliverSkip(m) ==
+  /\ skipSent[m]
+  /\ skipSent' = [skipSent EXCEPT ![m] = FALSE]
+  /\ UNCHANGED <<stopSent, stopAsked, skipAsked>>
+  /\ LET t == Target(m) IN
+       IF t # 0 /\ runId = t /\ pc[t] \in {"landed", "passage_landed"} /\ ~stopped[t] /\ ~passageSkipped[t]
+       THEN SkipPassage(t)
+       ELSE UNCHANGED coreVars
+
 Next ==
   \/ \E r \in Runs :
-       \/ Start(r)
-       \/ EmitProse(r)
-       \/ TrackProse(r)
-       \/ Stop(r)
-       \/ InterruptWithdrawn(r)
-       \/ LandNode(r)
-       \/ LandPassageChild(r)
-       \/ SkipPassage(r)
-       \/ FinishPassage(r)
-       \/ SubClosing(r)
-       \/ SubRemoved(r)
-       \/ Fail(r)
-  \/ Attach
+       \/ /\ \/ Start(r)
+             \/ EmitProse(r)
+             \/ TrackProse(r)
+             \/ InterruptWithdrawn(r)
+             \/ LandNode(r)
+             \/ LandPassageChild(r)
+             \/ FinishPassage(r)
+             \/ SubClosing(r)
+             \/ SubRemoved(r)
+             \/ Fail(r)
+          /\ UNCHANGED msgVars
+       \/ AskStop(r)
+       \/ DeliverStop(r)
+       \/ AskSkip(r)
+       \/ DeliverSkip(r)
+  \/ StopNow
+  \/ Attach /\ UNCHANGED msgVars
 
 Spec == Init /\ [][Next]_vars
 
@@ -242,6 +304,7 @@ TypeOK ==
        /\ errDelivered[r] \in BOOLEAN
        /\ errHeardByAttach[r] \in BOOLEAN
   /\ failedStored \in 0..MaxRuns
+  /\ \A r \in Runs : {stopSent[r], stopAsked[r], skipSent[r], skipAsked[r]} \subseteq BOOLEAN
 
 WithdrawnLeavesNoNode ==
   \A r \in Runs : stopKind[r] = "withdrawn" => ~nodeLanded[r]
@@ -255,6 +318,13 @@ NoCrossRunInterference ==
 
 PassageChildSettled ==
   \A r \in Runs : (pc[r] = "done" /\ ~stopped[r]) => passageChild[r] /= "unsettled"
+
+\* A stop or a skip reaches only a run something named: a late one never lands on the run after it.
+StopReachesOnlyItsRun ==
+  \A r \in Runs : stopKind[r] # "none" => stopAsked[r]
+
+SkipReachesOnlyItsRun ==
+  \A r \in Runs : passageSkipped[r] => skipAsked[r]
 
 UnheardFailureDelivered ==
   \A r \in Runs :

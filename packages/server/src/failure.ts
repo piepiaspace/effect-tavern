@@ -74,6 +74,8 @@ function domain(error: Domain, routeStatus: number): Diagnosis {
       return { facts: rejected, publicCode: error.code, httpStatus: error.status }
     case "tavern/PackPaletteError":
       return { facts: rejected, publicCode: error.code, httpStatus: 400 }
+    case "tavern/RunOver": // POST / answers it 204 itself (serve.ts); anywhere else, a conflict
+      return { facts: rejected, publicCode: "run-over", httpStatus: 409 }
     case "tavern/MissingPack":
       return { facts: rejected, httpStatus: routeStatus, publicCode: "missing-pack" }
     case "tavern/AssetValidationError":

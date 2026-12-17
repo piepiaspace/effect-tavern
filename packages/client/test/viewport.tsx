@@ -17,7 +17,7 @@ import { App } from "../src/App.tsx"
 import { runReaderControl } from "../src/frontend/snapshot.ts"
 import { FrontendSandbox } from "../src/frontend/surfaces.tsx"
 import { boot, showCard } from "../src/pages.ts"
-import { runId } from "../src/runs.ts"
+import { run as named } from "../src/run-id.ts"
 import { composition, log, registry, updateComposition, working } from "../src/store.ts"
 import { turn } from "../src/turn.ts"
 import { importCard } from "../src/wire.ts"
@@ -326,7 +326,7 @@ const run = async () => {
     await model({ clear: true, turns: [{ prose, narrateDelay: 120 }] })
     updateComposition({ text: "再走一程。" })
     turn.act()
-    require(await until(() => registry.get(runId) !== null && registry.get(runId) !== stoppedRun), "a new run is named")
+    require(await until(() => registry.get(named) !== null && registry.get(named) !== stoppedRun), "a new run is named")
     runReaderControl({ action: "stop", runId: stoppedRun ?? "0" })
     runReaderControl({ action: "stop", runId: "a run of another page" })
     require(await until(() => !registry.get(working), 10_000), "the run finishes")
