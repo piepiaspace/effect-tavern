@@ -615,13 +615,15 @@ export const Draft = (props: {
       <div class="drafts">
         <div class="now" aria-busy={writing() ? "true" : undefined}>
           <Show
-            when={hasProse() || !writing()}
+            when={hasProse()}
             fallback={
-              <TurnStatus
-                kind={leadKind(props.phase, props.d)}
-                variant="lead"
-                immediate={props.phase !== null && props.phase !== "narrate"}
-              />
+              <Show when={writing()}>
+                <TurnStatus
+                  kind={leadKind(props.phase, props.d)}
+                  variant="lead"
+                  immediate={props.phase !== null && props.phase !== "narrate"}
+                />
+              </Show>
             }
           >
             <Prose text={renderedText()} open={writing()} />
@@ -875,7 +877,11 @@ const Section = (props: {
       />
       <Show
         when={isEditing(props.node.id)}
-        fallback={<Prose text={prose(props.node)} node={props.node} lazyMedia={!props.recent} />}
+        fallback={
+          <Show when={prose(props.node)}>
+            {(text) => <Prose text={text()} node={props.node} lazyMedia={!props.recent} />}
+          </Show>
+        }
       >
         <Editor text={prose(props.node)} onDone={done} />
       </Show>

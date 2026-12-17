@@ -169,7 +169,7 @@ export const TimelineNodePane = (props: {
             </Show>
             <Show
               when={n().input.text || n().input.note || n().invocations.length > 0}
-              fallback={<span class="dim">{t("timeline.openingOnly")}</span>}
+              fallback={<span class="dim">{t(prose(n()) ? "timeline.openingOnly" : "timeline.wordless")}</span>}
             >
               <div class="spoke">
                 <Show when={n().input.text || (!n().input.note && n().invocations.length > 0)}>
@@ -186,9 +186,13 @@ export const TimelineNodePane = (props: {
                 </Show>
               </div>
             </Show>
-            <div class="flex flex-col gap-[var(--gap-item)] font-prose text-prose leading-prose text-ink">
-              <Prose text={prose(n())} />
-            </div>
+            <Show when={prose(n())}>
+              {(text) => (
+                <div class="flex flex-col gap-[var(--gap-item)] font-prose text-prose leading-prose text-ink">
+                  <Prose text={text()} />
+                </div>
+              )}
+            </Show>
           </>
         )}
       </Show>

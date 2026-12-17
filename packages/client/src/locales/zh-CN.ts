@@ -699,6 +699,7 @@ const zh = {
     overview: "缩略全览",
     actualSize: "还原比例",
     openingOnly: "（开场）",
+    wordless: "（无正文）",
     parent: "上一节点",
     stopBadge: "停",
     truncBadge: "断",

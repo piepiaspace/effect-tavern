@@ -703,6 +703,7 @@ const en: Dict = {
     overview: "Overview zoom",
     actualSize: "Actual size",
     openingOnly: "(opening)",
+    wordless: "(no prose)",
     parent: "Previous node",
     stopBadge: "stop",
     truncBadge: "cut",
