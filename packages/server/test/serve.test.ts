@@ -388,7 +388,7 @@ test("the HTTP API over a real listener", () =>
     const evs = sse(await r.text())
     assert.deepEqual(
       evs.map((e) => e.event).filter((event, i) => event !== evs[i - 1]?.event),
-      ["run", "stage", "delta", "change", "stage", "change"],
+      ["run", "plan", "stage", "delta", "change", "stage", "change"],
     )
     assert.equal(
       evs

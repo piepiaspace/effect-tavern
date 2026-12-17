@@ -286,9 +286,9 @@ test("A library over `data` with chat and `other` on its shelf", async () => {
     assert.equal(t.stop(), "withdrawn")
     assert.equal(t.busy, null)
     assert.deepEqual(
-      (await early).filter((e) => e.kind !== "stage" && e.kind !== "run"),
+      (await early).filter((e) => e.kind !== "stage" && e.kind !== "run" && e.kind !== "plan"),
       [],
-    ) // the stream ends clean, its run named: no prose, no node, no error
+    ) // the stream ends clean, its run named and its plan told: no prose, no node, no error
     assert.equal(lib.session(p).log.nodes.size, 2)
     const late = t.start(act("cut"))
     const cut = run(late)
