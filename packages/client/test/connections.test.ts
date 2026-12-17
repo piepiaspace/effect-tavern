@@ -584,29 +584,64 @@ test("Hat prose delivery (`text` omitted, `tool` explicit) and narrate routing c
     models: [{ id: ModelId.make("z") }],
   }
   assert.deepEqual(modelOptions([p, off]), [
-    { value: pairKey({ provider: ProviderId.make("p"), model: ModelId.make("a") }), label: "Proxy · a", glyph: "a" },
-    { value: pairKey({ provider: ProviderId.make("p"), model: ModelId.make("c") }), label: "Proxy · c", glyph: "c" },
-    { value: pairKey({ provider: ProviderId.make("p"), model: ModelId.make("d") }), label: "Proxy · d", glyph: "d" },
+    {
+      value: pairKey({ provider: ProviderId.make("p"), model: ModelId.make("a") }),
+      label: "a",
+      provider: "Proxy",
+      glyph: "a",
+    },
+    {
+      value: pairKey({ provider: ProviderId.make("p"), model: ModelId.make("c") }),
+      label: "c",
+      provider: "Proxy",
+      glyph: "c",
+    },
+    {
+      value: pairKey({ provider: ProviderId.make("p"), model: ModelId.make("d") }),
+      label: "d",
+      provider: "Proxy",
+      glyph: "d",
+    },
   ])
+  // a name is the bare model; only rows that share one say what parts them: the provider, or the path within one
+  const relay = (id: string, name: string, models: string[]): Provider => ({
+    ...p,
+    id: ProviderId.make(id),
+    name,
+    models: models.map((m) => ({ id: ModelId.make(m) })),
+  })
+  assert.deepEqual(
+    modelOptions([
+      relay("r1", "One", ["anthropic/opus", "bedrock/opus", "openai/gpt"]),
+      relay("r2", "Two", ["opus", "x/"]),
+    ]).map((o) => [o.label, o.detail]),
+    [
+      ["opus", "anthropic"],
+      ["opus", "bedrock"],
+      ["gpt", undefined],
+      ["opus", "Two"],
+      ["x/", undefined],
+    ],
+  )
   assert.deepEqual(hatOptions([{ id: HatId.make("h1"), name: "One" }]), [{ value: "h1", label: "One" }])
   assert.equal(staleModelOption([p], pair), undefined)
   assert.equal(staleModelOption([p], undefined), undefined)
   assert.deepEqual(staleModelOption([off], { provider: ProviderId.make("q"), model: ModelId.make("z") }), {
     value: pairKey({ provider: ProviderId.make("q"), model: ModelId.make("z") }),
-    label: "Off · z",
+    label: "z",
     reason: "disabled",
     glyph: "z",
   })
-  assert.deepEqual(staleModelOption([], pair), { value: pairKey(pair), label: "p · a", reason: "removed", glyph: "a" })
+  assert.deepEqual(staleModelOption([], pair), { value: pairKey(pair), label: "a", reason: "removed", glyph: "a" })
   assert.equal(staleHatOption([{ id: HatId.make("h1"), name: "One" }], HatId.make("h1")), undefined)
   assert.equal(staleHatOption([], undefined), undefined)
   assert.equal(staleHatOption([], null), undefined)
   assert.deepEqual(staleHatOption([], HatId.make("gone")), { value: "gone", label: "gone", reason: "removed" })
   assert.ok(isHatStage("record") && !isHatStage("direct") && !isHatStage("author"))
   // what a "follow main" row names: the menu's own words for the pair or template, stale ones too
-  assert.equal(pairLabel([p], pair), "Proxy · a")
-  assert.equal(pairLabel([p, off], { provider: ProviderId.make("q"), model: ModelId.make("z") }), "Off · z")
-  assert.equal(pairLabel([], pair), "p · a")
+  assert.equal(pairLabel([p], pair), "a")
+  assert.equal(pairLabel([p, off], { provider: ProviderId.make("q"), model: ModelId.make("z") }), "z")
+  assert.equal(pairLabel([], pair), "a")
   assert.equal(pairLabel([p], undefined), undefined)
   assert.equal(hatLabel([{ id: HatId.make("h1"), name: "One" }], "h1"), "One")
   assert.equal(hatLabel([], "gone"), "gone")

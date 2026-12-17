@@ -208,12 +208,12 @@ const run = async () => {
 
   // by stage off: 主模型 writes `default`, through the agent bridge; the sheet stays
   const viaAgent = await agent.act({
-    steps: [{ ref: t("settings.mainModel"), action: "setValue", args: ["Relay · m-narrate"] }],
+    steps: [{ ref: t("settings.mainModel"), action: "setValue", args: ["m-narrate"] }],
   })
   await quiet()
   check(viaAgent.ok, `the main model through the agent bridge: ${viaAgent.error?.message}`)
   check(writes.at(-1)?.default?.model === "m-narrate", `主模型 writes default: ${JSON.stringify(writes.at(-1))}`)
-  await pick(t("settings.mainModel"), "Relay · m-main")
+  await pick(t("settings.mainModel"), "m-main")
   check(
     writes.at(-1)?.default?.model === "m-main",
     `a click on 主模型 writes default: ${JSON.stringify(writes.at(-1))}`,
@@ -245,7 +245,7 @@ const run = async () => {
   const narrateHat = t("settings.stageHat", { stage: t("settings.stageNarrate") })
   check(!triggerOf(t("settings.mainModel")), "by stage on there is no 主模型 row")
   check(
-    triggerText(narrate) === t("play.followMainModel", { model: "Relay · m-main" }),
+    triggerText(narrate) === t("play.followMainModel", { model: "m-main" }),
     `叙事模型 names the main model it follows: ${triggerText(narrate)}`,
   )
   check(
@@ -256,19 +256,19 @@ const run = async () => {
     warns().length === 1 && warns()[0] === t("settings.hatNeedsPrefill"),
     `the narrate conflict (prefill on a model without it): ${warns().join(" | ")}`,
   )
-  await pick(narrate, "Relay · m-narrate")
+  await pick(narrate, "m-narrate")
   check(
     writes.at(-1)?.stages?.narrate?.model === "m-narrate" && writes.at(-1)?.default?.model === "m-main",
     `叙事模型 writes stages.narrate, not default: ${JSON.stringify(writes.at(-1))}`,
   )
-  check(triggerText(narrate) === "Relay · m-narrate", `the trigger shows the narrate pick: ${triggerText(narrate)}`)
-  await pick(narrate, t("play.followMainModel", { model: "Relay · m-main" }))
+  check(triggerText(narrate) === "m-narrate", `the trigger shows the narrate pick: ${triggerText(narrate)}`)
+  await pick(narrate, t("play.followMainModel", { model: "m-main" }))
   check(
     writes.at(-1)?.stages !== undefined && !("narrate" in writes.at(-1)!.stages!),
     `following main clears stages.narrate: ${JSON.stringify(writes.at(-1))}`,
   )
   check(
-    triggerText(narrate) === t("play.followMainModel", { model: "Relay · m-main" }),
+    triggerText(narrate) === t("play.followMainModel", { model: "m-main" }),
     `after following main the trigger names it: ${triggerText(narrate)}`,
   )
   await pick(narrateHat, t("settings.noHat"))

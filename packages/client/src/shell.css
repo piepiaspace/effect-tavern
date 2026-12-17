@@ -167,9 +167,19 @@
     }
   }
 }
-.shell-tab .c {
-  flex: 0 1 auto;
-  max-width: 40%;
+/* Giving way, in order: the card's name shrinks before the story's, then leaves a narrow tab to it. */
+.shell-tab {
+  container: shell-tab / inline-size;
+  .c:not(:last-child) {
+    flex: 0 1000 auto;
+    min-width: 2.2em;
+    max-width: 40%;
+  }
+}
+@container shell-tab (width < 8.5rem) {
+  .shell-tab .name > :is(.c:not(:last-child), .sep) {
+    display: none;
+  }
 }
 
 :is(.shell-top, .sidebar, .stage-keys) .icon.sm {

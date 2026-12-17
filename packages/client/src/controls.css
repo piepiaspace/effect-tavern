@@ -295,8 +295,13 @@
     white-space: nowrap;
     overflow: hidden;
     text-overflow: ellipsis;
+    /* what parts it from a row of the same name gives way before it */
+    &:has(+ .detail) {
+      flex: 0 1 auto;
+    }
   }
   .caret {
+    margin-inline-start: auto;
     flex: none;
     width: 13px;
     height: 13px;
@@ -306,6 +311,31 @@
   &[data-open] .caret {
     rotate: 180deg;
   }
+}
+/* One line cut in its middle (controls.tsx KeepTail): the start gives way, the telling end stays. */
+.keep-tail {
+  display: flex;
+  min-width: 0;
+  white-space: nowrap;
+  > :first-child {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  > :last-child {
+    flex: none;
+  }
+}
+:is(.select, .popup-list .item) .detail {
+  flex: 0 1000 auto;
+  min-width: 2em;
+  max-width: 40%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--ink-3);
+  font-size: var(--text-caption);
+  font-weight: 400;
 }
 .select-face {
   position: relative;
@@ -1024,9 +1054,15 @@ a[download].icon {
     }
   }
 }
+/* Wraps rather than cuts: it is where a cut text is read whole. The clamp only bounds a pasted wall of text. */
 .app-tooltip-label {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 10;
+  min-width: 0;
   overflow: hidden;
-  text-overflow: ellipsis;
+  white-space: normal;
+  overflow-wrap: anywhere;
 }
 .app-tooltip-key {
   flex: none;

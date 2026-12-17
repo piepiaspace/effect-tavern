@@ -122,7 +122,7 @@ const run = async () => {
     toolPrefillWarns.length === 1 && toolPrefillWarns[0]?.textContent?.includes("不能以助手消息预填结尾"),
     `expected tool prefill conflict warning, got ${toolPrefillWarns.map((w) => w.textContent).join(" | ")}`,
   )
-  await pick("主模型", "Relay · m-notools")
+  await pick("主模型", "m-notools")
   const bothWarns = [...document.querySelectorAll<HTMLElement>(".setting-card > .warn")]
   check(
     bothWarns.length === 2 &&
@@ -135,7 +135,7 @@ const run = async () => {
     const r1 = bothWarns[1].getBoundingClientRect()
     check(r1.top >= r0.bottom - 1, `stacked warnings must not overlap (${r0.bottom} vs ${r1.top})`)
   }
-  await pick("主模型", "Relay · m-main")
+  await pick("主模型", "m-main")
   await pick("默认提示词模板", "Claude 续写")
 
   const toggle = document.querySelector<HTMLButtonElement>('button.switch[aria-label="按阶段指定模型"]')
@@ -175,15 +175,15 @@ const run = async () => {
   check(writes.at(-1)?.hat === undefined, `expected main hat cleared, got ${JSON.stringify(writes.at(-1))}`)
   check(document.querySelectorAll(".setting-card > .warn").length === 0, "prefill warning cleared with main hat")
 
-  await pick("制卡", "Relay · m-author")
+  await pick("制卡", "m-author")
   const afterPick = writes.at(-1)
   check(
     afterPick?.stages?.author?.provider === "p" && afterPick?.stages?.author?.model === "m-author",
     `expected stages.author to be written, got ${JSON.stringify(afterPick)}`,
   )
   check(
-    triggerOf("制卡")?.querySelector(".label")?.textContent === "Relay · m-author",
-    `expected trigger to show Relay · m-author, got ${triggerOf("制卡")?.querySelector(".label")?.textContent}`,
+    triggerOf("制卡")?.querySelector(".label")?.textContent === "m-author",
+    `expected trigger to show m-author, got ${triggerOf("制卡")?.querySelector(".label")?.textContent}`,
   )
 
   await pick("制卡", "跟随主模型")
@@ -201,7 +201,7 @@ const run = async () => {
   })
   await quiet()
   check(
-    triggerOf("制卡")?.querySelector(".label")?.textContent === "Relay · gone-model" &&
+    triggerOf("制卡")?.querySelector(".label")?.textContent === "gone-model" &&
       triggerOf("制卡")?.querySelector(".tag.warn")?.textContent === "已移除",
     `expected stale author marker, got ${triggerOf("制卡")?.textContent}`,
   )

@@ -8,6 +8,7 @@ import * as L from "@effect-tavern/runtime/src/log.ts"
 import { hatEntryActive } from "@effect-tavern/runtime/src/fragment.ts"
 import { createEffect, createMemo, createSignal, For, onSettled, Show } from "solid-js"
 import { read } from "./bridge.ts"
+import { bareModel } from "./model-name.ts"
 import { Menu, Stepper, Switch, Tick, WrapMark, Segment } from "./controls.tsx"
 import { Family } from "./family.tsx"
 import { Back, EyeOff, Fold, Next, Plugs, Swipe, Warning } from "./icons.tsx"
@@ -571,12 +572,8 @@ export const PromptTreePage = () => {
     const c = result()?.connection
     if (!c) return ""
     if (c.routingSource === "none") return t("promptTree.noConnectionNote")
-    const parts: string[] = []
-    if (c.providerName) parts.push(c.providerName)
-    if (c.modelId) parts.push(c.modelId)
-    if (c.format) parts.push(c.format)
-    if (c.deliver === "tool") parts.push(t("promptTree.deliverTool"))
-    return parts.join(" / ") || c.routingSource || ""
+    const parts = [c.providerName, c.modelId, c.format, c.deliver === "tool" && t("promptTree.deliverTool")]
+    return parts.filter(Boolean).join(" / ") || c.routingSource || ""
   }
 
   const modifiedFieldCount = () => modifiedFields(mem().fields, opening()?.fields ?? [])
@@ -702,7 +699,9 @@ export const PromptTreePage = () => {
                     <Show when={c().modelId} fallback={<Plugs aria-hidden="true" />}>
                       {(mid) => <Family id={mid()} />}
                     </Show>
-                    <span class="font-mono truncate">{c().modelId ?? c().format ?? c().routingSource}</span>
+                    <span class="font-mono truncate">
+                      {bareModel(c().modelId ?? c().format ?? c().routingSource ?? "")}
+                    </span>
                   </Show>
                 </button>
               )

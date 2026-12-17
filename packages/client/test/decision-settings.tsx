@@ -70,7 +70,7 @@ async function run() {
   await click("[data-slot=segmented-control-item]", t("decision.llm"))
   check(!writes[0], "Picking LLM mode alone cannot bind a model")
   await click('button.select[aria-label="' + t("decision.model") + '"]')
-  await click(".popup-list .item", "Relay · small")
+  await click(".popup-list .item", "small")
   const picked = registry.get(decision)
   check(
     picked?.mode === "llm" && picked.enabled && picked.target.provider === "relay" && picked.target.model === "small",

@@ -20,6 +20,7 @@ import {
 } from "@effect-tavern/runtime/src/fragment.ts"
 import { type Key, t } from "./i18n.ts"
 import type { HatId } from "@effect-tavern/runtime/src/ids.ts"
+import { bareModel, modelRows } from "./model-name.ts"
 import type { Pair, Routing } from "./store.ts"
 /** A hat's name no other hat holds (runtime fragment.ts, the library's `hats.put` holds writes to the same rule). */
 export { uniqueAssetName } from "@effect-tavern/runtime/src/library.ts"
@@ -408,23 +409,21 @@ export const hatOf = (v: HatMenuValue): HatId | undefined => (v === "" || v === 
 export interface RouteOption<T extends string = string> {
   value: T
   label: string
+  detail?: string // parts it from a row of the same label
+  provider?: string // a model's, by name: searched, never drawn
   glyph?: string
   wrap?: boolean
 }
 export interface StaleOption<T extends string = string> extends RouteOption<T> {
   reason: "removed" | "disabled"
 }
-/** Every model of every enabled provider, as menu rows keyed by `pairKey`. */
-export const modelOptions = (providers: readonly Provider[]): RouteOption[] =>
-  providers
+/** Every model of every enabled provider, as menu rows keyed by `pairKey` and named by the bare model. */
+export const modelOptions = (providers: readonly Provider[]): RouteOption[] => {
+  const models = providers
     .filter((p) => p.enabled)
-    .flatMap((p) =>
-      p.models.map((m) => ({
-        value: pairKey({ provider: p.id, model: m.id }),
-        label: `${p.name} · ${m.id}`,
-        glyph: m.id,
-      })),
-    )
+    .flatMap((provider) => provider.models.map(({ id }) => ({ provider, id })))
+  return modelRows(models, (m) => pairKey({ provider: m.provider.id, model: m.id }))
+}
 /** The template menu's rows; a wrapping template's row carries the wrap mark (controls.tsx `WrapMark`). */
 export const hatOptions = (hats: readonly Hat[]): RouteOption<HatId>[] =>
   hats.map((h) => ({ value: h.id, label: h.name, ...(hatWraps(h) && { wrap: true }) }))
@@ -432,7 +431,7 @@ export const hatOptions = (hats: readonly Hat[]): RouteOption<HatId>[] =>
  *  the next turn on it fails naming the provider, so the trigger must not look unset. */
 export const staleModelOption = (providers: readonly Provider[], pair: Pair | undefined): StaleOption | undefined => {
   const s = stalePair(providers, pair)
-  return s && { value: pairKey(pair!), label: `${s.name} · ${s.model}`, reason: s.reason, glyph: s.model }
+  return s && { value: pairKey(pair!), label: bareModel(s.model), reason: s.reason, glyph: s.model }
 }
 /** A template id no template holds any more, shown as its id. */
 export const staleHatOption = (hats: readonly Hat[], id: HatId | null | undefined): StaleOption<HatId> | undefined =>

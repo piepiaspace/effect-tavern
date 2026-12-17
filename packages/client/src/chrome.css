@@ -236,7 +236,7 @@
   .names {
     display: grid;
     grid-auto-flow: column;
-    grid-auto-columns: minmax(0, 1fr);
+    grid-auto-columns: minmax(auto, 1fr);
     gap: var(--space-half);
     margin-top: var(--space-1);
     font-size: var(--text-caption);
@@ -246,7 +246,9 @@
       overflow: hidden;
       text-overflow: ellipsis;
     }
+    /* the stage it is at is never cut: its column grows to its name and the others give way */
     b {
+      overflow: visible;
       color: var(--ink);
     }
   }

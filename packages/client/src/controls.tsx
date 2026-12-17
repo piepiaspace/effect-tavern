@@ -29,6 +29,7 @@ import {
 } from "@ui-sdk/solid/number-input"
 import { Family } from "./family.tsx"
 import { copyText } from "./host.ts"
+import { OptionName, optionWords } from "./keep-tail.tsx"
 import { Back, Caret, Check, Close, Clue, Minus, Plus, Tool, User, Wrapped } from "./icons.tsx"
 import { names } from "./store.ts"
 import { type Key, t } from "./i18n.ts"
@@ -67,6 +68,7 @@ export const copyKey = async (value: string | Promise<string>, flash: (on: boole
 export interface Option<T extends string> {
   value: T
   label: string
+  detail?: string // beside a label another row shares
   icon?: (p: JSX.SvgSVGAttributes<SVGSVGElement>) => JSX.Element
   tip?: string
   disabled?: boolean
@@ -123,7 +125,7 @@ export const Menu = <T extends string>(props: {
       <SelectTrigger class={{ select: true, sm: !!props.small }} aria-label={props.label}>
         <span class="select-face">
           <Show when={current()?.glyph}>{(g) => <Family id={g()} />}</Show>
-          <span class="label">{current()?.label ?? props.placeholder ?? ""}</span>
+          <OptionName class="label" text={current()?.label ?? props.placeholder ?? ""} detail={current()?.detail} />
           <Show when={current()?.wrap}>
             <WrapMark />
           </Show>
@@ -142,10 +144,10 @@ export const Menu = <T extends string>(props: {
         <div class="rows scroller">
           <For each={props.options} keyed={(o) => o.value}>
             {(o) => (
-              <SelectItem value={o().value} disabled={o().disabled} class="item">
+              <SelectItem value={o().value} disabled={o().disabled} class="item" aria-label={optionWords(o())}>
                 <span class="name">
                   <Show when={o().glyph}>{(g) => <Family id={g()} />}</Show>
-                  <span class="text">{o().label}</span>
+                  <OptionName class="text" text={o().label} detail={o().detail} />
                   <Show when={o().wrap}>
                     <WrapMark />
                   </Show>

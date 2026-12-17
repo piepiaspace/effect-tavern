@@ -26,6 +26,29 @@ const accessibleName = (el: HTMLElement): string => {
   return normalize(el.textContent)
 }
 
+/** Whether `el` draws an ellipsis now: it asks for one and its text is wider than it is. */
+const drawsCut = (el: HTMLElement): boolean =>
+  el.scrollWidth > el.clientWidth && getComputedStyle(el).textOverflow === "ellipsis"
+const isCut = (el: Element): el is HTMLElement => el instanceof HTMLElement && drawsCut(el)
+/** The text `el` cuts, read whole: a KeepTail's start and end are one name. */
+const wholeOf = (el: HTMLElement): HTMLElement => el.closest<HTMLElement>(".keep-tail") ?? el
+const CUT_CLIMB = 4
+/** The cut text under the pointer, from the node up a few parents. */
+const cutAt = (node: Element): HTMLElement | null => {
+  const kept = node.closest<HTMLElement>(".keep-tail")
+  if (kept) return kept.firstElementChild && isCut(kept.firstElementChild) ? kept : null
+  let el: Element | null = node
+  for (let i = 0; el && i < CUT_CLIMB; i++, el = el.parentElement) if (isCut(el)) return el
+  return null
+}
+/** What the tip says: the trigger's own words, or else the text it cuts (a focused control's, each one it cuts). */
+const labelOf = (trigger: HTMLElement): string => {
+  if (trigger.hasAttribute("data-tip")) return normalize(trigger.dataset["tip"] || trigger.getAttribute("aria-label"))
+  if (trigger.matches(".keep-tail") || drawsCut(trigger)) return normalize(trigger.textContent)
+  const cuts = new Set(Array.from(trigger.querySelectorAll("*")).filter(isCut).map(wholeOf))
+  return Array.from(cuts, (el) => normalize(el.textContent)).join(" · ")
+}
+
 const prefersReducedMotion = (): boolean =>
   typeof window !== "undefined" && Boolean(window.matchMedia?.("(prefers-reduced-motion: reduce)").matches)
 
@@ -112,7 +135,9 @@ export const AppTooltip = () => {
         side = "bottom"
       }
       const maxLeft = Math.max(VIEWPORT_PAD_PX, window.innerWidth - t.width - VIEWPORT_PAD_PX)
-      const left = Math.min(maxLeft, Math.max(VIEWPORT_PAD_PX, r.left + (r.width - t.width) / 2))
+      // a control's words sit over its middle; a cut text's start where the text does
+      const at = trigger.hasAttribute("data-tip") ? r.left + (r.width - t.width) / 2 : r.left
+      const left = Math.min(maxLeft, Math.max(VIEWPORT_PAD_PX, at))
       node.dataset["side"] = side
       node.style.left = `${Math.round(left)}px`
       node.style.top = `${Math.round(top)}px`
@@ -147,7 +172,7 @@ export const AppTooltip = () => {
     }
 
     const show = (trigger: HTMLElement, instant: boolean) => {
-      const label = normalize(trigger.dataset["tip"] || trigger.getAttribute("aria-label"))
+      const label = labelOf(trigger)
       if (!label) {
         hide(false)
         return
@@ -162,7 +187,9 @@ export const AppTooltip = () => {
         observer.observe(trigger, { attributes: true, attributeFilter: ["data-tip", "data-tip-key", "aria-label"] })
       }
       active = trigger
-      const needsDescribe = !trigger.classList.contains("tip-wrap") && label !== accessibleName(trigger)
+      // a cut text is whole in the accessibility tree already: only a tip of its own words describes
+      const needsDescribe =
+        trigger.hasAttribute("data-tip") && !trigger.classList.contains("tip-wrap") && label !== accessibleName(trigger)
       if (needsDescribe && !trigger.hasAttribute("aria-describedby")) {
         trigger.setAttribute("aria-describedby", TIP_ID)
         describedByUs = trigger
@@ -177,7 +204,13 @@ export const AppTooltip = () => {
     }
 
     const findTip = (node: EventTarget | null): HTMLElement | null =>
-      node instanceof Element ? node.closest<HTMLElement>("[data-tip]") : null
+      node instanceof Element ? (node.closest<HTMLElement>("[data-tip]") ?? cutAt(node)) : null
+    /** A control the keyboard reached: its tip, or itself when it cuts a text inside. */
+    const findFocusTip = (node: EventTarget | null): HTMLElement | null => {
+      const tip = findTip(node)
+      if (tip || !(node instanceof HTMLElement) || !node.matches("button, a[href], [role=button]")) return tip
+      return labelOf(node) ? node : null
+    }
 
     const onPointerOver = (e: PointerEvent) => {
       if (e.pointerType === "touch") return
@@ -196,16 +229,17 @@ export const AppTooltip = () => {
 
     const onPointerOut = (e: PointerEvent) => {
       if (!active && !pending && !suppressed) return
-      const from = findTip(e.target)
+      // what is left is told by containment: a text may have stopped being cut while its tip was open
       const to = findTip(e.relatedTarget)
-      if (from && from === to) return
+      const left = (el: HTMLElement | null) =>
+        el !== null && el !== to && e.target instanceof Node && el.contains(e.target)
       if (suppressed && to !== suppressed) suppressed = null
-      if (pending && from === pending) {
+      if (left(pending)) {
         clearTimeout(openTimer)
         openTimer = undefined
         pending = null
       }
-      if (active && from === active) hide(true)
+      if (left(active)) hide(true)
     }
 
     const onPointerDown = (e: PointerEvent) => {
@@ -217,14 +251,13 @@ export const AppTooltip = () => {
 
     const onFocusIn = (e: FocusEvent) => {
       if (pointerModality) return
-      const target = findTip(e.target)
+      const target = findFocusTip(e.target)
       if (!target || target.matches(":disabled") || !target.matches(":focus-visible")) return
       show(target, Boolean(active))
     }
 
     const onFocusOut = (e: FocusEvent) => {
-      const from = findTip(e.target)
-      if (active && from === active) hide(false)
+      if (active && e.target instanceof Node && active.contains(e.target)) hide(false)
     }
 
     const onKeyDown = (e: KeyboardEvent) => {

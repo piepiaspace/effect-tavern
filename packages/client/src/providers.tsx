@@ -54,6 +54,8 @@ import {
   Sync,
   Trash,
 } from "./icons.tsx"
+import { KeepTail } from "./keep-tail.tsx"
+import { bareModel } from "./model-name.ts"
 import { AddModelDialog, addModels, ModelDialog, removeModels } from "./models.tsx"
 import {
   modelOptions,
@@ -118,13 +120,23 @@ const secretOf = (p: Provider): SecretView | undefined => registry.get(secrets).
 /** A model id matches a search by itself or by its table name. */
 const hit = (id: string, q: string) =>
   `${id} ${lookup(read(names)(), id)?.name ?? ""}`.toLowerCase().includes(q.toLowerCase())
-/** A model row's text: the table's name over the raw id, or the id alone when the table does not know it. */
+/** A model row's text: the table's name over the bare id, or that id alone when the table does not know it. The group
+ *  above says the owner, the model's settings the whole id. */
 const ModelName = (props: { id: string }) => (
-  <Show when={lookup(read(names)(), props.id)} fallback={<span class="m-name">{props.id}</span>}>
+  <Show
+    when={lookup(read(names)(), props.id)}
+    fallback={
+      <span class="m-name">
+        <KeepTail text={bareModel(props.id)} />
+      </span>
+    }
+  >
     {(m) => (
       <span class="m-name">
         {m().name}
-        <span class="mono block text-caption font-normal text-ink-3 truncate">{props.id}</span>
+        <span class="mono block text-caption font-normal text-ink-3">
+          <KeepTail text={bareModel(props.id)} />
+        </span>
       </span>
     )}
   </Show>
