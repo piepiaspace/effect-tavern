@@ -39,7 +39,7 @@ export const ToolMark = () => (
  *  small touch screen. With nothing to pick, or `disabled` (a turn in flight holds the reader's play sheet), the
  *  trigger is disabled and still names the pick it holds (a stale one too).
  *  Models of two providers or more get a rail of them beside the list: one provider's models at a time, first the
- *  pick's, under the rows that are no model ("follow the main model"). Left and right step between the two. */
+ *  pick's (else `home`), under the rows that are no model ("follow the main model"). Left and right step between the two. */
 export const Menu = <T extends string>(props: {
   value: T | undefined
   options: readonly Option<T>[]
@@ -54,6 +54,8 @@ export const Menu = <T extends string>(props: {
   small?: boolean
   fit?: boolean
   disabled?: boolean
+  /** The provider the rail opens on while the pick is no row of its own: followed (the main model's), or gone. */
+  home?: string
 }) => {
   const live = () => props.options.find((o) => o.value === props.value)
   const current = () => live() ?? props.stale
@@ -66,7 +68,8 @@ export const Menu = <T extends string>(props: {
     { equals: (a, b) => a.length === b.length && a.every((p, i) => p.id === b[i].id && p.name === b[i].name) },
   )
   const [looked, setLooked] = createSignal<string>()
-  const at = () => [looked(), live()?.provider?.id].find((id) => id && rail().some((p) => p.id === id)) ?? rail()[0]?.id
+  const at = () =>
+    [looked(), live()?.provider?.id, props.home].find((id) => id && rail().some((p) => p.id === id)) ?? rail()[0]?.id
   const under = (id: string | undefined) => props.options.filter((o) => !o.provider || o.provider.id === id)
   const rows = () =>
     rail().length === 0
@@ -142,8 +145,12 @@ export const Menu = <T extends string>(props: {
           >
             <For each={rail()} keyed={(p) => p.id}>
               {(p) => (
-                <SegmentedControlItem value={p().id} class="menu-rail-item" onClick={(e) => e.currentTarget.focus()}>
-                  {p().name}
+                <SegmentedControlItem
+                  value={p().id}
+                  class={{ btn: true, primary: p().id === at(), "menu-rail-item": true }}
+                  onClick={(e) => e.currentTarget.focus()}
+                >
+                  <span class="truncate">{p().name}</span>
                 </SegmentedControlItem>
               )}
             </For>

@@ -736,6 +736,7 @@ const DecisionDetail = (props: { onBack: () => void; onVault: () => void }) => {
                   placeholder={t("settings.unset")}
                   options={modelOptions(list())}
                   stale={stale()}
+                  home={target()?.provider}
                   onPick={(key) =>
                     void persist((value) => ({
                       mode: "llm",

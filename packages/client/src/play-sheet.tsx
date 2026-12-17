@@ -230,6 +230,7 @@ export const PlaySheet = (props: { card: string; story: string; unnamed: boolean
                   : pairs()
               }
               stale={staleModelOption(list(), byStage() ? route().stages?.narrate : route().default)}
+              home={((byStage() && route().stages?.narrate) || route().default)?.provider}
               onPick={(k) =>
                 applyRoute(byStage() ? withStagePair("narrate", k ? pairOf(k) : undefined) : withDefaultPair(pairOf(k)))
               }

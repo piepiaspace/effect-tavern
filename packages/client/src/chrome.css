@@ -674,7 +674,7 @@
     &[data-presentation="sheet"] {
       height: calc(var(--rows) * 44px + var(--space-1) + max(var(--safe-bottom), var(--space-4)));
       .menu-rail-item {
-        min-height: 44px;
+        height: calc(44px - var(--space-1));
         font-size: var(--text-body);
       }
     }
@@ -682,29 +682,25 @@
       min-width: 0;
     }
   }
+  /* Buttons on the rows' own pitch: a key and its gap are one row. */
   .menu-rail {
     flex: none;
     display: flex;
     flex-direction: column;
+    gap: var(--space-1);
     min-width: 5rem;
     max-width: 38%;
+    padding: var(--space-half);
     overflow-y: auto;
     overscroll-behavior: contain;
+    scrollbar-gutter: auto;
   }
   .menu-rail-item {
-    flex: none;
-    padding: 0 var(--space-3);
-    border-radius: var(--radius);
-    color: var(--ink-3);
-    font-size: var(--text-footnote);
-    line-height: var(--control);
-    text-align: start;
-    white-space: nowrap;
-    overflow: hidden;
-    text-overflow: ellipsis;
-    &[data-checked] {
-      color: var(--ink);
-      font-weight: 600;
+    height: calc(var(--control) - var(--space-1));
+    justify-content: flex-start;
+    border-radius: var(--radius-sm);
+    &:not(.primary) {
+      color: var(--ink-2);
     }
     &:focus-visible {
       outline-offset: -2px;

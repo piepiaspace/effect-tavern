@@ -214,6 +214,7 @@ const RoutingCard = (props: {
   modelPlaceholder: string
   modelOptions: MenuProps["options"]
   modelStale: MenuProps["stale"]
+  modelHome: MenuProps["home"]
   onPickModel: (k: string) => void
   hat?: {
     active: boolean
@@ -237,6 +238,7 @@ const RoutingCard = (props: {
         value={props.modelValue}
         options={props.modelOptions}
         stale={props.modelStale}
+        home={props.modelHome}
         onPick={props.onPickModel}
       />
     </div>
@@ -290,6 +292,7 @@ const Routing = (props: { onDecision: () => void; onProviders: () => void }) => 
             modelPlaceholder={t("settings.unset")}
             modelOptions={pairs()}
             modelStale={stale(route().default)}
+            modelHome={route().default?.provider}
             onPickModel={(k) => applyRoute(withDefaultPair(pairOf(k)))}
             hat={{
               active: Boolean(route().hat),
@@ -335,6 +338,7 @@ const Routing = (props: { onDecision: () => void; onProviders: () => void }) => 
                       modelPlaceholder={t("settings.followMain")}
                       modelOptions={[{ value: "", label: t("settings.followMain") }, ...pairs()]}
                       modelStale={stale(route().stages?.[stage()])}
+                      modelHome={(route().stages?.[stage()] ?? route().default)?.provider}
                       onPickModel={(k) => applyRoute(withStagePair(stage(), k ? pairOf(k) : undefined), stage())}
                       hat={
                         isHatStage(stage())

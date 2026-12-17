@@ -229,11 +229,14 @@ const run = async () => {
   )
   triggerOf("制卡")?.click()
   check(
-    !!(await until(() => rows() === "跟随主模型,m-main,m-author,m-notools")),
-    `the row that is no model stays above any provider's, got ${rows()}`,
+    !!(await until(() => rows() === "跟随主模型,m-main")) && railed() === "Other",
+    `a stage that follows opens on the main model's provider, got ${railed()}: ${rows()}`,
   )
-  menu()?.querySelectorAll<HTMLElement>(".menu-rail-item")[1]?.click()
-  check(!!(await until(() => rows() === "跟随主模型,m-main")), `a press on the rail shows its models, got ${rows()}`)
+  menu()?.querySelectorAll<HTMLElement>(".menu-rail-item")[0]?.click()
+  check(
+    !!(await until(() => rows() === "跟随主模型,m-main,m-author,m-notools")),
+    `a press on the rail shows its models under the row that is no model, got ${rows()}`,
+  )
   key("Escape")
   check(!!(await until(() => !menu())), "Escape on the rail closes the menu")
   registry.set(providers, [provider])
