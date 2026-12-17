@@ -195,6 +195,49 @@ const run = async () => {
   )
   check(triggerOf("制卡")?.querySelector(".label")?.textContent === "跟随主模型", "author returns to 跟随主模型")
 
+  // models of two providers: a rail of them beside the list, opened on the pick's, one provider's models at a time
+  registry.set(providers, [
+    provider,
+    { ...provider, id: ProviderId.make("q"), name: "Other", models: [{ id: ModelId.make("x/m-main") }] },
+  ])
+  await quiet()
+  const menu = () => document.querySelector(".popup-list[data-open]")
+  const rows = () => [...(menu()?.querySelectorAll(".item") ?? [])].map((el) => el.getAttribute("aria-label")).join()
+  const railed = () => menu()?.querySelector('.menu-rail [aria-checked="true"]')?.textContent
+  const key = (name: string) =>
+    document.activeElement?.dispatchEvent(new KeyboardEvent("keydown", { key: name, bubbles: true, cancelable: true }))
+  triggerOf("主模型")?.click()
+  check(
+    !!(await until(() => rows() === "m-main,m-author,m-notools")) && railed() === "Relay",
+    `the main model's menu opens on its provider, got ${railed()}: ${rows()}`,
+  )
+  key("ArrowLeft")
+  check(document.activeElement?.textContent === "Relay", "left steps from the list to the rail")
+  key("ArrowDown")
+  check(!!(await until(() => rows() === "m-main" && railed() === "Other")), `down the rail, got ${railed()}: ${rows()}`)
+  key("ArrowRight")
+  await quiet()
+  check(
+    document.activeElement?.getAttribute("role") === "option" && railed() === "Other",
+    "right steps from the rail to the list, the provider kept",
+  )
+  key("Enter")
+  await quiet()
+  check(
+    writes.at(-1)?.default?.provider === "q" && writes.at(-1)?.default?.model === "x/m-main",
+    `a pick under another provider is that provider's, got ${JSON.stringify(writes.at(-1)?.default)}`,
+  )
+  triggerOf("制卡")?.click()
+  check(
+    !!(await until(() => rows() === "跟随主模型,m-main,m-author,m-notools")),
+    `the row that is no model stays above any provider's, got ${rows()}`,
+  )
+  menu()?.querySelectorAll<HTMLElement>(".menu-rail-item")[1]?.click()
+  check(!!(await until(() => rows() === "跟随主模型,m-main")), `a press on the rail shows its models, got ${rows()}`)
+  key("Escape")
+  check(!!(await until(() => !menu())), "Escape on the rail closes the menu")
+  registry.set(providers, [provider])
+
   // stale author pair shows its model and removed tag
   registry.set(routing, {
     default: { provider: ProviderId.make("p"), model: ModelId.make("m-main") },

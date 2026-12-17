@@ -15,7 +15,6 @@ import {
   createConfirm,
 } from "@ui-sdk/solid/alert-dialog"
 import { createDialogController, Dialog, DialogClose, DialogContent, DialogTitle } from "@ui-sdk/solid/dialog"
-import { Select, SelectContent, SelectItem, SelectTrigger } from "@ui-sdk/solid/select"
 import { SegmentedControl, SegmentedControlIndicator, SegmentedControlItem } from "@ui-sdk/solid/segmented-control"
 import { Input, InputClear, InputGroup } from "@ui-sdk/solid/input"
 import { Checkbox, CheckboxIndicator } from "@ui-sdk/solid/checkbox"
@@ -27,10 +26,9 @@ import {
   NumberInputGroup,
   NumberInputIncrement,
 } from "@ui-sdk/solid/number-input"
-import { Family } from "./family.tsx"
 import { copyText } from "./host.ts"
-import { OptionName, optionWords } from "./keep-tail.tsx"
-import { Back, Caret, Check, Close, Clue, Minus, Plus, Tool, User, Wrapped } from "./icons.tsx"
+import type { Option } from "./menu.tsx"
+import { Back, Check, Close, Clue, Minus, Plus, User } from "./icons.tsx"
 import { nameTable } from "./store.ts"
 import { type Key, t } from "./i18n.ts"
 
@@ -45,6 +43,7 @@ export const blurField = () => {
   if (field instanceof HTMLInputElement || field instanceof HTMLTextAreaElement) field.blur()
 }
 export { newId } from "./id.ts"
+export { Menu, ToolMark, WrapMark, type Option } from "./menu.tsx"
 /** A model's group: its owner (provider names.ts `identify`). Tracked: the table arrives after the lists. */
 const groupOf = (id: string) => identify(nameTable().names, id).owner || t("common.default")
 export const grouped = <T extends string>(ids: readonly T[]): [string, T[]][] => {
@@ -63,101 +62,6 @@ export const copyKey = async (value: string | Promise<string>, flash: (on: boole
 }
 
 // ───────── Controls ─────────
-export interface Option<T extends string> {
-  value: T
-  label: string
-  detail?: string // beside a label another row shares
-  icon?: (p: JSX.SvgSVGAttributes<SVGSVGElement>) => JSX.Element
-  tip?: string
-  disabled?: boolean
-  glyph?: string // a model id: its family glyph leads the row
-  wrap?: boolean // a template that wraps (#220): its mark follows the name
-  dot?: boolean
-}
-/** The mark of a template that wraps its story context into the delivery tool (#220 tool wrap), wherever a template
- *  is named: derived from the template's own fields (`hatWraps`) or a recorded call's `wrapped`, so nothing hides it.
- *  It carries its words only as its accessible name and title; the explanation lives once, in the template editor. */
-export const WrapMark = () => (
-  <span class="wrap-mark" role="img" aria-label={t("settings.wrapMark")} data-tip={t("settings.wrapMark")}>
-    <Wrapped aria-hidden="true" />
-  </span>
-)
-/** The mark of a template that delivers prose through tool calling without wrapping; paired with `WrapMark` in the
- *  template list so delivery mode stays a compact icon rather than a wide text tag. */
-export const ToolMark = () => (
-  <span class="tool-mark" role="img" aria-label={t("settings.hatDeliverTool")} data-tip={t("settings.hatDeliverTool")}>
-    <Tool aria-hidden="true" />
-  </span>
-)
-/** A select without <select>, on @ui-sdk/solid/select: a trigger and its list, the pick lit (no check column), a bottom sheet on a
- *  small touch screen. With nothing to pick, or `disabled` (a turn in flight holds the reader's play sheet), the
- *  trigger is disabled and still names the pick it holds (a stale one too). */
-export const Menu = <T extends string>(props: {
-  value: T | undefined
-  options: readonly Option<T>[]
-  onPick: (v: T) => void
-  onOpenChange?: (open: boolean) => void
-  onOpenChangeComplete?: (open: boolean) => void
-  placeholder?: string
-  // what the trigger shows when the value is set but not among the options (a dangling pick); its reason is a warn tag
-  // after the label, which truncates first
-  stale?: Option<T> & { reason?: "removed" | "disabled" }
-  label?: string
-  small?: boolean
-  fit?: boolean
-  disabled?: boolean
-}) => {
-  const live = () => props.options.find((o) => o.value === props.value)
-  const current = () => live() ?? props.stale
-  const reason = () => (live() ? undefined : props.stale?.reason)
-  return (
-    <Select
-      value={props.value ?? null}
-      items={[...props.options]}
-      onValueChange={(v) => v !== null && props.onPick(v)}
-      onOpenChange={(open) => props.onOpenChange?.(open)}
-      onOpenChangeComplete={(open) => props.onOpenChangeComplete?.(open)}
-      disabled={!!props.disabled || props.options.length === 0}
-      presentation="auto"
-    >
-      <SelectTrigger class={{ select: true, sm: !!props.small }} aria-label={props.label}>
-        <span class="select-face">
-          <Show when={current()?.glyph}>{(g) => <Family id={g()} />}</Show>
-          <OptionName class="label" text={current()?.label ?? props.placeholder ?? ""} detail={current()?.detail} />
-          <Show when={current()?.wrap}>
-            <WrapMark />
-          </Show>
-          <Show when={reason()}>
-            {(r) => <span class="tag warn">{r() === "removed" ? t("settings.removed") : t("settings.disabled")}</span>}
-          </Show>
-          <Caret class="caret" />
-        </span>
-      </SelectTrigger>
-      <SelectContent
-        class={{ "popup-list": true, framed: true, fit: !!props.fit }}
-        sideOffset={4}
-        align="start"
-        collisionPadding={8}
-      >
-        <div class="rows scroller">
-          <For each={props.options} keyed={(o) => o.value}>
-            {(o) => (
-              <SelectItem value={o().value} disabled={o().disabled} class="item" aria-label={optionWords(o())}>
-                <span class="name">
-                  <Show when={o().glyph}>{(g) => <Family id={g()} />}</Show>
-                  <OptionName class="text" text={o().label} detail={o().detail} />
-                  <Show when={o().wrap}>
-                    <WrapMark />
-                  </Show>
-                </span>
-              </SelectItem>
-            )}
-          </For>
-        </div>
-      </SelectContent>
-    </Select>
-  )
-}
 export const Segment = <T extends string>(props: {
   value: T
   options: readonly Option<T>[]

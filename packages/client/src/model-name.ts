@@ -30,6 +30,12 @@ export const modelRows = <M extends { provider: { id: string; name: string }; id
   return models.map((m) => {
     const { path, bare } = splitId(m.id)
     const detail = (within.get(m.provider.id)!.has(bare) && path) || m.provider.name
-    return { value: value(m), label: bare, ...(shared.has(bare) && { detail }), provider: m.provider.name, glyph: m.id }
+    return {
+      value: value(m),
+      label: bare,
+      ...(shared.has(bare) && { detail }),
+      provider: { id: m.provider.id, name: m.provider.name },
+      glyph: m.id,
+    }
   })
 }

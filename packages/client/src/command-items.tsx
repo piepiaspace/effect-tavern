@@ -166,7 +166,7 @@ export const buildCommandItems = (input: BuildInput) => {
     put(
       `model:${o.value}`,
       { glyph: o.glyph, meta: o.detail, active: o.value === curModelKey, run: pickModel(o.value) },
-      { label: o.label, keywords: [o.value, o.provider ?? "", ...kwRouting], disabled: input.busy },
+      { label: o.label, keywords: [o.value, o.provider?.name ?? "", ...kwRouting], disabled: input.busy },
     ),
   )
   const hatSubItems = [

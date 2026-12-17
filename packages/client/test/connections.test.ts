@@ -587,19 +587,19 @@ test("Hat prose delivery (`text` omitted, `tool` explicit) and narrate routing c
     {
       value: pairKey({ provider: ProviderId.make("p"), model: ModelId.make("a") }),
       label: "a",
-      provider: "Proxy",
+      provider: { id: "p", name: "Proxy" },
       glyph: "a",
     },
     {
       value: pairKey({ provider: ProviderId.make("p"), model: ModelId.make("c") }),
       label: "c",
-      provider: "Proxy",
+      provider: { id: "p", name: "Proxy" },
       glyph: "c",
     },
     {
       value: pairKey({ provider: ProviderId.make("p"), model: ModelId.make("d") }),
       label: "d",
-      provider: "Proxy",
+      provider: { id: "p", name: "Proxy" },
       glyph: "d",
     },
   ])

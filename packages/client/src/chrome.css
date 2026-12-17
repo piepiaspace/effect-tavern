@@ -664,6 +664,52 @@
       overscroll-behavior: contain;
     }
   }
+  /* Models by provider (menu.tsx): the rail beside the list, the box as tall as its longest provider. */
+  &.railed {
+    flex-direction: row;
+    gap: var(--space-1);
+    width: max(var(--anchor-width, 0px), min(24rem, calc(100vw - 2 * var(--space-4))));
+    max-width: none;
+    height: calc(var(--rows) * var(--control) + 2 * var(--space-1));
+    &[data-presentation="sheet"] {
+      height: calc(var(--rows) * 44px + var(--space-1) + max(var(--safe-bottom), var(--space-4)));
+      .menu-rail-item {
+        min-height: 44px;
+        font-size: var(--text-body);
+      }
+    }
+    > .rows {
+      min-width: 0;
+    }
+  }
+  .menu-rail {
+    flex: none;
+    display: flex;
+    flex-direction: column;
+    min-width: 5rem;
+    max-width: 38%;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+  }
+  .menu-rail-item {
+    flex: none;
+    padding: 0 var(--space-3);
+    border-radius: var(--radius);
+    color: var(--ink-3);
+    font-size: var(--text-footnote);
+    line-height: var(--control);
+    text-align: start;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    &[data-checked] {
+      color: var(--ink);
+      font-weight: 600;
+    }
+    &:focus-visible {
+      outline-offset: -2px;
+    }
+  }
   &[data-presentation="sheet"] {
     width: 100%;
     max-width: none;

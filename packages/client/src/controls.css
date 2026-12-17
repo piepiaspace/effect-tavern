@@ -818,7 +818,7 @@ a[download].icon {
   .select:hover:not(:disabled) > .select-face {
     background: var(--alpha-2);
   }
-  .seg-pill-item:hover:not(:disabled) {
+  :is(.seg-pill-item, .menu-rail-item):hover:not(:disabled) {
     color: var(--ink);
   }
 }

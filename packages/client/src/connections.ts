@@ -411,7 +411,7 @@ export interface RouteOption<T extends string = string> {
   value: T
   label: string
   detail?: string // parts it from a row of the same label
-  provider?: string // a model's, by name: searched, never drawn
+  provider?: { id: string; name: string } // a model's: the menu's rail, and a word the palette finds it by
   glyph?: string
   wrap?: boolean
 }

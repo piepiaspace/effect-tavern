@@ -13,9 +13,10 @@ for (const f of readdirSync(src)) {
   if (f === "tokens.css" || !f.endsWith(".css")) continue
   for (const m of readFileSync(join(src, f), "utf8").matchAll(/var\((--[a-z0-9-]+)/g)) used.set(m[1], f)
 }
-// set at runtime on a popup or segmented control by @ui-sdk (its styling contract), not design constants
+// set at runtime on a popup or segmented control by @ui-sdk (its styling contract) or menu.tsx, not design constants
 const runtime = new Set([
   "--anchor-width",
+  "--rows",
   "--available-height",
   "--transform-origin",
   "--segmented-control-indicator-top",
