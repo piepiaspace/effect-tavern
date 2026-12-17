@@ -1,13 +1,11 @@
 // Runs every TLA+ spec under `packages/*/spec/*.tla` through `everystate` (and asserts its `*Broken.cfg` mutation fails).
 // Usage: `vp run verify:spec` (pass `--optional` to skip cleanly when `everystate` is not installed).
-// Runs on 2 workers so it leaves the machine usable; set EVERYSTATE_WORKERS (a number or `auto`) to change that.
 import { existsSync, readdirSync } from "node:fs"
 import { basename, dirname, join, relative } from "node:path"
 
 const root = join(import.meta.dirname, "..")
 const optional = process.argv.includes("--optional")
 const bin = process.env.EVERYSTATE ?? Bun.which("everystate")
-const workers = process.env.EVERYSTATE_WORKERS ?? "2"
 
 if (!bin) {
   const msg = "everystate binary not found on PATH (install via Homebrew or set EVERYSTATE)"
@@ -42,7 +40,7 @@ interface EverystateJson {
 }
 
 const runSpec = (tla: string, cfg?: string) => {
-  const args = ["-workers", workers, "-json", ...(cfg ? ["-config", cfg] : []), tla]
+  const args = ["-workers", "auto", "-json", ...(cfg ? ["-config", cfg] : []), tla]
   const proc = Bun.spawnSync([bin, ...args], { stdout: "pipe", stderr: "pipe" })
   const stdout = proc.stdout.toString().trim()
   const stderr = proc.stderr.toString().trim()
