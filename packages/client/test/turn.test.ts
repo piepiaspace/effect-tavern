@@ -1,5 +1,5 @@
 import { test } from "vite-plus/test"
-import { NodeId, ProductId, StoryId } from "@effect-tavern/runtime/src/ids.ts"
+import { NodeId, ProductId, RunId, StoryId } from "@effect-tavern/runtime/src/ids.ts"
 import { makeCardView, timelineNode as node, token } from "./fixtures.ts"
 import { composition, updateComposition } from "../src/store.ts"
 // The turn in flight (src/turn.ts) on a scripted wire: an act lands; a stop the server withdraws puts the line back in
@@ -27,6 +27,7 @@ import {
   type Wire,
 } from "../src/store.ts"
 import { createTurn } from "../src/turn.ts"
+import type { Ends } from "../src/wire.ts"
 
 let frames: (() => void)[] = []
 ;(globalThis as any).requestAnimationFrame = (f: () => void) => frames.push(f)
@@ -49,9 +50,10 @@ const delta = (text: string): Wire => ({ kind: "delta", part: { type: "text-delt
 type Stream = { action?: Action; aborted: boolean; emit: (...es: Wire[]) => void }
 const streams: Stream[] = []
 const last = () => streams.at(-1)!
-const open = (action?: Action) => {
+const open = (action?: Action, ends?: Ends) => {
   const s: Stream = { action, aborted: false, emit: (...es) => es.forEach((e) => !s.aborted && apply(e)) }
   streams.push(s)
+  if (action) ends?.run?.(RunId.make(`run-${streams.length}`)) // the run's id, its server's first event
   return () => void (s.aborted = true)
 }
 let stopping: "withdrawn" | "halted" | null = null
@@ -191,7 +193,7 @@ test("(h) back on a story whose turn runs on: the attach draws it as it stands (
   // play on, the node lands; one that failed while nobody listened gives its line back
   turn.attach()
   const draftNow = { parent: NodeId.make(1), input: { text: "back" }, text: "so far " }
-  last().emit({ kind: "attach", phase: "narrate", draft: draftNow })
+  last().emit({ kind: "attach", runId: null, phase: "narrate", draft: draftNow })
   assert.deepEqual(
     [registry.get(draft)?.text, registry.get(stage), registry.get(working)],
     ["so far ", "narrate", true],
@@ -205,7 +207,7 @@ test("(h) back on a story whose turn runs on: the attach draws it as it stands (
   assert.deepEqual([registry.get(draft), registry.get(working), registry.get(log).head], [null, false, at])
   turn.attach()
   last().emit(
-    { kind: "attach", phase: null, draft: { ...draftNow, input: { text: "failed" }, fresh: true } },
+    { kind: "attach", runId: null, phase: null, draft: { ...draftNow, input: { text: "failed" }, fresh: true } },
     {
       kind: "error",
       message: "boom",
@@ -216,7 +218,7 @@ test("(h) back on a story whose turn runs on: the attach draws it as it stands (
   updateComposition({ text: "", note: "", noteOpen: false })
   turn.attach()
   last().emit(
-    { kind: "attach", phase: null, draft: { ...draftNow, input: { text: "rolled" } } },
+    { kind: "attach", runId: null, phase: null, draft: { ...draftNow, input: { text: "rolled" } } },
     { kind: "error", message: "boom" },
   )
   assert.deepEqual([registry.get(error)?.message, registry.get(composition).text], ["boom", ""])
@@ -251,6 +253,45 @@ test("A stop belongs to the story whose streams it was sent on, even when its re
     assert.equal(registry.get(stage), "record")
     delayed.abandon()
   }
+})
+
+test("a Stop or skip pressed before the server names the run waits for that name and goes to that run alone", async () => {
+  turn.abandon()
+  const asked: (RunId | undefined)[] = []
+  const skips: Action[] = []
+  let named: Ends = {}
+  const gap = createTurn({
+    send: (action, ends) => {
+      if (action.kind === "skipStage") skips.push(action)
+      else named = ends
+      return open(action) // named only when the test says
+    },
+    attach: () => open(),
+    stop: async (runId) => (asked.push(runId), "halted"),
+  })
+  const tick = () => new Promise((resolve) => setTimeout(resolve, 0))
+  updateComposition({ text: "early", note: "", noteOpen: false })
+  gap.act()
+  const stopping = gap.stop()
+  gap.skipStage(NodeId.make(0), "record")
+  await tick()
+  assert.deepEqual([asked, skips], [[], []], "nothing goes out before the run is named")
+  named.run?.(RunId.make("run-early"))
+  await stopping
+  await tick()
+  assert.deepEqual(asked, ["run-early"], "the stop goes the moment the run is named, naming it")
+  assert.deepEqual(skips, [{ kind: "skipStage", node: 0, stage: "record", runId: "run-early" }])
+  gap.abandon()
+  // a stream that ends before naming its run (refused, say) leaves nothing to stop
+  updateComposition({ text: "refused", note: "", noteOpen: false })
+  gap.act()
+  const unnamed = gap.stop()
+  last().emit({ kind: "error", message: "busy" })
+  await unnamed
+  assert.deepEqual(asked, ["run-early"])
+  dismiss()
+  gap.abandon()
+  updateComposition({ text: "", note: "", noteOpen: false })
 })
 
 test("Chip-only turns carry all selections, clear them on send, and restore them on failure", () => {

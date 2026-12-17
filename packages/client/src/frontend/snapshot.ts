@@ -19,8 +19,8 @@ import { compileState, fieldMeta, type CompiledState } from "@effect-tavern/runt
 import { createMemo, flush } from "solid-js"
 import { read } from "../bridge.ts"
 import { composition, drafting, isOptimisticCheckout, log, path, registry, runNode, stage, working } from "../store.ts"
-import { runId } from "../runs.ts"
 import { turn } from "../turn.ts"
+import { runInFlight } from "../run-id.ts"
 import { currentThemeScheme } from "./tokens.ts"
 
 const compiledStateCache = new WeakMap<object, CompiledState>()
@@ -133,9 +133,9 @@ export const createReaderStatus = (): (() => FrontendStatus) => {
   const phase = read(stage)
   const busy = read(working)
   const open = read(drafting)
-  const run = read(runId)
+  const named = read(runInFlight)
   return createMemo<FrontendStatus>(
-    () => ({ phase: phase() ?? "idle", busy: busy(), streaming: open(), runId: run() }),
+    () => ({ phase: phase() ?? "idle", busy: busy(), streaming: open(), runId: named() }),
     {
       equals: (a, b) => a.phase === b.phase && a.busy === b.busy && a.streaming === b.streaming && a.runId === b.runId,
     },
@@ -145,7 +145,7 @@ export const createReaderStatus = (): (() => FrontendStatus) => {
 /** A view's `tavern.stop()` or `tavern.skipStage()`: the player's Stop or skip key, for the run the view named and no
  *  other (one that ended meanwhile, and the one after it, are left alone). A skip with no node is the run's node's. */
 export const runReaderControl = (signal: FrontendControlSignal): void => {
-  if (signal.runId !== registry.get(runId)) return
+  if (signal.runId !== registry.get(runInFlight)) return
   if (signal.action === "stop") return void turn.stop()
   const node = signal.nodeId ?? registry.get(runNode)
   if (node !== null) turn.skipStage(node, signal.stage)
@@ -194,7 +194,7 @@ export const runReaderRpc = async (
       phase: registry.get(stage) ?? "idle",
       busy,
       streaming: registry.get(drafting),
-      runId: registry.get(runId),
+      runId: registry.get(runInFlight),
     },
     composer: { text: comp.text, note: comp.note },
     ...(effectiveSurface(ctx.view) === "stage" ? { history: toStageHistory(freshPath) } : {}),

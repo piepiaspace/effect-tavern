@@ -17,7 +17,7 @@ import { HttpApi, HttpApiEndpoint, HttpApiGroup } from "effect/http-api"
 import type { Diagnostic } from "./lint.ts"
 import { Card, type Card as CardType } from "./card.ts"
 import { Hat, type Hat as HatType } from "./fragment.ts"
-import { CardId, ModelId, type NodeId, StoryId, StoredPackId, StoredPersonaId } from "./ids.ts"
+import { CardId, ModelId, type NodeId, RunId, StoryId, StoredPackId, StoredPersonaId } from "./ids.ts"
 import { Local as LocalSchema, type Layer, type Local } from "./layer.ts"
 import type { CardRow, CardView, DepotRow, DepotView, Hit, Listing, Persona, StoryRow } from "./library.ts"
 import type { Theme } from "./theme.ts"
@@ -126,6 +126,8 @@ export interface PackTransferResult {
   renamed: RenamedItem[]
 }
 
+/** What a stop did: withdrew the run (before its first character and node), halted it, or nothing (`null`: nothing ran,
+ *  or the run it named is not the one running). */
 export interface StopResult {
   stopped: "withdrawn" | "halted" | null
 }
@@ -366,7 +368,7 @@ const StoryGroup = HttpApiGroup.make("story")
   .add(get("nodeTrace", "/nodes/:id/trace", ok<readonly Call[]>(), withStory))
   .add(get("nodeNote", "/nodes/:id/note", ok<NoteText>(), { headers: StoryHeader, query: { key: Schema.String } }))
   .add(post("dream", "/nodes/:id/dream", ok<{ readonly dreaming: NodeId }>(), withStory))
-  .add(post("stop", "/stop", ok<StopResult>(), withStory))
+  .add(post("stop", "/stop", ok<StopResult>(), { headers: StoryHeader, query: { runId: Schema.optionalKey(RunId) } }))
 
 export const TavernApi = HttpApi.make("tavern")
   .add(HostGroup)

@@ -1,5 +1,5 @@
 import { test } from "vite-plus/test"
-import { NodeId, ProductId } from "@effect-tavern/runtime/src/ids.ts"
+import { RunId, NodeId, ProductId } from "@effect-tavern/runtime/src/ids.ts"
 // A turn's stream lost (src/turn.ts on a scripted wire, #226): a transport failure is a lost connection, not a failed
 // turn. The draft and the line stay; once the page is active the story is read again (its timeline, then the turn in
 // flight): a turn still running streams on, one that landed shows its node, one that did neither is the failed turn's
@@ -71,6 +71,7 @@ const open = (action: Action | undefined, ends: Ends) => {
     },
   }
   streams.push(s)
+  if (action) ends.run?.(RunId.make(`run-${streams.length}`)) // the run's id, its server's first event
   return () => void (s.aborted = true)
 }
 const sends = () => streams.filter((s) => s.action).length
@@ -140,6 +141,7 @@ test("a cut stream keeps the draft and holds the composer", async () => {
   last().emit(
     {
       kind: "attach",
+      runId: null,
       phase: "narrate",
       draft: { parent: NodeId.make(0), input: { text: "hello" }, text: "so far and" },
     },
@@ -167,6 +169,7 @@ test("(a2) a backgrounded frame leaves graphemes queued", async () => {
   await settled()
   last().emit({
     kind: "attach",
+    runId: null,
     phase: "narrate",
     draft: { parent: NodeId.make(0), input: { text: "resume" }, text: "server snapshot" },
   })
@@ -220,6 +223,7 @@ test("(c) the reading fails too (plain network loss, the page active): one try",
   assert.deepEqual([reads, attaches()], [2, 1])
   last().emit({
     kind: "attach",
+    runId: null,
     phase: "narrate",
     draft: { parent: NodeId.make(2), input: { text: "offline" }, text: "so far!" },
   })
@@ -453,6 +457,7 @@ test("(j) the real reader (wire.ts `listen`) under the turn", async () => {
     updateComposition({ text })
     real.act()
     await until(() => feed !== undefined)
+    feed!.enqueue(frame({ kind: "run", runId: "run-real" }))
     feed!.enqueue(frame({ kind: "stage", phase: "narrate" }))
     await until(() => registry.get(stage) === "narrate")
   }
@@ -482,7 +487,7 @@ test("(j) the real reader (wire.ts `listen`) under the turn", async () => {
   assert.equal(attaches(), 1)
   assert.equal(registry.get(latestViewsReady), false)
   last().emit(
-    { kind: "attach", phase: "record", draft: null },
+    { kind: "attach", runId: null, phase: "record", draft: null },
     { kind: "change", node: { ...partial, theater: { inner: "late answer" } }, head: partial.id },
     { kind: "streamEnd" },
   )

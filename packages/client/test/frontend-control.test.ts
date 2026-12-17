@@ -1,9 +1,9 @@
-// A card view's stop (frontend snapshot.ts `runReaderControl`): the player's Stop for the run the view named, and
-// nothing for any other or when idle. And the historical view's height cache (frontend host.ts): its story's key,
+// A card view's stop and skip (frontend snapshot.ts `runReaderControl`): the player's Stop or skip for the run the view
+// named, sent naming that run to its server, and nothing for any other or when idle. And the historical view's height cache (frontend host.ts): its story's key,
 // its own height for each width it was measured at, the latest for a width not measured yet.
 import { test } from "vite-plus/test"
 import assert from "node:assert/strict"
-import { NodeId } from "@effect-tavern/runtime/src/ids.ts"
+import { NodeId, RunId } from "@effect-tavern/runtime/src/ids.ts"
 
 const asked: string[] = []
 ;(globalThis as any).fetch = async (url: string, init?: RequestInit) => {
@@ -19,31 +19,31 @@ const asked: string[] = []
 }
 const { runReaderControl } = await import("../src/frontend/snapshot.ts")
 const { getCachedViewHeight, setCachedViewHeight } = await import("../src/frontend/host.ts")
-const { nextRun, runId } = await import("../src/runs.ts")
-const { registry, runNode, stage } = await import("../src/store.ts")
+const { run } = await import("../src/run-id.ts")
+const { registry, runNode, stage, working } = await import("../src/store.ts")
 
 const settle = () => new Promise((resolve) => setTimeout(resolve, 0))
-const stops = () => asked.filter((a) => a.startsWith("POST ") && a.endsWith("/stop")).length
+const stops = () => asked.filter((a) => a.startsWith("POST ") && a.includes("/stop")).length
 const skips = () => asked.filter((a) => a.includes('"skipStage"'))
 
 test("a view's stop and skip reach the run they named and no other", async () => {
-  assert.equal(registry.get(runId), null, "idle: no run to name")
-  nextRun()
+  const current = RunId.make("run-a")
   registry.set(stage, "record")
   registry.set(runNode, NodeId.make(7))
-  const current = registry.get(runId)
-  assert.equal(typeof current, "string")
+  registry.set(run, current) // as its server named it
+  assert.equal(registry.get(working), true)
 
   runReaderControl({ action: "skipStage", runId: "a run that ended", stage: "record" })
   await settle()
   assert.deepEqual(skips(), [], "a skip for another run does nothing")
-  runReaderControl({ action: "skipStage", runId: current!, stage: "record" })
+  runReaderControl({ action: "skipStage", runId: current, stage: "record" })
   await settle()
   assert.equal(skips().length, 1, "a skip for the run is sent to it")
+  assert.match(skips()[0], /"runId":"run-a"/, "naming it")
   assert.match(skips()[0], /"node":7/, "on the node the run is on, unsaid")
   assert.match(skips()[0], /"stage":"record"/)
   registry.set(stage, "record") // this stub's answer to the skip ended the stream, and with it the stage
-  runReaderControl({ action: "skipStage", runId: current!, stage: "theater", nodeId: NodeId.make(5) })
+  runReaderControl({ action: "skipStage", runId: current, stage: "theater", nodeId: NodeId.make(5) })
   await settle()
   assert.match(skips()[1] ?? "", /"node":5.*"stage":"theater"|"stage":"theater".*"node":5/, "or on the node it names")
 
@@ -52,18 +52,22 @@ test("a view's stop and skip reach the run they named and no other", async () =>
   await settle()
   assert.equal(stops(), 0, "a stop for another run does nothing")
 
-  runReaderControl({ action: "stop", runId: current! })
+  runReaderControl({ action: "stop", runId: current })
   await settle()
   assert.equal(stops(), 1, "the run the view named is stopped")
+  assert.ok(
+    asked.some((a) => a.includes("/stop?runId=run-a")),
+    "naming it",
+  )
 
-  nextRun() // the next run, while a late stop for the one before arrives
-  runReaderControl({ action: "stop", runId: current! })
+  registry.set(run, RunId.make("run-b")) // the next run, while a late stop for the one before arrives
+  runReaderControl({ action: "stop", runId: current })
   await settle()
   assert.equal(stops(), 1, "a late stop leaves the next run running")
 
   registry.set(stage, null)
-  assert.equal(registry.get(runId), null)
-  runReaderControl({ action: "stop", runId: current! })
+  assert.equal(registry.get(working), false)
+  runReaderControl({ action: "stop", runId: current })
   await settle()
   assert.equal(stops(), 1, "idle: nothing to stop")
 })
