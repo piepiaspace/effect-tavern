@@ -347,7 +347,10 @@ const fixtures: FixtureEntry[] = [
     "test/decision-settings.tsx",
     () => "decision model selection, missing targets and connection tests work in a browser",
   ],
-  ["test/proxy-page.tsx", () => "proxy validation, retry and clearing work through settings"],
+  [
+    "test/proxy-page.tsx",
+    () => "proxy validation, retry and clearing, and the model names' update, work through settings",
+  ],
   ["test/routing.tsx", (s) => `per-stage routing includes author, in ${s.length} writes`],
   ["test/cards.tsx", (s) => `the shelf and a card library work through the page, in ${s.length} requests`],
   ["test/timeline.tsx", () => "the selected node title and actions clear its details"],
@@ -799,12 +802,16 @@ async function runFixture(
   const timer = setTimeout(() => result.reject(new Error(`${fixture} posted no result in 60s`)), 60_000)
   try {
     if (browser.stderr && typeof browser.stderr !== "number") {
-      cdpWs = await navigateWithCdp(browser.stderr, targetUrl, {
+      const opened = navigateWithCdp(browser.stderr, targetUrl, {
         size: winSize,
         mobile: flags.includes(COARSE),
         playbackRate: ANIMATION_PLAYBACK_RATE,
         downloadPath: join(profileDir, "downloads"),
       })
+      // a Chrome that hangs as it starts answers nothing: the 60 s covers that too
+      opened.catch(() => {})
+      await Promise.race([opened, result.promise])
+      cdpWs = await opened
     }
     const { failures, snapshot } = await result.promise
     assert.deepEqual(failures, [], fixture)
@@ -814,7 +821,9 @@ async function runFixture(
     cdpWs?.close()
     media.close()
     browser.kill()
+    const stuck = setTimeout(() => browser.kill("SIGKILL"), 5_000)
     await browser.exited.catch(() => {})
+    clearTimeout(stuck)
     void server.stop(true)
     await host?.close?.()
     rmSync(profileDir, { recursive: true, force: true })
