@@ -1,4 +1,4 @@
-import { Effect, Stream } from "effect"
+import { Effect, Option, Result, Stream } from "effect"
 import type { Assembly } from "../assembly.ts"
 import type { Greeting } from "../card.ts"
 import { createContextEngine, type StoryContextPort } from "../context-engine/index.ts"
@@ -16,7 +16,7 @@ import { callsFor, type ModelServices } from "./calls.ts"
 import { emitting, type Emit } from "./events.ts"
 import { recordedTo, type RecordResult } from "./outcome.ts"
 import { readScene, sceneFor, unreadable, type Passage, type Transition } from "./scene.ts"
-import { guard, skippable, type TurnSignal } from "./signal.ts"
+import { guard, skippable, untilStop, type TurnSignal } from "./signal.ts"
 import { motifsFor } from "./stages/motifs.ts"
 import { dreamerFor } from "./stages/dreamer.ts"
 import { narrationFor, type Landed } from "./stages/narration.ts"
@@ -126,20 +126,21 @@ export const pipelineFor = (
       return settlePureDiverts(book, applyDiverts(beforeIds, pureFired, firedCueIds, cueProbes), scope, after.events)
     })
 
-  /** A failed record (#346) leaves the state as it stood, and the committed scene still moves the storybook: evaluated
-   *  from the parent's knots on that unchanged state, so cue diverts advance while the node keeps record failed. A
-   *  later rerun of record evaluates afresh from the parent's knots. A Stop writes nothing; a skip declines record. */
+  /** The storybook moves on the committed scene whether or not record wrote anything (#346): when record fails, or the
+   *  player declines it (a skip in the run or later), the storybook is evaluated from the parent's knots on the state
+   *  as record left it, so cue diverts advance while the node keeps record failed or skipped. A rerun of record
+   *  evaluates afresh from the parent's knots. A Stop writes nothing; a probe that fails leaves the knots where they
+   *  stand, as an unsure one does. */
   const storybookWithoutRecord = (emit: Emit, signal: TurnSignal, nodeId: NodeId): Effect.Effect<void, TurnError> =>
     Effect.gen(function* () {
       if (!scene.card.storybook) return
-      const g = yield* guard(signal, nodeId, "record", evaluateStorybook(emit, nodeId, turnOf(nodeId)))
-      if (g.kind === "failed") return
-      yield* concluded(emit, nodeId, "record", g, (activeKnots) =>
-        amended(emit, nodeId, (cur) => {
-          const next = withActiveKnots(cur, activeKnots)
-          return next === cur ? undefined : { node: next, fold: true }
-        }),
-      )
+      const evaluated = yield* untilStop(signal, Effect.result(evaluateStorybook(emit, nodeId, turnOf(nodeId))))
+      if (Option.isNone(evaluated) || Result.isFailure(evaluated.value)) return
+      const activeKnots = evaluated.value.success
+      yield* amended(emit, nodeId, (cur) => {
+        const next = withActiveKnots(cur, activeKnots)
+        return next === cur ? undefined : { node: next, fold: true }
+      })
     })
 
   const settle = (emit: Emit, signal: TurnSignal, nodeId: NodeId, again = false): Effect.Effect<void, TurnError> =>
@@ -177,7 +178,7 @@ export const pipelineFor = (
                   })),
                 ).pipe(
                   Effect.tap((kind) =>
-                    kind === "failed" ? storybookWithoutRecord(emit, signal, nodeId) : Effect.void,
+                    kind === "failed" || kind === "skip" ? storybookWithoutRecord(emit, signal, nodeId) : Effect.void,
                   ),
                 ),
               ),
@@ -367,23 +368,32 @@ export const pipelineFor = (
           )
       }
     },
-    skipStage: (nodeId: NodeId, stage: PostStageId): Change => {
-      const t = turnOf(nodeId)
-      if (stage === "passage") {
-        if (Log.children(held.log, nodeId).length) throw new Rejected({ message: "passage requires a leaf node" })
-        if (t.stages?.passage?.status !== "failed") {
-          let p: Passage | undefined
-          try {
-            p = passageAt(nodeId)
-          } catch (cause) {
-            throw unreadable(nodeId, cause)
-          }
-          if (!p) throw new Rejected({ message: `node ${nodeId}: no passage to skip` })
-        }
-      }
-      const c = scene.amend(nodeId, (cur) => scene.declined(cur, stage))
-      if (!c) throw new Rejected({ message: `node ${nodeId}: no ${stage} to decline` })
-      return c
-    },
+    /** Declines a stage of a settled node; declining record then moves the storybook on the scene as it stands. */
+    skipStage: (nodeId: NodeId, stage: PostStageId, signal: TurnSignal): Events =>
+      emitting(
+        (emit) =>
+          Effect.gen(function* () {
+            const t = turnOf(nodeId)
+            if (stage === "passage") {
+              if (Log.children(held.log, nodeId).length)
+                return yield* new Rejected({ message: "passage requires a leaf node" })
+              const p = t.stages?.passage?.status === "failed" || (yield* readScene(nodeId, () => passageAt(nodeId)))
+              if (!p) return yield* new Rejected({ message: `node ${nodeId}: no passage to skip` })
+            }
+            const c = yield* Effect.suspend(() => {
+              try {
+                return Effect.succeed(scene.amend(nodeId, (cur) => scene.declined(cur, stage)))
+              } catch (cause) {
+                if (cause instanceof Rejected) return Effect.fail(cause)
+                throw cause
+              }
+            })
+            if (!c) return yield* new Rejected({ message: `node ${nodeId}: no ${stage} to decline` })
+            yield* emit({ kind: "change", ...c })
+            if (stage === "record") yield* storybookWithoutRecord(emit, signal, nodeId)
+          }),
+        rest(nodeId),
+        signal,
+      ),
   }
 }

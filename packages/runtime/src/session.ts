@@ -363,7 +363,8 @@ export const makeSession = ({
     },
     runStage: (action: Extract<StageAction, { kind: "runStage" }>, signal: TurnSignal = unsignalled()): Events =>
       now().runStage(action, signal),
-    skipStage: (node: NodeId, stage: PostStageId): Change => now().skipStage(node, stage),
+    skipStage: (node: NodeId, stage: PostStageId, signal: TurnSignal = unsignalled()): Events =>
+      now().skipStage(node, stage, signal),
     context: (nodeId: NodeId | null) => now().derived.at(chain(nodeId)).context(),
     /** The entries a turn under `nodeId` could look up, as catalog lines: unlocked, model-readable, not in the request
      *  (context.ts `units`; the instrument bin/decision-lookup.ts asks them). */
@@ -605,7 +606,7 @@ export const perform = (s: Session, a: Action, signal: TurnSignal = unsignalled(
         case "runStage":
           return s.runStage(a, signal)
         case "skipStage":
-          return Stream.succeed<Event>({ kind: "change", ...s.skipStage(a.node, a.stage) })
+          return s.skipStage(a.node, a.stage, signal)
       }
     } catch (cause) {
       if (cause instanceof Rejected) return Stream.fail(cause)

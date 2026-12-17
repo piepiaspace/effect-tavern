@@ -211,7 +211,7 @@ test("a passage opens a new window over the state it carries on", async () => {
   assert.equal(R.timelineNode(failedPassage).stages?.passage?.status, "failed")
   assert.equal(R.log.nodes.get(failedPassage)!.stages?.record?.status, "committed")
   const beforeSkip = clockOf(R, failedPassage)
-  R.skipStage(failedPassage, "passage")
+  await Effect.runPromise(Stream.runDrain(R.skipStage(failedPassage, "passage")))
   assert.equal(R.timelineNode(failedPassage).stages?.passage?.status, "skipped")
   assert.equal(R.timelineNode(failedPassage).stages?.passage?.error, undefined)
   assert.equal(clockOf(R, failedPassage), beforeSkip)
@@ -357,7 +357,7 @@ test("a passage opens a new window over the state it carries on", async () => {
   assert.equal(child.passage, true)
   assert.equal(C.timelineNode(child.id).stages?.record?.status, "failed")
   assert.equal(C.timelineNode(child.parent!).stages?.record?.status, "committed")
-  C.skipStage(child.id, "record")
+  await Effect.runPromise(Stream.runDrain(C.skipStage(child.id, "record")))
   await Effect.runPromise(outcome(C.act(child.id, { text: "continue" })))
   // A theater asked again on a node reads the scene that node's own run read: a passage's opening, never its record.
   {

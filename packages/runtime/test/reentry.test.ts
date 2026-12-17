@@ -122,7 +122,7 @@ it.effect("repolish reads the original against today's lexicon and skip restores
     const next = yield* outcome(s.runStage(again(t.id, "polish")))
     assert.notEqual(prose(next), prose(t))
     assert.equal(s.detail(t.id).rawProse, text)
-    s.skipStage(t.id, "polish")
+    yield* Stream.runDrain(s.skipStage(t.id, "polish"))
     assert.equal(s.timelineNode(t.id).prose, text)
     assert.equal(s.detail(t.id).rawProse, undefined)
   }),
@@ -155,7 +155,7 @@ it.effect("a passage's own record can close and reopen the leaf while preserving
     draft = { state: { clock: 2 } }
     const next = yield* outcome(s.runStage(again(t.id, "record")))
     assert.equal(next.end, "over")
-    s.skipStage(t.id, "record")
+    yield* Stream.runDrain(s.skipStage(t.id, "record"))
     assert.deepEqual(
       [s.timelineNode(t.id).end, (s.context(t.id).state as { clock: number }).clock, s.log.nodes.size],
       ["end", 1, 2],
@@ -220,7 +220,7 @@ it.effect("a rule ending can be taken back to the exact interrupted prose end af
           })
         const recorded = yield* outcome(load().runStage(again(partial.id, "record")))
         assert.equal(recorded.end, "over")
-        load().skipStage(partial.id, "record")
+        yield* Stream.runDrain(load().skipStage(partial.id, "record"))
         assert.equal(saved.nodes[0].end, end)
         assert.deepEqual(saved.nodes[0].stages?.narrate, partial.stages?.narrate)
       }),
@@ -346,7 +346,8 @@ it.effect("an ancestor the card can no longer read rejects every stage re-entry 
       Stream.runDrain(broken.runStage({ kind: "runStage", node: child!.id, stage: "theater", product: notes.id })),
     )
     assert.equal(error._tag, "tavern/Rejected")
-    assert.throws(() => broken.skipStage(child!.id, "passage"), { _tag: "tavern/Rejected" })
+    const skipped = yield* Effect.flip(Stream.runDrain(broken.skipStage(child!.id, "passage")))
+    assert.equal(skipped._tag, "tavern/Rejected")
   }),
 )
 
