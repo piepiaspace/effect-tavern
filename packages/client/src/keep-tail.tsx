@@ -4,7 +4,7 @@ import { Show } from "solid-js"
 
 /** Where a long name's telling end starts: up to 12 characters from a separator (`-5-20250929`, `-v2-final`); nothing
  *  for a short name or one without such an end. */
-export const tailOf = (s: string): string => (s.length > 16 ? (/[-_:.][^\s]{3,11}$/u.exec(s)?.[0] ?? "") : "")
+const tailOf = (s: string): string => (s.length > 16 ? (/[-_:.][^\s]{3,11}$/u.exec(s)?.[0] ?? "") : "")
 
 export const KeepTail = (props: { text: string }) => {
   const tail = () => tailOf(props.text)

@@ -25,7 +25,7 @@ import { getPromptTreeMemory } from "../src/prompt-tree-state.ts"
 import { edit } from "../src/tabs.ts"
 import { WritingPage } from "../src/writing.tsx"
 import { makeStoryRow } from "./fixtures.ts"
-import { quiet, tracked } from "./settle.ts"
+import { quiet, tracked, withheld } from "./settle.ts"
 
 function check(ok: unknown, why: string): asserts ok {
   if (!ok) throw Error(why)
@@ -105,12 +105,12 @@ export async function verifyWritingControls(agent: ReturnType<typeof createAgent
   let nextProductWrite: Promise<boolean> | undefined
   const productWrites: Promise<boolean>[] = [] // replies for the next product writes, in order
   const held = async (kind: unknown) => {
-    if (kind !== "entries" && productWrites.length) return productWrites.shift()!
+    if (kind !== "entries" && productWrites.length) return withheld(productWrites.shift()!)
     const reply = kind === "entries" ? nextEntryWrite : nextProductWrite
     if (!reply) return true
     if (kind === "entries") nextEntryWrite = undefined
     else nextProductWrite = undefined
-    return reply
+    return withheld(reply)
   }
   globalThis.fetch = tracked(async (input, init) => {
     const path = new URL(input instanceof Request ? input.url : input, location.href).pathname.replace(/^.*?\/api/, "")

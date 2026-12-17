@@ -18,7 +18,7 @@ import { page, type ShelfCard } from "../src/store.ts"
 import { DELAY, ManuscriptPage, Workshop } from "../src/workshop.tsx"
 import { WorkshopOpenings } from "../src/workshop-openings.tsx"
 import { createBrowserFixture } from "./fixture-runner.ts"
-import { quiet, tracked, until } from "./settle.ts"
+import { due, quiet, tracked, until } from "./settle.ts"
 import "../src/app.css"
 
 const fixture = createBrowserFixture()
@@ -219,12 +219,12 @@ const type = async (name: string, value: string, nth = 0) => {
 const blocks = (part?: string) => [
   ...document.querySelectorAll<HTMLElement>(`${part ? `[aria-labelledby="workshop-${part}"] ` : ""}.workshop-block`),
 ]
-/** Every edit handed to the desk (a dialog hands its text over once it has closed), then the desk's own delay past
- *  that, then every write it sent answered. */
+/** Every edit handed to the desk (a dialog hands its text over once it has closed), then the desk's own delay over,
+ *  then every write it sent answered. */
+const save = due(DELAY)
 const settled = async () => {
   await quiet()
-  const from = performance.now()
-  await until(() => performance.now() - from > DELAY)
+  save()
   await quiet()
 }
 const last = () => saves.at(-1)!
@@ -532,7 +532,7 @@ const run = async () => {
       () =>
         pg() === "manuscript" &&
         !document.querySelector(".workshop-error-btn") &&
-        flat(document.body.textContent).includes("保存失败"),
+        document.querySelector(".app-toast")?.textContent?.includes(t("workshop.removeFailed")),
     ),
     "failed delete notifies via toast without polluting autosave standing on ManuscriptPage",
   )

@@ -3,6 +3,7 @@
 import { render } from "@solidjs/web"
 import { Settings } from "../src/settings.tsx"
 import { openSettings } from "../src/settings-navigation.ts"
+import { AppToasts } from "../src/toast.tsx"
 import { runBrowserFixture } from "./fixture-runner.ts"
 import { quiet, tracked, until } from "./settle.ts"
 import "../src/app.css"
@@ -43,7 +44,15 @@ runBrowserFixture(
     window.addEventListener("error", (e) => failures.push(e.message))
     window.addEventListener("unhandledrejection", (e) => failures.push(String(e.reason)))
     openSettings("general")
-    render(() => <Settings />, document.getElementById("root")!)
+    render(
+      () => (
+        <>
+          <Settings />
+          <AppToasts />
+        </>
+      ),
+      document.getElementById("root")!,
+    )
     await quiet()
     check(document.body.textContent?.includes("v0.22.0") === true, "general section must show the host version")
     select().click()
@@ -81,7 +90,7 @@ runBrowserFixture(
     check(
       time() === "models.dev · 09:05" &&
         !update().disabled &&
-        !!document.body.textContent?.includes("模型名称表更新失败"),
+        !!document.querySelector(".app-toast")?.textContent?.includes("模型名称表更新失败"),
       "a failed update must say so and keep the time",
     )
   },

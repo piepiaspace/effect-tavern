@@ -43,7 +43,7 @@ type ScriptedTurnPlan = {
   sky?: "clear" | "rain"
   canned?: Record<string, unknown>
   narrateDelay?: number
-  recordDelay?: number
+  holdRecord?: boolean
 }
 
 const rawFetch = globalThis.fetch.bind(globalThis)
@@ -51,6 +51,7 @@ globalThis.fetch = tracked(rawFetch)
 
 const modelControl = async (body: {
   clear?: boolean
+  releaseRecord?: boolean
   turns?: ScriptedTurnPlan[]
   demands?: Record<string, unknown>[]
 }): Promise<void> => {
@@ -129,7 +130,7 @@ const waitTurnSettled = async (nodeId: number) => {
   const ok = await until(() => {
     const n = registry.get(log).nodes.get(NodeId.make(nodeId))
     return Boolean(n) && !registry.get(working) && Boolean(document.getElementById(`node-${nodeId}`))
-  }, 8000)
+  })
   check(ok, `turn node #${nodeId} settled in reader`)
   await quiet()
 }
@@ -199,7 +200,14 @@ const openMidStoryGallery = async (isDesktop: boolean, via: "playsheet" | "drawe
 const systemBack = async (minDepth = 1) => {
   const ready = await until(() => ((history.state as { back?: number } | null)?.back ?? 0) >= minDepth)
   check(ready, `history.state.back >= ${minDepth} (got ${JSON.stringify(history.state)})`)
-  if (ready) history.back()
+  if (!ready) return
+  let landed = false
+  addEventListener("popstate", () => (landed = true), { once: true })
+  const from = JSON.stringify(history.state)
+  history.back()
+  // On a machine short of CPU, Chrome's own place in the history can fall behind the page's, and no back lands after
+  // that: the rest of the run would only wait each step out.
+  if (!(await until(() => landed))) throw new Error(`Chrome took no step back from ${from}`)
 }
 
 const runGallery = async (isDesktop: boolean) => {
@@ -564,7 +572,7 @@ const runStory = async (isDesktop: boolean) => {
           { afterParagraph: 99, id: "misty_pier" },
           { afterParagraph: 1, id: "misty_pier" },
         ],
-        recordDelay: 750,
+        holdRecord: true,
       },
     ],
   })
@@ -575,7 +583,7 @@ const runStory = async (isDesktop: boolean) => {
     await until(() => {
       const n1 = registry.get(log).nodes.get(NodeId.make(1))
       return n1 !== undefined && n1.stages?.record === undefined && Boolean(document.getElementById("node-1"))
-    }, 5000),
+    }),
     "Turn 1 lands its prose first, before record finishes",
   )
   check(!document.querySelector("#node-1 .illust"), "pending Turn 1 has zero illustrations before record settles")
@@ -602,9 +610,10 @@ const runStory = async (isDesktop: boolean) => {
   const selectedBefore = sel.toString()
   check(selectedBefore.length === 11, `created active prose Selection "${selectedBefore}"`)
 
+  await modelControl({ releaseRecord: true })
   // Wait for `record` to commit the state (ferryman/high_tide) + held `misty_pier` illustration!
   check(
-    await until(() => registry.get(log).nodes.get(NodeId.make(1))?.stages?.record?.status === "committed", 5000),
+    await until(() => registry.get(log).nodes.get(NodeId.make(1))?.stages?.record?.status === "committed"),
     "Turn 1 record settlement commits",
   )
   const heldState = await waitForMedia((s) => s.pending.length === 1)

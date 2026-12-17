@@ -343,28 +343,26 @@ export const CardPage = () => {
                     <li>
                       {/* a tap lists what the chip stands for (a phone has no hover title) */}
                       <Show
-                        when={chip().items}
+                        when={!!chip().items}
                         fallback={<span class="chip facet px-2 whitespace-nowrap">{chip().label}</span>}
                       >
-                        {(items) => (
-                          <Popover>
-                            <PopoverTrigger class="chip facet px-2 whitespace-nowrap">{chip().label}</PopoverTrigger>
-                            <PopoverContent
-                              id={`spec-${i}`}
-                              class="spec-pop scroller overflow-y-auto overscroll-contain py-2 px-3 text-ink-2 font-normal whitespace-normal"
-                              aria-label={chip().label}
-                              side="bottom"
-                              align="start"
-                              sideOffset={4}
-                            >
-                              <ul class="m-0 p-0 [list-style:''] flex flex-col gap-0.5">
-                                <For each={items()} keyed={false}>
-                                  {(x) => <li class="wrap-anywhere">{x()}</li>}
-                                </For>
-                              </ul>
-                            </PopoverContent>
-                          </Popover>
-                        )}
+                        <Popover>
+                          <PopoverTrigger class="chip facet px-2 whitespace-nowrap">{chip().label}</PopoverTrigger>
+                          <PopoverContent
+                            id={`spec-${i}`}
+                            class="spec-pop scroller overflow-y-auto overscroll-contain py-2 px-3 text-ink-2 font-normal whitespace-normal"
+                            aria-label={chip().label}
+                            side="bottom"
+                            align="start"
+                            sideOffset={4}
+                          >
+                            <ul class="m-0 p-0 [list-style:''] flex flex-col gap-0.5">
+                              <For each={chip().items} keyed={false}>
+                                {(x) => <li class="wrap-anywhere">{x()}</li>}
+                              </For>
+                            </ul>
+                          </PopoverContent>
+                        </Popover>
                       </Show>
                     </li>
                   )}

@@ -1,6 +1,6 @@
 import { test } from "vite-plus/test"
 import { ResourceId } from "@effect-tavern/runtime/src/ids.ts"
-import { CLOCKED } from "./settle.ts"
+import { CLOCKED } from "./clocked.ts"
 import { imeController } from "../src/ime.ts"
 import assert from "node:assert/strict"
 import { captureArtifact, expectNoDiagnostics } from "@solidjs/diagnostics"

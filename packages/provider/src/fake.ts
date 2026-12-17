@@ -40,12 +40,12 @@ export interface FakeReply {
     id?: string
   }[]
 }
-export const fake = (reply: (o: FakeCall) => FakeReply): Model => ({
+export const fake = (reply: (o: FakeCall) => FakeReply | Promise<FakeReply>): Model => ({
   format: "openai-compatible",
   prefill: false, // as on current Claude; a test that continues a cut prose sets it
   model: new MockLanguageModelV4({
     doGenerate: async (o) => {
-      const r = reply(o)
+      const r = await reply(o)
       if (r.delay) await new Promise((f) => setTimeout(f, r.delay)) // a slow answer waits once; the stream waits per chunk
       const reasoning =
         r.reasoning !== undefined
@@ -75,7 +75,7 @@ export const fake = (reply: (o: FakeCall) => FakeReply): Model => ({
       }
     },
     doStream: async (o) => {
-      const r = reply(o)
+      const r = await reply(o)
       const reasoningChunks =
         r.reasoning !== undefined
           ? [

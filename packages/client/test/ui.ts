@@ -8,7 +8,7 @@
 import assert from "node:assert/strict"
 import { existsSync, mkdtempSync, rmSync } from "node:fs"
 import { availableParallelism, tmpdir } from "node:os"
-import { dirname, join, resolve } from "node:path"
+import { join, resolve } from "node:path"
 import { deflateSync } from "node:zlib"
 import { fake, type FakeCall } from "@effect-tavern/provider"
 import { defaultAnswer, readStage } from "@effect-tavern/runtime/support/script.ts"
@@ -22,7 +22,7 @@ import { memoryMediaCas, type MediaCas } from "../../server/src/media-cas.ts"
 import { serveMedia } from "../../server/src/serve-media.ts"
 import { app } from "../../server/src/serve.ts"
 import { tavern } from "../../server/src/tavern.ts"
-import { buildBrowserFixture } from "./build-browser.ts"
+import { BUILT, buildBrowserFixtures } from "./build-browser.ts"
 import type {
   FixtureResultPayload,
   MediaControlCommand,
@@ -447,7 +447,8 @@ type ScriptedTurnPlan = {
   sky?: "clear" | "rain"
   canned?: Record<string, unknown>
   narrateDelay?: number
-  recordDelay?: number
+  /** The record call answers once the fixture posts `releaseRecord`. */
+  holdRecord?: boolean
 }
 
 /** The sketch card's own files, a colour each. */
@@ -539,8 +540,9 @@ function createMediaUiHost(): FixtureHost {
   const turnPlans: ScriptedTurnPlan[] = []
   const demandPlans: Record<string, unknown>[] = []
   let currentTurn: ScriptedTurnPlan | undefined
+  let recordGate = Promise.withResolvers<void>()
 
-  const answer = (o: FakeCall) => {
+  const answer = async (o: FakeCall) => {
     const doc = readStage(o)
     if (doc.phase === "narrate") {
       currentTurn = turnPlans.shift()
@@ -550,6 +552,7 @@ function createMediaUiHost(): FixtureHost {
       }
     }
     if (doc.phase === "record") {
+      if (currentTurn?.holdRecord) await recordGate.promise
       if (doc.asked.length > 0) {
         const index = demandPlans.findIndex((plan) => doc.asked.some((id) => Object.hasOwn(plan, id)))
         if (index >= 0) {
@@ -562,10 +565,7 @@ function createMediaUiHost(): FixtureHost {
           ...turn?.canned,
           ...(turn?.cg !== undefined && { ferry_cg: turn.cg }),
         }
-        return {
-          ...defaultAnswer(doc, canned),
-          ...(turn?.recordDelay ? { delay: turn.recordDelay } : {}),
-        }
+        return defaultAnswer(doc, canned)
       }
       const plan = currentTurn
       if (!plan) return defaultAnswer(doc)
@@ -579,10 +579,7 @@ function createMediaUiHost(): FixtureHost {
         ...plan.canned,
         ...(Object.keys(statePatch).length > 0 && { state: statePatch }),
       }
-      return {
-        ...defaultAnswer(doc, canned),
-        ...(plan.recordDelay ? { delay: plan.recordDelay } : {}),
-      }
+      return defaultAnswer(doc, canned)
     }
     return defaultAnswer(doc)
   }
@@ -607,6 +604,7 @@ function createMediaUiHost(): FixtureHost {
         if (req.method === "POST") {
           const body = (await req.json()) as {
             clear?: boolean
+            releaseRecord?: boolean
             turns?: ScriptedTurnPlan[]
             demands?: Record<string, unknown>[]
           }
@@ -614,6 +612,11 @@ function createMediaUiHost(): FixtureHost {
             turnPlans.length = 0
             demandPlans.length = 0
             currentTurn = undefined
+          }
+          if (body.releaseRecord) {
+            if (currentTurn) currentTurn = { ...currentTurn, holdRecord: false } // a reroll of it asks again
+            recordGate.resolve()
+            recordGate = Promise.withResolvers()
           }
           if (body.turns) turnPlans.push(...body.turns)
           if (body.demands) demandPlans.push(...body.demands)
@@ -637,103 +640,158 @@ function parseWindowSize(flags: readonly string[]): { width: number; height: num
 }
 
 const ANIMATION_PLAYBACK_RATE = 50
+/** What a fixture that names no window gets: a phone's layout. */
+const WINDOW = { width: 756, height: 469 }
 
-async function navigateWithCdp(
-  stderr: ReadableStream<Uint8Array>,
-  targetUrl: string,
-  options: { size?: { width: number; height: number }; mobile: boolean; playbackRate: number; downloadPath: string },
-): Promise<WebSocket> {
-  const reader = stderr.getReader()
-  const dec = new TextDecoder()
-  let buf = ""
-  let wsUrl = ""
-  while (!wsUrl) {
-    const { value, done } = await reader.read()
-    if (done) throw new Error("Chrome exited before DevTools ws URL")
-    buf += dec.decode(value, { stream: true })
-    const m = /DevTools listening on (ws:\/\/\S+)/.exec(buf)
-    if (m) wsUrl = m[1]
-  }
-  reader.releaseLock()
-  // Drain remaining stderr in background so pipe never blocks
-  void stderr.cancel().catch(() => {})
+type Cdp = (method: string, params?: Record<string, unknown>, sessionId?: string) => Promise<Record<string, unknown>>
+type Browser = { cdp: Cdp; downloads: string; close: () => Promise<void> }
+type Page = { waits: () => Promise<string[]>; close: () => Promise<void> }
 
-  const ws = new WebSocket(wsUrl)
-  await new Promise<void>((resolve, reject) => {
-    ws.onopen = () => resolve()
-    ws.onerror = (e) => reject(e)
-  })
-  let msgId = 0
-  const pending = new Map<number, { resolve: (v: Record<string, unknown>) => void; reject: (e: Error) => void }>()
-  ws.onmessage = (ev) => {
-    const msg = JSON.parse(String(ev.data)) as {
-      id?: number
-      result?: Record<string, unknown>
-      error?: unknown
-    }
-    if (msg.id && pending.has(msg.id)) {
-      const p = pending.get(msg.id)!
-      pending.delete(msg.id)
-      if (msg.error) p.reject(new Error(JSON.stringify(msg.error)))
-      else p.resolve(msg.result ?? {})
-    }
+/** One Chrome for every fixture that takes the same `flags`, each in a context of its own (storage, downloads, focus):
+ *  a Chrome apiece was six processes and a scan of the system's fonts each time, and the machine's whole load. */
+async function launch(chrome: string, flags: readonly string[]): Promise<Browser> {
+  const profileDir = mkdtempSync(join(tmpdir(), "tavern-chrome-"))
+  const browser = Bun.spawn(
+    [
+      chrome,
+      "--headless=new",
+      "--disable-gpu",
+      `--user-data-dir=${profileDir}`,
+      "--no-first-run",
+      "--disable-extensions",
+      "--disable-sync",
+      "--disable-component-update",
+      "--disable-background-networking",
+      // every fixture's page is the one in front, whichever was opened last
+      "--disable-background-timer-throttling",
+      "--disable-backgrounding-occluded-windows",
+      "--disable-renderer-backgrounding",
+      ...flags,
+      "--remote-debugging-port=0",
+      "about:blank",
+    ],
+    { stdout: "ignore", stderr: "pipe" },
+  )
+  let ws: WebSocket | undefined
+  const close = async () => {
+    ws?.close()
+    browser.kill()
+    const stuck = setTimeout(() => browser.kill("SIGKILL"), 5_000)
+    await browser.exited.catch(() => {})
+    clearTimeout(stuck)
+    rmSync(profileDir, { recursive: true, force: true })
   }
-  const cdp = (method: string, params: Record<string, unknown> = {}, sessionId?: string) =>
-    new Promise<Record<string, unknown>>((resolve, reject) => {
-      const id = ++msgId
-      pending.set(id, { resolve, reject })
-      ws.send(JSON.stringify({ id, method, params, ...(sessionId ? { sessionId } : {}) }))
+  // a Chrome that hangs as it starts answers nothing
+  const stuck = setTimeout(() => browser.kill("SIGKILL"), 30_000)
+  try {
+    const reader = browser.stderr.getReader()
+    const dec = new TextDecoder()
+    let buf = ""
+    let wsUrl = ""
+    while (!wsUrl) {
+      const { value, done } = await reader.read()
+      if (done) throw new Error("Chrome exited before DevTools ws URL")
+      buf += dec.decode(value, { stream: true })
+      const m = /DevTools listening on (ws:\/\/\S+)/.exec(buf)
+      if (m) wsUrl = m[1]
+    }
+    reader.releaseLock()
+    // Drain remaining stderr in background so pipe never blocks
+    void browser.stderr.cancel().catch(() => {})
+    const socket = new WebSocket(wsUrl)
+    ws = socket
+    await new Promise<void>((resolve, reject) => {
+      socket.onopen = () => resolve()
+      socket.onerror = () => reject(new Error("Chrome refused its DevTools socket"))
     })
-  const targets = (await cdp("Target.getTargets")) as { targetInfos: { type: string; targetId: string }[] }
-  const pageTarget = targets.targetInfos.find((t) => t.type === "page")
-  if (!pageTarget) throw new Error("no page target in headless Chrome")
-  const attached = (await cdp("Target.attachToTarget", { targetId: pageTarget.targetId, flatten: true })) as {
-    sessionId: string
+    let msgId = 0
+    const pending = new Map<number, { resolve: (v: Record<string, unknown>) => void; reject: (e: Error) => void }>()
+    socket.onmessage = (ev) => {
+      const msg = JSON.parse(String(ev.data)) as { id?: number; result?: Record<string, unknown>; error?: unknown }
+      const asked = msg.id === undefined ? undefined : pending.get(msg.id)
+      if (!asked) return
+      pending.delete(msg.id!)
+      if (msg.error) asked.reject(new Error(JSON.stringify(msg.error)))
+      else asked.resolve(msg.result ?? {})
+    }
+    socket.onclose = () => {
+      for (const asked of pending.values()) asked.reject(new Error("Chrome closed"))
+      pending.clear()
+    }
+    const cdp: Cdp = (method, params = {}, sessionId) =>
+      new Promise((resolve, reject) => {
+        const id = ++msgId
+        pending.set(id, { resolve, reject })
+        socket.send(JSON.stringify({ id, method, params, ...(sessionId ? { sessionId } : {}) }))
+      })
+    return { cdp, downloads: join(profileDir, "downloads"), close }
+  } catch (error) {
+    await close()
+    throw error
+  } finally {
+    clearTimeout(stuck)
   }
-  if (options.size) {
-    await cdp(
-      "Emulation.setDeviceMetricsOverride",
-      { width: options.size.width, height: options.size.height, deviceScaleFactor: 1, mobile: options.mobile },
-      attached.sessionId,
-    )
-  }
+}
+
+async function openPage(
+  { cdp, downloads }: Browser,
+  url: string,
+  options: { size: { width: number; height: number }; mobile: boolean },
+): Promise<Page> {
+  const { browserContextId } = await cdp("Target.createBrowserContext")
+  const { targetId } = await cdp("Target.createTarget", { url: "about:blank", browserContextId, newWindow: true })
+  const { sessionId } = (await cdp("Target.attachToTarget", { targetId, flatten: true })) as { sessionId: string }
+  await cdp(
+    "Emulation.setDeviceMetricsOverride",
+    { ...options.size, deviceScaleFactor: 1, mobile: options.mobile },
+    sessionId,
+  )
   // A headless tab navigated through DevTools needs focus for native blur-to-save controls.
-  await cdp("Emulation.setFocusEmulationEnabled", { enabled: true }, attached.sessionId)
-  if (options.playbackRate !== 1) {
-    await cdp("Animation.enable", {}, attached.sessionId)
-    await cdp("Animation.setPlaybackRate", { playbackRate: options.playbackRate }, attached.sessionId)
-  }
+  await cdp("Emulation.setFocusEmulationEnabled", { enabled: true }, sessionId)
+  await cdp("Animation.enable", {}, sessionId)
+  await cdp("Animation.setPlaybackRate", { playbackRate: ANIMATION_PLAYBACK_RATE }, sessionId)
   // Keep browser downloads inside the temporary profile directory instead of the user's ~/Downloads.
-  await cdp("Browser.setDownloadBehavior", {
-    behavior: "allow",
-    downloadPath: options.downloadPath,
-  })
-  await cdp("Page.navigate", { url: targetUrl }, attached.sessionId)
-  return ws
+  await cdp("Browser.setDownloadBehavior", { behavior: "allow", browserContextId, downloadPath: downloads })
+  // In the blank page's place, not after it: a step back too many then stays in the fixture, to fail in its words
+  await cdp("Runtime.evaluate", { expression: `location.replace(${JSON.stringify(url)})` }, sessionId)
+  return {
+    /** The waits that ran out in the page (settle.ts), for a fixture that never got to report. */
+    waits: async () => {
+      const { result } = (await cdp(
+        "Runtime.evaluate",
+        { expression: "globalThis.ranOut ?? []", returnByValue: true },
+        sessionId,
+      )) as { result?: { value?: string[] } }
+      return result?.value ?? []
+    },
+    close: async () => {
+      await cdp("Target.disposeBrowserContext", { browserContextId })
+    },
+  }
 }
 
 // Longest fixtures start first so concurrent workers do not leave a heavy run as a lone tail.
 const HEAVY_ORDER = [
-  "test/workshop.tsx",
-  "test/swipe.tsx",
-  "test/media-ui.tsx",
   "test/controls.tsx",
+  "test/media-ui.tsx",
+  "test/swipe.tsx",
+  "test/workshop.tsx",
   "test/checkpoint-editors.tsx",
-  "test/writing-page.tsx",
   "test/back.tsx",
-  "test/view-shell.tsx",
+  "test/inspector.tsx",
   "test/routing.tsx",
+  "test/writing-page.tsx",
   "test/cards.tsx",
-  "test/stage-sync.tsx",
+  "test/view-shell.tsx",
 ]
 
 async function runFixture(
-  chrome: string,
+  browserFor: (flags: readonly string[]) => Promise<Browser>,
   entry: FixtureEntry,
-  getPage: (fixture: string) => Promise<string>,
+  built: Awaited<ReturnType<typeof buildBrowserFixtures>>,
 ): Promise<string> {
   const [fixture, passed, flags = [], inlineHost] = entry
-  const page = await getPage(fixture)
+  const markup = built.pages.get(fixture)!
   const hostSetup = inlineHost ?? hosts[fixture]
   const host = typeof hostSetup === "function" ? await hostSetup() : hostSetup
   const media = createMediaTransportServer()
@@ -754,6 +812,9 @@ async function runFixture(
         const payload = (await req.json()) as FixtureResultPayload
         result.resolve({ failures: payload.failures, snapshot: payload.snapshot ?? [] })
         return new Response()
+      }
+      if (req.method === "GET" && pathname.startsWith(BUILT)) {
+        return new Response(Bun.file(join(built.dir, pathname.slice(BUILT.length))))
       }
       const customRoute = host?.routes?.[pathname]
       if (customRoute !== undefined) {
@@ -777,56 +838,35 @@ async function runFixture(
         result.resolve({ failures: payload.failures, snapshot: payload.snapshot ?? [] })
         return new Response()
       }
-      return new Response(Bun.file(page))
+      return new Response(markup, { headers: { "content-type": "text/html; charset=utf-8" } })
     },
   })
-  const profileDir = mkdtempSync(join(tmpdir(), "tavern-chrome-"))
-  const winSize = parseWindowSize(flags)
-  const targetUrl = `http://localhost:${server.port}/`
-  const browser = Bun.spawn(
-    [
-      chrome,
-      "--headless=new",
-      "--disable-gpu",
-      `--user-data-dir=${profileDir}`,
-      ...flags,
-      "--remote-debugging-port=0",
-      "about:blank",
-    ],
-    {
-      stdout: "ignore",
-      stderr: "pipe",
-    },
-  )
-  let cdpWs: WebSocket | undefined
-  const timer = setTimeout(() => result.reject(new Error(`${fixture} posted no result in 60s`)), 60_000)
+  let page: Page | undefined
+  const timer = setTimeout(() => {
+    const late = (waits: readonly string[]) =>
+      result.reject(new Error([`${fixture} posted no result in 60s`, ...waits.map((w) => `ran out: ${w}`)].join("\n")))
+    void (page?.waits() ?? Promise.resolve([])).then(late, () => late([]))
+    setTimeout(late, 2_000, []).unref() // a page too busy to say
+  }, 60_000)
   try {
-    if (browser.stderr && typeof browser.stderr !== "number") {
-      const opened = navigateWithCdp(browser.stderr, targetUrl, {
-        size: winSize,
-        mobile: flags.includes(COARSE),
-        playbackRate: ANIMATION_PLAYBACK_RATE,
-        downloadPath: join(profileDir, "downloads"),
-      })
-      // a Chrome that hangs as it starts answers nothing: the 60 s covers that too
-      opened.catch(() => {})
-      await Promise.race([opened, result.promise])
-      cdpWs = await opened
-    }
+    const opened = browserFor(flags.filter((flag) => !flag.startsWith("--window-size="))).then((browser) =>
+      openPage(browser, `http://localhost:${server.port}/`, {
+        size: parseWindowSize(flags) ?? WINDOW,
+        mobile: flags.includes(COARSE) && parseWindowSize(flags) !== undefined,
+      }),
+    )
+    opened.catch(() => {})
+    await Promise.race([opened, result.promise])
+    page = await opened
     const { failures, snapshot } = await result.promise
     assert.deepEqual(failures, [], fixture)
     return passed(snapshot)
   } finally {
     clearTimeout(timer)
-    cdpWs?.close()
     media.close()
-    browser.kill()
-    const stuck = setTimeout(() => browser.kill("SIGKILL"), 5_000)
-    await browser.exited.catch(() => {})
-    clearTimeout(stuck)
+    await page?.close().catch(() => {})
     void server.stop(true)
     await host?.close?.()
-    rmSync(profileDir, { recursive: true, force: true })
   }
 }
 
@@ -852,17 +892,15 @@ if (import.meta.main) {
     ),
   )
 
-  const pages = new Map<string, Promise<string>>()
-  const getPage = (fixture: string) => {
-    let built = pages.get(fixture)
-    if (!built) {
-      built = buildBrowserFixture(fixture)
-      pages.set(fixture, built)
-    }
-    return built
-  }
-
   const startedAt = performance.now()
+  const built = await buildBrowserFixtures([...new Set(selected.map(([file]) => file))])
+  const browsers = new Map<string, Promise<Browser>>()
+  const browserFor = (flags: readonly string[]) => {
+    const key = flags.join(" ")
+    const open = browsers.get(key) ?? launch(chrome, flags)
+    browsers.set(key, open)
+    return open
+  }
   let nextIndex = 0
   const failed: { fixture: string; message: string }[] = []
 
@@ -873,7 +911,7 @@ if (import.meta.main) {
           const entry = selected[nextIndex++]
           const t0 = performance.now()
           try {
-            const summary = await runFixture(chrome, entry, getPage)
+            const summary = await runFixture(browserFor, entry, built)
             const elapsed = ((performance.now() - t0) / 1000).toFixed(1)
             console.log(`ui: ${summary} (${elapsed}s)`)
           } catch (error) {
@@ -886,12 +924,10 @@ if (import.meta.main) {
       }),
     )
   } finally {
-    const builtPages = await Promise.allSettled(pages.values())
-    for (const settled of builtPages) {
-      if (settled.status === "fulfilled") {
-        rmSync(dirname(settled.value), { recursive: true, force: true })
-      }
+    for (const open of await Promise.allSettled(browsers.values())) {
+      if (open.status === "fulfilled") await open.value.close()
     }
+    rmSync(built.dir, { recursive: true, force: true })
   }
 
   const totalElapsed = ((performance.now() - startedAt) / 1000).toFixed(1)

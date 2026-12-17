@@ -1,7 +1,7 @@
 // `activePortraits()` and the prose scope on the browser build of Solid, over a stand-in `document`.
 import { test } from "vite-plus/test"
 import { CardId, NodeId, StoryId } from "@effect-tavern/runtime/src/ids.ts"
-import { CLOCKED } from "./settle.ts"
+import { CLOCKED } from "./clocked.ts"
 import assert from "node:assert/strict"
 import { assetsOf, customSketch, ferryShelf, storyRow } from "./media-fixtures.ts"
 import { readFileSync } from "node:fs"

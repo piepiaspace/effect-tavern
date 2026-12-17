@@ -198,6 +198,13 @@ const require = (ok: unknown, label: string) => {
   if (!ok) failures.push(label)
 }
 
+/** Begin on the card's page, once it can be pressed: it is disabled while a turn is in flight. */
+const pressBegin = async (card: string) => {
+  const key = () => document.querySelector<HTMLButtonElement>(".manifest button.begin:not(:disabled)")
+  require(await until(key), `${card}'s page offers Begin`)
+  key()?.click()
+}
+
 const run = async () => {
   const bridge = installDiagnosticsBridge()
   bridge.begin()
@@ -308,20 +315,18 @@ const run = async () => {
     // Inline iframe expand (300px) -> collapse (40px) shrinks height back down.
     require(await until(
       () => parseInt(sandboxEl?.style.height || "0", 10) >= 280,
-      3000,
     ), `inline iframe expands to content height (${sandboxEl?.style.height})`)
     setComp({ text: "SHRINK", note: "" })
     require(await until(() => {
       const h = parseInt(sandboxEl?.style.height || "0", 10)
       return h > 0 && h <= 100
-    }, 3000), `inline iframe shrinks back after collapse (${sandboxEl?.style.height}, fills=${JSON.stringify(fills.filter((f) => f.startsWith("SHRUNK:")))})`)
+    }), `inline iframe shrinks back after collapse (${sandboxEl?.style.height}, fills=${JSON.stringify(fills.filter((f) => f.startsWith("SHRUNK:")))})`)
 
     // Simulate streaming phase + prose:delta without reloading iframe.
     setStatus({ phase: "narrate", busy: true, streaming: true })
     setStreamingProse({ prose: "晚风拂过", turnNumber: 1 })
     require(await until(
       () => fills.some((l) => l.startsWith("DELTA:")) && fills.some((l) => l.startsWith("STATUS:")),
-      3000,
     ), `prose:delta & status:change delivered (${JSON.stringify(fills)})`)
     const deltaPayload = JSON.parse(fills.findLast((l) => l.startsWith("DELTA:"))!.slice(6)) as {
       localCounter: number
@@ -353,12 +358,9 @@ const run = async () => {
     const imported = await importCard(FRONTEND_TEST_CARD)
     await showCard(imported.id)
     await quiet()
-    const beginBtn = document.querySelector<HTMLButtonElement>(".manifest button.begin")
-    require(Boolean(beginBtn), "CardPage renders .begin button")
-    beginBtn?.click()
+    await pressBegin("the imported card")
     require(await until(
       () => registry.get(log).nodes.size >= 1 && !!document.querySelector(".frontend-latest-slot iframe"),
-      5000,
     ), "opening mounts latest HUD in stable tail slot")
 
     const tailFrameBefore = document.querySelector<HTMLIFrameElement>(".frontend-latest-slot iframe")
@@ -366,10 +368,7 @@ const run = async () => {
 
     updateComposition({ text: "向她问好。" })
     turn.act()
-    require(await until(
-      () => !registry.get(working) && registry.get(log).nodes.size >= 2,
-      8000,
-    ), "turn settles with node 1")
+    require(await until(() => !registry.get(working) && registry.get(log).nodes.size >= 2), "turn settles with node 1")
     await quiet()
 
     const tailFrameAfter = document.querySelector<HTMLIFrameElement>(".frontend-latest-slot iframe")
@@ -393,27 +392,22 @@ const run = async () => {
     // Same-card story switch: starting a second story of the SAME card must tear down & rebuild the iframe instance.
     await showCard(imported.id)
     await quiet()
-    const beginBtn2 = document.querySelector<HTMLButtonElement>(".manifest button.begin")
-    require(Boolean(beginBtn2), "CardPage renders .begin button for second story")
-    beginBtn2?.click()
+    await pressBegin("the imported card")
     require(await until(() => {
       const nextFrame = document.querySelector<HTMLIFrameElement>(".frontend-latest-slot iframe")
       return Boolean(nextFrame && nextFrame !== tailFrameAfter)
-    }, 5000), "switching to a new story of the same card rebuilds latest iframe (zero cross-story state leak)")
+    }), "switching to a new story of the same card rebuilds latest iframe (zero cross-story state leak)")
 
     // 3. Stage takeover + Tier 2 tavern.act + send->act save isolation + 409 recovery + atomic checkout + tab nav.
     const stageCard = await importCard(STAGE_MECHANICS_CARD)
     await showCard(stageCard.id)
     await quiet()
-    const stageBegin = document.querySelector<HTMLButtonElement>(".manifest button.begin")
-    require(Boolean(stageBegin), "Stage card renders .begin button")
-    stageBegin?.click()
-    require(await until(
-      () => Boolean(document.querySelector(".frontend-stage iframe")),
-      5000,
+    await pressBegin("the stage card")
+    require(await until(() =>
+      Boolean(document.querySelector(".frontend-stage iframe")),
     ), "surface: stage takes over reader viewport")
     require(!document.querySelector(".scroll"), "native .scroll is hidden while stage view owns viewport")
-    const sendActOk = await until(() => registry.get(composition).text.startsWith("ACT_SEND_OK:"), 8000)
+    const sendActOk = await until(() => registry.get(composition).text.startsWith("ACT_SEND_OK:"))
     const sendActText = registry.get(composition).text
     require(sendActOk, `rapid act + send + act completes on new head (comp=${JSON.stringify(sendActText)})`)
     if (sendActOk) {
@@ -432,7 +426,7 @@ const run = async () => {
       // HTTP 409 rejects RPC Promise immediately without deadlocking the next valid tavern.act.
       failNextLogicAct409 = true
       updateComposition({ text: "RUN_409_TEST" })
-      const got409 = await until(() => registry.get(composition).text.startsWith("ACT_409_RESULT:"), 5000)
+      const got409 = await until(() => registry.get(composition).text.startsWith("ACT_409_RESULT:"))
       const res409Text = registry.get(composition).text
       require(got409, `409 rejection + recovery completed (comp=${JSON.stringify(res409Text)})`)
       if (got409) {
@@ -445,7 +439,6 @@ const run = async () => {
       turn.swipe(NodeId.make(childId))
       require(await until(
         () => !registry.get(working) && registry.get(log).nodes.size >= 3 && registry.get(log).head !== childId,
-        8000,
       ), "swipe creates sibling branch")
       let releaseCheckout!: () => void
       checkoutSeen = false
@@ -453,7 +446,7 @@ const run = async () => {
         releaseCheckout = r
       })
       turn.checkout(NodeId.make(childId))
-      require(await until(() => checkoutSeen, 3000), "checkout request intercepted while in flight")
+      require(await until(() => checkoutSeen), "checkout request intercepted while in flight")
       await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)))
       require(!registry
         .get(composition)
@@ -461,7 +454,7 @@ const run = async () => {
           "CHECKOUT_LOG:",
         ), `no premature checkout emitted before server response (comp=${JSON.stringify(registry.get(composition).text)})`)
       releaseCheckout()
-      const gotCheckout = await until(() => registry.get(composition).text.startsWith("CHECKOUT_LOG:"), 5000)
+      const gotCheckout = await until(() => registry.get(composition).text.startsWith("CHECKOUT_LOG:"))
       const checkoutText = registry.get(composition).text
       require(gotCheckout, `atomic checkout observed (comp=${JSON.stringify(checkoutText)})`)
       if (gotCheckout) {
@@ -532,13 +525,14 @@ views:
 `)
     await showCard(conditionalStageCard.id)
     await quiet()
-    document.querySelector<HTMLButtonElement>(".manifest button.begin")?.click()
+    await pressBegin("the conditional stage card")
+    // its own story: the one before it has three nodes, and no stage either while this one is on its way
     require(await until(
       () =>
-        registry.get(log).nodes.size >= 1 &&
+        registry.get(log).nodes.size === 1 &&
+        !registry.get(working) &&
         !document.querySelector(".frontend-stage") &&
         Boolean(document.querySelector(".scroll")),
-      5000,
     ), "conditional stage view unmounts cleanly when `when` becomes false")
 
     // 5. Bundled audio in opaque srcdoc sandbox (<audio> via /__media/*.wav with Range/CORS) + symmetric .zip export.
@@ -611,10 +605,9 @@ views:
     const mediaCard = await importCard(mediaZip.slice().buffer)
     await showCard(mediaCard.id)
     await quiet()
-    document.querySelector<HTMLButtonElement>(".manifest button.begin")?.click()
-    require(await until(
-      () => registry.get(composition).text.startsWith("MEDIA:"),
-      5000,
+    await pressBegin("the sandbox media card")
+    require(await until(() =>
+      registry.get(composition).text.startsWith("MEDIA:"),
     ), `sandbox bundled audio loaded (got ${JSON.stringify(registry.get(composition).text)})`)
     const mediaMsg = registry.get(composition).text
     require(mediaMsg.startsWith("MEDIA:{"), `sandbox audio decoded cleanly (got ${mediaMsg})`)

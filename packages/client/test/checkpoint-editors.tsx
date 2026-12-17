@@ -15,7 +15,7 @@ import { openSettings } from "../src/settings-navigation.ts"
 import { cards, packs, page, registry } from "../src/store.ts"
 import { fetchHats, fetchPacks, fetchPersonas } from "../src/wire.ts"
 import { ManuscriptPage } from "../src/workshop.tsx"
-import { defects, quiet, tracked, until } from "./settle.ts"
+import { defects, quiet, tracked, until, withheld } from "./settle.ts"
 import "../src/app.css"
 
 const bridge = installDiagnosticsBridge()
@@ -40,7 +40,7 @@ globalThis.fetch = tracked(async (input, init) => {
   if (method === "PUT" && holdPut?.path === path) {
     const { release } = holdPut
     holdPut = undefined
-    await release
+    await withheld(release)
   }
   return response
 })

@@ -181,6 +181,7 @@ const settings = () => document.querySelector<HTMLElement>(".settings")
 const run = async () => {
   // The page at rest is past the back's look at it: that comes a task after whatever changed (the mount, a page
   // opening, a press), and rest is three frames on.
+  await until(() => at() === '"card"')
   await quiet()
   const length = history.length
 

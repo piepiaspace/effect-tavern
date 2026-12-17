@@ -1,6 +1,6 @@
 import { test } from "vite-plus/test"
 import { NodeId } from "@effect-tavern/runtime/src/ids.ts"
-import { CLOCKED } from "./settle.ts"
+import { CLOCKED } from "./clocked.ts"
 import { emptyDraft } from "../src/composition.ts"
 import { timelineNode as node } from "./fixtures.ts"
 // The reducer follows checkout, plays streamed prose by frame, and lands each change under its own parent.
