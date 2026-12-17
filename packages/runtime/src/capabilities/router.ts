@@ -11,7 +11,7 @@ import { makeBlockedBackoff } from "../pipeline/backoff.ts"
 import { callsFor } from "../pipeline/calls.ts"
 import type { CallEmit } from "../pipeline/events.ts"
 import type { Phase } from "../session.ts"
-import { ModelRouter, TraceSinkRef, TurnSignalRef, type ModelRouteSlot } from "./env.ts"
+import { CodeSandbox, ModelRouter, TraceSinkRef, TurnSignalRef, type ModelRouteSlot } from "./env.ts"
 
 const unobserved = () => () => {}
 
@@ -84,8 +84,14 @@ export const routeModels = ({ model, decision, hat }: RouteModels): ModelRouter[
     ),
   )
 
-/** `effect` on models handed in, at their cadence (ambient when unsaid: a lone call is a one-shot). */
-export const routed = <A, E, R>(effect: Effect.Effect<A, E, R>, models: RouteModels) => {
+/** `effect` on models handed in, at their cadence (ambient when unsaid: a lone call is a one-shot), with the code
+ *  sandbox the caller provides, if any (a card's code given as source, Code Mode). */
+export const routed = <A, E, R>(
+  effect: Effect.Effect<A, E, R>,
+  models: RouteModels,
+  sandbox?: CodeSandbox["Service"],
+) => {
   const on = Effect.provideService(effect, ModelRouter, routeModels(models))
-  return models.cadence ? Effect.provideService(on, CallCadenceRef, models.cadence) : on
+  const timed = models.cadence ? Effect.provideService(on, CallCadenceRef, models.cadence) : on
+  return sandbox ? Effect.provideService(timed, CodeSandbox, sandbox) : timed
 }
