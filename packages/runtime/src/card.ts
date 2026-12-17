@@ -5,6 +5,7 @@ import { CardId } from "./ids.ts"
 import { checkAssetIds, checkContextPolicies, entryFields, fixedPosition, judgeMisplaced } from "./lore.ts"
 import { Media } from "./media.ts"
 import { Name, Names } from "./names.ts"
+import { PipelinePolicy } from "./plan.ts"
 import { Entry } from "./polish.ts"
 import { CardLogic, JsonPatchSchema, normalizePointer, parseScopePath, StateSpec, type ResolvedNode } from "./state.ts"
 import { StorybookSpec } from "./storybook.ts"
@@ -152,6 +153,9 @@ export const Card = Schema.Struct({
   lore: Schema.Array(LoreEntry),
   guard: Schema.Array(Schema.String),
   memory: Schema.optionalKey(MemoryPolicy),
+  /** Stage switches over the default RP turn; active storybook knots and the command stand over them, and the story's
+   *  policy clamps the result (plan.ts). */
+  pipeline: Schema.optionalKey(PipelinePolicy),
   storybook: Schema.optionalKey(StorybookSpec),
   views: Schema.optionalKey(Schema.Array(ViewSpec)),
   catalogs: Schema.optionalKey(Schema.Array(Catalog)),

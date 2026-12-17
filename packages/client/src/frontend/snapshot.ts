@@ -5,6 +5,7 @@ import {
   toStageHistory,
 } from "@effect-tavern/runtime/src/frontend/project.ts"
 import type {
+  FrontendControlSignal,
   FrontendRpcCall,
   FrontendSnapshot,
   FrontendStatus,
@@ -16,7 +17,9 @@ import { resolveCatalogUrl } from "@effect-tavern/runtime/src/media.ts"
 import type { TimelineNode as Node } from "@effect-tavern/runtime/src/projection.ts"
 import { compileState, fieldMeta, type CompiledState } from "@effect-tavern/runtime/src/state.ts"
 import { createMemo, flush } from "solid-js"
-import { composition, drafting, isOptimisticCheckout, log, path, registry, stage, working } from "../store.ts"
+import { read } from "../bridge.ts"
+import { composition, drafting, isOptimisticCheckout, log, path, registry, runNode, stage, working } from "../store.ts"
+import { runId } from "../runs.ts"
 import { turn } from "../turn.ts"
 import { currentThemeScheme } from "./tokens.ts"
 
@@ -125,6 +128,29 @@ export const buildNodeSnapshot = (input: {
   })
 }
 
+/** The run as the reader's views see it: a memo only a change of phase, busy, streaming or run wakes. */
+export const createReaderStatus = (): (() => FrontendStatus) => {
+  const phase = read(stage)
+  const busy = read(working)
+  const open = read(drafting)
+  const run = read(runId)
+  return createMemo<FrontendStatus>(
+    () => ({ phase: phase() ?? "idle", busy: busy(), streaming: open(), runId: run() }),
+    {
+      equals: (a, b) => a.phase === b.phase && a.busy === b.busy && a.streaming === b.streaming && a.runId === b.runId,
+    },
+  )
+}
+
+/** A view's `tavern.stop()` or `tavern.skipStage()`: the player's Stop or skip key, for the run the view named and no
+ *  other (one that ended meanwhile, and the one after it, are left alone). A skip with no node is the run's node's. */
+export const runReaderControl = (signal: FrontendControlSignal): void => {
+  if (signal.runId !== registry.get(runId)) return
+  if (signal.action === "stop") return void turn.stop()
+  const node = signal.nodeId ?? registry.get(runNode)
+  if (node !== null) turn.skipStage(node, signal.stage)
+}
+
 export const runReaderRpc = async (
   call: FrontendRpcCall,
   ctx: {
@@ -164,7 +190,12 @@ export const runReaderRpc = async (
     turnNumber: freshPath.length,
     latest: true,
     interactive: isViewInteractive(ctx.view, { head: true, busy }),
-    status: { phase: registry.get(stage) ?? "idle", busy, streaming: registry.get(drafting) },
+    status: {
+      phase: registry.get(stage) ?? "idle",
+      busy,
+      streaming: registry.get(drafting),
+      runId: registry.get(runId),
+    },
     composer: { text: comp.text, note: comp.note },
     ...(effectiveSurface(ctx.view) === "stage" ? { history: toStageHistory(freshPath) } : {}),
   })

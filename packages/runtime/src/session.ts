@@ -112,7 +112,7 @@ export type Event =
       // under the hat's wrap (#220): `msgs` is the outer shell and `tool.description` holds the wrapped context;
       // `wrap`, present exactly then, maps it (its traces' spans and sections, raw templates stripped as in `trace`)
       wrap?: WrapTrace
-      /** `"off"` when prefix cache writes were disabled for this call (connection `cache: "off"` or hat wrap). */
+      /** `"off"` when the call wrote no cache (provider cache.ts: the connection's `"off"`, a hat's wrap, or a one-shot). */
       cache?: "off"
     }
   | ({ kind: "change" } & Change) // the log moved: a node landed or was amended, nodes dropped, and where head is now
@@ -363,7 +363,8 @@ export const makeSession = ({
     },
     runStage: (action: Extract<StageAction, { kind: "runStage" }>, signal: TurnSignal = unsignalled()): Events =>
       now().runStage(action, signal),
-    skipStage: (node: NodeId, stage: PostStageId): Change => now().skipStage(node, stage),
+    skipStage: (node: NodeId, stage: PostStageId, signal: TurnSignal = unsignalled()): Events =>
+      now().skipStage(node, stage, signal),
     context: (nodeId: NodeId | null) => now().derived.at(chain(nodeId)).context(),
     /** The entries a turn under `nodeId` could look up, as catalog lines: unlocked, model-readable, not in the request
      *  (context.ts `units`; the instrument bin/decision-lookup.ts asks them). */
@@ -605,7 +606,7 @@ export const perform = (s: Session, a: Action, signal: TurnSignal = unsignalled(
         case "runStage":
           return s.runStage(a, signal)
         case "skipStage":
-          return Stream.succeed<Event>({ kind: "change", ...s.skipStage(a.node, a.stage) })
+          return s.skipStage(a.node, a.stage, signal)
       }
     } catch (cause) {
       if (cause instanceof Rejected) return Stream.fail(cause)

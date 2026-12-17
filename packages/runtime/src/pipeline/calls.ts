@@ -1,6 +1,7 @@
 import { NoModel, ConnectionError } from "@effect-tavern/provider/src/providers.ts"
 import {
   blocked,
+  cacheFor,
   readFault,
   type OnExchange,
   object,
@@ -173,7 +174,6 @@ export const callsFor = ({ model: modelFor, decision: decisionFor, hat }: ModelS
     about?: AskMeta & {
       readonly resolved?: Model
       readonly validate?: (value: S["Type"]) => void
-      readonly cache?: "off"
       /** Asked in words, with no response format (`spokenObject`). */
       readonly spoken?: boolean
     },
@@ -181,19 +181,16 @@ export const callsFor = ({ model: modelFor, decision: decisionFor, hat }: ModelS
     Effect.gen(function* () {
       yield* emit({ kind: "stage", phase })
       const t0 = Date.now()
-      const { resolved, validate, cache, spoken, ...askAbout } = about ?? {}
+      const { resolved, validate, spoken, ...askAbout } = about ?? {}
       const M = resolved ?? (yield* resolveModel(phase, emit, askAbout))
-      const msgs = messages(M)
+      // the call as it is sent, cache compiled for the cadence it runs under: what the call reports too
+      const sent = yield* cacheFor(M, messages(M))
+      const msgs = sent.messages
       // effort and the output ceiling are the bound model entry's own: the harness names neither (an unset one sends
       // nothing), since a thinking model's reasoning counts against any ceiling the harness would pick
       const model = nameOf(M.model)
-      const cacheOff = cache === "off" || M.cache === "off" ? ({ cache: "off" as const } as const) : undefined
-      const options = {
-        name: phase,
-        effort: M.effort,
-        maxOutputTokens: M.maxOutputTokens,
-        ...cacheOff,
-      }
+      const cacheOff = sent.off ? ({ cache: "off" as const } as const) : undefined
+      const options = { name: phase, effort: M.effort, maxOutputTokens: M.maxOutputTokens }
       const asked: Effect.Effect<{ readonly value: S["Type"]; readonly usage: Usage }, ModelError> = spoken
         ? spokenObject(M, schema, msgs, options)
         : object(M, schema, msgs, options)
@@ -357,7 +354,8 @@ export const callsFor = ({ model: modelFor, decision: decisionFor, hat }: ModelS
       let reported = false
       const { extraUsage, resolved, ...askAbout } = about ?? {}
       const M = resolved ?? (yield* resolveModel(phase, emit, askAbout))
-      const msgs = messages(M)
+      const sent = yield* cacheFor(M, messages(M))
+      const msgs = sent.messages
       const model = nameOf(M.model)
       const sumUsage = (u: Usage): Usage => {
         const extra = extraUsage?.()
@@ -384,7 +382,7 @@ export const callsFor = ({ model: modelFor, decision: decisionFor, hat }: ModelS
             at: started,
             ms: Date.now() - started,
             ...(model && { model }),
-            ...(M.cache === "off" && { cache: "off" as const }),
+            ...(sent.off && { cache: "off" as const }),
             ...(fault && { fault }),
           })
         })

@@ -2,17 +2,19 @@
 // so one module owns what a model reads (fragment.ts evaluates the slots, history.ts the views, layer.ts the split).
 // Two skeletons, one function, one tag vocabulary: story material inside named tags, instructions apart from it.
 // Narrate goes out in five zones (order hardcoded):
-//   head     hat.lead, DELIVER (tool mode), `<standing_context>`, card fiction, hat.head; cache breakpoint on last msg.
-//   history  fold as `<story_summary>` (breakpoint), then transcript (breakpoint on last msg).
+//   head     hat.lead, DELIVER (tool mode), `<standing_context>`, card fiction, hat.head; its last msg closes the static zone.
+//   history  fold as `<story_summary>`, then transcript; each closes a prefix zone (provider cache.ts marks).
 //   input    hat.turn, then player's line ("Continue." for note-only).
 //   turn     one system msg: boundary comment, `<recalled_context>`, `<turn_state>`, `<stage_directions>`, `<avoid_motifs>`.
 //   tail     player's `<writing_tail>`, then hat.tail.
 // Inside a zone sources keep authored order (`when`/`enabled` only filter, never move). Empty containers are omitted.
-// Under hat tool-wrap (#220/#221), `wrapNarrate` moves non-lead/tail messages into the delivery tool description with no cache breakpoints.
-// Off-stage passes open with STAGE_ROLE + read-only `<standing_context>`, one system reference message, and one user task message.
+// Under hat tool-wrap (#220/#221), `wrapNarrate` moves non-lead/tail messages into the delivery tool description (no cache is written).
+// Off-stage passes open with STAGE_ROLE + read-only `<standing_context>` (the static zone every stage of a turn shares), one
+// system reference message, and one user task message. Zones are marks only: the provider compiles them per call (cache.ts).
 // Spans: each slot, entry and line of wording is pushed where it lands; tags and comments are raw.
 import type { CardId } from "./ids.ts"
-import { breakpoint, type CacheMode, type CacheTtl, type Message } from "@effect-tavern/provider/src/call.ts"
+import { zoned } from "@effect-tavern/provider/src/cache.ts"
+import type { Message } from "@effect-tavern/provider/src/call.ts"
 import {
   NARRATIVE_PARAM_DESCRIPTION,
   NARRATIVE_TOOL,
@@ -71,10 +73,9 @@ const NOTE = {
 /** A harness constant's source: built in, by its id. */
 const builtIn = (id: string): SourceRef => ({ kind: "harness", builtIn: true, path: `harness.${id}`, label: id })
 
-/** The connection's say: whether past reasoning parts go back, and the cache policy. */
+/** The connection's say: whether past reasoning parts go back, and the hat it wears. */
 export interface Wire {
   reasoningBack?: boolean
-  cache?: CacheMode
   hat?: Hat
   hatSources?: {
     lead?: readonly (HatSource | undefined)[]
@@ -247,8 +248,6 @@ export interface DetailedRequest {
   tool?: DeliveryToolTrace
   /** narrate under a hat's wrap: the wrapped messages as they would have been sent, with their traces and sections. */
   wrap?: WrapTrace & { messages: Message[] }
-  /** `"off"` when prefix caching is disabled for this request (either the connection's `cache: "off"` or hat wrap). */
-  cache?: "off"
 }
 
 const writer = () => {
@@ -650,8 +649,6 @@ const wrapNarrate = (
 export const requestDetailed = (c: Common, a: Ask, w: Wire = {}): DetailedRequest => {
   const omitted: OmittedItem[] = []
   const standing = c.frame
-  const ttl: CacheTtl | undefined = w.cache === "1h" ? "1h" : w.cache === "5m" ? "5m" : undefined
-  const connCacheOff = w.cache === "off"
   const offstage = (review: boolean): Message[] => {
     const messages: Message[] = [sys(STAGE_ROLE)]
     if (standing.length) messages.push(sys(standingBlock(standing, c, NOTE.reference).text()))
@@ -660,7 +657,7 @@ export const requestDetailed = (c: Common, a: Ask, w: Wire = {}): DetailedReques
       messages.push(...hat.flatMap((item) => item.messages.map((x) => x.msg)))
     }
     const last = messages.length - 1
-    messages[last] = breakpoint(messages[last], ttl)
+    messages[last] = zoned(messages[last], "static")
     return messages
   }
   switch (a.stage) {
@@ -706,7 +703,6 @@ export const requestDetailed = (c: Common, a: Ask, w: Wire = {}): DetailedReques
       const messages: Message[] = []
       const traces: MessageTrace[] = []
       const wraps = hatWraps(w.hat)
-      const cacheOff = connCacheOff || wraps
       const tool = w.hat?.deliver === "tool" ? deliveryTool(w.hat, wraps, omitted) : undefined
       const pushMsg = (
         zoneName: MessageZone,
@@ -714,7 +710,6 @@ export const requestDetailed = (c: Common, a: Ask, w: Wire = {}): DetailedReques
         msg: Message,
         spans: readonly Span[],
         opts: {
-          breakpoint?: MessageTrace["breakpoint"]
           source?: SourceRef
           wholeMessage?: boolean
         } = {},
@@ -736,7 +731,6 @@ export const requestDetailed = (c: Common, a: Ask, w: Wire = {}): DetailedReques
           ...(opts.wholeMessage && { wholeMessage: true }),
           ...(opts.source && { source: opts.source }),
           spans,
-          ...(opts.breakpoint && { breakpoint: opts.breakpoint }),
         })
       }
       const pushHatMsg = (zoneName: MessageZone, subzone: MessageSubzone, item: CompiledHatMessage) => {
@@ -754,7 +748,7 @@ export const requestDetailed = (c: Common, a: Ask, w: Wire = {}): DetailedReques
         )
       }
 
-      // 1. Head: one queue, emitted as pushed (the order is the header's); the breakpoint on its last message
+      // 1. Head: one queue, emitted as pushed (the order is the header's); its last message closes the static zone
       const head: {
         subzone: MessageSubzone
         msg: Message
@@ -828,11 +822,10 @@ export const requestDetailed = (c: Common, a: Ask, w: Wire = {}): DetailedReques
       }
       head.forEach((d, i) => {
         const isLast = i === head.length - 1
-        const msg = isLast ? breakpoint(d.msg, ttl) : d.msg
+        const msg = isLast ? zoned(d.msg, "static") : d.msg
         pushMsg("head", d.subzone, msg, d.spans, {
           source: d.source,
           ...(d.wholeMessage && { wholeMessage: true }),
-          ...(isLast && !cacheOff && { breakpoint: { zone: "head", ...(ttl && { ttl }) } }),
         })
       })
 
@@ -852,13 +845,10 @@ export const requestDetailed = (c: Common, a: Ask, w: Wire = {}): DetailedReques
           sw.push(m.text, "summary", src)
           sw.raw("\n</story_summary>")
           const msg = sys(sw.text())
-          pushMsg("history", "summary", bp ? breakpoint(msg) : msg, sw.spans, {
-            source: src,
-            ...(bp && !cacheOff && { breakpoint: { zone: "summary" } }),
-          })
+          pushMsg("history", "summary", bp ? zoned(msg, "prefix") : msg, sw.spans, { source: src })
           return
         }
-        const msg = bp ? breakpoint(toP(w)(m)) : toP(w)(m)
+        const msg = bp ? zoned(toP(w)(m), "prefix") : toP(w)(m)
         const isParts = typeof msg.content !== "string"
         const spans: Span[] =
           !isParts && (msg.content as string).length
@@ -867,7 +857,6 @@ export const requestDetailed = (c: Common, a: Ask, w: Wire = {}): DetailedReques
         pushMsg("history", "history", msg, spans, {
           source: src,
           ...(isParts && { wholeMessage: true }),
-          ...(bp && !cacheOff && { breakpoint: { zone: "history" } }),
         })
       })
 
@@ -979,19 +968,12 @@ export const requestDetailed = (c: Common, a: Ask, w: Wire = {}): DetailedReques
       for (const item of compileHatSlot(w.hat?.narrate?.tail, w.hatSources?.tail, w, "narrate", "tail", omitted)) {
         for (const hm of item.messages) pushHatMsg("tail", "hat-tail", hm)
       }
-      if (!tool) return { messages, traces, omitted, ...(cacheOff && { cache: "off" as const }) }
-      if (!wraps)
-        return {
-          messages,
-          traces,
-          omitted,
-          tool: finalTool(tool, tool.template),
-          ...(cacheOff && { cache: "off" as const }),
-        }
-      return { ...wrapNarrate(messages, traces, omitted, tool), cache: "off" as const }
+      if (!tool) return { messages, traces, omitted }
+      if (!wraps) return { messages, traces, omitted, tool: finalTool(tool, tool.template) }
+      return wrapNarrate(messages, traces, omitted, tool)
     }
     case "polish": {
-      // deduplicated `<guide>` strategies and optional `<writing_tail>` after the shared head cache breakpoint, `<draft>` with `<target>` marks below
+      // deduplicated `<guide>` strategies and optional `<writing_tail>` after the shared head (its static zone), `<draft>` with `<target>` marks below
       const tailBlock = c.tail?.length
         ? (() => {
             const tw = writer()

@@ -160,7 +160,7 @@ test("A failed record writes nothing; prose was persisted before record started"
   replies = []
   await go()
   const skipId = S.log.head!
-  S.skipStage(skipId, "record")
+  await Effect.runPromise(Stream.runDrain(S.skipStage(skipId, "record")))
   assert.equal(S.log.nodes.get(skipId)!.stages?.record?.status, "skipped")
   replies = [json({})]
   const resettled = await Effect.runPromise(outcome(S.runStage({ kind: "runStage", node: skipId, stage: "record" })))

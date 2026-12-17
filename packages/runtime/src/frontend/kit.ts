@@ -71,4 +71,7 @@ export const FRAGMENT_BASE_CSS = `@layer tavern.tokens, tavern.base;
     font: var(--text-body, 14px) / 1.45 var(--font-sans, system-ui, sans-serif);
     -webkit-font-smoothing: antialiased;
   }
+  button, a, summary, [role="button"] {
+    touch-action: manipulation;
+  }
 }`

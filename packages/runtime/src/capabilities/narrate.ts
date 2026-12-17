@@ -1,13 +1,12 @@
 // Narrate: the scene's prose, streamed from the narrate model over the compiled narrate document. A Stop halts the
 // stream and keeps what it wrote; a `length` finish is asked to go on once, with the partial as a trailing assistant
 // message, when the connection declares `prefill`; prose cut off upstream stands, marked truncated.
-import { ModelError, modelError, streamed, type Message, type Model, type Usage } from "@effect-tavern/provider"
+import { CallCadenceRef, ModelError, modelError, streamed, type Message, type Model, type Usage } from "@effect-tavern/provider"
 import { readFault } from "@effect-tavern/provider/src/fault.ts"
 import { Context, Effect, Schema, Stream } from "effect"
 import type { Hat } from "../fragment.ts"
 import { textOf as proseOf, type Turn } from "../journal.ts"
 import { failedCall, NO_USAGE, nameOf, type DeliveryMeta } from "../pipeline/calls.ts"
-import type { DetailedRequest } from "../request.ts"
 import type { DraftTarget } from "../session.ts"
 import type { MessageTrace, WireErrorInfo } from "../trace.ts"
 import {
@@ -19,7 +18,7 @@ import {
   type CapabilityTraceEvent,
   type ModelFailure,
 } from "./env.ts"
-import { compileNarrate, narratePromptOf, NarratePromptRequest, type NarratePrompt } from "./prompt.ts"
+import { compileNarrate, narratePromptOf, NarratePromptRequest, type NarratePrompt, type CompiledPrompt } from "./prompt.ts"
 import { stripTraceRawText } from "./prompt-parts.ts"
 import { routed, type RouteModels } from "./router.ts"
 import { Fault } from "@effect-tavern/provider/src/fault.ts"
@@ -53,7 +52,7 @@ export type NarrateOutput =
   | { readonly kind: "none" }
 
 /** The call options a narrate request's hat asks for: the delivery tool as request.ts resolved it. */
-const narrativeDelivery = (hat: Hat | undefined, req: Pick<DetailedRequest, "tool">) =>
+const narrativeDelivery = (hat: Hat | undefined, req: Pick<CompiledPrompt, "tool">) =>
   hat?.deliver === "tool"
     ? {
         deliver: "tool" as const,
@@ -65,7 +64,7 @@ const narrativeDelivery = (hat: Hat | undefined, req: Pick<DetailedRequest, "too
     : undefined
 const deliveryMeta = (
   delivery: ReturnType<typeof narrativeDelivery>,
-  req: Pick<DetailedRequest, "wrap" | "cache">,
+  req: Pick<CompiledPrompt, "wrap" | "cache">,
 ): DeliveryMeta | undefined => {
   if (!delivery && !req.cache) return undefined
   return {
@@ -141,7 +140,7 @@ export const executeNarrate = (input: NarrateInput): Effect.Effect<NarrateOutput
     const segment = (
       msgs: Message[],
       delivery: ReturnType<typeof narrativeDelivery>,
-      req: Pick<DetailedRequest, "wrap" | "cache">,
+      req: Pick<CompiledPrompt, "wrap" | "cache">,
       meta: { trace?: readonly MessageTrace[]; wireError?: WireErrorInfo },
       priorParts: readonly { type: "text" | "reasoning"; text: string }[] = [],
     ) =>
@@ -172,7 +171,7 @@ export const executeNarrate = (input: NarrateInput): Effect.Effect<NarrateOutput
           const { parts, reply } = yield* streamed(M, msgs, {
             ...opts,
             ...delivery,
-            ...(req.cache && { cache: req.cache }),
+            ...(req.wrap && { wrapped: true }),
           })
           yield* Stream.runForEach(parts, (part) => {
             if (part.type === "text-delta") {
@@ -234,6 +233,7 @@ export const executeNarrate = (input: NarrateInput): Effect.Effect<NarrateOutput
         prefill: M.prefill,
         reasoningBack: M.reasoningBack,
         cache: M.cache,
+        cadence: yield* Effect.service(CallCadenceRef),
       },
     })
     const delivery = narrativeDelivery(worn, prep)

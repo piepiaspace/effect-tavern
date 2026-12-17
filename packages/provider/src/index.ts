@@ -1,4 +1,15 @@
 export * from "./call.ts"
+export {
+  cacheFor,
+  CallCadenceRef,
+  compileCache,
+  zoned,
+  zoneOf,
+  type CacheTtl,
+  type CallCadence,
+  type CompiledCache,
+  type PromptZone,
+} from "./cache.ts"
 export * from "./connection.ts"
 export * from "./decision.ts"
 export * from "./decide.ts"

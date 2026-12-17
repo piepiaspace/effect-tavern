@@ -1,6 +1,7 @@
 // A ModelRouter is pipeline/calls.ts bound to the run: each call reports through the run's `TraceSinkRef` and stops
 // with its `TurnSignalRef`. A story binds its own calls (with its refusal memory and the scene a pass exposes); a
 // caller outside any story binds the models it hands in.
+import { CallCadenceRef, type CallCadence } from "@effect-tavern/provider/src/cache.ts"
 import type { BoundDecision, Model } from "@effect-tavern/provider"
 import { Effect } from "effect"
 import type { Hat } from "../fragment.ts"
@@ -65,6 +66,9 @@ export interface RouteModels {
   readonly model: Model | ((slot: Phase) => Model)
   readonly decision?: BoundDecision
   readonly hat?: (id: string) => Hat | undefined
+  /** How the calls run, for the prompt cache (provider cache.ts): alone by default; `session` inside an app's own
+   *  conversation, `burst` in a short loop. */
+  readonly cadence?: CallCadence
 }
 
 /** A router over models handed in, with no story around it. */
@@ -80,6 +84,8 @@ export const routeModels = ({ model, decision, hat }: RouteModels): ModelRouter[
     ),
   )
 
-/** `effect` on models handed in. */
-export const routed = <A, E, R>(effect: Effect.Effect<A, E, R>, models: RouteModels) =>
-  Effect.provideService(effect, ModelRouter, routeModels(models))
+/** `effect` on models handed in, at their cadence (ambient when unsaid: a lone call is a one-shot). */
+export const routed = <A, E, R>(effect: Effect.Effect<A, E, R>, models: RouteModels) => {
+  const on = Effect.provideService(effect, ModelRouter, routeModels(models))
+  return models.cadence ? Effect.provideService(on, CallCadenceRef, models.cadence) : on
+}

@@ -27,6 +27,7 @@ import {
   Show,
 } from "solid-js"
 import { read } from "./bridge.ts"
+import { readerAnchor } from "./frontend/host.ts"
 import { ReaderFrontendShell } from "./frontend/shell-surfaces.tsx"
 import { hasLatestViews, LatestViewSlot, NodeViewSlots } from "./frontend/surfaces.tsx"
 import { Composer } from "./composer.tsx"
@@ -205,7 +206,8 @@ const Editor = (props: { text: string; onDone: (text?: string) => void }) => {
  *  pointer inside it, or a key outside a field; anchoring a turn clears it); the way back shows past 120px. The one
  *  deviation is the anchor: a new turn lands at its own top, where the last section's min-height puts the column's
  *  end at the scroller's bottom, so following holds from there. Programmatic scrolls are instant: a smooth one fires
- *  many events no one could attribute. The scroller is the column (.scroll), never the page. */
+ *  many events no one could attribute. The scroller is the column (.scroll), never the page. A press inside a card's
+ *  view never reaches this page: the view's own resize says it (frontend host.ts `readerAnchor`), and is held. */
 const follow = {
   on: true,
   ours: null as number | null,
@@ -314,15 +316,20 @@ const applyFoot = () => {
     }
   }
 }
+/** The room a held press added below the column's end (`--anchor-foot`), dropped once the column leaves it behind. */
+const anchorFoot = () => Number.parseFloat(scroller().style.getPropertyValue("--anchor-foot")) || 0
+const dropAnchorFoot = () => scroller().style.removeProperty("--anchor-foot")
 const anchor = () => {
   follow.on = true
   follow.touched = -Infinity
+  dropAnchorFoot()
   applyFoot()
   document.querySelector("main > section:last-of-type")?.scrollIntoView({ block: "start", behavior: "instant" })
   follow.ours = scroller().scrollTop
   syncLift()
 }
 const stick = () => {
+  dropAnchorFoot()
   applyFoot()
   scroller().scrollTo({ top: scroller().scrollHeight, behavior: "instant" })
   follow.ours = scroller().scrollTop
@@ -449,8 +456,46 @@ const Latest = () => {
       const g = s.scrollHeight - s.clientHeight - s.scrollTop
       const t = follow.ours
       follow.ours = null
-      if (t === null || Math.abs(s.scrollTop - t) > 2) follow.on = g <= 40
+      if (t === null || Math.abs(s.scrollTop - t) > 2) {
+        follow.on = g <= 40
+        // the reader scrolled up past the room a held press added: it is all below the viewport, and goes unseen
+        const foot = anchorFoot()
+        if (foot > 0 && g >= foot) dropAnchorFoot()
+      }
       scheduleSync()
+    }
+    // A press in a card's view that resizes it (frontend host.ts `readerAnchor`): the pressed point is read where it is
+    // on screen as the new height lands, and put back there by the observer below, after layout (and the browser's own
+    // overflow-anchor) and before paint. A view that shrinks under a column already at its end gets the room it needs
+    // below (`--anchor-foot`), as a moved selection does. The press is the hand on the column: following holds only
+    // where it leaves the column's end in reach, and nothing sticks meanwhile.
+    let held: { frame: Element; offsetTop: number; top: number } | undefined
+    readerAnchor.hold = (frame, offsetTop) => {
+      if (!scrollEl.contains(frame)) return
+      follow.touched = performance.now()
+      const mine = (held = { frame, offsetTop, top: frame.getBoundingClientRect().top + offsetTop })
+      // a resize that moved nothing in the column wakes no observer: the hold lapses after the frame it lands in
+      requestAnimationFrame(() =>
+        requestAnimationFrame(() => {
+          if (held === mine) held = undefined
+        }),
+      )
+    }
+    const keepHeld = (): boolean => {
+      const h = held
+      held = undefined
+      if (!h?.frame.isConnected) return false
+      const s = scroller()
+      const delta = h.frame.getBoundingClientRect().top + h.offsetTop - h.top
+      if (Math.abs(delta) > 0.5) {
+        const top = s.scrollTop + delta
+        const missing = Math.ceil(top - (s.scrollHeight - s.clientHeight))
+        if (missing > 0) s.style.setProperty("--anchor-foot", `${anchorFoot() + missing}px`)
+        s.scrollTop = top
+        follow.ours = s.scrollTop
+      }
+      follow.on = gap() <= 40
+      return true
     }
     const onInput = (e: Event) => {
       const t = e.target as HTMLElement
@@ -471,9 +516,11 @@ const Latest = () => {
       const amendedSettledTurn = booted && !open() && mainChanged && head !== null && head === settledHead
       booted = true
       applyFoot()
-      if (amendedSettledTurn) {
-        follow.on = gap() <= 40
-      } else if (follow.on && !hasSelection() && performance.now() - follow.touched >= 150) {
+      if (keepHeld()) {
+        // where the press put it: nothing sticks
+      } else if (amendedSettledTurn) follow.on = gap() <= 40
+      else if (follow.on && !hasSelection() && performance.now() - follow.touched >= 150) {
+        dropAnchorFoot()
         s.scrollTo({ top: s.scrollHeight, behavior: "instant" })
         follow.ours = s.scrollTop
       }
@@ -508,6 +555,7 @@ const Latest = () => {
     return () => {
       scroll.get = () => 0
       scroll.set = () => {}
+      readerAnchor.hold = () => {}
       if (syncFrame !== undefined) cancelAnimationFrame(syncFrame)
       lastLift = -1
       lastFoot = null

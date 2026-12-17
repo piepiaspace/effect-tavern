@@ -82,7 +82,6 @@ export class ModelRouter extends Context.Service<
       about?: CallAbout & {
         readonly resolved?: Model
         readonly validate?: (value: S["Type"]) => void
-        readonly cache?: "off"
         readonly spoken?: boolean
       },
     ) => Effect.Effect<S["Type"], ModelFailure>

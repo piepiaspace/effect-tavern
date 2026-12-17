@@ -17,6 +17,8 @@ export const ViewSpec = Schema.Struct({
   label: Schema.optionalKey(Schema.String),
   surface: Schema.optionalKey(ViewSurface),
   dock: Schema.optionalKey(DockSlot),
+  /** A dock's share of its slot beside the other docks there (flex grow, 1 by default); each keeps its own scroll. */
+  weight: Schema.optionalKey(Schema.Finite.check(Schema.isGreaterThan(0))),
   residency: Schema.optionalKey(ViewResidency),
   when: Schema.optionalKey(Cond),
   consumes: Schema.optionalKey(Schema.Array(ProductId)),
@@ -29,6 +31,8 @@ export type ViewSpec = typeof ViewSpec.Type
 export const effectiveSurface = (v: Pick<ViewSpec, "surface">): ViewSurface => v.surface ?? "inline"
 
 export const effectiveDock = (v: Pick<ViewSpec, "dock">): DockSlot => v.dock ?? "side"
+
+export const effectiveWeight = (v: Pick<ViewSpec, "weight">): number => v.weight ?? 1
 
 export const effectiveResidency = (v: Pick<ViewSpec, "surface" | "residency" | "consumes">): ViewResidency =>
   effectiveSurface(v) !== "inline" ? "latest" : (v.residency ?? (v.consumes?.length ? "turn" : "latest"))

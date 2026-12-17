@@ -551,6 +551,7 @@ export const previewNarrate = (opts: PreviewNarrateInput): PreviewNarrateResult 
       prefill: connection.prefill,
       reasoningBack: connection.reasoningBack,
       cache: connection.cache,
+      cadence: "session", // narrate runs inside a turn (pipeline/run.ts)
     },
     state: s1Context,
     history: story ? here.history() : narratorHistory(basePath),

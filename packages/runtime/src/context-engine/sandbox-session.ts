@@ -1,6 +1,13 @@
 // Lookup and dream probe with run_code and submit typed data with commit.
 // Record alone can commit a modified state clone inside the sandbox.
-import { modelError, stageTool, type Message, type Model, type StageBudget } from "@effect-tavern/provider"
+import {
+  CallCadenceRef,
+  modelError,
+  stageTool,
+  type Message,
+  type Model,
+  type StageBudget,
+} from "@effect-tavern/provider"
 import { Effect, type Schema } from "effect"
 import { ModelRouter, TurnSignalRef, type ModelFailure } from "../capabilities/env.ts"
 import type { Decided } from "../pipeline/calls.ts"
@@ -49,7 +56,7 @@ export const sandboxSessionFor =
         let value: T
         yield* router.object(s.phase, s.schema, messages, {
           resolved: s.model,
-          ...(s.phase === "direct" && { task: "dream", cache: "off" }),
+          ...(s.phase === "direct" && { task: "dream" }),
           validate: (input) => {
             const result = s.validateCommit(input)
             if (!result.ok) throw new Error(result.message)
@@ -88,21 +95,27 @@ export const sandboxSessionFor =
           },
           { parseOptions: { onExcessProperty: "error" } },
         )
-      const outcome = yield* router.native(
-        s.phase,
-        s.messages,
-        {
-          tools: commit ? { run_code, commit } : { run_code },
-          completion: commit ? { tool: "commit" } : { tool: "run_code", when: isRunCodeCommit },
-          budget: budgets[s.phase],
-          call: { name: s.phase },
-        },
-        {
-          extraUsage: () => decideUsageValue(decideUsage),
-          ...(s.phase === "direct" && { task: "dream" }),
-          ...(s.model && { resolved: s.model }),
-        },
-      )
+      const outcome = yield* router
+        .native(
+          s.phase,
+          s.messages,
+          {
+            tools: commit ? { run_code, commit } : { run_code },
+            completion: commit ? { tool: "commit" } : { tool: "run_code", when: isRunCodeCommit },
+            budget: budgets[s.phase],
+            call: { name: s.phase },
+          },
+          {
+            extraUsage: () => decideUsageValue(decideUsage),
+            ...(s.phase === "direct" && { task: "dream" }),
+            ...(s.model && { resolved: s.model }),
+          },
+        )
+        .pipe(
+          // a dream's steps reuse their prefix within minutes and never after: a burst; lookup and record loops keep
+          // their turn's cadence, sharing its head
+          s.phase === "direct" ? Effect.provideService(CallCadenceRef, "burst") : (loop) => loop,
+        )
       if (outcome.status === "completed" && committed) return committed.value
       const why = outcome.status === "budget_exhausted" ? `${outcome.status}: ${outcome.reason}` : outcome.status
       const stage = s.phase === "direct" ? "dream" : s.phase

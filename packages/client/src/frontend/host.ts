@@ -1,5 +1,6 @@
 import {
   decodeGuestMessage,
+  type FrontendControlSignal,
   type FrontendDiagnostic,
   type FrontendRpcCall,
   type FrontendSnapshot,
@@ -12,7 +13,14 @@ import { Deferred, Effect, Exit, FiberHandle, FiberSet, JsonPatch, Option, Scope
 export interface FrontendHostHandlers {
   readonly viewId: string
   readonly initialSnapshot?: FrontendSnapshot
-  readonly onHeight?: (height: number) => void
+  /** An inline frame's content size: `anchorOffsetTop` when the player's press in it caused the change. */
+  readonly onSize?: (size: {
+    readonly height: number
+    readonly width: number
+    readonly anchorOffsetTop?: number
+  }) => void
+  /** A control signal, handled the moment it arrives: never queued behind an `rpc` in flight. */
+  readonly onControl?: (signal: FrontendControlSignal) => void
   readonly onFill?: (payload: { readonly text?: string; readonly note?: string }) => void
   readonly onLightbox?: (catalog: string, item: string) => void
   readonly onRpc?: (call: FrontendRpcCall, signal: AbortSignal) => Promise<FrontendSnapshot | undefined>
@@ -65,6 +73,7 @@ const postToPort = (port: MessagePort, msg: HostToGuestMessage): void => {
  * Scoped Effect v4 host controller for a single sandboxed `<iframe>`.
  * Owns `MessageChannel`, `load` handshake, `Deferred` port readiness, `rAF`-coalesced outbound pump,
  * snapshot transition differ (`state:patch` / `theater:update`), and a serialized RPC queue with flush-before-ack.
+ * A `control` message (`tavern.stop()`) bypasses that queue: a stop waiting behind the `send` it stops would never run.
  */
 export const mountFrontendHost = (iframe: HTMLIFrameElement, handlers: FrontendHostHandlers): FrontendHostSession => {
   const scope = Effect.runSync(Scope.make())
@@ -199,8 +208,18 @@ export const mountFrontendHost = (iframe: HTMLIFrameElement, handlers: FrontendH
     const msg = decoded.value
     switch (msg.kind) {
       case "ready":
+        if (msg.height >= 0) handlers.onSize?.({ height: msg.height, width: msg.width })
+        break
       case "resize":
-        if (msg.height >= 0) handlers.onHeight?.(msg.height)
+        if (msg.height >= 0)
+          handlers.onSize?.({
+            height: msg.height,
+            width: msg.width,
+            ...(msg.userInitiated && msg.anchorOffsetTop !== undefined ? { anchorOffsetTop: msg.anchorOffsetTop } : {}),
+          })
+        break
+      case "control":
+        handlers.onControl?.(msg.signal)
         break
       case "fill":
         handlers.onFill?.({ text: msg.text, note: msg.note })
@@ -394,16 +413,53 @@ export const observeViewport = (el: Element, onChange: (inView: boolean) => void
   }
 }
 
-const MAX_HEIGHT_CACHE = 2000
-const heightCache = new Map<string, number>()
+/** Reports an element's width through one shared `ResizeObserver` (a historical view slot's, for its height cache). */
+const widthCallbacks = new WeakMap<Element, (width: number) => void>()
+let widthObserver: ResizeObserver | null = null
 
-export const getCachedViewHeight = (key: string): number | undefined => heightCache.get(key)
-
-export const setCachedViewHeight = (key: string, height: number): void => {
-  if (height <= 0) return
-  if (heightCache.size >= MAX_HEIGHT_CACHE && !heightCache.has(key)) {
-    const oldest = heightCache.keys().next().value
-    if (oldest !== undefined) heightCache.delete(oldest)
+export const observeWidth = (el: Element, onChange: (width: number) => void): (() => void) => {
+  if (typeof ResizeObserver !== "function") return () => {}
+  widthObserver ??= new ResizeObserver((entries) => {
+    for (const entry of entries) widthCallbacks.get(entry.target)?.(entry.contentRect.width)
+  })
+  widthCallbacks.set(el, onChange)
+  widthObserver.observe(el)
+  return () => {
+    widthObserver?.unobserve(el)
+    widthCallbacks.delete(el)
   }
-  heightCache.set(key, height)
 }
+
+const MAX_HEIGHT_CACHE = 2000
+/** A view's measured heights (`${storyKey}:${nodeId}:${viewId}`) by 16px width bucket, the latest last; least recently
+ *  measured views go first. Text wraps by width, so a rotated phone or a moved sidebar reads the height measured at its
+ *  own width, and a width not measured yet reads the latest one, the nearest guess until the view mounts there. */
+const heightCache = new Map<string, Map<number, number>>()
+const widthBucket = (width: number): number => Math.round(width / 16)
+
+export const getCachedViewHeight = (key: string, width: number): number | undefined => {
+  const byWidth = heightCache.get(key)
+  if (!byWidth) return undefined
+  return byWidth.get(widthBucket(width)) ?? [...byWidth.values()].at(-1)
+}
+
+export const setCachedViewHeight = (key: string, width: number, height: number): void => {
+  if (height <= 0) return
+  let byWidth = heightCache.get(key)
+  if (byWidth) heightCache.delete(key)
+  else {
+    if (heightCache.size >= MAX_HEIGHT_CACHE) {
+      const oldest = heightCache.keys().next().value
+      if (oldest !== undefined) heightCache.delete(oldest)
+    }
+    byWidth = new Map()
+  }
+  heightCache.set(key, byWidth)
+  const bucket = widthBucket(width)
+  byWidth.delete(bucket)
+  byWidth.set(bucket, height)
+}
+
+/** The reader's hold on a pressed point (App.tsx sets it while the reader is mounted): called as a view's resize that
+ *  the player's press caused lands, it keeps the point `offsetTop` below `frame`'s top where it is on screen. */
+export const readerAnchor = { hold: (_frame: Element, _offsetTop: number): void => {} }

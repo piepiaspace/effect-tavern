@@ -3,6 +3,7 @@
 import { Schema } from "effect"
 import { Cond, expandState, holds, type State as Paths } from "./cond.ts"
 import { expand, type Names } from "./names.ts"
+import { PipelinePolicy } from "./plan.ts"
 
 export const KnotId = Schema.String.check(Schema.isPattern(/^[a-zA-Z0-9_\-\u4e00-\u9fff]{1,64}$/u))
 export type KnotId = typeof KnotId.Type
@@ -29,6 +30,9 @@ export const StorybookKnot = Schema.Struct({
   when: Schema.optionalKey(Cond),
   /** Outgoing edges (required for non-end knots; at least one path must lead to an end knot). */
   diverts: Schema.optionalKey(Schema.Array(Divert)),
+  /** Stage switches while this knot is active, over the card's `pipeline` (plan.ts). Knots active together may not
+   *  declare opposite values for one stage. */
+  pipeline: Schema.optionalKey(PipelinePolicy),
 })
 export type StorybookKnot = typeof StorybookKnot.Type
 

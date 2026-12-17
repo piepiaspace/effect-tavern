@@ -197,20 +197,12 @@ test("scripted turns preserve streaming, state, deliveries, caching and branch e
       `<fiction>\n${full.fiction[0].text!}\n\n${full.fiction[1].text!}\n\n${full.fiction.at(-1)!.text!}\n</fiction>`,
     )
     assert.deepEqual(since(i), ["narrate", "record", "record"])
-    // Cache breakpoints: the head's last message and the last history message (t2's reply, what next turn resends
-    // verbatim) carry markers; this turn's input and tail do not.
-    const marks = prompts("narrate")
-      .at(-1)!
-      .map((m) => (m.providerOptions?.anthropic as { cacheControl?: unknown } | undefined)?.cacheControl !== undefined)
-    const at = (i: number) => msgText(prompts("narrate").at(-1)![i])
-    assert.deepEqual(
-      [
-        marks.at(-1),
-        marks.filter(Boolean).length,
-        at(marks.indexOf(true)).startsWith("<fiction>"), // the head's last message
-        at(marks.lastIndexOf(true)),
-      ],
-      [false, 2, true, prose(t2)],
+    // The fake speaks openai-compatible, which caches on its own: the zones request.ts marks (request.test.ts) reach it
+    // as no breakpoint at all (provider cache.ts).
+    assert.ok(
+      prompts("narrate")
+        .at(-1)!
+        .every((m) => m.providerOptions?.anthropic === undefined),
     )
 
     // Truncation: one node, prose concatenated, two narrate calls, second prompt ends with the partial as assistant.

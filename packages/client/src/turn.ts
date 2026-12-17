@@ -17,6 +17,7 @@ import type { TimelineNode as Node } from "@effect-tavern/runtime/src/projection
 import type { Action } from "@effect-tavern/runtime/src/session.ts"
 import { whenActive as watched } from "./host.ts"
 import { make } from "./atom.ts"
+import { nextRun } from "./runs.ts"
 import { t } from "./i18n.ts"
 import { notify } from "./toast.ts"
 import {
@@ -196,6 +197,7 @@ export const createTurn = ({
     if (registry.get(opening)) return onDone?.("aborted")
     if (action.kind !== "checkout") clearCheckout()
     quiet() // this stream is the story's now: a reconnect for an older one would attach to it a second time
+    nextRun()
     before = snap
     asked = action
     registry.set(demanded, action.kind === "runStage" && action.stage === "theater" ? action.node : null)
@@ -468,6 +470,7 @@ export const createTurn = ({
     },
     /** Landing on a story: the turn already in flight there, if any, drawn as it stands and read to its end. */
     attach: (): void => {
+      nextRun()
       before = registry.get(log)
       asked = undefined
       streams.push(attach(ends))

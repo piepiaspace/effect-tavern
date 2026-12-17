@@ -35,7 +35,7 @@ export type Out = Event | { kind: "error"; phase: Phase; at: number; cause: Caus
 export type { Call } from "@effect-tavern/runtime/src/session.ts"
 
 /** The phase an action is in before its first `stage`; a synchronous action (greet, checkout, setField, an idle
- *  skipStage) writes its node at once, the record's work. */
+ *  skipStage) writes its node at once, the record's work; declining record may then probe the storybook's cues. */
 const first: Partial<Record<Action["kind"], Phase>> = {
   act: "lookup",
   swipe: "lookup",

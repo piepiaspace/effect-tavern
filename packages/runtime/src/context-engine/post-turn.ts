@@ -90,7 +90,7 @@ export const makePostTurn = (deps: ContextEngineDeps) => {
               "direct",
               DreamPick,
               ask(dreamReference(fresh, notes, { state: stateText, derived }), DREAM_PICK),
-              { task: "dream", cache: "off", resolved: model },
+              { task: "dream", resolved: model },
             )
             shown = noteBodies(pick.inspect, notes, evidence.readNoteBodies)
           }
@@ -100,7 +100,7 @@ export const makePostTurn = (deps: ContextEngineDeps) => {
       const out = yield* sandbox({
         phase: "direct",
         messages: ask(dreamReference(fresh, notes, { state: stateText, codeMode: true }), DREAM_CODE),
-        model: model.cache === "1h" ? { ...model, cache: "5m" } : model,
+        model,
         seed: node.seed ?? node.id,
         host: {
           anchorNodeId: node.id,

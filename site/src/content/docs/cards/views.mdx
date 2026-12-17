@@ -41,11 +41,11 @@ views:
 
 ## Surfaces and residency
 
-- `surface: "inline"` (default) renders in the reading flow:
+- `surface: "inline"` (default) renders in the reading flow, its frame exactly as tall as its content: a fold opened and closed again comes back to its height. Size content with content, `px` or `rem`; `vh` inside the frame measures the frame itself, and the view says so once.
   - `residency: "latest"` (default when `consumes` is omitted) stays alive in a stable tail slot across streaming and turn settlement with zero reloads.
   - `residency: "past"` appears on non-latest turns so a card can pair a compact historical view with a live `latest` HUD over the same theater.
   - `residency: "turn"` (default when `consumes` is set) appears on every turn with a matching theater.
-- `surface: "dock"` mounts beside the reader (`dock: "side" | "top" | "bottom"`).
+- `surface: "dock"` mounts beside the reader (`dock: "side" | "top" | "bottom"`). Docks in one slot share it by `weight` (1 by default), each scrolling on its own.
 - `surface: "stage"` takes over the reader viewport and receives branch `history` and `checkout` transitions.
 
 Use `consumes` to take over one or more theaters, replacing their default display.
@@ -63,6 +63,7 @@ Every view receives a synchronous first-frame snapshot on `tavern.current` and c
 | `tavern.send(text, opts?)` / `tavern.demand(id)` | Submit a turn or request an on-demand theater |
 | `tavern.act(type, payload?)` | Run deterministic `card.logic.act` asynchronously in Tier 2 QuickJS with zero LLM calls |
 | `tavern.lightbox(catalog, item)` | Open a catalog image in the host lightbox |
+| `tavern.stop()` / `tavern.skipStage(stage, nodeId?)` | Stop the run in flight, or decline one of its later stages (`polish`, `record`, `theater`, `passage`), at once even while a `send` waits; they reach only the run named by `status.runId` |
 
 Host theme CSS variables (`--ink`, `--line`, `--primary`, `--surface-0..3`, etc.) are exposed in `@layer tavern.tokens`, and `tavern.current.theme` / `theme:change` report light and dark mode. Authors own their own DOM and stylesheets — full `<!doctype html>` documents can bring any CSS framework or design system untouched.
 

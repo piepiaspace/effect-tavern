@@ -6,9 +6,10 @@ import type { TimelineNode as Node } from "@effect-tavern/runtime/src/projection
 import { type JSX } from "@solidjs/web"
 import { createMemo, For, Show } from "solid-js"
 import { read } from "../bridge.ts"
-import { composition, draft, drafting, registry, stage, stories, working } from "../store.ts"
+import { composition, draft, registry, stories } from "../store.ts"
 import {
   buildNodeSnapshot,
+  createReaderStatus,
   createSettledNodes,
   FrontendSandbox,
   isCheckoutTransition,
@@ -101,16 +102,11 @@ export const ReaderFrontendShell = (props: {
   readonly scrollContent: JSX.Element
   readonly footerContent: JSX.Element
 }) => {
-  const phase = read(stage)
-  const busy = read(working)
-  const open = read(drafting)
   const d = read(draft)
   const comp = read(composition)
   const lib = read(stories)
   const storyId = () => String(lib()?.current ?? "story")
-  const status = createMemo<FrontendStatus>(() => ({ phase: phase() ?? "idle", busy: busy(), streaming: open() }), {
-    equals: (a, b) => a.phase === b.phase && a.busy === b.busy && a.streaming === b.streaming,
-  })
+  const status = createReaderStatus()
   const composer = createMemo(() => ({ text: comp().text, note: comp().note }), {
     equals: (a, b) => a.text === b.text && a.note === b.note,
   })

@@ -1,7 +1,8 @@
 // PromptCompiler: the documents a model reads, compiled with no model and no story. `compileNarrate` is the one narrate
 // assembly (a story's turn, the design-time Prompt Tree and an outside caller all read it); `compileOffstage` the
 // document of every other stage (lookup, direct, polish, record and its theaters) over the standing context it is given.
-import { signedOnly, wire, type CacheMode, type Message, type Model } from "@effect-tavern/provider/src/call.ts"
+import { compileCache, type CacheMode, type CallCadence } from "@effect-tavern/provider/src/cache.ts"
+import { signedOnly, wire, type Message, type Model } from "@effect-tavern/provider/src/call.ts"
 import type { Format } from "@effect-tavern/provider/src/url.ts"
 import { Context, Effect, Schema } from "effect"
 import { assemble, prepareCard, type Assembly } from "../assembly.ts"
@@ -44,7 +45,8 @@ export interface NarratePromptInput {
   card: Card
   resolvedTrace: ResolvedTrace
   hat?: Hat
-  wire: { format?: Format; prefill?: boolean; reasoningBack?: boolean; cache?: CacheMode }
+  /** The connection's say, and the cadence the call runs under: what its cache compiles from (provider cache.ts). */
+  wire: { format?: Format; prefill?: boolean; reasoningBack?: boolean; cache?: CacheMode; cadence: CallCadence }
   state: Paths
   history: readonly Msg[]
   summarized: boolean
@@ -68,7 +70,7 @@ export interface CompiledPrompt {
   /** request.ts `DetailedRequest`: the delivery tool under tool delivery, the wrapped context under wrap. */
   tool?: DeliveryToolTrace
   wrap?: WrapTrace & { messages: Message[] }
-  /** `"off"` when prefix caching is disabled for this request (connection `cache: "off"` or hat wrap). */
+  /** `"off"` when the request writes no cache (provider cache.ts `CompiledCache.off`). */
   cache?: "off"
 }
 
@@ -201,17 +203,24 @@ export const compileNarrate = (o: NarratePromptInput): CompiledPrompt => {
   }
   const detailed = requestDetailed(common, ask, {
     reasoningBack: w.reasoningBack,
-    cache: w.cache,
     ...(prepHat && { hat: prepHat.hat, hatSources: prepHat.sources }),
   })
+  // the cache as the provider sends it: its breakpoints are the traces' own, none when nothing is sent
+  const cacheCall = { format: w.format, setting: w.cache, cadence: w.cadence, wrapped: !!detailed.wrap }
+  const cache = compileCache(cacheCall, detailed.messages)
+  const messages = cache.messages
+  for (const [index, ttl] of cache.breakpoints) {
+    const tr = detailed.traces[index]
+    tr.breakpoint = { zone: tr.zone === "head" ? "head" : tr.subzone === "summary" ? "summary" : "history", ttl }
+  }
 
-  let wiredMessages: Message[] = detailed.messages
+  let wiredMessages: Message[] = messages
   let wireError: WireErrorInfo | undefined
-  const toolPrefill = hat?.deliver === "tool" && detailed.messages.at(-1)?.role === "assistant"
+  const toolPrefill = hat?.deliver === "tool" && messages.at(-1)?.role === "assistant"
   const toolPrefillMessage =
     "request ends in an assistant message, and hat deliver: tool cannot end in an assistant prefill: end the hat's tail in a user or system message"
   const prefillError = (message: string): WireErrorInfo => {
-    const messageIndex = Math.max(0, detailed.messages.length - 1)
+    const messageIndex = Math.max(0, messages.length - 1)
     const lastTrace = detailed.traces[messageIndex]
     const source = lastTrace?.spans[0]?.source ?? lastTrace?.source
     return {
@@ -226,15 +235,15 @@ export const compileNarrate = (o: NarratePromptInput): CompiledPrompt => {
     if (toolPrefill) wireError = prefillError(toolPrefillMessage)
   } else {
     try {
-      wiredMessages = wire(w.format, detailed.messages, toolPrefill ? false : w.prefill, detailed.cache)
+      wiredMessages = wire(w.format, messages, toolPrefill ? false : w.prefill)
     } catch (err) {
-      wiredMessages = wire(w.format, detailed.messages, true, detailed.cache)
+      wiredMessages = wire(w.format, messages, true)
       wireError = prefillError(toolPrefill ? toolPrefillMessage : err instanceof Error ? err.message : String(err))
     }
     // wire() leaves out a message anthropic would get empty (signedOnly): it has no wired role, the rest keep their order
     let j = 0
     detailed.traces.forEach((tr, i) => {
-      const m = detailed.messages[i]
+      const m = messages[i]
       if (w.format === "anthropic" && m && !signedOnly(m)) return
       const wm = wiredMessages[j++]
       if (wm) tr.wiredRole = wm.role
@@ -242,7 +251,7 @@ export const compileNarrate = (o: NarratePromptInput): CompiledPrompt => {
   }
 
   return {
-    messages: detailed.messages,
+    messages,
     wiredMessages,
     traces: detailed.traces,
     omitted: [
@@ -256,8 +265,10 @@ export const compileNarrate = (o: NarratePromptInput): CompiledPrompt => {
     ],
     ...(wireError && { wireError }),
     ...(detailed.tool && { tool: detailed.tool }),
-    ...(detailed.wrap && { wrap: detailed.wrap }),
-    ...(detailed.cache && { cache: detailed.cache }),
+    ...(detailed.wrap && {
+      wrap: { ...detailed.wrap, messages: compileCache(cacheCall, detailed.wrap.messages).messages },
+    }),
+    ...(cache.off && { cache: "off" as const }),
   }
 }
 
@@ -286,7 +297,7 @@ export type OffstageContext = typeof OffstageContext.Type
 export interface OffstagePromptInput extends OffstageContext {
   readonly ask: Ask
   readonly hat?: Hat | undefined
-  readonly wire?: { readonly reasoningBack?: boolean | undefined; readonly cache?: CacheMode | undefined }
+  readonly wire?: { readonly reasoningBack?: boolean | undefined }
 }
 
 /** An off-stage stage's messages. */
@@ -302,7 +313,6 @@ export const compileOffstage = (o: OffstagePromptInput): Message[] => {
     o.ask,
     {
       reasoningBack: o.wire?.reasoningBack,
-      cache: o.wire?.cache,
       ...(prepHat && { hat: prepHat.hat, hatSources: prepHat.sources }),
     },
   )
@@ -397,6 +407,8 @@ export const NarratePromptRequest = Schema.Struct({
       prefill: Schema.optionalKey(Schema.Boolean),
       reasoningBack: Schema.optionalKey(Schema.Boolean),
       cache: Schema.optionalKey(Schema.Literals(["5m", "1h", "off"])),
+      /** How the call runs: alone (`oneshot`, the default), in a short loop (`burst`), or in a story's session. */
+      cadence: Schema.optionalKey(Schema.Literals(["oneshot", "burst", "session"])),
     }),
   ),
 })
@@ -429,7 +441,11 @@ export const narratePromptOf = (r: Omit<NarratePromptRequest, "hat" | "wire"> | 
 
 /** The narrate document for a request, with no model asked. */
 export const compilePrompt = (r: NarratePromptRequest): CompiledPrompt =>
-  compileNarrate({ ...narratePromptOf(r), ...(r.hat && { hat: r.hat }), wire: r.wire ?? {} })
+  compileNarrate({
+    ...narratePromptOf(r),
+    ...(r.hat && { hat: r.hat }),
+    wire: { ...r.wire, cadence: r.wire?.cadence ?? "oneshot" },
+  })
 
 /** A compiled document as JSON: the messages, what reached the wire, and where each came from. */
 export const CompiledPromptJson = Schema.Struct({

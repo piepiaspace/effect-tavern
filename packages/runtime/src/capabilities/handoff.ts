@@ -37,8 +37,7 @@ export const compactHandoff = (input: HandoffInput): Effect.Effect<HandoffOutput
         reference: handoffReference(newestTurns(turns), input.priorHandoff),
         task: HANDOFF,
       }),
-      // one request: no prefix cache written
-      { task: "handoff", cache: "off" },
+      { task: "handoff" },
     )
     const handoff = out.handoff.trim()
     if (!handoff) return yield* modelError(new Error("the handoff came back empty"))

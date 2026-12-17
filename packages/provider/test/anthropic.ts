@@ -10,7 +10,8 @@ import { readFileSync } from "node:fs"
 import { homedir } from "node:os"
 import { join } from "node:path"
 import { Effect, Schema, Stream } from "effect"
-import { breakpoint, object, stream, text, type Message, type Model } from "../src/call.ts"
+import { CallCadenceRef, zoned } from "../src/cache.ts"
+import { object, stream, text, type Message, type Model } from "../src/call.ts"
 import { runStageTools, stageTool } from "../src/stage.ts"
 import { capabilities, compile, listModels, type Connection, type Trace } from "../src/connection.ts"
 
@@ -85,11 +86,14 @@ const program = Effect.gen(function* () {
   assert.match(pre.message, /prefill/)
   assert.equal(body(traces.at(-1)!).messages.at(-1).role, "assistant") // the request did carry the prefix
 
-  // 4. cache: a breakpoint on the head; first call writes, identical second call reads
+  // 4. cache: the head closes the static zone; in a session the first call writes, the identical second reads
   const nonce = `Session ${Date.now()}.`
   const filler = Array.from({ length: 400 }, (_, i) => `Rule ${i + 1}: item ${i + 1} stays in order.`).join(" ")
-  const head = breakpoint({ role: "system", content: `${nonce} Follow these rules. ${filler}` })
-  const once = () => text(m, [head, user("Reply with the word ok.")], { effort: "off", maxOutputTokens: 5 })
+  const head = zoned({ role: "system", content: `${nonce} Follow these rules. ${filler}` }, "static")
+  const once = () =>
+    text(m, [head, user("Reply with the word ok.")], { effort: "off", maxOutputTokens: 5 }).pipe(
+      Effect.provideService(CallCadenceRef, "session"),
+    )
   const a = yield* once()
   const b = yield* once()
   assert.deepEqual(body(traces.at(-1)!).system.at(-1).cache_control, { type: "ephemeral" })
