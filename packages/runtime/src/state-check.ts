@@ -71,42 +71,6 @@ export const compileCardLogic = (source: string, preparePure: (src: string) => P
   }
 }
 
-export const computeLogicAct = (
-  logic: CompiledLogic,
-  compiledState: CompiledState,
-  currentState: Schema.Json,
-  turn: { readonly events: readonly string[]; readonly actSeq?: number },
-  nodeId: number,
-  action: { readonly type: string; readonly payload?: Schema.Json },
-): {
-  readonly patches: JsonPatch.JsonPatch
-  readonly events: readonly string[]
-  readonly actSeq: number
-} => {
-  const actSeq = (turn.actSeq ?? 0) + 1
-  const seed = (((nodeId + 1) * 2654435761) ^ (actSeq * 1013904223)) >>> 0
-  const result = logic.act(currentState, action, seed)
-  const patches = compiledState.bakePatch(currentState, result.state, (next, prev) => logic.normalize(next, prev, seed))
-  const events = result.events?.length ? [...turn.events, ...result.events] : turn.events
-  return { patches, events, actSeq }
-}
-
-export const validateSetFieldPatches = (
-  compiledState: CompiledState,
-  currentState: Schema.Json,
-  patches: readonly JsonPatch.JsonPatchOperation[],
-): void => {
-  for (const op of patches) {
-    const targetPath = op.path.endsWith("/-") ? op.path.slice(0, -2) + "/0" : op.path
-    const node = compiledState.resolvePointer(targetPath)
-    if (!node) throw new StateError({ message: `${op.path}: unknown state path` })
-    if (op.op === "remove" && !node.optional)
-      throw new StateError({ message: `${op.path}: cannot remove required state field` })
-    if ((op.op === "add" || op.op === "replace") && node.validate) node.validate(op.value)
-  }
-  compiledState.validate(applyPatch(currentState, patches))
-}
-
 // ───────── Static Compiler Diagnostics (Cond & JsonPatch vs CompiledState) ─────────
 
 export interface StateDiagnostic {

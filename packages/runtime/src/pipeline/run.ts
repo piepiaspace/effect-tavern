@@ -12,6 +12,7 @@ import type { RunCodeModeEffect } from "../sandbox/index.ts"
 import type { Change, Events, StageAction, Turn, TurnError } from "../session.ts"
 import { setStage, type PostStageId } from "../stage-state.ts"
 import { applyDiverts, expandStorybookText, planDiverts, settlePureDiverts, type KnotId } from "../storybook.ts"
+import { offstageOver } from "../capabilities/prompt.ts"
 import { callsFor, type ModelServices } from "./calls.ts"
 import { emitting, type Emit } from "./events.ts"
 import { recordedTo, type RecordResult } from "./outcome.ts"
@@ -35,18 +36,18 @@ export const pipelineFor = (
     readonly cardDreaming?: () => boolean | undefined
   },
 ) => {
-  const calls = callsFor(A, models, story.backoff)
+  const calls = callsFor(models, story.backoff)
   const contextEngine = createContextEngine({
     compiledState: A.prepared.state,
     compiledLogic: A.prepared.logic,
-    calls,
+    ask: offstageOver(A, calls.hatOf),
     evidence: runtime.evidence,
     runCodeModeEffect: runtime.runCodeModeEffect,
   })
   const scene = sceneFor(A, story, derived, calls, contextEngine)
   const motifs = motifsFor(scene, story, calls, contextEngine)
   const dreamer = dreamerFor(scene, story, calls, contextEngine, runtime.dreaming, runtime.cardDreaming)
-  const compose = narrationFor(scene, story, calls, models.hat, contextEngine)
+  const compose = narrationFor(scene, story, calls, contextEngine)
   const { polishStage, theaters, theatersAgain, theaterOutcome } = postStagesFor(scene, story, calls)
   const {
     named,

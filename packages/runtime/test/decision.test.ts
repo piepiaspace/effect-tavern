@@ -2,7 +2,6 @@ import { test } from "vite-plus/test"
 import { fakeDecision } from "@effect-tavern/provider"
 import { Effect, Stream } from "effect"
 import assert from "node:assert/strict"
-import { assemble, preparedOf } from "../src/assembly.ts"
 import { makeSession } from "../src/session.ts"
 import { makeBlockedBackoff } from "../src/pipeline/backoff.ts"
 import { callsFor } from "../src/pipeline/calls.ts"
@@ -21,7 +20,7 @@ test("a Decision request prepared before Stop refuses to send when executed afte
         return { reply: { type: "boolean", probability: 1 } }
       }, "llm"),
   }
-  const calls = callsFor(assemble(preparedOf(chat), {}), models, makeBlockedBackoff())
+  const calls = callsFor(models, makeBlockedBackoff())
   const run = emitting(
     (emit) =>
       Effect.gen(function* () {

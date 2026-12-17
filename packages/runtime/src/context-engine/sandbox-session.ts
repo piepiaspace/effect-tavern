@@ -2,10 +2,8 @@
 // Record alone can commit a modified state clone inside the sandbox.
 import { modelError, stageTool, type Message, type Model, type StageBudget } from "@effect-tavern/provider"
 import { Effect, type Schema } from "effect"
+import { ModelRouter, TurnSignalRef, type ModelFailure } from "../capabilities/env.ts"
 import type { Decided } from "../pipeline/calls.ts"
-import type { Emit } from "../pipeline/events.ts"
-import type { TurnSignal } from "../pipeline/signal.ts"
-import type { TurnError } from "../session.ts"
 import { createOffstageHost, createRunCodeTool, isRunCodeCommit, type OffstageHostOptions } from "./host.ts"
 import { decideUsageValue, emptyDecideUsage, type ContextEngineDeps } from "./shared.ts"
 
@@ -15,8 +13,6 @@ type OutputSchema = Schema.Top & Schema.Constraint & Schema.ConstraintDecoder<un
 type Messages = (model: Model) => Message[]
 
 type SandboxSession<T, S extends OutputSchema> = {
-  readonly emit: Emit
-  readonly signal: TurnSignal
   readonly messages: Messages
   readonly seed: number
   readonly host: Omit<OffstageHostOptions, "evidence" | "decision" | "decideUsage">
@@ -32,7 +28,7 @@ type SandboxSession<T, S extends OutputSchema> = {
       readonly model: Model
       readonly schema: S
       readonly validateCommit: (value: S["Type"]) => CommitCheck<T>
-      readonly fallback: () => Effect.Effect<Messages, TurnError>
+      readonly fallback: () => Effect.Effect<Messages, ModelFailure, ModelRouter>
     }
 )
 
@@ -44,13 +40,14 @@ const budgets: Record<"lookup" | "record" | "direct", StageBudget> = {
 }
 
 export const sandboxSessionFor =
-  ({ calls, evidence, runCodeModeEffect }: ContextEngineDeps) =>
-  <T, S extends OutputSchema = OutputSchema>(s: SandboxSession<T, S>): Effect.Effect<T, TurnError> =>
+  ({ evidence, runCodeModeEffect }: ContextEngineDeps) =>
+  <T, S extends OutputSchema = OutputSchema>(s: SandboxSession<T, S>): Effect.Effect<T, ModelFailure, ModelRouter> =>
     Effect.gen(function* () {
+      const router = yield* ModelRouter
       if (s.phase !== "record" && (!runCodeModeEffect || s.model.tools === false)) {
         const messages = yield* s.fallback()
         let value: T
-        yield* calls.obj(s.emit, s.phase, s.schema, messages, {
+        yield* router.object(s.phase, s.schema, messages, {
           resolved: s.model,
           ...(s.phase === "direct" && { task: "dream", cache: "off" }),
           validate: (input) => {
@@ -62,7 +59,7 @@ export const sandboxSessionFor =
         return value!
       }
       if (!runCodeModeEffect) return yield* modelError(new Error("sandbox is unavailable for record code mode"))
-      const decided = s.decided ?? (yield* Effect.result(calls.resolveDecision(s.phase, s.emit)))
+      const decided = s.decided ?? (yield* Effect.result(router.decision(s.phase)))
       const decision = decided !== "off" && decided._tag === "Success" ? decided.success : undefined
       const decideUsage = emptyDecideUsage()
       let committed: { readonly value: T } | undefined
@@ -73,7 +70,7 @@ export const sandboxSessionFor =
       const run_code = createRunCodeTool({
         runCodeModeEffect,
         host: createOffstageHost({ ...s.host, evidence, decision, decideUsage }),
-        signal: s.signal,
+        signal: yield* TurnSignalRef,
         seed: s.seed,
         decideUsage,
         ...(s.phase === "record" && { validateCommit: (value: unknown) => checked(s.validateCommit(value)) }),
@@ -91,8 +88,7 @@ export const sandboxSessionFor =
           },
           { parseOptions: { onExcessProperty: "error" } },
         )
-      const outcome = yield* calls.native(
-        s.emit,
+      const outcome = yield* router.native(
         s.phase,
         s.messages,
         {

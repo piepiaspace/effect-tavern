@@ -4,6 +4,7 @@ import { epoch } from "../../history.ts"
 import type { NodeId } from "../../ids.ts"
 import { prose } from "../../journal.ts"
 import type { Events, Turn } from "../../session.ts"
+import { bound } from "../bind.ts"
 import type { callsFor } from "../calls.ts"
 import { emitting } from "../events.ts"
 import { echoEnabled } from "../motifs.ts"
@@ -40,7 +41,9 @@ export const motifsFor = (
     return emitting(
       (emit) =>
         Effect.gen(function* () {
-          const motifs = yield* contextEngine.prepareMotifs({ emit, path, node, pre: scene.derived.at(path).context() })
+          const motifs = yield* contextEngine
+            .prepareMotifs({ path, node, pre: scene.derived.at(path).context() })
+            .pipe(bound(calls, emit))
           // A quiet turn adds nothing to the branch. Rerecord already invalidated the machine's previous outputs.
           if (!motifs.length || !current()) return
           const change = scene.amend(nodeId, (cur) => ({ node: { ...cur, motifs }, fold: false }), emit)!

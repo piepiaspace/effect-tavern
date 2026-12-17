@@ -1,0 +1,471 @@
+// PromptCompiler: the documents a model reads, compiled with no model and no story. `compileNarrate` is the one narrate
+// assembly (a story's turn, the design-time Prompt Tree and an outside caller all read it); `compileOffstage` the
+// document of every other stage (lookup, direct, polish, record and its theaters) over the standing context it is given.
+import { signedOnly, wire, type CacheMode, type Message, type Model } from "@effect-tavern/provider/src/call.ts"
+import type { Format } from "@effect-tavern/provider/src/url.ts"
+import { Context, Effect, Schema } from "effect"
+import { assemble, prepareCard, type Assembly } from "../assembly.ts"
+import { activeLore, Card } from "../card.ts"
+import { holds, lookup, type Cond, type State as Paths } from "../cond.ts"
+import type { DeliverySnapshot } from "../context.ts"
+import {
+  evaluateHead,
+  Hat,
+  hatToolName,
+  staged,
+  type HatEntry,
+  type HatNarrateSlot,
+  type HeadInput,
+  type Msg,
+  type Slotted,
+} from "../fragment.ts"
+import { type CardId, parseResourceId, ResourceId } from "../ids.ts"
+import type { Input } from "../journal.ts"
+import { Layer, Local, type ResolvedTrace } from "../layer.ts"
+import { expand, fill, keepHoles, Names } from "../names.ts"
+import { conditionChildren } from "../paths.ts"
+import { cond, labels } from "../phrase.ts"
+import { request, requestDetailed, type Ask, type Common, type HatSource } from "../request.ts"
+import { compileState } from "../state.ts"
+import { KnotId, type ProjectedStorybookKnot } from "../storybook.ts"
+import type {
+  ConditionDetail,
+  DeliveryToolTrace,
+  MessageTrace,
+  OmittedItem,
+  SourceRef,
+  WireErrorInfo,
+  WrapTrace,
+} from "../trace.ts"
+import { CapabilityError } from "./env.ts"
+import { traceSource, enrichSourceWhen, prepareHat, sourceForDelivery } from "./prompt-parts.ts"
+
+export interface NarratePromptInput {
+  card: Card
+  resolvedTrace: ResolvedTrace
+  hat?: Hat
+  wire: { format?: Format; prefill?: boolean; reasoningBack?: boolean; cache?: CacheMode }
+  state: Paths
+  history: readonly Msg[]
+  summarized: boolean
+  told: readonly DeliverySnapshot[]
+  recalledNotes?: readonly { readonly key: string; readonly text: string }[]
+  storybook?: readonly ProjectedStorybookKnot[]
+  stateText?: string
+  motifs?: readonly string[]
+  input: Input
+  events?: readonly string[]
+  packNames?: Readonly<Record<string, string>>
+  extraOmitted?: readonly OmittedItem[]
+}
+
+export interface CompiledPrompt {
+  messages: Message[]
+  wiredMessages: Message[]
+  traces: MessageTrace[]
+  omitted: OmittedItem[]
+  wireError?: WireErrorInfo
+  /** request.ts `DetailedRequest`: the delivery tool under tool delivery, the wrapped context under wrap. */
+  tool?: DeliveryToolTrace
+  wrap?: WrapTrace & { messages: Message[] }
+  /** `"off"` when prefix caching is disabled for this request (connection `cache: "off"` or hat wrap). */
+  cache?: "off"
+}
+
+/** The narrate document, assembled the same for a story's turn, a design-time preview and a caller outside any story. */
+export const compileNarrate = (o: NarratePromptInput): CompiledPrompt => {
+  const { card, resolvedTrace: RT, hat, wire: w, state } = o
+  const R = RT.resolved
+  const cardId = card.id
+  const by = labels(compileState(card.state))
+
+  const frameInputs: HeadInput[] = R.frame.map((f, i) => ({
+    ...f,
+    source: RT.sources.frame[i],
+  }))
+  const tailInputs: HeadInput[] = R.tail.map((f, i) => ({
+    ...f,
+    source: RT.sources.tail[i],
+  }))
+  const rawFiction = card.fiction.map((f) => ({
+    ...f,
+    from: "card" as const,
+    source: {
+      kind: "card" as const,
+      cardId,
+      fragmentId: f.id,
+      path: `fiction.${f.id}`,
+      label: f.label ?? f.id,
+      ...(f.text !== undefined && { rawText: f.text }),
+    } satisfies SourceRef,
+  }))
+  const fictionInputs: HeadInput[] = fill(rawFiction, R.names)
+
+  const at = staged({ frame: frameInputs, standing: R.standing, tail: tailInputs }, state)
+  const evalFiction = evaluateHead(fictionInputs, { state })
+
+  const enrichKept = (items: Slotted[]): Slotted[] =>
+    items.map((m) =>
+      m.source?.when ? { ...m, source: enrichSourceWhen(m.source, m.source.when, true, state, by, []) } : m,
+    )
+
+  const omittedFromHead = (
+    category: "frame" | "tail" | "fiction",
+    items: ReturnType<typeof evaluateHead>["omitted"],
+  ): OmittedItem[] =>
+    items.map(({ fragment: f, reason, when }) => {
+      const baseSrc: SourceRef = f.source ?? {
+        kind: f.persona ? "persona" : category === "fiction" ? "card" : "pack",
+        ...(category === "fiction" && { cardId }),
+        fragmentId: f.id,
+        label: f.label ?? f.id,
+        path: `${category}.${f.id}`,
+        ...(f.text !== undefined && { rawText: f.text }),
+      }
+      const source = when ? enrichSourceWhen(baseSrc, when, false, state, by, []) : baseSrc
+      return {
+        category,
+        id: f.id,
+        ...(f.label && { label: f.label }),
+        reason,
+        ...(f.text !== undefined && { preview: f.text }),
+        source,
+      }
+    })
+
+  const prepHat = hat ? prepareHat(hat, R.names) : undefined
+
+  const keptFrame = enrichKept(at.frame)
+  const keptTail = enrichKept(at.tail)
+  const keptFiction = enrichKept(evalFiction.kept)
+
+  // Only attach a template when it reproduces the frozen delivery. A resident snapshot may predate an editor change.
+  const lore = new Map(activeLore(card).map((entry) => [entry.id, entry]))
+  const rawDelivery = (d: DeliverySnapshot) => {
+    const id = d.resourceId.slice(d.source.length + 1)
+    if (d.source === "pack") {
+      const source = RT.sources.entries[id]
+      const raw = source?.rawText
+      return raw && raw !== d.text && expand(raw, R.names) === d.text ? raw : undefined
+    }
+    const [entryId, section] = id.split("#")
+    const entry = lore.get(entryId)
+    if (!entry) return undefined
+    if (section) {
+      const raw = entry.sections?.find((s) => s.id === section)?.text
+      return raw && raw !== d.text && expand(raw, R.names) === d.text ? raw : undefined
+    }
+    let offset = 0
+    for (const [i, raw] of entry.layers.entries()) {
+      const expanded = expand(raw, R.names)
+      if (!d.text.startsWith(expanded, offset)) return undefined
+      offset += expanded.length
+      if (offset === d.text.length) {
+        const template = entry.layers.slice(0, i + 1).join("\n\n")
+        return template !== d.text ? template : undefined
+      }
+      if (!d.text.startsWith("\n\n", offset)) return undefined
+      offset += 2
+    }
+    return undefined
+  }
+  // A reword owns the bodies delivered on that turn, even if an editor has since moved them to the head or tail.
+  const frozen = new Set(o.told.map((d) => d.resourceId))
+  const useLive = (m: Slotted) => !m.source?.resourceId || !frozen.has(m.source.resourceId)
+  const ask: Ask = {
+    stage: "narrate",
+    fiction: keptFiction,
+    history: o.history,
+    summarized: o.summarized,
+    told: [
+      ...o.told.map((d) => ({
+        title: d.title,
+        text: d.text,
+        sourceRef: sourceForDelivery(cardId, d, o.packNames, rawDelivery(d)),
+      })),
+      ...(o.recalledNotes ?? []).map((n) => ({
+        title: n.key,
+        text: n.text,
+        sourceRef: { kind: "story" as const, label: n.key, path: `notes.${n.key}` },
+      })),
+    ],
+    state: o.stateText,
+    ...(o.storybook?.length && { storybook: o.storybook }),
+    ...(o.motifs?.length && { motifs: o.motifs }),
+  }
+  const common: Common = {
+    cardId,
+    frame: keptFrame.filter(useLive),
+    tail: keptTail.filter(useLive),
+    input: o.input,
+  }
+  const detailed = requestDetailed(common, ask, {
+    reasoningBack: w.reasoningBack,
+    cache: w.cache,
+    ...(prepHat && { hat: prepHat.hat, hatSources: prepHat.sources }),
+  })
+
+  let wiredMessages: Message[] = detailed.messages
+  let wireError: WireErrorInfo | undefined
+  const toolPrefill = hat?.deliver === "tool" && detailed.messages.at(-1)?.role === "assistant"
+  const toolPrefillMessage =
+    "request ends in an assistant message, and hat deliver: tool cannot end in an assistant prefill: end the hat's tail in a user or system message"
+  const prefillError = (message: string): WireErrorInfo => {
+    const messageIndex = Math.max(0, detailed.messages.length - 1)
+    const lastTrace = detailed.traces[messageIndex]
+    const source = lastTrace?.spans[0]?.source ?? lastTrace?.source
+    return {
+      code: "prefill_disallowed",
+      message,
+      messageIndex,
+      ...(w.format && { format: w.format }),
+      ...(source && { source: traceSource(source) }),
+    }
+  }
+  if (!w.format) {
+    if (toolPrefill) wireError = prefillError(toolPrefillMessage)
+  } else {
+    try {
+      wiredMessages = wire(w.format, detailed.messages, toolPrefill ? false : w.prefill, detailed.cache)
+    } catch (err) {
+      wiredMessages = wire(w.format, detailed.messages, true, detailed.cache)
+      wireError = prefillError(toolPrefill ? toolPrefillMessage : err instanceof Error ? err.message : String(err))
+    }
+    // wire() leaves out a message anthropic would get empty (signedOnly): it has no wired role, the rest keep their order
+    let j = 0
+    detailed.traces.forEach((tr, i) => {
+      const m = detailed.messages[i]
+      if (w.format === "anthropic" && m && !signedOnly(m)) return
+      const wm = wiredMessages[j++]
+      if (wm) tr.wiredRole = wm.role
+    })
+  }
+
+  return {
+    messages: detailed.messages,
+    wiredMessages,
+    traces: detailed.traces,
+    omitted: [
+      ...RT.omitted,
+      ...(o.extraOmitted ?? []),
+      ...omittedFromHead("frame", at.omitted.frame),
+      ...omittedFromHead("tail", at.omitted.tail),
+      ...omittedFromHead("fiction", evalFiction.omitted),
+      ...(prepHat?.omitted ?? []),
+      ...detailed.omitted,
+    ],
+    ...(wireError && { wireError }),
+    ...(detailed.tool && { tool: detailed.tool }),
+    ...(detailed.wrap && { wrap: detailed.wrap }),
+    ...(detailed.cache && { cache: detailed.cache }),
+  }
+}
+
+/** One message of a standing context: a frame or tail item, as an outside caller writes it or the layer evaluates it. */
+export const StandingMessage = Schema.Struct({
+  role: Schema.Literals(["system", "user", "assistant"]),
+  text: Schema.String,
+  id: Schema.optionalKey(Schema.String),
+  label: Schema.optionalKey(Schema.String),
+})
+
+/** The player's line a stage reads beside the scene, and its note (the player's direction). */
+export const PlayerLine = Schema.Struct({ text: Schema.String, note: Schema.optionalKey(Schema.String) })
+
+/** What an off-stage document stands on: the frame and tail at the scene's state (a story's, fragment.ts `staged`),
+ *  the player's line, and the names a worn hat's texts are filled from. Every part may be absent. */
+export const OffstageContext = Schema.Struct({
+  frame: Schema.optionalKey(Schema.Array(StandingMessage)),
+  tail: Schema.optionalKey(Schema.Array(StandingMessage)),
+  input: Schema.optionalKey(PlayerLine),
+  hasPlayerCharacter: Schema.optionalKey(Schema.Boolean),
+  names: Schema.optionalKey(Names),
+})
+export type OffstageContext = typeof OffstageContext.Type
+
+export interface OffstagePromptInput extends OffstageContext {
+  readonly ask: Ask
+  readonly hat?: Hat | undefined
+  readonly wire?: { readonly reasoningBack?: boolean | undefined; readonly cache?: CacheMode | undefined }
+}
+
+/** An off-stage stage's messages. */
+export const compileOffstage = (o: OffstagePromptInput): Message[] => {
+  const prepHat = o.hat ? prepareHat(o.hat, o.names ?? {}) : undefined
+  return request(
+    {
+      hasPlayerCharacter: o.hasPlayerCharacter,
+      frame: o.frame ?? [],
+      tail: o.tail,
+      input: o.input ?? { text: "" },
+    },
+    o.ask,
+    {
+      reasoningBack: o.wire?.reasoningBack,
+      cache: o.wire?.cache,
+      ...(prepHat && { hat: prepHat.hat, hatSources: prepHat.sources }),
+    },
+  )
+}
+
+/** A stage's document for the model that reads it: that model's hat (by `hatOf`) and wire say. */
+export const offstageFor =
+  (context: OffstageContext, hatOf: (id: string) => Hat | undefined) =>
+  (ask: Ask) =>
+  (model: Model): Message[] =>
+    compileOffstage({ ...context, ask, ...(model.hat !== undefined && { hat: hatOf(model.hat) }), wire: model })
+
+/** A stage's document over a standing context that moves with the state (a story's, pipeline/bind.ts): the frame at
+ *  `state`, the input, the stage's ask. */
+export type OffstageAsk = (state: Paths, input: Input, ask: Ask) => (model: Model) => Message[]
+
+/** A stage's document over an assembled card: the frame at the state the stage reads, the player's line, then the
+ *  stage's own ask, for the model that reads it. */
+export const offstageOver =
+  (A: Pick<Assembly, "resolved" | "prepared">, hatOf: (id: string) => Hat | undefined): OffstageAsk =>
+  (state, input, ask) =>
+    offstageFor(
+      {
+        ...staged(A.resolved, state),
+        input,
+        hasPlayerCharacter: A.prepared.card.hasPlayerCharacter,
+        names: A.resolved.names,
+      },
+      hatOf,
+    )(ask)
+
+/** The player's rows on a card: their pack, their local row, their persona. */
+export const StoryRows = Schema.Struct({
+  pack: Schema.optionalKey(Layer),
+  local: Schema.optionalKey(Local),
+  persona: Schema.optionalKey(
+    Schema.NullOr(
+      Schema.Struct({
+        id: Schema.optionalKey(Schema.String),
+        name: Schema.String,
+        text: Schema.String,
+        yields: Schema.optionalKey(Schema.Boolean),
+      }),
+    ),
+  ),
+})
+
+/** A lore body as it was delivered: frozen at its revision. */
+export const Delivery = Schema.Struct({
+  resourceId: ResourceId,
+  revision: Schema.String,
+  title: Schema.String,
+  text: Schema.String,
+  source: Schema.Literals(["card", "pack"]),
+  residency: Schema.Literals(["permanent", "window", "turn"]),
+  superseded: Schema.optionalKey(Schema.String),
+})
+
+export const TurnInput = Schema.Struct({
+  text: Schema.String,
+  note: Schema.optionalKey(Schema.String),
+  invoke: Schema.optionalKey(Schema.Array(ResourceId)),
+})
+
+/** The narrate document's materials: a card under the player's rows, the scene's condition scope and state text, the
+ *  history the narrator reads, what was delivered and recalled for this turn, and the player's line. The model's hat
+ *  and wire say, when the caller knows them. */
+export const NarratePromptRequest = Schema.Struct({
+  card: Card,
+  rows: Schema.optionalKey(StoryRows),
+  /** The condition scope (`state`, `derived`, `meta`, `lore`) the card's `when`s read; `{ state }` at the
+   *  card's initial state when absent. */
+  context: Schema.optionalKey(Schema.Record(Schema.String, Schema.Json)),
+  stateText: Schema.optionalKey(Schema.String),
+  history: Schema.optionalKey(
+    Schema.Array(Schema.Struct({ role: Schema.Literals(["user", "assistant"]), text: Schema.String })),
+  ),
+  /** The history opens with a fold of what came before. */
+  summarized: Schema.optionalKey(Schema.Boolean),
+  told: Schema.optionalKey(Schema.Array(Delivery)),
+  recalledNotes: Schema.optionalKey(Schema.Array(Schema.Struct({ key: Schema.String, text: Schema.String }))),
+  storybook: Schema.optionalKey(
+    Schema.Array(Schema.Struct({ id: KnotId, title: Schema.String, text: Schema.String, rawText: Schema.String })),
+  ),
+  motifs: Schema.optionalKey(Schema.Array(Schema.String)),
+  input: TurnInput,
+  events: Schema.optionalKey(Schema.Array(Schema.String)),
+  hat: Schema.optionalKey(Hat),
+  wire: Schema.optionalKey(
+    Schema.Struct({
+      format: Schema.optionalKey(Schema.Literals(["anthropic", "openai-compatible", "gemini"])),
+      prefill: Schema.optionalKey(Schema.Boolean),
+      reasoningBack: Schema.optionalKey(Schema.Boolean),
+      cache: Schema.optionalKey(Schema.Literals(["5m", "1h", "off"])),
+    }),
+  ),
+})
+export type NarratePromptRequest = typeof NarratePromptRequest.Type
+
+/** The narrate document's materials as assembled (a story's own): the hat and wire are the model's. */
+export type NarratePrompt = Omit<NarratePromptInput, "hat" | "wire">
+
+/** The assembled materials of a request; a story's pass through. */
+export const narratePromptOf = (r: Omit<NarratePromptRequest, "hat" | "wire"> | NarratePrompt): NarratePrompt => {
+  if ("resolvedTrace" in r) return r
+  const { logic: _logic, ...card } = r.card // the card's code shapes state, never the document
+  const A = assemble(prepareCard(card, 0), r.rows ?? {})
+  return {
+    card: A.prepared.card,
+    resolvedTrace: A.trace,
+    state: r.context ?? { state: A.prepared.state.initial },
+    history: r.history ?? [],
+    summarized: r.summarized ?? false,
+    told: r.told ?? [],
+    ...(r.recalledNotes && { recalledNotes: r.recalledNotes }),
+    ...(r.storybook && { storybook: r.storybook }),
+    ...(r.stateText !== undefined && { stateText: r.stateText }),
+    ...(r.motifs && { motifs: r.motifs }),
+    input: r.input,
+    ...(r.events && { events: r.events }),
+    packNames: A.packNames,
+  }
+}
+
+/** The narrate document for a request, with no model asked. */
+export const compilePrompt = (r: NarratePromptRequest): CompiledPrompt =>
+  compileNarrate({ ...narratePromptOf(r), ...(r.hat && { hat: r.hat }), wire: r.wire ?? {} })
+
+/** A compiled document as JSON: the messages, what reached the wire, and where each came from. */
+export const CompiledPromptJson = Schema.Struct({
+  messages: Schema.Array(Schema.Json),
+  wiredMessages: Schema.Array(Schema.Json),
+  traces: Schema.Array(Schema.Json),
+  omitted: Schema.Array(Schema.Json),
+  wireError: Schema.optionalKey(Schema.Json),
+  tool: Schema.optionalKey(Schema.Json),
+  wrap: Schema.optionalKey(Schema.Json),
+  cache: Schema.optionalKey(Schema.Literal("off")),
+})
+
+const compiling = <A>(f: () => A): Effect.Effect<A, CapabilityError> =>
+  Effect.try({
+    try: f,
+    catch: (e) =>
+      new CapabilityError({ capability: "prompt", code: "rejected", message: e instanceof Error ? e.message : String(e) }),
+  })
+
+/** The PromptCompiler: the narrate document for a request, and an off-stage stage's document over a standing
+ *  context. No model is asked. */
+export class PromptCompiler extends Context.Service<
+  PromptCompiler,
+  {
+    readonly narrate: (request: NarratePromptRequest) => Effect.Effect<CompiledPrompt, CapabilityError>
+    readonly offstage: (input: OffstagePromptInput) => Effect.Effect<Message[], CapabilityError>
+  }
+>()("tavern/PromptCompiler") {
+  static readonly live: PromptCompiler["Service"] = {
+    narrate: (request) => compiling(() => compilePrompt(request)),
+    offstage: (input) => compiling(() => compileOffstage(input)),
+  }
+}
+
+export const prompt = (request: NarratePromptRequest): Promise<CompiledPrompt> =>
+  Effect.runPromise(PromptCompiler.live.narrate(request))
+export const offstagePrompt = (input: OffstagePromptInput): Promise<Message[]> =>
+  Effect.runPromise(PromptCompiler.live.offstage(input))

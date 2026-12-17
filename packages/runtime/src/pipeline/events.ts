@@ -4,13 +4,14 @@ import { Effect, Queue, Stream } from "effect"
 import { unsignalled, type TurnSignal } from "./signal.ts"
 import type { Call, Event, Events, Phase, TurnError } from "../session.ts"
 
-/** `take`: the calls reported since the last take, for the action's next commit to file. */
-export type Emit = ((e: Event) => Effect.Effect<void>) & {
+/** What a call reports through: its events, its exchanges, and whether the run is stopped. */
+export type CallEmit = ((e: Event) => Effect.Effect<void>) & {
   observe: (phase: Phase, via?: "decision") => OnExchange
-  take: () => Call[]
   /** Whether the run is stopped, read at once (`TurnSignal.stopped`). */
   stopped: () => boolean
 }
+/** `take`: the calls reported since the last take, for the action's next commit to file. */
+export type Emit = CallEmit & { take: () => Call[] }
 /** The events an action causes, as a stream: the body runs forked, emitting as it goes; the stream ends when it does.
  *  A defect in the body (an invalid action found mid-turn, such as an unavailable invocation) fails the stream too;
  *  swallowing it would leave the stream open forever. The calls it reports are kept for its commits to file (`take`);

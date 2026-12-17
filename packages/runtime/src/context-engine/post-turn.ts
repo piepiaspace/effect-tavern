@@ -4,11 +4,9 @@ import { Effect, Schema } from "effect"
 import { epoch } from "../history.ts"
 import type { NodeId } from "../ids.ts"
 import type { Input, Turn } from "../journal.ts"
-import type { callsFor } from "../pipeline/calls.ts"
-import type { Emit } from "../pipeline/events.ts"
-import type { TurnSignal } from "../pipeline/signal.ts"
+import { ModelRouter, type ModelFailure } from "../capabilities/env.ts"
+import type { State as Paths } from "../cond.ts"
 import { recordAsk } from "../request.ts"
-import type { TurnError } from "../session.ts"
 import { utf8Bytes } from "./evidence.ts"
 import { DreamOutput, DreamPick, dreamReference, noteBodies, validateDreamCommit } from "./dream.ts"
 import type { Notes } from "./notes.ts"
@@ -19,18 +17,15 @@ import { isRecord, recentScenes, RECORD_STATE_SNAPSHOT_MAX_BYTES, type ContextEn
 const MotifsOutput = Schema.Struct({ motifs: Schema.optionalKey(Schema.Array(Schema.String)) })
 
 export interface PrepareMotifsInput {
-  readonly emit: Emit
   readonly path: readonly Turn[]
   readonly node: Turn
-  readonly pre: Parameters<ReturnType<typeof callsFor>["ask"]>[0]
+  readonly pre: Paths
 }
 
 export interface RunDreamInput {
-  readonly emit: Emit
-  readonly signal: TurnSignal
   /** The branch up to the node the dream stands on. */
   readonly path: readonly Turn[]
-  readonly pre: Parameters<ReturnType<typeof callsFor>["ask"]>[0]
+  readonly pre: Paths
   /** The turns since the notes were last kept, within the request's ceiling. */
   readonly fresh: readonly Turn[]
   /** The notes in force at the node. */
@@ -41,13 +36,11 @@ export interface RunDreamInput {
 }
 
 export interface RunRecordCodeModeInput<T> {
-  readonly emit: Emit
-  readonly signal: TurnSignal
   readonly path: readonly Turn[]
   readonly notes: Notes
   readonly anchorNodeId: NodeId | null
   readonly seed: number
-  readonly context: Parameters<ReturnType<typeof callsFor>["ask"]>[0]
+  readonly context: Paths
   readonly baseState: Schema.Json
   readonly stateSignature: string
   readonly input: Input
@@ -57,19 +50,19 @@ export interface RunRecordCodeModeInput<T> {
 }
 
 export const makePostTurn = (deps: ContextEngineDeps) => {
-  const { compiledState, calls, evidence } = deps
+  const { compiledState, ask: askAt, evidence } = deps
   const sandbox = sandboxSessionFor(deps)
 
   /** The recurring imagery of the recent scenes, trimmed and once each; none on a quiet branch. */
-  const prepareMotifs = (args: PrepareMotifsInput): Effect.Effect<readonly string[], TurnError> =>
+  const prepareMotifs = (args: PrepareMotifsInput): Effect.Effect<readonly string[], ModelFailure, ModelRouter> =>
     Effect.gen(function* () {
-      const { emit, path, node, pre } = args
+      const { path, node, pre } = args
+      const router = yield* ModelRouter
       const history = recentScenes(epoch(path))
-      const out = yield* calls.obj(
-        emit,
+      const out = yield* router.object(
         "direct",
         MotifsOutput,
-        calls.ask(pre, node.input, { stage: "direct", sleep: "motifs", history }),
+        askAt(pre, node.input, { stage: "direct", sleep: "motifs", history }),
       )
       return [...new Set(out.motifs?.map((s) => s.trim()).filter(Boolean))]
     })
@@ -79,21 +72,21 @@ export const makePostTurn = (deps: ContextEngineDeps) => {
    *  budget, else first the ones it picks from the directory. */
   const runDream = (
     args: RunDreamInput,
-  ): Effect.Effect<{ readonly out: DreamOutput; readonly read: ReadonlySet<string> }, TurnError> =>
+  ): Effect.Effect<{ readonly out: DreamOutput; readonly read: ReadonlySet<string> }, ModelFailure, ModelRouter> =>
     Effect.gen(function* () {
-      const { emit, signal, path, pre, fresh, notes, state, derived } = args
+      const { path, pre, fresh, notes, state, derived } = args
+      const router = yield* ModelRouter
       const node = path.at(-1)!
       const stateText = compiledState.newsStateText(state)
       const ask = (reference: readonly string[], task: string) =>
-        calls.ask(pre, node.input, { stage: "direct", sleep: "dream", reference, task })
-      const model = yield* calls.resolveModel("direct", emit, { task: "dream" })
+        askAt(pre, node.input, { stage: "direct", sleep: "dream", reference, task })
+      const model = yield* router.modelFor("direct", { task: "dream" })
       const read = new Set<string>()
       const fallback = () =>
         Effect.gen(function* () {
           let shown = noteBodies([...notes.keys()], notes, evidence.readNoteBodies)
           if (shown.shown.size < notes.size) {
-            const pick = yield* calls.obj(
-              emit,
+            const pick = yield* router.object(
               "direct",
               DreamPick,
               ask(dreamReference(fresh, notes, { state: stateText, derived }), DREAM_PICK),
@@ -105,8 +98,6 @@ export const makePostTurn = (deps: ContextEngineDeps) => {
           return ask(dreamReference(fresh, notes, { state: stateText, derived, bodies: shown.block }), DREAM)
         })
       const out = yield* sandbox({
-        emit,
-        signal,
         phase: "direct",
         messages: ask(dreamReference(fresh, notes, { state: stateText, codeMode: true }), DREAM_CODE),
         model: model.cache === "1h" ? { ...model, cache: "5m" } : model,
@@ -129,31 +120,16 @@ export const makePostTurn = (deps: ContextEngineDeps) => {
       return { out, read }
     })
 
-  const runRecordCodeMode = <T>(args: RunRecordCodeModeInput<T>): Effect.Effect<T, TurnError> =>
+  const runRecordCodeMode = <T>(args: RunRecordCodeModeInput<T>): Effect.Effect<T, ModelFailure, ModelRouter> =>
     Effect.gen(function* () {
-      const {
-        emit,
-        signal,
-        path,
-        notes,
-        anchorNodeId,
-        seed,
-        context,
-        baseState,
-        stateSignature,
-        input,
-        prose,
-        bake,
-        resolvedModel,
-      } = args
+      const { path, notes, anchorNodeId, seed, context, baseState, stateSignature, input, prose, bake, resolvedModel } =
+        args
       const stateJson = JSON.stringify(baseState)
       const inlineState = utf8Bytes(stateJson) <= RECORD_STATE_SNAPSHOT_MAX_BYTES ? stateJson : undefined
 
       return yield* sandbox<T>({
-        emit,
-        signal,
         phase: "record",
-        messages: calls.ask(
+        messages: askAt(
           context,
           input,
           recordAsk({

@@ -1,0 +1,229 @@
+// Polish: the narrator's prose revised where it trips the lexicon, echoes the last scenes, or (with a decision model)
+// breaks a judge's or a guard's line. Code scans; adjacent hits in a paragraph merge into sentence-group `<target>`
+// spans, one call rewrites them all, and the rewrite is spliced in. No hit asks nothing.
+import { Context, Effect, Schema } from "effect"
+import {
+  polishGateFilter,
+  polishGateQuestions,
+  polishParagraphQuestions,
+  polishParagraphTargets,
+  polishTailQuestions,
+  polishTailTargets,
+} from "../decision.ts"
+import { polishEchoEnabled } from "../pipeline/motifs.ts"
+import {
+  Entry,
+  FLOOR,
+  guideOf,
+  marked,
+  mergeTargets,
+  PolishConfig,
+  PolishJudge,
+  scan,
+  scanEcho,
+  selectTargets,
+  splice,
+  type Target,
+} from "../polish.ts"
+import { asCapabilityError, CapabilityError, ModelRouter, TraceSinkRef, type ModelFailure } from "./env.ts"
+import { OffstageContext, offstageFor } from "./prompt.ts"
+import { routed, type RouteModels } from "./router.ts"
+
+export const PolishInput = Schema.Struct({
+  prose: Schema.String,
+  lexicon: Schema.optionalKey(Schema.Array(Entry)),
+  polish: Schema.optionalKey(PolishConfig),
+  /** The card's guard lines, names filled: each is judged per paragraph when a decision model is bound. */
+  guard: Schema.optionalKey(Schema.Array(Schema.String)),
+  /** The prose of the last scenes before this one (at most five are read), for the cross-scene echo scan. */
+  recentProse: Schema.optionalKey(Schema.Array(Schema.String)),
+  /** Proper names an echo never counts: characters, entry titles. */
+  echoWhitelist: Schema.optionalKey(Schema.Array(Schema.String)),
+  /** Imagery the recent scenes kept reaching for (a story's motifs): judged and named to the rewrite. */
+  avoidMotifs: Schema.optionalKey(Schema.Array(Schema.String)),
+  /** The standing context the rewrite reads. */
+  standingContext: Schema.optionalKey(OffstageContext),
+})
+export type PolishInput = typeof PolishInput.Type
+
+export const PolishOutput = Schema.Struct({
+  prose: Schema.String,
+  changed: Schema.Boolean,
+  /** The prose as it came in, present exactly when a rewrite was spliced into it. */
+  rawProse: Schema.optionalKey(Schema.String),
+  /** The model requests the polish sent, decision passes included; 0 when nothing hit. */
+  callsMade: Schema.Number,
+})
+export type PolishOutput = typeof PolishOutput.Type
+
+/** What code finds before any model is asked: the lexicon's and the echo scan's hits, and the judges a decision model
+ *  would weigh. `idle`: nothing to ask, the prose stands. */
+export interface PolishPlan {
+  readonly zeroTargets: readonly Target[]
+  readonly cappedTargets: readonly Target[]
+  readonly echoTargets: readonly Target[]
+  readonly judges: readonly PolishJudge[]
+  readonly motifs: readonly string[] | undefined
+  readonly idle: boolean
+}
+
+/** The plan for `input`, where `hasDecision` says whether a decision model is bound (a motif judge needs one). */
+export const planPolish = (input: PolishInput, hasDecision: boolean): PolishPlan => {
+  const text = input.prose
+  const lexicon = input.lexicon ?? []
+  const reviewEcho = polishEchoEnabled(input.polish?.echo, text.length)
+  const motifs = reviewEcho ? input.avoidMotifs : undefined
+  const zeroTargets = scan(
+    text,
+    lexicon.filter((e) => !e.max),
+  )
+  const cappedTargets = scan(
+    text,
+    lexicon.filter((e) => e.max !== undefined && e.max > 0),
+  )
+  // Cross-turn repetition (Echo): enabled by default unless explicitly set to false.
+  const recent = reviewEcho ? (input.recentProse ?? []).slice(-5).filter(Boolean) : []
+  const echoTargets = recent.length ? scanEcho(text, recent, { whitelist: [...(input.echoWhitelist ?? [])] }) : []
+  const judges: PolishJudge[] = [
+    ...(text.length >= FLOOR ? (input.polish?.judges ?? []).filter((j) => j.enabled !== false && j.judge.trim()) : []),
+    ...(motifs?.length && hasDecision
+      ? [
+          {
+            id: "recent-motifs",
+            label: "重复意象",
+            judge: `这一段的旁白是否重复使用了最近几轮的下列意象或措辞？必要的情节照应不算重复。\n${motifs.join("\n")}`,
+            scope: "paragraph" as const,
+          },
+        ]
+      : []),
+    ...(input.guard ?? [])
+      .filter((rule) => rule.trim())
+      .map((rule, i) => ({
+        id: `guard-${i}`,
+        label: rule,
+        judge: `这一段是否直接违反以下设定？${rule}`,
+        scope: "paragraph" as const,
+      })),
+  ]
+  return {
+    zeroTargets,
+    cappedTargets,
+    echoTargets,
+    judges,
+    motifs,
+    idle: !zeroTargets.length && !cappedTargets.length && !echoTargets.length && !judges.length,
+  }
+}
+
+/** Polish `input` (on `plan`, made by `planPolish` when not given). The lexicon's zero-tolerance hits are first
+ *  checked for false positives on a native decision model; judges run on any decision model, two passes at once. */
+export const executePolish = (
+  input: PolishInput,
+  given?: PolishPlan,
+): Effect.Effect<PolishOutput, ModelFailure, ModelRouter> =>
+  Effect.gen(function* () {
+    const router = yield* ModelRouter
+    const plan = given ?? planPolish(input, router.hasDecision())
+    const text = input.prose
+    const unchanged: PolishOutput = { prose: text, changed: false, callsMade: 0 }
+    if (plan.idle) return unchanged
+    const sink = yield* TraceSinkRef
+    let callsMade = 0
+    const counted = {
+      ...sink,
+      emit: (e: Parameters<typeof sink.emit>[0]) => {
+        if (e.kind === "call" && e.msgs.length) callsMade++
+        return sink.emit(e)
+      },
+    }
+    const work = Effect.gen(function* () {
+      let keptZero = plan.zeroTargets
+      // The false-positive gate reads zero-tolerance lexicon hits only; frequency-capped rules stay.
+      if (keptZero.length) {
+        const gq = polishGateQuestions({ prose: text, targets: keptZero })
+        const zero = keptZero
+        const gated = yield* router.decide(
+          "polish",
+          gq.state,
+          gq.questions,
+          (answers) => polishGateFilter(answers, zero),
+          {
+            exposure: "slice",
+          },
+        )
+        if (gated !== undefined) keptZero = gated
+      }
+      const judgeTargets: Target[] = []
+      if (plan.judges.length) {
+        const tailJudges = plan.judges.filter((j) => j.scope === "tail")
+        const paraJudges = plan.judges.filter((j) => j.scope !== "tail")
+        const passes: Effect.Effect<readonly Target[] | undefined, ModelFailure>[] = []
+        if (tailJudges.length) {
+          const tq = polishTailQuestions({ prose: text, judges: tailJudges })
+          if (tq.lastPara)
+            passes.push(
+              router.decide(
+                "polish",
+                tq.state,
+                tq.questions,
+                (answers) => polishTailTargets(answers, tailJudges, tq.lastPara),
+                { semantic: true, onUnsettled: "skip", exposure: "slice" },
+              ),
+            )
+        }
+        if (paraJudges.length) {
+          const pq = polishParagraphQuestions({ prose: text, judges: paraJudges })
+          if (pq.paras.length)
+            passes.push(
+              router.decide(
+                "polish",
+                pq.state,
+                pq.questions,
+                (answers) => polishParagraphTargets(answers, paraJudges, pq.paras),
+                { semantic: true, onUnsettled: "skip", exposure: "full" },
+              ),
+            )
+        }
+        if (passes.length) {
+          const results = yield* Effect.all(passes, { concurrency: 2 })
+          for (const got of results) if (got?.length) judgeTargets.push(...got)
+        }
+      }
+      const targets = selectTargets(
+        mergeTargets(text, [...keptZero, ...plan.cappedTargets, ...plan.echoTargets, ...judgeTargets]),
+      )
+      if (!targets.length) return unchanged
+      const out = yield* router.object(
+        "polish",
+        Schema.Struct(Object.fromEntries(targets.map((x) => [x.id, Schema.String] as const))),
+        offstageFor(
+          input.standingContext ?? {},
+          router.hat,
+        )({
+          stage: "polish",
+          guide: guideOf(targets),
+          motifs: plan.motifs,
+          prose: marked(text, targets),
+        }),
+      )
+      const prose = splice(text, targets, out)
+      return { prose, changed: prose !== text, rawProse: text, callsMade: 0 }
+    })
+    const result = yield* Effect.provideService(work, TraceSinkRef, counted)
+    return { ...result, callsMade }
+  })
+
+/** @effect-expect-leaking ModelRouter: the router is the run's (its reporting and its Stop), provided per call. */
+export class PolishCapability extends Context.Service<
+  PolishCapability,
+  { readonly execute: (input: PolishInput) => Effect.Effect<PolishOutput, CapabilityError, ModelRouter> }
+>()("tavern/PolishCapability") {
+  static readonly live: PolishCapability["Service"] = {
+    execute: (input) => executePolish(input).pipe(Effect.mapError(asCapabilityError("polish"))),
+  }
+}
+
+/** Polish with no Effect in sight: `input` on the models handed in, a promise of the output. It rejects with a
+ *  `CapabilityError`. */
+export const polish = (input: PolishInput, models: RouteModels): Promise<PolishOutput> =>
+  Effect.runPromise(routed(PolishCapability.live.execute(input), models))

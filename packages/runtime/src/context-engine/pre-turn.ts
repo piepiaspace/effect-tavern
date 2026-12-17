@@ -5,18 +5,26 @@
 // Nothing here writes a direction: the player's line and note lead the turn, and off-stage material is reference.
 import { modelError } from "@effect-tavern/provider"
 import { Effect, Option, Schema } from "effect"
-import { catalogBlock, contextLookup, latest, type DeliverySnapshot, type Resource } from "../context.ts"
+import {
+  catalogBlock,
+  contextLookup,
+  freeze,
+  latest,
+  turnDeliveries,
+  type DeliverySnapshot,
+  type Resource,
+} from "../context.ts"
 import { lookupQuestions, lookupSelect, TOP } from "../decision.ts"
 import { epoch } from "../history.ts"
-import type { NodeId } from "../ids.ts"
+import type { NodeId, ResourceId } from "../ids.ts"
 import { prose as proseOf, type Input, type Turn } from "../journal.ts"
 import type { Disclosure } from "../lore.ts"
-import type { callsFor, Decided } from "../pipeline/calls.ts"
-import type { Emit } from "../pipeline/events.ts"
+import { ModelRouter, TurnSignalRef, type ModelFailure } from "../capabilities/env.ts"
+import type { State as Paths } from "../cond.ts"
+import type { Decided } from "../pipeline/calls.ts"
 import { failed } from "../pipeline/scene.ts"
-import { untilStop, type TurnSignal } from "../pipeline/signal.ts"
+import { untilStop } from "../pipeline/signal.ts"
 import { lookupAsk } from "../request.ts"
-import type { TurnError } from "../session.ts"
 import type { StageKey, StageRecord } from "../stage-state.ts"
 import type { ObjectId } from "../storage.ts"
 import { noteDirectory } from "./notes-host.ts"
@@ -31,19 +39,46 @@ const LookupOutput = Schema.Struct({
 
 const MAX_DECISION_NOTES = 64
 
+/** What a turn reads before its lookup: what the player invoked (each a resource they may read), delivered frozen at
+ *  what is resident; a rerun (`base`) keeps its own deliveries and adds what it newly invokes. */
+export const openTurn = (
+  resources: readonly Resource[],
+  resident: readonly DeliverySnapshot[],
+  input: Input,
+  base?: Pick<Turn, "deliveries" | "read" | "input">,
+): { readonly deliveries: DeliverySnapshot[]; readonly looked: Disclosure[] } | { readonly invalid: ResourceId } => {
+  const invoked = [...new Set(input.invoke ?? [])]
+  const selected = resources.filter((r) => invoked.includes(r.resourceId) && r.access.player)
+  const invalid = invoked.find(
+    (id) => !selected.some((r) => r.resourceId === id) && !base?.input.invoke?.includes(id),
+  )
+  if (invalid !== undefined) return { invalid }
+  if (!base) {
+    const initial = turnDeliveries(resources, selected)
+    return {
+      deliveries: initial.map((r) => freeze(r, resident.find((s) => s.resourceId === r.resourceId))),
+      looked: initial.flatMap((r) => r.disclosures),
+    }
+  }
+  const deliveries = [...base.deliveries]
+  const added = selected.filter((r) => !r.position && !base.input.invoke?.includes(r.resourceId))
+  deliveries.push(
+    ...added
+      .filter((r) => !deliveries.some((s) => s.resourceId === r.resourceId && s.revision === r.revision))
+      .map((r) => freeze(r, [...resident, ...deliveries].findLast((s) => s.resourceId === r.resourceId))),
+  )
+  return { deliveries, looked: [...base.read, ...added.flatMap((r) => r.disclosures)] }
+}
+
 export interface PrepareTurnInput {
-  readonly emit: Emit
-  readonly signal: TurnSignal
   readonly path: readonly Turn[]
   readonly anchorNodeId: NodeId | null
-  /** The id this turn's node will have. */
-  readonly nodeId: NodeId
   readonly seed: number
   readonly boundary: boolean
   readonly reused: boolean
   readonly input: Input
   readonly openState: Schema.Json
-  readonly pre: Parameters<ReturnType<typeof callsFor>["ask"]>[0]
+  readonly pre: Paths
   readonly resources: readonly Resource[]
   readonly resident: readonly DeliverySnapshot[]
   /** The notes in force on `path`. */
@@ -69,18 +104,19 @@ export interface PrepareTurnResult {
 }
 
 export const makePrepareTurn = (deps: ContextEngineDeps) => {
-  const { compiledState, calls, evidence, runCodeModeEffect } = deps
+  const { compiledState, ask, evidence, runCodeModeEffect } = deps
   const hasSandbox = Boolean(runCodeModeEffect)
   const sandbox = sandboxSessionFor(deps)
 
-  return (args: PrepareTurnInput): Effect.Effect<PrepareTurnResult | undefined, TurnError> =>
+  /** A turn's lookup (the lookup capability): what it delivers, the notes it recalls with their bodies, and what it
+   *  disclosed. None when the run was stopped first. A lookup pass sends the last scene whole (`exposure`). */
+  return (args: PrepareTurnInput): Effect.Effect<PrepareTurnResult | undefined, ModelFailure, ModelRouter> =>
     Effect.gen(function* () {
+      const router = yield* ModelRouter
+      const signal = yield* TurnSignalRef
       const {
-        emit,
-        signal,
         path,
         anchorNodeId,
-        nodeId,
         seed,
         boundary,
         reused,
@@ -182,8 +218,7 @@ export const makePrepareTurn = (deps: ContextEngineDeps) => {
           d: Decided,
         ) => {
           const q = lookupQuestions({ scene, input, units, notes: passNotes })
-          return calls.decisionPass(
-            emit,
+          return router.decide(
             "lookup",
             q.state,
             q.questions,
@@ -209,7 +244,7 @@ export const makePrepareTurn = (deps: ContextEngineDeps) => {
             {
               semantic,
               decided: d,
-              fullText: scene ? { node: nodeId, path } : undefined,
+              exposure: scene ? "full" : undefined,
               onError: () => {
                 decisionFailed = true
               },
@@ -217,7 +252,7 @@ export const makePrepareTurn = (deps: ContextEngineDeps) => {
           )
         }
         const preLookup = Effect.gen(function* () {
-          decider = yield* Effect.result(calls.resolveDecision("lookup", emit))
+          decider = yield* Effect.result(router.decision("lookup"))
           const llm = decider._tag === "Success" && decider.success?.mode === "llm"
           const firstView = lookup.catalog(queryText)
           const units = lookup.units()
@@ -262,9 +297,9 @@ export const makePrepareTurn = (deps: ContextEngineDeps) => {
       const llmStep = Effect.gen(function* () {
         const includeJudge = !judgesEvaluated
         const view = lookup.catalog(queryText, { includeJudge })
-        const model = yield* calls.resolveModel("lookup", emit)
+        const model = yield* router.modelFor("lookup")
         const messages = (codeMode: boolean) =>
-          calls.ask(
+          ask(
             pre,
             input,
             lookupAsk({
@@ -288,8 +323,6 @@ export const makePrepareTurn = (deps: ContextEngineDeps) => {
           return { ok: true, value: { deliver, ...(recallNotes.length && { recallNotes }) } }
         }
         const result = yield* sandbox({
-          emit,
-          signal,
           phase: "lookup",
           model,
           seed,

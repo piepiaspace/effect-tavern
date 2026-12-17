@@ -1,7 +1,7 @@
 // Shared types, constants, and routing predicates for Context Engine (Stage A).
 import type { Model, Usage } from "@effect-tavern/provider"
 import { prose as proseOf, type Turn } from "../journal.ts"
-import type { callsFor } from "../pipeline/calls.ts"
+import type { OffstageAsk } from "../capabilities/prompt.ts"
 import type { RunCodeModeEffect } from "../sandbox/index.ts"
 import type { CompiledState } from "../state.ts"
 import type { CompiledLogic } from "../state-check.ts"
@@ -15,7 +15,8 @@ export const isRecord = (v: unknown): v is Record<string, unknown> =>
 export interface ContextEngineDeps {
   readonly compiledState: CompiledState
   readonly compiledLogic?: CompiledLogic
-  readonly calls: ReturnType<typeof callsFor>
+  /** A stage's document over the standing context the engine runs in. */
+  readonly ask: OffstageAsk
   readonly evidence: StoryContextPort
   readonly runCodeModeEffect?: RunCodeModeEffect
 }

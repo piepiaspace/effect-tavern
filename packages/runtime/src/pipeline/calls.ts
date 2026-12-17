@@ -19,17 +19,13 @@ import {
   type Fault,
 } from "@effect-tavern/provider"
 import { Effect, Result, Schema } from "effect"
-import type { State as Paths } from "../cond.ts"
-import { staged, type Hat } from "../fragment.ts"
+import type { Hat } from "../fragment.ts"
 import type { NodeId } from "../ids.ts"
-import type { Input, Turn } from "../journal.ts"
-import type { Assembly } from "../assembly.ts"
-import { prepareHat } from "../preview.ts"
-import { request, type Ask } from "../request.ts"
+import type { Turn } from "../journal.ts"
 import type { MessageTrace, WireErrorInfo } from "../trace.ts"
 import type { Line } from "../decision.ts"
 import type { BlockedBackoff } from "./backoff.ts"
-import type { Emit } from "./events.ts"
+import type { CallEmit } from "./events.ts"
 import type { Event, Phase } from "../session.ts"
 
 const stoppedError = () => new Error("the run was stopped")
@@ -143,15 +139,8 @@ export interface FullText {
   readonly asked?: boolean
   readonly scope?: "full" | "slice"
 }
-export const callsFor = (
-  A: Assembly,
-  { model: modelFor, decision: decisionFor, hat }: ModelServices,
-  backoff: BlockedBackoff,
-) => {
-  const card = A.prepared.card
-  const layer = () => A.resolved
-  // ───────── The document each stage reads (src/request.ts) ─────────
-  /** A stage's document: the frame at this state, the input, then the stage's own ask. */
+/** The calls of a story or of a capability run alone, on the models `ModelServices` binds. */
+export const callsFor = ({ model: modelFor, decision: decisionFor, hat }: ModelServices, backoff: BlockedBackoff) => {
   const configured = <A>(read: () => A) =>
     Effect.try({
       try: read,
@@ -162,44 +151,22 @@ export const callsFor = (
     })
   /** A stage's model, which sends no request once the run is stopped: a stage cut by a Stop can be on its way to
    *  its call (a record starting beside a theater) when the Stop lands, and the call never leaves. */
-  const resolveModel = (phase: Phase, emit: Emit, about?: AskMeta) =>
+  const resolveModel = (phase: Phase, emit: CallEmit, about?: AskMeta) =>
     configured(() => modelFor(phase, emit.observe(phase))).pipe(
       Effect.tapError((e) => emit({ ...failedCall(phase, [], undefined, Date.now(), e), ...about })),
       Effect.map((M) => unlessStopped(M, emit.stopped)),
     )
   // Binding a Decision connection is local. Only decide() sends a request.
   const hasDecision = () => Effect.runSync(configured(() => !!decisionFor?.()).pipe(Effect.orElseSucceed(() => false)))
-  const resolveDecision = (phase: Phase, emit: Emit) =>
+  const resolveDecision = (phase: Phase, emit: CallEmit) =>
     Effect.gen(function* () {
       yield* running(emit.stopped)
       const D = yield* configured(() => decisionFor?.(emit.observe(phase, "decision")))
       return D && unlessStoppedDecision(D, emit.stopped)
     })
-  const ask = (state: Paths, input: Input, a: Ask) => (M: Model) => {
-    const resolved = layer()
-    const { frame, tail } = staged(resolved, state)
-    const N = resolved.names
-    const worn = M.hat === undefined ? undefined : hat?.(M.hat)
-    const prepHat = worn ? prepareHat(worn, N) : undefined
-    return request(
-      {
-        hasPlayerCharacter: card.hasPlayerCharacter,
-        frame,
-        tail,
-        input,
-      },
-      a,
-      {
-        reasoningBack: M.reasoningBack,
-        cache: M.cache,
-        ...(prepHat && { hat: prepHat.hat, hatSources: prepHat.sources }),
-      },
-    )
-  }
-
   // ───────── Calls, each announced before and reported after ─────────
   const obj = <S extends Schema.Top & Schema.Constraint & Schema.ConstraintDecoder<unknown>>(
-    emit: Emit,
+    emit: CallEmit,
     phase: Phase,
     schema: S,
     messages: (model: Model) => Message[],
@@ -273,7 +240,7 @@ export const callsFor = (
    *  the model's mode first hands its resolution over (`decided`). A `fullText` pass of a native model is not sent
    *  while its branch cools down from blocked ones (backoff.ts): its row says so, and the stage goes on as if blocked. */
   const decisionPass = <V>(
-    emit: Emit,
+    emit: CallEmit,
     phase: "lookup" | "direct" | "polish" | "record",
     state: string,
     questions: Record<string, Question>,
@@ -374,7 +341,7 @@ export const callsFor = (
 
   /** Native tool stages report the full SDK tool trace, including cancellation and nested decide usage. */
   const native = (
-    emit: Emit,
+    emit: CallEmit,
     phase: "lookup" | "direct" | "record",
     messages: (model: Model) => Message[],
     options: StageOptions,
@@ -434,5 +401,7 @@ export const callsFor = (
         ),
       )
     })
-  return { ask, resolveModel, resolveDecision, hasDecision, obj, native, decisionPass }
+  /** A connection's hat by id, as the request that wears it reads it. */
+  const hatOf = (id: string): Hat | undefined => hat?.(id)
+  return { resolveModel, resolveDecision, hasDecision, hatOf, obj, native, decisionPass }
 }

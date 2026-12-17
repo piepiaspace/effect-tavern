@@ -1,6 +1,6 @@
 import { catalogSelectionHints, validateCatalogChanges } from "../state-catalog.ts"
 import { modelError } from "@effect-tavern/provider"
-import { mask, readFault } from "@effect-tavern/provider/src/fault.ts"
+import { mask, readFault, type Fault } from "@effect-tavern/provider/src/fault.ts"
 import { NoModel } from "@effect-tavern/provider/src/providers.ts"
 import { Effect, Schema } from "effect"
 import type { Assembly } from "../assembly.ts"
@@ -12,13 +12,16 @@ import { NodeId } from "../ids.ts"
 import { textOf as proseOf, type Input } from "../journal.ts"
 import * as Log from "../log.ts"
 import { expand } from "../names.ts"
-import { recordAsk } from "../request.ts"
 import { Rejected } from "../rejected.ts"
 import type { Asked, Change, TheaterMode, Turn, TurnError } from "../session.ts"
 import { PostStageId, setStage, type StageKey, type StageRecord } from "../stage-state.ts"
 import type { ObjectId } from "../storage.ts"
-import { applyPatch, mergeDraft, recordOutputSchema } from "../state.ts"
-import { compileTheaterSchema, isAutoTheater, theaterAsk, type Theater } from "../theater.ts"
+import { applyPatch } from "../state.ts"
+import { isAutoTheater, type Theater } from "../theater.ts"
+import { executeRecord } from "../capabilities/record.ts"
+import { executeTheater } from "../capabilities/theater.ts"
+import { staged } from "../fragment.ts"
+import { bound } from "./bind.ts"
 import { failedCall, type callsFor } from "./calls.ts"
 import type { Emit } from "./events.ts"
 import { stripMachinePreparation } from "./motifs.ts"
@@ -29,9 +32,16 @@ import type { StoryLog } from "./story.ts"
 export type Transition = Partial<Pick<Turn, "boundary" | "passage" | "end">>
 export type Passage = NonNullable<Card["passages"]>[number]
 
+/** A stage's failure on its node, from the fault that ended it. */
+export const faulted = (fault: Fault, code: StageRecord["code"] = fault.code): StageRecord => ({
+  status: "failed",
+  code,
+  error: mask(fault.message),
+})
+
 export const failed = (e: TurnError): StageRecord => {
   const fault = readFault(e)
-  return { status: "failed", code: e instanceof NoModel ? e.code : fault.code, error: mask(fault.message) }
+  return faulted(fault, e instanceof NoModel ? e.code : fault.code)
 }
 
 export const unreadable = (node: NodeId, cause: unknown) =>
@@ -57,7 +67,6 @@ export const sceneFor = (
   contextEngine: ContextEngine,
 ) => {
   const { held, chain, turnOf, commit } = story
-  const { ask, obj, resolveModel } = calls
   const { prepared } = A
   const card = prepared.card
   const compiledState = prepared.state
@@ -115,58 +124,51 @@ export const sceneFor = (
         )
         return { patches, events }
       }
-      // Zero-code `calls.obj` returns a `SparseDraft` merged over `baseState`.
-      const bakeDraft = (draftState: Schema.Json | undefined, events: readonly string[]): RecordResult => ({
-        patches: compiledState.bakePatch(
-          baseState,
-          draftState !== undefined ? mergeDraft(baseState, draftState, compiledState) : baseState,
-          normalize,
-        ),
-        events,
-      })
-      const model = yield* resolveModel("record", emit)
+      const model = yield* calls.resolveModel("record", emit)
+      const run = bound(calls, emit, signal, { resolved: { record: model } })
       if (contextEngine.shouldUseRecordCodeMode(model)) {
-        return yield* contextEngine.runRecordCodeMode({
-          emit,
-          signal,
-          path,
-          notes: derived.at(path).notes(),
-          anchorNodeId,
-          seed: scene.seed ?? 0,
-          context,
-          baseState,
-          stateSignature: [
-            stateSignature,
-            catalogSelectionHints(compiledState, catalogs(), (when) => holds(when as Cond, context)),
-          ]
-            .filter(Boolean)
-            .join("\n"),
-          input: scene.input,
-          prose: proseOf(scene.reply),
-          bake: bakeFull,
-          resolvedModel: model,
-        })
+        return yield* run(
+          contextEngine.runRecordCodeMode({
+            path,
+            notes: derived.at(path).notes(),
+            anchorNodeId,
+            seed: scene.seed ?? 0,
+            context,
+            baseState,
+            stateSignature: [
+              stateSignature,
+              catalogSelectionHints(compiledState, catalogs(), (when) => holds(when as Cond, context)),
+            ]
+              .filter(Boolean)
+              .join("\n"),
+            input: scene.input,
+            prose: proseOf(scene.reply),
+            bake: bakeFull,
+            resolvedModel: model,
+          }),
+        )
       }
-      const isOpen = (when: unknown) => holds(when as Cond, context)
-      const schema = recordOutputSchema(compiledState, catalogs(), isOpen)
-      const msgs = ask(
-        context,
-        scene.input,
-        recordAsk({
-          state: JSON.stringify(baseState),
-          schema: stateSignature,
-          prose: proseOf(scene.reply),
+      return yield* run(
+        executeRecord({
+          stateSpec: compiledState,
+          priorState: baseState,
+          scene: {
+            kind: "prose",
+            prose: proseOf(scene.reply),
+            playerLine: scene.input.text,
+            ...(scene.input.note !== undefined && { playerNote: scene.input.note }),
+          },
+          standingContext: {
+            ...staged(layer(), context),
+            hasPlayerCharacter: card.hasPlayerCharacter,
+            names: layer().names,
+          },
+          catalogs: catalogs(),
+          context,
+          ...(scene.seed !== undefined && { seed: scene.seed }),
+          ...(logic && { logic }),
         }),
       )
-      let settled: RecordResult = { patches: [], events: [] }
-      yield* obj(emit, "record", schema as Schema.Codec<unknown>, msgs, {
-        resolved: model,
-        validate: (value) => {
-          const raw = value as { state?: Schema.Json; events?: readonly string[] }
-          settled = bakeDraft(raw.state, raw.events ?? [])
-        },
-      })
-      return settled
     })
 
   const sceneContext = (path: readonly Turn[], node: Turn) => {
@@ -193,22 +195,26 @@ export const sceneFor = (
     { context }: Pick<ReturnType<typeof sceneContext>, "context">,
     mode: TheaterMode,
   ) =>
-    Effect.gen(function* () {
-      if (mode === "auto" && t.when && !holds(t.when, context)) return {}
-      const compiled = compileTheaterSchema(t, catalogs(), context)
-      if (!compiled) return {}
-      const msgs = ask(context, scene.input, {
-        stage: "record",
-        state: compiledState.isEmpty
-          ? undefined
-          : JSON.stringify(compiledState.visibleState(context.state as Schema.Json)),
-        asks: [`${t.id}: ${theaterAsk(t, context)}`],
+    executeTheater({
+      theater: t,
+      scene: {
+        kind: "prose",
         prose: proseOf(scene.reply),
-      })
-      const schema = Schema.Struct({ [t.id]: compiled as Schema.Codec<unknown> })
-      const out = yield* obj(emit, "record", schema, msgs, { product: t.id, asks: askedOf([t]), mode })
-      return { [t.id]: out[t.id] }
+        playerLine: scene.input.text,
+        ...(scene.input.note !== undefined && { playerNote: scene.input.note }),
+      },
+      mode,
+      context,
+      ...(!compiledState.isEmpty && { visibleState: compiledState.visibleState(context.state as Schema.Json) }),
+      catalogs: catalogs(),
+      standingContext: {
+        ...staged(layer(), context),
+        hasPlayerCharacter: card.hasPlayerCharacter,
+        names: layer().names,
+      },
+      asks: askedOf([t]),
     }).pipe(
+      bound(calls, emit),
       Effect.catchDefect((cause) => {
         const error = modelError(cause)
         return emit({

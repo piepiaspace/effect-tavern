@@ -1,0 +1,169 @@
+// What every capability runs against, and nothing else: the run's stop signal, where its calls report, the models it
+// may ask, and the sandbox that runs card code. A capability called alone needs none of the references (each has a
+// default) and only the services its work uses: a pure one (PromptCompiler, WorldEngine) needs none at all.
+import {
+  ModelError,
+  type BoundDecision,
+  type Message,
+  type Model,
+  type OnExchange,
+  type Question,
+  type StageOptions,
+  type Usage,
+} from "@effect-tavern/provider"
+import { readFault } from "@effect-tavern/provider/src/fault.ts"
+import type { ConnectionError, NoModel } from "@effect-tavern/provider/src/providers.ts"
+import { Context, Effect, Schema } from "effect"
+import type { Line } from "../decision.ts"
+import type { Hat } from "../fragment.ts"
+import type { callsFor, Decided } from "../pipeline/calls.ts"
+import type { TurnSignal } from "../pipeline/signal.ts"
+import type { RunCodeModeEffect } from "../sandbox/index.ts"
+import type { Event, Phase } from "../session.ts"
+import { Rejected } from "../rejected.ts"
+import type { PureInvoker } from "../state-check.ts"
+
+/** A signal nobody sends, with no state of its own: a Reference's default is made once and kept, so it must never be
+ *  `unsignalled()` (whose prose mark would leak from one run to the next). A run that can be stopped provides its own
+ *  (signal.ts `makeSignal`). */
+export const NEVER_STOPPED_SIGNAL: TurnSignal = {
+  isStopped: Effect.succeed(false),
+  stopped: () => false,
+  onStop: Effect.never,
+  onSkip: () => Effect.never,
+  markProse: () => {},
+  hasProse: () => false,
+}
+
+export const TurnSignalRef: Context.Reference<TurnSignal> = Context.Reference("tavern/TurnSignal", {
+  defaultValue: () => NEVER_STOPPED_SIGNAL,
+})
+
+/** What a capability's work reports as it goes: a stage starting, prose streaming, a call landing or failing. */
+export type CapabilityTraceEvent = Extract<Event, { kind: "stage" | "delta" | "call" }>
+
+export interface TraceSink {
+  readonly emit: (event: CapabilityTraceEvent) => Effect.Effect<void>
+  /** The wire exchanges of a stage's calls, as they happen; none is watched without it. */
+  readonly observe?: (phase: Phase, via?: "decision") => OnExchange
+}
+
+export const TraceSinkRef: Context.Reference<TraceSink> = Context.Reference("tavern/TraceSink", {
+  defaultValue: (): TraceSink => ({ emit: () => Effect.void }),
+})
+
+export type ModelRouteSlot = Phase
+/** What a model call can fail with before or while it asks. */
+export type ModelFailure = ModelError | NoModel | ConnectionError
+
+type Calls = ReturnType<typeof callsFor>
+/** What a call reports of what it asked: the theater product it generates, the products asked, what ran it, the task. */
+export type CallAbout = Pick<Extract<Event, { kind: "call" }>, "product" | "asks" | "mode" | "task">
+type ObjectSchema = Schema.Top & Schema.Constraint & Schema.ConstraintDecoder<unknown>
+
+/** The models a capability may ask and how each call is made and reported (pipeline/calls.ts, bound to the run's
+ *  `TraceSinkRef` and `TurnSignalRef`). capabilities/router.ts makes one: over a story's calls, or over models a
+ *  caller hands in. */
+export class ModelRouter extends Context.Service<
+  ModelRouter,
+  {
+    /** The model a slot runs on, as the call that resolves it reports a failure. */
+    readonly modelFor: (slot: ModelRouteSlot, about?: CallAbout) => Effect.Effect<Model, NoModel | ConnectionError>
+    /** The decision model a slot's pre-checks run on, when one is bound. */
+    readonly decision: (slot: ModelRouteSlot) => Effect.Effect<BoundDecision | undefined, ModelFailure>
+    readonly hasDecision: () => boolean
+    /** A connection's hat by id. */
+    readonly hat: (id: string) => Hat | undefined
+    /** A structured answer from the slot's model, announced before and reported after. */
+    readonly object: <S extends ObjectSchema>(
+      slot: ModelRouteSlot,
+      schema: S,
+      messages: (model: Model) => Message[],
+      about?: CallAbout & {
+        readonly resolved?: Model
+        readonly validate?: (value: S["Type"]) => void
+        readonly cache?: "off"
+        readonly spoken?: boolean
+      },
+    ) => Effect.Effect<S["Type"], ModelFailure>
+    /** One pass on the decision model: its settled value, or none (no decision model, a failed or blocked call, an
+     *  answer that settles nothing). `exposure`: the pass sends the scene's text whole or a slice of it, which a
+     *  host that remembers refusals (backoff.ts) may hold back. */
+    readonly decide: <V>(
+      slot: "lookup" | "direct" | "polish" | "record",
+      state: string,
+      questions: Record<string, Question>,
+      read: (
+        answers: Readonly<Record<string, unknown>>,
+        mode: BoundDecision["mode"],
+      ) => { lines: Line[]; value?: V; delivered?: string[] },
+      options?: {
+        readonly semantic?: boolean
+        readonly decided?: Decided
+        readonly onUnsettled?: "escalate" | "skip"
+        readonly onError?: (info: { readonly blocked: boolean; readonly error: string }) => void
+        readonly exposure?: "full" | "slice"
+      },
+    ) => Effect.Effect<V | undefined, ModelError>
+    /** A tool loop on the slot's model (sandbox Code Mode). */
+    readonly native: (
+      slot: "lookup" | "direct" | "record",
+      messages: (model: Model) => Message[],
+      options: StageOptions,
+      about?: CallAbout & { readonly extraUsage?: () => Usage; readonly resolved?: Model },
+    ) => ReturnType<Calls["native"]>
+  }
+>()("tavern/ModelRouter") {}
+
+/** The QuickJS sandbox card code runs in: pure logic (normalize, derive, act) and off-stage Code Mode. */
+export class CodeSandbox extends Context.Service<
+  CodeSandbox,
+  {
+    readonly preparePure: (source: string) => PureInvoker
+    readonly runCodeMode: RunCodeModeEffect
+  }
+>()("tavern/CodeSandbox") {}
+
+export const CapabilityName = Schema.Literals([
+  "world",
+  "prompt",
+  "lookup",
+  "narrate",
+  "polish",
+  "record",
+  "theater",
+  "handoff",
+  "dream",
+])
+export type CapabilityName = typeof CapabilityName.Type
+
+/** A capability's failure as an outside caller reads it: which capability, why, and the provider's fault when a model
+ *  call failed. */
+export class CapabilityError extends Schema.TaggedError<CapabilityError>()("tavern/CapabilityError", {
+  capability: CapabilityName,
+  code: Schema.Literals([
+    "model-fault",
+    "no-model",
+    "rejected",
+    "sandbox-fault",
+    "policy-conflict",
+    "missing-established-facts",
+  ]),
+  message: Schema.String,
+  fault: Schema.optionalKey(Schema.Unknown),
+}) {}
+
+/** A capability's failure as its outside caller reads it. */
+export const asCapabilityError =
+  (capability: CapabilityName) =>
+  (e: ModelFailure | Rejected | CapabilityError): CapabilityError => {
+    if (e instanceof CapabilityError) return e
+    if (e instanceof Rejected) return new CapabilityError({ capability, code: "rejected", message: e.message })
+    const fault = readFault(e)
+    return new CapabilityError({
+      capability,
+      code: e instanceof ModelError ? "model-fault" : "no-model",
+      message: e.message,
+      fault,
+    })
+  }

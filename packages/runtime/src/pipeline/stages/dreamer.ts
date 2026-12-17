@@ -9,24 +9,17 @@
 import { modelError } from "@effect-tavern/provider"
 import { Effect } from "effect"
 import { effectiveDreaming } from "../../card.ts"
-import {
-  DREAM_AFTER_TOKENS,
-  freshTokens,
-  freshTurns,
-  HandoffOutput,
-  handoffReference,
-  hasTurnText,
-  newestTurns,
-  oldestTurns,
-  planDream,
-} from "../../context-engine/dream.ts"
+import { DREAM_AFTER_TOKENS, freshTokens, freshTurns, oldestTurns, planDream } from "../../context-engine/dream.ts"
 import type { createContextEngine } from "../../context-engine/index.ts"
 import { mergeNoteOps } from "../../context-engine/notes.ts"
-import { HANDOFF } from "../../context-engine/prompts.ts"
+import { compactHandoff } from "../../capabilities/handoff.ts"
+import { transcriptOf } from "../../capabilities/transcript.ts"
+import { staged } from "../../fragment.ts"
 import { handoffBefore, stickyStartIndex } from "../../history.ts"
 import type { NodeId } from "../../ids.ts"
 import { Rejected } from "../../rejected.ts"
 import type { Events, Turn } from "../../session.ts"
+import { bound } from "../bind.ts"
 import type { callsFor } from "../calls.ts"
 import { emitting } from "../events.ts"
 import { unsignalled } from "../signal.ts"
@@ -65,20 +58,21 @@ export const dreamerFor = (
           const win = here.window()
           const start = stickyStartIndex(win.turns)
           const prior = handoffBefore(win.turns, start)?.text
-          const turns = newestTurns(win.turns.slice(start).filter(hasTurnText))
-          const messages = calls.ask(here.context(), node.input, {
-            stage: "direct",
-            sleep: "handoff",
-            reference: handoffReference(turns, prior),
-            task: HANDOFF,
-          })
-          const out = yield* calls.obj(emit, "direct", HandoffOutput, messages, { task: "handoff", cache: "off" })
+          const context = here.context()
+          const { handoff } = yield* compactHandoff({
+            turns: win.turns.slice(start).map(transcriptOf),
+            ...(prior !== undefined && { priorHandoff: prior }),
+            standingContext: {
+              ...staged(scene.layer(), context),
+              input: node.input,
+              hasPlayerCharacter: scene.card.hasPlayerCharacter,
+              names: scene.layer().names,
+            },
+          }).pipe(bound(calls, emit))
           if (!current()) {
             story.handed.delete(base)
             return
           }
-          const handoff = out.handoff.trim()
-          if (!handoff) return yield* modelError(new Error("the handoff came back empty"))
           const change = scene.amend(base, (cur) => ({ node: { ...cur, handoff }, fold: false }), emit)!
           yield* emit({ kind: "change", ...change })
         }).pipe(Effect.onInterrupt(() => Effect.sync(() => void story.handed.delete(base)))),
@@ -116,16 +110,16 @@ export const dreamerFor = (
         Effect.gen(function* () {
           const here = scene.derived.at(path)
           const before = here.notes()
-          const { out, read } = yield* contextEngine.runDream({
-            emit,
-            signal: unsignalled(),
-            path,
-            pre: here.context(),
-            fresh: slice,
-            notes: before,
-            state: here.state,
-            derived: here.derived,
-          })
+          const { out, read } = yield* contextEngine
+            .runDream({
+              path,
+              pre: here.context(),
+              fresh: slice,
+              notes: before,
+              state: here.state,
+              derived: here.derived,
+            })
+            .pipe(bound(calls, emit, unsignalled()))
           // switched off meanwhile (the story's switch ends it at once; a card's edit is read here)
           if (!current() || (!asked && !dreams())) {
             if (!asked) story.tried.delete(base)
