@@ -114,14 +114,19 @@ export const fetchNote = (node: NodeId, key: string): Promise<NoteText> =>
     req("GET /nodes/:id/note", { params: { id: node }, query: { key } }),
   )
 
-export const fetchNodes = async (): Promise<void> => {
-  const story = registry.get(stories)?.current
+/** A story's nodes read; the returned call puts them in the log. Apart, so a story opened lands whole (reading.ts). */
+export const readNodes = async (story: StoryId | null): Promise<() => void> => {
   const landed = stage.nodesRead()
-  const snapshot = await req("GET /nodes")
-  if (registry.get(stories)?.current === story) {
+  const snapshot = await req("GET /nodes", { story })
+  return () => {
     registry.set(log, L.of(snapshot))
     landed()
   }
+}
+export const fetchNodes = async (): Promise<void> => {
+  const story = registry.get(stories)?.current ?? null
+  const land = await readNodes(story)
+  if ((registry.get(stories)?.current ?? null) === story) land()
 }
 /** Read-only timeline snapshot for any story by id (used by Prompt Tree story-branch mode without switching active story). */
 export const fetchStoryNodes = (storyId: StoryId, signal?: AbortSignal): Promise<TimelineSnapshot> =>
@@ -163,16 +168,23 @@ export const sameLocal = (a: Local | undefined, b: Local | undefined): boolean =
     (a.tags ?? []).every((tag, i) => tag === b.tags?.[i]) &&
     sameNames(a.names, b.names))
 let cardRead = 0 // a newer card read supersedes an older refresh, even on the same tab
-const readCardAt = async (read: () => Promise<CardView>, current: () => boolean): Promise<void> => {
+const cardOf = async (read: () => Promise<CardView>): Promise<() => void> => {
   const request = ++cardRead
   const landed = stage.cardRead()
   const view = await read()
-  if (request === cardRead && current()) {
+  return () => {
+    if (request !== cardRead) return
     registry.set(card, view)
     registry.update(locals, (m) => (sameLocal(m[view.id], view.local) ? m : { ...m, [view.id]: view.local }))
     landed()
   }
 }
+const readCardAt = async (read: () => Promise<CardView>, current: () => boolean): Promise<void> => {
+  const land = await cardOf(read)
+  if (current()) land()
+}
+/** A story's card read; the returned call puts it in the view (as `readNodes`). */
+export const readCard = (story: StoryId): Promise<() => void> => cardOf(() => req("GET /card", { story }))
 export const fetchCard = (current: () => boolean = () => true): Promise<void> =>
   readCardAt(() => req("GET /card"), current)
 /** A card's page by id, no story needed: where an empty library lands. */

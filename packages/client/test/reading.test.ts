@@ -18,12 +18,12 @@ let attached = 0
 let abandoned = 0
 const reading = createReading({
   openStory: async (id) => (opened.push(id), { current: id, stories: [] }),
-  fetchNodes: async () => {
+  readNodes: async () => {
     nodes++
     seen.push(registry.get(composition).text) // what the composer holds while the story is read
-    registry.set(log, L.of({ nodes: [], head: null }))
+    return () => registry.set(log, L.of({ nodes: [], head: null }))
   },
-  fetchCard: async () => registry.set(card, makeCardView({ id: CardId.make("c") })),
+  readCard: async () => () => registry.set(card, makeCardView({ id: CardId.make("c") })),
   attach: () => {
     attached++
   },
@@ -117,11 +117,13 @@ test("Ownership starts before loading succeeds: retries and leaving a failed loa
         if (fail && failure === "open") throw new Error("offline")
         return { current: id, stories: [] }
       },
-      fetchNodes: async () => {
+      readNodes: async () => {
         if (fail && failure === "nodes") throw new Error("offline")
+        return () => {}
       },
-      fetchCard: async () => {
+      readCard: async () => {
         if (fail && failure === "card") throw new Error("offline")
+        return () => {}
       },
       attach: () => {
         attaches++
@@ -161,10 +163,11 @@ test("A failed read cannot release the queue while the other read is still in fl
       order.push(`open ${id}`)
       return { current: id, stories: [] }
     },
-    fetchNodes: async () => {
+    readNodes: async () => {
       if (first) throw new Error("offline")
+      return () => {}
     },
-    fetchCard: async () => {
+    readCard: async () => {
       if (first) {
         entered()
         await new Promise<void>((resolve) => {
@@ -172,6 +175,7 @@ test("A failed read cannot release the queue while the other read is still in fl
         })
         order.push("old card finished")
       }
+      return () => {}
     },
     attach: () => {},
     abandon: () => {},
@@ -196,11 +200,11 @@ test("revising survives story switch and cancels gracefully if the revised node 
       currentId = id
       return { current: id, stories: [] }
     },
-    fetchNodes: async () => {
+    readNodes: async () => {
       const list = currentId === StoryId.make(301) ? story1Nodes : []
-      registry.set(log, L.of({ nodes: list, head: list[list.length - 1]?.id ?? null }))
+      return () => registry.set(log, L.of({ nodes: list, head: list[list.length - 1]?.id ?? null }))
     },
-    fetchCard: async () => {},
+    readCard: async () => () => {},
     attach: () => {},
     abandon: () => settle(),
   })

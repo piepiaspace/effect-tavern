@@ -101,6 +101,10 @@ const answered = (a: Action, was: L.Log<Node>): boolean => {
   }
 }
 
+/** A story is being opened (reading.ts): the one before is still drawn, the composer is the next one's already. Nothing
+ *  is sent meanwhile, since it would go to the one left; the line stays in the box. */
+export const opening = make(false)
+
 export const createTurn = ({
   send,
   attach,
@@ -189,6 +193,7 @@ export const createTurn = ({
     streams.push(attach({ lost: (heard) => (heard ? cut() : failed()), idle: () => void over() }))
   }
   const go = (action: Action, snap: L.Log<Node> = registry.get(log), onDone?: (err?: string) => void) => {
+    if (registry.get(opening)) return onDone?.("aborted")
     if (action.kind !== "checkout") clearCheckout()
     quiet() // this stream is the story's now: a reconnect for an older one would attach to it a second time
     before = snap
@@ -256,6 +261,7 @@ export const createTurn = ({
     submitted?: DraftModel,
     onDone?: (err?: string) => void,
   ) => {
+    if (registry.get(opening)) return onDone?.("aborted")
     registry.set(error, null)
     registry.set(draft, {
       parent,
@@ -279,6 +285,7 @@ export const createTurn = ({
   return {
     /** The player's line (and note) as a new turn under head; revising, beside the revised one under the same parent. */
     act: (): void => {
+      if (registry.get(opening)) return
       const submitted = registry.get(composition)
       const text = submitted.text.trim()
       const note = submitted.note.trim()
@@ -300,6 +307,7 @@ export const createTurn = ({
     },
     /** Head to a version's newest leaf (the server moves it), or an empty line. */
     checkout: (id: Id | null): void => {
+      if (registry.get(opening)) return
       const prev = registry.get(log)
       const baseHead = pendingCheckout ? pendingCheckout.baseHead : prev.head
       if (pendingCheckout) {
@@ -357,6 +365,7 @@ export const createTurn = ({
     },
     /** The revised line sent with the prose kept: a sibling whose record is redone over the same prose. */
     keep: (): void => {
+      if (registry.get(opening)) return
       const submitted = registry.get(composition)
       const rawText = submitted.text.trim()
       const rawNote = submitted.note.trim()

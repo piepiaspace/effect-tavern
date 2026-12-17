@@ -46,8 +46,9 @@ Object.assign(
   reading,
   createReading({
     openStory: async (id) => (opened.push(id), { current: id, stories: rows }),
-    fetchNodes: async () => registry.set(log, L.of({ nodes: [{ id: 0, parent: null }] as any, head: NodeId.make(0) })),
-    fetchCard: async () => registry.set(card, { id: cardOf(registry.get(stories)?.current) } as CardView),
+    readNodes: async () => () =>
+      registry.set(log, L.of({ nodes: [{ id: 0, parent: null }] as any, head: NodeId.make(0) })),
+    readCard: async (id) => () => registry.set(card, { id: cardOf(id) } as CardView),
     attach: () => {},
     abandon: settle, // as turn.ts's: the draft, the stage and the error dropped
   }),

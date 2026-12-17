@@ -5,7 +5,9 @@ import { emptyDraft, type DraftModel } from "./composition.ts"
 // composition) and the turn's streams; this module is the one list of which of them are a story's. One Reading is
 // in the slots, the rest are records: what the server does not hold of a story the player left (the half-typed line,
 // its note, the armed invoke), by story id, bounded at the tab cap, the oldest dropped. Activate is the way in: it puts
-// the story's record back, then always reads the story afresh (open, nodes, card, its turn in flight); activate(null)
+// the story's record back, then always reads the story afresh (open, nodes, card, its turn in flight) and lands what it
+// read in one step, its name with it: until then the story before stays whole on the page, so no card is ever drawn over
+// another story's timeline (its views would mount there, scripts and all, and again on their own); activate(null)
 // empties the slots and names no story (`stories.current` null: a card tab, an empty library); deactivate keeps
 // the record, stops reading the streams (the turn runs on, on the server) and empties the slots. A record never holds
 // the log: caching it would save one millisecond-scale local read and buy an invalidation problem (a turn running when
@@ -17,14 +19,15 @@ import { emptyDraft, type DraftModel } from "./composition.ts"
 import * as L from "@effect-tavern/runtime/src/log.ts"
 import type { TimelineNode as Node } from "@effect-tavern/runtime/src/projection.ts"
 import { cancelRevise, composition, draft, editing, log, registry, revising, stories, type Revision } from "./store.ts"
-import { turn } from "./turn.ts"
+import { acceptListing } from "./story-wire.ts"
+import { opening, turn } from "./turn.ts"
 import * as wire from "./wire.ts"
 import type { Listing } from "./wire.ts"
 
 export interface Deps {
   openStory: (id: StoryId) => Promise<Listing> // the blank PUT: the server checks the id and answers the listing on it
-  fetchNodes: () => Promise<void>
-  fetchCard: () => Promise<void>
+  readNodes: (id: StoryId) => Promise<() => void> // the read; the call it returns lands it
+  readCard: (id: StoryId) => Promise<() => void>
   attach: () => void
   abandon: () => void
 }
@@ -69,10 +72,17 @@ export const createReading = (d: Deps) => {
       registry.set(composition, r.composition)
       registry.set(revising, r.revising)
     }
-    registry.set(stories, await d.openStory(id)) // `stories.current`: every request after names this story
-    // A rejected read must not release the activation queue while its sibling can still write the slots.
-    const reads = await Promise.allSettled([d.fetchNodes(), d.fetchCard()])
-    for (const read of reads) if (read.status === "rejected") throw read.reason
+    registry.set(opening, true)
+    try {
+      acceptListing(await d.openStory(id)) // the rows; the story left is `current` until this one lands
+      // A rejected read must not release the activation queue while its sibling can still write the slots.
+      const reads = await Promise.allSettled([d.readNodes(id), d.readCard(id)])
+      registry.update(stories, (lib) => lib && { ...lib, current: id }) // every request after names this story
+      for (const read of reads) if (read.status === "fulfilled") read.value()
+      for (const read of reads) if (read.status === "rejected") throw read.reason
+    } finally {
+      registry.set(opening, false)
+    }
     const rev = registry.get(revising)
     if (rev && !registry.get(log).nodes.has(rev.node)) cancelRevise()
     d.attach()
@@ -95,8 +105,8 @@ export type Reading = ReturnType<typeof createReading>
 
 export const reading: Reading = createReading({
   openStory: wire.openStory,
-  fetchNodes: wire.fetchNodes,
-  fetchCard: wire.fetchCard,
+  readNodes: wire.readNodes,
+  readCard: wire.readCard,
   attach: turn.attach,
   abandon: turn.abandon,
 })

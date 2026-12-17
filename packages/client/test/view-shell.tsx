@@ -402,6 +402,11 @@ const run = async () => {
     const stageCard = await importCard(STAGE_MECHANICS_CARD)
     await showCard(stageCard.id)
     await quiet()
+    const stageFrames = new Set<Element>()
+    const mounts = new MutationObserver(() => {
+      for (const el of document.querySelectorAll(".frontend-stage iframe")) stageFrames.add(el)
+    })
+    mounts.observe(root, { childList: true, subtree: true })
     await pressBegin("the stage card")
     require(await until(() =>
       Boolean(document.querySelector(".frontend-stage iframe")),
@@ -409,6 +414,8 @@ const run = async () => {
     require(!document.querySelector(".scroll"), "native .scroll is hidden while stage view owns viewport")
     const sendActOk = await until(() => registry.get(composition).text.startsWith("ACT_SEND_OK:"))
     const sendActText = registry.get(composition).text
+    mounts.disconnect()
+    require(stageFrames.size === 1, `a new story mounts its stage once (got ${stageFrames.size})`)
     require(sendActOk, `rapid act + send + act completes on new head (comp=${JSON.stringify(sendActText)})`)
     if (sendActOk) {
       const { rootId, childId } = JSON.parse(sendActText.slice("ACT_SEND_OK:".length)) as {

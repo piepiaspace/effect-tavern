@@ -32,6 +32,7 @@ import {
   type Tab,
   tabs,
 } from "./store.ts"
+import { acceptListing } from "./story-wire.ts"
 import { edit, forget, home, load, navigate, patchTab, remembered, select, shed, unmoved } from "./tabs.ts"
 import { turn } from "./turn.ts"
 import * as wire from "./wire.ts"
@@ -328,7 +329,7 @@ export const startFreeChat = async (
       let live = false
       await navigate(async (valid) => {
         if (!valid() || !sameTab()) return
-        registry.set(stories, listing)
+        acceptListing(listing)
         await reading.activate(storyId)
         if (!valid() || !sameTab()) return
         edit({ story: storyId, card: cardId, page: "reader", under: [] })
@@ -386,7 +387,7 @@ export const boot = async (): Promise<void> => {
 /** On the story a listing names, as just opened (reading.ts: the old story out of the slots, this one in). */
 export const land = (listing: Listing): Promise<void> =>
   navigate(async (valid) => {
-    registry.set(stories, listing)
+    acceptListing(listing)
     await reading.activate(listing.current)
     if (valid()) await arrive(valid)
   })
@@ -439,7 +440,7 @@ const newStory = async (card: CardId): Promise<StoryId | null> => {
       await wire.fetchStories()
       return
     }
-    registry.set(stories, listing)
+    acceptListing(listing)
     await reading.activate(listing.current)
     if (!valid()) return
     edit({ story: listing.current, card, under: [] })
