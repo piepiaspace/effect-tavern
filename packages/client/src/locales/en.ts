@@ -565,6 +565,7 @@ const en: Dict = {
     languageSystem: "System",
     languageZh: "简体中文",
     modelNames: "Model names",
+    modelNamesAt: "models.dev · {time}",
     modelNamesFailed: "Could not update model names. Check the network or proxy.",
     modelNamesUpdate: "Update model names",
     releases: "Releases",

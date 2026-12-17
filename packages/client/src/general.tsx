@@ -73,7 +73,11 @@ const ModelNames = () => {
       <span class="text-body font-medium text-ink">{t("general.modelNames")}</span>
       <div class="flex items-center gap-3">
         <Show when={table().at}>
-          {(ms) => <span class="text-caption text-ink-3 tabular-nums">models.dev · {formatTime(ms())}</span>}
+          {(ms) => (
+            <span class="text-caption text-ink-3 tabular-nums">
+              {t("general.modelNamesAt", { time: formatTime(ms()) })}
+            </span>
+          )}
         </Show>
         <button
           type="button"

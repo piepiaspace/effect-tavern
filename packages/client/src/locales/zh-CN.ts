@@ -561,6 +561,7 @@ const zh = {
     languageSystem: "跟随系统",
     languageZh: "简体中文",
     modelNames: "模型名称表",
+    modelNamesAt: "models.dev · {time}",
     modelNamesFailed: "模型名称表更新失败，请检查网络或代理",
     modelNamesUpdate: "更新模型名称表",
     releases: "更新日志",
