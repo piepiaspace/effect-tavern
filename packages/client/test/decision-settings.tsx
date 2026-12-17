@@ -38,7 +38,7 @@ globalThis.fetch = tracked(async (input, init) => {
     await pendingWrite
     return rejectWrite ? new Response("write failed", { status: 500 }) : Response.json(body)
   }
-  if (path.endsWith("/models/names")) return Response.json({ at: 0, names: {} })
+  if (path.endsWith("/models/names")) return Response.json({ version: "", names: {} })
   return Response.json([])
 })
 const key = { id: SecretId.make("key"), name: "Relay", type: "api_key", hint: "****" } as const

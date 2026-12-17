@@ -1,5 +1,5 @@
 // General settings: the saved proxy's draft, validation, failed writes and return to the host default; the model-name
-// table's time, its update by hand, and a failed one that keeps the time.
+// table's upstream version hash, its update by hand (up-to-date, updated, failed).
 import { render } from "@solidjs/web"
 import { Settings } from "../src/settings.tsx"
 import { openSettings } from "../src/settings-navigation.ts"
@@ -11,8 +11,9 @@ import "../src/app.css"
 const writes: unknown[] = []
 let fail = false
 let offline = false
-const PULLED = new Date().setHours(9, 5, 0, 0)
-const SHIPPED = new Date(new Date().getFullYear(), 0, 2, 3, 4).getTime() - 864e5 * 400
+let pulledVersion = "5d27b36"
+const SHIPPED = "5d27b36"
+const UPDATED = "a9c4e12"
 globalThis.fetch = tracked(async (input, init) => {
   const url = input instanceof Request ? input.url : input.toString()
   if (url.endsWith("/network/proxy") && init?.method === "PUT" && typeof init.body === "string") {
@@ -22,8 +23,8 @@ globalThis.fetch = tracked(async (input, init) => {
   }
   if (url.endsWith("/network/proxy") || url.endsWith("/decision")) return Response.json(null)
   if (url.endsWith("/models/names")) {
-    if (init?.method !== "POST") return Response.json({ at: SHIPPED, names: {} })
-    return offline ? new Response("unreachable", { status: 502 }) : Response.json({ at: PULLED, names: {} })
+    if (init?.method !== "POST") return Response.json({ version: SHIPPED, names: {} })
+    return offline ? new Response("unreachable", { status: 502 }) : Response.json({ version: pulledVersion, names: {} })
   }
   if (url.endsWith("/host")) return Response.json({ version: "0.22.0" })
   return Response.json([])
@@ -80,18 +81,30 @@ runBrowserFixture(
       "clearing the address must restore system mode",
     )
     const update = () => document.querySelector<HTMLButtonElement>('button[aria-label="更新模型名称表"]')!
-    const time = () => update().previousElementSibling?.textContent
-    check(/ \d\d-\d\d \d\d:\d\d$/.test(time() ?? ""), "the name table must show the day it was fetched")
+    const version = () => update().previousElementSibling?.textContent
+    check(version() === SHIPPED, `the name table must show its upstream short hash (got ${version()})`)
     update().click()
-    check(!!(await until(() => time() === "models.dev · 09:05")), "an update must move the table's time")
+    check(
+      !!(await until(() => !!document.querySelector(".app-toast")?.textContent?.includes("模型名称表已是最新版本"))),
+      "an unchanged pull must toast up-to-date",
+    )
+    pulledVersion = UPDATED
+    update().click()
+    check(
+      !!(await until(
+        () =>
+          version() === UPDATED && !!document.querySelector(".app-toast")?.textContent?.includes("模型名称表已更新"),
+      )),
+      "a newer pull must advance the short hash and toast updated",
+    )
     offline = true
     update().click()
     await quiet()
     check(
-      time() === "models.dev · 09:05" &&
+      version() === UPDATED &&
         !update().disabled &&
         !!document.querySelector(".app-toast")?.textContent?.includes("模型名称表更新失败"),
-      "a failed update must say so and keep the time",
+      "a failed update must toast error and keep the version",
     )
   },
   { snapshot: () => writes },

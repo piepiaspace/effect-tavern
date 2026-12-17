@@ -2,15 +2,15 @@ import { Dynamic, type JSX } from "@solidjs/web"
 import { createSignal, For, Match, onSettled, Show, Switch } from "solid-js"
 import { BrandLockup } from "./brand-lockup.tsx"
 import { read } from "./bridge.ts"
-import { formatTime } from "./clock.ts"
 import { Segment, Switch as ToggleSwitch } from "./controls.tsx"
 import { copyText, host } from "./host.ts"
 import { chooseLocale, locale, localePick, t, type LocalePick } from "./i18n.ts"
-import { Check, Copy, GitHub, History, Issue, Jump, Read } from "./icons.tsx"
+import { Check, Copy, GitHub, History, Issue, Jump, Read, Refresh } from "./icons.tsx"
 import { SavedProxy } from "./providers.tsx"
 import { req } from "./route.ts"
 import { defaultProxy, nameTable } from "./store.ts"
 import { choose as chooseTheme, pick as themePick, type Appearance } from "./theme.ts"
+import { Tip } from "./tooltip.tsx"
 import {
   checkForUpdates,
   downloadPercent,
@@ -27,6 +27,7 @@ import { pullNames, putDefaultProxy } from "./wire.ts"
 const REPO_URL = "https://github.com/piepiaspace/effect-tavern"
 const ISSUES_URL = `${REPO_URL}/issues`
 const RELEASES_URL = `${REPO_URL}/releases`
+const MODELS_DEV_URL = "https://models.dev"
 const docsUrl = () => (locale() === "zh-CN" ? "https://tavern.piepia.space/zh/" : "https://tavern.piepia.space/")
 
 const [version, setVersion] = createSignal<string | null>(null)
@@ -58,36 +59,43 @@ const ABOUT_LINKS: readonly { id: string; label: () => string; href: () => strin
   { id: "releases", label: () => t("general.releases"), href: () => RELEASES_URL, icon: History },
 ]
 
-/** The model-name table (models.dev): when it was last brought up to date, and a key that does it now. */
+/** The model-name table (models.dev): its upstream short hash, and an icon key to refresh it. */
 const ModelNames = () => {
   const table = read(nameTable)
   const [pulling, setPulling] = createSignal(false)
   const pull = () => {
+    const before = table().version
     setPulling(true)
     void pullNames()
-      .catch(() => notify.error(t("general.modelNamesFailed")))
+      .then(
+        (next) =>
+          notify.info(
+            t(next.version && next.version !== before ? "general.modelNamesUpdated" : "general.modelNamesUpToDate"),
+            "model-names",
+          ),
+        () => notify.error(t("general.modelNamesFailed"), "model-names"),
+      )
       .finally(() => setPulling(false))
   }
   return (
     <div class="general-pref-line">
-      <span class="text-body font-medium text-ink">{t("general.modelNames")}</span>
-      <div class="flex items-center gap-3">
-        <Show when={table().at}>
-          {(ms) => (
-            <span class="text-caption text-ink-3 tabular-nums">
-              {t("general.modelNamesAt", { time: formatTime(ms()) })}
-            </span>
-          )}
-        </Show>
-        <button
-          type="button"
-          class="btn sm ghost"
-          aria-label={t("general.modelNamesUpdate")}
-          disabled={pulling()}
-          onClick={pull}
+      <div class="flex items-baseline gap-2 min-w-0">
+        <span class="text-body font-medium text-ink">{t("general.modelNames")}</span>
+        <a
+          class="text-caption text-ink-3 no-underline hover:text-ink-2 transition-colors"
+          href={MODELS_DEV_URL}
+          target="_blank"
+          rel="noopener noreferrer"
+          draggable="false"
         >
-          {t("general.update")}
-        </button>
+          {t("general.modelNamesSource")}
+        </a>
+      </div>
+      <div class="flex items-center gap-2">
+        <Show when={table().version}>{(v) => <span class="text-caption text-ink-3 tabular-nums">{v()}</span>}</Show>
+        <Tip class="icon sm" label={t("general.modelNamesUpdate")} disabled={pulling()} onClick={pull}>
+          <Refresh />
+        </Tip>
       </div>
     </div>
   )

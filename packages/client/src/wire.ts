@@ -450,7 +450,11 @@ export const pullCard = (depot: string, entry: CardId, replace = false): Promise
   shelved(req("POST /depots/:id/pull", { params: { id: depot }, payload: { entry, replace } }))
 export const fetchNames = async (): Promise<void> => registry.set(nameTable, await req("GET /models/names"))
 /** Asks models.dev for the table now; rejects when the host cannot reach it. */
-export const pullNames = async (): Promise<void> => registry.set(nameTable, await req("POST /models/names"))
+export const pullNames = async () => {
+  const next = await req("POST /models/names")
+  registry.set(nameTable, next)
+  return next
+}
 export const fetchProviders = async (): Promise<void> => registry.set(providers, await req("GET /providers"))
 let providerWrite = Promise.resolve()
 const writeProvider = (run: () => Provider | undefined): Promise<void> =>

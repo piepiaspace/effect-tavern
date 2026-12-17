@@ -37,14 +37,18 @@ const fetchTable = async (
   return { at: Date.now(), etag: res.headers.get("etag"), names: reduce((await res.json()) as never) }
 }
 
+/** Short upstream version from models.dev's ETag (`W/"5d27b366..."` → `5d27b36`). */
+export const versionOf = (etag: string | null): string =>
+  (etag ?? "").replace(/^W\//i, "").replaceAll('"', "").slice(0, 7)
+
 const current = (data: Data): Table => {
   const row = data.names.read()
   return row && row.at >= (baseline as Table).at ? row : baseline
 }
 /** The table in force. */
 export const names = (data: Data): NameTable => {
-  const { at, names } = current(data)
-  return { at, names }
+  const { etag, names } = current(data)
+  return { version: versionOf(etag), names }
 }
 
 /** Brings the table up to models.dev's and answers it; throws when models.dev cannot be read, the table untouched. */

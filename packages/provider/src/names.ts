@@ -2,9 +2,9 @@
 // names.ts fetches and stores it, GET /models/names hands it to the client). Pricing, limits and capabilities are not
 // read; the owner's per-model settings stay in `ModelEntry`.
 export type Names = Readonly<Record<string, { name: string; family: string }>>
-/** The table with when models.dev last answered for it (epoch ms), changed or not. */
+/** The table with its upstream version (short ETag hash from models.dev, empty when unknown). */
 export interface NameTable {
-  at: number
+  version: string
   names: Names
 }
 export interface Named {

@@ -61,6 +61,7 @@ import square from "kubai-icons/line/icons/square"
 import squarePen from "kubai-icons/line/icons/square-pen"
 import star from "kubai-icons/line/icons/star"
 import sun from "kubai-icons/line/icons/sun"
+import sync from "kubai-icons/line/icons/sync"
 import tag from "kubai-icons/line/icons/tag"
 import trash from "kubai-icons/line/icons/trash"
 import triangleAlert from "kubai-icons/line/icons/triangle-alert"
@@ -208,6 +209,7 @@ export const Minus = /* @__PURE__ */ make(minus)
 export const Eye = /* @__PURE__ */ make(eye)
 export const EyeOff = /* @__PURE__ */ make(eyeOff)
 export const Sync = /* @__PURE__ */ make(cloudDownload) // a list fetched again from where it lives; not Swipe's new take
+export const Refresh = /* @__PURE__ */ make(sync) // refresh / check for updates (general.tsx model names)
 export const Restore = /* @__PURE__ */ make(rotateCcw) // a field back to its default
 export const Caret = /* @__PURE__ */ make(chevronDown)
 export const Fold = /* @__PURE__ */ make(chevronsUpDown)
