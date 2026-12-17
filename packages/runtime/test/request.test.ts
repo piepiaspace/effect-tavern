@@ -1,5 +1,5 @@
 import { test } from "vite-plus/test"
-import type { FakeCall, Message } from "@effect-tavern/provider"
+import { compileCache, zoneOf, type FakeCall, type Message } from "@effect-tavern/provider"
 import assert from "node:assert/strict"
 import type { Hat, Msg, Slotted } from "../src/fragment.ts"
 import { CardId, HatId, ResourceId } from "../src/ids.ts"
@@ -77,13 +77,8 @@ const text = (m: Message) =>
   typeof m.content === "string" ? m.content : m.content.map((p) => ("text" in p ? p.text : "")).join("")
 const roles = (ms: Message[]) => ms.map((m) => m.role).join(" ")
 const doc = (ms: Message[]) => ms.map(text).join("\n")
-const marks = (ms: Message[]) =>
-  ms
-    .map((m, i) =>
-      (m.providerOptions?.anthropic as { cacheControl?: unknown } | undefined)?.cacheControl !== undefined ? i : -1,
-    )
-    .filter((i) => i >= 0)
-const cc = (m: Message) => (m.providerOptions!.anthropic as { cacheControl: { ttl?: string } }).cacheControl
+/** The messages that close a zone (provider cache.ts marks), by index. */
+const marks = (ms: Message[]) => ms.flatMap((m, i) => (zoneOf(m) ? [i] : []))
 const allStages = (input: Common["input"]) =>
   Object.fromEntries(stages.map((s) => [s, request(c(input), asks[s])])) as Record<Stage, Message[]>
 
@@ -129,7 +124,7 @@ test("stage skeletons, authored head order, and visibility boundaries", () => {
     assert.equal(doc(line[s]).includes("PROSE#1"), s === "narrate", s)
   }
 
-  // Empty frame omits <standing_context> and places the cache breakpoint on the off-stage role message.
+  // Empty frame omits <standing_context> and closes the static zone on the off-stage role message.
   for (const s of offStages) {
     const emptyFrame = request({ ...c({ text: "x" }), frame: [] }, asks[s])
     assert.equal(text(emptyFrame[0]), roleHeader, s)
@@ -297,7 +292,7 @@ test("no empty XML containers or bare comment messages in any stage", () => {
   }
 })
 
-test("cache breakpoints, head TTL, and reasoningBack", () => {
+test("zone marks and reasoningBack", () => {
   const line = allStages(drawn)
   for (const s of offStages) assert.deepEqual(marks(line[s]), [1], s)
   assert.deepEqual(marks(line.narrate), [1, 3])
@@ -310,8 +305,11 @@ test("cache breakpoints, head TTL, and reasoningBack", () => {
   assert.deepEqual(marks(summarized), [1, 2, 4])
   assert.equal(text(summarized[2]), "<story_summary>\nSummary: N1\n</story_summary>")
 
-  const wired = request(c({ text: "x" }), asks.narrate, { cache: "1h", reasoningBack: true })
-  assert.deepEqual([cc(wired[1]).ttl, cc(wired[3]).ttl], ["1h", undefined])
+  assert.deepEqual(
+    [zoneOf(summarized[1]), zoneOf(summarized[2]), zoneOf(summarized[4])],
+    ["static", "prefix", "prefix"],
+  )
+  const wired = request(c({ text: "x" }), asks.narrate, { reasoningBack: true })
   assert.deepEqual(wired[3].content, reply.parts)
   assert.equal(line.narrate[3].content, "PROSE#1")
 })
@@ -320,8 +318,8 @@ test("hats and player tail: slot ordering, stage isolation, blank omission, and 
   // Empty hat and empty tail leave every stage identical.
   for (const s of stages) {
     assert.deepEqual(
-      request({ ...c(drawn), tail: [] }, asks[s], { hat: { id: HatId.make("bare"), name: "bare" }, cache: "1h" }),
-      request(c(drawn), asks[s], { cache: "1h" }),
+      request({ ...c(drawn), tail: [] }, asks[s], { hat: { id: HatId.make("bare"), name: "bare" } }),
+      request(c(drawn), asks[s]),
       s,
     )
   }
@@ -345,7 +343,7 @@ test("hats and player tail: slot ordering, stage isolation, blank omission, and 
   const worn = (s: Stage) => request({ ...c(drawn), tail: [{ role: "system", text: "PLAYER-TAIL" }] }, asks[s], { hat })
   const line = allStages(drawn)
 
-  // narrate places hat.head after fiction (breakpoint on last head message) and player tail + hat.tail at the end.
+  // narrate places hat.head after fiction (its last head message closes the static zone) and player tail + hat.tail at the end.
   const n = worn("narrate")
   assert.deepEqual(n.slice(2, 7).map(text), ["HS-U", "HAT-SYS", "HS-A", "hello", "PROSE#1"])
   assert.deepEqual(n.slice(-3).map(text), [
@@ -355,7 +353,7 @@ test("hats and player tail: slot ordering, stage isolation, blank omission, and 
   ])
   assert.deepEqual(marks(n), [4, 6])
 
-  // review.head applies only to polish and record (with breakpoint on it); lookup ignores hat & tail.
+  // review.head applies only to polish and record (closing the static zone); lookup ignores hat & tail.
   for (const s of ["polish", "record"] as const) {
     assert.equal(text(worn(s)[2]), "REVIEW", s)
     assert.deepEqual(marks(worn(s)), [2], s)
@@ -418,7 +416,6 @@ test("hats and player tail: slot ordering, stage isolation, blank omission, and 
 
   const detailed = requestDetailed({ ...c(drawn), tail: [{ role: "system", text: "PLAYER-TAIL" }] }, asks.narrate, {
     hat: shellHat,
-    cache: "1h",
   })
 
   assert.deepEqual(
@@ -469,15 +466,14 @@ test("hats and player tail: slot ordering, stage isolation, blank omission, and 
     ["user", "system", "assistant", "tool"],
   )
   const lastHead = hatHeadTraces.at(-1)!
-  assert.deepEqual(lastHead.breakpoint, { zone: "head", ttl: "1h" })
+  assert.equal(zoneOf(detailed.messages[lastHead.index]), "static")
   assert.deepEqual(detailed.messages[hatHeadTraces[2].index].content, [
     { type: "tool-call", toolCallId: "custom_id_1", toolName: "handshake", input: { raw: "not-valid-json" } },
   ])
-  assert.deepEqual(cc(detailed.messages[lastHead.index]), { type: "ephemeral", ttl: "1h" })
 
-  // hat-turn sits immediately after history's breakpoint and before player input.
+  // hat-turn sits immediately after the history's prefix zone and before player input.
   const lastHistory = detailed.traces.filter((t) => t.zone === "history").at(-1)!
-  assert.deepEqual(lastHistory.breakpoint, { zone: "history" })
+  assert.equal(zoneOf(detailed.messages[lastHistory.index]), "prefix")
   const turnIdx = lastHistory.index + 1
   assert.deepEqual(
     detailed.traces.slice(turnIdx, turnIdx + 3).map((t) => [t.zone, t.subzone, t.role, t.source?.hatSlot]),
@@ -511,7 +507,7 @@ test("hats and player tail: slot ordering, stage isolation, blank omission, and 
 
   // review.head compiles tool handshakes + reasoning inside the cached prefix on review stages.
   for (const s of ["polish", "record"] as const) {
-    const rev = request(c(drawn), asks[s], { hat: shellHat, cache: "5m" })
+    const rev = request(c(drawn), asks[s], { hat: shellHat })
     assert.deepEqual(
       rev.slice(2, 5).map((m) => m.role),
       ["assistant", "tool", "assistant"],
@@ -546,21 +542,17 @@ test("requestDetailed trace spans, turn placement, and XML attribute escaping", 
       history: [{ role: "system", text: "Summary: N1" }, ...history],
       summarized: true,
     },
-    { hat, cache: "1h" },
+    { hat },
   )
 
-  // Breakpoints in traces match message cacheControl marks.
+  // The zones close on the head's last message, the fold, and the history's last message.
   assert.deepEqual(
-    rich.traces.flatMap((t) => (t.breakpoint ? [[t.index, t.breakpoint.zone]] : [])),
+    rich.messages.flatMap((m, i) => (zoneOf(m) ? [[i, zoneOf(m)]] : [])),
     [
-      [rich.traces.filter((t) => t.zone === "head").at(-1)!.index, "head"],
-      [rich.traces.find((t) => t.subzone === "summary")!.index, "summary"],
-      [rich.traces.filter((t) => t.zone === "history").at(-1)!.index, "history"],
+      [rich.traces.filter((t) => t.zone === "head").at(-1)!.index, "static"],
+      [rich.traces.find((t) => t.subzone === "summary")!.index, "prefix"],
+      [rich.traces.filter((t) => t.zone === "history").at(-1)!.index, "prefix"],
     ],
-  )
-  assert.deepEqual(
-    marks(rich.messages),
-    rich.traces.filter((t) => t.breakpoint).map((t) => t.index),
   )
 
   // Every byte of a text message is either covered by a non-overlapping span or is XML shell/comment/whitespace.
@@ -673,14 +665,13 @@ test("delivery tool and wrap mode: resolution, partitioning, offsets, reasoning 
   assert.ok(!twice.tool!.description.includes("{{"))
   assert.equal(twice.tool!.description.split("<message ").length - 1, twice.wrap?.sections.length)
 
-  // Wrap with only a system lead appends a fallback user message (harness.narrate.wrap); breakpoints are disabled.
+  // Wrap with only a system lead appends a fallback user message (harness.narrate.wrap); the call writes no cache.
   const leadOnly = requestDetailed(c0, bareNarrate, {
     hat: toolHat({
       wrap: true,
       tool: { name: "actual_content", description: "Story follows. {{context}} End." },
       narrate: { lead: [{ role: "system", text: "SHELL" }] },
     }),
-    cache: "1h",
   })
   assert.deepEqual(
     leadOnly.messages.map((m) => m.role),
@@ -690,8 +681,11 @@ test("delivery tool and wrap mode: resolution, partitioning, offsets, reasoning 
   assert.ok(text(leadOnly.messages[1]).includes("actual_content"))
   assert.equal(leadOnly.traces[1].subzone, "wrap")
   assert.equal(leadOnly.traces[1].spans[0].source.path, "harness.narrate.wrap")
-  assert.deepEqual(marks(leadOnly.messages), [])
-  assert.ok([...leadOnly.traces, ...leadOnly.wrap!.traces].every((t) => t.breakpoint === undefined))
+  const sent = compileCache(
+    { format: "anthropic", setting: "1h", cadence: "session", wrapped: true },
+    leadOnly.messages,
+  )
+  assert.deepEqual([sent.breakpoints.size, sent.off], [0, true])
 
   // Wrap section and context offsets slice accurately into tool.description.
   const d = leadOnly.tool!.description
@@ -727,8 +721,7 @@ test("delivery tool and wrap mode: resolution, partitioning, offsets, reasoning 
     },
   })
   const full = { ...c(drawn), tail: [{ role: "system" as const, text: "PLAYER-TAIL" }] }
-  const wrapped = requestDetailed(full, asks.narrate, { hat: hatLT, cache: "1h", reasoningBack: true })
-  assert.equal(wrapped.cache, "off")
+  const wrapped = requestDetailed(full, asks.narrate, { hat: hatLT, reasoningBack: true })
   assert.deepEqual(wrapped.messages.map(text), ["SYS", "U1", "A1", "U2"])
   const unwrapped = requestDetailed(full, asks.narrate, { hat: { ...hatLT, wrap: undefined }, reasoningBack: true })
   const inner = unwrapped.traces.filter((t) => t.subzone !== "hat-lead" && t.subzone !== "hat-tail")

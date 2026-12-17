@@ -3,8 +3,8 @@
 //    kept whether or not the story dreams: the window swaps either way.
 //  - dream: the branch's notes from the turns since the last dream, once enough has happened or the player asks. A story
 //    or card that does not dream starts none on its own.
-// Both ask direct's model with the standing context and their own reference. A one-shot request writes no cache
-// (`cache: "off"`); a dream's sandbox loop reuses its prefix across steps and writes a short one (post-turn.ts).
+// Both ask direct's model with the standing context and their own reference, outside any turn: a request of theirs is
+// a one-shot and writes no cache (provider cache.ts), a dream's sandbox loop a burst (sandbox-session.ts).
 // Neither is ended by a turn's Stop: only by its fiber's interruption (server turn.ts), which forgets that it was tried.
 import { modelError } from "@effect-tavern/provider"
 import { Effect } from "effect"
@@ -72,7 +72,7 @@ export const dreamerFor = (
             reference: handoffReference(turns, prior),
             task: HANDOFF,
           })
-          const out = yield* calls.obj(emit, "direct", HandoffOutput, messages, { task: "handoff", cache: "off" })
+          const out = yield* calls.obj(emit, "direct", HandoffOutput, messages, { task: "handoff" })
           if (!current()) {
             story.handed.delete(base)
             return

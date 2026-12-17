@@ -1,3 +1,4 @@
+import { CallCadenceRef } from "@effect-tavern/provider"
 import { Effect, Stream } from "effect"
 import type { Assembly } from "../assembly.ts"
 import type { Greeting } from "../card.ts"
@@ -64,6 +65,9 @@ export const pipelineFor = (
   } = scene
   const { held, chain, turnOf, commit, file, rest } = story
   const whole = (t: Turn) => t.end === "end" || t.end === "over"
+  /** A turn's calls come back turn after turn and share their head (request.ts): the session cadence (provider cache.ts).
+   *  The background jobs a turn leaves (motifs, handoff, dream) run outside it and set their own. */
+  const inSession = <A, E, R>(e: Effect.Effect<A, E, R>) => Effect.provideService(e, CallCadenceRef, "session")
 
   const after = (emit: Emit, signal: TurnSignal, { id, frame }: Landed): Effect.Effect<void, TurnError> =>
     Effect.gen(function* () {
@@ -266,6 +270,7 @@ export const pipelineFor = (
   ): Effect.Effect<void, TurnError> =>
     compose(emit, signal, parent, submitted, from, base, start).pipe(
       Effect.flatMap((landed) => (landed ? after(emit, signal, landed) : Effect.void)),
+      inSession,
     )
 
   const sibling = (
@@ -300,7 +305,8 @@ export const pipelineFor = (
     runStage: (a: Extract<StageAction, { kind: "runStage" }>, signal: TurnSignal): Events => {
       const t = turnOf(a.node)
       const refuse = (message: string) => Stream.fail(new Rejected({ message }))
-      const run = (body: (emit: Emit) => Effect.Effect<unknown, TurnError>) => emitting(body, rest(a.node), signal)
+      const run = (body: (emit: Emit) => Effect.Effect<unknown, TurnError>) =>
+        emitting((emit) => inSession(body(emit)), rest(a.node), signal)
       switch (a.stage) {
         case "polish":
           return run((emit) =>
