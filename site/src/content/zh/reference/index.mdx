@@ -121,6 +121,17 @@ tavern play 1
 | `/tree`、`/context`、`/detail [节点]`、`/inspect [节点]` | 查看故事树、当前状态、回合详情或模型调用 |
 | `/attach`、`/stop [run]`、`/quit` | 重新连接进行中的回合、停止生成（`[run …]` 行所示的那次运行，或当前正在运行的）或退出 |
 
+## 调用一项能力
+
+不开故事，用酒馆的模型单独运行一项[能力](/zh/reference/capabilities/)。
+
+| 命令 | 作用 |
+| --- | --- |
+| `tavern capability <名称>` | 从标准输入或 `--file` 读取 JSON 输入，打印 JSON 输出 |
+| `tavern capability --list` | 列出所有能力 |
+
+`narrate` 会边写边打印正文；加 `--jsonl` 每个事件输出一行 JSON，加 `--json` 只输出结果。`--route <阶段>` 让所有调用都用该阶段的模型，`--provider <id> --model <id>` 则用酒馆里已列出的某个模型。
+
 ## 选择故事库
 
 数据目录依次取自 `--data` 和 `TAVERN_DATA`。都没有设置时，安装版使用 `~/.tavern`。根目录的 `bun run tavern` 默认使用开发库 `.dev`。

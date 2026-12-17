@@ -76,6 +76,7 @@ import { LocalMetadataPayload, type StoryPatchPayload } from "@effect-tavern/run
 import { prepareCard, preparedOf, type PreparedCard } from "@effect-tavern/runtime/src/assembly.ts"
 import type { RunCodeModeEffect } from "@effect-tavern/runtime/src/sandbox/index.ts"
 import type { PureInvoker } from "@effect-tavern/runtime/src/state-check.ts"
+import type { RouteModels } from "@effect-tavern/runtime/src/capabilities/router.ts"
 import { policyFor } from "@effect-tavern/runtime/src/history.ts"
 import {
   previewNarrate,
@@ -236,6 +237,38 @@ export const library = ({
     return bind(hatId !== undefined ? { ...conn, hat: hatId } : conn, { onExchange, fetch: network(conn) })
   }
   const activeRouting = () => (pinned ? {} : routing())
+  /** The decision model as a run binds it, when the setting is on. */
+  const boundDecision = (onExchange?: CompileOptions["onExchange"]): BoundDecision | undefined => {
+    const c = decision()
+    if (!c?.enabled) return undefined
+    // Both native and LLM modes resolve lazily on decide(): inspecting mode or modelId never reads the vault,
+    // and broken connections report through the same ModelError surface regardless of mode.
+    return {
+      mode: c.mode,
+      modelId: c.mode === "native" ? c.model.trim() : c.target.model,
+      connection: c.mode === "native" ? JSON.stringify([c.driver, c.url, c.secret]) : c.target.provider,
+      decide: (state, questions, options) =>
+        Effect.suspend(() => {
+          try {
+            return connectDecision(c, { onExchange }).model.decide(state, questions, options)
+          } catch (cause) {
+            if (!(cause instanceof ConnectionError)) throw cause
+            return Effect.fail(modelError(cause))
+          }
+        }),
+    }
+  }
+  /** The models a capability called alone runs on: each call on its stage's route, as a story's would be; every call
+   *  on the route of the stage `route` names; or every call on `pair`, a model a provider here lists (wearing the
+   *  routing's hat for the stage). The keys stay here: a caller names, it never hands in. */
+  const capabilityModels = ({ route, pair }: { route?: Phase; pair?: Pair } = {}): RouteModels => {
+    const decided = boundDecision()
+    return {
+      model: (phase) => (pair ? resolve(pair, hatFor(activeRouting(), route ?? phase)) : model(route ?? phase)),
+      ...(decided && { decision: decided }),
+      hat,
+    }
+  }
   const model = (phase: Phase | "author", onExchange?: CompileOptions["onExchange"]): Model => {
     const r = activeRouting()
     const pair = r.stages?.[phase] ?? r.default
@@ -553,26 +586,7 @@ export const library = ({
         return rowsOf(cardId, personaOf(current?.persona, current?.yields), current?.pack)
       },
       model,
-      decision: (onExchange): BoundDecision | undefined => {
-        const c = decision()
-        if (!c?.enabled) return undefined
-        // Both native and LLM modes resolve lazily on decide(): inspecting mode or modelId never reads the vault,
-        // and broken connections report through the same ModelError surface regardless of mode.
-        return {
-          mode: c.mode,
-          modelId: c.mode === "native" ? c.model.trim() : c.target.model,
-          connection: c.mode === "native" ? JSON.stringify([c.driver, c.url, c.secret]) : c.target.provider,
-          decide: (state, questions, options) =>
-            Effect.suspend(() => {
-              try {
-                return connectDecision(c, { onExchange }).model.decide(state, questions, options)
-              } catch (cause) {
-                if (!(cause instanceof ConnectionError)) throw cause
-                return Effect.fail(modelError(cause))
-              }
-            }),
-        }
-      },
+      decision: boundDecision,
       store,
       hat,
       policy,
@@ -628,6 +642,9 @@ export const library = ({
     )
   return {
     reportDefect: logbook.defect,
+    capabilityModels,
+    /** The code sandbox card code runs in (QuickJS, with its limits), when the host has one. */
+    sandbox: preparePure && runCodeModeEffect ? { preparePure, runCodeMode: runCodeModeEffect } : undefined,
     /** The model a stage runs on and the fold policy, as every session reads them on its next request. */
     model,
     /** The install's default model as the routing has it, "provider / model" (the narrate stage's when no default is

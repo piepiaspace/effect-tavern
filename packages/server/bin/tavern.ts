@@ -38,6 +38,7 @@ import { noDevice } from "../src/cli/device.ts"
 import { doctor } from "../src/cli/doctor.ts"
 import { Failed } from "../src/cli/failed.ts"
 import { already, showStatus, stop } from "../src/cli/lifecycle.ts"
+import { capabilityCommand } from "../src/cli/capability.ts"
 import { fail, screenOf } from "../src/cli/say.ts"
 import { update } from "../src/cli/update.ts"
 import type { CliHost } from "../src/cli-host.ts"
@@ -717,7 +718,19 @@ const tree = (world: World) => {
 
   return Command.make("tavern").pipe(
     Command.withDescription("Effect Tavern command-line interface."),
-    Command.withSubcommands([serving, stopping, statusing, updating, doctoring, card, pack, depot, story, playing]),
+    Command.withSubcommands([
+      serving,
+      stopping,
+      statusing,
+      updating,
+      doctoring,
+      card,
+      pack,
+      depot,
+      story,
+      playing,
+      capabilityCommand(world, hosted, at),
+    ]),
     Command.withGlobalFlags([Json, Data, Server]),
   )
 }

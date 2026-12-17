@@ -1,0 +1,96 @@
+// `tavern capability <name>`: one capability alone, its door (runtime capabilities/doors.ts) on the tavern the command
+// reaches (src/reach.ts), the same as `POST /capabilities/<name>`: its JSON input from stdin or `--file`, its JSON output
+// on stdout. A door that streams (narrate) prints its prose as it comes, then a line break; `--jsonl` prints each frame
+// as a JSON line instead, and `--json` the output alone. `--list` names every door, reaching nothing.
+import { Json } from "@effect-tavern/runtime/bin/cli.ts"
+import { doorNames, doors, isDoorName } from "@effect-tavern/runtime/src/capabilities/doors.ts"
+import { readTurnEvents } from "@effect-tavern/runtime/src/sse.ts"
+import { phases } from "@effect-tavern/runtime/src/session.ts"
+import { Effect, Option } from "effect"
+import { Argument, Command, Flag } from "effect/cli"
+import type { CliHost } from "../cli-host.ts"
+import { Answered, InvalidRequest } from "../errors.ts"
+import type { Config, World } from "./config.ts"
+
+type Hosted<R> = (f: (host: CliHost, c: Config) => Promise<void>) => Effect.Effect<void, unknown, R>
+
+/** A streaming door's frame as it reaches the command (serve-capabilities.ts `Frame`). */
+type Frame =
+  | { kind: "delta"; part: { type: string; text: string } }
+  | { kind: "output"; output: unknown }
+  | { kind: "error"; code: string; message: string }
+
+export const capabilityCommand = <R>(world: World, hosted: Hosted<R>, at: (file: string) => string) => {
+  const out = (s: string) => world.out.write(s)
+  return Command.make(
+    "capability",
+    {
+      name: Argument.String("name").pipe(
+        Argument.withDescription("the capability, as --list names it (world/act, polish, narrate, ...)"),
+        Argument.optional,
+      ),
+      list: Flag.Boolean("list").pipe(Flag.withDefault(false), Flag.withDescription("name every capability and stop")),
+      file: Flag.String("file").pipe(
+        Flag.withAlias("f"),
+        Flag.withDescription("read the JSON input from this file instead of stdin"),
+        Flag.optional,
+      ),
+      jsonl: Flag.Boolean("jsonl").pipe(
+        Flag.withDefault(false),
+        Flag.withDescription("a streaming capability's frames, one JSON line each"),
+      ),
+      route: Flag.Literals("route", phases).pipe(
+        Flag.withDescription("run every call on this stage's route instead of each call's own"),
+        Flag.optional,
+      ),
+      provider: Flag.String("provider").pipe(
+        Flag.withDescription("run every call on this provider's --model (both from the tavern's settings)"),
+        Flag.optional,
+      ),
+      model: Flag.String("model").pipe(Flag.withDescription("a model the --provider lists"), Flag.optional),
+    },
+    ({ name, list, file, jsonl, route, provider, model }) =>
+      Effect.gen(function* () {
+        const json = yield* Json
+        if (list || Option.isNone(name)) {
+          if (!list) return yield* new InvalidRequest({ message: "name a capability, or --list" })
+          out(
+            json
+              ? `${JSON.stringify(doorNames.map((n) => ({ name: n, capability: doors[n].capability, about: doors[n].about, streams: "streams" in doors[n] })))}\n`
+              : doorNames.map((n) => `${n.padEnd(15)}${doors[n].about}\n`).join(""),
+          )
+          return
+        }
+        const door = name.value
+        if (!isDoorName(door))
+          return yield* new InvalidRequest({ message: `no capability ${door}: tavern capability --list names them` })
+        yield* hosted(async (host) => {
+          const input = Option.isSome(file) ? await Bun.file(at(file.value)).text() : ((await world.stdin?.()) ?? "")
+          if (!input.trim()) throw new InvalidRequest({ message: `${door}: no input (stdin or --file)` })
+          const query = {
+            ...(Option.isSome(route) && { route: route.value }),
+            ...(Option.isSome(provider) && { provider: provider.value }),
+            ...(Option.isSome(model) && { model: model.value }),
+          }
+          const response = await host.capability(door, input, query)
+          if (!("streams" in doors[door])) {
+            out(`${JSON.stringify(await response.json())}\n`)
+            return
+          }
+          let failed: Frame | undefined
+          await readTurnEvents<Frame>(response.body!, (frame) => {
+            if (frame.kind === "error") failed = frame
+            else if (jsonl) out(`${JSON.stringify(frame)}\n`)
+            else if (frame.kind === "output") out(json ? `${JSON.stringify(frame.output)}\n` : "\n")
+            else if (!json && frame.part.type === "text-delta") out(frame.part.text)
+          })
+          if (failed?.kind === "error")
+            throw new Answered({ status: response.status, message: failed.message, code: failed.code })
+        })
+      }),
+  ).pipe(
+    Command.withDescription(
+      "Run one capability alone on the tavern's models: JSON in (stdin or --file), JSON out; --list names them",
+    ),
+  )
+}

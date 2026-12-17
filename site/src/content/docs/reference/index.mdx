@@ -121,6 +121,17 @@ Add `--model fake` to try it without spending tokens. `--input` runs one line an
 | `/tree`, `/context`, `/detail [node]`, `/inspect [node]` | Shows the story tree, current state, turn details or model calls |
 | `/attach`, `/stop [run]`, `/quit` | Reconnects to a running turn, stops generation (the run named by its `[run …]` line, or whatever runs now) or exits |
 
+## Call a capability
+
+Runs one [capability](/reference/capabilities/) alone on the tavern's models, with no story.
+
+| Command | What it does |
+| --- | --- |
+| `tavern capability <name>` | Reads the JSON input from stdin, or from `--file`, and prints the JSON output |
+| `tavern capability --list` | Lists the capabilities |
+
+`narrate` prints its prose as it is written. Add `--jsonl` for one JSON line per event, or `--json` for the output alone. `--route <stage>` runs every call on that stage's model, and `--provider <id> --model <id>` on a model the tavern lists.
+
 ## Choose a library
 
 The data directory comes from `--data`, then `TAVERN_DATA`. If neither is set, an installed copy uses `~/.tavern`. `bun run tavern` at the repository root uses the development library, `.dev`.

@@ -15,6 +15,7 @@ import { ProxySetting } from "@effect-tavern/provider/src/proxy.ts"
 import { Schema, Struct } from "effect"
 import { HttpApi, HttpApiEndpoint, HttpApiGroup } from "effect/http-api"
 import type { Diagnostic } from "./lint.ts"
+import { doors, type AnsweredDoor, type Doors } from "./capabilities/doors.ts"
 import { Card, type Card as CardType } from "./card.ts"
 import { Hat, type Hat as HatType } from "./fragment.ts"
 import { CardId, ModelId, type NodeId, RunId, StoryId, StoredPackId, StoredPersonaId } from "./ids.ts"
@@ -370,6 +371,29 @@ const StoryGroup = HttpApiGroup.make("story")
   .add(post("dream", "/nodes/:id/dream", ok<{ readonly dreaming: NodeId }>(), withStory))
   .add(post("stop", "/stop", ok<StopResult>(), { headers: StoryHeader, query: { runId: Schema.optionalKey(RunId) } }))
 
+/** Every capability that answers in JSON, its own input and output (capabilities/doors.ts); a door that streams sits
+ *  beside the contract (serve-capabilities.ts). No story, row or session is touched. */
+type CapabilityEndpoint = {
+  [K in AnsweredDoor]: HttpApiEndpoint.HttpApiEndpoint<
+    K,
+    "POST",
+    `/capabilities/${K}`,
+    never,
+    never,
+    Doors[K]["input"],
+    never,
+    Doors[K]["output"]
+  >
+}[AnsweredDoor]
+const CapabilitiesGroup = HttpApiGroup.make("capabilities").add(
+  ...(Object.entries(doors)
+    .filter(([, d]) => !("streams" in d))
+    .map(([name, d]) => post(name, `/capabilities/${name}`, d.output, { payload: d.input } as never)) as unknown as [
+    CapabilityEndpoint,
+    ...CapabilityEndpoint[],
+  ]),
+)
+
 export const TavernApi = HttpApi.make("tavern")
   .add(HostGroup)
   .add(StoriesGroup)
@@ -385,6 +409,7 @@ export const TavernApi = HttpApi.make("tavern")
   .add(DepotsGroup)
   .add(AuthorGroup)
   .add(StoryGroup)
+  .add(CapabilitiesGroup)
 
 // ── Type-only views of the contract ──────────────────────────────────────────────────────────────────────────────────
 

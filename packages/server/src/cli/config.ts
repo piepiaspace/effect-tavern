@@ -33,6 +33,8 @@ export interface World {
   readonly terminal?: { readonly in: boolean; readonly err: boolean }
   /** One line the person types (stdin), the question already on stderr; undefined at the end of input. */
   readonly ask?: () => Promise<string | undefined>
+  /** All of stdin, to its end (a capability's input). */
+  readonly stdin?: () => Promise<string>
   /** Ends a running `tavern start` (a test's); otherwise the process's SIGINT and SIGTERM. */
   readonly signal?: AbortSignal
 }
@@ -103,6 +105,7 @@ export const processWorld = (): World => {
     self,
     terminal: { in: process.stdin.isTTY === true, err: process.stderr.isTTY === true },
     ask: askStdin,
+    stdin: () => Bun.stdin.text(),
   }
 }
 

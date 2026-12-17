@@ -1,0 +1,54 @@
+---
+title: Capabilities
+description: Call one capability alone, with no story, from another program over HTTP or the command line.
+sidebar:
+  order: 8
+  label: Capabilities
+---
+
+Each step a turn runs can be called alone: compile a prompt, polish some prose, settle an action in a card's world, keep notes over a history. Another program sends the capability's input as JSON and gets its output back, the same shapes the in-process calls in `packages/runtime/src/capabilities` take and return. Nothing is saved: no story, node or session is created or read.
+
+## What there is
+
+| Name | What it does | Model |
+| --- | --- | --- |
+| `world/act`, `world/patch`, `world/holds`, `world/story` | An action through the card's code, a hand edit checked against the state, a condition at a state, where a storybook stands | None |
+| `prompt/narrate`, `prompt/offstage` | The document narrate, or another stage, would send | None |
+| `lookup` | What the next turn reads: invoked lore, gate offers, recalled notes | Only when there is something to pick |
+| `narrate` | The scene's prose, streamed | Narrate |
+| `polish` | Prose revised where it trips the lexicon, echoes recent scenes or breaks a guard | Only on a hit |
+| `record` | The state a scene leaves, read from established prose or facts | Record |
+| `theater`, `theater/judge` | One side product of a scene; which products a scene has nothing to do with | Record; decision model |
+| `handoff`, `dream` | A prose handoff of turns leaving the narrator's view; notes kept from new turns | Direct |
+| `divert` | Where a storybook goes after a scene | Decision model, for cues only |
+
+`tavern capability --list` prints the same list from the program you run.
+
+## Over HTTP
+
+Send the input to `POST /api/capabilities/<name>` on a running tavern. The answer is the output as JSON. `narrate` answers with server-sent events instead: `delta` events as the prose is written, then one `output` (or `error`), then `end`.
+
+A call runs on the tavern's own models, through the routing set in the app. Add `?route=<stage>` to run every call on that stage's model, or `?provider=<id>&model=<id>` to name a model the tavern lists. API keys stay in the tavern: they are never sent or accepted. `world` and `prompt` need no model and work on a tavern with no connection at all. Card code in an input (`logic`) runs in the tavern's sandbox, under its limits.
+
+Closing the connection stops the call, along with its model request.
+
+A failure is `{ code, message, capability }`:
+
+| Code | Meaning |
+| --- | --- |
+| `rejected` | The input is not the capability's (the message names the field), or the capability refused it |
+| `no-model` | No model is routed for the call, or the one named does not exist |
+| `model-fault` | The model call failed; `fault` names how |
+| `sandbox-fault` | The card's code failed or ran past its limits |
+| `policy-conflict`, `missing-established-facts` | The input asks for something the capability will not do |
+
+Any program can call, as long as it is not a web page. In a browser, only the tavern's own page may call, when it is opened at an IP address or `localhost`. A page from any other site gets `403`, so it cannot spend your model credit.
+
+## On the command line
+
+`tavern capability <name>` sends the same input and prints the same output. See [the CLI](/reference/#call-a-capability) for its options.
+
+```sh
+echo '{"prose":"…","lexicon":[{"id":"k","pattern":"指节.{0,18}?白"}]}' | tavern capability polish
+tavern capability narrate --file scene.json
+```
