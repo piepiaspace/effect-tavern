@@ -7,17 +7,20 @@ import type { KnotId } from "./storybook.ts"
 /** Stage switches as a card, a storybook knot, a command or a story declares them; an undeclared stage defers to the
  *  next layer down. */
 export const PipelinePolicy = Schema.Struct({
-  /** Retrieval for the narrator. */
+  /** Recall of lore and notes for the turn's prose. */
   lookup: Schema.optionalKey(Schema.Boolean),
   narrate: Schema.optionalKey(Schema.Boolean),
-  /** Polish of the narrated prose. */
+  /** Polish of the turn's prose, narrated or supplied. */
   polish: Schema.optionalKey(Schema.Boolean),
   /** State and events read from the established scene. */
   record: Schema.optionalKey(Schema.Boolean),
   /** Side products read from the established scene. */
   theater: Schema.optionalKey(Schema.Boolean),
-  /** Model calls outside the turn's own line: motifs, the handoff prewarm, storybook cue probes. */
+  /** Model calls outside the turn's own line — motifs, the handoff prewarm, storybook cue probes, dreaming — closed
+   *  together when false. */
   offstage: Schema.optionalKey(Schema.Boolean),
+  /** The background dream that keeps the branch's notes: an offstage call, so a closed offstage closes it too. */
+  dream: Schema.optionalKey(Schema.Boolean),
 })
 export type PipelinePolicy = typeof PipelinePolicy.Type
 export type PipelineStage = keyof PipelinePolicy
@@ -32,11 +35,13 @@ export const DEFAULT_RP_POLICY: Required<PipelinePolicy> = {
   record: true,
   theater: true,
   offstage: true,
+  dream: true,
 }
 
-/** Which layer decided a stage, for a UI to explain the plan: the layer whose value stands, or `scene` when the stage
- *  was wanted but the turn does not establish what it works on. */
-export type PlanSource = "default" | "card" | "knot" | "command" | "story" | "scene"
+/** Which layer decided a stage, for a UI to explain the plan: the layer whose value stands; `unmet` when the stage
+ *  was wanted but the turn lacks what it works on; `unasked` when only the default wanted it and the default asks it
+ *  only of a narrated turn. */
+export type PlanSource = "default" | "card" | "knot" | "command" | "story" | "unmet" | "unasked"
 
 export interface ExecutionPlan {
   readonly stages: Required<PipelinePolicy>
@@ -93,18 +98,22 @@ export interface PlanInput {
 }
 
 /** Resolves the frozen plan. Per stage the creator's intent is the first declared of command, merged knots, card and
- *  default; the story's policy then clamps it from outside: `false` always wins, `true` turns the stage on, but only
- *  where the turn establishes what the stage works on —
- *  - narrate: no prose supplied by the command;
- *  - lookup, polish: narration in this turn (they serve and refine generated prose);
- *  - record, theater: an established scene — narrated or supplied prose, or explicit facts.
- *  A stage wanted without its ground is off (`scene`) when only defaults, card, knots or story wanted it, and
- *  `Rejected` when the command asked for it. Stages are resolved independently: closing record leaves theater as it
- *  is. Conflicting active knots are `Rejected` before anything else. */
+ *  default; the story's policy then clamps it from outside: `false` always wins, `true` turns the stage on where it
+ *  can run. A stage runs only on what it works on:
+ *  - narrate: no prose supplied by the command (a turn has one prose);
+ *  - polish: prose, narrated or supplied;
+ *  - record, theater: an established scene — prose, or explicit facts (their models read what happened, never an
+ *    unresolved intent);
+ *  - dream: an open offstage;
+ *  - lookup, offstage: nothing.
+ *  Wanted without it, a stage is off (`unmet`), and `Rejected` when the command itself asked for it. The default asks
+ *  lookup and polish only of a narrated turn: recall nothing will read, or a rewrite of prose the caller supplied, is
+ *  not what an undeclared stage should do; any declared `true` is honoured. Stages are resolved independently:
+ *  closing record leaves theater as it is. Conflicting active knots are `Rejected` before anything else. */
 export const resolvePlan = (input: PlanInput): Result.Result<ExecutionPlan, Rejected> => {
   const merged = mergeKnotPolicies(input.knots ?? [])
   if (merged.conflicts.length) return Result.fail(new Rejected({ message: conflictMessage(merged.conflicts[0]) }))
-  const layers: readonly [Exclude<PlanSource, "story" | "scene">, PipelinePolicy | undefined][] = [
+  const layers: readonly [Exclude<PlanSource, "story" | "unmet" | "unasked">, PipelinePolicy | undefined][] = [
     ["command", input.command],
     ["knot", merged.policy],
     ["card", input.card],
@@ -113,21 +122,27 @@ export const resolvePlan = (input: PlanInput): Result.Result<ExecutionPlan, Reje
   const stages = { ...DEFAULT_RP_POLICY }
   const from = {} as Record<PipelineStage, PlanSource>
   let refused: Rejected | undefined
-  const decide = (stage: PipelineStage, grounded: boolean, why: string) => {
+  const decide = (stage: PipelineStage, { met = true, why = "", idle = false } = {}) => {
     const [source, intent] = layers.flatMap(([s, p]) => (p?.[stage] === undefined ? [] : [[s, p[stage]] as const]))[0]
     const outer = input.story?.[stage]
     const wanted = outer ?? intent
-    if (wanted && !grounded && input.command?.[stage] === true) refused ??= new Rejected({ message: `${stage} ${why}` })
-    stages[stage] = wanted && grounded
-    from[stage] = wanted && !grounded ? "scene" : outer === undefined ? source : "story"
+    const by: PlanSource = outer === undefined ? source : "story"
+    const unmet = wanted && !met
+    if (unmet && input.command?.[stage] === true) refused ??= new Rejected({ message: `${stage} ${why}` })
+    const unasked = wanted && by === "default" && idle
+    stages[stage] = wanted && !unmet && !unasked
+    from[stage] = unmet ? "unmet" : unasked ? "unasked" : by
   }
   const supplied = input.supplied ?? {}
-  decide("narrate", !supplied.prose, "has nothing to write: the command supplies its prose")
-  decide("lookup", stages.narrate, "serves narration, and this turn narrates nothing")
-  decide("polish", stages.narrate, "polishes narrated prose, and this turn narrates nothing")
-  const scene = stages.narrate || !!supplied.prose || !!supplied.facts
-  decide("record", scene, "requires established prose or explicit facts")
-  decide("theater", scene, "requires established prose or explicit facts")
-  decide("offstage", true, "")
+  decide("narrate", { met: !supplied.prose, why: "has nothing to write: the command supplies its prose" })
+  const narrated = stages.narrate
+  const prose = narrated || !!supplied.prose
+  const scene = prose || !!supplied.facts
+  decide("lookup", { idle: !narrated })
+  decide("polish", { met: prose, why: "has no prose to polish", idle: !narrated })
+  decide("record", { met: scene, why: "requires established prose or explicit facts" })
+  decide("theater", { met: scene, why: "requires established prose or explicit facts" })
+  decide("offstage")
+  decide("dream", { met: stages.offstage, why: "is an offstage model call, and offstage is closed" })
   return refused ? Result.fail(refused) : Result.succeed({ stages, from })
 }
