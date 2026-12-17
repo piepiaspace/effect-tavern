@@ -39,7 +39,7 @@ import type { ModelId, ProviderId, RunId } from "@effect-tavern/runtime/src/ids.
 export { fetchStories } from "./story-wire.ts"
 import type { Layer, Local } from "@effect-tavern/runtime/src/layer.ts"
 import * as L from "@effect-tavern/runtime/src/log.ts"
-import type { Action } from "@effect-tavern/runtime/src/session.ts"
+import type { SessionCommand } from "@effect-tavern/runtime/src/session.ts"
 import type {
   CheckpointConflict,
   CheckpointKind,
@@ -673,11 +673,11 @@ export interface Ends {
   run?: (id: RunId) => void
 }
 /** Sends one action; returns what closes its stream (the turn goes on on the server). */
-export const send = (action: Action, ends?: Ends): (() => void) =>
+export const send = (action: SessionCommand, ends?: Ends): (() => void) =>
   listen((signal) => postAction(action, undefined, signal), apply, ends)
 /** Starts an action on a specific story id without touching the active tab's slots (used when a home send finishes
  *  after the player switched tabs: once the server accepts the request, the turn runs to completion on the server). */
-export const sendTo = async (storyId: StoryId, action: Action): Promise<void> => {
+export const sendTo = async (storyId: StoryId, action: SessionCommand): Promise<void> => {
   const res = await postAction(action, storyId)
   if (!res.ok) throw await responseError(res)
   void res.body?.cancel().catch(() => {})

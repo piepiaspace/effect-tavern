@@ -86,7 +86,7 @@ test("tavern start prints its exchanges in plain text", async () => {
           hasLanguagePack = true
         }
         requests.length = 0
-        const events = await api("/", "POST", { kind: "act", input: { text: input } })
+        const events = await api("/", "POST", { kind: "advance", input: { text: input } })
         assert.equal(requests.length, 1, format + " " + events)
         assert.equal(events.match(/^event: change$/gm)?.length, 1, events)
         assert.match(events, /"end":"end"/)
@@ -117,7 +117,7 @@ test("tavern start prints its exchanges in plain text", async () => {
     const head = async () => {
       story = (await api("/stories", "POST", { card: card.id })).current
       requests.length = 0
-      await api("/", "POST", { kind: "act", input: { text: "你好" } })
+      await api("/", "POST", { kind: "advance", input: { text: "你好" } })
       assert.equal(requests.length, 1)
       return readRequest(requests[0])!
         .said.filter((m) => m.who === "system")

@@ -111,19 +111,22 @@ test("the retired manual invoke is refused", async () => {
         ],
       )
       const refused = yield* Effect.forEach(["card:secret", "card:locked", "pack:p/always", "card:missing"], (id) =>
-        Effect.exit(go(S.act(g.id, { text: "read", invoke: [ResourceId.make(id)] }))),
+        Effect.exit(go(S.advance({ parent: g.id, input: { text: "read", invoke: [ResourceId.make(id)] } }))),
       )
       for (const exit of refused) assert.equal(exit._tag, "Failure")
       assert.equal(calls.length, 0)
       const t = yield* go(
-        S.act(g.id, {
-          text: "read",
-          invoke: [
-            ResourceId.make("card:guide"),
-            ResourceId.make("pack:p/manual"),
-            ResourceId.make("pack:p/auto"),
-            ResourceId.make("pack:p/permanent"),
-          ],
+        S.advance({
+          parent: g.id,
+          input: {
+            text: "read",
+            invoke: [
+              ResourceId.make("card:guide"),
+              ResourceId.make("pack:p/manual"),
+              ResourceId.make("pack:p/auto"),
+              ResourceId.make("pack:p/permanent"),
+            ],
+          },
         }),
       )
       assert.deepEqual(
@@ -139,13 +142,13 @@ test("the retired manual invoke is refused", async () => {
       const tagged = rows.pack!
       const withTags = calls.map((c) => c.msgs)
       rows = { ...rows, pack: { ...tagged, entries: tagged.entries!.map(({ tag: _tag, ...entry }) => entry) } }
-      yield* go(S.act(g.id, t.input))
+      yield* go(S.advance({ parent: g.id, input: t.input }))
       assert.deepEqual(
         calls.map((c) => c.msgs),
         withTags,
       )
       rows = { ...rows, pack: tagged }
-      const next = yield* go(S.act(t.id, { text: "continue" }))
+      const next = yield* go(S.advance({ parent: t.id, input: { text: "continue" } }))
       assert.ok(!text("narrate").includes("GUIDE ONE") && !text("narrate").includes("MANUAL BODY"))
       assert.ok(text("narrate").includes("AUTO BODY") && text("lookup").includes("AUTO BODY"))
       const pack = rows.pack!
@@ -154,7 +157,10 @@ test("the retired manual invoke is refused", async () => {
         pack: { ...pack, entries: pack.entries!.map((e) => (e.id === "manual" ? { ...e, residency: "window" } : e)) },
       }
       const drill = yield* go(
-        S.act(g.id, { text: "", note: "请参考子节。", invoke: [ResourceId.make("pack:p/manual")] }),
+        S.advance({
+          parent: g.id,
+          input: { text: "", note: "请参考子节。", invoke: [ResourceId.make("pack:p/manual")] },
+        }),
       )
       assert.deepEqual(
         drill.deliveries.map((d) => d.resourceId),
@@ -164,7 +170,7 @@ test("the retired manual invoke is refused", async () => {
       yield* Effect.reduce(
         [1, 2, 3, 4],
         () => next,
-        (last) => go(S.act(last.id, { text: "continue" })),
+        (last) => go(S.advance({ parent: last.id, input: { text: "continue" } })),
       )
       assert.ok(!text("narrate").includes("AUTO BODY"))
       assert.ok(text("narrate").includes("PERMANENT BODY"))
@@ -179,17 +185,19 @@ test("the retired manual invoke is refused", async () => {
           ),
         },
       }
-      const pinned = yield* go(S.act(g.id, { text: "read", invoke: [ResourceId.make("pack:p/always")] }))
+      const pinned = yield* go(
+        S.advance({ parent: g.id, input: { text: "read", invoke: [ResourceId.make("pack:p/always")] } }),
+      )
       assert.deepEqual(pinned.deliveries, [])
       assert.deepEqual(S.timelineNode(pinned.id).invocations, [
         { resourceId: "pack:p/always", title: "常驻规范", source: "pack" },
       ])
       rows = { ...rows, pack: { ...mounted, entries: mounted.entries!.map((e) => ({ ...e, enabled: false })) } }
-      const disabled = yield* go(S.act(t.id, { text: "continue" }))
+      const disabled = yield* go(S.advance({ parent: t.id, input: { text: "continue" } }))
       assert.deepEqual(disabled.deliveries, [])
       for (const phase of ["lookup", "narrate"])
         assert.doesNotMatch(text(phase), /PERMANENT BODY|AUTO BODY|ALWAYS BODY|MANUAL SECTION/)
-      const afterDrill = yield* go(S.act(drill.id, { text: "continue" }))
+      const afterDrill = yield* go(S.advance({ parent: drill.id, input: { text: "continue" } }))
       assert.deepEqual(afterDrill.deliveries, [])
       assert.doesNotMatch(text("narrate"), /MANUAL BODY|MANUAL SECTION/)
       assert.doesNotMatch(text("lookup"), /MANUAL BODY|MANUAL SECTION/)
@@ -230,10 +238,14 @@ test("the retired manual invoke is refused", async () => {
       assert.ok(text("narrate").includes("GUIDE TWO")) // card changes cannot rewrite frozen deliveries
       // Chip-only editing is a real turn: check and record run, not the greeting edit shortcut.
       const active = makeSession({ card: { ...full, lore: card.lore }, rows: () => ({}), model: () => model })
-      const rejected = yield* Effect.forEach(["", "   "], (text) => Effect.exit(go(active.act(null, { text }))))
+      const rejected = yield* Effect.forEach(["", "   "], (text) =>
+        Effect.exit(go(active.advance({ parent: null, input: { text } }))),
+      )
       for (const exit of rejected) assert.equal(exit._tag, "Failure")
       assert.equal(calls.length, 0)
-      const a = yield* go(active.act(null, { text: "read", invoke: [ResourceId.make("card:guide")] }))
+      const a = yield* go(
+        active.advance({ parent: null, input: { text: "read", invoke: [ResourceId.make("card:guide")] } }),
+      )
       yield* go(active.edit(a.id, { text: "Edited chip-only turn" }))
       assert.deepEqual(
         calls.map((c) => c.phase),
@@ -260,7 +272,9 @@ test("invocation-only turn is accepted and sends Continue. as the user message",
     Effect.gen(function* () {
       const model = fake((o) => defaultAnswer(readStage(o)))
       const S = makeSession({ card, rows: () => ({}), model: () => model })
-      const landed = yield* go(S.act(null, { text: "", invoke: [ResourceId.make("card:guide")] }))
+      const landed = yield* go(
+        S.advance({ parent: null, input: { text: "", invoke: [ResourceId.make("card:guide")] } }),
+      )
       assert.ok(landed)
       const narrate = calls.find((c) => c.phase === "narrate")
       assert.ok(narrate)

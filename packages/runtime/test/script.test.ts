@@ -281,7 +281,7 @@ test("Full makeSession + dev.ts shared defaultAnswer pattern (auto theater, dema
 
   // Sunny branch (`weather = "clear"`): `scenes_cat` resolves to single survivor `["misty_pier"]` and `bgm_cat` to `["clear_water"]`.
   const sunnyRoot = S.greet({ text: "晴岸待渡。" }).node!
-  const tSunny = await Effect.runPromise(outcome(S.act(sunnyRoot.id, { text: "上船" })))
+  const tSunny = await Effect.runPromise(outcome(S.advance({ parent: sunnyRoot.id, input: { text: "上船" } })))
   assert.equal(tSunny.stages?.record?.status, "committed")
   assert.deepEqual(tSunny.theaters.custom_cg, [{ afterParagraph: 1, id: "misty_pier" }])
   assert.deepEqual(tSunny.theaters.custom_score, [{ id: "clear_water" }])
@@ -303,7 +303,7 @@ test("Full makeSession + dev.ts shared defaultAnswer pattern (auto theater, dema
     text: "江雨欲来。",
     patches: [{ op: "replace", path: "/weather", value: "rain" }],
   }).node!
-  const tRain = await Effect.runPromise(outcome(S.act(rainRoot.id, { text: "听雨" })))
+  const tRain = await Effect.runPromise(outcome(S.advance({ parent: rainRoot.id, input: { text: "听雨" } })))
   assert.equal(tRain.stages?.record?.status, "committed")
   assert.deepEqual(tRain.theaters.custom_cg, [{ afterParagraph: 1, id: "rain_lantern" }])
   assert.deepEqual(tRain.theaters.custom_score, [{ id: "night_rain" }])
@@ -317,7 +317,7 @@ test("Full makeSession + dev.ts shared defaultAnswer pattern (auto theater, dema
 
   // Scenario override with explicit empty arrays `[]` is preserved across both auto and demand theaters.
   extraCanned = { custom_cg: [], custom_score: [], custom_demand_cg: [] }
-  const tQuiet = await Effect.runPromise(outcome(S.act(rainRoot.id, { text: "静坐" })))
+  const tQuiet = await Effect.runPromise(outcome(S.advance({ parent: rainRoot.id, input: { text: "静坐" } })))
   assert.deepEqual(tQuiet.theaters.custom_cg, [])
   assert.deepEqual(tQuiet.theaters.custom_score, [])
   const demandedQuiet = await Effect.runPromise(

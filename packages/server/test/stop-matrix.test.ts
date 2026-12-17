@@ -140,7 +140,7 @@ test("a Stop at every point of a run: withdrawn before any word or node, halted 
       const heard = Promise.withResolvers<void>()
       let armed = false
       const run = collect(
-        lib.submit(id, { kind: "act", input: { text: "我拔剑。" } }).pipe(
+        lib.submit(id, { kind: "advance", input: { text: "我拔剑。" } }).pipe(
           Stream.tap((e) =>
             Effect.sync(() => {
               if (e.kind === "stage" && e.phase === "narrate") armed = true
@@ -208,7 +208,7 @@ test("a Stop while a record runs again leaves the record failed as it was, and a
   const { lib, data, id, asked } = story(gates, scene)
   try {
     const s = lib.session(id)
-    await collect(lib.submit(id, { kind: "act", input: { text: "我拔剑。" } }))
+    await collect(lib.submit(id, { kind: "advance", input: { text: "我拔剑。" } }))
     const node = [...s.log.nodes.values()].find((t) => t.stages?.record?.status === "failed")!
     assert.ok(node)
     const was = JSON.stringify(node)
@@ -241,7 +241,7 @@ test("skipping the record while it runs beside a theater cuts the record alone; 
     const s = lib.session(id)
     await collect(lib.submit(id, { kind: "greet" }))
     const root = s.log.head
-    const run = collect(lib.submit(id, { kind: "act", input: { text: "我拔剑。" } }))
+    const run = collect(lib.submit(id, { kind: "advance", input: { text: "我拔剑。" } }))
     await Promise.all([record.entered, theater.entered])
     const turn = [...s.log.nodes.values()].filter((t) => t.parent === root).at(-1)!
     assert.throws(() => lib.submit(id, { kind: "skipStage", node: [...s.log.nodes.keys()][0], stage: "record" }), {
@@ -293,7 +293,7 @@ test("stop immediately after first prose chunk returns halted even before track(
         }),
       ),
     )
-    const run = collect(turn.start({ kind: "act", input: { text: "我拔剑。" } }))
+    const run = collect(turn.start({ kind: "advance", input: { text: "我拔剑。" } }))
     await deltaHeld.entered
     // `track()` has NOT seen the delta yet (blocked in `observe`), yet `stop()` must return "halted"
     assert.equal(turn.stop(), "halted")
@@ -318,12 +318,12 @@ test("withdrawn signals stopped immediately so a re-entrant start has no cross-r
   try {
     const s = lib.session(id)
     const root = s.log.head
-    const first = collect(lib.submit(id, { kind: "act", input: { text: "第一句" } }))
+    const first = collect(lib.submit(id, { kind: "advance", input: { text: "第一句" } }))
     await g.entered
     assert.equal(lib.stop(id), "withdrawn")
     // Release the old lookup gate and immediately start a new turn
     g.open()
-    const second = collect(lib.submit(id, { kind: "act", input: { text: "第二句" } }))
+    const second = collect(lib.submit(id, { kind: "advance", input: { text: "第二句" } }))
     const [e1, e2] = await Promise.all([first, second])
     assert.ok(e1.every((e) => e.kind !== "error"))
     assert.ok(e2.every((e) => e.kind !== "error"))
@@ -340,7 +340,7 @@ test("unheard failure after subscriber disconnects is retained for the next atta
   const g = gate()
   const { lib, data, id } = story({ narrate: g }, { fail: "narrate" })
   try {
-    const stream = lib.submit(id, { kind: "act", input: { text: "测试断开" } })
+    const stream = lib.submit(id, { kind: "advance", input: { text: "测试断开" } })
     // Start consuming then disconnect (interrupt) as soon as narrate starts
     const sub = Effect.runFork(Stream.runDrain(stream))
     await g.entered
@@ -376,7 +376,7 @@ test("a stop or skip naming a run reaches that run alone: late after it ended, l
   const { lib, data, id, asked } = story(gates)
   try {
     const s = lib.session(id)
-    const first = started(lib, id, { kind: "act", input: { text: "第一句" } })
+    const first = started(lib, id, { kind: "advance", input: { text: "第一句" } })
     const a = await first.runId
     const done = await first.events
     assert.deepEqual(done[0], { kind: "run", runId: a }, "the run is named first")
@@ -390,7 +390,7 @@ test("a stop or skip naming a run reaches that run alone: late after it ended, l
     assert.equal(JSON.stringify([...s.log.nodes.values()]), was)
     // late, while the next run is in its record: the next one is left to land whole
     const record = (gates.record = gate())
-    const second = started(lib, id, { kind: "act", input: { text: "第二句" } })
+    const second = started(lib, id, { kind: "advance", input: { text: "第二句" } })
     const b = await second.runId
     await record.entered
     assert.notEqual(b, a)
@@ -411,7 +411,7 @@ test("a stop or skip naming a run reaches that run alone: late after it ended, l
     assert.equal(lib.stop(id, b), null)
     // a skip naming the run in flight is that run's
     const again = (gates.record = gate())
-    const third = started(lib, id, { kind: "act", input: { text: "第三句" } })
+    const third = started(lib, id, { kind: "advance", input: { text: "第三句" } })
     const c = await third.runId
     await again.entered
     const its = s.log.head!
@@ -459,7 +459,7 @@ test("the run's id on the wire: first on its stream, in an attach, and a stop or
       // The gap: the action is sent, its run held before any word; its id is the stream's first frame, there before
       // anything else, and a stop that names it withdraws it, while a late one for the run before is nothing.
       gates.lookup = lookup
-      const held = await until(await post({ kind: "act", input: { text: "等等" } }), /event: run/)
+      const held = await until(await post({ kind: "advance", input: { text: "等等" } }), /event: run/)
       await lookup.entered
       const runId = named(held.got)
       assert.ok(held.got.startsWith("event: run\n"), held.got)
@@ -474,7 +474,7 @@ test("the run's id on the wire: first on its stream, in an attach, and a stop or
       // ends the run on both streams. The first client's late stop then leaves the second's next run alone, and its
       // late skip is answered 204, nothing to read.
       gates.narrate = narrate
-      const mine = await until(await post({ kind: "act", input: { text: "说下去" } }), /event: delta/)
+      const mine = await until(await post({ kind: "advance", input: { text: "说下去" } }), /event: delta/)
       const run1 = named(mine.got)
       const attached = await until(await fetch(`${base}/turn`, on()), /event: attach/)
       const snap = parseSse<{ runId: string; phase: string }>(attached.got)[0]
@@ -486,7 +486,7 @@ test("the run's id on the wire: first on its stream, in an attach, and a stop or
       delete gates.narrate
 
       const record = (gates.record = gate())
-      const theirs = await until(await post({ kind: "act", input: { text: "再来" } }), /event: run/)
+      const theirs = await until(await post({ kind: "advance", input: { text: "再来" } }), /event: run/)
       await record.entered
       const head = lib.session(id).log.head!
       assert.deepEqual(await stop(run1), { stopped: null })

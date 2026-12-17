@@ -3,10 +3,25 @@ import type { ObjectId } from "../storage.ts"
 import * as Log from "../log.ts"
 import { makeBlockedBackoff } from "./backoff.ts"
 import type { Emit } from "./events.ts"
+import type { PipelinePolicy } from "../plan.ts"
+import type { LogicTrigger } from "../session-command.ts"
 import type { Turn, Call, Store, Filed } from "../session.ts"
 
-/** A story's log and what its runs remember beside it: the blocked passes (`backoff`), and the nodes a dream (`tried`)
- *  or a handoff (`handed`) was started at, so one that fails is not started again every turn. */
+/** What a turn was made of beyond what its node holds: the action rolled before it (a swipe rolls it again), the facts
+ *  it set down (the scene record and theaters read when it has no prose), the stages its command asked for (its
+ *  siblings and the background passes after it read them), and whose its prose was when supplied. Kept in memory
+ *  for the nodes this process landed; Cut 3 persists them on the node (`pre.act`, `facts`, `frozenPlan`) and this
+ *  map goes. */
+export interface TurnSources {
+  readonly action?: LogicTrigger
+  readonly facts?: string
+  readonly stages?: PipelinePolicy
+  readonly supplied?: "caller" | "player"
+}
+
+/** A story's log and what its runs remember beside it: the blocked passes (`backoff`), the nodes a dream (`tried`)
+ *  or a handoff (`handed`) was started at, so one that fails is not started again every turn, and what each turn was
+ *  made of (`kept`). */
 export const storyLog = (store: Store | undefined) => {
   const held = Log.hold<Turn, Filed>(store)
   for (const t of held.log.nodes.values()) {
@@ -54,6 +69,7 @@ export const storyLog = (store: Store | undefined) => {
     backoff: makeBlockedBackoff(),
     tried: new Set<NodeId>(),
     handed: new Set<NodeId>(),
+    kept: new Map<NodeId, TurnSources>(),
   }
 }
 export type StoryLog = ReturnType<typeof storyLog>

@@ -10,6 +10,7 @@ import type { Turn } from "../journal.ts"
 import { makeBlockedBackoff } from "../pipeline/backoff.ts"
 import { callsFor } from "../pipeline/calls.ts"
 import type { CallEmit } from "../pipeline/events.ts"
+import type { PipelineStage } from "../plan.ts"
 import type { Phase } from "../session.ts"
 import { ModelRouter, TraceSinkRef, TurnSignalRef, type ModelRouteSlot } from "./env.ts"
 
@@ -30,9 +31,30 @@ const runEmit: Effect.Effect<CallEmit> = Effect.gen(function* () {
 export interface RouteHost {
   readonly scene?: { readonly node: NodeId; readonly path: readonly Turn[]; readonly asked?: boolean }
   readonly resolved?: Partial<Record<ModelRouteSlot, Model>>
+  /** The stage of the turn's plan this work belongs to, when the plan closes it (plan.ts): no call may leave. */
+  readonly closed?: PipelineStage
 }
 
-export const routerOf = (calls: ReturnType<typeof callsFor>, host: RouteHost = {}): ModelRouter["Service"] => ({
+/** The model boundary of work the turn's plan closes: every call is a defect. The pipeline asks none; this is where
+ *  that is asserted, whatever the work would have done. */
+const closedRouter = (stage: PipelineStage): ModelRouter["Service"] => {
+  // oxlint-disable-next-line tavern/no-effect-die -- the plan closed this work, so the pipeline asks no model here
+  const refuse = () => Effect.die(new Error(`the turn's plan closes ${stage}: no model may be asked`))
+  return {
+    modelFor: refuse,
+    decision: refuse,
+    hasDecision: () => false,
+    hat: () => undefined,
+    object: refuse,
+    decide: refuse,
+    native: refuse,
+  }
+}
+
+export const routerOf = (calls: ReturnType<typeof callsFor>, host: RouteHost = {}): ModelRouter["Service"] =>
+  host.closed ? closedRouter(host.closed) : openRouter(calls, host)
+
+const openRouter = (calls: ReturnType<typeof callsFor>, host: RouteHost): ModelRouter["Service"] => ({
   modelFor: (slot, about) =>
     host.resolved?.[slot]
       ? Effect.succeed(host.resolved[slot])

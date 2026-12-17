@@ -21,7 +21,7 @@ import type {
   TimelineNode,
   TurnDetail,
 } from "@effect-tavern/runtime/src/projection.ts"
-import type { Action } from "@effect-tavern/runtime/src/session.ts"
+import type { SessionCommand } from "@effect-tavern/runtime/src/session.ts"
 import { readTurnEvents } from "@effect-tavern/runtime/src/sse.ts"
 import { Cause, Effect } from "effect"
 import { HttpClient, HttpClientError, HttpClientResponse } from "effect/http"
@@ -80,7 +80,7 @@ export interface CliHost {
   dream(id: StoryId, node: NodeId): Promise<unknown>
   /** The story's card as a client draws it (`GET /card`): its channel, the products the merge declares. */
   card(id: StoryId): Promise<CardView>
-  submit(id: StoryId, action: Action, emit: Emit): Promise<void>
+  submit(id: StoryId, action: SessionCommand, emit: Emit): Promise<void>
   attach(id: StoryId, emit: Emit): Promise<void>
   /** Stops the run named, or whatever runs now when none is (`POST /stop`). */
   stop(id: StoryId, runId?: RunId): Promise<StopResult>

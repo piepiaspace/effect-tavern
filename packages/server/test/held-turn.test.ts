@@ -104,7 +104,7 @@ test("a held turn records on the assembly it began with; what follows is on the 
 
   await collect(lib.submit(story, { kind: "greet" }))
   const session = lib.session(story)
-  const turn = collect(lib.submit(story, { kind: "act", input: { text: "go" } }))
+  const turn = collect(lib.submit(story, { kind: "advance", input: { text: "go" } }))
   await entered.promise
 
   // under the held turn: a pack theater toggle, a save of the card's lore and heading, a save of its state, a timeline
@@ -161,7 +161,7 @@ test("a held turn records on the assembly it began with; what follows is on the 
   assert.deepEqual(context.state, { score: 1, mood: 4 })
   assert.ok(previewed.includes("NEW LORE") && !previewed.includes("OLD LORE"))
   records.length = 0
-  const next = await collect(lib.submit(story, { kind: "act", input: { text: "again" } }))
+  const next = await collect(lib.submit(story, { kind: "advance", input: { text: "again" } }))
   assert.ok(!next.some((e) => e.kind === "error"))
   assert.deepEqual(
     records.flatMap((r) => r.doc.asked),

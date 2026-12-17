@@ -64,7 +64,7 @@ test("A card-owned theater can be enabled on the stand with no pack", async () =
   assert.equal(lib.cards.get(card.id).theaters?.find((p) => p.id === "notes")?.on, true)
   assert.equal(lib.cards.list().find((c) => c.id === card.id)?.origin.edited, true)
   await Effect.runPromise(
-    Stream.runDrain(lib.turn(story).start({ kind: "act", parent: null, input: { text: "推开城门。" } })),
+    Stream.runDrain(lib.turn(story).start({ kind: "advance", parent: null, input: { text: "推开城门。" } })),
   )
   const log = lib.session(story).log
   assert.equal(log.nodes.get(log.head!)!.theaters.notes, "N1")
@@ -129,7 +129,9 @@ test("A library over `data` with chat and `other` on its shelf", async () => {
     const story = lib.stories.create(made.id)
     const say = (text: string) =>
       Effect.runPromise(
-        Stream.runDrain(lib.turn(story).start({ kind: "act", parent: lib.session(story).log.head, input: { text } })),
+        Stream.runDrain(
+          lib.turn(story).start({ kind: "advance", parent: lib.session(story).log.head, input: { text } }),
+        ),
       )
     await say("你好")
     assert.deepEqual([phases, lib.session(story).log.nodes.size], [["narrate"], 1])
@@ -176,7 +178,7 @@ test("A library over `data` with chat and `other` on its shelf", async () => {
       ["starter", null, "other"],
     )
     const text = "帮我看这段代码"
-    await Effect.runPromise(Stream.runDrain(lib.turn(bare).start({ kind: "act", parent: null, input: { text } })))
+    await Effect.runPromise(Stream.runDrain(lib.turn(bare).start({ kind: "advance", parent: null, input: { text } })))
     assert.deepEqual(messages, [[{ role: "user", text }]])
     const id = lib.cards.create().id
     lib.cards.save(id, { ...lib.cards.get(id), greetings: [{ note: "从城门说起。" }] })
@@ -246,7 +248,7 @@ test("A library over `data` with chat and `other` on its shelf", async () => {
     const lib = over(data, () => slow)
     const run = (s: Stream.Stream<Out>) => Effect.runPromise(Stream.runCollect(s)).then((es) => [...es])
     const landed = (es: Out[]) => (es.at(-1) as Extract<Out, { kind: "change" }>).node!
-    const act = (text: string) => ({ kind: "act" as const, parent: null, input: { text } })
+    const act = (text: string) => ({ kind: "advance" as const, parent: null, input: { text } })
     const [p, q, r] = [lib.stories.create(chat.id), lib.stories.create(chat.id), lib.stories.create(other.id)]
     const all = await Promise.all([p, q, r].map((id) => run(lib.turn(id).start(act(`story ${id}`)))))
     assert.deepEqual(
@@ -298,7 +300,7 @@ test("A library over `data` with chat and `other` on its shelf", async () => {
     assert.equal(lib.session(p).log.nodes.size, 3)
 
     // a failure nobody heard: kept for one attach with its draft, then gone
-    const bad = Effect.runFork(Stream.runDrain(t.start({ kind: "act", input: { text: "lost" } })))
+    const bad = Effect.runFork(Stream.runDrain(t.start({ kind: "advance", input: { text: "lost" } })))
     await Effect.runPromise(Fiber.interrupt(bad)) // gone before narrate fails
     // a card edit moves no session: the pending error stays for its attach, and every read is on the card as it stands
     const held = lib.session(p)
@@ -825,7 +827,7 @@ test("Stopping or skipping a slow record keeps the prose; a skip broadcasts the 
     )
     const done = Effect.runPromise(
       Stream.runCollect(
-        T.start({ kind: "act", input: { text: "wait" } }).pipe(
+        T.start({ kind: "advance", input: { text: "wait" } }).pipe(
           Stream.tap((e) =>
             Effect.sync(() => {
               if (e.kind === "stage" && e.phase === "record") entered()
@@ -861,7 +863,7 @@ test("A dynamic passage narrates after its parent has settled", async () => {
   let skipped: number | undefined
   const events = await Effect.runPromise(
     Stream.runCollect(
-      T.start({ kind: "act", input: { text: "go" } }).pipe(
+      T.start({ kind: "advance", input: { text: "go" } }).pipe(
         Stream.tap((e) =>
           Effect.sync(() => {
             const parent = e.kind === "stage" && e.phase === "narrate" ? e.draft?.parent : undefined
@@ -902,7 +904,7 @@ test("lookup reads the current decision connection and files its fallback call",
   const checks = async (parent: number | null) => {
     const es = [
       ...(await Effect.runPromise(
-        Stream.runCollect(lib.turn(id).start({ kind: "act", parent, input: { text: "go" } })),
+        Stream.runCollect(lib.turn(id).start({ kind: "advance", parent, input: { text: "go" } })),
       )),
     ]
     const node = es.flatMap((e) => (e.kind === "change" && e.node ? [e.node.id] : [])).at(-1)!

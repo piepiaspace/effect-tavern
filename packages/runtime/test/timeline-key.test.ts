@@ -61,10 +61,12 @@ const model = fake((o) => defaultAnswer(readStage(o), { inner: "心声", options
 // greet, act, act with the standing face invoked, a swipe of it (a branch), and one more act on the swipe
 const played = makeSession({ card, rows: () => rows, model: () => model })
 const root = played.greet(card.greetings[0]).node!
-const first = await Effect.runPromise(outcome(played.act(root.id, { text: "上船" })))
-const invoked = await Effect.runPromise(outcome(played.act(first.id, { text: "讲讲规矩", invoke: [pin] })))
+const first = await Effect.runPromise(outcome(played.advance({ parent: root.id, input: { text: "上船" } })))
+const invoked = await Effect.runPromise(
+  outcome(played.advance({ parent: first.id, input: { text: "讲讲规矩", invoke: [pin] } })),
+)
 const swiped = await Effect.runPromise(outcome(played.swipe(invoked.id)))
-await Effect.runPromise(outcome(played.act(swiped.id, { text: "开船" })))
+await Effect.runPromise(outcome(played.advance({ parent: swiped.id, input: { text: "开船" } })))
 const story = Log.snapshot(played.log)
 const replay = (c: Card, r: Rows) =>
   makeSession({ card: c, rows: () => r, model: () => model, store: { read: () => story, write: () => {} } })

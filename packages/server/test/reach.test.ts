@@ -88,7 +88,7 @@ test("a command reaches its library in process or over a listener", async () => 
       assert.equal(lib.locals.read(CardId.make("cli")).names?.user, undefined)
       assert.equal((await h.card(story)).pack, lib.packs.list().find((p) => p.default)?.id ?? null)
       const events: CliEvent[] = []
-      await h.submit(story, { kind: "act", input: { text: "hello" } }, (e) => events.push(e))
+      await h.submit(story, { kind: "advance", input: { text: "hello" } }, (e) => events.push(e))
       assert.ok(events.some((e) => e.kind === "delta"))
       const landed = events.findLast((e) => e.kind === "change")
       assert.ok(landed?.kind === "change" && landed.node?.stages?.record?.status === "committed")
@@ -107,9 +107,9 @@ test("a command reaches its library in process or over a listener", async () => 
       assert.deepEqual(attached, [])
       assert.deepEqual(await h.stop(story), { stopped: null })
       // a turn in flight: an attach sees it from where it is, a stop halts it, a second action is busy
-      const running = h.submit(story, { kind: "act", input: { text: "slow" } }, () => {})
+      const running = h.submit(story, { kind: "advance", input: { text: "slow" } }, () => {})
       while (lib.attach(story)?.phase !== "narrate") await Bun.sleep(5)
-      const busy = await refusal(h.submit(story, { kind: "act", input: { text: "no" } }, () => {}))
+      const busy = await refusal(h.submit(story, { kind: "advance", input: { text: "no" } }, () => {}))
       assert.deepEqual([busy.status, busy.code], [409, "busy"])
       const seen: CliEvent[] = []
       const following = h.attach(story, (e) => seen.push(e))
@@ -165,7 +165,7 @@ test("a command reaches its library in process or over a listener", async () => 
         const refused = await refusal(plain.depots.add(depotDir))
         assert.equal(refused.code, "depot-unreadable")
         const s = await plain.create("cli")
-        await plain.submit(s, { kind: "act", input: { text: "hello" } }, () => {})
+        await plain.submit(s, { kind: "advance", input: { text: "hello" } }, () => {})
         const t = (await plain.trace(s, (await plain.timeline(s)).head!)) as { msgs: unknown[] }[]
         assert.ok(t.length > 0 && t.every((c) => c.msgs.length > 0))
         await plain.drop(s)
@@ -207,7 +207,7 @@ test("a command reaches its library in process or over a listener", async () => 
           new Request("http://tavern/", {
             method: "POST",
             headers: { "x-tavern-story": String(story) },
-            body: JSON.stringify({ kind: "act", input: { text } }),
+            body: JSON.stringify({ kind: "advance", input: { text } }),
           }),
         )
       const paths = {

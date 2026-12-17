@@ -14,7 +14,8 @@ import { defaultAnswer, readStage } from "../support/script.ts"
 import * as Log from "../src/log.ts"
 import { chat } from "./cards/index.ts"
 
-const act = (s: ReturnType<typeof makeSession>) => outcome(s.act(s.log.head, { text: "continue" }))
+const act = (s: ReturnType<typeof makeSession>) =>
+  outcome(s.advance({ parent: s.log.head, input: { text: "continue" } }))
 const again = (node: Turn["id"], stage: "record" | "polish" | "theater") => ({ kind: "runStage" as const, node, stage })
 const notes: Theater = { id: ProductId.make("notes"), text: "Notes" }
 const harbor = { state: { scene: { place: "harbor" } } }

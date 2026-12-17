@@ -172,7 +172,7 @@ it.effect("a record that fails after its node landed files the failed call under
     const lib = library({ data, model: () => M })
     const story = lib.stories.create(chat.id)
     const events = yield* Stream.runCollect(
-      lib.turn(story).start({ kind: "act", parent: null, input: { text: "lost" } }),
+      lib.turn(story).start({ kind: "advance", parent: null, input: { text: "lost" } }),
     )
     assert.ok([...events].every((e) => e.kind !== "error")) // a failed record is the node's outcome, not the turn's
     const node = lib.session(story).log.head!

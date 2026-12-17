@@ -15,7 +15,7 @@ import { emptyDraft, type DraftModel } from "./composition.ts"
 // drops the draft; the turn runs on, on the server, and is there to attach to when the player comes back.
 import * as L from "@effect-tavern/runtime/src/log.ts"
 import type { TimelineNode as Node } from "@effect-tavern/runtime/src/projection.ts"
-import type { Action } from "@effect-tavern/runtime/src/session.ts"
+import type { LogicTrigger, SessionCommand } from "@effect-tavern/runtime/src/session-command.ts"
 import { whenActive as watched } from "./host.ts"
 import { answered, grew } from "./turn-landed.ts"
 import { known, run } from "./run-id.ts"
@@ -51,7 +51,7 @@ import {
 import * as wire from "./wire.ts"
 
 export interface Transport {
-  send: (action: Action, ends: wire.Ends) => () => void // returns what closes the stream
+  send: (action: SessionCommand, ends: wire.Ends) => () => void // returns what closes the stream
   attach: (ends: wire.Ends) => () => void // the turn in flight, if any; returns what closes the stream
   stop: (runId?: RunId) => Promise<"withdrawn" | "halted" | null> // the run named, or whatever runs now
   nodes?: () => Promise<void> // the story's timeline read again (wire.ts `fetchNodes`)
@@ -92,7 +92,7 @@ export const createTurn = ({
   let era = 0 // a story left, or a new action sent: a reconnect begun before it lands nothing
   let waiting: (() => void) | undefined // a reconnect waiting for the page to be active
   let before: L.Log<Node> | null = null // the timeline as it stood when the turn in flight began or was first attached
-  let asked: Action | undefined // the action that began it, when this client sent it (none for one attached on landing)
+  let asked: SessionCommand | undefined // the action that began it, when this client sent it (none for one attached on landing)
   const stoppingPreparation = make<symbol | null>(null)
   // A stop on its way: a stream that ends meanwhile may be its withdrawal (the server ends the stream empty), so it is
   // read again only once the stop is answered and did not withdraw the turn.
@@ -167,7 +167,7 @@ export const createTurn = ({
     }
     streams.push(attach({ lost: (heard) => (heard ? cut() : failed()), idle: () => void over(), run: learn }))
   }
-  const go = (action: Action, snap: L.Log<Node> = registry.get(log), onDone?: (err?: string) => void) => {
+  const go = (action: SessionCommand, snap: L.Log<Node> = registry.get(log), onDone?: (err?: string) => void) => {
     if (registry.get(opening)) return onDone?.("aborted")
     if (action.kind !== "checkout") clearCheckout()
     quiet() // this stream is the story's now: a reconnect for an older one would attach to it a second time
@@ -233,7 +233,7 @@ export const createTurn = ({
   const start = (
     parent: Id | null,
     input: Input,
-    action: Action,
+    action: SessionCommand,
     text = "",
     submitted?: DraftModel,
     onDone?: (err?: string) => void,
@@ -248,7 +248,7 @@ export const createTurn = ({
       invocations:
         submitted?.invocations ??
         ("node" in action && action.node !== null ? registry.get(log).nodes.get(action.node)?.invocations : undefined),
-      fresh: action.kind === "act" || registry.get(revising) !== null,
+      fresh: action.kind === "advance" || registry.get(revising) !== null,
     })
     go(action, undefined, onDone)
   }
@@ -270,10 +270,10 @@ export const createTurn = ({
       registry.set(composition, emptyDraft())
       if (registry.get(revising)) {
         const { n, input } = revised(text, note, selected)
-        return start(n.parent, input, { kind: "act", parent: n.parent, input }, "", submitted)
+        return start(n.parent, input, { kind: "advance", parent: n.parent, input }, "", submitted)
       }
       const input = { ...inputOf(text, note), ...(selected.length ? { invoke: selected } : {}) }
-      start(registry.get(log).head, input, { kind: "act", input }, "", submitted) // under head: the server knows where that is
+      start(registry.get(log).head, input, { kind: "advance", input }, "", submitted) // under head: the server knows where that is
     },
     /** The story starts from an opening (none on the card: an empty line, the player's first words start it). The
      *  caller (pages.ts `begin`) goes to the reader once it is there: this module sits under pages.ts and moves no page. */
@@ -372,27 +372,16 @@ export const createTurn = ({
       if (named instanceof Promise) void named.then(skip)
       else skip(named)
     },
-    setField: (id: Id, patches: Extract<Action, { kind: "setField" }>["patches"]): void =>
+    setField: (id: Id, patches: Extract<SessionCommand, { kind: "setField" }>["patches"]): void =>
       go({ kind: "setField", node: id, patches }),
-    logicAct: (id: Id, type: string, payload?: unknown, signal?: AbortSignal): Promise<void> =>
+    /** A move through the card's code on a node, in place (a view's `tavern.act`). */
+    amendAct: (id: Id, action: LogicTrigger, signal?: AbortSignal): Promise<void> =>
+      awaitAction((done) => go({ kind: "amendAct", node: id, action }, undefined, done), signal),
+    sendAction: (input: Input, signal?: AbortSignal): Promise<void> =>
       awaitAction(
-        (done) =>
-          go(
-            {
-              kind: "logicAct",
-              node: id,
-              type,
-              ...(payload !== undefined
-                ? { payload: payload as Extract<Action, { kind: "logicAct" }>["payload"] }
-                : {}),
-            },
-            undefined,
-            done,
-          ),
+        (done) => start(registry.get(log).head, input, { kind: "advance", input }, "", undefined, done),
         signal,
       ),
-    sendAction: (input: Input, signal?: AbortSignal): Promise<void> =>
-      awaitAction((done) => start(registry.get(log).head, input, { kind: "act", input }, "", undefined, done), signal),
     /** One 小剧场 asked for over a node's scene: a record call, the answer kept on the node, no turn and no draft. */
     demand: (id: Id, product: ProductId): void => {
       registry.set(error, null)

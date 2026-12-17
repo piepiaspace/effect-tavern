@@ -26,6 +26,7 @@ export const postStagesFor = (scene: Scene, story: StoryLog, calls: ReturnType<t
     named,
     layer,
     theaters: listTheaters,
+    established,
     sceneContext,
     theater,
     patch,
@@ -109,20 +110,16 @@ export const postStagesFor = (scene: Scene, story: StoryLog, calls: ReturnType<t
       let ran = false
       const failedProducts: ProductId[] = []
       let failure: ModelError | NoModel | ConnectionError | undefined
+      const est = established(scene)
+      if (!est) return { ran, failedProducts, failure, theaters: outputs }
       const judged = gated ? list.filter((p) => p.judge && (!p.when || holds(p.when, work.context))) : []
-      const { skip } = yield* judgeTheaters({
-        scene: {
-          kind: "prose",
-          prose: proseOf(scene.reply),
-          playerLine: scene.input.text,
-          ...(scene.input.note !== undefined && { playerNote: scene.input.note }),
-        },
-        products: judged,
-      }).pipe(bound(calls, emit, undefined, { scene: { node: nodeId, path: chain(scene.parent) } }))
+      const { skip } = yield* judgeTheaters({ scene: est, products: judged }).pipe(
+        bound(calls, emit, undefined, { scene: { node: nodeId, path: chain(scene.parent) } }),
+      )
       yield* Effect.forEach(
         skip.length ? list.filter((p) => !skip.includes(p.id)) : list,
         (p) =>
-          theater(emit, p, scene, work, "auto").pipe(
+          theater(emit, p, est, work, "auto").pipe(
             Effect.flatMap((got) => {
               if (!Object.keys(got).length) return Effect.void
               ran = true

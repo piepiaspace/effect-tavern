@@ -390,7 +390,7 @@ export const openLogbook = (
             if (e.fault) callFaults.set(e, filedFault(e.fault, e.phase, failedAttempts))
             calls.push(e)
             if (e.fault && !e.via) failedAt = e.phase
-          } else if (e.node) {
+          } else if (e.kind === "change" && e.node) {
             node = e.node.id
             stopped = e.node.turn.end === "stopped"
             stages = e.node.turn.stages

@@ -18,7 +18,7 @@ import { PostStageId, setStage, type StageKey, type StageRecord } from "../stage
 import type { ObjectId } from "../storage.ts"
 import { applyPatch } from "../state.ts"
 import { isAutoTheater, type Theater } from "../theater.ts"
-import { executeRecord } from "../capabilities/record.ts"
+import { executeRecord, sceneOf, type EstablishedScene } from "../capabilities/record.ts"
 import { executeTheater } from "../capabilities/theater.ts"
 import { staged } from "../fragment.ts"
 import { bound } from "./bind.ts"
@@ -90,6 +90,23 @@ export const sceneFor = (
         from,
       }))
 
+  /** What a node established, as record, the theaters and the storybook's cues read it: its prose with the player's
+   *  line beside it, or the facts its command set down. None when it has neither: what the player only meant is not
+   *  a scene. */
+  const established = (t: Turn): EstablishedScene | undefined => {
+    const text = proseOf(t.reply)
+    if (text) {
+      return {
+        kind: "prose",
+        prose: text,
+        playerLine: t.input.text,
+        ...(t.input.note !== undefined && { playerNote: t.input.note }),
+      }
+    }
+    const facts = story.kept.get(t.id)?.facts
+    return facts === undefined ? undefined : { kind: "facts", facts }
+  }
+
   const project = (t: Turn): Node => derived.at(chain(t.id)).node()
   const change = (c: Log.Change<Turn>): Change => {
     const primary = c.node ?? c.nodes?.[0]
@@ -107,10 +124,12 @@ export const sceneFor = (
     anchorNodeId: NodeId,
     context: Context,
     baseState: Schema.Json,
-    scene: Pick<Turn, "input" | "reply" | "deliveries" | "seed">,
+    scene: Turn,
   ): Effect.Effect<RecordResult, TurnError> =>
     Effect.gen(function* () {
-      if (compiledState.isEmpty) return { patches: [], events: [] }
+      const est = established(scene)
+      if (compiledState.isEmpty || !est) return { patches: [], events: [] }
+      const read = sceneOf(est)
       const stateSignature = expand(compiledState.tsSignature, layer().names)
       const normalize = logic?.hasNormalize
         ? (next: Schema.Json, prev: Schema.Json) => logic.normalize(next, prev, scene.seed)
@@ -141,8 +160,8 @@ export const sceneFor = (
             ]
               .filter(Boolean)
               .join("\n"),
-            input: scene.input,
-            prose: proseOf(scene.reply),
+            input: read.input,
+            prose: read.prose,
             bake: bakeFull,
             resolvedModel: model,
           }),
@@ -152,12 +171,7 @@ export const sceneFor = (
         executeRecord({
           stateSpec: compiledState,
           priorState: baseState,
-          scene: {
-            kind: "prose",
-            prose: proseOf(scene.reply),
-            playerLine: scene.input.text,
-            ...(scene.input.note !== undefined && { playerNote: scene.input.note }),
-          },
+          scene: est,
           standingContext: {
             ...staged(layer(), context),
             hasPlayerCharacter: card.hasPlayerCharacter,
@@ -191,18 +205,13 @@ export const sceneFor = (
   const theater = (
     emit: Emit,
     t: Theater,
-    scene: Pick<Turn, "input" | "reply" | "deliveries">,
+    scene: EstablishedScene,
     { context }: Pick<ReturnType<typeof sceneContext>, "context">,
     mode: TheaterMode,
   ) =>
     executeTheater({
       theater: t,
-      scene: {
-        kind: "prose",
-        prose: proseOf(scene.reply),
-        playerLine: scene.input.text,
-        ...(scene.input.note !== undefined && { playerNote: scene.input.note }),
-      },
+      scene,
       mode,
       context,
       ...(!compiledState.isEmpty && { visibleState: compiledState.visibleState(context.state as Schema.Json) }),
@@ -350,6 +359,7 @@ export const sceneFor = (
     L,
     named,
     theaters,
+    established,
     project,
     change,
     sceneContext,

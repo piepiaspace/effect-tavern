@@ -81,7 +81,7 @@ test("model exchanges are kept for the logbook and the trace", async () => {
     const slow = lib.stories.create(id)
     const fast = lib.stories.create(id)
     const act = (story: number, text: string) =>
-      Effect.runPromise(Stream.runCollect(lib.turn(StoryId.make(story)).start({ kind: "act", input: { text } })))
+      Effect.runPromise(Stream.runCollect(lib.turn(StoryId.make(story)).start({ kind: "advance", input: { text } })))
     const holding = act(slow, "hold-this-story")
     const received = await Promise.race([
       first.promise,

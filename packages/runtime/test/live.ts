@@ -115,6 +115,7 @@ const print = (e: Event) => {
       if (e.phase === "narrate") process.stdout.write("  narrate ┃ ")
       return
     case "exchange":
+    case "plan":
       return
     case "delta":
       if (e.part.type === "text-delta") {
@@ -157,8 +158,9 @@ const program = Effect.gen(function* () {
       Effect.gen(function* () {
         const t0 = performance.now()
         console.log(`\n━━ turn ← ${t.parent ?? "root"}  "${t.input.text || `(note) ${t.input.note}`}"`)
-        yield* Stream.runForEach(S.act(t.parent === null ? null : NodeId.make(t.parent), t.input), (e) =>
-          Effect.sync(() => print(e)),
+        yield* Stream.runForEach(
+          S.advance({ parent: t.parent === null ? null : NodeId.make(t.parent), input: t.input }),
+          (e) => Effect.sync(() => print(e)),
         )
         console.log(`  ${Math.round(performance.now() - t0)}ms`)
       }),

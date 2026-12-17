@@ -7,7 +7,7 @@ import { RunId, NodeId, ProductId } from "@effect-tavern/runtime/src/ids.ts"
 // failed turn as ever; leaving the story calls a waiting reconnect off; nothing sends the action a second time.
 import * as L from "@effect-tavern/runtime/src/log.ts"
 import { TURN_END_FRAME } from "@effect-tavern/runtime/src/sse.ts"
-import type { Action } from "@effect-tavern/runtime/src/session.ts"
+import type { SessionCommand } from "@effect-tavern/runtime/src/session.ts"
 import assert from "node:assert/strict"
 import {
   card,
@@ -51,10 +51,10 @@ const delta = (text: string): Wire => ({ kind: "delta", part: { type: "text-delt
 
 // The scripted wire: a send or an attach is a stream the test feeds and then breaks (`cut`, as wire.ts reports a
 // failed read), ends with a 204 (`idle`), or closes. What the server holds is `server`: `GET /nodes` answers it.
-type Stream = { action?: Action; aborted: boolean; ends: Ends; emit: (...es: Wire[]) => void; cut: () => void }
+type Stream = { action?: SessionCommand; aborted: boolean; ends: Ends; emit: (...es: Wire[]) => void; cut: () => void }
 const streams: Stream[] = []
 const last = () => streams.at(-1)!
-const open = (action: Action | undefined, ends: Ends) => {
+const open = (action: SessionCommand | undefined, ends: Ends) => {
   let heard = false
   const s: Stream = {
     action,
@@ -417,7 +417,7 @@ test("(i) actions with no draft (a demand, a record retried): never `lost`, whic
   reset()
 })
 
-const drawless = (start: () => void, kind: Action["kind"]) => {
+const drawless = (start: () => void, kind: SessionCommand["kind"]) => {
   // offline at the POST: no event, then the reading fails
   start()
   down = true

@@ -22,9 +22,9 @@ import type { Draft } from "@effect-tavern/runtime/src/projection.ts"
 export type { Draft } from "@effect-tavern/runtime/src/projection.ts"
 import { textOf } from "@effect-tavern/runtime/src/journal.ts"
 import {
-  decodeAction,
+  decodeCommand,
   perform,
-  type Action,
+  type SessionCommand,
   type Event,
   type Events,
   type Phase,
@@ -43,16 +43,18 @@ export type { Call } from "@effect-tavern/runtime/src/session.ts"
 
 /** The phase an action is in before its first `stage`; a synchronous action (greet, checkout, setField, an idle
  *  skipStage) writes its node at once, the record's work; declining record may then probe the storybook's cues. */
-const first: Partial<Record<Action["kind"], Phase>> = {
-  act: "lookup",
+const first: Partial<Record<SessionCommand["kind"], Phase>> = {
+  advance: "lookup",
   swipe: "lookup",
   reword: "narrate",
   edit: "record",
 }
 /** The draft an action puts up, as the client draws it (client turn.ts): none for the ones that narrate nothing. */
-const draftInput = (s: Session, a: Action): Draft | null => {
-  if (a.kind === "act")
-    return { parent: a.parent === undefined ? s.log.head : a.parent, input: a.input, text: "", fresh: true }
+const draftInput = (s: Session, a: SessionCommand): Draft | null => {
+  if (a.kind === "advance")
+    return a.input
+      ? { parent: a.parent === undefined ? s.log.head : a.parent, input: a.input, text: "", fresh: true }
+      : null
   if (a.kind !== "swipe" && a.kind !== "reword" && a.kind !== "edit") return null
   const n = s.log.nodes.get(a.node)
   if (!n) return null // the action fails on its own
@@ -64,7 +66,7 @@ const draftInput = (s: Session, a: Action): Draft | null => {
   return { parent: n.parent, input: a.input ?? n.input, text: a.text ?? textOf(n.reply) }
 }
 
-const draftOf = (s: Session, a: Action): Draft | null => {
+const draftOf = (s: Session, a: SessionCommand): Draft | null => {
   const d = draftInput(s, a)
   if (!d?.input.invoke?.length || (d.parent !== null && !s.log.nodes.has(d.parent))) return d
   const catalog = s.activeContext(d.parent).playerCatalog
@@ -99,7 +101,7 @@ interface Background {
   readonly node: NodeId
 }
 
-export type ObservedAction = Action | { readonly kind: "motifs" | "handoff" | "dream"; readonly node: NodeId }
+export type ObservedAction = SessionCommand | { readonly kind: "motifs" | "handoff" | "dream"; readonly node: NodeId }
 export const makeTurn = (
   s: Session,
   observe: (action: ObservedAction, events: Events) => Events,
@@ -230,7 +232,7 @@ export const makeTurn = (
     }
     if (e.kind === "stage") {
       r.phase = e.phase
-      // A new passage opens under its own parent. Keep an act's original draft with its resolved invocations.
+      // A new passage opens under its own parent. Keep an advance's original draft with its resolved invocations.
       if (e.draft) {
         if (!r.draft || r.node !== undefined) r.draft = { parent: e.draft.parent, input: e.draft.input, text: "" }
       } else if (e.phase === "polish" || e.phase === "record") r.draft = null
@@ -242,7 +244,11 @@ export const makeTurn = (
   }
   /** A skip of a stage of the run in flight: the signal's (the run writes it, on its own streams); this response
    *  answers that write, or ends with the run when the stage was over before the skip reached it. */
-  const skip = (r: Run, node: NodeId, stage: Extract<Action, { kind: "skipStage" }>["stage"]): Stream.Stream<Out> => {
+  const skip = (
+    r: Run,
+    node: NodeId,
+    stage: Extract<SessionCommand, { kind: "skipStage" }>["stage"],
+  ): Stream.Stream<Out> => {
     if (!s.log.nodes.has(node)) throw new InvalidRequest({ message: `no node ${node}` })
     if (!r.send({ kind: "skip", node, stage })) throw new Busy()
     return subscribe(r).pipe(
@@ -277,7 +283,7 @@ export const makeTurn = (
     /** Decodes and submits an action; a busy turn accepts only a skip of one of its stages. A skip that names a run
      *  other than the one in flight (it ended, or never was) does nothing and is refused `RunOver` (a 204 on the wire). */
     start: (raw: unknown): Stream.Stream<Out> => {
-      const a = readInput(decodeAction, raw, "Invalid turn action")
+      const a = readInput(decodeCommand, raw, "Invalid turn action")
       if (a.kind === "skipStage" && a.runId !== undefined) {
         if (run?.id !== a.runId) throw new RunOver()
         return skip(run, a.node, a.stage)

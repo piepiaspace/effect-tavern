@@ -67,6 +67,7 @@ export const executeLookup = (input: LookupInput): Effect.Effect<LookupOutput, M
       seed: input.seed ?? (anchor === null ? 0 : anchor + 1),
       boundary: false,
       reused: false,
+      recall: true,
       input: line,
       openState,
       pre: here.context(openState),

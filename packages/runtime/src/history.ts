@@ -197,6 +197,8 @@ export const resolveWindow = (
   }
 }
 
+/** The narrator's transcript: each turn's line and the prose that answered it. A turn with no prose says nothing here:
+ *  its line was never answered, and what it did stands in the state (Cut 3 folds its narrative into an interlude). */
 export const narratorHistory = (path: readonly Turn[], sum?: Summary, start = 0): Msg[] => {
   path = epoch(path).slice(start)
   if (start > 0) {
@@ -214,7 +216,7 @@ export const narratorHistory = (path: readonly Turn[], sum?: Summary, start = 0)
           } as Msg,
         ]
       : []),
-    ...path.flatMap((t): Msg[] => [
+    ...path.filter(hasAssistantReply).flatMap((t): Msg[] => [
       ...(hasInput(t)
         ? [
             {

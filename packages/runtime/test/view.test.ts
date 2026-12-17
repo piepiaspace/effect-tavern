@@ -31,7 +31,7 @@ const calls = new Map<string, readonly Message[]>()
 beforeAll(async () => {
   S.setField(root, [{ op: "replace", path: "/局势", value: 8 }])
   await Effect.runPromise(
-    Stream.runForEach(S.act(root, { text: "", note: "继续" }), (e) =>
+    Stream.runForEach(S.advance({ parent: root, input: { text: "", note: "继续" } }), (e) =>
       Effect.sync(() => {
         if (e.kind === "call" && !e.product) calls.set(e.phase, e.msgs)
       }),
@@ -278,10 +278,13 @@ test("the catalog view, the same block in the preview and the turn (#168)", asyn
     calls.clear()
     await Effect.runPromise(
       Stream.runForEach(
-        runtime.act(runtime.greet(card.greetings[0]).node!.id, {
-          text: "",
-          note: "继续",
-          invoke: [ResourceId.make("card:manual")],
+        runtime.advance({
+          parent: runtime.greet(card.greetings[0]).node!.id,
+          input: {
+            text: "",
+            note: "继续",
+            invoke: [ResourceId.make("card:manual")],
+          },
         }),
         (e) =>
           Effect.sync(() => {
