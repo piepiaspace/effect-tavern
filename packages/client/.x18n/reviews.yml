@@ -39,6 +39,14 @@ sources:
     en: 4c02d44e44ab9
   packs.slotCustom:
     en: 10dfe7211e10bf
+  polish.tagCliche:
+    en: de0e1bb226720
+  polish.tagDensity:
+    en: fe35c6292dd96
+  polish.tagFiller:
+    en: 7714f4dae508b
+  polish.tagTone:
+    en: de29021841f8a
   providers.baseUrlExample:
     en: 3baa8e039be39
   providers.baseUrlOf:
@@ -73,6 +81,10 @@ sources:
     en: 3be7925838d5
   timeline.dropSubtree:
     en: 1babea493a44cb
+  workshop.storybook:
+    en: 7c72071104be4
+  workshop.storybookSummary:
+    en: 562d89904f941
   writing.caretMiddle:
     en: ddcd992ec0fc9
   writing.droppedEntry:
