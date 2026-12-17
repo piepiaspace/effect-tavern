@@ -170,7 +170,7 @@ export const homeSending = Atom.make<ReadonlySet<number>>(new Set<number>()).pip
  *  player adds one. What a library holds is read when it is opened (wire.ts `viewDepot`), never kept. */
 export const depots = Atom.make<readonly DepotRow[]>([]).pipe(Atom.keepAlive)
 export const secrets = Atom.make<readonly SecretView[]>([]).pipe(Atom.keepAlive)
-/** The model-name table (GET /models/names), read through provider names.ts `lookup`: a model id's name, owner, family. */
+/** The model-name table (GET /models/names), read through provider names.ts `identify`: a model id's name, owner, family. */
 export const names = Atom.make<Names>({}).pipe(Atom.keepAlive)
 export const routing = Atom.make<Routing>({}).pipe(Atom.keepAlive)
 export const defaultProxy = Atom.make<string | false | null>(null).pipe(Atom.keepAlive)

@@ -20,7 +20,8 @@ import {
 } from "@effect-tavern/runtime/src/fragment.ts"
 import { type Key, t } from "./i18n.ts"
 import type { HatId } from "@effect-tavern/runtime/src/ids.ts"
-import { bareModel, modelRows } from "./model-name.ts"
+import { splitId } from "@effect-tavern/provider/src/names.ts"
+import { modelRows } from "./model-name.ts"
 import type { Pair, Routing } from "./store.ts"
 /** A hat's name no other hat holds (runtime fragment.ts, the library's `hats.put` holds writes to the same rule). */
 export { uniqueAssetName } from "@effect-tavern/runtime/src/library.ts"
@@ -431,7 +432,7 @@ export const hatOptions = (hats: readonly Hat[]): RouteOption<HatId>[] =>
  *  the next turn on it fails naming the provider, so the trigger must not look unset. */
 export const staleModelOption = (providers: readonly Provider[], pair: Pair | undefined): StaleOption | undefined => {
   const s = stalePair(providers, pair)
-  return s && { value: pairKey(pair!), label: bareModel(s.model), reason: s.reason, glyph: s.model }
+  return s && { value: pairKey(pair!), label: splitId(s.model).bare, reason: s.reason, glyph: s.model }
 }
 /** A template id no template holds any more, shown as its id. */
 export const staleHatOption = (hats: readonly Hat[], id: HatId | null | undefined): StaleOption<HatId> | undefined =>

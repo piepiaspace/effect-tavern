@@ -3,7 +3,7 @@ import { Drawer as SdkDrawer, DrawerBackdrop, DrawerContent } from "@ui-sdk/soli
 // menu instead of <select>, a switch, a letter avatar, a name edited in place), the shells (a side drawer over the
 // detail card, a modal, the one delete confirm), and the small pure helpers the sections share. No state of a section
 // lives here.
-import { lookup } from "@effect-tavern/provider/src/names.ts"
+import { identify } from "@effect-tavern/provider/src/names.ts"
 import type { Format } from "@effect-tavern/provider/src/url.ts"
 import { Dynamic, type JSX } from "@solidjs/web"
 import { For, omit, Show } from "solid-js"
@@ -45,10 +45,8 @@ export const blurField = () => {
   if (field instanceof HTMLInputElement || field instanceof HTMLTextAreaElement) field.blur()
 }
 export { newId } from "./id.ts"
-/** A model's group: its owner when the name table knows it (`meta`, `anthropic`), else its id up to the first `-`, `/`
- *  or `_` (the prototype's grouping). Tracked: the table arrives after the lists. */
-const groupOf = (id: string) =>
-  lookup(names(), id)?.owner ?? (id.split(/[-/_]/)[0].toLowerCase() || t("common.default"))
+/** A model's group: its owner (provider names.ts `identify`). Tracked: the table arrives after the lists. */
+const groupOf = (id: string) => identify(names(), id).owner || t("common.default")
 export const grouped = <T extends string>(ids: readonly T[]): [string, T[]][] => {
   const by = new Map<string, T[]>()
   for (const id of ids) by.set(groupOf(id), [...(by.get(groupOf(id)) ?? []), id])

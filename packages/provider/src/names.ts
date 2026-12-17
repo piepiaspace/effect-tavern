@@ -7,12 +7,17 @@ export interface Named {
   name: string
   family: string
 }
-/** An id's last path segment, normalized the way relays vary it: case, `:tag` suffixes (an `:8b` size kept), a
- *  `-latest` tail, `3.7` for `3-7`, `_` for `-`. */
+/** The one cut of a model id: `bare` is the model, `path` what a relay files it under (`z-ai` of `z-ai/glm-5.3`, empty
+ *  without one). The id itself stays whole wherever it is stored or sent; only its name on screen is the bare one. */
+export const splitId = (id: string): { path: string; bare: string } => {
+  const at = id.lastIndexOf("/")
+  return at < 0 || at === id.length - 1 ? { path: "", bare: id } : { path: id.slice(0, at), bare: id.slice(at + 1) }
+}
+/** An id's bare name, normalized the way relays vary it: case, `:tag` suffixes (an `:8b` size kept), a `-latest` tail,
+ *  `3.7` for `3-7`, `_` for `-`. */
 const clean = (s: string) =>
-  s
-    .slice(s.lastIndexOf("/") + 1)
-    .toLowerCase()
+  splitId(s)
+    .bare.toLowerCase()
     .replace(/:(\d+b)\b/, "-$1")
     .replace(/:.*$/, "")
     .replace(/-latest$/, "")
@@ -39,10 +44,21 @@ const index = (names: Names) => {
   cache.set(names, map)
   return map
 }
-/** A relay's model id in the table, by its normalized last path segment (`muse-spark-1.1`, `meta/muse-spark-1.1` and
- *  `deepseek-ai/DeepSeek-V3` all hit), then without a date tail, else nothing (the caller falls back to the id). */
-export const lookup = (names: Names, id: string): Named | undefined => {
+/** What a model id says, read once for every view: its bare name and path, who makes it, and the table's entry. */
+export interface Identity {
+  path: string
+  bare: string
+  /** the table's owner, else the path's last part, else the bare name's first word: what the lists group by */
+  owner: string
+  /** the table's entry, by the normalized bare name (`muse-spark-1.1`, `meta/muse-spark-1.1` and
+   *  `deepseek-ai/DeepSeek-V3` all hit), then without a date tail */
+  known?: Named
+}
+export const identify = (names: Names, id: string): Identity => {
+  const { path, bare } = splitId(id)
   const m = index(names)
   const c = clean(id)
-  return m.get(c) ?? m.get(stripDate(c))
+  const known = m.get(c) ?? m.get(stripDate(c))
+  const owner = known?.owner ?? (path ? splitId(path).bare : bare.split(/[-_]/)[0]).toLowerCase()
+  return { path, bare, owner, ...(known && { known }) }
 }

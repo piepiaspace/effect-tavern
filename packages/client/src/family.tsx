@@ -5,7 +5,7 @@
 // ("deepseek-ai/DeepSeek-V3", "anthropic/claude-3.7-sonnet") counts; the first match wins. Only the slugs named here
 // are read into the bundle.
 import type { Driver } from "@effect-tavern/provider/src/decision.ts"
-import { lookup } from "@effect-tavern/provider/src/names.ts"
+import { identify } from "@effect-tavern/provider/src/names.ts"
 import Baichuan from "~icons/lobe/baichuan"
 import Claude from "~icons/lobe/claude"
 import Cohere from "~icons/lobe/cohere"
@@ -68,7 +68,7 @@ const FAMILIES: [RegExp, Glyph][] = [
   [/rwkv/, Rwkv],
 ]
 const familyGlyph = (id: string): Glyph => {
-  const m = lookup(names(), id)
+  const { known: m } = identify(names(), id)
   const s = (m ? `${m.owner}/${m.family}` : id).toLowerCase()
   return FAMILIES.find(([re]) => re.test(s))?.[1] ?? Cube
 }

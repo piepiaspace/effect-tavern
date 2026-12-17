@@ -8,7 +8,7 @@ import {
   type Driver,
 } from "@effect-tavern/provider/src/decision.ts"
 import { validProxyAddress } from "@effect-tavern/provider/src/proxy.ts"
-import { lookup } from "@effect-tavern/provider/src/names.ts"
+import { identify, splitId } from "@effect-tavern/provider/src/names.ts"
 import type { ModelEntry, Probe, Provider, SecretView } from "@effect-tavern/provider/src/providers.ts"
 import { normalize, plan, type Format, type UrlCode } from "@effect-tavern/provider/src/url.ts"
 import type { JSX } from "@solidjs/web"
@@ -55,7 +55,7 @@ import {
   Trash,
 } from "./icons.tsx"
 import { KeepTail } from "./keep-tail.tsx"
-import { bareModel } from "./model-name.ts"
+import { sharedNames } from "./model-name.ts"
 import { AddModelDialog, addModels, ModelDialog, removeModels } from "./models.tsx"
 import {
   modelOptions,
@@ -119,28 +119,25 @@ const providerOf = (id: string) => registry.get(providers).find((p) => p.id === 
 const secretOf = (p: Provider): SecretView | undefined => registry.get(secrets).find((s) => s.id === p.secret)
 /** A model id matches a search by itself or by its table name. */
 const hit = (id: string, q: string) =>
-  `${id} ${lookup(read(names)(), id)?.name ?? ""}`.toLowerCase().includes(q.toLowerCase())
-/** A model row's text: the table's name over the bare id, or that id alone when the table does not know it. The group
- *  above says the owner, the model's settings the whole id. */
-const ModelName = (props: { id: string }) => (
-  <Show
-    when={lookup(read(names)(), props.id)}
-    fallback={
-      <span class="m-name">
-        <KeepTail text={bareModel(props.id)} />
-      </span>
-    }
-  >
-    {(m) => (
-      <span class="m-name">
-        {m().name}
-        <span class="mono block text-caption font-normal text-ink-3">
-          <KeepTail text={bareModel(props.id)} />
-        </span>
-      </span>
-    )}
-  </Show>
-)
+  `${id} ${identify(read(names)(), id).known?.name ?? ""}`.toLowerCase().includes(q.toLowerCase())
+/** A model row's text: the table's name over the bare one, or the bare one alone when the table does not know it. The
+ *  group above says the owner; the whole id shows only where two rows of a group share a name (`twin`). */
+const ModelName = (props: { id: string; twin: boolean }) => {
+  const model = createMemo(() => identify(read(names)(), props.id))
+  const id = () => <KeepTail text={props.twin ? props.id : model().bare} />
+  return (
+    <span class="m-name">
+      <Show when={model().known} fallback={id()}>
+        {(m) => (
+          <>
+            {m().name}
+            <span class="mono block text-caption font-normal text-ink-3">{id()}</span>
+          </>
+        )}
+      </Show>
+    </span>
+  )
+}
 /** A button inside a group's summary: it acts, the summary does not fold. */
 const quiet = (run: () => void) => (e: MouseEvent) => (e.preventDefault(), e.stopPropagation(), run())
 const setUrl = (p: Provider, f: Format, url: string): Provider["endpoints"] => {
@@ -355,22 +352,25 @@ const ModelGroups = <T extends string>(props: {
   fallback: JSX.Element
   badge?: (ids: readonly T[]) => JSX.Element
   actions: (ids: readonly T[]) => JSX.Element
-  row: (id: () => T) => JSX.Element
+  row: (id: () => T, twin: () => boolean) => JSX.Element
 }) => (
   <For each={grouped(props.ids)} keyed={(g) => g[0]} fallback={props.fallback}>
-    {(g) => (
-      <details class="group" open={props.open}>
-        <summary>
-          <Next class="chev" />
-          <span>{g()[0]}</span>
-          {props.badge?.(g()[1])}
-          <span class="acts">{props.actions(g()[1])}</span>
-        </summary>
-        <For each={g()[1]} keyed={(id) => id}>
-          {(id) => <>{props.row(id)}</>}
-        </For>
-      </details>
-    )}
+    {(g) => {
+      const shared = createMemo(() => sharedNames(g()[1]))
+      return (
+        <details class="group" open={props.open}>
+          <summary>
+            <Next class="chev" />
+            <span>{g()[0]}</span>
+            {props.badge?.(g()[1])}
+            <span class="acts">{props.actions(g()[1])}</span>
+          </summary>
+          <For each={g()[1]} keyed={(id) => id}>
+            {(id) => <>{props.row(id, () => shared().has(splitId(id()).bare))}</>}
+          </For>
+        </details>
+      )
+    }}
   </For>
 )
 
@@ -1111,13 +1111,13 @@ const ProviderDetail = (props: {
                       <Trash />
                     </Tip>
                   )}
-                  row={(id) => {
+                  row={(id, twin) => {
                     const probe = () => test(id())
                     return (
                       <>
                         <div class="m-row">
                           <Family id={id()} />
-                          <ModelName id={id()} />
+                          <ModelName id={id()} twin={twin()} />
                           {/* the test's slot: one width through its states, so the row never reflows; a
                               result shows the time or 失败, and a press tests again */}
                           <ProbeButton
@@ -1416,12 +1416,12 @@ const SyncDrawer = (props: { id: string; ready: () => Promise<void>; onClose: ()
                         </button>
                       </>
                     )}
-                    row={(id) => {
+                    row={(id, twin) => {
                       const added = () => x().models.some((m) => m.id === id())
                       return (
                         <div class={{ "m-row": true, added: added() }}>
                           <Family id={id()} />
-                          <ModelName id={id()} />
+                          <ModelName id={id()} twin={twin()} />
                           <button
                             type="button"
                             class="icon sm"
