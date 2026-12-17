@@ -1,4 +1,4 @@
-import { NodeId, StoryId, isResourceId } from "@effect-tavern/runtime/src/ids.ts"
+import { NodeId, RunId, StoryId, isResourceId } from "@effect-tavern/runtime/src/ids.ts"
 import type { Schema } from "effect"
 import { isComposerTheater } from "@effect-tavern/runtime/src/theater.ts"
 import { getAtPointer, normalizePointer } from "@effect-tavern/runtime/src/state.ts"
@@ -21,7 +21,7 @@ const jsonOf = (raw: string): Schema.Json => {
 /** `path=value` as the patch op that sets it: `add` on an object member replaces it or creates it (RFC 6902). */
 const setOp = (path: string, raw: string) => ({ op: "add" as const, path: normalizePointer(path), value: jsonOf(raw) })
 const help =
-  "/greet [index], /act text, /note text, /pin resource-id text, /set /path=value, /notes [key|json], /forget key, /dream [node], /swipe [node], /reword [note], /checkout node|root, /tree, /context, /detail [node], /inspect [node], /attach, /stop, /quit"
+  "/greet [index], /act text, /note text, /pin resource-id text, /set /path=value, /notes [key|json], /forget key, /dream [node], /swipe [node], /reword [note], /checkout node|root, /tree, /context, /detail [node], /inspect [node], /attach, /stop [run], /quit"
 
 export const play = async (
   host: CliHost,
@@ -49,6 +49,7 @@ export const play = async (
   const emit = (event: CliEvent) => {
     if (event.kind === "change") head = event.head
     if (options.jsonl) console.log(JSON.stringify(event))
+    else if (event.kind === "run" || (event.kind === "attach" && event.runId)) console.error(`[run ${event.runId}]`)
     else if (event.kind === "stage") console.error(`[${event.phase}]`)
     else if (event.kind === "delta" && event.part.type === "text-delta") process.stdout.write(event.part.text)
     else if (event.kind === "attach" && event.draft?.text) process.stdout.write(event.draft.text)
@@ -175,7 +176,7 @@ export const play = async (
       case "/attach":
         return attach()
       case "/stop":
-        show("stop", await host.stop(story))
+        show("stop", await host.stop(story, rest ? RunId.make(rest) : undefined))
         return
       default:
         throw new Error(`unknown command ${command}; /help lists commands`)
@@ -183,10 +184,12 @@ export const play = async (
   }
   console.error(`story ${story}`)
   if (options.jsonl) console.log(JSON.stringify({ kind: "story", id: story }))
-  const stop = () => {
-    void host.stop(story).catch((e) => console.error(String(e)))
+  // a person's stop: the run named, or whatever runs now
+  const stop = (runId?: RunId) => {
+    void host.stop(story, runId).catch((e) => console.error(String(e)))
   }
-  process.on("SIGINT", stop)
+  const interrupt = () => stop()
+  process.on("SIGINT", interrupt)
   try {
     await attach()
     if (opens)
@@ -216,8 +219,9 @@ export const play = async (
         await line(text)
         continue
       }
-      if (text === "/stop") {
-        stop()
+      const stopping = /^\/stop(?:\s+(\S+))?\s*$/.exec(text)
+      if (stopping) {
+        stop(stopping[1] ? RunId.make(stopping[1]) : undefined)
         continue
       }
       pending = pending.then(async () => {
@@ -233,6 +237,6 @@ export const play = async (
     await pending
     await host.drain?.(30_000)
   } finally {
-    process.off("SIGINT", stop)
+    process.off("SIGINT", interrupt)
   }
 }

@@ -66,7 +66,10 @@ test("a host without a page serves the API alone", async () => {
       const greeting = { kind: "greet" }
       const localEvents = await collect(lib.submit(direct, greeting))
       const remoteEvents = sse(await (await http(remote, "/", "POST", greeting)).text())
-      assert.deepEqual(wired(localEvents), remoteEvents)
+      // each run its own id, the rest the same
+      const unnamed = (es: unknown) =>
+        JSON.parse(JSON.stringify(es).replace(/"runId":"[^"]+"/g, '"runId":"*"')) as unknown
+      assert.deepEqual(unnamed(wired(localEvents)), unnamed(remoteEvents))
       assert.ok(!JSON.stringify(localEvents).includes("PRIVATE FICTION"))
 
       for (const invalid of [

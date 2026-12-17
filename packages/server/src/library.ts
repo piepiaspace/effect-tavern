@@ -6,6 +6,7 @@ import {
   PackId,
   PersonaId,
   ProviderId,
+  type RunId,
   SecretId,
   StoryId,
 } from "@effect-tavern/runtime/src/ids.ts"
@@ -93,7 +94,7 @@ import {
 } from "@effect-tavern/runtime/src/session.ts"
 import { Effect, Schema, Stream } from "effect"
 import type { Code } from "./term/index.ts"
-import type { Failure, TimelineEvent } from "@effect-tavern/runtime/src/projection.ts"
+import type { Failure, RunStart, TimelineEvent } from "@effect-tavern/runtime/src/projection.ts"
 import type { Data } from "./data.ts"
 import type { ViewRows } from "./sqlite-view.ts"
 import { leasedMediaCas, memoryMediaCas, type MediaCas } from "./media-cas.ts"
@@ -124,7 +125,7 @@ import { SESSIONS, sessionCache } from "./session-cache.ts"
 
 type StoryPatch = typeof StoryPatchPayload.Type
 export type PublicError = Failure & { kind: "error"; code: Code; phase: Phase }
-export type PublicEvent = TimelineEvent | PublicError
+export type PublicEvent = TimelineEvent | PublicError | RunStart
 
 /** No pair for the stage and no environment model. Its `code` rides the stream's `error` event (serve.ts), so the client
  *  offers its way into Settings → 默认模型 without reading the message; a pair with no connection (providers.ts
@@ -681,7 +682,7 @@ export const library = ({
       const at = turn.attach()
       return at && { ...at, events: events(id, session, at.events) }
     },
-    stop: (id: StoryId) => open(id).turn.stop(),
+    stop: (id: StoryId, runId?: RunId) => open(id).turn.stop(runId),
     drop: (id: StoryId, node: NodeId) => {
       const { session, turn } = open(id)
       return timelineChange(session, turn.drop(node))

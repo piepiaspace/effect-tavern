@@ -34,6 +34,7 @@ import { backup, disposition, markdown } from "./export.ts"
 import { diagnose, publicFailure } from "./failure.ts"
 import type { Library, PublicEvent } from "./library.ts"
 import { readInput } from "./request-input.ts"
+import { RunOver } from "./turn.ts"
 import type { Wire } from "./wire.ts"
 
 /** A request's body as bytes, up to `limit` bytes: 1 MB for what is a setting or an action, the card ceiling
@@ -584,10 +585,10 @@ export const handle = (
       .handle("dream", ({ headers, params }) =>
         onNode(headers, params, ({ story, id }) => (lib.turn(story).dream(id), { dreaming: id }), 400),
       )
-      .handle("stop", ({ headers }) => {
+      .handle("stop", ({ headers, query }) => {
         const story = requireStory(headers["x-tavern-story"])
         if (typeof story !== "number") return Effect.succeed(story)
-        return reply(() => ({ stopped: lib.stop(story) }))
+        return reply(() => ({ stopped: lib.stop(story, query.runId) }))
       }),
   )
 
@@ -601,7 +602,12 @@ export const handle = (
         return yield* replyResponse(() => {
           lib.session(story)
           const action = parseJsonBody(raw, (u) => u)
-          return streamResponse(lib.submit(story, action), undefined, keepaliveMs)
+          try {
+            return streamResponse(lib.submit(story, action), undefined, keepaliveMs)
+          } catch (e) {
+            if (e instanceof RunOver) return HttpServerResponse.empty({ status: 204 }) // a skip for a run gone: nothing
+            throw e
+          }
         })
       }),
     ),
@@ -616,11 +622,8 @@ export const handle = (
         }
         const at = lib.attach(story)
         if (!at) return HttpServerResponse.empty({ status: 204 })
-        return streamResponse(
-          at.events,
-          ["attach", { phase: at.phase, draft: at.draft, ...(at.node !== undefined && { node: at.node }) }],
-          keepaliveMs,
-        )
+        const { events, ...snapshot } = at // the run's id, its phase, its node once on one, its draft
+        return streamResponse(events, ["attach", snapshot], keepaliveMs)
       }),
     ),
     HttpRouter.route("GET", "/stories/:id/export.md", () =>
