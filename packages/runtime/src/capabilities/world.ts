@@ -1,11 +1,32 @@
 // WorldEngine: a card's world with no model and no story. Its state shape and starting state, what its code derives
-// and does on a player's action (in the code sandbox), whether a condition holds at a state, and a player's own edit
-// checked against the shape. A story settles its turns through the same parts (derived.ts, session.ts).
-import { Context, Effect, JsonPatch, Option, Schema } from "effect"
-import { Cond, holds } from "../cond.ts"
-import { applyPatch, compileState, JsonPatchOp, StateError, StateSpec, type CompiledState } from "../state.ts"
-import { compileCardLogic, type CompiledLogic } from "../state-check.ts"
-import { CapabilityError, CodeSandbox } from "./env.ts"
+// and does on a player's action (in the code sandbox), whether a condition holds at a state, a player's own edit
+// checked against the shape and against what card.logic alone writes, and where its storybook stands: the active knots
+// once pure diverts settle, their stage switches and any conflict between them. Cue diverts need a model and are the
+// divert capability's (divert.ts). A story settles its turns through the same parts (derived.ts, session.ts).
+import { Context, Effect, JsonPatch, Schema } from "effect"
+import { Cond, holds, type State as Paths } from "../cond.ts"
+import { mergeKnotPolicies, PIPELINE_STAGES, PipelinePolicy } from "../plan.ts"
+import {
+  applyPatch,
+  compileState,
+  fieldMeta,
+  JsonPatchOp,
+  StateError,
+  StateSpec,
+  type CompiledState,
+} from "../state.ts"
+import { refuseLogicOwned } from "../state-authority.ts"
+import type { CompiledLogic } from "../state-check.ts"
+import {
+  KnotId,
+  KnotKind,
+  planDiverts,
+  projectedKnots,
+  settlePureDiverts,
+  startKnots,
+  StorybookSpec,
+} from "../storybook.ts"
+import { CapabilityError, CodeSandbox, sandboxedLogic } from "./env.ts"
 
 /** A player's action through the card's `act`: the patch that takes the state there (normalized as a turn's would
  *  be), the turn's events with the action's appended, and the act's count on the node. The seed is the node's and the
@@ -21,17 +42,19 @@ export const computeLogicAct = (
   readonly patches: JsonPatch.JsonPatch
   readonly events: readonly string[]
   readonly actSeq: number
+  /** What the act tells of itself, for the prose to come; a story keeps none yet. */
+  readonly narrative?: readonly string[]
 } => {
   const actSeq = (turn.actSeq ?? 0) + 1
   const seed = (((nodeId + 1) * 2654435761) ^ (actSeq * 1013904223)) >>> 0
   const result = logic.act(currentState, action, seed)
   const patches = compiledState.bakePatch(currentState, result.state, (next, prev) => logic.normalize(next, prev, seed))
   const events = result.events?.length ? [...turn.events, ...result.events] : turn.events
-  return { patches, events, actSeq }
+  return { patches, events, actSeq, ...(result.narrative?.length && { narrative: result.narrative }) }
 }
 
-/** A player's own edit: every op lands on a path the shape has, a required field is never removed, and the state after
- *  it is valid. Throws StateError. */
+/** A player's own edit: every op lands on a path the shape has, a required field is never removed, nothing card.logic
+ *  alone writes changes, and the state after it is valid. Throws StateError. */
 export const validateSetFieldPatches = (
   compiledState: CompiledState,
   currentState: Schema.Json,
@@ -45,7 +68,9 @@ export const validateSetFieldPatches = (
       throw new StateError({ message: `${op.path}: cannot remove required state field` })
     if ((op.op === "add" || op.op === "replace") && node.validate) node.validate(op.value)
   }
-  compiledState.validate(applyPatch(currentState, patches))
+  const next = applyPatch(currentState, patches)
+  refuseLogicOwned(compiledState, currentState, next)
+  compiledState.validate(next)
 }
 
 const WorldSource = {
@@ -63,6 +88,9 @@ export const WorldActInput = Schema.Struct({
   node: Schema.Int,
   actSeq: Schema.optionalKey(Schema.Int),
   events: Schema.optionalKey(Schema.Array(Schema.String)),
+  /** The storybook and the knots active before the act: its pure diverts settle on the state the act leaves. */
+  storybook: Schema.optionalKey(StorybookSpec),
+  activeKnots: Schema.optionalKey(Schema.Array(KnotId)),
 })
 export type WorldActInput = typeof WorldActInput.Type
 export const WorldActOutput = Schema.Struct({
@@ -71,6 +99,9 @@ export const WorldActOutput = Schema.Struct({
   actSeq: Schema.Int,
   state: Schema.Json,
   derived: Schema.Record(Schema.String, Schema.Json),
+  narrative: Schema.optionalKey(Schema.Array(Schema.String)),
+  /** The active knots after the act, when a storybook was handed in. */
+  activeKnots: Schema.optionalKey(Schema.Array(KnotId)),
 })
 export type WorldActOutput = typeof WorldActOutput.Type
 
@@ -92,6 +123,35 @@ export type WorldHoldsInput = typeof WorldHoldsInput.Type
 export const WorldHoldsOutput = Schema.Struct({ holds: Schema.Boolean })
 export type WorldHoldsOutput = typeof WorldHoldsOutput.Type
 
+export const WorldStoryInput = Schema.Struct({
+  ...WorldSource,
+  storybook: StorybookSpec,
+  /** The knots active so far; the storybook's start knots when absent. */
+  activeKnots: Schema.optionalKey(Schema.Array(KnotId)),
+  state: Schema.Json,
+  events: Schema.optionalKey(Schema.Array(Schema.String)),
+})
+export type WorldStoryInput = typeof WorldStoryInput.Type
+const CueProbe = Schema.Struct({
+  id: Schema.String,
+  from: KnotId,
+  to: KnotId,
+  label: Schema.String,
+  cue: Schema.String,
+})
+export const WorldStoryOutput = Schema.Struct({
+  /** The active knots once every pure `when` divert has settled. */
+  activeKnots: Schema.Array(KnotId),
+  /** The active knots whose own `when` holds: what the narrator would read. */
+  knots: Schema.Array(Schema.Struct({ id: KnotId, kind: KnotKind, title: Schema.String, brief: Schema.String })),
+  /** The stage switches the active knots declare together, and the stages where two of them disagree. */
+  pipeline: PipelinePolicy,
+  conflicts: Schema.Array(Schema.Struct({ stage: Schema.Literals(PIPELINE_STAGES), off: KnotId, on: KnotId })),
+  /** The cue diverts that may fire from here: a model reads them over a scene (divert.ts). */
+  cues: Schema.Array(CueProbe),
+})
+export type WorldStoryOutput = typeof WorldStoryOutput.Type
+
 const refused = (code: "rejected" | "sandbox-fault") => (e: unknown) =>
   new CapabilityError({ capability: "world", code, message: e instanceof Error ? e.message : String(e) })
 
@@ -100,18 +160,7 @@ const worldFor = (source: { readonly stateSpec?: StateSpec; readonly logic?: str
   Effect.gen(function* () {
     const compiled = yield* Effect.try({ try: () => compileState(source.stateSpec), catch: refused("rejected") })
     if (source.logic === undefined) return { compiled, logic: undefined }
-    const sandbox = yield* Effect.serviceOption(CodeSandbox)
-    if (Option.isNone(sandbox))
-      return yield* new CapabilityError({
-        capability: "world",
-        code: "sandbox-fault",
-        message: "the card's code runs in a code sandbox; none was provided",
-      })
-    const logic = yield* Effect.try({
-      try: () => compileCardLogic(source.logic!, sandbox.value.preparePure),
-      catch: refused("sandbox-fault"),
-    })
-    return { compiled, logic }
+    return { compiled, logic: yield* sandboxedLogic("world", source.logic) }
   })
 
 /** The world's scope at a state: the state and what its code derives from it. */
@@ -119,6 +168,35 @@ const settled = (logic: CompiledLogic | undefined, state: Schema.Json): WorldSta
   state,
   derived: logic?.hasDerive ? { ...logic.derive(state) } : {},
 })
+/** What a condition reads at a state: the state, what is derived, and each field's metadata (a story adds its lore). */
+const scopeAt = (compiled: CompiledState, logic: CompiledLogic | undefined, state: Schema.Json): Paths => ({
+  ...settled(logic, state),
+  meta: fieldMeta(compiled, state),
+})
+
+/** Where a storybook stands at a state: pure diverts settled, the knots read, their switches and the cues ahead. */
+export const storyAt = (
+  spec: StorybookSpec,
+  active: readonly KnotId[] | undefined,
+  scope: Paths,
+  events: readonly string[],
+): WorldStoryOutput => {
+  const activeKnots = settlePureDiverts(spec, active ?? startKnots(spec), scope, events)
+  const byId = new Map(spec.knots.map((k) => [k.id, k]))
+  const { policy, conflicts } = mergeKnotPolicies(activeKnots.flatMap((id) => byId.get(id) ?? []))
+  return {
+    activeKnots: [...activeKnots],
+    knots: projectedKnots(spec, activeKnots, scope, events).map((k) => ({
+      id: k.id,
+      kind: k.kind,
+      title: k.title,
+      brief: k.brief,
+    })),
+    pipeline: policy,
+    conflicts: [...conflicts],
+    cues: [...planDiverts(spec, activeKnots, scope, events).cueProbes],
+  }
+}
 
 export const worldAct = (input: WorldActInput): Effect.Effect<WorldActOutput, CapabilityError> =>
   Effect.gen(function* () {
@@ -139,7 +217,18 @@ export const worldAct = (input: WorldActInput): Effect.Effect<WorldActOutput, Ca
           input.node,
           input.action,
         )
-        return { ...out, events: [...out.events], ...settled(logic, applyPatch(input.state, out.patches)) }
+        const state = applyPatch(input.state, out.patches)
+        const events = [...out.events]
+        return {
+          ...out,
+          events,
+          ...(out.narrative && { narrative: [...out.narrative] }),
+          ...settled(logic, state),
+          ...(input.storybook && {
+            activeKnots: storyAt(input.storybook, input.activeKnots, scopeAt(compiled, logic, state), events)
+              .activeKnots,
+          }),
+        }
       },
       catch: (e) => refused(e instanceof StateError ? "rejected" : "sandbox-fault")(e),
     })
@@ -159,9 +248,17 @@ export const worldPatch = (input: WorldPatchInput): Effect.Effect<WorldStateOutp
 
 export const worldHolds = (input: WorldHoldsInput): Effect.Effect<WorldHoldsOutput, CapabilityError> =>
   Effect.gen(function* () {
-    const { logic } = yield* worldFor(input)
-    const scope = settled(logic, input.state)
-    return { holds: holds(input.when, scope, input.events ?? []) }
+    const { compiled, logic } = yield* worldFor(input)
+    return { holds: holds(input.when, scopeAt(compiled, logic, input.state), input.events ?? []) }
+  })
+
+export const worldStory = (input: WorldStoryInput): Effect.Effect<WorldStoryOutput, CapabilityError> =>
+  Effect.gen(function* () {
+    const { compiled, logic } = yield* worldFor(input)
+    return yield* Effect.try({
+      try: () => storyAt(input.storybook, input.activeKnots, scopeAt(compiled, logic, input.state), input.events ?? []),
+      catch: refused("sandbox-fault"),
+    })
   })
 
 export class WorldEngine extends Context.Service<
@@ -170,9 +267,15 @@ export class WorldEngine extends Context.Service<
     readonly act: (input: WorldActInput) => Effect.Effect<WorldActOutput, CapabilityError>
     readonly patch: (input: WorldPatchInput) => Effect.Effect<WorldStateOutput, CapabilityError>
     readonly holds: (input: WorldHoldsInput) => Effect.Effect<WorldHoldsOutput, CapabilityError>
+    readonly story: (input: WorldStoryInput) => Effect.Effect<WorldStoryOutput, CapabilityError>
   }
 >()("tavern/WorldEngine") {
-  static readonly live: WorldEngine["Service"] = { act: worldAct, patch: worldPatch, holds: worldHolds }
+  static readonly live: WorldEngine["Service"] = {
+    act: worldAct,
+    patch: worldPatch,
+    holds: worldHolds,
+    story: worldStory,
+  }
 }
 
 const run = <A>(effect: Effect.Effect<A, CapabilityError>, sandbox?: CodeSandbox["Service"]): Promise<A> =>
@@ -184,3 +287,5 @@ export const patch = (input: WorldPatchInput, sandbox?: CodeSandbox["Service"]):
   run(WorldEngine.live.patch(input), sandbox)
 export const holdsAt = (input: WorldHoldsInput, sandbox?: CodeSandbox["Service"]): Promise<WorldHoldsOutput> =>
   run(WorldEngine.live.holds(input), sandbox)
+export const story = (input: WorldStoryInput, sandbox?: CodeSandbox["Service"]): Promise<WorldStoryOutput> =>
+  run(WorldEngine.live.story(input), sandbox)

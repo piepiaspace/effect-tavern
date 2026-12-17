@@ -21,6 +21,7 @@ import { prose as proseOf, type Input, type Turn } from "../journal.ts"
 import type { Disclosure } from "../lore.ts"
 import { ModelRouter, TurnSignalRef, type ModelFailure } from "../capabilities/env.ts"
 import type { State as Paths } from "../cond.ts"
+import type { OffstageAsk } from "../capabilities/prompt.ts"
 import type { Decided } from "../pipeline/calls.ts"
 import { failed } from "../pipeline/scene.ts"
 import { untilStop } from "../pipeline/signal.ts"
@@ -77,6 +78,37 @@ export const openTurn = (
   )
   return { deliveries, looked: [...base.read, ...added.flatMap((r) => r.disclosures)] }
 }
+
+/** The lookup stage's document: what the turn already reads, the state, the last scene, the dormant notes'
+ *  directory, and the catalog of what may still be read. */
+const lookupDocument = (o: {
+  readonly ask: OffstageAsk
+  readonly pre: Paths
+  readonly input: Input
+  readonly told: readonly DeliverySnapshot[]
+  readonly lookup: ReturnType<typeof contextLookup>
+  readonly state: string | undefined
+  readonly history: readonly { input: string; prose: string }[]
+  readonly dormant: Notes
+  readonly queryText: string
+  readonly includeJudge: boolean
+  readonly codeMode: boolean
+}) =>
+  o.ask(
+    o.pre,
+    o.input,
+    lookupAsk({
+      context: o.told.map(o.lookup.told),
+      state: o.state,
+      derived: o.codeMode ? (o.pre.derived as Readonly<Record<string, unknown>> | undefined) : undefined,
+      history: o.history,
+      codeMode: o.codeMode,
+      notes: noteDirectory(o.dormant, { grouped: o.codeMode }),
+      catalog: catalogBlock(o.lookup.catalog(o.queryText, { includeJudge: o.includeJudge }), {
+        includeJudge: o.includeJudge,
+      }),
+    }),
+  )
 
 export interface PrepareTurnInput {
   readonly path: readonly Turn[]
@@ -304,22 +336,21 @@ export const makePrepareTurn = (deps: ContextEngineDeps) => {
 
       const llmStep = Effect.gen(function* () {
         const includeJudge = !judgesEvaluated
-        const view = lookup.catalog(queryText, { includeJudge })
         const model = yield* router.modelFor("lookup")
         const messages = (codeMode: boolean) =>
-          ask(
+          lookupDocument({
+            ask,
             pre,
             input,
-            lookupAsk({
-              context: latest([...resident, ...deliveries]).map(lookup.told),
-              state: visibleStateText,
-              derived: codeMode ? (pre.derived as Readonly<Record<string, unknown>> | undefined) : undefined,
-              history,
-              codeMode,
-              notes: noteDirectory(dormant, { grouped: codeMode }),
-              catalog: catalogBlock(view, { includeJudge }),
-            }),
-          )
+            told: latest([...resident, ...deliveries]),
+            lookup,
+            state: visibleStateText,
+            history,
+            dormant,
+            queryText,
+            includeJudge,
+            codeMode,
+          })
         const validateCommit = (val: typeof LookupOutput.Type): CommitCheck<typeof LookupOutput.Type> => {
           const deliver = [...new Set(val.deliver)]
           const check = lookup.planDeliveries(deliver)

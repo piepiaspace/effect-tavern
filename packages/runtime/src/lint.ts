@@ -29,6 +29,8 @@ import {
   type ResolvedNode,
 } from "./state.ts"
 import { checkCondAgainstState, checkPatchAgainstState } from "./state-check.ts"
+import { logicOwnedUnwritten } from "./state-authority.ts"
+import { dottedPath as dotted, schemaPathOf as schemaPath } from "./state-schema.ts"
 import { mergeKnotPolicies } from "./plan.ts"
 import { checkStorybook, type StorybookKnot } from "./storybook.ts"
 import {
@@ -59,6 +61,7 @@ export interface Diagnostic {
 }
 export interface LintOptions {
   readonly derivedKeys?: ReadonlySet<string> // what card.logic.derive returned on the initial state
+  readonly logicWrites?: boolean // card.logic declares an `act` or a `normalize` (unknown when it was not compiled)
 }
 type Rule = (card: Card, compiled: CompiledState, options: LintOptions) => Diagnostic[]
 
@@ -88,13 +91,6 @@ const varOf = (path: string): Var => {
   return { ns: "state", pointer: parseScopePath(path).pointer }
 }
 const varKey = (v: Var) => ("pointer" in v ? "s:" + v.pointer : v.ns + ":" + v.key)
-const dotted = (pointer: string) => pointerToTokens(pointer).join(".")
-/** A field's place in the card: its node in the state schema. */
-const schemaPath = (pointer: string) =>
-  "state.schema" +
-  pointerToTokens(pointer)
-    .map((t) => (/^\d+$|^-$/.test(t) ? ".items" : ".properties." + t))
-    .join("")
 const put = (doc: unknown, pointer: string, value: unknown): Record<string, unknown> => {
   const root = structuredClone(doc && typeof doc === "object" ? doc : {}) as Record<string, unknown>
   const tokens = pointerToTokens(pointer)
@@ -598,6 +594,7 @@ const rules: Rule[] = [
       ),
     )
   },
+  logicOwnedUnwritten,
   // A hidden field the player never sees and nothing reads is a switch wired to nothing.
   // When opaque author scripts (`card.logic` or scripted `card.views`) are present, stop guessing reads.
   (card, compiled) => {

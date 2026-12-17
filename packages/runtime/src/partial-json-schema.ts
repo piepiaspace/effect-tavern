@@ -59,3 +59,30 @@ export const partialJsonSchema = (schema: Record<string, unknown>): Record<strin
   if (Object.keys(definitions).length) result.$defs = definitions
   return result
 }
+
+/** The state schema without the properties card.logic owns (`"x-authority": "logic"`, state-authority.ts): what a
+ *  writer other than card.logic may write. */
+export const withoutLogicOwned = (schema: Record<string, unknown>): Record<string, unknown> => {
+  const defs = (schema.$defs ?? {}) as Record<string, unknown>
+  const owned = (node: unknown): boolean => {
+    if (!node || typeof node !== "object") return false
+    const n = node as Record<string, unknown>
+    if (n["x-authority"] === "logic") return true
+    return typeof n.$ref === "string" && n.$ref.startsWith("#/$defs/") && owned(defs[n.$ref.slice(8)])
+  }
+  const walk = (node: unknown): unknown => {
+    if (Array.isArray(node)) return node.map(walk)
+    if (!node || typeof node !== "object") return node
+    const out: Record<string, unknown> = {}
+    for (const [k, v] of Object.entries(node as Record<string, unknown>)) {
+      if (k === "properties" && v && typeof v === "object" && !Array.isArray(v)) {
+        const kept = Object.entries(v as Record<string, unknown>).filter(([, p]) => !owned(p))
+        out[k] = Object.fromEntries(kept.map(([name, p]) => [name, walk(p)]))
+      } else out[k] = walk(v)
+    }
+    if (Array.isArray(out.required) && out.properties && typeof out.properties === "object")
+      out.required = (out.required as string[]).filter((r) => Object.hasOwn(out.properties as object, r))
+    return out
+  }
+  return walk(schema) as Record<string, unknown>
+}

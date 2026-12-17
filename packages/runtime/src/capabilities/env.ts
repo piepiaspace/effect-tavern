@@ -8,7 +8,7 @@ import type { OnExchange } from "@effect-tavern/provider/src/exchange.ts"
 import type { StageOptions } from "@effect-tavern/provider/src/stage.ts"
 import { readFault } from "@effect-tavern/provider/src/fault.ts"
 import type { ConnectionError, NoModel } from "@effect-tavern/provider/src/providers.ts"
-import { Context, Effect, Schema } from "effect"
+import { Context, Effect, Option, Schema } from "effect"
 import type { Line } from "../decision.ts"
 import type { Hat } from "../fragment.ts"
 import type { callsFor, Decided } from "../pipeline/calls.ts"
@@ -16,7 +16,7 @@ import type { TurnSignal } from "../pipeline/signal.ts"
 import type { RunCodeModeEffect } from "../sandbox/index.ts"
 import type { Event, Phase } from "../session.ts"
 import { Rejected } from "../rejected.ts"
-import type { PureInvoker } from "../state-check.ts"
+import { compileCardLogic, type PureInvoker } from "../state-check.ts"
 
 /** A signal nobody sends, with no state of its own: a Reference's default is made once and kept, so it must never be
  *  `unsignalled()` (whose prose mark would leak from one run to the next). A run that can be stopped provides its own
@@ -128,6 +128,7 @@ export const CapabilityName = Schema.Literals([
   "theater",
   "handoff",
   "dream",
+  "divert",
 ])
 export type CapabilityName = typeof CapabilityName.Type
 
@@ -161,3 +162,20 @@ export const asCapabilityError =
       fault,
     })
   }
+
+/** The card's code compiled in the sandbox the caller provides; refused when there is none. */
+export const sandboxedLogic = (capability: CapabilityName, source: string) =>
+  Effect.gen(function* () {
+    const sandbox = yield* Effect.serviceOption(CodeSandbox)
+    if (Option.isNone(sandbox))
+      return yield* new CapabilityError({
+        capability,
+        code: "sandbox-fault",
+        message: "the card's code runs in a code sandbox; none was provided",
+      })
+    return yield* Effect.try({
+      try: () => compileCardLogic(source, sandbox.value.preparePure),
+      catch: (e) =>
+        new CapabilityError({ capability, code: "sandbox-fault", message: e instanceof Error ? e.message : String(e) }),
+    })
+  })

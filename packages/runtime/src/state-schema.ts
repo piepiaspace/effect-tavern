@@ -13,6 +13,9 @@ export interface StateAnnotations {
   readonly label?: string
   readonly group?: string
   readonly hidden?: boolean
+  /** `"x-authority": "logic"`: card.logic alone writes the field and all under it (its `act`, and the `normalize` it
+   *  runs); record and the player only read it (state-authority.ts). */
+  readonly authority?: "logic"
   readonly start?: boolean
   readonly view?: "gauge" | "scale"
   readonly fold?: "append" | "latest"
@@ -69,6 +72,7 @@ export const readAnnotations = (ann?: Schema.Annotations.Annotations): StateAnno
         : {}),
     ...(typeof a["x-group"] === "string" ? { group: a["x-group"] } : {}),
     ...(a["x-hidden"] === true ? { hidden: true } : {}),
+    ...(a["x-authority"] === "logic" ? { authority: "logic" as const } : {}),
     ...(a["x-start"] === true ? { start: true } : {}),
     ...(view ? { view } : {}),
     ...(fold ? { fold } : {}),
@@ -91,6 +95,15 @@ export const pointerToTokens = (path: string): readonly string[] => {
   if (path.startsWith("/")) return path.slice(1).split("/").map(JsonPointer.unescapeToken)
   return path.split(".").filter(Boolean)
 }
+
+/** A field's path as an author writes it: `scene.place`. */
+export const dottedPath = (pointer: string) => pointerToTokens(pointer).join(".")
+/** A field's place in the card: its node in the state schema. */
+export const schemaPathOf = (pointer: string) =>
+  "state.schema" +
+  pointerToTokens(pointer)
+    .map((t) => (/^\d+$|^-$/.test(t) ? ".items" : ".properties." + t))
+    .join("")
 
 export const tokensToPointer = (tokens: readonly string[]): string =>
   tokens.length === 0 ? "" : "/" + tokens.map(JsonPointer.escapeToken).join("/")
@@ -361,6 +374,7 @@ export const renderTsType = (
         else if (ann.description) hints.push(oneLine(ann.description))
         if (ann.label && ann.label !== key) hints.push(`label: ${ann.label}`)
         if (ann.hidden) hints.push(`@x-hidden`)
+        if (ann.authority) hints.push(`@x-authority logic (read-only: card.logic writes it)`)
         if (ann.fold) hints.push(`@x-fold ${ann.fold}`)
         if (ann.catalog) hints.push(`@x-catalog ${ann.catalog}`)
         const comment = hints.length ? ` // ${hints.join(" | ")}` : ""

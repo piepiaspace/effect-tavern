@@ -11,7 +11,7 @@ import type { Turn } from "../journal.ts"
 import * as Log from "../log.ts"
 import type { Filed } from "../session.ts"
 import { ObjectId } from "../storage.ts"
-import { branchOf, type TranscriptTurn } from "./transcript.ts"
+import { branchOf, NoteOpJson, transcriptOf, TranscriptTurn, turnOf } from "./transcript.ts"
 
 /** What a consolidation keeps: the ops on the notes, and the bodies their upserts name by hash. */
 export interface NoteDelta {
@@ -47,9 +47,30 @@ export const logMemoryStore = (store: Log.Store<Turn, Filed>, reads: StoryContex
   }
 }
 
+/** A kept turn: the turn, the one it follows, the note changes kept on it, and whether a dream has read up to it. */
+export const MemoryNode = Schema.Struct({
+  ...TranscriptTurn.fields,
+  parent: Schema.NullOr(Schema.Int),
+  noteOps: Schema.optionalKey(Schema.Array(NoteOpJson)),
+  dreamt: Schema.optionalKey(Schema.Literal(true)),
+})
+export type MemoryNode = typeof MemoryNode.Type
+
+const nodeOf = (n: MemoryNode): Turn => ({
+  ...turnOf(n, n.parent),
+  ...(n.noteOps?.length && { noteOps: n.noteOps }),
+  ...(n.dreamt && { dreamt: true as const }),
+})
+const memoryNodeOf = (t: Turn): MemoryNode => ({
+  ...transcriptOf(t),
+  parent: t.parent,
+  ...(t.noteOps?.length && { noteOps: [...t.noteOps] }),
+  ...(t.dreamt && { dreamt: true as const }),
+})
+
 /** A memory store as JSON: the history's nodes with what was kept on them, and the note bodies by hash. */
 export const MemoryStoreJson = Schema.Struct({
-  nodes: Schema.Array(Schema.Json),
+  nodes: Schema.Array(MemoryNode),
   head: Schema.NullOr(Schema.Int),
   next: Schema.Int,
   bodies: Schema.Record(Schema.String, Schema.String),
@@ -62,10 +83,14 @@ export interface MemoryStore extends MemoryStorePort {
   readonly toJSON: () => MemoryStoreJson
 }
 
-/** A memory store held in memory, over a history an outside app keeps (`turns`, one branch) or one saved as JSON. */
+const decodeTurns = Schema.decodeUnknownSync(Schema.Array(TranscriptTurn))
+const decodeSaved = Schema.decodeUnknownSync(MemoryStoreJson)
+
+/** A memory store held in memory, over a history an outside app keeps (`turns`, one branch) or one saved as JSON;
+ *  either is decoded, and refused when it is not what it says. */
 export const createMemoryStore = (from: readonly TranscriptTurn[] | MemoryStoreJson = []): MemoryStore => {
-  const saved = "bodies" in from ? from : undefined
-  const nodes = saved ? (saved.nodes as unknown as Turn[]) : branchOf(from as readonly TranscriptTurn[])
+  const saved = Array.isArray(from) ? undefined : decodeSaved(from)
+  const nodes = saved ? saved.nodes.map(nodeOf) : branchOf(decodeTurns(from))
   let snapshot: Log.Snapshot<Turn> = {
     nodes,
     head: saved ? (saved.head === null ? null : NodeId.make(saved.head)) : (nodes.at(-1)?.id ?? null),
@@ -94,7 +119,7 @@ export const createMemoryStore = (from: readonly TranscriptTurn[] | MemoryStoreJ
       snapshot = Log.snapshot(Log.apply(log, { node: { ...node, parent: log.head }, head: node.id }))
     },
     toJSON: () => ({
-      nodes: snapshot.nodes as unknown as MemoryStoreJson["nodes"],
+      nodes: snapshot.nodes.map(memoryNodeOf),
       head: snapshot.head,
       next: Log.of(snapshot).next,
       bodies: Object.fromEntries(bodies),
