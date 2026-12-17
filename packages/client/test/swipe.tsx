@@ -103,6 +103,7 @@ globalThis.fetch = tracked(async (input: RequestInfo | URL, init?: RequestInit) 
   }
   if (path.startsWith("/stories")) return Response.json({ current: 10, stories: [storyRow] })
   if (method === "GET" && path === "/turn") return new Response(null, { status: 204 })
+  if (path.endsWith("/models/names")) return Response.json({ at: 0, names: {} })
   return Response.json([])
 })
 

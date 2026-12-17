@@ -91,6 +91,7 @@ globalThis.fetch = tracked(async (input: RequestInfo | URL, init?: RequestInit) 
     sentLine = action.input?.text
     return new Response(null, { status: 204 })
   }
+  if (path.endsWith("/models/names")) return Response.json({ at: 0, names: {} })
   return Response.json([])
 })
 

@@ -102,7 +102,7 @@ import { bundleAssetPaths } from "@effect-tavern/runtime/src/media.ts"
 import { depots, type LocalDepotProvider } from "./depot.ts"
 import { openLogbook, type Logbook } from "./logbook.ts"
 import type { Exported } from "./export.ts"
-import { names } from "./names.ts"
+import { names, pull } from "./names.ts"
 import { decisionConnection, modelEntry } from "./connections.ts"
 import { outbound } from "./proxy-host.ts"
 import { readHttpsBytes } from "./remote.ts"
@@ -972,6 +972,8 @@ export const library = ({
     },
     /** The model-name table in force (names.ts). */
     names: () => names(data),
+    /** The same, brought up to models.dev's first; throws when it cannot be read. */
+    pullNames: () => pull(data),
     /** The install's cards (shelf.ts) and the card libraries it knows (depot.ts). */
     cards,
     depots: depots({ data, shelf: cards, fetch, local: localDepot }),

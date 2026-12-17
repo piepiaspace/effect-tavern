@@ -46,7 +46,7 @@ test("v25 libraries receive the v26 routing and stage cleanup", () => {
     open(file).close()
     const after = new Database(file)
     try {
-      assert.equal(after.query("pragma user_version").values()[0][0], 31)
+      assert.equal(after.query("pragma user_version").values()[0][0], 32)
       assert.deepEqual(JSON.parse((after.query("select json from routing").get() as { json: string }).json), {
         default: model,
         stages: { record: model },
@@ -146,7 +146,7 @@ test("v17 → v18: every old settlement and passage status becomes the node's st
 
     open(file).close()
     const after = new Database(file)
-    assert.equal(after.query("pragma user_version").values()[0][0], 31)
+    assert.equal(after.query("pragma user_version").values()[0][0], 32)
     const rows = after.query("select id, json from node where story = 1 order by id").all() as {
       id: number
       json: string
@@ -222,7 +222,7 @@ test("v28 libraries lose the director whole: the card's spec, a node's notebook 
     open(file).close()
     const after = new Database(file)
     try {
-      assert.equal(after.query("pragma user_version").values()[0][0], 31)
+      assert.equal(after.query("pragma user_version").values()[0][0], 32)
       const { director: _, ...kept } = card
       assert.deepEqual(JSON.parse((after.query("select json from card").get() as { json: string }).json), kept)
       // the anchor is cut the same way: the card stays clean against it, and the old body is collected
@@ -262,7 +262,7 @@ test("v29 libraries receive the v30 story dreaming switch, null: the card's", ()
     }
     const after = new Database(file)
     try {
-      assert.equal(after.query("pragma user_version").values()[0][0], 31)
+      assert.equal(after.query("pragma user_version").values()[0][0], 32)
       const cols = after
         .query("select name, type, dflt_value from pragma_table_info('story') where name = 'dreaming'")
         .all()

@@ -1,4 +1,5 @@
-// The saved proxy's draft, validation, failed writes and return to the host default.
+// General settings: the saved proxy's draft, validation, failed writes and return to the host default; the model-name
+// table's time, its update by hand, and a failed one that keeps the time.
 import { render } from "@solidjs/web"
 import { Settings } from "../src/settings.tsx"
 import { openSettings } from "../src/settings-navigation.ts"
@@ -8,6 +9,9 @@ import "../src/app.css"
 
 const writes: unknown[] = []
 let fail = false
+let offline = false
+const PULLED = new Date().setHours(9, 5, 0, 0)
+const SHIPPED = new Date(new Date().getFullYear(), 0, 2, 3, 4).getTime() - 864e5 * 400
 globalThis.fetch = tracked(async (input, init) => {
   const url = input instanceof Request ? input.url : input.toString()
   if (url.endsWith("/network/proxy") && init?.method === "PUT" && typeof init.body === "string") {
@@ -16,6 +20,10 @@ globalThis.fetch = tracked(async (input, init) => {
     return fail ? new Response("write failed", { status: 500 }) : Response.json(value)
   }
   if (url.endsWith("/network/proxy") || url.endsWith("/decision")) return Response.json(null)
+  if (url.endsWith("/models/names")) {
+    if (init?.method !== "POST") return Response.json({ at: SHIPPED, names: {} })
+    return offline ? new Response("unreachable", { status: 502 }) : Response.json({ at: PULLED, names: {} })
+  }
   if (url.endsWith("/host")) return Response.json({ version: "0.22.0" })
   return Response.json([])
 })
@@ -61,6 +69,20 @@ runBrowserFixture(
     check(
       writes.at(-1) === null && !address() && select().textContent?.trim() === "跟随系统环境",
       "clearing the address must restore system mode",
+    )
+    const update = () => document.querySelector<HTMLButtonElement>('button[aria-label="更新模型名称表"]')!
+    const time = () => update().previousElementSibling?.textContent
+    check(/ \d\d-\d\d \d\d:\d\d$/.test(time() ?? ""), "the name table must show the day it was fetched")
+    update().click()
+    check(!!(await until(() => time() === "models.dev · 09:05")), "an update must move the table's time")
+    offline = true
+    update().click()
+    await quiet()
+    check(
+      time() === "models.dev · 09:05" &&
+        !update().disabled &&
+        !!document.body.textContent?.includes("模型名称表更新失败"),
+      "a failed update must say so and keep the time",
     )
   },
   { snapshot: () => writes },

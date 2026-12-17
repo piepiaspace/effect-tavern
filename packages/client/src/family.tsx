@@ -1,6 +1,6 @@
 // A model's family glyph, from its id: Deckled's pattern (apps/website/src/view/family-glyph.tsx, one owner table, mono
 // at the secondary ink, no brand colour, a cube for the unknown), on LobeHub's mono SVGs (MIT, @lobehub/icons-static-svg,
-// `~icons/lobe/<slug>` in vite.config.ts). Matched against `owner/family` when the name table (store.ts `names`) knows
+// `~icons/lobe/<slug>` in vite.config.ts). Matched against `owner/family` when the name table (store.ts `nameTable`) knows
 // the id ("meta/muse", "anthropic/claude-fable"), else against the whole lowercased id, so an owner prefix
 // ("deepseek-ai/DeepSeek-V3", "anthropic/claude-3.7-sonnet") counts; the first match wins. Only the slugs named here
 // are read into the bundle.
@@ -36,13 +36,13 @@ import Zhipu from "~icons/lobe/zhipu"
 import { Dynamic } from "@solidjs/web"
 import type { JSX } from "@solidjs/web"
 import { Cube, Scales } from "./icons.tsx"
-import { names } from "./store.ts"
+import { nameTable } from "./store.ts"
 
 type Glyph = (props: JSX.SvgSVGAttributes<SVGSVGElement>) => JSX.Element
 const FAMILIES: [RegExp, Glyph][] = [
   [/claude/, Claude],
   [/gpt|chatgpt|^o[1-9]|\/o[1-9]|davinci|codex|^openai\//, Openai],
-  [/gemini|gemma/, Gemini],
+  [/gemini|gemma|^google\//, Gemini],
   [/deepseek/, Deepseek],
   [/qwen|qwq|qvq/, Qwen],
   [/llama|^meta\//, Meta],
@@ -68,7 +68,7 @@ const FAMILIES: [RegExp, Glyph][] = [
   [/rwkv/, Rwkv],
 ]
 const familyGlyph = (id: string): Glyph => {
-  const { known: m } = identify(names(), id)
+  const { known: m } = identify(nameTable().names, id)
   const s = (m ? `${m.owner}/${m.family}` : id).toLowerCase()
   return FAMILIES.find(([re]) => re.test(s))?.[1] ?? Cube
 }

@@ -8,7 +8,7 @@
 // on native `HttpRouter` routes in serve.ts.
 import type { DecisionConfig as DecisionConfigType, DecisionProbe } from "@effect-tavern/provider/src/decision.ts"
 import { DecisionConfig } from "@effect-tavern/provider/src/decision.ts"
-import type { Names as ModelNames } from "@effect-tavern/provider/src/names.ts"
+import type { NameTable } from "@effect-tavern/provider/src/names.ts"
 import type { ListedModel, Probe, Provider as ProviderType, SecretView } from "@effect-tavern/provider/src/providers.ts"
 import { Provider, Secret } from "@effect-tavern/provider/src/providers.ts"
 import { ProxySetting } from "@effect-tavern/provider/src/proxy.ts"
@@ -318,7 +318,8 @@ const ProvidersGroup = HttpApiGroup.make("providers")
   .add(post("test", "/providers/:id/test", ok<Probe[]>(), { payload: TestProviderPayload }))
 
 const SettingsGroup = HttpApiGroup.make("settings")
-  .add(get("modelNames", "/models/names", ok<ModelNames>()))
+  .add(get("modelNames", "/models/names", ok<NameTable>()))
+  .add(post("pullModelNames", "/models/names", ok<NameTable>()))
   .add(get("proxy", "/network/proxy", ok<typeof ProxySetting.Type | null>()))
   .add(put("setProxy", "/network/proxy", ok<typeof ProxySetting.Type | null>(), { payload: ProxyPayload }))
   .add(get("decision", "/decision", ok<DecisionConfigType | null>()))

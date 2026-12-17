@@ -63,7 +63,7 @@ import {
   hats,
   locals,
   log,
-  names,
+  nameTable,
   packs,
   type Persona,
   personas,
@@ -436,7 +436,9 @@ export const removeDepot = async (id: string): Promise<void> =>
 export const viewDepot = (id: string): Promise<DepotView> => req("GET /depots/:id", { params: { id } })
 export const pullCard = (depot: string, entry: CardId, replace = false): Promise<ShelfCard> =>
   shelved(req("POST /depots/:id/pull", { params: { id: depot }, payload: { entry, replace } }))
-export const fetchNames = async (): Promise<void> => registry.set(names, await req("GET /models/names"))
+export const fetchNames = async (): Promise<void> => registry.set(nameTable, await req("GET /models/names"))
+/** Asks models.dev for the table now; rejects when the host cannot reach it. */
+export const pullNames = async (): Promise<void> => registry.set(nameTable, await req("POST /models/names"))
 export const fetchProviders = async (): Promise<void> => registry.set(providers, await req("GET /providers"))
 let providerWrite = Promise.resolve()
 const writeProvider = (run: () => Provider | undefined): Promise<void> =>

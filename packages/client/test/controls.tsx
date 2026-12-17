@@ -159,6 +159,7 @@ globalThis.fetch = tracked(async (input: RequestInfo | URL, init?: RequestInit) 
       }
       return Response.json(body.default ? [{ id, name: body.name, config: body.config, default: true }] : [])
     }
+    if (url.endsWith("/models/names")) return Response.json({ at: 0, names: {} })
     return Response.json([])
   }
   if (url.endsWith("/routing")) return Response.json({})

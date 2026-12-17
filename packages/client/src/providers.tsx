@@ -72,7 +72,7 @@ import {
 } from "./connections.ts"
 import { clear, createProbing, IDLE, land, refused, result, start, type Slot } from "./probe.ts"
 import { pendingTable } from "./pending.ts"
-import { decision, defaultProxy, names, providers, registry, secrets } from "./store.ts"
+import { decision, defaultProxy, nameTable, providers, registry, secrets } from "./store.ts"
 import { notify } from "./toast.tsx"
 import { Tip } from "./tooltip.tsx"
 import { VaultDrawer } from "./vault.tsx"
@@ -119,11 +119,11 @@ const providerOf = (id: string) => registry.get(providers).find((p) => p.id === 
 const secretOf = (p: Provider): SecretView | undefined => registry.get(secrets).find((s) => s.id === p.secret)
 /** A model id matches a search by itself or by its table name. */
 const hit = (id: string, q: string) =>
-  `${id} ${identify(read(names)(), id).known?.name ?? ""}`.toLowerCase().includes(q.toLowerCase())
+  `${id} ${identify(read(nameTable)().names, id).known?.name ?? ""}`.toLowerCase().includes(q.toLowerCase())
 /** A model row's text: the table's name over the bare one, or the bare one alone when the table does not know it. The
  *  group above says the owner; the whole id shows only where two rows of a group share a name (`twin`). */
 const ModelName = (props: { id: string; twin: boolean }) => {
-  const model = createMemo(() => identify(read(names)(), props.id))
+  const model = createMemo(() => identify(read(nameTable)().names, props.id))
   const id = () => <KeepTail text={props.twin ? props.id : model().bare} />
   return (
     <span class="m-name">

@@ -77,6 +77,7 @@ globalThis.fetch = tracked(async (input: RequestInfo | URL, init?: RequestInit) 
       a.name < b.name ? -1 : a.name > b.name ? 1 : a.id < b.id ? -1 : a.id > b.id ? 1 : 0
     return Response.json([...registry.get(hats).filter((h) => h.id !== written.id), written].sort(order))
   }
+  if (path.endsWith("/models/names")) return Response.json({ at: 0, names: {} })
   return Response.json({})
 })
 

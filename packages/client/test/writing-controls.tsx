@@ -169,6 +169,7 @@ export async function verifyWritingControls(agent: ReturnType<typeof createAgent
     if (path === "/packs") return Response.json(library)
     if (path === "/stories") return Response.json(listing())
     if (path === "/cards/blank/local") return Response.json(saved)
+    if (path.endsWith("/models/names")) return Response.json({ at: 0, names: {} })
     return Response.json([])
   })
   host.style.cssText = "display:flex; flex-direction:column; height:100dvh; width:100%"

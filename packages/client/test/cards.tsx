@@ -117,6 +117,7 @@ globalThis.fetch = tracked(async (input: RequestInfo | URL, init?: RequestInit) 
       origin: { via: "depot", depot: LOCATION, ...(e.version && { version: e.version }) },
     })
   }
+  if (path.endsWith("/models/names")) return Response.json({ at: 0, names: {} })
   return Response.json({})
 })
 

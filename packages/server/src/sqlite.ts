@@ -31,7 +31,6 @@ import type {
   StoredStory as StoryRow,
 } from "@effect-tavern/runtime/src/library.ts"
 export type { StoredStory as StoryRow, Hit, Persona } from "@effect-tavern/runtime/src/library.ts"
-import type { Names } from "@effect-tavern/provider/src/names.ts"
 import type { Provider, Secret } from "@effect-tavern/provider/src/providers.ts"
 import {
   STORY_LIST,
@@ -78,6 +77,7 @@ export { traced } from "./sqlite-calls.ts"
 import { editPacks, writeLocal, localValue, patchStory, useCardPack, newStory, packSteps } from "./sqlite-pack-edits.ts"
 import { batch, run, rows, type Step } from "./sqlite-batch.ts"
 import { cardSnapshot, MEDIA_TABLES_SQL, mediaPointers, putMediaSteps, type PutMedia } from "./sqlite-media.ts"
+import { NAMES_TABLE_SQL, nameStore } from "./sqlite-names.ts"
 import { NOTE_REF_SQL, noteSteps, releasedHashes } from "./sqlite-notes.ts"
 import { migrateNodeSearch, searchStories, upsertNodeTextStep } from "./sqlite-search.ts"
 import { isTurnInput } from "@effect-tavern/runtime/src/journal.ts"
@@ -435,6 +435,7 @@ const steps: readonly (string | ((db: Database) => void))[] = [
   "alter table story add column dreaming integer",
   // a card's bundle files (#265): stored objects, and the paths the card and its anchor map onto them (sqlite-media.ts)
   MEDIA_TABLES_SQL,
+  NAMES_TABLE_SQL, // dated, so the newer of the row and the vendored baseline is the one in force
 ]
 const latest = baseline + steps.length
 const upgrade = (db: Database, version: number) => {
@@ -828,15 +829,7 @@ export const openSqlite = (file: string, onClose?: () => void) => {
       read: (): unknown => parse<unknown>(q("select json from decision where id = 1").get() as Row | null),
       write: (c: unknown) => void q("insert or replace into decision (id, json) values (1, ?)").run(JSON.stringify(c)),
     },
-    /** The model-name table (names.ts) as last fetched, one row, with the ETag it came with. */
-    names: {
-      read: () => {
-        const r = q("select etag, json from names where id = 1").get() as Row | null
-        return r ? { etag: r["etag"] as string | null, names: parse<Names>(r)! } : undefined
-      },
-      write: (t: { etag: string | null; names: Names }) =>
-        void q("insert or replace into names (id, etag, json) values (1, ?, ?)").run(t.etag, JSON.stringify(t.names)),
-    },
+    names: nameStore(db),
     cards: {
       snapshot: (id: string) => cardSnapshot(db, id),
       replace: (

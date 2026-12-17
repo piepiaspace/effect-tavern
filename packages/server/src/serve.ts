@@ -462,6 +462,7 @@ export const handle = (
   const SettingsLive = HttpApiBuilder.group(TavernApi, "settings", (h) =>
     h
       .handle("modelNames", () => reply(() => lib.names()))
+      .handle("pullModelNames", () => reply(() => lib.pullNames(), 502))
       .handle("proxy", () => reply(() => lib.network.read()))
       .handle("setProxy", ({ payload }) => reply(() => (lib.network.write(payload), lib.network.read())))
       .handle("decision", () => reply(() => lib.decision.read() ?? null))

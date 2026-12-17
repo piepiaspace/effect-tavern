@@ -152,7 +152,7 @@ test("v27 gains note_ref and keeps every blob it had", () => {
     raw.close()
     const data = open(path)
     const db = new Database(path, { readonly: true })
-    assert.equal(db.query("pragma user_version").values()[0][0], 31)
+    assert.equal(db.query("pragma user_version").values()[0][0], 32)
     assert.deepEqual(db.query("select hash from blob order by hash").values(), blobs)
     assert.equal(data.store<Turn>(story).read()!.nodes.length, 1)
     db.close()

@@ -2,13 +2,14 @@ import { Dynamic, type JSX } from "@solidjs/web"
 import { createSignal, For, Match, onSettled, Show, Switch } from "solid-js"
 import { BrandLockup } from "./brand-lockup.tsx"
 import { read } from "./bridge.ts"
+import { formatTime } from "./clock.ts"
 import { Segment, Switch as ToggleSwitch } from "./controls.tsx"
 import { copyText, host } from "./host.ts"
 import { chooseLocale, locale, localePick, t, type LocalePick } from "./i18n.ts"
 import { Check, Copy, GitHub, History, Issue, Jump, Read } from "./icons.tsx"
 import { SavedProxy } from "./providers.tsx"
 import { req } from "./route.ts"
-import { defaultProxy } from "./store.ts"
+import { defaultProxy, nameTable } from "./store.ts"
 import { choose as chooseTheme, pick as themePick, type Appearance } from "./theme.ts"
 import {
   checkForUpdates,
@@ -20,7 +21,8 @@ import {
   updateDisabledKey,
   updateState,
 } from "./updater.ts"
-import { putDefaultProxy } from "./wire.ts"
+import { notify } from "./toast.tsx"
+import { pullNames, putDefaultProxy } from "./wire.ts"
 
 const REPO_URL = "https://github.com/piepiaspace/effect-tavern"
 const ISSUES_URL = `${REPO_URL}/issues`
@@ -55,6 +57,37 @@ const ABOUT_LINKS: readonly { id: string; label: () => string; href: () => strin
   { id: "feedback", label: () => t("general.feedback"), href: () => ISSUES_URL, icon: Issue },
   { id: "releases", label: () => t("general.releases"), href: () => RELEASES_URL, icon: History },
 ]
+
+/** The model-name table (models.dev): when it was last brought up to date, and a key that does it now. */
+const ModelNames = () => {
+  const table = read(nameTable)
+  const [pulling, setPulling] = createSignal(false)
+  const pull = () => {
+    setPulling(true)
+    void pullNames()
+      .catch(() => notify.error(t("general.modelNamesFailed")))
+      .finally(() => setPulling(false))
+  }
+  return (
+    <div class="general-pref-line">
+      <span class="text-body font-medium text-ink">{t("general.modelNames")}</span>
+      <div class="flex items-center gap-3">
+        <Show when={table().at}>
+          {(ms) => <span class="text-caption text-ink-3 tabular-nums">models.dev · {formatTime(ms())}</span>}
+        </Show>
+        <button
+          type="button"
+          class="btn sm ghost"
+          aria-label={t("general.modelNamesUpdate")}
+          disabled={pulling()}
+          onClick={pull}
+        >
+          {t("general.update")}
+        </button>
+      </div>
+    </div>
+  )
+}
 
 export const General = () => {
   const proxy = read(defaultProxy)
@@ -127,6 +160,9 @@ export const General = () => {
               </div>
               <div class="general-pref-row">
                 <SavedProxy global inline value={proxy()} save={(v) => putDefaultProxy(v ?? null)} />
+              </div>
+              <div class="general-pref-row">
+                <ModelNames />
               </div>
               <Show when={host() && up().status !== "disabled"}>
                 <div class="general-pref-row">

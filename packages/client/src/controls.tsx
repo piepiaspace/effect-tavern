@@ -31,7 +31,7 @@ import { Family } from "./family.tsx"
 import { copyText } from "./host.ts"
 import { OptionName, optionWords } from "./keep-tail.tsx"
 import { Back, Caret, Check, Close, Clue, Minus, Plus, Tool, User, Wrapped } from "./icons.tsx"
-import { names } from "./store.ts"
+import { nameTable } from "./store.ts"
 import { type Key, t } from "./i18n.ts"
 
 export const FORMAT: Record<Format, string> = {
@@ -46,7 +46,7 @@ export const blurField = () => {
 }
 export { newId } from "./id.ts"
 /** A model's group: its owner (provider names.ts `identify`). Tracked: the table arrives after the lists. */
-const groupOf = (id: string) => identify(names(), id).owner || t("common.default")
+const groupOf = (id: string) => identify(nameTable().names, id).owner || t("common.default")
 export const grouped = <T extends string>(ids: readonly T[]): [string, T[]][] => {
   const by = new Map<string, T[]>()
   for (const id of ids) by.set(groupOf(id), [...(by.get(groupOf(id)) ?? []), id])

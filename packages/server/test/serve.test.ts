@@ -11,6 +11,7 @@ import {
   StoryId,
 } from "@effect-tavern/runtime/src/ids.ts"
 import type { TimelineEvent } from "@effect-tavern/runtime/src/projection.ts"
+import type { NameTable } from "@effect-tavern/provider/src/names.ts"
 import { readTurnEvents, type TurnStreamEvent } from "@effect-tavern/runtime/src/sse.ts"
 type Event = TimelineEvent | Extract<RuntimeEvent, { kind: "call" }>
 // The adapter on a scripted session over a real socket: an action goes in as JSON, its events come back as SSE in the
@@ -969,7 +970,7 @@ test("Settings on the wire (what the library does with them is test/library.test
     }
     // the model-name table: the vendored baseline while the library has no fetched row
     assert.equal(
-      ((await call("GET", "/models/names")).body as Record<string, { name: string }>)["meta/muse-spark-1.1"]?.name,
+      ((await call("GET", "/models/names")).body as NameTable).names["meta/muse-spark-1.1"]?.name,
       "Muse Spark 1.1",
     )
     assert.deepEqual((await call("DELETE", "/providers/relay")).body, [])

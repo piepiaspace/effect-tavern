@@ -131,6 +131,7 @@ globalThis.fetch = tracked(async (input: RequestInfo | URL, init?: RequestInit) 
   if (method === "GET" && path === "/hats") return Response.json(hatList)
   if (method === "GET" && path === "/nodes") return Response.json({ nodes: [timelineNode(1, null, "正文")], head: 1 })
   if (method === "GET" && path === "/turn") return new Response(null, { status: 204 })
+  if (path.endsWith("/models/names")) return Response.json({ at: 0, names: {} })
   return Response.json([])
 })
 

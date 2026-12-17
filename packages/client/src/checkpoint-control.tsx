@@ -1,6 +1,7 @@
 import type { CheckpointConflict, CheckpointKind } from "@effect-tavern/runtime/src/storage.ts"
 import { createPopoverController, Popover, PopoverContent, PopoverTitle, PopoverTrigger } from "@ui-sdk/solid/popover"
 import { createEffect, createSignal, Show } from "solid-js"
+import { formatTime } from "./clock.ts"
 import { blurField } from "./controls.tsx"
 import { t } from "./i18n.ts"
 import { Anchor, Pin, Restore } from "./icons.tsx"
@@ -42,19 +43,6 @@ function rowSession(kind: RowKind, id: string): CheckpointSession {
     disarm() {},
     reload: () => reloadAsset(kind, id),
   }
-}
-
-const pad2 = (n: number) => String(n).padStart(2, "0")
-
-const formatTime = (timestamp: number): string => {
-  const ms = timestamp < 1e12 ? timestamp * 1000 : timestamp
-  const d = new Date(ms)
-  const now = new Date()
-  const time = `${pad2(d.getHours())}:${pad2(d.getMinutes())}`
-  if (d.getFullYear() === now.getFullYear() && d.getMonth() === now.getMonth() && d.getDate() === now.getDate()) {
-    return time
-  }
-  return `${pad2(d.getMonth() + 1)}-${pad2(d.getDate())} ${time}`
 }
 
 const formatConflict = (conflict: CheckpointConflict) => t("checkpoint.conflictHatName", { name: conflict.name })

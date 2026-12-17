@@ -1,0 +1,20 @@
+// The model-name table (names.ts) as last fetched: one row, with its time and the ETag it came with.
+import type { NameTable } from "@effect-tavern/provider/src/names.ts"
+import type { Database } from "bun:sqlite"
+
+/** A cache: an undated table from before goes whole, and the next start fetches another. */
+export const NAMES_TABLE_SQL = `drop table if exists names;
+create table names (id integer primary key check (id = 1), etag text, at integer not null, json text not null)`
+
+export type FetchedNames = NameTable & { etag: string | null }
+
+export const nameStore = (db: Database) => ({
+  read: (): FetchedNames | undefined => {
+    const r = db.query<{ etag: string | null; at: number; json: string }, []>("select etag, at, json from names").get()
+    return r ? { etag: r.etag, at: r.at, names: JSON.parse(r.json) as NameTable["names"] } : undefined
+  },
+  write: (t: FetchedNames) =>
+    void db
+      .query("insert or replace into names (id, etag, at, json) values (1, ?, ?, ?)")
+      .run(t.etag, t.at, JSON.stringify(t.names)),
+})

@@ -1,15 +1,17 @@
 // The model-name table (provider names.ts): models.dev's models.json (~500 KB, keyed `owner/model`) reduced to
 // {name, family}. names.json beside this file is the vendored baseline, bundled into the binary by the import, so a
-// fresh install reads names without the network; `bun run names` re-fetches it by hand. On start, `refresh` asks
-// models.dev with the ETag in force (the library's `names` row, else the baseline's) and replaces the row on a 200;
-// a 304, offline or any error keeps what is there.
+// fresh install reads names without the network; `bun run names` re-fetches it by hand. The table in force is the newer
+// of the baseline and the library's `names` row. `pull` asks models.dev with its ETag: a 200 replaces the row, a 304
+// keeps the names and moves their time. It runs on start (`refresh`, where offline or any error keeps what is there)
+// and when the player asks (POST /models/names).
 import { outbound } from "./proxy-host.ts"
-import type { Names } from "@effect-tavern/provider/src/names.ts"
+import type { Names, NameTable } from "@effect-tavern/provider/src/names.ts"
 import baseline from "./names.json" with { type: "json" }
 import type { Data } from "./data.ts"
+import type { FetchedNames } from "./sqlite-names.ts"
 
 const source = "https://models.dev/models.json"
-type Table = { etag: string | null; names: Names }
+type Table = FetchedNames
 
 const reduce = (all: Record<string, { name?: unknown; family?: unknown }>): Names =>
   Object.fromEntries(
@@ -17,8 +19,12 @@ const reduce = (all: Record<string, { name?: unknown; family?: unknown }>): Name
       .filter(([, m]) => typeof m.name === "string")
       .map(([k, m]) => [k, { name: m.name as string, family: typeof m.family === "string" ? m.family : "" }]),
   )
-const fetchTable = async (etag: string | null, proxy?: string | false): Promise<Table | undefined> => {
-  const res = await outbound(
+const fetchTable = async (
+  etag: string | null,
+  proxy?: string | false,
+  fetch: typeof outbound = outbound,
+): Promise<Table | undefined> => {
+  const res = await fetch(
     source,
     {
       headers: etag ? { "if-none-match": etag } : {},
@@ -28,17 +34,31 @@ const fetchTable = async (etag: string | null, proxy?: string | false): Promise<
   )
   if (res.status === 304) return undefined
   if (!res.ok) throw new Error(`${source}: ${res.status}`)
-  return { etag: res.headers.get("etag"), names: reduce((await res.json()) as never) }
+  return { at: Date.now(), etag: res.headers.get("etag"), names: reduce((await res.json()) as never) }
 }
 
-/** The table in force: the library's row, else the vendored baseline. */
-export const names = (data: Data): Names => data.names.read()?.names ?? (baseline as Table).names
+const current = (data: Data): Table => {
+  const row = data.names.read()
+  return row && row.at >= (baseline as Table).at ? row : baseline
+}
+/** The table in force. */
+export const names = (data: Data): NameTable => {
+  const { at, names } = current(data)
+  return { at, names }
+}
+
+/** Brings the table up to models.dev's and answers it; throws when models.dev cannot be read, the table untouched. */
+export const pull = async (data: Data, fetch?: typeof outbound): Promise<NameTable> => {
+  const had = current(data)
+  const got = await fetchTable(had.etag, data.network.read() ?? undefined, fetch)
+  data.names.write(got ?? { ...had, at: Date.now() })
+  return names(data)
+}
 
 /** In the background, never awaited by startup. */
 export const refresh = async (data: Data) => {
   try {
-    const t = await fetchTable(data.names.read()?.etag ?? (baseline as Table).etag, data.network.read() ?? undefined)
-    if (t) data.names.write(t)
+    await pull(data)
   } catch (e) {
     console.debug(`model names not refreshed: ${e instanceof Error ? e.message : String(e)}`)
   }
