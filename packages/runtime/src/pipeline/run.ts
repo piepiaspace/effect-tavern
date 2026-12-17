@@ -126,6 +126,22 @@ export const pipelineFor = (
       return settlePureDiverts(book, applyDiverts(beforeIds, pureFired, firedCueIds, cueProbes), scope, after.events)
     })
 
+  /** A failed record (#346) leaves the state as it stood, and the committed scene still moves the storybook: evaluated
+   *  from the parent's knots on that unchanged state, so cue diverts advance while the node keeps record failed. A
+   *  later rerun of record evaluates afresh from the parent's knots. A Stop writes nothing; a skip declines record. */
+  const storybookWithoutRecord = (emit: Emit, signal: TurnSignal, nodeId: NodeId): Effect.Effect<void, TurnError> =>
+    Effect.gen(function* () {
+      if (!scene.card.storybook) return
+      const g = yield* guard(signal, nodeId, "record", evaluateStorybook(emit, nodeId, turnOf(nodeId)))
+      if (g.kind === "failed") return
+      yield* concluded(emit, nodeId, "record", g, (activeKnots) =>
+        amended(emit, nodeId, (cur) => {
+          const next = withActiveKnots(cur, activeKnots)
+          return next === cur ? undefined : { node: next, fold: true }
+        }),
+      )
+    })
+
   const settle = (emit: Emit, signal: TurnSignal, nodeId: NodeId, again = false): Effect.Effect<void, TurnError> =>
     Effect.gen(function* () {
       if (yield* signal.isStopped) return
@@ -159,6 +175,10 @@ export const pipelineFor = (
                     node: withActiveKnots(closeScene(recordedTo(cur, rec)), activeKnots),
                     fold: true,
                   })),
+                ).pipe(
+                  Effect.tap((kind) =>
+                    kind === "failed" ? storybookWithoutRecord(emit, signal, nodeId) : Effect.void,
+                  ),
                 ),
               ),
             )
