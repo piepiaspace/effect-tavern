@@ -203,7 +203,7 @@ const run = async () => {
   await quiet()
   const menu = () => document.querySelector(".popup-list[data-open]")
   const rows = () => [...(menu()?.querySelectorAll(".item") ?? [])].map((el) => el.getAttribute("aria-label")).join()
-  const railed = () => menu()?.querySelector('.menu-rail [aria-checked="true"]')?.textContent
+  const railed = () => menu()?.querySelector('.menu-rail [aria-checked="true"] .p-name')?.textContent
   const key = (name: string) =>
     document.activeElement?.dispatchEvent(new KeyboardEvent("keydown", { key: name, bubbles: true, cancelable: true }))
   triggerOf("主模型")?.click()
@@ -212,7 +212,10 @@ const run = async () => {
     `the main model's menu opens on its provider, got ${railed()}: ${rows()}`,
   )
   key("ArrowLeft")
-  check(document.activeElement?.textContent === "Relay", "left steps from the list to the rail")
+  check(
+    document.activeElement?.querySelector(".p-name")?.textContent === "Relay",
+    "left steps from the list to the rail",
+  )
   key("ArrowDown")
   check(!!(await until(() => rows() === "m-main" && railed() === "Other")), `down the rail, got ${railed()}: ${rows()}`)
   key("ArrowRight")
@@ -232,7 +235,7 @@ const run = async () => {
     !!(await until(() => rows() === "跟随主模型,m-main")) && railed() === "Other",
     `a stage that follows opens on the main model's provider, got ${railed()}: ${rows()}`,
   )
-  menu()?.querySelectorAll<HTMLElement>(".menu-rail-item")[0]?.click()
+  menu()?.querySelectorAll<HTMLElement>(".menu-rail .p-row")[0]?.click()
   check(
     !!(await until(() => rows() === "跟随主模型,m-main,m-author,m-notools")),
     `a press on the rail shows its models under the row that is no model, got ${rows()}`,

@@ -3,6 +3,7 @@ import type { JSX } from "@solidjs/web"
 import { createMemo, createSignal, For, Show } from "solid-js"
 import { SegmentedControl, SegmentedControlItem } from "@ui-sdk/solid/segmented-control"
 import { Select, SelectContent, SelectItem, SelectList, SelectTrigger } from "@ui-sdk/solid/select"
+import { Avatar } from "./avatar.tsx"
 import { Family } from "./family.tsx"
 import { t } from "./i18n.ts"
 import { Caret, Tool, Wrapped } from "./icons.tsx"
@@ -145,12 +146,9 @@ export const Menu = <T extends string>(props: {
           >
             <For each={rail()} keyed={(p) => p.id}>
               {(p) => (
-                <SegmentedControlItem
-                  value={p().id}
-                  class={{ btn: true, primary: p().id === at(), "menu-rail-item": true }}
-                  onClick={(e) => e.currentTarget.focus()}
-                >
-                  <span class="truncate">{p().name}</span>
+                <SegmentedControlItem value={p().id} class="p-row" onClick={(e) => e.currentTarget.focus()}>
+                  <Avatar name={p().name} />
+                  <span class="p-name truncate">{p().name}</span>
                 </SegmentedControlItem>
               )}
             </For>

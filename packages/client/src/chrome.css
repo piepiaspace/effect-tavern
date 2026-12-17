@@ -664,46 +664,37 @@
       overscroll-behavior: contain;
     }
   }
-  /* Models by provider (menu.tsx): the rail beside the list, the box as tall as its longest provider. */
+  /* Models by provider (menu.tsx): the providers' own rows (settings.css .p-row) at the menu's pitch beside the list,
+     the box as wide as its trigger and as tall as its longest provider. */
   &.railed {
     flex-direction: row;
     gap: var(--space-1);
-    width: max(var(--anchor-width, 0px), min(24rem, calc(100vw - 2 * var(--space-4))));
+    width: var(--anchor-width);
     max-width: none;
     height: calc(var(--rows) * var(--control) + 2 * var(--space-1));
-    &[data-presentation="sheet"] {
-      height: calc(var(--rows) * 44px + var(--space-1) + max(var(--safe-bottom), var(--space-4)));
-      .menu-rail-item {
-        height: calc(44px - var(--space-1));
-        font-size: var(--text-body);
-      }
-    }
     > .rows {
       min-width: 0;
     }
   }
-  /* Buttons on the rows' own pitch: a key and its gap are one row. */
   .menu-rail {
     flex: none;
     display: flex;
     flex-direction: column;
-    gap: var(--space-1);
-    min-width: 5rem;
-    max-width: 38%;
-    padding: var(--space-half);
+    width: 40%;
+    margin: calc(-1 * var(--space-1));
+    margin-inline-end: 0;
+    padding: var(--space-1);
     overflow-y: auto;
     overscroll-behavior: contain;
     scrollbar-gutter: auto;
-  }
-  .menu-rail-item {
-    height: calc(var(--control) - var(--space-1));
-    justify-content: flex-start;
-    border-radius: var(--radius-sm);
-    &:not(.primary) {
-      color: var(--ink-2);
+    .p-row {
+      height: var(--control);
+      padding: 0 var(--space-2);
+      font-size: var(--text-footnote);
     }
-    &:focus-visible {
-      outline-offset: -2px;
+    .avatar {
+      width: 20px;
+      height: 20px;
     }
   }
   &[data-presentation="sheet"] {
@@ -715,9 +706,13 @@
     background: var(--surface-3);
     box-shadow: var(--shadow-sheet);
     transition: opacity var(--dur-3) ease-out;
-    .item {
+    .item,
+    .menu-rail .p-row {
       min-height: 44px;
       font-size: var(--text-body);
+    }
+    &.railed {
+      height: calc(var(--rows) * 44px + var(--space-1) + max(var(--safe-bottom), var(--space-4)));
     }
   }
 }

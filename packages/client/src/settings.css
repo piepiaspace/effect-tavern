@@ -220,7 +220,7 @@
   }
 }
 .nav-item[aria-current="page"],
-.p-row[aria-selected="true"] {
+.p-row:is([aria-selected="true"], [data-checked]) {
   background: var(--surface-3);
   color: var(--ink);
   font-weight: 600;

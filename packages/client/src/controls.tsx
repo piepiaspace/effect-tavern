@@ -28,7 +28,7 @@ import {
 } from "@ui-sdk/solid/number-input"
 import { copyText } from "./host.ts"
 import type { Option } from "./menu.tsx"
-import { Back, Check, Close, Clue, Minus, Plus, User } from "./icons.tsx"
+import { Back, Check, Close, Clue, Minus, Plus } from "./icons.tsx"
 import { nameTable } from "./store.ts"
 import { type Key, t } from "./i18n.ts"
 
@@ -43,6 +43,7 @@ export const blurField = () => {
   if (field instanceof HTMLInputElement || field instanceof HTMLTextAreaElement) field.blur()
 }
 export { newId } from "./id.ts"
+export { Avatar } from "./avatar.tsx"
 export { Menu, ToolMark, WrapMark, type Option } from "./menu.tsx"
 /** A model's group: its owner (provider names.ts `identify`). Tracked: the table arrives after the lists. */
 const groupOf = (id: string) => identify(nameTable().names, id).owner || t("common.default")
@@ -174,13 +175,6 @@ export const Stepper = (props: {
       </NumberInputIncrement>
     </NumberInputGroup>
   </NumberInput>
-)
-export const Avatar = (props: { name: string }) => (
-  <span class="avatar" aria-hidden="true">
-    <Show when={props.name.trim()} fallback={<User />}>
-      {(name) => <>{Array.from(name())[0].toUpperCase()}</>}
-    </Show>
-  </span>
 )
 /** A record's name edited in place in the detail header; an empty edit is written only for optional names. The box shows the name kept:
  *  the record's own after an empty edit, and the caller's answer when `onCommit` returns the name it settled on (a
