@@ -2,6 +2,7 @@
 // I/O, no console. Decode keeps its invariants; lint reports what decodes but is wired wrong (topology: state paths,
 // events, bands, layers, views, media) or written where code should do the work (prose: numbers and output formats in
 // the text). Rules are the list at the bottom; there is no plugin system and no config.
+import { Schema, SchemaIssue } from "effect"
 import type { Card } from "./card.ts"
 import { hasCardPersona, normalizeLore } from "./card.ts"
 import { cardConds, cardProseSlots, cardTextSlots, loreTextSlots } from "./card-slots.ts"
@@ -59,6 +60,31 @@ export interface Diagnostic {
   message: string
   hint?: string
 }
+const issuePath = (path: readonly PropertyKey[] | undefined): string =>
+  path?.length
+    ? path.map((seg, i) => (typeof seg === "number" ? `[${seg}]` : i === 0 ? String(seg) : `.${String(seg)}`)).join("")
+    : "$"
+
+/** A decode failure as diagnostics, one per issue at its own path: a key the schema does not name is an error that
+ *  names it (`views[0].height`), never a key silently dropped. */
+export const schemaDiagnostics = (error: unknown): Diagnostic[] => {
+  if (!Schema.isSchemaError(error))
+    return [
+      { rule: "schema", level: "error", path: "$", message: error instanceof Error ? error.message : String(error) },
+    ]
+  return SchemaIssue.makeFormatterStandardSchemaV1()(error.issue).issues.map((issue) => {
+    const path = issue.path as readonly PropertyKey[] | undefined
+    const key = path?.at(-1)
+    const excess = issue.message === "Expected no excess property" && key !== undefined
+    return {
+      rule: "schema",
+      level: "error",
+      path: issuePath(path),
+      message: excess ? `unknown key "${String(key)}"` : issue.message,
+    }
+  })
+}
+
 export interface LintOptions {
   readonly derivedKeys?: ReadonlySet<string> // what card.logic.derive returned on the initial state
 }

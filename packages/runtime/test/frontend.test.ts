@@ -26,11 +26,12 @@ import {
   viewMount,
   ViewSpec,
 } from "../src/frontend/index.ts"
+import { validateCard } from "../src/author.ts"
 import { CardId, NodeId, ProductId } from "../src/ids.ts"
 import { lint } from "../src/lint.ts"
 import { compileState } from "../src/state.ts"
 
-const decodeView = Schema.decodeUnknownSync(ViewSpec)
+const decodeView = Schema.decodeUnknownSync(ViewSpec, { onExcessProperty: "error" })
 
 describe("frontend/schema", () => {
   it("computes effective surface, residency, and non-overlapping latest/past windows", () => {
@@ -186,12 +187,30 @@ describe("frontend/schema frame", () => {
   })
 
   it("has no top-level weight: a dock's share is its frame's", () => {
-    const view = decodeView({ id: "map", surface: "dock", weight: 2, html: "" })
-    expect("weight" in view).toBe(false)
-    expect(resolveFrame(view)).toMatchObject({ weight: 1 })
     expect(resolveFrame(decodeView({ id: "map", surface: "dock", frame: { weight: 2.5 }, html: "" }))).toMatchObject({
       weight: 2.5,
     })
+  })
+
+  it("refuses a key the card does not name, at its path: a misplaced height, a misspelt frame key, a top-level weight", () => {
+    const card = (view: object) => ({
+      id: "frames",
+      title: "Frames",
+      fiction: [],
+      lore: [],
+      guard: [],
+      greetings: [{ text: "hi" }],
+      views: [{ id: "ok", html: "" }, view],
+    })
+    for (const [view, path, key] of [
+      [{ id: "hud", height: 160, html: "" }, "views[1].height", "height"],
+      [{ id: "hud", frame: { heigth: 160 }, html: "" }, "views[1].frame.heigth", "heigth"],
+      [{ id: "map", surface: "dock", weight: 2, html: "" }, "views[1].weight", "weight"],
+    ] as const) {
+      const { card: decoded, diagnostics } = validateCard(card(view))
+      expect(decoded).toBeUndefined()
+      expect(diagnostics).toEqual([{ rule: "schema", level: "error", path, message: `unknown key "${key}"` }])
+    }
   })
 
   it("lints a frame field where the view's surface reads none of it, and an inline height beside an aspect", () => {

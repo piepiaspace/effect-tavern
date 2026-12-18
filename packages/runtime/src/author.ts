@@ -1,7 +1,7 @@
 import { Effect } from "effect"
 import { decodeCard, drawn, type Card } from "./card.ts"
 import type { Rows } from "./layer.ts"
-import { lint, type Diagnostic } from "./lint.ts"
+import { lint, schemaDiagnostics, type Diagnostic } from "./lint.ts"
 import { cardLogicSource, compileState, fieldLabel } from "./state.ts"
 import { checkCardLogicEffect, compileCardLogic, type PureInvoker } from "./state-check.ts"
 import { fields, openings, view } from "./view.ts"
@@ -58,7 +58,7 @@ export const validateCard = (
     }
     diagnostics.push(...lint(card, { derivedKeys }))
   } catch (e) {
-    diagnostics.push({ rule: "schema", level: "error", path: "$", message: e instanceof Error ? e.message : String(e) })
+    diagnostics.push(...schemaDiagnostics(e))
   }
   return { card, diagnostics }
 }

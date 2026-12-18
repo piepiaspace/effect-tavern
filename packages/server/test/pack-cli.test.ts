@@ -87,8 +87,6 @@ fiction:
     text: Rain on the pier.
 greetings:
   - text: The fog lifts.
-rules:
-  fields: []
 lore: []
 guard:
   - Never control the player.
