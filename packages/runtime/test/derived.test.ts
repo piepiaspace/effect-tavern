@@ -18,7 +18,7 @@ const sandbox = await prepareSandbox(
 type Turn = TurnOf
 // Scripted prose is a few tokens a turn, so a budget of 0 folds as early as `keep` and `block` allow: two turns kept,
 // the boundary a block of two behind them.
-const derivedOf = (card: Card, policy = { lowTarget: 0, prewarm: 0, swapCeiling: 0, keep: 2 }) => {
+const derivedOf = (card: Card, policy = { ceiling: 0, prewarm: 0, keep: 2 }) => {
   const A = assemble(prepareCard(card, 0, undefined, { preparePure: sandbox.preparePure }), {})
   return makeDerived(
     () => A,
@@ -157,7 +157,7 @@ test("The summary, history and residency read one window over the same immutable
   }
   const view = () => d.at(path)
   // turn 2 has no user input, so the cut steps back to turn 1 rather than silently dropping turn 2
-  assert.equal(view().fold(), 1)
+  assert.equal(view().window().folded, 1)
   assert.equal(view().summary()?.text, "Handoff for T0")
   assert.deepEqual(view().summary(), view().summary())
   assert.deepEqual(

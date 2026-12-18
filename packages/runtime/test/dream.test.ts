@@ -25,7 +25,7 @@ import {
   HANDOFF,
   HOST_TS_DECLARATION,
 } from "../src/context-engine/prompts.ts"
-import type { Policy } from "../src/history.ts"
+import type { WindowBudgetPolicy } from "../src/projection.ts"
 import { NodeId } from "../src/ids.ts"
 import type { Turn } from "../src/journal.ts"
 import { makeSession, outcome, Rejected, type Event, type Events } from "../src/session.ts"
@@ -399,7 +399,7 @@ test("amending base or an ancestor while prepareDream is in flight aborts stale 
       card: chat,
       rows: () => ({}),
       model: () => bound,
-      policy: { lowTarget: 950, prewarm: 850, swapCeiling: 1600, keep: 4 },
+      policy: { ceiling: 1600, prewarm: 850, keep: 4 },
     })
     const root = s.greet({ text: "Fog." }).node!.id
     const base = (await Effect.runPromise(outcome(s.advance({ parent: root, input: { text: "Wait." } })))).id
@@ -453,7 +453,7 @@ test("concurrent motifs and setNote on another key do not invalidate an in-fligh
     rows: () => ({}),
     model: () => bound,
     decision: () => fakeDecision(() => ({})),
-    policy: { lowTarget: 950, prewarm: 850, swapCeiling: 1600, keep: 4 },
+    policy: { ceiling: 1600, prewarm: 850, keep: 4 },
   })
   let base = s.greet({ text: "Fog." }).node!.id
   for (const text of ["Wait.", "Listen.", "Look."])
@@ -481,7 +481,7 @@ test("concurrent motifs and setNote on another key do not invalidate an in-fligh
 
 const SHORT = "The harbour mist thickens around the stone pier. ".repeat(6)
 // chat's standing head (~660 tokens) and ~85 a turn: three turns pass 850, short of a dream's 16000 fresh tokens
-const SMALL: Policy = { lowTarget: 950, prewarm: 850, swapCeiling: 1600, keep: 4 }
+const SMALL: WindowBudgetPolicy = { ceiling: 1600, prewarm: 850, keep: 4 }
 const quiet = (card: Card, handoff: (call: FakeCall) => string, storyPolicy?: () => PipelinePolicy | undefined) => {
   const asked: FakeCall[] = []
   const bound: Model = {

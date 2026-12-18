@@ -15,7 +15,7 @@ import {
   type Resource,
 } from "../context.ts"
 import { lookupQuestions, lookupSelect, TOP } from "../decision.ts"
-import { epoch } from "../history.ts"
+import { epoch } from "../projection.ts"
 import type { NodeId, ResourceId } from "../ids.ts"
 import { prose as proseOf, type Input, type Turn } from "../journal.ts"
 import type { Disclosure } from "../lore.ts"

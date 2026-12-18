@@ -10,7 +10,7 @@ import { dreamReference } from "../src/context-engine/dream.ts"
 import { DREAM } from "../src/context-engine/prompts.ts"
 import { noteDirectory } from "../src/context-engine/notes-host.ts"
 import { makeNoteFold, type NoteDeltaOp } from "../src/context-engine/notes.ts"
-import { resolveWindow } from "../src/history.ts"
+import { projectModelTranscript, resolveDeterministicWindow } from "../src/projection.ts"
 import { CardId, NodeId } from "../src/ids.ts"
 import { previewNarrate } from "../src/preview.ts"
 import { requestDetailed } from "../src/request.ts"
@@ -428,9 +428,9 @@ test("Seam 4: a failed automatic dream backs off without losing the unkept turns
   assert.equal(s.log.nodes.get(t2)!.dreamt, true)
 })
 
-// ───────── Seam 5: needsPrewarm across swapCeiling + live card pipeline.dream ─────────
+// ───────── Seam 5: needsPrewarm past the ceiling + live card pipeline.dream ─────────
 
-test("Seam 5: resolveWindow preserves preSwapTokens so jumping across swapCeiling still triggers needsPrewarm", () => {
+test("Seam 5: a turn that jumps past the ceiling with no handoff to rest on leaves the handoff due", () => {
   const mkTurn = (id: number, text: string): Turn => ({
     id: NodeId.make(id),
     parent: id === 0 ? null : NodeId.make(id - 1),
@@ -441,12 +441,18 @@ test("Seam 5: resolveWindow preserves preSwapTokens so jumping across swapCeilin
     reply: [{ type: "text", text }],
     theaters: {},
   })
-  const path = [mkTurn(0, "a"), mkTurn(1, "b"), mkTurn(2, "c"), mkTurn(3, "d"), mkTurn(4, "e"), mkTurn(5, "huge")]
-  const costs = [50, 50, 50, 50, 50, 900]
-  const w = resolveWindow(path, (t) => costs[t.id], 0, { lowTarget: 300, prewarm: 600, swapCeiling: 1000, keep: 4 })
-  assert.ok(w.swapStart !== undefined, "should trigger swap")
-  assert.equal(w.preSwapTokens, 1150)
-  assert.equal(w.hasPrewarmedHandoff, false)
+  const path = [
+    mkTurn(0, "a"),
+    mkTurn(1, "b"),
+    mkTurn(2, "c"),
+    mkTurn(3, "d"),
+    mkTurn(4, "e"),
+    mkTurn(5, "huge ".repeat(600)),
+  ]
+  const entries = projectModelTranscript(path)
+  const w = resolveDeterministicWindow(entries, new Map(), 0, { ceiling: 200, prewarm: 100, keep: 4 })
+  assert.equal(w.cutAfter, 1, "the window keeps its four exchanges past the ceiling")
+  assert.ok(w.uncovered >= 100, "nothing covers the window: the handoff is due")
 })
 
 test("Seam 5: closing the live card's pipeline.dream while prepareDream is in flight aborts commit cleanly", async () => {

@@ -525,7 +525,7 @@ test("PackEntry front matter, sections validation, and hole expansion (#245)", a
       card: c,
       rows: () => rows,
       model,
-      policy: { lowTarget: 0, prewarm: 0, swapCeiling: 0, keep: 1 }, // the fold reads what was delivered: costIn, the summary
+      policy: { ceiling: 0, prewarm: 0, keep: 1 }, // the fold reads what was delivered: the window's cost, the summary
     })
     picks.push(["packA/x"])
     const first = await collect(S.advance({ parent: null, input: { text: "one" } }))

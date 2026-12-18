@@ -92,7 +92,7 @@ const scripted = fake((o) => script(o))
 const model = () => scripted
 // Scripted prose is a few tokens a turn, so a budget of 0 folds as early as `keep` and `block` allow: two turns kept,
 // the boundary a block of two behind them.
-const policy = { lowTarget: 0, prewarm: 0, swapCeiling: 0, keep: 2 }
+const policy = { ceiling: 0, prewarm: 0, keep: 2 }
 const S = makeSession({ card: full, rows: () => player, model, policy }) // the RPG card
 test("scripted turns preserve streaming, state, deliveries, caching and branch edits", async () => {
   assert.equal(S.meta.hasPlayerCharacter, true) // the default channel the client opens on: undeclared is act
@@ -244,15 +244,14 @@ test("scripted turns preserve streaming, state, deliveries, caching and branch e
     assert.ok(str(lastNarr()).includes(full.lore.find((e) => e.id === "li")!.layers![2]))
     assert.equal(stateOf(S.node(t6.id)).bond, 16)
 
-    // Compression in the loop: at 4 turns on the path, the first turns (t1, t2) fold out and windowStart locks at t3.
+    // Compression in the loop: at 4 turns on the path, the first turns (t1, t2) fold out.
     const v6 = str(lastNarr())
     assert.ok(!v6.includes(prose(t1)) && !v6.includes(prose(t2)) && v6.includes(prose(t3)) && v6.includes(prose(t5)))
-    assert.equal(t6.windowStart, t3.id)
     assert.ok(
       v6.includes(full.lore.find((e) => e.id === "li")!.layers![1]) &&
         v6.includes(full.lore.find((e) => e.id === "li")!.layers![0]),
     ) // lore delivered inside the folded range survives in the fold
-    // Lore dedupe still sees the folded deliveries; advancing under swapCeiling=0 moves the sticky start forward.
+    // Lore dedupe still sees the folded deliveries; advancing under a ceiling of 0 moves the cut forward.
     i = calls().length
     const t7 = yield* go(S.advance({ parent: t6.id, input: { text: "speak about Li" } }))
     assert.deepEqual(since(i), ["narrate", "record", "record"])

@@ -3,7 +3,14 @@
 import { type HatId, ModelId, type NodeId, ProviderId, StoredHatId } from "./ids.ts"
 import { Rejected } from "./rejected.ts"
 import { NoModel, ConnectionError } from "@effect-tavern/provider/src/providers.ts"
-import { timelineNode, turnDetail, type ActiveContextView, type TimelineNode } from "./projection.ts"
+import {
+  policyFor,
+  timelineNode,
+  turnDetail,
+  type ActiveContextView,
+  type TimelineNode,
+  type WindowBudgetPolicy,
+} from "./projection.ts"
 import {
   type OnExchange,
   type Exchange,
@@ -19,7 +26,6 @@ import { Effect, Schema, Stream, type JsonPatch } from "effect"
 import type { Card } from "./card.ts"
 import { derivedFor, makeTurnMemoCore, type Node } from "./derived.ts"
 import type { Hat } from "./fragment.ts"
-import { policyFor, type Policy } from "./history.ts"
 import { textOf, type Input, type Turn as TurnOf, type TurnAmendment } from "./journal.ts"
 import type { PostStageId } from "./stage-state.ts"
 import { activeKnotViews } from "./storybook.ts"
@@ -199,7 +205,7 @@ export const makeSession = ({
   hat?: (id: string) => Hat | undefined // a connection's hat by id, read per request (library.ts); none = no hat
   // the fold boundary, a value or read on every fold (library.ts: the narrate model's window, so a routing edit is in
   // force from the next request); tests pass a small budget to fold short scripted prose
-  policy?: Policy | (() => Policy)
+  policy?: WindowBudgetPolicy | (() => WindowBudgetPolicy)
   /** Optional QuickJS pure-logic compiler for inline `Card` values with `card.logic`. */
   preparePure?: (source: string) => PureInvoker
   /** Optional QuickJS Tier 1 Code Mode runner for off-stage stages. */
@@ -216,7 +222,7 @@ export const makeSession = ({
   const story = storyLog(context.store)
   const contextPort = context.port(() => story.held.log)
   const { held, chain, turnOf, rest, commit } = story
-  let policy: Policy | undefined // one read for a synchronous snapshot; never retained across requests
+  let policy: WindowBudgetPolicy | undefined // one read for a synchronous snapshot; never retained across requests
   const policyOf = () => (typeof P === "function" ? P() : P)
   const core = makeTurnMemoCore()
 
@@ -503,7 +509,6 @@ export const makeSession = ({
         noteOps: _noteOps,
         dreamt: _dreamt,
         handoff: _handoff,
-        windowStart: _windowStart,
         amendments: _amendments,
         record: _record,
         actCount: _actCount,

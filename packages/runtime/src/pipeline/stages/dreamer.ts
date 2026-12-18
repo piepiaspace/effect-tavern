@@ -1,6 +1,7 @@
 // Keeping what slides out of the window, in the background (context-engine/dream.ts). Two jobs, one node each:
-//  - handoff: once the active window passes its prewarm mark, a prose handoff of that window for the swap ahead. It is
-//    kept whether or not the story dreams: the window swaps either way.
+//  - handoff: once the window's tail past its last handoff passes the prewarm mark, a prose handoff of the branch up to
+//    the node, for the cut ahead to rest on (projection.ts `resolveDeterministicWindow`). It is kept whether or not the
+//    story dreams: the window is cut either way.
 //  - dream: the branch's notes from the turns since the last dream, once enough has happened or the player asks. A plan
 //    whose `dream` is closed there starts none on its own.
 // Both are offstage calls: a plan whose `offstage` is closed at the node starts neither (run.ts `planAt`).
@@ -15,9 +16,9 @@ import { mergeNoteOps } from "../../context-engine/notes.ts"
 import { compactHandoff } from "../../capabilities/handoff.ts"
 import { transcriptOf } from "../../capabilities/transcript.ts"
 import { staged } from "../../fragment.ts"
-import { handoffBefore, stickyStartIndex } from "../../history.ts"
 import type { NodeId } from "../../ids.ts"
 import type { ExecutionPlan } from "../../plan.ts"
+import { epoch } from "../../projection.ts"
 import { Rejected } from "../../rejected.ts"
 import type { Events, Turn } from "../../session.ts"
 import { bound } from "../bind.ts"
@@ -45,7 +46,8 @@ export const dreamerFor = (
   const unchanged = (base: NodeId, path: readonly Turn[]) => () =>
     story.held.log.nodes.has(base) && path.every((t) => sameScene(story.held.log.nodes.get(t.id), t))
 
-  /** The handoff at `base`, or none when its window is short of the prewarm mark, already covered, or tried here. */
+  /** The handoff at `base`, or none when the window's tail past its last handoff is short of the prewarm mark, or it was
+   *  tried here. */
   const prepareHandoff = (base: NodeId): Events | undefined => {
     const path = story.chain(base)
     const node = path.at(-1)!
@@ -57,13 +59,13 @@ export const dreamerFor = (
     return emitting(
       (emit) =>
         Effect.gen(function* () {
-          // the window as it stands before the swap, after the handoff that already covers what came before it
-          const win = here.window()
-          const start = stickyStartIndex(win.turns)
-          const prior = handoffBefore(win.turns, start)?.text
+          // the branch since its last handoff, read on from that one, so the cut that rests on this one has no gap
+          const turns = epoch(path)
+          const last = turns.findLastIndex((t) => t.handoff?.trim())
+          const prior = last >= 0 ? turns[last].handoff : undefined
           const context = here.context()
           const { handoff } = yield* compactHandoff({
-            turns: win.turns.slice(start).map(transcriptOf),
+            turns: turns.slice(last + 1).map(transcriptOf),
             ...(prior !== undefined && { priorHandoff: prior }),
             standingContext: {
               ...staged(scene.layer(), context),

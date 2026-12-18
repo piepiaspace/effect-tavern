@@ -1,5 +1,5 @@
 // Wave 3 (Stage C) Context Engine invariants:
-// 1. Two-gate sticky windowing + prewarmed Epoch Handoff (prepareHandoff) + Zone 4 deliveries excluded from costIn
+// 1. The window's cut resting on a prewarmed handoff (prepareHandoff) + Zone 4 deliveries excluded from its cost
 // 2. Parent Turn.motifs projected into narrate Zone 4 (right of history cache breakpoint)
 // 3. News-Only state projection + host.state.get("full" | "news") & host.state.diff(sinceNodeId?)
 import assert from "node:assert/strict"
@@ -12,7 +12,7 @@ import { createOffstageHost } from "../src/context-engine/host.ts"
 import { createMemoryContextPort } from "../src/context-engine/memory-port.ts"
 import { HANDOFF } from "../src/context-engine/prompts.ts"
 import { makeDerived } from "../src/derived.ts"
-import type { Policy } from "../src/history.ts"
+import type { WindowBudgetPolicy } from "../src/projection.ts"
 import { NodeId, PackId } from "../src/ids.ts"
 import type { Turn } from "../src/journal.ts"
 import * as Log from "../src/log.ts"
@@ -29,7 +29,7 @@ const sandbox = await prepareSandbox(
 
 const isHandoff = (call: FakeCall) => fakeText(call.prompt.at(-1)!).endsWith(HANDOFF)
 
-test("prewarmed handoff is written without cutting; hitting swapCeiling locks sticky windowStart", async () => {
+test("a prewarmed handoff is written without cutting; past the ceiling the cut rests right after it", async () => {
   const proseChunk = "The harbour mist thickens around the stone pier. ".repeat(6)
   const asked: FakeCall[] = []
   const model: Model = fake((call): FakeReply => {
@@ -43,8 +43,8 @@ test("prewarmed handoff is written without cutting; hitting swapCeiling locks st
   })
 
   // chat Standing Head is ~660 tokens + ~85 tokens/turn:
-  // 3 turns (~915) >= prewarm (850); 6 turns (~1170) <= swapCeiling (1220); 7 turns (~1255) > swapCeiling -> aligns to n3
-  const policy: Policy = { lowTarget: 950, prewarm: 850, swapCeiling: 1220, keep: 4 }
+  // 3 turns (~915) >= prewarm (850); 6 turns (~1170) <= ceiling (1220); 7 turns (~1255) > ceiling -> rests after n2
+  const policy: WindowBudgetPolicy = { ceiling: 1220, prewarm: 850, keep: 4 }
   const card: Card = chat
   const s = makeSession({ card, rows: () => ({}), model: () => model, policy })
 
@@ -52,7 +52,7 @@ test("prewarmed handoff is written without cutting; hitting swapCeiling locks st
   const n1 = (await Effect.runPromise(outcome(s.advance({ parent: n0, input: { text: "Look around." } })))).id
   const n2 = (await Effect.runPromise(outcome(s.advance({ parent: n1, input: { text: "Walk to the pier." } })))).id
 
-  // Crossed prewarm (850), below swapCeiling (1220): the handoff is due; a dream is not (far short of its threshold)
+  // Crossed prewarm (850), below the ceiling (1220): the handoff is due; a dream is not (far short of its threshold)
   assert.equal(s.prepareHandoff(n1), undefined, "short of the prewarm mark")
   assert.equal(s.prepareDream(n2), undefined)
   const handoffEvents = s.prepareHandoff(n2)
@@ -63,29 +63,26 @@ test("prewarmed handoff is written without cutting; hitting swapCeiling locks st
   assert.equal(s.log.nodes.get(n2)!.handoff, "The travellers waited by the foggy stone pier until the bell struck.")
   // Window is NOT cut yet on n2 -> n3 still sees full history without summary
   const n3 = (await Effect.runPromise(outcome(s.advance({ parent: n2, input: { text: "Listen to the bell." } })))).id
-  assert.equal(s.log.nodes.get(n3)!.windowStart, undefined)
+  const narrated = () => asked.filter((c) => !isHandoff(c) && readStage(c).phase === "narrate")
+  assert.doesNotMatch(narrated().at(-1)!.prompt.map(fakeText).join("\n"), /<story_summary>/)
 
-  // Grow past swapCeiling (> 950) with enough turns to keep >= 4 turns after n2
+  // Grow past the ceiling with enough turns to keep >= 4 exchanges after n2
   const n4 = (await Effect.runPromise(outcome(s.advance({ parent: n3, input: { text: "Check the lantern." } })))).id
   const n5 = (await Effect.runPromise(outcome(s.advance({ parent: n4, input: { text: "Call out." } })))).id
   const n6 = (await Effect.runPromise(outcome(s.advance({ parent: n5, input: { text: "Step forward." } })))).id
   const n7 = (await Effect.runPromise(outcome(s.advance({ parent: n6, input: { text: "Open the gate." } })))).id
 
-  // One of the turns after n2 crossed swapCeiling and locked sticky windowStart
-  const swapped = [n4, n5, n6, n7].find((id) => s.log.nodes.get(id)!.windowStart !== undefined)
-  assert.ok(swapped !== undefined, "crossing swapCeiling locks sticky windowStart on the committed turn")
-  const pinnedStart = s.log.nodes.get(swapped)!.windowStart!
-  assert.equal(pinnedStart, n3, "swap aligns cleanly right after n2's prewarmed handoff")
-
-  // Verify the narrate call that swapped included the prose handoff AND kept fixed assistant replies
-  const narrateCalls = asked.filter((c) => !isHandoff(c) && readStage(c).phase === "narrate")
-  const swappedCall = narrateCalls.at(-1)!
+  // Past the ceiling, the cut rests right after n2's handoff: the summary, then n3's line on
+  const swappedCall = narrated().at(-1)!
   const allText = swappedCall.prompt.map(fakeText).join("\n")
   assert.match(allText, /The travellers waited by the foggy stone pier until the bell struck\./)
+  assert.doesNotMatch(allText, /Walk to the pier\./)
+  assert.match(allText, /Listen to the bell\./)
+  const pinnedStart = n3
   const assistantReplies = swappedCall.prompt.filter((m) => m.role === "assistant")
   assert.ok(assistantReplies.length >= 1, "swapped narrate retains at least one fixed assistant reply anchor")
 
-  // The next handoff, past the swap, carries the one before the sticky start as its summary and the turns after it
+  // The next handoff carries the one before it as its summary and the turns after it
   let head = n7
   let next = s.prepareHandoff(head)
   for (const text of ["Wait.", "Turn back.", "Sit down.", "Sleep."]) {
@@ -104,13 +101,13 @@ test("prewarmed handoff is written without cutting; hitting swapCeiling locks st
   assert.match(second, new RegExp(`<turn id="${pinnedStart}">`))
 })
 
-test("costIn excludes Zone 4 deliveries and includes Standing Head baseline", () => {
+test("the window's cost excludes Zone 4 deliveries and includes the Standing Head baseline", () => {
   const card: Card = {
     ...chat,
     fiction: [{ id: "f1", role: "system", text: "Standing world lore. ".repeat(40) }],
   }
   const A = assemble(prepareCard(card, 0), {})
-  const policy: Policy = { lowTarget: 1000, prewarm: 2000, swapCeiling: 3000, keep: 4 }
+  const policy: WindowBudgetPolicy = { ceiling: 3000, prewarm: 2000, keep: 4 }
   const D = makeDerived(
     () => A,
     () => policy,
@@ -141,7 +138,7 @@ test("costIn excludes Zone 4 deliveries and includes Standing Head baseline", ()
   const wPlain = D.at([t0]).window()
   const wDelivered = D.at([t0WithHugeDelivery]).window()
   assert.ok(wPlain.tokens > 50, "Standing Head baseline is counted in window tokens")
-  assert.equal(wDelivered.tokens, wPlain.tokens, "Zone 4 deliveries do not inflate transcript costIn")
+  assert.equal(wDelivered.tokens, wPlain.tokens, "Zone 4 deliveries do not inflate the transcript's cost")
 })
 
 test("parent Turn.motifs are projected into narrate Zone 4 when echo is enabled and not on a boundary", async () => {
@@ -341,7 +338,7 @@ test("a prewarm handoff reads the full active window, even past an earlier dream
     return doc.phase === "narrate" ? { text: proseChunk } : defaultAnswer(doc, { options: [] })
   })
   const anthropicModel: Model = { ...model, format: "anthropic" }
-  const policy: Policy = { lowTarget: 950, prewarm: 850, swapCeiling: 1600, keep: 4 }
+  const policy: WindowBudgetPolicy = { ceiling: 1600, prewarm: 850, keep: 4 }
   const s = makeSession({ card: chat, rows: () => ({}), model: () => anthropicModel, policy })
   const n0 = s.greet({ text: "UNIQUE_EARLIER_TURN_ZERO" }).node!.id
   const n1 = (await Effect.runPromise(outcome(s.advance({ parent: n0, input: { text: "Walk to dock." } })))).id

@@ -31,6 +31,8 @@ export interface NarratePromptInput {
   state: Paths
   history: readonly Msg[]
   summarized: boolean
+  /** What this turn's own action told before its prose (its pre's narrative): the prose is written knowing it. */
+  interlude?: readonly string[]
   told: readonly DeliverySnapshot[]
   recalledNotes?: readonly { readonly key: string; readonly text: string }[]
   storybook?: readonly ProjectedStorybookKnot[]
@@ -160,6 +162,7 @@ export const compileNarrate = (o: NarratePromptInput): CompiledPrompt => {
     fiction: keptFiction,
     history: o.history,
     summarized: o.summarized,
+    ...(o.interlude?.length && { interlude: o.interlude }),
     told: [
       ...o.told.map((d) => ({
         title: d.title,
@@ -373,6 +376,8 @@ export const NarratePromptRequest = Schema.Struct({
   ),
   /** The history opens with a fold of what came before. */
   summarized: Schema.optionalKey(Schema.Boolean),
+  /** What the turn's own action told before its prose, in its creator's words. */
+  interlude: Schema.optionalKey(Schema.Array(Schema.String)),
   told: Schema.optionalKey(Schema.Array(Delivery)),
   recalledNotes: Schema.optionalKey(Schema.Array(Schema.Struct({ key: Schema.String, text: Schema.String }))),
   storybook: Schema.optionalKey(
@@ -409,6 +414,7 @@ export const narratePromptOf = (r: Omit<NarratePromptRequest, "hat" | "wire"> | 
     state: r.context ?? { state: A.prepared.state.initial },
     history: r.history ?? [],
     summarized: r.summarized ?? false,
+    ...(r.interlude && { interlude: r.interlude }),
     told: r.told ?? [],
     ...(r.recalledNotes && { recalledNotes: r.recalledNotes }),
     ...(r.storybook && { storybook: r.storybook }),

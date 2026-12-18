@@ -44,6 +44,8 @@ export interface SourceRef {
   rawText?: string
   nodeId?: NodeId
   summaryRange?: { from: number; to: number }
+  /** The nodes a story source covers: an interlude's run of steps. */
+  nodes?: { from: number; to: number }
 }
 
 export type SpanKind =
@@ -77,6 +79,7 @@ export type MessageSubzone =
   | "hat-head"
   | "summary"
   | "history"
+  | "interlude" // `<world_interlude>`: in the history, the steps between two exchanges; after the input, this turn's own
   | "hat-turn"
   | "input"
   | "context"

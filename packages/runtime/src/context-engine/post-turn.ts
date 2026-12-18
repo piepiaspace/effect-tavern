@@ -1,7 +1,7 @@
 // Post-turn & sleep off-stage orchestration (`prepareMotifs`, `runDream` and `runRecordCodeMode`).
 import type { Model } from "@effect-tavern/provider"
 import { Effect, Schema } from "effect"
-import { epoch } from "../history.ts"
+import { epoch } from "../projection.ts"
 import type { NodeId } from "../ids.ts"
 import type { Input, Turn } from "../journal.ts"
 import { ModelRouter, type ModelFailure } from "../capabilities/env.ts"

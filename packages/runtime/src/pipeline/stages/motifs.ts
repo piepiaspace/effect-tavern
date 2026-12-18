@@ -1,6 +1,6 @@
 import { Effect } from "effect"
 import type { ContextEngine } from "../../context-engine/index.ts"
-import { epoch } from "../../history.ts"
+import { epoch } from "../../projection.ts"
 import type { NodeId } from "../../ids.ts"
 import type { ExecutionPlan } from "../../plan.ts"
 import { prose } from "../../journal.ts"
