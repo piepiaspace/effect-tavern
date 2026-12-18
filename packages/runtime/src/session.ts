@@ -137,6 +137,10 @@ export type Filed = {
   /** The note bodies the change's nodes name and the store may not hold yet, by content hash. */
   readonly bodies?: ReadonlyMap<ObjectId, string>
 }
+/** A story's persistence. Contract: one holder at a time. The store gives a story to one live session, never two at once
+ *  (the server's SQLite file: one process holds it, another opens its own); opening a story turns every node a dead run
+ *  left `pending` into `failed` before any action (pipeline/story.ts), sound only because no other holder can be
+ *  running that turn. A store shared by live holders would need a lease per pending node instead. */
 export type Store = Log.Store<Turn, Filed>
 /** A product as a call asked for it: what its answer is called, how it is drawn, and whose it is (layer.ts `From`). */
 export type Asked = Pick<Theater, "id" | "label" | "schema" | "surface"> & { from: string }

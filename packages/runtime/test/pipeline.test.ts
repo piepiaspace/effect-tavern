@@ -88,14 +88,16 @@ const faultsArb = Arbitrary.all(
 )
 
 it.effect.prop(
-  "whatever stages after the prose fail, the node lands with every word, its outcomes say so, and nothing is pending",
+  "whatever stages after the prose fail, the node lands with every word, its outcomes say so, and nothing is left pending",
   { faults: faultsArb },
   ({ faults }) =>
     Effect.promise(async () => {
       const { S, root, exit, written } = await run(faults)
       const on = (s: Faulted) => faults[s] !== "none"
       assert.ok(Exit.isSuccess(exit), Exit.isFailure(exit) ? String(Cause.squash(exit.cause)) : "")
-      for (const snapshot of written) assert.ok(!snapshot.includes('"pending"'), snapshot)
+      // the turn's node is written pending before its first call; the run leaves no node so
+      assert.ok(written.some((snapshot) => snapshot.includes('"pending"')))
+      assert.ok(!written.at(-1)!.includes('"pending"'), String(written.at(-1)))
       const [turn, ...siblings] = versions(S, root.id)
       assert.deepEqual(siblings, [])
       assert.equal(turn.rawProse ?? prose(turn), FIRST)
@@ -111,11 +113,15 @@ it.effect.prop(
       assert.equal(turn.stages?.record?.status, on("record") ? "failed" : "committed")
       if (on("theater")) assert.deepEqual(turn.stages?.theater?.failedProducts, ["options"])
       else assert.deepEqual(turn.theaters.options, canned.options)
-      // a passage opens only on a committed record; a failed one is the passage's outcome on the turn's node
+      // a passage opens only on a committed record; its node, once written, commits the passage, and its prose failing
+      // is that node's own outcome
       const child = [...S.log.nodes.values()].find((t) => t.parent === turn.id)
       if (on("record")) assert.deepEqual([turn.stages?.passage, child], [undefined, undefined])
-      else if (on("passage")) assert.deepEqual([turn.stages?.passage?.status, child], ["failed", undefined])
-      else assert.deepEqual([turn.stages?.passage?.status, child?.passage], ["committed", true])
+      else
+        assert.deepEqual(
+          [turn.stages?.passage?.status, child?.passage, child?.proseStatus],
+          ["committed", true, on("passage") ? "failed" : "generated"],
+        )
     }),
   { arbitrary: { runs: 60 } },
 )

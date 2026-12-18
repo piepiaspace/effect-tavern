@@ -6,9 +6,10 @@ import { emptyDraft, type DraftModel } from "./composition.ts"
 // node id, plus stop, attach and abandon. Each one sends through the wire and lets the stream land it (store.ts
 // `apply`); the ones a player's line or prose starts (act, swipe, reword, edit, keep) first put a draft under the
 // node's parent. The turn is the server's: a stream is only this client reading it. Stop asks the server (`POST
-// /stop`), which decides, and ends the whole turn in every stage: before the first character the turn is withdrawn
-// (the line back in its box, the stream ends empty), after it the prose halts and the `stopped` node comes down the
-// same stream, and a later stage is cut where it is (nothing after it runs). Stop, and a skip in flight, name the run
+// /stop`), which decides, and ends the whole turn in every stage: before the turn's node is written (it is, before any
+// model is asked) the turn is withdrawn (the line back in its box, the stream ends empty), after it the prose halts and
+// the `stopped` node comes down the same stream, and a later stage is cut where it is (nothing after it runs). A node
+// that failed, or stopped before any prose, narrates again in place (`retry`) while nothing follows it. Stop, and a skip in flight, name the run
 // (run-id.ts: the id its server gives first on its stream); one pressed before that waits for it. A skip of a stage running now
 // (`skipStage`) is not an action of its own: it goes to the turn in flight, which writes it on its own stream. Attach picks up a turn already in flight on a
 // story the client lands on (its draft, then its events). Abandon is the story switch's: the client stops reading and
@@ -157,9 +158,9 @@ export const createTurn = ({
       reconnecting = false
       const [was, a, d] = [before!, asked, registry.get(draft)]
       ;[before, asked] = [null, undefined] // the turn is over either way
-      // a draft's turn: its node under the draft's parent; none: what its action does (one attached on landing that
-      // had none is shown as the timeline now stands)
-      if (d ? grew(was, d.parent) : !a || answered(a, was)) {
+      // a draft's turn: its node under the draft's parent (a narration again in place: that node's prose); none: what
+      // its action does (one attached on landing that had none is shown as the timeline now stands)
+      if (a?.kind === "runStage" ? answered(a, was) : d ? grew(was, d.parent) : !a || answered(a, was)) {
         clearCheckout()
         settle(!!d)
         running(null)
@@ -354,6 +355,13 @@ export const createTurn = ({
       )
       start(n.parent, input, { kind: "edit", node: n.id, input }, prose(n), submitted)
     },
+    /** A node that failed, or stopped before any prose, narrated again in place on the pre and plan it keeps (its
+     *  verdict never rolled again): its draft streams over it, and the stages after the prose follow. */
+    retry: (id: Id, signal?: AbortSignal): Promise<void> =>
+      awaitAction((done) => {
+        const n = node(id)
+        start(n.parent, n.input, { kind: "runStage", node: id, stage: "narrate" }, "", undefined, done)
+      }, signal),
     /** Run one post stage on this node. */
     runStage: (id: Id, stage: PostStageId): void => {
       registry.set(error, null)

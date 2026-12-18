@@ -213,6 +213,11 @@ const buildPreludeScript = (initialSnapshot: FrontendSnapshot, singleConsumed: s
       if (payload !== undefined) call.payload = payload;
       return rpc(call);
     },
+    retry: function(nodeId) {
+      var call = { method: "retry" };
+      if (nodeId !== undefined) call.nodeId = nodeId;
+      return rpc(call);
+    },
     stop: function() {
       var runId = snap.status && snap.status.runId;
       if (typeof runId === "string") post({ kind: "control", signal: { action: "stop", runId: runId } });

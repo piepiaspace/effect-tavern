@@ -35,13 +35,14 @@ export const AdvanceCommand = Schema.Struct({
 export type AdvanceCommand = typeof AdvanceCommand.Type
 
 /** One stage of a node: run it (`runStage`; a theater names the product it asks for) or decline it (`skipStage`). A
- *  product is representable on the theater member alone. A skip that names a run (`runId`) is for that run in flight
+ *  product is representable on the theater member alone. `narrate` runs on a node whose prose failed, or was stopped
+ *  before any, with nothing after it: on the pre it stored, its action never rolled again. A skip that names a run (`runId`) is for that run in flight
  *  alone: it does nothing once that run has ended (server turn.ts). */
 export const StageCommand = Schema.Union([
   Schema.Struct({
     kind: Schema.Literal("runStage"),
     node: NodeId,
-    stage: Schema.Literals([...PatchStageId.literals, "passage"]),
+    stage: Schema.Literals(["narrate", ...PatchStageId.literals, "passage"]),
   }),
   Schema.Struct({
     kind: Schema.Literal("runStage"),

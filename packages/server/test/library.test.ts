@@ -281,15 +281,15 @@ test("A library over `data` with chat and `other` on its shelf", async () => {
     assert.equal(landed(rest).turn.proseStatus, "generated")
     assert.deepEqual([t.busy, t.attach(), lib.session(p).log.nodes.size], [null, undefined, 2])
 
-    // stop: before the first character nothing is saved and the story is free at once; after it a `stopped` node lands
+    // stop: the run's node is written before any call, so a stop at once lands it `stopped` with no prose, the stream
+    // ending clean; a stop after the first characters lands them
     const early = run(t.start(act("never")))
-    assert.equal(t.stop(), "withdrawn")
+    assert.equal(t.stop(), "halted")
+    const none = landed(await early)
+    assert.deepEqual([none.turn.input.text, none.turn.proseStatus, none.turn.reply], ["never", "stopped", []])
+    assert.ok(!(await early).some((e) => e.kind === "error"))
     assert.equal(t.busy, null)
-    assert.deepEqual(
-      (await early).filter((e) => e.kind !== "stage" && e.kind !== "run" && e.kind !== "plan"),
-      [],
-    ) // the stream ends clean, its run named and its plan told: no prose, no node, no error
-    assert.equal(lib.session(p).log.nodes.size, 2)
+    assert.equal(lib.session(p).log.nodes.size, 3)
     const late = t.start(act("cut"))
     const cut = run(late)
     while (!t.attach()?.draft?.text) await new Promise((f) => setTimeout(f, 5))
@@ -297,9 +297,9 @@ test("A library over `data` with chat and `other` on its shelf", async () => {
     const halted = landed(await cut).turn
     assert.deepEqual([halted.input.text, halted.proseStatus], ["cut", "stopped"])
     assert.equal(t.stop(), null)
-    assert.equal(lib.session(p).log.nodes.size, 3)
+    assert.equal(lib.session(p).log.nodes.size, 4)
 
-    // a failure nobody heard: kept for one attach with its draft, then gone
+    // a failure nobody heard: kept for one attach, then gone; the player's line stands on the node it left failed
     const bad = Effect.runFork(Stream.runDrain(t.start({ kind: "advance", input: { text: "lost" } })))
     await Effect.runPromise(Fiber.interrupt(bad)) // gone before narrate fails
     // a card edit moves no session: the pending error stays for its attach, and every read is on the card as it stands
@@ -312,8 +312,9 @@ test("A library over `data` with chat and `other` on its shelf", async () => {
     const failed = lib.attach(p)
     assert.equal(lib.session(p), held)
     assert.equal(lib.session(p).meta.title, "Final edition")
-    assert.equal(failed?.draft?.input.text, "lost") // nothing landed: the player's line is the draft to take back
-    assert.equal(lib.session(p).log.nodes.size, 3)
+    assert.equal(failed?.draft, null)
+    const lost = lib.session(p).log.nodes.get(lib.session(p).log.head!)!
+    assert.deepEqual([lost.input.text, lost.proseStatus, lib.session(p).log.nodes.size], ["lost", "failed", 5])
     const told = await Effect.runPromise(Stream.runCollect(failed.events))
     assert.deepEqual(
       told.map((e) => e.kind),
@@ -852,7 +853,8 @@ test("Stopping or skipping a slow record keeps the prose; a skip broadcasts the 
   }
 })
 
-// A dynamic passage narrates after its parent has settled. A skip of the parent's passage cuts its narration.
+// A dynamic passage narrates after its parent has settled. Its node is written before it narrates, committing the
+// parent's passage: a skip of that passage then has nothing to decline and is refused, and the passage lands.
 test("A dynamic passage narrates after its parent has settled", async () => {
   const S = makeSession({
     card: { ...chat, passages: [{ when: { all: [] }, note: "New chapter" }] },
@@ -869,17 +871,18 @@ test("A dynamic passage narrates after its parent has settled", async () => {
             const parent = e.kind === "stage" && e.phase === "narrate" ? e.draft?.parent : undefined
             if (parent === undefined || parent === null || skipped !== undefined) return
             skipped = parent
-            Effect.runFork(Stream.runDrain(T.start({ kind: "skipStage", node: parent, stage: "passage" })))
+            assert.equal(S.log.nodes.get(parent)?.stages?.passage?.status, "committed")
+            assert.throws(() => T.start({ kind: "skipStage", node: parent, stage: "passage" }), { _tag: "tavern/Busy" })
           }),
         ),
       ),
     ),
   )
   assert.ok(skipped !== undefined)
-  assert.equal(S.log.nodes.get(NodeId.make(skipped))?.stages?.passage?.status, "skipped")
-  assert.ok(events.some((e) => e.kind === "change" && e.node?.turn.stages?.passage?.status === "skipped"))
+  assert.equal(S.log.nodes.get(NodeId.make(skipped))?.stages?.passage?.status, "committed")
+  assert.ok(events.some((e) => e.kind === "change" && e.node?.turn.passage && e.node.turn.proseStatus === "generated"))
   assert.equal(T.busy, null)
-  assert.equal(S.log.nodes.size, 1)
+  assert.equal(S.log.nodes.size, 2)
 })
 
 // Lookup uses the saved decision connection on the next turn, including after a configuration edit.

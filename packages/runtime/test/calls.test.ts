@@ -220,7 +220,8 @@ test('HTTP-200 content-filter & empty-reply guards + Hat.deliver === "tool"', as
     return { events, exit }
   }
 
-  // 1a. HTTP-200 content-filter blocked empty (`rawFinishReason: "PROHIBITED_CONTENT"`): fails with upstream 200 fault, no node saved
+  // 1a. HTTP-200 content-filter blocked empty (`rawFinishReason: "PROHIBITED_CONTENT"`): fails with upstream 200 fault,
+  // the turn's node failed with it and no prose
   {
     const M = customNarrateModel({
       doStream: async () => ({
@@ -238,7 +239,9 @@ test('HTTP-200 content-filter & empty-reply guards + Hat.deliver === "tool"', as
     const root = S.greet({ text: "Opening." }).node!
     const { events, exit } = await collectEvents(S.advance({ parent: root.id, input: { text: "Tell me more." } }))
     assert.ok(Exit.isFailure(exit))
-    assert.equal(S.log.nodes.size, 1) // only greeting stands; no blank child node committed!
+    const blocked = S.log.nodes.get(S.log.head!)!
+    assert.deepEqual([S.log.nodes.size, blocked.proseStatus, blocked.reply], [2, "failed", []])
+    assert.equal(blocked.stages?.narrate?.code, "upstream")
     assert.equal(calls(events).length, 1)
     const [call] = calls(events)
     assert.equal(call.phase, "narrate")
@@ -308,7 +311,7 @@ test('HTTP-200 content-filter & empty-reply guards + Hat.deliver === "tool"', as
     const root = S.greet({ text: "Opening." }).node!
     const { events, exit } = await collectEvents(S.advance({ parent: root.id, input: { text: "Hello?" } }))
     assert.ok(Exit.isFailure(exit))
-    assert.equal(S.log.nodes.size, 1)
+    assert.deepEqual([S.log.nodes.size, S.log.nodes.get(S.log.head!)!.proseStatus], [2, "failed"])
     const [call] = calls(events)
     assert.equal(call.fault?.code, "upstream")
     assert.equal(call.fault?.status, 200)
@@ -431,8 +434,9 @@ test('HTTP-200 content-filter & empty-reply guards + Hat.deliver === "tool"', as
     activeHat = "tool-ok"
     const lenRes = await collectEvents(S.advance({ parent: root.id, input: { text: "Write scene." } }))
     assert.ok(Exit.isSuccess(lenRes.exit))
+    // the two turns refused above stand as failed nodes before it
     assert.equal(
-      S.log.nodes.get(NodeId.make(1))?.reply.find((part) => part.type === "text")?.text,
+      S.log.nodes.get(S.log.head!)?.reply.find((part) => part.type === "text")?.text,
       "Cut prose without prefill resume.",
     )
     assert.equal(upstreamCalls, 1)

@@ -388,7 +388,8 @@ test("the HTTP API over a real listener", () =>
     const evs = sse(await r.text())
     assert.deepEqual(
       evs.map((e) => e.event).filter((event, i) => event !== evs[i - 1]?.event),
-      ["run", "plan", "stage", "delta", "change", "stage", "change"],
+      // the node written pending before the first call, then with its prose, then its record
+      ["run", "plan", "change", "stage", "delta", "change", "stage", "change"],
     )
     assert.equal(
       evs

@@ -13,6 +13,17 @@ export const storyLog = (store: Store | undefined) => {
     if (!t.proseStatus || !t.deliveries)
       throw new Error("unsupported story format (a node from before facts by source); migrate it before opening")
   }
+  // A node still `pending` belongs to a run that died with its process: no run holds a story being opened (one holder
+  // at a time: session.ts `Store`), so its prose failed, its pre and plan standing for a retry. One write, before any
+  // action reads the log.
+  const orphans = [...held.log.nodes.values()].filter((t) => t.proseStatus === "pending")
+  if (orphans.length) {
+    const swept: Log.Change<Turn> = {
+      nodes: orphans.map((t) => ({ ...t, proseStatus: "failed" as const })),
+      head: held.log.head,
+    }
+    held.commit([Log.apply(held.log, swept), swept])
+  }
   const chain = (id: NodeId | null) => Log.chain(held.log, id)
   const turnOf = (id: NodeId) => Log.get(held.log, id)
   /** An action's node change, with every call the action reported since its last filing filed under that node in the

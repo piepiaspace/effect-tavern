@@ -1,18 +1,19 @@
 import { withLoreOffers } from "../../lore-delivery.ts"
 import { NodeId } from "../../ids.ts"
 import { Rejected } from "../../rejected.ts"
-import { latest } from "../../context.ts"
+import { latest, type DeliverySnapshot } from "../../context.ts"
+import type { Disclosure } from "../../lore.ts"
 import { openTurn, type ContextEngine } from "../../context-engine/index.ts"
-import { Effect, Result, type Schema } from "effect"
-import { executeNarrate, type NarrateOutput } from "../../capabilities/narrate.ts"
+import { Cause, Effect, Exit, Result, type Schema } from "effect"
+import { executeNarrate } from "../../capabilities/narrate.ts"
 import type { NarratePrompt } from "../../capabilities/prompt.ts"
 import { computeLogicAct } from "../../capabilities/world.ts"
 import { actSeed, replayPatch } from "../../turn-fold.ts"
-import type { Input, PreTurnFact } from "../../journal.ts"
+import { prose as proseOf, type Input, type PreTurnFact } from "../../journal.ts"
 import type { Part } from "../../fragment.ts"
 import type { ExecutionPlan, PipelinePolicy, PipelineStage } from "../../plan.ts"
 import type { LogicTrigger } from "../../session-command.ts"
-import { setStage, type ProseStatus, type SiblingKind, type StageMap } from "../../stage-state.ts"
+import { setStage, withStage, type SiblingKind, type StageMap, type StageRecord } from "../../stage-state.ts"
 import type { TurnSignal } from "../signal.ts"
 import * as Log from "../../log.ts"
 import { expandInput } from "../../names.ts"
@@ -20,7 +21,7 @@ import { projectedStorybook, type KnotId } from "../../storybook.ts"
 import type { Emit } from "../events.ts"
 import type { StoryLog } from "../story.ts"
 import { echoEnabled } from "../motifs.ts"
-import { faulted, type Scene, type Reading, type Transition } from "../scene.ts"
+import { failed, faulted, type Scene, type Reading, type Transition } from "../scene.ts"
 import { bound } from "../bind.ts"
 import type { callsFor } from "../calls.ts"
 import type { Turn, TurnError, DraftTarget } from "../../session.ts"
@@ -30,10 +31,11 @@ type Start = "lookup" | "narrate" | "record"
 interface Frame extends Reading {
   readonly from: Start
 }
+/** A turn's node with its prose settled: what the stages after it (polish, record, the theaters) run on. */
 export interface Landed {
   readonly id: NodeId
   readonly frame: Frame
-  readonly plan: ExecutionPlan
+  readonly stages: ExecutionPlan["stages"]
 }
 
 /** A turn as the pipeline runs it: where it goes, how it starts (a sibling's `base` and stage), and its sources. */
@@ -54,11 +56,37 @@ export interface TurnSpec {
   readonly transition?: Transition
 }
 
+type Here = ReturnType<Scene["derived"]["at"]>
+
+/** What a turn froze before anything ran that a model answers: its node (already written), and everything its lookup
+ *  and narrate read off its parent and its pre. A retry rebuilds it from the node it stands on. */
+export interface Frozen {
+  readonly id: NodeId
+  readonly from: Start
+  readonly parent: NodeId | null
+  readonly path: readonly Turn[]
+  readonly here: Here
+  readonly input: Input
+  /** The line narrate's draft shows (a passage's is empty). */
+  readonly said: Input
+  /** A sibling's original: a reword and an edit keep what its lookup found. */
+  readonly base?: Turn
+  readonly boundary: boolean
+  readonly openState: Schema.Json
+  readonly openEvents: readonly string[]
+  readonly gateEvents: readonly string[]
+  readonly knots: readonly KnotId[]
+  readonly stages: ExecutionPlan["stages"]
+  /** What the turn reads before its lookup (`openTurn`). */
+  readonly opened: { readonly deliveries: DeliverySnapshot[]; readonly looked: Disclosure[] }
+}
+
 /** `bound`'s host for work of `stage`: closed when the plan closes it (capabilities/router.ts). */
 const gated = (plan: ExecutionPlan["stages"], stage: PipelineStage) => (plan[stage] ? {} : ({ closed: stage } as const))
 
-const narrated = (stages: StageMap, n: Extract<NarrateOutput, { kind: "prose" }>): StageMap =>
-  n.proseStatus === "truncated" ? { ...stages, narrate: n.fault ? faulted(n.fault) : { status: "failed" } } : stages
+/** A node's stages with what this run of lookup and narrate said, in place of what an earlier run said. */
+const restaged = (stages: StageMap | undefined, looked: StageMap, narrate?: StageRecord) =>
+  withStage(withStage(stages, "lookup", looked.lookup), "narrate", narrate)
 
 const SIBLING = { lookup: "swipe", narrate: "reword", record: "edit" } as const
 export const narrationFor = (
@@ -74,18 +102,19 @@ export const narrationFor = (
 ) => {
   const { card, compiledState, logic, derived, layer, layerTrace, packNames, L, change, project } = scene
   const { held, chain, turnOf, commit, backoff } = story
-  /** One turn up to its node, in two phases. Before anything is written or asked: the action runs through the card's
-   *  code on the parent's state, the storybook's pure diverts settle on what it did, and the plan is resolved over
-   *  the knots active then; a refusal leaves no node. Then the plan runs: lookup and direct degrade in place (their
-   *  failure is a stage outcome on the node, the turn goes on without them), narrate lands the node the moment it has
-   *  prose, and a turn that narrates nothing lands at once, its prose supplied or none. Nothing (undefined) when the
-   *  run was stopped before any node. */
-  const compose = (
-    emit: Emit,
-    signal: TurnSignal,
-    spec: TurnSpec,
-    onLanded?: (landed: Landed) => void,
-  ): Effect.Effect<Landed | undefined, TurnError> =>
+
+  /** One write of the run's own node, put on its stream. */
+  const write = (emit: Emit, next: Turn, bodies?: Parameters<typeof commit>[2]) =>
+    emit({ kind: "change", ...change(commit(emit, Log.replace(held.log, next), bodies)) })
+
+  /** A turn up to its node, before any model is asked. Nothing is written until the action has run through the card's
+   *  code on the parent's state (under the seed of the id the node will take: the log's next id, read once), the
+   *  storybook's pure diverts have settled on what it did, and the plan is resolved over the knots active then: a
+   *  refusal leaves no node and the log as it was. Then the node is written at once with its pre and its frozen plan:
+   *  `pending` while its prose is still to come, `omitted` when the plan narrates nothing, `supplied` with the prose the
+   *  command brought; a passage's first node closes its parent's passage in the same write. The write reads the Stop in
+   *  the same step: a run stopped before it writes nothing (undefined). */
+  const pend = (emit: Emit, signal: TurnSignal, spec: TurnSpec): Effect.Effect<Frozen | undefined, TurnError> =>
     Effect.gen(function* () {
       const { parent, base, from, transition } = spec
       const input = base ? spec.input : expandInput(spec.input, layer().names)
@@ -96,10 +125,15 @@ export const narrationFor = (
         return yield* new Rejected({
           message: base ? `node ${base.id}: nothing to rerun` : "a turn needs input, an action, facts or prose",
         })
+      if (parent !== null) {
+        const p = turnOf(parent)
+        if (p.over) return yield* new Rejected({ message: "terminal node cannot accept children" })
+        if (p.proseStatus === "pending")
+          return yield* new Rejected({ message: `node ${parent}: its own turn is still running` })
+      }
+      const id = held.log.next
       const path = chain(parent)
-      if (parent !== null && turnOf(parent).over)
-        return yield* new Rejected({ message: "terminal node cannot accept children" })
-      const boundary = transition?.boundary ?? base?.boundary
+      const boundary = !!(transition?.boundary ?? base?.boundary)
       const here = derived.at(path)
       // the pre: the action rolled now under the seed this node draws first (a swipe rolls it again under its own), or
       // the pre the turn already established, copied whole with its seed
@@ -108,7 +142,7 @@ export const narrationFor = (
       if (rolled) {
         if (!logic?.hasAct) return yield* new Rejected({ message: "card.logic.act is not declared" })
         const action = spec.action
-        const seed = actSeed(held.log.next, 1)
+        const seed = actSeed(id, 1)
         const out = yield* Effect.try({
           try: () => computeLogicAct(logic, compiledState, here.state, seed, action),
           catch: (cause) =>
@@ -137,27 +171,86 @@ export const narrationFor = (
       const plan = planned.success
       if (from === "narrate" && !plan.stages.narrate)
         return yield* new Rejected({ message: `node ${base!.id}: nothing to reword, its turn writes no prose` })
+      const reused = from !== "lookup"
+      const opened = openTurn(here.resources(openState), here.resident(boundary), input, reused ? base : undefined)
+      if ("invalid" in opened) return yield* new Rejected({ message: `${opened.invalid}: not invocable` })
       yield* emit({ kind: "plan", plan })
 
+      const sibling: SiblingKind | undefined = base && SIBLING[from]
+      const node: Omit<Turn, "id"> = {
+        parent,
+        seed: id,
+        input,
+        ...(facts !== undefined && { facts }),
+        ...(spec.stages && { commandStages: spec.stages }),
+        frozenPlan: plan.stages,
+        ...(fact && { pre: fact }),
+        ...(fact?.act && { actCount: 1 }),
+        read: [...opened.looked],
+        deliveries: [...opened.deliveries],
+        reply: supplied?.reply ?? [],
+        ...(sibling && { sibling }),
+        ...(base?.passage && { passage: true as const }),
+        ...(base?.boundary && { boundary: true as const }),
+        ...(reused && base!.over === "passage" && { over: "passage" as const }),
+        ...transition,
+        proseStatus: supplied ? "supplied" : plan.stages.narrate ? "pending" : "omitted",
+        theaters: {},
+      }
+      const frozen: Frozen = {
+        id,
+        from,
+        parent,
+        path,
+        here,
+        input,
+        said: transition ? { text: "" } : input,
+        ...(reused && { base }),
+        boundary,
+        openState,
+        openEvents,
+        gateEvents,
+        knots,
+        stages: plan.stages,
+        opened,
+      }
+      return yield* Effect.uninterruptible(
+        Effect.suspend(() => {
+          // a Stop before this write withdraws the run whole: nothing of it is written
+          if (signal.stopped()) return Effect.succeed(undefined)
+          const amendedParent =
+            transition && parent !== null ? setStage(turnOf(parent), "passage", { status: "committed" }) : undefined
+          const written = amendedParent ? Log.addWith(held.log, node, [amendedParent]) : Log.add(held.log, node)
+          if (written[1].node!.id !== id) throw new Error(`node ${id}: the log handed out ${written[1].node!.id}`)
+          const added = commit(emit, written)
+          return (
+            amendedParent ? emit({ kind: "change", head: parent!, node: project(turnOf(parent!)) }) : Effect.void
+          ).pipe(Effect.andThen(emit({ kind: "change", ...change(added) })), Effect.as(frozen))
+        }),
+      )
+    })
+
+  /** The written node's lookup and, when its prose is pending, its narration, each written onto the node in place.
+   *  Whatever ends the run while the prose is still pending (a Stop, a failure in lookup or narrate, an interruption),
+   *  the node's prose is settled on the way out: `stopped` when the player stopped it, `failed` (with the fault)
+   *  otherwise. Nothing (undefined) when the prose did not settle as written: the stages after it do not run. */
+  const fill = (emit: Emit, signal: TurnSignal, f: Frozen): Effect.Effect<Landed | undefined, TurnError> =>
+    Effect.gen(function* () {
+      const { id, path, here, input, base, boundary, openState, gateEvents, knots, stages, opened } = f
       const pre = here.context(openState)
       const resources = here.resources(openState)
-      const resident = here.resident(!!boundary)
-      const reused = from !== "lookup"
-      const opened = openTurn(resources, resident, input, reused ? base : undefined)
-      if ("invalid" in opened) return yield* new Rejected({ message: `${opened.invalid}: not invocable` })
-      let { deliveries } = opened
-      const { looked } = opened
-      backoff.begin(held.log.next)
+      const resident = here.resident(boundary)
+      backoff.begin(id)
       const win = boundary ? undefined : here.window()
       const activeWindowIds = new Set(boundary ? [] : path.slice(win!.absolute).map((t) => t.id))
       const prepared = yield* contextEngine
         .prepareTurn({
           path,
-          anchorNodeId: parent,
-          seed: held.log.next,
-          boundary: !!boundary,
-          reused,
-          recall: plan.stages.lookup,
+          anchorNodeId: f.parent,
+          seed: id,
+          boundary,
+          reused: !!base,
+          recall: stages.lookup,
           input,
           openState,
           pre,
@@ -165,69 +258,34 @@ export const narrationFor = (
           resident,
           notes: here.notes(),
           activeWindowIds,
-          deliveries,
-          looked,
+          deliveries: opened.deliveries,
+          looked: opened.looked,
           baseRecalledNotes: base?.recalledNotes,
-          runGate: (before) => here.gate({ state: openState, events: openEvents, before }),
+          runGate: (before) => here.gate({ state: openState, events: f.openEvents, before }),
           applyOffers: (cur, offered) => withLoreOffers(cur, resident, L().entries, offered),
         })
-        .pipe(bound(calls, emit, signal, { scene: { node: held.log.next, path }, ...gated(plan.stages, "lookup") }))
+        .pipe(bound(calls, emit, signal, { scene: { node: id, path }, ...gated(stages, "lookup") }))
       if (!prepared) return undefined
-      deliveries = prepared.deliveries
-      const { recalledNotes, recalledBodies, disclosures, stages } = prepared
-      const commitBodies = recalledBodies.size ? recalledBodies : undefined
-      const nodeOf = (
-        reply: Turn["reply"],
-        proseStatus: ProseStatus,
-        outcomes: StageMap,
-        sibling: SiblingKind | undefined,
-      ): Omit<Turn, "id"> => ({
-        parent,
-        seed: held.log.next,
-        input,
-        ...(facts !== undefined && { facts }),
-        ...(spec.stages && { commandStages: spec.stages }),
-        frozenPlan: plan.stages,
-        ...(fact && { pre: fact }),
-        ...(fact?.act && { actCount: 1 }),
-        read: disclosures,
-        deliveries,
-        ...(recalledNotes.length && { recalledNotes }),
-        reply,
-        ...(sibling && { sibling }),
-        ...(base?.passage && { passage: true as const }),
-        ...(base?.boundary && { boundary: true as const }),
-        ...(reused && base!.over === "passage" && { over: "passage" as const }),
-        ...transition,
-        proseStatus,
-        theaters: {},
-        ...(Object.keys(outcomes).length ? { stages: outcomes } : {}),
-      })
-      /** The node lands, with the calls since the last filing; a passage's first node closes its parent's passage in
-       *  the same atomic store write. */
-      const land = (reply: Turn["reply"], proseStatus: ProseStatus, outcomes: StageMap, sibling?: SiblingKind) =>
-        Effect.uninterruptible(
-          Effect.suspend(() => {
-            const amendedParent =
-              transition && parent !== null ? setStage(turnOf(parent), "passage", { status: "committed" }) : undefined
-            const written = amendedParent
-              ? Log.addWith(held.log, nodeOf(reply, proseStatus, outcomes, sibling), [amendedParent])
-              : Log.add(held.log, nodeOf(reply, proseStatus, outcomes, sibling))
-            const id = written[1].node!.id
-            const added = commit(emit, written, commitBodies)
-            const result: Landed = { id, frame, plan }
-            onLanded?.(result)
-            return (
-              amendedParent ? emit({ kind: "change", head: parent!, node: project(turnOf(parent!)) }) : Effect.void
-            ).pipe(Effect.andThen(emit({ kind: "change", ...change(added) })), Effect.as(result))
-          }),
-        )
-      const frame: Frame = { from, input, pre }
-      const sibling = base && SIBLING[from]
-      if (!plan.stages.narrate || from === "record")
-        return yield* land(supplied?.reply ?? [], supplied ? "supplied" : "omitted", stages, sibling)
+      const { deliveries, recalledNotes, recalledBodies, disclosures } = prepared
+      const bodies = recalledBodies.size ? recalledBodies : undefined
+      const looked = (cur: Turn, narrate?: StageRecord): Turn => {
+        const { recalledNotes: _was, stages: _stages, ...rest } = cur
+        const next = restaged(cur.stages, prepared.stages, narrate)
+        return {
+          ...rest,
+          read: disclosures,
+          deliveries,
+          ...(recalledNotes.length && { recalledNotes }),
+          ...(next && { stages: next }),
+        }
+      }
+      const frame: Frame = { from: f.from, input, pre }
+      const landed: Landed = { id, frame, stages }
+      if (turnOf(id).proseStatus !== "pending") {
+        yield* write(emit, looked(turnOf(id)), bodies)
+        return landed
+      }
 
-      const visibleStateText = compiledState.newsStateText(openState)
       const sum = win?.summary
       const activeMotifs =
         !boundary && echoEnabled(layer().polish?.echo) && path.at(-1)?.motifs?.length ? path.at(-1)!.motifs : undefined
@@ -242,21 +300,105 @@ export const narrationFor = (
         state: pre,
         history: boundary ? [] : here.history(),
         summarized: sum !== undefined,
-        ...(fact?.narrative?.length && { interlude: fact.narrative }),
+        ...(turnOf(id).pre?.narrative?.length && { interlude: turnOf(id).pre!.narrative }),
         told: latest([...resident, ...deliveries]),
         ...(recalledNoteBodies.length && { recalledNotes: recalledNoteBodies }),
         ...(activeStorybook.length && { storybook: activeStorybook }),
-        stateText: visibleStateText,
+        stateText: compiledState.newsStateText(openState),
         ...(activeMotifs && { motifs: activeMotifs }),
         input,
         events: gateEvents,
         packNames: packNames(),
       }
-      const target: DraftTarget = { parent, input: transition ? { text: "" } : input }
+      const target: DraftTarget = { parent: f.parent, input: f.said }
       /** narrate (capabilities/narrate.ts), streamed into the draft at `target`. */
       const n = yield* executeNarrate({ ...prompt, draft: target }).pipe(bound(calls, emit, signal))
       if (n.kind === "none") return undefined
-      return yield* land(n.parts, n.proseStatus, narrated(stages, n), sibling)
+      const cut =
+        n.proseStatus === "truncated" ? (n.fault ? faulted(n.fault) : { status: "failed" as const }) : undefined
+      yield* write(emit, { ...looked(turnOf(id), cut), reply: n.parts, proseStatus: n.proseStatus }, bodies)
+      return n.proseStatus === "stopped" ? undefined : landed
+    }).pipe(
+      Effect.onExit((exit) =>
+        Effect.suspend(() => {
+          const cur = held.log.nodes.get(f.id)
+          if (cur?.proseStatus !== "pending") return Effect.void
+          const error = Exit.isFailure(exit) ? Cause.findErrorOption(exit.cause) : undefined
+          const next: Turn = signal.stopped()
+            ? { ...cur, proseStatus: "stopped" }
+            : setStage(
+                { ...cur, proseStatus: "failed" },
+                "narrate",
+                error && error._tag === "Some" ? failed(error.value) : { status: "failed" },
+              )
+          const written = commit(emit, Log.replace(held.log, next))
+          // interrupted, nobody reads the stream any more: the store has it
+          return Exit.hasInterrupts(exit) ? Effect.void : emit({ kind: "change", ...change(written) })
+        }),
+      ),
+    )
+
+  /** A turn: its node written, then its lookup and narration. Nothing when the run was stopped before the node. */
+  const compose = (emit: Emit, signal: TurnSignal, spec: TurnSpec): Effect.Effect<Landed | undefined, TurnError> =>
+    pend(emit, signal, spec).pipe(Effect.flatMap((f) => (f ? fill(emit, signal, f) : Effect.succeed(undefined))))
+
+  /** Narrate again, in place, on a node whose prose failed or was stopped before any: on the pre it stored and the plan
+   *  it froze, the story's policy closing what it closes since. The card's code is never run again, and the knots are
+   *  read again from the stored pre (pure diverts). The node is `pending` again for the run, written in the same step
+   *  that reads the Stop; its lookup runs again, as it may never have finished. A node turns have followed keeps what
+   *  it has: a reword gives a version beside it, on the same pre. */
+  const retry = (
+    emit: Emit,
+    signal: TurnSignal,
+    nodeId: NodeId,
+    standing: (frozen: Required<PipelinePolicy>) => ExecutionPlan["stages"],
+  ): Effect.Effect<Landed | undefined, TurnError> =>
+    Effect.gen(function* () {
+      const t = turnOf(nodeId)
+      if (!(t.proseStatus === "failed" || (t.proseStatus === "stopped" && !proseOf(t).trim())))
+        return yield* new Rejected({
+          message: `node ${nodeId}: its prose stands; only prose that failed, or was stopped before any, is narrated again`,
+        })
+      if (Log.children(held.log, nodeId).length)
+        return yield* new Rejected({ message: `node ${nodeId}: turns follow it; reword it for a version beside it` })
+      if (!t.frozenPlan) return yield* new Rejected({ message: `node ${nodeId}: no frozen plan to narrate on` })
+      const stages = standing(t.frozenPlan)
+      if (!stages.narrate) return yield* new Rejected({ message: `node ${nodeId}: its plan writes no prose` })
+      const path = chain(t.parent)
+      const here = derived.at(path)
+      const openState = here.settle(t).pre
+      const openEvents = t.pre?.events ?? []
+      const gateEvents = [...openEvents, ...here.post]
+      const opened = openTurn(here.resources(openState), here.resident(!!t.boundary), t.input)
+      if ("invalid" in opened) return yield* new Rejected({ message: `${opened.invalid}: not invocable` })
+      const frozen: Frozen = {
+        id: nodeId,
+        from: "lookup",
+        parent: t.parent,
+        path,
+        here,
+        input: t.input,
+        said: t.passage ? { text: "" } : t.input,
+        boundary: !!t.boundary,
+        openState,
+        openEvents,
+        gateEvents,
+        knots: here.activeKnots(openState, gateEvents),
+        stages,
+        opened,
+      }
+      const pending = yield* Effect.uninterruptible(
+        Effect.suspend(() => {
+          if (signal.stopped()) return Effect.succeed(false)
+          const { stages: was, ...rest } = turnOf(nodeId)
+          const kept = withStage(withStage(was, "lookup", undefined), "narrate", undefined)
+          return write(emit, { ...rest, ...(kept && { stages: kept }), proseStatus: "pending", reply: [] }).pipe(
+            Effect.as(true),
+          )
+        }),
+      )
+      return pending ? yield* fill(emit, signal, frozen) : undefined
     })
-  return compose
+
+  return { pend, fill, compose, retry }
 }

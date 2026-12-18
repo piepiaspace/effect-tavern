@@ -340,6 +340,14 @@ render(
             },
           }}
         />
+        <Settlement
+          node={{
+            ...timelineNode(2, null, ""),
+            proseStatus: "failed",
+            told: ["骰子落在六。"],
+            stages: { narrate: { status: "failed", code: "upstream" } },
+          }}
+        />
         <StageMenu node={{ ...timelineNode(1, null, "正文"), canUnpolish: true }} n={1} />
         <StageMenu node={timelineNode(3, null, "聊天")} n={3} />
         <StageMenu node={{ ...timelineNode(4, null, "开场", ""), canUnpolish: true }} n={4} />

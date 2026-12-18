@@ -482,6 +482,7 @@ const tick = () => {
 // nothing waits; behind a waiting event they wait too, in order. Terminal settling/landing events also wait out the
 // reveal settle window after the last emitted chunk so trailing `.prose-in` spans finish before switching to StaticBlock.
 let held: Wire[] = []
+let written: Id | null = null // the node the run in flight wrote pending, its draft streaming over it
 const flows = (e: Wire) => e.kind === "delta"
 export const apply = (e: Wire): void => {
   // An attach is a full snapshot of server state. Anything queued before the disconnect is stale, including
@@ -549,7 +550,7 @@ const applyNow = (e: Wire): void => {
       registry.set(runNode, null)
       if (!registry.get(error)) {
         registry.set(demanded, null)
-        // the run ended with a draft nothing landed (a stop that came before any prose): the line back in its box
+        // the run ended with a draft nothing landed (withdrawn before its node was written): the line back in its box
         if (registry.get(draft)) {
           withdraw()
           clearDraft()
@@ -568,28 +569,23 @@ const applyNow = (e: Wire): void => {
       registry.set(draft, e.draft)
       registry.set(stage, e.phase)
       registry.set(runNode, e.node ?? null)
+      written = e.node !== undefined && registry.get(log).nodes.get(e.node)?.proseStatus === "pending" ? e.node : null
       running(e.phase)
       if (e.phase === "narrate") play.ended = false
       return
     case "stage": {
       registry.set(stage, e.phase)
       running(e.phase)
-      // A narrate names where its prose streams: the run's own opening draft (an act's line, its invocations) while
-      // nothing has landed; a passage starts a new draft under its parent. A narrate without a target
+      // A narrate names where its prose streams: the run's own draft (an act's line, its invocations) over the node it
+      // wrote pending; a passage, its draft landed, starts a new draft under its parent. A narrate without a target
       // (session.ts prefill resume) and appends to the prose already written.
       if (e.phase === "narrate") {
         const target = e.draft
         if (target) {
           resetPlay()
           const open = registry.get(draft)
-          if (open && registry.get(runNode) === null) registry.set(draft, { ...open, text: "", thinking: undefined })
-          else {
-            registry.set(draft, {
-              parent: target.parent,
-              input: target.input,
-              text: "",
-            })
-          }
+          const fresh = { parent: target.parent, input: target.input, text: "" }
+          registry.set(draft, open ? { ...open, text: "", thinking: undefined } : fresh)
         }
         play.ended = false
       }
@@ -604,13 +600,16 @@ const applyNow = (e: Wire): void => {
       if (e.part.type === "text-delta") enqueue(e.part.text)
       return
     case "change": {
-      const amended = e.node !== undefined && registry.get(log).nodes.has(e.node.id)
-      updateTimeline(e)
       const id = e.node?.id
+      const amended = id !== undefined && id !== written && registry.get(log).nodes.has(id) // its pending node lands new
+      updateTimeline(e)
+      written = e.node?.proseStatus === "pending" ? e.node.id : id === written ? null : written
+      if (id !== undefined && registry.get(openStreams)) registry.set(runNode, id)
+      // written before its first call: the draft streams on over it until it lands (App.tsx draws it in its place)
+      if (id !== undefined && id === written) return
       if (id !== undefined || !registry.get(draft)) {
         // Later record amendments can already be queued behind this node.
         landDraft(!amended)
-        if (id !== undefined && registry.get(openStreams)) registry.set(runNode, id)
         if (!registry.get(openStreams)) {
           registry.set(stage, null)
           running(null)
@@ -651,6 +650,7 @@ const landDraft = (revision: boolean): void => {
 }
 const clearTurn = (): void => {
   held = []
+  written = null
   registry.set(stage, null)
   registry.set(runNode, null)
   registry.set(demanded, null)

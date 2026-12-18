@@ -21,7 +21,7 @@ const jsonOf = (raw: string): Schema.Json => {
 /** `path=value` as the patch op that sets it: `add` on an object member replaces it or creates it (RFC 6902). */
 const setOp = (path: string, raw: string) => ({ op: "add" as const, path: normalizePointer(path), value: jsonOf(raw) })
 const help =
-  "/greet [index], /act text, /note text, /pin resource-id text, /set /path=value, /notes [key|json], /forget key, /dream [node], /swipe [node], /reword [note], /checkout node|root, /tree, /context, /detail [node], /inspect [node], /attach, /stop [run], /quit"
+  "/greet [index], /act text, /note text, /pin resource-id text, /set /path=value, /notes [key|json], /forget key, /dream [node], /swipe [node], /reword [note], /retry [node], /checkout node|root, /tree, /context, /detail [node], /inspect [node], /attach, /stop [run], /quit"
 
 export const play = async (
   host: CliHost,
@@ -159,6 +159,8 @@ export const play = async (
         return send({ kind: "swipe", node: node(rest) })
       case "/reword":
         return send({ kind: "reword", node: node(), note: rest || undefined })
+      case "/retry":
+        return send({ kind: "runStage", node: node(rest), stage: "narrate" })
       case "/checkout":
         return send({ kind: "checkout", node: rest === "root" ? null : idOf(rest) })
       case "/tree":

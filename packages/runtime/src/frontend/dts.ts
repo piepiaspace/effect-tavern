@@ -168,6 +168,9 @@ interface TavernClient {
   send(text: string, options?: { readonly note?: string; readonly invoke?: readonly string[] }): Promise<FrontendSnapshot>;
   demand(theaterId: keyof Theaters & string): Promise<FrontendSnapshot>;
   act(type: string, payload?: unknown): Promise<FrontendSnapshot>;
+  /** Narrates again in place a node (nodeId, or the head) whose prose failed or was stopped before any came, on the
+   *  action and plan it keeps: nothing is rolled again. Refused once a turn follows it. */
+  retry(nodeId?: number): Promise<FrontendSnapshot>;
   /** Stops the run named by current.status.runId, at once, beside any call still waiting; nothing when idle, and
    *  nothing to a run that has ended since. */
   stop(): void;

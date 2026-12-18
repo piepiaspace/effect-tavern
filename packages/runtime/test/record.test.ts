@@ -37,9 +37,13 @@ test("Inactive theaters and passages have the same persistence cost as plain cha
   })
   for (const text of ["first", "second"]) {
     const node = await Effect.runPromise(outcome(T.advance({ parent: T.log.head, input: { text } })))
+    // the node written pending before its first call, then with its prose
     assert.deepEqual(
-      writes.splice(0).map((c) => [c.node?.id, c.node?.stages]),
-      [[node.id, undefined]],
+      writes.splice(0).map((c) => [c.node?.id, c.node?.proseStatus, c.node?.stages]),
+      [
+        [node.id, "pending", undefined],
+        [node.id, "generated", undefined],
+      ],
     )
   }
 })

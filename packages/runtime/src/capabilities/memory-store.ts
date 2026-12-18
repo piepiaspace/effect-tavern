@@ -19,6 +19,9 @@ export interface NoteDelta {
   readonly bodies: ReadonlyMap<ObjectId, string>
 }
 
+/** A story has one holder at a time: the store gives a story to one live process (or one session in it), never two at
+ *  once. Opening a story turns a node left `pending` into `failed` (pipeline/story.ts), which is sound only because no
+ *  other holder can be running that node's turn; a store shared by two live holders breaks it. */
 export interface MemoryStorePort extends StoryContextPort {
   /** The branch from the root to `anchor`, oldest first; none at null. */
   readonly readBranch: (anchor: NodeId | null) => readonly Turn[]

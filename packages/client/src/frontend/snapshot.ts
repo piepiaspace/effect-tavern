@@ -65,12 +65,16 @@ export const createSettledNodes = (
   let committed: readonly Node[] = []
   return createMemo(() => {
     const sid = storyId()
-    const next = nodes()
+    const line = nodes()
+    // a node written pending is its run's, still in flight: views read the line as it stood before it, until it lands
+    const pending = line.at(-1)?.proseStatus === "pending"
+    const next = pending ? line.slice(0, -1) : line
     if (sid !== lastStory) {
       lastStory = sid
       committed = next
       return next
     }
+    if (pending) return committed
     const head = next.at(-1)
     if (isOptimisticCheckout(registry.get(log)) && committed.length > 0 && head && !hasProjectionState(card(), head)) {
       return committed
@@ -181,6 +185,10 @@ export const runReaderRpc = async (
       { type: call.type, ...(call.payload !== undefined && { payload: call.payload }) },
       signal,
     )
+  } else if (call.method === "retry") {
+    const id = call.nodeId ?? registry.get(log).head
+    if (id === null) throw new Error("no-head-node")
+    await turn.retry(id, signal)
   }
   flush()
   const freshPath = registry.get(path)

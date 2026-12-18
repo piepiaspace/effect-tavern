@@ -240,11 +240,40 @@ const postStages = ["polish", "record", "theater", "passage"] as const
 const stageLabel = (stage: (typeof postStages)[number]) =>
   t(stage === "theater" ? "readings.aside" : stage === "passage" ? "readings.passage" : stageNames[stage])
 
+/** Its prose failed, or was stopped before any came: it narrates again in place while nothing follows it. */
+export const narratesAgain = (n: Node) => n.proseStatus === "failed" || (n.proseStatus === "stopped" && !n.prose)
+
 export const Settlement = (props: { node: Node }) => {
   const busy = read(working)
   const byParent = read(childrenByParent)
   return (
     <Show when={!isSettlingNode(props.node.id)}>
+      <Show when={narratesAgain(props.node)}>
+        <aside class="settlement">
+          <Warning aria-hidden="true" />
+          <div class="body">
+            <p>{t(stageNames.narrate)}</p>
+            <p class="detail">
+              <Show when={props.node.proseStatus === "failed"} fallback={t("app.stopped")}>
+                <StageFailure code={props.node.stages?.narrate?.code} />
+              </Show>
+            </p>
+          </div>
+          <Show when={!byParent().get(props.node.id)?.length}>
+            <div class="btns">
+              <button
+                type="button"
+                class="btn sm"
+                disabled={busy()}
+                aria-label={t("readings.retryStage", { stage: t(stageNames.narrate) })}
+                onClick={() => void turn.retry(props.node.id).catch(() => undefined)}
+              >
+                {t("common.retry")}
+              </button>
+            </div>
+          </Show>
+        </aside>
+      </Show>
       <For each={postStages}>
         {(stage) => (
           <Show
@@ -771,7 +800,9 @@ export const Demand = (props: { node: Node; n: number; consumedIds?: ReadonlySet
           <DemandMenu node={props.node} n={props.n} demands={demands()} busy={busy()} autoOpen={armed()} />
         </Show>
       </Show>
-      <Show when={(isDemanded(props.node.id) || isErrorNode(props.node.id)) && failed()}>
+      <Show
+        when={(isDemanded(props.node.id) || (isErrorNode(props.node.id) && !narratesAgain(props.node))) && failed()}
+      >
         {(f) => (
           <span class="failed">
             <Show when={f().phase}>{(p) => <span class="phase">{t(stageNames[p()])}</span>}</Show>
@@ -999,16 +1030,4 @@ export const StatusPage = () => (
       </div>
     </div>
   </div>
-)
-
-/** A step that wrote no prose as one quiet line: what its creator told of it, else its events, else the player's line. */
-export const StepLine = (props: { told: readonly string[]; events: readonly string[]; said: string }) => (
-  <p class="step-line">
-    <Show
-      when={props.told.length || !props.events.length}
-      fallback={<For each={props.events}>{(e) => <span class="tag">{e}</span>}</For>}
-    >
-      {props.told.join(" ") || props.said}
-    </Show>
-  </p>
 )

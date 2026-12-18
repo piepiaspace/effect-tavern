@@ -1,4 +1,5 @@
 import type { Input } from "@effect-tavern/runtime/src/journal.ts"
+import { StepLine } from "./step-line.tsx"
 import {
   projectReaderStream,
   type InvocationToken,
@@ -49,10 +50,10 @@ import {
   sameIds,
   StageMenu,
   SettleTurn,
+  narratesAgain,
   Settlement,
   Rewrite,
   StatusPage,
-  StepLine,
   Theater,
 } from "./readings.tsx"
 import { lineOf, suggestions, versions } from "./record.ts"
@@ -778,7 +779,7 @@ const TurnFooter = (props: {
               onGo={go}
             />
           </Show>
-          <Show when={props.node.proseStatus === "stopped"}>
+          <Show when={props.node.proseStatus === "stopped" && !narratesAgain(props.node)}>
             <span class="end">{t("app.stopped")}</span>
           </Show>
           <Show when={props.node.proseStatus === "truncated"}>
@@ -806,7 +807,7 @@ const TurnFooter = (props: {
   )
 }
 
-/** A turn's section; a step that wrote no prose is one compact line (readings.tsx `StepLine`), its actions the head's
+/** A turn's section; a step that wrote no prose is one compact line (step-line.tsx), its actions the head's
  *  alone: every step is on the timeline to go back to. */
 const Section = (props: {
   node: Node
@@ -819,6 +820,7 @@ const Section = (props: {
   covered?: boolean
 }) => {
   const revised = read(revising)
+  const phase = read(stage)
   const consumedIds = createMemo(
     () =>
       storyCard.current?.views?.length ? claimedNodeTheaters(storyCard.current, props.node, props.head) : emptyConsumed,
@@ -843,14 +845,24 @@ const Section = (props: {
         <Show
           when={isEditing(props.node.id)}
           fallback={
-            <Show when={prose(props.node)}>
+            <Show
+              when={prose(props.node)}
+              fallback={
+                <Show
+                  when={props.node.proseStatus === "pending"}
+                  fallback={<Show when={props.node.told?.join("\n\n")}>{(told) => <Prose text={told()} />}</Show>}
+                >
+                  <TurnStatus kind={leadKind(phase(), {})} variant="lead" />
+                </Show>
+              }
+            >
               {(text) => <Prose text={text()} node={props.node} lazyMedia={!props.recent} />}
             </Show>
           }
         >
           <Editor text={prose(props.node)} onDone={done} />
         </Show>
-        <Show when={props.node.stages}>
+        <Show when={props.node.stages || narratesAgain(props.node)}>
           <Settlement node={props.node} />
         </Show>
         <Show when={hasOwnKeys(props.node.theater)}>

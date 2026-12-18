@@ -2,8 +2,8 @@
 EXTENDS Naturals, FiniteSets
 
 (*
-  Model-checks the Cut 3 (#348) turn lifecycle before its code exists: the verdict (pre-logic) and the frozen plan
-  commit as a "pending" node before any model call, then lookup/narrate fill it. A process crash may strike at any
+  Model-checks the turn lifecycle (#348): the verdict (pre-logic) and the frozen plan commit as a "pending" node before
+  any model call, then lookup/narrate fill it. A process crash may strike at any
   point; a restart turns an orphan pending node into "failed". Retry (runStage narrate) reuses the node's pre, reword
   copies it onto a sibling, swipe rolls a new one. Stop (halted or withdrawn) is addressed by runId and may arrive late.
   Act / setField (amendments) may be sent while a turn runs.
@@ -13,24 +13,30 @@ EXTENDS Naturals, FiniteSets
     everystate -workers auto -config packages/server/spec/PendingTurnBroken.cfg packages/server/spec/PendingTurn.tla
     # or: vp run verify:spec
 
-  Code mapping (today's code, b886d2fe, and the Cut 3 steps from the brief, FR-3 / DP-3 / section 3.3):
-  - packages/server/src/turn.ts                       : start (one run per story: busy / Busy), stop (withdrawn vs
-                                                        halted), end, makeSignal -> StartAdvance/Swipe/Reword/Retry,
-                                                        StopArrive, Release
-  - packages/runtime/src/pipeline/stages/narration.ts : compose (lookup, narrate, land) -> StartNarrate, FirstProse,
-                                                        Land, NarrateFail, Halt
-  - packages/runtime/src/pipeline/run.ts              : turn/after/settle (post stages) -> Post; sibling -> Swipe, Reword
+  Code mapping:
+  - packages/server/src/turn.ts                       : start (one run per story: any action but a skip answers Busy
+                                                        while one runs) -> StartAdvance/Swipe/Reword/Retry, Amend's
+                                                        guard; stop (halted once the log's next id moved, withdrawn
+                                                        before; named by runId) -> StopArrive; end -> Release
+  - packages/runtime/src/pipeline/stages/narration.ts : pend (pre-logic under actSeed(log.next, 1), pure diverts,
+                                                        knots, plan, then one uninterruptible write that reads the
+                                                        Stop) -> StartRolled, Divert, Freeze, Commit; fill (lookup,
+                                                        narrate, the prose and final status written on every exit)
+                                                        -> StartNarrate, FirstProse, Land, NarrateFail, Halt; retry
+                                                        (runStage narrate on a failed or prose-less stopped leaf, its
+                                                        stored pre and plan) -> StartRetry
+  - packages/runtime/src/pipeline/plans.ts            : planOf (the knots' policies merged, a conflict refused) -> Freeze
+  - packages/runtime/src/pipeline/run.ts              : after (post stages) -> Post; swipe, reword -> StartSwipe/Reword
+  - packages/runtime/src/pipeline/story.ts            : storyLog (opening a story turns every pending node failed in
+                                                        one store write) -> Restart
   - packages/runtime/src/session.ts                   : setField, amendAct -> Amend
-  - Cut 3 (not yet code): pre-logic -> StartAdvance; conditional storybook diverts -> Divert; knot policy conflict
-    check + plan freeze -> Freeze; pending commit (pre, seed, frozenPlan) -> Commit; the restart sweep at story open
-    -> Restart; runStage(node, "narrate") -> StartRetry.
   Assumption: one live holder per story. Restart stands for "the story opens with no run of its own"; the sweep is
-  only safe when the story store gives a story to one holder at a time (today the SQLite store does: sqlite.ts:691,
-  another process opens its own file). An SDK store shared by two live holders needs that contract too.
+  only safe when the story store gives a story to one holder at a time: the contract session.ts `Store` and
+  memory-store.ts `MemoryStorePort` state (the SQLite store keeps it: one process owns its file).
 
   Constants (TRUE is the design rule; the Broken cfg turns every rule off):
   - CheckBeforeCommit : the knot conflict check and plan freeze precede the pending commit
-  - CommitEarly       : the node commits before lookup/narrate (FALSE: today's compose, which lands at the end)
+  - CommitEarly       : the node commits before lookup/narrate (FALSE: it lands at the end, as before #348)
   - CommitChecksStop  : the pending commit is skipped once the run's signal is stopped (a withdrawn run's fiber
                         is interrupted asynchronously and may still reach the commit)
   - SweepOnRestart    : opening a story turns every "pending" node into "failed"
@@ -42,8 +48,9 @@ EXTENDS Naturals, FiniteSets
   - RetryNeedsLeaf    : an in-place narrate retry is refused on a node that has children
 
   Bounds: MaxRuns = 3 (each start draws a run id; its verdict id is its run id), MaxNodes = 3, MaxAmend = 1.
-  Left out: theaters, polish, passages, the storybook's post-turn cue diverts (they cannot reroll pre), background
-  commits (BackgroundCommit.tla), several subscribers (TurnLifecycle.tla). A background lane starts only on a node
+  Left out: theaters, polish, the storybook's post-turn cue diverts (they cannot reroll pre), background commits
+  (BackgroundCommit.tla), subscribers and skips (TurnLifecycle.tla), passages (a passage's node is written as any
+  turn's, and that one write commits its parent's passage, so no skip comes between them). A background lane starts only on a node
   whose proseStatus is final and that holds what the lane reads: motifs need prose; dream and handoff need an
   established scene (prose or explicit facts) or a narrative line the model transcript carries; a purely internal
   step starts none. So none ever sees a pending node.
@@ -146,7 +153,7 @@ Init ==
 
 CanStart == up /\ busy = 0 /\ nextRun <= MaxRuns
 
-\* turn.ts start(act / swipe) + Cut 3 pre-logic: card.logic.act runs on the parent's state; nothing is stored yet.
+\* turn.ts start(advance / swipe), narration.ts pend: card.logic.act runs on the parent's state; nothing is stored yet.
 StartRolled(p, k) ==
   /\ CanStart
   /\ nextNode <= MaxNodes
@@ -188,8 +195,8 @@ StartReword(n) ==
   /\ UNCHANGED nodeVars
   /\ UNCHANGED ghostVars
 
-(* runStage(node, "narrate"): in place on a failed node (or one stopped before any prose); the node is marked
-   pending again for the run. *)
+(* narration.ts retry, runStage(node, "narrate"): in place on a failed node (or one stopped before any prose); the
+   node is written pending again for the run, its pre and frozen plan as stored. *)
 StartRetry(n) ==
   /\ CanStart
   /\ \/ status[n] = "failed"
@@ -212,7 +219,7 @@ StartRetry(n) ==
   /\ UNCHANGED <<up, nextNode, stopped, stopKind, parent, narrate, prose, amends>>
   /\ UNCHANGED ghostVars
 
-\* Cut 3: pure (when) storybook diverts on preState + pre events pick the knots active this turn. Nothing stored.
+\* narration.ts pend: pure (when) storybook diverts on preState + pre events pick the knots active this turn. Nothing stored.
 Divert(r) ==
   /\ up
   /\ pc[r] = "pre"
@@ -222,8 +229,8 @@ Divert(r) ==
   /\ UNCHANGED nodeVars
   /\ UNCHANGED ghostVars
 
-(* Cut 3: merge the active knots' pipeline policies under the player's clamp; a conflict refuses the action
-   (CapabilityError "policy-conflict"); otherwise the plan freezes. *)
+(* plans.ts planOf: merge the active knots' pipeline policies under the player's clamp; a conflict refuses the action
+   (Rejected); otherwise the plan freezes. *)
 Freeze(r, conflict, nar) ==
   /\ up
   /\ pc[r] = "diverted"
@@ -257,8 +264,8 @@ NewNode(r, n, st, pr) ==
   /\ nextNode' = nextNode + 1
   /\ rnode' = [rnode EXCEPT ![r] = n]
 
-(* Cut 3: commit the pending node (pre, seed, frozenPlan) in one uninterruptible write, before any model call.
-   Reached by a run's fiber even after a withdrawn stop freed the story, unless the commit checks the signal. *)
+(* narration.ts pend: commit the pending node (pre, seed, frozenPlan) in one uninterruptible write, before any model
+   call. Reached by a run's fiber even after a withdrawn stop freed the story, unless the commit checks the signal. *)
 Commit(r) ==
   /\ up
   /\ CommitEarly
@@ -272,7 +279,7 @@ Commit(r) ==
   /\ UNCHANGED amends
   /\ UNCHANGED <<amendsMade, addressed, inflight, lostRevealed, filledUnderChildren>>
 
-\* narration.ts compose: lookup, then the narrate request; nothing of it is stored yet.
+\* narration.ts fill: lookup, then the narrate request; the node stays pending meanwhile.
 StartNarrate(r) ==
   /\ up
   /\ pc[r] = "frozen"
@@ -302,7 +309,7 @@ Omit(r) ==
   /\ UNCHANGED amends
   /\ UNCHANGED <<amendsMade, addressed, inflight, lostRevealed, filledUnderChildren>>
 
-\* The first non-empty prose chunk streams (signal.markProse): the player reads the verdict's consequences.
+\* The first non-empty prose chunk streams (capabilities/narrate.ts): the player reads the verdict's consequences.
 FirstProse(r) ==
   /\ up
   /\ pc[r] = "narrating"
@@ -313,7 +320,7 @@ FirstProse(r) ==
   /\ UNCHANGED nodeVars
   /\ UNCHANGED <<creator, rewordOf, verdict0, amendsMade, addressed, inflight, lostRevealed, filledUnderChildren>>
 
-\* narrate fails before any prose (a 503): the node, if committed, is "failed" with its pre; the run ends.
+\* narration.ts fill, on its way out: narrate fails before any prose (a 503); the node is "failed" with its pre.
 NarrateFail(r) ==
   /\ up
   /\ pc[r] = "narrating"
@@ -325,7 +332,7 @@ NarrateFail(r) ==
   /\ UNCHANGED <<parent, verdict, narrate, prose, amends>>
   /\ UNCHANGED ghostVars
 
-(* narration.ts land: the prose (whole, or cut by a halted stop) is written onto the node as the run built it, its
+(* narration.ts fill: the prose (whole, or cut by a halted stop) is written onto the node as the run built it, its
    amendments as the run read them; a stopped run ends here. *)
 Land(r) ==
   /\ up
@@ -346,8 +353,8 @@ Land(r) ==
   /\ UNCHANGED <<up, nextRun, kind, stopped, stopKind, target, rverdict, rnarrate, rsnap>>
   /\ UNCHANGED <<amendsMade, addressed, inflight, lostRevealed>>
 
-(* A halted stop before any prose (signal.isStopped / onStop): the narrate request, or the step before it, is cut;
-   a committed pending node keeps its pre as "stopped" (an omitted one stays omitted). *)
+(* A halted stop before any prose (signal.onStop): the lookup or the narrate request is cut, and fill, on its way
+   out, writes the pending node "stopped" with its pre (an omitted one stays omitted). *)
 Halt(r) ==
   /\ up
   /\ pc[r] \in {"pre", "diverted", "frozen", "narrating"}
@@ -359,7 +366,7 @@ Halt(r) ==
   /\ UNCHANGED <<parent, verdict, narrate, prose, amends>>
   /\ UNCHANGED ghostVars
 
-\* run.ts after/settle: polish, record, theaters (each patches the node in place); a stop cuts them. The run ends.
+\* run.ts after: polish, record, theaters (each patches the node in place); a stop cuts them. The run ends.
 Post(r) ==
   /\ up
   /\ pc[r] = "post"
@@ -390,8 +397,9 @@ StopSend(r) ==
   /\ UNCHANGED nodeVars
   /\ UNCHANGED <<creator, rewordOf, verdict0, amendsMade, revealed, lostRevealed, filledUnderChildren>>
 
-(* turn.ts stop: reaches the story; with a runId it stops only that run. Halted once the run's node exists or its
-   prose streams; withdrawn (the story freed at once, the fiber interrupted later) before either. *)
+(* turn.ts stop: reaches the story; with a runId it stops only that run. Halted once the run's node exists (the log's
+   next id moved; a stage run on a node always); withdrawn (the story freed at once, the fiber interrupted later)
+   before. A halted run holds the story until its fiber ends, and writes the node's status itself. *)
 StopArrive(m) ==
   /\ up
   /\ m \in inflight
@@ -440,7 +448,7 @@ Crash ==
   /\ UNCHANGED nodeVars
   /\ UNCHANGED <<creator, rewordOf, verdict0, amendsMade, revealed, addressed, filledUnderChildren>>
 
-\* The process starts again; the story opens with every orphan pending node turned "failed".
+\* The process starts again; the story opens with every orphan pending node turned "failed" (story.ts, one write).
 Restart ==
   /\ ~up
   /\ up' = TRUE

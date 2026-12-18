@@ -2,12 +2,11 @@
 EXTENDS Naturals
 
 (*
-  Model-checks turn request sequencing, stop (withdrawn vs halted), prose
-  streaming queue lag, passage child landing vs skipStage("passage"),
-  unheard failure delivery on subscriber disconnect + attach, re-entering
-  start() after withdrawn while the old fiber is still winding down, and the
-  run's id: a stop or skip naming a run, delivered however late (after that run
-  ended, while the next runs), reaches that run or nothing.
+  Model-checks the run's wire on one story: the stop (withdrawn before the run's node is written, halted after it),
+  a withdrawn run's fiber still winding down while the next run starts, the failure a disconnected subscriber never
+  heard (kept for the next attach), and the run's id: a stop or a skip naming a run, delivered however late (after
+  that run ended, while the next runs), reaches that run or nothing. What the run writes on its node, the restart
+  sweep, retries and amendments are PendingTurn.tla's.
 
   Run:
     everystate -workers auto packages/server/spec/TurnLifecycle.tla
@@ -15,17 +14,17 @@ EXTENDS Naturals
     # or: vp run verify:spec
 
   Code mapping:
-  - packages/server/src/turn.ts                     : start, stop, skip, track, catchCause, attach, end
-  - packages/runtime/src/pipeline/signal.ts         : makeSignal (stopped, markProse, hasProse, onSkip)
-  - packages/runtime/src/pipeline/stages/narration.ts : narrate (markProse), land (uninterruptible atomic commit)
-  - packages/runtime/src/pipeline/run.ts            : passage (skippable + landed check -> after)
+  - packages/server/src/turn.ts                        : start, stop (the log's next id moved: halted), skip, track,
+                                                         catchCause (failed kept when no subscriber heard), attach, end
+  - packages/runtime/src/pipeline/signal.ts            : makeSignal (stopped, onSkip)
+  - packages/runtime/src/pipeline/stages/narration.ts  : pend (the node's write reads signal.stopped() in the same step)
 
   Bounds:
-  - MaxRuns = 2 (sufficient for withdrawn -> re-entrant start interference and all single-run races).
-  - FixedGuards = TRUE models the hardened code; FALSE disables the four lifecycle guards and lets a late stop or skip
-    land on whatever runs when it arrives (no run id).
+  - MaxRuns = 2 (enough for a withdrawn run's fiber against the next run, and every single-run race).
+  - FixedGuards = TRUE models the code; FALSE lets a withdrawn run's write go on unstopped, drops a failure whose
+    subscriber was closing, and lets a late stop or skip land on whatever runs when it arrives (no run id).
   - One stop and one skip naming each run, sent while it runs (a client learns the id only then), delivered any time.
-  - Leaves out background prepareMotifs / pendingDream scheduling and multi-subscriber fan-out.
+  - Leaves out background passes (BackgroundCommit.tla) and the fan-out to several subscribers.
 *)
 
 CONSTANTS
@@ -35,30 +34,22 @@ CONSTANTS
 Runs == 1..MaxRuns
 
 VARIABLES
-  runId,             \* 0 (idle) or active run id in 1..MaxRuns (turn.ts:run)
+  runId,             \* 0 (idle) or the run in flight (turn.ts run)
   nextRun,           \* next run id to allocate (1..MaxRuns+1)
-  pc,                \* [Runs -> {"idle","lookup","prose_emitted","prose_tracked","landed","passage_landed","done","failed"}]
+  pc,                \* [Runs -> {"idle","open","written","done","failed"}]: "open" before its node is written
   stopped,           \* [Runs -> BOOLEAN] (signal.stopped())
   stopKind,          \* [Runs -> {"none","withdrawn","halted"}]
-  hasProse,          \* [Runs -> BOOLEAN] (signal.hasProse())
-  halts,             \* [Runs -> BOOLEAN] (r.halts, set asynchronously by track())
-  nodeLanded,        \* [Runs -> BOOLEAN] (main node committed to Log)
-  passageChild,      \* [Runs -> {"none","unsettled","settled"}]
-  passageSkipped,    \* [Runs -> BOOLEAN] (skipStage("passage") sent)
-  subState,          \* [Runs -> {"open","closing","none"}]
-  errDelivered,      \* [Runs -> BOOLEAN] (live subscriber received error)
-  failedStored,      \* 0 or run id stored in turn.ts:failed
+  skipped,           \* [Runs -> BOOLEAN] a stage of the run was skipped through its signal
+  subState,          \* [Runs -> {"open","closing","none"}]: the starter's subscriber
+  errDelivered,      \* [Runs -> BOOLEAN] (a live subscriber received the error)
+  failedStored,      \* 0 or run id stored in turn.ts failed
   errHeardByAttach,  \* [Runs -> BOOLEAN] (attach() consumed failedStored)
-  stopSent,          \* [Runs -> BOOLEAN] a stop naming the run is on its way (POST /stop?runId)
+  stopSent,          \* [Runs -> BOOLEAN] a stop naming the run is on its way (POST /stop?runId, the control channel)
   stopAsked,         \* [Runs -> BOOLEAN] some stop named the run (history)
   skipSent,          \* [Runs -> BOOLEAN] a skip naming the run is on its way (skipStage with runId)
   skipAsked          \* [Runs -> BOOLEAN] some skip named the run (history)
 
-coreVars == <<
-  runId, nextRun, pc, stopped, stopKind, hasProse, halts,
-  nodeLanded, passageChild, passageSkipped, subState,
-  errDelivered, failedStored, errHeardByAttach
->>
+coreVars == <<runId, nextRun, pc, stopped, stopKind, skipped, subState, errDelivered, failedStored, errHeardByAttach>>
 msgVars == <<stopSent, stopAsked, skipSent, skipAsked>>
 vars == <<coreVars, msgVars>>
 
@@ -68,11 +59,7 @@ Init ==
   /\ pc = [r \in Runs |-> "idle"]
   /\ stopped = [r \in Runs |-> FALSE]
   /\ stopKind = [r \in Runs |-> "none"]
-  /\ hasProse = [r \in Runs |-> FALSE]
-  /\ halts = [r \in Runs |-> FALSE]
-  /\ nodeLanded = [r \in Runs |-> FALSE]
-  /\ passageChild = [r \in Runs |-> "none"]
-  /\ passageSkipped = [r \in Runs |-> FALSE]
+  /\ skipped = [r \in Runs |-> FALSE]
   /\ subState = [r \in Runs |-> "none"]
   /\ errDelivered = [r \in Runs |-> FALSE]
   /\ failedStored = 0
@@ -82,124 +69,72 @@ Init ==
   /\ skipSent = [r \in Runs |-> FALSE]
   /\ skipAsked = [r \in Runs |-> FALSE]
 
-\* turn.ts:start — starts a new run when idle; clears any prior unheard failure.
+\* turn.ts start: a new run when idle; any unheard failure before it is cleared.
 Start(r) ==
   /\ runId = 0
   /\ r = nextRun
   /\ r <= MaxRuns
   /\ runId' = r
   /\ nextRun' = nextRun + 1
-  /\ pc' = [pc EXCEPT ![r] = "lookup"]
+  /\ pc' = [pc EXCEPT ![r] = "open"]
   /\ subState' = [subState EXCEPT ![r] = "open"]
   /\ failedStored' = 0
-  /\ UNCHANGED <<stopped, stopKind, hasProse, halts, nodeLanded, passageChild, passageSkipped, errDelivered, errHeardByAttach>>
+  /\ UNCHANGED <<stopped, stopKind, skipped, errDelivered, errHeardByAttach>>
 
-\* narration.ts:270-275 — first non-empty prose chunk emitted into emitting()'s queue (ahead of track()).
-EmitProse(r) ==
-  /\ pc[r] = "lookup"
+\* narration.ts pend: the run's node is written, pending, before any model call; the write reads the Stop in the same
+\* step, so a run stopped before it writes nothing. The run's fiber may reach it after a withdrawn stop freed the story.
+Write(r) ==
+  /\ pc[r] = "open"
   /\ ~stopped[r]
-  /\ pc' = [pc EXCEPT ![r] = "prose_emitted"]
-  /\ hasProse' = [hasProse EXCEPT ![r] = TRUE]
-  /\ UNCHANGED <<runId, nextRun, stopped, stopKind, halts, nodeLanded, passageChild, passageSkipped, subState, errDelivered, failedStored, errHeardByAttach>>
+  /\ pc' = [pc EXCEPT ![r] = "written"]
+  /\ UNCHANGED <<runId, nextRun, stopped, stopKind, skipped, subState, errDelivered, failedStored, errHeardByAttach>>
 
-\* turn.ts:track — asynchronously drains emitting()'s queue and sets r.halts = TRUE.
-TrackProse(r) ==
-  /\ pc[r] = "prose_emitted"
-  /\ pc' = [pc EXCEPT ![r] = "prose_tracked"]
-  /\ halts' = [halts EXCEPT ![r] = TRUE]
-  /\ UNCHANGED <<runId, nextRun, stopped, stopKind, hasProse, nodeLanded, passageChild, passageSkipped, subState, errDelivered, failedStored, errHeardByAttach>>
-
-\* turn.ts:stop — decides "halted" vs "withdrawn".
+\* turn.ts stop: halted once the log's next id moved (the run's node is written; the run holds the story until its
+\* fiber ends and writes the node's status itself); withdrawn before (the story free at once, the fiber interrupted).
 Stop(r) ==
   /\ runId = r
   /\ stopKind[r] = "none"
-  /\ LET shouldHalt == halts[r] \/ nodeLanded[r] \/ (FixedGuards /\ hasProse[r])
-     IN IF shouldHalt
-        THEN /\ stopKind' = [stopKind EXCEPT ![r] = "halted"]
-             /\ stopped' = [stopped EXCEPT ![r] = TRUE]
-             /\ UNCHANGED <<runId, nextRun, pc, hasProse, halts, nodeLanded, passageChild, passageSkipped, subState, errDelivered, failedStored, errHeardByAttach>>
-        ELSE /\ stopKind' = [stopKind EXCEPT ![r] = "withdrawn"]
-             /\ stopped' = [stopped EXCEPT ![r] = IF FixedGuards THEN TRUE ELSE stopped[r]]
-             /\ runId' = 0
-             /\ subState' = [subState EXCEPT ![r] = "none"]
-             /\ UNCHANGED <<nextRun, pc, hasProse, halts, nodeLanded, passageChild, passageSkipped, errDelivered, failedStored, errHeardByAttach>>
+  /\ IF pc[r] = "written"
+     THEN /\ stopKind' = [stopKind EXCEPT ![r] = "halted"]
+          /\ stopped' = [stopped EXCEPT ![r] = TRUE]
+          /\ UNCHANGED <<runId, nextRun, pc, skipped, subState, errDelivered, failedStored, errHeardByAttach>>
+     ELSE /\ stopKind' = [stopKind EXCEPT ![r] = "withdrawn"]
+          /\ stopped' = [stopped EXCEPT ![r] = IF FixedGuards THEN TRUE ELSE stopped[r]]
+          /\ runId' = 0
+          /\ subState' = [subState EXCEPT ![r] = "none"]
+          /\ UNCHANGED <<nextRun, pc, skipped, errDelivered, failedStored, errHeardByAttach>>
 
-\* FiberHandle.clear(runHandle) — asynchronous interruption reaches a withdrawn fiber.
+\* FiberHandle.clear(runHandle): the interrupt reaches a withdrawn run's fiber, some time later.
 InterruptWithdrawn(r) ==
   /\ stopKind[r] = "withdrawn"
-  /\ pc[r] \in {"lookup", "prose_emitted", "prose_tracked"}
+  /\ pc[r] = "open"
   /\ pc' = [pc EXCEPT ![r] = "done"]
-  /\ UNCHANGED <<runId, nextRun, stopped, stopKind, hasProse, halts, nodeLanded, passageChild, passageSkipped, subState, errDelivered, failedStored, errHeardByAttach>>
+  /\ UNCHANGED <<runId, nextRun, stopped, stopKind, skipped, subState, errDelivered, failedStored, errHeardByAttach>>
 
-\* narration.ts:land (normal turn) — commits main node.
-\* From "lookup", only possible if signal.stopped() is FALSE (pre-fix withdrawn leaves stopped[r] = FALSE!).
-\* From prose states, halted narration still lands partial prose as a `stopped` node and finishes.
-LandNode(r) ==
-  /\ \/ (pc[r] = "lookup" /\ ~stopped[r])
-     \/ pc[r] \in {"prose_emitted", "prose_tracked"}
-  /\ nodeLanded' = [nodeLanded EXCEPT ![r] = TRUE]
-  /\ halts' = [halts EXCEPT ![r] = TRUE]
-  /\ IF stopped[r]
-     THEN /\ pc' = [pc EXCEPT ![r] = "done"]
-          /\ runId' = IF runId = r THEN 0 ELSE runId
-          /\ subState' = [subState EXCEPT ![r] = IF runId = r THEN "none" ELSE subState[r]]
-     ELSE /\ pc' = [pc EXCEPT ![r] = "landed"]
-          /\ UNCHANGED <<runId, subState>>
-  /\ UNCHANGED <<nextRun, stopped, stopKind, hasProse, passageChild, passageSkipped, errDelivered, failedStored, errHeardByAttach>>
+\* turn.ts end: the run's fiber ends (its node's status written, a halted run's too); the story is free.
+End(r) ==
+  /\ pc[r] = "written"
+  /\ pc' = [pc EXCEPT ![r] = "done"]
+  /\ runId' = IF runId = r THEN 0 ELSE runId
+  /\ subState' = [subState EXCEPT ![r] = IF runId = r THEN "none" ELSE subState[r]]
+  /\ UNCHANGED <<nextRun, stopped, stopKind, skipped, errDelivered, failedStored, errHeardByAttach>>
 
-\* narration.ts:land (passage child) — atomically commits parent passage:committed + passage child node,
-\* then yields on emit() before skippable() returns.
-LandPassageChild(r) ==
-  /\ pc[r] = "landed"
-  /\ ~stopped[r]
-  /\ ~passageSkipped[r]
-  /\ pc' = [pc EXCEPT ![r] = "passage_landed"]
-  /\ passageChild' = [passageChild EXCEPT ![r] = "unsettled"]
-  /\ UNCHANGED <<runId, nextRun, stopped, stopKind, hasProse, halts, nodeLanded, passageSkipped, subState, errDelivered, failedStored, errHeardByAttach>>
-
-\* turn.ts:skip -> signal.send({ kind: "skip", stage: "passage" })
-SkipPassage(r) ==
-  /\ runId = r
-  /\ pc[r] \in {"landed", "passage_landed"}
-  /\ ~stopped[r]
-  /\ ~passageSkipped[r]
-  /\ passageSkipped' = [passageSkipped EXCEPT ![r] = TRUE]
-  /\ UNCHANGED <<runId, nextRun, pc, stopped, stopKind, hasProse, halts, nodeLanded, passageChild, subState, errDelivered, failedStored, errHeardByAttach>>
-
-\* run.ts:159-175 — passage completes (either no child landed, or child landed and after() runs).
-FinishPassage(r) ==
-  \/ /\ pc[r] = "landed"
-     /\ pc' = [pc EXCEPT ![r] = "done"]
-     /\ runId' = IF runId = r THEN 0 ELSE runId
-     /\ subState' = [subState EXCEPT ![r] = IF runId = r THEN "none" ELSE subState[r]]
-     /\ UNCHANGED <<nextRun, stopped, stopKind, hasProse, halts, nodeLanded, passageChild, passageSkipped, errDelivered, failedStored, errHeardByAttach>>
-  \/ /\ pc[r] = "passage_landed"
-     /\ pc' = [pc EXCEPT ![r] = "done"]
-     /\ passageChild' = [passageChild EXCEPT ![r] =
-          IF FixedGuards \/ ~passageSkipped[r] \/ stopped[r]
-          THEN (IF stopped[r] THEN passageChild[r] ELSE "settled")
-          ELSE "unsettled"]
-     /\ runId' = IF runId = r THEN 0 ELSE runId
-     /\ subState' = [subState EXCEPT ![r] = IF runId = r THEN "none" ELSE subState[r]]
-     /\ UNCHANGED <<nextRun, stopped, stopKind, hasProse, halts, nodeLanded, passageSkipped, errDelivered, failedStored, errHeardByAttach>>
-
-\* Subscriber disconnects: queue shuts down before Stream.ensuring deletes it from r.subs.
+\* A subscriber disconnects: its queue shuts down before Stream.ensuring deletes it from r.subs.
 SubClosing(r) ==
   /\ runId = r
   /\ subState[r] = "open"
   /\ subState' = [subState EXCEPT ![r] = "closing"]
-  /\ UNCHANGED <<runId, nextRun, pc, stopped, stopKind, hasProse, halts, nodeLanded, passageChild, passageSkipped, errDelivered, failedStored, errHeardByAttach>>
+  /\ UNCHANGED <<runId, nextRun, pc, stopped, stopKind, skipped, errDelivered, failedStored, errHeardByAttach>>
 
-\* Stream.ensuring removes the disconnected queue from r.subs.
 SubRemoved(r) ==
   /\ subState[r] = "closing"
   /\ subState' = [subState EXCEPT ![r] = "none"]
-  /\ UNCHANGED <<runId, nextRun, pc, stopped, stopKind, hasProse, halts, nodeLanded, passageChild, passageSkipped, errDelivered, failedStored, errHeardByAttach>>
+  /\ UNCHANGED <<runId, nextRun, pc, stopped, stopKind, skipped, errDelivered, failedStored, errHeardByAttach>>
 
-\* turn.ts:catchCause — run fails with non-interrupt error.
+\* turn.ts catchCause: the run fails (before its node, or after: a narration that failed leaves the node failed).
 Fail(r) ==
   /\ runId = r
-  /\ pc[r] \in {"lookup", "prose_emitted", "prose_tracked", "landed"}
+  /\ pc[r] \in {"open", "written"}
   /\ ~stopped[r]
   /\ pc' = [pc EXCEPT ![r] = "failed"]
   /\ runId' = 0
@@ -212,15 +147,15 @@ Fail(r) ==
           /\ failedStored' = IF FixedGuards THEN r ELSE failedStored
      ELSE /\ UNCHANGED errDelivered
           /\ failedStored' = r
-  /\ UNCHANGED <<nextRun, stopped, stopKind, hasProse, halts, nodeLanded, passageChild, passageSkipped, errHeardByAttach>>
+  /\ UNCHANGED <<nextRun, stopped, stopKind, skipped, errHeardByAttach>>
 
-\* turn.ts:attach — late subscriber reads unheard failure when idle.
+\* turn.ts attach: a late subscriber reads the unheard failure when idle.
 Attach ==
   /\ runId = 0
   /\ failedStored /= 0
   /\ errHeardByAttach' = [errHeardByAttach EXCEPT ![failedStored] = TRUE]
   /\ failedStored' = 0
-  /\ UNCHANGED <<runId, nextRun, pc, stopped, stopKind, hasProse, halts, nodeLanded, passageChild, passageSkipped, subState, errDelivered>>
+  /\ UNCHANGED <<runId, nextRun, pc, stopped, stopKind, skipped, subState, errDelivered>>
 
 \* The run a message naming m reaches: m itself (turn.ts compares the id), or, without ids, whatever runs on arrival.
 Target(m) == IF FixedGuards THEN m ELSE runId
@@ -233,7 +168,7 @@ AskStop(r) ==
   /\ stopAsked' = [stopAsked EXCEPT ![r] = TRUE]
   /\ UNCHANGED <<coreVars, skipSent, skipAsked>>
 
-\* turn.ts:stop(runId) — arrives any time; the run it names, if still in flight, decides; anything else: nothing.
+\* turn.ts stop(runId): arrives any time; the run it names, if still in flight, decides; anything else: nothing.
 DeliverStop(m) ==
   /\ stopSent[m]
   /\ stopSent' = [stopSent EXCEPT ![m] = FALSE]
@@ -241,7 +176,7 @@ DeliverStop(m) ==
   /\ LET t == Target(m) IN
        IF t # 0 /\ runId = t /\ stopKind[t] = "none" THEN Stop(t) ELSE UNCHANGED coreVars
 
-\* turn.ts:stop() unnamed — a person's stop of whatever runs now, at once.
+\* turn.ts stop() unnamed: a person's stop of whatever runs now, at once (the CLI's /stop with no run).
 StopNow ==
   /\ runId # 0
   /\ stopKind[runId] = "none"
@@ -256,25 +191,23 @@ AskSkip(r) ==
   /\ skipAsked' = [skipAsked EXCEPT ![r] = TRUE]
   /\ UNCHANGED <<coreVars, stopSent, stopAsked>>
 
-\* turn.ts:start(skipStage with runId) — the run it names takes it if its passage can still be skipped; else nothing.
+\* turn.ts start(skipStage with runId): the run it names takes it on its node while a stage there listens; else nothing.
 DeliverSkip(m) ==
   /\ skipSent[m]
   /\ skipSent' = [skipSent EXCEPT ![m] = FALSE]
   /\ UNCHANGED <<stopSent, stopAsked, skipAsked>>
   /\ LET t == Target(m) IN
-       IF t # 0 /\ runId = t /\ pc[t] \in {"landed", "passage_landed"} /\ ~stopped[t] /\ ~passageSkipped[t]
-       THEN SkipPassage(t)
+       IF t # 0 /\ runId = t /\ pc[t] = "written" /\ ~stopped[t] /\ ~skipped[t]
+       THEN /\ skipped' = [skipped EXCEPT ![t] = TRUE]
+            /\ UNCHANGED <<runId, nextRun, pc, stopped, stopKind, subState, errDelivered, failedStored, errHeardByAttach>>
        ELSE UNCHANGED coreVars
 
 Next ==
   \/ \E r \in Runs :
        \/ /\ \/ Start(r)
-             \/ EmitProse(r)
-             \/ TrackProse(r)
+             \/ Write(r)
              \/ InterruptWithdrawn(r)
-             \/ LandNode(r)
-             \/ LandPassageChild(r)
-             \/ FinishPassage(r)
+             \/ End(r)
              \/ SubClosing(r)
              \/ SubRemoved(r)
              \/ Fail(r)
@@ -292,40 +225,25 @@ TypeOK ==
   /\ runId \in 0..MaxRuns
   /\ nextRun \in 1..(MaxRuns + 1)
   /\ \A r \in Runs :
-       /\ pc[r] \in {"idle", "lookup", "prose_emitted", "prose_tracked", "landed", "passage_landed", "done", "failed"}
+       /\ pc[r] \in {"idle", "open", "written", "done", "failed"}
        /\ stopped[r] \in BOOLEAN
        /\ stopKind[r] \in {"none", "withdrawn", "halted"}
-       /\ hasProse[r] \in BOOLEAN
-       /\ halts[r] \in BOOLEAN
-       /\ nodeLanded[r] \in BOOLEAN
-       /\ passageChild[r] \in {"none", "unsettled", "settled"}
-       /\ passageSkipped[r] \in BOOLEAN
+       /\ skipped[r] \in BOOLEAN
        /\ subState[r] \in {"open", "closing", "none"}
        /\ errDelivered[r] \in BOOLEAN
        /\ errHeardByAttach[r] \in BOOLEAN
   /\ failedStored \in 0..MaxRuns
   /\ \A r \in Runs : {stopSent[r], stopAsked[r], skipSent[r], skipAsked[r]} \subseteq BOOLEAN
 
-WithdrawnLeavesNoNode ==
-  \A r \in Runs : stopKind[r] = "withdrawn" => ~nodeLanded[r]
-
-NoProseLostOnStop ==
-  \A r \in Runs : hasProse[r] => stopKind[r] /= "withdrawn"
-
-NoCrossRunInterference ==
-  \A r \in Runs :
-    (stopKind[r] = "withdrawn" /\ runId /= 0 /\ runId /= r) => (~nodeLanded[r] /\ stopped[r])
-
-PassageChildSettled ==
-  \A r \in Runs : (pc[r] = "done" /\ ~stopped[r]) => passageChild[r] /= "unsettled"
+\* A withdrawn run never writes its node, though its fiber outlives the stop and the next run has started.
+WithdrawnLeavesNoNode == \A r \in Runs : stopKind[r] = "withdrawn" => pc[r] /= "written"
 
 \* A stop or a skip reaches only a run something named: a late one never lands on the run after it.
-StopReachesOnlyItsRun ==
-  \A r \in Runs : stopKind[r] # "none" => stopAsked[r]
+StopReachesOnlyItsRun == \A r \in Runs : stopKind[r] # "none" => stopAsked[r]
 
-SkipReachesOnlyItsRun ==
-  \A r \in Runs : passageSkipped[r] => skipAsked[r]
+SkipReachesOnlyItsRun == \A r \in Runs : skipped[r] => skipAsked[r]
 
+\* A failure no subscriber heard is kept for the next attach.
 UnheardFailureDelivered ==
   \A r \in Runs :
     (pc[r] = "failed" /\ ~errDelivered[r] /\ ~errHeardByAttach[r] /\ nextRun = r + 1) =>

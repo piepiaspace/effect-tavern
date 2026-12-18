@@ -115,6 +115,11 @@ export type FrontendRpcCall =
       readonly type: string
       readonly payload?: Schema.Json
     }
+  /** A node that failed, or stopped before any prose, narrated again in place (`nodeId`, or the head). */
+  | {
+      readonly method: "retry"
+      readonly nodeId?: NodeId
+    }
 
 export type FrontendDiagnostic =
   | {
@@ -190,6 +195,10 @@ const decodeRpcCall = (raw: unknown): FrontendRpcCall | undefined => {
       type: raw.type,
       ...(raw.payload !== undefined ? { payload: raw.payload as Schema.Json } : {}),
     }
+  }
+  if (raw.method === "retry") {
+    if (raw.nodeId !== undefined && !isNodeId(raw.nodeId)) return undefined
+    return { method: "retry", ...(raw.nodeId !== undefined ? { nodeId: raw.nodeId } : {}) }
   }
   return undefined
 }

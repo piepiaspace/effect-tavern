@@ -128,8 +128,8 @@ export interface PackTransferResult {
   renamed: RenamedItem[]
 }
 
-/** What a stop did: withdrew the run (before its first character and node), halted it, or nothing (`null`: nothing ran,
- *  or the run it named is not the one running). */
+/** What a stop did: withdrew the run (before its node was written, before any model call), halted it, or nothing
+ *  (`null`: nothing ran, or the run it named is not the one running). */
 export interface StopResult {
   stopped: "withdrawn" | "halted" | null
 }
