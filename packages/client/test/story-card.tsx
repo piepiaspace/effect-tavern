@@ -6,6 +6,7 @@ import { CardId, NodeId, PackId, ProductId, StoryId } from "@effect-tavern/runti
 // computation under `<Reader>`'s Section, Prose, Theater, Demand or RecordSheet runs again, and the reader keeps the
 // story's own card. A write the reader does draw (the turn a demand failed on) is the counter's own check.
 import { render } from "@solidjs/web"
+import { windowBudget } from "@effect-tavern/runtime/src/budget.ts"
 import { createAgent } from "@ui-sdk/solid/agent"
 import { OBSERVE } from "solid-js"
 import type { Card } from "@effect-tavern/runtime/src/card.ts"
@@ -146,6 +147,7 @@ globalThis.fetch = tracked(async (input: RequestInfo | URL, init?: RequestInit) 
   if (path === "/nodes") return Response.json(timeline)
   if (path === "/turn") return new Response(null, { status: 204 })
   if (path.endsWith("/models/names")) return Response.json({ version: "", names: {} })
+  if (path === "/budget") return Response.json({ budget: windowBudget(), cut: { tokens: 0 } })
   return Response.json([])
 })
 

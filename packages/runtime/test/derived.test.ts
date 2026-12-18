@@ -18,7 +18,7 @@ const sandbox = await prepareSandbox(
 type Turn = TurnOf
 // Scripted prose is a few tokens a turn, so a budget of 0 folds as early as `keep` and `block` allow: two turns kept,
 // the boundary a block of two behind them.
-const derivedOf = (card: Card, policy = { ceiling: 0, prewarm: 0, keep: 2 }) => {
+const derivedOf = (card: Card, policy = { ceiling: 0, prewarm: 0, keep: 2, stride: 1 }) => {
   const A = assemble(prepareCard(card, 0, undefined, { preparePure: sandbox.preparePure }), {})
   return makeDerived(
     () => A,

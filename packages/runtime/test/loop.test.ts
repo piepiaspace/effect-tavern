@@ -92,7 +92,7 @@ const scripted = fake((o) => script(o))
 const model = () => scripted
 // Scripted prose is a few tokens a turn, so a budget of 0 folds as early as `keep` and `block` allow: two turns kept,
 // the boundary a block of two behind them.
-const policy = { ceiling: 0, prewarm: 0, keep: 2 }
+const policy = { ceiling: 0, prewarm: 0, keep: 2, stride: 1 }
 const S = makeSession({ card: full, rows: () => player, model, policy }) // the RPG card
 test("scripted turns preserve streaming, state, deliveries, caching and branch edits", async () => {
   assert.equal(S.meta.hasPlayerCharacter, true) // the default channel the client opens on: undeclared is act

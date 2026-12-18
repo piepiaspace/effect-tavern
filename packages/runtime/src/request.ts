@@ -856,7 +856,7 @@ export const requestDetailed = (c: Common, a: Ask, w: Wire = {}): DetailedReques
 
       // 2. History: the fold, when there is one, inside `<story_summary>`, its span on its own text
       a.history.forEach((m, i, all) => {
-        const bp = i === all.length - 1 || (i === 0 && a.summarized)
+        const prefixEnd = i === all.length - 1 || (i === 0 && a.summarized) // where the history's prefix zone closes
         const isSummary = i === 0 && a.summarized
         const src: SourceRef = m.source ?? {
           kind: "story",
@@ -867,7 +867,7 @@ export const requestDetailed = (c: Common, a: Ask, w: Wire = {}): DetailedReques
         if (m.interlude) {
           const iw = interludeWriter(m.text, "history", src)
           const msg = sys(iw.text())
-          pushMsg("history", "interlude", bp ? zoned(msg, "prefix") : msg, iw.spans, { source: src })
+          pushMsg("history", "interlude", prefixEnd ? zoned(msg, "prefix") : msg, iw.spans, { source: src })
           return
         }
         if (isSummary) {
@@ -876,10 +876,10 @@ export const requestDetailed = (c: Common, a: Ask, w: Wire = {}): DetailedReques
           sw.push(m.text, "summary", src)
           sw.raw("\n</story_summary>")
           const msg = sys(sw.text())
-          pushMsg("history", "summary", bp ? zoned(msg, "prefix") : msg, sw.spans, { source: src })
+          pushMsg("history", "summary", prefixEnd ? zoned(msg, "prefix") : msg, sw.spans, { source: src })
           return
         }
-        const msg = bp ? zoned(toP(w)(m), "prefix") : toP(w)(m)
+        const msg = prefixEnd ? zoned(toP(w)(m), "prefix") : toP(w)(m)
         const isParts = typeof msg.content !== "string"
         const spans: Span[] =
           !isParts && (msg.content as string).length

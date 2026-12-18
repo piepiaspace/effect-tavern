@@ -4,7 +4,7 @@ import assert from "node:assert/strict"
 import { fake } from "@effect-tavern/provider"
 import { Effect, Stream } from "effect"
 import { makeSession, outcome, type Event } from "../src/session.ts"
-import { narratorMessages, policyFor, projectModelTranscript, resolveDeterministicWindow } from "../src/projection.ts"
+import { narratorMessages, projectModelTranscript, resolveDeterministicWindow } from "../src/projection.ts"
 import { chat, full } from "./cards/index.ts"
 import { defaultAnswer, readStage } from "../support/script.ts"
 import { decodeLayer, type Rows } from "../src/layer.ts"
@@ -96,7 +96,7 @@ test("the retired manual invoke is refused", async () => {
     card,
     rows: () => rows,
     model: () => model,
-    policy: { ceiling: 0, prewarm: 0, keep: 2 },
+    policy: { ceiling: 0, prewarm: 0, keep: 2, stride: 1 },
   })
   await Effect.runPromise(
     Effect.gen(function* () {
@@ -140,7 +140,12 @@ test("the retired manual invoke is refused", async () => {
       assert.ok(!text("narrate").includes("COLLIDING SECRET"))
       assert.equal(
         narratorMessages(
-          resolveDeterministicWindow(projectModelTranscript([g.turn, t]), new Map(), 0, policyFor(undefined, 1)),
+          resolveDeterministicWindow(projectModelTranscript([g.turn, t]), new Map(), 0, {
+            ceiling: Infinity,
+            prewarm: Infinity,
+            keep: 4,
+            stride: 1,
+          }),
         ).filter((m) => m.role === "user").length,
         1,
       )

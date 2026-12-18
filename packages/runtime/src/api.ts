@@ -29,6 +29,7 @@ import { PipelinePolicy } from "./plan.ts"
 import type { PreviewNarrateResult } from "./preview.ts"
 import type { PreviewPayload } from "./preview-request.ts"
 import type { ActiveContextView, NoteText, TimelineNode, TurnDetail } from "./projection.ts"
+import { WindowSetting, type WindowView } from "./budget.ts"
 import { type Call, Routing, type Routing as RoutingType } from "./session.ts"
 import { CheckpointMutation, type CheckpointStanding } from "./storage.ts"
 import type { SortOutput } from "./workshop.ts"
@@ -244,6 +245,8 @@ export const StoryPatchPayload = strictStruct({
   follow: Schema.optionalKey(Schema.Literal(true)),
   /** The player's stage policy for the story, whole (a stage it leaves out follows the card); null clears it. */
   policy: Schema.optionalKey(Schema.NullOr(strictStruct(PipelinePolicy.fields))),
+  /** The player's window ceiling for the story (`{ceiling: null}`: whatever the model holds); null follows the install's. */
+  budget: Schema.optionalKey(Schema.NullOr(strictStruct(WindowSetting.fields))),
 })
 export const StoryIdsPayload = Schema.Struct({ ids: Schema.Array(StoryId) })
 export const NewStoryPayload = Schema.Struct({ card: CardId })
@@ -331,6 +334,8 @@ const SettingsGroup = HttpApiGroup.make("settings")
   .add(put("setDecision", "/decision", ok<DecisionConfigType | null>(), { payload: DecisionConfig }))
   .add(post("testDecision", "/decision/test", ok<DecisionProbe>()))
   .add(get("routing", "/routing", ok<RoutingType>()))
+  // the window's budget as resolved: the story's (`x-tavern-story`), or a story's that keeps no ceiling of its own
+  .add(get("budget", "/budget", ok<WindowView>(), withStory))
   .add(put("setRouting", "/routing", ok<RoutingType>(), { payload: Routing }))
 
 const CardsGroup = HttpApiGroup.make("cards")

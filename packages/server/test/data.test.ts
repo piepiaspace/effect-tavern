@@ -267,7 +267,7 @@ test("A populated pre-checkpoint file with auto_vacuum=NONE", () => {
     db.query("update checkpoint set hash=?, updated_at=456 where kind='persona' and entity_id='p'").run(pinnedHash)
     db.query("update persona set name='Working name' where id='p'").run()
     db.exec(
-      "drop index if exists story_pack; alter table story drop column pack; alter table story drop column policy; pragma user_version=11",
+      "drop index if exists story_pack; alter table story drop column pack; alter table story drop column policy; alter table story drop column budget; pragma user_version=11",
     )
     db.close()
     const edited = open(file)
@@ -380,7 +380,7 @@ test("A v13 working row, its independently pinned pack, and a failed upgrade ret
     db.query("insert into blob values(?,'utf8',?,?,0)").run(hash, dead, Buffer.byteLength(dead))
     db.query("insert into checkpoint values('local','story',?,0,9)").run(hash)
     db.exec(
-      "drop index if exists story_pack; alter table story drop column pack; alter table story drop column policy; pragma user_version=13; create trigger fail_rescue before insert on pack begin select raise(abort,'fail rescue'); end",
+      "drop index if exists story_pack; alter table story drop column pack; alter table story drop column policy; alter table story drop column budget; pragma user_version=13; create trigger fail_rescue before insert on pack begin select raise(abort,'fail rescue'); end",
     )
     db.close()
     assert.throws(() => open(file), /fail rescue/)
@@ -529,7 +529,7 @@ test("A v14 file with real pins upgrades both copies", () => {
       ],
     })
     db.exec(
-      "drop index if exists story_pack; alter table story drop column pack; alter table story drop column policy; pragma user_version=14",
+      "drop index if exists story_pack; alter table story drop column pack; alter table story drop column policy; alter table story drop column budget; pragma user_version=14",
     )
     db.close()
     const data = open(file)
@@ -609,7 +609,7 @@ test("The v15 preview already installed ordinary untagged entries", () => {
     data.packs.put(fork)
     data.close()
     const db = new Database(file)
-    db.exec("alter table story drop column policy; pragma user_version=15")
+    db.exec("alter table story drop column policy; alter table story drop column budget; pragma user_version=15")
     db.close()
 
     const upgraded = open(file)
@@ -657,6 +657,7 @@ test("Store: the authority commits, a fresh holder over the same rows equals it,
       pack: null,
       yields: false,
       policy: null,
+      budget: null,
       title: null,
       cardTitle: "wuxia",
     },
@@ -1654,7 +1655,7 @@ test("v23 -> v24 migration converts cards, packs, anchors, facets, and nodes to 
         violated: [],
       }),
     )
-    db.exec("alter table story drop column policy; pragma user_version = 23")
+    db.exec("alter table story drop column policy; alter table story drop column budget; pragma user_version = 23")
     db.close()
 
     const data = open(file)
@@ -1755,7 +1756,7 @@ test("provider cacheTtl migrates cleanly to cache in user_version 27", () => {
     const seed = open(file)
     seed.close()
     const raw = new Database(file)
-    raw.exec("alter table story drop column policy; pragma user_version = 26")
+    raw.exec("alter table story drop column policy; alter table story drop column budget; pragma user_version = 26")
     raw.query("insert into provider (id, name, json) values (?, ?, ?)").run(
       "p-1h",
       "One Hour",

@@ -12,7 +12,7 @@ import { createOffstageHost } from "../src/context-engine/host.ts"
 import { createMemoryContextPort } from "../src/context-engine/memory-port.ts"
 import { HANDOFF } from "../src/context-engine/prompts.ts"
 import { makeDerived } from "../src/derived.ts"
-import type { WindowBudgetPolicy } from "../src/projection.ts"
+import type { WindowBudgetPolicy } from "../src/budget.ts"
 import { NodeId, PackId } from "../src/ids.ts"
 import type { Turn } from "../src/journal.ts"
 import * as Log from "../src/log.ts"
@@ -44,7 +44,7 @@ test("a prewarmed handoff is written without cutting; past the ceiling the cut r
 
   // chat Standing Head is ~660 tokens + ~85 tokens/turn:
   // 3 turns (~915) >= prewarm (850); 6 turns (~1170) <= ceiling (1220); 7 turns (~1255) > ceiling -> rests after n2
-  const policy: WindowBudgetPolicy = { ceiling: 1220, prewarm: 850, keep: 4 }
+  const policy: WindowBudgetPolicy = { ceiling: 1220, prewarm: 850, keep: 4, stride: 1 }
   const card: Card = chat
   const s = makeSession({ card, rows: () => ({}), model: () => model, policy })
 
@@ -107,7 +107,7 @@ test("the window's cost excludes Zone 4 deliveries and includes the Standing Hea
     fiction: [{ id: "f1", role: "system", text: "Standing world lore. ".repeat(40) }],
   }
   const A = assemble(prepareCard(card, 0), {})
-  const policy: WindowBudgetPolicy = { ceiling: 3000, prewarm: 2000, keep: 4 }
+  const policy: WindowBudgetPolicy = { ceiling: 3000, prewarm: 2000, keep: 4, stride: 1 }
   const D = makeDerived(
     () => A,
     () => policy,
@@ -338,7 +338,7 @@ test("a prewarm handoff reads the full active window, even past an earlier dream
     return doc.phase === "narrate" ? { text: proseChunk } : defaultAnswer(doc, { options: [] })
   })
   const anthropicModel: Model = { ...model, format: "anthropic" }
-  const policy: WindowBudgetPolicy = { ceiling: 1600, prewarm: 850, keep: 4 }
+  const policy: WindowBudgetPolicy = { ceiling: 1600, prewarm: 850, keep: 4, stride: 1 }
   const s = makeSession({ card: chat, rows: () => ({}), model: () => anthropicModel, policy })
   const n0 = s.greet({ text: "UNIQUE_EARLIER_TURN_ZERO" }).node!.id
   const n1 = (await Effect.runPromise(outcome(s.advance({ parent: n0, input: { text: "Walk to dock." } })))).id

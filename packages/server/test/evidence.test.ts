@@ -255,7 +255,7 @@ test("SQLite v25 migration strips residual memory: resources from node deliverie
     rawDb
       .query("insert into node (story, id, parent, json) values (?, ?, ?, ?)")
       .run(storyId, 0, null, JSON.stringify(legacyNode))
-    rawDb.exec("alter table story drop column policy; pragma user_version = 24")
+    rawDb.exec("alter table story drop column policy; alter table story drop column budget; pragma user_version = 24")
     rawDb.close()
 
     // Re-open to trigger v25 migration

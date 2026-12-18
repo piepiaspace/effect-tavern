@@ -35,7 +35,7 @@ test("a library with story.dreaming and card.memory.dreaming opens with the stag
     const db = new Database(file)
     const version = db.query("pragma user_version").values()[0][0] as number
     // the old shape: the column back, the policy gone, a step short of now
-    db.exec(`alter table story drop column policy; alter table story add column dreaming integer;
+    db.exec(`alter table story drop column policy; alter table story drop column budget; alter table story add column dreaming integer;
       pragma user_version = ${version - 1}`)
     for (const [id, card] of Object.entries(cards))
       db.query("insert into card(id,title,json,updated) values(?,?,?,1)").run(id, id, JSON.stringify(card))

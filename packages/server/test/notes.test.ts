@@ -147,7 +147,9 @@ test("v27 gains note_ref and keeps every blob it had", () => {
     lib.abort()
     first.close()
     const raw = new Database(path)
-    raw.exec("drop table note_ref; alter table story drop column policy; pragma user_version = 27")
+    raw.exec(
+      "drop table note_ref; alter table story drop column policy; alter table story drop column budget; pragma user_version = 27",
+    )
     const blobs = raw.query("select hash from blob order by hash").values()
     raw.close()
     const data = open(path)

@@ -18,17 +18,13 @@ import { plain } from "../support/rows.ts"
 import { bunPreparePure } from "../support/sandbox.ts"
 import { defaultAnswer, readStage } from "../support/script.ts"
 import { chat } from "./cards/index.ts"
+import { windowBudget, type WindowBudgetPolicy } from "../src/budget.ts"
 import {
-  CEILING_CAP,
-  MIN_KEEP_EXCHANGES,
   narratorMessages,
-  policyFor,
-  PREWARM_CAP,
   projectModelTranscript,
   projectReaderStream,
   resolveDeterministicWindow,
   type TranscriptEntry,
-  type WindowBudgetPolicy,
 } from "../src/projection.ts"
 
 const turn = (id: number, extra: Partial<Turn> = {}): Turn => ({
@@ -63,18 +59,6 @@ const cut = (path: readonly Turn[], head: number, p: WindowBudgetPolicy) =>
   resolveDeterministicWindow(projectModelTranscript(path), handoffs(path), head, p)
 const exchange = (e: TranscriptEntry) => (e.kind === "exchange" ? e.nodeId : undefined)
 
-test("policyFor sets the window's budget from the model's context and never cuts at a threshold of 1", () => {
-  assert.deepEqual(
-    [32000, 128000, 200000, 16000, 8000, undefined].map((w) => policyFor(w).ceiling),
-    [12000, CEILING_CAP, CEILING_CAP, 6000, 3000, CEILING_CAP],
-  )
-  assert.deepEqual(policyFor(16000, 0.5), { ceiling: 6000, prewarm: 4000, keep: MIN_KEEP_EXCHANGES })
-  assert.deepEqual(policyFor(200000), { ceiling: CEILING_CAP, prewarm: PREWARM_CAP, keep: MIN_KEEP_EXCHANGES })
-  assert.equal(policyFor(200000, 1).ceiling, Infinity)
-  const all = line(10)
-  assert.equal(cut(all, 100000, policyFor(200000, 1)).entries.length, 10)
-})
-
 test("FR-6: twenty steps with no prose fold into one interlude of what their creator told, and push out no exchange", () => {
   const talk = line(5) // a greeting's prose, then four exchanges
   const steps = Array.from({ length: 20 }, (_, i) =>
@@ -93,7 +77,7 @@ test("FR-6: twenty steps with no prose fold into one interlude of what their cre
     },
   ])
   // under the tightest budget the window keeps the four exchanges; the interlude counts for none of them
-  const w = cut(path, 0, { ceiling: 0, prewarm: 0, keep: 4 })
+  const w = cut(path, 0, { ceiling: 0, prewarm: 0, keep: 4, stride: 1 })
   assert.deepEqual(
     w.entries.flatMap((e) => exchange(e) ?? []),
     [1, 2, 3, 4],
@@ -127,7 +111,7 @@ test("an exchange's own told lines stand between its line and its prose; a purel
   const quiet = step(2)
   const entries = projectModelTranscript([turn(0), struck, quiet])
   assert.equal(entries.length, 2)
-  const roles = narratorMessages(cut([turn(0), struck, quiet], 0, policyFor()))
+  const roles = narratorMessages(cut([turn(0), struck, quiet], 0, windowBudget()))
     .slice(2)
     .map((m) => [m.role, m.text])
   assert.deepEqual(roles, [
@@ -138,7 +122,7 @@ test("an exchange's own told lines stand between its line and its prose; a purel
 })
 
 test("the cut rests right after a handoff, the summary meeting the window with no gap", () => {
-  const p: WindowBudgetPolicy = { ceiling: 60, prewarm: 40, keep: 4 }
+  const p: WindowBudgetPolicy = { ceiling: 60, prewarm: 40, keep: 4, stride: 1 }
   const cost = (path: readonly Turn[]) => projectModelTranscript(path)[0].tokens
   const seven = line(7, (id) => (id === 2 ? { handoff: "Act one." } : {}))
   const each = cost(seven)
@@ -161,9 +145,9 @@ test("the cut rests right after a handoff, the summary meeting the window with n
 
 test("a window never opens on prose whose line it cut, and keeps a turn's prose however tight", () => {
   const path = line(5, (id) => (id === 3 ? { input: { text: "" } } : {}))
-  const w = cut(path, 0, { ceiling: 0, prewarm: 0, keep: 2 })
+  const w = cut(path, 0, { ceiling: 0, prewarm: 0, keep: 2, stride: 1 })
   assert.equal(w.cutAfter, 1, "#3 is a passage's prose: the window opens on #2's line instead")
-  assert.deepEqual(cut(line(1), 1000, { ceiling: 0, prewarm: 0, keep: 4 }).entries.length, 1)
+  assert.deepEqual(cut(line(1), 1000, { ceiling: 0, prewarm: 0, keep: 4, stride: 1 }).entries.length, 1)
 })
 
 // ───────── Properties of the cut ─────────
@@ -192,20 +176,37 @@ const paths = Arbitrary.array(
     }),
   ),
 )
-const budget = { path: paths, a: upTo(400), b: upTo(400), head: upTo(40), keep: upTo(5) }
+const budget = { path: paths, a: upTo(400), b: upTo(400), head: upTo(40), keep: upTo(5), stride: upTo(120) }
+const policyOf = (ceiling: number, keep: number, stride: number): WindowBudgetPolicy => ({
+  ceiling,
+  prewarm: 0,
+  keep,
+  stride,
+})
 
-it.prop("the cut only moves back as the budget grows", budget, ({ path, a, b, head, keep }) => {
+it.prop(
+  "the cut is a pure function of the path, the head and the budget",
+  budget,
+  ({ path, a, head, keep, stride }) => {
+    const p = policyOf(a, keep, stride)
+    const w = resolveDeterministicWindow(projectModelTranscript(path), handoffs(path), head, p)
+    const copy = structuredClone(path) // fresh turns: nothing memoized carries over
+    assert.deepEqual(resolveDeterministicWindow(projectModelTranscript(copy), handoffs(copy), head, p), w)
+  },
+)
+
+it.prop("the cut only moves back as the budget grows", budget, ({ path, a, b, head, keep, stride }) => {
   const entries = projectModelTranscript(path)
   const at = (ceiling: number) =>
     entries.length -
-    resolveDeterministicWindow(entries, handoffs(path), head, { ceiling, prewarm: 0, keep }).entries.length
+    resolveDeterministicWindow(entries, handoffs(path), head, policyOf(ceiling, keep, stride)).entries.length
   assert.ok(at(Math.max(a, b)) <= at(Math.min(a, b)))
   assert.equal(at(Infinity), 0)
 })
 
-it.prop("interludes never count toward the exchanges a cut keeps", budget, ({ path, a, head, keep }) => {
+it.prop("interludes never count toward the exchanges a cut keeps", budget, ({ path, a, head, keep, stride }) => {
   const entries = projectModelTranscript(path)
-  const w = resolveDeterministicWindow(entries, handoffs(path), head, { ceiling: a, prewarm: 0, keep })
+  const w = resolveDeterministicWindow(entries, handoffs(path), head, policyOf(a, keep, stride))
   const all = entries.filter((e) => e.kind === "exchange").length
   const kept = w.entries.filter((e) => e.kind === "exchange").length
   assert.ok(kept >= Math.min(all, Math.max(1, keep)))
@@ -213,18 +214,71 @@ it.prop("interludes never count toward the exchanges a cut keeps", budget, ({ pa
   const silent = path.map((t) => (t.proseStatus === "omitted" ? { ...t, pre: { ...t.pre!, narrative: [] } } : t))
   const bare = projectModelTranscript(silent)
   const tight = (es: readonly TranscriptEntry[]) =>
-    resolveDeterministicWindow(es, new Map(), 0, { ceiling: 0, prewarm: 0, keep }).entries.flatMap(
-      (e) => exchange(e) ?? [],
-    )
+    resolveDeterministicWindow(es, new Map(), 0, policyOf(0, keep, stride)).entries.flatMap((e) => exchange(e) ?? [])
   assert.deepEqual(tight(entries), tight(bare))
 })
 
-it.prop("a cut never lands inside an interlude's range", budget, ({ path, a, head, keep }) => {
-  const entries = projectModelTranscript(path)
-  const w = resolveDeterministicWindow(entries, handoffs(path), head, { ceiling: a, prewarm: 0, keep })
-  if (w.cutAfter === undefined) return
-  const after = w.cutAfter
-  for (const e of entries) if (e.kind === "interlude") assert.ok(e.toNode <= after || e.fromNode > after)
+it.prop(
+  "a cut never lands inside an interlude: what it keeps is whole entries from one on",
+  budget,
+  ({ path, a, head, keep, stride }) => {
+    const entries = projectModelTranscript(path)
+    const w = resolveDeterministicWindow(entries, handoffs(path), head, policyOf(a, keep, stride))
+    const start = entries.length - w.entries.length
+    // the very entries, so an interlude is kept with every step it folds or dropped with all of them
+    w.entries.forEach((e, i) => assert.equal(e, entries[start + i]))
+    const last = entries[start - 1]
+    assert.equal(w.cutAfter, last && (last.kind === "exchange" ? last.nodeId : last.toNode))
+  },
+)
+
+// Every exchange carries its line here, so a window holding more than `keep` exchanges is one `keep` did not hold.
+const appending = { path: paths, more: paths, ceiling: upTo(600), head: upTo(40), keep: upTo(4), stride: upTo(160) }
+it.prop(
+  "between handoffs, appended turns move the cut at most once per stride, a stride on each time",
+  appending,
+  ({ path, more, ceiling, head, keep, stride }) => {
+    const lined = (t: Turn): Turn => (t.input.text ? t : { ...t, input: { text: "go" } })
+    const base = path.map(lined)
+    const tail = more.map((t, i) => lined({ ...t, id: NodeId.make(base.length + i) })) // their handoffs never land
+    const p = policyOf(ceiling, keep, stride)
+    const s = Math.max(1, stride)
+    const runs: { cut: number; total: number }[][] = [[]]
+    for (let k = 0; k <= tail.length; k++) {
+      const entries = projectModelTranscript([...base, ...tail.slice(0, k)])
+      const total = entries.reduce((sum, e) => sum + e.tokens, 0)
+      const w = resolveDeterministicWindow(entries, handoffs(base), head, p)
+      const free = w.entries.filter((e) => e.kind === "exchange").length > Math.max(1, keep)
+      if (free) runs.at(-1)!.push({ cut: total - (w.tokens - head), total })
+      else if (runs.at(-1)!.length) runs.push([])
+    }
+    for (const run of runs)
+      for (let a = 0; a < run.length; a++) {
+        let moves = 0
+        for (let b = a + 1; b < run.length; b++) {
+          if (run[b].cut === run[b - 1].cut) continue
+          moves++
+          assert.ok(run[b].cut > run[b - 1].cut, "the cut only moves on")
+          if (run[b - 1].cut > 0) assert.ok(run[b].cut - run[b - 1].cut >= s, "a move is at least a stride")
+          assert.ok(moves <= 1 + (run[b].total - run[a].total) / s, "at most one move per stride of growth")
+        }
+      }
+  },
+)
+
+test("past its last handoff the cut moves a stride at a time and holds between, the prefix unchanged", () => {
+  const path = line(30)
+  const each = projectModelTranscript(path)[1].tokens
+  const p: WindowBudgetPolicy = { ceiling: each * 10, prewarm: 0, keep: 2, stride: each * 3 }
+  const cuts = Array.from({ length: 30 }, (_, k) => cut(path.slice(0, k + 1), 0, p).cutAfter ?? -1)
+  // the greeting costs less than a turn: the first marks fall on the turns a stride on from the epoch's start
+  const moves = cuts.flatMap((c, k) => (k > 0 && c !== cuts[k - 1] ? [k] : []))
+  assert.ok(moves.length >= 5)
+  for (let i = 1; i < moves.length; i++) assert.ok(moves[i] - moves[i - 1] >= 3, `moves at ${moves.join(", ")}`)
+  // a handoff that fits is where it rests: the summary meets the window
+  const handed = path.map((t) => (t.id === 12 ? { ...t, handoff: "Up to twelve." } : t))
+  const w = cut(handed.slice(0, 22), 0, p)
+  assert.deepEqual([w.cutAfter, w.summary?.text], [12, "Up to twelve."])
 })
 
 // ───────── Through a session: the transcript a turn reads, the timeline, a restart and a preview ─────────
@@ -264,7 +318,7 @@ const go = (events: Events) => Effect.runPromise(outcome(events))
 
 test("FR-6: twenty steps keep twenty nodes, read as one interlude, and leave the four exchanges before them in view", async () => {
   const { prompts, model } = narrating()
-  const policy: WindowBudgetPolicy = { ceiling: 0, prewarm: 0, keep: 4 }
+  const policy: WindowBudgetPolicy = { ceiling: 0, prewarm: 0, keep: 4, stride: 1 }
   const S = makeSession({ card: walk, rows: () => plain, model, preparePure: bunPreparePure, policy })
   S.greet({ text: "The road begins." })
   for (const i of [1, 2, 3, 4]) await go(S.advance({ input: { text: `Say ${i}.` } }))
@@ -321,7 +375,8 @@ test("a turn's own verdict reaches its own narrator before the prose, and stands
 test("the same path, head and budget cut the same live, in a preview and after a restart; a grown budget restores it", async () => {
   let saved: Log.Snapshot<Turn> | undefined
   const store: Store = { read: () => saved, write: (_c, log) => void (saved = Log.snapshot(log)) }
-  let policy: WindowBudgetPolicy = policyFor(undefined, 1)
+  const whole: WindowBudgetPolicy = { ceiling: Infinity, prewarm: Infinity, keep: 2, stride: 1 }
+  let policy = whole
   const model = fake((o) => {
     const d = readStage(o)
     if (fakeText(o.prompt.at(-1)!).endsWith(HANDOFF))
@@ -336,7 +391,7 @@ test("the same path, head and budget cut the same live, in a preview and after a
     .at([])
     .window().tokens
   const each = projectModelTranscript(Log.chain(S.log, one.id))[1].tokens
-  policy = { ceiling: head + Math.floor(3.5 * each), prewarm: head + 2 * each, keep: 2 }
+  policy = { ceiling: head + Math.floor(3.5 * each), prewarm: head + 2 * each, keep: 2, stride: 1 }
   let parent = one.id
   for (const i of [2, 3, 4, 5, 6]) {
     parent = (await go(S.advance({ parent, input: { text: `Turn ${i}.` } }))).id
@@ -361,7 +416,7 @@ test("the same path, head and budget cut the same live, in a preview and after a
       card: chat,
       rows: {},
       connection: { prefill: true, reasoningBack: false },
-      policy,
+      budget: { ...windowBudget(), ...policy },
       facet: "story",
       storyId: StoryId.make(1),
       branchHead: null,
@@ -374,7 +429,7 @@ test("the same path, head and budget cut the same live, in a preview and after a
   assert.deepEqual(preview(S), shown)
   const reopened = open()
   assert.deepEqual(preview(reopened), shown, "a restart cuts the same")
-  policy = policyFor(undefined, 1)
+  policy = whole
   const grown = JSON.stringify(preview(reopened))
   assert.match(grown, /Turn 1\./)
   assert.doesNotMatch(grown, /<story_summary>/)

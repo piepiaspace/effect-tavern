@@ -2,6 +2,7 @@ import type { Database } from "bun:sqlite"
 import { checkpointObject, checkpointValue } from "./checkpoint.ts"
 import { anchorSteps } from "./sqlite-checkpoints.ts"
 import { gcSteps } from "./sqlite-queries.ts"
+import { WINDOW_DEFAULTS } from "@effect-tavern/runtime/src/budget.ts"
 // #348 Cut 3: the stage policy (runtime plan.ts) is the only switch. A story's dreaming switch (0, 1 or null) becomes
 // its policy (`{"dream":false}`, `{"dream":true}` or null) and the column goes; a card's `memory.dreaming` becomes
 // `pipeline.dream` (one the card already declares wins), and `memory`, which held nothing else, goes. A card's anchor
@@ -37,4 +38,38 @@ export function migrateStoryPolicy(db: Database) {
       db.query(step.sql).run(...(step.params ?? []))
   }
   for (const step of gcSteps(64)) db.exec(step.sql)
+}
+
+/** #348 Cut 4: the window's budget is the player's own ceiling in tokens beside what the narrate model holds (runtime
+ *  budget.ts `windowBudget`), no longer a share of the model's context. A story keeps its own (`story.budget`,
+ *  null: the install's). The install's `foldThreshold` becomes the ceiling that share resolved to on the narrate model
+ *  the routing names now, as the share cut it (`ceilingOf`): a share of 1 (never cut) leaves it to the model, and one
+ *  that resolved to the default ceiling is dropped. */
+export function migrateWindowBudget(db: Database) {
+  db.exec("alter table story add column budget text")
+  const stored = db.query<{ json: string }, []>("select json from routing where id = 1").get()
+  if (!stored) return
+  const { foldThreshold, ...routing } = JSON.parse(stored.json) as Record<string, unknown>
+  if (foldThreshold === undefined) return
+  const ratio = typeof foldThreshold === "number" && Number.isFinite(foldThreshold) ? foldThreshold : 0.5
+  const ceiling = ratio >= 1 ? null : ceilingOf(Math.max(0.1, ratio), narrateContext(db, routing))
+  db.query("update routing set json = ? where id = 1").run(
+    JSON.stringify(ceiling === WINDOW_DEFAULTS.ceiling ? routing : { ...routing, budget: { ceiling } }),
+  )
+}
+type Pair = { provider?: unknown; model?: unknown }
+/** The context the narrate pair's model entry declares, if any. */
+const narrateContext = (db: Database, routing: Record<string, unknown>): number | undefined => {
+  const pair = ((routing["stages"] as { narrate?: Pair } | undefined)?.narrate ?? routing["default"]) as
+    | Pair
+    | undefined
+  if (typeof pair?.provider !== "string") return undefined
+  const p = db.query<{ json: string }, [string]>("select json from provider where id = ?").get(pair.provider)
+  const models = p ? ((JSON.parse(p.json) as { models?: { id: string; contextTokens?: number }[] }).models ?? []) : []
+  return models.find((m) => m.id === pair.model)?.contextTokens
+}
+/** What the old fold made of a share under 1: the share of the context, less a reserve, under the old 48K cap. */
+const ceilingOf = (ratio: number, context: number = WINDOW_DEFAULTS.context) => {
+  const share = Math.floor(context * ratio)
+  return Math.max(1, Math.min(48_000, share - Math.min(8_000, Math.floor(share * 0.25))))
 }

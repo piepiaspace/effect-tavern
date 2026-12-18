@@ -757,42 +757,12 @@
       color: var(--ink);
     }
   }
-  .threshold-card {
+  .budget-card {
     display: flex;
     flex-direction: column;
     align-items: stretch;
     justify-content: space-between;
     gap: var(--space-2);
-  }
-}
-.threshold-slider {
-  .effort-fill {
-    transition: none;
-  }
-  .effort-tick:first-child {
-    translate: 0 0;
-  }
-  .effort-tick:last-child {
-    translate: -100% 0;
-  }
-}
-.threshold-mark {
-  position: absolute;
-  top: 0;
-  width: 1px;
-  height: 3px;
-  translate: -50% 0;
-  border-radius: var(--radius-pill);
-  background: var(--alpha-2);
-  &[data-major] {
-    height: 6px;
-    background: var(--alpha-3);
-  }
-  &[data-passed] {
-    background: var(--ink-3);
-  }
-  &[data-major][data-passed] {
-    background: var(--ink);
   }
 }
 @media (width < 72rem) {
@@ -807,7 +777,7 @@
       row-gap: var(--space-1);
       padding: var(--space-2) var(--space-3) var(--space-2) var(--space-4);
     }
-    .threshold-card {
+    .budget-card {
       display: flex;
       flex-direction: column;
       align-items: stretch;

@@ -8,7 +8,7 @@ import { makeSignal } from "../src/pipeline/signal.ts"
 import { decodeCard, type Card } from "../src/card.ts"
 import { assemble, prepareCard } from "../src/assembly.ts"
 import { makeDerived } from "../src/derived.ts"
-import { narratorMessages, policyFor, projectModelTranscript, resolveDeterministicWindow } from "../src/projection.ts"
+import { narratorMessages, projectModelTranscript, resolveDeterministicWindow } from "../src/projection.ts"
 import { chat, theatersOff } from "./cards/index.ts"
 import { defaultAnswer, readStage } from "../support/script.ts"
 
@@ -64,12 +64,17 @@ test("a passage opens a new window over the state it carries on", async () => {
   const A = assemble(prepareCard({ ...card, lore: [] }, 0), theatersOff)
   const D = makeDerived(
     () => A,
-    () => ({ ceiling: 0, prewarm: 0, keep: 2 }),
+    () => ({ ceiling: 0, prewarm: 0, keep: 2, stride: 1 }),
   )
   assert.equal(D.at(path).summary(), undefined)
   assert.deepEqual(
     narratorMessages(
-      resolveDeterministicWindow(projectModelTranscript(path), new Map(), 0, policyFor(undefined, 1)),
+      resolveDeterministicWindow(projectModelTranscript(path), new Map(), 0, {
+        ceiling: Infinity,
+        prewarm: Infinity,
+        keep: 4,
+        stride: 1,
+      }),
     ).map((m) => m.text),
     ["new dawn"],
   )
@@ -111,7 +116,7 @@ test("a passage opens a new window over the state it carries on", async () => {
         hasPlayerCharacter: false,
         passages: [{ ...card.passages![0], when: { path: "clock", is: 3 } }],
       },
-      policy: { ceiling: 0, prewarm: 0, keep: 2 },
+      policy: { ceiling: 0, prewarm: 0, keep: 2, stride: 1 },
       model: () =>
         fake((o) => {
           const doc = readStage(o)
@@ -173,7 +178,7 @@ test("a passage opens a new window over the state it carries on", async () => {
   const ldA = assemble(prepareCard({ ...card, lore: [entry] }, 0), theatersOff)
   const ld = makeDerived(
     () => ldA,
-    () => ({ ceiling: 0, prewarm: 0, keep: 2 }),
+    () => ({ ceiling: 0, prewarm: 0, keep: 2, stride: 1 }),
   )
   const lp = path.map((t, i) =>
     i === 1

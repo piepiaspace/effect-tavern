@@ -276,7 +276,7 @@ test("a left-out reasoning-only message hands its cache breakpoint to the messag
 
 test("a call's cache reaches each vendor as compiled: Gemini's cache_control seen by the observer, Anthropic's breakpoints, nothing on OpenAI-compatible", async () => {
   for (const format of ["anthropic", "gemini", "openai-compatible"] as const) {
-    for (const mode of ["session", "oneshot", "wrapped", "conn-off"] as const) {
+    for (const mode of ["session", "burst", "oneshot", "wrapped", "conn-off"] as const) {
       const observedBodies: string[] = []
       let seenHeaders: Headers | undefined
       const bound = bind(
@@ -329,17 +329,21 @@ test("a call's cache reaches each vendor as compiled: Gemini's cache_control see
         ...(mode === "wrapped" && { wrapped: true }),
       })
       const out = await Effect.runPromise(
-        mode === "oneshot" ? call : call.pipe(Effect.provideService(CallCadenceRef, "session")),
+        mode === "oneshot"
+          ? call
+          : call.pipe(Effect.provideService(CallCadenceRef, mode === "burst" ? "burst" : "session")),
       )
       assert.equal(out.text, "ok")
       assert.equal(seenHeaders?.has("x-tavern-cache-control"), false)
       const body = JSON.parse(observedBodies[0])
-      const off = mode !== "session"
+      const off = mode !== "session" && mode !== "burst"
       if (format === "gemini") {
         if (off) assert.deepEqual(body.cache_control, { mode: "off" })
         else assert.equal("cache_control" in body, false)
       } else if (format === "anthropic") {
+        // a burst's steps come back within minutes: the short lifetime, whatever the connection keeps
         if (off) assert.equal(body.system[0].cache_control, undefined)
+        else if (mode === "burst") assert.deepEqual(body.system[0].cache_control, { type: "ephemeral" })
         else assert.deepEqual(body.system[0].cache_control, { type: "ephemeral", ttl: "1h" })
       } else {
         assert.equal("cache_control" in body, false)

@@ -28,6 +28,7 @@ import {
 import { runScenario } from "@effect-tavern/runtime/support/scenario.ts"
 import { decodeCard, type Card } from "@effect-tavern/runtime/src/card.ts"
 import { PIPELINE_STAGES, type PipelineStage } from "@effect-tavern/runtime/src/plan.ts"
+import type { WindowSetting, WindowView } from "@effect-tavern/runtime/src/budget.ts"
 import { Cause, Console, Effect, Exit, Option, Schema } from "effect"
 import { Argument, CliConfig, CliError, CliOutput, Command, Flag, GlobalFlag } from "effect/cli"
 import { existsSync, unlinkSync } from "node:fs"
@@ -542,6 +543,30 @@ const tree = (world: World) => {
       : Option.none()
   }
   const policyWord = (v: boolean | undefined) => (v === undefined ? "card" : v ? "on" : "off")
+  /** A ceiling as typed: tokens, `model` (whatever the model holds), or `follow` (the layer below: undefined). */
+  const ceilingOf =
+    (follow: string) =>
+    (s: string): Option.Option<WindowSetting | undefined> =>
+      s === follow
+        ? Option.some(undefined)
+        : s === "model"
+          ? Option.some({ ceiling: null })
+          : /^[1-9]\d*$/.test(s)
+            ? Option.some({ ceiling: Number(s) })
+            : Option.none()
+  const ceilingArg = (follow: string, below: string) =>
+    Argument.String(`tokens|model|${follow}`).pipe(
+      Argument.filterMap(ceilingOf(follow), (s) => `${s} is not a token count, model or ${follow}`),
+      Argument.withDescription(`the player's ceiling in tokens, model (whatever it holds), or ${follow} (${below})`),
+      Argument.optional,
+    )
+  /** The resolved budget and, for a story, its cut, one line each. */
+  const budgetLines = ({ budget: b, cut }: WindowView) => [
+    `ceiling\t${b.ceiling} (${b.binds === "model" ? "the model's" : `${b.from}'s`})`,
+    `player\t${b.player ?? "model"} (${b.from})`,
+    `model\t${b.model}`,
+    ...(cut ? [`window\t${cut.tokens}${cut.cutAfter === undefined ? "" : `, after #${cut.cutAfter}`}`] : []),
+  ]
   const storyRemove = (name: string) =>
     Command.make(name, { id: storyId }, ({ id }) =>
       hosted(async (host, c) => {
@@ -550,7 +575,7 @@ const tree = (world: World) => {
       }),
     ).pipe(Command.withDescription("Remove a story and all of its nodes"))
   const story = Command.make("story").pipe(
-    Command.withDescription("Stories: create, list, read, export, policy, remove"),
+    Command.withDescription("Stories: create, list, read, export, policy, budget, remove"),
     Command.withSubcommands([
       Command.make(
         "new",
@@ -644,10 +669,30 @@ const tree = (world: World) => {
           "Show a story's stage policy and the plan a line at its head would run (each stage on or off, and what decided it), or set stages of the policy (stage=on|off|card)",
         ),
       ),
+      Command.make("budget", { id: storyId, set: ceilingArg("install", "the install's") }, ({ id, set }) =>
+        hosted(async (host, c) => {
+          const story = StoryId.make(id)
+          if (Option.isSome(set)) await host.setStoryBudget(story, set.value ?? null)
+          const view = await host.budget(story)
+          out(c.json ? JSON.stringify({ id, ...view }) : [`Story ${id}`, ...budgetLines(view)].join("\n"))
+        }),
+      ).pipe(
+        Command.withDescription("Show a story's context budget and cut, or set its ceiling (tokens|model|install)"),
+      ),
       storyRemove("remove"),
       // the old name, for one release
       storyRemove("delete").pipe(Command.unlisted),
     ]),
+  )
+
+  const budgeting = Command.make("budget", { set: ceilingArg("default", "48000 tokens") }, ({ set }) =>
+    hosted(async (host, c) => {
+      if (Option.isSome(set)) await host.setBudget(set.value)
+      const view = await host.budget()
+      out(c.json ? JSON.stringify(view) : budgetLines(view).join("\n"))
+    }),
+  ).pipe(
+    Command.withDescription("Show the install's context budget, or set the player's ceiling (tokens|model|default)"),
   )
 
   const playing = Command.make(
@@ -764,6 +809,7 @@ const tree = (world: World) => {
       pack,
       depot,
       story,
+      budgeting,
       playing,
       capabilityCommand(world, hosted, at),
     ]),

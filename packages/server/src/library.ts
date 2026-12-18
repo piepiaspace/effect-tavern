@@ -77,7 +77,7 @@ import { prepareCard, preparedOf, type PreparedCard } from "@effect-tavern/runti
 import type { RunCodeModeEffect } from "@effect-tavern/runtime/src/sandbox/index.ts"
 import type { PureInvoker } from "@effect-tavern/runtime/src/state-check.ts"
 import type { RouteModels } from "@effect-tavern/runtime/src/capabilities/router.ts"
-import { policyFor } from "@effect-tavern/runtime/src/projection.ts"
+import { windowBudget, type WindowBudget, type WindowView } from "@effect-tavern/runtime/src/budget.ts"
 import {
   previewNarrate,
   type PreviewConnectionMeta,
@@ -275,13 +275,13 @@ export const library = ({
     if (!env) throw new NoModel()
     return env(phase === "author" ? "record" : phase, onExchange)
   }
-  /** The fold policy off the narrate pair's model entry (the one stage that reads the unfolded tail), never throwing:
-   *  `GET /nodes` folds before any model is needed, on a fresh install too. No pair, no entry, or pinned → 128K default. */
-  const policy = () => {
-    const r = activeRouting()
-    const pair = r.stages?.narrate ?? r.default
+  /** The window's budget (runtime budget.ts) off the narrate pair's entry and the player's ceiling, read on every fold;
+   *  never throwing (`GET /nodes` folds on a fresh install too): no pair, no entry, or pinned, the default model. */
+  const budgetOf = (id?: StoryId): WindowBudget => {
+    const r = routing()
+    const pair = pinned ? undefined : (r.stages?.narrate ?? r.default)
     const m = pair && data.providers.get(pair.provider)?.models.find((x) => x.id === pair.model)
-    return policyFor(m?.contextTokens, r.foldThreshold)
+    return windowBudget(m || {}, { install: r.budget, story: id === undefined ? undefined : row(id)?.budget })
   }
   /** The routing row without the pairs `keep` refuses; written only when something went. */
   const prune = (keep: (pair: Pair) => boolean) => {
@@ -289,12 +289,11 @@ export const library = ({
     const stages = Object.entries(r.stages ?? {}).filter(([, v]) => v && keep(v))
     const lost = (r.default && !keep(r.default)) || stages.length !== Object.keys(r.stages ?? {}).length
     if (!lost) return
+    const { default: main, stages: _, ...rest } = r
     data.routing.write({
-      ...(r.default && keep(r.default) && { default: r.default }),
-      ...(r.hat !== undefined && { hat: r.hat }),
-      ...(r.foldThreshold !== undefined && { foldThreshold: r.foldThreshold }),
+      ...rest,
+      ...(main && keep(main) && { default: main }),
       ...(r.stages && { stages: Object.fromEntries(stages) }),
-      ...(r.stageHats && { stageHats: r.stageHats }),
     })
   }
   /** Clear a deleted hat id from the routing row; written only when it was referenced. */
@@ -303,10 +302,10 @@ export const library = ({
     const stageHats = Object.entries(r.stageHats ?? {}).filter(([, v]) => v !== id)
     const lost = r.hat === id || stageHats.length !== Object.keys(r.stageHats ?? {}).length
     if (!lost) return
+    const { hat, stageHats: _, ...rest } = r
     data.routing.write({
-      ...(r.default && { default: r.default }),
-      ...(r.hat !== undefined && r.hat !== id && { hat: r.hat }),
-      ...(r.stages && { stages: r.stages }),
+      ...rest,
+      ...(hat !== undefined && hat !== id && { hat }),
       ...(stageHats.length > 0 && { stageHats: Object.fromEntries(stageHats) }),
     })
   }
@@ -589,7 +588,7 @@ export const library = ({
       decision: boundDecision,
       store,
       hat,
-      policy,
+      policy: () => budgetOf(id),
       evidence: data.evidence(id),
       storyPolicy: () => row(id)?.policy ?? undefined,
       ...(runCodeModeEffect && { runCodeModeEffect }),
@@ -681,7 +680,6 @@ export const library = ({
         return readCheckpoint(kind, id).status
       },
     },
-    policy,
     session,
     abort: () => {
       for (const { turn } of sessions.values()) turn.abort()
@@ -748,8 +746,8 @@ export const library = ({
           })
       },
       /** One story's own metadata (`PATCH /stories/:id`): title (blank clears to null), star, persona (null: none;
-       *  `follow`: card/default), pack, and the stage policy (whole; null clears it; one that closes dream ends a dream
-       *  in flight). Checked whole and written in one batch, returning the updated row off its head's line alone. */
+       *  `follow`: card/default), pack, the stage policy (whole; null clears; closing dream ends one in flight) and the
+       *  window ceiling (null: the install's). Checked whole, written in one batch, returning the row off its head. */
       patch: (id: StoryId, { title, ...change }: StoryPatch): StoryRow => {
         const next = { ...change, ...(title !== undefined && { title: title?.trim() || null }) }
         const story = data.stories.patch(id, next, storedOnly(change.persona))
@@ -959,6 +957,13 @@ export const library = ({
     },
     network: data.network,
     routing: { read: routing, write: data.routing.write },
+    /** The window's budget for a story, with its cut at the story's head; with none, the install's. */
+    budget: (id?: StoryId): WindowView => {
+      if (id === undefined) return { budget: budgetOf() }
+      if (!exists(id)) throw new NoStory({ id })
+      const { tokens, cutAfter } = open(id).session.window()
+      return { budget: budgetOf(id), cut: { tokens, ...(cutAfter !== undefined && { cutAfter }) } }
+    },
     /** The decision setting owns the native connection or points at an explicitly selected provider/model. */
     decision: {
       read: decision,
@@ -1130,7 +1135,6 @@ export const library = ({
               reasoningBack: caps.reasoningBack,
               cache: p.cache,
               contextTokens: m.contextTokens,
-              ...(r.foldThreshold !== undefined && { foldThreshold: r.foldThreshold }),
               providerId: p.id,
               providerName: p.name,
               modelId: m.id,
@@ -1150,7 +1154,7 @@ export const library = ({
           : { prefill: true, tools: true, deliver, reasoningBack: true, routingSource: "none" }
       const preview = previewNarrate({
         ...at,
-        policy: policy(), // the one the next turn and GET /nodes fold by
+        budget: budgetOf(at.facet === "story" ? at.storyId : undefined), // the one the next turn and GET /nodes cut by
         ...(wornHat && { hat: wornHat }),
         connection: wornHat ? { ...meta, hatId: wornHat.id, hatName: wornHat.name } : meta,
         ...(req.input !== undefined && { input: req.input }),
