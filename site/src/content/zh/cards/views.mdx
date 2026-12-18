@@ -1,26 +1,40 @@
 ---
 title: 视图与媒体
-description: 在正文里加入状态栏、面板和选项按钮，并为卡片添加图片与音频目录。
+description: 在故事旁绘制状态条、随身面板和整屏舞台，并为卡片添加图片与音频目录。
 sidebar:
   order: 6
 ---
 
-视图（`Card.views`，由统一的 **Frontend Provider** 驱动）是运行在隔离 `<iframe sandbox="allow-scripts">` 与严格 CSP（`connect-src 'none'`）里的 HTML、CSS 与 JavaScript/TypeScript 组件，适合做流内状态栏、小剧场面板、常驻侧栏 Dock，乃至整屏交互舞台。视图内容永远不会发给模型。
+视图（`Card.views`）是一个普通的网页（HTML、CSS 与 JavaScript/TypeScript），酒馆把它放进卡片声明好尺寸的框里，运行在隔离的 `<iframe sandbox="allow-scripts">` 与严格 CSP（`connect-src 'none'`）之下。视图内容永远不会发给模型。
+
+在回合下方展开的一段文字、一排建议回复都不需要视图：它们是[小剧场](/zh/cards/)，由酒馆自己绘制。卡片需要自己的画面时才用视图——仪表、立绘、播放器、面板、小游戏。
 
 完整规则见[视图参考](https://github.com/piepiaspace/effect-tavern/blob/main/skills/card-author/references/views.md)，也可以直接参考[示例卡](https://github.com/piepiaspace/effect-tavern/blob/main/skills/card-author/examples/status-view.yaml)。
 
 ## 一个例子
 
-下面的视图会显示炉温，并在炉火熄灭时换成警示色：
+下面的视图在最新回合下方一条 64px 高的框里显示炉温，炉火熄灭时变灰：
 
 ```yaml
 views:
   - id: warmth
     label: 炉温
+    frame: { height: 64 }
     css: |
-      .gauge { height: 6px; border-radius: 3px; background: var(--alpha-2); overflow: hidden; }
-      .fill { display: block; height: 100%; width: calc(var(--ratio, 0) * 100%); background: var(--ok); }
-      [data-band="out"] .fill { background: var(--danger); }
+      :root {
+        --ink: light-dark(#2b2723, #ece6dc);
+        --track: light-dark(#ebe4d8, #36302a);
+        --fire: light-dark(#c4521f, #f08b4c);
+        --ash: light-dark(#9a9189, #77706a);
+        font: 13px/1.5 system-ui, sans-serif;
+        color: var(--ink);
+      }
+      html, body { height: 100%; margin: 0; }
+      body { display: grid; align-content: center; gap: 8px; }
+      .gauge { height: 6px; border-radius: 3px; background: var(--track); overflow: hidden; }
+      .fill { display: block; height: 100%; width: calc(var(--ratio, 0) * 100%); background: var(--fire); }
+      [data-band="out"] .fill { background: var(--ash); }
+      p { margin: 0; }
     html: |
       <div class="gauge" id="gauge" role="meter" aria-label="炉温">
         <span class="fill"></span>
@@ -30,25 +44,37 @@ views:
       const gauge = document.getElementById("gauge")!
       const label = document.getElementById("label")!
       const render = (snap: typeof tavern.current) => {
-        const meta = snap.meta.warmth
+        document.documentElement.style.colorScheme = snap.theme.scheme
+        const meta = snap.meta["/warmth"]
         gauge.style.setProperty("--ratio", String(meta?.ratio ?? 0))
-        if (meta?.band) gauge.dataset.band = meta.band
-        label.textContent = `${meta?.bandLabel ?? ""} (${snap.state.warmth} / ${meta?.max ?? 100})`
+        gauge.dataset.band = meta?.band ?? ""
+        label.textContent = `${meta?.bandLabel ?? ""} (${snap.state.warmth} / ${meta?.max ?? 10})`
       }
       render(tavern.current)
       tavern.subscribe(render)
 ```
 
-## 表面与驻留方式
+页面完全属于卡片：酒馆不注入任何重置样式、字体、颜色或变量，边距与配色由视图自己写。
 
-- `surface: "inline"`（默认）嵌入阅读流中：
+## 表面与外框
+
+`frame` 声明视图的外框；酒馆从不测量框内的页面，内容超出外框时在视图内部滚动。
+
+- `surface: "inline"`（默认）是阅读流里的一个框，宽度等于正文栏，高度为 `frame.height`（默认 240），也可以改用 `frame.aspect`（如 `16/9`）按宽高比定高。它始终展开，不会被折叠或改变尺寸。
   - `residency: "latest"`（未接管小剧场时默认）挂载在正文底部的稳定尾槽中，跨流式生成与回合结算持续保活，零重载。
-  - `residency: "past"` 只显示在历史回合，方便与同一小剧场的 `latest` 实时 HUD 配对。
-  - `residency: "turn"`（接管小剧场时默认）显示在每个有对应小剧场的回合，并通过视口虚拟化按需挂载。
-- `surface: "dock"` 常驻在阅读器一侧（`dock: "side" | "top" | "bottom"`）。
-- `surface: "stage"` 接管整个阅读视口，并接收分支 `history` 与 `checkout` 切换事件。
+  - `residency: "past"` 只显示在历史回合，方便与同一小剧场的 `latest` 视图配对。
+  - `residency: "turn"`（接管小剧场时默认）显示在每个有对应小剧场的回合。
+- `surface: "dock"` 是常驻在阅读器旁的随身面板，始终读取最新回合。
+  - `dock: "side"`（默认）是一列宽 `frame.width` 的侧栏（默认 340，最多占阅读区宽度的 42%）。屏幕窄于 72rem 时它变成盖在阅读区上的抽屉，从顶栏打开，宽度按声明、最多为屏宽减去 32px；关闭时仍保持加载，脚本状态与正在播放的音频都不会中断。
+  - `dock: "top" | "bottom"` 在任何宽度下都是高 `frame.height` 的横条（默认 180，最多占屏幕高度的 35%）。
+  - 同一槽位的多个 Dock 按 `frame.weight`（默认 1）分配空间，各自独立滚动。
+- `surface: "stage"` 接管整个阅读器，不写 `frame`，并接收分支 `history` 与 `checkout` 切换事件。
 
 `consumes` 用来接管一个或多个小剧场，让视图代替默认界面。
+
+## 深色与浅色
+
+`tavern.current.theme.scheme`（`"light"` 或 `"dark"`）与 `theme:change` 事件告诉视图阅读器当前的主题；酒馆从不改动视图的页面。像例子那样用它设置 `document.documentElement.style.colorScheme`，然后用 `light-dark()` 写颜色，或者保持卡片自己固定的配色。无论哪种都需要这一行：页面的配色方案与阅读器不同时，浏览器会把整个框涂成不透明的白色或黑色；而只在 CSS 里写 `color-scheme: light dark`，在 Safari 和应用里跟随的是系统设置而不是阅读器。
 
 ## `window.tavern` SDK
 
@@ -65,7 +91,6 @@ views:
 | `tavern.lightbox(catalog, item)` | 在宿主灯箱中打开目录图片 |
 | `tavern.stop()` / `tavern.skipStage(stage, nodeId?)` | 停止进行中的回合，或跳过它的某个后续阶段（`polish`、`record`、`theater`、`passage`）；即使 `send` 仍在等待也立即生效，且只作用于 `status.runId` 所指的那一次运行 |
 
-宿主会在 `@layer tavern.tokens` 中暴露深浅主题 CSS 变量（`--ink`、`--line`、`--primary`、`--surface-0..3` 等），并通过 `tavern.current.theme` 与 `theme:change` 通知深浅模式。DOM 与样式完全归作者所有——完整 `<!doctype html>` 文档可以直接自带任意样式体系。
 
 ## 类型生成、检查与投影
 
@@ -75,7 +100,7 @@ tavern card check my-card.yaml
 tavern card view my-card.yaml --views --scenario scenario.yaml --json
 ```
 
-`card types` 生成面向当前卡片的严格 `tavern.d.ts`；`view --views` 离线计算视图挂载状态（不会执行 HTML，也不会调用模型），加上 `--json` 可查看完整投影快照。
+`card types` 生成面向当前卡片的严格 `tavern.d.ts`；`view --views` 离线列出每个视图挂在哪里、`frame` 解析出的外框（如 `[side dock, width 300px, weight 1]`）以及在该状态下是否挂载（不会执行 HTML，也不会调用模型），加上 `--json` 可查看完整投影快照。`card check` 拒绝卡片里任何未定义的键，例如写在 `frame` 外面的 `height`。
 
 <Aside type="caution" title="沙箱边界">
   视图运行在不透明源 iframe 与 `connect-src 'none'` 约束下：脚本无法访问 `window.parent`、`localStorage`、cookie 或发起 `fetch`/XHR。图片、音视频与字体 CSP 仅放行 `data:`、`blob:`、宿主源及 `catalogs` 中声明的媒体源，拦截未声明的第三方外域。
