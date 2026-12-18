@@ -53,18 +53,18 @@ Source of truth: `packages/runtime/src/card.ts`, `state.ts`, `state-check.ts`, `
   - Evaluated first-match-wins, non-reentrantly, after a player turn's `record` commits.
   - Patches set values; they never compute. A counter is an append (`{ op: add, path: /days/-, value: … }`) that `logic.derive` counts.
   - `boundary: true` starts a new transcript window (a chapter break): narrator history and `window`-resident lore restart while state and lore floors keep folding over the whole path.
-  - `end: true` marks the passage node `end: "over"`.
+  - `end: true` ends the story at the passage's node (`over: "passage"`): no turn follows it.
 
 ### 4. `state`, `logic` & `over`
 
 - **`state`**: `{ schema, initial }` — one JSON Schema (draft 2020-12) tree for the whole story, any depth: integers with bounds, enums, booleans, strings, nested objects, arrays, dictionaries (`additionalProperties`). Declared objects are closed. `initial` must validate.
 - **`x-*` annotations** (any node):
-  - `x-label` shown name (default: the path as written, `scene.place`); `x-group` status-panel section; `x-hidden: true` never shown to the player or the narrator (an ending switch), still folded and readable by `Cond`; `x-start: true` settable by the player when a story opens (never with `x-hidden`).
+  - `x-label` shown name (default: the path as written, `scene.place`); `x-group` status-panel section; `x-hidden: true` is visibility alone: never shown to the player or the narrator (no status row, no `<turn_state>`), still folded, readable by `Cond`, views and `card.logic`, and read and written by `record` like any field (a route switch the prose decides); a hidden field `record` must not touch carries `x-authority: logic` too; `x-start: true` settable by the player when a story opens (never with `x-hidden`).
   - `x-bands: [{ id, min, label }]` on a number: stages exposed as `meta.<path>.band` / `bandLabel` and `{ path, band }` Conds; `x-view: gauge | scale` overrides the meter.
   - `x-prompt`: the one line `record` judges this subtree by. Name observable deeds and the change each makes (`冷淡不变；触动加 4；防线大开加 8，并记事件 warmth:close`), and the events it should emit.
   - `x-fold: append` on an array: a record draft's items are appended (a chronicle, a roster of new names); without it a draft array replaces the whole array.
   - `x-catalog: <id>` on a string: its value is a catalog item id (record narrows the choice to open items).
-  - `x-authority: logic`: mechanism data that only `card.logic` writes (its `act`, and the `normalize` it runs), the whole subtree under it included. Record reads it in its prompt but is never offered it to write, and a draft that touches it is refused; a player's edit to it is refused with a message naming it. Mark every field a view's `tavern.act` moves (a deck, a cooldown, dice results): an act runs once and is never replayed, so a field it owns has no other writer.
+  - `x-authority: logic`: who writes, apart from who sees (`x-hidden`): mechanism data that only `card.logic` writes (its `act`, and the `normalize` it runs), the whole subtree under it included. Record reads it in its prompt but is never offered it to write, and a draft that touches it is refused; a player's edit to it is refused with a message naming it. Mark every field a view's `tavern.act` moves (a deck, a cooldown, dice results): an act runs once and is never replayed, so a field it owns has no other writer.
 - **`meta.<path>`** (read-only, `Cond` and views): `label`, `min?`, `max?`, `ratio?` (`0..1` when both bounds exist), `band?`, `bandLabel?`.
 - **UI meter (`drawn`)**: enum → `steps`; bounded integer → `scale` when `min < 0` or bands/`fiction` cut ≥ 2 thresholds, else `gauge`; anything else → `value`.
 - **`logic`** (optional, Tier 2 pure JS, no I/O, CPU-capped): `export function normalize(next, prev)` runs on every record write before validation (clamps, invariants, conserved sums, keeping a passage-owned field untouched); `export function derive(state)` returns a JSON object read as `derived.<key>`. A rule the model must never break is code here, not words in an `x-prompt`.

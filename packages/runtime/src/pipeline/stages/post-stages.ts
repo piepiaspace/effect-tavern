@@ -8,6 +8,7 @@ import { executePolish, planPolish, type PolishInput } from "../../capabilities/
 import { judgeTheaters } from "../../capabilities/theater.ts"
 import { staged } from "../../fragment.ts"
 import { epoch } from "../../projection.ts"
+import { recentScenes } from "../../context-engine/shared.ts"
 import { setStage, type StageRecord } from "../../stage-state.ts"
 import { guard, type TurnSignal } from "../signal.ts"
 import { polishedTo } from "../outcome.ts"
@@ -49,10 +50,9 @@ export const postStagesFor = (scene: Scene, story: StoryLog, calls: ReturnType<t
         lexicon: resolved.lexicon,
         ...(resolved.polish && { polish: resolved.polish }),
         guard: card.guard.filter((rule) => rule.trim()).map(named),
-        recentProse: (t.boundary ? [] : epoch(chain(t.parent)))
-          .slice(-5)
-          .map((n) => proseOf(n.reply))
-          .filter(Boolean),
+        // the echo scan is about the wording of prose: the last scenes with prose, never an interlude, and a run of
+        // steps that wrote none does not push them out
+        recentProse: (t.boundary ? [] : recentScenes(epoch(chain(t.parent)))).map((s) => s.prose),
         echoWhitelist: [
           ...Object.values(resolved.names),
           ...resolved.entries.flatMap((e) => (e.title ? [e.title] : [])),

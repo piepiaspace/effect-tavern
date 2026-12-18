@@ -21,10 +21,12 @@ EXTENDS Naturals, FiniteSets
   - packages/runtime/src/pipeline/stages/narration.ts : pend (pre-logic under actSeed(log.next, 1), pure diverts,
                                                         knots, plan, then one uninterruptible write that reads the
                                                         Stop) -> StartRolled, Divert, Freeze, Commit; fill (lookup,
+                                                        its snapshot written onto the node as it settles, then
                                                         narrate, the prose and final status written on every exit)
                                                         -> StartNarrate, FirstProse, Land, NarrateFail, Halt; retry
                                                         (runStage narrate on a failed or prose-less stopped leaf, its
-                                                        stored pre and plan) -> StartRetry
+                                                        stored pre and plan, and its lookup when stages.lookup says
+                                                        it settled) -> StartRetry
   - packages/runtime/src/pipeline/plans.ts            : planOf (the knots' policies merged, a conflict refused) -> Freeze
   - packages/runtime/src/pipeline/run.ts              : after (post stages) -> Post; swipe, reword -> StartSwipe/Reword
   - packages/runtime/src/pipeline/story.ts            : storyLog (opening a story turns every pending node failed in
@@ -279,7 +281,7 @@ Commit(r) ==
   /\ UNCHANGED amends
   /\ UNCHANGED <<amendsMade, addressed, inflight, lostRevealed, filledUnderChildren>>
 
-\* narration.ts fill: lookup, then the narrate request; the node stays pending meanwhile.
+\* narration.ts fill: lookup (written onto the node as it settles), then the narrate request; the node stays pending.
 StartNarrate(r) ==
   /\ up
   /\ pc[r] = "frozen"

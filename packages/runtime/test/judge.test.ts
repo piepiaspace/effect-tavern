@@ -441,6 +441,10 @@ it.effect(
       const g = S.greet({ text: "开场。" }).node!
       const { t } = yield* run(S, g.id)
       assert.equal(decideCalls, 1, "Phase 3 run_code must not re-invoke a blocked decision model")
-      assert.equal(t.stages?.lookup, undefined, "run_code must observe host.decide() === null and commit cleanly")
+      assert.deepEqual(
+        t.stages?.lookup,
+        { status: "committed" },
+        "run_code must observe host.decide() === null and commit cleanly",
+      )
     }),
 )

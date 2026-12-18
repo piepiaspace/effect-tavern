@@ -1,10 +1,10 @@
 import { Effect } from "effect"
 import type { ContextEngine } from "../../context-engine/index.ts"
+import { recentScenes } from "../../context-engine/shared.ts"
 import { epoch } from "../../projection.ts"
 import type { NodeId } from "../../ids.ts"
 import type { ExecutionPlan } from "../../plan.ts"
-import { prose } from "../../journal.ts"
-import type { Events, Turn } from "../../session.ts"
+import type { Events } from "../../session.ts"
 import { bound } from "../bind.ts"
 import type { callsFor } from "../calls.ts"
 import { emitting } from "../events.ts"
@@ -12,14 +12,6 @@ import { echoEnabled } from "../motifs.ts"
 import type { Scene } from "../scene.ts"
 import type { StoryLog } from "../story.ts"
 import { sameScene, standsFor } from "./background.ts"
-
-const recentSceneCount = (path: readonly Turn[]) => {
-  let count = 0
-  for (let i = path.length - 1; i >= 0 && count < 5; i--) {
-    if (prose(path[i]).trim()) count++
-  }
-  return count
-}
 
 /** After a turn settles: the imagery recent scenes keep reaching for, for the next narration and polish to avoid.
  *  It looks back only; nothing here guesses what the player does next. */
@@ -37,7 +29,9 @@ export const motifsFor = (
     const node = path.at(-1)!
     // motifs are for the next turn's prose: a node that ends the story has none after it
     if (!standsFor.motifs(node) || node.over || !planAt(nodeId).offstage) return
-    if (recentSceneCount(epoch(path)) < 3 || !echoEnabled(scene.layer().polish?.echo)) return
+    // motifs are the wording prose keeps reaching for: they count and read prose alone (context-engine/shared.ts
+    // `recentScenes`), and a step that wrote none, its interlude included, is passed over
+    if (recentScenes(epoch(path)).length < 3 || !echoEnabled(scene.layer().polish?.echo)) return
     // A dormant rule alone never starts a model call.
     if (node.rawProse === undefined && !calls.hasDecision()) return
     const current = () => active() && path.every((t) => sameScene(story.held.log.nodes.get(t.id), t))

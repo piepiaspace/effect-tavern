@@ -42,7 +42,7 @@ EXTENDS Naturals, Sequences, FiniteSets
 
   Constants (TRUE is the design rule; the Broken cfg turns every rule off):
   - CausalOrder      : amendments fold in the order they happened (FALSE: two static slots, acts then setFields)
-  - SplitSources     : record owns only its segment (FALSE: today's recordedTo/unrecordedTo overwrite the act events)
+  - SplitSources     : record owns only its segment (FALSE: a rerun overwrites the act events, as before #348)
   - AuthorityGuard   : record and setField are rejected on a logic-authority field, on any node
   - SharedActCounter : pre.act and act amendments draw seeds from one per-node counter that also continues a
                        migrated node's actSeq (FALSE: amendments count only themselves, from 1)

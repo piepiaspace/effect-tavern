@@ -14,6 +14,7 @@ import {
 } from "../sandbox/index.ts"
 import type { Json } from "../sandbox/policy.ts"
 import { newsState } from "../state.ts"
+import { turnTranscript } from "../projection.ts"
 import { foldTurn } from "../turn-fold.ts"
 import { packRecentTurns, type StoryContextPort } from "./evidence.ts"
 import { notesHost } from "./notes-host.ts"
@@ -166,12 +167,16 @@ export const createOffstageHost = (opts: OffstageHostOptions): OffstageHost => {
       return { node, turn }
     })
     return packRecentTurns(
-      numbered.slice(-limit).map(({ node, turn }) => ({
-        nodeId: node.id,
-        turn,
-        input: node.input.text ?? "",
-        prose: proseOf(node.reply),
-      })),
+      numbered.slice(-limit).map(({ node, turn }) => {
+        const told = turnTranscript(node).flatMap((u) => u.lines)
+        return {
+          nodeId: node.id,
+          turn,
+          input: node.input.text ?? "",
+          ...(told.length && { told }),
+          prose: proseOf(node.reply),
+        }
+      }),
     )
   }
 

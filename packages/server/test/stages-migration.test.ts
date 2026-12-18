@@ -117,8 +117,8 @@ const want = (settlement: (typeof SETTLEMENT)[number], passage: (typeof PASSAGE)
       : passage === "failed"
         ? { status: "failed", ...(settlement === "failed" && { error: "record unavailable" }) }
         : undefined
-  const stages = { ...(record && { record }), ...(p && { passage: p }) }
-  return Object.keys(stages).length ? stages : undefined
+  // and v33 marks the turn's lookup settled (sqlite-causal-nodes.ts)
+  return { ...(record && { record }), ...(p && { passage: p }), lookup: { status: "committed" } }
 }
 
 test("v17 → v18: every old settlement and passage status becomes the node's stage outcomes, and the calls stay", () => {

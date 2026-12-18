@@ -30,7 +30,7 @@ export interface Line {
   score?: { readonly value: number; readonly scale: number }
 }
 
-/** The scene's prose ("" leaves the tag out), then `<input>`: the line and the note. */
+/** The scene ("" leaves the tag out), then `<input>`: the line and the note. */
 const sceneState = (scene: string, input: { text?: string; note?: string }) => {
   const line = [input.text, input.note?.trim() && `Player note: ${input.note}`].filter(Boolean).join("\n")
   return [scene && tag("scene", scene), line && tag("input", line)].filter(Boolean).join("\n\n")
@@ -51,9 +51,9 @@ const boolLines = <T>(
     return { label: label(item, i), p: probabilityOf(answers[key(item, i)]), ...(b && { band: b }) }
   })
 
-/** Lookup's state (the full parent scene, then `<input>`) and one boolean question per catalog unit (`u<i>`) and
+/** Lookup's state (where the story stands, whole, then `<input>`) and one boolean question per catalog unit (`u<i>`) and
  *  dormant note (`n<i>`): an unread entry's face, an unread section of a held one, or a dormant note's key + summary.
- *  `scene` is the parent turn's prose. */
+ *  `scene` is the last scene's prose with what the world told since (context-engine/shared.ts `lastScene`). */
 export const lookupQuestions = (o: {
   scene: string
   input: { text?: string; note?: string }

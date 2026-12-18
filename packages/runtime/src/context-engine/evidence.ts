@@ -50,6 +50,9 @@ export interface HistoryWindowTurn {
   readonly turn: number
   readonly input: string
   readonly note?: string
+  /** What the world told on the turn in its creator's words, as the model transcript carries it (projection.ts): read
+   *  before the prose, or alone when a step wrote none. */
+  readonly told?: readonly string[]
   readonly prose: string
   readonly truncated?: boolean
 }

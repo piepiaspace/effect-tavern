@@ -166,6 +166,60 @@ test("SQLite StoryEvidencePort isolates by (storyId, anchorNodeId) with FTS5 & s
   }
 })
 
+test("a history window carries what each turn told, from SQLite as from memory, as the model transcript does", () => {
+  const data = open(":memory:")
+  try {
+    const cardId = CardId.make("c-told")
+    data.cards.put(stubCard(cardId, "Told"), stubFacets, { via: "file" })
+    const act = (narrative: string[]) => ({
+      kind: "act" as const,
+      seed: 1,
+      type: "step",
+      patches: [],
+      events: [],
+      narrative,
+    })
+    const turns: Turn[] = [
+      makeTurn(0, null, "", "The bridge."),
+      // prose: what its action told before it and the acts after it; its facts stand in the prose
+      {
+        ...makeTurn(1, 0, "Cross", "You cross."),
+        pre: { patches: [], events: [], narrative: ["The planks hold."] },
+        facts: "Crossed.",
+        amendments: [act(["A gull lands."]), { kind: "setField", patches: [] }],
+      },
+      // no prose: its facts are its scene
+      {
+        ...makeTurn(2, 1, "", ""),
+        reply: [],
+        proseStatus: "omitted",
+        facts: "The tide turns.",
+        amendments: [act(["Fog."])],
+      },
+      // a purely internal step tells nothing
+      { ...makeTurn(3, 2, "", ""), reply: [], proseStatus: "omitted" },
+    ]
+    const story = writeTree(data, cardId, turns, NodeId.make(3))
+    const req = { anchorNodeId: NodeId.make(3), aroundNodeId: NodeId.make(2), before: 2, after: 1 }
+    const fromSqlite = data.evidence(story).readHistoryWindow(req)
+    const fromMemory = createMemoryEvidencePort(() =>
+      Log.of<Turn>({ nodes: turns, head: NodeId.make(3) }),
+    ).readHistoryWindow(req)
+    assert.deepEqual(
+      fromSqlite.turns.map((t) => [Number(t.nodeId), t.told]),
+      [
+        [0, undefined],
+        [1, ["The planks hold.", "A gull lands."]],
+        [2, ["The tide turns.", "Fog."]],
+        [3, undefined],
+      ],
+    )
+    assert.deepEqual(fromSqlite.turns, fromMemory.turns)
+  } finally {
+    data.close()
+  }
+})
+
 test("SQLite v25 migration strips residual memory: resources from node deliveries and input.invoke", () => {
   const dir = mkdtempSync(join(tmpdir(), "tavern-v25-"))
   const file = join(dir, "library.db")

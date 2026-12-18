@@ -233,9 +233,17 @@ export interface Failure {
  *  command set down, and each act's narrative after it landed. Never an event id, never the player's unresolved line. */
 const toldOf = (t: Turn) => ({
   before: t.pre?.narrative ?? [],
-  facts: t.facts?.trim() ? [t.facts.trim()] : [],
+  facts: factsOf(t.facts),
   after: (t.amendments ?? []).flatMap((a) => (a.kind === "act" ? (a.narrative ?? []) : [])),
 })
+const factsOf = (facts: string | undefined) => (facts?.trim() ? [facts.trim()] : [])
+/** A node's told lines as `turnTranscript` carries them (facts only with no prose), from the parts a store keeps. */
+type ToldParts = { before?: readonly string[]; facts?: string; after?: readonly string[]; prose: string }
+export const toldLines = (o: ToldParts): string[] => [
+  ...(o.before ?? []),
+  ...(o.prose.trim() ? [] : factsOf(o.facts)),
+  ...(o.after ?? []),
+]
 
 /** One entry of the model transcript: an exchange (a turn's line, what its own action told before the prose, the prose),
  *  or an interlude: the told lines of the steps with no prose between two exchanges, with the nodes it covers. */

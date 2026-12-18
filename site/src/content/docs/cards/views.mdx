@@ -88,7 +88,7 @@ Every view receives a synchronous first-frame snapshot on `tavern.current` and c
 | `tavern.fill(text \| { text, note })` | Fill the host composer without sending |
 | `tavern.send(text, opts?)` / `tavern.demand(id)` | Submit a turn or request an on-demand theater |
 | `tavern.act(type, payload?)` | Run deterministic `card.logic.act` asynchronously in Tier 2 QuickJS with zero LLM calls |
-| `tavern.retry(nodeId?)` | Narrate again in place a node (or the head) whose prose failed or was stopped before any came, on the action it kept |
+| `tavern.retry(nodeId?)` | Narrate again in place a node (or the head) whose prose failed or was stopped before any came, on the action and lookup it kept |
 | `tavern.lightbox(catalog, item)` | Open a catalog image in the host lightbox |
 | `tavern.stop()` / `tavern.skipStage(stage, nodeId?)` | Stop the run in flight, or decline one of its later stages (`polish`, `record`, `theater`, `passage`), at once even while a `send` waits; they reach only the run named by `status.runId` |
 

@@ -1,6 +1,8 @@
 // Field ownership: `"x-authority": "logic"` marks mechanism data card.logic alone writes (its `act`, and the
 // `normalize` it runs), the subtree under it included. Record, a player's edit and the world's `patch` read it and
-// never write it: an act runs once and is never replayed, so what it owns has no other writer.
+// never write it: an act runs once and is never replayed, so what it owns has no other writer. Who writes is apart
+// from who sees: `"x-hidden"` only keeps a field from the player and the narrator, and record writes a hidden field
+// as any other unless it carries this mark too.
 import type { JsonPatch, Schema } from "effect"
 import type { Card } from "./card.ts"
 import type { Diagnostic, LintOptions } from "./lint.ts"

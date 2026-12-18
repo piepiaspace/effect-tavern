@@ -15,9 +15,8 @@ import {
   type Resource,
 } from "../context.ts"
 import { lookupQuestions, lookupSelect, TOP } from "../decision.ts"
-import { epoch } from "../projection.ts"
 import type { NodeId, ResourceId } from "../ids.ts"
-import { prose as proseOf, type Input, type Turn } from "../journal.ts"
+import type { Input, Turn } from "../journal.ts"
 import type { Disclosure } from "../lore.ts"
 import { ModelRouter, TurnSignalRef, type ModelFailure } from "../capabilities/env.ts"
 import type { State as Paths } from "../cond.ts"
@@ -25,13 +24,13 @@ import type { OffstageAsk } from "../capabilities/prompt.ts"
 import type { Decided } from "../pipeline/calls.ts"
 import { failed } from "../pipeline/scene.ts"
 import { untilStop } from "../pipeline/signal.ts"
-import { lookupAsk } from "../request.ts"
+import { lookupAsk, sceneText, type SceneEntry } from "../request.ts"
 import type { StageKey, StageRecord } from "../stage-state.ts"
 import type { ObjectId } from "../storage.ts"
 import { noteDirectory } from "./notes-host.ts"
 import { cleanKey, dormantNotes, type NoteMeta, type NoteRecallSnapshot, type Notes } from "./notes.ts"
 import { sandboxSessionFor, type CommitCheck } from "./sandbox-session.ts"
-import { recentScenes, type ContextEngineDeps } from "./shared.ts"
+import { lastScene, type ContextEngineDeps } from "./shared.ts"
 
 const LookupOutput = Schema.Struct({
   deliver: Schema.Array(Schema.String),
@@ -79,7 +78,7 @@ export const openTurn = (
   return { deliveries, looked: [...base.read, ...added.flatMap((r) => r.disclosures)] }
 }
 
-/** The lookup stage's document: what the turn already reads, the state, the last scene, the dormant notes'
+/** The lookup stage's document: what the turn already reads, the state, where the story stands, the dormant notes'
  *  directory, and the catalog of what may still be read. */
 const lookupDocument = (o: {
   readonly ask: OffstageAsk
@@ -88,7 +87,7 @@ const lookupDocument = (o: {
   readonly told: readonly DeliverySnapshot[]
   readonly lookup: ReturnType<typeof contextLookup>
   readonly state: string | undefined
-  readonly history: readonly { input: string; prose: string }[]
+  readonly history: readonly SceneEntry[]
   readonly dormant: Notes
   readonly queryText: string
   readonly includeJudge: boolean
@@ -115,7 +114,6 @@ export interface PrepareTurnInput {
   readonly anchorNodeId: NodeId | null
   readonly seed: number
   readonly boundary: boolean
-  readonly reused: boolean
   /** Whether the turn recalls (the plan's `lookup`): the decision model's and the lookup model's choice of lore and
    *  notes. Without it, the turn still takes what the player invoked and what the gate offers, with no call. */
   readonly recall: boolean
@@ -130,7 +128,6 @@ export interface PrepareTurnInput {
   readonly activeWindowIds?: ReadonlySet<NodeId>
   readonly deliveries: DeliverySnapshot[]
   readonly looked: Disclosure[]
-  readonly baseRecalledNotes?: readonly NoteRecallSnapshot[]
   readonly runGate: (before: readonly Disclosure[]) => {
     readonly offered: readonly Disclosure[]
     readonly disclosures: readonly Disclosure[]
@@ -146,10 +143,36 @@ export interface PrepareTurnResult {
   readonly stages: { -readonly [K in StageKey]?: StageRecord }
 }
 
+export interface Recalled {
+  readonly recalledNotes: readonly NoteRecallSnapshot[]
+  readonly recalledBodies: ReadonlyMap<ObjectId, string>
+}
+
+/** Recalled notes with their bodies (`preloaded` first, the story's store for the rest); a note whose body is gone is
+ *  left out. */
+export const makeRecalled =
+  ({ evidence }: Pick<ContextEngineDeps, "evidence">) =>
+  (snapshots: readonly NoteRecallSnapshot[], preloaded?: ReadonlyMap<ObjectId, string>): Recalled => {
+    if (!snapshots.length) return { recalledNotes: [], recalledBodies: new Map() }
+    const bodies = new Map<ObjectId, string>()
+    const missing: ObjectId[] = []
+    for (const n of snapshots) {
+      const hit = preloaded?.get(n.bodyHash)
+      if (hit !== undefined) bodies.set(n.bodyHash, hit)
+      else if (!bodies.has(n.bodyHash)) missing.push(n.bodyHash)
+    }
+    if (missing.length) {
+      for (const [hash, body] of evidence.readNoteBodies(missing)) bodies.set(hash, body)
+    }
+    const kept = snapshots.filter((n) => bodies.has(n.bodyHash))
+    return { recalledNotes: kept, recalledBodies: bodies }
+  }
+
 export const makePrepareTurn = (deps: ContextEngineDeps) => {
   const { compiledState, ask, evidence, runCodeModeEffect } = deps
   const hasSandbox = Boolean(runCodeModeEffect)
   const sandbox = sandboxSessionFor(deps)
+  const bindRecalled = makeRecalled(deps)
 
   /** A turn's lookup (the lookup capability): what it delivers, the notes it recalls with their bodies, and what it
    *  disclosed. None when the run was stopped first. A lookup pass sends the last scene whole (`exposure`). */
@@ -162,7 +185,6 @@ export const makePrepareTurn = (deps: ContextEngineDeps) => {
         anchorNodeId,
         seed,
         boundary,
-        reused,
         recall,
         input,
         openState,
@@ -173,46 +195,12 @@ export const makePrepareTurn = (deps: ContextEngineDeps) => {
         activeWindowIds,
         deliveries: initialDeliveries,
         looked,
-        baseRecalledNotes,
         runGate,
         applyOffers,
       } = args
 
       let deliveries = [...initialDeliveries]
       const stages: { -readonly [K in StageKey]?: StageRecord } = {}
-
-      const bindRecalled = (
-        snapshots: readonly NoteRecallSnapshot[],
-        preloaded?: ReadonlyMap<ObjectId, string>,
-      ): {
-        readonly recalledNotes: readonly NoteRecallSnapshot[]
-        readonly recalledBodies: ReadonlyMap<ObjectId, string>
-      } => {
-        if (!snapshots.length) return { recalledNotes: [], recalledBodies: new Map() }
-        const bodies = new Map<ObjectId, string>()
-        const missing: ObjectId[] = []
-        for (const n of snapshots) {
-          const hit = preloaded?.get(n.bodyHash)
-          if (hit !== undefined) bodies.set(n.bodyHash, hit)
-          else if (!bodies.has(n.bodyHash)) missing.push(n.bodyHash)
-        }
-        if (missing.length) {
-          for (const [hash, body] of evidence.readNoteBodies(missing)) bodies.set(hash, body)
-        }
-        const kept = snapshots.filter((n) => bodies.has(n.bodyHash))
-        return { recalledNotes: kept, recalledBodies: bodies }
-      }
-
-      if (reused) {
-        const bound = bindRecalled(baseRecalledNotes ?? [])
-        return {
-          deliveries,
-          recalledNotes: bound.recalledNotes,
-          recalledBodies: bound.recalledBodies,
-          disclosures: looked,
-          stages,
-        }
-      }
 
       const hasInput = Boolean(input.text || input.note || input.invoke?.length)
       const lookup = contextLookup(resources, latest([...resident, ...deliveries]))
@@ -247,13 +235,17 @@ export const makePrepareTurn = (deps: ContextEngineDeps) => {
         return out
       }
 
+      // where the story stands, as both the decision and the lookup model read it: the transcript's last scene and what
+      // the world's steps told since, not the last prose alone
+      const standing = boundary ? [] : lastScene(path)
+
       // ── Phase 1: 0-LLM pre-checks (BoundDecision lookup + gate offers) ──
       let decider: Decided | undefined
       let needLookup = false
       let judgesEvaluated = false
       let decisionFailed = false
       if (recall && hasInput && (lookup.readable().length > 0 || dormantList.length > 0)) {
-        const scene = !boundary && path.length ? proseOf(path.at(-1)!) : ""
+        const scene = standing.map(sceneText).join("\n\n")
         const pass = (
           units: ReturnType<typeof lookup.units>,
           passNotes: readonly NoteMeta[],
@@ -336,7 +328,6 @@ export const makePrepareTurn = (deps: ContextEngineDeps) => {
       }
 
       // ── Phase 3: one lookup stage choosing what to deliver ──
-      const history = boundary ? [] : recentScenes(epoch(path)).slice(-1)
 
       const llmStep = Effect.gen(function* () {
         const includeJudge = !judgesEvaluated
@@ -349,7 +340,7 @@ export const makePrepareTurn = (deps: ContextEngineDeps) => {
             told: latest([...resident, ...deliveries]),
             lookup,
             state: visibleStateText,
-            history,
+            history: standing,
             dormant,
             queryText,
             includeJudge,

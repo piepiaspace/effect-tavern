@@ -6,8 +6,9 @@ import { mkdtempSync, rmSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { open } from "../src/data.ts"
-// v32 → v33 (sqlite-causal-nodes.ts): a node's four folded slots become its facts by source, and its `end` its prose
-// status and `over`; every other key and every call filed under the node stay as they were.
+// v32 → v33 (sqlite-causal-nodes.ts): a node's four folded slots become its facts by source, its `end` its prose
+// status and `over`, and a turn's lookup is marked settled unless it stopped before any prose; every other key and
+// every call filed under the node stay as they were.
 
 const text = (s: string) => [{ type: "text", text: s }]
 const bond = (value: number) => ({ op: "replace", path: "/bond", value })
@@ -48,6 +49,8 @@ const OLD = [
   { id: 4, parent: 1, input: { text: "go" }, sibling: "edit", end: "end", reply: text("My words.") },
   { id: 5, parent: 1, input: { text: "go" }, end: "truncated", reply: [] },
   { id: 6, parent: 1, input: { text: "" }, end: "end", reply: [] },
+  // stopped before a word: whether its lookup settled is not known, so a retry looks up again
+  { id: 7, parent: 1, input: { text: "wait" }, end: "stopped", reply: [] },
 ]
 
 test("v32 → v33: each node's facts by source, its prose status and its over, exactly as the old slots held them", () => {
@@ -57,7 +60,7 @@ test("v32 → v33: each node's facts by source, its prose status and its over, e
     open(file).close()
     const db = new Database(file)
     db.exec("pragma foreign_keys=on")
-    db.prepare("insert into story (id, card, head, next, updated) values (1, 'wuxia', 1, 7, 1)").run()
+    db.prepare("insert into story (id, card, head, next, updated) values (1, 'wuxia', 1, 8, 1)").run()
     for (const n of OLD) {
       db.prepare("insert into node (story, id, parent, json) values (1, ?, ?, ?)").run(
         n.id,
@@ -96,20 +99,21 @@ test("v32 → v33: each node's facts by source, its prose status and its over, e
         proseStatus: "generated",
         reply: text("You go."),
         theaters: { aside: "A" },
-        stages: { record: { status: "committed" } },
+        stages: { record: { status: "committed" }, lookup: { status: "committed" } },
       })
-      const statuses = [2, 3, 4, 5, 6].map((id) => {
+      const statuses = [2, 3, 4, 5, 6, 7].map((id) => {
         const n = node(id)
         for (const gone of ["end", "beforeOver", "opening", "patches", "events", "adjustPatch", "actSeq"])
           assert.equal(gone in n, false, `${id} ${gone}`)
-        return [n.proseStatus, n.over]
+        return [n.proseStatus, n.over, n.stages?.lookup?.status]
       })
       assert.deepEqual(statuses, [
-        ["stopped", "rule"],
-        ["generated", "passage"],
-        ["supplied", undefined],
-        ["truncated", undefined],
-        ["omitted", undefined],
+        ["stopped", "rule", "committed"],
+        ["generated", "passage", "committed"],
+        ["supplied", undefined, "committed"],
+        ["truncated", undefined, "committed"],
+        ["omitted", undefined, undefined],
+        ["stopped", undefined, undefined],
       ])
       assert.equal(after.query("select count(*) from call where story = 1 and node = 1").values()[0][0], 1)
     } finally {

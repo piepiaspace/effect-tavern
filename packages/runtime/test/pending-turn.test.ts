@@ -2,9 +2,10 @@
 // card.logic, the pure diverts, the knots, the plan) runs before any write, and a refusal leaves the log as it was;
 // the node is then written pending, with its pre and frozen plan, before any model is asked; the run writes its final
 // prose status on every way out; a story opened over a store turns what a run left pending into failed; and a failed
-// node narrates again in place on the verdict it keeps, never rolled again.
+// node narrates again in place on the verdict it keeps, never rolled again, and on what its lookup landed when the node
+// says its lookup settled.
 import { it } from "@effect/vitest"
-import { fake, type FakeCall } from "@effect-tavern/provider"
+import { fake, fakeText, type FakeCall } from "@effect-tavern/provider"
 import { Cause, Effect, Exit, Fiber, Stream } from "effect"
 import assert from "node:assert/strict"
 import type { Card } from "../src/card.ts"
@@ -63,6 +64,7 @@ const memory = () => {
   return store satisfies Store
 }
 const runDrain = (events: Events) => Stream.runDrain(events)
+const said = (call: FakeCall) => call.prompt.map(fakeText).join("\n")
 const stored = (store: ReturnType<typeof memory>, id: number) => store.saved?.nodes.find((t) => t.id === id)
 
 it.effect("knots that disagree refuse the turn before any write: no node, no call, the log byte for byte", () =>
@@ -150,15 +152,17 @@ const looked: Card = { ...full, lore: full.lore.map((e) => (e.id === "li" ? { ..
 const heldAtLookup = () => {
   const entered = Promise.withResolvers<void>()
   const opened = Promise.withResolvers<void>()
+  let lookups = 0
   const model = fake(async (o) => {
     const d = readStage(o)
     if (d.phase === "lookup") {
+      lookups++
       entered.resolve()
       await opened.promise
     }
     return d.phase === "narrate" ? { text: PROSE } : defaultAnswer(d, { options: [] })
   })
-  return { model, entered: entered.promise, open: () => opened.resolve() }
+  return { model, entered: entered.promise, open: () => opened.resolve(), lookups: () => lookups }
 }
 
 it.effect("a run stopped or cut during its lookup leaves its node stopped or failed, never pending", () =>
@@ -256,6 +260,39 @@ it.effect("a node stopped before any prose narrates again in place, on the input
   }),
 )
 
+it.effect(
+  "a narration that fails after its lookup keeps what the lookup landed; the retry narrates from it, no call",
+  () =>
+    Effect.gen(function* () {
+      const state = { down: true, lookups: 0, narrated: [] as string[] }
+      const model = fake((o) => {
+        const d = readStage(o)
+        if (d.phase === "lookup") state.lookups++
+        if (d.phase !== "narrate") return defaultAnswer(d, { options: [] })
+        if (state.down) throw unavailable()
+        state.narrated.push(said(o))
+        return { text: PROSE }
+      })
+      const S = makeSession({ card: looked, rows: () => recordingPlayer, model: () => model })
+      const root = S.greet(looked.greetings[0]).node!
+      const exit = yield* Effect.exit(runDrain(S.advance({ parent: root.id, input: { text: "我拔剑。" } })))
+      assert.ok(Exit.isFailure(exit))
+      const failed = S.log.nodes.get(S.log.head!)!
+      assert.deepEqual([failed.proseStatus, failed.stages?.lookup], ["failed", { status: "committed" }])
+      assert.ok(failed.deliveries.length, "the lookup delivered what the turn reads")
+      const snapshot = JSON.stringify([failed.deliveries, failed.read, failed.recalledNotes, failed.stages?.lookup])
+      const lookups = state.lookups
+      assert.ok(lookups > 0)
+
+      state.down = false
+      const t = yield* outcome(S.runStage({ kind: "runStage", node: failed.id, stage: "narrate" }))
+      assert.deepEqual([t.id, t.proseStatus, prose(t), state.lookups], [failed.id, "generated", PROSE, lookups])
+      assert.equal(JSON.stringify([t.deliveries, t.read, t.recalledNotes, t.stages?.lookup]), snapshot)
+      // and the narrator read what was delivered
+      assert.match(state.narrated[0], new RegExp(failed.deliveries[0].title))
+    }),
+)
+
 it.effect("a story opened over a store turns every pending node failed, in one write, before anything else", () =>
   Effect.gen(function* () {
     const store = memory()
@@ -274,10 +311,14 @@ it.effect("a story opened over a store turns every pending node failed, in one w
       [[[id, "failed"]]],
     )
     assert.deepEqual([reopened.log.nodes.get(id)!.proseStatus, stored(store, id)?.proseStatus], ["failed", "failed"])
-    // and it narrates again from there like any failed node
+    // its lookup never settled, and the node says so: the retry looks up once, keeps it, and narrates
+    assert.equal(reopened.log.nodes.get(id)!.stages?.lookup, undefined)
     held.open()
+    const lookups = held.lookups()
     const t = yield* outcome(reopened.runStage({ kind: "runStage", node: id, stage: "narrate" }))
-    assert.deepEqual([t.proseStatus, prose(t)], ["generated", PROSE])
+    assert.deepEqual([t.proseStatus, prose(t), t.stages?.lookup], ["generated", PROSE, { status: "committed" }])
+    assert.equal(held.lookups(), lookups + 1)
+    assert.deepEqual(stored(store, id)?.stages?.lookup, { status: "committed" })
   }),
 )
 

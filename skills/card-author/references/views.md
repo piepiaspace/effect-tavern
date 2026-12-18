@@ -120,7 +120,7 @@ The host injects the first-frame `FrontendSnapshot` synchronously before your sc
 | `tavern.stop()`                                          | The player's Stop for the run named by `tavern.current.status.runId` (the tavern's own id for that run): sent at once beside the RPC queue (it never waits behind a pending `send`), and nothing when idle or once that run has ended.                   |
 | `tavern.skipStage(stage, nodeId?)`                       | Declines one later stage (`"polish"`, `"record"`, `"theater"`, `"passage"`) of the run named by `status.runId`, on `nodeId` or the node the run is on: that stage alone is cut and written skipped, the run goes on. Same channel and rules as `stop()`. |
 | `tavern.act(type, payload?)`                             | Asynchronously invokes Tier 2 QuickJS `card.logic.act(state, { type, payload }, { random })` (zero LLM call) and persists the validated `{ state, events? }` patch on the active branch head (`Promise<FrontendSnapshot>`).                              |
-| `tavern.retry(nodeId?)`                                  | Narrates again in place a node (`nodeId`, or the head) whose prose failed or was stopped before any came, on the action and plan it kept: nothing is rolled again; refused once a turn follows it (`Promise<FrontendSnapshot>`).                         |
+| `tavern.retry(nodeId?)`                                  | Narrates again in place a node (`nodeId`, or the head) whose prose failed or was stopped before any came, on the action, plan and lookup it kept: nothing is rolled or looked up again; refused once a turn follows it (`Promise<FrontendSnapshot>`).    |
 
 `ready` is the bridge's own handshake; a view never reports its size.
 
