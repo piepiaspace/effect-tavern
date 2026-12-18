@@ -5,7 +5,7 @@ import { ProductId } from "./ids.ts"
 import { identifier } from "./lint.ts"
 import { JsonPatchSchema, StateSpec } from "./state.ts"
 import { Theater } from "./theater.ts"
-import { effectiveResidency, effectiveSurface } from "./frontend/schema.ts"
+import { effectiveResidency, effectiveSurface, resolveFrame } from "./frontend/schema.ts"
 
 /** The model sees wiring and empty prose slots; authored values are only sent through an explicit selection. */
 export const mechanical = (card: Card) => {
@@ -46,9 +46,9 @@ export const mechanical = (card: Card) => {
     ...(card.views?.length && {
       views: card.views.map((v) => ({
         id: v.id,
-        surface: effectiveSurface(v),
+        frame: resolveFrame(v),
+        ...(effectiveSurface(v) === "inline" && { residency: effectiveResidency(v) }),
         consumes: v.consumes ?? [],
-        residency: effectiveResidency(v),
         ...(v.when && { when: v.when }),
       })),
     }),
