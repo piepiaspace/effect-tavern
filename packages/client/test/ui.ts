@@ -425,7 +425,7 @@ const fixtures: FixtureEntry[] = [
   [
     "test/viewport.tsx",
     () =>
-      "a view's box is its declared frame under real taps and a width change, docks share their slots by weight, a past slot keeps its box as it mounts, and a view's stop reaches its run alone",
+      "a view's box is its declared frame under real taps and a width change, docks share their slots by weight, a past slot keeps its box as it mounts, a view's stop reaches its run alone, and under 72rem the side column is a drawer whose frames never reload",
     ["--window-size=1280,800"],
     createMediaUiHost,
   ],

@@ -5,7 +5,7 @@
 // weight and two bottom docks the band, each scrolling its own document, the slot as large as its largest frame; the
 // reader's keys sit beside the column. A historical view's slot is its declared box before, while and after its frame
 // mounts. And a view's tavern.stop() stops the run it named at once, beside the send still waiting, while a stop naming
-// another run does nothing.
+// another run does nothing. Under 72rem the side column is a drawer the strip's key opens, its frames never reloaded.
 import { projectFrontendSnapshot } from "@effect-tavern/runtime/src/frontend/project.ts"
 import type { ViewSpec } from "@effect-tavern/runtime/src/frontend/schema.ts"
 import { ProductId } from "@effect-tavern/runtime/src/ids.ts"
@@ -19,6 +19,7 @@ import { boot, showCard } from "../src/pages.ts"
 import { run as named } from "../src/run-id.ts"
 import { composition, log, registry, updateComposition, working } from "../src/store.ts"
 import { turn } from "../src/turn.ts"
+import { wide } from "../src/viewport.ts"
 import { importCard } from "../src/wire.ts"
 import { postResult } from "./media-transport.ts"
 import { defects, quiet, tracked, until } from "./settle.ts"
@@ -98,6 +99,7 @@ const FOLD: ViewSpec = {
   frame: { height: 120 },
   html: `<details id="fold"><summary style="display:block;height:24px">心声</summary><div style="height:400px"></div></details>`,
   script: `const fold = document.getElementById("fold") as HTMLDetailsElement
+tavern.fill("FOLD:ready")
 fold.addEventListener("toggle", () => {
   const root = document.scrollingElement!
   tavern.fill("FOLD:" + JSON.stringify({ open: fold.open, scrolls: root.scrollHeight > innerHeight, inner: innerHeight }))
@@ -106,10 +108,11 @@ fold.addEventListener("toggle", () => {
 const PICTURE: ViewSpec = { id: ProductId.make("picture"), frame: { aspect: "16 / 9" }, html: "<div>画</div>" }
 
 const probe = (key: string) => `
+      const born = Math.random()
       tavern.on("composer:change", (c) => {
         if (c.text !== "PROBE_${key}") return
         scrollTo(0, 120)
-        tavern.fill("${key}:" + JSON.stringify({ tall: document.scrollingElement!.scrollHeight > innerHeight + 100, y: scrollY }))
+        tavern.fill("${key}:" + JSON.stringify({ tall: document.scrollingElement!.scrollHeight > innerHeight + 100, y: scrollY, born }))
       })`
 const CARD = `id: viewport_contract
 title: 视窗契约卡
@@ -178,6 +181,17 @@ views:
       })
 `
 
+/** What a side dock's own script says when asked: its scroll, and the number it drew as its document loaded. */
+const probeDock = async (key: string) => {
+  updateComposition({ text: "" })
+  await until(() => registry.get(composition).text === "")
+  updateComposition({ text: `PROBE_${key}` })
+  const answered = await until(() => registry.get(composition).text.startsWith(`${key}:`))
+  const got = registry.get(composition).text
+  updateComposition({ text: "" })
+  return answered ? (JSON.parse(got.slice(key.length + 1)) as { tall: boolean; y: number; born: number }) : undefined
+}
+
 const pressBegin = async () => {
   const key = () => document.querySelector<HTMLButtonElement>(".manifest button.begin:not(:disabled)")
   require(await until(key), "the card's page offers Begin")
@@ -192,7 +206,7 @@ const run = async () => {
   //    it; open, the guest's own document scrolls, and the box never moves.
   {
     const v = mount(FOLD, 360, 60)
-    require(await until(() => v.box().height > 0), "the fold's box is laid out")
+    require(await until(() => v.fills.includes("FOLD:ready")), "the fold's document is up")
     require(near(v.box().height, 120) && near(v.frameBox().height, 120), `120px as declared (${v.box().height})`)
     await frames(6)
     await clickAt(v.frame, 20, 12)
@@ -277,17 +291,9 @@ const run = async () => {
     require(!keys ||
       (s && keys.right <= s.left), `the reader's keys sit beside the column (${keys?.right} vs ${s?.left})`)
     for (const key of ["TIDE", "CHART"]) {
-      updateComposition({ text: `PROBE_${key}` })
-      require(await until(() =>
-        registry.get(composition).text.startsWith(`${key}:`),
-      ), `the ${key} dock answers (${registry.get(composition).text})`)
-      const got = registry.get(composition).text
-      if (got.startsWith(`${key}:`)) {
-        const { tall, y } = JSON.parse(got.slice(key.length + 1)) as { tall: boolean; y: number }
-        require(tall && y === 120, `the ${key} dock scrolls its own document (${got})`)
-      }
+      const got = await probeDock(key)
+      require(got?.tall && got.y === 120, `the ${key} dock scrolls its own document (${JSON.stringify(got)})`)
     }
-    updateComposition({ text: "" })
   }
 
   // 4. tavern.stop() while the view's own send waits on the run: the stop does not queue behind it.
@@ -365,6 +371,59 @@ const run = async () => {
     document.querySelector(".scroll")?.scrollTo({ top: 1e9, behavior: "instant" })
     require(await until(() => !slot()?.querySelector("iframe")), "scrolled away, its frame goes")
     require(near(slot()?.getBoundingClientRect().height, 200), "and its box stays")
+  }
+
+  // 7. Under 72rem the side column is a drawer over the reader: the same frames, never reloaded, closed and inert until
+  //    the strip's key opens it; Escape, a press on its scrim and the key close it. Wide again, it is the column.
+  {
+    const side = () => document.querySelector<HTMLElement>('.frontend-dock[data-dock="side"]')
+    const tide = () => side()?.querySelector<HTMLIFrameElement>('.frontend-sandbox[data-view-id="tide"] iframe')
+    const key = () => document.querySelector<HTMLElement>('.strip-end [aria-controls="side-dock"]')
+    const panel = () => side()?.parentElement?.getBoundingClientRect()
+    const frame = tide()
+    const born = (await probeDock("TIDE"))?.born
+    require(born !== undefined, "the tide dock tells its number")
+    require(!key(), "a wide screen has no drawer key")
+
+    await input({ kind: "size", width: 800, height: 800 })
+    require(await until(() => !wide() && Boolean(key())), "narrow, the strip offers the drawer's key")
+    const closed = () => side()?.dataset.drawer === "closed" && side()?.inert === true
+    require(await until(closed), `closed by default and inert (${side()?.dataset.drawer})`)
+    await frames(20)
+    require((side()?.getBoundingClientRect().left ?? 0) >= (panel()?.right ?? 0) - 1, "slid out past the panel's edge")
+    require(tide() === frame, "the same frame, not moved")
+    require((await probeDock("TIDE"))?.born === born, "closed, it still hears the reader, and was never reloaded")
+    require(key()?.getAttribute("aria-expanded") === "false", "the key says it is closed")
+
+    const openIt = async (label: string) => {
+      const k = key()!.getBoundingClientRect()
+      await input({ kind: "click", x: k.left + k.width / 2, y: k.top + k.height / 2 })
+      require(await until(
+        () => side()?.dataset.drawer === "open" && side()?.inert === false,
+      ), `${label}: the key opens it`)
+      await frames(20)
+      const s = side()?.getBoundingClientRect()
+      const p = panel()
+      require(s && p && s.right <= p.right + 1 && s.left >= p.left, `${label}: open, it lies within the panel`)
+      require(key()?.getAttribute("aria-expanded") === "true", `${label}: the key says it is open`)
+    }
+    await openIt("first")
+    document.body.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }))
+    require(await until(closed), "Escape closes it")
+    await openIt("second")
+    const p = panel()!
+    await input({ kind: "click", x: p.left + 12, y: p.top + p.height / 2 })
+    require(await until(closed), "a press on the scrim closes it")
+    await openIt("third")
+    const k = key()!.getBoundingClientRect()
+    await input({ kind: "click", x: k.left + k.width / 2, y: k.top + k.height / 2 })
+    require(await until(closed), "the key closes it")
+
+    await input({ kind: "size", width: 1280, height: 800 })
+    require(await until(() => wide() && side()?.dataset.drawer === undefined), "wide again, no drawer")
+    require(near(side()?.getBoundingClientRect().width, 360) && !side()?.inert, "the column beside the reader again")
+    require(tide() === frame, "the same frame across both crossings")
+    require((await probeDock("TIDE"))?.born === born, "its document never reloaded")
   }
 
   const diagnostics = defects(bridge.end().diagnostics)
