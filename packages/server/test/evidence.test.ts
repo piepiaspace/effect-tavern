@@ -220,6 +220,66 @@ test("a history window carries what each turn told, from SQLite as from memory, 
   }
 })
 
+test("history search reads what a turn told, from SQLite as from memory, and the stories' search finds a step with no prose", () => {
+  const data = open(":memory:")
+  try {
+    const cardId = CardId.make("c-told-search")
+    data.cards.put(stubCard(cardId, "Told"), stubFacets, { via: "file" })
+    const act = (narrative: string[]) => ({
+      kind: "act" as const,
+      seed: 1,
+      type: "step",
+      patches: [],
+      events: [],
+      narrative,
+    })
+    const turns: Turn[] = [
+      makeTurn(0, null, "", "The bridge."),
+      {
+        ...makeTurn(1, 0, "Cross", "You cross."),
+        pre: { patches: [], events: [], narrative: ["The planks hold."] },
+        facts: "Crossed over.",
+        amendments: [act(["A gull lands."])],
+      },
+      // no prose: what it told is all there is of it
+      {
+        ...makeTurn(2, 1, "", ""),
+        reply: [],
+        proseStatus: "omitted",
+        facts: "The tide turns.",
+        amendments: [act(["起雾了。"])],
+      },
+      { ...makeTurn(3, 2, "", ""), reply: [], proseStatus: "omitted" },
+    ]
+    const story = writeTree(data, cardId, turns, NodeId.make(3))
+    const memory = createMemoryEvidencePort(() => Log.of<Turn>({ nodes: turns, head: NodeId.make(3) }))
+    const search = (query: string) => {
+      const req = { anchorNodeId: NodeId.make(3), query }
+      const fromSqlite = data.evidence(story).searchHistory(req)
+      assert.deepEqual(fromSqlite, memory.searchHistory(req), query)
+      return fromSqlite.hits.map((h) => [Number(h.nodeId), h.kind, h.snippet])
+    }
+    assert.deepEqual(search("tide"), [[2, "told", "The tide turns.\n起雾了。"]])
+    assert.deepEqual(search("起雾"), [[2, "told", "The tide turns.\n起雾了。"]]) // a short query scans
+    // every term in one field or across them: the snippet from the first that holds them all
+    assert.deepEqual(search("planks gull"), [[1, "told", "The planks hold.\nA gull lands."]])
+    assert.deepEqual(search("cross planks"), [[1, "input", "Cross"]])
+    // facts beside prose are the prose's: not told, not found
+    assert.deepEqual(search("over"), [])
+    const hits = data.stories.search(cardId, "tide")
+    assert.deepEqual(
+      hits.map(({ kind, text, count }) => [kind, text, count]),
+      [["told", "The tide turns.\n起雾了。", 1]],
+    )
+    assert.deepEqual(
+      data.stories.search(cardId, "雾").map((h) => h.kind),
+      ["told"],
+    )
+  } finally {
+    data.close()
+  }
+})
+
 test("SQLite v25 migration strips residual memory: resources from node deliveries and input.invoke", () => {
   const dir = mkdtempSync(join(tmpdir(), "tavern-v25-"))
   const file = join(dir, "library.db")

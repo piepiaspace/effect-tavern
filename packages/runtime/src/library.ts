@@ -147,7 +147,7 @@ export interface DepotView extends DepotRow {
 export interface Hit {
   id: StoryId
   turn: number
-  kind: "input" | "note" | "reply"
+  kind: "input" | "note" | "reply" | "told" // the field the snippet is from (evidence.ts `HistorySearchHit`)
   text: string
   count: number
 }

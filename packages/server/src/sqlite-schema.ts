@@ -19,7 +19,7 @@ import {
   migratePolishTags,
   migrateStarterTags,
 } from "./sqlite-pack-selection.ts"
-import { migrateNodeSearch } from "./sqlite-search.ts"
+import { migrateNodeSearch, migrateToldSearch } from "./sqlite-search.ts"
 import { migrateStateTree, migrateStateTreeRemnants } from "./sqlite-state-tree.ts"
 import { migrateStoryPolicy, migrateWindowBudget } from "./sqlite-story-policy.ts"
 import { THEME_TABLES_SQL } from "./sqlite-themes.ts"
@@ -157,9 +157,10 @@ const steps: readonly (string | ((db: Database) => void))[] = [
   // a card's bundle files (#265): stored objects, and the paths the card and its anchor map onto them (sqlite-media.ts)
   MEDIA_TABLES_SQL,
   NAMES_TABLE_SQL, // dated, so the newer of the row and the vendored baseline is the one in force
-  // #348, one step: a node's facts by source, the stage policy as the only switch (the dreaming switches go), and the
-  // window's budget as the player's ceiling in tokens (the fold threshold goes)
-  (db) => [migrateCausalNodes, migrateStoryPolicy, migrateWindowBudget].forEach((step) => step(db)),
+  // #348, one step: a node's facts by source, its told lines searched beside its text (sqlite-search.ts), the stage
+  // policy as the only switch (the dreaming switches go), and the window's budget as the player's ceiling in tokens (the
+  // fold threshold goes)
+  (db) => [migrateCausalNodes, migrateToldSearch, migrateStoryPolicy, migrateWindowBudget].forEach((step) => step(db)),
 ]
 export const latest = baseline + steps.length
 export const upgrade = (db: Database, version: number) => {

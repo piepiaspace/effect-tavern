@@ -113,4 +113,10 @@ export const unnamed = (row: StoryRow): boolean => row.title === null && !row.st
 export const turnLabel = (hit: Hit): string =>
   hit.turn === 0 ? t("stories.opening") : t("common.turnN", { n: hit.turn })
 export const kindLabel = (kind: Hit["kind"]): string =>
-  kind === "input" ? t("stories.kindInput") : kind === "note" ? t("stories.kindNote") : t("stories.kindReply")
+  kind === "input"
+    ? t("stories.kindInput")
+    : kind === "note"
+      ? t("stories.kindNote")
+      : kind === "reply"
+        ? t("stories.kindReply")
+        : t("stories.kindTold")

@@ -27,7 +27,7 @@ const HOST_TS = {
     /** Newest turns, oldest first; fewer than asked when together they exceed 32 KiB. */
     function recent(turns?: number): Promise<ReadonlyArray<{ nodeId: number; turn: number; input: string; told?: string[]; prose: string; truncated?: boolean }>>;
     /** Turns that hold every whitespace-separated term of the query; "quote" a phrase to keep it whole. */
-    function search(query: string, opts?: number | { limit?: number; cursor?: string; maxBytes?: number }): Promise<{ anchorNodeId: number | null; hits: ReadonlyArray<{ nodeId: number; turn: number; kind: "input" | "note" | "reply"; snippet: string }>; nextCursor?: string; truncated: boolean }>;
+    function search(query: string, opts?: number | { limit?: number; cursor?: string; maxBytes?: number }): Promise<{ anchorNodeId: number | null; hits: ReadonlyArray<{ nodeId: number; turn: number; kind: "input" | "note" | "reply" | "told"; snippet: string }>; nextCursor?: string; truncated: boolean }>;
     function window(aroundNodeId: number, opts?: { before?: number; after?: number; maxBytes?: number }): Promise<{ anchorNodeId: number | null; aroundNodeId: number; turns: ReadonlyArray<{ nodeId: number; turn: number; input: string; note?: string; told?: string[]; prose: string; truncated?: boolean }>; truncated: boolean }>;
   }`,
   notes: `  /** What this branch has learned and kept, by key ("a/b/c"); turnRefs are nodeIds, readable with history.window. */

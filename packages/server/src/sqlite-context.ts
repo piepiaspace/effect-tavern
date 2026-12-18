@@ -36,6 +36,7 @@ ordered as (
     coalesce(nt.text, '') as text,
     coalesce(nt.note, '') as note,
     coalesce(nt.prose, '') as prose,
+    coalesce(nt.told, '') as told,
     sum(coalesce(nt.is_turn, 0)) over (order by a.step desc rows between unbounded preceding and current row) as turn
   from ancestors a
   left join node_text nt on nt.story = ?1 and nt.node = a.id
@@ -68,6 +69,7 @@ ${
     where instr(lower(o.text), t.value) = 0
       and instr(lower(o.note), t.value) = 0
       and instr(lower(o.prose), t.value) = 0
+      and instr(lower(o.told), t.value) = 0
   )${fts ? " and o.id in (select id from fts_hits)" : ""}
   order by o.step
   limit ?4 offset ?5
@@ -77,14 +79,16 @@ kinds as (
     when ${holdsAll("p.text")} then 'input'
     when ${holdsAll("p.note")} then 'note'
     when ${holdsAll("p.prose")} then 'reply'
+    when ${holdsAll("p.told")} then 'told'
     when ${holdsAny("p.text")} then 'input'
     when ${holdsAny("p.note")} then 'note'
-    else 'reply'
+    when ${holdsAny("p.prose")} then 'reply'
+    else 'told'
   end as kind
   from page p
 ),
 fields as (
-  select id, step, turn, kind, case kind when 'input' then text when 'note' then note else prose end as field
+  select id, step, turn, kind, case kind when 'input' then text when 'note' then note when 'reply' then prose else told end as field
   from kinds
 ),
 terms as (
@@ -130,7 +134,7 @@ order by w.step desc`
 type SearchRow = {
   id: number
   turn: number
-  kind: "input" | "note" | "reply"
+  kind: "input" | "note" | "reply" | "told"
   snippet: string
 }
 

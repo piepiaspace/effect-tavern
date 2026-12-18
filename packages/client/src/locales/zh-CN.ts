@@ -669,6 +669,7 @@ const zh = {
     kindInput: "玩家台词",
     kindNote: "场外指导",
     kindReply: "正文",
+    kindTold: "经过",
     newStory: "新故事",
     notePreview: "场外：{note}",
     opening: "开场白",
