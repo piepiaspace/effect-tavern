@@ -612,6 +612,7 @@ const zh = {
     allCards: "所有卡片",
     cardBusy: "这张卡有进行中的故事",
     collapse: "收起侧栏",
+    dock: "卡片面板",
     confirmDeleteMany: "删除 {n} 个故事？",
     confirmDeleteOne: "删除「{title}」？",
     themeSystem: "主题：跟随系统",

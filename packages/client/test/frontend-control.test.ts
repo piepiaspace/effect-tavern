@@ -1,6 +1,7 @@
 // A card view's stop and skip (frontend snapshot.ts `runReaderControl`): the player's Stop or skip for the run the view
 // named, sent naming that run to its server, and nothing for any other or when idle. And the frame's host (frontend
-// host.ts): a control reaches the reader at once, beside an rpc still in flight.
+// host.ts): a control reaches the reader at once, beside an rpc still in flight; the host's light or dark reaches the
+// view as data alone.
 import { test } from "vite-plus/test"
 import assert from "node:assert/strict"
 import { NodeId, RunId } from "@effect-tavern/runtime/src/ids.ts"
@@ -19,6 +20,7 @@ const asked: string[] = []
 }
 const { runReaderControl } = await import("../src/frontend/snapshot.ts")
 const { mountFrontendHost } = await import("../src/frontend/host.ts")
+const { projectFrontendSnapshot } = await import("@effect-tavern/runtime/src/frontend/project.ts")
 const { run } = await import("../src/run-id.ts")
 const { registry, runNode, stage, working } = await import("../src/store.ts")
 
@@ -133,5 +135,31 @@ test("a view's stop reaches the reader at once, beside the rpc it would wait beh
   assert.ok(await until(() => received.some((m) => m.kind === "ack" && m.reqId === 1)), "the send answers")
   assert.ok(await until(() => rpcs === 2), "then the act runs")
   release()
+  session.close()
+})
+
+test("the host's light or dark reaches a view as data: theme:change and the snapshot, nothing else", async () => {
+  const snap = (scheme: "light" | "dark") =>
+    projectFrontendSnapshot({
+      view: { id: "hud" as never },
+      latest: true,
+      interactive: true,
+      status: { phase: "idle", busy: false, streaming: false, runId: null },
+      state: {},
+      turn: { id: 0, number: 0, prose: "" },
+      scheme,
+    })
+  const { session, received } = hosted({ initialSnapshot: snap("light") })
+  session.pushSnapshot("update", snap("dark"))
+  assert.ok(await until(() => received.some((m) => m.kind === "snapshot")), "the update is posted")
+  assert.deepEqual(
+    received.map((m) => m.kind),
+    ["theme:change", "snapshot"],
+  )
+  assert.deepEqual(received[0], { kind: "theme:change", scheme: "dark" })
+  assert.deepEqual(Object.keys(received[1]).sort(), ["kind", "reason", "snapshot"])
+  session.pushSnapshot("update", snap("dark"))
+  assert.ok(await until(() => received.length === 3))
+  assert.equal(received[2].kind, "snapshot", "the same side says nothing of a theme")
   session.close()
 })

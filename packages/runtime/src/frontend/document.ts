@@ -1,7 +1,6 @@
 import { transform } from "sucrase"
-import { DEFAULT_TAVERN_TOKENS_CSS, FRAGMENT_BASE_CSS } from "./kit.ts"
 import type { FrontendSnapshot } from "./protocol.ts"
-import { effectiveSurface, type ViewSpec } from "./schema.ts"
+import type { ViewSpec } from "./schema.ts"
 
 const normalizeOrigin = (origin?: string): string | undefined => {
   if (!origin) return undefined
@@ -53,26 +52,19 @@ const escapeStyleText = (text: string): string => text.replace(/<\/style/gi, "<\
 export const transpileViewScript = (source: string): string =>
   transform(source, { transforms: ["typescript"], disableESTransforms: true }).code
 
-const buildPreludeScript = (
-  initialSnapshot: FrontendSnapshot,
-  singleConsumed: string | undefined,
-  manageRootTheme: boolean,
-): string => {
+const buildPreludeScript = (initialSnapshot: FrontendSnapshot, singleConsumed: string | undefined): string => {
   const serialized = escapeScriptText(JSON.stringify(initialSnapshot))
   const consumedLiteral = singleConsumed !== undefined ? JSON.stringify(singleConsumed) : "null"
   return `(function(){
   var snap = ${serialized};
   var viewId = snap.view.id;
-  var surface = snap.view.surface;
   var singleConsumed = ${consumedLiteral};
-  var manageRootTheme = ${manageRootTheme ? "true" : "false"};
   var port = null;
   var outbox = [];
   var subs = new Set();
   var bus = Object.create(null);
   var pending = Object.create(null);
   var nextReq = 1;
-  var readySent = false;
 
   function post(msg) {
     if (port) { try { port.postMessage(msg); } catch (_) {} }
@@ -97,20 +89,10 @@ const buildPreludeScript = (
   function warnContract(code, message) {
     post({ kind: "diagnostic", diagnostic: { kind: "contract-warn", viewId: viewId, code: code, message: message } });
   }
-  function updateTokens(tokensCss, scheme) {
-    var el = document.getElementById("__tavern_tokens__");
-    if (el && typeof tokensCss === "string") el.textContent = "@layer tavern.tokens {\\n" + tokensCss + "\\n}";
-    if (manageRootTheme && (scheme === "light" || scheme === "dark")) {
-      document.documentElement.dataset.theme = scheme;
-      document.documentElement.style.colorScheme = scheme;
-    }
-  }
   function applyHostMessage(msg) {
     if (!msg || typeof msg !== "object") return;
     if (msg.kind === "snapshot") {
       snap = msg.snapshot;
-      if (msg.tokensCss !== undefined) updateTokens(msg.tokensCss, snap.theme && snap.theme.scheme);
-      else if (snap.theme) updateTokens(undefined, snap.theme.scheme);
       emit("snapshot", { reason: msg.reason, snapshot: snap });
       notifySubs();
     } else if (msg.kind === "prose:delta") {
@@ -140,7 +122,6 @@ const buildPreludeScript = (
       notifySubs();
     } else if (msg.kind === "theme:change") {
       snap = Object.assign({}, snap, { theme: { scheme: msg.scheme } });
-      updateTokens(msg.tokensCss, msg.scheme);
       emit("theme:change", msg);
       notifySubs();
     } else if (msg.kind === "composer:change") {
@@ -166,20 +147,6 @@ const buildPreludeScript = (
       post({ kind: "rpc", reqId: id, call: call });
     });
   }
-  function measureHeight() {
-    var body = document.body;
-    if (!body) return 0;
-    var cs = window.getComputedStyle ? window.getComputedStyle(body) : null;
-    var mt = cs ? parseFloat(cs.marginTop) || 0 : 0;
-    var mb = cs ? parseFloat(cs.marginBottom) || 0 : 0;
-    var rect = body.getBoundingClientRect ? body.getBoundingClientRect().height : 0;
-    return Math.max(0, Math.ceil(Math.max(rect, body.offsetHeight) + mt + mb));
-  }
-  function sendReady() {
-    if (readySent) return;
-    readySent = true;
-    post({ kind: "ready", height: surface === "inline" ? measureHeight() : 0 });
-  }
   window.addEventListener("message", function(ev) {
     if (port) return;
     if (ev.data && ev.data.type === "__tavern_port__" && ev.ports && ev.ports[0]) {
@@ -196,40 +163,7 @@ const buildPreludeScript = (
   window.addEventListener("unhandledrejection", function(ev) {
     reportError(ev.reason || "Unhandled rejection");
   });
-  if (surface === "inline") {
-    var lastH = -1;
-    var sizeQueued = false;
-    var observing = false;
-    var syncSize = function() {
-      sizeQueued = false;
-      var h = measureHeight();
-      if (h !== lastH) { lastH = h; post({ kind: "resize", height: h }); }
-    };
-    var scheduleSize = function() {
-      if (sizeQueued) return;
-      sizeQueued = true;
-      setTimeout(syncSize, 0);
-    };
-    var startObserving = function() {
-      if (observing || !document.body) return;
-      observing = true;
-      if (typeof ResizeObserver === "function") {
-        var ro = new ResizeObserver(scheduleSize);
-        ro.observe(document.body);
-      }
-      if (typeof MutationObserver === "function") {
-        var mo = new MutationObserver(scheduleSize);
-        mo.observe(document.body, { childList: true, subtree: true, attributes: true, characterData: true });
-      }
-    };
-    var onDomReady = function() { sendReady(); startObserving(); syncSize(); };
-    if (document.readyState !== "loading") onDomReady();
-    else document.addEventListener("DOMContentLoaded", onDomReady);
-    window.addEventListener("load", onDomReady);
-  } else {
-    window.addEventListener("DOMContentLoaded", sendReady);
-    window.addEventListener("load", sendReady);
-  }
+  document.addEventListener("DOMContentLoaded", function() { post({ kind: "ready" }); });
   var api = {
     get current() { return snap; },
     getSnapshot: function() { return snap; },
@@ -291,7 +225,6 @@ const buildPreludeScript = (
       post({ kind: "control", signal: signal });
     }
   };
-  if (snap.theme) updateTokens(undefined, snap.theme.scheme);
   Object.defineProperty(window, "tavern", { value: Object.freeze(api), configurable: false, enumerable: true });
 })();`
 }
@@ -311,55 +244,50 @@ const insertBeforeLastTag = (doc: string, tag: string, snippet: string): string 
   return `${doc.slice(0, idx)}${snippet}\n${doc.slice(idx)}`
 }
 
+/** A shorthand fragment as the empty standard HTML5 document it stands for: the author's markup in its body, and nothing
+ *  of the host's (no reset, no font, no colour, no height, no attribute on `<html>` or `<body>`). */
+export const fragmentDocument = (html: string): string => `<!doctype html>
+<html>
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+</head>
+<body>
+${html}
+</body>
+</html>`
+
 export interface BuildDocumentOptions {
-  readonly view: Pick<ViewSpec, "id" | "surface" | "consumes" | "html" | "css" | "script">
+  readonly view: Pick<ViewSpec, "id" | "consumes" | "html" | "css" | "script">
   readonly snapshot: FrontendSnapshot
-  readonly tokensCss?: string
   readonly mediaOrigin?: string
 }
 
 /**
- * Assembles the self-contained sandbox `srcdoc` HTML string.
- * Supports both full single-file HTML documents (`<!doctype html>`) and HTML fragments with optional `css` / `script`.
+ * Assembles the sandbox `srcdoc`, the same wherever the view mounts. A full document (`<!doctype html>` / `<html>`) is
+ * hosted as written; a fragment is first the empty document `fragmentDocument` gives it. Into either the host puts two
+ * things, first in its head: the CSP and the `window.tavern` prelude. The view's own `css` and `script` close its head
+ * and its body.
  */
-export const buildFrontendDocument = ({ view, snapshot, tokensCss, mediaOrigin }: BuildDocumentOptions): string => {
-  const surface = effectiveSurface(view)
-  const scheme = snapshot.theme.scheme
-  const fullDoc = isFullDocument(view.html)
+export const buildFrontendDocument = ({ view, snapshot, mediaOrigin }: BuildDocumentOptions): string => {
   const singleConsumed = view.consumes?.length === 1 ? view.consumes[0] : undefined
-  const rawTokens = tokensCss ?? DEFAULT_TAVERN_TOKENS_CSS
   const csp = buildFrontendCsp(collectMediaOrigins(snapshot, mediaOrigin))
-  const headInjection = [
-    `<meta charset="utf-8">`,
+  const host = [
     `<meta http-equiv="Content-Security-Policy" content="${csp}">`,
-    ...(!fullDoc ? [`<style id="__tavern_base__">${escapeStyleText(FRAGMENT_BASE_CSS)}</style>`] : []),
-    `<style id="__tavern_tokens__">@layer tavern.tokens {\n${escapeStyleText(rawTokens)}\n}</style>`,
-    `<script id="__tavern_prelude__">${buildPreludeScript(snapshot, singleConsumed, !fullDoc)}</script>`,
+    `<script id="__tavern_prelude__">${buildPreludeScript(snapshot, singleConsumed)}</script>`,
   ].join("\n")
-
-  const authorCss = view.css ? `\n<style id="__tavern_author_css__">${escapeStyleText(view.css)}</style>` : ""
-  const authorJs = view.script
-    ? `\n<script id="__tavern_author_js__">\n${escapeScriptText(transpileViewScript(view.script))}\n</script>`
-    : ""
-
-  if (fullDoc) {
-    let doc =
-      insertAfterFirstTag(view.html, /<head[^>]*>/i, headInjection) ??
-      insertAfterFirstTag(view.html, /<html[^>]*>/i, `<head>\n${headInjection}\n</head>`) ??
-      `${headInjection}\n${view.html}`
-    if (authorCss) doc = insertBeforeLastTag(doc, "</head>", authorCss)
-    if (authorJs) doc = insertBeforeLastTag(doc, "</body>", authorJs)
-    return doc
-  }
-
-  const bodyStyle = surface === "inline" ? "" : ` style="height:100%"`
-  return `<!doctype html>
-<html data-theme="${scheme}" style="color-scheme:${scheme}${surface === "inline" ? "" : ";height:100%"}">
-<head>
-${headInjection}${authorCss}
-</head>
-<body${bodyStyle}>
-${view.html}${authorJs}
-</body>
-</html>`
+  const source = isFullDocument(view.html) ? view.html : fragmentDocument(view.html)
+  let doc =
+    insertAfterFirstTag(source, /<head[^>]*>/i, host) ??
+    insertAfterFirstTag(source, /<html[^>]*>/i, `<head>\n${host}\n</head>`) ??
+    `${host}\n${source}`
+  if (view.css)
+    doc = insertBeforeLastTag(doc, "</head>", `<style id="__tavern_author_css__">${escapeStyleText(view.css)}</style>`)
+  if (view.script)
+    doc = insertBeforeLastTag(
+      doc,
+      "</body>",
+      `<script id="__tavern_author_js__">\n${escapeScriptText(transpileViewScript(view.script))}\n</script>`,
+    )
+  return doc
 }

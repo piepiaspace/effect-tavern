@@ -11,20 +11,20 @@ import type {
   FrontendSnapshot,
   FrontendStatus,
 } from "@effect-tavern/runtime/src/frontend/protocol.ts"
-import { effectiveSurface, type ViewSpec } from "@effect-tavern/runtime/src/frontend/schema.ts"
+import {
+  effectiveSurface,
+  resolveFrame,
+  type ResolvedFrame,
+  type ViewSpec,
+} from "@effect-tavern/runtime/src/frontend/schema.ts"
 import type { CardView } from "@effect-tavern/runtime/src/library.ts"
 import type { TimelineNode as Node } from "@effect-tavern/runtime/src/projection.ts"
+import type { JSX } from "@solidjs/web"
 import { createEffect, createMemo, createSignal, For, onSettled, Show } from "solid-js"
 import { read } from "../bridge.ts"
 import { openLightbox } from "../lightbox.tsx"
 import { composition, draft, registry, stories, updateComposition } from "../store.ts"
-import {
-  getCachedViewHeight,
-  mountFrontendHost,
-  observeViewport,
-  setCachedViewHeight,
-  type FrontendHostSession,
-} from "./host.ts"
+import { mountFrontendHost, observeViewport, type FrontendHostSession } from "./host.ts"
 import {
   buildNodeSnapshot,
   createReaderStatus,
@@ -32,7 +32,6 @@ import {
   runReaderControl,
   runReaderRpc,
 } from "./snapshot.ts"
-import { extractHostTokensCss, observeHostTheme } from "./tokens.ts"
 
 export { buildNodeSnapshot, createReaderStatus, createSettledNodes, runReaderRpc } from "./snapshot.ts"
 
@@ -43,12 +42,19 @@ export interface FrontendSandboxProps {
   readonly streamingProse?: { readonly prose: string; readonly turnNumber: number } | null
   readonly status?: FrontendStatus
   readonly composer?: { readonly text: string; readonly note: string }
-  readonly cacheKey?: string
   /** A control signal from the view; the reader's Stop and skip key when none is given. */
   readonly onControl?: (signal: FrontendControlSignal) => void
   readonly onRpc?: (call: FrontendRpcCall, signal: AbortSignal) => Promise<FrontendSnapshot | undefined>
   readonly onDiagnostic?: (diagnostic: FrontendDiagnostic) => void
   readonly onFill?: (payload: { readonly text?: string; readonly note?: string }) => void
+}
+
+/** A view's box as its resolved frame declares it, nothing measured: an inline box's height (or aspect of the column's
+ *  width), a dock's share of its slot; a stage fills what it is given. The frame inside is always 100% × 100% of it. */
+const frameBox = (frame: ResolvedFrame): JSX.CSSProperties | undefined => {
+  if (frame.surface === "stage") return undefined
+  if (frame.surface === "dock") return { "flex-grow": String(frame.weight) }
+  return "aspect" in frame ? { "aspect-ratio": String(frame.aspect) } : { height: `${frame.height}px` }
 }
 
 /**
@@ -57,24 +63,15 @@ export interface FrontendSandboxProps {
  * streaming, record settlement, and turn advancement with zero reloads (DP-2).
  */
 export const FrontendSandbox = (props: FrontendSandboxProps) => {
-  const surface = () => effectiveSurface(props.view)
-  const initialHeight = () => (props.cacheKey ? (getCachedViewHeight(props.cacheKey) ?? 64) : 64)
-  const [height, setHeight] = createSignal(initialHeight())
   let iframeEl: HTMLIFrameElement | undefined
   let session: FrontendHostSession | undefined
   let lastProse = ""
 
   const mountHost = (el: HTMLIFrameElement, snap: FrontendSnapshot): FrontendHostSession => {
     lastProse = snap.turn.prose
-    const tokensCss = extractHostTokensCss()
     const host = mountFrontendHost(el, {
       viewId: props.view.id,
       initialSnapshot: snap,
-      onHeight: (h) => {
-        if (surface() !== "inline") return
-        setHeight(h)
-        if (props.cacheKey) setCachedViewHeight(props.cacheKey, h)
-      },
       onControl: (signal) => (props.onControl ?? runReaderControl)(signal),
       onFill: (payload) => {
         if (props.onFill) {
@@ -96,7 +93,6 @@ export const FrontendSandbox = (props: FrontendSandboxProps) => {
     el.srcdoc = buildFrontendDocument({
       view: props.view,
       snapshot: snap,
-      tokensCss,
       // the page's address, not its origin: the app's mygo://localhost has origin "null", and only the address names
       // the scheme its /__media files come from
       mediaOrigin: typeof window !== "undefined" ? window.location.href : undefined,
@@ -107,9 +103,7 @@ export const FrontendSandbox = (props: FrontendSandboxProps) => {
   onSettled(() => {
     if (!iframeEl) return
     session = mountHost(iframeEl, props.snapshot)
-    const stopTheme = observeHostTheme((scheme, css) => session?.pushTheme(scheme, css))
     return () => {
-      stopTheme()
       session?.close()
       session = undefined
     }
@@ -168,9 +162,9 @@ export const FrontendSandbox = (props: FrontendSandboxProps) => {
   return (
     <div
       class="frontend-sandbox"
-      data-surface={surface()}
+      data-surface={effectiveSurface(props.view)}
       data-view-id={props.view.id}
-      style={surface() === "inline" ? { height: `${height()}px` } : undefined}
+      style={frameBox(resolveFrame(props.view))}
     >
       <iframe
         ref={(el) => (iframeEl = el)}
@@ -292,18 +286,16 @@ export const LatestViewSlot = (props: {
 }
 
 /**
- * Viewport-virtualized slots for per-turn (`turn` / `past`) inline views inside a turn `<section>`.
- * Uses the single shared `IntersectionObserver` + height cache so long stories scroll at 60fps (FR-5 / DP-5).
+ * Viewport-virtualized slots for per-turn (`turn` / `past`) inline views inside a turn `<section>`: one shared
+ * `IntersectionObserver` mounts a frame near the viewport only, and an unmounted slot keeps the view's declared box, so
+ * nothing moves as a frame comes or goes.
  */
 export const NodeViewSlots = (props: {
   readonly card: CardView | null | undefined
   readonly node: Node
   readonly head: boolean
-  readonly storyKey?: string
   readonly onRpc?: (call: FrontendRpcCall, signal: AbortSignal) => Promise<FrontendSnapshot | undefined>
 }) => {
-  const lib = read(stories)
-  const storyKey = () => props.storyKey ?? String(lib()?.current ?? "story")
   const views = createMemo(
     () => {
       if (!props.card?.views?.length) return []
@@ -325,7 +317,6 @@ export const NodeViewSlots = (props: {
             card={props.card!}
             node={props.node}
             head={props.head}
-            cacheKey={`${storyKey()}:${props.node.id}:${view().id}`}
             onRpc={props.onRpc}
           />
         )}
@@ -339,7 +330,6 @@ const VirtualizedNodeView = (props: {
   readonly card: CardView
   readonly node: Node
   readonly head: boolean
-  readonly cacheKey: string
   readonly onRpc?: (call: FrontendRpcCall, signal: AbortSignal) => Promise<FrontendSnapshot | undefined>
 }) => {
   const [inView, setInView] = createSignal(() => props.head)
@@ -366,10 +356,10 @@ const VirtualizedNodeView = (props: {
       ref={(el) => (wrapper = el)}
       class="frontend-node-slot"
       data-view-id={props.view.id}
-      style={!inView() ? { height: `${getCachedViewHeight(props.cacheKey) ?? 64}px` } : undefined}
+      style={frameBox(resolveFrame(props.view))}
     >
       <Show when={inView()}>
-        <FrontendSandbox view={props.view} snapshot={snap()} cacheKey={props.cacheKey} onRpc={props.onRpc} />
+        <FrontendSandbox view={props.view} snapshot={snap()} onRpc={props.onRpc} />
       </Show>
     </div>
   )

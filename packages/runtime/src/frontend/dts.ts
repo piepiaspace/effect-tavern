@@ -150,7 +150,7 @@ interface TavernEventMap {
     readonly events: readonly string[];
   };
   "theater:update": { readonly theaterId: string; readonly value: unknown };
-  "theme:change": { readonly scheme: "light" | "dark"; readonly tokensCss: string };
+  "theme:change": { readonly scheme: "light" | "dark" };
   "composer:change": { readonly text: string; readonly note: string };
 }
 

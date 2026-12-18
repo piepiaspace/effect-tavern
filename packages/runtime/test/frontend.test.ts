@@ -1,4 +1,5 @@
-import { Option, Schema } from "effect"
+import { it as prop } from "@effect/vitest"
+import { Arbitrary, Option, Schema } from "effect"
 import { describe, expect, it } from "vite-plus/test"
 import type { Card } from "../src/card.ts"
 import {
@@ -11,7 +12,8 @@ import {
   eligibleLatestViews,
   eligibleNodeViews,
   eligibleSurfaceViews,
-  FRAGMENT_BASE_CSS,
+  fragmentDocument,
+  FRAME_DEFAULTS,
   FRONTEND_CSP,
   isViewInteractive,
   previewFrontendViews,
@@ -19,6 +21,7 @@ import {
   projectFrontendSnapshot,
   renderFrontendDts,
   residencyOverlaps,
+  resolveFrame,
   transpileViewScript,
   viewMount,
   ViewSpec,
@@ -72,7 +75,7 @@ describe("frontend/schema", () => {
 
 describe("frontend/protocol", () => {
   it("decodes valid GuestToHostMessage payloads and rejects malformed ones", () => {
-    const okReady = decodeGuestMessage({ kind: "ready", height: 120 })
+    const okReady = decodeGuestMessage({ kind: "ready" })
     const okAct = decodeGuestMessage({
       kind: "rpc",
       reqId: 1,
@@ -88,6 +91,11 @@ describe("frontend/protocol", () => {
     expect(Option.isSome(okAct)).toBe(true)
     expect(Option.isSome(okDiag)).toBe(true)
     expect(Option.isNone(bad)).toBe(true)
+    expect(decodeGuestMessage({ kind: "ready", height: 120, width: 360 })).toEqual(Option.some({ kind: "ready" }))
+    expect(
+      Option.isNone(decodeGuestMessage({ kind: "resize", height: 200, width: 360 })),
+      "a guest has no size to say",
+    ).toBe(true)
   })
 
   it("decodes a stop and a skip that name their run, and nothing that names none", () => {
@@ -110,6 +118,140 @@ describe("frontend/protocol", () => {
     }
     expect(Option.isNone(decodeGuestMessage({ kind: "control", signal: { action: "pause", runId: "3" } }))).toBe(true)
   })
+})
+
+describe("frontend/schema frame", () => {
+  const cardWith = (views: readonly unknown[]) =>
+    ({
+      id: CardId.make("frames"),
+      title: "Frames",
+      fiction: [{ id: "base", text: "x" }],
+      lore: [],
+      guard: [],
+      greetings: [{ text: "hi" }],
+      views: views.map((v) => decodeView(v)),
+    }) as unknown as Card
+  const frameLint = (views: readonly unknown[]) =>
+    lint(cardWith(views))
+      .filter((d) => d.path.includes(".frame"))
+      .map((d) => [d.path, d.level])
+
+  it("resolves an undeclared frame to the host's defaults, by surface and slot", () => {
+    expect(resolveFrame(decodeView({ id: "a", html: "" }))).toEqual({ surface: "inline", height: 240 })
+    expect(resolveFrame(decodeView({ id: "b", surface: "dock", html: "" }))).toEqual({
+      surface: "dock",
+      dock: "side",
+      width: 340,
+      weight: 1,
+    })
+    for (const dock of ["top", "bottom"] as const) {
+      expect(resolveFrame(decodeView({ id: "c", surface: "dock", dock, html: "" }))).toEqual({
+        surface: "dock",
+        dock,
+        height: 180,
+        weight: 1,
+      })
+    }
+    expect(resolveFrame(decodeView({ id: "d", surface: "stage", html: "" }))).toEqual({ surface: "stage" })
+    expect(FRAME_DEFAULTS).toEqual({ inlineHeight: 240, sideWidth: 340, bandHeight: 180, weight: 1 })
+  })
+
+  it("reads an aspect as width over height, a W / H string or a number", () => {
+    expect(resolveFrame(decodeView({ id: "a", frame: { aspect: "16 / 9" }, html: "" }))).toEqual({
+      surface: "inline",
+      aspect: 16 / 9,
+    })
+    expect(resolveFrame(decodeView({ id: "a", frame: { aspect: "4/3" }, html: "" }))).toEqual({
+      surface: "inline",
+      aspect: 4 / 3,
+    })
+    expect(resolveFrame(decodeView({ id: "a", frame: { aspect: 2 }, html: "" }))).toEqual({
+      surface: "inline",
+      aspect: 2,
+    })
+  })
+
+  it("refuses a frame that is not a finite positive size or a W / H of two positive numbers", () => {
+    for (const bad of [0, -1, Number.POSITIVE_INFINITY, Number.NaN, "2"]) {
+      for (const key of ["height", "width", "weight"]) {
+        expect(
+          () => decodeView({ id: "c", surface: "dock", frame: { [key]: bad }, html: "" }),
+          `${key}: ${bad}`,
+        ).toThrow()
+      }
+    }
+    for (const aspect of ["16:9", "0/9", "16/0", "-4/3", "wide", "16/9; color: red", "", 0, -1]) {
+      expect(() => decodeView({ id: "c", frame: { aspect }, html: "" }), String(aspect)).toThrow()
+    }
+  })
+
+  it("has no top-level weight: a dock's share is its frame's", () => {
+    const view = decodeView({ id: "map", surface: "dock", weight: 2, html: "" })
+    expect("weight" in view).toBe(false)
+    expect(resolveFrame(view)).toMatchObject({ weight: 1 })
+    expect(resolveFrame(decodeView({ id: "map", surface: "dock", frame: { weight: 2.5 }, html: "" }))).toMatchObject({
+      weight: 2.5,
+    })
+  })
+
+  it("lints a frame field where the view's surface reads none of it, and an inline height beside an aspect", () => {
+    expect(
+      frameLint([
+        { id: "hud", frame: { height: 220 }, html: "" },
+        { id: "art", frame: { aspect: "16/9" }, html: "" },
+        { id: "map", surface: "dock", frame: { width: 360, weight: 2 }, html: "" },
+        { id: "band", surface: "dock", dock: "bottom", frame: { height: 120, weight: 1 }, html: "" },
+      ]),
+    ).toEqual([])
+    expect(
+      frameLint([
+        { id: "both", frame: { height: 220, aspect: "16/9" }, html: "" },
+        { id: "wide", frame: { width: 300, weight: 2 }, html: "" },
+        { id: "side", surface: "dock", frame: { height: 300, aspect: 2 }, html: "" },
+        { id: "top", surface: "dock", dock: "top", frame: { width: 300 }, html: "" },
+        { id: "stage", surface: "stage", frame: { height: 300 }, html: "" },
+      ]),
+    ).toEqual([
+      ["views.both.frame", "error"],
+      ["views.wide.frame.width", "error"],
+      ["views.wide.frame.weight", "error"],
+      ["views.side.frame.height", "error"],
+      ["views.side.frame.aspect", "error"],
+      ["views.top.frame.width", "error"],
+      ["views.stage.frame", "error"],
+    ])
+  })
+
+  const px = Arbitrary.schema(Schema.UndefinedOr(Schema.Finite.check(Schema.isBetween({ minimum: 1, maximum: 4000 }))))
+  prop.prop(
+    "resolves every frame to a finite positive box its surface reads, a declared extent as declared",
+    {
+      surface: Arbitrary.schema(Schema.Literals(["inline", "dock", "stage"])),
+      dock: Arbitrary.schema(Schema.Literals(["side", "top", "bottom"])),
+      height: px,
+      width: px,
+      aspect: px,
+      weight: px,
+    },
+    ({ surface, dock, height, width, aspect, weight }) => {
+      const declared: { height?: number; width?: number; aspect?: number; weight?: number } = Object.fromEntries(
+        Object.entries({ height, width, aspect, weight }).filter(([, v]) => v !== undefined),
+      )
+      const view = decodeView({ id: "v", surface, dock, frame: declared, html: "" })
+      const frame = resolveFrame(view)
+      expect(frame.surface).toBe(surface)
+      const sizes = Object.entries(frame).filter(([k]) => k !== "surface" && k !== "dock")
+      for (const [, v] of sizes) expect(Number.isFinite(v) && (v as number) > 0).toBe(true)
+      if (frame.surface === "inline") {
+        if ("height" in frame) expect(frame.height).toBe(declared.height ?? (declared.aspect ? undefined : 240))
+        else expect(frame.aspect).toBe(declared.aspect)
+      } else if (frame.surface === "dock") {
+        expect(frame.weight).toBe(declared.weight ?? 1)
+        if ("width" in frame) expect([dock, frame.width]).toEqual(["side", declared.width ?? 340])
+        else expect(frame.height).toBe(declared.height ?? 180)
+      } else expect(sizes).toEqual([])
+    },
+  )
 })
 
 describe("frontend/project", () => {
@@ -153,7 +295,7 @@ describe("frontend/project", () => {
   })
 })
 
-describe("frontend/document & kit", () => {
+describe("frontend/document", () => {
   it("transpiles TypeScript scripts with sucrase and escapes closing script tags", () => {
     const js = transpileViewScript(`const x: number = 42; console.log(x)`)
     expect(js).not.toContain(": number")
@@ -176,7 +318,6 @@ describe("frontend/document & kit", () => {
 
     const doc = buildFrontendDocument({ view, snapshot: snap })
     expect(doc).toContain(FRONTEND_CSP)
-    expect(doc).toContain(FRAGMENT_BASE_CSS.slice(0, 30))
     expect(doc).not.toContain(".tv-card")
     expect(doc).not.toContain("console[level]")
     expect(doc).toContain(`window, "tavern"`)
@@ -203,8 +344,7 @@ describe("frontend/document & kit", () => {
     expect(doc).toContain("<title>Game</title>")
     expect(doc).toContain(buildFrontendCsp("https://tavern.local:8443"))
     expect(doc).not.toContain("img-src data: blob: http: https:")
-    expect(doc).not.toContain("__tavern_base__")
-    expect(doc).toContain("manageRootTheme = false")
+    expect(doc).toContain('<html data-theme="author-own">')
     expect(doc).toContain('id="__tavern_prelude__"')
     expect(doc).toContain('id="__tavern_author_js__"')
 
@@ -430,6 +570,94 @@ describe("frontend/dts & card types CLI", () => {
       rmSync(dir, { recursive: true, force: true })
     }
   }, 20000)
+})
+
+describe("frontend/document: a neutral viewport", () => {
+  const snapFor = (view: ViewSpec, scheme: "light" | "dark" = "light") =>
+    projectFrontendSnapshot({
+      view,
+      latest: true,
+      interactive: true,
+      status: { phase: "idle", busy: false, streaming: false, runId: null },
+      state: {},
+      turn: { id: 0, number: 0, prose: "" },
+      scheme,
+    })
+  const styles = (doc: string) => [...doc.matchAll(/<style\b([^>]*)>/gi)].map((m) => m[1].trim())
+  /** What the host put in: the document less the view's own html, css and script. */
+  const hostPart = (doc: string) => {
+    const prelude = /<script id="__tavern_prelude__">[\s\S]*?<\/script>/.exec(doc)?.[0] ?? ""
+    return { prelude, csp: /<meta http-equiv="Content-Security-Policy"[^>]*>/.exec(doc)?.[0] ?? "" }
+  }
+
+  it("puts no host style in a fragment: the author's css alone, no reset, no layer, nothing on html or body", () => {
+    const view = decodeView({
+      id: "hud",
+      html: "<details><summary>心声</summary><p>…</p></details>",
+      css: "p { margin: 0 }",
+    })
+    const doc = buildFrontendDocument({ view, snapshot: snapFor(view, "dark") })
+    expect(styles(doc)).toEqual(['id="__tavern_author_css__"'])
+    expect(doc).not.toContain("@layer")
+    expect(doc).toMatch(/<html>\s*<head>/)
+    expect(doc).toMatch(/<body>\s*<details>/)
+    expect(doc).toContain('<meta charset="utf-8">')
+    expect(doc).toContain('<meta name="viewport" content="width=device-width, initial-scale=1">')
+    expect(doc).not.toContain("__tavern_inline")
+  })
+
+  it("injects exactly the CSP and the prelude into a full document, hosted as written", () => {
+    const html = `<!doctype html><html lang="zh" data-theme="ink"><head><title>App</title></head><body class="x"><main></main></body></html>`
+    const view = decodeView({ id: "full", html })
+    const doc = buildFrontendDocument({ view, snapshot: snapFor(view) })
+    const { csp, prelude } = hostPart(doc)
+    expect(doc.replace(`\n${csp}\n${prelude}`, "")).toBe(html)
+    expect(styles(doc)).toEqual([])
+    expect(doc).not.toContain('name="viewport"')
+  })
+
+  it("assembles a fragment as the very document an author would write for it", () => {
+    const parts = { html: "<p id='p'>潮</p>", css: "p { color: teal }", script: "const n: number = 1" }
+    const fragment = decodeView({ id: "v", ...parts })
+    const whole = decodeView({ id: "v", ...parts, html: fragmentDocument(parts.html) })
+    const snapshot = snapFor(fragment)
+    expect(buildFrontendDocument({ view: whole, snapshot })).toBe(buildFrontendDocument({ view: fragment, snapshot }))
+  })
+
+  it("is the same document wherever the view mounts", () => {
+    const base = { id: "v", html: "<div></div>", css: "div { height: 100% }", script: "void 0" }
+    const snapshot = snapFor(decodeView(base))
+    const docs = new Set(
+      (["inline", "dock", "stage"] as const).map((surface) =>
+        buildFrontendDocument({ view: decodeView({ ...base, surface }), snapshot }),
+      ),
+    )
+    expect(docs.size).toBe(1)
+  })
+
+  it("hands the host's light or dark to the view as data, never onto its document, and asks it for no size", () => {
+    const view = decodeView({ id: "hud", html: "<div></div>" })
+    const doc = buildFrontendDocument({ view, snapshot: snapFor(view, "dark") })
+    const { prelude } = hostPart(doc)
+    expect(prelude).toContain('"theme":{"scheme":"dark"}')
+    expect(prelude).toContain('msg.kind === "theme:change"')
+    for (const gone of [
+      "dataset.theme",
+      "colorScheme",
+      "documentElement.style",
+      "ResizeObserver",
+      "pointerdown",
+      "keydown",
+      "resize",
+      "styleSheets",
+      "height",
+    ]) {
+      expect(prelude, gone).not.toContain(gone)
+    }
+    expect(prelude).toContain('post({ kind: "ready" })')
+    expect(prelude).toContain("stop: function()")
+    expect(prelude).toContain("skipStage: function(stage, nodeId)")
+  })
 })
 
 describe("frontend/document regression guards", () => {

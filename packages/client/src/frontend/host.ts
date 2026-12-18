@@ -13,7 +13,6 @@ import { Deferred, Effect, Exit, FiberHandle, FiberSet, JsonPatch, Option, Scope
 export interface FrontendHostHandlers {
   readonly viewId: string
   readonly initialSnapshot?: FrontendSnapshot
-  readonly onHeight?: (height: number) => void
   /** A control signal, handled the moment it arrives: never queued behind an `rpc` in flight. */
   readonly onControl?: (signal: FrontendControlSignal) => void
   readonly onFill?: (payload: { readonly text?: string; readonly note?: string }) => void
@@ -23,11 +22,8 @@ export interface FrontendHostHandlers {
 }
 
 export interface FrontendHostSession {
-  readonly pushSnapshot: (
-    reason: "init" | "update" | "checkout",
-    snapshot: FrontendSnapshot,
-    tokensCss?: string,
-  ) => void
+  /** A new snapshot: an update also says what changed in it (`state:patch`, `theater:update`, `theme:change`). */
+  readonly pushSnapshot: (reason: "init" | "update" | "checkout", snapshot: FrontendSnapshot) => void
   readonly pushProseDelta: (delta: string, prose: string, turnNumber: number) => void
   readonly pushStatus: (status: FrontendStatus) => void
   readonly pushStatePatch: (payload: {
@@ -39,7 +35,6 @@ export interface FrontendHostSession {
     readonly events: readonly string[]
   }) => void
   readonly pushTheater: (theaterId: string, value: unknown) => void
-  readonly pushTheme: (scheme: "light" | "dark", tokensCss: string) => void
   readonly pushComposer: (text: string, note: string) => void
   readonly close: () => void
 }
@@ -153,13 +148,11 @@ export const mountFrontendHost = (iframe: HTMLIFrameElement, handlers: FrontendH
   }
 
   /** Diffs against the last actually-sent snapshot so same-frame coalesced updates never drop intermediate patches. */
-  const enqueueSnapshotTransition = (
-    reason: "init" | "update" | "checkout",
-    snapshot: FrontendSnapshot,
-    tokensCss?: string,
-  ) => {
+  const enqueueSnapshotTransition = (reason: "init" | "update" | "checkout", snapshot: FrontendSnapshot) => {
     const prev = sentSnapshot
     if (reason === "update" && prev) {
+      if (prev.theme.scheme !== snapshot.theme.scheme)
+        pendingTheme = { kind: "theme:change", scheme: snapshot.theme.scheme }
       const patches = JsonPatch.get(prev.state as Schema.Json, snapshot.state as Schema.Json)
       if (patches.length > 0 || !sameJson(prev.turn.events, snapshot.turn.events)) {
         pendingStatePatch = {
@@ -184,7 +177,7 @@ export const mountFrontendHost = (iframe: HTMLIFrameElement, handlers: FrontendH
         }
       }
     }
-    pendingSnapshot = { kind: "snapshot", reason, snapshot, ...(tokensCss !== undefined ? { tokensCss } : {}) }
+    pendingSnapshot = { kind: "snapshot", reason, snapshot }
     schedulePump()
   }
 
@@ -203,8 +196,6 @@ export const mountFrontendHost = (iframe: HTMLIFrameElement, handlers: FrontendH
     const msg = decoded.value
     switch (msg.kind) {
       case "ready":
-      case "resize":
-        if (msg.height >= 0) handlers.onHeight?.(msg.height)
         break
       case "control":
         handlers.onControl?.(msg.signal)
@@ -350,10 +341,6 @@ export const mountFrontendHost = (iframe: HTMLIFrameElement, handlers: FrontendH
       pendingTheaters.set(theaterId, value)
       schedulePump()
     },
-    pushTheme(scheme, tokensCss) {
-      pendingTheme = { kind: "theme:change", scheme, tokensCss }
-      schedulePump()
-    },
     pushComposer(text, note) {
       pendingComposer = { kind: "composer:change", text, note }
       schedulePump()
@@ -366,7 +353,7 @@ export const mountFrontendHost = (iframe: HTMLIFrameElement, handlers: FrontendH
   }
 }
 
-// ───────── Shared Single IntersectionObserver Viewport Pool & Height Cache ─────────
+// ───────── Shared Single IntersectionObserver Viewport Pool ─────────
 
 const callbacks = new WeakMap<Element, (inView: boolean) => void>()
 let sharedObserver: IntersectionObserver | null = null
@@ -399,18 +386,4 @@ export const observeViewport = (el: Element, onChange: (inView: boolean) => void
     obs.unobserve(el)
     callbacks.delete(el)
   }
-}
-
-const MAX_HEIGHT_CACHE = 2000
-const heightCache = new Map<string, number>()
-
-export const getCachedViewHeight = (key: string): number | undefined => heightCache.get(key)
-
-export const setCachedViewHeight = (key: string, height: number): void => {
-  if (height <= 0) return
-  if (heightCache.size >= MAX_HEIGHT_CACHE && !heightCache.has(key)) {
-    const oldest = heightCache.keys().next().value
-    if (oldest !== undefined) heightCache.delete(oldest)
-  }
-  heightCache.set(key, height)
 }

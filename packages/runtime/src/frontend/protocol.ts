@@ -74,7 +74,6 @@ export type HostToGuestMessage =
       readonly kind: "snapshot"
       readonly reason: "init" | "update" | "checkout"
       readonly snapshot: FrontendSnapshot
-      readonly tokensCss?: string
     }
   | { readonly kind: "prose:delta"; readonly delta: string; readonly prose: string; readonly turnNumber: number }
   | { readonly kind: "status:change"; readonly status: FrontendStatus }
@@ -88,7 +87,7 @@ export type HostToGuestMessage =
       readonly events: readonly string[]
     }
   | { readonly kind: "theater:update"; readonly theaterId: string; readonly value: unknown }
-  | { readonly kind: "theme:change"; readonly scheme: "light" | "dark"; readonly tokensCss: string }
+  | { readonly kind: "theme:change"; readonly scheme: "light" | "dark" }
   | { readonly kind: "composer:change"; readonly text: string; readonly note: string }
   | {
       readonly kind: "ack"
@@ -150,8 +149,7 @@ export type FrontendControlSignal =
     }
 
 export type GuestToHostMessage =
-  | { readonly kind: "ready"; readonly height: number }
-  | { readonly kind: "resize"; readonly height: number }
+  | { readonly kind: "ready" }
   | { readonly kind: "control"; readonly signal: FrontendControlSignal }
   | { readonly kind: "fill"; readonly text?: string; readonly note?: string }
   | { readonly kind: "lightbox"; readonly catalog: string; readonly item: string }
@@ -226,11 +224,7 @@ const decodeDiagnostic = (raw: unknown): FrontendDiagnostic | undefined => {
 /** Browser-safe guest message validator (keeps `runtime/src/ids.ts` type-only in client bundles). */
 export const decodeGuestMessage = (raw: unknown): Option.Option<GuestToHostMessage> => {
   if (!isRecord(raw)) return Option.none()
-  if (raw.kind === "ready" || raw.kind === "resize") {
-    return typeof raw.height === "number" && Number.isFinite(raw.height)
-      ? Option.some({ kind: raw.kind, height: raw.height })
-      : Option.none()
-  }
+  if (raw.kind === "ready") return Option.some({ kind: "ready" })
   if (raw.kind === "control") {
     const signal = raw.signal
     if (!isRecord(signal) || typeof signal.runId !== "string") return Option.none()

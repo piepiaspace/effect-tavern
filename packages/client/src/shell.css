@@ -1546,6 +1546,14 @@
     * {
     touch-action: pan-x pan-y;
   }
+  /* A card view's frame is a document of its own (#347): the swipe's pan-y stops at its edge, so a tap on its summary
+     or button is a tap. The app keeps pinch-zoom locked there as everywhere. */
+  [data-slot="swipe"][data-enabled] .frontend-frame {
+    touch-action: manipulation;
+  }
+  :root[data-host="app"] [data-slot="swipe"][data-enabled] .frontend-frame {
+    touch-action: pan-x pan-y;
+  }
 }
 
 .settings-entry-btn {

@@ -428,6 +428,13 @@ const fixtures: FixtureEntry[] = [
     [],
     createMediaUiHost,
   ],
+  [
+    "test/viewport.tsx",
+    () =>
+      "a view's box is its declared frame under real taps and a width change, docks share their slots by weight, a past slot keeps its box as it mounts, a view's stop reaches its run alone, and under 72rem the side column is a drawer whose frames never reload, taking the focus as it opens and handing it back to its key, and closed under a page laid over the reader",
+    ["--window-size=1280,800"],
+    createMediaUiHost,
+  ],
   ["test/gallery-dev.tsx", () => "gallery and lightbox open under Solid development checks", [], createMediaUiHost],
   [
     "test/media-ui.tsx",
@@ -651,7 +658,16 @@ const WINDOW = { width: 756, height: 469 }
 
 type Cdp = (method: string, params?: Record<string, unknown>, sessionId?: string) => Promise<Record<string, unknown>>
 type Browser = { cdp: Cdp; downloads: string; close: () => Promise<void> }
-type Page = { waits: () => Promise<string[]>; close: () => Promise<void> }
+type Page = { waits: () => Promise<string[]>; input: (cmd: InputCommand) => Promise<void>; close: () => Promise<void> }
+/** What a fixture asks the browser to do as a person would (`POST /__input`): a real left click at a point of the
+ *  page, which reaches whatever document is under it (a card view's sandboxed frame included), a key pressed where the
+ *  focus is, or the window resized. */
+export type InputCommand =
+  | { readonly kind: "click"; readonly x: number; readonly y: number }
+  | { readonly kind: "key"; readonly key: keyof typeof KEYS }
+  | { readonly kind: "size"; readonly width: number; readonly height: number }
+
+const KEYS = { Escape: { code: "Escape", windowsVirtualKeyCode: 27 } } as const
 
 /** One Chrome for every fixture that takes the same `flags`, each in a context of its own (storage, downloads, focus):
  *  a Chrome apiece was six processes and a scan of the system's fonts each time, and the machine's whole load. */
@@ -761,6 +777,23 @@ async function openPage(
   // In the blank page's place, not after it: a step back too many then stays in the fixture, to fail in its words
   await cdp("Runtime.evaluate", { expression: `location.replace(${JSON.stringify(url)})` }, sessionId)
   return {
+    input: async (cmd) => {
+      if (cmd.kind === "size") {
+        await cdp(
+          "Emulation.setDeviceMetricsOverride",
+          { ...cmd, deviceScaleFactor: 1, mobile: options.mobile },
+          sessionId,
+        )
+        return
+      }
+      if (cmd.kind === "key") {
+        for (const type of ["keyDown", "keyUp"])
+          await cdp("Input.dispatchKeyEvent", { type, key: cmd.key, ...KEYS[cmd.key] }, sessionId)
+        return
+      }
+      for (const type of ["mouseMoved", "mousePressed", "mouseReleased"])
+        await cdp("Input.dispatchMouseEvent", { type, x: cmd.x, y: cmd.y, button: "left", clickCount: 1 }, sessionId)
+    },
     /** The waits that ran out in the page (settle.ts), for a fixture that never got to report. */
     waits: async () => {
       const { result } = (await cdp(
@@ -802,6 +835,7 @@ async function runFixture(
   const host = typeof hostSetup === "function" ? await hostSetup() : hostSetup
   const media = createMediaTransportServer()
   const result = Promise.withResolvers<{ failures: string[]; snapshot: unknown[] }>()
+  const opened = Promise.withResolvers<Page>()
   const server = Bun.serve({
     port: 0,
     idleTimeout: 0,
@@ -813,6 +847,11 @@ async function runFixture(
       }
       if ((req.method === "GET" || req.method === "HEAD") && pathname.startsWith("/__media/")) {
         return media.handleMedia(req, url, host?.media)
+      }
+      if (req.method === "POST" && pathname === "/__input") {
+        const cmd = (await req.json()) as InputCommand
+        await (await opened.promise).input(cmd)
+        return new Response()
       }
       if (req.method === "POST" && pathname === "/__result") {
         const payload = (await req.json()) as FixtureResultPayload
@@ -855,15 +894,16 @@ async function runFixture(
     setTimeout(late, 2_000, []).unref() // a page too busy to say
   }, 60_000)
   try {
-    const opened = browserFor(flags.filter((flag) => !flag.startsWith("--window-size="))).then((browser) =>
+    const opening = browserFor(flags.filter((flag) => !flag.startsWith("--window-size="))).then((browser) =>
       openPage(browser, `http://localhost:${server.port}/`, {
         size: parseWindowSize(flags) ?? WINDOW,
         mobile: flags.includes(COARSE) && parseWindowSize(flags) !== undefined,
       }),
     )
-    opened.catch(() => {})
-    await Promise.race([opened, result.promise])
-    page = await opened
+    opening.then(opened.resolve, opened.reject)
+    opened.promise.catch(() => {})
+    await Promise.race([opened.promise, result.promise])
+    page = await opened.promise
     const { failures, snapshot } = await result.promise
     assert.deepEqual(failures, [], fixture)
     return passed(snapshot)

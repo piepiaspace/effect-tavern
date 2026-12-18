@@ -43,9 +43,12 @@ body {
   user-select: none;
 }
 
-/* Edge fade overlays over .scroll (avoids full-container mask-image compositor pass during streaming, #313). */
+/* Edge fade overlays over .scroll (avoids full-container mask-image compositor pass during streaming, #313). The panel
+   is a stacking context of its own, so nothing in it (a card's dock drawer and its scrim) rises above a page that covers
+   the reader (.status-page). */
 .panel {
   position: relative;
+  isolation: isolate;
   flex: 1;
   min-height: 0;
   display: flex;
@@ -1108,7 +1111,15 @@ main:has(> .frontend-latest-slot) > section:last-of-type {
   flex-direction: row;
 }
 
+/* A slot is as wide (a side column: the panel's `--side-dock`) or as tall (a top or bottom band) as the largest frame its
+   docks declare (shell-surfaces.tsx), the column kept to 42% of the panel and a band to 35dvh so the reader keeps its
+   column and a phone's soft keyboard leaves it room. Its docks share it by weight (`frame.weight`, each one's
+   flex-grow, set on it), each frame scrolling its own document: stacked in the side column, side by side in a band. */
+/* A dock sits above the reader's edge fades (.panel::before / ::after): the host paints nothing over a card's view. */
 .frontend-dock {
+  position: relative;
+  z-index: 2;
+  display: flex;
   flex: none;
   min-width: 0;
   min-height: 0;
@@ -1116,7 +1127,9 @@ main:has(> .frontend-latest-slot) > section:last-of-type {
 }
 
 .frontend-dock[data-dock="side"] {
-  width: 340px;
+  anchor-name: --side-dock;
+  flex-direction: column;
+  width: min(var(--side-dock), 42%);
   height: 100%;
   box-shadow: inset 1px 0 0 var(--line);
 }
@@ -1124,17 +1137,43 @@ main:has(> .frontend-latest-slot) > section:last-of-type {
 .frontend-dock[data-dock="top"],
 .frontend-dock[data-dock="bottom"] {
   width: 100%;
-  height: 180px;
+  max-height: 35dvh;
 }
 
-@media (max-width: 60rem) {
-  .panel.has-side-dock {
-    flex-direction: column;
+/* Under 72rem (viewport.ts `wide`) the side column is a drawer over the reader: the same element in the same place, so
+   its frames never reload, slid out and inert while closed (shell-surfaces.tsx). */
+.panel:has(> .frontend-dock[data-drawer]) {
+  overflow: clip;
+}
+.frontend-dock[data-dock="side"][data-drawer] {
+  position: absolute;
+  inset-block: 0;
+  inset-inline-end: 0;
+  z-index: 3;
+  width: min(var(--side-dock), 100% - var(--space-6));
+  height: auto;
+  box-shadow: var(--shadow-2);
+  transition: translate var(--dur-4) var(--ease);
+  &[data-drawer="closed"] {
+    translate: 100% 0;
+    box-shadow: none;
   }
-  .frontend-dock[data-dock="side"] {
-    width: 100%;
-    height: 220px;
-    box-shadow: inset 0 1px 0 var(--line);
+  /* it takes the focus as it opens only to hold it inside, as a dialog's body does */
+  &:focus {
+    outline: none;
+  }
+}
+.dock-scrim {
+  position: absolute;
+  inset: 0;
+  z-index: 3;
+  background: var(--scrim);
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity var(--dur-4) var(--ease);
+  &[data-open] {
+    opacity: 1;
+    pointer-events: auto;
   }
 }
 
@@ -1145,14 +1184,19 @@ main:has(> .frontend-latest-slot) > section:last-of-type {
   min-height: 0;
 }
 
-.frontend-stage > .frontend-sandbox,
-.frontend-dock > .frontend-sandbox {
+.frontend-stage > .frontend-sandbox {
   flex: 1;
   height: 100%;
 }
 
-@media (min-width: 60rem) {
-  .stage-card:has(.panel.has-side-dock) > .stage-keys {
-    inset-inline-end: calc(340px + var(--space-3));
-  }
+.frontend-dock > .frontend-sandbox {
+  flex: 1 1 0;
+  min-width: 0;
+  min-height: 0;
+}
+
+/* beside the column, whatever width it resolved to: the keys' containing block (the stage card) is not the panel that
+   publishes `--side-dock`, so they follow the column's own edge */
+.stage-card:has(.panel.has-side-dock) > .stage-keys {
+  right: calc(anchor(--side-dock left) + var(--space-3));
 }
