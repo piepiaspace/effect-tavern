@@ -276,7 +276,7 @@ views:
       .river {
         position: absolute;
         inset: auto 0 0 0;
-        height: calc(12px + var(--tide, 0) * 52px);
+        height: calc(10px + var(--tide, 0) * 38px);
         background: linear-gradient(180deg, var(--water-edge), var(--water) 6px);
         opacity: 0.75;
         transition: height 900ms ease;
