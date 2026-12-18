@@ -814,8 +814,10 @@ export const Theater = (props: {
   const answered = () => {
     const illustIds = illustrationTheaterIds(view()?.media)
     const skip = props.consumedIds
+    // the track pick behind `media.bgm` is the player's to hear, not a block to read
+    const bgmId = view()?.media?.bgm?.theater
     return theater(view()?.layer?.theaters ?? []).filter(
-      (p) => !illustIds.has(p.id) && !skip?.has(p.id) && props.values[p.id] !== undefined,
+      (p) => !illustIds.has(p.id) && p.id !== bgmId && !skip?.has(p.id) && props.values[p.id] !== undefined,
     )
   }
   return (
