@@ -4,10 +4,11 @@ import { InvalidRequest } from "./errors.ts"
 // The turn in flight on one story, owned by the story (library.ts keeps one beside each session), never by a response.
 // `start` runs an action to its end whether anyone listens or not and answers its events as a stream; a response is
 // only a subscriber, and closing it stops nothing. The run hears the player through one signal (runtime
-// pipeline/signal.ts). `stop` is the player's and ends the whole run: before the first character of prose and before
-// any node of the run landed, the action is interrupted and leaves nothing ("withdrawn"); after either, the signal
-// stops it ("halted"): narrate lands what it wrote as a `stopped` node, any later stage is cut, and nothing after it
-// runs (session.ts); which of the two is this module's state. A `skipStage` sent while a run is in flight is the
+// pipeline/signal.ts). `stop` is the player's and ends the whole run: before the run's node is written (a turn writes
+// it, pending, before any model is asked), the action is interrupted and leaves nothing ("withdrawn"); after, the
+// signal stops it ("halted") and the run, still holding the story until its fiber ends, writes the node's prose
+// `stopped` (what narrate wrote, or none), cuts any later stage, and runs nothing after it (session.ts); which of the
+// two is this module's state. The node's status is the run's to write, never `stop`'s. A `skipStage` sent while a run is in flight is the
 // signal's too: it cuts that stage alone and the run writes it `skipped`. `busy` is the phase running, or null; a story
 // runs one turn at a time (the wire answers a second action 409). Each run has an id of its own (`RunId`, minted here,
 // never stored): its starter reads it first on its stream, a late subscriber in its snapshot, and a stop or a skip that
@@ -42,23 +43,25 @@ export type Out =
 export type { Call } from "@effect-tavern/runtime/src/session.ts"
 
 /** The phase an action is in before its first `stage`; a synchronous action (greet, checkout, setField, an idle
- *  skipStage) writes its node at once, the record's work; declining record may then probe the storybook's cues. */
-const first: Partial<Record<SessionCommand["kind"], Phase>> = {
-  advance: "lookup",
-  swipe: "lookup",
-  reword: "narrate",
-  edit: "record",
-}
+ *  skipStage) writes its node at once, the record's work; declining record may then probe the storybook's cues. A
+ *  narrate run again on a node looks its context up again first. */
+const first = (a: SessionCommand): Phase =>
+  a.kind === "advance" || a.kind === "swipe" || (a.kind === "runStage" && a.stage === "narrate")
+    ? "lookup"
+    : a.kind === "reword"
+      ? "narrate"
+      : "record"
 /** The draft an action puts up, as the client draws it (client turn.ts): none for the ones that narrate nothing. */
 const draftInput = (s: Session, a: SessionCommand): Draft | null => {
   if (a.kind === "advance")
     return a.input
       ? { parent: a.parent === undefined ? s.log.head : a.parent, input: a.input, text: "", fresh: true }
       : null
-  if (a.kind !== "swipe" && a.kind !== "reword" && a.kind !== "edit") return null
+  const narrates = a.kind === "runStage" && a.stage === "narrate"
+  if (a.kind !== "swipe" && a.kind !== "reword" && a.kind !== "edit" && !narrates) return null
   const n = s.log.nodes.get(a.node)
   if (!n) return null // the action fails on its own
-  if (a.kind === "swipe") return { parent: n.parent, input: n.input, text: "" }
+  if (a.kind !== "reword" && a.kind !== "edit") return { parent: n.parent, input: n.input, text: "" }
   if (a.kind === "reword") {
     const note = [n.input.note, a.note].filter(Boolean).join("\n") // joined as the session joins it
     return { parent: n.parent, input: note ? { ...n.input, note } : n.input, text: "" }
@@ -85,11 +88,9 @@ interface Run {
   phase: Phase
   node?: NodeId
   draft: Draft | null
-  // a stop halts through the signal, no longer withdraws: a character of prose has streamed, a node of the run has
-  // landed, or the action is about a node already there (an edit lands the player's prose first, a stage run on a node)
+  // a stop halts through the signal, never withdraws: the action is about a node already there (a stage run on it)
   halts: boolean
-  hasProse: () => boolean
-  next: NodeId // the log's next id when the run began: a node of the run has landed once it moved
+  next: NodeId // the log's next id when the run began: the run's node is written once it moved
   send: (a: SignalAction) => boolean
   subs: Set<Queue.Queue<Out, Cause.Done>>
 }
@@ -226,21 +227,19 @@ export const makeTurn = (
   }
   const track = (r: Run, e: Event) => {
     if (e.kind === "change" && e.node) {
-      r.draft = null
       r.node = e.node.id
-      r.halts = true
+      // a node written pending is the draft's own: its prose streams into the draft until it lands
+      if (e.node.turn.proseStatus !== "pending") r.draft = null
     }
     if (e.kind === "stage") {
       r.phase = e.phase
       // A new passage opens under its own parent. Keep an advance's original draft with its resolved invocations.
       if (e.draft) {
-        if (!r.draft || r.node !== undefined) r.draft = { parent: e.draft.parent, input: e.draft.input, text: "" }
+        if (!r.draft) r.draft = { parent: e.draft.parent, input: e.draft.input, text: "" }
       } else if (e.phase === "polish" || e.phase === "record") r.draft = null
     }
-    if (e.kind === "delta" && e.part.type === "text-delta") {
-      r.halts = true // reasoning is not prose: the client counts the same
-      if (r.draft) r.draft = { ...r.draft, text: r.draft.text + e.part.text }
-    }
+    if (e.kind === "delta" && e.part.type === "text-delta" && r.draft)
+      r.draft = { ...r.draft, text: r.draft.text + e.part.text }
   }
   /** A skip of a stage of the run in flight: the signal's (the run writes it, on its own streams); this response
    *  answers that write, or ends with the run when the stage was over before the skip reached it. */
@@ -298,11 +297,10 @@ export const makeTurn = (
       const { signal, send } = makeSignal()
       const r: Run = {
         id: RunId.make(crypto.randomUUID()),
-        phase: first[a.kind] ?? "record",
+        phase: first(a),
         ...(about ? { node: a.node } : {}),
         draft: draftOf(s, a),
-        halts: about || a.kind === "edit",
-        hasProse: signal.hasProse,
+        halts: about,
         next: s.log.next,
         send,
         subs: new Set(),
@@ -324,7 +322,8 @@ export const makeTurn = (
                 if (r.node === undefined) return
                 // A passage may be the last node the run landed. Use that node even when the action named its parent.
                 const landed = r.node >= r.next && (a.kind !== "greet" || !!s.log.nodes.get(r.next)?.input.note)
-                if (landed || (a.kind === "runStage" && a.stage === "record")) prepareAt = r.node
+                if (landed || (a.kind === "runStage" && (a.stage === "record" || a.stage === "narrate")))
+                  prepareAt = r.node
               }),
             ),
             Effect.catchCause((cause) =>
@@ -375,9 +374,10 @@ export const makeTurn = (
       if (next !== undefined && s.log.nodes.has(next)) keep(next)
       settled()
     },
-    /** "withdrawn" before the first character with nothing of the run landed (nothing is saved, the story is free at
-     *  once), "halted" after it (the run ends at once on the same streams: narrate's prose so far lands as a `stopped`
-     *  node, a later stage is cut, nothing after it runs), null when nothing runs. Naming a run (`runId`) stops that
+    /** "withdrawn" before the run's node is written (nothing is saved, the story is free at once: the write reads the
+     *  Stop in the same step), "halted" after it (the run ends on the same streams, holding the story until it does:
+     *  the node's prose is written `stopped` with what narrate wrote, a later stage is cut, nothing after it runs), null
+     *  when nothing runs. Naming a run (`runId`) stops that
      *  run or nothing (null); unnamed, it stops whatever runs now, and with no run the background preparation. */
     stop: (runId?: RunId): "withdrawn" | "halted" | null => {
       const r = run
@@ -387,9 +387,9 @@ export const makeTurn = (
         settled()
         return "halted"
       }
-      // the session commits on this thread, so its log says at once whether a node of the run landed, ahead of the
-      // run's events reaching `track`; `hasProse()` does the same for the first streamed prose chunk.
-      if (r.halts || r.hasProse() || s.log.next !== r.next) {
+      // the session commits on this thread, so its log says at once whether the run's node is written, ahead of the
+      // run's events reaching `track`
+      if (r.halts || s.log.next !== r.next) {
         r.send({ kind: "stop" })
         return "halted"
       }

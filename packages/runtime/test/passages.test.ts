@@ -135,8 +135,8 @@ test("a passage opens a new window over the state it carries on", async () => {
       assert.ok(!request.includes("辞官") && !request.includes("Player's line:"))
     }
   }
-  // A failed passage is its outcome on the node it would follow; the turn itself stands, and the passage asked again
-  // lands without rerunning the player's record.
+  // A passage whose prose fails leaves its node failed, the passage committed on the node it follows; the turn itself
+  // stands, and the passage's prose narrated again in place lands without rerunning the player's record.
   const dynamic: Card = {
     ...card,
     passages: [{ when: { path: "clock", op: "gte", value: 1 }, note: "new dawn", boundary: true, patches: [clock(0)] }],
@@ -154,12 +154,14 @@ test("a passage opens a new window over the state it carries on", async () => {
       }),
   })
   const r0 = R.greet(dynamic.greetings[0])
-  await Effect.runPromise(outcome(R.advance({ parent: r0.head, input: { text: "old day" } })))
-  const pending = R.log.head!
-  assert.equal(R.log.nodes.get(pending)?.stages?.passage?.status, "failed")
-  assert.match(R.log.nodes.get(pending)?.stages?.passage?.error ?? "", /passage unavailable/)
+  await Effect.runPromise(Stream.runDrain(R.advance({ parent: r0.head, input: { text: "old day" } })))
+  const failed = R.log.nodes.get(R.log.head!)!
+  assert.equal(R.log.nodes.get(failed.parent!)?.stages?.passage?.status, "committed")
+  assert.deepEqual([failed.passage, failed.proseStatus, failed.reply], [true, "failed", []])
+  assert.match(failed.stages?.narrate?.error ?? "", /passage unavailable/)
   failPassage = false
-  const r = await Effect.runPromise(outcome(R.runStage({ kind: "runStage", node: pending, stage: "passage" })))
+  const r = await Effect.runPromise(outcome(R.runStage({ kind: "runStage", node: failed.id, stage: "narrate" })))
+  assert.equal(r.id, failed.id)
   assert.equal(records, 1)
   assert.equal(r.passage, true)
   assert.equal(r.stages?.record?.status, "committed")
@@ -208,20 +210,18 @@ test("a passage opens a new window over the state it carries on", async () => {
   ]
   assert.ok(ld.at(longer).summary()?.text.includes("new epoch handoff"))
   assert.ok(!ld.at(longer).summary()?.text.includes("day note handoff"))
-  // A failed passage is the node's outcome; skipping it preserves the committed player record.
-  assert.equal(R.timelineNode(pending).stages?.record?.status, "committed")
+  // The player's record under a failed passage stands; the story goes on from the failed node itself.
+  assert.equal(R.timelineNode(failed.parent!).stages?.record?.status, "committed")
   failPassage = true
-  await Effect.runPromise(outcome(R.advance({ parent: r.id, input: { text: "another day" } })))
-  const failedPassage = R.log.head!
-  assert.equal(R.timelineNode(failedPassage).stages?.passage?.status, "failed")
-  assert.equal(R.log.nodes.get(failedPassage)!.stages?.record?.status, "committed")
-  const beforeSkip = clockOf(R, failedPassage)
-  await Effect.runPromise(Stream.runDrain(R.skipStage(failedPassage, "passage")))
-  assert.equal(R.timelineNode(failedPassage).stages?.passage?.status, "skipped")
-  assert.equal(R.timelineNode(failedPassage).stages?.passage?.error, undefined)
-  assert.equal(clockOf(R, failedPassage), beforeSkip)
+  await Effect.runPromise(Stream.runDrain(R.advance({ parent: r.id, input: { text: "another day" } })))
+  const failedPassage = R.log.nodes.get(R.log.head!)!
+  assert.deepEqual([failedPassage.passage, failedPassage.proseStatus], [true, "failed"])
+  assert.equal(R.log.nodes.get(failedPassage.parent!)!.stages?.record?.status, "committed")
   failPassage = false
-  await Effect.runPromise(outcome(R.advance({ parent: failedPassage, input: { text: "continue after skip" } })))
+  await Effect.runPromise(
+    outcome(R.advance({ parent: failedPassage.id, input: { text: "continue after a failed passage" } })),
+  )
+  assert.ok([...R.log.nodes.values()].some((t) => t.parent === failedPassage.id))
   // A dynamic passage reads its own opening and the new window from lookup through record, before its node exists.
   const dynamicCard: Card = {
     ...card,
@@ -275,14 +275,14 @@ test("a passage opens a new window over the state it carries on", async () => {
       }),
   })
   const v0 = V.greet(dynamicCard.greetings[0])
-  await Effect.runPromise(outcome(V.advance({ parent: v0.head, input: { text: "old input evidence" } })))
+  await Effect.runPromise(Stream.runDrain(V.advance({ parent: v0.head, input: { text: "old input evidence" } })))
   const failedOpening = V.log.head!
-  assert.equal(V.timelineNode(failedOpening).stages?.passage?.status, "failed")
-  assert.equal(V.log.nodes.size, 2)
+  assert.equal(V.log.nodes.get(failedOpening)!.proseStatus, "failed")
+  assert.equal(V.timelineNode(V.log.nodes.get(failedOpening)!.parent!).stages?.passage?.status, "committed")
+  assert.equal(V.log.nodes.size, 3)
   failOpening = false
-  const v = await Effect.runPromise(outcome(V.runStage({ kind: "runStage", node: failedOpening, stage: "passage" })))
-  assert.equal(v.passage, true)
-  assert.equal(V.timelineNode(failedOpening).stages?.passage?.status, "committed")
+  const v = await Effect.runPromise(outcome(V.runStage({ kind: "runStage", node: failedOpening, stage: "narrate" })))
+  assert.deepEqual([v.id, v.passage, v.proseStatus], [failedOpening, true, "generated"])
   assert.equal(V.log.nodes.size, 3)
   assert.deepEqual(V.context(v.id).state, { clock: 0, scene: { place: "new-world-place" } })
   for (const { phase, text } of openingPrompts) {
@@ -301,7 +301,8 @@ test("a passage opens a new window over the state it carries on", async () => {
   assert.ok(afterOpening.length > 0)
   for (const state of afterOpening) assert.doesNotMatch(state, /old prose evidence/)
   assert.ok(openingPrompts.some((p) => p.phase === "narrate" && p.text.includes("permanent evidence")))
-  // Skipping an in-flight passage through the run's signal cuts it; the run writes skipped and nothing else.
+  // A passage's node is written before its first call, committing the passage on the node it follows: a skip sent
+  // while it narrates has nothing to decline (no stage listens for it), and the passage narrates on.
   let entered!: () => void
   let release!: () => void
   const ready = new Promise<void>((r) => {
@@ -336,14 +337,17 @@ test("a passage opens a new window over the state it carries on", async () => {
   const qs = makeSignal()
   const fiber = Effect.runFork(Stream.runCollect(Q.advance({ parent: q0.head, input: { text: "day" } }, qs.signal)))
   await ready
-  const q = Q.log.head!
-  assert.equal(Q.timelineNode(q).stages?.passage, undefined)
-  qs.send({ kind: "skip", node: q, stage: "passage" })
+  const dawn = Q.log.nodes.get(Q.log.head!)!
+  const q = dawn.parent!
+  assert.deepEqual([dawn.passage, dawn.proseStatus], [true, "pending"])
+  assert.equal(Q.timelineNode(q).stages?.passage?.status, "committed")
+  assert.equal(qs.send({ kind: "skip", node: q, stage: "passage" }), false)
   release()
   await Effect.runPromise(Fiber.await(fiber))
-  assert.equal(Q.timelineNode(q).stages?.passage?.status, "skipped")
+  assert.equal(Q.timelineNode(q).stages?.passage?.status, "committed")
   assert.equal(Q.timelineNode(q).stages?.record?.status, "committed")
-  assert.equal(Q.log.nodes.size, 2)
+  assert.equal(Q.log.nodes.get(dawn.id)!.proseStatus, "generated")
+  assert.equal(Q.log.nodes.size, 3)
   // After a dynamic node lands, a record failure belongs to that node; skipping it must leave no blocked ancestor.
   const C = makeSession({
     card: dynamicCard,

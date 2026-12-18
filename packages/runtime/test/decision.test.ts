@@ -70,6 +70,8 @@ test("a Stop while opening or answering a Decision ends the turn without a fallb
     const calls = events.filter((e) => e.kind === "call")
     assert.ok(calls.every((c) => c.via === "decision" && !c.fault))
     if (stopAt === "open") assert.equal(calls.length, 0)
-    assert.equal(session.log.nodes.size, 1)
+    // the turn's node was written before its lookup: the Stop leaves it stopped, with no prose and nothing pending
+    const node = session.log.nodes.get(session.log.head!)!
+    assert.deepEqual([session.log.nodes.size, node.proseStatus, node.reply], [2, "stopped", []])
   }
 })

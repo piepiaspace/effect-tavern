@@ -12,10 +12,11 @@ import { library } from "../src/library.ts"
 import { makeTurn } from "../src/turn.ts"
 import { collect, parseSse, withServer } from "./helpers.ts"
 // The player's Stop at every point of a run, a skip of one stage while another runs beside it, and the run's id: a
-// stop or skip that names a run reaches that run or nothing, however late it comes. Each point is held by a gate on the model's call (no timers): the run is stopped there,
-// then the gate opens. Before any prose and any node the action is withdrawn and nothing is written; anywhere after,
-// it is halted: what was cut leaves no outcome, its call is filed under the node as cancelled, and no model is asked
-// anything after the stop.
+// stop or skip that names a run reaches that run or nothing, however late it comes. Each point is held by a gate on the
+// model's call (no timers): the run is stopped there, then the gate opens. The run's node is written before any call,
+// so every point is after it and the run is halted: the node lands `stopped` with what narrate wrote (none before its
+// first words), what was cut leaves no outcome, its call is filed under the node as cancelled, and no model is asked
+// anything after the stop. The story stays the run's until its fiber ends, and the node's status is the run's to write.
 
 const card: Card = {
   ...full,
@@ -118,18 +119,18 @@ const story = (
   return { lib, data, id, asked: () => asked, log }
 }
 
-const points: readonly { at: Point; after?: boolean; withdrawn: boolean }[] = [
-  { at: "lookup", withdrawn: true },
-  { at: "narrate", withdrawn: true },
-  { at: "narrate", after: true, withdrawn: false },
-  { at: "polish", withdrawn: false },
-  { at: "record", withdrawn: false },
-  { at: "theater", withdrawn: false },
-  { at: "passage", withdrawn: false },
+const points: readonly { at: Point; after?: boolean }[] = [
+  { at: "lookup" },
+  { at: "narrate" },
+  { at: "narrate", after: true },
+  { at: "polish" },
+  { at: "record" },
+  { at: "theater" },
+  { at: "passage" },
 ]
 
-test("a Stop at every point of a run: withdrawn before any word or node, halted after, and nothing asked after it", async () => {
-  for (const { at, after, withdrawn } of points) {
+test("a Stop at every point of a run halts it on the node written before any call, and nothing is asked after it", async () => {
+  for (const { at, after } of points) {
     const label = `${at}${after ? " (after its first words)" : ""}`
     const g = { ...gate(), after }
     const { lib, data, id, asked, log } = story({ [at]: g })
@@ -153,7 +154,7 @@ test("a Stop at every point of a run: withdrawn before any word or node, halted 
       if (after) await heard.promise
       const before = new Set(s.log.nodes.keys())
       const at0 = asked()
-      assert.equal(lib.stop(id), withdrawn ? "withdrawn" : "halted", label)
+      assert.equal(lib.stop(id), "halted", label)
       const events = await run
       g.open()
       assert.equal(asked(), at0, `${label}: no model asked after the stop ${log.join()}`)
@@ -162,10 +163,7 @@ test("a Stop at every point of a run: withdrawn before any word or node, halted 
         label,
       )
       assert.equal(lib.turn(id).busy, null, label)
-      if (withdrawn) {
-        assert.deepEqual([s.log.nodes.size, s.log.head], [before.size, root], label)
-        continue
-      }
+      assert.equal(s.log.nodes.size, before.size, label)
       const versions = [...s.log.nodes.values()].filter((t) => t.parent === root)
       const turn = versions.at(-1)!
       // nothing the stop cut or kept from starting wrote an outcome (record and theater run side by side, so a stop in
@@ -175,9 +173,26 @@ test("a Stop at every point of a run: withdrawn before any word or node, halted 
         assert.equal(turn.stages?.passage, undefined, label)
         if (!settling) assert.deepEqual([turn.stages?.record, turn.stages?.theater], [undefined, undefined], label)
       }
-      assert.ok(![...s.log.nodes.values()].some((t) => t.passage), label)
+      // a passage is its own node, written before its first call: stopped there, it stands with no prose
+      const passage = [...s.log.nodes.values()].find((t) => t.passage)
+      if (at === "passage")
+        assert.deepEqual(
+          [turn.stages?.passage?.status, passage?.parent, passage?.proseStatus, passage?.reply],
+          ["committed", turn.id, "stopped", []],
+          label,
+        )
+      else assert.equal(passage, undefined, label)
       const filed = Object.values(lib.calls(id).list()).flat()
       switch (at) {
+        case "lookup":
+          assert.deepEqual(
+            [versions.length, turn.proseStatus, turn.reply, turn.stages?.lookup],
+            [1, "stopped", [], undefined],
+            label,
+          )
+          break
+        case "passage":
+          break // the passage's own node, above
         case "narrate":
           assert.deepEqual(
             [versions.length, turn.proseStatus, FIRST.startsWith(prose(turn))],
@@ -185,11 +200,9 @@ test("a Stop at every point of a run: withdrawn before any word or node, halted 
             label,
           )
           break
-        case "lookup":
         case "polish":
         case "record":
         case "theater":
-        case "passage":
           assert.equal(turn.stages?.[at], undefined, label)
       }
       // the call the stop cut is filed with the node, said cancelled (a halted narration lands what it wrote)
@@ -275,48 +288,67 @@ test("skipping the record while it runs beside a theater cuts the record alone; 
   }
 })
 
-test("stop immediately after first prose chunk returns halted even before track() drains delta", async () => {
-  // Hold the first `delta` event inside `observe` (between emitting() and turn.ts's track()),
-  // proving that `r.halts` is still false while `signal.hasProse()` synchronously forces "halted".
-  const deltaHeld = gate()
-  const streamGate = { ...gate(), after: true }
-  const { lib, data, id } = story({ narrate: streamGate })
+test("a stop answers halted the moment the run's node is written, before the run's events reach the turn", async () => {
+  // Hold the run's first change (the node written pending) inside `observe`, between the session and turn.ts's
+  // `track()`: the log, not the events, says the node is written, so the stop halts the run and the node lands stopped.
+  const changeHeld = gate()
+  const { lib, data, id } = story({})
   try {
     const s = lib.session(id)
     const root = s.log.head
-    let heldFirstDelta = false
+    let held = false
     const turn = makeTurn(s, (_a, events) =>
       events.pipe(
         Stream.tap((e) => {
-          if (e.kind === "delta" && e.part.type === "text-delta" && !heldFirstDelta) {
-            heldFirstDelta = true
-            deltaHeld.enter()
-            return Effect.promise(() => deltaHeld.wait)
+          if (e.kind === "change" && !held) {
+            held = true
+            changeHeld.enter()
+            return Effect.promise(() => changeHeld.wait)
           }
           return Effect.void
         }),
       ),
     )
     const run = collect(turn.start({ kind: "advance", input: { text: "我拔剑。" } }))
-    await deltaHeld.entered
-    // `track()` has NOT seen the delta yet (blocked in `observe`), yet `stop()` must return "halted"
+    await changeHeld.entered
+    assert.equal(turn.attach()?.node, undefined)
     assert.equal(turn.stop(), "halted")
-    deltaHeld.open()
-    streamGate.open()
+    changeHeld.open()
     const events = await run
     assert.ok(events.every((e) => e.kind !== "error"))
     const versions = [...s.log.nodes.values()].filter((t) => t.parent === root)
-    assert.equal(versions.length, 1)
-    assert.equal(versions[0].proseStatus, "stopped")
-    assert.ok(prose(versions[0]).length > 0)
+    assert.deepEqual(
+      versions.map((t) => t.proseStatus),
+      ["stopped"],
+    )
   } finally {
-    deltaHeld.open()
-    streamGate.open()
+    changeHeld.open()
     data.close()
   }
 })
 
-test("withdrawn signals stopped immediately so a re-entrant start has no cross-run interference", async () => {
+test("a stop before the run's node is written withdraws it: nothing is written and the story is free at once", async () => {
+  // the action's events held before the session's stream starts: the run has written nothing yet
+  const opened = gate()
+  const { lib, data, id, asked } = story({})
+  try {
+    const s = lib.session(id)
+    const was = JSON.stringify([...s.log.nodes.values()])
+    const turn = makeTurn(s, (_a, events) => Stream.unwrap(Effect.promise(() => opened.wait).pipe(Effect.as(events))))
+    const run = collect(turn.start({ kind: "advance", input: { text: "第一句" } }))
+    assert.equal(turn.stop(), "withdrawn")
+    assert.equal(turn.busy, null)
+    opened.open()
+    const events = await run
+    assert.ok(events.every((e) => e.kind !== "error"))
+    assert.deepEqual([JSON.stringify([...s.log.nodes.values()]), asked()], [was, 0])
+  } finally {
+    opened.open()
+    data.close()
+  }
+})
+
+test("a halted run holds the story until its fiber ends, and the node's status is the run's to write", async () => {
   const g = gate()
   const { lib, data, id } = story({ lookup: g })
   try {
@@ -324,16 +356,28 @@ test("withdrawn signals stopped immediately so a re-entrant start has no cross-r
     const root = s.log.head
     const first = collect(lib.submit(id, { kind: "advance", input: { text: "第一句" } }))
     await g.entered
-    assert.equal(lib.stop(id), "withdrawn")
-    // Release the old lookup gate and immediately start a new turn
+    const node = s.log.head!
+    assert.equal(lib.stop(id), "halted")
+    // the story is the run's until its fiber ends: the run writes the node stopped on its way out
+    assert.notEqual(lib.turn(id).busy, null)
+    assert.throws(() => lib.submit(id, { kind: "advance", parent: root, input: { text: "第二句" } }), {
+      _tag: "tavern/Busy",
+    })
+    const e1 = await first
     g.open()
-    const second = collect(lib.submit(id, { kind: "advance", input: { text: "第二句" } }))
-    const [e1, e2] = await Promise.all([first, second])
     assert.ok(e1.every((e) => e.kind !== "error"))
+    assert.equal(lib.turn(id).busy, null)
+    assert.deepEqual([s.log.nodes.get(node)!.proseStatus, s.log.nodes.get(node)!.reply], ["stopped", []])
+    const e2 = await collect(lib.submit(id, { kind: "advance", parent: root, input: { text: "第二句" } }))
     assert.ok(e2.every((e) => e.kind !== "error"))
     const children = [...s.log.nodes.values()].filter((t) => t.parent === root)
-    assert.equal(children.length, 1)
-    assert.equal(children[0].input.text, "第二句")
+    assert.deepEqual(
+      children.map((t) => [t.input.text, t.proseStatus]),
+      [
+        ["第一句", "stopped"],
+        ["第二句", "generated"],
+      ],
+    )
   } finally {
     g.open()
     data.close()
@@ -464,8 +508,8 @@ test("the run's id on the wire: first on its stream, in an attach, and a stop or
       // An ended run, for its id
       const ended = named(await (await post({ kind: "greet" })).text())
 
-      // The gap: the action is sent, its run held before any word; its id is the stream's first frame, there before
-      // anything else, and a stop that names it withdraws it, while a late one for the run before is nothing.
+      // The gap: the action is sent, its run held at its lookup; its id is the stream's first frame, there before
+      // anything else, and a stop that names it halts it, while a late one for the run before is nothing.
       gates.lookup = lookup
       const held = await until(await post({ kind: "advance", input: { text: "等等" } }), /event: run/)
       await lookup.entered
@@ -473,7 +517,7 @@ test("the run's id on the wire: first on its stream, in an attach, and a stop or
       assert.ok(held.got.startsWith("event: run\n"), held.got)
       assert.deepEqual(await stop(ended), { stopped: null })
       assert.equal(lib.turn(id).busy, "lookup")
-      assert.deepEqual(await stop(runId), { stopped: "withdrawn" })
+      assert.deepEqual(await stop(runId), { stopped: "halted" })
       lookup.open()
       await rest(held)
       delete gates.lookup

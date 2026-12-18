@@ -129,10 +129,14 @@ test("a held turn records on the assembly it began with; what follows is on the 
   }))
   const during = await send("/nodes")
   assert.equal(during.status, 200)
-  // a projection is on the card as it stands: the greeting is titled by the heading the save gave the card
+  // a projection is on the card as it stands: the greeting, and the held turn's node written pending, are titled by
+  // the heading the save gave the card
   assert.deepEqual(
-    (await during.json()).nodes.map((n: { heading?: string }) => n.heading),
-    ["1"],
+    (await during.json()).nodes.map((n: { heading?: string; proseStatus?: string }) => [n.heading, n.proseStatus]),
+    [
+      ["1", "supplied"],
+      ["1", "pending"],
+    ],
   )
 
   release.resolve()

@@ -21,7 +21,7 @@ import { callsFor, type ModelServices } from "./calls.ts"
 import { emitting, type Emit } from "./events.ts"
 import { recordedTo } from "./outcome.ts"
 import { readScene, sceneFor, unreadable, type Passage, type Transition } from "./scene.ts"
-import { guard, skippable, untilStop, type TurnSignal } from "./signal.ts"
+import { guard, untilStop, type TurnSignal } from "./signal.ts"
 import { motifsFor } from "./stages/motifs.ts"
 import { dreamerFor } from "./stages/dreamer.ts"
 import { narrationFor, type Landed, type TurnSpec } from "./stages/narration.ts"
@@ -52,10 +52,10 @@ export const pipelineFor = (
     runCodeModeEffect: runtime.runCodeModeEffect,
   })
   const scene = sceneFor(A, story, derived, calls, contextEngine)
-  const { planOf, planAt, clamped } = plansFor(scene, story, derived, runtime)
+  const { planOf, planAt, clamped, standing } = plansFor(scene, story, derived, runtime)
   const motifs = motifsFor(scene, story, calls, contextEngine, planAt)
   const dreamer = dreamerFor(scene, story, calls, contextEngine, planAt)
-  const compose = narrationFor(scene, story, calls, contextEngine, planOf)
+  const { pend, fill, compose, retry } = narrationFor(scene, story, calls, contextEngine, planOf)
   const { polishStage, theaters, theatersAgain, theaterOutcome } = postStagesFor(scene, story, calls)
   const {
     named,
@@ -77,12 +77,10 @@ export const pipelineFor = (
    *  The background jobs a turn leaves (motifs, handoff, dream) run outside it and set their own. */
   const inSession = <A, E, R>(e: Effect.Effect<A, E, R>) => Effect.provideService(e, CallCadenceRef, "session")
 
-  const after = (emit: Emit, signal: TurnSignal, { id, frame, plan }: Landed): Effect.Effect<void, TurnError> =>
+  const after = (emit: Emit, signal: TurnSignal, { id, frame, stages }: Landed): Effect.Effect<void, TurnError> =>
     Effect.gen(function* () {
-      const node = turnOf(id)
-      if (node.proseStatus === "stopped") return
-      if (plan.stages.polish && whole(node) && (yield* polishStage(emit, signal, id, frame)) === "stop") return
-      yield* settle(emit, signal, id, plan.stages)
+      if (stages.polish && whole(turnOf(id)) && (yield* polishStage(emit, signal, id, frame)) === "stop") return
+      yield* settle(emit, signal, id, stages)
     })
 
   const EMPTY_RECORD = { patches: [], events: [] }
@@ -274,31 +272,27 @@ export const pipelineFor = (
         yield* emit({ kind: "change", head: nodeId, node: scene.project(turnOf(nodeId)) })
         return yield* emit({ kind: "change", ...child })
       }
-      let landed: Landed | undefined
-      const c = yield* skippable(
-        signal,
-        nodeId,
-        "passage",
-        compose(
-          emit,
-          signal,
-          {
-            parent: nodeId,
-            input: { text: "", note: p.note },
-            from: "lookup",
-            ...((p.patches?.length || p.events?.length) && {
-              pre: { patches: p.patches ?? [], events: p.events ?? [] },
-            }),
-            transition,
-          },
-          (l) => {
-            landed = l
-          },
-        ),
+      // the passage's node is written at once, before any model is asked, and the same write commits the parent's
+      // passage: from then on the passage is that node, and a skip has nothing left to decline. A passage refused
+      // before its node (its pre, its plan) is the passage's outcome on the parent.
+      const pended = yield* Effect.result(
+        pend(emit, signal, {
+          parent: nodeId,
+          input: { text: "", note: p.note },
+          from: "lookup",
+          ...((p.patches?.length || p.events?.length) && {
+            pre: { patches: p.patches ?? [], events: p.events ?? [] },
+          }),
+          transition,
+        }),
       )
-      const committed = c.kind === "done" ? c.value : landed
-      if (committed) return yield* after(emit, signal, committed)
-      if (c.kind !== "done") return yield* concluded(emit, nodeId, "passage", c, () => Effect.void)
+      if (Result.isFailure(pended))
+        return yield* concluded(emit, nodeId, "passage", { kind: "failed", error: pended.failure }, () => Effect.void)
+      if (!pended.success) return
+      // prose that fails is that node's outcome (`failed`, its fault on it, narrated again in place), and the turn
+      // before it stands
+      const landed = yield* fill(emit, signal, pended.success).pipe(Effect.catch(() => Effect.succeed(undefined)))
+      if (landed) yield* after(emit, signal, landed)
     })
 
   const turn = (emit: Emit, signal: TurnSignal, spec: TurnSpec): Effect.Effect<void, TurnError> =>
@@ -357,11 +351,15 @@ export const pipelineFor = (
     sibling,
     greet,
     /** One stage of a node run again on the player's ask. A stage the story's policy closes is refused; record and the
-     *  theaters need the scene the node established, polish its prose. */
+     *  theaters need the scene the node established, polish its prose; narrate, a node whose prose failed or was
+     *  stopped before any (narration.ts `retry`), the stages after it following as in its turn. */
     runStage: (a: Extract<StageCommand, { kind: "runStage" }>, signal: TurnSignal): Events => {
       const t = turnOf(a.node)
       const refuse = (message: string) => Stream.fail(new Rejected({ message }))
-      if (a.stage !== "passage") {
+      if (a.stage === "narrate") {
+        const closed = clamped("narrate")
+        if (closed) return Stream.fail(closed)
+      } else if (a.stage !== "passage") {
         const closed = clamped(a.stage)
         if (closed) return Stream.fail(closed)
         if (a.stage === "polish" ? !proseOf(t) : !scene.established(t))
@@ -374,6 +372,12 @@ export const pipelineFor = (
       const run = (body: (emit: Emit) => Effect.Effect<unknown, TurnError>) =>
         emitting((emit) => inSession(body(emit)), rest(a.node), signal)
       switch (a.stage) {
+        case "narrate":
+          return run((emit) =>
+            retry(emit, signal, a.node, standing).pipe(
+              Effect.flatMap((landed) => (landed ? after(emit, signal, landed) : Effect.void)),
+            ),
+          )
         case "polish":
           return run((emit) =>
             Effect.gen(function* () {

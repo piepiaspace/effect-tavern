@@ -19,15 +19,13 @@ import { Rejected } from "../rejected.ts"
 import { compileCardLogic, type PureInvoker } from "../state-check.ts"
 
 /** A signal nobody sends, with no state of its own: a Reference's default is made once and kept, so it must never be
- *  `unsignalled()` (whose prose mark would leak from one run to the next). A run that can be stopped provides its own
+ *  `unsignalled()` (whose skips would leak from one run to the next). A run that can be stopped provides its own
  *  (signal.ts `makeSignal`). */
 export const NEVER_STOPPED_SIGNAL: TurnSignal = {
   isStopped: Effect.succeed(false),
   stopped: () => false,
   onStop: Effect.never,
   onSkip: () => Effect.never,
-  markProse: () => {},
-  hasProse: () => false,
 }
 
 export const TurnSignalRef: Context.Reference<TurnSignal> = Context.Reference("tavern/TurnSignal", {

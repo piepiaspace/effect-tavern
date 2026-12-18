@@ -11,7 +11,7 @@ import { emitting } from "../events.ts"
 import { echoEnabled } from "../motifs.ts"
 import type { Scene } from "../scene.ts"
 import type { StoryLog } from "../story.ts"
-import { sameScene, settled } from "./background.ts"
+import { sameScene, standsFor } from "./background.ts"
 
 const recentSceneCount = (path: readonly Turn[]) => {
   let count = 0
@@ -35,7 +35,8 @@ export const motifsFor = (
   const prepareMotifs = (nodeId: NodeId, active: () => boolean): Events | undefined => {
     const path = story.chain(nodeId)
     const node = path.at(-1)!
-    if (!settled(node) || !planAt(nodeId).offstage) return
+    // motifs are for the next turn's prose: a node that ends the story has none after it
+    if (!standsFor.motifs(node) || node.over || !planAt(nodeId).offstage) return
     if (recentSceneCount(epoch(path)) < 3 || !echoEnabled(scene.layer().polish?.echo)) return
     // A dormant rule alone never starts a model call.
     if (node.rawProse === undefined && !calls.hasDecision()) return

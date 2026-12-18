@@ -31,8 +31,8 @@ export type StageRecord = typeof StageRecord.Type
 export type Degraded = "inspect_as_commit"
 
 /** A node's stage outcomes, sparse. lookup is keyed
- *  only when they degraded (failed, the turn went on without them); narrate only when its prose was cut off upstream
- *  (`proseStatus: "truncated"`). */
+ *  only when it degraded (failed, the turn went on without it); narrate only when its prose failed (`proseStatus:
+ *  "failed"`, with the fault) or was cut off upstream (`"truncated"`). */
 export const StageMap = Schema.Struct({
   lookup: Schema.optionalKey(StageRecord),
   narrate: Schema.optionalKey(StageRecord),
@@ -44,12 +44,14 @@ export const StageMap = Schema.Struct({
 export type StageMap = typeof StageMap.Type
 export type StageKey = keyof StageMap
 
-/** How a node's prose stands. "pending": its pre and plan are on the node, its prose still to come; "generated": narrate
+/** How a node's prose stands. "pending": its pre and plan are on the node, its prose still to come, while the run that
+ *  wrote it holds the story (opening a story turns any left behind by a crash into "failed"); "generated": narrate
  *  wrote it (polished or not); "supplied": it came with the turn (a greeting's or a passage's text, a caller's, the
- *  player's own edit); "omitted": the turn's plan writes no prose; "failed": narrate failed before any prose;
- *  "stopped": the player halted it mid-stream; "truncated": upstream cut it after some prose (a content filter, a
- *  failed continuation, a broken stream), and the part written stands. Whether the story ends there is the node's
- *  `over`, apart from this. */
+ *  player's own edit); "omitted": the turn's plan writes no prose; "failed": the run ended before any prose (narrate
+ *  or its lookup failed, or the process died); "stopped": the player halted it, mid-stream or before a word;
+ *  "truncated": upstream cut it after some prose (a content filter, a failed continuation, a broken stream), and the
+ *  part written stands. A "failed" node, or a "stopped" one with no prose, narrates again in place (`runStage`
+ *  narrate). Whether the story ends there is the node's `over`, apart from this. */
 export const ProseStatus = Schema.Literals([
   "pending",
   "generated",

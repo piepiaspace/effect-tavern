@@ -26,7 +26,7 @@ import { emitting } from "../events.ts"
 import { unsignalled } from "../signal.ts"
 import type { Scene } from "../scene.ts"
 import type { StoryLog } from "../story.ts"
-import { sameScene, settled } from "./background.ts"
+import { sameScene, standsFor } from "./background.ts"
 
 const RETRY_AFTER_TOKENS = 8_000
 
@@ -49,7 +49,7 @@ export const dreamerFor = (
   const prepareHandoff = (base: NodeId): Events | undefined => {
     const path = story.chain(base)
     const node = path.at(-1)!
-    if (!settled(node) || story.handed.has(base) || !planAt(base).offstage) return
+    if (!standsFor.transcript(node) || story.handed.has(base) || !planAt(base).offstage) return
     const here = scene.derived.at(path)
     if (!here.needsPrewarm()) return
     const current = unchanged(base, path)
@@ -93,7 +93,7 @@ export const dreamerFor = (
     if (asked) {
       if (!fresh.length) throw new Rejected({ message: `node ${base}: no turn since its notes were last kept` })
     } else {
-      if (!dreams(base) || !settled(node) || !fresh.length || story.tried.has(base)) return
+      if (!dreams(base) || !standsFor.transcript(node) || !fresh.length || story.tried.has(base)) return
       if (!node.boundary) {
         if (freshTokens(fresh) < DREAM_AFTER_TOKENS) return
         const last = branch.findLastIndex((t) => !!t.dreamt || story.tried.has(t.id))

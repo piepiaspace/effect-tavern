@@ -189,10 +189,7 @@ export const executeNarrate = (input: NarrateInput): Effect.Effect<NarrateOutput
             ...(req.wrap && { wrapped: true }),
           })
           yield* Stream.runForEach(parts, (part) => {
-            if (part.type === "text-delta") {
-              text += part.text
-              if (part.text.length > 0 && text.trim().length > 0) signal.markProse()
-            }
+            if (part.type === "text-delta") text += part.text
             if (part.type === "finish") finished = true
             return part.type === "text-delta" || part.type === "reasoning-delta"
               ? emit({ kind: "delta", part })

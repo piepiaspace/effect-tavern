@@ -70,7 +70,15 @@ export const plansFor = (
     return Result.isSuccess(r) ? r.success.stages : CLOSED
   }
   /** The story's own `false` for a stage a player asks to run on a node: the outer clamp holds there too. */
-  const clamped = (stage: "polish" | "record" | "theater") =>
+  const clamped = (stage: "narrate" | "polish" | "record" | "theater") =>
     layers().story?.[stage] === false ? new Rejected({ message: `the story's policy closes ${stage}` }) : undefined
-  return { planOf, planAt, clamped }
+  /** A node's frozen plan as it stands now, for its turn run again in place (a narrate retry): what the story's
+   *  policy has closed since is closed; nothing else of it moves. */
+  const standing = (frozen: Required<PipelinePolicy>): ExecutionPlan["stages"] => {
+    const story = layers().story
+    const out = { ...frozen }
+    for (const k of Object.keys(out) as (keyof typeof out)[]) if (story?.[k] === false) out[k] = false
+    return out
+  }
+  return { planOf, planAt, clamped, standing }
 }
