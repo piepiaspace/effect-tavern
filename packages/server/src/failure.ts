@@ -102,6 +102,7 @@ function domain(error: Domain, routeStatus: number): Diagnosis {
           code: isServerCode(error.code) || isFaultCode(error.code) ? error.code : "rejected",
           message,
           status: error.status,
+          ...(error.host !== undefined && { host: error.host }),
         },
         publicCode: error.code,
         httpStatus: error.status,

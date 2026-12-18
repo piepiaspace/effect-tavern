@@ -403,7 +403,9 @@ test("In process: run(argv, world) with the world's stdout and stderr as strings
     // Missing client build gives pure API routing; a built index opts static serving in.
     const dist = join(dir, "client-dist")
     assert.equal(staticRoot(dist), undefined)
-    const api = createServer(node(app(async () => new Response("api"), staticRoot(dist))))
+    const api = createServer(
+      node(app(async () => new Response("api"), { dist: staticRoot(dist), bind: "127.0.0.1", hosts: [], lang: "en" })),
+    )
     await new Promise<void>((resolve) => api.listen(0, "127.0.0.1", resolve))
     try {
       const origin = `http://127.0.0.1:${(api.address() as AddressInfo).port}`

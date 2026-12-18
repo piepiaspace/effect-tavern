@@ -281,7 +281,7 @@ it("start removes SIGINT and SIGTERM listeners after normal AbortSignal shutdown
   }
   try {
     await start(
-      { data: dir, fake: true, port: 0, bind: "127.0.0.1", lang: "en", log: "quiet", version: "test" },
+      { data: dir, fake: true, port: 0, bind: "127.0.0.1", lang: "en", log: "quiet", version: "test", hosts: [] },
       {
         signal: ac.signal,
         device,

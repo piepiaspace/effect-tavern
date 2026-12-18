@@ -12,6 +12,7 @@ export const ServerCode = Schema.Literals([
   "host-unreachable",
   "host-silent",
   "host-not-scripted",
+  "host-refused",
   "no-card",
   "not-found",
   "card-exists",

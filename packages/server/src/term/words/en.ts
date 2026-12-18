@@ -83,6 +83,14 @@ export const en: Table = {
     why: "MODEL=fake is set, but that tavern's turns would spend tokens.",
     next: "Run again without MODEL=fake, or restart that tavern with MODEL=fake.",
   }),
+  "host-refused": (f) => {
+    const host = f.host ?? "that name"
+    return {
+      what: `The tavern does not answer to ${host}`,
+      why: "Addresses and localhost reach it; another name could be answered for by a web page or by someone on your network, pointed at this machine, so it counts only once you list it.",
+      next: `If ${host} is yours, start the tavern as TAVERN_HOSTS=${f.host ?? "<name>"} tavern start (several names separated by commas).`,
+    }
+  },
   "not-found": () => ({
     what: "The requested item could not be found",
     next: "Check that the item still exists and try again.",

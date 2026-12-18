@@ -6,8 +6,8 @@
 // never travels either way. A caller that goes away stops the call: the request's abort interrupts its fiber, and an SSE
 // reader's cancel its stream, the model's request with them.
 //
-// Only a caller that is not a web page, or the tavern's own page, gets in (`gate`): an outside page must not spend the
-// player's model credit.
+// Who may call a door at all is decided before any of this, by the gate in front of every route (request-gate.ts): an
+// outside page must not spend the player's model credit.
 import { TavernApi } from "@effect-tavern/runtime/src/api.ts"
 import { doors, type Door, type DoorName } from "@effect-tavern/runtime/src/capabilities/doors.ts"
 import {
@@ -24,38 +24,6 @@ import { HttpApiBuilder } from "effect/http-api"
 import { InvalidRequest } from "./errors.ts"
 import { diagnose, publicFailure } from "./failure.ts"
 import type { Library } from "./library.ts"
-
-/** A name no rebinding can point at a page's own server: an address, or `localhost` (RFC 6761). */
-const unrebindable = (hostname: string) =>
-  hostname === "localhost" ||
-  hostname.endsWith(".localhost") ||
-  /^\d{1,3}(\.\d{1,3}){3}$/.test(hostname) ||
-  (hostname.startsWith("[") && hostname.endsWith("]"))
-
-/** Why a request may not call a capability, or nothing. A caller that is no web page (a command, an SDK, the app's own
- *  page answered in-process) sends neither `Origin` nor `Sec-Fetch-Site`. A page sends one of them, and may call only
- *  from the tavern's own origin, at an address or `localhost`: another site's page is refused by its origin (a
- *  `no-cors` POST carries it too), and one that rebinds its own name to this machine by the name it is reached at. */
-const gate = (headers: Readonly<Record<string, string | undefined>>): string | undefined => {
-  const site = headers["sec-fetch-site"]
-  const origin = headers["origin"]
-  if (site === undefined && origin === undefined) return undefined
-  const host = headers["host"] ?? ""
-  if (site !== undefined && site !== "same-origin" && site !== "none") return `a ${site} page may not call a capability`
-  if (origin !== undefined) {
-    let from: string | undefined
-    try {
-      from = new URL(origin).host
-    } catch {}
-    if (from !== host) return `a page from ${origin} may not call a capability`
-  }
-  let hostname = ""
-  try {
-    hostname = new URL(`http://${host}`).hostname
-  } catch {}
-  if (!unrebindable(hostname)) return `a page at ${host} may not call a capability`
-  return undefined
-}
 
 /** The route or the model a request names: `route` a stage whose routing every call takes, or `provider` and `model`
  *  together. */
@@ -122,30 +90,23 @@ export const capabilityDoors = (
   const call = (door: AnyDoor, input: unknown, url: string) =>
     Effect.suspend(() => routed(door.run(input), lib.capabilityModels(pickOf(url, scripted)), lib.sandbox))
 
-  const refusal = (reason: string) =>
-    HttpServerResponse.jsonUnsafe({ code: "rejected", message: reason }, { status: 403 })
-
-  /** What a request's body asks of the door, or why it may not. */
+  /** What a request's body asks of the door. */
   const opening = (name: DoorName, request: HttpServerRequest.HttpServerRequest) =>
-    Effect.gen(function* () {
-      const refused = gate(request.headers)
-      if (refused) return { refused: refusal(refused) }
-      const text = yield* request.text.pipe(Effect.orElseSucceed(() => ""))
-      return { input: inputOf(name, doorOf(name), text) }
-    })
+    request.text.pipe(
+      Effect.orElseSucceed(() => ""),
+      Effect.map((text) => inputOf(name, doorOf(name), text)),
+    )
 
   const answered = (name: DoorName) => (request: HttpServerRequest.HttpServerRequest) =>
     Effect.gen(function* () {
-      const opened = yield* opening(name, request)
-      if (opened.refused) return opened.refused
-      const output = yield* call(doorOf(name), opened.input, request.url)
+      const input = yield* opening(name, request)
+      const output = yield* call(doorOf(name), input, request.url)
       return HttpServerResponse.jsonUnsafe(output)
     }).pipe(Effect.catchCause((cause) => Effect.succeed(badHttp(cause))))
 
   const streamed = (name: DoorName) => (request: HttpServerRequest.HttpServerRequest) =>
     Effect.gen(function* () {
-      const opened = yield* opening(name, request)
-      if (opened.refused) return opened.refused
+      const input = yield* opening(name, request)
       const door = doorOf(name)
       const frames = Stream.callback<Frame>((queue) =>
         Effect.gen(function* () {
@@ -153,7 +114,7 @@ export const capabilityDoors = (
             emit: (e: CapabilityTraceEvent) =>
               e.kind === "delta" ? Queue.offer(queue, e).pipe(Effect.asVoid) : Effect.void,
           }
-          const exit = yield* call(door, opened.input, request.url).pipe(
+          const exit = yield* call(door, input, request.url).pipe(
             Effect.provideService(TraceSinkRef, sink),
             Effect.exit,
           )

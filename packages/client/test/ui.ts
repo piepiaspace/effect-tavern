@@ -33,7 +33,7 @@ import type {
 export type FixtureHandler = (req: Request) => Response | Promise<Response>
 export type FixtureRoute = FixtureHandler | Blob | Uint8Array | string
 export type FixtureHost = {
-  /** Real or custom server handler mounted under `/api` and `/api/*` (e.g. `app(tavern(...).handler)`). */
+  /** Real or custom server handler mounted under `/api` and `/api/*` (e.g. `app(tavern(...).handler, { bind: "127.0.0.1", hosts: [], lang: "en" })`). */
   api?: FixtureHandler
   /** Extra routes keyed by pathname (e.g. `"/__fixture/custom.yaml": yamlText`). `GET /__fixture/ferry.zip` is built in. */
   routes?: Record<string, FixtureRoute>
@@ -331,7 +331,10 @@ const fixtures: FixtureEntry[] = [
     [],
     () => {
       const data = openData(":memory:")
-      return { api: app(tavern({ data }).handler), close: () => data.close() }
+      return {
+        api: app(tavern({ data }).handler, { bind: "127.0.0.1", hosts: [], lang: "en" }),
+        close: () => data.close(),
+      }
     },
   ],
   [
@@ -340,7 +343,10 @@ const fixtures: FixtureEntry[] = [
     [],
     () => {
       const data = openData(":memory:")
-      return { api: app(tavern({ data }).handler), close: () => data.close() }
+      return {
+        api: app(tavern({ data }).handler, { bind: "127.0.0.1", hosts: [], lang: "en" }),
+        close: () => data.close(),
+      }
     },
   ],
   [
@@ -603,7 +609,7 @@ function createMediaUiHost(): FixtureHost {
   })
 
   return {
-    api: app(handler),
+    api: app(handler, { bind: "127.0.0.1", hosts: [], lang: "en" }),
     media,
     routes: {
       "/__fixture/sketch-ferry.zip": sketchZip(),

@@ -138,6 +138,10 @@ export interface Config {
   readonly log: Level
   /** Open the page once a `tavern start` on a terminal answers (`--no-open` turns it off). */
   readonly open: boolean
+  /** The names a running tavern answers to beyond addresses and `localhost` (TAVERN_HOSTS, comma-separated): a reverse
+   *  proxy's domain, say, or a single label or `.local` name while it listens on loopback alone. Anything else is
+   *  refused (request-gate.ts). */
+  readonly hosts: readonly string[]
   /** The release asset `tavern update` fetches instead of the binary's own (TAVERN_ASSET: a self-built mirror for
    *  another machine, and the tests). */
   readonly asset?: string
@@ -148,6 +152,20 @@ const level = (value: string): Level => {
   if (!(levels as readonly string[]).includes(value))
     throw new Error(`TAVERN_LOG=${value} is not a log level (${levels.join(", ")})`)
   return value as Level
+}
+
+const LABEL = "[a-z0-9_](?:[a-z0-9_-]{0,61}[a-z0-9_])?"
+const NAME = new RegExp(`^(?=.{1,253}$)${LABEL}(?:\\.${LABEL})*$`)
+/** TAVERN_HOSTS: host names, comma-separated, lowercased; no scheme, port, path or wildcard. */
+export const hostNames = (value: string | undefined): readonly string[] => {
+  const names = (value ?? "")
+    .split(",")
+    .map((n) => n.trim().toLowerCase())
+    .filter(Boolean)
+  for (const name of names)
+    if (!NAME.test(name))
+      throw new Error(`TAVERN_HOSTS=${value}: ${name} is not a host name (a bare name such as tavern.example.com)`)
+  return names
 }
 
 const port = (name: string, value: string) => {
@@ -183,6 +201,7 @@ export const config = (
     fake: flags.fake || world.env["MODEL"] === "fake",
     log: flags.log ?? level(env("TAVERN_LOG")?.value ?? "full"),
     open: flags.open ?? true,
+    hosts: hostNames(world.env["TAVERN_HOSTS"]),
     ...(asset && { asset }),
     version: world.self?.version ?? version,
   }

@@ -42,7 +42,7 @@ A failure is `{ code, message, capability }`:
 | `sandbox-fault` | The card's code failed or ran past its limits |
 | `policy-conflict`, `missing-established-facts` | The input asks for something the capability will not do |
 
-Any program can call, as long as it is not a web page. In a browser, only the tavern's own page may call, when it is opened at an IP address or `localhost`. A page from any other site gets `403`, so it cannot spend your model credit.
+Any program can call, as long as it is not a web page. In a browser, only the tavern's own page may call, opened by a name the tavern answers to (see [Run and maintain](/reference/#run-and-maintain)). A page from any other site gets `403`, so it cannot spend your model credit.
 
 ## On the command line
 

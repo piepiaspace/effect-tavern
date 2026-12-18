@@ -101,7 +101,7 @@ test("the same input through the Promise, HTTP and CLI doors gets the same answe
     assert.equal(fromStdin.code, 0, fromStdin.err)
     // and against a running tavern, over the network
     const running = tavern({ data: open(":memory:"), model: () => scripted, pinned: true, scripted: true })
-    const server = listen(app(running.handler), "127.0.0.1", 0)
+    const server = listen(app(running.handler, { bind: "127.0.0.1", hosts: [], lang: "en" }), "127.0.0.1", 0)
     const remote = await cli(
       ["capability", "polish", "--server", `http://127.0.0.1:${server.port}`, "--file", file],
       env,
@@ -212,48 +212,6 @@ test("every door answers over HTTP, and refuses an input that is not its own", a
     }),
   )
   assert.equal(half.status, 400)
-})
-
-test("an outside web page cannot call a capability: another origin, another site, or a name rebound to this machine", async () => {
-  let asked = 0
-  const counted = fake((call) => (asked++, defaultAnswer(readStage(call), { options: [] })))
-  const { handler } = tavern({ data: open(":memory:"), model: () => counted, pinned: true })
-  const page = (url: string, headers: Record<string, string>) =>
-    handler(
-      new Request(url, {
-        method: "POST",
-        headers: { host: new URL(url).host, ...headers },
-        body: JSON.stringify(polishInput),
-      }),
-    )
-  const refused = [
-    await page("http://127.0.0.1:7777/capabilities/polish", {
-      origin: "https://evil.example",
-      "sec-fetch-site": "cross-site",
-    }),
-    // a no-cors POST from an older browser: its origin alone
-    await page("http://127.0.0.1:7777/capabilities/polish", {
-      origin: "https://evil.example",
-      "content-type": "text/plain",
-    }),
-    await page("http://127.0.0.1:7777/capabilities/polish", { "sec-fetch-site": "same-site" }),
-    // DNS rebinding: the page's own name, now pointing here, is same-origin to itself
-    await page("http://evil.example:7777/capabilities/polish", {
-      origin: "http://evil.example:7777",
-      "sec-fetch-site": "same-origin",
-    }),
-  ]
-  for (const r of refused) assert.equal(r.status, 403)
-  assert.equal(asked, 0)
-  // the tavern's own page, at its address, and any caller that is no page
-  const own = await page("http://127.0.0.1:7777/capabilities/polish", {
-    origin: "http://127.0.0.1:7777",
-    "sec-fetch-site": "same-origin",
-  })
-  assert.equal(own.status, 200)
-  const local = await page("http://localhost:7777/capabilities/polish", { origin: "http://localhost:7777" })
-  assert.equal(local.status, 200)
-  assert.equal((await page("http://tavern.example/capabilities/polish", {})).status, 200)
 })
 
 /** A model that waits until its request is cancelled, and says when it was. */
