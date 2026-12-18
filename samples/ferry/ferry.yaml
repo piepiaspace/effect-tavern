@@ -241,307 +241,232 @@ media:
   bgm: { theater: score }
 
 views:
+  # The ferry's signboard under the newest turn: an inline box of a declared height, as wide as the reading column.
+  # The river at its foot rises with 潮位; the ferryman's portrait opens in the host lightbox; the score plays here.
+  # The ferryman's unspoken thoughts (`inner`, off by default) need no view: switched on, they read as a theater.
   - id: ferry_hud
     label: 沧江渡口风物栏
     residency: latest
+    frame: { height: 124 }
     css: |
-      .hud {
-        border-radius: var(--radius, 8px);
-        background: var(--surface-1);
-        box-shadow: inset 0 0 0 1px var(--line);
-        padding: 8px 12px;
+      :root {
+        --sky: light-dark(#f2eee4, #141a1e);
+        --ink: light-dark(#28313a, #dde3e4);
+        --soft: light-dark(#6e7780, #8f9ba2);
+        --water: light-dark(#a9c1c8, #27434d);
+        --water-edge: light-dark(#7fa2ad, #3d6573);
+        --lamp: light-dark(#a8741c, #e3ac4c);
+        --chip: light-dark(rgba(255, 255, 255, 0.6), rgba(255, 255, 255, 0.06));
+        font: 13px/1.5 system-ui, "PingFang SC", "Noto Sans SC", sans-serif;
+        color: var(--ink);
       }
-      .hud > summary {
-        list-style: none;
-        cursor: pointer;
-        display: flex;
-        align-items: center;
-        justify-content: space-between;
-        gap: 8px;
-        font-size: var(--text-sm, 12.5px);
-        color: var(--ink-2);
-        user-select: none;
-      }
-      .hud > summary::-webkit-details-marker { display: none; }
-      .row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
-      .badge {
-        display: inline-flex;
-        align-items: center;
-        padding: 2px 8px;
-        border-radius: 999px;
-        font-size: var(--text-xs, 11px);
-        background: var(--alpha-1);
-        color: var(--ink-2);
-      }
-      .muted { color: var(--ink-3); font-size: var(--text-sm, 12.5px); }
-      .hud[data-weather="雨"] {
-        background: color-mix(in oklab, var(--surface-2) 86%, var(--ink) 4%);
-      }
-      .tide-meter {
+      html, body { height: 100%; margin: 0; }
+      .board {
         position: relative;
-        display: inline-block;
-        width: 76px;
-        height: 6px;
-        border-radius: 999px;
-        background: var(--alpha-2);
-        overflow: hidden;
-      }
-      .tide-meter::after {
-        content: "";
-        display: block;
+        box-sizing: border-box;
         height: 100%;
-        width: calc(clamp(0, var(--ratio, 0), 1) * 100%);
-        border-radius: inherit;
-        background: var(--ink);
-      }
-      .cast {
-        margin-top: 10px;
-        padding-top: 10px;
-        box-shadow: inset 0 1px 0 var(--line);
-        display: flex;
-        flex-wrap: wrap;
-        gap: 12px;
-      }
-      .person { display: flex; align-items: center; gap: 8px; min-width: 0; }
-      .person[hidden] { display: none; }
-      .avatar {
-        width: 40px;
-        height: 40px;
-        border-radius: var(--radius);
-        object-fit: cover;
-        cursor: pointer;
-        background: var(--alpha-1);
-      }
-      .bgm {
-        margin-top: 10px;
-        padding-top: 10px;
-        box-shadow: inset 0 1px 0 var(--line);
-        display: flex;
-        align-items: center;
-        justify-content: space-between;
-        flex-wrap: wrap;
+        overflow: hidden;
+        border-radius: 12px;
+        background: var(--sky);
+        display: grid;
+        grid-template-rows: 1fr auto;
+        padding: 12px 14px 10px;
         gap: 8px;
       }
-      .bgm-main { display: flex; align-items: center; gap: 8px; min-width: 0; }
-      .bgm-btn {
+      .river {
+        position: absolute;
+        inset: auto 0 0 0;
+        height: calc(12px + var(--tide, 0) * 52px);
+        background: linear-gradient(180deg, var(--water-edge), var(--water) 6px);
+        opacity: 0.75;
+        transition: height 900ms ease;
+      }
+      .river::before {
+        content: "";
+        position: absolute;
+        left: 0;
+        right: 0;
+        top: -5px;
+        height: 6px;
+        background: radial-gradient(10px 5px at 10px 6px, var(--water-edge) 98%, transparent) 0 0 / 20px 6px repeat-x;
+      }
+      .board[data-weather="雨"]::after {
+        content: "";
+        position: absolute;
+        inset: 0;
+        pointer-events: none;
+        background: repeating-linear-gradient(105deg, transparent 0 9px, light-dark(rgba(60, 80, 95, 0.12), rgba(200, 220, 230, 0.08)) 9px 10px);
+      }
+      .top, .score { position: relative; z-index: 1; display: flex; align-items: center; gap: 12px; min-width: 0; }
+      .portrait {
+        flex: none;
+        width: 88px;
+        aspect-ratio: 16 / 9;
+        padding: 0;
+        border: 0;
+        border-radius: 6px;
+        overflow: hidden;
+        background: var(--water);
+        cursor: zoom-in;
+      }
+      .portrait img { display: block; width: 100%; height: 100%; object-fit: cover; }
+      .portrait[hidden] { display: none; }
+      .name { margin: 0; font: 700 17px/1.2 "Songti SC", "Noto Serif SC", Georgia, serif; letter-spacing: 0.12em; }
+      .facts { margin: 4px 0 0; color: var(--soft); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+      .facts b { color: var(--ink); font-weight: 500; }
+      .score[hidden] { display: none; }
+      .play {
+        flex: none;
         width: 26px;
         height: 26px;
-        flex: none;
-        display: inline-grid;
+        display: grid;
         place-items: center;
-        border: 1px solid var(--line);
-        border-radius: 999px;
-        background: var(--alpha-1);
+        padding: 0;
+        border: 1px solid color-mix(in srgb, var(--ink) 25%, transparent);
+        border-radius: 50%;
+        background: var(--chip);
         color: var(--ink);
         cursor: pointer;
-        padding: 0;
-        transition: background-color 140ms ease, border-color 140ms ease;
       }
-      .bgm-btn:hover { background: var(--alpha-2); }
-      .bgm-btn[aria-pressed="true"] { background: var(--ink); color: var(--surface-1); border-color: var(--ink); }
-      .bgm-btn .icon-pause,
-      .bgm-btn[aria-pressed="true"] .icon-play { display: none; }
-      .bgm-btn[aria-pressed="true"] .icon-pause { display: block; }
-      .bgm-bars { display: inline-flex; align-items: flex-end; gap: 2px; height: 10px; }
-      .bgm-bars i {
-        display: block;
-        width: 2px;
-        height: 4px;
-        border-radius: 1px;
-        background: var(--ink-3);
-        transition: height 160ms ease, background-color 160ms ease;
-      }
-      .bgm[data-playing="true"] .bgm-bars i {
-        background: var(--ink);
-        animation: ferry-bar 900ms ease-in-out infinite alternate;
-      }
-      .bgm[data-playing="true"] .bgm-bars i:nth-child(2) { animation-delay: 220ms; }
-      .bgm[data-playing="true"] .bgm-bars i:nth-child(3) { animation-delay: 440ms; }
-      @keyframes ferry-bar {
-        from { height: 3px; }
-        to { height: 10px; }
-      }
-      .bgm-tracks { display: flex; align-items: center; gap: 4px; }
-      .bgm-pill {
+      .play[aria-pressed="true"] { background: var(--lamp); border-color: var(--lamp); color: var(--sky); }
+      .play .pause, .play[aria-pressed="true"] .start { display: none; }
+      .play[aria-pressed="true"] .pause { display: block; }
+      .track { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+      .tracks { margin-left: auto; display: flex; gap: 4px; }
+      .tracks button {
+        padding: 2px 9px;
         border: 1px solid transparent;
         border-radius: 999px;
-        padding: 2px 8px;
-        font-size: var(--text-xs, 11px);
-        background: transparent;
-        color: var(--ink-3);
+        background: none;
+        color: var(--soft);
+        font: inherit;
+        font-size: 12px;
         cursor: pointer;
-        transition: background-color 140ms ease, color 140ms ease, border-color 140ms ease;
+        white-space: nowrap;
       }
-      .bgm-pill:hover { color: var(--ink-2); background: var(--alpha-1); }
-      .bgm-pill[aria-pressed="true"] {
-        background: var(--alpha-1);
-        color: var(--ink);
-        border-color: var(--line);
+      .tracks button[aria-pressed="true"] { background: var(--chip); color: var(--ink); border-color: color-mix(in srgb, var(--ink) 18%, transparent); }
+      @media (max-width: 420px) {
+        .tracks { display: none; }
       }
     html: |
-      <details class="hud" id="hud" open>
-        <summary>
-          <span class="row">
-            <strong>白沙渡</strong>
-            <span class="badge" id="moor"></span>
-            <span class="badge" id="weather"></span>
-          </span>
-          <span class="tide-meter" id="tide" aria-hidden="true"></span>
-        </summary>
-        <div class="cast">
-          <div class="person" id="ferryman-wrap">
-            <img class="avatar" id="ferryman-img" alt="守渡船夫" />
-            <div>
-              <div id="char-name"></div>
-              <div class="muted">守渡船夫</div>
-            </div>
+      <section class="board" id="board">
+        <div class="river" id="river" aria-hidden="true"></div>
+        <div class="top">
+          <button type="button" class="portrait" id="portrait" hidden><img id="portrait-img" alt="" /></button>
+          <div>
+            <p class="name">白沙渡</p>
+            <p class="facts" id="facts"></p>
           </div>
         </div>
-        <div class="bgm" id="bgm" data-playing="false" hidden>
-          <div class="bgm-main">
-            <button type="button" class="bgm-btn" id="bgm-toggle" aria-label="播放背景音乐" aria-pressed="false">
-              <svg class="icon-play" width="10" height="10" viewBox="0 0 12 12" aria-hidden="true"><path d="M3 2.2v7.6L10 6z" fill="currentColor"/></svg>
-              <svg class="icon-pause" width="10" height="10" viewBox="0 0 12 12" aria-hidden="true"><path d="M2.5 2.2h2.6v7.6H2.5zm4.4 0h2.6v7.6H6.9z" fill="currentColor"/></svg>
-            </button>
-            <span class="bgm-bars" aria-hidden="true"><i></i><i></i><i></i></span>
-            <span class="muted" id="bgm-label"></span>
-          </div>
-          <div class="bgm-tracks" id="bgm-tracks"></div>
-          <audio id="bgm-audio" loop preload="metadata"></audio>
+        <div class="score" id="score" hidden>
+          <button type="button" class="play" id="play" aria-pressed="false" aria-label="播放">
+            <svg class="start" width="10" height="10" viewBox="0 0 12 12" aria-hidden="true"><path d="M3 2.2v7.6L10 6z" fill="currentColor"/></svg>
+            <svg class="pause" width="10" height="10" viewBox="0 0 12 12" aria-hidden="true"><path d="M2.5 2.2h2.6v7.6H2.5zm4.4 0h2.6v7.6H6.9z" fill="currentColor"/></svg>
+          </button>
+          <span class="track" id="track"></span>
+          <span class="tracks" id="tracks"></span>
+          <audio id="audio" loop preload="metadata"></audio>
         </div>
-      </details>
+      </section>
     script: |
-      const hud = document.getElementById("hud") as HTMLDetailsElement
-      const moor = document.getElementById("moor")!
-      const weather = document.getElementById("weather")!
-      const tide = document.getElementById("tide")!
-      const charName = document.getElementById("char-name")!
-      const ferrymanWrap = document.getElementById("ferryman-wrap")!
-      const ferrymanImg = document.getElementById("ferryman-img") as HTMLImageElement
-      const bgmEl = document.getElementById("bgm")!
-      const bgmToggle = document.getElementById("bgm-toggle") as HTMLButtonElement
-      const bgmLabel = document.getElementById("bgm-label")!
-      const bgmTracks = document.getElementById("bgm-tracks")!
-      const bgmAudio = document.getElementById("bgm-audio") as HTMLAudioElement
-
+      const TIDE = ["退潮", "平水", "涨潮", "满潮"]
       const TRACK_IDS = ["clear_water", "night_rain"] as const
       type TrackId = (typeof TRACK_IDS)[number]
 
-      let ferrymanId: NonNullable<typeof tavern.current.media.portraits.ferryman>["id"] | "" = ""
-      let activeTrack: TrackId | "" = ""
-      let manualTrack: TrackId | "" = ""
-      let playing = false
+      const board = document.getElementById("board")!
+      const portrait = document.getElementById("portrait") as HTMLButtonElement
+      const portraitImg = document.getElementById("portrait-img") as HTMLImageElement
+      const score = document.getElementById("score")!
+      const play = document.getElementById("play") as HTMLButtonElement
+      const trackLabel = document.getElementById("track")!
+      const tracks = document.getElementById("tracks")!
+      const audio = document.getElementById("audio") as HTMLAudioElement
 
-      ferrymanImg.addEventListener("click", () => {
+      let ferrymanId: NonNullable<typeof tavern.current.media.portraits.ferryman>["id"] | "" = ""
+      let active: TrackId | "" = ""
+      let chosen: TrackId | "" = ""
+
+      portrait.addEventListener("click", () => {
         if (ferrymanId) tavern.lightbox("ferryman", ferrymanId)
       })
 
-      function syncPlayUi() {
-        bgmEl.dataset.playing = String(playing)
-        bgmToggle.setAttribute("aria-pressed", String(playing))
-        bgmToggle.setAttribute("aria-label", playing ? "暂停背景音乐" : "播放背景音乐")
-        for (const btn of bgmTracks.querySelectorAll<HTMLButtonElement>("button[data-track]")) {
-          btn.setAttribute("aria-pressed", String(btn.dataset.track === activeTrack))
+      const syncPlay = () => {
+        const on = !audio.paused
+        play.setAttribute("aria-pressed", String(on))
+        play.setAttribute("aria-label", on ? "暂停" : "播放")
+        for (const btn of tracks.querySelectorAll<HTMLButtonElement>("button")) {
+          btn.setAttribute("aria-pressed", String(btn.dataset.track === active))
         }
       }
-
-      function selectTrack(id: TrackId, autoplay: boolean) {
+      const select = (id: TrackId, start: boolean) => {
         const item = tavern.media("ferry_bgm", id)
         if (!item?.src) return
-        const changed = activeTrack !== id || bgmAudio.src !== item.src
-        activeTrack = id
-        bgmLabel.textContent = item.label || id
-        if (changed) bgmAudio.src = item.src
-        if (autoplay) {
-          bgmAudio.play().catch(() => {
-            playing = false
-            syncPlayUi()
-          })
-        }
-        syncPlayUi()
+        if (active !== id) audio.src = item.src
+        active = id
+        trackLabel.textContent = item.label || id
+        if (start) audio.play().catch(syncPlay)
+        syncPlay()
       }
-
-      bgmAudio.addEventListener("play", () => {
-        playing = true
-        syncPlayUi()
-      })
-      bgmAudio.addEventListener("pause", () => {
-        playing = false
-        syncPlayUi()
-      })
-      bgmToggle.addEventListener("click", () => {
-        if (playing) {
-          bgmAudio.pause()
-        } else if (activeTrack) {
-          selectTrack(activeTrack, true)
-        }
+      audio.addEventListener("play", syncPlay)
+      audio.addEventListener("pause", syncPlay)
+      play.addEventListener("click", () => {
+        if (!audio.paused) audio.pause()
+        else if (active) select(active, true)
       })
 
       function render(snap: typeof tavern.current) {
+        // The colors are written with light-dark(): follow the host's light or dark.
+        document.documentElement.style.colorScheme = snap.theme.scheme
         const s = snap.state
-        hud.dataset.weather = s.天气 ?? ""
-        moor.textContent = s.boat?.moor ?? ""
-        weather.textContent = s.天气 ?? ""
-        const ratio = Math.max(0, Math.min(1, Number(s.潮位 ?? 0) / 3))
-        tide.style.setProperty("--ratio", String(ratio))
-        charName.textContent = snap.names.char ?? "船夫"
+        const tide = Math.max(0, Math.min(3, Number(s.潮位 ?? 0)))
+        board.dataset.weather = s.天气 ?? ""
+        board.style.setProperty("--tide", String(tide / 3))
+        const facts = document.getElementById("facts")!
+        facts.replaceChildren()
+        for (const [i, text] of [s.boat?.moor ?? "", s.天气 ?? "", TIDE[tide]].entries()) {
+          if (i) facts.append(" · ")
+          const b = document.createElement("b")
+          b.textContent = text
+          facts.append(b)
+        }
 
         const fm = snap.media.portraits.ferryman
-        ferrymanWrap.hidden = !fm
+        portrait.hidden = !fm?.src
         if (fm?.src) {
-          ferrymanImg.src = fm.src
+          if (portraitImg.src !== fm.src) portraitImg.src = fm.src
+          portraitImg.alt = fm.label
+          portrait.setAttribute("aria-label", `${fm.label}（放大）`)
           ferrymanId = fm.id
         }
 
-        const available = TRACK_IDS.map((id) => ({ id, item: tavern.media("ferry_bgm", id) })).filter((x) => x.item?.src)
-        bgmEl.hidden = available.length === 0
-        if (available.length) {
-          if (bgmTracks.childElementCount !== available.length) {
-            bgmTracks.replaceChildren()
-            for (const t of available) {
+        const available = TRACK_IDS.filter((id) => tavern.media("ferry_bgm", id)?.src)
+        score.hidden = available.length === 0
+        if (!available.length) return
+        if (tracks.childElementCount !== available.length) {
+          tracks.replaceChildren(
+            ...available.map((id) => {
               const btn = document.createElement("button")
               btn.type = "button"
-              btn.className = "bgm-pill"
-              btn.dataset.track = t.id
-              btn.textContent = t.item!.label || t.id
+              btn.dataset.track = id
+              btn.textContent = tavern.media("ferry_bgm", id)!.label || id
               btn.addEventListener("click", () => {
-                manualTrack = t.id
-                selectTrack(t.id, true)
+                chosen = id
+                select(id, true)
               })
-              bgmTracks.appendChild(btn)
-            }
-          }
-          const sceneTrack: TrackId =
-            snap.media.bgm?.id === "night_rain" || snap.media.bgm?.id === "clear_water"
-              ? snap.media.bgm.id
-              : s.天气 === "雨"
-                ? "night_rain"
-                : "clear_water"
-          const nextTrack = manualTrack || sceneTrack
-          if (nextTrack !== activeTrack) selectTrack(nextTrack, playing)
-          else syncPlayUi()
+              return btn
+            }),
+          )
         }
+        const scene: TrackId =
+          snap.media.bgm?.id === "night_rain" || snap.media.bgm?.id === "clear_water"
+            ? snap.media.bgm.id
+            : s.天气 === "雨"
+              ? "night_rain"
+              : "clear_water"
+        const next = chosen || scene
+        if (next !== active) select(next, !audio.paused)
+        else syncPlay()
       }
 
-      render(tavern.current)
-      tavern.subscribe(render)
-  - id: ferry_letter
-    label: 船夫心声
-    consumes: [inner]
-    css: |
-      blockquote {
-        margin: 0;
-        padding: 10px 14px;
-        border-inline-start: 2px solid var(--line-strong);
-        color: var(--ink-2);
-        font-family: var(--font-prose, Georgia, serif);
-        line-height: 1.65;
-      }
-    html: '<blockquote><p id="letter"></p></blockquote>'
-    script: |
-      const el = document.getElementById("letter")!
-      const render = (snap: typeof tavern.current) => {
-        el.textContent = typeof snap.value === "string" ? snap.value : ""
-      }
       render(tavern.current)
       tavern.subscribe(render)

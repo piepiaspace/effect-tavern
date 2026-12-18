@@ -1,8 +1,8 @@
 # Neutral, minimal card template passing `tavern card check` with zero errors and warnings.
-# Copy this file to start a new card: replace names, prose, fields, and view styling.
+# Copy this file to start a new card: replace names, prose, fields, and the view's look.
 id: starter
 title: 起点模板
-summary: 中立最小模板卡：演示状态树与阶梯（x-bands/meta）、卡片逻辑派生量（derived）与沙箱流内视图（window.tavern）。
+summary: 中立最小模板卡：演示状态树与阶梯（x-bands/meta）、卡片逻辑派生量（derived）、作曲区选项小剧场与一条自带样式的流内状态栏视图（window.tavern）。
 version: "1.0"
 source: hand
 names:
@@ -78,89 +78,84 @@ theaters:
     schema: { type: array, items: { type: string }, maxItems: 3 }
     text: 接下来你可以说的话或做的举动，至多三条，每条一句。
 views:
+  # A strip under the newest turn. An inline view is a box as wide as the reading column and as tall as frame.height;
+  # the document inside is this card's own, so it brings its own margins, fonts and colors.
   - id: hud
     label: 状态栏
+    surface: inline
     residency: latest
-    consumes: [options]
+    frame: { height: 112 }
     css: |
-      .card {
+      :root {
+        --paper: light-dark(#f8f3ea, #25211c);
+        --edge: light-dark(#e6dccb, #3a3229);
+        --ink: light-dark(#2f2a24, #ede5d8);
+        --soft: light-dark(#7c7164, #a99d8e);
+        --frost: light-dark(#5f7d99, #8fb1d0);
+        --ember: light-dark(#b6582c, #ea8d58);
+        --track: light-dark(#ebe2d3, #352e26);
+        font: 14px/1.5 system-ui, "PingFang SC", "Noto Sans SC", sans-serif;
+        color: var(--ink);
+      }
+      html, body { height: 100%; margin: 0; }
+      .strip {
+        box-sizing: border-box;
+        height: 100%;
         display: flex;
         flex-direction: column;
-        gap: 8px;
-        background: var(--surface-2);
-        color: var(--ink);
-        border-radius: var(--radius-card, 12px);
-        box-shadow: inset 0 0 0 1px var(--line);
-        padding: 12px 16px;
+        justify-content: center;
+        gap: 12px;
+        padding: 0 18px;
+        border-radius: 12px;
+        background: var(--paper);
+        box-shadow: inset 0 0 0 1px var(--edge);
       }
-      .kv { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; }
-      .muted { color: var(--ink-3); font-size: var(--text-sm, 12.5px); }
-      .meter {
-        position: relative;
-        height: 6px;
-        border-radius: 999px;
-        background: var(--alpha-2);
-        overflow: hidden;
-      }
-      .meter::after {
-        content: "";
+      .line { display: flex; align-items: baseline; gap: 10px; min-width: 0; }
+      .name { font-family: "Songti SC", "Noto Serif SC", Georgia, serif; font-size: 16px; font-weight: 700; }
+      .scene, .pack { color: var(--soft); font-size: 12.5px; white-space: nowrap; }
+      .pack { margin-left: auto; }
+      .pack b { color: var(--ink); font-weight: 600; font-variant-numeric: tabular-nums; }
+      .trust { display: flex; align-items: center; gap: 10px; font-size: 12.5px; color: var(--soft); }
+      .meter { flex: 1; height: 6px; border-radius: 999px; background: var(--track); overflow: hidden; }
+      .meter i {
         display: block;
         height: 100%;
-        width: calc(clamp(0, var(--ratio, 0), 1) * 100%);
+        width: calc(var(--ratio, 0) * 100%);
         border-radius: inherit;
-        background: var(--ink);
+        background: var(--tone, var(--soft));
+        transition: width 400ms ease;
       }
-      .meter[data-tone="ok"]::after { background: var(--ok); }
-      .meter[data-tone="danger"]::after { background: var(--danger); }
-      .row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
-      .chip {
-        appearance: none;
-        border: 0;
-        background: var(--fill);
-        color: var(--ink);
-        font: inherit;
-        font-size: var(--text-sm, 12.5px);
-        padding: 5px 10px;
-        border-radius: 999px;
-        cursor: pointer;
-      }
-      .chip:hover { background: var(--fill-hover); }
+      .strip[data-band="cold"] { --tone: var(--frost); }
+      .strip[data-band="warm"] { --tone: var(--ember); }
+      .band { min-width: 2.5em; text-align: right; color: var(--tone, var(--ink)); font-weight: 600; }
     html: |
-      <section class="card">
-        <div class="kv">
-          <strong id="char"></strong>
-          <span class="muted" id="meta"></span>
+      <section class="strip" id="strip">
+        <div class="line">
+          <span class="name" id="char"></span>
+          <span class="scene" id="scene"></span>
+          <span class="pack">随身 <b id="pack">0</b> 件</span>
         </div>
-        <div class="meter" id="trust" role="meter" aria-label="信任"></div>
-        <div class="muted">随身物件：<span id="pack">0</span> 件</div>
-        <div class="row" id="chips"></div>
+        <div class="trust">
+          <span>信任</span>
+          <span class="meter" id="trust" role="meter" aria-label="信任" aria-valuemin="0" aria-valuemax="10"><i></i></span>
+          <span class="band" id="band"></span>
+        </div>
       </section>
     script: |
-      const QUICK = [
-        { label: "添柴", prompt: "我往壁炉里添了一块木柴，顺口问起前方的路况。" },
-        { label: "倒茶", prompt: "我替自己和对方各添了半杯热茶。" },
-      ]
+      const strip = document.getElementById("strip")!
+      const meter = document.getElementById("trust")!
       function render(snap: typeof tavern.current) {
+        // The colors above are written with light-dark(): follow the host's light or dark.
+        document.documentElement.style.colorScheme = snap.theme.scheme
         const s = snap.state
         const trust = snap.meta["/trust"]
         document.getElementById("char")!.textContent = snap.names.char ?? "同行者"
-        document.getElementById("meta")!.textContent = `${s.scene.place} · ${s.scene.time} · ${trust?.bandLabel ?? ""}`
-        const meter = document.getElementById("trust")!
-        meter.style.setProperty("--ratio", String(trust?.ratio ?? 0))
-        meter.dataset.tone = trust?.band === "cold" ? "danger" : trust?.band === "warm" ? "ok" : ""
+        document.getElementById("scene")!.textContent = `${s.scene.place} · ${s.scene.time}`
         document.getElementById("pack")!.textContent = String(snap.derived.pack_total ?? 0)
-        const chips = document.getElementById("chips")!
-        chips.replaceChildren()
-        const opts = Array.isArray(snap.value) ? (snap.value as string[]) : []
-        const items = opts.length ? opts.map((o) => ({ label: o, prompt: o })) : QUICK
-        for (const item of items) {
-          const btn = document.createElement("button")
-          btn.type = "button"
-          btn.className = "chip"
-          btn.textContent = item.label
-          btn.addEventListener("click", () => tavern.fill(item.prompt))
-          chips.appendChild(btn)
-        }
+        document.getElementById("band")!.textContent = trust?.bandLabel ?? ""
+        strip.dataset.band = trust?.band ?? ""
+        meter.style.setProperty("--ratio", String(trust?.ratio ?? 0))
+        meter.setAttribute("aria-valuenow", String(s.trust))
       }
       render(tavern.current)
       tavern.subscribe(render)
