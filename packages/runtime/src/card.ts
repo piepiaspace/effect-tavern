@@ -162,7 +162,9 @@ export const Card = Schema.Struct({
 })
 export type Card = typeof Card.Type
 
-const decodeCardSchema = Schema.decodeUnknownSync(Card)
+/** Strict: a key the card schema does not name is an error, never silently dropped (a view's top-level `height`, a
+ *  misspelt `frame` key, the removed top-level `weight`). */
+const decodeCardSchema = Schema.decodeUnknownSync(Card, { onExcessProperty: "error" })
 export const decodeCard = (value: unknown): Card => {
   if (value && typeof value === "object" && "lore" in value) checkContextPolicies(value.lore)
   const card = decodeCardSchema(value)

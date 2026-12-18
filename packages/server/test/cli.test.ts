@@ -138,7 +138,7 @@ test("In process: run(argv, world) with the world's stdout and stderr as strings
     // in plain words: the gate's own lines under one first line, and the shelf left as it was
     assert.match(
       refused.err,
-      /^✗ bad 没有上架：卡片里有 \d 处要先改\n    \$ [^]*tavern card check bad\.yaml\n  书架上原来的 bad 没有被改动。\n$/,
+      /^✗ bad 没有上架：卡片里有 \d 处要先改\n    fiction Missing key\n[^]*tavern card check bad\.yaml\n  书架上原来的 bad 没有被改动。\n$/,
     )
     const missing = await run(["play", "999999", "--input", "hello"])
     assert.equal(missing.code, 1)

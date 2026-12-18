@@ -1,7 +1,7 @@
 // Pure static validation for writing packs (`Layer`), mirroring `author.ts` `checkValue` for cards.
 // `decodeLayer` and `resolveWithTrace` are fail-fast or silent-drop to protect live sessions; this collector reports
 // every schema, palette, entry, product, name, and unfilled-hole diagnostic in one pass.
-import { Schema, SchemaIssue } from "effect"
+import { Schema } from "effect"
 import { PackId } from "./ids.ts"
 import {
   entryProblem,
@@ -12,7 +12,7 @@ import {
   packTheaterProblem,
   paletteIssues,
 } from "./layer.ts"
-import type { Diagnostic } from "./lint.ts"
+import { schemaDiagnostics, type Diagnostic } from "./lint.ts"
 import { assetIdIssues, checkContextPolicies } from "./lore.ts"
 import { unfilled } from "./names.ts"
 import { isValidPattern } from "./polish.ts"
@@ -42,11 +42,6 @@ const emptyReport = (diagnostics: Diagnostic[] = []): PackCheckReport => ({
   counts: { entries: 0, enabledEntries: 0, theaters: 0, lexicon: 0, snippets: 0, format: 0 },
   tokens: 0,
 })
-
-const issuePath = (path: readonly PropertyKey[] | undefined): string =>
-  path?.length
-    ? path.map((seg, i) => (typeof seg === "number" ? `[${seg}]` : i === 0 ? String(seg) : `.${String(seg)}`)).join("")
-    : "$"
 
 export const checkPackValue = (value: unknown, options: { fallbackId?: string } = {}): PackCheckReport => {
   if (!value || typeof value !== "object" || Array.isArray(value)) {
@@ -94,24 +89,7 @@ export const checkPackValue = (value: unknown, options: { fallbackId?: string } 
   try {
     pack = Schema.decodeUnknownSync(Layer)(candidate, { onExcessProperty: "error" })
   } catch (error) {
-    if (Schema.isSchemaError(error)) {
-      const formatted = SchemaIssue.makeFormatterStandardSchemaV1()(error.issue)
-      for (const issue of formatted.issues) {
-        diagnostics.push({
-          rule: "schema",
-          level: "error",
-          path: issuePath(issue.path as readonly PropertyKey[] | undefined),
-          message: issue.message,
-        })
-      }
-    } else {
-      diagnostics.push({
-        rule: "schema",
-        level: "error",
-        path: "$",
-        message: error instanceof Error ? error.message : String(error),
-      })
-    }
+    diagnostics.push(...schemaDiagnostics(error))
     return emptyReport(diagnostics)
   }
 
