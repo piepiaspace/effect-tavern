@@ -9,7 +9,7 @@ import { once } from "node:events"
 import { createServer } from "node:http"
 import type { AddressInfo } from "node:net"
 import { Cause } from "effect"
-import { LibraryHeld, LibraryNewer } from "../src/data.ts"
+import { LibraryHeld, LibraryNewer } from "../src/errors.ts"
 import { NoModel } from "../src/library.ts"
 import { Refused } from "../src/shelf.ts"
 import {

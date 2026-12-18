@@ -92,6 +92,8 @@ export class CheckpointRefused extends Schema.TaggedError<CheckpointRefused>()("
   }
 }
 
+/** A library another live process holds (its pid in the lock): what data.ts `open` refuses with, by a code the terminal
+ *  words (term/explain.ts). */
 export class LibraryHeld extends Schema.TaggedError<LibraryHeld>()("tavern/LibraryHeld", { file: Str, pid: Num }) {
   readonly code = "library-held" as const
   override get message() {

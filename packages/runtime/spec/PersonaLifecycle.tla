@@ -15,7 +15,7 @@ EXTENDS FiniteSets
   - packages/runtime/src/layer.ts   : resolveWithTrace persona resolution (L230-L233)
   - packages/server/src/library.ts  : personaFor (L349-L358), stories.create/persona/follow (L589-L604),
                                       view (L638-L663), personas.put/del (L1013-L1029)
-  - packages/server/src/sqlite.ts   : dropPersona (L674-L675)
+  - packages/server/src/sqlite-assets.ts : personaDelRelated (L83-L88)
   - packages/client/src/dialogs.tsx : PersonaPicker picked() (L82-L87)
 
   Bounds:
@@ -25,7 +25,7 @@ EXTENDS FiniteSets
 
 CONSTANTS
   AllPersonas,
-  DropSetsYields \* TRUE: current code (sqlite.ts:675); FALSE: pre-#275 bug (mutes card.persona on delete)
+  DropSetsYields \* TRUE: current code (sqlite-assets.ts personaDelRelated); FALSE: pre-#275 bug (mutes card.persona on delete)
 
 VARIABLES
   alive,          \* SUBSET AllPersonas

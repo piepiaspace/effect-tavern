@@ -27,7 +27,7 @@ import { InvalidRequest, NoStory } from "./errors.ts"
 // that does not resolve (provider gone, disabled, no key, no endpoint) fails that request naming the provider. A stage
 // the row does not name runs on `model`, the environment's (dev.ts); `pinned` puts it over the row (MODEL=fake).
 // Every turn's stream passes through the `logbook` (logbook.ts), which only reads it: the story's store files the
-// turn's calls with the nodes they belong to (sqlite.ts `store`). A library given none has a silent one (nothing is
+// turn's calls with the nodes they belong to (sqlite-stories.ts `store`). A library given none has a silent one (nothing is
 // printed before a host says it is up).
 import type { Fetch } from "@effect-tavern/provider/src/connection.ts"
 import {
@@ -837,7 +837,7 @@ export const library = ({
       list: (): (Layer & { default?: true })[] => data.packs.listMarked(),
       /** Written; `default` true marks it the install's default, false clears the mark when it is this one's, absent
        *  leaves the mark as it is. A pack's id may not be a rank's name: `from` says which row an item came from; nor
-       *  `base` or `harness`, the ranks of libraries before (sqlite.ts). */
+       *  `base` or `harness`, the ranks of libraries before (sqlite-overlay.ts). */
       put: (value: unknown): (Layer & { default?: true })[] => {
         const { default: mark, ...rest } = (value ?? {}) as { default?: unknown }
         const id = "id" in rest ? rest.id : undefined

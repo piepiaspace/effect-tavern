@@ -33,7 +33,7 @@ import { bundleAssetPaths } from "@effect-tavern/runtime/src/media.ts"
 import { hashBytes, ObjectId } from "@effect-tavern/runtime/src/storage.ts"
 import { leasedMediaCas, memoryMediaCas, sliceBytes, type LeasedMediaCas, type MediaCas } from "./media-cas.ts"
 import type { MediaRow } from "./sqlite-media.ts"
-import type { CardWritten } from "./sqlite.ts"
+import type { CardWritten } from "./sqlite-cards.ts"
 import type { ViewRows } from "./sqlite-view.ts"
 import { preparedCache } from "./prepared-cache.ts"
 
