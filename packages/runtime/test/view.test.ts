@@ -379,7 +379,12 @@ test("the catalog view, the same block in the preview and the turn (#168)", asyn
     assert.match(first.stdout, /"aboard":false/)
     // JSON: the same report, stable keys
     const json = JSON.parse((await run("view", ferry, "--views", "--json")).stdout)
-    assert.deepEqual(Object.keys(json), ["card", "node", "at", "views"])
+    assert.deepEqual(Object.keys(json), ["card", "node", "at", "views", "empty"])
+    // before its opening the story is empty, and an inline view waits for a turn
+    assert.deepEqual(
+      json.empty.map((v: { id: string; mounted: boolean; reason?: string }) => [v.id, v.mounted, v.reason]),
+      [["ferry_hud", false, "not-on-empty"]],
+    )
     assert.deepEqual(
       json.views.map((v: { id: string; frame: unknown; residency?: string; mounted: boolean; reason?: string }) => [
         v.id,

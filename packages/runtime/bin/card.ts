@@ -276,7 +276,7 @@ const show = Command.make(
     ),
     views: Flag.Boolean("views").pipe(
       Flag.withDescription(
-        "the card's in-stream views instead of a stage: each binding and what it resolves to, on the opening (--greeting) or after --scenario",
+        "the card's views instead of a stage: where each mounts and what it reads, on the opening (--greeting) and the empty story before it, or after --scenario",
       ),
       Flag.withDefault(false),
     ),
@@ -358,7 +358,8 @@ const show = Command.make(
   ),
 )
 
-/** `card view --views`: the views read on the node (support/view-node.ts), as text or JSON. */
+/** `card view --views`: the views read on the node (support/view-node.ts), and on an opening the same story before its
+ *  first turn, as text or JSON. A card with no opening reads the empty story alone. */
 const views = (
   c: Awaited<ReturnType<typeof readCard>>,
   o: {
@@ -397,17 +398,24 @@ const views = (
       catch: (e) => (e instanceof Error ? e.message : String(e)),
     })
     const reports = previewFrontendViews(input)
-    const where = `${c.id} at ${JSON.stringify(input.node.state ?? input.node.latestContext?.state ?? {})}, ${input.where} (node ${input.node.id})`
+    const before = input.before && previewFrontendViews(input.before)
+    const node = input.node
+    const state = node ? (node.state ?? node.latestContext?.state ?? {}) : input.compiledState.initial
+    const where = `${c.id} at ${JSON.stringify(state)}, ${input.where}${node ? ` (node ${node.id})` : ""}`
     if (json)
       yield* Console.log(
         JSON.stringify({
           card: c.id,
-          node: input.node.id,
+          node: node?.id ?? null,
           at: input.where,
           views: reports,
+          ...(before && { empty: before }),
         }),
       )
-    else yield* Console.log(`${where}\n${formatFrontendPreview(reports)}`)
+    else
+      yield* Console.log(
+        `${where}\n${formatFrontendPreview(reports)}${before ? `\nbefore its first turn, an empty story\n${formatFrontendPreview(before)}` : ""}`,
+      )
   })
 
 const types = Command.make(

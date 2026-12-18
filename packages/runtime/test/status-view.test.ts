@@ -50,6 +50,7 @@ test("The `hud` and `radio` views project state, meta, derived, and theaters cle
     names: card.names ?? {},
     catalogs: card.catalogs,
     head: true,
+    greetings: card.greetings.length,
   })
   const hud = reports.find((r) => r.id === "hud")!
   const radio = reports.find((r) => r.id === "radio")!

@@ -13,6 +13,8 @@ import {
   eligibleNodeViews,
   eligibleSurfaceViews,
   eligibleEmptyViews,
+  eligibleHeadViews,
+  formatFrontendPreview,
   fragmentDocument,
   FRAME_DEFAULTS,
   FRONTEND_CSP,
@@ -547,6 +549,7 @@ describe("frontend/document", () => {
       compiledState: compiled,
       names: {},
       head: true,
+      greetings: 1,
     })
     const byId = Object.fromEntries(reports.map((r) => [r.id, r]))
     expect(byId.stage_main.mounted).toBe(true)
@@ -581,6 +584,125 @@ describe("frontend/document", () => {
       ],
     }
     expect(lint(card).filter((d) => d.rule === "dead-field")).toEqual([])
+  })
+
+  it("a stream takes the reading flow from the inline views, in the preview and in what they claim", () => {
+    const views = [
+      decodeView({ id: "book", surface: "stream", consumes: ["memo"], html: "<div>book</div>" }),
+      decodeView({ id: "note", consumes: ["memo"], html: "<div>memo</div>" }),
+      decodeView({ id: "hud", html: "<div>hud</div>" }),
+      decodeView({ id: "side", surface: "dock", html: "<div>dock</div>" }),
+    ]
+    const node = {
+      id: NodeId.make(1),
+      parent: null,
+      input: { text: "go" },
+      prose: "hello",
+      theater: { memo: "note" },
+      proseStatus: "generated",
+      state: {},
+      invocations: [],
+      deliverySummary: [],
+      changeSummary: { patches: 0, deliveries: 0, theaters: 0 },
+    } as const
+    const reports = previewFrontendViews({
+      views,
+      node,
+      theaters: [],
+      compiledState: compileState(undefined),
+      names: {},
+      head: true,
+      greetings: 1,
+    })
+    const byId = Object.fromEntries(reports.map((r) => [r.id, r]))
+    expect(byId.book.mounted).toBe(true)
+    expect(byId.book.frame).toEqual({ surface: "stream" })
+    expect(byId.note.reason).toBe("stream-takeover")
+    expect(byId.hud.reason).toBe("stream-takeover")
+    expect(byId.side.mounted).toBe(true)
+    expect(formatFrontendPreview(reports)).toContain("book [stream]: mounted consumes=[memo]")
+    expect([...claimedNodeTheaters(views, { head: true, theater: node.theater })]).toEqual(["memo"])
+    expect([...claimedNodeTheaters(views.slice(1), { head: true, theater: node.theater })]).toEqual(["memo"])
+    expect([...claimedNodeTheaters([views[1]], { head: false, theater: node.theater })]).toEqual(["memo"])
+  })
+
+  it("an empty story mounts by mountOnEmpty and its starting state's guards, the same on the CLI as in the shell", () => {
+    const views = [
+      decodeView({ id: "stage", surface: "stage", html: "<div>stage</div>" }),
+      decodeView({ id: "book", surface: "stream", mountOnEmpty: true, html: "<div>book</div>" }),
+      decodeView({
+        id: "rail",
+        surface: "dock",
+        mountOnEmpty: true,
+        when: { path: "/gold", op: "gt", value: 0 },
+        html: "",
+      }),
+      decodeView({ id: "hud", html: "<div>hud</div>" }),
+    ]
+    const compiled = compileState({
+      schema: { type: "object", properties: { gold: { type: "integer" } }, required: ["gold"] },
+      initial: { gold: 3 },
+    })
+    const at = (greetings: number, applicableViews?: string[]) =>
+      Object.fromEntries(
+        previewFrontendViews({
+          views,
+          theaters: [],
+          compiledState: compiled,
+          names: {},
+          head: true,
+          greetings,
+          empty: applicableViews ? { applicableViews } : {},
+        }).map((r) => [r.id, r]),
+      )
+    const opening = at(1, ["rail"])
+    expect(opening.stage.reason).toBe("not-on-empty")
+    expect(opening.book.mounted).toBe(true)
+    expect(opening.book.snapshot?.turn).toBeNull()
+    expect(opening.book.snapshot?.state).toEqual({ gold: 3 })
+    expect(opening.rail.mounted).toBe(true)
+    expect(opening.hud.reason).toBe("not-on-empty")
+    expect(at(1, []).rail.reason).toBe("guard-false")
+    const bare = at(0, ["rail"])
+    expect(bare.stage.mounted).toBe(true)
+    expect(bare.book.reason).toBe("stage-takeover")
+    expect(bare.rail.reason).toBe("stage-takeover")
+    const head = { theater: {}, applicableViews: ["rail"] }
+    expect(eligibleHeadViews(views, "stream", { head: undefined, greetings: 1 }).map((v) => v.id)).toEqual(["book"])
+    expect(eligibleHeadViews(views, "dock", { head: undefined, greetings: 1, empty: {} })).toEqual([])
+    expect(eligibleHeadViews(views, "stage", { head, greetings: 1 }).map((v) => v.id)).toEqual(["stage"])
+  })
+
+  it("the session judges an empty story's guards on the card's starting state, and the CLI reads it", async () => {
+    const { viewNode } = await import("../support/view-node.ts")
+    const card: Card = {
+      id: CardId.make("empty-guards"),
+      fiction: [{ id: "base", text: "Room." }],
+      greetings: [],
+      lore: [],
+      guard: [],
+      state: {
+        schema: { type: "object", properties: { gold: { type: "integer" } }, required: ["gold"] },
+        initial: { gold: 3 },
+      },
+      views: [
+        decodeView({ id: "rich", surface: "stage", when: { path: "/gold", op: "gt", value: 0 }, html: "" }),
+        decodeView({ id: "poor", surface: "stage", when: { path: "/gold", op: "lt", value: 1 }, html: "" }),
+      ],
+    }
+    const input = await viewNode(card)
+    expect(input.node).toBeUndefined()
+    expect(input.where).toBe("an empty story")
+    expect(input.empty).toEqual({ applicableViews: ["rich"] })
+    const reports = previewFrontendViews(input)
+    expect(reports.map((r) => [r.id, r.mounted, r.reason])).toEqual([
+      ["rich", true, undefined],
+      ["poor", false, "guard-false"],
+    ])
+    const opened = await viewNode({ ...card, greetings: [{ text: "Opening." }] })
+    expect(opened.node).toBeDefined()
+    expect(opened.before?.node).toBeUndefined()
+    expect(previewFrontendViews(opened.before!).map((r) => r.reason)).toEqual(["not-on-empty", "not-on-empty"])
   })
 })
 

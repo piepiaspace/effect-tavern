@@ -4,6 +4,7 @@ import { type HatId, ModelId, type NodeId, ProviderId, StoredHatId } from "./ids
 import { Rejected } from "./rejected.ts"
 import { NoModel, ConnectionError } from "@effect-tavern/provider/src/providers.ts"
 import { sourcesAt, timelineNode, turnDetail, type ActiveContextView, type TimelineNode } from "./projection.ts"
+import type { EmptyStory, TimelineSnapshot } from "./api.ts"
 import { windowBudget, WindowSetting, type WindowBudgetPolicy } from "./budget.ts"
 import {
   type OnExchange,
@@ -261,8 +262,15 @@ export const makeSession = ({
       if (views.some((v) => v.when)) node.applicableViews = applicable.filter((v) => v.when).map((v) => v.id)
       return node
     }
+    /** The story before its first turn: each guarded view's `when` judged on the card's starting state, as a node's. */
+    const emptyStory = (): EmptyStory => {
+      if (!views.some((v) => v.when)) return {}
+      const start = derived.at([])
+      const matches = nodeCondition(start.state, [], () => start.context())
+      return { applicableViews: views.filter((v) => v.when && matches(v.when)).map((v) => v.id) }
+    }
 
-    return { ...pipeline, moveHead, toTimeline }
+    return { ...pipeline, moveHead, toTimeline, emptyStory }
   }
   let cachedAssembly:
     | {
@@ -377,7 +385,7 @@ export const makeSession = ({
       const path = chain(id)
       return S.toTimeline(path.slice(0, -1), S.derived.at(path).node(false))
     },
-    timeline: (): Log.Snapshot<TimelineNode> => {
+    timeline: (): Omit<TimelineSnapshot, "revision"> => {
       const S = now()
       return {
         nodes: [...held.log.nodes.values()].map((t) => {
@@ -386,6 +394,7 @@ export const makeSession = ({
         }),
         head: held.log.head,
         next: held.log.next,
+        empty: S.emptyStory(),
       }
     },
     revision: story.revision, // the revision the story stands at (revision.ts)

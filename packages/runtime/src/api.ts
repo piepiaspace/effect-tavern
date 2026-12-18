@@ -28,7 +28,7 @@ import { PackTransfer, type RenamedItem } from "./pack-assets.ts"
 import { PipelinePolicy } from "./plan.ts"
 import type { PreviewNarrateResult } from "./preview.ts"
 import type { PreviewPayload } from "./preview-request.ts"
-import type { ActiveContextView, NoteText, StoryTimeline, TimelineNode, TurnDetail } from "./projection.ts"
+import type { ActiveContextView, NoteText, TimelineNode, TurnDetail } from "./projection.ts"
 import type { Revision } from "./revision.ts"
 import { WindowSetting, type WindowView } from "./budget.ts"
 import { type Call, Routing, type Routing as RoutingType } from "./session.ts"
@@ -137,7 +137,18 @@ export interface StopResult {
 }
 
 export type NodeDropChange = L.Change<TimelineNode> & { updated?: readonly TimelineNode[]; revision: Revision }
-export type TimelineSnapshot = StoryTimeline
+/** A story before its first turn as its views read it (frontend/project.ts `eligibleEmptyViews`): the guarded views
+ *  whose `when` holds on the card's starting state, as a node's `applicableViews` hold on its turn. */
+export interface EmptyStory {
+  readonly applicableViews?: readonly string[]
+}
+
+/** A story's log as a client reads it (`GET /nodes`): the revision it stands at, and the story before its first turn
+ *  (`empty`), what a head of null shows. */
+export interface TimelineSnapshot extends L.Snapshot<TimelineNode> {
+  readonly revision: Revision
+  readonly empty: EmptyStory
+}
 
 /** A pack written whole under its route's id; `default` marks it the install's default. */
 export type PackPayload = Omit<Layer, "id"> & { readonly default?: boolean }

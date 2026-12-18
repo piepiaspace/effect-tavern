@@ -7,6 +7,7 @@
 import type { NodeId } from "@effect-tavern/runtime/src/ids.ts"
 import * as L from "@effect-tavern/runtime/src/log.ts"
 import type { ExecutionPlan, StandingPlan } from "@effect-tavern/runtime/src/plan.ts"
+import type { EmptyStory } from "@effect-tavern/runtime/src/api.ts"
 import type {
   Attach,
   Draft as SharedDraft,
@@ -37,6 +38,9 @@ export const log = Atom.make<L.Log<Node>>(L.of<Node>())
 /** The revision the story stood at in what the client last read of it (`GET /nodes`, a change on a stream): what a
  *  view's write names it decided on (runtime revision.ts). Null before the story is read. */
 export const revision = Atom.make<Revision | null>(null)
+/** The story before its first turn as its views read it (`GET /nodes`'s `empty`): what a head of null mounts. Read
+ *  again with the nodes whenever the card or rows move the timeline (stage-sync.ts). */
+export const emptyStory = Atom.make<EmptyStory>({})
 export const draft = Atom.make<Draft | null>(null)
 /** A draft is open, and the node it hangs under (`undefined` with none; `null` is a draft at the root). Prose streams
  *  into `draft` every frame: a reader that only asks whether one is open, or where, reads these and sleeps through it. */

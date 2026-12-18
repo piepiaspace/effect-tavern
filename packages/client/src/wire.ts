@@ -58,7 +58,7 @@ import { isIncompleteStream } from "@effect-tavern/runtime/src/sse-stream.ts"
 import type { Call } from "./inspect.ts"
 import type { Hit } from "./stories.ts"
 import { apply, updateTimeline } from "./playout.ts"
-import { openStreams, log, revision, runPlan, working, type Wire } from "./turn-state.ts"
+import { emptyStory, openStreams, log, revision, runPlan, working, type Wire } from "./turn-state.ts"
 import type { WireCommand } from "@effect-tavern/runtime/src/session-command.ts"
 import {
   keeping,
@@ -120,6 +120,7 @@ export const readNodes = async (story: StoryId | null): Promise<() => void> => {
   return () => {
     registry.set(log, L.of(snapshot))
     registry.set(revision, snapshot.revision)
+    registry.set(emptyStory, snapshot.empty)
     landed()
   }
 }

@@ -5,7 +5,7 @@ import type { Node } from "./derived.ts"
 import { isResourceId, type NodeId, type ResourceId, type RunId, type StoryId } from "./ids.ts"
 import type { Msg, Part } from "./fragment.ts"
 import { textOf, type Input, type Turn, type TurnAmendment } from "./journal.ts"
-import type { Change, Id, Snapshot } from "./log.ts"
+import type { Change, Id } from "./log.ts"
 import type { NodeMedia } from "./media.ts"
 import { noteDirection } from "./request.ts"
 import type { Event, Phase } from "./session.ts"
@@ -126,11 +126,6 @@ export type InspectorTrace = readonly Extract<Event, { kind: "call" }>[]
 export type TimelineEvent =
   | Exclude<Event, { kind: "call" | "change" | "exchange" }>
   | ({ kind: "change"; updated?: readonly TimelineNode[]; revision: Revision } & Change<TimelineNode>)
-
-/** A story's log as a client reads it (`GET /nodes`), with the revision it stands at. */
-export interface StoryTimeline extends Snapshot<TimelineNode> {
-  readonly revision: Revision
-}
 
 export const visiblePatches = (compiled: CompiledState, before: Schema.Json, after: Schema.Json): JsonPatch.JsonPatch =>
   JsonPatch.get(compiled.visibleState(before), compiled.visibleState(after))

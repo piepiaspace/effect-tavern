@@ -142,7 +142,17 @@ export function consumableSurface(
   return !!theater && !illustrations?.some((i) => i.theater === theater.id)
 }
 
-export type MountReason = "guard-false" | "turn-nothing" | "latest-not-head" | "past-is-head" | "stage-takeover"
+/** Why a view does not mount: its `when` does not hold; its turn has none of what it consumes; a latest view off the
+ *  head, a past one on it; a stage owns the reader; a stream draws the reading flow an inline view lives in; on an empty
+ *  story, it is not one that mounts there (`mountsOnEmpty`). */
+export type MountReason =
+  | "guard-false"
+  | "turn-nothing"
+  | "latest-not-head"
+  | "past-is-head"
+  | "stage-takeover"
+  | "stream-takeover"
+  | "not-on-empty"
 
 export const viewApplies = (
   view: Pick<ViewSpec, "id" | "when">,

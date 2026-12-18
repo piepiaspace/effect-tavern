@@ -1,7 +1,7 @@
 // Only the operations the terminal uses, written once against a Wire (wire.ts): the library this command opened, called
 // in-process, or a running tavern over the network (reach.ts picks). All JSON endpoints are derived from the shared
 // `TavernApi` contract via `HttpApiClient.makeWith` over a `Wire`-backed `HttpClient`.
-import { type ApiPayload, type StopResult, TavernApi } from "@effect-tavern/runtime/src/api.ts"
+import { type ApiPayload, type StopResult, TavernApi, type TimelineSnapshot } from "@effect-tavern/runtime/src/api.ts"
 import {
   CardId,
   type NodeId,
@@ -16,13 +16,7 @@ import type { Layer } from "@effect-tavern/runtime/src/layer.ts"
 import type { PipelinePolicy } from "@effect-tavern/runtime/src/plan.ts"
 import type { WindowSetting, WindowView } from "@effect-tavern/runtime/src/budget.ts"
 import type { CardRow, CardView, DepotRow, DepotView, Listing, StoryRow } from "@effect-tavern/runtime/src/library.ts"
-import type {
-  ActiveContextView,
-  Attach,
-  NoteText,
-  StoryTimeline,
-  TurnDetail,
-} from "@effect-tavern/runtime/src/projection.ts"
+import type { ActiveContextView, Attach, NoteText, TurnDetail } from "@effect-tavern/runtime/src/projection.ts"
 import type { WireCommand } from "@effect-tavern/runtime/src/session-command.ts"
 import { readTurnEvents } from "@effect-tavern/runtime/src/sse.ts"
 import { Cause, Effect } from "effect"
@@ -80,7 +74,7 @@ export interface CliHost {
   drop(id: StoryId): Promise<void>
   export(id: StoryId, format: "md" | "json"): Promise<string>
   /** A story's log as `GET /nodes` answers it, with the revision it stands at. */
-  timeline(id: StoryId): Promise<StoryTimeline>
+  timeline(id: StoryId): Promise<TimelineSnapshot>
   context(id: StoryId, node: NodeId | null): Promise<ActiveContextView>
   detail(id: StoryId, node: NodeId): Promise<TurnDetail>
   trace(id: StoryId, node: NodeId): Promise<unknown>
