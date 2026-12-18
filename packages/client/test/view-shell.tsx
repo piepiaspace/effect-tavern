@@ -19,6 +19,7 @@ import { tabs as tabsAtom } from "../src/tab-state.ts"
 import { fetchDetail, fetchNodes, importCard } from "../src/wire.ts"
 import { defects, quiet, tracked, until } from "./settle.ts"
 import { postResult } from "./media-transport.ts"
+import { t } from "../src/i18n.ts"
 import "../src/app.css"
 
 let failNextAct409 = false
@@ -218,6 +219,79 @@ views:
       })()
 `
 
+/** A greeting-free card whose stream and side dock ask to mount on an empty story, beside a dock whose guard fails
+ *  there and one that does not ask. */
+const EMPTY_STREAM_CARD = `id: empty_stream_card
+title: 空故事江流
+summary: 空故事按 mountOnEmpty 与起始状态守卫挂载。
+version: "1.0"
+source: hand
+fiction: []
+greetings: []
+state:
+  schema:
+    type: object
+    properties:
+      gold: { type: integer, minimum: 0, maximum: 99 }
+    required: [gold]
+  initial: { gold: 20 }
+lore: []
+guard: []
+views:
+  - id: flow
+    label: 江流
+    surface: stream
+    mountOnEmpty: true
+    when: { path: gold, op: gte, value: 10 }
+    html: '<div id="flow"></div>'
+    script: |
+      tavern.on("composer:change", (c) => {
+        if (c.text === "GO_FLOW") void tavern.advance({ input: "出发" })
+      })
+  - id: ledger
+    label: 账本
+    surface: dock
+    dock: side
+    mountOnEmpty: true
+    html: '<div>账本</div>'
+  - id: rich
+    label: 富余
+    surface: dock
+    dock: bottom
+    frame: { height: 80 }
+    mountOnEmpty: true
+    when: { path: gold, op: gt, value: 50 }
+    html: '<div>富余</div>'
+  - id: later
+    label: 之后
+    surface: dock
+    dock: top
+    frame: { height: 60 }
+    html: '<div>之后</div>'
+`
+
+/** A greeting-free card with one minimal stage: it takes the empty story by default. */
+const MINIMAL_STAGE_CARD = `id: minimal_stage_card
+title: 极简舞台
+summary: 极简舞台只留一枚角落胶囊。
+version: "1.0"
+source: hand
+fiction: []
+greetings: []
+lore: []
+guard: []
+views:
+  - id: shop
+    label: 商店
+    surface: stage
+    chrome: minimal
+    html: '<div>shop</div>'
+    script: |
+      tavern.on("composer:change", (c) => {
+        if (c.text === "OPEN_SHOP") void tavern.advance({ input: "开张" }).catch(() => {})
+      })
+`
+
 const failures: string[] = []
 const require = (ok: unknown, label: string) => {
   if (!ok) failures.push(label)
@@ -228,6 +302,36 @@ const pressBegin = async (card: string) => {
   const key = () => document.querySelector<HTMLButtonElement>(".manifest button.begin:not(:disabled)")
   require(await until(key), `${card}'s page offers Begin`)
   key()?.click()
+}
+
+const model = (body: unknown) => rawFetch("/__fixture/model", { method: "POST", body: JSON.stringify(body) })
+const keyNamed = (name: string, within: ParentNode = document) =>
+  within.querySelector<HTMLButtonElement>(`button[aria-label="${name}"]`)
+const capsule = () => document.querySelector<HTMLElement>(".stage-capsule")
+const shown = (el: Element | null) => Boolean(el && !el.closest("[hidden]"))
+
+/** The stage's way to the reader and back: its key (the capsule's, under minimal chrome) shows the reader with the
+ *  host's chrome, and the strip's key brings the same stage frame back. */
+const leaveAndReturn = async (label: string, mounted: Set<Element>) => {
+  const frame = document.querySelector(".frontend-stage iframe")
+  const minimal = Boolean(capsule())
+  const leave = keyNamed(
+    t("side.leaveStage"),
+    minimal ? capsule()! : document.querySelector<HTMLElement>(".strip-end")!,
+  )
+  require(Boolean(frame) && Boolean(leave), `${label}: a way to the reader (${minimal ? "capsule" : "strip"})`)
+  leave?.click()
+  require(await until(
+    () => !shown(frame) && shown(document.querySelector(".reader-body")),
+  ), `${label}: the reader shows`)
+  require(!capsule() &&
+    !document.querySelector('.canvas[data-chrome="minimal"]'), `${label}: the host's chrome is back`)
+  const back = keyNamed(t("side.returnToStage"), document.querySelector<HTMLElement>(".strip-end")!)
+  require(Boolean(back), `${label}: the strip leads back to the stage`)
+  back?.click()
+  require(await until(() => shown(frame) && !document.querySelector(".reader-body")), `${label}: the stage again`)
+  require(document.querySelector(".frontend-stage iframe") === frame && mounted.size === 1, `${label}: the same frame`)
+  require(Boolean(capsule()) === minimal, `${label}: its chrome as before`)
 }
 
 const run = async () => {
@@ -510,13 +614,55 @@ const run = async () => {
     await fetchNodes()
     require(registry.get(log).nodes.size === 0 &&
       registry.get(log).head === null, "previewAct leaves the empty story without a persisted node")
+    const emptyFrame = document.querySelector(".frontend-stage iframe")
+    require(Boolean(emptyFrame) && !document.querySelector(".scroll"), "the empty story is the stage's, no native flow")
     require(await until(
       () => registry.get(log).nodes.size === 1,
     ), `explicit tavern.advance creates the empty story's root (nodes=${JSON.stringify([...registry.get(log).nodes.values()].map((node) => ({ id: node.id, parent: node.parent, input: node.input, prose: node.prose })))})`)
     await fetchNodes()
+    require(document.querySelector(".frontend-stage iframe") ===
+      emptyFrame, "the first advance keeps the stage's frame")
     require(registry.get(log).nodes.size === 1 &&
       registry.get(log).head !==
         null, `the first node is persisted only after explicit advance (size=${registry.get(log).nodes.size}, head=${registry.get(log).head}, nodes=${JSON.stringify([...registry.get(log).nodes.values()].map((node) => ({ id: node.id, parent: node.parent, input: node.input, prose: node.prose })))})`)
+
+    // 3b. An empty story mounts a stream or a dock by mountOnEmpty and the starting state's guards, judged by the server;
+    //     one that does not ask is the native opening's. The stream's first advance keeps its frame, and the views of a
+    //     head join it then.
+    const emptyStreamCard = await importCard(EMPTY_STREAM_CARD)
+    await showCard(emptyStreamCard.id)
+    await quiet()
+    await pressBegin("the empty-story stream card")
+    const flowFrame = () => document.querySelector(".frontend-stream iframe")
+    const docked = (id: string) => Boolean(document.querySelector(`.frontend-dock [data-view-id="${id}"] iframe`))
+    require(await until(
+      () => Boolean(flowFrame()) && docked("ledger"),
+    ), "an empty story mounts the stream and dock that ask")
+    require(registry.get(log).head === null && !document.querySelector(".scroll"), "on an empty story, no native flow")
+    require(!docked("rich") && !docked("later"), "a dock whose guard fails, or that does not ask, waits for a head")
+    const emptyFlow = flowFrame()
+    await model({ clear: true, turns: [{ prose: "雾里有船。" }] })
+    updateComposition({ text: "GO_FLOW" })
+    require(await until(
+      () => registry.get(log).nodes.size === 1 && !registry.get(working),
+      10_000,
+    ), "the stream's advance lands")
+    require(await until(() => docked("later")), "a head brings the dock that waited for one")
+    require(flowFrame() === emptyFlow && !docked("rich"), "the same stream frame, and the failing guard still holds")
+
+    const nativeCard = await importCard(
+      EMPTY_STREAM_CARD.replace("id: empty_stream_card", "id: native_opening_card").replaceAll(
+        "    mountOnEmpty: true\n",
+        "",
+      ),
+    )
+    await showCard(nativeCard.id)
+    await quiet()
+    await pressBegin("the card whose views do not ask")
+    require(await until(
+      () => registry.get(log).head === null && Boolean(document.querySelector(".scroll")),
+    ), "the native opening")
+    require(!flowFrame() && !document.querySelector(".frontend-dock"), "with no stream and no dock on it")
 
     // 4. Stage takeover + Tier 2 tavern.act + send->act save isolation + 409 recovery + atomic checkout + tab nav.
     const stageCard = await importCard(STAGE_MECHANICS_CARD)
@@ -616,6 +762,9 @@ const run = async () => {
       require(tabErr === null, `host tab add/select/remove works under stage takeover (err=${String(tabErr)})`)
     }
 
+    // The default chrome's key, with the reader's own: the reader beneath, then the same stage again.
+    await leaveAndReturn("the default stage", stageFrames)
+
     // 5. Conditional stage view (when: gold > 0) unmounts cleanly once gold drops to 0.
     const conditionalStageCard = await importCard(`id: conditional_stage_card
 title: 条件舞台卡
@@ -661,6 +810,46 @@ views:
         !document.querySelector(".frontend-stage") &&
         Boolean(document.querySelector(".scroll")),
     ), "conditional stage view unmounts cleanly when `when` becomes false")
+
+    // 5b. A minimal stage on an empty story: the window is the stage's but for a corner capsule, which holds the way to the
+    //     reader, no Inspector until there is a node, and the run in flight with its Stop while one runs.
+    const minimalCard = await importCard(MINIMAL_STAGE_CARD)
+    await showCard(minimalCard.id)
+    await quiet()
+    const minimalFrames = new Set<Element>()
+    const seen = new MutationObserver(() => {
+      for (const el of document.querySelectorAll(".frontend-stage iframe")) minimalFrames.add(el)
+    })
+    seen.observe(root, { childList: true, subtree: true })
+    await pressBegin("the minimal stage card")
+    require(await until(() =>
+      Boolean(document.querySelector(".frontend-stage iframe") && capsule()),
+    ), "the minimal stage and its capsule")
+    require(!document.querySelector(
+      ".shell-top, .strip-end, .stage-keys, .scroll",
+    ), "no strip, keys or reader beside it")
+    require(Boolean(
+      document.querySelector('.canvas[data-chrome="minimal"]'),
+    ), "the canvas gives the stage its whole box")
+    require(!keyNamed(t("side.inspector"), capsule()!) &&
+      !keyNamed(t("composer.stop"), capsule()!), "idle and empty: the way out alone")
+    await leaveAndReturn("the minimal stage, empty", minimalFrames)
+    await model({ clear: true, turns: [{ prose: "开张。".repeat(40), narrateDelay: 60 }] })
+    updateComposition({ text: "OPEN_SHOP" })
+    require(await until(
+      () => registry.get(working) && Boolean(keyNamed(t("composer.stop"), capsule()!)),
+    ), "a run shows its Stop in the capsule")
+    keyNamed(t("composer.stop"), capsule()!)?.click()
+    require(await until(() => !registry.get(working), 10_000), "and the Stop stops it")
+    await model({ clear: true, turns: [{ prose: "开张了。" }] })
+    updateComposition({ text: "OPEN_SHOP" })
+    require(await until(
+      () => registry.get(log).head !== null && !registry.get(working),
+      10_000,
+    ), "the stage's first turn lands")
+    require(await until(() => Boolean(keyNamed(t("side.inspector"), capsule()!))), "a node brings the Inspector")
+    seen.disconnect()
+    await leaveAndReturn("the minimal stage", minimalFrames)
 
     // 6. Bundled audio in opaque srcdoc sandbox (<audio> via /__media/*.wav with Range/CORS) + symmetric .zip export.
     const makeWav = (samples = 800, rate = 8000): Uint8Array => {
