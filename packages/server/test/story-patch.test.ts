@@ -10,6 +10,13 @@ import { chat } from "../../runtime/test/cards/index.ts"
 import { open, type Data } from "../src/data.ts"
 import { library } from "../src/library.ts"
 import { handle } from "../src/serve.ts"
+import { collect } from "./helpers.ts"
+import { fake } from "@effect-tavern/provider"
+import { defaultAnswer, readStage } from "@effect-tavern/runtime/support/script.ts"
+import { Effect } from "effect"
+import { mkdtempSync, rmSync } from "node:fs"
+import { tmpdir } from "node:os"
+import { join } from "node:path"
 
 const setup = () => {
   const data = open(":memory:")
@@ -37,7 +44,7 @@ test("PATCH /stories/:id writes one story's metadata and answers its row alone, 
   const { data, lib, listed, send } = setup()
   const others = [lib.stories.create(chat.id), lib.stories.create(chat.id)]
   const story = lib.stories.create(chat.id)
-  assert.equal(data.stories.list(undefined, story)[0].dreaming, null, "a new story follows its card")
+  assert.equal(data.stories.list(undefined, story)[0].policy, null, "a new story follows its card")
   for (const [body, check] of [
     [{ title: "  渡口 " }, (s: StoryRow) => s.title === "渡口"],
     [{ starred: true }, (s: StoryRow) => s.starred],
@@ -46,9 +53,15 @@ test("PATCH /stories/:id writes one story's metadata and answers its row alone, 
     [{ persona: null }, (s: StoryRow) => s.persona === null],
     [{ follow: true }, (s: StoryRow) => s.persona === null],
     [{ title: null, starred: false, pack: null }, (s: StoryRow) => !s.title && !s.starred && s.pack === null],
-    [{ dreaming: false }, (s: StoryRow) => s.dreaming === false],
-    [{ dreaming: true }, (s: StoryRow) => s.dreaming === true],
-    [{ dreaming: null }, (s: StoryRow) => s.dreaming === null],
+    [{ policy: { dream: false } }, (s: StoryRow) => JSON.stringify(s.policy) === '{"dream":false}'],
+    // whole, not merged: the stages it leaves out follow the card again
+    [
+      { policy: { record: false, lookup: true } },
+      (s: StoryRow) => JSON.stringify(s.policy) === '{"lookup":true,"record":false}',
+    ],
+    [{ policy: {} }, (s: StoryRow) => s.policy === null], // a policy that declares nothing is none
+    [{ policy: { offstage: false } }, (s: StoryRow) => s.policy?.offstage === false],
+    [{ policy: null }, (s: StoryRow) => s.policy === null],
   ] as const) {
     listed.length = 0
     const r = await send("PATCH", `/stories/${story}`, body)
@@ -61,10 +74,59 @@ test("PATCH /stories/:id writes one story's metadata and answers its row alone, 
   }
   for (const other of others) assert.deepEqual(data.stories.get(other)?.pack, "starter")
   // what PATCH refuses: a session action, a field it does not know, a mistyped value, a pack or persona not here
-  for (const body of [{ open: true }, { useCardPack: true }, { color: "red" }, { starred: "yes" }, { dreaming: "off" }])
+  for (const body of [
+    { open: true },
+    { useCardPack: true },
+    { color: "red" },
+    { starred: "yes" },
+    { dreaming: false }, // the old switch is no field
+    { policy: "off" },
+    { policy: { dream: "off" } },
+    { policy: { dreaming: false } }, // a stage the policy does not name
+  ])
     assert.equal((await send("PATCH", `/stories/${story}`, body)).status, 400, JSON.stringify(body))
   assert.notEqual((await send("PATCH", `/stories/${story}`, { pack: "gone" })).status, 200)
   assert.equal((await send("PATCH", "/stories/999", { title: "x" })).status, 404)
+})
+
+test("a story's policy survives a restart and clamps its turns over the card and the command", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "tavern-story-policy-"))
+  const file = join(dir, "tavern.db")
+  const phases: string[] = []
+  const model = fake((call) => {
+    const doc = readStage(call)
+    phases.push(doc.phase)
+    return defaultAnswer(doc, { options: [] })
+  })
+  try {
+    const before = open(file)
+    const lib = library({ data: before })
+    lib.cards.install({ ...chat, pipeline: { record: true } }, { via: "file" })
+    const story = lib.stories.create(chat.id)
+    lib.stories.patch(story, { policy: { record: false, theater: false } })
+    await Effect.runPromise(lib.close)
+    before.close()
+
+    const data = open(file)
+    const again = library({ data, model: () => model })
+    try {
+      assert.deepEqual(again.stories.list()[0].policy, { record: false, theater: false })
+      await collect(again.submit(story, { kind: "greet" }))
+      const events = await collect(
+        again.submit(story, { kind: "advance", input: { text: "Wait." }, stages: { record: true } }),
+      )
+      const plan = events.find((e) => e.kind === "plan")
+      assert.ok(plan && plan.kind === "plan")
+      assert.deepEqual([plan.plan.stages.record, plan.plan.from.record], [false, "story"])
+      assert.ok(phases.includes("narrate"))
+      assert.ok(!phases.includes("record"), phases.join(" "))
+    } finally {
+      await Effect.runPromise(again.close)
+      data.close()
+    }
+  } finally {
+    rmSync(dir, { recursive: true, force: true })
+  }
 })
 
 test("PUT /stories/:id is the session actions alone, answered with the listing", async () => {
@@ -96,7 +158,7 @@ test("a /stories/:id path that cannot name a story is a 404 on every method", as
   }
 })
 
-test("stories.patch skips card loading on non-dreaming edits and succeeds when the card is gone", async () => {
+test("stories.patch skips card loading with no open session and succeeds when the card is gone", async () => {
   const data = open(":memory:")
   let cardSnapshots = 0
   let hideCard = false
@@ -113,16 +175,16 @@ test("stories.patch skips card loading on non-dreaming edits and succeeds when t
     lib.cards.install(chat, { via: "file" })
     const story = lib.stories.create(chat.id)
     cardSnapshots = 0
-    // Title/star/dreaming edits with no open session never load or prepare the card
+    // Title/star/policy edits with no open session never load or prepare the card
     assert.equal(lib.stories.patch(story, { title: "雾港" }).title, "雾港")
     assert.equal(lib.stories.patch(story, { starred: true }).starred, true)
-    assert.equal(lib.stories.patch(story, { dreaming: false }).dreaming, false)
+    assert.deepEqual(lib.stories.patch(story, { policy: { dream: false } }).policy, { dream: false })
     assert.equal(cardSnapshots, 0)
 
-    // Even when the card is missing from the shelf, renaming/starring/resetting dreaming still succeeds
+    // Even when the card is missing from the shelf, renaming/starring/clearing the policy still succeeds
     hideCard = true
     assert.equal(lib.stories.patch(story, { title: "遗失卡片" }).title, "遗失卡片")
-    assert.equal(lib.stories.patch(story, { dreaming: null }).dreaming, null)
+    assert.equal(lib.stories.patch(story, { policy: null }).policy, null)
     assert.equal(cardSnapshots, 0)
   } finally {
     data.close()

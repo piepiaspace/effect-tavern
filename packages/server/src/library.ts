@@ -199,10 +199,9 @@ export const library = ({
         sessions.delete(id)
       }
     },
-    updated: (card, { card: c }) => {
-      if (c.memory?.dreaming !== false) return
-      for (const [id, s] of sessions.entries())
-        if (s.card === card && data.stories.get(id)?.dreaming === null) s.turn.stopDreaming()
+    // a card's pipeline may have closed a dream in flight on a story of it
+    updated: (card) => {
+      for (const s of sessions.values()) if (s.card === card) s.turn.policyChanged()
     },
     live: (card) => liveCards.has(card),
     media: pool,
@@ -562,7 +561,7 @@ export const library = ({
       pack: rows.pack?.id ?? null,
       persona: c.hasPlayerCharacter === false || (on.yields && hasCardPersona(c)) ? null : (picked?.id ?? null),
       cardPersonaLabel: personaLabel(c.persona) || undefined,
-      ...(c.memory?.dreaming !== undefined && { dreaming: c.memory.dreaming }),
+      ...(c.pipeline && { pipeline: c.pipeline }),
       personaChoice: on.yields ? "follow" : on.id == null ? "none" : "picked",
       follows: hasCardPersona(c) || c.hasPlayerCharacter === false ? null : picks.defaultPersona(),
     }
@@ -591,7 +590,7 @@ export const library = ({
       hat,
       policy,
       evidence: data.evidence(id),
-      dreaming: () => row(id)?.dreaming,
+      storyPolicy: () => row(id)?.policy ?? undefined,
       ...(runCodeModeEffect && { runCodeModeEffect }),
     })
     const title = () => {
@@ -748,15 +747,13 @@ export const library = ({
           })
       },
       /** One story's own metadata (`PATCH /stories/:id`): title (blank clears to null), star, persona (null: none;
-       *  `follow`: card/default), pack, and dreaming (null: card's; off ends a dream in flight). Checked whole and
-       *  written in one batch, returning the updated row off its head's line alone. */
+       *  `follow`: card/default), pack, and the stage policy (whole; null clears it; one that closes dream ends a dream
+       *  in flight). Checked whole and written in one batch, returning the updated row off its head's line alone. */
       patch: (id: StoryId, { title, ...change }: StoryPatch): StoryRow => {
         const next = { ...change, ...(title !== undefined && { title: title?.trim() || null }) }
         const story = data.stories.patch(id, next, storedOnly(change.persona))
         if (!story) throw new NoStory({ id })
-        const cached = change.dreaming !== undefined ? sessions.peek(id) : undefined
-        const cardDream = () => (cards.has(story.card) ? cards.prepared(story.card).card.memory?.dreaming : undefined)
-        if (cached && (story.dreaming ?? cardDream() ?? true) === false) cached.turn.stopDreaming()
+        if (change.policy !== undefined) sessions.peek(id)?.turn.policyChanged()
         return { ...story, ...activity(id) }
       },
       /** A new, empty story of `card`, on the persona the card is on (`personaFor`), copied: a later change of the

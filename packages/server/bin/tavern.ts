@@ -27,6 +27,7 @@ import {
 } from "@effect-tavern/runtime/support/pack.ts"
 import { runScenario } from "@effect-tavern/runtime/support/scenario.ts"
 import { decodeCard, type Card } from "@effect-tavern/runtime/src/card.ts"
+import { PIPELINE_STAGES, type PipelineStage } from "@effect-tavern/runtime/src/plan.ts"
 import { Cause, Console, Effect, Exit, Option, Schema } from "effect"
 import { Argument, CliConfig, CliError, CliOutput, Command, Flag, GlobalFlag } from "effect/cli"
 import { existsSync, unlinkSync } from "node:fs"
@@ -532,6 +533,15 @@ const tree = (world: World) => {
   )
 
   const storyId = Argument.Int("id").pipe(Argument.withDescription("numeric story id"))
+  const MODES = { on: true, off: false, card: undefined } as const
+  /** One `stage=on|off|card` of `story policy`: the stage and what the story says of it (undefined: the card's). */
+  const stageSetting = (s: string): Option.Option<readonly [PipelineStage, boolean | undefined]> => {
+    const [stage = "", mode = ""] = s.split("=")
+    return (PIPELINE_STAGES as readonly string[]).includes(stage) && Object.hasOwn(MODES, mode)
+      ? Option.some([stage as PipelineStage, MODES[mode as keyof typeof MODES]])
+      : Option.none()
+  }
+  const policyWord = (v: boolean | undefined) => (v === undefined ? "card" : v ? "on" : "off")
   const storyRemove = (name: string) =>
     Command.make(name, { id: storyId }, ({ id }) =>
       hosted(async (host, c) => {
@@ -540,7 +550,7 @@ const tree = (world: World) => {
       }),
     ).pipe(Command.withDescription("Remove a story and all of its nodes"))
   const story = Command.make("story").pipe(
-    Command.withDescription("Stories: create, list, read, export, dreaming, remove"),
+    Command.withDescription("Stories: create, list, read, export, policy, remove"),
     Command.withSubcommands([
       Command.make(
         "new",
@@ -590,24 +600,35 @@ const tree = (world: World) => {
           }),
       ).pipe(Command.withDescription("Export a story as Markdown or JSON")),
       Command.make(
-        "dreaming",
+        "policy",
         {
           id: storyId,
-          mode: Argument.Literals("mode", ["on", "off", "default"]).pipe(
-            Argument.withDescription("on (always dream), off (stop and disable), or default (follow the card)"),
+          set: Argument.String("stage=on|off|card").pipe(
+            Argument.filterMap(stageSetting, (s) => `${s} is not stage=on|off|card (${PIPELINE_STAGES.join(", ")})`),
+            Argument.withDescription(
+              `a stage (${PIPELINE_STAGES.join(", ")}) forced on, closed, or following the card`,
+            ),
+            Argument.variadic(),
           ),
         },
-        ({ id, mode }) =>
+        ({ id, set }) =>
           hosted(async (host, c) => {
-            const dreaming = mode === "on" ? true : mode === "off" ? false : null
-            const updated = await host.setDreaming(StoryId.make(id), dreaming)
+            const story = StoryId.make(id)
+            const row = (await host.list()).find((s) => s.id === story)
+            if (!row) throw new Error(`no story ${id}`)
+            const next: { -readonly [K in PipelineStage]?: boolean } = { ...row.policy }
+            for (const [stage, v] of set) {
+              if (v === undefined) delete next[stage]
+              else next[stage] = v
+            }
+            const policy = set.length ? (await host.setPolicy(story, next)).policy : row.policy
             out(
               c.json
-                ? JSON.stringify({ id: updated.id, dreaming: updated.dreaming })
-                : `Story ${updated.id}: dreaming ${mode}`,
+                ? JSON.stringify({ id, policy })
+                : [`Story ${id}`, ...PIPELINE_STAGES.map((s) => `${s}\t${policyWord(policy?.[s])}`)].join("\n"),
             )
           }),
-      ).pipe(Command.withDescription("Set a story's dreaming switch (on, off, or default to follow its card)")),
+      ).pipe(Command.withDescription("Show a story's stage policy, or set stages of it (stage=on|off|card)")),
       storyRemove("remove"),
       // the old name, for one release
       storyRemove("delete").pipe(Command.unlisted),

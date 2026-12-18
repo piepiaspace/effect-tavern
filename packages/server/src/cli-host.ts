@@ -13,6 +13,7 @@ import {
 } from "@effect-tavern/runtime/src/ids.ts"
 import type { ReadSource } from "@effect-tavern/runtime/src/bundle.ts"
 import type { Layer } from "@effect-tavern/runtime/src/layer.ts"
+import type { PipelinePolicy } from "@effect-tavern/runtime/src/plan.ts"
 import type { CardRow, CardView, DepotRow, DepotView, Listing, StoryRow } from "@effect-tavern/runtime/src/library.ts"
 import type {
   ActiveContextView,
@@ -67,8 +68,8 @@ export interface CliHost {
   create(card: string): Promise<StoryId>
   /** Wear a library persona with this name on a single story. */
   wearName(story: StoryId, user: string): Promise<void>
-  /** Set a story's dreaming switch (`null` follows its card). */
-  setDreaming(id: StoryId, dreaming: boolean | null): Promise<StoryRow>
+  /** Set a story's stage policy whole (`null` clears it: every stage follows the card). */
+  setPolicy(id: StoryId, policy: PipelinePolicy | null): Promise<StoryRow>
   drop(id: StoryId): Promise<void>
   export(id: StoryId, format: "md" | "json"): Promise<string>
   timeline(id: StoryId): Promise<{ head: NodeId | null; nodes: readonly TimelineNode[] }>
@@ -246,8 +247,8 @@ export const host = (wire: Wire): CliHost => {
       if (!existing) await runApi(api.personas.put({ params: { id }, payload: { name, text: "" } }))
       await runApi(api.stories.patch({ params: { id: String(story) }, payload: { persona: StoredPersonaId.make(id) } }))
     },
-    setDreaming: async (id, dreaming) =>
-      (await runApi(api.stories.patch({ params: { id: String(id) }, payload: { dreaming } }))).story,
+    setPolicy: async (id, policy) =>
+      (await runApi(api.stories.patch({ params: { id: String(id) }, payload: { policy } }))).story,
     drop: async (id) => {
       await runApi(api.stories.remove({ params: { id: String(id) }, headers: {} }))
     },

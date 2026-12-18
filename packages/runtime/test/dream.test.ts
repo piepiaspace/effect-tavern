@@ -11,6 +11,7 @@ import {
 import { Effect, Fiber, Stream } from "effect"
 import { test } from "vite-plus/test"
 import type { Card } from "../src/card.ts"
+import type { PipelinePolicy } from "../src/plan.ts"
 import { createOffstageHost } from "../src/context-engine/host.ts"
 import { dreamReference, noteBodies, planDream } from "../src/context-engine/dream.ts"
 import { MAX_EVIDENCE_BYTES, utf8Bytes } from "../src/context-engine/evidence.ts"
@@ -46,7 +47,7 @@ type Calls = Extract<Event, { kind: "call" }>[]
 const stage = (
   answer: (call: FakeCall) => unknown,
   model: Partial<Model> = {},
-  { card = chat, dreaming }: { card?: Card; dreaming?: () => boolean | null } = {},
+  { card = chat, storyPolicy }: { card?: Card; storyPolicy?: () => PipelinePolicy | undefined } = {},
 ) => {
   const asked: FakeCall[] = []
   const reply = (call: FakeCall): FakeReply => {
@@ -59,7 +60,7 @@ const stage = (
     return doc.phase === "narrate" ? { text: LONG } : defaultAnswer(doc, { options: [] })
   }
   const bound: Model = { ...fake(reply), ...model }
-  const s = makeSession({ card, rows: () => ({}), model: () => bound, ...(dreaming && { dreaming }) })
+  const s = makeSession({ card, rows: () => ({}), model: () => bound, ...(storyPolicy && { storyPolicy }) })
   const run = async (events: Events | undefined) => {
     const calls: Calls = []
     await Effect.runPromise(
@@ -483,7 +484,7 @@ test("concurrent motifs and setNote on another key do not invalidate an in-fligh
 const SHORT = "The harbour mist thickens around the stone pier. ".repeat(6)
 // chat's standing head (~660 tokens) and ~85 a turn: three turns pass 850, short of a dream's 16000 fresh tokens
 const SMALL: Policy = { lowTarget: 950, prewarm: 850, swapCeiling: 1600, keep: 4 }
-const quiet = (card: Card, handoff: (call: FakeCall) => string, dreaming?: () => boolean | null) => {
+const quiet = (card: Card, handoff: (call: FakeCall) => string, storyPolicy?: () => PipelinePolicy | undefined) => {
   const asked: FakeCall[] = []
   const bound: Model = {
     ...fake((call): FakeReply => {
@@ -495,7 +496,13 @@ const quiet = (card: Card, handoff: (call: FakeCall) => string, dreaming?: () =>
     }),
     format: "anthropic",
   }
-  const s = makeSession({ card, rows: () => ({}), model: () => bound, policy: SMALL, ...(dreaming && { dreaming }) })
+  const s = makeSession({
+    card,
+    rows: () => ({}),
+    model: () => bound,
+    policy: SMALL,
+    ...(storyPolicy && { storyPolicy }),
+  })
   return { s, asked }
 }
 const drain = async (events: Events | undefined) => {
@@ -514,49 +521,55 @@ test("a card that does not dream starts no dream on its own, and an asked dream 
   const t = stage(
     () => keep("人物/林晚", "She counts exits.", [1]),
     {},
-    { card: { ...chat, memory: { dreaming: false } } },
+    { card: { ...chat, pipeline: { dream: false } } },
   )
   const root = t.s.greet({ text: "Fog." }).node!.id
   const first = await t.act("Wait.", root)
-  assert.equal(t.s.prepareDream(first), undefined, "past the threshold, the card's switch keeps it asleep")
+  assert.equal(t.s.prepareDream(first), undefined, "past the threshold, the card's pipeline keeps it asleep")
   await t.run(t.s.prepareDream(first, true))
   assert.equal(t.s.log.nodes.get(first)!.dreamt, true)
   assert.equal(t.s.note(first, "人物/林晚").body, "She counts exits.")
 })
 
-test("the story's own switch stands over its card's; null follows the card", async () => {
-  const off: Card = { ...chat, memory: { dreaming: false } }
-  for (const [card, dreaming, dreams] of [
-    [chat, () => false, false],
-    [off, () => true, true],
-    [off, () => null, false],
-    [chat, () => null, true],
+test("the story's policy stands over its card's pipeline; a stage it leaves out follows the card", async () => {
+  const off: Card = { ...chat, pipeline: { dream: false } }
+  const quietStage: Card = { ...chat, pipeline: { offstage: false } }
+  for (const [card, story, dreams] of [
+    [chat, { dream: false }, false],
+    [off, { dream: true }, true],
+    [off, { record: false }, false],
+    [chat, {}, true],
     [chat, undefined, true],
+    // a closed offstage closes dream with it, at either layer
+    [chat, { offstage: false }, false],
+    [quietStage, { dream: true }, false],
+    [quietStage, { offstage: true }, true],
   ] as const) {
-    const t = stage(() => ({}), {}, { card, ...(dreaming && { dreaming }) })
+    const t = stage(() => ({}), {}, { card, ...(story && { storyPolicy: () => story }) })
     const root = t.s.greet({ text: "Fog." }).node!.id
     const first = await t.act("Wait.", root)
-    assert.equal(!!t.s.prepareDream(first), dreams, `card ${card.memory?.dreaming}, story ${dreaming?.()}`)
+    assert.equal(!!t.s.prepareDream(first), dreams, JSON.stringify([card.pipeline, story]))
+    assert.equal(t.s.dreams(first), dreams)
   }
-  // read on every trigger: a switch flipped between turns is in force at the next one
-  let on: boolean | null = false
-  const t = stage(() => ({}), {}, { dreaming: () => on })
+  // read on every trigger: a policy changed between turns is in force at the next one
+  let policy: PipelinePolicy | undefined = { dream: false }
+  const t = stage(() => ({}), {}, { storyPolicy: () => policy })
   const root = t.s.greet({ text: "Fog." }).node!.id
   const first = await t.act("Wait.", root)
   assert.equal(t.s.prepareDream(first), undefined)
-  on = null
+  policy = undefined
   assert.ok(t.s.prepareDream(first))
 })
 
-test("a dream switched off while it runs writes nothing, and the node may dream again once it is back on", async () => {
-  let on: boolean | null = true
+test("a dream closed while it runs writes nothing, and the node may dream again once it is open", async () => {
+  let policy: PipelinePolicy | undefined = undefined
   const t = stage(
     () => {
-      on = false
+      policy = { dream: false }
       return keep("人物/林晚", "She counts exits.", [1])
     },
     {},
-    { dreaming: () => on },
+    { storyPolicy: () => policy },
   )
   const root = t.s.greet({ text: "Fog." }).node!.id
   const first = await t.act("Wait.", root)
@@ -564,7 +577,7 @@ test("a dream switched off while it runs writes nothing, and the node may dream 
   assert.equal(t.dreams().length, 1)
   assert.equal(t.s.log.nodes.get(first)!.dreamt, undefined)
   assert.equal(t.s.log.nodes.get(first)!.noteOps, undefined)
-  on = true
+  policy = undefined
   assert.ok(t.s.prepareDream(first), "not counted as tried")
 })
 
@@ -599,8 +612,12 @@ test("a dream is told what the state already holds", async () => {
 })
 
 test("a handoff is kept at the prewarm mark whether or not the story dreams, on its own node, once", async () => {
-  for (const dreaming of [() => false, () => true] as const) {
-    const t = quiet(chat, () => JSON.stringify({ handoff: "They wait by the pier." }), dreaming)
+  for (const dream of [false, true]) {
+    const t = quiet(
+      chat,
+      () => JSON.stringify({ handoff: "They wait by the pier." }),
+      () => ({ dream }),
+    )
     const n0 = t.s.greet({ text: SHORT }).node!.id
     const n1 = (await Effect.runPromise(outcome(t.s.advance({ parent: n0, input: { text: "Walk." } })))).id
     assert.equal(t.s.prepareHandoff(n1), undefined, "short of the prewarm mark")

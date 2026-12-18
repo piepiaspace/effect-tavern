@@ -19,14 +19,14 @@ export interface Exported {
 /** The backup: a format name and version first, so a reader knows what it holds before the tree. */
 export const backup = (x: Exported, at = new Date()) => ({
   format: "effect-tavern/story",
-  version: 6, // 6: the branch's notes, their bodies beside the tree (#332)
+  version: 7, // 7: the story's stage policy in place of its dreaming switch (#348)
   exported: at.toISOString(),
   card: x.card,
   story: {
     id: x.story.id,
     title: x.story.title,
     starred: x.story.starred,
-    dreaming: x.story.dreaming,
+    policy: x.story.policy,
     updated: x.story.updated,
   },
   snapshot: x.snapshot,

@@ -154,6 +154,25 @@ test("with the story's policy closing every stage, no model is asked, in the tur
   assert.equal(S.prepareDream(t.node.id), undefined)
 })
 
+test("a stage the story closes is not run, though the card and the command ask for it", async () => {
+  const seen: FakeCall[] = []
+  const S = makeSession({
+    card: { ...chat, pipeline: { record: true, polish: true } },
+    rows: () => plain,
+    model: () => scripted(seen),
+    storyPolicy: () => ({ record: false, polish: false }),
+  })
+  S.greet({ text: "Opening." })
+  const t = await played(S.advance({ input: { text: "Wait." }, stages: { record: true, polish: true } }))
+  assert.deepEqual(
+    [t.plan?.stages.record, t.plan?.from.record, t.plan?.stages.polish, t.plan?.from.polish],
+    [false, "story", false, "story"],
+  )
+  assert.ok(t.phases.includes("narrate"))
+  assert.ok(!t.phases.includes("record") && !t.phases.includes("polish"))
+  assert.ok(!seen.some((o) => ["record", "polish"].includes(readStage(o).phase)))
+})
+
 test("facts go to record as the established scene; the player's line never does", async () => {
   const seen: FakeCall[] = []
   const S = makeSession({ card: board, rows: () => plain, model: () => scripted(seen), preparePure: bunPreparePure })

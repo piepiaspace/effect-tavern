@@ -38,7 +38,9 @@ export const dreamerFor = (
   /** The plan at a node (run.ts `planAt`): its `offstage` opens the handoff, its `dream` the story's own dreams. */
   planAt: (id: NodeId) => ExecutionPlan["stages"],
 ) => {
-  /** Whether the story dreams on its own after `base`. */
+  /** Whether the story dreams after `base`: the plan there opens `dream` (a closed offstage closes it too). Every
+   *  dream switch goes by this one reading of the stage policy: a dream's start, its commit, and one in flight that a
+   *  policy closed since (server turn.ts `policyChanged`). */
   const dreams = (base: NodeId) => planAt(base).dream
   const unchanged = (base: NodeId, path: readonly Turn[]) => () =>
     story.held.log.nodes.has(base) && path.every((t) => sameScene(story.held.log.nodes.get(t.id), t))
@@ -163,5 +165,5 @@ export const dreamerFor = (
       },
     )
   }
-  return { prepareDream, prepareHandoff }
+  return { dreams, prepareDream, prepareHandoff }
 }

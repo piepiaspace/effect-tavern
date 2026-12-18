@@ -27,24 +27,15 @@ export const plansFor = (
   runtime: {
     /** The story's policy: the player's outer clamp. */
     readonly story?: () => PipelinePolicy | undefined
-    /** The story's stored dreaming switch (library.ts `story.dreaming`); null or none follows the card. */
-    readonly dreaming?: () => boolean | null | undefined
     /** The card as it stands now (its latest version): work outside a turn reads an edit made since it began. */
     readonly card: () => Card
   },
 ) => {
-  /** The card's and the story's layers of the plan. Until Cut 3 stores the story's policy and drops the old switches,
-   *  the stored dreaming switches (`card.memory.dreaming`, `story.dreaming`) are read here, and only here, as their
-   *  layer's `dream`. */
-  const layers = () => {
-    const card = runtime.card()
-    const cardDream = card.memory?.dreaming
-    const storyDream = runtime.dreaming?.() ?? undefined
+  /** The card's and the story's layers of the plan, as they stand now. */
+  const layers = (): { card?: PipelinePolicy; story?: PipelinePolicy } => {
+    const card = runtime.card().pipeline
     const story = runtime.story?.()
-    return {
-      card: cardDream === undefined ? card.pipeline : { ...card.pipeline, dream: card.pipeline?.dream ?? cardDream },
-      story: storyDream === undefined ? story : { ...story, dream: story?.dream ?? storyDream },
-    }
+    return { ...(card && { card }), ...(story && { story }) }
   }
   /** A turn's plan over the knots active once its pre has settled. */
   const planOf = ({

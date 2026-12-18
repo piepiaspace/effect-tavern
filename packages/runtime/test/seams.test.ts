@@ -4,7 +4,7 @@ import assert from "node:assert/strict"
 import { test } from "vite-plus/test"
 import { prepareCard } from "../src/assembly.ts"
 import { validateCard } from "../src/author.ts"
-import { effectiveDreaming, type Card } from "../src/card.ts"
+import type { Card } from "../src/card.ts"
 import { cardConds, cardTextSlots } from "../src/card-slots.ts"
 import { dreamReference } from "../src/context-engine/dream.ts"
 import { DREAM } from "../src/context-engine/prompts.ts"
@@ -256,9 +256,9 @@ test("Seam 1: STATE_HOLE expansion, SourceRef metadata, turn-0 LLM greet project
   )
 })
 
-// ───────── Seam 2: cardTextSlots, cardConds, checkCondAgainstState, effectiveDreaming ─────────
+// ───────── Seam 2: cardTextSlots, cardConds, checkCondAgainstState ─────────
 
-test("Seam 2: cardTextSlots/cardConds unify lint, preview eventOptions, view gates; checkCondAgainstState validates meta & lore; effectiveDreaming", () => {
+test("Seam 2: cardTextSlots/cardConds unify lint, preview eventOptions, view gates; checkCondAgainstState validates meta & lore", () => {
   const card: Card = {
     ...chat,
     storybook: decodeStorybook({
@@ -306,12 +306,6 @@ test("Seam 2: cardTextSlots/cardConds unify lint, preview eventOptions, view gat
   })
   assert.equal(badLore.length, 1)
   assert.match(badLore[0].message, /not a counter of a declared lore entry/)
-
-  // effectiveDreaming precedence
-  assert.equal(effectiveDreaming(undefined, undefined), true)
-  assert.equal(effectiveDreaming(null, false), false)
-  assert.equal(effectiveDreaming(true, false), true)
-  assert.equal(effectiveDreaming(false, true), false)
 })
 
 // ───────── Seam 4: CAS recalled notes atomic binding, note fallback, noteDirectory({ grouped: false }), dreamReference <derived>, story.tried ─────────
@@ -436,7 +430,7 @@ test("Seam 4: a failed automatic dream backs off without losing the unkept turns
   assert.equal(s.log.nodes.get(t2)!.dreamt, true)
 })
 
-// ───────── Seam 5: needsPrewarm across swapCeiling + live card dreaming toggle ─────────
+// ───────── Seam 5: needsPrewarm across swapCeiling + live card pipeline.dream ─────────
 
 test("Seam 5: resolveWindow preserves preSwapTokens so jumping across swapCeiling still triggers needsPrewarm", () => {
   const mkTurn = (id: number, text: string): Turn => ({
@@ -459,8 +453,8 @@ test("Seam 5: resolveWindow preserves preSwapTokens so jumping across swapCeilin
   assert.equal(w.hasPrewarmedHandoff, false)
 })
 
-test("Seam 5: toggling live card.memory.dreaming off while prepareDream is in flight aborts commit cleanly", async () => {
-  let cardDoc: Card = { ...chat, id: CardId.make("live-dream"), lore: [], state: undefined, memory: { dreaming: true } }
+test("Seam 5: closing the live card's pipeline.dream while prepareDream is in flight aborts commit cleanly", async () => {
+  let cardDoc: Card = { ...chat, id: CardId.make("live-dream"), lore: [], state: undefined, pipeline: { dream: true } }
   let prepared = prepareCard(cardDoc, 1)
   let flipCard: (() => void) | undefined
   const s = makeSession({
@@ -478,12 +472,12 @@ test("Seam 5: toggling live card.memory.dreaming off while prepareDream is in fl
   })
   const root = s.greet({ text: "雨声不断落下。".repeat(3500) }).node!.id
   flipCard = () => {
-    cardDoc = { ...cardDoc, memory: { dreaming: false } }
+    cardDoc = { ...cardDoc, pipeline: { dream: false } }
     prepared = prepareCard(cardDoc, 2)
   }
   const evs = s.prepareDream(root)
   assert.ok(evs)
   await drain(evs)
-  assert.equal(s.log.nodes.get(root)!.dreamt, undefined, "live card dreaming=false must abort commit")
+  assert.equal(s.log.nodes.get(root)!.dreamt, undefined, "a live card's dream: false must abort commit")
   assert.equal(s.log.nodes.get(root)!.noteOps, undefined)
 })

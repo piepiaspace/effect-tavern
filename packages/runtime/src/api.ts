@@ -25,6 +25,7 @@ import type { Theme } from "./theme.ts"
 import type * as L from "./log.ts"
 import { Name as PersonaName, Names } from "./names.ts"
 import { PackTransfer, type RenamedItem } from "./pack-assets.ts"
+import { PipelinePolicy } from "./plan.ts"
 import type { PreviewNarrateResult } from "./preview.ts"
 import type { PreviewPayload } from "./preview-request.ts"
 import type { ActiveContextView, NoteText, TimelineNode, TurnDetail } from "./projection.ts"
@@ -241,7 +242,8 @@ export const StoryPatchPayload = strictStruct({
   persona: Schema.optionalKey(Schema.NullOr(StoredPersonaId)),
   pack: Schema.optionalKey(Schema.NullOr(StoredPackId)),
   follow: Schema.optionalKey(Schema.Literal(true)),
-  dreaming: Schema.optionalKey(Schema.NullOr(Schema.Boolean)), // null: back on the card's
+  /** The player's stage policy for the story, whole (a stage it leaves out follows the card); null clears it. */
+  policy: Schema.optionalKey(Schema.NullOr(strictStruct(PipelinePolicy.fields))),
 })
 export const StoryIdsPayload = Schema.Struct({ ids: Schema.Array(StoryId) })
 export const NewStoryPayload = Schema.Struct({ card: CardId })

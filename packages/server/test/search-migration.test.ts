@@ -99,7 +99,7 @@ test("v20 → v21 backfill matches live v21 writes and passes FTS5 rank=1 integr
       drop trigger if exists node_text_au;
       drop table if exists node_fts;
       drop table if exists node_text;
-      alter table story drop column dreaming;
+      alter table story drop column policy;
       pragma user_version = 20;
     `)
     raw.query("insert into story (id, card, head, next, updated, turns) values (1, 'wuxia', 3, 5, 1, 3)").run()

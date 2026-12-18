@@ -54,6 +54,7 @@ import {
 import { migrateLocalAssembly, type OldPack, type LegacyProduct } from "./sqlite-writing.ts"
 import { migrateStateTree, migrateStateTreeRemnants } from "./sqlite-state-tree.ts"
 import { migrateCutDirector } from "./sqlite-cut-director.ts"
+import { migrateStoryPolicy } from "./sqlite-story-policy.ts"
 import {
   checkpointStore,
   migrateCheckpoints,
@@ -431,11 +432,12 @@ const steps: readonly (string | ((db: Database) => void))[] = [
   "update provider set json = json_remove(json_set(json, '$.cache', json_extract(json, '$.cacheTtl')), '$.cacheTtl') where json_type(json, '$.cacheTtl') is not null",
   NOTE_REF_SQL,
   migrateCutDirector,
-  // a story's own dreaming switch (#343): null follows its card's `memory.dreaming`
+  // a story's own dreaming switch (#343), become its stage policy (`migrateStoryPolicy`, below)
   "alter table story add column dreaming integer",
   // a card's bundle files (#265): stored objects, and the paths the card and its anchor map onto them (sqlite-media.ts)
   MEDIA_TABLES_SQL,
   NAMES_TABLE_SQL, // dated, so the newer of the row and the vendored baseline is the one in force
+  migrateStoryPolicy, // #348: the stage policy is the only switch; `story.dreaming` and `card.memory.dreaming` go
 ]
 const latest = baseline + steps.length
 const upgrade = (db: Database, version: number) => {

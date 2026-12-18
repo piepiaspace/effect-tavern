@@ -123,17 +123,6 @@ export type Passage = typeof Passage.Type
 export const shownGreeting = ({ note, ...g }: Greeting) => ({ ...g, text: g.text ?? note?.split("\n")[0] ?? "" })
 export type ShownGreeting = ReturnType<typeof shownGreeting>
 
-/** How the story keeps what slides out of the window. `dreaming`: background notes, on unless the card says no; a
- *  story's own switch stands over it (library.ts `story.dreaming`). A handoff for the window swap is kept either way. */
-export const MemoryPolicy = Schema.Struct({ dreaming: Schema.optionalKey(Schema.Boolean) })
-export type MemoryPolicy = typeof MemoryPolicy.Type
-
-/** Effective dreaming flag: story-level override wins over card-level policy, defaulting to `true`. */
-export const effectiveDreaming = (
-  storyDreaming: boolean | null | undefined,
-  cardDreaming: boolean | undefined,
-): boolean => storyDreaming ?? cardDreaming ?? true
-
 export const Card = Schema.Struct({
   id: CardId,
   title: Schema.optionalKey(Schema.String),
@@ -152,7 +141,6 @@ export const Card = Schema.Struct({
   over: Schema.optionalKey(Cond),
   lore: Schema.Array(LoreEntry),
   guard: Schema.Array(Schema.String),
-  memory: Schema.optionalKey(MemoryPolicy),
   /** Stage switches over the default RP turn; active storybook knots and the command stand over them, and the story's
    *  policy clamps the result (plan.ts). */
   pipeline: Schema.optionalKey(PipelinePolicy),

@@ -116,16 +116,19 @@ test("In process: run(argv, world) with the world's stdout and stderr as strings
     assert.ok(existsSync(join(elsewhere, "tavern.db")))
     const { id } = JSON.parse(await done("story", "new", "one", "--json"))
     assert.equal(JSON.parse(await done("story", "list", "--json"))[0].id, id)
-    assert.deepEqual(JSON.parse(await done("story", "dreaming", String(id), "off", "--json")), { id, dreaming: false })
-    assert.equal(JSON.parse(await done("story", "list", "--json"))[0].dreaming, false)
-    assert.equal(await done("story", "dreaming", String(id), "on"), `Story ${id}: dreaming on\n`)
-    assert.equal(JSON.parse(await done("story", "list", "--json"))[0].dreaming, true)
-    assert.deepEqual(JSON.parse(await done("story", "dreaming", String(id), "default", "--json")), {
-      id,
-      dreaming: null,
-    })
-    assert.equal(JSON.parse(await done("story", "list", "--json"))[0].dreaming, null)
-    assert.ok((await done("story", "--help")).includes("dreaming"))
+    const policy = async (...set: string[]) => JSON.parse(await done("story", "policy", String(id), ...set, "--json"))
+    assert.deepEqual(await policy(), { id, policy: null })
+    assert.deepEqual(await policy("dream=off", "record=on"), { id, policy: { dream: false, record: true } })
+    assert.deepEqual(JSON.parse(await done("story", "list", "--json"))[0].policy, { dream: false, record: true })
+    // one stage at a time: the rest stand; `card` hands a stage back to the card
+    assert.deepEqual(await policy("record=card", "offstage=off"), { id, policy: { dream: false, offstage: false } })
+    assert.equal(
+      await done("story", "policy", String(id)),
+      `Story ${id}\nlookup\tcard\nnarrate\tcard\npolish\tcard\nrecord\tcard\ntheater\tcard\noffstage\toff\ndream\toff\n`,
+    )
+    assert.deepEqual(await policy("dream=card", "offstage=card"), { id, policy: null })
+    assert.equal((await run(["story", "policy", String(id), "dreaming=off"])).code, 2)
+    assert.ok((await done("story", "--help")).includes("policy"))
     assert.deepEqual(JSON.parse(await done("story", "remove", String(id), "--json")), { id, removed: true })
     // `story delete` stays for one release, out of help
     const again = JSON.parse(await done("story", "new", "one", "--json")).id

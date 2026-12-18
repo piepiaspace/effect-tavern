@@ -1,6 +1,7 @@
 import type { CardId } from "@effect-tavern/runtime/src/ids.ts"
 // The manuscript and prompt tabs share one desk so leaving either tab flushes edits at the card's revision.
 import type { Card } from "@effect-tavern/runtime/src/card.ts"
+import { DEFAULT_RP_POLICY } from "@effect-tavern/runtime/src/plan.ts"
 import { Tabs, TabsList, TabsPanel, TabsTab } from "@ui-sdk/solid/tabs"
 import { createEffect, createMemo, createSignal, For, onSettled, Show } from "solid-js"
 import { autosize } from "./autosize.ts"
@@ -9,7 +10,8 @@ import { askRemoveCard, openImportCard } from "./cards.tsx"
 import { CheckpointControl, type CheckpointSession } from "./checkpoint-control.tsx"
 import { ask, blurField, dialogHandle, Modal } from "./controls.tsx"
 import { PersonaFields, WorkshopRow } from "./workshop-fields.tsx"
-import { MemoryAndStorybookFields } from "./storybook-fields.tsx"
+import { StorybookFields } from "./storybook-fields.tsx"
+import { policyWith, PolicyRows } from "./policy-fields.tsx"
 import { host } from "./host.ts"
 import { Back, Export, Import, Stack, Trash } from "./icons.tsx"
 import { t } from "./i18n.ts"
@@ -221,7 +223,6 @@ const EMPTY: Manuscript = {
   title: "",
   summary: "",
   hasPlayerCharacter: true,
-  dreaming: true,
   personaName: "",
   personaText: "",
   names: {},
@@ -527,12 +528,24 @@ export const ManuscriptPage = () => {
                 </ul>
               </div>
               <PersonaFields manuscript={manuscript()} write={write} />
-              <MemoryAndStorybookFields
-                cardId={here()!.id}
-                card={here()!.card}
-                manuscript={manuscript()}
-                write={write}
-              />
+              <section aria-labelledby="workshop-pipeline" class="workshop-toggle-section">
+                <div class="workshop-head flex items-center min-h-control-sm pl-0.5">
+                  <h2 id="workshop-pipeline">{t("policy.title")}</h2>
+                </div>
+                <PolicyRows
+                  label={t("policy.title")}
+                  follow={t("policy.default")}
+                  policy={manuscript().pipeline}
+                  under={DEFAULT_RP_POLICY}
+                  onPick={(stage, value) =>
+                    write(({ pipeline, ...m }) => {
+                      const next = policyWith(pipeline, stage, value)
+                      return next ? { ...m, pipeline: next } : m
+                    })
+                  }
+                />
+              </section>
+              <StorybookFields cardId={here()!.id} card={here()!.card} manuscript={manuscript()} write={write} />
               <WorkshopAliases
                 keys={otherNames()}
                 names={manuscript().names}
