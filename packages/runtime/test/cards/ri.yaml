@@ -494,9 +494,15 @@ views:
           radial-gradient(90% 50% at 95% 100%, var(--ri-glow-2), transparent 60%),
           linear-gradient(180deg, var(--ri-paper) 0%, var(--ri-paper-2) 100%);
         background-attachment: fixed;
-        scrollbar-width: thin;
-        scrollbar-color: var(--ri-line) transparent;
+        scrollbar-width: none; /* the page still scrolls; no bar pushes the column narrower when a letter opens */
       }
+      /* more below: the page's foot fades while there is further to scroll (nothing when it all fits) */
+      body::after {
+        content: ""; position: fixed; inset: auto 0 0 0; height: 40px; pointer-events: none; opacity: 0;
+        background: linear-gradient(180deg, transparent, var(--ri-paper-2));
+        animation: ri-more-below linear both; animation-timeline: scroll(root);
+      }
+      @keyframes ri-more-below { 0%, 92% { opacity: 1; } 100% { opacity: 0; } }
       body {
         margin: 0;
         padding: 22px 20px 28px;
