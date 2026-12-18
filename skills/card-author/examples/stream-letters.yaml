@@ -7,8 +7,10 @@
 #   - a bounded history window (history: 30) reaching further back with tavern.earlier as the reader scrolls up;
 #   - the tail followed while a letter is written, unless the reader has scrolled away;
 #   - swipe and retry on the newest letter, stop while one is written, and a cover on the empty story that opens the
-#     card's greeting (mountOnEmpty + tavern.greet).
-# Verified by packages/runtime/test/view-cards.test.ts: zero lint diagnostics, the scenario plays, the views project.
+#     card's greeting (mountOnEmpty + tavern.greet);
+#   - the drafts of a letter rewritten: turn.siblings names its versions, and tavern.checkout(id) of one reads the
+#     correspondence on from there.
+# Verified by packages/runtime/test/card-examples.test.ts: zero lint diagnostics, the scenario plays, the views project.
 id: stream-letters
 title: 鹞岛来信
 summary: |-
@@ -176,6 +178,11 @@ views:
       .actions button:hover, .open:hover { color: var(--ink); }
       button:focus-visible { outline: 2px solid var(--stamp); outline-offset: 3px; border-radius: 2px; }
       .actions .said { color: var(--stamp); }
+      .drafts { display: flex; align-items: center; gap: 14px; margin-top: 18px; font: 13px/1.6 var(--sans); color: var(--soft); }
+      .drafts button { border: 0; padding: 6px 2px; background: none; color: var(--soft); font: inherit; cursor: pointer; }
+      .drafts button:hover:not(:disabled) { color: var(--ink); }
+      .drafts button:disabled { opacity: 0.35; cursor: default; }
+      .drafts[data-busy] button { pointer-events: none; opacity: 0.35; }
 
       .draft .writing { color: var(--soft); font: 13px/1.7 var(--sans); margin-bottom: 8px; }
       .draft .body p:last-child::after {
@@ -284,8 +291,30 @@ views:
         if (turn.proseStatus === "stopped") letter.append(make("p", "lost", "这封回信写到一半，被截住了。"))
         const enclosed = turn.theaters.enclosed
         if (enclosed?.length) letter.append(make("p", "enclosed", "随信附：" + enclosed.join("；")))
+        if (turn.siblings.length > 1) letter.append(drafts(turn))
         parts.push(letter)
         row.replaceChildren(...parts)
+      }
+
+      /** A letter she wrote more than once: which draft this is, and the one before and after it. Reading another draft
+       *  moves the line to it, and the letters that answered it. */
+      function drafts(turn: Turn): HTMLElement {
+        const at = turn.siblings.indexOf(turn.id)
+        const nav = make("nav", "drafts")
+        nav.setAttribute("aria-label", "这封信的几稿")
+        const step = (to: number | undefined, label: string) => {
+          const button = make("button", undefined, label)
+          button.type = "button"
+          button.disabled = to === undefined
+          if (to !== undefined) button.addEventListener("click", () => attempt(() => tavern.checkout(to)))
+          return button
+        }
+        nav.append(
+          step(turn.siblings[at - 1], "‹ 前一稿"),
+          make("span", undefined, "第 " + (at + 1) + " 稿，共 " + turn.siblings.length + " 稿"),
+          step(turn.siblings[at + 1], "后一稿 ›"),
+        )
+        return nav
       }
 
       function drawTurn(turn: Turn): HTMLLIElement {
@@ -430,6 +459,8 @@ views:
 
       function drawStatus() {
         stopButton.hidden = !tavern.current.status.runId
+        const busy = tavern.current.status.busy || !!tavern.current.draft
+        for (const nav of list.querySelectorAll<HTMLElement>(".drafts")) nav.toggleAttribute("data-busy", busy)
         placeActions()
       }
 
