@@ -1,7 +1,7 @@
 // Field ownership: `"x-authority": "logic"` marks mechanism data card.logic alone writes (its `act`, and the
 // `normalize` it runs), the subtree under it included. Record, a player's edit and the world's `patch` read it and
 // never write it: an act runs once and is never replayed, so what it owns has no other writer.
-import type { Schema } from "effect"
+import type { JsonPatch, Schema } from "effect"
 import type { Card } from "./card.ts"
 import type { Diagnostic, LintOptions } from "./lint.ts"
 import { fieldLabel, StateError, type CompiledState, type ResolvedNode } from "./state.ts"
@@ -39,8 +39,7 @@ const changedAt = (fields: readonly ResolvedNode[], before: Schema.Json, after: 
     (f) => JSON.stringify(getAtPointer(before, f.pointer)) !== JSON.stringify(getAtPointer(after, f.pointer)),
   )
 
-/** Throws when `after` changes a field only card.logic writes: record's draft, a player's edit and the world's `patch`
- *  are all read through this one check. */
+/** Throws when `after` changes a field only card.logic writes: record's draft is read through this check. */
 export const refuseLogicOwned = (compiled: CompiledState, before: Schema.Json, after: Schema.Json): void => {
   const changed = changedAt(ownershipOf(compiled).owned, before, after)
   if (changed.length)
@@ -48,6 +47,25 @@ export const refuseLogicOwned = (compiled: CompiledState, before: Schema.Json, a
       message: `${changed.map(fieldLabel).join(", ")}: written by card.logic alone ("x-authority": "logic"); read it, never write it`,
       path: changed[0].pointer,
     })
+}
+
+/** Throws when a patch writes a field only card.logic writes: an op at it or under it, or at any path above it (a parent
+ *  replaced or removed writes it too, and would again over whatever state the patch is later folded on). A player's
+ *  edit and the world's `patch` are read through this one check; record's draft, a whole state, through
+ *  `refuseLogicOwned`. */
+export const refuseLogicOwnedOps = (compiled: CompiledState, ops: readonly JsonPatch.JsonPatchOperation[]): void => {
+  const { owned } = ownershipOf(compiled)
+  if (!owned.length) return
+  for (const { path } of ops) {
+    const hit = owned.find(
+      (f) => path === f.pointer || path.startsWith(f.pointer + "/") || f.pointer.startsWith(path + "/"),
+    )
+    if (hit)
+      throw new StateError({
+        message: `${fieldLabel(hit)}: written by card.logic alone ("x-authority": "logic"); ${path === hit.pointer ? "" : `${path || "/"} holds it, so `}read it, never write it`,
+        path: hit.pointer,
+      })
+  }
 }
 
 /** The fields under no mark that card.logic changed between `before` and `after`: a mechanism's data that record and

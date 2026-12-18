@@ -1,7 +1,7 @@
 import { Option, type Schema } from "effect"
 import type { NodeId, ProductId, ResourceId } from "../ids.ts"
 import type { Phase } from "../session.ts"
-import type { PostStageId, TurnEnd } from "../stage-state.ts"
+import type { PostStageId, ProseStatus } from "../stage-state.ts"
 import type { FieldMeta, JsonPatchOp } from "../state.ts"
 import type { ViewSurface } from "./schema.ts"
 
@@ -56,7 +56,9 @@ export interface FrontendSnapshot<
     readonly input: { readonly text: string; readonly note?: string }
     readonly prose: string
     readonly events: readonly string[]
-    readonly end?: TurnEnd
+    /** How its prose stands (stage-state.ts), and whether the story ends at it. */
+    readonly proseStatus?: ProseStatus
+    readonly over?: "passage" | "rule"
   }
   readonly history?: readonly StageTurnEntry[]
   readonly names: Readonly<Record<string, string>>

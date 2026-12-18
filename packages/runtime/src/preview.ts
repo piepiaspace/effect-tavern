@@ -307,11 +307,9 @@ const staticGreetingTurn = (
       input: { text: "" },
       read: [],
       deliveries: [],
-      end: "end",
+      proseStatus: "supplied",
       reply: [{ type: "text", text }],
-      ...((g.patches?.length || g.events?.length) && { opening: { patches: g.patches ?? [], events: g.events ?? [] } }),
-      patches: [],
-      events: [],
+      ...((g.patches?.length || g.events?.length) && { pre: { patches: g.patches ?? [], events: g.events ?? [] } }),
       theaters: {},
     }
     return { turn }
@@ -437,7 +435,7 @@ export const previewNarrate = (opts: PreviewNarrateInput): PreviewNarrateResult 
   // what refuses the next turn is a diagnostic
   const settlementFailed = !!story && basePath.some((t) => t.stages?.record?.status === "failed")
 
-  if (story && basePath.at(-1)?.end === "over")
+  if (story && basePath.at(-1)?.over)
     diagnostics.push({ level: "warn", code: "terminal_node", message: "Terminal node cannot accept children." })
 
   // One row for the turns before the last passage boundary: the request's history starts at the boundary

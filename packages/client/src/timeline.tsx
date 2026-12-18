@@ -306,9 +306,9 @@ export const Timeline = () => {
             <Match when={isTarget(p.id)}>
               <span class="tag ok h-auto px-1">→leaf</span>
             </Match>
-            <Match when={n().end === "stopped" || n().end === "truncated"}>
+            <Match when={n().proseStatus === "stopped" || n().proseStatus === "truncated"}>
               <span class="tag bad h-auto px-1">
-                {t(n().end === "stopped" ? "timeline.stopBadge" : "timeline.truncBadge")}
+                {t(n().proseStatus === "stopped" ? "timeline.stopBadge" : "timeline.truncBadge")}
               </span>
             </Match>
           </Switch>
@@ -356,9 +356,9 @@ export const Timeline = () => {
             <Match when={p.c.ids.some(isTarget)}>
               <span class="tag ok h-auto px-1">→leaf</span>
             </Match>
-            <Match when={shown().end === "stopped" || shown().end === "truncated"}>
+            <Match when={shown().proseStatus === "stopped" || shown().proseStatus === "truncated"}>
               <span class="tag bad h-auto px-1">
-                {t(shown().end === "stopped" ? "timeline.stopBadge" : "timeline.truncBadge")}
+                {t(shown().proseStatus === "stopped" ? "timeline.stopBadge" : "timeline.truncBadge")}
               </span>
             </Match>
           </Switch>

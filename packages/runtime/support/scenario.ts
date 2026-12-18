@@ -6,7 +6,7 @@ import type { Card } from "../src/card.ts"
 import { ResourceId } from "../src/ids.ts"
 import { catalogsOf, resolve, type Layer, type Rows } from "../src/layer.ts"
 import { makeSession } from "../src/session.ts"
-import { TurnEnd } from "../src/stage-state.ts"
+import { ProseStatus } from "../src/stage-state.ts"
 import { compileState, getAtPointer } from "../src/state.ts"
 import { unmarkedLogicWrites } from "../src/state-authority.ts"
 import { compileTheaterSchema } from "../src/theater.ts"
@@ -20,7 +20,8 @@ const Expect = Schema.Struct({
   lore: Schema.optionalKey(Schema.Array(Schema.String)),
   delivered: Schema.optionalKey(Schema.Array(Schema.String)),
   resident: Schema.optionalKey(Schema.Array(Schema.String)),
-  end: Schema.optionalKey(TurnEnd),
+  proseStatus: Schema.optionalKey(ProseStatus),
+  over: Schema.optionalKey(Schema.Boolean),
   theaters: Schema.optionalKey(Schema.Record(Schema.String, Schema.Unknown)),
 })
 
@@ -225,7 +226,8 @@ export const playScenario = async (
       const actual = {
         state: node.state,
         events: node.events,
-        end: node.turn.end,
+        proseStatus: node.turn.proseStatus,
+        over: !!node.turn.over,
         lore: node.turn.read.map((d) => `${d.id}#${d.layer}`),
         delivered: node.delivered.map((d) => d.resourceId),
         resident: session.resident(node.id).map((d) => d.resourceId),

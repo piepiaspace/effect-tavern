@@ -20,11 +20,9 @@ function turn(id: number, parent: number | null, extra: Partial<Turn> = {}): Tur
     parent: parent === null ? null : NodeId.make(parent),
     input: { text: "continue" },
     theaters: {},
-    patches: [],
-    events: [],
     deliveries: [],
     read: [],
-    end: "end",
+    proseStatus: "generated",
     reply: [{ type: "text", text: `reply ${id}` }],
     ...extra,
   }
@@ -99,7 +97,9 @@ test("two-gate swap aligns to prewarmed handoff, locks sticky windowStart, and k
   assert.equal(w8.summary?.text, "Act one summary prose.")
 
   // Without any handoff, handoffBefore never synthesizes fake event-ID summaries
-  const bare = Array.from({ length: 8 }, (_, id) => turn(id, id === 0 ? null : id - 1, { events: [`flag_${id}`] }))
+  const bare = Array.from({ length: 8 }, (_, id) =>
+    turn(id, id === 0 ? null : id - 1, { record: { patches: [], events: [`flag_${id}`] } }),
+  )
   assert.equal(handoffBefore(bare, 4), undefined)
 })
 

@@ -223,7 +223,7 @@ test("runScenario supports mounting a writing pack and asserting delivered & cro
               "card:ledger#smuggle",
             ],
             resident: ["pack:noir/oath", "card:ledger", "card:ledger#smuggle"],
-            end: "end",
+            proseStatus: "generated",
           },
         },
         {
@@ -234,7 +234,7 @@ test("runScenario supports mounting a writing pack and asserting delivered & cro
           expect: {
             delivered: [],
             resident: ["pack:noir/oath", "card:ledger", "card:ledger#smuggle"],
-            end: "end",
+            proseStatus: "generated",
           },
         },
       ],

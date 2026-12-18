@@ -597,7 +597,7 @@ test("Post-turn record Code Mode mutates a large state without doubling x-fold:a
   const { node, calls } = await collect(S.advance({ parent: g.id, input: { text: "save elena" } }))
   assert.equal(recordStep, 2)
   assert.ok(JSON.stringify(recordPrompts[1].prompt).includes("attempting bad update"))
-  assert.deepEqual(node.events, ["TRUST_MAXED"])
+  assert.deepEqual(node.record?.events, ["TRUST_MAXED"])
   assert.ok(recordPrompts.every((r) => !JSON.stringify(r.prompt).includes(existing)))
   assert.deepEqual(
     recordPrompts[0].tools?.map((t) => t.name),

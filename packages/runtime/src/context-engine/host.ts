@@ -14,7 +14,7 @@ import {
 } from "../sandbox/index.ts"
 import type { Json } from "../sandbox/policy.ts"
 import { newsState } from "../state.ts"
-import { replayTurnState } from "../state-replay.ts"
+import { foldTurn } from "../turn-fold.ts"
 import { packRecentTurns, type StoryContextPort } from "./evidence.ts"
 import { notesHost } from "./notes-host.ts"
 import type { Notes } from "./notes.ts"
@@ -133,7 +133,7 @@ export const createOffstageHost = (opts: OffstageHostOptions): OffstageHost => {
   const stateAtTurnIndex = (upToIndex: number): Schema.Json => {
     let cur: Schema.Json = initialState ?? {}
     for (let i = 0; i <= upToIndex && i < anchorPath.length; i++) {
-      cur = replayTurnState(cur, anchorPath[i]).state
+      cur = foldTurn(cur, anchorPath[i]).state
     }
     return project(cur)
   }

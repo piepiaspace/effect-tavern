@@ -55,9 +55,7 @@ test("derived incremental gated() stays accurate across multi-turn paths, amendm
     input: { text: "go" },
     read: [],
     deliveries: [],
-    patches: [],
-    events: [],
-    end: "end",
+    proseStatus: "generated",
     reply: [{ type: "text", text: "ok" }],
     theaters: {},
     ...patch,
@@ -70,14 +68,14 @@ test("derived incremental gated() stays accurate across multi-turn paths, amendm
 
   const bond = (value: number) => [{ op: "replace" as const, path: "/bond", value }]
   const t0 = mkTurn(null, {
-    patches: bond(4),
+    record: { patches: bond(4), events: [] },
     read: [
       { id: "li", layer: 1 },
       { id: "li", layer: 2 },
     ],
   })
-  const t1 = mkTurn(t0.id, { patches: bond(8) })
-  const t2 = mkTurn(t1.id, { patches: bond(3) })
+  const t1 = mkTurn(t0.id, { record: { patches: bond(8), events: [] } })
+  const t2 = mkTurn(t1.id, { record: { patches: bond(3), events: [] } })
   const path = [t0, t1, t2]
 
   const loreOf = (d: ReturnType<typeof D1.at>, extra?: readonly { id: string; layer: number }[]) =>
@@ -90,7 +88,7 @@ test("derived incremental gated() stays accurate across multi-turn paths, amendm
   assert.deepEqual(loreOf(D1.at(path), [{ id: "li", layer: 2 }]).li, { since: 0, shown: 2, floor: 2 })
 
   // Amending an ancestor turn invalidates descendant gate prefix
-  const t1Cold = { ...t1, patches: bond(3) }
+  const t1Cold = { ...t1, record: { patches: bond(3), events: [] } }
   assert.deepEqual(loreOf(D1.at([t0, t1Cold, t2])).li, { since: 3, shown: 1, floor: 1 })
 
   // Editing lore on the card invalidates gate table even with the same mechanicsKey

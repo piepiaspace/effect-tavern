@@ -142,9 +142,9 @@ const print = (e: Event) => {
     case "change": {
       if (!e.node) return
       const { turn: t, state, events } = e.node
-      console.log(`  node: read=${show(t.read)} end=${t.end} events=${show(events)}`)
+      console.log(`  node: read=${show(t.read)} prose=${t.proseStatus} events=${show(events)}`)
       if (t.input.note) console.log(`        note=${show(t.input.note)}`)
-      console.log(`        patches=${show(t.patches)} state=${show(state)} theaters=${show(t.theaters)}`)
+      console.log(`        record=${show(t.record)} state=${show(state)} theaters=${show(t.theaters)}`)
       console.log(`        reply has ${t.reply.filter((p) => p.type === "reasoning").length} reasoning part(s)`)
       console.log(`  prose: ${clip(prose(t), 600)}`)
     }

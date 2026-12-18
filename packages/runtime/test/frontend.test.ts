@@ -455,7 +455,7 @@ describe("frontend/document", () => {
         input: { text: "go" },
         prose: "hello",
         theater: { memo: "note" },
-        end: "end",
+        proseStatus: "generated",
         state: { secret: 7 },
         invocations: [],
         deliverySummary: [],

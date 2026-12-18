@@ -266,6 +266,11 @@ const en: Dict = {
     hostCalls: "Host calls",
     console: "Console",
     decideUsage: "Decision usage",
+    sourcePre: "Before the turn",
+    sourceRecord: "Record",
+    sourceAct: "Action {type}",
+    sourceSetField: "Set by hand",
+    sourceMigrated: "Carried over",
   },
   manager: {
     all: "All",

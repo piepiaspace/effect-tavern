@@ -168,10 +168,8 @@ const turn: Turn = {
   input: { text: "go" },
   deliveries: [],
   read: [],
-  end: "end",
+  proseStatus: "generated",
   reply: [{ type: "text", text: "prose" }],
-  patches: [],
-  events: [],
   theaters: {},
 }
 /** Notes as a library holds them, also ones longer than `MAX_NOTE_BODY_BYTES` (kept before the cap). */

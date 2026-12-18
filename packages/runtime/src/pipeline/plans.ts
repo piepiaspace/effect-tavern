@@ -4,11 +4,12 @@ import { Result } from "effect"
 import type { Card } from "../card.ts"
 import type { Derived } from "../derived.ts"
 import type { NodeId } from "../ids.ts"
-import { resolvePlan, type ExecutionPlan, type PipelinePolicy } from "../plan.ts"
+import { suppliedBy } from "../journal.ts"
+import { resolvePlan, type ExecutionPlan, type PipelinePolicy, type PlanInput } from "../plan.ts"
 import { Rejected } from "../rejected.ts"
 import type { KnotId } from "../storybook.ts"
 import type { Scene } from "./scene.ts"
-import type { StoryLog, TurnSources } from "./story.ts"
+import type { StoryLog } from "./story.ts"
 
 const CLOSED: ExecutionPlan["stages"] = {
   lookup: false,
@@ -54,25 +55,27 @@ export const plansFor = (
   }: {
     readonly command?: PipelinePolicy
     readonly knots: readonly KnotId[]
-    readonly supplied: TurnSources
+    readonly supplied: NonNullable<PlanInput["supplied"]>
   }) =>
     resolvePlan({
       ...(command && { command }),
       knots: (scene.card.storybook?.knots ?? []).filter((k) => knots.includes(k.id)),
       ...layers(),
-      supplied: {
-        ...(supplied.supplied && { prose: supplied.supplied }),
-        ...(supplied.facts !== undefined && { facts: true }),
-      },
+      supplied,
     })
   /** The plan as it stands at a landed node, for the work that follows it outside its turn (motifs, the handoff, a
    *  dream, a stage run again): its command's stages over the knots active there and the layers as they are now, so
    *  the player's switch, closed since, closes it at once. A plan the knots there refuse closes everything. */
   const planAt = (id: NodeId): ExecutionPlan["stages"] => {
     if (!story.held.log.nodes.has(id)) return CLOSED
-    const sources = story.kept.get(id) ?? {}
+    const t = story.turnOf(id)
+    const prose = suppliedBy(t)
     const knots = derived.at(story.chain(id)).activeKnots()
-    const r = planOf({ ...(sources.stages && { command: sources.stages }), knots, supplied: sources })
+    const r = planOf({
+      ...(t.commandStages && { command: t.commandStages }),
+      knots,
+      supplied: { ...(prose && { prose }), ...(t.facts !== undefined && { facts: true }) },
+    })
     return Result.isSuccess(r) ? r.success.stages : CLOSED
   }
   /** The story's own `false` for a stage a player asks to run on a node: the outer clamp holds there too. */

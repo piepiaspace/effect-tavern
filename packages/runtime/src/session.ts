@@ -20,7 +20,7 @@ import type { Card } from "./card.ts"
 import { derivedFor, makeTurnMemoCore, type Node } from "./derived.ts"
 import type { Hat } from "./fragment.ts"
 import { policyFor, type Policy } from "./history.ts"
-import { textOf, type Input, type Turn as TurnOf } from "./journal.ts"
+import { textOf, type Input, type Turn as TurnOf, type TurnAmendment } from "./journal.ts"
 import type { PostStageId } from "./stage-state.ts"
 import { activeKnotViews } from "./storybook.ts"
 import type { AdvanceCommand, LogicTrigger, StageCommand } from "./session-command.ts"
@@ -37,6 +37,7 @@ import type { MessageTrace, WireErrorInfo, WrapTrace } from "./trace.ts"
 import type { Theater } from "./theater.ts"
 import { applyPatch } from "./state.ts"
 import { computeLogicAct, validateSetFieldPatches } from "./capabilities/world.ts"
+import { actSeed } from "./turn-fold.ts"
 import type { StoryContextPort } from "./context-engine/index.ts"
 import { freshTurns } from "./context-engine/dream.ts"
 import { contextFor, notesFor } from "./session-notes.ts"
@@ -359,7 +360,7 @@ export const makeSession = ({
             parent: null,
             input: { text: "", note },
             from: "lookup",
-            ...((patches.length || events.length) && { opening: { patches, events } }),
+            ...((patches.length || events.length) && { pre: { patches, events } }),
           }),
         rest(),
         signal,
@@ -506,7 +507,11 @@ export const makeSession = ({
         dreamt: _dreamt,
         handoff: _handoff,
         windowStart: _windowStart,
-        beforeOver,
+        amendments: _amendments,
+        record: _record,
+        actCount: _actCount,
+        over: _over,
+        frozenPlan: _frozenPlan,
         ...t
       } = turnOf(nodeId)
       // an opening (no line, no note): there is nothing for record to read the prose against, so the sibling
@@ -521,9 +526,9 @@ export const makeSession = ({
                   emit,
                   Log.add(held.log, {
                     ...t,
-                    end: beforeOver ?? t.end,
-                    patches: [],
-                    events: [],
+                    ...(t.pre?.act && { actCount: 1 }),
+                    ...(_over === "passage" && { over: _over }),
+                    proseStatus: "supplied",
                     theaters: {},
                     reply: [{ type: "text", text: patch.text! }],
                     sibling: "edit",
@@ -551,11 +556,11 @@ export const makeSession = ({
     /** The prose handoff for the window swap ahead, kept on `id` (pipeline/stages/dreamer.ts); none when the window has
      *  not reached its prewarm mark, already holds one, or one was already tried there. */
     prepareHandoff: (id: NodeId): Events | undefined => now().prepareHandoff(id),
-    /** Player sovereignty: validates each patch op against its target sub-schema on the current node and appends to
-     *  `adjustPatch` (applied last in the fold). Never refuses a player edit because of old descendant branches. */
+    /** The player's own edit of the state on any node, checked against the shape and what card.logic alone writes
+     *  on the state the node folds to now, and kept as its next amendment. Never refused because of what came after
+     *  the node: the nodes after it keep what they stored and fold anew over it. */
     setField: (nodeId: NodeId, patches: readonly JsonPatch.JsonPatchOperation[]): Change => {
       const S = now()
-      const t = turnOf(nodeId)
       try {
         validateSetFieldPatches(S.compiledState, S.derived.at(chain(nodeId)).state, patches)
       } catch (cause) {
@@ -563,7 +568,7 @@ export const makeSession = ({
         throw new Rejected({ message: cause instanceof Error ? cause.message : String(cause) })
       }
       const res = S.amend(nodeId, (cur) => ({
-        node: { ...cur, adjustPatch: [...(t.adjustPatch ?? []), ...patches] },
+        node: { ...cur, amendments: [...(cur.amendments ?? []), { kind: "setField", patches }] },
         fold: true,
       }))!
       return { invalidated: [], ...res }
@@ -574,21 +579,26 @@ export const makeSession = ({
       const logic = getPrepared().logic
       if (!logic?.hasAct) throw new Rejected({ message: "card.logic.act is not declared" })
       if (held.log.head !== nodeId) throw new Rejected({ message: "amendAct requires the active branch head" })
-      const t = turnOf(nodeId)
+      // the seed the node draws next (turn-fold.ts `actSeed`), stored with the act and never drawn again
+      const actCount = (turnOf(nodeId).actCount ?? 0) + 1
+      const seed = actSeed(nodeId, actCount)
       let out: ReturnType<typeof computeLogicAct>
       try {
-        out = computeLogicAct(logic, S.compiledState, S.derived.at(chain(nodeId)).state, t, nodeId, action)
+        out = computeLogicAct(logic, S.compiledState, S.derived.at(chain(nodeId)).state, seed, action)
       } catch (cause) {
         if (cause instanceof Rejected) throw cause
         throw new Rejected({ message: cause instanceof Error ? cause.message : String(cause) })
       }
-      const patch = (cur: TurnOf) =>
-        S.closeScene({
-          ...cur,
-          adjustPatch: [...(cur.adjustPatch ?? []), ...out.patches],
-          events: out.events,
-          actSeq: out.actSeq,
-        })
+      const fact: TurnAmendment = {
+        kind: "act",
+        seed,
+        type: action.type,
+        ...(action.payload !== undefined && { payload: action.payload }),
+        patches: out.patches,
+        events: out.events,
+        ...(out.narrative && { narrative: out.narrative }),
+      }
+      const patch = (cur: TurnOf) => S.closeScene({ ...cur, amendments: [...(cur.amendments ?? []), fact], actCount })
       return { invalidated: [], ...S.amend(nodeId, (cur) => ({ node: patch(cur), fold: true }))! }
     },
   }

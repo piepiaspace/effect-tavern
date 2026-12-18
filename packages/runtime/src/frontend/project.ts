@@ -1,6 +1,6 @@
 import type { MediaVariantTarget, NodeMedia } from "../media.ts"
 import type { TimelineNode } from "../projection.ts"
-import type { TurnEnd } from "../stage-state.ts"
+import type { ProseStatus } from "../stage-state.ts"
 import { fieldMeta, type CompiledState, type FieldMeta } from "../state.ts"
 import type { Catalog, Theater } from "../theater.ts"
 import type { FrontendSnapshot, FrontendStatus, ResolvedMediaItem, StageTurnEntry } from "./protocol.ts"
@@ -163,7 +163,8 @@ export interface ProjectSnapshotInput {
     readonly input?: { readonly text: string; readonly note?: string }
     readonly prose?: string
     readonly events?: readonly string[]
-    readonly end?: TurnEnd
+    readonly proseStatus?: ProseStatus
+    readonly over?: "passage" | "rule"
   }
   readonly history?: readonly StageTurnEntry[]
   readonly names?: Readonly<Record<string, string>>
@@ -196,7 +197,8 @@ export const projectFrontendSnapshot = (input: ProjectSnapshotInput): FrontendSn
       input: input.turn.input ?? { text: "" },
       prose: input.turn.prose ?? "",
       events: input.turn.events ?? [],
-      ...(input.turn.end !== undefined ? { end: input.turn.end } : {}),
+      ...(input.turn.proseStatus !== undefined ? { proseStatus: input.turn.proseStatus } : {}),
+      ...(input.turn.over ? { over: input.turn.over } : {}),
     },
     ...(surface === "stage" && input.history !== undefined ? { history: input.history } : {}),
     names: input.names ?? {},
@@ -299,7 +301,8 @@ export const previewFrontendViews = (input: FrontendPreviewInput): readonly Fron
             },
             prose: input.node.prose,
             events: input.node.events ?? [],
-            end: input.node.end,
+            proseStatus: input.node.proseStatus,
+            ...(input.node.over && { over: input.node.over }),
           },
           ...(surface === "stage" ? { history: stageHistory } : {}),
           names: input.names,

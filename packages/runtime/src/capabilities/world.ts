@@ -15,8 +15,9 @@ import {
   StateSpec,
   type CompiledState,
 } from "../state.ts"
-import { refuseLogicOwned } from "../state-authority.ts"
+import { refuseLogicOwnedOps } from "../state-authority.ts"
 import type { CompiledLogic } from "../state-check.ts"
+import { actSeed } from "../turn-fold.ts"
 import {
   KnotId,
   KnotKind,
@@ -28,33 +29,31 @@ import {
 } from "../storybook.ts"
 import { CapabilityError, CodeSandbox, sandboxedLogic } from "./env.ts"
 
-/** A player's action through the card's `act`: the patch that takes the state there (normalized as a turn's would
- *  be), the turn's events with the action's appended, and the act's count on the node. The seed is the node's and the
- *  count's, so a replay draws the same. */
+/** A player's action through the card's `act` under `seed` (turn-fold.ts `actSeed`): the patch that takes the
+ *  state there (normalized as a turn's would be), the events the act emitted, and what it tells of itself for the
+ *  prose. Run once: what it returns is stored as a fact and never computed again. */
 export const computeLogicAct = (
   logic: CompiledLogic,
   compiledState: CompiledState,
   currentState: Schema.Json,
-  turn: { readonly events: readonly string[]; readonly actSeq?: number },
-  nodeId: number,
+  seed: number,
   action: { readonly type: string; readonly payload?: Schema.Json },
 ): {
   readonly patches: JsonPatch.JsonPatch
   readonly events: readonly string[]
-  readonly actSeq: number
-  /** What the act tells of itself, for the prose to come; a story keeps none yet. */
   readonly narrative?: readonly string[]
 } => {
-  const actSeq = (turn.actSeq ?? 0) + 1
-  const seed = (((nodeId + 1) * 2654435761) ^ (actSeq * 1013904223)) >>> 0
   const result = logic.act(currentState, action, seed)
   const patches = compiledState.bakePatch(currentState, result.state, (next, prev) => logic.normalize(next, prev, seed))
-  const events = result.events?.length ? [...turn.events, ...result.events] : turn.events
-  return { patches, events, actSeq, ...(result.narrative?.length && { narrative: result.narrative }) }
+  return {
+    patches,
+    events: result.events ?? [],
+    ...(result.narrative?.length && { narrative: result.narrative }),
+  }
 }
 
-/** A player's own edit: every op lands on a path the shape has, a required field is never removed, nothing card.logic
- *  alone writes changes, and the state after it is valid. Throws StateError. */
+/** A player's own edit: every op lands on a path the shape has, a required field is never removed, no op writes a field
+ *  card.logic alone writes or a path above one, and the state after it is valid. Throws StateError. */
 export const validateSetFieldPatches = (
   compiledState: CompiledState,
   currentState: Schema.Json,
@@ -68,9 +67,8 @@ export const validateSetFieldPatches = (
       throw new StateError({ message: `${op.path}: cannot remove required state field` })
     if ((op.op === "add" || op.op === "replace") && node.validate) node.validate(op.value)
   }
-  const next = applyPatch(currentState, patches)
-  refuseLogicOwned(compiledState, currentState, next)
-  compiledState.validate(next)
+  refuseLogicOwnedOps(compiledState, patches)
+  compiledState.validate(applyPatch(currentState, patches))
 }
 
 const WorldSource = {
@@ -84,9 +82,10 @@ export const WorldActInput = Schema.Struct({
   ...WorldSource,
   state: Schema.Json,
   action: Action,
-  /** The node the act lands on, and the acts already taken there: the seed. */
+  /** The node the act lands on, and how many acts drew a seed there already: the seed is the next one's. */
   node: Schema.Int,
-  actSeq: Schema.optionalKey(Schema.Int),
+  actCount: Schema.optionalKey(Schema.Int),
+  /** The node's events so far: the storybook's pure diverts read them with the act's. */
   events: Schema.optionalKey(Schema.Array(Schema.String)),
   /** The storybook and the knots active before the act: its pure diverts settle on the state the act leaves. */
   storybook: Schema.optionalKey(StorybookSpec),
@@ -95,8 +94,11 @@ export const WorldActInput = Schema.Struct({
 export type WorldActInput = typeof WorldActInput.Type
 export const WorldActOutput = Schema.Struct({
   patches: Schema.Array(JsonPatchOp),
+  /** The events the act emitted. */
   events: Schema.Array(Schema.String),
-  actSeq: Schema.Int,
+  /** The seed it drew, and the node's count with it. */
+  seed: Schema.Int,
+  actCount: Schema.Int,
   state: Schema.Json,
   derived: Schema.Record(Schema.String, Schema.Json),
   narrative: Schema.optionalKey(Schema.Array(Schema.String)),
@@ -209,24 +211,23 @@ export const worldAct = (input: WorldActInput): Effect.Effect<WorldActOutput, Ca
       })
     return yield* Effect.try({
       try: () => {
-        const out = computeLogicAct(
-          logic,
-          compiled,
-          input.state,
-          { events: input.events ?? [], actSeq: input.actSeq },
-          input.node,
-          input.action,
-        )
+        const actCount = (input.actCount ?? 0) + 1
+        const seed = actSeed(input.node, actCount)
+        const out = computeLogicAct(logic, compiled, input.state, seed, input.action)
         const state = applyPatch(input.state, out.patches)
         const events = [...out.events]
         return {
-          ...out,
+          patches: out.patches,
           events,
+          seed,
+          actCount,
           ...(out.narrative && { narrative: [...out.narrative] }),
           ...settled(logic, state),
           ...(input.storybook && {
-            activeKnots: storyAt(input.storybook, input.activeKnots, scopeAt(compiled, logic, state), events)
-              .activeKnots,
+            activeKnots: storyAt(input.storybook, input.activeKnots, scopeAt(compiled, logic, state), [
+              ...(input.events ?? []),
+              ...events,
+            ]).activeKnots,
           }),
         }
       },

@@ -89,7 +89,7 @@ test("tavern start prints its exchanges in plain text", async () => {
         const events = await api("/", "POST", { kind: "advance", input: { text: input } })
         assert.equal(requests.length, 1, format + " " + events)
         assert.equal(events.match(/^event: change$/gm)?.length, 1, events)
-        assert.match(events, /"end":"end"/)
+        assert.match(events, /"proseStatus":"generated"/)
         const body = requests[0]
         transcript.push({ who: "user", texts: [input] })
         if (!hasLanguagePack) {

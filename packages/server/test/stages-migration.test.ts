@@ -46,7 +46,7 @@ test("v25 libraries receive the v26 routing and stage cleanup", () => {
     open(file).close()
     const after = new Database(file)
     try {
-      assert.equal(after.query("pragma user_version").values()[0][0], 32)
+      assert.equal(after.query("pragma user_version").values()[0][0], 33)
       assert.deepEqual(JSON.parse((after.query("select json from routing").get() as { json: string }).json), {
         default: model,
         stages: { record: model },
@@ -57,10 +57,12 @@ test("v25 libraries receive the v26 routing and stage cleanup", () => {
         parent: null,
         stages: { record: { status: "committed" } },
         theaters: { aside: "legacy output" },
+        proseStatus: "omitted",
       })
       assert.deepEqual(JSON.parse((after.query("select json from node where id = 1").get() as { json: string }).json), {
         id: 1,
         parent: 0,
+        proseStatus: "omitted",
       })
     } finally {
       after.close()
@@ -146,7 +148,7 @@ test("v17 → v18: every old settlement and passage status becomes the node's st
 
     open(file).close()
     const after = new Database(file)
-    assert.equal(after.query("pragma user_version").values()[0][0], 32)
+    assert.equal(after.query("pragma user_version").values()[0][0], 33)
     const rows = after.query("select id, json from node where story = 1 order by id").all() as {
       id: number
       json: string
@@ -161,7 +163,7 @@ test("v17 → v18: every old settlement and passage status becomes the node's st
         "passageStatus",
       ])
         assert.equal(key in t, false, `${id} ${key}`)
-      assert.equal(t["end"], "end", `${id}`)
+      assert.equal(t["proseStatus"], "generated", `${id}`)
       assert.ok(!json.includes('"pending"'), json)
       if (id === 0) continue
       const [s, p] = pairs[id - 1]
@@ -222,7 +224,7 @@ test("v28 libraries lose the director whole: the card's spec, a node's notebook 
     open(file).close()
     const after = new Database(file)
     try {
-      assert.equal(after.query("pragma user_version").values()[0][0], 32)
+      assert.equal(after.query("pragma user_version").values()[0][0], 33)
       const { director: _, ...kept } = card
       assert.deepEqual(JSON.parse((after.query("select json from card").get() as { json: string }).json), kept)
       // the anchor is cut the same way: the card stays clean against it, and the old body is collected
@@ -234,8 +236,14 @@ test("v28 libraries lose the director whole: the card's spec, a node's notebook 
       const node = (id: number) =>
         JSON.parse((after.query("select json from node where id = ?").get(id) as { json: string }).json)
       // director, notebook, direction, and direct stage are all stripped
-      assert.deepEqual(node(0), { id: 0, parent: null })
-      assert.deepEqual(node(1), { id: 1, parent: 0, motifs: ["灯影"], stages: { record: { status: "committed" } } })
+      assert.deepEqual(node(0), { id: 0, parent: null, proseStatus: "omitted" })
+      assert.deepEqual(node(1), {
+        id: 1,
+        parent: 0,
+        motifs: ["灯影"],
+        stages: { record: { status: "committed" } },
+        proseStatus: "omitted",
+      })
     } finally {
       after.close()
     }
@@ -262,7 +270,7 @@ test("v29 libraries receive the v30 story dreaming switch, null: the card's", ()
     }
     const after = new Database(file)
     try {
-      assert.equal(after.query("pragma user_version").values()[0][0], 32)
+      assert.equal(after.query("pragma user_version").values()[0][0], 33)
       const cols = after
         .query("select name, type, dflt_value from pragma_table_info('story') where name = 'dreaming'")
         .all()

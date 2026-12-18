@@ -1,0 +1,51 @@
+import type { Database } from "bun:sqlite"
+// (#348) A node keeps its facts by source (runtime journal.ts): what was folded from four slots becomes pre, record and
+// amendments, each node the same way and exactly, with no mark on any of them. Set-based, so the page's library takes
+// it in one exec across its bridge (docs/standards/app.md).
+//   opening {patches, events}        -> pre (none when both are empty)
+//   patches, events                  -> record (none when both are empty); its events still hold an old act's
+//   adjustPatch                      -> one "migrated" amendment (the old acts' and setFields' patches, in order)
+//   actSeq                           -> actCount: the next act draws the seed after the old ones
+//   end "end"                        -> proseStatus "supplied" for an edit's prose or a line-less node's (a greeting,
+//                                       a passage with no note), "generated" for other prose, "omitted" for none
+//   end "stopped" | "truncated"      -> proseStatus "stopped" | "truncated"
+//   end "over"                       -> over "rule" with beforeOver (the card's over made it so), else over "passage"
+//                                       (its passage's end); proseStatus from beforeOver as above ("end" when none)
+
+const facts = (patches: string, events: string) => `json_object(
+  'patches', json(coalesce(json_extract(json, '${patches}'), '[]')),
+  'events', json(coalesce(json_extract(json, '${events}'), '[]')))`
+const some = (path: string) => `coalesce(json_array_length(json, '${path}'), 0) > 0`
+const ended = `case when json_extract(json, '$.end') = 'over' then coalesce(json_extract(json, '$.beforeOver'), 'end')
+  else coalesce(json_extract(json, '$.end'), 'end') end`
+const prose = `exists (select 1 from json_each(node.json, '$.reply') r
+  where json_extract(r.value, '$.type') = 'text' and coalesce(json_extract(r.value, '$.text'), '') != '')`
+const said = `(coalesce(json_extract(json, '$.input.text'), '') != ''
+  or coalesce(json_type(json, '$.input.note'), 'null') != 'null' or ${some("$.input.invoke")})`
+
+const CAUSAL_NODES_SQL = `
+update node set json = json_set(json, '$.pre', json(${facts("$.opening.patches", "$.opening.events")}))
+  where ${some("$.opening.patches")} or ${some("$.opening.events")};
+update node set json = json_set(json, '$.record', json(${facts("$.patches", "$.events")}))
+  where ${some("$.patches")} or ${some("$.events")};
+update node set json = json_set(json, '$.amendments',
+  json_array(json_object('kind', 'migrated', 'patches', json(json_extract(json, '$.adjustPatch')))))
+  where ${some("$.adjustPatch")};
+update node set json = json_set(json, '$.actCount', json_extract(json, '$.actSeq'))
+  where coalesce(json_extract(json, '$.actSeq'), 0) > 0;
+update node set json = json_set(json, '$.proseStatus', case
+  when ${ended} in ('stopped', 'truncated') then ${ended}
+  when not ${prose} then 'omitted'
+  when coalesce(json_extract(json, '$.sibling'), '') = 'edit' or not ${said} then 'supplied'
+  else 'generated' end);
+update node set json = json_set(json, '$.over',
+  case when json_type(json, '$.beforeOver') is not null then 'rule' else 'passage' end)
+  where json_extract(json, '$.end') = 'over';
+update node set json = json_remove(json, '$.opening', '$.patches', '$.events', '$.adjustPatch', '$.actSeq', '$.end',
+  '$.beforeOver');
+`
+
+/** Every stored node in the shape above. */
+export function migrateCausalNodes(db: Database) {
+  db.exec(CAUSAL_NODES_SQL)
+}

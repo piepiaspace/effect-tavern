@@ -9,14 +9,12 @@ import assert from "node:assert/strict"
 import { backup, disposition, markdown, type Exported } from "../src/export.ts"
 
 const turn = (id: number, parent: number | null, input: Turn["input"], reply: Turn["reply"]): Turn => ({
-  patches: [],
-  events: [],
   deliveries: [],
   id: NodeId.make(id),
   parent: parent === null ? null : NodeId.make(parent),
   input,
   read: [],
-  end: "end",
+  proseStatus: "generated",
   reply,
   theaters: {},
 })
@@ -84,7 +82,7 @@ test("a story exports as Markdown", () => {
   const snapshot = structuredClone(x.snapshot)
   assert.deepEqual(backup(x, at), {
     format: "effect-tavern/story",
-    version: 6,
+    version: 7,
     exported: "2026-10-28T12:00:00.000Z",
     card: { id: "wuxia", title: "竹林" },
     story: { id: 7, title: "竹林夜话", starred: true, dreaming: null, updated: 1700000000000 },

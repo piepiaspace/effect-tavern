@@ -148,7 +148,7 @@ test("the card commands author, check, preview and run a card", async () => {
             state: { hp: 2 },
             events: ["won"],
             lore: [],
-            end: "over",
+            over: true,
           },
         },
       ],

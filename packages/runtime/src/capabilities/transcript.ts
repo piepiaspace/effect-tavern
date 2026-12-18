@@ -23,10 +23,8 @@ export const turnOf = (t: TranscriptTurn, parent: number | null): Turn => ({
   input: { text: t.input ?? "", ...(t.note !== undefined && { note: t.note }) },
   deliveries: [],
   read: [],
-  end: "end",
+  proseStatus: t.prose ? "generated" : "omitted",
   reply: t.prose ? [{ type: "text", text: t.prose }] : [],
-  patches: [],
-  events: [],
   theaters: {},
 })
 

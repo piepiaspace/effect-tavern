@@ -9,7 +9,7 @@ import type { ContextEngine } from "../context-engine/index.ts"
 import { holds, type Cond } from "../cond.ts"
 import type { Derived, Node } from "../derived.ts"
 import { NodeId } from "../ids.ts"
-import { textOf as proseOf, type Input } from "../journal.ts"
+import { textOf as proseOf, type Input, type RecordFact } from "../journal.ts"
 import * as Log from "../log.ts"
 import { expand } from "../names.ts"
 import { Rejected } from "../rejected.ts"
@@ -25,12 +25,11 @@ import { staged } from "../fragment.ts"
 import { bound } from "./bind.ts"
 import { failedCall, type callsFor } from "./calls.ts"
 import type { Emit } from "./events.ts"
-import { stripMachinePreparation } from "./motifs.ts"
-import { unpolished, unrecordedTo, type RecordResult } from "./outcome.ts"
+import { unpolished, unrecordedTo } from "./outcome.ts"
 import type { Guarded, TurnSignal } from "./signal.ts"
 import type { StoryLog } from "./story.ts"
 
-export type Transition = Partial<Pick<Turn, "boundary" | "passage" | "end">>
+export type Transition = Partial<Pick<Turn, "boundary" | "passage" | "over">>
 export type Passage = NonNullable<Card["passages"]>[number]
 
 /** A stage's failure on its node, from the fault that ended it. */
@@ -104,8 +103,7 @@ export const sceneFor = (
         ...(t.input.note !== undefined && { playerNote: t.input.note }),
       }
     }
-    const facts = story.kept.get(t.id)?.facts
-    return facts === undefined ? undefined : { kind: "facts", facts }
+    return t.facts === undefined ? undefined : { kind: "facts", facts: t.facts }
   }
 
   const project = (t: Turn): Node => derived.at(chain(t.id)).node()
@@ -126,7 +124,7 @@ export const sceneFor = (
     context: Context,
     baseState: Schema.Json,
     scene: Turn,
-  ): Effect.Effect<RecordResult, TurnError> =>
+  ): Effect.Effect<RecordFact, TurnError> =>
     Effect.gen(function* () {
       const est = established(scene)
       if (compiledState.isEmpty || !est) return { patches: [], events: [] }
@@ -137,7 +135,7 @@ export const sceneFor = (
         : undefined
       // Code Mode scripts mutate a full state clone and return `FullNextState` directly (never through `mergeDraft`,
       // which would double `x-fold: "append"` arrays or resurrect deleted dynamic keys).
-      const bakeFull = (nextState: Schema.Json | undefined, events: readonly string[]): RecordResult => {
+      const bakeFull = (nextState: Schema.Json | undefined, events: readonly string[]): RecordFact => {
         // what card.logic owns is read, never written, by record (state.ts `refuseLogicOwned`)
         refuseLogicOwned(compiledState, baseState, nextState ?? baseState)
         const patches = compiledState.bakePatch(baseState, nextState ?? baseState, normalize)
@@ -253,6 +251,9 @@ export const sceneFor = (
   const stageWrite = (node: Turn) =>
     Log.replace(held.log, { ...node, stageRevision: (turnOf(node.id).stageRevision ?? 0) + 1 })
 
+  /** One node rewritten in place. `fold`: the change moves what the node folds to, so every node after it folds
+   *  anew; their stored bytes stay as they are (the fold's caches key on the state each stands on) and the change
+   *  names them `invalidated` for a client to read again. */
   const amend = (
     nodeId: NodeId,
     reduce: (
@@ -262,19 +263,13 @@ export const sceneFor = (
   ): Change | undefined => {
     const r = reduce(turnOf(nodeId))
     if (!r) return undefined
-    const target = r.fold ? stripMachinePreparation(r.node) : r.node
-    const bumped = emit ? { ...target, stageRevision: (turnOf(target.id).stageRevision ?? 0) + 1 } : target
+    // the node's own motifs were drawn from the scene it folded to; a fold moves it, so they go (the next prepare draws
+    // them again). Nothing after the node is touched.
+    const { motifs: _stale, ...unprepared } = r.node
+    const node = r.fold && r.node.motifs !== undefined ? unprepared : r.node
+    const bumped = emit ? { ...node, stageRevision: (turnOf(nodeId).stageRevision ?? 0) + 1 } : node
     const invalidated = r.fold ? descendantsOf(held.log, nodeId) : []
-    const updated: Turn[] = [bumped]
-    if (r.fold && invalidated.length) {
-      for (const id of invalidated) {
-        const cur = turnOf(id)
-        const cleaned = stripMachinePreparation(cur, { stripActiveKnots: true })
-        if (cleaned !== cur) updated.push(cleaned)
-      }
-    }
-    const next = Log.replaceMany(held.log, updated)
-    const c = change(commit(emit, next, r.bodies))
+    const c = change(commit(emit, Log.replace(held.log, bumped), r.bodies))
     return invalidated.length ? { ...c, invalidated } : c
   }
 
@@ -302,14 +297,14 @@ export const sceneFor = (
   const saveTheaters = (emit: Emit, nodeId: NodeId, got: Turn["theaters"]) =>
     patch(emit, nodeId, (t) => ({ ...t, theaters: { ...t.theaters, ...got } }))
 
+  /** A leaf's `over` as the card's `over` holds on what it folds to now; a passage's `end` stands as it landed. */
   const closeScene = (node: Turn): Turn => {
-    if ((!card.over && !node.beforeOver) || Log.children(held.log, node.id).length) return node
-    const settled = derived.at([...chain(node.parent), node])
-    if (settled.isOver()) return node.end === "over" ? node : { ...node, end: "over", beforeOver: node.end }
-    if (node.end !== "over") return node
-    const { beforeOver, ...rest } = node
-    if (beforeOver) return { ...rest, end: beforeOver }
-    return node.passage ? node : { ...rest, end: node.stages?.narrate?.status === "failed" ? "truncated" : "end" }
+    if (node.over === "passage" || Log.children(held.log, node.id).length) return node
+    const over = !!card.over && derived.at([...chain(node.parent), node]).isOver()
+    if (over === (node.over === "rule")) return node
+    if (over) return { ...node, over: "rule" }
+    const { over: _, ...rest } = node
+    return rest
   }
 
   const declined = (t: Turn, stage: PostStageId): { node: Turn; fold: boolean } | undefined => {
@@ -339,7 +334,7 @@ export const sceneFor = (
 
   const passageAt = (nodeId: NodeId): Passage | undefined => {
     const node = turnOf(nodeId)
-    if (!card.passages?.length || node.end === "over" || node.passage) return undefined
+    if (!card.passages?.length || node.over || node.passage) return undefined
     if ((node.parent === null && !node.input.text) || Log.children(held.log, nodeId).length) return undefined
     const context = derived.at(chain(nodeId)).context()
     return card.passages.find((p) => holds(p.when, context))

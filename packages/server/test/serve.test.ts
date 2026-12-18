@@ -488,7 +488,7 @@ test("the HTTP API over a real listener", () =>
       ["attach", "narrate", null, { text: "slow" }, true],
     )
     const finished = (attached.at(-1)!.data as Extract<Event, { kind: "change" }>).node!
-    assert.deepEqual([finished.input.text, finished.end, finished.prose.length], ["slow", "end", 240])
+    assert.deepEqual([finished.input.text, finished.proseStatus, finished.prose.length], ["slow", "generated", 240])
     assert.equal((await fetch(`${base}/turn`)).status, 204)
 
     // POST /stop after the first character: the prose halts and the same stream carries the `stopped` node to its end
@@ -496,7 +496,10 @@ test("the HTTP API over a real listener", () =>
     assert.deepEqual(await (await fetch(`${base}/stop`, { method: "POST" })).json(), { stopped: "halted" })
     const stopped = ((await rest(cut)).at(-1)!.data as Extract<Event, { kind: "change" }>).node!
     const kept = stopped.prose
-    assert.deepEqual([stopped.input.text, stopped.end, kept.length > 0 && kept.length < 240], ["slow", "stopped", true])
+    assert.deepEqual(
+      [stopped.input.text, stopped.proseStatus, kept.length > 0 && kept.length < 240],
+      ["slow", "stopped", true],
+    )
     assert.deepEqual(await (await fetch(`${base}/stop`, { method: "POST" })).json(), { stopped: null })
     assert.equal(
       ((await (await fetch(`${base}/nodes`)).json()) as { nodes: unknown[] }).nodes.length,

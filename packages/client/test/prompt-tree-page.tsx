@@ -70,11 +70,9 @@ const storyPath = Array.from({ length: 6 }, (_, i) => ({
   read: [],
   deliveries: [],
   answers: {},
-  end: "end" as const,
+  proseStatus: "generated" as const,
   reply: [{ type: "text" as const, text: `Day ${i + 1}.` }],
   theaters: {},
-  patches: [],
-  events: [],
 }))
 const storyFor = (nodeId?: number | null) =>
   previewNarrate({

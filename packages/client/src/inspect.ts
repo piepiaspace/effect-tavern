@@ -23,7 +23,7 @@ export interface Row {
   call: Call
 }
 
-export const rows = (calls: readonly Call[], turn: Pick<Turn, "end">): Row[] => {
+export const rows = (calls: readonly Call[], turn: Pick<Turn, "proseStatus">): Row[] => {
   const lastNarrate = calls.findLastIndex((c) => c.phase === "narrate")
   return calls.map((c, i) => {
     const native = nativeTrace(c.out)
@@ -35,7 +35,7 @@ export const rows = (calls: readonly Call[], turn: Pick<Turn, "end">): Row[] => 
           ? "stopped"
           : native && native.status !== "completed"
             ? "failed"
-            : i === lastNarrate && turn.end === "stopped"
+            : i === lastNarrate && turn.proseStatus === "stopped"
               ? "stopped"
               : "ok"
     return { phase: c.phase, status, call: c }

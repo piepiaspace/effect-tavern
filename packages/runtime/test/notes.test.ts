@@ -25,10 +25,8 @@ const turn = (id: number, parent: number | null, noteOps?: readonly NoteDeltaOp[
   input: { text: "go on" },
   deliveries: [],
   read: [],
-  end: "end",
+  proseStatus: "generated",
   reply: [{ type: "text", text: "prose" }],
-  patches: [],
-  events: [],
   theaters: {},
   ...(noteOps && { noteOps }),
 })

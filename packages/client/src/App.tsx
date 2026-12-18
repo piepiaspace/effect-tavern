@@ -772,10 +772,10 @@ const TurnFooter = (props: {
               onGo={go}
             />
           </Show>
-          <Show when={props.node.end === "stopped"}>
+          <Show when={props.node.proseStatus === "stopped"}>
             <span class="end">{t("app.stopped")}</span>
           </Show>
-          <Show when={props.node.end === "truncated"}>
+          <Show when={props.node.proseStatus === "truncated"}>
             <span class="end">{t("app.truncated")}</span>
           </Show>
           <Show when={!props.covered}>

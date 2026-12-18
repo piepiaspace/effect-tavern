@@ -243,7 +243,7 @@ test("A populated pre-checkpoint file with auto_vacuum=NONE", () => {
     const db = new Database(file)
     db.exec("pragma foreign_keys=on")
     assert.equal(db.query("select 1 from blob where hash=?").get(hashUtf8(branchText)), null)
-    assert.equal(db.query("pragma user_version").values()[0][0], 32)
+    assert.equal(db.query("pragma user_version").values()[0][0], 33)
     assert.equal(db.query("select count(*) from checkpoint where kind='local'").values()[0][0], 0)
     assert.equal(db.query("pragma auto_vacuum").values()[0][0], 2)
     assert.equal(
@@ -1251,8 +1251,8 @@ test("Nodes written before Step 2/3 (holding `reply` and `products` without `set
   assert.equal("changes" in migrated, false)
   assert.equal("opportunities" in migrated, false)
   assert.deepEqual(migrated["deliveries"], [])
-  assert.deepEqual(migrated["patches"], [])
-  assert.deepEqual(migrated["events"], [])
+  for (const gone of ["patches", "events", "record", "end"]) assert.equal(gone in migrated, false, gone)
+  assert.equal(migrated["proseStatus"], "generated")
   assert.deepEqual(migrated["theaters"], {})
   opened.close()
   rmSync(dir, { recursive: true, force: true })
@@ -1732,8 +1732,7 @@ test("v23 -> v24 migration converts cards, packs, anchors, facets, and nodes to 
         "violated",
       ])
         assert.equal(oldKey in node, false, oldKey)
-      assert.deepEqual(node["patches"], [])
-      assert.deepEqual(node["events"], [])
+      for (const gone of ["patches", "events", "record", "end"]) assert.equal(gone in node, false, gone)
       assert.deepEqual(node["theaters"], { aside: "A" })
 
       const row = data.cards.list().find((c) => c.id === "legacy")
@@ -1742,7 +1741,7 @@ test("v23 -> v24 migration converts cards, packs, anchors, facets, and nodes to 
       data.close()
     }
     const raw = new Database(file, { readonly: true })
-    assert.equal(raw.query("pragma user_version").values()[0][0], 32)
+    assert.equal(raw.query("pragma user_version").values()[0][0], 33)
     raw.close()
   } finally {
     rmSync(dir, { recursive: true, force: true })
@@ -1792,7 +1791,7 @@ test("provider cacheTtl migrates cleanly to cache in user_version 27", () => {
       upgraded.close()
     }
     const check = new Database(file, { readonly: true })
-    assert.equal(check.query("pragma user_version").values()[0][0], 32)
+    assert.equal(check.query("pragma user_version").values()[0][0], 33)
     check.close()
   } finally {
     rmSync(dir, { recursive: true, force: true })

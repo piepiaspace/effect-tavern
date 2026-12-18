@@ -377,10 +377,8 @@ test("Seam 4: recalled notes filter missing CAS hashes, session.note falls back 
     input: { text: "go" },
     deliveries: [],
     read: [],
-    end: "end",
+    proseStatus: "generated",
     reply: [{ type: "text", text: "prose" }],
-    patches: [],
-    events: [],
     theaters: {},
   }
   const noteOps: NoteDeltaOp[] = Array.from({ length: 70 }, (_, i) => ({
@@ -445,10 +443,8 @@ test("Seam 5: resolveWindow preserves preSwapTokens so jumping across swapCeilin
     input: { text: id === 0 ? "" : "go" },
     deliveries: [],
     read: [],
-    end: "end",
+    proseStatus: "generated",
     reply: [{ type: "text", text }],
-    patches: [],
-    events: [],
     theaters: {},
   })
   const path = [mkTurn(0, "a"), mkTurn(1, "b"), mkTurn(2, "c"), mkTurn(3, "d"), mkTurn(4, "e"), mkTurn(5, "huge")]

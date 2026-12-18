@@ -1,4 +1,3 @@
-import { replayTurnState } from "./state-replay.ts"
 import type { Schema } from "effect"
 import type { Assembly } from "./assembly.ts"
 import { holds, type Cond, type State as Paths } from "./cond.ts"
@@ -20,6 +19,7 @@ import { fieldMeta, getAtPointer, type CompiledState } from "./state.ts"
 import type { CompiledLogic } from "./state-check.ts"
 import { settlePureDiverts, startKnots, type KnotId } from "./storybook.ts"
 import { tokens } from "./tokens.ts"
+import { foldTurn } from "./turn-fold.ts"
 
 const title = (ref: string, state: Schema.Json): string | undefined => {
   const value = getAtPointer(state, ref)
@@ -68,20 +68,8 @@ const makeMechanics = (compiled: CompiledState, logic?: CompiledLogic) => {
     return logic.derive(state)
   }
 
-  // prev ─opening→ pre ─patches→ afterTurn ─adjustPatch→ state: the player's correction wins over everything the turn
-  // did. `post` is what this turn emitted that no gate of its own could read: a record answers after the prose, and a
-  // static greeting has no gate, so its opening's events wait for the next turn's; a narrated opening read them itself.
-  const settleFresh = (prev: Schema.Json, t: Turn) => {
-    const openEvents = t.opening?.events ?? []
-    const { pre, state } = replayTurnState(prev, t)
-    const gated = !!(t.input.text || t.input.note || t.input.invoke?.length)
-    return {
-      state,
-      pre,
-      events: openEvents.length ? [...openEvents, ...t.events] : t.events,
-      post: gated || !openEvents.length ? t.events : [...openEvents, ...t.events],
-    }
-  }
+  // the node's facts by source, in the order they happened (turn-fold.ts)
+  const settleFresh = (prev: Schema.Json, t: Turn) => foldTurn(prev, t)
 
   const settledFrom = new WeakMap<Turn, { from: Schema.Json; out: ReturnType<typeof settleFresh> }>()
   const settleTurn = (prev: Schema.Json, t: Turn) => {

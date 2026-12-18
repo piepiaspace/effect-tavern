@@ -158,7 +158,7 @@ describe("Tier 2 card.logic.act deterministic mechanics loop", () => {
     assert.ok(new Set(rolls).size > 1, `expected distinct rolls across 0-patch acts, got ${JSON.stringify(rolls)}`)
 
     S.amendAct(root.id, { type: "win" })
-    assert.equal(S.node(root.id).turn.end, "over")
+    assert.equal(S.node(root.id).turn.over, "rule")
     assert.ok(S.timelineNode(root.id).events?.includes("jackpot"))
   })
 
@@ -196,10 +196,10 @@ describe("Tier 2 card.logic.act deterministic mechanics loop", () => {
     const root = S.greet(hpCard.greetings[0]).node!
 
     S.amendAct(root.id, { type: "ko" })
-    assert.equal(S.node(root.id).turn.end, "over")
+    assert.equal(S.node(root.id).turn.over, "rule")
 
     S.amendAct(root.id, { type: "revive" })
-    assert.notEqual(S.node(root.id).turn.end, "over")
+    assert.equal(S.node(root.id).turn.over, undefined)
     assert.equal((S.node(root.id).state as { hp: number }).hp, 1)
 
     assert.throws(() => S.amendAct(root.id, { type: "bare" }), /\{ state, events\? \}/)
