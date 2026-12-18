@@ -17,8 +17,8 @@ import {
 // phone's drawer and sheets. The pages (home, card, Timeline, Settings, Writing, 读数: Status and the portraits;
 // Inspect) fill the stage card over the reader, which stays mounted under them so
 // a turn in flight keeps streaming. The sheets are dialogs and the snippet menu a popover over the box, both
-// @ui-sdk's (#181): it holds the behaviour, the styles are ours. This file is the reader: the flow and the column; readings.tsx draws the
-// Record's pieces, composer.tsx the box, inspector.tsx the Inspect page, bridge.ts the atom → accessor read they all use.
+// @ui-sdk's (#181): it holds the behaviour, the styles are ours. This file is the reader: the flow and the column; a turn's row and Record are
+// turn-actions.tsx, turn-record.tsx, theater-blocks.tsx and stage-failures.tsx, drawn with readings.tsx; composer.tsx the box, inspector.tsx the Inspect page, bridge.ts the atom → accessor read they all use.
 import type { Phase } from "@effect-tavern/runtime/src/session.ts"
 import type { JSX } from "@solidjs/web"
 import {
@@ -526,9 +526,13 @@ const Latest = () => {
   )
 }
 
-/** The node being written: anchored at the top when it starts, quiet status before first character, blur-in prose
- *  reveal while streaming, settling pill once prose finishes. A failed turn stays as a grey ghost with
- *  the error under it (its line is back in the box unless the reader already started typing, and copy remains available). */
+/** A turn in flight, drawn in place of its node. The run writes that node pending before its first model call, so from
+ *  then on it is in the log; the reading line stops at its parent (reading-line.ts `drawn`) and the draft streams over
+ *  it until the run settles it and it lands in place (playout.ts `apply`). Anchored at the top when it starts, quiet
+ *  status before the first character, blur-in prose reveal while streaming, the settling pill once the prose is done.
+ *  A failed run's draft stays as a grey ghost with the error under it, over the node it left failed (its line is back
+ *  in the box unless the reader already started typing, and copy remains available); a run withdrawn before its node
+ *  was written leaves no node, and its line goes back in the box. */
 export const Draft = (props: {
   d: DraftState
   phase: Phase | null
