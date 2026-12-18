@@ -68,7 +68,7 @@ Source of truth: `packages/runtime/src/card.ts`, `state.ts`, `state-check.ts`, `
 - **`meta.<path>`** (read-only, `Cond` and views): `label`, `min?`, `max?`, `ratio?` (`0..1` when both bounds exist), `band?`, `bandLabel?`.
 - **UI meter (`drawn`)**: enum → `steps`; bounded integer → `scale` when `min < 0` or bands/`fiction` cut ≥ 2 thresholds, else `gauge`; anything else → `value`.
 - **`logic`** (optional, Tier 2 pure JS, no I/O, CPU-capped): `export function normalize(next, prev)` runs on every record write before validation (clamps, invariants, conserved sums, keeping a passage-owned field untouched); `export function derive(state)` returns a JSON object read as `derived.<key>`. A rule the model must never break is code here, not words in an `x-prompt`.
-- **Settlement order on a node**: `opening (greeting/passage patches) → record patches → player adjustPatch`. A player's edit (`setField`) wins last and is never refused because of later branches; only a field marked `x-authority: logic` refuses it.
+- **Settlement order on a node**: `pre (greeting/passage patches, or the turn's action) → record → amendments (each later act and player edit, in order)`. A player's edit (`setField`) is never refused because of later branches; only a field marked `x-authority: logic` refuses it, written at its own path or at any path that holds it. Rerunning record replaces its writes alone: an act or edit made after it still applies over the new ones.
 - **`over`**: `Cond` for code-decided story termination.
 
 ### 5. `lore`: Progressive Layers, Sections & `ContextPolicy`

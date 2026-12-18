@@ -2,7 +2,7 @@
 EXTENDS Naturals, Sequences, FiniteSets
 
 (*
-  Model-checks the Cut 3 (#348) fold of one node's facts by source, before its code exists:
+  Model-checks the Cut 3 (#348) fold of one node's facts by source:
 
     prev --pre--> preState --record--> recState --amendments[1..k], in the order they happened--> state
 
@@ -17,14 +17,22 @@ EXTENDS Naturals, Sequences, FiniteSets
     nice -n 15 everystate -workers 2 -config packages/runtime/spec/CausalFoldBroken.cfg packages/runtime/spec/CausalFold.tla
     # or: vp run verify:spec
 
-  Code mapping (today's code, and the Cut 3 names from the brief):
-  - runtime/src/journal.ts         : Turn.opening/patches/adjustPatch/actSeq/events -> pre, record, amendments[]
-  - runtime/src/state-replay.ts    : replayPatch (lenient: an op whose path is gone is skipped) -> Apply
-  - runtime/src/derived.ts         : settleFresh (the fold) -> Fold
-  - runtime/src/state-check.ts     : computeLogicAct (seed from nodeId and actSeq), validateSetFieldPatches -> Exec, SetField
-  - runtime/src/session.ts         : amendAct (head only), setField (any node) -> Act, SetField
-  - runtime/src/pipeline/outcome.ts: recordedTo / unrecordedTo (today: overwrite turn.events) -> RunRecord
-  - runtime/src/pipeline/run.ts    : settle(again) for runStage("record"); skipStage("record") -> RunRecord
+  Code mapping:
+  - runtime/src/journal.ts             : Turn.pre (PreTurnFact), Turn.record (RecordFact), Turn.amendments
+                                         (TurnAmendment: act | setField | migrated), Turn.actCount -> pre, rec, amends,
+                                         nextSeq
+  - runtime/src/turn-fold.ts           : foldTurn (pre, then record, then amendments in order) -> Fold; replayPatch
+                                         (lenient: an op whose path is gone is skipped) -> Apply; actSeed(nodeId, n)
+  - runtime/src/derived.ts             : settleFresh = foldTurn, cached per node and parent state
+  - runtime/src/capabilities/world.ts  : computeLogicAct, worldAct (seed actSeed(node, actCount + 1)),
+                                         validateSetFieldPatches -> Exec, SetField
+  - runtime/src/state-authority.ts     : refuseLogicOwnedOps (setField: an owned path or any path holding it),
+                                         refuseLogicOwned (record's draft) -> AuthorityGuard
+  - runtime/src/pipeline/stages/narration.ts: the turn's pre.act rolled under actSeed(node, 1) -> the pre a turn lands
+  - runtime/src/session.ts             : amendAct (head only), setField (any node) append one amendment -> Act, SetField
+  - runtime/src/pipeline/outcome.ts    : recordedTo / unrecordedTo replace or drop the node's record alone -> RunRecord
+  - runtime/src/pipeline/run.ts        : settle(again) for runStage("record"); skipStage("record") -> RunRecord
+  - server/src/sqlite-causal-nodes.ts  : the one migration (opening, patches/events, adjustPatch, actSeq) -> Init's migrated node
 
   The world, scaled down: gold and slain carry "x-authority": "logic"; potions is written by card.logic but the creator
   left it unmarked (the case a lint should flag); sword (an object: sword/sharp exists only with it) and sharp are
@@ -58,7 +66,7 @@ VARIABLES
   pre,        \* [act, roll, seed, patch, events]: the turn's pre-logic verdict (never written by a stage)
   rec,        \* [patch, events]: record's own segment (a migrated node's events also hold its old acts' events)
   amends,     \* Seq of [kind, act, roll, seed, patch, events]: acts, setFields (and a migrated one) in order
-  nextSeq,    \* the node's act counter (actSeq)
+  nextSeq,    \* the node's act counter (Turn.actCount)
   live,       \* ghost: the state the player saw after the last write on the node
   log,        \* ghost: the amendments as they were committed
   pre0        \* ghost: pre as it was committed
