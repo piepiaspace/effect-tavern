@@ -12,9 +12,12 @@ export type StateBand = typeof StateBand.Type
 export interface StateAnnotations {
   readonly label?: string
   readonly group?: string
+  /** `"x-hidden": true`: visibility alone. Never shown to the player or the narrator (no status row, no
+   *  `<turn_state>`); record still reads and writes it like any field, and the player's edit may set it. A hidden field
+   *  record must not touch carries `"x-authority": "logic"` too: the two marks are apart. */
   readonly hidden?: boolean
-  /** `"x-authority": "logic"`: card.logic alone writes the field and all under it (its `act`, and the `normalize` it
-   *  runs); record and the player only read it (state-authority.ts). */
+  /** `"x-authority": "logic"`: who writes, apart from who sees. card.logic alone writes the field and all under it (its
+   *  `act`, and the `normalize` it runs); record and the player only read it (state-authority.ts). */
   readonly authority?: "logic"
   readonly start?: boolean
   readonly view?: "gauge" | "scale"
@@ -373,7 +376,7 @@ export const renderTsType = (
         if (ann.prompt) hints.push(`@x-prompt ${oneLine(ann.prompt)}`)
         else if (ann.description) hints.push(oneLine(ann.description))
         if (ann.label && ann.label !== key) hints.push(`label: ${ann.label}`)
-        if (ann.hidden) hints.push(`@x-hidden`)
+        if (ann.hidden) hints.push(`@x-hidden (never shown to the player or the narrator; still read and written)`)
         if (ann.authority) hints.push(`@x-authority logic (read-only: card.logic writes it)`)
         if (ann.fold) hints.push(`@x-fold ${ann.fold}`)
         if (ann.catalog) hints.push(`@x-catalog ${ann.catalog}`)

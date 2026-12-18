@@ -271,6 +271,54 @@ test('a field marked "x-authority": "logic" is card.logic\'s alone: record never
   )
 })
 
+test('"x-hidden" is who sees, "x-authority" who writes: record writes a hidden field, and never one marked both', async () => {
+  const spec = {
+    schema: {
+      type: "object",
+      properties: {
+        hp: { type: "integer" },
+        // a route switch the prose decides: kept from the player and the narrator, written by record
+        route: { type: "string", "x-hidden": true },
+        // a mechanism's secret: kept from them, and written by card.logic alone
+        fate: { type: "string", "x-hidden": true, "x-authority": "logic" },
+      },
+      required: ["hp", "route", "fate"],
+    },
+    initial: { hp: 3, route: "none", fate: "sealed" },
+  }
+  const compiled = compileState(spec)
+  // neither reaches the narrator's state, nor the player's
+  assert.deepEqual(compiled.visibleState(spec.initial), { hp: 3 })
+  assert.match(compiled.tsSignature, /route: string; \/\/ @x-hidden \(never shown to the player or the narrator/)
+  assert.match(compiled.tsSignature, /fate: string; \/\/ @x-hidden .* \| @x-authority logic/)
+  // record reads both, is offered the hidden one to write, and writes it; the one marked both it never writes
+  let schema = ""
+  const model = fake((o) => {
+    assert.match(said(o), /sealed/)
+    schema = JSON.stringify(o.tools ?? o.responseFormat ?? "")
+    return { text: JSON.stringify({ state: { route: "dark", fate: "open" } }) }
+  })
+  assert.deepEqual((await record({ stateSpec: spec, priorState: spec.initial, scene }, { model })).patches, [
+    { op: "replace", path: "/route", value: "dark" },
+  ])
+  assert.ok(schema.includes("route") && !schema.includes("fate"), schema)
+  // the player's edit: the hidden field is theirs to set, the one marked both is refused
+  assert.deepEqual(
+    (
+      await patch({
+        stateSpec: spec,
+        state: spec.initial,
+        patches: [{ op: "replace", path: "/route", value: "light" }],
+      })
+    ).state,
+    { hp: 3, route: "light", fate: "sealed" },
+  )
+  const refused = await refusal(
+    patch({ stateSpec: spec, state: spec.initial, patches: [{ op: "replace", path: "/fate", value: "open" }] }),
+  )
+  assert.match(refused.message, /fate.*card\.logic alone/)
+})
+
 test("PromptCompiler gives the document a stage would send, from that stage's own input, with no model", async () => {
   const input = { stateSpec, priorState: { hp: 3 }, scene }
   const compiled = await offstagePrompt({ stage: "record", input })
