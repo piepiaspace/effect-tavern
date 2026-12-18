@@ -70,6 +70,14 @@ export const zh: Table = {
     why: "设了 MODEL=fake，可那个酒馆的回合会花费 token。",
     next: "去掉 MODEL=fake 再运行；或用 MODEL=fake 重新启动那个酒馆。",
   }),
+  "host-refused": (f) => {
+    const host = f.host ?? "这个名称"
+    return {
+      what: `酒馆不接受用 ${host} 访问`,
+      why: "IP 地址和 localhost 可以直接访问；别的名称可能被某个网页或同一网络里的人指向这台机器，要由你列出才算数。",
+      next: `如果 ${host} 是你自己的，这样启动酒馆：TAVERN_HOSTS=${f.host ?? "<名称>"} tavern start（多个名称用逗号隔开）。`,
+    }
+  },
   "not-found": () => ({ what: "找不到请求的项目", next: "确认项目仍然存在后再试。" }),
   "no-card": () => ({
     what: "没有这张卡片",

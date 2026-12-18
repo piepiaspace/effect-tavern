@@ -24,6 +24,8 @@ When running from source, replace `tavern` with `bun run tavern` at the reposito
 
 By default, the terminal shows every model request and reply. `--log turn` shows one line per turn, and `--log quiet` shows only errors. Failed requests are also saved to `log/turns.jsonl` in the data directory.
 
+The server answers at its addresses (`127.0.0.1`, or a LAN address such as `http://192.168.1.20:7777`) and at `localhost`. Any other name is refused, because a web page can point a name it controls at your machine and read the tavern through it, and someone on the same network can answer for a single label such as `studio`, a `.local` name or a name under `.localhost`. When the server listens beyond your machine (`--bind 0.0.0.0`), its port is open to that network anyway, so single labels and `.local` names reach it too. To open the tavern by any other name, such as a reverse proxy's domain, list it in `TAVERN_HOSTS` when you start: `TAVERN_HOSTS=tavern.example.com tavern start`. Separate several names with commas; for Docker, pass `-e TAVERN_HOSTS=tavern.example.com`. Pages from other sites cannot call the API, though a link from another site still opens the page.
+
 ## Make cards
 
 The first six commands work on local files and call no models. The last three use the model you chose for card authoring.

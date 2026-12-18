@@ -31,6 +31,8 @@ import { fsLocalDepot } from "./read-source-dir.ts"
 import { levels, openLogbook, type Level } from "./logbook.ts"
 import { outbound } from "./proxy-host.ts"
 import { refresh } from "./names.ts"
+import { hostNames } from "./cli/config.ts"
+import { refuse, type Gate } from "./request-gate.ts"
 import { tavern } from "./tavern.ts"
 import { node } from "./wire.ts"
 
@@ -114,6 +116,13 @@ const preparePure = (source: string): PureInvoker => getDevSandbox().preparePure
 const runCodeModeEffect: RunCodeModeEffect = (script, tools, signal, policy) =>
   getDevSandbox().runCodeModeEffect(script, tools, signal, policy)
 
+const lang = Bun.env["TAVERN_LANG"] === "en" ? "en" : "zh"
+const hosts = hostNames(Bun.env["TAVERN_HOSTS"])
+/** Who may reach this session over Vite's port (request-gate.ts), by the address Vite binds (the plugin hands it over on
+ *  each request): the names a `tavern start` answers to, TAVERN_HOSTS read the same way. Vite's /__media/ middleware
+ *  passes its requests through it too. */
+export const gate = (bind: string): Gate => ({ bind, hosts, lang })
+
 const key = await localAnthropicKey()
 const { handler: wire } = tavern({
   data,
@@ -130,12 +139,12 @@ const { handler: wire } = tavern({
   logbook: openLogbook({
     guest: true,
     dir: `${dir}/log`,
-    lang: Bun.env["TAVERN_LANG"] === "en" ? "en" : "zh",
+    lang,
     ...(levels.includes(Bun.env["TAVERN_LOG"] as Level) && { level: Bun.env["TAVERN_LOG"] as Level }),
   }),
 })
-/** What Vite's mount calls (packages/client/vite.config.ts). */
-export const handler = node(wire)
+/** What Vite's mount calls (packages/client/vite.config.ts), behind the gate a listener puts in front of /api. */
+export const handler = (bind: string) => node(async (request) => refuse(request, "api", gate(bind)) ?? wire(request))
 /** Says where Vite listens, beside this library's lock, so `tavern` commands on this data directory reach the dev
  *  session by themselves (reach.ts); the answer withdraws it. The plugin calls it once Vite's server listens. */
 export const announce = (at: { address: string; port: number }, scheme: "http" | "https" = "http") =>

@@ -52,7 +52,7 @@ test("the workshop compiles, sorts and reviews a card through the host", async (
   lib.cards.install(card, { via: "file" }) // the workshop edits a card of the shelf
   /** A card's text to the install route, over the card of that id. */
   const install = (value: unknown) => request("/cards?replace=1", "POST", value)
-  const server = createServer(node(app(handle(lib))))
+  const server = createServer(node(app(handle(lib), { bind: "127.0.0.1", hosts: [], lang: "en" })))
   await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve))
   const url = `http://127.0.0.1:${(server.address() as AddressInfo).port}`
   const request = (path: string, method = "GET", value?: unknown) =>

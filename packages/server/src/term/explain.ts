@@ -88,6 +88,7 @@ const factLine = (f: Facts, lang: Lang): string | undefined => {
     case "too-large":
       parts.push(f.message)
       break
+    case "host-refused": // the words name it
     case "no-model":
     case "busy":
     case "no-card":

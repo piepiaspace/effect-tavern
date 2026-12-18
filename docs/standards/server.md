@@ -9,6 +9,8 @@ Irreducible invariants for the SQLite library, card shelf, HTTP/SSE host, and `t
 ## Network & Shelf Boundaries
 
 - Every remote fetch for the player goes through `packages/server/src/remote.ts` (https-only, timeout, size ceiling).
+- Every request a listener serves passes `packages/server/src/request-gate.ts` first. A name counts by who can answer for it, never by "public DNS cannot hand it out": with a loopback bind only addresses, `localhost` and `TAVERN_HOSTS` pass.
+- No GET (or HEAD) on the API changes anything: a cross-site GET can arrive with neither `Origin` nor `Sec-Fetch-Site` (a plain-http page, an older browser) and pass the gate. State changes take POST, PUT, PATCH or DELETE.
 - Ship no embedded cards and read no card directory beside the binary.
 
 ## CLI Lifecycle & Logbook

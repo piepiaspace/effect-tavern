@@ -106,7 +106,7 @@ export interface StartOptions {
 }
 
 export const startEffect = (
-  c: Pick<Config, "data" | "fake" | "port" | "bind" | "lang" | "log" | "version"> & { json?: boolean },
+  c: Pick<Config, "data" | "fake" | "port" | "bind" | "lang" | "log" | "version" | "hosts"> & { json?: boolean },
   { dist, screen = stderrScreen(), device = noDevice, opening = false, signal }: StartOptions = {},
 ): Effect.Effect<void, unknown> => {
   const logbook = openLogbook({ dir: join(c.data, "log"), level: c.log, lang: c.lang, screen })
@@ -124,7 +124,15 @@ export const startEffect = (
       // Scripted hosts stay offline; normal production startup refreshes the vendored name table.
       if (!c.fake) void refresh(data)
       const server = yield* Effect.acquireRelease(
-        Effect.try({ try: () => listen(app(handler, root, lib.cards.pool), c.bind, c.port), catch: (e) => e }),
+        Effect.try({
+          try: () =>
+            listen(
+              app(handler, { dist: root, media: lib.cards.pool, bind: c.bind, hosts: c.hosts, lang: c.lang }),
+              c.bind,
+              c.port,
+            ),
+          catch: (e) => e,
+        }),
         stopListener,
       )
       const origin = local({ address: c.bind, port: server.port! })
@@ -155,7 +163,7 @@ export const startEffect = (
 }
 
 export const start = (
-  c: Pick<Config, "data" | "fake" | "port" | "bind" | "lang" | "log" | "version"> & { json?: boolean },
+  c: Pick<Config, "data" | "fake" | "port" | "bind" | "lang" | "log" | "version" | "hosts"> & { json?: boolean },
   options: StartOptions = {},
 ): Promise<void> =>
   Effect.runPromiseExit(startEffect(c, options)).then((exit) => {

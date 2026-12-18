@@ -1014,7 +1014,7 @@ test("A body over its route's limit (1 MB; a card route has the card ceiling", a
   const shelved = () => lib.cards.list().map((row) => row.id)
   let writes = 0
   let done = Promise.withResolvers<void>()
-  const api = node(app(handle(lib)))
+  const api = node(app(handle(lib), { bind: "127.0.0.1", hosts: [], lang: "en" }))
   const server = createServer((req, res) => {
     const write = res.writeHead.bind(res)
     res.writeHead = ((...args: Parameters<typeof write>) => {
@@ -1130,7 +1130,7 @@ test("The app on one port: /api is the session with the prefix stripped", async 
   await mkdir(join(dist, "assets"))
   await writeFile(join(dist, "index.html"), "<!doctype html><title>t</title>")
   await writeFile(join(dist, "assets", "a.js"), "export {}")
-  const server = listen(app(handle(lib), dist), "127.0.0.1", 0)
+  const server = listen(app(handle(lib), { dist, bind: "127.0.0.1", hosts: [], lang: "en" }), "127.0.0.1", 0)
   const base = `http://127.0.0.1:${server.port}`
   try {
     const got = async (path: string) => {
@@ -1161,7 +1161,7 @@ test("The app on one port: /api is the session with the prefix stripped", async 
     assert.ok(Array.isArray(((await (await fetch(`${base}/api/stories`)).json()) as { stories: unknown[] }).stories))
     assert.equal((await fetch(`${base}/api`)).status, 404) // the session's "/" takes POST only
     // Custom-scheme URLs have `origin === "null"` under WHATWG URL: `app()` still strips `/api` cleanly.
-    const custom = app(handle(lib))
+    const custom = app(handle(lib), { bind: "127.0.0.1", hosts: [], lang: "en" })
     assert.equal(
       ((await (await custom(new Request(`mygo://localhost/api/cards/${chat.id}`))).json()) as { id: string }).id,
       chat.id,

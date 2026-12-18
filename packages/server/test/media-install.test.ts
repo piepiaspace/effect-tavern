@@ -159,28 +159,28 @@ test("what an install refuses: files a text cannot carry, files missing, and fil
 
 test("over the wire: a .zip upload, the card's files by hash with ranges, and the export a .zip again", async () => {
   const { lib, media } = setup()
-  const wire = app(handle(lib), undefined, media)
-  const up = await wire(new Request("http://tavern/api/cards", { method: "POST", body: v1.slice().buffer }))
+  const wire = app(handle(lib), { media, bind: "127.0.0.1", hosts: [], lang: "en" })
+  const up = await wire(new Request("http://localhost/api/cards", { method: "POST", body: v1.slice().buffer }))
   assert.equal(up.status, 200)
-  const view = (await (await wire(new Request("http://tavern/api/cards/ferry"))).json()) as {
+  const view = (await (await wire(new Request("http://localhost/api/cards/ferry"))).json()) as {
     assets: Record<string, string>
   }
   const url = view.assets["faces/storm.png"]
-  const whole = await wire(new Request(`http://tavern${url}`))
+  const whole = await wire(new Request(`http://localhost${url}`))
   assert.equal(whole.status, 200)
   assert.equal(whole.headers.get("content-type"), "image/png")
   assert.equal(whole.headers.get("access-control-allow-origin"), "*")
   assert.deepEqual(new Uint8Array(await whole.arrayBuffer()), png(2))
-  const part = await wire(new Request(`http://tavern${url}`, { headers: { range: "bytes=0-3" } }))
+  const part = await wire(new Request(`http://localhost${url}`, { headers: { range: "bytes=0-3" } }))
   assert.equal(part.status, 206)
   assert.equal(part.headers.get("content-range"), "bytes 0-3/10")
   assert.deepEqual(new Uint8Array(await part.arrayBuffer()), png(2).subarray(0, 4))
-  const out = await wire(new Request("http://tavern/api/cards/ferry/export"))
+  const out = await wire(new Request("http://localhost/api/cards/ferry/export"))
   assert.equal(out.headers.get("content-type"), "application/zip")
   assert.match(out.headers.get("content-disposition")!, /\.zip/)
   const back = zipSource(new Uint8Array(await out.arrayBuffer()))
   assert.deepEqual(await back.readAsset("faces/storm.png"), png(2))
-  const yaml = await wire(new Request("http://tavern/api/cards/ferry/export.yaml"))
+  const yaml = await wire(new Request("http://localhost/api/cards/ferry/export.yaml"))
   assert.match(yaml.headers.get("content-type")!, /yaml/)
 })
 
@@ -239,7 +239,7 @@ test("in-flight lease keeps a shared blob alive across concurrent remove + insta
 
 test("real ferry and ri bundles install, serve bundled MP3 BGM with 206 ranges, and roundtrip through .zip export", async () => {
   const { data, media, lib } = setup()
-  const wire = app(handle(lib), undefined, media)
+  const wire = app(handle(lib), { media, bind: "127.0.0.1", hosts: [], lang: "en" })
   const cases = [
     {
       id: CardId.make("ferry"),
@@ -261,7 +261,7 @@ test("real ferry and ri bundles install, serve bundled MP3 BGM with 206 ranges, 
     await lib.cards.installFrom(dirSource(c.dir, c.file), { via: "file" })
     assert.equal(data.media.of(c.id).length, c.count)
     const assets = data.viewRows({ cardId: c.id, held: [] }).assets!
-    const exported = await wire(new Request(`http://tavern/api/cards/${c.id}/export`))
+    const exported = await wire(new Request(`http://localhost/api/cards/${c.id}/export`))
     assert.equal(exported.status, 200)
     const exportedZip = zipSource(new Uint8Array(await exported.arrayBuffer()))
 
@@ -270,13 +270,13 @@ test("real ferry and ri bundles install, serve bundled MP3 BGM with 206 ranges, 
       const url = assets[rel]
       assert.match(url, /^\/__media\/[0-9a-f]{64}\.mp3$/)
 
-      const full = await wire(new Request(`http://tavern${url}`))
+      const full = await wire(new Request(`http://localhost${url}`))
       assert.equal(full.status, 200)
       assert.equal(full.headers.get("content-type"), "audio/mpeg")
       assert.equal(full.headers.get("accept-ranges"), "bytes")
       assert.deepEqual(new Uint8Array(await full.arrayBuffer()), disk)
 
-      const partial = await wire(new Request(`http://tavern${url}`, { headers: { Range: "bytes=0-1023" } }))
+      const partial = await wire(new Request(`http://localhost${url}`, { headers: { Range: "bytes=0-1023" } }))
       assert.equal(partial.status, 206)
       assert.equal(partial.headers.get("content-range"), `bytes 0-1023/${disk.byteLength}`)
       assert.deepEqual(new Uint8Array(await partial.arrayBuffer()), disk.subarray(0, 1024))

@@ -60,7 +60,7 @@ test("a command reaches its library in process or over a listener", async () => 
   const dir = mkdtempSync(join(tmpdir(), "tavern-reach-"))
   const lib = library({ data: open(":memory:"), model: () => model, localDepot: fsLocalDepot })
   const wire = handle(lib, { dirs: true, scripted: true })
-  const listener = createServer(node(app(wire))).listen(0, "127.0.0.1")
+  const listener = createServer(node(app(wire, { bind: "127.0.0.1", hosts: [], lang: "en" }))).listen(0, "127.0.0.1")
   await new Promise<void>((resolve) => listener.once("listening", resolve))
   const origin = `http://127.0.0.1:${(listener.address() as AddressInfo).port}`
   const world = (env: Record<string, string>, err: Writer = quiet) => ({ env, home: dir, cwd: dir, out: quiet, err })
@@ -158,7 +158,10 @@ test("a command reaches its library in process or over a listener", async () => 
       assert.ok(!(await h.list()).some((s) => s.id === twoStory))
 
       // A local directory is not a card library over a listener; the trace carries its bodies there too.
-      const remote = createServer(node(app(handle(lib)))).listen(0, "127.0.0.1")
+      const remote = createServer(node(app(handle(lib), { bind: "127.0.0.1", hosts: [], lang: "en" }))).listen(
+        0,
+        "127.0.0.1",
+      )
       await new Promise<void>((resolve) => remote.once("listening", resolve))
       try {
         const plain = host(over(`http://127.0.0.1:${(remote.address() as AddressInfo).port}/api`))
@@ -315,7 +318,9 @@ test("a command reaches its library in process or over a listener", async () => 
       const data = open(libraryFile(owned))
       const real = library({ data })
       shelf(data).install({ ...chat, id: "owned" }, { via: "file" })
-      const server = createServer(node(app(handle(real, { scripted: false })))).listen(0, "127.0.0.1")
+      const server = createServer(
+        node(app(handle(real, { scripted: false }), { bind: "127.0.0.1", hosts: [], lang: "en" })),
+      ).listen(0, "127.0.0.1")
       await new Promise<void>((resolve) => server.once("listening", resolve))
       const url = local(server.address() as AddressInfo)
       const withdraw = await announce(owned, url)

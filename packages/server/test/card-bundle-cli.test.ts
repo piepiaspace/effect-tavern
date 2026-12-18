@@ -113,7 +113,7 @@ test("card check, bundle, install and export of a card with files of its own", a
     // through a tavern reached over HTTP: the folder goes as a .zip's bytes, the zip it exported goes as it is
     const media = memoryMediaCas()
     const lib = library({ data: open(":memory:"), media })
-    const server = createServer(node(app(handle(lib), undefined, media)))
+    const server = createServer(node(app(handle(lib), { media, bind: "127.0.0.1", hosts: [], lang: "en" })))
     await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve))
     try {
       const url = `http://127.0.0.1:${(server.address() as AddressInfo).port}`
