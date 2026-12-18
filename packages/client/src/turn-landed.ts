@@ -16,6 +16,7 @@ export const answered = (a: SessionCommand, was: L.Log<Node>): boolean => {
   const same = (x: unknown, y: unknown) => JSON.stringify(x) === JSON.stringify(y)
   switch (a.kind) {
     case "runStage":
+      if (a.stage === "narrate") return at(now)?.proseStatus !== at(was)?.proseStatus // narrated again in place
       if (at(now)?.stageRevision !== at(was)?.stageRevision) return true
       // a theater product: its answer kept on the node (asked again, a new answer); a record or a passage: its outcome
       if (a.stage === "theater" && a.product !== undefined)

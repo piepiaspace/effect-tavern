@@ -31,6 +31,9 @@ export interface TimelineNode {
   state?: Schema.Json
   derived?: Readonly<Record<string, Schema.Json>>
   events?: readonly string[]
+  /** What the node's acts told of themselves (its pre's, then each act amended on it): a node with no prose reads them
+   *  in its place. */
+  narrative?: readonly string[]
   applicableViews?: readonly string[]
   id: NodeId
   parent: NodeId | null
@@ -75,6 +78,11 @@ export interface SourceView {
   patches: readonly JsonPatch.JsonPatchOperation[]
   events: readonly string[]
 }
+
+const told = (t: Turn): readonly string[] => [
+  ...(t.pre?.narrative ?? []),
+  ...(t.amendments ?? []).flatMap((a) => (a.kind === "act" ? (a.narrative ?? []) : [])),
+]
 
 const sourcesOf = (t: Turn, compiled: CompiledState): SourceView[] => {
   const visible = (ops: readonly JsonPatch.JsonPatchOperation[]) =>
@@ -144,6 +152,7 @@ export const timelineNode = (
       .join(""),
     theater,
     ...(n.events.length && { events: n.events }),
+    ...(told(n.turn).length && { narrative: told(n.turn) }),
     ...(media && { media }),
     heading: n.heading,
     proseStatus: n.turn.proseStatus,

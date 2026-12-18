@@ -44,6 +44,7 @@ import {
   sameIds,
   StageMenu,
   SettleTurn,
+  narratesAgain,
   Settlement,
   Rewrite,
   StatusPage,
@@ -772,7 +773,7 @@ const TurnFooter = (props: {
               onGo={go}
             />
           </Show>
-          <Show when={props.node.proseStatus === "stopped"}>
+          <Show when={props.node.proseStatus === "stopped" && !narratesAgain(props.node)}>
             <span class="end">{t("app.stopped")}</span>
           </Show>
           <Show when={props.node.proseStatus === "truncated"}>
@@ -810,6 +811,7 @@ const Section = (props: {
   covered?: boolean
 }) => {
   const revised = read(revising)
+  const phase = read(stage)
   const consumedIds = createMemo(
     () =>
       storyCard.current?.views?.length ? claimedNodeTheaters(storyCard.current, props.node, props.head) : emptyConsumed,
@@ -830,14 +832,24 @@ const Section = (props: {
       <Show
         when={isEditing(props.node.id)}
         fallback={
-          <Show when={prose(props.node)}>
+          <Show
+            when={prose(props.node)}
+            fallback={
+              <Show
+                when={props.node.proseStatus === "pending"}
+                fallback={<Show when={props.node.narrative?.join("\n\n")}>{(told) => <Prose text={told()} />}</Show>}
+              >
+                <TurnStatus kind={leadKind(phase(), {})} variant="lead" />
+              </Show>
+            }
+          >
             {(text) => <Prose text={text()} node={props.node} lazyMedia={!props.recent} />}
           </Show>
         }
       >
         <Editor text={prose(props.node)} onDone={done} />
       </Show>
-      <Show when={props.node.stages}>
+      <Show when={props.node.stages || narratesAgain(props.node)}>
         <Settlement node={props.node} />
       </Show>
       <Show when={hasOwnKeys(props.node.theater)}>

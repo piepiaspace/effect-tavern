@@ -357,3 +357,59 @@ test("checkout updates head optimistically and rolls back on failure", () => {
   dismiss()
   turn.abandon()
 })
+
+test("a node written pending keeps the act's draft streaming over it until it lands, the revision with it", () => {
+  const root = node(0, null, "root")
+  const was = node(1, 0, "old", "old line")
+  registry.set(log, L.of({ nodes: [root, was], head: was.id }))
+  revise(was, "text")
+  updateComposition({ text: "new line", note: "", noteOpen: false })
+  turn.act()
+  const pending = { ...node(2, 0, "", "new line"), proseStatus: "pending" as const }
+  last().emit({ kind: "change", node: pending, head: pending.id }, { kind: "stage", phase: "lookup" })
+  assert.deepEqual([registry.get(draft)?.parent, registry.get(draft)?.input.text], [0, "new line"])
+  last().emit(
+    { kind: "stage", phase: "narrate", draft: { parent: NodeId.make(0), input: { text: "new line" } } },
+    delta("prose"),
+  )
+  playOut()
+  assert.equal(registry.get(draft)?.text, "prose")
+  last().emit({ kind: "change", node: node(2, 0, "prose", "new line"), head: NodeId.make(2) })
+  playOut()
+  assert.deepEqual([registry.get(draft), registry.get(revising)], [null, null])
+  turn.abandon()
+})
+
+test("a narration that fails leaves its node failed with the line on it; narrating it again streams over it in place", () => {
+  registry.set(log, L.of({ nodes: [node(0, null, "root")], head: NodeId.make(0) }))
+  updateComposition({ text: "roll", note: "", noteOpen: false })
+  turn.act()
+  updateComposition({ text: "", note: "", noteOpen: false })
+  const pending = { ...node(1, 0, "", "roll"), proseStatus: "pending" as const }
+  const failed = { ...node(1, 0, "", "roll"), proseStatus: "failed" as const }
+  last().emit(
+    { kind: "change", node: pending, head: pending.id },
+    { kind: "stage", phase: "narrate", draft: { parent: NodeId.make(0), input: { text: "roll" } } },
+    { kind: "change", node: failed, head: failed.id },
+    { kind: "error", phase: "narrate", code: "upstream", message: "503" },
+  )
+  playOut()
+  // the failed node stands with the line: nothing goes back in the box, and no ghost draws over it
+  assert.deepEqual([registry.get(draft), registry.get(composition).text], [null, ""])
+  assert.equal(registry.get(log).nodes.get(NodeId.make(1))?.proseStatus, "failed")
+  dismiss()
+  void turn.retry(NodeId.make(1)).catch(() => undefined)
+  assert.deepEqual(last().action, { kind: "runStage", node: 1, stage: "narrate" })
+  assert.deepEqual([registry.get(draft)?.parent, registry.get(draft)?.input.text], [0, "roll"])
+  last().emit(
+    { kind: "change", node: pending, head: pending.id },
+    { kind: "stage", phase: "narrate", draft: { parent: NodeId.make(0), input: { text: "roll" } } },
+    delta("done"),
+  )
+  playOut()
+  assert.equal(registry.get(draft)?.text, "done")
+  last().emit({ kind: "change", node: node(1, 0, "done", "roll"), head: NodeId.make(1) })
+  playOut()
+  assert.deepEqual([registry.get(draft), registry.get(log).nodes.get(NodeId.make(1))?.prose], [null, "done"])
+  turn.abandon()
+})

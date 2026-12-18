@@ -88,6 +88,7 @@ views:
 | `tavern.fill(text \| { text, note })` | 把文字或导演备注填入宿主输入框，但不发送 |
 | `tavern.send(text, opts?)` / `tavern.demand(id)` | 提交一轮对话或按需触发一个小剧场 |
 | `tavern.act(type, payload?)` | 在 Tier 2 QuickJS 中异步执行确定性 `card.logic.act`，零模型调用 |
+| `tavern.retry(nodeId?)` | 对正文失败或在写出前被停止的节点（默认最新节点）按它保留的行动在原处重新叙述 |
 | `tavern.lightbox(catalog, item)` | 在宿主灯箱中打开目录图片 |
 | `tavern.stop()` / `tavern.skipStage(stage, nodeId?)` | 停止进行中的回合，或跳过它的某个后续阶段（`polish`、`record`、`theater`、`passage`）；即使 `send` 仍在等待也立即生效，且只作用于 `status.runId` 所指的那一次运行 |
 
