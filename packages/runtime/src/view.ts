@@ -244,7 +244,7 @@ export const view = (card: Card, rows: Rows, o: Options = {}): View => {
       ? lookupAsk({
           context: frozen.map(lookupContext.told),
           state: visibleStateText,
-          history: g?.text ? [{ input: "", prose: expand(g.text, R.names) }] : undefined,
+          history: g?.text ? [{ kind: "exchange", line: "", told: [], prose: expand(g.text, R.names) }] : undefined,
           codeMode: lookupCode,
           catalog: catalogBlock(lookupCatalog, { includeJudge: true }),
         })

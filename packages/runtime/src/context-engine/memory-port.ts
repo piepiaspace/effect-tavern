@@ -1,5 +1,6 @@
 // Pure in-memory StoryContextPort backed by Log.chain for runtime tests and offline `tavern card test`.
 import { isTurnInput, textOf, type Turn } from "../journal.ts"
+import { turnTranscript } from "../projection.ts"
 import * as Log from "../log.ts"
 import type { ObjectId } from "../storage.ts"
 import {
@@ -73,11 +74,13 @@ export const createMemoryEvidencePort = (getLog: () => Log.Log<Turn>): StoryEvid
       const node = path[i]
       if (isTurnInput(node.input)) turn++
       if (i >= start) {
+        const told = turnTranscript(node).flatMap((u) => u.lines)
         slice.push({
           nodeId: node.id,
           turn,
           input: node.input.text ?? "",
           ...(node.input.note !== undefined && { note: node.input.note }),
+          ...(told.length && { told }),
           prose: textOf(node.reply),
         })
       }

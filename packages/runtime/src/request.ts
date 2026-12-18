@@ -102,7 +102,7 @@ export type Ask =
       context: readonly (DeliverySnapshot & Pick<Unit, "sections">)[]
       state?: string
       derived?: Readonly<Record<string, unknown>>
-      history?: readonly { input: string; prose: string }[]
+      history?: readonly SceneEntry[]
       codeMode?: boolean
       notes?: readonly string[] // the branch's notes as a directory (notes-host.ts)
       catalog: string // context.ts `catalogBlock`: what can be read, whole or counted with the input's matches
@@ -226,6 +226,16 @@ const SUMMARY = "<story_summary>\n"
 /** What the world's own steps told, in their creator's words: between two exchanges, or before this turn's prose. */
 const INTERLUDE = "world_interlude"
 export const worldInterlude = (ls: readonly string[]) => tag(INTERLUDE, ls.join("\n"))
+/** Where the story stands, as lookup reads it (context-engine/shared.ts `lastScene`): an exchange of the model
+ *  transcript (the player's line, what its own action told, its prose), or an interlude of what the world's steps told. */
+export type SceneEntry =
+  | { readonly kind: "exchange"; readonly line: string; readonly told: readonly string[]; readonly prose: string }
+  | { readonly kind: "interlude"; readonly told: readonly string[] }
+/** A scene's text without the player's line: what was told, then the prose. */
+export const sceneText = (s: SceneEntry): string =>
+  s.kind === "interlude"
+    ? worldInterlude(s.told)
+    : [...(s.told.length ? [worldInterlude(s.told)] : []), s.prose].join("\n\n")
 const interludeWriter = (text: string, kind: SpanKind, source: SourceRef) => {
   const iw = writer()
   iw.raw(`<${INTERLUDE}>\n`)
@@ -681,7 +691,9 @@ export const requestDetailed = (c: Common, a: Ask, w: Wire = {}): DetailedReques
           ...reference(
             ...lines(
               "recent_scenes",
-              (a.history ?? []).map((scene) => tag("scene", sceneBody({ text: scene.input }, scene.prose))),
+              (a.history ?? []).map((s) =>
+                s.kind === "exchange" ? tag("scene", sceneBody({ text: s.line }, sceneText(s))) : sceneText(s),
+              ),
               "\n\n",
             ),
             ...lines("recalled_context", a.context.map(lookupEntry), "\n\n"),

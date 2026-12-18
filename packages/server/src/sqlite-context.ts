@@ -13,6 +13,7 @@ import {
   type StoryContextPort,
 } from "@effect-tavern/runtime/src/context-engine/evidence.ts"
 import { NodeId, StoryId } from "@effect-tavern/runtime/src/ids.ts"
+import { toldLines } from "@effect-tavern/runtime/src/projection.ts"
 import type { Database } from "bun:sqlite"
 import { readNoteBodies } from "./sqlite-notes.ts"
 import { ftsRecallPhrase } from "./sqlite-search.ts"
@@ -118,7 +119,10 @@ windowed as (
   from ordered o
   join target t on o.step between t.step - ?5 and t.step + ?4
 )
-select w.id, w.turn, w.text, json_extract(n.json, '$.input.note') as note, w.prose
+select w.id, w.turn, w.text, json_extract(n.json, '$.input.note') as note, w.prose,
+  json_extract(n.json, '$.pre.narrative') as before_told, json_extract(n.json, '$.facts') as facts,
+  (select json_group_array(x.value) from json_each(n.json, '$.amendments') a, json_each(a.value, '$.narrative') x
+    where json_extract(a.value, '$.kind') = 'act') as after_told
 from windowed w
 join node n on n.story = ?1 and n.id = w.id
 order by w.step desc`
@@ -136,6 +140,9 @@ type WindowRow = {
   text: string
   note: string | null
   prose: string
+  before_told: string | null
+  facts: string | null
+  after_told: string
 }
 
 export const createSqliteContextPort = (db: Database, storyId: StoryId): StoryContextPort => ({
@@ -187,13 +194,22 @@ export const createSqliteContextPort = (db: Database, storyId: StoryId): StoryCo
       .query(BRANCH_WINDOW_SQL)
       .all(storyId, anchorNodeId, aroundNodeId, beforeCount, afterCount) as WindowRow[]
 
-    const slice: HistoryWindowTurn[] = rows.map((r) => ({
-      nodeId: NodeId.make(Number(r.id)),
-      turn: Number(r.turn),
-      input: r.text ?? "",
-      ...(r.note !== null && r.note !== undefined && { note: String(r.note) }),
-      prose: r.prose ?? "",
-    }))
+    const slice: HistoryWindowTurn[] = rows.map((r) => {
+      const told = toldLines({
+        before: r.before_told ? (JSON.parse(r.before_told) as string[]) : [],
+        ...(r.facts !== null && { facts: r.facts }),
+        after: JSON.parse(r.after_told) as string[],
+        prose: r.prose ?? "",
+      })
+      return {
+        nodeId: NodeId.make(Number(r.id)),
+        turn: Number(r.turn),
+        input: r.text ?? "",
+        ...(r.note !== null && r.note !== undefined && { note: String(r.note) }),
+        ...(told.length && { told }),
+        prose: r.prose ?? "",
+      }
+    })
 
     return packWindowTurns(anchorNodeId, aroundNodeId, slice, clampMaxBytes(maxBytes))
   },
