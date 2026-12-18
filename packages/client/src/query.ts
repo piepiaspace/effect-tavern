@@ -4,7 +4,7 @@
 // rows GET /cards gives; the facet words are read through `t()` when a term is tested, never held as a word table.
 import type { Local } from "@effect-tavern/runtime/src/layer.ts"
 import { t, type Key } from "./i18n.ts"
-import type { ShelfCard } from "./store.ts"
+import type { CardRow as ShelfCard } from "@effect-tavern/runtime/src/library.ts"
 import { fold } from "./stories.ts"
 
 export type Term = { word: string; tag: boolean; not: boolean }

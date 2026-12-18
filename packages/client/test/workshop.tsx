@@ -1,6 +1,6 @@
 import { t } from "../src/i18n.ts"
 import { CardId } from "@effect-tavern/runtime/src/ids.ts"
-import { CARD_BYTES } from "@effect-tavern/runtime/src/library.ts"
+import { CARD_BYTES, type CardRow as ShelfCard } from "@effect-tavern/runtime/src/library.ts"
 // The workshop in a real browser (test/ui.ts builds this beside test/cards.tsx): its two pages as the app mounts them,
 // over a stand-in for the server's shelf. Verifies the dual-tab ManuscriptPage (Tab 1: 卡面与开场, Tab 2: 提示词
 // reusing PromptsTab(source="card")), POV/persona controls, lossless round-trip, access.player=false
@@ -14,7 +14,7 @@ import { ImportCardDialog } from "../src/cards.tsx"
 import { Confirm } from "../src/controls.tsx"
 import { AppToasts } from "../src/toast.tsx"
 import { close, onKey, open } from "../src/pages.ts"
-import { page, type ShelfCard } from "../src/store.ts"
+import { page } from "../src/tab-state.ts"
 import { DELAY, ManuscriptPage, Workshop } from "../src/workshop.tsx"
 import { WorkshopOpenings } from "../src/workshop-openings.tsx"
 import { createBrowserFixture } from "./fixture-runner.ts"

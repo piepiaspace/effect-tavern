@@ -11,28 +11,16 @@ import { createAgent } from "@ui-sdk/solid/agent"
 import type { Provider } from "@effect-tavern/provider/src/providers.ts"
 import type { Hat } from "@effect-tavern/runtime/src/fragment.ts"
 import * as L from "@effect-tavern/runtime/src/log.ts"
-import { cardView } from "@effect-tavern/runtime/src/session.ts"
+import { cardView, type Routing } from "@effect-tavern/runtime/src/session.ts"
 import { mountBack } from "../src/back.ts"
 import { t } from "../src/i18n.ts"
 import { Shell } from "../src/shell.tsx"
-import {
-  activeOf,
-  card,
-  cards,
-  hats,
-  log,
-  openStreams,
-  page,
-  personas,
-  providers,
-  registry,
-  routing,
-  stories,
-  tabs,
-  type Routing,
-  type StoryRow,
-  type Tabs,
-} from "../src/store.ts"
+import { activeOf, page, tabs, type Tabs } from "../src/tab-state.ts"
+import { card } from "../src/card-view.ts"
+import { cards, hats, personas, providers, routing, stories } from "../src/library.ts"
+import { log, openStreams } from "../src/turn-state.ts"
+import { registry } from "../src/atom.ts"
+import type { StoryRow } from "@effect-tavern/runtime/src/library.ts"
 import { createBrowserFixture } from "./fixture-runner.ts"
 import { makeStoryRow, timelineNode } from "./fixtures.ts"
 import { quiet, touch, tracked, until } from "./settle.ts"

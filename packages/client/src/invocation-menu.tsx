@@ -4,7 +4,7 @@
 // never waits on it), and a failed read says so in the menu with a retry. Typing narrows the page, and on the first page (or the player's) it reaches every entry
 // under it, so nothing has to be drilled to be found. @ui-sdk's Command keeps the focus in the field while the
 // arrows move the highlight; Enter runs or opens, Backspace on an empty field and Escape go back.
-import { availableInvocations } from "./composition.ts"
+import { availableInvocations, composition } from "./composition.ts"
 import type { InvocationToken, PlayerCatalogItem } from "@effect-tavern/runtime/src/projection.ts"
 import type { JSX } from "@solidjs/web"
 import {
@@ -17,7 +17,8 @@ import {
   createCommandController,
 } from "@ui-sdk/solid/command"
 import { createMemo, createSignal, For, onSettled, Show } from "solid-js"
-import { composition, path, registry } from "./store.ts"
+import { path } from "./reading-line.ts"
+import { registry } from "./atom.ts"
 import { fetchContext } from "./wire.ts"
 import { t } from "./i18n.ts"
 

@@ -4,34 +4,29 @@ import type { CardId, NodeId, StoryId } from "@effect-tavern/runtime/src/ids.ts"
 // card/story navigation (`browse`, `showCard`, `toReader`), return-focus restoration, and the App's Escape rule.
 import * as Atom from "./atom.ts"
 import { closable } from "./back.ts"
+import "./reading-line.ts" // the reader's inline editor registers its closer ahead of the page stack's (below)
 import { host } from "./host.ts"
-import { emptyDraft } from "./composition.ts"
+import { emptyDraft, composition } from "./composition.ts"
 import { latestOf } from "./stories.ts"
 import { reading } from "./reading.ts"
 import { kindOf, type PageKind as Kind } from "./stage-sync.ts"
 import {
   activeOf,
-  card,
-  cards,
-  characterCards,
   clearHomeDraft,
-  composition,
-  error,
   focus,
-  freeChatCard,
   homeDrafts,
   homeSending,
-  isFreeChat,
   isHome,
-  log,
   page,
   type Page,
-  registry,
   setHomeDraft,
-  stories,
   type Tab,
   tabs,
-} from "./store.ts"
+} from "./tab-state.ts"
+import { card } from "./card-view.ts"
+import { cards, characterCards, freeChatCard, isFreeChat, stories } from "./library.ts"
+import { error, log } from "./turn-state.ts"
+import { registry } from "./atom.ts"
 import { acceptListing } from "./story-wire.ts"
 import { edit, forget, home, load, navigate, patchTab, remembered, select, shed, unmoved } from "./tabs.ts"
 import { turn } from "./turn.ts"

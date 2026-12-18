@@ -5,6 +5,7 @@ import {
   type InvocationToken,
   type ReaderItem,
   type TimelineNode as Node,
+  type Failure,
 } from "@effect-tavern/runtime/src/projection.ts"
 // One screen: the reading line as sections, the draft growing at its end, a composer at the bottom. A turn's actions
 // sit under what they act on (#101): a row under the player's bubble (revise, copy), a row under the prose (the
@@ -62,39 +63,29 @@ import { shrinkwrap } from "./shrinkwrap.ts"
 import { Swipe } from "./swipe.ts"
 import { VersionsPicker } from "./versions-picker.tsx"
 import { wide } from "./viewport.ts"
+import { childrenByParent, drawn, path, prose } from "./reading-line.ts"
+import { updateComposition, isRevising, revise, revising } from "./composition.ts"
+import { dismiss, setReaderCovered } from "./playout.ts"
 import {
-  childrenByParent,
-  updateComposition,
-  dismiss,
   draft,
   draftParent,
   drafting,
-  drawn,
   editing,
   error,
   isEditing,
-  isRevising,
   log,
   lost,
-  page,
-  path,
-  prose,
-  registry,
-  isRunning,
-  stories,
-  revise,
-  revising,
-  setReaderCovered,
   settling,
   stage,
   stageNames,
-  storyCard,
   type Draft as DraftState,
-  type Failure,
   type Id,
-  type Page,
   working,
-} from "./store.ts"
+} from "./turn-state.ts"
+import { page, type Page } from "./tab-state.ts"
+import { registry } from "./atom.ts"
+import { isRunning, stories } from "./library.ts"
+import { storyCard } from "./card-view.ts"
 import { Tip } from "./tooltip.tsx"
 import { turn } from "./turn.ts"
 import { fetchStories } from "./wire.ts"

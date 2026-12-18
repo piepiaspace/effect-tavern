@@ -23,7 +23,10 @@ import type { JSX } from "@solidjs/web"
 import { createEffect, createMemo, createSignal, For, onSettled, Show } from "solid-js"
 import { read } from "../bridge.ts"
 import { openLightbox } from "../lightbox.tsx"
-import { composition, draft, registry, stories, updateComposition } from "../store.ts"
+import { composition, updateComposition } from "../composition.ts"
+import { draft } from "../turn-state.ts"
+import { registry } from "../atom.ts"
+import { stories } from "../library.ts"
 import { mountFrontendHost, observeViewport, type FrontendHostSession } from "./host.ts"
 import {
   buildNodeSnapshot,

@@ -22,7 +22,7 @@ import { type Key, t } from "./i18n.ts"
 import type { HatId } from "@effect-tavern/runtime/src/ids.ts"
 import { identify, type Names } from "@effect-tavern/provider/src/names.ts"
 import { modelRows } from "./model-name.ts"
-import type { Pair, Routing } from "./store.ts"
+import type { Pair, Routing } from "@effect-tavern/runtime/src/session.ts"
 /** A hat's name no other hat holds (runtime fragment.ts, the library's `hats.put` holds writes to the same rule). */
 export { uniqueAssetName } from "@effect-tavern/runtime/src/library.ts"
 import type { Listed } from "./wire.ts"

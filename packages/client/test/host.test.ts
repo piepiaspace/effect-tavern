@@ -50,7 +50,9 @@ const first = { id: "local", name: "first", card: "first", tags: ["kept"] }
 
 const { active, copyText, host, saveFile } = await import("../src/host.ts")
 const { boot } = await import("../src/pages.ts")
-const { activeOf, isHome, locals, registry, tabs } = await import("../src/store.ts")
+const { activeOf, isHome, tabs } = await import("../src/tab-state.ts")
+const { locals } = await import("../src/library.ts")
+const { registry } = await import("../src/atom.ts")
 const { fetchLocals, onDownload } = await import("../src/wire.ts")
 type Host = NonNullable<ReturnType<typeof host>>
 

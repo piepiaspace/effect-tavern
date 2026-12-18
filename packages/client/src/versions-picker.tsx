@@ -9,7 +9,8 @@ import { Next, Prev } from "./icons.tsx"
 import { plain } from "./prose.tsx"
 import { SiblingKind } from "./readings.tsx"
 import { apart, lineOf } from "./record.ts"
-import { log, prose } from "./store.ts"
+import { log } from "./turn-state.ts"
+import { prose } from "./reading-line.ts"
 import { gutter } from "./viewport.ts"
 
 const VersionsPopover = (props: {

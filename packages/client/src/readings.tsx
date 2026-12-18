@@ -1,5 +1,21 @@
 import { claimedNodeTheaters as runtimeClaimedTheaters } from "@effect-tavern/runtime/src/frontend/project.ts"
-import type { CardView } from "./store.ts"
+import type { CardView } from "@effect-tavern/runtime/src/library.ts"
+import { card, storyCard } from "./card-view.ts"
+import { childrenByParent, isUnsettledHead, latest } from "./reading-line.ts"
+import { dismiss } from "./playout.ts"
+import {
+  editing,
+  error,
+  type Id,
+  isDemanded,
+  isErrorNode,
+  isSettlingNode,
+  log,
+  stage,
+  stageNames,
+  working,
+} from "./turn-state.ts"
+import { registry } from "./atom.ts"
 import { AsyncView } from "./async-view.tsx"
 // The Record's pieces: one renderer per reading element (src/record.ts projects them; this file only draws), the
 // full-page sheet they sit in on the phone, the sibling actions a turn's row holds, the Status
@@ -47,25 +63,6 @@ import {
   type Declared,
   type Element,
 } from "./record.ts"
-import {
-  card,
-  childrenByParent,
-  dismiss,
-  editing,
-  error,
-  type Id,
-  isDemanded,
-  isErrorNode,
-  isSettlingNode,
-  isUnsettledHead,
-  latest,
-  log,
-  registry,
-  stage,
-  stageNames,
-  storyCard,
-  working,
-} from "./store.ts"
 import { turn } from "./turn.ts"
 import { TurnStatus } from "./turn-status.tsx"
 import { fetchContext, fetchDetail } from "./wire.ts"
@@ -724,7 +721,7 @@ export const Rewrite = (props: {
 /** 小剧场 in a turn's row, beside the Record pill: a menu of the theater products the node can still be asked for (the
  *  `demand` action: one record call over the node's scene, the answer kept on the node, no turn), named by the card;
  *  nothing to ask for, no button. Not a sibling action (the demand runs no narrate). A failed demand has no draft to
- *  carry its ghost: the reason shows after the menu in the row of the node that asked (store.ts `demanded`, set by the
+ *  carry its ghost: the reason shows after the menu in the row of the node that asked (turn-state.ts `demanded`, set by the
  *  menu and by a theater block's dice alike), until the next action clears it. */
 const DemandMenu = (props: {
   node: Node

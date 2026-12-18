@@ -1,7 +1,11 @@
 import { test } from "vite-plus/test"
 import { CardId, StoryId } from "@effect-tavern/runtime/src/ids.ts"
-import { composition, draft, revise, revising, settle, updateComposition } from "../src/store.ts"
-import { emptyDraft } from "../src/composition.ts"
+import { draft, log } from "../src/turn-state.ts"
+import { settle } from "../src/playout.ts"
+import { card } from "../src/card-view.ts"
+import { registry } from "../src/atom.ts"
+import { stories } from "../src/library.ts"
+import { emptyDraft, composition, revise, revising, updateComposition } from "../src/composition.ts"
 import { makeCardView, timelineNode, token } from "./fixtures.ts"
 // The Reading (src/reading.ts) on a faked wire: a story left keeps its boxes and invoke in a record and gets them back,
 // while its log is read again every time (open, nodes, attach); the same story again asks nothing; a ninth record
@@ -9,7 +13,6 @@ import { makeCardView, timelineNode, token } from "./fixtures.ts"
 import * as L from "@effect-tavern/runtime/src/log.ts"
 import assert from "node:assert/strict"
 import { createReading } from "../src/reading.ts"
-import { card, log, registry, stories } from "../src/store.ts"
 
 const opened: number[] = []
 let nodes = 0

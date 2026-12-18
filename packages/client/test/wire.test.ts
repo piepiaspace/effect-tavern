@@ -16,7 +16,10 @@ import {
   send,
   toggleAsset,
 } from "../src/wire.ts"
-import { clear, dismiss, error, openStreams, registry, stage, stories, type Wire } from "../src/store.ts"
+import { clear, dismiss } from "../src/playout.ts"
+import { error, openStreams, stage, type Wire } from "../src/turn-state.ts"
+import { registry } from "../src/atom.ts"
+import { stories } from "../src/library.ts"
 
 const encoder = new TextEncoder()
 const byteByByte = (bytes: Uint8Array) =>
@@ -103,8 +106,8 @@ test("Truncated final frame reports an incomplete event stream error and does no
   assert.equal(storyFetches, fetchesBefore)
 })
 
-// Web attach()/send() end-to-end into store atoms: truncated final frame surfaces error in store; explicit abort does not.
-test("Web attach()/send() end-to-end into store atoms: truncated final frame surfaces error in store", async () => {
+// Web attach()/send() end-to-end into the turn's atoms: a truncated final frame surfaces an error; an explicit abort does not.
+test("Web attach()/send() end-to-end into the turn's atoms: a truncated final frame surfaces an error", async () => {
   clear()
   dismiss()
   registry.set(stories, { current: StoryId.make(1), stories: [] })

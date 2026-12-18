@@ -24,7 +24,8 @@ import { catalogOfTheater, type Catalog, type Theater } from "@effect-tavern/run
 import { compiledOf, condScope } from "./card-state.ts"
 import { createMemo, createRoot, runWithOwner, type Accessor } from "solid-js"
 import { blocks } from "./markdown.ts"
-import { path, storyCard } from "./store.ts"
+import { path } from "./reading-line.ts"
+import { storyCard } from "./card-view.ts"
 
 export {
   hashMediaTuple,
@@ -316,8 +317,6 @@ export const resolvePortraits = (
     }
   })
 }
-
-export { activeStoryMatchesCard } from "./store.ts"
 
 const samePortraits = (a: readonly ResolvedPortrait[], b: readonly ResolvedPortrait[]): boolean =>
   a.length === b.length &&

@@ -1,6 +1,13 @@
 import { beforeAll, test } from "vite-plus/test"
 import { CardId, NodeId, StoryId } from "@effect-tavern/runtime/src/ids.ts"
-import { composition, updateComposition } from "../src/store.ts"
+import { composition, updateComposition } from "../src/composition.ts"
+import { activeOf, focus, homeDrafts, isHome, layer, page, setHomeDraft, tabs } from "../src/tab-state.ts"
+import { apply, settle } from "../src/playout.ts"
+import { card } from "../src/card-view.ts"
+import { type CardView, FREE_CHAT_ID, type StoryRow } from "@effect-tavern/runtime/src/library.ts"
+import { log, working } from "../src/turn-state.ts"
+import { registry } from "../src/atom.ts"
+import { stories } from "../src/library.ts"
 // The tabs (src/tabs.ts) over one Reading on a faked wire: a tab keeps its page stack and scroll, a switch to another
 // story activates it once and a switch to the same story (a mirror) not at all; "+" is always a home tab with nothing
 // in the slots and no story named, so a turn left running and a line half typed stay the story's; the active tab
@@ -14,26 +21,6 @@ import * as L from "@effect-tavern/runtime/src/log.ts"
 import assert from "node:assert/strict"
 import { backOf, browse, close, editCard, onDelete, open, openStory, pick, showCard, toHome } from "../src/pages.ts"
 import { createReading, reading } from "../src/reading.ts"
-import {
-  activeOf,
-  apply,
-  card,
-  type CardView,
-  focus,
-  FREE_CHAT_ID,
-  homeDrafts,
-  isHome,
-  layer,
-  log,
-  page,
-  registry,
-  setHomeDraft,
-  settle,
-  stories,
-  type StoryRow,
-  tabs,
-  working,
-} from "../src/store.ts"
 import { add, CAP, home, remove, restore, scroll, select, shed, unread } from "../src/tabs.ts"
 import { makeStoryRow } from "./fixtures.ts"
 

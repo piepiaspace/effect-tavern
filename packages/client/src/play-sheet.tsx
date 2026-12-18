@@ -43,21 +43,11 @@ import { openPromptTree } from "./prompt-tree-state.ts"
 import { Sheet } from "./readings.tsx"
 import { openSettings } from "./settings-navigation.ts"
 import { canPickPersona, personaLine } from "./stories.ts"
-import {
-  card as cardAtom,
-  cards,
-  focus,
-  hats,
-  isFreeChat,
-  nameTable,
-  packs,
-  path,
-  personas,
-  providers,
-  routing,
-  stories,
-  working,
-} from "./store.ts"
+import { card as cardAtom } from "./card-view.ts"
+import { cards, hats, isFreeChat, nameTable, packs, personas, providers, routing, stories } from "./library.ts"
+import { focus } from "./tab-state.ts"
+import { path } from "./reading-line.ts"
+import { working } from "./turn-state.ts"
 import { writingLine } from "./pack.ts"
 import { notify } from "./toast.ts"
 import { putRouting } from "./wire.ts"

@@ -1,6 +1,6 @@
 import { test } from "vite-plus/test"
 import assert from "node:assert/strict"
-import type { Page } from "../src/store.ts"
+import type { Page } from "../src/tab-state.ts"
 import { createStageSync, PAGE_TIER, tierOf, type TimelineMark } from "../src/stage-sync.ts"
 
 // The stage over a fake server: one card whose timeline key a write may move, reads counted and, when asked, held at

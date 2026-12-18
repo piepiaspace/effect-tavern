@@ -1,10 +1,10 @@
-// The card page's derivations from the card's projection (store.ts CardView): the chip row, and an opening's line in
+// The card page's derivations from the card's projection (runtime library.ts `CardView`): the chip row, and an opening's line in
 // the list. Pure: no Solid, no DOM.
 import type { ShownGreeting as Greeting } from "@effect-tavern/runtime/src/card.ts"
 import { labels, patchOp } from "@effect-tavern/runtime/src/phrase.ts"
 import { fieldLabel, normalizePointer } from "@effect-tavern/runtime/src/state.ts"
 import { compiledOf } from "./card-state.ts"
-import type { CardView } from "./store.ts"
+import type { CardView } from "@effect-tavern/runtime/src/library.ts"
 import { t } from "./i18n.ts"
 import { plain } from "./markdown.ts"
 import { FLAGS, parse } from "./query.ts"

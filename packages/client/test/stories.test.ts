@@ -18,7 +18,7 @@ import {
   unnamed,
   type Hit,
 } from "../src/stories.ts"
-import type { StoryRow } from "../src/store.ts"
+import type { StoryRow } from "@effect-tavern/runtime/src/library.ts"
 import { makeStoryRow } from "./fixtures.ts"
 
 const row = (id: number, p: Partial<StoryRow> = {}): StoryRow =>

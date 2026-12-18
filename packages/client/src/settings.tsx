@@ -112,21 +112,10 @@ const deleteFail = () => notify.error(t("common.deleteFailed"))
 const toastNewNotes = (before: readonly HatNote[], after: readonly HatNote[]) => {
   for (const n of after) if (!before.includes(n)) notify.hint(`hat-note:${n}`, noteText(n))
 }
-import {
-  activeOf,
-  cards,
-  cardTitle,
-  decision,
-  hats,
-  locals,
-  nameTable,
-  personas,
-  providers,
-  registry,
-  routing,
-  tabs,
-  type Pair,
-} from "./store.ts"
+import { activeOf, tabs } from "./tab-state.ts"
+import { cards, cardTitle, decision, hats, locals, nameTable, personas, providers, routing } from "./library.ts"
+import { registry } from "./atom.ts"
+import type { Pair } from "@effect-tavern/runtime/src/session.ts"
 import { personaDisplayName } from "./stories.ts"
 import { wide } from "./viewport.ts"
 import { type Key, t } from "./i18n.ts"

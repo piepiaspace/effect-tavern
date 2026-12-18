@@ -7,19 +7,12 @@ import { PIPELINE_STAGES, type PipelineStage } from "@effect-tavern/runtime/src/
 import type { Local } from "@effect-tavern/runtime/src/layer.ts"
 import * as L from "@effect-tavern/runtime/src/log.ts"
 import { cardView } from "@effect-tavern/runtime/src/session.ts"
-import {
-  activeOf,
-  card,
-  cards,
-  locals,
-  log,
-  packs,
-  registry,
-  stories,
-  tabs,
-  type StoryRow,
-  type Pack,
-} from "../src/store.ts"
+import { activeOf, tabs } from "../src/tab-state.ts"
+import { card } from "../src/card-view.ts"
+import { cards, locals, packs, stories, type Pack } from "../src/library.ts"
+import { log } from "../src/turn-state.ts"
+import { registry } from "../src/atom.ts"
+import type { StoryRow } from "@effect-tavern/runtime/src/library.ts"
 import { CardPage } from "../src/card.tsx"
 import { t } from "../src/i18n.ts"
 import { getPromptTreeMemory } from "../src/prompt-tree-state.ts"

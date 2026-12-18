@@ -3,7 +3,7 @@ import type { RoutePayload } from "@effect-tavern/runtime/src/api.ts"
 import type { ThemeId } from "@effect-tavern/runtime/src/ids.ts"
 import type { Theme } from "@effect-tavern/runtime/src/theme.ts"
 import { request } from "./route.ts"
-import { registry } from "./store.ts"
+import { registry } from "./atom.ts"
 import { syncActiveTheme, themes } from "./theme-engine.ts"
 
 let lastWrite = Promise.resolve()

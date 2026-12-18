@@ -27,7 +27,10 @@ import {
   scrubPlayPreview,
   sourceDestination,
 } from "../src/prompt-tree-state.ts"
-import { activeOf, cards, FREE_CHAT_ID, page, registry, stories, tabs, type StoryRow } from "../src/store.ts"
+import { activeOf, page, tabs } from "../src/tab-state.ts"
+import { cards, stories } from "../src/library.ts"
+import { FREE_CHAT_ID, type StoryRow } from "@effect-tavern/runtime/src/library.ts"
+import { registry } from "../src/atom.ts"
 
 // The Hat editor's preview is the template alone, though the tab has a card and the shelf has cards (#277)
 registry.set(cards, [

@@ -1,26 +1,16 @@
 import { test } from "vite-plus/test"
 import { NodeId } from "@effect-tavern/runtime/src/ids.ts"
 import { CLOCKED } from "./clocked.ts"
-import { emptyDraft } from "../src/composition.ts"
+import { emptyDraft, composition } from "../src/composition.ts"
 import { timelineNode as node } from "./fixtures.ts"
 // The reducer follows checkout, plays streamed prose by frame, and lands each change under its own parent.
 import * as L from "@effect-tavern/runtime/src/log.ts"
 import { captureArtifact, expectNoDiagnostics } from "@solidjs/diagnostics"
 import assert from "node:assert/strict"
-import {
-  flushHiddenProse,
-  setReaderCovered,
-  apply,
-  draft,
-  log,
-  path,
-  registry,
-  stage,
-  working,
-  openStreams,
-  composition,
-  error,
-} from "../src/store.ts"
+import { flushHiddenProse, setReaderCovered, apply } from "../src/playout.ts"
+import { draft, log, stage, working, openStreams, error } from "../src/turn-state.ts"
+import { path } from "../src/reading-line.ts"
+import { registry } from "../src/atom.ts"
 
 let frames: (() => void)[] = []
 ;(globalThis as any).requestAnimationFrame = (f: () => void) => frames.push(f)

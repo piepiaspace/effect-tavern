@@ -6,7 +6,8 @@ import type { Persona } from "@effect-tavern/runtime/src/library.ts"
 import type { HatId } from "@effect-tavern/runtime/src/ids.ts"
 import { StoryId } from "@effect-tavern/runtime/src/ids.ts"
 import { request, req } from "../src/route.ts"
-import { registry, stories } from "../src/store.ts"
+import { registry } from "../src/atom.ts"
+import { stories } from "../src/library.ts"
 
 type Equal<A, B> = (<T>() => T extends A ? 1 : 2) extends <T>() => T extends B ? 1 : 2 ? true : false
 const is = <_T extends true>(): void => {}

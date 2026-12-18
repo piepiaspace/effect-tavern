@@ -7,7 +7,7 @@ import { t } from "./i18n.ts"
 import { Card, Check, Package, Read, Reword } from "./icons.tsx"
 import type { Directed } from "./inspect-direct.ts"
 import { Marked } from "./request-view.tsx"
-import { packs } from "./store.ts"
+import { packs } from "./library.ts"
 
 export type Glyph = typeof Check
 export const PTEXT = "m-0 text-body leading-prose whitespace-pre-wrap"

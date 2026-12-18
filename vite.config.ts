@@ -35,7 +35,6 @@ const MAX_LINES_RATCHET: Record<string, number> = {
   "packages/client/src/wire.ts": 782,
   "packages/runtime/src/polish.ts": 760,
   "packages/client/src/lightbox.tsx": 699,
-  "packages/client/src/store.ts": 700,
   "packages/client/src/workshop.tsx": 697,
   "packages/client/src/inspect.ts": 676,
   "packages/client/src/home-sound.ts": 662,

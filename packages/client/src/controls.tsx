@@ -29,7 +29,7 @@ import {
 import { copyText } from "./host.ts"
 import type { Option } from "./menu.tsx"
 import { Back, Check, Close, Clue, Minus, Plus } from "./icons.tsx"
-import { nameTable } from "./store.ts"
+import { nameTable } from "./library.ts"
 import { type Key, t } from "./i18n.ts"
 
 export const FORMAT: Record<Format, string> = {

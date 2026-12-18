@@ -1,5 +1,5 @@
 import { CardId, NodeId, PackId, ProductId, StoryId } from "@effect-tavern/runtime/src/ids.ts"
-// The reader under the Writing page and a shelf card's page (store.ts `storyCard`), in a real browser (test/ui.ts), over
+// The reader under the Writing page and a shelf card's page (card-view.ts `storyCard`), in a real browser (test/ui.ts), over
 // the whole App on a stand-in server with a story of 50 turns. From the Writing page a theater output, a composer
 // output and a palette switch are flipped, each written and the card read again; then another card's page is opened
 // over the story, which puts that card in `card`. Every one of these leaves the covered reader as it was: no
@@ -15,21 +15,12 @@ import { cardView } from "@effect-tavern/runtime/src/session.ts"
 import { App } from "../src/App.tsx"
 import { showCard } from "../src/pages.ts"
 import { reading } from "../src/reading.ts"
-import {
-  card,
-  cards,
-  demanded,
-  locals,
-  log,
-  packs,
-  page,
-  registry,
-  stories,
-  storyCard,
-  tabs,
-  type Pack,
-  type StoryRow,
-} from "../src/store.ts"
+import { card, storyCard } from "../src/card-view.ts"
+import { cards, locals, packs, stories, type Pack } from "../src/library.ts"
+import { demanded, log } from "../src/turn-state.ts"
+import { page, tabs } from "../src/tab-state.ts"
+import { registry } from "../src/atom.ts"
+import type { StoryRow } from "@effect-tavern/runtime/src/library.ts"
 import { createBrowserFixture } from "./fixture-runner.ts"
 import { makeStoryRow, timelineNode } from "./fixtures.ts"
 import { quiet, tracked, until } from "./settle.ts"

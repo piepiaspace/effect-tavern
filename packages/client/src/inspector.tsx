@@ -25,7 +25,6 @@ import {
 } from "solid-js"
 import { read } from "./bridge.ts"
 import { copyText } from "./host.ts"
-
 import {
   Back,
   Change,
@@ -94,7 +93,12 @@ import { Marked, RequestView } from "./request-view.tsx"
 import { previewFromPlay, sourceDestination } from "./prompt-tree-state.ts"
 import { channelOf, fields, lineOf, versions, whens, type Element } from "./record.ts"
 import { openSettings } from "./settings-navigation.ts"
-import { packs, activeOf, card, cards, isFreeChat, log, path, registry, stories, tabs, type Id } from "./store.ts"
+import { packs, cards, isFreeChat, stories } from "./library.ts"
+import { activeOf, tabs } from "./tab-state.ts"
+import { card } from "./card-view.ts"
+import { log, type Id } from "./turn-state.ts"
+import { path } from "./reading-line.ts"
+import { registry } from "./atom.ts"
 import { close, editCard, open } from "./pages.ts"
 import { t, type Key } from "./i18n.ts"
 import { Tip } from "./tooltip.tsx"

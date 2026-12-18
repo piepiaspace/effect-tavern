@@ -6,7 +6,14 @@ import type {
   TimelineSnapshot,
 } from "@effect-tavern/runtime/src/api.ts"
 import type { CardId, NodeId, PackId, PersonaId, StoryId } from "@effect-tavern/runtime/src/ids.ts"
-import type { Listing } from "@effect-tavern/runtime/src/library.ts"
+import type {
+  Listing,
+  DepotRow,
+  DepotView,
+  Persona,
+  CardView,
+  CardRow as ShelfCard,
+} from "@effect-tavern/runtime/src/library.ts"
 export type { CheckpointStatus }
 export type { Listing } from "@effect-tavern/runtime/src/library.ts"
 import { host, runHostSave, saveFile } from "./host.ts"
@@ -14,7 +21,7 @@ import { t } from "./i18n.ts"
 import { responseError, responseValue } from "./response.ts"
 import type { ListedModel as Listed } from "@effect-tavern/provider/src/providers.ts"
 import { readCache } from "./read-cache.ts"
-import { make } from "./atom.ts"
+import { make, registry } from "./atom.ts"
 import { createStageSync, tierOf } from "./stage-sync.ts"
 import type { ActiveContextView, NoteText, TurnDetail } from "@effect-tavern/runtime/src/projection.ts"
 // The seam to packages/server: `GET /card`, `GET /nodes` (nodes and head) and the library (`/stories`, `/personas`,
@@ -40,7 +47,7 @@ import type { ModelId, ProviderId, RunId } from "@effect-tavern/runtime/src/ids.
 export { fetchStories } from "./story-wire.ts"
 import type { Layer, Local } from "@effect-tavern/runtime/src/layer.ts"
 import * as L from "@effect-tavern/runtime/src/log.ts"
-import type { SessionCommand } from "@effect-tavern/runtime/src/session.ts"
+import type { SessionCommand, Routing } from "@effect-tavern/runtime/src/session.ts"
 import type {
   CheckpointConflict,
   CheckpointKind,
@@ -50,39 +57,27 @@ import type {
 import { isIncompleteStream } from "@effect-tavern/runtime/src/sse-stream.ts"
 import type { Call } from "./inspect.ts"
 import type { Hit } from "./stories.ts"
+import { apply, updateTimeline } from "./playout.ts"
+import { openStreams, log, type Wire } from "./turn-state.ts"
 import {
-  apply,
-  updateTimeline,
-  openStreams,
   keeping,
   preparing,
-  card,
   cards,
   depots,
-  type DepotRow,
-  type DepotView,
   hats,
   locals,
-  log,
   nameTable,
   packs,
-  type Persona,
   personas,
   providers,
-  registry,
   routing,
   secrets,
   decision,
   defaultProxy,
   stories,
-  type CardView,
-  type ShelfCard,
-  type Routing,
-  type Wire,
-  activeOf,
-  tabs,
-  type Tab,
-} from "./store.ts"
+} from "./library.ts"
+import { card } from "./card-view.ts"
+import { activeOf, tabs, type Tab } from "./tab-state.ts"
 
 const base = "/api"
 /** A body or its {error}: a non-2xx answer throws the server's reason. */

@@ -68,21 +68,10 @@ import {
   pieces,
   turnLabel,
 } from "./stories.ts"
-import {
-  card as cardAtom,
-  cards,
-  cardTitle,
-  characterCards,
-  focus,
-  isFreeChat,
-  layer,
-  packs,
-  locals,
-  page,
-  personas,
-  stories,
-  type StoryRow,
-} from "./store.ts"
+import { card as cardAtom } from "./card-view.ts"
+import { cards, cardTitle, characterCards, isFreeChat, packs, locals, personas, stories } from "./library.ts"
+import { focus, layer, page } from "./tab-state.ts"
+import type { StoryRow } from "@effect-tavern/runtime/src/library.ts"
 import { writingLine } from "./pack.ts"
 import { cycle, pick } from "./theme.ts"
 import { hasAvailableUpdate } from "./updater.ts"

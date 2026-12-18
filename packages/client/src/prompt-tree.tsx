@@ -30,20 +30,10 @@ import {
 } from "./prompt-tree-state.ts"
 import { RequestView, SourceDetailCard, wrappedExpandKey } from "./request-view.tsx"
 import { openSettings, pickedAtom } from "./settings-navigation.ts"
-import {
-  activeOf,
-  cards,
-  cardTitle,
-  characterCards,
-  FREE_CHAT_ID,
-  hats,
-  isFreeChat,
-  log,
-  nameTable,
-  packs,
-  stories,
-  tabs,
-} from "./store.ts"
+import { activeOf, tabs } from "./tab-state.ts"
+import { cards, cardTitle, characterCards, hats, isFreeChat, nameTable, packs, stories } from "./library.ts"
+import { FREE_CHAT_ID } from "@effect-tavern/runtime/src/library.ts"
+import { log } from "./turn-state.ts"
 import { fetchPreview, fetchStoryNodes } from "./wire.ts"
 
 const enumKey = (value: unknown) => JSON.stringify(value)

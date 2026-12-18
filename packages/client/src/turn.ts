@@ -1,9 +1,9 @@
 import type { Input } from "@effect-tavern/runtime/src/journal.ts"
 import type { ProductId, ResourceId, RunId } from "@effect-tavern/runtime/src/ids.ts"
 import type { PostStageId } from "@effect-tavern/runtime/src/stage-state.ts"
-import { emptyDraft, type DraftModel } from "./composition.ts"
+import { emptyDraft, type DraftModel, inputOf, composition, revising, withdraw } from "./composition.ts"
 // The turn in flight (GLOSSARY Turn / Stop): the actions by
-// node id, plus stop, attach and abandon. Each one sends through the wire and lets the stream land it (store.ts
+// node id, plus stop, attach and abandon. Each one sends through the wire and lets the stream land it (playout.ts
 // `apply`); the ones a player's line or prose starts (act, swipe, reword, edit, keep) first put a draft under the
 // node's parent. The turn is the server's: a stream is only this client reading it. Stop asks the server (`POST
 // /stop`), which decides, and ends the whole turn in every stage: before the turn's node is written (it is, before any
@@ -20,35 +20,14 @@ import type { LogicTrigger, SessionCommand } from "@effect-tavern/runtime/src/se
 import { whenActive as watched } from "./host.ts"
 import { answered, grew } from "./turn-landed.ts"
 import { known, run } from "./run-id.ts"
-import { make } from "./atom.ts"
+import { make, registry } from "./atom.ts"
 import { t } from "./i18n.ts"
 import { notify } from "./toast.ts"
-import {
-  card,
-  clear,
-  demanded,
-  dismiss,
-  draft,
-  apply,
-  error,
-  flushPlayout,
-  type Id,
-  inputOf,
-  log,
-  lost,
-  markOptimisticCheckout,
-  discardQueuedProse,
-  composition,
-  prose,
-  preparing,
-  registry,
-  revising,
-  runNode,
-  running,
-  settle,
-  withdraw,
-  working,
-} from "./store.ts"
+import { card } from "./card-view.ts"
+import { clear, dismiss, apply, flushPlayout, discardQueuedProse, running, settle } from "./playout.ts"
+import { demanded, draft, error, type Id, log, lost, markOptimisticCheckout, runNode, working } from "./turn-state.ts"
+import { prose } from "./reading-line.ts"
+import { preparing } from "./library.ts"
 import * as wire from "./wire.ts"
 
 export interface Transport {

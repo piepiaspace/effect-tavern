@@ -1,5 +1,5 @@
 import type { StoryId } from "@effect-tavern/runtime/src/ids.ts"
-import { emptyDraft, type DraftModel } from "./composition.ts"
+import { emptyDraft, type DraftModel, cancelRevise, composition, revising, type Revision } from "./composition.ts"
 // A Reading (#123): everything the client holds of one story. The slots are the atoms the
 // components draw (the timeline, the card, the running prose, the typewriter's queue, the editor and the unified
 // composition) and the turn's streams; this module is the one list of which of them are a story's. One Reading is
@@ -18,7 +18,9 @@ import { emptyDraft, type DraftModel } from "./composition.ts"
 // before any read, so a switch away mid-read records the line, not the emptied boxes.
 import * as L from "@effect-tavern/runtime/src/log.ts"
 import type { TimelineNode as Node } from "@effect-tavern/runtime/src/projection.ts"
-import { cancelRevise, composition, draft, editing, log, registry, revising, stories, type Revision } from "./store.ts"
+import { draft, editing, log } from "./turn-state.ts"
+import { registry } from "./atom.ts"
+import { stories } from "./library.ts"
 import { acceptListing } from "./story-wire.ts"
 import { opening, turn } from "./turn.ts"
 import * as wire from "./wire.ts"

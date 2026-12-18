@@ -13,7 +13,9 @@ import type { PreviewDiagnostic, PreviewFieldView, PreviewNarrateResult } from "
 import { parseScopePath } from "@effect-tavern/runtime/src/state.ts"
 import { onCardPage, type PreviewFields, type PreviewRequest } from "./wire.ts"
 import { textOf } from "./inspect.ts"
-import { activeOf, isFreeChat, registry, stories, tabs, type Tab } from "./store.ts"
+import { activeOf, tabs, type Tab } from "./tab-state.ts"
+import { isFreeChat, stories } from "./library.ts"
+import { registry } from "./atom.ts"
 import { open, trade } from "./pages.ts"
 import type { PackTarget } from "./settings-navigation.ts"
 import { t } from "./i18n.ts"
@@ -68,8 +70,7 @@ const isPreview = (page: Tab["under"][number] | undefined) =>
 const coveredPreviews = (tab: Tab) => tab.under.filter(isPreview).length
 const memoryIndex = (id: number) => {
   const tab = registry.get(tabs).list.find((t) => t.id === id)
-  if (!tab) return 0
-  return Math.max(0, coveredPreviews(tab) - (tab.page === "prompt-tree" ? 0 : 1))
+  return tab ? Math.max(0, coveredPreviews(tab) - (tab.page === "prompt-tree" ? 0 : 1)) : 0
 }
 
 export const getPromptTreeMemory = (tabId: number): PromptTreeMemory | undefined =>
@@ -550,7 +551,5 @@ export const breakpointChars = (
 // Automatically drop per-tab Prompt Tree memory and manuscript stashes when a tab is closed.
 registry.subscribe(tabs, (s) => {
   const alive = new Set(s.list.map((t) => t.id))
-  for (const id of memories.keys()) {
-    if (!alive.has(id)) clearPromptTreeMemory(id)
-  }
+  for (const id of memories.keys()) if (!alive.has(id)) clearPromptTreeMemory(id)
 })

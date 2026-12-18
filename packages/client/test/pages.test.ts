@@ -22,22 +22,12 @@ import {
   startFreeChat,
   toHome,
 } from "../src/pages.ts"
-import {
-  activeOf,
-  card,
-  cards,
-  focus,
-  FREE_CHAT_ID,
-  homeDrafts,
-  isHome,
-  layer,
-  log,
-  page,
-  registry,
-  stories,
-  type StoryRow,
-  tabs,
-} from "../src/store.ts"
+import { activeOf, focus, homeDrafts, isHome, layer, page, tabs } from "../src/tab-state.ts"
+import { card } from "../src/card-view.ts"
+import { cards, stories } from "../src/library.ts"
+import { FREE_CHAT_ID, type StoryRow } from "@effect-tavern/runtime/src/library.ts"
+import { log } from "../src/turn-state.ts"
+import { registry } from "../src/atom.ts"
 import { add } from "../src/tabs.ts"
 import { getPromptTreeMemory, openPromptTree, patchPromptTreeMemory } from "../src/prompt-tree-state.ts"
 import { fetchCard, fetchCardOf, fetchNodes } from "../src/wire.ts"

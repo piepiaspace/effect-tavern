@@ -35,18 +35,13 @@ import { AppToasts, notify } from "../src/toast.tsx"
 import { KeepTail } from "../src/keep-tail.tsx"
 import { AppTooltip, Tip } from "../src/tooltip.tsx"
 import { closeUpdateDialog, ensureUpdaterWired, openUpdateDialog } from "../src/updater.ts"
-import {
-  cards,
-  composition,
-  locals,
-  personas,
-  providers,
-  stories,
-  tabs,
-  log,
-  stage,
-  updateComposition,
-} from "../src/store.ts"
+import { cards, locals, personas, providers, stories } from "../src/library.ts"
+import { composition, updateComposition } from "../src/composition.ts"
+import { tabs, page } from "../src/tab-state.ts"
+import { log, stage } from "../src/turn-state.ts"
+import { card } from "../src/card-view.ts"
+import { registry } from "../src/atom.ts"
+import type { StoryRow } from "@effect-tavern/runtime/src/library.ts"
 import {
   ask,
   Confirm,
@@ -72,7 +67,6 @@ import { closable, mountBack } from "../src/back.ts"
 import { open as openPage } from "../src/pages.ts"
 import { Swipe } from "../src/swipe.ts"
 import { Settlement, StageMenu, Sheet } from "../src/readings.tsx"
-import { card, page, registry, type StoryRow } from "../src/store.ts"
 import { t } from "../src/i18n.ts"
 import { paletteLabel } from "../src/pack.ts"
 import { PolishTab } from "../src/polish-tab.tsx"
@@ -1316,7 +1310,7 @@ const run = async () => {
   // PromptsTab two-slot palette group limit (full PromptsTab CRUD/persistence is in checkpoint-editors.tsx).
   const promptHost = document.createElement("div")
   document.body.append(promptHost)
-  const [voice, setVoice] = createSignal<import("../src/store.ts").Pack>({
+  const [voice, setVoice] = createSignal<import("../src/library.ts").Pack>({
     id: PackId.make("voice"),
     name: "声音",
     entries: [
@@ -1374,7 +1368,7 @@ const run = async () => {
   // PolishTab: filters, tag <-> max sync, narration-only live test highlights, semantic judge modal, More menu.
   const polishHost = document.createElement("div")
   document.body.append(polishHost)
-  const [polishPack, setPolishPack] = createSignal<import("../src/store.ts").Pack>({
+  const [polishPack, setPolishPack] = createSignal<import("../src/library.ts").Pack>({
     id: PackId.make("polish-fixture"),
     name: "润色测试包",
     lexicon: [
@@ -1481,7 +1475,7 @@ const run = async () => {
   // ProductsTab & InputsTab: modal editing via Segment controls and save.
   const prodHost = document.createElement("div")
   document.body.append(prodHost)
-  const [prodPack, setProdPack] = createSignal<import("../src/store.ts").Pack>({
+  const [prodPack, setProdPack] = createSignal<import("../src/library.ts").Pack>({
     id: PackId.make("prod-fixture"),
     name: "产物测试包",
     theaters: [

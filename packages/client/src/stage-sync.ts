@@ -1,4 +1,4 @@
-import type { Page } from "./store.ts"
+import type { Page } from "./tab-state.ts"
 // When the active stage's card view and timeline are read again after an asset write (a pack, a card, a persona, a
 // player's row, a story's pick): the one place that decides it, by what the page on top draws. A covered workbench
 // (Tier 0) reads nothing and owes the card; the card page and the writing page (Tier 1) read the card once the writes

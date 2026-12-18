@@ -1,7 +1,13 @@
 import { test } from "vite-plus/test"
 import { NodeId, ProductId, RunId, StoryId } from "@effect-tavern/runtime/src/ids.ts"
 import { makeCardView, timelineNode as node, token } from "./fixtures.ts"
-import { composition, updateComposition } from "../src/store.ts"
+import { composition, updateComposition, cancelRevise, revise, revising } from "../src/composition.ts"
+import { apply, dismiss } from "../src/playout.ts"
+import { card } from "../src/card-view.ts"
+import { draft, error, log, stage, working, type Wire } from "../src/turn-state.ts"
+import { registry } from "../src/atom.ts"
+import { stories } from "../src/library.ts"
+import type { StoryRow } from "@effect-tavern/runtime/src/library.ts"
 // The turn in flight (src/turn.ts) on a scripted wire: an act lands; a stop the server withdraws puts the line back in
 // its box, one it halts waits on the same stream for the stopped node (or record's error, the line back); a failed
 // revision keeps the revision and gives the line back; a story switch drops the stream without withdrawing; a demand
@@ -9,23 +15,6 @@ import { composition, updateComposition } from "../src/store.ts"
 import * as L from "@effect-tavern/runtime/src/log.ts"
 import type { SessionCommand } from "@effect-tavern/runtime/src/session.ts"
 import assert from "node:assert/strict"
-import {
-  apply,
-  cancelRevise,
-  card,
-  dismiss,
-  draft,
-  error,
-  log,
-  registry,
-  revise,
-  revising,
-  stage,
-  stories,
-  working,
-  type StoryRow,
-  type Wire,
-} from "../src/store.ts"
 import { createTurn } from "../src/turn.ts"
 import type { Ends } from "../src/wire.ts"
 

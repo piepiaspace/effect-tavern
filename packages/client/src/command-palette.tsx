@@ -29,20 +29,11 @@ import { t } from "./i18n.ts"
 import { Clue, Next } from "./icons.tsx"
 import { leaveWithGuard } from "./pages.ts"
 import { openSettings } from "./settings-navigation.ts"
-import {
-  activeOf,
-  card as cardAtom,
-  cards,
-  focus,
-  hats,
-  page,
-  path,
-  providers,
-  routing,
-  stories,
-  tabs,
-  working,
-} from "./store.ts"
+import { activeOf, focus, page, tabs } from "./tab-state.ts"
+import { card as cardAtom } from "./card-view.ts"
+import { cards, hats, providers, routing, stories } from "./library.ts"
+import { path } from "./reading-line.ts"
+import { working } from "./turn-state.ts"
 
 const EMPTY_BUILT = {
   meta: new Map<string, RowMeta>(),
