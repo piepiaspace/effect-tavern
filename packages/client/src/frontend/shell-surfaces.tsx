@@ -44,6 +44,21 @@ const slotExtent = (views: readonly ViewSpec[]): number =>
     }),
   )
 
+/** Empty stories have no node-level applicability record. A consuming view may opt into the empty snapshot, and a
+ *  stage is the story's opening surface by default when the card has no greetings. */
+const emptySurfaceViews = (
+  views: readonly ViewSpec[] | undefined,
+  surface: "dock" | "stage",
+  noGreetings = false,
+): readonly ViewSpec[] =>
+  eligibleSurfaceViews(
+    views
+      ?.filter((view) => view.mountOnEmpty || (surface === "stage" && noGreetings))
+      .map((view) => (surface === "stage" && noGreetings ? { ...view, mountOnEmpty: true } : view)),
+    surface,
+    { theater: {}, applicableViews: [] },
+  )
+
 const DockSurface = (props: {
   readonly card: CardView | null | undefined
   readonly headNode: Node | undefined
@@ -57,7 +72,9 @@ const DockSurface = (props: {
 }) => {
   const views = createMemo(
     () => {
-      if (!props.card?.views?.length || !props.headNode) return []
+      if (!props.card?.views?.length) return []
+      if (!props.headNode)
+        return emptySurfaceViews(props.card.views, "dock").filter((v) => effectiveDock(v) === props.slot)
       return eligibleSurfaceViews(props.card.views, "dock", {
         theater: props.headNode.theater,
         applicableViews: props.headNode.applicableViews,
@@ -105,7 +122,7 @@ const DockSurface = (props: {
           return r
         })
         return (
-          <Show when={views().length && props.card && props.headNode}>
+          <Show when={views().length && props.card}>
             <aside
               ref={(el) => (aside = el)}
               class="frontend-dock"
@@ -124,7 +141,7 @@ const DockSurface = (props: {
                     return buildNodeSnapshot({
                       view: view(),
                       card: props.card!,
-                      node: props.headNode!,
+                      node: props.headNode,
                       line: props.line,
                       latest: true,
                       interactive: isViewInteractive(view(), { head: true, busy: props.status.busy }),
@@ -179,7 +196,8 @@ export const ReaderFrontendShell = (props: {
   const stageViews = createMemo(
     () => {
       const head = headNode()
-      if (!props.card?.views?.length || !head) return []
+      if (!props.card?.views?.length) return []
+      if (!head) return emptySurfaceViews(props.card.views, "stage", !props.card.greetings?.length)
       return eligibleSurfaceViews(props.card.views, "stage", {
         theater: head.theater,
         applicableViews: head.applicableViews,
@@ -244,7 +262,7 @@ export const ReaderFrontendShell = (props: {
                         return buildNodeSnapshot({
                           view: view(),
                           card: props.card!,
-                          node: headNode()!,
+                          node: headNode(),
                           line: line(),
                           latest: true,
                           interactive: isViewInteractive(view(), { head: true, busy: status().busy }),

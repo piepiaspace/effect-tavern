@@ -16,7 +16,7 @@ import { composition, updateComposition } from "../src/composition.ts"
 import { log, working } from "../src/turn-state.ts"
 import { registry } from "../src/atom.ts"
 import { tabs as tabsAtom } from "../src/tab-state.ts"
-import { fetchDetail, importCard } from "../src/wire.ts"
+import { fetchDetail, fetchNodes, importCard } from "../src/wire.ts"
 import { defects, quiet, tracked, until } from "./settle.ts"
 import { postResult } from "./media-transport.ts"
 import "../src/app.css"
@@ -29,6 +29,18 @@ const baseTrackedFetch = tracked(rawFetch)
 const interceptedFetch: typeof fetch = Object.assign(
   async (input: RequestInfo | URL, init?: RequestInit): Promise<Response> => {
     const body = typeof init?.body === "string" ? init.body : ""
+    const url = input instanceof Request ? input.url : String(input)
+    if (url.endsWith("/api/capabilities/world/act")) {
+      const request = JSON.parse(body) as { state?: { gold?: number } }
+      return Response.json({
+        state: request.state ?? { gold: 20 },
+        derived: {},
+        patches: [],
+        events: [],
+        seed: 0,
+        actCount: 0,
+      })
+    }
     if (failNextAct409 && body.includes('"kind":"act"')) {
       failNextAct409 = false
       return new Response(JSON.stringify({ error: "busy" }), {
@@ -435,7 +447,78 @@ const run = async () => {
       return Boolean(nextFrame && nextFrame !== tailFrameAfter)
     }), "switching to a new story of the same card rebuilds latest iframe (zero cross-story state leak)")
 
-    // 3. Stage takeover + Tier 2 tavern.act + send->act save isolation + 409 recovery + atomic checkout + tab nav.
+    // 3. An empty, greeting-free story opens directly on its stage. previewAct reads the starting state without
+    //    creating a node, then an explicit tavern.advance creates the root.
+    const emptyStageCard = await importCard(
+      [
+        "id: empty_stage_preview_card",
+        "title: 空故事预览",
+        "summary: 空故事先预览机制状态，玩家明确推进后才建立根节点。",
+        'version: "1.0"',
+        "source: hand",
+        "fiction: []",
+        "greetings: []",
+        "state:",
+        "  schema:",
+        "    type: object",
+        "    properties:",
+        "      gold: { type: integer, minimum: 0, maximum: 99 }",
+        "    required: [gold]",
+        "  initial: { gold: 20 }",
+        "lore: []",
+        "guard: []",
+        "theaters:",
+        "  - id: inventory",
+        "    label: Inventory",
+        "    text: Inventory contents.",
+        "    schema: { type: string }",
+        "views:",
+        "  - id: empty_stage",
+        "    label: Empty-story preview",
+        "    surface: stage",
+        "    consumes: [inventory]",
+        "    html: '<button id=\"confirm\">Confirm</button>'",
+        "    script: |",
+        "      void (async () => {",
+        "        try {",
+        "          const before = tavern.current",
+        '          const preview = await tavern.previewAct("inspect")',
+        "          if (before.state.gold !== 20 || preview.state.gold !== 20) {",
+        '            tavern.fill("EMPTY_PREVIEW_FAILED:" + JSON.stringify({ turn: before.turn, state: before.state, preview }))',
+        "            return",
+        "          }",
+        '          tavern.fill("EMPTY_PREVIEW_READY:" + JSON.stringify({ turn: before.turn, state: before.state, preview }))',
+        "          await new Promise((resolve) => setTimeout(resolve, 5000))",
+        "          void tavern.advance({",
+        '            input: "开始",',
+        '            prose: "故事从这里开始。",',
+        "            stages: { lookup: false, narrate: false, polish: false, record: false, theater: false, offstage: false, dream: false }",
+        "          })",
+        '          .then((started) => tavern.fill("EMPTY_ADVANCED:" + JSON.stringify({ turn: started.turn, state: started.state })))',
+        "        } catch (error) {",
+        '          tavern.fill("EMPTY_PREVIEW_ERROR:" + String(error))',
+        "        }",
+        "      })()",
+      ].join("\n"),
+    )
+    await showCard(emptyStageCard.id)
+    await quiet()
+    await pressBegin("the empty-story preview card")
+    require(await until(() =>
+      registry.get(composition).text.startsWith("EMPTY_PREVIEW_READY:"),
+    ), `empty stage previews its starting state (${JSON.stringify(registry.get(composition).text)})`)
+    await fetchNodes()
+    require(registry.get(log).nodes.size === 0 &&
+      registry.get(log).head === null, "previewAct leaves the empty story without a persisted node")
+    require(await until(
+      () => registry.get(log).nodes.size === 1,
+    ), `explicit tavern.advance creates the empty story's root (nodes=${JSON.stringify([...registry.get(log).nodes.values()].map((node) => ({ id: node.id, parent: node.parent, input: node.input, prose: node.prose })))})`)
+    await fetchNodes()
+    require(registry.get(log).nodes.size === 1 &&
+      registry.get(log).head !==
+        null, `the first node is persisted only after explicit advance (size=${registry.get(log).nodes.size}, head=${registry.get(log).head}, nodes=${JSON.stringify([...registry.get(log).nodes.values()].map((node) => ({ id: node.id, parent: node.parent, input: node.input, prose: node.prose })))})`)
+
+    // 4. Stage takeover + Tier 2 tavern.act + send->act save isolation + 409 recovery + atomic checkout + tab nav.
     const stageCard = await importCard(STAGE_MECHANICS_CARD)
     await showCard(stageCard.id)
     await quiet()
@@ -533,7 +616,7 @@ const run = async () => {
       require(tabErr === null, `host tab add/select/remove works under stage takeover (err=${String(tabErr)})`)
     }
 
-    // 4. Conditional stage view (when: gold > 0) unmounts cleanly once gold drops to 0.
+    // 5. Conditional stage view (when: gold > 0) unmounts cleanly once gold drops to 0.
     const conditionalStageCard = await importCard(`id: conditional_stage_card
 title: 条件舞台卡
 summary: 验证 when 条件失效后条件舞台正确卸载。
@@ -579,7 +662,7 @@ views:
         Boolean(document.querySelector(".scroll")),
     ), "conditional stage view unmounts cleanly when `when` becomes false")
 
-    // 5. Bundled audio in opaque srcdoc sandbox (<audio> via /__media/*.wav with Range/CORS) + symmetric .zip export.
+    // 6. Bundled audio in opaque srcdoc sandbox (<audio> via /__media/*.wav with Range/CORS) + symmetric .zip export.
     const makeWav = (samples = 800, rate = 8000): Uint8Array => {
       const dataLen = samples * 2
       const buf = new Uint8Array(44 + dataLen)
