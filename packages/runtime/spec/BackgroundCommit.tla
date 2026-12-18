@@ -16,7 +16,8 @@ EXTENDS Naturals, Sequences
   - packages/runtime/src/pipeline/stages/dreamer.ts  : prepareHandoff (story.handed), prepareDream (story.tried), sameScene
   - packages/runtime/src/context-engine/dream.ts     : planDream
   - packages/runtime/src/context-engine/notes.ts     : withoutTouched
-  - packages/runtime/src/projection.ts               : resolveDeterministicWindow (prewarm / ceiling)
+  - packages/runtime/src/projection.ts               : resolveDeterministicWindow (the cut against the ceiling)
+  - packages/runtime/src/budget.ts                   : windowBudget (prewarm / ceiling)
   - packages/server/src/turn.ts                      : makeTurn (prepare, keep, pendingKeep, policyChanged, drop)
   - packages/server/src/library.ts                   : stories.patch (policy -> policyChanged)
 
