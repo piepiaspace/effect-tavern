@@ -25,6 +25,11 @@ const Expect = Schema.Struct({
   theaters: Schema.optionalKey(Schema.Record(Schema.String, Schema.Unknown)),
 })
 
+const Trigger = Schema.Struct({
+  type: Schema.String,
+  payload: Schema.optionalKey(Schema.Json),
+})
+
 const Scenario = Schema.Struct({
   greeting: Schema.optionalKey(Schema.Int),
   pack: Schema.optionalKey(Schema.String),
@@ -33,12 +38,11 @@ const Scenario = Schema.Struct({
       text: Schema.optionalKey(Schema.String),
       note: Schema.optionalKey(Schema.String),
       invoke: Schema.optionalKey(Schema.Array(ResourceId)),
-      act: Schema.optionalKey(
-        Schema.Struct({
-          type: Schema.String,
-          payload: Schema.optionalKey(Schema.Json),
-        }),
-      ),
+      /** A move through card.logic.act in place on the head, as a view's `tavern.act` does. */
+      act: Schema.optionalKey(Trigger),
+      /** A new turn moved by card.logic.act, as a view's `tavern.advance({ action })` lands one: on an empty story the
+       *  first. */
+      action: Schema.optionalKey(Trigger),
       replies: Schema.optionalKey(Schema.Record(Schema.String, Schema.Array(Schema.Unknown))),
       expect: Schema.optionalKey(Expect),
     }),
@@ -192,6 +196,7 @@ export const playScenario = async (
         if (!["lookup", "direct", "narrate", "polish", "record"].includes(phase))
           throw new Error(`unknown phase ${phase}`)
       for (const reply of replies.record ?? []) vet(reply)
+      if (step.act && step.action) throw new Error("a step is an act in place or a turn moved by an action, not both")
       if (step.act) {
         if (session.log.head === null)
           throw new Error("act step requires an active node (set greeting or run a turn first)")
@@ -206,6 +211,7 @@ export const playScenario = async (
             session.advance({
               parent: session.log.head,
               input: { text: step.text ?? "", note: step.note, invoke: step.invoke },
+              ...(step.action && { action: step.action }),
             }),
             (e) =>
               Effect.sync(() => {
