@@ -71,6 +71,12 @@ export const eligibleSurfaceViews = (
   })
 }
 
+/** One card view takes the reader's whole committed line and draft while staying mounted across turns. */
+export const eligibleStreamViews = (
+  views: readonly ViewSpec[] | undefined,
+  at: Omit<ViewMountContext, "head">,
+): readonly ViewSpec[] => (views ?? []).filter((v) => v.replaces === "stream" && viewApplies(v, at))
+
 /** Theater IDs claimed by any mounted view at the given node (including active dock/stage on head). */
 export const claimedNodeTheaters = (
   views: readonly ViewSpec[] | undefined,

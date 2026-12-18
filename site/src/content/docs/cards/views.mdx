@@ -70,6 +70,8 @@ The document is the card's own: the tavern adds no reset, fonts, colors or varia
   - `dock: "top" | "bottom"` is a band `frame.height` tall (180 by default, at most 35% of the screen height) at every width.
   - Docks in one slot share it by `frame.weight` (1 by default), each scrolling on its own.
 - `surface: "stage"` takes over the reader, takes no `frame`, and receives branch `history` and `checkout` transitions.
+- `replaces: "stream"` keeps one inline view mounted over the complete reading column. Set `history: "all"` to render the branch in one document, including `snapshot.draft` as it streams. The host keeps its shell, Composer, and docks.
+- `chrome: "minimal"` on a stage view gathers the surrounding shell controls into a floating capsule with run status, Inspector access, and a return to the native reader.
 
 Use `consumes` to take over one or more theaters, replacing their default display.
 

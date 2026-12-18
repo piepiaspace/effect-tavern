@@ -4,7 +4,7 @@ import { makeCardView, timelineNode as node, token } from "./fixtures.ts"
 import { composition, updateComposition, cancelRevise, revise, revising } from "../src/composition.ts"
 import { apply, dismiss } from "../src/playout.ts"
 import { card } from "../src/card-view.ts"
-import { draft, error, log, stage, working, type Wire } from "../src/turn-state.ts"
+import { checkoutTarget, draft, error, log, stage, working, type Wire } from "../src/turn-state.ts"
 import { registry } from "../src/atom.ts"
 import { stories } from "../src/library.ts"
 import type { StoryRow } from "@effect-tavern/runtime/src/library.ts"
@@ -15,7 +15,7 @@ import type { StoryRow } from "@effect-tavern/runtime/src/library.ts"
 import * as L from "@effect-tavern/runtime/src/log.ts"
 import type { WireCommand as SessionCommand } from "@effect-tavern/runtime/src/session-command.ts"
 import assert from "node:assert/strict"
-import { createTurn } from "../src/turn.ts"
+import { createTurn, opening } from "../src/turn.ts"
 import type { Ends } from "../src/wire.ts"
 
 let frames: (() => void)[] = []
@@ -350,6 +350,21 @@ test("checkout updates head optimistically and rolls back on failure", () => {
   assert.equal(notices.length, 0)
   dismiss()
   turn.abandon()
+})
+
+test("abandoning a story clears its checkout target before another story reuses the node id", () => {
+  turn.abandon()
+  registry.set(opening, false)
+  const root = node(41, null, "old story")
+  const child = node(42, root.id, "old child")
+  const current = node(43, null, "current story root")
+  registry.set(log, L.of({ nodes: [root, child, current], head: current.id }))
+  turn.checkout(root.id)
+  assert.equal(checkoutTarget(), child.id)
+  turn.abandon()
+  registry.set(log, L.of({ nodes: [node(42, null, "new story")], head: NodeId.make(42) }))
+  registry.get(log)
+  assert.equal(checkoutTarget(), null)
 })
 
 test("a node written pending keeps the act's draft streaming over it until it lands, the revision with it", () => {

@@ -1,4 +1,8 @@
-import { eligibleSurfaceViews, isViewInteractive } from "@effect-tavern/runtime/src/frontend/project.ts"
+import {
+  eligibleStreamViews,
+  eligibleSurfaceViews,
+  isViewInteractive,
+} from "@effect-tavern/runtime/src/frontend/project.ts"
 import type {
   CommittedTurnView,
   FrontendRpcCall,
@@ -10,7 +14,7 @@ import type { CardView } from "@effect-tavern/runtime/src/library.ts"
 import type { TimelineNode as Node } from "@effect-tavern/runtime/src/projection.ts"
 import { type JSX } from "@solidjs/web"
 import { bindLayer } from "@ui-sdk/core"
-import { createEffect, createMemo, For, Show } from "solid-js"
+import { createEffect, createMemo, createSignal, For, Show } from "solid-js"
 import { read } from "../bridge.ts"
 import { t } from "../i18n.ts"
 import { composition } from "../composition.ts"
@@ -18,6 +22,8 @@ import { registry } from "../atom.ts"
 import { stories } from "../library.ts"
 import { wide } from "../viewport.ts"
 import { closeDock, dockOpen, setSideDocked } from "./dock-drawer.tsx"
+import { open } from "../pages.ts"
+import { Probe } from "../icons.tsx"
 import {
   buildNodeSnapshot,
   createReaderDraft,
@@ -26,6 +32,7 @@ import {
   createReaderStatus,
   createSettledNodes,
   FrontendSandbox,
+  StreamViewSlot,
   isCheckoutTransition,
   runReaderRpc,
   sameViews,
@@ -181,11 +188,18 @@ export const ReaderFrontendShell = (props: {
   readonly scrollContent: JSX.Element
   readonly footerContent: JSX.Element
 }) => {
+  const [escapedStage, setEscapedStage] = createSignal(false)
   const inFlight = createReaderDraft()
   const draftText = createReaderDraftText()
   const comp = read(composition)
   const lib = read(stories)
   const storyId = () => String(lib()?.current ?? "story")
+  createEffect(
+    () => storyId(),
+    () => {
+      setEscapedStage(false)
+    },
+  )
   const status = createReaderStatus()
   const composer = createMemo(() => ({ text: comp().text, note: comp().note }), {
     equals: (a, b) => a.text === b.text && a.note === b.note,
@@ -205,10 +219,20 @@ export const ReaderFrontendShell = (props: {
     },
     { equals: sameViews },
   )
+  const stageActive = () => stageViews().length > 0 && !escapedStage()
+  const minimalChrome = () => stageActive() && stageViews().some((view) => view.chrome === "minimal")
+  const streamViews = createMemo(
+    () =>
+      eligibleStreamViews(props.card?.views, {
+        theater: headNode()?.theater ?? {},
+        applicableViews: headNode()?.applicableViews,
+      }),
+    { equals: sameViews },
+  )
   const sideDocks = createMemo(
     () => {
       const head = headNode()
-      if (stageViews().length || !props.card?.views?.length || !head) return []
+      if (stageActive() || !props.card?.views?.length || !head) return []
       return eligibleSurfaceViews(props.card.views, "dock", {
         theater: head.theater,
         applicableViews: head.applicableViews,
@@ -239,10 +263,11 @@ export const ReaderFrontendShell = (props: {
       class={{ panel: true, "has-side-dock": hasSideDock() }}
       style={hasSideDock() ? { "--side-dock": `${slotExtent(sideDocks())}px` } : undefined}
       data-covered={props.covered ? "true" : undefined}
+      data-chrome={minimalChrome() ? "minimal" : undefined}
       inert={props.covered}
     >
       <Show
-        when={!stageViews().length}
+        when={!stageActive()}
         fallback={
           <For each={[storyId()]} keyed={(id) => id}>
             {() => {
@@ -255,6 +280,27 @@ export const ReaderFrontendShell = (props: {
               })
               return (
                 <div class="frontend-stage" data-slot="stage-view">
+                  <Show when={minimalChrome()}>
+                    <nav class="minimal-capsule" aria-label={t("side.minimalChrome")}>
+                      <span class="minimal-status" role="status">
+                        {status().busy ? t("side.storyBusy") : t("side.modelReady")}
+                      </span>
+                      <button
+                        type="button"
+                        class="icon sm"
+                        aria-label={t("side.inspector")}
+                        onClick={() => {
+                          const id = headNode()?.id
+                          if (id !== undefined) open({ inspect: id })
+                        }}
+                      >
+                        <Probe />
+                      </button>
+                      <button type="button" class="minimal-native" onClick={() => setEscapedStage(true)}>
+                        {t("side.nativeReader")}
+                      </button>
+                    </nav>
+                  </Show>
                   <For each={stageViews()} keyed={(v) => v.id}>
                     {(view) => {
                       const snap = createMemo(() => {
@@ -304,7 +350,9 @@ export const ReaderFrontendShell = (props: {
             composer={composer()}
             slot="top"
           />
-          {props.scrollContent}
+          <Show when={streamViews().length} fallback={props.scrollContent}>
+            <StreamViewSlot card={props.card} nodes={props.nodes} />
+          </Show>
           <DockSurface
             card={props.card}
             headNode={headNode()}

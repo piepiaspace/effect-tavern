@@ -51,6 +51,34 @@ Every view's box is declared on `frame`; the host never asks the document for a 
   - `top` / `bottom`: a band at every width, at most `35dvh` tall.
   - Several docks in one slot: the slot takes the largest declared extent among them and they share it by `weight` (default 1), stacked in the side column, side by side in a band. Each scrolls its own document.
 - **`surface: "stage"`**: full-viewport takeover (at most one per card); receives `snapshot.history` for the active branch.
+- **`replaces: "stream"`**: one persistent inline view replaces the complete reading column. Declare `history: "all"` to receive the branch, then render `snapshot.turn` and `snapshot.draft` in one document. The host keeps its shell, Composer, and docks. It remains mounted across turns and branch changes.
+- **`chrome: "minimal"`** on a stage view hides the surrounding shell controls while the stage owns the reader. A floating capsule retains run status, Inspector access, and a return to the native reader.
+
+```yaml
+views:
+  - id: book
+    replaces: stream
+    history: all
+    html: |
+      <main id="book"></main>
+      <script>
+        const draw = (s) => {
+          const turns = s.history ?? (s.turn ? [s.turn] : [])
+          document.querySelector("#book").replaceChildren(...turns.map((t) => {
+            const article = document.createElement("article")
+            article.textContent = t.prose
+            return article
+          }))
+          if (s.draft) {
+            const draft = document.createElement("article")
+            draft.textContent = s.draft.text
+            document.querySelector("#book").append(draft)
+          }
+        }
+        tavern.subscribe(draw)
+        draw(tavern.current)
+      </script>
+```
 
 A view needs no host control to open or close it: an inline view is always open, and a panel the player opens and closes is a side dock.
 

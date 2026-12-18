@@ -2,6 +2,7 @@ import { buildFrontendDocument } from "@effect-tavern/runtime/src/frontend/docum
 import {
   eligibleLatestViews,
   eligibleNodeViews,
+  eligibleStreamViews,
   isViewInteractive,
 } from "@effect-tavern/runtime/src/frontend/project.ts"
 import type {
@@ -191,8 +192,9 @@ export const FrontendSandbox = (props: FrontendSandboxProps) => {
     <div
       class="frontend-sandbox"
       data-surface={effectiveSurface(props.view)}
+      data-replaces={props.view.replaces}
       data-view-id={props.view.id}
-      style={frameBox(resolveFrame(props.view))}
+      style={props.view.replaces === "stream" ? undefined : frameBox(resolveFrame(props.view))}
     >
       <iframe
         ref={(el) => (iframeEl = el)}
@@ -201,6 +203,85 @@ export const FrontendSandbox = (props: FrontendSandboxProps) => {
         class="frontend-frame"
       />
     </div>
+  )
+}
+
+/** The card's single persistent view of the whole reading stream, including its live draft. */
+export const StreamViewSlot = (props: {
+  readonly card: CardView | null | undefined
+  readonly nodes: readonly Node[]
+}) => {
+  const inFlight = createReaderDraft()
+  const draftText = createReaderDraftText()
+  const comp = read(composition)
+  const lib = read(stories)
+  const storyId = () => String(lib()?.current ?? "story")
+  const settled = createSettledNodes(() => props.nodes, storyId)
+  const headNode = () => settled().at(-1)
+  const line = createReaderLine(settled)
+  const status = createReaderStatus()
+  const composer = createMemo(() => ({ text: comp().text, note: comp().note }), {
+    equals: (a, b) => a.text === b.text && a.note === b.note,
+  })
+  const views = createMemo(
+    () =>
+      eligibleStreamViews(props.card?.views, {
+        theater: headNode()?.theater ?? {},
+        applicableViews: headNode()?.applicableViews,
+      }),
+    { equals: sameViews },
+  )
+
+  return (
+    <For each={[storyId()]} keyed={(id) => id}>
+      {() => {
+        let prevHead: Node | undefined
+        const reason = createMemo<"update" | "checkout">(() => {
+          const next = headNode()
+          const r = isCheckoutTransition(prevHead, next)
+          prevHead = next
+          return r ? "checkout" : "update"
+        })
+        return (
+          <Show when={views().length && props.card}>
+            <div class="frontend-stream-slot" data-slot="stream-view">
+              <For each={views()} keyed={(v) => v.id}>
+                {(view) => {
+                  const snap = createMemo(() => {
+                    const c = registry.get(composition)
+                    const node = headNode()
+                    return buildNodeSnapshot({
+                      view: view(),
+                      card: props.card!,
+                      node,
+                      line: line(),
+                      latest: true,
+                      interactive: isViewInteractive(view(), { head: true, busy: status().busy }),
+                      status: status(),
+                      composer: { text: c.text, note: c.note },
+                    })
+                  })
+                  const handleRpc = (call: FrontendRpcCall, signal: AbortSignal) =>
+                    runReaderRpc(call, { view: view(), card: props.card! }, signal)
+                  return (
+                    <FrontendSandbox
+                      view={view()}
+                      snapshot={snap()}
+                      snapshotReason={reason()}
+                      draft={inFlight()}
+                      draftText={draftText()}
+                      status={status()}
+                      composer={composer()}
+                      onRpc={handleRpc}
+                    />
+                  )
+                }}
+              </For>
+            </div>
+          </Show>
+        )
+      }}
+    </For>
   )
 }
 

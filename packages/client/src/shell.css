@@ -48,6 +48,24 @@
     }
   }
 }
+
+/* A stage card may draw the reader with its own chrome. The host capsule lives in that reader and the native escape
+   returns the shell to its regular controls. */
+body:has(.panel[data-chrome="minimal"]:not([data-covered="true"])) {
+  .shell-top,
+  .canvas > .side,
+  .canvas > .edge,
+  .stage-keys,
+  .stage-card > .strip {
+    display: none !important;
+  }
+  .canvas {
+    min-height: 0;
+  }
+  .stage-card {
+    border: 0;
+  }
+}
 .stage-card {
   position: relative;
   flex-direction: column;

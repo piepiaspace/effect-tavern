@@ -476,7 +476,6 @@ export const createTurn = ({
     },
     /** The "connection lost" line's retry: the story read again, as when the page came back. */
     reconnect,
-    /** Another story: this client stops reading the old one's streams and drops its draft, nothing withdrawn. */
     abandon: (): void => {
       clearCheckout()
       quiet()
@@ -486,6 +485,7 @@ export const createTurn = ({
       for (const close of streams) close()
       streams = []
       settle() // the revision and the error were the old story's too
+      clearCheckoutTarget()
     },
   }
 }

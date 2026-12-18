@@ -12,6 +12,7 @@ import {
   eligibleLatestViews,
   eligibleNodeViews,
   eligibleSurfaceViews,
+  eligibleStreamViews,
   fragmentDocument,
   FRAME_DEFAULTS,
   FRONTEND_CSP,
@@ -314,6 +315,21 @@ describe("frontend/schema frame", () => {
 })
 
 describe("frontend/project", () => {
+  it("selects one declared stream view for the whole reading line", () => {
+    const views = [
+      decodeView({ id: "stream", replaces: "stream", history: "all", html: "" }),
+      decodeView({ id: "inline", html: "" }),
+      decodeView({
+        id: "conditional",
+        replaces: "stream",
+        history: "all",
+        when: { path: "state.ready", is: true },
+        html: "",
+      }),
+    ]
+    expect(eligibleStreamViews(views, { theater: {} }).map((view) => view.id)).toEqual(["stream"])
+  })
+
   it("separates latest tail slot from per-node views and claims theaters accurately", () => {
     const views = [
       decodeView({ id: "hud", residency: "latest", consumes: ["notes"], html: "" }),

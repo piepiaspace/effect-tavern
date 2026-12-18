@@ -15,6 +15,14 @@ export type ViewResidency = typeof ViewResidency.Type
 export const DockSlot = Schema.Literals(["side", "top", "bottom"])
 export type DockSlot = typeof DockSlot.Type
 
+/** A single inline view may own the complete reading stream while the host keeps its composer and docks. */
+export const ViewReplaces = Schema.Literal("stream")
+export type ViewReplaces = typeof ViewReplaces.Type
+
+/** The shell chrome used while a stage view owns the reader. */
+export const StageChrome = Schema.Literals(["default", "minimal"])
+export type StageChrome = typeof StageChrome.Type
+
 const FramePx = Schema.Finite.check(Schema.isGreaterThan(0))
 const ASPECT = /^\s*(\d+(?:\.\d+)?)\s*\/\s*(\d+(?:\.\d+)?)\s*$/
 const aspectRatio = (aspect: number | string): number => {
@@ -59,6 +67,8 @@ export const ViewSpec = Schema.Struct({
   dock: Schema.optionalKey(DockSlot),
   frame: Schema.optionalKey(ViewFrame),
   residency: Schema.optionalKey(ViewResidency),
+  replaces: Schema.optionalKey(ViewReplaces),
+  chrome: Schema.optionalKey(StageChrome),
   /** Mount a consuming view before its theater has produced a value, so it can render controls from previewAct. */
   mountOnEmpty: Schema.optionalKey(Schema.Boolean),
   history: Schema.optionalKey(ViewHistory),
@@ -73,6 +83,8 @@ export type ViewSpec = typeof ViewSpec.Type
 export const effectiveSurface = (v: Pick<ViewSpec, "surface">): ViewSurface => v.surface ?? "inline"
 
 export const effectiveDock = (v: Pick<ViewSpec, "dock">): DockSlot => v.dock ?? "side"
+
+export const effectiveChrome = (v: Pick<ViewSpec, "chrome">): StageChrome => v.chrome ?? "default"
 
 /** The box a view mounts in, wherever it mounts (client, CLI, any SDK host): an inline box spans the reader column and
  *  is `height` tall, or `aspect` of that width; a side dock is a `width` column, a top or bottom dock a `height` band,

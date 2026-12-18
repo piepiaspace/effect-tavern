@@ -70,6 +70,8 @@ views:
   - `dock: "top" | "bottom"` 在任何宽度下都是高 `frame.height` 的横条（默认 180，最多占屏幕高度的 35%）。
   - 同一槽位的多个 Dock 按 `frame.weight`（默认 1）分配空间，各自独立滚动。
 - `surface: "stage"` 接管整个阅读器，不写 `frame`，并接收分支 `history` 与 `checkout` 切换事件。
+- `replaces: "stream"` 让单个 inline 视图接管完整阅读流，跨回合持续挂载。设置 `history: "all"` 后，在同一文档中绘制分支历史与流式中的 `snapshot.draft`。宿主仍保留外框、Composer 和各处 Dock。
+- Stage 视图可设置 `chrome: "minimal"`，宿主控制收拢为悬浮胶囊，其中保留运行状态、检查器入口和返回原生阅读视图的按钮。
 
 `consumes` 用来接管一个或多个小剧场，让视图代替默认界面。
 
