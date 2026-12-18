@@ -105,6 +105,23 @@
         "vitest": "catalog:",
       },
     },
+    "packages/sdk": {
+      "name": "@effect-tavern/sdk",
+      "version": "0.0.0",
+      "dependencies": {
+        "@effect-tavern/provider": "workspace:*",
+        "@effect-tavern/runtime": "workspace:*",
+        "effect": "4.2.0",
+        "quickjs-wasi": "3.7.1",
+      },
+      "devDependencies": {
+        "@copilotkit/aimock": "1.48.0",
+        "@effect/vitest": "catalog:",
+        "@types/bun": "1.4.5",
+        "typescript": "catalog:",
+        "vitest": "catalog:",
+      },
+    },
     "packages/server": {
       "name": "@effect-tavern/server",
       "version": "0.0.0",
@@ -122,6 +139,7 @@
       },
       "devDependencies": {
         "@copilotkit/aimock": "1.48.0",
+        "@effect-tavern/sdk": "workspace:*",
         "@effect/vitest": "catalog:",
         "@types/bun": "1.4.5",
         "typescript": "catalog:",
@@ -190,6 +208,8 @@
     "@effect-tavern/provider": ["@effect-tavern/provider@workspace:packages/provider"],
 
     "@effect-tavern/runtime": ["@effect-tavern/runtime@workspace:packages/runtime"],
+
+    "@effect-tavern/sdk": ["@effect-tavern/sdk@workspace:packages/sdk"],
 
     "@effect-tavern/server": ["@effect-tavern/server@workspace:packages/server"],
 

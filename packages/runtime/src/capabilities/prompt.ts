@@ -460,6 +460,3 @@ const compiling = <A>(f: () => A): Effect.Effect<A, CapabilityError> =>
 /** The narrate document for a request (PromptCompiler's `narrate`, compiler.ts). No model is asked. */
 export const narrateDocument = (request: NarratePromptRequest): Effect.Effect<CompiledPrompt, CapabilityError> =>
   compiling(() => compilePrompt(request))
-
-export const prompt = (request: NarratePromptRequest): Promise<CompiledPrompt> =>
-  Effect.runPromise(narrateDocument(request))

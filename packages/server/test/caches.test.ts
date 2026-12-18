@@ -98,7 +98,7 @@ it.effect.prop(
             if (!s?.busy) break
             s.busy = false
             s.pendingFailure = op.kind === "failTurn"
-            sessions.evict() // turn.ts `settled`
+            sessions.evict() // runtime story-turn.ts `settled`
             break
           }
           case "attach": {

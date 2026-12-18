@@ -10,16 +10,8 @@ import { refuseLogicOwned } from "../state-authority.ts"
 import type { Hat } from "../fragment.ts"
 import type { CompiledLogic } from "../state-check.ts"
 import { Catalog } from "../theater.ts"
-import {
-  asCapabilityError,
-  CapabilityError,
-  CodeSandbox,
-  ModelRouter,
-  sandboxedLogic,
-  type ModelFailure,
-} from "./env.ts"
+import { asCapabilityError, CapabilityError, ModelRouter, sandboxedLogic, type ModelFailure } from "./env.ts"
 import { OffstageContext, offstageFor } from "./prompt.ts"
-import { routed, type RouteModels } from "./router.ts"
 
 /** What Record may read as having happened. A player's line is never one: it is what they meant, not what came of it. */
 export const EstablishedScene = Schema.Union([
@@ -141,10 +133,3 @@ export class RecordCapability extends Context.Service<
     execute: (input) => executeRecord(input).pipe(Effect.mapError(asCapabilityError("record"))),
   }
 }
-
-/** Record on `models`; card code given as source runs in `sandbox`. */
-export const record = (
-  input: RecordInput,
-  models: RouteModels,
-  sandbox?: CodeSandbox["Service"],
-): Promise<RecordOutput> => Effect.runPromise(routed(RecordCapability.live.execute(input), models, sandbox))

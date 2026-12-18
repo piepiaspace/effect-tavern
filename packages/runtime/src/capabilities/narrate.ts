@@ -35,7 +35,6 @@ import {
   type CompiledPrompt,
 } from "./prompt.ts"
 import { stripTraceRawText } from "./prompt-parts.ts"
-import { routed, type RouteModels } from "./router.ts"
 import { Fault } from "@effect-tavern/provider/src/fault.ts"
 
 /** What narrate writes from: the narrate document's materials, as an outside caller hands them in (a card and the
@@ -297,6 +296,3 @@ export class NarrateCapability extends Context.Service<
     execute: (input) => executeNarrate(input).pipe(Effect.mapError(asCapabilityError("narrate"))),
   }
 }
-
-export const narrate = (input: NarrateInput, models: RouteModels): Promise<NarrateOutput> =>
-  Effect.runPromise(routed(NarrateCapability.live.execute(input), models))

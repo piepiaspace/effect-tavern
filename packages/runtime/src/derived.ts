@@ -59,6 +59,15 @@ export const gateOf = (id: string, offer: Cond) => ({
   offer: (s: Paths, ev: readonly string[]) => holds(offer, s, ev),
 })
 
+interface GatePrefix {
+  readonly prev: GatePrefix | undefined
+  readonly settled: ReturnType<typeof foldTurn> | undefined
+  readonly floors: readonly number[]
+  readonly lastIndex: ReadonlyMap<string, number>
+  readonly shown: ReadonlyMap<string, number>
+  readonly len: number
+}
+
 const makeMechanics = (compiled: CompiledState, logic?: CompiledLogic) => {
   const derivedCache = new WeakMap<object, Readonly<Record<string, Schema.Json>>>()
   const deriveOf = (state: Schema.Json): Readonly<Record<string, Schema.Json>> => {
@@ -86,14 +95,6 @@ const makeMechanics = (compiled: CompiledState, logic?: CompiledLogic) => {
     return out
   }
 
-  interface GatePrefix {
-    readonly prev: GatePrefix | undefined
-    readonly settled: ReturnType<typeof settleFresh> | undefined
-    readonly floors: readonly number[]
-    readonly lastIndex: ReadonlyMap<string, number>
-    readonly shown: ReadonlyMap<string, number>
-    readonly len: number
-  }
   const gateTables = new WeakMap<object, { base: GatePrefix; byTurn: WeakMap<Turn, GatePrefix> }>()
   return { deriveOf, settleTurn, gateTables }
 }

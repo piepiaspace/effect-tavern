@@ -55,21 +55,6 @@ export class NoStory extends Schema.TaggedError<NoStory>()("tavern/NoStory", { i
   }
 }
 
-export class Busy extends Schema.TaggedError<Busy>()("tavern/Busy", {}) {
-  readonly code = "busy" as const
-  override get message() {
-    return "story is busy: a turn is in flight"
-  }
-}
-
-/** A skip that names a run no longer in flight (or never was): nothing is done and nothing failed, so `POST /` answers
- *  it 204, nothing to read (turn.ts `start`, serve.ts). */
-export class RunOver extends Schema.TaggedError<RunOver>()("tavern/RunOver", {}) {
-  override get message() {
-    return "the run named is not in flight"
-  }
-}
-
 export class MissingPack extends Schema.TaggedError<MissingPack>()("tavern/MissingPack", { id: Str }) {
   override get message() {
     return "no pack " + this.id

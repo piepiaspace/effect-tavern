@@ -16,7 +16,7 @@ import type { NodeId, StoryId } from "@effect-tavern/runtime/src/ids.ts"
 // An owned TTY with colour can redraw one live row (screen.ts `screenOn`: no escapes without colour). Redirected output has dated summaries and a one-minute wait notice
 // in full and turn modes. A guest on Vite's terminal writes permanent lines immediately, without the banner.
 import type { Event, Events, Phase } from "@effect-tavern/runtime/src/session.ts"
-import type { ObservedAction } from "./turn.ts"
+import type { ObservedAction } from "@effect-tavern/runtime/src/story-turn.ts"
 import { Cause, Effect, Exit, Stream } from "effect"
 import { join } from "node:path"
 import { homedir } from "node:os"

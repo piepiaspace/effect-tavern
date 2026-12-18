@@ -27,7 +27,7 @@ import {
   startKnots,
   StorybookSpec,
 } from "../storybook.ts"
-import { CapabilityError, CodeSandbox, sandboxedLogic } from "./env.ts"
+import { CapabilityError, sandboxedLogic } from "./env.ts"
 
 /** A player's action through the card's `act` under `seed` (turn-fold.ts `actSeed`): the patch that takes the
  *  state there (normalized as a turn's would be), the events the act emitted, and what it tells of itself for the
@@ -76,6 +76,8 @@ const WorldSource = {
   /** The card's code (`card.logic`): run in the code sandbox the caller provides. */
   logic: Schema.optionalKey(Schema.String),
 }
+/** A world as an operation names it: its state's shape and its code, compiled once by `compileWorld`. */
+export const WorldSourceInput = Schema.Struct(WorldSource)
 const Action = Schema.Struct({ type: Schema.String, payload: Schema.optionalKey(Schema.Json) })
 
 export const WorldActInput = Schema.Struct({
@@ -157,23 +159,37 @@ export type WorldStoryOutput = typeof WorldStoryOutput.Type
 const refused = (code: "rejected" | "sandbox-fault") => (e: unknown) =>
   new CapabilityError({ capability: "world", code, message: e instanceof Error ? e.message : String(e) })
 
-/** The world a request names: its shape, and its code compiled in the sandbox when it has any. */
-const worldFor = (source: { readonly stateSpec?: StateSpec; readonly logic?: string }) =>
+/** A card's world compiled once: its state's shape, and its code in the sandbox when it has any. Every operation runs
+ *  over one; a request names its world as JSON and is compiled for that request, a caller that keeps a world compiles it
+ *  once and runs each operation over it (the SDK's `createWorld`). */
+export interface CompiledWorld {
+  readonly compiled: CompiledState
+  readonly logic: CompiledLogic | undefined
+}
+
+/** The world a request names. */
+export const compileWorld = (source: {
+  readonly stateSpec?: StateSpec
+  readonly logic?: string
+}): Effect.Effect<CompiledWorld, CapabilityError> =>
   Effect.gen(function* () {
     const compiled = yield* Effect.try({ try: () => compileState(source.stateSpec), catch: refused("rejected") })
     if (source.logic === undefined) return { compiled, logic: undefined }
     return { compiled, logic: yield* sandboxedLogic("world", source.logic) }
   })
 
+/** An operation's input with its world given apart. */
+type Over<I> = Omit<I, "stateSpec" | "logic">
+
 /** The world's scope at a state: the state and what its code derives from it. */
-const settled = (logic: CompiledLogic | undefined, state: Schema.Json): WorldStateOutput => ({
+export const settledIn = ({ logic }: CompiledWorld, state: Schema.Json): WorldStateOutput => ({
   state,
   derived: logic?.hasDerive ? { ...logic.derive(state) } : {},
 })
 /** What a condition reads at a state: the state, what is derived, and each field's metadata (a story adds its lore). */
-const scopeAt = (compiled: CompiledState, logic: CompiledLogic | undefined, state: Schema.Json): Paths => ({
-  ...settled(logic, state),
-  meta: fieldMeta(compiled, state),
+const scopeAt = (world: CompiledWorld, state: Schema.Json): Paths => ({
+  ...settledIn(world, state),
+  meta: fieldMeta(world.compiled, state),
 })
 
 /** Where a storybook stands at a state: pure diverts settled, the knots read, their switches and the cues ahead. */
@@ -200,16 +216,17 @@ export const storyAt = (
   }
 }
 
-export const worldAct = (input: WorldActInput): Effect.Effect<WorldActOutput, CapabilityError> =>
-  Effect.gen(function* () {
-    const { compiled, logic } = yield* worldFor(input)
+export const actIn = (
+  world: CompiledWorld,
+  input: Over<WorldActInput>,
+): Effect.Effect<WorldActOutput, CapabilityError> =>
+  Effect.suspend(() => {
+    const { compiled, logic } = world
     if (!logic?.hasAct)
-      return yield* new CapabilityError({
-        capability: "world",
-        code: "rejected",
-        message: "card.logic.act is not declared",
-      })
-    return yield* Effect.try({
+      return Effect.fail(
+        new CapabilityError({ capability: "world", code: "rejected", message: "card.logic.act is not declared" }),
+      )
+    return Effect.try({
       try: () => {
         const actCount = (input.actCount ?? 0) + 1
         const seed = actSeed(input.node, actCount)
@@ -222,9 +239,9 @@ export const worldAct = (input: WorldActInput): Effect.Effect<WorldActOutput, Ca
           seed,
           actCount,
           ...(out.narrative && { narrative: [...out.narrative] }),
-          ...settled(logic, state),
+          ...settledIn(world, state),
           ...(input.storybook && {
-            activeKnots: storyAt(input.storybook, input.activeKnots, scopeAt(compiled, logic, state), [
+            activeKnots: storyAt(input.storybook, input.activeKnots, scopeAt(world, state), [
               ...(input.events ?? []),
               ...events,
             ]).activeKnots,
@@ -235,32 +252,43 @@ export const worldAct = (input: WorldActInput): Effect.Effect<WorldActOutput, Ca
     })
   })
 
-export const worldPatch = (input: WorldPatchInput): Effect.Effect<WorldStateOutput, CapabilityError> =>
-  Effect.gen(function* () {
-    const { compiled, logic } = yield* worldFor(input)
-    return yield* Effect.try({
-      try: () => {
-        validateSetFieldPatches(compiled, input.state, input.patches)
-        return settled(logic, applyPatch(input.state, input.patches))
-      },
-      catch: refused("rejected"),
-    })
+export const patchIn = (
+  world: CompiledWorld,
+  input: Over<WorldPatchInput>,
+): Effect.Effect<WorldStateOutput, CapabilityError> =>
+  Effect.try({
+    try: () => {
+      validateSetFieldPatches(world.compiled, input.state, input.patches)
+      return settledIn(world, applyPatch(input.state, input.patches))
+    },
+    catch: refused("rejected"),
   })
 
-export const worldHolds = (input: WorldHoldsInput): Effect.Effect<WorldHoldsOutput, CapabilityError> =>
-  Effect.gen(function* () {
-    const { compiled, logic } = yield* worldFor(input)
-    return { holds: holds(input.when, scopeAt(compiled, logic, input.state), input.events ?? []) }
+export const holdsIn = (
+  world: CompiledWorld,
+  input: Over<WorldHoldsInput>,
+): Effect.Effect<WorldHoldsOutput, CapabilityError> =>
+  Effect.try({
+    try: () => ({ holds: holds(input.when, scopeAt(world, input.state), input.events ?? []) }),
+    catch: refused("sandbox-fault"),
   })
 
-export const worldStory = (input: WorldStoryInput): Effect.Effect<WorldStoryOutput, CapabilityError> =>
-  Effect.gen(function* () {
-    const { compiled, logic } = yield* worldFor(input)
-    return yield* Effect.try({
-      try: () => storyAt(input.storybook, input.activeKnots, scopeAt(compiled, logic, input.state), input.events ?? []),
-      catch: refused("sandbox-fault"),
-    })
+export const storyIn = (
+  world: CompiledWorld,
+  input: Over<WorldStoryInput>,
+): Effect.Effect<WorldStoryOutput, CapabilityError> =>
+  Effect.try({
+    try: () => storyAt(input.storybook, input.activeKnots, scopeAt(world, input.state), input.events ?? []),
+    catch: refused("sandbox-fault"),
   })
+
+/** An operation over the world its request names. */
+const named =
+  <I extends { readonly stateSpec?: StateSpec; readonly logic?: string }, A>(
+    op: (world: CompiledWorld, input: Over<I>) => Effect.Effect<A, CapabilityError>,
+  ) =>
+  (input: I): Effect.Effect<A, CapabilityError> =>
+    Effect.flatMap(compileWorld(input), (world) => op(world, input))
 
 export class WorldEngine extends Context.Service<
   WorldEngine,
@@ -272,21 +300,9 @@ export class WorldEngine extends Context.Service<
   }
 >()("tavern/WorldEngine") {
   static readonly live: WorldEngine["Service"] = {
-    act: worldAct,
-    patch: worldPatch,
-    holds: worldHolds,
-    story: worldStory,
+    act: named(actIn),
+    patch: named(patchIn),
+    holds: named(holdsIn),
+    story: named(storyIn),
   }
 }
-
-const run = <A>(effect: Effect.Effect<A, CapabilityError>, sandbox?: CodeSandbox["Service"]): Promise<A> =>
-  Effect.runPromise(sandbox ? Effect.provideService(effect, CodeSandbox, sandbox) : effect)
-
-export const act = (input: WorldActInput, sandbox?: CodeSandbox["Service"]): Promise<WorldActOutput> =>
-  run(WorldEngine.live.act(input), sandbox)
-export const patch = (input: WorldPatchInput, sandbox?: CodeSandbox["Service"]): Promise<WorldStateOutput> =>
-  run(WorldEngine.live.patch(input), sandbox)
-export const holdsAt = (input: WorldHoldsInput, sandbox?: CodeSandbox["Service"]): Promise<WorldHoldsOutput> =>
-  run(WorldEngine.live.holds(input), sandbox)
-export const story = (input: WorldStoryInput, sandbox?: CodeSandbox["Service"]): Promise<WorldStoryOutput> =>
-  run(WorldEngine.live.story(input), sandbox)

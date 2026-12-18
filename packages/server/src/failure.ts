@@ -8,6 +8,7 @@ import { PackTransferError } from "@effect-tavern/runtime/src/pack-assets.ts"
 import { AssetValidationError } from "@effect-tavern/runtime/src/lore.ts"
 import { IncompleteStream } from "@effect-tavern/runtime/src/sse.ts"
 import { CapabilityError } from "@effect-tavern/runtime/src/capabilities/env.ts"
+import { Busy, RunOver } from "@effect-tavern/runtime/src/story-turn.ts"
 import * as Host from "./errors.ts"
 import { isServerCode, type Facts } from "./term/codes.ts"
 
@@ -21,6 +22,8 @@ const domains = [
   AssetValidationError,
   IncompleteStream,
   CapabilityError,
+  Busy,
+  RunOver,
   ...Object.values(Host),
 ]
 type Domain = InstanceType<(typeof domains)[number]>

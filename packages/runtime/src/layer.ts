@@ -202,6 +202,35 @@ export interface ResolvedTrace {
   }
 }
 
+/** What a writing pack polishes by, over a lexicon of its own (a card's): the pack's entries beside it, one with the same
+ *  pattern taking its place, and the pack's polish config with its judges' names filled. A story's layer and a polish
+ *  asked with a pack alone (capabilities/polish.ts) read it here. */
+export const packPolish = (
+  lexicon: readonly LexiconEntry[],
+  pack: Pick<Layer, "id" | "lexicon" | "polish"> | undefined,
+  names: Names,
+): { lexicon: Item<LexiconEntry>[]; polish?: PolishConfig } => {
+  const packPatterns = new Set((pack?.lexicon ?? []).map((e) => e.pattern.trim()).filter(Boolean))
+  return {
+    lexicon: [
+      ...lexicon.flatMap((e) => (packPatterns.has(e.pattern.trim()) ? [] : [{ ...e, from: "card" }])),
+      ...(pack?.lexicon ?? []).map((e) => ({ ...e, from: pack!.id })),
+    ],
+    ...(pack?.polish && {
+      polish: {
+        ...pack.polish,
+        ...(pack.polish.judges && {
+          judges: pack.polish.judges.map((j) => ({
+            ...j,
+            label: expand(j.label, names),
+            judge: expand(j.judge, names),
+          })),
+        }),
+      },
+    }),
+  }
+}
+
 /** The one place a layer is merged, with full source & omission traces for Prompt Tree. */
 export const resolveWithTrace = (
   card: Card,
@@ -433,31 +462,7 @@ export const resolveWithTrace = (
       tail: tailEntries.map((x) => x.item),
       theaters: asked,
       entries,
-      lexicon: (() => {
-        const packPatterns = new Set((pack?.lexicon ?? []).map((e) => e.pattern.trim()).filter(Boolean))
-        const out: Item<LexiconEntry>[] = []
-        for (const e of card.lexicon ?? []) {
-          const key = e.pattern.trim()
-          if (key && packPatterns.has(key)) continue
-          out.push({ ...e, from: "card" })
-        }
-        if (pack) {
-          for (const e of pack.lexicon ?? []) out.push({ ...e, from: pack.id })
-        }
-        return out
-      })(),
-      ...(pack?.polish && {
-        polish: {
-          ...pack.polish,
-          ...(pack.polish.judges && {
-            judges: pack.polish.judges.map((j) => ({
-              ...j,
-              label: expand(j.label, names),
-              judge: expand(j.judge, names),
-            })),
-          }),
-        },
-      }),
+      ...packPolish(card.lexicon ?? [], pack, names),
       snippets: quick,
       format: pack?.format?.map((item) => ({ ...item, from: pack.id })) ?? [],
       names,

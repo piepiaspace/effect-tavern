@@ -141,6 +141,8 @@ export class CapabilityError extends Schema.TaggedError<CapabilityError>()("tave
     "sandbox-fault",
     "policy-conflict",
     "missing-established-facts",
+    // a tavern called over the wire could not be reached, or what answered was no tavern (the SDK's remote)
+    "unreachable",
   ]),
   message: Schema.String,
   fault: Schema.optionalKey(Schema.Unknown),

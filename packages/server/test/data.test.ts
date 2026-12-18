@@ -24,7 +24,7 @@ import { DatabaseSync } from "node:sqlite"
 import { createStarterPack } from "@effect-tavern/runtime/src/starter-pack.ts"
 import { canonicalJson, hashUtf8, type CheckpointKind } from "@effect-tavern/runtime/src/storage.ts"
 import { library } from "../src/library.ts"
-import type { Call } from "../src/turn.ts"
+import type { Call } from "@effect-tavern/runtime/src/session.ts"
 import type { Filed } from "@effect-tavern/runtime/src/session.ts"
 import { open, traced } from "../src/data.ts"
 

@@ -90,8 +90,8 @@ import {
   type Phase,
   type Pair,
   type Session,
-  type Change,
   type Turn as Logged,
+  decodeCommand,
 } from "@effect-tavern/runtime/src/session.ts"
 import { Effect, Schema, Stream } from "effect"
 import type { Code } from "./term/index.ts"
@@ -121,7 +121,7 @@ import {
 } from "./checkpoint.ts"
 import { deriveStanding, type CheckpointKind, type CheckpointMutation } from "@effect-tavern/runtime/src/storage.ts"
 import type { Activity, Origin } from "@effect-tavern/runtime/src/library.ts"
-import { Busy, makeTurn, type Out, type Turn } from "./turn.ts"
+import { Busy, makeTurn, timelineChange, type Out, type Turn } from "@effect-tavern/runtime/src/story-turn.ts"
 import { SESSIONS, sessionCache } from "./session-cache.ts"
 
 type StoryPatch = typeof StoryPatchPayload.Type
@@ -611,11 +611,6 @@ export const library = ({
   }
   const session = (id: StoryId): Session => open(id).session
   const activity = (id: StoryId): Activity => sessions.peek(id)?.turn.activity ?? { busy: null }
-  const timelineChange = (s: Session, { invalidated, node, nodes: _nodes, ...change }: Change) => ({
-    ...change,
-    ...(node && { node: s.projectTimeline(node) }),
-    ...(invalidated?.length && { updated: invalidated.map((id) => s.timelineNode(id)) }),
-  })
   // Capture the session which produced the stream, even when its card is replaced before consumption.
   const events = (story: StoryId, s: Session, stream: Stream.Stream<Out>): Stream.Stream<PublicEvent> =>
     stream.pipe(
@@ -686,11 +681,11 @@ export const library = ({
     },
     close: eachTurn((t) => t.close),
     drain: eachTurn((t) => t.drain),
-    /** A story's turn in flight (turn.ts), beside its session. */
+    /** A story's turn in flight (runtime story-turn.ts), beside its session. */
     turn: (id: StoryId): Turn => open(id).turn,
     submit: (id: StoryId, action: unknown) => {
       const { session, turn } = open(id)
-      return events(id, session, turn.start(action))
+      return events(id, session, turn.start(readInput(decodeCommand, action, "Invalid turn action")))
     },
     attach: (id: StoryId) => {
       const { session, turn } = open(id)

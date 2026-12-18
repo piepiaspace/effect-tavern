@@ -1,31 +1,21 @@
-// Every capability through its plain Promise call, as an SDK caller holds it: JSON in, a fake model, JSON out. The
-// world's storybook and the cue divert, the field card.logic owns, and the off-stage documents PromptCompiler gives.
+// Every capability through its plain call, as an SDK caller holds it: JSON in, a fake model, JSON out. The world's
+// storybook and the cue divert, the field card.logic owns, and the off-stage documents the prompt compiler gives.
 import { test } from "vite-plus/test"
 import assert from "node:assert/strict"
 import { fake, fakeDecision, fakeText, type FakeCall, type FakeReply, type Message } from "@effect-tavern/provider"
-import { offstagePrompt } from "../src/capabilities/compiler.ts"
-import { divert } from "../src/capabilities/divert.ts"
-import { dream } from "../src/capabilities/dream.ts"
-import { CapabilityError } from "../src/capabilities/env.ts"
-import { lookup } from "../src/capabilities/lookup.ts"
-import { narrate } from "../src/capabilities/narrate.ts"
-import { record } from "../src/capabilities/record.ts"
-import { theater } from "../src/capabilities/theater.ts"
-import { act, patch, story } from "../src/capabilities/world.ts"
-import { createMemoryStore } from "../src/capabilities/memory-store.ts"
-import type { Card } from "../src/card.ts"
-import { DREAM_CODE } from "../src/context-engine/prompts.ts"
-import { ProductId } from "../src/ids.ts"
-import { lint } from "../src/lint.ts"
-import { makeSession } from "../src/session.ts"
-import { compileState } from "../src/state.ts"
-import { plain } from "../support/rows.ts"
-import { defaultAnswer, readStage } from "../support/script.ts"
-import { bunPreparePure, bunRunCodeModeEffect } from "../support/sandbox.ts"
-import { Effect, Stream } from "effect"
-import { chat } from "./cards/index.ts"
+import { consolidateDream, inMemoryContextPort, lookup } from "@effect-tavern/sdk/context"
+import { narrate } from "@effect-tavern/sdk/narrate"
+import { compileOffstagePrompt } from "@effect-tavern/sdk/prompt"
+import { record, theater } from "@effect-tavern/sdk/record"
+import { act, divert, patch, story } from "@effect-tavern/sdk/world"
+import type { Card } from "@effect-tavern/runtime/src/card.ts"
+import { DREAM_CODE } from "@effect-tavern/runtime/src/context-engine/prompts.ts"
+import { ProductId } from "@effect-tavern/runtime/src/ids.ts"
+import { lint } from "@effect-tavern/runtime/src/lint.ts"
+import { compileState } from "@effect-tavern/runtime/src/state.ts"
+import { chat } from "../../runtime/test/cards/index.ts"
+import { refusal, sandbox } from "./support.ts"
 
-const sandbox = { preparePure: bunPreparePure, runCodeMode: bunRunCodeModeEffect }
 const said = (call: FakeCall) => call.prompt.map(fakeText).join("\n")
 /** A document's text, as `said` reads what reached the model. */
 const textOf = (messages: readonly Message[]) =>
@@ -34,14 +24,6 @@ const textOf = (messages: readonly Message[]) =>
       typeof m.content === "string" ? m.content : m.content.map((p) => ("text" in p ? p.text : "")).join(""),
     )
     .join("\n")
-const refusal = async (p: Promise<unknown>) => {
-  const e = await p.then(
-    () => assert.fail("expected a refusal"),
-    (e: unknown) => e,
-  )
-  assert.ok(e instanceof CapabilityError, String(e))
-  return e
-}
 const stateSpec = {
   schema: { type: "object", properties: { hp: { type: "integer", minimum: 0 } }, required: ["hp"] },
   initial: { hp: 3 },
@@ -49,15 +31,14 @@ const stateSpec = {
 const scene = { kind: "prose" as const, prose: "A blade bites into her arm.", playerLine: "Parry." }
 
 test("narrate tells the scene from a card and a line", async () => {
-  const out = await narrate(
-    { card: chat, input: { text: "Look around." } },
-    {
-      model: fake((o) => {
-        assert.match(said(o), /Look around\./)
-        return { text: "Rain on the glass." }
-      }),
-    },
-  )
+  const out = await narrate({
+    card: chat,
+    input: { text: "Look around." },
+    model: fake((o) => {
+      assert.match(said(o), /Look around\./)
+      return { text: "Rain on the glass." }
+    }),
+  })
   assert.equal(out.kind, "prose")
   assert.equal(
     out.kind === "prose" && out.parts.map((p) => (p.type === "text" ? p.text : "")).join(""),
@@ -71,28 +52,29 @@ test("record bakes the model's draft into patches; card code as source runs in t
     return { text: JSON.stringify({ state: { hp: 1 }, events: ["hurt"] }) }
   })
   const input = { stateSpec, priorState: { hp: 3 }, scene }
-  assert.deepEqual(await record(input, { model }), {
+  assert.deepEqual(await record({ ...input, model }), {
     patches: [{ op: "replace", path: "/hp", value: 1 }],
     events: ["hurt"],
   })
   const logic = "export function normalize(next) { return { ...next, hp: Math.max(next.hp, 2) } }"
-  assert.deepEqual((await record({ ...input, logic }, { model }, sandbox)).patches, [
+  assert.deepEqual((await record({ ...input, logic, model, sandbox })).patches, [
     { op: "replace", path: "/hp", value: 2 },
   ])
-  assert.equal((await refusal(record({ ...input, logic }, { model }))).code, "sandbox-fault")
+  assert.equal((await refusal(record({ ...input, logic, model }))).code, "sandbox-fault")
 })
 
 test("theater answers a product over an established scene", async () => {
   const letter = { id: ProductId.make("letter"), text: "A short letter she writes after it." }
-  const out = await theater(
-    { theater: letter, scene, mode: "demand", context: { state: {} } },
-    {
-      model: fake((o) => {
-        assert.match(said(o), /A short letter/)
-        return { text: JSON.stringify({ letter: "Dear brother, I am hurt." }) }
-      }),
-    },
-  )
+  const out = await theater({
+    theater: letter,
+    scene,
+    mode: "demand",
+    context: { state: {} },
+    model: fake((o) => {
+      assert.match(said(o), /A short letter/)
+      return { text: JSON.stringify({ letter: "Dear brother, I am hurt." }) }
+    }),
+  })
   assert.deepEqual(out, { letter: "Dear brother, I am hurt." })
 })
 
@@ -117,11 +99,13 @@ test("standalone lookup reads the catalog in Code Mode when the caller provides 
     assert.match(JSON.stringify(o.prompt.filter((m) => m.role === "tool")), /card:a/)
     return { text: "", toolCalls: [{ name: "commit", input: { deliver: ["card:a"] } }] }
   })
-  const out = await lookup(
-    { card, turns: [{ id: 0, prose: "The square is empty." }], input: { text: "the well" } },
-    { model },
+  const out = await lookup({
+    card,
+    turns: [{ id: 0, prose: "The square is empty." }],
+    input: { text: "the well" },
+    model,
     sandbox,
-  )
+  })
   assert.equal(n, 2)
   assert.deepEqual(
     out.deliveries.map((d) => d.resourceId),
@@ -134,26 +118,24 @@ test("standalone dream keeps notes through the sandbox, and a store decodes what
     { id: 0, input: "", prose: "Fog over the harbour." },
     { id: 1, input: "Ask the captain.", prose: "The captain lies about the cargo." },
   ]
-  const out = await dream(
-    { turns },
-    {
-      model: fake((o): FakeReply => {
-        assert.ok(o.prompt.some((m) => fakeText(m).includes(DREAM_CODE)))
-        const notes = [{ key: "人物/船长", summary: "a liar", body: "He lied about the cargo.", turnRefs: [1] }]
-        return { text: "", toolCalls: [{ name: "commit", input: { notes } }] }
-      }),
-    },
+  const out = await consolidateDream({
+    turns,
+    model: fake((o): FakeReply => {
+      assert.ok(o.prompt.some((m) => fakeText(m).includes(DREAM_CODE)))
+      const notes = [{ key: "人物/船长", summary: "a liar", body: "He lied about the cargo.", turnRefs: [1] }]
+      return { text: "", toolCalls: [{ name: "commit", input: { notes } }] }
+    }),
     sandbox,
-  )
+  })
   assert.equal(out.anchor, 1)
   assert.deepEqual(
     out.ops.map((op) => op.op === "upsert" && [op.note.key, out.bodies[op.note.bodyHash]]),
     [["人物/船长", "He lied about the cargo."]],
   )
-  const store = createMemoryStore(turns)
+  const store = inMemoryContextPort(turns)
   const saved = JSON.parse(JSON.stringify(store.toJSON()))
-  assert.deepEqual(createMemoryStore(saved).toJSON(), store.toJSON())
-  assert.throws(() => createMemoryStore({ ...saved, nodes: [{ id: "x" }] }))
+  assert.deepEqual(inMemoryContextPort(saved).toJSON(), store.toJSON())
+  assert.throws(() => inMemoryContextPort({ ...saved, nodes: [{ id: "x" }] }))
 })
 
 const book = {
@@ -176,7 +158,7 @@ const book = {
 }
 
 test("the world settles a storybook with no model: pure diverts, the knots' switches and their conflict, the cues", async () => {
-  const at = await story({ stateSpec, storybook: book, state: { hp: 3 } })
+  const at = story({ stateSpec, storybook: book, state: { hp: 3 } })
   assert.deepEqual(at.activeKnots, ["duel", "crowd"])
   assert.deepEqual(
     at.knots.map((k) => k.id),
@@ -187,16 +169,22 @@ test("the world settles a storybook with no model: pure diverts, the knots' swit
     at.cues.map((c) => [c.from, c.to, c.cue]),
     [["duel", "flight", "she runs from the fight"]],
   )
-  assert.deepEqual((await story({ stateSpec, storybook: book, activeKnots: ["duel"], state: { hp: 0 } })).activeKnots, [
+  assert.deepEqual(story({ stateSpec, storybook: book, activeKnots: ["duel"], state: { hp: 0 } }).activeKnots, [
     "fallen",
   ])
   // an act that leaves hp at 0 settles the pure divert, and what it tells of itself comes back
   const logic =
     'export function act(state, action) { return { state: { ...state, hp: 0 }, events: ["struck"], narrative: "A last blow." } }'
-  const out = await act(
-    { stateSpec, logic, state: { hp: 3 }, action: { type: "strike" }, node: 0, storybook: book, activeKnots: ["duel"] },
+  const out = act({
+    stateSpec,
+    logic,
+    state: { hp: 3 },
+    action: { type: "strike" },
+    node: 0,
+    storybook: book,
+    activeKnots: ["duel"],
     sandbox,
-  )
+  })
   assert.deepEqual(
     [out.state, out.events, out.narrative, out.activeKnots],
     [{ hp: 0 }, ["struck"], ["A last blow."], ["fallen"]],
@@ -215,8 +203,11 @@ test("a cue divert fires only on the decision model's clear yes over the scene",
     context: { state: { hp: 3 } },
   }
   const model = fake(() => assert.fail("a divert asks only the decision model"))
-  assert.deepEqual(await divert(input, { model, decision: yes(0.95) }), { activeKnots: ["flight"], fired: ["duel:1"] })
-  assert.deepEqual(await divert(input, { model, decision: yes(0.4) }), { activeKnots: ["duel"], fired: [] })
+  assert.deepEqual(await divert({ ...input, model, decision: yes(0.95) }), {
+    activeKnots: ["flight"],
+    fired: ["duel:1"],
+  })
+  assert.deepEqual(await divert({ ...input, model, decision: yes(0.4) }), { activeKnots: ["duel"], fired: [] })
 })
 
 test('a field marked "x-authority": "logic" is card.logic\'s alone: record never writes it, a player\'s edit is refused', async () => {
@@ -241,26 +232,22 @@ test('a field marked "x-authority": "logic" is card.logic\'s alone: record never
     schema = JSON.stringify(o.tools ?? o.responseFormat ?? "")
     return { text: JSON.stringify({ state: { hp: 2, deck: [] } }) }
   })
-  assert.deepEqual((await record({ stateSpec: owned, priorState: owned.initial, scene }, { model: writes })).patches, [
+  assert.deepEqual((await record({ stateSpec: owned, priorState: owned.initial, scene, model: writes })).patches, [
     { op: "replace", path: "/hp", value: 2 },
   ])
   assert.ok(schema.includes("hp") && !schema.includes("deck"), schema)
-  const rejected = await refusal(
+  const rejected = await refusal(() =>
     patch({ stateSpec: owned, state: owned.initial, patches: [{ op: "replace", path: "/deck", value: [] }] }),
   )
   assert.equal(rejected.code, "rejected")
   assert.match(rejected.message, /deck.*card\.logic alone/)
   assert.deepEqual(
-    (await patch({ stateSpec: owned, state: owned.initial, patches: [{ op: "replace", path: "/hp", value: 1 }] }))
-      .state,
+    patch({ stateSpec: owned, state: owned.initial, patches: [{ op: "replace", path: "/hp", value: 1 }] }).state,
     { hp: 1, deck: ["ace", "king"] },
   )
   // card.logic itself writes it
   const draw = "export function act(state) { return { state: { ...state, deck: state.deck.slice(1) } } }"
-  const drawn = await act(
-    { stateSpec: owned, logic: draw, state: owned.initial, action: { type: "draw" }, node: 0 },
-    sandbox,
-  )
+  const drawn = act({ stateSpec: owned, logic: draw, state: owned.initial, action: { type: "draw" }, node: 0, sandbox })
   assert.deepEqual(drawn.state, { hp: 3, deck: ["king"] })
   // a card with no code to write it is told so
   assert.deepEqual(
@@ -298,22 +285,16 @@ test('"x-hidden" is who sees, "x-authority" who writes: record writes a hidden f
     schema = JSON.stringify(o.tools ?? o.responseFormat ?? "")
     return { text: JSON.stringify({ state: { route: "dark", fate: "open" } }) }
   })
-  assert.deepEqual((await record({ stateSpec: spec, priorState: spec.initial, scene }, { model })).patches, [
+  assert.deepEqual((await record({ stateSpec: spec, priorState: spec.initial, scene, model })).patches, [
     { op: "replace", path: "/route", value: "dark" },
   ])
   assert.ok(schema.includes("route") && !schema.includes("fate"), schema)
   // the player's edit: the hidden field is theirs to set, the one marked both is refused
   assert.deepEqual(
-    (
-      await patch({
-        stateSpec: spec,
-        state: spec.initial,
-        patches: [{ op: "replace", path: "/route", value: "light" }],
-      })
-    ).state,
+    patch({ stateSpec: spec, state: spec.initial, patches: [{ op: "replace", path: "/route", value: "light" }] }).state,
     { hp: 3, route: "light", fate: "sealed" },
   )
-  const refused = await refusal(
+  const refused = await refusal(() =>
     patch({ stateSpec: spec, state: spec.initial, patches: [{ op: "replace", path: "/fate", value: "open" }] }),
   )
   assert.match(refused.message, /fate.*card\.logic alone/)
@@ -321,94 +302,30 @@ test('"x-hidden" is who sees, "x-authority" who writes: record writes a hidden f
 
 test("PromptCompiler gives the document a stage would send, from that stage's own input, with no model", async () => {
   const input = { stateSpec, priorState: { hp: 3 }, scene }
-  const compiled = await offstagePrompt({ stage: "record", input })
+  const compiled = await compileOffstagePrompt({ stage: "record", input })
   assert.equal(compiled.slot, "record")
   let sent: FakeCall | undefined
-  await record(input, {
+  await record({
+    ...input,
     model: fake((o) => {
       sent = o
       return { text: JSON.stringify({}) }
     }),
   })
   assert.equal(textOf(compiled.messages), said(sent!))
-  const polished = await offstagePrompt({
+  const polished = await compileOffstagePrompt({
     stage: "polish",
     input: { prose: `${"雨".repeat(240)}。他的指节攥得发白。`, lexicon: [{ id: "k", pattern: "指节.{0,18}?白" }] },
   })
   assert.equal(polished.slot, "polish")
   assert.match(textOf(polished.messages), /指节攥得发白/)
   // nothing to polish: no document
-  assert.deepEqual(await offstagePrompt({ stage: "polish", input: { prose: "Calm." } }), { messages: [] })
-  const handoff = await offstagePrompt({ stage: "handoff", input: { turns: [{ id: 1, prose: "The gate opens." }] } })
+  assert.deepEqual(await compileOffstagePrompt({ stage: "polish", input: { prose: "Calm." } }), { messages: [] })
+  const handoff = await compileOffstagePrompt({
+    stage: "handoff",
+    input: { turns: [{ id: 1, prose: "The gate opens." }] },
+  })
   assert.match(textOf(handoff.messages), /The gate opens\./)
-})
-
-test("a story refuses a player's edit to a field card.logic owns, and its act still writes it", () => {
-  const card: Card = {
-    ...chat,
-    state: {
-      schema: {
-        type: "object",
-        properties: { rolls: { type: "array", items: { type: "integer" }, "x-authority": "logic" } },
-        required: ["rolls"],
-      },
-      initial: { rolls: [] },
-    },
-    logic: "export function act(state) { return { state: { rolls: [...state.rolls, 6] } } }",
-  }
-  const S = makeSession({
-    card,
-    rows: () => plain,
-    model: () => fake(() => ({ text: "" })),
-    preparePure: bunPreparePure,
-  })
-  const root = S.greet({ text: "Dice on the table." }).node!
-  assert.throws(() => S.setField(root.id, [{ op: "replace", path: "/rolls", value: [1] }]), /rolls.*card\.logic alone/)
-  S.amendAct(root.id, { type: "roll" })
-  assert.deepEqual(S.node(root.id).state, { rolls: [6] })
-})
-
-test("record in Code Mode is refused a commit that writes a field card.logic owns, and lands once it leaves it", async () => {
-  const card: Card = {
-    ...chat,
-    state: {
-      schema: {
-        type: "object",
-        properties: {
-          gold: { type: "integer", minimum: 0 },
-          rolls: { type: "array", items: { type: "integer" }, "x-authority": "logic" },
-        },
-        required: ["gold", "rolls"],
-      },
-      initial: { gold: 10, rolls: [] },
-    },
-    // a normalize puts record in Code Mode when a sandbox is there
-    logic: "export function normalize(next) { return next }",
-  }
-  const commits: string[] = []
-  const model = fake((o): FakeReply => {
-    // record's Code Mode loop is the call that holds run_code
-    if (!o.tools?.some((t) => t.type === "function" && t.name === "run_code")) {
-      const doc = readStage(o)
-      return doc.phase === "narrate" ? { text: "She pays." } : defaultAnswer(doc)
-    }
-    commits.push(JSON.stringify(o.prompt.filter((m) => m.role === "tool")))
-    const rolls = commits.length === 1 ? "[6]" : "state.rolls"
-    const code = `const state = structuredClone(host.state.get()); return { kind: "commit", value: { state: { ...state, gold: 5, rolls: ${rolls} } } }`
-    return { text: "", toolCalls: [{ name: "run_code", input: { code } }] }
-  })
-  const S = makeSession({
-    card,
-    rows: () => plain,
-    model: () => model,
-    preparePure: bunPreparePure,
-    runCodeModeEffect: bunRunCodeModeEffect,
-  })
-  const root = S.greet({ text: "The tavern." }).node!
-  await Effect.runPromise(Stream.runDrain(S.advance({ parent: root.id, input: { text: "Pay five gold." } })))
-  assert.equal(commits.length, 2)
-  assert.match(commits[1], /rolls.*card\.logic alone/)
-  assert.deepEqual(S.node(S.log.head!).state, { gold: 5, rolls: [] })
 })
 
 test("a mark on an object covers the fields declared under it", async () => {
@@ -427,7 +344,7 @@ test("a mark on an object covers the fields declared under it", async () => {
     },
     initial: { dice: { last: 1, count: 0 } },
   }
-  const refused = await refusal(
+  const refused = await refusal(() =>
     patch({ stateSpec: spec, state: spec.initial, patches: [{ op: "replace", path: "/dice/count", value: 3 }] }),
   )
   assert.match(refused.message, /card\.logic alone/)

@@ -7,7 +7,7 @@ import type { Message, Model } from "@effect-tavern/provider/src/call.ts"
 import { Context, Effect, Exit, Schema } from "effect"
 import { Hat } from "../fragment.ts"
 import { DreamInput, consolidateDream } from "./dream.ts"
-import { CapabilityError, CodeSandbox, ModelRouter } from "./env.ts"
+import { CapabilityError, ModelRouter } from "./env.ts"
 import { compactHandoff, HandoffInput } from "./handoff.ts"
 import { executeLookup, LookupInput } from "./lookup.ts"
 import { executePolish, PolishInput } from "./polish.ts"
@@ -117,14 +117,3 @@ export class PromptCompiler extends Context.Service<
 >()("tavern/PromptCompiler") {
   static readonly live: PromptCompiler["Service"] = { narrate: narrateDocument, offstage: compileOffstageStage }
 }
-
-/** An off-stage stage's document; lookup and dream read the card's code in `sandbox` when one is given. */
-export const offstagePrompt = (
-  input: OffstageCompileInput,
-  sandbox?: CodeSandbox["Service"],
-): Promise<CompiledOffstage> =>
-  Effect.runPromise(
-    sandbox
-      ? Effect.provideService(PromptCompiler.live.offstage(input), CodeSandbox, sandbox)
-      : PromptCompiler.live.offstage(input),
-  )

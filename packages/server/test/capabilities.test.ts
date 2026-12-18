@@ -7,12 +7,15 @@ import { join } from "node:path"
 import { fake, type FakeReply } from "@effect-tavern/provider"
 import { defaultAnswer, readStage } from "@effect-tavern/runtime/support/script.ts"
 import { doorNames } from "@effect-tavern/runtime/src/capabilities/doors.ts"
-import { polish } from "@effect-tavern/runtime/src/capabilities/polish.ts"
 import { readTurnEvents } from "@effect-tavern/runtime/src/sse.ts"
+import { tavern as at } from "@effect-tavern/sdk"
+import { polish } from "@effect-tavern/sdk/polish"
+import { createStorySession, type StoryEvent } from "@effect-tavern/sdk/story"
 import { chat } from "../../runtime/test/cards/index.ts"
 import { run as tavernCli } from "../bin/tavern.ts"
 import { open } from "../src/data.ts"
 import { prepareBunSandbox } from "../src/sandbox-host.ts"
+import { shelf } from "../src/shelf.ts"
 import { app, listen } from "../src/serve.ts"
 import { tavern } from "../src/tavern.ts"
 import { withServer, withTempDir } from "./helpers.ts"
@@ -86,9 +89,9 @@ const polishMessage = async () => {
   return new NoModel().message
 }
 
-test("the same input through the Promise, HTTP and CLI doors gets the same answer", async () => {
+test("the same input through the SDK (in process and on a tavern), HTTP and the CLI gets the same answer", async () => {
   await withTempDir("tavern-capability-", async (dir) => {
-    const inProcess = await polish(polishInput, { model: scripted })
+    const inProcess = await polish({ ...polishInput, model: scripted })
     assert.equal(inProcess.callsMade, 1) // a model call was made: the routing reaches the scripted model
     const { handler } = tavern({ data: open(":memory:"), model: () => scripted, pinned: true })
     const http = await (await post(handler, "polish", polishInput)).json()
@@ -106,6 +109,7 @@ test("the same input through the Promise, HTTP and CLI doors gets the same answe
       ["capability", "polish", "--server", `http://127.0.0.1:${server.port}`, "--file", file],
       env,
     )
+    const sdk = await polish({ ...polishInput, model: at(`http://127.0.0.1:${server.port}`) })
     await server.stop(true)
     assert.equal(remote.code, 0, remote.err)
     const wired = JSON.parse(JSON.stringify(inProcess))
@@ -113,7 +117,36 @@ test("the same input through the Promise, HTTP and CLI doors gets the same answe
     assert.deepEqual(JSON.parse(fromFile.out), wired)
     assert.deepEqual(JSON.parse(fromStdin.out), wired)
     assert.deepEqual(JSON.parse(remote.out), wired)
+    assert.deepEqual(sdk, wired)
   })
+})
+
+test("a story a tavern holds is the SDK's story session too: the same commands, the same events", async () => {
+  const data = open(":memory:")
+  shelf(data).install(chat, { via: "file" }, { replace: true })
+  const running = tavern({ data, model: () => scripted, pinned: true })
+  const story = running.lib.stories.create(chat.id)
+  const server = listen(app(running.handler, { bind: "127.0.0.1", hosts: [], lang: "en" }), "127.0.0.1", 0)
+  try {
+    const session = await createStorySession({ tavern: at(`http://127.0.0.1:${server.port}`), story })
+    const events: StoryEvent[] = []
+    for await (const e of session.execute({ kind: "greet" })) events.push(e)
+    assert.equal(events[0].kind, "run")
+    assert.ok(events.some((e) => e.kind === "change" && e.node))
+    const advanced: StoryEvent[] = []
+    for await (const e of session.execute({ kind: "advance", input: { text: "Knock." } })) advanced.push(e)
+    assert.ok(!advanced.some((e) => e.kind === "error"), JSON.stringify(advanced.filter((e) => e.kind === "error")))
+    // a command the tavern refuses is the stream's one event, as a story run here words it
+    const refused: StoryEvent[] = []
+    for await (const e of session.execute({ kind: "swipe", node: 99 })) refused.push(e)
+    const last = refused.at(-1)!
+    assert.deepEqual([last.kind, last.kind === "error" && last.code], ["error", "rejected"])
+    assert.equal((await session.timeline()).nodes.length, 2)
+    assert.equal(await session.stop(), null)
+    await session.close()
+  } finally {
+    await server.stop(true)
+  }
 })
 
 test("narrate streams its prose over SSE and on the command line", async () => {

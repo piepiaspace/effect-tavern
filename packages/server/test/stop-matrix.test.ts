@@ -9,7 +9,7 @@ import { Effect, Fiber, Stream } from "effect"
 import assert from "node:assert/strict"
 import { open } from "../src/data.ts"
 import { library } from "../src/library.ts"
-import { makeTurn } from "../src/turn.ts"
+import { makeTurn } from "@effect-tavern/runtime/src/story-turn.ts"
 import { collect, parseSse, withServer } from "./helpers.ts"
 // The player's Stop at every point of a run, a skip of one stage while another runs beside it, and the run's id: a
 // stop or skip that names a run reaches that run or nothing, however late it comes. Each point is held by a gate on the
@@ -289,7 +289,7 @@ test("skipping the record while it runs beside a theater cuts the record alone; 
 })
 
 test("a stop answers halted the moment the run's node is written, before the run's events reach the turn", async () => {
-  // Hold the run's first change (the node written pending) inside `observe`, between the session and turn.ts's
+  // Hold the run's first change (the node written pending) inside `observe`, between the session and story-turn.ts's
   // `track()`: the log, not the events, says the node is written, so the stop halts the run and the node lands stopped.
   const changeHeld = gate()
   const { lib, data, id } = story({})
