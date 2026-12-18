@@ -9,9 +9,7 @@ A view (`Card.views`) is an ordinary web page of HTML, CSS and JavaScript/TypeSc
 
 Text that folds out under a turn and a row of suggested replies need no view: they are [theaters](/cards/), which the tavern draws itself. Use a view when the card needs drawing of its own — a meter, a portrait, a player, a panel, a game.
 
-See the [view reference](https://github.com/piepiaspace/effect-tavern/blob/main/skills/card-author/references/views.md) for all the rules, or start from the [example card](https://github.com/piepiaspace/effect-tavern/blob/main/skills/card-author/examples/status-view.yaml).
-
-For reader takeover, see the [L3 stream reader](https://github.com/piepiaspace/effect-tavern/blob/main/skills/card-author/examples/stream-reader.yaml) (`replaces: stream`, `history: all`). For an empty-story stage, see the [L4 preview card](https://github.com/piepiaspace/effect-tavern/blob/main/skills/card-author/examples/stage-preview.yaml) and its [offline scenario](https://github.com/piepiaspace/effect-tavern/blob/main/skills/card-author/examples/stage-preview.scenario.yaml). It calls `previewAct` before its first committed action.
+See the [view reference](https://github.com/piepiaspace/effect-tavern/blob/main/skills/card-author/references/views.md) for all the rules. Each surface has an example card to start from: an inline strip ([starter](https://github.com/piepiaspace/effect-tavern/blob/main/skills/card-author/examples/starter.yaml)), a side panel ([status view](https://github.com/piepiaspace/effect-tavern/blob/main/skills/card-author/examples/status-view.yaml)), a reading flow of the card's own ([letters to a lighthouse](https://github.com/piepiaspace/effect-tavern/blob/main/skills/card-author/examples/stream-letters.yaml)), and a whole-screen game that opens on character creation ([caravan](https://github.com/piepiaspace/effect-tavern/blob/main/skills/card-author/examples/stage-caravan.yaml)).
 
 ## An example
 
@@ -66,16 +64,18 @@ The document is the card's own: the tavern adds no reset, fonts, colors or varia
   - `residency: "latest"` (default when `consumes` is omitted) stays alive in a stable tail slot across streaming and turn settlement with zero reloads.
   - `residency: "past"` appears on non-latest turns, so a card can pair a compact view of earlier turns with a live `latest` one over the same theater.
   - `residency: "turn"` (default when `consumes` is set) appears on every turn with a matching theater.
-  - `mountOnEmpty: true` also mounts a consuming view on turns with no theater output yet, useful for action controls that use `previewAct` to show choices before the first result.
 - `surface: "dock"` is a companion panel that always reads the newest turn.
   - `dock: "side"` (default) is a column `frame.width` wide (340 by default, at most 42% of the reader's width). On a screen narrower than 72rem it becomes a drawer over the reader, opened from the top strip and as wide as declared up to the screen's width less 32px; it stays loaded while closed, so its state and any playing audio carry on.
   - `dock: "top" | "bottom"` is a band `frame.height` tall (180 by default, at most 35% of the screen height) at every width.
   - Docks in one slot share it by `frame.weight` (1 by default), each scrolling on its own.
-- `surface: "stage"` takes over the reader, takes no `frame`, and receives branch `history` and `checkout` transitions.
-- `replaces: "stream"` keeps one inline view mounted over the complete reading column. Set `history: "all"` to render the branch in one document, including `snapshot.draft` as it streams. The host keeps its shell, Composer, and docks.
-- `chrome: "minimal"` on a stage view gathers the surrounding shell controls into a floating capsule with run status, Inspector access, and a return to the native reader.
+- `surface: "stream"` is one page in the place of the reading flow, mounted once and kept across turns and checkouts, while the tavern keeps its top bar, composer and docks around it. The stream draws the whole flow: the turns, the theaters under them, the reply being written, the actions on a turn. It takes no `frame`, and a card has at most one.
+- `surface: "stage"` takes over the whole reader and takes no `frame`; a card has at most one. With `chrome: "minimal"` the tavern's top bar and side rail give way to one small floating capsule: the reply being written and its stop, the inspector, and the way back to the tavern's own reader.
 
-Use `consumes` to take over one or more theaters, replacing their default display.
+Use `consumes` to take over one or more theaters, replacing their default display. Set `history` (a number of turns, or `"all"`) for a view that reads the story line, as a stream or a stage does.
+
+## The empty story
+
+Before the first turn a story is empty: the view sees no turn and the card's starting state. An inline view never shows there. A dock, a stream or a stage shows when it sets `mountOnEmpty: true`; left unset, only the stage of a card with no greetings does. Such a view opens the story itself: a cover page that opens a greeting with `tavern.greet`, or a character creation screen that previews the card's own `act` with `tavern.previewAct` and lands the first turn with `tavern.advance({ action })`.
 
 ## Light and dark
 
@@ -83,20 +83,18 @@ Use `consumes` to take over one or more theaters, replacing their default displa
 
 ## The `window.tavern` SDK
 
-Every view receives a synchronous first-frame snapshot on `tavern.current` and can subscribe to live updates:
+Every view receives a synchronous first-frame snapshot on `tavern.current` and can subscribe to live updates. The snapshot keeps two things apart: `turn`, the committed turn the view stands on, and `draft`, the reply being written, which says where its turn will stand (a rewrite of an earlier turn stands at that turn's place).
 
 | API | Use |
 | --- | --- |
-| `tavern.current` / `tavern.subscribe(fn)` | Read the current `FrontendSnapshot` (`state`, `meta`, `derived`, `theaters`, `value`, `turn`, `media`, `status`, `theme`, `composer`, `history`) and react to updates |
-| `tavern.on(event, fn)` | Listen to `prose:delta`, `state:patch`, `theater:update`, `status:change`, `theme:change`, `composer:change`, or `snapshot` |
+| `tavern.current` / `tavern.subscribe(fn)` | Read the current `FrontendSnapshot` (`state`, `meta`, `derived`, `value`, `turn`, `draft`, `history`, `media`, `status`, `theme`, `composer`, `revision`) and react to every change |
+| `tavern.on(event, fn)` | Listen to `snapshot`, `history:delta`, `draft`, `draft:delta`, `state:patch`, `theater:update`, `status:change`, `theme:change` or `composer:change` |
+| `tavern.earlier(count)` / `tavern.foldHistory(list, delta)` | Read turns further back than the view holds; fold a `history:delta` into a list of the view's own |
+| `tavern.advance`, `act`, `setField`, `greet`, `swipe`, `reword`, `edit`, `checkout`, `retry`, `demand`, `setNote`, `forgetNote`, `perform` | The story's own commands, the same the HTTP API and the CLI take. Each resolves with the snapshot after it; one sent from a snapshot the story has moved past is refused (`stale-revision`) and the view gets the latest |
+| `tavern.previewAct(type, payload?, options?)` | Run the card's `act` on a copy of the state, nothing written, under the dice the act would roll if done now |
 | `tavern.media(catalog, item?)` | Resolve a portrait (`tavern.media("ri")`) or catalog item (`tavern.media("scenes", "dusk")`) |
-| `tavern.fill(text \| { text, note })` | Fill the host composer without sending |
-| `tavern.send(text, opts?)` / `tavern.demand(id)` | Submit a turn or request an on-demand theater |
-| `tavern.act(type, payload?)` | Run deterministic `card.logic.act` asynchronously in Tier 2 QuickJS with zero LLM calls |
-| `tavern.previewAct(type, payload?, options?)` | Preview deterministic `card.logic.act` against a copy of current state without persisting state or theater output |
-| `tavern.retry(nodeId?)` | Narrate again in place a node (or the head) whose prose failed or was stopped before any came, on the action and lookup it kept |
-| `tavern.lightbox(catalog, item)` | Open a catalog image in the host lightbox |
-| `tavern.stop()` / `tavern.skipStage(stage, nodeId?)` | Stop the run in flight, or decline one of its later stages (`polish`, `record`, `theater`, `passage`), at once even while a `send` waits; they reach only the run named by `status.runId` |
+| `tavern.fill(text \| { text, note })` / `tavern.lightbox(catalog, item)` | Fill the host composer without sending; open a catalog image in the host lightbox |
+| `tavern.stop()` / `tavern.skipStage(stage, nodeId?)` | Stop the reply being written, or decline one of its later stages (`polish`, `record`, `theater`, `passage`), at once even while a command waits; they reach only the run named by `status.runId` |
 
 
 ## Types, check and preview
@@ -105,9 +103,10 @@ Every view receives a synchronous first-frame snapshot on `tavern.current` and c
 tavern card types my-card.yaml --out tavern.d.ts
 tavern card check my-card.yaml
 tavern card view my-card.yaml --views --scenario scenario.yaml --json
+tavern card test my-card.yaml scenario.yaml
 ```
 
-`card types` generates a strict card-specific `tavern.d.ts`. `view --views` prints, offline and without executing HTML or calling a model, where each view mounts, the box its `frame` resolves to (`[side dock, width 300px, weight 1]`) and whether it mounts at that state; pass `--json` to inspect the full projected snapshots. `card check` refuses a key the card does not name, such as a `height` written beside `frame` instead of in it.
+`card types` generates a strict card-specific `tavern.d.ts`. `view --views` prints, offline and without executing HTML or calling a model, where each view mounts, the box its `frame` resolves to (`[side dock, width 300px, weight 1]`) and whether it mounts at that state; pass `--json` to inspect the full projected snapshots. `card test` plays a scenario offline, including turns moved by the card's `act` as `tavern.advance({ action })` sends them. `card check` refuses a key the card does not name, such as a `height` written beside `frame` instead of in it.
 
 <Aside type="caution" title="Sandbox boundary">
   Views run in an opaque-origin iframe with `connect-src 'none'`: scripts cannot access `window.parent`, `localStorage`, cookies, or `fetch`/XHR. Media and font CSP rules allow `data:`, `blob:`, the host origin, and origins declared in `catalogs` while blocking undeclared third-party hosts.
