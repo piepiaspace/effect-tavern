@@ -84,7 +84,7 @@ test("In process: run(argv, world) with the world's stdout and stderr as strings
       const library = join(inProcess, "views-library")
       const viewed = await run(["card", "view", ferry, "--views"], { DATA: library })
       assert.equal(viewed.code, 0, viewed.err)
-      assert.match(viewed.out, /ferry_hud \(沧江渡口风物栏\) \[inline\/latest\]: mounted/)
+      assert.match(viewed.out, /ferry_hud \(沧江渡口风物栏\) \[inline\/latest, height 124px\]: mounted/)
       assert.ok(!existsSync(library))
       const refused = await run(["card", "view", ferry, "--views", "--stage", "record"])
       assert.deepEqual([refused.code, refused.out], [1, ""])

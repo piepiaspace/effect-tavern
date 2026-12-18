@@ -7,9 +7,12 @@ import type { FrontendSnapshot, FrontendStatus, ResolvedMediaItem, StageTurnEntr
 import {
   effectiveResidency,
   effectiveSurface,
+  resolveFrame,
   viewApplies,
   viewMount,
   type MountReason,
+  type ResolvedFrame,
+  type ViewResidency,
   type ViewSpec,
 } from "./schema.ts"
 
@@ -239,8 +242,10 @@ export interface FrontendPreviewInput {
 export interface FrontendViewReport {
   readonly id: string
   readonly label?: string
-  readonly surface: ReturnType<typeof effectiveSurface>
-  readonly residency: ReturnType<typeof effectiveResidency>
+  /** Where the view mounts and the box it gets there (`resolveFrame`). */
+  readonly frame: ResolvedFrame
+  /** Which turns an inline view mounts on; a dock or a stage reads the newest turn and has none. */
+  readonly residency?: ViewResidency
   readonly consumes: readonly string[]
   readonly eligible: boolean
   readonly mounted: boolean
@@ -304,8 +309,8 @@ export const previewFrontendViews = (input: FrontendPreviewInput): readonly Fron
     return {
       id: view.id,
       ...(view.label ? { label: view.label } : {}),
-      surface,
-      residency,
+      frame: resolveFrame(view),
+      ...(surface === "inline" ? { residency } : {}),
       consumes: view.consumes ?? [],
       eligible,
       mounted,
@@ -315,10 +320,20 @@ export const previewFrontendViews = (input: FrontendPreviewInput): readonly Fron
   })
 }
 
+/** A view's place and box as an author reads it: `inline/turn, height 168px`, `side dock, width 340px, weight 1`,
+ *  `stage`. */
+export const formatPlacement = (frame: ResolvedFrame, residency?: ViewResidency): string => {
+  if (frame.surface === "stage") return "stage"
+  if (frame.surface === "inline")
+    return `inline/${residency}, ${"aspect" in frame ? `aspect ${Number(frame.aspect.toFixed(3))}` : `height ${frame.height}px`}`
+  const extent = "width" in frame ? `width ${frame.width}px` : `height ${frame.height}px`
+  return `${frame.dock} dock, ${extent}, weight ${frame.weight}`
+}
+
 export const formatFrontendPreview = (reports: readonly FrontendViewReport[]): string =>
   reports
     .map((r) => {
-      const head = `${r.id}${r.label ? ` (${r.label})` : ""} [${r.surface}/${r.residency}]`
+      const head = `${r.id}${r.label ? ` (${r.label})` : ""} [${formatPlacement(r.frame, r.residency)}]`
       if (!r.mounted) return `${head}: not mounted (${r.reason})`
       const consumed = r.consumes.length ? ` consumes=[${r.consumes.join(", ")}]` : ""
       return `${head}: mounted${consumed}`

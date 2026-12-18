@@ -427,12 +427,12 @@ test("Workshop boundaries: no generated prose, sort copies bytes, mechanical hid
   assert.deepEqual(seen.views, [
     {
       id: "hud",
-      surface: "inline",
-      consumes: [],
+      frame: { surface: "inline", height: 240 },
       residency: "latest",
+      consumes: [],
       when: { path: "mode", is: "text" },
     },
-    { id: "thought", surface: "inline", consumes: ["inner"], residency: "turn" },
+    { id: "thought", frame: { surface: "inline", height: 240 }, residency: "turn", consumes: ["inner"] },
   ])
   assert.equal("views" in projected, false)
   assert.deepEqual(applyCompile(viewing, full).views, viewing.views)
