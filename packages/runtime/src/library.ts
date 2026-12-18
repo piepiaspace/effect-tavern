@@ -8,7 +8,7 @@ import type { Input } from "./journal.ts"
 import type { Local, shown } from "./layer.ts"
 import type { Facets } from "./assembly.ts"
 import type { Phase } from "./session.ts"
-import type { PipelinePolicy } from "./plan.ts"
+import type { PipelinePolicy, StandingPlan } from "./plan.ts"
 
 /** Number a colliding name within an asset collection, skipping the asset being renamed and both
  *  spellings of an existing numbered name (e.g. "模板 2" and "模板2"). */
@@ -63,7 +63,10 @@ export interface CardView {
   facets: Facets // what the card is, off its structure (session.ts `facets`): the keys a client draws in its own words
   heading?: string // what titles a turn (Card.heading); absent, turns have no titles
   hasPlayerCharacter?: boolean
-  pipeline?: PipelinePolicy // the card's own stage policy (Card.pipeline): what a story's policy follows where it says nothing
+  /** A story's view: the plan a player's line at its head would run now, resolved once on the server (session.ts
+   *  `plan`) over the knots active there, the card, the default and the story's policy; a client shows it and derives
+   *  nothing. Absent on a card's view with no story. */
+  plan?: StandingPlan
   greetings: readonly Greeting[] // the openings: a story starts with one (greet, by index) or, with none, with the player's line
   guard: number // must-nots check enforces: a count, never the words
   lore: { entries: number; layers: number } // the card's size; what is readable now is on the node

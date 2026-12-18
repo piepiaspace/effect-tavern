@@ -6,6 +6,7 @@
 // turn keeps its draft as a ghost under `error`.
 import type { NodeId } from "@effect-tavern/runtime/src/ids.ts"
 import * as L from "@effect-tavern/runtime/src/log.ts"
+import type { ExecutionPlan, StandingPlan } from "@effect-tavern/runtime/src/plan.ts"
 import type {
   Attach,
   Draft as SharedDraft,
@@ -15,6 +16,7 @@ import type {
 } from "@effect-tavern/runtime/src/projection.ts"
 import type { Phase } from "@effect-tavern/runtime/src/session.ts"
 import * as Atom from "./atom.ts"
+import { storyCard } from "./card-view.ts"
 import type { DraftModel } from "./composition.ts"
 import type { Key } from "./i18n.ts"
 
@@ -67,6 +69,11 @@ export const working = Atom.make(
 export const latestViewsReady = Atom.make(
   (get) => !get(working) || get(demanded) !== null || (get(stage) === null && !get(drafting)),
 )
+/** The plan the turn in flight froze (its `plan` event), until its run is over. */
+export const runPlan = Atom.make<ExecutionPlan | null>(null)
+/** The plan the open story runs: the turn in flight's, frozen, once it has one; else the plan a line sent at the head
+ *  would run, as the story's view carries it (runtime library.ts `CardView.plan`). Resolved on the server either way. */
+export const storyPlan = (): StandingPlan | undefined => runPlan() ?? storyCard.current?.plan
 /** Marks an optimistic checkout Log reference so persistent views wait for the server's authoritative state. */
 const optimisticCheckouts = new WeakSet<L.Log<Node>>()
 export const markOptimisticCheckout = (l: L.Log<Node>): void => {

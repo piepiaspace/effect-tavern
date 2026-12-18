@@ -1,5 +1,5 @@
 import type { StoryId } from "@effect-tavern/runtime/src/ids.ts"
-import { DEFAULT_RP_POLICY, type PipelinePolicy, type PipelineStage } from "@effect-tavern/runtime/src/plan.ts"
+import type { PipelinePolicy, PipelineStage } from "@effect-tavern/runtime/src/plan.ts"
 import { PALETTE_TAGS, type PackEntry, type PaletteTag } from "@effect-tavern/runtime/src/layer.ts"
 import { expand } from "@effect-tavern/runtime/src/names.ts"
 import { Button } from "@ui-sdk/solid/button"
@@ -19,7 +19,7 @@ import { openSettings } from "./settings-navigation.ts"
 import { activeOf, tabs } from "./tab-state.ts"
 import { card } from "./card-view.ts"
 import { cardTitle, isFreeChat, packs, stories } from "./library.ts"
-import { log } from "./turn-state.ts"
+import { log, storyPlan } from "./turn-state.ts"
 import { onCardPage, pendingLocalWrite, pickLocalPack, pickStoryPack, setStoryPolicy, toggleAsset } from "./wire.ts"
 import { OutputsSection, type Output } from "./writing-outputs.tsx"
 
@@ -108,7 +108,6 @@ export const WritingPage = () => {
   // the story's policy, whole: each pick writes it all, so the newest pick shows until its write has landed
   const policyPending = pendingTable<PipelinePolicy | null>()
   const storyPolicy = (sid: StoryId) => policyPending.shown(String(sid), ownStoryRow()?.policy ?? null)
-  const cardPolicy = (): Required<PipelinePolicy> => ({ ...DEFAULT_RP_POLICY, ...view()?.pipeline })
   const pickStage = async (sid: StoryId, stage: PipelineStage, value: boolean | undefined) => {
     const next = policyWith(storyPolicy(sid), stage, value) ?? null
     setError("")
@@ -319,7 +318,7 @@ export const WritingPage = () => {
                     label={t("policy.title")}
                     follow={t("policy.card")}
                     policy={storyPolicy(sid())}
-                    under={cardPolicy()}
+                    plan={storyPlan()}
                     onPick={(stage, value) => void pickStage(sid(), stage, value)}
                   />
                 </div>

@@ -1,5 +1,6 @@
 import { Option, type Schema } from "effect"
 import type { NodeId, ProductId, ResourceId } from "../ids.ts"
+import type { StandingPlan } from "../plan.ts"
 import type { Phase } from "../session.ts"
 import type { PostStageId, ProseStatus } from "../stage-state.ts"
 import type { FieldMeta, JsonPatchOp } from "../state.ts"
@@ -30,6 +31,9 @@ export interface FrontendStatus {
   /** The run in flight, opaque to the view and null when idle: `tavern.stop()` names it, and the host stops nothing
    *  else (a stop that reaches it after that run ended does nothing). */
   readonly runId: string | null
+  /** The plan the story runs (plan.ts): the run's, frozen, once a turn in flight has one; else the plan a line sent at
+   *  the head would run now, as the story's view carries it. Absent where no story stands behind the view. */
+  readonly plan?: StandingPlan
 }
 
 export interface FrontendSnapshot<

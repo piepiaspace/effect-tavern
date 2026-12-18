@@ -58,7 +58,7 @@ import { isIncompleteStream } from "@effect-tavern/runtime/src/sse-stream.ts"
 import type { Call } from "./inspect.ts"
 import type { Hit } from "./stories.ts"
 import { apply, updateTimeline } from "./playout.ts"
-import { openStreams, log, type Wire } from "./turn-state.ts"
+import { openStreams, log, runPlan, working, type Wire } from "./turn-state.ts"
 import {
   keeping,
   preparing,
@@ -189,6 +189,7 @@ export const fetchCardOf = (id: string, current: () => boolean = () => true): Pr
 export const dropNodes = async (id: NodeId): Promise<void> => {
   const c = await req("DELETE /nodes/:id", { params: { id } })
   updateTimeline(c)
+  readPlan()
   await fetchStories() // the head moved: the row's last line and size follow
 }
 export const fetchPersonas = async (): Promise<void> => registry.set(personas, await req("GET /personas"))
@@ -200,6 +201,15 @@ export const fetchTabCard = async (t: Tab, valid: () => boolean): Promise<void> 
   await (own && !onCardPage(t) ? fetchCard(valid) : fetchCardOf(t.card, valid))
 }
 const activeTab = () => activeOf(registry.get(tabs))
+/** The open story's view read again once its head may have moved (its runs over, a branch dropped): the plan the view
+ *  carries stands at the head. A run's frozen plan stands until then (turn-state.ts `storyPlan`). */
+const readPlan = (): void => {
+  const t = activeTab()
+  const own = t.story !== null && !onCardPage(t) && registry.get(card)?.id === t.card
+  void (own ? fetchCard(() => activeTab() === t) : Promise.resolve())
+    .catch(() => {}) // a failed read leaves the view as it was; the next run's end reads again
+    .finally(() => !registry.get(working) && registry.set(runPlan, null))
+}
 /** The active stage's reads after asset writes (stage-sync.ts): every write below that changes what the card view
  *  says (packs, names, products, persona, snippets, format keys) reports to it as it is sent; a tab switched meanwhile
  *  keeps a read from landing on the wrong card. */
@@ -700,7 +710,10 @@ export const listen = (
     if (!opened) return
     opened = false
     registry.update(openStreams, (count) => count - 1)
-    if (finished && !ac.signal.aborted && !registry.get(openStreams)) emit({ kind: "streamEnd" })
+    if (finished && !ac.signal.aborted && !registry.get(openStreams)) {
+      emit({ kind: "streamEnd" })
+      readPlan()
+    }
   }
   ac.signal.addEventListener(
     "abort",

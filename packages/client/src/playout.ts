@@ -17,6 +17,7 @@ import {
   lost,
   openStreams,
   runNode,
+  runPlan,
   settling,
   stage,
   type Wire,
@@ -226,7 +227,8 @@ const applyNow = (e: Wire): void => {
       }
       running(null)
       return
-    case "plan": // the turn's plan, for those who explain it: the reader draws what lands
+    case "plan": // the plan the turn froze: what the story runs until the run is over (turn-state.ts `storyPlan`)
+      registry.set(runPlan, e.plan)
       return
     case "attach":
       // the turn as it stands: its prose so far drawn at once, the live deltas playing on from there (the switch here
@@ -319,6 +321,7 @@ const landDraft = (revision: boolean): void => {
 const clearTurn = (): void => {
   held = []
   written = null
+  registry.set(runPlan, null)
   registry.set(stage, null)
   registry.set(runNode, null)
   registry.set(demanded, null)

@@ -624,13 +624,26 @@ const tree = (world: World) => {
               else next[stage] = v
             }
             const policy = set.length ? (await host.setPolicy(story, next)).policy : row.policy
+            // the plan a line at the head would run, as the story's view carries it (resolved on the server)
+            const { plan } = await host.card(story)
+            const runs = (s: PipelineStage) =>
+              plan && "stages" in plan ? [plan.stages[s] ? "on" : "off", plan.from[s]] : []
+            const refused = plan && "conflict" in plan ? [plan.conflict] : []
             out(
               c.json
-                ? JSON.stringify({ id, policy })
-                : [`Story ${id}`, ...PIPELINE_STAGES.map((s) => `${s}\t${policyWord(policy?.[s])}`)].join("\n"),
+                ? JSON.stringify({ id, policy, plan })
+                : [
+                    `Story ${id}`,
+                    ...PIPELINE_STAGES.map((s) => [s, policyWord(policy?.[s]), ...runs(s)].join("\t")),
+                    ...refused.map((k) => `conflict\t${k.stage}\t${k.off} off\t${k.on} on`),
+                  ].join("\n"),
             )
           }),
-      ).pipe(Command.withDescription("Show a story's stage policy, or set stages of it (stage=on|off|card)")),
+      ).pipe(
+        Command.withDescription(
+          "Show a story's stage policy and the plan a line at its head would run (each stage on or off, and what decided it), or set stages of the policy (stage=on|off|card)",
+        ),
+      ),
       storyRemove("remove"),
       // the old name, for one release
       storyRemove("delete").pipe(Command.unlisted),

@@ -115,9 +115,26 @@ export interface PlanInput {
 export const resolvePlan = (input: PlanInput): Result.Result<ExecutionPlan, Rejected> => {
   const merged = mergeKnotPolicies(input.knots ?? [])
   if (merged.conflicts.length) return Result.fail(new Rejected({ message: conflictMessage(merged.conflicts[0]) }))
+  const { plan, refused } = resolved(input, merged.policy)
+  return refused ? Result.fail(refused) : Result.succeed(plan)
+}
+
+/** The plan as it stands before a turn freezes one, for a reader to show (a story's view, `tavern story policy`, a
+ *  card view's snapshot): per stage its value and the layer that decided it, or the two active knots whose
+ *  disagreement refuses the turn. */
+export type StandingPlan = ExecutionPlan | { readonly conflict: PolicyConflict }
+
+/** The plan a player's line would freeze over these layers: no command, nothing supplied (`resolvePlan`). */
+export const standingPlan = (input: Omit<PlanInput, "command" | "supplied">): StandingPlan => {
+  const merged = mergeKnotPolicies(input.knots ?? [])
+  return merged.conflicts.length ? { conflict: merged.conflicts[0] } : resolved(input, merged.policy).plan
+}
+
+/** Every stage over the knots' merged policy; `refused` names the first stage the command asked for and cannot have. */
+const resolved = (input: PlanInput, knots: PipelinePolicy): { plan: ExecutionPlan; refused?: Rejected } => {
   const layers: readonly [Exclude<PlanSource, "story" | "unmet" | "unasked">, PipelinePolicy | undefined][] = [
     ["command", input.command],
-    ["knot", merged.policy],
+    ["knot", knots],
     ["card", input.card],
     ["default", DEFAULT_RP_POLICY],
   ]
@@ -150,5 +167,5 @@ export const resolvePlan = (input: PlanInput): Result.Result<ExecutionPlan, Reje
   decide("theater", { met: scene, why: "requires established prose or explicit facts" })
   decide("offstage")
   decide("dream", { met: stages.offstage, why: "is an offstage model call, and offstage is closed" })
-  return refused ? Result.fail(refused) : Result.succeed({ stages, from })
+  return { plan: { stages, from }, ...(refused && { refused }) }
 }

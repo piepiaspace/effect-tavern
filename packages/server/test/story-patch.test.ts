@@ -111,6 +111,14 @@ test("a story's policy survives a restart and clamps its turns over the card and
     const again = library({ data, model: () => model })
     try {
       assert.deepEqual(again.stories.list()[0].policy, { record: false, theater: false })
+      // the story's view carries the plan a line at its head would run: the story's clamp over the card's pipeline
+      const viewed = again.storyView(story).plan
+      assert.ok(viewed && "stages" in viewed)
+      assert.deepEqual(
+        [viewed.stages.record, viewed.from.record, viewed.from.theater, viewed.from.narrate],
+        [false, "story", "story", "default"],
+      )
+      assert.equal(again.view(chat.id).plan, undefined, "a card's view with no story has none")
       await collect(again.submit(story, { kind: "greet" }))
       const events = await collect(
         again.submit(story, { kind: "advance", input: { text: "Wait." }, stages: { record: true } }),

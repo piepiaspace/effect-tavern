@@ -1,15 +1,32 @@
 // A stage policy (runtime plan.ts `PipelinePolicy`) as one row per stage: left to the layer below (absent), closed
 // (false) or forced on (true). The story's policy in its writing page and the card's pipeline in the workshop are the
-// same rows over a different layer below: the card's (and the default) for a story, the default for a card. Dream needs
-// an open offstage (plan.ts `resolvePlan`), so a closed offstage shows it closed and holds it there.
-import { PIPELINE_STAGES, type PipelinePolicy, type PipelineStage } from "@effect-tavern/runtime/src/plan.ts"
+// same rows over a different layer below. Each row shows the plan its picks resolve to, as it was resolved (plan.ts
+// `StandingPlan`; the client derives nothing): following, the option names what decides the stage and whether it
+// runs; a pick that cannot take (a stage with nothing to work on, two knots at odds) reads muted.
+import {
+  PIPELINE_STAGES,
+  type PipelinePolicy,
+  type PipelineStage,
+  type PlanSource,
+  type StandingPlan,
+} from "@effect-tavern/runtime/src/plan.ts"
 import { For } from "solid-js"
 import { Segment } from "./controls.tsx"
-import { t } from "./i18n.ts"
+import { type Key, t } from "./i18n.ts"
 
 type Mode = "follow" | "off" | "on"
 const modeOf = (v: boolean | undefined): Mode => (v === undefined ? "follow" : v ? "on" : "off")
 const valueOf = (m: Mode): boolean | undefined => (m === "follow" ? undefined : m === "on")
+/** Who decided a stage, in the row's words; `unasked` is the default leaving it off. */
+const SOURCE: Record<PlanSource, Key> = {
+  default: "policy.default",
+  card: "policy.card",
+  knot: "policy.knot",
+  command: "policy.command",
+  story: "policy.story",
+  unmet: "policy.unmet",
+  unasked: "policy.default",
+}
 
 /** `policy` with `stage` set to `value` (undefined: left to the layer below); none when it declares nothing. */
 export const policyWith = (
@@ -29,45 +46,55 @@ export const PolicyRows = (props: {
   /** What leaving a stage to the layer below is called here: the card, or the default. */
   follow: string
   policy: PipelinePolicy | null | undefined
-  /** What each stage is where this layer says nothing. */
-  under: Required<PipelinePolicy>
+  /** The plan these picks resolve to, with every layer under them: what each row shows. */
+  plan: StandingPlan | undefined
   onPick: (stage: PipelineStage, value: boolean | undefined) => void
   class?: string
 }) => {
   const word = (on: boolean) => t(on ? "policy.on" : "policy.off")
-  const offstageClosed = () => !(props.policy?.offstage ?? props.under.offstage)
+  const resolved = () => (props.plan && "stages" in props.plan ? props.plan : undefined)
+  const conflict = () => (props.plan && "conflict" in props.plan ? props.plan.conflict : undefined)
   return (
     <ul class={["flex flex-col gap-2 p-0 list-none", props.class]} aria-label={props.label}>
       <For each={PIPELINE_STAGES}>
         {(stage) => {
-          const held = () => stage === "dream" && offstageClosed()
+          const declared = () => props.policy?.[stage] !== undefined
+          const at = () => (conflict()?.stage === stage ? conflict() : undefined)
+          const from = () => (at() ? "conflict" : resolved()?.from[stage])
+          const runs = () => resolved()?.stages[stage]
+          // following, the option says what decides the stage and whether it runs; picked, the pick says it
+          const follows = () => {
+            const by = resolved()?.from[stage]
+            if (declared() || at() || by === undefined) return props.follow
+            return `${t(SOURCE[by])} · ${word(runs()!)}`
+          }
+          const balked = () => from() === "unmet" || from() === "conflict"
+          const tip = () => {
+            const c = at()
+            return c
+              ? t("policy.conflict", { off: c.off, on: c.on })
+              : from() === "unmet"
+                ? t("policy.unmet")
+                : undefined
+          }
           return (
-            <li class="flex items-center justify-between gap-3 min-w-0">
-              <span class="text-footnote text-ink-2 truncate">{t(`policy.${stage}`)}</span>
+            <li
+              class="flex items-center justify-between gap-3 min-w-0"
+              data-from={from()}
+              data-runs={runs() === undefined ? undefined : String(runs())}
+            >
+              <span class={["text-footnote", "truncate", balked() ? "text-ink-3" : "text-ink-2"]}>
+                {t(`policy.${stage}`)}
+              </span>
               <Segment
                 small
                 label={`${props.label} · ${t(`policy.${stage}`)}`}
-                value={held() ? "off" : modeOf(props.policy?.[stage])}
-                options={[
-                  {
-                    value: "follow",
-                    label: props.follow,
-                    tip: held() ? t("policy.closedByOffstage") : word(props.under[stage]),
-                    disabled: held(),
-                  },
-                  {
-                    value: "off",
-                    label: t("policy.off"),
-                    ...(held() && { tip: t("policy.closedByOffstage") }),
-                    disabled: held(),
-                  },
-                  {
-                    value: "on",
-                    label: t("policy.on"),
-                    ...(held() && { tip: t("policy.closedByOffstage") }),
-                    disabled: held(),
-                  },
-                ]}
+                value={modeOf(props.policy?.[stage])}
+                options={(["follow", "off", "on"] as const).map((value) => ({
+                  value,
+                  label: value === "follow" ? follows() : word(value === "on"),
+                  ...(modeOf(props.policy?.[stage]) === value && tip() && { tip: tip() }),
+                }))}
                 onPick={(m) => props.onPick(stage, valueOf(m))}
               />
             </li>

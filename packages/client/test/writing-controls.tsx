@@ -3,7 +3,7 @@ import { render } from "@solidjs/web"
 import type { createAgent } from "@ui-sdk/solid/agent"
 import { flush, Show } from "solid-js"
 import type { Card } from "@effect-tavern/runtime/src/card.ts"
-import { PIPELINE_STAGES, type PipelineStage } from "@effect-tavern/runtime/src/plan.ts"
+import { PIPELINE_STAGES, type PipelineStage, standingPlan } from "@effect-tavern/runtime/src/plan.ts"
 import type { Local } from "@effect-tavern/runtime/src/layer.ts"
 import * as L from "@effect-tavern/runtime/src/log.ts"
 import { cardView } from "@effect-tavern/runtime/src/session.ts"
@@ -82,6 +82,8 @@ export async function verifyWritingControls(agent: ReturnType<typeof createAgent
       persona: null,
       personaChoice: "none" as const,
       follows: null,
+      // the story's plan as the server resolves it, the story's policy over the card's default
+      ...(inStory && { plan: standingPlan({ story: storyRow.policy ?? undefined }) }),
     }
   }
   const listing = () => ({ current: storyRow.id, stories: [storyRow] })
@@ -513,18 +515,28 @@ export async function verifyWritingControls(agent: ReturnType<typeof createAgent
     registry.set(card, view(true))
     await quiet()
     const segment = (stage: PipelineStage) => host.querySelector<HTMLElement>(`[aria-label="${stageRow(stage)}"]`)
+    const row = (stage: PipelineStage) => segment(stage)!.closest("li")!
     check(
-      PIPELINE_STAGES.every((stage) => segment(stage)) && storyRow.policy === null,
-      "a story's stage policy shows every stage, each following the card",
+      PIPELINE_STAGES.every((stage) => row(stage).dataset.from === "default" && row(stage).dataset.runs === "true") &&
+        segment("dream")!.textContent.includes(`${t("policy.default")} · ${t("policy.on")}`) &&
+        storyRow.policy === null,
+      "a story's stage policy shows every stage following, each with what decides it and whether it runs",
     )
-    await act(stageRow("dream"), "setValue", t("policy.off"))
-    check(JSON.stringify(storyRow.policy) === '{"dream":false}', "closing dream writes the story's policy whole")
     await act(stageRow("record"), "setValue", t("policy.on"))
+    check(JSON.stringify(storyRow.policy) === '{"record":true}', "forcing record writes the story's policy whole")
     await act(stageRow("offstage"), "setValue", t("policy.off"))
     check(
-      JSON.stringify(storyRow.policy) === '{"dream":false,"record":true,"offstage":false}' &&
-        segment("dream")!.querySelectorAll(":disabled, [aria-disabled='true'], [data-disabled]").length > 0,
-      "a closed offstage holds dream closed",
+      row("offstage").dataset.from === "story" &&
+        row("dream").dataset.from === "unmet" &&
+        row("dream").dataset.runs === "false" &&
+        segment("dream")!.textContent.includes(`${t("policy.unmet")} · ${t("policy.off")}`),
+      "a closed offstage leaves dream nothing to work on: the row says so as its plan resolves it",
+    )
+    await act(stageRow("dream"), "setValue", t("policy.on"))
+    check(
+      JSON.stringify(storyRow.policy) === '{"record":true,"offstage":false,"dream":true}' &&
+        row("dream").dataset.from === "unmet",
+      "dream stays the player's to pick: forced on with offstage closed, it still reads unmet",
     )
     for (const stage of ["offstage", "record", "dream"] as const)
       await act(stageRow(stage), "setValue", t("policy.card"))
