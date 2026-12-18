@@ -21,6 +21,9 @@ import {
   sameViews,
 } from "./surfaces.tsx"
 
+/** The side dock's key in the narrow strip (dock-drawer.tsx `DockKey`). */
+const DOCK_KEY = '[aria-controls="side-dock"]'
+
 /** A dock slot's extent, a side column's width or a band's height: the largest its mounted views resolve to. */
 const slotExtent = (views: readonly ViewSpec[]): number =>
   Math.max(
@@ -55,15 +58,28 @@ const DockSurface = (props: {
   const band = () => (props.slot === "side" ? undefined : { height: `${slotExtent(views())}px` })
   const drawer = () => props.slot === "side" && !wide()
   let aside: HTMLElement | undefined
-  // open, the drawer is a layer of its own: Escape or a press outside it (its scrim) closes it, its key does not
+  // open, the drawer is a layer of its own: Escape or a press outside it (its scrim) closes it, its key does not. The
+  // focus moves into the panel as it opens and back to the key as it closes, unless it went elsewhere meanwhile, the
+  // screen turned wide (the panel is a column the focus may stay in) or a page now covers the reader.
   createEffect(
     () => drawer() && dockOpen(),
     (layer) => {
-      if (!layer || !aside) return
-      return bindLayer(aside, {
-        contains: (target) => target instanceof Element && target.closest('[aria-controls="side-dock"]') !== null,
+      const panel = aside
+      if (!layer || !panel) return
+      panel.focus({ preventScroll: true })
+      const unbind = bindLayer(panel, {
+        contains: (target) => target instanceof Element && target.closest(DOCK_KEY) !== null,
         onDismiss: () => closeDock(),
       })
+      return () => {
+        unbind()
+        requestAnimationFrame(() => {
+          const held = document.activeElement
+          if (!panel.inert || panel.parentElement?.closest("[inert]")) return
+          if (held !== document.body && !panel.contains(held)) return
+          document.querySelector<HTMLElement>(DOCK_KEY)?.focus({ preventScroll: true })
+        })
+      }
     },
   )
 
@@ -86,6 +102,7 @@ const DockSurface = (props: {
               aria-label={props.slot === "side" ? t("side.dock") : undefined}
               data-dock={props.slot}
               data-drawer={drawer() ? (dockOpen() ? "open" : "closed") : undefined}
+              tabindex={props.slot === "side" ? -1 : undefined}
               inert={drawer() && !dockOpen()}
               style={band()}
             >
@@ -185,11 +202,12 @@ export const ReaderFrontendShell = (props: {
       return () => setSideDocked(false)
     },
   )
-  // a screen turned wide shows the column; turned narrow again, the drawer starts closed
+  // a screen turned wide shows the column; turned narrow again, the drawer starts closed. A page laid over the reader
+  // closes it too, so it is closed under that page and when the reader shows again.
   createEffect(
-    () => wide(),
-    (on) => {
-      if (on) closeDock()
+    () => wide() || !!props.covered,
+    (shut) => {
+      if (shut) closeDock()
     },
   )
   const history = createMemo(() => toStageHistory(settled()))

@@ -15,7 +15,7 @@ import { render } from "@solidjs/web"
 import { App } from "../src/App.tsx"
 import { runReaderControl } from "../src/frontend/snapshot.ts"
 import { FrontendSandbox } from "../src/frontend/surfaces.tsx"
-import { boot, showCard } from "../src/pages.ts"
+import { boot, close, open, showCard } from "../src/pages.ts"
 import { run as named } from "../src/run-id.ts"
 import { composition, log, registry, updateComposition, working } from "../src/store.ts"
 import { turn } from "../src/turn.ts"
@@ -374,7 +374,9 @@ const run = async () => {
   }
 
   // 7. Under 72rem the side column is a drawer over the reader: the same frames, never reloaded, closed and inert until
-  //    the strip's key opens it; Escape, a press on its scrim and the key close it. Wide again, it is the column.
+  //    the strip's key opens it, the focus moving into it; Escape, a press on its scrim and the key close it, the focus
+  //    back on the key; a page laid over the reader closes it. Turned wide while open, it is the column again and keeps
+  //    the focus.
   {
     const side = () => document.querySelector<HTMLElement>('.frontend-dock[data-dock="side"]')
     const tide = () => side()?.querySelector<HTMLIFrameElement>('.frontend-sandbox[data-view-id="tide"] iframe')
@@ -384,6 +386,10 @@ const run = async () => {
     const born = (await probeDock("TIDE"))?.born
     require(born !== undefined, "the tide dock tells its number")
     require(!key(), "a wide screen has no drawer key")
+    const fades = ["::before", "::after"].map((p) => Number(getComputedStyle(side()!.parentElement!, p).zIndex))
+    require(fades.every(
+      (z) => Number(getComputedStyle(side()!).zIndex) > z,
+    ), `the column stacks above the reader's edge fades, which never paint over a view (${fades})`)
 
     await input({ kind: "size", width: 800, height: 800 })
     require(await until(() => !wide() && Boolean(key())), "narrow, the strip offers the drawer's key")
@@ -406,22 +412,47 @@ const run = async () => {
       const p = panel()
       require(s && p && s.right <= p.right + 1 && s.left >= p.left, `${label}: open, it lies within the panel`)
       require(key()?.getAttribute("aria-expanded") === "true", `${label}: the key says it is open`)
+      require(document.activeElement ===
+        side(), `${label}: the focus is in the panel (${document.activeElement?.tagName})`)
     }
+    const backOnKey = async (label: string) =>
+      require(await until(() => document.activeElement === key()), `${label}: the focus is back on the key`)
     await openIt("first")
-    document.body.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }))
+    await input({ kind: "key", key: "Escape" })
     require(await until(closed), "Escape closes it")
+    await backOnKey("Escape")
     await openIt("second")
     const p = panel()!
     await input({ kind: "click", x: p.left + 12, y: p.top + p.height / 2 })
     require(await until(closed), "a press on the scrim closes it")
+    await backOnKey("the scrim")
     await openIt("third")
     const k = key()!.getBoundingClientRect()
     await input({ kind: "click", x: k.left + k.width / 2, y: k.top + k.height / 2 })
     require(await until(closed), "the key closes it")
+    await backOnKey("the key")
 
+    // a page laid over the reader closes an open drawer, and nothing in the reader's panel stacks above that page
+    await openIt("covered")
+    open("workshop")
+    const cover = () => document.querySelector<HTMLElement>(".status-page")
+    require(await until(() => Boolean(cover())), "the workshop covers the reader")
+    require(await until(closed), "a page over the reader closes the drawer")
+    const shell = side()!.closest<HTMLElement>(".panel")!
+    require(getComputedStyle(shell).isolation === "isolate", "the reader's panel is a stacking context of its own")
+    const edge = shell.getBoundingClientRect()
+    const atop = document.elementFromPoint(edge.right - 24, edge.top + edge.height / 2)
+    require(Boolean(atop?.closest(".status-page")), `the page lies above where the drawer was (${atop?.className})`)
+    close()
+    require(await until(() => !cover() && Boolean(key())), "back on the reader")
+    require(closed(), "and the drawer is still closed")
+
+    await openIt("fourth")
     await input({ kind: "size", width: 1280, height: 800 })
     require(await until(() => wide() && side()?.dataset.drawer === undefined), "wide again, no drawer")
     require(near(side()?.getBoundingClientRect().width, 360) && !side()?.inert, "the column beside the reader again")
+    await frames(4)
+    require(document.activeElement === side(), "turned wide while open, the column keeps the focus")
     require(tide() === frame, "the same frame across both crossings")
     require((await probeDock("TIDE"))?.born === born, "its document never reloaded")
   }

@@ -425,7 +425,7 @@ const fixtures: FixtureEntry[] = [
   [
     "test/viewport.tsx",
     () =>
-      "a view's box is its declared frame under real taps and a width change, docks share their slots by weight, a past slot keeps its box as it mounts, a view's stop reaches its run alone, and under 72rem the side column is a drawer whose frames never reload",
+      "a view's box is its declared frame under real taps and a width change, docks share their slots by weight, a past slot keeps its box as it mounts, a view's stop reaches its run alone, and under 72rem the side column is a drawer whose frames never reload, taking the focus as it opens and handing it back to its key, and closed under a page laid over the reader",
     ["--window-size=1280,800"],
     createMediaUiHost,
   ],
@@ -654,10 +654,14 @@ type Cdp = (method: string, params?: Record<string, unknown>, sessionId?: string
 type Browser = { cdp: Cdp; downloads: string; close: () => Promise<void> }
 type Page = { waits: () => Promise<string[]>; input: (cmd: InputCommand) => Promise<void>; close: () => Promise<void> }
 /** What a fixture asks the browser to do as a person would (`POST /__input`): a real left click at a point of the
- *  page, which reaches whatever document is under it (a card view's sandboxed frame included), or the window resized. */
+ *  page, which reaches whatever document is under it (a card view's sandboxed frame included), a key pressed where the
+ *  focus is, or the window resized. */
 export type InputCommand =
   | { readonly kind: "click"; readonly x: number; readonly y: number }
+  | { readonly kind: "key"; readonly key: keyof typeof KEYS }
   | { readonly kind: "size"; readonly width: number; readonly height: number }
+
+const KEYS = { Escape: { code: "Escape", windowsVirtualKeyCode: 27 } } as const
 
 /** One Chrome for every fixture that takes the same `flags`, each in a context of its own (storage, downloads, focus):
  *  a Chrome apiece was six processes and a scan of the system's fonts each time, and the machine's whole load. */
@@ -774,6 +778,11 @@ async function openPage(
           { ...cmd, deviceScaleFactor: 1, mobile: options.mobile },
           sessionId,
         )
+        return
+      }
+      if (cmd.kind === "key") {
+        for (const type of ["keyDown", "keyUp"])
+          await cdp("Input.dispatchKeyEvent", { type, key: cmd.key, ...KEYS[cmd.key] }, sessionId)
         return
       }
       for (const type of ["mouseMoved", "mousePressed", "mouseReleased"])
