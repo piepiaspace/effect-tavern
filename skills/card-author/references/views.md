@@ -82,6 +82,8 @@ views:
 
 A view needs no host control to open or close it: an inline view is always open, and a panel the player opens and closes is a side dock.
 
+For complete cards, see [the L3 stream-reader example](../examples/stream-reader.yaml) and [the L4 empty-story preview example](../examples/stage-preview.yaml), with its [offline scenario](../examples/stage-preview.scenario.yaml). The first renders `history: all` and the in-flight draft in one view; the second previews an action before its first story node exists.
+
 ## 4. The Document
 
 The host adds two things to a view's document and nothing else: the CSP `<meta>` and the `window.tavern` bridge script. No reset, no margins, no fonts, no colors, no CSS variables, no classes, no attributes on `<html>`.

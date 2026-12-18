@@ -11,6 +11,8 @@ sidebar:
 
 完整规则见[视图参考](https://github.com/piepiaspace/effect-tavern/blob/main/skills/card-author/references/views.md)，也可以直接参考[示例卡](https://github.com/piepiaspace/effect-tavern/blob/main/skills/card-author/examples/status-view.yaml)。
 
+接管整条阅读流可参考 [L3 手记示例](https://github.com/piepiaspace/effect-tavern/blob/main/skills/card-author/examples/stream-reader.yaml)，使用 `replaces: stream` 与 `history: all`。空故事舞台可参考 [L4 预演示例](https://github.com/piepiaspace/effect-tavern/blob/main/skills/card-author/examples/stage-preview.yaml) 与[离线场景](https://github.com/piepiaspace/effect-tavern/blob/main/skills/card-author/examples/stage-preview.scenario.yaml)，它会先调用 `previewAct`，确认后才提交第一个动作。
+
 ## 一个例子
 
 下面的视图在最新回合下方一条 64px 高的框里显示炉温，炉火熄灭时变灰：

@@ -11,6 +11,8 @@ Text that folds out under a turn and a row of suggested replies need no view: th
 
 See the [view reference](https://github.com/piepiaspace/effect-tavern/blob/main/skills/card-author/references/views.md) for all the rules, or start from the [example card](https://github.com/piepiaspace/effect-tavern/blob/main/skills/card-author/examples/status-view.yaml).
 
+For reader takeover, see the [L3 stream reader](https://github.com/piepiaspace/effect-tavern/blob/main/skills/card-author/examples/stream-reader.yaml) (`replaces: stream`, `history: all`). For an empty-story stage, see the [L4 preview card](https://github.com/piepiaspace/effect-tavern/blob/main/skills/card-author/examples/stage-preview.yaml) and its [offline scenario](https://github.com/piepiaspace/effect-tavern/blob/main/skills/card-author/examples/stage-preview.scenario.yaml). It calls `previewAct` before its first committed action.
+
 ## An example
 
 This view shows how warm the stove is in a 64px strip under the newest turn, and goes grey when the fire is out:

@@ -50,6 +50,8 @@ Start from a working file rather than from scratch, and verify offline with zero
 
 - **[examples/starter.yaml](examples/starter.yaml)** — Minimal neutral template (state tree with `x-bands` + `meta.*`, `logic.derive`, a composer theater, an inline `ViewSpec` with a declared `frame` and its own CSS, read through `window.tavern`). Copy to start a new card.
 - **[examples/status-view.yaml](examples/status-view.yaml)** + **[status-view.scenario.yaml](examples/status-view.scenario.yaml)** — Full view showcase (a side dock consuming `options` with tabs and `tavern.fill`, a per-turn inline view with a fixed look, `derived`). For pictures (bundled `catalogs`, portraits, illustrations, gallery, `tavern.media`) see `samples/ferry/`, a card folder carrying its own files.
+- **[examples/stream-reader.yaml](examples/stream-reader.yaml)** — L3 reader takeover with `replaces: stream` and `history: all`, rendering committed turns and the live draft in one self-contained document.
+- **[examples/stage-preview.yaml](examples/stage-preview.yaml)** + **[stage-preview.scenario.yaml](examples/stage-preview.scenario.yaml)** — L4 stage on an empty story, with no greetings, a consuming view mounted by `mountOnEmpty`, `chrome: minimal`, and `previewAct` before the first committed action. The scenario checks the model-free first step offline.
 - **[scripts/verify-card.sh](scripts/verify-card.sh)** — One-command offline check loop:
   ```sh
   skills/card-author/scripts/verify-card.sh <card.yaml> [scenario.yaml]

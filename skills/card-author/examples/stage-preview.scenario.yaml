@@ -1,0 +1,8 @@
+# Offline check that the first committed step starts from the state shown by previewAct.
+steps:
+  - text: 我确认了雾门前的第一步。
+    expect:
+      state:
+        /steps: 0
+        /gateOpen: false
+      proseStatus: omitted
