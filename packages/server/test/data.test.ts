@@ -1245,7 +1245,7 @@ test("Nodes written before Step 2/3 (holding `reply` and `products` without `set
   const opened = open(file)
   const snap = opened.store<Record<string, unknown> & L.Noded>(StoryId.make(1)).read()!
   const migrated = snap.nodes[0]
-  assert.deepEqual(migrated["stages"], { record: { status: "committed" } })
+  assert.deepEqual(migrated["stages"], { record: { status: "committed" }, lookup: { status: "committed" } })
   assert.equal("settlementStatus" in migrated, false)
   assert.equal("products" in migrated, false)
   assert.equal("changes" in migrated, false)

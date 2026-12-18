@@ -13,6 +13,9 @@ import type { Database } from "bun:sqlite"
 //                                       (its passage's end); proseStatus from beforeOver as above ("end" when none)
 //   windowStart                      -> gone: the transcript's window is a pure function of the path (runtime
 //                                       projection.ts), nothing of it stored
+//   a turn (a line, a note or an      -> stages.lookup "committed" unless it holds an outcome: the lookup settled before
+//   invocation)                          the prose; a node stopped with none is left without, so a narrate retry looks
+//                                       up again (runtime narration.ts `lookedUp`)
 
 const facts = (patches: string, events: string) => `json_object(
   'patches', json(coalesce(json_extract(json, '${patches}'), '[]')),
@@ -46,6 +49,9 @@ update node set json = json_set(json, '$.over',
 update node set json = json_remove(json, '$.opening', '$.patches', '$.events', '$.adjustPatch', '$.actSeq', '$.end',
   '$.beforeOver');
 update node set json = json_remove(json, '$.windowStart') where json_type(json, '$.windowStart') is not null;
+update node set json = json_set(json, '$.stages.lookup', json('{"status":"committed"}'))
+  where ${said} and json_type(json, '$.stages.lookup') is null
+    and not (json_extract(json, '$.proseStatus') = 'stopped' and not ${prose});
 `
 
 /** Every stored node in the shape above. */

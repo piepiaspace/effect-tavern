@@ -30,9 +30,12 @@ export type StageRecord = typeof StageRecord.Type
  *  taken as the commit. */
 export type Degraded = "inspect_as_commit"
 
-/** A node's stage outcomes, sparse. lookup is keyed
- *  only when it degraded (failed, the turn went on without it); narrate only when its prose failed (`proseStatus:
- *  "failed"`, with the fault) or was cut off upstream (`"truncated"`). */
+/** A node's stage outcomes, sparse. lookup is keyed once the turn's lookup settled, its snapshot (deliveries, `read`,
+ *  recalled notes) on the node: `committed`, or `failed` when it degraded and the turn went on without it; a reword or
+ *  an edit carries its original's. No key: no lookup settled on the node (a greeting, or a run that ended before its
+ *  lookup did), so a narrate retry looks up once; with one, the retry narrates from what is stored, with no call.
+ *  narrate is keyed only when its prose failed (`proseStatus: "failed"`, with the fault) or was cut off upstream
+ *  (`"truncated"`). */
 export const StageMap = Schema.Struct({
   lookup: Schema.optionalKey(StageRecord),
   narrate: Schema.optionalKey(StageRecord),
@@ -51,7 +54,8 @@ export type StageKey = keyof StageMap
  *  or its lookup failed, or the process died); "stopped": the player halted it, mid-stream or before a word;
  *  "truncated": upstream cut it after some prose (a content filter, a failed continuation, a broken stream), and the
  *  part written stands. A "failed" node, or a "stopped" one with no prose, narrates again in place (`runStage`
- *  narrate). Whether the story ends there is the node's `over`, apart from this. */
+ *  narrate), from the lookup it landed when `stages.lookup` says one settled. Whether the story ends there is the
+ *  node's `over`, apart from this. */
 export const ProseStatus = Schema.Literals([
   "pending",
   "generated",

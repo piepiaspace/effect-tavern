@@ -1,7 +1,7 @@
 // High-cohesion Context Engine deep module facade (Stage A).
 import type { Model } from "@effect-tavern/provider"
 import { makePostTurn } from "./post-turn.ts"
-import { makePrepareTurn } from "./pre-turn.ts"
+import { makePrepareTurn, makeRecalled } from "./pre-turn.ts"
 import { shouldUseRecordCodeMode, type ContextEngineDeps } from "./shared.ts"
 
 export * from "./dream.ts"
@@ -23,6 +23,7 @@ export const createContextEngine = (deps: ContextEngineDeps) => {
 
   return {
     prepareTurn,
+    recalled: makeRecalled(deps),
     prepareMotifs,
     runDream,
     runRecordCodeMode,

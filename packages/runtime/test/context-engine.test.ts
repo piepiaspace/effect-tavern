@@ -451,7 +451,7 @@ test("host.decide enforces concurrency cap 4 and aggregates small-model usage in
 
   const g = S.greet({ text: "Start." }).node!
   const { node, calls } = await collect(S.advance({ parent: g.id, input: { text: "probe" } }))
-  assert.equal(node.stages?.lookup, undefined)
+  assert.deepEqual(node.stages?.lookup, { status: "committed" })
   assert.ok(maxInFlight <= 4)
   const lookupCall = calls.find((c) => c.phase === "lookup" && !c.via)
   assert.ok(lookupCall)
@@ -706,7 +706,7 @@ test("sandbox host.lore exposes unheld sections, and planDeliveries catches >8 c
 
   const g = S.greet({ text: "Opening." }).node!
   const t1 = (await collect(S.advance({ parent: g.id, input: { text: "turn 1" } }))).node
-  assert.equal(t1.stages?.lookup, undefined)
+  assert.deepEqual(t1.stages?.lookup, { status: "committed" })
 
   // Turn 2: the over-cap commit is refused and retried within the same lookup
   const t2 = (await collect(S.advance({ parent: t1.id, input: { text: "turn 2" } }))).node

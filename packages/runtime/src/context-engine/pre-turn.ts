@@ -115,7 +115,6 @@ export interface PrepareTurnInput {
   readonly anchorNodeId: NodeId | null
   readonly seed: number
   readonly boundary: boolean
-  readonly reused: boolean
   /** Whether the turn recalls (the plan's `lookup`): the decision model's and the lookup model's choice of lore and
    *  notes. Without it, the turn still takes what the player invoked and what the gate offers, with no call. */
   readonly recall: boolean
@@ -130,7 +129,6 @@ export interface PrepareTurnInput {
   readonly activeWindowIds?: ReadonlySet<NodeId>
   readonly deliveries: DeliverySnapshot[]
   readonly looked: Disclosure[]
-  readonly baseRecalledNotes?: readonly NoteRecallSnapshot[]
   readonly runGate: (before: readonly Disclosure[]) => {
     readonly offered: readonly Disclosure[]
     readonly disclosures: readonly Disclosure[]
@@ -146,10 +144,36 @@ export interface PrepareTurnResult {
   readonly stages: { -readonly [K in StageKey]?: StageRecord }
 }
 
+export interface Recalled {
+  readonly recalledNotes: readonly NoteRecallSnapshot[]
+  readonly recalledBodies: ReadonlyMap<ObjectId, string>
+}
+
+/** Recalled notes with their bodies (`preloaded` first, the story's store for the rest); a note whose body is gone is
+ *  left out. */
+export const makeRecalled =
+  ({ evidence }: Pick<ContextEngineDeps, "evidence">) =>
+  (snapshots: readonly NoteRecallSnapshot[], preloaded?: ReadonlyMap<ObjectId, string>): Recalled => {
+    if (!snapshots.length) return { recalledNotes: [], recalledBodies: new Map() }
+    const bodies = new Map<ObjectId, string>()
+    const missing: ObjectId[] = []
+    for (const n of snapshots) {
+      const hit = preloaded?.get(n.bodyHash)
+      if (hit !== undefined) bodies.set(n.bodyHash, hit)
+      else if (!bodies.has(n.bodyHash)) missing.push(n.bodyHash)
+    }
+    if (missing.length) {
+      for (const [hash, body] of evidence.readNoteBodies(missing)) bodies.set(hash, body)
+    }
+    const kept = snapshots.filter((n) => bodies.has(n.bodyHash))
+    return { recalledNotes: kept, recalledBodies: bodies }
+  }
+
 export const makePrepareTurn = (deps: ContextEngineDeps) => {
   const { compiledState, ask, evidence, runCodeModeEffect } = deps
   const hasSandbox = Boolean(runCodeModeEffect)
   const sandbox = sandboxSessionFor(deps)
+  const bindRecalled = makeRecalled(deps)
 
   /** A turn's lookup (the lookup capability): what it delivers, the notes it recalls with their bodies, and what it
    *  disclosed. None when the run was stopped first. A lookup pass sends the last scene whole (`exposure`). */
@@ -162,7 +186,6 @@ export const makePrepareTurn = (deps: ContextEngineDeps) => {
         anchorNodeId,
         seed,
         boundary,
-        reused,
         recall,
         input,
         openState,
@@ -173,46 +196,12 @@ export const makePrepareTurn = (deps: ContextEngineDeps) => {
         activeWindowIds,
         deliveries: initialDeliveries,
         looked,
-        baseRecalledNotes,
         runGate,
         applyOffers,
       } = args
 
       let deliveries = [...initialDeliveries]
       const stages: { -readonly [K in StageKey]?: StageRecord } = {}
-
-      const bindRecalled = (
-        snapshots: readonly NoteRecallSnapshot[],
-        preloaded?: ReadonlyMap<ObjectId, string>,
-      ): {
-        readonly recalledNotes: readonly NoteRecallSnapshot[]
-        readonly recalledBodies: ReadonlyMap<ObjectId, string>
-      } => {
-        if (!snapshots.length) return { recalledNotes: [], recalledBodies: new Map() }
-        const bodies = new Map<ObjectId, string>()
-        const missing: ObjectId[] = []
-        for (const n of snapshots) {
-          const hit = preloaded?.get(n.bodyHash)
-          if (hit !== undefined) bodies.set(n.bodyHash, hit)
-          else if (!bodies.has(n.bodyHash)) missing.push(n.bodyHash)
-        }
-        if (missing.length) {
-          for (const [hash, body] of evidence.readNoteBodies(missing)) bodies.set(hash, body)
-        }
-        const kept = snapshots.filter((n) => bodies.has(n.bodyHash))
-        return { recalledNotes: kept, recalledBodies: bodies }
-      }
-
-      if (reused) {
-        const bound = bindRecalled(baseRecalledNotes ?? [])
-        return {
-          deliveries,
-          recalledNotes: bound.recalledNotes,
-          recalledBodies: bound.recalledBodies,
-          disclosures: looked,
-          stages,
-        }
-      }
 
       const hasInput = Boolean(input.text || input.note || input.invoke?.length)
       const lookup = contextLookup(resources, latest([...resident, ...deliveries]))

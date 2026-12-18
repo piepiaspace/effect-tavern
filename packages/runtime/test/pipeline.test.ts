@@ -145,7 +145,7 @@ test("Stop during polish keeps the narrated node and starts no settlement calls"
   assert.equal(called.at(-1), "polish")
 })
 
-test("an edit lands the player's prose first, whatever the models do after, with no stages or polish of the old", async () => {
+test("an edit lands the player's prose first, whatever the models do after, on its original's lookup alone", async () => {
   const S0 = makeSession({ card, rows: () => recordingPlayer, model: scripted({}) })
   const opening = S0.greet(card.greetings[0]).node!
   await Effect.runPromise(outcome(S0.advance({ parent: opening.id, input: { text: "我拔剑。" } })))
@@ -166,10 +166,11 @@ test("an edit lands the player's prose first, whatever the models do after, with
     assert.ok(Exit.isSuccess(exit), Exit.isFailure(exit) ? String(Cause.squash(exit.cause)) : "")
     const edited = dead.log.nodes.get(dead.log.head!)!
     assert.deepEqual([edited.sibling, prose(edited), edited.rawProse], ["edit", text, undefined])
-    // nothing of the version it was made from: no lookup, narration or polish outcome, no raw prose; what is
-    // there is this edit's own (its record and theaters, failed with no model)
-    for (const kept of ["lookup", "narrate", "polish", "passage"] as const)
-      assert.equal(edited.stages?.[kept], undefined, kept)
+    // nothing of the version it was made from but its lookup, settled (what it landed, read with no call; a
+    // greeting's edit is a greeting, with none): no narration or polish outcome, no raw prose; the rest is this
+    // edit's own (its record and theaters, failed with no model)
+    assert.deepEqual(edited.stages?.lookup, target === t.id ? { status: "committed" } : undefined)
+    for (const kept of ["narrate", "polish", "passage"] as const) assert.equal(edited.stages?.[kept], undefined, kept)
     if (target === t.id) {
       assert.equal(edited.stages?.record?.status, "failed")
     }
