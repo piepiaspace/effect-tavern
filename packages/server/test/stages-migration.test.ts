@@ -41,7 +41,7 @@ test("v25 libraries receive the v26 routing and stage cleanup", () => {
     db.query("insert into node(story,id,parent,json) values(1,1,0,?)").run(
       JSON.stringify({ id: 1, parent: 0, stages: { check: { status: "committed" } } }),
     )
-    db.exec("alter table story drop column policy; pragma user_version=25")
+    db.exec("alter table story drop column policy; alter table story drop column budget; pragma user_version=25")
     db.close()
     open(file).close()
     const after = new Database(file)
@@ -143,7 +143,7 @@ test("v17 → v18: every old settlement and passage status becomes the node's st
         JSON.stringify({ phase: "record" }),
       )
     })
-    db.exec("alter table story drop column policy; pragma user_version = 17")
+    db.exec("alter table story drop column policy; alter table story drop column budget; pragma user_version = 17")
     db.close()
 
     open(file).close()
@@ -219,7 +219,7 @@ test("v28 libraries lose the director whole: the card's spec, a node's notebook 
         stages: { direct: { status: "failed" }, record: { status: "committed" } },
       }),
     )
-    db.exec("alter table story drop column policy; pragma user_version=28")
+    db.exec("alter table story drop column policy; alter table story drop column budget; pragma user_version=28")
     db.close()
     open(file).close()
     const after = new Database(file)

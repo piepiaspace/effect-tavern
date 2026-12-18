@@ -20,6 +20,7 @@ import {
 } from "@effect-tavern/runtime/src/fragment.ts"
 import { type Key, t } from "./i18n.ts"
 import type { HatId } from "@effect-tavern/runtime/src/ids.ts"
+import type { WindowSetting } from "@effect-tavern/runtime/src/budget.ts"
 import { identify, type Names } from "@effect-tavern/provider/src/names.ts"
 import { modelRows } from "./model-name.ts"
 import type { Pair, Routing } from "./store.ts"
@@ -473,12 +474,12 @@ export const withMainHat =
     const { hat: _, ...rest } = r
     return id ? { ...rest, hat: id } : rest
   }
-/** Global history fold threshold ratio (0.1–1; omitted at default 0.5). */
-export const withFoldThreshold =
-  (ratio: number | undefined) =>
+/** The player's window ceiling for every story (runtime budget.ts `WindowSetting`); none is the default. */
+export const withBudget =
+  (budget: WindowSetting | undefined) =>
   (r: Routing): Routing => {
-    const { foldThreshold: _, ...rest } = r
-    return ratio === undefined || ratio === 0.5 ? rest : { ...rest, foldThreshold: ratio }
+    const { budget: _, ...rest } = r
+    return budget ? { ...rest, budget } : rest
   }
 /** A stage's template from its menu value (`stageHatValue`): `""` follows the main one, `HAT_NONE` is none; an empty
  *  `stageHats` is left out. */

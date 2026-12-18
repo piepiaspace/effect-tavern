@@ -54,7 +54,7 @@ import {
 import { migrateLocalAssembly, type OldPack, type LegacyProduct } from "./sqlite-writing.ts"
 import { migrateStateTree, migrateStateTreeRemnants } from "./sqlite-state-tree.ts"
 import { migrateCutDirector } from "./sqlite-cut-director.ts"
-import { migrateStoryPolicy } from "./sqlite-story-policy.ts"
+import { migrateStoryPolicy, migrateWindowBudget } from "./sqlite-story-policy.ts"
 import { migrateCausalNodes } from "./sqlite-causal-nodes.ts"
 import {
   checkpointStore,
@@ -438,11 +438,9 @@ const steps: readonly (string | ((db: Database) => void))[] = [
   // a card's bundle files (#265): stored objects, and the paths the card and its anchor map onto them (sqlite-media.ts)
   MEDIA_TABLES_SQL,
   NAMES_TABLE_SQL, // dated, so the newer of the row and the vendored baseline is the one in force
-  // #348, one step: a node's facts by source, and the stage policy as the only switch (the dreaming switches go)
-  (db) => {
-    migrateCausalNodes(db)
-    migrateStoryPolicy(db)
-  },
+  // #348, one step: a node's facts by source, the stage policy as the only switch (the dreaming switches go), and the
+  // window's budget as the player's ceiling in tokens (the fold threshold goes)
+  (db) => [migrateCausalNodes, migrateStoryPolicy, migrateWindowBudget].forEach((step) => step(db)),
 ]
 const latest = baseline + steps.length
 const upgrade = (db: Database, version: number) => {

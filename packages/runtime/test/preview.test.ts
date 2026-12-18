@@ -13,7 +13,7 @@ import type { Rows } from "../src/layer.ts"
 import { prepareHat } from "../src/capabilities/prompt-parts.ts"
 import { previewNarrate, type PreviewNarrateResult } from "../src/preview.ts"
 import { makeSession, type Event } from "../src/session.ts"
-import { policyFor } from "../src/projection.ts"
+import { windowBudget } from "../src/budget.ts"
 import * as Log from "../src/log.ts"
 
 // A result at the facet its input named.
@@ -320,7 +320,7 @@ test("Exact SDK message parity: makeSession live `narrate` vs previewNarrate + w
       card,
       rows: () => rows,
       hat: (id) => (id === hat.id ? hat : undefined),
-      policy: policyFor(128000),
+      policy: windowBudget({ contextTokens: 128000 }),
       model: (phase) => {
         const m = fake((o) => {
           if (phase === "narrate") {

@@ -32,7 +32,8 @@ import { type PackEntry, type Rows } from "./layer.ts"
 import { type Disclosure, type Lore } from "./lore.ts"
 import { expand, expandInput, unfilled, type Names } from "./names.ts"
 import { conditionChildren, unlockPath, unlocks } from "./paths.ts"
-import { boundaryIndex, policyFor, type WindowBudgetPolicy } from "./projection.ts"
+import { boundaryIndex } from "./projection.ts"
+import { windowBudget, type WindowBudget, type WindowView } from "./budget.ts"
 import { labels } from "./phrase.ts"
 import { echoEnabled } from "./pipeline/motifs.ts"
 import { applyPatch, fieldLabel, getAtPointer, type FieldKind } from "./state.ts"
@@ -64,7 +65,6 @@ export interface PreviewConnectionMeta {
   reasoningBack: boolean
   cache?: CacheMode
   contextTokens?: number
-  foldThreshold?: number
   providerId?: string
   providerName?: string
   modelId?: string
@@ -143,8 +143,9 @@ interface Assumed {
 export type PreviewNarrateInput = {
   hat?: Hat
   connection: Omit<PreviewConnectionMeta, "toolChoice" | "tool" | "wrap">
-  /** The fold policy the story's next turn runs under; absent, it is read off the connection's context window. */
-  policy?: WindowBudgetPolicy
+  /** The window's budget the story's next turn runs under (library.ts `budget`); absent, the connection's context
+   *  under the default ceiling. */
+  budget?: WindowBudget
   input?: Input
 } & (
   | { facet: "hat" }
@@ -238,6 +239,8 @@ export type PreviewNarrateResult = PreviewCut &
           branchHead: NodeId | null
           turnCount: number
           foldStart: number
+          /** The window as the next turn here cuts it. */
+          window: Required<Pick<WindowView, "cut">> & WindowView
           summarized: boolean
           summaryRange?: { from: number; to: number }
           settlementFailed: boolean
@@ -363,8 +366,8 @@ export const previewNarrate = (opts: PreviewNarrateInput): PreviewNarrateResult 
   const R = A.resolved
   const by = labels(compiledState)
   const L = A.lore
-  const policy = opts.policy ?? policyFor(connection.contextTokens, connection.foldThreshold)
-  const derived = derivedFor(story?.memo ?? makeTurnMemoCore(), A, () => policy)
+  const budget = opts.budget ?? windowBudget({ contextTokens: connection.contextTokens })
+  const derived = derivedFor(story?.memo ?? makeTurnMemoCore(), A, () => budget)
 
   const diagnostics: PreviewDiagnostic[] = []
   const extraOmitted: OmittedItem[] = []
@@ -854,6 +857,13 @@ export const previewNarrate = (opts: PreviewNarrateInput): PreviewNarrateResult 
         branchHead: story.branchHead,
         turnCount: basePath.length,
         foldStart,
+        window: {
+          budget,
+          cut: {
+            tokens: here.window().tokens,
+            ...(here.window().cutAfter !== undefined && { cutAfter: here.window().cutAfter }),
+          },
+        },
         summarized: sum !== undefined,
         ...(sum && { summaryRange: { from: sum.from, to: sum.to } }),
         settlementFailed,

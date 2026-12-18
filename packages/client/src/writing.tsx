@@ -15,6 +15,7 @@ import { close } from "./pages.ts"
 import { pendingTable } from "./pending.ts"
 import { policyWith, PolicyRows } from "./policy-fields.tsx"
 import { previewFromPlay } from "./prompt-tree-state.ts"
+import { StoryBudget } from "./story-budget.tsx"
 import { openSettings } from "./settings-navigation.ts"
 import { activeOf, card, cardTitle, isFreeChat, log, packs, stories, tabs } from "./store.ts"
 import { onCardPage, pendingLocalWrite, pickLocalPack, pickStoryPack, setStoryPolicy, toggleAsset } from "./wire.ts"
@@ -323,6 +324,7 @@ export const WritingPage = () => {
               </section>
             )}
           </Show>
+          <StoryBudget story={story()} />
         </div>
         <OutputsSection pageEl={() => pageEl} on={outputOn} onToggle={(p) => void toggleOutput(p)} />
       </article>

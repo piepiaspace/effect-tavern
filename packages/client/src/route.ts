@@ -35,6 +35,7 @@ const storyRoutes: Record<StoryRoute, true> = {
   "PUT /stories/:id": true,
   "DELETE /stories/:id": true,
   "GET /card": true,
+  "GET /budget": true,
   "GET /context": true,
   "GET /nodes": true,
   "DELETE /nodes/:id": true,

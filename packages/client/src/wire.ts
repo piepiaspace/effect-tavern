@@ -33,6 +33,7 @@ import type { Probe, Provider, SecretView } from "@effect-tavern/provider/src/pr
 import type { Card } from "@effect-tavern/runtime/src/card.ts"
 import type { StorybookSpec } from "@effect-tavern/runtime/src/storybook.ts"
 import type { PipelinePolicy } from "@effect-tavern/runtime/src/plan.ts"
+import type { WindowSetting } from "@effect-tavern/runtime/src/budget.ts"
 import type { Hat } from "@effect-tavern/runtime/src/fragment.ts"
 import { acceptListing, fetchStories, postAction, readStoryEvents } from "./story-wire.ts"
 import { callStory as call, req, request } from "./route.ts"
@@ -258,6 +259,9 @@ export const starStory = (id: StoryId, starred: boolean): Promise<void> => patch
 export const followStoryPersona = (id: StoryId): Promise<void> => stage.wrote(patchStory(id, { follow: true }))
 export const pickStoryPersona = (id: StoryId, persona: PersonaId | null): Promise<void> =>
   stage.wrote(patchStory(id, { persona }))
+/** This story's window ceiling (runtime budget.ts; null: the install's). */
+export const setStoryBudget = (id: StoryId, budget: WindowSetting | null): Promise<void> =>
+  stage.wrote(patchStory(id, { budget }))
 /** This story's stage policy, whole (null: every stage follows the card). */
 export const setStoryPolicy = (id: StoryId, policy: PipelinePolicy | null): Promise<void> =>
   stage.wrote(patchStory(id, { policy }))

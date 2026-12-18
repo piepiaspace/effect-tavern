@@ -19,8 +19,8 @@ import {
   projectModelTranscript,
   resolveDeterministicWindow,
   type PlayerCatalogItem,
-  type WindowBudgetPolicy,
 } from "./projection.ts"
+import type { WindowBudgetPolicy } from "./budget.ts"
 import { fieldMeta, getAtPointer, type CompiledState } from "./state.ts"
 import type { CompiledLogic } from "./state-check.ts"
 import { settlePureDiverts, startKnots, type KnotId } from "./storybook.ts"

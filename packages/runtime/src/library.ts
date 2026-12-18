@@ -9,6 +9,7 @@ import type { Local, shown } from "./layer.ts"
 import type { Facets } from "./assembly.ts"
 import type { Phase } from "./session.ts"
 import type { PipelinePolicy } from "./plan.ts"
+import type { WindowSetting } from "./budget.ts"
 
 /** Number a colliding name within an asset collection, skipping the asset being renamed and both
  *  spellings of an existing numbered name (e.g. "模板 2" and "模板2"). */
@@ -103,6 +104,7 @@ export interface StoredStory {
   pack: PackId | null
   persona: PersonaId | null
   policy: PipelinePolicy | null // the player's stage policy for the story, the outer clamp (plan.ts); null: none
+  budget: WindowSetting | null // the player's window ceiling for the story (projection.ts `windowBudget`); null: the install's
   updated: number
   turns: number
   last: Input | null

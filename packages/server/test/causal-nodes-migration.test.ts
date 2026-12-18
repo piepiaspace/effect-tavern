@@ -67,7 +67,7 @@ test("v32 → v33: each node's facts by source, its prose status and its over, e
     }
     db.prepare("insert into call (story, node, json) values (1, 1, ?)").run(JSON.stringify({ phase: "record" }))
     db.exec(
-      "alter table story drop column policy; alter table story add column dreaming integer; pragma user_version = 32",
+      "alter table story drop column policy; alter table story drop column budget; alter table story add column dreaming integer; pragma user_version = 32",
     )
     db.close()
 

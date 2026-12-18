@@ -387,8 +387,8 @@ test("a story that does not dream still keeps its window's handoff at the prewar
     const data = open(":memory:")
     const lib = library({ data, model: () => model })
     try {
-      // a tenth of the default 128K window: prewarm at 6400 tokens, which the first long scene passes
-      data.routing.write({ foldThreshold: 0.1 })
+      // a ceiling of 9600: prewarm at 6400 tokens, which the first long scene passes
+      data.routing.write({ budget: { ceiling: 9600 } })
       lib.cards.install(chat, { via: "file" })
       const story = lib.stories.create(chat.id)
       lib.stories.patch(story, { policy: { dream: own } })

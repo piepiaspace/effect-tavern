@@ -6,6 +6,7 @@ import { CardId, StoryId } from "@effect-tavern/runtime/src/ids.ts"
 // lazily creates the free-chat card and starts a story directly in reader, Workshop and Settings -> Cards hide the
 // built-in card while preserving any legacy user card with the same id, and WritingPage labels its scope as free chat.
 import { render } from "@solidjs/web"
+import { windowBudget } from "@effect-tavern/runtime/src/budget.ts"
 import { cardView } from "@effect-tavern/runtime/src/session.ts"
 import { Show } from "solid-js"
 import { read } from "../src/bridge.ts"
@@ -92,6 +93,7 @@ globalThis.fetch = tracked(async (input: RequestInfo | URL, init?: RequestInit) 
     return new Response(null, { status: 204 })
   }
   if (path.endsWith("/models/names")) return Response.json({ version: "", names: {} })
+  if (path === "/budget") return Response.json({ budget: windowBudget(), cut: { tokens: 0 } })
   return Response.json([])
 })
 

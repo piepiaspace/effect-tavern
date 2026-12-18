@@ -4,6 +4,7 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { scaffold } from "@effect-tavern/runtime/support/author.ts"
+import { windowBudget } from "@effect-tavern/runtime/src/budget.ts"
 import { createServer } from "node:http"
 import type { AddressInfo } from "node:net"
 import { run as tavern } from "../bin/tavern.ts"
@@ -129,6 +130,23 @@ test("In process: run(argv, world) with the world's stdout and stderr as strings
     assert.deepEqual(await policy("dream=card", "offstage=card"), { id, policy: null })
     assert.equal((await run(["story", "policy", String(id), "dreaming=off"])).code, 2)
     assert.ok((await done("story", "--help")).includes("policy"))
+    // the context budget: the install's and a story's ceiling, each beside what the model holds; the story's own cut
+    const budget = async (...args: string[]) => JSON.parse(await done(...args, "--json"))
+    assert.deepEqual((await budget("budget")).budget, windowBudget())
+    assert.deepEqual((await budget("budget", "20000")).budget, windowBudget({}, { install: { ceiling: 20_000 } }))
+    const story = await budget("story", "budget", String(id))
+    assert.deepEqual(
+      [story.budget.ceiling, story.budget.from, story.cut],
+      [20_000, "install", { tokens: story.cut.tokens }],
+    )
+    assert.deepEqual((await budget("story", "budget", String(id), "model")).budget.binds, "model")
+    assert.deepEqual(JSON.parse(await done("story", "list", "--json"))[0].budget, { ceiling: null })
+    assert.equal(
+      await done("story", "budget", String(id), "install"),
+      `Story ${id}\nceiling\t20000 (install's)\nplayer\t20000 (install)\nmodel\t112000\nwindow\t${story.cut.tokens}\n`,
+    )
+    assert.equal((await budget("budget", "default")).budget.ceiling, 48_000)
+    assert.equal((await run(["budget", "lots"])).code, 2)
     assert.deepEqual(JSON.parse(await done("story", "remove", String(id), "--json")), { id, removed: true })
     // `story delete` stays for one release, out of help
     const again = JSON.parse(await done("story", "new", "one", "--json")).id

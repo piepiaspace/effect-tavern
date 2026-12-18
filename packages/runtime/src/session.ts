@@ -3,14 +3,8 @@
 import { type HatId, ModelId, type NodeId, ProviderId, StoredHatId } from "./ids.ts"
 import { Rejected } from "./rejected.ts"
 import { NoModel, ConnectionError } from "@effect-tavern/provider/src/providers.ts"
-import {
-  policyFor,
-  timelineNode,
-  turnDetail,
-  type ActiveContextView,
-  type TimelineNode,
-  type WindowBudgetPolicy,
-} from "./projection.ts"
+import { timelineNode, turnDetail, type ActiveContextView, type TimelineNode } from "./projection.ts"
+import { windowBudget, WindowSetting, type WindowBudgetPolicy } from "./budget.ts"
 import {
   type OnExchange,
   type Exchange,
@@ -64,7 +58,8 @@ export const Pair = Schema.Struct({ provider: ProviderId, model: ModelId })
 export const Routing = Schema.Struct({
   default: Schema.optionalKey(Pair),
   hat: Schema.optionalKey(StoredHatId),
-  foldThreshold: Schema.optionalKey(Schema.Number),
+  /** The player's window ceiling for every story that keeps none of its own (projection.ts `windowBudget`). */
+  budget: Schema.optionalKey(WindowSetting),
   stages: Schema.optionalKey(
     Schema.Struct(Object.fromEntries([...phases, "author"].map((p) => [p, Schema.optionalKey(Pair)]))),
   ),
@@ -77,7 +72,7 @@ export const Routing = Schema.Struct({
 export type Routing = {
   default?: typeof Pair.Type
   hat?: HatId
-  foldThreshold?: number
+  budget?: WindowSetting
   stages?: Partial<Record<Phase | "author", typeof Pair.Type>>
   stageHats?: Partial<Record<HatPhase, HatId | null>>
 }
@@ -189,7 +184,7 @@ export const makeSession = ({
   decision: decisionFor,
   store,
   hat,
-  policy: P = policyFor(),
+  policy: P = windowBudget(),
   preparePure,
   runCodeModeEffect,
   evidence,
@@ -207,8 +202,8 @@ export const makeSession = ({
   decision?: (onExchange?: OnExchange) => BoundDecision | undefined
   store?: Store // the log's persistence, with the calls filed beside each node; none = in memory
   hat?: (id: string) => Hat | undefined // a connection's hat by id, read per request (library.ts); none = no hat
-  // the fold boundary, a value or read on every fold (library.ts: the narrate model's window, so a routing edit is in
-  // force from the next request); tests pass a small budget to fold short scripted prose
+  // the window's budget, a value or read on every fold (library.ts `budget`: the narrate model's and the player's, so
+  // an edit of either is in force from the next request); tests pass a small budget to fold short scripted prose
   policy?: WindowBudgetPolicy | (() => WindowBudgetPolicy)
   /** Optional QuickJS pure-logic compiler for inline `Card` values with `card.logic`. */
   preparePure?: (source: string) => PureInvoker
@@ -383,6 +378,8 @@ export const makeSession = ({
     readable: (nodeId: NodeId | null) => now().derived.at(chain(nodeId)).lookup().units(),
     /** Resource snapshots currently resident on the path at `nodeId` (permanent and in-window deliveries). */
     resident: (nodeId: NodeId | null) => now().derived.at(chain(nodeId)).resident(),
+    /** The model transcript's window on the path to `nodeId`, the head's by default (projection.ts). */
+    window: (nodeId: NodeId | null = held.log.head) => now().derived.at(chain(nodeId)).window(),
     activeContext: (nodeId: NodeId | null): ActiveContextView => {
       if (nodeId !== null && !held.log.nodes.has(nodeId)) throw new Rejected({ message: "no node " + nodeId })
       const S = now()

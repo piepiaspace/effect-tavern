@@ -10,6 +10,7 @@ import type { NodeMedia } from "./media.ts"
 import { noteDirection } from "./request.ts"
 import type { Event, Phase } from "./session.ts"
 import type { CompiledState } from "./state.ts"
+import type { WindowBudgetPolicy } from "./budget.ts"
 import type { ActiveKnotView } from "./storybook.ts"
 import type { Theater } from "./theater.ts"
 import { tokens } from "./tokens.ts"
@@ -330,31 +331,6 @@ export const projectModelTranscript = (path: readonly Turn[]): readonly Transcri
   return out
 }
 
-/** The budget a window is cut to. The model's capacity sets it today (`policyFor`); a ceiling of the player's own would
- *  be another source of the same value. */
-export interface WindowBudgetPolicy {
-  /** The most the window holds, the standing head included, in tokens. */
-  readonly ceiling: number
-  /** The window's tail past its last handoff at which the next handoff is prewarmed (dreamer.ts `prepareHandoff`). */
-  readonly prewarm: number
-  /** The fewest exchanges a cut keeps, whatever it costs; interludes never count. */
-  readonly keep: number
-}
-export const DEFAULT_CONTEXT_TOKENS = 128_000
-export const PREWARM_CAP = 32_000
-export const CEILING_CAP = 48_000
-export const MIN_KEEP_EXCHANGES = 4
-const SHARE = 0.5
-const RESERVE = 8_000
-/** The budget for a model's context window: `threshold` of it, less a reserve, capped; at 1 the window is never cut. */
-export const policyFor = (contextTokens?: number, threshold = SHARE): WindowBudgetPolicy => {
-  const ratio = Number.isFinite(threshold) ? Math.max(0.1, Math.min(1, threshold)) : SHARE
-  if (ratio >= 1) return { ceiling: Infinity, prewarm: Infinity, keep: MIN_KEEP_EXCHANGES }
-  const budget = Math.floor((contextTokens ?? DEFAULT_CONTEXT_TOKENS) * ratio)
-  const ceiling = Math.min(CEILING_CAP, Math.max(0, budget - Math.min(RESERVE, Math.floor(budget * 0.25))))
-  return { ceiling, prewarm: Math.min(PREWARM_CAP, Math.floor((ceiling * 2) / 3)), keep: MIN_KEEP_EXCHANGES }
-}
-
 export interface ResolvedTranscriptWindow {
   /** The entries kept, from the cut on. */
   readonly entries: readonly TranscriptEntry[]
@@ -371,10 +347,15 @@ export interface ResolvedTranscriptWindow {
 const firstNode = (e: TranscriptEntry) => (e.kind === "exchange" ? e.nodeId : e.fromNode)
 const lastNode = (e: TranscriptEntry) => (e.kind === "exchange" ? e.nodeId : e.toNode)
 /** The window over a transcript: a pure function of the entries, the handoffs on their nodes, the standing head and the
- *  budget, so the CLI, the prompt tree, a preview and a live turn cut the same, before and after a restart. Nothing of
- *  it is stored. A cut rests right after a handoff (the summary then meets the window with no gap), the earliest that
- *  fits; with none that fits it keeps the most that does; and it never drops below `keep` exchanges nor opens on prose
- *  whose line it dropped. Node ids grow along a path. The cut only moves back as the budget grows. */
+ *  budget, so the CLI, the prompt tree, a preview and a live turn cut the same, before and after a restart, the cache
+ *  warm or gone. Nothing of it is stored.
+ *  The cut moves in jumps. It rests only on the transcript's resting points, which the path and its handoffs alone fix:
+ *  each handoff's checkpoint (the summary then meets the window with no gap), a stride past the one before; then, past
+ *  the last of them, the path's own marks, the first entry each stride of its tokens on. The cut is the first resting
+ *  point that fits, so it stays put while turns append under the ceiling and moves only once the window overflows, at
+ *  least a stride on, and the next turns append under an unchanged prefix again. It never drops below `keep`
+ *  exchanges, never opens on prose whose line it dropped nor inside an interlude, and only moves back as the budget
+ *  grows. Node ids grow along a path. */
 export const resolveDeterministicWindow = (
   entries: readonly TranscriptEntry[],
   handoffsByNode: ReadonlyMap<NodeId, string>,
@@ -382,16 +363,15 @@ export const resolveDeterministicWindow = (
   policy: WindowBudgetPolicy,
 ): ResolvedTranscriptWindow => {
   const n = entries.length
-  const suffix = Array<number>(n + 1).fill(0)
+  const before = Array<number>(n + 1).fill(0) // the tokens of the entries before each, from the epoch's start
+  for (let i = 0; i < n; i++) before[i + 1] = before[i] + entries[i].tokens
   const exchanges = Array<number>(n + 1).fill(0)
   const opens = Array<boolean>(n + 1).fill(true) // the next exchange carries its line
   for (let i = n - 1; i >= 0; i--) {
     const e = entries[i]
-    suffix[i] = suffix[i + 1] + e.tokens
     exchanges[i] = exchanges[i + 1] + (e.kind === "exchange" ? 1 : 0)
     opens[i] = e.kind === "exchange" ? e.user !== undefined : opens[i + 1]
   }
-  const fits = (i: number) => headTokens + suffix[i] <= policy.ceiling
   let maxStart = 0
   for (let i = n - 1; i > 0; i--)
     if (exchanges[i] >= Math.max(1, policy.keep) && opens[i]) {
@@ -403,20 +383,20 @@ export const resolveDeterministicWindow = (
     const e = entries.findIndex((x) => lastNode(x) >= h)
     return { h, at: e < 0 ? n : lastNode(entries[e]) === h ? e + 1 : e }
   })
-  const valid = (i: number) => i > 0 && i <= maxStart && opens[i]
-  let start = 0
-  if (!fits(0)) {
-    const rests = after.filter((c) => valid(c.at)).map((c) => c.at)
-    start = Math.min(...rests.filter(fits))
-    if (!Number.isFinite(start)) {
-      start = maxStart
-      for (let i = 1; i < maxStart; i++)
-        if (valid(i) && fits(i)) {
-          start = i
-          break
-        }
+  const opensAt = (i: number) => i > 0 && i < n && opens[i]
+  const stride = Math.max(1, policy.stride)
+  const rests: number[] = []
+  for (const at of [...new Set(after.map((c) => c.at))].filter(opensAt).sort((a, b) => a - b))
+    if (!rests.length || before[at] >= before[rests.at(-1)!] + stride) rests.push(at)
+  for (let i = (rests.at(-1) ?? 0) + 1, from = before[i - 1]; i < n; i++)
+    if (opensAt(i) && before[i] >= from + stride) {
+      rests.push(i)
+      from = before[i]
     }
-  }
+  // the tokens the cut must drop: a resting point fits when at least these lie before it
+  const over = headTokens + before[n] - policy.ceiling
+  const rest = over > 0 ? rests.find((i) => before[i] >= over) : 0
+  const start = Math.min(rest ?? maxStart, maxStart)
   const covering = after.filter((c) => c.at > 0 && c.at <= start).sort((a, b) => b.h - a.h)[0]
   const text = covering && handoffsByNode.get(covering.h)?.trim()
   const lastRest = Math.max(start, ...after.map((c) => c.at))
@@ -424,8 +404,8 @@ export const resolveDeterministicWindow = (
     entries: entries.slice(start),
     ...(text && { summary: { from: firstNode(entries[0]), to: covering.h, text } }),
     ...(start > 0 && { cutAfter: lastNode(entries[start - 1]) }),
-    tokens: headTokens + suffix[start],
-    uncovered: headTokens + suffix[Math.min(n, lastRest)],
+    tokens: headTokens + before[n] - before[start],
+    uncovered: headTokens + before[n] - before[Math.min(n, lastRest)],
   }
 }
 

@@ -6,7 +6,7 @@ import { assemble, prepareCard } from "../assembly.ts"
 import { Card } from "../card.ts"
 import { openTurn } from "../context-engine/pre-turn.ts"
 import { derivedFor, makeTurnMemoCore } from "../derived.ts"
-import { policyFor } from "../projection.ts"
+import { windowBudget } from "../budget.ts"
 import { withLoreOffers } from "../lore-delivery.ts"
 import { expandInput } from "../names.ts"
 import { Rejected } from "../rejected.ts"
@@ -48,7 +48,7 @@ export const executeLookup = (input: LookupInput): Effect.Effect<LookupOutput, M
     const { logic: _logic, ...card } = input.card // the card's code shapes state on a story's settle, never a lookup
     const A = assemble(prepareCard(card, 0), input.rows ?? {})
     const path = branchOf(input.turns ?? [])
-    const here = derivedFor(makeTurnMemoCore(), A, () => policyFor()).at(path)
+    const here = derivedFor(makeTurnMemoCore(), A, () => windowBudget()).at(path)
     const line = expandInput(input.input, A.resolved.names)
     const openState = here.state
     const resources = here.resources(openState)

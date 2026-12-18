@@ -7,6 +7,7 @@ import { CardId, PackId, PersonaId, StoryId } from "@effect-tavern/runtime/src/i
 import type { Origin, Persona, StoredStory } from "@effect-tavern/runtime/src/library.ts"
 import type { Input } from "@effect-tavern/runtime/src/journal.ts"
 import type { PipelinePolicy } from "@effect-tavern/runtime/src/plan.ts"
+import type { WindowSetting } from "@effect-tavern/runtime/src/budget.ts"
 import type { Layer, Local } from "@effect-tavern/runtime/src/layer.ts"
 import { batch, rows, type BatchDatabase } from "./sqlite-batch.ts"
 import { localValue } from "./sqlite-pack-edits.ts"
@@ -21,17 +22,21 @@ export interface StoryHead {
   pack: PackId | null
   yields: boolean
   policy: PipelinePolicy | null // the player's stage policy for the story; null: none
+  budget: WindowSetting | null // the player's window ceiling for the story; null: the install's
   title: string | null
   cardTitle: string
 }
 /** The stored policy: JSON its PATCH checked whole (api.ts `StoryPatchPayload`), or null. */
 const policyOf = (v: unknown): PipelinePolicy | null => (v == null ? null : (JSON.parse(v as string) as PipelinePolicy))
+/** The stored window ceiling: JSON its PATCH checked whole, or null. */
+const budgetOf = (v: unknown): WindowSetting | null => (v == null ? null : (JSON.parse(v as string) as WindowSetting))
 export const storyHead = (r: Row): StoryHead => ({
   id: StoryId.make(Number(r["id"])),
   card: CardId.make(r["card"] as string, { disableChecks: true }),
   persona: r["persona"] == null ? null : PersonaId.make(r["persona"] as string, { disableChecks: true }),
   yields: r["yields"] === 1,
   policy: policyOf(r["policy"]),
+  budget: budgetOf(r["budget"]),
   pack: r["pack"] == null ? null : PackId.make(r["pack"] as string, { disableChecks: true }),
   title: (r["title"] as string | null) ?? null,
   cardTitle: (r["cardTitle"] as string | null) ?? (r["card"] as string),
@@ -45,6 +50,7 @@ export const storyRow = (r: Row): StoredStory => ({
   persona: r["persona"] == null ? null : PersonaId.make(r["persona"] as string, { disableChecks: true }),
   pack: r["pack"] == null ? null : PackId.make(r["pack"] as string, { disableChecks: true }),
   policy: policyOf(r["policy"]),
+  budget: budgetOf(r["budget"]),
   updated: r["updated"] as number,
   turns: r["turns"] as number,
   last: r["last"] ? (JSON.parse(r["last"] as string) as Input) : null,

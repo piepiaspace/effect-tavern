@@ -450,7 +450,7 @@ test("Seam 5: a turn that jumps past the ceiling with no handoff to rest on leav
     mkTurn(5, "huge ".repeat(600)),
   ]
   const entries = projectModelTranscript(path)
-  const w = resolveDeterministicWindow(entries, new Map(), 0, { ceiling: 200, prewarm: 100, keep: 4 })
+  const w = resolveDeterministicWindow(entries, new Map(), 0, { ceiling: 200, prewarm: 100, keep: 4, stride: 1 })
   assert.equal(w.cutAfter, 1, "the window keeps its four exchanges past the ceiling")
   assert.ok(w.uncovered >= 100, "nothing covers the window: the handoff is due")
 })

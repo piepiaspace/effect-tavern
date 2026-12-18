@@ -16,7 +16,7 @@ const solidRules = Object.fromEntries(
 
 // File-length ratchet for existing >500 LOC source files: new files cap at 500, existing large files may only shrink.
 const MAX_LINES_RATCHET: Record<string, number> = {
-  "packages/client/src/settings.tsx": 1817,
+  "packages/client/src/settings.tsx": 1574,
   "packages/client/src/providers.tsx": 1552,
   "packages/runtime/src/preview.ts": 1487,
   "packages/client/src/prompt-tree.tsx": 1346,
