@@ -28,7 +28,6 @@ const MAX_LINES_RATCHET: Record<string, number> = {
   "packages/server/src/sqlite.ts": 1079,
   "packages/client/src/App.tsx": 1073,
   "packages/provider/src/call.ts": 1062,
-  "packages/client/src/readings.tsx": 1033,
   "packages/server/src/serve.ts": 899,
   "packages/client/src/polish-tab.tsx": 845,
   "packages/client/src/side.tsx": 805,

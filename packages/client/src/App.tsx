@@ -43,20 +43,11 @@ import { imeController } from "./ime.ts"
 import { Back, Check, Close, Copy, Down, Edit, Insert, Warning } from "./icons.tsx"
 import { blocks } from "./markdown.ts"
 import { Prose } from "./prose.tsx"
-import {
-  claimedNodeTheaters,
-  Demand,
-  Failed,
-  RecordSheet,
-  sameIds,
-  StageMenu,
-  SettleTurn,
-  narratesAgain,
-  Settlement,
-  Rewrite,
-  StatusPage,
-  Theater,
-} from "./readings.tsx"
+import { claimedNodeTheaters, sameIds, Theater } from "./theater-blocks.tsx"
+import { Demand, StageMenu, SettleTurn, Rewrite } from "./turn-actions.tsx"
+import { Failed, narratesAgain, Settlement } from "./stage-failures.tsx"
+import { RecordSheet } from "./turn-record.tsx"
+import { StatusPage } from "./status-page.tsx"
 import { lineOf, suggestions, versions } from "./record.ts"
 import { Shell } from "./shell.tsx"
 import { shrinkwrap } from "./shrinkwrap.ts"

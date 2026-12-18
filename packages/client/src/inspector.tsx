@@ -87,7 +87,8 @@ import {
   type Row,
 } from "./inspect.ts"
 import { compiledOf } from "./card-state.ts"
-import { KeyValues, Reading, StageFailure, Value } from "./readings.tsx"
+import { KeyValues, Reading, Value } from "./readings.tsx"
+import { StageFailure } from "./stage-failures.tsx"
 import { SearchField, Segment, WrapMark } from "./controls.tsx"
 import { Marked, RequestView } from "./request-view.tsx"
 import { previewFromPlay, sourceDestination } from "./prompt-tree-state.ts"

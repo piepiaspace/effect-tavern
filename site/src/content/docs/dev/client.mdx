@@ -15,7 +15,7 @@ On wide screens, the interface has three layers:
 | --- | --- | --- |
 | Ground | Tabs, global settings, and the card and story sidebar | `shell.tsx`, `side.tsx`, `tabs.ts` |
 | Stage | The reader, with other pages opening over it | `App.tsx`, `pages.ts` |
-| Overlays | Dialogs, pickers and record panels | `dialogs.tsx`, `readings.tsx` |
+| Overlays | Dialogs, pickers and record panels | `dialogs.tsx`, `sheet.tsx`, `turn-record.tsx` |
 
 The reader stays mounted, so opening another page never interrupts a turn in progress. Below `72rem`, the stage fills the screen and the sidebar becomes a drawer.
 

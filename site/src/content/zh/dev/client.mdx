@@ -15,7 +15,7 @@ Web 客户端位于 `packages/client`，使用 Solid 2.0 和 `@ui-sdk`。它与 
 | --- | --- | --- |
 | 底层 | 标签页、全局设置，以及卡片和故事侧栏 | `shell.tsx`、`side.tsx`、`tabs.ts` |
 | 主舞台 | 阅读器，以及覆盖在上方的各个页面 | `App.tsx`、`pages.ts` |
-| 弹层 | 对话框、选择器和记录面板 | `dialogs.tsx`、`readings.tsx` |
+| 弹层 | 对话框、选择器和记录面板 | `dialogs.tsx`、`sheet.tsx`、`turn-record.tsx` |
 
 阅读器始终保持挂载，所以打开其他页面不会中断正在生成的回合。宽度小于 `72rem` 时，主舞台占满屏幕，侧栏变成抽屉。
 
