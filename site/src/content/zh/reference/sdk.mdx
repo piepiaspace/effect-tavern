@@ -1,0 +1,75 @@
+---
+title: SDK
+description: 在你自己的程序里把各项能力乃至整个故事当作库来用，跑在你自己的模型或运行中的酒馆上。
+sidebar:
+  order: 9
+  label: SDK
+---
+
+`@effect-tavern/sdk` 把[各项能力](/zh/reference/capabilities/)作为普通函数交给其他程序，也把整个故事交给它。输入输出与酒馆 HTTP 路由上的 JSON 相同。
+
+调用在哪里运行，看你给 `model` 传什么：
+
+- **在你的进程里**：`model` 是你自己的模型 `{ url, key, model }`。默认是 OpenAI 兼容端点；加上 `format: "anthropic"` 或 `format: "gemini"` 换成对应的接口格式。密钥只留在你的程序里。
+- **在运行中的酒馆上**：`model` 是 `tavern("http://127.0.0.1:7777")`。调用跑在酒馆自己的模型和路由上，不发送任何密钥。
+
+每个子路径有两种用法：
+
+- `@effect-tavern/sdk/polish` 用 Promise 和异步迭代器。
+- `@effect-tavern/sdk/polish/effect` 用 Effect 和 Stream。你的程序已经在用 Effect 时选它。
+
+## 第一层：一项能力
+
+```ts
+import { polish } from "@effect-tavern/sdk/polish"
+
+const out = await polish({ prose, pack, recentProse, model: { url, key, model: "gpt-5" } })
+```
+
+浏览器页面里也能这样用，不需要故事、数据库或 Effect。输入会按这项能力的格式校验。失败时以 `CapabilityError` 拒绝，错误码见[能力页](/zh/reference/capabilities/#通过-http)。另有一个错误码 `unreachable`，表示没有酒馆应答。
+
+| 子路径 | 调用 |
+| --- | --- |
+| `/polish` | `polish` |
+| `/narrate` | `narrate`、`narrateStream`（边写边出正文，最后给出输出） |
+| `/record` | `record`、`theater`、`judgeTheaters` |
+| `/context` | `lookup`、`compactHandoff`、`consolidateDream` |
+| `/world` | `act`、`patch`、`holds`、`story`、`divert` |
+| `/prompt` | `compileNarratePrompt`、`compileOffstagePrompt` |
+
+## 第二层：不开会话的组合
+
+下面这些可以不开会话组合使用：
+
+- **`createWorld`** 把卡片的状态、代码和故事书编译一次，之后 `act`、`patch`、`holds`、`story` 都在它上面运行。
+- **`compileNarratePrompt`** 给出叙述要发送的完整文档。
+- **`createContextEngine`** 在你保存的历史上运行 `lookup`、`compactHandoff` 和 `consolidateDream`。`inMemoryContextPort` 把这段历史放在内存里，用 `toJSON` 保存；也可以自己实现 `MemoryStorePort`。
+
+运行卡片代码需要沙箱。只有 `@effect-tavern/sdk/sandbox` 这个子路径包含 QuickJS。用 `createSandbox(bytes)` 创建沙箱，`bytes` 是 `quickjs-wasi/quickjs.wasm` 文件。这个文件由你自己加载，所以其他子路径都不带它。
+
+## 第三层：整个故事
+
+```ts
+import { createStorySession, createStoryStore } from "@effect-tavern/sdk/story"
+
+const session = await createStorySession({ card, model, store: createStoryStore() })
+for await (const event of session.execute({ kind: "advance", input: { text: "Knock." } })) render(event)
+```
+
+`render` 处换成你处理每个事件的代码。
+
+`execute` 接受与应用相同的命令：`advance`、`greet`、`swipe`、`reword`、`edit`、`runStage`、`skipStage`、`checkout` 等。它按顺序产出与应用读到的相同的事件：
+
+1. 这次运行的 id。
+2. 它的计划和各个阶段。
+3. 边写边出的正文。
+4. 每个落地的节点。
+
+失败是最后一个事件，不会作为错误抛出。一次运行还没结束时再发命令，会得到 `busy`。会话上还有两个方法：
+
+- `stop(runId?)` 停止一次运行。
+- `timeline()` 读出所有节点。
+
+`createStorySession({ tavern: tavern(url), story: id })` 打开酒馆里的一个故事，用法相同。
+
+一个存储同一时间只能有一个持有者：不要在同一个存储上同时开两个会话。`createStoryStore` 把故事放在内存里，用 `toJSON` 保存；要把故事存到别处，实现 `StoryStore`，遵守同样的规则。
