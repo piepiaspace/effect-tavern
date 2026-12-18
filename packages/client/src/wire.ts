@@ -26,8 +26,8 @@ import type { ActiveContextView, NoteText, TurnDetail } from "@effect-tavern/run
 // (`/stories/<id>/export.md|json`, plain links the browser downloads) are the manager's (stories.ts, side.tsx).
 // `DELETE /nodes/<id>` drops a node and everything under it (the reply is the Change): the Timeline's branch delete.
 // The turn is the server's, not the response's: closing a stream only stops reading it. `POST /stop` is the stop
-// (before the first character the turn is withdrawn, after it the prose halts and the node comes down the same
-// stream); `GET /turn` picks up the turn in flight on a story the client lands on (204 when there is none).
+// (before the turn's node is written the turn is withdrawn, after it the prose halts and the node comes down the
+// same stream); `GET /turn` picks up the turn in flight on a story the client lands on (204 when there is none).
 import type { DecisionConfig, DecisionProbe } from "@effect-tavern/provider/src/decision.ts"
 import type { Probe, Provider, SecretView } from "@effect-tavern/provider/src/providers.ts"
 import type { Card } from "@effect-tavern/runtime/src/card.ts"
@@ -685,8 +685,8 @@ export const sendTo = async (storyId: StoryId, action: SessionCommand): Promise<
 }
 /** The turn in flight on this story, if any (`GET /turn`): its `attach` then its events; returns what closes it. */
 export const attach = (ends?: Ends): (() => void) => listen((signal) => call(`${base}/turn`, { signal }), apply, ends)
-/** The player's stop (`POST /stop`) for the run named, or whatever runs now: "withdrawn" before the first character,
- *  "halted" after it, null when it stopped nothing (idle, or that run is over). */
+/** The player's stop (`POST /stop`) for the run named, or whatever runs now: "withdrawn" before the run's node is
+ *  written, "halted" after it, null when it stopped nothing (idle, or that run is over). */
 export const stop = async (runId?: RunId): Promise<RouteSuccess<"POST /stop">["stopped"]> =>
   (await req("POST /stop", { query: { runId } })).stopped
 /** Reads an SSE response into `emit` until it ends or is closed; a 204 is nothing to read. */
