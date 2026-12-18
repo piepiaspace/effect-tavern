@@ -210,7 +210,7 @@ export interface Draft {
 /** A late subscriber's snapshot of the run in flight (`GET /turn`), with the run's id; `runId` is null when there is
  *  none, only a failure nobody heard. */
 export type Attach = { kind: "attach"; runId: RunId | null; phase: Phase | null; node?: NodeId; draft: Draft | null }
-/** The first event of an action's answer: the id of the run it started (server turn.ts). */
+/** The first event of an action's answer: the id of the run it started (story-turn.ts). */
 export type RunStart = { kind: "run"; runId: RunId }
 
 export interface Failure {

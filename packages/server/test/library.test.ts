@@ -12,7 +12,7 @@ import {
   StoryId,
 } from "@effect-tavern/runtime/src/ids.ts"
 // The library (src/library.ts) through its own interface, over an in-memory store: stories and their sessions on the
-// cards their rows name, the turn in flight (src/turn.ts), the persona cascade, the vault, routing and its pruning, the
+// cards their rows name, the turn in flight (runtime story-turn.ts), the persona cascade, the vault, routing and its pruning, the
 // fold policy, model listings and probes against local fake upstreams, the card shelf. What the wire makes of it
 // (status codes, SSE, headers) is test/serve.test.ts's.
 import { LLMock } from "@copilotkit/aimock"
@@ -32,7 +32,7 @@ import { NoModel } from "@effect-tavern/provider/src/providers.ts"
 import { InvalidRequest, NoStory } from "../src/errors.ts"
 import { shelf } from "../src/shelf.ts"
 import { openLogbook } from "../src/logbook.ts"
-import { makeTurn, type Out } from "../src/turn.ts"
+import { makeTurn, type Out } from "@effect-tavern/runtime/src/story-turn.ts"
 
 // the localhost upstreams below stay off a shell proxy: through one, a refused socket comes back as the proxy's 502
 process.env.NO_PROXY = "localhost,127.0.0.1"
@@ -230,7 +230,7 @@ test("A library over `data` with chat and `other` on its shelf", async () => {
       }
     }
   }
-  // The turn in flight is the story's (src/turn.ts), crossed in process as the wire crosses it. Three stories, two on one
+  // The turn in flight is the story's (runtime story-turn.ts), crossed in process as the wire crosses it. Three stories, two on one
   // card and one on another, each run a turn at once and each lands. A turn whose only listener goes away runs on to its
   // node; a late `attach` gets the phase and the draft so far, then the live events to the node. A second turn on a busy
   // story is refused. A stop before the first character withdraws (nothing saved, the story free at once), after it the
@@ -917,7 +917,7 @@ test("lookup reads the current decision connection and files its fallback call",
   } as const
   lib.decision.write({ ...dec, secret: key.id })
   const id = lib.stories.create(guarded.id)
-  const checks = async (parent: number | null) => {
+  const checks = async (parent: NodeId | null) => {
     const es = [
       ...(await Effect.runPromise(
         Stream.runCollect(lib.turn(id).start({ kind: "advance", parent, input: { text: "go" } })),

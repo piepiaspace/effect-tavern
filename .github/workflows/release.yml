@@ -234,8 +234,31 @@ jobs:
           compression-level: 0
           retention-days: 7
 
+  # The SDK (packages/sdk): its package, versioned by the tag, as a release asset (`npm install <its url>`). Nothing goes
+  # to a registry.
+  sdk:
+    runs-on: blacksmith-2vcpu-ubuntu-2604
+    steps:
+      - uses: useblacksmith/checkout@v1
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: 1.4.5
+      - run: bun install --frozen-lockfile
+      - name: Pack
+        working-directory: packages/sdk
+        run: |
+          [ "$GITHUB_REF_TYPE" = tag ] && export VERSION="${GITHUB_REF_NAME#v}"
+          bun run build
+          cd dist && bun pm pack --destination "$RUNNER_TEMP/sdk"
+      - uses: actions/upload-artifact@v7
+        with:
+          name: sdk
+          path: ${{ runner.temp }}/sdk/*.tgz
+          compression-level: 0
+          retention-days: 7
+
   publish:
-    needs: [build, app]
+    needs: [build, app, sdk]
     if: github.ref_type == 'tag'
     runs-on: blacksmith-2vcpu-ubuntu-2604
     steps:

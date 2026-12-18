@@ -1,7 +1,7 @@
 // The persisted value of a Call is its JSON projection, as on the Inspector wire.
 import { hashBytes, wellFormedText, ObjectId } from "@effect-tavern/runtime/src/storage.ts"
 import type { Schema } from "effect"
-import type { Call } from "./turn.ts"
+import type { Call } from "@effect-tavern/runtime/src/session.ts"
 
 const MIN_BLOB_BYTES = 128
 const OBJECT_ID_RE = /^[0-9a-f]{64}$/

@@ -18,7 +18,7 @@ EXTENDS Naturals, Sequences
   - packages/runtime/src/context-engine/notes.ts     : withoutTouched
   - packages/runtime/src/projection.ts               : resolveDeterministicWindow (the cut against the ceiling)
   - packages/runtime/src/budget.ts                   : windowBudget (prewarm / ceiling)
-  - packages/server/src/turn.ts                      : makeTurn (prepare, keep, pendingKeep, policyChanged, drop)
+  - packages/runtime/src/story-turn.ts               : makeTurn (prepare, keep, pendingKeep, policyChanged, drop)
   - packages/server/src/library.ts                   : stories.patch (policy -> policyChanged)
 
   Bounds:
@@ -35,7 +35,7 @@ CONSTANTS
   SwapAt,
   MaxSceneRev,
   CheckSameSceneOnKeep,  \* TRUE: dreamer.ts checks sameScene before commit; FALSE: pre-fix bug
-  RetriggerPendingKeep,  \* TRUE: turn.ts remembers pendingKeep while a job runs; FALSE: pre-fix bug
+  RetriggerPendingKeep,  \* TRUE: story-turn.ts remembers pendingKeep while a job runs; FALSE: pre-fix bug
   CancelDreamOnOff       \* TRUE: a policy closing `dream` ends a dream in flight; FALSE: bug
 
 VARIABLES
@@ -96,7 +96,7 @@ EffectiveNote(k) == EffectiveNoteRec(k)
 
 NeedsPrewarm(h, ho) == h >= PrewarmAt /\ ho = 0
 
-(* turn.ts keep(n): a handoff first when the window needs one and none was tried at n, else a dream when the
+(* story-turn.ts keep(n): a handoff first when the window needs one and none was tried at n, else a dream when the
    story dreams and enough happened (wantDream), else nothing. *)
 Pick(n, wantDream, ho, hd, on) ==
   IF n = 0 THEN "none"
@@ -131,7 +131,7 @@ Init ==
 
 (*
   Foreground: LandTurn(wantDream, startMf)
-  Models turn.ts end(): lands a new node at head + 1, cancels any in-flight prepareMotifs, optionally starts
+  Models story-turn.ts end(): lands a new node at head + 1, cancels any in-flight prepareMotifs, optionally starts
   prepareMotifs on the new node, and calls keep(newHead): with the lane idle it starts the job Pick chooses; with a
   job in flight it remembers newHead (latest wins) and never cancels that job.
 *)
@@ -208,7 +208,7 @@ UserSetNote(n) ==
 
 (*
   Foreground: DropSubtree(k)
-  Models turn.ts drop(k): removes nodes k..head, cancels prepareMotifs, forgets a dropped pendingKeep, and cancels
+  Models story-turn.ts drop(k): removes nodes k..head, cancels prepareMotifs, forgets a dropped pendingKeep, and cancels
   the keep job iff keepBase >= k (cancelKeep also forgets what was remembered).
 *)
 DropSubtree(k) ==
@@ -240,7 +240,7 @@ DropSubtree(k) ==
 
 (*
   Foreground: SetDreaming(on)
-  Models library.ts stories.patch({policy}) + turn.ts policyChanged(): closing `dream` at the node ends a
+  Models library.ts stories.patch({policy}) + story-turn.ts policyChanged(): closing `dream` at the node ends a
   dream in flight, unwritten, and checks the remembered node at once (for the handoff it may need). A handoff in
   flight runs on either way.
 *)
@@ -307,7 +307,7 @@ MotifsCommit ==
 
 (*
   Background: KeepCommit(wantDream)
-  Models dreamer.ts prepareHandoff / prepareDream commit + turn.ts single-flight drain of pendingKeep.
+  Models dreamer.ts prepareHandoff / prepareDream commit + story-turn.ts single-flight drain of pendingKeep.
   - Checks node existence (log.nodes.has(base)).
   - When CheckSameSceneOnKeep = TRUE, checks SameSceneUpTo(keepBase, keepSnapRev); on a stale scene, aborts cleanly
     and deletes keepBase from handed / tried.

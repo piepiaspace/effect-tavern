@@ -5,7 +5,8 @@ import { NodeId } from "../src/ids.ts"
 // Printed off the event stream, the way the inspector would show it: the prose as it streams, every stage's request
 // size, output and usage, then the node. No assertions on the prose; the point is judgement quality, request shapes
 // and cache behaviour. Skips without a key.
-import { bind, localAnthropic, type Message, type Trace } from "@effect-tavern/provider"
+import { bind, type Message, type Trace } from "@effect-tavern/provider"
+import { localAnthropic } from "@effect-tavern/provider/src/dev.ts"
 import { Effect, Stream } from "effect"
 import type { Card } from "../src/card.ts"
 import { prose } from "../src/journal.ts"

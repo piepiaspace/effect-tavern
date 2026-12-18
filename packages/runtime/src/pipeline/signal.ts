@@ -2,7 +2,7 @@ import { Deferred, Effect, Option } from "effect"
 import type { NodeId } from "../ids.ts"
 import type { PostStageId } from "../stage-state.ts"
 // The one way into a running action: the player's Stop, and a skip aimed at one
-// stage of one node. The pipeline only listens; whoever runs the action (server turn.ts, a test) sends. Stop ends the
+// stage of one node. The pipeline only listens; whoever runs the action (story-turn.ts, a test) sends. Stop ends the
 // whole run wherever it is: before the run's node is written nothing of it is (the write reads the Stop in the same
 // step); after, narrate halts its stream and lands what it wrote, a lookup is cut and the node's prose is written
 // `stopped`, every later stage is interrupted and writes nothing, and nothing after it starts. A skip interrupts that
@@ -83,7 +83,7 @@ export const guard = <A, E, R>(
   })
 
 /** A stage cut only by its skip (a stop is the stage's own to handle: narrate lands what it wrote). */
-export const skippable = <A, E, R>(
+const skippable = <A, E, R>(
   signal: TurnSignal,
   node: NodeId,
   stage: PostStageId,

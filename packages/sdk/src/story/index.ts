@@ -1,0 +1,42 @@
+// A story as plain calls: `createStorySession` runs one here (a card, the caller's models, a store it keeps) or on a
+// tavern (its id), and `execute(command)` is each command's events as an async iterable, a failure its last event.
+import { Effect, Exit, Scope, Stream } from "effect"
+import type * as Log from "@effect-tavern/runtime/src/log.ts"
+import { promised, type Cancel } from "../run.ts"
+import * as E from "./effect.ts"
+import type { LocalStory, RemoteStory, SessionCommand, Stopped, StoryEvent, TimelineNode } from "./effect.ts"
+
+export type {
+  LocalStory,
+  RemoteStory,
+  SessionCommand,
+  Stopped,
+  StoryEvent,
+  StoryStore,
+  StoryStoreJson,
+  TimelineNode,
+} from "./effect.ts"
+export { createStoryStore } from "./effect.ts"
+
+export interface StorySession {
+  /** One command's events, read as they come. The run is the story's: it goes on when the reading stops; `stop` ends
+   *  it. A second command while one runs answers `busy` (a skip of a stage of the run excepted). */
+  readonly execute: (command: SessionCommand) => AsyncIterable<StoryEvent>
+  /** Stops the run named, or whatever runs now. */
+  readonly stop: (runId?: string, cancel?: Cancel) => Promise<Stopped>
+  /** Every node of the story and where it stands. */
+  readonly timeline: (cancel?: Cancel) => Promise<Log.Snapshot<TimelineNode>>
+  /** Ends any run in flight and the work after it; the store stays the caller's. */
+  readonly close: () => Promise<void>
+}
+
+export const createStorySession = async (options: LocalStory | RemoteStory): Promise<StorySession> => {
+  const scope = await Effect.runPromise(Scope.make())
+  const s = await Effect.runPromise(Scope.provide(E.createStorySession(options), scope))
+  return {
+    execute: (command) => Stream.toAsyncIterable(s.execute(command)),
+    stop: (runId, cancel) => promised(s.stop(runId), cancel),
+    timeline: (cancel) => promised(s.timeline, cancel),
+    close: () => Effect.runPromise(Scope.close(scope, Exit.void)),
+  }
+}

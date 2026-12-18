@@ -7,7 +7,7 @@
 // Both are offstage calls: a plan whose `offstage` is closed at the node starts neither (run.ts `planAt`).
 // Both ask direct's model with the standing context and their own reference, outside any turn: a request of theirs is
 // a one-shot and writes no cache (provider cache.ts), a dream's sandbox loop a burst (sandbox-session.ts).
-// Neither is ended by a turn's Stop: only by its fiber's interruption (server turn.ts), which forgets that it was tried.
+// Neither is ended by a turn's Stop: only by its fiber's interruption (story-turn.ts), which forgets that it was tried.
 import { modelError } from "@effect-tavern/provider"
 import { Effect } from "effect"
 import { DREAM_AFTER_TOKENS, freshTokens, freshTurns, oldestTurns, planDream } from "../../context-engine/dream.ts"
@@ -41,7 +41,7 @@ export const dreamerFor = (
 ) => {
   /** Whether the story dreams after `base`: the plan there opens `dream` (a closed offstage closes it too). Every
    *  dream switch goes by this one reading of the stage policy: a dream's start, its commit, and one in flight that a
-   *  policy closed since (server turn.ts `policyChanged`). */
+   *  policy closed since (story-turn.ts `policyChanged`). */
   const dreams = (base: NodeId) => planAt(base).dream
   const unchanged = (base: NodeId, path: readonly Turn[]) => () =>
     story.held.log.nodes.has(base) && path.every((t) => sameScene(story.held.log.nodes.get(t.id), t))

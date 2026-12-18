@@ -6,7 +6,6 @@ import { HandoffOutput, handoffReference, hasTurnText, newestTurns } from "../co
 import { HANDOFF } from "../context-engine/prompts.ts"
 import { asCapabilityError, CapabilityError, ModelRouter, type ModelFailure } from "./env.ts"
 import { OffstageContext, offstageFor } from "./prompt.ts"
-import { routed, type RouteModels } from "./router.ts"
 import { branchOf, TranscriptTurn } from "./transcript.ts"
 
 export const HandoffInput = Schema.Struct({
@@ -18,7 +17,6 @@ export const HandoffInput = Schema.Struct({
 })
 export type HandoffInput = typeof HandoffInput.Type
 export { HandoffOutput }
-export type HandoffOutput = typeof HandoffOutput.Type
 
 export const compactHandoff = (input: HandoffInput): Effect.Effect<HandoffOutput, ModelFailure, ModelRouter> =>
   Effect.gen(function* () {
@@ -53,6 +51,3 @@ export class HandoffCapability extends Context.Service<
     execute: (input) => compactHandoff(input).pipe(Effect.mapError(asCapabilityError("handoff"))),
   }
 }
-
-export const handoff = (input: HandoffInput, models: RouteModels): Promise<HandoffOutput> =>
-  Effect.runPromise(routed(HandoffCapability.live.execute(input), models))

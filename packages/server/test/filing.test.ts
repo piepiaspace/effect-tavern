@@ -20,7 +20,7 @@ import { chat, recordingPlayer as player } from "../../runtime/test/cards/index.
 import { open } from "../src/data.ts"
 import { library } from "../src/library.ts"
 import { shelf } from "../src/shelf.ts"
-import type { Call } from "../src/turn.ts"
+import type { Call } from "@effect-tavern/runtime/src/session.ts"
 
 interface N extends L.Noded {
   text: string

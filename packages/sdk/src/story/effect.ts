@@ -1,0 +1,186 @@
+// A story, the Effect face: a whole story run by commands (runtime session-command.ts), one at a time, each a stream
+// of what it did as a reader reads it: the run's id, its plan, each stage, the prose as it is written, every node landed
+// as a timeline node, and a failure as the last event. In process over a store the caller keeps, on its models; or a
+// story a tavern holds, over its routes. Same commands, same events.
+import { readFault } from "@effect-tavern/provider/src/fault.ts"
+import type { WindowBudgetPolicy } from "@effect-tavern/runtime/src/budget.ts"
+import type { Card } from "@effect-tavern/runtime/src/card.ts"
+import { RunId } from "@effect-tavern/runtime/src/ids.ts"
+import type { Rows } from "@effect-tavern/runtime/src/layer.ts"
+import type * as Log from "@effect-tavern/runtime/src/log.ts"
+import type { PipelinePolicy } from "@effect-tavern/runtime/src/plan.ts"
+import type { Failure, RunStart, TimelineEvent, TimelineNode } from "@effect-tavern/runtime/src/projection.ts"
+import { Rejected } from "@effect-tavern/runtime/src/rejected.ts"
+import * as Commands from "@effect-tavern/runtime/src/session-command.ts"
+import { makeSession, type Phase, type Session } from "@effect-tavern/runtime/src/session.ts"
+import { createStoryStore, storyEvidence, type StoryStore } from "@effect-tavern/runtime/src/story-store.ts"
+import { Busy, makeTurn, RunOver, timelineChange, type Out } from "@effect-tavern/runtime/src/story-turn.ts"
+import { Cause, Effect, Result, Schema, Scope, Stream } from "effect"
+import { decisionOf, modelOf, type BoundDecision, type ModelLike } from "../model.ts"
+import { isTavern, send, sse, TavernError, type Tavern } from "../remote.ts"
+import type { Sandbox } from "../run.ts"
+
+/** A command as JSON: the runtime's `SessionCommand` with its ids as plain numbers and strings. */
+export type SessionCommand = typeof Commands.SessionCommand.Encoded
+export type { StoryStore, StoryStoreJson } from "@effect-tavern/runtime/src/story-store.ts"
+export type { TimelineNode } from "@effect-tavern/runtime/src/projection.ts"
+export { createStoryStore } from "@effect-tavern/runtime/src/story-store.ts"
+
+/** What a command does, as a reader reads it; a failure is its last event. */
+export type StoryEvent = TimelineEvent | RunStart | ({ readonly kind: "error" } & Failure)
+/** What a stop did: withdrew the run (before its node was written), halted it, or nothing. */
+export type Stopped = "withdrawn" | "halted" | null
+
+export interface StorySession {
+  /** One command's events. The run is the story's: it goes on when the reader stops reading; `stop` ends it. A second
+   *  command while one runs answers `busy` (a skip of a stage of the run excepted). */
+  readonly execute: (command: SessionCommand) => Stream.Stream<StoryEvent>
+  /** Stops the run named, or whatever runs now. */
+  readonly stop: (runId?: string) => Effect.Effect<Stopped, TavernError>
+  /** Every node of the story and where it stands. */
+  readonly timeline: Effect.Effect<Log.Snapshot<TimelineNode>, TavernError>
+}
+
+/** A story run here: a card, the models its stages run on, and where it is kept. */
+export interface LocalStory {
+  readonly card: Card
+  readonly model: ModelLike | ((slot: Phase) => ModelLike)
+  readonly decision?: ModelLike | BoundDecision
+  /** Where the story is kept: in memory when absent (`createStoryStore`, saved with `toJSON`), or the caller's own.
+   *  One holder at a time: no two live sessions over one store. */
+  readonly store?: StoryStore
+  /** The player's writing pack, persona and their own row on the card. */
+  readonly rows?: Rows
+  /** The player's stage policy, the outer clamp over the card, its knots and any command. */
+  readonly policy?: PipelinePolicy
+  /** The narrator's window budget. */
+  readonly budget?: WindowBudgetPolicy
+  /** Runs the card's code and Code Mode (`@effect-tavern/sdk/sandbox`). */
+  readonly sandbox?: Sandbox
+}
+
+/** A story a tavern holds, by its id. */
+export interface RemoteStory {
+  readonly tavern: Tavern
+  readonly story: number
+}
+
+/** An in-process failure as the wire's `error` event words it. */
+const failureOf = (e: unknown): Failure => {
+  if (e instanceof Rejected) return { code: "rejected", message: e.message }
+  if (Schema.isSchemaError(e)) return { code: "invalid-request", message: e.message }
+  if (e instanceof Busy) return { code: e.code, message: e.message }
+  if (e instanceof Error && "code" in e && typeof e.code === "string" && !("fault" in e))
+    return { code: e.code, message: e.message }
+  const { code, message, status, requestId, body } = readFault(e)
+  return {
+    code,
+    message,
+    ...(status !== undefined && { status }),
+    ...(requestId !== undefined && { requestId }),
+    ...(body !== undefined && { body }),
+  }
+}
+
+const publicEvent = (s: Session, e: Out): StoryEvent | undefined => {
+  switch (e.kind) {
+    case "call":
+    case "exchange":
+      return undefined
+    case "change":
+      return { kind: "change", ...timelineChange(s, e) }
+    case "error":
+      return { kind: "error", phase: e.phase, at: e.at, ...failureOf(Cause.squash(e.cause)) }
+    default:
+      return e
+  }
+}
+
+const local = (o: LocalStory): Effect.Effect<StorySession, never, Scope.Scope> =>
+  Effect.gen(function* () {
+    const store = o.store ?? createStoryStore()
+    const { model, decision, policy, sandbox } = o
+    const s: Session = makeSession({
+      card: o.card,
+      rows: () => o.rows ?? {},
+      model: (phase) => modelOf(typeof model === "function" ? model(phase) : model),
+      ...(decision && { decision: () => decisionOf(decision) }),
+      store,
+      ...(o.budget && { policy: o.budget }),
+      ...(sandbox && { preparePure: sandbox.preparePure, runCodeModeEffect: sandbox.runCodeMode }),
+      evidence: storyEvidence(store, () => s.log),
+      ...(policy && { storyPolicy: () => policy }),
+    })
+    const turn = makeTurn(s, (_action, events) => events)
+    yield* Effect.addFinalizer(() => turn.close)
+    return {
+      execute: (command) =>
+        Stream.suspend(() => {
+          try {
+            return turn.start(Commands.decodeCommand(command)).pipe(
+              Stream.filterMap((e) => {
+                const out = publicEvent(s, e)
+                return out ? Result.succeed(out) : Result.failVoid
+              }),
+            )
+          } catch (e) {
+            if (e instanceof RunOver) return Stream.empty
+            return Stream.succeed<StoryEvent>({ kind: "error", ...failureOf(e) })
+          }
+        }),
+      stop: (runId) => Effect.sync(() => turn.stop(runId === undefined ? undefined : RunId.make(runId))),
+      timeline: Effect.sync(() => s.timeline()),
+    }
+  })
+
+const remote = ({ tavern: t, story }: RemoteStory): StorySession => {
+  const unreachable = (message: string) => new TavernError({ code: "unreachable", message })
+  const refused = (status: number, text: string) => {
+    try {
+      const body = JSON.parse(text) as { code?: unknown; message?: unknown }
+      if (typeof body.message === "string")
+        return new TavernError({
+          code: typeof body.code === "string" ? body.code : "rejected",
+          message: body.message,
+          status,
+        })
+    } catch {}
+    return new TavernError({ code: "unreachable", message: `HTTP ${status} from no tavern`, status })
+  }
+  const json = <A>(path: string, method: "GET" | "POST") =>
+    Effect.gen(function* () {
+      const res = yield* send(t, path, { method, story }, unreachable)
+      const text = yield* Effect.promise(() => res.text().catch(() => ""))
+      if (!res.ok) return yield* Effect.fail(refused(res.status, text))
+      return yield* Effect.try({
+        try: () => JSON.parse(text) as A,
+        catch: () => unreachable("the answer was not JSON"),
+      })
+    })
+  return {
+    execute: (command) =>
+      sse<StoryEvent, TavernError>(t, "/", { method: "POST", body: command, story }, unreachable, refused).pipe(
+        Stream.catch((e) =>
+          Stream.succeed<StoryEvent>({
+            kind: "error",
+            code: e.code,
+            message: e.message,
+            ...(e.status !== undefined && { status: e.status }),
+          }),
+        ),
+      ),
+    stop: (runId) =>
+      Effect.map(
+        json<{ stopped: Stopped }>(`/stop${runId === undefined ? "" : `?runId=${encodeURIComponent(runId)}`}`, "POST"),
+        (r) => r.stopped,
+      ),
+    timeline: json<Log.Snapshot<TimelineNode>>("/nodes", "GET"),
+  }
+}
+
+/** A story session: run here (`card`, `model`, a store) or on a tavern (`tavern`, `story`). It lives as long as its
+ *  scope; closing the scope ends any run in flight and the work after it. */
+export const createStorySession = (
+  options: LocalStory | RemoteStory,
+): Effect.Effect<StorySession, never, Scope.Scope> =>
+  "tavern" in options && isTavern(options.tavern) ? Effect.succeed(remote(options)) : local(options as LocalStory)

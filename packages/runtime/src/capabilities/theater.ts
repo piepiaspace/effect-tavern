@@ -8,7 +8,6 @@ import { Catalog, compileTheaterSchema, Theater, theaterAsk } from "../theater.t
 import { asCapabilityError, CapabilityError, ModelRouter, type CallAbout, type ModelFailure } from "./env.ts"
 import { OffstageContext, offstageFor } from "./prompt.ts"
 import { EstablishedScene, sceneOf } from "./record.ts"
-import { routed, type RouteModels } from "./router.ts"
 
 export const TheaterInput = Schema.Struct({
   theater: Theater,
@@ -103,8 +102,3 @@ export class TheaterCapability extends Context.Service<
     judge: (input) => judgeTheaters(input).pipe(Effect.mapError(asCapabilityError("theater"))),
   }
 }
-
-export const theater = (input: TheaterInput, models: RouteModels): Promise<TheaterOutput> =>
-  Effect.runPromise(routed(TheaterCapability.live.execute(input), models))
-export const judgeTheater = (input: TheaterJudgeInput, models: RouteModels): Promise<TheaterJudgeOutput> =>
-  Effect.runPromise(routed(TheaterCapability.live.judge(input), models))

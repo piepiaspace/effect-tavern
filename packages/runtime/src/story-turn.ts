@@ -1,7 +1,6 @@
-import { type NodeId, RunId } from "@effect-tavern/runtime/src/ids.ts"
-import { readInput } from "./request-input.ts"
-import { InvalidRequest } from "./errors.ts"
-// The turn in flight on one story, owned by the story (library.ts keeps one beside each session), never by a response.
+import { type NodeId, RunId } from "./ids.ts"
+// The turn in flight on one story, owned by the story (its host keeps one beside each session: the server's library.ts,
+// the SDK's story session), never by a response.
 // `start` runs an action to its end whether anyone listens or not and answers its events as a stream; a response is
 // only a subscriber, and closing it stops nothing. The run hears the player through one signal (runtime
 // pipeline/signal.ts). `stop` is the player's and ends the whole run: before the run's node is written (a turn writes
@@ -18,21 +17,21 @@ import { InvalidRequest } from "./errors.ts"
 // (snapshot, then the `error`); a new action clears it. The action's stream passes through `observe` (the server's
 // logbook, a reader only: the session's store files the calls with their nodes), whoever listens. The broadcast is
 // one Queue per subscriber, private to the run.
-import type { Activity } from "@effect-tavern/runtime/src/library.ts"
-import type { Draft } from "@effect-tavern/runtime/src/projection.ts"
-export type { Draft } from "@effect-tavern/runtime/src/projection.ts"
-import { textOf } from "@effect-tavern/runtime/src/journal.ts"
+import type { Activity } from "./library.ts"
+import type { Draft } from "./projection.ts"
+import { textOf } from "./journal.ts"
+import { Rejected } from "./rejected.ts"
 import {
-  decodeCommand,
   perform,
+  type Change,
   type SessionCommand,
   type Event,
   type Events,
   type Phase,
   type Session,
-} from "@effect-tavern/runtime/src/session.ts"
-import { makeSignal, type SignalAction } from "@effect-tavern/runtime/src/pipeline/signal.ts"
-import { Cause, Effect, Exit, FiberHandle, Queue, Scope, Stream } from "effect"
+} from "./session.ts"
+import { makeSignal, type SignalAction } from "./pipeline/signal.ts"
+import { Cause, Effect, Exit, FiberHandle, Queue, Schema, Scope, Stream } from "effect"
 
 /** What a subscriber reads: the run's id first (its starter's stream), the session's events, and the failure as a last
  *  element (the wire's `error` event). */
@@ -40,7 +39,14 @@ export type Out =
   | Event
   | { kind: "run"; runId: RunId }
   | { kind: "error"; phase: Phase; at: number; cause: Cause.Cause<unknown> }
-export type { Call } from "@effect-tavern/runtime/src/session.ts"
+
+/** A change as a reader of the story reads it (projection.ts `TimelineEvent`): the node landed and those a moved head
+ *  drew anew, as timeline nodes. */
+export const timelineChange = (s: Session, { invalidated, node, nodes: _nodes, ...change }: Change) => ({
+  ...change,
+  ...(node && { node: s.projectTimeline(node) }),
+  ...(invalidated?.length && { updated: invalidated.map((id) => s.timelineNode(id)) }),
+})
 
 /** The phase an action is in before its first `stage`; a synchronous action (greet, checkout, setField, an idle
  *  skipStage) writes its node at once, the record's work; declining record may then probe the storybook's cues. A
@@ -94,8 +100,21 @@ interface Run {
   send: (a: SignalAction) => boolean
   subs: Set<Queue.Queue<Out, Cause.Done>>
 }
-import { Busy, RunOver } from "./errors.ts"
-export { Busy, RunOver } from "./errors.ts"
+/** A second action while a run holds the story: a story runs one turn at a time. */
+export class Busy extends Schema.TaggedError<Busy>()("tavern/Busy", {}) {
+  readonly code = "busy" as const
+  override get message() {
+    return "story is busy: a turn is in flight"
+  }
+}
+
+/** A skip that names a run no longer in flight (or never was): nothing is done and nothing failed (the server answers
+ *  it 204, nothing to read). */
+export class RunOver extends Schema.TaggedError<RunOver>()("tavern/RunOver", {}) {
+  override get message() {
+    return "the run named is not in flight"
+  }
+}
 
 /** Work on a landed node that goes on with no turn in flight. */
 interface Background {
@@ -248,7 +267,7 @@ export const makeTurn = (
     node: NodeId,
     stage: Extract<SessionCommand, { kind: "skipStage" }>["stage"],
   ): Stream.Stream<Out> => {
-    if (!s.log.nodes.has(node)) throw new InvalidRequest({ message: `no node ${node}` })
+    if (!s.log.nodes.has(node)) throw new Rejected({ message: `no node ${node}` })
     if (!r.send({ kind: "skip", node, stage })) throw new Busy()
     return subscribe(r).pipe(
       Stream.filter(
@@ -279,10 +298,9 @@ export const makeTurn = (
     get pinned(): boolean {
       return !!run || !!preparing || !!keeping || !!failed
     },
-    /** Decodes and submits an action; a busy turn accepts only a skip of one of its stages. A skip that names a run
+    /** Submits an action; a busy turn accepts only a skip of one of its stages. A skip that names a run
      *  other than the one in flight (it ended, or never was) does nothing and is refused `RunOver` (a 204 on the wire). */
-    start: (raw: unknown): Stream.Stream<Out> => {
-      const a = readInput(decodeCommand, raw, "Invalid turn action")
+    start: (a: SessionCommand): Stream.Stream<Out> => {
       if (a.kind === "skipStage" && a.runId !== undefined) {
         if (run?.id !== a.runId) throw new RunOver()
         return skip(run, a.node, a.stage)
@@ -347,7 +365,7 @@ export const makeTurn = (
     },
     drop: (node: NodeId) => {
       if (run) throw new Busy()
-      if (!s.log.nodes.has(node)) throw new InvalidRequest({ message: `no node ${node}` })
+      if (!s.log.nodes.has(node)) throw new Rejected({ message: `no node ${node}` })
       const change = s.drop(node)
       const prepared = cancelPreparation()
       if (pendingKeep !== undefined && !s.log.nodes.has(pendingKeep)) pendingKeep = undefined
@@ -358,7 +376,7 @@ export const makeTurn = (
     /** The player's own "keep the notes up to here", now and whatever little there is. */
     dream: (node: NodeId): void => {
       if (keeping) throw new Busy()
-      if (!s.log.nodes.has(node)) throw new InvalidRequest({ message: `no node ${node}` })
+      if (!s.log.nodes.has(node)) throw new Rejected({ message: `no node ${node}` })
       checkDreamModel()
       keep(node, true)
     },

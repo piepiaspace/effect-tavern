@@ -15,7 +15,6 @@ import {
 } from "../storybook.ts"
 import { asCapabilityError, CapabilityError, ModelRouter, type ModelFailure } from "./env.ts"
 import { EstablishedScene, sceneOf } from "./record.ts"
-import { routed, type RouteModels } from "./router.ts"
 
 export const DivertInput = Schema.Struct({
   storybook: StorybookSpec,
@@ -79,6 +78,3 @@ export class DivertCapability extends Context.Service<
     execute: (input) => executeDivert(input).pipe(Effect.mapError(asCapabilityError("divert"))),
   }
 }
-
-export const divert = (input: DivertInput, models: RouteModels): Promise<DivertOutput> =>
-  Effect.runPromise(routed(DivertCapability.live.execute(input), models))

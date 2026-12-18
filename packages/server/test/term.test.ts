@@ -25,7 +25,7 @@ import {
   type Facts,
   type Lang,
 } from "../src/term/index.ts"
-import { Busy } from "../src/turn.ts"
+import { Busy } from "@effect-tavern/runtime/src/story-turn.ts"
 
 test("a remote failure keeps its code", () => {
   for (const code of ["provider-no-key", "url-invalid", "upstream"]) {

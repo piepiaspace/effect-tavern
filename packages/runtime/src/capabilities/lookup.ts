@@ -12,9 +12,8 @@ import { expandInput } from "../names.ts"
 import { Rejected } from "../rejected.ts"
 import { StageRecord } from "../stage-state.ts"
 import { engineFor, historyPort } from "./engine.ts"
-import { asCapabilityError, CapabilityError, CodeSandbox, ModelRouter, type ModelFailure } from "./env.ts"
+import { asCapabilityError, CapabilityError, ModelRouter, type ModelFailure } from "./env.ts"
 import { Delivery, offstageOver, StoryRows, TurnInput } from "./prompt.ts"
-import { routed, type RouteModels } from "./router.ts"
 import { branchOf, NoteJson, notesOf, TranscriptTurn } from "./transcript.ts"
 
 export const LookupInput = Schema.Struct({
@@ -102,10 +101,3 @@ export class LookupCapability extends Context.Service<
     execute: (input) => executeLookup(input).pipe(Effect.mapError(asCapabilityError("lookup"))),
   }
 }
-
-/** Lookup on `models`; with a code sandbox, the lookup model may read the catalog in Code Mode. */
-export const lookup = (
-  input: LookupInput,
-  models: RouteModels,
-  sandbox?: CodeSandbox["Service"],
-): Promise<LookupOutput> => Effect.runPromise(routed(LookupCapability.live.execute(input), models, sandbox))

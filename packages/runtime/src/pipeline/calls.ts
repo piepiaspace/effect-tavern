@@ -65,7 +65,7 @@ export const failedCall = (
   t0: number,
   e: unknown,
   meta?: { trace?: readonly MessageTrace[]; wireError?: WireErrorInfo; out?: unknown; usage?: Usage } & DeliveryMeta,
-) => {
+): Extract<Event, { kind: "call" }> => {
   const errMeta = e instanceof ModelError ? e : undefined
   return {
     kind: "call",

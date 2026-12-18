@@ -46,6 +46,7 @@ export type DreamOutput = typeof DreamOutput.Type
 export const DreamPick = Schema.Struct({ inspect: Schema.Array(Schema.String) })
 
 export const HandoffOutput = Schema.Struct({ handoff: Schema.String })
+export type HandoffOutput = typeof HandoffOutput.Type
 
 // A turn as the model transcript reads it (projection.ts): the player's line only beside the prose that answered it,
 // and what the world's steps told in their creator's words; a purely internal step is nothing here.

@@ -11,7 +11,7 @@ import { decideCheckpoint } from "../src/checkpoint.ts"
 import { dehydrateCall, hydrateCall } from "../src/stored-call.ts"
 import { open } from "../src/data.ts"
 import * as L from "@effect-tavern/runtime/src/log.ts"
-import type { Call } from "../src/turn.ts"
+import type { Call } from "@effect-tavern/runtime/src/session.ts"
 
 const working = { hash: hashUtf8('{"name":"draft"}'), originEdited: true }
 const anchor = { hash: hashUtf8("{}"), updatedAt: null, originEdited: false }

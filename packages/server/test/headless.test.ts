@@ -11,7 +11,7 @@ import { library } from "../src/library.ts"
 import { readFileSync } from "node:fs"
 import { join } from "node:path"
 import { openLogbook } from "../src/logbook.ts"
-import { Busy } from "../src/turn.ts"
+import { Busy } from "@effect-tavern/runtime/src/story-turn.ts"
 import { collect, parseSse, wired, withServer, withTempDir } from "./helpers.ts"
 
 const stateOf = (initial: number): NonNullable<Card["state"]> => ({

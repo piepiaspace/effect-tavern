@@ -25,12 +25,16 @@ import {
   splice,
   type Target,
 } from "../polish.ts"
+import { Layer, packPolish } from "../layer.ts"
 import { asCapabilityError, CapabilityError, ModelRouter, TraceSinkRef, type ModelFailure } from "./env.ts"
 import { OffstageContext, offstageFor } from "./prompt.ts"
-import { routed, type RouteModels } from "./router.ts"
 
 export const PolishInput = Schema.Struct({
   prose: Schema.String,
+  /** A writing pack: its lexicon joins `lexicon` (its entry takes the place of one with the same pattern), its polish
+   *  config stands where `polish` is absent with its judges' names filled from its own, and its names are never an
+   *  echo, as a story's layer merges them (layer.ts `packPolish`). */
+  pack: Schema.optionalKey(Layer),
   lexicon: Schema.optionalKey(Schema.Array(Entry)),
   polish: Schema.optionalKey(PolishConfig),
   /** The card's guard lines, names filled: each is judged per paragraph when a decision model is bound. */
@@ -70,8 +74,11 @@ export interface PolishPlan {
 /** The plan for `input`, where `hasDecision` says whether a decision model is bound (a motif judge needs one). */
 export const planPolish = (input: PolishInput, hasDecision: boolean): PolishPlan => {
   const text = input.prose
-  const lexicon = input.lexicon ?? []
-  const reviewEcho = polishEchoEnabled(input.polish?.echo, text.length)
+  const names = input.pack?.names ?? {}
+  const fromPack = input.pack && packPolish(input.lexicon ?? [], input.pack, names)
+  const lexicon = fromPack?.lexicon ?? input.lexicon ?? []
+  const config = input.polish ?? fromPack?.polish
+  const reviewEcho = polishEchoEnabled(config?.echo, text.length)
   const motifs = reviewEcho ? input.avoidMotifs : undefined
   const zeroTargets = scan(
     text,
@@ -83,9 +90,11 @@ export const planPolish = (input: PolishInput, hasDecision: boolean): PolishPlan
   )
   // Cross-turn repetition (Echo): enabled by default unless explicitly set to false.
   const recent = reviewEcho ? (input.recentProse ?? []).slice(-5).filter(Boolean) : []
-  const echoTargets = recent.length ? scanEcho(text, recent, { whitelist: [...(input.echoWhitelist ?? [])] }) : []
+  const echoTargets = recent.length
+    ? scanEcho(text, recent, { whitelist: [...(input.echoWhitelist ?? []), ...Object.values(names)] })
+    : []
   const judges: PolishJudge[] = [
-    ...(text.length >= FLOOR ? (input.polish?.judges ?? []).filter((j) => j.enabled !== false && j.judge.trim()) : []),
+    ...(text.length >= FLOOR ? (config?.judges ?? []).filter((j) => j.enabled !== false && j.judge.trim()) : []),
     ...(motifs?.length && hasDecision
       ? [
           {
@@ -222,8 +231,3 @@ export class PolishCapability extends Context.Service<
     execute: (input) => executePolish(input).pipe(Effect.mapError(asCapabilityError("polish"))),
   }
 }
-
-/** Polish with no Effect in sight: `input` on the models handed in, a promise of the output. It rejects with a
- *  `CapabilityError`. */
-export const polish = (input: PolishInput, models: RouteModels): Promise<PolishOutput> =>
-  Effect.runPromise(routed(PolishCapability.live.execute(input), models))

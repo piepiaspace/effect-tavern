@@ -9,15 +9,8 @@
 // orphan root beside the player's). Which model runs each stage is the library's routing (the settings page);
 // MODEL=fake puts the scripted model over it. This module is the environment's entry: it reads the environment and
 // opens the store, tavern.ts builds the tavern from what it read.
-import {
-  bind,
-  fake,
-  fakeText,
-  localAnthropic,
-  localAnthropicKey,
-  type FakeCall,
-  type CompileOptions,
-} from "@effect-tavern/provider"
+import { bind, fake, fakeText, type FakeCall, type CompileOptions } from "@effect-tavern/provider"
+import { localAnthropic, localAnthropicKey } from "@effect-tavern/provider/src/dev.ts"
 import { defaultAnswer, readStage } from "@effect-tavern/runtime/support/script.ts"
 import { prepareSandboxSync, type RunCodeModeEffect } from "@effect-tavern/runtime/src/sandbox/index.ts"
 import type { PureInvoker } from "@effect-tavern/runtime/src/state-check.ts"

@@ -1,0 +1,75 @@
+---
+title: SDK
+description: The capabilities, and a whole story, as a library in your own program, on your own model or a running tavern.
+sidebar:
+  order: 9
+  label: SDK
+---
+
+`@effect-tavern/sdk` gives the [capabilities](/reference/capabilities/) to another program as plain functions. It also gives that program a whole story. Inputs and outputs are the same JSON as on the tavern's HTTP routes.
+
+A call runs in one of two places, depending on what you pass as `model`:
+
+- **Your process**, when `model` is your own model: `{ url, key, model }`. This is an OpenAI-compatible endpoint by default. Add `format: "anthropic"` or `format: "gemini"` for those wire formats. The key stays in your program.
+- **A running tavern**, when `model` is `tavern("http://127.0.0.1:7777")`. The call runs on the tavern's models and routing, and no key is sent.
+
+Each subpath has two faces:
+
+- `@effect-tavern/sdk/polish` uses Promises and async iterables.
+- `@effect-tavern/sdk/polish/effect` uses Effects and Streams. Use it if your program already uses Effect.
+
+## Level 1: one capability
+
+```ts
+import { polish } from "@effect-tavern/sdk/polish"
+
+const out = await polish({ prose, pack, recentProse, model: { url, key, model: "gpt-5" } })
+```
+
+This works in a browser page with no story, no database and no Effect. The input is checked against the capability's shape. A failure rejects with a `CapabilityError`, using the [codes on the capabilities page](/reference/capabilities/#over-http). One more code, `unreachable`, means no tavern answered.
+
+| Subpath | Calls |
+| --- | --- |
+| `/polish` | `polish` |
+| `/narrate` | `narrate`, `narrateStream` (the prose as it is written, then the output) |
+| `/record` | `record`, `theater`, `judgeTheaters` |
+| `/context` | `lookup`, `compactHandoff`, `consolidateDream` |
+| `/world` | `act`, `patch`, `holds`, `story`, `divert` |
+| `/prompt` | `compileNarratePrompt`, `compileOffstagePrompt` |
+
+## Level 2: composed with no session
+
+You can combine these without a session:
+
+- **`createWorld`** compiles a card's state, code and storybook once. Then `act`, `patch`, `holds` and `story` run over it.
+- **`compileNarratePrompt`** gives the exact document narrate would send.
+- **`createContextEngine`** runs `lookup`, `compactHandoff` and `consolidateDream` over a history you keep. `inMemoryContextPort` holds that history in memory, and `toJSON` saves it. You can also supply your own `MemoryStorePort`.
+
+To run a card's code, you need a sandbox. `@effect-tavern/sdk/sandbox` is the only subpath that includes QuickJS. Make the sandbox with `createSandbox(bytes)`, where `bytes` is the `quickjs-wasi/quickjs.wasm` file. You load that file yourself, so no other subpath carries it.
+
+## Level 3: a whole story
+
+```ts
+import { createStorySession, createStoryStore } from "@effect-tavern/sdk/story"
+
+const session = await createStorySession({ card, model, store: createStoryStore() })
+for await (const event of session.execute({ kind: "advance", input: { text: "Knock." } })) render(event)
+```
+
+Write the code that handles each event in place of `render`.
+
+`execute` takes the same commands the app sends: `advance`, `greet`, `swipe`, `reword`, `edit`, `runStage`, `skipStage`, `checkout` and the rest. It yields the same events the app reads, in order:
+
+1. The run's id.
+2. Its plan and stages.
+3. The prose, as it is written.
+4. Each node as it lands.
+
+A failure comes as the last event, never as a thrown error. A second command while a run is in flight gets `busy`. Two methods act on the session:
+
+- `stop(runId?)` ends a run.
+- `timeline()` reads every node.
+
+`createStorySession({ tavern: tavern(url), story: id })` opens a story that a tavern holds, and works the same way.
+
+A store has one holder at a time: never open two live sessions over the same store. `createStoryStore` keeps the story in memory and saves it with `toJSON`. To keep a story somewhere else, implement `StoryStore` and follow the same rule.
