@@ -40,6 +40,8 @@ export interface Msg {
   parts?: readonly Part[]
   nodeId?: NodeId
   summaryRange?: { from: number; to: number }
+  /** A `<world_interlude>`: what the steps between two exchanges told, with the nodes it covers (projection.ts). */
+  interlude?: { from: NodeId; to: NodeId }
   source?: SourceRef
 }
 

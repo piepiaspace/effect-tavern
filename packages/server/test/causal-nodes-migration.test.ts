@@ -24,11 +24,13 @@ const OLD = [
     reply: text("Opening."),
     theaters: {},
   },
-  // a narrated turn: record's write and events, two acts and a field set by hand after it, its counter at 2
+  // a narrated turn: record's write and events, two acts and a field set by hand after it, its counter at 2, and the
+  // window start it once stored (the window is the path's now, nothing of it stored)
   {
     id: 1,
     parent: 0,
     input: { text: "go" },
+    windowStart: 0,
     patches: [bond(4)],
     events: ["warm"],
     adjustPatch: [bond(5), bond(6), bond(0)],

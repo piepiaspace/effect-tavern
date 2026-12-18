@@ -176,7 +176,6 @@ export const narrationFor = (
       deliveries = prepared.deliveries
       const { recalledNotes, recalledBodies, disclosures, stages } = prepared
       const commitBodies = recalledBodies.size ? recalledBodies : undefined
-      const swapNodeId = win?.swapNodeId
       const nodeOf = (
         reply: Turn["reply"],
         proseStatus: ProseStatus,
@@ -198,7 +197,6 @@ export const narrationFor = (
         ...(sibling && { sibling }),
         ...(base?.passage && { passage: true as const }),
         ...(base?.boundary && { boundary: true as const }),
-        ...(swapNodeId !== undefined && { windowStart: swapNodeId }),
         ...(reused && base!.over === "passage" && { over: "passage" as const }),
         ...transition,
         proseStatus,
@@ -244,6 +242,7 @@ export const narrationFor = (
         state: pre,
         history: boundary ? [] : here.history(),
         summarized: sum !== undefined,
+        ...(fact?.narrative?.length && { interlude: fact.narrative }),
         told: latest([...resident, ...deliveries]),
         ...(recalledNoteBodies.length && { recalledNotes: recalledNoteBodies }),
         ...(activeStorybook.length && { storybook: activeStorybook }),

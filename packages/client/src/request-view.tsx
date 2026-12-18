@@ -141,7 +141,7 @@ export const SourceDetailCard = (props: {
     if (s.entryId && s.entryId !== lbl) out.push(s.entryId)
     if (s.hatSlot && s.hatSlot !== lbl) out.push(`${s.hatStage ?? "narrate"}.${s.hatSlot}`)
     if (s.path && s.path !== lbl && !out.includes(s.path)) out.push(s.path)
-    if (s.nodeId !== undefined) out.push(`#${s.nodeId}`)
+    if (s.nodeId !== undefined) out.push(`#${s.nodeId}${s.nodes && s.nodes.to !== s.nodeId ? `–#${s.nodes.to}` : ""}`)
     if (s.summaryRange) out.push(`#${s.summaryRange.from}–#${s.summaryRange.to}`)
     return out
   }

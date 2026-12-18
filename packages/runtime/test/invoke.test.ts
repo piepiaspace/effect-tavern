@@ -4,7 +4,7 @@ import assert from "node:assert/strict"
 import { fake } from "@effect-tavern/provider"
 import { Effect, Stream } from "effect"
 import { makeSession, outcome, type Event } from "../src/session.ts"
-import { narratorHistory } from "../src/history.ts"
+import { narratorMessages, policyFor, projectModelTranscript, resolveDeterministicWindow } from "../src/projection.ts"
 import { chat, full } from "./cards/index.ts"
 import { defaultAnswer, readStage } from "../support/script.ts"
 import { decodeLayer, type Rows } from "../src/layer.ts"
@@ -96,7 +96,7 @@ test("the retired manual invoke is refused", async () => {
     card,
     rows: () => rows,
     model: () => model,
-    policy: { lowTarget: 0, prewarm: 0, swapCeiling: 0, keep: 2 },
+    policy: { ceiling: 0, prewarm: 0, keep: 2 },
   })
   await Effect.runPromise(
     Effect.gen(function* () {
@@ -138,7 +138,12 @@ test("the retired manual invoke is refused", async () => {
       assert.ok(!text("narrate").includes("MODEL SECRET"))
       assert.ok(!S.node(t.id).playerCatalog.some((e) => e.resourceId === "card:p/auto"))
       assert.ok(!text("narrate").includes("COLLIDING SECRET"))
-      assert.equal(narratorHistory([g.turn, t]).filter((m) => m.role === "user").length, 1)
+      assert.equal(
+        narratorMessages(
+          resolveDeterministicWindow(projectModelTranscript([g.turn, t]), new Map(), 0, policyFor(undefined, 1)),
+        ).filter((m) => m.role === "user").length,
+        1,
+      )
       const tagged = rows.pack!
       const withTags = calls.map((c) => c.msgs)
       rows = { ...rows, pack: { ...tagged, entries: tagged.entries!.map(({ tag: _tag, ...entry }) => entry) } }

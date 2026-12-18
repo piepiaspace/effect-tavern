@@ -10,11 +10,17 @@ import {
   type DeliverySnapshot,
   type Resource,
 } from "./context.ts"
-import { narratorHistory, resolveWindow, type Policy } from "./history.ts"
 import type { NodeId } from "./ids.ts"
-import { deliveredIn, deliveredOn, textOf as proseOf, type Turn } from "./journal.ts"
+import { deliveredIn, deliveredOn, type Turn } from "./journal.ts"
 import { key, type Disclosure } from "./lore.ts"
-import type { PlayerCatalogItem } from "./projection.ts"
+import {
+  epoch,
+  narratorMessages,
+  projectModelTranscript,
+  resolveDeterministicWindow,
+  type PlayerCatalogItem,
+  type WindowBudgetPolicy,
+} from "./projection.ts"
 import { fieldMeta, getAtPointer, type CompiledState } from "./state.ts"
 import type { CompiledLogic } from "./state-check.ts"
 import { settlePureDiverts, startKnots, type KnotId } from "./storybook.ts"
@@ -95,7 +101,6 @@ const makeMechanics = (compiled: CompiledState, logic?: CompiledLogic) => {
 export type MechanicsCache = ReturnType<typeof makeMechanics>
 
 export interface TurnMemoCore {
-  readonly costs: WeakMap<Turn, number>
   readonly notes: ReturnType<typeof makeNoteFold>
   settledFor(mechanicsKey: string, compiled: CompiledState, logic?: CompiledLogic): MechanicsCache
 }
@@ -104,7 +109,6 @@ const MECHANICS_KEPT = 4
 export const makeTurnMemoCore = (): TurnMemoCore => {
   const mechanics = new Map<string, MechanicsCache>()
   return {
-    costs: new WeakMap(),
     notes: makeNoteFold(),
     settledFor: (key, compiled, logic) => {
       const m = mechanics.get(key) ?? makeMechanics(compiled, logic)
@@ -119,7 +123,7 @@ export const makeTurnMemoCore = (): TurnMemoCore => {
   }
 }
 
-export const derivedFor = (core: TurnMemoCore, assembly: Assembly, policy: () => Policy) => {
+export const derivedFor = (core: TurnMemoCore, assembly: Assembly, policy: () => WindowBudgetPolicy) => {
   const { prepared, mechanicsKey } = assembly
   const { state: compiled, logic } = prepared
   const { heading, over } = prepared.card
@@ -127,7 +131,6 @@ export const derivedFor = (core: TurnMemoCore, assembly: Assembly, policy: () =>
   const lore = prepared.activeLore
   const L = assembly.lore
   const { deriveOf, settleTurn, gateTables } = core.settledFor(mechanicsKey, compiled, logic)
-  const { costs } = core
 
   /** Standing Head baseline (Zone 1 persona, standing entries, and card fiction), counted once per window. */
   const standingHeadTokens = (() => {
@@ -146,11 +149,14 @@ export const derivedFor = (core: TurnMemoCore, assembly: Assembly, policy: () =>
     return parts.length ? tokens(parts.join("\n")) : 0
   })()
 
-  /** Transcript token cost of one turn (Zone 2 only: excludes Zone 4 `t.deliveries` and unreturned reasoning parts). */
-  const costIn = (t: Turn) => {
-    let c = costs.get(t)
-    if (c === undefined) costs.set(t, (c = tokens([t.input.text, proseOf(t.reply)].join("\n"))))
-    return c
+  /** The model transcript's window here (projection.ts), with where it starts on the path: `folded` nodes of the epoch
+   *  fall before it, `absolute` is its first node's index on the path. */
+  const windowOn = (path: readonly Turn[]) => {
+    const turns = epoch(path)
+    const handoffs = new Map(turns.flatMap((t) => (t.handoff?.trim() ? [[t.id, t.handoff] as const] : [])))
+    const w = resolveDeterministicWindow(projectModelTranscript(path), handoffs, standingHeadTokens, policy())
+    const folded = w.cutAfter === undefined ? 0 : turns.findIndex((t) => t.id === w.cutAfter) + 1
+    return { ...w, folded, absolute: path.length - turns.length + folded }
   }
 
   type Settled = ReturnType<typeof settleTurn>
@@ -292,9 +298,8 @@ export const derivedFor = (core: TurnMemoCore, assembly: Assembly, policy: () =>
   const once = (ds: readonly Disclosure[]) => [...new Map(ds.map((d) => [key(d), d])).values()]
 
   const at = (path: readonly Turn[]) => {
-    const readWindow = () => resolveWindow(path, costIn, standingHeadTokens, policy())
-    let window: ReturnType<typeof readWindow> | undefined
-    const retained = () => (window ??= readWindow())
+    let window: ReturnType<typeof windowOn> | undefined
+    const retained = () => (window ??= windowOn(path))
     let all: ReturnType<typeof settledAlong> | undefined
     const along = () => (all ??= settledAlong(path))
     let pathResources: Resource[] | undefined
@@ -335,19 +340,14 @@ export const derivedFor = (core: TurnMemoCore, assembly: Assembly, policy: () =>
         return contextLookup(rs, resident(path, retained().absolute, rs))
       },
       window: () => retained(),
+      /** The window's tail past its last handoff has reached the prewarm mark: a handoff is due. */
       needsPrewarm: () => {
-        const w = retained()
         const p = policy()
-        return (
-          Number.isFinite(p.prewarm) &&
-          p.prewarm > 0 &&
-          Math.max(w.tokens, w.preSwapTokens) >= p.prewarm &&
-          !w.hasPrewarmedHandoff
-        )
+        return Number.isFinite(p.prewarm) && p.prewarm > 0 && retained().uncovered >= p.prewarm
       },
-      fold: () => retained().start,
       summary: () => retained().summary,
-      history: () => narratorHistory(path, retained().summary, retained().start),
+      /** The narrator's transcript: the window as messages. */
+      history: () => narratorMessages(retained()),
       /** The notes in force here, by key, in the order they were last written. */
       notes: () => core.notes(path),
       /** Active storybook knot ids folded per-turn along `path`: semantic `cue` landings persist in `Turn.activeKnots`,
@@ -418,7 +418,7 @@ export const derivedFor = (core: TurnMemoCore, assembly: Assembly, policy: () =>
 }
 export type Derived = ReturnType<typeof derivedFor>
 
-export const makeDerived = (assembly: () => Assembly, policy: () => Policy) => {
+export const makeDerived = (assembly: () => Assembly, policy: () => WindowBudgetPolicy) => {
   const core = makeTurnMemoCore()
   return { at: (path: readonly Turn[]) => derivedFor(core, assembly(), policy).at(path) }
 }

@@ -1,10 +1,11 @@
-// The history and notes a memory capability reads, as any app keeps them: turns with an id, the player's line and the
-// prose that followed; notes with their bodies. A story's turns and notes are the same with more on them (journal.ts
+// The history and notes a memory capability reads, as any app keeps them: turns with an id, the player's line, what the
+// world told on the turn and the prose that followed; notes with their bodies. A story's turns and notes are the same with more on them (journal.ts
 // `Turn`, context-engine/notes.ts).
 import { Schema } from "effect"
 import type { NoteMeta, Notes } from "../context-engine/notes.ts"
 import { NodeId, ObjectId } from "../ids.ts"
 import { prose as proseOf, type Turn } from "../journal.ts"
+import { turnTranscript } from "../projection.ts"
 import { hashUtf8 } from "../storage.ts"
 
 export const TranscriptTurn = Schema.Struct({
@@ -12,6 +13,9 @@ export const TranscriptTurn = Schema.Struct({
   id: Schema.Int,
   input: Schema.optionalKey(Schema.String),
   note: Schema.optionalKey(Schema.String),
+  /** What the world told on the turn in its creator's words (a game step's narrative, set-down facts): read before the
+   *  prose, or alone as an interlude when there is none (projection.ts). */
+  told: Schema.optionalKey(Schema.Array(Schema.String)),
   prose: Schema.String,
 })
 export type TranscriptTurn = typeof TranscriptTurn.Type
@@ -21,6 +25,7 @@ export const turnOf = (t: TranscriptTurn, parent: number | null): Turn => ({
   id: NodeId.make(t.id),
   parent: parent === null ? null : NodeId.make(parent),
   input: { text: t.input ?? "", ...(t.note !== undefined && { note: t.note }) },
+  ...(t.told?.length && { pre: { patches: [], events: [], narrative: t.told } }),
   deliveries: [],
   read: [],
   proseStatus: t.prose ? "generated" : "omitted",
@@ -33,12 +38,16 @@ export const branchOf = (turns: readonly TranscriptTurn[]): Turn[] =>
   turns.map((t, i) => turnOf(t, i ? turns[i - 1].id : null))
 
 /** A story's turn as the history an outside caller would hand in. */
-export const transcriptOf = (t: Turn): TranscriptTurn => ({
-  id: t.id,
-  input: t.input.text,
-  ...(t.input.note !== undefined && { note: t.input.note }),
-  prose: proseOf(t),
-})
+export const transcriptOf = (t: Turn): TranscriptTurn => {
+  const told = turnTranscript(t).flatMap((u) => u.lines)
+  return {
+    id: t.id,
+    input: t.input.text,
+    ...(t.input.note !== undefined && { note: t.input.note }),
+    ...(told.length && { told }),
+    prose: proseOf(t),
+  }
+}
 
 /** A note in force: its key (a path of up to four names), a one-line summary, its body, and the turns it was learned
  *  from. */

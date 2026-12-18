@@ -1,5 +1,10 @@
 import type { Input } from "@effect-tavern/runtime/src/journal.ts"
-import type { TimelineNode as Node, InvocationToken } from "@effect-tavern/runtime/src/projection.ts"
+import {
+  projectReaderStream,
+  type InvocationToken,
+  type ReaderItem,
+  type TimelineNode as Node,
+} from "@effect-tavern/runtime/src/projection.ts"
 // One screen: the reading line as sections, the draft growing at its end, a composer at the bottom. A turn's actions
 // sit under what they act on (#101): a row under the player's bubble (revise, copy), a row under the prose (the
 // Record pill, drawn when the turn has a ledger and opening a full-page sheet of it, src/record.ts projecting it; the
@@ -47,6 +52,7 @@ import {
   Settlement,
   Rewrite,
   StatusPage,
+  StepLine,
   Theater,
 } from "./readings.tsx"
 import { lineOf, suggestions, versions } from "./record.ts"
@@ -800,8 +806,11 @@ const TurnFooter = (props: {
   )
 }
 
+/** A turn's section; a step that wrote no prose is one compact line (readings.tsx `StepLine`), its actions the head's
+ *  alone: every step is on the timeline to go back to. */
 const Section = (props: {
   node: Node
+  step?: Extract<ReaderItem<Node>, { kind: "step" }>
   n: number
   head: boolean
   last: boolean
@@ -820,31 +829,36 @@ const Section = (props: {
     if (text !== undefined) turn.edit(props.node.id, text)
   }
   return (
-    <section id={`node-${props.node.id}`}>
-      <Said
-        input={props.node.input}
-        node={props.node}
-        revising={isRevising(props.node.id) ? revised()?.field : undefined}
-        eager={props.head}
-      />
-      <Show
-        when={isEditing(props.node.id)}
-        fallback={
-          <Show when={prose(props.node)}>
-            {(text) => <Prose text={text()} node={props.node} lazyMedia={!props.recent} />}
-          </Show>
-        }
-      >
-        <Editor text={prose(props.node)} onDone={done} />
+    <section id={`node-${props.node.id}`} class={{ step: !!props.step }}>
+      <Show when={props.step}>
+        {(s) => <StepLine told={s().told} events={s().events} said={props.node.input.text} />}
       </Show>
-      <Show when={props.node.stages}>
-        <Settlement node={props.node} />
-      </Show>
-      <Show when={hasOwnKeys(props.node.theater)}>
-        <Theater values={props.node.theater} consumedIds={consumedIds()} node={props.node} />
+      <Show when={!props.step}>
+        <Said
+          input={props.node.input}
+          node={props.node}
+          revising={isRevising(props.node.id) ? revised()?.field : undefined}
+          eager={props.head}
+        />
+        <Show
+          when={isEditing(props.node.id)}
+          fallback={
+            <Show when={prose(props.node)}>
+              {(text) => <Prose text={text()} node={props.node} lazyMedia={!props.recent} />}
+            </Show>
+          }
+        >
+          <Editor text={prose(props.node)} onDone={done} />
+        </Show>
+        <Show when={props.node.stages}>
+          <Settlement node={props.node} />
+        </Show>
+        <Show when={hasOwnKeys(props.node.theater)}>
+          <Theater values={props.node.theater} consumedIds={consumedIds()} node={props.node} />
+        </Show>
       </Show>
       <NodeViewSlots card={storyCard.current} node={props.node} head={props.head} />
-      <Show when={!props.deferFooter}>
+      <Show when={!props.deferFooter && (!props.step || props.head)}>
         <TurnFooter
           node={props.node}
           n={props.n}
@@ -870,6 +884,7 @@ const Reader = (props: { covered?: boolean }) => {
   const shown = createMemo(() => drawn(line(), parent() === undefined ? null : { parent: parent()! }), {
     equals: (a, b) => a.length === b.length && a.every((n, i) => n === b[i]),
   })
+  const items = createMemo(() => projectReaderStream(shown()))
   const headNode = () => shown().at(-1)
   const headHasLatest = createMemo(() => hasLatestViews(storyCard.current, headNode()))
   createEffect(
@@ -887,10 +902,11 @@ const Reader = (props: { covered?: boolean }) => {
       scrollContent={
         <div class="scroll">
           <main>
-            <For each={shown()} keyed={(n) => n.id}>
-              {(n, i) => (
+            <For each={items()} keyed={(item) => item.node.id}>
+              {(item, i) => (
                 <Section
-                  node={n()}
+                  node={item().node}
+                  step={item().kind === "step" ? (item() as Extract<ReaderItem<Node>, { kind: "step" }>) : undefined}
                   n={i() + 1}
                   covered={!!props.covered}
                   head={i() === shown().length - 1}

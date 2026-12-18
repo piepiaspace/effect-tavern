@@ -1,10 +1,12 @@
 // The document each stage reads, assembled in one place: every wrapper, label and line of harness wording lives here,
-// so one module owns what a model reads (fragment.ts evaluates the slots, history.ts the views, layer.ts the split).
+// so one module owns what a model reads (fragment.ts evaluates the slots, projection.ts the transcript, layer.ts the split).
 // Two skeletons, one function, one tag vocabulary: story material inside named tags, instructions apart from it.
 // Narrate goes out in five zones (order hardcoded):
 //   head     hat.lead, DELIVER (tool mode), `<standing_context>`, card fiction, hat.head; its last msg closes the static zone.
-//   history  fold as `<story_summary>`, then transcript; each closes a prefix zone (provider cache.ts marks).
-//   input    hat.turn, then player's line ("Continue." for note-only).
+//   history  fold as `<story_summary>`, then transcript (projection.ts): exchanges, and `<world_interlude>` between
+//            them; each closes a prefix zone (provider cache.ts marks).
+//   input    hat.turn, then player's line ("Continue." for note-only), then what this turn's own action told as a
+//            `<world_interlude>`.
 //   turn     one system msg: boundary comment, `<recalled_context>`, `<turn_state>`, `<stage_directions>`, `<avoid_motifs>`.
 //   tail     player's `<writing_tail>`, then hat.tail.
 // Inside a zone sources keep authored order (`when`/`enabled` only filter, never move). Empty containers are omitted.
@@ -112,6 +114,7 @@ export type Ask =
       fiction: readonly Slotted[]
       history: readonly Msg[]
       summarized: boolean // history[0] is the fold
+      interlude?: readonly string[] // what this turn's own action told before its prose (its pre's narrative)
       told: readonly { title: string; text: string; sourceRef?: SourceRef }[]
       storybook?: readonly ProjectedStorybookKnot[]
       state?: string // visible world state snapshot when non-empty
@@ -220,6 +223,16 @@ const standingBlock = (items: readonly Slotted[], c: Common, note?: string) => {
 }
 /** The fold's opening tag before its handoff text in narrate's transcript. */
 const SUMMARY = "<story_summary>\n"
+/** What the world's own steps told, in their creator's words: between two exchanges, or before this turn's prose. */
+const INTERLUDE = "world_interlude"
+export const worldInterlude = (ls: readonly string[]) => tag(INTERLUDE, ls.join("\n"))
+const interludeWriter = (text: string, kind: SpanKind, source: SourceRef) => {
+  const iw = writer()
+  iw.raw(`<${INTERLUDE}>\n`)
+  iw.push(text, kind, source)
+  iw.raw(`\n</${INTERLUDE}>`)
+  return iw
+}
 /** Lines in a tag, or nothing when there are none. */
 const lines = (name: string, ls: readonly string[], sep = "\n") => (ls.length ? [tag(name, ls.join(sep))] : [])
 /** An off-stage pass's reference: its blocks in one system message, none when there are none. */
@@ -839,6 +852,12 @@ export const requestDetailed = (c: Common, a: Ask, w: Wire = {}): DetailedReques
           ...(m.nodeId !== undefined && { nodeId: m.nodeId }),
           ...(m.summaryRange && { summaryRange: m.summaryRange }),
         }
+        if (m.interlude) {
+          const iw = interludeWriter(m.text, "history", src)
+          const msg = sys(iw.text())
+          pushMsg("history", "interlude", bp ? zoned(msg, "prefix") : msg, iw.spans, { source: src })
+          return
+        }
         if (isSummary) {
           const sw = writer()
           sw.raw(SUMMARY)
@@ -875,6 +894,11 @@ export const requestDetailed = (c: Common, a: Ask, w: Wire = {}): DetailedReques
       pushMsg("input", "input", usr(inText), [{ start: 0, end: inText.length, kind: "input", source: inSrc }], {
         source: inSrc,
       })
+      if (a.interlude?.length) {
+        const src: SourceRef = { kind: "runtime", label: "interlude" }
+        const iw = interludeWriter(a.interlude.join("\n"), "input", src)
+        pushMsg("input", "interlude", sys(iw.text()), iw.spans, { source: src })
+      }
 
       // 4. This turn's reference and directions: one system message after the input, the boundary comment first
       const state: Piece[] =

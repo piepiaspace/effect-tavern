@@ -77,7 +77,7 @@ import { prepareCard, preparedOf, type PreparedCard } from "@effect-tavern/runti
 import type { RunCodeModeEffect } from "@effect-tavern/runtime/src/sandbox/index.ts"
 import type { PureInvoker } from "@effect-tavern/runtime/src/state-check.ts"
 import type { RouteModels } from "@effect-tavern/runtime/src/capabilities/router.ts"
-import { policyFor } from "@effect-tavern/runtime/src/history.ts"
+import { policyFor } from "@effect-tavern/runtime/src/projection.ts"
 import {
   previewNarrate,
   type PreviewConnectionMeta,

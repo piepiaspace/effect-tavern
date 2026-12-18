@@ -18,7 +18,7 @@ import {
 import { LLMock } from "@copilotkit/aimock"
 import { fake, fakeText, type Model } from "@effect-tavern/provider"
 import type { Card } from "@effect-tavern/runtime/src/card.ts"
-import { policyFor } from "@effect-tavern/runtime/src/history.ts"
+import { policyFor } from "@effect-tavern/runtime/src/projection.ts"
 import { makeSession, type Call, type Store } from "@effect-tavern/runtime/src/session.ts"
 import { chat, loadCard, recordingPlayer as player } from "../../runtime/test/cards/index.ts"
 import { defaultAnswer, readStage } from "@effect-tavern/runtime/support/script.ts"
@@ -550,16 +550,16 @@ test("Routing: a stage runs on its own pair, else the default's, else the enviro
   const pair = (model: string) => ({ provider: "relay", model })
   assert.equal(on(lib.model("narrate")), "env")
   assert.deepEqual(lib.policy(), policyFor())
-  assert.equal(lib.policy().swapCeiling, 48000)
+  assert.equal(lib.policy().ceiling, 48000)
   lib.providers.put(relay)
   lib.routing.write({ default: pair("m"), stages: { lookup: pair("n") } })
   assert.deepEqual([on(lib.model("lookup")), on(lib.model("narrate"))], ["n", "m"])
-  assert.deepEqual([lib.policy(), lib.policy().swapCeiling], [policyFor(16000), 6000]) // a 16k window keeps a positive breathing band
+  assert.deepEqual([lib.policy(), lib.policy().ceiling], [policyFor(16000), 6000]) // a 16k window keeps a positive breathing band
   lib.routing.write({ default: pair("m"), foldThreshold: 1, stages: { lookup: pair("n") } })
-  assert.equal(lib.policy().swapCeiling, Number.POSITIVE_INFINITY) // 100% disables folding
+  assert.equal(lib.policy().ceiling, Number.POSITIVE_INFINITY) // 100% disables folding
   lib.routing.write({ default: pair("m"), stages: { lookup: pair("n") } })
   lib.providers.put({ ...relay, models: [{ id: ModelId.make("m"), contextTokens: 200000 }, { id: ModelId.make("n") }] })
-  assert.ok(lib.policy().swapCeiling > 0) // a 200k one keeps the tail
+  assert.ok(lib.policy().ceiling > 0) // a 200k one keeps the tail
   const story = lib.stories.create(chat.id)
   const session = lib.session(story)
   for (let i = 0; i < 100; i++) session.greet({ text: "opening" })
@@ -592,7 +592,7 @@ test("Routing: a stage runs on its own pair, else the default's, else the enviro
   data.stories.list = stories
   lib.routing.write({ default: pair("m"), stages: { lookup: pair("n") } })
   const pinned = library({ data: stocked(data, chat), model, pinned: true })
-  assert.deepEqual([on(pinned.model("lookup")), pinned.policy().swapCeiling], ["env", 48000])
+  assert.deepEqual([on(pinned.model("lookup")), pinned.policy().ceiling], ["env", 48000])
   assert.throws(() => library({ data: stocked(open(":memory:"), chat) }).model("narrate"), NoModel)
 
   lib.providers.put({ ...relay, enabled: false })

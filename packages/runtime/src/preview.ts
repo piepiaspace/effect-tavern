@@ -27,12 +27,12 @@ import {
 import { derivedFor, makeTurnMemoCore, type TurnMemoCore } from "./derived.ts"
 import { assemble, preparedOf, type PreparedCard } from "./assembly.ts"
 import { type Hat } from "./fragment.ts"
-import { boundaryIndex, narratorHistory, policyFor, type Policy } from "./history.ts"
 import { type Input, type Turn } from "./journal.ts"
 import { type PackEntry, type Rows } from "./layer.ts"
 import { type Disclosure, type Lore } from "./lore.ts"
 import { expand, expandInput, unfilled, type Names } from "./names.ts"
 import { conditionChildren, unlockPath, unlocks } from "./paths.ts"
+import { boundaryIndex, policyFor, type WindowBudgetPolicy } from "./projection.ts"
 import { labels } from "./phrase.ts"
 import { echoEnabled } from "./pipeline/motifs.ts"
 import { applyPatch, fieldLabel, getAtPointer, type FieldKind } from "./state.ts"
@@ -144,7 +144,7 @@ export type PreviewNarrateInput = {
   hat?: Hat
   connection: Omit<PreviewConnectionMeta, "toolChoice" | "tool" | "wrap">
   /** The fold policy the story's next turn runs under; absent, it is read off the connection's context window. */
-  policy?: Policy
+  policy?: WindowBudgetPolicy
   input?: Input
 } & (
   | { facet: "hat" }
@@ -455,7 +455,7 @@ export const previewNarrate = (opts: PreviewNarrateInput): PreviewNarrateResult 
     })
   }
 
-  const foldStart = story ? here.fold() : 0
+  const foldStart = story ? here.window().folded : 0
   const sum = story ? here.summary() : undefined
   if (story && foldStart > 0) {
     const epochTurns = basePath.slice(boundary)
@@ -552,7 +552,7 @@ export const previewNarrate = (opts: PreviewNarrateInput): PreviewNarrateResult 
       cadence: "session", // narrate runs inside a turn (pipeline/run.ts)
     },
     state: s1Context,
-    history: story ? here.history() : narratorHistory(basePath),
+    history: here.history(),
     summarized: sum !== undefined,
     told: latest([...resident, ...deliveries]),
     ...(activeStorybook.length && { storybook: activeStorybook }),

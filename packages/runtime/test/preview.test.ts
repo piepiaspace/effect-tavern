@@ -13,7 +13,7 @@ import type { Rows } from "../src/layer.ts"
 import { prepareHat } from "../src/capabilities/prompt-parts.ts"
 import { previewNarrate, type PreviewNarrateResult } from "../src/preview.ts"
 import { makeSession, type Event } from "../src/session.ts"
-import { policyFor } from "../src/history.ts"
+import { policyFor } from "../src/projection.ts"
 import * as Log from "../src/log.ts"
 
 // A result at the facet its input named.

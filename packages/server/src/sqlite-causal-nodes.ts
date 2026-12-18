@@ -11,6 +11,8 @@ import type { Database } from "bun:sqlite"
 //   end "stopped" | "truncated"      -> proseStatus "stopped" | "truncated"
 //   end "over"                       -> over "rule" with beforeOver (the card's over made it so), else over "passage"
 //                                       (its passage's end); proseStatus from beforeOver as above ("end" when none)
+//   windowStart                      -> gone: the transcript's window is a pure function of the path (runtime
+//                                       projection.ts), nothing of it stored
 
 const facts = (patches: string, events: string) => `json_object(
   'patches', json(coalesce(json_extract(json, '${patches}'), '[]')),
@@ -43,6 +45,7 @@ update node set json = json_set(json, '$.over',
   where json_extract(json, '$.end') = 'over';
 update node set json = json_remove(json, '$.opening', '$.patches', '$.events', '$.adjustPatch', '$.actSeq', '$.end',
   '$.beforeOver');
+update node set json = json_remove(json, '$.windowStart') where json_type(json, '$.windowStart') is not null;
 `
 
 /** Every stored node in the shape above. */
