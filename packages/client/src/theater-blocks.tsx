@@ -33,8 +33,8 @@ export const claimedNodeTheaters = (
   })
 }
 /** A turn's 小剧场 between its prose and its row: each unconsumed theater the node has an answer for (on by default,
- *  or demanded), drawn by its value, with one key that asks for it again (the same id demanded: history.ts replaces it
- *  in place). Custom `ViewShell`s render bare in the column via `StateViews` without this `.product.theater` wrapper,
+ *  or demanded), drawn by its value, with one key that asks for it again (the same id demanded: the runtime's
+ *  `runStage` theater replaces the node's answer in place). Custom `ViewShell`s render bare in the column via `StateViews` without this `.product.theater` wrapper,
  *  while the theaters they consume are skipped here and re-rollable via `Demand`. */
 export const Theater = (props: {
   values: Readonly<Record<string, unknown>>
