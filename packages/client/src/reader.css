@@ -1101,7 +1101,7 @@ button.chip:active:not(:disabled) {
   gap: var(--space-1);
   padding: var(--space-half) var(--space-1) var(--space-half) var(--space-2);
   border: var(--hairline) solid var(--line);
-  border-radius: 999px;
+  border-radius: var(--radius-pill);
   background: color-mix(in oklab, var(--surface-1) 88%, transparent);
   color: var(--ink-2);
   backdrop-filter: blur(12px);
@@ -1115,12 +1115,14 @@ button.chip:active:not(:disabled) {
   .minimal-native {
     min-height: var(--control-sm);
     padding-inline: var(--space-2);
-    border-radius: 999px;
+    border-radius: var(--radius-pill);
     font-size: var(--text-footnote);
     white-space: nowrap;
-    &:hover {
-      background: var(--ghost-hover);
-      color: var(--ink);
+    @media (hover: hover) {
+      &:hover {
+        background: var(--ghost-hover);
+        color: var(--ink);
+      }
     }
   }
 }

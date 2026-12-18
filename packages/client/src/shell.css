@@ -57,7 +57,7 @@ body:has(.panel[data-chrome="minimal"]:not([data-covered="true"])) {
   .canvas > .edge,
   .stage-keys,
   .stage-card > .strip {
-    display: none !important;
+    display: none;
   }
   .canvas {
     min-height: 0;
