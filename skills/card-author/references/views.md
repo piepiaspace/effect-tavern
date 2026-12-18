@@ -47,7 +47,7 @@ Every view's box is declared on `frame`; the host never asks the document for a 
   - `residency: "turn"` (default when `consumes` is non-empty): mounts per turn where a consumed theater has a value (viewport-virtualized via a shared `IntersectionObserver`).
   - `residency: "past"`: mounts only on historical turns. Does **not** overlap `latest`, so a `latest` view and a `past` view may consume the same theater.
 - **`surface: "dock"`**: a companion panel beside the reading flow; it always reads the newest turn.
-  - `side`: a column on a wide screen, at most 42% of the panel. Below the client's wide breakpoint (`72rem`) the host turns it into a drawer: closed at first, opened and closed from one button in the top strip (or the scrim, or Escape). The frame stays mounted while the drawer is closed and is never reloaded by opening, closing, or a resize across the breakpoint: script state and playing audio survive.
+  - `side`: a column on a wide screen, at most 42% of the panel. Below the client's wide breakpoint (`72rem`) the host turns it into a drawer over the reader, its declared width up to the panel's width less 32px: closed at first, opened and closed from one button in the top strip, a press on the scrim, or Escape while the focus is outside the view's own document (inside the frame, the key belongs to the view). The frame stays mounted while the drawer is closed and is never reloaded by opening, closing, or a resize across the breakpoint: script state and playing audio survive.
   - `top` / `bottom`: a band at every width, at most `35dvh` tall.
   - Several docks in one slot: the slot takes the largest declared extent among them and they share it by `weight` (default 1), stacked in the side column, side by side in a band. Each scrolls its own document.
 - **`surface: "stage"`**: full-viewport takeover (at most one per card); receives `snapshot.history` for the active branch.
@@ -58,8 +58,8 @@ A view needs no host control to open or close it: an inline view is always open,
 
 The host adds two things to a view's document and nothing else: the CSP `<meta>` and the `window.tavern` bridge script. No reset, no margins, no fonts, no colors, no CSS variables, no classes, no attributes on `<html>`.
 
-- **Shorthand** (`html` without `<!doctype html>`, plus optional `css` and `script`): assembled into an empty HTML5 document — `<meta charset="utf-8">`, `<meta name="viewport" content="width=device-width, initial-scale=1">`, the CSP, the bridge, your `<style>`, your markup, your `<script>`. The browser's own defaults apply, `body { margin: 8px }` among them.
-- **Full document** (`<!doctype html>` or `<html>`): hosted as written, the CSP and the bridge added to its `<head>`. Bring your own charset and viewport `<meta>`.
+- **Shorthand** (`html` without `<!doctype html>`, plus optional `css` and `script`): assembled into an empty HTML5 document — its `<head>` holds the CSP, the bridge, `<meta charset="utf-8">`, `<meta name="viewport" content="width=device-width, initial-scale=1">` and your `<style>`; its `<body>` your markup, then your `<script>`. The browser's own defaults apply, `body { margin: 8px }` among them.
+- **Full document** (`<!doctype html>` or `<html>`): hosted as written, the CSP and the bridge put first in its `<head>` (so `window.tavern` exists before any script of yours runs); `css` and `script`, when given too, close its `<head>` and `<body>`. Bring your own charset and viewport `<meta>`.
 
 The box is the document's viewport: `100%` of `html`, `100vh` / `100dvh` and media queries all measure it. Lay it out like any page:
 
@@ -164,6 +164,6 @@ A SillyTavern status bar is three things in one regex: numbers the model rewrite
 ## 9. Authoring & Verification Loop
 
 1. `bun run tavern card types <card.yaml> --out tavern.d.ts` — generate card-specific `State`, `Theaters`, and `CatalogMap` types for IDE completion and `tsc --noEmit`.
-2. `bun run tavern card view <card.yaml> --views [--scenario <file>] [--json]` — inspect view mount status offline (no HTML execution, no LLM calls); pass `--json` for full projected snapshots.
+2. `bun run tavern card view <card.yaml> --views [--scenario <file>] [--json]` — inspect each view offline (no HTML execution, no LLM calls): where it mounts and the box it gets there, resolved from `frame` and the defaults (`hud (状态栏) [inline/latest, height 112px]: mounted`, `hud (小屋状态) [side dock, width 300px, weight 1]: mounted consumes=[options]`), and whether it mounts at that state and why not; pass `--json` for the resolved `frame` and the full projected snapshots. The client's clamps (the 42% column, the `35dvh` band, the narrow drawer) apply on top.
 3. `bun run tavern card test <card.yaml> <scenario.yaml>` — run headless scenarios including deterministic `act: { type, payload }` steps.
 4. Look at each view in a browser at its declared box, at a phone width and a desktop width, in the host's light and dark.

@@ -65,7 +65,7 @@ The document is the card's own: the tavern adds no reset, fonts, colors or varia
   - `residency: "past"` appears on non-latest turns, so a card can pair a compact view of earlier turns with a live `latest` one over the same theater.
   - `residency: "turn"` (default when `consumes` is set) appears on every turn with a matching theater.
 - `surface: "dock"` is a companion panel that always reads the newest turn.
-  - `dock: "side"` (default) is a column `frame.width` wide (340 by default, at most 42% of the reader's width). On a narrow screen it becomes a drawer opened from the top strip; it stays loaded while closed, so its state and any playing audio carry on.
+  - `dock: "side"` (default) is a column `frame.width` wide (340 by default, at most 42% of the reader's width). On a screen narrower than 72rem it becomes a drawer over the reader, opened from the top strip and as wide as declared up to the screen's width less 32px; it stays loaded while closed, so its state and any playing audio carry on.
   - `dock: "top" | "bottom"` is a band `frame.height` tall (180 by default, at most 35% of the screen height) at every width.
   - Docks in one slot share it by `frame.weight` (1 by default), each scrolling on its own.
 - `surface: "stage"` takes over the reader, takes no `frame`, and receives branch `history` and `checkout` transitions.
@@ -100,7 +100,7 @@ tavern card check my-card.yaml
 tavern card view my-card.yaml --views --scenario scenario.yaml --json
 ```
 
-`card types` generates a strict card-specific `tavern.d.ts`. `view --views` prints mount status offline without executing HTML or calling a model; pass `--json` to inspect the full projected snapshots.
+`card types` generates a strict card-specific `tavern.d.ts`. `view --views` prints, offline and without executing HTML or calling a model, where each view mounts, the box its `frame` resolves to (`[side dock, width 300px, weight 1]`) and whether it mounts at that state; pass `--json` to inspect the full projected snapshots. `card check` refuses a key the card does not name, such as a `height` written beside `frame` instead of in it.
 
 <Aside type="caution" title="Sandbox boundary">
   Views run in an opaque-origin iframe with `connect-src 'none'`: scripts cannot access `window.parent`, `localStorage`, cookies, or `fetch`/XHR. Media and font CSP rules allow `data:`, `blob:`, the host origin, and origins declared in `catalogs` while blocking undeclared third-party hosts.

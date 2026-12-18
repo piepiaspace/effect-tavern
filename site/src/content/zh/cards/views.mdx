@@ -65,7 +65,7 @@ views:
   - `residency: "past"` 只显示在历史回合，方便与同一小剧场的 `latest` 视图配对。
   - `residency: "turn"`（接管小剧场时默认）显示在每个有对应小剧场的回合。
 - `surface: "dock"` 是常驻在阅读器旁的随身面板，始终读取最新回合。
-  - `dock: "side"`（默认）是一列宽 `frame.width` 的侧栏（默认 340，最多占阅读区宽度的 42%）。窄屏上它变成抽屉，从顶栏打开；关闭时仍保持加载，脚本状态与正在播放的音频都不会中断。
+  - `dock: "side"`（默认）是一列宽 `frame.width` 的侧栏（默认 340，最多占阅读区宽度的 42%）。屏幕窄于 72rem 时它变成盖在阅读区上的抽屉，从顶栏打开，宽度按声明、最多为屏宽减去 32px；关闭时仍保持加载，脚本状态与正在播放的音频都不会中断。
   - `dock: "top" | "bottom"` 在任何宽度下都是高 `frame.height` 的横条（默认 180，最多占屏幕高度的 35%）。
   - 同一槽位的多个 Dock 按 `frame.weight`（默认 1）分配空间，各自独立滚动。
 - `surface: "stage"` 接管整个阅读器，不写 `frame`，并接收分支 `history` 与 `checkout` 切换事件。
@@ -100,7 +100,7 @@ tavern card check my-card.yaml
 tavern card view my-card.yaml --views --scenario scenario.yaml --json
 ```
 
-`card types` 生成面向当前卡片的严格 `tavern.d.ts`；`view --views` 离线计算视图挂载状态（不会执行 HTML，也不会调用模型），加上 `--json` 可查看完整投影快照。
+`card types` 生成面向当前卡片的严格 `tavern.d.ts`；`view --views` 离线列出每个视图挂在哪里、`frame` 解析出的外框（如 `[side dock, width 300px, weight 1]`）以及在该状态下是否挂载（不会执行 HTML，也不会调用模型），加上 `--json` 可查看完整投影快照。`card check` 拒绝卡片里任何未定义的键，例如写在 `frame` 外面的 `height`。
 
 <Aside type="caution" title="沙箱边界">
   视图运行在不透明源 iframe 与 `connect-src 'none'` 约束下：脚本无法访问 `window.parent`、`localStorage`、cookie 或发起 `fetch`/XHR。图片、音视频与字体 CSP 仅放行 `data:`、`blob:`、宿主源及 `catalogs` 中声明的媒体源，拦截未声明的第三方外域。
