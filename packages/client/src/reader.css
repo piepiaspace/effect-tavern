@@ -1081,52 +1081,34 @@ button.chip:active:not(:disabled) {
   min-height: 0;
   overflow: hidden;
 }
-.frontend-sandbox[data-surface="stream"] {
-  flex: 1;
-  height: 100%;
-}
-.frontend-stream-slot {
+/* A stream view is the reading flow (shell-surfaces.tsx): it fills the flow's place and sits above the reader's edge
+   fades, the composer floating over its foot as over the turns. Under it, the run's failure and the head's options. */
+.frontend-stream {
+  position: relative;
+  z-index: 2;
   display: flex;
   flex: 1;
   min-width: 0;
   min-height: 0;
+  > .frontend-sandbox {
+    flex: 1;
+    height: 100%;
+  }
 }
-.minimal-capsule {
-  position: absolute;
-  z-index: 3;
-  inset-block-start: max(var(--safe-top), var(--space-2));
-  inset-inline-end: max(var(--safe-right), var(--space-2));
+.stream-foot {
+  position: relative;
+  z-index: 2;
   display: flex;
-  align-items: center;
-  gap: var(--space-1);
-  padding: var(--space-half) var(--space-1) var(--space-half) var(--space-2);
-  border: var(--hairline) solid var(--line);
-  border-radius: var(--radius-pill);
-  background: color-mix(in oklab, var(--surface-1) 88%, transparent);
-  color: var(--ink-2);
-  backdrop-filter: blur(12px);
-  .minimal-status {
-    max-width: 8rem;
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
-    font-size: var(--text-footnote);
-  }
-  .minimal-native {
-    min-height: var(--control-sm);
-    padding-inline: var(--space-2);
-    border-radius: var(--radius-pill);
-    font-size: var(--text-footnote);
-    white-space: nowrap;
-    @media (hover: hover) {
-      &:hover {
-        background: var(--ghost-hover);
-        color: var(--ink);
-      }
-    }
-  }
+  flex-direction: column;
+  flex: none;
+  gap: var(--gap-item);
+  width: 100%;
+  max-width: var(--measure);
+  max-height: 35dvh;
+  margin-inline: auto;
+  padding: var(--space-2) max(var(--space-5), var(--safe-right)) 0 max(var(--space-5), var(--safe-left));
+  overflow-y: auto;
 }
-
 .frontend-frame {
   display: block;
   width: 100%;
@@ -1235,11 +1217,38 @@ main:has(> .frontend-latest-slot) > section:last-of-type {
   }
 }
 
+/* A stage is the whole reader, kept mounted (hidden) while the player reads beneath it (stage-chrome.tsx). */
 .frontend-stage {
+  position: relative;
   display: flex;
   flex: 1;
   width: 100%;
   min-height: 0;
+  &[hidden] {
+    display: none;
+  }
+}
+/* A minimal stage's one piece of host chrome: a small pill in its top corner, clear of the safe areas, as wide as its
+   keys and never more of the stage than that. */
+.stage-capsule {
+  position: absolute;
+  z-index: 3;
+  inset-block-start: max(var(--safe-top), var(--space-2));
+  inset-inline-end: max(var(--safe-right), var(--space-2));
+  display: flex;
+  align-items: center;
+  gap: var(--space-half);
+  max-width: calc(100% - 2 * var(--space-2));
+  padding: var(--space-half);
+  border-radius: var(--radius-pill);
+  background: color-mix(in oklab, var(--surface-2) 86%, transparent);
+  box-shadow: var(--shadow-1);
+  color: var(--ink-2);
+  -webkit-backdrop-filter: blur(12px);
+  backdrop-filter: blur(12px);
+  > .busy-dot {
+    margin-inline: var(--space-1) var(--space-half);
+  }
 }
 
 .frontend-stage > .frontend-sandbox {

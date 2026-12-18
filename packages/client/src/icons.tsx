@@ -50,6 +50,7 @@ import pause from "kubai-icons/line/icons/pause"
 import pencilRuler from "kubai-icons/line/icons/pencil-ruler"
 import pin from "kubai-icons/line/icons/pin"
 import play from "kubai-icons/line/icons/play"
+import presentation from "kubai-icons/line/icons/presentation"
 import plug from "kubai-icons/line/icons/plug"
 import plus from "kubai-icons/line/icons/plus"
 import rotateCcw from "kubai-icons/line/icons/rotate-ccw"
@@ -192,6 +193,7 @@ export const Settings = /* @__PURE__ */ make(settings)
 export const Sidebar = /* @__PURE__ */ make(sidebar) // the sidebar's fold key (shell.tsx)
 export const List = /* @__PURE__ */ make(menu) // the phone's drawer key
 export const Dock = /* @__PURE__ */ make(panelRight) // a card's side dock as a drawer, under 72rem (shell.tsx)
+export const Stage = /* @__PURE__ */ make(presentation) // back to a card's stage from the reader (frontend/stage-chrome.tsx)
 export const Shade = /* @__PURE__ */ make(appearance) // the theme key on the system's side (theme.ts)
 export const Sun = /* @__PURE__ */ make(sun) // the theme key pinned light
 export const Moon = /* @__PURE__ */ make(moon) // the theme key pinned dark

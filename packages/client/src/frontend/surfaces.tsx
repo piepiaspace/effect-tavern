@@ -1,10 +1,5 @@
 import { buildFrontendDocument } from "@effect-tavern/runtime/src/frontend/document.ts"
-import {
-  eligibleLatestViews,
-  eligibleNodeViews,
-  eligibleSurfaceViews,
-  isViewInteractive,
-} from "@effect-tavern/runtime/src/frontend/project.ts"
+import { eligibleNodeViews, isViewInteractive } from "@effect-tavern/runtime/src/frontend/project.ts"
 import type {
   FrontendControlSignal,
   FrontendDiagnostic,
@@ -23,34 +18,12 @@ import type { CardView } from "@effect-tavern/runtime/src/library.ts"
 import type { TimelineNode as Node } from "@effect-tavern/runtime/src/projection.ts"
 import type { JSX } from "@solidjs/web"
 import { createEffect, createMemo, createSignal, For, onSettled, Show, untrack } from "solid-js"
-import { read } from "../bridge.ts"
 import { openLightbox } from "../lightbox.tsx"
-import { composition, updateComposition } from "../composition.ts"
+import { updateComposition } from "../composition.ts"
 import { registry } from "../atom.ts"
-import { stories } from "../library.ts"
 import { mountFrontendHost, observeViewport, type FrontendHostSession, type RpcAnswer } from "./host.ts"
-import {
-  buildNodeSnapshot,
-  createReaderDraft,
-  createReaderDraftText,
-  createReaderLine,
-  createReaderStatus,
-  createSettledNodes,
-  floorOf,
-  runReaderControl,
-  runReaderRpc,
-} from "./snapshot.ts"
-import { checkoutTarget, log } from "../turn-state.ts"
-
-export {
-  buildNodeSnapshot,
-  createReaderDraft,
-  createReaderDraftText,
-  createReaderLine,
-  createReaderStatus,
-  createSettledNodes,
-  runReaderRpc,
-} from "./snapshot.ts"
+import { buildNodeSnapshot, floorOf, runReaderControl } from "./snapshot.ts"
+import { log } from "../turn-state.ts"
 
 /** A view's call, as a sandbox hands it on. */
 export type ViewRpc = (call: FrontendRpcCall, signal: AbortSignal) => Promise<RpcAnswer>
@@ -205,188 +178,8 @@ export const FrontendSandbox = (props: FrontendSandboxProps) => {
   )
 }
 
-/** The card's single persistent view of the whole reading stream, including its live draft. */
-export const StreamViewSlot = (props: {
-  readonly card: CardView | null | undefined
-  readonly nodes: readonly Node[]
-}) => {
-  const inFlight = createReaderDraft()
-  const draftText = createReaderDraftText()
-  const comp = read(composition)
-  const lib = read(stories)
-  const storyId = () => String(lib()?.current ?? "story")
-  const settled = createSettledNodes(() => props.nodes, storyId)
-  const headNode = () => settled().at(-1)
-  const line = createReaderLine(settled)
-  const status = createReaderStatus()
-  const composer = createMemo(() => ({ text: comp().text, note: comp().note }), {
-    equals: (a, b) => a.text === b.text && a.note === b.note,
-  })
-  const views = createMemo(
-    () =>
-      eligibleSurfaceViews(props.card?.views, "stream", {
-        theater: headNode()?.theater ?? {},
-        applicableViews: headNode()?.applicableViews,
-      }),
-    { equals: sameViews },
-  )
-
-  return (
-    <For each={[storyId()]} keyed={(id) => id}>
-      {() => {
-        let prevHead: Node | undefined
-        const reason = createMemo<"update" | "checkout">(() => {
-          const next = headNode()
-          const r = isCheckoutTransition(prevHead, next)
-          prevHead = next
-          return r ? "checkout" : "update"
-        })
-        return (
-          <Show when={views().length && props.card}>
-            <div class="frontend-stream-slot" data-slot="stream-view">
-              <For each={views()} keyed={(v) => v.id}>
-                {(view) => {
-                  const snap = createMemo(() => {
-                    const c = registry.get(composition)
-                    const node = headNode()
-                    return buildNodeSnapshot({
-                      view: view(),
-                      card: props.card!,
-                      node,
-                      line: line(),
-                      latest: true,
-                      interactive: isViewInteractive(view(), { head: true, busy: status().busy }),
-                      status: status(),
-                      composer: { text: c.text, note: c.note },
-                    })
-                  })
-                  const handleRpc = (call: FrontendRpcCall, signal: AbortSignal) =>
-                    runReaderRpc(call, { view: view(), card: props.card! }, signal)
-                  return (
-                    <FrontendSandbox
-                      view={view()}
-                      snapshot={snap()}
-                      snapshotReason={reason()}
-                      draft={inFlight()}
-                      draftText={draftText()}
-                      status={status()}
-                      composer={composer()}
-                      onRpc={handleRpc}
-                    />
-                  )
-                }}
-              </For>
-            </div>
-          </Show>
-        )
-      }}
-    </For>
-  )
-}
-
-/**
- * Stable tail slot for `surface: "inline", residency: "latest"` views.
- * Mounted directly in `<main>` after `<For>` and `<Draft>` so `iframe` instances are NEVER reparented
- * across streaming, record settlement, or new turns (FR-2 / DP-2).
- */
 export const sameViews = (a: readonly ViewSpec[], b: readonly ViewSpec[]) =>
   a.length === b.length && a.every((v, i) => v === b[i])
-
-export const isCheckoutTransition = (prev: Node | undefined, next: Node | undefined): boolean =>
-  Boolean(prev && next && next.id !== prev.id && checkoutTarget() === next.id)
-
-export const hasLatestViews = (card: CardView | null | undefined, headNode: Node | undefined): boolean =>
-  Boolean(
-    card?.views?.length &&
-    headNode &&
-    eligibleLatestViews(card.views, {
-      theater: headNode.theater,
-      applicableViews: headNode.applicableViews,
-    }).length,
-  )
-
-export const LatestViewSlot = (props: {
-  readonly card: CardView | null | undefined
-  readonly nodes: readonly Node[]
-  readonly onRpc?: ViewRpc
-}) => {
-  const inFlight = createReaderDraft()
-  const draftText = createReaderDraftText()
-  const comp = read(composition)
-  const lib = read(stories)
-  const storyId = () => String(lib()?.current ?? "story")
-  const settled = createSettledNodes(() => props.nodes, storyId)
-  const headNode = () => settled().at(-1)
-  const line = createReaderLine(settled)
-  const status = createReaderStatus()
-  const composer = createMemo(() => ({ text: comp().text, note: comp().note }), {
-    equals: (a, b) => a.text === b.text && a.note === b.note,
-  })
-  const views = createMemo(
-    () => {
-      const head = headNode()
-      if (!props.card?.views?.length || !head) return []
-      return eligibleLatestViews(props.card.views, {
-        theater: head.theater,
-        applicableViews: head.applicableViews,
-      })
-    },
-    { equals: sameViews },
-  )
-
-  return (
-    <For each={[storyId()]} keyed={(id) => id}>
-      {() => {
-        let prevHead: Node | undefined
-        const reason = createMemo<"update" | "checkout">(() => {
-          const next = headNode()
-          const r = isCheckoutTransition(prevHead, next) ? "checkout" : "update"
-          prevHead = next
-          return r
-        })
-        return (
-          <Show when={views().length && props.card && headNode()}>
-            <div class="frontend-latest-slot" data-slot="latest-views">
-              <For each={views()} keyed={(v) => v.id}>
-                {(view) => {
-                  const snap = createMemo(() => {
-                    const c = registry.get(composition)
-                    return buildNodeSnapshot({
-                      view: view(),
-                      card: props.card!,
-                      node: headNode()!,
-                      line: line(),
-                      latest: true,
-                      interactive: isViewInteractive(view(), { head: true, busy: status().busy }),
-                      status: status(),
-                      composer: { text: c.text, note: c.note },
-                    })
-                  })
-                  const handleRpc = (call: FrontendRpcCall, signal: AbortSignal) =>
-                    props.onRpc
-                      ? props.onRpc(call, signal)
-                      : runReaderRpc(call, { view: view(), card: props.card! }, signal)
-                  return (
-                    <FrontendSandbox
-                      view={view()}
-                      snapshot={snap()}
-                      snapshotReason={reason()}
-                      draft={inFlight()}
-                      draftText={draftText()}
-                      status={status()}
-                      composer={composer()}
-                      onRpc={handleRpc}
-                    />
-                  )
-                }}
-              </For>
-            </div>
-          </Show>
-        )
-      }}
-    </For>
-  )
-}
 
 /**
  * Viewport-virtualized slots for per-turn (`turn` / `past`) inline views inside a turn `<section>`: one shared

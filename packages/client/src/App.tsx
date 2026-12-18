@@ -34,18 +34,21 @@ import {
   Show,
 } from "solid-js"
 import { read } from "./bridge.ts"
+import { hasLatestViews, LatestViewSlot } from "./frontend/head-views.tsx"
 import { ReaderFrontendShell } from "./frontend/shell-surfaces.tsx"
-import { hasLatestViews, LatestViewSlot, NodeViewSlots } from "./frontend/surfaces.tsx"
+import { bare } from "./frontend/stage-chrome.tsx"
+import { NodeViewSlots } from "./frontend/surfaces.tsx"
+import { Options, RunFailure } from "./reader-foot.tsx"
 import { Composer } from "./composer.tsx"
 import { copyText } from "./host.ts"
 import { Home } from "./home.tsx"
 import { imeController } from "./ime.ts"
-import { Back, Check, Close, Copy, Down, Edit, Insert, Warning } from "./icons.tsx"
+import { Back, Check, Close, Copy, Down, Edit, Warning } from "./icons.tsx"
 import { blocks } from "./markdown.ts"
 import { Prose } from "./prose.tsx"
 import { claimedNodeTheaters, sameIds, Theater } from "./theater-blocks.tsx"
 import { Demand, StageMenu, SettleTurn, Rewrite } from "./turn-actions.tsx"
-import { Failed, narratesAgain, Settlement } from "./stage-failures.tsx"
+import { narratesAgain, Settlement } from "./stage-failures.tsx"
 import { RecordSheet } from "./turn-record.tsx"
 import { StatusPage } from "./status-page.tsx"
 import { lineOf, suggestions, versions } from "./record.ts"
@@ -55,8 +58,8 @@ import { Swipe } from "./swipe.ts"
 import { VersionsPicker } from "./versions-picker.tsx"
 import { wide } from "./viewport.ts"
 import { childrenByParent, drawn, path, prose } from "./reading-line.ts"
-import { updateComposition, isRevising, revise, revising } from "./composition.ts"
-import { dismiss, setReaderCovered } from "./playout.ts"
+import { isRevising, revise, revising } from "./composition.ts"
+import { setReaderCovered } from "./playout.ts"
 import {
   draft,
   draftParent,
@@ -68,7 +71,6 @@ import {
   lost,
   settling,
   stage,
-  stageNames,
   type Draft as DraftState,
   type Id,
   working,
@@ -580,33 +582,7 @@ export const Draft = (props: {
           <TurnStatus kind={settleKind(props.phase)} variant="pill" />
         </footer>
       </Show>
-      <Show when={props.error}>
-        {(e) => (
-          <div class="error" role="alert">
-            <Warning aria-hidden="true" />
-            <div class="body">
-              <Show when={e().phase}>{(p) => <span class="phase">{t(stageNames[p()])}</span>}</Show>
-              <span>
-                <Failed error={e()} />
-              </span>
-            </div>
-            <button type="button" class="icon" aria-label={t("common.dismiss")} onClick={dismiss}>
-              <Close />
-            </button>
-          </div>
-        )}
-      </Show>
-      <Show when={props.lost}>
-        <div class="error" role="alert">
-          <Warning aria-hidden="true" />
-          <div class="body">
-            <span>{t("app.connectionLost")}</span>
-          </div>
-          <button type="button" class="btn sm" onClick={() => void turn.reconnect()}>
-            {t("common.retry")}
-          </button>
-        </div>
-      </Show>
+      <RunFailure error={props.error} lost={props.lost} />
     </section>
   )
 }
@@ -685,22 +661,6 @@ const Said = (props: {
     </Show>
   )
 }
-
-/** The raised container of this turn's options: a row fills the composer, never sends. No head: the one raised card
- *  at the flow's end, numbered rows with the insert glyph, says what it is; the name is for the screen reader. */
-const Options = (props: { items: readonly string[] }) => (
-  <div class="options" role="group" aria-label={t("app.options")}>
-    <For each={props.items} keyed={false}>
-      {(t, i) => (
-        <button class="option" onClick={() => updateComposition({ text: t() })}>
-          <span class="n">{i + 1}</span>
-          <span>{t()}</span>
-          <Insert aria-hidden="true" />
-        </button>
-      )}
-    </For>
-  </div>
-)
 
 const emptyConsumed: ReadonlySet<string> = new Set()
 
@@ -894,46 +854,42 @@ const Reader = (props: { covered?: boolean }) => {
   )
   return (
     <ReaderFrontendShell
-      card={storyCard.current}
-      nodes={line()}
       covered={props.covered}
-      scrollContent={
-        <div class="scroll">
-          <main>
-            <For each={items()} keyed={(item) => item.node.id}>
-              {(item, i) => (
-                <Section
-                  node={item().node}
-                  step={item().kind === "step" ? (item() as Extract<ReaderItem<Node>, { kind: "step" }>) : undefined}
-                  n={i() + 1}
-                  covered={!!props.covered}
-                  head={i() === shown().length - 1}
-                  last={!open() && i() === shown().length - 1}
-                  deferFooter={i() === shown().length - 1 && headHasLatest()}
-                  recent={i() >= shown().length - 4}
-                />
-              )}
-            </For>
-            <Show when={d()}>
-              {(dr) => <Draft d={dr()} phase={phase()} error={err()} lost={gone()} covered={!!props.covered} />}
-            </Show>
-            <LatestViewSlot card={storyCard.current} nodes={line()} />
-            <Show when={headHasLatest() && headNode()}>
-              {(head) => (
-                <div class="head-actions" data-node-id={head().id}>
-                  <TurnFooter node={head()} n={shown().length} head last={!open()} recent covered={!!props.covered} />
-                </div>
-              )}
-            </Show>
-          </main>
-        </div>
-      }
-      footerContent={
+      flow={
         <>
-          <Composer />
+          <div class="scroll">
+            <main>
+              <For each={items()} keyed={(item) => item.node.id}>
+                {(item, i) => (
+                  <Section
+                    node={item().node}
+                    step={item().kind === "step" ? (item() as Extract<ReaderItem<Node>, { kind: "step" }>) : undefined}
+                    n={i() + 1}
+                    covered={!!props.covered}
+                    head={i() === shown().length - 1}
+                    last={!open() && i() === shown().length - 1}
+                    deferFooter={i() === shown().length - 1 && headHasLatest()}
+                    recent={i() >= shown().length - 4}
+                  />
+                )}
+              </For>
+              <Show when={d()}>
+                {(dr) => <Draft d={dr()} phase={phase()} error={err()} lost={gone()} covered={!!props.covered} />}
+              </Show>
+              <LatestViewSlot card={storyCard.current} />
+              <Show when={headHasLatest() && headNode()}>
+                {(head) => (
+                  <div class="head-actions" data-node-id={head().id}>
+                    <TurnFooter node={head()} n={shown().length} head last={!open()} recent covered={!!props.covered} />
+                  </div>
+                )}
+              </Show>
+            </main>
+          </div>
           <Latest />
         </>
       }
+      composer={<Composer />}
     />
   )
 }
@@ -987,7 +943,7 @@ export const App = () => {
     }
   })
   return (
-    <Swipe enabled={!wide()} aria-label={t("side.swipe")}>
+    <Swipe enabled={!wide() && !bare()} aria-label={t("side.swipe")}>
       <Shell loading={isPending(() => pg())}>
         <Reader covered={covered()} />
         {/* the pages fill the stage card over the reader (shell.css), each with its own head and Back; home has none */}
