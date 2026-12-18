@@ -121,7 +121,9 @@ views:
       .letters { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: clamp(28px, 6vw, 48px); }
       .letters:empty { display: none; }
       .exchange { display: flex; flex-direction: column; gap: 16px; transition: opacity 400ms ease; }
-      .exchange[data-superseded] { opacity: 0.32; }
+      /* a letter being written again: the whole exchange dims, or only the letter when the new one answers the same */
+      .exchange[data-superseded="all"], .exchange[data-superseded="letter"] .letter { opacity: 0.32; }
+      .exchange[data-superseded] .letter { transition: opacity 400ms ease; }
 
       /* the player's own letter: plain, set back, no paper of its own */
       .mine {
@@ -189,7 +191,7 @@ views:
       @keyframes blink { to { visibility: hidden; } }
       @media (prefers-reduced-motion: reduce) {
         .draft .body p:last-child::after { animation: none; }
-        .exchange { transition: none; }
+        .exchange, .exchange[data-superseded] .letter { transition: none; }
       }
 
       .cover {
@@ -263,10 +265,9 @@ views:
       }
 
       // One <li> per committed turn, by id, with the text it was drawn from: a delta touches only what it names.
-      const rows = new Map<number, { row: HTMLLIElement; drawn: string }>()
+      const rows = new Map<number, { row: HTMLLIElement; turn: Turn; drawn: string }>()
 
       function fillRow(row: HTMLLIElement, turn: Turn) {
-        row.dataset.number = String(turn.number)
         const parts: HTMLElement[] = []
         if (turn.input.text) {
           const mine = make("blockquote", "mine")
@@ -293,7 +294,7 @@ views:
         if (held && held.drawn === drawn) return held.row
         const row = held?.row ?? make("li", "exchange")
         fillRow(row, turn)
-        rows.set(turn.id, { row, drawn })
+        rows.set(turn.id, { row, turn, drawn })
         return row
       }
 
@@ -320,6 +321,7 @@ views:
       let draftMine: HTMLElement | null = null
       let draftNode: number | null = null
       let draftFloor: number | null = null
+      let draftInput = ""
       let settling = 0
 
       const stopButton = make("button", undefined, "截住这封信")
@@ -345,7 +347,7 @@ views:
           }
           draftNode = draft.nodeId
           draftFloor = draft.targetNumber
-          draftMine!.hidden = !draft.input.text
+          draftInput = draft.input.text
           setParagraphs(draftMine!, draft.input.text)
           setParagraphs(draftBody!, draft.text)
           shapeLetter(draftBody!)
@@ -368,14 +370,20 @@ views:
         draftNode = null
       }
 
-      /** The rows at the draft's floor and after it: a swipe or a reword writes that floor again. */
+      /** The rows at the draft's floor and after it: a swipe or a reword writes that floor again. When the letter at
+       *  the floor answers the same line the draft does, that line stays lit and the draft does not repeat it. */
       function markFloor() {
         const floor = draftRow ? draftFloor : null
-        for (const { row } of rows.values()) {
-          const superseded = floor !== null && Number(row.dataset.number) >= floor
-          row.toggleAttribute("data-superseded", superseded)
+        let kept = false
+        for (const { row, turn } of rows.values()) {
+          const superseded = floor !== null && turn.number >= floor
+          const same = superseded && turn.number === floor && !!draftInput && turn.input.text === draftInput
+          kept ||= same
+          if (superseded) row.dataset.superseded = same ? "letter" : "all"
+          else delete row.dataset.superseded
           row.inert = superseded
         }
+        if (draftMine) draftMine.hidden = !draftInput || kept
       }
 
       // What the newest letter offers: write it again (swipe), send again what failed (retry). Nothing while a run is
