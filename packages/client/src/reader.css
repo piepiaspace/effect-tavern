@@ -84,7 +84,7 @@ body {
   &::after {
     content: "";
     display: block;
-    height: calc(var(--selection-foot) + var(--anchor-foot));
+    height: var(--selection-foot);
   }
 }
 main {
@@ -1108,8 +1108,10 @@ main:has(> .frontend-latest-slot) > section:last-of-type {
   flex-direction: row;
 }
 
-/* The docks of one slot share it by weight (`ViewSpec.weight`), each frame scrolling its own document: stacked in the
-   side column, side by side in a top or bottom band. */
+/* A slot is as wide (a side column: the panel's `--side-dock`) or as tall (a top or bottom band) as the largest frame its
+   docks declare (shell-surfaces.tsx), the column kept to 42% of the panel and a band to 35dvh so the reader keeps its
+   column and a phone's soft keyboard leaves it room. Its docks share it by weight (`frame.weight`, each one's
+   flex-grow, set on it), each frame scrolling its own document: stacked in the side column, side by side in a band. */
 .frontend-dock {
   display: flex;
   flex: none;
@@ -1119,8 +1121,9 @@ main:has(> .frontend-latest-slot) > section:last-of-type {
 }
 
 .frontend-dock[data-dock="side"] {
+  anchor-name: --side-dock;
   flex-direction: column;
-  width: 340px;
+  width: min(var(--side-dock), 42%);
   height: 100%;
   box-shadow: inset 1px 0 0 var(--line);
 }
@@ -1128,7 +1131,7 @@ main:has(> .frontend-latest-slot) > section:last-of-type {
 .frontend-dock[data-dock="top"],
 .frontend-dock[data-dock="bottom"] {
   width: 100%;
-  height: 180px;
+  max-height: 35dvh;
 }
 
 @media (max-width: 60rem) {
@@ -1155,14 +1158,16 @@ main:has(> .frontend-latest-slot) > section:last-of-type {
   height: 100%;
 }
 
-/* its flex-grow is the view's weight, set on the element */
 .frontend-dock > .frontend-sandbox {
   flex: 1 1 0;
   min-width: 0;
+  min-height: 0;
 }
 
 @media (min-width: 60rem) {
+  /* beside the column, whatever width it resolved to: the keys' containing block (the stage card) is not the panel
+     that publishes `--side-dock`, so they follow the column's own edge */
   .stage-card:has(.panel.has-side-dock) > .stage-keys {
-    inset-inline-end: calc(340px + var(--space-3));
+    right: calc(anchor(--side-dock left) + var(--space-3));
   }
 }

@@ -1,6 +1,7 @@
 // A card view's stop and skip (frontend snapshot.ts `runReaderControl`): the player's Stop or skip for the run the view
-// named, sent naming that run to its server, and nothing for any other or when idle. And the historical view's height cache (frontend host.ts): its story's key,
-// its own height for each width it was measured at, the latest for a width not measured yet.
+// named, sent naming that run to its server, and nothing for any other or when idle. And the frame's host (frontend
+// host.ts): a control reaches the reader at once, beside an rpc still in flight; the host's light or dark reaches the
+// view as data alone.
 import { test } from "vite-plus/test"
 import assert from "node:assert/strict"
 import { NodeId, RunId } from "@effect-tavern/runtime/src/ids.ts"
@@ -18,7 +19,8 @@ const asked: string[] = []
   createElement: () => ({ innerHTML: "", textContent: "" }),
 }
 const { runReaderControl } = await import("../src/frontend/snapshot.ts")
-const { getCachedViewHeight, setCachedViewHeight } = await import("../src/frontend/host.ts")
+const { mountFrontendHost } = await import("../src/frontend/host.ts")
+const { projectFrontendSnapshot } = await import("@effect-tavern/runtime/src/frontend/project.ts")
 const { run } = await import("../src/run-id.ts")
 const { registry, runNode, stage, working } = await import("../src/store.ts")
 
@@ -72,16 +74,92 @@ test("a view's stop and skip reach the run they named and no other", async () =>
   assert.equal(stops(), 1, "idle: nothing to stop")
 })
 
-test("a view's height is cached by its story's key and by width", () => {
-  setCachedViewHeight("story-1:4:hud", 360, 200)
-  setCachedViewHeight("story-1:4:hud", 180, 420)
-  assert.equal(getCachedViewHeight("story-1:4:hud", 360), 200)
-  assert.equal(getCachedViewHeight("story-1:4:hud", 365), 200, "a few pixels off is the same 16px bucket")
-  assert.equal(getCachedViewHeight("story-1:4:hud", 181), 420)
-  assert.equal(getCachedViewHeight("story-1:4:hud", 720), 420, "a width not measured yet reads the latest height")
-  setCachedViewHeight("story-1:4:hud", 360, 210)
-  assert.equal(getCachedViewHeight("story-1:4:hud", 720), 210)
-  assert.equal(getCachedViewHeight("story-2:4:hud", 360), undefined, "another story's node of the same id")
-  setCachedViewHeight("story-1:5:hud", 360, 0)
-  assert.equal(getCachedViewHeight("story-1:5:hud", 360), undefined, "nothing measured is nothing cached")
+/** A frame's host on a stand-in iframe: the guest's end of the channel, and what the host posts down it. */
+const hosted = (handlers: Omit<Parameters<typeof mountFrontendHost>[1], "viewId">) => {
+  let load: (() => void) | undefined
+  let guest: MessagePort | undefined
+  const iframe = {
+    addEventListener: (type: string, fn: () => void) => {
+      if (type === "load") load = fn
+    },
+    removeEventListener: () => {},
+    contentWindow: {
+      postMessage: (_msg: unknown, _origin: string, ports: MessagePort[]) => {
+        guest = ports[0]
+      },
+    },
+  } as unknown as HTMLIFrameElement
+  const session = mountFrontendHost(iframe, { viewId: "hud", ...handlers })
+  load?.()
+  const received: { kind: string; [k: string]: unknown }[] = []
+  guest!.onmessage = (e) => {
+    received.push(e.data)
+    changed()
+  }
+  guest!.start()
+  return { session, guest: guest!, received }
+}
+/** Waits for `ok`, woken by each message, control and rpc the host's stand-in sees (the test's timeout, if never). */
+const waits: (() => void)[] = []
+const changed = () => {
+  for (const wake of waits.splice(0)) wake()
+}
+const until = async (ok: () => boolean) => {
+  while (!ok()) await new Promise<void>((wake) => waits.push(wake))
+  return true
+}
+
+test("a view's stop reaches the reader at once, beside the rpc it would wait behind", async () => {
+  const controls: unknown[] = []
+  let release!: () => void
+  let rpcs = 0
+  const { session, guest, received } = hosted({
+    onControl: (signal) => {
+      controls.push(signal)
+      changed()
+    },
+    onRpc: () => {
+      rpcs++
+      changed()
+      return new Promise((resolve) => (release = () => resolve(undefined)))
+    },
+  })
+  guest.postMessage({ kind: "rpc", reqId: 1, call: { method: "send", text: "走吧。" } })
+  guest.postMessage({ kind: "rpc", reqId: 2, call: { method: "act", type: "wait" } })
+  assert.ok(await until(() => rpcs === 1), "the send is in flight, the act waits behind it")
+  guest.postMessage({ kind: "control", signal: { action: "stop", runId: "run-a" } })
+  assert.ok(await until(() => controls.length === 1), "the stop is not queued behind the send")
+  assert.deepEqual(controls, [{ action: "stop", runId: "run-a" }])
+  assert.equal(rpcs, 1, "the act still waits")
+  release()
+  assert.ok(await until(() => received.some((m) => m.kind === "ack" && m.reqId === 1)), "the send answers")
+  assert.ok(await until(() => rpcs === 2), "then the act runs")
+  release()
+  session.close()
+})
+
+test("the host's light or dark reaches a view as data: theme:change and the snapshot, nothing else", async () => {
+  const snap = (scheme: "light" | "dark") =>
+    projectFrontendSnapshot({
+      view: { id: "hud" as never },
+      latest: true,
+      interactive: true,
+      status: { phase: "idle", busy: false, streaming: false, runId: null },
+      state: {},
+      turn: { id: 0, number: 0, prose: "" },
+      scheme,
+    })
+  const { session, received } = hosted({ initialSnapshot: snap("light") })
+  session.pushSnapshot("update", snap("dark"))
+  assert.ok(await until(() => received.some((m) => m.kind === "snapshot")), "the update is posted")
+  assert.deepEqual(
+    received.map((m) => m.kind),
+    ["theme:change", "snapshot"],
+  )
+  assert.deepEqual(received[0], { kind: "theme:change", scheme: "dark" })
+  assert.deepEqual(Object.keys(received[1]).sort(), ["kind", "reason", "snapshot"])
+  session.pushSnapshot("update", snap("dark"))
+  assert.ok(await until(() => received.length === 3))
+  assert.equal(received[2].kind, "snapshot", "the same side says nothing of a theme")
+  session.close()
 })

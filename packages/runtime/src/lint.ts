@@ -40,9 +40,12 @@ import {
 import { transpileViewScript } from "./frontend/document.ts"
 import {
   consumableSurface,
+  effectiveDock,
   effectiveResidency,
   effectiveSurface,
+  frameFields,
   residencyOverlaps,
+  type ViewFrame,
   type ViewResidency,
 } from "./frontend/schema.ts"
 
@@ -798,13 +801,26 @@ const rules: Rule[] = [
           "warn",
         )
       }
-      if (surface !== "dock" && view.weight !== undefined) {
-        bad(
-          `weight shares a dock slot; surface "${surface}" ignores it`,
-          `${path}.weight`,
-          'remove weight or set surface: "dock"',
-          "warn",
-        )
+      if (view.frame) {
+        const where = surface === "dock" ? `a ${effectiveDock(view)} dock` : `surface "${surface}"`
+        const reads = frameFields(view)
+        if (!reads.length)
+          bad(`${where} fills what the host gives it; it has no frame`, `${path}.frame`, "remove frame")
+        else
+          for (const key of Object.keys(view.frame) as (keyof ViewFrame)[]) {
+            if (!reads.includes(key))
+              bad(
+                `${where} has no frame ${key}; its frame is ${reads.join(" and ")}`,
+                `${path}.frame.${key}`,
+                `remove frame.${key}`,
+              )
+          }
+        if (surface === "inline" && view.frame.height !== undefined && view.frame.aspect !== undefined)
+          bad(
+            "an inline frame is a height or an aspect, never both",
+            `${path}.frame`,
+            "keep height for a fixed box, or aspect for one that follows the column's width",
+          )
       }
       if (surface === "stage") {
         stageCount++

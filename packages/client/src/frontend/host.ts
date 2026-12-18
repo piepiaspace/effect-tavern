@@ -13,12 +13,6 @@ import { Deferred, Effect, Exit, FiberHandle, FiberSet, JsonPatch, Option, Scope
 export interface FrontendHostHandlers {
   readonly viewId: string
   readonly initialSnapshot?: FrontendSnapshot
-  /** An inline frame's content size: `anchorOffsetTop` when the player's press in it caused the change. */
-  readonly onSize?: (size: {
-    readonly height: number
-    readonly width: number
-    readonly anchorOffsetTop?: number
-  }) => void
   /** A control signal, handled the moment it arrives: never queued behind an `rpc` in flight. */
   readonly onControl?: (signal: FrontendControlSignal) => void
   readonly onFill?: (payload: { readonly text?: string; readonly note?: string }) => void
@@ -28,11 +22,8 @@ export interface FrontendHostHandlers {
 }
 
 export interface FrontendHostSession {
-  readonly pushSnapshot: (
-    reason: "init" | "update" | "checkout",
-    snapshot: FrontendSnapshot,
-    tokensCss?: string,
-  ) => void
+  /** A new snapshot: an update also says what changed in it (`state:patch`, `theater:update`, `theme:change`). */
+  readonly pushSnapshot: (reason: "init" | "update" | "checkout", snapshot: FrontendSnapshot) => void
   readonly pushProseDelta: (delta: string, prose: string, turnNumber: number) => void
   readonly pushStatus: (status: FrontendStatus) => void
   readonly pushStatePatch: (payload: {
@@ -44,7 +35,6 @@ export interface FrontendHostSession {
     readonly events: readonly string[]
   }) => void
   readonly pushTheater: (theaterId: string, value: unknown) => void
-  readonly pushTheme: (scheme: "light" | "dark", tokensCss: string) => void
   readonly pushComposer: (text: string, note: string) => void
   readonly close: () => void
 }
@@ -158,13 +148,11 @@ export const mountFrontendHost = (iframe: HTMLIFrameElement, handlers: FrontendH
   }
 
   /** Diffs against the last actually-sent snapshot so same-frame coalesced updates never drop intermediate patches. */
-  const enqueueSnapshotTransition = (
-    reason: "init" | "update" | "checkout",
-    snapshot: FrontendSnapshot,
-    tokensCss?: string,
-  ) => {
+  const enqueueSnapshotTransition = (reason: "init" | "update" | "checkout", snapshot: FrontendSnapshot) => {
     const prev = sentSnapshot
     if (reason === "update" && prev) {
+      if (prev.theme.scheme !== snapshot.theme.scheme)
+        pendingTheme = { kind: "theme:change", scheme: snapshot.theme.scheme }
       const patches = JsonPatch.get(prev.state as Schema.Json, snapshot.state as Schema.Json)
       if (patches.length > 0 || !sameJson(prev.turn.events, snapshot.turn.events)) {
         pendingStatePatch = {
@@ -189,7 +177,7 @@ export const mountFrontendHost = (iframe: HTMLIFrameElement, handlers: FrontendH
         }
       }
     }
-    pendingSnapshot = { kind: "snapshot", reason, snapshot, ...(tokensCss !== undefined ? { tokensCss } : {}) }
+    pendingSnapshot = { kind: "snapshot", reason, snapshot }
     schedulePump()
   }
 
@@ -208,15 +196,6 @@ export const mountFrontendHost = (iframe: HTMLIFrameElement, handlers: FrontendH
     const msg = decoded.value
     switch (msg.kind) {
       case "ready":
-        if (msg.height >= 0) handlers.onSize?.({ height: msg.height, width: msg.width })
-        break
-      case "resize":
-        if (msg.height >= 0)
-          handlers.onSize?.({
-            height: msg.height,
-            width: msg.width,
-            ...(msg.userInitiated && msg.anchorOffsetTop !== undefined ? { anchorOffsetTop: msg.anchorOffsetTop } : {}),
-          })
         break
       case "control":
         handlers.onControl?.(msg.signal)
@@ -362,10 +341,6 @@ export const mountFrontendHost = (iframe: HTMLIFrameElement, handlers: FrontendH
       pendingTheaters.set(theaterId, value)
       schedulePump()
     },
-    pushTheme(scheme, tokensCss) {
-      pendingTheme = { kind: "theme:change", scheme, tokensCss }
-      schedulePump()
-    },
     pushComposer(text, note) {
       pendingComposer = { kind: "composer:change", text, note }
       schedulePump()
@@ -378,7 +353,7 @@ export const mountFrontendHost = (iframe: HTMLIFrameElement, handlers: FrontendH
   }
 }
 
-// ───────── Shared Single IntersectionObserver Viewport Pool & Height Cache ─────────
+// ───────── Shared Single IntersectionObserver Viewport Pool ─────────
 
 const callbacks = new WeakMap<Element, (inView: boolean) => void>()
 let sharedObserver: IntersectionObserver | null = null
@@ -412,54 +387,3 @@ export const observeViewport = (el: Element, onChange: (inView: boolean) => void
     callbacks.delete(el)
   }
 }
-
-/** Reports an element's width through one shared `ResizeObserver` (a historical view slot's, for its height cache). */
-const widthCallbacks = new WeakMap<Element, (width: number) => void>()
-let widthObserver: ResizeObserver | null = null
-
-export const observeWidth = (el: Element, onChange: (width: number) => void): (() => void) => {
-  if (typeof ResizeObserver !== "function") return () => {}
-  widthObserver ??= new ResizeObserver((entries) => {
-    for (const entry of entries) widthCallbacks.get(entry.target)?.(entry.contentRect.width)
-  })
-  widthCallbacks.set(el, onChange)
-  widthObserver.observe(el)
-  return () => {
-    widthObserver?.unobserve(el)
-    widthCallbacks.delete(el)
-  }
-}
-
-const MAX_HEIGHT_CACHE = 2000
-/** A view's measured heights (`${storyKey}:${nodeId}:${viewId}`) by 16px width bucket, the latest last; least recently
- *  measured views go first. Text wraps by width, so a rotated phone or a moved sidebar reads the height measured at its
- *  own width, and a width not measured yet reads the latest one, the nearest guess until the view mounts there. */
-const heightCache = new Map<string, Map<number, number>>()
-const widthBucket = (width: number): number => Math.round(width / 16)
-
-export const getCachedViewHeight = (key: string, width: number): number | undefined => {
-  const byWidth = heightCache.get(key)
-  if (!byWidth) return undefined
-  return byWidth.get(widthBucket(width)) ?? [...byWidth.values()].at(-1)
-}
-
-export const setCachedViewHeight = (key: string, width: number, height: number): void => {
-  if (height <= 0) return
-  let byWidth = heightCache.get(key)
-  if (byWidth) heightCache.delete(key)
-  else {
-    if (heightCache.size >= MAX_HEIGHT_CACHE) {
-      const oldest = heightCache.keys().next().value
-      if (oldest !== undefined) heightCache.delete(oldest)
-    }
-    byWidth = new Map()
-  }
-  heightCache.set(key, byWidth)
-  const bucket = widthBucket(width)
-  byWidth.delete(bucket)
-  byWidth.set(bucket, height)
-}
-
-/** The reader's hold on a pressed point (App.tsx sets it while the reader is mounted): called as a view's resize that
- *  the player's press caused lands, it keeps the point `offsetTop` below `frame`'s top where it is on screen. */
-export const readerAnchor = { hold: (_frame: Element, _offsetTop: number): void => {} }

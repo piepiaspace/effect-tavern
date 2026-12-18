@@ -1,6 +1,6 @@
 import { eligibleSurfaceViews, isViewInteractive, toStageHistory } from "@effect-tavern/runtime/src/frontend/project.ts"
 import type { FrontendRpcCall, FrontendStatus } from "@effect-tavern/runtime/src/frontend/protocol.ts"
-import { effectiveDock } from "@effect-tavern/runtime/src/frontend/schema.ts"
+import { effectiveDock, resolveFrame, type ViewSpec } from "@effect-tavern/runtime/src/frontend/schema.ts"
 import type { CardView } from "@effect-tavern/runtime/src/library.ts"
 import type { TimelineNode as Node } from "@effect-tavern/runtime/src/projection.ts"
 import { type JSX } from "@solidjs/web"
@@ -16,6 +16,16 @@ import {
   runReaderRpc,
   sameViews,
 } from "./surfaces.tsx"
+
+/** A dock slot's extent, a side column's width or a band's height: the largest its mounted views resolve to. */
+const slotExtent = (views: readonly ViewSpec[]): number =>
+  Math.max(
+    0,
+    ...views.map((v) => {
+      const frame = resolveFrame(v)
+      return frame.surface !== "dock" ? 0 : "width" in frame ? frame.width : frame.height
+    }),
+  )
 
 const DockSurface = (props: {
   readonly card: CardView | null | undefined
@@ -37,6 +47,8 @@ const DockSurface = (props: {
     },
     { equals: sameViews },
   )
+  /** A band's height: the largest its mounted views declare. A side column's width is the panel's `--side-dock`. */
+  const band = () => (props.slot === "side" ? undefined : { height: `${slotExtent(views())}px` })
 
   return (
     <For each={[props.storyId]} keyed={(id) => id}>
@@ -50,7 +62,7 @@ const DockSurface = (props: {
         })
         return (
           <Show when={views().length && props.card && props.headNode}>
-            <aside class="frontend-dock" data-dock={props.slot}>
+            <aside class="frontend-dock" data-dock={props.slot} style={band()}>
               <For each={views()} keyed={(v) => v.id}>
                 {(view) => {
                   const snap = createMemo(() => {
@@ -128,19 +140,24 @@ export const ReaderFrontendShell = (props: {
     },
     { equals: sameViews },
   )
-  const hasSideDock = createMemo(() => {
-    const head = headNode()
-    if (stageViews().length || !props.card?.views?.length || !head) return false
-    return eligibleSurfaceViews(props.card.views, "dock", {
-      theater: head.theater,
-      applicableViews: head.applicableViews,
-    }).some((v) => effectiveDock(v) === "side")
-  })
+  const sideDocks = createMemo(
+    () => {
+      const head = headNode()
+      if (stageViews().length || !props.card?.views?.length || !head) return []
+      return eligibleSurfaceViews(props.card.views, "dock", {
+        theater: head.theater,
+        applicableViews: head.applicableViews,
+      }).filter((v) => effectiveDock(v) === "side")
+    },
+    { equals: sameViews },
+  )
+  const hasSideDock = () => sideDocks().length > 0
   const history = createMemo(() => toStageHistory(settled()))
 
   return (
     <div
       class={{ panel: true, "has-side-dock": hasSideDock() }}
+      style={hasSideDock() ? { "--side-dock": `${slotExtent(sideDocks())}px` } : undefined}
       data-covered={props.covered ? "true" : undefined}
       inert={props.covered}
     >

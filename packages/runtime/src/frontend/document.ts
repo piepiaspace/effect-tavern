@@ -1,7 +1,6 @@
 import { transform } from "sucrase"
-import { DEFAULT_TAVERN_TOKENS_CSS, FRAGMENT_BASE_CSS } from "./kit.ts"
 import type { FrontendSnapshot } from "./protocol.ts"
-import { effectiveSurface, type ViewSpec } from "./schema.ts"
+import type { ViewSpec } from "./schema.ts"
 
 const normalizeOrigin = (origin?: string): string | undefined => {
   if (!origin) return undefined
@@ -53,26 +52,19 @@ const escapeStyleText = (text: string): string => text.replace(/<\/style/gi, "<\
 export const transpileViewScript = (source: string): string =>
   transform(source, { transforms: ["typescript"], disableESTransforms: true }).code
 
-const buildPreludeScript = (
-  initialSnapshot: FrontendSnapshot,
-  singleConsumed: string | undefined,
-  manageRootTheme: boolean,
-): string => {
+const buildPreludeScript = (initialSnapshot: FrontendSnapshot, singleConsumed: string | undefined): string => {
   const serialized = escapeScriptText(JSON.stringify(initialSnapshot))
   const consumedLiteral = singleConsumed !== undefined ? JSON.stringify(singleConsumed) : "null"
   return `(function(){
   var snap = ${serialized};
   var viewId = snap.view.id;
-  var surface = snap.view.surface;
   var singleConsumed = ${consumedLiteral};
-  var manageRootTheme = ${manageRootTheme ? "true" : "false"};
   var port = null;
   var outbox = [];
   var subs = new Set();
   var bus = Object.create(null);
   var pending = Object.create(null);
   var nextReq = 1;
-  var readySent = false;
 
   function post(msg) {
     if (port) { try { port.postMessage(msg); } catch (_) {} }
@@ -97,20 +89,10 @@ const buildPreludeScript = (
   function warnContract(code, message) {
     post({ kind: "diagnostic", diagnostic: { kind: "contract-warn", viewId: viewId, code: code, message: message } });
   }
-  function updateTokens(tokensCss, scheme) {
-    var el = document.getElementById("__tavern_tokens__");
-    if (el && typeof tokensCss === "string") el.textContent = "@layer tavern.tokens {\\n" + tokensCss + "\\n}";
-    if (manageRootTheme && (scheme === "light" || scheme === "dark")) {
-      document.documentElement.dataset.theme = scheme;
-      document.documentElement.style.colorScheme = scheme;
-    }
-  }
   function applyHostMessage(msg) {
     if (!msg || typeof msg !== "object") return;
     if (msg.kind === "snapshot") {
       snap = msg.snapshot;
-      if (msg.tokensCss !== undefined) updateTokens(msg.tokensCss, snap.theme && snap.theme.scheme);
-      else if (snap.theme) updateTokens(undefined, snap.theme.scheme);
       emit("snapshot", { reason: msg.reason, snapshot: snap });
       notifySubs();
     } else if (msg.kind === "prose:delta") {
@@ -140,7 +122,6 @@ const buildPreludeScript = (
       notifySubs();
     } else if (msg.kind === "theme:change") {
       snap = Object.assign({}, snap, { theme: { scheme: msg.scheme } });
-      updateTokens(msg.tokensCss, msg.scheme);
       emit("theme:change", msg);
       notifySubs();
     } else if (msg.kind === "composer:change") {
@@ -166,11 +147,6 @@ const buildPreludeScript = (
       post({ kind: "rpc", reqId: id, call: call });
     });
   }
-  function sendReady() {
-    if (readySent) return;
-    readySent = true;
-    post({ kind: "ready", height: 0, width: window.innerWidth || 0 });
-  }
   window.addEventListener("message", function(ev) {
     if (port) return;
     if (ev.data && ev.data.type === "__tavern_port__" && ev.ports && ev.ports[0]) {
@@ -187,88 +163,7 @@ const buildPreludeScript = (
   window.addEventListener("unhandledrejection", function(ev) {
     reportError(ev.reason || "Unhandled rejection");
   });
-  if (surface === "inline") {
-    // The frame is as tall as its content: a fragment's #__tavern_inline_root__ (a flow-root, so its children's margins
-    // stay inside it), a full document's <html> (its height is auto and its overflow hidden, so neither box is the
-    // viewport and neither sticks at the frame's height once the content shrinks). Measured as the ResizeObserver
-    // reports, after layout and before paint, and posted at once.
-    var lastH = -1;
-    var lastW = -1;
-    var pressed = null;
-    var pressedAt = -Infinity;
-    var press = function(ev) {
-      var t = ev.target;
-      pressed = t && t.nodeType === 1 ? t : (t && t.parentElement) || null;
-      pressedAt = performance.now();
-    };
-    window.addEventListener("pointerdown", press, true);
-    window.addEventListener("keydown", press, true);
-    var sizeBox = function() {
-      return document.getElementById("__tavern_inline_root__") || document.documentElement;
-    };
-    var syncSize = function() {
-      var h = Math.max(0, Math.ceil(sizeBox().getBoundingClientRect().height));
-      var w = document.documentElement.clientWidth || window.innerWidth || 0;
-      if (!readySent) {
-        readySent = true;
-        lastH = h;
-        lastW = w;
-        post({ kind: "ready", height: h, width: w });
-        return;
-      }
-      if (h === lastH && w === lastW) return;
-      lastH = h;
-      lastW = w;
-      var msg = { kind: "resize", height: h, width: w, userInitiated: false };
-      if (pressed && pressed.isConnected && performance.now() - pressedAt <= 400) {
-        msg.userInitiated = true;
-        msg.anchorOffsetTop = pressed.getBoundingClientRect().top;
-      }
-      post(msg);
-    };
-    var observing = false;
-    var startObserving = function() {
-      if (observing || typeof ResizeObserver !== "function") return;
-      observing = true;
-      new ResizeObserver(syncSize).observe(sizeBox());
-    };
-    // vh, vmin, vmax and vb inside an auto-height frame measure the frame itself: content sized by them holds the frame
-    // at whatever height it reached. Said once per document.
-    var unitsChecked = false;
-    var VIEWPORT_UNIT = /(?:^|[^A-Za-z0-9_.-])-?(?:[0-9]+[.]?[0-9]*|[.][0-9]+)[dsl]?v(?:h|min|max|b)(?![A-Za-z0-9_-])/;
-    var checkViewportUnits = function() {
-      if (unitsChecked) return;
-      unitsChecked = true;
-      var hit = false;
-      var sheets = document.styleSheets;
-      for (var i = 0; i < sheets.length && !hit; i++) {
-        var rules;
-        try { rules = sheets[i].cssRules; } catch (_) { continue; }
-        for (var j = 0; j < rules.length; j++) {
-          if (VIEWPORT_UNIT.test(rules[j].cssText)) { hit = true; break; }
-        }
-      }
-      if (!hit) {
-        var styled = document.querySelectorAll("[style]");
-        for (var k = 0; k < styled.length; k++) {
-          if (VIEWPORT_UNIT.test(styled[k].getAttribute("style") || "")) { hit = true; break; }
-        }
-      }
-      if (hit) {
-        warnContract(
-          "inline-viewport-unit",
-          "an inline view is as tall as its content; vh/vmin/vmax measure the frame itself and hold it at its height: size with content, px or rem"
-        );
-      }
-    };
-    var onDomReady = function() { startObserving(); syncSize(); };
-    if (document.readyState !== "loading") onDomReady();
-    else document.addEventListener("DOMContentLoaded", onDomReady);
-    window.addEventListener("load", function() { onDomReady(); checkViewportUnits(); });
-  } else {
-    window.addEventListener("DOMContentLoaded", sendReady);
-    window.addEventListener("load", sendReady);
-  }
+  document.addEventListener("DOMContentLoaded", function() { post({ kind: "ready" }); });
   var api = {
     get current() { return snap; },
     getSnapshot: function() { return snap; },
@@ -330,21 +225,11 @@ const buildPreludeScript = (
       post({ kind: "control", signal: signal });
     }
   };
-  if (snap.theme) updateTokens(undefined, snap.theme.scheme);
   Object.defineProperty(window, "tavern", { value: Object.freeze(api), configurable: false, enumerable: true });
 })();`
 }
 
 const isFullDocument = (html: string): boolean => /^\s*(?:<!doctype\s+html|<html[\s>])/i.test(html)
-
-const hasViewportMeta = (html: string): boolean => /<meta\b[^>]*\bname\s*=\s*["']?viewport\b/i.test(html)
-
-/** An inline frame's own boxes, last in the head so they hold over the author's: no root scroll (CSS Overflow 3 reads a
- *  visible viewport as auto, the scrollbar flash of #347) and no height tied to the frame. A fragment's html and body
- *  are the host's wrapper outright; a full document keeps its body's display, margins and the rest of its layout. */
-const INLINE_FRAGMENT_FRAME_CSS = `html, body { margin: 0 !important; padding: 0 !important; overflow: hidden !important; height: auto !important; min-height: 0 !important; }`
-const INLINE_DOCUMENT_FRAME_CSS = `html { overflow: hidden !important; height: auto !important; min-height: 0 !important; }
-body { height: auto !important; min-height: 0 !important; }`
 
 const insertAfterFirstTag = (doc: string, re: RegExp, snippet: string): string | null => {
   const m = re.exec(doc)
@@ -359,62 +244,50 @@ const insertBeforeLastTag = (doc: string, tag: string, snippet: string): string 
   return `${doc.slice(0, idx)}${snippet}\n${doc.slice(idx)}`
 }
 
+/** A shorthand fragment as the empty standard HTML5 document it stands for: the author's markup in its body, and nothing
+ *  of the host's (no reset, no font, no colour, no height, no attribute on `<html>` or `<body>`). */
+export const fragmentDocument = (html: string): string => `<!doctype html>
+<html>
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+</head>
+<body>
+${html}
+</body>
+</html>`
+
 export interface BuildDocumentOptions {
-  readonly view: Pick<ViewSpec, "id" | "surface" | "consumes" | "html" | "css" | "script">
+  readonly view: Pick<ViewSpec, "id" | "consumes" | "html" | "css" | "script">
   readonly snapshot: FrontendSnapshot
-  readonly tokensCss?: string
   readonly mediaOrigin?: string
 }
 
 /**
- * Assembles the self-contained sandbox `srcdoc` HTML string.
- * Supports both full single-file HTML documents (`<!doctype html>`) and HTML fragments with optional `css` / `script`.
+ * Assembles the sandbox `srcdoc`, the same wherever the view mounts. A full document (`<!doctype html>` / `<html>`) is
+ * hosted as written; a fragment is first the empty document `fragmentDocument` gives it. Into either the host puts two
+ * things, first in its head: the CSP and the `window.tavern` prelude. The view's own `css` and `script` close its head
+ * and its body.
  */
-export const buildFrontendDocument = ({ view, snapshot, tokensCss, mediaOrigin }: BuildDocumentOptions): string => {
-  const surface = effectiveSurface(view)
-  const inline = surface === "inline"
-  const scheme = snapshot.theme.scheme
-  const fullDoc = isFullDocument(view.html)
+export const buildFrontendDocument = ({ view, snapshot, mediaOrigin }: BuildDocumentOptions): string => {
   const singleConsumed = view.consumes?.length === 1 ? view.consumes[0] : undefined
-  const rawTokens = tokensCss ?? DEFAULT_TAVERN_TOKENS_CSS
   const csp = buildFrontendCsp(collectMediaOrigins(snapshot, mediaOrigin))
-  const headInjection = [
-    `<meta charset="utf-8">`,
-    ...(fullDoc && hasViewportMeta(view.html)
-      ? []
-      : [`<meta name="viewport" content="width=device-width, initial-scale=1">`]),
+  const host = [
     `<meta http-equiv="Content-Security-Policy" content="${csp}">`,
-    ...(!fullDoc ? [`<style id="__tavern_base__">${escapeStyleText(FRAGMENT_BASE_CSS)}</style>`] : []),
-    `<style id="__tavern_tokens__">@layer tavern.tokens {\n${escapeStyleText(rawTokens)}\n}</style>`,
-    `<script id="__tavern_prelude__">${buildPreludeScript(snapshot, singleConsumed, !fullDoc)}</script>`,
+    `<script id="__tavern_prelude__">${buildPreludeScript(snapshot, singleConsumed)}</script>`,
   ].join("\n")
-
-  const authorCss = view.css ? `\n<style id="__tavern_author_css__">${escapeStyleText(view.css)}</style>` : ""
-  const frameCss = inline
-    ? `\n<style id="__tavern_inline__">${fullDoc ? INLINE_DOCUMENT_FRAME_CSS : INLINE_FRAGMENT_FRAME_CSS}</style>`
-    : ""
-  const authorJs = view.script
-    ? `\n<script id="__tavern_author_js__">\n${escapeScriptText(transpileViewScript(view.script))}\n</script>`
-    : ""
-
-  if (fullDoc) {
-    let doc =
-      insertAfterFirstTag(view.html, /<head[^>]*>/i, headInjection) ??
-      insertAfterFirstTag(view.html, /<html[^>]*>/i, `<head>\n${headInjection}\n</head>`) ??
-      `${headInjection}\n${view.html}`
-    if (authorCss || frameCss) doc = insertBeforeLastTag(doc, "</head>", authorCss + frameCss)
-    if (authorJs) doc = insertBeforeLastTag(doc, "</body>", authorJs)
-    return doc
-  }
-
-  const body = inline
-    ? `<body>\n<div id="__tavern_inline_root__" style="display:flow-root">\n${view.html}\n</div>${authorJs}\n</body>`
-    : `<body style="height:100%">\n${view.html}${authorJs}\n</body>`
-  return `<!doctype html>
-<html data-theme="${scheme}" style="color-scheme:${scheme}${inline ? "" : ";height:100%"}">
-<head>
-${headInjection}${authorCss}${frameCss}
-</head>
-${body}
-</html>`
+  const source = isFullDocument(view.html) ? view.html : fragmentDocument(view.html)
+  let doc =
+    insertAfterFirstTag(source, /<head[^>]*>/i, host) ??
+    insertAfterFirstTag(source, /<html[^>]*>/i, `<head>\n${host}\n</head>`) ??
+    `${host}\n${source}`
+  if (view.css)
+    doc = insertBeforeLastTag(doc, "</head>", `<style id="__tavern_author_css__">${escapeStyleText(view.css)}</style>`)
+  if (view.script)
+    doc = insertBeforeLastTag(
+      doc,
+      "</body>",
+      `<script id="__tavern_author_js__">\n${escapeScriptText(transpileViewScript(view.script))}\n</script>`,
+    )
+  return doc
 }

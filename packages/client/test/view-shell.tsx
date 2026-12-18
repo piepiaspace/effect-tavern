@@ -209,12 +209,14 @@ const run = async () => {
   const bridge = installDiagnosticsBridge()
   bridge.begin()
 
-  // 1. Isolated FrontendSandbox: full <!doctype html> with author theme (zero .tv-*), CSP, prose:delta & inline grow/shrink.
+  // 1. Isolated FrontendSandbox: full <!doctype html> with author theme (zero .tv-*), CSP, prose:delta, and the declared
+  //    box it keeps whatever its content does.
   {
     const fills: string[] = []
     const probeView: ViewSpec = {
       id: ProductId.make("probe"),
       label: "Probe",
+      frame: { height: 180 },
       html: `<!doctype html><html data-theme="author-own"><head><style>body{margin:0}#box{height:300px}</style></head><body><details id="d"><summary>toggle</summary><div id="box"></div></details></body></html>`,
       script: `
         const syncOk = tavern.current.view.id === "probe" && (tavern.current.state as { hp: number }).hp === 10
@@ -236,13 +238,6 @@ const run = async () => {
         tavern.on("status:change", (st) => {
           if (st.streaming) sawStreaming = true
           tavern.fill("STATUS:" + JSON.stringify({ sawStreaming, streaming: st.streaming, localCounter, open: details.open }))
-        })
-        tavern.on("composer:change", (c) => {
-          if (c.text === "SHRINK") {
-            const box = document.getElementById("box")!
-            box.style.height = "40px"
-            tavern.fill("SHRUNK:" + JSON.stringify({ box: box.offsetHeight, body: document.body.offsetHeight, rect: document.body.getBoundingClientRect().height }))
-          }
         })
         const checkImgBlocked = new Promise((resolve) => {
           const img = new Image()
@@ -269,7 +264,6 @@ const run = async () => {
     const [snap, setSnap] = createSignal(baseSnap)
     const [streamingProse, setStreamingProse] = createSignal<{ prose: string; turnNumber: number } | null>(null)
     const [status, setStatus] = createSignal(baseSnap.status)
-    const [comp, setComp] = createSignal({ text: "", note: "" })
 
     const host = document.createElement("div")
     // in the viewport: Chrome does not render a cross-origin frame out of it, so its size would not be observed
@@ -282,7 +276,6 @@ const run = async () => {
           snapshot={snap()}
           streamingProse={streamingProse()}
           status={status()}
-          composer={comp()}
           onFill={(p) => {
             if (p.text) fills.push(p.text)
           }}
@@ -314,15 +307,11 @@ const run = async () => {
     require(sec.fetchBlocked, "CSP connect-src 'none' physically blocks external fetch")
     require(sec.imgBlocked, "CSP img-src physically blocks arbitrary external https images")
 
-    // Inline iframe expand (300px) -> collapse (40px) shrinks height back down.
-    require(await until(
-      () => parseInt(sandboxEl?.style.height || "0", 10) >= 280,
-    ), `inline iframe expands to content height (${sandboxEl?.style.height})`)
-    setComp({ text: "SHRINK", note: "" })
-    require(await until(() => {
-      const h = parseInt(sandboxEl?.style.height || "0", 10)
-      return h > 0 && h <= 100
-    }), `inline iframe shrinks back after collapse (${sandboxEl?.style.height}, fills=${JSON.stringify(fills.filter((f) => f.startsWith("SHRUNK:")))})`)
+    // Its open 300px fold does not move the box: 180px as declared, the frame filling it.
+    const box = sandboxEl?.getBoundingClientRect()
+    const frameBox = frame?.getBoundingClientRect()
+    require(box?.height === 180, `the declared box holds (${box?.height})`)
+    require(frameBox?.height === 180 && frameBox.width === box?.width, `the frame fills its box (${frameBox?.height})`)
 
     // Simulate streaming phase + prose:delta without reloading iframe.
     setStatus({ phase: "narrate", busy: true, streaming: true, runId: null })
