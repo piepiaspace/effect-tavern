@@ -145,8 +145,8 @@ export const makeTurn = (
   }
   // What slides out of the window, kept in the background one job at a time (runtime pipeline/stages/dreamer.ts): the
   // window's handoff first when it is due, then the branch's notes. A job stands on its node alone: a later turn or a
-  // Stop leaves it running, and it ends early only when that node is dropped, the story closes, or (a dream) the story
-  // stops dreaming. If a new turn finishes while one runs, its node is remembered (latest wins) and checked once the
+  // Stop leaves it running, and it ends early only when that node is dropped, the story closes, or (a dream) a policy
+  // closes dream there. If a new turn finishes while one runs, its node is remembered (latest wins) and checked once the
   // job finishes; after a handoff its own node is checked again, for the dream it went ahead of.
   let keeping: (Background & { readonly kind: "handoff" | "dream" }) | undefined
   let pendingKeep: NodeId | undefined
@@ -363,10 +363,11 @@ export const makeTurn = (
       checkDreamModel()
       keep(node, true)
     },
-    /** The story stopped dreaming: a dream in flight ends now, unwritten; a handoff runs on, and a remembered node is
-     *  still checked, for the handoff it may need. */
-    stopDreaming: (): void => {
-      if (keeping?.kind !== "dream") return
+    /** The story's or its card's stage policy changed: a dream in flight that the plan at its node no longer opens
+     *  (runtime dreamer.ts `dreams`) ends now, unwritten; a handoff runs on, and a remembered node is still checked,
+     *  for the handoff it may need. */
+    policyChanged: (): void => {
+      if (keeping?.kind !== "dream" || s.dreams(keeping.node)) return
       keeping = undefined
       Effect.runFork(FiberHandle.clear(keepHandle))
       const next = pendingKeep

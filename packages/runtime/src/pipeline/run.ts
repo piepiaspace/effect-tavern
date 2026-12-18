@@ -39,8 +39,6 @@ export const pipelineFor = (
     readonly runCodeModeEffect?: RunCodeModeEffect
     /** The story's policy: the player's outer clamp (plan.ts). */
     readonly story?: () => PipelinePolicy | undefined
-    /** The story's stored dreaming switch (library.ts `story.dreaming`); null or none follows the card. */
-    readonly dreaming?: () => boolean | null | undefined
     /** The card as it stands now (its latest version). */
     readonly card: () => Card
   },
@@ -348,6 +346,7 @@ export const pipelineFor = (
     project: scene.project,
     change,
     prepareMotifs: motifs.prepareMotifs,
+    dreams: dreamer.dreams,
     prepareDream: dreamer.prepareDream,
     prepareHandoff: dreamer.prepareHandoff,
     amend: scene.amend,

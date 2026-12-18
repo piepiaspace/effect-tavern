@@ -182,7 +182,6 @@ export const makeSession = ({
   preparePure,
   runCodeModeEffect,
   evidence,
-  dreaming,
   storyPolicy,
 }: {
   /** The card: one fixed card, or its latest version read on every request (library.ts: the shelf's `prepared`), so a
@@ -204,12 +203,10 @@ export const makeSession = ({
   preparePure?: (source: string) => PureInvoker
   /** Optional QuickJS Tier 1 Code Mode runner for off-stage stages. */
   runCodeModeEffect?: RunCodeModeEffect
-  /** The story's own dreaming switch, read on every trigger (library.ts `story.dreaming`); null or none follows the card. */
-  dreaming?: () => boolean | null | undefined
   /** The branch's evidence and its notes' bodies; none = read off the log and what this session filed. */
   evidence?: StoryContextPort
-  /** The player's policy for this story, read on every turn: the outer clamp over the card, its knots and any command
-   *  (plan.ts). Cut 3 stores it on the story. */
+  /** The player's policy for this story (library.ts `story.policy`), read on every turn and every background trigger:
+   *  the outer clamp over the card, its knots and any command (plan.ts). */
   storyPolicy?: () => PipelinePolicy | undefined
 }) => {
   const fixed = typeof card === "function" ? undefined : prepareCard(card, 0, undefined, { preparePure })
@@ -231,7 +228,7 @@ export const makeSession = ({
       story,
       derived,
       { model: modelFor, decision: decisionFor, hat },
-      { evidence: contextPort, runCodeModeEffect, story: storyPolicy, dreaming, card: () => getPrepared().card },
+      { evidence: contextPort, runCodeModeEffect, story: storyPolicy, card: () => getPrepared().card },
     )
     const { card, compiledState, theaters, catalogs, change } = pipeline
     const views = A.prepared.views
@@ -546,6 +543,8 @@ export const makeSession = ({
       const A = assembly()
       return scope(A).prepareMotifs(id, () => active() && assembly() === A)
     },
+    /** Whether the plan at `id` opens the story's own dreams (pipeline/stages/dreamer.ts `dreams`). */
+    dreams: (id: NodeId): boolean => now().dreams(id),
     /** Keeps the branch's notes up to `id` (pipeline/stages/dreamer.ts); none when there is nothing to do there. */
     prepareDream: (id: NodeId, asked?: boolean): Events | undefined => now().prepareDream(id, asked),
     /** The prose handoff for the window swap ahead, kept on `id` (pipeline/stages/dreamer.ts); none when the window has

@@ -3,6 +3,7 @@ import { render } from "@solidjs/web"
 import type { createAgent } from "@ui-sdk/solid/agent"
 import { flush, Show } from "solid-js"
 import type { Card } from "@effect-tavern/runtime/src/card.ts"
+import { PIPELINE_STAGES, type PipelineStage } from "@effect-tavern/runtime/src/plan.ts"
 import type { Local } from "@effect-tavern/runtime/src/layer.ts"
 import * as L from "@effect-tavern/runtime/src/log.ts"
 import { cardView } from "@effect-tavern/runtime/src/session.ts"
@@ -132,7 +133,7 @@ export async function verifyWritingControls(agent: ReturnType<typeof createAgent
     }
     if (init?.method === "PATCH" && path === "/stories/3") {
       if ("pack" in body) storyRow = { ...storyRow, pack: body.pack }
-      if ("dreaming" in body) storyRow = { ...storyRow, dreaming: body.dreaming }
+      if ("policy" in body) storyRow = { ...storyRow, policy: body.policy }
       return Response.json({ story: storyRow })
     }
     if (path === "/cards/blank/toggle") {
@@ -337,10 +338,8 @@ export async function verifyWritingControls(agent: ReturnType<typeof createAgent
       "clicking the palette preview opens the full wording and editor link",
     )
     await act("Slow", "setOpen", false)
-    check(
-      !host.querySelector(`.wstrip [role=switch][aria-label="${t("workshop.dreaming")}"]`),
-      "story dreaming switch is hidden outside a story",
-    )
+    const stageRow = (stage: PipelineStage) => `${t("policy.title")} · ${t(`policy.${stage}`)}`
+    check(!host.querySelector("#writing-policy"), "the story's stage policy is hidden outside a story")
     const rowOf = (name: string) =>
       [...host.querySelectorAll<HTMLElement>(".wprod-row")].find(
         (n) => n.querySelector(".wprod-title")?.textContent === name,
@@ -520,17 +519,23 @@ export async function verifyWritingControls(agent: ReturnType<typeof createAgent
     edit({ page: "writing", under: ["reader"] })
     registry.set(card, view(true))
     await quiet()
-    const dreamSwitch = host.querySelector<HTMLElement>(`.wstrip [role=switch][aria-label="${t("workshop.dreaming")}"]`)
+    const segment = (stage: PipelineStage) => host.querySelector<HTMLElement>(`[aria-label="${stageRow(stage)}"]`)
     check(
-      dreamSwitch?.getAttribute("aria-checked") === "true",
-      "story dreaming switch sits inside wstrip and defaults on",
+      PIPELINE_STAGES.every((stage) => segment(stage)) && storyRow.policy === null,
+      "a story's stage policy shows every stage, each following the card",
     )
-    await act(t("workshop.dreaming"), "toggle")
-    await quiet()
+    await act(stageRow("dream"), "setValue", t("policy.off"))
+    check(JSON.stringify(storyRow.policy) === '{"dream":false}', "closing dream writes the story's policy whole")
+    await act(stageRow("record"), "setValue", t("policy.on"))
+    await act(stageRow("offstage"), "setValue", t("policy.off"))
     check(
-      storyRow.dreaming === false && dreamSwitch?.getAttribute("aria-checked") === "false",
-      "toggling story dreaming patches the story",
+      JSON.stringify(storyRow.policy) === '{"dream":false,"record":true,"offstage":false}' &&
+        segment("dream")!.querySelectorAll(":disabled, [aria-disabled='true'], [data-disabled]").length > 0,
+      "a closed offstage holds dream closed",
     )
+    for (const stage of ["offstage", "record", "dream"] as const)
+      await act(stageRow(stage), "setValue", t("policy.card"))
+    check(storyRow.policy === null, "a policy handed back to the card stage by stage is none")
     const items = await openPicker()
     check(
       items.length === 3 && !items.some((label) => label?.includes(t("writing.followPack"))),

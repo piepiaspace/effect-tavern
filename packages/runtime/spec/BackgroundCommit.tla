@@ -3,8 +3,8 @@ EXTENDS Naturals, Sequences
 
 (*
   Model-checks concurrent foreground mutations and background writers (`prepareMotifs`, and the
-  keep lane running `prepareHandoff` or `prepareDream`) on a bounded story branch, with the story's
-  dreaming switch.
+  keep lane running `prepareHandoff` or `prepareDream`) on a bounded story branch, with whether the
+  plan at the dream's node opens `dream` (the story's policy over the card's pipeline; `dreamingOn`).
 
   Run:
     everystate -workers auto packages/runtime/spec/BackgroundCommit.tla
@@ -17,15 +17,15 @@ EXTENDS Naturals, Sequences
   - packages/runtime/src/context-engine/dream.ts     : planDream
   - packages/runtime/src/context-engine/notes.ts     : withoutTouched
   - packages/runtime/src/history.ts                  : resolveWindow (prewarm / swapCeiling)
-  - packages/server/src/turn.ts                      : makeTurn (prepare, keep, pendingKeep, stopDreaming, drop)
-  - packages/server/src/library.ts                   : stories.patch (dreaming off -> stopDreaming)
+  - packages/server/src/turn.ts                      : makeTurn (prepare, keep, pendingKeep, policyChanged, drop)
+  - packages/server/src/library.ts                   : stories.patch (policy -> policyChanged)
 
   Bounds:
   - Linear branch 1..MaxTurns (MaxTurns = 3, PrewarmAt = 2, SwapAt = 3, MaxSceneRev = 2).
   - Single representative note key K; foreground actions: LandTurn, AmendScene, UserSetNote, DropSubtree, SetDreaming.
   - Background writers: prepareMotifs (cancelled by LandTurn/Drop); the keep lane (single-flight, one job at a time:
     a handoff when the window needs one, else a dream when the story dreams; NOT cancelled by LandTurn, cancelled by
-    Drop when its base is dropped, and a dream by the dreaming switch turning off).
+    Drop when its base is dropped, and a dream by a policy closing `dream` at its node).
 *)
 
 CONSTANTS
@@ -239,7 +239,7 @@ DropSubtree(k) ==
 
 (*
   Foreground: SetDreaming(on)
-  Models library.ts stories.patch({dreaming}) + turn.ts stopDreaming(): switching the effective value off ends a
+  Models library.ts stories.patch({policy}) + turn.ts policyChanged(): closing `dream` at the node ends a
   dream in flight, unwritten, and checks the remembered node at once (for the handoff it may need). A handoff in
   flight runs on either way.
 *)
@@ -267,8 +267,8 @@ SetDreaming(on) ==
 
 (*
   Foreground: SaveCardDreaming(on)
-  Models saving a card edit that toggles `card.memory.dreaming` (when `story.dreaming` is null): flips `dreamingOn`
-  without interrupting an in-flight dream fiber; `dreamer.ts` re-reads live `cardDreaming()` before commit.
+  Models saving a card edit that toggles `card.pipeline.dream` with no re-check of a dream in flight: flips
+  `dreamingOn` without interrupting the fiber; `dreamer.ts` re-reads the live plan (`dreams`) before commit.
 *)
 SaveCardDreaming(on) ==
   /\ dreamingOn /= on

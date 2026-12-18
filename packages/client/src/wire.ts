@@ -32,6 +32,7 @@ import type { DecisionConfig, DecisionProbe } from "@effect-tavern/provider/src/
 import type { Probe, Provider, SecretView } from "@effect-tavern/provider/src/providers.ts"
 import type { Card } from "@effect-tavern/runtime/src/card.ts"
 import type { StorybookSpec } from "@effect-tavern/runtime/src/storybook.ts"
+import type { PipelinePolicy } from "@effect-tavern/runtime/src/plan.ts"
 import type { Hat } from "@effect-tavern/runtime/src/fragment.ts"
 import { acceptListing, fetchStories, postAction, readStoryEvents } from "./story-wire.ts"
 import { callStory as call, req, request } from "./route.ts"
@@ -257,9 +258,9 @@ export const starStory = (id: StoryId, starred: boolean): Promise<void> => patch
 export const followStoryPersona = (id: StoryId): Promise<void> => stage.wrote(patchStory(id, { follow: true }))
 export const pickStoryPersona = (id: StoryId, persona: PersonaId | null): Promise<void> =>
   stage.wrote(patchStory(id, { persona }))
-/** This story's own dreaming switch (null follows the card). */
-export const setStoryDreaming = (id: StoryId, dreaming: boolean | null): Promise<void> =>
-  stage.wrote(patchStory(id, { dreaming }))
+/** This story's stage policy, whole (null: every stage follows the card). */
+export const setStoryPolicy = (id: StoryId, policy: PipelinePolicy | null): Promise<void> =>
+  stage.wrote(patchStory(id, { policy }))
 /** The manager's search: the stories whose turns hold `q`, as hits by story (stories.ts `Hit`). */
 export const searchStories = (q: string): Promise<Hit[]> => req("GET /stories/search", { query: { q } })
 /** Where a story's export is: a link the browser downloads (the server names the file by the title). */

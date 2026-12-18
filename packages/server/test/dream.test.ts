@@ -1,6 +1,8 @@
 import { fake, fakeText, type FakeCall } from "@effect-tavern/provider"
 import { DREAM, HANDOFF } from "@effect-tavern/runtime/src/context-engine/prompts.ts"
 import type { Card } from "@effect-tavern/runtime/src/card.ts"
+import type { PipelinePolicy } from "@effect-tavern/runtime/src/plan.ts"
+import type { StoryPatchPayload } from "@effect-tavern/runtime/src/api.ts"
 import { ModelId, ProviderId } from "@effect-tavern/runtime/src/ids.ts"
 import { hashUtf8 } from "@effect-tavern/runtime/src/storage.ts"
 import { defaultAnswer, readStage } from "@effect-tavern/runtime/support/script.ts"
@@ -19,10 +21,11 @@ import { collect } from "./helpers.ts"
 const LONG = "雾港的夜里，她数着出口。".repeat(1400)
 const isDream = (call: FakeCall) => fakeText(call.prompt.at(-1)!).endsWith(DREAM)
 const isHandoff = (call: FakeCall) => fakeText(call.prompt.at(-1)!).endsWith(HANDOFF)
+type StoryPatch = typeof StoryPatchPayload.Type
 
-/** A story whose first long turn has started a dream, held at its request. `dreams`: the story's own switch, set
- *  before its first turn; `card`: the card it is on. */
-const dreaming = async ({ card = chat, dreams: own }: { card?: Card; dreams?: boolean } = {}) => {
+/** A story whose first long turn has started a dream, held at its request. `policy`: the story's own, set before its
+ *  first turn; `card`: the card it is on. */
+const dreaming = async ({ card = chat, policy }: { card?: Card; policy?: PipelinePolicy } = {}) => {
   const entered = Promise.withResolvers<FakeCall>()
   const release = Promise.withResolvers<void>()
   let dreams = 0
@@ -52,7 +55,7 @@ const dreaming = async ({ card = chat, dreams: own }: { card?: Card; dreams?: bo
   const lib = library({ data, model: () => model })
   lib.cards.install(card, { via: "file" })
   const story = lib.stories.create(card.id)
-  if (own !== undefined) lib.stories.patch(story, { dreaming: own })
+  if (policy) lib.stories.patch(story, { policy })
   await collect(lib.submit(story, { kind: "greet" }))
   const root = lib.session(story).log.head!
   await collect(lib.submit(story, { kind: "advance", input: { text: "Wait." } }))
@@ -324,21 +327,29 @@ test("play /dream throws when dream fails mid-flight, and --input drains backgro
   }
 })
 
-test("a story switched off ends the dream in flight, unwritten; one left on, or back on its card's, does not", async () => {
-  const off: Card = { ...chat, memory: { dreaming: false } }
-  for (const [card, own, patches, ends] of [
-    [chat, undefined, [{ dreaming: true }, { dreaming: null }, { title: "雾港" }], false],
-    [chat, undefined, [{ dreaming: false }], true],
-    // the story dreams over its card's no; back on the card's switch, it stops
-    [off, true, [{ dreaming: true }], false],
-    [off, true, [{ dreaming: null }], true],
-  ] as const) {
-    const d = await dreaming({ card, ...(own !== undefined && { dreams: own }) })
-    const label = JSON.stringify([card.memory, own, patches])
+test("a story policy that closes dream ends the dream in flight, unwritten; one that leaves it open does not", async () => {
+  const off: Card = { ...chat, pipeline: { dream: false } }
+  const cases: readonly (readonly [Card, PipelinePolicy | undefined, readonly StoryPatch[], boolean])[] = [
+    [
+      chat,
+      undefined,
+      [{ policy: { dream: true } }, { policy: null }, { policy: { lookup: false } }, { title: "雾港" }],
+      false,
+    ],
+    [chat, undefined, [{ policy: { dream: false } }], true],
+    // a closed offstage closes dream with it (plan.ts)
+    [chat, undefined, [{ policy: { offstage: false } }], true],
+    // the story dreams over its card's no; handed back to the card, it stops
+    [off, { dream: true }, [{ policy: { dream: true, record: false } }], false],
+    [off, { dream: true }, [{ policy: null }], true],
+  ]
+  for (const [card, own, patches, ends] of cases) {
+    const d = await dreaming({ card, ...(own && { policy: own }) })
+    const label = JSON.stringify([card.pipeline, own, patches])
     try {
       for (const patch of patches) {
         const row = d.lib.stories.patch(d.story, patch)
-        if ("dreaming" in patch) assert.equal(row.dreaming, patch.dreaming, label)
+        if (patch.policy !== undefined) assert.deepEqual(row.policy, patch.policy, label)
         assert.equal(row.keeping, ends ? undefined : d.base, label)
       }
       await vi.waitFor(() => assert.equal(d.call.abortSignal?.aborted, ends, label))
@@ -380,7 +391,7 @@ test("a story that does not dream still keeps its window's handoff at the prewar
       data.routing.write({ foldThreshold: 0.1 })
       lib.cards.install(chat, { via: "file" })
       const story = lib.stories.create(chat.id)
-      lib.stories.patch(story, { dreaming: own })
+      lib.stories.patch(story, { policy: { dream: own } })
       await collect(lib.submit(story, { kind: "greet" }))
       await collect(lib.submit(story, { kind: "advance", input: { text: "Wait." } }))
       const base = lib.session(story).log.head!
@@ -397,13 +408,18 @@ test("a story that does not dream still keeps its window's handoff at the prewar
   }
 })
 
-test("saving a card with memory.dreaming: false stops an active dream on stories following the card", async () => {
-  for (const own of [null, true] as const) {
-    const d = await dreaming({ card: chat, ...(own !== null && { dreams: own }) })
+test("saving a card whose pipeline closes dream stops an active dream on stories that do not open it themselves", async () => {
+  for (const [pipeline, own, stops] of [
+    [{ dream: false }, undefined, true],
+    [{ dream: false }, { dream: true }, false],
+    [{ offstage: false }, undefined, true],
+    [{ offstage: false }, { dream: true }, true], // the story's dream needs an open offstage
+    [{ record: false }, undefined, false],
+  ] as const) {
+    const d = await dreaming({ card: chat, ...(own && { policy: own }) })
     try {
       const { card } = d.lib.cards.whole(chat.id)
-      d.lib.cards.save(chat.id, { ...card, memory: { dreaming: false } })
-      const stops = own === null
+      d.lib.cards.save(chat.id, { ...card, pipeline })
       assert.equal(d.lib.turn(d.story).activity.keeping, stops ? undefined : d.base)
       await vi.waitFor(() => assert.equal(d.call.abortSignal?.aborted, stops))
       d.release.resolve()
@@ -461,7 +477,7 @@ test("automatic dreaming drains successive 32k prefixes and stops below threshol
     // 2. Manual `turn.dream(base)` preserves `asked = true` across every slice up to `base`, even with story dreaming off.
     asked.length = 0
     const manualStory = lib.stories.create(chat.id)
-    lib.stories.patch(manualStory, { dreaming: false })
+    lib.stories.patch(manualStory, { policy: { dream: false } })
     const s = lib.session(manualStory)
     const first = s.greet({ text: "ONE" + LONG }).node!.id
     const second = s.greet({ text: "TWO" + LONG }, first).node!.id
