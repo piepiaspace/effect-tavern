@@ -25,6 +25,8 @@ const runtime = new Set([
   "--segmented-control-indicator-height",
   "--toast-swipe-x",
   "--toast-swipe-y",
+  // a side dock's column, set on the panel from the docks' resolved frames (frontend shell-surfaces.tsx)
+  "--side-dock",
 ])
 const missing = [...used].filter(([t]) => !defined.has(t) && !runtime.has(t))
 test("every token used is defined and spacing stays on the rulers", () => {

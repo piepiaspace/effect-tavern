@@ -45,6 +45,7 @@ import moreHorizontal from "kubai-icons/line/icons/more-horizontal"
 import notebook from "kubai-icons/line/icons/notebook"
 import pkg from "kubai-icons/line/icons/package"
 import palette from "kubai-icons/line/icons/palette"
+import panelRight from "kubai-icons/line/icons/panel-right"
 import pause from "kubai-icons/line/icons/pause"
 import pencilRuler from "kubai-icons/line/icons/pencil-ruler"
 import pin from "kubai-icons/line/icons/pin"
@@ -190,6 +191,7 @@ export const Close = /* @__PURE__ */ make(x)
 export const Settings = /* @__PURE__ */ make(settings)
 export const Sidebar = /* @__PURE__ */ make(sidebar) // the sidebar's fold key (shell.tsx)
 export const List = /* @__PURE__ */ make(menu) // the phone's drawer key
+export const Dock = /* @__PURE__ */ make(panelRight) // a card's side dock as a drawer, under 72rem (shell.tsx)
 export const Shade = /* @__PURE__ */ make(appearance) // the theme key on the system's side (theme.ts)
 export const Sun = /* @__PURE__ */ make(sun) // the theme key pinned light
 export const Moon = /* @__PURE__ */ make(moon) // the theme key pinned dark

@@ -17,7 +17,7 @@ Source of truth: `packages/runtime/src/card.ts`, `state.ts`, `state-check.ts`, `
 | `lexicon`                                                        | `polish` only (rewrites matched sentences outside dialogue)                                                                                                              |
 | `greetings`                                                      | Node `0` (`patches`/`events` open the state; `note` triggers dynamic narration)                                                                                          |
 | `passages`                                                       | Post-`record` transition child node (first-match `when`; `patches`/`events`, optional `boundary`, optional `end`)                                                        |
-| `media` + `views`                                                | Host validation & client Shadow DOM / `MediaFrame` rendering only (never sent to any model)                                                                              |
+| `media` + `views`                                                | Host validation & client rendering only: media in the reader, views in sandboxed frames (never sent to any model)                                                        |
 | `storybook`                                                      | Active knots projected into `narrate` Zone 4 `<storybook>` (0ms, zero spoilers); outgoing `diverts` evaluated post-`record` (`when` in 0ms, `cue` via `DecisionModel`)   |
 | `pipeline` (card, knots)                                         | Which stages a turn runs, resolved once after `logic.act` and pure diverts; a closed stage makes no model call                                                           |
 | `title`, `summary`, `version`, `source`                          | Card page metadata only (never sent to any model)                                                                                                                        |
@@ -93,7 +93,7 @@ Source of truth: `packages/runtime/src/card.ts`, `state.ts`, `state-check.ts`, `
 ### 7. `media` & `views`
 
 - **`media`**: `{ illustrations?: [{ theater }], portraits?: [{ id?, label?, catalog }], gallery?: string[], bgm?: { theater } }`. An illustration theater's value is `[{ afterParagraph, id }]` with `id` an `x-catalog` string. Bound catalogs take a bundled or `https://` `baseUrl` and relative `variants`. `bgm` is a runtime contract only (no client audio player yet).
-- **`views` (`ViewSpec`)**: `[{ id, label?, surface?: "inline" | "dock" | "stage", dock?: "side" | "top" | "bottom", residency?: "latest" | "past" | "turn", when?: Cond, consumes?: ProductId[], html, css?, script? }]`. Full reference in [views.md](views.md).
+- **`views` (`ViewSpec`)**: `[{ id, label?, surface?: "inline" | "dock" | "stage", dock?: "side" | "top" | "bottom", frame?: { height?, width?, aspect?, weight? }, residency?: "latest" | "past" | "turn", when?: Cond, consumes?: ProductId[], html, css?, script? }]`. `frame` is the view's declared box: `height` or `aspect` on `inline`, `width` and `weight` on a side dock, `height` and `weight` on a top/bottom dock, nothing on `stage`. Full reference in [views.md](views.md).
 
 ### 8. `Cond`, `names`, `guard`, `lexicon`, `heading`, `memory`, `storybook` & `pipeline`
 
@@ -119,4 +119,4 @@ Source of truth: `packages/runtime/src/card.ts`, `state.ts`, `state-check.ts`, `
 
 ## Static Checks (`card check`)
 
-Schema decode + `packages/runtime/src/lint.ts` / `state-check.ts`. Every JSON Pointer in a `Cond`, a greeting or passage patch, and `heading` is checked against the state schema (`state-path`, `state-type`, `state-band`, `state-patch`, `state-schema`); the others are `duplicate-id`, `empty-greeting`, `empty-passage`, `empty-theater`, `empty-text`, `unfilled-name`, `view`, `media`, `lore`, `lexicon`, `theater`, `storybook-graph`. `card check --json` lists each with its path.
+Schema decode + `packages/runtime/src/lint.ts` / `state-check.ts`. The decode is strict: a key the schema does not name is a `schema` error at its path (`views[0].height`: a `height` beside `frame` instead of in it, a misspelt key, a field that was removed), never dropped. Every JSON Pointer in a `Cond`, a greeting or passage patch, and `heading` is checked against the state schema (`state-path`, `state-type`, `state-band`, `state-patch`, `state-schema`); the others are `duplicate-id`, `empty-greeting`, `empty-passage`, `empty-theater`, `empty-text`, `unfilled-name`, `view`, `media`, `lore`, `lexicon`, `theater`, `storybook-graph`. `card check --json` lists each with its path.

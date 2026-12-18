@@ -1,6 +1,5 @@
 export * from "./schema.ts"
 export * from "./protocol.ts"
 export * from "./project.ts"
-export * from "./kit.ts"
 export * from "./document.ts"
 export * from "./dts.ts"

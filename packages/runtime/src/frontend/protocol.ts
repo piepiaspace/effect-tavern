@@ -74,7 +74,6 @@ export type HostToGuestMessage =
       readonly kind: "snapshot"
       readonly reason: "init" | "update" | "checkout"
       readonly snapshot: FrontendSnapshot
-      readonly tokensCss?: string
     }
   | { readonly kind: "prose:delta"; readonly delta: string; readonly prose: string; readonly turnNumber: number }
   | { readonly kind: "status:change"; readonly status: FrontendStatus }
@@ -88,7 +87,7 @@ export type HostToGuestMessage =
       readonly events: readonly string[]
     }
   | { readonly kind: "theater:update"; readonly theaterId: string; readonly value: unknown }
-  | { readonly kind: "theme:change"; readonly scheme: "light" | "dark"; readonly tokensCss: string }
+  | { readonly kind: "theme:change"; readonly scheme: "light" | "dark" }
   | { readonly kind: "composer:change"; readonly text: string; readonly note: string }
   | {
       readonly kind: "ack"
@@ -150,16 +149,7 @@ export type FrontendControlSignal =
     }
 
 export type GuestToHostMessage =
-  | { readonly kind: "ready"; readonly height: number; readonly width: number }
-  | {
-      readonly kind: "resize"
-      readonly height: number
-      readonly width: number
-      /** Within 400ms of a pointerdown or keydown in the view: the reader holds `anchorOffsetTop` (the pressed
-       *  element's top in the frame) where it was on screen. */
-      readonly userInitiated: boolean
-      readonly anchorOffsetTop?: number
-    }
+  | { readonly kind: "ready" }
   | { readonly kind: "control"; readonly signal: FrontendControlSignal }
   | { readonly kind: "fill"; readonly text?: string; readonly note?: string }
   | { readonly kind: "lightbox"; readonly catalog: string; readonly item: string }
@@ -171,7 +161,6 @@ const isProductId = (v: unknown): v is ProductId => typeof v === "string" && v.l
 const isResourceId = (v: unknown): v is ResourceId => typeof v === "string" && v.length > 0
 const isInt = (v: unknown): v is number => typeof v === "number" && Number.isInteger(v)
 const isNodeId = (v: unknown): v is NodeId => isInt(v) && v >= 0
-const isFiniteNumber = (v: unknown): v is number => typeof v === "number" && Number.isFinite(v)
 const POST_STAGES: readonly unknown[] = ["polish", "record", "theater", "passage"] satisfies readonly PostStageId[]
 const isPostStage = (v: unknown): v is PostStageId => POST_STAGES.includes(v)
 
@@ -235,24 +224,7 @@ const decodeDiagnostic = (raw: unknown): FrontendDiagnostic | undefined => {
 /** Browser-safe guest message validator (keeps `runtime/src/ids.ts` type-only in client bundles). */
 export const decodeGuestMessage = (raw: unknown): Option.Option<GuestToHostMessage> => {
   if (!isRecord(raw)) return Option.none()
-  if (raw.kind === "ready") {
-    return isFiniteNumber(raw.height) && isFiniteNumber(raw.width)
-      ? Option.some({ kind: "ready", height: raw.height, width: raw.width })
-      : Option.none()
-  }
-  if (raw.kind === "resize") {
-    if (!isFiniteNumber(raw.height) || !isFiniteNumber(raw.width) || typeof raw.userInitiated !== "boolean") {
-      return Option.none()
-    }
-    if (raw.anchorOffsetTop !== undefined && !isFiniteNumber(raw.anchorOffsetTop)) return Option.none()
-    return Option.some({
-      kind: "resize",
-      height: raw.height,
-      width: raw.width,
-      userInitiated: raw.userInitiated,
-      ...(raw.anchorOffsetTop !== undefined ? { anchorOffsetTop: raw.anchorOffsetTop } : {}),
-    })
-  }
+  if (raw.kind === "ready") return Option.some({ kind: "ready" })
   if (raw.kind === "control") {
     const signal = raw.signal
     if (!isRecord(signal) || typeof signal.runId !== "string") return Option.none()

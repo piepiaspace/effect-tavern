@@ -1,12 +1,13 @@
-# Complete in-stream view showcase for the card-author skill (references/views.md).
+# Complete view showcase for the card-author skill (references/views.md).
 # Demonstrates: a state tree with x-bands + meta.* (ratio/band/bandLabel), card logic + derived.*,
-# a theater's structured value, residency: latest vs. turn, and tavern.fill().
+# a side dock that follows the host's light and dark, an inline per-turn view with a fixed look of its own,
+# a theater's structured value, and tavern.fill().
 # Verified by packages/runtime/test/status-view.test.ts with zero errors and zero warnings.
 # Pictures (catalogs, bundled files, tavern.media(), lightbox) are shown by samples/ferry, which carries its own.
 id: status-view
 title: 雪线小屋
 summary: |-
-  暴风雪里的山口小屋：炉火、存货和一台只收得到一个频道的旧电台。示例卡，演示状态栏视图与每轮视图。
+  暴风雪里的山口小屋：炉火、存货和一台只收得到一个频道的旧电台。示例卡，演示侧栏视图与每轮视图。
 version: "1.0"
 source: hand
 names:
@@ -94,136 +95,101 @@ theaters:
     text: |-
       玩家角色接下来可以说或做的三件事，每条一句，用玩家角色的口吻。
 views:
-  # HUD: mounts on the newest turn (`residency: latest`) so it reads `state` and `derived`.
-  # Consumes `options` (one theater → `value`), falling back to local quick chores before turn 1.
+  # The hut, beside the story: a side dock, as wide as frame.width. On a narrow screen the host turns a side dock into a
+  # drawer the player opens from the top strip; the frame stays mounted while it is closed.
+  # A dock always reads the newest turn; it consumes `options` (one theater, so it is also `value`) and falls back to
+  # chores of its own before the first turn.
   - id: hud
     label: 小屋状态
-    residency: latest
+    surface: dock
+    dock: side
+    frame: { width: 300 }
     consumes: [options]
     css: |
-      .hud {
-        display: flex;
-        flex-direction: column;
-        gap: 8px;
-        background: var(--surface-2);
+      :root {
+        --bg: light-dark(#f3f5f7, #12171c);
+        --card: light-dark(#ffffff, #1a2026);
+        --edge: light-dark(#dfe4e9, #27303a);
+        --ink: light-dark(#1f2830, #dde4ea);
+        --soft: light-dark(#66727d, #8b98a4);
+        --ember: light-dark(#c4521f, #f08b4c);
+        --ember-dim: light-dark(#ecd9cf, #3a2a22);
+        --ash: light-dark(#d5dade, #2b333b);
+        --serif: "Songti SC", "Noto Serif SC", Georgia, serif;
+        font: 13.5px/1.55 system-ui, "PingFang SC", "Noto Sans SC", sans-serif;
         color: var(--ink);
-        border-radius: var(--radius-card, 12px);
-        box-shadow: inset 0 0 0 1px var(--line);
-        padding: 12px 16px;
+        background: var(--bg);
       }
-      .hud[data-weather="暴雪"] { background: light-dark(#e6edf5, #18202b); }
-      .hud[data-weather="晴"] { background: light-dark(#fbf3df, #262014); }
-      .row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
-      .stack { display: flex; flex-direction: column; gap: 8px; }
-      .badge {
-        display: inline-flex;
-        align-items: center;
-        padding: 2px 8px;
-        border-radius: 999px;
-        font-size: var(--text-xs, 11px);
-        background: var(--alpha-1);
-        color: var(--ink-2);
+      :root[data-weather="暴雪"] { --bg: light-dark(#e9eff5, #0f151b); }
+      :root[data-weather="晴"] { --bg: light-dark(#f7f4ee, #161512); }
+      body { margin: 0; padding: 18px 16px 24px; display: flex; flex-direction: column; gap: 18px; }
+      h1 { margin: 0; font: 700 18px/1.3 var(--serif); letter-spacing: 0.04em; }
+      .head { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; }
+      .head p { margin: 2px 0 0; color: var(--soft); font-size: 12.5px; }
+      .sky { flex: none; font-family: var(--serif); font-size: 15px; color: var(--soft); }
+      .stove { display: flex; flex-direction: column; gap: 8px; }
+      .stove-head { display: flex; align-items: baseline; gap: 8px; }
+      .stove-head strong { font: 600 15px var(--serif); color: var(--ember); }
+      .stove-head span { margin-left: auto; color: var(--soft); font-variant-numeric: tabular-nums; }
+      :root[data-band="out"] .stove-head strong { color: var(--soft); }
+      .coals { display: grid; grid-template-columns: repeat(10, 1fr); gap: 3px; }
+      .coals i { height: 14px; border-radius: 3px; background: var(--ash); transition: background-color 300ms ease, box-shadow 300ms ease; }
+      .coals i.lit { background: var(--ember); box-shadow: 0 0 6px color-mix(in srgb, var(--ember) 45%, transparent); }
+      :root[data-band="low"] .coals i.lit { background: color-mix(in srgb, var(--ember) 60%, var(--ash)); box-shadow: none; }
+      .tabs { display: flex; gap: 18px; border-bottom: 1px solid var(--edge); }
+      .tabs button {
+        appearance: none; border: 0; background: none; padding: 0 0 8px; margin-bottom: -1px;
+        font: inherit; color: var(--soft); cursor: pointer; border-bottom: 2px solid transparent;
       }
-      .muted { color: var(--ink-3); font-size: var(--text-sm, 12.5px); margin: 0; }
-      .mono { font-family: var(--font-mono, monospace); font-variant-numeric: tabular-nums; margin: 6px 0 0; }
-      .meter {
-        position: relative;
-        height: 6px;
-        border-radius: 999px;
-        background: var(--alpha-2);
-        overflow: hidden;
-      }
-      .meter::after {
-        content: "";
-        display: block;
-        height: 100%;
-        width: calc(clamp(0, var(--ratio, 0), 1) * 100%);
-        border-radius: inherit;
-        background: var(--ink);
-      }
-      .meter[data-tone="ok"]::after { background: var(--ok); }
-      .meter[data-tone="warn"]::after { background: var(--warn); }
-      .meter[data-tone="danger"]::after { background: var(--danger); }
-      .tabs {
-        display: inline-flex;
-        align-self: flex-start;
-        gap: 2px;
-        padding: 3px;
-        border-radius: var(--radius, 8px);
-        background: var(--alpha-1);
-      }
-      .tabs > button {
-        appearance: none;
-        border: 0;
-        background: transparent;
-        color: var(--ink-2);
-        font: inherit;
-        font-size: var(--text-sm, 12.5px);
-        padding: 4px 10px;
-        border-radius: 6px;
-        cursor: pointer;
-      }
-      .tabs > button[aria-selected="true"] {
-        background: var(--surface-2);
-        color: var(--ink);
-        box-shadow: inset 0 0 0 1px var(--line);
-      }
-      .fold {
-        border-radius: var(--radius, 8px);
-        background: var(--surface-1);
-        box-shadow: inset 0 0 0 1px var(--line);
-        padding: 8px 12px;
-      }
-      .fold > summary { cursor: pointer; font-size: var(--text-sm, 12.5px); color: var(--ink-2); }
-      .chip {
-        appearance: none;
-        border: 0;
-        background: var(--fill);
-        color: var(--ink);
-        font: inherit;
-        font-size: var(--text-sm, 12.5px);
-        padding: 5px 10px;
-        border-radius: 999px;
-        cursor: pointer;
-      }
-      .chip:hover { background: var(--fill-hover); }
+      .tabs button[aria-selected="true"] { color: var(--ink); border-bottom-color: var(--ember); }
+      .panel { margin: 0; padding: 10px 0 0; list-style: none; display: flex; flex-direction: column; gap: 6px; }
       .panel[hidden] { display: none; }
-      ul { margin: 0; padding-left: 1.2em; }
+      .panel li { display: flex; justify-content: space-between; gap: 12px; }
+      .panel li span:last-child { color: var(--soft); font-variant-numeric: tabular-nums; }
+      .moves { display: flex; flex-direction: column; gap: 8px; }
+      .moves h2 { margin: 0; font-size: 12px; font-weight: 500; color: var(--soft); letter-spacing: 0.08em; }
+      .moves button {
+        appearance: none; text-align: left; font: inherit; color: var(--ink);
+        padding: 9px 12px; border-radius: 10px; border: 1px solid var(--edge); background: var(--card); cursor: pointer;
+      }
+      .moves button:hover { border-color: var(--ember); background: color-mix(in srgb, var(--ember-dim) 40%, var(--card)); }
+      .moves button:focus-visible, .tabs button:focus-visible { outline: 2px solid var(--ember); outline-offset: 2px; }
     html: |
-      <section class="hud" id="hud">
-        <header class="row">
-          <strong id="char"></strong>
-          <span class="badge" id="weather"></span>
-          <span class="badge" id="band"></span>
-          <span class="badge" id="lamp"></span>
-        </header>
-        <div class="meter" id="warmth" role="meter" aria-label="炉温"></div>
+      <header class="head">
+        <div>
+          <h1 id="char"></h1>
+          <p>守屋人</p>
+        </div>
+        <span class="sky" id="weather"></span>
+      </header>
+      <section class="stove" aria-label="炉温">
+        <div class="stove-head"><strong id="band"></strong><span id="warmth-num"></span></div>
+        <div class="coals" id="coals" role="meter" aria-label="炉温" aria-valuemin="0" aria-valuemax="10"></div>
+      </section>
+      <section>
         <div class="tabs" role="tablist">
-          <button type="button" id="tab-room" aria-selected="true">屋内</button>
-          <button type="button" id="tab-store" aria-selected="false">存货（<span id="supply-total">0</span>）</button>
+          <button type="button" role="tab" id="tab-room" aria-selected="true" aria-controls="panel-room">屋内</button>
+          <button type="button" role="tab" id="tab-store" aria-selected="false" aria-controls="panel-store">存货 <span id="supply-total">0</span></button>
         </div>
-        <div class="panel stack" id="panel-room">
-          <p class="muted" id="door-line"></p>
-        </div>
-        <div class="panel" id="panel-store" hidden>
-          <ul id="supply-list"></ul>
-        </div>
-        <details class="fold">
-          <summary><span id="warmth-label">炉温</span>读数</summary>
-          <p class="mono" id="warmth-num"></p>
-        </details>
-        <div class="row" id="moves"></div>
+        <ul class="panel" id="panel-room" role="tabpanel"></ul>
+        <ul class="panel" id="panel-store" role="tabpanel" hidden></ul>
+      </section>
+      <section class="moves">
+        <h2 id="moves-title">接下来</h2>
+        <div class="moves" id="moves"></div>
       </section>
     script: |
       const CHORES = [
         { label: "添一块柴", prompt: "我起身从墙角抱起一块干柴，添进铸铁炉里。" },
         { label: "调电台旋钮", prompt: "我伸手把旧电台的旋钮微微拧动，听着杂音里的动静。" },
       ]
-      const hud = document.getElementById("hud")!
+      const root = document.documentElement
       const tabRoom = document.getElementById("tab-room") as HTMLButtonElement
       const tabStore = document.getElementById("tab-store") as HTMLButtonElement
       const panelRoom = document.getElementById("panel-room")!
       const panelStore = document.getElementById("panel-store")!
+      const coals = document.getElementById("coals")!
+      for (let i = 0; i < 10; i++) coals.appendChild(document.createElement("i"))
 
       const setTab = (tab: "room" | "store") => {
         tabRoom.setAttribute("aria-selected", String(tab === "room"))
@@ -234,84 +200,129 @@ views:
       tabRoom.addEventListener("click", () => setTab("room"))
       tabStore.addEventListener("click", () => setTab("store"))
 
+      const row = (name: string, value: string) => {
+        const li = document.createElement("li")
+        const a = document.createElement("span")
+        const b = document.createElement("span")
+        a.textContent = name
+        b.textContent = value
+        li.append(a, b)
+        return li
+      }
+
       function render(snap: typeof tavern.current) {
+        // light-dark() above follows the host's light or dark once the document says which it is.
+        root.style.colorScheme = snap.theme.scheme
         const s = snap.state
         const meta = snap.meta["/warmth"]
-        hud.dataset.weather = s.weather
+        root.dataset.weather = s.weather
+        root.dataset.band = meta?.band ?? ""
         document.getElementById("char")!.textContent = snap.names.char ?? "守屋人"
         document.getElementById("weather")!.textContent = s.weather
-        document.getElementById("band")!.textContent = meta?.bandLabel ?? ""
-        document.getElementById("lamp")!.textContent = s.hut.lit ? "灯亮着" : "灯灭了"
-
-        const meter = document.getElementById("warmth")!
-        meter.style.setProperty("--ratio", String(meta?.ratio ?? 0))
-        meter.dataset.tone = meta?.band === "out" ? "danger" : meta?.band === "low" ? "warn" : "ok"
-        document.getElementById("warmth-label")!.textContent = meta?.label ?? "炉温"
+        document.getElementById("band")!.textContent = `${meta?.label ?? "炉温"} · ${meta?.bandLabel ?? ""}`
         document.getElementById("warmth-num")!.textContent = `${s.warmth} / ${meta?.max ?? 10}`
+        coals.setAttribute("aria-valuenow", String(s.warmth))
+        coals.querySelectorAll("i").forEach((cell, i) => cell.classList.toggle("lit", i < s.warmth))
+
+        panelRoom.replaceChildren(row("门", s.hut.door), row("灯", s.hut.lit ? "亮着" : "灭了"), row("窗外", s.weather))
         document.getElementById("supply-total")!.textContent = String(snap.derived.supply_total ?? 0)
-        document.getElementById("door-line")!.textContent = `门${s.hut.door}。`
+        panelStore.replaceChildren(...s.supplies.map((item) => row(item.name, `× ${item.count}`)))
 
-        const list = document.getElementById("supply-list")!
-        list.replaceChildren(
-          ...s.supplies.map((item) => {
-            const li = document.createElement("li")
-            li.textContent = `${item.name} × ${item.count}`
-            return li
-          }),
-        )
-
-        const moves = document.getElementById("moves")!
-        moves.replaceChildren()
         const opts = Array.isArray(snap.value) ? (snap.value as string[]) : []
         const items = opts.length ? opts.map((o) => ({ label: o, prompt: o })) : CHORES
-        for (const item of items) {
-          const btn = document.createElement("button")
-          btn.type = "button"
-          btn.className = "chip"
-          btn.textContent = item.label
-          btn.addEventListener("click", () => tavern.fill(item.prompt))
-          moves.appendChild(btn)
-        }
+        document.getElementById("moves-title")!.textContent = opts.length ? "接下来" : "手边的活"
+        const moves = document.getElementById("moves")!
+        moves.replaceChildren(
+          ...items.map((item) => {
+            const btn = document.createElement("button")
+            btn.type = "button"
+            btn.textContent = item.label
+            btn.addEventListener("click", () => tavern.fill(item.prompt))
+            return btn
+          }),
+        )
       }
 
       render(tavern.current)
       tavern.subscribe(render)
-  # Radio: `residency` defaults to `turn` because it consumes `voices`, keeping each turn's broadcast in history.
+  # Radio: consumes `voices`, so it mounts on every turn that has a broadcast (`residency: turn`, the default) and
+  # stays in the history. An inline box of a declared height with a fixed look of its own: a walnut set with an amber
+  # dial, the same in the host's light and dark. A long broadcast scrolls inside the set.
   - id: radio
     label: 电台
     consumes: [voices]
+    frame: { height: 168 }
     css: |
-      details {
-        border-radius: var(--radius, 8px);
-        background: var(--surface-1);
-        box-shadow: inset 0 0 0 1px var(--line);
-        padding: 8px 12px;
+      html, body { height: 100%; margin: 0; }
+      body { box-sizing: border-box; padding: 6px 0; font: 13.5px/1.6 "Songti SC", "Noto Serif SC", Georgia, serif; }
+      .set {
+        box-sizing: border-box;
+        height: 100%;
+        display: flex;
+        flex-direction: column;
+        border-radius: 14px;
+        padding: 10px 14px 0;
+        color: #f2e7d4;
+        background:
+          radial-gradient(120% 140% at 0% 0%, rgba(255, 214, 160, 0.08), transparent 60%),
+          linear-gradient(180deg, #3d2b20, #2a1d15);
+        box-shadow: inset 0 0 0 1px rgba(255, 220, 170, 0.12), inset 0 -10px 18px rgba(0, 0, 0, 0.25);
       }
-      summary { cursor: pointer; font-size: var(--text-sm, 12.5px); color: var(--ink-2); }
-      ul { list-style: none; margin: 8px 0 0; padding: 0; display: flex; flex-direction: column; gap: 8px; }
-      li { display: flex; gap: 10px; align-items: flex-start; }
-      p { margin: 2px 0 0; }
+      .dial {
+        flex: none;
+        position: relative;
+        height: 22px;
+        border-radius: 6px;
+        background:
+          repeating-linear-gradient(90deg, rgba(240, 190, 110, 0.55) 0 1px, transparent 1px 12px) 0 60% / 100% 7px no-repeat,
+          linear-gradient(180deg, #1c130d, #2a1c13);
+        box-shadow: inset 0 0 0 1px rgba(240, 176, 74, 0.25);
+      }
+      .needle {
+        position: absolute; top: 3px; bottom: 3px; width: 2px; border-radius: 1px;
+        left: calc(8% + var(--tune, 0.5) * 84%);
+        background: #8d7a64;
+      }
+      .set[data-live="true"] .needle { background: #ffb547; box-shadow: 0 0 8px #ffb547; }
+      .tag { position: absolute; right: 8px; top: 50%; transform: translateY(-50%); font: 11px system-ui, sans-serif; color: #c9b292; }
+      ol {
+        flex: 1; min-height: 0; overflow-y: auto; margin: 0; padding: 10px 2px 12px; list-style: none;
+        display: flex; flex-direction: column; gap: 8px;
+        scrollbar-width: thin; scrollbar-color: #6b5543 transparent;
+      }
+      li { display: grid; grid-template-columns: auto 1fr; gap: 10px; align-items: baseline; }
+      .who { font: 600 12px system-ui, "PingFang SC", sans-serif; color: #f0b04a; white-space: nowrap; }
+      .says { margin: 0; }
+      .set[data-live="false"] { filter: saturate(0.75); }
     html: |
-      <details id="radio">
-        <summary id="summary">电台</summary>
-        <ul id="list"></ul>
-      </details>
+      <section class="set" id="set">
+        <div class="dial" aria-hidden="true"><span class="needle"></span><span class="tag" id="tag"></span></div>
+        <ol id="list"></ol>
+      </section>
     script: |
-      const snap = tavern.current
-      const voices = snap.theaters.voices ?? []
-      const s = snap.state
-      const details = document.getElementById("radio") as HTMLDetailsElement
-      details.open = snap.view.latest
-      document.getElementById("summary")!.textContent = `电台 · ${voices.length} 段 · 窗外${s.weather ?? ""}`
+      const set = document.getElementById("set")!
       const list = document.getElementById("list")!
-      voices.forEach((v, i) => {
-        const li = document.createElement("li")
-        const box = document.createElement("div")
-        const strong = document.createElement("strong")
-        strong.textContent = `${i + 1}. ${v.who}`
-        const p = document.createElement("p")
-        p.textContent = v.says
-        box.append(strong, p)
-        li.appendChild(box)
-        list.appendChild(li)
-      })
+      function render(snap: typeof tavern.current) {
+        // A fixed look needs no light-dark(), but the document still states the host's scheme: a frame whose
+        // color-scheme differs from the page around it is painted with an opaque canvas instead of staying clear.
+        document.documentElement.style.colorScheme = snap.theme.scheme
+        const voices = Array.isArray(snap.value) ? (snap.value as { who: string; says: string }[]) : []
+        set.dataset.live = String(snap.view.latest)
+        set.style.setProperty("--tune", String(((snap.turn.number * 37) % 100) / 100))
+        document.getElementById("tag")!.textContent = `窗外${snap.state.weather ?? ""}`
+        list.replaceChildren(
+          ...voices.map((v) => {
+            const li = document.createElement("li")
+            const who = document.createElement("span")
+            const says = document.createElement("p")
+            who.className = "who"
+            says.className = "says"
+            who.textContent = v.who
+            says.textContent = v.says
+            li.append(who, says)
+            return li
+          }),
+        )
+      }
+      render(tavern.current)
+      tavern.subscribe(render)

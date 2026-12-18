@@ -2,6 +2,7 @@
 // I/O, no console. Decode keeps its invariants; lint reports what decodes but is wired wrong (topology: state paths,
 // events, bands, layers, views, media) or written where code should do the work (prose: numbers and output formats in
 // the text). Rules are the list at the bottom; there is no plugin system and no config.
+import { Schema, SchemaIssue } from "effect"
 import type { Card } from "./card.ts"
 import { hasCardPersona, normalizeLore } from "./card.ts"
 import { cardConds, cardProseSlots, cardTextSlots, loreTextSlots } from "./card-slots.ts"
@@ -31,8 +32,7 @@ import {
 import { checkCondAgainstState, checkPatchAgainstState } from "./state-check.ts"
 import { logicOwnedUnwritten } from "./state-authority.ts"
 import { dottedPath as dotted, schemaPathOf as schemaPath } from "./state-schema.ts"
-import { mergeKnotPolicies } from "./plan.ts"
-import { checkStorybook, type StorybookKnot } from "./storybook.ts"
+import { checkKnotPipelines, checkStorybook } from "./storybook.ts"
 import {
   catalogOfTheater,
   compileTheaterSchema,
@@ -43,9 +43,12 @@ import {
 import { transpileViewScript } from "./frontend/document.ts"
 import {
   consumableSurface,
+  effectiveDock,
   effectiveResidency,
   effectiveSurface,
+  frameFields,
   residencyOverlaps,
+  type ViewFrame,
   type ViewResidency,
 } from "./frontend/schema.ts"
 
@@ -59,6 +62,31 @@ export interface Diagnostic {
   message: string
   hint?: string
 }
+const issuePath = (path: readonly PropertyKey[] | undefined): string =>
+  path?.length
+    ? path.map((seg, i) => (typeof seg === "number" ? `[${seg}]` : i === 0 ? String(seg) : `.${String(seg)}`)).join("")
+    : "$"
+
+/** A decode failure as diagnostics, one per issue at its own path: a key the schema does not name is an error that
+ *  names it (`views[0].height`), never a key silently dropped. */
+export const schemaDiagnostics = (error: unknown): Diagnostic[] => {
+  if (!Schema.isSchemaError(error))
+    return [
+      { rule: "schema", level: "error", path: "$", message: error instanceof Error ? error.message : String(error) },
+    ]
+  return SchemaIssue.makeFormatterStandardSchemaV1()(error.issue).issues.map((issue) => {
+    const path = issue.path as readonly PropertyKey[] | undefined
+    const key = path?.at(-1)
+    const excess = issue.message === "Expected no excess property" && key !== undefined
+    return {
+      rule: "schema",
+      level: "error",
+      path: issuePath(path),
+      message: excess ? `unknown key "${String(key)}"` : issue.message,
+    }
+  })
+}
+
 export interface LintOptions {
   readonly derivedKeys?: ReadonlySet<string> // what card.logic.derive returned on the initial state
   readonly logicWrites?: boolean // card.logic declares an `act` or a `normalize` (unknown when it was not compiled)
@@ -796,13 +824,26 @@ const rules: Rule[] = [
           "warn",
         )
       }
-      if (surface !== "dock" && view.weight !== undefined) {
-        bad(
-          `weight shares a dock slot; surface "${surface}" ignores it`,
-          `${path}.weight`,
-          'remove weight or set surface: "dock"',
-          "warn",
-        )
+      if (view.frame) {
+        const where = surface === "dock" ? `a ${effectiveDock(view)} dock` : `surface "${surface}"`
+        const reads = frameFields(view)
+        if (!reads.length)
+          bad(`${where} fills what the host gives it; it has no frame`, `${path}.frame`, "remove frame")
+        else
+          for (const key of Object.keys(view.frame) as (keyof ViewFrame)[]) {
+            if (!reads.includes(key))
+              bad(
+                `${where} has no frame ${key}; its frame is ${reads.join(" and ")}`,
+                `${path}.frame.${key}`,
+                `remove frame.${key}`,
+              )
+          }
+        if (surface === "inline" && view.frame.height !== undefined && view.frame.aspect !== undefined)
+          bad(
+            "an inline frame is a height or an aspect, never both",
+            `${path}.frame`,
+            "keep height for a fixed box, or aspect for one that follows the column's width",
+          )
       }
       if (surface === "stage") {
         stageCount++
@@ -1112,49 +1153,8 @@ const rules: Rule[] = [
     ),
   // External Storybook topology: start/end anchors, unique ids, valid targets, reachability, no dead ends.
   (card) => (card.storybook ? checkStorybook(card.storybook) : []),
-  // Knots active together may not declare opposite values for one pipeline stage. Which knots are active together is
-  // decided here only where the graph alone forces it, before any condition, event or cue is read. A knot with no
-  // pure (cue-less) divert stays put until a cue fires after a scene, so: such start knots are all active when the
-  // story opens; and such targets of one knot's unconditional pure diverts (no `when`, no `cue`) enter together
-  // whenever that knot is reached. Every other co-activity hangs on state, events or a cue, and is left to the plan's
-  // runtime check (plan.ts `resolvePlan`), which refuses the turn and names the pair.
-  (card) => {
-    const book = card.storybook
-    if (!book) return []
-    const byId = new Map(book.knots.map((k) => [k.id, k]))
-    const stays = (k: StorybookKnot | undefined): k is StorybookKnot =>
-      k !== undefined && !(k.diverts ?? []).some((d) => d.cue === undefined)
-    const together: [string, StorybookKnot[]][] = [
-      ["when the story opens", book.knots.filter((k) => k.kind === "start" && stays(k))],
-      ...book.knots.map((k): [string, StorybookKnot[]] => [
-        `on entering ${k.id}`,
-        [...new Set((k.diverts ?? []).filter((d) => d.cue === undefined && !d.when).map((d) => d.to))]
-          .map((id) => byId.get(id))
-          .filter(stays),
-      ]),
-    ]
-    const seen = new Set<string>()
-    return together.flatMap(([where, knots]) =>
-      knots.flatMap((a, i) =>
-        knots.slice(i + 1).flatMap((b) =>
-          mergeKnotPolicies([a, b]).conflicts.flatMap((c): Diagnostic[] => {
-            const key = `${c.stage}:${c.off}:${c.on}`
-            if (seen.has(key)) return []
-            seen.add(key)
-            return [
-              {
-                rule: "knot-pipeline-conflict",
-                level: "error",
-                path: `storybook.knots.${c.off}.pipeline.${c.stage}`,
-                message: `${c.off} turns ${c.stage} off and ${c.on} turns it on, and both are active ${where}`,
-                hint: "declare the stage on one of them only, or the same value on both",
-              },
-            ]
-          }),
-        ),
-      ),
-    )
-  },
+  // Knots active together may not declare opposite values for one pipeline stage where the graph alone forces it.
+  (card) => (card.storybook ? checkKnotPipelines(card.storybook) : []),
 ]
 
 export const lint = (card: Card, options: LintOptions = {}): Diagnostic[] => {

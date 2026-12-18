@@ -440,9 +440,14 @@ theaters:
     text: |-
       接下来你可以对{{char}}说的话或做的举动，至多三条，每条简短自然，用牧师的第一人称或动作口吻，兼顾温柔回应、日常互动与推进心意。
 views:
+  # 圣女手记: the companion handbook, a side dock as wide as frame.width. On a narrow screen the host turns it into a
+  # drawer opened from the top strip; the frame stays mounted, so the tab, the letter and a playing hymn survive.
+  # It consumes `inner` and `options` on the newest turn; earlier turns show `inner` as the host's own theater.
   - id: ri_hud
     label: 圣女手记
-    residency: latest
+    surface: dock
+    dock: side
+    frame: { width: 340 }
     consumes: [inner, options]
     css: |
       :root {
@@ -475,13 +480,28 @@ views:
         --ri-rose-deep: light-dark(#8f3c4b, #eba2ae);
         --ri-btn-bg: light-dark(rgba(255, 252, 245, 0.88), rgba(58, 51, 41, 0.86));
         --ri-btn-hover: light-dark(#fffdf7, #463d30);
+        --ri-sans: system-ui, "PingFang SC", "Noto Sans SC", sans-serif;
       }
       *, *::before, *::after { box-sizing: border-box; }
       [hidden] { display: none !important; }
+      html {
+        min-height: 100%;
+        background:
+          radial-gradient(120% 60% at 10% 0%, var(--ri-glow), transparent 55%),
+          radial-gradient(90% 50% at 95% 100%, var(--ri-glow-2), transparent 60%),
+          linear-gradient(180deg, var(--ri-paper) 0%, var(--ri-paper-2) 100%);
+        background-attachment: fixed;
+        scrollbar-width: thin;
+        scrollbar-color: var(--ri-line) transparent;
+      }
       body {
+        margin: 0;
+        padding: 22px 20px 28px;
         font-family: "Songti SC", "Noto Serif SC", "Source Han Serif SC", Georgia, serif;
         color: var(--ri-ink);
       }
+      button { font: inherit; }
+      button:focus-visible { outline: 2px solid var(--ri-gold); outline-offset: 2px; }
       @keyframes ri-wax-pulse {
         0%, 100% { transform: scale(1); box-shadow: 0 0 0 0 rgba(200, 100, 114, 0.28); }
         50% { transform: scale(1.06); box-shadow: 0 0 0 5px rgba(200, 100, 114, 0); }
@@ -490,47 +510,36 @@ views:
         from { opacity: 0; transform: translateY(-3px); }
         to { opacity: 1; transform: translateY(0); }
       }
-      .parchment {
-        position: relative;
-        border-radius: 14px;
-        background:
-          radial-gradient(120% 90% at 10% 0%, var(--ri-glow), transparent 55%),
-          radial-gradient(90% 90% at 95% 100%, var(--ri-glow-2), transparent 60%),
-          linear-gradient(180deg, var(--ri-paper) 0%, var(--ri-paper-2) 100%);
-        border: 1px solid var(--ri-line);
-        box-shadow:
-          0 2px 10px rgba(72, 50, 24, 0.08),
-          inset 0 0 0 3px var(--ri-rim),
-          inset 0 0 0 4px rgba(198, 154, 75, 0.2);
-        overflow: hidden;
+      @keyframes ri-wave {
+        from { height: 3px; }
+        to { height: 10px; }
       }
-      .corner { position: absolute; width: 14px; height: 14px; color: var(--ri-gold); opacity: 0.65; pointer-events: none; }
+      .corner { position: fixed; width: 14px; height: 14px; color: var(--ri-gold); opacity: 0.7; pointer-events: none; }
       .c-tl { top: 6px; left: 6px; }
       .c-tr { top: 6px; right: 6px; transform: rotate(90deg); }
       .c-bl { bottom: 6px; left: 6px; transform: rotate(-90deg); }
       .c-br { bottom: 6px; right: 6px; transform: rotate(180deg); }
-      .hud-top { display: flex; align-items: center; gap: 14px; padding: 14px 16px 10px; }
+      .hud-top { display: flex; align-items: flex-start; gap: 14px; }
       .portrait-box {
-        width: 64px; height: 86px; flex: none; border-radius: 10px; overflow: hidden;
+        width: 72px; height: 108px; flex: none; padding: 0; border-radius: 10px; overflow: hidden; cursor: zoom-in;
         border: 1.5px solid var(--ri-gold); background: light-dark(#fffdf8, #1d1a15);
         box-shadow: 0 2px 8px rgba(44, 89, 68, 0.16), 0 0 0 2px var(--ri-gold-soft);
       }
-      .portrait-img { width: 100%; height: 100%; object-fit: cover; display: block; cursor: pointer; }
-      .head-meta { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 6px; }
-      .head-row { display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap; }
-      .title-wrap { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; min-width: 0; }
-      .char-name { font-size: 15px; font-weight: 700; letter-spacing: 0.06em; color: var(--ri-emerald); }
+      .portrait-img { width: 100%; height: 100%; object-fit: cover; display: block; }
+      .head-meta { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 7px; padding-top: 2px; }
+      .char-name { margin: 0; font-size: 17px; font-weight: 700; letter-spacing: 0.06em; color: var(--ri-emerald); }
+      .ribbons { display: flex; flex-wrap: wrap; gap: 5px; }
       .ribbon {
         display: inline-flex; align-items: center; gap: 3px; padding: 1px 8px; border-radius: 999px;
-        font-family: var(--font-sans); font-size: 11px; font-weight: 500; letter-spacing: 0.02em;
+        font-family: var(--ri-sans); font-size: 11px; font-weight: 500; letter-spacing: 0.02em;
         background: var(--ri-emerald-soft); color: var(--ri-emerald); border: 1px solid rgba(44, 89, 68, 0.2);
       }
       .ribbon-lover { background: var(--ri-rose-soft); color: var(--ri-rose-ink); border-color: rgba(212, 116, 131, 0.35); }
       .ribbon-brother { background: var(--ri-gold-tint); color: var(--ri-gold-ink); border-color: rgba(198, 154, 75, 0.4); }
       .stage-badge {
-        display: inline-grid; align-items: center; padding: 2px 10px; border-radius: 999px;
+        align-self: flex-start; padding: 2px 10px; border-radius: 999px;
         background: var(--ri-glaze); border: 1px solid var(--ri-line);
-        font-family: var(--font-sans); font-size: 11.5px; font-weight: 600; letter-spacing: 0.04em;
+        font-family: var(--ri-sans); font-size: 11.5px; font-weight: 600; letter-spacing: 0.04em;
       }
       [data-band="cold"] .stage-badge { color: var(--ri-blue); }
       [data-band="new"] .stage-badge { color: var(--ri-ink-soft); }
@@ -538,22 +547,21 @@ views:
       [data-band="close"] .stage-badge { color: var(--ri-rose-ink); }
       [data-band="deep"] .stage-badge, [data-band="cling"] .stage-badge { color: var(--ri-rose-deep); }
       [data-band="devot"] .stage-badge { color: var(--ri-gold-ink); }
-      .scene-line { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; font-family: var(--font-sans); font-size: 11.5px; color: var(--ri-ink-soft); }
+      .scene-line { display: flex; flex-wrap: wrap; gap: 4px 6px; font-family: var(--ri-sans); font-size: 11.5px; color: var(--ri-ink-soft); }
       .dot { opacity: 0.5; }
-      .tabs-wrap { padding: 0 16px 14px; }
-      .tab-bar { display: flex; align-items: center; gap: 6px; margin-bottom: 10px; padding-bottom: 8px; border-bottom: 1px solid var(--ri-line); }
+      .tab-bar { display: flex; gap: 6px; margin: 18px 0 12px; padding-bottom: 8px; border-bottom: 1px solid var(--ri-line); }
       .tab-label {
-        padding: 3px 11px; border-radius: 999px; font-family: var(--font-sans); font-size: 11.5px; font-weight: 500;
+        padding: 3px 11px; border-radius: 999px; font-family: var(--ri-sans); font-size: 12px; font-weight: 500;
         color: var(--ri-ink-soft); background: transparent; cursor: pointer; border: 1px solid transparent;
         transition: background-color 180ms ease, color 180ms ease, border-color 180ms ease;
       }
       .tab-label:hover { color: var(--ri-ink); background: var(--ri-glaze); }
       .tab-label[aria-selected="true"] {
-        background: var(--ri-emerald-soft); color: var(--ri-emerald);
-        border-color: rgba(44, 89, 68, 0.25); font-weight: 600;
+        background: var(--ri-emerald-soft); color: var(--ri-emerald); border-color: rgba(44, 89, 68, 0.25); font-weight: 600;
       }
+      .panel { display: flex; flex-direction: column; gap: 12px; }
       .scale-wrap { padding: 10px 12px; border-radius: 10px; background: var(--ri-glaze); border: 1px solid rgba(198, 154, 75, 0.22); }
-      .scale-head { display: flex; justify-content: space-between; align-items: baseline; margin-bottom: 9px; font-family: var(--font-sans); font-size: 11.5px; color: var(--ri-ink-soft); }
+      .scale-head { margin: 0 0 9px; font-family: var(--ri-sans); font-size: 11.5px; color: var(--ri-ink-soft); }
       .scale-rail {
         position: relative; height: 8px; border-radius: 999px;
         background: linear-gradient(90deg, #8fa5be 0%, #c8c4a6 23%, #e0adb7 56%, #e4b668 100%);
@@ -565,9 +573,9 @@ views:
         box-shadow: 0 0 0 3px var(--ri-gold-soft), 0 1px 4px rgba(44, 89, 68, 0.3);
         display: grid; place-items: center; color: var(--ri-rose); transition: left 360ms ease;
       }
-      .scale-labels { display: grid; grid-template-columns: repeat(6, 1fr); gap: 2px; margin-top: 8px; font-family: var(--font-sans); font-size: 10.5px; text-align: center; }
+      .scale-labels { display: grid; grid-template-columns: repeat(6, 1fr); gap: 2px; margin-top: 8px; font-family: var(--ri-sans); font-size: 10.5px; text-align: center; }
       .sl {
-        padding: 1px 4px; border-radius: 999px; color: var(--ri-ink-soft);
+        padding: 1px 2px; border-radius: 999px; color: var(--ri-ink-soft); white-space: nowrap;
         opacity: calc(0.5 + 0.5 * var(--on, 0));
         background: color-mix(in srgb, var(--ri-gold-soft) calc(var(--on, 0) * 100%), transparent);
         font-weight: 500;
@@ -579,240 +587,174 @@ views:
       [data-band="deep"] .sl-5, [data-band="cling"] .sl-5 { --on: 1; }
       [data-band="devot"] .sl-6 { --on: 1; }
       .bond-note {
-        margin-top: 9px; padding: 7px 10px; border-radius: 8px; background: var(--ri-rose-soft);
-        border: 1px solid rgba(212, 116, 131, 0.28); font-size: 12px; color: var(--ri-rose-deep);
+        padding: 7px 10px; border-radius: 8px; background: var(--ri-rose-soft);
+        border: 1px solid rgba(212, 116, 131, 0.28); font-size: 12.5px; color: var(--ri-rose-deep);
         display: flex; align-items: center; gap: 6px;
       }
       .bond-note-bro { background: var(--ri-gold-tint); border-color: rgba(198, 154, 75, 0.32); color: var(--ri-gold-deep); }
       .letter {
-        margin-top: 10px; border-radius: 10px;
+        border-radius: 10px; overflow: hidden;
         background: linear-gradient(180deg, var(--ri-note-bg) 0%, var(--ri-note-bg2) 100%);
-        border: 1px solid rgba(198, 154, 75, 0.34); box-shadow: inset 0 1px 0 var(--ri-sheen); overflow: hidden;
+        border: 1px solid rgba(198, 154, 75, 0.34); box-shadow: inset 0 1px 0 var(--ri-sheen);
+        animation: ri-fade-in 240ms ease;
       }
-      .letter-head {
-        list-style: none; cursor: pointer; display: flex; align-items: center; justify-content: space-between;
-        gap: 10px; padding: 8px 12px; user-select: none; transition: background-color 180ms ease;
-      }
-      .letter-head::-webkit-details-marker { display: none; }
-      .letter-head:hover { background: rgba(200, 100, 114, 0.05); }
-      .seal-head { display: flex; align-items: center; gap: 8px; min-width: 0; }
+      .letter-head { display: flex; align-items: center; gap: 8px; padding: 8px 12px; }
       .wax {
         width: 22px; height: 22px; flex: none; border-radius: 50%;
         background: radial-gradient(circle at 32% 30%, #e0828f, var(--ri-wax) 62%, var(--ri-wax-deep) 100%);
         border: 1px solid rgba(255, 232, 224, 0.55); display: grid; place-items: center; color: #fff3f0;
-        animation: ri-wax-pulse 3s ease-in-out infinite;
+        animation: ri-wax-pulse 3s ease-in-out 2;
       }
-      .letter[open] .wax { animation: none; }
       .label-text { font-size: 12.5px; font-weight: 600; color: var(--ri-emerald); letter-spacing: 0.04em; }
-      .mood-pill { font-family: var(--font-sans); font-size: 11px; padding: 1px 8px; border-radius: var(--radius-pill); background: var(--ri-emerald-soft); color: var(--ri-emerald); }
-      .caret { width: 14px; height: 14px; flex: none; color: var(--ri-gold); transition: transform 220ms ease; }
-      .letter[open] .caret { transform: rotate(180deg); }
+      .mood-pill { margin-left: auto; font-family: var(--ri-sans); font-size: 11px; padding: 1px 8px; border-radius: 999px; background: var(--ri-emerald-soft); color: var(--ri-emerald); }
       .sheet {
-        padding: 10px 14px 12px; border-top: 1px dashed rgba(198, 154, 75, 0.36);
+        padding: 4px 14px 10px; border-top: 1px dashed rgba(198, 154, 75, 0.36); background-origin: content-box;
         background: repeating-linear-gradient(180deg, transparent 0px, transparent 26px, rgba(198, 154, 75, 0.12) 26px, rgba(198, 154, 75, 0.12) 27px), var(--ri-sheet);
-        animation: ri-fade-in 200ms ease;
       }
-      .quote { margin: 0; font-size: 13px; line-height: 27px; color: var(--ri-ink); white-space: pre-wrap; font-style: italic; }
+      .quote { margin: 0; font-size: 13.5px; line-height: 27px; color: var(--ri-ink); white-space: pre-wrap; font-style: italic; }
       .quote::before { content: "“"; color: var(--ri-wax); font-style: normal; font-size: 15px; margin-right: 3px; }
       .quote::after { content: "”"; color: var(--ri-wax); font-style: normal; font-size: 15px; margin-left: 2px; }
-      .action-block { margin-top: 10px; }
-      .action-caption { margin: 0 0 6px; font-family: var(--font-sans); font-size: 11px; letter-spacing: 0.04em; color: var(--ri-ink-soft); }
+      .action-caption { margin: 0 0 6px; font-family: var(--ri-sans); font-size: 11px; letter-spacing: 0.04em; color: var(--ri-ink-soft); }
       .moves { display: flex; flex-direction: column; gap: 6px; }
       .moves button {
-        width: 100%; text-align: left; padding: 7px 11px; border-radius: 9px;
+        width: 100%; text-align: left; padding: 8px 11px; border-radius: 9px;
         border: 1px solid var(--ri-line); background: var(--ri-btn-bg); color: var(--ri-ink);
-        font-family: var(--font-sans); font-size: 12.5px; line-height: 1.45; cursor: pointer;
+        font-family: var(--ri-sans); font-size: 12.5px; line-height: 1.5; cursor: pointer;
         transition: background-color 160ms ease, border-color 160ms ease, transform 120ms ease;
       }
-      .moves button:hover:not(:disabled) { background: var(--ri-btn-hover); border-color: var(--ri-gold); transform: translateY(-1px); }
+      .moves button:hover { background: var(--ri-btn-hover); border-color: var(--ri-gold); transform: translateY(-1px); }
       .quick-grid { display: flex; flex-wrap: wrap; gap: 6px; }
       .quick-grid button {
         padding: 5px 11px; border-radius: 999px; border: 1px solid var(--ri-line); background: var(--ri-btn-bg);
-        color: var(--ri-emerald); font-family: var(--font-sans); font-size: 12px; font-weight: 500; cursor: pointer;
+        color: var(--ri-emerald); font-family: var(--ri-sans); font-size: 12px; font-weight: 500; cursor: pointer;
         transition: background-color 160ms ease, border-color 160ms ease;
       }
-      .quick-grid button:hover:not(:disabled) { background: var(--ri-emerald-soft); border-color: rgba(44, 89, 68, 0.35); }
+      .quick-grid button:hover { background: var(--ri-emerald-soft); border-color: rgba(44, 89, 68, 0.35); }
       .church-card { padding: 10px 12px; border-radius: 10px; background: var(--ri-glaze); border: 1px solid rgba(198, 154, 75, 0.22); }
       .church-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; margin: 0 0 8px; }
       .church-cell { display: flex; flex-direction: column; gap: 2px; }
-      .church-cell dt { font-family: var(--font-sans); font-size: 10.5px; color: var(--ri-ink-soft); }
+      .church-cell dt { font-family: var(--ri-sans); font-size: 10.5px; color: var(--ri-ink-soft); }
       .church-cell dd { margin: 0; font-size: 12.5px; font-weight: 600; color: var(--ri-ink); }
-      .church-note { margin: 0; padding-top: 8px; border-top: 1px dashed rgba(198, 154, 75, 0.3); font-size: 12.5px; line-height: 1.6; color: var(--ri-ink-soft); }
-      .footnote { margin-top: 10px; text-align: center; font-size: 11px; letter-spacing: 0.08em; color: var(--ri-ink-soft); opacity: 0.85; }
+      .church-note { margin: 0; padding-top: 8px; border-top: 1px dashed rgba(198, 154, 75, 0.3); font-size: 12.5px; line-height: 1.7; color: var(--ri-ink-soft); }
       .bgm-strip {
-        margin-top: 10px;
-        padding: 7px 10px;
-        border-radius: 10px;
-        background: var(--ri-glaze);
-        border: 1px solid rgba(198, 154, 75, 0.26);
-        display: flex;
-        align-items: center;
-        justify-content: space-between;
-        flex-wrap: wrap;
-        gap: 8px;
+        margin-top: 18px; padding: 7px 10px; border-radius: 10px;
+        background: var(--ri-glaze); border: 1px solid rgba(198, 154, 75, 0.26);
+        display: flex; align-items: center; flex-wrap: wrap; gap: 8px;
       }
-      .bgm-left { display: flex; align-items: center; gap: 8px; min-width: 0; }
       .bgm-play {
-        width: 26px;
-        height: 26px;
-        flex: none;
-        border-radius: 50%;
-        border: 1px solid rgba(44, 89, 68, 0.28);
-        background: var(--ri-emerald-soft);
-        color: var(--ri-emerald);
-        display: inline-grid;
-        place-items: center;
-        padding: 0;
-        cursor: pointer;
+        width: 26px; height: 26px; flex: none; border-radius: 50%; padding: 0;
+        border: 1px solid rgba(44, 89, 68, 0.28); background: var(--ri-emerald-soft); color: var(--ri-emerald);
+        display: inline-grid; place-items: center; cursor: pointer;
         transition: background-color 160ms ease, color 160ms ease, border-color 160ms ease;
       }
-      .bgm-play:hover { border-color: var(--ri-gold); }
       .bgm-play[aria-pressed="true"] { background: var(--ri-emerald); color: #fffdf7; border-color: var(--ri-emerald); }
-      .bgm-play .icon-pause,
-      .bgm-play[aria-pressed="true"] .icon-play { display: none; }
+      .bgm-play .icon-pause, .bgm-play[aria-pressed="true"] .icon-play { display: none; }
       .bgm-play[aria-pressed="true"] .icon-pause { display: block; }
       .bgm-wave { display: inline-flex; align-items: flex-end; gap: 2px; height: 10px; }
       .bgm-wave i { display: block; width: 2px; height: 4px; border-radius: 1px; background: var(--ri-gold); opacity: 0.55; }
       .bgm-strip[data-playing="true"] .bgm-wave i { opacity: 1; animation: ri-wave 900ms ease-in-out infinite alternate; }
       .bgm-strip[data-playing="true"] .bgm-wave i:nth-child(2) { animation-delay: 220ms; }
       .bgm-strip[data-playing="true"] .bgm-wave i:nth-child(3) { animation-delay: 440ms; }
-      @keyframes ri-wave {
-        from { height: 3px; }
-        to { height: 10px; }
-      }
-      .bgm-title { font-family: var(--font-sans); font-size: 11.5px; color: var(--ri-ink-soft); }
-      .bgm-pills { display: flex; align-items: center; gap: 4px; }
+      .bgm-title { flex: 1; min-width: 0; font-family: var(--ri-sans); font-size: 11.5px; color: var(--ri-ink-soft); }
+      .bgm-pills { display: flex; gap: 4px; }
       .bgm-pills button {
-        padding: 2px 9px;
-        border-radius: 999px;
-        border: 1px solid transparent;
-        background: transparent;
-        color: var(--ri-ink-soft);
-        font-family: var(--font-sans);
-        font-size: 11px;
-        cursor: pointer;
-        transition: background-color 160ms ease, color 160ms ease, border-color 160ms ease;
+        padding: 2px 9px; border-radius: 999px; border: 1px solid transparent; background: transparent;
+        color: var(--ri-ink-soft); font-family: var(--ri-sans); font-size: 11px; cursor: pointer;
       }
-      .bgm-pills button:hover { color: var(--ri-ink); background: var(--ri-btn-bg); }
-      .bgm-pills button[aria-pressed="true"] {
-        background: var(--ri-emerald-soft);
-        color: var(--ri-emerald);
-        border-color: rgba(44, 89, 68, 0.25);
-        font-weight: 600;
-      }
+      .bgm-pills button[aria-pressed="true"] { background: var(--ri-emerald-soft); color: var(--ri-emerald); border-color: rgba(44, 89, 68, 0.25); font-weight: 600; }
+      .footnote { margin: 18px 0 0; text-align: center; font-size: 11px; letter-spacing: 0.08em; color: var(--ri-ink-soft); opacity: 0.85; }
     html: |
-      <section class="parchment" id="root">
-        <svg class="corner c-tl" viewBox="0 0 16 16" aria-hidden="true"><path d="M2 14V5a3 3 0 0 1 3-3h9" fill="none" stroke="currentColor" stroke-width="1.3"/><circle cx="5" cy="5" r="1.4" fill="currentColor"/></svg>
-        <svg class="corner c-tr" viewBox="0 0 16 16" aria-hidden="true"><path d="M2 14V5a3 3 0 0 1 3-3h9" fill="none" stroke="currentColor" stroke-width="1.3"/><circle cx="5" cy="5" r="1.4" fill="currentColor"/></svg>
-        <svg class="corner c-bl" viewBox="0 0 16 16" aria-hidden="true"><path d="M2 14V5a3 3 0 0 1 3-3h9" fill="none" stroke="currentColor" stroke-width="1.3"/><circle cx="5" cy="5" r="1.4" fill="currentColor"/></svg>
-        <svg class="corner c-br" viewBox="0 0 16 16" aria-hidden="true"><path d="M2 14V5a3 3 0 0 1 3-3h9" fill="none" stroke="currentColor" stroke-width="1.3"/><circle cx="5" cy="5" r="1.4" fill="currentColor"/></svg>
+      <svg class="corner c-tl" viewBox="0 0 16 16" aria-hidden="true"><path d="M2 14V5a3 3 0 0 1 3-3h9" fill="none" stroke="currentColor" stroke-width="1.3"/><circle cx="5" cy="5" r="1.4" fill="currentColor"/></svg>
+      <svg class="corner c-tr" viewBox="0 0 16 16" aria-hidden="true"><path d="M2 14V5a3 3 0 0 1 3-3h9" fill="none" stroke="currentColor" stroke-width="1.3"/><circle cx="5" cy="5" r="1.4" fill="currentColor"/></svg>
+      <svg class="corner c-bl" viewBox="0 0 16 16" aria-hidden="true"><path d="M2 14V5a3 3 0 0 1 3-3h9" fill="none" stroke="currentColor" stroke-width="1.3"/><circle cx="5" cy="5" r="1.4" fill="currentColor"/></svg>
+      <svg class="corner c-br" viewBox="0 0 16 16" aria-hidden="true"><path d="M2 14V5a3 3 0 0 1 3-3h9" fill="none" stroke="currentColor" stroke-width="1.3"/><circle cx="5" cy="5" r="1.4" fill="currentColor"/></svg>
 
-        <header class="hud-top">
-          <div class="portrait-box" id="portrait-box" hidden>
-            <img class="portrait-img" id="portrait" alt="" />
+      <header class="hud-top">
+        <button type="button" class="portrait-box" id="portrait-box" hidden><img class="portrait-img" id="portrait" alt="" /></button>
+        <div class="head-meta">
+          <h1 class="char-name" id="char-name">圣女</h1>
+          <div class="ribbons">
+            <span class="ribbon">小镇教堂</span>
+            <span class="ribbon ribbon-lover" id="ribbon-lover" hidden>♥ 恋人</span>
+            <span class="ribbon ribbon-brother" id="ribbon-brother" hidden>✦ 兄长</span>
           </div>
-          <div class="head-meta">
-            <div class="head-row">
-              <div class="title-wrap">
-                <span class="char-name" id="char-name">圣女</span>
-                <span class="ribbon">小镇教堂</span>
-                <span class="ribbon ribbon-lover" id="ribbon-lover" hidden>♥ 恋人</span>
-                <span class="ribbon ribbon-brother" id="ribbon-brother" hidden>✦ 兄长</span>
-              </div>
-              <span class="stage-badge" id="stage-badge" aria-label="当前心意阶段"></span>
-            </div>
-            <div class="scene-line">
-              <span id="line-place"></span>
-              <span class="dot">·</span>
-              <span id="line-time"></span>
-              <span class="dot">·</span>
-              <span id="line-attire"></span>
-            </div>
+          <span class="stage-badge" id="stage-badge" aria-label="当前心意阶段"></span>
+          <div class="scene-line">
+            <span id="line-place"></span><span class="dot">·</span><span id="line-time"></span><span class="dot">·</span><span id="line-attire"></span>
           </div>
-        </header>
+        </div>
+      </header>
 
-        <div class="tabs-wrap">
-          <div class="tab-bar" role="tablist">
-            <button type="button" class="tab-label" id="tab-heart" role="tab" aria-selected="true">心意与私语</button>
-            <button type="button" class="tab-label" id="tab-church" role="tab" aria-selected="false">教堂景况</button>
+      <div class="tab-bar" role="tablist">
+        <button type="button" class="tab-label" id="tab-heart" role="tab" aria-selected="true" aria-controls="panel-heart">心意与私语</button>
+        <button type="button" class="tab-label" id="tab-church" role="tab" aria-selected="false" aria-controls="panel-church">教堂景况</button>
+      </div>
+
+      <section class="panel" id="panel-heart" role="tabpanel">
+        <div class="scale-wrap">
+          <p class="scale-head">心意刻度</p>
+          <div class="scale-rail" aria-hidden="true">
+            <span class="scale-pin">
+              <svg width="8" height="8" viewBox="0 0 12 12"><path d="M6 1l1.4 3.6L11 6 7.4 7.4 6 11 4.6 7.4 1 6l3.6-1.4z" fill="currentColor"/></svg>
+            </span>
           </div>
-
-          <div id="panel-heart">
-            <div class="scale-wrap">
-              <div class="scale-head"><span>心意刻度</span></div>
-              <div class="scale-rail" aria-hidden="true">
-                <span class="scale-pin">
-                  <svg width="8" height="8" viewBox="0 0 12 12"><path d="M6 1l1.4 3.6L11 6 7.4 7.4 6 11 4.6 7.4 1 6l3.6-1.4z" fill="currentColor"/></svg>
-                </span>
-              </div>
-              <div class="scale-labels">
-                <span class="sl sl-1">疏离</span>
-                <span class="sl sl-2">初识</span>
-                <span class="sl sl-3">熟稔</span>
-                <span class="sl sl-4">亲密</span>
-                <span class="sl sl-5">倾心</span>
-                <span class="sl sl-6">挚爱</span>
-              </div>
-            </div>
-
-            <div class="bond-note" id="note-lover" hidden><span>♥</span><span>教堂钟声为证——她已把最珍贵的心意交托给了你。</span></div>
-            <div class="bond-note bond-note-bro" id="note-brother" hidden><span>✦</span><span>她把心事轻轻折好，决定往后以兄妹之礼陪伴在你身侧。</span></div>
-
-            <details class="letter" id="whisper-box" hidden>
-              <summary class="letter-head">
-                <span class="seal-head">
-                  <span class="wax" aria-hidden="true">
-                    <svg width="11" height="11" viewBox="0 0 20 20"><path d="M10 17s-6.2-3.9-6.2-8.5A3.6 3.6 0 0 1 10 6a3.6 3.6 0 0 1 6.2 2.5C16.2 13.1 10 17 10 17z" fill="currentColor"/></svg>
-                  </span>
-                  <span class="label-text" id="whisper-title">心声</span>
-                  <span class="mood-pill" id="mood-pill" hidden></span>
-                </span>
-                <svg class="caret" viewBox="0 0 16 16" aria-hidden="true"><path d="M4 6l4 4 4-4" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg>
-              </summary>
-              <div class="sheet"><p class="quote" id="whisper-text"></p></div>
-            </details>
-
-            <div class="action-block" id="moves-block" hidden>
-              <p class="action-caption">此刻回应</p>
-              <div class="moves" id="moves-list"></div>
-            </div>
-            <div class="action-block" id="rituals-heart-block" hidden>
-              <p class="action-caption">教堂日常</p>
-              <div class="quick-grid" id="rituals-heart"></div>
-            </div>
+          <div class="scale-labels">
+            <span class="sl sl-1">疏离</span><span class="sl sl-2">初识</span><span class="sl sl-3">熟稔</span>
+            <span class="sl sl-4">亲密</span><span class="sl sl-5">倾心</span><span class="sl sl-6">挚爱</span>
           </div>
+        </div>
 
-          <div id="panel-church" hidden>
-            <div class="church-card">
-              <dl class="church-grid">
-                <div class="church-cell"><dt>所在</dt><dd id="church-place"></dd></div>
-                <div class="church-cell"><dt>时段</dt><dd id="church-time"></dd></div>
-                <div class="church-cell"><dt>着装</dt><dd id="church-attire"></dd></div>
-              </dl>
-              <p class="church-note" id="church-note"></p>
-            </div>
-            <div class="action-block">
-              <p class="action-caption">教堂日常</p>
-              <div class="quick-grid" id="rituals-church"></div>
-            </div>
-          </div>
+        <div class="bond-note" id="note-lover" hidden><span>♥</span><span>教堂钟声为证——她已把最珍贵的心意交托给了你。</span></div>
+        <div class="bond-note bond-note-bro" id="note-brother" hidden><span>✦</span><span>她把心事轻轻折好，决定往后以兄妹之礼陪伴在你身侧。</span></div>
 
-          <div class="bgm-strip" id="bgm-strip" data-playing="false" hidden>
-            <div class="bgm-left">
-              <button type="button" class="bgm-play" id="bgm-play" aria-label="播放教堂乐章" aria-pressed="false">
-                <svg class="icon-play" width="10" height="10" viewBox="0 0 12 12" aria-hidden="true"><path d="M3 2.2v7.6L10 6z" fill="currentColor"/></svg>
-                <svg class="icon-pause" width="10" height="10" viewBox="0 0 12 12" aria-hidden="true"><path d="M2.5 2.2h2.6v7.6H2.5zm4.4 0h2.6v7.6H6.9z" fill="currentColor"/></svg>
-              </button>
-              <span class="bgm-wave" aria-hidden="true"><i></i><i></i><i></i></span>
-              <span class="bgm-title" id="bgm-title"></span>
-            </div>
-            <div class="bgm-pills" id="bgm-pills"></div>
-            <audio id="bgm-audio" loop preload="metadata"></audio>
-          </div>
+        <article class="letter" id="letter" hidden>
+          <header class="letter-head">
+            <span class="wax" aria-hidden="true">
+              <svg width="11" height="11" viewBox="0 0 20 20"><path d="M10 17s-6.2-3.9-6.2-8.5A3.6 3.6 0 0 1 10 6a3.6 3.6 0 0 1 6.2 2.5C16.2 13.1 10 17 10 17z" fill="currentColor"/></svg>
+            </span>
+            <span class="label-text" id="whisper-title">心声</span>
+            <span class="mood-pill" id="mood-pill" hidden></span>
+          </header>
+          <div class="sheet"><p class="quote" id="whisper-text"></p></div>
+        </article>
 
-          <div class="footnote">✦ 祈祷 · 草药茶 · 刚出炉的司康饼 ✦</div>
+        <div id="moves-block" hidden>
+          <p class="action-caption">此刻回应</p>
+          <div class="moves" id="moves-list"></div>
+        </div>
+        <div id="rituals-heart-block" hidden>
+          <p class="action-caption">教堂日常</p>
+          <div class="quick-grid" id="rituals-heart"></div>
         </div>
       </section>
+
+      <section class="panel" id="panel-church" role="tabpanel" hidden>
+        <div class="church-card">
+          <dl class="church-grid">
+            <div class="church-cell"><dt>所在</dt><dd id="church-place"></dd></div>
+            <div class="church-cell"><dt>时段</dt><dd id="church-time"></dd></div>
+            <div class="church-cell"><dt>着装</dt><dd id="church-attire"></dd></div>
+          </dl>
+          <p class="church-note" id="church-note"></p>
+        </div>
+        <div>
+          <p class="action-caption">教堂日常</p>
+          <div class="quick-grid" id="rituals-church"></div>
+        </div>
+      </section>
+
+      <div class="bgm-strip" id="bgm-strip" data-playing="false" hidden>
+        <button type="button" class="bgm-play" id="bgm-play" aria-label="播放教堂乐章" aria-pressed="false">
+          <svg class="icon-play" width="10" height="10" viewBox="0 0 12 12" aria-hidden="true"><path d="M3 2.2v7.6L10 6z" fill="currentColor"/></svg>
+          <svg class="icon-pause" width="10" height="10" viewBox="0 0 12 12" aria-hidden="true"><path d="M2.5 2.2h2.6v7.6H2.5zm4.4 0h2.6v7.6H6.9z" fill="currentColor"/></svg>
+        </button>
+        <span class="bgm-wave" aria-hidden="true"><i></i><i></i><i></i></span>
+        <span class="bgm-title" id="bgm-title"></span>
+        <div class="bgm-pills" id="bgm-pills"></div>
+        <audio id="bgm-audio" loop preload="metadata"></audio>
+      </div>
+
+      <p class="footnote">✦ 祈祷 · 草药茶 · 刚出炉的司康饼 ✦</p>
     script: |
       const RITUALS = [
         { label: "递上花草茶", prompt: "我顺手替她添了半杯温热的玫瑰花草茶，柔声劝她先歇一会儿。" },
@@ -820,10 +762,15 @@ views:
         { label: "轻声夸奖她", prompt: "我望着她微露疲惫却依旧端庄的模样，轻声说：“今天也多亏了你，做得很好。”" },
         { label: "花园里走走", prompt: "我邀请她暂时放下教堂的杂务，一起去旁侧的小花园晒晒太阳、散散心。" },
       ]
-      const root = document.getElementById("root")!
-      const portraitBox = document.getElementById("portrait-box")!
+      const root = document.documentElement
+      const portraitBox = document.getElementById("portrait-box") as HTMLButtonElement
       const portraitImg = document.getElementById("portrait") as HTMLImageElement
+      let portraitId: NonNullable<typeof tavern.current.media.portraits.ri>["id"] | "" = ""
       portraitImg.addEventListener("error", () => { portraitBox.hidden = true })
+      portraitBox.addEventListener("click", () => {
+        if (portraitId) tavern.lightbox("ri_portraits", portraitId)
+      })
+
       const tabHeart = document.getElementById("tab-heart") as HTMLButtonElement
       const tabChurch = document.getElementById("tab-church") as HTMLButtonElement
       const panelHeart = document.getElementById("panel-heart")!
@@ -838,14 +785,15 @@ views:
       tabChurch.addEventListener("click", () => setTab("church"))
 
       const fillRituals = (el: HTMLElement) => {
-        el.replaceChildren()
-        for (const r of RITUALS) {
-          const btn = document.createElement("button")
-          btn.type = "button"
-          btn.textContent = r.label
-          btn.addEventListener("click", () => tavern.fill(r.prompt))
-          el.appendChild(btn)
-        }
+        el.replaceChildren(
+          ...RITUALS.map((r) => {
+            const btn = document.createElement("button")
+            btn.type = "button"
+            btn.textContent = r.label
+            btn.addEventListener("click", () => tavern.fill(r.prompt))
+            return btn
+          }),
+        )
       }
       fillRituals(document.getElementById("rituals-heart")!)
       fillRituals(document.getElementById("rituals-church")!)
@@ -859,42 +807,35 @@ views:
       type RiTrack = (typeof RI_TRACKS)[number]
       let activeTrack: RiTrack | "" = ""
       let manualTrack: RiTrack | "" = ""
-      let bgmPlaying = false
-      let lastWhisperKey = ""
 
       const syncBgmUi = () => {
-        bgmStrip.dataset.playing = String(bgmPlaying)
-        bgmPlay.setAttribute("aria-pressed", String(bgmPlaying))
-        bgmPlay.setAttribute("aria-label", bgmPlaying ? "暂停教堂乐章" : "播放教堂乐章")
+        const playing = !bgmAudio.paused
+        bgmStrip.dataset.playing = String(playing)
+        bgmPlay.setAttribute("aria-pressed", String(playing))
+        bgmPlay.setAttribute("aria-label", playing ? "暂停教堂乐章" : "播放教堂乐章")
         for (const btn of bgmPills.querySelectorAll<HTMLButtonElement>("button[data-track]")) {
           btn.setAttribute("aria-pressed", String(btn.dataset.track === activeTrack))
         }
       }
-
       const selectTrack = (id: RiTrack, autoplay: boolean) => {
         const item = tavern.media("ri_bgm", id)
         if (!item?.src) return
-        const changed = activeTrack !== id || bgmAudio.src !== item.src
+        if (activeTrack !== id) bgmAudio.src = item.src
         activeTrack = id
         bgmTitle.textContent = item.label || id
-        if (changed) bgmAudio.src = item.src
-        if (autoplay) {
-          bgmAudio.play().catch(() => {
-            bgmPlaying = false
-            syncBgmUi()
-          })
-        }
+        if (autoplay) bgmAudio.play().catch(syncBgmUi)
         syncBgmUi()
       }
-
-      bgmAudio.addEventListener("play", () => { bgmPlaying = true; syncBgmUi() })
-      bgmAudio.addEventListener("pause", () => { bgmPlaying = false; syncBgmUi() })
+      bgmAudio.addEventListener("play", syncBgmUi)
+      bgmAudio.addEventListener("pause", syncBgmUi)
       bgmPlay.addEventListener("click", () => {
-        if (bgmPlaying) bgmAudio.pause()
+        if (!bgmAudio.paused) bgmAudio.pause()
         else if (activeTrack) selectTrack(activeTrack, true)
       })
 
       function render(snap: typeof tavern.current) {
+        // The palette above is written with light-dark(): follow the host's light or dark.
+        root.style.colorScheme = snap.theme.scheme
         const s = snap.state
         const meta = snap.meta["/好感度"]
         const ratio = meta?.ratio ?? Math.max(0, Math.min(1, Number(s.好感度 ?? 0) / 100))
@@ -914,6 +855,9 @@ views:
         if (p?.src) {
           if (portraitImg.src !== p.src) portraitImg.src = p.src
           if (p.focus) portraitImg.style.objectPosition = `${p.focus[0] * 100}% ${p.focus[1] * 100}%`
+          portraitImg.alt = p.label
+          portraitBox.setAttribute("aria-label", `${p.label}（放大）`)
+          portraitId = p.id
           portraitBox.hidden = false
         } else {
           portraitBox.hidden = true
@@ -931,118 +875,54 @@ views:
         document.getElementById("church-note")!.textContent = s.church?.note ?? ""
 
         const inner = snap.theaters.inner as { whisper?: string; mood?: string } | undefined
-        const box = document.getElementById("whisper-box") as HTMLDetailsElement
-        if (inner?.whisper) {
-          const whisperKey = `${snap.turn.id ?? ""}:${inner.whisper}`
-          if (whisperKey !== lastWhisperKey) {
-            box.open = false
-            lastWhisperKey = whisperKey
-          }
-          box.hidden = false
-          document.getElementById("whisper-title")!.textContent = `${char}的心声`
-          document.getElementById("whisper-text")!.textContent = inner.whisper
-          const mood = document.getElementById("mood-pill")!
-          if (inner.mood) { mood.textContent = inner.mood; mood.hidden = false } else { mood.hidden = true }
-        } else {
-          box.open = false
-          box.hidden = true
-          lastWhisperKey = ""
-        }
+        document.getElementById("letter")!.hidden = !inner?.whisper
+        document.getElementById("whisper-title")!.textContent = `${char}的心声`
+        document.getElementById("whisper-text")!.textContent = inner?.whisper ?? ""
+        const mood = document.getElementById("mood-pill")!
+        mood.textContent = inner?.mood ?? ""
+        mood.hidden = !inner?.mood
 
         const opts = Array.isArray(snap.theaters.options) ? (snap.theaters.options as string[]) : []
-        const movesBlock = document.getElementById("moves-block")!
-        const ritualsHeartBlock = document.getElementById("rituals-heart-block")!
-        if (opts.length) {
-          movesBlock.hidden = false
-          ritualsHeartBlock.hidden = true
-          const list = document.getElementById("moves-list")!
-          list.replaceChildren()
-          for (const opt of opts) {
+        document.getElementById("moves-block")!.hidden = !opts.length
+        document.getElementById("rituals-heart-block")!.hidden = opts.length > 0
+        document.getElementById("moves-list")!.replaceChildren(
+          ...opts.map((opt) => {
             const btn = document.createElement("button")
             btn.type = "button"
             btn.textContent = opt
             btn.addEventListener("click", () => tavern.fill(opt))
-            list.appendChild(btn)
-          }
-        } else {
-          movesBlock.hidden = true
-          ritualsHeartBlock.hidden = false
-        }
+            return btn
+          }),
+        )
 
-        const tracks = RI_TRACKS.map((id) => ({ id, item: tavern.media("ri_bgm", id) })).filter((x) => x.item?.src)
+        const tracks = RI_TRACKS.filter((id) => tavern.media("ri_bgm", id)?.src)
         bgmStrip.hidden = tracks.length === 0
-        if (tracks.length) {
-          if (bgmPills.childElementCount !== tracks.length) {
-            bgmPills.replaceChildren()
-            for (const t of tracks) {
+        if (!tracks.length) return
+        if (bgmPills.childElementCount !== tracks.length) {
+          bgmPills.replaceChildren(
+            ...tracks.map((id) => {
               const btn = document.createElement("button")
               btn.type = "button"
-              btn.dataset.track = t.id
-              btn.textContent = t.item!.label || t.id
+              btn.dataset.track = id
+              btn.textContent = tavern.media("ri_bgm", id)!.label || id
               btn.addEventListener("click", () => {
-                manualTrack = t.id
-                selectTrack(t.id, true)
+                manualTrack = id
+                selectTrack(id, true)
               })
-              bgmPills.appendChild(btn)
-            }
-          }
-          const sceneTrack: RiTrack =
-            snap.media.bgm?.id === "chapel_sunlight" || snap.media.bgm?.id === "evening_whisper"
-              ? snap.media.bgm.id
-              : Number(s.好感度 ?? 0) >= 40
-                ? "evening_whisper"
-                : "chapel_sunlight"
-          const nextTrack = manualTrack || sceneTrack
-          if (nextTrack !== activeTrack) selectTrack(nextTrack, bgmPlaying)
-          else syncBgmUi()
+              return btn
+            }),
+          )
         }
+        const sceneTrack: RiTrack =
+          snap.media.bgm?.id === "chapel_sunlight" || snap.media.bgm?.id === "evening_whisper"
+            ? snap.media.bgm.id
+            : Number(s.好感度 ?? 0) >= 40
+              ? "evening_whisper"
+              : "chapel_sunlight"
+        const nextTrack = manualTrack || sceneTrack
+        if (nextTrack !== activeTrack) selectTrack(nextTrack, !bgmAudio.paused)
+        else syncBgmUi()
       }
 
       render(tavern.current)
       tavern.subscribe(render)
-  - id: ri_past_inner
-    label: 往日心声
-    residency: past
-    consumes: [inner]
-    css: |
-      details {
-        border-radius: var(--radius, 8px);
-        background: var(--surface-1);
-        box-shadow: inset 0 0 0 1px var(--line);
-        padding: 8px 12px;
-      }
-      summary {
-        list-style: none;
-        cursor: pointer;
-        display: flex;
-        align-items: center;
-        justify-content: space-between;
-        gap: 8px;
-        font-size: var(--text-sm, 12.5px);
-        color: var(--ink-2);
-      }
-      summary::-webkit-details-marker { display: none; }
-      .mood {
-        padding: 2px 8px;
-        border-radius: 999px;
-        font-size: var(--text-xs, 11px);
-        background: var(--alpha-1);
-        color: var(--ink-2);
-      }
-      .mood[hidden] { display: none; }
-      .whisper { font-family: var(--font-prose, Georgia, serif); line-height: 1.65; margin: 8px 0 0; }
-    html: |
-      <details>
-        <summary>
-          <span id="title">心声</span>
-          <span class="mood" id="mood" hidden></span>
-        </summary>
-        <p class="whisper" id="whisper"></p>
-      </details>
-    script: |
-      const snap = tavern.current
-      const inner = snap.value as { whisper?: string; mood?: string } | undefined
-      document.getElementById("title")!.textContent = `${snap.names.char ?? "她"}的心声`
-      document.getElementById("whisper")!.textContent = inner?.whisper ?? ""
-      const mood = document.getElementById("mood")!
-      if (inner?.mood) { mood.textContent = inner.mood; mood.hidden = false }

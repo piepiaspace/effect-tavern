@@ -616,6 +616,7 @@ const en: Dict = {
     allCards: "All cards",
     cardBusy: "A story of this card is running",
     collapse: "Collapse the sidebar",
+    dock: "Card panel",
     confirmDeleteMany: "Delete {n} stories?",
     confirmDeleteOne: "Delete “{title}”?",
     themeSystem: "Theme: follows the system",

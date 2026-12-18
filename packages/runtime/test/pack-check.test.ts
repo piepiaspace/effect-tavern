@@ -16,7 +16,6 @@ const sampleCard = () =>
     persona: { name: "旅人", text: "站在栈桥边。" },
     fiction: [{ id: "setting", text: "潮水拍打木桩。" }],
     greetings: [{ text: "雾气散开了。" }],
-    rules: { fields: [] },
     lore: [
       {
         id: "ledger",

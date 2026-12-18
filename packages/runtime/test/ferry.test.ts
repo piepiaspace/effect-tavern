@@ -11,7 +11,8 @@ import { resolve } from "node:path"
 import { fake } from "@effect-tavern/provider"
 import { Effect, Stream } from "effect"
 import { checkValue, validateCard } from "../src/author.ts"
-import { effectiveResidency } from "../src/frontend/schema.ts"
+import { claimedNodeTheaters } from "../src/frontend/project.ts"
+import { effectiveResidency, resolveFrame } from "../src/frontend/schema.ts"
 import * as Log from "../src/log.ts"
 import { bundleAssetPaths, resolveCatalogUrl } from "../src/media.ts"
 import { cardView, makeSession, type Event, type Turn } from "../src/session.ts"
@@ -96,7 +97,20 @@ test("ferry & ri cards validate, project media/views, and preserve branch contra
   assert.ok(!validatePhotos({ items: [{ id: "portrait" }] }, []).some((d) => d.rule.startsWith("bad-media")))
   assert.equal(ferry.id, "ferry")
   assert.deepEqual(checkValue(ferry).diagnostics, [])
-  // `ri.yaml` uses ONE unified parchment HUD (`ri_hud`, `residency: "latest"`, `consumes: ["inner", "options"]`) with full state + theater bindings.
+  // 渡口 draws one signboard in a declared 124px box under the newest turn; its `inner` theater has no view, so the
+  // host reads it out as a theater on every turn.
+  assert.deepEqual(
+    ferry.views?.map((v) => ({
+      id: v.id,
+      frame: resolveFrame(v),
+      residency: effectiveResidency(v),
+      consumes: v.consumes,
+    })),
+    [{ id: "ferry_hud", frame: { surface: "inline", height: 124 }, residency: "latest", consumes: undefined }],
+  )
+  assert.deepEqual([...claimedNodeTheaters(ferry.views, { head: false, theater: { inner: "…" } })], [])
+  // `ri.yaml` keeps one handbook, a side dock (`ri_hud`, 340px column) reading state and consuming `inner` and `options`:
+  // on the newest turn it takes both theaters, while an earlier turn's `inner` reads as the host's own theater.
   {
     const ri = await loadCard("ri")
     assert.deepEqual(
@@ -104,12 +118,19 @@ test("ferry & ri cards validate, project media/views, and preserve branch contra
       [],
     )
     assert.deepEqual(
-      ri.views?.map((v) => ({ id: v.id, label: v.label, residency: v.residency, consumes: v.consumes })),
+      ri.views?.map((v) => ({ id: v.id, label: v.label, frame: resolveFrame(v), consumes: v.consumes })),
       [
-        { id: "ri_hud", label: "圣女手记", residency: "latest", consumes: ["inner", "options"] },
-        { id: "ri_past_inner", label: "往日心声", residency: "past", consumes: ["inner"] },
+        {
+          id: "ri_hud",
+          label: "圣女手记",
+          frame: { surface: "dock", dock: "side", width: 340, weight: 1 },
+          consumes: ["inner", "options"],
+        },
       ],
     )
+    const said = { inner: { mood: "温柔" }, options: ["点头"] }
+    assert.deepEqual([...claimedNodeTheaters(ri.views, { head: true, theater: said })].sort(), ["inner", "options"])
+    assert.deepEqual([...claimedNodeTheaters(ri.views, { head: false, theater: said })], [])
     const pack = {
       id: PackId.make("starter"),
       name: "基础写作包",
@@ -151,7 +172,7 @@ test("ferry & ri cards validate, project media/views, and preserve branch contra
     const riViews = cardView(ri).views!
     assert.deepEqual(
       riViews.map((v) => v.id),
-      ["ri_hud", "ri_past_inner"],
+      ["ri_hud"],
     )
     const events = await collect(S.advance({ parent: root.id, input: { text: "向她问好。" } }))
     const calls = events.filter((e) => e.kind === "call")
@@ -226,11 +247,18 @@ test("ferry & ri cards validate, project media/views, and preserve branch contra
       if (doc.phase === "narrate") return { text: "第一段江风。\n\n第二段渔火。" }
       return defaultAnswer(doc)
     })
+    // a per-turn view guarded on the weather (a fixture: the shipped card has none) puts `node.state` on every node
     const guardedCard = {
       ...ferry,
-      views: ferry.views!.map((v) =>
-        v.consumes?.includes(ProductId.make("inner")) ? { ...v, when: { path: "天气", is: "晴" } } : v,
-      ),
+      views: [
+        ...ferry.views,
+        {
+          id: ProductId.make("letter"),
+          consumes: [ProductId.make("inner")],
+          when: { path: "天气", is: "晴" },
+          html: "<p></p>",
+        },
+      ],
     }
     const S = makeSession({ card: guardedCard, rows: () => ({}), model: () => genericFake })
     const root = S.greet(ferry.greetings[0]).node!
@@ -241,7 +269,7 @@ test("ferry & ri cards validate, project media/views, and preserve branch contra
       state: root.state,
       derived: {},
     })
-    assert.deepEqual(S.timelineNode(root.id).state, root.state) // card turn view (`ferry_letter`) exposes `node.state`
+    assert.deepEqual(S.timelineNode(root.id).state, root.state) // the per-turn `letter` exposes `node.state`
     const events = await collect(S.advance({ parent: root.id, input: { text: "上船歇脚。" } }))
     const turn1 = lastNode(events)
     assert.equal(S.timelineNode(root.id).latestContext, undefined)

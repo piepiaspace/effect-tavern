@@ -21,7 +21,7 @@ import { read } from "../bridge.ts"
 import { composition, drafting, isOptimisticCheckout, log, path, registry, runNode, stage, working } from "../store.ts"
 import { turn } from "../turn.ts"
 import { runInFlight } from "../run-id.ts"
-import { currentThemeScheme } from "./tokens.ts"
+import { theme } from "../theme.ts"
 
 const compiledStateCache = new WeakMap<object, CompiledState>()
 const compiledStateFor = (card: CardView): CompiledState | undefined => {
@@ -124,7 +124,7 @@ export const buildNodeSnapshot = (input: {
     ...(input.history !== undefined ? { history: input.history } : {}),
     media,
     composer: input.composer,
-    scheme: currentThemeScheme(),
+    scheme: theme(),
   })
 }
 

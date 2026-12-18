@@ -1,26 +1,40 @@
 ---
 title: Views & Media
-description: Add status bars, panels and option buttons to the story, plus image and audio catalogs.
+description: Draw status strips, companion panels and stages beside the story, plus image and audio catalogs.
 sidebar:
   order: 6
 ---
 
-A view (`Card.views`, powered by the unified **Frontend Provider**) is an HTML, CSS and JavaScript/TypeScript component rendered inside an isolated `<iframe sandbox="allow-scripts">` with strict CSP (`connect-src 'none'`). Use views for inline status bars, theater panels, persistent side docks, or full-viewport interactive stages. Views are never sent to a model.
+A view (`Card.views`) is an ordinary web page of HTML, CSS and JavaScript/TypeScript that the tavern shows in a box the card declares, inside an isolated `<iframe sandbox="allow-scripts">` with strict CSP (`connect-src 'none'`). Views are never sent to a model.
+
+Text that folds out under a turn and a row of suggested replies need no view: they are [theaters](/cards/), which the tavern draws itself. Use a view when the card needs drawing of its own — a meter, a portrait, a player, a panel, a game.
 
 See the [view reference](https://github.com/piepiaspace/effect-tavern/blob/main/skills/card-author/references/views.md) for all the rules, or start from the [example card](https://github.com/piepiaspace/effect-tavern/blob/main/skills/card-author/examples/status-view.yaml).
 
 ## An example
 
-This view shows how warm the stove is, and switches to a warning color when the fire goes out:
+This view shows how warm the stove is in a 64px strip under the newest turn, and goes grey when the fire is out:
 
 ```yaml
 views:
   - id: warmth
     label: 炉温
+    frame: { height: 64 }
     css: |
-      .gauge { height: 6px; border-radius: 3px; background: var(--alpha-2); overflow: hidden; }
-      .fill { display: block; height: 100%; width: calc(var(--ratio, 0) * 100%); background: var(--ok); }
-      [data-band="out"] .fill { background: var(--danger); }
+      :root {
+        --ink: light-dark(#2b2723, #ece6dc);
+        --track: light-dark(#ebe4d8, #36302a);
+        --fire: light-dark(#c4521f, #f08b4c);
+        --ash: light-dark(#9a9189, #77706a);
+        font: 13px/1.5 system-ui, sans-serif;
+        color: var(--ink);
+      }
+      html, body { height: 100%; margin: 0; }
+      body { display: grid; align-content: center; gap: 8px; }
+      .gauge { height: 6px; border-radius: 3px; background: var(--track); overflow: hidden; }
+      .fill { display: block; height: 100%; width: calc(var(--ratio, 0) * 100%); background: var(--fire); }
+      [data-band="out"] .fill { background: var(--ash); }
+      p { margin: 0; }
     html: |
       <div class="gauge" id="gauge" role="meter" aria-label="炉温">
         <span class="fill"></span>
@@ -30,25 +44,37 @@ views:
       const gauge = document.getElementById("gauge")!
       const label = document.getElementById("label")!
       const render = (snap: typeof tavern.current) => {
-        const meta = snap.meta.warmth
+        document.documentElement.style.colorScheme = snap.theme.scheme
+        const meta = snap.meta["/warmth"]
         gauge.style.setProperty("--ratio", String(meta?.ratio ?? 0))
-        if (meta?.band) gauge.dataset.band = meta.band
-        label.textContent = `${meta?.bandLabel ?? ""} (${snap.state.warmth} / ${meta?.max ?? 100})`
+        gauge.dataset.band = meta?.band ?? ""
+        label.textContent = `${meta?.bandLabel ?? ""} (${snap.state.warmth} / ${meta?.max ?? 10})`
       }
       render(tavern.current)
       tavern.subscribe(render)
 ```
 
-## Surfaces and residency
+The document is the card's own: the tavern adds no reset, fonts, colors or variables, so the view sets its own margins and palette.
 
-- `surface: "inline"` (default) renders in the reading flow, its frame exactly as tall as its content: a fold opened and closed again comes back to its height. Size content with content, `px` or `rem`; `vh` inside the frame measures the frame itself, and the view says so once.
+## Surfaces and frames
+
+`frame` declares the view's box; the tavern never measures the page inside it, and content taller than the box scrolls inside the view.
+
+- `surface: "inline"` (default) is a box in the reading flow, as wide as the column and `frame.height` tall (240 by default), or shaped by `frame.aspect` (`16/9`) instead. It is always open: nothing folds or resizes it.
   - `residency: "latest"` (default when `consumes` is omitted) stays alive in a stable tail slot across streaming and turn settlement with zero reloads.
-  - `residency: "past"` appears on non-latest turns so a card can pair a compact historical view with a live `latest` HUD over the same theater.
+  - `residency: "past"` appears on non-latest turns, so a card can pair a compact view of earlier turns with a live `latest` one over the same theater.
   - `residency: "turn"` (default when `consumes` is set) appears on every turn with a matching theater.
-- `surface: "dock"` mounts beside the reader (`dock: "side" | "top" | "bottom"`). Docks in one slot share it by `weight` (1 by default), each scrolling on its own.
-- `surface: "stage"` takes over the reader viewport and receives branch `history` and `checkout` transitions.
+- `surface: "dock"` is a companion panel that always reads the newest turn.
+  - `dock: "side"` (default) is a column `frame.width` wide (340 by default, at most 42% of the reader's width). On a screen narrower than 72rem it becomes a drawer over the reader, opened from the top strip and as wide as declared up to the screen's width less 32px; it stays loaded while closed, so its state and any playing audio carry on.
+  - `dock: "top" | "bottom"` is a band `frame.height` tall (180 by default, at most 35% of the screen height) at every width.
+  - Docks in one slot share it by `frame.weight` (1 by default), each scrolling on its own.
+- `surface: "stage"` takes over the reader, takes no `frame`, and receives branch `history` and `checkout` transitions.
 
 Use `consumes` to take over one or more theaters, replacing their default display.
+
+## Light and dark
+
+`tavern.current.theme.scheme` (`"light"` or `"dark"`) and the `theme:change` event tell a view which theme the reader uses; the tavern never changes the view's page. Set `document.documentElement.style.colorScheme` from it, as the example does, then either write colors with `light-dark()` or keep a fixed look of the card's own. The line is needed either way: when a page's color scheme differs from the reader's, browsers paint its box opaque white or black instead of leaving it clear, and `color-scheme: light dark` in CSS alone follows the system rather than the reader in Safari and the app.
 
 ## The `window.tavern` SDK
 
@@ -65,7 +91,6 @@ Every view receives a synchronous first-frame snapshot on `tavern.current` and c
 | `tavern.lightbox(catalog, item)` | Open a catalog image in the host lightbox |
 | `tavern.stop()` / `tavern.skipStage(stage, nodeId?)` | Stop the run in flight, or decline one of its later stages (`polish`, `record`, `theater`, `passage`), at once even while a `send` waits; they reach only the run named by `status.runId` |
 
-Host theme CSS variables (`--ink`, `--line`, `--primary`, `--surface-0..3`, etc.) are exposed in `@layer tavern.tokens`, and `tavern.current.theme` / `theme:change` report light and dark mode. Authors own their own DOM and stylesheets — full `<!doctype html>` documents can bring any CSS framework or design system untouched.
 
 ## Types, check and preview
 
@@ -75,7 +100,7 @@ tavern card check my-card.yaml
 tavern card view my-card.yaml --views --scenario scenario.yaml --json
 ```
 
-`card types` generates a strict card-specific `tavern.d.ts`. `view --views` prints mount status offline without executing HTML or calling a model; pass `--json` to inspect the full projected snapshots.
+`card types` generates a strict card-specific `tavern.d.ts`. `view --views` prints, offline and without executing HTML or calling a model, where each view mounts, the box its `frame` resolves to (`[side dock, width 300px, weight 1]`) and whether it mounts at that state; pass `--json` to inspect the full projected snapshots. `card check` refuses a key the card does not name, such as a `height` written beside `frame` instead of in it.
 
 <Aside type="caution" title="Sandbox boundary">
   Views run in an opaque-origin iframe with `connect-src 'none'`: scripts cannot access `window.parent`, `localStorage`, cookies, or `fetch`/XHR. Media and font CSP rules allow `data:`, `blob:`, the host origin, and origins declared in `catalogs` while blocking undeclared third-party hosts.

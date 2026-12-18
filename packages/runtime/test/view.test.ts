@@ -344,8 +344,16 @@ test("the catalog view, the same block in the preview and the turn (#168)", asyn
       opening.stdout,
       /^ferry at \{"潮位":1,"天气":"晴","boat":\{"aboard":false,"moor":"岸边"\}\}, opening 0 \(node 0\)\n/,
     )
-    assert.match(opening.stdout, /ferry_hud \(沧江渡口风物栏\) \[inline\/latest\]: mounted/)
-    assert.match(opening.stdout, /ferry_letter \(船夫心声\) \[inline\/turn\]: not mounted \(turn-nothing\)/)
+    assert.match(opening.stdout, /\nferry_hud \(沧江渡口风物栏\) \[inline\/latest, height 124px\]: mounted$/m)
+    // each view's place and resolved box: a side dock (no residency), a per-turn box waiting for its theater
+    const hut = await run(
+      "view",
+      new URL("../../../skills/card-author/examples/status-view.yaml", import.meta.url).pathname,
+      "--views",
+    )
+    assert.equal(hut.exitCode, 0, hut.stderr)
+    assert.match(hut.stdout, /\nhud \(小屋状态\) \[side dock, width 300px, weight 1\]: mounted consumes=\[options\]\n/)
+    assert.match(hut.stdout, /\nradio \(电台\) \[inline\/turn, height 168px\]: not mounted \(turn-nothing\)$/m)
     // the second opening and a field set on it, as the player's 改数值 would
     const rain = await run("view", ferry, "--views", "--greeting", "1", "--state", "潮位=3")
     assert.match(rain.stdout, /^ferry at \{"潮位":3,"天气":"雨","boat":\{"aboard":false,"moor":"岸边"\}\}, opening 1/)
@@ -373,11 +381,14 @@ test("the catalog view, the same block in the preview and the turn (#168)", asyn
     const json = JSON.parse((await run("view", ferry, "--views", "--json")).stdout)
     assert.deepEqual(Object.keys(json), ["card", "node", "at", "views"])
     assert.deepEqual(
-      json.views.map((v: { id: string; mounted: boolean; reason?: string }) => [v.id, v.mounted, v.reason]),
-      [
-        ["ferry_hud", true, undefined],
-        ["ferry_letter", false, "turn-nothing"],
-      ],
+      json.views.map((v: { id: string; frame: unknown; residency?: string; mounted: boolean; reason?: string }) => [
+        v.id,
+        v.frame,
+        v.residency,
+        v.mounted,
+        v.reason,
+      ]),
+      [["ferry_hud", { surface: "inline", height: 124 }, "latest", true, undefined]],
     )
     assert.equal(json.views[0].snapshot.state.boat.moor, "岸边")
     // refusals: stage flags with --views, views flags without it, a step out of range, a greeting with a scenario

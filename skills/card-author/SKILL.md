@@ -48,8 +48,8 @@ When editing an existing card or running Workshop tools (`compile` / `sort` / `r
 
 Start from a working file rather than from scratch, and verify offline with zero model tokens:
 
-- **[examples/starter.yaml](examples/starter.yaml)** — Minimal neutral template (state tree with `x-bands` + `meta.*`, `logic.derive`, a composer theater, `ViewSpec` using `.tv-*` + `window.tavern`). Copy to start a new card.
-- **[examples/status-view.yaml](examples/status-view.yaml)** + **[status-view.scenario.yaml](examples/status-view.scenario.yaml)** — Full view showcase (`latest` HUD + `turn` history view, tabs, `data-fill` buttons, `derived`, `consts`). For pictures (bundled `catalogs`, portraits, illustrations, gallery, `tavern.media`) see `samples/ferry/`, a card folder carrying its own files.
+- **[examples/starter.yaml](examples/starter.yaml)** — Minimal neutral template (state tree with `x-bands` + `meta.*`, `logic.derive`, a composer theater, an inline `ViewSpec` with a declared `frame` and its own CSS, read through `window.tavern`). Copy to start a new card.
+- **[examples/status-view.yaml](examples/status-view.yaml)** + **[status-view.scenario.yaml](examples/status-view.scenario.yaml)** — Full view showcase (a side dock consuming `options` with tabs and `tavern.fill`, a per-turn inline view with a fixed look, `derived`). For pictures (bundled `catalogs`, portraits, illustrations, gallery, `tavern.media`) see `samples/ferry/`, a card folder carrying its own files.
 - **[scripts/verify-card.sh](scripts/verify-card.sh)** — One-command offline check loop:
   ```sh
   skills/card-author/scripts/verify-card.sh <card.yaml> [scenario.yaml]
@@ -59,7 +59,7 @@ Start from a working file rather than from scratch, and verify offline with zero
 ## 5. References (Load On Demand)
 
 - **[references/schema.md](references/schema.md)** — Load when mapping concepts to `Card` fields: the `state` tree and its `x-*` annotations, `logic`, patches, `lore`/`sections`/`ContextPolicy`, `theaters`/`catalogs`, `Cond`, or static lint codes.
-- **[references/views.md](references/views.md)** — Load when writing or debugging `views` (`ViewSpec` / Frontend Provider): `surface` & `residency`, `window.tavern` SDK, `.tv-*` kit, `card.logic.act`, `tavern card types`.
+- **[references/views.md](references/views.md)** — Load when writing or debugging `views` (`ViewSpec` / Frontend Provider): theater or view, `surface` & `frame` & `residency`, the document and light/dark, `window.tavern` SDK, `card.logic.act`, `tavern card types`.
 - **[references/prose-craft.md](references/prose-craft.md)** — Load during Hat 2 (Novelist) when writing card prose, `greetings`, or standing voice/pacing instructions: authenticity, committing to a premise's internal logic, and collaborative vs. wishful prompts.
 - **[references/pitfalls.md](references/pitfalls.md)** — Load when writing `x-prompt` judgments, multi-opening state, `persona` vs. `fiction` placement, or surveying live-verified fixture cards.
 - **[references/workshop-and-testing.md](references/workshop-and-testing.md)** — Load when porting a SillyTavern V2/V3 card (`unroll` → `sort`), running Workshop CLI commands, or authoring `scenario.yaml` assertions.

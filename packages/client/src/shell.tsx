@@ -11,7 +11,8 @@
 // the width. The device remembers the fold and the width. Under 72rem there is no canvas: the stage card is the screen,
 // the reader's strip is ☰ (the sidebar as a drawer, whose workspace holds the persona and writing), `card › story ▾`
 // as a key that opens the play sheet (play-sheet.tsx: the model, template, persona and writing in place, and the
-// Inspector), and two keys, Timeline and 读数; home's strip names home in plain text.
+// Inspector), and two keys, Timeline and 读数, with a third for the card's side dock when it has one (a drawer here,
+// frontend dock-drawer.tsx); home's strip names home in plain text.
 import { type JSX } from "@solidjs/web"
 import { wide } from "./viewport.ts"
 import { createMemo, createSignal, For, latest, Show } from "solid-js"
@@ -51,6 +52,7 @@ import { InstallKeys, Sidebar } from "./side.tsx"
 import { closePlaySheet, openPlaySheet, PlaySheet } from "./play-sheet.tsx"
 import { card, cards, cardTitle, isHome, page, type Page, path, stories, tabs } from "./store.ts"
 import { add, remove, unread } from "./tabs.ts"
+import { DockKey } from "./frontend/dock-drawer.tsx"
 import { close, open, pick } from "./pages.ts"
 import { t } from "./i18n.ts"
 
@@ -433,6 +435,9 @@ export const Shell = (props: { loading?: boolean; children: JSX.Element }) => {
                   <span class="strip-end">
                     <Show when={pg() !== "home"}>
                       <Keys inspector={false} />
+                    </Show>
+                    <Show when={pg() === "reader"}>
+                      <DockKey />
                     </Show>
                   </span>
                 </header>
