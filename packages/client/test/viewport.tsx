@@ -389,7 +389,7 @@ const run = async () => {
     const fades = ["::before", "::after"].map((p) => Number(getComputedStyle(side()!.parentElement!, p).zIndex))
     require(fades.every(
       (z) => Number(getComputedStyle(side()!).zIndex) > z,
-    ), `the column stacks above the reader's edge fades, which never paint over a view (${fades})`)
+    ), `the column stacks above the reader's edge fades, which never paint over a view (${fades.join(", ")})`)
 
     await input({ kind: "size", width: 800, height: 800 })
     require(await until(() => !wide() && Boolean(key())), "narrow, the strip offers the drawer's key")
