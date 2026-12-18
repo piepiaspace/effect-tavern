@@ -443,6 +443,9 @@ views:
   # 圣女手记: the companion handbook, a side dock as wide as frame.width. On a narrow screen the host turns it into a
   # drawer opened from the top strip; the frame stays mounted, so the tab, the letter and a playing hymn survive.
   # It consumes `inner` and `options` on the newest turn; earlier turns show `inner` as the host's own theater.
+  # The whisper and the replies are <details> folds inside the dock's own document: the column keeps its width and
+  # height, the page reflows and scrolls in it. A new whisper arrives sealed; whatever the player opened or closed
+  # stays as it is until the next one.
   - id: ri_hud
     label: 圣女手记
     surface: dock
@@ -598,15 +601,21 @@ views:
         border: 1px solid rgba(198, 154, 75, 0.34); box-shadow: inset 0 1px 0 var(--ri-sheen);
         animation: ri-fade-in 240ms ease;
       }
-      .letter-head { display: flex; align-items: center; gap: 8px; padding: 8px 12px; }
+      summary { list-style: none; cursor: pointer; user-select: none; -webkit-tap-highlight-color: transparent; }
+      summary::-webkit-details-marker { display: none; }
+      summary:focus-visible { outline: 2px solid var(--ri-gold); outline-offset: -2px; border-radius: 8px; }
+      .caret { width: 14px; height: 14px; flex: none; margin-left: auto; color: var(--ri-gold); transition: transform 220ms ease; }
+      details[open] > summary .caret { transform: rotate(180deg); }
+      .letter-head { display: flex; align-items: center; gap: 8px; padding: 8px 12px; transition: background-color 180ms ease; }
+      .letter-head:hover { background: rgba(200, 100, 114, 0.06); }
       .wax {
         width: 22px; height: 22px; flex: none; border-radius: 50%;
         background: radial-gradient(circle at 32% 30%, #e0828f, var(--ri-wax) 62%, var(--ri-wax-deep) 100%);
         border: 1px solid rgba(255, 232, 224, 0.55); display: grid; place-items: center; color: #fff3f0;
-        animation: ri-wax-pulse 3s ease-in-out 2;
       }
+      .letter[data-unread] .wax { animation: ri-wax-pulse 3s ease-in-out infinite; }
       .label-text { font-size: 12.5px; font-weight: 600; color: var(--ri-emerald); letter-spacing: 0.04em; }
-      .mood-pill { margin-left: auto; font-family: var(--ri-sans); font-size: 11px; padding: 1px 8px; border-radius: 999px; background: var(--ri-emerald-soft); color: var(--ri-emerald); }
+      .mood-pill { font-family: var(--ri-sans); font-size: 11px; padding: 1px 8px; border-radius: 999px; background: var(--ri-emerald-soft); color: var(--ri-emerald); }
       .sheet {
         padding: 4px 14px 10px; border-top: 1px dashed rgba(198, 154, 75, 0.36); background-origin: content-box;
         background: repeating-linear-gradient(180deg, transparent 0px, transparent 26px, rgba(198, 154, 75, 0.12) 26px, rgba(198, 154, 75, 0.12) 27px), var(--ri-sheet);
@@ -615,6 +624,11 @@ views:
       .quote::before { content: "“"; color: var(--ri-wax); font-style: normal; font-size: 15px; margin-right: 3px; }
       .quote::after { content: "”"; color: var(--ri-wax); font-style: normal; font-size: 15px; margin-left: 2px; }
       .action-caption { margin: 0 0 6px; font-family: var(--ri-sans); font-size: 11px; letter-spacing: 0.04em; color: var(--ri-ink-soft); }
+      .moves-head { display: flex; align-items: center; gap: 6px; padding: 2px 2px 6px; border-radius: 6px; }
+      .moves-head .action-caption { margin: 0; transition: color 160ms ease; }
+      .moves-head:hover .action-caption { color: var(--ri-ink); }
+      .moves-count { font-family: var(--ri-sans); font-size: 11px; color: var(--ri-gold-ink); font-variant-numeric: tabular-nums; }
+      .moves-fold[open] .moves-count { display: none; }
       .moves { display: flex; flex-direction: column; gap: 6px; }
       .moves button {
         width: 100%; text-align: left; padding: 8px 11px; border-radius: 9px;
@@ -662,6 +676,20 @@ views:
         color: var(--ri-ink-soft); font-family: var(--ri-sans); font-size: 11px; cursor: pointer;
       }
       .bgm-pills button[aria-pressed="true"] { background: var(--ri-emerald-soft); color: var(--ri-emerald); border-color: rgba(44, 89, 68, 0.25); font-weight: 600; }
+      @media (prefers-reduced-motion: no-preference) {
+        @supports (interpolate-size: allow-keywords) {
+          :root { interpolate-size: allow-keywords; }
+          details::details-content {
+            block-size: 0; overflow: clip; opacity: 0;
+            transition: block-size 260ms ease, opacity 200ms ease, content-visibility 260ms allow-discrete;
+          }
+          details[open]::details-content { block-size: auto; opacity: 1; }
+        }
+      }
+      @media (prefers-reduced-motion: reduce) {
+        *, *::before, *::after { animation: none !important; transition: none !important; }
+        .letter[data-unread] .wax { box-shadow: 0 0 0 3px var(--ri-rose-soft); }
+      }
       .footnote { margin: 18px 0 0; text-align: center; font-size: 11px; letter-spacing: 0.08em; color: var(--ri-ink-soft); opacity: 0.85; }
     html: |
       <svg class="corner c-tl" viewBox="0 0 16 16" aria-hidden="true"><path d="M2 14V5a3 3 0 0 1 3-3h9" fill="none" stroke="currentColor" stroke-width="1.3"/><circle cx="5" cy="5" r="1.4" fill="currentColor"/></svg>
@@ -707,21 +735,26 @@ views:
         <div class="bond-note" id="note-lover" hidden><span>♥</span><span>教堂钟声为证——她已把最珍贵的心意交托给了你。</span></div>
         <div class="bond-note bond-note-bro" id="note-brother" hidden><span>✦</span><span>她把心事轻轻折好，决定往后以兄妹之礼陪伴在你身侧。</span></div>
 
-        <article class="letter" id="letter" hidden>
-          <header class="letter-head">
+        <details class="letter" id="letter" hidden>
+          <summary class="letter-head">
             <span class="wax" aria-hidden="true">
               <svg width="11" height="11" viewBox="0 0 20 20"><path d="M10 17s-6.2-3.9-6.2-8.5A3.6 3.6 0 0 1 10 6a3.6 3.6 0 0 1 6.2 2.5C16.2 13.1 10 17 10 17z" fill="currentColor"/></svg>
             </span>
             <span class="label-text" id="whisper-title">心声</span>
             <span class="mood-pill" id="mood-pill" hidden></span>
-          </header>
+            <svg class="caret" viewBox="0 0 16 16" aria-hidden="true"><path d="M4 6l4 4 4-4" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg>
+          </summary>
           <div class="sheet"><p class="quote" id="whisper-text"></p></div>
-        </article>
+        </details>
 
-        <div id="moves-block" hidden>
-          <p class="action-caption">此刻回应</p>
+        <details class="moves-fold" id="moves-block" open hidden>
+          <summary class="moves-head">
+            <span class="action-caption">此刻回应</span>
+            <span class="moves-count" id="moves-count"></span>
+            <svg class="caret" viewBox="0 0 16 16" aria-hidden="true"><path d="M4 6l4 4 4-4" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg>
+          </summary>
           <div class="moves" id="moves-list"></div>
-        </div>
+        </details>
         <div id="rituals-heart-block" hidden>
           <p class="action-caption">教堂日常</p>
           <div class="quick-grid" id="rituals-heart"></div>
@@ -783,6 +816,17 @@ views:
       }
       tabHeart.addEventListener("click", () => setTab("heart"))
       tabChurch.addEventListener("click", () => setTab("church"))
+
+      // A whisper is a sealed letter: each new one arrives closed, its wax pulsing until the player first opens it.
+      // Snapshots that carry the same whisper (record settling, a theme change) leave the fold where the player put it.
+      const letter = document.getElementById("letter") as HTMLDetailsElement
+      let letterKey = ""
+      letter.addEventListener("toggle", () => {
+        if (letter.open) delete letter.dataset.unread
+      })
+      // The replies fold is the player's: open at first, and whatever they choose holds across turns.
+      const movesList = document.getElementById("moves-list")!
+      let movesKey = ""
 
       const fillRituals = (el: HTMLElement) => {
         el.replaceChildren(
@@ -875,9 +919,17 @@ views:
         document.getElementById("church-note")!.textContent = s.church?.note ?? ""
 
         const inner = snap.theaters.inner as { whisper?: string; mood?: string } | undefined
-        document.getElementById("letter")!.hidden = !inner?.whisper
+        const whisper = inner?.whisper ?? ""
+        const key = whisper ? `${snap.turn.id ?? ""}:${whisper}` : ""
+        if (key !== letterKey) {
+          letterKey = key
+          letter.open = false
+          if (key) letter.dataset.unread = ""
+          else delete letter.dataset.unread
+        }
+        letter.hidden = !whisper
         document.getElementById("whisper-title")!.textContent = `${char}的心声`
-        document.getElementById("whisper-text")!.textContent = inner?.whisper ?? ""
+        document.getElementById("whisper-text")!.textContent = whisper
         const mood = document.getElementById("mood-pill")!
         mood.textContent = inner?.mood ?? ""
         mood.hidden = !inner?.mood
@@ -885,15 +937,20 @@ views:
         const opts = Array.isArray(snap.theaters.options) ? (snap.theaters.options as string[]) : []
         document.getElementById("moves-block")!.hidden = !opts.length
         document.getElementById("rituals-heart-block")!.hidden = opts.length > 0
-        document.getElementById("moves-list")!.replaceChildren(
-          ...opts.map((opt) => {
-            const btn = document.createElement("button")
-            btn.type = "button"
-            btn.textContent = opt
-            btn.addEventListener("click", () => tavern.fill(opt))
-            return btn
-          }),
-        )
+        document.getElementById("moves-count")!.textContent = `${opts.length} 条`
+        const nextMoves = JSON.stringify(opts)
+        if (nextMoves !== movesKey) {
+          movesKey = nextMoves
+          movesList.replaceChildren(
+            ...opts.map((opt) => {
+              const btn = document.createElement("button")
+              btn.type = "button"
+              btn.textContent = opt
+              btn.addEventListener("click", () => tavern.fill(opt))
+              return btn
+            }),
+          )
+        }
 
         const tracks = RI_TRACKS.filter((id) => tavern.media("ri_bgm", id)?.src)
         bgmStrip.hidden = tracks.length === 0
