@@ -92,7 +92,7 @@ import {
   type HatStage,
 } from "./connections.ts"
 import { Appearance } from "./appearance.tsx"
-import { BudgetField } from "./budget-fields.tsx"
+import { InstallBudget } from "./budget-fields.tsx"
 import { Cards } from "./cards.tsx"
 import { General } from "./general.tsx"
 import { CheckpointControl, type CheckpointSession } from "./checkpoint-control.tsx"
@@ -302,13 +302,7 @@ const Routing = (props: { onDecision: () => void; onProviders: () => void }) => 
             }
           />
           <div class="setting-card budget-card">
-            <BudgetField
-              label={t("budget.title")}
-              follow={t("budget.default")}
-              setting={route().budget}
-              story={null}
-              onPick={(b) => void putRouting(withBudget(b)).catch(saveFail)}
-            />
+            <InstallBudget setting={route().budget} onPick={(b) => void putRouting(withBudget(b)).catch(saveFail)} />
           </div>
         </div>
         <div class="flex flex-col gap-2">

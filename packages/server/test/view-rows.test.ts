@@ -1,7 +1,8 @@
 import { test } from "vite-plus/test"
-import { CardId, PackId, PersonaId, StoryId } from "@effect-tavern/runtime/src/ids.ts"
+import { CardId, ModelId, PackId, PersonaId, ProviderId, StoryId } from "@effect-tavern/runtime/src/ids.ts"
 // `data.viewRows` (sqlite-view.ts) and the card view library.ts builds on it: one batch brings the story, the card's
-// local row and origin, the two install defaults, and every pack and persona any of them names; library.ts decides
+// local row and origin, the two install defaults, every pack and persona any of them names, and the routing row with the
+// providers its narrate pair and default name; library.ts decides
 // with its own rules. Over every pick and default, the candidates are exactly the rows named, and `library.view` /
 // `storyView` answer what the view answered when it read each row on its own (the reads spelled out below as they
 // were), on the fixture cards and the built-in free chat.
@@ -9,6 +10,7 @@ import { hasCardPersona, personaLabel } from "@effect-tavern/runtime/src/card.ts
 import { storyPersona, type CardView } from "@effect-tavern/runtime/src/library.ts"
 import { cardView } from "@effect-tavern/runtime/src/session.ts"
 import { standingPlan } from "@effect-tavern/runtime/src/plan.ts"
+import { windowBudget } from "@effect-tavern/runtime/src/budget.ts"
 import assert from "node:assert/strict"
 import { chat, loadCard } from "../../runtime/test/cards/index.ts"
 import { open, type Data } from "../src/data.ts"
@@ -46,8 +48,16 @@ const readEach = (lib: Lib, data: Data, card: CardId, story?: StoryId): CardView
     // a story with no turn yet: no knot active, the card's pipeline under the story's policy
     ...(current && {
       plan: standingPlan({ ...(c.pipeline && { card: c.pipeline }), ...(current.policy && { story: current.policy }) }),
+      window: storyWindow(lib, current.id),
     }),
   }
+}
+
+/** A story's window as the prompt tree's preview resolves it, off the routing and provider tables read on their own. */
+const storyWindow = (lib: Lib, id: StoryId) => {
+  const shown = lib.preview({ facet: "story", storyId: id })
+  assert.ok(shown.facet === "story")
+  return shown.story.window
 }
 
 const kit = PackId.make("kit")
@@ -162,5 +172,41 @@ test("an explicit card is the card read: a story of another card, or a card not 
   )
   assert.throws(() => lib.view(chat.id, StoryId.make(999)), NoStory)
   assert.equal(lib.view(other, onOther).id, other)
+  data.close()
+})
+
+test("viewRows brings the providers the narrate pair and the default name, and a story's window is budgeted by them", () => {
+  const data = open(":memory:")
+  const lib = library({ data })
+  lib.cards.install({ ...chat, id: CardId.make("chat") }, { via: "file" })
+  const story = data.stories.create(CardId.make("chat"), null, true, null)
+  const provider = (id: string, contextTokens: number) =>
+    lib.providers.put({
+      id: ProviderId.make(id),
+      name: id,
+      enabled: true,
+      defaultFormat: "anthropic",
+      endpoints: { anthropic: { url: `https://${id}.example` } },
+      models: [{ id: ModelId.make("m"), contextTokens }],
+    })
+  provider("narrator", 200_000)
+  provider("main", 64_000)
+  provider("aside", 1_000_000)
+  const rows = () => data.viewRows({ cardId: CardId.make("chat"), storyId: story, held: [] })
+  assert.deepEqual(rows().providers, [], "nothing routed: no provider comes along")
+  data.routing.write({
+    default: { provider: ProviderId.make("main"), model: ModelId.make("m") },
+    stages: { narrate: { provider: ProviderId.make("narrator"), model: ModelId.make("m") } },
+    budget: { ceiling: null },
+  })
+  assert.deepEqual(sorted(rows().providers), ["main", "narrator"])
+  const window = lib.storyView(story).window!
+  assert.deepEqual(window, storyWindow(lib, story))
+  assert.deepEqual(window.budget, windowBudget({ contextTokens: 200_000 }, { install: { ceiling: null } }), "narrate's")
+  data.stories.patch(story, { budget: { ceiling: 6000 } }, false)
+  assert.deepEqual(
+    [lib.storyView(story).window!.budget.ceiling, lib.storyView(story).window!.budget.binds],
+    [6000, "player"],
+  )
   data.close()
 })

@@ -1,6 +1,7 @@
 // The open card as the client draws it (GET /card, GET /cards/<id>): `card`, the view the active tab's page reads, and
 // `storyCard`, the open story's card as the reader draws it, held while another card's page is browsed over the
-// reader. A story's view also carries the plan a line at its head would run (runtime library.ts `CardView.plan`).
+// reader. A story's view also carries the plan a line at its head would run and the window it would read (runtime
+// library.ts `CardView.plan`, `CardView.window`).
 import type { CardId, StoryId } from "@effect-tavern/runtime/src/ids.ts"
 import type { CardView, StoryRow } from "@effect-tavern/runtime/src/library.ts"
 import { createMemo, createProjection, markRaw } from "solid-js"
@@ -33,15 +34,16 @@ export const storyCard = Atom.inRoot(() => {
       const next = view && view.id === id ? view : held?.id === id ? held : null
       if (next === held) return
       held = next
-      // Immutable inputs (the compiler's state spec, the files' URL map, the plan) land whole: no read subscribes to
-      // every key, and the plan goes to a view's frame as it is (frontend/snapshot.ts)
-      const [state, assets, plan] = [next?.state, next?.assets, next?.plan]
+      // Immutable inputs (the compiler's state spec, the files' URL map, the plan, the window) land whole: no read
+      // subscribes to every key, and the plan goes to a view's frame as it is (frontend/snapshot.ts)
+      const [state, assets, plan, window] = [next?.state, next?.assets, next?.plan, next?.window]
       return {
         current: next && {
           ...next,
           state: state && markRaw(state),
           assets: assets && markRaw(assets),
           plan: plan && markRaw(plan),
+          window: window && markRaw(window),
         },
       }
     },

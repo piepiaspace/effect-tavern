@@ -84,7 +84,10 @@ export async function verifyWritingControls(agent: ReturnType<typeof createAgent
       personaChoice: "none" as const,
       follows: null,
       // the story's plan as the server resolves it, the story's policy over the card's default
-      ...(inStory && { plan: standingPlan({ story: storyRow.policy ?? undefined }) }),
+      ...(inStory && {
+        plan: standingPlan({ story: storyRow.policy ?? undefined }),
+        window: { budget: windowBudget({}, { story: storyRow.budget }), cut: { tokens: 0 } },
+      }),
     }
   }
   const listing = () => ({ current: storyRow.id, stories: [storyRow] })
@@ -159,8 +162,6 @@ export async function verifyWritingControls(agent: ReturnType<typeof createAgent
       })
       return Response.json({ ok: true, pack: library.find((p) => p.id === "starter") })
     }
-    if (path === "/budget")
-      return Response.json({ budget: windowBudget({}, { story: storyRow.budget }), cut: { tokens: 0 } })
     if (path === "/cards/blank") return Response.json(view(false))
     if (path === "/nodes") return Response.json({ head: null, nodes: [] })
     if (path === "/turn") return new Response(null, { status: 204 })

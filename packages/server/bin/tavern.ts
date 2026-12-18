@@ -666,7 +666,9 @@ const tree = (world: World) => {
         hosted(async (host, c) => {
           const story = StoryId.make(id)
           if (Option.isSome(set)) await host.setStoryBudget(story, set.value ?? null)
-          const view = await host.budget(story)
+          // the window a line at the head would read, as the story's view carries it (resolved on the server)
+          const { window: view } = await host.card(story)
+          if (!view) throw new Error(`no story ${id}`)
           out(c.json ? JSON.stringify({ id, ...view }) : [`Story ${id}`, ...budgetLines(view)].join("\n"))
         }),
       ).pipe(

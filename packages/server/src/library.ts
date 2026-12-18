@@ -17,7 +17,7 @@ import { FREE_CHAT_ID, type CardRow, type CardView, type StoryRow } from "@effec
 import { author } from "./author.ts"
 import { transferPack } from "./pack-transfer.ts"
 import { hasCardPersona, personaLabel, type Card } from "@effect-tavern/runtime/src/card.ts"
-import { decodeLayer, decodeStoredLayer, type Layer, type Local } from "@effect-tavern/runtime/src/layer.ts"
+import { decodeLayer, decodeStoredLayer, type Layer, type Local, type Rows } from "@effect-tavern/runtime/src/layer.ts"
 import { LocalMetadataPayload, type StoryPatchPayload } from "@effect-tavern/runtime/src/api.ts"
 import type { PreparedCard } from "@effect-tavern/runtime/src/assembly.ts"
 import type { RunCodeModeEffect } from "@effect-tavern/runtime/src/sandbox/index.ts"
@@ -27,6 +27,7 @@ import {
   cardView,
   makeSession,
   type Phase,
+  type Routing,
   type Session,
   type Change,
   type Turn as Logged,
@@ -35,7 +36,7 @@ import { Effect, Schema, Stream } from "effect"
 import type { Code } from "./term/index.ts"
 import type { Failure, RunStart, TimelineEvent } from "@effect-tavern/runtime/src/projection.ts"
 import type { Data } from "./data.ts"
-import type { ViewRows } from "./sqlite-view.ts"
+import type { StoryHead, ViewRows } from "./sqlite-view.ts"
 import { leasedMediaCas, memoryMediaCas, type MediaCas } from "./media-cas.ts"
 import { ObjectId } from "@effect-tavern/runtime/src/storage.ts"
 import { depots, type LocalDepotProvider } from "./depot.ts"
@@ -179,8 +180,15 @@ export const library = ({
   }
   /** What a client draws a card by (session.ts `cardView`, the meta at the top) under the player's rows and the story's
    *  persona, with no story the one the card is on (`personaFor`, answered as `persona`): the local row as it stands,
-   *  the mounted packs by name, the one merge, and with a story the plan at its head (session.ts `plan`). A client
-   *  merges nothing. All of it from one view read (`r`). */
+   *  the mounted packs by name, the one merge, and with a story the plan and the window at its head (`standing`). A
+   *  client merges nothing. All of it from one view read (`r`). */
+  /** A story's plan and window at its head (session.ts `standing`), its budget off the view's routing row and providers. */
+  const standing = (story: StoryHead, rows: Rows, r: ViewRows): Pick<CardView, "plan" | "window"> => {
+    const providers = (id: string) => r.providers.find((p) => p.id === id)
+    const budget = conn.budgetIn((r.routing as Routing | undefined) ?? {}, providers, story.budget)
+    const { plan, cut } = session(story.id).standing(rows, story.policy ?? undefined, budget)
+    return { plan, window: { budget, cut } }
+  }
   const cardViewOf = (r: ViewRows, prepared: PreparedCard): CardView => {
     const picks = fetchedPicks(r)
     const c = prepared.card
@@ -196,7 +204,7 @@ export const library = ({
       pack: rows.pack?.id ?? null,
       persona: c.hasPlayerCharacter === false || (on.yields && hasCardPersona(c)) ? null : (picked?.id ?? null),
       cardPersonaLabel: personaLabel(c.persona) || undefined,
-      ...(r.story && { plan: session(r.story.id).plan(rows, r.story.policy ?? undefined) }),
+      ...(r.story && standing(r.story, rows, r)),
       personaChoice: on.yields ? "follow" : on.id == null ? "none" : "picked",
       follows: hasCardPersona(c) || c.hasPlayerCharacter === false ? null : picks.defaultPersona(),
     }
@@ -456,14 +464,8 @@ export const library = ({
     providers: conn.providers,
     network: data.network,
     routing: conn.routing,
-    /** The window's budget for a story, with its cut at the story's head; with none, the install's. */
-    budget: (id?: StoryId): WindowView => {
-      if (id === undefined) return { budget: conn.budget() }
-      const story = row(id)
-      if (!story) throw new NoStory({ id })
-      const { tokens, cutAfter } = open(id).session.window()
-      return { budget: conn.budget(story.budget), cut: { tokens, ...(cutAfter !== undefined && { cutAfter }) } }
-    },
+    /** The install's window budget as resolved; a story's rides its view (`CardView.window`). */
+    budget: (): WindowView => ({ budget: conn.budget() }),
     decision: conn.decision,
     /** The model-name table in force (names.ts). */
     names: () => names(data),

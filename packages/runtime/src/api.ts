@@ -334,8 +334,8 @@ const SettingsGroup = HttpApiGroup.make("settings")
   .add(put("setDecision", "/decision", ok<DecisionConfigType | null>(), { payload: DecisionConfig }))
   .add(post("testDecision", "/decision/test", ok<DecisionProbe>()))
   .add(get("routing", "/routing", ok<RoutingType>()))
-  // the window's budget as resolved: the story's (`x-tavern-story`), or a story's that keeps no ceiling of its own
-  .add(get("budget", "/budget", ok<WindowView>(), withStory))
+  // the install's window budget as resolved (a story's rides its view, library.ts `CardView.window`)
+  .add(get("budget", "/budget", ok<WindowView>()))
   .add(put("setRouting", "/routing", ok<RoutingType>(), { payload: Routing }))
 
 const CardsGroup = HttpApiGroup.make("cards")

@@ -9,7 +9,7 @@ import type { Local, shown } from "./layer.ts"
 import type { Facets } from "./assembly.ts"
 import type { Phase } from "./session.ts"
 import type { PipelinePolicy, StandingPlan } from "./plan.ts"
-import type { WindowSetting } from "./budget.ts"
+import type { WindowSetting, WindowView } from "./budget.ts"
 
 /** Number a colliding name within an asset collection, skipping the asset being renamed and both
  *  spellings of an existing numbered name (e.g. "模板 2" and "模板2"). */
@@ -68,6 +68,10 @@ export interface CardView {
    *  `plan`) over the knots active there, the card, the default and the story's policy; a client shows it and derives
    *  nothing. Absent on a card's view with no story. */
   plan?: StandingPlan
+  /** A story's view: the window a line at its head would read, its budget as resolved (the narrate model's and the
+   *  player's ceiling, the lesser holding) and its cut on the path (budget.ts `WindowView`); read again with the plan.
+   *  Absent on a card's view with no story. */
+  window?: WindowView
   greetings: readonly Greeting[] // the openings: a story starts with one (greet, by index) or, with none, with the player's line
   guard: number // must-nots check enforces: a count, never the words
   lore: { entries: number; layers: number } // the card's size; what is readable now is on the node

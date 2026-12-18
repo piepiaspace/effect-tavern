@@ -46,12 +46,12 @@ test("a story's cut is the same in the CLI, the preview, the live turn, and afte
     for (let k = 1; k <= 14; k++) await collect(lib.submit(story, { kind: "advance", input: { text: mark(k) } }))
     await Effect.runPromise(lib.drain)
     const cli = host(handle(lib))
-    const cut = lib.budget(story).cut!
+    const cut = lib.storyView(story).window!.cut!
     assert.ok(cut.cutAfter !== undefined, "fourteen scenes pass a 6000-token ceiling")
     const preview = lib.preview({ facet: "story", storyId: story })
     assert.ok(preview.facet === "story")
     assert.deepEqual(preview.story.window.cut, cut)
-    assert.deepEqual((await cli.budget(story)).cut, cut)
+    assert.deepEqual((await cli.card(story)).window?.cut, cut)
 
     // the turn the model is sent starts right after the cut: the first scene it holds is the cut's child
     narrated.length = 0
@@ -64,7 +64,7 @@ test("a story's cut is the same in the CLI, the preview, the live turn, and afte
       .find((n) => sent.includes(n.input.text))!
     assert.equal(first.parent, cut.cutAfter)
     await Effect.runPromise(lib.drain)
-    const after: Cut = lib.budget(story).cut!
+    const after: Cut = lib.storyView(story).window!.cut!
     await Effect.runPromise(lib.close)
     data.close()
 
@@ -86,12 +86,12 @@ test("a story's cut is the same in the CLI, the preview, the live turn, and afte
           default: { provider: ProviderId.make("p"), model: ModelId.make("m") },
           budget: { ceiling: 6000 },
         })
-        const view = reopened.budget(story)
+        const view = reopened.storyView(story).window!
         assert.deepEqual([view.budget.model, view.budget.binds, view.cut], [984_000, "player", after], cache)
         const shown = reopened.preview({ facet: "story", storyId: story })
         assert.ok(shown.facet === "story")
         assert.deepEqual(shown.story.window.cut, after, cache)
-        assert.deepEqual((await host(handle(reopened)).budget(story)).cut, after, cache)
+        assert.deepEqual((await host(handle(reopened)).card(story)).window?.cut, after, cache)
       }
     } finally {
       await Effect.runPromise(reopened.close)

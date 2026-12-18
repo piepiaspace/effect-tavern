@@ -473,7 +473,7 @@ const writeProvider = (run: () => Provider | undefined): Promise<void> =>
       if (!entry) return
       const { id, ...body } = entry
       registry.set(providers, await req("PUT /providers/:id", { params: { id }, payload: body }))
-      await fetchRouting()
+      await rerouted(req("GET /routing"))
     }))
 export const putProvider = (entry: Provider): Promise<void> => writeProvider(() => entry)
 export const patchProvider = (id: Provider["id"], fn: (p: Provider) => Provider): Promise<void> =>
@@ -483,7 +483,7 @@ export const patchProvider = (id: Provider["id"], fn: (p: Provider) => Provider)
   })
 export const deleteProvider = async (id: string): Promise<void> => (
   registry.set(providers, await req("DELETE /providers/:id", { params: { id } })),
-  await fetchRouting()
+  await rerouted(req("GET /routing"))
 )
 export type { ListedModel as Listed } from "@effect-tavern/provider/src/providers.ts"
 export const listModels = (id: string): Promise<Listed[]> => req("GET /providers/:id/models", { params: { id } })
@@ -519,15 +519,14 @@ export const testDecision = async (): Promise<DecisionProbe> => {
   return req("POST /decision/test")
 }
 export const fetchRouting = async (): Promise<void> => registry.set(routing, await req("GET /routing"))
+/** The routing row after a write that may move a story's window: its view is read again (stage-sync.ts), plan and all. */
+const rerouted = async (row: Promise<Routing>): Promise<void> => registry.set(routing, await stage.wrote(row))
 let routingWrite: Promise<void> = Promise.resolve()
 /** Each click edits the route acknowledged by the previous write, even when several clicks arrive together. */
 export const putRouting = (edit: (r: Routing) => Routing): Promise<void> =>
   (routingWrite = routingWrite
     .catch(() => {})
-    .then(async () => {
-      const next = edit(registry.get(routing))
-      registry.set(routing, await req("PUT /routing", { payload: next }))
-    }))
+    .then(() => rerouted(req("PUT /routing", { payload: edit(registry.get(routing)) }))))
 export const fetchHats = async (): Promise<void> => registry.set(hats, await req("GET /hats"))
 export const putHat = ({ id, ...body }: Hat): Promise<void> =>
   writes.hat.run(id, async () => registry.set(hats, await req("PUT /hats/:id", { params: { id }, payload: body })))
