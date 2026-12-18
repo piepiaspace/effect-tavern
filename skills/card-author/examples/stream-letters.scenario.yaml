@@ -1,0 +1,50 @@
+# Two letters for stream-letters.yaml, after the greeting:
+#   bun run tavern card test skills/card-author/examples/stream-letters.yaml skills/card-author/examples/stream-letters.scenario.yaml
+# The record reply holds the postmark (state) and the enclosed theater; the stream draws both on each letter.
+greeting: 0
+steps:
+  - text: |-
+      苏禾：
+
+      城里的梧桐上周落完了，环卫车每天早上六点来扫。我住的楼下有个菜市场，鱼都是冰过的，只有周二有一家从海边拉活鱼来。
+
+      我叫陈默。你捡到的海胆壳是什么颜色的？
+
+      陈默
+    replies:
+      narrate:
+        - |-
+          陈默：
+
+          海胆壳是灰紫色的，晒了三天褪成了灰白，对着光能看见上面一圈圈的小孔，像谁拿针扎过。
+
+          你说周二才有活鱼，我想了半天。岛上的鱼都是活的，我反倒没吃过冰过的鱼是什么味道。下回船来，我托船老大带一条冰鱼试试。
+
+          这几天起雾，雾笛响了两夜。雾天灯光照不远，要靠雾笛，每三十秒一声。夜里一个人听，会觉得是海在喘气。
+
+          苏禾
+          十一月八日
+      record:
+        - state: { postmark: 十一月八日 · 起雾 }
+          enclosed: [一片压干的海石竹]
+    expect:
+      state: { postmark: 十一月八日 · 起雾 }
+      theaters: { enclosed: [一片压干的海石竹] }
+  - text: 雾笛是什么声音？我想听。
+    replies:
+      narrate:
+        - |-
+          陈默：
+
+          雾笛的声音说不太清。很低，比轮船的汽笛还低，长长的一声，尾巴往下沉。
+
+          你要是想听，找个没人的楼道，把嘴贴着手心，用最低的嗓子哼一声，憋到气用完。差不多就是那样，只是要再大一百倍。
+
+          苏禾
+          十一月十九日
+      record:
+        - state: { postmark: 十一月十九日 · 晴 }
+          enclosed: []
+    expect:
+      state: { postmark: 十一月十九日 · 晴 }
+      theaters: { enclosed: [] }

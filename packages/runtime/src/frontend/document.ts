@@ -262,13 +262,6 @@ const buildPreludeScript = (initialSnapshot: FrontendSnapshot, singleConsumed: s
       if (payload !== undefined) action.payload = payload;
       return command({ kind: "act", action: action });
     },
-    send: function(text, options) {
-      var input = { text: String(text) };
-      var o = options || {};
-      if (o.note !== undefined) input.note = String(o.note);
-      if (o.invoke !== undefined) input.invoke = o.invoke;
-      return command({ kind: "advance", input: input });
-    },
     setField: function(patches, nodeId) { return command(at({ kind: "setField", patches: patches }, nodeId)); },
     greet: function(opening) {
       var o = opening || {};

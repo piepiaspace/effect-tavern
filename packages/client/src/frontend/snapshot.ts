@@ -27,6 +27,7 @@ import { composition } from "../composition.ts"
 import {
   draft,
   drafting,
+  emptyStory,
   isOptimisticCheckout,
   log,
   revision,
@@ -35,7 +36,7 @@ import {
   storyPlan,
   working,
 } from "../turn-state.ts"
-import { path } from "../reading-line.ts"
+import { childrenByParent, path } from "../reading-line.ts"
 import { registry } from "../atom.ts"
 import { turn } from "../turn.ts"
 import { runInFlight } from "../run-id.ts"
@@ -101,6 +102,10 @@ export const floorOf = (nodes: ReadonlyMap<NodeId, Node>, id: NodeId | null): nu
   return n
 }
 
+/** A turn's versions: the committed turns under its parent, oldest first (a sibling still being written is its run's). */
+const siblingsOf = (n: Node): readonly number[] =>
+  (registry.get(childrenByParent).get(n.parent) ?? [n]).filter((s) => s.proseStatus !== "pending").map((s) => s.id)
+
 /** The committed line up to `id` (root first), as a view's history reads it. */
 const lineTo = (nodes: ReadonlyMap<NodeId, Node>, id: NodeId): readonly CommittedTurnView[] => {
   const chain: Node[] = []
@@ -110,7 +115,7 @@ const lineTo = (nodes: ReadonlyMap<NodeId, Node>, id: NodeId): readonly Committe
     chain.unshift(n)
     at = n.parent
   }
-  return readerLine(chain).line
+  return readerLine(chain, siblingsOf).line
 }
 
 /** A view's snapshot of the committed turn it stands on (`node`; none on an empty story: the card's starting state),
@@ -129,8 +134,10 @@ export const buildNodeSnapshot = (input: {
 }): FrontendSnapshot => {
   const node = input.node
   const compiled = compiledStateFor(input.card)
-  const state = node?.latestContext?.state ?? node?.state ?? (node ? {} : (compiled?.initial ?? {}))
-  const derived = node?.latestContext?.derived ?? node?.derived ?? {}
+  // an empty story: the card's starting state and what its code derives from it, as the story's host read them
+  const start = node ? undefined : registry.get(emptyStory)
+  const state = node?.latestContext?.state ?? node?.state ?? (node ? {} : (start?.state ?? compiled?.initial ?? {}))
+  const derived = node?.latestContext?.derived ?? node?.derived ?? start?.derived ?? {}
   const meta = compiled ? fieldMeta(compiled, state) : {}
   const media = projectFrontendMedia({
     catalogs: input.card.catalogs,
@@ -143,7 +150,7 @@ export const buildNodeSnapshot = (input: {
     ? null
     : last?.id === node.id
       ? last
-      : committedTurn(node, input.number ?? floorOf(registry.get(log).nodes, node.id))
+      : committedTurn(node, input.number ?? floorOf(registry.get(log).nodes, node.id), siblingsOf(node))
   return projectFrontendSnapshot({
     view: input.view,
     latest: input.latest,
@@ -166,8 +173,10 @@ export const buildNodeSnapshot = (input: {
 }
 
 /** The committed line as the reader's head views read it: the settled path (a pending head is the run's), at floors. */
-export const createReaderLine = (settled: () => readonly Node[]): (() => readonly CommittedTurnView[]) =>
-  createMemo(() => readerLine(settled()).line)
+export const createReaderLine = (settled: () => readonly Node[]): (() => readonly CommittedTurnView[]) => {
+  const versions = read(childrenByParent)
+  return createMemo(() => (versions(), readerLine(settled(), siblingsOf).line))
+}
 
 /** The run in flight as a view sees it, apart from the line: where its turn will stand and its node once written. A
  *  memo that a frame of prose does not wake: the text goes on its own (`createReaderDraftText`). */
@@ -250,7 +259,7 @@ export const runReaderControl = (signal: FrontendControlSignal): void => {
 
 /** The snapshot of a head view as the client holds the story now: what a call's answer carries. */
 const readerSnapshot = (view: ViewSpec, card: CardView): FrontendSnapshot => {
-  const { line } = readerLine(registry.get(path))
+  const { line } = readerLine(registry.get(path), siblingsOf)
   const nodes = registry.get(log).nodes
   const head = line.at(-1)
   const busy = registry.get(working)

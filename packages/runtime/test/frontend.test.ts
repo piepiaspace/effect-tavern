@@ -41,6 +41,7 @@ const committed = (
   t: Pick<CommittedTurnView, "id" | "number" | "prose"> & Partial<CommittedTurnView>,
 ): CommittedTurnView => ({
   parentId: null,
+  siblings: [t.id],
   input: { text: "" },
   proseStatus: "generated",
   theaters: {},
@@ -693,8 +694,9 @@ describe("frontend/document", () => {
     const input = await viewNode(card)
     expect(input.node).toBeUndefined()
     expect(input.where).toBe("an empty story")
-    expect(input.empty).toEqual({ applicableViews: ["rich"] })
+    expect(input.empty).toEqual({ state: { gold: 3 }, derived: {}, applicableViews: ["rich"] })
     const reports = previewFrontendViews(input)
+    expect(reports[0].snapshot).toMatchObject({ turn: null, state: { gold: 3 } })
     expect(reports.map((r) => [r.id, r.mounted, r.reason])).toEqual([
       ["rich", true, undefined],
       ["poor", false, "guard-false"],

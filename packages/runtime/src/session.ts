@@ -264,10 +264,16 @@ export const makeSession = ({
     }
     /** The story before its first turn: each guarded view's `when` judged on the card's starting state, as a node's. */
     const emptyStory = (): EmptyStory => {
-      if (!views.some((v) => v.when)) return {}
+      if (!views.length) return {}
       const start = derived.at([])
       const matches = nodeCondition(start.state, [], () => start.context())
-      return { applicableViews: views.filter((v) => v.when && matches(v.when)).map((v) => v.id) }
+      return {
+        state: start.state,
+        derived: start.derived,
+        ...(views.some((v) => v.when) && {
+          applicableViews: views.filter((v) => v.when && matches(v.when)).map((v) => v.id),
+        }),
+      }
     }
 
     return { ...pipeline, moveHead, toTimeline, emptyStory }

@@ -483,6 +483,7 @@ const run = async () => {
       turn: {
         id: 0,
         parentId: null,
+        siblings: [0],
         number: 1,
         input: { text: "" },
         prose: "晚风拂过。",

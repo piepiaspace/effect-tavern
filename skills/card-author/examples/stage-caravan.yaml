@@ -1,0 +1,798 @@
+# An L4 card: a stage with no greeting and minimal chrome. Opened, the empty story is its zeroth frame: the player
+# shapes a traveler through the card's own act (tavern.previewAct, nothing written, the derived values shown live),
+# then sets out, and tavern.advance({ action }) lands the first turn. The same stage carries on as the play screen:
+# the road, water and strength, the day narrated, the moves (each a narrated turn moved by card.logic.act), a journey
+# log over a bounded history, stop, retry and reword, and the way back to a new traveler at the end.
+# A stage of a card with no greeting mounts on the empty story unsaid (mountOnEmpty), so this one says nothing of it.
+# Verified by packages/runtime/test/view-cards.test.ts: zero lint diagnostics, the scenario plays, the views project.
+id: stage-caravan
+title: 驼铃
+summary: |-
+  从石门驿到月泉，十站沙路。出发前你定下自己是谁、带什么；路上每一天赶路、歇脚还是换水，由骰子和你的本事说了算。示例卡，演示在空故事上捏人、接着做游玩界面的 stage 视图。
+version: "1.0"
+source: hand
+persona:
+  text: |-
+    你是一个要穿过沙路去月泉的行人。名字、出身、本事和行囊，出发前由你自己定下。
+fiction:
+  - id: road
+    label: 沙路
+    text: |-
+      从石门驿往西到月泉，十站路：黑戈壁，风蚀城，枯井，白碱滩，鸣沙梁，骆驼刺坡，废烽燧，盐泽，红柳湾，然后是月泉。月泉之前没有水源。路上能换到水的只有两处：白碱滩刮盐的盐工，废烽燧里守烽的老人，他们自己的水也是一囊一囊省下来的。
+      行人牵一峰骆驼。骆驼认得哪里有风要来，不认得路。
+  - id: day
+    label: 一天的写法
+    text: |-
+      每一轮写行人的一天，用第二人称。这一天发生了什么（走了几站，走岔了，歇了脚，换没换到水，水喝完了，倒下或者到了），这一轮说过的事里都有，照着写：没说到的站不要到，没说换到的水不要有。换水不过夜，和前一轮是同一天。
+      写身体和眼前：沙的颜色和温度，骆驼的脾气，水囊晃起来的声音，风从哪边来。两到四段。不替行人决定下一步，不在结尾总结这一天的意义。
+greetings: []
+state:
+  schema:
+    type: object
+    properties:
+      traveler:
+        type: object
+        x-label: 行人
+        x-authority: logic
+        properties:
+          name: { type: string, maxLength: 12, x-label: 名字 }
+          origin: { enum: [驿卒, 牧驼人, 商家子], x-label: 出身 }
+          legs: { type: integer, minimum: 1, maximum: 6, x-label: 脚力 }
+          eyes: { type: integer, minimum: 1, maximum: 6, x-label: 识途 }
+          tongue: { type: integer, minimum: 1, maximum: 6, x-label: 口才 }
+          kit:
+            type: array
+            maxItems: 2
+            x-label: 行囊
+            items: { enum: [水囊, 罗盘, 皮帐, 盐砖] }
+        required: [name, origin, legs, eyes, tongue, kit]
+      road:
+        type: object
+        x-label: 路上
+        x-authority: logic
+        properties:
+          at: { type: integer, minimum: 0, maximum: 10, x-label: 第几站 }
+          day: { type: integer, minimum: 0, maximum: 99, x-label: 第几天 }
+          water: { type: integer, minimum: 0, maximum: 12, x-label: 水 }
+          stamina: { type: integer, minimum: 0, maximum: 9, x-label: 体力 }
+          sky: { enum: [晴, 风, 沙暴], x-label: 天色 }
+          traded: { type: boolean, x-label: 这一站换过水, x-hidden: true }
+        required: [at, day, water, stamina, sky, traded]
+    required: [traveler, road]
+  # The traveler before anyone is shaped: one point in each, the base of the creation screen. No name yet is the mark
+  # of a story that has not set out.
+  initial:
+    traveler: { name: "", origin: 驿卒, legs: 1, eyes: 1, tongue: 1, kit: [] }
+    road: { at: 0, day: 0, water: 6, stamina: 4, sky: 晴, traded: false }
+over:
+  any:
+    - { path: /road/at, op: gte, value: 10 }
+    - all:
+        - { path: /road/day, op: gt, value: 0 }
+        - { path: /road/stamina, is: 0 }
+# Every field is card.logic's (x-authority: logic), so record has nothing to judge: the day's facts are the act's.
+pipeline:
+  record: false
+  dream: false
+logic: |-
+  const STATIONS = ["石门驿", "黑戈壁", "风蚀城", "枯井", "白碱滩", "鸣沙梁", "骆驼刺坡", "废烽燧", "盐泽", "红柳湾", "月泉"]
+  const PEOPLE = { 4: "白碱滩的盐工", 7: "废烽燧的守烽老人" }
+  const ORIGINS = { 驿卒: "legs", 牧驼人: "eyes", 商家子: "tongue" }
+  const KIT = ["水囊", "罗盘", "皮帐", "盐砖"]
+  const NEED = { 晴: 5, 风: 7, 沙暴: 9 }
+  const POINTS = 4
+  const LAST = STATIONS.length - 1
+  const CN = ["零", "一", "两", "三", "四", "五", "六", "七", "八", "九", "十", "十一", "十二"]
+
+  const staminaMax = (t) => 3 + t.legs
+  const restGain = (t) => (t.kit.includes("皮帐") ? 3 : 2)
+  const d6 = (random) => 1 + Math.floor(random() * 6)
+  const drawSky = (random) => {
+    const r = random()
+    return r < 0.55 ? "晴" : r < 0.85 ? "风" : "沙暴"
+  }
+  /** The chance a day's travel finds the next station: a d6 and the traveler's eyes against the sky's need. */
+  const odds = (t, sky) => {
+    const need = NEED[sky] - t.eyes - (t.kit.includes("罗盘") ? 1 : 0)
+    return Math.max(0, Math.min(6, 7 - need)) / 6
+  }
+  const epithet = (t) => {
+    const stats = [["legs", "腿快的"], ["eyes", "认得路的"], ["tongue", "嘴巧的"]].map(([k, word]) => [t[k], word])
+    const values = stats.map(([v]) => v)
+    if (Math.max(...values) - Math.min(...values) <= 1) return "样样会一点的" + t.origin
+    return stats.sort((a, b) => b[0] - a[0])[0][1] + t.origin
+  }
+
+  export function derive(state) {
+    const t = state.traveler
+    const r = state.road
+    return {
+      ready: t.name !== "",
+      epithet: epithet(t),
+      stations: STATIONS,
+      station: STATIONS[r.at],
+      staminaMax: staminaMax(t),
+      odds: Math.round(odds(t, r.sky) * 100),
+      rest: restGain(t),
+      people: PEOPLE[r.at] && !r.traded ? PEOPLE[r.at] : null,
+    }
+  }
+
+  function create(state, p, random) {
+    if (state.traveler.name) throw new Error("这一趟已经出发了")
+    if (!p || typeof p !== "object") throw new Error("先定下你是谁")
+    const name = String(p.name ?? "").trim() || "无名"
+    if ([...name].length > 12) throw new Error("名字长了，十二个字以内")
+    const origin = p.origin
+    if (!(origin in ORIGINS)) throw new Error("出身是驿卒、牧驼人、商家子之一")
+    const add = {}
+    for (const k of ["legs", "eyes", "tongue"]) {
+      const v = p[k] ?? 0
+      if (!Number.isInteger(v) || v < 0 || v > 3) throw new Error("每样本事至多加三点")
+      add[k] = v
+    }
+    const spent = add.legs + add.eyes + add.tongue
+    if (spent > POINTS) throw new Error("多分了 " + (spent - POINTS) + " 点")
+    const kit = Array.isArray(p.kit) ? p.kit : []
+    if (kit.length > 2 || new Set(kit).size !== kit.length || kit.some((k) => !KIT.includes(k)))
+      throw new Error("行囊只装得下两样不同的东西")
+    const traveler = { name, origin, legs: 1 + add.legs, eyes: 1 + add.eyes, tongue: 1 + add.tongue, kit }
+    traveler[ORIGINS[origin]] += 1
+    const sky = drawSky(random)
+    const road = {
+      at: 0,
+      day: 1,
+      water: 6 + (kit.includes("水囊") ? 3 : 0),
+      stamina: staminaMax(traveler),
+      sky,
+      traded: false,
+    }
+    const carried = kit.length ? "带着" + kit.join("和") : "除了水什么也没多带"
+    return {
+      state: { traveler, road },
+      events: ["出发"],
+      narrative: [
+        name + "，" + origin + "出身，" + carried + "，" + CN[road.water] + "囊水，牵着骆驼从石门驿往西走，要去十站外的月泉。",
+        "出发这天" + { 晴: "天晴，没有风。", 风: "刮着西风。", 沙暴: "天边压着一道黄墙，沙暴要来。" }[sky],
+      ],
+    }
+  }
+
+  /** A day's water: one skin; with none left, the thirst takes strength instead. */
+  function drink(road, told) {
+    if (road.water > 0) road.water -= 1
+    else {
+      road.stamina = Math.max(0, road.stamina - 1)
+      told.push("水囊早空了，嘴唇裂了口子。")
+    }
+  }
+
+  function nextDay(road, random, told) {
+    road.day += 1
+    road.sky = drawSky(random)
+    if (road.stamina === 0) told.push("倒在了沙里，再没站起来。")
+    else if (road.sky !== "晴") told.push(road.sky === "风" ? "傍晚起了风。" : "入夜，西边起了沙暴。")
+  }
+
+  function travel(t, road, random) {
+    const told = []
+    const total = d6(random) + t.eyes + (t.kit.includes("罗盘") ? 1 : 0)
+    const need = NEED[road.sky]
+    const from = road.at
+    if (total >= need) {
+      const steps = total >= need + 3 && t.legs >= 3 && road.at < LAST - 1 ? 2 : 1
+      road.at += steps
+      road.traded = false
+      told.push((steps === 2 ? "一口气赶了两站，" : "走了一站，") + "从" + STATIONS[from] + "到了" + STATIONS[road.at] + "。")
+    } else {
+      told.push(road.sky === "沙暴" ? "沙暴里看不见路，绕了一天，还在" + STATIONS[from] + "附近。" : "走岔了路，天黑时还没望见" + STATIONS[from + 1] + "。")
+    }
+    road.stamina = Math.max(0, road.stamina - (road.sky === "沙暴" ? 2 : 1))
+    drink(road, told)
+    if (road.at === LAST) told.push("望见月泉的红柳和泥墙了。")
+    else nextDay(road, random, told)
+    return { told, events: road.at === LAST ? ["到达"] : road.stamina === 0 ? ["倒下"] : [] }
+  }
+
+  function rest(t, road, random) {
+    const told = ["在" + STATIONS[road.at] + "歇了一天。"]
+    road.stamina = Math.min(staminaMax(t), road.stamina + restGain(t))
+    drink(road, told)
+    nextDay(road, random, told)
+    return { told, events: road.stamina === 0 ? ["倒下"] : [] }
+  }
+
+  function barter(t, road, random) {
+    const who = PEOPLE[road.at]
+    if (!who) throw new Error("这里没有人可以换水")
+    if (road.traded) throw new Error("这一站已经换过水了")
+    road.traded = true
+    const total = d6(random) + t.tongue + (t.kit.includes("盐砖") ? 2 : 0)
+    if (total < 6) return { told: [who + "摇头，说自己的水也不够。"], events: [] }
+    road.water = Math.min(12, road.water + 3)
+    return { told: ["跟" + who + "换到了三囊水。"], events: ["换到水"] }
+  }
+
+  export function act(state, action, env) {
+    if (action.type === "create") return create(state, action.payload, env.random)
+    const t = state.traveler
+    if (!t.name) throw new Error("先定下你是谁")
+    const road = { ...state.road }
+    if (road.at === LAST || road.stamina === 0) throw new Error("这一趟已经走完了")
+    const move = { travel, rest, barter }[action.type]
+    if (!move) throw new Error("没有这样走法：" + action.type)
+    const { told, events } = move(t, road, env.random)
+    return { state: { traveler: t, road }, events, narrative: told }
+  }
+lore: []
+guard: []
+views:
+  - id: caravan
+    label: 驼铃
+    surface: stage
+    # The host's top bar and side rail give way to one small floating capsule (the run, the inspector, the way back
+    # to the native reader): the stage is the whole screen, from the zeroth frame on.
+    chrome: minimal
+    # The journey log reads the last 12 turns; the rest is a tap away (tavern.earlier).
+    history: 12
+    html: |
+      <main class="sand">
+        <section id="make" class="make" hidden>
+          <header class="title">
+            <h1>驼铃</h1>
+            <p>石门驿 — 月泉 · 十站</p>
+          </header>
+          <form id="shape" class="shape" autocomplete="off">
+            <label class="name">
+              <span class="legend">名字</span>
+              <input id="name" maxlength="12" enterkeyhint="done" spellcheck="false">
+            </label>
+            <fieldset class="origins" id="origins">
+              <legend class="legend">出身</legend>
+            </fieldset>
+            <fieldset class="points">
+              <legend class="legend">本事 <span id="left"></span></legend>
+              <div id="stats"></div>
+            </fieldset>
+            <fieldset class="kit" id="kit">
+              <legend class="legend">行囊 <span>两样</span></legend>
+            </fieldset>
+          </form>
+          <aside class="portrait" aria-live="polite">
+            <p class="epithet" id="epithet"></p>
+            <h2 id="who"></h2>
+            <dl class="facts" id="facts"></dl>
+            <div class="told" id="told"></div>
+            <p class="fault" id="fault"></p>
+            <button id="go" class="go" type="button">出发</button>
+          </aside>
+        </section>
+
+        <section id="play" class="play" hidden>
+          <header class="bar" id="bar">
+            <div>
+              <p class="epithet" id="p-epithet"></p>
+              <h1 id="p-name"></h1>
+            </div>
+            <p class="day" id="day"></p>
+          </header>
+          <ol class="route" id="route" aria-label="沙路"></ol>
+          <div class="gauges" id="gauges">
+            <div class="gauge water"><span>水</span><i><b id="water-bar"></b></i><em id="water"></em></div>
+            <div class="gauge stamina"><span>体力</span><i><b id="stamina-bar"></b></i><em id="stamina"></em></div>
+          </div>
+          <article class="today" id="today">
+            <ul class="told" id="today-told"></ul>
+            <div class="prose" id="prose"></div>
+            <p class="lost" id="lost"></p>
+          </article>
+          <div class="moves" id="moves">
+            <label class="line"><span>附一句</span><input id="line" maxlength="80" enterkeyhint="go"></label>
+            <div class="buttons">
+              <button type="button" data-move="travel">赶路<small id="odds"></small></button>
+              <button type="button" data-move="rest">歇脚<small id="rest"></small></button>
+              <button type="button" data-move="barter" id="barter">换水<small id="people"></small></button>
+            </div>
+          </div>
+          <div class="run">
+            <button type="button" id="stop">停下</button>
+            <button type="button" id="retry">接着写这一天</button>
+            <button type="button" id="reword">换个写法</button>
+            <span class="said" id="said" role="status"></span>
+          </div>
+          <section class="ending" id="ending" hidden>
+            <p id="ending-text"></p>
+            <button type="button" id="again">再走一趟</button>
+          </section>
+          <details class="journey" id="journey">
+            <summary>沿途</summary>
+            <ol id="days"></ol>
+            <button type="button" id="more" class="more">更早的</button>
+          </details>
+        </section>
+      </main>
+    css: |
+      :root {
+        --sky: light-dark(#f4ecdd, #14151c);
+        --dune: light-dark(#ead8b8, #1d1c22);
+        --panel: light-dark(#fbf7ef, #1c1d26);
+        --ink: light-dark(#3a2e22, #ece3d3);
+        --soft: light-dark(#8a7762, #9d927f);
+        --faint: light-dark(#cdbb9c, #3b3a44);
+        --line: light-dark(#e2d4bb, #2b2c36);
+        --ochre: light-dark(#b0542a, #e5965f);
+        --water: light-dark(#357a90, #7cc0d4);
+        --life: light-dark(#7a8c3a, #b7c96b);
+        --serif: "Songti SC", "Noto Serif SC", "Source Han Serif SC", Georgia, serif;
+        --sans: system-ui, "PingFang SC", "Noto Sans SC", sans-serif;
+        font: 15px/1.7 var(--sans);
+        color: var(--ink);
+        background: linear-gradient(to bottom, var(--sky) 55%, var(--dune)) fixed;
+        -webkit-text-size-adjust: 100%;
+      }
+      html, body { margin: 0; min-height: 100%; }
+      [hidden] { display: none !important; }
+      button, input { font: inherit; color: inherit; }
+      button { cursor: pointer; -webkit-tap-highlight-color: transparent; }
+      button:focus-visible, input:focus-visible, label:has(input:focus-visible) {
+        outline: 2px solid var(--ochre);
+        outline-offset: 2px;
+      }
+      .sand {
+        box-sizing: border-box;
+        max-width: 60rem;
+        margin: 0 auto;
+        padding: max(56px, env(safe-area-inset-top)) clamp(16px, 5vw, 40px) max(32px, env(safe-area-inset-bottom));
+      }
+      .legend { display: block; margin-bottom: 8px; color: var(--soft); font-size: 13px; letter-spacing: 0.12em; }
+      .legend span { margin-left: 6px; letter-spacing: 0; }
+      fieldset { margin: 0; padding: 0; border: 0; min-width: 0; }
+
+      /* the zeroth frame */
+      .make { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 20rem); gap: 28px clamp(24px, 5vw, 56px); align-items: start; }
+      .title { grid-column: 1 / -1; }
+      .title h1 { margin: 0; font: 600 clamp(40px, 9vw, 64px)/1.05 var(--serif); letter-spacing: 0.2em; }
+      .title p { margin: 10px 0 0; color: var(--soft); letter-spacing: 0.16em; }
+      .shape { display: flex; flex-direction: column; gap: 26px; }
+      .name input {
+        box-sizing: border-box;
+        width: 100%;
+        padding: 6px 0;
+        border: 0;
+        border-bottom: 1.5px solid var(--faint);
+        background: none;
+        font: 500 24px/1.4 var(--serif);
+        letter-spacing: 0.08em;
+        border-radius: 0;
+      }
+      .name input:focus { outline: none; border-bottom-color: var(--ochre); }
+      .choices { display: grid; gap: 8px; }
+      .origins .choices { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+      .kit .choices { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+      .choice { position: relative; display: block; padding: 10px 12px; border-radius: 10px; background: var(--panel); box-shadow: inset 0 0 0 1px var(--line); cursor: pointer; transition: box-shadow 150ms ease; }
+      .choice input { position: absolute; opacity: 0; pointer-events: none; }
+      .choice b { display: block; font: 600 16px/1.4 var(--serif); }
+      .choice small { display: block; color: var(--soft); font-size: 12.5px; line-height: 1.5; }
+      .choice:has(input:checked) { box-shadow: inset 0 0 0 1.5px var(--ochre); }
+      .choice:has(input:checked) b { color: var(--ochre); }
+      .choice:has(input:disabled) { opacity: 0.45; cursor: default; }
+      .stat { display: grid; grid-template-columns: 3.5em minmax(0, 1fr) auto; align-items: center; gap: 4px 12px; padding: 6px 0; }
+      .stat b { font: 600 16px/1.4 var(--serif); }
+      .stat small { grid-column: 2; color: var(--soft); font-size: 12.5px; line-height: 1.4; }
+      .stat .pips { grid-column: 2; grid-row: 1; display: flex; gap: 4px; }
+      .stat .pips i { width: 14px; height: 14px; border-radius: 50%; box-shadow: inset 0 0 0 1.5px var(--faint); }
+      .stat .pips i.on { background: var(--ink); box-shadow: none; }
+      .stat .pips i.gift { background: var(--ochre); box-shadow: none; }
+      .stepper { grid-column: 3; grid-row: 1 / span 2; display: flex; gap: 6px; }
+      .stepper button { width: 36px; height: 36px; border: 0; border-radius: 50%; background: var(--panel); box-shadow: inset 0 0 0 1px var(--line); font-size: 18px; line-height: 1; }
+      .stepper button:disabled { opacity: 0.35; cursor: default; }
+      .portrait { position: sticky; top: 24px; display: flex; flex-direction: column; gap: 12px; padding: 22px; border-radius: 16px; background: var(--panel); box-shadow: inset 0 0 0 1px var(--line); }
+      .portrait.stale > :not(.go):not(.fault) { opacity: 0.45; }
+      .epithet { margin: 0; color: var(--ochre); font-size: 13px; letter-spacing: 0.14em; }
+      .portrait h2 { margin: -6px 0 0; font: 600 28px/1.3 var(--serif); letter-spacing: 0.06em; overflow-wrap: anywhere; }
+      .portrait h2.unnamed { color: var(--faint); }
+      .facts { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 4px 14px; margin: 0; font-size: 14px; }
+      .facts dt { color: var(--soft); }
+      .facts dd { margin: 0; font-variant-numeric: tabular-nums; }
+      .told { margin: 0; padding: 0; color: var(--soft); font: 14px/1.8 var(--serif); list-style: none; }
+      .told p, .told li { margin: 0; }
+      .fault { margin: 0; color: var(--ochre); font-size: 13px; }
+      .fault:empty { display: none; }
+      .go { margin-top: 4px; padding: 12px; border: 0; border-radius: 999px; background: var(--ochre); color: var(--panel); font: 600 17px/1.2 var(--serif); letter-spacing: 0.5em; text-indent: 0.5em; }
+      .go:disabled { opacity: 0.5; cursor: default; }
+
+      /* the road */
+      .play { max-width: 44rem; margin: 0 auto; display: flex; flex-direction: column; gap: 22px; }
+      .bar { display: flex; align-items: flex-end; justify-content: space-between; gap: 16px; }
+      .bar h1 { margin: 2px 0 0; font: 600 26px/1.2 var(--serif); letter-spacing: 0.06em; overflow-wrap: anywhere; }
+      .day { margin: 0; color: var(--soft); white-space: nowrap; font-variant-numeric: tabular-nums; }
+      .route { display: grid; grid-template-columns: repeat(11, minmax(0, 1fr)); margin: 0; padding: 0; list-style: none; }
+      .route li { position: relative; display: flex; flex-direction: column; align-items: center; gap: 6px; color: var(--faint); font-size: 11.5px; text-align: center; }
+      .route li::before { content: ""; position: absolute; top: 5px; left: -50%; width: 100%; height: 1.5px; background: currentColor; }
+      .route li:first-child::before { display: none; }
+      .route li i { position: relative; z-index: 1; width: 11px; height: 11px; border-radius: 50%; background: var(--sky); box-shadow: inset 0 0 0 1.5px currentColor; }
+      .route li.passed, .route li.here { color: var(--ink); }
+      .route li.passed i { background: currentColor; }
+      .route li.here i { background: var(--ochre); box-shadow: 0 0 0 4px color-mix(in srgb, var(--ochre) 25%, transparent); }
+      .route li.here span { color: var(--ochre); font-weight: 600; }
+      .route li span { writing-mode: vertical-rl; letter-spacing: 0.1em; line-height: 1.2; }
+      .gauges { display: grid; grid-template-columns: 1fr 1fr; gap: 12px 24px; }
+      .gauge { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; gap: 10px; font-size: 13px; color: var(--soft); }
+      .gauge i { height: 6px; border-radius: 3px; background: var(--line); overflow: hidden; }
+      .gauge b { display: block; height: 100%; border-radius: inherit; transition: width 500ms ease; }
+      .gauge.water b { background: var(--water); }
+      .gauge.stamina b { background: var(--life); }
+      .gauge em { font-style: normal; color: var(--ink); font-variant-numeric: tabular-nums; }
+      .today { min-height: 8rem; }
+      .today .told { margin-bottom: 14px; }
+      .today .told li::before { content: "· "; }
+      .prose p { margin: 0 0 1em; font: 17px/1.95 var(--serif); text-indent: 2em; overflow-wrap: anywhere; }
+      .today.writing .prose p:last-child::after { content: "▍"; margin-left: 2px; color: var(--soft); animation: blink 1s steps(2, start) infinite; }
+      @keyframes blink { to { visibility: hidden; } }
+      .lost { margin: 0; color: var(--ochre); font-size: 13px; }
+      .lost:empty { display: none; }
+      .moves { display: flex; flex-direction: column; gap: 12px; }
+      .line { display: flex; align-items: baseline; gap: 12px; color: var(--soft); font-size: 13px; }
+      .line input { flex: 1; min-width: 0; padding: 6px 0; border: 0; border-bottom: 1px solid var(--faint); border-radius: 0; background: none; font-size: 16px; }
+      .line input:focus { outline: none; border-bottom-color: var(--ochre); }
+      .buttons { display: grid; grid-template-columns: repeat(auto-fit, minmax(7rem, 1fr)); gap: 10px; }
+      .buttons button { display: flex; flex-direction: column; align-items: center; gap: 2px; padding: 12px 10px; border: 0; border-radius: 12px; background: var(--panel); box-shadow: inset 0 0 0 1px var(--line); font: 600 17px/1.3 var(--serif); letter-spacing: 0.2em; transition: box-shadow 150ms ease, transform 150ms ease; }
+      .buttons button small { font: 12px/1.4 var(--sans); color: var(--soft); letter-spacing: 0; }
+      .buttons button:not(:disabled):hover { box-shadow: inset 0 0 0 1.5px var(--ochre); }
+      .buttons button:not(:disabled):active { transform: scale(0.98); }
+      .buttons button:disabled { opacity: 0.45; cursor: default; }
+      .run { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 18px; min-height: 1.7em; font-size: 13px; }
+      .run button { padding: 4px 0; border: 0; background: none; color: var(--soft); text-decoration: underline; text-decoration-color: var(--faint); text-underline-offset: 4px; }
+      .run button:hover { color: var(--ink); }
+      .said { color: var(--ochre); }
+      .ending { display: flex; flex-direction: column; align-items: center; gap: 14px; padding: 20px 0; text-align: center; }
+      .ending p { margin: 0; font: 600 20px/1.6 var(--serif); letter-spacing: 0.08em; }
+      .ending button { padding: 10px 28px; border: 0; border-radius: 999px; background: var(--ochre); color: var(--panel); font: 600 15px/1.2 var(--serif); letter-spacing: 0.3em; }
+      .journey summary { cursor: pointer; color: var(--soft); font-size: 13px; letter-spacing: 0.16em; list-style: none; }
+      .journey summary::-webkit-details-marker { display: none; }
+      .journey summary::after { content: " ▾"; }
+      .journey[open] summary::after { content: " ▴"; }
+      .journey ol { margin: 12px 0 0; padding: 0; list-style: none; display: flex; flex-direction: column; gap: 10px; }
+      .journey li details summary { color: var(--ink); font: 14.5px/1.7 var(--serif); letter-spacing: 0; }
+      .journey li details summary::after { content: none; }
+      .journey li .prose { margin-top: 6px; padding-left: 12px; box-shadow: inset 1.5px 0 0 var(--line); }
+      .journey li .prose p { font-size: 15px; line-height: 1.85; margin-bottom: 0.6em; }
+      .more { margin-top: 10px; padding: 4px 0; border: 0; background: none; color: var(--soft); font-size: 13px; text-decoration: underline; text-decoration-color: var(--faint); text-underline-offset: 4px; }
+      @media (prefers-reduced-motion: reduce) {
+        .today.writing .prose p:last-child::after { animation: none; }
+        .gauge b, .buttons button, .choice { transition: none; }
+      }
+      @media (max-width: 640px) {
+        .make { grid-template-columns: minmax(0, 1fr); }
+        .portrait { position: static; }
+        .origins .choices { grid-template-columns: minmax(0, 1fr); }
+        .route li:not(.here) span { visibility: hidden; }
+        .gauges { grid-template-columns: minmax(0, 1fr); }
+      }
+    script: |
+      type Snap = typeof tavern.current
+      type State = Snap["state"]
+      type Origin = State["traveler"]["origin"]
+      type Kit = State["traveler"]["kit"][number]
+      type Turn = NonNullable<Snap["turn"]>
+      type Preview = Awaited<ReturnType<typeof tavern.previewAct>>
+      /** What this card's logic.derive returns. */
+      interface Derived {
+        readonly ready: boolean
+        readonly epithet: string
+        readonly stations: readonly string[]
+        readonly station: string
+        readonly staminaMax: number
+        readonly odds: number
+        readonly rest: number
+        readonly people: string | null
+      }
+      const derivedOf = (d: Readonly<Record<string, unknown>>) => d as unknown as Derived
+
+      const byId = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T
+      function make<K extends keyof HTMLElementTagNameMap>(tag: K, className?: string, text?: string) {
+        const node = document.createElement(tag)
+        if (className) node.className = className
+        if (text !== undefined) node.textContent = text
+        return node
+      }
+      function setParagraphs(host: HTMLElement, text: string, tag: "p" | "li" = "p") {
+        const parts = text.split(/\n+/).map((s) => s.trim()).filter(Boolean)
+        parts.forEach((part, i) => {
+          const p = host.children[i] as HTMLElement | undefined
+          if (!p) host.append(make(tag, undefined, part))
+          else if (p.textContent !== part) p.textContent = part
+        })
+        while (host.children.length > parts.length) host.lastElementChild!.remove()
+      }
+      const chance = (percent: number) => (percent >= 95 ? "十拿九稳" : percent <= 5 ? "没把握" : "把握" + "一二三四五六七八九"[Math.round(percent / 10) - 1] + "成")
+
+      let said = ""
+      function attempt(command: () => Promise<unknown>, done?: () => void) {
+        said = ""
+        command()
+          .then(() => done?.())
+          .catch((err: { code?: string; message?: string }) => {
+            // stale: the road moved under the click and the latest snapshot is already drawn; say so, plainly
+            said = err.code === "stale-revision" ? "路上刚有了变化，再看一眼。" : (err.message ?? "没走成")
+            draw(tavern.current)
+          })
+        draw(tavern.current)
+      }
+
+      // ── The zeroth frame: the traveler shaped through the card's own act, nothing written ──
+      const ORIGINS: readonly [Origin, string][] = [
+        ["驿卒", "跑惯了驿道，脚力多一点"],
+        ["牧驼人", "跟着驼群长大，识途多一点"],
+        ["商家子", "在柜台后长大，口才多一点"],
+      ]
+      const STATS = [
+        ["legs", "脚力", "体力的上限；够快时一天赶两站"],
+        ["eyes", "识途", "赶路时找得到下一站的把握"],
+        ["tongue", "口才", "跟路上的人换水"],
+      ] as const
+      const KITS: readonly [Kit, string][] = [
+        ["水囊", "多带三囊水"],
+        ["罗盘", "赶路多一分把握"],
+        ["皮帐", "歇脚多回一点体力"],
+        ["盐砖", "换水时好说话"],
+      ]
+      /** Which of the three each origin adds a point to (the card's logic says the same). */
+      const GIFT: Readonly<Record<Origin, (typeof STATS)[number][0]>> = { 驿卒: "legs", 牧驼人: "eyes", 商家子: "tongue" }
+      const POINTS = 4
+      const shape = { name: "", origin: "驿卒" as Origin, legs: 2, eyes: 1, tongue: 1, kit: ["水囊"] as Kit[] }
+      const spent = () => shape.legs + shape.eyes + shape.tongue
+
+      const nameInput = byId<HTMLInputElement>("name")
+      nameInput.addEventListener("input", () => {
+        shape.name = nameInput.value
+        reshape()
+      })
+      const originBox = make("div", "choices")
+      for (const [origin, note] of ORIGINS) {
+        const label = make("label", "choice")
+        const input = make("input")
+        input.type = "radio"
+        input.name = "origin"
+        input.value = origin
+        input.checked = shape.origin === origin
+        input.addEventListener("change", () => {
+          shape.origin = origin
+          reshape()
+        })
+        label.append(input, make("b", undefined, origin), make("small", undefined, note))
+        originBox.append(label)
+      }
+      byId("origins").append(originBox)
+      const statRows = STATS.map(([key, title, note]) => {
+        const row = make("div", "stat")
+        const pips = make("span", "pips")
+        const less = make("button", undefined, "−")
+        const more = make("button", undefined, "+")
+        less.type = more.type = "button"
+        less.setAttribute("aria-label", title + "减一")
+        more.setAttribute("aria-label", title + "加一")
+        less.addEventListener("click", () => {
+          shape[key] -= 1
+          reshape()
+        })
+        more.addEventListener("click", () => {
+          shape[key] += 1
+          reshape()
+        })
+        const stepper = make("span", "stepper")
+        stepper.append(less, more)
+        row.append(make("b", undefined, title), pips, make("small", undefined, note), stepper)
+        byId("stats").append(row)
+        return { key, pips, less, more }
+      })
+      const kitBox = make("div", "choices")
+      const kitInputs = KITS.map(([kit, note]) => {
+        const label = make("label", "choice")
+        const input = make("input")
+        input.type = "checkbox"
+        input.value = kit
+        input.checked = shape.kit.includes(kit)
+        input.addEventListener("change", () => {
+          shape.kit = input.checked ? [...shape.kit, kit] : shape.kit.filter((k) => k !== kit)
+          reshape()
+        })
+        label.append(input, make("b", undefined, kit), make("small", undefined, note))
+        kitBox.append(label)
+        return input
+      })
+      byId("kit").append(kitBox)
+
+      let shaped: Preview | null = null
+      let fault = ""
+      let asked = 0
+      let pause = 0
+      function reshape() {
+        drawShape()
+        clearTimeout(pause)
+        pause = setTimeout(previewShape, 80)
+      }
+      /** The act run on the starting state, as the first turn would run it (the same seed): what it shows is what
+       *  setting out lands. An older answer than the newest asked is dropped. */
+      async function previewShape() {
+        const ask = ++asked
+        try {
+          const result = await tavern.previewAct("create", { ...shape })
+          if (ask !== asked) return
+          shaped = result
+          fault = ""
+        } catch (err) {
+          if (ask !== asked) return
+          fault = (err as Error).message
+        }
+        drawShape()
+      }
+
+      function drawShape() {
+        byId("left").textContent = spent() < POINTS ? "还有 " + (POINTS - spent()) + " 点" : ""
+        for (const row of statRows) {
+          const base = 1 + shape[row.key]
+          const total = base + (GIFT[shape.origin] === row.key ? 1 : 0)
+          while (row.pips.children.length < 5) row.pips.append(make("i"))
+          ;[...row.pips.children].forEach((pip, i) => {
+            pip.className = i < base ? "on" : i < total ? "gift" : ""
+          })
+          row.pips.setAttribute("aria-label", String(total))
+          row.less.disabled = shape[row.key] === 0
+          row.more.disabled = shape[row.key] === 3 || spent() >= POINTS
+        }
+        for (const input of kitInputs) input.disabled = !input.checked && shape.kit.length >= 2
+
+        const portrait = byId("go").parentElement!
+        portrait.classList.toggle("stale", !!fault)
+        byId("fault").textContent = fault
+        byId<HTMLButtonElement>("go").disabled = !shaped || !!fault || tavern.current.status.busy
+        if (!shaped) return
+        const t = shaped.state.traveler
+        const d = derivedOf(shaped.derived)
+        const who = byId("who")
+        who.textContent = shape.name.trim() || "无名"
+        who.classList.toggle("unnamed", !shape.name.trim())
+        byId("epithet").textContent = d.epithet
+        const facts: [string, string][] = [
+          ["脚力 识途 口才", t.legs + " · " + t.eyes + " · " + t.tongue],
+          ["水", shaped.state.road.water + " 囊"],
+          ["体力", String(d.staminaMax)],
+          ["这天赶路", chance(d.odds)],
+        ]
+        byId("facts").replaceChildren(...facts.flatMap(([k, v]) => [make("dt", undefined, k), make("dd", undefined, v)]))
+        setParagraphs(byId("told"), (shaped.narrative ?? []).join("\n"))
+      }
+
+      byId("go").addEventListener("click", () =>
+        attempt(() => tavern.advance({ action: { type: "create", payload: { ...shape } } })),
+      )
+
+      // ── The road: the same stage once the first turn is under way ──
+      const route = byId("route")
+      const dayRows = new Map<number, { row: HTMLLIElement; drawn: string }>()
+      const lineInput = byId<HTMLInputElement>("line")
+
+      function move(type: "travel" | "rest" | "barter") {
+        const text = lineInput.value.trim()
+        attempt(
+          () => tavern.advance({ action: { type }, ...(text && { input: text }) }),
+          () => (lineInput.value = ""),
+        )
+      }
+      for (const button of document.querySelectorAll<HTMLButtonElement>("[data-move]"))
+        button.addEventListener("click", () => move(button.dataset.move as "travel" | "rest" | "barter"))
+      byId("stop").addEventListener("click", () => tavern.stop())
+      byId("retry").addEventListener("click", () => attempt(() => tavern.retry()))
+      byId("reword").addEventListener("click", () => attempt(() => tavern.reword()))
+      byId("again").addEventListener("click", () => attempt(() => tavern.checkout(null)))
+      byId("more").addEventListener("click", () => attempt(() => tavern.earlier(12)))
+
+      function drawRoute(stations: readonly string[], at: number) {
+        if (!route.children.length)
+          for (const name of stations) {
+            const li = make("li")
+            li.append(make("i"), make("span", undefined, name))
+            route.append(li)
+          }
+        ;[...route.children].forEach((li, i) => {
+          li.className = i < at ? "passed" : i === at ? "here" : ""
+          if (i === at) li.setAttribute("aria-current", "step")
+          else li.removeAttribute("aria-current")
+        })
+      }
+
+      function gauge(bar: string, label: string, value: number, max: number, unit: string) {
+        byId(bar).style.width = (max ? Math.min(1, value / max) * 100 : 0) + "%"
+        byId(label).textContent = value + unit
+      }
+
+      /** The days before today, newest first, one row each by turn id: a row is redrawn only when its turn moved. */
+      function drawJourney(turns: readonly Turn[], today: number | undefined) {
+        const past = turns.filter((t) => t.id !== today).reverse()
+        const keep = new Set(past.map((t) => t.id))
+        for (const [id, held] of dayRows) if (!keep.has(id)) held.row.remove(), dayRows.delete(id)
+        const list = byId("days")
+        let at: Element | null = list.firstElementChild
+        for (const turn of past) {
+          const drawn = JSON.stringify([turn.told, turn.prose, turn.input.text])
+          let held = dayRows.get(turn.id)
+          if (!held || held.drawn !== drawn) {
+            const row = held?.row ?? make("li")
+            const fold = make("details")
+            const prose = make("div", "prose")
+            setParagraphs(prose, turn.prose)
+            fold.append(make("summary", undefined, turn.told.join(" ") || turn.input.text || "……"), prose)
+            row.replaceChildren(fold)
+            held = { row, drawn }
+            dayRows.set(turn.id, held)
+          }
+          if (held.row !== at) list.insertBefore(held.row, at)
+          at = held.row.nextElementSibling
+        }
+        byId("journey").hidden = past.length === 0
+        byId("more").hidden = (turns[0]?.number ?? 1) <= 1
+      }
+
+      function draw(snap: Snap) {
+        document.documentElement.style.colorScheme = snap.theme.scheme
+        const making = snap.turn === null && !snap.draft
+        byId("make").hidden = !making
+        byId("play").hidden = making
+        if (making) return drawShape()
+
+        // The first run has no turn yet: the traveler just shaped stands in until it lands. A view that did not shape
+        // it (opened again mid-run, or the run began elsewhere) has only the day being written until the turn lands.
+        const sheet = snap.turn !== null ? { state: snap.state, derived: snap.derived } : shaped
+        const head = snap.turn
+        const draft = snap.draft
+        const writing = draft !== null && draft.nodeId !== head?.id
+        const idle = !snap.status.busy && !draft
+        for (const id of ["bar", "route", "gauges"]) byId(id).hidden = !sheet
+        const road = sheet?.state.road
+        const d = sheet ? derivedOf(sheet.derived) : null
+        if (sheet && road && d) {
+          byId("p-epithet").textContent = d.epithet
+          byId("p-name").textContent = sheet.state.traveler.name
+          byId("day").textContent = "第 " + road.day + " 天 · " + road.sky
+          drawRoute(d.stations, road.at)
+          gauge("water-bar", "water", road.water, 12, " 囊")
+          gauge("stamina-bar", "stamina", road.stamina, d.staminaMax, " / " + d.staminaMax)
+        }
+
+        const today = byId("today")
+        today.classList.toggle("writing", writing)
+        setParagraphs(byId("today-told"), (writing ? draft!.told : (head?.told ?? [])).join("\n"), "li")
+        setParagraphs(byId("prose"), writing ? draft!.text : (head?.prose ?? ""))
+        const lost = !writing && (head?.proseStatus === "failed" || head?.proseStatus === "stopped")
+        byId("lost").textContent = lost ? (head!.proseStatus === "stopped" ? "这一天写到一半停下了。" : "这一天没有写成。") : ""
+
+        const over = !writing && !!head?.over
+        byId("moves").hidden = over || !d
+        for (const button of document.querySelectorAll<HTMLButtonElement>("[data-move]")) button.disabled = !idle
+        if (d) {
+          byId("odds").textContent = chance(d.odds)
+          byId("rest").textContent = "体力 +" + d.rest
+          byId("barter").hidden = !d.people
+          byId("people").textContent = d.people ?? ""
+        }
+        byId("stop").hidden = !snap.status.runId
+        byId("retry").hidden = !(idle && lost)
+        byId("reword").hidden = !(idle && head?.proseStatus === "generated")
+        byId("said").textContent = said
+
+        byId("ending").hidden = !over
+        if (over && sheet && road && d) {
+          const name = sheet.state.traveler.name
+          byId("ending-text").textContent =
+            road.at === d.stations.length - 1
+              ? "第 " + road.day + " 天，" + name + "到了月泉。"
+              : "第 " + road.day + " 天，" + name + "倒在了" + d.station + "。"
+        }
+
+        drawJourney(snap.history ?? [], head?.id)
+      }
+
+      draw(tavern.current)
+      tavern.subscribe(draw)
+      if (tavern.current.turn === null) previewShape()

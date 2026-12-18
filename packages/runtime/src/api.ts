@@ -141,6 +141,10 @@ export type NodeDropChange = L.Change<TimelineNode> & { updated?: readonly Timel
  *  whose `when` holds on the card's starting state, as a node's `applicableViews` hold on its turn. */
 export interface EmptyStory {
   readonly applicableViews?: readonly string[]
+  /** Where the card has views: its starting state and what its code derives from it, what a view mounted there reads
+   *  as `state` and `derived`. */
+  readonly state?: Schema.Json
+  readonly derived?: Readonly<Record<string, Schema.Json>>
 }
 
 /** A story's log as a client reads it (`GET /nodes`): the revision it stands at, and the story before its first turn

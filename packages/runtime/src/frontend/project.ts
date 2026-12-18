@@ -303,8 +303,10 @@ export const previewFrontendViews = (input: FrontendPreviewInput): readonly Fron
     catalogs: input.catalogs,
     nodeMedia: node?.media,
   })
-  const state = node ? (node.latestContext?.state ?? node.state ?? {}) : input.compiledState.initial
-  const derived = node?.latestContext?.derived ?? node?.derived ?? {}
+  const state = node
+    ? (node.latestContext?.state ?? node.state ?? {})
+    : (input.empty?.state ?? input.compiledState.initial)
+  const derived = node?.latestContext?.derived ?? node?.derived ?? input.empty?.derived ?? {}
   const meta = fieldMeta(input.compiledState, state)
   const { line } = readerLine(input.history ?? (node ? [node] : []))
   const turn = line.at(-1) ?? null

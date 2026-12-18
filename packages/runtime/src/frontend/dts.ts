@@ -118,6 +118,9 @@ interface CommittedTurn {
   readonly parentId: number | null;
   /** Its floor: its place on the line from the root, the first turn 1. */
   readonly number: number;
+  /** Its versions: the committed turns under its parent, oldest first, itself among them (a swipe, a reword or an edit
+   *  adds one). \`tavern.checkout(id)\` of one moves the line to that version's newest leaf. */
+  readonly siblings: readonly number[];
   readonly heading?: string;
   readonly input: { readonly text: string; readonly note?: string };
   readonly prose: string;

@@ -1,0 +1,41 @@
+# The zeroth frame and two days on the road for stage-caravan.yaml, which has no greeting:
+#   bun run tavern card test skills/card-author/examples/stage-caravan.yaml skills/card-author/examples/stage-caravan.scenario.yaml
+# An `action` step lands a new turn moved by card.logic.act, as the stage's tavern.advance({ action }) does: the first
+# shapes the traveler on the empty story, the next ones are days. Each roll comes from its turn's seed, the same every
+# run. Record is off (every field is the logic's), so narrate alone is scripted.
+steps:
+  - action:
+      type: create
+      payload: { name: 阿古, origin: 牧驼人, legs: 1, eyes: 2, tongue: 1, kit: [水囊, 罗盘] }
+    replies:
+      narrate:
+        - |-
+          石门驿的土墙还是青灰色的，西风已经起来了，把驿旗扯得笔直。你把九囊水一囊一囊挂上驼鞍，罗盘揣进怀里，贴着心口凉了一下。
+          骆驼回头看你，喷了个响鼻。往西十站，是月泉。
+    expect:
+      state:
+        /traveler: { name: 阿古, origin: 牧驼人, legs: 2, eyes: 4, tongue: 2, kit: [水囊, 罗盘] }
+        /road: { at: 0, day: 1, water: 9, stamina: 5, sky: 风 }
+      events: [出发]
+      proseStatus: generated
+      over: false
+  - action: { type: travel }
+    text: 我数着骆驼的步子走。
+    replies:
+      narrate:
+        - |-
+          风是从正西来的，迎着脸。你低着头数骆驼的步子，数到三千就从头再数。
+          过了晌午，黑戈壁的石子一片黑亮，烫得隔着鞋底都觉得出来。天擦黑时望见了那堆垒起来的石头，路标后面就是今晚的站。傍晚风又大了一阵。
+    expect:
+      state:
+        /road: { at: 1, day: 2, water: 8, stamina: 4, sky: 风 }
+  - action: { type: rest }
+    replies:
+      narrate:
+        - |-
+          你在黑戈壁歇了一整天。骆驼跪在背风的石头后面，慢慢地反刍，下巴一错一错。
+          你喝水喝得很省，一口含半天才咽下去。到了夜里风停了，星星多得压人。
+    expect:
+      state:
+        /road: { at: 1, day: 3, water: 7, stamina: 5, sky: 晴 }
+      over: false

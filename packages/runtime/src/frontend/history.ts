@@ -7,11 +7,19 @@ import type { ViewHistory } from "./schema.ts"
 // from the log's path, `historyWindow` cuts the first snapshot's, `historyDelta` says what changed since what the view
 // holds, and `foldHistory` is the view's side of it (the prelude's `tavern.foldHistory` is the same fold).
 
-/** A node as a committed turn, at its floor on the line. */
-export const committedTurn = (n: TimelineNode, number: number): CommittedTurnView => ({
+/** A turn's versions as a host knows them: the committed turns under its parent, oldest first, itself among them. */
+export type SiblingsOf = (n: TimelineNode) => readonly number[]
+
+/** A node as a committed turn, at its floor on the line; `siblings`, unsaid, is the turn alone. */
+export const committedTurn = (
+  n: TimelineNode,
+  number: number,
+  siblings: readonly number[] = [n.id],
+): CommittedTurnView => ({
   id: n.id,
   parentId: n.parent,
   number,
+  siblings,
   ...(n.heading !== undefined && { heading: n.heading }),
   input: { text: n.input?.text ?? "", ...(n.input?.note ? { note: n.input.note } : {}) },
   prose: n.prose,
@@ -23,13 +31,15 @@ export const committedTurn = (n: TimelineNode, number: number): CommittedTurnVie
   ...(n.over && { over: n.over }),
 })
 
-const memo = new WeakMap<TimelineNode, Map<number, CommittedTurnView>>()
-/** The same node at the same floor is the same object, so a host compares entries by reference first. */
-const committedOf = (n: TimelineNode, number: number): CommittedTurnView => {
+const memo = new WeakMap<TimelineNode, Map<string, CommittedTurnView>>()
+/** The same node at the same floor among the same versions is the same object, so a host compares entries by reference
+ *  first. */
+const committedOf = (n: TimelineNode, number: number, siblings: readonly number[] | undefined): CommittedTurnView => {
   let at = memo.get(n)
   if (!at) memo.set(n, (at = new Map()))
-  let hit = at.get(number)
-  if (!hit) at.set(number, (hit = committedTurn(n, number)))
+  const key = `${number}:${siblings?.join(",") ?? ""}`
+  let hit = at.get(key)
+  if (!hit) at.set(key, (hit = committedTurn(n, number, siblings)))
   return hit
 }
 
@@ -38,11 +48,12 @@ const committedOf = (n: TimelineNode, number: number): CommittedTurnView => {
  *  parent meanwhile. */
 export const readerLine = (
   path: readonly TimelineNode[],
+  siblingsOf?: SiblingsOf,
 ): { readonly line: readonly CommittedTurnView[]; readonly pending?: TimelineNode } => {
   const last = path.at(-1)
   const pending = last?.proseStatus === "pending" ? last : undefined
   const settled = pending ? path.slice(0, -1) : path
-  return { line: settled.map((n, i) => committedOf(n, i + 1)), ...(pending && { pending }) }
+  return { line: settled.map((n, i) => committedOf(n, i + 1, siblingsOf?.(n))), ...(pending && { pending }) }
 }
 
 /** The first snapshot's history: the last `window` turns of the line, or all of it. */
