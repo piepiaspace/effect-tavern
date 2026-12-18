@@ -23,7 +23,6 @@ const MAX_LINES_RATCHET: Record<string, number> = {
   "packages/client/src/inspector.tsx": 1273,
   "packages/client/src/prompts-tab.tsx": 1242,
   "packages/runtime/src/lint.ts": 1175,
-  "packages/server/src/library.ts": 1181,
   "packages/runtime/src/request.ts": 1137,
   "packages/client/src/App.tsx": 1073,
   "packages/provider/src/call.ts": 1062,

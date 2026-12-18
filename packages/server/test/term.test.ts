@@ -10,7 +10,7 @@ import { createServer } from "node:http"
 import type { AddressInfo } from "node:net"
 import { Cause } from "effect"
 import { LibraryHeld, LibraryNewer } from "../src/errors.ts"
-import { NoModel } from "../src/library.ts"
+import { NoModel } from "@effect-tavern/provider/src/providers.ts"
 import { Refused } from "../src/shelf.ts"
 import {
   block,
