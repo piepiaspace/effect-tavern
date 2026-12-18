@@ -7,7 +7,7 @@ Source of truth: `packages/runtime/src/frontend/{schema,protocol,project,documen
 A card's `views` run inside an isolated `<iframe sandbox="allow-scripts">` with strict CSP (`connect-src 'none'`). Views never reach any LLM. A view is an ordinary web document in a box whose size the card declares: write standard HTML, CSS, and JS/TypeScript (transpiled with `sucrase`), or drop in a full single-file `<!doctype html>` app built with Vite/React/Vue/Pixi.
 
 - **Zero-view cards** remain fully playable through the host reader, `<Theater>`, and Readings page.
-- **A theater before a view.** Light text that folds out under a turn (an inner voice, a diary line) and a row of options are theaters the host draws natively: a theater with `surface: theater` sits in the reading flow, one with `surface: composer` offers its items above the composer. Reach for a view when the card needs drawing of its own: a meter, a portrait, a player, a map, a panel, a game.
+- **A theater before a view.** Light text that folds out under a turn (an inner voice, a diary line) and a row of options are theaters the host draws natively: a theater with `surface: theater` sits in the reading flow, one with `surface: composer` offers its items above the composer. Reach for a view when the card needs drawing of its own: a meter, a portrait, a player, a map, a panel, a game. A view folds its own content freely (§4); it never pushes the reading flow.
 
 ## 2. Schema (`ViewSpec`)
 
@@ -42,7 +42,7 @@ Every view's box is declared on `frame`; the host never asks the document for a 
 
 `width`, `height` and `weight` are CSS pixels (weight: a share), finite and above 0. `aspect` is a positive number or a `"W/H"` string (`16/9`), the notation catalog items use. A field the surface does not read is a `card check` error, `weight` off a dock included.
 
-- **`surface: "inline"`** (default): a box in the reading flow, always open. The host never folds, grows or shrinks it; a turn's box has its size before the view loads, so the reader never jumps. Content taller than the box scrolls inside the view's own document.
+- **`surface: "inline"`** (default): a box in the reading flow, always open. The host never grows or shrinks it; a turn's box has its size before the view loads, so the reader never jumps. Content taller than the box scrolls inside the view's own document.
   - `residency: "latest"` (default when `consumes` is empty): stays mounted in a stable tail slot across streaming, `record` settlement, and new turns (zero reloads, internal DOM/JS state preserved).
   - `residency: "turn"` (default when `consumes` is non-empty): mounts per turn where a consumed theater has a value (viewport-virtualized via a shared `IntersectionObserver`).
   - `residency: "past"`: mounts only on historical turns. Does **not** overlap `latest`, so a `latest` view and a `past` view may consume the same theater.
@@ -73,6 +73,8 @@ body {
 ```
 
 Content taller than the box scrolls the document, as any page does.
+
+**Folds are the document's own.** A `<details>` (or any fold the view writes) opens inside the box: the page reflows and scrolls, the box keeps its declared size. A side dock, a tall column that scrolls its own page, is the natural home for collapsible sections. Prefer native `<details>` with a styled `<summary>` (keyboard and screen readers come free), and update nodes in place on a new snapshot rather than rebuilding them, so a section stays as the player left it; `::details-content` with `interpolate-size: allow-keywords` animates the open in plain CSS where the browser has them. What a view cannot do is change its box: a fold that should push the reading flow open under a turn is a theater.
 
 A card brings all of its own CSS. Nothing the host page uses is visible inside the frame.
 
@@ -151,7 +153,7 @@ if (font) {
 - [`examples/starter.yaml`](../examples/starter.yaml) — an inline strip (`frame: { height: 112 }`) following the host's light and dark.
 - [`examples/status-view.yaml`](../examples/status-view.yaml) — a side dock that consumes `options` and falls back to chores of its own, with tabs and `tavern.fill`; a per-turn inline radio with a fixed look whose long broadcasts scroll inside it.
 - [`samples/ferry/ferry.yaml`](../../../samples/ferry/ferry.yaml) — an inline signboard with a portrait (`tavern.lightbox`), a bundled score, and a river that rises with the tide. Its `inner` theater has no view: switched on, it reads as a theater.
-- [`packages/runtime/test/cards/ri.yaml`](../../../packages/runtime/test/cards/ri.yaml) — a side-dock handbook consuming `inner` and `options` on the newest turn; earlier turns show `inner` as the host's own theater.
+- [`packages/runtime/test/cards/ri.yaml`](../../../packages/runtime/test/cards/ri.yaml) — a side-dock handbook consuming `inner` and `options` on the newest turn: the whisper a sealed `<details>` that each new turn reseals, the replies a fold the player keeps open or shut. Earlier turns show `inner` as the host's own theater.
 
 ## 8. Porting a SillyTavern Status Bar
 
@@ -159,7 +161,7 @@ A SillyTavern status bar is three things in one regex: numbers the model rewrite
 
 1. The numbers become `state` fields with `x-prompt` rules (`x-bands` for named ranges); `record` updates them after the prose.
 2. Side text (an inner voice, a diary entry, a summary line) becomes a theater; the host draws it under the turn. Suggested replies become a `surface: composer` theater.
-3. Only the drawing becomes a view, reading `state`, `meta` and `derived` from `tavern.current`. Choose its surface by what it is: a strip that belongs to the newest turn is an `inline` view with a declared `height`; a panel the player keeps at hand is a side dock. A fold the old bar opened inside the message is either a theater or the dock's own content, never an inline box that grows.
+3. Only the drawing becomes a view, reading `state`, `meta` and `derived` from `tavern.current`. Choose its surface by what it is: a strip that belongs to the newest turn is an `inline` view with a declared `height`; a panel the player keeps at hand is a side dock. A fold the old bar opened inside the message is a theater when it should push the reading flow, or a `<details>` in the dock's own document; an inline box never grows to fit it.
 
 ## 9. Authoring & Verification Loop
 

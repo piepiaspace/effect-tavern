@@ -58,9 +58,9 @@ The document is the card's own: the tavern adds no reset, fonts, colors or varia
 
 ## Surfaces and frames
 
-`frame` declares the view's box; the tavern never measures the page inside it, and content taller than the box scrolls inside the view.
+`frame` declares the view's box; the tavern never measures the page inside it, and content taller than the box scrolls inside the view. Folds are the page's own: a `<details>` opens inside the box, which keeps its size, so a side dock that scrolls its own column suits them best. A fold that should push the reading flow open under a turn is a theater.
 
-- `surface: "inline"` (default) is a box in the reading flow, as wide as the column and `frame.height` tall (240 by default), or shaped by `frame.aspect` (`16/9`) instead. It is always open: nothing folds or resizes it.
+- `surface: "inline"` (default) is a box in the reading flow, as wide as the column and `frame.height` tall (240 by default), or shaped by `frame.aspect` (`16/9`) instead. It is always open, and the tavern never resizes it.
   - `residency: "latest"` (default when `consumes` is omitted) stays alive in a stable tail slot across streaming and turn settlement with zero reloads.
   - `residency: "past"` appears on non-latest turns, so a card can pair a compact view of earlier turns with a live `latest` one over the same theater.
   - `residency: "turn"` (default when `consumes` is set) appears on every turn with a matching theater.
