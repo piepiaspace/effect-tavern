@@ -567,13 +567,6 @@ const tree = (world: World) => {
     `model\t${b.model}`,
     ...(cut ? [`window\t${cut.tokens}${cut.cutAfter === undefined ? "" : `, after #${cut.cutAfter}`}`] : []),
   ]
-  const storyRemove = (name: string) =>
-    Command.make(name, { id: storyId }, ({ id }) =>
-      hosted(async (host, c) => {
-        await host.drop(StoryId.make(id))
-        out(c.json ? JSON.stringify({ id, removed: true }) : `Removed ${id}`)
-      }),
-    ).pipe(Command.withDescription("Remove a story and all of its nodes"))
   const story = Command.make("story").pipe(
     Command.withDescription("Stories: create, list, read, export, policy, budget, remove"),
     Command.withSubcommands([
@@ -673,15 +666,20 @@ const tree = (world: World) => {
         hosted(async (host, c) => {
           const story = StoryId.make(id)
           if (Option.isSome(set)) await host.setStoryBudget(story, set.value ?? null)
-          const view = await host.budget(story)
+          // the window a line at the head would read, as the story's view carries it (resolved on the server)
+          const { window: view } = await host.card(story)
+          if (!view) throw new Error(`no story ${id}`)
           out(c.json ? JSON.stringify({ id, ...view }) : [`Story ${id}`, ...budgetLines(view)].join("\n"))
         }),
       ).pipe(
         Command.withDescription("Show a story's context budget and cut, or set its ceiling (tokens|model|install)"),
       ),
-      storyRemove("remove"),
-      // the old name, for one release
-      storyRemove("delete").pipe(Command.unlisted),
+      Command.make("remove", { id: storyId }, ({ id }) =>
+        hosted(async (host, c) => {
+          await host.drop(StoryId.make(id))
+          out(c.json ? JSON.stringify({ id, removed: true }) : `Removed ${id}`)
+        }),
+      ).pipe(Command.withDescription("Remove a story and all of its nodes")),
     ]),
   )
 

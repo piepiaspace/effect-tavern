@@ -472,7 +472,7 @@ export const handle = (
       .handle("setDecision", ({ payload }) => reply(() => (lib.decision.write(payload), lib.decision.read() ?? null)))
       .handle("testDecision", () => reply(() => lib.decision.test()))
       .handle("routing", () => reply(() => lib.routing.read()))
-      .handle("budget", ({ headers }) => reply(() => lib.budget(storyFromHeader(headers["x-tavern-story"]))))
+      .handle("budget", () => reply(() => lib.budget()))
       .handle("setRouting", ({ payload }) => reply(() => (lib.routing.write(payload), lib.routing.read()))),
   )
 

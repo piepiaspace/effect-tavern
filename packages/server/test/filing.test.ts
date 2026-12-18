@@ -3,7 +3,7 @@ import { vi } from "vite-plus/test"
 import type { NoteDeltaOp } from "@effect-tavern/runtime/src/context-engine/notes.ts"
 import { CardId, NodeId } from "@effect-tavern/runtime/src/ids.ts"
 import { hashUtf8 } from "@effect-tavern/runtime/src/storage.ts"
-// Calls filed at the store's seam (log.ts `Store` meta, session.ts `Filed`, sqlite.ts `store`): a node change and the
+// Calls filed at the store's seam (log.ts `Store` meta, session.ts `Filed`, sqlite-stories.ts `store`): a node change and the
 // calls that ride on it are one write batch; calls with no node change ride a node-less change under a node already
 // there; a turn that fails after its node landed files its failed call under it; an amend keeps the node's trace; a
 // filing that arrives after its story is gone writes nothing and throws nothing.

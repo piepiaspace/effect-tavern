@@ -1,0 +1,97 @@
+// The checkpoints wire: a working row read against its anchor (`get`), and a pin or a revert of it (`mutate`, as
+// checkpoint.ts `decideCheckpoint` decides). A revert writes the anchored value back through the gate of its kind: the
+// shelf for a card, the hat check for a hat (a name another hat holds refuses it), the layer decoder for a pack.
+import type { Card } from "@effect-tavern/runtime/src/card.ts"
+import type { Hat } from "@effect-tavern/runtime/src/fragment.ts"
+import { decodeStoredLayer } from "@effect-tavern/runtime/src/layer.ts"
+import type { Origin } from "@effect-tavern/runtime/src/library.ts"
+import { bundleAssetPaths } from "@effect-tavern/runtime/src/media.ts"
+import { deriveStanding, type CheckpointKind, type CheckpointMutation } from "@effect-tavern/runtime/src/storage.ts"
+import {
+  checkpointObject,
+  checkpointPersona,
+  CheckpointRefused,
+  checkpointValue,
+  decideCheckpoint,
+  decodeStoredHat,
+} from "./checkpoint.ts"
+import type { Data } from "./data.ts"
+import { readInput } from "./request-input.ts"
+import { Refused, type shelf } from "./shelf.ts"
+
+export const checkpointsWire = ({
+  data,
+  cards,
+  checkedHat,
+}: {
+  data: Data
+  cards: Pick<ReturnType<typeof shelf>, "revisionOf" | "restore">
+  checkedHat: (value: unknown, decode: (u: unknown) => Hat) => Hat
+}) => {
+  const readCheckpoint = (kind: CheckpointKind, id: string) => {
+    const saved = data.checkpoints.read(kind, id)
+    if (!saved) {
+      if (kind === "card")
+        throw new Refused({ code: "no-card", message: `no editable ${kind} for card ${id}`, status: 404 })
+      throw new CheckpointRefused({ detail: { code: "no-checkpoint" } })
+    }
+    const object = checkpointObject(checkpointValue(kind, saved.value))
+    const rev = kind === "card" ? cards.revisionOf(saved.raw) : undefined
+    const state = { working: { hash: object.hash, originEdited: !!saved.origin?.edited }, anchor: saved.anchor, rev }
+    const status = { standing: deriveStanding(object.hash, saved.anchor), ...(rev !== undefined && { rev }) }
+    return { object, state, status, origin: saved.origin, value: saved.value }
+  }
+  const revert = (kind: CheckpointKind, id: string, value: unknown, origin: Origin | undefined, edited: boolean) => {
+    switch (kind) {
+      case "card": {
+        const { edited: _edited, ...source } = origin ?? { via: "file" as const }
+        cards.restore(value, { ...source, ...(edited && { edited: true }) })
+        break
+      }
+      case "hat": {
+        const h = checkedHat(value, decodeStoredHat)
+        const name = h.name.trim()
+        const taken = name && data.hats.list().find((other) => other.id !== id && other.name.trim() === name)
+        if (taken)
+          throw new CheckpointRefused({
+            detail: {
+              code: "checkpoint-conflict",
+              conflict: { reason: "hat-name-taken", name: h.name, takenByHatId: taken.id },
+            },
+          })
+        data.hats.put(h)
+        break
+      }
+      case "pack":
+        data.packs.put(readInput(decodeStoredLayer, value))
+        break
+      case "persona":
+        data.personas.put(checkpointPersona(value))
+        break
+    }
+  }
+  return {
+    get: (kind: CheckpointKind, id: string) => readCheckpoint(kind, id).status,
+    mutate: (kind: CheckpointKind, id: string, request: CheckpointMutation) => {
+      const { object, state, status, origin, value } = readCheckpoint(kind, id)
+      const decision = decideCheckpoint(state, request, Date.now())
+      if (decision.code) throw new CheckpointRefused({ detail: decision })
+      if (decision.action === "unchanged") return status
+      if (decision.action === "pin") {
+        data.checkpoints.pin(
+          kind,
+          id,
+          object,
+          !!origin?.edited,
+          decision.updatedAt,
+          state.anchor?.hash,
+          kind === "card" ? bundleAssetPaths((value as Card).catalogs) : undefined,
+        )
+        const anchor = { hash: object.hash, updatedAt: decision.updatedAt, originEdited: !!origin?.edited }
+        return { standing: deriveStanding(object.hash, anchor), ...(state.rev !== undefined && { rev: state.rev }) }
+      }
+      revert(kind, id, data.checkpoints.body(decision.hash), origin, !!decision.originEdited)
+      return readCheckpoint(kind, id).status
+    },
+  }
+}

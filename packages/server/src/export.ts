@@ -7,7 +7,7 @@ import * as L from "@effect-tavern/runtime/src/log.ts"
 import { isComposerTheater, renderTheater, type Theater } from "@effect-tavern/runtime/src/theater.ts"
 import type { Turn } from "@effect-tavern/runtime/src/session.ts"
 import type { ObjectId } from "@effect-tavern/runtime/src/storage.ts"
-import type { StoryRow } from "./data.ts"
+import type { StoredStory as StoryRow } from "@effect-tavern/runtime/src/library.ts"
 
 export interface Exported {
   card: { id: string; title: string }

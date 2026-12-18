@@ -26,7 +26,8 @@ import { canonicalJson, hashUtf8, type CheckpointKind } from "@effect-tavern/run
 import { library } from "../src/library.ts"
 import type { Call } from "../src/turn.ts"
 import type { Filed } from "@effect-tavern/runtime/src/session.ts"
-import { open, traced } from "../src/data.ts"
+import { open } from "../src/data.ts"
+import { traced } from "../src/sqlite-calls.ts"
 
 const v9Schema = readFileSync(new URL("fixtures/v9.sql", import.meta.url), "utf8")
 const migratedEntry = (id: string, text: string) => ({

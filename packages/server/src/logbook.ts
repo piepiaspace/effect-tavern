@@ -64,7 +64,7 @@ export const levels: readonly Level[] = ["full", "turn", "quiet"]
 
 export interface Logbook {
   defect: (detail: string) => void
-  /** A node was saved without its calls (sqlite.ts `store`): one line, the story goes on. */
+  /** A node was saved without its calls (sqlite-stories.ts `store`): one line, the story goes on. */
   traceLost: (cause: unknown) => void
   /** The server is up (the banner; from here on the logbook speaks), or it could not start (the failure's block). */
   host(fact: { url: string; data: string; version: string; model?: string } | { failed: unknown }): void

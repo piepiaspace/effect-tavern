@@ -673,6 +673,7 @@ const en: Dict = {
     kindInput: "Your line",
     kindNote: "Note",
     kindReply: "Prose",
+    kindTold: "What happened",
     newStory: "Untitled",
     notePreview: "Note: {note}",
     opening: "Opening",

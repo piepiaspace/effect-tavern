@@ -24,7 +24,9 @@ export interface HistorySearchRequest {
 export interface HistorySearchHit {
   readonly nodeId: NodeId
   readonly turn: number
-  readonly kind: "input" | "note" | "reply"
+  /** The field the snippet is from: the player's line, the note, the prose, or what the turn told (projection.ts
+   *  `turnTold`), so a step with no prose is found by what happened in it. */
+  readonly kind: "input" | "note" | "reply" | "told"
   readonly snippet: string
 }
 

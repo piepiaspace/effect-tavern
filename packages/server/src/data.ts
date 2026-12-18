@@ -2,14 +2,12 @@
 import { linkSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs"
 import { basename, dirname, join } from "node:path"
 import { alive } from "./announce.ts"
+import { LibraryHeld } from "./errors.ts"
 import { openSqlite } from "./sqlite.ts"
 
-export { LibraryNewer, STORY_ROW, traced, type Data, type Hit, type Persona, type StoryRow } from "./sqlite.ts"
+/** The library a host opens (sqlite.ts). */
+export type Data = ReturnType<typeof openSqlite>
 
-/** A library another live process holds (its pid in the lock): what `open` refuses with, by a code the terminal words
- *  (term/explain.ts). */
-import { LibraryHeld } from "./errors.ts"
-export { LibraryHeld } from "./errors.ts"
 /** This process's locks, by lock file: how many opens hold each, and what lets it go. The last `close` releases it and
  *  takes its process listeners off, so a process that opens a library per command (tests, `run()` called again and
  *  again) leaves nothing locked behind it. */

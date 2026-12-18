@@ -1,6 +1,7 @@
 // Every player action is one SessionCommand, and a turn freezes its plan once pre-logic and the pure diverts have
 // settled (#348): the plan gates every call, a turn without prose lands as a node, and the plan streams back.
 import assert from "node:assert/strict"
+import { windowBudget } from "../src/budget.ts"
 import { fake, fakeDecision, fakeText, type FakeCall } from "@effect-tavern/provider"
 import { Cause, Effect, Exit, Stream } from "effect"
 import { test } from "vite-plus/test"
@@ -76,7 +77,7 @@ test("a move onto the boss tile writes the boss scene in the same turn; the move
   const walk = await played(S.advance({ action: { type: "move", payload: { to: "field" } } }))
   assert.deepEqual([walk.plan?.stages.narrate, walk.plan?.from.narrate], [false, "knot"])
   // the plan a line at the head would run, before its pre moves anything: the chapter's, and what it leaves unmet
-  const ahead = S.plan(plain, undefined)
+  const ahead = S.standing(plain, undefined, windowBudget()).plan
   assert.ok("stages" in ahead)
   assert.deepEqual(
     [ahead.from.narrate, ahead.from.lookup, ahead.from.record, ahead.stages.record, ahead.from.offstage],
@@ -91,11 +92,11 @@ test("a move onto the boss tile writes the boss scene in the same turn; the move
   const boss = await played(S.advance({ action: { type: "move", payload: { to: "boss" } } }))
   assert.deepEqual([boss.plan?.stages.narrate, boss.plan?.from.narrate], [true, "knot"])
   assert.deepEqual(
-    S.plan(plain, undefined),
+    S.standing(plain, undefined, windowBudget()).plan,
     boss.plan,
     "at the boss's node a line would run the plan the boss turn froze",
   )
-  const clamped = S.plan(plain, { narrate: false })
+  const clamped = S.standing(plain, { narrate: false }, windowBudget()).plan
   assert.ok("stages" in clamped)
   assert.deepEqual([clamped.stages.narrate, clamped.from.narrate], [false, "story"], "the policy given clamps it")
   assert.ok(boss.phases.includes("narrate"))
@@ -136,7 +137,7 @@ test("knots active together that disagree on a stage refuse the turn before any 
   assert.match(await refused(S.advance({ input: { text: "Look." } })), /loud.*quiet|quiet.*loud/)
   assert.equal(S.log.nodes.size, size)
   assert.deepEqual(
-    S.plan(plain, undefined),
+    S.standing(plain, undefined, windowBudget()).plan,
     { conflict: { stage: "narrate", off: "quiet", on: "loud" } },
     "the head's plan names them",
   )

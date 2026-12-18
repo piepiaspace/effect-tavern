@@ -164,10 +164,6 @@ test("In process: run(argv, world) with the world's stdout and stderr as strings
     assert.equal((await budget("budget", "default")).budget.ceiling, 48_000)
     assert.equal((await run(["budget", "lots"])).code, 2)
     assert.deepEqual(JSON.parse(await done("story", "remove", String(id), "--json")), { id, removed: true })
-    // `story delete` stays for one release, out of help
-    const again = JSON.parse(await done("story", "new", "one", "--json")).id
-    assert.deepEqual(JSON.parse(await done("story", "delete", String(again), "--json")), { id: again, removed: true })
-    assert.ok(!(await done("story", "--help")).includes("delete"))
     // refused or failed: exit 1
     writeFileSync(join(inProcess, "bad.yaml"), "id: bad\n")
     const refused = await run(["card", "install", "bad.yaml"])

@@ -25,7 +25,7 @@ import type { PostStageId } from "./stage-state.ts"
 import { activeKnotViews } from "./storybook.ts"
 import type { AdvanceCommand, LogicTrigger, StageCommand } from "./session-command.ts"
 export { AdvanceCommand, LogicTrigger, SessionCommand, StageCommand, decodeCommand } from "./session-command.ts"
-import type { ExecutionPlan, PipelinePolicy, StandingPlan } from "./plan.ts"
+import type { ExecutionPlan, PipelinePolicy } from "./plan.ts"
 import { unsignalled, type TurnSignal } from "./pipeline/signal.ts"
 import * as Log from "./log.ts"
 import { shown, type Resolved, type Rows } from "./layer.ts"
@@ -227,8 +227,8 @@ export const makeSession = ({
 
   /** Everything one assembly decides, over the story's state. A turn takes one before its stream starts and keeps it
    *  through record, its theaters and its passage; a synchronous read takes one per call. */
-  const scope = (A: Assembly) => {
-    const derived = derivedFor(core, A, () => policy ?? policyOf())
+  const scope = (A: Assembly, budget?: WindowBudgetPolicy) => {
+    const derived = derivedFor(core, A, () => budget ?? policy ?? policyOf())
     const pipeline = pipelineFor(
       A,
       story,
@@ -377,8 +377,6 @@ export const makeSession = ({
     readable: (nodeId: NodeId | null) => now().derived.at(chain(nodeId)).lookup().units(),
     /** Resource snapshots currently resident on the path at `nodeId` (permanent and in-window deliveries). */
     resident: (nodeId: NodeId | null) => now().derived.at(chain(nodeId)).resident(),
-    /** The model transcript's window on the path to `nodeId`, the head's by default (projection.ts). */
-    window: (nodeId: NodeId | null = held.log.head) => now().derived.at(chain(nodeId)).window(),
     activeContext: (nodeId: NodeId | null): ActiveContextView => {
       if (nodeId !== null && !held.log.nodes.has(nodeId)) throw new Rejected({ message: "no node " + nodeId })
       const S = now()
@@ -553,10 +551,12 @@ export const makeSession = ({
       const A = assembly()
       return scope(A).prepareMotifs(id, () => active() && assembly() === A)
     },
-    /** The plan a player's line at the head would freeze now (pipeline/plans.ts `ahead`), under the player's rows and
-     *  the story's policy as the caller read them: a story's view resolves it from its own one read. */
-    plan: (r: Rows, policy: PipelinePolicy | undefined): StandingPlan =>
-      scope(assembly(r)).ahead(held.log.head, policy),
+    /** The plan a line at the head would freeze (plans.ts `ahead`) and its window's cut, under what the caller read. */
+    standing: (r: Rows, stages: PipelinePolicy | undefined, budget: WindowBudgetPolicy) => {
+      const S = scope(assembly(r), budget)
+      const { tokens, cutAfter } = S.derived.at(chain(held.log.head)).window()
+      return { plan: S.ahead(held.log.head, stages), cut: { tokens, ...(cutAfter !== undefined && { cutAfter }) } }
+    },
     /** Whether the plan at `id` opens the story's own dreams (pipeline/stages/dreamer.ts `dreams`). */
     dreams: (id: NodeId): boolean => now().dreams(id),
     /** Keeps the branch's notes up to `id` (pipeline/stages/dreamer.ts); none when there is nothing to do there. */

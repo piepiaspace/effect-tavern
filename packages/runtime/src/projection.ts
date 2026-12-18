@@ -245,6 +245,11 @@ export const toldLines = (o: ToldParts): string[] => [
   ...(o.prose.trim() ? [] : factsOf(o.facts)),
   ...(o.after ?? []),
 ]
+/** A node's told lines off the node itself: what the transcript carries of it beside its prose, what search reads. */
+export const turnTold = (t: Turn): string[] => {
+  const { before, after } = toldOf(t)
+  return toldLines({ before, ...(t.facts !== undefined && { facts: t.facts }), after, prose: textOf(t.reply) })
+}
 
 /** One entry of the model transcript: an exchange (a turn's line, what its own action told before the prose, the prose),
  *  or an interlude: the told lines of the steps with no prose between two exchanges, with the nodes it covers. */

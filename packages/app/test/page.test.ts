@@ -1009,7 +1009,7 @@ const verifyOrigin = async (schemeOrigin: string, locationOrigin = new URL(`${sc
         }
         const recorded: Call = { ...call, phase: "record", msgs: [], out: i === 1 ? firstOnly : head }
         sent.length = received.length = 0
-        // the store's filing (sqlite.ts `store`): one read, then its steps in the store's one write batch
+        // the store's filing (sqlite-stories.ts `store`): one read, then its steps in the store's one write batch
         batch(page, calls.file(NodeId.make(i), [call, recorded]))
         assert.equal(sent.length, 2, `write at node ${i}`)
         if (i > 1) assert.ok(!sent.some((body) => body.includes(head) || body.includes(history.at(-1)!)))
