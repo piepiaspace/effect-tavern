@@ -9,7 +9,7 @@ export const timelineNode = (id: number, parent: number | null, prose: string, t
   input: { text },
   invocations: [],
   theater: {},
-  end: "end",
+  proseStatus: "generated",
   deliverySummary: [],
   changeSummary: { patches: 0, deliveries: 0, theaters: 0 },
 })

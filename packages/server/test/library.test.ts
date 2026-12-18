@@ -278,7 +278,7 @@ test("A library over `data` with chat and `other` on its shelf", async () => {
     )
     const rest = await run(back.events)
     assert.equal(landed(rest).turn.input.text, "slow")
-    assert.equal(landed(rest).turn.end, "end")
+    assert.equal(landed(rest).turn.proseStatus, "generated")
     assert.deepEqual([t.busy, t.attach(), lib.session(p).log.nodes.size], [null, undefined, 2])
 
     // stop: before the first character nothing is saved and the story is free at once; after it a `stopped` node lands
@@ -295,7 +295,7 @@ test("A library over `data` with chat and `other` on its shelf", async () => {
     while (!t.attach()?.draft?.text) await new Promise((f) => setTimeout(f, 5))
     assert.equal(t.stop(), "halted")
     const halted = landed(await cut).turn
-    assert.deepEqual([halted.input.text, halted.end], ["cut", "stopped"])
+    assert.deepEqual([halted.input.text, halted.proseStatus], ["cut", "stopped"])
     assert.equal(t.stop(), null)
     assert.equal(lib.session(p).log.nodes.size, 3)
 

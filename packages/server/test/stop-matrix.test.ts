@@ -179,7 +179,11 @@ test("a Stop at every point of a run: withdrawn before any word or node, halted 
       const filed = Object.values(lib.calls(id).list()).flat()
       switch (at) {
         case "narrate":
-          assert.deepEqual([versions.length, turn.end, FIRST.startsWith(prose(turn))], [1, "stopped", true], label)
+          assert.deepEqual(
+            [versions.length, turn.proseStatus, FIRST.startsWith(prose(turn))],
+            [1, "stopped", true],
+            label,
+          )
           break
         case "lookup":
         case "polish":
@@ -303,7 +307,7 @@ test("stop immediately after first prose chunk returns halted even before track(
     assert.ok(events.every((e) => e.kind !== "error"))
     const versions = [...s.log.nodes.values()].filter((t) => t.parent === root)
     assert.equal(versions.length, 1)
-    assert.equal(versions[0].end, "stopped")
+    assert.equal(versions[0].proseStatus, "stopped")
     assert.ok(prose(versions[0]).length > 0)
   } finally {
     deltaHeld.open()
@@ -405,7 +409,11 @@ test("a stop or skip naming a run reaches that run alone: late after it ended, l
     const events = await second.events
     assert.ok(events.every((e) => e.kind !== "error"))
     const whole = s.log.nodes.get(turn.id)!
-    assert.deepEqual([whole.end, whole.stages?.record?.status], ["end", "committed"], "record committed, never skipped")
+    assert.deepEqual(
+      [whole.proseStatus, whole.stages?.record?.status],
+      ["generated", "committed"],
+      "record committed, never skipped",
+    )
     assert.ok(asked() > at, "the next run asked on after the late stop")
     // the next run's own id, late too
     assert.equal(lib.stop(id, b), null)
@@ -449,7 +457,7 @@ test("the run's id on the wire: first on its stream, in an attach, and a stop or
       }
       const rest = async ({ reader, got }: { reader: ReadableStreamDefaultReader<Uint8Array>; got: string }) => {
         for (let r = await reader.read(); !r.done; r = await reader.read()) got += new TextDecoder().decode(r.value)
-        return parseSse<{ runId?: string; node?: { end?: string } }>(got)
+        return parseSse<{ runId?: string; node?: { proseStatus?: string } }>(got)
       }
       const named = (got: string) => parseSse<{ runId: string }>(got).find((f) => f.event === "run")!.data.runId
 
@@ -482,7 +490,7 @@ test("the run's id on the wire: first on its stream, in an attach, and a stop or
       assert.deepEqual(await stop(run1), { stopped: "halted" })
       narrate.open()
       const [a, b] = await Promise.all([rest(mine), rest(attached)])
-      assert.deepEqual([a.at(-1)?.data.node?.end, b.at(-1)?.data.node?.end], ["stopped", "stopped"])
+      assert.deepEqual([a.at(-1)?.data.node?.proseStatus, b.at(-1)?.data.node?.proseStatus], ["stopped", "stopped"])
       delete gates.narrate
 
       const record = (gates.record = gate())
@@ -495,7 +503,7 @@ test("the run's id on the wire: first on its stream, in an attach, and a stop or
       assert.notEqual(lib.turn(id).busy, null)
       record.open()
       const next = await rest(theirs)
-      assert.equal(next.at(-1)?.data.node?.end, "end")
+      assert.equal(next.at(-1)?.data.node?.proseStatus, "generated")
       assert.equal(lib.session(id).log.nodes.get(head)!.stages?.record?.status, "committed")
       // unnamed, a stop is whatever runs now: nothing, idle
       assert.deepEqual(await stop(), { stopped: null })

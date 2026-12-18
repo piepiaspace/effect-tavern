@@ -9,14 +9,12 @@ import assert from "node:assert/strict"
 import { backup, disposition, markdown, type Exported } from "../src/export.ts"
 
 const turn = (id: number, parent: number | null, input: Turn["input"], reply: Turn["reply"]): Turn => ({
-  patches: [],
-  events: [],
   deliveries: [],
   id: NodeId.make(id),
   parent: parent === null ? null : NodeId.make(parent),
   input,
   read: [],
-  end: "end",
+  proseStatus: "generated",
   reply,
   theaters: {},
 })

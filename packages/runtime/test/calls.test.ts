@@ -277,7 +277,7 @@ test('HTTP-200 content-filter & empty-reply guards + Hat.deliver === "tool"', as
     assert.ok(Exit.isSuccess(exit))
     assert.equal(S.log.nodes.size, 2)
     const cut = S.log.nodes.get(S.log.head!)!
-    assert.deepEqual([cut.end, prose(cut), cut.stages?.narrate?.status], ["truncated", partial, "failed"])
+    assert.deepEqual([cut.proseStatus, prose(cut), cut.stages?.narrate?.status], ["truncated", partial, "failed"])
     assert.match(cut.stages?.narrate?.error ?? "", /content-filter/)
     const [call] = calls(events)
     assert.equal(call.fault?.code, "upstream")
@@ -333,7 +333,7 @@ test('HTTP-200 content-filter & empty-reply guards + Hat.deliver === "tool"', as
       ),
     )
     assert.ok(Exit.isSuccess(exit))
-    assert.equal(S.log.nodes.get(NodeId.make(1))?.end, "stopped")
+    assert.equal(S.log.nodes.get(NodeId.make(1))?.proseStatus, "stopped")
   }
 
   // A length continuation sends the previous partial reply as its final assistant message.
@@ -516,7 +516,7 @@ test('HTTP-200 content-filter & empty-reply guards + Hat.deliver === "tool"', as
     const malTurn = await collectEvents(malformedSession.advance({ parent: malRoot.id, input: { text: "Say hello." } }))
     assert.ok(Exit.isSuccess(malTurn.exit))
     const malNode = malformedSession.log.nodes.get(NodeId.make(1))!
-    assert.deepEqual([malNode.end, prose(malNode)], ["truncated", "She said "])
+    assert.deepEqual([malNode.proseStatus, prose(malNode)], ["truncated", "She said "])
     assert.match(malNode.stages?.narrate?.error ?? "", /malformed narrative tool arguments/)
     const malCall = calls(malTurn.events).find((c) => c.phase === "narrate")!
     assert.match(malCall.fault?.message ?? "", /malformed narrative tool arguments/)

@@ -44,7 +44,7 @@ const S = create()
 test("A passage can fire after plain narration even when no record call is due", async () => {
   const T = create({ ...card, state: undefined, passages: [{ when: { all: [] }, text: "Ending", end: true }] })
   const ending = await Effect.runPromise(outcome(T.advance({ parent: null, input: { text: "end" } })))
-  assert.equal(ending.end, "over")
+  assert.equal(ending.over, "passage")
   assert.equal(ending.passage, true)
   assert.equal(T.log.nodes.get(ending.parent!)!.stages?.passage?.status, "committed")
   assert.equal(T.log.nodes.get(ending.parent!)!.stages?.record, undefined)
@@ -55,7 +55,7 @@ test("a passage opens a new window over the state it carries on", async () => {
   const p = await Effect.runPromise(outcome(S.advance({ parent: root.head, input: { text: "old day" } })))
   assert.equal(p.passage, true)
   assert.equal(p.boundary, true)
-  assert.deepEqual(p.opening, { patches: [clock(0)], events: [] })
+  assert.deepEqual(p.pre, { patches: [clock(0)], events: [] })
   assert.equal(clockOf(S, p.id), 0)
   assert.equal(clockOf(S, p.parent!), 1)
   const path = [...S.log.nodes.values()]
@@ -74,7 +74,7 @@ test("a passage opens a new window over the state it carries on", async () => {
   const E = create({ ...card, passages: [{ when: { all: [] }, text: "ending", end: true }, ...card.passages!] })
   const e0 = E.greet(card.greetings[0])
   const e = await Effect.runPromise(outcome(E.advance({ parent: e0.head, input: { text: "end" } })))
-  assert.equal(e.end, "over")
+  assert.equal(e.over, "passage")
   await assert.rejects(
     Effect.runPromise(outcome(E.advance({ parent: e.id, input: { text: "again" } }))),
     /terminal node/,
@@ -88,11 +88,11 @@ test("a passage opens a new window over the state it carries on", async () => {
   assert.deepEqual(u.reply, [{ type: "text", text: "ending {{user}}" }])
   const O = create({ ...card, passages: undefined, over: { path: "clock", op: "gte", value: 1 } })
   const o0 = O.greet(card.greetings[0])
-  assert.equal((await Effect.runPromise(outcome(O.advance({ parent: o0.head, input: { text: "end" } })))).end, "over")
+  assert.equal((await Effect.runPromise(outcome(O.advance({ parent: o0.head, input: { text: "end" } })))).over, "rule")
   const N = create({ ...card, passages: [{ when: { all: [] }, note: "new dawn", boundary: true, end: true }] })
   const n0 = N.greet(card.greetings[0])
   const n = await Effect.runPromise(outcome(N.advance({ parent: n0.head, input: { text: "day" } })))
-  assert.equal(n.end, "over")
+  assert.equal(n.over, "passage")
   assert.equal(n.boundary, true)
   assert.equal(N.log.nodes.size, 3)
   assert.equal(decodeCard(card).passages?.length, 1)
@@ -437,7 +437,7 @@ test("a filtered dynamic ending lands its fragment without checking or polishing
   })
   const child = await Effect.runPromise(outcome(session.advance({ parent: null, input: { text: "begin" } })))
   assert.deepEqual(
-    [child.passage, child.end, child.stages?.narrate?.status, child.stages?.record],
+    [child.passage, child.proseStatus, child.stages?.narrate?.status, child.stages?.record],
     [true, "truncated", "failed", undefined],
   )
 })

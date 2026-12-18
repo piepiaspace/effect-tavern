@@ -392,7 +392,7 @@ export const openLogbook = (
             if (e.fault && !e.via) failedAt = e.phase
           } else if (e.kind === "change" && e.node) {
             node = e.node.id
-            stopped = e.node.turn.end === "stopped"
+            stopped = e.node.turn.proseStatus === "stopped"
             stages = e.node.turn.stages
           }
         }

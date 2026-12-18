@@ -265,6 +265,11 @@ const zh = {
     hostCalls: "宿主调用",
     console: "控制台",
     decideUsage: "判据用量",
+    sourcePre: "回合之前",
+    sourceRecord: "记录",
+    sourceAct: "行动 {type}",
+    sourceSetField: "手动设定",
+    sourceMigrated: "旧档沿用",
   },
   manager: {
     all: "全部",

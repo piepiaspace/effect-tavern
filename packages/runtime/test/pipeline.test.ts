@@ -135,7 +135,7 @@ test("Stop during polish keeps the narrated node and starts no settlement calls"
   await Effect.runPromise(Stream.runDrain(S.advance({ parent: root.id, input: { text: "我拔剑。" } }, stop.signal)))
   const [turn, ...siblings] = versions(S, root.id)
   assert.deepEqual(siblings, [])
-  assert.deepEqual([prose(turn), turn.end, turn.stages?.record], [FIRST, "end", undefined])
+  assert.deepEqual([prose(turn), turn.proseStatus, turn.stages?.record], [FIRST, "generated", undefined])
   assert.equal(called.at(-1), "polish")
 })
 

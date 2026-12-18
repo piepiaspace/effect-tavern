@@ -3,7 +3,7 @@ import type { DeliverySnapshot, Source } from "./context.ts"
 import type { NoteMeta, NoteRecallSnapshot } from "./context-engine/notes.ts"
 import type { Node } from "./derived.ts"
 import { isResourceId, type NodeId, type ResourceId, type RunId, type StoryId } from "./ids.ts"
-import type { Input, Turn } from "./journal.ts"
+import type { Input, Turn, TurnAmendment } from "./journal.ts"
 import type { Change, Id } from "./log.ts"
 import type { NodeMedia } from "./media.ts"
 import { noteDirection } from "./request.ts"
@@ -40,7 +40,8 @@ export interface TimelineNode {
   theater: Record<string, unknown>
   media?: NodeMedia
   heading?: string
-  end: Turn["end"]
+  proseStatus: Turn["proseStatus"]
+  over?: "passage" | "rule"
   sibling?: Turn["sibling"]
   stages?: Turn["stages"]
   stageRevision?: number
@@ -57,12 +58,39 @@ export interface TurnDetail {
   beforeState: Schema.Json
   afterState: Schema.Json
   events: readonly string[]
+  /** What the node wrote, by source, in the order its fold reads them; writes to hidden fields left out. */
+  sources: readonly SourceView[]
   direction?: string
   activeKnots?: readonly ActiveKnotView[]
   freshTurns: number // turns on this branch since its notes were last kept
   notes: readonly NoteMeta[] // in force here, the last written first; a body is read on its own (`NoteText`)
   theaters: Readonly<Record<string, unknown>>
   rawProse?: string
+}
+
+/** One source of a node's facts: its pre (with the action it rolled, if any), its record, or one amendment. */
+export interface SourceView {
+  kind: "pre" | "record" | TurnAmendment["kind"]
+  act?: string
+  patches: readonly JsonPatch.JsonPatchOperation[]
+  events: readonly string[]
+}
+
+const sourcesOf = (t: Turn, compiled: CompiledState): SourceView[] => {
+  const visible = (ops: readonly JsonPatch.JsonPatchOperation[]) =>
+    ops.filter((op) => !compiled.resolvePointer(op.path)?.annotations.hidden)
+  const view = (
+    kind: SourceView["kind"],
+    f: { patches: SourceView["patches"]; events?: SourceView["events"]; act?: { type: string }; type?: string },
+  ): SourceView => {
+    const act = f.act?.type ?? f.type
+    return { kind, ...(act !== undefined && { act }), patches: visible(f.patches), events: f.events ?? [] }
+  }
+  return [
+    ...(t.pre ? [view("pre", t.pre)] : []),
+    ...(t.record ? [view("record", t.record)] : []),
+    ...(t.amendments ?? []).map((a) => view(a.kind, a)),
+  ]
 }
 
 /** One note's body, and the one it replaced while that is still kept. */
@@ -118,7 +146,8 @@ export const timelineNode = (
     ...(n.events.length && { events: n.events }),
     ...(media && { media }),
     heading: n.heading,
-    end: n.turn.end,
+    proseStatus: n.turn.proseStatus,
+    ...(n.turn.over && { over: n.turn.over }),
     sibling: n.turn.sibling,
     ...(n.turn.stageRevision && { stageRevision: n.turn.stageRevision }),
     ...(n.turn.stages && { stages: n.turn.stages }),
@@ -156,6 +185,7 @@ export const turnDetail = (
     beforeState,
     afterState,
     events: n.events,
+    sources: sourcesOf(n.turn, compiled),
     ...(direction && { direction }),
     ...(activeKnots?.length && { activeKnots }),
     notes: [...notes.values()].reverse(),

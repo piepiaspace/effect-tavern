@@ -57,10 +57,12 @@ test("v25 libraries receive the v26 routing and stage cleanup", () => {
         parent: null,
         stages: { record: { status: "committed" } },
         theaters: { aside: "legacy output" },
+        proseStatus: "omitted",
       })
       assert.deepEqual(JSON.parse((after.query("select json from node where id = 1").get() as { json: string }).json), {
         id: 1,
         parent: 0,
+        proseStatus: "omitted",
       })
     } finally {
       after.close()
@@ -161,7 +163,7 @@ test("v17 → v18: every old settlement and passage status becomes the node's st
         "passageStatus",
       ])
         assert.equal(key in t, false, `${id} ${key}`)
-      assert.equal(t["end"], "end", `${id}`)
+      assert.equal(t["proseStatus"], "generated", `${id}`)
       assert.ok(!json.includes('"pending"'), json)
       if (id === 0) continue
       const [s, p] = pairs[id - 1]
@@ -234,8 +236,14 @@ test("v28 libraries lose the director whole: the card's spec, a node's notebook 
       const node = (id: number) =>
         JSON.parse((after.query("select json from node where id = ?").get(id) as { json: string }).json)
       // director, notebook, direction, and direct stage are all stripped
-      assert.deepEqual(node(0), { id: 0, parent: null })
-      assert.deepEqual(node(1), { id: 1, parent: 0, motifs: ["灯影"], stages: { record: { status: "committed" } } })
+      assert.deepEqual(node(0), { id: 0, parent: null, proseStatus: "omitted" })
+      assert.deepEqual(node(1), {
+        id: 1,
+        parent: 0,
+        motifs: ["灯影"],
+        stages: { record: { status: "committed" } },
+        proseStatus: "omitted",
+      })
     } finally {
       after.close()
     }

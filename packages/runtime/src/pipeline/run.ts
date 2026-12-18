@@ -5,7 +5,7 @@ import type { Card, Greeting } from "../card.ts"
 import { createContextEngine, type StoryContextPort } from "../context-engine/index.ts"
 import type { Derived } from "../derived.ts"
 import { NodeId } from "../ids.ts"
-import { prose as proseOf } from "../journal.ts"
+import { prose as proseOf, suppliedBy } from "../journal.ts"
 import * as Log from "../log.ts"
 import { Rejected } from "../rejected.ts"
 import type { RunCodeModeEffect } from "../sandbox/index.ts"
@@ -19,7 +19,7 @@ import { bound } from "./bind.ts"
 import { offstageOver } from "../capabilities/prompt.ts"
 import { callsFor, type ModelServices } from "./calls.ts"
 import { emitting, type Emit } from "./events.ts"
-import { recordedTo, type RecordResult } from "./outcome.ts"
+import { recordedTo } from "./outcome.ts"
 import { readScene, sceneFor, unreadable, type Passage, type Transition } from "./scene.ts"
 import { guard, skippable, untilStop, type TurnSignal } from "./signal.ts"
 import { motifsFor } from "./stages/motifs.ts"
@@ -72,7 +72,7 @@ export const pipelineFor = (
     mark,
   } = scene
   const { held, chain, turnOf, commit, file, rest } = story
-  const whole = (t: Turn) => t.end === "end" || t.end === "over"
+  const whole = (t: Turn) => t.proseStatus === "generated" || t.proseStatus === "supplied"
   /** A turn's calls come back turn after turn and share their head (request.ts): the session cadence (provider cache.ts).
    *  The background jobs a turn leaves (motifs, handoff, dream) run outside it and set their own. */
   const inSession = <A, E, R>(e: Effect.Effect<A, E, R>) => Effect.provideService(e, CallCadenceRef, "session")
@@ -80,12 +80,12 @@ export const pipelineFor = (
   const after = (emit: Emit, signal: TurnSignal, { id, frame, plan }: Landed): Effect.Effect<void, TurnError> =>
     Effect.gen(function* () {
       const node = turnOf(id)
-      if (node.end === "stopped") return
+      if (node.proseStatus === "stopped") return
       if (plan.stages.polish && whole(node) && (yield* polishStage(emit, signal, id, frame)) === "stop") return
       yield* settle(emit, signal, id, plan.stages)
     })
 
-  const EMPTY_RECORD: RecordResult = { patches: [], events: [] }
+  const EMPTY_RECORD = { patches: [], events: [] }
 
   const withActiveKnots = (t: Turn, nextIds: readonly KnotId[] | undefined): Turn => {
     if (nextIds !== undefined) return { ...t, activeKnots: nextIds }
@@ -109,7 +109,7 @@ export const pipelineFor = (
       const parentPath = chain(draft.parent)
       const parentDerived = derived.at(parentPath)
       const pre = parentDerived.settle(draft).pre
-      const preEvents = [...(draft.opening?.events ?? []), ...parentDerived.post]
+      const preEvents = [...(draft.pre?.events ?? []), ...parentDerived.post]
       const beforeIds = parentDerived.activeKnots(pre, preEvents)
       const settledPath = [...parentPath, draft]
       const after = derived.at(settledPath)
@@ -247,13 +247,11 @@ export const pipelineFor = (
       input: { text: "" },
       read: [],
       deliveries: [],
-      end: "end",
+      proseStatus: g.text ? "supplied" : "omitted",
       reply: [{ type: "text", text: named(g.text ?? "") }],
       ...((g.patches?.length || g.events?.length) && {
-        opening: { patches: g.patches ?? [], events: g.events ?? [] },
+        pre: { patches: g.patches ?? [], events: g.events ?? [] },
       }),
-      patches: [],
-      events: [],
       theaters: {},
       ...transition,
     }
@@ -269,7 +267,7 @@ export const pipelineFor = (
       const transition: Transition = {
         passage: true as const,
         ...(p.boundary && { boundary: true as const }),
-        ...(p.end && { end: "over" as const }),
+        ...(p.end && { over: "passage" as const }),
       }
       if (!p.note?.trim()) {
         const child = greet(p, nodeId, transition, emit)
@@ -288,7 +286,9 @@ export const pipelineFor = (
             parent: nodeId,
             input: { text: "", note: p.note },
             from: "lookup",
-            opening: { patches: p.patches, events: p.events },
+            ...((p.patches?.length || p.events?.length) && {
+              pre: { patches: p.patches ?? [], events: p.events ?? [] },
+            }),
             transition,
           },
           (l) => {
@@ -308,9 +308,9 @@ export const pipelineFor = (
     )
 
   /** A sibling of `nodeId`: the same turn under the same parent, started at a later stage, from what that turn was
-   *  made of. Nothing of the original is reused except what the stage order already fixed before the start point: a
-   *  swipe rolls the action again, a reword keeps what it established, an edit settles the player's prose (`prose`)
-   *  or the prose kept under their revised line. */
+   *  made of, as its node keeps it. Nothing of the original is reused except what the stage order already fixed before
+   *  the start point: a swipe rolls its `pre.act` again, a reword and an edit copy its pre whole, seed and all, an
+   *  edit settles the player's prose (`prose`) or the prose kept under their revised line. */
   const sibling = (
     nodeId: NodeId,
     from: "lookup" | "narrate" | "record",
@@ -318,19 +318,21 @@ export const pipelineFor = (
     change: { readonly input?: Turn["input"]; readonly prose?: TurnSpec["prose"] } = {},
   ) => {
     const base = turnOf(nodeId)
-    const { action, facts, stages, supplied } = story.kept.get(nodeId) ?? {}
+    const act = base.pre?.act
     const spec: TurnSpec = {
       parent: base.parent,
       base,
       from,
       input: change.input ?? base.input,
-      ...(action && { action }),
-      ...(facts !== undefined && { facts }),
-      ...(stages && { stages }),
-      // a swipe keeps prose the caller supplied; a reword writes its own
+      ...(act && { action: { type: act.type, ...(act.payload !== undefined && { payload: act.payload }) } }),
+      ...(base.facts !== undefined && { facts: base.facts }),
+      ...(base.commandStages && { stages: base.commandStages }),
+      // a swipe keeps prose the caller supplied with the turn's command; a reword writes its own
       ...(change.prose
         ? { prose: change.prose }
-        : from === "lookup" && supplied === "caller" && { prose: { reply: base.reply, by: "caller" as const } }),
+        : from === "lookup" &&
+          base.frozenPlan &&
+          suppliedBy(base) === "caller" && { prose: { reply: base.reply, by: "caller" as const } }),
     }
     return emitting((emit) => turn(emit, signal, spec), rest(), signal)
   }

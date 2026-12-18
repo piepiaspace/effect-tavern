@@ -22,10 +22,8 @@ const makeTurn = (id: number, parent: number | null, text: string, prose: string
   input: { text, ...(note !== undefined && { note }) },
   deliveries: [],
   read: [],
-  end: "end",
+  proseStatus: "generated",
   reply: [{ type: "text", text: prose }],
-  patches: [],
-  events: [],
   theaters: {},
 })
 
@@ -196,10 +194,8 @@ test("SQLite v25 migration strips residual memory: resources from node deliverie
         },
       ],
       read: [],
-      end: "end",
+      proseStatus: "generated",
       reply: [{ type: "text", text: "hello" }],
-      patches: [],
-      events: [],
       theaters: {},
     }
     rawDb

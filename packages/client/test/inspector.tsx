@@ -248,7 +248,11 @@ globalThis.fetch = tracked(async (input: RequestInfo | URL, init?: RequestInit) 
       patches,
       beforeState,
       afterState,
-      events: ["钟楼门开"],
+      events: ["钟楼门开", "钟声三响"],
+      sources: [
+        { kind: "record", patches, events: ["钟楼门开"] },
+        { kind: "act", act: "ring", patches: [], events: ["钟声三响"] },
+      ],
       theaters: {
         inner: "他还的是铜的那把。铁的那把不见了。",
         next: ["问他钟楼最近有谁上去过", "把铁钥匙放到桌上"],
@@ -474,6 +478,11 @@ const run = async () => {
     check(shows(".pane.pipeline") && shows(".pane.node") && !shows(".panes"), "the desktop shows both, and no tabs")
     for (const text of ["七支", "四支，靠祭坛一侧全灭", "钟楼门开", "铁的那把不见了", "把铁钥匙放到桌上"])
       check(body().includes(text), `the record shows ${text}`)
+    const by = [t("inspector.sourceRecord"), "钟楼门开", t("inspector.sourceAct", { type: "ring" }), "钟声三响"]
+    check(
+      by.map((s) => body().indexOf(s)).every((at, i, all) => at >= 0 && (i === 0 || at > all[i - 1])),
+      "the node's facts read by source, in the order they fold",
+    )
     check(body().includes("夜航写作包"), "a product names the pack it is from")
     check($(".dscroll .meter"), "a field is drawn as the Record draws it")
     check(tabs().length === 0, "a lone view has no tabs")

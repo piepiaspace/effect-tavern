@@ -55,6 +55,7 @@ import { migrateLocalAssembly, type OldPack, type LegacyProduct } from "./sqlite
 import { migrateStateTree, migrateStateTreeRemnants } from "./sqlite-state-tree.ts"
 import { migrateCutDirector } from "./sqlite-cut-director.ts"
 import { migrateStoryPolicy } from "./sqlite-story-policy.ts"
+import { migrateCausalNodes } from "./sqlite-causal-nodes.ts"
 import {
   checkpointStore,
   migrateCheckpoints,
@@ -437,7 +438,11 @@ const steps: readonly (string | ((db: Database) => void))[] = [
   // a card's bundle files (#265): stored objects, and the paths the card and its anchor map onto them (sqlite-media.ts)
   MEDIA_TABLES_SQL,
   NAMES_TABLE_SQL, // dated, so the newer of the row and the vendored baseline is the one in force
-  migrateStoryPolicy, // #348: the stage policy is the only switch; `story.dreaming` and `card.memory.dreaming` go
+  // #348, one step: a node's facts by source, and the stage policy as the only switch (the dreaming switches go)
+  (db) => {
+    migrateCausalNodes(db)
+    migrateStoryPolicy(db)
+  },
 ]
 const latest = baseline + steps.length
 const upgrade = (db: Database, version: number) => {

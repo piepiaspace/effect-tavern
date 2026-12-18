@@ -124,7 +124,9 @@ interface FrontendSnapshot {
     readonly input: { readonly text: string; readonly note?: string };
     readonly prose: string;
     readonly events: readonly string[];
-    readonly end?: unknown;
+    /** How the turn's prose stands; over: the story ends here, by its passage's end or by the card's over rule. */
+    readonly proseStatus?: "pending" | "generated" | "supplied" | "omitted" | "failed" | "stopped" | "truncated";
+    readonly over?: "passage" | "rule";
   };
   readonly history?: readonly StageTurnEntry[];
   readonly names: Readonly<Record<string, string>>;

@@ -13,10 +13,8 @@ const turn = (text: string, prose: string): Omit<Turn, "id" | "parent"> => ({
   input: { text },
   deliveries: [],
   read: [],
-  end: "end",
+  proseStatus: "generated",
   reply: [{ type: "text", text: prose }],
-  patches: [],
-  events: [],
   theaters: {},
 })
 

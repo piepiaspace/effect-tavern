@@ -61,7 +61,8 @@ steps:
       lore: ["secret#1", "secret#2"] # exact ordered match of confirmed disclosures
       # delivered: ["pack:noir/guide", "pack:noir/guide#rain"] # exact ordered resource snapshots newly delivered this turn
       # resident: ["pack:noir/guide"] # exact ordered resource snapshots resident across turns (permanent / in-window)
-      end: end # end | over | stopped | truncated
+      proseStatus: generated # generated | supplied | omitted | stopped | truncated
+      over: false # the story ends here
       theaters: { inner: 他松了口气 } # per listed theater id, matched like state
 ```
 

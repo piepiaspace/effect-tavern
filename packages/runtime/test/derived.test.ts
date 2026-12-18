@@ -30,14 +30,12 @@ let next = 0
 const add = (path: readonly Turn[], t: Partial<Turn> = {}): Turn[] => [
   ...path,
   {
-    patches: [],
-    events: [],
     deliveries: [],
     id: NodeId.make(next++),
     parent: path.at(-1)?.id ?? null,
     input: { text: "wait" },
     read: [],
-    end: "end",
+    proseStatus: "generated",
     reply: [{ type: "text", text: `PROSE#${next}` }],
     theaters: {},
     ...t,
@@ -87,7 +85,9 @@ test("Derived lore counters in the window (§8 item 4) A recurring entry", () =>
 
 test("Unlock is shared by model resources and player catalog, while permissions are independent", () => {
   const D = derivedOf({ ...full, lore: full.lore.map((e) => ({ ...e, access: { model: true, player: true } })) })
-  const bond = (value: number) => ({ patches: [{ op: "replace" as const, path: "/bond", value }] })
+  const bond = (value: number) => ({
+    record: { patches: [{ op: "replace" as const, path: "/bond", value }], events: [] },
+  })
   const a = add(add([], bond(4)), bond(8))
   const b = add(a, bond(3))
   assert.equal((D.at(b).state as { bond: number }).bond, 3)
@@ -118,7 +118,9 @@ test("Settlements are shared by every read of one path; an amended ancestor refo
     },
   }
   const D = derivedOf(card)
-  const open = (value: boolean) => ({ patches: [{ op: "replace" as const, path: "/scene/open", value }] })
+  const open = (value: boolean) => ({
+    record: { patches: [{ op: "replace" as const, path: "/scene/open", value }], events: [] },
+  })
   const parent = add([], open(true))
   const path = add(parent)
   assert.deepEqual(D.at(path).state, { scene: { open: true } })
@@ -128,7 +130,7 @@ test("Settlements are shared by every read of one path; an amended ancestor refo
   const amended = { ...parent[0], ...open(false) }
   assert.deepEqual(D.at([amended, path[1]]).context().state, { scene: { open: false } })
   assert.deepEqual(D.at(path).context().state, { scene: { open: true } }) // original branch still correct
-  const adjusted = { ...path[1], adjustPatch: open(false).patches }
+  const adjusted = { ...path[1], amendments: [{ kind: "setField" as const, patches: open(false).record.patches }] }
   assert.deepEqual(D.at([parent[0], adjusted]).context().state, { scene: { open: false } })
   assert.deepEqual(D.at(path).context().state, { scene: { open: true } })
 })
@@ -139,7 +141,7 @@ test("The summary, history and residency read one window over the same immutable
   for (let i = 0; i < 4; i++) {
     path = add(path, {
       input: { text: i === 2 ? "" : String(i) },
-      events: ["T" + i, "D" + i],
+      record: { patches: [], events: ["T" + i, "D" + i] },
       ...(i === 0 ? { handoff: "Handoff for T0" } : {}),
       deliveries: [
         {
@@ -207,7 +209,7 @@ test("derived values follow a card's own logic", () => {
   const d = derivedOf(card)
   assert.deepEqual(d.at([]).context().derived, { total: 7, heavy: 1, hasKey: true })
   const empty = add([], {
-    patches: ["key", "stone"].map((id) => ({ op: "remove" as const, path: "/bag/" + id })),
+    record: { patches: ["key", "stone"].map((id) => ({ op: "remove" as const, path: "/bag/" + id })), events: [] },
   })
   assert.deepEqual(d.at(empty).context().derived, { total: 0, heavy: 0, hasKey: false })
   assert.deepEqual(d.at(empty).node().derived, { total: 0, heavy: 0, hasKey: false })
@@ -245,16 +247,15 @@ test("An opening settles before the record's patches and the player's correction
   })
   const turn = {
     input: { text: "" },
-    opening: {
+    pre: {
       patches: [
         { op: "add" as const, path: "/bag/key", value: { charges: 3 } },
         { op: "replace" as const, path: "/bag/key/charges", value: 2 },
       ],
       events: ["opened"],
     },
-    patches: [{ op: "replace" as const, path: "/bag/key/charges", value: 1 }],
-    adjustPatch: [{ op: "remove" as const, path: "/bag/key" }],
-    events: ["spent"],
+    record: { patches: [{ op: "replace" as const, path: "/bag/key/charges", value: 1 }], events: ["spent"] },
+    amendments: [{ kind: "setField" as const, patches: [{ op: "remove" as const, path: "/bag/key" }] }],
   }
   const node = D.at(add([], turn))
   assert.deepEqual((node.pre as { bag: unknown }).bag, { key: { charges: 2 } })

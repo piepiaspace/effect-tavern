@@ -139,15 +139,6 @@ export const replace = <T extends Noded>(log: Log<T>, node: T): Written<T> => {
   if (was.parent !== node.parent) throw new Error(`node ${node.id}: a replacement keeps its parent`)
   return write(log, { node, head: log.head })
 }
-/** Multiple nodes replaced whole in one atomic Change: id, parent and head kept. */
-export const replaceMany = <T extends Noded>(log: Log<T>, nodes: readonly T[]): Written<T> => {
-  for (const node of nodes) {
-    const was = get(log, node.id)
-    if (was.parent !== node.parent) throw new Error(`node ${node.id}: a replacement keeps its parent`)
-  }
-  if (nodes.length === 1) return write(log, { node: nodes[0], head: log.head })
-  return write(log, { nodes, head: log.head })
-}
 /** Head moves to the newest leaf under the node (a version's whole follow-up comes back); null empties the line. */
 export const checkout = <T extends Noded>(log: Log<T>, id: Id | null): Written<T> =>
   write(log, { head: id === null ? null : leaf(log, id) })

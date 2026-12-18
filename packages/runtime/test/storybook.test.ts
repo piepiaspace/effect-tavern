@@ -329,7 +329,7 @@ test("runtime: cue expands {{user}} placeholder, layer.holes finds storybook hol
 
   // 4. skipStage(record) drops what record wrote, and the scene's cue, judged again, still lands on `e`
   await Effect.runPromise(Stream.runDrain(s.skipStage(t1, "record")))
-  assert.deepEqual(s.log.nodes.get(t1)!.patches, [])
+  assert.equal(s.log.nodes.get(t1)!.record, undefined)
   assert.deepEqual(s.log.nodes.get(t1)!.activeKnots, ["e"])
 
   // 5. static greet with opening patches folds pure when diverts immediately in derived.activeKnots
@@ -377,7 +377,7 @@ test("runtime: a failed record still moves the storybook on the committed scene,
   const failed = s.log.nodes.get(t1)!
   // record stays failed and wrote nothing; the cue judged on the committed scene moved opening → road
   assert.equal(failed.stages?.record?.status, "failed")
-  assert.deepEqual([failed.patches, failed.events], [[], []])
+  assert.equal(failed.record, undefined)
   assert.deepEqual(failed.activeKnots, ["road"])
   assert.deepEqual(
     s.detail(t1).activeKnots?.map((k) => k.id),
@@ -470,7 +470,7 @@ test("runtime: declining record, settled or in flight, moves the storybook on th
   probability = 0.95
   await Effect.runPromise(Stream.runDrain(s.skipStage(t1, "record")))
   const skipped = s.log.nodes.get(t1)!
-  assert.deepEqual([skipped.stages?.record?.status, skipped.patches], ["skipped", []])
+  assert.deepEqual([skipped.stages?.record?.status, skipped.record], ["skipped", undefined])
   assert.deepEqual(skipped.activeKnots, ["road"])
   assert.deepEqual(
     s.detail(t1).activeKnots?.map((k) => k.id),
@@ -484,5 +484,5 @@ test("runtime: declining record, settled or in flight, moves the storybook on th
   )
   const t2 = s.log.nodes.get(s.log.head!)!
   assert.notEqual(t2.id, t1)
-  assert.deepEqual([t2.stages?.record?.status, t2.patches, t2.activeKnots], ["skipped", [], ["road"]])
+  assert.deepEqual([t2.stages?.record?.status, t2.record, t2.activeKnots], ["skipped", undefined, ["road"]])
 })

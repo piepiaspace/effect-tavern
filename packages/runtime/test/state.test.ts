@@ -604,7 +604,7 @@ describe("state (Effect JsonSchema + SchemaRepresentation + JsonPatch + Arbitrar
     assert.isTrue(recordSchemaSeen.includes("@x-prompt 记录 林渡 的日程。 每轮推进日期。"))
     assert.equal(getAtPointer(session.context(t1.id).state, "/day"), 2)
     assert.equal((session.context(t1.id).derived as Record<string, unknown>).phase, "midgame")
-    assert.equal(t1.end, "end")
+    assert.deepEqual([t1.proseStatus, t1.over], ["generated", undefined])
 
     // setField refuses removing a required property
     assert.throws(() => session.setField(t1.id, [{ op: "remove", path: "/day" }]), /required/)
@@ -612,7 +612,7 @@ describe("state (Effect JsonSchema + SchemaRepresentation + JsonPatch + Arbitrar
     const t2 = await Effect.runPromise(outcome(session.advance({ parent: t1.id, input: { text: "到对岸" } })))
     assert.equal(getAtPointer(session.context(t2.id).state, "/day"), 75)
     assert.equal((session.context(t2.id).derived as Record<string, unknown>).canFinish, true)
-    assert.equal(t2.end, "over")
+    assert.equal(t2.over, "rule")
     const afterOver = await Effect.runPromiseExit(outcome(session.advance({ parent: t2.id, input: { text: "继续" } })))
     assert.equal(afterOver._tag, "Failure")
   })

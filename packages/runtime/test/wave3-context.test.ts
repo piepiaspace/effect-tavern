@@ -121,10 +121,8 @@ test("costIn excludes Zone 4 deliveries and includes Standing Head baseline", ()
     input: { text: "hi" },
     deliveries: [],
     read: [],
-    end: "end",
+    proseStatus: "generated",
     reply: [{ type: "text", text: "hello" }],
-    patches: [],
-    events: [],
     theaters: {},
   }
   const t0WithHugeDelivery: Turn = {
@@ -265,24 +263,29 @@ test("newsState keeps non-zero initial state and zero transitions while collapsi
     input: { text: "start" },
     deliveries: [],
     read: [],
-    end: "end",
+    proseStatus: "generated",
     reply: [{ type: "text", text: "opening" }],
-    patches: [
-      { op: "replace", path: "/hp", value: 90 },
-      { op: "replace", path: "/secret/code", value: "hidden-step-0" },
-    ],
-    events: [],
+    record: {
+      patches: [
+        { op: "replace", path: "/hp", value: 90 },
+        { op: "replace", path: "/secret/code", value: "hidden-step-0" },
+      ],
+      events: [],
+    },
     theaters: {},
   }
   const t1: Turn = {
     ...t0,
     id: NodeId.make(1),
     parent: NodeId.make(0),
-    patches: [
-      { op: "replace", path: "/hp", value: 0 },
-      { op: "replace", path: "/secret/code", value: "hidden-updated" },
-      { op: "replace", path: "/quests/main/active", value: true },
-    ],
+    record: {
+      patches: [
+        { op: "replace", path: "/hp", value: 0 },
+        { op: "replace", path: "/secret/code", value: "hidden-updated" },
+        { op: "replace", path: "/quests/main/active", value: true },
+      ],
+      events: [],
+    },
   }
   const log = Log.of({ nodes: [t0, t1], head: t1.id })
   const host = createOffstageHost({
@@ -380,10 +383,8 @@ test("dormant all-zero newsState omits empty state tags and previewNarrate proje
     input: { text: "start" },
     deliveries: [],
     read: [],
-    end: "end",
+    proseStatus: "generated",
     reply: [{ type: "text", text: "A lantern flickered." }],
-    patches: [],
-    events: [],
     theaters: {},
     motifs: ["flickering lantern", "cold iron"],
   }

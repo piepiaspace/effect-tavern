@@ -156,7 +156,7 @@ test("scripted turns preserve streaming, state, deliveries, caching and branch e
     )
     assert.ok(str(lastNarr()).includes(full.fiction[1].text!))
     assert.deepEqual((S.context(t1.id).state as Record<string, unknown>).people, [{ name: "Li", note: "N#2" }])
-    assert.deepEqual(t1.events, ["NOTE#2"])
+    assert.deepEqual(t1.record?.events, ["NOTE#2"])
 
     // Turn 2 has no lookup delivery. Record settles bond -> 4 and strike:hit after the narrator receives the current scene.
     i = calls().length
@@ -311,7 +311,7 @@ test("scripted turns preserve streaming, state, deliveries, caching and branch e
     // An opening edited: the player's prose replaces the greeting's in a sibling root, the opening's effects kept, no
     // call made (there is no line or note for record to read the prose against).
     const ge = yield* go(S.edit(g.turn.id, { text: "G2" }))
-    assert.deepEqual([since(i), ge.parent, prose(ge), ge.opening, ge.sibling], [[], null, "G2", g.turn.opening, "edit"])
+    assert.deepEqual([since(i), ge.parent, prose(ge), ge.pre, ge.sibling], [[], null, "G2", g.turn.pre, "edit"])
     assert.equal(stateOf(S.node(ge.id)).bond, 8)
 
     const size = S.log.nodes.size
@@ -376,11 +376,11 @@ test("scripted turns preserve streaming, state, deliveries, caching and branch e
       ),
     )
     assert.deepEqual(since(i), ["lookup", "narrate"])
-    assert.equal(t12.end, "stopped")
+    assert.equal(t12.proseStatus, "stopped")
     assert.ok(prose(t12).startsWith("PROSE#") && prose(t12).length < 100, prose(t12))
     assert.equal(made().findLast((e) => e.phase === "narrate")!.out, prose(t12)) // the narrate call reports what was kept
     const t13 = yield* go(S.advance({ parent: t12.id, input: { text: "", note: "继续。" } }))
-    assert.ok(str(lastNarr()).includes(prose(t12)) && t13.end === "end")
+    assert.ok(str(lastNarr()).includes(prose(t12)) && t13.proseStatus === "generated")
 
     // an option is sent as any typed input is (the client fills the box): a child of c0 with that text as its line; on
     // a note card the same send is a direction, never a line in the story
@@ -508,7 +508,7 @@ test("scripted turns preserve streaming, state, deliveries, caching and branch e
         ),
       ),
     )
-    assert.deepEqual([since(i), p4.end, /went white/.test(prose(p4))], [["narrate"], "stopped", true])
+    assert.deepEqual([since(i), p4.proseStatus, /went white/.test(prose(p4))], [["narrate"], "stopped", true])
 
     // An ancestor edit validates every branch before writing. Reopening restores every branch.
     let saved: Log.Snapshot<Turn> | undefined
@@ -568,7 +568,7 @@ test("scripted turns preserve streaming, state, deliveries, caching and branch e
     )
     assert.deepEqual(since(i), ["lookup", "narrate", "record", "record"])
     assert.deepEqual(
-      [d0.parent, d0.input, d0.opening],
+      [d0.parent, d0.input, d0.pre],
       [
         null,
         { text: "", note: "OPEN the scene\n\na wish" },
@@ -583,7 +583,7 @@ test("scripted turns preserve streaming, state, deliveries, caching and branch e
     // a swipe and a reword of the dynamic root keep its opening, and their state is the opened one
     const ds = yield* go(perform(dyn, { kind: "swipe", node: d0.id }))
     const dr = yield* go(perform(dyn, { kind: "reword", node: d0.id }))
-    assert.deepEqual([ds.opening, dr.opening, ds.sibling, dr.sibling], [d0.opening, d0.opening, "swipe", "reword"])
+    assert.deepEqual([ds.pre, dr.pre, ds.sibling, dr.sibling], [d0.pre, d0.pre, "swipe", "reword"])
     assert.deepEqual([stateOf(dyn.node(ds.id)).bond, stateOf(dyn.node(dr.id)).bond], [8, 8])
     // a text greeting without a note stays static (no call), the player's opening appended to its patches
     i = calls().length
@@ -591,7 +591,7 @@ test("scripted turns preserve streaming, state, deliveries, caching and branch e
       perform(dyn, { kind: "greet", greeting: 1, patches: [{ op: "replace", path: "/bond", value: 8 }] }),
     )
     assert.deepEqual(
-      [since(i), prose(st), st.opening],
+      [since(i), prose(st), st.pre],
       [[], "STATIC", { patches: [{ op: "replace", path: "/bond", value: 8 }], events: ["warmth:close"] }],
     )
     // the opening's events reach one gate: the narrated root's own, never again on its turn 1; a static root has no gate,

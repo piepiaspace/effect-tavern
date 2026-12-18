@@ -1251,8 +1251,8 @@ test("Nodes written before Step 2/3 (holding `reply` and `products` without `set
   assert.equal("changes" in migrated, false)
   assert.equal("opportunities" in migrated, false)
   assert.deepEqual(migrated["deliveries"], [])
-  assert.deepEqual(migrated["patches"], [])
-  assert.deepEqual(migrated["events"], [])
+  for (const gone of ["patches", "events", "record", "end"]) assert.equal(gone in migrated, false, gone)
+  assert.equal(migrated["proseStatus"], "generated")
   assert.deepEqual(migrated["theaters"], {})
   opened.close()
   rmSync(dir, { recursive: true, force: true })
@@ -1732,8 +1732,7 @@ test("v23 -> v24 migration converts cards, packs, anchors, facets, and nodes to 
         "violated",
       ])
         assert.equal(oldKey in node, false, oldKey)
-      assert.deepEqual(node["patches"], [])
-      assert.deepEqual(node["events"], [])
+      for (const gone of ["patches", "events", "record", "end"]) assert.equal(gone in node, false, gone)
       assert.deepEqual(node["theaters"], { aside: "A" })
 
       const row = data.cards.list().find((c) => c.id === "legacy")

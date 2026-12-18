@@ -579,7 +579,9 @@ const tree = (world: World) => {
               ? JSON.stringify(timeline)
               : [
                   `Story ${id}, head ${timeline.head ?? "root"}`,
-                  ...timeline.nodes.map((n) => `#${n.id} <- ${n.parent ?? "root"} [${n.end}]\n${n.prose}`),
+                  ...timeline.nodes.map(
+                    (n) => `#${n.id} <- ${n.parent ?? "root"} [${n.proseStatus}${n.over ? ", over" : ""}]\n${n.prose}`,
+                  ),
                 ].join("\n\n"),
           )
         }),

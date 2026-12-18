@@ -107,8 +107,8 @@ test("A failed record writes nothing; prose was persisted before record started"
   replies = [json({ state: { people: [{ name: "李鹤", note: "警惕" }], scene: { place: "woods" } }, events: ["met"] })]
   const a = await go()
   assert.equal(a.stages?.record?.status, "committed")
-  assert.deepEqual(a.events, ["met"])
-  assert.equal(a.patches.length, 2)
+  assert.deepEqual(a.record?.events, ["met"])
+  assert.equal(a.record?.patches.length, 2)
   // a draft merges into the state: an object's keys it leaves out stay, an x-fold: append list grows
   assert.deepEqual(state(a.id).scene, { place: "woods", present: [] })
   assert.deepEqual(state(a.id).people, [{ name: "李鹤", note: "警惕" }])
@@ -130,7 +130,7 @@ test("A failed record writes nothing; prose was persisted before record started"
   assert.equal(failed.stages?.record?.status, "failed")
   assert.match(failed.stages?.record?.error ?? "", /scripted record failure/)
   assert.ok(failed.reply.length)
-  assert.deepEqual(failed.patches, [])
+  assert.equal(failed.record, undefined)
   assert.equal(state(failed.id).scene.place, "woods")
   assert.equal(saved!.nodes.at(-1)!.stages?.record?.status, "failed")
   const count = narrations
@@ -145,7 +145,7 @@ test("A failed record writes nothing; prose was persisted before record started"
   replies = [json({ state: { scene: { place: "partial" }, people: [{ name: "同名" }] } })]
   const broken = await go()
   assert.equal(broken.stages?.record?.status, "failed")
-  assert.deepEqual(broken.patches, [])
+  assert.equal(broken.record, undefined)
   assert.equal(state(broken.id).scene.place, "recovered")
   replies = [json({ state: { people: [{ name: "同名", note: "未知" }] } })]
   const repaired = await Effect.runPromise(outcome(S.runStage({ kind: "runStage", node: broken.id, stage: "record" })))
@@ -315,7 +315,7 @@ test("A failed record writes nothing; prose was persisted before record started"
       turn: {
         ...heavy.turn,
         deliveries: [delivery],
-        patches: [{ op: "replace", path: "/scene/place", value: large.scene.place }],
+        record: { patches: [{ op: "replace", path: "/scene/place", value: large.scene.place }], events: [] },
       },
     })
     assert.ok(JSON.stringify(wire).length < 2048)
@@ -512,8 +512,8 @@ test("A failed record writes nothing; prose was persisted before record started"
     const n = T.node((await Effect.runPromise(outcome(T.begin({ greeting: 0 })))).id)
     assert.ok(prompts.get("narrate")?.includes("OPEN_FIXTURE_DOOR"))
     assert.ok(prompts.get("record")?.includes("OPENING"))
-    assert.deepEqual(n.turn.opening?.patches, [opening("OPENING")])
-    assert.deepEqual(n.turn.patches, [opening("MODEL")])
+    assert.deepEqual(n.turn.pre?.patches, [opening("OPENING")])
+    assert.deepEqual(n.turn.record?.patches, [opening("MODEL")])
     assert.equal((T.context(n.id).state as any).scene.place, "MODEL")
     T.setField(n.id, [opening("manual")])
     assert.equal((T.context(n.id).state as any).scene.place, "manual")
@@ -597,6 +597,6 @@ test("A draft that merges past the schema fails the record and writes nothing", 
   assert.equal(t.stages?.record?.status, "failed")
   assert.ok(calls.find((call) => call.phase === "record")?.fault)
   assert.match(t.stages?.record?.error ?? "", /at most 1/)
-  assert.deepEqual(t.patches, [])
+  assert.equal(t.record, undefined)
   assert.deepEqual(T.context(t.id).state, { log: ["a"] })
 })

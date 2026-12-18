@@ -1,0 +1,128 @@
+import { test } from "vite-plus/test"
+import { StoryId } from "@effect-tavern/runtime/src/ids.ts"
+import { Database } from "bun:sqlite"
+import assert from "node:assert/strict"
+import { mkdtempSync, rmSync } from "node:fs"
+import { tmpdir } from "node:os"
+import { join } from "node:path"
+import { open } from "../src/data.ts"
+// v32 → v33 (sqlite-causal-nodes.ts): a node's four folded slots become its facts by source, and its `end` its prose
+// status and `over`; every other key and every call filed under the node stay as they were.
+
+const text = (s: string) => [{ type: "text", text: s }]
+const bond = (value: number) => ({ op: "replace", path: "/bond", value })
+const OLD = [
+  // a greeting with its opening's effects
+  {
+    id: 0,
+    parent: null,
+    input: { text: "" },
+    opening: { patches: [bond(1)], events: ["met"] },
+    patches: [],
+    events: [],
+    end: "end",
+    reply: text("Opening."),
+    theaters: {},
+  },
+  // a narrated turn: record's write and events, two acts and a field set by hand after it, its counter at 2
+  {
+    id: 1,
+    parent: 0,
+    input: { text: "go" },
+    patches: [bond(4)],
+    events: ["warm"],
+    adjustPatch: [bond(5), bond(6), bond(0)],
+    actSeq: 2,
+    end: "end",
+    reply: text("You go."),
+    theaters: { aside: "A" },
+    stages: { record: { status: "committed" } },
+  },
+  // the card's over closed a stopped turn
+  { id: 2, parent: 1, input: { text: "again" }, end: "over", beforeOver: "stopped", reply: text("Yo") },
+  // a passage's end, its prose written from the passage's note
+  { id: 3, parent: 1, input: { text: "", note: "dawn" }, passage: true, end: "over", reply: text("Dawn.") },
+  // the player's own prose, and a turn that wrote none
+  { id: 4, parent: 1, input: { text: "go" }, sibling: "edit", end: "end", reply: text("My words.") },
+  { id: 5, parent: 1, input: { text: "go" }, end: "truncated", reply: [] },
+  { id: 6, parent: 1, input: { text: "" }, end: "end", reply: [] },
+]
+
+test("v32 → v33: each node's facts by source, its prose status and its over, exactly as the old slots held them", () => {
+  const dir = mkdtempSync(join(tmpdir(), "tavern-causal-nodes-"))
+  const file = join(dir, "tavern.db")
+  try {
+    open(file).close()
+    const db = new Database(file)
+    db.exec("pragma foreign_keys=on")
+    db.prepare("insert into story (id, card, head, next, updated) values (1, 'wuxia', 1, 7, 1)").run()
+    for (const n of OLD) {
+      db.prepare("insert into node (story, id, parent, json) values (1, ?, ?, ?)").run(
+        n.id,
+        n.parent,
+        JSON.stringify(n),
+      )
+    }
+    db.prepare("insert into call (story, node, json) values (1, 1, ?)").run(JSON.stringify({ phase: "record" }))
+    db.exec(
+      "alter table story drop column policy; alter table story add column dreaming integer; pragma user_version = 32",
+    )
+    db.close()
+
+    open(file).close()
+    const after = new Database(file)
+    try {
+      assert.equal(after.query("pragma user_version").values()[0][0], 33)
+      const node = (id: number) =>
+        JSON.parse((after.query("select json from node where id = ?").get(id) as { json: string }).json)
+      assert.deepEqual(node(0), {
+        id: 0,
+        parent: null,
+        input: { text: "" },
+        pre: { patches: [bond(1)], events: ["met"] },
+        proseStatus: "supplied",
+        reply: text("Opening."),
+        theaters: {},
+      })
+      assert.deepEqual(node(1), {
+        id: 1,
+        parent: 0,
+        input: { text: "go" },
+        record: { patches: [bond(4)], events: ["warm"] },
+        amendments: [{ kind: "migrated", patches: [bond(5), bond(6), bond(0)] }],
+        actCount: 2,
+        proseStatus: "generated",
+        reply: text("You go."),
+        theaters: { aside: "A" },
+        stages: { record: { status: "committed" } },
+      })
+      const statuses = [2, 3, 4, 5, 6].map((id) => {
+        const n = node(id)
+        for (const gone of ["end", "beforeOver", "opening", "patches", "events", "adjustPatch", "actSeq"])
+          assert.equal(gone in n, false, `${id} ${gone}`)
+        return [n.proseStatus, n.over]
+      })
+      assert.deepEqual(statuses, [
+        ["stopped", "rule"],
+        ["generated", "passage"],
+        ["supplied", undefined],
+        ["truncated", undefined],
+        ["omitted", undefined],
+      ])
+      assert.equal(after.query("select count(*) from call where story = 1 and node = 1").values()[0][0], 1)
+    } finally {
+      after.close()
+    }
+
+    // the library opens the migrated story whole
+    const data = open(file)
+    try {
+      const nodes = data.store(StoryId.make(1)).read()!.nodes
+      assert.equal(nodes.length, OLD.length)
+    } finally {
+      data.close()
+    }
+  } finally {
+    rmSync(dir, { recursive: true, force: true })
+  }
+})

@@ -1,10 +1,11 @@
-import type { JsonPatch } from "effect"
+import type { JsonPatch, Schema } from "effect"
 import type { NoteDeltaOp, NoteRecallSnapshot } from "./context-engine/notes.ts"
 import type { DeliverySnapshot } from "./context.ts"
 import type { Part } from "./fragment.ts"
 import type { NodeId, ResourceId } from "./ids.ts"
 import type { Disclosure } from "./lore.ts"
-import type { SiblingKind, StageMap, TurnEnd } from "./stage-state.ts"
+import type { PipelinePolicy } from "./plan.ts"
+import type { ProseStatus, SiblingKind, StageMap } from "./stage-state.ts"
 import type { KnotId } from "./storybook.ts"
 
 export interface Input {
@@ -24,26 +25,60 @@ export const isTurnInput = (input: unknown): boolean => {
   )
 }
 
-/** A greeting's or passage's own effects, folded before anything else on the node: the state its record, gate and
- *  narrator read. Never written by a stage, so a rerun record replaces `patches` and leaves the opening standing. */
-export interface Opening {
-  readonly patches?: readonly JsonPatch.JsonPatchOperation[]
-  readonly events?: readonly string[]
+/** The node's first facts: a greeting's or passage's own effects, or the action the turn rolled through the card's
+ *  code before its plan was read (`act`, with the seed it drew). Never written by a stage: a record rerun leaves it
+ *  standing, and a reword or an edit copies it whole, seed included. */
+export interface PreTurnFact {
+  readonly patches: readonly JsonPatch.JsonPatchOperation[]
+  readonly events: readonly string[]
+  /** What the act told of itself, for the prose. */
+  readonly narrative?: readonly string[]
+  readonly act?: { readonly type: string; readonly payload?: Schema.Json; readonly seed: number }
 }
+
+/** What record read off the established scene. A record rerun replaces it, a skip empties it; nothing else on the
+ *  node, nor any node after it, moves. Never writes a field card.logic owns (state-authority.ts). */
+export interface RecordFact {
+  readonly patches: readonly JsonPatch.JsonPatchOperation[]
+  readonly events: readonly string[]
+}
+
+/** What happened on the node after it landed, in the order it happened: the index is the order. An act is a fact,
+ *  never run again; a setField is the player's own edit; a migrated one holds the act and setField patches of a node
+ *  written before facts were kept by source (sqlite-causal-nodes.ts), and is never written again. */
+export type TurnAmendment =
+  | {
+      readonly kind: "act"
+      readonly seed: number
+      readonly type: string
+      readonly payload?: Schema.Json
+      readonly patches: readonly JsonPatch.JsonPatchOperation[]
+      readonly events: readonly string[]
+      readonly narrative?: readonly string[]
+    }
+  | { readonly kind: "setField"; readonly patches: readonly JsonPatch.JsonPatchOperation[] }
+  | { readonly kind: "migrated"; readonly patches: readonly JsonPatch.JsonPatchOperation[] }
 
 export interface Turn {
   id: NodeId
   parent: NodeId | null
   seed?: number // deterministic per-turn seed for Tier 2 pure functions & catalog variants
   input: Input
+  facts?: string // what the command set down as having happened: the scene record and the theaters read with no prose
+  commandStages?: PipelinePolicy // the stages the turn's command asked for itself: a swipe, reword or edit asks again
+  frozenPlan?: Required<PipelinePolicy> // the stages the turn's plan opened, frozen before its first model call
+  // the facts by source, folded in this order (turn-fold.ts): parent ─pre→ ─record→ ─amendments[0..]→ state
+  pre?: PreTurnFact
+  record?: RecordFact
+  amendments?: readonly TurnAmendment[]
+  actCount?: number // the seeds card.logic.act has drawn on this node: pre.act the first, each act amendment the next
   deliveries: readonly DeliverySnapshot[] // frozen context actually supplied this turn
   recalledNotes?: readonly NoteRecallSnapshot[] // dormant notes recalled into Zone 4 this turn (bodies in CAS)
   read: readonly Disclosure[] // lore disclosed through retrieval, invocation or an open offer
-  opening?: Opening // fold order: prev ─opening→ pre ─patches→ afterTurn ─adjustPatch→ state
   boundary?: true // starts a new transcript window; state still folds over the full path
   passage?: true // automatic transition, never dispatches another passage on settlement
-  end: TurnEnd
-  beforeOver?: Exclude<TurnEnd, "over"> // how this leaf ended before record made card.over hold
+  proseStatus: ProseStatus
+  over?: "passage" | "rule" // the story ends here, no child: its passage's `end`, or the card's `over` holding on it
   activeKnots?: readonly KnotId[] // storybook active knot pointers after this turn's post-turn diverts (#343)
   motifs?: readonly string[] // offstage editorial material: recent overused imagery for the next turn to avoid (#327)
   noteOps?: readonly NoteDeltaOp[] // what this node changed in the branch's notes, one op a key (context-engine/notes.ts)
@@ -53,14 +88,15 @@ export interface Turn {
   reply: readonly Part[] // model output as parts; prose is `textOf(reply)` and non-authoritative
   rawProse?: string // narrator prose before polish, kept only when polish changed it
   sibling?: SiblingKind // which action made this sibling; absent on a player's own turn
-  patches: readonly JsonPatch.JsonPatchOperation[] // RFC 6902 world state delta (normalized & validated on write)
-  adjustPatch?: readonly JsonPatch.JsonPatchOperation[] // player's manual overrides on this node (applied last in fold)
-  actSeq?: number // monotonic Tier 2 card.logic.act counter on this node for deterministic PRNG seeds
-  events: readonly string[] // discrete semantic events emitted this turn
   theaters: Readonly<Record<string, unknown>> // per-turn reader-facing companion theater outputs
   stageRevision?: number // counts committed stage writes, including reruns that produced the same output
   stages?: StageMap // stages' outcomes: never progress, never "pending"
 }
+
+/** Whose supplied prose a node holds: the player's own (an edit), or the turn's caller's (a greeting, a passage, a
+ *  command's prose). None when its prose is not supplied. */
+export const suppliedBy = (t: Pick<Turn, "proseStatus" | "sibling">): "caller" | "player" | undefined =>
+  t.proseStatus !== "supplied" ? undefined : t.sibling === "edit" ? "player" : "caller"
 
 export const textOf = (parts: readonly Part[]): string =>
   parts

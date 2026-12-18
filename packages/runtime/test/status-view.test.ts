@@ -39,7 +39,7 @@ test("The `hud` and `radio` views project state, meta, derived, and theaters cle
       invocations: [],
       prose: "",
       theater: last.theaters,
-      end: undefined as never,
+      proseStatus: "generated",
       deliverySummary: [],
       changeSummary: { patches: 0, deliveries: 0, theaters: 0 },
       state: last.state,

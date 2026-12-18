@@ -11,5 +11,8 @@ export const sameScene = (a: Turn | undefined, b: Turn) => {
   return [...keys].every((k) => x[k] === y[k])
 }
 
-/** A turn that ended and settled: what a background pass may stand on. */
-export const settled = (t: Turn) => t.end === "end" && (!t.stages?.record || t.stages.record.status === "committed")
+/** A turn whose prose stands whole and whose record settled: what a background pass may stand on. */
+export const settled = (t: Turn) =>
+  (t.proseStatus === "generated" || t.proseStatus === "supplied" || t.proseStatus === "omitted") &&
+  !t.over &&
+  (!t.stages?.record || t.stages.record.status === "committed")

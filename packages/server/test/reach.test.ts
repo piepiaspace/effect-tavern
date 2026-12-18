@@ -118,7 +118,7 @@ test("a command reaches its library in process or over a listener", async () => 
       assert.deepEqual(await h.stop(story), { stopped: "halted" })
       await Promise.all([running, following])
       const stopped = seen.findLast((e) => e.kind === "change")
-      assert.ok(stopped?.kind === "change" && stopped.node?.end === "stopped")
+      assert.ok(stopped?.kind === "change" && stopped.node?.proseStatus === "stopped")
       // a local directory as a card library: the terminal's alone
       const depotDir = join(dir, "depot")
       mkdirSync(join(depotDir, "cards"), { recursive: true })
@@ -240,7 +240,7 @@ test("a command reaches its library in process or over a listener", async () => 
         while (lib.attach(story)) await Bun.sleep(10)
         const after = lib.session(story).timeline()
         assert.equal(after.nodes.length, before + 1, name)
-        assert.notEqual(after.nodes.at(-1)!.end, "stopped", name)
+        assert.notEqual(after.nodes.at(-1)!.proseStatus, "stopped", name)
       }
     }
 

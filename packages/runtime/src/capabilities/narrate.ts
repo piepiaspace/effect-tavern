@@ -16,6 +16,7 @@ import type { Hat } from "../fragment.ts"
 import { textOf as proseOf, type Turn } from "../journal.ts"
 import { failedCall, NO_USAGE, nameOf, type DeliveryMeta } from "../pipeline/calls.ts"
 import type { DraftTarget } from "../session.ts"
+import type { ProseStatus } from "../stage-state.ts"
 import type { MessageTrace, WireErrorInfo } from "../trace.ts"
 import {
   asCapabilityError,
@@ -51,7 +52,7 @@ export const NarrateOutput = Schema.Union([
   Schema.Struct({
     kind: Schema.Literal("prose"),
     parts: Schema.Array(Schema.Json),
-    end: Schema.Literals(["end", "stopped", "truncated"]),
+    proseStatus: Schema.Literals(["generated", "stopped", "truncated"]),
     fault: Schema.optionalKey(Fault),
   }),
   Schema.Struct({ kind: Schema.Literal("none") }),
@@ -60,7 +61,7 @@ export type NarrateOutput =
   | {
       readonly kind: "prose"
       readonly parts: Turn["reply"]
-      readonly end: "end" | "stopped" | "truncated"
+      readonly proseStatus: Extract<ProseStatus, "generated" | "stopped" | "truncated">
       readonly fault?: Fault
     }
   | { readonly kind: "none" }
@@ -258,10 +259,11 @@ export const executeNarrate = (input: NarrateInput): Effect.Effect<NarrateOutput
     if (first.error)
       return blank(first.parts)
         ? yield* Effect.fail(first.error)
-        : { kind: "prose", parts: first.parts, end: "truncated", fault: readFault(first.error) }
-    if (first.cut) return blank(first.parts) ? { kind: "none" } : { kind: "prose", parts: first.parts, end: "stopped" }
+        : { kind: "prose", parts: first.parts, proseStatus: "truncated", fault: readFault(first.error) }
+    if (first.cut)
+      return blank(first.parts) ? { kind: "none" } : { kind: "prose", parts: first.parts, proseStatus: "stopped" }
     if (first.finishReason !== "length" || !M.prefill || delivery)
-      return { kind: "prose", parts: first.parts, end: "end" }
+      return { kind: "prose", parts: first.parts, proseStatus: "generated" }
     yield* emit({ kind: "stage", phase: "narrate" }) // the same draft goes on: no target
     const second = yield* segment(
       [...prep.messages, { role: "assistant", content: first.text }],
@@ -285,8 +287,8 @@ export const executeNarrate = (input: NarrateInput): Effect.Effect<NarrateOutput
       first.parts,
     ) // resume with the partial as prefix
     const parts = [...first.parts, ...second.parts]
-    if (second.error) return { kind: "prose", parts, end: "truncated", fault: readFault(second.error) }
-    return { kind: "prose", parts, end: second.cut ? "stopped" : "end" }
+    if (second.error) return { kind: "prose", parts, proseStatus: "truncated", fault: readFault(second.error) }
+    return { kind: "prose", parts, proseStatus: second.cut ? "stopped" : "generated" }
   })
 
 /** @effect-expect-leaking ModelRouter: the router is the run's (its reporting and its Stop), provided per call. */

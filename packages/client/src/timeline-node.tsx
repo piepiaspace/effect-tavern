@@ -55,8 +55,10 @@ export const TimelineNodePane = (props: {
                   <Show when={!props.isHead(n().id) && props.onLine.has(n().id)}>
                     <span class="tag ok">{t("timeline.onLine")}</span>
                   </Show>
-                  <Show when={n().end === "stopped" || n().end === "truncated"}>
-                    <span class="tag bad">{t(n().end === "stopped" ? "common.stopped" : "common.truncated")}</span>
+                  <Show when={n().proseStatus === "stopped" || n().proseStatus === "truncated"}>
+                    <span class="tag bad">
+                      {t(n().proseStatus === "stopped" ? "common.stopped" : "common.truncated")}
+                    </span>
                   </Show>
                 </h2>
                 <span class="acts inline-flex items-center gap-1">
@@ -155,8 +157,10 @@ export const TimelineNodePane = (props: {
                         </Show>
                         {told()[i()]}
                       </span>
-                      <Show when={s().end === "stopped" || s().end === "truncated"}>
-                        <span class="tag bad">{t(s().end === "stopped" ? "common.stopped" : "common.truncated")}</span>
+                      <Show when={s().proseStatus === "stopped" || s().proseStatus === "truncated"}>
+                        <span class="tag bad">
+                          {t(s().proseStatus === "stopped" ? "common.stopped" : "common.truncated")}
+                        </span>
                       </Show>
                       <Show when={props.isHead(s().id)}>
                         <span class="tag solid">HEAD</span>

@@ -32,7 +32,7 @@ export type Degraded = "inspect_as_commit"
 
 /** A node's stage outcomes, sparse. lookup is keyed
  *  only when they degraded (failed, the turn went on without them); narrate only when its prose was cut off upstream
- *  (`end: "truncated"`). */
+ *  (`proseStatus: "truncated"`). */
 export const StageMap = Schema.Struct({
   lookup: Schema.optionalKey(StageRecord),
   narrate: Schema.optionalKey(StageRecord),
@@ -44,11 +44,22 @@ export const StageMap = Schema.Struct({
 export type StageMap = typeof StageMap.Type
 export type StageKey = keyof StageMap
 
-/** How a turn's prose ended: "end", ordinary; "over", the story's end (the card's `rules.over`, a passage's `end`): no
- *  child; "stopped", the player halted it mid-stream; "truncated", upstream cut it after some prose (a content filter, a
- *  failed continuation, a broken stream), and the part written stands. */
-export const TurnEnd = Schema.Literals(["end", "over", "stopped", "truncated"])
-export type TurnEnd = typeof TurnEnd.Type
+/** How a node's prose stands. "pending": its pre and plan are on the node, its prose still to come; "generated": narrate
+ *  wrote it (polished or not); "supplied": it came with the turn (a greeting's or a passage's text, a caller's, the
+ *  player's own edit); "omitted": the turn's plan writes no prose; "failed": narrate failed before any prose;
+ *  "stopped": the player halted it mid-stream; "truncated": upstream cut it after some prose (a content filter, a
+ *  failed continuation, a broken stream), and the part written stands. Whether the story ends there is the node's
+ *  `over`, apart from this. */
+export const ProseStatus = Schema.Literals([
+  "pending",
+  "generated",
+  "supplied",
+  "omitted",
+  "failed",
+  "stopped",
+  "truncated",
+])
+export type ProseStatus = typeof ProseStatus.Type
 
 /** The player action that created a sibling. */
 export const SiblingKind = Schema.Literals(["swipe", "reword", "edit"])

@@ -3,7 +3,7 @@ import { NoteActions, NoteList, RecalledNoteList } from "./notes.tsx"
 import { polishTagDisplay } from "./polish-tag.ts"
 import { Tabs, TabsList, TabsPanel, TabsTab } from "@ui-sdk/solid/tabs"
 import { Tree, TreeGroup, TreeItem, TreeItemIndicator, TreeItemLabel } from "@ui-sdk/solid/tree"
-import type { TimelineNode as Node } from "@effect-tavern/runtime/src/projection.ts"
+import type { SourceView, TimelineNode as Node } from "@effect-tavern/runtime/src/projection.ts"
 import type { SourceRef } from "@effect-tavern/runtime/src/trace.ts"
 import { AsyncView } from "./async-view.tsx"
 import { fetchDetail, fetchTrace, fetchContext } from "./wire.ts"
@@ -723,6 +723,23 @@ const jump = (source: SourceRef) => {
   }
 }
 
+const EventTag = (props: { of: string }) => (
+  <span class="tag h-auto whitespace-normal py-1 leading-snug">{props.of}</span>
+)
+/** A source of the node's facts by name, an action's by its type. */
+const sourceLabel = (s: SourceView): string =>
+  s.act !== undefined
+    ? t("inspector.sourceAct", { type: s.act })
+    : t(
+        s.kind === "pre"
+          ? "inspector.sourcePre"
+          : s.kind === "record"
+            ? "inspector.sourceRecord"
+            : s.kind === "setField"
+              ? "inspector.sourceSetField"
+              : "inspector.sourceMigrated",
+      )
+
 type View = "result" | "prompt" | "json"
 type Full = Node & Awaited<ReturnType<typeof fetchDetail>>
 /** The picked line in full. Made anew for each line, so a view, a scroll or an open message never carries over. */
@@ -894,12 +911,24 @@ const Detail = (props: {
               </For>
               <Show when={props.changes.length || props.node.events.length}>
                 <Part icon={Status} title={t("inspector.state")}>
-                  <Show when={props.node.events.length}>
-                    <div class="flex flex-wrap gap-1.5">
-                      <For each={props.node.events}>
-                        {(e) => <span class="tag h-auto whitespace-normal py-1 leading-snug">{e}</span>}
-                      </For>
-                    </div>
+                  <Show
+                    when={props.node.sources.some((s) => s.kind !== "record")}
+                    fallback={
+                      <Show when={props.node.events.length}>
+                        <div class="flex flex-wrap gap-1.5">
+                          <For each={props.node.events}>{(e) => <EventTag of={e} />}</For>
+                        </div>
+                      </Show>
+                    }
+                  >
+                    <For each={props.node.sources} keyed={false}>
+                      {(s) => (
+                        <div class="flex flex-wrap items-baseline gap-1.5">
+                          <span class="text-caption text-ink-3">{sourceLabel(s())}</span>
+                          <For each={s().events}>{(e) => <EventTag of={e} />}</For>
+                        </div>
+                      )}
+                    </For>
                   </Show>
                   <div class="record">
                     <For each={props.changes} keyed={false}>

@@ -46,8 +46,8 @@ const delta = (text: string, dt = 100): Step => ({
   dt,
   e: { kind: "delta", part: { type: "text-delta", id: "0", text } },
 })
-const change = (id: number, end = "end"): Step => ({
-  e: { kind: "change", head: id, node: { id, turn: { end } } } as unknown as Event,
+const change = (id: number, proseStatus = "generated"): Step => ({
+  e: { kind: "change", head: id, node: { id, turn: { proseStatus } } } as unknown as Event,
 })
 const refused = Object.assign(new Error("invalid x-api-key"), {
   name: "AI_APICallError",
@@ -229,7 +229,7 @@ test("transparent, and every action one entry", async () => {
         ? "failed"
         : s.end === "interrupt"
           ? "withdrawn"
-          : s.steps.some((x) => (x.e as any)?.node?.turn.end === "stopped")
+          : s.steps.some((x) => (x.e as any)?.node?.turn.proseStatus === "stopped")
             ? "stopped"
             : "landed",
     ),
