@@ -161,7 +161,7 @@ interface HistoryDelta {
 interface FrontendSnapshot {
   readonly view: {
     readonly id: string;
-    readonly surface: "inline" | "dock" | "stage";
+    readonly surface: "inline" | "dock" | "stream" | "stage";
     readonly latest: boolean;
     readonly interactive: boolean;
   };

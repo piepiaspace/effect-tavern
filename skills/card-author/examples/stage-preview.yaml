@@ -38,19 +38,11 @@ pipeline:
   offstage: false
   dream: false
 guard: []
-theaters:
-  - id: offers
-    surface: composer
-    label: 试路动作
-    schema: { type: array, items: { type: string } }
-    text: 可供选择的动作。
 views:
   - id: trial
     label: 雾门试路
     surface: stage
     chrome: minimal
-    consumes: [offers]
-    mountOnEmpty: true
     html: |
       <main>
         <p class="eyebrow">第零帧 · 雾门试路</p>

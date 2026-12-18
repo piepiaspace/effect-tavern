@@ -15,6 +15,7 @@ import type {
 import {
   effectiveResidency,
   effectiveSurface,
+  mountsOnEmpty,
   resolveFrame,
   viewApplies,
   viewMount,
@@ -58,10 +59,10 @@ export const eligibleLatestViews = (
   })
 }
 
-/** Persistent `dock` or `stage` views active at the branch head. */
+/** Persistent `dock`, `stream` or `stage` views active at the branch head. */
 export const eligibleSurfaceViews = (
   views: readonly ViewSpec[] | undefined,
-  surface: "dock" | "stage",
+  surface: "dock" | "stream" | "stage",
   at: Omit<ViewMountContext, "head">,
 ): readonly ViewSpec[] => {
   if (!views?.length) return []
@@ -71,11 +72,14 @@ export const eligibleSurfaceViews = (
   })
 }
 
-/** One card view takes the reader's whole committed line and draft while staying mounted across turns. */
-export const eligibleStreamViews = (
+/** The `dock`, `stream` or `stage` views that mount on an empty story (`mountsOnEmpty`); `applicableViews`: the
+ *  guarded views whose `when` holds on the card's starting state. */
+export const eligibleEmptyViews = (
   views: readonly ViewSpec[] | undefined,
-  at: Omit<ViewMountContext, "head">,
-): readonly ViewSpec[] => (views ?? []).filter((v) => v.replaces === "stream" && viewApplies(v, at))
+  surface: "dock" | "stream" | "stage",
+  at: { readonly greetings: number; readonly applicableViews?: readonly string[] },
+): readonly ViewSpec[] =>
+  (views ?? []).filter((v) => effectiveSurface(v) === surface && mountsOnEmpty(v, at) && viewApplies(v, at))
 
 /** Theater IDs claimed by any mounted view at the given node (including active dock/stage on head). */
 export const claimedNodeTheaters = (
@@ -231,7 +235,7 @@ export const inFlightDraft = (input: {
 
 /**
  * Shared interactivity rule across GUI and CLI: only active head persistent views
- * (`latest`, `dock`, `stage`) accept RPC actions. Per-turn (`turn`/`past`) inline views are read-only.
+ * (`latest`, `dock`, `stream`, `stage`) accept RPC actions. Per-turn (`turn`/`past`) inline views are read-only.
  */
 export const isViewInteractive = (
   view: Pick<ViewSpec, "surface" | "residency" | "consumes">,
@@ -325,7 +329,7 @@ export const previewFrontendViews = (input: FrontendPreviewInput): readonly Fron
 /** A view's place and box as an author reads it: `inline/turn, height 168px`, `side dock, width 340px, weight 1`,
  *  `stage`. */
 export const formatPlacement = (frame: ResolvedFrame, residency?: ViewResidency): string => {
-  if (frame.surface === "stage") return "stage"
+  if (frame.surface === "stage" || frame.surface === "stream") return frame.surface
   if (frame.surface === "inline")
     return `inline/${residency}, ${"aspect" in frame ? `aspect ${Number(frame.aspect.toFixed(3))}` : `height ${frame.height}px`}`
   const extent = "width" in frame ? `width ${frame.width}px` : `height ${frame.height}px`

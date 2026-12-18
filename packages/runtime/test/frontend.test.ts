@@ -12,11 +12,12 @@ import {
   eligibleLatestViews,
   eligibleNodeViews,
   eligibleSurfaceViews,
-  eligibleStreamViews,
+  eligibleEmptyViews,
   fragmentDocument,
   FRAME_DEFAULTS,
   FRONTEND_CSP,
   isViewInteractive,
+  mountsOnEmpty,
   previewFrontendViews,
   projectFrontendMedia,
   projectFrontendSnapshot,
@@ -74,7 +75,6 @@ describe("frontend/schema", () => {
     const latest = decodeView({ id: "hud", consumes: ["status"], residency: "latest", html: "" })
     const past = decodeView({ id: "past", consumes: ["status"], residency: "past", html: "" })
     const turn = decodeView({ id: "turn", consumes: ["status"], html: "" })
-    const empty = decodeView({ id: "empty", consumes: ["status"], mountOnEmpty: true, html: "" })
 
     expect(viewMount(latest, { applies: false, head: true, theater: { status: 1 } })).toBe("guard-false")
     expect(viewMount(latest, { applies: true, head: false, theater: { status: 1 } })).toBe("latest-not-head")
@@ -86,9 +86,6 @@ describe("frontend/schema", () => {
 
     expect(viewMount(turn, { applies: true, head: false, theater: {} })).toBe("turn-nothing")
     expect(viewMount(turn, { applies: true, head: false, theater: { status: 1 } })).toBeUndefined()
-    expect(viewMount(empty, { applies: true, head: true, theater: {} })).toBeUndefined()
-    expect(viewMount(empty, { applies: true, head: false, theater: {} })).toBeUndefined()
-    expect(viewMount(empty, { applies: false, head: true, theater: {} })).toBe("guard-false")
   })
 })
 
@@ -315,44 +312,60 @@ describe("frontend/schema frame", () => {
 })
 
 describe("frontend/project", () => {
-  it("selects one declared stream view for the whole reading line", () => {
+  it("selects the stream view that applies, and fills its place with no frame", () => {
     const views = [
-      decodeView({ id: "stream", replaces: "stream", history: "all", html: "" }),
+      decodeView({ id: "book", surface: "stream", history: "all", html: "" }),
       decodeView({ id: "inline", html: "" }),
+      decodeView({ id: "guarded", surface: "stream", when: { path: "state.ready", is: true }, html: "" }),
+    ]
+    expect(eligibleSurfaceViews(views, "stream", { theater: {} }).map((v) => v.id)).toEqual(["book"])
+    expect(resolveFrame(views[0])).toEqual({ surface: "stream" })
+    expect(effectiveResidency(views[0])).toBe("latest")
+    expect(isViewInteractive(views[0], { head: true })).toBe(true)
+  })
+
+  it("mounts on an empty story what declares it, and unsaid a stage of a card with no greeting", () => {
+    const views = [
+      decodeView({ id: "inline", html: "" }),
+      decodeView({ id: "dock", surface: "dock", html: "" }),
+      decodeView({ id: "open-dock", surface: "dock", mountOnEmpty: true, html: "" }),
+      decodeView({ id: "book", surface: "stream", mountOnEmpty: true, html: "" }),
+      decodeView({ id: "stage", surface: "stage", html: "" }),
       decodeView({
-        id: "conditional",
-        replaces: "stream",
-        history: "all",
+        id: "guarded",
+        surface: "dock",
+        mountOnEmpty: true,
         when: { path: "state.ready", is: true },
         html: "",
       }),
     ]
-    expect(eligibleStreamViews(views, { theater: {} }).map((view) => view.id)).toEqual(["stream"])
+    const ids = (surface: "dock" | "stream" | "stage", at: { greetings: number; applicableViews?: string[] }) =>
+      eligibleEmptyViews(views, surface, at).map((v) => v.id)
+    expect(ids("dock", { greetings: 1 })).toEqual(["open-dock"])
+    expect(ids("dock", { greetings: 1, applicableViews: ["guarded"] })).toEqual(["open-dock", "guarded"])
+    expect(ids("stream", { greetings: 1 })).toEqual(["book"])
+    expect(ids("stage", { greetings: 1 })).toEqual([])
+    expect(ids("stage", { greetings: 0 })).toEqual(["stage"])
+    expect(
+      mountsOnEmpty(decodeView({ id: "s", surface: "stage", mountOnEmpty: false, html: "" }), { greetings: 0 }),
+    ).toBe(false)
+    expect(mountsOnEmpty(decodeView({ id: "i", mountOnEmpty: true, html: "" }), { greetings: 0 })).toBe(false)
   })
 
   it("separates latest tail slot from per-node views and claims theaters accurately", () => {
     const views = [
       decodeView({ id: "hud", residency: "latest", consumes: ["notes"], html: "" }),
       decodeView({ id: "past-notes", residency: "past", consumes: ["notes"], html: "" }),
-      decodeView({ id: "empty-options", consumes: ["options"], mountOnEmpty: true, html: "" }),
       decodeView({ id: "map", surface: "dock", consumes: ["radar"], html: "" }),
     ]
 
     expect(eligibleLatestViews(views, { theater: {} }).map((v) => v.id)).toEqual(["hud"])
-    expect(eligibleNodeViews(views, { head: true, theater: { notes: "a" } }).map((v) => v.id)).toEqual([
-      "empty-options",
-    ])
-    expect(eligibleNodeViews(views, { head: false, theater: { notes: "a" } }).map((v) => v.id)).toEqual([
-      "past-notes",
-      "empty-options",
-    ])
+    expect(eligibleNodeViews(views, { head: true, theater: { notes: "a" } }).map((v) => v.id)).toEqual([])
+    expect(eligibleNodeViews(views, { head: false, theater: { notes: "a" } }).map((v) => v.id)).toEqual(["past-notes"])
     expect(eligibleSurfaceViews(views, "dock", { theater: {} }).map((v) => v.id)).toEqual(["map"])
 
-    expect([...claimedNodeTheaters(views, { head: true, theater: {} })].sort()).toEqual(["notes", "options", "radar"])
-    expect([...claimedNodeTheaters(views, { head: false, theater: { notes: "a" } })].sort()).toEqual([
-      "notes",
-      "options",
-    ])
+    expect([...claimedNodeTheaters(views, { head: true, theater: {} })].sort()).toEqual(["notes", "radar"])
+    expect([...claimedNodeTheaters(views, { head: false, theater: { notes: "a" } })].sort()).toEqual(["notes"])
   })
 
   it("projects media dictionaries and snapshot fields including single-consume value alias", () => {

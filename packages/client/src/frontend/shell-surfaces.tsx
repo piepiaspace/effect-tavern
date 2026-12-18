@@ -1,5 +1,5 @@
 import {
-  eligibleStreamViews,
+  eligibleEmptyViews,
   eligibleSurfaceViews,
   isViewInteractive,
 } from "@effect-tavern/runtime/src/frontend/project.ts"
@@ -51,21 +51,6 @@ const slotExtent = (views: readonly ViewSpec[]): number =>
     }),
   )
 
-/** Empty stories have no node-level applicability record. A consuming view may opt into the empty snapshot, and a
- *  stage is the story's opening surface by default when the card has no greetings. */
-const emptySurfaceViews = (
-  views: readonly ViewSpec[] | undefined,
-  surface: "dock" | "stage",
-  noGreetings = false,
-): readonly ViewSpec[] =>
-  eligibleSurfaceViews(
-    views
-      ?.filter((view) => view.mountOnEmpty || (surface === "stage" && noGreetings))
-      .map((view) => (surface === "stage" && noGreetings ? { ...view, mountOnEmpty: true } : view)),
-    surface,
-    { theater: {}, applicableViews: [] },
-  )
-
 const DockSurface = (props: {
   readonly card: CardView | null | undefined
   readonly headNode: Node | undefined
@@ -81,7 +66,9 @@ const DockSurface = (props: {
     () => {
       if (!props.card?.views?.length) return []
       if (!props.headNode)
-        return emptySurfaceViews(props.card.views, "dock").filter((v) => effectiveDock(v) === props.slot)
+        return eligibleEmptyViews(props.card.views, "dock", { greetings: props.card.greetings.length }).filter(
+          (v) => effectiveDock(v) === props.slot,
+        )
       return eligibleSurfaceViews(props.card.views, "dock", {
         theater: props.headNode.theater,
         applicableViews: props.headNode.applicableViews,
@@ -211,7 +198,7 @@ export const ReaderFrontendShell = (props: {
     () => {
       const head = headNode()
       if (!props.card?.views?.length) return []
-      if (!head) return emptySurfaceViews(props.card.views, "stage", !props.card.greetings?.length)
+      if (!head) return eligibleEmptyViews(props.card.views, "stage", { greetings: props.card.greetings.length })
       return eligibleSurfaceViews(props.card.views, "stage", {
         theater: head.theater,
         applicableViews: head.applicableViews,
@@ -223,7 +210,7 @@ export const ReaderFrontendShell = (props: {
   const minimalChrome = () => stageActive() && stageViews().some((view) => view.chrome === "minimal")
   const streamViews = createMemo(
     () =>
-      eligibleStreamViews(props.card?.views, {
+      eligibleSurfaceViews(props.card?.views, "stream", {
         theater: headNode()?.theater ?? {},
         applicableViews: headNode()?.applicableViews,
       }),

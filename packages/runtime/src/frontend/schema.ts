@@ -6,7 +6,10 @@ import type { Theater } from "../theater.ts"
 // browser bundle. Keep this wire-level spelling aligned with ids.ts's storedId contract.
 const ProductIdSchema = Schema.String.check(Schema.isMinLength(1), Schema.isTrimmed()).pipe(Schema.brand("ProductId"))
 
-export const ViewSurface = Schema.Literals(["inline", "dock", "stage"])
+/** Where a view mounts. `inline`: a box in the reading flow. `dock`: a panel beside it. `stream`: the reading flow
+ *  itself, one document in its place that stays mounted across turns while the host keeps its top bar, composer and
+ *  docks. `stage`: the whole reader. */
+export const ViewSurface = Schema.Literals(["inline", "dock", "stream", "stage"])
 export type ViewSurface = typeof ViewSurface.Type
 
 export const ViewResidency = Schema.Literals(["latest", "past", "turn"])
@@ -15,11 +18,9 @@ export type ViewResidency = typeof ViewResidency.Type
 export const DockSlot = Schema.Literals(["side", "top", "bottom"])
 export type DockSlot = typeof DockSlot.Type
 
-/** A single inline view may own the complete reading stream while the host keeps its composer and docks. */
-export const ViewReplaces = Schema.Literal("stream")
-export type ViewReplaces = typeof ViewReplaces.Type
-
-/** The shell chrome used while a stage view owns the reader. */
+/** What the host keeps around a stage while it owns the reader. `default`: its own top bar and side rail.
+ *  `minimal`: a small floating capsule alone (the run in flight and its stop, the inspector, the way back to the
+ *  native reader). */
 export const StageChrome = Schema.Literals(["default", "minimal"])
 export type StageChrome = typeof StageChrome.Type
 
@@ -67,9 +68,10 @@ export const ViewSpec = Schema.Struct({
   dock: Schema.optionalKey(DockSlot),
   frame: Schema.optionalKey(ViewFrame),
   residency: Schema.optionalKey(ViewResidency),
-  replaces: Schema.optionalKey(ViewReplaces),
+  /** A stage's alone (`StageChrome`). */
   chrome: Schema.optionalKey(StageChrome),
-  /** Mount a consuming view before its theater has produced a value, so it can render controls from previewAct. */
+  /** Whether a dock, stream or stage mounts on an empty story (no turn yet), reading the card's starting state with
+   *  `turn: null`. Unsaid, a stage of a card with no greetings does and nothing else does (`mountsOnEmpty`). */
   mountOnEmpty: Schema.optionalKey(Schema.Boolean),
   history: Schema.optionalKey(ViewHistory),
   when: Schema.optionalKey(Cond),
@@ -88,12 +90,14 @@ export const effectiveChrome = (v: Pick<ViewSpec, "chrome">): StageChrome => v.c
 
 /** The box a view mounts in, wherever it mounts (client, CLI, any SDK host): an inline box spans the reader column and
  *  is `height` tall, or `aspect` of that width; a side dock is a `width` column, a top or bottom dock a `height` band,
- *  each sharing its slot by `weight`; a stage fills what the host gives it. */
+ *  each sharing its slot by `weight`; a stream fills the reading flow's place and a stage the reader, as the host
+ *  gives them. */
 export type ResolvedFrame =
   | { readonly surface: "inline"; readonly height: number }
   | { readonly surface: "inline"; readonly aspect: number }
   | { readonly surface: "dock"; readonly dock: "side"; readonly width: number; readonly weight: number }
   | { readonly surface: "dock"; readonly dock: "top" | "bottom"; readonly height: number; readonly weight: number }
+  | { readonly surface: "stream" }
   | { readonly surface: "stage" }
 
 /** The box of a view that declares none of its extent. */
@@ -103,7 +107,7 @@ export const FRAME_DEFAULTS = { inlineHeight: 240, sideWidth: 340, bandHeight: 1
 export const resolveFrame = (v: Pick<ViewSpec, "surface" | "dock" | "frame">): ResolvedFrame => {
   const surface = effectiveSurface(v)
   const f = v.frame ?? {}
-  if (surface === "stage") return { surface }
+  if (surface === "stage" || surface === "stream") return { surface }
   if (surface === "inline") {
     return f.height === undefined && f.aspect !== undefined
       ? { surface, aspect: aspectRatio(f.aspect) }
@@ -119,7 +123,7 @@ export const resolveFrame = (v: Pick<ViewSpec, "surface" | "dock" | "frame">): R
 /** The fields of `frame` a view's surface (and dock slot) reads. */
 export const frameFields = (v: Pick<ViewSpec, "surface" | "dock">): readonly (keyof ViewFrame)[] => {
   const surface = effectiveSurface(v)
-  if (surface === "stage") return []
+  if (surface === "stage" || surface === "stream") return []
   if (surface === "inline") return ["height", "aspect"]
   return effectiveDock(v) === "side" ? ["width", "weight"] : ["height", "weight"]
 }
@@ -150,14 +154,24 @@ export const viewApplies = (
  * Returns `undefined` when the view should mount at `at`, or the reason it does not.
  */
 export const viewMount = (
-  view: Pick<ViewSpec, "surface" | "residency" | "consumes" | "mountOnEmpty">,
+  view: Pick<ViewSpec, "surface" | "residency" | "consumes">,
   at: { applies: boolean; head: boolean; theater: Readonly<Record<string, unknown>> },
 ): MountReason | undefined => {
   if (!at.applies) return "guard-false"
   const res = effectiveResidency(view)
   if (res === "latest") return at.head ? undefined : "latest-not-head"
   if (res === "past" && at.head) return "past-is-head"
-  return !view.consumes?.length || view.mountOnEmpty || view.consumes.some((id) => at.theater[id] !== undefined)
-    ? undefined
-    : "turn-nothing"
+  return !view.consumes?.length || view.consumes.some((id) => at.theater[id] !== undefined) ? undefined : "turn-nothing"
+}
+
+/** Whether a view mounts on an empty story: never an inline one (it lives in a turn, and there is none); a dock, a
+ *  stream or a stage as it declares, and unsaid a stage alone, where the card has no greeting to open with. Its `when`
+ *  is judged on the card's starting state like any turn's. */
+export const mountsOnEmpty = (
+  view: Pick<ViewSpec, "surface" | "mountOnEmpty">,
+  card: { readonly greetings: number },
+): boolean => {
+  const surface = effectiveSurface(view)
+  if (surface === "inline") return false
+  return view.mountOnEmpty ?? (surface === "stage" && card.greetings === 0)
 }

@@ -2,7 +2,7 @@ import { buildFrontendDocument } from "@effect-tavern/runtime/src/frontend/docum
 import {
   eligibleLatestViews,
   eligibleNodeViews,
-  eligibleStreamViews,
+  eligibleSurfaceViews,
   isViewInteractive,
 } from "@effect-tavern/runtime/src/frontend/project.ts"
 import type {
@@ -74,7 +74,7 @@ export interface FrontendSandboxProps {
 /** A view's box as its resolved frame declares it, nothing measured: an inline box's height (or aspect of the column's
  *  width), a dock's share of its slot; a stage fills what it is given. The frame inside is always 100% × 100% of it. */
 const frameBox = (frame: ResolvedFrame): JSX.CSSProperties | undefined => {
-  if (frame.surface === "stage") return undefined
+  if (frame.surface === "stage" || frame.surface === "stream") return undefined
   if (frame.surface === "dock") return { "flex-grow": String(frame.weight) }
   return "aspect" in frame ? { "aspect-ratio": String(frame.aspect) } : { height: `${frame.height}px` }
 }
@@ -192,9 +192,8 @@ export const FrontendSandbox = (props: FrontendSandboxProps) => {
     <div
       class="frontend-sandbox"
       data-surface={effectiveSurface(props.view)}
-      data-replaces={props.view.replaces}
       data-view-id={props.view.id}
-      style={props.view.replaces === "stream" ? undefined : frameBox(resolveFrame(props.view))}
+      style={frameBox(resolveFrame(props.view))}
     >
       <iframe
         ref={(el) => (iframeEl = el)}
@@ -225,7 +224,7 @@ export const StreamViewSlot = (props: {
   })
   const views = createMemo(
     () =>
-      eligibleStreamViews(props.card?.views, {
+      eligibleSurfaceViews(props.card?.views, "stream", {
         theater: headNode()?.theater ?? {},
         applicableViews: headNode()?.applicableViews,
       }),

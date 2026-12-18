@@ -41,14 +41,12 @@ import {
   type Theater,
 } from "./theater.ts"
 import { transpileViewScript } from "./frontend/document.ts"
+import { placementFaults } from "./frontend/placement.ts"
 import {
   consumableSurface,
-  effectiveDock,
   effectiveResidency,
   effectiveSurface,
-  frameFields,
   residencyOverlaps,
-  type ViewFrame,
   type ViewResidency,
 } from "./frontend/schema.ts"
 
@@ -803,6 +801,7 @@ const rules: Rule[] = [
     const consumedBy = new Map<string, { viewId: string; residency: ViewResidency }[]>()
     const seenViewIds = new Set<string>()
     let stageCount = 0
+    let streamCount = 0
     for (const view of card.views ?? []) {
       const path = "views." + view.id
       const bad = (
@@ -816,40 +815,11 @@ const rules: Rule[] = [
       else seenViewIds.add(view.id)
       const surface = effectiveSurface(view)
       const res = effectiveResidency(view)
-      if (surface !== "inline" && view.residency !== undefined && view.residency !== "latest") {
-        bad(
-          `surface "${surface}" always mounts as latest; residency "${view.residency}" is ignored`,
-          `${path}.residency`,
-          'remove residency or set residency: "latest"',
-          "warn",
-        )
-      }
-      if (view.frame) {
-        const where = surface === "dock" ? `a ${effectiveDock(view)} dock` : `surface "${surface}"`
-        const reads = frameFields(view)
-        if (!reads.length)
-          bad(`${where} fills what the host gives it; it has no frame`, `${path}.frame`, "remove frame")
-        else
-          for (const key of Object.keys(view.frame) as (keyof ViewFrame)[]) {
-            if (!reads.includes(key))
-              bad(
-                `${where} has no frame ${key}; its frame is ${reads.join(" and ")}`,
-                `${path}.frame.${key}`,
-                `remove frame.${key}`,
-              )
-          }
-        if (surface === "inline" && view.frame.height !== undefined && view.frame.aspect !== undefined)
-          bad(
-            "an inline frame is a height or an aspect, never both",
-            `${path}.frame`,
-            "keep height for a fixed box, or aspect for one that follows the column's width",
-          )
-      }
-      if (surface === "stage") {
-        stageCount++
-        if (stageCount > 1)
-          bad("a card may declare at most one stage view", path, "combine stage surfaces into one view")
-      }
+      for (const f of placementFaults(view)) bad(f.message, path + f.at, f.hint, f.level)
+      if (surface === "stage" && ++stageCount > 1)
+        bad("a card may declare at most one stage view", path, "combine stage surfaces into one view")
+      if (surface === "stream" && ++streamCount > 1)
+        bad("a card may declare at most one stream view", path, "one document draws the whole reading flow")
       for (const [i, cid] of (view.consumes ?? []).entries()) {
         const at = `${path}.consumes[${i}]`
         if (!cid.trim()) {
