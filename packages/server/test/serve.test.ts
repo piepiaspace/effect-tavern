@@ -388,7 +388,7 @@ test("the HTTP API over a real listener", () =>
     const evs = sse(await r.text())
     assert.deepEqual(
       evs.map((e) => e.event).filter((event, i) => event !== evs[i - 1]?.event),
-      ["stage", "delta", "change", "stage", "change"],
+      ["run", "stage", "delta", "change", "stage", "change"],
     )
     assert.equal(
       evs
@@ -528,12 +528,13 @@ test("the HTTP API over a real listener", () =>
         await post({ kind: "setField", node: node.id, patches: [{ op: "replace", path: "/x", value: 1 }] })
       ).text(),
     )
-    assert.deepEqual([err.length, err[0].event, err[0].data.code], [1, "error", "rejected"])
-    assert.ok(err[0].data.message)
+    // its run named, then the refusal
+    assert.deepEqual([err.length, err[0].event, err[1].event, err[1].data.code], [2, "run", "error", "rejected"])
+    assert.ok(err[1].data.message)
     const orphan = sse(await (await post({ kind: "act", parent: 99, input: { text: "hi" } })).text())
     assert.deepEqual(
-      [orphan.length, orphan[0].event, orphan[0].data.code, orphan[0].data.message],
-      [1, "error", "rejected", "no node 99"],
+      [orphan.length, orphan[1].event, orphan[1].data.code, orphan[1].data.message],
+      [2, "error", "rejected", "no node 99"],
     )
 
     // a new thread is a greeting root; dropping a root takes its subtree, the trace with it, and ids never come back
@@ -541,7 +542,7 @@ test("the HTTP API over a real listener", () =>
     const g = (greeted.at(-1)!.data as Extract<Event, { kind: "change" }>).node!
     assert.deepEqual([g.parent, g.input.text, g.prose], [null, "", "G"])
     const noSuch = sse(await (await post({ kind: "greet", greeting: 3 })).text())
-    assert.deepEqual([noSuch.length, noSuch[0].event], [1, "error"])
+    assert.deepEqual([noSuch.length, noSuch[1].event], [2, "error"])
     const tree = [...lib.session(story).log.nodes.keys()]
     // checkout: head to a version's newest leaf (its follow-up comes back); act without a parent lands under head
     const back = sse(await (await post({ kind: "checkout", node: node.id })).text())

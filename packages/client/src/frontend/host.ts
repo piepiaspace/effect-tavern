@@ -1,5 +1,6 @@
 import {
   decodeGuestMessage,
+  type FrontendControlSignal,
   type FrontendDiagnostic,
   type FrontendRpcCall,
   type FrontendSnapshot,
@@ -13,6 +14,8 @@ export interface FrontendHostHandlers {
   readonly viewId: string
   readonly initialSnapshot?: FrontendSnapshot
   readonly onHeight?: (height: number) => void
+  /** A control signal, handled the moment it arrives: never queued behind an `rpc` in flight. */
+  readonly onControl?: (signal: FrontendControlSignal) => void
   readonly onFill?: (payload: { readonly text?: string; readonly note?: string }) => void
   readonly onLightbox?: (catalog: string, item: string) => void
   readonly onRpc?: (call: FrontendRpcCall, signal: AbortSignal) => Promise<FrontendSnapshot | undefined>
@@ -65,6 +68,7 @@ const postToPort = (port: MessagePort, msg: HostToGuestMessage): void => {
  * Scoped Effect v4 host controller for a single sandboxed `<iframe>`.
  * Owns `MessageChannel`, `load` handshake, `Deferred` port readiness, `rAF`-coalesced outbound pump,
  * snapshot transition differ (`state:patch` / `theater:update`), and a serialized RPC queue with flush-before-ack.
+ * A `control` message (`tavern.stop()`) bypasses that queue: a stop waiting behind the `send` it stops would never run.
  */
 export const mountFrontendHost = (iframe: HTMLIFrameElement, handlers: FrontendHostHandlers): FrontendHostSession => {
   const scope = Effect.runSync(Scope.make())
@@ -201,6 +205,9 @@ export const mountFrontendHost = (iframe: HTMLIFrameElement, handlers: FrontendH
       case "ready":
       case "resize":
         if (msg.height >= 0) handlers.onHeight?.(msg.height)
+        break
+      case "control":
+        handlers.onControl?.(msg.signal)
         break
       case "fill":
         handlers.onFill?.({ text: msg.text, note: msg.note })

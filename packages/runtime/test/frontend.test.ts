@@ -89,6 +89,27 @@ describe("frontend/protocol", () => {
     expect(Option.isSome(okDiag)).toBe(true)
     expect(Option.isNone(bad)).toBe(true)
   })
+
+  it("decodes a stop and a skip that name their run, and nothing that names none", () => {
+    expect(decodeGuestMessage({ kind: "control", signal: { action: "stop", runId: "3" } })).toEqual(
+      Option.some({ kind: "control", signal: { action: "stop", runId: "3" } }),
+    )
+    expect(Option.isNone(decodeGuestMessage({ kind: "control", signal: { action: "stop" } }))).toBe(true)
+    expect(
+      decodeGuestMessage({ kind: "control", signal: { action: "skipStage", runId: "3", stage: "record", nodeId: 4 } }),
+    ).toEqual(Option.some({ kind: "control", signal: { action: "skipStage", runId: "3", stage: "record", nodeId: 4 } }))
+    expect(
+      decodeGuestMessage({ kind: "control", signal: { action: "skipStage", runId: "3", stage: "theater" } }),
+    ).toEqual(Option.some({ kind: "control", signal: { action: "skipStage", runId: "3", stage: "theater" } }))
+    for (const signal of [
+      { action: "skipStage", runId: "3", stage: "narrate" },
+      { action: "skipStage", runId: "3", stage: "record", nodeId: "4" },
+      { action: "skipStage", stage: "record" },
+    ]) {
+      expect(Option.isNone(decodeGuestMessage({ kind: "control", signal }))).toBe(true)
+    }
+    expect(Option.isNone(decodeGuestMessage({ kind: "control", signal: { action: "pause", runId: "3" } }))).toBe(true)
+  })
 })
 
 describe("frontend/project", () => {
@@ -121,7 +142,7 @@ describe("frontend/project", () => {
       view: decodeView({ id: "card", consumes: ["memo"], html: "" }),
       latest: true,
       interactive: true,
-      status: { phase: "idle", busy: false, streaming: false },
+      status: { phase: "idle", busy: false, streaming: false, runId: null },
       state: { hp: 10 },
       theaters: { memo: "hello" },
       turn: { id: 1, number: 1, prose: "Once upon a time" },
@@ -148,7 +169,7 @@ describe("frontend/document & kit", () => {
       view,
       latest: true,
       interactive: true,
-      status: { phase: "idle", busy: false, streaming: false },
+      status: { phase: "idle", busy: false, streaming: false, runId: null },
       state: { note: "</script><script>alert(1)</script>" },
       turn: { id: 1, number: 1, prose: "hi" },
     })
@@ -174,7 +195,7 @@ describe("frontend/document & kit", () => {
       view,
       latest: true,
       interactive: true,
-      status: { phase: "idle", busy: false, streaming: false },
+      status: { phase: "idle", busy: false, streaming: false, runId: null },
       state: {},
       turn: { id: 0, number: 0, prose: "" },
     })
@@ -192,7 +213,7 @@ describe("frontend/document & kit", () => {
       view,
       latest: true,
       interactive: true,
-      status: { phase: "idle", busy: false, streaming: false },
+      status: { phase: "idle", busy: false, streaming: false, runId: null },
       state: {},
       turn: { id: 0, number: 0, prose: "" },
       media: {
@@ -357,6 +378,9 @@ describe("frontend/dts", () => {
     expect(dts).toContain("readonly thoughts?: string;")
     expect(dts).toContain('readonly portraits: "calm" | "angry";')
     expect(dts).toContain("const tavern: TavernClient;")
+    expect(dts).toContain("readonly runId: string | null;")
+    expect(dts).toContain("stop(): void;")
+    expect(dts).toContain('skipStage(stage: "polish" | "record" | "theater" | "passage", nodeId?: number): void;')
   })
 })
 
@@ -421,7 +445,7 @@ describe("frontend/document regression guards", () => {
       view,
       latest: true,
       interactive: true,
-      status: { phase: "idle", busy: false, streaming: false },
+      status: { phase: "idle", busy: false, streaming: false, runId: null },
       state: {},
       turn: { id: 0, number: 0, prose: "" },
       scheme: "dark",

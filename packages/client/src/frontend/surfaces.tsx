@@ -5,6 +5,7 @@ import {
   isViewInteractive,
 } from "@effect-tavern/runtime/src/frontend/project.ts"
 import type {
+  FrontendControlSignal,
   FrontendDiagnostic,
   FrontendRpcCall,
   FrontendSnapshot,
@@ -16,7 +17,7 @@ import type { TimelineNode as Node } from "@effect-tavern/runtime/src/projection
 import { createEffect, createMemo, createSignal, For, onSettled, Show } from "solid-js"
 import { read } from "../bridge.ts"
 import { openLightbox } from "../lightbox.tsx"
-import { composition, draft, drafting, registry, stage, stories, updateComposition, working } from "../store.ts"
+import { composition, draft, registry, stories, updateComposition } from "../store.ts"
 import {
   getCachedViewHeight,
   mountFrontendHost,
@@ -24,10 +25,16 @@ import {
   setCachedViewHeight,
   type FrontendHostSession,
 } from "./host.ts"
-import { buildNodeSnapshot, createSettledNodes, runReaderRpc } from "./snapshot.ts"
+import {
+  buildNodeSnapshot,
+  createReaderStatus,
+  createSettledNodes,
+  runReaderControl,
+  runReaderRpc,
+} from "./snapshot.ts"
 import { extractHostTokensCss, observeHostTheme } from "./tokens.ts"
 
-export { buildNodeSnapshot, createSettledNodes, runReaderRpc } from "./snapshot.ts"
+export { buildNodeSnapshot, createReaderStatus, createSettledNodes, runReaderRpc } from "./snapshot.ts"
 
 export interface FrontendSandboxProps {
   readonly view: ViewSpec
@@ -37,6 +44,8 @@ export interface FrontendSandboxProps {
   readonly status?: FrontendStatus
   readonly composer?: { readonly text: string; readonly note: string }
   readonly cacheKey?: string
+  /** A control signal from the view; the reader's Stop and skip key when none is given. */
+  readonly onControl?: (signal: FrontendControlSignal) => void
   readonly onRpc?: (call: FrontendRpcCall, signal: AbortSignal) => Promise<FrontendSnapshot | undefined>
   readonly onDiagnostic?: (diagnostic: FrontendDiagnostic) => void
   readonly onFill?: (payload: { readonly text?: string; readonly note?: string }) => void
@@ -66,6 +75,7 @@ export const FrontendSandbox = (props: FrontendSandboxProps) => {
         setHeight(h)
         if (props.cacheKey) setCachedViewHeight(props.cacheKey, h)
       },
+      onControl: (signal) => (props.onControl ?? runReaderControl)(signal),
       onFill: (payload) => {
         if (props.onFill) {
           props.onFill(payload)
@@ -198,9 +208,6 @@ export const LatestViewSlot = (props: {
   readonly nodes: readonly Node[]
   readonly onRpc?: (call: FrontendRpcCall, signal: AbortSignal) => Promise<FrontendSnapshot | undefined>
 }) => {
-  const phase = read(stage)
-  const busy = read(working)
-  const open = read(drafting)
   const d = read(draft)
   const comp = read(composition)
   const lib = read(stories)
@@ -212,9 +219,7 @@ export const LatestViewSlot = (props: {
   )
   const headNode = () => settled().at(-1)
   const turnNumber = () => settled().length
-  const status = createMemo<FrontendStatus>(() => ({ phase: phase() ?? "idle", busy: busy(), streaming: open() }), {
-    equals: (a, b) => a.phase === b.phase && a.busy === b.busy && a.streaming === b.streaming,
-  })
+  const status = createReaderStatus()
   const composer = createMemo(() => ({ text: comp().text, note: comp().note }), {
     equals: (a, b) => a.text === b.text && a.note === b.note,
   })
@@ -352,7 +357,7 @@ const VirtualizedNodeView = (props: {
       node: props.node,
       latest: props.head,
       interactive: isViewInteractive(props.view, { head: props.head }),
-      status: { phase: "idle", busy: false, streaming: false },
+      status: { phase: "idle", busy: false, streaming: false, runId: null },
     }),
   )
 

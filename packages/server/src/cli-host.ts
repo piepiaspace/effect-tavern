@@ -1,11 +1,12 @@
 // Only the operations the terminal uses, written once against a Wire (wire.ts): the library this command opened, called
 // in-process, or a running tavern over the network (reach.ts picks). All JSON endpoints are derived from the shared
 // `TavernApi` contract via `HttpApiClient.makeWith` over a `Wire`-backed `HttpClient`.
-import { type ApiPayload, TavernApi } from "@effect-tavern/runtime/src/api.ts"
+import { type ApiPayload, type StopResult, TavernApi } from "@effect-tavern/runtime/src/api.ts"
 import {
   CardId,
   type NodeId,
   type PackId,
+  type RunId,
   type StoryId,
   StoredPackId,
   StoredPersonaId,
@@ -81,7 +82,8 @@ export interface CliHost {
   card(id: StoryId): Promise<CardView>
   submit(id: StoryId, action: Action, emit: Emit): Promise<void>
   attach(id: StoryId, emit: Emit): Promise<void>
-  stop(id: StoryId): Promise<unknown>
+  /** Stops the run named, or whatever runs now when none is (`POST /stop`). */
+  stop(id: StoryId, runId?: RunId): Promise<StopResult>
   /** Awaits in-process background motifs/dream tasks before exiting a CLI play run. */
   drain?(timeoutMs?: number): Promise<void>
   close(): void | Promise<void>
@@ -258,7 +260,8 @@ export const host = (wire: Wire): CliHost => {
     card: (id) => runApi(api.story.card({ headers: storyHeader(id) })),
     submit: async (id, action, emit) => readEvents(await rawRequest("/", "POST", action, id), emit),
     attach: async (id, emit) => readEvents(await rawRequest("/turn", "GET", undefined, id), emit),
-    stop: (id) => runApi(api.story.stop({ headers: storyHeader(id) })),
+    stop: (id, runId) =>
+      runApi(api.story.stop({ headers: storyHeader(id), query: runId === undefined ? {} : { runId } })),
     close: () => {},
   }
 }

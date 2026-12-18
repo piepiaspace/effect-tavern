@@ -109,6 +109,8 @@ interface FrontendSnapshot {
     readonly phase: string;
     readonly busy: boolean;
     readonly streaming: boolean;
+    /** The run in flight, null when idle. */
+    readonly runId: string | null;
   };
   readonly state: State;
   readonly derived: Readonly<Record<string, unknown>>;
@@ -164,6 +166,12 @@ interface TavernClient {
   send(text: string, options?: { readonly note?: string; readonly invoke?: readonly string[] }): Promise<FrontendSnapshot>;
   demand(theaterId: keyof Theaters & string): Promise<FrontendSnapshot>;
   act(type: string, payload?: unknown): Promise<FrontendSnapshot>;
+  /** Stops the run named by current.status.runId, at once, beside any call still waiting; nothing when idle, and
+   *  nothing to a run that has ended since. */
+  stop(): void;
+  /** Declines one post stage of the run named by current.status.runId (on nodeId, or the node the run is on): that
+   *  stage alone is cut and written skipped, the run goes on. Nothing when idle, or for a run that has ended since. */
+  skipStage(stage: "polish" | "record" | "theater" | "passage", nodeId?: number): void;
 }
 
 declare global {

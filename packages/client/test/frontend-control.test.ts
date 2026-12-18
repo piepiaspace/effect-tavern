@@ -1,0 +1,137 @@
+// A card view's stop and skip (frontend snapshot.ts `runReaderControl`): the player's Stop or skip for the run the view
+// named, sent naming that run to its server, and nothing for any other or when idle. And the frame's host (frontend
+// host.ts): a control reaches the reader at once, beside an rpc still in flight.
+import { test } from "vite-plus/test"
+import assert from "node:assert/strict"
+import { NodeId, RunId } from "@effect-tavern/runtime/src/ids.ts"
+
+const asked: string[] = []
+;(globalThis as any).fetch = async (url: string, init?: RequestInit) => {
+  asked.push(`${init?.method ?? "GET"} ${String(url)}${typeof init?.body === "string" ? ` ${init.body}` : ""}`)
+  return Response.json({ stopped: "halted" })
+}
+// `decode-named-character-reference`'s browser condition creates a detached `<i>` at module init.
+;(globalThis as { document?: unknown }).document ??= {
+  documentElement: { lang: "", dataset: { theme: "light" } },
+  activeElement: null,
+  querySelectorAll: () => [],
+  createElement: () => ({ innerHTML: "", textContent: "" }),
+}
+const { runReaderControl } = await import("../src/frontend/snapshot.ts")
+const { mountFrontendHost } = await import("../src/frontend/host.ts")
+const { run } = await import("../src/run-id.ts")
+const { registry, runNode, stage, working } = await import("../src/store.ts")
+
+const settle = () => new Promise((resolve) => setTimeout(resolve, 0))
+const stops = () => asked.filter((a) => a.startsWith("POST ") && a.includes("/stop")).length
+const skips = () => asked.filter((a) => a.includes('"skipStage"'))
+
+test("a view's stop and skip reach the run they named and no other", async () => {
+  const current = RunId.make("run-a")
+  registry.set(stage, "record")
+  registry.set(runNode, NodeId.make(7))
+  registry.set(run, current) // as its server named it
+  assert.equal(registry.get(working), true)
+
+  runReaderControl({ action: "skipStage", runId: "a run that ended", stage: "record" })
+  await settle()
+  assert.deepEqual(skips(), [], "a skip for another run does nothing")
+  runReaderControl({ action: "skipStage", runId: current, stage: "record" })
+  await settle()
+  assert.equal(skips().length, 1, "a skip for the run is sent to it")
+  assert.match(skips()[0], /"runId":"run-a"/, "naming it")
+  assert.match(skips()[0], /"node":7/, "on the node the run is on, unsaid")
+  assert.match(skips()[0], /"stage":"record"/)
+  registry.set(stage, "record") // this stub's answer to the skip ended the stream, and with it the stage
+  runReaderControl({ action: "skipStage", runId: current, stage: "theater", nodeId: NodeId.make(5) })
+  await settle()
+  assert.match(skips()[1] ?? "", /"node":5.*"stage":"theater"|"stage":"theater".*"node":5/, "or on the node it names")
+
+  registry.set(stage, "record")
+  runReaderControl({ action: "stop", runId: "a run that ended" })
+  await settle()
+  assert.equal(stops(), 0, "a stop for another run does nothing")
+
+  runReaderControl({ action: "stop", runId: current })
+  await settle()
+  assert.equal(stops(), 1, "the run the view named is stopped")
+  assert.ok(
+    asked.some((a) => a.includes("/stop?runId=run-a")),
+    "naming it",
+  )
+
+  registry.set(run, RunId.make("run-b")) // the next run, while a late stop for the one before arrives
+  runReaderControl({ action: "stop", runId: current })
+  await settle()
+  assert.equal(stops(), 1, "a late stop leaves the next run running")
+
+  registry.set(stage, null)
+  assert.equal(registry.get(working), false)
+  runReaderControl({ action: "stop", runId: current })
+  await settle()
+  assert.equal(stops(), 1, "idle: nothing to stop")
+})
+
+/** A frame's host on a stand-in iframe: the guest's end of the channel, and what the host posts down it. */
+const hosted = (handlers: Omit<Parameters<typeof mountFrontendHost>[1], "viewId">) => {
+  let load: (() => void) | undefined
+  let guest: MessagePort | undefined
+  const iframe = {
+    addEventListener: (type: string, fn: () => void) => {
+      if (type === "load") load = fn
+    },
+    removeEventListener: () => {},
+    contentWindow: {
+      postMessage: (_msg: unknown, _origin: string, ports: MessagePort[]) => {
+        guest = ports[0]
+      },
+    },
+  } as unknown as HTMLIFrameElement
+  const session = mountFrontendHost(iframe, { viewId: "hud", ...handlers })
+  load?.()
+  const received: { kind: string; [k: string]: unknown }[] = []
+  guest!.onmessage = (e) => {
+    received.push(e.data)
+    changed()
+  }
+  guest!.start()
+  return { session, guest: guest!, received }
+}
+/** Waits for `ok`, woken by each message, control and rpc the host's stand-in sees (the test's timeout, if never). */
+const waits: (() => void)[] = []
+const changed = () => {
+  for (const wake of waits.splice(0)) wake()
+}
+const until = async (ok: () => boolean) => {
+  while (!ok()) await new Promise<void>((wake) => waits.push(wake))
+  return true
+}
+
+test("a view's stop reaches the reader at once, beside the rpc it would wait behind", async () => {
+  const controls: unknown[] = []
+  let release!: () => void
+  let rpcs = 0
+  const { session, guest, received } = hosted({
+    onControl: (signal) => {
+      controls.push(signal)
+      changed()
+    },
+    onRpc: () => {
+      rpcs++
+      changed()
+      return new Promise((resolve) => (release = () => resolve(undefined)))
+    },
+  })
+  guest.postMessage({ kind: "rpc", reqId: 1, call: { method: "send", text: "走吧。" } })
+  guest.postMessage({ kind: "rpc", reqId: 2, call: { method: "act", type: "wait" } })
+  assert.ok(await until(() => rpcs === 1), "the send is in flight, the act waits behind it")
+  guest.postMessage({ kind: "control", signal: { action: "stop", runId: "run-a" } })
+  assert.ok(await until(() => controls.length === 1), "the stop is not queued behind the send")
+  assert.deepEqual(controls, [{ action: "stop", runId: "run-a" }])
+  assert.equal(rpcs, 1, "the act still waits")
+  release()
+  assert.ok(await until(() => received.some((m) => m.kind === "ack" && m.reqId === 1)), "the send answers")
+  assert.ok(await until(() => rpcs === 2), "then the act runs")
+  release()
+  session.close()
+})

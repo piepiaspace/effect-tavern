@@ -1,5 +1,5 @@
 import type { Input } from "@effect-tavern/runtime/src/journal.ts"
-import type { ProductId, ResourceId } from "@effect-tavern/runtime/src/ids.ts"
+import type { ProductId, ResourceId, RunId } from "@effect-tavern/runtime/src/ids.ts"
 import type { PostStageId } from "@effect-tavern/runtime/src/stage-state.ts"
 import { emptyDraft, type DraftModel } from "./composition.ts"
 // The turn in flight (GLOSSARY Turn / Stop): the actions by
@@ -8,7 +8,8 @@ import { emptyDraft, type DraftModel } from "./composition.ts"
 // node's parent. The turn is the server's: a stream is only this client reading it. Stop asks the server (`POST
 // /stop`), which decides, and ends the whole turn in every stage: before the first character the turn is withdrawn
 // (the line back in its box, the stream ends empty), after it the prose halts and the `stopped` node comes down the
-// same stream, and a later stage is cut where it is (nothing after it runs). A skip of a stage running now
+// same stream, and a later stage is cut where it is (nothing after it runs). Stop, and a skip in flight, name the run
+// (run-id.ts: the id its server gives first on its stream); one pressed before that waits for it. A skip of a stage running now
 // (`skipStage`) is not an action of its own: it goes to the turn in flight, which writes it on its own stream. Attach picks up a turn already in flight on a
 // story the client lands on (its draft, then its events). Abandon is the story switch's: the client stops reading and
 // drops the draft; the turn runs on, on the server, and is there to attach to when the player comes back.
@@ -16,6 +17,8 @@ import * as L from "@effect-tavern/runtime/src/log.ts"
 import type { TimelineNode as Node } from "@effect-tavern/runtime/src/projection.ts"
 import type { Action } from "@effect-tavern/runtime/src/session.ts"
 import { whenActive as watched } from "./host.ts"
+import { answered, grew } from "./turn-landed.ts"
+import { known, run } from "./run-id.ts"
 import { make } from "./atom.ts"
 import { t } from "./i18n.ts"
 import { notify } from "./toast.ts"
@@ -50,7 +53,7 @@ import * as wire from "./wire.ts"
 export interface Transport {
   send: (action: Action, ends: wire.Ends) => () => void // returns what closes the stream
   attach: (ends: wire.Ends) => () => void // the turn in flight, if any; returns what closes the stream
-  stop: () => Promise<"withdrawn" | "halted" | null>
+  stop: (runId?: RunId) => Promise<"withdrawn" | "halted" | null> // the run named, or whatever runs now
   nodes?: () => Promise<void> // the story's timeline read again (wire.ts `fetchNodes`)
   whenActive?: (go: () => void) => () => void // `go` once the page is watched (host.ts); returns what calls it off
   notifyError?: (msg: string) => void
@@ -72,35 +75,6 @@ export interface Transport {
 // (`answered`). It has no draft to hold the "connection lost" line, so it ends where its errors are drawn (`<Demand>`,
 // the settlement's row): reading failed is `connectionLost`, done neither nor running is `unfinished`. `lost` is a
 // draft's alone.
-/** A node under `parent` that `was` did not hold: a turn's own node, landed. */
-const grew = (was: L.Log<Node>, parent: Id | null): boolean =>
-  [...registry.get(log).nodes.values()].some((n) => n.parent === parent && !was.nodes.has(n.id))
-/** Whether the timeline read again shows a draft-less action done, against `was`, the timeline it was sent on. */
-const answered = (a: Action, was: L.Log<Node>): boolean => {
-  const now = registry.get(log)
-  const at = (l: L.Log<Node>) => ("node" in a && a.node !== null ? l.nodes.get(a.node) : undefined)
-  const same = (x: unknown, y: unknown) => JSON.stringify(x) === JSON.stringify(y)
-  switch (a.kind) {
-    case "runStage":
-      if (at(now)?.stageRevision !== at(was)?.stageRevision) return true
-      // a theater product: its answer kept on the node (asked again, a new answer); a record or a passage: its outcome
-      if (a.stage === "theater" && a.product !== undefined)
-        return !same(at(now)?.theater[a.product], at(was)?.theater[a.product])
-      return !same(at(now)?.stages, at(was)?.stages)
-    case "skipStage":
-      return !same(at(now)?.stages, at(was)?.stages)
-    case "checkout":
-      return now.head !== was.head
-    case "setField":
-    case "logicAct":
-      return !same(at(now), at(was))
-    case "greet":
-      return grew(was, null)
-    default:
-      return true // the others make a draft
-  }
-}
-
 /** A story is being opened (reading.ts): the one before is still drawn, the composer is the next one's already. Nothing
  *  is sent meanwhile, since it would go to the one left; the line stays in the box. */
 export const opening = make(false)
@@ -146,7 +120,8 @@ export const createTurn = ({
       if (mine === era) void reconnect()
     })
   }
-  const ends: wire.Ends = { lost: cut }
+  const learn = (id: RunId) => registry.set(run, id)
+  const ends: wire.Ends = { lost: cut, run: learn }
   /** The timeline read again, then the turn in flight attached; no turn in flight: the timeline read once more (it may
    *  have landed between the two reads) and the draft settled by what it holds. */
   const reconnect = async (): Promise<void> => {
@@ -190,12 +165,13 @@ export const createTurn = ({
         running(null)
       } else apply({ kind: "error", code: "unfinished", message: "" }) // the ghost and its line back, as a failed turn
     }
-    streams.push(attach({ lost: (heard) => (heard ? cut() : failed()), idle: () => void over() }))
+    streams.push(attach({ lost: (heard) => (heard ? cut() : failed()), idle: () => void over(), run: learn }))
   }
   const go = (action: Action, snap: L.Log<Node> = registry.get(log), onDone?: (err?: string) => void) => {
     if (registry.get(opening)) return onDone?.("aborted")
     if (action.kind !== "checkout") clearCheckout()
     quiet() // this stream is the story's now: a reconnect for an older one would attach to it a second time
+    registry.set(run, null)
     before = snap
     asked = action
     registry.set(demanded, action.kind === "runStage" && action.stage === "theater" ? action.node : null)
@@ -215,6 +191,7 @@ export const createTurn = ({
         : ends
     const streamEnds: wire.Ends = onDone
       ? {
+          run: learn,
           lost: (heard) => {
             baseEnds.lost?.(heard)
             onDone("connection-lost")
@@ -386,8 +363,14 @@ export const createTurn = ({
      *  on); otherwise it is written skipped now. */
     skipStage: (id: Id, stage: PostStageId): void => {
       registry.set(error, null)
-      if (registry.get(working)) streams.push(send({ kind: "skipStage", node: id, stage }, {}))
-      else go({ kind: "skipStage", node: id, stage })
+      if (!registry.get(working)) return go({ kind: "skipStage", node: id, stage })
+      const mine = streams
+      const skip = (runId: RunId | null) => {
+        if (runId !== null && streams === mine) streams.push(send({ kind: "skipStage", node: id, stage, runId }, {}))
+      }
+      const named = known()
+      if (named instanceof Promise) void named.then(skip)
+      else skip(named)
     },
     setField: (id: Id, patches: Extract<Action, { kind: "setField" }>["patches"]): void =>
       go({ kind: "setField", node: id, patches }),
@@ -440,7 +423,9 @@ export const createTurn = ({
       const asking = (stopping = {})
       let how: Awaited<ReturnType<typeof stop>> | "undelivered"
       try {
-        how = await stop()
+        const named = known()
+        const id = named instanceof Promise ? await named : named
+        how = id === null ? null : await stop(id)
       } catch {
         how = "undelivered" // no answer (offline), or refused: the turn runs on, on the server
       } finally {
@@ -468,6 +453,7 @@ export const createTurn = ({
     },
     /** Landing on a story: the turn already in flight there, if any, drawn as it stands and read to its end. */
     attach: (): void => {
+      registry.set(run, null)
       before = registry.get(log)
       asked = undefined
       streams.push(attach(ends))
@@ -480,6 +466,7 @@ export const createTurn = ({
       quiet()
       registry.set(stoppingPreparation, null)
       ;[before, asked, stopping, missed] = [null, undefined, undefined, false]
+      registry.set(run, null)
       for (const close of streams) close()
       streams = []
       settle() // the revision and the error were the old story's too

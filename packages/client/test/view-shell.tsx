@@ -261,7 +261,7 @@ const run = async () => {
       view: probeView,
       latest: true,
       interactive: true,
-      status: { phase: "idle", busy: false, streaming: false },
+      status: { phase: "idle", busy: false, streaming: false, runId: null },
       state: { hp: 10 },
       turn: { id: 0, number: 0, prose: "" },
     })
@@ -323,7 +323,7 @@ const run = async () => {
     }), `inline iframe shrinks back after collapse (${sandboxEl?.style.height}, fills=${JSON.stringify(fills.filter((f) => f.startsWith("SHRUNK:")))})`)
 
     // Simulate streaming phase + prose:delta without reloading iframe.
-    setStatus({ phase: "narrate", busy: true, streaming: true })
+    setStatus({ phase: "narrate", busy: true, streaming: true, runId: null })
     setStreamingProse({ prose: "晚风拂过", turnNumber: 1 })
     require(await until(
       () => fills.some((l) => l.startsWith("DELTA:")) && fills.some((l) => l.startsWith("STATUS:")),
@@ -340,7 +340,7 @@ const run = async () => {
 
     // Update snapshot after turn settles.
     setSnap({ ...baseSnap, state: { hp: 20 }, turn: { ...baseSnap.turn, id: 1, number: 1, prose: "晚风拂过。" } })
-    setStatus({ phase: "idle", busy: false, streaming: false })
+    setStatus({ phase: "idle", busy: false, streaming: false, runId: null })
     await quiet()
     require(host.querySelector("iframe") === frame, "iframe DOM reference stays identical after snapshot update")
 

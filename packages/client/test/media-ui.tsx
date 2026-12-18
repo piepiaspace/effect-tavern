@@ -1034,7 +1034,12 @@ const runPhaseTwo = async (isDesktop: boolean) => {
   )
 
   apply({ kind: "change", head: NodeId.make(2), node: { ...longTurn, id: NodeId.make(2), parent: NodeId.make(1) } })
-  apply({ kind: "attach", phase: "narrate", draft: { parent: NodeId.make(1), input: { text: "重写" }, text: "" } })
+  apply({
+    kind: "attach",
+    runId: null,
+    phase: "narrate",
+    draft: { parent: NodeId.make(1), input: { text: "重写" }, text: "" },
+  })
   apply({ kind: "error", message: "rewrite failed" })
   check(
     await until(

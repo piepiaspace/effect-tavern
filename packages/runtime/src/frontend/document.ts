@@ -278,6 +278,17 @@ const buildPreludeScript = (
       var call = { method: "act", type: String(type) };
       if (payload !== undefined) call.payload = payload;
       return rpc(call);
+    },
+    stop: function() {
+      var runId = snap.status && snap.status.runId;
+      if (typeof runId === "string") post({ kind: "control", signal: { action: "stop", runId: runId } });
+    },
+    skipStage: function(stage, nodeId) {
+      var runId = snap.status && snap.status.runId;
+      if (typeof runId !== "string") return;
+      var signal = { action: "skipStage", runId: runId, stage: String(stage) };
+      if (nodeId !== undefined) signal.nodeId = nodeId;
+      post({ kind: "control", signal: signal });
     }
   };
   if (snap.theme) updateTokens(undefined, snap.theme.scheme);

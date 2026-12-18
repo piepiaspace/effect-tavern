@@ -1,5 +1,5 @@
 import { Schema } from "effect"
-import { NodeId, ProductId, ResourceId } from "./ids.ts"
+import { NodeId, ProductId, ResourceId, RunId } from "./ids.ts"
 import { PatchStageId, PostStageId } from "./stage-state.ts"
 import { JsonPatchSchema } from "./state.ts"
 
@@ -9,7 +9,8 @@ const InputSchema = Schema.Struct({
   invoke: Schema.optionalKey(Schema.Array(ResourceId)),
 })
 /** One stage of a node: run it (`runStage`; a theater names the product it
- *  asks for) or decline it (`skipStage`). A product is representable on the theater member alone. */
+ *  asks for) or decline it (`skipStage`). A product is representable on the theater member alone. A skip that names a
+ *  run (`runId`) is for that run in flight alone: it does nothing once that run has ended (server turn.ts). */
 export const StageAction = Schema.Union([
   Schema.Struct({
     kind: Schema.Literal("runStage"),
@@ -22,7 +23,12 @@ export const StageAction = Schema.Union([
     stage: Schema.Literal("theater"),
     product: Schema.optionalKey(ProductId),
   }),
-  Schema.Struct({ kind: Schema.Literal("skipStage"), node: NodeId, stage: PostStageId }),
+  Schema.Struct({
+    kind: Schema.Literal("skipStage"),
+    node: NodeId,
+    stage: PostStageId,
+    runId: Schema.optionalKey(RunId),
+  }),
 ])
 export type StageAction = typeof StageAction.Type
 export const Action = Schema.Union([
