@@ -102,6 +102,9 @@ main {
     content-visibility: auto;
     contain-intrinsic-block-size: auto 20rem;
   }
+  > section.step:not(:last-of-type) {
+    contain-intrinsic-block-size: auto 1.5rem;
+  }
   > section:last-of-type {
     min-height: calc(100cqh - var(--head) - var(--foot));
   }
@@ -114,6 +117,16 @@ section {
   &:has(> .editor) > .actions {
     display: none;
   }
+}
+/* A step that wrote no prose: one quiet line of what it told, else its events, between the turns around it. */
+.step-line {
+  margin: 0;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-1);
+  color: var(--ink-3);
+  font-size: var(--text-body);
 }
 
 .prose-in {
