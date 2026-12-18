@@ -1,11 +1,18 @@
-// A story's plans (plan.ts): a turn's, over the knots its pre leaves active, and the plan at a node already landed, for
-// the work that follows it outside its turn.
+// A story's plans (plan.ts): a turn's, over the knots its pre leaves active; the plan at a node already landed, for
+// the work that follows it outside its turn; and the plan a line at the head would freeze, for a reader to show.
 import { Result } from "effect"
 import type { Card } from "../card.ts"
 import type { Derived } from "../derived.ts"
 import type { NodeId } from "../ids.ts"
 import { suppliedBy } from "../journal.ts"
-import { resolvePlan, type ExecutionPlan, type PipelinePolicy, type PlanInput } from "../plan.ts"
+import {
+  resolvePlan,
+  standingPlan,
+  type ExecutionPlan,
+  type PipelinePolicy,
+  type PlanInput,
+  type StandingPlan,
+} from "../plan.ts"
 import { Rejected } from "../rejected.ts"
 import type { KnotId } from "../storybook.ts"
 import type { Scene } from "./scene.ts"
@@ -32,12 +39,14 @@ export const plansFor = (
     readonly card: () => Card
   },
 ) => {
-  /** The card's and the story's layers of the plan, as they stand now. */
-  const layers = (): { card?: PipelinePolicy; story?: PipelinePolicy } => {
+  /** The card's layer as it stands now under the story's policy `story`. */
+  const layersOf = (story: PipelinePolicy | undefined): { card?: PipelinePolicy; story?: PipelinePolicy } => {
     const card = runtime.card().pipeline
-    const story = runtime.story?.()
     return { ...(card && { card }), ...(story && { story }) }
   }
+  /** The card's and the story's layers of the plan, as they stand now. */
+  const layers = () => layersOf(runtime.story?.())
+  const knotsOf = (ids: readonly KnotId[]) => (scene.card.storybook?.knots ?? []).filter((k) => ids.includes(k.id))
   /** A turn's plan over the knots active once its pre has settled. */
   const planOf = ({
     command,
@@ -50,7 +59,7 @@ export const plansFor = (
   }) =>
     resolvePlan({
       ...(command && { command }),
-      knots: (scene.card.storybook?.knots ?? []).filter((k) => knots.includes(k.id)),
+      knots: knotsOf(knots),
       ...layers(),
       supplied,
     })
@@ -80,5 +89,10 @@ export const plansFor = (
     for (const k of Object.keys(out) as (keyof typeof out)[]) if (story?.[k] === false) out[k] = false
     return out
   }
-  return { planOf, planAt, clamped, standing }
+  /** The plan a player's line at `id` (the head; null, an empty story) would freeze now, before its pre moves
+   *  anything: the knots active there, the card as it stands and the story's policy as the caller read it. What a
+   *  story's view shows; a turn resolves its own, and the event that carries it says what it froze. */
+  const ahead = (id: NodeId | null, policy: PipelinePolicy | undefined): StandingPlan =>
+    standingPlan({ knots: knotsOf(derived.at(story.chain(id)).activeKnots()), ...layersOf(policy) })
+  return { planOf, planAt, clamped, standing, ahead }
 }

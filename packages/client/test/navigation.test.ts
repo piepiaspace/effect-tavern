@@ -13,7 +13,12 @@ import {
   showCard,
   toHome,
 } from "../src/pages.ts"
-import { activeOf, card, log, page, registry, stories, tabs, type CardView, type StoryRow } from "../src/store.ts"
+import { activeOf, page, tabs } from "../src/tab-state.ts"
+import { card } from "../src/card-view.ts"
+import { log } from "../src/turn-state.ts"
+import { registry } from "../src/atom.ts"
+import { stories } from "../src/library.ts"
+import type { CardView, StoryRow } from "@effect-tavern/runtime/src/library.ts"
 import { add, select } from "../src/tabs.ts"
 import { fetchCardOf } from "../src/wire.ts"
 

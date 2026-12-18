@@ -6,7 +6,11 @@ import * as L from "@effect-tavern/runtime/src/log.ts"
 // step, whichever of its reads is back first. A card's views drawn over the last story's head mount for nothing, and
 // their scripts run twice.
 import { reading } from "../src/reading.ts"
-import { card, composition, log, registry, stories, updateComposition } from "../src/store.ts"
+import { card } from "../src/card-view.ts"
+import { composition, updateComposition } from "../src/composition.ts"
+import { log } from "../src/turn-state.ts"
+import { registry } from "../src/atom.ts"
+import { stories } from "../src/library.ts"
 import { turn } from "../src/turn.ts"
 import { makeCardView, makeStoryRow, timelineNode } from "./fixtures.ts"
 

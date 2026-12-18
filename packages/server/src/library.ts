@@ -545,7 +545,8 @@ export const library = ({
   }
   /** What a client draws a card by (session.ts `cardView`, the meta at the top) under the player's rows and the story's
    *  persona, with no story the one the card is on (`personaFor`, answered as `persona`): the local row as it stands,
-   *  the mounted packs by name, and the one merge. A client merges nothing. All of it from one view read (`r`). */
+   *  the mounted packs by name, the one merge, and with a story the plan at its head (session.ts `plan`). A client
+   *  merges nothing. All of it from one view read (`r`). */
   const cardViewOf = (r: ViewRows, prepared: PreparedCard): CardView => {
     const picks = fetchedPicks(r)
     const c = prepared.card
@@ -561,7 +562,7 @@ export const library = ({
       pack: rows.pack?.id ?? null,
       persona: c.hasPlayerCharacter === false || (on.yields && hasCardPersona(c)) ? null : (picked?.id ?? null),
       cardPersonaLabel: personaLabel(c.persona) || undefined,
-      ...(c.pipeline && { pipeline: c.pipeline }),
+      ...(r.story && { plan: session(r.story.id).plan(rows, r.story.policy ?? undefined) }),
       personaChoice: on.yields ? "follow" : on.id == null ? "none" : "picked",
       follows: hasCardPersona(c) || c.hasPlayerCharacter === false ? null : picks.defaultPersona(),
     }

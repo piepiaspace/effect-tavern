@@ -1,4 +1,4 @@
-// `storyCard` (store.ts) on the browser build of Solid, over the ferry sample's card view: which card the reader draws
+// `storyCard` (card-view.ts) on the browser build of Solid, over the ferry sample's card view: which card the reader draws
 // by, and that a card read again preserves keyed row identities (id, or path for a rule field) while propagating edits.
 import { test } from "vite-plus/test"
 import assert from "node:assert/strict"
@@ -9,7 +9,10 @@ import { validateCard } from "@effect-tavern/runtime/src/author.ts"
 import { cardView } from "@effect-tavern/runtime/src/session.ts"
 import { parseCard } from "@effect-tavern/runtime/support/author.ts"
 import { flush } from "solid-js"
-import { card, registry, stories, storyCard, type CardView, type StoryRow } from "../src/store.ts"
+import { card, storyCard } from "../src/card-view.ts"
+import { registry } from "../src/atom.ts"
+import { stories } from "../src/library.ts"
+import type { CardView, StoryRow } from "@effect-tavern/runtime/src/library.ts"
 import { ferryShelf, storyRow } from "./media-fixtures.ts"
 
 const ferryYaml = readFileSync(resolve(import.meta.dirname, "../../../samples/ferry/ferry.yaml"), "utf8")

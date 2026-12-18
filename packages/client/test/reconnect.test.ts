@@ -9,22 +9,11 @@ import * as L from "@effect-tavern/runtime/src/log.ts"
 import { TURN_END_FRAME } from "@effect-tavern/runtime/src/sse.ts"
 import type { SessionCommand } from "@effect-tavern/runtime/src/session.ts"
 import assert from "node:assert/strict"
-import {
-  card,
-  composition,
-  demanded,
-  draft,
-  latestViewsReady,
-  error,
-  log,
-  stage,
-  lost,
-  registry,
-  updateComposition,
-  working,
-  type Wire,
-  apply,
-} from "../src/store.ts"
+import { card } from "../src/card-view.ts"
+import { composition, updateComposition } from "../src/composition.ts"
+import { demanded, draft, latestViewsReady, error, log, stage, lost, working, type Wire } from "../src/turn-state.ts"
+import { registry } from "../src/atom.ts"
+import { apply } from "../src/playout.ts"
 import { failureText } from "../src/failure.ts"
 import { t } from "../src/i18n.ts"
 import { createTurn } from "../src/turn.ts"

@@ -22,7 +22,8 @@ const { runReaderControl } = await import("../src/frontend/snapshot.ts")
 const { mountFrontendHost } = await import("../src/frontend/host.ts")
 const { projectFrontendSnapshot } = await import("@effect-tavern/runtime/src/frontend/project.ts")
 const { run } = await import("../src/run-id.ts")
-const { registry, runNode, stage, working } = await import("../src/store.ts")
+const { registry } = await import("../src/atom.ts")
+const { runNode, stage, working } = await import("../src/turn-state.ts")
 
 const settle = () => new Promise((resolve) => setTimeout(resolve, 0))
 const stops = () => asked.filter((a) => a.startsWith("POST ") && a.includes("/stop")).length

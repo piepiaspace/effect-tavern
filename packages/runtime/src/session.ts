@@ -31,7 +31,7 @@ import type { PostStageId } from "./stage-state.ts"
 import { activeKnotViews } from "./storybook.ts"
 import type { AdvanceCommand, LogicTrigger, StageCommand } from "./session-command.ts"
 export { AdvanceCommand, LogicTrigger, SessionCommand, StageCommand, decodeCommand } from "./session-command.ts"
-import type { ExecutionPlan, PipelinePolicy } from "./plan.ts"
+import type { ExecutionPlan, PipelinePolicy, StandingPlan } from "./plan.ts"
 import { unsignalled, type TurnSignal } from "./pipeline/signal.ts"
 import * as Log from "./log.ts"
 import { shown, type Resolved, type Rows } from "./layer.ts"
@@ -296,9 +296,8 @@ export const makeSession = ({
       }
     | undefined
   /** The request's assembly: the card's latest version under the player's rows as they stand now. */
-  const assembly = () => {
+  const assembly = (r: Rows = rows()) => {
     const prepared = getPrepared()
-    const r = rows()
     if (
       cachedAssembly &&
       cachedAssembly.prepared === prepared &&
@@ -557,6 +556,10 @@ export const makeSession = ({
       const A = assembly()
       return scope(A).prepareMotifs(id, () => active() && assembly() === A)
     },
+    /** The plan a player's line at the head would freeze now (pipeline/plans.ts `ahead`), under the player's rows and
+     *  the story's policy as the caller read them: a story's view resolves it from its own one read. */
+    plan: (r: Rows, policy: PipelinePolicy | undefined): StandingPlan =>
+      scope(assembly(r)).ahead(held.log.head, policy),
     /** Whether the plan at `id` opens the story's own dreams (pipeline/stages/dreamer.ts `dreams`). */
     dreams: (id: NodeId): boolean => now().dreams(id),
     /** Keeps the branch's notes up to `id` (pipeline/stages/dreamer.ts); none when there is nothing to do there. */

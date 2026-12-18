@@ -75,6 +75,13 @@ test("a move onto the boss tile writes the boss scene in the same turn; the move
   const root = S.greet({ text: "At the gate." }).node!
   const walk = await played(S.advance({ action: { type: "move", payload: { to: "field" } } }))
   assert.deepEqual([walk.plan?.stages.narrate, walk.plan?.from.narrate], [false, "knot"])
+  // the plan a line at the head would run, before its pre moves anything: the chapter's, and what it leaves unmet
+  const ahead = S.plan(plain, undefined)
+  assert.ok("stages" in ahead)
+  assert.deepEqual(
+    [ahead.from.narrate, ahead.from.lookup, ahead.from.record, ahead.stages.record, ahead.from.offstage],
+    ["knot", "unasked", "unmet", false, "default"],
+  )
   assert.ok(!walk.phases.includes("narrate") && !walk.phases.includes("lookup"))
   assert.deepEqual(
     [prose(walk.node), walk.node.input, pieceOf(S.node(walk.node.id).state).tile],
@@ -83,6 +90,14 @@ test("a move onto the boss tile writes the boss scene in the same turn; the move
 
   const boss = await played(S.advance({ action: { type: "move", payload: { to: "boss" } } }))
   assert.deepEqual([boss.plan?.stages.narrate, boss.plan?.from.narrate], [true, "knot"])
+  assert.deepEqual(
+    S.plan(plain, undefined),
+    boss.plan,
+    "at the boss's node a line would run the plan the boss turn froze",
+  )
+  const clamped = S.plan(plain, { narrate: false })
+  assert.ok("stages" in clamped)
+  assert.deepEqual([clamped.stages.narrate, clamped.from.narrate], [false, "story"], "the policy given clamps it")
   assert.ok(boss.phases.includes("narrate"))
   assert.notEqual(prose(boss.node), "")
   assert.equal(boss.node.parent, walk.node.id)
@@ -120,6 +135,11 @@ test("knots active together that disagree on a stage refuse the turn before any 
   const size = S.log.nodes.size
   assert.match(await refused(S.advance({ input: { text: "Look." } })), /loud.*quiet|quiet.*loud/)
   assert.equal(S.log.nodes.size, size)
+  assert.deepEqual(
+    S.plan(plain, undefined),
+    { conflict: { stage: "narrate", off: "quiet", on: "loud" } },
+    "the head's plan names them",
+  )
 })
 
 test("with the story's policy closing every stage, no model is asked, in the turn or after it", async () => {

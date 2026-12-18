@@ -1,6 +1,6 @@
 import type { CardId, StoryId } from "@effect-tavern/runtime/src/ids.ts"
 // The tabs on the top strip (#123), Cherry Studio's model: views many, data one. A tab is an
-// address (store.ts `Tab`: a story or none, its card, its page stack, the reader's scroll); every tab reads the one
+// address (tab-state.ts `Tab`: a story or none, its card, its page stack, the reader's scroll); every tab reads the one
 // Reading in the slots (reading.ts), so a switch swaps the page stack and the scroll and then activates the tab's
 // story (the same story again is nothing). A tab with no story is a card's page (home under it) or home, and nothing
 // else: under it the slots are empty and the listing names no story, so nothing typed or begun there lands in another
@@ -17,26 +17,16 @@ import { registry } from "./atom.ts"
 import * as Atom from "./atom.ts"
 import { reading } from "./reading.ts"
 import { kindOf, PAGE_TIER, tierOf } from "./stage-sync.ts"
-import {
-  activeOf,
-  card,
-  cards,
-  clearHomeDraft,
-  isFreeChat,
-  isHome,
-  log,
-  type Origin,
-  type Page,
-  stories,
-  type Tab,
-  tabs,
-  type Tabs,
-} from "./store.ts"
+import { activeOf, clearHomeDraft, isHome, type Page, type Tab, tabs, type Tabs } from "./tab-state.ts"
+import { card } from "./card-view.ts"
+import { cards, isFreeChat, stories } from "./library.ts"
+import { log } from "./turn-state.ts"
+import type { Origin } from "@effect-tavern/runtime/src/library.ts"
 import * as wire from "./wire.ts"
 
 export const CAP = 8
 const KEY = "tabs"
-let next = 1 // the store's first tab is 0
+let next = 1 // tab-state.ts's first tab is 0
 const now = () => registry.get(tabs)
 /** The reader's scroll, as the reader (App.tsx) hands it: read when a tab is left, put back once the story has
  *  rendered on the way in. Nothing without a reader (tests, before it mounts). */

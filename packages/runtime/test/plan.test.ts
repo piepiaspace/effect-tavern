@@ -10,6 +10,7 @@ import {
   PIPELINE_STAGES,
   PipelinePolicy,
   resolvePlan,
+  standingPlan,
   type ExecutionPlan,
   type PlanInput,
 } from "../src/plan.ts"
@@ -228,6 +229,18 @@ it.prop("a refusal comes only from conflicting knots or a command asking what th
   const asked = PIPELINE_STAGES.some((s) => input.command[s] === true && input.story[s] !== false)
   assert.ok(conflicted || asked, r.failure.message)
 })
+
+it.prop(
+  "the standing plan is the plan a line with no command and nothing supplied freezes, or the knots that refuse it",
+  inputs,
+  ({ knots, card, story }) => {
+    const standing = standingPlan({ knots, card, story })
+    const r = resolvePlan({ knots, card, story })
+    if (Result.isSuccess(r)) return assert.deepEqual(standing, r.success)
+    assert.ok("conflict" in standing)
+    assert.deepEqual(standing.conflict, mergeKnotPolicies(knots).conflicts[0])
+  },
+)
 
 // ───────── lint ─────────
 

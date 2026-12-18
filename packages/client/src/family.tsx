@@ -1,6 +1,6 @@
 // A model's family glyph, from its id: Deckled's pattern (apps/website/src/view/family-glyph.tsx, one owner table, mono
 // at the secondary ink, no brand colour, a cube for the unknown), on LobeHub's mono SVGs (MIT, @lobehub/icons-static-svg,
-// `~icons/lobe/<slug>` in vite.config.ts). Matched against `owner/family` when the name table (store.ts `nameTable`) knows
+// `~icons/lobe/<slug>` in vite.config.ts). Matched against `owner/family` when the name table (library.ts `nameTable`) knows
 // the id ("meta/muse", "anthropic/claude-fable"), else against the whole id, so an owner prefix ("deepseek-ai/DeepSeek-V3")
 // counts, else against the table's name: a tune with a family of its own still shows the base it names ("dolphin-mistral",
 // "Llama 3.3 Euryale"). The first match wins. Only the slugs named here are read into the bundle.
@@ -62,7 +62,7 @@ import Zhipu from "~icons/lobe/zhipu"
 import { Dynamic } from "@solidjs/web"
 import type { JSX } from "@solidjs/web"
 import { Cube, Scales } from "./icons.tsx"
-import { nameTable } from "./store.ts"
+import { nameTable } from "./library.ts"
 
 type Glyph = (props: JSX.SvgSVGAttributes<SVGSVGElement>) => JSX.Element
 const FAMILIES: [RegExp, Glyph][] = [

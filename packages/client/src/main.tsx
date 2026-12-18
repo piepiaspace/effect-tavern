@@ -1,7 +1,7 @@
 import "./theme.ts"
 import { render } from "@solidjs/web"
 import { App, preloadPages } from "./App.tsx"
-import { flushHiddenProse } from "./store.ts"
+import { flushHiddenProse } from "./playout.ts"
 import { boot } from "./pages.ts"
 import { installPress } from "./press.ts"
 import "./app.css"

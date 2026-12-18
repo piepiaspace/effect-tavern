@@ -5,7 +5,7 @@ import { HatId, ModelId, ProviderId } from "@effect-tavern/runtime/src/ids.ts"
 import assert from "node:assert/strict"
 import type { Provider } from "@effect-tavern/provider/src/providers.ts"
 import type { Hat } from "@effect-tavern/runtime/src/fragment.ts"
-import type { Routing } from "../src/store.ts"
+import type { Routing } from "@effect-tavern/runtime/src/session.ts"
 import {
   applied,
   conflictText,

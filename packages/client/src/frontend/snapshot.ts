@@ -18,7 +18,10 @@ import type { TimelineNode as Node } from "@effect-tavern/runtime/src/projection
 import { compileState, fieldMeta, type CompiledState } from "@effect-tavern/runtime/src/state.ts"
 import { createMemo, flush } from "solid-js"
 import { read } from "../bridge.ts"
-import { composition, drafting, isOptimisticCheckout, log, path, registry, runNode, stage, working } from "../store.ts"
+import { composition } from "../composition.ts"
+import { drafting, isOptimisticCheckout, log, runNode, stage, storyPlan, working } from "../turn-state.ts"
+import { path } from "../reading-line.ts"
+import { registry } from "../atom.ts"
 import { turn } from "../turn.ts"
 import { runInFlight } from "../run-id.ts"
 import { theme } from "../theme.ts"
@@ -133,16 +136,26 @@ export const buildNodeSnapshot = (input: {
   })
 }
 
-/** The run as the reader's views see it: a memo only a change of phase, busy, streaming or run wakes. */
+/** The run as the reader's views see it: a memo only a change of phase, busy, streaming, run or plan wakes. The plan is
+ *  the server's as it came (a run's frozen one, else the story view's, held whole: card-view.ts), so it is compared by
+ *  reference and posted to the frame as it is. */
 export const createReaderStatus = (): (() => FrontendStatus) => {
   const phase = read(stage)
   const busy = read(working)
   const open = read(drafting)
   const named = read(runInFlight)
   return createMemo<FrontendStatus>(
-    () => ({ phase: phase() ?? "idle", busy: busy(), streaming: open(), runId: named() }),
+    () => {
+      const plan = storyPlan()
+      return { phase: phase() ?? "idle", busy: busy(), streaming: open(), runId: named(), ...(plan && { plan }) }
+    },
     {
-      equals: (a, b) => a.phase === b.phase && a.busy === b.busy && a.streaming === b.streaming && a.runId === b.runId,
+      equals: (a, b) =>
+        a.phase === b.phase &&
+        a.busy === b.busy &&
+        a.streaming === b.streaming &&
+        a.runId === b.runId &&
+        a.plan === b.plan,
     },
   )
 }

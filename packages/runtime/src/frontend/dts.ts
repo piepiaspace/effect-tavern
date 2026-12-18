@@ -88,6 +88,19 @@ interface FieldMeta {
   readonly bandLabel?: string;
 }
 
+type PlanStage = "lookup" | "narrate" | "polish" | "record" | "theater" | "offstage" | "dream";
+
+/** Each stage on or off, and the layer that decided it; or the two active storybook knots whose disagreement refuses
+ *  the turn. */
+type StandingPlan =
+  | {
+      readonly stages: { readonly [S in PlanStage]: boolean };
+      readonly from: {
+        readonly [S in PlanStage]: "default" | "card" | "knot" | "command" | "story" | "unmet" | "unasked";
+      };
+    }
+  | { readonly conflict: { readonly stage: PlanStage; readonly off: string; readonly on: string } };
+
 interface StageTurnEntry {
   readonly id: number;
   readonly number: number;
@@ -111,6 +124,9 @@ interface FrontendSnapshot {
     readonly streaming: boolean;
     /** The run in flight, null when idle. */
     readonly runId: string | null;
+    /** The plan the story runs: the run's once a turn in flight has frozen one, else the plan a line sent at the
+     *  head would run now. Absent where no story stands behind the view. */
+    readonly plan?: StandingPlan;
   };
   readonly state: State;
   readonly derived: Readonly<Record<string, unknown>>;

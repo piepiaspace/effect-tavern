@@ -31,19 +31,12 @@ import { t } from "../src/i18n.ts"
 import { leaveArea } from "../src/layer-tabs.tsx"
 import { close as closePage, open as openPage } from "../src/pages.ts"
 import { openSettings, pane, setPane } from "../src/settings-navigation.ts"
-import {
-  card,
-  cards,
-  editing,
-  log,
-  page,
-  providers,
-  registry,
-  routing,
-  stories,
-  tabs,
-  type StoryRow,
-} from "../src/store.ts"
+import { card } from "../src/card-view.ts"
+import { cards, providers, routing, stories } from "../src/library.ts"
+import { editing, log } from "../src/turn-state.ts"
+import { page, tabs } from "../src/tab-state.ts"
+import { registry } from "../src/atom.ts"
+import type { StoryRow } from "@effect-tavern/runtime/src/library.ts"
 import { createBrowserFixture } from "./fixture-runner.ts"
 import { makeStoryRow, timelineNode } from "./fixtures.ts"
 import { quiet, touch, tracked, until } from "./settle.ts"

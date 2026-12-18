@@ -1,9 +1,8 @@
 // The stories as the left card and the manager (side.tsx) arrange them: starred first, the open one kept in view on
 // the card's four rows; the manager's search over the title here and over the turns on the server (its hits by
 // story id), the quick picks of the cleanup (#75), the preview a row carries. Pure over the rows the wire holds.
-import type { CardView, Persona } from "@effect-tavern/runtime/src/library.ts"
+import type { CardView, Persona, StoryRow } from "@effect-tavern/runtime/src/library.ts"
 import { personaLabel } from "@effect-tavern/runtime/src/card.ts"
-import type { StoryRow } from "./store.ts"
 import { t } from "./i18n.ts"
 
 /** A search hit as the server answers it (server data.ts `Hit`): the earliest turn on the head's line whose player

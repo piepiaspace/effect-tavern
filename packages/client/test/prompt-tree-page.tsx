@@ -10,11 +10,13 @@ import { t } from "../src/i18n.ts"
 import { patchPromptTreeMemory } from "../src/prompt-tree-state.ts"
 import { SourceDetailCard } from "../src/request-view.tsx"
 import { pickedAtom, section } from "../src/settings-navigation.ts"
-import { cards, hats, log, page, registry, stories, tabs, type Tab } from "../src/store.ts"
+import { cards, hats, stories } from "../src/library.ts"
+import { log } from "../src/turn-state.ts"
+import { page, tabs, type Tab } from "../src/tab-state.ts"
+import { registry } from "../src/atom.ts"
 import * as L from "@effect-tavern/runtime/src/log.ts"
 import { timelineNode } from "./fixtures.ts"
 import { quiet, tracked, until, defects } from "./settle.ts"
-
 import "../src/app.css"
 
 const post = globalThis.fetch

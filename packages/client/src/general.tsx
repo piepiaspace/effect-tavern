@@ -8,7 +8,7 @@ import { chooseLocale, locale, localePick, t, type LocalePick } from "./i18n.ts"
 import { Check, Copy, GitHub, History, Issue, Jump, Read, Refresh } from "./icons.tsx"
 import { SavedProxy } from "./providers.tsx"
 import { req } from "./route.ts"
-import { defaultProxy, nameTable } from "./store.ts"
+import { defaultProxy, nameTable } from "./library.ts"
 import { choose as chooseTheme, pick as themePick, type Appearance } from "./theme.ts"
 import { Tip } from "./tooltip.tsx"
 import {

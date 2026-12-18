@@ -12,7 +12,8 @@ import type {
 } from "@effect-tavern/runtime/src/api.ts"
 import type { StoryId } from "@effect-tavern/runtime/src/ids.ts"
 import { responseValue } from "./response.ts"
-import { registry, stories } from "./store.ts"
+import { registry } from "./atom.ts"
+import { stories } from "./library.ts"
 
 /** Names the story a request is about (`x-tavern-story`): the open one unless `id` says otherwise; none, no header. */
 export const callStory = (

@@ -34,7 +34,12 @@ test("activePortraits() and the prose buckets stay stable while a turn streams a
     { createMemo, createRoot, flush },
     { blocks },
     { activePortraits, resolveNodeIllustrations },
-    { apply, card, draft, log, path, prose, registry, stories },
+    { apply },
+    { card },
+    { draft, log },
+    { path, prose },
+    { registry },
+    { stories },
     { timelineNode },
   ] = await Promise.all([
     import("@effect-tavern/runtime/src/log.ts"),
@@ -45,7 +50,12 @@ test("activePortraits() and the prose buckets stay stable while a turn streams a
     import("solid-js"),
     import("../src/markdown.ts"),
     import("../src/media.ts"),
-    import("../src/store.ts"),
+    import("../src/playout.ts"),
+    import("../src/card-view.ts"),
+    import("../src/turn-state.ts"),
+    import("../src/reading-line.ts"),
+    import("../src/atom.ts"),
+    import("../src/library.ts"),
     import("./fixtures.ts"),
   ])
 

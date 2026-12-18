@@ -4,7 +4,8 @@
 import type * as L from "@effect-tavern/runtime/src/log.ts"
 import type { TimelineNode as Node } from "@effect-tavern/runtime/src/projection.ts"
 import type { SessionCommand } from "@effect-tavern/runtime/src/session.ts"
-import { type Id, log, registry } from "./store.ts"
+import { type Id, log } from "./turn-state.ts"
+import { registry } from "./atom.ts"
 
 /** A node under `parent` that `was` did not hold: a turn's own node, landed. */
 export const grew = (was: L.Log<Node>, parent: Id | null): boolean =>

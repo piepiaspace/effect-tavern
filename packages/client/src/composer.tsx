@@ -1,5 +1,13 @@
 import { InvocationMenu } from "./invocation-menu.tsx"
-import { addInvocation, backspaceInvocation, removeInvocation } from "./composition.ts"
+import {
+  addInvocation,
+  backspaceInvocation,
+  removeInvocation,
+  composition,
+  updateComposition,
+  cancelRevise,
+  revising,
+} from "./composition.ts"
 // The composer: the one raised object under the column, one line at rest (#117): `+` (the snippets menu, or / on an
 // empty box), the box, Send / Stop. What serves the typing hangs on the box's top edge only while it is in use: the
 // format keys, a row of glyph chips over the text while the hand is in the box or words are; the note to the
@@ -15,18 +23,11 @@ import { Check, Close, Edit, Insert, Plus, Send, Stop } from "./icons.tsx"
 import { imeController } from "./ime.ts"
 import { caretOf } from "./inserts.ts"
 import { expand } from "@effect-tavern/runtime/src/names.ts"
-import {
-  composition,
-  updateComposition,
-  cancelRevise,
-  path,
-  preparing,
-  registry,
-  revising,
-  storyCard,
-  turnOf,
-  working,
-} from "./store.ts"
+import { path, turnOf } from "./reading-line.ts"
+import { preparing } from "./library.ts"
+import { registry } from "./atom.ts"
+import { storyCard } from "./card-view.ts"
+import { working } from "./turn-state.ts"
 import { Tip } from "./tooltip.tsx"
 import { turn } from "./turn.ts"
 import { t } from "./i18n.ts"

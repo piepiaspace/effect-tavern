@@ -3,7 +3,8 @@ import { CardId, PackId, PersonaId } from "@effect-tavern/runtime/src/ids.ts"
 // Non-optimistic edits queue transformations, not documents computed before a preceding blur has saved.
 import assert from "node:assert/strict"
 import type { Layer, Local } from "@effect-tavern/runtime/src/layer.ts"
-import { locals, packs, registry } from "../src/store.ts"
+import { locals, packs } from "../src/library.ts"
+import { registry } from "../src/atom.ts"
 import { putLocalMetadata, pickLocalPack, putPack, stage } from "../src/wire.ts"
 
 const initial: Local = {

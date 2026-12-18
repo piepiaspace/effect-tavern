@@ -15,7 +15,6 @@ test("media URLs, variants, theaters, portraits and the gallery", async () => {
   const { cardView } = await import("@effect-tavern/runtime/src/session.ts")
   const { parseCard } = await import("@effect-tavern/runtime/support/author.ts")
   const {
-    activeStoryMatchesCard,
     condReadsEvent,
     countEffectiveIllustrations,
     galleryReadsEvent,
@@ -34,6 +33,7 @@ test("media URLs, variants, theaters, portraits and the gallery", async () => {
     safeCatalogUrl,
     safeMediaUrl,
   } = await import("../src/media.ts")
+  const { activeStoryMatchesCard } = await import("../src/card-view.ts")
   const { demandable, hasReadings } = await import("../src/record.ts")
   const { timelineNode } = await import("./fixtures.ts")
   // ───────── 1. HTTPS URL resolution, percent-encoding, and strict error handling ─────────
@@ -674,9 +674,8 @@ test("media URLs, variants, theaters, portraits and the gallery", async () => {
   }
   testDemandableEffectiveRows()
 })
-
 import type { Catalog, Theater } from "@effect-tavern/runtime/src/theater.ts"
 
-import type { CardView } from "../src/store.ts"
+import type { CardView } from "@effect-tavern/runtime/src/library.ts"
 
 const four = ["v0.webp", "v1.webp", "v2.webp", "v3.webp"] as const

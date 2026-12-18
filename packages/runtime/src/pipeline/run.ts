@@ -52,7 +52,7 @@ export const pipelineFor = (
     runCodeModeEffect: runtime.runCodeModeEffect,
   })
   const scene = sceneFor(A, story, derived, calls, contextEngine)
-  const { planOf, planAt, clamped, standing } = plansFor(scene, story, derived, runtime)
+  const { planOf, planAt, clamped, standing, ahead } = plansFor(scene, story, derived, runtime)
   const motifs = motifsFor(scene, story, calls, contextEngine, planAt)
   const dreamer = dreamerFor(scene, story, calls, contextEngine, planAt)
   const { pend, fill, compose, retry } = narrationFor(scene, story, calls, contextEngine, planOf)
@@ -343,6 +343,7 @@ export const pipelineFor = (
     change,
     prepareMotifs: motifs.prepareMotifs,
     dreams: dreamer.dreams,
+    ahead,
     prepareDream: dreamer.prepareDream,
     prepareHandoff: dreamer.prepareHandoff,
     amend: scene.amend,

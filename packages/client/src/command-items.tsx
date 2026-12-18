@@ -48,18 +48,10 @@ import { browse, editCard, leaveWithGuard, open, openStory, toHome } from "./pag
 import { previewFromPlay } from "./prompt-tree-state.ts"
 import { openSettings, type Section } from "./settings-navigation.ts"
 import { canPickPersona } from "./stories.ts"
-import {
-  cardTitle,
-  characterCards,
-  isFreeChat,
-  nameTable,
-  type cards,
-  type CardView,
-  type Id,
-  type Page,
-  type routing,
-  type StoryRow,
-} from "./store.ts"
+import { cardTitle, characterCards, isFreeChat, nameTable, type cards, type routing } from "./library.ts"
+import type { CardView, StoryRow } from "@effect-tavern/runtime/src/library.ts"
+import type { Id } from "./turn-state.ts"
+import type { Page } from "./tab-state.ts"
 import { add } from "./tabs.ts"
 import { choose as chooseTheme, pick as themePick } from "./theme.ts"
 import { notify } from "./toast.ts"

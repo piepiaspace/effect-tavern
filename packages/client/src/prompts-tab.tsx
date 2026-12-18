@@ -40,7 +40,7 @@ import {
   type PromptSection,
   type PromptSource,
 } from "./pack.ts"
-import type { Pack } from "./store.ts"
+import type { Pack } from "./library.ts"
 import { coarse, openingFocus } from "./viewport.ts"
 import { settleAssetWrites } from "./wire.ts"
 

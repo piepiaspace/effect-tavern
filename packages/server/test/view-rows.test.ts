@@ -8,6 +8,7 @@ import { CardId, PackId, PersonaId, StoryId } from "@effect-tavern/runtime/src/i
 import { hasCardPersona, personaLabel } from "@effect-tavern/runtime/src/card.ts"
 import { storyPersona, type CardView } from "@effect-tavern/runtime/src/library.ts"
 import { cardView } from "@effect-tavern/runtime/src/session.ts"
+import { standingPlan } from "@effect-tavern/runtime/src/plan.ts"
 import assert from "node:assert/strict"
 import { chat, loadCard } from "../../runtime/test/cards/index.ts"
 import { open, type Data } from "../src/data.ts"
@@ -42,6 +43,10 @@ const readEach = (lib: Lib, data: Data, card: CardId, story?: StoryId): CardView
     cardPersonaLabel: personaLabel(c.persona) || undefined,
     personaChoice: on.yields ? "follow" : on.id == null ? "none" : "picked",
     follows: hasCardPersona(c) || c.hasPlayerCharacter === false ? null : data.personas.fallback(),
+    // a story with no turn yet: no knot active, the card's pipeline under the story's policy
+    ...(current && {
+      plan: standingPlan({ ...(c.pipeline && { card: c.pipeline }), ...(current.policy && { story: current.policy }) }),
+    }),
   }
 }
 

@@ -4,7 +4,7 @@
 // - a popup, dialog or drawer is a DOM layer (`openLayers`): the SDK owns how it closes, so a back sends it the Escape
 //   a keyboard would (a native `popover="auto"` is hidden directly, since a synthetic Escape does not dismiss it);
 // - everything else the app can step out of registers a closer here (`closable`): the page stack (pages.ts), the
-//   phone's settings on a record's detail (settings-navigation.ts), the reader's inline editor (store.ts). A back that
+//   phone's settings on a record's detail (settings-navigation.ts), the reader's inline editor (reading-line.ts). A back that
 //   lands on one calls it; no key is faked. A later registration sits nearer the top, and every layer is above them all.
 //
 // The page holds one history entry of its own for each step, so the back lands here (the app's host hands Android's

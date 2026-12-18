@@ -1,7 +1,7 @@
 import type { CardId } from "@effect-tavern/runtime/src/ids.ts"
 // The manuscript and prompt tabs share one desk so leaving either tab flushes edits at the card's revision.
 import type { Card } from "@effect-tavern/runtime/src/card.ts"
-import { DEFAULT_RP_POLICY } from "@effect-tavern/runtime/src/plan.ts"
+import { standingPlan } from "@effect-tavern/runtime/src/plan.ts"
 import { Tabs, TabsList, TabsPanel, TabsTab } from "@ui-sdk/solid/tabs"
 import { createEffect, createMemo, createSignal, For, onSettled, Show } from "solid-js"
 import { autosize } from "./autosize.ts"
@@ -38,7 +38,9 @@ import {
 import { openPromptTree } from "./prompt-tree-state.ts"
 import { PromptsTab } from "./prompts-tab.tsx"
 import type { CardDiagnostic } from "./response.ts"
-import { activeOf, cards, characterCards, focus, registry, tabs } from "./store.ts"
+import { activeOf, focus, tabs } from "./tab-state.ts"
+import { cards, characterCards } from "./library.ts"
+import { registry } from "./atom.ts"
 import { notify } from "./toast.ts"
 import { Tip } from "./tooltip.tsx"
 import { cardFile, reloadAsset, onDownload, saveCard, saveUrl, wholeCard } from "./wire.ts"
@@ -536,7 +538,7 @@ export const ManuscriptPage = () => {
                   label={t("policy.title")}
                   follow={t("policy.default")}
                   policy={manuscript().pipeline}
-                  under={DEFAULT_RP_POLICY}
+                  plan={standingPlan({ card: manuscript().pipeline })}
                   onPick={(stage, value) =>
                     write(({ pipeline, ...m }) => {
                       const next = policyWith(pipeline, stage, value)

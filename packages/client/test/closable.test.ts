@@ -10,7 +10,8 @@ import { CardId, NodeId, StoryId } from "@effect-tavern/runtime/src/ids.ts"
 import assert from "node:assert/strict"
 import { createMemo, createRoot, flush } from "solid-js"
 import * as L from "@effect-tavern/runtime/src/log.ts"
-import type { StoryRow, Tab } from "../src/store.ts"
+import type { StoryRow } from "@effect-tavern/runtime/src/library.ts"
+import type { Tab } from "../src/tab-state.ts"
 
 // a phone to viewport.ts, which asks once as it loads: under 72rem, until `widen` tells it otherwise
 let widen: ((now: { matches: boolean }) => void) | undefined
@@ -35,7 +36,11 @@ globalThis.fetch = (async (url: string) => {
 const { closable, stepBack } = await import("../src/back.ts")
 const { close, guardClose, open, openStory, stepsOf } = await import("../src/pages.ts")
 const { pane, section, setPane } = await import("../src/settings-navigation.ts")
-const { activeOf, draft, editCloser, editing, log, page, registry, stories, tabs } = await import("../src/store.ts")
+const { activeOf, page, tabs } = await import("../src/tab-state.ts")
+const { draft, editing, log } = await import("../src/turn-state.ts")
+const { editCloser } = await import("../src/reading-line.ts")
+const { registry } = await import("../src/atom.ts")
+const { stories } = await import("../src/library.ts")
 const { wide } = await import("../src/viewport.ts")
 
 const rest = () => new Promise((r) => setTimeout(r)) // a close's reads (the story back in the slots) answered

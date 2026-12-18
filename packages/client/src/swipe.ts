@@ -37,7 +37,8 @@ import { closerOpen, openLayers, stepBack } from "./back.ts"
 import { host } from "./host.ts"
 import { toHome } from "./pages.ts"
 import { openDrawer } from "./shell.tsx"
-import { layer, registry } from "./store.ts"
+import { layer } from "./tab-state.ts"
+import { registry } from "./atom.ts"
 
 export const SWIPE = {
   /** px either way before a press is a stroke at all */

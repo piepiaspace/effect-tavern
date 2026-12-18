@@ -22,7 +22,7 @@ import {
   withTags,
   type TagsMap,
 } from "../src/query.ts"
-import type { ShelfCard } from "../src/store.ts"
+import type { CardRow as ShelfCard } from "@effect-tavern/runtime/src/library.ts"
 import { pieces } from "../src/stories.ts"
 import en from "../src/locales/en.ts"
 import zh from "../src/locales/zh-CN.ts"

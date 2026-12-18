@@ -5,6 +5,7 @@ import {
   type InvocationToken,
   type ReaderItem,
   type TimelineNode as Node,
+  type Failure,
 } from "@effect-tavern/runtime/src/projection.ts"
 // One screen: the reading line as sections, the draft growing at its end, a composer at the bottom. A turn's actions
 // sit under what they act on (#101): a row under the player's bubble (revise, copy), a row under the prose (the
@@ -16,8 +17,8 @@ import {
 // phone's drawer and sheets. The pages (home, card, Timeline, Settings, Writing, 读数: Status and the portraits;
 // Inspect) fill the stage card over the reader, which stays mounted under them so
 // a turn in flight keeps streaming. The sheets are dialogs and the snippet menu a popover over the box, both
-// @ui-sdk's (#181): it holds the behaviour, the styles are ours. This file is the reader: the flow and the column; readings.tsx draws the
-// Record's pieces, composer.tsx the box, inspector.tsx the Inspect page, bridge.ts the atom → accessor read they all use.
+// @ui-sdk's (#181): it holds the behaviour, the styles are ours. This file is the reader: the flow and the column; a turn's row and Record are
+// turn-actions.tsx, turn-record.tsx, theater-blocks.tsx and stage-failures.tsx, drawn with readings.tsx; composer.tsx the box, inspector.tsx the Inspect page, bridge.ts the atom → accessor read they all use.
 import type { Phase } from "@effect-tavern/runtime/src/session.ts"
 import type { JSX } from "@solidjs/web"
 import {
@@ -42,59 +43,40 @@ import { imeController } from "./ime.ts"
 import { Back, Check, Close, Copy, Down, Edit, Insert, Warning } from "./icons.tsx"
 import { blocks } from "./markdown.ts"
 import { Prose } from "./prose.tsx"
-import {
-  claimedNodeTheaters,
-  Demand,
-  Failed,
-  RecordSheet,
-  sameIds,
-  StageMenu,
-  SettleTurn,
-  narratesAgain,
-  Settlement,
-  Rewrite,
-  StatusPage,
-  Theater,
-} from "./readings.tsx"
+import { claimedNodeTheaters, sameIds, Theater } from "./theater-blocks.tsx"
+import { Demand, StageMenu, SettleTurn, Rewrite } from "./turn-actions.tsx"
+import { Failed, narratesAgain, Settlement } from "./stage-failures.tsx"
+import { RecordSheet } from "./turn-record.tsx"
+import { StatusPage } from "./status-page.tsx"
 import { lineOf, suggestions, versions } from "./record.ts"
 import { Shell } from "./shell.tsx"
 import { shrinkwrap } from "./shrinkwrap.ts"
 import { Swipe } from "./swipe.ts"
 import { VersionsPicker } from "./versions-picker.tsx"
 import { wide } from "./viewport.ts"
+import { childrenByParent, drawn, path, prose } from "./reading-line.ts"
+import { updateComposition, isRevising, revise, revising } from "./composition.ts"
+import { dismiss, setReaderCovered } from "./playout.ts"
 import {
-  childrenByParent,
-  updateComposition,
-  dismiss,
   draft,
   draftParent,
   drafting,
-  drawn,
   editing,
   error,
   isEditing,
-  isRevising,
   log,
   lost,
-  page,
-  path,
-  prose,
-  registry,
-  isRunning,
-  stories,
-  revise,
-  revising,
-  setReaderCovered,
   settling,
   stage,
   stageNames,
-  storyCard,
   type Draft as DraftState,
-  type Failure,
   type Id,
-  type Page,
   working,
-} from "./store.ts"
+} from "./turn-state.ts"
+import { page, type Page } from "./tab-state.ts"
+import { registry } from "./atom.ts"
+import { isRunning, stories } from "./library.ts"
+import { storyCard } from "./card-view.ts"
 import { Tip } from "./tooltip.tsx"
 import { turn } from "./turn.ts"
 import { fetchStories } from "./wire.ts"
@@ -544,9 +526,13 @@ const Latest = () => {
   )
 }
 
-/** The node being written: anchored at the top when it starts, quiet status before first character, blur-in prose
- *  reveal while streaming, settling pill once prose finishes. A failed turn stays as a grey ghost with
- *  the error under it (its line is back in the box unless the reader already started typing, and copy remains available). */
+/** A turn in flight, drawn in place of its node. The run writes that node pending before its first model call, so from
+ *  then on it is in the log; the reading line stops at its parent (reading-line.ts `drawn`) and the draft streams over
+ *  it until the run settles it and it lands in place (playout.ts `apply`). Anchored at the top when it starts, quiet
+ *  status before the first character, blur-in prose reveal while streaming, the settling pill once the prose is done.
+ *  A failed run's draft stays as a grey ghost with the error under it, over the node it left failed (its line is back
+ *  in the box unless the reader already started typing, and copy remains available); a run withdrawn before its node
+ *  was written leaves no node, and its line goes back in the box. */
 export const Draft = (props: {
   d: DraftState
   phase: Phase | null
