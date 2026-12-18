@@ -45,7 +45,7 @@ import { fail, screenOf } from "../src/cli/say.ts"
 import { update } from "../src/cli/update.ts"
 import type { CliHost } from "../src/cli-host.ts"
 import { InvalidRequest } from "../src/errors.ts"
-import { play } from "../src/play.ts"
+import { doCommand, play } from "../src/play.ts"
 import { reachEffect } from "../src/reach.ts"
 import { sourceForPath } from "../src/read-source-dir.ts"
 import { startEffect, told } from "../src/start.ts"
@@ -568,7 +568,7 @@ const tree = (world: World) => {
     ...(cut ? [`window\t${cut.tokens}${cut.cutAfter === undefined ? "" : `, after #${cut.cutAfter}`}`] : []),
   ]
   const story = Command.make("story").pipe(
-    Command.withDescription("Stories: create, list, read, export, policy, budget, remove"),
+    Command.withDescription("Stories: create, list, read, do, export, policy, budget, remove"),
     Command.withSubcommands([
       Command.make(
         "new",
@@ -596,7 +596,7 @@ const tree = (world: World) => {
             c.json
               ? JSON.stringify(timeline)
               : [
-                  `Story ${id}, head ${timeline.head ?? "root"}`,
+                  `Story ${id}, head ${timeline.head ?? "root"}, revision ${timeline.revision}`,
                   ...timeline.nodes.map(
                     (n) => `#${n.id} <- ${n.parent ?? "root"} [${n.proseStatus}${n.over ? ", over" : ""}]\n${n.prose}`,
                   ),
@@ -604,6 +604,26 @@ const tree = (world: World) => {
           )
         }),
       ).pipe(Command.withDescription("Print a story's timeline and prose (or full timeline snapshot with --json)")),
+      Command.make(
+        "do",
+        {
+          id: storyId,
+          command: Argument.String("command").pipe(
+            Argument.withDescription(
+              'one command as JSON, the body of POST / and of a view\'s tavern.perform ({"kind":"act","action":{"type":"rest"}}; a node left out is the head; "expectedRevision" refuses it once the story has moved on); - reads it from stdin',
+            ),
+          ),
+        },
+        ({ id, command }) =>
+          hosted(async (host, c) => {
+            const raw = command === "-" ? await Bun.stdin.text() : command
+            await doCommand(host, StoryId.make(id), JSON.parse(raw), c.json)
+          }),
+      ).pipe(
+        Command.withDescription(
+          "Run one of the story's commands (advance, act, setField, greet, swipe, reword, edit, checkout, runStage, skipStage, setNote, forgetNote); --json streams its events as JSONL",
+        ),
+      ),
       Command.make(
         "export",
         {

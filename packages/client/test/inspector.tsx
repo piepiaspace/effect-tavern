@@ -215,7 +215,7 @@ globalThis.fetch = tracked(async (input: RequestInfo | URL, init?: RequestInit) 
       kept.set(write.key, { summary: write.summary, body: write.body })
     } else if (write.kind === "forgetNote") kept.delete(write.key)
     else throw Error("unexpected action")
-    const event = { kind: "change", head: 1, node: registry.get(log).nodes.get(NodeId.make(1)) }
+    const event = { kind: "change", revision: "r.1", head: 1, node: registry.get(log).nodes.get(NodeId.make(1)) }
     return new Response(`data: ${JSON.stringify(event)}\n\nevent: end\n\n`)
   }
   if (url.endsWith("/nodes/1/dream") && init?.method === "POST") {

@@ -29,7 +29,7 @@ test("the path runs to head and follows a checkout", () => {
     registry.get(path).map((n) => n.id),
     [0, 2],
   ) // the line runs to head
-  apply({ kind: "change", head: NodeId.make(1) }) // a checkout's reply
+  apply({ kind: "change", revision: "r.1", head: NodeId.make(1) }) // a checkout's reply
   assert.deepEqual(
     registry.get(path).map((n) => n.id),
     [0, 1],
@@ -38,9 +38,9 @@ test("the path runs to head and follows a checkout", () => {
   apply({ kind: "stage", phase: "narrate" })
   apply({ kind: "delta", part: { type: "reasoning-delta", id: "r0", text: "hmm" } })
   assert.equal(registry.get(draft)!.thinking, true) // reasoning distinguishes thinking from waiting before prose arrives
-  apply({ kind: "change", head: NodeId.make(2) }) // a checkout while the turn streams: head moves, the draft stays
+  apply({ kind: "change", revision: "r.1", head: NodeId.make(2) }) // a checkout while the turn streams: head moves, the draft stays
   assert.deepEqual([registry.get(log).head, registry.get(draft)?.parent], [2, 1])
-  apply({ kind: "change", head: NodeId.make(1) })
+  apply({ kind: "change", revision: "r.1", head: NodeId.make(1) })
   apply({ kind: "delta", part: { type: "text-delta", id: "0", text: "he" } })
   apply({ kind: "delta", part: { type: "text-delta", id: "0", text: "llo" } })
   assert.equal(registry.get(draft)!.text, "") // nothing until the frame
@@ -58,10 +58,10 @@ test("a narrate without a target resumes the same prose and a passage starts ben
   apply({ kind: "delta", part: { type: "text-delta", id: "0", text: "!" } })
   while (registry.get(draft)!.text !== "hello!" && n++ < 200) tick()
   assert.equal(registry.get(draft)!.text, "hello!")
-  apply({ kind: "change", node: node(3, 1, "hello!"), head: NodeId.make(3) })
+  apply({ kind: "change", revision: "r.1", node: node(3, 1, "hello!"), head: NodeId.make(3) })
   apply({ kind: "stage", phase: "narrate", draft: { parent: NodeId.make(3), input: { text: "" } } })
   apply({ kind: "delta", part: { type: "text-delta", id: "0", text: "again" } })
-  apply({ kind: "change", node: node(4, 3, "again"), head: NodeId.make(4) })
+  apply({ kind: "change", revision: "r.1", node: node(4, 3, "again"), head: NodeId.make(4) })
   assert.notEqual(registry.get(draft), null) // the node waits behind the queued graphemes
   n = 0
   while (registry.get(draft) !== null && n++ < 120) tick()
@@ -80,7 +80,7 @@ test("A stage that arrives while graphemes are still queued waits behind them", 
   registry.set(draft, { parent: NodeId.make(4), input: { text: "y" }, text: "" })
   apply({ kind: "stage", phase: "narrate" })
   apply({ kind: "delta", part: { type: "text-delta", id: "0", text: "slow words" } })
-  apply({ kind: "change", node: node(5, 4, "slow words"), head: NodeId.make(5) })
+  apply({ kind: "change", revision: "r.1", node: node(5, 4, "slow words"), head: NodeId.make(5) })
   apply({ kind: "stage", phase: "record" })
   tick()
   assert.equal(registry.get(stage), "narrate")
@@ -93,7 +93,7 @@ test("A stage that arrives while graphemes are still queued waits behind them", 
       registry.set(composition, emptyDraft())
       const pending = node(99, null, "saved prose")
       registry.set(openStreams, 1)
-      apply({ kind: "change", node: pending, head: NodeId.make(99) })
+      apply({ kind: "change", revision: "r.1", node: pending, head: NodeId.make(99) })
       while (frames.length) tick()
       assert.equal(registry.get(draft), null)
       assert.equal(registry.get(working), true)
@@ -101,6 +101,7 @@ test("A stage that arrives while graphemes are still queued waits behind them", 
       assert.equal(registry.get(stage), "record")
       apply({
         kind: "change",
+        revision: "r.1",
         node: { ...pending, stages: { record: { status: "committed" } } },
         head: NodeId.make(99),
       })
@@ -110,7 +111,12 @@ test("A stage that arrives while graphemes are still queued waits behind them", 
       apply({ kind: "streamEnd" })
       assert.equal(registry.get(stage), null)
       assert.equal(registry.get(working), false)
-      apply({ kind: "change", node: { ...pending, stages: { record: { status: "failed" } } }, head: NodeId.make(99) })
+      apply({
+        kind: "change",
+        revision: "r.1",
+        node: { ...pending, stages: { record: { status: "failed" } } },
+        head: NodeId.make(99),
+      })
       apply({ kind: "error", message: "record failed" })
       assert.equal(registry.get(working), false)
       assert.equal(registry.get(composition).text, "") // persisted prose never returns its input to the composer
@@ -124,8 +130,8 @@ test("A stage that arrives while graphemes are still queued waits behind them", 
 
 test("An ancestor correction replaces descendant presentation projections for every attached client", () => {
   const updated = { ...node(100, 99, "child"), heading: "new heading" }
-  apply({ kind: "change", node: node(100, 99, "child"), head: NodeId.make(100) })
-  apply({ kind: "change", node: node(99, null, "parent"), updated: [updated], head: NodeId.make(100) })
+  apply({ kind: "change", revision: "r.1", node: node(100, 99, "child"), head: NodeId.make(100) })
+  apply({ kind: "change", revision: "r.1", node: node(99, null, "parent"), updated: [updated], head: NodeId.make(100) })
   assert.equal(registry.get(log).nodes.get(NodeId.make(100))?.heading, "new heading")
 })
 
@@ -135,9 +141,14 @@ test("Record finishes while the prose is still playing out (a backgrounded tab):
   apply({ kind: "stage", phase: "narrate" })
   apply({ kind: "delta", part: { type: "text-delta", id: "0", text: "a long tail of prose" } })
   const late = node(101, 100, "a long tail of prose")
-  apply({ kind: "change", node: late, head: NodeId.make(101) })
+  apply({ kind: "change", revision: "r.1", node: late, head: NodeId.make(101) })
   apply({ kind: "stage", phase: "record" })
-  apply({ kind: "change", node: { ...late, stages: { record: { status: "committed" } } }, head: NodeId.make(101) })
+  apply({
+    kind: "change",
+    revision: "r.1",
+    node: { ...late, stages: { record: { status: "committed" } } },
+    head: NodeId.make(101),
+  })
   n = 0
   while (frames.length && n++ < 400) tick()
   assert.equal(registry.get(log).nodes.get(NodeId.make(101))!.stages?.record?.status, "committed")
@@ -160,8 +171,8 @@ test("a hidden page shows streamed text at once", () => {
   apply({ kind: "delta", part: { type: "text-delta", id: "b", text: "丙" } })
   assert.equal(registry.get(draft)?.text, "甲丙")
   const latestContext = { state: {}, derived: {} }
-  apply({ kind: "change", head: NodeId.make(11), node: { ...node(11, 1, "甲丙"), latestContext } })
-  apply({ kind: "change", head: NodeId.make(12), node: { ...node(12, 11, "次"), latestContext } })
+  apply({ kind: "change", revision: "r.1", head: NodeId.make(11), node: { ...node(11, 1, "甲丙"), latestContext } })
+  apply({ kind: "change", revision: "r.1", head: NodeId.make(12), node: { ...node(12, 11, "次"), latestContext } })
   apply({ kind: "streamEnd" })
   assert.equal(registry.get(working), false)
   assert.equal(registry.get(log).nodes.get(NodeId.make(11))?.latestContext, undefined)
@@ -199,6 +210,7 @@ test("A dynamic passage narrates after its parent lands", () => {
   apply({ kind: "delta", part: { type: "text-delta", id: "p", text: "尚未落地的过场" } })
   apply({
     kind: "change",
+    revision: "r.1",
     head: NodeId.make(12),
     node: { ...node(12, 11, "次"), stages: { passage: { status: "skipped" } } },
   })
@@ -261,6 +273,7 @@ test("playout keeps CJK closing punctuation attached and wakes cleanly after a p
   const fullProse = "好。风吹过长廊，灯影摇晃不定，远处传来脚步声。"
   apply({
     kind: "change",
+    revision: "r.1",
     head: NodeId.make(13),
     node: node(13, 12, fullProse),
   })
@@ -289,7 +302,7 @@ test("held settling stage and change wait for the reveal settle window, while fl
 
   // Settling stage and landing change arrive immediately after the last emitted chunk.
   apply({ kind: "stage", phase: "polish" })
-  apply({ kind: "change", head: NodeId.make(14), node: node(14, 13, "终。") })
+  apply({ kind: "change", revision: "r.1", head: NodeId.make(14), node: node(14, 13, "终。") })
 
   // Still inside the 340ms reveal settle window (~320ms elapsed = 20 frames of 16ms): both remain held.
   for (let i = 0; i < 20; i++) tick()
@@ -314,7 +327,7 @@ test("held settling stage and change wait for the reveal settle window, while fl
   apply({ kind: "delta", part: { type: "text-delta", id: "s2", text: "即。" } })
   tick()
   apply({ kind: "stage", phase: "record" })
-  apply({ kind: "change", head: NodeId.make(15), node: node(15, 14, "即。") })
+  apply({ kind: "change", revision: "r.1", head: NodeId.make(15), node: node(15, 14, "即。") })
   assert.notEqual(registry.get(draft), null)
   setReaderCovered(true)
   assert.equal(registry.get(draft), null, "flushHiddenProse bypasses reveal settle wait immediately")

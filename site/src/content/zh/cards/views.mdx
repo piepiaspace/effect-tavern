@@ -64,6 +64,7 @@ views:
   - `residency: "latest"`（未接管小剧场时默认）挂载在正文底部的稳定尾槽中，跨流式生成与回合结算持续保活，零重载。
   - `residency: "past"` 只显示在历史回合，方便与同一小剧场的 `latest` 视图配对。
   - `residency: "turn"`（接管小剧场时默认）显示在每个有对应小剧场的回合。
+  - `mountOnEmpty: true` 可让接管小剧场的视图在该剧场还没有输出时也挂载，适合用 `previewAct` 提前展示动作选项。
 - `surface: "dock"` 是常驻在阅读器旁的随身面板，始终读取最新回合。
   - `dock: "side"`（默认）是一列宽 `frame.width` 的侧栏（默认 340，最多占阅读区宽度的 42%）。屏幕窄于 72rem 时它变成盖在阅读区上的抽屉，从顶栏打开，宽度按声明、最多为屏宽减去 32px；关闭时仍保持加载，脚本状态与正在播放的音频都不会中断。
   - `dock: "top" | "bottom"` 在任何宽度下都是高 `frame.height` 的横条（默认 180，最多占屏幕高度的 35%）。
@@ -88,6 +89,7 @@ views:
 | `tavern.fill(text \| { text, note })` | 把文字或导演备注填入宿主输入框，但不发送 |
 | `tavern.send(text, opts?)` / `tavern.demand(id)` | 提交一轮对话或按需触发一个小剧场 |
 | `tavern.act(type, payload?)` | 在 Tier 2 QuickJS 中异步执行确定性 `card.logic.act`，零模型调用 |
+| `tavern.previewAct(type, payload?, options?)` | 在当前状态副本上预演 `card.logic.act`，返回结果但不写入状态或小剧场输出 |
 | `tavern.retry(nodeId?)` | 对正文失败或在写出前被停止的节点（默认最新节点）按它保留的行动与检索在原处重新叙述 |
 | `tavern.lightbox(catalog, item)` | 在宿主灯箱中打开目录图片 |
 | `tavern.stop()` / `tavern.skipStage(stage, nodeId?)` | 停止进行中的回合，或跳过它的某个后续阶段（`polish`、`record`、`theater`、`passage`）；即使 `send` 仍在等待也立即生效，且只作用于 `status.runId` 所指的那一次运行 |

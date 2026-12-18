@@ -2,6 +2,7 @@ import { NodeId, ProductId } from "@effect-tavern/runtime/src/ids.ts"
 import { packCardZip, zipSource } from "@effect-tavern/runtime/src/bundle.ts"
 import type { ViewSpec } from "@effect-tavern/runtime/src/frontend/schema.ts"
 import { projectFrontendSnapshot } from "@effect-tavern/runtime/src/frontend/project.ts"
+import type { InFlightDraftView } from "@effect-tavern/runtime/src/frontend/protocol.ts"
 import "../src/theme.ts"
 import { render } from "@solidjs/web"
 import { createSignal } from "solid-js"
@@ -20,7 +21,7 @@ import { defects, quiet, tracked, until } from "./settle.ts"
 import { postResult } from "./media-transport.ts"
 import "../src/app.css"
 
-let failNextAmendAct409 = false
+let failNextAct409 = false
 let checkoutGate: Promise<void> | null = null
 let checkoutSeen = false
 const rawFetch = globalThis.fetch.bind(globalThis)
@@ -28,8 +29,8 @@ const baseTrackedFetch = tracked(rawFetch)
 const interceptedFetch: typeof fetch = Object.assign(
   async (input: RequestInfo | URL, init?: RequestInit): Promise<Response> => {
     const body = typeof init?.body === "string" ? init.body : ""
-    if (failNextAmendAct409 && body.includes('"amendAct"')) {
-      failNextAmendAct409 = false
+    if (failNextAct409 && body.includes('"kind":"act"')) {
+      failNextAct409 = false
       return new Response(JSON.stringify({ error: "busy" }), {
         status: 409,
         headers: { "content-type": "application/json" },
@@ -96,7 +97,7 @@ views:
       const render = (snap: typeof tavern.current) => {
         phaseEl.textContent = snap.status.streaming ? "streaming" : snap.status.phase
         favorEl.textContent = String((snap.state as { favor?: number }).favor ?? 0)
-        proseEl.textContent = snap.turn.prose
+        proseEl.textContent = snap.turn?.prose ?? ""
       }
       render(tavern.current)
       tavern.subscribe(render)
@@ -150,14 +151,22 @@ views:
       })
       tavern.on("snapshot", (ev) => {
         if (ev.reason === "checkout") {
-          timelineLog.push({ kind: "checkout", id: ev.snapshot.turn.id, gold: ev.snapshot.state?.gold })
+          timelineLog.push({ kind: "checkout", id: ev.snapshot.turn?.id, gold: ev.snapshot.state?.gold })
           tavern.fill("CHECKOUT_LOG:" + JSON.stringify(timelineLog))
         }
       })
       void (async () => {
         try {
-          const [s1, s2] = await Promise.all([tavern.act("buy"), tavern.act("buy")])
-          const sent = await tavern.send("好。")
+          const s1 = await tavern.act("buy")
+          // two writes decided on the same painted revision: the first lands, the second is refused stale and the view
+          // is given the story as it stands
+          const [raced, stale] = await Promise.allSettled([tavern.act("buy"), tavern.act("buy")])
+          if (raced.status !== "fulfilled" || stale.status !== "rejected" || stale.reason.code !== "stale-revision") {
+            tavern.fill("ACT_MISMATCH:" + JSON.stringify({ raced: raced.status, stale: stale.status === "rejected" ? stale.reason.code : "landed" }))
+            return
+          }
+          const s2 = raced.value
+          const sent = await tavern.advance({ input: "好。" })
           const afterSendAct = await tavern.act("buy")
           const ok =
             s1.state.gold === 15 &&
@@ -165,6 +174,7 @@ views:
             s2.state.clicks === 2 &&
             sent.turn.id !== s2.turn.id &&
             sent.turn.number === 2 &&
+            sent.turn.parentId === s2.turn.id &&
             sent.state.gold === 10 &&
             afterSendAct.turn.id === sent.turn.id &&
             afterSendAct.state.gold === 5 &&
@@ -212,7 +222,7 @@ const run = async () => {
   const bridge = installDiagnosticsBridge()
   bridge.begin()
 
-  // 1. Isolated FrontendSandbox: full <!doctype html> with author theme (zero .tv-*), CSP, prose:delta, and the declared
+  // 1. Isolated FrontendSandbox: full <!doctype html> with author theme (zero .tv-*), CSP, draft:delta, and the declared
   //    box it keeps whatever its content does.
   {
     const fills: string[] = []
@@ -233,7 +243,7 @@ const run = async () => {
         let localCounter = 1
         let sawStreaming = false
         let sawDelta = ""
-        tavern.on("prose:delta", (ev) => {
+        tavern.on("draft:delta", (ev) => {
           localCounter++
           sawDelta += ev.delta
           tavern.fill("DELTA:" + JSON.stringify({ localCounter, open: details.open, delta: sawDelta }))
@@ -261,11 +271,24 @@ const run = async () => {
       interactive: true,
       status: { phase: "idle", busy: false, streaming: false, runId: null },
       state: { hp: 10 },
-      turn: { id: 0, number: 0, prose: "" },
+      revision: "r.0",
+      turn: null,
     })
+    const run: InFlightDraftView = {
+      runId: "run-1",
+      parentId: null,
+      targetNumber: 1,
+      phase: "narrate",
+      input: { text: "" },
+      text: "",
+      nodeId: null,
+      events: [],
+      told: [],
+    }
 
     const [snap, setSnap] = createSignal(baseSnap)
-    const [streamingProse, setStreamingProse] = createSignal<{ prose: string; turnNumber: number } | null>(null)
+    const [inFlight, setInFlight] = createSignal<InFlightDraftView | null>(null)
+    const [draftText, setDraftText] = createSignal("")
     const [status, setStatus] = createSignal(baseSnap.status)
 
     const host = document.createElement("div")
@@ -277,7 +300,8 @@ const run = async () => {
         <FrontendSandbox
           view={probeView}
           snapshot={snap()}
-          streamingProse={streamingProse()}
+          draft={inFlight()}
+          draftText={draftText()}
           status={status()}
           onFill={(p) => {
             if (p.text) fills.push(p.text)
@@ -316,12 +340,14 @@ const run = async () => {
     require(box?.height === 180, `the declared box holds (${box?.height})`)
     require(frameBox?.height === 180 && frameBox.width === box?.width, `the frame fills its box (${frameBox?.height})`)
 
-    // Simulate streaming phase + prose:delta without reloading iframe.
-    setStatus({ phase: "narrate", busy: true, streaming: true, runId: null })
-    setStreamingProse({ prose: "晚风拂过", turnNumber: 1 })
+    // Simulate streaming phase + draft:delta without reloading iframe.
+    setStatus({ phase: "narrate", busy: true, streaming: true, runId: "run-1" })
+    setInFlight(run)
+    await quiet()
+    setDraftText("晚风拂过")
     require(await until(
       () => fills.some((l) => l.startsWith("DELTA:")) && fills.some((l) => l.startsWith("STATUS:")),
-    ), `prose:delta & status:change delivered (${JSON.stringify(fills)})`)
+    ), `draft:delta & status:change delivered (${JSON.stringify(fills)})`)
     const deltaPayload = JSON.parse(fills.findLast((l) => l.startsWith("DELTA:"))!.slice(6)) as {
       localCounter: number
       open: boolean
@@ -329,11 +355,28 @@ const run = async () => {
     }
     require(deltaPayload.open === true, "internal <details open> preserved across streaming")
     require(deltaPayload.localCounter === 2, "internal JS state preserved (iframe not reloaded)")
-    require(deltaPayload.delta === "晚风拂过", `prose:delta payload matches (${deltaPayload.delta})`)
+    require(deltaPayload.delta === "晚风拂过", `draft:delta payload matches (${deltaPayload.delta})`)
     require(host.querySelector("iframe") === frame, "iframe DOM reference is strictly identical")
 
     // Update snapshot after turn settles.
-    setSnap({ ...baseSnap, state: { hp: 20 }, turn: { ...baseSnap.turn, id: 1, number: 1, prose: "晚风拂过。" } })
+    setInFlight(null)
+    setSnap({
+      ...baseSnap,
+      revision: "r.1",
+      state: { hp: 20 },
+      turn: {
+        id: 0,
+        parentId: null,
+        number: 1,
+        input: { text: "" },
+        prose: "晚风拂过。",
+        proseStatus: "generated",
+        theaters: {},
+        told: [],
+        events: [],
+        sources: [],
+      },
+    })
     setStatus({ phase: "idle", busy: false, streaming: false, runId: null })
     await quiet()
     require(host.querySelector("iframe") === frame, "iframe DOM reference stays identical after snapshot update")
@@ -425,7 +468,7 @@ const run = async () => {
       require(gold1 === 5, `node 1 gold committed at 5 (got ${gold1})`)
 
       // HTTP 409 rejects RPC Promise immediately without deadlocking the next valid tavern.act.
-      failNextAmendAct409 = true
+      failNextAct409 = true
       updateComposition({ text: "RUN_409_TEST" })
       const got409 = await until(() => registry.get(composition).text.startsWith("ACT_409_RESULT:"))
       const res409Text = registry.get(composition).text

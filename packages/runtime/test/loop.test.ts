@@ -135,7 +135,8 @@ test("scripted turns preserve streaming, state, deliveries, caching and branch e
         .join(""),
       prose(c0),
     )
-    assert.deepEqual(events.at(-1), { kind: "change", node: C.node(c0.id), head: c0.id })
+    // the last change carries the revision the story stands at once the turn has landed
+    assert.deepEqual(events.at(-1), { kind: "change", node: C.node(c0.id), head: c0.id, revision: C.revision() })
     // Theaters: the default `inner` stays off; `options` is generated; state.scene is updated.
     assert.deepEqual(Object.keys(c0.theaters).sort(), ["options"])
     assert.deepEqual(c0.theaters.options, ["O1", "O2", "O3", "O4"])

@@ -28,7 +28,8 @@ import { PackTransfer, type RenamedItem } from "./pack-assets.ts"
 import { PipelinePolicy } from "./plan.ts"
 import type { PreviewNarrateResult } from "./preview.ts"
 import type { PreviewPayload } from "./preview-request.ts"
-import type { ActiveContextView, NoteText, TimelineNode, TurnDetail } from "./projection.ts"
+import type { ActiveContextView, NoteText, StoryTimeline, TimelineNode, TurnDetail } from "./projection.ts"
+import type { Revision } from "./revision.ts"
 import { WindowSetting, type WindowView } from "./budget.ts"
 import { type Call, Routing, type Routing as RoutingType } from "./session.ts"
 import { CheckpointMutation, type CheckpointStanding } from "./storage.ts"
@@ -135,8 +136,8 @@ export interface StopResult {
   stopped: "withdrawn" | "halted" | null
 }
 
-export type NodeDropChange = L.Change<TimelineNode> & { updated?: readonly TimelineNode[] }
-export type TimelineSnapshot = L.Snapshot<TimelineNode>
+export type NodeDropChange = L.Change<TimelineNode> & { updated?: readonly TimelineNode[]; revision: Revision }
+export type TimelineSnapshot = StoryTimeline
 
 /** A pack written whole under its route's id; `default` marks it the install's default. */
 export type PackPayload = Omit<Layer, "id"> & { readonly default?: boolean }

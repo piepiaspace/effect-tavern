@@ -29,7 +29,7 @@ EXTENDS Naturals, Sequences, FiniteSets
   - runtime/src/state-authority.ts     : refuseLogicOwnedOps (setField: an owned path or any path holding it),
                                          refuseLogicOwned (record's draft) -> AuthorityGuard
   - runtime/src/pipeline/stages/narration.ts: the turn's pre.act rolled under actSeed(node, 1) -> the pre a turn lands
-  - runtime/src/session.ts             : amendAct (head only), setField (any node) append one amendment -> Act, SetField
+  - runtime/src/session.ts             : act (head only), setField (any node) append one amendment -> Act, SetField
   - runtime/src/pipeline/outcome.ts    : recordedTo / unrecordedTo replace or drop the node's record alone -> RunRecord
   - runtime/src/pipeline/run.ts        : settle(again) for runStage("record"); skipStage("record") -> RunRecord
   - server/src/sqlite-causal-nodes.ts  : the one migration (opening, patches/events, adjustPatch, actSeq) -> Init's migrated node
@@ -175,7 +175,7 @@ RunRecord(p) ==
        /\ live' = FoldOf(p, next)
   /\ UNCHANGED <<pre, nextSeq, log, pre0>>
 
-(* session.ts amendAct: on the branch head, on the folded state, seed from the node's counter; appended as an act
+(* session.ts act: on the branch head, on the folded state, seed from the node's counter; appended as an act
    amendment. *)
 Act(a, roll) ==
   /\ Len(amends) < MaxAmend

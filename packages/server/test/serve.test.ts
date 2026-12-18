@@ -311,7 +311,11 @@ test("the HTTP API over a real listener", () =>
       globalThis.fetch(url, { ...init, headers: { "x-tavern-story": String(story) } })
     const post = (v: unknown, signal?: AbortSignal) => fetch(base, { method: "POST", body: JSON.stringify(v), signal })
     assert.equal((await globalThis.fetch(`${base}/nodes`)).status, 404) // a story route names its story
-    assert.deepEqual(await (await fetch(`${base}/nodes`)).json(), wired(lib.session(story).timeline()))
+    assert.deepEqual(
+      await (await fetch(`${base}/nodes`)).json(),
+      wired({ ...lib.session(story).timeline(), revision: lib.session(story).revision() }),
+    )
+    const painted = ((await (await fetch(`${base}/nodes`)).json()) as { revision: string }).revision
     const about = (await (await fetch(`${base}/card`)).json()) as Record<string, unknown>
     assert.equal(about["pov"], undefined) // undeclared = act
     // the card's projection: the openings whole, the fiction without its text, the guard and lore as counts
@@ -401,6 +405,13 @@ test("the HTTP API over a real listener", () =>
     assert.equal(node.input.text, "hi")
     assert.deepEqual(node, wired(lib.session(story).timelineNode(node.id))) // the wire carries the projection whole
     assert.equal(lib.session(story).log.head, node.id)
+    const headAfterAct = lib.session(story).log.head
+    const stale = await post({ kind: "act", action: { type: "tick" }, expectedRevision: painted })
+    assert.equal(stale.status, 409)
+    const refusal = (await stale.json()) as { code: string; revision: string }
+    assert.equal(refusal.code, "stale-revision")
+    assert.equal(refusal.revision, lib.session(story).revision())
+    assert.equal(lib.session(story).log.head, headAfterAct)
     const absent = await fetch(base + "/context?node=999999")
     assert.equal(absent.status, 404)
     assert.equal((await absent.json()).message, "no node 999999")
@@ -550,7 +561,10 @@ test("the HTTP API over a real listener", () =>
     const tree = [...lib.session(story).log.nodes.keys()]
     // checkout: head to a version's newest leaf (its follow-up comes back); act without a parent lands under head
     const back = sse(await (await post({ kind: "checkout", node: node.id })).text())
-    assert.deepEqual(back.at(-1)!.data, { kind: "change", head: node.id + 1 }) // "hi" → its child "B"
+    const moved = back.at(-1)!.data as { revision: string }
+    assert.deepEqual(back.at(-1)!.data, { kind: "change", head: node.id + 1, revision: moved.revision }) // "hi" → its child "B"
+    // the story stands at the revision its last change carried (GET /nodes)
+    assert.equal(((await (await fetch(`${base}/nodes`)).json()) as { revision: string }).revision, moved.revision)
     const under = sse(await (await post({ kind: "advance", input: { text: "under head" } })).text())
     const u = (under.at(-1)!.data as Extract<Event, { kind: "change" }>).node!
     assert.deepEqual([u.parent, lib.session(story).log.head], [node.id + 1, u.id])

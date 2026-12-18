@@ -87,6 +87,8 @@ export const WorldActInput = Schema.Struct({
   /** The node the act lands on, and how many acts drew a seed there already: the seed is the next one's. */
   node: Schema.Int,
   actCount: Schema.optionalKey(Schema.Int),
+  /** A seed of the caller's: the act runs under it instead of the node's next (a preview, a replay). */
+  seed: Schema.optionalKey(Schema.Int),
   /** The node's events so far: the storybook's pure diverts read them with the act's. */
   events: Schema.optionalKey(Schema.Array(Schema.String)),
   /** The storybook and the knots active before the act: its pure diverts settle on the state the act leaves. */
@@ -229,7 +231,7 @@ export const actIn = (
     return Effect.try({
       try: () => {
         const actCount = (input.actCount ?? 0) + 1
-        const seed = actSeed(input.node, actCount)
+        const seed = input.seed ?? actSeed(input.node, actCount)
         const out = computeLogicAct(logic, compiled, input.state, seed, input.action)
         const state = applyPatch(input.state, out.patches)
         const events = [...out.events]

@@ -2,6 +2,7 @@ import { latest } from "solid-js"
 import type { NodeId, StoryId } from "@effect-tavern/runtime/src/ids.ts"
 import type { Listing } from "@effect-tavern/runtime/src/library.ts"
 import type { SessionCommand } from "@effect-tavern/runtime/src/session.ts"
+import type { WireCommand } from "@effect-tavern/runtime/src/session-command.ts"
 import { readTurnEvents, type TurnStreamEvent } from "@effect-tavern/runtime/src/sse-stream.ts"
 import { t } from "./i18n.ts"
 import { responseError } from "./response.ts"
@@ -17,7 +18,7 @@ import { updateTimeline } from "./playout.ts"
 export const acceptListing = (l: Listing): void =>
   registry.update(stories, (prev) => (prev ? { ...l, current: prev.current } : l))
 export const fetchStories = async (): Promise<void> => acceptListing(await req("GET /stories"))
-export const postAction = (action: SessionCommand, story?: StoryId, signal?: AbortSignal): Promise<Response> =>
+export const postAction = (action: WireCommand, story?: StoryId, signal?: AbortSignal): Promise<Response> =>
   callStory("/api", { method: "POST", body: JSON.stringify(action), signal }, story)
 
 /** `body` as it comes, with `broke()` called when a read of it fails: the transport's failure, told apart from the
@@ -65,7 +66,7 @@ export const saveBeside = async (
       if (latest(stories)?.current === story) {
         const current = latest(log)
         // It changes only the detail. A later checkout or amendment owns the newer timeline.
-        updateTimeline(current === before ? event : { head: current.head })
+        updateTimeline(current === before ? event : { head: current.head, revision: event.revision })
       }
     }
   })

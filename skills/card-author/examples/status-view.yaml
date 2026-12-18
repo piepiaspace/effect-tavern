@@ -308,7 +308,7 @@ views:
         document.documentElement.style.colorScheme = snap.theme.scheme
         const voices = Array.isArray(snap.value) ? (snap.value as { who: string; says: string }[]) : []
         set.dataset.live = String(snap.view.latest)
-        set.style.setProperty("--tune", String(((snap.turn.number * 37) % 100) / 100))
+        set.style.setProperty("--tune", String((((snap.turn?.number ?? 0) * 37) % 100) / 100))
         document.getElementById("tag")!.textContent = `窗外${snap.state.weather ?? ""}`
         list.replaceChildren(
           ...voices.map((v) => {

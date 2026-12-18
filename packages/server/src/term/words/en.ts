@@ -50,6 +50,11 @@ export const en: Table = {
     what: "This story is still writing its last turn",
     next: "Wait for it to finish, or stop it, then send.",
   }),
+  "stale-revision": () => ({
+    what: "The story moved on since this was decided",
+    why: "Another window, the CLI or a view wrote to it first.",
+    next: "Read the story again, then send.",
+  }),
   "port-in-use": (f) => ({
     what: f.port ? `Port ${f.port} is already in use` : "The port is already in use",
     why: "Another program, or a tavern on another data directory, is using it.",

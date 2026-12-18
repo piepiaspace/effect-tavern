@@ -13,7 +13,7 @@ import type { StoryRow } from "@effect-tavern/runtime/src/library.ts"
 // revision keeps the revision and gives the line back; a story switch drops the stream without withdrawing; a demand
 // holds the composer with no draft; an attach draws the turn as it stands and plays on to its node or its failure.
 import * as L from "@effect-tavern/runtime/src/log.ts"
-import type { SessionCommand } from "@effect-tavern/runtime/src/session.ts"
+import type { WireCommand as SessionCommand } from "@effect-tavern/runtime/src/session-command.ts"
 import assert from "node:assert/strict"
 import { createTurn } from "../src/turn.ts"
 import type { Ends } from "../src/wire.ts"
@@ -65,7 +65,7 @@ test("a turn streams its draft and lands its node", () => {
   assert.deepEqual(last().action, { kind: "advance", input: { text: "hi" } })
   assert.equal(registry.get(draft)?.parent, 0)
   last().emit({ kind: "stage", phase: "lookup" }, { kind: "stage", phase: "narrate" }, delta("hel"), delta("lo"))
-  last().emit({ kind: "change", node: node(1, 0, "hello", "hi"), head: NodeId.make(1) })
+  last().emit({ kind: "change", revision: "r.1", node: node(1, 0, "hello", "hi"), head: NodeId.make(1) })
   playOut()
   assert.deepEqual(
     [registry.get(draft), registry.get(revising), registry.get(error), registry.get(stage)],
@@ -106,7 +106,7 @@ test("(c) the server halts it (after a character): nothing runs after it, the st
   stopping = "halted"
   await turn.stop()
   assert.deepEqual([registry.get(stage), last().aborted], ["narrate", false])
-  last().emit({ kind: "change", node: node(was, 1, "abc", "go"), head: NodeId.make(was) })
+  last().emit({ kind: "change", revision: "r.1", node: node(was, 1, "abc", "go"), head: NodeId.make(was) })
   playOut()
   assert.equal(registry.get(log).nodes.size, was + 1)
   assert.deepEqual([registry.get(draft), registry.get(stage), registry.get(error)], [null, null, null])
@@ -152,7 +152,12 @@ test("(f) another story while streaming: the stream is closed, the draft gone, n
   turn.abandon()
   assert.ok(s.aborted)
   assert.deepEqual([registry.get(draft), registry.get(stage), registry.get(composition).text], [null, null, ""])
-  s.emit(delta("more"), { kind: "change", node: node(size, 1, "partmore", "bye"), head: NodeId.make(size) })
+  s.emit(delta("more"), {
+    kind: "change",
+    revision: "r.1",
+    node: node(size, 1, "partmore", "bye"),
+    head: NodeId.make(size),
+  })
   playOut()
   assert.deepEqual([registry.get(draft), registry.get(log).nodes.size], [null, size])
 })
@@ -163,17 +168,17 @@ test("(g) a demand runs a stage with no draft: the composer is held all the same
   turn.demand(NodeId.make(1), ProductId.make("aside"))
   last().emit({ kind: "stage", phase: "record" })
   assert.deepEqual([registry.get(draft), registry.get(working)], [null, true])
-  last().emit({ kind: "change", node: node(1, 0, "hello", "hi"), head: registry.get(log).head })
+  last().emit({ kind: "change", revision: "r.1", node: node(1, 0, "hello", "hi"), head: registry.get(log).head })
   assert.equal(registry.get(working), false)
   assert.equal(registry.get(revising), revision)
   turn.setField(NodeId.make(1), [{ op: "replace", path: "/hp", value: 5 }])
-  last().emit({ kind: "change", node: node(1, 0, "hello", "hi"), head: registry.get(log).head })
+  last().emit({ kind: "change", revision: "r.1", node: node(1, 0, "hello", "hi"), head: registry.get(log).head })
   assert.equal(registry.get(revising), revision)
   updateComposition({ text: "revised", note: "", noteOpen: false })
   turn.act()
   updateComposition({ text: "", note: "", noteOpen: false })
   assert.deepEqual(last().action, { kind: "advance", parent: 0, input: { text: "revised" } })
-  last().emit({ kind: "change", node: node(10, 0, "new", "revised"), head: NodeId.make(10) })
+  last().emit({ kind: "change", revision: "r.1", node: node(10, 0, "new", "revised"), head: NodeId.make(10) })
   assert.equal(registry.get(revising), null)
 })
 
@@ -191,7 +196,7 @@ test("(h) back on a story whose turn runs on: the attach draws it as it stands (
   playOut()
   assert.equal(registry.get(draft)?.text, "so far and more")
   const at = registry.get(log).nodes.size
-  last().emit({ kind: "change", node: node(at, 1, "so far and more", "back"), head: NodeId.make(at) })
+  last().emit({ kind: "change", revision: "r.1", node: node(at, 1, "so far and more", "back"), head: NodeId.make(at) })
   playOut()
   assert.deepEqual([registry.get(draft), registry.get(working), registry.get(log).head], [null, false, at])
   turn.attach()
@@ -338,7 +343,7 @@ test("checkout updates head optimistically and rolls back on failure", () => {
   notices.length = 0
   turn.checkout(branchA.id)
   assert.equal(registry.get(log).head, leafA.id)
-  last().emit({ kind: "change", head: leafA.id })
+  last().emit({ kind: "change", revision: "r.1", head: leafA.id })
   assert.equal(registry.get(log).head, leafA.id)
   last().emit({ kind: "error", message: "later" })
   assert.equal(registry.get(log).head, leafA.id)
@@ -355,7 +360,7 @@ test("a node written pending keeps the act's draft streaming over it until it la
   updateComposition({ text: "new line", note: "", noteOpen: false })
   turn.act()
   const pending = { ...node(2, 0, "", "new line"), proseStatus: "pending" as const }
-  last().emit({ kind: "change", node: pending, head: pending.id }, { kind: "stage", phase: "lookup" })
+  last().emit({ kind: "change", revision: "r.1", node: pending, head: pending.id }, { kind: "stage", phase: "lookup" })
   assert.deepEqual([registry.get(draft)?.parent, registry.get(draft)?.input.text], [0, "new line"])
   last().emit(
     { kind: "stage", phase: "narrate", draft: { parent: NodeId.make(0), input: { text: "new line" } } },
@@ -363,7 +368,7 @@ test("a node written pending keeps the act's draft streaming over it until it la
   )
   playOut()
   assert.equal(registry.get(draft)?.text, "prose")
-  last().emit({ kind: "change", node: node(2, 0, "prose", "new line"), head: NodeId.make(2) })
+  last().emit({ kind: "change", revision: "r.1", node: node(2, 0, "prose", "new line"), head: NodeId.make(2) })
   playOut()
   assert.deepEqual([registry.get(draft), registry.get(revising)], [null, null])
   turn.abandon()
@@ -377,9 +382,9 @@ test("a narration that fails leaves its node failed with the line on it; narrati
   const pending = { ...node(1, 0, "", "roll"), proseStatus: "pending" as const }
   const failed = { ...node(1, 0, "", "roll"), proseStatus: "failed" as const }
   last().emit(
-    { kind: "change", node: pending, head: pending.id },
+    { kind: "change", revision: "r.1", node: pending, head: pending.id },
     { kind: "stage", phase: "narrate", draft: { parent: NodeId.make(0), input: { text: "roll" } } },
-    { kind: "change", node: failed, head: failed.id },
+    { kind: "change", revision: "r.1", node: failed, head: failed.id },
     { kind: "error", phase: "narrate", code: "upstream", message: "503" },
   )
   playOut()
@@ -391,13 +396,13 @@ test("a narration that fails leaves its node failed with the line on it; narrati
   assert.deepEqual(last().action, { kind: "runStage", node: 1, stage: "narrate" })
   assert.deepEqual([registry.get(draft)?.parent, registry.get(draft)?.input.text], [0, "roll"])
   last().emit(
-    { kind: "change", node: pending, head: pending.id },
+    { kind: "change", revision: "r.1", node: pending, head: pending.id },
     { kind: "stage", phase: "narrate", draft: { parent: NodeId.make(0), input: { text: "roll" } } },
     delta("done"),
   )
   playOut()
   assert.equal(registry.get(draft)?.text, "done")
-  last().emit({ kind: "change", node: node(1, 0, "done", "roll"), head: NodeId.make(1) })
+  last().emit({ kind: "change", revision: "r.1", node: node(1, 0, "done", "roll"), head: NodeId.make(1) })
   playOut()
   assert.deepEqual([registry.get(draft), registry.get(log).nodes.get(NodeId.make(1))?.prose], [null, "done"])
   turn.abandon()

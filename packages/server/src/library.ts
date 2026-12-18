@@ -49,6 +49,7 @@ import { BUNDLE_UPLOAD_BYTES } from "@effect-tavern/runtime/src/library.ts"
 import { Refused, shelf } from "./shelf.ts"
 import type { Activity } from "@effect-tavern/runtime/src/library.ts"
 import { Busy, makeTurn, timelineChange, type Out, type Turn } from "@effect-tavern/runtime/src/story-turn.ts"
+import { revisionClocks } from "./revisions.ts"
 import { SESSIONS, sessionCache } from "./session-cache.ts"
 import { connections } from "./library-connections.ts"
 import { previewer } from "./library-preview.ts"
@@ -211,6 +212,7 @@ export const library = ({
   }
   const row = (id: StoryId) => data.stories.get(id)
   const exists = (id: StoryId) => row(id) !== undefined
+  const clocks = revisionClocks()
   /** A story's session and its turn, opened on its first request on the story's card, the same ones after. */
   const open = (id: StoryId) => {
     const had = sessions.get(id)
@@ -234,6 +236,7 @@ export const library = ({
       policy: () => conn.budget(row(id)?.budget),
       evidence: data.evidence(id),
       storyPolicy: () => row(id)?.policy ?? undefined,
+      revision: clocks.of(id),
       ...(runCodeModeEffect && { runCodeModeEffect }),
     })
     const title = () => {
@@ -360,6 +363,7 @@ export const library = ({
         const story = data.stories.patch(id, next, storedOnly(change.persona))
         if (!story) throw new NoStory({ id })
         if (change.policy !== undefined) sessions.peek(id)?.turn.policyChanged()
+        clocks.patched(id, change)
         return { ...story, ...activity(id) }
       },
       /** A new, empty story of `card`, on the persona the card is on (`personaFor`), copied: a later change of the
@@ -419,7 +423,7 @@ export const library = ({
       const read = cards.view({ storyId: story })
       if (!read.rows.story) throw new NoStory({ id: story })
       if (!read.prepared) throw new Refused({ code: "no-card", message: `no card ${read.rows.story.card}` })
-      return cardViewOf(read.rows, read.prepared)
+      return { ...cardViewOf(read.rows, read.prepared), revision: clocks.now(story) }
     },
     hats: conn.hats,
     packs: {

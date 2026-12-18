@@ -123,6 +123,8 @@ export class Answered extends Schema.TaggedError<Answered>()("tavern/Answered", 
   code: OptStr,
   /** The name a `host-refused` answer refused. */
   host: OptStr,
+  /** Where the story stands, on a `stale-revision` refusal. */
+  revision: OptStr,
 }) {}
 
 export class Failed extends Schema.TaggedError<Failed>()("tavern/Failed", {

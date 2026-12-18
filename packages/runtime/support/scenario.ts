@@ -196,7 +196,7 @@ export const playScenario = async (
         if (session.log.head === null)
           throw new Error("act step requires an active node (set greeting or run a turn first)")
         const before = session.node(session.log.head).state
-        session.amendAct(session.log.head, step.act)
+        session.act(session.log.head, step.act)
         for (const field of unmarkedLogicWrites(compiled, before, session.node(session.log.head).state))
           if (!notes.some((n) => n.field === field)) notes.push({ step: i + 1, act: step.act.type, field })
       } else {

@@ -2,7 +2,7 @@ import { NodeId, RunId, StoryId, isResourceId } from "@effect-tavern/runtime/src
 import type { Schema } from "effect"
 import { isComposerTheater } from "@effect-tavern/runtime/src/theater.ts"
 import { getAtPointer, normalizePointer } from "@effect-tavern/runtime/src/state.ts"
-import type { SessionCommand } from "@effect-tavern/runtime/src/session.ts"
+import { decodeCommand, type WireCommand } from "@effect-tavern/runtime/src/session-command.ts"
 import { terminalText } from "./term/screen.ts"
 import type { CliEvent, CliHost } from "./cli-host.ts"
 
@@ -21,7 +21,33 @@ const jsonOf = (raw: string): Schema.Json => {
 /** `path=value` as the patch op that sets it: `add` on an object member replaces it or creates it (RFC 6902). */
 const setOp = (path: string, raw: string) => ({ op: "add" as const, path: normalizePointer(path), value: jsonOf(raw) })
 const help =
-  "/greet [index], /act text, /note text, /pin resource-id text, /set /path=value, /notes [key|json], /forget key, /dream [node], /swipe [node], /reword [note], /retry [node], /checkout node|root, /tree, /context, /detail [node], /inspect [node], /attach, /stop [run], /quit"
+  "/greet [index], /act text, /note text, /pin resource-id text, /set /path=value, /notes [key|json], /forget key, /dream [node], /swipe [node], /reword [note], /retry [node], /checkout node|root, /do {command json}, /tree, /context, /detail [node], /inspect [node], /attach, /stop [run], /quit"
+
+/** A run's failure as the terminal words it: the story and phase, then the provider's or the host's own words. */
+const failureOf = (story: StoryId, e: Extract<CliEvent, { kind: "error" }>) => {
+  const context = `story ${story} · ${e.phase}`
+  const message = [context, e.status && `HTTP ${e.status}`, e.body || e.message || e.code].filter(Boolean).join("\n")
+  return Object.assign(new Error(terminalText(message)), { code: e.code, fault: { ...e, message } })
+}
+
+/** One command of the story's algebra as any caller sends it (`tavern story do`): the body of `POST /` and of a view's
+ *  `tavern.perform` (session-command.ts `WireCommand`: a node left out is the head, an `expectedRevision` the story
+ *  has moved past refused before anything runs). Its events as they come, JSONL with `jsonl`, else its prose and the
+ *  story's head and revision after it. */
+export const doCommand = async (host: CliHost, story: StoryId, raw: unknown, jsonl: boolean) => {
+  const command = decodeCommand(raw)
+  let error: Error | undefined
+  await host.submit(story, command, (e) => {
+    if (jsonl) console.log(JSON.stringify(e))
+    else if (e.kind === "delta" && e.part.type === "text-delta") process.stdout.write(e.part.text)
+    if (e.kind === "error") error = failureOf(story, e)
+  })
+  if (error) throw error
+  if (!jsonl) {
+    const t = await host.timeline(story)
+    console.log(`\nhead ${t.head ?? "root"} · revision ${t.revision}`)
+  }
+}
 
 export const play = async (
   host: CliHost,
@@ -54,11 +80,7 @@ export const play = async (
     else if (event.kind === "delta" && event.part.type === "text-delta") process.stdout.write(event.part.text)
     else if (event.kind === "attach" && event.draft?.text) process.stdout.write(event.draft.text)
   }
-  const failure = (e: Extract<CliEvent, { kind: "error" }>) => {
-    const context = `story ${story} · ${e.phase}`
-    const message = [context, e.status && `HTTP ${e.status}`, e.body || e.message || e.code].filter(Boolean).join("\n")
-    return Object.assign(new Error(terminalText(message)), { code: e.code, fault: { ...e, message } })
-  }
+  const failure = (e: Extract<CliEvent, { kind: "error" }>) => failureOf(story, e)
   const attach = async () => {
     let error: Error | undefined
     await host.attach(story, (e) => {
@@ -68,7 +90,7 @@ export const play = async (
     head = (await host.timeline(story)).head
     if (error) throw error
   }
-  const send = async (action: SessionCommand) => {
+  const send = async (action: WireCommand) => {
     let error: Error | undefined
     let streamed = false // a narrated opening already wrote its prose
     await host.submit(story, action, (e) => {
@@ -163,6 +185,8 @@ export const play = async (
         return send({ kind: "runStage", node: node(rest), stage: "narrate" })
       case "/checkout":
         return send({ kind: "checkout", node: rest === "root" ? null : idOf(rest) })
+      case "/do":
+        return send(decodeCommand(JSON.parse(rest)))
       case "/tree":
         show("tree", await host.timeline(story))
         return

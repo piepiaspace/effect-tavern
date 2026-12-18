@@ -126,7 +126,12 @@ test("viewRows names exactly the candidates, and the view over them is the view 
               assert.equal(typeof rows.card?.json, "string", at) // nothing held: the card comes along
               assert.deepEqual(rows.story, s, at)
               assert.deepEqual(lib.view(card, story), readEach(lib, data, card, story), `${at}: view`)
-              if (story !== undefined) assert.deepEqual(lib.storyView(story), readEach(lib, data, card, story), at)
+              if (story !== undefined)
+                assert.deepEqual(
+                  lib.storyView(story),
+                  { ...readEach(lib, data, card, story), revision: lib.session(story).revision() },
+                  at,
+                )
               checked++
             }
             for (const story of stories) if (story !== undefined) data.stories.del(story)

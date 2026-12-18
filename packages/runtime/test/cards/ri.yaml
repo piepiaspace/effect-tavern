@@ -924,9 +924,9 @@ views:
         document.getElementById("church-attire")!.textContent = attire
         document.getElementById("church-note")!.textContent = s.church?.note ?? ""
 
-        const inner = snap.theaters.inner as { whisper?: string; mood?: string } | undefined
+        const inner = snap.turn?.theaters.inner as { whisper?: string; mood?: string } | undefined
         const whisper = inner?.whisper ?? ""
-        const key = whisper ? `${snap.turn.id ?? ""}:${whisper}` : ""
+        const key = whisper ? `${snap.turn?.id ?? ""}:${whisper}` : ""
         if (key !== letterKey) {
           letterKey = key
           letter.open = false
@@ -940,7 +940,7 @@ views:
         mood.textContent = inner?.mood ?? ""
         mood.hidden = !inner?.mood
 
-        const opts = Array.isArray(snap.theaters.options) ? (snap.theaters.options as string[]) : []
+        const opts = Array.isArray(snap.turn?.theaters.options) ? (snap.turn.theaters.options as string[]) : []
         document.getElementById("moves-block")!.hidden = !opts.length
         document.getElementById("rituals-heart-block")!.hidden = opts.length > 0
         document.getElementById("moves-count")!.textContent = `${opts.length} 条`

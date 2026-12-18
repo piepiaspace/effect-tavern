@@ -122,11 +122,19 @@ test("a view's stop reaches the reader at once, beside the rpc it would wait beh
     onRpc: () => {
       rpcs++
       changed()
-      return new Promise((resolve) => (release = () => resolve(undefined)))
+      return new Promise((resolve) => (release = () => resolve({})))
     },
   })
-  guest.postMessage({ kind: "rpc", reqId: 1, call: { method: "send", text: "走吧。" } })
-  guest.postMessage({ kind: "rpc", reqId: 2, call: { method: "act", type: "wait" } })
+  guest.postMessage({
+    kind: "rpc",
+    reqId: 1,
+    call: { method: "command", command: { kind: "advance", input: { text: "走吧。" } } },
+  })
+  guest.postMessage({
+    kind: "rpc",
+    reqId: 2,
+    call: { method: "command", command: { kind: "act", action: { type: "wait" } } },
+  })
   assert.ok(await until(() => rpcs === 1), "the send is in flight, the act waits behind it")
   guest.postMessage({ kind: "control", signal: { action: "stop", runId: "run-a" } })
   assert.ok(await until(() => controls.length === 1), "the stop is not queued behind the send")
@@ -146,8 +154,9 @@ test("the host's light or dark reaches a view as data: theme:change and the snap
       latest: true,
       interactive: true,
       status: { phase: "idle", busy: false, streaming: false, runId: null },
+      revision: "r.0",
       state: {},
-      turn: { id: 0, number: 0, prose: "" },
+      turn: null,
       scheme,
     })
   const { session, received } = hosted({ initialSnapshot: snap("light") })

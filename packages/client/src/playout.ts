@@ -3,12 +3,14 @@
 // played; with the turn's end put away (`settle`, `clear`, `dismiss`).
 import * as L from "@effect-tavern/runtime/src/log.ts"
 import type { TimelineNode as Node } from "@effect-tavern/runtime/src/projection.ts"
+import type { Revision } from "@effect-tavern/runtime/src/revision.ts"
 import type { Phase } from "@effect-tavern/runtime/src/session.ts"
 import { registry } from "./atom.ts"
 import { revising, withdraw } from "./composition.ts"
 import { stories } from "./library.ts"
 import { latest } from "./reading-line.ts"
 import {
+  revision as storyRevision,
   demanded,
   draft,
   error,
@@ -186,7 +188,8 @@ export const flushHiddenProse = () => {
   if (!suspended()) return
   flushPlayout()
 }
-export const updateTimeline = (e: L.Change<Node> & { updated?: readonly Node[] }) => {
+export const updateTimeline = (e: L.Change<Node> & { updated?: readonly Node[]; revision?: Revision }) => {
+  if (e.revision !== undefined) registry.set(storyRevision, e.revision)
   registry.update(log, (l) => {
     const next = L.apply(l, e)
     const previous = l.head !== null && l.head !== next.head ? next.nodes.get(l.head) : undefined

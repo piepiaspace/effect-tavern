@@ -9,6 +9,7 @@ import { AssetValidationError } from "@effect-tavern/runtime/src/lore.ts"
 import { IncompleteStream } from "@effect-tavern/runtime/src/sse.ts"
 import { CapabilityError } from "@effect-tavern/runtime/src/capabilities/env.ts"
 import { Busy, RunOver } from "@effect-tavern/runtime/src/story-turn.ts"
+import { StaleRevision } from "@effect-tavern/runtime/src/revision.ts"
 import * as Host from "./errors.ts"
 import { isServerCode, type Facts } from "./term/codes.ts"
 
@@ -24,6 +25,7 @@ const domains = [
   CapabilityError,
   Busy,
   RunOver,
+  StaleRevision,
   ...Object.values(Host),
 ]
 type Domain = InstanceType<(typeof domains)[number]>
@@ -46,6 +48,12 @@ function domain(error: Domain, routeStatus: number): Diagnosis {
       return { facts: { code: error.code, message }, httpStatus: 400 }
     case "tavern/Busy":
       return { facts: { code: error.code, message }, httpStatus: 409 }
+    case "tavern/StaleRevision": // nothing ran; the revision is where the story stands, for the caller to read again
+      return {
+        facts: { code: error.code, message, revision: error.revision },
+        httpStatus: 409,
+        detail: { revision: error.revision },
+      }
     case "tavern/NoStory":
       return { facts: { code: error.code, message }, httpStatus: 404 }
     case "tavern/Refused": {
@@ -106,6 +114,7 @@ function domain(error: Domain, routeStatus: number): Diagnosis {
           message,
           status: error.status,
           ...(error.host !== undefined && { host: error.host }),
+          ...(error.revision !== undefined && { revision: error.revision }),
         },
         publicCode: error.code,
         httpStatus: error.status,

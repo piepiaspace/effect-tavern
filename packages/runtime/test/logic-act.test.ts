@@ -67,11 +67,9 @@ describe("Tier 2 card.logic.act deterministic mechanics loop", () => {
     const root = S.greet(shopCard.greetings[0]).node!
 
     // Consecutive acts via `perform`
-    await Effect.runPromise(
-      Stream.runDrain(perform(S, { kind: "amendAct", node: root.id, action: { type: "buy_potion" } })),
-    )
-    await Effect.runPromise(Stream.runDrain(perform(S, { kind: "amendAct", node: root.id, action: { type: "roll" } })))
-    await Effect.runPromise(Stream.runDrain(perform(S, { kind: "amendAct", node: root.id, action: { type: "roll" } })))
+    await Effect.runPromise(Stream.runDrain(perform(S, { kind: "act", node: root.id, action: { type: "buy_potion" } })))
+    await Effect.runPromise(Stream.runDrain(perform(S, { kind: "act", node: root.id, action: { type: "roll" } })))
+    await Effect.runPromise(Stream.runDrain(perform(S, { kind: "act", node: root.id, action: { type: "roll" } })))
 
     const afterRoot = S.node(root.id)
     const state = afterRoot.state as { gold: number; potions: number; rolls: number[] }
@@ -82,15 +80,15 @@ describe("Tier 2 card.logic.act deterministic mechanics loop", () => {
     assert.equal(afterRoot.derived.canBuy, true)
 
     // Invalid state output is rejected cleanly without mutating the node.
-    assert.throws(() => S.amendAct(root.id, { type: "illegal_negative" }))
+    assert.throws(() => S.act(root.id, { type: "illegal_negative" }))
     assert.equal((S.node(root.id).state as { potions: number }).potions, 1)
 
     // Deterministic reproducibility: a fresh session running the same sequence produces the exact same rolls.
     const S2 = makeSession({ card: shopCard, rows: () => plain, model: () => model, preparePure: bunPreparePure })
     const root2 = S2.greet(shopCard.greetings[0]).node!
-    S2.amendAct(root2.id, { type: "buy_potion" })
-    S2.amendAct(root2.id, { type: "roll" })
-    S2.amendAct(root2.id, { type: "roll" })
+    S2.act(root2.id, { type: "buy_potion" })
+    S2.act(root2.id, { type: "roll" })
+    S2.act(root2.id, { type: "roll" })
     assert.deepEqual((S2.node(root2.id).state as { rolls: number[] }).rolls, state.rolls)
 
     // Branch isolation: buy on child turn 1, checkout back to root -> state aligns atomically.
@@ -101,14 +99,14 @@ describe("Tier 2 card.logic.act deterministic mechanics loop", () => {
       ),
     )
     const childId = S.log.head!
-    S.amendAct(childId, { type: "buy_potion" })
+    S.act(childId, { type: "buy_potion" })
     assert.equal((S.node(childId).state as { gold: number }).gold, 10)
     S.checkout(root.id)
     assert.equal((S.node(root.id).state as { gold: number }).gold, 15)
 
     // Non-head node is rejected without mutating history or descendants.
     S.checkout(childId)
-    assert.throws(() => S.amendAct(root.id, { type: "buy_potion" }), /active branch head/)
+    assert.throws(() => S.act(root.id, { type: "buy_potion" }), /active branch head/)
     assert.equal((S.node(root.id).state as { gold: number }).gold, 15)
     assert.equal((S.node(childId).state as { gold: number }).gold, 10)
   })
@@ -150,14 +148,14 @@ describe("Tier 2 card.logic.act deterministic mechanics loop", () => {
     const model = fake(() => ({ text: "" }))
     const S = makeSession({ card: diceCard, rows: () => plain, model: () => model, preparePure: bunPreparePure })
     const root = S.greet(diceCard.greetings[0]).node!
-    S.amendAct(root.id, { type: "miss_or_hit" })
-    S.amendAct(root.id, { type: "miss_or_hit" })
-    S.amendAct(root.id, { type: "miss_or_hit" })
+    S.act(root.id, { type: "miss_or_hit" })
+    S.act(root.id, { type: "miss_or_hit" })
+    S.act(root.id, { type: "miss_or_hit" })
     const rolls = S.node(root.id).events.filter((e) => e.startsWith("roll:"))
     assert.equal(rolls.length, 3)
     assert.ok(new Set(rolls).size > 1, `expected distinct rolls across 0-patch acts, got ${JSON.stringify(rolls)}`)
 
-    S.amendAct(root.id, { type: "win" })
+    S.act(root.id, { type: "win" })
     assert.equal(S.node(root.id).turn.over, "rule")
     assert.ok(S.timelineNode(root.id).events?.includes("jackpot"))
   })
@@ -195,15 +193,15 @@ describe("Tier 2 card.logic.act deterministic mechanics loop", () => {
     const S = makeSession({ card: hpCard, rows: () => plain, model: () => model, preparePure: bunPreparePure })
     const root = S.greet(hpCard.greetings[0]).node!
 
-    S.amendAct(root.id, { type: "ko" })
+    S.act(root.id, { type: "ko" })
     assert.equal(S.node(root.id).turn.over, "rule")
 
-    S.amendAct(root.id, { type: "revive" })
+    S.act(root.id, { type: "revive" })
     assert.equal(S.node(root.id).turn.over, undefined)
     assert.equal((S.node(root.id).state as { hp: number }).hp, 1)
 
-    assert.throws(() => S.amendAct(root.id, { type: "bare" }), /\{ state, events\? \}/)
-    assert.throws(() => S.amendAct(root.id, { type: "bad_events" }), /array of strings/)
+    assert.throws(() => S.act(root.id, { type: "bare" }), /\{ state, events\? \}/)
+    assert.throws(() => S.act(root.id, { type: "bad_events" }), /array of strings/)
   })
 
   it("handles dynamic state records containing a 'state' key without ambiguity", () => {
@@ -230,7 +228,7 @@ describe("Tier 2 card.logic.act deterministic mechanics loop", () => {
     const model = fake(() => ({ text: "" }))
     const S = makeSession({ card: dictCard, rows: () => plain, model: () => model, preparePure: bunPreparePure })
     const root = S.greet(dictCard.greetings[0]).node!
-    S.amendAct(root.id, { type: "inc" })
+    S.act(root.id, { type: "inc" })
     assert.deepEqual(S.node(root.id).state, { state: 2 })
   })
 })

@@ -1,4 +1,5 @@
 import type { CardId, DepotId, NodeId, PackId, PersonaId, StoryId } from "./ids.ts"
+import type { Revision } from "./revision.ts"
 // Shared library records and read contracts, independent of persistence and transport.
 import type { Card, ShownGreeting as Greeting } from "./card.ts"
 import type { StateSpec } from "./state.ts"
@@ -72,6 +73,9 @@ export interface CardView {
    *  player's ceiling, the lesser holding) and its cut on the path (budget.ts `WindowView`); read again with the plan.
    *  Absent on a card's view with no story. */
   window?: WindowView
+  /** A story's view: the revision the story stands at (revision.ts), the one a write decided on this view names.
+   *  Absent on a card's view with no story. */
+  revision?: Revision
   greetings: readonly Greeting[] // the openings: a story starts with one (greet, by index) or, with none, with the player's line
   guard: number // must-nots check enforces: a count, never the words
   lore: { entries: number; layers: number } // the card's size; what is readable now is on the node
@@ -84,6 +88,8 @@ export interface CardView {
   media?: Card["media"]
   views?: readonly ViewSpec[]
   state?: StateSpec
+  /** The card's code (`card.logic`) as source: what a preview of its act runs (`/capabilities/world/act`). */
+  logic?: string
   local: Local
   pack: PackId | null
   persona: PersonaId | null // the persona this view wears: its story's, with no story the card's (server library.ts `personaFor`)

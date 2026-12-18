@@ -1,7 +1,10 @@
 import { Schema } from "effect"
 import { Cond } from "../cond.ts"
-import { ProductId } from "../ids.ts"
 import type { Theater } from "../theater.ts"
+
+// Card validation needs the ProductId brand, but importing its schema here would pull the runtime ID module into the
+// browser bundle. Keep this wire-level spelling aligned with ids.ts's storedId contract.
+const ProductIdSchema = Schema.String.check(Schema.isMinLength(1), Schema.isTrimmed()).pipe(Schema.brand("ProductId"))
 
 export const ViewSurface = Schema.Literals(["inline", "dock", "stage"])
 export type ViewSurface = typeof ViewSurface.Type
@@ -44,15 +47,23 @@ export const ViewFrame = Schema.Struct({
 })
 export type ViewFrame = typeof ViewFrame.Type
 
+/** How much of the line a view reads (`FrontendSnapshot.history`): its last `n` turns, or all of it, in its first
+ *  snapshot; after that it is kept by `history:delta` and may reach further back with `tavern.earlier`. */
+export const ViewHistory = Schema.Union([Schema.Int.check(Schema.isGreaterThan(0)), Schema.Literal("all")])
+export type ViewHistory = typeof ViewHistory.Type
+
 export const ViewSpec = Schema.Struct({
-  id: ProductId,
+  id: ProductIdSchema,
   label: Schema.optionalKey(Schema.String),
   surface: Schema.optionalKey(ViewSurface),
   dock: Schema.optionalKey(DockSlot),
   frame: Schema.optionalKey(ViewFrame),
   residency: Schema.optionalKey(ViewResidency),
+  /** Mount a consuming view before its theater has produced a value, so it can render controls from previewAct. */
+  mountOnEmpty: Schema.optionalKey(Schema.Boolean),
+  history: Schema.optionalKey(ViewHistory),
   when: Schema.optionalKey(Cond),
-  consumes: Schema.optionalKey(Schema.Array(ProductId)),
+  consumes: Schema.optionalKey(Schema.Array(ProductIdSchema)),
   html: Schema.String,
   css: Schema.optionalKey(Schema.String),
   script: Schema.optionalKey(Schema.String),
@@ -127,12 +138,14 @@ export const viewApplies = (
  * Returns `undefined` when the view should mount at `at`, or the reason it does not.
  */
 export const viewMount = (
-  view: Pick<ViewSpec, "surface" | "residency" | "consumes">,
+  view: Pick<ViewSpec, "surface" | "residency" | "consumes" | "mountOnEmpty">,
   at: { applies: boolean; head: boolean; theater: Readonly<Record<string, unknown>> },
 ): MountReason | undefined => {
   if (!at.applies) return "guard-false"
   const res = effectiveResidency(view)
   if (res === "latest") return at.head ? undefined : "latest-not-head"
   if (res === "past" && at.head) return "past-is-head"
-  return !view.consumes?.length || view.consumes.some((id) => at.theater[id] !== undefined) ? undefined : "turn-nothing"
+  return !view.consumes?.length || view.mountOnEmpty || view.consumes.some((id) => at.theater[id] !== undefined)
+    ? undefined
+    : "turn-nothing"
 }

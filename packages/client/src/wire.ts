@@ -58,7 +58,8 @@ import { isIncompleteStream } from "@effect-tavern/runtime/src/sse-stream.ts"
 import type { Call } from "./inspect.ts"
 import type { Hit } from "./stories.ts"
 import { apply, updateTimeline } from "./playout.ts"
-import { openStreams, log, runPlan, working, type Wire } from "./turn-state.ts"
+import { openStreams, log, revision, runPlan, working, type Wire } from "./turn-state.ts"
+import type { WireCommand } from "@effect-tavern/runtime/src/session-command.ts"
 import {
   keeping,
   preparing,
@@ -78,6 +79,8 @@ import {
 } from "./library.ts"
 import { card } from "./card-view.ts"
 import { activeOf, tabs, type Tab } from "./tab-state.ts"
+import type { Ends } from "./turn-transport.ts"
+export type { Ends } from "./turn-transport.ts"
 
 const base = "/api"
 /** A body or its {error}: a non-2xx answer throws the server's reason. */
@@ -116,6 +119,7 @@ export const readNodes = async (story: StoryId | null): Promise<() => void> => {
   const snapshot = await req("GET /nodes", { story })
   return () => {
     registry.set(log, L.of(snapshot))
+    registry.set(revision, snapshot.revision)
     landed()
   }
 }
@@ -669,18 +673,8 @@ export const fetchSettings = (): Promise<unknown> =>
     fetchNames(),
   ])
 
-/** A transport failure or EOF before the server's end frame calls `lost` with whether a turn event arrived.
- *  A server error also ends the turn. A 204 on attach calls `idle`. */
-export interface Ends {
-  lost?: (heard: boolean) => void
-  idle?: () => void
-  done?: () => void
-  fail?: (message: string) => void
-  /** The run the stream reads, named by the server: an action's first event, an attach's snapshot. */
-  run?: (id: RunId) => void
-}
 /** Sends one action; returns what closes its stream (the turn goes on on the server). */
-export const send = (action: SessionCommand, ends?: Ends): (() => void) =>
+export const send = (action: WireCommand, ends?: Ends): (() => void) =>
   listen((signal) => postAction(action, undefined, signal), apply, ends)
 /** Starts an action on a specific story id without touching the active tab's slots (used when a home send finishes
  *  after the player switched tabs: once the server accepts the request, the turn runs to completion on the server). */
@@ -767,12 +761,10 @@ export const listen = (
       if ((broken || isIncompleteStream(e)) && ends.lost) return ends.lost(heard)
       finished = true
       const message = e instanceof Error ? e.message : String(e)
-      emit({
-        kind: "error",
-        message,
-        ...(e instanceof Error && "code" in e && typeof e.code === "string" ? { code: e.code } : {}),
-      })
-      ends.fail?.(message)
+      const code = e instanceof Error && "code" in e && typeof e.code === "string" ? e.code : undefined
+      // refused as stale, nothing ran: no failed turn to show, the sender reads the story again
+      if (code !== "stale-revision") emit({ kind: "error", message, ...(code !== undefined && { code }) })
+      ends.fail?.(message, code)
     } finally {
       closed()
     }

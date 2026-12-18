@@ -10,6 +10,7 @@ import type {
   FrontendRpcCall,
   FrontendSnapshot,
   FrontendStatus,
+  InFlightDraftView,
 } from "@effect-tavern/runtime/src/frontend/protocol.ts"
 import {
   effectiveSurface,
@@ -20,34 +21,51 @@ import {
 import type { CardView } from "@effect-tavern/runtime/src/library.ts"
 import type { TimelineNode as Node } from "@effect-tavern/runtime/src/projection.ts"
 import type { JSX } from "@solidjs/web"
-import { createEffect, createMemo, createSignal, For, onSettled, Show } from "solid-js"
+import { createEffect, createMemo, createSignal, For, onSettled, Show, untrack } from "solid-js"
 import { read } from "../bridge.ts"
 import { openLightbox } from "../lightbox.tsx"
 import { composition, updateComposition } from "../composition.ts"
-import { draft } from "../turn-state.ts"
 import { registry } from "../atom.ts"
 import { stories } from "../library.ts"
-import { mountFrontendHost, observeViewport, type FrontendHostSession } from "./host.ts"
+import { mountFrontendHost, observeViewport, type FrontendHostSession, type RpcAnswer } from "./host.ts"
 import {
   buildNodeSnapshot,
+  createReaderDraft,
+  createReaderDraftText,
+  createReaderLine,
   createReaderStatus,
   createSettledNodes,
+  floorOf,
   runReaderControl,
   runReaderRpc,
 } from "./snapshot.ts"
+import { checkoutTarget, log } from "../turn-state.ts"
 
-export { buildNodeSnapshot, createReaderStatus, createSettledNodes, runReaderRpc } from "./snapshot.ts"
+export {
+  buildNodeSnapshot,
+  createReaderDraft,
+  createReaderDraftText,
+  createReaderLine,
+  createReaderStatus,
+  createSettledNodes,
+  runReaderRpc,
+} from "./snapshot.ts"
+
+/** A view's call, as a sandbox hands it on. */
+export type ViewRpc = (call: FrontendRpcCall, signal: AbortSignal) => Promise<RpcAnswer>
 
 export interface FrontendSandboxProps {
   readonly view: ViewSpec
   readonly snapshot: FrontendSnapshot
   readonly snapshotReason?: "init" | "update" | "checkout"
-  readonly streamingProse?: { readonly prose: string; readonly turnNumber: number } | null
+  /** The run in flight writing the next turn (a head view's; none for an earlier turn's), its text apart. */
+  readonly draft?: InFlightDraftView | null
+  readonly draftText?: string
   readonly status?: FrontendStatus
   readonly composer?: { readonly text: string; readonly note: string }
   /** A control signal from the view; the reader's Stop and skip key when none is given. */
   readonly onControl?: (signal: FrontendControlSignal) => void
-  readonly onRpc?: (call: FrontendRpcCall, signal: AbortSignal) => Promise<FrontendSnapshot | undefined>
+  readonly onRpc?: ViewRpc
   readonly onDiagnostic?: (diagnostic: FrontendDiagnostic) => void
   readonly onFill?: (payload: { readonly text?: string; readonly note?: string }) => void
 }
@@ -68,13 +86,17 @@ const frameBox = (frame: ResolvedFrame): JSX.CSSProperties | undefined => {
 export const FrontendSandbox = (props: FrontendSandboxProps) => {
   let iframeEl: HTMLIFrameElement | undefined
   let session: FrontendHostSession | undefined
-  let lastProse = ""
+  /** The run in flight as it stands now, its text with it: what a snapshot sent carries. */
+  const draftNow = (): InFlightDraftView | null =>
+    untrack(() => (props.draft ? { ...props.draft, text: props.draftText ?? "" } : null))
+  const withDraft = (snap: FrontendSnapshot): FrontendSnapshot => ({ ...snap, draft: draftNow() })
 
-  const mountHost = (el: HTMLIFrameElement, snap: FrontendSnapshot): FrontendHostSession => {
-    lastProse = snap.turn.prose
+  const mountHost = (el: HTMLIFrameElement, given: FrontendSnapshot): FrontendHostSession => {
+    const snap = withDraft(given)
     const host = mountFrontendHost(el, {
       viewId: props.view.id,
       initialSnapshot: snap,
+      ...(props.view.history !== undefined && { history: props.view.history }),
       onControl: (signal) => (props.onControl ?? runReaderControl)(signal),
       onFill: (payload) => {
         if (props.onFill) {
@@ -127,19 +149,22 @@ export const FrontendSandbox = (props: FrontendSandboxProps) => {
     () => ({ snap: props.snapshot, reason: props.snapshotReason ?? "update" }),
     ({ snap, reason }) => {
       if (!session) return
-      lastProse = snap.turn.prose
-      session.pushSnapshot(reason, snap)
+      session.pushSnapshot(reason, withDraft(snap))
     },
     { defer: true },
   )
 
   createEffect(
-    () => props.streamingProse,
-    (stream) => {
-      if (!session || !stream) return
-      const delta = stream.prose.startsWith(lastProse) ? stream.prose.slice(lastProse.length) : stream.prose
-      lastProse = stream.prose
-      if (delta.length > 0) session.pushProseDelta(delta, stream.prose, stream.turnNumber)
+    () => props.draft,
+    () => session?.pushDraft(draftNow()),
+    { defer: true },
+  )
+
+  createEffect(
+    () => props.draftText,
+    (text) => {
+      const d = untrack(() => props.draft)
+      if (session && d && text !== undefined) session.pushDraftText(d.runId, text)
     },
     { defer: true },
   )
@@ -188,7 +213,7 @@ export const sameViews = (a: readonly ViewSpec[], b: readonly ViewSpec[]) =>
   a.length === b.length && a.every((v, i) => v === b[i])
 
 export const isCheckoutTransition = (prev: Node | undefined, next: Node | undefined): boolean =>
-  Boolean(prev && next && next.id !== prev.id && next.parent !== prev.id)
+  Boolean(prev && next && next.id !== prev.id && checkoutTarget() === next.id)
 
 export const hasLatestViews = (card: CardView | null | undefined, headNode: Node | undefined): boolean =>
   Boolean(
@@ -203,19 +228,16 @@ export const hasLatestViews = (card: CardView | null | undefined, headNode: Node
 export const LatestViewSlot = (props: {
   readonly card: CardView | null | undefined
   readonly nodes: readonly Node[]
-  readonly onRpc?: (call: FrontendRpcCall, signal: AbortSignal) => Promise<FrontendSnapshot | undefined>
+  readonly onRpc?: ViewRpc
 }) => {
-  const d = read(draft)
+  const inFlight = createReaderDraft()
+  const draftText = createReaderDraftText()
   const comp = read(composition)
   const lib = read(stories)
   const storyId = () => String(lib()?.current ?? "story")
-  const settled = createSettledNodes(
-    () => props.card,
-    () => props.nodes,
-    storyId,
-  )
+  const settled = createSettledNodes(() => props.nodes, storyId)
   const headNode = () => settled().at(-1)
-  const turnNumber = () => settled().length
+  const line = createReaderLine(settled)
   const status = createReaderStatus()
   const composer = createMemo(() => ({ text: comp().text, note: comp().note }), {
     equals: (a, b) => a.text === b.text && a.note === b.note,
@@ -253,16 +275,13 @@ export const LatestViewSlot = (props: {
                       view: view(),
                       card: props.card!,
                       node: headNode()!,
-                      turnNumber: turnNumber(),
+                      line: line(),
                       latest: true,
                       interactive: isViewInteractive(view(), { head: true, busy: status().busy }),
                       status: status(),
                       composer: { text: c.text, note: c.note },
                     })
                   })
-                  const streaming = createMemo(() =>
-                    d()?.text !== undefined && headNode() ? { prose: d()!.text, turnNumber: turnNumber() + 1 } : null,
-                  )
                   const handleRpc = (call: FrontendRpcCall, signal: AbortSignal) =>
                     props.onRpc
                       ? props.onRpc(call, signal)
@@ -272,7 +291,8 @@ export const LatestViewSlot = (props: {
                       view={view()}
                       snapshot={snap()}
                       snapshotReason={reason()}
-                      streamingProse={streaming()}
+                      draft={inFlight()}
+                      draftText={draftText()}
                       status={status()}
                       composer={composer()}
                       onRpc={handleRpc}
@@ -297,7 +317,7 @@ export const NodeViewSlots = (props: {
   readonly card: CardView | null | undefined
   readonly node: Node
   readonly head: boolean
-  readonly onRpc?: (call: FrontendRpcCall, signal: AbortSignal) => Promise<FrontendSnapshot | undefined>
+  readonly onRpc?: ViewRpc
 }) => {
   const views = createMemo(
     () => {
@@ -333,7 +353,7 @@ const VirtualizedNodeView = (props: {
   readonly card: CardView
   readonly node: Node
   readonly head: boolean
-  readonly onRpc?: (call: FrontendRpcCall, signal: AbortSignal) => Promise<FrontendSnapshot | undefined>
+  readonly onRpc?: ViewRpc
 }) => {
   const [inView, setInView] = createSignal(() => props.head)
   let wrapper: HTMLDivElement | undefined
@@ -348,6 +368,7 @@ const VirtualizedNodeView = (props: {
       view: props.view,
       card: props.card,
       node: props.node,
+      number: floorOf(registry.get(log).nodes, props.node.id),
       latest: props.head,
       interactive: isViewInteractive(props.view, { head: props.head }),
       status: { phase: "idle", busy: false, streaming: false, runId: null },

@@ -28,7 +28,7 @@ export const answered = (a: SessionCommand, was: L.Log<Node>): boolean => {
     case "checkout":
       return now.head !== was.head
     case "setField":
-    case "amendAct":
+    case "act":
       return !same(at(now), at(was))
     case "greet":
       return grew(was, null)

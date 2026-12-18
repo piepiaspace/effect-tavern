@@ -221,7 +221,9 @@ export const narrationFor = (
           if (written[1].node!.id !== id) throw new Error(`node ${id}: the log handed out ${written[1].node!.id}`)
           const added = commit(emit, written)
           return (
-            amendedParent ? emit({ kind: "change", head: parent!, node: project(turnOf(parent!)) }) : Effect.void
+            amendedParent
+              ? emit({ kind: "change", head: parent!, revision: added.revision, node: project(turnOf(parent!)) })
+              : Effect.void
           ).pipe(Effect.andThen(emit({ kind: "change", ...change(added) })), Effect.as(frozen))
         }),
       )

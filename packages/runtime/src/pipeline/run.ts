@@ -269,7 +269,7 @@ export const pipelineFor = (
       }
       if (!p.note?.trim()) {
         const child = greet(p, nodeId, transition, emit)
-        yield* emit({ kind: "change", head: nodeId, node: scene.project(turnOf(nodeId)) })
+        yield* emit({ kind: "change", head: nodeId, revision: child.revision, node: scene.project(turnOf(nodeId)) })
         return yield* emit({ kind: "change", ...child })
       }
       // the passage's node is written at once, before any model is asked, and the same write commits the parent's

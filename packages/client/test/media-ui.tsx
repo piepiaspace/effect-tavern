@@ -1015,13 +1015,13 @@ const runPhaseTwo = async (isDesktop: boolean) => {
   }
   registry.set(openStreams, 1)
   apply({ kind: "stage", phase: "record" })
-  apply({ kind: "change", head: NodeId.make(1), node: longTurn })
+  apply({ kind: "change", revision: "r.1", head: NodeId.make(1), node: longTurn })
   const scroll = document.querySelector<HTMLElement>(".scroll")!
   await quiet()
   scroll.scrollTop = scroll.scrollHeight
   await quiet()
   const withChoices = { ...longTurn, theater: { options: ["招呼船家", "点灯", "登岸", "等候"] } }
-  apply({ kind: "change", head: NodeId.make(1), node: withChoices })
+  apply({ kind: "change", revision: "r.1", head: NodeId.make(1), node: withChoices })
   await quiet()
   check(
     !document.querySelector("#node-1 .options, .head-actions[data-node-id='1'] .options"),
@@ -1038,7 +1038,12 @@ const runPhaseTwo = async (isDesktop: boolean) => {
     "a reader at the bottom follows the late choices",
   )
 
-  apply({ kind: "change", head: NodeId.make(2), node: { ...longTurn, id: NodeId.make(2), parent: NodeId.make(1) } })
+  apply({
+    kind: "change",
+    revision: "r.1",
+    head: NodeId.make(2),
+    node: { ...longTurn, id: NodeId.make(2), parent: NodeId.make(1) },
+  })
   apply({
     kind: "attach",
     runId: null,

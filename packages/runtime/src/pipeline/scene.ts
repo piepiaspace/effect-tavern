@@ -13,6 +13,7 @@ import { textOf as proseOf, type Input, type RecordFact } from "../journal.ts"
 import * as Log from "../log.ts"
 import { expand } from "../names.ts"
 import { Rejected } from "../rejected.ts"
+import type { Revision } from "../revision.ts"
 import type { Asked, Change, TheaterMode, Turn, TurnError } from "../session.ts"
 import { PostStageId, setStage, type StageKey, type StageRecord } from "../stage-state.ts"
 import type { ObjectId } from "../storage.ts"
@@ -107,10 +108,12 @@ export const sceneFor = (
   }
 
   const project = (t: Turn): Node => derived.at(chain(t.id)).node()
-  const change = (c: Log.Change<Turn>): Change => {
+  /** A committed change as the session tells it, stamped with the revision its commit left. */
+  const change = (c: Log.Change<Turn> & { readonly revision: Revision }): Change => {
     const primary = c.node ?? c.nodes?.[0]
     return {
       head: c.head,
+      revision: c.revision,
       ...(c.dropped && { dropped: c.dropped }),
       ...(primary && { node: project(primary) }),
     }
@@ -256,9 +259,15 @@ export const sceneFor = (
    *  names them `invalidated` for a client to read again. */
   const amend = (
     nodeId: NodeId,
-    reduce: (
-      t: Turn,
-    ) => { readonly node: Turn; readonly fold: boolean; readonly bodies?: ReadonlyMap<ObjectId, string> } | undefined,
+    reduce: (t: Turn) =>
+      | {
+          readonly node: Turn
+          readonly fold: boolean
+          readonly bodies?: ReadonlyMap<ObjectId, string>
+          /** The background's own keeping (motifs, a handoff, a dream): nothing a reader paints, the revision stands. */
+          readonly quiet?: true
+        }
+      | undefined,
     emit?: Emit,
   ): Change | undefined => {
     const r = reduce(turnOf(nodeId))
@@ -269,7 +278,7 @@ export const sceneFor = (
     const node = r.fold && r.node.motifs !== undefined ? unprepared : r.node
     const bumped = emit ? { ...node, stageRevision: (turnOf(nodeId).stageRevision ?? 0) + 1 } : node
     const invalidated = r.fold ? descendantsOf(held.log, nodeId) : []
-    const c = change(commit(emit, Log.replace(held.log, bumped), r.bodies))
+    const c = change(commit(emit, Log.replace(held.log, bumped), r.bodies, r.quiet))
     return invalidated.length ? { ...c, invalidated } : c
   }
 

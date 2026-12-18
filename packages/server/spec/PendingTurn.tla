@@ -31,7 +31,7 @@ EXTENDS Naturals, FiniteSets
   - packages/runtime/src/pipeline/run.ts              : after (post stages) -> Post; swipe, reword -> StartSwipe/Reword
   - packages/runtime/src/pipeline/story.ts            : storyLog (opening a story turns every pending node failed in
                                                         one store write) -> Restart
-  - packages/runtime/src/session.ts                   : setField, amendAct -> Amend
+  - packages/runtime/src/session.ts                   : setField, act -> Amend
   Assumption: one live holder per story. Restart stands for "the story opens with no run of its own"; the sweep is
   only safe when the story store gives a story to one holder at a time: the contract session.ts `Store` and
   memory-store.ts `MemoryStorePort` state (the SQLite store keeps it: one process owns its file).
@@ -425,7 +425,7 @@ StopArrive(m) ==
   /\ UNCHANGED <<parent, verdict, narrate, prose, amends>>
   /\ UNCHANGED <<creator, rewordOf, verdict0, amendsMade, revealed, addressed, lostRevealed, filledUnderChildren>>
 
-\* session.ts amendAct / setField on a node (as an amendment), while a run may be in flight.
+\* session.ts act / setField on a node (as an amendment), while a run may be in flight.
 Amend(n) ==
   /\ up
   /\ Exists(n)

@@ -1,5 +1,10 @@
-import { eligibleSurfaceViews, isViewInteractive, toStageHistory } from "@effect-tavern/runtime/src/frontend/project.ts"
-import type { FrontendRpcCall, FrontendStatus } from "@effect-tavern/runtime/src/frontend/protocol.ts"
+import { eligibleSurfaceViews, isViewInteractive } from "@effect-tavern/runtime/src/frontend/project.ts"
+import type {
+  CommittedTurnView,
+  FrontendRpcCall,
+  FrontendStatus,
+  InFlightDraftView,
+} from "@effect-tavern/runtime/src/frontend/protocol.ts"
 import { effectiveDock, resolveFrame, type ViewSpec } from "@effect-tavern/runtime/src/frontend/schema.ts"
 import type { CardView } from "@effect-tavern/runtime/src/library.ts"
 import type { TimelineNode as Node } from "@effect-tavern/runtime/src/projection.ts"
@@ -9,13 +14,15 @@ import { createEffect, createMemo, For, Show } from "solid-js"
 import { read } from "../bridge.ts"
 import { t } from "../i18n.ts"
 import { composition } from "../composition.ts"
-import { draft } from "../turn-state.ts"
 import { registry } from "../atom.ts"
 import { stories } from "../library.ts"
 import { wide } from "../viewport.ts"
 import { closeDock, dockOpen, setSideDocked } from "./dock-drawer.tsx"
 import {
   buildNodeSnapshot,
+  createReaderDraft,
+  createReaderDraftText,
+  createReaderLine,
   createReaderStatus,
   createSettledNodes,
   FrontendSandbox,
@@ -41,9 +48,10 @@ const DockSurface = (props: {
   readonly card: CardView | null | undefined
   readonly headNode: Node | undefined
   readonly storyId: string
-  readonly turnNumber: number
+  readonly line: readonly CommittedTurnView[]
   readonly status: FrontendStatus
-  readonly draftProse: string | undefined
+  readonly draft: InFlightDraftView | null
+  readonly draftText: string
   readonly composer: { readonly text: string; readonly note: string }
   readonly slot: "side" | "top" | "bottom"
 }) => {
@@ -117,18 +125,13 @@ const DockSurface = (props: {
                       view: view(),
                       card: props.card!,
                       node: props.headNode!,
-                      turnNumber: props.turnNumber,
+                      line: props.line,
                       latest: true,
                       interactive: isViewInteractive(view(), { head: true, busy: props.status.busy }),
                       status: props.status,
                       composer: { text: c.text, note: c.note },
                     })
                   })
-                  const streaming = createMemo(() =>
-                    props.draftProse !== undefined && props.headNode
-                      ? { prose: props.draftProse, turnNumber: props.turnNumber + 1 }
-                      : null,
-                  )
                   const handleRpc = (call: FrontendRpcCall, signal: AbortSignal) =>
                     runReaderRpc(call, { view: view(), card: props.card! }, signal)
                   return (
@@ -136,7 +139,8 @@ const DockSurface = (props: {
                       view={view()}
                       snapshot={snap()}
                       snapshotReason={reason()}
-                      streamingProse={streaming()}
+                      draft={props.draft}
+                      draftText={props.draftText}
                       status={props.status}
                       composer={props.composer}
                       onRpc={handleRpc}
@@ -160,7 +164,8 @@ export const ReaderFrontendShell = (props: {
   readonly scrollContent: JSX.Element
   readonly footerContent: JSX.Element
 }) => {
-  const d = read(draft)
+  const inFlight = createReaderDraft()
+  const draftText = createReaderDraftText()
   const comp = read(composition)
   const lib = read(stories)
   const storyId = () => String(lib()?.current ?? "story")
@@ -168,11 +173,7 @@ export const ReaderFrontendShell = (props: {
   const composer = createMemo(() => ({ text: comp().text, note: comp().note }), {
     equals: (a, b) => a.text === b.text && a.note === b.note,
   })
-  const settled = createSettledNodes(
-    () => props.card,
-    () => props.nodes,
-    storyId,
-  )
+  const settled = createSettledNodes(() => props.nodes, storyId)
   const headNode = () => settled().at(-1)
 
   const stageViews = createMemo(
@@ -213,7 +214,7 @@ export const ReaderFrontendShell = (props: {
       if (shut) closeDock()
     },
   )
-  const history = createMemo(() => toStageHistory(settled()))
+  const line = createReaderLine(settled)
 
   return (
     <div
@@ -244,19 +245,13 @@ export const ReaderFrontendShell = (props: {
                           view: view(),
                           card: props.card!,
                           node: headNode()!,
-                          turnNumber: settled().length,
+                          line: line(),
                           latest: true,
                           interactive: isViewInteractive(view(), { head: true, busy: status().busy }),
                           status: status(),
                           composer: { text: c.text, note: c.note },
-                          history: history(),
                         })
                       })
-                      const streaming = createMemo(() =>
-                        d()?.text !== undefined && headNode()
-                          ? { prose: d()!.text, turnNumber: settled().length + 1 }
-                          : null,
-                      )
                       const handleRpc = (call: FrontendRpcCall, signal: AbortSignal) =>
                         runReaderRpc(call, { view: view(), card: props.card! }, signal)
                       return (
@@ -264,7 +259,8 @@ export const ReaderFrontendShell = (props: {
                           view={view()}
                           snapshot={snap()}
                           snapshotReason={reason()}
-                          streamingProse={streaming()}
+                          draft={inFlight()}
+                          draftText={draftText()}
                           status={status()}
                           composer={composer()}
                           onRpc={handleRpc}
@@ -283,9 +279,10 @@ export const ReaderFrontendShell = (props: {
             card={props.card}
             headNode={headNode()}
             storyId={storyId()}
-            turnNumber={settled().length}
+            line={line()}
             status={status()}
-            draftProse={d()?.text}
+            draft={inFlight()}
+            draftText={draftText()}
             composer={composer()}
             slot="top"
           />
@@ -294,9 +291,10 @@ export const ReaderFrontendShell = (props: {
             card={props.card}
             headNode={headNode()}
             storyId={storyId()}
-            turnNumber={settled().length}
+            line={line()}
             status={status()}
-            draftProse={d()?.text}
+            draft={inFlight()}
+            draftText={draftText()}
             composer={composer()}
             slot="bottom"
           />
@@ -309,9 +307,10 @@ export const ReaderFrontendShell = (props: {
           card={props.card}
           headNode={headNode()}
           storyId={storyId()}
-          turnNumber={settled().length}
+          line={line()}
           status={status()}
-          draftProse={d()?.text}
+          draft={inFlight()}
+          draftText={draftText()}
           composer={composer()}
           slot="side"
         />

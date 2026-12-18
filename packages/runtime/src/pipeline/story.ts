@@ -1,4 +1,5 @@
 import { NodeId } from "../ids.ts"
+import { revisionClock, type Revision, type RevisionClock } from "../revision.ts"
 import type { ObjectId } from "../storage.ts"
 import * as Log from "../log.ts"
 import { makeBlockedBackoff } from "./backoff.ts"
@@ -6,9 +7,23 @@ import type { Emit } from "./events.ts"
 import type { Turn, Call, Store, Filed } from "../session.ts"
 
 /** A story's log and what its runs remember beside it: the blocked passes (`backoff`), and the nodes a dream (`tried`)
- *  or a handoff (`handed`) was started at, so one that fails is not started again every turn. */
-export const storyLog = (store: Store | undefined) => {
-  const held = Log.hold<Turn, Filed>(store)
+ *  or a handoff (`handed`) was started at, so one that fails is not started again every turn. Its revision
+ *  (revision.ts) moves with every commit that lands a node, drops one or moves head; a commit marked `quiet` (the
+ *  background's own keeping) and a trace filed beside a node leave it where it is. Each commit answers with the revision
+ *  it leaves, so a change is stamped with exactly that one. */
+export const storyLog = (store: Store | undefined, clock: RevisionClock = revisionClock()) => {
+  const inner = Log.hold<Turn, Filed>(store)
+  const held = {
+    get log() {
+      return inner.log
+    },
+    commit: (written: Log.Written<Turn>, meta?: Filed, quiet = false): Log.Change<Turn> & { revision: Revision } => {
+      const head = inner.log.head
+      const c = inner.commit(written, meta)
+      const moved = !!c.node || !!c.nodes?.length || !!c.dropped?.length || c.head !== head
+      return { ...c, revision: moved && !quiet ? clock.tick() : clock.now() }
+    },
+  }
   for (const t of held.log.nodes.values()) {
     if (!t.proseStatus || !t.deliveries)
       throw new Error("unsupported story format (a node from before facts by source); migrate it before opening")
@@ -29,11 +44,16 @@ export const storyLog = (store: Store | undefined) => {
   /** An action's node change, with every call the action reported since its last filing filed under that node in the
    *  same store write, and the note bodies the change names. A commit that is not the running action's (a skip, a field set, a checkout, a drop) goes to
    *  `held.commit` itself and takes no action's calls. */
-  const commit = (emit: Emit | undefined, written: Log.Written<Turn>, bodies?: ReadonlyMap<ObjectId, string>) => {
+  const commit = (
+    emit: Emit | undefined,
+    written: Log.Written<Turn>,
+    bodies?: ReadonlyMap<ObjectId, string>,
+    quiet = false,
+  ) => {
     const node = written[1].node ?? written[1].nodes?.[0]
     const calls = node && emit ? emit.take() : []
     const filed = node && (calls.length || bodies?.size)
-    return held.commit(written, filed ? { node: node.id, calls, ...(bodies?.size && { bodies }) } : undefined)
+    return held.commit(written, filed ? { node: node.id, calls, ...(bodies?.size && { bodies }) } : undefined, quiet)
   }
   /** Calls no node change took, filed under `at` with a node-less change (head where it is): nothing on the stream. A
    *  node no longer in the log files nothing; the store files nothing under a node its rows no longer hold (a late
@@ -51,6 +71,8 @@ export const storyLog = (store: Store | undefined) => {
       file(last ?? named, calls)
   return {
     held,
+    /** The revision the story stands at. */
+    revision: clock.now,
     chain,
     turnOf,
     commit,

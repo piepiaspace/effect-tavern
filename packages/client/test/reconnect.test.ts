@@ -7,7 +7,7 @@ import { RunId, NodeId, ProductId } from "@effect-tavern/runtime/src/ids.ts"
 // failed turn as ever; leaving the story calls a waiting reconnect off; nothing sends the action a second time.
 import * as L from "@effect-tavern/runtime/src/log.ts"
 import { TURN_END_FRAME } from "@effect-tavern/runtime/src/sse.ts"
-import type { SessionCommand } from "@effect-tavern/runtime/src/session.ts"
+import type { WireCommand as SessionCommand } from "@effect-tavern/runtime/src/session-command.ts"
 import assert from "node:assert/strict"
 import { card } from "../src/card-view.ts"
 import { composition, updateComposition } from "../src/composition.ts"
@@ -138,7 +138,7 @@ test("a cut stream keeps the draft and holds the composer", async () => {
   )
   playOut()
   assert.equal(registry.get(draft)?.text, "so far and on")
-  last().emit({ kind: "change", node: node(1, 0, "so far and on", "hello"), head: NodeId.make(1) })
+  last().emit({ kind: "change", revision: "r.1", node: node(1, 0, "so far and on", "hello"), head: NodeId.make(1) })
   playOut()
   assert.deepEqual(
     [registry.get(draft), registry.get(error), registry.get(lost), registry.get(log).head],
@@ -352,6 +352,7 @@ test("(i) actions with no draft (a demand, a record retried): never `lost`, whic
   turn.runStage(NodeId.make(recordOn), "record")
   last().emit({
     kind: "change",
+    revision: "r.1",
     node: node(recordOn, asideOn, "unsettled"),
     head: NodeId.make(recordOn),
   })
@@ -379,6 +380,7 @@ test("(i) actions with no draft (a demand, a record retried): never `lost`, whic
   turn.runStage(NodeId.make(recordOn), "record")
   last().emit({
     kind: "change",
+    revision: "r.1",
     node: node(recordOn, asideOn, "unsettled"),
     head: NodeId.make(recordOn),
   })
@@ -470,14 +472,14 @@ test("(j) the real reader (wire.ts `listen`) under the turn", async () => {
   const partial = node(fresh(), registry.get(draft)!.parent, "landed")
   server = L.apply(server, { node: partial, head: partial.id })
   feed!.enqueue(frame({ kind: "stage", phase: "record" }))
-  feed!.enqueue(frame({ kind: "change", node: partial, head: partial.id }))
+  feed!.enqueue(frame({ kind: "change", revision: "r.1", node: partial, head: partial.id }))
   feed!.close()
   await until(() => attaches() === 1)
   assert.equal(attaches(), 1)
   assert.equal(registry.get(latestViewsReady), false)
   last().emit(
     { kind: "attach", runId: null, phase: "record", draft: null },
-    { kind: "change", node: { ...partial, theater: { inner: "late answer" } }, head: partial.id },
+    { kind: "change", revision: "r.1", node: { ...partial, theater: { inner: "late answer" } }, head: partial.id },
     { kind: "streamEnd" },
   )
   assert.equal(registry.get(log).nodes.get(partial.id)?.theater.inner, "late answer")
@@ -486,7 +488,14 @@ test("(j) the real reader (wire.ts `listen`) under the turn", async () => {
   reset()
   await actReal("whole")
   const whole = fresh()
-  feed!.enqueue(frame({ kind: "change", node: node(whole, registry.get(draft)!.parent, "done", "whole"), head: whole }))
+  feed!.enqueue(
+    frame({
+      kind: "change",
+      revision: "r.1",
+      node: node(whole, registry.get(draft)!.parent, "done", "whole"),
+      head: whole,
+    }),
+  )
   feed!.enqueue(bytes(TURN_END_FRAME))
   feed!.close()
   await until(() => registry.get(draft) === null)

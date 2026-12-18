@@ -20,10 +20,10 @@ import type {
   ActiveContextView,
   Attach,
   NoteText,
-  TimelineNode,
+  StoryTimeline,
   TurnDetail,
 } from "@effect-tavern/runtime/src/projection.ts"
-import type { SessionCommand } from "@effect-tavern/runtime/src/session.ts"
+import type { WireCommand } from "@effect-tavern/runtime/src/session-command.ts"
 import { readTurnEvents } from "@effect-tavern/runtime/src/sse.ts"
 import { Cause, Effect } from "effect"
 import { HttpClient, HttpClientError, HttpClientResponse } from "effect/http"
@@ -79,7 +79,8 @@ export interface CliHost {
   setStoryBudget(id: StoryId, budget: WindowSetting | null): Promise<StoryRow>
   drop(id: StoryId): Promise<void>
   export(id: StoryId, format: "md" | "json"): Promise<string>
-  timeline(id: StoryId): Promise<{ head: NodeId | null; nodes: readonly TimelineNode[] }>
+  /** A story's log as `GET /nodes` answers it, with the revision it stands at. */
+  timeline(id: StoryId): Promise<StoryTimeline>
   context(id: StoryId, node: NodeId | null): Promise<ActiveContextView>
   detail(id: StoryId, node: NodeId): Promise<TurnDetail>
   trace(id: StoryId, node: NodeId): Promise<unknown>
@@ -88,7 +89,8 @@ export interface CliHost {
   dream(id: StoryId, node: NodeId): Promise<unknown>
   /** The story's card as a client draws it (`GET /card`): its channel, the products the merge declares. */
   card(id: StoryId): Promise<CardView>
-  submit(id: StoryId, action: SessionCommand, emit: Emit): Promise<void>
+  /** One command as any caller sends it (`POST /`). */
+  submit(id: StoryId, action: WireCommand, emit: Emit): Promise<void>
   attach(id: StoryId, emit: Emit): Promise<void>
   /** Stops the run named, or whatever runs now when none is (`POST /stop`). */
   stop(id: StoryId, runId?: RunId): Promise<StopResult>
@@ -112,13 +114,14 @@ export const readEvents = async (response: Response, emit: Emit): Promise<void> 
 const answered = async (response: Response) => {
   const text = await response.text()
   try {
-    const body = JSON.parse(text) as { message?: unknown; code?: unknown; host?: unknown }
+    const body = JSON.parse(text) as { message?: unknown; code?: unknown; host?: unknown; revision?: unknown }
     if (typeof body.message === "string")
       return new Answered({
         status: response.status,
         message: body.message || `HTTP ${response.status}`,
         code: typeof body.code === "string" ? body.code : undefined,
         host: typeof body.host === "string" ? body.host : undefined,
+        revision: typeof body.revision === "string" ? body.revision : undefined,
       })
   } catch {}
   return new Answered({ status: response.status, message: `HTTP ${response.status}` })

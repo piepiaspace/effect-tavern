@@ -64,7 +64,7 @@ test("while a run is in flight an act or a field set by hand answers Busy, and l
     await entered
     const node = lib.session(id).log.head!
     for (const action of [
-      { kind: "amendAct", node, action: { type: "wait" } },
+      { kind: "act", node, action: { type: "wait" } },
       { kind: "setField", node, patches: [] },
       { kind: "setField", node: root, patches: [] },
     ])

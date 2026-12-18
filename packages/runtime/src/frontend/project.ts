@@ -1,9 +1,17 @@
 import type { MediaVariantTarget, NodeMedia } from "../media.ts"
 import type { TimelineNode } from "../projection.ts"
-import type { ProseStatus } from "../stage-state.ts"
+import type { Revision } from "../revision.ts"
+import type { Phase } from "../session.ts"
 import { fieldMeta, type CompiledState, type FieldMeta } from "../state.ts"
 import type { Catalog, Theater } from "../theater.ts"
-import type { FrontendSnapshot, FrontendStatus, ResolvedMediaItem, StageTurnEntry } from "./protocol.ts"
+import { historyWindow, readerLine } from "./history.ts"
+import type {
+  CommittedTurnView,
+  FrontendSnapshot,
+  FrontendStatus,
+  InFlightDraftView,
+  ResolvedMediaItem,
+} from "./protocol.ts"
 import {
   effectiveResidency,
   effectiveSurface,
@@ -152,21 +160,15 @@ export interface ProjectSnapshotInput {
   readonly latest: boolean
   readonly interactive: boolean
   readonly status: FrontendStatus
+  readonly revision: Revision
   readonly state: unknown
   readonly derived?: Readonly<Record<string, unknown>>
   readonly meta?: Readonly<Record<string, FieldMeta>>
-  readonly theaters?: Readonly<Record<string, unknown>>
-  readonly turn: {
-    readonly id: number | null
-    readonly number: number
-    readonly heading?: string
-    readonly input?: { readonly text: string; readonly note?: string }
-    readonly prose?: string
-    readonly events?: readonly string[]
-    readonly proseStatus?: ProseStatus
-    readonly over?: "passage" | "rule"
-  }
-  readonly history?: readonly StageTurnEntry[]
+  readonly turn: CommittedTurnView | null
+  readonly draft?: InFlightDraftView | null
+  /** The whole committed line up to `turn`, for a view that declares `history`: the host cuts its window and keeps
+   *  it by deltas (history.ts). */
+  readonly history?: readonly CommittedTurnView[]
   readonly names?: Readonly<Record<string, string>>
   readonly media?: FrontendSnapshot["media"]
   readonly composer?: { readonly text: string; readonly note: string }
@@ -174,39 +176,52 @@ export interface ProjectSnapshotInput {
 }
 
 export const projectFrontendSnapshot = (input: ProjectSnapshotInput): FrontendSnapshot => {
-  const surface = effectiveSurface(input.view)
-  const theaters = input.theaters ?? {}
   const singleConsumed = input.view.consumes?.length === 1 ? input.view.consumes[0] : undefined
+  const value = singleConsumed !== undefined ? input.turn?.theaters[singleConsumed] : undefined
   return {
     view: {
       id: input.view.id,
-      surface,
+      surface: effectiveSurface(input.view),
       latest: input.latest,
       interactive: input.interactive,
     },
+    revision: input.revision,
     status: input.status,
     state: input.state ?? {},
     derived: input.derived ?? {},
     meta: input.meta ?? {},
-    theaters,
-    ...(singleConsumed !== undefined ? { value: theaters[singleConsumed] } : {}),
-    turn: {
-      id: input.turn.id,
-      number: input.turn.number,
-      ...(input.turn.heading !== undefined ? { heading: input.turn.heading } : {}),
-      input: input.turn.input ?? { text: "" },
-      prose: input.turn.prose ?? "",
-      events: input.turn.events ?? [],
-      ...(input.turn.proseStatus !== undefined ? { proseStatus: input.turn.proseStatus } : {}),
-      ...(input.turn.over ? { over: input.turn.over } : {}),
-    },
-    ...(surface === "stage" && input.history !== undefined ? { history: input.history } : {}),
+    ...(value !== undefined && { value }),
+    turn: input.turn,
+    draft: input.draft ?? null,
+    ...(input.history !== undefined && { history: input.history }),
     names: input.names ?? {},
     media: input.media ?? { portraits: {}, catalogs: {} },
     composer: input.composer ?? { text: "", note: "" },
     theme: { scheme: input.scheme ?? "light" },
   }
 }
+
+/** The run in flight as a view sees it: under `parentId` at the floor after `parentNumber` (0 for a root), its node
+ *  once `pending` is written (`history.ts` `readerLine`), with what that node's facts emitted and told so far. */
+export const inFlightDraft = (input: {
+  readonly runId: string
+  readonly phase: Phase
+  readonly parentId: number | null
+  readonly parentNumber: number
+  readonly input: { readonly text: string; readonly note?: string }
+  readonly text: string
+  readonly pending?: TimelineNode
+}): InFlightDraftView => ({
+  runId: input.runId,
+  parentId: input.parentId,
+  targetNumber: input.parentNumber + 1,
+  phase: input.phase,
+  input: { text: input.input.text, ...(input.input.note ? { note: input.input.note } : {}) },
+  text: input.text,
+  nodeId: input.pending?.id ?? null,
+  events: input.pending?.events ?? [],
+  told: input.pending?.told ?? [],
+})
 
 /**
  * Shared interactivity rule across GUI and CLI: only active head persistent views
@@ -216,18 +231,6 @@ export const isViewInteractive = (
   view: Pick<ViewSpec, "surface" | "residency" | "consumes">,
   at: { readonly head: boolean; readonly busy?: boolean },
 ): boolean => at.head && !at.busy && (effectiveSurface(view) !== "inline" || effectiveResidency(view) === "latest")
-
-/** Projects a branch's timeline nodes into the stage view's `history` entries. */
-export const toStageHistory = (nodes: readonly TimelineNode[]): readonly StageTurnEntry[] =>
-  nodes.map((n, i) => ({
-    id: n.id,
-    number: i + 1,
-    ...(n.heading !== undefined ? { heading: n.heading } : {}),
-    input: { text: n.input?.text ?? "", ...(n.input?.note ? { note: n.input.note } : {}) },
-    prose: n.prose,
-    theaters: n.theater,
-    events: n.events ?? [],
-  }))
 
 export interface FrontendPreviewInput {
   readonly views: readonly ViewSpec[]
@@ -255,6 +258,9 @@ export interface FrontendViewReport {
   readonly snapshot?: FrontendSnapshot
 }
 
+/** A preview has no story behind it: its snapshots name no revision a write could be checked against. */
+const PREVIEW_REVISION = "preview"
+
 export const previewFrontendViews = (input: FrontendPreviewInput): readonly FrontendViewReport[] => {
   const media = projectFrontendMedia({
     catalogs: input.catalogs,
@@ -263,9 +269,8 @@ export const previewFrontendViews = (input: FrontendPreviewInput): readonly Fron
   const state = input.node.latestContext?.state ?? input.node.state ?? {}
   const derived = input.node.latestContext?.derived ?? input.node.derived ?? {}
   const meta = fieldMeta(input.compiledState, state)
-  const historyNodes = input.history ?? [input.node]
-  const stageHistory = toStageHistory(historyNodes)
-  const turnNumber = historyNodes.length
+  const { line } = readerLine(input.history ?? [input.node])
+  const turn = line.at(-1) ?? null
 
   const evaluated = input.views.map((view) => {
     const surface = effectiveSurface(view)
@@ -287,24 +292,12 @@ export const previewFrontendViews = (input: FrontendPreviewInput): readonly Fron
           latest: input.head,
           interactive: isViewInteractive(view, { head: input.head }),
           status: { phase: "idle", busy: false, streaming: false, runId: null },
+          revision: PREVIEW_REVISION,
           state,
           derived,
           meta,
-          theaters: input.node.theater,
-          turn: {
-            id: input.node.id,
-            number: turnNumber,
-            heading: input.node.heading,
-            input: {
-              text: input.node.input?.text ?? "",
-              ...(input.node.input?.note ? { note: input.node.input.note } : {}),
-            },
-            prose: input.node.prose,
-            events: input.node.events ?? [],
-            proseStatus: input.node.proseStatus,
-            ...(input.node.over && { over: input.node.over }),
-          },
-          ...(surface === "stage" ? { history: stageHistory } : {}),
+          turn,
+          ...(view.history !== undefined && { history: historyWindow(line, view.history) }),
           names: input.names,
           media,
         })

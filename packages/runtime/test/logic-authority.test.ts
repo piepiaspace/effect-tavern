@@ -32,7 +32,7 @@ test("a story refuses a player's edit to a field card.logic owns, and its act st
   })
   const root = S.greet({ text: "Dice on the table." }).node!
   assert.throws(() => S.setField(root.id, [{ op: "replace", path: "/rolls", value: [1] }]), /rolls.*card\.logic alone/)
-  S.amendAct(root.id, { type: "roll" })
+  S.act(root.id, { type: "roll" })
   assert.deepEqual(S.node(root.id).state, { rolls: [6] })
 })
 

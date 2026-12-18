@@ -64,6 +64,7 @@ The document is the card's own: the tavern adds no reset, fonts, colors or varia
   - `residency: "latest"` (default when `consumes` is omitted) stays alive in a stable tail slot across streaming and turn settlement with zero reloads.
   - `residency: "past"` appears on non-latest turns, so a card can pair a compact view of earlier turns with a live `latest` one over the same theater.
   - `residency: "turn"` (default when `consumes` is set) appears on every turn with a matching theater.
+  - `mountOnEmpty: true` also mounts a consuming view on turns with no theater output yet, useful for action controls that use `previewAct` to show choices before the first result.
 - `surface: "dock"` is a companion panel that always reads the newest turn.
   - `dock: "side"` (default) is a column `frame.width` wide (340 by default, at most 42% of the reader's width). On a screen narrower than 72rem it becomes a drawer over the reader, opened from the top strip and as wide as declared up to the screen's width less 32px; it stays loaded while closed, so its state and any playing audio carry on.
   - `dock: "top" | "bottom"` is a band `frame.height` tall (180 by default, at most 35% of the screen height) at every width.
@@ -88,6 +89,7 @@ Every view receives a synchronous first-frame snapshot on `tavern.current` and c
 | `tavern.fill(text \| { text, note })` | Fill the host composer without sending |
 | `tavern.send(text, opts?)` / `tavern.demand(id)` | Submit a turn or request an on-demand theater |
 | `tavern.act(type, payload?)` | Run deterministic `card.logic.act` asynchronously in Tier 2 QuickJS with zero LLM calls |
+| `tavern.previewAct(type, payload?, options?)` | Preview deterministic `card.logic.act` against a copy of current state without persisting state or theater output |
 | `tavern.retry(nodeId?)` | Narrate again in place a node (or the head) whose prose failed or was stopped before any came, on the action and lookup it kept |
 | `tavern.lightbox(catalog, item)` | Open a catalog image in the host lightbox |
 | `tavern.stop()` / `tavern.skipStage(stage, nodeId?)` | Stop the run in flight, or decline one of its later stages (`polish`, `record`, `theater`, `passage`), at once even while a `send` waits; they reach only the run named by `status.runId` |

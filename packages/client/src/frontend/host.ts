@@ -1,40 +1,64 @@
+import { foldHistory, historyDelta, historyWindow, isEmptyDelta } from "@effect-tavern/runtime/src/frontend/history.ts"
 import {
   decodeGuestMessage,
+  type CommittedTurnView,
   type FrontendControlSignal,
   type FrontendDiagnostic,
   type FrontendRpcCall,
   type FrontendSnapshot,
   type FrontendStatus,
+  type HistoryDelta,
   type HostToGuestMessage,
+  type InFlightDraftView,
+  type SnapshotReason,
 } from "@effect-tavern/runtime/src/frontend/protocol.ts"
-import type { FieldMeta, JsonPatchOp } from "@effect-tavern/runtime/src/state.ts"
+import type { ViewHistory } from "@effect-tavern/runtime/src/frontend/schema.ts"
 import { Deferred, Effect, Exit, FiberHandle, FiberSet, JsonPatch, Option, Scope, Semaphore, type Schema } from "effect"
+
+/** What a view's call answers: a command's snapshot after it, a read's value (`previewAct`). */
+export interface RpcAnswer {
+  readonly snapshot?: FrontendSnapshot
+  readonly value?: unknown
+}
+
+/** A call refused: its code (`stale-revision`, `busy`, `rejected`, …), where the story stands when stale, and the
+ *  snapshot of it the view is given before the refusal reaches it. */
+export class RpcRefused extends Error {
+  constructor(
+    message: string,
+    readonly code?: string,
+    readonly revision?: string,
+    readonly snapshot?: FrontendSnapshot,
+  ) {
+    super(message)
+  }
+}
 
 export interface FrontendHostHandlers {
   readonly viewId: string
+  /** The snapshot the document was built with, its `history` the whole line up to its turn when the view declares
+   *  `history` (the host cuts the window the document carries and keeps it from there). */
   readonly initialSnapshot?: FrontendSnapshot
+  /** The view's declared history window (`ViewSpec.history`): none, the view reads no history. */
+  readonly history?: ViewHistory
   /** A control signal, handled the moment it arrives: never queued behind an `rpc` in flight. */
   readonly onControl?: (signal: FrontendControlSignal) => void
   readonly onFill?: (payload: { readonly text?: string; readonly note?: string }) => void
   readonly onLightbox?: (catalog: string, item: string) => void
-  readonly onRpc?: (call: FrontendRpcCall, signal: AbortSignal) => Promise<FrontendSnapshot | undefined>
+  /** A command or a read (`earlier` the host answers itself from the line it holds). */
+  readonly onRpc?: (call: FrontendRpcCall, signal: AbortSignal) => Promise<RpcAnswer>
   readonly onDiagnostic?: (diagnostic: FrontendDiagnostic) => void
 }
 
 export interface FrontendHostSession {
-  /** A new snapshot: an update also says what changed in it (`state:patch`, `theater:update`, `theme:change`). */
+  /** A new snapshot, its `history` the whole line up to its turn when the view declares one: an update also says what
+   *  changed in it (`state:patch`, `theater:update`, `theme:change`, and the history since the revision the view
+   *  holds); `init` and `checkout` carry the view's window afresh. */
   readonly pushSnapshot: (reason: "init" | "update" | "checkout", snapshot: FrontendSnapshot) => void
-  readonly pushProseDelta: (delta: string, prose: string, turnNumber: number) => void
+  /** The run in flight opened, moved on, wrote its node or ended (null): its text apart, by `pushDraftText`. */
+  readonly pushDraft: (draft: InFlightDraftView | null) => void
+  readonly pushDraftText: (runId: string, text: string) => void
   readonly pushStatus: (status: FrontendStatus) => void
-  readonly pushStatePatch: (payload: {
-    readonly patches: readonly JsonPatchOp[]
-    readonly before: unknown
-    readonly after: unknown
-    readonly derived: Readonly<Record<string, unknown>>
-    readonly meta: Readonly<Record<string, FieldMeta>>
-    readonly events: readonly string[]
-  }) => void
-  readonly pushTheater: (theaterId: string, value: unknown) => void
   readonly pushComposer: (text: string, note: string) => void
   readonly close: () => void
 }
@@ -59,11 +83,14 @@ const postToPort = (port: MessagePort, msg: HostToGuestMessage): void => {
   }
 }
 
+type SnapshotMessage = Extract<HostToGuestMessage, { kind: "snapshot" }>
+
 /**
  * Scoped Effect v4 host controller for a single sandboxed `<iframe>`.
  * Owns `MessageChannel`, `load` handshake, `Deferred` port readiness, `rAF`-coalesced outbound pump,
- * snapshot transition differ (`state:patch` / `theater:update`), and a serialized RPC queue with flush-before-ack.
- * A `control` message (`tavern.stop()`) bypasses that queue: a stop waiting behind the `send` it stops would never run.
+ * snapshot transition differ (`state:patch` / `theater:update` / the history delta), and a serialized RPC queue with
+ * flush-before-ack. A `control` message (`tavern.stop()`) bypasses that queue: a stop waiting behind the command it
+ * stops would never run.
  */
 export const mountFrontendHost = (iframe: HTMLIFrameElement, handlers: FrontendHostHandlers): FrontendHostSession => {
   const scope = Effect.runSync(Scope.make())
@@ -71,23 +98,50 @@ export const mountFrontendHost = (iframe: HTMLIFrameElement, handlers: FrontendH
   const pumpHandle = Effect.runSync(FiberHandle.make<void, never>().pipe(Scope.provide(scope)))
   const rpcFibers = Effect.runSync(FiberSet.make<void, never>().pipe(Scope.provide(scope)))
   const rpcGate = Semaphore.makeUnsafe(1)
+  const window_ = handlers.history
 
   let closed = false
-  let sentSnapshot: FrontendSnapshot | null = handlers.initialSnapshot ?? null
-  let pendingSnapshot: Extract<HostToGuestMessage, { kind: "snapshot" }> | null = null
-  let pendingProse: Extract<HostToGuestMessage, { kind: "prose:delta" }> | null = null
+  /** The last snapshot the view was sent, as sent (its history the view's own, never the whole line). */
+  let sentSnapshot: FrontendSnapshot | null = null
+  /** The whole line up to the view's turn, as the last snapshot pushed carried it: what `earlier` reads. */
+  let line: readonly CommittedTurnView[] = []
+  /** The history the view holds once the queued messages reach it, and the revision it is at. */
+  let held: readonly CommittedTurnView[] = []
+  let heldAt = ""
+  let pendingSnapshot: SnapshotMessage | null = null
+  let pendingDraft: Extract<HostToGuestMessage, { kind: "draft" }> | null = null
+  let pendingText: Extract<HostToGuestMessage, { kind: "draft:delta" }> | null = null
   let pendingStatus: Extract<HostToGuestMessage, { kind: "status:change" }> | null = null
   let pendingStatePatch: Extract<HostToGuestMessage, { kind: "state:patch" }> | null = null
   let pendingTheme: Extract<HostToGuestMessage, { kind: "theme:change" }> | null = null
   let pendingComposer: Extract<HostToGuestMessage, { kind: "composer:change" }> | null = null
   const pendingTheaters = new Map<string, unknown>()
   let pumpScheduled = false
+  /** The draft's text the view has been sent, by run. */
+  let sentText: { runId: string; text: string } | null = null
+
+  /** The snapshot as the view is given it: the history window it declared (afresh), or what changed since what it
+   *  holds (an update); none for a view with no history. */
+  const fresh = (snapshot: FrontendSnapshot): FrontendSnapshot => {
+    if (window_ === undefined) return snapshot
+    held = historyWindow(snapshot.history ?? [], window_)
+    heldAt = snapshot.revision
+    return { ...snapshot, history: held }
+  }
+  const take = (snapshot: FrontendSnapshot) => {
+    line = snapshot.history ?? []
+    const { history: _, ...rest } = snapshot
+    return rest
+  }
+  if (handlers.initialSnapshot) {
+    sentSnapshot = fresh(handlers.initialSnapshot)
+    take(handlers.initialSnapshot)
+  }
 
   const drainToPort = (port: MessagePort) => {
-    if (pendingSnapshot?.reason === "checkout") {
+    if (pendingSnapshot && pendingSnapshot.reason !== "update") {
       const msg = pendingSnapshot
       pendingSnapshot = null
-      pendingProse = null
       pendingStatus = null
       pendingStatePatch = null
       pendingTheaters.clear()
@@ -110,9 +164,7 @@ export const mountFrontendHost = (iframe: HTMLIFrameElement, handlers: FrontendH
       postToPort(port, msg)
     }
     if (pendingTheaters.size) {
-      for (const [theaterId, value] of pendingTheaters) {
-        postToPort(port, { kind: "theater:update", theaterId, value })
-      }
+      for (const [theaterId, value] of pendingTheaters) postToPort(port, { kind: "theater:update", theaterId, value })
       pendingTheaters.clear()
     }
     if (pendingSnapshot) {
@@ -121,9 +173,14 @@ export const mountFrontendHost = (iframe: HTMLIFrameElement, handlers: FrontendH
       sentSnapshot = msg.snapshot
       postToPort(port, msg)
     }
-    if (pendingProse) {
-      const msg = pendingProse
-      pendingProse = null
+    if (pendingDraft) {
+      const msg = pendingDraft
+      pendingDraft = null
+      postToPort(port, msg)
+    }
+    if (pendingText) {
+      const msg = pendingText
+      pendingText = null
       postToPort(port, msg)
     }
     if (pendingComposer) {
@@ -147,38 +204,73 @@ export const mountFrontendHost = (iframe: HTMLIFrameElement, handlers: FrontendH
     Effect.runFork(FiberHandle.run(pumpHandle, flushEffect))
   }
 
+  /** The view's history moved to `snapshot`'s line: what changed since what it holds, or none when that cannot be said
+   *  (another thread) and the snapshot goes afresh. */
+  const historyOf = (snapshot: FrontendSnapshot): HistoryDelta | "afresh" | undefined => {
+    if (window_ === undefined) return undefined
+    const d = historyDelta(held, snapshot.history ?? [], heldAt, snapshot.revision)
+    if (!d) return "afresh"
+    held = foldHistory(held, d)
+    heldAt = snapshot.revision
+    return d
+  }
+
   /** Diffs against the last actually-sent snapshot so same-frame coalesced updates never drop intermediate patches. */
-  const enqueueSnapshotTransition = (reason: "init" | "update" | "checkout", snapshot: FrontendSnapshot) => {
-    const prev = sentSnapshot
-    if (reason === "update" && prev) {
-      if (prev.theme.scheme !== snapshot.theme.scheme)
-        pendingTheme = { kind: "theme:change", scheme: snapshot.theme.scheme }
-      const patches = JsonPatch.get(prev.state as Schema.Json, snapshot.state as Schema.Json)
-      if (patches.length > 0 || !sameJson(prev.turn.events, snapshot.turn.events)) {
-        pendingStatePatch = {
-          kind: "state:patch",
-          patches,
-          before: prev.state,
-          after: snapshot.state,
-          derived: snapshot.derived,
-          meta: snapshot.meta,
-          events: snapshot.turn.events,
-        }
-      } else {
-        pendingStatePatch = null
+  const enqueueSnapshotTransition = (reason: SnapshotReason, snapshot: FrontendSnapshot) => {
+    const prev = pendingSnapshot?.snapshot ?? sentSnapshot
+    // a snapshot sent afresh and not yet delivered stays afresh: the view has nothing a delta could be taken from
+    const afresh = pendingSnapshot && pendingSnapshot.reason !== "update" ? pendingSnapshot.reason : undefined
+    const delta = reason === "update" && !afresh && prev ? historyOf(snapshot) : undefined
+    if (reason !== "update" || afresh || delta === "afresh" || !prev) {
+      const whole = fresh(snapshot)
+      take(snapshot)
+      pendingSnapshot = {
+        kind: "snapshot",
+        reason: reason !== "update" ? reason : (afresh ?? "resync"),
+        snapshot: whole,
       }
-      pendingTheaters.clear()
-      const prevTheaters = prev.theaters
-      const nextTheaters = snapshot.theaters
-      const keys = new Set([...Object.keys(prevTheaters), ...Object.keys(nextTheaters)])
-      for (const k of keys) {
-        if (!sameJson(prevTheaters[k], nextTheaters[k])) {
-          pendingTheaters.set(k, nextTheaters[k])
-        }
-      }
+      return schedulePump()
     }
-    pendingSnapshot = { kind: "snapshot", reason, snapshot }
+    const sent = sentSnapshot ?? prev
+    if (sent.theme.scheme !== snapshot.theme.scheme)
+      pendingTheme = { kind: "theme:change", scheme: snapshot.theme.scheme }
+    const patches = JsonPatch.get(sent.state as Schema.Json, snapshot.state as Schema.Json)
+    const events = snapshot.turn?.events ?? []
+    pendingStatePatch =
+      patches.length > 0 || !sameJson(sent.turn?.events ?? [], events)
+        ? {
+            kind: "state:patch",
+            patches,
+            before: sent.state,
+            after: snapshot.state,
+            derived: snapshot.derived,
+            meta: snapshot.meta,
+            events,
+          }
+        : null
+    pendingTheaters.clear()
+    const was = sent.turn?.theaters ?? {}
+    const now = snapshot.turn?.theaters ?? {}
+    for (const k of new Set([...Object.keys(was), ...Object.keys(now)]))
+      if (!sameJson(was[k], now[k])) pendingTheaters.set(k, now[k])
+    // an earlier update still queued folds into this one: its delta was taken from what the view held then
+    const queued = pendingSnapshot?.history
+    const history = delta && queued ? { ...delta, from: queued.from, ...merged(queued, delta) } : delta
+    pendingSnapshot = {
+      kind: "snapshot",
+      reason: "update",
+      snapshot: take(snapshot),
+      ...(history && !(isEmptyDelta(history) && history.from === history.to) && { history }),
+    }
     schedulePump()
+  }
+
+  const answerEarlier = (before: number, count: number): readonly CommittedTurnView[] => {
+    const at = line.findIndex((e) => e.id === before)
+    if (at <= 0 || held[0]?.id !== before) return []
+    const entries = line.slice(Math.max(0, at - count), at)
+    held = [...entries, ...held]
+    return entries
   }
 
   const handleInbound = (port: MessagePort, raw: unknown) => {
@@ -197,6 +289,17 @@ export const mountFrontendHost = (iframe: HTMLIFrameElement, handlers: FrontendH
     switch (msg.kind) {
       case "ready":
         break
+      case "resync":
+        // the view's history is not where a delta was from: its window afresh, with the snapshot it was taken on
+        if (sentSnapshot && window_ !== undefined) {
+          pendingSnapshot = {
+            kind: "snapshot",
+            reason: "resync",
+            snapshot: fresh({ ...(pendingSnapshot?.snapshot ?? sentSnapshot), history: line }),
+          }
+          schedulePump()
+        }
+        break
       case "control":
         handlers.onControl?.(msg.signal)
         break
@@ -210,72 +313,60 @@ export const mountFrontendHost = (iframe: HTMLIFrameElement, handlers: FrontendH
         handlers.onDiagnostic?.(msg.diagnostic)
         break
       case "rpc": {
+        const call = msg.call
+        const answer: Effect.Effect<RpcAnswer, RpcRefused> =
+          call.method === "earlier"
+            ? Effect.sync(() => ({ value: answerEarlier(call.before, call.count) }))
+            : handlers.onRpc
+              ? Effect.tryPromise({
+                  try: (signal) => handlers.onRpc!(call, signal),
+                  catch: (err) =>
+                    err instanceof RpcRefused ? err : new RpcRefused(err instanceof Error ? err.message : String(err)),
+                })
+              : Effect.fail(new RpcRefused("rpc-unavailable"))
+        const ack = (m: Extract<HostToGuestMessage, { kind: "ack" }>) => {
+          if (!closed) postToPort(port, m)
+        }
         const rpcEffect = rpcGate
           .withPermits(1)(
-            Effect.suspend(() => {
-              if (!handlers.onRpc) {
-                return Effect.sync(() => {
+            answer.pipe(
+              Effect.match({
+                onSuccess: ({ snapshot, value }) => {
                   if (closed) return
-                  postToPort(port, {
+                  if (snapshot) enqueueSnapshotTransition("update", snapshot)
+                  // Flush-before-Ack: guarantee causal read-your-writes before guest Promise resolves.
+                  drainToPort(port)
+                  ack({
+                    kind: "ack",
+                    reqId: msg.reqId,
+                    ok: true,
+                    ...(value !== undefined ? { value } : sentSnapshot ? { snapshot: sentSnapshot } : {}),
+                  })
+                },
+                onFailure: (e) => {
+                  if (closed) return
+                  // refused stale: the story as it stands reaches the view first, then the refusal
+                  if (e.snapshot) {
+                    enqueueSnapshotTransition("update", e.snapshot)
+                    drainToPort(port)
+                  }
+                  ack({
                     kind: "ack",
                     reqId: msg.reqId,
                     ok: false,
-                    error: "rpc-unavailable",
+                    error: e.message,
+                    ...(e.code !== undefined && { code: e.code }),
+                    ...(e.revision !== undefined && { revision: e.revision }),
                   })
-                })
-              }
-              return Effect.tryPromise({
-                try: (signal) => handlers.onRpc!(msg.call, signal),
-                catch: (err) => (err instanceof Error ? err.message : String(err)),
-              }).pipe(
-                Effect.match({
-                  onSuccess: (snapshot) => {
-                    if (closed) return
-                    try {
-                      if (snapshot) enqueueSnapshotTransition("update", snapshot)
-                      // Flush-before-Ack: guarantee causal read-your-writes before guest Promise resolves.
-                      drainToPort(port)
-                      const ackSnap = snapshot ?? sentSnapshot ?? undefined
-                      postToPort(port, {
-                        kind: "ack",
-                        reqId: msg.reqId,
-                        ok: true,
-                        ...(ackSnap ? { snapshot: ackSnap } : {}),
-                      })
-                    } catch (err) {
-                      const message = err instanceof Error ? err.message : String(err)
-                      postToPort(port, {
-                        kind: "ack",
-                        reqId: msg.reqId,
-                        ok: false,
-                        error: message,
-                      })
-                    }
-                  },
-                  onFailure: (error) => {
-                    if (closed) return
-                    postToPort(port, {
-                      kind: "ack",
-                      reqId: msg.reqId,
-                      ok: false,
-                      error,
-                    })
-                  },
-                }),
-              )
-            }),
+                },
+              }),
+            ),
           )
           .pipe(
             Effect.onInterrupt(() =>
               Effect.sync(() => {
-                if (closed) return
                 try {
-                  postToPort(port, {
-                    kind: "ack",
-                    reqId: msg.reqId,
-                    ok: false,
-                    error: "interrupted",
-                  })
+                  ack({ kind: "ack", reqId: msg.reqId, ok: false, error: "interrupted" })
                 } catch {
                   // port already closed
                 }
@@ -321,24 +412,24 @@ export const mountFrontendHost = (iframe: HTMLIFrameElement, handlers: FrontendH
 
   return {
     pushSnapshot: enqueueSnapshotTransition,
-    pushProseDelta(delta, prose, turnNumber) {
-      if (pendingProse && pendingProse.turnNumber === turnNumber) {
-        pendingProse = { kind: "prose:delta", delta: pendingProse.delta + delta, prose, turnNumber }
-      } else {
-        pendingProse = { kind: "prose:delta", delta, prose, turnNumber }
-      }
+    pushDraft(draft) {
+      pendingDraft = { kind: "draft", draft }
+      pendingText = null
+      sentText = draft ? { runId: draft.runId, text: draft.text } : null
+      schedulePump()
+    },
+    pushDraftText(runId, text) {
+      if (sentText?.runId !== runId || sentText.text === text) return
+      const delta = text.startsWith(sentText.text) ? text.slice(sentText.text.length) : text
+      sentText = { runId, text }
+      pendingText =
+        pendingText?.runId === runId
+          ? { kind: "draft:delta", runId, delta: pendingText.delta + delta, text }
+          : { kind: "draft:delta", runId, delta, text }
       schedulePump()
     },
     pushStatus(status) {
       pendingStatus = { kind: "status:change", status }
-      schedulePump()
-    },
-    pushStatePatch(payload) {
-      pendingStatePatch = { kind: "state:patch", ...payload }
-      schedulePump()
-    },
-    pushTheater(theaterId, value) {
-      pendingTheaters.set(theaterId, value)
       schedulePump()
     },
     pushComposer(text, note) {
@@ -351,6 +442,21 @@ export const mountFrontendHost = (iframe: HTMLIFrameElement, handlers: FrontendH
       void Effect.runPromise(Scope.close(scope, Exit.void))
     },
   }
+}
+
+/** Two deltas in a row as one: what the second drops or amends of the first's additions is folded into them. */
+const merged = (a: HistoryDelta, b: HistoryDelta): Pick<HistoryDelta, "dropped" | "amended" | "added" | "to"> => {
+  const added = new Set(a.added.map((e) => e.id))
+  const keptAdded = foldHistory(a.added, {
+    dropped: b.dropped,
+    amended: b.amended.filter((e) => added.has(e.id)),
+    added: [],
+  })
+  const amended = new Map(a.amended.map((e) => [e.id, e]))
+  for (const e of b.amended) if (!added.has(e.id)) amended.set(e.id, e)
+  const dropped = [...a.dropped, ...b.dropped.filter((id) => !added.has(id))]
+  for (const id of dropped) amended.delete(id)
+  return { to: b.to, dropped, amended: [...amended.values()], added: [...keptAdded, ...b.added] }
 }
 
 // ───────── Shared Single IntersectionObserver Viewport Pool ─────────

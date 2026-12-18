@@ -21,6 +21,8 @@ import type { Activity } from "./library.ts"
 import type { Draft } from "./projection.ts"
 import { textOf } from "./journal.ts"
 import { Rejected } from "./rejected.ts"
+import { StaleRevision } from "./revision.ts"
+import { commandAt, decodeCommand } from "./session-command.ts"
 import {
   perform,
   type Change,
@@ -298,9 +300,20 @@ export const makeTurn = (
     get pinned(): boolean {
       return !!run || !!preparing || !!keeping || !!failed
     },
-    /** Submits an action; a busy turn accepts only a skip of one of its stages. A skip that names a run
-     *  other than the one in flight (it ended, or never was) does nothing and is refused `RunOver` (a 204 on the wire). */
-    start: (a: SessionCommand): Stream.Stream<Out> => {
+    /** Decodes and submits an action; a busy turn accepts only a skip of one of its stages. A skip that names a run
+     *  other than the one in flight (it ended, or never was) does nothing and is refused `RunOver` (a 204 on the wire).
+     *  An action that names a revision the story has moved past is refused `StaleRevision` before anything else: the
+     *  check and the claim of the story are this one synchronous step, so no write lands between them. A node it leaves
+     *  out is the head (session-command.ts `commandAt`); a skip's, the node of the run in flight. */
+    start: (raw: unknown): Stream.Stream<Out> => {
+      const wire = decodeCommand(raw)
+      const { expectedRevision, ...command } = commandAt(
+        wire,
+        wire.kind === "skipStage" && run?.node !== undefined ? run.node : s.log.head,
+      )
+      if (expectedRevision !== undefined && expectedRevision !== s.revision())
+        throw new StaleRevision({ revision: s.revision() })
+      const a: SessionCommand = command
       if (a.kind === "skipStage" && a.runId !== undefined) {
         if (run?.id !== a.runId) throw new RunOver()
         return skip(run, a.node, a.stage)

@@ -111,13 +111,13 @@ test("activePortraits() and the prose buckets stay stable while a turn streams a
     assert.equal(scope.readReader(), first)
 
     // Turn 2 commits with unchanged `(ferryman, calm)` -> exact same reference `=== first` (zero flicker!).
-    apply({ kind: "change", node: n1Same, head: NodeId.make(2) })
+    apply({ kind: "change", revision: "r.1", node: n1Same, head: NodeId.make(2) })
     flush()
     assert.equal(scope.readReader(), first)
     assert.equal(scope.readReader()[0], first[0])
 
     // Turn 3 commits with high tide -> updates both consumers identically.
-    apply({ kind: "change", node: n2High, head: NodeId.make(3) })
+    apply({ kind: "change", revision: "r.1", node: n2High, head: NodeId.make(3) })
     flush()
     const high = scope.readReader()
     assert.equal(high.length, 1)
@@ -125,13 +125,13 @@ test("activePortraits() and the prose buckets stay stable while a turn streams a
     assert.equal(high, scope.readStatus())
 
     // Checkout to rainy sibling branch -> updates to `rain_cape`.
-    apply({ kind: "change", node: rainySibling, head: NodeId.make(4) })
+    apply({ kind: "change", revision: "r.1", node: rainySibling, head: NodeId.make(4) })
     flush()
     assert.equal(scope.readReader().length, 1)
     assert.equal(scope.readReader()[0].item, "rain_cape")
 
     // Ancestor `setField` broadcasts `updated` nodes on active path -> updates reactively!
-    apply({ kind: "change", head: NodeId.make(3) })
+    apply({ kind: "change", revision: "r.1", head: NodeId.make(3) })
     flush()
     assert.equal(scope.readReader().length, 1)
     assert.equal(scope.readReader()[0].item, "high_tide")
@@ -139,7 +139,7 @@ test("activePortraits() and the prose buckets stay stable while a turn streams a
       ...n2High,
       media: { portraits: [{ id: "ferryman", catalog: "ferryman", item: "calm" }] },
     }
-    apply({ kind: "change", node: n0, updated: [invalidatedN2], head: NodeId.make(3) })
+    apply({ kind: "change", revision: "r.1", node: n0, updated: [invalidatedN2], head: NodeId.make(3) })
     flush()
     assert.equal(scope.readReader().length, 1)
     assert.equal(scope.readReader()[0].item, "calm")
@@ -192,6 +192,7 @@ test("activePortraits() and the prose buckets stay stable while a turn streams a
     // the record amends node 20 with theater illustration; block text memo does NOT re-run!
     apply({
       kind: "change",
+      revision: "r.1",
       node: {
         ...pendingTurn,
         stages: { record: { status: "committed" as const } },
@@ -209,6 +210,7 @@ test("activePortraits() and the prose buckets stay stable while a turn streams a
     // Subsequent `demand` amends node 20 with custom theater illustration; block text memo STILL does NOT re-run!
     apply({
       kind: "change",
+      revision: "r.1",
       node: {
         ...pendingTurn,
         stages: { record: { status: "committed" as const } },

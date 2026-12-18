@@ -43,7 +43,7 @@ export const motifsFor = (
             .pipe(bound(calls, emit))
           // A quiet turn adds nothing to the branch. Rerecord already invalidated the machine's previous outputs.
           if (!motifs.length || !current()) return
-          const change = scene.amend(nodeId, (cur) => ({ node: { ...cur, motifs }, fold: false }), emit)!
+          const change = scene.amend(nodeId, (cur) => ({ node: { ...cur, motifs }, fold: false, quiet: true }), emit)!
           yield* emit({ kind: "change", ...change })
         }),
       (left) => {

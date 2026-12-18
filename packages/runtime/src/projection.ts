@@ -5,7 +5,7 @@ import type { Node } from "./derived.ts"
 import { isResourceId, type NodeId, type ResourceId, type RunId, type StoryId } from "./ids.ts"
 import type { Msg, Part } from "./fragment.ts"
 import { textOf, type Input, type Turn, type TurnAmendment } from "./journal.ts"
-import type { Change, Id } from "./log.ts"
+import type { Change, Id, Snapshot } from "./log.ts"
 import type { NodeMedia } from "./media.ts"
 import { noteDirection } from "./request.ts"
 import type { Event, Phase } from "./session.ts"
@@ -14,6 +14,7 @@ import type { WindowBudgetPolicy } from "./budget.ts"
 import type { ActiveKnotView } from "./storybook.ts"
 import type { Theater } from "./theater.ts"
 import { tokens } from "./tokens.ts"
+import type { Revision } from "./revision.ts"
 
 export type { NodeMedia } from "./media.ts"
 
@@ -47,6 +48,10 @@ export interface TimelineNode {
   heading?: string
   proseStatus: Turn["proseStatus"]
   over?: "passage" | "rule"
+  /** Where a card has views: its facts by source as a reader may see them (writes to hidden fields left out), and the
+   *  seeds card.logic.act has drawn on it (a preview's default seed reads it: frontend/protocol.ts `previewAct`). */
+  sources?: readonly SourceView[]
+  actCount?: number
   sibling?: Turn["sibling"]
   stages?: Turn["stages"]
   stageRevision?: number
@@ -81,6 +86,11 @@ export interface SourceView {
   events: readonly string[]
 }
 
+/** A node's facts by source and its act count, as a card with views carries them on its timeline node. */
+export const sourcesAt = (t: Turn, compiled: CompiledState): Pick<TimelineNode, "sources" | "actCount"> => ({
+  sources: sourcesOf(t, compiled),
+  ...(t.actCount ? { actCount: t.actCount } : {}),
+})
 const sourcesOf = (t: Turn, compiled: CompiledState): SourceView[] => {
   const visible = (ops: readonly JsonPatch.JsonPatchOperation[]) =>
     ops.filter((op) => !compiled.resolvePointer(op.path)?.annotations.hidden)
@@ -115,7 +125,12 @@ export type InspectorTrace = readonly Extract<Event, { kind: "call" }>[]
 
 export type TimelineEvent =
   | Exclude<Event, { kind: "call" | "change" | "exchange" }>
-  | ({ kind: "change"; updated?: readonly TimelineNode[] } & Change<TimelineNode>)
+  | ({ kind: "change"; updated?: readonly TimelineNode[]; revision: Revision } & Change<TimelineNode>)
+
+/** A story's log as a client reads it (`GET /nodes`), with the revision it stands at. */
+export interface StoryTimeline extends Snapshot<TimelineNode> {
+  readonly revision: Revision
+}
 
 export const visiblePatches = (compiled: CompiledState, before: Schema.Json, after: Schema.Json): JsonPatch.JsonPatch =>
   JsonPatch.get(compiled.visibleState(before), compiled.visibleState(after))

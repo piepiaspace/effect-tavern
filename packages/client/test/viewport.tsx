@@ -55,8 +55,9 @@ const snapshotOf = (view: ViewSpec) =>
     latest: true,
     interactive: true,
     status: { phase: "idle", busy: false, streaming: false, runId: null },
+    revision: "r.0",
     state: {},
-    turn: { id: 0, number: 0, prose: "" },
+    turn: null,
   })
 
 /** One view in a slot `width` wide (clipped to `clip` px tall when given), outside the reader: its box and fills. */

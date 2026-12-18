@@ -3,7 +3,7 @@
 import { type HatId, ModelId, type NodeId, ProviderId, StoredHatId } from "./ids.ts"
 import { Rejected } from "./rejected.ts"
 import { NoModel, ConnectionError } from "@effect-tavern/provider/src/providers.ts"
-import { timelineNode, turnDetail, type ActiveContextView, type TimelineNode } from "./projection.ts"
+import { sourcesAt, timelineNode, turnDetail, type ActiveContextView, type TimelineNode } from "./projection.ts"
 import { windowBudget, WindowSetting, type WindowBudgetPolicy } from "./budget.ts"
 import {
   type OnExchange,
@@ -23,13 +23,14 @@ import type { Hat } from "./fragment.ts"
 import { textOf, type Input, type Turn as TurnOf, type TurnAmendment } from "./journal.ts"
 import type { PostStageId } from "./stage-state.ts"
 import { activeKnotViews } from "./storybook.ts"
+import type { Revision, RevisionClock, StaleRevision } from "./revision.ts"
 import type { AdvanceCommand, LogicTrigger, StageCommand } from "./session-command.ts"
 export { AdvanceCommand, LogicTrigger, SessionCommand, StageCommand, decodeCommand } from "./session-command.ts"
 import type { ExecutionPlan, PipelinePolicy } from "./plan.ts"
 import { unsignalled, type TurnSignal } from "./pipeline/signal.ts"
 import * as Log from "./log.ts"
-import { shown, type Resolved, type Rows } from "./layer.ts"
-import { assemble, prepareCard, preparedOf, type Assembly, type PreparedCard } from "./assembly.ts"
+import { type Resolved, type Rows } from "./layer.ts"
+import { assemble, prepareCard, type Assembly, type PreparedCard } from "./assembly.ts"
 import { effectiveResidency, viewMount } from "./frontend/schema.ts"
 import { nodeCondition, projectNodeMedia } from "./media.ts"
 import { expandInput } from "./names.ts"
@@ -142,10 +143,11 @@ export type Asked = Pick<Theater, "id" | "label" | "schema" | "surface"> & { fro
 export type TheaterMode = "auto" | "demand"
 /** An action the story's state refuses now; the message is the reason, shown as the turn's error. */
 export { Rejected } from "./rejected.ts"
+export { cardView } from "./card-view.ts"
 /** What an action's stream can fail with. */
-export type TurnError = ModelError | Rejected | ConnectionError | NoModel
+export type TurnError = ModelError | Rejected | ConnectionError | NoModel | StaleRevision
 export type Events = Stream.Stream<Event, TurnError>
-export type Change = Log.Change<Node> & { invalidated?: readonly NodeId[] }
+export type Change = Log.Change<Node> & { invalidated?: readonly NodeId[]; revision: Revision } // the revision it left
 export type { TurnSignal } from "./pipeline/signal.ts"
 /** Runs an action's stream and gives back the node it ended with. */
 export const outcome = <E>(events: Stream.Stream<Event, E>): Effect.Effect<Turn, E> =>
@@ -156,27 +158,6 @@ export const outcome = <E>(events: Stream.Stream<Event, E>): Effect.Effect<Turn,
       return last.value.node.turn
     }),
   )
-/** What a client draws a card by (server GET /card, GET /cards/<id>): read off the Card and the player's rows alone, so
- *  the card page opens before any story of the card exists. Not the card: fragment bodies, guard lines and lore stay on
- *  the server (a ban is a prompt, to a player too). `layer` is the one merge (layer.ts), including visible product wording:
- *  a client merges nothing. */
-export const cardView = (card: Card | PreparedCard, rows: Rows = {}) => {
-  const a = assemble(preparedOf(card), rows)
-  const { prepared } = a
-  const c = prepared.card
-  return {
-    meta: prepared.meta,
-    greetings: prepared.greetings,
-    ...(c.state !== undefined && { state: c.state }),
-    fiction: prepared.fiction,
-    catalogs: a.catalogs.length ? a.catalogs : c.catalogs,
-    ...(prepared.views.length && { views: prepared.views }),
-    ...(c.media !== undefined && { media: c.media }),
-    layer: shown(a.resolved),
-    timelineKey: a.timelineKey,
-  }
-}
-
 export const makeSession = ({
   card,
   rows,
@@ -189,6 +170,7 @@ export const makeSession = ({
   runCodeModeEffect,
   evidence,
   storyPolicy,
+  revision,
 }: {
   /** The card: one fixed card, or its latest version read on every request (library.ts: the shelf's `prepared`), so a
    *  card edit reaches an open story with no new session. */
@@ -214,11 +196,12 @@ export const makeSession = ({
   /** The player's policy for this story (library.ts `story.policy`), read on every turn and every background trigger:
    *  the outer clamp over the card, its knots and any command (plan.ts). */
   storyPolicy?: () => PipelinePolicy | undefined
+  revision?: RevisionClock
 }) => {
   const fixed = typeof card === "function" ? undefined : prepareCard(card, 0, undefined, { preparePure })
   const getPrepared = typeof card === "function" ? card : () => fixed!
   const context = contextFor(store, evidence)
-  const story = storyLog(context.store)
+  const story = storyLog(context.store, revision)
   const contextPort = context.port(() => story.held.log)
   const { held, chain, turnOf, rest, commit } = story
   let policy: WindowBudgetPolicy | undefined // one read for a synchronous snapshot; never retained across requests
@@ -264,6 +247,7 @@ export const makeSession = ({
         Object.hasOwn(titles, id) ? titles[id] : undefined,
       )
       const applicable = views.filter((v) => !v.when || matches(v.when))
+      if (views.length) Object.assign(node, sourcesAt(n.turn, compiledState))
       if (views.some((v) => effectiveResidency(v) !== "latest")) {
         node.state = n.state
         if (Object.keys(n.derived).length) node.derived = n.derived
@@ -404,6 +388,7 @@ export const makeSession = ({
         next: held.log.next,
       }
     },
+    revision: story.revision, // the revision the story stands at (revision.ts)
     detail: (id: NodeId) => {
       const S = now()
       const path = chain(id)
@@ -581,12 +566,12 @@ export const makeSession = ({
       }))!
       return { invalidated: [], ...res }
     },
-    /** A move through the card's code on the head node, in place (session-command.ts `amendAct`). */
-    amendAct: (nodeId: NodeId, action: LogicTrigger): Change => {
+    /** A move through the card's code on the head node, in place (session-command.ts `act`). */
+    act: (nodeId: NodeId, action: LogicTrigger): Change => {
       const S = now()
       const logic = getPrepared().logic
       if (!logic?.hasAct) throw new Rejected({ message: "card.logic.act is not declared" })
-      if (held.log.head !== nodeId) throw new Rejected({ message: "amendAct requires the active branch head" })
+      if (held.log.head !== nodeId) throw new Rejected({ message: "act requires the active branch head" })
       // the seed the node draws next (turn-fold.ts `actSeed`), stored with the act and never drawn again
       const actCount = (turnOf(nodeId).actCount ?? 0) + 1
       const seed = actSeed(nodeId, actCount)

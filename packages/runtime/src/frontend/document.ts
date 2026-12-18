@@ -1,6 +1,7 @@
 import { transform } from "sucrase"
 import type { FrontendSnapshot } from "./protocol.ts"
 import type { ViewSpec } from "./schema.ts"
+import { historyWindow } from "./history.ts"
 
 const normalizeOrigin = (origin?: string): string | undefined => {
   if (!origin) return undefined
@@ -59,6 +60,7 @@ const buildPreludeScript = (initialSnapshot: FrontendSnapshot, singleConsumed: s
   var snap = ${serialized};
   var viewId = snap.view.id;
   var singleConsumed = ${consumedLiteral};
+  var historyAt = snap.revision;
   var port = null;
   var outbox = [];
   var subs = new Set();
@@ -89,43 +91,70 @@ const buildPreludeScript = (initialSnapshot: FrontendSnapshot, singleConsumed: s
   function warnContract(code, message) {
     post({ kind: "diagnostic", diagnostic: { kind: "contract-warn", viewId: viewId, code: code, message: message } });
   }
+  function foldHistory(list, delta) {
+    var dropped = new Set(delta.dropped);
+    var amended = new Map();
+    delta.amended.forEach(function(e){ amended.set(e.id, e); });
+    return list.filter(function(e){ return !dropped.has(e.id); })
+      .map(function(e){ return amended.has(e.id) ? amended.get(e.id) : e; })
+      .concat(delta.added);
+  }
+  function with_(patch) { snap = Object.assign({}, snap, patch); }
+  function takeSnapshot(reason, next, delta) {
+    var kept = snap.history;
+    snap = next;
+    if (reason !== "update") { if (next.history !== undefined) historyAt = next.revision; return true; }
+    if (kept === undefined) return true;
+    if (!delta) { with_({ history: kept }); return true; }
+    if (delta.from !== historyAt) { with_({ history: kept }); post({ kind: "resync" }); return false; }
+    with_({ history: foldHistory(kept, delta) });
+    historyAt = delta.to;
+    return true;
+  }
   function applyHostMessage(msg) {
     if (!msg || typeof msg !== "object") return;
     if (msg.kind === "snapshot") {
-      snap = msg.snapshot;
+      var folded = takeSnapshot(msg.reason, msg.snapshot, msg.history);
+      if (folded && msg.history) emit("history:delta", msg.history);
       emit("snapshot", { reason: msg.reason, snapshot: snap });
       notifySubs();
-    } else if (msg.kind === "prose:delta") {
-      snap = Object.assign({}, snap, { turn: Object.assign({}, snap.turn, { prose: msg.prose, number: msg.turnNumber }) });
-      emit("prose:delta", msg);
+    } else if (msg.kind === "draft") {
+      with_({ draft: msg.draft });
+      emit("draft", msg.draft);
+      notifySubs();
+    } else if (msg.kind === "draft:delta") {
+      if (snap.draft && snap.draft.runId === msg.runId) with_({ draft: Object.assign({}, snap.draft, { text: msg.text }) });
+      emit("draft:delta", { runId: msg.runId, delta: msg.delta, text: msg.text });
       notifySubs();
     } else if (msg.kind === "status:change") {
-      snap = Object.assign({}, snap, { status: msg.status });
+      with_({ status: msg.status });
       emit("status:change", msg.status);
       notifySubs();
     } else if (msg.kind === "state:patch") {
-      snap = Object.assign({}, snap, {
+      with_({
         state: msg.after,
         derived: msg.derived,
         meta: msg.meta,
-        turn: Object.assign({}, snap.turn, { events: msg.events })
+        turn: snap.turn ? Object.assign({}, snap.turn, { events: msg.events }) : snap.turn
       });
       emit("state:patch", msg);
       notifySubs();
     } else if (msg.kind === "theater:update") {
-      var nextTheaters = Object.assign({}, snap.theaters);
-      nextTheaters[msg.theaterId] = msg.value;
-      var patch = { theaters: nextTheaters };
-      if (singleConsumed === msg.theaterId) patch.value = msg.value;
-      snap = Object.assign({}, snap, patch);
+      if (snap.turn) {
+        var theaters = Object.assign({}, snap.turn.theaters);
+        theaters[msg.theaterId] = msg.value;
+        var patch = { turn: Object.assign({}, snap.turn, { theaters: theaters }) };
+        if (singleConsumed === msg.theaterId) patch.value = msg.value;
+        with_(patch);
+      }
       emit("theater:update", msg);
       notifySubs();
     } else if (msg.kind === "theme:change") {
-      snap = Object.assign({}, snap, { theme: { scheme: msg.scheme } });
+      with_({ theme: { scheme: msg.scheme } });
       emit("theme:change", msg);
       notifySubs();
     } else if (msg.kind === "composer:change") {
-      snap = Object.assign({}, snap, { composer: { text: msg.text, note: msg.note } });
+      with_({ composer: { text: msg.text, note: msg.note } });
       emit("composer:change", msg);
       notifySubs();
     } else if (msg.kind === "ack") {
@@ -133,11 +162,16 @@ const buildPreludeScript = (initialSnapshot: FrontendSnapshot, singleConsumed: s
       if (!entry) return;
       delete pending[msg.reqId];
       if (msg.snapshot) {
-        snap = msg.snapshot;
+        takeSnapshot("update", msg.snapshot);
         notifySubs();
       }
-      if (msg.ok) entry.resolve(msg.snapshot || snap);
-      else entry.reject(new Error(msg.error || "rpc-failed"));
+      if (msg.ok) entry.resolve(msg.value !== undefined ? msg.value : snap);
+      else {
+        var err = new Error(msg.error || "rpc-failed");
+        if (msg.code) err.code = msg.code;
+        if (msg.revision) err.revision = msg.revision;
+        entry.reject(err);
+      }
     }
   }
   function rpc(call) {
@@ -146,6 +180,18 @@ const buildPreludeScript = (initialSnapshot: FrontendSnapshot, singleConsumed: s
       pending[id] = { resolve: resolve, reject: reject };
       post({ kind: "rpc", reqId: id, call: call });
     });
+  }
+  function command(c) {
+    var cmd = Object.assign({}, c);
+    if (cmd.expectedRevision === undefined && snap.revision) cmd.expectedRevision = snap.revision;
+    return rpc({ method: "command", command: cmd });
+  }
+  function at(cmd, nodeId) {
+    if (nodeId !== undefined && nodeId !== null) cmd.node = nodeId;
+    return cmd;
+  }
+  function lineOf(input) {
+    return typeof input === "string" ? { text: input } : input;
   }
   window.addEventListener("message", function(ev) {
     if (port) return;
@@ -199,25 +245,82 @@ const buildPreludeScript = (initialSnapshot: FrontendSnapshot, singleConsumed: s
     lightbox: function(catalog, item) {
       post({ kind: "lightbox", catalog: String(catalog), item: String(item) });
     },
-    send: function(text, opts) {
-      var call = { method: "send", text: String(text) };
-      if (opts && typeof opts.note === "string") call.note = opts.note;
-      if (opts && Array.isArray(opts.invoke)) call.invoke = opts.invoke;
-      return rpc(call);
-    },
-    demand: function(theaterId) {
-      return rpc({ method: "demand", theaterId: String(theaterId) });
+    perform: function(cmd) { return command(cmd); },
+    advance: function(turn) {
+      var t = turn || {};
+      var cmd = { kind: "advance" };
+      if (t.parent !== undefined) cmd.parent = t.parent;
+      if (t.input !== undefined) cmd.input = lineOf(t.input);
+      if (t.action !== undefined) cmd.action = t.action;
+      if (t.facts !== undefined) cmd.facts = t.facts;
+      if (t.prose !== undefined) cmd.prose = t.prose;
+      if (t.stages !== undefined) cmd.stages = t.stages;
+      return command(cmd);
     },
     act: function(type, payload) {
-      var call = { method: "act", type: String(type) };
-      if (payload !== undefined) call.payload = payload;
+      var action = { type: String(type) };
+      if (payload !== undefined) action.payload = payload;
+      return command({ kind: "act", action: action });
+    },
+    send: function(text, options) {
+      var input = { text: String(text) };
+      var o = options || {};
+      if (o.note !== undefined) input.note = String(o.note);
+      if (o.invoke !== undefined) input.invoke = o.invoke;
+      return command({ kind: "advance", input: input });
+    },
+    setField: function(patches, nodeId) { return command(at({ kind: "setField", patches: patches }, nodeId)); },
+    greet: function(opening) {
+      var o = opening || {};
+      var cmd = { kind: "greet" };
+      if (o.greeting !== undefined) cmd.greeting = o.greeting;
+      if (o.patches !== undefined) cmd.patches = o.patches;
+      if (o.note !== undefined) cmd.note = o.note;
+      return command(cmd);
+    },
+    swipe: function(nodeId) { return command(at({ kind: "swipe" }, nodeId)); },
+    reword: function(options) {
+      var o = options || {};
+      var cmd = { kind: "reword" };
+      if (o.note !== undefined) cmd.note = o.note;
+      return command(at(cmd, o.nodeId));
+    },
+    edit: function(options) {
+      var o = options || {};
+      var cmd = { kind: "edit" };
+      if (o.text !== undefined) cmd.text = o.text;
+      if (o.input !== undefined) cmd.input = lineOf(o.input);
+      return command(at(cmd, o.nodeId));
+    },
+    checkout: function(nodeId) { return command({ kind: "checkout", node: nodeId === undefined ? null : nodeId }); },
+    retry: function(nodeId) { return command(at({ kind: "runStage", stage: "narrate" }, nodeId)); },
+    demand: function(theaterId, nodeId) {
+      return command(at({ kind: "runStage", stage: "theater", product: String(theaterId) }, nodeId));
+    },
+    setNote: function(note, nodeId) {
+      return command(at({ kind: "setNote", key: note.key, summary: note.summary, body: note.body }, nodeId));
+    },
+    forgetNote: function(key, nodeId) { return command(at({ kind: "forgetNote", key: String(key) }, nodeId)); },
+    previewAct: function(type, payload, options) {
+      var o = options || {};
+      var call = { method: "previewAct", action: { type: String(type) } };
+      if (payload !== undefined) call.action.payload = payload;
+      if (o.state !== undefined) call.state = o.state;
+      if (o.seed !== undefined) call.seed = o.seed;
       return rpc(call);
     },
-    retry: function(nodeId) {
-      var call = { method: "retry" };
-      if (nodeId !== undefined) call.nodeId = nodeId;
-      return rpc(call);
+    earlier: function(count) {
+      var held = snap.history;
+      if (!held || !held.length) return Promise.resolve([]);
+      return rpc({ method: "earlier", before: held[0].id, count: count }).then(function(entries) {
+        if (entries.length && snap.history === held) {
+          with_({ history: entries.concat(held) });
+          notifySubs();
+        }
+        return entries;
+      });
     },
+    foldHistory: foldHistory,
     stop: function() {
       var runId = snap.status && snap.status.runId;
       if (typeof runId === "string") post({ kind: "control", signal: { action: "stop", runId: runId } });
@@ -263,7 +366,7 @@ ${html}
 </html>`
 
 export interface BuildDocumentOptions {
-  readonly view: Pick<ViewSpec, "id" | "consumes" | "html" | "css" | "script">
+  readonly view: Pick<ViewSpec, "id" | "consumes" | "html" | "css" | "script" | "history">
   readonly snapshot: FrontendSnapshot
   readonly mediaOrigin?: string
 }
@@ -274,8 +377,13 @@ export interface BuildDocumentOptions {
  * things, first in its head: the CSP and the `window.tavern` prelude. The view's own `css` and `script` close its head
  * and its body.
  */
-export const buildFrontendDocument = ({ view, snapshot, mediaOrigin }: BuildDocumentOptions): string => {
+export const buildFrontendDocument = ({ view, snapshot: whole, mediaOrigin }: BuildDocumentOptions): string => {
   const singleConsumed = view.consumes?.length === 1 ? view.consumes[0] : undefined
+  // the first snapshot carries the history window the view declared (history.ts), never more of the line
+  const snapshot =
+    whole.history && view.history !== undefined
+      ? { ...whole, history: historyWindow(whole.history, view.history) }
+      : whole
   const csp = buildFrontendCsp(collectMediaOrigins(snapshot, mediaOrigin))
   const host = [
     `<meta http-equiv="Content-Security-Policy" content="${csp}">`,

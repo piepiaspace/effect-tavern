@@ -25,6 +25,7 @@ import {
   transpileViewScript,
   viewMount,
   ViewSpec,
+  type CommittedTurnView,
 } from "../src/frontend/index.ts"
 import { validateCard } from "../src/author.ts"
 import { CardId, NodeId, ProductId } from "../src/ids.ts"
@@ -32,6 +33,18 @@ import { lint } from "../src/lint.ts"
 import { compileState } from "../src/state.ts"
 
 const decodeView = Schema.decodeUnknownSync(ViewSpec, { onExcessProperty: "error" })
+const committed = (
+  t: Pick<CommittedTurnView, "id" | "number" | "prose"> & Partial<CommittedTurnView>,
+): CommittedTurnView => ({
+  parentId: null,
+  input: { text: "" },
+  proseStatus: "generated",
+  theaters: {},
+  told: [],
+  events: [],
+  sources: [],
+  ...t,
+})
 
 describe("frontend/schema", () => {
   it("computes effective surface, residency, and non-overlapping latest/past windows", () => {
@@ -60,6 +73,7 @@ describe("frontend/schema", () => {
     const latest = decodeView({ id: "hud", consumes: ["status"], residency: "latest", html: "" })
     const past = decodeView({ id: "past", consumes: ["status"], residency: "past", html: "" })
     const turn = decodeView({ id: "turn", consumes: ["status"], html: "" })
+    const empty = decodeView({ id: "empty", consumes: ["status"], mountOnEmpty: true, html: "" })
 
     expect(viewMount(latest, { applies: false, head: true, theater: { status: 1 } })).toBe("guard-false")
     expect(viewMount(latest, { applies: true, head: false, theater: { status: 1 } })).toBe("latest-not-head")
@@ -71,6 +85,9 @@ describe("frontend/schema", () => {
 
     expect(viewMount(turn, { applies: true, head: false, theater: {} })).toBe("turn-nothing")
     expect(viewMount(turn, { applies: true, head: false, theater: { status: 1 } })).toBeUndefined()
+    expect(viewMount(empty, { applies: true, head: true, theater: {} })).toBeUndefined()
+    expect(viewMount(empty, { applies: true, head: false, theater: {} })).toBeUndefined()
+    expect(viewMount(empty, { applies: false, head: true, theater: {} })).toBe("guard-false")
   })
 })
 
@@ -80,8 +97,14 @@ describe("frontend/protocol", () => {
     const okAct = decodeGuestMessage({
       kind: "rpc",
       reqId: 1,
-      call: { method: "act", type: "buy", payload: { item: "potion" } },
+      call: { method: "command", command: { kind: "act", action: { type: "buy", payload: { item: "potion" } } } },
     })
+    const okPreview = decodeGuestMessage({
+      kind: "rpc",
+      reqId: 2,
+      call: { method: "previewAct", action: { type: "buy" }, state: { gold: 3 }, seed: 7 },
+    })
+    const okEarlier = decodeGuestMessage({ kind: "rpc", reqId: 3, call: { method: "earlier", before: 4, count: 10 } })
     const okDiag = decodeGuestMessage({
       kind: "diagnostic",
       diagnostic: { kind: "runtime-error", viewId: "hud", message: "boom", line: 4, column: 2 },
@@ -90,6 +113,23 @@ describe("frontend/protocol", () => {
 
     expect(Option.isSome(okReady)).toBe(true)
     expect(Option.isSome(okAct)).toBe(true)
+    expect(okPreview).toEqual(
+      Option.some({
+        kind: "rpc",
+        reqId: 2,
+        call: { method: "previewAct", action: { type: "buy" }, state: { gold: 3 }, seed: 7 },
+      }),
+    )
+    expect(Option.isSome(okEarlier)).toBe(true)
+    expect(decodeGuestMessage({ kind: "resync" })).toEqual(Option.some({ kind: "resync" }))
+    for (const call of [
+      { method: "act", type: "buy" }, // v1's shape: a command is one of the algebra's
+      { method: "command", command: { node: 1 } },
+      { method: "previewAct", action: { type: 3 } },
+      { method: "previewAct", action: { type: "x" }, seed: 1.5 },
+      { method: "earlier", before: 4, count: 0 },
+    ])
+      expect(Option.isNone(decodeGuestMessage({ kind: "rpc", reqId: 9, call })), JSON.stringify(call)).toBe(true)
     expect(Option.isSome(okDiag)).toBe(true)
     expect(Option.isNone(bad)).toBe(true)
     expect(decodeGuestMessage({ kind: "ready", height: 120, width: 360 })).toEqual(Option.some({ kind: "ready" }))
@@ -278,16 +318,25 @@ describe("frontend/project", () => {
     const views = [
       decodeView({ id: "hud", residency: "latest", consumes: ["notes"], html: "" }),
       decodeView({ id: "past-notes", residency: "past", consumes: ["notes"], html: "" }),
+      decodeView({ id: "empty-options", consumes: ["options"], mountOnEmpty: true, html: "" }),
       decodeView({ id: "map", surface: "dock", consumes: ["radar"], html: "" }),
     ]
 
     expect(eligibleLatestViews(views, { theater: {} }).map((v) => v.id)).toEqual(["hud"])
-    expect(eligibleNodeViews(views, { head: true, theater: { notes: "a" } })).toEqual([])
-    expect(eligibleNodeViews(views, { head: false, theater: { notes: "a" } }).map((v) => v.id)).toEqual(["past-notes"])
+    expect(eligibleNodeViews(views, { head: true, theater: { notes: "a" } }).map((v) => v.id)).toEqual([
+      "empty-options",
+    ])
+    expect(eligibleNodeViews(views, { head: false, theater: { notes: "a" } }).map((v) => v.id)).toEqual([
+      "past-notes",
+      "empty-options",
+    ])
     expect(eligibleSurfaceViews(views, "dock", { theater: {} }).map((v) => v.id)).toEqual(["map"])
 
-    expect([...claimedNodeTheaters(views, { head: true, theater: {} })].sort()).toEqual(["notes", "radar"])
-    expect([...claimedNodeTheaters(views, { head: false, theater: { notes: "a" } })]).toEqual(["notes"])
+    expect([...claimedNodeTheaters(views, { head: true, theater: {} })].sort()).toEqual(["notes", "options", "radar"])
+    expect([...claimedNodeTheaters(views, { head: false, theater: { notes: "a" } })].sort()).toEqual([
+      "notes",
+      "options",
+    ])
   })
 
   it("projects media dictionaries and snapshot fields including single-consume value alias", () => {
@@ -304,13 +353,14 @@ describe("frontend/project", () => {
       latest: true,
       interactive: true,
       status: { phase: "idle", busy: false, streaming: false, runId: null },
+      revision: "r.1",
       state: { hp: 10 },
-      theaters: { memo: "hello" },
-      turn: { id: 1, number: 1, prose: "Once upon a time" },
+      turn: committed({ id: 1, number: 1, prose: "Once upon a time", theaters: { memo: "hello" } }),
       media,
     })
     expect(snap.value).toBe("hello")
-    expect(snap.turn.prose).toBe("Once upon a time")
+    expect(snap.turn?.prose).toBe("Once upon a time")
+    expect(snap.draft).toBeNull()
   })
 })
 
@@ -324,15 +374,16 @@ describe("frontend/document", () => {
       id: "hud",
       html: `<div class="panel" id="root"></div>`,
       css: `.panel { padding: 8px; }`,
-      script: `const label: string = tavern.current.turn.prose; document.getElementById("root")!.textContent = label;`,
+      script: `const label: string = tavern.current.turn?.prose ?? ""; document.getElementById("root")!.textContent = label;`,
     })
     const snap = projectFrontendSnapshot({
       view,
       latest: true,
       interactive: true,
       status: { phase: "idle", busy: false, streaming: false, runId: null },
+      revision: "r.1",
       state: { note: "</script><script>alert(1)</script>" },
-      turn: { id: 1, number: 1, prose: "hi" },
+      turn: committed({ id: 1, number: 1, prose: "hi" }),
     })
 
     const doc = buildFrontendDocument({ view, snapshot: snap })
@@ -357,7 +408,8 @@ describe("frontend/document", () => {
       interactive: true,
       status: { phase: "idle", busy: false, streaming: false, runId: null },
       state: {},
-      turn: { id: 0, number: 0, prose: "" },
+      revision: "r.0",
+      turn: null,
     })
     const doc = buildFrontendDocument({ view, snapshot: snap, mediaOrigin: "https://tavern.local:8443/path" })
     expect(doc).toContain("<title>Game</title>")
@@ -374,7 +426,8 @@ describe("frontend/document", () => {
       interactive: true,
       status: { phase: "idle", busy: false, streaming: false, runId: null },
       state: {},
-      turn: { id: 0, number: 0, prose: "" },
+      revision: "r.0",
+      turn: null,
       media: {
         portraits: {},
         catalogs: {
@@ -418,7 +471,7 @@ describe("frontend/document", () => {
       greetings: [{ text: "Opening." }],
       lore: [],
       guard: [],
-      views: [decodeView({ id: "stage_main", surface: "stage", html: "<div>stage</div>" })],
+      views: [decodeView({ id: "stage_main", surface: "stage", history: "all", html: "<div>stage</div>" })],
     }
     const input = await viewNode(card, {
       scenario: {
@@ -428,7 +481,7 @@ describe("frontend/document", () => {
     })
     const reports = previewFrontendViews(input)
     expect(reports[0]?.mounted).toBe(true)
-    expect(reports[0]?.snapshot?.turn.number).toBe(2)
+    expect(reports[0]?.snapshot?.turn?.number).toBe(2)
     expect(reports[0]?.snapshot?.history?.length).toBe(2)
     expect(reports[0]?.snapshot?.history?.map((h) => h.number)).toEqual([1, 2])
   })
@@ -599,7 +652,8 @@ describe("frontend/document: a neutral viewport", () => {
       interactive: true,
       status: { phase: "idle", busy: false, streaming: false, runId: null },
       state: {},
-      turn: { id: 0, number: 0, prose: "" },
+      revision: "r.0",
+      turn: null,
       scheme,
     })
   const styles = (doc: string) => [...doc.matchAll(/<style\b([^>]*)>/gi)].map((m) => m[1].trim())
@@ -694,7 +748,8 @@ describe("frontend/document regression guards", () => {
       interactive: true,
       status: { phase: "idle", busy: false, streaming: false, runId: null },
       state: {},
-      turn: { id: 0, number: 0, prose: "" },
+      revision: "r.0",
+      turn: null,
       scheme: "dark",
     })
     const doc = buildFrontendDocument({ view, snapshot: snap })

@@ -14,6 +14,7 @@ import type {
   TimelineEvent as Event,
   TimelineNode as Node,
 } from "@effect-tavern/runtime/src/projection.ts"
+import type { Revision } from "@effect-tavern/runtime/src/revision.ts"
 import type { Phase } from "@effect-tavern/runtime/src/session.ts"
 import * as Atom from "./atom.ts"
 import { storyCard } from "./card-view.ts"
@@ -33,6 +34,9 @@ export type Draft = SharedDraft & { composition?: DraftModel; thinking?: boolean
 export type Wire = Event | ({ kind: "error" } & Failure) | Attach | { kind: "streamEnd" }
 
 export const log = Atom.make<L.Log<Node>>(L.of<Node>())
+/** The revision the story stood at in what the client last read of it (`GET /nodes`, a change on a stream): what a
+ *  view's write names it decided on (runtime revision.ts). Null before the story is read. */
+export const revision = Atom.make<Revision | null>(null)
 export const draft = Atom.make<Draft | null>(null)
 /** A draft is open, and the node it hangs under (`undefined` with none; `null` is a draft at the root). Prose streams
  *  into `draft` every frame: a reader that only asks whether one is open, or where, reads these and sleeps through it. */
@@ -76,7 +80,11 @@ export const runPlan = Atom.make<ExecutionPlan | null>(null)
 export const storyPlan = (): StandingPlan | undefined => runPlan() ?? storyCard.current?.plan
 /** Marks an optimistic checkout Log reference so persistent views wait for the server's authoritative state. */
 const optimisticCheckouts = new WeakSet<L.Log<Node>>()
+const checkedOutTo = Atom.make<Id | null>(null)
+export const checkoutTarget = (): Id | null => checkedOutTo()
+export const clearCheckoutTarget = (): void => checkedOutTo.set(() => null)
 export const markOptimisticCheckout = (l: L.Log<Node>): void => {
   optimisticCheckouts.add(l)
+  checkedOutTo.set(() => l.head)
 }
 export const isOptimisticCheckout = (l: L.Log<Node>): boolean => optimisticCheckouts.has(l)

@@ -96,7 +96,7 @@ test("a field set by hand, then a purchase: the purchase reads the set value, an
   S.greet({ text: "The shop." })
   const t = await Effect.runPromise(outcome(S.advance({ input: { text: "I look around." } })))
   S.setField(t.id, [{ op: "replace", path: "/potions", value: 0 }])
-  S.amendAct(t.id, { type: "buy" })
+  S.act(t.id, { type: "buy" })
   const state = () => S.node(t.id).state as Shop
   assert.deepEqual([state().potions, state().purse.gold, state().mood], [1, 15, "tense"])
   const amendments = JSON.stringify(S.log.nodes.get(t.id)!.amendments)
@@ -148,8 +148,8 @@ test("every action on a node draws its own seed, kept with it; a reword copies t
   const S = shopSession(() => ({}))
   S.greet({ text: "The shop." })
   const t = await Effect.runPromise(outcome(S.advance({ input: { text: "I roll." }, action: { type: "roll" } })))
-  S.amendAct(t.id, { type: "roll" })
-  S.amendAct(t.id, { type: "roll" })
+  S.act(t.id, { type: "roll" })
+  S.act(t.id, { type: "roll" })
   const node = S.log.nodes.get(t.id)!
   const seeds = [node.pre!.act!.seed, ...node.amendments!.map((a) => (a.kind === "act" ? a.seed : -1))]
   assert.deepEqual(seeds, [actSeed(t.id, 1), actSeed(t.id, 2), actSeed(t.id, 3)])

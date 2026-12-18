@@ -78,7 +78,7 @@ export const dreamerFor = (
             story.handed.delete(base)
             return
           }
-          const change = scene.amend(base, (cur) => ({ node: { ...cur, handoff }, fold: false }), emit)!
+          const change = scene.amend(base, (cur) => ({ node: { ...cur, handoff }, fold: false, quiet: true }), emit)!
           yield* emit({ kind: "change", ...change })
         }).pipe(Effect.onInterrupt(() => Effect.sync(() => void story.handed.delete(base)))),
       (left) => {
@@ -144,6 +144,7 @@ export const dreamerFor = (
               },
               fold: false,
               bodies,
+              quiet: true,
             }),
             emit,
           )!
