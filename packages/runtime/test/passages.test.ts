@@ -224,7 +224,8 @@ test("a passage opens a new window over the state it carries on", async () => {
     outcome(R.advance({ parent: failedPassage.id, input: { text: "continue after a failed passage" } })),
   )
   assert.ok([...R.log.nodes.values()].some((t) => t.parent === failedPassage.id))
-  // A dynamic passage reads its own opening and the new window from lookup through record, before its node exists.
+  // A dynamic passage reads its own opening and the new window from lookup through record, on the node written pending
+  // before them.
   const dynamicCard: Card = {
     ...card,
     state: { ...card.state!, initial: { clock: 1, scene: { place: "old-world-place" } } },

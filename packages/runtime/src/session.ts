@@ -84,8 +84,8 @@ export type Routing = {
 export type Pair = typeof Pair.Type
 
 export type { Node } from "./derived.ts" // internal complete projection; clients use projection.ts
-/** Where a narration's prose streams before its node lands: under `parent`, with the turn's line (a passage's has
- *  none). A narrate stage with no target goes on in the draft already open (a continuation). */
+/** Where a narration's prose streams before it is written onto its pending node: under `parent`, with the turn's
+ *  line (a passage's has none). A narrate stage with no target goes on in the draft already open (a continuation). */
 export interface DraftTarget {
   readonly parent: NodeId | null
   readonly input: Input

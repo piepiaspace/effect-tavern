@@ -35,7 +35,7 @@ CONSTANTS
   MaxSceneRev,
   CheckSameSceneOnKeep,  \* TRUE: dreamer.ts checks sameScene before commit; FALSE: pre-fix bug
   RetriggerPendingKeep,  \* TRUE: turn.ts remembers pendingKeep while a job runs; FALSE: pre-fix bug
-  CancelDreamOnOff       \* TRUE: switching dreaming off ends a dream in flight; FALSE: bug
+  CancelDreamOnOff       \* TRUE: a policy closing `dream` ends a dream in flight; FALSE: bug
 
 VARIABLES
   head,                  \* 0..MaxTurns: current branch tip (active nodes are 1..head)
@@ -46,7 +46,7 @@ VARIABLES
   tried,                 \* [1..MaxTurns -> BOOLEAN]: story.tried membership (dreams)
   handed,                \* [1..MaxTurns -> BOOLEAN]: story.handed membership (handoffs)
   handoffAt,             \* 0..MaxTurns: latest node holding a committed prose handoff (0 = none)
-  dreamingOn,            \* BOOLEAN: the story's effective dreaming switch
+  dreamingOn,            \* BOOLEAN: the plan at the node opens `dream` (the story's policy over the card's)
 
   mfActive,              \* BOOLEAN: prepareMotifs fiber in flight
   mfNode,                \* 0..MaxTurns: target node of in-flight prepareMotifs

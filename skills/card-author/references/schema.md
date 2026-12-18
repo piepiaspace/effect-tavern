@@ -53,7 +53,7 @@ Source of truth: `packages/runtime/src/card.ts`, `state.ts`, `state-check.ts`, `
   - Evaluated first-match-wins, non-reentrantly, after a player turn's `record` commits.
   - Patches set values; they never compute. A counter is an append (`{ op: add, path: /days/-, value: … }`) that `logic.derive` counts.
   - `boundary: true` starts a new transcript window (a chapter break): narrator history and `window`-resident lore restart while state and lore floors keep folding over the whole path.
-  - `end: true` marks the passage node `end: "over"`.
+  - `end: true` ends the story at the passage's node (`over: "passage"`): no turn follows it.
 
 ### 4. `state`, `logic` & `over`
 
