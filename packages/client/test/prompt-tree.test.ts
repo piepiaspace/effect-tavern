@@ -557,7 +557,6 @@ test("The delivery tool and the wrap (#220, #221): the preview as the outline dr
   const sandboxCard = {
     id: CardId.make("sandbox"),
     fiction: [{ id: "shore", text: "The shore at dawn." }],
-    rules: { fields: [] },
     greetings: [],
     guard: [],
     lore: [],
