@@ -178,7 +178,7 @@ views:
       tavern.on("composer:change", (c) => {
         if (c.text !== "SEND_AND_STOP" || armed) return
         armed = true
-        tavern.send("走吧。").then(
+        tavern.advance({ input: "走吧。" }).then(
           () => tavern.fill("SENT:ok"),
           (e) => tavern.fill("SENT:" + String(e && e.message)),
         )
