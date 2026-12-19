@@ -85,7 +85,7 @@ export const STRINGIFY_JSON_SOURCE = String.raw`function stringifyJson(value) {
   })
 }`
 
-export function stringifyJson(value: unknown): string | undefined {
+function stringifyJson(value: unknown): string | undefined {
   return JSON.stringify(value, (_key, v: unknown) => {
     if (
       v === undefined ||

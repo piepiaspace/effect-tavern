@@ -33,7 +33,7 @@ const routeOf = (on: OwnModels): RouteModels => {
 }
 
 /** `work` on the caller's own models, with its sandbox when it has one. */
-export const onModels = <A, E>(call: OwnModels, work: Effect.Effect<A, E, ModelRouter>): Effect.Effect<A, E> =>
+const onModels = <A, E>(call: OwnModels, work: Effect.Effect<A, E, ModelRouter>): Effect.Effect<A, E> =>
   routed(work, routeOf(call), call.sandbox)
 
 /** The door's call on the caller's own models. */
