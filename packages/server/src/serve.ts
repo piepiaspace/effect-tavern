@@ -579,7 +579,7 @@ export const handle = (
       .handle("nodes", ({ headers }) => {
         const story = requireStory(headers["x-tavern-story"])
         if (typeof story !== "number") return Effect.succeed(story)
-        return reply(() => ({ ...lib.session(story).timeline(), revision: lib.session(story).revision() }))
+        return reply(() => lib.session(story).timeline())
       })
       .handle("nodeDetail", ({ headers, params }) => onNode(headers, params, ({ s, id }) => s.detail(id)))
       .handle("nodeTrace", ({ headers, params }) => onNode(headers, params, ({ story, id }) => lib.trace(story, id)))

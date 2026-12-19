@@ -558,10 +558,10 @@ test("Legacy card without media: no `media` key on cardView or TimelineNode; cat
     { id: "ledger_witness", catalog: "witness", item: "seen_ledger" },
   ])
   // Verify full equivalence across incremental projections, `S.timeline()`, and a freshly reopened session over `store`!
-  const fullTimeline = S.timeline()
+  const fullTimeline = { ...S.timeline(), revision: "" } // the revision is the holder's clock: a reopened one counts its own
   assert.deepEqual(fullTimeline.nodes, [incG0, incN1, incN2])
   const reopened = makeSession({ card: ferryCard, rows: () => ({}), model: () => scripted, store })
-  assert.deepEqual(reopened.timeline(), fullTimeline)
+  assert.deepEqual({ ...reopened.timeline(), revision: "" }, fullTimeline)
   // Replay the same journal after the author removes an item from the catalog.
   {
     const card = decodeCard({

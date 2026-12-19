@@ -291,6 +291,7 @@ it.effect(
       const edited = yield* outcome(s.perform({ kind: "edit", node: told.id, text: "They stay." }))
       assert.deepEqual([records.length, prose(edited), edited.sibling], [recorded + 1, "They stay.", "edit"])
       assert.deepEqual(edited.record?.patches, [{ op: "replace", path: "/scene/place", value: "harbor" }])
+      assert.deepEqual([s.timelineNode(told.id).plan?.record, s.timelineNode(opening).plan], [true, undefined])
       const greeting = yield* outcome(s.perform({ kind: "edit", node: opening, text: "New opening" }))
       assert.deepEqual(
         [records.length, prose(greeting), greeting.record, greeting.parent],

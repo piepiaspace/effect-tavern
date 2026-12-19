@@ -7,9 +7,9 @@ import type { WindowBudgetPolicy } from "@effect-tavern/runtime/src/budget.ts"
 import type { Card } from "@effect-tavern/runtime/src/card.ts"
 import { RunId } from "@effect-tavern/runtime/src/ids.ts"
 import type { Rows } from "@effect-tavern/runtime/src/layer.ts"
-import type * as Log from "@effect-tavern/runtime/src/log.ts"
+import type { TimelineSnapshot } from "@effect-tavern/runtime/src/api.ts"
 import type { PipelinePolicy } from "@effect-tavern/runtime/src/plan.ts"
-import type { Failure, RunStart, TimelineEvent, TimelineNode } from "@effect-tavern/runtime/src/projection.ts"
+import type { Failure, RunStart, TimelineEvent } from "@effect-tavern/runtime/src/projection.ts"
 import { Rejected } from "@effect-tavern/runtime/src/rejected.ts"
 import * as Commands from "@effect-tavern/runtime/src/session-command.ts"
 import { makeSession, type Phase, type Session } from "@effect-tavern/runtime/src/session.ts"
@@ -20,10 +20,12 @@ import { decisionOf, modelOf, type BoundDecision, type ModelLike } from "../mode
 import { isTavern, send, sse, TavernError, type Tavern } from "../remote.ts"
 import type { Sandbox } from "../run.ts"
 
-/** A command as JSON: the runtime's `SessionCommand` with its ids as plain numbers and strings. */
-export type SessionCommand = typeof Commands.SessionCommand.Encoded
+/** A command as JSON: the runtime's `WireCommand` with its ids as plain numbers and strings; a `node` left out is the
+ *  head when it runs, an `expectedRevision` the revision it was decided on (a stale one answers `stale-revision`). */
+export type SessionCommand = typeof Commands.WireCommand.Encoded
 export type { StoryStore, StoryStoreJson } from "@effect-tavern/runtime/src/story-store.ts"
 export type { TimelineNode } from "@effect-tavern/runtime/src/projection.ts"
+export type { TimelineSnapshot } from "@effect-tavern/runtime/src/api.ts"
 export { createStoryStore } from "@effect-tavern/runtime/src/story-store.ts"
 
 /** What a command does, as a reader reads it; a failure is its last event. */
@@ -37,8 +39,9 @@ export interface StorySession {
   readonly execute: (command: SessionCommand) => Stream.Stream<StoryEvent>
   /** Stops the run named, or whatever runs now. */
   readonly stop: (runId?: string) => Effect.Effect<Stopped, TavernError>
-  /** Every node of the story and where it stands. */
-  readonly timeline: Effect.Effect<Log.Snapshot<TimelineNode>, TavernError>
+  /** Every node of the story and where it stands: its head, its `revision` (a command's `expectedRevision`), and
+   *  whether it is `empty` and how a view may open on it. */
+  readonly timeline: Effect.Effect<TimelineSnapshot, TavernError>
 }
 
 /** A story run here: a card, the models its stages run on, and where it is kept. */
@@ -174,7 +177,7 @@ const remote = ({ tavern: t, story }: RemoteStory): StorySession => {
         json<{ stopped: Stopped }>(`/stop${runId === undefined ? "" : `?runId=${encodeURIComponent(runId)}`}`, "POST"),
         (r) => r.stopped,
       ),
-    timeline: json<Log.Snapshot<TimelineNode>>("/nodes", "GET"),
+    timeline: json<TimelineSnapshot>("/nodes", "GET"),
   }
 }
 

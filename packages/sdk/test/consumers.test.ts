@@ -176,6 +176,8 @@ test("level 3: a story runs by commands over the app's own store, and goes on af
   const landed = runs[1].flatMap((e) => (e.kind === "change" && e.node ? [e.node] : []))
   assert.ok(landed.length > 0)
   assert.equal(timeline.nodes.length, 2)
+  // where the story stands, as the server's GET /nodes says it: a command's expectedRevision, and the story before it
+  assert.deepEqual([typeof timeline.revision, typeof timeline.empty], ["string", "object"])
   // a second command while none runs, on a store opened again from its JSON: the story goes on from where it was
   const after = await resume(story, saved, "Step inside.")
   assert.ok(!after.run.some((e) => e.kind === "error"))

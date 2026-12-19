@@ -77,6 +77,8 @@ import { InputsTab } from "../src/inputs-tab.tsx"
 import { PromptsTab } from "../src/prompts-tab.tsx"
 import * as Log from "@effect-tavern/runtime/src/log.ts"
 import { makeCardView, makeStoryRow, timelineNode } from "./fixtures.ts"
+/** The stages a turn's plan opened (runtime projection.ts `plan`): a turn the pipeline ran, not a static node. */
+const plan = { lookup: true, narrate: true, polish: false, record: true, theater: true, offstage: true, dream: true }
 import { createBrowserFixture } from "./fixture-runner.ts"
 import { quiet, touch, tracked, until } from "./settle.ts"
 import { Check, Plus } from "../src/icons.tsx"
@@ -344,8 +346,8 @@ render(
             stages: { narrate: { status: "failed", code: "upstream" } },
           }}
         />
-        <StageMenu node={{ ...timelineNode(1, null, "正文"), canUnpolish: true }} n={1} />
-        <StageMenu node={timelineNode(3, null, "聊天")} n={3} />
+        <StageMenu node={{ ...timelineNode(1, null, "正文"), plan, canUnpolish: true }} n={1} />
+        <StageMenu node={{ ...timelineNode(3, null, "聊天"), plan }} n={3} />
         <StageMenu node={{ ...timelineNode(4, null, "开场", ""), canUnpolish: true }} n={4} />
       </footer>
       {/* Mount Confirm far down the page so top-layer viewport positioning is verified. */}
@@ -673,8 +675,10 @@ const run = async () => {
     active: 1,
     list: [{ id: 1, story: StoryId.make(1), card: priorCard.id, page: "reader", under: [] }],
   })
-  const missing = timelineNode(1, null, "正文")
-  const settled = { ...timelineNode(3, 1, "正文"), stages: { record: { status: "committed" as const } } }
+  // a turn made of an action alone (no line) whose plan opened record, stopped before it ran
+  const missing = { ...timelineNode(1, null, "正文", ""), plan }
+  const settled = { ...timelineNode(3, 1, "正文"), plan, stages: { record: { status: "committed" as const } } }
+  const opening = timelineNode(5, null, "开场", "")
   const settleButton = () =>
     [...document.querySelectorAll<HTMLButtonElement>("footer.actions button")].find(
       (b) => b.textContent === t("readings.settleTurn"),
@@ -685,6 +689,11 @@ const run = async () => {
   registry.set(log, Log.of({ nodes: [missing, settled], head: missing.id }))
   await quiet()
   check(settleButton()?.type === "button", "a head interrupted before its requested record offers settlement")
+  registry.set(log, Log.of({ nodes: [opening], head: opening.id }))
+  await quiet()
+  check(!settleButton(), "a static opening, which no plan ran on, owes no record")
+  registry.set(log, Log.of({ nodes: [missing, settled], head: missing.id }))
+  await quiet()
   registry.set(card, priorCard)
   await quiet()
   check(!settleButton(), "disabling the requested record removes the head action")

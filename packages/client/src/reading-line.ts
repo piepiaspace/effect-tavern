@@ -69,17 +69,15 @@ export const turnOf = (line: readonly Node[], id: Id): string => {
 
 export const prose = (n: Node): string => n.prose
 
-/** A missing record is actionable only on the visible reader's head: a player's turn with no record stage written,
- *  on a card whose state a record moves (runtime scene.ts: no state, no record). */
+/** A missing record is actionable only on the visible reader's head: a turn whose plan opened record and that has no
+ *  record outcome (it stopped before), on a card whose state a record moves (runtime scene.ts: no state, no record). */
 const unsettledHead = Atom.make((get) => {
   if (get(page) !== "reader") return null
   const tree = get(log)
   const head = tree.head
   if (head === null) return null
   const node = tree.nodes.get(head)
-  if (!node || node.stages?.record) return null
-  const { text, note, invoke } = node.input
-  if (!text && !note && !invoke?.length) return null
+  if (!node?.plan?.record || node.stages?.record) return null
   const view = storyCard.current
   return view && !compiledOf(view.state).isEmpty ? head : null
 })

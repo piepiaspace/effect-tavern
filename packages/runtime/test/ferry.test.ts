@@ -455,9 +455,10 @@ test("ferry & ri cards validate, project media/views, and preserve branch contra
     ])
 
     // Snapshot / reload equivalence across incremental `timelineNode` and a freshly opened session on `store`.
-    const snap = S.timeline()
+    // the revision is the holder's clock, not the story's: a reopened session counts its own
+    const snap = { ...S.timeline(), revision: "" }
     const reopened = makeSession({ card: ferry, rows: () => ({}), model: () => scripted, store })
-    assert.deepEqual(reopened.timeline(), snap)
+    assert.deepEqual({ ...reopened.timeline(), revision: "" }, snap)
     for (const node of snap.nodes) assert.deepEqual(S.timelineNode(node.id), node)
   }
 })

@@ -339,7 +339,8 @@ export const makeSession = ({
       const path = chain(id)
       return S.toTimeline(path.slice(0, -1), S.derived.at(path).node(false))
     },
-    timeline: (): Omit<TimelineSnapshot, "revision"> => {
+    /** Every node, and where the story stands: its head, its revision, whether it is empty (api.ts `TimelineSnapshot`). */
+    timeline: (): TimelineSnapshot => {
       const S = now()
       return {
         nodes: [...held.log.nodes.values()].map((t) => {
@@ -349,6 +350,7 @@ export const makeSession = ({
         head: held.log.head,
         next: held.log.next,
         empty: S.emptyStory(),
+        revision: story.revision(),
       }
     },
     revision: story.revision, // the revision the story stands at (revision.ts)

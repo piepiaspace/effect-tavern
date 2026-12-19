@@ -67,16 +67,8 @@ const StageMenuPopup = (props: { node: Node; n: number; polish: boolean; record:
 
 export const SettleTurn = (props: { node: Node }) => {
   const busy = read(working)
-  const record = () => !!props.node.stages?.record || !compiledOf(storyCard.current?.state).isEmpty
   return (
-    <Show
-      when={
-        !busy() &&
-        (props.node.input.text || props.node.input.note || props.node.input.invoke?.length) &&
-        record() &&
-        isUnsettledHead(props.node.id)
-      }
-    >
+    <Show when={!busy() && isUnsettledHead(props.node.id)}>
       <button type="button" class="btn ghost sm" onClick={() => turn.runStage(props.node.id, "record")}>
         {t("readings.settleTurn")}
       </button>
@@ -93,13 +85,7 @@ export const StageMenu = (props: { node: Node; n: number; lazy?: boolean; menuOn
     !!storyCard.current?.layer.lexicon?.some((e) => e.enabled !== false)
   const record = () => !!props.node.stages?.record || !compiledOf(storyCard.current?.state).isEmpty
   return (
-    <Show
-      when={
-        !busy() &&
-        (props.node.input.text || props.node.input.note || props.node.input.invoke?.length) &&
-        (polish() || record())
-      }
-    >
+    <Show when={!busy() && props.node.plan && (polish() || record())}>
       <Show when={!props.menuOnly && isUnsettledHead(props.node.id)}>
         <button type="button" class="btn ghost sm" onClick={() => turn.runStage(props.node.id, "record")}>
           {t("readings.settleTurn")}
