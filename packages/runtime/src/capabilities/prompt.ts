@@ -1,6 +1,7 @@
-// PromptCompiler: the documents a model reads, compiled with no model and no story. `compileNarrate` is the one narrate
-// assembly (a story's turn, the design-time Prompt Tree and an outside caller all read it); `compileOffstage` the
-// document of every other stage (lookup, direct, polish, record and its theaters) over the standing context it is given.
+// PromptCompiler: the documents a model reads, compiled with no model and no story. `assembleNarrate` is the one narrate
+// assembly, zoned as a call hands it to its provider; `compileNarrate` the request it makes, as the design-time Prompt
+// Tree and an outside caller read it; `compileOffstage` the document of every other stage (lookup, direct, polish,
+// record and its theaters) over the standing context it is given.
 import { CallCadenceRef, compileCache, type CacheMode, type CallCadence } from "@effect-tavern/provider/src/cache.ts"
 import type { Message, Model } from "@effect-tavern/provider/src/call.ts"
 import { signedOnly, wire } from "@effect-tavern/provider/src/messages.ts"
@@ -21,14 +22,14 @@ import { compileState } from "../state.ts"
 import { KnotId, type ProjectedStorybookKnot } from "../storybook.ts"
 import type { DeliveryToolTrace, MessageTrace, OmittedItem, SourceRef, WireErrorInfo, WrapTrace } from "../trace.ts"
 import { CapabilityError } from "./env.ts"
-import { traceSource, enrichSourceWhen, prepareHat, sourceForDelivery } from "./prompt-parts.ts"
+import { breakpointed, traceSource, enrichSourceWhen, prepareHat, sourceForDelivery } from "./prompt-parts.ts"
 
-export interface NarratePromptInput {
+export interface NarrateDocumentInput {
   card: Card
   resolvedTrace: ResolvedTrace
   hat?: Hat
-  /** The connection's say, and the cadence the call runs under: what its cache compiles from (provider cache.ts). */
-  wire: { format?: Format; prefill?: boolean; reasoningBack?: boolean; cache?: CacheMode; cadence: CallCadence }
+  /** The connection's say on what the wire takes. */
+  wire: { format?: Format; prefill?: boolean; reasoningBack?: boolean }
   state: Paths
   history: readonly Msg[]
   summarized: boolean
@@ -45,21 +46,54 @@ export interface NarratePromptInput {
   extraOmitted?: readonly OmittedItem[]
 }
 
-export interface CompiledPrompt {
+/** The narrate document as a call hands it to its provider: its messages carry their zones (provider cache.ts
+ *  `zoned`), which the provider compiles into the request it sends and reports through `onSend`. */
+export interface NarrateDocument {
   messages: Message[]
-  wiredMessages: Message[]
   traces: MessageTrace[]
   omitted: OmittedItem[]
   wireError?: WireErrorInfo
   /** request.ts `DetailedRequest`: the delivery tool under tool delivery, the wrapped context under wrap. */
   tool?: DeliveryToolTrace
   wrap?: WrapTrace & { messages: Message[] }
+}
+
+/** The narrate document as its request goes out: compiled for the vendor (no zones, its breakpoints on its traces), and
+ *  as the wire places it. */
+/** The materials of a request as it goes out: its cache compiles from the connection's setting and the cadence the call
+ *  runs under (provider cache.ts). */
+export interface NarratePromptInput extends NarrateDocumentInput {
+  wire: NarrateDocumentInput["wire"] & { cache?: CacheMode; cadence: CallCadence }
+}
+
+export interface CompiledPrompt extends NarrateDocument {
+  wiredMessages: Message[]
   /** `"off"` when the request writes no cache (provider cache.ts `CompiledCache.off`). */
   cache?: "off"
 }
 
-/** The narrate document, assembled the same for a story's turn, a design-time preview and a caller outside any story. */
+/** The narrate document for a design-time preview or a caller outside any story: what a call would send, compiled by the
+ *  provider's own pure compile (cache.ts `compileCache`) at the cadence the wire names. A call never takes this: it
+ *  hands `assembleNarrate`'s document to its provider, which compiles it once. */
 export const compileNarrate = (o: NarratePromptInput): CompiledPrompt => {
+  const { prefill, ...doc } = assembleNarrate(o)
+  const { format, cache: setting, cadence } = o.wire
+  const sent = compileCache({ format, setting, cadence, wrapped: !!doc.wrap }, doc.messages)
+  return {
+    ...doc,
+    messages: sent.messages,
+    wiredMessages: format ? wire(format, sent.messages, prefill) : sent.messages,
+    traces: breakpointed(doc.traces, sent.breakpoints),
+    ...(doc.wrap && {
+      wrap: { ...doc.wrap, messages: compileCache({ cadence, wrapped: true }, doc.wrap.messages).messages },
+    }),
+    ...(sent.off && { cache: "off" as const }),
+  }
+}
+
+/** The narrate document, assembled the same for a story's turn, a design-time preview and a caller outside any story;
+ *  `prefill`: what the wire takes it under (a refused prefill is the document's `wireError`, and goes out as written). */
+export const assembleNarrate = (o: NarrateDocumentInput): NarrateDocument & { prefill?: boolean | undefined } => {
   const { card, resolvedTrace: RT, hat, wire: w, state } = o
   const R = RT.resolved
   const cardId = card.id
@@ -190,16 +224,8 @@ export const compileNarrate = (o: NarratePromptInput): CompiledPrompt => {
     reasoningBack: w.reasoningBack,
     ...(prepHat && { hat: prepHat.hat, hatSources: prepHat.sources }),
   })
-  // the cache as the provider sends it: its breakpoints are the traces' own, none when nothing is sent
-  const cacheCall = { format: w.format, setting: w.cache, cadence: w.cadence, wrapped: !!detailed.wrap }
-  const cache = compileCache(cacheCall, detailed.messages)
-  const messages = cache.messages
-  for (const [index, ttl] of cache.breakpoints) {
-    const tr = detailed.traces[index]
-    tr.breakpoint = { zone: tr.zone === "head" ? "head" : tr.subzone === "summary" ? "summary" : "history", ttl }
-  }
-
-  let wiredMessages: Message[] = messages
+  const messages = detailed.messages
+  let prefill: boolean | undefined
   let wireError: WireErrorInfo | undefined
   const toolPrefill = hat?.deliver === "tool" && messages.at(-1)?.role === "assistant"
   const toolPrefillMessage =
@@ -219,9 +245,12 @@ export const compileNarrate = (o: NarratePromptInput): CompiledPrompt => {
   if (!w.format) {
     if (toolPrefill) wireError = prefillError(toolPrefillMessage)
   } else {
+    let wiredMessages: Message[]
     try {
-      wiredMessages = wire(w.format, messages, toolPrefill ? false : w.prefill)
+      prefill = toolPrefill ? false : w.prefill
+      wiredMessages = wire(w.format, messages, prefill)
     } catch (err) {
+      prefill = true
       wiredMessages = wire(w.format, messages, true)
       wireError = prefillError(toolPrefill ? toolPrefillMessage : err instanceof Error ? err.message : String(err))
     }
@@ -237,7 +266,7 @@ export const compileNarrate = (o: NarratePromptInput): CompiledPrompt => {
 
   return {
     messages,
-    wiredMessages,
+    ...(prefill !== undefined && { prefill }),
     traces: detailed.traces,
     omitted: [
       ...RT.omitted,
@@ -250,10 +279,7 @@ export const compileNarrate = (o: NarratePromptInput): CompiledPrompt => {
     ],
     ...(wireError && { wireError }),
     ...(detailed.tool && { tool: detailed.tool }),
-    ...(detailed.wrap && {
-      wrap: { ...detailed.wrap, messages: compileCache(cacheCall, detailed.wrap.messages).messages },
-    }),
-    ...(cache.off && { cache: "off" as const }),
+    ...(detailed.wrap && { wrap: detailed.wrap }),
   }
 }
 

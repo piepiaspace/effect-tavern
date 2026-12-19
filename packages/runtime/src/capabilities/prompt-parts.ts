@@ -1,4 +1,6 @@
-// The parts of a compiled prompt: condition explanations, trace sources, and a hat prepared for the names it fills.
+// The parts of a compiled prompt: condition explanations, trace sources and breakpoints, and a hat prepared for the names
+// it fills.
+import type { CacheTtl } from "@effect-tavern/provider/src/cache.ts"
 import { holds, lookup, type Cond, type State as Paths } from "../cond.ts"
 import type { DeliverySnapshot } from "../context.ts"
 import { Hat, hatToolName, type HatEntry, type HatNarrateSlot } from "../fragment.ts"
@@ -112,6 +114,19 @@ export const stripTraceRawText = (traces: readonly MessageTrace[]): MessageTrace
     spans: tr.spans.map((sp) => ({ ...sp, source: traceSource(sp.source) })),
   }))
 }
+
+/** The traces of a request, each carrying the breakpoint the provider sent after its message (provider cache.ts
+ *  `CompiledCache.breakpoints`, by message index). */
+export const breakpointed = (
+  traces: readonly MessageTrace[],
+  breakpoints: ReadonlyMap<number, CacheTtl>,
+): MessageTrace[] =>
+  traces.map((tr, i) => {
+    const ttl = breakpoints.get(i)
+    if (ttl === undefined) return tr
+    const zone = tr.zone === "head" ? "head" : tr.subzone === "summary" ? "summary" : "history"
+    return { ...tr, breakpoint: { zone, ttl } }
+  })
 
 export const enrichSourceWhen = (
   src: SourceRef,

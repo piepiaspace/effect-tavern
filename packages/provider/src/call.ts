@@ -263,8 +263,12 @@ const structuredToolChoice = (
 const narrativeSchema = (param: string) =>
   standard(Schema.Struct({ text: Schema.String.annotate({ description: param }) }))
 const NARRATIVE_SCHEMA = narrativeSchema(NARRATIVE_PARAM_DESCRIPTION)
-/** The delivery tool this call sends, defaults filled; a name not every vendor accepts throws before any request. */
-const deliverToolOf = (o: CallOptions): ResolvedDeliverTool => {
+/** The delivery tool this call sends, defaults filled. A connection with no native tool calling, a request ending in an
+ *  assistant prefill (the reply goes in the tool, not after the prefill) or a name not every vendor accepts throws before
+ *  any request. */
+const deliverToolOf = (m: Model, o: CallOptions, messages: readonly Message[]): ResolvedDeliverTool => {
+  if (m.tools === false) throw new Error("hat deliver: tool requires native tool calling on this connection")
+  if (messages.at(-1)?.role === "assistant") throw new Error("hat deliver: tool cannot end in an assistant prefill")
   const tool = resolveDeliverTool(o.deliverTool)
   const problem = toolNameProblem(tool.name)
   if (problem) throw new Error(problem)
@@ -746,8 +750,8 @@ export const text = (m: Model, messages: readonly Message[], o: CallOptions = {}
       try: async (abortSignal) => {
         const eff = effectiveOptions(m, o)
         const modelId = modelIdOf(m.model)
+        const tool = eff.deliver === "tool" ? deliverToolOf(m, eff, cache.messages) : undefined
         const wired = wireForModel(m, cache.messages)
-        const tool = eff.deliver === "tool" ? deliverToolOf(eff) : undefined
         const spy = tool ? spyGenerate(m.model) : undefined
         try {
           const r = await generateText({
@@ -813,7 +817,7 @@ export const streamed = (m: Model, messages: readonly Message[], o: CallOptions 
       Effect.try({
         try: () => {
           const eff = effectiveOptions(m, o)
-          const tool = eff.deliver === "tool" ? deliverToolOf(eff) : undefined
+          const tool = eff.deliver === "tool" ? deliverToolOf(m, eff, cache.messages) : undefined
           return { eff, off: cache.off, tool, wired: wireForModel(m, cache.messages) }
         },
         catch: modelError,

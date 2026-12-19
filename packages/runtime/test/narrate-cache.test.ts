@@ -3,13 +3,13 @@
 // which the wire drops, at the position the history's prefix closes; a prefill continuation; a hat that wraps. Turn N+1
 // must read what turn N wrote, a continuation what its first request wrote, and a wrapped call writes nothing.
 import { it } from "@effect/vitest"
-import { bind, type Model } from "@effect-tavern/provider"
+import { bind, zoneOf, type Model } from "@effect-tavern/provider"
 import { Effect } from "effect"
 import assert from "node:assert/strict"
 import { anthropicCacheDouble, breakpointsOf } from "../../provider/test/anthropic-cache-double.ts"
 import { TraceSinkRef, type CapabilityTraceEvent } from "../src/capabilities/env.ts"
 import { narrateDoor } from "../src/capabilities/narrate.ts"
-import { narratePromptOf } from "../src/capabilities/prompt.ts"
+import { assembleNarrate, compileNarrate, narratePromptOf } from "../src/capabilities/prompt.ts"
 import { routed } from "../src/capabilities/router.ts"
 import type { Hat, Msg } from "../src/fragment.ts"
 import { HatId } from "../src/ids.ts"
@@ -122,3 +122,22 @@ it.effect("a hat that wraps writes no cache, and says so", () =>
     }
   }),
 )
+
+it("a call's document carries its zones to the provider; only the compiled view a caller reads has breakpoints", () => {
+  const input = {
+    ...narratePromptOf({ card: chat, input: { text: "And then?" } }),
+    history: turnN1,
+    wire: { format: "anthropic" as const, reasoningBack: true, cadence: "session" as const },
+  }
+  const cached = (m: object) => JSON.stringify(m).includes("cacheControl")
+  const doc = assembleNarrate(input)
+  assert.ok(doc.messages.some((m) => zoneOf(m) !== undefined))
+  assert.ok(!doc.messages.some(cached) && !doc.traces.some((t) => t.breakpoint))
+  const view = compileNarrate(input)
+  assert.ok(!view.messages.some((m) => zoneOf(m) !== undefined))
+  assert.deepEqual(
+    view.messages.flatMap((m, i) => (cached(m) ? [i] : [])),
+    view.traces.flatMap((t, i) => (t.breakpoint ? [i] : [])),
+  )
+  assert.ok(view.traces.some((t) => t.breakpoint))
+})

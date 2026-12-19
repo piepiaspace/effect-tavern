@@ -1,9 +1,10 @@
-// Narrate: the scene's prose, streamed from the narrate model over the compiled narrate document. A Stop halts the
-// stream and keeps what it wrote; a `length` finish is asked to go on once, with the partial as a trailing assistant
-// message, when the connection declares `prefill`; prose cut off upstream stands, marked truncated.
-import { CallCadenceRef } from "@effect-tavern/provider/src/cache.ts"
-import { ModelError, modelError, type Usage } from "@effect-tavern/provider/src/fault.ts"
-import { streamed, type Message, type Model } from "@effect-tavern/provider/src/call.ts"
+// Narrate: the scene's prose, streamed from the narrate model over the narrate document, which its provider compiles
+// and reports as sent. A Stop halts the stream and keeps what it wrote; a `length` finish is asked to go on once, with
+// the partial as a trailing assistant message, when the connection declares `prefill`; prose cut off upstream stands,
+// marked truncated.
+import type { CompiledCache } from "@effect-tavern/provider/src/cache.ts"
+import { ModelError, type Usage } from "@effect-tavern/provider/src/fault.ts"
+import { streamed, type Message } from "@effect-tavern/provider/src/call.ts"
 import { readFault } from "@effect-tavern/provider/src/fault.ts"
 import { Effect, Schema, Stream } from "effect"
 import type { Hat } from "../fragment.ts"
@@ -14,13 +15,13 @@ import type { ProseStatus } from "../stage-state.ts"
 import type { MessageTrace, WireErrorInfo } from "../trace.ts"
 import { door, ModelRouter, TraceSinkRef, TurnSignalRef, type CapabilityTraceEvent, type ModelFailure } from "./env.ts"
 import {
-  compileNarrate,
+  assembleNarrate,
   narratePromptOf,
   NarratePromptRequest,
+  type NarrateDocument,
   type NarratePrompt,
-  type CompiledPrompt,
 } from "./prompt.ts"
-import { stripTraceRawText } from "./prompt-parts.ts"
+import { breakpointed, stripTraceRawText } from "./prompt-parts.ts"
 import { Fault } from "@effect-tavern/provider/src/fault.ts"
 
 /** What narrate writes from: the narrate document's materials, as an outside caller hands them in (a card and the
@@ -52,7 +53,7 @@ export type NarrateOutput =
   | { readonly kind: "none" }
 
 /** The call options a narrate request's hat asks for: the delivery tool as request.ts resolved it. */
-const narrativeDelivery = (hat: Hat | undefined, req: Pick<CompiledPrompt, "tool">) =>
+const narrativeDelivery = (hat: Hat | undefined, req: Pick<NarrateDocument, "tool">) =>
   hat?.deliver === "tool"
     ? {
         deliver: "tool" as const,
@@ -64,33 +65,19 @@ const narrativeDelivery = (hat: Hat | undefined, req: Pick<CompiledPrompt, "tool
     : undefined
 const deliveryMeta = (
   delivery: ReturnType<typeof narrativeDelivery>,
-  req: Pick<CompiledPrompt, "wrap" | "cache">,
-): DeliveryMeta | undefined => {
-  if (!delivery && !req.cache) return undefined
-  return {
-    ...(delivery && {
-      deliver: "tool" as const,
-      ...(delivery.deliverTool && { tool: delivery.deliverTool }),
-      ...(req.wrap && {
-        wrap: {
-          traces: stripTraceRawText(req.wrap.traces),
-          sections: req.wrap.sections,
-          context: req.wrap.context,
-        },
-      }),
+  req: Pick<NarrateDocument, "wrap">,
+): DeliveryMeta | undefined =>
+  delivery && {
+    deliver: "tool" as const,
+    ...(delivery.deliverTool && { tool: delivery.deliverTool }),
+    ...(req.wrap && {
+      wrap: {
+        traces: stripTraceRawText(req.wrap.traces),
+        sections: req.wrap.sections,
+        context: req.wrap.context,
+      },
     }),
-    ...(req.cache && { cache: req.cache }),
   }
-}
-
-const checkDeliver = (delivery: ReturnType<typeof narrativeDelivery>, M: Model, msgs: readonly Message[]) => {
-  if (!delivery) return undefined
-  if (M.tools === false)
-    return modelError(new Error("hat deliver: tool requires native tool calling on this connection"))
-  if (msgs.at(-1)?.role === "assistant")
-    return modelError(new Error("hat deliver: tool cannot end in an assistant prefill"))
-  return undefined
-}
 
 const contentFilterError = (r: { text: string; rawFinishReason?: string }, model: string | undefined): ModelError => {
   const reason = r.rawFinishReason ? `content-filter (${r.rawFinishReason})` : "content-filter"
@@ -140,13 +127,22 @@ export const executeNarrate = (input: NarrateInput): Effect.Effect<NarrateOutput
     const segment = (
       msgs: Message[],
       delivery: ReturnType<typeof narrativeDelivery>,
-      req: Pick<CompiledPrompt, "wrap" | "cache">,
-      meta: { trace?: readonly MessageTrace[]; wireError?: WireErrorInfo },
+      req: Pick<NarrateDocument, "wrap">,
+      meta: { trace: readonly MessageTrace[]; wireError?: WireErrorInfo },
       priorParts: readonly { type: "text" | "reasoning"; text: string }[] = [],
     ) =>
       Effect.gen(function* () {
         const t0 = Date.now()
-        const marked = deliveryMeta(delivery, req)
+        let sent: CompiledCache | undefined
+        /** What the call reports of its request: as the provider compiled it (cache.ts `onSend`), its breakpoints on the
+         *  traces; no messages when it was cut before its request was built. */
+        const asked = () => ({
+          msgs: sent?.messages ?? [],
+          trace: sent ? breakpointed(meta.trace, sent.breakpoints) : meta.trace,
+          ...(meta.wireError && { wireError: meta.wireError }),
+          ...deliveryMeta(delivery, req),
+          ...(sent?.off && { cache: "off" as const }),
+        })
         let text = ""
         let finished = false
         let reported = false
@@ -155,23 +151,19 @@ export const executeNarrate = (input: NarrateInput): Effect.Effect<NarrateOutput
           report({
             kind: "call",
             phase: "narrate",
-            msgs,
+            ...asked(),
             out,
             usage,
             at: t0,
             ms: Date.now() - t0,
             ...(model && { model }),
-            ...(meta.trace && { trace: meta.trace }),
-            ...(meta.wireError && { wireError: meta.wireError }),
-            ...marked,
           })
         const streaming = Effect.gen(function* () {
-          const invalid = checkDeliver(delivery, M, msgs)
-          if (invalid) return yield* Effect.fail(invalid)
           const { parts, reply } = yield* streamed(M, msgs, {
             ...opts,
             ...delivery,
             ...(req.wrap && { wrapped: true }),
+            onSend: (s) => void (sent ??= s),
           })
           yield* Stream.runForEach(parts, (part) => {
             if (part.type === "text-delta") text += part.text
@@ -189,8 +181,10 @@ export const executeNarrate = (input: NarrateInput): Effect.Effect<NarrateOutput
             reported ? Effect.void : landed(text ? { text, status: "cancelled" } : { status: "cancelled" }, NO_USAGE),
           ),
         )
-        const failing = (e: ModelError, extra: { out?: unknown; usage?: Usage }) =>
-          report(failedCall("narrate", msgs, model, t0, e, { ...meta, ...marked, ...extra }))
+        const failing = (e: ModelError, extra: { out?: unknown; usage?: Usage }) => {
+          const a = asked()
+          return report(failedCall("narrate", a.msgs, model, t0, e, { ...a, ...extra }))
+        }
         if (r._tag === "Failure") {
           yield* failing(r.failure, text ? { out: text } : {})
           return { parts: text ? [{ type: "text" as const, text }] : [], text, error: r.failure }
@@ -222,21 +216,22 @@ export const executeNarrate = (input: NarrateInput): Effect.Effect<NarrateOutput
         return { parts: done.parts, text: done.text, finishReason: done.finishReason }
       })
     const worn = M.hat === undefined ? undefined : router.hat(M.hat)
-    const prep = compileNarrate({
+    const prep = assembleNarrate({
       ...prompt,
       hat: worn,
       wire: {
         format: M.format,
         prefill: M.prefill,
         reasoningBack: M.reasoningBack,
-        cache: M.cache,
-        cadence: yield* Effect.service(CallCadenceRef),
       },
     })
     const delivery = narrativeDelivery(worn, prep)
     const trace = stripTraceRawText(prep.traces)
     const blank = (parts: Turn["reply"]) => !proseOf(parts).trim()
-    const first = yield* segment(prep.messages, delivery, prep, { trace, wireError: prep.wireError })
+    const first = yield* segment(prep.messages, delivery, prep, {
+      trace,
+      ...(prep.wireError && { wireError: prep.wireError }),
+    })
     // the salvage: prose written stands, nothing written lands nothing
     if (first.error)
       return blank(first.parts)
