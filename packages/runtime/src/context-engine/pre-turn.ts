@@ -126,10 +126,17 @@ const standingOf = (scene: readonly SceneEntry[], told: readonly string[]): Scen
  *  said anything; else the entries still to read (under a line every one; with none only the judged ones, whose
  *  criterion reads the scene, a plain entry being asked whether the line names it) and the notes dormant outside its
  *  window. What the player invoked and what the gates offer are not recall and never pass through it. */
-const recallable = (args: PrepareTurnInput, held: readonly DeliverySnapshot[], told: number, prose: boolean) => {
+export const recallable = (
+  args: Pick<
+    PrepareTurnInput,
+    "path" | "boundary" | "recall" | "input" | "turnNarrative" | "turnProse" | "resources" | "notes" | "activeWindowIds"
+  >,
+  held: readonly DeliverySnapshot[],
+) => {
   const { path, boundary, input, notes, activeWindowIds, resources } = args
   const hasInput = Boolean(input.text.trim() || input.note?.trim() || input.invoke?.length)
-  if (!args.recall || !(hasInput || told > 0 || prose)) return { entries: new Set<string>(), notes: new Map() as Notes }
+  const told = args.turnNarrative?.some((s) => s.trim()) || Boolean(args.turnProse?.trim())
+  if (!args.recall || !(hasInput || told)) return { entries: new Set<string>(), notes: new Map() as Notes }
   const units = contextLookup(resources, held).units()
   return {
     entries: new Set(units.filter((u) => hasInput || (!u.resident && u.judge)).map((u) => u.resourceId)),
@@ -146,7 +153,7 @@ const readingOf = (compiledState: CompiledState, args: PrepareTurnInput) => {
   const told = (args.turnNarrative ?? []).filter((s) => s.trim())
   const prose = args.turnProse?.trim() ? args.turnProse : undefined
   const held = latest([...resident, ...deliveries])
-  const can = recallable(args, held, told.length, prose !== undefined)
+  const can = recallable(args, held)
   return {
     lookup: contextLookup(resources, held, can.entries),
     notes: can.notes,

@@ -64,8 +64,16 @@ test("the view shows the narrate document the session sends", () => {
   assert.match(sent("narrate")[1], /<fiction>.*白描/s)
 })
 
-test("lookup preview matches the live reference block", () => {
-  assert.deepEqual(sent("lookup").slice(0, -1), at("lookup").doc.map(text).slice(0, -1))
+test("the lookup view is the document the turn sends, and none when the turn may recall nothing", async () => {
+  assert.deepEqual(sent("lookup"), at("lookup").doc.map(text))
+  // a turn with no line and nothing told asks lookup nothing: the view says so rather than list plain entries
+  const quiet = view(yandao, player, { greeting: 1, stage: "lookup" })
+  assert.deepEqual(quiet.doc, [])
+  assert.match(quiet.text, /── lookup document: none, the turn asks no model \(nothing it may recall\) ──/)
+  const shown = await run("view", cardFile("yandao").pathname, "--stage", "lookup", "--greeting", "1")
+  assert.equal(shown.exitCode, 0, shown.stderr)
+  assert.match(shown.stdout, /lookup document: none/)
+  assert.doesNotMatch(shown.stdout, /Available \(/)
 })
 
 test("the catalog view, the same block in the preview and the turn (#168)", async () => {
@@ -168,7 +176,8 @@ test("the catalog view, the same block in the preview and the turn (#168)", asyn
         },
       ],
     }
-    const preview = (stage: "narrate" | "lookup") => view(card, player, { stage })
+    // a line to read for: a turn with none asks lookup nothing (pre-turn.ts `recallable`)
+    const preview = (stage: "narrate" | "lookup") => view(card, player, { stage, input: "说说守路人。" })
     assert.match(
       preview("lookup").sections.find((s) => s.name === "lore")!.text,
       /^keeper {2}layer 1\/1 {2}1 sections.*\n {4}The keeper of the salt road\.\n {4}#past The keeper's years before the road\.$/m,
@@ -203,7 +212,7 @@ test("the catalog view, the same block in the preview and the turn (#168)", asyn
             ],
           },
         },
-        { stage },
+        { stage, input: "说说守路人。" },
       )
     assert.match(
       withPack("lookup").sections.find((s) => s.name === "lore")!.text,
@@ -300,10 +309,8 @@ test("the catalog view, the same block in the preview and the turn (#168)", asyn
     assert.doesNotMatch(preview("narrate").doc.map(text).join("\n"), clue)
     assert.match(preview("narrate", "manual").doc.map(text).join("\n"), clue)
     assert.match(sent("narrate").join("\n"), clue)
-    for (const stage of ["lookup", "record"] as const) {
-      const actual = sent(stage).slice(0, -1)
-      assert.deepEqual(actual, preview(stage, "manual").doc.map(text).slice(0, -1))
-    }
+    assert.deepEqual(sent("lookup"), preview("lookup", "manual").doc.map(text))
+    assert.deepEqual(sent("record").slice(0, -1), preview("record", "manual").doc.map(text).slice(0, -1))
     for (const stage of ["lookup", "narrate", "record"] as const) {
       const stateText = preview(stage).doc.map(text).join("\n")
       assert.match(stateText, /"place":\s*"inn"/)

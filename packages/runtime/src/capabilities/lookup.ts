@@ -18,6 +18,7 @@ import type { Disclosure } from "../lore.ts"
 import { withLoreOffers } from "../lore-delivery.ts"
 import { expandInput } from "../names.ts"
 import { Rejected } from "../rejected.ts"
+import type { PureInvoker } from "../state-check.ts"
 import { StageRecord } from "../stage-state.ts"
 import { engineFor, historyOf } from "./engine.ts"
 import { CodeSandbox, door, ModelRouter, tryCapability } from "./env.ts"
@@ -127,9 +128,18 @@ export const lookupDocument = (read: LookupRead, codeMode: boolean) =>
 /** The handles a caller's JSON compiles to: the card assembled under its rows (its code in the caller's sandbox), its
  *  history as a branch, the turn opened at the state the caller says. */
 export const compileLookup = (input: LookupInput, hatOf: (id: string) => Hat | undefined) =>
+  Effect.flatMap(Effect.serviceOption(CodeSandbox), (sandbox) =>
+    compileLookupWith(input, hatOf, Option.getOrUndefined(Option.map(sandbox, (s) => s.preparePure))),
+  )
+
+/** `compileLookup` with the card's code run by `preparePure` (none: a card with code is refused), for a reader that
+ *  holds no sandbox service (view.ts). */
+export const compileLookupWith = (
+  input: LookupInput,
+  hatOf: (id: string) => Hat | undefined,
+  preparePure: ((source: string) => PureInvoker) | undefined,
+) =>
   Effect.gen(function* () {
-    const sandbox = yield* Effect.serviceOption(CodeSandbox)
-    const preparePure = Option.getOrUndefined(Option.map(sandbox, (s) => s.preparePure))
     const A = yield* tryCapability(
       "lookup",
       input.card.logic !== undefined && !preparePure ? "sandbox-fault" : "rejected",

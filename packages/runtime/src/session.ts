@@ -287,9 +287,6 @@ export const makeSession = ({
     perform: performer({ now, story, act, setNote, forgetNote }),
     note,
     context: (nodeId: NodeId | null) => now().derived.at(chain(nodeId)).context(),
-    /** The entries a turn under `nodeId` could look up, as catalog lines: unlocked, model-readable, not in the request
-     *  (context.ts `units`; the instrument bin/decision-lookup.ts asks them). */
-    readable: (nodeId: NodeId | null) => now().derived.at(chain(nodeId)).lookup().units(),
     /** Resource snapshots currently resident on the path at `nodeId` (permanent and in-window deliveries). */
     resident: (nodeId: NodeId | null) => now().derived.at(chain(nodeId)).resident(),
     activeContext: (nodeId: NodeId | null): ActiveContextView => {

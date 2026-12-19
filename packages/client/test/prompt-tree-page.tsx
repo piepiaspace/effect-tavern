@@ -119,7 +119,15 @@ globalThis.fetch = tracked(async (input, init) => {
       ? storyFor(req.nodeId)
       : req.facet === "hat"
         ? previewNarrate({ facet: "hat", hat, connection })
-        : previewNarrate({ ...options, facet: "card", fields: req.fields, hat, connection })
+        : previewNarrate({
+            ...options,
+            facet: "card",
+            fields: req.fields,
+            hat,
+            connection,
+            ...(req.input && { input: req.input }),
+            ...(req.assumedReads && { assumedReads: req.assumedReads }),
+          })
   if (lookupStatus && preview.facet !== "hat") preview.upstream.lookup.status = lookupStatus as never
   return Response.json(preview)
 })
@@ -236,11 +244,17 @@ async function run() {
     if (!(await until(() => reset.disabled && step.value === "0")) || top(step) !== fieldTop || top(input) !== inputTop)
       throw Error("Resetting the fields moved the controls")
 
-    // Simulated model-read ticks are immediately reachable even before typing trial input, and toggling stays stable
-    const modelRead = root.querySelector<HTMLElement>(".pt-res-actions .checkbox")
-    if (!modelRead) throw Error("Missing a simulate-model-read tick")
+    // A turn with no line recalls nothing on its own, so there is no model read to assume; a line brings the tick, and
+    // toggling it stays stable
+    if (root.querySelector(".pt-res-actions .checkbox")) throw Error("A model read was offered to a turn with no line")
+    input.value = "Light the lamp"
+    input.dispatchEvent(new Event("input", { bubbles: true }))
+    flush()
+    if (!(await until(() => root.querySelector(".pt-res-actions .checkbox"))))
+      throw Error("Missing a simulate-model-read tick under a line")
+    const modelRead = root.querySelector<HTMLElement>(".pt-res-actions .checkbox")!
     if (modelRead.matches(":disabled, [data-disabled]"))
-      throw Error("A model-read tick should be reachable without requiring trial input")
+      throw Error("A model-read tick under a line should be reachable")
     modelRead.click()
     flush()
     if (!(await until(() => modelRead.hasAttribute("data-checked"))))
@@ -249,6 +263,10 @@ async function run() {
     flush()
     if (!(await until(() => !modelRead.hasAttribute("data-checked"))))
       throw Error("Clicking model-read tick again did not uncheck it")
+    await quiet()
+    input.value = ""
+    input.dispatchEvent(new Event("input", { bubbles: true }))
+    flush()
     await quiet()
 
     // a card nothing could look up says nothing of lookup

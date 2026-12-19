@@ -1,9 +1,12 @@
 import type { Message } from "@effect-tavern/provider/src/call.ts"
 import { zoneOf } from "@effect-tavern/provider/src/cache.ts"
-import type { JsonPatch, Schema } from "effect"
+import { Effect, type JsonPatch, type Schema } from "effect"
 import { activeLore, drawn, type Card } from "./card.ts"
 import { holds, lookup, type Cond } from "./cond.ts"
-import { catalogBlock, contextLookup, freeze, latest, resourcesAt, turnDeliveries } from "./context.ts"
+import { compileLookupWith, lookupDocument } from "./capabilities/lookup.ts"
+import { transcriptOf } from "./capabilities/transcript.ts"
+import { contextLookup, latest, resourcesAt } from "./context.ts"
+import { openTurn } from "./context-engine/pre-turn.ts"
 import { utf8Bytes } from "./context-engine/evidence.ts"
 import {
   RECORD_STATE_SNAPSHOT_MAX_BYTES,
@@ -12,7 +15,7 @@ import {
 } from "./context-engine/shared.ts"
 import { floorAt } from "./derived.ts"
 import { head, staged, standingAt, type Hat, type HeadInput } from "./fragment.ts"
-import { entryResourceId } from "./ids.ts"
+import { entryResourceId, ResourceId } from "./ids.ts"
 import { resolveWithTrace, type Rows } from "./layer.ts"
 import { makeLore, namedLore } from "./lore.ts"
 import { withLoreOffers } from "./lore-delivery.ts"
@@ -21,7 +24,8 @@ import { conditionChildren, unlockPath, unlocks, whenPaths } from "./paths.ts"
 import { cond, labels } from "./phrase.ts"
 import { guideOf, marked, mergeTargets, scan, selectTargets } from "./polish.ts"
 import { prepareHat } from "./capabilities/prompt-parts.ts"
-import { lookupAsk, recordAsk, requestDetailed, type Ask } from "./request.ts"
+import { staticGreetingTurn } from "./preview.ts"
+import { recordAsk, requestDetailed, type Ask } from "./request.ts"
 import type { Phase } from "./session.ts"
 import { applyPatch, cardLogicSource, compileState, fieldMeta, type CompiledState } from "./state.ts"
 import { compileCardLogic, type PureInvoker } from "./state-check.ts"
@@ -96,6 +100,38 @@ export const overrides = (
   return ops
 }
 
+/** The lookup document the turn after the opening sends (the capability's own, lookup.ts `compileLookup` and
+ *  `lookupDocument`, as the prompt compiler builds it): the static greeting as its history, a greeting's note before
+ *  the player's, the pinned entry invoked, as Code Mode, a tavern having a sandbox. None when it asks no model. */
+const lookupView = (
+  card: Card,
+  rows: Rows,
+  o: Options,
+  names: Parameters<typeof staticGreetingTurn>[1],
+  pin: ResourceId | undefined,
+  state: Schema.Json,
+  events: readonly string[],
+) => {
+  const opening = o.greeting === undefined ? {} : staticGreetingTurn(card, names, o.greeting)
+  const note = [opening.note, o.note].filter((x) => x?.trim()).join("\n\n")
+  const compiled = compileLookupWith(
+    {
+      card,
+      rows,
+      turns: opening.turn ? [transcriptOf(opening.turn)] : [],
+      state,
+      events,
+      input: { text: o.input ?? "", ...(note && { note }), ...(pin && { invoke: [pin] }) },
+    },
+    () => undefined,
+    o.preparePure,
+  )
+  const read = Effect.runSync(Effect.result(compiled))
+  if (read._tag === "Failure") throw new Error(read.failure.message)
+  const document = lookupDocument(read.success, shouldUseLookupCodeMode({ model: {}, hasSandbox: true }))
+  return document?.({ format: "openai-compatible", model: "", prefill: true })
+}
+
 export const view = (card: Card, rows: Rows, o: Options = {}): View => {
   const stage = o.stage ?? "narrate"
   const logic = card.logic && o.preparePure ? compileCardLogic(cardLogicSource(card.logic), o.preparePure) : undefined
@@ -157,15 +193,18 @@ export const view = (card: Card, rows: Rows, o: Options = {}): View => {
     lore: Object.fromEntries(Array.from(floors, ([id, floor]) => [id, { since: Infinity, shown: 0, floor }])),
   }
   const resources = resourcesAt({ lore: L, state: gated, seen: [], packs: R.entries })
-  const pin = o.pin?.includes(":") ? o.pin : o.pin ? `card:${o.pin}` : undefined
-  const pinned = resources.find((r) => r.resourceId === pin)
-  if (pin && !pinned?.access.player) throw new Error(`pin ${o.pin}: entry is not available to the player`)
-  const initial = turnDeliveries(resources, pinned ? [pinned] : [])
-  const frozen = latest(initial.map((r) => freeze(r)))
-  const lookupContext = contextLookup(resources, frozen)
-  const readable = new Set(lookupContext.readable().map((r) => r.resourceId))
+  const pin = o.pin === undefined ? undefined : ResourceId.make(o.pin.includes(":") ? o.pin : `card:${o.pin}`)
+  // what the pinned entry opens, as a turn opens what the player invokes (pre-turn.ts `openTurn`)
+  const opened = openTurn(resources, [], { text: "", ...(pin && { invoke: [pin] }) })
+  if ("invalid" in opened) throw new Error(`pin ${o.pin}: entry is not available to the player`)
+  const frozen = latest(opened.deliveries)
+  const readable = new Set(
+    contextLookup(resources, frozen)
+      .readable()
+      .map((r) => r.resourceId),
+  )
 
-  const before = initial.flatMap((r) => r.disclosures)
+  const before = opened.looked
   const counters = L.counters([before])
   const offerState = {
     ...gated,
@@ -224,8 +263,6 @@ export const view = (card: Card, rows: Rows, o: Options = {}): View => {
   const proseText = o.prose ?? ""
   const polishTargets =
     stage === "polish" && proseText ? selectTargets(mergeTargets(proseText, scan(proseText, R.lexicon, 0))) : []
-  const lookupCatalog = lookupContext.catalog(expand(inputText || o.note || "", R.names))
-  const lookupCode = shouldUseLookupCodeMode({ model: {}, hasSandbox: true })
   const recordCode = shouldUseRecordCodeMode({
     compiledState: compiled,
     compiledLogic: logic,
@@ -239,15 +276,9 @@ export const view = (card: Card, rows: Rows, o: Options = {}): View => {
       : !recordCode || utf8Bytes(fullStateJson) <= RECORD_STATE_SNAPSHOT_MAX_BYTES
         ? fullStateJson
         : undefined
-  const ask: Ask =
+  const ask: Ask | undefined =
     stage === "lookup"
-      ? lookupAsk({
-          context: frozen.map(lookupContext.told),
-          state: visibleStateText,
-          history: g?.text ? [{ kind: "exchange", line: "", told: [], prose: expand(g.text, R.names) }] : undefined,
-          codeMode: lookupCode,
-          catalog: catalogBlock(lookupCatalog),
-        })
+      ? undefined
       : stage === "polish"
         ? {
             stage,
@@ -278,21 +309,25 @@ export const view = (card: Card, rows: Rows, o: Options = {}): View => {
               state: visibleStateText,
             }
   const worn = o.hat && prepareHat(o.hat, R.names)
-  const detailed = requestDetailed(
-    {
-      frame: at.frame,
-      hasPlayerCharacter: card.hasPlayerCharacter,
-      tail: at.tail,
-      input: { text: inputText, ...(o.note !== undefined ? { note: expand(o.note, R.names) } : {}) },
-    },
-    ask,
-    worn ? { hat: worn.hat, hatSources: worn.sources } : {},
-  )
-  const doc = detailed.messages
-  const tool = detailed.tool
+  const detailed =
+    ask &&
+    requestDetailed(
+      {
+        frame: at.frame,
+        hasPlayerCharacter: card.hasPlayerCharacter,
+        tail: at.tail,
+        input: { text: inputText, ...(o.note !== undefined ? { note: expand(o.note, R.names) } : {}) },
+      },
+      ask,
+      worn ? { hat: worn.hat, hatSources: worn.sources } : {},
+    )
+  // lookup's document is the one the turn after this opening sends, through the capability itself; none when that turn
+  // asks no model (nothing it may recall)
+  const doc = detailed ? detailed.messages : (lookupView(card, rows, o, R.names, pin, s, events) ?? [])
+  const tool = detailed?.tool
   const total = tokens([...doc.map(textOf), tool?.description ?? "", tool?.param ?? ""].join("\n"))
 
-  const readsLore = "context" in ask || "told" in ask
+  const readsLore = !ask || "told" in ask
   const omittedLines = [
     ...trace.omitted.map(
       (item) =>
@@ -316,7 +351,9 @@ export const view = (card: Card, rows: Rows, o: Options = {}): View => {
   const text = [
     `${card.id} at ${JSON.stringify(s)}${g ? `, after greeting ${o.greeting}` : ""}`,
     ...sections.map((x) => `\n── ${x.name}${x.tokens ? `  ~${x.tokens} tokens` : ""} ──\n${x.text || "(none)"}`),
-    `\n── ${stage} document: ${doc.length} messages, ~${total} tokens ──`,
+    doc.length
+      ? `\n── ${stage} document: ${doc.length} messages, ~${total} tokens ──`
+      : `\n── ${stage} document: none, the turn asks no model (nothing it may recall) ──`,
     ...doc.map(
       (m, i) =>
         // no connection here: the zone a message closes, which each call compiles for its vendor (provider cache.ts)
@@ -324,7 +361,7 @@ export const view = (card: Card, rows: Rows, o: Options = {}): View => {
     ),
     ...(tool
       ? [
-          `\n── delivery tool ${tool.name}${detailed.wrap ? `, wrapping ${detailed.wrap.sections.length} messages (prefix cache off)` : ""} ──`,
+          `\n── delivery tool ${tool.name}${detailed?.wrap ? `, wrapping ${detailed.wrap.sections.length} messages (prefix cache off)` : ""} ──`,
           `description:\n${tool.description}`,
           `text parameter: ${tool.param}`,
         ]
