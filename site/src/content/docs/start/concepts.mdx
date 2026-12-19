@@ -72,6 +72,6 @@ Each turn settles state in a fixed order: first the `pre` patches of an opening,
 
 Nothing is inserted into the middle of the history by depth. Past turns stay stable, which makes prefix cache hits more likely. As a story grows, older notes are compressed over fixed intervals instead of rewriting one summary every few turns.
 
-The history the narrator reads has a budget: your ceiling in tokens, set for every story under Routing or for one story on its writing page, and never more than the narrate model holds. Past it, the earliest turns give way to a handoff, in jumps rather than a turn at a time, so the prefix stays the same for many turns. The budget decides what the model reads; the prefix cache only decides what reading it costs, and a cache that has expired never moves the cut.
+The history the narrator reads has a budget: your ceiling in tokens, one for every story, set under Routing, and never more than the narrate model holds. Past it, the earliest turns give way to a handoff, in jumps rather than a turn at a time, so the prefix stays the same for many turns. The budget decides what the model reads; the prefix cache only decides what reading it costs, and a cache that has expired never moves the cut.
 
 Coming from a legacy tavern? See the [concept map in the glossary](/reference/glossary/).

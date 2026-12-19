@@ -1,7 +1,6 @@
 import type { Database } from "bun:sqlite"
 import { checkpointObject, checkpointValue } from "./checkpoint.ts"
 import { gcSteps } from "./sqlite-queries.ts"
-import { WINDOW_DEFAULTS } from "@effect-tavern/runtime/src/budget.ts"
 // #348 Cut 3: the stage policy (runtime plan.ts) is the only switch. A story's dreaming switch (0, 1 or null) becomes
 // its policy (`{"dream":false}`, `{"dream":true}` or null) and the column goes; a card's `memory.dreaming` becomes
 // `pipeline.dream` (one the card already declares wins), and `memory`, which held nothing else, goes. A card's anchor
@@ -66,11 +65,14 @@ export function migrateStoryPolicy(db: Database) {
   )
 }
 
-/** #348 Cut 4: the window's budget is the player's own ceiling in tokens beside what the narrate model holds (runtime
- *  budget.ts `windowBudget`), no longer a share of the model's context. A story keeps its own (`story.budget`,
- *  null: the install's). The install's `foldThreshold` becomes the ceiling that share resolved to on the narrate model
- *  the routing names now, as the share cut it (`ceilingOf`): a share of 1 (never cut) leaves it to the model, and one
- *  that resolved to the default ceiling is dropped. */
+/** The defaults as v33 knew them, frozen here: the step means what it meant whatever the runtime's budget says now. */
+const V33 = { ceiling: 48_000, context: 128_000 } as const
+
+/** #348 Cut 4: the window's budget is the player's own ceiling in tokens beside what the narrate model holds, no longer a
+ *  share of the model's context. A story kept its own then (`story.budget`, null: the install's; v34 drops it). The
+ *  install's `foldThreshold` becomes the ceiling that share resolved to on the narrate model the routing names now, as
+ *  the share cut it (`ceilingOf`): a share of 1 (never cut) leaves it to the model, and one that resolved to the default
+ *  ceiling of the day is dropped, so the install follows the default. */
 export function migrateWindowBudget(db: Database) {
   db.exec("alter table story add column budget text")
   const stored = db.query<{ json: string }, []>("select json from routing where id = 1").get()
@@ -80,7 +82,7 @@ export function migrateWindowBudget(db: Database) {
   const ratio = typeof foldThreshold === "number" && Number.isFinite(foldThreshold) ? foldThreshold : 0.5
   const ceiling = ratio >= 1 ? null : ceilingOf(Math.max(0.1, ratio), narrateContext(db, routing))
   db.query("update routing set json = ? where id = 1").run(
-    JSON.stringify(ceiling === WINDOW_DEFAULTS.ceiling ? routing : { ...routing, budget: { ceiling } }),
+    JSON.stringify(ceiling === V33.ceiling ? routing : { ...routing, budget: { ceiling } }),
   )
 }
 type Pair = { provider?: unknown; model?: unknown }
@@ -95,7 +97,23 @@ const narrateContext = (db: Database, routing: Record<string, unknown>): number 
   return models.find((m) => m.id === pair.model)?.contextTokens
 }
 /** What the old fold made of a share under 1: the share of the context, less a reserve, under the old 48K cap. */
-const ceilingOf = (ratio: number, context: number = WINDOW_DEFAULTS.context) => {
+const ceilingOf = (ratio: number, context: number = V33.context) => {
   const share = Math.floor(context * ratio)
-  return Math.max(1, Math.min(48_000, share - Math.min(8_000, Math.floor(share * 0.25))))
+  return Math.max(1, Math.min(V33.ceiling, share - Math.min(8_000, Math.floor(share * 0.25))))
+}
+
+/** #350, one step: the install's ceiling (`routing.budget`) is the only one, the recent transcript's, kept in whatever
+ *  shape it is stored (none: the app's default; `{ceiling: N}`: N tokens of it, a number the player typed holding as
+ *  that; `{ceiling: null}`: no cap of the player's), so the routing row is not touched. A story's own ceiling goes
+ *  with its column. The prose handoff goes off every node, and the direct calls that wrote one with it, their stored
+ *  payloads collected. A fixed number of statements whatever the library holds (the app's /__db bridge). */
+export function migrateRecentWindow(db: Database) {
+  db.exec(`alter table story drop column budget;
+    update node set json = json_remove(json, '$.handoff') where json_type(json, '$.handoff') is not null;
+    delete from call where 'handoff' in (json_extract(json, '$.call.task'), json_extract(json, '$.call."$esc".task'));`)
+  db.exec(
+    gcSteps(64)
+      .map((s) => s.sql)
+      .join(";\n"),
+  )
 }

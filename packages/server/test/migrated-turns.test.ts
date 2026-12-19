@@ -69,7 +69,7 @@ test("a v32 turn reads, is edited and is narrated again as a turn played now; it
         JSON.stringify(n),
       )
     db.exec(
-      "alter table story drop column policy; alter table story drop column budget; alter table story add column dreaming integer; pragma user_version = 32",
+      "alter table story drop column policy; alter table story add column dreaming integer; pragma user_version = 32",
     )
     db.close()
 

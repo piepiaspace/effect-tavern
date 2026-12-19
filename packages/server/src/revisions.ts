@@ -14,8 +14,8 @@ export const revisionClocks = () => {
   return {
     of,
     now: (id: StoryId) => of(id).now(),
-    /** A story's own metadata written (`PATCH /stories/:id`): its policy, window, persona or pack move what a reader
-     *  paints and the revision with it; a name or a star does not. */
+    /** A story's own metadata written (`PATCH /stories/:id`): its policy, persona or pack move what a reader paints
+     *  and the revision with it; a name or a star does not. */
     patched: (id: StoryId, change: object) => {
       if (Object.keys(change).some((k) => k !== "starred")) of(id).tick()
     },

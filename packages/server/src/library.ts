@@ -183,10 +183,11 @@ export const library = ({
    *  persona, with no story the one the card is on (`personaFor`, answered as `persona`): the local row as it stands,
    *  the mounted packs by name, the one merge, and with a story the plan and the window at its head (`standing`). A
    *  client merges nothing. All of it from one view read (`r`). */
-  /** A story's plan and window at its head (session.ts `standing`), its budget off the view's routing row and providers. */
+  /** A story's plan and window at its head (session.ts `standing`), the install's budget off the view's routing row and
+   *  providers. */
   const standing = (story: StoryHead, rows: Rows, r: ViewRows): Pick<CardView, "plan" | "window"> => {
     const providers = (id: string) => r.providers.find((p) => p.id === id)
-    const budget = conn.budgetIn((r.routing as Routing | undefined) ?? {}, providers, story.budget)
+    const budget = conn.budgetIn((r.routing as Routing | undefined) ?? {}, providers)
     const { plan, cut } = session(story.id, story).standing(rows, story.policy ?? undefined, budget)
     return { plan, window: { budget, cut } }
   }
@@ -236,7 +237,7 @@ export const library = ({
       decision: conn.boundDecision,
       store,
       hat: conn.hat,
-      policy: () => conn.budget(row(id)?.budget),
+      policy: () => conn.budget(),
       evidence: data.evidence(id),
       storyPolicy: () => row(id)?.policy ?? undefined,
       revision: clocks.of(id),
@@ -356,8 +357,8 @@ export const library = ({
           })
       },
       /** One story's own metadata (`PATCH /stories/:id`): title (blank clears to null), star, persona (null: none;
-       *  `follow`: card/default), pack, the stage policy (whole; null clears; closing dream ends one in flight) and the
-       *  window ceiling (null: the install's). Checked whole, written in one batch, returning the row off its head. */
+       *  `follow`: card/default), pack and the stage policy (whole; null clears; closing dream ends one in flight).
+       *  Checked whole, written in one batch, returning the row off its head. */
       patch: (id: StoryId, { title, ...change }: StoryPatch): StoryRow => {
         const next = { ...change, ...(title !== undefined && { title: title?.trim() || null }) }
         const story = data.stories.patch(id, next, storedOnly(change.persona))

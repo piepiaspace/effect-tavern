@@ -27,7 +27,6 @@ export const makeStoryRow = (overrides: Partial<StoryRow> = {}): StoryRow => ({
   pack: null,
   persona: null,
   policy: null,
-  budget: null,
   updated: 1,
   turns: 0,
   last: null,

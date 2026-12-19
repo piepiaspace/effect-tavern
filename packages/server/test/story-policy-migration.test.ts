@@ -7,6 +7,7 @@ import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { checkpointObject, checkpointValue } from "../src/checkpoint.ts"
 import { open } from "../src/data.ts"
+import { latest } from "../src/sqlite-schema.ts"
 // sqlite-story-policy.ts: a library in the shape before it — a story's `dreaming` column, a card's `memory.dreaming`
 // — opens with the stage policy as the only switch: the story's switch is its policy, the card's is `pipeline.dream`
 // (one the card declares already wins), `memory` goes, and a card's anchor is cut the same way.
@@ -33,10 +34,10 @@ test("a library with story.dreaming and card.memory.dreaming opens with the stag
   try {
     open(file).close()
     const db = new Database(file)
-    const version = db.query("pragma user_version").values()[0][0] as number
-    // the old shape: the column back, the policy gone, a step short of now
-    db.exec(`alter table story drop column policy; alter table story drop column budget; alter table story add column dreaming integer;
-      pragma user_version = ${version - 1}`)
+    // the v32 shape: the column back, the policy gone
+    db.exec(
+      "alter table story drop column policy; alter table story add column dreaming integer; pragma user_version = 32",
+    )
     for (const [id, card] of Object.entries(cards))
       db.query("insert into card(id,title,json,updated) values(?,?,?,1)").run(id, id, JSON.stringify(card))
     // an anchor in the old shape (a pin), and one a card's edit left behind it
@@ -82,7 +83,7 @@ test("a library with story.dreaming and card.memory.dreaming opens with the stag
     }
     const raw = new Database(file)
     try {
-      assert.equal(raw.query("pragma user_version").values()[0][0], version)
+      assert.equal(raw.query("pragma user_version").values()[0][0], latest)
       assert.deepEqual(
         raw.query("select name from pragma_table_info('story') where name in ('dreaming','policy')").values(),
         [["policy"]],

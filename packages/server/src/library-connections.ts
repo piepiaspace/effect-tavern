@@ -35,7 +35,7 @@ import { mask, modelError, ModelError } from "@effect-tavern/provider"
  *  offers its way into Settings → 默认模型 without reading the message; a pair with no connection (providers.ts
  *  `ConnectionError`) rides it the same way, into Settings → 服务商, and every other failure by its fault code. */
 import { NoModel } from "@effect-tavern/provider/src/providers.ts"
-import { windowBudget, type WindowBudget, type WindowSetting } from "@effect-tavern/runtime/src/budget.ts"
+import { windowBudget, type WindowBudget } from "@effect-tavern/runtime/src/budget.ts"
 import type { RouteModels } from "@effect-tavern/runtime/src/capabilities/router.ts"
 import { Hat, hatToolProblem, normalizeHatDelivery } from "@effect-tavern/runtime/src/fragment.ts"
 import { HatId, ModelId, SecretId, type ProviderId } from "@effect-tavern/runtime/src/ids.ts"
@@ -126,17 +126,13 @@ export const connections = ({ data, env, pinned }: { data: Data; env: EnvModel |
     if (!env) throw new NoModel()
     return env(phase === "author" ? "record" : phase, onExchange)
   }
-  /** The window's budget (runtime budget.ts) off the narrate pair's entry and the player's ceiling, read on every fold;
+  /** The window's budget (runtime budget.ts) off the narrate pair's entry and the install's ceiling, read on every fold;
    *  never throwing (`GET /nodes` folds on a fresh install too): no pair, no entry, or pinned, the default model. The
-   *  routing row and the providers as the caller read them; `story`: the story's own ceiling, none for the install's. */
-  const budgetIn = (
-    r: Routing,
-    provider: (id: string) => Provider | undefined,
-    story?: WindowSetting | null,
-  ): WindowBudget => {
+   *  routing row and the providers as the caller read them. */
+  const budgetIn = (r: Routing, provider: (id: string) => Provider | undefined): WindowBudget => {
     const pair = pinned ? undefined : (r.stages?.narrate ?? r.default)
     const m = pair && provider(pair.provider)?.models.find((x) => x.id === pair.model)
-    return windowBudget(m || {}, { install: r.budget, story })
+    return windowBudget(m || {}, { install: r.budget })
   }
   /** The routing row without the pairs `keep` refuses; written only when something went. */
   const prune = (keep: (pair: Pair) => boolean) => {
@@ -251,8 +247,8 @@ export const connections = ({ data, env, pinned }: { data: Data; env: EnvModel |
     boundDecision,
     capabilityModels,
     budgetIn,
-    /** The budget as the tables hold it now: the install's, or with `story` that story's ceiling over it. */
-    budget: (story?: WindowSetting | null): WindowBudget => budgetIn(routing(), (id) => data.providers.get(id), story),
+    /** The budget as the tables hold it now: every story's, the install's. */
+    budget: (): WindowBudget => budgetIn(routing(), (id) => data.providers.get(id)),
     /** The install's default model as the routing has it, "provider / model" (the narrate stage's when no default is
      *  set); none when nothing is routed. Never throws: a pair whose provider is gone still names its ids. */
     defaultModel: (): string | undefined => {

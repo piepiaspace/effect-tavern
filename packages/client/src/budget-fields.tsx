@@ -1,8 +1,7 @@
 // The window's budget (runtime budget.ts): the player's ceiling in tokens beside what the narrate model holds, the
-// lesser holding. One control for the install (settings) and a story (its writing page): left alone, a story takes the
-// install's ceiling and the install the default; "model" leaves it to whatever the model holds. What holds is read where
-// the budget is resolved: a story's off its view (`CardView.window`), read again with its plan; the install's from
-// `GET /budget`, asked again whenever the routing row or a provider changes.
+// lesser holding. One control, the install's on the settings page, every story's: left alone it is the default;
+// "model" leaves it to whatever the model holds. What holds is read where the budget is resolved: `GET /budget`,
+// asked again whenever the routing row or a provider changes (a story's cut rides its view, `CardView.window`).
 import { WINDOW_DEFAULTS, type WindowSetting, type WindowView } from "@effect-tavern/runtime/src/budget.ts"
 import { NumberInput, NumberInputControl, NumberInputGroup } from "@ui-sdk/solid/number-input"
 import { createEffect, createSignal, Show } from "solid-js"
@@ -35,8 +34,6 @@ export const windowTag = ({ budget, cut }: WindowView) =>
 
 const BudgetField = (props: {
   label: string
-  /** What leaving it alone is called here: the default, or the install's. */
-  follow: string
   setting: WindowSetting | null | undefined
   /** The budget as resolved for it; none until it has been read. */
   view: WindowView | undefined
@@ -60,7 +57,7 @@ const BudgetField = (props: {
           label={props.label}
           value={modeOf(props.setting)}
           options={[
-            { value: "follow", label: props.follow },
+            { value: "follow", label: t("budget.default") },
             { value: "tokens", label: t("budget.ceiling") },
             { value: "model", label: t("budget.model") },
           ]}
@@ -118,13 +115,5 @@ export const InstallBudget = (props: {
       }
     },
   )
-  return (
-    <BudgetField
-      label={t("budget.title")}
-      follow={t("budget.default")}
-      setting={props.setting}
-      view={view()}
-      onPick={props.onPick}
-    />
-  )
+  return <BudgetField label={t("budget.title")} setting={props.setting} view={view()} onPick={props.onPick} />
 }

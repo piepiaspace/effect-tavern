@@ -208,10 +208,5 @@ test("viewRows brings the providers the narrate pair and the default name, and a
   const window = lib.storyView(story).window!
   assert.deepEqual(window, storyWindow(lib, story))
   assert.deepEqual(window.budget, windowBudget({ contextTokens: 200_000 }, { install: { ceiling: null } }), "narrate's")
-  data.stories.patch(story, { budget: { ceiling: 6000 } }, false)
-  assert.deepEqual(
-    [lib.storyView(story).window!.budget.ceiling, lib.storyView(story).window!.budget.binds],
-    [6000, "player"],
-  )
   data.close()
 })
