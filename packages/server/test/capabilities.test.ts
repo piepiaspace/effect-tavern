@@ -106,6 +106,20 @@ test("a door takes a card-sized body, and its calls come at the cadence the call
   assert.equal((await at("?cadence=often")).status, 400)
 })
 
+test("on the command line, --cadence names how the capability's calls come", async () => {
+  await withTempDir("tavern-cadence-", async (dir) => {
+    const env = { DATA: join(dir, "library") }
+    const input = JSON.stringify({ card: chat, input: { text: "Knock." }, wire: { format: "anthropic" } })
+    const lone = await cli(["capability", "prompt/narrate", "--json"], env, input)
+    const session = await cli(["capability", "prompt/narrate", "--json", "--cadence", "session"], env, input)
+    assert.equal(lone.code, 0, lone.err)
+    assert.equal(session.code, 0, session.err)
+    assert.equal((JSON.parse(lone.out) as { cache?: string }).cache, "off")
+    assert.equal((JSON.parse(session.out) as { cache?: string }).cache, undefined)
+    assert.notEqual((await cli(["capability", "prompt/narrate", "--cadence", "often"], env, input)).code, 0)
+  })
+})
+
 /** NoModel's own words, as the no-model answer carries them. */
 const polishMessage = async () => {
   const { NoModel } = await import("@effect-tavern/provider/src/providers.ts")

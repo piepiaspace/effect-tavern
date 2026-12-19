@@ -1,7 +1,9 @@
 // `tavern capability <name>`: one capability alone, its door (runtime capabilities/doors.ts) on the tavern the command
 // reaches (src/reach.ts), the same as `POST /capabilities/<name>`: its JSON input from stdin or `--file`, its JSON output
 // on stdout. A door that streams (narrate) prints its prose as it comes, then a line break; `--jsonl` prints each frame
-// as a JSON line instead, and `--json` the output alone. `--list` names every door, reaching nothing.
+// as a JSON line instead, and `--json` the output alone. `--list` names every door, reaching nothing. `--cadence` says how
+// its calls come, for the prompt cache, as the HTTP door's `?cadence=` does.
+import { CALL_CADENCES } from "@effect-tavern/provider/src/cache.ts"
 import { Json } from "@effect-tavern/runtime/bin/cli.ts"
 import { doorNames, doors, isDoorName } from "@effect-tavern/runtime/src/capabilities/doors.ts"
 import { capabilityOf } from "@effect-tavern/runtime/src/capabilities/env.ts"
@@ -49,8 +51,14 @@ export const capabilityCommand = <R>(world: World, hosted: Hosted<R>, at: (file:
         Flag.optional,
       ),
       model: Flag.String("model").pipe(Flag.withDescription("a model the --provider lists"), Flag.optional),
+      cadence: Flag.Literals("cadence", CALL_CADENCES).pipe(
+        Flag.withDescription(
+          "how the calls come, for the prompt cache: oneshot (alone, the default), burst (a short loop), session (an app's conversation)",
+        ),
+        Flag.optional,
+      ),
     },
-    ({ name, list, file, jsonl, route, provider, model }) =>
+    ({ name, list, file, jsonl, route, provider, model, cadence }) =>
       Effect.gen(function* () {
         const json = yield* Json
         if (list || Option.isNone(name)) {
@@ -72,6 +80,7 @@ export const capabilityCommand = <R>(world: World, hosted: Hosted<R>, at: (file:
             ...(Option.isSome(route) && { route: route.value }),
             ...(Option.isSome(provider) && { provider: provider.value }),
             ...(Option.isSome(model) && { model: model.value }),
+            ...(Option.isSome(cadence) && { cadence: cadence.value }),
           }
           const response = await host.capability(door, input, query)
           if (!("streams" in doors[door])) {
