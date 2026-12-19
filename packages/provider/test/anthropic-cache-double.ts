@@ -26,6 +26,34 @@ export const blocksOf = (body: any): Block[] => {
 export const breakpointsOf = (body: any): { at: number; ttl: string }[] =>
   blocksOf(body).flatMap((b, at) => (b.cache_control ? [{ at, ttl: b.cache_control.ttl ?? "5m" }] : []))
 
+/** A reply as Anthropic streams it (`stream: true`): its text and tool_use blocks, one delta each, then its stop. */
+const streamOf = (model: string, n: number, content: Block[], stop: string, usage: CacheUsage) => {
+  const ev = (type: string, d: object) => `event: ${type}\ndata: ${JSON.stringify({ type, ...d })}\n\n`
+  const cache = { cache_read_input_tokens: usage.cacheRead, cache_creation_input_tokens: usage.cacheWrite }
+  const message = { id: `msg_${n}`, type: "message", role: "assistant", model, content: [], stop_reason: null }
+  const events = [
+    ev("message_start", { message: { ...message, usage: { input_tokens: usage.input, output_tokens: 0, ...cache } } }),
+  ]
+  content.forEach((b, index) => {
+    const tool = b.type === "tool_use"
+    events.push(
+      ev("content_block_start", { index, content_block: tool ? { ...b, input: {} } : { type: "text", text: "" } }),
+      ev("content_block_delta", {
+        index,
+        delta: tool
+          ? { type: "input_json_delta", partial_json: JSON.stringify(b.input) }
+          : { type: "text_delta", text: b.text },
+      }),
+      ev("content_block_stop", { index }),
+    )
+  })
+  events.push(
+    ev("message_delta", { delta: { stop_reason: stop, stop_sequence: null }, usage: { output_tokens: 1 } }),
+    ev("message_stop", {}),
+  )
+  return new Response(events.join(""), { status: 200, headers: { "content-type": "text/event-stream" } })
+}
+
 export interface CacheUsage {
   input: number
   cacheRead: number
@@ -84,6 +112,7 @@ export const anthropicCacheDouble = (answer: (body: any, index: number) => { con
     const usage = { input: total - read - write, cacheRead: read, cacheWrite: write }
     usages.push(usage)
     const { content, stop } = answer(body, bodies.length - 1)
+    if (body.stream) return streamOf(body.model as string, bodies.length, content as Block[], stop, usage)
     return new Response(
       JSON.stringify({
         id: `msg_${bodies.length}`,
