@@ -167,7 +167,8 @@ export const compileState = (spec: StateSpec = EMPTY_STATE_SPEC): CompiledState 
     if (Object.hasOwn(props, key)) throw new StateError({ message: `/${key}: reserved state key`, path: `/${key}` })
   const jsonSchema = JsonSchema.fromSchemaDraft2020_12(spec.schema)
   const codec = SchemaRepresentation.fromJsonSchemaDocument(jsonSchema, {
-    // oxlint-disable-next-line effecttsgo/experimental-api-usage -- closing after composition is required to preserve allOf semantics.
+    // closing after composition is required to preserve allOf semantics.
+    // @effect-diagnostics-next-line experimentalApiUsage:off
     closeObjects: true,
     includeAnnotationKey: (key) => key.startsWith("x-"),
     patterns: "apply",

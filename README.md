@@ -78,7 +78,7 @@ docker run -d -p 127.0.0.1:7777:7777 -v tavern:/data ghcr.io/piepiaspace/effect-
 
 ## 本地开发
 
-需要 **Bun** `>= 1.4.5` 与 **Vite+**（`vp`）。
+需要 **Bun** `>= 1.5.0` 与 **Vite+**（`vp`）。
 
 ```sh
 vp install

@@ -177,7 +177,10 @@ function makeSandbox(wasm: WebAssembly.Module, options: { worker?: () => Worker 
       const calls: CallTrace[] = []
       const logs: string[] = []
       const toSandboxError = (cause: unknown) =>
-        new SandboxError({ message: messageOf(cause), calls, console: logs, cause })
+        cause instanceof SandboxError
+          ? cause
+          : new SandboxError({ message: messageOf(cause), calls, console: logs, cause })
+      const sandboxError = (message: string) => new SandboxError({ message, calls, console: logs })
 
       return Effect.gen(function* () {
         const { budget, names, source } = yield* Effect.try({
@@ -200,10 +203,10 @@ function makeSandbox(wasm: WebAssembly.Module, options: { worker?: () => Worker 
         const decisions = names.filter((name) => typeof tools[name] !== "function" && tools[name].quota === "decision")
         const controller = new AbortController()
         const pending = new Map<number, { trace: CallTrace; start: number }>()
-        const done = yield* Deferred.make<RunResult, Error>()
+        const done = yield* Deferred.make<RunResult, SandboxError>()
         let port: Port | undefined
 
-        const fail = (message: string) => Deferred.doneUnsafe(done, Exit.fail(new Error(message)))
+        const fail = (message: string) => Deferred.doneUnsafe(done, Exit.fail(sandboxError(message)))
         const accept = (event: GuestEvent) => {
           if (controller.signal.aborted) return
           switch (event.kind) {
@@ -272,13 +275,13 @@ function makeSandbox(wasm: WebAssembly.Module, options: { worker?: () => Worker 
           },
         )
         const cancelled = ("onStop" in signal ? signal.onStop : awaitAbort(signal)).pipe(
-          Effect.andThen(Effect.fail(new Error("Sandbox cancelled"))),
+          Effect.andThen(Effect.fail(sandboxError("Sandbox cancelled"))),
         )
         const timed = Effect.raceFirst(execution, cancelled).pipe(
           Effect.timeoutOption(budget.timeoutMs),
           Effect.flatMap(
             Option.match({
-              onNone: () => Effect.fail(new Error("Sandbox wall timeout")),
+              onNone: () => Effect.fail(sandboxError("Sandbox wall timeout")),
               onSome: Effect.succeed,
             }),
           ),
