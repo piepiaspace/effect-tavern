@@ -1,6 +1,7 @@
 // What a view's author is told the protocol is (`tavern card types`, frontend/dts.ts) is what the host sends
 // (frontend/protocol.ts): the declarations are typechecked against the types, so neither moves alone. Every protocol
-// value is one its declaration accepts, and no declaration names a field the protocol does not carry.
+// value is one its declaration accepts, and at every depth each side names the fields the other does: none declared
+// that the protocol never sends, none sent that the view is never told of.
 import { it } from "@effect/vitest"
 import assert from "node:assert/strict"
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs"
@@ -28,8 +29,31 @@ const check = (protocol: string, projection: string) => `import type * as P from
 import type { SourceView } from ${JSON.stringify(projection)}
 import type * as D from "./tavern.js"
 
-/** \`P\` is what the host sends, \`D\` what the view is told: every P is a D, and D names no field P lacks. */
-type Holds<P, D> = [P] extends [D] ? ([Exclude<keyof D, keyof P>] extends [never] ? true : { extra: Exclude<keyof D, keyof P> }) : { notAssignable: [P, D] }
+/** \`P\` is what the host sends, \`D\` what the view is told: every P is a D, and they name the same fields. */
+type Holds<P, D> = [P] extends [D] ? ([Drift<P, D>] extends [never] ? true : { drift: Drift<P, D> }) : { notAssignable: [P, D] }
+type Same<X, Y> = (<T>() => T extends X ? 1 : 2) extends <T>() => T extends Y ? 1 : 2 ? true : false
+type Keys<T> = T extends unknown ? keyof T : never
+type At<T, K extends PropertyKey> = T extends unknown ? (K extends keyof T ? Exclude<T[K], null | undefined> : never) : never
+type Items<T> = T extends readonly (infer E)[] ? E : never
+type Objects<T> = Exclude<T, readonly unknown[] | ((...args: never) => unknown) | string | number | boolean | null | undefined>
+/** The fields one side names and the other lacks, at any depth, by path: \`+\` sent and never declared, \`-\` declared and
+ *  never sent. A union is read as the fields any of its members names; a field the view is told is \`unknown\` is opaque. */
+type Drift<P, D, Path extends string = "", Depth extends 0[] = []> = Depth["length"] extends 12
+  ? never
+  : Same<P, D> extends true ? never
+  : unknown extends D ? never
+  : [D] extends [never] ? never
+  :
+      | ([Items<P>] extends [never] ? never : Drift<Items<P>, Items<D>, \`\${Path}[]\`, [...Depth, 0]>)
+      | ([Objects<P>] extends [never] ? never : Fields<Objects<P>, Objects<D>, Path, [...Depth, 0]>)
+type Values<T> = T extends unknown ? Exclude<T[keyof T], null | undefined> : never
+/** A map keyed by any string on either side (the card's own catalog or portrait ids on the other) is read by its values. */
+type Fields<P, D, Path extends string, Depth extends 0[]> = string extends Keys<P> | Keys<D>
+  ? Drift<Values<P>, Values<D>, \`\${Path}.*\`, Depth>
+  :
+  | \`\${Path}+\${Exclude<Keys<P>, Keys<D>> & string}\`
+  | \`\${Path}-\${Exclude<Keys<D>, Keys<P>> & string}\`
+  | { [K in Keys<P> & Keys<D> & string]: Drift<At<P, K>, At<D, K>, \`\${Path}.\${K}\`, Depth> }[Keys<P> & Keys<D> & string]
 const ok = <T extends true>(_: T) => {}
 
 type Theaters = D.Theaters
