@@ -351,7 +351,6 @@ views:
       let draftNode: number | null = null
       let draftFloor: number | null = null
       let draftInput = ""
-      let settling = 0
 
       const stopButton = make("button", undefined, "截住这封信")
       stopButton.type = "button"
@@ -360,7 +359,6 @@ views:
       /** The draft is drawn until its prose settles and its turn stands on the line (the run may go on after that, with
        *  its record and theaters); then the committed row takes its place. */
       function drawDraft(draft: Draft | null) {
-        clearTimeout(settling)
         const landed = draft !== null && draft.nodeId !== null && rows.has(draft.nodeId)
         if (draft && !landed) {
           if (!draftRow) {
@@ -386,11 +384,8 @@ views:
         }
         draftFloor = null
         markFloor()
-        if (!draftRow) return
-        // The run ended before its turn reached this page: the delta that brings it is on its way. Keep the row until
-        // then, so the letter never blinks out; a run stopped before it wrote anything brings none.
-        if (draftNode !== null && !rows.has(draftNode)) settling = setTimeout(removeDraft, 3000)
-        else removeDraft()
+        // the turn it wrote has its row by now: the host sends a landed turn before the draft that ends
+        removeDraft()
       }
 
       function removeDraft() {

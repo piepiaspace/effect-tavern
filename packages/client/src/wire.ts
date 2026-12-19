@@ -57,7 +57,7 @@ import type {
 import { isIncompleteStream } from "@effect-tavern/runtime/src/sse-stream.ts"
 import type { Call } from "./inspect.ts"
 import type { Hit } from "./stories.ts"
-import { apply, updateTimeline } from "./playout.ts"
+import { apply, updateTimeline } from "./story-events.ts"
 import { emptyStory, openStreams, log, revision, runPlan, working, type Wire } from "./turn-state.ts"
 import type { WireCommand } from "@effect-tavern/runtime/src/session-command.ts"
 import {

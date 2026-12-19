@@ -42,6 +42,7 @@ const storyRoutes: Record<StoryRoute, true> = {
   "GET /nodes/:id/trace": true,
   "GET /nodes/:id/note": true,
   "POST /stop": true,
+  "POST /preview-act": true,
 }
 const namesStory = (route: ApiRoute): route is StoryRoute => Object.hasOwn(storyRoutes, route)
 

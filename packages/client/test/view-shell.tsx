@@ -14,6 +14,7 @@ import * as tabs from "../src/tabs.ts"
 import { turn } from "../src/turn.ts"
 import { composition, updateComposition } from "../src/composition.ts"
 import { log, working } from "../src/turn-state.ts"
+import { revealing } from "../src/reveal.ts"
 import { registry } from "../src/atom.ts"
 import { tabs as tabsAtom } from "../src/tab-state.ts"
 import { fetchDetail, fetchNodes, importCard } from "../src/wire.ts"
@@ -30,18 +31,6 @@ const baseTrackedFetch = tracked(rawFetch)
 const interceptedFetch: typeof fetch = Object.assign(
   async (input: RequestInfo | URL, init?: RequestInit): Promise<Response> => {
     const body = typeof init?.body === "string" ? init.body : ""
-    const url = input instanceof Request ? input.url : String(input)
-    if (url.endsWith("/api/capabilities/world/act")) {
-      const request = JSON.parse(body) as { state?: { gold?: number } }
-      return Response.json({
-        state: request.state ?? { gold: 20 },
-        derived: {},
-        patches: [],
-        events: [],
-        seed: 0,
-        actCount: 0,
-      })
-    }
     if (failNextAct409 && body.includes('"kind":"act"')) {
       failNextAct409 = false
       return new Response(JSON.stringify({ error: "busy" }), {
@@ -270,7 +259,7 @@ views:
     html: '<div>之后</div>'
 `
 
-/** A greeting-free card with one minimal stage: it takes the empty story by default. */
+/** A greeting-free card with one minimal stage: it takes the empty story, as it says. */
 const MINIMAL_STAGE_CARD = `id: minimal_stage_card
 title: 极简舞台
 summary: 极简舞台只留一枚角落胶囊。
@@ -285,6 +274,7 @@ views:
     label: 商店
     surface: stage
     chrome: minimal
+    mountOnEmpty: true
     html: '<div>shop</div>'
     script: |
       tavern.on("composer:change", (c) => {
@@ -363,6 +353,10 @@ const run = async () => {
           localCounter++
           sawDelta += ev.delta
           tavern.fill("DELTA:" + JSON.stringify({ localCounter, open: details.open, delta: sawDelta }))
+        })
+        // the run that ended wrote this turn: it stands on the view by the time the draft ends
+        tavern.on("draft", (d) => {
+          if (d === null) tavern.fill("ENDED:" + (tavern.current.turn?.id ?? "none"))
         })
         tavern.on("status:change", (st) => {
           if (st.streaming) sawStreaming = true
@@ -492,11 +486,16 @@ const run = async () => {
         told: [],
         events: [],
         sources: [],
+        illustrations: [],
       },
     })
     setStatus({ phase: "idle", busy: false, streaming: false, runId: null })
     await quiet()
     require(host.querySelector("iframe") === frame, "iframe DOM reference stays identical after snapshot update")
+    require(await until(() => fills.some((l) => l.startsWith("ENDED:"))), "the draft's end reaches the view")
+    require(fills.includes(
+      "ENDED:0",
+    ), `the turn the run wrote reaches the view before its draft ends (${fills.filter((l) => l.startsWith("ENDED:")).join(", ")})`)
 
     dispose()
     host.remove()
@@ -523,6 +522,8 @@ const run = async () => {
     updateComposition({ text: "向她问好。" })
     turn.act()
     require(await until(() => !registry.get(working) && registry.get(log).nodes.size >= 2), "turn settles with node 1")
+    // the reader draws the prose out after the store has it, then the node takes the draft's place
+    require(await until(() => !registry.get(revealing)), "the reader has drawn the turn")
     await quiet()
 
     const tailFrameAfter = document.querySelector<HTMLIFrameElement>(".frontend-latest-slot iframe")
@@ -552,8 +553,8 @@ const run = async () => {
       return Boolean(nextFrame && nextFrame !== tailFrameAfter)
     }), "switching to a new story of the same card rebuilds latest iframe (zero cross-story state leak)")
 
-    // 3. An empty, greeting-free story opens directly on its stage. previewAct reads the starting state without
-    //    creating a node, then an explicit tavern.advance creates the root.
+    // 3. An empty, greeting-free story opens directly on its stage. previewAct runs the card's act on the starting state
+    //    in the story's session without creating a node, then an explicit tavern.advance creates the root.
     const emptyStageCard = await importCard(
       [
         "id: empty_stage_preview_card",
@@ -570,6 +571,10 @@ const run = async () => {
         "      gold: { type: integer, minimum: 0, maximum: 99 }",
         "    required: [gold]",
         "  initial: { gold: 20 }",
+        "logic: |",
+        "  export function act(state, action) {",
+        '    return action.type === "inspect" ? { state: { gold: state.gold + 1 } } : { state }',
+        "  }",
         "lore: []",
         "guard: []",
         "theaters:",
@@ -581,6 +586,7 @@ const run = async () => {
         "  - id: empty_stage",
         "    label: Empty-story preview",
         "    surface: stage",
+        "    mountOnEmpty: true",
         "    consumes: [inventory]",
         "    html: '<button id=\"confirm\">Confirm</button>'",
         "    script: |",
@@ -588,7 +594,7 @@ const run = async () => {
         "        try {",
         "          const before = tavern.current",
         '          const preview = await tavern.previewAct("inspect")',
-        "          if (before.state.gold !== 20 || preview.state.gold !== 20) {",
+        "          if (before.state.gold !== 20 || preview.state.gold !== 21) {",
         '            tavern.fill("EMPTY_PREVIEW_FAILED:" + JSON.stringify({ turn: before.turn, state: before.state, preview }))',
         "            return",
         "          }",

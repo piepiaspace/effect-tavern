@@ -2,7 +2,7 @@ import type { Input } from "@effect-tavern/runtime/src/journal.ts"
 import type { ProductId, ResourceId, RunId } from "@effect-tavern/runtime/src/ids.ts"
 import type { PostStageId } from "@effect-tavern/runtime/src/stage-state.ts"
 import { emptyDraft, type DraftModel, inputOf, composition, revising, withdraw } from "./composition.ts"
-// The server owns each turn. This client sends actions and applies its stream (playout.ts). Prose actions put a draft
+// The server owns each turn. This client sends actions and applies its stream (story-events.ts). Prose actions put a draft
 // under the node's parent. Stop withdraws before a node is written, halts prose after, or cuts a later stage. Attach
 // reads a running turn, while abandon drops this client's draft when switching stories. Stop and skip name the run.
 import * as L from "@effect-tavern/runtime/src/log.ts"
@@ -15,7 +15,7 @@ import { make, registry } from "./atom.ts"
 import { t } from "./i18n.ts"
 import { notify } from "./toast.ts"
 import { card } from "./card-view.ts"
-import { clear, dismiss, apply, flushPlayout, discardQueuedProse, running, settle } from "./playout.ts"
+import { clear, dismiss, apply, running, settle } from "./story-events.ts"
 import {
   clearCheckoutTarget,
   demanded,
@@ -110,10 +110,8 @@ export const createTurn = ({
     const failed = () => {
       if (mine !== era) return
       reconnecting = false
-      if (registry.get(draft)) {
-        discardQueuedProse()
-        registry.set(lost, true)
-      } else apply({ kind: "error", code: "connectionLost", message: "" })
+      if (registry.get(draft)) registry.set(lost, true)
+      else apply({ kind: "error", code: "connectionLost", message: "" })
     }
     registry.set(lost, false)
     try {
@@ -184,7 +182,6 @@ export const createTurn = ({
             onDone(message, code)
           },
           done: () => {
-            flushPlayout()
             baseEnds.done?.()
             const err = registry.get(error)
             onDone(err ? err.message : undefined)

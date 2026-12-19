@@ -1,6 +1,8 @@
+import type { MediaVariantTarget } from "../media.ts"
 import type { TimelineNode } from "../projection.ts"
 import type { Revision } from "../revision.ts"
-import type { CommittedTurnView, HistoryDelta } from "./protocol.ts"
+import type { Catalog } from "../theater.ts"
+import type { CommittedTurnView, HistoryDelta, TurnIllustration } from "./protocol.ts"
 import type { ViewHistory } from "./schema.ts"
 // A view's history (FrontendSnapshot.history): the committed line, read once in a window and kept from then on by what
 // changed. Any host (the client, the CLI, an SDK host) keeps a view's history with these: `readerLine` reads the line
@@ -10,11 +12,48 @@ import type { ViewHistory } from "./schema.ts"
 /** A turn's versions as a host knows them: the committed turns under its parent, oldest first, itself among them. */
 export type SiblingsOf = (n: TimelineNode) => readonly number[]
 
+/** Where a host's pictures come from: the card's catalogs, and each item's address for the page (none: no `src`). */
+export interface TurnMedia {
+  readonly catalogs?: readonly Catalog[]
+  readonly resolveTarget?: (target: MediaVariantTarget) => string | undefined
+}
+
+/** A node's pictures as a view draws them: each catalog item resolved as the reader resolves it (its occurrence in the
+ *  turn picks its variant). */
+const illustrationsOf = (n: TimelineNode, media: TurnMedia | undefined): readonly TurnIllustration[] => {
+  const placed = n.media?.illustrations
+  if (!placed?.length) return []
+  const seen = new Map<string, number>()
+  return placed.map((ill) => {
+    const key = `${ill.catalog}\0${ill.id}`
+    const occurrence = seen.get(key) ?? 0
+    seen.set(key, occurrence + 1)
+    const item = media?.catalogs?.find((c) => c.id === ill.catalog)?.items.find((i) => i.id === ill.id)
+    const src = media?.resolveTarget?.({
+      kind: "illustration",
+      nodeId: n.id,
+      catalog: ill.catalog,
+      item: ill.id,
+      occurrence,
+    })
+    return {
+      catalog: ill.catalog,
+      id: ill.id,
+      afterParagraph: ill.afterParagraph,
+      label: item?.label ?? ill.id,
+      ...(src !== undefined && { src }),
+      ...(item?.aspect !== undefined && { aspect: item.aspect }),
+      ...(item?.focus !== undefined && { focus: [item.focus[0], item.focus[1]] as const }),
+    }
+  })
+}
+
 /** A node as a committed turn, at its floor on the line; `siblings`, unsaid, is the turn alone. */
 export const committedTurn = (
   n: TimelineNode,
   number: number,
   siblings: readonly number[] = [n.id],
+  media?: TurnMedia,
 ): CommittedTurnView => ({
   id: n.id,
   parentId: n.parent,
@@ -28,18 +67,27 @@ export const committedTurn = (
   told: n.told ?? [],
   events: n.events ?? [],
   sources: n.sources ?? [],
+  illustrations: illustrationsOf(n, media),
   ...(n.over && { over: n.over }),
 })
 
 const memo = new WeakMap<TimelineNode, Map<string, CommittedTurnView>>()
-/** The same node at the same floor among the same versions is the same object, so a host compares entries by reference
- *  first. */
-const committedOf = (n: TimelineNode, number: number, siblings: readonly number[] | undefined): CommittedTurnView => {
+const mediaIds = new WeakMap<TurnMedia, number>()
+let mediaCount = 0
+/** The same node at the same floor among the same versions, its pictures from the same place, is the same object, so a
+ *  host compares entries by reference first. */
+const committedOf = (
+  n: TimelineNode,
+  number: number,
+  siblings: readonly number[] | undefined,
+  media: TurnMedia | undefined,
+): CommittedTurnView => {
   let at = memo.get(n)
   if (!at) memo.set(n, (at = new Map()))
-  const key = `${number}:${siblings?.join(",") ?? ""}`
+  if (media && !mediaIds.has(media)) mediaIds.set(media, ++mediaCount)
+  const key = `${number}:${siblings?.join(",") ?? ""}:${media ? mediaIds.get(media) : 0}`
   let hit = at.get(key)
-  if (!hit) at.set(key, (hit = committedTurn(n, number, siblings)))
+  if (!hit) at.set(key, (hit = committedTurn(n, number, siblings, media)))
   return hit
 }
 
@@ -49,11 +97,12 @@ const committedOf = (n: TimelineNode, number: number, siblings: readonly number[
 export const readerLine = (
   path: readonly TimelineNode[],
   siblingsOf?: SiblingsOf,
+  media?: TurnMedia,
 ): { readonly line: readonly CommittedTurnView[]; readonly pending?: TimelineNode } => {
   const last = path.at(-1)
   const pending = last?.proseStatus === "pending" ? last : undefined
   const settled = pending ? path.slice(0, -1) : path
-  return { line: settled.map((n, i) => committedOf(n, i + 1, siblingsOf?.(n))), ...(pending && { pending }) }
+  return { line: settled.map((n, i) => committedOf(n, i + 1, siblingsOf?.(n), media)), ...(pending && { pending }) }
 }
 
 /** The first snapshot's history: the last `window` turns of the line, or all of it. */

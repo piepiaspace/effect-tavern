@@ -4,7 +4,7 @@
 import type { JsonPatch } from "effect"
 import { Stream } from "effect"
 import type { NodeId } from "./ids.ts"
-import { textOf, type Input, type Turn, type TurnAmendment } from "./journal.ts"
+import { textOf, type Input, type Turn } from "./journal.ts"
 import * as Log from "./log.ts"
 import { expandInput } from "./names.ts"
 import { emitting } from "./pipeline/events.ts"
@@ -17,8 +17,8 @@ import type { SessionCommand } from "./session-command.ts"
 import type { Change, Event, Events } from "./session.ts"
 import type { PreparedCard } from "./assembly.ts"
 import { applyPatch } from "./state.ts"
-import { computeLogicAct, validateSetFieldPatches } from "./capabilities/world.ts"
-import { actSeed } from "./turn-fold.ts"
+import { validateSetFieldPatches } from "./capabilities/world.ts"
+import { actsFor } from "./session-act.ts"
 
 /** What the writes stand on: the request's scope (session.ts), the story's log, and the notes' own writes. */
 export interface Writer {
@@ -198,33 +198,12 @@ export const performer = ({ now, story, prepared, setNote, forgetNote }: Writer)
     return { invalidated: [], ...res }
   }
 
-  /** A move through the card's code on the head node, in place. */
-  const act = (nodeId: NodeId, action: Extract<SessionCommand, { kind: "act" }>["action"]): Change => {
-    const S = now()
-    const logic = prepared().logic
-    if (!logic?.hasAct) throw new Rejected({ message: "card.logic.act is not declared" })
-    if (held.log.head !== nodeId) throw new Rejected({ message: "act requires the active branch head" })
-    // the seed the node draws next (turn-fold.ts `actSeed`), stored with the act and never drawn again
-    const actCount = (turnOf(nodeId).actCount ?? 0) + 1
-    const seed = actSeed(nodeId, actCount)
-    let out: ReturnType<typeof computeLogicAct>
-    try {
-      out = computeLogicAct(logic, S.compiledState, S.derived.at(chain(nodeId)).state, seed, action)
-    } catch (cause) {
-      throw rejected(cause)
-    }
-    const fact: TurnAmendment = {
-      kind: "act",
-      seed,
-      type: action.type,
-      ...(action.payload !== undefined && { payload: action.payload }),
-      patches: out.patches,
-      events: out.events,
-      ...(out.narrative && { narrative: out.narrative }),
-    }
-    const patch = (cur: Turn) => S.closeScene({ ...cur, amendments: [...(cur.amendments ?? []), fact], actCount })
-    return { invalidated: [], ...S.amend(nodeId, (cur) => ({ node: patch(cur), fold: true }))! }
-  }
+  const { act } = actsFor(
+    now,
+    () => prepared().logic,
+    () => held.log,
+    chain,
+  )
 
   /** The notes kept up to `node` on the player's ask, never over a turn whose prose is still being written. */
   const dream = (nodeId: NodeId): Events => {

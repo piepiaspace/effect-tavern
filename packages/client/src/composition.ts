@@ -54,7 +54,7 @@ export const withdraw = (): void => {
 }
 // Revise: the bubble puts the turn's input in the composer, line and note in their boxes (what was there is stashed,
 // back on cancel); Send makes a new turn beside it (turn.ts `act`), Keep a sibling with the prose kept (`keep`).
-// Revising ends when the node lands (playout.ts `settle`), so a failed send puts the input back under the same revision.
+// Revising ends when the node lands (story-events.ts `settle`), so a failed send puts the input back under the same revision.
 export const revise = (n: Node, field: "text" | "note"): void => {
   const previous = registry.get(revising)?.previous ?? registry.get(composition)
   registry.set(revising, {

@@ -21,7 +21,12 @@ import { createEffect, createMemo, createSignal, For, onSettled, Show, untrack }
 import { openLightbox } from "../lightbox.tsx"
 import { updateComposition } from "../composition.ts"
 import { registry } from "../atom.ts"
-import { mountFrontendHost, observeViewport, type FrontendHostSession, type RpcAnswer } from "./host.ts"
+import {
+  mountFrontendHost,
+  type FrontendHostSession,
+  type RpcAnswer,
+} from "@effect-tavern/runtime/src/frontend/host.ts"
+import { observeViewport } from "./viewport.ts"
 import { buildNodeSnapshot, floorOf, runReaderControl } from "./snapshot.ts"
 import { log } from "../turn-state.ts"
 
@@ -119,18 +124,16 @@ export const FrontendSandbox = (props: FrontendSandboxProps) => {
     { defer: true },
   )
 
+  // the snapshot and the run in flight go as one: a turn that lands and the draft that wrote it reach the view in the
+  // same frame, the turn first
   createEffect(
-    () => ({ snap: props.snapshot, reason: props.snapshotReason ?? "update" }),
-    ({ snap, reason }) => {
+    () => ({ snap: props.snapshot, reason: props.snapshotReason ?? "update", draft: props.draft }),
+    (next, prev) => {
       if (!session) return
-      session.pushSnapshot(reason, withDraft(snap))
+      if (next.snap !== prev?.snap || next.reason !== prev.reason)
+        session.pushSnapshot(next.reason, withDraft(next.snap))
+      if (next.draft !== prev?.draft) session.pushDraft(draftNow())
     },
-    { defer: true },
-  )
-
-  createEffect(
-    () => props.draft,
-    () => session?.pushDraft(draftNow()),
     { defer: true },
   )
 

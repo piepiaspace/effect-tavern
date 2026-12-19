@@ -3,7 +3,7 @@
 # then sets out, and tavern.advance({ action }) lands the first turn. The same stage carries on as the play screen:
 # the road, water and strength, the day narrated, the moves (each a narrated turn moved by card.logic.act), a journey
 # log over a bounded history, stop, retry and reword, and the way back to a new traveler at the end.
-# A stage of a card with no greeting mounts on the empty story unsaid (mountOnEmpty), so this one says nothing of it.
+# The stage opens the empty story itself (mountOnEmpty: true): with no greeting, nothing else would.
 # Verified by packages/runtime/test/view-cards.test.ts: zero lint diagnostics, the scenario plays, the views project.
 id: stage-caravan
 title: 驼铃
@@ -233,6 +233,8 @@ views:
     # The host's top bar and side rail give way to one small floating capsule (the run, the inspector, the way back
     # to the native reader): the stage is the whole screen, from the zeroth frame on.
     chrome: minimal
+    # It is the zeroth frame: mounted on the empty story, before any turn.
+    mountOnEmpty: true
     # The journey log reads the last 12 turns; the rest is a tap away (tavern.earlier).
     history: 12
     html: |

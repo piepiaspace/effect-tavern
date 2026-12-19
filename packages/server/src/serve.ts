@@ -261,22 +261,32 @@ export const handle = (
     return asked
   }
 
+  type Named = { readonly "x-tavern-story"?: string | undefined }
+  /** A request about the story it names. */
+  const onStory = <A>(
+    headers: Named,
+    f: (story: StoryId, s: () => ReturnType<typeof lib.session>) => A,
+    status = 400,
+  ) => {
+    const story = requireStory(headers["x-tavern-story"])
+    return typeof story === "number" ? reply(() => f(story, () => lib.session(story)), status) : Effect.succeed(story)
+  }
   /** A request about one node of the story it names. */
   const onNode = <A>(
-    headers: { readonly "x-tavern-story"?: string | undefined },
+    headers: Named,
     params: { readonly id: string },
     f: (at: { story: StoryId; s: ReturnType<typeof lib.session>; id: NodeId }) => A,
     status = 404,
-  ) => {
-    const story = requireStory(headers["x-tavern-story"])
-    if (typeof story !== "number") return Effect.succeed(story)
-    return reply(() => {
-      const s = lib.session(story)
-      const id = readNode(params.id)
-      if (!s.log.nodes.has(id)) return notFoundResponse(`no node ${id}`)
-      return f({ story, s, id })
-    }, status)
-  }
+  ) =>
+    onStory(
+      headers,
+      (story, session) => {
+        const s = session()
+        const id = readNode(params.id)
+        return s.log.nodes.has(id) ? f({ story, s, id }) : notFoundResponse(`no node ${id}`)
+      },
+      status,
+    )
 
   const HostLive = HttpApiBuilder.group(TavernApi, "host", (h) =>
     h.handle("get", () => Effect.succeed({ version, scripted, page, pid: process.pid })),
@@ -568,27 +578,17 @@ export const handle = (
         if (story === undefined) return Effect.succeed(notFoundResponse("no story"))
         return reply(() => lib.storyView(story))
       })
-      .handle("context", ({ headers, query }) => {
-        const story = requireStory(headers["x-tavern-story"])
-        if (typeof story !== "number") return Effect.succeed(story)
-        return reply(() => {
-          const s = lib.session(story)
-          return s.activeContext(query.node === "root" ? null : readNode(query.node))
-        }, 404)
-      })
-      .handle("nodes", ({ headers }) => {
-        const story = requireStory(headers["x-tavern-story"])
-        if (typeof story !== "number") return Effect.succeed(story)
-        return reply(() => lib.session(story).timeline())
-      })
+      .handle("context", ({ headers, query }) =>
+        onStory(headers, (_, s) => s().activeContext(query.node === "root" ? null : readNode(query.node)), 404),
+      )
+      .handle("nodes", ({ headers }) => onStory(headers, (_, s) => s().timeline()))
       .handle("nodeDetail", ({ headers, params }) => onNode(headers, params, ({ s, id }) => s.detail(id)))
       .handle("nodeTrace", ({ headers, params }) => onNode(headers, params, ({ story, id }) => lib.trace(story, id)))
       .handle("nodeNote", ({ headers, params, query }) => onNode(headers, params, ({ s, id }) => s.note(id, query.key)))
-      .handle("stop", ({ headers, query }) => {
-        const story = requireStory(headers["x-tavern-story"])
-        if (typeof story !== "number") return Effect.succeed(story)
-        return reply(() => ({ stopped: lib.stop(story, query.runId) }))
-      }),
+      .handle("stop", ({ headers, query }) => onStory(headers, (story) => ({ stopped: lib.stop(story, query.runId) })))
+      .handle("previewAct", ({ headers, payload }) =>
+        onStory(headers, (_, s) => s().previewAct(payload.action, payload)),
+      ),
   )
 
   const Capabilities = capabilityDoors(lib, { scripted, keepaliveMs, badHttp, sse: sseFrames })

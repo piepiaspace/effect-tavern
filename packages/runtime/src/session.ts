@@ -29,10 +29,11 @@ import type { ExecutionPlan, PipelinePolicy } from "./plan.ts"
 import * as Log from "./log.ts"
 import { type Resolved, type Rows } from "./layer.ts"
 import { assemble, prepareCard, type Assembly, type PreparedCard } from "./assembly.ts"
-import { effectiveResidency, viewMount } from "./frontend/schema.ts"
+import { effectiveResidency } from "./frontend/schema.ts"
 import { nodeCondition, projectNodeMedia } from "./media.ts"
 import type { MessageTrace, WireErrorInfo, WrapTrace } from "./trace.ts"
 import type { Theater } from "./theater.ts"
+import { actsFor } from "./session-act.ts"
 import type { StoryContextPort } from "./context-engine/index.ts"
 import { freshTurns } from "./context-engine/dream.ts"
 import { contextFor, notesFor } from "./session-notes.ts"
@@ -242,16 +243,13 @@ export const makeSession = ({
       )
       const applicable = views.filter((v) => !v.when || matches(v.when))
       if (views.length) Object.assign(node, sourcesAt(n.turn, compiledState))
-      if (views.some((v) => effectiveResidency(v) !== "latest")) {
+      // a latest view reads the head; a head written pending is its run's, the reader on its parent until it lands
+      const at = held.log.head === null ? undefined : held.log.nodes.get(held.log.head)
+      const head = n.id === at?.id || (at?.proseStatus === "pending" && n.id === at.parent)
+      if (views.some((v) => effectiveResidency(v) !== "latest" || (head && applicable.includes(v)))) {
         node.state = n.state
         if (Object.keys(n.derived).length) node.derived = n.derived
       }
-      const latestContext = { state: n.state, derived: n.derived }
-      const head = n.id === held.log.head
-      const rendered = applicable.filter(
-        (v) => viewMount(v, { applies: true, head, theater: node.theater }) !== "latest-not-head",
-      )
-      if (rendered.some((v) => effectiveResidency(v) === "latest")) node.latestContext = latestContext
       if (views.some((v) => v.when)) node.applicableViews = applicable.filter((v) => v.when).map((v) => v.id)
       return node
     }
@@ -423,6 +421,13 @@ export const makeSession = ({
     /** The prose handoff for the window swap ahead, kept on `id` (pipeline/stages/dreamer.ts); none when the window has
      *  not reached its prewarm mark, already holds one, or one was already tried there. */
     prepareHandoff: (id: NodeId): Events | undefined => now().prepareHandoff(id),
+    /** A view's `previewAct`: the move `act` would make now, nothing written (session-act.ts). */
+    previewAct: actsFor(
+      now,
+      () => getPrepared().logic,
+      () => held.log,
+      chain,
+    ).previewAct,
   }
 }
 export type Session = ReturnType<typeof makeSession>

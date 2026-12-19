@@ -78,9 +78,9 @@ export const eligibleSurfaceViews = (
 export const eligibleEmptyViews = (
   views: readonly ViewSpec[] | undefined,
   surface: "dock" | "stream" | "stage",
-  at: { readonly greetings: number; readonly applicableViews?: readonly string[] },
+  at: { readonly applicableViews?: readonly string[] },
 ): readonly ViewSpec[] =>
-  (views ?? []).filter((v) => effectiveSurface(v) === surface && mountsOnEmpty(v, at) && viewApplies(v, at))
+  (views ?? []).filter((v) => effectiveSurface(v) === surface && mountsOnEmpty(v) && viewApplies(v, at))
 
 /** The `dock`, `stream` or `stage` views the reader mounts where its story stands: at the head node, or with none (an
  *  empty story) the ones that mount there. Every host asks this one question (client shell, CLI preview). */
@@ -89,13 +89,10 @@ export const eligibleHeadViews = (
   surface: "dock" | "stream" | "stage",
   at: {
     readonly head: Omit<ViewMountContext, "head"> | undefined
-    readonly greetings: number
     readonly empty?: EmptyStory
   },
 ): readonly ViewSpec[] =>
-  at.head
-    ? eligibleSurfaceViews(views, surface, at.head)
-    : eligibleEmptyViews(views, surface, { greetings: at.greetings, ...at.empty })
+  at.head ? eligibleSurfaceViews(views, surface, at.head) : eligibleEmptyViews(views, surface, at.empty ?? {})
 
 /** Theater IDs claimed by any mounted view at the given node (including an active dock, stream or stage on head). With a
  *  stream drawing the reading flow at the head, no inline view mounts there to claim one. */
@@ -230,6 +227,33 @@ export const projectFrontendSnapshot = (input: ProjectSnapshotInput): FrontendSn
   }
 }
 
+/** A view's snapshot where a story stands, as every host assembles it (the client's reader, the CLI preview, an SDK
+ *  host): on a node, its state, derived and media; on an empty story (no node), the starting state the story's timeline
+ *  gives (`empty`), else the state's initial. */
+export interface SnapshotAtInput extends Omit<ProjectSnapshotInput, "state" | "derived" | "meta" | "media"> {
+  readonly node: TimelineNode | undefined
+  readonly compiledState?: CompiledState
+  readonly empty?: EmptyStory
+  readonly catalogs?: readonly Catalog[]
+  /** A catalog item's address for the page (projectFrontendMedia). */
+  readonly resolveTarget?: (target: MediaVariantTarget) => string | undefined
+}
+export const snapshotAt = ({ node, compiledState, empty, catalogs, resolveTarget, ...rest }: SnapshotAtInput) => {
+  const state = node ? (node.state ?? {}) : (empty?.state ?? compiledState?.initial ?? {})
+  return projectFrontendSnapshot({
+    ...rest,
+    state,
+    derived: node ? (node.derived ?? {}) : (empty?.derived ?? {}),
+    meta: compiledState ? fieldMeta(compiledState, state) : {},
+    media: projectFrontendMedia({
+      catalogs,
+      nodeMedia: node?.media,
+      ...(node && { nodeId: node.id }),
+      ...(resolveTarget && { resolveTarget }),
+    }),
+  })
+}
+
 /** The run in flight as a view sees it: under `parentId` at the floor after `parentNumber` (0 for a root), its node
  *  once `pending` is written (`history.ts` `readerLine`), with what that node's facts emitted and told so far. */
 export const inFlightDraft = (input: {
@@ -271,8 +295,6 @@ export interface FrontendPreviewInput {
   readonly catalogs?: readonly Catalog[]
   readonly head: boolean
   readonly history?: readonly TimelineNode[]
-  /** The card's openings (`mountsOnEmpty`), read for an empty story. */
-  readonly greetings: number
   /** The empty story's guarded views that hold (`StoryTimeline.empty`), read for an empty story. */
   readonly empty?: EmptyStory
 }
@@ -299,26 +321,17 @@ const PREVIEW_REVISION = "preview"
  *  from the inline ones. */
 export const previewFrontendViews = (input: FrontendPreviewInput): readonly FrontendViewReport[] => {
   const node = input.node
-  const media = projectFrontendMedia({
-    catalogs: input.catalogs,
-    nodeMedia: node?.media,
-  })
-  const state = node
-    ? (node.latestContext?.state ?? node.state ?? {})
-    : (input.empty?.state ?? input.compiledState.initial)
-  const derived = node?.latestContext?.derived ?? node?.derived ?? input.empty?.derived ?? {}
-  const meta = fieldMeta(input.compiledState, state)
-  const { line } = readerLine(input.history ?? (node ? [node] : []))
+  const { line } = readerLine(input.history ?? (node ? [node] : []), undefined, { catalogs: input.catalogs ?? [] })
   const turn = line.at(-1) ?? null
   const head = node ? input.head : true
-  const empty = { greetings: input.greetings, ...input.empty }
+  const empty = input.empty ?? {}
 
   const evaluated = input.views.map((view) => {
     const surface = effectiveSurface(view)
     const residency = effectiveResidency(view)
     const baseReason: MountReason | undefined = node
       ? viewMount(view, { applies: viewApplies(view, node), head, theater: node.theater })
-      : !mountsOnEmpty(view, empty)
+      : !mountsOnEmpty(view)
         ? "not-on-empty"
         : viewApplies(view, empty)
           ? undefined
@@ -339,19 +352,19 @@ export const previewFrontendViews = (input: FrontendPreviewInput): readonly Fron
           : undefined)
     const mounted = reason === undefined
     const snapshot = mounted
-      ? projectFrontendSnapshot({
+      ? snapshotAt({
           view,
+          node,
+          compiledState: input.compiledState,
+          ...(input.empty && { empty: input.empty }),
+          ...(input.catalogs && { catalogs: input.catalogs }),
           latest: head,
           interactive: isViewInteractive(view, { head }),
           status: { phase: "idle", busy: false, streaming: false, runId: null },
           revision: PREVIEW_REVISION,
-          state,
-          derived,
-          meta,
           turn,
           ...(view.history !== undefined && { history: historyWindow(line, view.history) }),
           names: input.names,
-          media,
         })
       : undefined
     return {

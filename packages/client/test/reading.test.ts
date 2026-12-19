@@ -1,7 +1,7 @@
 import { test } from "vite-plus/test"
 import { CardId, StoryId } from "@effect-tavern/runtime/src/ids.ts"
 import { draft, log } from "../src/turn-state.ts"
-import { settle } from "../src/playout.ts"
+import { settle } from "../src/story-events.ts"
 import { card } from "../src/card-view.ts"
 import { registry } from "../src/atom.ts"
 import { stories } from "../src/library.ts"

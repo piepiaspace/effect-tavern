@@ -75,7 +75,7 @@ Use `consumes` to take over one or more theaters, replacing their default displa
 
 ## The empty story
 
-Before the first turn a story is empty: the view sees no turn, the card's starting state, and what its code derives from that state. An inline view never shows there. A dock, a stream or a stage shows when it sets `mountOnEmpty: true`; left unset, only the stage of a card with no greetings does. Such a view opens the story itself: a cover page that opens a greeting with `tavern.greet`, or a character creation screen that previews the card's own `act` with `tavern.previewAct` and lands the first turn with `tavern.advance({ action })`.
+Before the first turn a story is empty: the view sees no turn, the card's starting state, and what its code derives from that state. An inline view never shows there. A dock, a stream or a stage shows when it sets `mountOnEmpty: true`, and not otherwise. Such a view opens the story itself: a cover page that opens a greeting with `tavern.greet`, or a character creation screen that previews the card's own `act` with `tavern.previewAct` and lands the first turn with `tavern.advance({ action })`.
 
 ## Light and dark
 

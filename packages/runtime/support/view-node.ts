@@ -72,7 +72,6 @@ export const viewNode = async (
     names: view.layer.names,
     catalogs: view.catalogs,
     head: true,
-    greetings: card.greetings.length,
     empty: session.timeline().empty,
   }
   if (head === null) return { ...base, where }

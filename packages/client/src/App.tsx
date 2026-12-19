@@ -59,11 +59,8 @@ import { VersionsPicker } from "./versions-picker.tsx"
 import { wide } from "./viewport.ts"
 import { childrenByParent, drawn, path, prose } from "./reading-line.ts"
 import { isRevising, revise, revising } from "./composition.ts"
-import { setReaderCovered } from "./playout.ts"
+import { revealing, setReaderCovered, shownDraft } from "./reveal.ts"
 import {
-  draft,
-  draftParent,
-  drafting,
   editing,
   error,
   isEditing,
@@ -327,7 +324,8 @@ const Latest = () => {
   const [away, setAway] = createSignal(false)
   const lib = read(stories)
   const all = read(log)
-  const open = read(drafting)
+  const shown = read(shownDraft)
+  const open = createMemo(() => shown() !== null)
   let settledHead: Id | null = null
   // another story opened: the reader lands at its live edge whatever the hand was doing (the row was just clicked):
   // following is on when its nodes arrive, and that arrival sticks by itself (two stories of one opening are the same
@@ -530,7 +528,7 @@ const Latest = () => {
 
 /** A turn in flight, drawn in place of its node. The run writes that node pending before its first model call, so from
  *  then on it is in the log; the reading line stops at its parent (reading-line.ts `drawn`) and the draft streams over
- *  it until the run settles it and it lands in place (playout.ts `apply`). Anchored at the top when it starts, quiet
+ *  it until the run settles it and it lands in place (story-events.ts `apply`). Anchored at the top when it starts, quiet
  *  status before the first character, blur-in prose reveal while streaming, the settling pill once the prose is done.
  *  A failed run's draft stays as a grey ghost with the error under it, over the node it left failed (its line is back
  *  in the box unless the reader already started typing, and copy remains available); a run withdrawn before its node
@@ -833,12 +831,14 @@ const Section = (props: {
 
 const Reader = (props: { covered?: boolean }) => {
   const line = read(path)
-  const d = read(draft)
+  // the draft as the reader draws it (reveal.ts): its node, landed before the prose was drawn, waits under it
+  const d = read(shownDraft)
+  const drawing = read(revealing)
   const phase = read(stage)
   const err = read(error)
   const gone = read(lost)
-  const parent = read(draftParent)
-  const open = read(drafting)
+  const parent = createMemo(() => d()?.parent)
+  const open = createMemo(() => d() !== null)
   const shown = createMemo(() => drawn(line(), parent() === undefined ? null : { parent: parent()! }), {
     equals: (a, b) => a.length === b.length && a.every((n, i) => n === b[i]),
   })
@@ -874,7 +874,15 @@ const Reader = (props: { covered?: boolean }) => {
                 )}
               </For>
               <Show when={d()}>
-                {(dr) => <Draft d={dr()} phase={phase()} error={err()} lost={gone()} covered={!!props.covered} />}
+                {(dr) => (
+                  <Draft
+                    d={dr()}
+                    phase={drawing() ? "narrate" : phase()}
+                    error={err()}
+                    lost={gone()}
+                    covered={!!props.covered}
+                  />
+                )}
               </Show>
               <LatestViewSlot card={storyCard.current} />
               <Show when={headHasLatest() && headNode()}>

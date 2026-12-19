@@ -168,8 +168,8 @@ test("ferry & ri cards validate, project media/views, and preserve branch contra
     })
     const root = S.greet(ri.greetings[0]).node!
     const headNode = S.timelineNode(root.id)
-    assert.equal((headNode.latestContext?.state as Record<string, unknown>)?.好感度, 15)
-    assert.equal("哥哥" in (headNode.latestContext!.state as Record<string, unknown>), true) // x-hidden available to frontend views
+    assert.equal((headNode.state as Record<string, unknown>)?.好感度, 15)
+    assert.equal("哥哥" in (headNode.state! as Record<string, unknown>), true) // x-hidden available to frontend views
     const riViews = cardView(ri).views!
     assert.deepEqual(
       riViews.map((v) => v.id),
@@ -196,7 +196,7 @@ test("ferry & ri cards validate, project media/views, and preserve branch contra
     assert.equal(asked("inner").mode, "auto")
     assert.ok(!JSON.stringify(calls.find((c) => c.phase === "narrate")!.msgs).includes("没有说出口的真实想法"))
     const first = S.timelineNode(lastNode(events).id)
-    assert.equal((first.latestContext?.state as Record<string, unknown>)?.好感度, 18)
+    assert.equal((first.state as Record<string, unknown>)?.好感度, 18)
     assert.deepEqual(first.theater.inner, inner)
     assert.deepEqual(first.media?.bgm, { catalog: "ri_bgm", id: "chapel_sunlight" })
     const riAssets = Object.fromEntries(bundleAssetPaths(ri.catalogs).map((p) => [p, `/__media/${p}`]))
@@ -266,14 +266,10 @@ test("ferry & ri cards validate, project media/views, and preserve branch contra
     assert.deepEqual(S.projectTimeline(root).media, {
       portraits: [{ id: "ferryman", catalog: "ferryman", item: "calm" }],
     })
-    assert.deepEqual(S.timelineNode(root.id).latestContext, {
-      state: root.state,
-      derived: {},
-    })
     assert.deepEqual(S.timelineNode(root.id).state, root.state) // the per-turn `letter` exposes `node.state`
     const events = await collect(S.perform({ kind: "advance", parent: root.id, input: { text: "上船歇脚。" } }))
     const turn1 = lastNode(events)
-    assert.equal(S.timelineNode(root.id).latestContext, undefined)
+    assert.deepEqual(S.timelineNode(root.id).state, root.state) // still read there by the per-turn `letter`
     const proj = S.projectTimeline(turn1)
     assert.deepEqual(proj.media?.illustrations, [
       { theaterId: "ferry_cg", catalog: "crossings", id: "misty_pier", afterParagraph: 1 },
@@ -425,7 +421,7 @@ test("ferry & ri cards validate, project media/views, and preserve branch contra
     assert.equal(restoredBgmSource.id, sunny1.id)
 
     // A guarded `latest` view: `applicableViews` says where its guard held, head or history, while
-    // history carries no `latestContext`, since it mounts only on the head.
+    // history carries no state, since it mounts only on the head.
     const lantern = {
       id: ProductId.make("lantern"),
       html: "<div>lantern</div>",
@@ -440,10 +436,10 @@ test("ferry & ri cards validate, project media/views, and preserve branch contra
     assert.notEqual(sunny1.id, checkedOut.head)
     assert.deepEqual(at(sunny1.id).applicableViews, ["lantern"])
     assert.deepEqual(at(rainy1.id).applicableViews, [])
-    assert.equal(at(sunny1.id).latestContext, undefined)
-    assert.equal(at(rainy1.id).latestContext, undefined)
+    assert.equal(at(sunny1.id).state, undefined)
+    assert.equal(at(rainy1.id).state, undefined)
     assert.deepEqual(at(checkedOut.head).applicableViews, ["lantern"])
-    assert.ok(at(checkedOut.head).latestContext)
+    assert.ok(at(checkedOut.head).state)
 
     // Ancestor `setField` on `sunny0` (`潮位` 1 -> 0): invalidates descendants!
     const amended = committed(

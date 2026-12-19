@@ -97,3 +97,16 @@ A failure is the last event. It is never thrown.
 `stop(runId?)` stops a run, and `timeline()` reads the story. To use a story a tavern holds, call `createStorySession({ tavern: tavern(url), story: id })`.
 
 A store has one holder at a time: never open two live sessions over one store. To keep a story somewhere else, implement `StoryStore` with the same rule.
+
+## A card's views in your page
+
+```ts
+import { buildFrontendDocument, mountFrontendHost, snapshotAt } from "@effect-tavern/sdk/frontend"
+
+const snapshot = snapshotAt({ view, node, compiledState, turn, latest: true, interactive: true, status, revision })
+const host = mountFrontendHost(iframe, { viewId: view.id, initialSnapshot: snapshot, onRpc, onControl })
+iframe.srcdoc = buildFrontendDocument({ view, snapshot })
+host.pushSnapshot("update", next) // and pushDraft, pushStatus as the story moves
+```
+
+The host hands the frame its port, sends each view what changed since what it holds, runs its calls one at a time and passes its stop on at once. `/frontend` carries no model code and no sandbox.
