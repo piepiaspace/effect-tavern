@@ -3,8 +3,9 @@
 // it is typed; emptied, the player keeps no ceiling. Untouched, the box holds the app's default. Each commit rides the
 // routing queue like every other control on the page (wire.ts `putRouting`), judged there against the row the write
 // before it left; the box shows a commit while its write is on its way, then the row as it stands. The line under it
-// is what holds as `GET /budget` resolves it, nothing beside the history counted, asked again whenever the routing
-// row or a provider changes; what a story's requests carry beside it is read where a request is (request-reading.tsx).
+// is the budget as `GET /budget` resolves it (the ceiling, and the context and reply cap the narrate model declares),
+// asked again whenever the routing row or a provider changes; how a request fits them is read where a request is
+// (request-reading.tsx).
 import type { WindowBudget, WindowSetting } from "@effect-tavern/runtime/src/budget.ts"
 import { NumberInput, NumberInputControl, NumberInputGroup } from "@ui-sdk/solid/number-input"
 import { createEffect, createMemo, createSignal } from "solid-js"
@@ -16,12 +17,14 @@ import { tokenCount } from "./request-reading.tsx"
 import { req } from "./route.ts"
 import { putRouting } from "./wire.ts"
 
+/** The install's bounds: the player's ceiling on the recent transcript, and the narrate model's context and reply cap
+ *  when it declares them (each request is held to both, request-reading.tsx). */
 const holds = (b: WindowBudget) =>
-  b.binds === "player"
-    ? t("budget.keeps", { tokens: tokenCount(b.ceiling!) })
-    : b.binds === "model"
-      ? t(b.player === null ? "budget.modelOnly" : "budget.heldByModel", { tokens: tokenCount(b.ceiling!) })
-      : t("budget.none")
+  [
+    b.player === null ? t("budget.none") : t("budget.keeps", { tokens: tokenCount(b.player) }),
+    ...(b.model.context === null ? [] : [t("budget.context", { tokens: tokenCount(b.model.context) })]),
+    ...(b.model.output === null ? [] : [t("budget.output", { tokens: tokenCount(b.model.output) })]),
+  ].join(" · ")
 
 /** A commit on its way through the routing queue, shown until its own write settles, whatever the others do. */
 interface Edit {
@@ -38,7 +41,7 @@ export const InstallBudget = (props: { setting: WindowSetting | undefined; onFai
   createEffect(read(routed), () => {
     let live = true
     req("GET /budget").then(
-      (v) => live && setBudget(v.budget),
+      (v) => live && setBudget(v),
       () => live && setBudget(undefined),
     )
     return () => {

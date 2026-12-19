@@ -48,7 +48,7 @@ Build or revise cards in strict sequence:
    - **Completion criterion:** `bun run tavern card check <card>` reports zero errors with expected field meters and per-greeting state, and `bun run tavern card test <card> [scenario.yaml]` passes offline.
 2. **Hat 2 — Novelist (Prose & Voice)**
    - Freeze the mechanism. Load [references/prose-craft.md](references/prose-craft.md) and fill `fiction`, `lore`, `greetings`, `passages`, `guard`, and `lexicon`.
-   - **Completion criterion:** `card check` passes with zero `empty-text` or `unfilled-name` diagnostics, `card view` confirms prompt assembly across boundary states (`--plain` / `--pack`, `--stage`, `--state`; `--stage lookup` needs an `--input`, since a turn with no line asks lookup nothing), and `card view --views` (when `views` exist) confirms every view mounts and binds cleanly.
+   - **Completion criterion:** `card check` passes with zero `empty-text` or `unfilled-name` diagnostics, `card view` confirms prompt assembly across boundary states (`--plain` / `--pack`, `--stage`, `--state`; the narrate document is the request the turn after that opening sends, the greeting as its recent transcript, with its input by part; `--stage lookup` needs an `--input`, since a turn with no line asks lookup nothing), and `card view --views` (when `views` exist) confirms every view mounts and binds cleanly.
 
 ## 3. Author Prose Boundaries
 

@@ -85,7 +85,7 @@ const storyFor = (nodeId?: number | null) =>
     nodeId: nodeId == null ? null : NodeId.make(nodeId),
     branchHead: NodeId.make(6),
     // a recent transcript of four short turns: the two before them fall outside it
-    budget: (nonHistory: number) => windowBudget({}, { install: { ceiling: 16 } }, nonHistory),
+    budget: windowBudget({}, { install: { ceiling: 16 } }),
     storyPath: nodeId === null ? [] : nodeId === undefined ? storyPath : storyPath.slice(0, nodeId),
   })
 const requests: { facet: string; hatId?: string; cardId?: string }[] = []

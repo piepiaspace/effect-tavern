@@ -10,7 +10,7 @@ import { decodeCard, type Card } from "../src/card.ts"
 import { assemble, prepareCard } from "../src/assembly.ts"
 import { windowBudget } from "../src/budget.ts"
 import { makeDerived } from "../src/derived.ts"
-import { narratorMessages, projectModelTranscript, resolveDeterministicWindow } from "../src/projection.ts"
+import { lastNode, narratorMessages, projectModelTranscript, resolveDeterministicWindow } from "../src/projection.ts"
 import { chat, theatersOff } from "./cards/index.ts"
 import { defaultAnswer, readStage } from "../support/script.ts"
 
@@ -176,7 +176,10 @@ test("a passage opens a new window over the state it carries on", async () => {
   assert.equal(R.log.nodes.size, 3)
   // A boundary retires window deliveries, but permanent context and unlock floors survive the reset.
   const ldA = assemble(prepareCard({ ...card, lore: [entry] }, 0), theatersOff)
-  const ld = makeDerived(() => ldA, { budget: () => ({ ...windowBudget(), stride: 1 }), hat: () => undefined })
+  const ld = makeDerived(
+    () => ldA,
+    () => ({ budget: { ...windowBudget(), stride: 1 } }),
+  )
   const lp = path.map((t, i) =>
     i === 1
       ? {
@@ -211,7 +214,10 @@ test("a passage opens a new window over the state it carries on", async () => {
       events: ["new epoch"],
     })),
   ]
-  const kept = ld.at(longer).window().entries
+  const here = ld.at(longer)
+  const kept = here
+    .candidates()
+    .entries.filter((e) => longer.findIndex((t) => t.id === lastNode(e)) >= here.window().absolute)
   assert.ok(kept.length > 0)
   assert.ok(
     kept.every((e) => (e.kind === "exchange" ? e.nodeId : e.fromNode) >= p.id),

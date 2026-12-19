@@ -63,7 +63,7 @@ test("derived incremental gated() stays accurate across multi-turn paths, amendm
   })
 
   const core = makeTurnMemoCore()
-  const policy = { budget: () => ({ ...windowBudget(), ceiling: 1000, stride: 1 }), hat: () => undefined }
+  const policy = () => ({ budget: { ...windowBudget(), player: 1000, stride: 1 } })
   const A1 = assemble(prepareCard(full, 0), {})
   const D1 = derivedFor(core, A1, policy)
 
@@ -118,10 +118,7 @@ test("derived gated() and lore.counters() preserve own-property lookup for __pro
     ],
   }
   const A = assemble(prepareCard(card, 0), {})
-  const D = derivedFor(makeTurnMemoCore(), A, {
-    budget: () => ({ ...windowBudget(), ceiling: 1000, stride: 1 }),
-    hat: () => undefined,
-  })
+  const D = derivedFor(makeTurnMemoCore(), A, () => ({ budget: { ...windowBudget(), player: 1000, stride: 1 } }))
   const gated = D.at([]).gated()
   const lore = gated.lore as Record<string, unknown>
   assert.equal(Object.hasOwn(lore, "__proto__"), true)

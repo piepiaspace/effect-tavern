@@ -23,7 +23,6 @@ import { LocalMetadataPayload, type StoryPatchPayload } from "@effect-tavern/run
 import type { PreparedCard } from "@effect-tavern/runtime/src/assembly.ts"
 import type { RunCodeModeEffect } from "@effect-tavern/runtime/src/sandbox/index.ts"
 import type { PureInvoker } from "@effect-tavern/runtime/src/state-check.ts"
-import type { WindowView } from "@effect-tavern/runtime/src/budget.ts"
 import {
   cardView,
   makeSession,
@@ -183,12 +182,15 @@ export const library = ({
    *  persona, with no story the one the card is on (`personaFor`, answered as `persona`): the local row as it stands,
    *  the mounted packs by name, the one merge, and with a story the plan and the window at its head (`standing`). A
    *  client merges nothing. All of it from one view read (`r`). */
-  /** A story's plan and window at its head (session.ts `standing`), its budget and narrate's hat off the view's rows. */
+  /** A story's plan and window at its head (session.ts `standing`), its window's source off the view's rows. */
   const standing = (story: StoryHead, rows: Rows, r: ViewRows): Pick<CardView, "plan" | "window"> => {
-    const providers = (id: string) => r.providers.find((p) => p.id === id)
     const routing = (r.routing as Routing | undefined) ?? {}
-    const budget = (nonHistory: number) => conn.budgetIn(routing, providers, nonHistory)
-    return session(story.id, story).standing(rows, story.policy ?? undefined, budget, conn.narrateHatIn(routing))
+    const source = conn.windowSourceIn(
+      routing,
+      (id) => r.providers.find((p) => p.id === id),
+      (id) => r.hats.find((h) => h.id === id),
+    )
+    return session(story.id, story).standing(rows, story.policy ?? undefined, source)
   }
   const cardViewOf = (r: ViewRows, prepared: PreparedCard): CardView => {
     const picks = fetchedPicks(r)
@@ -236,8 +238,7 @@ export const library = ({
       decision: conn.boundDecision,
       store,
       hat: conn.hat,
-      narrateHat: conn.narrateHat,
-      budget: conn.budget,
+      window: conn.windowSource,
       evidence: data.evidence(id),
       storyPolicy: () => row(id)?.policy ?? undefined,
       revision: clocks.of(id),
@@ -464,9 +465,8 @@ export const library = ({
     providers: conn.providers,
     network: data.network,
     routing: conn.routing,
-    /** The install's recent transcript budget as resolved, nothing beside the history counted; a story's rides its view
-     *  (`CardView.window`), over what its next request carries. */
-    budget: (): WindowView => ({ budget: conn.budget() }),
+    /** The install's recent transcript budget as resolved; a story's reading rides its view (`CardView.window`). */
+    budget: conn.budget,
     decision: conn.decision,
     /** The model-name table in force (names.ts). */
     names: () => names(data),

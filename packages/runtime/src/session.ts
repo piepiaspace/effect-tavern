@@ -5,8 +5,7 @@ import { Rejected } from "./rejected.ts"
 import { NoModel, ConnectionError } from "@effect-tavern/provider/src/providers.ts"
 import { turnDetail, type ActiveContextView, type TimelineNode } from "./projection.ts"
 import type { TimelineSnapshot } from "./api.ts"
-import { windowBudget, WindowSetting, type WindowBudget, type WindowView } from "./budget.ts"
-import { windowView } from "./window-cost.ts"
+import { windowBudget, WindowSetting, type RequestReading, type WindowSource } from "./budget.ts"
 import type { OnExchange, Exchange } from "@effect-tavern/provider/src/exchange.ts"
 import { ModelError, type Usage, type Fault } from "@effect-tavern/provider/src/fault.ts"
 import type { Message, Model, Part } from "@effect-tavern/provider/src/call.ts"
@@ -111,9 +110,9 @@ export type Event =
       wrap?: WrapTrace
       /** `"off"` when the call wrote no cache (provider cache.ts: the connection's `"off"`, a hat's wrap, or a one-shot). */
       cache?: "off"
-      // narrate: the recent transcript the request carried, cut over its whole cost beside it (derived.ts `window`);
-      // absent on a passage's opening, which carries none, and on calls stored before it
-      window?: WindowView
+      // narrate: the request's reading (budget.ts `RequestReading`), its window and its input by part, as the one
+      // request preparation made it (capabilities/narrate-request.ts); absent on calls stored before it
+      reading?: RequestReading
     }
   | ({ kind: "change" } & Change) // the log moved: a node landed or was amended, nodes dropped, and where head is now
 /** A call as an action reports it: on the stream, and filed with the node it belongs to (`Filed`). */
@@ -159,8 +158,7 @@ export const makeSession = ({
   decision: decisionFor,
   store,
   hat,
-  narrateHat: wornId,
-  budget: B = windowBudget(),
+  window: sourceOf = () => ({ budget: windowBudget() }),
   preparePure,
   runCodeModeEffect,
   evidence,
@@ -179,13 +177,10 @@ export const makeSession = ({
   decision?: (onExchange?: OnExchange) => BoundDecision | undefined
   store?: Store // the log's persistence, with the calls filed beside each node; none = in memory
   hat?: (id: string) => Hat | undefined // a connection's hat by id, read per request (library.ts); none = no hat
-  // the hat id narrate wears now, read without binding its model (library-connections.ts `narrateHat`): its texts ride
-  // every narrate request, so the window's first reading counts them (window-cost.ts); none = counted at the request
-  narrateHat?: () => string | undefined
-  // the recent transcript's budget at what a request carries beside its history, read on every cut (library.ts: the
-  // narrate model's and the player's, so an edit of either is in force from the next request); none: the whole epoch.
-  // Tests pass a small fixed one to cut short scripted prose
-  budget?: WindowBudget | ((nonHistory: number) => WindowBudget)
+  // where the window comes from, read on every request (library.ts: the narrate model's entry, the player's ceiling,
+  // the hat and wire narrate would carry, so an edit of any is in force from the next request); none: no bound, the
+  // whole epoch kept. Tests pass a small ceiling to cut short scripted prose
+  window?: () => WindowSource
   /** Optional QuickJS pure-logic compiler for inline `Card` values with `card.logic`. */
   preparePure?: (source: string) => PureInvoker
   /** Optional QuickJS Tier 1 Code Mode runner for off-stage stages. */
@@ -203,17 +198,12 @@ export const makeSession = ({
   const story = storyLog(context.store, revision)
   const contextPort = context.port(() => story.held.log)
   const { held, chain, turnOf } = story
-  const budgetOf = typeof B === "function" ? B : () => B
-  const narrateHat = () => {
-    const id = wornId?.()
-    return id === undefined ? undefined : hat?.(id)
-  }
   const core = makeTurnMemoCore()
 
   /** Everything one assembly decides, over the story's state. A turn takes one before its stream starts and keeps it
    *  through record, its theaters and its passage; a synchronous read takes one per call. */
-  const scope = (A: Assembly, budget: (nonHistory: number) => WindowBudget = budgetOf, worn = narrateHat) => {
-    const derived = derivedFor(core, A, { budget, hat: worn })
+  const scope = (A: Assembly, source: () => WindowSource = sourceOf) => {
+    const derived = derivedFor(core, A, source)
     const pipeline = pipelineFor(
       A,
       story,
@@ -370,20 +360,11 @@ export const makeSession = ({
       const A = assembly()
       return scope(A).prepareMotifs(id, () => active() && assembly() === A)
     },
-    /** The plan a line at the head would freeze (plans.ts `ahead`) and its window, over the standing cost at the head
-     *  (derived.ts `window`), under what the caller read. */
-    standing: (
-      r: Rows,
-      stages: PipelinePolicy | undefined,
-      budget: (nonHistory: number) => WindowBudget,
-      wornId: string | undefined,
-    ) => {
-      const worn = wornId === undefined ? undefined : hat?.(wornId)
-      const S = scope(assembly(r), budget, () => worn)
-      return {
-        plan: S.ahead(held.log.head, stages),
-        window: windowView(S.derived.at(chain(held.log.head)).window(), "standing"),
-      }
+    /** The plan a line at the head would freeze (plans.ts `ahead`) and the window it stands on before its lookup
+     *  (derived.ts `window`, the baseline reading), under the rows and the window's source the caller read. */
+    standing: (r: Rows, stages: PipelinePolicy | undefined, source: WindowSource) => {
+      const S = scope(assembly(r), () => source)
+      return { plan: S.ahead(held.log.head, stages), window: S.derived.at(chain(held.log.head)).window().reading }
     },
     /** The plan as it stands at a landed node, for the work that follows it outside its turn (plans.ts `planAt`): its
      *  `offstage` opens motifs there, its `dream` the story's own dreams. */

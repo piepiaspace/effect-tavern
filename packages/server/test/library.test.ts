@@ -19,6 +19,7 @@ import {
 import { LLMock } from "@copilotkit/aimock"
 import { fake, fakeText, type Model } from "@effect-tavern/provider"
 import type { Card } from "@effect-tavern/runtime/src/card.ts"
+import type { Hat } from "@effect-tavern/runtime/src/fragment.ts"
 import { APP_DEFAULT_RECENT_TOKENS, windowBudget } from "@effect-tavern/runtime/src/budget.ts"
 import { makeSession, type Call, type Store } from "@effect-tavern/runtime/src/session.ts"
 import { chat, loadCard, recordingPlayer as player } from "../../runtime/test/cards/index.ts"
@@ -553,40 +554,48 @@ test("Routing: a stage runs on its own pair, else the default's, else the enviro
   const on = (m: Model) => (m === env ? "env" : (m.model as { modelId: string }).modelId)
   const pair = (model: string) => ({ provider: "relay", model })
   assert.equal(on(lib.model("narrate")), "env")
-  // the environment's model declares no context: the app's default ceiling is all that binds
-  assert.deepEqual(lib.budget().budget, windowBudget({}, { defaultCeiling: APP_DEFAULT_RECENT_TOKENS }))
-  assert.deepEqual([lib.budget().budget.ceiling, lib.budget().budget.binds], [64_000, "player"])
+  // the environment's model declares no context: the app's default ceiling is all that bounds
+  assert.deepEqual(lib.budget(), windowBudget({}, { defaultCeiling: APP_DEFAULT_RECENT_TOKENS }))
   lib.providers.put(relay)
   lib.routing.write({ default: pair("m"), stages: { lookup: pair("n") } })
   assert.deepEqual([on(lib.model("lookup")), on(lib.model("narrate"))], ["n", "m"])
-  // a 16k model's room is under the default ceiling: all of it, nothing set aside it does not declare
-  assert.deepEqual(
-    [lib.budget().budget, lib.budget().budget.ceiling],
-    [windowBudget({ contextTokens: 16000 }, { defaultCeiling: APP_DEFAULT_RECENT_TOKENS }), 16000],
-  )
-  assert.equal(lib.budget().budget.binds, "model")
+  // a 16k model: its context beside the default ceiling, each its own bound, nothing set aside it does not declare
+  assert.deepEqual(lib.budget(), windowBudget({ contextTokens: 16000 }, { defaultCeiling: APP_DEFAULT_RECENT_TOKENS }))
+  assert.deepEqual([lib.budget().player, lib.budget().model], [64_000, { context: 16000, output: null }])
   lib.routing.write({ default: pair("m"), budget: { ceiling: 6000 }, stages: { lookup: pair("n") } })
-  assert.deepEqual(
-    [lib.budget().budget.ceiling, lib.budget().budget.binds, lib.budget().budget.from],
-    [6000, "player", "install"],
-  )
+  assert.deepEqual([lib.budget().player, lib.budget().from], [6000, "install"])
   lib.routing.write({ default: pair("m"), budget: { ceiling: null }, stages: { lookup: pair("n") } })
-  assert.deepEqual([lib.budget().budget.ceiling, lib.budget().budget.binds], [16000, "model"])
+  assert.deepEqual([lib.budget().player, lib.budget().model.context], [null, 16000])
   lib.providers.put({
     ...relay,
     models: [{ id: ModelId.make("m"), contextTokens: 1_000_000 }, { id: ModelId.make("n") }],
   })
-  assert.equal(lib.budget().budget.ceiling, 1_000_000) // a 1M model, the player leaving it to the model: all it declares
+  assert.equal(lib.budget().model.context, 1_000_000)
   lib.routing.write({ default: pair("m"), stages: { lookup: pair("n") } })
-  assert.equal(lib.budget().budget.ceiling, 64_000)
+  assert.equal(lib.budget().player, 64_000)
   const story = lib.stories.create(chat.id)
   const session = lib.session(story)
   for (let i = 0; i < 100; i++) laid(session, { text: "opening" })
+  // narrate's hat rides every request: the view's reading counts it, read in the view's one batch with the routing
+  const bare = lib.storyView(story).window!.input.head
+  const worn: Hat = {
+    id: HatId.make("long"),
+    name: "long",
+    narrate: { head: [{ role: "system", text: "雾".repeat(800) }] },
+  }
+  data.hats.put(worn)
+  lib.routing.write({ default: pair("m"), hat: worn.id, stages: { lookup: pair("n") } })
   const read = data.routing.read,
     getProvider = data.providers.get,
+    getHat = data.hats.get,
     stories = data.stories.list
   let routes = 0,
-    providers = 0
+    providers = 0,
+    hats = 0
+  data.hats.get = (id) => {
+    hats++
+    return getHat(id)
+  }
   data.routing.read = () => {
     routes++
     return read()
@@ -600,19 +609,22 @@ test("Routing: a stage runs on its own pair, else the default's, else the enviro
   }
   assert.equal(lib.exists(story), true)
   assert.equal(lib.exists(StoryId.make(999)), false)
-  assert.equal(lib.storyView(story).id, chat.id)
+  const viewed = lib.storyView(story)
+  assert.equal(viewed.id, chat.id)
+  assert.ok(viewed.window!.input.head >= bare + 900, `${viewed.window!.input.head} beside ${bare}`)
   assert.equal(session.snapshot().nodes.length, 100)
-  // the view's window off its one batch; a snapshot cuts no window, so reads neither table
-  assert.deepEqual([routes, providers], [0, 0])
+  // the view's window off its one batch; a snapshot cuts no window, so reads none of the tables
+  assert.deepEqual([routes, providers, hats], [0, 0, 0])
   data.routing.write({})
   session.snapshot()
-  assert.deepEqual([routes, providers], [0, 0])
+  assert.deepEqual([routes, providers, hats], [0, 0, 0])
   data.routing.read = read
   data.providers.get = getProvider
+  data.hats.get = getHat
   data.stories.list = stories
   lib.routing.write({ default: pair("m"), stages: { lookup: pair("n") } })
   const pinned = library({ data: stocked(data, chat), model, pinned: true })
-  assert.deepEqual([on(pinned.model("lookup")), pinned.budget().budget.ceiling], ["env", 64_000])
+  assert.deepEqual([on(pinned.model("lookup")), pinned.budget().player], ["env", 64_000])
   assert.throws(() => library({ data: stocked(open(":memory:"), chat) }).model("narrate"), NoModel)
 
   lib.providers.put({ ...relay, enabled: false })

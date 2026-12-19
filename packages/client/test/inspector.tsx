@@ -75,9 +75,15 @@ const narrated: Partial<Call> = {
   msgs: narrateMsgs,
   trace: [zoned(0, "head"), zoned(1, "history"), zoned(2, "history"), zoned(3, "input")],
   usage: usage(512, 480),
-  window: {
-    budget: windowBudget({ contextTokens: 32_000, maxOutputTokens: 4_000 }, { install: { ceiling: 64_000 } }, 2_000),
-    cut: { tokens: 160, outside: 3, cutAfter: NodeId.make(3), over: "request" },
+  // the reading the call carried, as its request preparation made it: the model's context cut past the player's 64,000
+  reading: {
+    window: {
+      budget: windowBudget({ contextTokens: 32_000, maxOutputTokens: 4_000 }, { install: { ceiling: 64_000 } }),
+      cut: { tokens: 160, outside: 3, cutAfter: NodeId.make(3), binds: "model" },
+      fit: { room: 0, over: 0 },
+      reading: "request",
+    },
+    input: { head: 40, history: 160, turn: 12, tail: 0, tool: 0 },
   },
 }
 const tool = (name: string, input: unknown, result: unknown) => ({
@@ -469,8 +475,11 @@ const run = async () => {
     await until(
       () =>
         reading().includes(t("reading.reported", { tokens: "512" })) &&
-        reading().includes(t("reading.ceiling", { tokens: "26,000", by: t("reading.byModel") })) &&
-        reading().includes(t("reading.outside", { n: 3 })),
+        reading().includes(t("reading.estimated", { tokens: "212" })) &&
+        reading().includes(t("reading.ceiling", { tokens: "64,000", by: t("reading.byPlayer") })) &&
+        reading().includes(t("reading.byModel")) &&
+        reading().includes(t("reading.outside", { n: 3 })) &&
+        !reading().includes(t("reading.over", { tokens: "0" })),
     ),
     `a narrate call's prompt reads its input by part beside the reported count, and the window it carried: ${reading()}`,
   )

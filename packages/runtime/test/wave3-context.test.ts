@@ -34,10 +34,10 @@ test("the window measures the transcript alone; the standing head is counted bes
     fiction: [{ id: "f1", role: "system", text: "Standing world lore. ".repeat(40) }],
   }
   const A = assemble(prepareCard(card, 0), {})
-  const D = makeDerived(() => A, {
-    budget: (nonHistory) => windowBudget({ contextTokens: 3000 }, {}, nonHistory),
-    hat: () => undefined,
-  })
+  const D = makeDerived(
+    () => A,
+    () => ({ budget: windowBudget({ contextTokens: 3000 }) }),
+  )
   const t0: Turn = {
     id: NodeId.make(0),
     parent: null,
@@ -61,18 +61,19 @@ test("the window measures the transcript alone; the standing head is counted bes
       },
     ],
   }
-  const wPlain = D.at([t0]).window()
-  const wDelivered = D.at([t0WithHugeDelivery]).window()
-  assert.equal(wPlain.tokens, projectModelTranscript([t0])[0].tokens, "the window holds the transcript's own tokens")
-  assert.ok(wPlain.nonHistory > 200, "the standing head, the card's fiction in it, is counted beside the history")
+  const wPlain = D.at([t0]).window().reading
+  const wDelivered = D.at([t0WithHugeDelivery]).window().reading
+  assert.equal(
+    wPlain.window.cut.tokens,
+    projectModelTranscript([t0])[0].tokens,
+    "the window holds the transcript's own tokens",
+  )
+  assert.ok(wPlain.input.head > 200, "the standing head, the card's fiction in it, is counted beside the history")
   assert.deepEqual(
-    [wDelivered.tokens, wDelivered.nonHistory],
-    [wPlain.tokens, wPlain.nonHistory],
+    [wDelivered.window.cut, wDelivered.input],
+    [wPlain.window.cut, wPlain.input],
     "Zone 4 deliveries inflate neither: they are the turn's, counted when its request is assembled",
   )
-  // a request that carries more than the standing cost only narrows the window
-  assert.equal(D.at([t0]).window(5_000).nonHistory, 5_000)
-  assert.equal(D.at([t0]).window(1).nonHistory, wPlain.nonHistory)
 })
 
 test("parent Turn.motifs are projected into narrate Zone 4 when echo is enabled and not on a boundary", async () => {

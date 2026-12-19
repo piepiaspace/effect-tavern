@@ -11,6 +11,7 @@ import { storyPersona, type CardView } from "@effect-tavern/runtime/src/library.
 import { cardView } from "@effect-tavern/runtime/src/session.ts"
 import { standingPlan } from "@effect-tavern/runtime/src/plan.ts"
 import { windowBudget } from "@effect-tavern/runtime/src/budget.ts"
+import { inputTotal } from "@effect-tavern/runtime/src/composition.ts"
 import assert from "node:assert/strict"
 import { chat, loadCard } from "../../runtime/test/cards/index.ts"
 import { open, type Data } from "../src/data.ts"
@@ -53,22 +54,22 @@ const readEach = (lib: Lib, data: Data, card: CardId, story?: StoryId): CardView
   }
 }
 
-/** A story's window as the prompt tree's preview resolves it, off the routing and provider tables read on their own:
- *  the window's last reading, over what the request carries beside its history (runtime derived.ts `window`). */
+/** A story's reading as the prompt tree's preview resolves it, off the routing and provider tables read on their own:
+ *  the request a turn there would send (runtime capabilities/narrate-request.ts). */
 const storyWindow = (lib: Lib, id: StoryId) => {
   const shown = lib.preview({ facet: "story", storyId: id })
   assert.ok(shown.facet === "story")
-  return shown.story.window
+  return shown.reading
 }
 
-/** The same window as a view shows it: the first reading, over what every request there carries whatever its lookup
- *  finds, no more than the request's own; with no model's room in play, nothing else differs. */
+/** The window as a view shows it: the baseline reading, which a turn's own request only ever cuts further. */
 const standingWindow = (lib: Lib, id: StoryId) => {
   const last = storyWindow(lib, id)
-  const { nonHistory } = lib.storyView(id).window!.budget
-  assert.equal(last.budget.modelRoom, null)
-  assert.ok(nonHistory <= last.budget.nonHistory, `standing ${nonHistory} past the request's ${last.budget.nonHistory}`)
-  return { budget: { ...last.budget, nonHistory }, cut: { ...last.cut, over: "standing" as const } }
+  const view = lib.storyView(id).window!
+  assert.deepEqual([view.window.reading, view.window.budget], ["baseline", last.window.budget])
+  assert.ok(view.window.cut.outside <= last.window.cut.outside)
+  assert.ok(inputTotal(view.input) <= inputTotal(last.input))
+  return view
 }
 
 const kit = PackId.make("kit")
@@ -216,32 +217,23 @@ test("viewRows brings the providers the narrate pair and the default name, and a
     budget: { ceiling: null },
   })
   assert.deepEqual(sorted(rows().providers), ["main", "narrator"])
-  // narrate's room binds: the view's reading over the standing cost, the preview's over the whole request, which
-  // carries a little more and so leaves a little less room
+  // narrate's model holds both readings: the view's over the baseline request, the preview's over the turn's own,
+  // which carries a little more and so leaves a little less room
   const window = lib.storyView(story).window!
   const last = storyWindow(lib, story)
+  const narrate = windowBudget({ contextTokens: 200_000 }, { install: { ceiling: null } })
+  assert.deepEqual([window.window.budget, last.window.budget], [narrate, narrate], "narrate's")
+  assert.ok(inputTotal(window.input) > 0 && inputTotal(last.input) >= inputTotal(window.input))
+  assert.ok(window.window.fit.room! >= last.window.fit.room!)
   assert.deepEqual(
-    window.budget,
-    windowBudget({ contextTokens: 200_000 }, { install: { ceiling: null } }, window.budget.nonHistory),
-    "narrate's",
-  )
-  assert.deepEqual(
-    last.budget,
-    windowBudget({ contextTokens: 200_000 }, { install: { ceiling: null } }, last.budget.nonHistory),
-  )
-  assert.ok(window.budget.nonHistory > 0 && last.budget.nonHistory >= window.budget.nonHistory)
-  assert.deepEqual(
-    [window.cut, last.cut].map((c) => [c?.tokens, c?.cutAfter, c?.over]),
+    [window.window, last.window].map((w) => [w.cut.tokens, w.cut.cutAfter, w.reading]),
     [
-      [0, undefined, "standing"],
+      [0, undefined, "baseline"],
       [0, undefined, "request"],
     ],
     "an empty story keeps its whole transcript either way, each reading saying which it is",
   )
   data.routing.write({ ...data.routing.read()!, budget: { ceiling: 6000 } })
-  assert.deepEqual(
-    [lib.storyView(story).window!.budget.ceiling, lib.storyView(story).window!.budget.binds],
-    [6000, "player"],
-  )
+  assert.deepEqual(lib.storyView(story).window!.window.budget.player, 6000)
   data.close()
 })

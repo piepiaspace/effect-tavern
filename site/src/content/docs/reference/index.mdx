@@ -35,7 +35,7 @@ The first six commands work on local files and call no models. The last three us
 | `tavern card init <id>` | Creates a card. Choose a template with `--template rp` or `--template novel` |
 | `tavern card check <card>` | Checks the format, rules and views, and the files a card folder or `.zip` carries |
 | `tavern card bundle <card> -o <file.zip>` | Packs a card and only the files it names into a `.zip` |
-| `tavern card view <card>` | Shows exactly what a stage reads. Add `--views` to preview views |
+| `tavern card view <card>` | Shows exactly what a stage reads; narrate's is the request a turn sends, with its input by part. Add `--views` to preview views |
 | `tavern card test <card> [scenario]` | Tests with scripted replies. Without a scenario, it tries one turn |
 | `tavern card unroll <legacy-card>` | Unrolls a SillyTavern PNG or JSON card |
 | `tavern card compile <card>` | Builds state, ending conditions, theater wiring and bindings from selected prose. Use `--intent` to describe the result |
@@ -97,8 +97,8 @@ The shelf holds your installed cards. Card libraries are optional places to get 
 | `tavern story show <id>` | Shows its timeline and prose |
 | `tavern story export <id> --format md` | Exports Markdown, or `json` |
 | `tavern story policy <id> [stage=on\|off\|card ...]` | Shows the story's stage policy and the plan it resolves at the head (per stage: on or off, and what decided it), or forces stages on, closes them, or hands them back to the card |
-| `tavern budget [tokens\|none\|default]` | Shows the recent transcript's budget every story reads under, or sets your ceiling for all of them |
-| `tavern story window <id>` | Shows the window the story's next line reads: that budget, where it cuts the story and how many earlier turns it leaves out |
+| `tavern budget [tokens\|none\|default]` | Shows the recent transcript's budget every story reads under (your ceiling, and the narrate model's context and reply cap), or sets your ceiling for all of them |
+| `tavern story window <id>` | Shows the window the story's next line stands on: that budget, where it cuts the story and which bound placed the cut, how many earlier turns it leaves out, and the request's input by part |
 | `tavern story remove <id>` | Deletes a story |
 
 ## Play in a terminal

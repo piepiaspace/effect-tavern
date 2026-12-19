@@ -370,7 +370,7 @@ export interface ResolvedTranscriptWindow {
 }
 
 const firstNode = (e: TranscriptEntry) => (e.kind === "exchange" ? e.nodeId : e.fromNode)
-const lastNode = (e: TranscriptEntry) => (e.kind === "exchange" ? e.nodeId : e.toNode)
+export const lastNode = (e: TranscriptEntry) => (e.kind === "exchange" ? e.nodeId : e.toNode)
 /** The window over a transcript: a pure function of the entries and the budget, so the CLI, the prompt tree, a preview
  *  and a live turn cut the same, before and after a restart, the cache warm or gone. Nothing of it is stored.
  *  Under the ceiling (or with none) everything stays, an opening with no line of the player's included. Past it, the

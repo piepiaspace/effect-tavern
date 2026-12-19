@@ -9,11 +9,10 @@ import { Effect, Result, Schema } from "effect"
 import type { Hat } from "../fragment.ts"
 import type { NodeId } from "../ids.ts"
 import type { Turn } from "../journal.ts"
-import type { MessageTrace, WireErrorInfo } from "../trace.ts"
 import type { Line } from "../decision.ts"
 import type { BlockedBackoff } from "./backoff.ts"
 import type { CallEmit } from "./events.ts"
-import type { Event, Phase } from "../session.ts"
+import type { Call, Event, Phase } from "../session.ts"
 import type { CallAbout } from "../capabilities/env.ts"
 
 const stoppedError = () => new Error("the run was stopped")
@@ -49,31 +48,30 @@ export const nameOf = (m: unknown): string | undefined => {
   const id = typeof m === "object" && m !== null ? (m as { modelId?: unknown }).modelId : m
   return typeof id === "string" && id ? id : undefined
 }
-/** The `call` a failed call reports before the stream fails: what it asked, nothing back (or any HTTP-200 partial), the fault. */
+/** What a call reports of the request it made, one object on every outcome (landed, failed, refused, cut): its
+ *  messages as sent and what rides them (a narrate call's traces, delivery tool, wrap and reading). */
+export type CallRequest = Pick<Call, "msgs"> &
+  Partial<Pick<Call, "trace" | "wireError" | "deliver" | "tool" | "wrap" | "cache" | "reading">>
+/** The `call` a failed call reports before the stream fails: its request whole, nothing back (or any HTTP-200
+ *  partial, `got`), the fault. */
 export const failedCall = (
   phase: Phase,
-  msgs: readonly Message[],
   model: string | undefined,
   t0: number,
   e: unknown,
-  meta?: { trace?: readonly MessageTrace[]; wireError?: WireErrorInfo; out?: unknown; usage?: Usage } & DeliveryMeta,
-): Extract<Event, { kind: "call" }> => {
+  asked: CallRequest = { msgs: [] },
+  got: { readonly out?: unknown; readonly usage?: Usage } = {},
+): Call => {
   const errMeta = e instanceof ModelError ? e : undefined
   return {
     kind: "call",
     phase,
-    msgs,
-    out: meta?.out ?? errMeta?.partial,
-    usage: meta?.usage ?? errMeta?.usage ?? NO_USAGE,
+    ...asked,
+    out: got.out ?? errMeta?.partial,
+    usage: got.usage ?? errMeta?.usage ?? NO_USAGE,
     at: t0,
     ms: Date.now() - t0,
     ...(model && { model }),
-    ...(meta?.trace && { trace: meta.trace }),
-    ...(meta?.wireError && { wireError: meta.wireError }),
-    ...(meta?.deliver && { deliver: meta.deliver }),
-    ...(meta?.tool && { tool: meta.tool }),
-    ...(meta?.wrap && { wrap: meta.wrap }),
-    ...(meta?.cache && { cache: meta.cache }),
     fault: readFault(e),
   } satisfies Event
 }
@@ -122,8 +120,6 @@ const sendingOf = () => {
   }
 }
 
-/** What a narrate call under tool delivery reports beside its messages: the tool as sent, and the wrap when it wrapped. */
-export type DeliveryMeta = Partial<Pick<Extract<Event, { kind: "call" }>, "deliver" | "tool" | "wrap" | "cache">>
 export interface ModelServices {
   model: (phase: Phase, onExchange?: OnExchange) => Model
   decision?: ((onExchange?: OnExchange) => BoundDecision | undefined) | undefined
@@ -153,7 +149,7 @@ export const callsFor = ({ model: modelFor, decision: decisionFor, hat }: ModelS
    *  its call (a record starting beside a theater) when the Stop lands, and the call never leaves. */
   const resolveModel = (phase: Phase, emit: CallEmit, about?: CallAbout) =>
     configured(() => modelFor(phase, emit.observe(phase))).pipe(
-      Effect.tapError((e) => emit({ ...failedCall(phase, [], undefined, Date.now(), e), ...about })),
+      Effect.tapError((e) => emit({ ...failedCall(phase, undefined, Date.now(), e), ...about })),
       Effect.map((M) => unlessStopped(M, emit.stopped)),
     )
   // Binding a Decision connection is local. Only decide() sends a request.
@@ -182,19 +178,17 @@ export const callsFor = ({ model: modelFor, decision: decisionFor, hat }: ModelS
       const t0 = Date.now()
       const { resolved, validate, spoken, ...askAbout } = about ?? {}
       const M = resolved ?? (yield* resolveModel(phase, emit, askAbout))
-      // effort and the output ceiling are the bound model entry's own: the harness names neither (an unset one sends
-      // nothing), since a thinking model's reasoning counts against any ceiling the harness would pick
+      // effort and the output cap are the bound model entry's own (provider call.ts `effectiveOptions`): the harness
+      // names neither (an unset one sends nothing), since a thinking model's reasoning counts against any cap it picked
       const model = nameOf(M.model)
       const sending = sendingOf()
-      const options = { name: phase, effort: M.effort, maxOutputTokens: M.maxOutputTokens, onSend: sending.onSend }
+      const options = { name: phase, onSend: sending.onSend }
       const asked: Effect.Effect<{ readonly value: S["Type"]; readonly usage: Usage }, ModelError> = spoken
         ? spokenObject(M, schema, messages(M), options)
         : object(M, schema, messages(M), options)
       const r = yield* asked.pipe(
         Effect.tap((result) => Effect.try({ try: () => validate?.(result.value), catch: modelError })),
-        Effect.tapError((e) =>
-          emit({ ...failedCall(phase, sending.sent().msgs, model, t0, e, sending.sent()), ...askAbout }),
-        ),
+        Effect.tapError((e) => emit({ ...failedCall(phase, model, t0, e, sending.sent()), ...askAbout })),
         // cut by a Stop or a skip: the call is still the node's, said cancelled
         Effect.onInterrupt(() =>
           emit({

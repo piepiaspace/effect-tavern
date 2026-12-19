@@ -16,13 +16,12 @@ import { collect } from "./helpers.ts"
 
 // FR-7 ①: one story's cut is the same wherever it is read: the terminal, the prompt tree's preview, the turn the model
 // is sent, and a library opened again on the same file by a process routed elsewhere, its cache warm, off or long; the
-// cut is a function of the path, what its request carries beside the history and the budget, and nothing about it is
-// stored.
+// cut is a function of the path, what its request carries and the budget, and nothing about it is stored.
 
 const SCENE = "The tide comes in over the pier and goes out again. ".repeat(60)
 const mark = (k: number) => `turn ${k} mark`
-type Cut = { tokens: number; cutAfter?: NodeId; over?: "standing" | "request" }
-/** Where a cut falls, whichever reading it is (a view's over the standing cost, a preview's over the request). */
+type Cut = { tokens: number; cutAfter?: NodeId }
+/** Where a cut falls, whichever reading it is (a view's over the baseline request, a preview's over the turn's own). */
 const at = (c: Cut) => ({ tokens: c.tokens, ...(c.cutAfter !== undefined && { cutAfter: c.cutAfter }) })
 
 test("a story's cut is the same in the CLI, the preview, the live turn, and after reopening under any cache", async () => {
@@ -46,12 +45,12 @@ test("a story's cut is the same in the CLI, the preview, the live turn, and afte
     for (let k = 1; k <= 14; k++) await collect(lib.submit(story, { kind: "advance", input: { text: mark(k) } }))
     await Effect.runPromise(lib.drain)
     const cli = host(handle(lib))
-    const cut = lib.storyView(story).window!.cut!
+    const cut = lib.storyView(story).window!.window.cut
     assert.ok(cut.cutAfter !== undefined, "fourteen scenes pass a 6000-token ceiling")
     const preview = lib.preview({ facet: "story", storyId: story })
     assert.ok(preview.facet === "story")
-    assert.deepEqual(at(preview.story.window.cut), at(cut))
-    assert.deepEqual((await cli.card(story)).window?.cut, cut)
+    assert.deepEqual(at(preview.reading.window.cut), at(cut))
+    assert.deepEqual((await cli.card(story)).window?.window.cut, cut)
 
     // the turn the model is sent starts right after the cut: the first scene it holds is the cut's child
     narrated.length = 0
@@ -64,7 +63,7 @@ test("a story's cut is the same in the CLI, the preview, the live turn, and afte
       .find((n) => sent.includes(n.input.text))!
     assert.equal(first.parent, cut.cutAfter)
     await Effect.runPromise(lib.drain)
-    const after: Cut = lib.storyView(story).window!.cut!
+    const after: Cut = lib.storyView(story).window!.window.cut
     await Effect.runPromise(lib.close)
     data.close()
 
@@ -86,12 +85,12 @@ test("a story's cut is the same in the CLI, the preview, the live turn, and afte
           default: { provider: ProviderId.make("p"), model: ModelId.make("m") },
           budget: { ceiling: 6000 },
         })
-        const view = reopened.storyView(story).window!
-        assert.deepEqual([view.budget.modelContext, view.budget.binds, view.cut], [1_000_000, "player", after], cache)
+        const view = reopened.storyView(story).window!.window
+        assert.deepEqual([view.budget.model.context, view.cut.binds, view.cut], [1_000_000, "player", after], cache)
         const shown = reopened.preview({ facet: "story", storyId: story })
         assert.ok(shown.facet === "story")
-        assert.deepEqual(at(shown.story.window.cut), at(after), cache)
-        assert.deepEqual((await host(handle(reopened)).card(story)).window?.cut, after, cache)
+        assert.deepEqual(at(shown.reading.window.cut), at(after), cache)
+        assert.deepEqual((await host(handle(reopened)).card(story)).window?.window.cut, after, cache)
       }
     } finally {
       await Effect.runPromise(reopened.close)

@@ -1,24 +1,27 @@
 // What a narrate request carries, part by part (#350): its tokens by the zone each message stands in (trace.ts
-// `MessageZone`), estimated from its characters (tokens.ts). The same reading for a request a preview assembled
-// (preview.ts `PreviewCut.input`) and one a call sent (its messages and traces on the call), beside the call's real
-// usage; and what the window's last reading counts (`nonHistoryTokens`: everything but the history). Browser-safe.
+// `MessageZone`), estimated from its characters (tokens.ts). The one meter of a request's input: the request
+// preparation (capabilities/narrate-request.ts) reads it over the request it assembled, a message of the history the
+// same way (`messageTokens`), and the reading it makes rides the preview and the call (budget.ts `RequestReading`).
 import type { Message } from "@effect-tavern/provider/src/call.ts"
+import { Schema } from "effect"
 import { tokens } from "./tokens.ts"
 import type { DeliveryToolTrace, MessageTrace, MessageZone, WrapTrace } from "./trace.ts"
 
+const Tokens = Schema.Int.check(Schema.isGreaterThanOrEqualTo(0))
 /** A request's input, estimated per part. */
-export interface InputComposition {
+export const InputComposition = Schema.Struct({
   /** The standing context, the fiction, the hat's lead and head. */
-  readonly head: number
-  /** The recent transcript. */
-  readonly history: number
+  head: Tokens,
+  /** The recent transcript, as it goes out (a turn's reasoning sent back, the interludes' wrapping). */
+  history: Tokens,
   /** This turn: what was delivered and recalled for it, the state, the storybook, the directions, the player's line. */
-  readonly turn: number
-  /** The tail and the hat's tail. */
-  readonly tail: number
+  turn: Tokens,
+  /** The tail, the hat's tail, and on a continuation the prose already written. */
+  tail: Tokens,
   /** The delivery tool's own wording, under tool delivery (under a wrap, the context it carries counts by zone). */
-  readonly tool: number
-}
+  tool: Tokens,
+})
+export type InputComposition = typeof InputComposition.Type
 
 /** A request as assembled or as sent: its messages and their traces, and the delivery tool and wrap when it has them. */
 export interface ComposedRequest {
@@ -42,6 +45,9 @@ const textOf = (m: Message | undefined): string => {
     .join("\n")
 }
 
+/** One message's tokens, as the composition counts it. */
+export const messageTokens = (m: Message | undefined) => tokens(textOf(m))
+
 const PART: Record<MessageZone, keyof InputComposition> = {
   head: "head",
   history: "history",
@@ -53,7 +59,7 @@ const PART: Record<MessageZone, keyof InputComposition> = {
 export const inputComposition = (r: ComposedRequest): InputComposition => {
   const out = { head: 0, history: 0, turn: 0, tail: 0, tool: 0 }
   const add = (messages: readonly Message[], traces: readonly MessageTrace[]) => {
-    for (const tr of traces) out[PART[tr.zone]] += tokens(textOf(messages[tr.index]))
+    for (const tr of traces) out[PART[tr.zone]] += messageTokens(messages[tr.index])
   }
   add(r.messages, r.traces)
   if (r.wrap) add(r.wrap.messages, r.wrap.traces)
@@ -65,5 +71,5 @@ export const inputComposition = (r: ComposedRequest): InputComposition => {
   return out
 }
 
-/** What a request carries beside its history: what the window's last reading counts (derived.ts `window`). */
-export const nonHistoryTokens = (c: InputComposition) => c.head + c.turn + c.tail + c.tool
+/** A request's whole input, estimated. */
+export const inputTotal = (c: InputComposition) => c.head + c.history + c.turn + c.tail + c.tool

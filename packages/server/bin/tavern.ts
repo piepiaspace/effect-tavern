@@ -28,7 +28,12 @@ import {
 import { runScenario } from "@effect-tavern/runtime/support/scenario.ts"
 import { decodeCard, type Card } from "@effect-tavern/runtime/src/card.ts"
 import { PIPELINE_STAGES, type PipelineStage } from "@effect-tavern/runtime/src/plan.ts"
-import { APP_DEFAULT_RECENT_TOKENS, type WindowSetting, type WindowView } from "@effect-tavern/runtime/src/budget.ts"
+import {
+  APP_DEFAULT_RECENT_TOKENS,
+  type RequestReading,
+  type WindowBudget,
+  type WindowSetting,
+} from "@effect-tavern/runtime/src/budget.ts"
 import { Cause, Console, Effect, Exit, Option, Schema } from "effect"
 import { Argument, CliConfig, CliError, CliOutput, Command, Flag, GlobalFlag } from "effect/cli"
 import { existsSync, unlinkSync } from "node:fs"
@@ -561,16 +566,19 @@ const tree = (world: World) => {
         : /^[1-9]\d*$/.test(s)
           ? Option.some({ ceiling: Number(s) })
           : Option.none()
-  /** The resolved budget and, for a story, its cut, one line each: what bounds the recent transcript, and why. */
-  const budgetLines = ({ budget: b, cut }: WindowView) => [
-    `ceiling\t${b.ceiling ?? "none"} (${b.binds === "player" ? `the ${b.from}'s` : b.binds === "model" ? "the model's room" : "nothing binds"})`,
+  /** The resolved budget, a line a bound: the player's ceiling on the recent transcript as it is read, and what the
+   *  narrate model declares (the whole request and the output cap fit its context). */
+  const budgetLines = (b: WindowBudget) => [
     `player\t${b.player ?? "none"} (${b.from})`,
-    `model\t${b.modelContext === null ? "context unknown" : `${b.modelRoom} of ${b.modelContext} (reply ${b.reservedOut}, beside the history ${b.nonHistory})`}`,
-    ...(cut
-      ? [
-          `window\t${cut.tokens}${cut.cutAfter === undefined ? "" : `, after #${cut.cutAfter}`}${cut.outside ? `, ${cut.outside} earlier turns not sent` : ""} (${cut.over === "standing" ? "before the turn's own line and recall" : "the whole request"})`,
-        ]
-      : []),
+    `model\t${b.model.context === null ? "context unknown" : `context ${b.model.context}`}, output ${b.model.output ?? "the provider's own"}`,
+  ]
+  /** A story's reading at its head, before its turn's own line and recall: the budget, the cut and what placed it,
+   *  the request's input by part, and whether it fits the model. */
+  const readingLines = ({ window: { budget, cut, fit }, input }: RequestReading) => [
+    ...budgetLines(budget),
+    `window\t${cut.tokens}${cut.cutAfter === undefined ? "" : `, after #${cut.cutAfter}`}${cut.outside ? `, ${cut.outside} earlier turns not sent` : ""} (${cut.binds === "none" ? "nothing cut" : cut.binds === "player" ? `cut by the ${budget.from}'s ceiling` : "cut by the model's context"})`,
+    `input\t${input.head + input.history + input.turn + input.tail + input.tool} (head ${input.head}, history ${input.history}, turn ${input.turn}, tail ${input.tail}, tool ${input.tool})`,
+    ...(fit.room === null ? [] : [`fit\t${fit.over ? `over the context by ${fit.over}` : `${fit.room} to spare`}`]),
   ]
   const story = Command.make("story").pipe(
     Command.withDescription("Stories: create, list, read, do, export, policy, window, remove"),
@@ -692,11 +700,11 @@ const tree = (world: World) => {
           // the window a line at the head would read, as the story's view carries it (resolved on the server)
           const { window: view } = await host.card(StoryId.make(id))
           if (!view) throw new Error(`no story ${id}`)
-          out(c.json ? JSON.stringify({ id, ...view }) : [`Story ${id}`, ...budgetLines(view)].join("\n"))
+          out(c.json ? JSON.stringify({ id, ...view }) : [`Story ${id}`, ...readingLines(view)].join("\n"))
         }),
       ).pipe(
         Command.withDescription(
-          "Show the recent transcript budget a story's next turn reads (the install's ceiling and the model's room) and its cut",
+          "Show the window a story's next turn stands on: the install's ceiling, the model's context, the cut and what placed it, and the request's input",
         ),
       ),
       Command.make("remove", { id: storyId }, ({ id }) =>

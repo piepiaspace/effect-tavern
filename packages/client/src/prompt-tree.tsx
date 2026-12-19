@@ -796,7 +796,7 @@ export const PromptTreePage = () => {
                   </Show>
                 </div>
 
-                <RequestReading input={r().input} window={resultStory()?.window} />
+                <RequestReading reading={r().reading} />
                 <Show when={r().connection.routingSource === "none"}>
                   <div class={[ALERT, "bg-alpha-1 text-ink-2"]}>
                     <span>{t("promptTree.noConnectionNote")}</span>
@@ -866,10 +866,8 @@ export const PromptTreePage = () => {
                                   n: earlier.turns,
                                   boundary: earlier.boundary,
                                 })
-                              const cut = r()
-                              const story = cut.facet === "story" ? cut.story : undefined
-                              if (story && item().reason === "outside_window")
-                                return t("promptTree.turnsOutsideWindow", { n: story.window.cut.outside })
+                              if (item().reason === "outside_window")
+                                return t("promptTree.turnsOutsideWindow", { n: r().reading.window.cut.outside })
                               return item().detail
                             }
                             return (

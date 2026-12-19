@@ -33,7 +33,7 @@ import type { PreviewPayload } from "./preview-request.ts"
 import type { ActiveContextView, NoteText, TimelineNode, TurnDetail } from "./projection.ts"
 import type { Revision } from "./revision.ts"
 import { LogicTrigger } from "./session-command.ts"
-import type { WindowView } from "./budget.ts"
+import { WindowBudget } from "./budget.ts"
 import { type Call, Routing, type Routing as RoutingType } from "./session.ts"
 import { CheckpointMutation, type CheckpointStanding } from "./storage.ts"
 import type { SortOutput } from "./workshop.ts"
@@ -350,8 +350,8 @@ const SettingsGroup = HttpApiGroup.make("settings")
   .add(put("setDecision", "/decision", ok<DecisionConfigType | null>(), { payload: DecisionConfig }))
   .add(post("testDecision", "/decision/test", ok<DecisionProbe>()))
   .add(get("routing", "/routing", ok<RoutingType>()))
-  // the install's window budget as resolved (a story's rides its view, library.ts `CardView.window`)
-  .add(get("budget", "/budget", ok<WindowView>()))
+  // the install's window budget as resolved (a story's reading rides its view, library.ts `CardView.window`)
+  .add(get("budget", "/budget", WindowBudget))
   .add(put("setRouting", "/routing", ok<RoutingType>(), { payload: Routing }))
 
 const CardsGroup = HttpApiGroup.make("cards")

@@ -4,7 +4,7 @@
 // story a tavern holds, over its routes. Same commands, same events.
 import { readFault } from "@effect-tavern/provider/src/fault.ts"
 import { NoModel } from "@effect-tavern/provider/src/providers.ts"
-import { requestedBudget, WindowRequest } from "@effect-tavern/runtime/src/budget.ts"
+import { requestedSource, WindowRequest } from "@effect-tavern/runtime/src/budget.ts"
 import { Card, decodeCard } from "@effect-tavern/runtime/src/card.ts"
 import { StoryRows as StoryRowsSchema } from "@effect-tavern/runtime/src/capabilities/prompt.ts"
 import { RunId } from "@effect-tavern/runtime/src/ids.ts"
@@ -139,6 +139,7 @@ const local = (o: LocalStory): Effect.Effect<StorySession, TavernError, Scope.Sc
       }),
       catch: (e) => new TavernError({ code: "rejected", message: e instanceof Error ? e.message : String(e) }),
     })
+    const source = requestedSource(budget)
     const store = o.store ?? createStoryStore()
     const { model, decision, sandbox } = o
     const policy = o.policy && stripUndefined(o.policy)
@@ -155,7 +156,7 @@ const local = (o: LocalStory): Effect.Effect<StorySession, TavernError, Scope.Sc
           model: (phase) => resolveModel(phase),
           ...(decision && { decision: () => decisionOf(decision) }),
           store,
-          budget: requestedBudget(budget),
+          window: () => source,
           ...(sandbox && { preparePure: sandbox.preparePure, runCodeModeEffect: sandbox.runCodeMode }),
           evidence: storyEvidence(store, () => session.log),
           ...(policy && { storyPolicy: () => policy }),

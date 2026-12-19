@@ -171,7 +171,7 @@ export const sceneFor = (
       Effect.catchDefect((cause) => {
         const error = modelError(cause)
         return emit({
-          ...failedCall("record", [], undefined, Date.now(), error),
+          ...failedCall("record", undefined, Date.now(), error),
           product: t.id,
           asks: askedOf([t]),
           mode,

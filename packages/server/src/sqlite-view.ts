@@ -1,10 +1,12 @@
-import { CardId, PackId, PersonaId, ProviderId, StoryId } from "@effect-tavern/runtime/src/ids.ts"
+import { CardId, HatId, PackId, PersonaId, ProviderId, StoryId } from "@effect-tavern/runtime/src/ids.ts"
 // What a card's view stands on, in one read (`viewRows`): the story's row, the card's local row and origin, the two
 // install defaults, the packs and personas any of them may name, picked by the ids those rows hold, and the routing row
-// with the providers its narrate pair or default names (the window's budget a story runs under). One `batch` is
+// with the providers its narrate pair or default names and the hats it puts on narrate (the window's source a story runs
+// under, library-connections.ts `windowSourceIn`, which picks the hat). One `batch` is
 // one crossing of the app's /__db bridge; which candidate wins is library.ts's (`personaFor`, `storyPersona`, the
 // pack rule), never a second copy of it in SQL. Read at a top-level boundary only: the app's Go `dbBatch` refuses to
 // open a transaction inside one.
+import type { Hat } from "@effect-tavern/runtime/src/fragment.ts"
 import type { Origin, Persona, StoredStory } from "@effect-tavern/runtime/src/library.ts"
 import type { Provider } from "@effect-tavern/provider/src/providers.ts"
 import type { Input } from "@effect-tavern/runtime/src/journal.ts"
@@ -58,6 +60,11 @@ export const personaRow = (r: Row): Persona => ({
 export const packRow = (r: Row): Layer => ({
   ...(JSON.parse(r["json"] as string) as Layer),
   id: PackId.make(r["id"] as string, { disableChecks: true }),
+  name: r["name"] as string,
+})
+export const hatRow = (r: Row): Hat => ({
+  ...(JSON.parse(r["json"] as string) as Hat),
+  id: HatId.make(r["id"] as string, { disableChecks: true }),
   name: r["name"] as string,
 })
 
@@ -134,6 +141,8 @@ export interface ViewRows extends PickRows {
    *  name: at most two. */
   routing: unknown
   providers: readonly Provider[]
+  /** The hats the routing row can put on narrate (its main hat, its narrate stage's): at most two. */
+  hats: readonly Hat[]
 }
 
 export const objects = (result: unknown): Row[] => {
@@ -151,43 +160,48 @@ export function viewRows(
   const story = storyId ?? null
   const card = cardId ?? null
   const cardOf = "coalesce(?2, (select card from story where id=?1))"
-  const [storyRows, cardRows, defaultRows, packRows, personaRows, mediaRows, routingRows, providerRows] = batch(db, [
-    rows(STORY_ROW, story),
-    rows(
-      `select c.id, c.origin, case when c.id in (select value from json_each(?3)) then null else c.json end as json,
+  const [storyRows, cardRows, defaultRows, packRows, personaRows, mediaRows, routingRows, providerRows, hatRows] =
+    batch(db, [
+      rows(STORY_ROW, story),
+      rows(
+        `select c.id, c.origin, case when c.id in (select value from json_each(?3)) then null else c.json end as json,
          ${localValue} as local
        from card c left join local l on l.card=c.id where c.id=${cardOf}`,
-      story,
-      card,
-      JSON.stringify(held),
-    ),
-    rows(
-      "select (select pack from pack_default where id=1) as pack, (select persona from persona_default where id=1) as persona",
-    ),
-    rows(
-      `select id, name, json from pack where id in ((select pack from story where id=?1),
+        story,
+        card,
+        JSON.stringify(held),
+      ),
+      rows(
+        "select (select pack from pack_default where id=1) as pack, (select persona from persona_default where id=1) as persona",
+      ),
+      rows(
+        `select id, name, json from pack where id in ((select pack from story where id=?1),
          (select json_extract(json,'$.pack') from local where card=${cardOf}), (select pack from pack_default where id=1))`,
-      story,
-      card,
-    ),
-    rows(
-      `select id, name, json from persona where id in ((select persona from story where id=?1),
+        story,
+        card,
+      ),
+      rows(
+        `select id, name, json from persona where id in ((select persona from story where id=?1),
          (select json_extract(json,'$.persona') from local where card=${cardOf}),
          (select persona from persona_default where id=1))`,
-      story,
-      card,
-    ),
-    rows(
-      `select cm.path, cm.hash, mb.ext from card_media cm join media_blob mb on mb.hash=cm.hash where cm.card=${cardOf}`,
-      story,
-      card,
-    ),
-    rows("select json from routing where id=1"),
-    rows(
-      `select id, name, json from provider where id in ((select json_extract(json,'$.stages.narrate.provider') from routing
+        story,
+        card,
+      ),
+      rows(
+        `select cm.path, cm.hash, mb.ext from card_media cm join media_blob mb on mb.hash=cm.hash where cm.card=${cardOf}`,
+        story,
+        card,
+      ),
+      rows("select json from routing where id=1"),
+      rows(
+        `select id, name, json from provider where id in ((select json_extract(json,'$.stages.narrate.provider') from routing
          where id=1), (select json_extract(json,'$.default.provider') from routing where id=1))`,
-    ),
-  ]).map(objects)
+      ),
+      rows(
+        `select id, name, json from hat where id in ((select json_extract(json,'$.hat') from routing where id=1),
+         (select json_extract(json,'$.stageHats.narrate') from routing where id=1))`,
+      ),
+    ]).map(objects)
   const s = storyRows[0]
   const c = cardRows[0]
   const d = defaultRows[0]
@@ -213,6 +227,7 @@ export function viewRows(
       id: ProviderId.make(p["id"] as string, { disableChecks: true }),
       name: p["name"] as string,
     })),
+    hats: hatRows.map(hatRow),
     ...(mediaRows.length && {
       assets: Object.fromEntries(
         mediaRows.map((m) => [m["path"] as string, mediaUrl(m["hash"] as string, m["ext"] as string)]),

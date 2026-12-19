@@ -4,7 +4,7 @@
 // hands in its compiled handles (its derived view at the branch, its engine), a caller JSON compiled here.
 import { Effect, Option, Schema } from "effect"
 import { assemble, prepareCard } from "../assembly.ts"
-import { requestedBudget, WindowRequest } from "../budget.ts"
+import { requestedSource, WindowRequest } from "../budget.ts"
 import { Card } from "../card.ts"
 import type { DeliverySnapshot } from "../context.ts"
 import type { ContextEngine } from "../context-engine/index.ts"
@@ -146,8 +146,8 @@ export const compileLookupWith = (
       () => assemble(prepareCard(input.card, 0, undefined, preparePure && { preparePure }), input.rows ?? {}),
     )
     const { path, notes, evidence } = historyOf(input.turns, input.notes)
-    const budget = requestedBudget(input.budget)
-    const here = derivedFor(makeTurnMemoCore(), A, { budget, hat: () => undefined }).at(path)
+    const source = requestedSource(input.budget)
+    const here = derivedFor(makeTurnMemoCore(), A, () => source).at(path)
     const state = input.state ?? here.state
     const line = expandInput(input.input, A.resolved.names)
     const opened = openTurn(here.resources(state), here.resident(), line)

@@ -142,10 +142,6 @@ export const recordAsk = (o: Omit<Extract<Ask, { stage: "record" }>, "stage">): 
 
 const sys = (content: string): Message => ({ role: "system", content })
 const usr = (content: string): Message => ({ role: "user", content })
-const toP =
-  (w: Wire) =>
-  (m: Msg): Message =>
-    (m.parts && w.reasoningBack ? { role: m.role, content: m.parts } : { role: m.role, content: m.text }) as Message
 /** Text enclosed in an XML tag, the one shape every wrapper here takes. */
 export const tag = (name: string, body: string) => `<${name}>\n${body}\n</${name}>`
 /** A text pushed into a writer with its span. */
@@ -666,6 +662,26 @@ const wrapNarrate = (
   }
 }
 
+/** One message of narrate's history as it goes out (its reasoning with it under `reasoningBack`): the one rendering,
+ *  which the request preparation also prices an entry by (capabilities/narrate-request.ts). */
+export const historyMessage = (m: Msg, w: Pick<Wire, "reasoningBack">) => {
+  const source: SourceRef = m.source ?? {
+    kind: "story",
+    label: m.role === "user" ? "turn.input" : "turn.reply",
+    ...(m.nodeId !== undefined && { nodeId: m.nodeId }),
+  }
+  if (m.interlude) {
+    const iw = interludeWriter(m.text, "history", source)
+    return { subzone: "interlude" as const, msg: sys(iw.text()), spans: iw.spans, source }
+  }
+  const msg = (
+    m.parts && w.reasoningBack ? { role: m.role, content: m.parts } : { role: m.role, content: m.text }
+  ) as Message
+  const text = typeof msg.content === "string" ? msg.content : ""
+  const spans: Span[] = text.length ? [{ start: 0, end: text.length, kind: "history", source }] : []
+  return { subzone: "history" as const, msg, spans, source }
+}
+
 export const requestDetailed = (c: Common, a: Ask, w: Wire = {}): DetailedRequest => {
   const omitted: OmittedItem[] = []
   const standing = c.frame
@@ -853,27 +869,10 @@ export const requestDetailed = (c: Common, a: Ask, w: Wire = {}): DetailedReques
 
       // 2. History: the recent transcript, its last message closing the prefix zone
       a.history.forEach((m, i, all) => {
-        const prefixEnd = i === all.length - 1
-        const src: SourceRef = m.source ?? {
-          kind: "story",
-          label: m.role === "user" ? "turn.input" : "turn.reply",
-          ...(m.nodeId !== undefined && { nodeId: m.nodeId }),
-        }
-        if (m.interlude) {
-          const iw = interludeWriter(m.text, "history", src)
-          const msg = sys(iw.text())
-          pushMsg("history", "interlude", prefixEnd ? zoned(msg, "prefix") : msg, iw.spans, { source: src })
-          return
-        }
-        const msg = prefixEnd ? zoned(toP(w)(m), "prefix") : toP(w)(m)
-        const isParts = typeof msg.content !== "string"
-        const spans: Span[] =
-          !isParts && (msg.content as string).length
-            ? [{ start: 0, end: (msg.content as string).length, kind: "history", source: src }]
-            : []
-        pushMsg("history", "history", msg, spans, {
-          source: src,
-          ...(isParts && { wholeMessage: true }),
+        const h = historyMessage(m, w)
+        pushMsg("history", h.subzone, i === all.length - 1 ? zoned(h.msg, "prefix") : h.msg, h.spans, {
+          source: h.source,
+          ...(typeof h.msg.content !== "string" && { wholeMessage: true }),
         })
       })
 

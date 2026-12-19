@@ -210,7 +210,7 @@ export const previewer =
     const preview = previewNarrate({
       ...at,
       // Reuse the routing and provider already fetched instead of querying them again.
-      budget: (nonHistory) => budgetIn(rawRouting, (id) => (entry?.p.id === id ? entry.p : undefined), nonHistory),
+      budget: budgetIn(rawRouting, (id) => (entry?.p.id === id ? entry.p : undefined)),
       ...(wornHat && { hat: wornHat }),
       connection: wornHat ? { ...meta, hatId: wornHat.id, hatName: wornHat.name } : meta,
       ...(req.input !== undefined && { input: req.input }),

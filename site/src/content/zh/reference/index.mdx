@@ -35,7 +35,7 @@ sidebar:
 | `tavern card init <id>` | 新建卡片；用 `--template rp` 或 `--template novel` 选择模板 |
 | `tavern card check <卡片>` | 检查格式、规则和视图，以及卡片文件夹或 `.zip` 带的文件 |
 | `tavern card bundle <卡片> -o <文件.zip>` | 把卡片和它用到的文件打成一个 `.zip` |
-| `tavern card view <卡片>` | 查看某个阶段实际读到的内容；加 `--views` 可以预览视图 |
+| `tavern card view <卡片>` | 查看某个阶段实际读到的内容，叙事阶段就是回合会发出的那份请求及其分项输入；加 `--views` 可以预览视图 |
 | `tavern card test <卡片> [场景]` | 用预设回复测试；不指定场景时，会试跑一轮 |
 | `tavern card unroll <旧卡>` | 展开 SillyTavern 的 PNG 或 JSON 卡片 |
 | `tavern card compile <卡片>` | 根据选中的正文生成状态、结束条件、小剧场接线与绑定；用 `--intent` 描述需求 |
@@ -97,8 +97,8 @@ steps:
 | `tavern story show <id>` | 查看时间轴和正文 |
 | `tavern story export <id> --format md` | 导出为 Markdown；也可以选择 `json` |
 | `tavern story policy <id> [stage=on\|off\|card ...]` | 查看故事的阶段策略及其在当前节点解析出的计划（每个阶段开或关、由谁决定），或把某些阶段强制打开、关闭、交还给卡片 |
-| `tavern budget [tokens\|none\|default]` | 查看所有故事共用的近期原文预算，或为它们设置你的上限 |
-| `tavern story window <id>` | 查看故事下一句读到的窗口：这份预算、它在故事上的切点，以及有几轮更早的原文被留在外面 |
+| `tavern budget [tokens\|none\|default]` | 查看所有故事共用的近期原文预算（你的上限，以及叙事模型的上下文与回复上限），或为它们设置你的上限 |
+| `tavern story window <id>` | 查看故事下一句所依据的窗口：这份预算、它在故事上的切点和定下切点的约束、有几轮更早的原文被留在外面，以及请求的分项输入 |
 | `tavern story remove <id>` | 删除故事 |
 
 ## 在终端里游玩

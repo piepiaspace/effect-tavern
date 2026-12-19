@@ -8,7 +8,7 @@ import type { Card } from "../src/card.ts"
 import { holds } from "../src/cond.ts"
 import { windowBudget, type WindowBudget } from "../src/budget.ts"
 import { makeDerived } from "../src/derived.ts"
-import { projectModelTranscript } from "../src/projection.ts"
+import { lastNode, narratorMessages, projectModelTranscript } from "../src/projection.ts"
 import type { Turn as TurnOf } from "../src/journal.ts"
 import { prepareSandbox } from "../src/sandbox/index.ts"
 import { full } from "./cards/index.ts"
@@ -21,7 +21,10 @@ type Turn = TurnOf
 // No ceiling unless a test brings one: the window keeps the whole epoch.
 const derivedOf = (card: Card, budget: () => WindowBudget = () => ({ ...windowBudget(), stride: 1 })) => {
   const A = assemble(prepareCard(card, 0, undefined, { preparePure: sandbox.preparePure }), {})
-  return makeDerived(() => A, { budget, hat: () => undefined })
+  return makeDerived(
+    () => A,
+    () => ({ budget: budget() }),
+  )
 }
 let next = 0
 /** A turn appended to `path`, returning the longer path. */
@@ -135,7 +138,7 @@ test("Settlements are shared by every read of one path; an amended ancestor refo
 
 test("The history and residency read one window over the same immutable branch", () => {
   let ceiling = 0
-  const d = derivedOf({ ...full, lore: [] }, () => ({ ...windowBudget(), ceiling, stride: 1 }))
+  const d = derivedOf({ ...full, lore: [] }, () => ({ ...windowBudget(), player: ceiling, stride: 1 }))
   let path: Turn[] = []
   for (let i = 0; i < 4; i++) {
     path = add(path, {
@@ -154,27 +157,29 @@ test("The history and residency read one window over the same immutable branch",
     })
   }
   const view = () => d.at(path)
+  /** The history the baseline request carries: the entries after the window's cut. */
+  const history = () => {
+    const { absolute } = view().window()
+    const kept = entries.filter((e) => path.findIndex((t) => t.id === lastNode(e)) >= absolute)
+    return narratorMessages(kept)
+  }
   const entries = projectModelTranscript(path)
   const from = (i: number) => entries.slice(i).reduce((s, e) => s + e.tokens, 0)
   // turn 2 has no user input, so no window opens on it: room for turns 2 and 3 keeps turn 3 alone
   ceiling = from(2)
-  assert.equal(view().window().outside, 3)
+  assert.equal(view().window().reading.window.cut.outside, 3)
   assert.deepEqual(
-    view()
-      .history()
-      .map((m) => m.role),
+    history().map((m) => m.role),
     ["user", "assistant"],
   )
   ceiling = from(1)
-  assert.equal(view().window().outside, 1)
+  assert.equal(view().window().reading.window.cut.outside, 1)
   assert.deepEqual(view().window(), view().window())
   assert.deepEqual(
-    view()
-      .history()
-      .map((m) => m.role),
+    history().map((m) => m.role),
     ["user", "assistant", "assistant", "user", "assistant"],
   )
-  assert.equal(view().history()[0]?.text, "1")
+  assert.equal(history()[0]?.text, "1")
   assert.deepEqual(
     view()
       .resident()

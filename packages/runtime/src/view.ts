@@ -18,18 +18,20 @@ import { head, staged, standingAt, type Hat, type HeadInput } from "./fragment.t
 import { entryResourceId, ResourceId } from "./ids.ts"
 import { resolveWithTrace, type Rows } from "./layer.ts"
 import { makeLore, namedLore } from "./lore.ts"
-import { withLoreOffers } from "./lore-delivery.ts"
 import { expand, fill } from "./names.ts"
 import { conditionChildren, unlockPath, unlocks, whenPaths } from "./paths.ts"
 import { cond, labels } from "./phrase.ts"
 import { guideOf, marked, mergeTargets, scan, selectTargets } from "./polish.ts"
 import { prepareHat } from "./capabilities/prompt-parts.ts"
-import { staticGreetingTurn } from "./preview.ts"
+import { previewNarrate, staticGreetingTurn } from "./preview.ts"
+import { prepareCard } from "./assembly.ts"
+import type { RequestReading } from "./budget.ts"
+import { inputTotal } from "./composition.ts"
 import { recordAsk, requestDetailed, type Ask } from "./request.ts"
 import type { Phase } from "./session.ts"
 import { applyPatch, cardLogicSource, compileState, fieldMeta, type CompiledState } from "./state.ts"
 import { compileCardLogic, type PureInvoker } from "./state-check.ts"
-import { projectedStorybook, settlePureDiverts, startKnots, storybookConds } from "./storybook.ts"
+import { storybookConds } from "./storybook.ts"
 import { tokens } from "./tokens.ts"
 import type { OmittedItem } from "./trace.ts"
 
@@ -59,6 +61,8 @@ export interface Section {
 
 export interface View {
   state: Schema.Json
+  /** narrate: the request's reading as its one preparation made it (budget.ts `RequestReading`). */
+  reading?: RequestReading
   bands: string[]
   windows: string[]
   omitted: readonly OmittedItem[]
@@ -73,6 +77,13 @@ const textOf = (m: Message) =>
   typeof m.content === "string" ? m.content : m.content.map((p) => ("text" in p ? p.text : "")).join("")
 const indent = (t: string) => t.replace(/^/gm, "    ")
 
+/** A `--state` value as the field it lands on reads it: a boolean, a number, or the text as written. */
+const coerce = (compiled: CompiledState, at: Schema.Json, path: string, raw: string): Schema.Json => {
+  const node = compiled.resolvePointer(path, at)
+  if (node?.kind === "boolean") return raw === "true" ? true : raw === "false" ? false : raw
+  return node?.kind === "integer" || node?.kind === "number" ? Number(raw) : raw
+}
+
 /** `--state /path=value` pairs as RFC 6902 JsonPatch operations coerced by CompiledState. */
 export const overrides = (
   compiled: CompiledState,
@@ -82,18 +93,7 @@ export const overrides = (
   const ops: JsonPatch.JsonPatchOperation[] = []
   let cur = base
   for (const [path, raw] of Object.entries(state ?? {})) {
-    const node = compiled.resolvePointer(path, cur)
-    const coerced: Schema.Json =
-      node?.kind === "boolean"
-        ? raw === "true"
-          ? true
-          : raw === "false"
-            ? false
-            : raw
-        : node?.kind === "integer" || node?.kind === "number"
-          ? Number(raw)
-          : raw
-    const patch = compiled.setAtPointer(cur, path, coerced)
+    const patch = compiled.setAtPointer(cur, path, coerce(compiled, cur, path, raw))
     cur = applyPatch(cur, patch)
     ops.push(...patch)
   }
@@ -131,6 +131,26 @@ const lookupView = (
   const document = lookupDocument(read.success, shouldUseLookupCodeMode({ model: {}, hasSandbox: true }))
   return document?.({ format: "openai-compatible", model: "", prefill: true })
 }
+
+/** The narrate request the turn after this opening sends, as a preview makes it (preview.ts `previewNarrate`, the
+ *  turn's own preparation, capabilities/narrate-request.ts): the greeting as its history, the state as set, the pinned
+ *  entry invoked, the hat worn; no budget, no connection but a prefill-taking one. */
+const narrateView = (card: Card, rows: Rows, o: Options, fields: Record<string, Schema.Json>) =>
+  previewNarrate({
+    facet: "card",
+    card: o.preparePure ? prepareCard(card, 0, undefined, { preparePure: o.preparePure }) : card,
+    rows,
+    greetingIndex: o.greeting ?? null,
+    fields,
+    events: o.events ?? [],
+    input: {
+      text: o.input ?? "",
+      ...(o.note !== undefined && { note: o.note }),
+      ...(o.pin !== undefined && { invoke: [ResourceId.make(o.pin.includes(":") ? o.pin : `card:${o.pin}`)] }),
+    },
+    connection: { format: "openai-compatible", prefill: true, reasoningBack: false },
+    ...(o.hat && { hat: o.hat }),
+  })
 
 export const view = (card: Card, rows: Rows, o: Options = {}): View => {
   const stage = o.stage ?? "narrate"
@@ -237,7 +257,6 @@ export const view = (card: Card, rows: Rows, o: Options = {}): View => {
     }),
   ]
 
-  const sent = latest(withLoreOffers(frozen, [], L.entries, offered))
   const explain = (path: string, c: Cond, ev: readonly string[] = [], state = gated): string[] => [
     `${path}: ${holds(c, state, ev)} — ${cond(c, by)}${"path" in c ? ` (current ${c.path}=${String(lookup(state, c.path))})` : ""}`,
     ...conditionChildren(path, c).flatMap(([p, child]) => explain(p, child, ev, state)),
@@ -258,7 +277,6 @@ export const view = (card: Card, rows: Rows, o: Options = {}): View => {
     ...(constant(e.offer) ? [] : explain(`lore.${e.id}.offer`, e.offer, events, offerState)),
   ])
 
-  const visibleStateText = compiled.newsStateText(s)
   const inputText = o.input ?? ""
   const proseText = o.prose ?? ""
   const polishTargets =
@@ -277,7 +295,7 @@ export const view = (card: Card, rows: Rows, o: Options = {}): View => {
         ? fullStateJson
         : undefined
   const ask: Ask | undefined =
-    stage === "lookup"
+    stage === "lookup" || stage === "narrate"
       ? undefined
       : stage === "polish"
         ? {
@@ -292,22 +310,7 @@ export const view = (card: Card, rows: Rows, o: Options = {}): View => {
               prose: proseText,
               codeMode: recordCode,
             })
-          : {
-              stage,
-              fiction: head(fiction, { state: context }),
-              history: [],
-              told: sent,
-              ...(card.storybook && {
-                storybook: projectedStorybook(
-                  card.storybook,
-                  settlePureDiverts(card.storybook, startKnots(card.storybook), context, events),
-                  context,
-                  events,
-                  R.names,
-                ),
-              }),
-              state: visibleStateText,
-            }
+          : undefined
   const worn = o.hat && prepareHat(o.hat, R.names)
   const detailed =
     ask &&
@@ -321,13 +324,24 @@ export const view = (card: Card, rows: Rows, o: Options = {}): View => {
       ask,
       worn ? { hat: worn.hat, hatSources: worn.sources } : {},
     )
-  // lookup's document is the one the turn after this opening sends, through the capability itself; none when that turn
-  // asks no model (nothing it may recall)
-  const doc = detailed ? detailed.messages : (lookupView(card, rows, o, R.names, pin, s, events) ?? [])
-  const tool = detailed?.tool
-  const total = tokens([...doc.map(textOf), tool?.description ?? "", tool?.param ?? ""].join("\n"))
+  // narrate's and lookup's documents are the ones the turn after this opening sends, through the turn's own paths;
+  // lookup's none when that turn asks no model (nothing it may recall)
+  const fields = Object.fromEntries(Object.entries(o.state ?? {}).map(([p, raw]) => [p, coerce(compiled, s, p, raw)]))
+  const narrated = stage === "narrate" ? narrateView(card, rows, o, fields) : undefined
+  const doc = narrated
+    ? [...narrated.messages]
+    : detailed
+      ? detailed.messages
+      : (lookupView(card, rows, o, R.names, pin, s, events) ?? [])
+  const tool = narrated ? narrated.connection.tool : detailed?.tool
+  const wrapped = narrated ? narrated.wrap?.sections.length : detailed?.wrap?.sections.length
+  const total = narrated
+    ? inputTotal(narrated.reading.input)
+    : tokens([...doc.map(textOf), tool?.description ?? "", tool?.param ?? ""].join("\n"))
+  const parts = narrated && narrated.reading.input
+  const cut = narrated?.reading.window.cut
 
-  const readsLore = !ask || "told" in ask
+  const readsLore = stage === "narrate" || stage === "lookup"
   const omittedLines = [
     ...trace.omitted.map(
       (item) =>
@@ -352,7 +366,7 @@ export const view = (card: Card, rows: Rows, o: Options = {}): View => {
     `${card.id} at ${JSON.stringify(s)}${g ? `, after greeting ${o.greeting}` : ""}`,
     ...sections.map((x) => `\n── ${x.name}${x.tokens ? `  ~${x.tokens} tokens` : ""} ──\n${x.text || "(none)"}`),
     doc.length
-      ? `\n── ${stage} document: ${doc.length} messages, ~${total} tokens ──`
+      ? `\n── ${stage} document: ${doc.length} messages, ~${total} tokens${parts ? ` (head ${parts.head}, history ${parts.history}, turn ${parts.turn}, tail ${parts.tail}, tool ${parts.tool})` : ""} ──${cut ? `\nrecent transcript ~${cut.tokens} tokens${cut.outside ? `, ${cut.outside} earlier turns not sent` : ""}` : ""}`
       : `\n── ${stage} document: none, the turn asks no model (nothing it may recall) ──`,
     ...doc.map(
       (m, i) =>
@@ -361,7 +375,7 @@ export const view = (card: Card, rows: Rows, o: Options = {}): View => {
     ),
     ...(tool
       ? [
-          `\n── delivery tool ${tool.name}${detailed?.wrap ? `, wrapping ${detailed.wrap.sections.length} messages (prefix cache off)` : ""} ──`,
+          `\n── delivery tool ${tool.name}${wrapped ? `, wrapping ${wrapped} messages (prefix cache off)` : ""} ──`,
           `description:\n${tool.description}`,
           `text parameter: ${tool.param}`,
         ]
@@ -369,6 +383,7 @@ export const view = (card: Card, rows: Rows, o: Options = {}): View => {
   ].join("\n")
   return {
     state: s,
+    ...(narrated && { reading: narrated.reading }),
     bands: card.fiction.filter((f) => f.when && head([f], { state: context }).length).map((f) => f.id),
     windows: [...windows].map(([id, layer]) => `${id}→${layer}`),
     omitted: trace.omitted,

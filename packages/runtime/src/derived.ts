@@ -6,17 +6,14 @@ import { catalogEntry, residentOn, resourcesAt, type DeliverySnapshot, type Reso
 import type { NodeId } from "./ids.ts"
 import { deliveredIn, deliveredOn, type Turn } from "./journal.ts"
 import { key, type Disclosure } from "./lore.ts"
-import {
-  epoch,
-  narratorMessages,
-  projectModelTranscript,
-  resolveDeterministicWindow,
-  type PlayerCatalogItem,
-} from "./projection.ts"
+import { epoch, projectModelTranscript, type PlayerCatalogItem } from "./projection.ts"
 import { fieldMeta, getAtPointer, type CompiledState } from "./state.ts"
 import type { CompiledLogic } from "./state-check.ts"
 import { projectedStorybook, settlePureDiverts, startKnots, type KnotId } from "./storybook.ts"
-import { standingTokens, type WindowSource } from "./window-cost.ts"
+import type { RequestReading, WindowSource } from "./budget.ts"
+import type { Candidates } from "./capabilities/narrate-request.ts"
+import { echoEnabled } from "./pipeline/motifs.ts"
+import { baselineReading } from "./window-baseline.ts"
 import { foldOthers } from "./state-authority.ts"
 import { foldTurn, type Dropped, type Sources, type TurnFold } from "./turn-fold.ts"
 
@@ -162,7 +159,7 @@ export const makeTurnMemoCore = (): TurnMemoCore => {
   }
 }
 
-export const derivedFor = (core: TurnMemoCore, assembly: Assembly, source: WindowSource) => {
+export const derivedFor = (core: TurnMemoCore, assembly: Assembly, sourceOf: () => WindowSource) => {
   const { prepared, mechanicsKey } = assembly
   const { state: compiled, logic } = prepared
   const { heading, over } = prepared.card
@@ -170,17 +167,6 @@ export const derivedFor = (core: TurnMemoCore, assembly: Assembly, source: Windo
   const lore = prepared.activeLore
   const L = assembly.lore
   const { deriveOf, settleTurn, gateTables, knotTables } = core.settledFor(mechanicsKey, compiled, logic)
-
-  /** The model transcript's window here (projection.ts), cut to the budget over what the request carries beside the
-   *  history (`nonHistory`, never counted below the path's standing cost, so a second reading only tightens it), with
-   *  where it starts on the path: `outside` nodes of the epoch fall before it, `absolute` is its first node's index. */
-  const windowOn = (path: readonly Turn[], standing: number, nonHistory = standing) => {
-    const [turns, carried] = [epoch(path), Math.max(standing, nonHistory)]
-    const budget = source.budget(carried)
-    const w = resolveDeterministicWindow(projectModelTranscript(path), budget)
-    const outside = w.cutAfter === undefined ? 0 : turns.findIndex((t) => t.id === w.cutAfter) + 1
-    return { ...w, budget, outside, absolute: path.length - turns.length + outside, nonHistory: carried }
-  }
 
   type Settled = ReturnType<typeof settleTurn>
   const settledAlong = (path: readonly Turn[]) => {
@@ -420,24 +406,40 @@ export const derivedFor = (core: TurnMemoCore, assembly: Assembly, source: Windo
       }
       return ids
     }
-    let standing: number | undefined
-    /** What every request here carries whatever its turn looks up (window-cost.ts): the window's first reading. */
-    const standingCost = () =>
-      (standing ??= standingTokens(assembly, source.hat(), {
-        told: resident(path, path.length, ownResources()),
-        stateText: compiled.newsStateText(last().state),
-        storybook: projectedStorybook(
-          prepared.card.storybook,
-          activeKnots(),
-          gated(path, [], last().state, along()),
-          last().events,
-          assembly.resolved.names,
-        ),
-      }))
-    let window: ReturnType<typeof windowOn> | undefined
-    const retained = () => (window ??= windowOn(path, standingCost()))
-    const windowAt = (nonHistory?: number) =>
-      nonHistory === undefined ? retained() : windowOn(path, standingCost(), nonHistory)
+    let read: WindowSource | undefined
+    // read when a window is, never on a walk that cuts none (a snapshot, a fold)
+    const source = () => (read ??= sourceOf())
+    let candidates: Candidates | undefined
+    /** The history a request here may carry (capabilities/narrate-request.ts): the epoch's model transcript. */
+    const candidatesOf = (): Candidates =>
+      (candidates ??= {
+        entries: projectModelTranscript(path),
+        outside: (cutAfter) => (cutAfter === undefined ? 0 : epoch(path).findIndex((t) => t.id === cutAfter) + 1),
+        budget: source().budget,
+      })
+    let window: { readonly reading: RequestReading; readonly absolute: number } | undefined
+    /** The window a turn here stands on before its lookup (window-baseline.ts), and where it starts on the path. */
+    const retained = () => {
+      if (window) return window
+      const reading = baselineReading(core, assembly, source(), path, candidatesOf, () => {
+        const [s, post, scene] = [last().state, last().post, gated(path, [], last().state, along())]
+        const motifs = echoEnabled(assembly.resolved.polish?.echo) ? path.at(-1)?.motifs : undefined
+        const names = assembly.resolved.names
+        return {
+          card: prepared.card,
+          compiledState: compiled,
+          resolvedTrace: assembly.trace,
+          state: scene,
+          events: post,
+          told: resident(path, path.length, ownResources()),
+          storybook: projectedStorybook(prepared.card.storybook, activeKnots(s, post), scene, post, names),
+          stateText: compiled.newsStateText(s),
+          ...(motifs?.length && { motifs }),
+          packNames: assembly.packNames,
+        }
+      })
+      return (window = { reading, absolute: path.length - epoch(path).length + reading.window.cut.outside })
+    }
     return {
       get state(): Schema.Json {
         return last().state
@@ -462,11 +464,9 @@ export const derivedFor = (core: TurnMemoCore, assembly: Assembly, source: Windo
       resident: (afterBoundary = false) =>
         resident(path, afterBoundary ? path.length : retained().absolute, ownResources()),
       playerCatalog: () => playerCatalog(ownResources()),
-      /** The window the next turn here reads: over the standing cost before its lookup, over a request's whole cost
-       *  beside its history once it is assembled (`nonHistory`), which only ever cuts more. */
-      window: windowAt,
-      /** The narrator's transcript: the window as messages. */
-      history: (nonHistory?: number) => narratorMessages(windowAt(nonHistory).entries),
+      /** The window a turn here stands on before its lookup; its request is cut again once assembled. */
+      window: retained,
+      candidates: candidatesOf,
       /** The notes in force here, by key, in the order they were last written. */
       notes: () => core.notes(path),
       activeKnots,
@@ -503,7 +503,7 @@ export const derivedFor = (core: TurnMemoCore, assembly: Assembly, source: Windo
 }
 export type Derived = ReturnType<typeof derivedFor>
 
-export const makeDerived = (assembly: () => Assembly, source: WindowSource) => {
+export const makeDerived = (assembly: () => Assembly, source: () => WindowSource) => {
   const core = makeTurnMemoCore()
   return { at: (path: readonly Turn[]) => derivedFor(core, assembly(), source).at(path) }
 }

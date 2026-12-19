@@ -754,9 +754,9 @@ const en: Dict = {
     title: "Recent transcript",
     unlimited: "No limit",
     keeps: "Keeps up to {tokens} tokens",
-    heldByModel: "Held to the model's room: about {tokens} tokens",
-    modelOnly: "No ceiling: about {tokens} tokens, the model's room",
     none: "No limit on the recent transcript",
+    context: "model context {tokens}",
+    output: "reply cap {tokens}",
   },
   reading: {
     title: "Input reading",
@@ -776,8 +776,9 @@ const en: Dict = {
     outside: "{n|earlier turn|earlier turns} not sent",
     byPlayer: "your setting",
     byDefault: "the app's default",
-    byModel: "the model's room",
-    roomTip: "Context {context} − reply {reply} − the rest {rest} = {room}",
+    byModel: "cut to the model's context",
+    roomTip: "Context {context} − reply cap {reply} − the rest {rest} = {room}",
+    over: "over the model's context by about {tokens}",
   },
   policy: {
     title: "Stages",
@@ -1093,6 +1094,8 @@ const en: Dict = {
       "This template includes tool handshake messages, which the selected model connection does not support",
     diagPrefillDisallowed:
       "This request ends with an assistant message, which is disabled on the selected model connection",
+    diagOverCapacity:
+      "With no recent transcript left, the request and its reply cap still pass the model's context; it is sent as it is",
     diagReasoningUnsigned:
       "The anthropic format only takes back signed reasoning: written or unsigned reasoning is not sent",
     upstreamSkipped: "lookup / direct not run",

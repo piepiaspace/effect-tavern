@@ -4,7 +4,6 @@ import { modelMessageSchema, generateText, type ToolSet } from "ai"
 import { Effect, Option, Schema } from "effect"
 import { cacheFor, zoned, zoneOf } from "./cache.ts"
 import {
-  effectiveOptions,
   observedError,
   replyText,
   settings,
@@ -15,6 +14,7 @@ import {
   type Model,
 } from "./call.ts"
 import { Usage } from "./fault.ts"
+import { effectiveOptions } from "./output.ts"
 
 export interface StageBudget {
   maxSteps: number
@@ -213,7 +213,7 @@ export const runStageTools = (model: Model, initial: readonly Message[], options
                   typeof model.model === "string" ? model.model : model.model.modelId,
                   sent.off,
                 ),
-                maxOutputTokens: budget.maxOutputTokens ?? options.call?.maxOutputTokens ?? model.maxOutputTokens,
+                maxOutputTokens: budget.maxOutputTokens ?? eff.maxOutputTokens,
                 maxRetries: 0, // a retry is an explicit new attempt, never hidden from the budget/trace
                 messages,
                 tools,
