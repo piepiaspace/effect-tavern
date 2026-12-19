@@ -9,30 +9,32 @@ Effect Tavern keeps narration, settlement and memory separate. Models judge, wri
 
 ## The turn
 
-The player writes a free-form input. The narrator streams prose, then settlement records what happened. The card can add retrieval, polish and side scenes.
+In ordinary literary play, the player writes a free-form input, the narrator streams prose, and settlement records what happened. A card can add retrieval, polish and side scenes; a card with no state changes or side scenes to record finishes right after narration.
 
 <TurnSpine lang="en" />
 
-A card with no state changes or side scenes to record can finish after narration.
+The same turn spine also supports silent mechanical steps—walking a map, resting at camp, or skipping years off-camera. A full turn moves in order: first the card's deterministic `logic.act` runs if the turn carries an action, pure `when` chapter diverts in `storybook` advance on the resulting state, and the turn's stage plan freezes; next, the pending turn is saved before any model is called, locking in dice rolls and action verdicts; then optional `lookup` and `narrate` run—when the plan closes narration (`narrate: false`), the turn skips prose generation and lands with `proseStatus: "omitted"` and full rollback (zero model calls on a pure action turn, while an enabled `record` still runs if the caller explicitly supplied `facts`); after prose or established facts land, `polish`, `record` and parallel `theaters` run, followed by any triggered `passages`.
 
 <Disclosure title="When each stage runs and what it does">
 
 | Stage | Runs when | What it does |
 | --- | --- | --- |
-| `lookup` | There is unlocked lore or a pack entry to search | Finds the material this turn needs |
+| `lookup` | The plan enables retrieval and there is unlocked lore, a pack entry, or notes to search | Finds the material this turn needs |
 | `gate` | The card declares `lore` | Works out which lore is unlocked and what may be revealed this turn |
-| `narrate` | Every turn | Writes the story |
+| `narrate` | The plan enables narration (on by default; skips prose generation and lands `omitted` when off) | Writes the story |
 | `polish` | A lexicon rule, cross-turn repetition, or a semantic check matches | Rewrites only the matching sentence groups or paragraphs outside dialogue, using the pack's voice |
-| `record` | The card declares `state` | Records what the prose changed into validated state patches (automatic `theaters` run in parallel in their own calls) |
+| `record` | The plan enables settlement and the card declares `state` | Records what the prose or established facts changed into validated state patches (automatic `theaters` run in parallel in their own calls) |
 | Background `direct` | After settlement, each on its own trigger: motifs with cross-turn repetition on and a decision connection, or after another polish rule changed the prose; a handoff once the active window passes its prewarm mark; a dream after 16,000 tokens of new prose, at a boundary, or when you ask, unless the story or card closes `dream` (or `offstage`) | Motifs from the last three to five prose scenes; a prose handoff for the window swap ahead; the branch's notes |
 
 </Disclosure>
+
+One story path projects three ways for its three readers: the world timeline keeps every step so any move can be inspected or rewound; the reader collapses silent steps into compact lines or hands the flow to the card's own view; and when prose resumes, the narrator receives only the `narrative` facts the author chose to report, folded into a single `<world_interlude>`—so twenty silent map moves or years passed off-camera never push earlier dialogue out of budget.
 
 As a story grows, the harness keeps notes on the branch: who knows what, what was promised, where things were left. They are organized in the background after enough new turns have settled, without holding up your next turn. Retrieval looks them up when a scene needs them. Open a turn in the Inspector to read the notes in force there, follow one back to the turns it came from, rewrite or archive it, or organize them now. Notes belong to their branch, like state.
 
 With cross-turn repetition enabled, a background pass collects recurring motifs from recent prose. For drafts of at least 200 characters, the decision model can flag a repeated motif by paragraph. The prose model rewrites only flagged targets.
 
-A turn is saved before any model is asked: what your action did, the dice it rolled and the plan it froze. If the prose then fails or you stop it before any is written, the turn stays with what it established, and you can narrate it again in place on the same roll, from what its lookup already found, while nothing follows it. Once the prose is written it is saved, and nothing after it can lose it. A later stage that fails is marked on the turn and you can keep playing. Retry or skip the stage on that turn. Recalculating an earlier record updates the following turns, and you can retry a passage while its turn has no children. Stop ends the whole turn wherever it is: the prose written so far stays and nothing more runs.
+Because the pending turn is saved before any model is asked, if narration fails or you stop it before any prose arrives, the turn stays with the action and roll it established; while nothing follows it, you can `retry` it in place on the same roll and whatever `lookup` already found. Once prose is written it is saved, and nothing after it can lose it. A later stage that fails is marked on the turn so you can keep playing, or retry or skip that stage on the turn. Recalculating an earlier record updates the following turns, and you can retry a passage while its turn has no children. Stop ends the whole turn wherever it is: the prose written so far stays and nothing more runs.
 
 `narrate` reads the visible state, never fields marked `x-hidden`. Hidden is about who sees, not who writes: `record` still reads and writes a hidden field, and a field `record` must never touch is marked `"x-authority": "logic"` as well, so only the card's code writes it. When a number should change how the prose reads, conditional `fiction` bands describe it. After the prose is written, `record` drafts the changes it shows; the host checks them against the card's schema and stores them as a patch, so nothing is scraped from the story with regex.
 
@@ -47,19 +49,19 @@ Each turn's main input joins the history. You can also attach a `note` that dire
 
 ## The log tree
 
-Every turn is a node in a tree, and `head` marks where you are. Switching branches never copies the story. There are three ways to redo a turn:
+Every turn is a node in a tree, and `head` marks where you are. Switching branches never copies the story. There are three ways to branch a turn, plus retrying an unnarrated leaf in place:
 
-- `swipe` starts at `lookup`, with fresh retrieval and prose.
-- `reword` reuses the frozen deliveries and player note, and rewrites from `narrate`.
-- `edit` changes the input or prose, saves it at once, then records it again.
+- `swipe` rerolls the whole turn—rolling any pre-turn `action` again with a new seed, then running fresh `lookup` and `narrate`.
+- `reword` keeps the committed `action` verdict, frozen deliveries and player note, and writes a sibling scene from `narrate` (whereas `retry` narrates a failed or stopped unnarrated leaf in place on its original roll and lookup).
+- `edit` changes the input or prose, saves it at once while keeping the committed pre-turn action, and runs `record` again.
 
-Nodes store the input, delivered context, player note, prose and settlement. The current state is computed along the path from the root to `head`, so it always matches the branch you are on.
+Nodes store the input, pre-turn action, delivered context, player note, prose and settlement. The current state is computed along the path from the root to `head`, so it always matches the branch you are on.
 
 ## State and theaters
 
 A card's `state` is one tree, described by a JSON Schema: numbers, choices, switches, nested objects and lists. A field's `x-prompt` says what in the prose changes it. The card's optional `logic` is pure code that enforces the rules a model must not break and computes `derived` values. Conditions read state, `derived` values and lore progress.
 
-Each turn settles in a fixed order: the patches of an opening or passage, then what `record` wrote, then your own edits, which always have the last word.
+Each turn settles state in a fixed order: first the `pre` patches of an opening, passage or pre-turn action, then what `record` wrote, and finally in-place `act` moves and your own hand edits in the order they happened.
 
 `theaters` hold side scenes and options for the player only. They are written after the prose, never change state and are never sent back to the story.
 

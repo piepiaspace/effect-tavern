@@ -49,6 +49,8 @@ Any program can call, as long as it is not a web page. In a browser, only the ta
 `tavern capability <name>` sends the same input and prints the same output. See [the CLI](/reference/#call-a-capability) for its options.
 
 ```sh
-echo '{"prose":"…","lexicon":[{"id":"k","pattern":"指节.{0,18}?白"}]}' | tavern capability polish
+echo '{"prose":"His knuckles turned white on the latch as he pushed the door open.","minLength":0,"lexicon":[{"id":"k","pattern":"knuckles.{0,18}?white"}]}' | tavern capability polish
 tavern capability narrate --file scene.json
 ```
+
+`polish` skips prose shorter than 200 characters by default; pass `"minLength": 0` when testing a single short sentence.

@@ -1,76 +1,205 @@
 ---
 title: SDK
-description: The capabilities, and a whole story, as a library in your own program, on your own model or a running tavern.
+description: Use individual capabilities or a full branching story as a library in your own app or web page, on your own model or a running tavern.
 sidebar:
   order: 9
   label: SDK
 ---
 
-`@effect-tavern/sdk` gives the [capabilities](/reference/capabilities/) to another program as plain functions. It also gives that program a whole story. Inputs and outputs are the same JSON as on the tavern's HTTP routes.
+`@effect-tavern/sdk` exposes every [capability](/reference/capabilities/) and full branching story sessions as plain functions, alongside the host protocol for mounting a card's sandboxed views in your own page. Every input and output is plain JSON, matching the tavern's HTTP routes.
 
-A call runs in one of two places, depending on what you pass as `model`:
+## Install and dependencies
 
-- **Your process**, when `model` is your own model: `{ url, key, model }`. This is an OpenAI-compatible endpoint by default. Add `format: "anthropic"` or `format: "gemini"` for those wire formats. The key stays in your program.
-- **A running tavern**, when `model` is `tavern("http://127.0.0.1:7777")`. The call runs on the tavern's models and routing, and no key is sent.
+`@effect-tavern/sdk` ships as a `.tgz` tarball asset on each GitHub Release (not on the public npm registry), or can be built locally into `packages/sdk/dist`:
 
-Each subpath has two faces:
+```sh
+# Install from a GitHub Release tarball (effect is a peer dependency)
+npm install https://github.com/piepiaspace/effect-tavern/releases/download/v<version>/effect-tavern-sdk-<version>.tgz effect
 
-- `@effect-tavern/sdk/polish` uses Promises and async iterables.
-- `@effect-tavern/sdk/polish/effect` uses Effects and Streams. Use it if your program already uses Effect.
+# Or build packages/sdk/dist from a local checkout
+cd packages/sdk && bun run build
+```
+
+Each capability subpath offers two faces:
+
+- `@effect-tavern/sdk/polish` (the default subpath) returns standard Promises and async iterables—**using the Promise face requires zero Effect knowledge**.
+- `@effect-tavern/sdk/polish/effect` returns Effects and Streams when your application already runs on Effect.
+- `quickjs-wasi` is needed **only** when you load `quickjs-wasi/quickjs.wasm` bytes into `@effect-tavern/sdk/sandbox` to run a card's `logic` or Code Mode; no other subpath bundles QuickJS.
+
+## Where calls run and browser boundaries
+
+Where a call executes depends on what you pass as `model` (or to a `story` session):
+
+- **In your process or browser (Embedded)**: pass `model: { url, key, model }`. Endpoints default to OpenAI-compatible wire format; add `format: "anthropic"` or `format: "gemini"`, or supply a custom `fetch`. In a browser, requests go straight to a CORS-accessible model endpoint (or your own proxy via `fetch`), keeping keys inside your client or process.
+- **Against a running tavern (Remote)**: import `tavern` from `@effect-tavern/sdk` and pass `model: tavern("http://127.0.0.1:7777")`. Calls run on `tavern serve`'s configured models and routing with no keys sent. This works from Node, Bun, CLI scripts, trusted backends, or same-origin pages served by `tavern`; arbitrary cross-origin web pages get `403` from `tavern serve`'s origin gate so untrusted sites cannot spend your model quota.
 
 ## Level 1: one capability
+
+Call a single capability in a browser or script with no story, database, or session:
 
 ```ts
 import { polish } from "@effect-tavern/sdk/polish"
 
-const out = await polish({ prose, pack, recentProse, model: { url, key, model: "gpt-5" } })
+const out = await polish({
+  prose: '"Don\'t look back," she whispered. His knuckles turned white on the latch before he pushed the door open.',
+  minLength: 0,
+  lexicon: [{ id: "knuckles", label: "White knuckles", pattern: "knuckles.{0,16}?white", tag: "cliche" }],
+  model: {
+    url: "https://api.example.com/v1",
+    key: apiKey, // env var in Node/Bun, or user token / proxy fetch in a browser
+    model: "gpt-5",
+  },
+})
+
+console.log({
+  prose: out.prose,         // dialogue stays verbatim; only matching narration spans are rewritten
+  changed: out.changed,     // boolean: whether any rewrite was spliced in
+  rawProse: out.rawProse,   // original prose before rewrite (present only when changed is true)
+  callsMade: out.callsMade, // model requests sent (0 when nothing hit)
+})
 ```
 
-This works in a browser page with no story, no database and no Effect. The input is checked against the capability's shape. A failure rejects with a `CapabilityError`, using the [codes on the capabilities page](/reference/capabilities/#over-http). One more code, `unreachable`, means no tavern answered.
+Length threshold and scanning rules in `polish`:
+
+- **`minLength` (defaults to `200` characters)**: Short one-liners under 200 characters skip lexicon rules, cross-turn echo (`recentProse`), and pack judges/motifs by default to avoid spending LLM calls on brief replies in normal chat. Pass `minLength: 0` when testing or polishing short texts.
+- **Dialogue protection and `guard`**: Dialogue inside quotes is masked so lexicon patterns never rewrite spoken lines. Story constraints in `guard` do not use `minLength`—whenever `guard` rules and a `decision` model are provided, paragraphs are checked against them.
+
+On failure, the Promise rejects with a `CapabilityError` carrying the [codes listed on the Capabilities page](/reference/capabilities/#over-http), plus `unreachable` when a remote tavern could not be reached.
 
 | Subpath | Calls |
 | --- | --- |
 | `/polish` | `polish` |
-| `/narrate` | `narrate`, `narrateStream` (the prose as it is written, then the output) |
+| `/narrate` | `narrate`, `narrateStream` (streams prose chunks as they arrive, then yields the final output) |
 | `/record` | `record`, `theater`, `judgeTheaters`, `divert` |
 | `/context` | `lookup`, `compactHandoff`, `consolidateDream` |
-| `/world` | `act`, `patch`, `holds`, `story` |
+| `/world` | `act`, `patch`, `holds`, `story`, `createWorld` |
 | `/prompt` | `compileNarratePrompt`, `compileOffstagePrompt` |
 
 ## Level 2: composed with no session
 
-You can combine these without a session:
+When you manage your own history and storage, connect the deterministic world (`createWorld`), branch memory (`createContextEngine`), and prompt compiler (`compileNarratePrompt`) directly:
 
-- **`createWorld`** compiles a card's state, code and storybook once. Then `act`, `patch`, `holds` and `story` run over it, and `record` takes its compiled `stateSpec` and `logic`.
-- **`compileNarratePrompt`** gives the exact document narrate would send.
-- **`createContextEngine`** runs `lookup`, `compactHandoff` and `consolidateDream` over a history you keep. `inMemoryContextPort` holds that history in memory, and `toJSON` saves it. You can also supply your own `MemoryStorePort`, answering at once or with promises. `compactHandoff` keeps each handoff in the store and reads the next one on from it.
+```ts
+import { createSandbox } from "@effect-tavern/sdk/sandbox"
+import { createWorld } from "@effect-tavern/sdk/world"
+import { createContextEngine, inMemoryContextPort } from "@effect-tavern/sdk/context"
+import { compileNarratePrompt } from "@effect-tavern/sdk/prompt"
 
-To run a card's code, you need a sandbox. `@effect-tavern/sdk/sandbox` is the only subpath that includes QuickJS. Make the sandbox with `createSandbox(bytes)`, where `bytes` is the `quickjs-wasi/quickjs.wasm` file. You load that file yourself, so no other subpath carries it.
+// 1. Compile the card's state and logic once (sandbox is needed only when card.logic is present)
+const sandbox = await createSandbox(quickjsWasmBytes) // bytes of quickjs-wasi/quickjs.wasm
+const world = await createWorld({
+  state: card.state,
+  logic: card.logic,
+  storybook: card.storybook,
+  sandbox,
+})
+const step = world.act({
+  state: world.initial,
+  action: { type: "travel", payload: { miles: 12 } },
+  node: 1,
+})
+
+// 2. Retrieve lore and recalled notes over your own history (plain number turn IDs; pass sandbox when card.logic is present)
+const port = inMemoryContextPort(turns) // persist with port.toJSON(), or implement MemoryStorePort
+const memory = createContextEngine({ port, model, sandbox })
+const anchor = turns.at(-1)?.id ?? null
+const found = await memory.retrieve(anchor, {
+  card,
+  state: step.state,
+  events: step.events,
+  input: { text: "Make camp by the ford." },
+})
+
+// 3. Compile the exact narrate prompt with world state, interlude facts, and retrieved context
+const prompt = compileNarratePrompt({
+  card,
+  context: { state: step.state, derived: step.derived },
+  turns, // folds exchanges and silent `told` steps into `<world_interlude>` in order (or pass `{ role, text }` `history`)
+  interlude: step.narrative,
+  told: found.deliveries,
+  recalledNotes: found.recalledNotes,
+  events: step.events,
+  input: { text: "Make camp by the ford." },
+  wire: { format: "anthropic" },
+})
+```
+
+`inMemoryContextPort` and custom `MemoryStorePort` implementations (`readBranch`, `readNotes`, `commitNotes`, `commitHandoff`) take plain `number` turn IDs and can return synchronously or via Promises (for IndexedDB or your own database). When composing without a session, your host chooses which window of turns to pass: passing `turns` to `compileNarratePrompt` (or `narrate`) folds silent `told` steps into `<world_interlude>` in chronological order, while `history` accepts plain `{ role, text }` chat pairs (pass one or the other).
 
 ## Level 3: a whole story
+
+`createStorySession` accepts plain JSON `card` objects directly (no internal ID branding required) and runs the full branching timeline and turn pipeline:
 
 ```ts
 import { createStorySession, createStoryStore } from "@effect-tavern/sdk/story"
 
-const session = await createStorySession({ card, model, store: createStoryStore() })
-for await (const event of session.execute({ kind: "advance", input: { text: "Knock." } })) render(event)
+const store = createStoryStore(savedJson) // pass saved JSON to reopen, or omit for a fresh story
+const session = await createStorySession({ card, model, store, sandbox }) // omit sandbox when card has no logic
+
+for await (const event of session.execute({ kind: "advance", input: { text: "Knock." } })) {
+  if (event.kind === "delta" && event.part.type === "text-delta") {
+    process.stdout.write(event.part.text)
+  } else if (event.kind === "change" && event.node) {
+    console.log("node landed:", event.node.id, event.node.proseStatus, "revision:", event.revision)
+  } else if (event.kind === "error") {
+    console.error("stage failed:", event.phase, event.code, event.message)
+  }
+}
+
+const snapshot = store.toJSON() // save anywhere; pass back to createStoryStore(snapshot) to reopen
+await session.close()           // stops any in-flight run and background fibers; store remains yours
 ```
 
-Write the code that handles each event in place of `render`.
+- **Optional `model` for zero-model worlds**: `model` is optional on local sessions (`createStorySession({ card, store, sandbox })`). Pure deterministic turns (`narrate: false` action steps, in-place `act`, `setField`, `checkout`) run, save, and reopen with no model configured; stages that require a model fail cleanly with `no-model` while keeping committed actions and facts intact.
+- **Commands and session methods**: `execute` accepts every story command (`advance`, `greet`, `act`, `swipe`, `reword`, `edit`, `runStage`, `skipStage`, `checkout`, and more). Command-level refusals or faults arrive as the stream's final `error` event (never thrown), while non-fatal post-stage faults after prose or facts have landed are recorded on `node.stages`; a concurrent command while a turn is running receives `busy`. Sessions also expose `stop(runId?)`, `timeline()`, `previewAct(action, given?)`, and `close()`.
+- **Remote stories and single-holder stores**: Call `createStorySession({ tavern: tavern(url), story: id })` to drive a story stored on a running tavern through the exact same interface. A local `StoryStore` allows one active session at a time—never open two live sessions over the same store.
 
-`execute` takes the same commands the app sends: `advance`, `greet`, `swipe`, `reword`, `edit`, `runStage`, `skipStage`, `checkout` and the rest. It yields the same events the app reads, in order:
+## Host card views in your page
 
-1. The run's id.
-2. Its plan and stages.
-3. The prose, as it is written.
-4. Each node as it lands.
+Mount `Card.views` with full `window.tavern` bridging via `@effect-tavern/sdk/frontend` (transpiles inline TypeScript view scripts in the page) or `@effect-tavern/sdk/frontend/host` (browser-lean host without `sucrase`, for plain-JS or precompiled view scripts):
 
-A failure comes as the last event, never as a thrown error. A second command while a run is in flight gets `busy`. Three methods act on the session:
+```ts
+import { buildFrontendDocument, mountFrontendHost, RpcRefused, snapshotAt } from "@effect-tavern/sdk/frontend"
 
-- `stop(runId?)` ends a run.
-- `timeline()` reads every node.
-- `previewAct(action, given?)` shows the move `act` would make now, writing nothing: what a host answers a view's `tavern.previewAct` with.
+// Set sandbox="allow-scripts" BEFORE assigning srcdoc so the frame stays opaque-origin
+iframe.setAttribute("sandbox", "allow-scripts")
 
-`createStorySession({ tavern: tavern(url), story: id })` opens a story that a tavern holds, and works the same way.
+const initialSnapshot = snapshotAt({
+  view,
+  node: headNode,
+  compiledState,
+  turn: committedTurn,
+  latest: true,
+  interactive: true,
+  status: { phase: "idle", busy: false, streaming: false, runId: null },
+  revision,
+})
 
-A store has one holder at a time: never open two live sessions over the same store. `createStoryStore` keeps the story in memory and saves it with `toJSON`. To keep a story somewhere else, implement `StoryStore` and follow the same rule.
+const host = mountFrontendHost(iframe, {
+  viewId: view.id,
+  initialSnapshot,
+  history: view.history,
+  onControl: (signal) => {
+    if (signal.action === "stop") void session.stop(signal.runId)
+  },
+  onRpc: async (call) => {
+    if (call.method === "previewAct") {
+      return { value: await session.previewAct(call.action, { state: call.state, seed: call.seed }) }
+    }
+    if (call.method === "command") {
+      // call.command carries the view's expectedRevision; throw RpcRefused with the fresh snapshot on command errors
+      for await (const event of session.execute(call.command)) {
+        if (event.kind === "error") {
+          const snapshot = await projectLatestSnapshot()
+          throw new RpcRefused({ code: event.code, message: event.message, revision: snapshot.revision, snapshot })
+        }
+      }
+      return { snapshot: await projectLatestSnapshot() }
+    }
+    return {}
+  },
+})
+
+iframe.srcdoc = buildFrontendDocument({ view, snapshot: initialSnapshot })
+// Push updates with host.pushSnapshot("update", next), host.pushDraft(...), host.pushStatus(...); clean up with host.close()
+```

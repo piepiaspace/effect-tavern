@@ -49,6 +49,8 @@ sidebar:
 `tavern capability <名称>` 发送同样的输入，打印同样的输出。选项见 [CLI](/zh/reference/#调用一项能力)。
 
 ```sh
-echo '{"prose":"…","lexicon":[{"id":"k","pattern":"指节.{0,18}?白"}]}' | tavern capability polish
+echo '{"prose":"他的指节捏得发白，推开了门。","minLength":0,"lexicon":[{"id":"k","pattern":"指节.{0,18}?白"}]}' | tavern capability polish
 tavern capability narrate --file scene.json
 ```
+
+`polish` 默认跳过不足 200 字符的短正文以省去零碎调用；用单句测试时加上 `"minLength": 0` 即可触发扫描与改写。

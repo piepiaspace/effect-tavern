@@ -76,6 +76,12 @@ Cards are declarative YAML or JSON—readable, diffable, and testable offline wi
 
 ---
 
+## Use as a library & capabilities
+
+Every turn capability (`polish`, `prompt`, `world`, `context`, `narrate`, `record`) and full branching `story` sessions can be borrowed standalone: in-process or in the browser via [`@effect-tavern/sdk`](packages/sdk/README.md) (Promise or Effect faces, against your own model endpoint or a running `tavern` server), over HTTP (`POST /api/capabilities/*`), or from the CLI (`tavern capability <name>`). See **[SDK](https://tavern.piepia.space/reference/sdk/)** and **[Capabilities](https://tavern.piepia.space/reference/capabilities/)**.
+
+---
+
 ## Development
 
 Requires **Bun** `>= 1.5.0` and **Vite+** (`vp`).
