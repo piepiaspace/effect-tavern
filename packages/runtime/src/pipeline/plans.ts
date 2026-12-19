@@ -6,6 +6,8 @@ import type { Derived } from "../derived.ts"
 import type { NodeId } from "../ids.ts"
 import { suppliedBy } from "../journal.ts"
 import {
+  closedBy,
+  PIPELINE_STAGES,
   resolvePlan,
   standingPlan,
   type ExecutionPlan,
@@ -18,6 +20,7 @@ import type { KnotId } from "../storybook.ts"
 import type { Scene } from "./scene.ts"
 import type { StoryLog } from "./story.ts"
 
+const FROZEN = Object.fromEntries(PIPELINE_STAGES.map((s) => [s, "command"])) as ExecutionPlan["from"]
 const CLOSED: ExecutionPlan["stages"] = {
   lookup: false,
   narrate: false,
@@ -81,14 +84,11 @@ export const plansFor = (
   /** The story's own `false` for a stage a player asks to run on a node: the outer clamp holds there too. */
   const clamped = (stage: "narrate" | "polish" | "record" | "theater") =>
     layers().story?.[stage] === false ? new Rejected({ message: `the story's policy closes ${stage}` }) : undefined
-  /** A node's frozen plan as it stands now, for its turn run again in place (a narrate retry): what the story's
-   *  policy has closed since is closed; nothing else of it moves. */
-  const standing = (frozen: Required<PipelinePolicy>): ExecutionPlan["stages"] => {
-    const story = layers().story
-    const out = { ...frozen }
-    for (const k of Object.keys(out) as (keyof typeof out)[]) if (story?.[k] === false) out[k] = false
-    return out
-  }
+  /** A node's frozen plan as it stands now, for its turn run again in place (a narrate retry): the story's closing pass
+   *  over it (plan.ts `closedBy`), so what the story's policy has closed since is closed, with what stood on it;
+   *  nothing else of it moves. A frozen plan is the turn's own: none of its stages is a default's to reconsider. */
+  const standing = (frozen: Required<PipelinePolicy>): ExecutionPlan["stages"] =>
+    closedBy({ stages: frozen, from: FROZEN }, layers().story).stages
   /** The plan a player's line at `id` (the head; null, an empty story) would freeze now, before its pre moves
    *  anything: the knots active there, the card as it stands and the story's policy as the caller read it. What a
    *  story's view shows; a turn resolves its own, and the event that carries it says what it froze. */

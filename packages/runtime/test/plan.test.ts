@@ -5,6 +5,7 @@ import { Arbitrary, Result, Schema } from "effect"
 import { test } from "vite-plus/test"
 import { lint } from "../src/lint.ts"
 import {
+  closedBy,
   DEFAULT_RP_POLICY,
   mergeKnotPolicies,
   PIPELINE_STAGES,
@@ -131,6 +132,32 @@ test("the story's policy clamps from outside: false beats any command, true need
   assert.deepEqual([quiet.stages.dream, quiet.from.dream], [false, "story"])
 })
 
+test("the story's closing pass never refuses: an ask the story's false leaves without ground is closed, not refused", () => {
+  // narrate closed by the story: a command's polish has no prose to work on, and the turn goes on without it
+  const quiet = planned({ command: { polish: true }, story: { narrate: false } })
+  assert.deepEqual([quiet.stages.narrate, quiet.from.narrate], [false, "story"])
+  assert.deepEqual([quiet.stages.polish, quiet.from.polish], [false, "unmet"])
+  // a view's advance asks record with facts: the story's closed narrate leaves the facts' scene standing
+  const facts = planned({ command: { record: true }, story: { narrate: false }, supplied: { facts: true } })
+  assert.deepEqual([facts.stages.record, facts.from.record], [true, "command"])
+  // without facts, record stood on narration: closed with it
+  const bare = planned({ command: { record: true, theater: true }, story: { narrate: false } })
+  assert.deepEqual([bare.stages.record, bare.stages.theater, bare.from.record], [false, false, "unmet"])
+  // the player's closed offstage takes a command's dream with it
+  const sleep = planned({ command: { dream: true }, story: { offstage: false } })
+  assert.deepEqual([sleep.stages.dream, sleep.from.dream, sleep.from.offstage], [false, "unmet", "story"])
+  // what the command asks on its own ground is still refused
+  assert.match(refusal({ command: { narrate: false, record: true }, story: { polish: false } }), /record requires/)
+})
+
+test("a frozen plan under the story's closing pass loses what the story closed and what stood on it", () => {
+  const from = Object.fromEntries(Object.keys(DEFAULT_RP_POLICY).map((s) => [s, "command"])) as ExecutionPlan["from"]
+  const frozen = { stages: DEFAULT_RP_POLICY, from }
+  assert.deepEqual(closedBy(frozen, { offstage: false }).stages, { ...DEFAULT_RP_POLICY, offstage: false, dream: false })
+  assert.deepEqual(closedBy(frozen, { polish: false, dream: true }).stages, { ...DEFAULT_RP_POLICY, polish: false })
+  assert.deepEqual(closedBy(frozen, undefined), frozen)
+})
+
 test("the player's own prose is never polished, though the story forces polish on and the command asks", () => {
   const edited = planned({ card: { polish: true }, story: { polish: true }, supplied: { prose: "player" } })
   assert.deepEqual([edited.stages.polish, edited.from.polish, edited.stages.record], [false, "unmet", true])
@@ -199,15 +226,26 @@ it.prop(
 )
 
 it.prop(
-  "a command's explicit true is honoured or refused, never dropped, unless the story says false",
+  "a command's explicit true is honoured or refused, never dropped, unless the story's false closes it or its ground",
   inputs,
   (input) => {
     const r = resolvePlan(input)
     if (Result.isFailure(r)) return
+    const closes = PIPELINE_STAGES.some((s) => input.story[s] === false)
     for (const s of PIPELINE_STAGES)
-      if (input.command[s] === true && input.story[s] !== false) assert.equal(r.success.stages[s], true, s)
+      if (input.command[s] === true && !closes) assert.equal(r.success.stages[s], true, s)
   },
 )
+
+const opening = (story: PlanInput["story"]) =>
+  story && Object.fromEntries(Object.entries(story).filter(([, v]) => v === true))
+
+it.prop("the story's false only closes: it refuses nothing, and opens nothing its trues alone leave closed", inputs, (input) => {
+  const [under, open] = [resolvePlan(input), resolvePlan({ ...input, story: opening(input.story) })]
+  if (Result.isFailure(open)) return
+  assert.ok(Result.isSuccess(under), Result.isFailure(under) ? under.failure.message : "")
+  for (const s of PIPELINE_STAGES) if (under.success.stages[s]) assert.ok(open.success.stages[s], s)
+})
 
 it.prop("a closed offstage closes dream, whoever asked for it", inputs, (input) => {
   const r = resolvePlan(input)
