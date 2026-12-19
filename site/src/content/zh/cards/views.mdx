@@ -75,7 +75,7 @@ views:
 
 ## 空故事
 
-第一个回合之前，故事是空的：视图看到的回合为空，状态是卡片的初始状态，派生值是卡片代码由这个状态算出的结果。inline 视图不会在这里出现。dock、stream 或 stage 设置 `mountOnEmpty: true` 时出现；不设置时，只有没有开场白的卡片的 stage 会出现。这样的视图自己开启故事：比如一页封面，用 `tavern.greet` 打开某个开场白；或者一个捏人界面，用 `tavern.previewAct` 预演卡片自己的 `act`，再用 `tavern.advance({ action })` 落下第一个回合。
+第一个回合之前，故事是空的：视图看到的回合为空，状态是卡片的初始状态，派生值是卡片代码由这个状态算出的结果。inline 视图不会在这里出现。dock、stream 或 stage 设置 `mountOnEmpty: true` 时出现，不设置就不出现。这样的视图自己开启故事：比如一页封面，用 `tavern.greet` 打开某个开场白；或者一个捏人界面，用 `tavern.previewAct` 预演卡片自己的 `act`，再用 `tavern.advance({ action })` 落下第一个回合。
 
 ## 深色与浅色
 

@@ -270,7 +270,7 @@ views:
     html: '<div>之后</div>'
 `
 
-/** A greeting-free card with one minimal stage: it takes the empty story by default. */
+/** A greeting-free card with one minimal stage: it takes the empty story, as it says. */
 const MINIMAL_STAGE_CARD = `id: minimal_stage_card
 title: 极简舞台
 summary: 极简舞台只留一枚角落胶囊。
@@ -285,6 +285,7 @@ views:
     label: 商店
     surface: stage
     chrome: minimal
+    mountOnEmpty: true
     html: '<div>shop</div>'
     script: |
       tavern.on("composer:change", (c) => {
@@ -581,6 +582,7 @@ const run = async () => {
         "  - id: empty_stage",
         "    label: Empty-story preview",
         "    surface: stage",
+        "    mountOnEmpty: true",
         "    consumes: [inventory]",
         "    html: '<button id=\"confirm\">Confirm</button>'",
         "    script: |",

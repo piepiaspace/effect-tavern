@@ -78,9 +78,9 @@ export const eligibleSurfaceViews = (
 export const eligibleEmptyViews = (
   views: readonly ViewSpec[] | undefined,
   surface: "dock" | "stream" | "stage",
-  at: { readonly greetings: number; readonly applicableViews?: readonly string[] },
+  at: { readonly applicableViews?: readonly string[] },
 ): readonly ViewSpec[] =>
-  (views ?? []).filter((v) => effectiveSurface(v) === surface && mountsOnEmpty(v, at) && viewApplies(v, at))
+  (views ?? []).filter((v) => effectiveSurface(v) === surface && mountsOnEmpty(v) && viewApplies(v, at))
 
 /** The `dock`, `stream` or `stage` views the reader mounts where its story stands: at the head node, or with none (an
  *  empty story) the ones that mount there. Every host asks this one question (client shell, CLI preview). */
@@ -89,13 +89,12 @@ export const eligibleHeadViews = (
   surface: "dock" | "stream" | "stage",
   at: {
     readonly head: Omit<ViewMountContext, "head"> | undefined
-    readonly greetings: number
     readonly empty?: EmptyStory
   },
 ): readonly ViewSpec[] =>
   at.head
     ? eligibleSurfaceViews(views, surface, at.head)
-    : eligibleEmptyViews(views, surface, { greetings: at.greetings, ...at.empty })
+    : eligibleEmptyViews(views, surface, at.empty ?? {})
 
 /** Theater IDs claimed by any mounted view at the given node (including an active dock, stream or stage on head). With a
  *  stream drawing the reading flow at the head, no inline view mounts there to claim one. */
@@ -271,8 +270,6 @@ export interface FrontendPreviewInput {
   readonly catalogs?: readonly Catalog[]
   readonly head: boolean
   readonly history?: readonly TimelineNode[]
-  /** The card's openings (`mountsOnEmpty`), read for an empty story. */
-  readonly greetings: number
   /** The empty story's guarded views that hold (`StoryTimeline.empty`), read for an empty story. */
   readonly empty?: EmptyStory
 }
@@ -311,14 +308,14 @@ export const previewFrontendViews = (input: FrontendPreviewInput): readonly Fron
   const { line } = readerLine(input.history ?? (node ? [node] : []))
   const turn = line.at(-1) ?? null
   const head = node ? input.head : true
-  const empty = { greetings: input.greetings, ...input.empty }
+  const empty = input.empty ?? {}
 
   const evaluated = input.views.map((view) => {
     const surface = effectiveSurface(view)
     const residency = effectiveResidency(view)
     const baseReason: MountReason | undefined = node
       ? viewMount(view, { applies: viewApplies(view, node), head, theater: node.theater })
-      : !mountsOnEmpty(view, empty)
+      : !mountsOnEmpty(view)
         ? "not-on-empty"
         : viewApplies(view, empty)
           ? undefined

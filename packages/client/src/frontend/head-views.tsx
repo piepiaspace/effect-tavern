@@ -97,7 +97,6 @@ export const createHeadViews = (
       const at = readerHead.node()
       return eligibleHeadViews(c?.views, surface, {
         head: at && { theater: at.theater, applicableViews: at.applicableViews },
-        greetings: c?.greetings.length ?? 0,
         empty: readerHead.empty(),
       })
     },

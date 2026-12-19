@@ -71,7 +71,7 @@ export const ViewSpec = Schema.Struct({
   /** A stage's alone (`StageChrome`). */
   chrome: Schema.optionalKey(StageChrome),
   /** Whether a dock, stream or stage mounts on an empty story (no turn yet), reading the card's starting state with
-   *  `turn: null`. Unsaid, a stage of a card with no greetings does and nothing else does (`mountsOnEmpty`). */
+   *  `turn: null`. Unsaid, it does not (`mountsOnEmpty`). */
   mountOnEmpty: Schema.optionalKey(Schema.Boolean),
   history: Schema.optionalKey(ViewHistory),
   when: Schema.optionalKey(Cond),
@@ -174,14 +174,7 @@ export const viewMount = (
   return !view.consumes?.length || view.consumes.some((id) => at.theater[id] !== undefined) ? undefined : "turn-nothing"
 }
 
-/** Whether a view mounts on an empty story: never an inline one (it lives in a turn, and there is none); a dock, a
- *  stream or a stage as it declares, and unsaid a stage alone, where the card has no greeting to open with. Its `when`
- *  is judged on the card's starting state like any turn's. */
-export const mountsOnEmpty = (
-  view: Pick<ViewSpec, "surface" | "mountOnEmpty">,
-  card: { readonly greetings: number },
-): boolean => {
-  const surface = effectiveSurface(view)
-  if (surface === "inline") return false
-  return view.mountOnEmpty ?? (surface === "stage" && card.greetings === 0)
-}
+/** Whether a view mounts on an empty story: a dock, a stream or a stage that says so, never an inline one (it lives in
+ *  a turn, and there is none). Its `when` is judged on the card's starting state like any turn's. */
+export const mountsOnEmpty = (view: Pick<ViewSpec, "surface" | "mountOnEmpty">): boolean =>
+  effectiveSurface(view) !== "inline" && view.mountOnEmpty === true

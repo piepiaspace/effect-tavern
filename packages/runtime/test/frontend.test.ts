@@ -327,7 +327,7 @@ describe("frontend/project", () => {
     expect(isViewInteractive(views[0], { head: true })).toBe(true)
   })
 
-  it("mounts on an empty story what declares it, and unsaid a stage of a card with no greeting", () => {
+  it("mounts on an empty story what declares it, and nothing unsaid", () => {
     const views = [
       decodeView({ id: "inline", html: "" }),
       decodeView({ id: "dock", surface: "dock", html: "" }),
@@ -342,17 +342,15 @@ describe("frontend/project", () => {
         html: "",
       }),
     ]
-    const ids = (surface: "dock" | "stream" | "stage", at: { greetings: number; applicableViews?: string[] }) =>
+    const ids = (surface: "dock" | "stream" | "stage", at: { applicableViews?: string[] } = {}) =>
       eligibleEmptyViews(views, surface, at).map((v) => v.id)
-    expect(ids("dock", { greetings: 1 })).toEqual(["open-dock"])
-    expect(ids("dock", { greetings: 1, applicableViews: ["guarded"] })).toEqual(["open-dock", "guarded"])
-    expect(ids("stream", { greetings: 1 })).toEqual(["book"])
-    expect(ids("stage", { greetings: 1 })).toEqual([])
-    expect(ids("stage", { greetings: 0 })).toEqual(["stage"])
-    expect(
-      mountsOnEmpty(decodeView({ id: "s", surface: "stage", mountOnEmpty: false, html: "" }), { greetings: 0 }),
-    ).toBe(false)
-    expect(mountsOnEmpty(decodeView({ id: "i", mountOnEmpty: true, html: "" }), { greetings: 0 })).toBe(false)
+    expect(ids("dock")).toEqual(["open-dock"])
+    expect(ids("dock", { applicableViews: ["guarded"] })).toEqual(["open-dock", "guarded"])
+    expect(ids("stream")).toEqual(["book"])
+    expect(ids("stage")).toEqual([]) // a stage unsaid does not, whatever the card opens with
+    expect(mountsOnEmpty(decodeView({ id: "s", surface: "stage", mountOnEmpty: true, html: "" }))).toBe(true)
+    expect(mountsOnEmpty(decodeView({ id: "s", surface: "stage", mountOnEmpty: false, html: "" }))).toBe(false)
+    expect(mountsOnEmpty(decodeView({ id: "i", mountOnEmpty: true, html: "" }))).toBe(false)
   })
 
   it("separates latest tail slot from per-node views and claims theaters accurately", () => {
@@ -644,34 +642,33 @@ describe("frontend/document", () => {
       schema: { type: "object", properties: { gold: { type: "integer" } }, required: ["gold"] },
       initial: { gold: 3 },
     })
-    const at = (greetings: number, applicableViews?: string[]) =>
+    const at = (applicableViews?: string[], given = views) =>
       Object.fromEntries(
         previewFrontendViews({
-          views,
+          views: given,
           theaters: [],
           compiledState: compiled,
           names: {},
           head: true,
-          greetings,
           empty: applicableViews ? { applicableViews } : {},
         }).map((r) => [r.id, r]),
       )
-    const opening = at(1, ["rail"])
+    const opening = at(["rail"])
     expect(opening.stage.reason).toBe("not-on-empty")
     expect(opening.book.mounted).toBe(true)
     expect(opening.book.snapshot?.turn).toBeNull()
     expect(opening.book.snapshot?.state).toEqual({ gold: 3 })
     expect(opening.rail.mounted).toBe(true)
     expect(opening.hud.reason).toBe("not-on-empty")
-    expect(at(1, []).rail.reason).toBe("guard-false")
-    const bare = at(0, ["rail"])
+    expect(at([]).rail.reason).toBe("guard-false")
+    const bare = at(["rail"], [decodeView({ ...views[0], mountOnEmpty: true }), ...views.slice(1)])
     expect(bare.stage.mounted).toBe(true)
     expect(bare.book.reason).toBe("stage-takeover")
     expect(bare.rail.reason).toBe("stage-takeover")
     const head = { theater: {}, applicableViews: ["rail"] }
-    expect(eligibleHeadViews(views, "stream", { head: undefined, greetings: 1 }).map((v) => v.id)).toEqual(["book"])
-    expect(eligibleHeadViews(views, "dock", { head: undefined, greetings: 1, empty: {} })).toEqual([])
-    expect(eligibleHeadViews(views, "stage", { head, greetings: 1 }).map((v) => v.id)).toEqual(["stage"])
+    expect(eligibleHeadViews(views, "stream", { head: undefined }).map((v) => v.id)).toEqual(["book"])
+    expect(eligibleHeadViews(views, "dock", { head: undefined, empty: {} })).toEqual([])
+    expect(eligibleHeadViews(views, "stage", { head }).map((v) => v.id)).toEqual(["stage"])
   })
 
   it("the session judges an empty story's guards on the card's starting state, and the CLI reads it", async () => {
@@ -687,8 +684,20 @@ describe("frontend/document", () => {
         initial: { gold: 3 },
       },
       views: [
-        decodeView({ id: "rich", surface: "stage", when: { path: "/gold", op: "gt", value: 0 }, html: "" }),
-        decodeView({ id: "poor", surface: "stage", when: { path: "/gold", op: "lt", value: 1 }, html: "" }),
+        decodeView({
+          id: "rich",
+          surface: "stage",
+          mountOnEmpty: true,
+          when: { path: "/gold", op: "gt", value: 0 },
+          html: "",
+        }),
+        decodeView({
+          id: "poor",
+          surface: "stage",
+          mountOnEmpty: true,
+          when: { path: "/gold", op: "lt", value: 1 },
+          html: "",
+        }),
       ],
     }
     const input = await viewNode(card)
@@ -704,7 +713,11 @@ describe("frontend/document", () => {
     const opened = await viewNode({ ...card, greetings: [{ text: "Opening." }] })
     expect(opened.node).toBeDefined()
     expect(opened.before?.node).toBeUndefined()
-    expect(previewFrontendViews(opened.before!).map((r) => r.reason)).toEqual(["not-on-empty", "not-on-empty"])
+    // a greeting to open with changes nothing of it: the view says whether it mounts there
+    expect(previewFrontendViews(opened.before!).map((r) => [r.id, r.mounted, r.reason])).toEqual([
+      ["rich", true, undefined],
+      ["poor", false, "guard-false"],
+    ])
   })
 })
 

@@ -74,14 +74,14 @@ A view needs no host control to open or close it: an inline view is always open,
 
 ## 4. The Empty Story (`mountOnEmpty`)
 
-A story with no turn yet is empty: `snapshot.turn` is `null`, `snapshot.state` is the card's starting state (`state.initial`) and `snapshot.derived` what `logic.derive` makes of it, `history` is `[]`. A view on the empty story draws from them as from any turn's. An inline view never mounts there (it lives in a turn, and there is none). A dock, a stream or a stage mounts when its `mountOnEmpty` says so; unsaid, a stage of a card with no greetings does and nothing else does. Its `when` is judged on the starting state like any turn's.
+A story with no turn yet is empty: `snapshot.turn` is `null`, `snapshot.state` is the card's starting state (`state.initial`) and `snapshot.derived` what `logic.derive` makes of it, `history` is `[]`. A view on the empty story draws from them as from any turn's. An inline view never mounts there (it lives in a turn, and there is none). A dock, a stream or a stage mounts there when its `mountOnEmpty` is `true`; unsaid, it does not. Its `when` is judged on the starting state like any turn's.
 
 `mountOnEmpty` is about the empty story alone; on later turns a view mounts by its surface, `when` and residency as above. A view mounted on the empty story opens the story itself:
 
 - `tavern.greet({ greeting })` opens one of the card's greetings (a stream's cover page, as in [stream-letters.yaml](../examples/stream-letters.yaml)).
 - `tavern.advance({ action })` lands the first turn moved by the card's own `act` (a stage's character creation, as in [stage-caravan.yaml](../examples/stage-caravan.yaml)); `tavern.previewAct` shows beforehand what it will land (§8).
 
-Leave it unsaid on a stream, and the host shows its own opening on an empty story and the stream mounts with the first turn. A stage on a card with no greetings is its own opening: the host has nothing else to show.
+Leave it unsaid, and the host shows its own opening on an empty story and the view mounts with the first turn. A stage on a card with no greetings says `mountOnEmpty: true` to be its own opening.
 
 ## 5. The Document
 
@@ -246,7 +246,7 @@ if (font) {
 - [`examples/starter.yaml`](../examples/starter.yaml) — an inline strip (`frame: { height: 112 }`) following the host's light and dark.
 - [`examples/status-view.yaml`](../examples/status-view.yaml) — a side dock that consumes `options` and falls back to chores of its own, with tabs and `tavern.fill`; a per-turn inline radio with a fixed look whose long broadcasts scroll inside it.
 - [`examples/stream-letters.yaml`](../examples/stream-letters.yaml) — a stream: the reading flow as a stack of letters, one row per turn kept by `history:delta`, the draft at its floor (a swipe dims the letter it writes again), a `history: 30` window reaching back with `earlier` as the reader scrolls up, the tail followed while a letter is written, swipe, retry and stop, and a cover on the empty story that opens the greeting.
-- [`examples/stage-caravan.yaml`](../examples/stage-caravan.yaml) — a stage with `chrome: minimal` on a card with no greetings: the empty story is its character creation (`previewAct` on every change, `advance({ action })` to set out), then the road on the same stage: state, moves as narrated turns, a journey log over `history: 12`, stop, retry, reword, and `checkout(null)` for a new traveler at the end.
+- [`examples/stage-caravan.yaml`](../examples/stage-caravan.yaml) — a stage with `chrome: minimal` and `mountOnEmpty: true` on a card with no greetings: the empty story is its character creation (`previewAct` on every change, `advance({ action })` to set out), then the road on the same stage: state, moves as narrated turns, a journey log over `history: 12`, stop, retry, reword, and `checkout(null)` for a new traveler at the end.
 - [`samples/ferry/ferry.yaml`](../../../samples/ferry/ferry.yaml) — an inline signboard with a portrait (`tavern.lightbox`), a bundled score, and a river that rises with the tide. Its `inner` theater has no view: switched on, it reads as a theater.
 - [`packages/runtime/test/cards/ri.yaml`](../../../packages/runtime/test/cards/ri.yaml) — a side-dock handbook consuming `inner` and `options` on the newest turn: the whisper a sealed `<details>` that each new turn reseals, the replies a fold the player keeps open or shut. Earlier turns show `inner` as the host's own theater.
 

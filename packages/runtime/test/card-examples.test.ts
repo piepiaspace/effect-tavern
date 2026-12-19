@@ -102,7 +102,7 @@ test("The L3 stream draws the whole line: one view in the reading flow's place, 
   assert.deepEqual(snap.history?.[1].theaters.enclosed, ["一片压干的海石竹"])
   // it opens the empty story itself (mountOnEmpty), though the card has a greeting to open with
   assert.deepEqual(
-    eligibleEmptyViews(card!.views, "stream", { greetings: card!.greetings.length }).map((v) => v.id),
+    eligibleEmptyViews(card!.views, "stream", {}).map((v) => v.id),
     ["letters"],
   )
 })
@@ -111,9 +111,9 @@ test("The L4 stage shapes a traveler on the empty story, and what its preview sh
   const { card, diagnostics } = load("stage-caravan.yaml")
   assert.deepEqual(diagnostics, [])
   assert.deepEqual(card!.greetings, [])
-  // a stage of a card with no greeting mounts on the empty story unsaid
+  // the stage opens the empty story itself, as it says (mountOnEmpty)
   assert.deepEqual(
-    eligibleEmptyViews(card!.views, "stage", { greetings: 0 }).map((v) => v.id),
+    eligibleEmptyViews(card!.views, "stage", {}).map((v) => v.id),
     ["caravan"],
   )
   const plays = scenario("stage-caravan.scenario.yaml")
