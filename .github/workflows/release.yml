@@ -260,7 +260,7 @@ jobs:
   publish-sdk:
     needs: [sdk]
     if: github.ref_type == 'tag'
-    runs-on: blacksmith-2vcpu-ubuntu-2604
+    runs-on: ubuntu-latest
     permissions:
       id-token: write
       contents: read
