@@ -12,7 +12,7 @@ import { config, type World } from "../src/cli/config.ts"
 import { readEvents } from "../src/cli-host.ts"
 import type { CliEvent } from "../src/cli-host.ts"
 import { staticRoot } from "../src/start.ts"
-import { app } from "../src/serve.ts"
+import { app } from "../src/listener.ts"
 import { node } from "../src/wire.ts"
 
 const bin = new URL("../bin/tavern.ts", import.meta.url).pathname
