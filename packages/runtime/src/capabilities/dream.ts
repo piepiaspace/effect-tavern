@@ -8,6 +8,8 @@ import { Effect, Schema } from "effect"
 import type { State as Paths } from "../cond.ts"
 import { freshTurns, oldestTurns, planDream } from "../context-engine/dream.ts"
 import type { ContextEngine } from "../context-engine/index.ts"
+import { dreamStageDocument } from "../context-engine/post-turn.ts"
+import type { ContextEngineDeps } from "../context-engine/shared.ts"
 import type { Hat } from "../fragment.ts"
 import type { Notes } from "../context-engine/notes.ts"
 import { NodeId } from "../ids.ts"
@@ -84,7 +86,8 @@ export const dreamOn = (
     return { anchor, ...plan }
   })
 
-/** The handles a caller's JSON compiles to: the slice its branch gives, the engine over it, where the dream stands. */
+/** The handles a caller's JSON compiles to: the slice its branch gives, what an engine over it is made of, where the
+ *  dream stands. */
 const compileDream = (input: DreamInput, hatOf: (id: string) => Hat | undefined) =>
   Effect.gen(function* () {
     const slice = dreamSlice(branchOf(input.turns), (t) => input.since !== undefined && t.id <= input.since)
@@ -93,26 +96,27 @@ const compileDream = (input: DreamInput, hatOf: (id: string) => Hat | undefined)
     const compiledState = compileState(input.stateSpec)
     const state = input.state ?? compiledState.initial
     const derived = input.derived ?? {}
-    const engine = yield* engineFor({
+    const deps: Omit<ContextEngineDeps, "runCodeModeEffect"> = {
       compiledState,
       // the caller's standing context stands as it is: it is already the one at this state
       ask: (_state, line, ask) => offstageFor({ ...input.standingContext, input: line }, hatOf)(ask),
       evidence: historyPort(slice.path, bodies),
-    })
+    }
     const scope: DreamScope = { pre: { state, derived }, state, derived, notes }
-    return { engine, slice, scope }
+    return { deps, slice, scope }
   })
 
 /** The first document the dream sends for a caller's JSON. */
 export const dreamDocument = (input: DreamInput, hatOf: (id: string) => Hat | undefined, codeMode: boolean) =>
-  Effect.map(compileDream(input, hatOf), ({ engine, slice, scope }) =>
-    engine.dreamDocument({ path: slice.path, fresh: slice.fresh, ...scope }, codeMode),
+  Effect.map(compileDream(input, hatOf), ({ deps, slice, scope }) =>
+    dreamStageDocument(deps)({ path: slice.path, fresh: slice.fresh, ...scope }, codeMode),
   )
 
 export const consolidateDream = (input: DreamInput) =>
   Effect.gen(function* () {
     const router = yield* ModelRouter
-    const { engine, slice, scope } = yield* compileDream(input, router.hat)
+    const { deps, slice, scope } = yield* compileDream(input, router.hat)
+    const engine = yield* engineFor(deps)
     const kept = yield* dreamOn(engine, slice, scope)
     return {
       anchor: kept!.anchor,
@@ -122,7 +126,7 @@ export const consolidateDream = (input: DreamInput) =>
     } satisfies DreamResult
   })
 
-export const dreamDoor = door({
+export const dreamDoor = /* @__PURE__ */ door({
   name: "dream",
   about: "the notes the turns since the last kept ones teach",
   input: DreamInput,

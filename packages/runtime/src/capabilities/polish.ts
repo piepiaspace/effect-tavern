@@ -238,7 +238,7 @@ export const executePolish = (
     return { ...result, callsMade }
   })
 
-export const polishDoor = door({
+export const polishDoor = /* @__PURE__ */ door({
   name: "polish",
   about: "prose revised where it trips the lexicon, echoes the last scenes or breaks a guard",
   input: PolishInput,

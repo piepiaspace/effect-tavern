@@ -273,7 +273,7 @@ export const executeNarrate = (input: NarrateInput): Effect.Effect<NarrateOutput
     return { kind: "prose", parts, proseStatus: second.cut ? "stopped" : "generated" }
   })
 
-export const narrateDoor = door({
+export const narrateDoor = /* @__PURE__ */ door({
   name: "narrate",
   about: "the scene's prose, streamed as it is written",
   input: NarrateInput,

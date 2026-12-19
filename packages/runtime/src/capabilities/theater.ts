@@ -100,7 +100,7 @@ export const judgeTheaters = (input: TheaterJudgeInput) =>
     return { skip: skip ?? [] }
   })
 
-export const theaterDoor = door({
+export const theaterDoor = /* @__PURE__ */ door({
   name: "theater",
   about: "one side product of an established scene",
   input: TheaterInput,
@@ -108,7 +108,7 @@ export const theaterDoor = door({
   run: executeTheater,
 })
 
-export const theaterJudgeDoor = door({
+export const theaterJudgeDoor = /* @__PURE__ */ door({
   name: "theater/judge",
   about: "the products a decision model reads as unrelated to the scene",
   input: TheaterJudgeInput,

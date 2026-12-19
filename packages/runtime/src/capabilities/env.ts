@@ -185,6 +185,8 @@ export interface Door<Name extends string = string, In extends Codec = Codec, I 
 /** Any door, as a table of them is read (its `run` called only with what its own `input` decoded). */
 export type AnyDoor = Door<string, Codec, never, unknown, ModelRouter>
 
+/** A door. Each call is marked `@__PURE__`: making a door runs nothing, so a bundle that opens no door of a capability
+ *  (the prompt compiler, which reads only the documents) drops the capability's execution with it. */
 export const door = <
   const Name extends string,
   In extends Codec,

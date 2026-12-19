@@ -31,27 +31,11 @@ export interface RunDreamInput {
   readonly derived: Readonly<Record<string, Schema.Json>>
 }
 
-export const makePostTurn = (deps: ContextEngineDeps) => {
-  const { compiledState, ask: askAt, evidence } = deps
-  const sandbox = sandboxSessionFor(deps)
-
-  /** The recurring imagery of the recent scenes, trimmed and once each; none on a quiet branch. */
-  const prepareMotifs = (args: PrepareMotifsInput): Effect.Effect<readonly string[], ModelFailure, ModelRouter> =>
-    Effect.gen(function* () {
-      const { path, node, pre } = args
-      const router = yield* ModelRouter
-      const history = recentScenes(epoch(path))
-      const out = yield* router.object(
-        "direct",
-        MotifsOutput,
-        askAt(pre, node.input, { stage: "direct", sleep: "motifs", history }),
-      )
-      return [...new Set(out.motifs?.map((s) => s.trim()).filter(Boolean))]
-    })
-
-  /** A dream's documents: in the sandbox, the one it probes from; without, the one showing every body when they fit the
-   *  evidence budget, the one asking which to open when they do not, and the one over the bodies it opened. */
-  const dreamDocuments = (args: RunDreamInput) => {
+/** A dream's documents: in the sandbox, the one it probes from; without, the one showing every body when they fit the
+ *  evidence budget, the one asking which to open when they do not, and the one over the bodies it opened. */
+const dreamDocuments =
+  ({ compiledState, ask: askAt, evidence }: Pick<ContextEngineDeps, "compiledState" | "ask" | "evidence">) =>
+  (args: RunDreamInput) => {
     const { path, pre, fresh, notes, state, derived } = args
     const stateText = compiledState.newsStateText(state)
     const ask = (reference: readonly string[], task: string) =>
@@ -70,13 +54,32 @@ export const makePostTurn = (deps: ContextEngineDeps) => {
     }
   }
 
-  /** The first document a dream sends (the prompt compiler's). */
-  const dreamDocument = (args: RunDreamInput, codeMode: boolean) => {
-    const d = dreamDocuments(args)
+/** The first document a dream sends (the prompt compiler's): it needs no engine. */
+export const dreamStageDocument =
+  (deps: Pick<ContextEngineDeps, "compiledState" | "ask" | "evidence">) => (args: RunDreamInput, codeMode: boolean) => {
+    const d = dreamDocuments(deps)(args)
     if (codeMode) return d.code
     const whole = d.whole()
     return whole ? d.shown(whole) : d.pick
   }
+
+export const makePostTurn = (deps: ContextEngineDeps) => {
+  const { compiledState, ask: askAt, evidence } = deps
+  const sandbox = sandboxSessionFor(deps)
+
+  /** The recurring imagery of the recent scenes, trimmed and once each; none on a quiet branch. */
+  const prepareMotifs = (args: PrepareMotifsInput): Effect.Effect<readonly string[], ModelFailure, ModelRouter> =>
+    Effect.gen(function* () {
+      const { path, node, pre } = args
+      const router = yield* ModelRouter
+      const history = recentScenes(epoch(path))
+      const out = yield* router.object(
+        "direct",
+        MotifsOutput,
+        askAt(pre, node.input, { stage: "direct", sleep: "motifs", history }),
+      )
+      return [...new Set(out.motifs?.map((s) => s.trim()).filter(Boolean))]
+    })
 
   /** A dream's answer, and the notes it read whole (all it may rewrite). With tools, the sandbox: it opens what it
    *  judges worth checking. Without, the notes it is shown: every body when they fit the evidence budget, else first the
@@ -88,7 +91,7 @@ export const makePostTurn = (deps: ContextEngineDeps) => {
       const { path, notes, state, derived } = args
       const router = yield* ModelRouter
       const node = path.at(-1)!
-      const d = dreamDocuments(args)
+      const d = dreamDocuments(deps)(args)
       const model = yield* router.modelFor("direct", { task: "dream" })
       const read = new Set<string>()
       const fallback = () =>
@@ -124,5 +127,5 @@ export const makePostTurn = (deps: ContextEngineDeps) => {
       return { out, read }
     })
 
-  return { prepareMotifs, runDream, dreamDocument }
+  return { prepareMotifs, runDream }
 }

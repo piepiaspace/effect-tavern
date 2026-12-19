@@ -59,7 +59,7 @@ export const compactHandoff = (input: HandoffInput) =>
     return { handoff } satisfies HandoffOutput
   })
 
-export const handoffDoor = door({
+export const handoffDoor = /* @__PURE__ */ door({
   name: "handoff",
   about: "a prose handoff of the turns leaving the narrator's view",
   input: HandoffInput,

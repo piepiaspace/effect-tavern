@@ -218,7 +218,7 @@ export function executeRecord(
   })
 }
 
-export const recordDoor = door({
+export const recordDoor = /* @__PURE__ */ door({
   name: "record",
   about: "the state a scene leaves behind, read from established prose or facts",
   input: RecordInput,

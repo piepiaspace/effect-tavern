@@ -113,7 +113,7 @@ export const compileOffstageStage = (input: OffstageCompileInput): Effect.Effect
     ),
   )
 
-export const promptNarrateDoor = door({
+export const promptNarrateDoor = /* @__PURE__ */ door({
   name: "prompt/narrate",
   about: "the narrate document for a card and a history, compiled with no model",
   input: NarratePromptRequest,
@@ -121,7 +121,7 @@ export const promptNarrateDoor = door({
   run: narrateDocument,
 })
 
-export const promptOffstageDoor = door({
+export const promptOffstageDoor = /* @__PURE__ */ door({
   name: "prompt/offstage",
   about: "the document an off-stage stage would send for its own input, with no model asked",
   input: OffstageCompileInput,
