@@ -1,67 +1,84 @@
 ---
 name: card-author
-description: Author, revise, test, or remaster cards for Effect Tavern. Trigger when editing a card YAML, designing state/lore/theaters/views/openings, porting a SillyTavern card, or running `tavern card` tools.
+description: Author, revise, test, or remaster Effect Tavern cards (`Card` YAML/JSON). Trigger on card prose/openings, `state`/`logic`/`pipeline`/`storybook`, `lore` gates, `theaters`, `views` (`ViewSpec`), SillyTavern porting, or `tavern card` / `tavern pack` CLI workflows.
 ---
 
 # Card Author
 
 Use canonical terms from `GLOSSARY.md`: `stage`, `turn`, `slot`, `band`, `state`, `patch`, `passage`, `boundary`, `lore`, `section`, `ContextPolicy`, `theater`, `catalog`, `ViewSpec`.
 
-## 1. Core Model
+## 1. Creative Triage (Three Questions)
 
-A card is declarative YAML/JSON validated by `Card` (`packages/runtime/src/card.ts`). Lore and recall can enable lookup.
+A card is declarative YAML/JSON validated by `Card` (`packages/runtime/src/card.ts`). Before declaring schemas, stages, or UI frames, answer three questions:
 
-Two coordinates shape a card's default play mode:
+1. **What should the reader experience in this work?**
+2. **Which facts must hold deterministically, which must remain hidden until earned, and which belong freely to the characters and player?**
+3. **Introduce structure (`state`, `lore` gates, `logic`, `pipeline`, `storybook`) only for the first two.** Model observable, durable scene facts (whether a spare key was returned, which stone step the evening tide has reached) rather than numeric affection scorecards (`trust: 0..100`), leaving emotional nuance and interpretation to prose.
 
-- **Player character (`persona` vs. `hasPlayerCharacter: false`):** Default (or `persona: { name?, text? }`) → `rp` (player inhabits a character; `{{user}}` binds `persona.name`). `hasPlayerCharacter: false` → `novel` (player directs from outside; model writes everyone).
-- **Standing instructions & writing pack:** Reusable standing instructions live in `lore` entries with `activation: "always"` and a single `text` body (`at: "head"` shared in `<standing_context>`, or `at: "tail"` on `narrate` only). Each story selects at most one writing pack (`tavern pack`) whose entries use the same `Entry` shape.
+Keep the three runtime boundaries distinct:
 
-Turn spine: `lookup (when needed) → narrate → polish → record ∥ theater → passage`. A player may continue after a failed record or passage. Design later turns to read the state actually committed. A record rerun refolds descendants, and a passage can open only on a leaf.
+- **Fact guarantee** (`state`, `x-authority: logic`, `logic.normalize` / `logic.act`, `patches`) — what is stored deterministically on the log tree and survives branching or reruns.
+- **Information supply** (`<standing_context>`, `when`-gated `fiction` bands, `lore` gates, `<turn_state>`, `<world_interlude>`, `<storybook>`) — which facts enter a stage's prompt on a given turn.
+- **Literary execution** (`narrate`, `polish`, `guard`) — voice, subtext, and pacing, executed by the prose model from author examples.
 
-- **`narrate`** is the only stage that reads `fiction` and `transcript`. Numbers reach prose through `when`-gated `fiction` bands; the narrator also sees the visible state tree, never `x-hidden` fields.
-- **`record`** reads the prose and writes a state update guided by each field's `x-prompt` (light cards use single-step structured output; nested/array state trees or cards with `logic` automatically run sandboxed Code Mode); the host merges it, runs `logic.normalize`, validates it against the schema, and stores a JsonPatch.
-- **Heterogeneous stage routing:** Recommend pairing a flagship prose model for `narrate` with a fast, high-discipline model for off-stage `record` / `lookup` and the background `direct` route (motifs, dreams). Code Mode turns on by itself: for `lookup` when the catalog is too big to list whole, for `record` when state is complex or has `logic.normalize`.
-- **Separation of concerns:** Prompt framing belongs to the runtime (`request.ts` / `Hat`); story constraints belong to `guard` (semantic polish); slop rewrites belong to `lexicon` (`polish`); UI status bars, panels, docks, a reading flow of the card's own, and interactive game stages belong to `views` (`ViewSpec` / Frontend Provider, never sent to any model).
-- **Dreaming (`pipeline.dream`) & External Storybook (`storybook`):** Background dreaming is on by default for every card (set `pipeline: { dream: false }` only if `state` already carries everything a long story needs). Leave `storybook` unset for free-form RP and open sandboxes — put enduring world premise in `fiction` or `always` `lore`. Use an external `storybook` (`.storybook.yaml` / `.storybook.json`, validated by `tavern card check`) only for genuine multi-act / branching-converging plots: declare at least one `start` and one `end` knot (`id`, `kind`, `title`, `brief`, optional `when`, `diverts: [{ to, when?, cue? }]`). Every knot must be reachable from `start`, and every non-`end` knot must have a path to an `end`. Pure `when` diverts advance in 0ms post-`record`; semantic `cue` diverts evaluate backward via `DecisionModel` (staying put if absent or blocked).
+### Play Coordinates & Authoring Branches
+
+Two coordinates set a card's play posture:
+
+- **Player character:** Default (or `persona: { name?, text? }`) runs `rp` (player inhabits a character; `{{user}}` binds `persona.name`). `hasPlayerCharacter: false` runs `novel` (player directs from outside; narrator writes everyone).
+- **Standing context & writing pack:** Standing directives live in `lore` entries with `activation: "always"` (`at: "head"` shared across stages in `<standing_context>`, or `at: "tail"` on `narrate` only). A story mounts at most one writing pack (`tavern pack`) using the same `Entry` shape.
+
+Branch the card's architecture by intent:
+
+- **Pure character / fiction card** — `persona`, `fiction` (character portrait + voice samples), `greetings`, and optional standing `lore`. Zero `state`, `logic`, or `views` required ([examples/starter.yaml](examples/starter.yaml)).
+- **Evolving world & off-camera actions** — add `state` + `record` (`x-prompt`) for prose-judged facts, or `logic.act` + `pipeline` (`narrate: false`) for silent world steps whose selective `narrative` lines fold into `<world_interlude>` when conversation resumes ([examples/interlude.yaml](examples/interlude.yaml)). Add `passages` for chapter transitions (`boundary: true` / `end: true`), and external `storybook` knots only for genuine multi-act or branching-converging plots.
+- **Custom reading surfaces** — add `theaters` for host-rendered side text or composer chips first; add sandboxed `views` (`inline`, `dock`, `stream`, `stage`; never sent to any model) when the card needs custom visual rendering or direct command controls ([references/views.md](references/views.md)).
+
+### Stage Routing & Turn Defaults
+
+With no `pipeline` overrides, a narrated turn runs `lookup (when needed) → narrate → polish → record ∥ theater → passage` with background `dream` enabled (set `pipeline: { dream: false }` only when `state` already carries everything a long story needs). Card, knot, or command `pipeline` switches close unneeded stages at zero model cost. Pair a flagship prose model on `narrate` with a fast, high-discipline model on off-stage `record`, `lookup`, and `direct` (motifs, handoff, dreaming); sandboxed Code Mode activates automatically for large `lookup` catalogs and complex or `logic`-backed `record` trees.
 
 ## 2. Two-Hat Workflow
 
-Build or revise cards in strict order:
+Build or revise cards in strict sequence:
 
 1. **Hat 1 — Architect (Mechanism & Skeleton)**
-   - Keep prose to one-line placeholders.
-   - Set the player identity (`persona` and `hasPlayerCharacter`), the `state` tree (`x-bands` where staged, an `x-prompt` per judged subtree), `logic` for invariants and counts, `over`, `lore` (`unlock`/`offer`/`sections`), `fiction` band `when` conditions, `greetings` (`patches`/`note`), `passages`, `theaters`, `catalogs`, `media`, and `views`.
-   - **Done when:** `bun run tavern card check <card>` reports zero errors with expected field meters and per-greeting state, and `bun run tavern card test <card> [scenario.yaml]` passes.
+   - Set `persona` / `hasPlayerCharacter` and greeting count. For pure character cards, keep prose placeholders minimal and proceed directly to Hat 2 once `card check` passes.
+   - For structured cards, wire `state` (`x-bands`, `x-hidden`, `x-authority: logic`, `x-prompt` per record-judged subtree), `logic` (`normalize`, `derive`, `act`), `over`, `lore` (`unlock`/`offer`/`sections`), `fiction` band `when` gates, `greetings`/`passages` (`patches`/`events`), `storybook` + `pipeline`, `theaters`, `catalogs`, `media`, and `views` using one-line prose placeholders.
+   - **Completion criterion:** `bun run tavern card check <card>` reports zero errors with expected field meters and per-greeting state, and `bun run tavern card test <card> [scenario.yaml]` passes offline.
 2. **Hat 2 — Novelist (Prose & Voice)**
-   - Freeze the mechanism. Load [references/prose-craft.md](references/prose-craft.md) for prose, authenticity, and standing-instruction discipline. Fill `fiction`, `lore`, `greetings`, `passages`, `guard`, and `lexicon`.
-   - **Done when:** `card check` passes (`empty-text`, `unfilled-name`), `card view` confirms prompt assembly across boundary states (including `--pack` / `--plain`, `--stage polish`, `--input` / `--note`, and `omitted` traces), and `card view --views --scenario <file>` confirms every view mounts and binds cleanly.
+   - Freeze the mechanism. Load [references/prose-craft.md](references/prose-craft.md) and fill `fiction`, `lore`, `greetings`, `passages`, `guard`, and `lexicon`.
+   - **Completion criterion:** `card check` passes with zero `empty-text` or `unfilled-name` diagnostics, `card view` confirms prompt assembly across boundary states (`--plain` / `--pack`, `--stage`, `--state`), and `card view --views` (when `views` exist) confirms every view mounts and binds cleanly.
 
 ## 3. Author Prose Boundaries
 
 When editing an existing card or running Workshop tools (`compile` / `sort` / `review`):
 
 - **Preserve author prose verbatim** (`persona`, `fiction`, `lore`, `greetings`, `passages`, `x-prompt`, theater `text`, `judge`) unless explicitly asked to rewrite.
-- **Leave newly created prose or rubric slots empty** when compiling mechanics (`empty-text` blocks install until filled).
-- **`sort` moves whole paragraphs** in source order without paraphrasing.
+- **Leave newly compiled prose or rubric slots empty** (`empty-text` blocks install until authored).
+- **Move whole paragraphs in source order** during `sort` without paraphrasing.
 
 ## 4. Runnable Templates & Verification
 
-Start from a working file rather than from scratch, and verify offline with zero model tokens:
+Copy the closest working template and verify offline at zero token cost:
 
-- **[examples/starter.yaml](examples/starter.yaml)** — Minimal neutral template (state tree with `x-bands` + `meta.*`, `logic.derive`, a composer theater, an inline `ViewSpec` with a declared `frame` and its own CSS, read through `window.tavern`). Copy to start a new card.
-- **[examples/status-view.yaml](examples/status-view.yaml)** + **[status-view.scenario.yaml](examples/status-view.scenario.yaml)** — Full view showcase (a side dock consuming `options` with tabs and `tavern.fill`, a per-turn inline view with a fixed look, `derived`). For pictures (bundled `catalogs`, portraits, illustrations, gallery, `tavern.media`) see `samples/ferry/`, a card folder carrying its own files.
-- **[examples/stream-letters.yaml](examples/stream-letters.yaml)** + **[stream-letters.scenario.yaml](examples/stream-letters.scenario.yaml)** — L3: a `stream` view that is the reading flow (letters to a lighthouse), one DOM row per turn kept by `history:delta`, the draft at its floor, a bounded `history` window with `tavern.earlier`, swipe, retry and stop, and a cover that opens the greeting on the empty story (`mountOnEmpty`).
-- **[examples/stage-caravan.yaml](examples/stage-caravan.yaml)** + **[stage-caravan.scenario.yaml](examples/stage-caravan.scenario.yaml)** — L4: a `stage` with `chrome: minimal` on a card with no greetings, mounted on the empty story (`mountOnEmpty`). The empty story is its character creation through the card's own `logic.act` (`tavern.previewAct`, then `tavern.advance({ action })`), and the same stage plays the road as narrated turns. The scenario plays creation and two days offline with `action` steps.
-- **[scripts/verify-card.sh](scripts/verify-card.sh)** — One-command offline check loop:
+- **[examples/starter.yaml](examples/starter.yaml)** — Zero-state, zero-view character card: `persona`, `fiction` character + voice samples, one standing `lore` premise, and a vivid opening.
+- **[examples/interlude.yaml](examples/interlude.yaml)** + **[interlude.scenario.yaml](examples/interlude.scenario.yaml)** — Off-camera world progression (zero views): observable `tide` (`x-authority: logic`) vs hidden `ink_case` (`x-hidden: true`), silent `wait` turns (`narrate: false`, `proseStatus: omitted`), selective `logic.act` `narrative` folded into `<world_interlude>`, and two-phase plan freeze across a `storybook` `when` divert.
+- **[examples/inline-strip.yaml](examples/inline-strip.yaml)** — `inline` status strip (`residency: latest`, `frame: { height: 112 }`) reading `state`, `x-bands` `meta.*`, and `logic.derive` alongside a `surface: composer` options theater.
+- **[examples/status-view.yaml](examples/status-view.yaml)** + **[status-view.scenario.yaml](examples/status-view.scenario.yaml)** — `side` `dock` consuming `options` with tabs and `tavern.fill`, paired with a per-turn `inline` view (`residency: turn`) keeping a fixed visual look.
+- **[examples/stream-letters.yaml](examples/stream-letters.yaml)** + **[stream-letters.scenario.yaml](examples/stream-letters.scenario.yaml)** — `stream` view replacing the reading flow: one DOM row per turn via `history:delta`, live `draft` at target floor, bounded `history` with `tavern.earlier`, swipe/retry/stop, and `mountOnEmpty` cover (`tavern.greet`).
+- **[examples/stage-caravan.yaml](examples/stage-caravan.yaml)** + **[stage-caravan.scenario.yaml](examples/stage-caravan.scenario.yaml)** — `stage` view (`chrome: minimal`, `mountOnEmpty: true`, `greetings: []`): character creation via `tavern.previewAct` + `tavern.advance({ action })`, then seeded road turns on the same stage.
+- **Full-scale samples:** [samples/ferry/ferry.yaml](../../samples/ferry/ferry.yaml) (bundled media `catalogs`, portraits, after-paragraph illustrations, `tavern.media` + lightbox, bundled audio score) and [samples/life-of-pi/life-of-pi.yaml](../../samples/life-of-pi/life-of-pi.yaml) (multi-day `passages` with `boundary: true` and `end: true`, append-only day log, `logic.normalize` clock lock).
+- **One-command offline loop:**
   ```sh
-  skills/card-author/scripts/verify-card.sh <card.yaml> [scenario.yaml]
+  skills/card-author/scripts/verify-card.sh <card.yaml|card-dir> [scenario.yaml]
   ```
-- **CLI discovery:** Run `bun run tavern card --help` and `bun run tavern pack --help` (and `<subcommand> --help`) for exact flags (`card init|check|view|test|unroll|compile|sort|review|install|bundle`; `check`, `install` and `bundle` take a card folder or `.zip` carrying its media files, `pack check|list|install|export|remove|use`). All subcommands support `--json`.
+- **CLI flags:** Run `bun run tavern card --help` and `bun run tavern pack --help` (`<subcommand> --help`; `--json` supported everywhere).
 
-## 5. References (Load On Demand)
+## 5. References
 
-- **[references/schema.md](references/schema.md)** — Load when mapping concepts to `Card` fields: the `state` tree and its `x-*` annotations, `logic`, patches, `lore`/`sections`/`ContextPolicy`, `theaters`/`catalogs`, `Cond`, or static lint codes.
-- **[references/views.md](references/views.md)** — Load when writing or debugging `views` (`ViewSpec` / Frontend Provider): theater or view, the four surfaces (`inline`, `dock`, `stream`, `stage`) with `frame`, `residency` and `chrome`, the empty story and `mountOnEmpty`, the document and light/dark, reading the story (`turn` and `draft`, `history` and its deltas), the commands and `previewAct`, `tavern card types`.
-- **[references/prose-craft.md](references/prose-craft.md)** — Load during Hat 2 (Novelist) when writing card prose, `greetings`, or standing voice/pacing instructions: authenticity, committing to a premise's internal logic, and collaborative vs. wishful prompts.
-- **[references/pitfalls.md](references/pitfalls.md)** — Load when writing `x-prompt` judgments, multi-opening state, `persona` vs. `fiction` placement, or surveying live-verified fixture cards.
-- **[references/workshop-and-testing.md](references/workshop-and-testing.md)** — Load when porting a SillyTavern V2/V3 card (`unroll` → `sort`), running Workshop CLI commands, or authoring `scenario.yaml` assertions.
+- **`Card` schema, `logic.act`, `x-authority` & `pipeline`** — [references/schema.md](references/schema.md): stage visibility matrix, `state` (`x-hidden` vs `x-authority: logic` + container rules), `logic` (`normalize`, `derive`, `act` → `<world_interlude>`), `pipeline` two-phase freeze & `boundary: true` resets, `lore` gates, `theaters`/`catalogs`, `polish` (`lexicon`, 200-char floor), `storybook`, static lint codes.
+- **Frontend `views` (`ViewSpec` & `window.tavern`)** — [references/views.md](references/views.md): `inline` / `dock` / `stream` / `stage` surfaces, declared `frame` boxes, `mountOnEmpty`, WebKit `colorScheme`, `turn ⊥ draft`, `history:delta`, write commands & `previewAct`, `tavern card types`.
+- **Prose craft, authenticity & standing directives** — [references/prose-craft.md](references/prose-craft.md): Hat 2 fiction baseline, emotional vs clinical authenticity, collaborative standing entries, teaching voice by example.
+- **Design invariants & live-verified fixtures** — [references/pitfalls.md](references/pitfalls.md): observable-fact modeling, `x-prompt` latching switches, descriptive `fiction` bands, multi-opening `patches`, fixture card catalog.
+- **SillyTavern porting, Workshop CLI & `scenario.yaml`** — [references/workshop-and-testing.md](references/workshop-and-testing.md): V2/V3 `unroll → sort` mapping, `compile` / `review`, zero-token `scenario.yaml` steps (`action`, `act`, `proseStatus: omitted`).

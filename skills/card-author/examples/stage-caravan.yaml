@@ -1,10 +1,10 @@
-# An L4 card: a stage with no greeting and minimal chrome. Opened, the empty story is its zeroth frame: the player
+# A stage view with no greeting and minimal chrome. Opened, the empty story is its zeroth frame: the player
 # shapes a traveler through the card's own act (tavern.previewAct, nothing written, the derived values shown live),
 # then sets out, and tavern.advance({ action }) lands the first turn. The same stage carries on as the play screen:
 # the road, water and strength, the day narrated, the moves (each a narrated turn moved by card.logic.act), a journey
 # log over a bounded history, stop, retry and reword, and the way back to a new traveler at the end.
 # The stage opens the empty story itself (mountOnEmpty: true): with no greeting, nothing else would.
-# Verified by packages/runtime/test/view-cards.test.ts: zero lint diagnostics, the scenario plays, the views project.
+# Verified by packages/runtime/test/card-examples.test.ts: zero lint diagnostics, the scenario plays, the views project.
 id: stage-caravan
 title: 驼铃
 summary: |-

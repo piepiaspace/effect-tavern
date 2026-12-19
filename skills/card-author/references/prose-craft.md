@@ -1,37 +1,34 @@
 # Prose Craft & Voice Direction
 
-Load when filling Hat 2 (Novelist) prose (`fiction`, `lore`, `greetings`, `passages`) or writing standing instructions for a card or writing pack.
+Load during Hat 2 (Novelist) when authoring `fiction`, `lore`, `greetings`, `passages`, or standing directives in a card or writing pack.
 
 ## 1. Anchor the Target
 
-Do not aim at "literature" by decree. The practical baseline for a card or writing pack is **solid popular fiction** (a clean 75–85): fluent prose, clear hooks, sustained interest, emotional or erotic pull, and characters the player wants to stay in the room with. Leave artistry and voice ceiling to the human author's scenes and the player's choices; instructions exist to keep the model from sliding into its generic average.
+Aim standing directives at **solid popular fiction** (a clean 75–85 baseline): fluent sentences, clear dramatic hooks, sustained momentum, emotional or sensual pull, and characters the reader wants to stay in the room with. Leave the artistic ceiling to the human author's scene setup and the player's choices; directives exist to steady the model against generic averaging.
 
 ## 2. Two Kinds of Authenticity
 
-Models trained on broad corpora default to a flat, encyclopedic idea of "realism". Distinguish two levels of authenticity:
+Broadly trained models default to a flat, encyclopedic idea of realism. Separate two kinds of authenticity:
 
-- **Factual / anatomical authenticity** — listing real-world mechanics, clinical body details, or conventional common sense. Functional in plain reportage, but when forced onto fiction it becomes the main source of slop: clinical anatomy, exaggerated textbook climaxes, or out-of-world lecturing that breaks the premise.
-- **Emotional & atmospheric authenticity** — honesty about the feelings and human stakes inside the scene: longing, embarrassment, loneliness, tenderness, fear, desire. It requires no grandstanding and no authorial superiority; exposing vulnerability honestly is what invites the reader in.
+- **Factual / clinical authenticity** — cataloging real-world mechanics, anatomical reportage, or conventional common sense. Forced onto fiction, it produces clinical anatomy, textbook climaxes, and out-of-world lecturing that breaks the premise.
+- **Emotional & atmospheric authenticity** — honesty about the human stakes inside the scene: longing, embarrassment, loneliness, tenderness, hesitation, desire. Exposing vulnerability concretely is what draws the reader in.
 
-Every work of fiction is built on a deliberate distortion (a premise, kink, fantasy, or heightened world). Commit to that distortion's internal logic instead of letting stiff real-world common sense or moralizing commentary intrude. Even an absurd premise holds together when the emotional beats inside it ring true; even a dark or extreme premise reads with restraint and beauty when every detail serves the characters' actual predicament rather than shock value.
+Every work of fiction rests on a deliberate premise or distortion. Commit to that premise's internal logic so every sensory detail serves the characters' actual predicament rather than outside moralizing or shock value.
 
-## 3. Collaborative Prompts vs. Wishful Prompts
+## 3. Collaborative Directives Over Wishful Prompts
 
-Write standing instructions (`activation: "always"` entries in cards or writing packs) as **short, concrete collaboration**, never as grandiose "prompt engineering":
+Write standing entries (`activation: "always"` in cards or writing packs) as **short, concrete collaboration** (40–120 characters targeting an observable model habit):
 
-- **Skip the scaffolding and vanity.** No fourth-wall-breaking meta-framing, no multi-thousand-token "style engines", no self-congratulatory architecture jargon, no sycophantic warmups. A single 40–120 character directive that targets a real model habit beats a wall of abstract rules.
-- **Ask for what the model can act on, not what you wish for.**
-  - _Wishful (avoid):_ "Write with literary brilliance, deep psychological insight, and unforgettable prose." — Models respond by inflating adjectives and tacking on hollow philosophical endings.
-  - _Collaborative (prefer):_
-    - Translate profile traits, appearance, and numbers into concrete action, gaze, and detail instead of quoting card labels verbatim.
-    - Keep each character's reactions and posture distinct to their personality and situation rather than collapsing into a stock template.
-    - Slow the pacing on high-interest scenes (such as intimacy or confrontations) instead of rushing past buildup into generic payoff.
-- **Do not over-prescribe taste in neutral layers.** Card-specific tone belongs in the card's own `fiction`, `greetings`, and narrow standing entries; shared writing packs should stay brief and leave room for the card and player to steer.
+- **State actionable craft moves rather than abstract wishes.** Wishful commands ("Write with literary brilliance and unforgettable psychological depth") inflate adjectives and tack on hollow philosophical codas. Direct observable execution instead:
+  - Convey profile traits, appearance, and state shifts through action, gaze, and physical detail rather than quoting card labels.
+  - Keep each character's reactions anchored to their temperament and immediate predicament rather than stock composure.
+  - Slow the pacing on high-stakes or intimate scenes so buildup and exchange land before resolution.
+- **Keep shared writing packs brief and neutral** so card-specific `fiction`, `greetings`, and player notes steer the register.
 
 ## 4. Teach Voice by Example
 
-The model mirrors what is already on the page far more faithfully than what it is lectured to do:
+Models mirror the prose already on the page far more reliably than rules about prose:
 
-- Put the real voice, rhythm, and sentence length into `greetings` and `fiction` samples.
-- Keep `lore` entries focused on concrete world facts, relationships, and scene-usable hooks rather than abstract style manifestos.
-- When the model still slips into recurring clichés or filler, move those fixes to `lexicon` / `polish` instead of piling more negative rules onto the standing prompt.
+- Establish rhythm, sentence length, and diction directly inside `greetings` and `fiction` dialogue/action samples.
+- Focus `lore` entries on concrete world facts, relationships, and scene-ready hooks.
+- Route recurring cliché or filler cleanups to `lexicon` / `polish` (`tag: "cliche" | "filler" | "density" | "tone"`) so standing prompts stay concise and positive.

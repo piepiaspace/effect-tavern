@@ -1,0 +1,26 @@
+greeting: 0
+steps:
+  # Quiet watch: tide moves 0 -> 1 under `wait` knot (`narrate: false`), zero model calls, zero narrative emitted.
+  - action: { type: wait }
+    expect:
+      state: { tide: 1, ink_case: false }
+      events: []
+      proseStatus: omitted
+  # Notable off-camera arrival: tide moves 1 -> 2, still silent, recording only NOTES[2] for `<world_interlude>`.
+  - action: { type: wait }
+    expect:
+      state: { tide: 2, ink_case: false }
+      events: []
+      proseStatus: omitted
+  # Tide reaches 3: pure `when` divert lands in `ready` BEFORE plan freeze, so this turn narrates and runs `record`.
+  - action: { type: wait }
+    text: 我端起茶碗，打量石桩旁那只沾着松烟墨迹的油布长匣。
+    replies:
+      narrate:
+        - 老艄公顺着你的目光瞥了一眼石桩旁的青衫客，弯腰解开麻缆：“那匣子有松烟味，多半是走镇子修旧字画的手艺人。潮平三阶了，二位登船吧。”
+      record:
+        - state: { ink_case: true }
+    expect:
+      state: { tide: 3, ink_case: true }
+      events: [tide_ready]
+      proseStatus: generated

@@ -1,4 +1,4 @@
-# An L3 card: a stream view. One document stands where the reading flow stands, mounted once and kept across turns
+# A stream view: one document stands where the reading flow stands, mounted once and kept across turns
 # and checkouts; the host keeps its top bar, composer and docks around it. Each turn is a letter the player sends and
 # the keeper's reply, and the stream draws the line as a stack of letters:
 #   - one <li> per committed turn, touched only when a "history:delta" names it (dropped, amended, added);

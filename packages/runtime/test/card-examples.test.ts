@@ -1,9 +1,11 @@
 // The card-author skill's example cards (skills/card-author/examples) stay what they teach: zero lint diagnostics, their
-// scenarios play, and their views project as an author is told they do.
+// scenarios play, and their mechanisms and views project as an author is told they do.
 import { test } from "vite-plus/test"
 import assert from "node:assert/strict"
 import { readFileSync } from "node:fs"
 import { resolve } from "node:path"
+import { fake, fakeText } from "@effect-tavern/provider"
+import { Effect, Stream } from "effect"
 import { prepareCard } from "../src/assembly.ts"
 import { validateCard } from "../src/author.ts"
 import { computeLogicAct } from "../src/capabilities/world.ts"
@@ -11,18 +13,115 @@ import { eligibleEmptyViews, previewFrontendViews } from "../src/frontend/projec
 import { resolve as resolveLayer } from "../src/layer.ts"
 import { NodeId } from "../src/ids.ts"
 import * as Log from "../src/log.ts"
+import { makeSession } from "../src/session.ts"
 import { applyPatch, compileState } from "../src/state.ts"
 import { actSeed } from "../src/turn-fold.ts"
 import { parseCard } from "../support/author.ts"
+import { committed } from "../support/perform.ts"
 import { plain } from "../support/rows.ts"
-import { bunPreparePure } from "../support/sandbox.ts"
+import { bunPreparePure, bunRunCodeModeEffect } from "../support/sandbox.ts"
 import { playScenario, runScenario } from "../support/scenario.ts"
+import { defaultAnswer, readStage } from "../support/script.ts"
 import { viewNode } from "../support/view-node.ts"
 
 const dir = resolve(import.meta.dirname, "../../../skills/card-author/examples")
 const read = (name: string) => readFileSync(resolve(dir, name), "utf8")
 const load = (name: string) => validateCard(parseCard(read(name)), { preparePure: bunPreparePure })
 const scenario = (name: string): unknown => Bun.YAML.parse(read(name))
+
+test("The zero-state, zero-view starter template passes validation and plays a smoke turn cleanly", async () => {
+  const { card, diagnostics } = load("starter.yaml")
+  assert.deepEqual(diagnostics, [])
+  assert.equal(card!.state, undefined)
+  assert.equal(card!.logic, undefined)
+  assert.equal(card!.views, undefined)
+  const results = await runScenario(card!)
+  assert.equal(results.length, 1)
+  assert.equal(results[0].proseStatus, "generated")
+})
+
+test("interlude.yaml runs silent off-camera turns at zero model cost and folds only selective narrative into <world_interlude>", async () => {
+  const { card, diagnostics } = load("interlude.yaml")
+  assert.deepEqual(diagnostics, [])
+  assert.equal(card!.views, undefined)
+
+  const plays = scenario("interlude.scenario.yaml")
+  const { results, notes } = await playScenario(card!, plays)
+  assert.deepEqual(notes, [], "every field logic.act writes carries x-authority: logic")
+  assert.deepEqual(
+    results.map((r) => [r.proseStatus, r.state, r.events]),
+    [
+      ["omitted", { tide: 1, ink_case: false }, []],
+      ["omitted", { tide: 2, ink_case: false }, []],
+      ["generated", { tide: 3, ink_case: true }, ["tide_ready"]],
+    ],
+  )
+
+  // Inspect exact model call counts and compiled narrate messages across the 2 silent turns and the divert turn
+  const calls: string[] = []
+  const narratePrompts: string[][] = []
+  const model = fake((call) => {
+    const doc = readStage(call)
+    calls.push(doc.phase)
+    if (doc.phase === "narrate") {
+      narratePrompts.push(call.prompt.map(fakeText))
+      return { text: "老艄公弯腰解开麻缆：“潮平三阶了，二位登船吧。”" }
+    }
+    return defaultAnswer(doc, { state: { ink_case: true }, events: [] })
+  })
+  const session = makeSession({
+    card: card!,
+    rows: () => plain,
+    model: () => model,
+    preparePure: bunPreparePure,
+    runCodeModeEffect: bunRunCodeModeEffect,
+  })
+  committed(session.perform({ kind: "greet", greeting: 0 }))
+
+  const advance = async (text: string) => {
+    await Effect.runPromise(
+      Stream.runDrain(session.perform({ kind: "advance", input: { text }, action: { type: "wait" } })),
+    )
+    return session.node(session.log.head!)
+  }
+
+  const step1 = await advance("")
+  const step2 = await advance("")
+  assert.equal(step1.turn.proseStatus, "omitted")
+  assert.equal(step2.turn.proseStatus, "omitted")
+  assert.deepEqual(calls, [], "silent turns consume zero model calls")
+
+  const step3 = await advance("我端起茶碗，打量石桩旁那只沾着松烟墨迹的油布长匣。")
+  assert.equal(step3.turn.proseStatus, "generated")
+  assert.deepEqual(step3.state, { tide: 3, ink_case: true })
+  assert.equal(narratePrompts.length, 1)
+
+  const sent = narratePrompts[0]
+  assert.deepEqual(
+    sent.filter((m) => m.includes("<world_interlude>")),
+    [
+      "<world_interlude>\n芦苇小径尽头走来一名背油布长匣的夜渡客，在拴船石桩旁收步候船。\n</world_interlude>",
+      "<world_interlude>\n海口顶上来的晚潮漫过埠头第三级青石，乌篷渡船稳稳浮了起来。\n</world_interlude>",
+    ],
+  )
+  const turnMsg = sent.find((m) => m.includes("<turn_state>")) ?? ""
+  assert.match(turnMsg, /"tide":\s*3/)
+  assert.doesNotMatch(turnMsg, /ink_case/, "x-hidden field stays out of <turn_state>")
+})
+
+test("inline-strip.yaml passes validation and mounts its latest-residency inline HUD strip", async () => {
+  const { card, diagnostics } = load("inline-strip.yaml")
+  assert.deepEqual(diagnostics, [])
+  const [hud, ...rest] = previewFrontendViews(await viewNode(card!))
+  assert.deepEqual(rest, [])
+  assert.equal(hud.id, "hud")
+  assert.equal(hud.mounted, true)
+  assert.equal(hud.residency, "latest")
+  assert.deepEqual(hud.frame, { surface: "inline", height: 112 })
+  assert.equal(hud.snapshot?.meta["/trust"]?.band, "neutral")
+  assert.equal(hud.snapshot?.meta["/trust"]?.bandLabel, "平和")
+  assert.equal(hud.snapshot?.derived.pack_total, 3)
+})
 
 const checked = load("status-view.yaml")
 test("The `hud` and `radio` views project state, meta, derived, and theaters cleanly on turn 2", async () => {
@@ -74,11 +173,7 @@ test("card view --views prepares card logic before projecting views", async () =
   )
 })
 
-test("The minimal starter template also passes validation with zero diagnostics", () => {
-  assert.deepEqual(load("starter.yaml").diagnostics, [])
-})
-
-test("The L3 stream draws the whole line: one view in the reading flow's place, with its window and its theater", async () => {
+test("The stream view draws the whole line: one view in the reading flow's place, with its window and its theater", async () => {
   const { card, diagnostics } = load("stream-letters.yaml")
   assert.deepEqual(diagnostics, [])
   const plays = scenario("stream-letters.scenario.yaml")
@@ -106,7 +201,7 @@ test("The L3 stream draws the whole line: one view in the reading flow's place, 
   )
 })
 
-test("The L4 stage shapes a traveler on the empty story, and what its preview shows is what setting out lands", async () => {
+test("The stage view shapes a traveler on the empty story, and what its preview shows is what setting out lands", async () => {
   const { card, diagnostics } = load("stage-caravan.yaml")
   assert.deepEqual(diagnostics, [])
   assert.deepEqual(card!.greetings, [])
