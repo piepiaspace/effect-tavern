@@ -3,7 +3,13 @@
 import { test } from "vite-plus/test"
 import assert from "node:assert/strict"
 import { fake, fakeDecision, fakeText, type FakeCall, type FakeReply, type Message } from "@effect-tavern/provider"
-import { consolidateDream, inMemoryContextPort, lookup } from "@effect-tavern/sdk/context"
+import {
+  consolidateDream,
+  createContextEngine,
+  inMemoryContextPort,
+  lookup,
+  type MemoryStorePort,
+} from "@effect-tavern/sdk/context"
 import { narrate } from "@effect-tavern/sdk/narrate"
 import { compileOffstagePrompt } from "@effect-tavern/sdk/prompt"
 import { divert, record, theater } from "@effect-tavern/sdk/record"
@@ -384,4 +390,42 @@ test("a mark on an object covers the fields declared under it", async () => {
     patch({ stateSpec: spec, state: spec.initial, patches: [{ op: "replace", path: "/dice/count", value: 3 }] }),
   )
   assert.match(refused.message, /card\.logic alone/)
+})
+
+test("a context engine keeps each handoff in the store and reads the next on from it, over a store that answers later", async () => {
+  const turns = [
+    { id: 0, input: "", prose: "Fog over the harbour." },
+    { id: 1, input: "Ask the captain.", prose: "The captain lies about the cargo." },
+  ]
+  const store = inMemoryContextPort(turns)
+  // an app's own store, its database answering as promises
+  const later = <A>(a: A) => new Promise<A>((resolve) => setTimeout(() => resolve(a), 1))
+  const port: MemoryStorePort = {
+    readBranch: (anchor) => later(store.readBranch(anchor)),
+    readNotes: (anchor) => later(store.readNotes(anchor)),
+    readNoteBodies: (hashes) => later(store.readNoteBodies(hashes)),
+    commitNotes: (anchor, delta) => later(store.commitNotes(anchor, delta)),
+    commitHandoff: (anchor, handoff) => later(store.commitHandoff(anchor, handoff)),
+  }
+  const read: string[] = []
+  const handoffs = ["The captain lied.", "The captain lied; the cargo is gone."]
+  const engine = createContextEngine({
+    port,
+    model: fake((o) => {
+      read.push(said(o))
+      return { text: JSON.stringify({ handoff: handoffs[read.length - 1] }) }
+    }),
+  })
+  assert.equal((await engine.compact(1)).handoff, handoffs[0])
+  assert.equal(store.toJSON().nodes.at(-1)!.handoff, handoffs[0])
+  store.append({ id: 2, input: "Search the hold.", prose: "The hold is empty." })
+  assert.equal((await engine.compact(2)).handoff, handoffs[1])
+  // the second reads on from the first: its turns since, after the handoff that covers the rest
+  assert.match(read[1], /The captain lied\./)
+  assert.match(read[1], /The hold is empty\./)
+  assert.doesNotMatch(read[1], /Fog over the harbour/)
+  assert.deepEqual(
+    store.toJSON().nodes.map((n) => n.handoff),
+    [undefined, handoffs[0], handoffs[1]],
+  )
 })

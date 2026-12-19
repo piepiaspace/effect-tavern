@@ -13,12 +13,10 @@ import { DREAM_AFTER_TOKENS, freshTokens, freshTurns } from "../../context-engin
 import type { createContextEngine } from "../../context-engine/index.ts"
 import { mergeNoteOps } from "../../context-engine/notes.ts"
 import { dreamOn, dreamSlice } from "../../capabilities/dream.ts"
-import { compactHandoff } from "../../capabilities/handoff.ts"
-import { transcriptOf } from "../../capabilities/transcript.ts"
+import { compactHandoff, handoffWindow } from "../../capabilities/handoff.ts"
 import { staged } from "../../fragment.ts"
 import type { NodeId } from "../../ids.ts"
 import type { ExecutionPlan } from "../../plan.ts"
-import { epoch } from "../../projection.ts"
 import { Rejected } from "../../rejected.ts"
 import type { Events, Turn } from "../../session.ts"
 import { bound } from "../bind.ts"
@@ -59,14 +57,9 @@ export const dreamerFor = (
     return emitting(
       (emit) =>
         Effect.gen(function* () {
-          // the branch since its last handoff, read on from that one, so the cut that rests on this one has no gap
-          const turns = epoch(path)
-          const last = turns.findLastIndex((t) => t.handoff?.trim())
-          const prior = last >= 0 ? turns[last].handoff : undefined
           const context = here.context()
           const { handoff } = yield* compactHandoff({
-            turns: turns.slice(last + 1).map(transcriptOf),
-            ...(prior !== undefined && { priorHandoff: prior }),
+            ...handoffWindow(path),
             standingContext: {
               ...staged(scene.layer(), context),
               input: node.input,

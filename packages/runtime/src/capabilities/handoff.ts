@@ -7,7 +7,9 @@ import { HANDOFF } from "../context-engine/prompts.ts"
 import type { Hat } from "../fragment.ts"
 import { door, ModelRouter } from "./env.ts"
 import { OffstageContext, offstageFor } from "./prompt.ts"
-import { branchOf, TranscriptTurn } from "./transcript.ts"
+import type { Turn } from "../journal.ts"
+import { epoch } from "../projection.ts"
+import { branchOf, TranscriptTurn, transcriptOf } from "./transcript.ts"
 
 export const HandoffInput = Schema.Struct({
   /** The window's turns, oldest first; the newest within the request's ceiling are read. */
@@ -18,6 +20,17 @@ export const HandoffInput = Schema.Struct({
 })
 export type HandoffInput = typeof HandoffInput.Type
 export { HandoffOutput }
+
+/** What a handoff of `path` reads: the turns of its epoch since its last handoff, read on from that one, so the cut that
+ *  rests on the new one has no gap. A story's (pipeline/stages/dreamer.ts) and an app's store's (context-engine.ts). */
+export const handoffWindow = (path: readonly Turn[]): Pick<HandoffInput, "turns" | "priorHandoff"> => {
+  const turns = epoch(path)
+  const last = turns.findLastIndex((t) => t.handoff?.trim())
+  return {
+    turns: turns.slice(last + 1).map(transcriptOf),
+    ...(last >= 0 && { priorHandoff: turns[last].handoff! }),
+  }
+}
 
 /** The handoff's document for the model that writes it: the window's newest turns with text, after the earlier
  *  handoff. None when no turn has text. */

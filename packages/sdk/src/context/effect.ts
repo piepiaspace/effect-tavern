@@ -49,7 +49,7 @@ export interface ContextEngine {
   ) => Effect.Effect<LookupOutput, CapabilityError>
   readonly compact: (
     anchor: number,
-    input?: Omit<HandoffInput, "turns">,
+    input?: Omit<HandoffInput, "turns" | "priorHandoff">,
   ) => Effect.Effect<HandoffOutput, CapabilityError>
   readonly consolidate: (
     anchor: number,
