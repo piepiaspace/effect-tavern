@@ -21,10 +21,7 @@ type Turn = TurnOf
 // No ceiling unless a test brings one: the window keeps the whole epoch.
 const derivedOf = (card: Card, budget: () => WindowBudget = () => ({ ...windowBudget(), stride: 1 })) => {
   const A = assemble(prepareCard(card, 0, undefined, { preparePure: sandbox.preparePure }), {})
-  return makeDerived(
-    () => A,
-    () => ({ budget: budget() }),
-  )
+  return makeDerived(() => A, budget)
 }
 let next = 0
 /** A turn appended to `path`, returning the longer path. */
@@ -138,7 +135,7 @@ test("Settlements are shared by every read of one path; an amended ancestor refo
 
 test("The history and residency read one window over the same immutable branch", () => {
   let ceiling = 0
-  const d = derivedOf({ ...full, lore: [] }, () => ({ ...windowBudget(), player: ceiling, stride: 1 }))
+  const d = derivedOf({ ...full, lore: [] }, () => ({ ...windowBudget(), ceiling, stride: 1 }))
   let path: Turn[] = []
   for (let i = 0; i < 4; i++) {
     path = add(path, {
@@ -167,13 +164,13 @@ test("The history and residency read one window over the same immutable branch",
   const from = (i: number) => entries.slice(i).reduce((s, e) => s + e.tokens, 0)
   // turn 2 has no user input, so no window opens on it: room for turns 2 and 3 keeps turn 3 alone
   ceiling = from(2)
-  assert.equal(view().window().reading.window.cut.outside, 3)
+  assert.equal(view().window().view.cut.outside, 3)
   assert.deepEqual(
     history().map((m) => m.role),
     ["user", "assistant"],
   )
   ceiling = from(1)
-  assert.equal(view().window().reading.window.cut.outside, 1)
+  assert.equal(view().window().view.cut.outside, 1)
   assert.deepEqual(view().window(), view().window())
   assert.deepEqual(
     history().map((m) => m.role),

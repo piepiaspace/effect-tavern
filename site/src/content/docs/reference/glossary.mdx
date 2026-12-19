@@ -47,7 +47,7 @@ Code and cards share these names. This page gives a one-line definition of the c
 | `Derived` | Results computed along the story's path and never stored separately |
 | `Logic` | A card's pure code (`normalize`, `derive`, `act`) that keeps state within its rules, computes `derived` values, and handles deterministic `tavern.act()` mechanics |
 | `Fold` | How patches settle into state along a path, or how older history is compressed |
-| `Budget` | What a narrate request is held to: your ceiling on the history it reads, and the whole request with the reply's cap within the model's context, each on its own; separate from the prefix cache |
+| `Budget` | The recent transcript: how much recent story text the narrator reads each turn, under your token ceiling; everything earlier stays whole in the story's record. Separate from the prefix cache |
 | `Head` / `Tail` | The prompt zones before and after the history |
 
 ## Settings and connections

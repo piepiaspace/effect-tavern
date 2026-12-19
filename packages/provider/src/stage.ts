@@ -4,6 +4,7 @@ import { modelMessageSchema, generateText, type ToolSet } from "ai"
 import { Effect, Option, Schema } from "effect"
 import { cacheFor, zoned, zoneOf } from "./cache.ts"
 import {
+  effectiveOptions,
   observedError,
   replyText,
   settings,
@@ -14,7 +15,6 @@ import {
   type Model,
 } from "./call.ts"
 import { Usage } from "./fault.ts"
-import { effectiveOptions } from "./output.ts"
 
 export interface StageBudget {
   maxSteps: number

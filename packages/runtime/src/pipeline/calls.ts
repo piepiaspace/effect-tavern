@@ -49,9 +49,9 @@ export const nameOf = (m: unknown): string | undefined => {
   return typeof id === "string" && id ? id : undefined
 }
 /** What a call reports of the request it made, one object on every outcome (landed, failed, refused, cut): its
- *  messages as sent and what rides them (a narrate call's traces, delivery tool, wrap and reading). */
+ *  messages as sent and what rides them (a narrate call's traces, delivery tool, wrap and window). */
 export type CallRequest = Pick<Call, "msgs"> &
-  Partial<Pick<Call, "trace" | "wireError" | "deliver" | "tool" | "wrap" | "cache" | "reading">>
+  Partial<Pick<Call, "trace" | "wireError" | "deliver" | "tool" | "wrap" | "cache" | "window">>
 /** The `call` a failed call reports before the stream fails: its request whole, nothing back (or any HTTP-200
  *  partial, `got`), the fault. */
 export const failedCall = (

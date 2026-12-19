@@ -25,8 +25,6 @@ import { guideOf, marked, mergeTargets, scan, selectTargets } from "./polish.ts"
 import { prepareHat } from "./capabilities/prompt-parts.ts"
 import { previewNarrate, staticGreetingTurn } from "./preview.ts"
 import { prepareCard } from "./assembly.ts"
-import type { RequestReading } from "./budget.ts"
-import { inputTotal } from "./composition.ts"
 import { recordAsk, requestDetailed, type Ask } from "./request.ts"
 import type { Phase } from "./session.ts"
 import { applyPatch, cardLogicSource, compileState, fieldMeta, type CompiledState } from "./state.ts"
@@ -61,8 +59,6 @@ export interface Section {
 
 export interface View {
   state: Schema.Json
-  /** narrate: the request's reading as its one preparation made it (budget.ts `RequestReading`). */
-  reading?: RequestReading
   bands: string[]
   windows: string[]
   omitted: readonly OmittedItem[]
@@ -133,8 +129,8 @@ const lookupView = (
 }
 
 /** The narrate request the turn after this opening sends, as a preview makes it (preview.ts `previewNarrate`, the
- *  turn's own preparation, capabilities/narrate-request.ts): the greeting as its history, the state as set, the pinned
- *  entry invoked, the hat worn; no budget, no connection but a prefill-taking one. */
+ *  turn's own assembly): the greeting as its history, the state as set, the pinned entry invoked, the hat worn; no
+ *  ceiling, no connection but a prefill-taking one. */
 const narrateView = (card: Card, rows: Rows, o: Options, fields: Record<string, Schema.Json>) =>
   previewNarrate({
     facet: "card",
@@ -335,11 +331,7 @@ export const view = (card: Card, rows: Rows, o: Options = {}): View => {
       : (lookupView(card, rows, o, R.names, pin, s, events) ?? [])
   const tool = narrated ? narrated.connection.tool : detailed?.tool
   const wrapped = narrated ? narrated.wrap?.sections.length : detailed?.wrap?.sections.length
-  const total = narrated
-    ? inputTotal(narrated.reading.input)
-    : tokens([...doc.map(textOf), tool?.description ?? "", tool?.param ?? ""].join("\n"))
-  const parts = narrated && narrated.reading.input
-  const cut = narrated?.reading.window.cut
+  const total = tokens([...doc.map(textOf), tool?.description ?? "", tool?.param ?? ""].join("\n"))
 
   const readsLore = stage === "narrate" || stage === "lookup"
   const omittedLines = [
@@ -366,7 +358,7 @@ export const view = (card: Card, rows: Rows, o: Options = {}): View => {
     `${card.id} at ${JSON.stringify(s)}${g ? `, after greeting ${o.greeting}` : ""}`,
     ...sections.map((x) => `\n── ${x.name}${x.tokens ? `  ~${x.tokens} tokens` : ""} ──\n${x.text || "(none)"}`),
     doc.length
-      ? `\n── ${stage} document: ${doc.length} messages, ~${total} tokens${parts ? ` (head ${parts.head}, history ${parts.history}, turn ${parts.turn}, tail ${parts.tail}, tool ${parts.tool})` : ""} ──${cut ? `\nrecent transcript ~${cut.tokens} tokens${cut.outside ? `, ${cut.outside} earlier turns not sent` : ""}` : ""}`
+      ? `\n── ${stage} document: ${doc.length} messages, ~${total} tokens ──`
       : `\n── ${stage} document: none, the turn asks no model (nothing it may recall) ──`,
     ...doc.map(
       (m, i) =>
@@ -383,7 +375,6 @@ export const view = (card: Card, rows: Rows, o: Options = {}): View => {
   ].join("\n")
   return {
     state: s,
-    ...(narrated && { reading: narrated.reading }),
     bands: card.fiction.filter((f) => f.when && head([f], { state: context }).length).map((f) => f.id),
     windows: [...windows].map(([id, layer]) => `${id}→${layer}`),
     omitted: trace.omitted,

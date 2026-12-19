@@ -30,9 +30,9 @@ import { decodeCard, type Card } from "@effect-tavern/runtime/src/card.ts"
 import { PIPELINE_STAGES, type PipelineStage } from "@effect-tavern/runtime/src/plan.ts"
 import {
   APP_DEFAULT_RECENT_TOKENS,
-  type RequestReading,
   type WindowBudget,
   type WindowSetting,
+  type WindowView,
 } from "@effect-tavern/runtime/src/budget.ts"
 import { Cause, Console, Effect, Exit, Option, Schema } from "effect"
 import { Argument, CliConfig, CliError, CliOutput, Command, Flag, GlobalFlag } from "effect/cli"
@@ -566,19 +566,12 @@ const tree = (world: World) => {
         : /^[1-9]\d*$/.test(s)
           ? Option.some({ ceiling: Number(s) })
           : Option.none()
-  /** The resolved budget, a line a bound: the player's ceiling on the recent transcript as it is read, and what the
-   *  narrate model declares (the whole request and the output cap fit its context). */
-  const budgetLines = (b: WindowBudget) => [
-    `player\t${b.player ?? "none"} (${b.from})`,
-    `model\t${b.model.context === null ? "context unknown" : `context ${b.model.context}`}, output ${b.model.output ?? "the provider's own"}`,
-  ]
-  /** A story's reading at its head, before its turn's own line and recall: the budget, the cut and what placed it,
-   *  the request's input by part, and whether it fits the model. */
-  const readingLines = ({ window: { budget, cut, fit }, input }: RequestReading) => [
+  /** The resolved budget: the ceiling on the recent transcript, and whose it is. */
+  const budgetLines = (b: WindowBudget) => [`ceiling\t${b.ceiling ?? "none"} (${b.from})`]
+  /** A story's window at its head: the budget, where the cut fell and how many turns before it go unsent. */
+  const windowLines = ({ budget, cut }: WindowView) => [
     ...budgetLines(budget),
-    `window\t${cut.tokens}${cut.cutAfter === undefined ? "" : `, after #${cut.cutAfter}`}${cut.outside ? `, ${cut.outside} earlier turns not sent` : ""} (${cut.binds === "none" ? "nothing cut" : cut.binds === "player" ? `cut by the ${budget.from}'s ceiling` : "cut by the model's context"})`,
-    `input\t${input.head + input.history + input.turn + input.tail + input.tool} (head ${input.head}, history ${input.history}, turn ${input.turn}, tail ${input.tail}, tool ${input.tool})`,
-    ...(fit.room === null ? [] : [`fit\t${fit.over ? `over the context by ${fit.over}` : `${fit.room} to spare`}`]),
+    `window\t${cut.tokens}${cut.cutAfter === undefined ? "" : `, after #${cut.cutAfter}`}${cut.outside ? `, ${cut.outside} earlier turns not sent` : ""}`,
   ]
   const story = Command.make("story").pipe(
     Command.withDescription("Stories: create, list, read, do, export, policy, window, remove"),
@@ -700,11 +693,11 @@ const tree = (world: World) => {
           // the window a line at the head would read, as the story's view carries it (resolved on the server)
           const { window: view } = await host.card(StoryId.make(id))
           if (!view) throw new Error(`no story ${id}`)
-          out(c.json ? JSON.stringify({ id, ...view }) : [`Story ${id}`, ...readingLines(view)].join("\n"))
+          out(c.json ? JSON.stringify({ id, ...view }) : [`Story ${id}`, ...windowLines(view)].join("\n"))
         }),
       ).pipe(
         Command.withDescription(
-          "Show the window a story's next turn stands on: the install's ceiling, the model's context, the cut and what placed it, and the request's input",
+          "Show the window a story's next turn stands on: the install's ceiling and where the recent transcript is cut",
         ),
       ),
       Command.make("remove", { id: storyId }, ({ id }) =>

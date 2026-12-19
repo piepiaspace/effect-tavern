@@ -12,7 +12,7 @@ import { batch, rows, run, type Step } from "./sqlite-batch.ts"
 import { initialAnchor } from "./sqlite-checkpoints.ts"
 import { editPacks, localValue, packSteps, writeLocal } from "./sqlite-pack-edits.ts"
 import { gcSteps, parse, type Row } from "./sqlite-queries.ts"
-import { hatRow, objects, packRow, personaRow } from "./sqlite-view.ts"
+import { objects, packRow, personaRow } from "./sqlite-view.ts"
 
 const packListMarkedSql =
   "select p.id, p.name, p.json, case when d.pack = p.id then 1 else 0 end as is_default from pack p left join pack_default d on d.id = 1 order by p.name, p.id"
@@ -22,6 +22,11 @@ const hatListSql = "select id, name, json from hat order by name, id"
 const markedPackRow = (r: Row): Layer & { default?: true } =>
   r["is_default"] ? { ...packRow(r), default: true } : packRow(r)
 const markedPersonaRow = (r: Row): Persona => (r["is_default"] ? { ...personaRow(r), default: true } : personaRow(r))
+const hatRow = (r: Row): Hat => ({
+  ...(JSON.parse(r["json"] as string) as Hat),
+  id: HatId.make(r["id"] as string, { disableChecks: true }),
+  name: r["name"] as string,
+})
 /** A table of named records: the json column holds the record without its id and name, the row's own columns. Listed
  *  by name, then id: `insert or replace` gives a rewritten row a new rowid, so ties must not fall to the scan order. */
 // Existing TEXT keys retain their spelling, including whitespace accepted by earlier versions.

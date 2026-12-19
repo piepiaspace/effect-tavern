@@ -20,11 +20,11 @@ const isDream = (call: FakeCall) => fakeText(call.prompt.at(-1)!).endsWith(DREAM
 
 test("a fresh turn leaving a small window starts a dream under 16,000 tokens, and a failure still backs off 8,000", async () => {
   let fail = true
-  const policy = windowBudget({}, { install: { ceiling: 1200 } })
+  const policy = windowBudget({ install: { ceiling: 1200 } })
   const s = makeSession({
     card: { ...chat, theaters: [] },
     rows: () => ({}),
-    window: () => ({ budget: policy }),
+    budget: () => policy,
     model: () =>
       fake((call) => {
         if (isDream(call)) return { text: fail ? "invalid" : "{}" }
@@ -35,7 +35,7 @@ test("a fresh turn leaving a small window starts a dream under 16,000 tokens, an
   const run = (events: Events | undefined) => Effect.runPromise(Stream.runDrain(events!))
   const act = async (parent: NodeId) =>
     (await Effect.runPromise(outcome(s.perform({ kind: "advance", parent, input: { text: "向前。" } })))).id
-  const cut = () => s.standing({}, undefined, { budget: policy }).window.window.cut.cutAfter
+  const cut = () => s.standing({}, undefined, policy).window.cut.cutAfter
   const fresh = (head: NodeId) => freshTokens(freshTurns(Log.chain(s.log, head)))
 
   // while the window holds every turn, a few scenes start nothing

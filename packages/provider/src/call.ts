@@ -29,7 +29,6 @@ import {
 } from "./deliver.ts"
 import { ModelError, modelError, Usage } from "./fault.ts"
 import { wire } from "./messages.ts"
-import { effectiveOptions } from "./output.ts"
 import type { Format } from "./url.ts"
 
 export type Message = ModelMessage
@@ -242,6 +241,13 @@ const modelIdOf = (model: LanguageModel): string | undefined => {
   const id = typeof model === "string" ? model : model.modelId
   return id || undefined
 }
+
+/** A call's options over its model's own: its output cap and its effort, unless the call names its own. */
+export const effectiveOptions = (m: Model, o: CallOptions): CallOptions => ({
+  ...(m.maxOutputTokens !== undefined && { maxOutputTokens: m.maxOutputTokens }),
+  ...(m.effort !== undefined && { effort: m.effort }),
+  ...o,
+})
 
 const structuredToolChoice = (
   format: Format,

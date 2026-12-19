@@ -34,14 +34,6 @@ const EFFORTS: readonly [Effort, Key][] = [
   ["max", "models.effortMax"],
 ]
 
-const CONTEXT_PRESETS: readonly [string, number][] = [
-  ["32K", 32768],
-  ["128K", 131072],
-  ["200K", 200000],
-  ["512K", 524288],
-  ["1M", 1048576],
-]
-
 const OUTPUT_PRESETS: readonly [string, number][] = [
   ["8K", 8192],
   ["16K", 16384],
@@ -100,15 +92,6 @@ export const ModelDialog = (props: { id: string; opener: Opener<ModelEntry> }) =
               </div>
 
               <Effort value={c().m.effort} onPick={(v) => change((m) => without(m, "effort", v))} />
-
-              <TokenField
-                label={t("models.contextWindow")}
-                hint={t("models.contextWindowHint")}
-                presets={CONTEXT_PRESETS}
-                min={1024}
-                value={c().m.contextTokens}
-                onChange={(v) => change((m) => without(m, "contextTokens", v))}
-              />
 
               <TokenField
                 label={t("models.maxOutput")}

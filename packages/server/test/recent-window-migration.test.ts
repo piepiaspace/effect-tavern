@@ -11,10 +11,22 @@ import { latest } from "../src/sqlite-schema.ts"
 import { dehydrateCall } from "../src/stored-call.ts"
 // v33 → v34 (sqlite-story-policy.ts `migrateRecentWindow`, #350): the install's ceiling is the recent transcript's and
 // the only one, kept in whatever shape it is stored; a story's own goes with its column; the prose handoff goes off
-// every node. The calls the retired handoff made stay as they were filed: the call log is evidence that ages out on its
+// every node; the context a model entry declared goes off its provider. The calls the retired handoff made stay as they were filed: the call log is evidence that ages out on its
 // own (sqlite-calls.ts `traced`), not the migration's to cut short.
 
 const pair = { default: { provider: "p", model: "m" } }
+const entry = { enabled: true, defaultFormat: "anthropic", endpoints: { anthropic: { url: "https://p.example" } } }
+/** Two providers as v33 stored them: one whose entries declared a context (one beside an output cap), one that never did. */
+const providers = {
+  p: JSON.stringify({
+    ...entry,
+    models: [
+      { id: "m", contextTokens: 128_000, maxOutputTokens: 4_000 },
+      { id: "n", contextTokens: 32_000 },
+    ],
+  }),
+  q: JSON.stringify({ ...entry, models: [{ id: "m", effort: "high" }] }),
+}
 const told = "她站在十年前分别的栈桥上。".repeat(16) // long enough to be stored as a blob beside its call
 
 /** A direct call as the runtime reported it under `task`: its own answer, and a reference text it shares with every
@@ -60,6 +72,8 @@ const opened = (routing: Record<string, unknown> | undefined) => {
     db.exec("delete from routing")
     if (routing) db.query("insert into routing(id,json) values(1,?)").run(JSON.stringify(routing))
     db.query(`insert into story(id,card,head,next,updated,budget) values(1,'c',1,2,1,'{"ceiling":20000}')`).run()
+    for (const [id, json] of Object.entries(providers))
+      db.query("insert into provider(id,name,json) values(?,?,?)").run(id, id, json)
     const handed = { input: { text: "上栈桥" }, prose: "她走上栈桥。", handoff: "前情：两人在渡口分别。" }
     const plain = { input: { text: "继续" }, prose: "潮声。" }
     db.query("insert into node(story,id,parent,json) values(1,0,null,?)").run(JSON.stringify(handed))
@@ -95,6 +109,10 @@ const opened = (routing: Record<string, unknown> | undefined) => {
         version: raw.query("pragma user_version").values()[0][0],
         columns: raw.query("select name from pragma_table_info('story') where name = 'budget'").values(),
         nodes: raw.query("select id, json from node order by id").values() as [number, string][],
+        providers: Object.fromEntries(raw.query("select id, json from provider order by id").values()) as Record<
+          string,
+          string
+        >,
         handed,
         plain,
         calls,
@@ -155,4 +173,13 @@ test("v34 takes the handoff off every node and leaves every filed call as it was
     r.calls,
     "the Inspector's trace reads every call back whole, the retired task's by its name",
   )
+})
+
+test("v34 takes the declared context off every model entry, the rest of the provider as it was", () => {
+  const r = opened(pair)
+  assert.deepEqual(JSON.parse(r.providers.p), {
+    ...entry,
+    models: [{ id: "m", maxOutputTokens: 4_000 }, { id: "n" }],
+  })
+  assert.equal(r.providers.q, providers.q, "a provider that declared none is not rewritten")
 })

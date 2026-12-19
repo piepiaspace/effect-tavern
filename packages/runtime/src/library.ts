@@ -10,7 +10,7 @@ import type { Local, shown } from "./layer.ts"
 import type { Facets } from "./assembly.ts"
 import type { Phase } from "./session.ts"
 import type { PipelinePolicy, StandingPlan } from "./plan.ts"
-import type { RequestReading } from "./budget.ts"
+import type { WindowView } from "./budget.ts"
 
 /** Number a colliding name within an asset collection, skipping the asset being renamed and both
  *  spellings of an existing numbered name (e.g. "模板 2" and "模板2"). */
@@ -69,10 +69,9 @@ export interface CardView {
    *  `plan`) over the knots active there, the card, the default and the story's policy; a client shows it and derives
    *  nothing. Absent on a card's view with no story. */
   plan?: StandingPlan
-  /** A story's view: the window a line at its head stands on before its lookup, as the one request preparation read
-   *  the baseline request there (budget.ts `RequestReading`): its budget, its cut, whether it fits the model, its input
-   *  by part. Read again with the plan; absent on a card's view with no story. */
-  window?: RequestReading
+  /** A story's view: the recent transcript's window at its head (budget.ts `WindowView`), its budget and its cut, the
+   *  one a line there is narrated over. Read again with the plan; absent on a card's view with no story. */
+  window?: WindowView
   /** A story's view: the revision the story stands at (revision.ts), the one a write decided on this view names.
    *  Absent on a card's view with no story. */
   revision?: Revision

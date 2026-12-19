@@ -182,16 +182,13 @@ export const library = ({
    *  persona, with no story the one the card is on (`personaFor`, answered as `persona`): the local row as it stands,
    *  the mounted packs by name, the one merge, and with a story the plan and the window at its head (`standing`). A
    *  client merges nothing. All of it from one view read (`r`). */
-  /** A story's plan and window at its head (session.ts `standing`), its window's source off the view's rows. */
-  const standing = (story: StoryHead, rows: Rows, r: ViewRows): Pick<CardView, "plan" | "window"> => {
-    const routing = (r.routing as Routing | undefined) ?? {}
-    const source = conn.windowSourceIn(
-      routing,
-      (id) => r.providers.find((p) => p.id === id),
-      (id) => r.hats.find((h) => h.id === id),
+  /** A story's plan and window at its head (session.ts `standing`), its budget off the view's routing row. */
+  const standing = (story: StoryHead, rows: Rows, r: ViewRows): Pick<CardView, "plan" | "window"> =>
+    session(story.id, story).standing(
+      rows,
+      story.policy ?? undefined,
+      conn.budgetIn((r.routing as Routing | undefined) ?? {}),
     )
-    return session(story.id, story).standing(rows, story.policy ?? undefined, source)
-  }
   const cardViewOf = (r: ViewRows, prepared: PreparedCard): CardView => {
     const picks = fetchedPicks(r)
     const c = prepared.card
@@ -238,7 +235,7 @@ export const library = ({
       decision: conn.boundDecision,
       store,
       hat: conn.hat,
-      window: conn.windowSource,
+      budget: conn.budget,
       evidence: data.evidence(id),
       storyPolicy: () => row(id)?.policy ?? undefined,
       revision: clocks.of(id),
@@ -465,7 +462,7 @@ export const library = ({
     providers: conn.providers,
     network: data.network,
     routing: conn.routing,
-    /** The install's recent transcript budget as resolved; a story's reading rides its view (`CardView.window`). */
+    /** The install's recent transcript budget as resolved; a story's window rides its view (`CardView.window`). */
     budget: conn.budget,
     decision: conn.decision,
     /** The model-name table in force (names.ts). */

@@ -4,7 +4,7 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { scaffold } from "@effect-tavern/runtime/support/author.ts"
-import { APP_DEFAULT_RECENT_TOKENS, RequestReading, windowBudget } from "@effect-tavern/runtime/src/budget.ts"
+import { APP_DEFAULT_RECENT_TOKENS, windowBudget, WindowView } from "@effect-tavern/runtime/src/budget.ts"
 import { Schema } from "effect"
 import { createServer } from "node:http"
 import type { AddressInfo } from "node:net"
@@ -147,36 +147,30 @@ test("In process: run(argv, world) with the world's stdout and stderr as strings
     assert.deepEqual(await policy("dream=card", "offstage=card"), { id, policy: null })
     assert.equal((await run(["story", "policy", String(id), "dreaming=off"])).code, 2)
     assert.ok((await done("story", "--help")).includes("policy"))
-    // the recent transcript's budget: the install's ceiling beside what the model declares; a story shows its reading
+    // the recent transcript's budget: the install's ceiling; a story shows its window
     const budget = async (...args: string[]) => JSON.parse(await done(...args, "--json"))
-    assert.deepEqual(await budget("budget"), windowBudget({}, { defaultCeiling: APP_DEFAULT_RECENT_TOKENS }))
-    assert.deepEqual(await budget("budget", "20000"), windowBudget({}, { install: { ceiling: 20_000 } }))
-    const story = Schema.decodeUnknownSync(RequestReading)(await budget("story", "window", String(id)))
-    assert.deepEqual(
-      [story.window.budget, story.window.cut, story.window.fit, story.window.reading],
-      [
-        windowBudget({}, { install: { ceiling: 20_000 } }),
-        { tokens: story.window.cut.tokens, outside: 0, binds: "none" },
-        { room: null, over: 0 },
-        "baseline",
-      ],
-    )
-    assert.ok(story.input.head > 0, "a story's reading counts what stands beside its history")
+    assert.deepEqual(await budget("budget"), windowBudget({ defaultCeiling: APP_DEFAULT_RECENT_TOKENS }))
+    assert.equal(await done("budget"), "ceiling\t64000 (default)\n")
+    assert.deepEqual(await budget("budget", "20000"), windowBudget({ install: { ceiling: 20_000 } }))
+    const { id: _, ...story } = await budget("story", "window", String(id))
+    const window = Schema.decodeUnknownSync(WindowView)(story)
+    assert.deepEqual(window, {
+      budget: windowBudget({ install: { ceiling: 20_000 } }),
+      cut: { tokens: window.cut.tokens, outside: 0 },
+    })
     assert.ok(!("budget" in JSON.parse(await done("story", "list", "--json"))[0]))
-    const { head, history, turn, tail, tool } = story.input
     assert.equal(
       await done("story", "window", String(id)),
-      `Story ${id}\nplayer\t20000 (install)\nmodel\tcontext unknown, output the provider's own\n` +
-        `window\t${story.window.cut.tokens} (nothing cut)\n` +
-        `input\t${head + history + turn + tail + tool} (head ${head}, history ${history}, turn ${turn}, tail ${tail}, tool ${tool})\n`,
+      `Story ${id}\nceiling\t20000 (install)\nwindow\t${window.cut.tokens}\n`,
     )
     assert.notEqual(
       (await run(["story", "window", String(id), "model"])).code,
       0,
       "a story keeps no ceiling of its own",
     )
-    assert.deepEqual(await budget("budget", "none"), windowBudget({}, { install: { ceiling: null } }))
-    assert.equal((await budget("budget", "default")).player, 64_000)
+    assert.deepEqual(await budget("budget", "none"), windowBudget({ install: { ceiling: null } }))
+    assert.equal((await budget("budget", "default")).ceiling, 64_000)
+    assert.equal(await done("budget", "none"), "ceiling\tnone (install)\n")
     assert.equal((await run(["budget", "lots"])).code, 2)
     assert.deepEqual(JSON.parse(await done("story", "remove", String(id), "--json")), { id, removed: true })
     // refused or failed: exit 1

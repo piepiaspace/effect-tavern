@@ -100,12 +100,12 @@ test("the retired manual invoke is refused", async () => {
     card,
     rows: () => rows,
     model: () => model,
-    window: () => ({ budget }),
+    budget: () => budget,
   })
   // room for the last two exchanges before a turn, so the window moves on as the loop below advances
   const keepTwo = (head: NodeId) => {
     const kept = projectModelTranscript(Log.chain(S.log, head)).slice(-2)
-    budget = { ...budget, player: kept.reduce((s, e) => s + e.tokens, 0) }
+    budget = { ...budget, ceiling: kept.reduce((s, e) => s + e.tokens, 0) }
   }
   await Effect.runPromise(
     Effect.gen(function* () {

@@ -105,10 +105,14 @@ const ceilingOf = (ratio: number, context: number = V33.context) => {
 /** #350, one step: the install's ceiling (`routing.budget`) is the only one, the recent transcript's, kept in whatever
  *  shape it is stored (none: the app's default; `{ceiling: N}`: N tokens of it, a number the player typed holding as
  *  that; `{ceiling: null}`: no cap of the player's), so the routing row is not touched. A story's own ceiling goes
- *  with its column, and the prose handoff goes off every node. The calls the handoff made stay as filed: the call log
+ *  with its column, the prose handoff goes off every node, and the context a model entry declared goes off its
+ *  provider: nothing reads it, a request too large for its model being the upstream's to refuse. The calls the handoff made stay as filed: the call log
  *  is evidence that ages out on its own (sqlite-calls.ts `traced`), read by the name of the task it ran under. One
  *  request over the app's /__db bridge, whatever the library holds. */
 export function migrateRecentWindow(db: Database) {
   db.exec(`alter table story drop column budget;
-    update node set json = json_remove(json, '$.handoff') where json_type(json, '$.handoff') is not null`)
+    update node set json = json_remove(json, '$.handoff') where json_type(json, '$.handoff') is not null;
+    update provider set json = json_set(json, '$.models',
+      json((select json_group_array(json_remove(value, '$.contextTokens')) from json_each(provider.json, '$.models'))))
+    where exists (select 1 from json_each(provider.json, '$.models') where json_type(value, '$.contextTokens') is not null)`)
 }

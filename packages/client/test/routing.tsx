@@ -12,7 +12,6 @@ import { cards, hats, providers, routing } from "../src/library.ts"
 import { registry } from "../src/atom.ts"
 import type { Routing } from "@effect-tavern/runtime/src/session.ts"
 import type { Hat } from "@effect-tavern/runtime/src/fragment.ts"
-import { APP_DEFAULT_RECENT_TOKENS, windowBudget } from "@effect-tavern/runtime/src/budget.ts"
 import { buildPreviewRequest, getPromptTreeMemory } from "../src/prompt-tree-state.ts"
 import { createBrowserFixture } from "./fixture-runner.ts"
 import { quiet, tracked, until } from "./settle.ts"
@@ -87,13 +86,6 @@ globalThis.fetch = tracked(async (input: RequestInfo | URL, init?: RequestInit) 
     return Response.json([...registry.get(hats).filter((h) => h.id !== written.id), written].sort(order))
   }
   if (path.endsWith("/models/names")) return Response.json({ version: "", names: {} })
-  if (path === "/budget")
-    return Response.json(
-      windowBudget(
-        { contextTokens: 128_000 },
-        { install: registry.get(routing).budget, defaultCeiling: APP_DEFAULT_RECENT_TOKENS },
-      ),
-    )
   return Response.json({})
 })
 
@@ -124,7 +116,7 @@ const run = async () => {
   await quiet()
 
   // The recent transcript's ceiling: one whole number in place, written on commit and never while typed; emptied, no
-  // ceiling. The line under it is the player's bound beside the model's context (128,000 here), each on its own
+  // ceiling. The line under it says the ceiling that stands in words
   const budgetCard = () => document.querySelector<HTMLElement>(".budget-card")
   const holdsLine = () => budgetCard()?.querySelector(".budget-holds")?.textContent ?? ""
   const ceilingBox = () => budgetCard()?.querySelector<HTMLInputElement>('input[aria-label="近期原文"]')
@@ -136,7 +128,7 @@ const run = async () => {
     input.value = text
     input.dispatchEvent(new InputEvent("input", { bubbles: true }))
   }
-  await until(() => holdsLine().includes("最多保留 64,000 tokens · 模型上下文 128,000"))
+  await until(() => holdsLine() === "主笔每轮最多阅读 64,000 tokens 近期原文")
   check(ceilingBox()?.value === "64000", `untouched, the box holds the app's default bare: ${ceilingBox()?.value}`)
   const typedFrom = writes.length
   type("200000")
@@ -144,12 +136,12 @@ const run = async () => {
   check(writes.length === typedFrom, "typing writes nothing")
   ceilingBox()?.blur()
   await until(() => writes.at(-1)?.budget?.ceiling === 200_000)
-  await until(() => holdsLine().includes("最多保留 200,000 tokens · 模型上下文 128,000"))
+  await until(() => holdsLine() === "主笔每轮最多阅读 200,000 tokens 近期原文")
   check(ceilingBox()?.value === "200000", `the box keeps what was committed: ${ceilingBox()?.value}`)
   type("48000")
   ceilingBox()?.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true }))
   await until(() => writes.at(-1)?.budget?.ceiling === 48_000)
-  await until(() => holdsLine().includes("最多保留 48,000 tokens"))
+  await until(() => holdsLine() === "主笔每轮最多阅读 48,000 tokens 近期原文")
   const committed = writes.length
   type("48000")
   ceilingBox()?.blur()
@@ -158,7 +150,7 @@ const run = async () => {
   type("")
   ceilingBox()?.blur()
   await until(() => writes.at(-1)?.budget !== undefined && writes.at(-1)!.budget!.ceiling === null)
-  await until(() => holdsLine().includes("不限制近期原文长度 · 模型上下文 128,000"))
+  await until(() => holdsLine() === "主笔每轮阅读的近期原文不设上限")
   check(
     ceilingBox()?.value === "" && ceilingBox()?.placeholder === "不限制",
     `emptied, the box reads 不限制: ${ceilingBox()?.value}`,

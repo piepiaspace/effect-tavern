@@ -53,7 +53,7 @@ const call = (phase: Call["phase"], at: number, ms: number, out: unknown, extra:
   model: "fixture-model",
   ...extra,
 })
-// narrate's request by zone, and the recent transcript it carried: three earlier turns left out, the model's room holding
+// narrate's request by zone, and the recent transcript it carried: three earlier turns left out under the player's ceiling
 const narrateTexts = [
   "雾港教堂，深夜。".repeat(40),
   "我推开门。",
@@ -75,15 +75,10 @@ const narrated: Partial<Call> = {
   msgs: narrateMsgs,
   trace: [zoned(0, "head"), zoned(1, "history"), zoned(2, "history"), zoned(3, "input")],
   usage: usage(512, 480),
-  // the reading the call carried, as its request preparation made it: the model's context cut past the player's 64,000
-  reading: {
-    window: {
-      budget: windowBudget({ contextTokens: 32_000, maxOutputTokens: 4_000 }, { install: { ceiling: 64_000 } }),
-      cut: { tokens: 160, outside: 3, cutAfter: NodeId.make(3), binds: "model" },
-      fit: { room: 0, over: 0 },
-      reading: "request",
-    },
-    input: { head: 40, history: 160, turn: 12, tail: 0, tool: 0 },
+  // the window the call carried, cut where the story's view and its preview cut it
+  window: {
+    budget: windowBudget({ install: { ceiling: 400 } }),
+    cut: { tokens: 160, outside: 3, cutAfter: NodeId.make(3) },
   },
 }
 const tool = (name: string, input: unknown, result: unknown) => ({
@@ -470,23 +465,17 @@ const run = async () => {
   ;[...document.querySelectorAll<HTMLElement>('.trace .dtabs [role="tab"]')]
     .find((el) => el.textContent === t("inspector.prompt"))
     ?.click()
-  const reading = () => $(`.trace [role="group"][aria-label="${t("reading.title")}"]`)?.textContent ?? ""
+  const windowTag = () =>
+    [...document.querySelectorAll<HTMLElement>(".trace .dbody .tag")].find(
+      (el) => el.getAttribute("data-tip") === [t("budget.byPlayer"), t("budget.outside", { n: 3 })].join(" · "),
+    )
   check(
     await until(
       () =>
-        reading().includes(t("reading.reported", { tokens: "512" })) &&
-        reading().includes(t("reading.estimated", { tokens: "212" })) &&
-        reading().includes(t("reading.ceiling", { tokens: "64,000", by: t("reading.byPlayer") })) &&
-        reading().includes(t("reading.byModel")) &&
-        reading().includes(t("reading.outside", { n: 3 })) &&
-        !reading().includes(t("reading.over", { tokens: "0" })),
+        windowTag()?.textContent ===
+        [t("budget.windowOf", { tokens: "160", ceiling: "400" }), t("budget.cutAfter", { n: 3 })].join(" · "),
     ),
-    `a narrate call's prompt reads its input by part beside the reported count, and the window it carried: ${reading()}`,
-  )
-  check(
-    [t("reading.part.head"), t("reading.part.history"), t("reading.part.turn")].every((w) => reading().includes(w)) &&
-      !reading().includes(t("reading.part.tool")),
-    `the parts it carried, none it did not: ${reading()}`,
+    `a narrate call's prompt says the window it carried: ${windowTag()?.textContent}`,
   )
   if (phone) {
     toPane(t("inspector.pipeline"))

@@ -5,9 +5,8 @@
 import type { CompiledCache } from "@effect-tavern/provider/src/cache.ts"
 import { Fault, ModelError, readFault, type Usage } from "@effect-tavern/provider/src/fault.ts"
 import { contentFilterMessage, streamed, upstreamOutputError, type Message } from "@effect-tavern/provider/src/call.ts"
-import { outputCap } from "@effect-tavern/provider/src/output.ts"
 import { Effect, Schema, Stream } from "effect"
-import { windowBudget, type RequestReading } from "../budget.ts"
+import type { WindowView } from "../budget.ts"
 import type { Hat } from "../fragment.ts"
 import { textOf as proseOf, type Turn } from "../journal.ts"
 import { failedCall, NO_USAGE, nameOf, type CallRequest } from "../pipeline/calls.ts"
@@ -16,8 +15,13 @@ import type { DraftTarget } from "../session.ts"
 import type { ProseStatus } from "../stage-state.ts"
 import type { MessageTrace, WireErrorInfo } from "../trace.ts"
 import { door, ModelRouter, TraceSinkRef, TurnSignalRef, type CapabilityTraceEvent, type ModelFailure } from "./env.ts"
-import { prepareNarrate, type Candidates } from "./narrate-request.ts"
-import { narratePromptOf, NarratePromptRequest, type NarrateDocument, type NarratePrompt } from "./prompt.ts"
+import {
+  assembleNarrate,
+  narratePromptOf,
+  NarratePromptRequest,
+  type NarrateDocument,
+  type NarratePrompt,
+} from "./prompt.ts"
 import { breakpointed, stripTraceRawText } from "./prompt-parts.ts"
 
 /** What narrate writes from: the narrate document's materials, as an outside caller hands them in (a card and the
@@ -26,9 +30,9 @@ export const NarrateInput = NarratePromptRequest.mapFields(({ hat: _hat, wire: _
 export type NarrateInput = (typeof NarrateInput.Type | NarratePrompt) & {
   /** Where the prose streams before a story lands it, on the stage event. */
   readonly draft?: DraftTarget
-  /** A story's request: the history it may carry and the budget it is held to, which the one request preparation cuts
-   *  (narrate-request.ts) under the bound model's output cap; none, the caller's history goes as given. */
-  readonly candidates?: Candidates
+  /** A story's request: the window its `history` was cut to (derived.ts `window`), which its call carries; none, an
+   *  outside caller's history goes as given. */
+  readonly window?: WindowView
 }
 
 /** What a narration gave: prose that ended, was stopped, or was cut off upstream (with the fault that cut it), or
@@ -88,8 +92,7 @@ export const executeNarrate = (
     const { emit } = yield* TraceSinkRef
     const signal = yield* TurnSignalRef
     yield* emit({ kind: "stage", phase: "narrate", ...(target && { draft: target }) })
-    // The output cap and the effort are the model entry's (provider call.ts `effectiveOptions`, `outputCap`): the
-    // window's budget reserves the same cap the call states
+    // the output cap and the effort are the model entry's own (provider call.ts `effectiveOptions`)
     const M = yield* router.modelFor("narrate")
     const opts = { name: "narrate" }
     const model = nameOf(M.model)
@@ -99,19 +102,19 @@ export const executeNarrate = (
       msgs: Message[],
       delivery: ReturnType<typeof narrativeDelivery>,
       req: Pick<NarrateDocument, "wrap">,
-      meta: { trace: readonly MessageTrace[]; wireError?: WireErrorInfo; reading: RequestReading },
+      meta: { trace: readonly MessageTrace[]; wireError?: WireErrorInfo },
       priorParts: readonly { type: "text" | "reasoning"; text: string }[] = [],
     ) =>
       Effect.gen(function* () {
         const t0 = Date.now()
         let sent: CompiledCache | undefined
         /** What the call reports of its request, the same however it ends: as the provider compiled it (cache.ts
-         *  `onSend`), its breakpoints on the traces (no messages when it was cut before it was built), and its reading. */
+         *  `onSend`), its breakpoints on the traces (no messages when it was cut before it was built), and its window. */
         const asked = (): CallRequest => ({
           msgs: sent?.messages ?? [],
           trace: sent ? breakpointed(meta.trace, sent.breakpoints) : meta.trace,
           ...(meta.wireError && { wireError: meta.wireError }),
-          reading: meta.reading,
+          ...(input.window && { window: input.window }),
           ...deliveryMeta(delivery, req),
           ...(sent?.off && { cache: "off" as const }),
         })
@@ -191,24 +194,21 @@ export const executeNarrate = (
         return { parts: done.parts, text: done.text, finishReason: done.finishReason }
       })
     const worn = M.hat === undefined ? undefined : router.hat(M.hat)
-    const wire = { format: M.format, prefill: M.prefill, reasoningBack: M.reasoningBack }
-    const held = input.candidates?.budget ?? windowBudget()
-    /** The request, prepared once for the call and again for its continuation (narrate-request.ts): the budget the
-     *  candidates bring (none outside a story), under the output cap this call states. */
-    const prepare = (continuation?: string) =>
-      prepareNarrate({
-        materials: { ...prompt, hat: worn, wire },
-        candidates: input.candidates,
-        budget: { ...held, model: { ...held.model, output: outputCap(M) } },
-        ...(continuation !== undefined && { continuation }),
-      })
-    const prep = prepare()
-    const delivery = narrativeDelivery(worn, prep.request)
+    const prep = assembleNarrate({
+      ...prompt,
+      hat: worn,
+      wire: {
+        format: M.format,
+        prefill: M.prefill,
+        reasoningBack: M.reasoningBack,
+      },
+    })
+    const delivery = narrativeDelivery(worn, prep)
+    const trace = stripTraceRawText(prep.traces)
     const blank = (parts: Turn["reply"]) => !proseOf(parts).trim()
-    const first = yield* segment(prep.request.messages, delivery, prep.request, {
-      trace: stripTraceRawText(prep.request.traces),
-      ...(prep.request.wireError && { wireError: prep.request.wireError }),
-      reading: prep.reading,
+    const first = yield* segment(prep.messages, delivery, prep, {
+      trace,
+      ...(prep.wireError && { wireError: prep.wireError }),
     })
     // the salvage: prose written stands, nothing written lands nothing
     if (first.error)
@@ -220,15 +220,27 @@ export const executeNarrate = (
     if (first.finishReason !== "length" || !M.prefill || delivery)
       return { kind: "prose", parts: first.parts, proseStatus: "generated" }
     yield* emit({ kind: "stage", phase: "narrate" }) // the same draft goes on: no target
-    // resume with the partial as the assistant's own, in a request prepared again: it is input now, and never cut
-    const next = prepare(first.text)
     const second = yield* segment(
-      next.request.messages,
+      [...prep.messages, { role: "assistant", content: first.text }],
       delivery,
-      next.request,
-      { trace: stripTraceRawText(next.request.traces), reading: next.reading },
+      prep,
+      {
+        trace: [
+          ...trace,
+          {
+            index: prep.messages.length,
+            zone: "tail",
+            subzone: "continuation",
+            role: "assistant",
+            wiredRole: "assistant",
+            contentKind: "text",
+            chars: first.text.length,
+            spans: [],
+          },
+        ],
+      },
       first.parts,
-    )
+    ) // resume with the partial as prefix
     const parts = [...first.parts, ...second.parts]
     if (second.error) return { kind: "prose", parts, proseStatus: "truncated", fault: readFault(second.error) }
     return { kind: "prose", parts, proseStatus: second.cut ? "stopped" : "generated" }

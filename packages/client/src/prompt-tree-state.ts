@@ -426,16 +426,18 @@ export const toolParts = (
 }
 
 /** A preview diagnostic in words, read where it is drawn; one with no words of ours shows the runtime's message. */
-export const diagnosticText = (d: PreviewDiagnostic): string =>
-  d.code === "deliver_needs_tools"
-    ? t("promptTree.diagDeliverNeedsTools")
-    : d.code === "hat_needs_tools"
-      ? t("promptTree.diagHatNeedsTools")
-      : d.code === "reasoning_unsigned"
-        ? t("promptTree.diagReasoningUnsigned")
-        : d.code === "over_capacity"
-          ? t("promptTree.diagOverCapacity")
-          : d.message
+export const diagnosticText = (d: PreviewDiagnostic): string => {
+  switch (d.code) {
+    case "deliver_needs_tools":
+      return t("promptTree.diagDeliverNeedsTools")
+    case "hat_needs_tools":
+      return t("promptTree.diagHatNeedsTools")
+    case "reasoning_unsigned":
+      return t("promptTree.diagReasoningUnsigned")
+    default:
+      return d.message
+  }
+}
 
 export const reusePreviewOutline = (
   previous: PreviewNarrateResult | undefined,

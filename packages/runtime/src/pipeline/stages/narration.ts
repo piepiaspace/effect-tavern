@@ -314,7 +314,7 @@ export const narrationFor = (
         compiledState,
         resolvedTrace: layerTrace,
         state: pre,
-        history: [],
+        history: boundary ? [] : here.history(),
         // what the turn's own steps told before the prose, the facts its command set down with them: the prose is
         // written knowing them, and stands for the facts once it lands (projection.ts `toldLines`)
         ...(told.length && { interlude: told }),
@@ -328,12 +328,11 @@ export const narrationFor = (
         packNames,
       }
       const target: DraftTarget = { parent: f.parent, input: f.said }
-      /** narrate (capabilities/narrate.ts), streamed into the draft at `target`, its request prepared over the path's
-       *  transcript (derived.ts `candidates`): what the turn recalled may cut it further. A passage's opening carries
-       *  none, and is held to the model all the same. */
-      const at = here.candidates()
-      const candidates = boundary ? { ...at, entries: [], outside: () => 0 } : at
-      const n = yield* executeNarrate({ ...prompt, draft: target, candidates }).pipe(bound(calls, emit, signal))
+      /** narrate (capabilities/narrate.ts), streamed into the draft at `target`, over the path's window (derived.ts
+       *  `window`); a passage's opening carries none of it. */
+      const { view } = here.window()
+      const window = boundary ? { budget: view.budget, cut: { tokens: 0, outside: 0 } } : view
+      const n = yield* executeNarrate({ ...prompt, draft: target, window }).pipe(bound(calls, emit, signal))
       if (n.kind === "none") return undefined
       const cut =
         n.proseStatus === "truncated" ? (n.fault ? faulted(n.fault) : { status: "failed" as const }) : undefined

@@ -564,8 +564,8 @@ test("level 3: createStorySession validates CardInput and StoryRows at the bound
     }),
     (e: unknown) => e instanceof TavernError && e.code === "rejected",
   )
-  // A recent transcript budget no story could hold (a ceiling that is no count of tokens, a context of none) is refused
-  for (const budget of [{ ceiling: 0 }, { ceiling: Number.POSITIVE_INFINITY }, { model: { contextTokens: -1 } }])
+  // A recent transcript budget that is no count of tokens, or names anything but a ceiling, is refused
+  for (const budget of [{ ceiling: 0 }, { ceiling: 1.5 }, { ceiling: Number.POSITIVE_INFINITY }, { context: 1_000 }])
     await assert.rejects(
       createStorySession({ card: lighthouseCard, budget }),
       (e: unknown) => e instanceof TavernError && e.code === "rejected",

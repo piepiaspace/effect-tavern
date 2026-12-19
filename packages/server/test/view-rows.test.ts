@@ -1,8 +1,8 @@
 import { test } from "vite-plus/test"
 import { CardId, ModelId, PackId, PersonaId, ProviderId, StoryId } from "@effect-tavern/runtime/src/ids.ts"
 // `data.viewRows` (sqlite-view.ts) and the card view library.ts builds on it: one batch brings the story, the card's
-// local row and origin, the two install defaults, every pack and persona any of them names, and the routing row with the
-// providers its narrate pair and default name; library.ts decides
+// local row and origin, the two install defaults, every pack and persona any of them names, and the routing row;
+// library.ts decides
 // with its own rules. Over every pick and default, the candidates are exactly the rows named, and `library.view` /
 // `storyView` answer what the view answered when it read each row on its own (the reads spelled out below as they
 // were), on the fixture cards and the built-in free chat.
@@ -11,7 +11,6 @@ import { storyPersona, type CardView } from "@effect-tavern/runtime/src/library.
 import { cardView } from "@effect-tavern/runtime/src/session.ts"
 import { standingPlan } from "@effect-tavern/runtime/src/plan.ts"
 import { windowBudget } from "@effect-tavern/runtime/src/budget.ts"
-import { inputTotal } from "@effect-tavern/runtime/src/composition.ts"
 import assert from "node:assert/strict"
 import { chat, loadCard } from "../../runtime/test/cards/index.ts"
 import { open, type Data } from "../src/data.ts"
@@ -49,27 +48,16 @@ const readEach = (lib: Lib, data: Data, card: CardId, story?: StoryId): CardView
     // a story with no turn yet: no knot active, the card's pipeline under the story's policy
     ...(current && {
       plan: standingPlan({ ...(c.pipeline && { card: c.pipeline }), ...(current.policy && { story: current.policy }) }),
-      window: standingWindow(lib, current.id),
+      window: storyWindow(lib, current.id),
     }),
   }
 }
 
-/** A story's reading as the prompt tree's preview resolves it, off the routing and provider tables read on their own:
- *  the request a turn there would send (runtime capabilities/narrate-request.ts). */
+/** A story's window as the prompt tree's preview resolves it, off the routing row read on its own. */
 const storyWindow = (lib: Lib, id: StoryId) => {
   const shown = lib.preview({ facet: "story", storyId: id })
   assert.ok(shown.facet === "story")
-  return shown.reading
-}
-
-/** The window as a view shows it: the baseline reading, which a turn's own request only ever cuts further. */
-const standingWindow = (lib: Lib, id: StoryId) => {
-  const last = storyWindow(lib, id)
-  const view = lib.storyView(id).window!
-  assert.deepEqual([view.window.reading, view.window.budget], ["baseline", last.window.budget])
-  assert.ok(view.window.cut.outside <= last.window.cut.outside)
-  assert.ok(inputTotal(view.input) <= inputTotal(last.input))
-  return view
+  return shown.story.window
 }
 
 const kit = PackId.make("kit")
@@ -192,48 +180,29 @@ test("an explicit card is the card read: a story of another card, or a card not 
   data.close()
 })
 
-test("viewRows brings the providers the narrate pair and the default name, and a story's window is budgeted by them", () => {
+test("a story's window is cut to the routing row's ceiling alone, whatever model narrate runs on", () => {
   const data = open(":memory:")
   const lib = library({ data })
   lib.cards.install({ ...chat, id: CardId.make("chat") }, { via: "file" })
   const story = data.stories.create(CardId.make("chat"), null, true, null)
-  const provider = (id: string, contextTokens: number) =>
+  for (const id of ["narrator", "main"])
     lib.providers.put({
       id: ProviderId.make(id),
       name: id,
       enabled: true,
       defaultFormat: "anthropic",
       endpoints: { anthropic: { url: `https://${id}.example` } },
-      models: [{ id: ModelId.make("m"), contextTokens }],
+      models: [{ id: ModelId.make("m") }],
     })
-  provider("narrator", 200_000)
-  provider("main", 64_000)
-  provider("aside", 1_000_000)
-  const rows = () => data.viewRows({ cardId: CardId.make("chat"), storyId: story, held: [] })
-  assert.deepEqual(rows().providers, [], "nothing routed: no provider comes along")
   data.routing.write({
     default: { provider: ProviderId.make("main"), model: ModelId.make("m") },
     stages: { narrate: { provider: ProviderId.make("narrator"), model: ModelId.make("m") } },
     budget: { ceiling: null },
   })
-  assert.deepEqual(sorted(rows().providers), ["main", "narrator"])
-  // narrate's model holds both readings: the view's over the baseline request, the preview's over the turn's own,
-  // which carries a little more and so leaves a little less room
   const window = lib.storyView(story).window!
-  const last = storyWindow(lib, story)
-  const narrate = windowBudget({ contextTokens: 200_000 }, { install: { ceiling: null } })
-  assert.deepEqual([window.window.budget, last.window.budget], [narrate, narrate], "narrate's")
-  assert.ok(inputTotal(window.input) > 0 && inputTotal(last.input) >= inputTotal(window.input))
-  assert.ok(window.window.fit.room! >= last.window.fit.room!)
-  assert.deepEqual(
-    [window.window, last.window].map((w) => [w.cut.tokens, w.cut.cutAfter, w.reading]),
-    [
-      [0, undefined, "baseline"],
-      [0, undefined, "request"],
-    ],
-    "an empty story keeps its whole transcript either way, each reading saying which it is",
-  )
+  assert.deepEqual(window, storyWindow(lib, story))
+  assert.deepEqual(window, { budget: windowBudget({ install: { ceiling: null } }), cut: { tokens: 0, outside: 0 } })
   data.routing.write({ ...data.routing.read()!, budget: { ceiling: 6000 } })
-  assert.deepEqual(lib.storyView(story).window!.window.budget.player, 6000)
+  assert.deepEqual(lib.storyView(story).window!.budget, windowBudget({ install: { ceiling: 6000 } }))
   data.close()
 })

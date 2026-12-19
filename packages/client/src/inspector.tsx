@@ -92,7 +92,7 @@ import { KeyValues, Reading, Value } from "./readings.tsx"
 import { StageFailure } from "./stage-failures.tsx"
 import { SearchField, Segment, WrapMark } from "./controls.tsx"
 import { Marked, RequestView } from "./request-view.tsx"
-import { RequestReading } from "./request-reading.tsx"
+import { WindowTag } from "./budget-fields.tsx"
 import { previewFromPlay, sourceDestination } from "./prompt-tree-state.ts"
 import { channelOf, fields, lineOf, versions, whens, type Element } from "./record.ts"
 import { openSettings } from "./settings-navigation.ts"
@@ -773,7 +773,7 @@ const Detail = (props: {
   }
   const views = createMemo((): View[] => [
     "result",
-    ...(call()?.msgs.length || call()?.reading ? (["prompt"] as const) : []),
+    ...(call()?.msgs.length ? (["prompt"] as const) : []),
     ...(raw() ? (["json"] as const) : []),
   ])
   // the reader's pick of a view holds only under the query it was made with: a new query opens where its marks are
@@ -965,26 +965,30 @@ const Detail = (props: {
             <Match when={is(of(), "step")}>{(x) => <StepDetail step={x().step} facts={facts()} q={props.q} />}</Match>
           </Switch>
         </TabsPanel>
-        <Show when={call()?.msgs.length || call()?.reading ? call() : undefined}>
+        <Show when={call()?.msgs.length ? call() : undefined}>
           {(c) => (
             <TabsPanel value="prompt" class="dbody">
               <Show when={view() === "prompt"}>
-                <Show when={c().reading}>{(r) => <RequestReading reading={r()} reported={c().usage.input} />}</Show>
-                <Show when={c().msgs.length}>
-                  <RequestView
-                    compact
-                    messages={c().msgs}
-                    traces={c().trace}
-                    tool={c().tool}
-                    wrap={c().wrap}
-                    cache={c().cache ?? (c().wrap ? "off" : undefined)}
-                    wireError={c().wireError}
-                    deliver={c().deliver}
-                    q={props.q}
-                    resolveDestination={whereOf}
-                    onJump={jump}
-                  />
+                <Show when={c().window}>
+                  {(w) => (
+                    <div class="flex flex-wrap gap-1 select-none">
+                      <WindowTag view={w()} />
+                    </div>
+                  )}
                 </Show>
+                <RequestView
+                  compact
+                  messages={c().msgs}
+                  traces={c().trace}
+                  tool={c().tool}
+                  wrap={c().wrap}
+                  cache={c().cache ?? (c().wrap ? "off" : undefined)}
+                  wireError={c().wireError}
+                  deliver={c().deliver}
+                  q={props.q}
+                  resolveDestination={whereOf}
+                  onJump={jump}
+                />
               </Show>
             </TabsPanel>
           )}

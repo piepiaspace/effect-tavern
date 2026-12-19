@@ -4,7 +4,7 @@
 // story a tavern holds, over its routes. Same commands, same events.
 import { readFault } from "@effect-tavern/provider/src/fault.ts"
 import { NoModel } from "@effect-tavern/provider/src/providers.ts"
-import { requestedSource, WindowRequest } from "@effect-tavern/runtime/src/budget.ts"
+import { requestedBudget, WindowRequest } from "@effect-tavern/runtime/src/budget.ts"
 import { Card, decodeCard } from "@effect-tavern/runtime/src/card.ts"
 import { StoryRows as StoryRowsSchema } from "@effect-tavern/runtime/src/capabilities/prompt.ts"
 import { RunId } from "@effect-tavern/runtime/src/ids.ts"
@@ -72,8 +72,8 @@ export interface LocalStory {
   readonly rows?: StoryRows
   /** The player's stage policy, the outer clamp over the card, its knots and any command. */
   readonly policy?: PipelinePolicy
-  /** The recent transcript's budget: the player's ceiling in tokens (none or null: no ceiling) and what the narrate
-   *  model declares of its context and output (none: unknown, nothing to bound by). Absent, the whole epoch is kept. */
+  /** The recent transcript's budget: the player's ceiling in tokens (none or null: no ceiling). Absent, the whole
+   *  epoch is kept. */
   readonly budget?: typeof WindowRequest.Encoded
   /** Runs the card's code and Code Mode (`@effect-tavern/sdk/sandbox`). */
   readonly sandbox?: Sandbox
@@ -139,7 +139,7 @@ const local = (o: LocalStory): Effect.Effect<StorySession, TavernError, Scope.Sc
       }),
       catch: (e) => new TavernError({ code: "rejected", message: e instanceof Error ? e.message : String(e) }),
     })
-    const source = requestedSource(budget)
+    const held = requestedBudget(budget)
     const store = o.store ?? createStoryStore()
     const { model, decision, sandbox } = o
     const policy = o.policy && stripUndefined(o.policy)
@@ -156,7 +156,7 @@ const local = (o: LocalStory): Effect.Effect<StorySession, TavernError, Scope.Sc
           model: (phase) => resolveModel(phase),
           ...(decision && { decision: () => decisionOf(decision) }),
           store,
-          window: () => source,
+          budget: () => held,
           ...(sandbox && { preparePure: sandbox.preparePure, runCodeModeEffect: sandbox.runCodeMode }),
           evidence: storyEvidence(store, () => session.log),
           ...(policy && { storyPolicy: () => policy }),

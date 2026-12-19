@@ -189,7 +189,6 @@ export const previewer =
             deliver,
             reasoningBack: caps.reasoningBack,
             cache: p.cache,
-            contextTokens: m.contextTokens,
             providerId: p.id,
             providerName: p.name,
             modelId: m.id,
@@ -209,8 +208,8 @@ export const previewer =
         : { prefill: true, tools: true, deliver, reasoningBack: true, routingSource: "none" }
     const preview = previewNarrate({
       ...at,
-      // Reuse the routing and provider already fetched instead of querying them again.
-      budget: budgetIn(rawRouting, (id) => (entry?.p.id === id ? entry.p : undefined)),
+      // the routing row already fetched, not read again
+      budget: budgetIn(rawRouting),
       ...(wornHat && { hat: wornHat }),
       connection: wornHat ? { ...meta, hatId: wornHat.id, hatName: wornHat.name } : meta,
       ...(req.input !== undefined && { input: req.input }),

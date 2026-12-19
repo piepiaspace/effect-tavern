@@ -11,6 +11,7 @@ import { read } from "./bridge.ts"
 import { identify } from "@effect-tavern/provider/src/names.ts"
 import { Menu, Stepper, Switch, Tick, WrapMark, Segment } from "./controls.tsx"
 import { Family } from "./family.tsx"
+import { WindowTag } from "./budget-fields.tsx"
 import { Back, EyeOff, Fold, Next, Plugs, Swipe, Warning } from "./icons.tsx"
 import { t, type Key } from "./i18n.ts"
 import { close, openPreviewEditor, openStoryPage } from "./pages.ts"
@@ -28,7 +29,6 @@ import {
   sourceDestination,
   type PromptTreeMemory,
 } from "./prompt-tree-state.ts"
-import { RequestReading } from "./request-reading.tsx"
 import { RequestView, SourceDetailCard, wrappedExpandKey } from "./request-view.tsx"
 import { openSettings, pickedAtom } from "./settings-navigation.ts"
 import { activeOf, tabs } from "./tab-state.ts"
@@ -212,7 +212,7 @@ export const PromptTreePage = () => {
         inputNote: m.inputNote,
         inputInvoke: m.inputInvoke,
         live: liveLog(),
-        conn: stampOf(route()), // the narrate model, its hat and the budget
+        conn: stampOf(route()), // the narrate model, its hat and the recent transcript's ceiling
         m,
       }
     },
@@ -796,7 +796,6 @@ export const PromptTreePage = () => {
                   </Show>
                 </div>
 
-                <RequestReading reading={r().reading} />
                 <Show when={r().connection.routingSource === "none"}>
                   <div class={[ALERT, "bg-alpha-1 text-ink-2"]}>
                     <span>{t("promptTree.noConnectionNote")}</span>
@@ -866,8 +865,9 @@ export const PromptTreePage = () => {
                                   n: earlier.turns,
                                   boundary: earlier.boundary,
                                 })
-                              if (item().reason === "outside_window")
-                                return t("promptTree.turnsOutsideWindow", { n: r().reading.window.cut.outside })
+                              const cut = r()
+                              if (cut.facet === "story" && item().reason === "outside_window")
+                                return t("promptTree.turnsOutsideWindow", { n: cut.story.window.cut.outside })
                               return item().detail
                             }
                             return (
@@ -1127,6 +1127,7 @@ export const PromptTreePage = () => {
                   {(st) => (
                     <div class="flex flex-wrap gap-1 select-none">
                       <span class="tag mono">{t("promptTree.turnCount", { n: st().turnCount })}</span>
+                      <WindowTag view={st().window} />
                       <Show when={st().settlementFailed}>
                         <span class="tag warn">{t("promptTree.settlementFailed")}</span>
                       </Show>

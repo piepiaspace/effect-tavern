@@ -320,7 +320,7 @@ test("Exact SDK message parity: makeSession live `narrate` vs previewNarrate + w
       card,
       rows: () => rows,
       hat: (id) => (id === hat.id ? hat : undefined),
-      window: () => ({ budget: windowBudget({ contextTokens: 128000 }) }),
+      budget: () => windowBudget(),
       model: (phase) => {
         const m = fake((o) => {
           if (phase === "narrate") {
@@ -371,7 +371,6 @@ test("Exact SDK message parity: makeSession live `narrate` vs previewNarrate + w
           prefill: format !== "anthropic",
           reasoningBack: format !== "anthropic",
           cache: format === "anthropic" ? "1h" : undefined,
-          contextTokens: 128000,
         },
         facet: "story",
         storyId: StoryId.make(1),
@@ -412,7 +411,6 @@ test("Exact SDK message parity: makeSession live `narrate` vs previewNarrate + w
           prefill: format !== "anthropic",
           reasoningBack: format !== "anthropic",
           cache: format === "anthropic" ? "1h" : undefined,
-          contextTokens: 128000,
         },
         facet: "story",
         storyId: StoryId.make(1),
@@ -438,7 +436,6 @@ test("Exact SDK message parity: makeSession live `narrate` vs previewNarrate + w
           prefill: format !== "anthropic",
           reasoningBack: format !== "anthropic",
           cache: format === "anthropic" ? "1h" : undefined,
-          contextTokens: 128000,
         },
         facet: "story",
         storyId: StoryId.make(1),

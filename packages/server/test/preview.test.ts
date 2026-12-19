@@ -91,7 +91,7 @@ test("POST /preview card/hat facets, unsaved candidates, routing/connection meta
       defaultFormat: "anthropic",
       endpoints: { anthropic: { url: "https://api.anthropic.com" } },
       cache: "1h",
-      models: [{ id: ModelId.make("claude-test"), contextTokens: 128000 }],
+      models: [{ id: ModelId.make("claude-test") }],
     })
     lib.routing.write({ stages: { narrate: { provider: "anthropic-nosecret", model: "claude-test" } } })
 
@@ -110,7 +110,6 @@ test("POST /preview card/hat facets, unsaved candidates, routing/connection meta
     assert.equal(hatBody.connection.format, "anthropic")
     assert.equal(hatBody.connection.routingSource, "stage")
     assert.equal(hatBody.connection.hatId, "unsaved-hat")
-    assert.equal(hatBody.connection.contextTokens, 128000)
     assert.equal(hatBody.wireError?.code, "prefill_disallowed")
     assert.equal(lib.hats.list().length, 0)
 

@@ -290,8 +290,6 @@ const en: Dict = {
   models: {
     addModel: "Add model",
     compat: "Protocol compatibility",
-    contextWindow: "Context window",
-    contextWindowHint: "Defaults to 1M.",
     defaultFormat: "Default ({format})",
     effort: "Thinking effort",
     effortHigh: "High",
@@ -753,32 +751,14 @@ const en: Dict = {
   budget: {
     title: "Recent transcript",
     unlimited: "No limit",
-    keeps: "Keeps up to {tokens} tokens",
-    none: "No limit on the recent transcript",
-    context: "model context {tokens}",
-    output: "reply cap {tokens}",
-  },
-  reading: {
-    title: "Input reading",
-    estimated: "Input ≈ {tokens}",
-    estimatedTip: "Tokens estimated from characters",
-    reported: "reported {tokens}",
-    reportedTip: "Input tokens the provider reported",
-    part: {
-      head: "Head",
-      history: "Recent transcript",
-      turn: "This turn",
-      tail: "Tail",
-      tool: "Delivery tool",
-    },
-    ceiling: "Ceiling {tokens} ({by})",
-    unbound: "No ceiling",
-    outside: "{n|earlier turn|earlier turns} not sent",
-    byPlayer: "your setting",
-    byDefault: "the app's default",
-    byModel: "cut to the model's context",
-    roomTip: "Context {context} − reply cap {reply} − the rest {rest} = {room}",
-    over: "over the model's context by about {tokens}",
+    keeps: "Every turn, the narrator reads up to {tokens} tokens of recent story",
+    none: "Every turn, the narrator reads the recent story with no limit",
+    window: "Recent {tokens}",
+    windowOf: "Recent {tokens} / {ceiling}",
+    cutAfter: "after #{n}",
+    byPlayer: "Your ceiling",
+    byDefault: "The app's default ceiling",
+    outside: "{n|earlier turn|earlier turns} not read this turn",
   },
   policy: {
     title: "Stages",
@@ -1094,8 +1074,6 @@ const en: Dict = {
       "This template includes tool handshake messages, which the selected model connection does not support",
     diagPrefillDisallowed:
       "This request ends with an assistant message, which is disabled on the selected model connection",
-    diagOverCapacity:
-      "With no recent transcript left, the request and its reply cap still pass the model's context; it is sent as it is",
     diagReasoningUnsigned:
       "The anthropic format only takes back signed reasoning: written or unsigned reasoning is not sent",
     upstreamSkipped: "lookup / direct not run",

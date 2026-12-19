@@ -5,7 +5,7 @@ import { Rejected } from "./rejected.ts"
 import { NoModel, ConnectionError } from "@effect-tavern/provider/src/providers.ts"
 import { turnDetail, type ActiveContextView, type TimelineNode } from "./projection.ts"
 import type { TimelineSnapshot } from "./api.ts"
-import { windowBudget, WindowSetting, type RequestReading, type WindowSource } from "./budget.ts"
+import { windowBudget, WindowSetting, type WindowBudget, type WindowView } from "./budget.ts"
 import type { OnExchange, Exchange } from "@effect-tavern/provider/src/exchange.ts"
 import { ModelError, type Usage, type Fault } from "@effect-tavern/provider/src/fault.ts"
 import type { Message, Model, Part } from "@effect-tavern/provider/src/call.ts"
@@ -110,9 +110,9 @@ export type Event =
       wrap?: WrapTrace
       /** `"off"` when the call wrote no cache (provider cache.ts: the connection's `"off"`, a hat's wrap, or a one-shot). */
       cache?: "off"
-      // narrate: the request's reading (budget.ts `RequestReading`), its window and its input by part, as the one
-      // request preparation made it (capabilities/narrate-request.ts); absent on calls stored before it
-      reading?: RequestReading
+      // narrate in a story: the recent transcript's window its history was cut to (budget.ts `WindowView`); absent on
+      // calls stored before it and on an outside caller's, whose history goes as given
+      window?: WindowView
     }
   | ({ kind: "change" } & Change) // the log moved: a node landed or was amended, nodes dropped, and where head is now
 /** A call as an action reports it: on the stream, and filed with the node it belongs to (`Filed`). */
@@ -158,7 +158,7 @@ export const makeSession = ({
   decision: decisionFor,
   store,
   hat,
-  window: sourceOf = () => ({ budget: windowBudget() }),
+  budget: budgetOf = () => windowBudget(),
   preparePure,
   runCodeModeEffect,
   evidence,
@@ -177,10 +177,9 @@ export const makeSession = ({
   decision?: (onExchange?: OnExchange) => BoundDecision | undefined
   store?: Store // the log's persistence, with the calls filed beside each node; none = in memory
   hat?: (id: string) => Hat | undefined // a connection's hat by id, read per request (library.ts); none = no hat
-  // where the window comes from, read on every request (library.ts: the narrate model's entry, the player's ceiling,
-  // the hat and wire narrate would carry, so an edit of any is in force from the next request); none: no bound, the
-  // whole epoch kept. Tests pass a small ceiling to cut short scripted prose
-  window?: () => WindowSource
+  // the recent transcript's budget, read on every request (library.ts: the player's ceiling, so an edit is in force
+  // from the next request); none: no ceiling, the whole epoch kept. Tests pass a small ceiling to cut short prose
+  budget?: () => WindowBudget
   /** Optional QuickJS pure-logic compiler for inline `Card` values with `card.logic`. */
   preparePure?: (source: string) => PureInvoker
   /** Optional QuickJS Tier 1 Code Mode runner for off-stage stages. */
@@ -202,8 +201,8 @@ export const makeSession = ({
 
   /** Everything one assembly decides, over the story's state. A turn takes one before its stream starts and keeps it
    *  through record, its theaters and its passage; a synchronous read takes one per call. */
-  const scope = (A: Assembly, source: () => WindowSource = sourceOf) => {
-    const derived = derivedFor(core, A, source)
+  const scope = (A: Assembly, budget: () => WindowBudget = budgetOf) => {
+    const derived = derivedFor(core, A, budget)
     const pipeline = pipelineFor(
       A,
       story,
@@ -360,11 +359,11 @@ export const makeSession = ({
       const A = assembly()
       return scope(A).prepareMotifs(id, () => active() && assembly() === A)
     },
-    /** The plan a line at the head would freeze (plans.ts `ahead`) and the window it stands on before its lookup
-     *  (derived.ts `window`, the baseline reading), under the rows and the window's source the caller read. */
-    standing: (r: Rows, stages: PipelinePolicy | undefined, source: WindowSource) => {
-      const S = scope(assembly(r), () => source)
-      return { plan: S.ahead(held.log.head, stages), window: S.derived.at(chain(held.log.head)).window().reading }
+    /** The plan a line at the head would freeze (plans.ts `ahead`) and the window it stands on (derived.ts
+     *  `window`), under the rows and the budget the caller read. */
+    standing: (r: Rows, stages: PipelinePolicy | undefined, budget: WindowBudget) => {
+      const S = scope(assembly(r), () => budget)
+      return { plan: S.ahead(held.log.head, stages), window: S.derived.at(chain(held.log.head)).window().view }
     },
     /** The plan as it stands at a landed node, for the work that follows it outside its turn (plans.ts `planAt`): its
      *  `offstage` opens motifs there, its `dream` the story's own dreams. */

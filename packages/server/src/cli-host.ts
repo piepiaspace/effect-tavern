@@ -65,7 +65,7 @@ export interface CliHost {
   wearName(story: StoryId, user: string): Promise<void>
   /** Set a story's stage policy whole (`null` clears it: every stage follows the card). */
   setPolicy(id: StoryId, policy: PipelinePolicy | null): Promise<StoryRow>
-  /** The install's window budget, every story's (a story's reading rides its view, `card`). */
+  /** The install's recent transcript budget, every story's (a story's window rides its view, `card`). */
   budget(): Promise<WindowBudget>
   /** The install's ceiling (`undefined`: the default), written into the routing row beside what it holds. */
   setBudget(budget: WindowSetting | undefined): Promise<void>

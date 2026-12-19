@@ -96,11 +96,11 @@ const model = () => scripted
 // No ceiling until the loop brings one: `keepTwo` sets it to what the last two exchanges before a turn cost, so that
 // turn's narrator reads those two and no more.
 let budget: WindowBudget = { ...windowBudget(), stride: 1 }
-const S = makeSession({ card: full, rows: () => player, model, window: () => ({ budget }) }) // the RPG card
+const S = makeSession({ card: full, rows: () => player, model, budget: () => budget }) // the RPG card
 const keepTwo = (head: NodeId) => {
   const exchanges = projectModelTranscript(Log.chain(S.log, head)).slice(-2)
   assert.ok(exchanges.every((e) => e.kind === "exchange"))
-  budget = { ...budget, player: exchanges.reduce((s, e) => s + e.tokens, 0) }
+  budget = { ...budget, ceiling: exchanges.reduce((s, e) => s + e.tokens, 0) }
 }
 test("scripted turns preserve streaming, state, deliveries, caching and branch edits", async () => {
   assert.equal(S.meta.hasPlayerCharacter, true) // the default channel the client opens on: undeclared is act
@@ -276,7 +276,7 @@ test("scripted turns preserve streaming, state, deliveries, caching and branch e
     const v7b = str(lastNarr())
     assert.deepEqual([t7b.parent, t7b.input], [t6.id, t7.input])
     assert.ok(v7b.includes(prose(t5)) && v7b.includes(prose(t6)) && !v7b.includes(prose(t2)))
-    budget = { ...budget, player: null }
+    budget = { ...budget, ceiling: null }
 
     // Reword keeps the frozen direction and deliveries under the same parent.
     i = calls().length

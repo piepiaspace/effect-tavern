@@ -350,7 +350,7 @@ const SettingsGroup = HttpApiGroup.make("settings")
   .add(put("setDecision", "/decision", ok<DecisionConfigType | null>(), { payload: DecisionConfig }))
   .add(post("testDecision", "/decision/test", ok<DecisionProbe>()))
   .add(get("routing", "/routing", ok<RoutingType>()))
-  // the install's window budget as resolved (a story's reading rides its view, library.ts `CardView.window`)
+  // the install's recent transcript budget as resolved (a story's window rides its view, library.ts `CardView.window`)
   .add(get("budget", "/budget", WindowBudget))
   .add(put("setRouting", "/routing", ok<RoutingType>(), { payload: Routing }))
 

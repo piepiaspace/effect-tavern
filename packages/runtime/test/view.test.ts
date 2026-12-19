@@ -16,7 +16,6 @@ import { makeSession } from "../src/session.ts"
 import { bunRunCodeModeEffect } from "../support/sandbox.ts"
 import { defaultAnswer, readStage } from "../support/script.ts"
 import { fields, openings, view } from "../src/view.ts"
-import { inputTotal } from "../src/composition.ts"
 import { cardFile, cardNames, loadCard, starter as player } from "./cards/index.ts"
 import { runCard } from "./command.ts"
 
@@ -46,18 +45,13 @@ const sent = (phase: string) => calls.get(phase)!.map(text)
 const at = (stage: "narrate" | "lookup" | "record") =>
   view(yandao, player, { greeting: 1, state: { 局势: "8" }, note: "继续", stage })
 
-// narrate: the document is the one the session sends, made by the turn's own preparation, its reading beside it, and
-// every active fragment printed in `head` is in it
+// narrate: the document is the one the session sends, made by the turn's own preparation, and every active fragment
+// printed in `head` is in it
 const n = at("narrate")
 test("the view shows the narrate document the session sends", () => {
   assert.deepEqual(n.state, { 局势: 8, 起点: "血案", 记事: [] })
   assert.deepEqual(n.doc.map(text), sent("narrate"))
-  assert.equal(n.total, inputTotal(n.reading!.input))
-  assert.ok(n.reading!.input.history > 0, "the greeting rides it as the recent transcript")
-  assert.match(
-    n.text,
-    /── narrate document: \d+ messages, ~\d+ tokens \(head \d+, history \d+, turn \d+, tail \d+, tool 0\) ──/,
-  )
+  assert.match(n.text, /── narrate document: \d+ messages, ~\d+ tokens ──/)
   const on = n.sections[0].text.split(/\n(?=\[)/).filter((f) => !f.split("\n")[0].endsWith("(off)"))
   const head = on.map((f) =>
     f

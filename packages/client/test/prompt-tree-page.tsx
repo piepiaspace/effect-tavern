@@ -85,7 +85,7 @@ const storyFor = (nodeId?: number | null) =>
     nodeId: nodeId == null ? null : NodeId.make(nodeId),
     branchHead: NodeId.make(6),
     // a recent transcript of four short turns: the two before them fall outside it
-    budget: windowBudget({}, { install: { ceiling: 16 } }),
+    budget: windowBudget({ install: { ceiling: 16 } }),
     storyPath: nodeId === null ? [] : nodeId === undefined ? storyPath : storyPath.slice(0, nodeId),
   })
 const requests: { facet: string; hatId?: string; cardId?: string }[] = []
@@ -307,18 +307,18 @@ async function run() {
       throw Error("Missing folded history detail")
     if (root.querySelector(".pt-omitted-detail .rv-jump")?.textContent !== t("promptTree.jumpTimeline"))
       throw Error("Folded history should open the timeline")
-    // the request's reading: its input by part, and the recent transcript under the player's ceiling of 16
-    const reading = root.querySelector(`.pt-main [role="group"][aria-label="${t("reading.title")}"]`)?.textContent ?? ""
-    if (
-      ![
-        t("reading.ceiling", { tokens: "16", by: t("reading.byPlayer") }),
-        t("reading.outside", { n: 2 }),
-        t("reading.part.head"),
-        t("reading.part.history"),
-      ].every((w) => reading.includes(w)) ||
-      reading.includes(t("reading.reported", { tokens: "" }).trim())
+    // the story's window, in its header beside the turn count: the recent transcript under the player's ceiling of 16
+    const shownPreview = storyFor()
+    if (shownPreview.facet !== "story") throw Error("a story preview")
+    const shownWindow = shownPreview.story.window
+    const windowTag = [...root.querySelectorAll<HTMLElement>(".tag")].find(
+      (el) => el.getAttribute("data-tip") === [t("budget.byPlayer"), t("budget.outside", { n: 2 })].join(" · "),
     )
-      throw Error(`The story's reading should show the window and parts, and no reported count: ${reading}`)
+    if (
+      !windowTag?.textContent?.endsWith(t("budget.cutAfter", { n: shownWindow.cut.cutAfter! })) ||
+      shownWindow.cut.outside !== 2
+    )
+      throw Error(`The story's header should show its window: ${windowTag?.textContent}`)
 
     // Cold-switching to another branch node in the same story keeps the outline and header mounted without flashing blank.
     const headMsg = root.querySelector(".rv-msg")!

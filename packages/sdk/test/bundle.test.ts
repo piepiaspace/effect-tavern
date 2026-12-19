@@ -32,15 +32,14 @@ test.each(subpaths)("%s bundles for a browser with no Node, Bun, SQLite or WebAs
 /** The subpaths that ask no model, and what each may weigh. The prompt compiler carries every stage's own document
  *  code (the stage and the compiler call the same functions) and none of their runs (no engine, no door it does not
  *  open), so it weighs more than a door to a tavern: narrate's document alone (the request, the state's schema, the
- *  layers, the prompts) is some 93 KB of it, the fold every reader of a story's state lands through (its completion of
- *  what card.logic owns, state-authority.ts) some 4 KB more, and the one preparation every narrate request is made by,
- *  the window's baseline included (runtime capabilities/narrate-request.ts), some 3 KB beside the estimate it replaced. */
+ *  layers, the prompts) is some 93 KB of it, and the fold every reader of a story's state lands through (its completion of
+ *  what card.logic owns, state-authority.ts) some 4 KB more. */
 const modelFree: Record<string, number> = {
   ".": 100_000,
   "./world": 100_000,
   "./world/effect": 100_000,
-  "./prompt": 168_000,
-  "./prompt/effect": 168_000,
+  "./prompt": 163_000,
+  "./prompt/effect": 163_000,
   "./frontend": 260_000, // a view's TypeScript stripped in the page (sucrase, some 200 KB of it)
   "./frontend/host": 40_000, // host + document assembly with no TypeScript transpiler
 }

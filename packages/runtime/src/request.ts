@@ -662,9 +662,8 @@ const wrapNarrate = (
   }
 }
 
-/** One message of narrate's history as it goes out (its reasoning with it under `reasoningBack`): the one rendering,
- *  which the request preparation also prices an entry by (capabilities/narrate-request.ts). */
-export const historyMessage = (m: Msg, w: Pick<Wire, "reasoningBack">) => {
+/** One message of narrate's history as it goes out (its reasoning with it under `reasoningBack`). */
+const historyMessage = (m: Msg, w: Pick<Wire, "reasoningBack">) => {
   const source: SourceRef = m.source ?? {
     kind: "story",
     label: m.role === "user" ? "turn.input" : "turn.reply",

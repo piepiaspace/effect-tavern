@@ -28,7 +28,7 @@ const sandbox = await prepareSandbox(
   await Bun.file(new URL(import.meta.resolve("quickjs-wasi/quickjs.wasm"))).arrayBuffer(),
 )
 
-test("the window measures the transcript alone; the standing head is counted beside it, Zone 4 deliveries in neither", () => {
+test("the window measures the transcript alone: neither the standing head nor Zone 4 deliveries count against it", () => {
   const card: Card = {
     ...chat,
     fiction: [{ id: "f1", role: "system", text: "Standing world lore. ".repeat(40) }],
@@ -36,7 +36,7 @@ test("the window measures the transcript alone; the standing head is counted bes
   const A = assemble(prepareCard(card, 0), {})
   const D = makeDerived(
     () => A,
-    () => ({ budget: windowBudget({ contextTokens: 3000 }) }),
+    () => windowBudget(),
   )
   const t0: Turn = {
     id: NodeId.make(0),
@@ -61,19 +61,14 @@ test("the window measures the transcript alone; the standing head is counted bes
       },
     ],
   }
-  const wPlain = D.at([t0]).window().reading
-  const wDelivered = D.at([t0WithHugeDelivery]).window().reading
+  const wPlain = D.at([t0]).window().view
+  const wDelivered = D.at([t0WithHugeDelivery]).window().view
   assert.equal(
-    wPlain.window.cut.tokens,
+    wPlain.cut.tokens,
     projectModelTranscript([t0])[0].tokens,
-    "the window holds the transcript's own tokens",
+    "the window holds the transcript's own tokens, the card's standing fiction outside it",
   )
-  assert.ok(wPlain.input.head > 200, "the standing head, the card's fiction in it, is counted beside the history")
-  assert.deepEqual(
-    [wDelivered.window.cut, wDelivered.input],
-    [wPlain.window.cut, wPlain.input],
-    "Zone 4 deliveries inflate neither: they are the turn's, counted when its request is assembled",
-  )
+  assert.deepEqual(wDelivered.cut, wPlain.cut, "Zone 4 deliveries are the turn's, never the window's")
 })
 
 test("parent Turn.motifs are projected into narrate Zone 4 when echo is enabled and not on a boundary", async () => {

@@ -337,7 +337,7 @@ test("FR-6: twenty steps keep twenty nodes, read as one interlude, and leave the
     rows: () => plain,
     model,
     preparePure: bunPreparePure,
-    window: () => ({ budget: policy }),
+    budget: () => policy,
   })
   laid(S, { text: "The road begins." })
   for (const i of [1, 2, 3, 4]) await go(S.perform({ kind: "advance", input: { text: `Say ${i}.` } }))
@@ -358,7 +358,7 @@ test("FR-6: twenty steps keep twenty nodes, read as one interlude, and leave the
   const path = Log.chain(S.log, steps[19])
   const entries = projectModelTranscript(path)
   // room for all but the greeting: the four exchanges and the interlude after them
-  policy = { ...policy, player: sum(entries) - entries[0].tokens, stride: 1 }
+  policy = { ...policy, ceiling: sum(entries) - entries[0].tokens, stride: 1 }
   await go(S.perform({ kind: "advance", input: { text: "How do you fare?" } }))
 
   const nodes = S.timeline().nodes
@@ -412,13 +412,12 @@ test("the same path and budget cut the same live, in a preview and after a resta
     const d = readStage(o)
     return d.phase === "narrate" ? { text: "The mist thickens around the stone pier. ".repeat(3) } : defaultAnswer(d)
   })
-  const open = () =>
-    makeSession({ card: chat, rows: () => ({}), model: () => model, store, window: () => ({ budget: policy }) })
+  const open = () => makeSession({ card: chat, rows: () => ({}), model: () => model, store, budget: () => policy })
   const S = open()
   laid(S, { text: "The pier." })
   const one = await go(S.perform({ kind: "advance", input: { text: "Turn 1." } }))
   const each = projectModelTranscript(Log.chain(S.log, one.id))[1].tokens
-  policy = { ...whole, player: Math.floor(3.5 * each) }
+  policy = { ...whole, ceiling: Math.floor(3.5 * each) }
   let parent = one.id
   for (const i of [2, 3, 4, 5, 6])
     parent = (await go(S.perform({ kind: "advance", parent, input: { text: `Turn ${i}.` } }))).id

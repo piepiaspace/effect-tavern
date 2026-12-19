@@ -86,15 +86,7 @@ export async function verifyWritingControls(agent: ReturnType<typeof createAgent
       // the story's plan as the server resolves it, the story's policy over the card's default
       ...(inStory && {
         plan: standingPlan({ story: storyRow.policy ?? undefined }),
-        window: {
-          window: {
-            budget: windowBudget({}, { defaultCeiling: APP_DEFAULT_RECENT_TOKENS }),
-            cut: { tokens: 0, outside: 0, binds: "none" as const },
-            fit: { room: null, over: 0 },
-            reading: "baseline" as const,
-          },
-          input: { head: 0, history: 0, turn: 0, tail: 0, tool: 0 },
-        },
+        window: { budget: windowBudget({ defaultCeiling: APP_DEFAULT_RECENT_TOKENS }), cut: { tokens: 0, outside: 0 } },
       }),
     }
   }

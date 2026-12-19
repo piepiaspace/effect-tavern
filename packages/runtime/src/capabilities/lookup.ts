@@ -4,7 +4,7 @@
 // hands in its compiled handles (its derived view at the branch, its engine), a caller JSON compiled here.
 import { Effect, Option, Schema } from "effect"
 import { assemble, prepareCard } from "../assembly.ts"
-import { requestedSource, WindowRequest } from "../budget.ts"
+import { requestedBudget, WindowRequest } from "../budget.ts"
 import { Card } from "../card.ts"
 import type { DeliverySnapshot } from "../context.ts"
 import type { ContextEngine } from "../context-engine/index.ts"
@@ -46,9 +46,9 @@ export const LookupInput = Schema.Struct({
   /** The turn's own prose when it already stands (set down by its caller, nothing to narrate): recall reads it as the
    *  scene the turn is, `turnNarrative` before it and the line beside it. */
   turnProse: Schema.optionalKey(Schema.String),
-  /** The recent transcript's budget the turn stands under, as a story would cut it (budget.ts `WindowRequest`): what
-   *  lore resident for the window still holds, and which notes have left it and may be recalled. Absent, no ceiling
-   *  and no model to bound by: the whole of `turns` is the window, and no note is dormant. */
+  /** The recent transcript's ceiling the turn stands under, as a story would cut it (budget.ts `WindowRequest`): what
+   *  lore resident for the window still holds, and which notes have left it and may be recalled. Absent, no ceiling:
+   *  the whole of `turns` is the window, and no note is dormant. */
   budget: Schema.optionalKey(WindowRequest),
   seed: Schema.optionalKey(Schema.Int),
 })
@@ -146,8 +146,8 @@ export const compileLookupWith = (
       () => assemble(prepareCard(input.card, 0, undefined, preparePure && { preparePure }), input.rows ?? {}),
     )
     const { path, notes, evidence } = historyOf(input.turns, input.notes)
-    const source = requestedSource(input.budget)
-    const here = derivedFor(makeTurnMemoCore(), A, () => source).at(path)
+    const budget = requestedBudget(input.budget)
+    const here = derivedFor(makeTurnMemoCore(), A, () => budget).at(path)
     const state = input.state ?? here.state
     const line = expandInput(input.input, A.resolved.names)
     const opened = openTurn(here.resources(state), here.resident(), line)
