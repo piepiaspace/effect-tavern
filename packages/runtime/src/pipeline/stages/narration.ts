@@ -9,6 +9,7 @@ import type { NarratePrompt } from "../../capabilities/prompt.ts"
 import { computeLogicAct } from "../../capabilities/world.ts"
 import { actSeed } from "../../turn-fold.ts"
 import { prose as proseOf, type Input, type PreTurnFact } from "../../journal.ts"
+import { toldLines } from "../../projection.ts"
 import type { Part } from "../../fragment.ts"
 import type { ExecutionPlan, PipelinePolicy, PipelineStage } from "../../plan.ts"
 import type { LogicTrigger } from "../../session-command.ts"
@@ -262,6 +263,9 @@ export const narrationFor = (
         boundary,
         recall: stages.lookup,
         input,
+        // what the node itself told before its prose, as the transcript will read it (the facts only while no prose of
+        // its own stands for them): a swipe's or a retry's node is its own, its pre and facts with it
+        turnNarrative: toldLines({ before: cur.pre?.narrative, facts: cur.facts, prose: proseOf(cur) }),
         state: openState,
         events: f.openEvents,
         deliveries: cur.deliveries,

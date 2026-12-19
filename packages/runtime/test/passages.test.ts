@@ -253,6 +253,8 @@ test("a passage opens a new window over the state it carries on", async () => {
         unlock: { all: [] },
         offer: { path: "clock", is: 0 },
       },
+      // a judged entry: lookup's decision pass reads where the story stands (a plain one reads the line alone)
+      { id: "dawn", layers: ["dawn"], judge: "天亮了吗？", unlock: { all: [] } },
       ...(["window", "permanent"] as const).map((residency) => ({
         id: residency,
         layers: [`${residency} baseline`, `${residency} evidence`],

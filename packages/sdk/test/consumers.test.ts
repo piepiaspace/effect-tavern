@@ -590,6 +590,7 @@ test("documented SDK recipes: L2 retrieve+compile with card.logic and view host 
     card: roadCard,
     state: step.state,
     events: step.events,
+    turnNarrative: step.narrative,
     input: { text: "在渡口扎营。" },
   })
   assert.notEqual(found.stages.lookup?.status, "failed")

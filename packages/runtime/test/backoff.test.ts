@@ -113,8 +113,9 @@ test("a session stops sending a blocked branch's scenes to the native model, and
 })
 
 test("a turn's first blocked probe stands for the rest of that turn", async () => {
+  // a judged entry: lookup's pass reads the scene, so its refusal is the scene's
   const { turn, root } = refused({
-    lore: [{ id: "a", title: "Harbor", layers: ["Fog."], unlock: { all: [] }, offer: { any: [] } }],
+    lore: [{ id: "a", title: "Harbor", layers: ["Fog."], unlock: { all: [] }, offer: { any: [] }, judge: "at sea?" }],
   })
   const one = await turn(root)
   assert.equal(one.sent, 1)
@@ -122,6 +123,38 @@ test("a turn's first blocked probe stands for the rest of that turn", async () =
     ["lookup", "blocked:safety"],
     ["record", "backoff:blocked"],
   ])
+})
+
+test("a lookup pass over plain entries shows no scene: its refusal is the line's own, never the branch's", async () => {
+  const { turn, root } = refused({
+    lore: [{ id: "a", title: "Harbor", layers: ["Fog."], unlock: { all: [] }, offer: { any: [] } }],
+  })
+  // refused on the line alone: the turn's scene probes still go, and the lookup is left to its model
+  const one = await turn(root)
+  assert.deepEqual(
+    [one.sent, one.probes],
+    [
+      2,
+      [
+        ["lookup", "blocked:safety"],
+        ["record", "blocked:safety"],
+      ],
+    ],
+  )
+  const two = await turn(one.id)
+  assert.equal(two.sent, 2)
+  // the branch cools down from its blocked scenes, never a plain pass: it is asked still, and the theater waits
+  const three = await turn(two.id)
+  assert.deepEqual(
+    [three.sent, three.probes],
+    [
+      1,
+      [
+        ["lookup", "blocked:safety"],
+        ["record", "backoff:blocked"],
+      ],
+    ],
+  )
 })
 
 test("asked: true bypasses ancestor cooldown but never a same-node blocked mark", () => {

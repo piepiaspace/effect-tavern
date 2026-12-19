@@ -652,7 +652,9 @@ test("Native lookup continues into sections during the same turn", async () => {
   )
   assert.deepEqual(t.read, [{ id: "mira", layer: 1 }])
   assert.equal(sent.length, 1)
-  for (const text of [scene, "her years at sea", "slow down"]) assert.ok(sent[0].state.includes(text))
+  // plain entries only: the decision model reads the line and the note, never the scene (decision.ts `needsScene`)
+  for (const text of ["her years at sea", "slow down"]) assert.ok(sent[0].state.includes(text))
+  assert.ok(!sent[0].state.includes("<scene>") && !sent[0].state.includes("钟声从教堂传来"))
   assert.ok(sent[0].questions.some((q) => q.includes("Mira keeps the lighthouse.")))
   assert.ok(sent[0].questions.every((q) => !q.includes("Mira's years at sea.")))
   const row = f.calls.find((c) => c.via === "decision")!
