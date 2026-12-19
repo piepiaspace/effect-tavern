@@ -113,7 +113,7 @@ const placesOf = (
 
 /** Every place `value` fills under `doc`, outermost first, from `from` (the root, else a place a path led to): each
  *  value at each shape it holds. `visit` returns false to stay out of a place's children. */
-export const walkValue = (
+const walkValue = (
   doc: SchemaDoc,
   value: unknown,
   visit: (place: Place, value: unknown) => boolean | void,
@@ -139,7 +139,7 @@ export const walkValue = (
 }
 
 /** The places a path leads to on the schema alone, each with the places it passed through on the way (itself last). */
-export const placesAt = (doc: SchemaDoc, tokens: readonly string[]): (readonly Place[])[] => {
+const placesAt = (doc: SchemaDoc, tokens: readonly string[]): (readonly Place[])[] => {
   const refs = doc.references
   let trails: Place[][] = placesOf(refs, [], { rep: doc.representation, annotations: {}, optional: false }).map((p) => [
     p,
