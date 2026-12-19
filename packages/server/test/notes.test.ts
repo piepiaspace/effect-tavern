@@ -13,7 +13,6 @@ import { chat } from "../../runtime/test/cards/index.ts"
 import { open } from "../src/data.ts"
 import { library } from "../src/library.ts"
 import { noteSteps } from "../src/sqlite-notes.ts"
-import { latest } from "../src/sqlite-schema.ts"
 
 const model = () => fake(() => ({ text: "" }))
 const withLibrary = (
@@ -134,33 +133,6 @@ test("SQLite and memory answer the same for a story's notes", () => {
   } finally {
     lib.abort()
     data.close()
-  }
-})
-
-test("v27 gains note_ref and keeps every blob it had", () => {
-  const dir = mkdtempSync(join(tmpdir(), "tavern-v28-"))
-  const path = join(dir, "library.sqlite")
-  try {
-    const first = open(path)
-    const lib = library({ data: first, model })
-    lib.cards.install(chat, { via: "file" })
-    const story = lib.stories.create(chat.id)
-    laid(lib.session(story), { text: "Fog." })
-    lib.abort()
-    first.close()
-    const raw = new Database(path)
-    raw.exec("drop table note_ref; alter table story drop column policy; pragma user_version = 27")
-    const blobs = raw.query("select hash from blob order by hash").values()
-    raw.close()
-    const data = open(path)
-    const db = new Database(path, { readonly: true })
-    assert.equal(db.query("pragma user_version").values()[0][0], latest)
-    assert.deepEqual(db.query("select hash from blob order by hash").values(), blobs)
-    assert.equal(data.store<Turn>(story).read()!.nodes.length, 1)
-    db.close()
-    data.close()
-  } finally {
-    rmSync(dir, { recursive: true, force: true })
   }
 })
 

@@ -1,8 +1,4 @@
 import assert from "node:assert/strict"
-import { mkdtempSync, rmSync } from "node:fs"
-import { tmpdir } from "node:os"
-import { join } from "node:path"
-import { Database } from "bun:sqlite"
 import { it } from "@effect/vitest"
 import { Arbitrary, Schema } from "effect"
 import { test } from "vite-plus/test"
@@ -13,8 +9,6 @@ import { CardId, NodeId } from "@effect-tavern/runtime/src/ids.ts"
 import type { Turn } from "@effect-tavern/runtime/src/journal.ts"
 import * as Log from "@effect-tavern/runtime/src/log.ts"
 import { open } from "../src/data.ts"
-import { openSqlite } from "../src/sqlite.ts"
-import { latest } from "../src/sqlite-schema.ts"
 
 const makeTurn = (id: number, parent: number | null, text: string, prose: string, note?: string): Turn => ({
   id: NodeId.make(id),
@@ -278,62 +272,6 @@ test("history search reads what a turn told, from SQLite as from memory, and the
     )
   } finally {
     data.close()
-  }
-})
-
-test("SQLite v25 migration strips residual memory: resources from node deliveries and input.invoke", () => {
-  const dir = mkdtempSync(join(tmpdir(), "tavern-v25-"))
-  const file = join(dir, "library.db")
-  try {
-    const initial = openSqlite(file)
-    const cardId = CardId.make("c-v25")
-    initial.cards.put(stubCard(cardId, "Legacy"), stubFacets, { via: "file" })
-    const storyId = initial.stories.create(cardId)
-    initial.close()
-
-    const rawDb = new Database(file)
-    const legacyNode = {
-      id: 0,
-      parent: null,
-      seed: 1,
-      input: { text: "hi", invoke: ["card:keep", "memory:people/e1"] },
-      deliveries: [
-        { resourceId: "card:keep", revision: "1", title: "Keep", text: "ok", source: "card", residency: "window" },
-        {
-          resourceId: "memory:people/e1",
-          revision: "2",
-          title: "Old",
-          text: "gone",
-          source: "memory",
-          residency: "window",
-        },
-      ],
-      read: [],
-      proseStatus: "generated",
-      reply: [{ type: "text", text: "hello" }],
-      theaters: {},
-    }
-    rawDb
-      .query("insert into node (story, id, parent, json) values (?, ?, ?, ?)")
-      .run(storyId, 0, null, JSON.stringify(legacyNode))
-    rawDb.exec("alter table story drop column policy; pragma user_version = 24")
-    rawDb.close()
-
-    // Re-open to trigger v25 migration
-    const upgraded = openSqlite(file)
-    try {
-      const snap = upgraded.store<Turn>(storyId).read()!
-      assert.equal(snap.nodes.length, 1)
-      assert.deepEqual(snap.nodes[0].deliveries, [legacyNode.deliveries[0]])
-      assert.deepEqual(snap.nodes[0].input.invoke, ["card:keep"])
-    } finally {
-      upgraded.close()
-    }
-    const checkDb = new Database(file)
-    assert.equal(checkDb.query("pragma user_version").values()[0][0], latest)
-    checkDb.close()
-  } finally {
-    rmSync(dir, { recursive: true, force: true })
   }
 })
 

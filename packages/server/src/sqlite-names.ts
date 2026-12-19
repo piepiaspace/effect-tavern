@@ -3,8 +3,8 @@ import type { Names } from "@effect-tavern/provider/src/names.ts"
 import type { Database } from "bun:sqlite"
 
 /** A cache: an undated table from before goes whole, and the next start fetches another. */
-export const NAMES_TABLE_SQL = `drop table if exists names;
-create table names (id integer primary key check (id = 1), etag text, at integer not null, json text not null)`
+export const NAMES_TABLE_SQL =
+  "create table if not exists names (id integer primary key check (id = 1), etag text, at integer not null, json text not null)"
 
 export interface FetchedNames {
   at: number

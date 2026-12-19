@@ -21,9 +21,6 @@ import { verbatim } from "../../runtime/test/cards/index.ts"
 import { packCardZip, zipSource } from "../../runtime/src/bundle.ts"
 import { MEDIA_FORMATS } from "../../runtime/src/media.ts"
 import { bunPreparePure, bunRunCodeModeEffect } from "../../runtime/support/sandbox.ts"
-import { open } from "../../server/src/data.ts"
-import { checkpointObject, checkpointValue } from "../../server/src/checkpoint.ts"
-import { migrateStoryPolicy } from "../../server/src/sqlite-story-policy.ts"
 import { latest } from "../../server/src/sqlite-schema.ts"
 
 let code: string
@@ -740,11 +737,9 @@ const verifyOrigin = async (schemeOrigin: string, locationOrigin = new URL(`${sc
     body: JSON.stringify({ kind: "greet" }),
   })
   assert.match(await told.text(), /^event: change$/m)
-  // the library's migrations crossed the bridge in full, v18's stage outcomes (#308), v21's FTS5 search (#321), v24's state tree (#331) and v34's recent window (#350) among them, none nested in another
+  // the 1.0.0 baseline schema initialized cleanly over the bridge in one transaction, none nested in another
   assert.equal(db.query("pragma user_version").values()[0][0], latest)
-  assert.ok(statements.some((s) => s.sql.includes("'$.stages'")))
   assert.ok(statements.some((s) => s.sql.includes("node_fts")))
-  assert.ok(statements.some((s) => s.sql.includes("drop column budget")))
 
   // The bridge budgets, on a story with a pack and a persona of its own.
   const story = { ...json, "x-tavern-story": String(made.current) }
@@ -1190,86 +1185,6 @@ test("the watch says a start failed, once, and leaves an app that started alone"
   running.page["tavernStarted"] = true // entry.ts `started`
   running.fire(new ErrorEvent(new Error("ResizeObserver loop completed with undelivered notifications")))
   assert.deepEqual([running.shown, running.listening()], [[], 0], "an app that started is left alone, and unwatched")
-})
-
-// v33's stage policy step over the bridge (sqlite-story-policy.ts): a fixed number of sync requests, whatever the
-// library holds, never one per card or per card anchor; a migration is never redone after release.
-test("the stage policy migration crosses /__db a fixed number of times, for one card as for twelve", () => {
-  const crossings = (n: number) => {
-    const dir = mkdtempSync(join(tmpdir(), "tavern-policy-bridge-"))
-    const file = join(dir, "tavern.db")
-    const original = globalThis.XMLHttpRequest
-    try {
-      open(file).close()
-      const db = new Database(file)
-      db.exec("alter table story drop column policy; alter table story add column dreaming integer")
-      const base = { fiction: [], greetings: [{ text: "G" }], lore: [], guard: [] }
-      for (let i = 0; i < n; i++) {
-        const card = { ...base, id: `c${i}`, memory: { dreaming: i % 2 === 0 }, pipeline: { polish: false } }
-        db.query("insert into card(id,title,json,updated) values(?,?,?,1)").run(card.id, card.id, JSON.stringify(card))
-        const obj = checkpointObject(checkpointValue("card", card))
-        db.query("insert into blob(hash,encoding,body,byte_len,created_at) values(?,'utf8',?,?,1)").run(
-          obj.hash,
-          obj.body,
-          obj.size,
-        )
-        db.query(
-          "insert or replace into checkpoint(kind,entity_id,hash,origin_edited,updated_at) values('card',?,?,1,7)",
-        ).run(card.id, obj.hash)
-      }
-      let calls = 0
-      class Bridge {
-        status = 0
-        responseText = ""
-        open() {}
-        setRequestHeader() {}
-        send(body: string) {
-          calls++
-          const step = JSON.parse(body) as { sql: string; mode: string; params?: never[] }
-          if (step.mode === "exec") db.exec(step.sql)
-          const q = step.mode === "exec" ? undefined : db.query(step.sql)
-          const out =
-            step.mode === "rows"
-              ? { columns: q!.columnNames, rows: q!.values(...(step.params ?? [])) }
-              : step.mode === "run"
-                ? q!.run(...(step.params ?? []))
-                : {}
-          this.status = 200
-          this.responseText = JSON.stringify(out)
-        }
-      }
-      Object.assign(globalThis, { XMLHttpRequest: Bridge })
-      const page = new PageDatabase(file)
-      page.exec("begin immediate")
-      calls = 0
-      migrateStoryPolicy(page as unknown as Database)
-      const crossed = calls
-      page.exec("commit")
-      for (let i = 0; i < n; i++) {
-        const want = { ...base, id: `c${i}`, pipeline: { polish: false, dream: i % 2 === 0 } }
-        const row = db.query("select json from card where id = ?").get(`c${i}`) as { json: string }
-        assert.deepEqual(JSON.parse(row.json), want)
-        const anchor = db
-          .query(
-            "select b.body, c.origin_edited, c.updated_at from checkpoint c join blob b on b.hash = c.hash where c.entity_id = ?",
-          )
-          .get(`c${i}`) as { body: string; origin_edited: number; updated_at: number }
-        assert.deepEqual(
-          [JSON.parse(anchor.body), anchor.origin_edited, anchor.updated_at],
-          [checkpointValue("card", want), 1, 7],
-        )
-      }
-      const old = db.query("select count(*) as n from blob where json_type(body, '$.memory') is not null").get()
-      assert.deepEqual(old, { n: 0 }) // the old bodies collected
-      db.close()
-      return crossed
-    } finally {
-      Object.assign(globalThis, { XMLHttpRequest: original })
-      rmSync(dir, { recursive: true, force: true })
-    }
-  }
-  // the story table's exec, one read, the cards, the anchors' blobs and pins, the collection
-  assert.deepEqual([crossings(1), crossings(12)], [6, 6])
 })
 
 test.each([

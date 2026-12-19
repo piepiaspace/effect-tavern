@@ -2,34 +2,30 @@
 import type { Database } from "bun:sqlite"
 import type { Origin } from "@effect-tavern/runtime/src/library.ts"
 import { type CheckpointKind, type ObjectId } from "@effect-tavern/runtime/src/storage.ts"
-import { checkpointObject, checkpointValue } from "./checkpoint.ts"
+import { checkpointObject } from "./checkpoint.ts"
 import { batch, run, type Step } from "./sqlite-batch.ts"
 import { gcHashesSteps } from "./sqlite-queries.ts"
 
-type HistoricalKind = CheckpointKind | "local"
 interface AssetRow {
   id: string
   name: string | null
   json: string | null
   origin: string | null
 }
-function assets(kind: HistoricalKind) {
-  if (kind === "local")
-    return "select c.id, null as name, l.json, null as origin from card c left join local l on l.card = c.id"
+function assets(kind: CheckpointKind) {
   if (kind === "card")
     return "select id, null as name, json, origin from card where coalesce(json_extract(origin, '$.via'), 'file') != 'builtin'"
   return `select id, name, json, null as origin from ${kind}`
 }
-function assetValue(kind: HistoricalKind, row: AssetRow) {
+function assetValue(kind: CheckpointKind, row: AssetRow) {
   const raw = row.json === null ? undefined : JSON.parse(row.json)
-  if (kind === "local") return raw
   if (kind === "persona") return { id: row.id, name: row.name, text: raw }
   if (kind === "card") return { ...raw, id: row.id }
   return { ...raw, id: row.id, name: row.name }
 }
 
 export function anchorSteps(
-  kind: HistoricalKind,
+  kind: CheckpointKind,
   id: string,
   obj: ReturnType<typeof checkpointObject>,
   edited = false,
@@ -78,48 +74,14 @@ export function initialAnchor(kind: CheckpointKind, id: string, obj: ReturnType<
 /** Seed a newly created pack without overwriting an editor's existing pin or storing an unused blob. */
 export const initialPackAnchor = (id: string, obj: ReturnType<typeof checkpointObject>) =>
   initialAnchor("pack", id, obj)
-const anchorTable = `create table checkpoint(kind text not null, entity_id text not null, hash text not null references blob(hash) on delete restrict,
-  origin_edited integer not null, updated_at integer, primary key(kind,entity_id))`
-// v10-v13 accepted authoring fields on local rows and the custom POV on packs.
-export function historicalCheckpoint(kind: HistoricalKind, raw: Record<string, unknown> | undefined) {
-  if (kind === "local")
-    return Object.fromEntries(
-      Object.entries(raw ?? {}).filter(
-        ([key, value]) =>
-          !["id", "name", "card"].includes(key) &&
-          (value === null || typeof value !== "object" || Object.keys(value).length > 0),
-      ),
-    )
-  if (kind === "pack") return raw
-  return checkpointValue(kind, raw)
-}
-export function migrateCheckpoints(db: Database) {
-  db.exec(`create table blob(hash text primary key, encoding text not null, body text not null, byte_len integer not null, created_at integer not null);
-    ${anchorTable}; create index checkpoint_hash on checkpoint(hash);
-    create table call_ref(seq integer not null references call(seq) on delete cascade, hash text not null references blob(hash) on delete restrict, primary key(seq,hash));
-    create index call_ref_hash on call_ref(hash)`)
-  for (const kind of ["card", "hat", "pack", "persona", "local"] as const) {
-    for (const row of db.query<AssetRow, []>(assets(kind)).all()) {
-      const raw = assetValue(kind, row)
-      // Preserve legacy fragments and persona names until their own migrations upgrade both copies.
-      const obj = checkpointObject(kind === "persona" ? raw : historicalCheckpoint(kind, raw))
-      for (const step of anchorSteps(kind, row.id, obj, !!(row.origin && JSON.parse(row.origin).edited)))
-        db.query(step.sql).run(...(step.params ?? []))
-    }
-  }
-}
 
-// Libraries already opened by the original v10 build have dates on every anchor.
-// Keep those dates since v10 did not distinguish an initial anchor from a manual pin.
-export function upgradeCheckpointDates(db: Database) {
-  db.exec("drop trigger if exists checkpoint_moved")
-  if (!db.query("select 1 from pragma_table_info('checkpoint') where name='updated_at' and [notnull]=1").get()) return
-  db.exec(`alter table checkpoint rename to checkpoint_v10;
-    ${anchorTable};
-    insert into checkpoint select kind,entity_id,hash,origin_edited,updated_at from checkpoint_v10;
-    drop table checkpoint_v10;
-    create index checkpoint_hash on checkpoint(hash)`)
-}
+export const CHECKPOINT_TABLES_SQL = `
+create table if not exists blob(hash text primary key, encoding text not null, body text not null, byte_len integer not null, created_at integer not null);
+create table if not exists checkpoint(kind text not null, entity_id text not null, hash text not null references blob(hash) on delete restrict,
+  origin_edited integer not null, updated_at integer, primary key(kind,entity_id));
+create index if not exists checkpoint_hash on checkpoint(hash);
+create table if not exists call_ref(seq integer not null references call(seq) on delete cascade, hash text not null references blob(hash) on delete restrict, primary key(seq,hash));
+create index if not exists call_ref_hash on call_ref(hash);`
 
 export function checkpointStore(db: Database) {
   return {
