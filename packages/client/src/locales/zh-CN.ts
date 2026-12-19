@@ -747,8 +747,7 @@ const zh = {
   budget: {
     title: "近期原文",
     unlimited: "不限制",
-    keeps: "主笔每轮最多阅读 {tokens} tokens 近期原文",
-    none: "主笔每轮阅读的近期原文不设上限",
+    hint: "主笔每轮最多阅读的近期原文 token 数",
     window: "近期原文 {tokens}",
     windowOf: "近期原文 {tokens} / {ceiling}",
     cutAfter: "截于 #{n} 之后",

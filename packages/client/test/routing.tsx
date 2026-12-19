@@ -116,9 +116,9 @@ const run = async () => {
   await quiet()
 
   // The recent transcript's ceiling: one whole number in place, written on commit and never while typed; emptied, no
-  // ceiling. The line under it says the ceiling that stands in words
+  // ceiling. The line beside it says what the number is, the same whatever the number
   const budgetCard = () => document.querySelector<HTMLElement>(".budget-card")
-  const holdsLine = () => budgetCard()?.querySelector(".budget-holds")?.textContent ?? ""
+  const hintLine = () => budgetCard()?.querySelector(".budget-hint")?.textContent ?? ""
   const ceilingBox = () => budgetCard()?.querySelector<HTMLInputElement>('input[aria-label="近期原文"]')
   const type = (text: string) => {
     const input = ceilingBox()
@@ -128,7 +128,7 @@ const run = async () => {
     input.value = text
     input.dispatchEvent(new InputEvent("input", { bubbles: true }))
   }
-  await until(() => holdsLine() === "主笔每轮最多阅读 64,000 tokens 近期原文")
+  await until(() => hintLine() === "主笔每轮最多阅读的近期原文 token 数" && ceilingBox()?.value === "64000")
   check(ceilingBox()?.value === "64000", `untouched, the box holds the app's default bare: ${ceilingBox()?.value}`)
   const typedFrom = writes.length
   type("200000")
@@ -136,12 +136,12 @@ const run = async () => {
   check(writes.length === typedFrom, "typing writes nothing")
   ceilingBox()?.blur()
   await until(() => writes.at(-1)?.budget?.ceiling === 200_000)
-  await until(() => holdsLine() === "主笔每轮最多阅读 200,000 tokens 近期原文")
+  await until(() => ceilingBox()?.value === "200000")
   check(ceilingBox()?.value === "200000", `the box keeps what was committed: ${ceilingBox()?.value}`)
   type("48000")
   ceilingBox()?.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true }))
   await until(() => writes.at(-1)?.budget?.ceiling === 48_000)
-  await until(() => holdsLine() === "主笔每轮最多阅读 48,000 tokens 近期原文")
+  await until(() => ceilingBox()?.value === "48000")
   const committed = writes.length
   type("48000")
   ceilingBox()?.blur()
@@ -150,7 +150,8 @@ const run = async () => {
   type("")
   ceilingBox()?.blur()
   await until(() => writes.at(-1)?.budget !== undefined && writes.at(-1)!.budget!.ceiling === null)
-  await until(() => holdsLine() === "主笔每轮阅读的近期原文不设上限")
+  await until(() => ceilingBox()?.value === "")
+  check(hintLine() === "主笔每轮最多阅读的近期原文 token 数", `the line says the same with no ceiling: ${hintLine()}`)
   check(
     ceilingBox()?.value === "" && ceilingBox()?.placeholder === "不限制",
     `emptied, the box reads 不限制: ${ceilingBox()?.value}`,

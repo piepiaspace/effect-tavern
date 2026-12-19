@@ -3,8 +3,9 @@
 // positive whole number in place, written when it is committed (Enter, leaving the box, a step key let go), never while
 // it is typed; emptied, the player keeps no ceiling. Untouched, the box holds the app's default. Each commit rides the
 // routing queue like every other control on the page (wire.ts `putRouting`), judged there against the row the write
-// before it left; the box shows a commit while its write is on its way, then the row as it stands, and the line under it
-// says the same in words. A window as cut (a preview's, a narrate call's) is a tag: its tokens of the ceiling, and the
+// before it left; the box shows a commit while its write is on its way, then the row as it stands. The card is laid out
+// as the main model's beside it: the name, the box where that card's menu is, and one fixed line saying what the number
+// is where that card's template is. A window as cut (a preview's, a narrate call's) is a tag: its tokens of the ceiling, and the
 // turn it starts after.
 import type { WindowSetting, WindowView } from "@effect-tavern/runtime/src/budget.ts"
 import { NumberInput, NumberInputControl, NumberInputGroup } from "@ui-sdk/solid/number-input"
@@ -16,7 +17,6 @@ import { putRouting } from "./wire.ts"
 const K = 1000
 /** Tokens as a tag speaks of them: 64k, 1.5k, 800. */
 const tokensShort = (n: number) => (n >= K ? `${Math.round(n / 100) / 10}k` : String(n))
-const tokenCount = (n: number) => n.toLocaleString("en-US")
 
 /** A window as cut, in a tag: its tokens of the ceiling, whose ceiling and the turns before it on hover. */
 export const WindowTag = (props: { view: WindowView }) => {
@@ -62,10 +62,6 @@ export const InstallBudget = (props: { setting: WindowSetting | undefined; onFai
     const on = pending().at(-1)
     return on ? on.ceiling : recentCeiling(props.setting)
   }
-  const line = () => {
-    const n = standing()
-    return n === null ? t("budget.none") : t("budget.keeps", { tokens: tokenCount(n) })
-  }
   const shown = () => {
     const now = typed()
     return now ? now.value : standing()
@@ -87,7 +83,7 @@ export const InstallBudget = (props: { setting: WindowSetting | undefined; onFai
     <>
       <span class="stage-head">{t("budget.title")}</span>
       <NumberInput
-        class="budget-input"
+        class="stage-model"
         min={1}
         step={1}
         smallStep={1}
@@ -96,7 +92,7 @@ export const InstallBudget = (props: { setting: WindowSetting | undefined; onFai
         onValueChange={change}
         onValueCommit={commit}
       >
-        <NumberInputGroup class="input-box budget-box">
+        <NumberInputGroup class="input-box">
           <NumberInputControl
             aria-label={t("budget.title")}
             placeholder={t("budget.unlimited")}
@@ -105,7 +101,7 @@ export const InstallBudget = (props: { setting: WindowSetting | undefined; onFai
           />
         </NumberInputGroup>
       </NumberInput>
-      <p class="budget-holds">{line()}</p>
+      <p class="budget-hint">{t("budget.hint")}</p>
     </>
   )
 }

@@ -751,8 +751,7 @@ const en: Dict = {
   budget: {
     title: "Recent transcript",
     unlimited: "No limit",
-    keeps: "Every turn, the narrator reads up to {tokens} tokens of recent story",
-    none: "Every turn, the narrator reads the recent story with no limit",
+    hint: "The most recent story the narrator reads every turn, in tokens",
     window: "Recent {tokens}",
     windowOf: "Recent {tokens} / {ceiling}",
     cutAfter: "after #{n}",
