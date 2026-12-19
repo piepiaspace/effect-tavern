@@ -306,8 +306,6 @@ export const makeSession = ({
     /** The story's one write: a command (session-command.ts), its stream (perform.ts). */
     perform: performer({ now, story, prepared: getPrepared, setNote, forgetNote }),
     note,
-    /** A static node under `parent` (pipeline/run.ts `greet`): the greet command's own write, and a fixture's. */
-    greet: (...args: Parameters<ReturnType<typeof scope>["greet"]>) => now().greet(...args),
     context: (nodeId: NodeId | null) => now().derived.at(chain(nodeId)).context(),
     /** The entries a turn under `nodeId` could look up, as catalog lines: unlocked, model-readable, not in the request
      *  (context.ts `units`; the instrument bin/decision-lookup.ts asks them). */

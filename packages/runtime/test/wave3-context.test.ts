@@ -2,6 +2,7 @@
 // 1. The window's cut resting on a prewarmed handoff (prepareHandoff) + Zone 4 deliveries excluded from its cost
 // 2. Parent Turn.motifs projected into narrate Zone 4 (right of history cache breakpoint)
 // 3. News-Only state projection + host.state.get("full" | "news") & host.state.diff(sinceNodeId?)
+import { laid } from "../support/perform.ts"
 import assert from "node:assert/strict"
 import { fake, fakeText, type FakeCall, type FakeReply, type Model } from "@effect-tavern/provider"
 import { Effect, Schema, Stream } from "effect"
@@ -48,7 +49,7 @@ test("a prewarmed handoff is written without cutting; past the ceiling the cut r
   const card: Card = chat
   const s = makeSession({ card, rows: () => ({}), model: () => model, policy })
 
-  const n0 = s.greet({ text: proseChunk }).node!.id
+  const n0 = laid(s, { text: proseChunk }).node!.id
   const n1 = (
     await Effect.runPromise(outcome(s.perform({ kind: "advance", parent: n0, input: { text: "Look around." } })))
   ).id
@@ -166,7 +167,7 @@ test("parent Turn.motifs are projected into narrate Zone 4 when echo is enabled 
     return defaultAnswer(doc, { options: [] })
   })
   const s = makeSession({ card: chat, rows: () => ({}), model: () => model })
-  const root = s.greet({ text: "A lantern flickered." }).node!.id
+  const root = laid(s, { text: "A lantern flickered." }).node!.id
   // Attach active motifs onto root (as sleep/review would)
   ;(s.log.nodes as Map<NodeId, Turn>).set(root, {
     ...s.log.nodes.get(root)!,
@@ -187,7 +188,7 @@ test("parent Turn.motifs are projected into narrate Zone 4 when echo is enabled 
     rows: () => ({ pack: { id: PackId.make("p"), name: "p", polish: { echo: false } } }),
     model: () => model,
   })
-  const r2 = sOff.greet({ text: "A lantern flickered." }).node!.id
+  const r2 = laid(sOff, { text: "A lantern flickered." }).node!.id
   ;(sOff.log.nodes as Map<NodeId, Turn>).set(r2, { ...sOff.log.nodes.get(r2)!, motifs: ["flickering lantern"] })
   await Effect.runPromise(outcome(sOff.perform({ kind: "advance", parent: r2, input: { text: "Look up." } })))
   const offAll = narratePrompts.at(-1)!.prompt.map(fakeText).join("\n")
@@ -354,7 +355,7 @@ test("a prewarm handoff reads the full active window, even past an earlier dream
   const anthropicModel: Model = { ...model, format: "anthropic" }
   const policy: WindowBudgetPolicy = { ceiling: 1600, prewarm: 850, keep: 4, stride: 1 }
   const s = makeSession({ card: chat, rows: () => ({}), model: () => anthropicModel, policy })
-  const n0 = s.greet({ text: "UNIQUE_EARLIER_TURN_ZERO" }).node!.id
+  const n0 = laid(s, { text: "UNIQUE_EARLIER_TURN_ZERO" }).node!.id
   const n1 = (
     await Effect.runPromise(outcome(s.perform({ kind: "advance", parent: n0, input: { text: "Walk to dock." } })))
   ).id

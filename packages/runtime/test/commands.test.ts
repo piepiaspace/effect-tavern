@@ -1,6 +1,6 @@
 // Every player action is one SessionCommand, and a turn freezes its plan once pre-logic and the pure diverts have
 // settled (#348): the plan gates every call, a turn without prose lands as a node, and the plan streams back.
-import { committed } from "../support/perform.ts"
+import { committed, laid } from "../support/perform.ts"
 import assert from "node:assert/strict"
 import { windowBudget } from "../src/budget.ts"
 import { fake, fakeDecision, fakeText, type FakeCall } from "@effect-tavern/provider"
@@ -74,7 +74,7 @@ test("a move onto the boss tile writes the boss scene in the same turn; the move
     model: () => scripted(),
     preparePure: bunPreparePure,
   })
-  const root = S.greet({ text: "At the gate." }).node!
+  const root = laid(S, { text: "At the gate." }).node!
   const walk = await played(S.perform({ kind: "advance", action: { type: "move", payload: { to: "field" } } }))
   assert.deepEqual([walk.plan?.stages.narrate, walk.plan?.from.narrate], [false, "knot"])
   // the plan a line at the head would run, before its pre moves anything: the chapter's, and what it leaves unmet
@@ -133,7 +133,7 @@ test("knots active together that disagree on a stage refuse the turn before any 
     ],
   })
   const S = makeSession({ card: { ...chat, storybook: split }, rows: () => plain, model: () => scripted() })
-  S.greet({ text: "Opening." })
+  laid(S, { text: "Opening." })
   const size = S.log.nodes.size
   assert.match(await refused(S.perform({ kind: "advance", input: { text: "Look." } })), /loud.*quiet|quiet.*loud/)
   assert.equal(S.log.nodes.size, size)
@@ -162,7 +162,7 @@ test("with the story's policy closing every stage, no model is asked, in the tur
     preparePure: bunPreparePure,
     storyPolicy: () => closed,
   })
-  S.greet({ text: "At the gate." })
+  laid(S, { text: "At the gate." })
   const t = await played(
     S.perform({ kind: "advance", input: { text: "Hello." }, action: { type: "move", payload: { to: "field" } } }),
   )
@@ -186,7 +186,7 @@ test("a stage the story closes is not run, though the card and the command ask f
     model: () => scripted(seen),
     storyPolicy: () => ({ record: false, polish: false }),
   })
-  S.greet({ text: "Opening." })
+  laid(S, { text: "Opening." })
   const t = await played(
     S.perform({ kind: "advance", input: { text: "Wait." }, stages: { record: true, polish: true } }),
   )
@@ -202,7 +202,7 @@ test("a stage the story closes is not run, though the card and the command ask f
 test("facts go to record as the established scene; the player's line never does", async () => {
   const seen: FakeCall[] = []
   const S = makeSession({ card: board, rows: () => plain, model: () => scripted(seen), preparePure: bunPreparePure })
-  S.greet({ text: "At the gate." })
+  laid(S, { text: "At the gate." })
   const t = await played(
     S.perform({
       kind: "advance",
@@ -225,7 +225,7 @@ test("an edit keeps the player's own words unpolished, though the story forces p
     model: () => scripted(),
     storyPolicy: () => ({ polish: true }),
   })
-  S.greet({ text: "Opening." })
+  laid(S, { text: "Opening." })
   const first = await played(S.perform({ kind: "advance", input: { text: "Wait." } }))
   const edited = await played(S.perform({ kind: "edit", node: first.node.id, text: "My own words, as I wrote them." }))
   assert.equal(prose(edited.node), "My own words, as I wrote them.")
@@ -235,7 +235,7 @@ test("an edit keeps the player's own words unpolished, though the story forces p
 
 test("reword keeps the move the turn made; swipe makes it again", async () => {
   const S = makeSession({ card: board, rows: () => plain, model: () => scripted(), preparePure: bunPreparePure })
-  S.greet({ text: "At the gate." })
+  laid(S, { text: "At the gate." })
   const roll = (id: Parameters<typeof S.node>[0]) => pieceOf(S.node(id).state).roll
   const t = await played(
     S.perform({ kind: "advance", input: { text: "I roll." }, action: { type: "move", payload: { to: "field" } } }),
@@ -258,7 +258,7 @@ test("a failing record never takes the theaters down with it (#346)", async () =
       }),
     preparePure: bunPreparePure,
   })
-  S.greet({ text: "At the gate." })
+  laid(S, { text: "At the gate." })
   const t = await played(S.perform({ kind: "advance", input: { text: "Look." } }))
   assert.equal(t.node.stages?.record?.status, "failed")
   assert.equal(t.node.theaters.aside, "an aside")
@@ -266,7 +266,7 @@ test("a failing record never takes the theaters down with it (#346)", async () =
 
 test("a turn needs something to happen", async () => {
   const S = makeSession({ card: chat, rows: () => plain, model: () => scripted() })
-  S.greet({ text: "Opening." })
+  laid(S, { text: "Opening." })
   assert.match(
     await refused(S.perform({ kind: "advance", input: { text: "  " } })),
     /a turn needs input, an action, facts or prose/,

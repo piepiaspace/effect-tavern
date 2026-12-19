@@ -1,5 +1,6 @@
 // #314 slice A: an author's `judge` read by the decision model. An on_demand entry's surfaces it in lookup (never matched
 // or listed); an automatic theater's skips it only on a clear no. The decision model is scripted (provider `fakeDecision`).
+import { laid } from "../support/perform.ts"
 import assert from "node:assert/strict"
 import { it } from "@effect/vitest"
 import { Effect, Stream } from "effect"
@@ -81,7 +82,7 @@ const lookupSession = (entries: Card["lore"], decision: BoundDecision) => {
     model: (p) => (p === "lookup" ? light : other),
     decision: () => decision,
   })
-  return { S, g: S.greet({ text: "opening" }).node!, lookup }
+  return { S, g: laid(S, { text: "opening" }).node!, lookup }
 }
 it.effect("llm mode: only judged entries are asked, hits over HI delivered, the rest left to the LLM lookup", () =>
   Effect.gen(function* () {
@@ -339,7 +340,7 @@ it.effect(
           decide: () => Effect.fail(safetyBlocked()),
         }),
       })
-      const g1 = blockedSession.greet({ text: "太虚宗主峰，涵玉殿内暖香袅袅。" }).node!
+      const g1 = laid(blockedSession, { text: "太虚宗主峰，涵玉殿内暖香袅袅。" }).node!
       const res1 = yield* run(blockedSession, g1.id)
       assert.equal(blockedLookupCalls.length, 1)
       assert.ok(
@@ -373,7 +374,7 @@ it.effect(
         decision: () =>
           fakeDecision((c) => Object.fromEntries(Object.keys(c.questions).map((k) => [k, yes(0.1)])), "llm"),
       })
-      const g2 = settledSession.greet({ text: "寻常午后。" }).node!
+      const g2 = laid(settledSession, { text: "寻常午后。" }).node!
       yield* run(settledSession, g2.id)
       assert.equal(settledLookupCalls.length, 1)
       const prompt2 = JSON.stringify(settledLookupCalls[0].prompt)
@@ -438,7 +439,7 @@ it.effect(
           },
         }),
       })
-      const g = S.greet({ text: "开场。" }).node!
+      const g = laid(S, { text: "开场。" }).node!
       const { t } = yield* run(S, g.id)
       assert.equal(decideCalls, 1, "Phase 3 run_code must not re-invoke a blocked decision model")
       assert.deepEqual(

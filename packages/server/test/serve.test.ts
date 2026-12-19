@@ -1,3 +1,4 @@
+import { laid } from "@effect-tavern/runtime/support/perform.ts"
 import { test } from "vite-plus/test"
 import {
   CardId,
@@ -95,7 +96,7 @@ test("A card-page Begin resolves the current preference on its empty story at th
   lib.locals.pack(card.id, null)
   assert.equal((await use(first)).status, 200)
   assert.equal(data.stories.get(first)?.pack, null)
-  lib.session(first).greet({ text: "开始" })
+  laid(lib.session(first), { text: "开始" })
   lib.locals.pack(card.id, PackId.make("starter"))
   assert.equal((await use(first)).status, 409)
   assert.equal(data.stories.get(first)?.pack, null)

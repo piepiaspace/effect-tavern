@@ -1,4 +1,4 @@
-import { committed } from "../support/perform.ts"
+import { committed, laid } from "../support/perform.ts"
 import { test } from "vite-plus/test"
 import { HatId, ProductId } from "../src/ids.ts"
 // The session (src/session.ts) on a scripted model, through its interface only: actions in, events out, nodes read
@@ -281,7 +281,7 @@ test("scripted turns preserve streaming, state, deliveries, caching and branch e
     // A greeting with an opening: its patches fold into the state before the first turn (the head reads the warm band,
     // not the initial cool one), and its events are carried into that turn's gate: bond 8 floors li at layer 2, so the
     // window opens layer 3 on turn 1 of this branch over layers 1 and 2 nobody read.
-    const g = S.greet({
+    const g = laid(S, {
       text: "G",
       patches: [{ op: "replace", path: "/bond", value: 8 }],
       events: ["warmth:close"],
@@ -371,7 +371,7 @@ test("scripted turns preserve streaming, state, deliveries, caching and branch e
     assert.equal(calls().length, i)
 
     // Card lore is model-only by default; it never leaks into the player's menu.
-    const p0 = S.greet({ text: "G", patches: [{ op: "replace", path: "/bond", value: 8 }] }).node!
+    const p0 = laid(S, { text: "G", patches: [{ op: "replace", path: "/bond", value: 8 }] }).node!
     assert.deepEqual(S.node(p0.id).playerCatalog, [])
     const t10 = yield* go(S.perform({ kind: "advance", parent: p0.id, input: { text: "wait" } }))
     // stop: the player halts the prose while it streams (the signal completes on the first delta). The text so far is the
@@ -545,7 +545,7 @@ test("scripted turns preserve streaming, state, deliveries, caching and branch e
       store,
     }
     const tree = makeSession(opts)
-    const root = tree.greet({ text: "opening" }).node!.id
+    const root = laid(tree, { text: "opening" }).node!.id
     const branch = yield* go(tree.perform({ kind: "advance", parent: root, input: { text: "strike" } }))
     yield* go(tree.perform({ kind: "advance", parent: root, input: { text: "rest" } })) // head is on the other branch
     const correction = committed(

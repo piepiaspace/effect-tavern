@@ -1,4 +1,4 @@
-import { committed } from "../support/perform.ts"
+import { committed, laid } from "../support/perform.ts"
 import assert from "node:assert/strict"
 import { it } from "@effect/vitest"
 import { Effect, Stream } from "effect"
@@ -211,7 +211,7 @@ it.effect("a rule ending can be taken back to the exact interrupted prose end af
       Effect.gen(function* () {
         const card: Card = { ...chat, over: { path: "scene.place", is: "harbor" } }
         const model = fake((o) => defaultAnswer(readStage(o), harbor))
-        const opening = makeSession({ card, model: () => model, rows: () => ({}) }).greet({ text: "draft" }).node!.turn
+        const opening = laid(makeSession({ card, model: () => model, rows: () => ({}) }), { text: "draft" }).node!.turn
         const partial: Turn = {
           ...opening,
           input: { text: "continue" },
@@ -284,7 +284,7 @@ it.effect(
         return defaultAnswer(stage, harbor)
       })
       const s = makeSession({ card: chat, rows: () => ({}), model: () => model })
-      const opening = s.greet({ text: "Opening" }).node!.id
+      const opening = laid(s, { text: "Opening" }).node!.id
       const told = yield* outcome(s.perform({ kind: "advance", prose: "They walk on." }))
       const recorded = records.length
       assert.deepEqual([told.frozenPlan?.record, recorded, told.input.text], [true, 1, ""])
@@ -313,7 +313,7 @@ it.effect("edit and reword land before their own record can end the story", () =
         return model
       },
     })
-    const opening = s.greet({ text: "Opening" }).node!.id
+    const opening = laid(s, { text: "Opening" }).node!.id
     const closed = yield* outcome(s.perform(again(opening, "record")))
     assert.deepEqual([closed.over, closed.proseStatus], ["rule", "supplied"])
     const edited = yield* outcome(s.perform({ kind: "edit", node: opening, text: "New opening" }))
@@ -357,7 +357,7 @@ it.effect("an ancestor the card can no longer read rejects every stage re-entry 
       ],
     }
     const original = makeSession({ card, rows: () => ({}), model: () => fake(() => ({ text: "line" })) })
-    const root = original.greet({ text: "opening" }).node!.turn
+    const root = laid(original, { text: "opening" }).node!.turn
     const { node: child } = Log.add(original.log, { ...root, parent: root.id, input: { text: "continue" } })[1]
     const broken = makeSession({
       card,

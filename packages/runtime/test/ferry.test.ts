@@ -1,4 +1,4 @@
-import { committed } from "../support/perform.ts"
+import { committed, laid } from "../support/perform.ts"
 import { test } from "vite-plus/test"
 import { NodeId, PackId, ProductId } from "../src/ids.ts"
 // End-to-end verification of `samples/ferry/ferry.yaml` («渡口») and unified `ViewShell` (`consumes`) contracts (#228, #243):
@@ -166,7 +166,7 @@ test("ferry & ri cards validate, project media/views, and preserve branch contra
       rows: () => ({ pack }),
       model: () => M,
     })
-    const root = S.greet(ri.greetings[0]).node!
+    const root = laid(S, ri.greetings[0]).node!
     const headNode = S.timelineNode(root.id)
     assert.equal((headNode.state as Record<string, unknown>)?.好感度, 15)
     assert.equal("哥哥" in (headNode.state! as Record<string, unknown>), true) // x-hidden available to frontend views
@@ -262,7 +262,7 @@ test("ferry & ri cards validate, project media/views, and preserve branch contra
       ],
     }
     const S = makeSession({ card: guardedCard, rows: () => ({}), model: () => genericFake })
-    const root = S.greet(ferry.greetings[0]).node!
+    const root = laid(S, ferry.greetings[0]).node!
     assert.deepEqual(S.projectTimeline(root).media, {
       portraits: [{ id: "ferryman", catalog: "ferryman", item: "calm" }],
     })
@@ -319,7 +319,7 @@ test("ferry & ri cards validate, project media/views, and preserve branch contra
     const S = makeSession({ card: ferry, rows: () => ({}), model: () => scripted, store })
 
     // Sunny branch root (Greeting 0: 晴, 潮位=1)
-    const sunny0 = S.greet(ferry.greetings[0]).node!
+    const sunny0 = laid(S, ferry.greetings[0]).node!
     assert.deepEqual(S.projectTimeline(sunny0).media, {
       portraits: [{ id: "ferryman", catalog: "ferryman", item: "calm" }],
     })
@@ -394,7 +394,7 @@ test("ferry & ri cards validate, project media/views, and preserve branch contra
     )
 
     // Rainy branch root (Greeting 1: `patches` sets 天气=雨, 潮位=1 -> ferryman wears `rain_cape`)
-    const rainy0 = S.greet(ferry.greetings[1]).node!
+    const rainy0 = laid(S, ferry.greetings[1]).node!
     assert.deepEqual(S.projectTimeline(rainy0).media, {
       portraits: [{ id: "ferryman", catalog: "ferryman", item: "rain_cape" }],
     })

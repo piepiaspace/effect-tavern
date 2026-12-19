@@ -1,4 +1,4 @@
-import { committed } from "../support/perform.ts"
+import { committed, laid } from "../support/perform.ts"
 import assert from "node:assert/strict"
 import { fake } from "@effect-tavern/provider"
 import { test } from "vite-plus/test"
@@ -134,8 +134,8 @@ test("a prefix names whole segments; a search needs every term, in the key, the 
 
 test("the player writes, reads and retires a note; an edited sibling starts without it", () => {
   const s = makeSession({ card: chat, rows: () => ({}), model: () => fake(() => ({ text: "" })) })
-  const root = s.greet({ text: "Fog." }).node!.id
-  const child = s.greet({ text: "Rain." }, root).node!.id
+  const root = laid(s, { text: "Fog." }).node!.id
+  const child = laid(s, { text: "Rain." }, root).node!.id
   committed(
     s.perform({ kind: "setNote", node: root, key: "人物/林晚", summary: "guarded", body: "She counts the exits." }),
   )

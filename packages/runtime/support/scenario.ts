@@ -177,11 +177,7 @@ export const playScenario = async (
     preparePure: bunPreparePure,
     runCodeModeEffect: bunRunCodeModeEffect,
   })
-  if (scenario.greeting !== undefined) {
-    const greeting = card.greetings[scenario.greeting]
-    if (!greeting) throw new Error(`unknown greeting ${scenario.greeting}`)
-    session.greet(greeting)
-  }
+  if (scenario.greeting !== undefined) committed(session.perform({ kind: "greet", greeting: scenario.greeting }))
   const compiled = compileState(card.state)
   const results = []
   /** What the run tells the author without failing it: a field an act wrote that carries no `"x-authority": "logic"`,

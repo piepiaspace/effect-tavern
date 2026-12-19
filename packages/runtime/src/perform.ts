@@ -16,9 +16,24 @@ import { checkRevision, StaleRevision } from "./revision.ts"
 import type { SessionCommand } from "./session-command.ts"
 import type { Change, Event, Events } from "./session.ts"
 import type { PreparedCard } from "./assembly.ts"
+import type { Greeting } from "./card.ts"
+import type { Transition } from "./pipeline/scene.ts"
+import type { Revision } from "./revision.ts"
 import { applyPatch } from "./state.ts"
 import { validateSetFieldPatches } from "./capabilities/world.ts"
 import { actsFor } from "./session-act.ts"
+
+/** A fixture's write, never a caller's: an authored node laid under `parent` (a root when absent) as a greeting or a
+ *  passage's opening is written (pipeline/run.ts `greet`), no model asked. It is outside the command algebra
+ *  (session-command.ts), so no door decodes it; a test builds a story's past with it (support/perform.ts `laid`), and
+ *  it passes the same gate as every command. */
+export interface Lay {
+  readonly kind: "lay"
+  readonly greeting: Greeting
+  readonly parent?: NodeId | null
+  readonly transition?: Transition
+  readonly expectedRevision?: Revision
+}
 
 /** What the writes stand on: the request's scope (session.ts), the story's log, and the notes' own writes. */
 export interface Writer {
@@ -215,17 +230,19 @@ export const performer = ({ now, story, prepared, setNote, forgetNote }: Writer)
   /** One command, one stream, whatever its kind. `signal`: the player's Stop and a running stage's skip
    *  (pipeline/signal.ts); none, nothing stops the run. A command that names a revision the story has moved past fails
    *  `StaleRevision` before anything runs (revision.ts); one about a node the story does not hold, `Rejected`. */
-  return (a: SessionCommand, signal: TurnSignal = unsignalled()): Events =>
+  return (a: SessionCommand | Lay, signal: TurnSignal = unsignalled()): Events =>
     Stream.suspend(() => {
       try {
         checkRevision(story.revision(), a.expectedRevision)
-        const node = "node" in a ? a.node : a.kind === "advance" ? a.parent : undefined
+        const node = "node" in a ? a.node : a.kind === "advance" || a.kind === "lay" ? a.parent : undefined
         if (node != null && !held.log.nodes.has(node)) throw new Rejected({ message: "no node " + node })
         switch (a.kind) {
           case "advance":
             return advance(a, signal)
           case "greet":
             return greet(a, signal)
+          case "lay":
+            return once(() => now().greet(a.greeting, a.parent ?? null, a.transition))
           case "swipe":
             return now().sibling(a.node, "lookup", signal)
           case "reword":

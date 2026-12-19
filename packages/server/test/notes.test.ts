@@ -1,5 +1,5 @@
 // Notes at rest (#332): bodies shared by hash, the edges that keep them, and what is left when the nodes go.
-import { committed } from "@effect-tavern/runtime/support/perform.ts"
+import { committed, laid } from "@effect-tavern/runtime/support/perform.ts"
 import assert from "node:assert/strict"
 import { mkdtempSync, rmSync } from "node:fs"
 import { tmpdir } from "node:os"
@@ -41,9 +41,9 @@ test("branches share a body, and the last node that names it takes it along", ()
   withLibrary(({ lib, db, data }) => {
     const story = lib.stories.create(chat.id)
     const s = lib.session(story)
-    const root = s.greet({ text: "Fog." }).node!.id
-    const left = s.greet({ text: "Left." }, root).node!.id
-    const right = s.greet({ text: "Right." }, root).node!.id
+    const root = laid(s, { text: "Fog." }).node!.id
+    const left = laid(s, { text: "Left." }, root).node!.id
+    const right = laid(s, { text: "Right." }, root).node!.id
     committed(s.perform({ kind: "setNote", node: root, key: "k", summary: "s", body: "root body" }))
     committed(s.perform({ kind: "setNote", node: left, key: "k", summary: "s", body: "shared body" }))
     committed(s.perform({ kind: "setNote", node: right, key: "other", summary: "s", body: "shared body" }))
@@ -89,7 +89,7 @@ test("a deleted story leaves no edge and no body; another story's stay", () =>
       [b, "only b"],
     ] as const) {
       const s = lib.session(story)
-      const root = s.greet({ text: "Fog." }).node!.id
+      const root = laid(s, { text: "Fog." }).node!.id
       committed(s.perform({ kind: "setNote", node: root, key: "own", summary: "s", body: own }))
       committed(s.perform({ kind: "setNote", node: root, key: "both", summary: "s", body: "both" }))
     }
@@ -119,8 +119,8 @@ test("SQLite and memory answer the same for a story's notes", () => {
     lib.cards.install(chat, { via: "file" })
     const sessions = [lib.session(lib.stories.create(chat.id)), makeSession({ card: chat, rows: () => ({}), model })]
     const told = sessions.map((s) => {
-      const root = s.greet({ text: "Fog." }).node!.id
-      const kid = s.greet({ text: "Rain." }, root).node!.id
+      const root = laid(s, { text: "Fog." }).node!.id
+      const kid = laid(s, { text: "Rain." }, root).node!.id
       committed(s.perform({ kind: "setNote", node: root, key: "a/b", summary: "one", body: "first" }))
       committed(s.perform({ kind: "setNote", node: kid, key: "a/b", summary: "two", body: "second" }))
       committed(s.perform({ kind: "setNote", node: kid, key: "a/c", summary: "three", body: "third" }))
@@ -144,7 +144,7 @@ test("v27 gains note_ref and keeps every blob it had", () => {
     const lib = library({ data: first, model })
     lib.cards.install(chat, { via: "file" })
     const story = lib.stories.create(chat.id)
-    lib.session(story).greet({ text: "Fog." })
+    laid(lib.session(story), { text: "Fog." })
     lib.abort()
     first.close()
     const raw = new Database(path)
@@ -169,7 +169,7 @@ test("noteSteps skips unreferenced orphan bodies and store.write is a no-op afte
   withLibrary(({ lib, db }) => {
     const story = lib.stories.create(chat.id)
     const s = lib.session(story)
-    const root = s.greet({ text: "Fog." }).node!.id
+    const root = laid(s, { text: "Fog." }).node!.id
     const keptHash = hashUtf8("kept body")
     const orphanHash = hashUtf8("orphan body")
     const node = {
@@ -200,7 +200,7 @@ test("noteSteps skips unreferenced orphan bodies and store.write is a no-op afte
     const memStory = memLib.stories.create(chat.id)
     const store = mem.store<Turn>(memStory)
     const memSession = memLib.session(memStory)
-    const change = memSession.greet({ text: "Hi." })
+    const change = laid(memSession, { text: "Hi." })
     const landed = memSession.log.nodes.get(change.node!.id)!
     mem.close()
     assert.doesNotThrow(() => store.write({ head: memSession.log.head, node: landed }, memSession.log))
@@ -210,10 +210,10 @@ test("recalledNotes keeps its CAS body alive in note_ref across rewrites and rel
   withLibrary(({ lib, db, data }) => {
     const story = lib.stories.create(chat.id)
     const s = lib.session(story)
-    const root = s.greet({ text: "Fog." }).node!.id
+    const root = laid(s, { text: "Fog." }).node!.id
     committed(s.perform({ kind: "setNote", node: root, key: "k", summary: "s1", body: "v1 body" }))
     const v1Hash = hashUtf8("v1 body")
-    const recallNode = s.greet({ text: "Later." }, root, { boundary: true }).node!.id
+    const recallNode = laid(s, { text: "Later." }, root, { boundary: true }).node!.id
     // Simulate a turn node landing with recalledNotes pointing to v1Hash
     const store = data.store<Turn>(story)
     const cur = s.log.nodes.get(recallNode)!
@@ -240,7 +240,7 @@ test("amending a node in place to clear noteOps and recalledNotes deletes note_r
   withLibrary(({ lib, db, data }) => {
     const story = lib.stories.create(chat.id)
     const s = lib.session(story)
-    const root = s.greet({ text: "Fog." }).node!.id
+    const root = laid(s, { text: "Fog." }).node!.id
     committed(s.perform({ kind: "setNote", node: root, key: "k", summary: "s", body: "only here" }))
     assert.deepEqual(held(db, "only here"), ["only here"])
     assert.equal(edges(db), 1)

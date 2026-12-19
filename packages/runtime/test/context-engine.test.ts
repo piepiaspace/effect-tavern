@@ -1,3 +1,4 @@
+import { laid } from "../support/perform.ts"
 import assert from "node:assert/strict"
 import { fake, type BoundDecision, type FakeCall, type FakeReply } from "@effect-tavern/provider"
 import { Effect, Stream } from "effect"
@@ -305,7 +306,7 @@ test("host.lore.read is strictly read-only (zero disclosure) and sibling branche
       }),
   })
 
-  const g = S.greet({ text: "Harbor dusk." }).node!
+  const g = laid(S, { text: "Harbor dusk." }).node!
   const t1 = (await collect(S.perform({ kind: "advance", parent: g.id, input: { text: "check clues" } }))).node
   assert.deepEqual(
     t1.deliveries.map((d) => d.resourceId),
@@ -376,7 +377,7 @@ test("host.history.search & window are anchored to explicit parent branch, never
       }),
   })
 
-  const g = S.greet({ text: "Opening." }).node!
+  const g = laid(S, { text: "Opening." }).node!
   const tA = (await collect(S.perform({ kind: "advance", parent: g.id, input: { text: "go branch A" } }))).node
   // Create branch B from g.id so story.head is now tB
   const tB = (await collect(S.perform({ kind: "advance", parent: g.id, input: { text: "go branch B" } }))).node
@@ -449,7 +450,7 @@ test("host.decide enforces concurrency cap 4 and aggregates small-model usage in
       }),
   })
 
-  const g = S.greet({ text: "Start." }).node!
+  const g = laid(S, { text: "Start." }).node!
   const { node, calls } = await collect(S.perform({ kind: "advance", parent: g.id, input: { text: "probe" } }))
   assert.deepEqual(node.stages?.lookup, { status: "committed" })
   assert.ok(maxInFlight <= 4)
@@ -478,7 +479,7 @@ test("Pre-turn Fast Path B asks for deliveries only and degrades with BM25 Top-K
     },
   })
 
-  const g = S.greet({ text: "Open." }).node!
+  const g = laid(S, { text: "Open." }).node!
   const { node } = await collect(S.perform({ kind: "advance", parent: g.id, input: { text: "crimson compass" } }))
   assert.equal(seenCalls.length, 1)
   // Lookup writes no direction: its schema carries deliveries only
@@ -593,7 +594,7 @@ test("Post-turn record Code Mode mutates a large state without doubling x-fold:a
       }),
   })
 
-  const g = S.greet({ text: "Day one." }).node!
+  const g = laid(S, { text: "Day one." }).node!
   const { node, calls } = await collect(S.perform({ kind: "advance", parent: g.id, input: { text: "save elena" } }))
   assert.equal(recordStep, 2)
   assert.ok(JSON.stringify(recordPrompts[1].prompt).includes("attempting bad update"))
@@ -704,7 +705,7 @@ test("sandbox host.lore exposes unheld sections, and planDeliveries catches >8 c
       }),
   })
 
-  const g = S.greet({ text: "Opening." }).node!
+  const g = laid(S, { text: "Opening." }).node!
   const t1 = (await collect(S.perform({ kind: "advance", parent: g.id, input: { text: "turn 1" } }))).node
   assert.deepEqual(t1.stages?.lookup, { status: "committed" })
 

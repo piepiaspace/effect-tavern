@@ -1,3 +1,4 @@
+import { laid } from "../support/perform.ts"
 import { NodeId } from "../src/ids.ts"
 // The session (src/session.ts) on a real connection, for one card: `bun run live wuxia | banxing | ri | yandao [greeting]`.
 // Opt-in like provider's `bun run live`, never in `verify`: it spends money and depends on the key.
@@ -103,7 +104,7 @@ const clip = (s: string, n = 160) => (s.length > n ? `${s.slice(0, n)}…` : s).
 
 const greeting = card.greetings[Number(process.argv[3] ?? (which === "ri" ? 2 : 0))]
 if (greeting) {
-  const g = S.greet(greeting).node!
+  const g = laid(S, greeting).node!
   console.log(`━━ node ${g.turn.id}: greeting (${greeting.text?.length ?? 0} chars), state=${show(g.state)}`)
 }
 

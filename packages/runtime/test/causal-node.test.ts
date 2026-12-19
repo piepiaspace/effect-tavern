@@ -1,7 +1,7 @@
 // A node's facts by source (#348): its pre, its record, then its amendments, folded in that order over its parent.
 // Each source is stored as it was given: a record rerun replaces the record alone, a field card.logic owns is
 // written by card.logic alone, and every action draws its own seed from the node's counter.
-import { committed } from "../support/perform.ts"
+import { committed, laid } from "../support/perform.ts"
 import assert from "node:assert/strict"
 import { fake } from "@effect-tavern/provider"
 import { Effect, type JsonPatch, Stream } from "effect"
@@ -94,7 +94,7 @@ test("the fold reads pre, then record, then each amendment in turn; an op that n
 test("a field set by hand, then a purchase: the purchase reads the set value, and a record rerun keeps both", async () => {
   let draft: unknown = { state: { mood: "tense" } }
   const S = shopSession(() => draft)
-  S.greet({ text: "The shop." })
+  laid(S, { text: "The shop." })
   const t = await Effect.runPromise(outcome(S.perform({ kind: "advance", input: { text: "I look around." } })))
   committed(S.perform({ kind: "setField", node: t.id, patches: [{ op: "replace", path: "/potions", value: 0 }] }))
   committed(S.perform({ kind: "act", node: t.id, action: { type: "buy" } }))
@@ -128,7 +128,7 @@ test("a field set by hand, then a purchase: the purchase reads the set value, an
 test("what card.logic owns is refused to record and to the player's hand, by its own path or any path holding it", async () => {
   let draft: unknown = { state: { purse: { gold: 99 } } }
   const S = shopSession(() => draft)
-  S.greet({ text: "The shop." })
+  laid(S, { text: "The shop." })
   const t = await Effect.runPromise(outcome(S.perform({ kind: "advance", input: { text: "I count my coins." } })))
   assert.equal(t.stages?.record?.status, "failed")
   assert.match(t.stages?.record?.error ?? "", /written by card\.logic alone/)
@@ -152,7 +152,7 @@ test("what card.logic owns is refused to record and to the player's hand, by its
 
 test("every action on a node draws its own seed, kept with it; a reword copies the turn's, a swipe draws anew", async () => {
   const S = shopSession(() => ({}))
-  S.greet({ text: "The shop." })
+  laid(S, { text: "The shop." })
   const t = await Effect.runPromise(
     outcome(S.perform({ kind: "advance", input: { text: "I roll." }, action: { type: "roll" } })),
   )
@@ -181,7 +181,7 @@ test("a node keeps its action, its facts and its plan through a restart; a swipe
     },
   }
   const S = shopSession(() => ({ state: { mood: "sure" } }), store)
-  S.greet({ text: "The shop." })
+  laid(S, { text: "The shop." })
   const t = await Effect.runPromise(
     outcome(
       S.perform({

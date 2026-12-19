@@ -1,4 +1,5 @@
 // The path's three projections (projection.ts): the model transcript, its window, and the reader stream.
+import { laid } from "../support/perform.ts"
 import assert from "node:assert/strict"
 import { it } from "@effect/vitest"
 import { fake, fakeText } from "@effect-tavern/provider"
@@ -320,7 +321,7 @@ test("FR-6: twenty steps keep twenty nodes, read as one interlude, and leave the
   const { prompts, model } = narrating()
   const policy: WindowBudgetPolicy = { ceiling: 0, prewarm: 0, keep: 4, stride: 1 }
   const S = makeSession({ card: walk, rows: () => plain, model, preparePure: bunPreparePure, policy })
-  S.greet({ text: "The road begins." })
+  laid(S, { text: "The road begins." })
   for (const i of [1, 2, 3, 4]) await go(S.perform({ kind: "advance", input: { text: `Say ${i}.` } }))
   const steps: NodeId[] = []
   for (let i = 0; i < 20; i++)
@@ -370,7 +371,7 @@ test("FR-6: twenty steps keep twenty nodes, read as one interlude, and leave the
 test("a turn's own verdict reaches its own narrator before the prose, and stands there in the history after", async () => {
   const { prompts, model } = narrating()
   const S = makeSession({ card: walk, rows: () => plain, model, preparePure: bunPreparePure })
-  S.greet({ text: "The dragon wakes." })
+  laid(S, { text: "The dragon wakes." })
   await go(S.perform({ kind: "advance", input: { text: "I strike." }, action: { type: "strike" } }))
   const told = "<world_interlude>\nThe blade finds its heart: the dragon is dead.\n</world_interlude>"
   const first = prompts.at(-1)!
@@ -394,7 +395,7 @@ test("the same path, head and budget cut the same live, in a preview and after a
   })
   const open = () => makeSession({ card: chat, rows: () => ({}), model: () => model, store, policy: () => policy })
   const S = open()
-  S.greet({ text: "The pier." })
+  laid(S, { text: "The pier." })
   const one = await go(S.perform({ kind: "advance", input: { text: "Turn 1." } }))
   const head = derivedFor(makeTurnMemoCore(), assemble(prepareCard(chat, 0), {}), () => policy)
     .at([])

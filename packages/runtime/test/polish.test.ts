@@ -1,4 +1,5 @@
 // src/polish.ts: the sentence splitter, the wildcard, the dialogue skip, the floor, density ceiling, switch, and splice.
+import { laid } from "../support/perform.ts"
 import { test } from "vite-plus/test"
 import { Effect, Schema, Stream } from "effect"
 import assert from "node:assert/strict"
@@ -582,7 +583,7 @@ test("polish short-circuits full-text paragraph judge after gate block and marks
       },
     }),
   })
-  const g = S.greet({ text: "开场。" }).node!
+  const g = laid(S, { text: "开场。" }).node!
   const calls: Extract<Event, { kind: "call" }>[] = []
   await Effect.runPromise(
     outcome(

@@ -1,3 +1,4 @@
+import { laid } from "../support/perform.ts"
 import { test } from "vite-plus/test"
 import { PackId, ResourceId } from "../src/ids.ts"
 import assert from "node:assert/strict"
@@ -59,7 +60,7 @@ const fixture = (
     decision,
     runCodeModeEffect: bunRunCodeModeEffect,
   })
-  const g = S.greet({ text: opening }).node!
+  const g = laid(S, { text: opening }).node!
   const go = (s: ReturnType<typeof S.perform>) =>
     Effect.runPromise(
       outcome(

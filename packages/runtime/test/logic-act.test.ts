@@ -1,4 +1,4 @@
-import { committed } from "../support/perform.ts"
+import { committed, laid } from "../support/perform.ts"
 import { fake } from "@effect-tavern/provider"
 import { Effect, Stream } from "effect"
 import assert from "node:assert/strict"
@@ -65,7 +65,7 @@ describe("Tier 2 card.logic.act deterministic mechanics loop", () => {
       return defaultAnswer(doc)
     })
     const S = makeSession({ card: shopCard, rows: () => plain, model: () => model, preparePure: bunPreparePure })
-    const root = S.greet(shopCard.greetings[0]).node!
+    const root = laid(S, shopCard.greetings[0]).node!
 
     // Consecutive acts via `perform`
     await Effect.runPromise(Stream.runDrain(S.perform({ kind: "act", node: root.id, action: { type: "buy_potion" } })))
@@ -86,7 +86,7 @@ describe("Tier 2 card.logic.act deterministic mechanics loop", () => {
 
     // Deterministic reproducibility: a fresh session running the same sequence produces the exact same rolls.
     const S2 = makeSession({ card: shopCard, rows: () => plain, model: () => model, preparePure: bunPreparePure })
-    const root2 = S2.greet(shopCard.greetings[0]).node!
+    const root2 = laid(S2, shopCard.greetings[0]).node!
     committed(S2.perform({ kind: "act", node: root2.id, action: { type: "buy_potion" } }))
     committed(S2.perform({ kind: "act", node: root2.id, action: { type: "roll" } }))
     committed(S2.perform({ kind: "act", node: root2.id, action: { type: "roll" } }))
@@ -151,7 +151,7 @@ describe("Tier 2 card.logic.act deterministic mechanics loop", () => {
     }
     const model = fake(() => ({ text: "" }))
     const S = makeSession({ card: diceCard, rows: () => plain, model: () => model, preparePure: bunPreparePure })
-    const root = S.greet(diceCard.greetings[0]).node!
+    const root = laid(S, diceCard.greetings[0]).node!
     committed(S.perform({ kind: "act", node: root.id, action: { type: "miss_or_hit" } }))
     committed(S.perform({ kind: "act", node: root.id, action: { type: "miss_or_hit" } }))
     committed(S.perform({ kind: "act", node: root.id, action: { type: "miss_or_hit" } }))
@@ -195,7 +195,7 @@ describe("Tier 2 card.logic.act deterministic mechanics loop", () => {
     }
     const model = fake(() => ({ text: "" }))
     const S = makeSession({ card: hpCard, rows: () => plain, model: () => model, preparePure: bunPreparePure })
-    const root = S.greet(hpCard.greetings[0]).node!
+    const root = laid(S, hpCard.greetings[0]).node!
 
     committed(S.perform({ kind: "act", node: root.id, action: { type: "ko" } }))
     assert.equal(S.node(root.id).turn.over, "rule")
@@ -237,7 +237,7 @@ describe("Tier 2 card.logic.act deterministic mechanics loop", () => {
     }
     const model = fake(() => ({ text: "" }))
     const S = makeSession({ card: dictCard, rows: () => plain, model: () => model, preparePure: bunPreparePure })
-    const root = S.greet(dictCard.greetings[0]).node!
+    const root = laid(S, dictCard.greetings[0]).node!
     committed(S.perform({ kind: "act", node: root.id, action: { type: "inc" } }))
     assert.deepEqual(S.node(root.id).state, { state: 2 })
   })

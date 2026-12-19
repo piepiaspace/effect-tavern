@@ -12,7 +12,7 @@ import { withoutLogicOwned } from "../src/partial-json-schema.ts"
 import { makeSession } from "../src/session.ts"
 import { compileState, StateError } from "../src/state.ts"
 import { refuseLogicWrites, unmarkedLogicWrites } from "../src/state-authority.ts"
-import { committed } from "../support/perform.ts"
+import { committed, laid } from "../support/perform.ts"
 import { plain } from "../support/rows.ts"
 import { defaultAnswer, readStage } from "../support/script.ts"
 import { bunPreparePure } from "../support/sandbox.ts"
@@ -138,7 +138,7 @@ const story = (reply: (phase: string) => FakeReply | undefined) => {
 
 test("a player's edit: a parent replaced whole keeps its owned value and is kept as the change it makes; one that moves it is refused", () => {
   const { S } = story(() => undefined)
-  const root = S.greet({
+  const root = laid(S, {
     text: "A wolf.",
     patches: [{ op: "replace", path: "/boss", value: { name: "Wolf", hp: 9 } }],
   }).node!
@@ -187,7 +187,7 @@ test("record's draft that drops owned values through their parent array is refus
     { name: "a", hp: 1 },
     { name: "b", hp: 2 },
   ]
-  const root = S.greet({ text: "Wolves.", patches: [{ op: "replace", path: "/enemies", value: enemies }] }).node!
+  const root = laid(S, { text: "Wolves.", patches: [{ op: "replace", path: "/enemies", value: enemies }] }).node!
   await Effect.runPromise(Stream.runDrain(S.perform({ kind: "advance", parent: root.id, input: { text: "Strike." } })))
   const head = S.node(S.log.head!)
   assert.match(String(head.turn.stages?.record?.error), /enemies\.0\.hp, enemies\.1\.hp: written by card\.logic alone/)

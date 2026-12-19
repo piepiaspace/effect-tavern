@@ -1,4 +1,4 @@
-import { committed } from "../support/perform.ts"
+import { committed, laid } from "../support/perform.ts"
 import { test } from "vite-plus/test"
 import { NodeId, ProductId } from "../src/ids.ts"
 import assert from "node:assert/strict"
@@ -302,7 +302,7 @@ test("Legacy card without media: no `media` key on cardView or TimelineNode; cat
       rows: () => ({}),
       model: () => fake(() => ({ text: "正文。" })),
     })
-    const root = S.greet(legacyCard.greetings[0]).node!
+    const root = laid(S, legacyCard.greetings[0]).node!
     assert.equal("media" in S.projectTimeline(root), false)
     assert.equal("media" in S.timelineNode(root.id), false)
     assert.equal("media" in S.timeline().nodes[0], false)
@@ -454,7 +454,7 @@ test("Legacy card without media: no `media` key on cardView or TimelineNode; cat
   })
   const S = makeSession({ card: ferryCard, rows: () => ({}), model: () => scripted, store })
   // Opening 0: 潮位=1, 天气=晴, aboard=false -> only ferryman's fallback `calm` matches; illustrations & bgm absent.
-  const g0 = S.greet(ferryCard.greetings[0]).node!
+  const g0 = laid(S, ferryCard.greetings[0]).node!
   assert.deepEqual(S.projectTimeline(g0).media, {
     portraits: [{ id: "ferryman", catalog: "ferryman", item: "calm" }],
   })
@@ -587,9 +587,9 @@ test("Legacy card without media: no `media` key on cardView or TimelineNode; cat
     catalogs: [{ id: "boat", items: [{ id: "arriving", when: { event: "arrival" } }, { id: "still" }] }],
   })
   const eventSession = makeSession({ card: eventCard, rows: () => ({}), model: () => scripted })
-  const arrival = eventSession.greet(eventCard.greetings[0]).node!
+  const arrival = laid(eventSession, eventCard.greetings[0]).node!
   assert.equal(eventSession.projectTimeline(arrival).media?.portraits?.[0].item, "arriving")
-  eventSession.greet(eventCard.greetings[1])
+  laid(eventSession, eventCard.greetings[1])
   assert.deepEqual(
     eventSession.timeline().nodes.map((n) => n.media?.portraits?.[0].item),
     ["arriving", "still"],
@@ -600,7 +600,7 @@ test("Legacy card without media: no `media` key on cardView or TimelineNode; cat
     media: { illustrations: [{ theater: "ferry_cg" }], bgm: { theater: "score" } },
   })
   const S2 = makeSession({ card: cgOnlyCard, rows: () => ({}), model: () => scripted })
-  const cgRoot = S2.greet(cgOnlyCard.greetings[0]).node!
+  const cgRoot = laid(S2, cgOnlyCard.greetings[0]).node!
   assert.equal("media" in S2.projectTimeline(cgRoot), false)
   assert.equal("media" in S2.timelineNode(cgRoot.id), false)
   assert.equal("media" in S2.timeline().nodes[0], false)

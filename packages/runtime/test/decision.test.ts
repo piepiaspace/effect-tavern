@@ -1,3 +1,4 @@
+import { laid } from "../support/perform.ts"
 import { test } from "vite-plus/test"
 import { fakeDecision } from "@effect-tavern/provider"
 import { Effect, Stream } from "effect"
@@ -61,7 +62,7 @@ test("a Stop while opening or answering a Decision ends the turn without a fallb
       model: (phase) =>
         assert.fail(`${phase} requested its language model (stop at ${stopAt}, stopped=${halt.signal.stopped()})`),
     })
-    const root = session.greet({ text: "Opening." }).node!
+    const root = laid(session, { text: "Opening." }).node!
     const events = await Effect.runPromise(
       Stream.runCollect(session.perform({ kind: "advance", parent: root.id, input: { text: "gate" } }, halt.signal)),
     )

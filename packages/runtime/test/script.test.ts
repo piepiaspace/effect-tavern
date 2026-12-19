@@ -1,3 +1,4 @@
+import { laid } from "../support/perform.ts"
 import { test } from "vite-plus/test"
 import { ProductId } from "../src/ids.ts"
 // Generic schema-driven MODEL=fake fallback (support/script.ts): readStage carries per-theater JSON schemas from
@@ -280,7 +281,7 @@ test("Full makeSession + dev.ts shared defaultAnswer pattern (auto theater, dema
   const S = makeSession({ card, rows: () => player, model: () => devStyleModel })
 
   // Sunny branch (`weather = "clear"`): `scenes_cat` resolves to single survivor `["misty_pier"]` and `bgm_cat` to `["clear_water"]`.
-  const sunnyRoot = S.greet({ text: "晴岸待渡。" }).node!
+  const sunnyRoot = laid(S, { text: "晴岸待渡。" }).node!
   const tSunny = await Effect.runPromise(
     outcome(S.perform({ kind: "advance", parent: sunnyRoot.id, input: { text: "上船" } })),
   )
@@ -301,7 +302,7 @@ test("Full makeSession + dev.ts shared defaultAnswer pattern (auto theater, dema
 
   // Rain branch (`weather = "rain"`): `scenes_cat` resolves to `["rain_lantern", "misty_pier"]` (picks first: `rain_lantern`)
   // and `bgm_cat` resolves to single survivor `["night_rain"]`.
-  const rainRoot = S.greet({
+  const rainRoot = laid(S, {
     text: "江雨欲来。",
     patches: [{ op: "replace", path: "/weather", value: "rain" }],
   }).node!

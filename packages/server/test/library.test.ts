@@ -1,3 +1,4 @@
+import { laid } from "@effect-tavern/runtime/support/perform.ts"
 import { test } from "vite-plus/test"
 import {
   CardId,
@@ -576,7 +577,7 @@ test("Routing: a stage runs on its own pair, else the default's, else the enviro
   assert.equal(lib.budget().budget.ceiling, 48000)
   const story = lib.stories.create(chat.id)
   const session = lib.session(story)
-  for (let i = 0; i < 100; i++) session.greet({ text: "opening" })
+  for (let i = 0; i < 100; i++) laid(session, { text: "opening" })
   const read = data.routing.read,
     getProvider = data.providers.get,
     stories = data.stories.list

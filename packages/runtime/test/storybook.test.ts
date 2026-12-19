@@ -1,4 +1,5 @@
 // StorybookSpec schema, static graph validator, `validateCard` integration, and runtime projection/diverts (#343).
+import { laid } from "../support/perform.ts"
 import assert from "node:assert/strict"
 import { fake, fakeText, ModelError, type FakeCall } from "@effect-tavern/provider"
 import { Effect, Stream } from "effect"
@@ -157,7 +158,7 @@ test("runtime: projects only active knot into Zone 4 (zero spoilers), advances o
         return defaultAnswer(doc, { options: [] })
       }),
   })
-  const root = s.greet({ text: "涵玉殿晨钟未歇。" }).node!.id
+  const root = laid(s, { text: "涵玉殿晨钟未歇。" }).node!.id
   assert.deepEqual(
     s.detail(root).activeKnots?.map((k) => k.id),
     ["opening"],
@@ -231,7 +232,7 @@ test("runtime: cue divert advances on clear Decision hit and stays put when Deci
         return defaultAnswer(doc, { options: [] })
       }),
   })
-  const root = s.greet({ text: "开局。" }).node!.id
+  const root = laid(s, { text: "开局。" }).node!.id
 
   // 1. Blocked Decision probe -> stays on `opening`
   mode = "blocked"
@@ -323,7 +324,7 @@ test("runtime: cue expands {{user}} placeholder, layer.holes finds storybook hol
         return defaultAnswer(doc, { options: [] })
       }),
   })
-  const root = s.greet({ text: "开局。" }).node!.id
+  const root = laid(s, { text: "开局。" }).node!.id
   await Effect.runPromise(outcome(s.perform({ kind: "advance", parent: root, input: { text: "一起走吧。" } })))
   const t1 = s.log.head!
   assert.ok(seenQuestions.some((q) => q.includes("沈照答应与阿青同行") && !q.includes("{{user}}")))
@@ -335,7 +336,7 @@ test("runtime: cue expands {{user}} placeholder, layer.holes finds storybook hol
   assert.deepEqual(s.log.nodes.get(t1)!.activeKnots, ["e"])
 
   // 5. static greet with opening patches folds pure when diverts immediately in derived.activeKnots
-  const jumped = s.greet({ text: "直接满好感开局。", patches: [{ op: "replace", path: "/bond", value: 5 }] }).node!.id
+  const jumped = laid(s, { text: "直接满好感开局。", patches: [{ op: "replace", path: "/bond", value: 5 }] }).node!.id
   assert.equal(s.log.nodes.get(jumped)!.activeKnots, undefined)
   assert.deepEqual(
     s.detail(jumped).activeKnots?.map((k) => k.id),
@@ -373,7 +374,7 @@ test("runtime: a failed record still moves the storybook on the committed scene,
         return defaultAnswer(doc, { options: [] })
       }),
   })
-  const root = s.greet({ text: "开局。" }).node!.id
+  const root = laid(s, { text: "开局。" }).node!.id
   await Effect.runPromise(outcome(s.perform({ kind: "advance", parent: root, input: { text: "收下密信离开山门。" } })))
   const t1 = s.log.head!
   const failed = s.log.nodes.get(t1)!
@@ -421,7 +422,7 @@ test("runtime: a Stop during record moves no knot and asks no cue (#346)", async
         return defaultAnswer(doc, { options: [] })
       }),
   })
-  const root = s.greet({ text: "开局。" }).node!.id
+  const root = laid(s, { text: "开局。" }).node!.id
   await Effect.runPromise(
     Stream.runDrain(s.perform({ kind: "advance", parent: root, input: { text: "收下密信离开山门。" } }, halt.signal)),
   )
@@ -459,7 +460,7 @@ test("runtime: declining record, settled or in flight, moves the storybook on th
         return defaultAnswer(doc, { options: [] })
       }),
   })
-  const root = s.greet({ text: "开局。" }).node!.id
+  const root = laid(s, { text: "开局。" }).node!.id
 
   // a committed record with bond 3 and an unsure cue: the pure divert lands on `stay`
   await Effect.runPromise(outcome(s.perform({ kind: "advance", parent: root, input: { text: "收下密信离开山门。" } })))
