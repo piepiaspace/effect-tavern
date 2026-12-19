@@ -180,6 +180,7 @@ export const completeDraft = (compiled: CompiledState, base: Schema.Json, draft:
   landOp(compiled, base, { op: "replace", path: "", value: draft }, "write").state
 
 const marks = new WeakMap<CompiledState, boolean>()
+const MARK = '"x-authority":"logic"'
 /** How a stored write by anyone but card.logic (record's patch, a player's setField) lands on the state it folds on: op
  *  by op, each completed there, one whose path is gone passed over (turn-fold.ts `replayPatch`). A state with no owned
  *  place lands it as it is. */
@@ -187,7 +188,8 @@ export const foldOthers =
   (compiled: CompiledState) =>
   (state: Schema.Json, patch: readonly JsonPatch.JsonPatchOperation[]): Schema.Json => {
     let any = marks.get(compiled)
-    if (any === undefined) marks.set(compiled, (any = logicMarks(compiled.spec.schema).length > 0))
+    // a mark anywhere in the schema's text (a description quoting one only costs the op-by-op landing)
+    if (any === undefined) marks.set(compiled, (any = JSON.stringify(compiled.spec.schema).includes(MARK)))
     if (!any) return replayPatch(state, patch)
     let cur = state
     for (const op of patch) {
