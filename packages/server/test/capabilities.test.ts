@@ -16,7 +16,7 @@ import { run as tavernCli } from "../bin/tavern.ts"
 import { open } from "../src/data.ts"
 import { prepareBunSandbox } from "../src/sandbox-host.ts"
 import { shelf } from "../src/shelf.ts"
-import { app, listen } from "../src/serve.ts"
+import { app, listen } from "../src/listener.ts"
 import { tavern } from "../src/tavern.ts"
 import { withServer, withTempDir } from "./helpers.ts"
 

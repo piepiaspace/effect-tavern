@@ -3,8 +3,8 @@
 import { type HatId, ModelId, type NodeId, ProviderId, StoredHatId } from "./ids.ts"
 import { Rejected } from "./rejected.ts"
 import { NoModel, ConnectionError } from "@effect-tavern/provider/src/providers.ts"
-import { sourcesAt, timelineNode, turnDetail, type ActiveContextView, type TimelineNode } from "./projection.ts"
-import type { EmptyStory, TimelineSnapshot } from "./api.ts"
+import { turnDetail, type ActiveContextView, type TimelineNode } from "./projection.ts"
+import type { TimelineSnapshot } from "./api.ts"
 import { windowBudget, WindowSetting, type WindowBudgetPolicy } from "./budget.ts"
 import type { OnExchange, Exchange } from "@effect-tavern/provider/src/exchange.ts"
 import { ModelError, type Usage, type Fault } from "@effect-tavern/provider/src/fault.ts"
@@ -23,10 +23,10 @@ import * as Log from "./log.ts"
 import { type Resolved, type Rows } from "./layer.ts"
 import { assemble, prepareCard, type Assembly, type PreparedCard } from "./assembly.ts"
 import { effectiveResidency } from "./frontend/schema.ts"
-import { nodeCondition, projectNodeMedia } from "./media.ts"
 import type { MessageTrace, WireErrorInfo, WrapTrace } from "./trace.ts"
 import type { Theater } from "./theater.ts"
 import { actsFor } from "./session-act.ts"
+import { timelineOf } from "./session-timeline.ts"
 import type { StoryContextPort } from "./context-engine/index.ts"
 import { freshTurns } from "./context-engine/dream.ts"
 import { contextFor, notesFor } from "./session-notes.ts"
@@ -207,7 +207,7 @@ export const makeSession = ({
       { model: modelFor, decision: decisionFor, hat },
       { evidence: contextPort, runCodeModeEffect, story: storyPolicy, card: () => getPrepared().card },
     )
-    const { card, compiledState, theaters, catalogs, change } = pipeline
+    const { change } = pipeline
     const views = A.prepared.views
     const moveHead = (next: Parameters<typeof held.commit>[0]) => {
       const old = held.log.head
@@ -217,50 +217,7 @@ export const makeSession = ({
       return { ...result, invalidated: affected }
     }
 
-    const toTimeline = (parents: readonly Turn[], n: Node): TimelineNode => {
-      let ctx: ReturnType<ReturnType<typeof derived.at>["context"]> | undefined
-      const context = () => (ctx ??= derived.at([...parents, n.turn]).context())
-      const matches = nodeCondition(n.state, n.events, context)
-      const media = projectNodeMedia({
-        media: card.media,
-        theaters: theaters(),
-        catalogs: catalogs(),
-        turnTheaters: n.turn.theaters,
-        state: n.state,
-        events: n.events,
-        context,
-      })
-      const titles = A.packTitles
-      const node = timelineNode(n, derived.at(parents).state, compiledState, theaters(), media, (id) =>
-        Object.hasOwn(titles, id) ? titles[id] : undefined,
-      )
-      const applicable = views.filter((v) => !v.when || matches(v.when))
-      if (views.length) Object.assign(node, sourcesAt(n.turn, compiledState))
-      // a latest view reads the head; a head written pending is its run's, the reader on its parent until it lands
-      const at = held.log.head === null ? undefined : held.log.nodes.get(held.log.head)
-      const head = n.id === at?.id || (at?.proseStatus === "pending" && n.id === at.parent)
-      if (views.some((v) => effectiveResidency(v) !== "latest" || (head && applicable.includes(v)))) {
-        node.state = n.state
-        if (Object.keys(n.derived).length) node.derived = n.derived
-      }
-      if (views.some((v) => v.when)) node.applicableViews = applicable.filter((v) => v.when).map((v) => v.id)
-      return node
-    }
-    /** The story before its first turn: each guarded view's `when` judged on the card's starting state, as a node's. */
-    const emptyStory = (): EmptyStory => {
-      if (!views.length) return {}
-      const start = derived.at([])
-      const matches = nodeCondition(start.state, [], () => start.context())
-      return {
-        state: start.state,
-        derived: start.derived,
-        ...(views.some((v) => v.when) && {
-          applicableViews: views.filter((v) => v.when && matches(v.when)).map((v) => v.id),
-        }),
-      }
-    }
-
-    return { ...pipeline, moveHead, toTimeline, emptyStory }
+    return { ...pipeline, moveHead, ...timelineOf(A, pipeline, () => held.log) }
   }
   let cachedAssembly:
     | {
@@ -306,8 +263,6 @@ export const makeSession = ({
     /** The story's one write: a command (session-command.ts), its stream (perform.ts). */
     perform: performer({ now, story, prepared: getPrepared, setNote, forgetNote }),
     note,
-    /** A static node under `parent` (pipeline/run.ts `greet`): the greet command's own write, and a fixture's. */
-    greet: (...args: Parameters<ReturnType<typeof scope>["greet"]>) => now().greet(...args),
     context: (nodeId: NodeId | null) => now().derived.at(chain(nodeId)).context(),
     /** The entries a turn under `nodeId` could look up, as catalog lines: unlocked, model-readable, not in the request
      *  (context.ts `units`; the instrument bin/decision-lookup.ts asks them). */

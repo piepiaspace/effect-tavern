@@ -20,7 +20,7 @@ import { bundleAssetPaths } from "@effect-tavern/runtime/src/media.ts"
 import { open as openData } from "../../server/src/data.ts"
 import { memoryMediaCas, type MediaCas } from "../../server/src/media-cas.ts"
 import { serveMedia } from "../../server/src/serve-media.ts"
-import { app } from "../../server/src/serve.ts"
+import { app } from "../../server/src/listener.ts"
 import { tavern } from "../../server/src/tavern.ts"
 import { BUILT, buildBrowserFixtures } from "./build-browser.ts"
 import type {

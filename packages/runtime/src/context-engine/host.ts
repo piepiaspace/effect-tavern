@@ -15,9 +15,10 @@ import {
   type SandboxSnapshot,
 } from "../sandbox/index.ts"
 import type { Json } from "../sandbox/policy.ts"
-import { newsState } from "../state.ts"
+import { newsState, type CompiledState } from "../state.ts"
 import { historyOf } from "../history.ts"
 import { projectModelTranscript } from "../projection.ts"
+import { foldIn } from "../derived.ts"
 import { foldTurn } from "../turn-fold.ts"
 import { packRecentTurns, type StoryContextPort } from "./evidence.ts"
 import { notesHost } from "./notes-host.ts"
@@ -98,8 +99,9 @@ export interface OffstageHostOptions {
   /** The notes in force at the anchor. */
   readonly notes: Notes
   readonly state: Schema.Json
-  /** Full card initial state default (before visibility projection); enables `newsState` and safe `host.state.diff` replay. */
-  readonly initialState?: Schema.Json
+  /** The state's shape: its initial value (before visibility projection) starts the replay behind `host.state.diff` and
+   *  `newsState`, and each turn settles under it as every reader's does (derived.ts `foldIn`). */
+  readonly compiled?: CompiledState
   /** Optional visibility projector applied to replayed snapshots before `host.state.diff` and `newsState` comparison. */
   readonly projectState?: (state: Schema.Json) => Schema.Json
   readonly derived: Readonly<Record<string, unknown>>
@@ -123,7 +125,7 @@ export const createOffstageHost = (opts: OffstageHostOptions): OffstageHost => {
     evidence,
     notes,
     state,
-    initialState,
+    compiled,
     projectState,
     derived,
     lookup,
@@ -133,11 +135,13 @@ export const createOffstageHost = (opts: OffstageHostOptions): OffstageHost => {
   } = opts
   const semaphore = Semaphore.makeUnsafe(MAX_DECIDE_CONCURRENCY)
   const project = projectState ?? ((s: Schema.Json) => s)
+  const initialState = compiled?.initial
+  const fold = compiled ? foldIn(compiled) : foldTurn
 
   const stateAtTurnIndex = (upToIndex: number): Schema.Json => {
     let cur: Schema.Json = initialState ?? {}
     for (let i = 0; i <= upToIndex && i < anchorPath.length; i++) {
-      cur = foldTurn(cur, anchorPath[i]).state
+      cur = fold(cur, anchorPath[i]).state
     }
     return project(cur)
   }

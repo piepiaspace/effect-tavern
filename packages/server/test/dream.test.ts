@@ -1,3 +1,4 @@
+import { laid } from "@effect-tavern/runtime/support/perform.ts"
 import { fake, fakeText, type FakeCall } from "@effect-tavern/provider"
 import { DREAM, HANDOFF } from "@effect-tavern/runtime/src/context-engine/prompts.ts"
 import type { Card } from "@effect-tavern/runtime/src/card.ts"
@@ -183,7 +184,7 @@ test("the dream command: a missing model refuses it at the door, nothing to keep
   try {
     lib.cards.install(chat, { via: "file" })
     const story = lib.stories.create(chat.id)
-    const root = lib.session(story).greet({ text: "Fog." }).node!.id
+    const root = laid(lib.session(story), { text: "Fog." }).node!.id
     const postDream = (node: number) =>
       wire(
         new Request("http://tavern/", {
@@ -227,7 +228,7 @@ test("the dream command: a missing model refuses it at the door, nothing to keep
   try {
     lib2.cards.install(chat, { via: "file" })
     const story = lib2.stories.create(chat.id)
-    const root = lib2.session(story).greet({ text: "" }).node!.id
+    const root = laid(lib2.session(story), { text: "" }).node!.id
     const refusal = async (node: number) =>
       (await collect(lib2.submit(story, { kind: "dream", node }))).flatMap((e) => (e.kind === "error" ? [e.code] : []))
     assert.deepEqual(await refusal(999), ["rejected"])
@@ -436,9 +437,9 @@ test("automatic dreaming drains successive 32k prefixes and stops below threshol
     // 1. Automatic background drain stops once the remaining tail at `autoBase` falls below 16k tokens.
     const autoStory = lib.stories.create(chat.id)
     const autoSession = lib.session(autoStory)
-    const a1 = autoSession.greet({ text: "ONE" + LONG }).node!.id
-    const a2 = autoSession.greet({ text: "TWO" + LONG }, a1).node!.id
-    autoSession.greet({ text: "雨".repeat(25600) }, a2)
+    const a1 = laid(autoSession, { text: "ONE" + LONG }).node!.id
+    const a2 = laid(autoSession, { text: "TWO" + LONG }, a1).node!.id
+    laid(autoSession, { text: "雨".repeat(25600) }, a2)
     await collect(lib.submit(autoStory, { kind: "advance", input: { text: "收束" } }))
     await Effect.runPromise(lib.drain)
     const autoBase = autoSession.log.head!
@@ -458,10 +459,10 @@ test("automatic dreaming drains successive 32k prefixes and stops below threshol
     const manualStory = lib.stories.create(chat.id)
     lib.stories.patch(manualStory, { policy: { dream: false } })
     const s = lib.session(manualStory)
-    const first = s.greet({ text: "ONE" + LONG }).node!.id
-    const second = s.greet({ text: "TWO" + LONG }, first).node!.id
-    const third = s.greet({ text: "雨".repeat(25600) }, second).node!.id
-    const base = s.greet({ text: "尾声" }, third).node!.id
+    const first = laid(s, { text: "ONE" + LONG }).node!.id
+    const second = laid(s, { text: "TWO" + LONG }, first).node!.id
+    const third = laid(s, { text: "雨".repeat(25600) }, second).node!.id
+    const base = laid(s, { text: "尾声" }, third).node!.id
     await collect(lib.submit(manualStory, { kind: "dream", node: base }))
     await Effect.runPromise(lib.drain)
     assert.deepEqual(

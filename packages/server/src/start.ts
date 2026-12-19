@@ -11,7 +11,7 @@ import { noDevice, type Device } from "./cli/device.ts"
 import { openHost } from "./host.ts"
 import { openLogbook } from "./logbook.ts"
 import { refresh } from "./names.ts"
-import { app, listen } from "./serve.ts"
+import { app, listen } from "./listener.ts"
 import { stderrScreen, type Screen } from "./term/index.ts"
 import { over } from "./wire.ts"
 

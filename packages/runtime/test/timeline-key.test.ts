@@ -1,3 +1,4 @@
+import { laid } from "../support/perform.ts"
 import { it } from "@effect/vitest"
 import { fake } from "@effect-tavern/provider"
 import { Effect, Schema } from "effect"
@@ -60,7 +61,7 @@ const model = fake((o) => defaultAnswer(readStage(o), { inner: "心声", options
 
 // greet, act, act with the standing face invoked, a swipe of it (a branch), and one more act on the swipe
 const played = makeSession({ card, rows: () => rows, model: () => model })
-const root = played.greet(card.greetings[0]).node!
+const root = laid(played, card.greetings[0]).node!
 const first = await Effect.runPromise(
   outcome(played.perform({ kind: "advance", parent: root.id, input: { text: "上船" } })),
 )

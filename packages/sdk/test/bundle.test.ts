@@ -30,13 +30,15 @@ test.each(subpaths)("%s bundles for a browser with no Node, Bun, SQLite or WebAs
 })
 
 /** The subpaths that ask no model, and what each may weigh. The prompt compiler carries every stage's own document
- *  code (the stage and the compiler call the same functions), so it weighs more than a door to a tavern. */
+ *  code (the stage and the compiler call the same functions) and none of their runs (no engine, no door it does not
+ *  open), so it weighs more than a door to a tavern: narrate's document alone (the request, the state's schema, the
+ *  layers, the prompts) is some 93 KB of it. */
 const modelFree: Record<string, number> = {
   ".": 100_000,
   "./world": 100_000,
   "./world/effect": 100_000,
-  "./prompt": 200_000,
-  "./prompt/effect": 200_000,
+  "./prompt": 160_000,
+  "./prompt/effect": 160_000,
 }
 
 test.each(Object.entries(modelFree))(

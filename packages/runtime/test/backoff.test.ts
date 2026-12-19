@@ -1,3 +1,4 @@
+import { laid } from "../support/perform.ts"
 import assert from "node:assert/strict"
 import { fake, type BoundDecision } from "@effect-tavern/provider"
 import { Effect, Stream } from "effect"
@@ -96,7 +97,7 @@ const refused = (card: Partial<Card> = {}) => {
     assert.equal(node.theaters["aside"], "an aside", "an unasked judge generates, as a blocked one does")
     return { id: node.id, sent: at.sent, probes }
   }
-  return { at, turn, root: S.greet({ text: "Dusk." }).node!.id }
+  return { at, turn, root: laid(S, { text: "Dusk." }).node!.id }
 }
 
 test("a session stops sending a blocked branch's scenes to the native model, and says so in the trace", async () => {
@@ -178,7 +179,7 @@ test("polish gate slice probe runs during cooldown without resetting it, and a b
       }),
     decision,
   })
-  const root = S.greet({ text: "Dusk." }).node!.id
+  const root = laid(S, { text: "Dusk." }).node!.id
   const runTurn = async (parent: NodeId) => {
     calls.length = 0
     const probes: [string, unknown][] = []
@@ -284,7 +285,7 @@ test("a blocked slice probe during an active cooldown does not extend or reset t
       }),
     decision,
   })
-  const root = S.greet({ text: "Dusk." }).node!.id
+  const root = laid(S, { text: "Dusk." }).node!.id
   const runTurn = async (parent: NodeId) => {
     calls.length = 0
     const node = await Effect.runPromise(

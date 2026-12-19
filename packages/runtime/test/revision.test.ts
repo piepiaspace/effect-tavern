@@ -1,4 +1,4 @@
-import { committed } from "../support/perform.ts"
+import { committed, laid } from "../support/perform.ts"
 import { fake } from "@effect-tavern/provider"
 import { Cause, Effect, Exit, Stream } from "effect"
 import assert from "node:assert/strict"
@@ -44,7 +44,7 @@ describe("a story's revision", () => {
   it("moves with every change a reader paints from, and each change carries the revision its commit left", async () => {
     const S = session()
     assert.equal(S.revision(), "t.0")
-    const greeted = S.greet(card.greetings[0])
+    const greeted = laid(S, card.greetings[0])
     assert.equal(greeted.revision, "t.1")
     const root = greeted.node!.id
     const acted = committed(S.perform({ kind: "act", node: root, action: { type: "tick" } }))
@@ -61,7 +61,7 @@ describe("a story's revision", () => {
 
   it("refuses a command decided on a revision the story has moved past, before anything runs", async () => {
     const S = session()
-    const root = S.greet(card.greetings[0]).node!.id
+    const root = laid(S, card.greetings[0]).node!.id
     const seen = S.revision()
     committed(S.perform({ kind: "act", node: root, action: { type: "tick" } }))
     const before = S.timeline()
@@ -79,6 +79,19 @@ describe("a story's revision", () => {
       ),
     )
     assert.equal((S.node(root).state as { n: number }).n, 2)
+  })
+
+  it("is the gate of the story's one write: no member beside perform writes, and a laid node passes it too", () => {
+    const S = session()
+    assert.equal("greet" in S, false)
+    const seen = S.revision()
+    const root = laid(S, card.greetings[0]).node!.id
+    assert.throws(
+      () => committed(S.perform({ kind: "lay", greeting: { text: "Late." }, parent: root, expectedRevision: seen })),
+      StaleRevision,
+    )
+    assert.throws(() => laid(S, { text: "Nowhere." }, NodeId.make(9)), Rejected)
+    assert.equal(S.log.nodes.size, 1)
   })
 
   it("checks a named revision and lets an unsaid one through", () => {

@@ -1,3 +1,4 @@
+import { laid } from "../support/perform.ts"
 import { test } from "vite-plus/test"
 import { PackId, ResourceId } from "../src/ids.ts"
 import assert from "node:assert/strict"
@@ -100,7 +101,7 @@ test("the retired manual invoke is refused", async () => {
   })
   await Effect.runPromise(
     Effect.gen(function* () {
-      const g = S.greet({ text: "Opening" }).node!
+      const g = laid(S, { text: "Opening" }).node!
       assert.deepEqual(
         S.node(g.id).playerCatalog.map((e) => [e.resourceId, e.title, e.summary]),
         [

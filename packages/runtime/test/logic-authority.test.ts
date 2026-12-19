@@ -1,6 +1,6 @@
 // A field card.logic owns, inside a story: a player's edit to it is refused, its act writes it, and record in Code Mode
 // is refused a commit that writes it.
-import { committed } from "../support/perform.ts"
+import { committed, laid } from "../support/perform.ts"
 import { test } from "vite-plus/test"
 import assert from "node:assert/strict"
 import { fake, type FakeReply } from "@effect-tavern/provider"
@@ -31,7 +31,7 @@ test("a story refuses a player's edit to a field card.logic owns, and its act st
     model: () => fake(() => ({ text: "" })),
     preparePure: bunPreparePure,
   })
-  const root = S.greet({ text: "Dice on the table." }).node!
+  const root = laid(S, { text: "Dice on the table." }).node!
   assert.throws(
     () =>
       committed(
@@ -79,7 +79,7 @@ test("record in Code Mode is refused a commit that writes a field card.logic own
     preparePure: bunPreparePure,
     runCodeModeEffect: bunRunCodeModeEffect,
   })
-  const root = S.greet({ text: "The tavern." }).node!
+  const root = laid(S, { text: "The tavern." }).node!
   await Effect.runPromise(
     Stream.runDrain(S.perform({ kind: "advance", parent: root.id, input: { text: "Pay five gold." } })),
   )

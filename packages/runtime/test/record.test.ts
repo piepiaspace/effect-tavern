@@ -1,4 +1,4 @@
-import { committed } from "../support/perform.ts"
+import { committed, laid } from "../support/perform.ts"
 import { test } from "vite-plus/test"
 import { NodeId, ProductId, ResourceId } from "../src/ids.ts"
 // End-to-end transaction semantics through the session's public interface: record's state draft, theaters, adjust.
@@ -71,7 +71,7 @@ test("Session edits and openings validate the complete resulting state", async (
     rows: () => theatersOff,
     model: () => fake((o) => defaultAnswer(readStage(o))),
   })
-  const root = T.greet({ text: "Base" }).node!.id
+  const root = laid(T, { text: "Base" }).node!.id
 
   assert.throws(
     () =>
@@ -213,7 +213,7 @@ test("A failed record writes nothing; prose was persisted before record started"
     })
     const T = makeSession({ card: chat, rows: () => ({}), model: () => slow })
     replies = [json({ state: { foe: 25 } })]
-    const parent = mode === "ancestor" ? T.greet({ text: "opening" }).node!.id : null
+    const parent = mode === "ancestor" ? laid(T, { text: "opening" }).node!.id : null
     const run = makeSignal()
     const fiber = Effect.runFork(
       Stream.runCollect(
@@ -566,7 +566,7 @@ test("A failed record writes nothing; prose was persisted before record started"
       ),
     )
     assert.equal((T.context(n.id).state as any).scene.place, "manual")
-    const ancestor = T.greet({ text: "root" }).node!.id
+    const ancestor = laid(T, { text: "root" }).node!.id
     const child = await Effect.runPromise(
       outcome(T.perform({ kind: "advance", parent: ancestor, input: { text: "unlock" } })),
     )
@@ -589,8 +589,8 @@ test("An opening's patches replay over an ancestor's later correction", () => {
     rows: () => theatersOff,
     model: () => fake((o) => defaultAnswer(readStage(o))),
   })
-  const root = T.greet({ text: "Start", patches: [{ op: "replace", path: "/scene/present", value: before }] }).node!.id
-  const child = T.greet({ text: "Enter", patches: [{ op: "replace", path: "/scene/present", value: after }] }, root)
+  const root = laid(T, { text: "Start", patches: [{ op: "replace", path: "/scene/present", value: before }] }).node!.id
+  const child = laid(T, { text: "Enter", patches: [{ op: "replace", path: "/scene/present", value: after }] }, root)
     .node!.id
   assert.deepEqual(T.detail(child).patches, [{ op: "replace", path: "/scene/present/0/mood", value: "tense" }])
   assert.deepEqual(
@@ -606,7 +606,8 @@ test("An opening's patches replay over an ancestor's later correction", () => {
   assert.deepEqual((T.context(child).state as any).scene, { place: "pavilion", present: after })
   // an op whose path the correction removed: a replace of a gone key adds it, an op under a gone parent is dropped,
   // and the story still reads
-  const leaf = T.greet(
+  const leaf = laid(
+    T,
     {
       text: "Later",
       patches: [

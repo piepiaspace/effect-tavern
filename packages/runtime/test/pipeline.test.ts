@@ -1,4 +1,4 @@
-import { committed } from "../support/perform.ts"
+import { committed, laid } from "../support/perform.ts"
 import assert from "node:assert/strict"
 import { it } from "@effect/vitest"
 import { test } from "vite-plus/test"
@@ -69,7 +69,7 @@ const run = async (faults: Partial<Record<Faulted, Fault>>) => {
     model: scripted(faults),
     store: { read: () => undefined, write: (_c, log) => void written.push(JSON.stringify(Log.snapshot(log))) },
   })
-  const root = S.greet(card.greetings[0]).node!
+  const root = laid(S, card.greetings[0]).node!
   const events: Event[] = []
   const exit = await Effect.runPromiseExit(
     Stream.runForEach(S.perform({ kind: "advance", parent: root.id, input: { text: "我拔剑。" } }), (e) =>
@@ -138,7 +138,7 @@ test("Stop during polish keeps the narrated node and starts no settlement calls"
     return defaultAnswer(d, canned)
   })
   const S = makeSession({ card, rows: () => recordingPlayer, model: () => model })
-  const root = S.greet(card.greetings[0]).node!
+  const root = laid(S, card.greetings[0]).node!
   await Effect.runPromise(
     Stream.runDrain(S.perform({ kind: "advance", parent: root.id, input: { text: "我拔剑。" } }, stop.signal)),
   )
@@ -150,7 +150,7 @@ test("Stop during polish keeps the narrated node and starts no settlement calls"
 
 test("an edit lands the player's prose first, whatever the models do after, on its original's lookup alone", async () => {
   const S0 = makeSession({ card, rows: () => recordingPlayer, model: scripted({}) })
-  const opening = S0.greet(card.greetings[0]).node!
+  const opening = laid(S0, card.greetings[0]).node!
   await Effect.runPromise(outcome(S0.perform({ kind: "advance", parent: opening.id, input: { text: "我拔剑。" } })))
   const t = versions(S0, opening.id).at(-1)!
   assert.ok(t.stages !== undefined)
@@ -229,7 +229,7 @@ test("a successful rerecord invalidates machine motifs; a failed one keeps them"
         return defaultAnswer(d, canned)
       }),
   })
-  const root = S.greet({ text: "A guard." }).node!
+  const root = laid(S, { text: "A guard." }).node!
   const first = await Effect.runPromise(
     outcome(S.perform({ kind: "advance", parent: root.id, input: { text: "approach" } })),
   )
@@ -295,7 +295,7 @@ test("sleep-time motifs belong to this prose window and only reach the next turn
     return { request: prompts.at(-1)!, changed: events.some((e) => e.kind === "change") }
   }
 
-  const blank = S.greet({ text: "" }).node!
+  const blank = laid(S, { text: "" }).node!
   const first = await act(blank.id, "wake up")
   const second = await act(first.id, "walk outside")
   // two scenes are not yet a pattern: nothing is asked

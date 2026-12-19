@@ -4,6 +4,7 @@
 // prose status on every way out; a story opened over a store turns what a run left pending into failed; and a failed
 // node narrates again in place on the verdict it keeps, never rolled again, and on what its lookup landed when the node
 // says its lookup settled.
+import { laid } from "../support/perform.ts"
 import { it } from "@effect/vitest"
 import { fake, fakeText, type FakeCall } from "@effect-tavern/provider"
 import { Cause, Effect, Exit, Fiber, Stream } from "effect"
@@ -85,7 +86,7 @@ it.effect("knots that disagree refuse the turn before any write: no node, no cal
       preparePure: bunPreparePure,
       store,
     })
-    S.greet({ text: "The table." })
+    laid(S, { text: "The table." })
     const before = JSON.stringify(store.saved)
     const writes = store.writes.length
     const exit = yield* Effect.exit(
@@ -113,7 +114,7 @@ it.effect("the node is stored pending, under the seed its id gives, before any m
       preparePure: bunPreparePure,
       store,
     })
-    const root = S.greet({ text: "The table." }).node!
+    const root = laid(S, { text: "The table." }).node!
     const t = yield* outcome(
       S.perform({ kind: "advance", parent: root.id, input: { text: "Roll." }, action: { type: "roll" } }),
     )
@@ -143,7 +144,7 @@ it.effect("a run stopped before its node is written writes nothing", () =>
       preparePure: bunPreparePure,
       store,
     })
-    S.greet({ text: "The table." })
+    laid(S, { text: "The table." })
     const before = JSON.stringify(store.saved)
     const { signal, send } = makeSignal()
     send({ kind: "stop" })
@@ -177,7 +178,7 @@ it.effect("a run stopped or cut during its lookup leaves its node stopped or fai
     Effect.fnUntraced(function* (end) {
       const held = heldAtLookup()
       const S = makeSession({ card: looked, rows: () => recordingPlayer, model: () => held.model })
-      const root = S.greet(looked.greetings[0]).node!
+      const root = laid(S, looked.greetings[0]).node!
       const { signal, send } = makeSignal()
       const fiber = yield* Effect.forkChild(
         runDrain(S.perform({ kind: "advance", parent: root.id, input: { text: "我拔剑。" } }, signal)),
@@ -221,7 +222,7 @@ it.effect(
   () =>
     Effect.gen(function* () {
       const { S, state, store } = flaky()
-      const root = S.greet({ text: "The table." }).node!
+      const root = laid(S, { text: "The table." }).node!
       const exit = yield* Effect.exit(
         runDrain(S.perform({ kind: "advance", parent: root.id, input: { text: "Roll." }, action: { type: "roll" } })),
       )
@@ -251,7 +252,7 @@ it.effect("a node stopped before any prose narrates again in place, on the input
   Effect.gen(function* () {
     const held = heldAtLookup()
     const S = makeSession({ card: looked, rows: () => recordingPlayer, model: () => held.model })
-    const root = S.greet(looked.greetings[0]).node!
+    const root = laid(S, looked.greetings[0]).node!
     const { signal, send } = makeSignal()
     const fiber = yield* Effect.forkChild(
       runDrain(S.perform({ kind: "advance", parent: root.id, input: { text: "我拔剑。" } }, signal)),
@@ -282,7 +283,7 @@ it.effect(
         return { text: PROSE }
       })
       const S = makeSession({ card: looked, rows: () => recordingPlayer, model: () => model })
-      const root = S.greet(looked.greetings[0]).node!
+      const root = laid(S, looked.greetings[0]).node!
       const exit = yield* Effect.exit(
         runDrain(S.perform({ kind: "advance", parent: root.id, input: { text: "我拔剑。" } })),
       )
@@ -308,7 +309,7 @@ it.effect("a story opened over a store turns every pending node failed, in one w
     const store = memory()
     const held = heldAtLookup()
     const S = makeSession({ card: looked, rows: () => recordingPlayer, model: () => held.model, store })
-    const root = S.greet(looked.greetings[0]).node!
+    const root = laid(S, looked.greetings[0]).node!
     // the process dies at the lookup: the run's fiber never ends, and its node stays pending in the store
     yield* Effect.forkDetach(runDrain(S.perform({ kind: "advance", parent: root.id, input: { text: "我拔剑。" } })))
     yield* Effect.promise(() => held.entered)
@@ -335,7 +336,7 @@ it.effect("a story opened over a store turns every pending node failed, in one w
 it.effect("a failed node with turns after it refuses to narrate in place; advancing from it is open", () =>
   Effect.gen(function* () {
     const { S, state } = flaky()
-    S.greet({ text: "The table." })
+    laid(S, { text: "The table." })
     yield* Effect.exit(runDrain(S.perform({ kind: "advance", input: { text: "Roll." }, action: { type: "roll" } })))
     const failed = S.log.head!
     state.down = false
@@ -358,7 +359,7 @@ it.effect("background passes stand on a node with its final prose status and som
       model: () => fake((o) => (readStage(o).phase === "narrate" ? { text: PROSE } : defaultAnswer(readStage(o)))),
       preparePure: bunPreparePure,
     })
-    const root = S.greet({ text: LONG }).node!
+    const root = laid(S, { text: LONG }).node!
     // a purely internal step: an act with nothing to tell, no prose, no facts
     const step = yield* outcome(
       S.perform({ kind: "advance", parent: root.id, action: { type: "roll" }, stages: { narrate: false } }),

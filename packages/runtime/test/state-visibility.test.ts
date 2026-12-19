@@ -49,7 +49,7 @@ test("a source that writes a parent whole shows its visible children and none of
       events: [],
     },
   } as unknown as Turn
-  assert.deepEqual(sourcesAt(turn, compiled).sources?.[0].patches, [
+  assert.deepEqual(sourcesAt({ turn }, compiled).sources?.[0].patches, [
     { op: "replace", path: "/npc", value: { mood: "wary" } },
     { op: "add", path: "/foes/-", value: { name: "Ash" } },
     { op: "replace", path: "/ward", value: { level: 2 } },

@@ -1,4 +1,4 @@
-import { committed } from "../support/perform.ts"
+import { committed, laid } from "../support/perform.ts"
 import { assert, describe, it } from "@effect/vitest"
 import { Effect } from "effect"
 import { readFileSync } from "node:fs"
@@ -599,7 +599,7 @@ describe("state (Effect JsonSchema + SchemaRepresentation + JsonPatch + Arbitrar
         }),
     })
 
-    const g = session.greet(rpgCard.greetings[0])
+    const g = laid(session, rpgCard.greetings[0])
     const t1 = await Effect.runPromise(
       outcome(session.perform({ kind: "advance", parent: g.head, input: { text: "上船" } })),
     )

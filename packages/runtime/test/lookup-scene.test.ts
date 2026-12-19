@@ -1,6 +1,7 @@
 // Lookup reads where the story stands (context-engine/shared.ts `lastScene`): the model transcript's last scene and
 // what the world's steps told since, never the last prose alone. The code-mode host's history reads the same told
 // lines. Motifs and polish stay on prose.
+import { laid } from "../support/perform.ts"
 import { it } from "@effect/vitest"
 import { fake, fakeText, type FakeCall } from "@effect-tavern/provider"
 import { Effect } from "effect"
@@ -43,7 +44,7 @@ it.effect("after twenty steps with no prose, the scene lookup reads is where the
       model: () => model,
       preparePure: bunPreparePure,
     })
-    const root = S.greet(walker.greetings[0]).node!
+    const root = laid(S, walker.greetings[0]).node!
     let at = (yield* outcome(S.perform({ kind: "advance", parent: root.id, input: { text: "我拔剑。" } }))).id
     const steps = Array.from({ length: 20 }, (_, i) => i + 1)
     yield* Effect.forEach(

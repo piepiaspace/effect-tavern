@@ -25,7 +25,7 @@ import { fieldMeta, getAtPointer, type CompiledState } from "./state.ts"
 import type { CompiledLogic } from "./state-check.ts"
 import { settlePureDiverts, startKnots, type KnotId } from "./storybook.ts"
 import { tokens } from "./tokens.ts"
-import { foldTurn } from "./turn-fold.ts"
+import { foldTurn, type Dropped, type TurnFold } from "./turn-fold.ts"
 
 const title = (ref: string, state: Schema.Json): string | undefined => {
   const value = getAtPointer(state, ref)
@@ -43,6 +43,42 @@ export interface Node {
   events: readonly string[]
   delivered: readonly DeliverySnapshot[]
   playerCatalog: readonly PlayerCatalogItem[]
+  /** The node's sources whose patches no longer fit (`foldIn`); absent when all landed. */
+  dropped?: readonly Dropped[]
+}
+
+const folds = new WeakMap<CompiledState, (prev: Schema.Json, t: Turn) => TurnFold>()
+/** A node's fold under the state's shape: every folded state is one the shape admits, as each was when its write was
+ *  checked. A source whose patch, replayed whole, would leave a state that fits one that does not (a fact before it
+ *  changed: a record rerun switched the union branch it adds into) lands nothing; the reason stays beside it for the
+ *  Inspector (projection.ts `SourceView.dropped`), and the source stays stored, landing again once it fits. A state
+ *  that already does not fit (the card's shape changed under the story) is not judged. Every reader folds here: the
+ *  turns' settlements and a Code Mode host's replay alike (context-engine/host.ts). */
+export const foldIn = (compiled: CompiledState): ((prev: Schema.Json, t: Turn) => TurnFold) => {
+  const hit = folds.get(compiled)
+  if (hit) return hit
+  const judged = new WeakMap<object, string | null>()
+  const misfit = (state: Schema.Json): string | undefined => {
+    const key = state !== null && typeof state === "object" ? state : undefined
+    const known = key && judged.get(key)
+    if (known !== undefined) return known ?? undefined
+    let reason: string | null = null
+    try {
+      compiled.validate(state)
+    } catch (cause) {
+      reason = cause instanceof Error ? cause.message : String(cause)
+    }
+    if (key) judged.set(key, reason)
+    return reason ?? undefined
+  }
+  const fold = (prev: Schema.Json, t: Turn): TurnFold => {
+    const plain = foldTurn(prev, t)
+    if ((misfit(plain.pre) === undefined && misfit(plain.state) === undefined) || misfit(prev) !== undefined)
+      return plain
+    return foldTurn(prev, t, misfit)
+  }
+  folds.set(compiled, fold)
+  return fold
 }
 
 /** How many leading layers `unlock` holds for at one state: a single Cond is layer 1's, a list is one per layer. */
@@ -61,7 +97,7 @@ export const gateOf = (id: string, offer: Cond) => ({
 
 interface GatePrefix {
   readonly prev: GatePrefix | undefined
-  readonly settled: ReturnType<typeof foldTurn> | undefined
+  readonly settled: TurnFold | undefined
   readonly floors: readonly number[]
   readonly lastIndex: ReadonlyMap<string, number>
   readonly shown: ReadonlyMap<string, number>
@@ -83,8 +119,8 @@ const makeMechanics = (compiled: CompiledState, logic?: CompiledLogic) => {
     return logic.derive(state)
   }
 
-  // the node's facts by source, in the order they happened (turn-fold.ts)
-  const settleFresh = (prev: Schema.Json, t: Turn) => foldTurn(prev, t)
+  // the node's facts by source, in the order they happened, under the state's shape
+  const settleFresh = foldIn(compiled)
 
   const settledFrom = new WeakMap<Turn, { from: Schema.Json; out: ReturnType<typeof settleFresh> }>()
   const settleTurn = (prev: Schema.Json, t: Turn) => {
@@ -394,6 +430,7 @@ export const derivedFor = (core: TurnMemoCore, assembly: Assembly, policy: () =>
           ...(heading ? { heading: title(heading, compiled.visibleState(settled.state)) } : {}),
           events: settled.events,
           delivered: t.deliveries,
+          ...(settled.dropped && { dropped: settled.dropped }),
           playerCatalog: withCatalog ? playerCatalog(ownResources()) : [],
         }
       },

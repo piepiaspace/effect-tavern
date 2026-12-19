@@ -293,7 +293,7 @@ const named =
   (input: I): Effect.Effect<A, CapabilityError> =>
     Effect.flatMap(compileWorld(input), (world) => op(world, input))
 
-export const worldActDoor = door({
+export const worldActDoor = /* @__PURE__ */ door({
   name: "world/act",
   about: "a player's action through the card's code: the patch, the events, the state after",
   input: WorldActInput,
@@ -301,7 +301,7 @@ export const worldActDoor = door({
   run: named(actIn),
 })
 
-export const worldPatchDoor = door({
+export const worldPatchDoor = /* @__PURE__ */ door({
   name: "world/patch",
   about: "a player's own edit, checked against the state's shape",
   input: WorldPatchInput,
@@ -309,7 +309,7 @@ export const worldPatchDoor = door({
   run: named(patchIn),
 })
 
-export const worldHoldsDoor = door({
+export const worldHoldsDoor = /* @__PURE__ */ door({
   name: "world/holds",
   about: "whether a condition holds at a state",
   input: WorldHoldsInput,
@@ -317,7 +317,7 @@ export const worldHoldsDoor = door({
   run: named(holdsIn),
 })
 
-export const worldStoryDoor = door({
+export const worldStoryDoor = /* @__PURE__ */ door({
   name: "world/story",
   about: "where a storybook stands at a state: its active knots, their stage switches, the cues ahead",
   input: WorldStoryInput,

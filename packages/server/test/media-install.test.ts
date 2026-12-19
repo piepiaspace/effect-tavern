@@ -11,7 +11,8 @@ import { library } from "../src/library.ts"
 import { memoryMediaCas } from "../src/media-cas.ts"
 import { dirSource } from "../src/read-source-dir.ts"
 import { Refused } from "../src/shelf.ts"
-import { app, handle } from "../src/serve.ts"
+import { handle } from "../src/serve.ts"
+import { app } from "../src/listener.ts"
 
 const png = (tail: number) => new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, tail, tail])
 const card = (items: Record<string, string>) => ({

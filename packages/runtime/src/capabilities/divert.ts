@@ -69,7 +69,7 @@ export const executeDivert = (input: DivertInput): Effect.Effect<DivertOutput, M
     return { activeKnots: [...activeKnots], fired: [...fired] }
   })
 
-export const divertDoor = door({
+export const divertDoor = /* @__PURE__ */ door({
   name: "divert",
   about: "where a storybook goes after a scene: pure diverts, and cues the decision model reads",
   input: DivertInput,

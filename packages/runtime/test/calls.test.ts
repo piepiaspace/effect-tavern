@@ -1,3 +1,4 @@
+import { laid } from "../support/perform.ts"
 import { test } from "vite-plus/test"
 import { HatId, NodeId, ProductId } from "../src/ids.ts"
 // Every call a stage makes is reported by exactly one `call` event, landed or failed: a failed one carries the fault
@@ -47,7 +48,7 @@ const run = async (fail?: Phase, demand = false, cardOverride?: typeof card) => 
   const model = scripted(demand ? undefined : fail)
   let current = model
   const S = makeSession({ card: cardOverride ?? card, rows: () => theatersOff, model: () => current })
-  const root = S.greet(card.greetings[0]).node!
+  const root = laid(S, card.greetings[0]).node!
   const events: Event[] = []
   const collect = (s: Stream.Stream<Event, unknown>) =>
     Effect.runPromiseExit(Stream.runForEach(s, (e) => Effect.sync(() => void events.push(e))))
@@ -128,7 +129,7 @@ test("the output ceiling every stage sends is the model entry's own, and none wh
       return d.phase === "narrate" ? { text: "不是这样而是那样。".repeat(30) } : defaultAnswer(d, canned)
     })
     const S = makeSession({ card, rows: () => theatersOff, model: () => ({ ...model, maxOutputTokens: ceiling }) })
-    const root = S.greet(card.greetings[0]).node!
+    const root = laid(S, card.greetings[0]).node!
     assert.ok(
       Exit.isSuccess(
         await Effect.runPromiseExit(
@@ -236,7 +237,7 @@ test('HTTP-200 content-filter & empty-reply guards + Hat.deliver === "tool"', as
       }),
     })
     const S = makeSession({ card: chat, rows: () => theatersOff, model: () => M })
-    const root = S.greet({ text: "Opening." }).node!
+    const root = laid(S, { text: "Opening." }).node!
     const { events, exit } = await collectEvents(
       S.perform({ kind: "advance", parent: root.id, input: { text: "Tell me more." } }),
     )
@@ -277,7 +278,7 @@ test('HTTP-200 content-filter & empty-reply guards + Hat.deliver === "tool"', as
       }),
     })
     const S = makeSession({ card: chat, rows: () => theatersOff, model: () => M })
-    const root = S.greet({ text: "Opening." }).node!
+    const root = laid(S, { text: "Opening." }).node!
     const { events, exit } = await collectEvents(
       S.perform({ kind: "advance", parent: root.id, input: { text: "Strike!" } }),
     )
@@ -312,7 +313,7 @@ test('HTTP-200 content-filter & empty-reply guards + Hat.deliver === "tool"', as
       }),
     })
     const S = makeSession({ card: chat, rows: () => theatersOff, model: () => M })
-    const root = S.greet({ text: "Opening." }).node!
+    const root = laid(S, { text: "Opening." }).node!
     const { events, exit } = await collectEvents(
       S.perform({ kind: "advance", parent: root.id, input: { text: "Hello?" } }),
     )
@@ -335,7 +336,7 @@ test('HTTP-200 content-filter & empty-reply guards + Hat.deliver === "tool"', as
       rows: () => theatersOff,
       model: (phase) => (phase === "narrate" ? M : scripted()),
     })
-    const root = S.greet({ text: "Opening." }).node!
+    const root = laid(S, { text: "Opening." }).node!
     const { exit } = await collectEvents(
       S.perform({ kind: "advance", parent: root.id, input: { text: "Speak." } }, halt.signal).pipe(
         Stream.tap((e) => Effect.sync(() => e.kind === "delta" && halt.send({ kind: "stop" }))),
@@ -361,7 +362,7 @@ test('HTTP-200 content-filter & empty-reply guards + Hat.deliver === "tool"', as
       rows: () => theatersOff,
       model: (phase) => (phase === "narrate" ? model : scripted()),
     })
-    const root = session.greet({ text: "Opening." }).node!
+    const root = laid(session, { text: "Opening." }).node!
     const { events, exit } = await collectEvents(
       session.perform({ kind: "advance", parent: root.id, input: { text: "Speak." } }),
     )
@@ -419,7 +420,7 @@ test('HTTP-200 content-filter & empty-reply guards + Hat.deliver === "tool"', as
       hat: (id) => hats[id],
       model: (phase) => (phase === "narrate" ? M() : scripted()),
     })
-    const root = S.greet({ text: "Opening." }).node!
+    const root = laid(S, { text: "Opening." }).node!
 
     // M.tools === false -> fails fast with clear ModelError before calling upstream
     const noToolsRes = await collectEvents(
@@ -488,7 +489,7 @@ test('HTTP-200 content-filter & empty-reply guards + Hat.deliver === "tool"', as
       hat: (id) => hats[id],
       model: (phase) => (phase === "narrate" ? toolModel : scripted()),
     })
-    const toolRoot = toolSession.greet({ text: "Opening." }).node!
+    const toolRoot = laid(toolSession, { text: "Opening." }).node!
     const toolTurn = await collectEvents(
       toolSession.perform({ kind: "advance", parent: toolRoot.id, input: { text: "抬头看月亮。" } }),
     )
@@ -530,7 +531,7 @@ test('HTTP-200 content-filter & empty-reply guards + Hat.deliver === "tool"', as
       hat: (id) => hats[id],
       model: (phase) => (phase === "narrate" ? malformedToolModel : scripted()),
     })
-    const malRoot = malformedSession.greet({ text: "Opening." }).node!
+    const malRoot = laid(malformedSession, { text: "Opening." }).node!
     const malTurn = await collectEvents(
       malformedSession.perform({ kind: "advance", parent: malRoot.id, input: { text: "Say hello." } }),
     )
@@ -589,7 +590,7 @@ test('HTTP-200 content-filter & empty-reply guards + Hat.deliver === "tool"', as
       hat: (id) => wrapHats[id],
       model: (phase) => (phase === "narrate" ? wrapModel() : scripted()),
     })
-    const wrapRoot = wrapSession.greet({ text: "Opening." }).node!
+    const wrapRoot = laid(wrapSession, { text: "Opening." }).node!
     const wrapTurn = await collectEvents(
       wrapSession.perform({ kind: "advance", parent: wrapRoot.id, input: { text: "Look up." } }),
     )
@@ -656,7 +657,7 @@ test('HTTP-200 content-filter & empty-reply guards + Hat.deliver === "tool"', as
             )
           : scripted(),
     })
-    const r0 = recordSession.greet({ text: "Opening." }).node!
+    const r0 = laid(recordSession, { text: "Opening." }).node!
     const recordTurn = await collectEvents(
       recordSession.perform({ kind: "advance", parent: r0.id, input: { text: "Speak." } }),
     )
@@ -715,7 +716,7 @@ test('HTTP-200 content-filter & empty-reply guards + Hat.deliver === "tool"', as
         hat: handshakeHat.id,
       }),
     })
-    const root = S.greet({ text: "Opening." }).node!
+    const root = laid(S, { text: "Opening." }).node!
     const blockedTurn = await collectEvents(S.perform({ kind: "advance", parent: root.id, input: { text: "Speak." } }))
     assert.ok(Exit.isFailure(blockedTurn.exit))
     assert.match(

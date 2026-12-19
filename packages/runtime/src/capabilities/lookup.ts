@@ -9,7 +9,8 @@ import { Card } from "../card.ts"
 import type { DeliverySnapshot } from "../context.ts"
 import type { ContextEngine } from "../context-engine/index.ts"
 import type { Notes } from "../context-engine/notes.ts"
-import { openTurn, type PrepareTurnInput } from "../context-engine/pre-turn.ts"
+import { lookupStageDocument, openTurn, type PrepareTurnInput } from "../context-engine/pre-turn.ts"
+import type { ContextEngineDeps } from "../context-engine/shared.ts"
 import { derivedFor, makeTurnMemoCore, type Derived } from "../derived.ts"
 import type { Hat } from "../fragment.ts"
 import type { Input, Turn } from "../journal.ts"
@@ -59,7 +60,7 @@ export type LookupOutput = typeof LookupOutput.Type
  *  follows a boundary (no window) and recalls (the plan's `lookup`), its line, the state and events it opens at, and
  *  what it already reads (what the player invoked, or a rerun's own). */
 export interface LookupAt {
-  readonly engine: Pick<ContextEngine, "prepareTurn" | "lookupDocument">
+  readonly engine: Pick<ContextEngine, "prepareTurn">
   readonly here: ReturnType<Derived["at"]>
   readonly entries: Parameters<typeof withLoreOffers>[2]
   readonly path: readonly Turn[]
@@ -74,7 +75,7 @@ export interface LookupAt {
   readonly looked: readonly Disclosure[]
 }
 
-const turnOf = (at: LookupAt): PrepareTurnInput => {
+const turnOf = (at: Omit<LookupAt, "engine">): PrepareTurnInput => {
   const { here, path, boundary, state, events } = at
   const resident = here.resident(boundary)
   return {
@@ -101,8 +102,13 @@ const turnOf = (at: LookupAt): PrepareTurnInput => {
  *  run was stopped first. */
 export const lookupAt = (at: LookupAt) => at.engine.prepareTurn(turnOf(at))
 
+/** A caller's lookup compiled: all a lookup reads but its engine, and what the engine is made of. The document needs
+ *  no more; only the run builds the engine. */
+export type LookupRead = Omit<LookupAt, "engine"> & { readonly deps: Omit<ContextEngineDeps, "runCodeModeEffect"> }
+
 /** The document the lookup sends when no decision model settles it first; none when it asks no model. */
-export const lookupDocument = (at: LookupAt, codeMode: boolean) => at.engine.lookupDocument(turnOf(at), codeMode)
+export const lookupDocument = (read: LookupRead, codeMode: boolean) =>
+  lookupStageDocument(read.deps)(turnOf(read), codeMode)
 
 /** The handles a caller's JSON compiles to: the card assembled under its rows (its code in the caller's sandbox), its
  *  history as a branch, the turn opened at the state the caller says. */
@@ -125,10 +131,9 @@ export const compileLookup = (input: LookupInput, hatOf: (id: string) => Hat | u
     const line = expandInput(input.input, A.resolved.names)
     const opened = openTurn(here.resources(state), here.resident(), line)
     if ("invalid" in opened) return yield* new Rejected({ message: `${opened.invalid}: not invocable` })
-    const engine = yield* engineFor({ compiledState: A.prepared.state, ask: offstageOver(A, hatOf), evidence })
     const anchor = path.at(-1)?.id ?? null
     return {
-      engine,
+      deps: { compiledState: A.prepared.state, ask: offstageOver(A, hatOf), evidence },
       here,
       entries: A.lore.entries,
       path,
@@ -141,13 +146,14 @@ export const compileLookup = (input: LookupInput, hatOf: (id: string) => Hat | u
       events: input.events ?? [],
       deliveries: opened.deliveries,
       looked: opened.looked,
-    } satisfies LookupAt
+    } satisfies LookupRead
   })
 
 export const executeLookup = (input: LookupInput) =>
   Effect.gen(function* () {
     const router = yield* ModelRouter
-    const at = yield* compileLookup(input, router.hat)
+    const { deps, ...read } = yield* compileLookup(input, router.hat)
+    const at: LookupAt = { ...read, engine: yield* engineFor(deps) }
     const prepared = yield* lookupAt(at)
     if (!prepared) return { deliveries: at.deliveries, disclosures: at.looked, recalledNotes: [], stages: {} }
     return {
@@ -161,7 +167,7 @@ export const executeLookup = (input: LookupInput) =>
     } satisfies LookupOutput
   })
 
-export const lookupDoor = door({
+export const lookupDoor = /* @__PURE__ */ door({
   name: "lookup",
   about: "what the next turn reads: the lore invoked, the gates' offers, the notes recalled",
   input: LookupInput,

@@ -1,4 +1,4 @@
-import { committed } from "../support/perform.ts"
+import { committed, laid } from "../support/perform.ts"
 import { fake, fakeText, type FakeCall, type FakeReply } from "@effect-tavern/provider"
 import { Effect, Stream } from "effect"
 import assert from "node:assert/strict"
@@ -207,7 +207,7 @@ test("Seam 1: STATE_HOLE expansion, SourceRef metadata, turn-0 LLM greet project
     rows: () => ({}),
     model: () => fake((call) => defaultAnswer(readStage(call), { options: [] })),
   })
-  const r0 = sInit.greet({ text: "静默开场。" }).node!.id
+  const r0 = laid(sInit, { text: "静默开场。" }).node!.id
   assert.equal(sInit.log.nodes.get(r0)!.activeKnots, undefined)
   assert.deepEqual(
     sInit.detail(r0).activeKnots?.map((k) => k.id),
@@ -348,12 +348,12 @@ test("Seam 4: recalled notes filter missing CAS hashes, session.note falls back 
       }),
   })
 
-  const root = s.greet({ text: "开局。" }).node!.id
+  const root = laid(s, { text: "开局。" }).node!.id
   committed(s.perform({ kind: "setNote", node: root, key: "笔记/存在", summary: "ok", body: keptBody }))
   committed(s.perform({ kind: "setNote", node: root, key: "笔记/已丢失", summary: "gone", body: missingBody }))
   // Simulate GC removing missingHash from CAS
   bodies.delete(missingHash)
-  const ch2 = s.greet({ text: "第二章。" }, root, { boundary: true }).node!.id
+  const ch2 = laid(s, { text: "第二章。" }, root, { boundary: true }).node!.id
   const t2 = (
     await Effect.runPromise(outcome(s.perform({ kind: "advance", parent: ch2, input: { text: "查笔记。" } })))
   ).id
@@ -417,7 +417,7 @@ test("Seam 4: a failed automatic dream backs off without losing the unkept turns
         return defaultAnswer(doc, { options: [] })
       }),
   })
-  const root = s.greet({ text: LONG_TEXT }).node!.id
+  const root = laid(s, { text: LONG_TEXT }).node!.id
   const t1 = (await Effect.runPromise(outcome(s.perform({ kind: "advance", parent: root, input: { text: "继续。" } }))))
     .id
   await assert.rejects(drain(s.prepareDream(t1)))
@@ -479,7 +479,7 @@ test("Seam 5: closing the live card's pipeline.dream while prepareDream is in fl
         return defaultAnswer(readStage(call), { options: [] })
       }),
   })
-  const root = s.greet({ text: "雨声不断落下。".repeat(3500) }).node!.id
+  const root = laid(s, { text: "雨声不断落下。".repeat(3500) }).node!.id
   flipCard = () => {
     cardDoc = { ...cardDoc, pipeline: { dream: false } }
     prepared = prepareCard(cardDoc, 2)

@@ -270,6 +270,7 @@ const zh = {
     sourceAct: "行动 {type}",
     sourceSetField: "手动设定",
     sourceMigrated: "旧档沿用",
+    sourceDropped: "已不合状态结构，未生效",
   },
   manager: {
     all: "全部",

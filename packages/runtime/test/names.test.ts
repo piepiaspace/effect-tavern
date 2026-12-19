@@ -1,3 +1,4 @@
+import { laid } from "../support/perform.ts"
 import { test } from "vite-plus/test"
 import { HatId, PackId, ProductId } from "../src/ids.ts"
 // Names across authored content, model requests and persisted player input.
@@ -126,9 +127,9 @@ test("A session: known and unknown names at each entry point", async () => {
     })
   const S = session()
   // the opening is stored expanded; a hole nothing fills stays in it as written
-  const root = S.greet(card.greetings[0]).node!
+  const root = laid(S, card.greetings[0]).node!
   assert.deepEqual(root.turn.reply, [{ type: "text", text: "G 依瑞丝" }])
-  const open = session().greet({ text: "G {{char}} {{missing}}" }).node!
+  const open = laid(session(), { text: "G {{char}} {{missing}}" }).node!
   assert.deepEqual(open.turn.reply, [{ type: "text", text: "G 依瑞丝 {{missing}}" }])
   picks.push(["li", "li#s", "pk/x"])
   const first = await collect(S.perform({ kind: "advance", parent: root.id, input: { text: "{{char}} typed" } }))
@@ -248,7 +249,7 @@ test("A session: known and unknown names at each entry point", async () => {
       [{ lore: [{ id: "l", layers: ["L."], sections: [{ id: "s", text: "S {{missing}}." }], ...always }] }, "", ""],
     ] as [Partial<Card>, string, string][]) {
       const C = at(c)
-      assert.ok(C.greet(C.greetings[0]).node, JSON.stringify(c))
+      assert.ok(laid(C, C.greetings[0]).node, JSON.stringify(c))
       const es = await collect(C.perform({ kind: "advance", parent: null, input: { text: "hi" } }))
       assert.ok(nodeOf(es), JSON.stringify(c))
       if (seen) assert.ok(has(doc(es, phase), seen), seen)
@@ -283,9 +284,9 @@ test("A session: known and unknown names at each entry point", async () => {
     ])
     // only the effective persona can supply this name
     const worn = at(hello, { ...plain, persona: { name: "林默", text: "P" } })
-    assert.deepEqual(worn.greet(worn.greetings[0]).node!.turn.reply, [{ type: "text", text: "早安，林默" }])
+    assert.deepEqual(laid(worn, worn.greetings[0]).node!.turn.reply, [{ type: "text", text: "早安，林默" }])
     const local = at(hello, { ...plain, local: { id: "local", name: "local", card: chat.id, names: { user: "阿青" } } })
-    assert.deepEqual(local.greet(local.greetings[0]).node!.turn.reply, [{ type: "text", text: "早安，{{user}}" }])
+    assert.deepEqual(laid(local, local.greetings[0]).node!.turn.reply, [{ type: "text", text: "早安，{{user}}" }])
 
     // A nameless ensemble card keeps the pack's unresolved character name.
     const yandao = await loadCard("yandao")

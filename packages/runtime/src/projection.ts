@@ -16,6 +16,7 @@ import type { ActiveKnotView } from "./storybook.ts"
 import type { Theater } from "./theater.ts"
 import { tokens } from "./tokens.ts"
 import type { Revision } from "./revision.ts"
+import type { SourceAt } from "./turn-fold.ts"
 
 export type { NodeMedia } from "./media.ts"
 
@@ -87,31 +88,33 @@ export interface SourceView {
   act?: string
   patches: readonly JsonPatch.JsonPatchOperation[]
   events: readonly string[]
+  /** Why its patches no longer land (derived.ts `foldIn`); they stay stored, and land again once they fit. */
+  dropped?: string
 }
 
 /** A node's facts by source and its act count, as a card with views carries them on its timeline node. */
-export const sourcesAt = (t: Turn, compiled: CompiledState): Pick<TimelineNode, "sources" | "actCount"> => ({
-  sources: sourcesOf(t, compiled),
-  ...(t.actCount ? { actCount: t.actCount } : {}),
-})
-const sourcesOf = (t: Turn, compiled: CompiledState): SourceView[] => {
+export const sourcesAt = ({ turn: t, dropped }: Pick<Node, "turn" | "dropped">, compiled: CompiledState) => {
   const view = (
     kind: SourceView["kind"],
+    at: SourceAt,
     f: { patches: SourceView["patches"]; events?: SourceView["events"]; act?: { type: string }; type?: string },
   ): SourceView => {
     const act = f.act?.type ?? f.type
+    const why = dropped?.find((d) => d.at === at)?.reason
     return {
       kind,
       ...(act !== undefined && { act }),
       patches: visibleOps(compiled.representation, f.patches),
       events: f.events ?? [],
+      ...(why !== undefined && { dropped: why }),
     }
   }
-  return [
-    ...(t.pre ? [view("pre", t.pre)] : []),
-    ...(t.record ? [view("record", t.record)] : []),
-    ...(t.amendments ?? []).map((a) => view(a.kind, a)),
+  const sources = [
+    ...(t.pre ? [view("pre", "pre", t.pre)] : []),
+    ...(t.record ? [view("record", "record", t.record)] : []),
+    ...(t.amendments ?? []).map((a, i) => view(a.kind, i, a)),
   ]
+  return { sources, ...(t.actCount ? { actCount: t.actCount } : {}) }
 }
 
 /** One note's body, and the one it replaced while that is still kept. */
@@ -206,7 +209,7 @@ export const turnDetail = (
     beforeState,
     afterState,
     events: n.events,
-    sources: sourcesOf(n.turn, compiled),
+    sources: sourcesAt(n, compiled).sources,
     ...(direction && { direction }),
     ...(activeKnots?.length && { activeKnots }),
     notes: [...notes.values()].reverse(),

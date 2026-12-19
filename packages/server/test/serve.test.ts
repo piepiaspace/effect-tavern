@@ -1,3 +1,4 @@
+import { laid } from "@effect-tavern/runtime/support/perform.ts"
 import { test } from "vite-plus/test"
 import {
   CardId,
@@ -35,7 +36,8 @@ import type { Card } from "@effect-tavern/runtime/src/card.ts"
 import { CARD_BYTES } from "@effect-tavern/runtime/src/library.ts"
 import { open, type Data } from "../src/data.ts"
 import { library } from "../src/library.ts"
-import { app, handle, listen } from "../src/serve.ts"
+import { handle } from "../src/serve.ts"
+import { app, listen } from "../src/listener.ts"
 import { shelf } from "../src/shelf.ts"
 import { tavern } from "../src/tavern.ts"
 import { openLogbook } from "../src/logbook.ts"
@@ -95,7 +97,7 @@ test("A card-page Begin resolves the current preference on its empty story at th
   lib.locals.pack(card.id, null)
   assert.equal((await use(first)).status, 200)
   assert.equal(data.stories.get(first)?.pack, null)
-  lib.session(first).greet({ text: "开始" })
+  laid(lib.session(first), { text: "开始" })
   lib.locals.pack(card.id, PackId.make("starter"))
   assert.equal((await use(first)).status, 409)
   assert.equal(data.stories.get(first)?.pack, null)

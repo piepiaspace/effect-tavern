@@ -1,3 +1,4 @@
+import { laid } from "../support/perform.ts"
 import { test } from "vite-plus/test"
 import { NodeId, ProductId, ResourceId } from "../src/ids.ts"
 import assert from "node:assert/strict"
@@ -51,7 +52,7 @@ test("A passage can fire after plain narration even when no record call is due",
 })
 
 test("a passage opens a new window over the state it carries on", async () => {
-  const root = S.greet(card.greetings[0])
+  const root = laid(S, card.greetings[0])
   const p = await Effect.runPromise(
     outcome(S.perform({ kind: "advance", parent: root.head, input: { text: "old day" } })),
   )
@@ -81,7 +82,7 @@ test("a passage opens a new window over the state it carries on", async () => {
     ["new dawn"],
   )
   const E = create({ ...card, passages: [{ when: { all: [] }, text: "ending", end: true }, ...card.passages!] })
-  const e0 = E.greet(card.greetings[0])
+  const e0 = laid(E, card.greetings[0])
   const e = await Effect.runPromise(outcome(E.perform({ kind: "advance", parent: e0.head, input: { text: "end" } })))
   assert.equal(e.over, "passage")
   await assert.rejects(
@@ -92,17 +93,17 @@ test("a passage opens a new window over the state it carries on", async () => {
   // a passage's text with a hole nothing fills commits with the literal (#170: names.ts)
   const U = create({ ...card, passages: [{ when: { all: [] }, text: "ending {{user}}", end: true }] })
   const u = await Effect.runPromise(
-    outcome(U.perform({ kind: "advance", parent: U.greet(card.greetings[0]).head, input: { text: "end" } })),
+    outcome(U.perform({ kind: "advance", parent: laid(U, card.greetings[0]).head, input: { text: "end" } })),
   )
   assert.deepEqual(u.reply, [{ type: "text", text: "ending {{user}}" }])
   const O = create({ ...card, passages: undefined, over: { path: "clock", op: "gte", value: 1 } })
-  const o0 = O.greet(card.greetings[0])
+  const o0 = laid(O, card.greetings[0])
   assert.equal(
     (await Effect.runPromise(outcome(O.perform({ kind: "advance", parent: o0.head, input: { text: "end" } })))).over,
     "rule",
   )
   const N = create({ ...card, passages: [{ when: { all: [] }, note: "new dawn", boundary: true, end: true }] })
-  const n0 = N.greet(card.greetings[0])
+  const n0 = laid(N, card.greetings[0])
   const n = await Effect.runPromise(outcome(N.perform({ kind: "advance", parent: n0.head, input: { text: "day" } })))
   assert.equal(n.over, "passage")
   assert.equal(n.boundary, true)
@@ -169,7 +170,7 @@ test("a passage opens a new window over the state it carries on", async () => {
         return defaultAnswer(doc, passage ? {} : { state: { clock: 1 }, events: ["old day note"] })
       }),
   })
-  const r0 = R.greet(dynamic.greetings[0])
+  const r0 = laid(R, dynamic.greetings[0])
   await Effect.runPromise(Stream.runDrain(R.perform({ kind: "advance", parent: r0.head, input: { text: "old day" } })))
   const failed = R.log.nodes.get(R.log.head!)!
   assert.equal(R.log.nodes.get(failed.parent!)?.stages?.passage?.status, "committed")
@@ -293,7 +294,7 @@ test("a passage opens a new window over the state it carries on", async () => {
         return defaultAnswer(doc, opening ? {} : { state: { clock: 2 }, events: ["old note evidence"] })
       }),
   })
-  const v0 = V.greet(dynamicCard.greetings[0])
+  const v0 = laid(V, dynamicCard.greetings[0])
   await Effect.runPromise(
     Stream.runDrain(V.perform({ kind: "advance", parent: v0.head, input: { text: "old input evidence" } })),
   )
@@ -354,7 +355,7 @@ test("a passage opens a new window over the state it carries on", async () => {
     }),
   }
   const Q = makeSession({ card: dynamic, rows: () => ({}), model: () => slow })
-  const q0 = Q.greet(dynamic.greetings[0])
+  const q0 = laid(Q, dynamic.greetings[0])
   const qs = makeSignal()
   const fiber = Effect.runFork(
     Stream.runCollect(Q.perform({ kind: "advance", parent: q0.head, input: { text: "day" } }, qs.signal)),
@@ -383,7 +384,7 @@ test("a passage opens a new window over the state it carries on", async () => {
         return defaultAnswer(doc, { state: { clock: 2 } })
       }),
   })
-  const c0 = C.greet(dynamicCard.greetings[0])
+  const c0 = laid(C, dynamicCard.greetings[0])
   await Effect.runPromise(outcome(C.perform({ kind: "advance", parent: c0.head, input: { text: "day" } })))
   const child = C.log.nodes.get(C.log.head!)!
   assert.equal(child.passage, true)
@@ -493,7 +494,7 @@ test("static and dynamic passages commit parent passage:committed and child node
         },
       },
     })
-    const root = session.greet(passageCard.greetings[0])
+    const root = laid(session, passageCard.greetings[0])
     const child = await Effect.runPromise(
       outcome(session.perform({ kind: "advance", parent: root.head, input: { text: "go" } })),
     )
@@ -534,7 +535,7 @@ test("skipStage('passage') racing after passage child lands still settles the ch
       },
     },
   })
-  const root = session.greet(passageCard.greetings[0])
+  const root = laid(session, passageCard.greetings[0])
   const child = await Effect.runPromise(
     outcome(session.perform({ kind: "advance", parent: root.head, input: { text: "go" } }, sig.signal)),
   )

@@ -1,6 +1,8 @@
 // Extracted node text projection and FTS5 trigram search over story lines. A node's searchable text is its player's
 // line, its note, its prose and what it told (runtime history.ts `historyOf`: its pre's and acts' narrative, its facts
-// when it wrote no prose), so a step with no prose is found by what happened in it.
+// when it wrote no prose), so a step with no prose is found by what happened in it. The line of a turn that failed or
+// was never narrated is found too, unlike in-story search (it reads the transcript): the timeline shows that line on
+// its node, so a hit leads to what the player sees there.
 import { extractSnippet, foldAscii } from "@effect-tavern/runtime/src/context-engine/evidence.ts"
 import { StoryId } from "@effect-tavern/runtime/src/ids.ts"
 import { isTurnInput, type Turn } from "@effect-tavern/runtime/src/journal.ts"

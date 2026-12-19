@@ -184,7 +184,7 @@ export function executeRecord(
           anchorPath: path,
           notes,
           state: base,
-          initialState: compiled.initial,
+          compiled,
           derived: (input.context?.derived as Readonly<Record<string, unknown>> | undefined) ?? {},
         },
         // a script returns the whole next state from a clone (never through `mergeDraft`, which would double an
@@ -218,7 +218,7 @@ export function executeRecord(
   })
 }
 
-export const recordDoor = door({
+export const recordDoor = /* @__PURE__ */ door({
   name: "record",
   about: "the state a scene leaves behind, read from established prose or facts",
   input: RecordInput,

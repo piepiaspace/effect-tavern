@@ -1,4 +1,4 @@
-import { committed } from "../support/perform.ts"
+import { committed, laid } from "../support/perform.ts"
 import { beforeAll, test } from "vite-plus/test"
 import { CardId, HatId, PackId, ProductId, ResourceId } from "../src/ids.ts"
 // src/view.ts against the real thing: the documents a session sends for a turn, captured off a scripted model, hold
@@ -27,7 +27,7 @@ const scripted = fake((o) => {
 })
 const model = () => scripted
 const S = makeSession({ card: yandao, rows: () => player, model, runCodeModeEffect: bunRunCodeModeEffect })
-const root = S.greet(yandao.greetings[1]).node!.id
+const root = laid(S, yandao.greetings[1]).node!.id
 const calls = new Map<string, readonly Message[]>()
 beforeAll(async () => {
   committed(S.perform({ kind: "setField", node: root, patches: [{ op: "replace", path: "/局势", value: 8 }] }))
@@ -281,7 +281,7 @@ test("the catalog view, the same block in the preview and the turn (#168)", asyn
       Stream.runForEach(
         runtime.perform({
           kind: "advance",
-          parent: runtime.greet(card.greetings[0]).node!.id,
+          parent: laid(runtime, card.greetings[0]).node!.id,
           input: {
             text: "",
             note: "继续",

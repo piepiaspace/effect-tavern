@@ -917,7 +917,7 @@ const Detail = (props: {
               <Show when={props.changes.length || props.node.events.length}>
                 <Part icon={Status} title={t("inspector.state")}>
                   <Show
-                    when={props.node.sources.some((s) => s.kind !== "record")}
+                    when={props.node.sources.some((s) => s.kind !== "record" || s.dropped !== undefined)}
                     fallback={
                       <Show when={props.node.events.length}>
                         <div class="flex flex-wrap gap-1.5">
@@ -930,6 +930,9 @@ const Detail = (props: {
                       {(s) => (
                         <div class="flex flex-wrap items-baseline gap-1.5">
                           <span class="text-caption text-ink-3">{sourceLabel(s())}</span>
+                          <Show when={s().dropped !== undefined}>
+                            <span class="text-caption text-ink-3">{t("inspector.sourceDropped")}</span>
+                          </Show>
                           <For each={s().events}>{(e) => <EventTag of={e} />}</For>
                         </div>
                       )}
