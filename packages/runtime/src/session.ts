@@ -564,19 +564,19 @@ export const makeSession = ({
     /** The prose handoff for the window swap ahead, kept on `id` (pipeline/stages/dreamer.ts); none when the window has
      *  not reached its prewarm mark, already holds one, or one was already tried there. */
     prepareHandoff: (id: NodeId): Events | undefined => now().prepareHandoff(id),
-    /** The player's own edit of the state on any node, checked against the shape and what card.logic alone writes
-     *  on the state the node folds to now, and kept as its next amendment. Never refused because of what came after
-     *  the node: the nodes after it keep what they stored and fold anew over it. */
+    /** The player's own edit of the state on any node, checked on the state the node folds to now (world.ts) and kept,
+     *  the change it makes, as its next amendment. Never refused for what came after the node: those fold anew over it. */
     setField: (nodeId: NodeId, patches: readonly JsonPatch.JsonPatchOperation[]): Change => {
       const S = now()
+      let kept: JsonPatch.JsonPatch
       try {
-        validateSetFieldPatches(S.compiledState, S.derived.at(chain(nodeId)).state, patches)
+        kept = validateSetFieldPatches(S.compiledState, S.derived.at(chain(nodeId)).state, patches)
       } catch (cause) {
         if (cause instanceof Rejected) throw cause
         throw new Rejected({ message: cause instanceof Error ? cause.message : String(cause) })
       }
       const res = S.amend(nodeId, (cur) => ({
-        node: { ...cur, amendments: [...(cur.amendments ?? []), { kind: "setField", patches }] },
+        node: { ...cur, amendments: [...(cur.amendments ?? []), { kind: "setField", patches: kept }] },
         fold: true,
       }))!
       return { invalidated: [], ...res }

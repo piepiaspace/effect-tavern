@@ -1,6 +1,13 @@
 import { Schema, SchemaRepresentation } from "effect"
 import { renderTsType } from "./state-schema.ts"
 
+/** Effect's own revivers, every check a state schema compiles to (`isInt`, bounds, patterns): a branch revived with none
+ *  throws on the first constrained number. The module lists them one export each. */
+const revivers = (Object.values(SchemaRepresentation) as unknown[]).filter(
+  (v): v is SchemaRepresentation.AnyReviver =>
+    typeof v === "object" && v !== null && "id" in v && "payloadSchema" in v && "revive" in v,
+)
+
 const validators = new WeakMap<
   SchemaRepresentation.References,
   Map<SchemaRepresentation.Representation, (value: unknown) => boolean>
@@ -19,9 +26,7 @@ export const selectVisibleUnionBranch = (
   return branches.find((branch) => {
     let matches = cache.get(branch)
     if (!matches) {
-      matches = Schema.is(
-        SchemaRepresentation.fromRepresentation({ representation: branch, references }, { revivers: [] }),
-      )
+      matches = Schema.is(SchemaRepresentation.fromRepresentation({ representation: branch, references }, { revivers }))
       cache.set(branch, matches)
     }
     return matches(value)

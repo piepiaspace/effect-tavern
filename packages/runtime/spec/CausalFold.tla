@@ -26,8 +26,9 @@ EXTENDS Naturals, Sequences, FiniteSets
   - runtime/src/derived.ts             : settleFresh = foldTurn, cached per node and parent state
   - runtime/src/capabilities/world.ts  : computeLogicAct, worldAct (seed actSeed(node, actCount + 1)),
                                          validateSetFieldPatches -> Exec, SetField
-  - runtime/src/state-authority.ts     : refuseLogicOwnedOps (setField: an owned path or any path holding it),
-                                         refuseLogicOwned (record's draft) -> AuthorityGuard
+  - runtime/src/state-authority.ts     : refuseLogicWrites (record's draft and setField alike: no owned value
+                                         changes), authoredPatch (a setField kept as the change it makes, so no op
+                                         stands on an owned field it left as it was) -> AuthorityGuard
   - runtime/src/pipeline/stages/narration.ts: the turn's pre.act rolled under actSeed(node, 1) -> the pre a turn lands
   - runtime/src/session.ts             : act (head only), setField (any node) append one amendment -> Act, SetField
   - runtime/src/pipeline/outcome.ts    : recordedTo / unrecordedTo replace or drop the node's record alone -> RunRecord

@@ -15,7 +15,7 @@ import {
   StateSpec,
   type CompiledState,
 } from "../state.ts"
-import { refuseLogicOwnedOps } from "../state-authority.ts"
+import { authoredPatch } from "../state-authority.ts"
 import type { CompiledLogic } from "../state-check.ts"
 import { actSeed } from "../turn-fold.ts"
 import {
@@ -52,13 +52,14 @@ export const computeLogicAct = (
   }
 }
 
-/** A player's own edit: every op lands on a path the shape has, a required field is never removed, no op writes a field
- *  card.logic alone writes or a path above one, and the state after it is valid. Throws StateError. */
+/** A player's own edit: every op lands on a path the shape has, a required field is never removed, nothing card.logic
+ *  alone writes changes (state-authority.ts), and the state after it is valid. Returns the patch to keep: the change it
+ *  makes. Throws StateError. */
 export const validateSetFieldPatches = (
   compiledState: CompiledState,
   currentState: Schema.Json,
   patches: readonly JsonPatch.JsonPatchOperation[],
-): void => {
+): JsonPatch.JsonPatch => {
   for (const op of patches) {
     const targetPath = op.path.endsWith("/-") ? op.path.slice(0, -2) + "/0" : op.path
     const node = compiledState.resolvePointer(targetPath)
@@ -67,8 +68,8 @@ export const validateSetFieldPatches = (
       throw new StateError({ message: `${op.path}: cannot remove required state field` })
     if ((op.op === "add" || op.op === "replace") && node.validate) node.validate(op.value)
   }
-  refuseLogicOwnedOps(compiledState, patches)
-  compiledState.validate(applyPatch(currentState, patches))
+  const after = compiledState.validate(applyPatch(currentState, patches))
+  return authoredPatch(compiledState, currentState, after)
 }
 
 const WorldSource = {

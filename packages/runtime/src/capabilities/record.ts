@@ -6,7 +6,7 @@ import { holds, type Cond, type State as Paths } from "../cond.ts"
 import { expand } from "../names.ts"
 import { recordAsk } from "../request.ts"
 import { compileState, JsonPatchOp, mergeDraft, recordOutputSchema, StateSpec, type CompiledState } from "../state.ts"
-import { refuseLogicOwned } from "../state-authority.ts"
+import { refuseLogicWrites } from "../state-authority.ts"
 import type { Hat } from "../fragment.ts"
 import type { CompiledLogic } from "../state-check.ts"
 import { Catalog } from "../theater.ts"
@@ -113,7 +113,7 @@ export function executeRecord(
         const raw = value as { state?: Schema.Json; events?: readonly string[] }
         const draft = raw.state !== undefined ? mergeDraft(base, raw.state, compiled) : base
         // what card.logic owns is read, never written, here
-        refuseLogicOwned(compiled, base, draft)
+        refuseLogicWrites(compiled, base, draft)
         settled = {
           patches: compiled.bakePatch(base, draft, normalize),
           events: raw.events ?? [],

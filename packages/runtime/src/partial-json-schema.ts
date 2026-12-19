@@ -60,29 +60,64 @@ export const partialJsonSchema = (schema: Record<string, unknown>): Record<strin
   return result
 }
 
-/** The state schema without the properties card.logic owns (`"x-authority": "logic"`, state-authority.ts): what a
- *  writer other than card.logic may write. */
+const marked = (n: unknown) => isRecord(n) && n["x-authority"] === "logic"
+const UNIONS = ["anyOf", "oneOf"] as const
+
+/** The state schema as a writer other than card.logic may write it (`"x-authority": "logic"`, state-authority.ts): an
+ *  owned property gone, an owned union branch gone, owned open keys closed. A node is owned when it is marked, refers to
+ *  an owned definition, holds owned items, or every branch of its union is owned. */
 export const withoutLogicOwned = (schema: Record<string, unknown>): Record<string, unknown> => {
-  const defs = (schema.$defs ?? {}) as Record<string, unknown>
-  const owned = (node: unknown): boolean => {
-    if (!node || typeof node !== "object") return false
-    const n = node as Record<string, unknown>
-    if (n["x-authority"] === "logic") return true
-    return typeof n.$ref === "string" && n.$ref.startsWith("#/$defs/") && owned(defs[n.$ref.slice(8)])
+  const defs = isRecord(schema.$defs) ? schema.$defs : {}
+  const owned = (node: unknown, seen: ReadonlySet<string> = new Set()): boolean => {
+    if (!isRecord(node)) return false
+    if (marked(node)) return true
+    const ref = typeof node.$ref === "string" && node.$ref.startsWith("#/$defs/") ? node.$ref.slice(8) : undefined
+    if (ref !== undefined && !seen.has(ref) && owned(defs[ref], new Set([...seen, ref]))) return true
+    if (owned(node.items, seen)) return true
+    return UNIONS.some((k) => Array.isArray(node[k]) && node[k].length > 0 && node[k].every((b) => owned(b, seen)))
   }
   const walk = (node: unknown): unknown => {
     if (Array.isArray(node)) return node.map(walk)
-    if (!node || typeof node !== "object") return node
+    if (!isRecord(node)) return node
     const out: Record<string, unknown> = {}
-    for (const [k, v] of Object.entries(node as Record<string, unknown>)) {
-      if (k === "properties" && v && typeof v === "object" && !Array.isArray(v)) {
-        const kept = Object.entries(v as Record<string, unknown>).filter(([, p]) => !owned(p))
-        out[k] = Object.fromEntries(kept.map(([name, p]) => [name, walk(p)]))
-      } else out[k] = walk(v)
+    for (const [k, v] of Object.entries(node)) {
+      if (k === "properties" && isRecord(v))
+        out[k] = Object.fromEntries(Object.entries(v).flatMap(([name, p]) => (owned(p) ? [] : [[name, walk(p)]])))
+      else if ((UNIONS as readonly string[]).includes(k) && Array.isArray(v))
+        out[k] = v.filter((b) => !owned(b)).map(walk)
+      else if (k === "additionalProperties" && owned(v)) out[k] = false
+      else out[k] = walk(v)
     }
-    if (Array.isArray(out.required) && out.properties && typeof out.properties === "object")
+    if (Array.isArray(out.required) && isRecord(out.properties))
       out.required = (out.required as string[]).filter((r) => Object.hasOwn(out.properties as object, r))
     return out
   }
   return walk(schema) as Record<string, unknown>
+}
+
+/** Each mark of `"x-authority": "logic"` in a schema where it is written, the outermost of a subtree: its place in the
+ *  schema (`.properties.boss.anyOf.0.properties.hp`) and the field it stands for as an author names it (`boss.hp`,
+ *  `enemies[].hp`, `counters.*`; a definition by its name). */
+export const logicMarks = (schema: Record<string, unknown>): { readonly at: string; readonly name: string }[] => {
+  const out: { at: string; name: string }[] = []
+  const join = (name: string, key: string) => (name ? `${name}.${key}` : key)
+  const walk = (node: unknown, at: string, name: string) => {
+    if (!isRecord(node)) return
+    if (marked(node)) {
+      out.push({ at, name })
+      return
+    }
+    for (const [k, v] of Object.entries(node)) {
+      if ((k === "properties" || k === "patternProperties" || k === "$defs") && isRecord(v))
+        for (const [key, sub] of Object.entries(v))
+          walk(sub, `${at}.${k}.${key}`, k === "$defs" ? key : join(name, key))
+      else if (k === "items" || k === "contains") walk(v, `${at}.${k}`, `${name}[]`)
+      else if (k === "additionalProperties") walk(v, `${at}.${k}`, join(name, "*"))
+      else if (Array.isArray(v) && ["anyOf", "oneOf", "allOf", "prefixItems"].includes(k))
+        v.forEach((b, i) => walk(b, `${at}.${k}.${i}`, k === "prefixItems" ? `${name}[${i}]` : name))
+      else if (["if", "then", "else", "not"].includes(k)) walk(v, `${at}.${k}`, name)
+    }
+  }
+  walk(schema, "", "")
+  return out
 }

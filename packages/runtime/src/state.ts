@@ -1,7 +1,8 @@
 import { Effect, JsonPatch, JsonSchema, Schema, SchemaRepresentation } from "effect"
 import { withoutLogicOwned } from "./partial-json-schema.ts"
 import { isComplexRepresentation } from "./state-complexity.ts"
-import { renderTsSignature, selectVisibleUnionBranch } from "./state-representation.ts"
+import { renderTsSignature } from "./state-representation.ts"
+import { childOf, shapesOf, visibleValue } from "./state-walk.ts"
 import {
   classify,
   compileJsonSchema,
@@ -206,56 +207,23 @@ export const compileState = (spec: StateSpec = EMPTY_STATE_SPEC): CompiledState 
     const key = normalizePointer(path)
     if (pointerCache.has(key)) return pointerCache.get(key)
     const tokens = pointerToTokens(key)
+    const refs = representation.references
     let cur: SchemaRepresentation.Representation = representation.representation
     let outerAnn: StateAnnotations = {}
-    let inheritedHidden = readAnnotations(repAnnotations(deref(cur, representation.references))).hidden === true
+    let inheritedHidden = false
     let optional = false
     for (const token of tokens) {
-      cur = deref(cur, representation.references)
-      if (cur._tag === "Union") {
-        const nonNull = cur.types.map((t) => deref(t, representation.references)).filter((t) => t._tag !== "Null")
-        if (nonNull.length === 1) cur = nonNull[0]!
-      }
-      inheritedHidden ||= readAnnotations(repAnnotations(deref(cur, representation.references))).hidden === true
-      if (cur._tag === "Objects") {
-        const prop = cur.propertySignatures.find((p) => String(p.name) === token)
-        if (prop) {
-          outerAnn = readAnnotations(prop.annotations)
-          inheritedHidden ||= outerAnn.hidden === true
-          optional = prop.isOptional
-          cur = prop.type
-          continue
-        }
-        const liveIdx = cur.indexSignatures.find((idx) => deref(idx.type, representation.references)._tag !== "Never")
-        if (liveIdx) {
-          outerAnn = {}
-          optional = true
-          cur = liveIdx.type
-          continue
-        }
+      // a union on the path is followed where one branch alone could hold it (state-walk.ts)
+      const shapes = shapesOf(cur, refs)
+      const step = shapes.length === 1 ? childOf(shapes[0].rep, refs, token) : undefined
+      if (!step) {
         pointerCache.set(key, undefined)
         return undefined
       }
-      if (cur._tag === "Arrays") {
-        const idx = Number(token)
-        if (Number.isInteger(idx) && idx >= 0 && idx < cur.elements.length) {
-          const el = cur.elements[idx]
-          outerAnn = readAnnotations(el.annotations)
-          optional = el.isOptional
-          cur = el.type
-          continue
-        }
-        if (cur.rest.length > 0) {
-          outerAnn = {}
-          optional = true
-          cur = cur.rest[0]!
-          continue
-        }
-        pointerCache.set(key, undefined)
-        return undefined
-      }
-      pointerCache.set(key, undefined)
-      return undefined
+      inheritedHidden ||= shapes[0].annotations.hidden === true || step.annotations.hidden === true
+      outerAnn = step.annotations
+      optional = step.optional
+      cur = step.rep
     }
     const target = deref(cur, representation.references)
     inheritedHidden ||= readAnnotations(repAnnotations(target)).hidden === true
@@ -356,47 +324,7 @@ export const compileState = (spec: StateSpec = EMPTY_STATE_SPEC): CompiledState 
     return out
   }
 
-  const visibleState = (state: Schema.Json): Schema.Json => {
-    const refs = representation.references
-    const strip = (value: Schema.Json, rep: SchemaRepresentation.Representation): Schema.Json | undefined => {
-      const cur = deref(rep, refs)
-      if (readAnnotations(repAnnotations(cur)).hidden) return undefined
-      if (value === null) return null
-      if (cur._tag === "Union") {
-        const branch = selectVisibleUnionBranch(cur.types, refs, value)
-        return branch ? strip(value, branch) : value
-      }
-      if (cur._tag === "Arrays" && Array.isArray(value))
-        return value
-          .map((item, i) => {
-            const itemRep = i < cur.elements.length ? cur.elements[i].type : cur.rest[0]
-            return itemRep ? strip(item, itemRep) : item
-          })
-          .filter((x): x is Schema.Json => x !== undefined)
-      if (cur._tag === "Objects" && typeof value === "object" && !Array.isArray(value)) {
-        const out: Record<string, Schema.Json> = {}
-        const props = new Map(cur.propertySignatures.map((p) => [String(p.name), p]))
-        for (const [k, v] of Object.entries(value as Record<string, Schema.Json>)) {
-          const prop = props.get(k)
-          if (prop) {
-            const ann = mergeAnnotations(
-              readAnnotations(prop.annotations),
-              readAnnotations(repAnnotations(deref(prop.type, refs))),
-            )
-            if (ann.hidden) continue
-            const next = strip(v, prop.type)
-            if (next !== undefined) out[k] = next
-          } else if (cur.indexSignatures.length > 0) {
-            const next = strip(v, cur.indexSignatures[0].type)
-            if (next !== undefined) out[k] = next
-          } else out[k] = v
-        }
-        return out
-      }
-      return value
-    }
-    return strip(state, representation.representation) ?? {}
-  }
+  const visibleState = (state: Schema.Json): Schema.Json => visibleValue(representation, state)
 
   const bandOf = (path: string, value: unknown): StateBand | undefined => {
     if (typeof value !== "number" || !Number.isFinite(value)) return undefined
