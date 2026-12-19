@@ -16,7 +16,6 @@ export const isRecord = (v: unknown): v is Record<string, unknown> =>
 
 export interface ContextEngineDeps {
   readonly compiledState: CompiledState
-  readonly compiledLogic?: CompiledLogic
   /** A stage's document over the standing context the engine runs in. */
   readonly ask: OffstageAsk
   readonly evidence: StoryContextPort

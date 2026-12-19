@@ -9,7 +9,8 @@ import type {
   LookupOutput,
   MemoryStorePort,
 } from "./effect.ts"
-import { promised, type Cancel, type ModelCall } from "../run.ts"
+import type { ModelCall } from "../asking.ts"
+import { promised, type Cancel } from "../run.ts"
 import * as E from "./effect.ts"
 
 export type {

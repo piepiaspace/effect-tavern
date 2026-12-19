@@ -16,6 +16,7 @@ import { Schema, Struct } from "effect"
 import { HttpApi, HttpApiEndpoint, HttpApiGroup } from "effect/http-api"
 import type { Diagnostic } from "./lint.ts"
 import { doors, type AnsweredDoor, type Doors } from "./capabilities/doors.ts"
+import type { AnyDoor } from "./capabilities/env.ts"
 import { Card, type Card as CardType } from "./card.ts"
 import { Hat, type Hat as HatType } from "./fragment.ts"
 import { CardId, ModelId, type NodeId, RunId, StoryId, StoredPackId, StoredPersonaId } from "./ids.ts"
@@ -409,9 +410,9 @@ type CapabilityEndpoint = {
   >
 }[AnsweredDoor]
 const CapabilitiesGroup = HttpApiGroup.make("capabilities").add(
-  ...(Object.entries(doors)
-    .filter(([, d]) => !("streams" in d))
-    .map(([name, d]) => post(name, `/capabilities/${name}`, d.output, { payload: d.input } as never)) as unknown as [
+  ...((Object.values(doors) as readonly AnyDoor[])
+    .filter((d) => !d.streams)
+    .map((d) => post(d.name, `/capabilities/${d.name}`, d.output, { payload: d.input })) as unknown as [
     CapabilityEndpoint,
     ...CapabilityEndpoint[],
   ]),

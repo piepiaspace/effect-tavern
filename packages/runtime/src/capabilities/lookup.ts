@@ -1,28 +1,42 @@
 // Lookup: what a card gives the next turn to read, before anything is written. The lore the player invoked, what the
-// gates offer at the state, and what the lookup model picks from the catalog and the notes; usable with no narration
-// following it.
-import { Context, Effect, Schema } from "effect"
+// gates offer at the state the turn opens at, and what the lookup model picks from the catalog and the notes; usable
+// with no narration following it. A story's lookup and an outside caller's are this one call (`lookupAt`): the story
+// hands in its compiled handles (its derived view at the branch, its engine), a caller JSON compiled here.
+import { Effect, Option, Schema } from "effect"
 import { assemble, prepareCard } from "../assembly.ts"
-import { Card } from "../card.ts"
-import { openTurn } from "../context-engine/pre-turn.ts"
-import { derivedFor, makeTurnMemoCore } from "../derived.ts"
 import { windowBudget } from "../budget.ts"
+import { Card } from "../card.ts"
+import type { DeliverySnapshot } from "../context.ts"
+import type { ContextEngine } from "../context-engine/index.ts"
+import type { Notes } from "../context-engine/notes.ts"
+import { openTurn, type PrepareTurnInput } from "../context-engine/pre-turn.ts"
+import { derivedFor, makeTurnMemoCore, type Derived } from "../derived.ts"
+import type { Hat } from "../fragment.ts"
+import type { Input, Turn } from "../journal.ts"
+import type { Disclosure } from "../lore.ts"
 import { withLoreOffers } from "../lore-delivery.ts"
 import { expandInput } from "../names.ts"
 import { Rejected } from "../rejected.ts"
 import { StageRecord } from "../stage-state.ts"
-import { engineFor, historyPort } from "./engine.ts"
-import { asCapabilityError, CapabilityError, ModelRouter, type ModelFailure } from "./env.ts"
+import { engineFor, historyOf } from "./engine.ts"
+import { CapabilityError, CodeSandbox, door, ModelRouter } from "./env.ts"
 import { Delivery, offstageOver, StoryRows, TurnInput } from "./prompt.ts"
-import { branchOf, NoteJson, notesOf, TranscriptTurn } from "./transcript.ts"
+import { NoteJson, TranscriptTurn } from "./transcript.ts"
 
 export const LookupInput = Schema.Struct({
+  /** The card; its code (`logic`), when it has any, derives what the gates read, in the code sandbox the caller
+   *  provides. */
   card: Card,
   rows: Schema.optionalKey(StoryRows),
   /** The history the turn follows, oldest first. */
   turns: Schema.optionalKey(Schema.Array(TranscriptTurn)),
   /** The notes in force after the last of `turns`. */
   notes: Schema.optionalKey(Schema.Array(NoteJson)),
+  /** The state the turn opens at (an act already run, the world as the caller keeps it); the card's starting state
+   *  when absent. */
+  state: Schema.optionalKey(Schema.Json),
+  /** The events the turn opens with (its act's): what a gate's offer reads beside the state. */
+  events: Schema.optionalKey(Schema.Array(Schema.String)),
   input: TurnInput,
   seed: Schema.optionalKey(Schema.Int),
 })
@@ -35,52 +49,107 @@ export const LookupOutput = Schema.Struct({
   disclosures: Schema.Array(Schema.Struct({ id: Schema.String, layer: Schema.Number })),
   /** The notes recalled for the turn, with their bodies. */
   recalledNotes: Schema.Array(Schema.Struct({ key: Schema.String, summary: Schema.String, text: Schema.String })),
-  /** How the lookup went when it did not simply pass: a stage that failed is recorded here, never thrown. */
-  /** The lookup stage's outcome when it degraded (failed, and the turn may go on without it). */
+  /** The lookup stage's outcome when it degraded (failed, and the turn may go on without it): recorded, never thrown. */
   stages: Schema.Struct({ lookup: Schema.optionalKey(StageRecord) }),
 })
 export type LookupOutput = typeof LookupOutput.Type
 
-export const executeLookup = (input: LookupInput): Effect.Effect<LookupOutput, ModelFailure | Rejected, ModelRouter> =>
+/** A lookup over compiled handles: the engine it runs in, the card's derived view at the branch and its lore, the
+ *  branch (its last turn the one the turn follows) and the notes in force there, and the turn: its seed, whether it
+ *  follows a boundary (no window) and recalls (the plan's `lookup`), its line, the state and events it opens at, and
+ *  what it already reads (what the player invoked, or a rerun's own). */
+export interface LookupAt {
+  readonly engine: Pick<ContextEngine, "prepareTurn" | "lookupDocument">
+  readonly here: ReturnType<Derived["at"]>
+  readonly entries: Parameters<typeof withLoreOffers>[2]
+  readonly path: readonly Turn[]
+  readonly notes: Notes
+  readonly seed: number
+  readonly boundary: boolean
+  readonly recall: boolean
+  readonly input: Input
+  readonly state: Schema.Json
+  readonly events: readonly string[]
+  readonly deliveries: readonly DeliverySnapshot[]
+  readonly looked: readonly Disclosure[]
+}
+
+const turnOf = (at: LookupAt): PrepareTurnInput => {
+  const { here, path, boundary, state, events } = at
+  const resident = here.resident(boundary)
+  return {
+    path,
+    anchorNodeId: path.at(-1)?.id ?? null,
+    seed: at.seed,
+    boundary,
+    recall: at.recall,
+    input: at.input,
+    openState: state,
+    pre: here.context(state),
+    resources: here.resources(state),
+    resident,
+    notes: at.notes,
+    activeWindowIds: new Set(boundary ? [] : path.slice(here.window().absolute).map((t) => t.id)),
+    deliveries: [...at.deliveries],
+    looked: [...at.looked],
+    runGate: (before) => here.gate({ state, events, before }),
+    applyOffers: (cur, offered) => withLoreOffers(cur, resident, at.entries, offered),
+  }
+}
+
+/** The lookup: what it delivers, the notes it recalls with their bodies, what it disclosed, its outcome. None when the
+ *  run was stopped first. */
+export const lookupAt = (at: LookupAt) => at.engine.prepareTurn(turnOf(at))
+
+/** The document the lookup sends when no decision model settles it first; none when it asks no model. */
+export const lookupDocument = (at: LookupAt, codeMode: boolean) => at.engine.lookupDocument(turnOf(at), codeMode)
+
+/** The handles a caller's JSON compiles to: the card assembled under its rows (its code in the caller's sandbox), its
+ *  history as a branch, the turn opened at the state the caller says. */
+export const compileLookup = (input: LookupInput, hatOf: (id: string) => Hat | undefined) =>
   Effect.gen(function* () {
-    const router = yield* ModelRouter
-    const { logic: _logic, ...card } = input.card // the card's code shapes state on a story's settle, never a lookup
-    const A = assemble(prepareCard(card, 0), input.rows ?? {})
-    const path = branchOf(input.turns ?? [])
-    const here = derivedFor(makeTurnMemoCore(), A, () => windowBudget()).at(path)
-    const line = expandInput(input.input, A.resolved.names)
-    const openState = here.state
-    const resources = here.resources(openState)
-    const resident = here.resident()
-    const opened = openTurn(resources, resident, line)
-    if ("invalid" in opened) return yield* new Rejected({ message: `${opened.invalid}: not invocable` })
-    const { notes, bodies } = notesOf(input.notes ?? [])
-    const engine = yield* engineFor({
-      compiledState: A.prepared.state,
-      ask: offstageOver(A, router.hat),
-      evidence: historyPort(path, bodies),
+    const sandbox = yield* Effect.serviceOption(CodeSandbox)
+    const preparePure = Option.getOrUndefined(Option.map(sandbox, (s) => s.preparePure))
+    const A = yield* Effect.try({
+      try: () => assemble(prepareCard(input.card, 0, undefined, preparePure && { preparePure }), input.rows ?? {}),
+      catch: (e) =>
+        new CapabilityError({
+          capability: "lookup",
+          code: input.card.logic !== undefined && !preparePure ? "sandbox-fault" : "rejected",
+          message: e instanceof Error ? e.message : String(e),
+        }),
     })
-    const win = here.window()
+    const { path, notes, evidence } = historyOf(input.turns, input.notes)
+    const here = derivedFor(makeTurnMemoCore(), A, () => windowBudget()).at(path)
+    const state = input.state ?? here.state
+    const line = expandInput(input.input, A.resolved.names)
+    const opened = openTurn(here.resources(state), here.resident(), line)
+    if ("invalid" in opened) return yield* new Rejected({ message: `${opened.invalid}: not invocable` })
+    const engine = yield* engineFor({ compiledState: A.prepared.state, ask: offstageOver(A, hatOf), evidence })
     const anchor = path.at(-1)?.id ?? null
-    const prepared = yield* engine.prepareTurn({
+    return {
+      engine,
+      here,
+      entries: A.lore.entries,
       path,
-      anchorNodeId: anchor,
+      notes,
       seed: input.seed ?? (anchor === null ? 0 : anchor + 1),
       boundary: false,
       recall: true,
       input: line,
-      openState,
-      pre: here.context(openState),
-      resources,
-      resident,
-      notes,
-      activeWindowIds: new Set(path.slice(win.absolute).map((t) => t.id)),
+      state,
+      events: input.events ?? [],
       deliveries: opened.deliveries,
       looked: opened.looked,
-      runGate: (before) => here.gate({ state: openState, events: [], before }),
-      applyOffers: (cur, offered) => withLoreOffers(cur, resident, A.lore.entries, offered),
-    })
-    if (!prepared) return { deliveries: opened.deliveries, disclosures: opened.looked, recalledNotes: [], stages: {} }
+    } satisfies LookupAt
+  })
+
+export const executeLookup = (input: LookupInput) =>
+  Effect.gen(function* () {
+    const router = yield* ModelRouter
+    const at = yield* compileLookup(input, router.hat)
+    const prepared = yield* lookupAt(at)
+    if (!prepared) return { deliveries: at.deliveries, disclosures: at.looked, recalledNotes: [], stages: {} }
     return {
       deliveries: prepared.deliveries,
       disclosures: [...prepared.disclosures],
@@ -89,15 +158,13 @@ export const executeLookup = (input: LookupInput): Effect.Effect<LookupOutput, M
         return text === undefined ? [] : [{ key: n.key, summary: n.summary, text }]
       }),
       stages: prepared.stages.lookup ? { lookup: prepared.stages.lookup } : {},
-    }
+    } satisfies LookupOutput
   })
 
-/** @effect-expect-leaking ModelRouter: the router is the run's (its reporting and its Stop), provided per call. */
-export class LookupCapability extends Context.Service<
-  LookupCapability,
-  { readonly execute: (input: LookupInput) => Effect.Effect<LookupOutput, CapabilityError, ModelRouter> }
->()("tavern/LookupCapability") {
-  static readonly live: LookupCapability["Service"] = {
-    execute: (input) => executeLookup(input).pipe(Effect.mapError(asCapabilityError("lookup"))),
-  }
-}
+export const lookupDoor = door({
+  name: "lookup",
+  about: "what the next turn reads: the lore invoked, the gates' offers, the notes recalled",
+  input: LookupInput,
+  output: LookupOutput,
+  run: executeLookup,
+})

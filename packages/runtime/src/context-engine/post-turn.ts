@@ -1,18 +1,14 @@
-// Post-turn & sleep off-stage orchestration (`prepareMotifs`, `runDream` and `runRecordCodeMode`).
-import type { Model } from "@effect-tavern/provider"
+// Post-turn & sleep off-stage work: the motifs of the recent scenes, and a dream's answer.
 import { Effect, Schema } from "effect"
 import { epoch } from "../projection.ts"
-import type { NodeId } from "../ids.ts"
-import type { Input, Turn } from "../journal.ts"
+import type { Turn } from "../journal.ts"
 import { ModelRouter, type ModelFailure } from "../capabilities/env.ts"
 import type { State as Paths } from "../cond.ts"
-import { recordAsk } from "../request.ts"
-import { utf8Bytes } from "./evidence.ts"
 import { DreamOutput, DreamPick, dreamReference, noteBodies, validateDreamCommit } from "./dream.ts"
 import type { Notes } from "./notes.ts"
 import { DREAM, DREAM_CODE, DREAM_PICK } from "./prompts.ts"
 import { sandboxSessionFor } from "./sandbox-session.ts"
-import { isRecord, recentScenes, RECORD_STATE_SNAPSHOT_MAX_BYTES, type ContextEngineDeps } from "./shared.ts"
+import { recentScenes, type ContextEngineDeps } from "./shared.ts"
 
 const MotifsOutput = Schema.Struct({ motifs: Schema.optionalKey(Schema.Array(Schema.String)) })
 
@@ -35,20 +31,6 @@ export interface RunDreamInput {
   readonly derived: Readonly<Record<string, Schema.Json>>
 }
 
-export interface RunRecordCodeModeInput<T> {
-  readonly path: readonly Turn[]
-  readonly notes: Notes
-  readonly anchorNodeId: NodeId | null
-  readonly seed: number
-  readonly context: Paths
-  readonly baseState: Schema.Json
-  readonly stateSignature: string
-  readonly input: Input
-  readonly prose: string
-  readonly bake: (nextState: Schema.Json | undefined, events: readonly string[]) => T
-  readonly resolvedModel?: Model
-}
-
 export const makePostTurn = (deps: ContextEngineDeps) => {
   const { compiledState, ask: askAt, evidence } = deps
   const sandbox = sandboxSessionFor(deps)
@@ -67,39 +49,61 @@ export const makePostTurn = (deps: ContextEngineDeps) => {
       return [...new Set(out.motifs?.map((s) => s.trim()).filter(Boolean))]
     })
 
-  /** A dream's answer, and the notes it read whole (all it may rewrite). With tools, the sandbox:
-   *  it opens what it judges worth checking. Without, the notes it is shown: every body when they fit the evidence
-   *  budget, else first the ones it picks from the directory. */
+  /** A dream's documents: in the sandbox, the one it probes from; without, the one showing every body when they fit the
+   *  evidence budget, the one asking which to open when they do not, and the one over the bodies it opened. */
+  const dreamDocuments = (args: RunDreamInput) => {
+    const { path, pre, fresh, notes, state, derived } = args
+    const stateText = compiledState.newsStateText(state)
+    const ask = (reference: readonly string[], task: string) =>
+      askAt(pre, path.at(-1)!.input, { stage: "direct", sleep: "dream", reference, task })
+    const shown = (opened: ReturnType<typeof noteBodies>) =>
+      ask(dreamReference(fresh, notes, { state: stateText, derived, bodies: opened.block }), DREAM)
+    return {
+      code: ask(dreamReference(fresh, notes, { state: stateText, codeMode: true }), DREAM_CODE),
+      /** Every body, when they fit. */
+      whole: () => {
+        const all = noteBodies([...notes.keys()], notes, evidence.readNoteBodies)
+        return all.shown.size < notes.size ? undefined : all
+      },
+      pick: ask(dreamReference(fresh, notes, { state: stateText, derived }), DREAM_PICK),
+      shown,
+    }
+  }
+
+  /** The first document a dream sends (the prompt compiler's). */
+  const dreamDocument = (args: RunDreamInput, codeMode: boolean) => {
+    const d = dreamDocuments(args)
+    if (codeMode) return d.code
+    const whole = d.whole()
+    return whole ? d.shown(whole) : d.pick
+  }
+
+  /** A dream's answer, and the notes it read whole (all it may rewrite). With tools, the sandbox: it opens what it
+   *  judges worth checking. Without, the notes it is shown: every body when they fit the evidence budget, else first the
+   *  ones it picks from the directory. */
   const runDream = (
     args: RunDreamInput,
   ): Effect.Effect<{ readonly out: DreamOutput; readonly read: ReadonlySet<string> }, ModelFailure, ModelRouter> =>
     Effect.gen(function* () {
-      const { path, pre, fresh, notes, state, derived } = args
+      const { path, notes, state, derived } = args
       const router = yield* ModelRouter
       const node = path.at(-1)!
-      const stateText = compiledState.newsStateText(state)
-      const ask = (reference: readonly string[], task: string) =>
-        askAt(pre, node.input, { stage: "direct", sleep: "dream", reference, task })
+      const d = dreamDocuments(args)
       const model = yield* router.modelFor("direct", { task: "dream" })
       const read = new Set<string>()
       const fallback = () =>
         Effect.gen(function* () {
-          let shown = noteBodies([...notes.keys()], notes, evidence.readNoteBodies)
-          if (shown.shown.size < notes.size) {
-            const pick = yield* router.object(
-              "direct",
-              DreamPick,
-              ask(dreamReference(fresh, notes, { state: stateText, derived }), DREAM_PICK),
-              { task: "dream", resolved: model },
-            )
-            shown = noteBodies(pick.inspect, notes, evidence.readNoteBodies)
+          let opened = d.whole()
+          if (!opened) {
+            const pick = yield* router.object("direct", DreamPick, d.pick, { task: "dream", resolved: model })
+            opened = noteBodies(pick.inspect, notes, evidence.readNoteBodies)
           }
-          for (const key of shown.shown) read.add(key)
-          return ask(dreamReference(fresh, notes, { state: stateText, derived, bodies: shown.block }), DREAM)
+          for (const key of opened.shown) read.add(key)
+          return d.shown(opened)
         })
       const out = yield* sandbox({
         phase: "direct",
-        messages: ask(dreamReference(fresh, notes, { state: stateText, codeMode: true }), DREAM_CODE),
+        messages: d.code,
         model,
         seed: node.seed ?? node.id,
         host: {
@@ -120,51 +124,5 @@ export const makePostTurn = (deps: ContextEngineDeps) => {
       return { out, read }
     })
 
-  const runRecordCodeMode = <T>(args: RunRecordCodeModeInput<T>): Effect.Effect<T, ModelFailure, ModelRouter> =>
-    Effect.gen(function* () {
-      const { path, notes, anchorNodeId, seed, context, baseState, stateSignature, input, prose, bake, resolvedModel } =
-        args
-      const stateJson = JSON.stringify(baseState)
-      const inlineState = utf8Bytes(stateJson) <= RECORD_STATE_SNAPSHOT_MAX_BYTES ? stateJson : undefined
-
-      return yield* sandbox<T>({
-        phase: "record",
-        messages: askAt(
-          context,
-          input,
-          recordAsk({
-            state: inlineState,
-            schema: stateSignature,
-            prose,
-            codeMode: true,
-          }),
-        ),
-        model: resolvedModel,
-        seed,
-        host: {
-          anchorNodeId,
-          anchorPath: path,
-          notes,
-          state: baseState,
-          initialState: compiledState.initial,
-          derived: (context.derived as Readonly<Record<string, unknown>> | undefined) ?? {},
-        },
-        validateCommit: (val) => {
-          if (!isRecord(val)) return { ok: false, message: "commit value must be an object `{ state?, events? }`" }
-          const rawEvents = val["events"]
-          if (rawEvents !== undefined && (!Array.isArray(rawEvents) || !rawEvents.every((x) => typeof x === "string")))
-            return { ok: false, message: "`events` must be an array of strings" }
-          try {
-            return {
-              ok: true,
-              value: bake(val["state"] as Schema.Json | undefined, (rawEvents as readonly string[] | undefined) ?? []),
-            }
-          } catch (cause) {
-            return { ok: false, message: cause instanceof Error ? cause.message : String(cause) }
-          }
-        },
-      })
-    })
-
-  return { prepareMotifs, runDream, runRecordCodeMode }
+  return { prepareMotifs, runDream, dreamDocument }
 }

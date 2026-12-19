@@ -24,9 +24,10 @@ import type { OffstageAsk } from "../capabilities/prompt.ts"
 import type { Decided } from "../pipeline/calls.ts"
 import { failed } from "../pipeline/scene.ts"
 import { untilStop } from "../pipeline/signal.ts"
-import { lookupAsk, sceneText, type SceneEntry } from "../request.ts"
+import { lookupAsk, sceneText } from "../request.ts"
 import type { StageKey, StageRecord } from "../stage-state.ts"
 import type { ObjectId } from "../storage.ts"
+import type { CompiledState } from "../state.ts"
 import { noteDirectory } from "./notes-host.ts"
 import { cleanKey, dormantNotes, type NoteMeta, type NoteRecallSnapshot, type Notes } from "./notes.ts"
 import { sandboxSessionFor, type CommitCheck } from "./sandbox-session.ts"
@@ -78,37 +79,6 @@ export const openTurn = (
   return { deliveries, looked: [...base.read, ...added.flatMap((r) => r.disclosures)] }
 }
 
-/** The lookup stage's document: what the turn already reads, the state, where the story stands, the dormant notes'
- *  directory, and the catalog of what may still be read. */
-const lookupDocument = (o: {
-  readonly ask: OffstageAsk
-  readonly pre: Paths
-  readonly input: Input
-  readonly told: readonly DeliverySnapshot[]
-  readonly lookup: ReturnType<typeof contextLookup>
-  readonly state: string | undefined
-  readonly history: readonly SceneEntry[]
-  readonly dormant: Notes
-  readonly queryText: string
-  readonly includeJudge: boolean
-  readonly codeMode: boolean
-}) =>
-  o.ask(
-    o.pre,
-    o.input,
-    lookupAsk({
-      context: o.told.map(o.lookup.told),
-      state: o.state,
-      derived: o.codeMode ? (o.pre.derived as Readonly<Record<string, unknown>> | undefined) : undefined,
-      history: o.history,
-      codeMode: o.codeMode,
-      notes: noteDirectory(o.dormant, { grouped: o.codeMode }),
-      catalog: catalogBlock(o.lookup.catalog(o.queryText, { includeJudge: o.includeJudge }), {
-        includeJudge: o.includeJudge,
-      }),
-    }),
-  )
-
 export interface PrepareTurnInput {
   readonly path: readonly Turn[]
   readonly anchorNodeId: NodeId | null
@@ -134,6 +104,60 @@ export interface PrepareTurnInput {
   }
   readonly applyOffers: (deliveries: DeliverySnapshot[], offered: readonly Disclosure[]) => DeliverySnapshot[]
 }
+
+/** What a turn's lookup reads before it asks anything: the lookup over its resources, the notes dormant outside its
+ *  window, where the story stands (the transcript's last scene and what the world's steps told since, as both the
+ *  decision and the lookup model read it, not the last prose alone), and its state as the stage reads it. */
+const readingOf = (compiledState: CompiledState, args: PrepareTurnInput) => {
+  const { path, boundary, input, openState, notes, activeWindowIds, resources, resident, deliveries } = args
+  return {
+    lookup: contextLookup(resources, latest([...resident, ...deliveries])),
+    dormant: dormantNotes(notes, activeWindowIds ?? new Set(boundary ? [] : path.map((t) => t.id))),
+    hasInput: Boolean(input.text || input.note || input.invoke?.length),
+    queryText: input.text || input.note || "",
+    standing: boundary ? [] : lastScene(path),
+    stateText: compiledState.newsStateText(openState),
+  }
+}
+type Reading = ReturnType<typeof readingOf>
+
+/** Whether the turn's lookup may ask a model: it recalls, the player said something, and there is lore it may read or
+ *  a note it may recall. */
+const asksModel = (args: PrepareTurnInput, r: Reading) =>
+  args.recall && r.hasInput && (r.lookup.readable().length > 0 || r.dormant.size > 0)
+
+/** The lookup stage's document: what the turn already reads, the state, where the story stands, the dormant notes'
+ *  directory, and the catalog of what may still be read (with the judged entries when no decision model judged them). */
+const documentOf = (
+  ask: OffstageAsk,
+  args: PrepareTurnInput,
+  r: Reading,
+  told: readonly DeliverySnapshot[],
+  { includeJudge, codeMode }: { readonly includeJudge: boolean; readonly codeMode: boolean },
+) =>
+  ask(
+    args.pre,
+    args.input,
+    lookupAsk({
+      context: told.map(r.lookup.told),
+      state: r.stateText,
+      derived: codeMode ? (args.pre.derived as Readonly<Record<string, unknown>> | undefined) : undefined,
+      history: r.standing,
+      codeMode,
+      notes: noteDirectory(r.dormant, { grouped: codeMode }),
+      catalog: catalogBlock(r.lookup.catalog(r.queryText, { includeJudge }), { includeJudge }),
+    }),
+  )
+
+/** The document a turn's lookup sends when no decision model settles it first (the prompt compiler's): none when it
+ *  asks no model. */
+export const lookupStageDocument =
+  (deps: Pick<ContextEngineDeps, "compiledState" | "ask">) => (args: PrepareTurnInput, codeMode: boolean) => {
+    const r = readingOf(deps.compiledState, args)
+    return asksModel(args, r)
+      ? documentOf(deps.ask, args, r, latest([...args.resident, ...args.deliveries]), { includeJudge: true, codeMode })
+      : undefined
+  }
 
 export interface PrepareTurnResult {
   readonly deliveries: DeliverySnapshot[]
@@ -184,15 +208,11 @@ export const makePrepareTurn = (deps: ContextEngineDeps) => {
         path,
         anchorNodeId,
         seed,
-        boundary,
-        recall,
         input,
         openState,
         pre,
-        resources,
         resident,
         notes,
-        activeWindowIds,
         deliveries: initialDeliveries,
         looked,
         runGate,
@@ -202,17 +222,13 @@ export const makePrepareTurn = (deps: ContextEngineDeps) => {
       let deliveries = [...initialDeliveries]
       const stages: { -readonly [K in StageKey]?: StageRecord } = {}
 
-      const hasInput = Boolean(input.text || input.note || input.invoke?.length)
-      const lookup = contextLookup(resources, latest([...resident, ...deliveries]))
-      const windowIds = activeWindowIds ?? new Set(boundary ? [] : path.map((t) => t.id))
-      const dormant = dormantNotes(notes, windowIds)
+      const reading = readingOf(compiledState, args)
+      const { lookup, dormant, queryText, standing } = reading
       const dormantList = [...dormant.values()]
       // Snapshot dormant note bodies from CAS before any async LLM call so a concurrent background dream
       // rewriting/GC-ing blobs cannot drop a recalled body before this turn lands.
       const dormantBodies = dormantList.length ? evidence.readNoteBodies(dormantList.map((n) => n.bodyHash)) : undefined
       const visibleState = compiledState.isEmpty ? undefined : compiledState.visibleState(openState)
-      const visibleStateText = compiledState.newsStateText(openState)
-      const queryText = input.text || input.note || ""
 
       const recalledKeys: string[] = []
       const snapshotNotes = (keys: readonly string[]): NoteRecallSnapshot[] => {
@@ -235,16 +251,12 @@ export const makePrepareTurn = (deps: ContextEngineDeps) => {
         return out
       }
 
-      // where the story stands, as both the decision and the lookup model read it: the transcript's last scene and what
-      // the world's steps told since, not the last prose alone
-      const standing = boundary ? [] : lastScene(path)
-
       // ── Phase 1: 0-LLM pre-checks (BoundDecision lookup + gate offers) ──
       let decider: Decided | undefined
       let needLookup = false
       let judgesEvaluated = false
       let decisionFailed = false
-      if (recall && hasInput && (lookup.readable().length > 0 || dormantList.length > 0)) {
+      if (asksModel(args, reading)) {
         const scene = standing.map(sceneText).join("\n\n")
         const pass = (
           units: ReturnType<typeof lookup.units>,
@@ -333,19 +345,7 @@ export const makePrepareTurn = (deps: ContextEngineDeps) => {
         const includeJudge = !judgesEvaluated
         const model = yield* router.modelFor("lookup")
         const messages = (codeMode: boolean) =>
-          lookupDocument({
-            ask,
-            pre,
-            input,
-            told: latest([...resident, ...deliveries]),
-            lookup,
-            state: visibleStateText,
-            history: standing,
-            dormant,
-            queryText,
-            includeJudge,
-            codeMode,
-          })
+          documentOf(ask, args, reading, latest([...resident, ...deliveries]), { includeJudge, codeMode })
         const validateCommit = (val: typeof LookupOutput.Type): CommitCheck<typeof LookupOutput.Type> => {
           const deliver = [...new Set(val.deliver)]
           const check = lookup.planDeliveries(deliver)

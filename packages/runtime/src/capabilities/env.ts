@@ -2,7 +2,8 @@
 // may ask, and the sandbox that runs card code. A capability called alone needs none of the references (each has a
 // default) and only the services its work uses: a pure one (PromptCompiler, WorldEngine) needs none at all.
 // provider modules by path: its barrel carries developer-machine helpers (dev.ts) no browser may load
-import { ModelError, type Message, type Model, type Usage } from "@effect-tavern/provider/src/call.ts"
+import type { Message, Model } from "@effect-tavern/provider/src/call.ts"
+import { ModelError, type Usage } from "@effect-tavern/provider/src/fault.ts"
 import type { BoundDecision, Question } from "@effect-tavern/provider/src/decide.ts"
 import type { OnExchange } from "@effect-tavern/provider/src/exchange.ts"
 import type { StageOptions } from "@effect-tavern/provider/src/stage.ts"
@@ -162,6 +163,46 @@ export const asCapabilityError =
       fault,
     })
   }
+
+type Codec = Schema.Top & Schema.Constraint & Schema.ConstraintDecoder<unknown>
+
+/** The capability a door belongs to: its name's first segment (`world/act` is the world's). */
+export const capabilityOf = (name: string): CapabilityName => name.split("/")[0] as CapabilityName
+
+/** A capability's door: its name on the wire (`POST /capabilities/<name>`) and on the command line (`tavern capability
+ *  <name>`), one line for `--list`, its input and output schemas, and the capability itself, its failures read once
+ *  as a `CapabilityError`. One that `streams` sends its prose as it is written (`delta` frames before the output).
+ *  The input's schema reads JSON; `run` takes the same call with compiled handles where the capability does. */
+export interface Door<Name extends string = string, In extends Codec = Codec, I = In["Type"], O = unknown, R = never> {
+  readonly name: Name
+  readonly about: string
+  readonly input: In
+  readonly output: Schema.Top
+  readonly run: (input: I) => Effect.Effect<O, CapabilityError, R>
+  readonly streams?: true
+}
+
+/** Any door, as a table of them is read (its `run` called only with what its own `input` decoded). */
+export type AnyDoor = Door<string, Codec, never, unknown, ModelRouter>
+
+export const door = <
+  const Name extends string,
+  In extends Codec,
+  I,
+  O,
+  E extends ModelFailure | Rejected | CapabilityError,
+  R = never,
+  const S extends { readonly streams?: true } = Record<never, never>,
+>(
+  // what the schema decodes is a call `run` takes
+  d: Omit<Door<Name, In, I, O, R>, "run"> &
+    S & { readonly run: (input: I) => Effect.Effect<O, E, R> } & (In["Type"] extends I
+      ? unknown
+      : { readonly "the input schema decodes what run cannot take": never }),
+): Door<Name, In, I, O, R> & S => ({
+  ...d,
+  run: (input) => d.run(input).pipe(Effect.mapError(asCapabilityError(capabilityOf(d.name)))),
+})
 
 /** The card's code compiled in the sandbox the caller provides; refused when there is none. */
 export const sandboxedLogic = (capability: CapabilityName, source: string) =>

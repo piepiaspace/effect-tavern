@@ -77,7 +77,8 @@ const readLimitedBytes = async (request: Request, limit = 1 << 20): Promise<Uint
 }
 
 const isCardBodyRoute = (method: string, pathname: string): boolean =>
-  (method === "POST" && /^\/(cards|storybook\/parse|preview|author\/(compile|sort|review))$/.test(pathname)) ||
+  (method === "POST" &&
+    /^\/(cards|storybook\/parse|preview|author\/(compile|sort|review)|capabilities\/.+)$/.test(pathname)) ||
   (method === "PUT" && /^\/cards\/[^/]+\/whole$/.test(pathname))
 
 const defaultsEmptyJsonObject = (method: string, pathname: string): boolean =>

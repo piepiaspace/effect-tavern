@@ -1,19 +1,21 @@
-// PromptCompiler: the exact document a stage would send, with no model asked. Narrate's from its request; an
-// off-stage stage's from a stage name and that stage's own capability input, by running the capability itself over a
-// router that keeps the first document handed to the stage's model and stops there. No decision model is bound, so
-// the document is the one a caller with none would send (lookup's choice of what to read, polish over its lexicon and
-// echo hits); a divert asks only the decision model and has no document of its own.
+// The prompt compiler: the exact document a stage would send, with no model asked. Narrate's from its request; an
+// off-stage stage's from a stage name and that stage's own input, through the document function the stage itself
+// sends (each capability's), so the two cannot drift. No decision model is bound, so the document is the one a caller
+// with none would send (lookup's choice of what to read, polish over its lexicon and echo hits); in a code sandbox, on a
+// model that takes tools, lookup, record and dream send their Code Mode documents. A divert asks only the decision
+// model and has no document of its own.
 import type { Message, Model } from "@effect-tavern/provider/src/call.ts"
-import { Context, Effect, Exit, Schema } from "effect"
+import { Effect, Option, Schema } from "effect"
 import { Hat } from "../fragment.ts"
-import { DreamInput, consolidateDream } from "./dream.ts"
-import { CapabilityError, ModelRouter } from "./env.ts"
-import { compactHandoff, HandoffInput } from "./handoff.ts"
-import { executeLookup, LookupInput } from "./lookup.ts"
-import { executePolish, PolishInput } from "./polish.ts"
-import { narrateDocument, type CompiledPrompt, type NarratePromptRequest } from "./prompt.ts"
-import { executeRecord, RecordInput } from "./record.ts"
-import { executeTheater, TheaterInput } from "./theater.ts"
+import { Rejected } from "../rejected.ts"
+import { DreamInput, dreamDocument } from "./dream.ts"
+import { CapabilityError, CodeSandbox, door, sandboxedLogic } from "./env.ts"
+import { handoffDocument, HandoffInput } from "./handoff.ts"
+import { compileLookup, lookupDocument, LookupInput } from "./lookup.ts"
+import { codeTargets, planPolish, polishDocument, PolishInput } from "./polish.ts"
+import { CompiledPromptJson, narrateDocument, NarratePromptRequest } from "./prompt.ts"
+import { compiledOf, recordDocument, recordInCode, RecordInput } from "./record.ts"
+import { theaterCall, TheaterInput } from "./theater.ts"
 
 /** The model the document is for: its hat, and what of its connection shapes the document (its format and tool
  *  support decide whether a stage runs as Code Mode when a code sandbox is provided). */
@@ -51,24 +53,42 @@ export interface CompiledOffstage {
   readonly messages: readonly Message[]
 }
 
-const capability = (input: OffstageCompileInput): Effect.Effect<unknown, unknown, ModelRouter> => {
+type Document = ((model: Model) => Message[]) | undefined
+
+/** The stage's document for `input`, and the slot it is sent on. */
+const documentOf = (input: OffstageCompileInput, model: Model, sandbox: boolean) => {
+  const hatOf = () => input.hat
+  const codeMode = sandbox && model.tools !== false
+  const on = (slot: string, document: Document) => Effect.succeed({ slot, document })
   switch (input.stage) {
     case "lookup":
-      return executeLookup(input.input)
-    case "polish":
-      return executePolish(input.input)
+      return Effect.map(compileLookup(input.input, hatOf), (at) => ({
+        slot: "lookup",
+        document: lookupDocument(at, codeMode),
+      }))
+    case "polish": {
+      const plan = planPolish(input.input, false)
+      const targets = plan.idle ? [] : codeTargets(input.input, plan)
+      return on("polish", targets.length ? polishDocument(input.input, plan, targets, hatOf) : undefined)
+    }
     case "record":
-      return executeRecord(input.input)
+      return Effect.gen(function* () {
+        const record = input.input
+        if (compiledOf(record.stateSpec).isEmpty) return { slot: "record", document: undefined }
+        const logic = record.logic === undefined ? undefined : yield* sandboxedLogic("record", record.logic)
+        const inCode = recordInCode(record, logic, { tools: model.tools, sandbox })
+        return { slot: "record", document: recordDocument(record, hatOf, inCode) }
+      })
     case "theater":
-      return executeTheater(input.input)
+      return on("record", theaterCall(input.input, hatOf)?.document)
     case "handoff":
-      return compactHandoff(input.input)
+      return on("direct", handoffDocument(input.input, hatOf))
     case "dream":
-      return consolidateDream(input.input)
+      return Effect.map(dreamDocument(input.input, hatOf, codeMode), (document) => ({ slot: "direct", document }))
   }
 }
 
-/** The document the stage would send for `input`, read off the capability's own run. */
+/** The document the stage would send for `input`, with no model asked. */
 export const compileOffstageStage = (input: OffstageCompileInput): Effect.Effect<CompiledOffstage, CapabilityError> =>
   Effect.gen(function* () {
     const model: Model = {
@@ -79,41 +99,32 @@ export const compileOffstageStage = (input: OffstageCompileInput): Effect.Effect
       ...(input.wire?.reasoningBack !== undefined && { reasoningBack: input.wire.reasoningBack }),
       ...(input.hat && { hat: input.hat.id }),
     }
-    let kept: CompiledOffstage | undefined
-    const keep = (slot: string, messages: (model: Model) => Message[]) =>
-      Effect.suspend(() => {
-        kept ??= { slot, messages: messages(model) }
-        return Effect.interrupt
-      })
-    const router: ModelRouter["Service"] = {
-      modelFor: () => Effect.succeed(model),
-      decision: () => Effect.succeed(undefined),
-      hasDecision: () => false,
-      hat: () => input.hat,
-      object: (slot, _schema, messages) => keep(slot, messages),
-      decide: () => Effect.succeed(undefined),
-      native: (slot, messages) => keep(slot, messages),
-    }
-    const exit = yield* Effect.exit(Effect.provideService(capability(input), ModelRouter, router))
-    if (kept) return kept
-    if (Exit.isSuccess(exit)) return { messages: [] }
-    return yield* Effect.fail(
-      new CapabilityError({
-        capability: "prompt",
-        code: "rejected",
-        message: `${input.stage}: ${Exit.isFailure(exit) ? String(exit.cause) : "no document"}`,
-      }),
-    )
-  })
+    const sandbox = yield* Effect.serviceOption(CodeSandbox)
+    const { slot, document } = yield* documentOf(input, model, Option.isSome(sandbox))
+    return document ? { slot, messages: document(model) } : { messages: [] }
+  }).pipe(
+    Effect.mapError(
+      (e: Rejected | CapabilityError) =>
+        new CapabilityError({
+          capability: "prompt",
+          code: e instanceof CapabilityError ? e.code : "rejected",
+          message: `${input.stage}: ${e.message}`,
+        }),
+    ),
+  )
 
-/** The PromptCompiler: the narrate document for a request, and an off-stage stage's document for its input. No model
- *  is asked. */
-export class PromptCompiler extends Context.Service<
-  PromptCompiler,
-  {
-    readonly narrate: (request: NarratePromptRequest) => Effect.Effect<CompiledPrompt, CapabilityError>
-    readonly offstage: (input: OffstageCompileInput) => Effect.Effect<CompiledOffstage, CapabilityError, never>
-  }
->()("tavern/PromptCompiler") {
-  static readonly live: PromptCompiler["Service"] = { narrate: narrateDocument, offstage: compileOffstageStage }
-}
+export const promptNarrateDoor = door({
+  name: "prompt/narrate",
+  about: "the narrate document for a card and a history, compiled with no model",
+  input: NarratePromptRequest,
+  output: CompiledPromptJson,
+  run: narrateDocument,
+})
+
+export const promptOffstageDoor = door({
+  name: "prompt/offstage",
+  about: "the document an off-stage stage would send for its own input, with no model asked",
+  input: OffstageCompileInput,
+  output: CompiledOffstage,
+  run: compileOffstageStage,
+})

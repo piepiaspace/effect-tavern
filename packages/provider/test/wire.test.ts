@@ -4,7 +4,8 @@ import { Effect, Stream } from "effect"
 import { bind, type Trace } from "../src/connection.ts"
 import { fake } from "../src/fake.ts"
 import { CallCadenceRef, zoned } from "../src/cache.ts"
-import { replyText, stream, text, wire, type Message } from "../src/call.ts"
+import { replyText, stream, text, type Message } from "../src/call.ts"
+import { wire } from "../src/messages.ts"
 
 /** A breakpoint as compileCache (cache.ts) writes it for Anthropic: what wire() carries through. */
 const breakpoint = <M extends Message>(m: M, ttl?: "1h"): M => ({

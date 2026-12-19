@@ -9,12 +9,9 @@
 // Who may call a door at all is decided before any of this, by the gate in front of every route (request-gate.ts): an
 // outside page must not spend the player's model credit.
 import { TavernApi } from "@effect-tavern/runtime/src/api.ts"
-import { doors, type Door, type DoorName } from "@effect-tavern/runtime/src/capabilities/doors.ts"
-import {
-  TraceSinkRef,
-  type CapabilityTraceEvent,
-  type ModelRouter,
-} from "@effect-tavern/runtime/src/capabilities/env.ts"
+import { CALL_CADENCES, type CallCadence } from "@effect-tavern/provider/src/cache.ts"
+import { doors } from "@effect-tavern/runtime/src/capabilities/doors.ts"
+import { TraceSinkRef, type AnyDoor, type CapabilityTraceEvent } from "@effect-tavern/runtime/src/capabilities/env.ts"
 import { routed } from "@effect-tavern/runtime/src/capabilities/router.ts"
 import { ModelId, ProviderId } from "@effect-tavern/runtime/src/ids.ts"
 import { phases, type Phase } from "@effect-tavern/runtime/src/session.ts"
@@ -26,7 +23,7 @@ import { diagnose, publicFailure } from "./failure.ts"
 import type { Library } from "./library.ts"
 
 /** The route or the model a request names: `route` a stage whose routing every call takes, or `provider` and `model`
- *  together. */
+ *  together; and the `cadence` its calls come at for the prompt cache (a lone call's, `oneshot`, when unsaid). */
 const pickOf = (url: string, scripted: boolean): { route?: Phase; pair?: { provider: ProviderId; model: ModelId } } => {
   const q = new URL(url, "http://tavern").searchParams // the request's path and query
   const route = q.get("route")
@@ -45,11 +42,18 @@ const pickOf = (url: string, scripted: boolean): { route?: Phase; pair?: { provi
   }
 }
 
-type AnyDoor = Door<Door["input"], Door["output"], ModelRouter>
-const doorOf = (name: DoorName) => doors[name] as unknown as AnyDoor
+const cadenceOf = (url: string): CallCadence | undefined => {
+  const cadence = new URL(url, "http://tavern").searchParams.get("cadence")
+  if (cadence === null) return undefined
+  if (!(CALL_CADENCES as readonly string[]).includes(cadence))
+    throw new InvalidRequest({ message: `cadence ${cadence}: not one of ${CALL_CADENCES.join(", ")}` })
+  return cadence as CallCadence
+}
+
+const all = Object.values(doors) as readonly AnyDoor[]
 
 /** The door's input, read from the body: exactly its schema's fields. */
-const inputOf = (name: DoorName, door: AnyDoor, text: string): unknown => {
+const inputOf = (name: string, door: AnyDoor, text: string): unknown => {
   let value: unknown
   try {
     value = JSON.parse(text)
@@ -88,26 +92,29 @@ export const capabilityDoors = (
 ) => {
   /** The door's call on the host's models and sandbox. */
   const call = (door: AnyDoor, input: unknown, url: string) =>
-    Effect.suspend(() => routed(door.run(input), lib.capabilityModels(pickOf(url, scripted)), lib.sandbox))
+    Effect.suspend(() => {
+      const cadence = cadenceOf(url)
+      const models = lib.capabilityModels(pickOf(url, scripted))
+      return routed(door.run(input as never), cadence ? { ...models, cadence } : models, lib.sandbox)
+    })
 
   /** What a request's body asks of the door. */
-  const opening = (name: DoorName, request: HttpServerRequest.HttpServerRequest) =>
+  const opening = (door: AnyDoor, request: HttpServerRequest.HttpServerRequest) =>
     request.text.pipe(
       Effect.orElseSucceed(() => ""),
-      Effect.map((text) => inputOf(name, doorOf(name), text)),
+      Effect.map((text) => inputOf(door.name, door, text)),
     )
 
-  const answered = (name: DoorName) => (request: HttpServerRequest.HttpServerRequest) =>
+  const answered = (door: AnyDoor) => (request: HttpServerRequest.HttpServerRequest) =>
     Effect.gen(function* () {
-      const input = yield* opening(name, request)
-      const output = yield* call(doorOf(name), input, request.url)
+      const input = yield* opening(door, request)
+      const output = yield* call(door, input, request.url)
       return HttpServerResponse.jsonUnsafe(output)
     }).pipe(Effect.catchCause((cause) => Effect.succeed(badHttp(cause))))
 
-  const streamed = (name: DoorName) => (request: HttpServerRequest.HttpServerRequest) =>
+  const streamed = (door: AnyDoor) => (request: HttpServerRequest.HttpServerRequest) =>
     Effect.gen(function* () {
-      const input = yield* opening(name, request)
-      const door = doorOf(name)
+      const input = yield* opening(door, request)
       const frames = Stream.callback<Frame>((queue) =>
         Effect.gen(function* () {
           const sink = {
@@ -134,23 +141,23 @@ export const capabilityDoors = (
       })
     }).pipe(Effect.catchCause((cause) => Effect.succeed(badHttp(cause))))
 
-  const names = Object.keys(doors) as DoorName[]
-  const streaming = names.filter((name) => "streams" in doors[name])
   return {
     /** The doors that answer once: TavernApi's `capabilities` group. */
     live: HttpApiBuilder.group(TavernApi, "capabilities", (h) => {
       // one handler a door, each the same: the group's type cannot follow a loop, so it is told
       type Raw = { request: HttpServerRequest.HttpServerRequest }
       let handlers = h as unknown as { handleRaw: (name: string, f: (raw: Raw) => unknown) => typeof handlers }
-      for (const name of names.filter((n) => !streaming.includes(n)))
-        handlers = handlers.handleRaw(name, ({ request }) => answered(name)(request))
+      for (const door of all.filter((d) => !d.streams))
+        handlers = handlers.handleRaw(door.name, ({ request }) => answered(door)(request))
       return handlers as never
     }),
     /** The doors that stream, beside the contract. */
-    routes: streaming.map((name) =>
-      HttpRouter.route("POST", `/capabilities/${name}`, (request: HttpServerRequest.HttpServerRequest) =>
-        streamed(name)(request),
+    routes: all
+      .filter((d) => d.streams)
+      .map((door) =>
+        HttpRouter.route("POST", `/capabilities/${door.name}`, (request: HttpServerRequest.HttpServerRequest) =>
+          streamed(door)(request),
+        ),
       ),
-    ),
   }
 }

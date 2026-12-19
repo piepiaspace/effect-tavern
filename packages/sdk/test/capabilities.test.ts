@@ -8,8 +8,8 @@ import { compactHandoff, consolidateDream, lookup } from "@effect-tavern/sdk/con
 import { narrate, narrateStream } from "@effect-tavern/sdk/narrate"
 import { polish } from "@effect-tavern/sdk/polish"
 import { compileNarratePrompt, compileOffstagePrompt } from "@effect-tavern/sdk/prompt"
-import { judgeTheaters, record, theater } from "@effect-tavern/sdk/record"
-import { act, divert, holds, patch, story } from "@effect-tavern/sdk/world"
+import { divert, judgeTheaters, record, theater } from "@effect-tavern/sdk/record"
+import { act, holds, patch, story } from "@effect-tavern/sdk/world"
 import { doorNames } from "@effect-tavern/runtime/src/capabilities/doors.ts"
 import { ResourceId } from "@effect-tavern/runtime/src/ids.ts"
 import { chat } from "../../runtime/test/cards/index.ts"
@@ -155,6 +155,18 @@ test("every door is a call of the SDK on a tavern, which sends the call's input 
   }
 })
 
+test("a call's cadence travels to the tavern with it; a compiled handle stays in process", async () => {
+  const { t, sent } = answering(() => Response.json({}))
+  await polish({ prose: "Calm.", model: t, cadence: "session" })
+  assert.equal(sent[0]?.query, "?route=polish&cadence=session")
+  const compiled = { bakePatch: () => [] } as unknown as Parameters<typeof record>[0]["stateSpec"]
+  const kept = await refusal(
+    record({ stateSpec: compiled, priorState: {}, scene: { kind: "facts", facts: "x" }, model: t }),
+  )
+  assert.equal(kept.code, "rejected")
+  assert.equal(sent.length, 1)
+})
+
 test("a tavern's refusal is the capability's own failure; no tavern answering is unreachable", async () => {
   const input = { prose: "Calm." }
   const faulted = answering(() =>
@@ -165,7 +177,16 @@ test("a tavern's refusal is the capability's own failure; no tavern answering is
   )
   const fault = await refusal(polish({ ...input, model: faulted.t }))
   assert.deepEqual([fault.capability, fault.code, fault.message], ["polish", "model-fault", "the model wrote no JSON"])
-  assert.equal((fault.fault as { status: number }).status, 400)
+  // the status the tavern read off the provider stands, not the tavern's own answer's
+  assert.equal((fault.fault as { status: number }).status, 502)
+  const limited = answering(() =>
+    Response.json(
+      { code: "model-fault", message: "slow down", capability: "polish", status: 429, fault: "upstream" },
+      { status: 502 },
+    ),
+  )
+  const slow = await refusal(polish({ ...input, model: limited.t }))
+  assert.deepEqual(slow.fault, { code: "upstream", message: "slow down", status: 429 })
   const busy = answering(() => Response.json({ code: "no-model", message: "no provider" }, { status: 400 }))
   assert.equal((await refusal(polish({ ...input, model: busy.t }))).code, "no-model")
   const gateway = answering(() => new Response("<html>Bad Gateway</html>", { status: 502 }))

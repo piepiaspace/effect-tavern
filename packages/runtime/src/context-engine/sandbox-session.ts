@@ -47,7 +47,7 @@ const budgets: Record<"lookup" | "record" | "direct", StageBudget> = {
 }
 
 export const sandboxSessionFor =
-  ({ evidence, runCodeModeEffect }: ContextEngineDeps) =>
+  ({ evidence, runCodeModeEffect }: Pick<ContextEngineDeps, "evidence" | "runCodeModeEffect">) =>
   <T, S extends OutputSchema = OutputSchema>(s: SandboxSession<T, S>): Effect.Effect<T, ModelFailure, ModelRouter> =>
     Effect.gen(function* () {
       const router = yield* ModelRouter

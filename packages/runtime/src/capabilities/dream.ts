@@ -1,14 +1,21 @@
 // consolidateDream: what the turns since the notes were last kept teach, kept as notes. The oldest of those turns within
 // the request's ceiling are read, so a long stretch is kept over several calls; the delta stands on the last turn read
-// (`anchor`). A change that cites a turn off the branch, or rewrites a note it did not read whole, is refused.
-import { modelError } from "@effect-tavern/provider"
-import { Context, Effect, Schema } from "effect"
+// (`anchor`). A change that cites a turn off the branch, or rewrites a note it did not read whole, is refused. A story's
+// dream and an outside caller's are this one call (`dreamSlice`, `dreamOn`): the story hands in its engine and
+// what its branch folds to, a caller JSON compiled here.
+import { modelError } from "@effect-tavern/provider/src/fault.ts"
+import { Effect, Schema } from "effect"
+import type { State as Paths } from "../cond.ts"
 import { freshTurns, oldestTurns, planDream } from "../context-engine/dream.ts"
+import type { ContextEngine } from "../context-engine/index.ts"
+import type { Hat } from "../fragment.ts"
+import type { Notes } from "../context-engine/notes.ts"
 import { NodeId } from "../ids.ts"
+import type { Turn } from "../journal.ts"
 import { Rejected } from "../rejected.ts"
 import { compileState, StateSpec } from "../state.ts"
 import { engineFor, historyPort } from "./engine.ts"
-import { asCapabilityError, CapabilityError, ModelRouter, type ModelFailure } from "./env.ts"
+import { door, ModelRouter } from "./env.ts"
 import { OffstageContext, offstageFor } from "./prompt.ts"
 import { branchOf, NoteJson, NoteOpJson, notesOf, TranscriptTurn } from "./transcript.ts"
 
@@ -38,42 +45,87 @@ export const DreamResult = Schema.Struct({
 })
 export type DreamResult = typeof DreamResult.Type
 
-export const consolidateDream = (input: DreamInput): Effect.Effect<DreamResult, ModelFailure | Rejected, ModelRouter> =>
+/** What a dream reads of a branch: its oldest fresh turns (after the last one `kept` says the notes cover, within the
+ *  request's ceiling), the last of them its anchor, and the branch up to it. None when no turn is fresh. */
+export const dreamSlice = (branch: readonly Turn[], kept?: (t: Turn) => boolean) => {
+  const fresh = freshTurns(branch, kept)
+  if (!fresh.length) return undefined
+  const slice = oldestTurns(fresh)
+  const anchor = slice.at(-1)!.id
+  return { fresh: slice, anchor, path: branch.slice(0, branch.findIndex((t) => t.id === anchor) + 1) }
+}
+export type DreamSlice = NonNullable<ReturnType<typeof dreamSlice>>
+
+/** Where a dream stands at its anchor: the scope its standing context reads, the state and what is derived from it
+ *  (what the notes need not repeat), and the notes in force. */
+export interface DreamScope {
+  readonly pre: Paths
+  readonly state: Schema.Json
+  readonly derived: Readonly<Record<string, Schema.Json>>
+  readonly notes: Notes
+}
+
+/** The dream over a slice: the delta its answer makes to the notes as they are `now` (by default, as it read them),
+ *  every change judged alone. None when the work no longer `stands` once answered; a failure when every change was
+ *  refused. */
+export const dreamOn = (
+  engine: Pick<ContextEngine, "runDream">,
+  slice: DreamSlice,
+  scope: DreamScope,
+  after: { readonly stands?: () => boolean; readonly now?: () => Notes } = {},
+) =>
   Effect.gen(function* () {
-    const router = yield* ModelRouter
-    const branch = branchOf(input.turns)
-    const fresh = freshTurns(branch, (t) => input.since !== undefined && t.id <= input.since)
-    if (!fresh.length) return yield* new Rejected({ message: "no turn since the notes were last kept" })
-    const slice = oldestTurns(fresh)
-    const anchor = slice.at(-1)!.id
-    const path = branch.slice(0, branch.findIndex((t) => t.id === anchor) + 1)
-    const { notes, bodies } = notesOf(input.notes ?? [])
-    const compiledState = compileState(input.stateSpec)
-    const engine = yield* engineFor({
-      compiledState,
-      ask: (_state, line, ask) => offstageFor({ ...input.standingContext, input: line }, router.hat)(ask),
-      evidence: historyPort(path, bodies),
-    })
-    const { out, read } = yield* engine.runDream({
-      path,
-      pre: {},
-      fresh: slice,
-      notes,
-      state: input.state ?? compiledState.initial,
-      derived: input.derived ?? {},
-    })
-    const plan = planDream(path, { before: notes, now: notes, read }, out)
+    const { path, fresh, anchor } = slice
+    const { out, read } = yield* engine.runDream({ path, fresh, ...scope })
+    if (after.stands && !after.stands()) return undefined
+    const plan = planDream(path, { before: scope.notes, now: after.now?.() ?? scope.notes, read }, out)
     if (plan.refused.length && !plan.ops.length)
       return yield* modelError(new Error(`no note could be kept: ${plan.refused[0]}`))
-    return { anchor, ops: plan.ops, bodies: Object.fromEntries(plan.bodies), refused: plan.refused }
+    return { anchor, ...plan }
   })
 
-/** @effect-expect-leaking ModelRouter: the router is the run's (its reporting and its Stop), provided per call. */
-export class DreamCapability extends Context.Service<
-  DreamCapability,
-  { readonly execute: (input: DreamInput) => Effect.Effect<DreamResult, CapabilityError, ModelRouter> }
->()("tavern/DreamCapability") {
-  static readonly live: DreamCapability["Service"] = {
-    execute: (input) => consolidateDream(input).pipe(Effect.mapError(asCapabilityError("dream"))),
-  }
-}
+/** The handles a caller's JSON compiles to: the slice its branch gives, the engine over it, where the dream stands. */
+const compileDream = (input: DreamInput, hatOf: (id: string) => Hat | undefined) =>
+  Effect.gen(function* () {
+    const slice = dreamSlice(branchOf(input.turns), (t) => input.since !== undefined && t.id <= input.since)
+    if (!slice) return yield* new Rejected({ message: "no turn since the notes were last kept" })
+    const { notes, bodies } = notesOf(input.notes ?? [])
+    const compiledState = compileState(input.stateSpec)
+    const state = input.state ?? compiledState.initial
+    const derived = input.derived ?? {}
+    const engine = yield* engineFor({
+      compiledState,
+      // the caller's standing context stands as it is: it is already the one at this state
+      ask: (_state, line, ask) => offstageFor({ ...input.standingContext, input: line }, hatOf)(ask),
+      evidence: historyPort(slice.path, bodies),
+    })
+    const scope: DreamScope = { pre: { state, derived }, state, derived, notes }
+    return { engine, slice, scope }
+  })
+
+/** The first document the dream sends for a caller's JSON. */
+export const dreamDocument = (input: DreamInput, hatOf: (id: string) => Hat | undefined, codeMode: boolean) =>
+  Effect.map(compileDream(input, hatOf), ({ engine, slice, scope }) =>
+    engine.dreamDocument({ path: slice.path, fresh: slice.fresh, ...scope }, codeMode),
+  )
+
+export const consolidateDream = (input: DreamInput) =>
+  Effect.gen(function* () {
+    const router = yield* ModelRouter
+    const { engine, slice, scope } = yield* compileDream(input, router.hat)
+    const kept = yield* dreamOn(engine, slice, scope)
+    return {
+      anchor: kept!.anchor,
+      ops: kept!.ops,
+      bodies: Object.fromEntries(kept!.bodies),
+      refused: kept!.refused,
+    } satisfies DreamResult
+  })
+
+export const dreamDoor = door({
+  name: "dream",
+  about: "the notes the turns since the last kept ones teach",
+  input: DreamInput,
+  output: DreamResult,
+  run: consolidateDream,
+})

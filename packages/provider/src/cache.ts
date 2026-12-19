@@ -12,7 +12,8 @@ import type { Format } from "./url.ts"
 export type PromptZone = "static" | "prefix" | "volatile"
 /** How a call's prefix comes back: `oneshot`, not soon (no cache is written); `burst`, within minutes, as the steps of a
  *  tool loop (the short TTL); `session`, turn after turn at a player's pace (the connection's TTL). */
-export type CallCadence = "oneshot" | "burst" | "session"
+export const CALL_CADENCES = ["oneshot", "burst", "session"] as const
+export type CallCadence = (typeof CALL_CADENCES)[number]
 /** The cadence of the calls an effect makes. Unset, a call is `oneshot`: a capability called on its own pays for no
  *  cache write; a session provides `session` around its turns. */
 export const CallCadenceRef = Context.Reference<CallCadence>("tavern/CallCadence", { defaultValue: () => "oneshot" })

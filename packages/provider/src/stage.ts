@@ -13,8 +13,8 @@ import {
   type CallOptions,
   type Message,
   type Model,
-  Usage,
 } from "./call.ts"
+import { Usage } from "./fault.ts"
 
 export interface StageBudget {
   maxSteps: number

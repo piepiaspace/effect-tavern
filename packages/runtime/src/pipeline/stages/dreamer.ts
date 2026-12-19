@@ -8,11 +8,11 @@
 // Both ask direct's model with the standing context and their own reference, outside any turn: a request of theirs is
 // a one-shot and writes no cache (provider cache.ts), a dream's sandbox loop a burst (sandbox-session.ts).
 // Neither is ended by a turn's Stop: only by its fiber's interruption (story-turn.ts), which forgets that it was tried.
-import { modelError } from "@effect-tavern/provider"
 import { Effect } from "effect"
-import { DREAM_AFTER_TOKENS, freshTokens, freshTurns, oldestTurns, planDream } from "../../context-engine/dream.ts"
+import { DREAM_AFTER_TOKENS, freshTokens, freshTurns } from "../../context-engine/dream.ts"
 import type { createContextEngine } from "../../context-engine/index.ts"
 import { mergeNoteOps } from "../../context-engine/notes.ts"
+import { dreamOn, dreamSlice } from "../../capabilities/dream.ts"
 import { compactHandoff } from "../../capabilities/handoff.ts"
 import { transcriptOf } from "../../capabilities/transcript.ts"
 import { staged } from "../../fragment.ts"
@@ -87,7 +87,7 @@ export const dreamerFor = (
     )
   }
 
-  /** Triggered at base, but every read and write belongs to the last turn actually covered. */
+  /** Triggered at base, but every read and write belongs to the last turn actually covered (capabilities/dream.ts). */
   const prepareDream = (base: NodeId, asked = false): Events | undefined => {
     const branch = story.chain(base)
     const node = branch.at(-1)!
@@ -105,35 +105,27 @@ export const dreamerFor = (
         }
       }
     }
-    const slice = oldestTurns(fresh)
-    const anchor = slice.at(-1)!.id
-    const path = branch.slice(0, branch.findIndex((t) => t.id === anchor) + 1)
+    const slice = dreamSlice(branch)!
+    const { anchor, path } = slice
     const current = unchanged(anchor, path)
     if (!asked) story.tried.add(base)
     return emitting(
       (emit) =>
         Effect.gen(function* () {
           const here = scene.derived.at(path)
-          const before = here.notes()
-          const { out, read } = yield* contextEngine
-            .runDream({
-              path,
-              pre: here.context(),
-              fresh: slice,
-              notes: before,
-              state: here.state,
-              derived: here.derived,
-            })
-            .pipe(bound(calls, emit, unsignalled()))
           // switched off meanwhile (the story's switch ends it at once; a card's edit is read here)
-          if (!current() || (!asked && !dreams(anchor))) {
+          const stands = () => current() && (asked || dreams(anchor))
+          const kept = yield* dreamOn(
+            contextEngine,
+            slice,
+            { pre: here.context(), state: here.state, derived: here.derived, notes: here.notes() },
+            { stands, now: () => scene.derived.at(story.chain(anchor)).notes() },
+          ).pipe(bound(calls, emit, unsignalled()))
+          if (!kept) {
             if (!asked) story.tried.delete(base)
             return
           }
-          const at = story.chain(anchor)
-          const { ops, bodies, refused } = planDream(at, { before, now: scene.derived.at(at).notes(), read }, out)
-          if (refused.length && ops.length === 0)
-            return yield* modelError(new Error(`no note could be kept: ${refused[0]}`))
+          const { ops, bodies } = kept
           const change = scene.amend(
             anchor,
             (cur) => ({

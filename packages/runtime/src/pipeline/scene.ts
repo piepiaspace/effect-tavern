@@ -1,4 +1,3 @@
-import { catalogSelectionHints, validateCatalogChanges } from "../state-catalog.ts"
 import { modelError } from "@effect-tavern/provider"
 import { mask, readFault, type Fault } from "@effect-tavern/provider/src/fault.ts"
 import { NoModel } from "@effect-tavern/provider/src/providers.ts"
@@ -6,7 +5,7 @@ import { Effect, Schema } from "effect"
 import type { Assembly } from "../assembly.ts"
 import type { Card } from "../card.ts"
 import type { ContextEngine } from "../context-engine/index.ts"
-import { holds, type Cond } from "../cond.ts"
+import { holds } from "../cond.ts"
 import type { Derived, Node } from "../derived.ts"
 import { NodeId } from "../ids.ts"
 import { textOf as proseOf, type Input, type RecordFact } from "../journal.ts"
@@ -17,10 +16,8 @@ import type { Revision } from "../revision.ts"
 import type { Asked, Change, TheaterMode, Turn, TurnError } from "../session.ts"
 import { PostStageId, setStage, type StageKey, type StageRecord } from "../stage-state.ts"
 import type { ObjectId } from "../storage.ts"
-import { applyPatch } from "../state.ts"
-import { refuseLogicOwned } from "../state-authority.ts"
 import { isAutoTheater, type Theater } from "../theater.ts"
-import { executeRecord, sceneOf, type EstablishedScene } from "../capabilities/record.ts"
+import { executeRecord, type EstablishedScene } from "../capabilities/record.ts"
 import { executeTheater } from "../capabilities/theater.ts"
 import { staged } from "../fragment.ts"
 import { bound } from "./bind.ts"
@@ -119,74 +116,39 @@ export const sceneFor = (
     }
   }
 
+  /** Record over the node's scene (capabilities/record.ts), on the story's compiled state and code, with its branch,
+   *  notes and evidence for Code Mode to read. */
   const record = (
     emit: Emit,
     signal: TurnSignal,
     path: readonly Turn[],
-    anchorNodeId: NodeId,
     context: Context,
     baseState: Schema.Json,
     scene: Turn,
   ): Effect.Effect<RecordFact, TurnError> =>
-    Effect.gen(function* () {
+    Effect.suspend(() => {
       const est = established(scene)
-      if (compiledState.isEmpty || !est) return { patches: [], events: [] }
-      const read = sceneOf(est)
-      const stateSignature = expand(compiledState.tsSignature, layer().names)
-      const normalize = logic?.hasNormalize
-        ? (next: Schema.Json, prev: Schema.Json) => logic.normalize(next, prev, scene.seed)
-        : undefined
-      // Code Mode scripts mutate a full state clone and return `FullNextState` directly (never through `mergeDraft`,
-      // which would double `x-fold: "append"` arrays or resurrect deleted dynamic keys).
-      const bakeFull = (nextState: Schema.Json | undefined, events: readonly string[]): RecordFact => {
-        // what card.logic owns is read, never written, by record (state.ts `refuseLogicOwned`)
-        refuseLogicOwned(compiledState, baseState, nextState ?? baseState)
-        const patches = compiledState.bakePatch(baseState, nextState ?? baseState, normalize)
-        validateCatalogChanges(compiledState, baseState, applyPatch(baseState, patches), catalogs(), (when) =>
-          holds(when as Cond, context),
-        )
-        return { patches, events }
-      }
-      const model = yield* calls.resolveModel("record", emit)
-      const run = bound(calls, emit, signal, { resolved: { record: model } })
-      if (contextEngine.shouldUseRecordCodeMode(model)) {
-        return yield* run(
-          contextEngine.runRecordCodeMode({
-            path,
-            notes: derived.at(path).notes(),
-            anchorNodeId,
-            seed: scene.seed ?? 0,
-            context,
-            baseState,
-            stateSignature: [
-              stateSignature,
-              catalogSelectionHints(compiledState, catalogs(), (when) => holds(when as Cond, context)),
-            ]
-              .filter(Boolean)
-              .join("\n"),
-            input: read.input,
-            prose: read.prose,
-            bake: bakeFull,
-            resolvedModel: model,
-          }),
-        )
-      }
-      return yield* run(
-        executeRecord({
-          stateSpec: compiledState,
-          priorState: baseState,
-          scene: est,
-          standingContext: {
-            ...staged(layer(), context),
-            hasPlayerCharacter: card.hasPlayerCharacter,
-            names: layer().names,
-          },
-          catalogs: catalogs(),
-          context,
-          ...(scene.seed !== undefined && { seed: scene.seed }),
-          ...(logic && { logic }),
-        }),
-      )
+      if (compiledState.isEmpty || !est) return Effect.succeed({ patches: [], events: [] })
+      return executeRecord({
+        stateSpec: compiledState,
+        priorState: baseState,
+        scene: est,
+        standingContext: {
+          ...staged(layer(), context),
+          hasPlayerCharacter: card.hasPlayerCharacter,
+          names: layer().names,
+        },
+        catalogs: catalogs(),
+        context,
+        ...(scene.seed !== undefined && { seed: scene.seed }),
+        ...(logic && { logic }),
+        history: {
+          path,
+          notes: derived.at(path).notes(),
+          evidence: contextEngine.evidence,
+          ...(contextEngine.runCodeModeEffect && { runCodeModeEffect: contextEngine.runCodeModeEffect }),
+        },
+      }).pipe(bound(calls, emit, signal))
     })
 
   const sceneContext = (path: readonly Turn[], node: Turn) => {
