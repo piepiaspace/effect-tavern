@@ -24,12 +24,26 @@ await Bun.write(
     {
       name: pkg.name,
       version,
+      license: pkg.license,
       description: "Effect Tavern's capabilities as a library: polish, prompt, world, context and a whole story.",
+      keywords: ["effect", "roleplay", "interactive-fiction", "llm", "context-engine", "ai"],
+      homepage: "https://tavern.piepia.space/reference/sdk/",
+      repository: {
+        type: "git",
+        url: "git+https://github.com/piepiaspace/effect-tavern.git",
+        directory: "packages/sdk",
+      },
+      bugs: {
+        url: "https://github.com/piepiaspace/effect-tavern/issues",
+      },
+      publishConfig: {
+        access: "public",
+      },
       type: "module",
       sideEffects: false,
       exports: exported,
       // `effect` is the caller's, whose Effect values the Effect faces share; the types name JSON Schema's
-      peerDependencies: { effect: pkg.dependencies.effect },
+      peerDependencies: { effect: `^${pkg.dependencies.effect}` },
       dependencies: { "@types/json-schema": `^${pkg.devDependencies["@types/json-schema"]}` },
     },
     null,
@@ -37,6 +51,7 @@ await Bun.write(
   )}\n`,
 )
 await Bun.write(new URL("dist/README.md", import.meta.url), Bun.file(new URL("README.md", import.meta.url)))
+await Bun.write(new URL("dist/LICENSE", import.meta.url), Bun.file(new URL("LICENSE", import.meta.url)))
 
 // The ai SDK's types name Node's `Buffer` among the bytes a message may carry; a caller in a browser has no such global.
 // Each chunk that names it reads it as the bytes it is (a Buffer is a Uint8Array).

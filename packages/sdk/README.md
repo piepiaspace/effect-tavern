@@ -4,11 +4,10 @@ Effect Tavern's capabilities, branching story sessions, and sandboxed view host 
 
 ## Install and dependencies
 
-`@effect-tavern/sdk` is published as a tarball asset on each GitHub Release (not on the public npm registry), or built locally into `packages/sdk/dist`:
+Install `@effect-tavern/sdk` and its `effect` peer dependency from npm (each GitHub Release also attaches a `.tgz` tarball mirror, or build locally into `packages/sdk/dist`):
 
 ```sh
-# Install from a GitHub Release tarball (effect is a peer dependency)
-npm install https://github.com/piepiaspace/effect-tavern/releases/download/v<version>/effect-tavern-sdk-<version>.tgz effect
+npm install @effect-tavern/sdk effect
 
 # Or build packages/sdk/dist from a local checkout
 cd packages/sdk && bun run build

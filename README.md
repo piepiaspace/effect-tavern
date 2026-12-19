@@ -97,3 +97,9 @@ vp run verify           # 代码检查、类型检查与全量测试
 - **[文档站](https://tavern.piepia.space/zh/)** — 中英双语完整文档（提供 `/llms.txt` 与 `.md` 镜像）
 - **[AGENTS.md](AGENTS.md)** — 工程原则、仓库结构与开发规范
 - **[GLOSSARY.md](GLOSSARY.md)** — 对齐代码标识符的领域术语表
+
+---
+
+## 许可协议
+
+本项目主体采用 **[AGPL-3.0-only](LICENSE)** 许可；独立库 [`@effect-tavern/sdk`](packages/sdk/README.md) 采用 **[MPL-2.0](packages/sdk/LICENSE)** 许可。

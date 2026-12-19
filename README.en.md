@@ -97,3 +97,9 @@ vp run verify           # lint, typecheck, and full test suite
 - **[Documentation](https://tavern.piepia.space)** — guides in English and Chinese (with `/llms.txt` and `.md` endpoints)
 - **[AGENTS.md](AGENTS.md)** — engineering principles, monorepo layout, and contributor workflow
 - **[GLOSSARY.md](GLOSSARY.md)** — canonical domain vocabulary aligned to code
+
+---
+
+## License
+
+Effect Tavern is licensed under **[AGPL-3.0-only](LICENSE)**. The standalone [`@effect-tavern/sdk`](packages/sdk/README.md) package is licensed under **[MPL-2.0](packages/sdk/LICENSE)**.

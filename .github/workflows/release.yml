@@ -234,8 +234,8 @@ jobs:
           compression-level: 0
           retention-days: 7
 
-  # The SDK (packages/sdk): its package, versioned by the tag, as a release asset (`npm install <its url>`). Nothing goes
-  # to a registry.
+  # The SDK (packages/sdk): its package, versioned by the tag, attached to the GitHub release and published to npm via
+  # Trusted Publishing (OIDC) on tags.
   sdk:
     runs-on: blacksmith-2vcpu-ubuntu-2604
     steps:
@@ -256,6 +256,27 @@ jobs:
           path: ${{ runner.temp }}/sdk/*.tgz
           compression-level: 0
           retention-days: 7
+
+  publish-sdk:
+    needs: [sdk]
+    if: github.ref_type == 'tag'
+    runs-on: blacksmith-2vcpu-ubuntu-2604
+    permissions:
+      id-token: write
+      contents: read
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          name: sdk
+          path: sdk
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          registry-url: "https://registry.npmjs.org"
+      - name: Upgrade npm for Trusted Publishing (OIDC >= 11.5.1)
+        run: npm install -g npm@latest
+      - name: Publish @effect-tavern/sdk to npm
+        run: npm publish sdk/*.tgz --provenance --access public
 
   publish:
     needs: [build, app, sdk]

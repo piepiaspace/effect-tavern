@@ -10,13 +10,12 @@ sidebar:
 
 ## 安装与依赖
 
-SDK 作为 GitHub Release 的 `.tgz` 产物发布（不上传至公共 npm 仓库），也可以直接从源码构建 `packages/sdk/dist`：
+从 npm 安装 `@effect-tavern/sdk` 及其对等依赖 `effect`（每个 GitHub Release 也附带同版本 `.tgz` 产物，或直接从源码构建 `packages/sdk/dist`）：
 
 ```sh
-# 从指定版本的 GitHub Release 安装（effect 为对等依赖）
-npm install https://github.com/piepiaspace/effect-tavern/releases/download/v<version>/effect-tavern-sdk-<version>.tgz effect
+npm install @effect-tavern/sdk effect
 
-# 或从本地仓库构建并安装 packages/sdk/dist
+# 或从本地仓库构建 packages/sdk/dist
 cd packages/sdk && bun run build
 ```
 
