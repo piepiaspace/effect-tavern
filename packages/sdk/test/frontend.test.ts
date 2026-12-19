@@ -199,5 +199,185 @@ test("same-frame snapshot, draft delta, status, and history resync stay monotoni
   remountFrame.port()!.postMessage({ kind: "resync" })
   await waitUntil(() => fills.length >= 1)
   assert.deepEqual(fills, ["snap:narrate:XY"])
+
+  // 5. Same frame: pushSnapshot("A") -> pushDraft("A") -> pushDraftText("AB") -> guest never reverts to "A"
+  fills.length = 0
+  const draftA = makeSnap("A", "r.5", "narrate").draft!
+  host.pushSnapshot("update", makeSnap("A", "r.5", "narrate"))
+  host.pushDraft(draftA)
+  host.pushDraftText("run-1", "AB")
+  await waitUntil(() => fills.length >= 2)
+  assert.deepEqual(fills, ["snap:narrate:AB", "snap:narrate:AB"])
+
+  // 6. pushComposer("new", "n") -> guest resync preserves composer (never reverts to "")
+  host.close()
+})
+
+test("randomized interleavings of snapshot, draft, draftText, status, composer, and resync always converge to desired state", async () => {
+  const view = Schema.decodeUnknownSync(ViewSpec)({
+    id: "fuzz",
+    history: 5,
+    html: "<div></div>",
+    script: `
+      tavern.subscribe((s) => {
+        tavern.fill(JSON.stringify({
+          phase: s.status.phase,
+          draft: s.draft ? { runId: s.draft.runId, text: s.draft.text } : null,
+          composer: s.composer ?? null,
+        }))
+      })
+    `,
+  })
+  const mkDraft = (runId: string, text: string, phase: "narrate" | "polish" = "narrate") => ({
+    runId,
+    parentId: null,
+    targetNumber: 1,
+    input: { text: "hi" },
+    nodeId: null,
+    phase,
+    text,
+    events: [],
+    told: [],
+  })
+  const mkSnap = (
+    rev: number,
+    phase: "idle" | "narrate" | "polish",
+    draft: ReturnType<typeof mkDraft> | null,
+    composer: { text: string; note: string },
+  ): FrontendSnapshot =>
+    projectFrontendSnapshot({
+      view,
+      latest: true,
+      interactive: true,
+      status: { phase, busy: phase !== "idle", streaming: phase === "narrate", runId: draft?.runId ?? null },
+      revision: `r.${rev}`,
+      state: { step: rev },
+      turn: null,
+      history: [],
+      composer,
+      draft,
+    })
+
+  let lastState: {
+    phase: string
+    draft: { runId: string; text: string } | null
+    composer: { text: string; note: string } | null
+  } | null = null
+  let wake: (() => void) | undefined
+  const waitForState = (expected: unknown, label: string) =>
+    new Promise<void>((resolve, reject) => {
+      const want = JSON.stringify(expected)
+      const deadline = setTimeout(
+        () => reject(new Error(`${label}: expected ${want}, got ${JSON.stringify(lastState)}`)),
+        1000,
+      )
+      const check = () => {
+        if (JSON.stringify(lastState) === want) {
+          clearTimeout(deadline)
+          resolve()
+        } else {
+          wake = check
+        }
+      }
+      check()
+    })
+
+  let rev = 1
+  let wantPhase: "idle" | "narrate" | "polish" = "narrate"
+  let wantDraft: ReturnType<typeof mkDraft> | null = mkDraft("r1", "A", "narrate")
+  let wantComposer = { text: "", note: "" }
+
+  const initial = mkSnap(rev, wantPhase, wantDraft, wantComposer)
+  const f = frame(buildFrontendDocument({ view, snapshot: initial }))
+  const host = mountFrontendHost(f.element, {
+    viewId: view.id,
+    history: 5,
+    initialSnapshot: initial,
+    onFill: ({ text }) => {
+      lastState = JSON.parse(text ?? "null")
+      const fn = wake
+      wake = undefined
+      fn?.()
+    },
+  })
+  f.load()
+
+  // Deterministic PRNG (mulberry32)
+  let seed = 0x348c0de
+  const rand = () => {
+    seed = (seed + 0x6d2b79f5) | 0
+    let t = Math.imul(seed ^ (seed >>> 15), 1 | seed)
+    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296
+  }
+  const pick = <T>(xs: readonly T[]): T => xs[Math.floor(rand() * xs.length)]
+
+  // Explicit composer + resync check first
+  wantComposer = { text: "new", note: "n" }
+  host.pushComposer(wantComposer.text, wantComposer.note)
+  await waitForState(
+    { phase: wantPhase, draft: { runId: wantDraft.runId, text: wantDraft.text }, composer: wantComposer },
+    "composer update",
+  )
+  lastState = null
+  f.port()!.postMessage({ kind: "resync" })
+  await waitForState(
+    { phase: wantPhase, draft: { runId: wantDraft.runId, text: wantDraft.text }, composer: wantComposer },
+    "resync after composer",
+  )
+
+  // 40 randomized multi-op frames
+  const phases = ["idle", "narrate", "polish"] as const
+  const runs = ["r1", "r2"] as const
+  for (let step = 0; step < 40; step++) {
+    const ops = 1 + Math.floor(rand() * 4)
+    let mutated = false
+    for (let k = 0; k < ops; k++) {
+      const kind = Math.floor(rand() * 6)
+      if (kind === 0) {
+        rev++
+        wantPhase = pick(phases)
+        wantDraft =
+          rand() < 0.7 ? mkDraft(pick(runs), `s${step}_${k}`, wantPhase === "polish" ? "polish" : "narrate") : null
+        wantComposer = { text: `c${step}`, note: `n${k}` }
+        host.pushSnapshot("update", mkSnap(rev, wantPhase, wantDraft, wantComposer))
+        mutated = true
+      } else if (kind === 1) {
+        wantDraft = rand() < 0.75 ? mkDraft(pick(runs), `d${step}_${k}`) : null
+        host.pushDraft(wantDraft)
+        mutated = true
+      } else if (kind === 2 && wantDraft) {
+        const nextText: string = rand() < 0.7 ? wantDraft.text + `_${k}` : `reset_${step}_${k}`
+        wantDraft = { ...wantDraft, text: nextText }
+        host.pushDraftText(wantDraft.runId, nextText)
+        mutated = true
+      } else if (kind === 3) {
+        wantPhase = pick(phases)
+        host.pushStatus({
+          phase: wantPhase,
+          busy: wantPhase !== "idle",
+          streaming: wantPhase === "narrate",
+          runId: wantDraft?.runId ?? null,
+        })
+        mutated = true
+      } else if (kind === 4) {
+        wantComposer = { text: `typed_${step}_${k}`, note: `note_${k}` }
+        host.pushComposer(wantComposer.text, wantComposer.note)
+        mutated = true
+      } else {
+        f.port()!.postMessage({ kind: "resync" })
+        mutated = true
+      }
+    }
+    if (!mutated) continue
+    await waitForState(
+      {
+        phase: wantPhase,
+        draft: wantDraft ? { runId: wantDraft.runId, text: wantDraft.text } : null,
+        composer: wantComposer,
+      },
+      `step ${step}`,
+    )
+  }
   host.close()
 })

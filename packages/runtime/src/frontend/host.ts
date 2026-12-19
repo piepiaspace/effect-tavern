@@ -125,17 +125,25 @@ export const mountFrontendHost = (iframe: FrontendFrame, handlers: FrontendHostH
   let held: readonly CommittedTurnView[] = []
   let heldAt = ""
   let pendingSnapshot: SnapshotMessage | null = null
-  let pendingDraft: Extract<HostToGuestMessage, { kind: "draft" }> | null = null
-  let pendingText: { runId: string; text: string } | null = null
-  let pendingStatus: Extract<HostToGuestMessage, { kind: "status:change" }> | null = null
-  let pendingComposer: Extract<HostToGuestMessage, { kind: "composer:change" }> | null = null
+  let dirtyStatus = false
+  let dirtyDraft = false
+  let dirtyText = false
+  let dirtyComposer = false
   let pumpScheduled = false
   const draftOf = (d: FrontendSnapshot["draft"] | undefined) => (d ? { runId: d.runId, text: d.text } : null)
-  /** Authoritative live view state across snapshot, draft, draftText, status, and resync. */
-  let liveDraft: InFlightDraftView | null | undefined = handlers.initialSnapshot?.draft
-  let liveStatus: FrontendStatus | undefined = handlers.initialSnapshot?.status
+  /** Authoritative desired view state across snapshot, draft, draftText, status, composer, and resync. */
+  let desiredDraft: InFlightDraftView | null | undefined = handlers.initialSnapshot?.draft
+  let desiredStatus: FrontendStatus | undefined = handlers.initialSnapshot?.status
+  let desiredComposer: { readonly text: string; readonly note: string } | undefined = handlers.initialSnapshot?.composer
   /** The draft's `{ runId, text }` baseline the view currently holds (updated on every snapshot/draft/delta sent). */
   let sentDraft: { runId: string; text: string } | null = draftOf(handlers.initialSnapshot?.draft)
+
+  const materialize = (base: FrontendSnapshot): FrontendSnapshot => ({
+    ...base,
+    ...(desiredStatus !== undefined && { status: desiredStatus }),
+    ...(desiredDraft !== undefined && { draft: desiredDraft }),
+    ...(desiredComposer !== undefined && { composer: desiredComposer }),
+  })
 
   /** The snapshot as the view is given it: the history window it declared (afresh), or what changed since what it
    *  holds (an update); none for a view with no history. */
@@ -156,66 +164,69 @@ export const mountFrontendHost = (iframe: FrontendFrame, handlers: FrontendHostH
   }
 
   const drainToPort = (port: MessagePort) => {
-    if (pendingSnapshot && pendingSnapshot.reason !== "update") {
-      const msg = pendingSnapshot
+    if (pendingSnapshot) {
+      const queued = pendingSnapshot
       pendingSnapshot = null
-      sentSnapshot = msg.snapshot
-      sentDraft = draftOf(msg.snapshot.draft)
-      postToPort(port, msg)
-    } else if (pendingSnapshot) {
-      const msg = pendingSnapshot
-      pendingSnapshot = null
-      const prev = sentSnapshot
-      const next = msg.snapshot
-      if (prev && prev.theme.scheme !== next.theme.scheme) {
-        postToPort(port, { kind: "theme:change", scheme: next.theme.scheme })
-      }
-      if (prev) {
-        const patches = JsonPatch.get(prev.state as Schema.Json, next.state as Schema.Json)
-        const events = next.turn?.events ?? []
-        if (patches.length > 0 || !sameJson(prev.turn?.events ?? [], events)) {
-          postToPort(port, {
-            kind: "state:patch",
-            patches,
-            before: prev.state,
-            after: next.state,
-            derived: next.derived,
-            meta: next.meta,
-            events,
-          })
+      const next = materialize(queued.snapshot)
+      const msg: SnapshotMessage = { ...queued, snapshot: next }
+      if (msg.reason === "update") {
+        const prev = sentSnapshot
+        if (prev && prev.theme.scheme !== next.theme.scheme) {
+          postToPort(port, { kind: "theme:change", scheme: next.theme.scheme })
         }
-        const was = prev.turn?.theaters ?? {}
-        const now = next.turn?.theaters ?? {}
-        for (const k of new Set([...Object.keys(was), ...Object.keys(now)])) {
-          if (!sameJson(was[k], now[k])) postToPort(port, { kind: "theater:update", theaterId: k, value: now[k] })
+        if (prev) {
+          const patches = JsonPatch.get(prev.state as Schema.Json, next.state as Schema.Json)
+          const events = next.turn?.events ?? []
+          if (patches.length > 0 || !sameJson(prev.turn?.events ?? [], events)) {
+            postToPort(port, {
+              kind: "state:patch",
+              patches,
+              before: prev.state,
+              after: next.state,
+              derived: next.derived,
+              meta: next.meta,
+              events,
+            })
+          }
+          const was = prev.turn?.theaters ?? {}
+          const now = next.turn?.theaters ?? {}
+          for (const k of new Set([...Object.keys(was), ...Object.keys(now)])) {
+            if (!sameJson(was[k], now[k])) postToPort(port, { kind: "theater:update", theaterId: k, value: now[k] })
+          }
         }
       }
       sentSnapshot = next
       sentDraft = draftOf(next.draft)
       postToPort(port, msg)
     }
-    if (pendingStatus) {
-      postToPort(port, pendingStatus)
-      pendingStatus = null
+    if (dirtyStatus && desiredStatus !== undefined) {
+      dirtyStatus = false
+      postToPort(port, { kind: "status:change", status: desiredStatus })
     }
-    if (pendingDraft) {
-      sentDraft = draftOf(pendingDraft.draft)
-      postToPort(port, pendingDraft)
-      pendingDraft = null
+    if (dirtyDraft) {
+      dirtyDraft = false
+      const draft = desiredDraft ?? null
+      sentDraft = draftOf(draft)
+      postToPort(port, { kind: "draft", draft })
     }
-    if (pendingText) {
-      const { runId, text } = pendingText
-      pendingText = null
-      if (sentDraft?.runId === runId && sentDraft.text !== text) {
+    if (dirtyText) {
+      dirtyText = false
+      if (desiredDraft && sentDraft?.runId === desiredDraft.runId && sentDraft.text !== desiredDraft.text) {
+        const text = desiredDraft.text
         const extendsPrev = text.startsWith(sentDraft.text)
         const delta = extendsPrev ? text.slice(sentDraft.text.length) : text
-        sentDraft = { runId, text }
-        postToPort(port, { kind: "draft:delta", runId, delta, ...(!extendsPrev && { reset: true as const }) })
+        sentDraft = { runId: desiredDraft.runId, text }
+        postToPort(port, {
+          kind: "draft:delta",
+          runId: desiredDraft.runId,
+          delta,
+          ...(!extendsPrev && { reset: true as const }),
+        })
       }
     }
-    if (pendingComposer) {
-      postToPort(port, pendingComposer)
-      pendingComposer = null
+    if (dirtyComposer && desiredComposer !== undefined) {
+      dirtyComposer = false
+      postToPort(port, { kind: "composer:change", text: desiredComposer.text, note: desiredComposer.note })
     }
   }
 
@@ -246,11 +257,10 @@ export const mountFrontendHost = (iframe: FrontendFrame, handlers: FrontendHostH
 
   /** Queues a snapshot transition; state/theme/theater diffing runs once per frame in `drainToPort`. */
   const enqueueSnapshotTransition = (reason: SnapshotReason, snapshot: FrontendSnapshot) => {
-    liveDraft = snapshot.draft
-    liveStatus = snapshot.status
-    pendingText = null
-    if (pendingStatus) pendingStatus = { kind: "status:change", status: snapshot.status }
-    if (pendingDraft) pendingDraft = { kind: "draft", draft: snapshot.draft ?? null }
+    desiredDraft = snapshot.draft
+    desiredStatus = snapshot.status
+    if (snapshot.composer !== undefined) desiredComposer = snapshot.composer
+    dirtyText = false
     const prev = pendingSnapshot?.snapshot ?? sentSnapshot
     // a snapshot sent afresh and not yet delivered stays afresh: the view has nothing a delta could be taken from
     const afresh = pendingSnapshot && pendingSnapshot.reason !== "update" ? pendingSnapshot.reason : undefined
@@ -302,20 +312,13 @@ export const mountFrontendHost = (iframe: FrontendFrame, handlers: FrontendHostH
       case "ready":
         break
       case "resync":
-        // the view's history is not where a delta was from: its window afresh, carrying the latest live status & draft
+        // the view's history is not where a delta was from: its window afresh, materialized from live desired state
         if (sentSnapshot && window_ !== undefined) {
-          const base = pendingSnapshot?.snapshot ?? sentSnapshot
-          pendingDraft = null
-          pendingText = null
+          dirtyText = false
           pendingSnapshot = {
             kind: "snapshot",
             reason: "resync",
-            snapshot: fresh({
-              ...base,
-              history: line,
-              ...(liveStatus !== undefined && { status: liveStatus }),
-              ...(liveDraft !== undefined && { draft: liveDraft }),
-            }),
+            snapshot: fresh({ ...(pendingSnapshot?.snapshot ?? sentSnapshot), history: line }),
           }
           schedulePump()
         }
@@ -435,38 +438,25 @@ export const mountFrontendHost = (iframe: FrontendFrame, handlers: FrontendHostH
   return {
     pushSnapshot: enqueueSnapshotTransition,
     pushDraft(draft) {
-      liveDraft = draft
-      pendingText = null
-      if (pendingSnapshot) {
-        pendingSnapshot = { ...pendingSnapshot, snapshot: { ...pendingSnapshot.snapshot, draft } }
-      }
-      pendingDraft = { kind: "draft", draft }
+      desiredDraft = draft
+      dirtyDraft = true
+      dirtyText = false
       schedulePump()
     },
     pushDraftText(runId, text) {
-      if (liveDraft?.runId !== runId) return
-      liveDraft = { ...liveDraft, text }
-      if (pendingSnapshot) {
-        pendingSnapshot = { ...pendingSnapshot, snapshot: { ...pendingSnapshot.snapshot, draft: liveDraft } }
-        pendingText = null
-      } else if (pendingDraft) {
-        pendingDraft = { kind: "draft", draft: liveDraft }
-        pendingText = null
-      } else {
-        pendingText = { runId, text }
-      }
+      if (desiredDraft?.runId !== runId) return
+      desiredDraft = { ...desiredDraft, text }
+      dirtyText = true
       schedulePump()
     },
     pushStatus(status) {
-      liveStatus = status
-      if (pendingSnapshot) {
-        pendingSnapshot = { ...pendingSnapshot, snapshot: { ...pendingSnapshot.snapshot, status } }
-      }
-      pendingStatus = { kind: "status:change", status }
+      desiredStatus = status
+      dirtyStatus = true
       schedulePump()
     },
     pushComposer(text, note) {
-      pendingComposer = { kind: "composer:change", text, note }
+      desiredComposer = { text, note }
+      dirtyComposer = true
       schedulePump()
     },
     close() {
