@@ -155,7 +155,7 @@ test("In process: run(argv, world) with the world's stdout and stderr as strings
       [story.budget, story.cut],
       [
         windowBudget({}, { install: { ceiling: 20_000 } }, story.budget.nonHistory),
-        { tokens: story.cut.tokens, over: "standing" },
+        { tokens: story.cut.tokens, outside: 0, over: "standing" },
       ],
     )
     assert.ok(story.budget.nonHistory > 0, "a story's window counts what stands beside its history")

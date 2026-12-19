@@ -568,7 +568,7 @@ const tree = (world: World) => {
     `model\t${b.modelContext === null ? "context unknown" : `${b.modelRoom} of ${b.modelContext} (reply ${b.reservedOut}, beside the history ${b.nonHistory})`}`,
     ...(cut
       ? [
-          `window\t${cut.tokens}${cut.cutAfter === undefined ? "" : `, after #${cut.cutAfter}`} (${cut.over === "standing" ? "before the turn's own line and recall" : "the whole request"})`,
+          `window\t${cut.tokens}${cut.cutAfter === undefined ? "" : `, after #${cut.cutAfter}`}${cut.outside ? `, ${cut.outside} earlier turns not sent` : ""} (${cut.over === "standing" ? "before the turn's own line and recall" : "the whole request"})`,
         ]
       : []),
   ]

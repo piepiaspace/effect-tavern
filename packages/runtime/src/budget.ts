@@ -105,12 +105,18 @@ export const requestedBudget =
   (nonHistory: number): WindowBudget =>
     windowBudget(r?.model, r && { install: { ceiling: r.ceiling ?? null } }, nonHistory)
 
-/** The window a story's next turn reads: its budget, and with a story named, the cut on the path to its head
- *  (projection.ts `resolveDeterministicWindow`): what the kept transcript costs, the last node cut away, and what the
- *  budget was read over (`over`): what every request at the head carries whatever its turn brings (`standing`: a
- *  story's view, `tavern story window`), or one request as assembled, its line and what it recalled (`request`: a
- *  preview, a turn as sent), which only ever cuts more. The two agree unless the model's room binds. */
+/** A window as it is read: its budget, and with a story named, the cut on the path (projection.ts
+ *  `resolveDeterministicWindow`): what the kept transcript costs, how many of the epoch's nodes fall before it (they
+ *  stay in the log, the search index and the notes), the last of them, and what the budget was read over (`over`):
+ *  what every request at the head carries whatever its turn brings (`standing`: a story's view, `tavern story window`),
+ *  or one request as assembled, its line and what it recalled (`request`: a preview, a narrate call as sent), which
+ *  only ever cuts more. The two agree unless the model's room binds. */
 export interface WindowView {
   readonly budget: WindowBudget
-  readonly cut?: { readonly tokens: number; readonly cutAfter?: NodeId; readonly over: "standing" | "request" }
+  readonly cut?: {
+    readonly tokens: number
+    readonly outside: number
+    readonly cutAfter?: NodeId
+    readonly over: "standing" | "request"
+  }
 }

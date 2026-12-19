@@ -6,6 +6,7 @@ import type { CompiledCache } from "@effect-tavern/provider/src/cache.ts"
 import { Fault, ModelError, readFault, type Usage } from "@effect-tavern/provider/src/fault.ts"
 import { contentFilterMessage, streamed, upstreamOutputError, type Message } from "@effect-tavern/provider/src/call.ts"
 import { Effect, Schema, Stream } from "effect"
+import type { WindowView } from "../budget.ts"
 import { inputComposition, nonHistoryTokens } from "../composition.ts"
 import type { Hat, Msg } from "../fragment.ts"
 import { textOf as proseOf, type Turn } from "../journal.ts"
@@ -31,8 +32,9 @@ export type NarrateInput = (typeof NarrateInput.Type | NarratePrompt) & {
   /** Where the prose streams before a story lands it, on the stage event. */
   readonly draft?: DraftTarget
   /** A story's history again, cut over what the assembled request carries beside it (composition.ts
-   *  `nonHistoryTokens`): the window's last reading, which only ever cuts more (derived.ts `window`). */
-  readonly refit?: (nonHistory: number) => readonly Msg[]
+   *  `nonHistoryTokens`): the window's last reading, which only ever cuts more (derived.ts `window`), and that window
+   *  as it is read, reported on the call. */
+  readonly refit?: (nonHistory: number) => { readonly history: readonly Msg[]; readonly window: WindowView }
 }
 
 /** What a narration gave: prose that ended, was stopped, or was cut off upstream (with the fault that cut it), or
@@ -102,7 +104,7 @@ export const executeNarrate = (
       msgs: Message[],
       delivery: ReturnType<typeof narrativeDelivery>,
       req: Pick<NarrateDocument, "wrap">,
-      meta: { trace: readonly MessageTrace[]; wireError?: WireErrorInfo },
+      meta: { trace: readonly MessageTrace[]; wireError?: WireErrorInfo; window?: WindowView },
       priorParts: readonly { type: "text" | "reasoning"; text: string }[] = [],
     ) =>
       Effect.gen(function* () {
@@ -114,6 +116,7 @@ export const executeNarrate = (
           msgs: sent?.messages ?? [],
           trace: sent ? breakpointed(meta.trace, sent.breakpoints) : meta.trace,
           ...(meta.wireError && { wireError: meta.wireError }),
+          ...(meta.window && { window: meta.window }),
           ...deliveryMeta(delivery, req),
           ...(sent?.off && { cache: "off" as const }),
         })
@@ -197,7 +200,9 @@ export const executeNarrate = (
     const worn = M.hat === undefined ? undefined : router.hat(M.hat)
     const wire = { format: M.format, prefill: M.prefill, reasoningBack: M.reasoningBack }
     const assembled = assembleNarrate({ ...prompt, hat: worn, wire })
-    const history = input.refit?.(nonHistoryTokens(inputComposition(assembled))) ?? prompt.history
+    const refitted = input.refit?.(nonHistoryTokens(inputComposition(assembled)))
+    const history = refitted?.history ?? prompt.history
+    const window = refitted && { window: refitted.window }
     const prep =
       history.length === prompt.history.length ? assembled : assembleNarrate({ ...prompt, history, hat: worn, wire })
     const delivery = narrativeDelivery(worn, prep)
@@ -206,6 +211,7 @@ export const executeNarrate = (
     const first = yield* segment(prep.messages, delivery, prep, {
       trace,
       ...(prep.wireError && { wireError: prep.wireError }),
+      ...window,
     })
     // the salvage: prose written stands, nothing written lands nothing
     if (first.error)
@@ -235,6 +241,7 @@ export const executeNarrate = (
             spans: [],
           },
         ],
+        ...window,
       },
       first.parts,
     ) // resume with the partial as prefix

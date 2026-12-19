@@ -6,6 +6,8 @@ import { render } from "@solidjs/web"
 import { flush } from "solid-js"
 import * as L from "@effect-tavern/runtime/src/log.ts"
 import type { Asked } from "@effect-tavern/runtime/src/session.ts"
+import { windowBudget } from "@effect-tavern/runtime/src/budget.ts"
+import type { MessageTrace } from "@effect-tavern/runtime/src/trace.ts"
 import { t } from "../src/i18n.ts"
 import type { Call } from "../src/inspect.ts"
 import { Confirm } from "../src/controls.tsx"
@@ -51,6 +53,33 @@ const call = (phase: Call["phase"], at: number, ms: number, out: unknown, extra:
   model: "fixture-model",
   ...extra,
 })
+// narrate's request by zone, and the recent transcript it carried: three earlier turns left out, the model's room holding
+const narrateTexts = [
+  "雾港教堂，深夜。".repeat(40),
+  "我推开门。",
+  "门轴响了一声。".repeat(20),
+  "我把钥匙递过去，问他今晚有没有人来过。",
+]
+const roles = ["system", "user", "assistant", "user"] as const
+const narrateMsgs: Call["msgs"] = narrateTexts.map((content, i) => ({ role: roles[i], content }))
+const zoned = (index: number, zone: MessageTrace["zone"]): MessageTrace => ({
+  index,
+  zone,
+  subzone: zone === "head" ? "standing_context" : "history",
+  role: roles[index],
+  contentKind: "text",
+  chars: narrateTexts[index].length,
+  spans: [],
+})
+const narrated: Partial<Call> = {
+  msgs: narrateMsgs,
+  trace: [zoned(0, "head"), zoned(1, "history"), zoned(2, "history"), zoned(3, "input")],
+  usage: usage(512, 480),
+  window: {
+    budget: windowBudget({ contextTokens: 32_000, maxOutputTokens: 4_000 }, { install: { ceiling: 64_000 } }, 2_000),
+    cut: { tokens: 160, outside: 3, cutAfter: NodeId.make(3), over: "request" },
+  },
+}
 const tool = (name: string, input: unknown, result: unknown) => ({
   toolCallId: `${name}-${JSON.stringify(input).length}`,
   name,
@@ -126,7 +155,7 @@ const trace: Call[] = [
       inspectStep(9),
     ],
   }),
-  call("narrate", 15000, 9000, "阿列把灯举高了一点，光只够照到你的手。“钥匙是两把。”"),
+  call("narrate", 15000, 9000, "阿列把灯举高了一点，光只够照到你的手。“钥匙是两把。”", narrated),
   // filed as they ended: the theaters before the settlement they started beside
   call(
     "record",
@@ -413,6 +442,30 @@ const run = async () => {
   check(
     await until(() => body().includes("地点/钟楼") && body().includes("雾已落满钟楼阶梯，众人退回门廊。")),
     "a dream call renders the notes it kept instead of None",
+  )
+  if (phone) {
+    toPane(t("inspector.pipeline"))
+    await until(() => shows(".pane.pipeline"))
+  }
+  line("narrate")!.click()
+  await until(() => tabs().includes(t("inspector.prompt")))
+  ;[...document.querySelectorAll<HTMLElement>('.trace .dtabs [role="tab"]')]
+    .find((el) => el.textContent === t("inspector.prompt"))
+    ?.click()
+  const reading = () => $(`.trace [role="group"][aria-label="${t("reading.title")}"]`)?.textContent ?? ""
+  check(
+    await until(
+      () =>
+        reading().includes(t("reading.reported", { tokens: "512" })) &&
+        reading().includes(t("reading.ceiling", { tokens: "26,000", by: t("reading.byModel") })) &&
+        reading().includes(t("reading.outside", { n: 3 })),
+    ),
+    `a narrate call's prompt reads its input by part beside the reported count, and the window it carried: ${reading()}`,
+  )
+  check(
+    [t("reading.part.head"), t("reading.part.history"), t("reading.part.turn")].every((w) => reading().includes(w)) &&
+      !reading().includes(t("reading.part.tool")),
+    `the parts it carried, none it did not: ${reading()}`,
   )
   if (phone) {
     toPane(t("inspector.pipeline"))

@@ -71,9 +71,9 @@ test("what a request carries beside its history only tightens its window: a long
   assert.equal(b.nonHistory, nonHistoryTokens(long.input), "the window was read over the request it shows")
   assert.equal(b.modelRoom, context - b.nonHistory)
   assert.ok(long.input.turn >= tokens(line))
-  assert.ok(long.story.foldStart > 0)
+  assert.ok(cut.outside > 0)
   const outside = long.omitted.find((o) => o.reason === "outside_window")
-  assert.ok(outside && outside.detail?.includes(`${long.story.foldStart} turns`))
+  assert.ok(outside && outside.detail?.includes(`${cut.outside} turns`))
 
   // the turn sent with that line reads the history the preview showed
   const calls: Extract<Event, { kind: "call" }>[] = []

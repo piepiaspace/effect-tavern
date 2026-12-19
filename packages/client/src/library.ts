@@ -75,6 +75,9 @@ export const secrets = Atom.make<readonly SecretView[]>([]).pipe(Atom.keepAlive)
 /** The model-name table (GET /models/names), read through provider names.ts `identify`: a model id's name, owner, family. Empty `version` before read. */
 export const nameTable = Atom.make<NameTable>({ version: "", names: {} }).pipe(Atom.keepAlive)
 export const routing = Atom.make<Routing>({}).pipe(Atom.keepAlive)
+/** What a request is routed by, one value that moves whenever either part does: the routing row (each stage's model
+ *  and hat, the recent transcript's ceiling) and the providers (what each model declares). */
+export const routed = Atom.make((get) => ({ routing: get(routing), providers: get(providers) }))
 export const defaultProxy = Atom.make<string | false | null>(null).pipe(Atom.keepAlive)
 /** The decision model's connection (GET /decision; provider decision.ts): a second kind of model with its own address
  *  and key, never among the stage models. null until one is saved. */

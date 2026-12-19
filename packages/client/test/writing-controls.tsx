@@ -88,7 +88,7 @@ export async function verifyWritingControls(agent: ReturnType<typeof createAgent
         plan: standingPlan({ story: storyRow.policy ?? undefined }),
         window: {
           budget: windowBudget({}, { defaultCeiling: APP_DEFAULT_RECENT_TOKENS }),
-          cut: { tokens: 0, over: "standing" as const },
+          cut: { tokens: 0, outside: 0, over: "standing" as const },
         },
       }),
     }

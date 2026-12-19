@@ -7,16 +7,26 @@
 // context is not bound by either (budget.ts), so the two readings then agree.
 import { NARRATIVE_PARAM_DESCRIPTION, NARRATIVE_TOOL_DESCRIPTION } from "@effect-tavern/provider/src/deliver.ts"
 import type { Assembly } from "./assembly.ts"
-import type { WindowBudgetPolicy } from "./budget.ts"
+import type { WindowBudget, WindowView } from "./budget.ts"
 import type { Hat } from "./fragment.ts"
+import type { NodeId } from "./ids.ts"
 import { tokens } from "./tokens.ts"
 
 /** Where a story's window comes from: the budget at what a request carries beside its history (the narrate model's and
  *  the player's, budget.ts `windowBudget`), and the hat narrate wears, whose texts ride every request. */
 export interface WindowSource {
-  readonly budget: (nonHistory: number) => WindowBudgetPolicy
+  readonly budget: (nonHistory: number) => WindowBudget
   readonly hat: () => Hat | undefined
 }
+
+/** A window cut on a path (derived.ts `window`) as it is read (budget.ts `WindowView`). */
+export const windowView = (
+  w: { readonly budget: WindowBudget; readonly tokens: number; readonly outside: number; readonly cutAfter?: NodeId },
+  over: "standing" | "request",
+): Required<WindowView> => ({
+  budget: w.budget,
+  cut: { tokens: w.tokens, outside: w.outside, ...(w.cutAfter !== undefined && { cutAfter: w.cutAfter }), over },
+})
 
 const cost = (texts: readonly (string | undefined)[]) => {
   const kept = texts.filter((t): t is string => !!t)

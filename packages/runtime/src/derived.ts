@@ -180,13 +180,13 @@ export const derivedFor = (core: TurnMemoCore, assembly: Assembly, source: Windo
 
   /** The model transcript's window here (projection.ts), cut to the budget over what the request carries beside the
    *  history (`nonHistory`, never counted below the path's standing cost, so a second reading only tightens it), with
-   *  where it starts on the path: `folded` nodes of the epoch fall before it, `absolute` is its first node's index. */
+   *  where it starts on the path: `outside` nodes of the epoch fall before it, `absolute` is its first node's index. */
   const windowOn = (path: readonly Turn[], standing: number, nonHistory = standing) => {
-    const turns = epoch(path)
-    const carried = Math.max(standing, nonHistory)
-    const w = resolveDeterministicWindow(projectModelTranscript(path), source.budget(carried))
-    const folded = w.cutAfter === undefined ? 0 : turns.findIndex((t) => t.id === w.cutAfter) + 1
-    return { ...w, folded, absolute: path.length - turns.length + folded, nonHistory: carried }
+    const [turns, carried] = [epoch(path), Math.max(standing, nonHistory)]
+    const budget = source.budget(carried)
+    const w = resolveDeterministicWindow(projectModelTranscript(path), budget)
+    const outside = w.cutAfter === undefined ? 0 : turns.findIndex((t) => t.id === w.cutAfter) + 1
+    return { ...w, budget, outside, absolute: path.length - turns.length + outside, nonHistory: carried }
   }
 
   type Settled = ReturnType<typeof settleTurn>

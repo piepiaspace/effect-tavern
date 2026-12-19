@@ -118,42 +118,46 @@ const pick = async (label: string, optionText: string) => {
 const run = async () => {
   await quiet()
 
-  // The recent transcript's budget: the player's ceiling beside the model's room, the lesser shown with what binds it
+  // The recent transcript's ceiling: one whole number in place, written on commit and never while typed; emptied, no
+  // ceiling. The line under it is what holds beside the model's room (128,000 here)
   const budgetCard = () => document.querySelector<HTMLElement>(".budget-card")
-  const segmentItem = (label: string) =>
-    [...(budgetCard()?.querySelectorAll<HTMLElement>(".seg-pill-item") ?? [])].find(
-      (el) => el.textContent?.trim() === label,
-    )
-  check(
-    budgetCard()?.textContent?.includes("实际 64k · 你的上限"),
-    `the app's default ceiling shown: ${budgetCard()?.textContent}`,
-  )
-  segmentItem("随模型")?.click()
-  await until(() => budgetCard()?.textContent?.includes("实际 128k · 模型所容"))
-  check(
-    JSON.stringify(writes.at(-1)?.budget) === '{"ceiling":null}' && budgetCard()?.textContent?.includes("模型所容"),
-    `leaving it to the model writes a null ceiling and shows the model binding: ${JSON.stringify(writes.at(-1))}`,
-  )
-  segmentItem("上限")?.click()
-  await until(() => writes.at(-1)?.budget?.ceiling === 128_000)
-  const tokensInput = () => document.querySelector<HTMLInputElement>('input[aria-label="上下文预算（千 token）"]')
-  await until(tokensInput)
-  const tokens = tokensInput()
-  check(tokens?.value === "128", `a ceiling starts at what holds now: ${tokens?.value}`)
-  if (tokens) {
-    tokens.focus()
-    tokens.value = "48"
-    tokens.dispatchEvent(new InputEvent("input", { bubbles: true }))
-    tokens.blur()
+  const holdsLine = () => budgetCard()?.querySelector(".budget-holds")?.textContent ?? ""
+  const ceilingBox = () => budgetCard()?.querySelector<HTMLInputElement>('input[aria-label="近期原文"]')
+  const type = (text: string) => {
+    const input = ceilingBox()
+    check(input, "the recent transcript's box")
+    if (!input) return
+    input.focus()
+    input.value = text
+    input.dispatchEvent(new InputEvent("input", { bubbles: true }))
   }
+  await until(() => holdsLine().includes("最多保留 64,000 tokens"))
+  check(ceilingBox()?.value === "64000", `untouched, the box holds the app's default bare: ${ceilingBox()?.value}`)
+  const typedFrom = writes.length
+  type("200000")
+  await quiet()
+  check(writes.length === typedFrom, "typing writes nothing")
+  ceilingBox()?.blur()
+  await until(() => writes.at(-1)?.budget?.ceiling === 200_000)
+  await until(() => holdsLine().includes("受模型容量限制，最多约 128,000 tokens"))
+  check(ceilingBox()?.value === "200000", `the box keeps what was committed: ${ceilingBox()?.value}`)
+  type("48000")
+  ceilingBox()?.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true }))
   await until(() => writes.at(-1)?.budget?.ceiling === 48_000)
+  await until(() => holdsLine().includes("最多保留 48,000 tokens"))
+  const committed = writes.length
+  type("48000")
+  ceilingBox()?.blur()
+  await quiet()
+  check(writes.length === committed, "committing the ceiling in force writes nothing")
+  type("")
+  ceilingBox()?.blur()
+  await until(() => writes.at(-1)?.budget !== undefined && writes.at(-1)!.budget!.ceiling === null)
+  await until(() => holdsLine().includes("不设上限，模型容量内最多约 128,000 tokens"))
   check(
-    budgetCard()?.textContent?.includes("实际 48k · 你的上限"),
-    `a lower ceiling binds: ${budgetCard()?.textContent}`,
+    ceilingBox()?.value === "" && ceilingBox()?.placeholder === "不限制",
+    `emptied, the box reads 不限制: ${ceilingBox()?.value}`,
   )
-  segmentItem("默认")?.click()
-  await until(() => writes.at(-1) !== undefined && !("budget" in writes.at(-1)!))
-  check(budgetCard()?.textContent?.includes("实际 64k"), "the default again leaves no budget in routing")
 
   // Main model prompt template + prefill conflict warning
   check(triggerOf("默认提示词模板")?.querySelector(".label")?.textContent === "无模板", "main hat starts empty")

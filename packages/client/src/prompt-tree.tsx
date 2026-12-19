@@ -11,7 +11,6 @@ import { read } from "./bridge.ts"
 import { identify } from "@effect-tavern/provider/src/names.ts"
 import { Menu, Stepper, Switch, Tick, WrapMark, Segment } from "./controls.tsx"
 import { Family } from "./family.tsx"
-import { budgetLine, windowTag } from "./budget-fields.tsx"
 import { Back, EyeOff, Fold, Next, Plugs, Swipe, Warning } from "./icons.tsx"
 import { t, type Key } from "./i18n.ts"
 import { close, openPreviewEditor, openStoryPage } from "./pages.ts"
@@ -29,10 +28,11 @@ import {
   sourceDestination,
   type PromptTreeMemory,
 } from "./prompt-tree-state.ts"
+import { RequestReading } from "./request-reading.tsx"
 import { RequestView, SourceDetailCard, wrappedExpandKey } from "./request-view.tsx"
 import { openSettings, pickedAtom } from "./settings-navigation.ts"
 import { activeOf, tabs } from "./tab-state.ts"
-import { cards, cardTitle, characterCards, hats, isFreeChat, nameTable, packs, stories } from "./library.ts"
+import { cards, cardTitle, characterCards, hats, isFreeChat, nameTable, packs, routed, stories } from "./library.ts"
 import { FREE_CHAT_ID } from "@effect-tavern/runtime/src/library.ts"
 import { log } from "./turn-state.ts"
 import { fetchPreview, fetchStoryNodes } from "./wire.ts"
@@ -86,6 +86,7 @@ export const PromptTreePage = () => {
   const activeLog = read(log)
   const hatList = read(hats)
   const picked = read(pickedAtom)
+  const route = read(routed)
 
   const tab = createMemo(() => activeOf(strip()))
   const tabId = () => tab().id
@@ -211,6 +212,7 @@ export const PromptTreePage = () => {
         inputNote: m.inputNote,
         inputInvoke: m.inputInvoke,
         live: liveLog(),
+        conn: stampOf(route()), // the narrate model, its hat and the budget
         m,
       }
     },
@@ -230,7 +232,8 @@ export const PromptTreePage = () => {
         a.inputText === b.inputText &&
         a.inputNote === b.inputNote &&
         a.inputInvoke === b.inputInvoke &&
-        a.live === b.live,
+        a.live === b.live &&
+        a.conn === b.conn,
     },
   )
 
@@ -238,7 +241,7 @@ export const PromptTreePage = () => {
   // Layout and selection edits leave the request key unchanged.
   const requestEntry = createMemo(
     () => {
-      const { tab, owner, hatId, cardId, mode, storyId, live, m } = requestInputs()
+      const { tab, owner, hatId, cardId, mode, storyId, live, conn, m } = requestInputs()
       const body = buildPreviewRequest(m)
       // Keep the outline mounted across edits within the same tab, owner, template, card, mode, and story
       // (including branch node, greeting, fields, events, and input). Switching any of those clears the outline so
@@ -251,7 +254,7 @@ export const PromptTreePage = () => {
         mode,
         story: storyId,
       })
-      return { body, context, key: JSON.stringify([context, body, live]) }
+      return { body, context, key: JSON.stringify([context, body, live, conn]) }
     },
     { equals: (a, b) => a.key === b.key },
   )
@@ -793,6 +796,7 @@ export const PromptTreePage = () => {
                   </Show>
                 </div>
 
+                <RequestReading input={r().input} window={resultStory()?.window} />
                 <Show when={r().connection.routingSource === "none"}>
                   <div class={[ALERT, "bg-alpha-1 text-ink-2"]}>
                     <span>{t("promptTree.noConnectionNote")}</span>
@@ -865,7 +869,7 @@ export const PromptTreePage = () => {
                               const cut = r()
                               const story = cut.facet === "story" ? cut.story : undefined
                               if (story && item().reason === "outside_window")
-                                return t("promptTree.turnsOutsideWindow", { n: story.foldStart })
+                                return t("promptTree.turnsOutsideWindow", { n: story.window.cut.outside })
                               return item().detail
                             }
                             return (
@@ -1136,9 +1140,6 @@ export const PromptTreePage = () => {
                   {(st) => (
                     <div class="flex flex-wrap gap-1 select-none">
                       <span class="tag mono">{t("promptTree.turnCount", { n: st().turnCount })}</span>
-                      <span class="tag mono" data-tip={budgetLine(st().window)}>
-                        {windowTag(st().window)}
-                      </span>
                       <Show when={st().settlementFailed}>
                         <span class="tag warn">{t("promptTree.settlementFailed")}</span>
                       </Show>

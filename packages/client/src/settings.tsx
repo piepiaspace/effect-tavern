@@ -85,7 +85,6 @@ import {
   validToolInput,
   withDefaultPair,
   withDeliver,
-  withBudget,
   withMainHat,
   withStageHat,
   withStagePair,
@@ -302,7 +301,7 @@ const Routing = (props: { onDecision: () => void; onProviders: () => void }) => 
             }
           />
           <div class="setting-card budget-card">
-            <InstallBudget setting={route().budget} onPick={(b) => void putRouting(withBudget(b)).catch(saveFail)} />
+            <InstallBudget setting={route().budget} onFail={saveFail} />
           </div>
         </div>
         <div class="flex flex-col gap-2">
