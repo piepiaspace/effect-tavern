@@ -164,3 +164,21 @@ test("a failing background preparation clears preparing cleanly without breaking
     data.close()
   }
 })
+
+test("the player closing offstage ends the motifs in flight, unwritten; a policy that leaves offstage open leaves them", async () => {
+  for (const policy of [{ offstage: false }, { dream: false }] as const) {
+    const { lib, story, anchor, data, call, release } = await holdingMotifs()
+    try {
+      lib.stories.patch(story, { policy })
+      const closed = policy.offstage === false
+      assert.equal(call.abortSignal?.aborted, closed, JSON.stringify(policy))
+      release.resolve()
+      await vi.waitFor(() => assert.equal(lib.turn(story).preparing, undefined))
+      assert.deepEqual(lib.session(story).log.nodes.get(anchor)!.motifs, closed ? undefined : [MOTIF])
+    } finally {
+      release.resolve()
+      lib.abort()
+      data.close()
+    }
+  }
+})

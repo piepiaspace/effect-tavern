@@ -557,8 +557,9 @@ export const makeSession = ({
       const { tokens, cutAfter } = S.derived.at(chain(held.log.head)).window()
       return { plan: S.ahead(held.log.head, stages), cut: { tokens, ...(cutAfter !== undefined && { cutAfter }) } }
     },
-    /** Whether the plan at `id` opens the story's own dreams (pipeline/stages/dreamer.ts `dreams`). */
-    dreams: (id: NodeId): boolean => now().dreams(id),
+    /** The plan as it stands at a landed node, for the work that follows it outside its turn (plans.ts `planAt`): its
+     *  `offstage` opens motifs and the handoff there, its `dream` the story's own dreams. */
+    planAt: (id: NodeId) => now().planAt(id),
     /** Keeps the branch's notes up to `id` (pipeline/stages/dreamer.ts); none when there is nothing to do there. */
     prepareDream: (id: NodeId, asked?: boolean): Events | undefined => now().prepareDream(id, asked),
     /** The prose handoff for the window swap ahead, kept on `id` (pipeline/stages/dreamer.ts); none when the window has

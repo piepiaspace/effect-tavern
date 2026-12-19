@@ -393,17 +393,22 @@ export const makeTurn = (
       checkDreamModel()
       keep(node, true)
     },
-    /** The story's or its card's stage policy changed: a dream in flight that the plan at its node no longer opens
-     *  (runtime dreamer.ts `dreams`) ends now, unwritten; a handoff runs on, and a remembered node is still checked,
-     *  for the handoff it may need. */
+    /** The story's or its card's stage policy changed: background work the plan at its node no longer opens ends now,
+     *  unwritten. Motifs and the handoff are offstage calls; a dream is `dream`, closed too with offstage. A handoff
+     *  outlives a closed dream alone (the window is cut either way); a remembered node is still checked, for what it
+     *  may still need. */
     policyChanged: (): void => {
-      if (keeping?.kind !== "dream" || s.dreams(keeping.node)) return
-      keeping = undefined
-      Effect.runFork(FiberHandle.clear(keepHandle))
-      const next = pendingKeep
-      pendingKeep = undefined
-      if (next !== undefined && s.log.nodes.has(next)) keep(next)
-      settled()
+      const motifs = !!preparing && !s.planAt(preparing.node).offstage && cancelPreparation()
+      const plan = keeping && s.planAt(keeping.node)
+      const kept = !!plan && !(keeping!.kind === "dream" ? plan.dream : plan.offstage)
+      if (kept) {
+        keeping = undefined
+        Effect.runFork(FiberHandle.clear(keepHandle))
+        const next = pendingKeep
+        pendingKeep = undefined
+        if (next !== undefined && s.log.nodes.has(next)) keep(next)
+      }
+      if (motifs || kept) settled()
     },
     /** "withdrawn" before the run's node is written (nothing is saved, the story is free at once: the write reads the
      *  Stop in the same step), "halted" after it (the run ends on the same streams, holding the story until it does:
