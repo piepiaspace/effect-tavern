@@ -144,6 +144,20 @@ test("the cut rests right after a handoff, the summary meeting the window with n
   assert.equal(cut(seven, 0, { ...q, ceiling: each * 7 }).cutAfter, undefined)
 })
 
+test("a handoff a stride short of the epoch's start is no resting point: the cut never moves twice within a stride", () => {
+  const path = line(12, (id) => (id === 0 ? { handoff: "The pier." } : {}))
+  const each = projectModelTranscript(path)[1].tokens
+  const p: WindowBudgetPolicy = { ceiling: each * 5, prewarm: 0, keep: 1, stride: each * 3 }
+  const cuts = Array.from({ length: 12 }, (_, k) => cut(path.slice(0, k + 1), 0, p).cutAfter ?? -1)
+  const moves = cuts.flatMap((c, k) => (k > 0 && c !== cuts[k - 1] ? [k] : []))
+  for (let i = 1; i < moves.length; i++) assert.ok(moves[i] - moves[i - 1] >= 3, `moves at ${moves.join(", ")}`)
+  assert.equal(
+    cuts.find((c) => c >= 0),
+    2,
+    "the first move drops a stride, not the greeting alone",
+  )
+})
+
 test("a window never opens on prose whose line it cut, and keeps a turn's prose however tight", () => {
   const path = line(5, (id) => (id === 3 ? { input: { text: "" } } : {}))
   const w = cut(path, 0, { ceiling: 0, prewarm: 0, keep: 2, stride: 1 })

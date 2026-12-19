@@ -378,12 +378,12 @@ const lastNode = (e: TranscriptEntry) => (e.kind === "exchange" ? e.nodeId : e.t
  *  budget, so the CLI, the prompt tree, a preview and a live turn cut the same, before and after a restart, the cache
  *  warm or gone. Nothing of it is stored.
  *  The cut moves in jumps. It rests only on the transcript's resting points, which the path and its handoffs alone fix:
- *  each handoff's checkpoint (the summary then meets the window with no gap), a stride past the one before; then, past
- *  the last of them, the path's own marks, the first entry each stride of its tokens on. The cut is the first resting
- *  point that fits, so it stays put while turns append under the ceiling and moves only once the window overflows, at
- *  least a stride on, and the next turns append under an unchanged prefix again. It never drops below `keep`
- *  exchanges, never opens on prose whose line it dropped nor inside an interlude, and only moves back as the budget
- *  grows. Node ids grow along a path. */
+ *  each handoff's checkpoint (the summary then meets the window with no gap), a stride past the one before (the first a
+ *  stride past the epoch's start); then, past the last of them, the path's own marks, the first entry each stride of its
+ *  tokens on. The cut is the first resting point that fits, so it stays put while turns append under the ceiling and
+ *  moves only once the window overflows, at least a stride on, and the next turns append under an unchanged prefix
+ *  again. It never drops below `keep` exchanges, never opens on prose whose line it dropped nor inside an interlude,
+ *  and only moves back as the budget grows. Node ids grow along a path. */
 export const resolveDeterministicWindow = (
   entries: readonly TranscriptEntry[],
   handoffsByNode: ReadonlyMap<NodeId, string>,
@@ -413,14 +413,12 @@ export const resolveDeterministicWindow = (
   })
   const opensAt = (i: number) => i > 0 && i < n && opens[i]
   const stride = Math.max(1, policy.stride)
+  // the epoch's start is where the cut stands before it first moves: the first resting point is a stride past it too
   const rests: number[] = []
+  let last = 0
   for (const at of [...new Set(after.map((c) => c.at))].filter(opensAt).sort((a, b) => a - b))
-    if (!rests.length || before[at] >= before[rests.at(-1)!] + stride) rests.push(at)
-  for (let i = (rests.at(-1) ?? 0) + 1, from = before[i - 1]; i < n; i++)
-    if (opensAt(i) && before[i] >= from + stride) {
-      rests.push(i)
-      from = before[i]
-    }
+    if (before[at] >= before[last] + stride) rests.push((last = at))
+  for (let i = last + 1; i < n; i++) if (opensAt(i) && before[i] >= before[last] + stride) rests.push((last = i))
   // the tokens the cut must drop: a resting point fits when at least these lie before it
   const over = headTokens + before[n] - policy.ceiling
   const rest = over > 0 ? rests.find((i) => before[i] >= over) : 0
