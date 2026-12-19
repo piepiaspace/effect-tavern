@@ -78,8 +78,7 @@ const nativeModel = (c: NativeDecisionConfig, s: Secret, fetch: Fetch) =>
     apiKey: s.value,
     ...(c.url?.trim() && { baseURL: c.url.trim() }),
     ...(c.headers && { headers: c.headers }),
-    // ai-sdk types `fetch` as `typeof fetch`, which under Bun types also requires `preconnect`; the SDK only calls it
-    fetch: fetch as typeof globalThis.fetch,
+    fetch,
   }).decisionModel(c.model.trim())
 
 /** Why the service refused to judge this text, when that is what the failure was (fault.ts `blocked`): its block code,
