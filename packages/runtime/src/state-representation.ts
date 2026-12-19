@@ -8,30 +8,31 @@ const revivers = (Object.values(SchemaRepresentation) as unknown[]).filter(
     typeof v === "object" && v !== null && "id" in v && "payloadSchema" in v && "revive" in v,
 )
 
-const validators = new WeakMap<
+const schemas = new WeakMap<
   SchemaRepresentation.References,
-  Map<SchemaRepresentation.Representation, (value: unknown) => boolean>
+  WeakMap<SchemaRepresentation.Representation, { readonly schema: Schema.Top; readonly is: (v: unknown) => boolean }>
 >()
+
+/** The schema a type of the state stands for, revived once per type: what a place's value is checked against. */
+export const schemaOf = (
+  representation: SchemaRepresentation.Representation,
+  references: SchemaRepresentation.References,
+): { readonly schema: Schema.Top; readonly is: (v: unknown) => boolean } => {
+  let cache = schemas.get(references)
+  if (!cache) schemas.set(references, (cache = new WeakMap()))
+  let hit = cache.get(representation)
+  if (!hit) {
+    const schema = SchemaRepresentation.fromRepresentation({ representation, references }, { revivers })
+    cache.set(representation, (hit = { schema, is: Schema.is(schema) }))
+  }
+  return hit
+}
 
 export const selectVisibleUnionBranch = (
   branches: readonly SchemaRepresentation.Representation[],
   references: SchemaRepresentation.References,
   value: Schema.Json,
-): SchemaRepresentation.Representation | undefined => {
-  let cache = validators.get(references)
-  if (!cache) {
-    cache = new Map()
-    validators.set(references, cache)
-  }
-  return branches.find((branch) => {
-    let matches = cache.get(branch)
-    if (!matches) {
-      matches = Schema.is(SchemaRepresentation.fromRepresentation({ representation: branch, references }, { revivers }))
-      cache.set(branch, matches)
-    }
-    return matches(value)
-  })
-}
+): SchemaRepresentation.Representation | undefined => branches.find((branch) => schemaOf(branch, references).is(value))
 
 const safeTypeName = (raw: string): string => {
   const name = raw.replace(/[^A-Za-z0-9_$]/g, "_")

@@ -78,7 +78,7 @@ export const overrides = (
   const ops: JsonPatch.JsonPatchOperation[] = []
   let cur = base
   for (const [path, raw] of Object.entries(state ?? {})) {
-    const node = compiled.resolvePointer(path)
+    const node = compiled.resolvePointer(path, cur)
     const coerced: Schema.Json =
       node?.kind === "boolean"
         ? raw === "true"

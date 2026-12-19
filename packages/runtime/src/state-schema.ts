@@ -1,4 +1,4 @@
-import { JsonPointer, JsonSchema, Schema, SchemaAST, SchemaRepresentation } from "effect"
+import { JsonPointer, JsonSchema, Schema, SchemaRepresentation } from "effect"
 
 export { partialJsonSchema } from "./partial-json-schema.ts"
 
@@ -258,52 +258,6 @@ export const classify = (
     return { kind: "union", nullable }
   }
   return { kind: "unknown", nullable: false }
-}
-
-const unwrapAst = (ast: SchemaAST.AST): SchemaAST.AST => {
-  let cur = ast
-  while (cur._tag === "Suspend" || cur._tag === "Union") {
-    if (cur._tag === "Suspend") cur = cur.thunk()
-    else {
-      const nonNull = cur.types.filter((t) => t._tag !== "Null" && t._tag !== "Undefined")
-      if (nonNull.length === 1) cur = nonNull[0]!
-      else break
-    }
-  }
-  return cur
-}
-
-export const resolveAstAtTokens = (ast: SchemaAST.AST, tokens: readonly string[]): SchemaAST.AST | undefined => {
-  let cur: SchemaAST.AST = ast
-  for (const token of tokens) {
-    cur = unwrapAst(cur)
-    if (cur._tag === "Objects") {
-      const prop = cur.propertySignatures.find((p) => String(p.name) === token)
-      if (prop) {
-        cur = prop.type
-        continue
-      }
-      if (cur.indexSignatures.length > 0) {
-        cur = cur.indexSignatures[0].type
-        continue
-      }
-      return undefined
-    }
-    if (cur._tag === "Arrays") {
-      const idx = Number(token)
-      if (Number.isInteger(idx) && idx >= 0 && idx < cur.elements.length) {
-        cur = cur.elements[idx]!
-        continue
-      }
-      if (cur.rest.length > 0) {
-        cur = cur.rest[0]!
-        continue
-      }
-      return undefined
-    }
-    return undefined
-  }
-  return cur
 }
 
 // ───────── TypeScript Signature Renderer ─────────

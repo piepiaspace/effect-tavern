@@ -104,7 +104,7 @@ export const fields = (
         getAtPointer(detail.beforeState, f.pointer),
         getAtPointer(detail.afterState, f.pointer),
         whens,
-        compiled.resolvePointer(f.pointer)?.jsonSchema?.().schema,
+        f.jsonSchema().schema,
       ),
     )
   const loose = [...new Set(detail.patches.map((op) => op.path))].filter((p) => !shown.some(touched(p)))
@@ -197,7 +197,7 @@ export const status = (
       bucket = []
       groups.set(group, bucket)
     }
-    bucket.push(reading(f, v, v, whens, f.jsonSchema?.().schema))
+    bucket.push(reading(f, v, v, whens, f.jsonSchema().schema))
   }
   return [...groups].filter(([, items]) => items.length).map(([group, items]) => (group ? { group, items } : { items }))
 }

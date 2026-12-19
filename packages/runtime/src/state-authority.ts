@@ -33,7 +33,11 @@ export const refuseLogicWrites = (compiled: CompiledState, before: Schema.Json, 
   ])
   const changed = [...places].filter((p) => held(before, p) !== held(after, p))
   if (!changed.length) return
-  const label = (p: string) => fieldLabel({ pointer: p, annotations: compiled.resolvePointer(p)?.annotations ?? {} })
+  const label = (p: string) =>
+    fieldLabel({
+      pointer: p,
+      annotations: compiled.resolvePointer(p, hasAtPointer(after, p) ? after : before)?.annotations ?? {},
+    })
   throw new StateError({
     message: `${changed.map(label).join(", ")}: written by card.logic alone ("x-authority": "logic"); read it, never write it`,
     path: changed[0],

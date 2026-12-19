@@ -1,8 +1,8 @@
 import { Effect, JsonPatch, JsonSchema, Schema, SchemaRepresentation } from "effect"
 import { withoutLogicOwned } from "./partial-json-schema.ts"
 import { isComplexRepresentation } from "./state-complexity.ts"
-import { renderTsSignature } from "./state-representation.ts"
-import { childOf, shapesOf, visibleValue } from "./state-walk.ts"
+import { renderTsSignature, schemaOf } from "./state-representation.ts"
+import { childOf, placesAt, visibleValue } from "./state-walk.ts"
 import {
   classify,
   compileJsonSchema,
@@ -15,7 +15,6 @@ import {
   pointerToTokens,
   readAnnotations,
   repAnnotations,
-  resolveAstAtTokens,
   resolveCatalogsInJsonSchema,
   tokensToPointer,
   type CatalogLike,
@@ -90,8 +89,8 @@ export interface ResolvedNode {
   readonly enumValues?: readonly (string | number | boolean | null)[]
   readonly min?: number
   readonly max?: number
-  readonly validate?: (value: unknown) => Schema.Json
-  readonly jsonSchema?: () => JsonSchema.Document<"draft-2020-12">
+  readonly validate: (value: unknown) => Schema.Json
+  readonly jsonSchema: () => JsonSchema.Document<"draft-2020-12">
 }
 
 export interface CompiledState {
@@ -105,7 +104,8 @@ export interface CompiledState {
   readonly isComplex: boolean
   readonly validate: (value: unknown) => Schema.Json
   readonly validateEffect: (value: unknown) => Effect.Effect<Schema.Json, StateError>
-  readonly resolvePointer: (path: string) => ResolvedNode | undefined
+  /** The place a path names, read on `state` when given (the branch each union on the way holds there; state-walk.ts). */
+  readonly resolvePointer: (path: string, state?: Schema.Json) => ResolvedNode | undefined
   readonly listFields: () => readonly ResolvedNode[]
   readonly visibleState: (state: Schema.Json) => Schema.Json
   readonly newsState: (state: Schema.Json) => Schema.Json
@@ -202,74 +202,75 @@ export const compileState = (spec: StateSpec = EMPTY_STATE_SPEC): CompiledState 
   const isEmpty = rootRep._tag === "Objects" && rootRep.propertySignatures.length === 0 && openKeys.length === 0
   const isComplex = isComplexRepresentation(representation.representation, representation.references)
 
-  const pointerCache = new Map<string, ResolvedNode | undefined>()
-  const resolvePointer = (path: string): ResolvedNode | undefined => {
-    const key = normalizePointer(path)
-    if (pointerCache.has(key)) return pointerCache.get(key)
+  // A path read on a state goes through the branch each union on the way holds there (state-walk.ts): a write resolves
+  // on the state it lands on. Read on the schema alone, a place several branches hold stands for what any of them
+  // declares there. Either way the place's own type is whole: a write may switch the branch of the union it replaces.
+  const refs = representation.references
+  const bySchema = new Map<string, ResolvedNode | undefined>()
+  const byTrail = new Map<string, ResolvedNode>()
+  const ids = new WeakMap<object, number>()
+  let next = 0
+  const idOf = (o: object) => {
+    let id = ids.get(o)
+    if (id === undefined) ids.set(o, (id = ++next))
+    return id
+  }
+  const resolveAt = (key: string, state: Schema.Json | undefined): ResolvedNode | undefined => {
     const tokens = pointerToTokens(key)
-    const refs = representation.references
-    let cur: SchemaRepresentation.Representation = representation.representation
-    let outerAnn: StateAnnotations = {}
-    let inheritedHidden = false
-    let optional = false
-    for (const token of tokens) {
-      // a union on the path is followed where one branch alone could hold it (state-walk.ts)
-      const shapes = shapesOf(cur, refs)
-      const step = shapes.length === 1 ? childOf(shapes[0].rep, refs, token) : undefined
-      if (!step) {
-        pointerCache.set(key, undefined)
-        return undefined
-      }
-      inheritedHidden ||= shapes[0].annotations.hidden === true || step.annotations.hidden === true
-      outerAnn = step.annotations
-      optional = step.optional
-      cur = step.rep
-    }
-    const target = deref(cur, representation.references)
-    inheritedHidden ||= readAnnotations(repAnnotations(target)).hidden === true
-    const annotations = {
-      ...mergeAnnotations(outerAnn, readAnnotations(repAnnotations(target))),
-      ...(inheritedHidden ? { hidden: true } : {}),
-    }
-    const info = classify(target, representation.references)
-    const subAst = resolveAstAtTokens(codec.ast, tokens)
-    const subDecode = subAst ? Schema.decodeUnknownSync(Schema.make<Schema.Codec<Schema.Json>>(subAst)) : undefined
-    let projectedSchema: JsonSchema.Document<"draft-2020-12"> | undefined
-    const resolved: ResolvedNode = {
-      pointer: tokensToPointer(tokens),
+    const ends = tokens.length
+      ? placesAt(representation, tokens.slice(0, -1), state).flatMap((trail) => {
+          const step = childOf(trail.at(-1)!.rep, refs, tokens.at(-1)!)
+          return step ? [{ trail, step }] : []
+        })
+      : [{ trail: [], step: { rep: representation.representation, annotations: {}, optional: false } }]
+    if (!ends.length) return undefined
+    const id = `${key}|${ends.flatMap((e) => [...e.trail.map((p) => p.rep), e.step.rep].map(idOf)).join(",")}`
+    const hit = byTrail.get(id)
+    if (hit) return hit
+    const types = [...new Set(ends.map((e) => deref(e.step.rep, refs)))]
+    const target: SchemaRepresentation.Representation =
+      types.length === 1 ? types[0] : { _tag: "Union", types, checks: [] }
+    const own = readAnnotations(repAnnotations(types[0]))
+    const hidden =
+      own.hidden === true ||
+      ends.some((e) => e.step.annotations.hidden === true || e.trail.some((p) => p.annotations.hidden === true))
+    const info = classify(target, refs)
+    const pointer = tokensToPointer(tokens)
+    let decode: ((v: unknown, o: { onExcessProperty: "error" }) => Schema.Json) | undefined
+    let projected: JsonSchema.Document<"draft-2020-12"> | undefined
+    const node: ResolvedNode = {
+      pointer,
       rep: target,
-      annotations,
+      annotations: { ...mergeAnnotations(ends[0].step.annotations, own), ...(hidden ? { hidden: true } : {}) },
       kind: info.kind,
       nullable: info.nullable,
-      optional,
+      optional: ends.some((e) => e.step.optional),
       ...(info.enumValues ? { enumValues: info.enumValues } : {}),
       ...(info.min !== undefined ? { min: info.min } : {}),
       ...(info.max !== undefined ? { max: info.max } : {}),
-      ...(subDecode
-        ? {
-            validate: (v: unknown) => {
-              try {
-                return subDecode(v, { onExcessProperty: "error" })
-              } catch (cause) {
-                throw new StateError({
-                  message: cause instanceof Error ? cause.message : String(cause),
-                  path: tokensToPointer(tokens),
-                })
-              }
-            },
-          }
-        : {}),
+      validate: (v) => {
+        try {
+          return (decode ??= Schema.decodeUnknownSync(schemaOf(target, refs).schema as Schema.Codec<Schema.Json>))(v, {
+            onExcessProperty: "error",
+          })
+        } catch (cause) {
+          throw new StateError({ message: cause instanceof Error ? cause.message : String(cause), path: pointer })
+        }
+      },
       jsonSchema: () =>
-        (projectedSchema ??= SchemaRepresentation.toJsonSchemaDocument(
-          {
-            representation: target,
-            references: representation.references,
-          },
+        (projected ??= SchemaRepresentation.toJsonSchemaDocument(
+          { representation: target, references: refs },
           { includeAnnotationKey: (key) => key.startsWith("x-") },
         )),
     }
-    pointerCache.set(key, resolved)
-    return resolved
+    byTrail.set(id, node)
+    return node
+  }
+  const resolvePointer = (path: string, state?: Schema.Json): ResolvedNode | undefined => {
+    const key = normalizePointer(path)
+    if (state !== undefined) return resolveAt(key, state)
+    if (!bySchema.has(key)) bySchema.set(key, resolveAt(key, undefined))
+    return bySchema.get(key)
   }
 
   let cachedFields: readonly ResolvedNode[] | undefined
@@ -346,9 +347,9 @@ export const compileState = (spec: StateSpec = EMPTY_STATE_SPEC): CompiledState 
 
   const setAtPointer = (doc: Schema.Json, path: string, value: Schema.Json): JsonPatch.JsonPatch => {
     const pointer = normalizePointer(path)
-    const node = resolvePointer(pointer)
+    const node = resolvePointer(pointer, doc)
     if (!node) throw new StateError({ message: `unknown state path: ${pointer}`, path: pointer })
-    const validValue = node.validate ? node.validate(value) : value
+    const validValue = node.validate(value)
     return [
       hasAtPointer(doc, pointer)
         ? { op: "replace", path: pointer, value: validValue }
@@ -419,7 +420,7 @@ export const mergeDraft = (base: Schema.Json, draft: Schema.Json, compiled?: Com
       return out
     }
     if (Array.isArray(b) && Array.isArray(d) && compiled) {
-      const node = compiled.resolvePointer(tokensToPointer(tokens))
+      const node = compiled.resolvePointer(tokensToPointer(tokens), base)
       if (node?.annotations.fold === "append") return [...b, ...d]
     }
     return d

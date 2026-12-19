@@ -1,5 +1,6 @@
 // One walk of the state schema, for every reader that asks what holds at a place: the authority guard (state-authority.ts),
-// the visibility strip (`visibleState`, `visibleOps`) and the pointer resolution `listFields` reads (state.ts). A place is
+// the visibility strip (`visibleState`, `visibleOps`) and the pointer resolution a write and `listFields` read (state.ts
+// `resolvePointer`, on the state the write lands on: the branch its value is in). A place is
 // reached through $ref, a union narrowed to the branch the value there matches, an object's properties or its open keys
 // (`additionalProperties`), and an array's items. Where no value fixes a union's branch (a path read on the schema alone,
 // a value no branch admits) every branch it could be is walked, so a mark on any of them is seen.
@@ -63,7 +64,7 @@ const kindFits = (rep: Rep, refs: Refs, v: unknown): boolean => {
 /** The shapes a type stands for at a place holding `value` (`undefined`: no value, the schema alone): through $ref, a
  *  union narrowed to the branch the value matches, else to each branch of its kind; with no value, each branch but null.
  *  A union's own annotations hold over its branch's. */
-export const shapesOf = (rep: Rep, refs: Refs, value?: unknown): readonly Shape[] => {
+const shapesOf = (rep: Rep, refs: Refs, value?: unknown): readonly Shape[] => {
   const cur = deref(rep, refs)
   const own = readAnnotations(repAnnotations(cur))
   if (cur._tag !== "Union") return [{ rep: cur, annotations: own }]
@@ -138,17 +139,25 @@ const walkValue = (
       go(p, value)
 }
 
-/** The places a path leads to on the schema alone, each with the places it passed through on the way (itself last). */
-const placesAt = (doc: SchemaDoc, tokens: readonly string[]): (readonly Place[])[] => {
+const childValue = (v: unknown, token: string): unknown =>
+  Array.isArray(v) ? v[Number(token)] : isObject(v) && Object.hasOwn(v, token) ? v[token] : undefined
+
+/** The places a path leads to, each with the places it passed through on the way (itself last): read on `state`, a
+ *  union on the way is the branch the value there is in; with no state, or where the path runs past what the state
+ *  holds, it is every branch that could hold the path. */
+export const placesAt = (doc: SchemaDoc, tokens: readonly string[], state?: unknown): (readonly Place[])[] => {
   const refs = doc.references
-  let trails: Place[][] = placesOf(refs, [], { rep: doc.representation, annotations: {}, optional: false }).map((p) => [
-    p,
-  ])
-  for (let i = 0; i < tokens.length; i++)
+  let v = state
+  let trails: Place[][] = placesOf(refs, [], { rep: doc.representation, annotations: {}, optional: false }, v).map(
+    (p) => [p],
+  )
+  for (let i = 0; i < tokens.length; i++) {
+    v = childValue(v, tokens[i])
     trails = trails.flatMap((trail) => {
       const step = childOf(trail.at(-1)!.rep, refs, tokens[i])
-      return step ? placesOf(refs, tokens.slice(0, i + 1), step).map((p) => [...trail, p]) : []
+      return step ? placesOf(refs, tokens.slice(0, i + 1), step, v).map((p) => [...trail, p]) : []
     })
+  }
   return trails
 }
 

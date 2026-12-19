@@ -60,16 +60,18 @@ export const validateSetFieldPatches = (
   currentState: Schema.Json,
   patches: readonly JsonPatch.JsonPatchOperation[],
 ): JsonPatch.JsonPatch => {
+  let landed = currentState
   for (const op of patches) {
+    // each op resolves on the state the ops before it leave: through the branch a union holds there
     const targetPath = op.path.endsWith("/-") ? op.path.slice(0, -2) + "/0" : op.path
-    const node = compiledState.resolvePointer(targetPath)
+    const node = compiledState.resolvePointer(targetPath, landed)
     if (!node) throw new StateError({ message: `${op.path}: unknown state path` })
     if (op.op === "remove" && !node.optional)
       throw new StateError({ message: `${op.path}: cannot remove required state field` })
-    if ((op.op === "add" || op.op === "replace") && node.validate) node.validate(op.value)
+    if (op.op === "add" || op.op === "replace") node.validate(op.value)
+    landed = applyPatch(landed, [op])
   }
-  const after = compiledState.validate(applyPatch(currentState, patches))
-  return authoredPatch(compiledState, currentState, after)
+  return authoredPatch(compiledState, currentState, compiledState.validate(landed))
 }
 
 const WorldSource = {

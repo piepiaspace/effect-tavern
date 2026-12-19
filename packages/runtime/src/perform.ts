@@ -75,18 +75,19 @@ export const performer = ({ now, story, prepared, setNote, forgetNote }: Writer)
     const i = a.greeting ?? 0
     const g = card.greetings[i] ?? (!card.greetings.length && a.note ? {} : undefined)
     if (!g) return Stream.fail(new Rejected({ message: `no greeting ${i}` }))
-    for (const op of a.patches ?? []) {
-      const node = compiledState.resolvePointer(op.path)
-      if (!node?.annotations.start || node.annotations.hidden)
-        return Stream.fail(new Rejected({ message: `${op.path}: not a field the player sets at the start` }))
-    }
     const patches = [...(g.patches ?? []), ...(a.patches ?? [])]
-    if (patches.length) {
-      try {
-        compiledState.validate(applyPatch(compiledState.initial, patches))
-      } catch (cause) {
-        return Stream.fail(rejected(cause))
+    try {
+      // the player's ops each on the state the greeting's and theirs before it leave
+      let opened = applyPatch(compiledState.initial, g.patches ?? [])
+      for (const op of a.patches ?? []) {
+        const node = compiledState.resolvePointer(op.path, opened)
+        if (!node?.annotations.start || node.annotations.hidden)
+          return Stream.fail(new Rejected({ message: `${op.path}: not a field the player sets at the start` }))
+        opened = applyPatch(opened, [op])
       }
+      compiledState.validate(opened)
+    } catch (cause) {
+      return Stream.fail(rejected(cause))
     }
     const events = g.events ?? []
     const note = [g.note?.trim() && g.note, a.note?.trim() && a.note].filter(Boolean).join("\n\n")

@@ -50,8 +50,9 @@ const armory: Card = {
 test("a source a switched union branch no longer admits is dropped whole, with its reason, and the rest still lands", () => {
   const S = makeSession({ card: armory, rows: () => ({}), model: () => fake(() => ({ text: "" })) })
   const root = laid(S, { text: "The armory." }).node!.id
-  const child = laid(S, { text: "A whetstone.", patches: [{ op: "add", path: "/gear/sharp", value: true }] }, root)
-    .node!.id
+  const child = laid(S, { text: "A whetstone." }, root).node!.id
+  // a field of the branch the value is in is the player's to write
+  committed(S.perform({ kind: "setField", node: child, patches: [{ op: "add", path: "/gear/sharp", value: true }] }))
   committed(S.perform({ kind: "setField", node: child, patches: [{ op: "replace", path: "/note", value: "honed" }] }))
   assert.deepEqual(S.node(child).state, { gear: { kind: "sword", sharp: true }, note: "honed" })
   // the root's own edit switches the branch under what the child stored: the child's add would land a key a bow has not

@@ -236,7 +236,7 @@ export const checkCondAgainstState = (
           path: at,
           message: `value ${JSON.stringify(leaf.is)} is not in enum for "${node.pointer}" (${node.enumValues.map((v) => JSON.stringify(v)).join(", ")})`,
         })
-      } else if (node.validate) {
+      } else {
         try {
           node.validate(leaf.is)
         } catch (cause) {
@@ -259,6 +259,9 @@ export const checkPatchAgainstState = (
   at: string,
 ): readonly StateDiagnostic[] => {
   const diagnostics: StateDiagnostic[] = []
+  // each op resolves on the state the ops before it leave (the branch a union holds there); an op that does not apply
+  // leaves the rest on the state before it, and the whole patch is applied again below
+  let landed = compiled.initial
   for (let i = 0; i < patch.length; i++) {
     const op = patch[i]
     const opAt = `${at}[${i}]`
@@ -272,7 +275,7 @@ export const checkPatchAgainstState = (
       continue
     }
     const targetPath = op.path.endsWith("/-") ? op.path.slice(0, -2) + "/0" : op.path
-    const node = compiled.resolvePointer(targetPath)
+    const node = compiled.resolvePointer(targetPath, landed)
     if (!node) {
       diagnostics.push({
         rule: "state-path",
@@ -282,7 +285,7 @@ export const checkPatchAgainstState = (
       })
       continue
     }
-    if ((op.op === "add" || op.op === "replace") && node.validate) {
+    if (op.op === "add" || op.op === "replace") {
       try {
         node.validate(op.value)
       } catch (cause) {
@@ -293,6 +296,11 @@ export const checkPatchAgainstState = (
           message: `patch value at "${op.path}" failed schema check: ${cause instanceof Error ? cause.message : String(cause)}`,
         })
       }
+    }
+    try {
+      landed = applyPatch(landed, [op])
+    } catch {
+      // the whole patch's application below says why
     }
   }
   if (!diagnostics.length && patch.length) {
