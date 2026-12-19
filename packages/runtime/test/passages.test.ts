@@ -8,6 +8,7 @@ import { makeSession, outcome } from "../src/session.ts"
 import { makeSignal } from "../src/pipeline/signal.ts"
 import { decodeCard, type Card } from "../src/card.ts"
 import { assemble, prepareCard } from "../src/assembly.ts"
+import { windowBudget } from "../src/budget.ts"
 import { makeDerived } from "../src/derived.ts"
 import { narratorMessages, projectModelTranscript, resolveDeterministicWindow } from "../src/projection.ts"
 import { chat, theatersOff } from "./cards/index.ts"
@@ -175,7 +176,7 @@ test("a passage opens a new window over the state it carries on", async () => {
   assert.equal(R.log.nodes.size, 3)
   // A boundary retires window deliveries, but permanent context and unlock floors survive the reset.
   const ldA = assemble(prepareCard({ ...card, lore: [entry] }, 0), theatersOff)
-  const ld = makeDerived(() => ldA, { budget: () => ({ ceiling: null, stride: 1 }), hat: () => undefined })
+  const ld = makeDerived(() => ldA, { budget: () => ({ ...windowBudget(), stride: 1 }), hat: () => undefined })
   const lp = path.map((t, i) =>
     i === 1
       ? {

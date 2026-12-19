@@ -1,7 +1,7 @@
 import { laid } from "../support/perform.ts"
 import { test } from "vite-plus/test"
 import { PackId, ResourceId, type NodeId } from "../src/ids.ts"
-import type { WindowBudgetPolicy } from "../src/budget.ts"
+import { windowBudget, type WindowBudget } from "../src/budget.ts"
 import * as Log from "../src/log.ts"
 import assert from "node:assert/strict"
 import { fake } from "@effect-tavern/provider"
@@ -95,7 +95,7 @@ test("the retired manual invoke is refused", async () => {
     }
     return defaultAnswer(doc, { notes: "a note", scene: { place: "Here", present: [] }, people: [] })
   })
-  let budget: WindowBudgetPolicy = { ceiling: null, stride: 1 }
+  let budget: WindowBudget = { ...windowBudget(), stride: 1 }
   const S = makeSession({
     card,
     rows: () => rows,
@@ -105,7 +105,7 @@ test("the retired manual invoke is refused", async () => {
   // room for the last two exchanges before a turn, so the window moves on as the loop below advances
   const keepTwo = (head: NodeId) => {
     const kept = projectModelTranscript(Log.chain(S.log, head)).slice(-2)
-    budget = { ceiling: kept.reduce((s, e) => s + e.tokens, 0), stride: 1 }
+    budget = { ...budget, ceiling: kept.reduce((s, e) => s + e.tokens, 0) }
   }
   await Effect.runPromise(
     Effect.gen(function* () {

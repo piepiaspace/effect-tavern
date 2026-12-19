@@ -184,9 +184,10 @@ export const derivedFor = (core: TurnMemoCore, assembly: Assembly, source: Windo
   const windowOn = (path: readonly Turn[], standing: number, nonHistory = standing) => {
     const turns = epoch(path)
     const carried = Math.max(standing, nonHistory)
-    const w = resolveDeterministicWindow(projectModelTranscript(path), source.budget(carried))
+    const budget = source.budget(carried)
+    const w = resolveDeterministicWindow(projectModelTranscript(path), budget)
     const folded = w.cutAfter === undefined ? 0 : turns.findIndex((t) => t.id === w.cutAfter) + 1
-    return { ...w, folded, absolute: path.length - turns.length + folded, nonHistory: carried }
+    return { ...w, budget, folded, absolute: path.length - turns.length + folded, nonHistory: carried }
   }
 
   type Settled = ReturnType<typeof settleTurn>

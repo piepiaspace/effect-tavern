@@ -2,6 +2,7 @@ import { test } from "vite-plus/test"
 import assert from "node:assert/strict"
 import { canonicalJson } from "../src/canonical-json.ts"
 import { assemble, prepareCard } from "../src/assembly.ts"
+import { windowBudget } from "../src/budget.ts"
 import { derivedFor, makeTurnMemoCore } from "../src/derived.ts"
 import { NodeId } from "../src/ids.ts"
 import type { Turn as TurnOf } from "../src/journal.ts"
@@ -62,7 +63,7 @@ test("derived incremental gated() stays accurate across multi-turn paths, amendm
   })
 
   const core = makeTurnMemoCore()
-  const policy = { budget: () => ({ ceiling: 1000, stride: 1 }), hat: () => undefined }
+  const policy = { budget: () => ({ ...windowBudget(), ceiling: 1000, stride: 1 }), hat: () => undefined }
   const A1 = assemble(prepareCard(full, 0), {})
   const D1 = derivedFor(core, A1, policy)
 
@@ -118,7 +119,7 @@ test("derived gated() and lore.counters() preserve own-property lookup for __pro
   }
   const A = assemble(prepareCard(card, 0), {})
   const D = derivedFor(makeTurnMemoCore(), A, {
-    budget: () => ({ ceiling: 1000, stride: 1 }),
+    budget: () => ({ ...windowBudget(), ceiling: 1000, stride: 1 }),
     hat: () => undefined,
   })
   const gated = D.at([]).gated()

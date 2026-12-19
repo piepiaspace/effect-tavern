@@ -36,6 +36,7 @@ import { conditionChildren, unlockPath, unlocks } from "./paths.ts"
 import { boundaryIndex } from "./projection.ts"
 import { windowBudget, type WindowBudget, type WindowView } from "./budget.ts"
 import { inputComposition, nonHistoryTokens, type InputComposition } from "./composition.ts"
+import { windowView } from "./window-cost.ts"
 import { labels } from "./phrase.ts"
 import { echoEnabled } from "./pipeline/motifs.ts"
 import { applyPatch, fieldLabel, getAtPointer, type FieldKind } from "./state.ts"
@@ -242,8 +243,6 @@ export type PreviewNarrateResult = PreviewCut &
           nodeId: NodeId | null
           branchHead: NodeId | null
           turnCount: number
-          /** The epoch's turns before the window: they stay in the log, the search index and the notes. */
-          foldStart: number
           /** The window as the next turn here cuts it, over the request's whole cost beside its history. */
           window: Required<WindowView>
           settlementFailed: boolean
@@ -862,11 +861,7 @@ export const previewNarrate = (opts: PreviewNarrateInput): PreviewNarrateResult 
         nodeId: story.nodeId ?? basePath.at(-1)?.id ?? null,
         branchHead: story.branchHead,
         turnCount: basePath.length,
-        foldStart: final.folded,
-        window: {
-          budget: budgetOf(final.nonHistory),
-          cut: { tokens: final.tokens, ...(final.cutAfter !== undefined && { cutAfter: final.cutAfter }) },
-        },
+        window: windowView(final),
         settlementFailed,
       },
     }

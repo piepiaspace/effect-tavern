@@ -16,7 +16,7 @@ import { plain } from "../support/rows.ts"
 import { bunPreparePure } from "../support/sandbox.ts"
 import { defaultAnswer, readStage } from "../support/script.ts"
 import { chat } from "./cards/index.ts"
-import { WINDOW_STRIDE_TOKENS, windowBudget, type WindowBudgetPolicy } from "../src/budget.ts"
+import { WINDOW_STRIDE_TOKENS, windowBudget, type WindowBudget, type WindowBudgetPolicy } from "../src/budget.ts"
 import {
   narratorMessages,
   projectModelTranscript,
@@ -329,7 +329,7 @@ const go = (events: Events) => Effect.runPromise(outcome(events))
 
 test("FR-6: twenty steps keep twenty nodes, read as one interlude, and leave the four exchanges before them in view", async () => {
   const { prompts, model } = narrating()
-  let policy: WindowBudgetPolicy = windowBudget()
+  let policy: WindowBudget = windowBudget()
   const S = makeSession({ card: walk, rows: () => plain, model, preparePure: bunPreparePure, budget: () => policy })
   laid(S, { text: "The road begins." })
   for (const i of [1, 2, 3, 4]) await go(S.perform({ kind: "advance", input: { text: `Say ${i}.` } }))
@@ -350,7 +350,7 @@ test("FR-6: twenty steps keep twenty nodes, read as one interlude, and leave the
   const path = Log.chain(S.log, steps[19])
   const entries = projectModelTranscript(path)
   // room for all but the greeting: the four exchanges and the interlude after them
-  policy = { ceiling: sum(entries) - entries[0].tokens, stride: 1 }
+  policy = { ...policy, ceiling: sum(entries) - entries[0].tokens, stride: 1 }
   await go(S.perform({ kind: "advance", input: { text: "How do you fare?" } }))
 
   const nodes = S.timeline().nodes
@@ -398,7 +398,7 @@ test("a turn's own verdict reaches its own narrator before the prose, and stands
 test("the same path and budget cut the same live, in a preview and after a restart; a grown budget restores it", async () => {
   let saved: Log.Snapshot<Turn> | undefined
   const store: Store = { read: () => saved, write: (_c, log) => void (saved = Log.snapshot(log)) }
-  const whole: WindowBudgetPolicy = { ceiling: null, stride: 1 }
+  const whole: WindowBudget = { ...windowBudget(), stride: 1 }
   let policy = whole
   const model = fake((o) => {
     const d = readStage(o)
@@ -409,7 +409,7 @@ test("the same path and budget cut the same live, in a preview and after a resta
   laid(S, { text: "The pier." })
   const one = await go(S.perform({ kind: "advance", input: { text: "Turn 1." } }))
   const each = projectModelTranscript(Log.chain(S.log, one.id))[1].tokens
-  policy = { ceiling: Math.floor(3.5 * each), stride: 1 }
+  policy = { ...whole, ceiling: Math.floor(3.5 * each) }
   let parent = one.id
   for (const i of [2, 3, 4, 5, 6])
     parent = (await go(S.perform({ kind: "advance", parent, input: { text: `Turn ${i}.` } }))).id
@@ -431,7 +431,7 @@ test("the same path and budget cut the same live, in a preview and after a resta
       card: chat,
       rows: {},
       connection: { prefill: true, reasoningBack: false },
-      budget: () => ({ ...windowBudget(), ...policy }),
+      budget: () => policy,
       facet: "story",
       storyId: StoryId.make(1),
       branchHead: null,

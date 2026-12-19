@@ -9,7 +9,8 @@ import type { NarratePrompt } from "../../capabilities/prompt.ts"
 import { computeLogicAct } from "../../capabilities/world.ts"
 import { actSeed } from "../../turn-fold.ts"
 import { prose as proseOf, type Input, type PreTurnFact } from "../../journal.ts"
-import { toldLines } from "../../projection.ts"
+import { narratorMessages, toldLines } from "../../projection.ts"
+import { windowView } from "../../window-cost.ts"
 import type { Part } from "../../fragment.ts"
 import type { ExecutionPlan, PipelinePolicy, PipelineStage } from "../../plan.ts"
 import type { LogicTrigger } from "../../session-command.ts"
@@ -325,7 +326,12 @@ export const narrationFor = (
       const target: DraftTarget = { parent: f.parent, input: f.said }
       /** narrate (capabilities/narrate.ts), streamed into the draft at `target`, its window read again over the
        *  request's whole cost once assembled (derived.ts `window`): what the turn recalled may cut it further. */
-      const refit = boundary ? undefined : (nonHistory: number) => here.history(nonHistory)
+      const refit = boundary
+        ? undefined
+        : (nonHistory: number) => {
+            const w = here.window(nonHistory)
+            return { history: narratorMessages(w.entries), window: windowView(w) }
+          }
       const n = yield* executeNarrate({ ...prompt, draft: target, ...(refit && { refit }) }).pipe(
         bound(calls, emit, signal),
       )

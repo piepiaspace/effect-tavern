@@ -5,7 +5,8 @@ import { Rejected } from "./rejected.ts"
 import { NoModel, ConnectionError } from "@effect-tavern/provider/src/providers.ts"
 import { turnDetail, type ActiveContextView, type TimelineNode } from "./projection.ts"
 import type { TimelineSnapshot } from "./api.ts"
-import { windowBudget, WindowSetting, type WindowBudget, type WindowBudgetPolicy } from "./budget.ts"
+import { windowBudget, WindowSetting, type WindowBudget, type WindowView } from "./budget.ts"
+import { windowView } from "./window-cost.ts"
 import type { OnExchange, Exchange } from "@effect-tavern/provider/src/exchange.ts"
 import { ModelError, type Usage, type Fault } from "@effect-tavern/provider/src/fault.ts"
 import type { Message, Model, Part } from "@effect-tavern/provider/src/call.ts"
@@ -108,6 +109,9 @@ export type Event =
       wrap?: WrapTrace
       /** `"off"` when the call wrote no cache (provider cache.ts: the connection's `"off"`, a hat's wrap, or a one-shot). */
       cache?: "off"
+      // narrate: the recent transcript the request carried, cut over its whole cost beside it (derived.ts `window`);
+      // absent on a passage's opening, which carries none, and on calls stored before it
+      window?: WindowView
     }
   | ({ kind: "change" } & Change) // the log moved: a node landed or was amended, nodes dropped, and where head is now
 /** A call as an action reports it: on the stream, and filed with the node it belongs to (`Filed`). */
@@ -179,7 +183,7 @@ export const makeSession = ({
   // the recent transcript's budget at what a request carries beside its history, read on every cut (library.ts: the
   // narrate model's and the player's, so an edit of either is in force from the next request); none: the whole epoch.
   // Tests pass a small fixed one to cut short scripted prose
-  budget?: WindowBudgetPolicy | ((nonHistory: number) => WindowBudgetPolicy)
+  budget?: WindowBudget | ((nonHistory: number) => WindowBudget)
   /** Optional QuickJS pure-logic compiler for inline `Card` values with `card.logic`. */
   preparePure?: (source: string) => PureInvoker
   /** Optional QuickJS Tier 1 Code Mode runner for off-stage stages. */
@@ -206,7 +210,7 @@ export const makeSession = ({
 
   /** Everything one assembly decides, over the story's state. A turn takes one before its stream starts and keeps it
    *  through record, its theaters and its passage; a synchronous read takes one per call. */
-  const scope = (A: Assembly, budget: (nonHistory: number) => WindowBudgetPolicy = budgetOf, worn = narrateHat) => {
+  const scope = (A: Assembly, budget: (nonHistory: number) => WindowBudget = budgetOf, worn = narrateHat) => {
     const derived = derivedFor(core, A, { budget, hat: worn })
     const pipeline = pipelineFor(
       A,
@@ -377,11 +381,7 @@ export const makeSession = ({
     ) => {
       const worn = wornId === undefined ? undefined : hat?.(wornId)
       const S = scope(assembly(r), budget, () => worn)
-      const { tokens, cutAfter, nonHistory } = S.derived.at(chain(held.log.head)).window()
-      return {
-        plan: S.ahead(held.log.head, stages),
-        window: { budget: budget(nonHistory), cut: { tokens, ...(cutAfter !== undefined && { cutAfter }) } },
-      }
+      return { plan: S.ahead(held.log.head, stages), window: windowView(S.derived.at(chain(held.log.head)).window()) }
     },
     /** The plan as it stands at a landed node, for the work that follows it outside its turn (plans.ts `planAt`): its
      *  `offstage` opens motifs there, its `dream` the story's own dreams. */

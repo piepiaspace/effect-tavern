@@ -1,7 +1,7 @@
 import { committed, laid } from "../support/perform.ts"
 import { test } from "vite-plus/test"
 import { HatId, ProductId, type NodeId } from "../src/ids.ts"
-import type { WindowBudgetPolicy } from "../src/budget.ts"
+import { windowBudget, type WindowBudget } from "../src/budget.ts"
 import { projectModelTranscript } from "../src/projection.ts"
 // The session (src/session.ts) on a scripted model, through its interface only: actions in, events out, nodes read
 // back. Every stage's request shape (from `call` events) and the node's contents are asserted. The script answers by
@@ -95,12 +95,12 @@ const scripted = fake((o) => script(o))
 const model = () => scripted
 // No ceiling until the loop brings one: `keepTwo` sets it to what the last two exchanges before a turn cost, so that
 // turn's narrator reads those two and no more.
-let budget: WindowBudgetPolicy = { ceiling: null, stride: 1 }
+let budget: WindowBudget = { ...windowBudget(), stride: 1 }
 const S = makeSession({ card: full, rows: () => player, model, budget: () => budget }) // the RPG card
 const keepTwo = (head: NodeId) => {
   const exchanges = projectModelTranscript(Log.chain(S.log, head)).slice(-2)
   assert.ok(exchanges.every((e) => e.kind === "exchange"))
-  budget = { ceiling: exchanges.reduce((s, e) => s + e.tokens, 0), stride: 1 }
+  budget = { ...budget, ceiling: exchanges.reduce((s, e) => s + e.tokens, 0) }
 }
 test("scripted turns preserve streaming, state, deliveries, caching and branch edits", async () => {
   assert.equal(S.meta.hasPlayerCharacter, true) // the default channel the client opens on: undeclared is act
@@ -276,7 +276,7 @@ test("scripted turns preserve streaming, state, deliveries, caching and branch e
     const v7b = str(lastNarr())
     assert.deepEqual([t7b.parent, t7b.input], [t6.id, t7.input])
     assert.ok(v7b.includes(prose(t5)) && v7b.includes(prose(t6)) && !v7b.includes(prose(t2)))
-    budget = { ceiling: null, stride: 1 }
+    budget = { ...budget, ceiling: null }
 
     // Reword keeps the frozen direction and deliveries under the same parent.
     i = calls().length

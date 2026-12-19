@@ -83,9 +83,11 @@ export const windowBudget = (
   }
 }
 
-/** The window a story's next turn reads: its budget, and with a story named, the cut on the path to its head
- *  (projection.ts `resolveDeterministicWindow`): what the kept transcript costs, and the last node cut away. */
+/** A window as it is read: its budget, and with a story named, the cut on the path (projection.ts
+ *  `resolveDeterministicWindow`): what the kept transcript costs, how many of the epoch's nodes fall before it (they
+ *  stay in the log, the search index and the notes), and the last of them. A story's view reads it for its next turn
+ *  (`CardView.window`), a preview and a narrate call for their request. */
 export interface WindowView {
   readonly budget: WindowBudget
-  readonly cut?: { readonly tokens: number; readonly cutAfter?: NodeId }
+  readonly cut?: { readonly tokens: number; readonly outside: number; readonly cutAfter?: NodeId }
 }

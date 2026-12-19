@@ -6,7 +6,7 @@ import assert from "node:assert/strict"
 import { assemble, prepareCard } from "../src/assembly.ts"
 import type { Card } from "../src/card.ts"
 import { holds } from "../src/cond.ts"
-import type { WindowBudgetPolicy } from "../src/budget.ts"
+import { windowBudget, type WindowBudget } from "../src/budget.ts"
 import { makeDerived } from "../src/derived.ts"
 import { projectModelTranscript } from "../src/projection.ts"
 import type { Turn as TurnOf } from "../src/journal.ts"
@@ -19,7 +19,7 @@ const sandbox = await prepareSandbox(
 
 type Turn = TurnOf
 // No ceiling unless a test brings one: the window keeps the whole epoch.
-const derivedOf = (card: Card, budget: () => WindowBudgetPolicy = () => ({ ceiling: null, stride: 1 })) => {
+const derivedOf = (card: Card, budget: () => WindowBudget = () => ({ ...windowBudget(), stride: 1 })) => {
   const A = assemble(prepareCard(card, 0, undefined, { preparePure: sandbox.preparePure }), {})
   return makeDerived(() => A, { budget, hat: () => undefined })
 }
@@ -135,7 +135,7 @@ test("Settlements are shared by every read of one path; an amended ancestor refo
 
 test("The history and residency read one window over the same immutable branch", () => {
   let ceiling = 0
-  const d = derivedOf({ ...full, lore: [] }, () => ({ ceiling, stride: 1 }))
+  const d = derivedOf({ ...full, lore: [] }, () => ({ ...windowBudget(), ceiling, stride: 1 }))
   let path: Turn[] = []
   for (let i = 0; i < 4; i++) {
     path = add(path, {

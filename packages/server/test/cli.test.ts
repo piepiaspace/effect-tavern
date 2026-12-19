@@ -153,7 +153,10 @@ test("In process: run(argv, world) with the world's stdout and stderr as strings
     const story = await budget("story", "window", String(id))
     assert.deepEqual(
       [story.budget, story.cut],
-      [windowBudget({}, { install: { ceiling: 20_000 } }, story.budget.nonHistory), { tokens: story.cut.tokens }],
+      [
+        windowBudget({}, { install: { ceiling: 20_000 } }, story.budget.nonHistory),
+        { tokens: story.cut.tokens, outside: 0 },
+      ],
     )
     assert.ok(story.budget.nonHistory > 0, "a story's window counts what stands beside its history")
     assert.ok(!("budget" in JSON.parse(await done("story", "list", "--json"))[0]))
