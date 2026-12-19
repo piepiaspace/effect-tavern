@@ -88,8 +88,6 @@ export interface CardView {
   media?: Card["media"]
   views?: readonly ViewSpec[]
   state?: StateSpec
-  /** The card's code (`card.logic`) as source: what a preview of its act runs (`/capabilities/world/act`). */
-  logic?: string
   local: Local
   pack: PackId | null
   persona: PersonaId | null // the persona this view wears: its story's, with no story the card's (server library.ts `personaFor`)

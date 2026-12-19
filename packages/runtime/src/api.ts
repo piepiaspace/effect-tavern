@@ -26,10 +26,12 @@ import type * as L from "./log.ts"
 import { Name as PersonaName, Names } from "./names.ts"
 import { PackTransfer, type RenamedItem } from "./pack-assets.ts"
 import { PipelinePolicy } from "./plan.ts"
+import type { PreviewActResult } from "./frontend/protocol.ts"
 import type { PreviewNarrateResult } from "./preview.ts"
 import type { PreviewPayload } from "./preview-request.ts"
 import type { ActiveContextView, NoteText, TimelineNode, TurnDetail } from "./projection.ts"
 import type { Revision } from "./revision.ts"
+import { LogicTrigger } from "./session-command.ts"
 import { WindowSetting, type WindowView } from "./budget.ts"
 import { type Call, Routing, type Routing as RoutingType } from "./session.ts"
 import { CheckpointMutation, type CheckpointStanding } from "./storage.ts"
@@ -383,6 +385,14 @@ const AuthorGroup = HttpApiGroup.make("author")
   .add(post("review", "/author/review", ok<ReviewResult>(), { payload: ReviewPayload }))
   .add(post("preview", "/preview", ok<PreviewNarrateResult>(), { payload: ok<PreviewPayload>() }))
 
+/** A view's `previewAct` on its story: the move on the head's state or the one given, under the head's next seed or the
+ *  one given (session-act.ts). */
+const PreviewActPayload = Schema.Struct({
+  action: LogicTrigger,
+  state: Schema.optionalKey(Schema.Json),
+  seed: Schema.optionalKey(Schema.Int),
+})
+
 const StoryGroup = HttpApiGroup.make("story")
   .add(get("card", "/card", ok<CardView>(), withStory))
   .add(get("context", "/context", ok<ActiveContextView>(), { headers: StoryHeader, query: { node: Schema.String } }))
@@ -393,6 +403,7 @@ const StoryGroup = HttpApiGroup.make("story")
   .add(get("nodeNote", "/nodes/:id/note", ok<NoteText>(), { headers: StoryHeader, query: { key: Schema.String } }))
   .add(post("dream", "/nodes/:id/dream", ok<{ readonly dreaming: NodeId }>(), withStory))
   .add(post("stop", "/stop", ok<StopResult>(), { headers: StoryHeader, query: { runId: Schema.optionalKey(RunId) } }))
+  .add(post("previewAct", "/preview-act", ok<PreviewActResult>(), { headers: StoryHeader, payload: PreviewActPayload }))
 
 /** Every capability that answers in JSON, its own input and output (capabilities/doors.ts); a door that streams sits
  *  beside the contract (serve-capabilities.ts). No story, row or session is touched. */

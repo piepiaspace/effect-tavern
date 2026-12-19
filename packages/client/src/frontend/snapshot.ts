@@ -7,7 +7,6 @@ import type {
   FrontendSnapshot,
   FrontendStatus,
   InFlightDraftView,
-  PreviewActResult,
 } from "@effect-tavern/runtime/src/frontend/protocol.ts"
 import type { ViewSpec } from "@effect-tavern/runtime/src/frontend/schema.ts"
 import { RunId, type NodeId } from "@effect-tavern/runtime/src/ids.ts"
@@ -37,8 +36,7 @@ import { registry } from "../atom.ts"
 import { turn } from "../turn.ts"
 import { runInFlight } from "../run-id.ts"
 import { theme } from "../theme.ts"
-import { callStory } from "../route.ts"
-import { responseValue } from "../response.ts"
+import { req } from "../route.ts"
 import * as wire from "../wire.ts"
 import { RpcRefused, type RpcAnswer } from "@effect-tavern/runtime/src/frontend/host.ts"
 
@@ -288,41 +286,6 @@ const readerSnapshot = (view: ViewSpec, card: CardView): FrontendSnapshot => {
   })
 }
 
-/** `card.logic.act` previewed through the world's door (`/capabilities/world/act`), the one an HTTP caller and the CLI
- *  use: on the given state or the view's, the seed the act would draw if done now (the head's next, or the first
- *  turn's on an empty story) unless one is given. Nothing is written. */
-const previewAct = async (
-  call: Extract<FrontendRpcCall, { method: "previewAct" }>,
-  card: CardView,
-  state: unknown,
-): Promise<PreviewActResult> => {
-  const l = registry.get(log)
-  const head = l.head !== null ? l.nodes.get(l.head) : undefined
-  const out = await responseValue<PreviewActResult & { actCount: number }>(
-    await callStory("/api/capabilities/world/act", {
-      method: "POST",
-      headers: { "content-type": "application/json" },
-      body: JSON.stringify({
-        ...(card.state !== undefined && { stateSpec: card.state }),
-        ...(card.logic !== undefined && { logic: card.logic }),
-        state: call.state ?? state,
-        action: call.action,
-        node: head?.id ?? l.next,
-        actCount: head?.actCount ?? 0,
-        ...(call.seed !== undefined && { seed: call.seed }),
-      }),
-    }),
-  )
-  return {
-    state: out.state,
-    derived: out.derived,
-    patches: out.patches,
-    events: out.events,
-    ...(out.narrative && { narrative: out.narrative }),
-    seed: out.seed,
-  }
-}
-
 /** A head view's call: a command of the story's algebra run as the reader's own keys run it, or a read. A command
  *  refused as stale reads the story again and gives the view the snapshot of it with the refusal. */
 export const runReaderRpc = async (
@@ -330,8 +293,12 @@ export const runReaderRpc = async (
   ctx: { readonly view: ViewSpec; readonly card: CardView },
   signal?: AbortSignal,
 ): Promise<RpcAnswer> => {
-  if (call.method === "previewAct")
-    return { value: await previewAct(call, ctx.card, readerSnapshot(ctx.view, ctx.card).state) }
+  // a read of the story's own: its session runs the move on the head it stands at, nothing written
+  if (call.method === "previewAct") {
+    const { action, state, seed } = call
+    const given = { ...(state !== undefined && { state }), ...(seed !== undefined && { seed }) }
+    return { value: await req("POST /preview-act", { payload: { action, ...given }, signal }) }
+  }
   if (call.method !== "command") throw new RpcRefused({ message: "unknown-method" })
   try {
     await turn.perform(call.command, signal)

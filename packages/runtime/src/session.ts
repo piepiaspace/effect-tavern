@@ -21,11 +21,11 @@ import { Effect, Schema, Stream, type JsonPatch } from "effect"
 import type { Card } from "./card.ts"
 import { derivedFor, makeTurnMemoCore, type Node } from "./derived.ts"
 import type { Hat } from "./fragment.ts"
-import { textOf, type Input, type Turn as TurnOf, type TurnAmendment } from "./journal.ts"
+import { textOf, type Input, type Turn as TurnOf } from "./journal.ts"
 import type { PostStageId } from "./stage-state.ts"
 import { activeKnotViews } from "./storybook.ts"
 import type { Revision, RevisionClock, StaleRevision } from "./revision.ts"
-import type { AdvanceCommand, LogicTrigger, StageCommand } from "./session-command.ts"
+import type { AdvanceCommand, StageCommand } from "./session-command.ts"
 export { AdvanceCommand, LogicTrigger, SessionCommand, StageCommand, decodeCommand } from "./session-command.ts"
 import type { ExecutionPlan, PipelinePolicy } from "./plan.ts"
 import { unsignalled, type TurnSignal } from "./pipeline/signal.ts"
@@ -38,8 +38,8 @@ import { expandInput } from "./names.ts"
 import type { MessageTrace, WireErrorInfo, WrapTrace } from "./trace.ts"
 import type { Theater } from "./theater.ts"
 import { applyPatch } from "./state.ts"
-import { computeLogicAct, validateSetFieldPatches } from "./capabilities/world.ts"
-import { actSeed } from "./turn-fold.ts"
+import { validateSetFieldPatches } from "./capabilities/world.ts"
+import { actsFor } from "./session-act.ts"
 import type { StoryContextPort } from "./context-engine/index.ts"
 import { freshTurns } from "./context-engine/dream.ts"
 import { contextFor, notesFor } from "./session-notes.ts"
@@ -578,34 +578,12 @@ export const makeSession = ({
       }))!
       return { invalidated: [], ...res }
     },
-    /** A move through the card's code on the head node, in place (session-command.ts `act`). */
-    act: (nodeId: NodeId, action: LogicTrigger): Change => {
-      const S = now()
-      const logic = getPrepared().logic
-      if (!logic?.hasAct) throw new Rejected({ message: "card.logic.act is not declared" })
-      if (held.log.head !== nodeId) throw new Rejected({ message: "act requires the active branch head" })
-      // the seed the node draws next (turn-fold.ts `actSeed`), stored with the act and never drawn again
-      const actCount = (turnOf(nodeId).actCount ?? 0) + 1
-      const seed = actSeed(nodeId, actCount)
-      let out: ReturnType<typeof computeLogicAct>
-      try {
-        out = computeLogicAct(logic, S.compiledState, S.derived.at(chain(nodeId)).state, seed, action)
-      } catch (cause) {
-        if (cause instanceof Rejected) throw cause
-        throw new Rejected({ message: cause instanceof Error ? cause.message : String(cause) })
-      }
-      const fact: TurnAmendment = {
-        kind: "act",
-        seed,
-        type: action.type,
-        ...(action.payload !== undefined && { payload: action.payload }),
-        patches: out.patches,
-        events: out.events,
-        ...(out.narrative && { narrative: out.narrative }),
-      }
-      const patch = (cur: TurnOf) => S.closeScene({ ...cur, amendments: [...(cur.amendments ?? []), fact], actCount })
-      return { invalidated: [], ...S.amend(nodeId, (cur) => ({ node: patch(cur), fold: true }))! }
-    },
+    ...actsFor(
+      now,
+      () => getPrepared().logic,
+      () => held.log,
+      chain,
+    ),
   }
 }
 export type Session = ReturnType<typeof makeSession>

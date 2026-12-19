@@ -31,18 +31,6 @@ const baseTrackedFetch = tracked(rawFetch)
 const interceptedFetch: typeof fetch = Object.assign(
   async (input: RequestInfo | URL, init?: RequestInit): Promise<Response> => {
     const body = typeof init?.body === "string" ? init.body : ""
-    const url = input instanceof Request ? input.url : String(input)
-    if (url.endsWith("/api/capabilities/world/act")) {
-      const request = JSON.parse(body) as { state?: { gold?: number } }
-      return Response.json({
-        state: request.state ?? { gold: 20 },
-        derived: {},
-        patches: [],
-        events: [],
-        seed: 0,
-        actCount: 0,
-      })
-    }
     if (failNextAct409 && body.includes('"kind":"act"')) {
       failNextAct409 = false
       return new Response(JSON.stringify({ error: "busy" }), {
@@ -507,7 +495,7 @@ const run = async () => {
     require(await until(() => fills.some((l) => l.startsWith("ENDED:"))), "the draft's end reaches the view")
     require(fills.includes(
       "ENDED:0",
-    ), `the turn the run wrote reaches the view before its draft ends (${fills.filter((l) => l.startsWith("ENDED:"))})`)
+    ), `the turn the run wrote reaches the view before its draft ends (${fills.filter((l) => l.startsWith("ENDED:")).join(", ")})`)
 
     dispose()
     host.remove()
@@ -565,8 +553,8 @@ const run = async () => {
       return Boolean(nextFrame && nextFrame !== tailFrameAfter)
     }), "switching to a new story of the same card rebuilds latest iframe (zero cross-story state leak)")
 
-    // 3. An empty, greeting-free story opens directly on its stage. previewAct reads the starting state without
-    //    creating a node, then an explicit tavern.advance creates the root.
+    // 3. An empty, greeting-free story opens directly on its stage. previewAct runs the card's act on the starting state
+    //    in the story's session without creating a node, then an explicit tavern.advance creates the root.
     const emptyStageCard = await importCard(
       [
         "id: empty_stage_preview_card",
@@ -583,6 +571,10 @@ const run = async () => {
         "      gold: { type: integer, minimum: 0, maximum: 99 }",
         "    required: [gold]",
         "  initial: { gold: 20 }",
+        "logic: |",
+        "  export function act(state, action) {",
+        '    return action.type === "inspect" ? { state: { gold: state.gold + 1 } } : { state }',
+        "  }",
         "lore: []",
         "guard: []",
         "theaters:",
@@ -602,7 +594,7 @@ const run = async () => {
         "        try {",
         "          const before = tavern.current",
         '          const preview = await tavern.previewAct("inspect")',
-        "          if (before.state.gold !== 20 || preview.state.gold !== 20) {",
+        "          if (before.state.gold !== 20 || preview.state.gold !== 21) {",
         '            tavern.fill("EMPTY_PREVIEW_FAILED:" + JSON.stringify({ turn: before.turn, state: before.state, preview }))',
         "            return",
         "          }",
