@@ -5,7 +5,7 @@ import type { Card, Greeting } from "../card.ts"
 import { createContextEngine, type StoryContextPort } from "../context-engine/index.ts"
 import type { Derived } from "../derived.ts"
 import { NodeId } from "../ids.ts"
-import { prose as proseOf, suppliedBy } from "../journal.ts"
+import { laid, prose as proseOf, suppliedBy } from "../journal.ts"
 import * as Log from "../log.ts"
 import { Rejected } from "../rejected.ts"
 import type { RunCodeModeEffect } from "../sandbox/index.ts"
@@ -324,7 +324,7 @@ export const pipelineFor = (
       ...(change.prose
         ? { prose: change.prose }
         : from === "lookup" &&
-          base.frozenPlan &&
+          !laid(base) &&
           suppliedBy(base) === "caller" && { prose: { reply: base.reply, by: "caller" as const } }),
     }
     return emitting((emit) => turn(emit, signal, spec), rest(), signal)

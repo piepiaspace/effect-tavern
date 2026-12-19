@@ -3,10 +3,23 @@
 import { Effect, Exit, Scope, Stream } from "effect"
 import { promised, type Cancel } from "../run.ts"
 import * as E from "./effect.ts"
-import type { LocalStory, RemoteStory, SessionCommand, Stopped, StoryEvent, TimelineSnapshot } from "./effect.ts"
+import type {
+  Action,
+  LocalStory,
+  PreviewActResult,
+  PreviewGiven,
+  RemoteStory,
+  SessionCommand,
+  Stopped,
+  StoryEvent,
+  TimelineSnapshot,
+} from "./effect.ts"
 
 export type {
+  Action,
   LocalStory,
+  PreviewActResult,
+  PreviewGiven,
   RemoteStory,
   SessionCommand,
   Stopped,
@@ -27,6 +40,8 @@ export interface StorySession {
   /** Every node of the story and where it stands: its head, its `revision` (a command's `expectedRevision`), and
    *  whether it is `empty` and how a view may open on it. */
   readonly timeline: (cancel?: Cancel) => Promise<TimelineSnapshot>
+  /** The move `act` would make now, nothing written: what a view's `tavern.previewAct` answers. */
+  readonly previewAct: (action: Action, given?: PreviewGiven, cancel?: Cancel) => Promise<PreviewActResult>
   /** Ends any run in flight and the work after it; the store stays the caller's. */
   readonly close: () => Promise<void>
 }
@@ -38,6 +53,7 @@ export const createStorySession = async (options: LocalStory | RemoteStory): Pro
     execute: (command) => Stream.toAsyncIterable(s.execute(command)),
     stop: (runId, cancel) => promised(s.stop(runId), cancel),
     timeline: (cancel) => promised(s.timeline, cancel),
+    previewAct: (action, given, cancel) => promised(s.previewAct(action, given), cancel),
     close: () => Effect.runPromise(Scope.close(scope, Exit.void)),
   }
 }

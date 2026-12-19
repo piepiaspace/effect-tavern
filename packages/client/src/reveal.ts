@@ -36,20 +36,25 @@ const nextUnitEnd = (buf: string, start: number): number => {
   return end
 }
 
-/** What the reader has drawn of a run: its draft as last seen, the text drawn, and whether it is done (its node landed
- *  and drawn, or gone). */
+/** What the reader has drawn of a run: its draft as last seen, the text drawn, whether it is done (its node landed
+ *  and drawn, or gone), and the head as it stood when the run began (`over`), which is never what the run landed. */
 interface Drawn {
   readonly base: Draft | null
   readonly text: string
   readonly done: boolean
+  readonly over?: Node | undefined
 }
 const drawn = Atom.make<Drawn>({ base: null, text: "", done: true })
 
 const sameRun = (a: Draft, b: Draft) => a.parent === b.parent && a.input === b.input
-/** The node a run wrote, once it stands on the line: the head under the run's parent, its prose settled. */
-const landedNode = (l: L.Log<Node>, base: Draft): Node | undefined => {
-  const node = l.head !== null ? l.nodes.get(l.head) : undefined
-  return node && node.parent === base.parent && node.proseStatus !== "pending" ? node : undefined
+const headOf = (l: L.Log<Node>) => (l.head !== null ? l.nodes.get(l.head) : undefined)
+/** A run's drawing begun over the line as it stands. */
+const begun = (d: Draft, text = ""): Drawn => ({ base: d, text, done: false, over: headOf(registry.get(log)) })
+/** The node a run wrote, once it stands on the line: a head the run did not begin over, under the run's parent, its
+ *  prose settled. A run that wrote nothing (withdrawn, refused) leaves the head it began over, which is no landing. */
+const landedNode = (l: L.Log<Node>, c: Drawn): Node | undefined => {
+  const node = headOf(l)
+  return node && node !== c.over && node.parent === c.base?.parent && node.proseStatus !== "pending" ? node : undefined
 }
 /** What of `drawn` still stands in `text`: the text written over from its start is drawn from where the two agree. */
 const agreed = (shown: string, text: string): string => {
@@ -78,7 +83,7 @@ const drawnOf = (get: <B>(a: Atom.Atom<B>) => B): Draft | null => {
     return { ...d, text: c.base && !c.done && sameRun(c.base, d) ? agreed(c.text, d.text) : "" }
   }
   if (whole || !c.base || c.done) return null
-  const node = landedNode(get(log), c.base)
+  const node = landedNode(get(log), c)
   if (!node) return null
   return { ...c.base, text: node.prose.startsWith(c.text) ? c.text : node.prose }
 }
@@ -108,11 +113,11 @@ const tick = () => {
   let c = registry.get(drawn)
   const now = performance.now()
   if (d && (!c.base || c.done || !sameRun(c.base, d))) {
-    c = { base: d, text: "", done: false }
+    c = begun(d)
     pace = { rate: 0, credit: 0, at: 0, lastEmitAt: undefined }
   }
   const base = d ?? c.base
-  const node = !d && base && !c.done ? landedNode(registry.get(log), base) : undefined
+  const node = !d && base && !c.done ? landedNode(registry.get(log), c) : undefined
   if (!base || (!d && !node)) {
     if (!c.done) registry.set(drawn, { ...c, done: true })
     return
@@ -128,7 +133,7 @@ const tick = () => {
     // landed and drawn: the last units blur in, then the node takes the turn's place
     const done = !d && (covered || pace.lastEmitAt === undefined || now - pace.lastEmitAt >= REVEAL_SETTLE_MS)
     if (!d && !done) schedule()
-    if (c.base !== base || c.text !== text || c.done !== done) registry.set(drawn, { base, text, done })
+    if (c.base !== base || c.text !== text || c.done !== done) registry.set(drawn, { ...c, base, text, done })
     return
   }
   const waking = pace.at === 0
@@ -153,7 +158,7 @@ const tick = () => {
   }
   pace.at = now
   if (head > start) pace.lastEmitAt = now
-  registry.set(drawn, { base, text: target.slice(0, head), done: false })
+  registry.set(drawn, { ...c, base, text: target.slice(0, head), done: false })
   schedule()
 }
 
@@ -166,7 +171,7 @@ export const setReaderCovered = (on: boolean): void => {
 export const drawAtOnce = (): void => {
   const c = registry.get(drawn)
   const d = registry.get(draft)
-  if (d) return registry.set(drawn, { base: d, text: d.text, done: false })
+  if (d) return registry.set(drawn, c.base && !c.done && sameRun(c.base, d) ? { ...c, text: d.text } : begun(d, d.text))
   if (!c.done) registry.set(drawn, { ...c, done: true })
 }
 

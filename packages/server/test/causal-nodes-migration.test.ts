@@ -7,8 +7,8 @@ import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { open } from "../src/data.ts"
 // v32 → v33 (sqlite-causal-nodes.ts): a node's four folded slots become its facts by source, its `end` its prose
-// status and `over`, and a turn's lookup is marked settled unless it stopped before any prose; every other key and
-// every call filed under the node stay as they were.
+// status and `over`, a turn's lookup is marked settled unless it stopped before any prose, and a turn carries the plan
+// it ran under (a laid node none); every other key and every call filed under the node stay as they were.
 
 const text = (s: string) => [{ type: "text", text: s }]
 const bond = (value: number) => ({ op: "replace", path: "/bond", value })
@@ -69,17 +69,48 @@ test("v32 → v33: each node's facts by source, its prose status and its over, e
       )
     }
     db.prepare("insert into call (story, node, json) values (1, 1, ?)").run(JSON.stringify({ phase: "record" }))
-    db.exec(
-      "alter table story drop column policy; alter table story drop column budget; alter table story add column dreaming integer; pragma user_version = 32",
+    // the dreaming switches a turn ran under: the story's own, else its card's
+    db.prepare("insert into card (id, title, json, updated) values ('quiet', 'quiet', ?, 1)").run(
+      JSON.stringify({ id: "quiet", fiction: [], greetings: [], lore: [], guard: [], memory: { dreaming: false } }),
     )
+    db.exec(
+      "alter table story drop column policy; alter table story drop column budget; alter table story add column dreaming integer",
+    )
+    for (const [story, card, dreaming] of [
+      [2, "quiet", null],
+      [3, "quiet", 1],
+      [4, "wuxia", 0],
+    ] as const) {
+      db.prepare("insert into story (id, card, head, next, updated, dreaming) values (?, ?, 0, 1, 1, ?)").run(
+        story,
+        card,
+        dreaming,
+      )
+      db.prepare("insert into node (story, id, parent, json) values (?, 0, null, ?)").run(
+        story,
+        JSON.stringify({ id: 0, parent: null, input: { text: "go" }, end: "end", reply: text("Gone.") }),
+      )
+    }
+    db.exec("pragma user_version = 32")
     db.close()
 
     open(file).close()
     const after = new Database(file)
     try {
       assert.equal(after.query("pragma user_version").values()[0][0], 33)
-      const node = (id: number) =>
-        JSON.parse((after.query("select json from node where id = ?").get(id) as { json: string }).json)
+      const node = (id: number, story = 1) =>
+        JSON.parse(
+          (after.query("select json from node where story = ? and id = ?").get(story, id) as { json: string }).json,
+        )
+      const all = {
+        lookup: true,
+        narrate: true,
+        polish: true,
+        record: true,
+        theater: true,
+        offstage: true,
+        dream: true,
+      }
       assert.deepEqual(node(0), {
         id: 0,
         parent: null,
@@ -100,21 +131,27 @@ test("v32 → v33: each node's facts by source, its prose status and its over, e
         reply: text("You go."),
         theaters: { aside: "A" },
         stages: { record: { status: "committed" }, lookup: { status: "committed" } },
+        frozenPlan: all,
       })
       const statuses = [2, 3, 4, 5, 6, 7].map((id) => {
         const n = node(id)
         for (const gone of ["end", "beforeOver", "opening", "patches", "events", "adjustPatch", "actSeq"])
           assert.equal(gone in n, false, `${id} ${gone}`)
-        return [n.proseStatus, n.over, n.stages?.lookup?.status]
+        const off = n.frozenPlan && Object.keys(n.frozenPlan).filter((s) => !n.frozenPlan[s])
+        return [n.proseStatus, n.over, n.stages?.lookup?.status, off?.join(" ") ?? "laid"]
       })
       assert.deepEqual(statuses, [
-        ["stopped", "rule", "committed"],
-        ["generated", "passage", "committed"],
-        ["supplied", undefined, "committed"],
-        ["truncated", undefined, "committed"],
-        ["omitted", undefined, undefined],
-        ["stopped", undefined, undefined],
+        ["stopped", "rule", "committed", ""],
+        ["generated", "passage", "committed", ""],
+        ["supplied", undefined, "committed", "lookup narrate polish"], // the player's own prose
+        ["truncated", undefined, "committed", ""],
+        ["omitted", undefined, undefined, "laid"],
+        ["stopped", undefined, undefined, ""],
       ])
+      assert.deepEqual(
+        [2, 3, 4].map((story) => node(0, story).frozenPlan.dream),
+        [false, true, false],
+      )
       assert.equal(after.query("select count(*) from call where story = 1 and node = 1").values()[0][0], 1)
     } finally {
       after.close()

@@ -78,9 +78,16 @@ interface ResolvedMediaItem<Id extends string = string> {
   readonly focus?: readonly [number, number];
 }
 
+/** One change to the state, as RFC 6902 writes it. */
+interface PatchOp {
+  readonly op: "add" | "remove" | "replace";
+  readonly path: string;
+  readonly value?: unknown;
+  readonly description?: string;
+}
+
 interface FieldMeta {
   readonly label: string;
-  readonly group?: string;
   readonly min?: number;
   readonly max?: number;
   readonly ratio?: number;
@@ -107,7 +114,7 @@ interface SourceView {
   readonly kind: "pre" | "record" | "act" | "setField" | "migrated";
   /** The action it rolled (its \`type\`): a pre's command, or an act amendment's. */
   readonly act?: string;
-  readonly patches: readonly { readonly op: string; readonly path: string; readonly value?: unknown }[];
+  readonly patches: readonly PatchOp[];
   readonly events: readonly string[];
   /** Why its patches did not land: the state they would leave is one the shape no longer admits, a fact before them
    *  having changed. It stays stored, and lands again once it fits. */
@@ -221,7 +228,7 @@ interface TavernEventMap {
   "draft:delta": { readonly runId: string; readonly delta: string; readonly text: string };
   "status:change": FrontendSnapshot["status"];
   "state:patch": {
-    readonly patches: readonly unknown[];
+    readonly patches: readonly PatchOp[];
     readonly before: State;
     readonly after: State;
     readonly derived: Readonly<Record<string, unknown>>;
@@ -304,7 +311,7 @@ interface TavernClient {
   ): Promise<{
     readonly state: State;
     readonly derived: Readonly<Record<string, unknown>>;
-    readonly patches: readonly unknown[];
+    readonly patches: readonly PatchOp[];
     readonly events: readonly string[];
     readonly narrative?: readonly string[];
     readonly seed: number;

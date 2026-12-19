@@ -66,7 +66,7 @@ export interface Turn {
   input: Input
   facts?: string // what the command set down as having happened: the scene record and the theaters read with no prose
   commandStages?: PipelinePolicy // the stages the turn's command asked for itself: a swipe, reword or edit asks again
-  frozenPlan?: Required<PipelinePolicy> // the stages the turn's plan opened, frozen before its first model call
+  frozenPlan?: Required<PipelinePolicy> // the stages the turn's plan opened, frozen before its first model call; `laid`
   // the facts by source, folded in this order (turn-fold.ts): parent ─pre→ ─record→ ─amendments[0..]→ state
   pre?: PreTurnFact
   record?: RecordFact
@@ -91,6 +91,11 @@ export interface Turn {
   stageRevision?: number // counts committed stage writes, including reruns that produced the same output
   stages?: StageMap // stages' outcomes: never progress, never "pending"
 }
+
+/** A node laid whole, as authored (a greeting, a passage's opening), not played: no plan ran on it. The frozen plan is
+ *  that fact, written in the same write as every played node (pipeline/stages/narration.ts `pend`), never beside it;
+ *  a store from before plans gives each played turn the plan it ran under (server sqlite-causal-nodes.ts). */
+export const laid = (t: Pick<Turn, "frozenPlan">): boolean => t.frozenPlan === undefined
 
 /** Whose supplied prose a node holds: the player's own (an edit), or the turn's caller's (a greeting, a passage, a
  *  command's prose). None when its prose is not supplied. */

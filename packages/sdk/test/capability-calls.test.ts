@@ -355,6 +355,14 @@ test("the prompt compiler gives the document a stage would send, from that stage
     }),
   })
   assert.equal(textOf(compiled.messages), said(sent!))
+  // the card's code only decides whether record runs as Code Mode, which needs a sandbox: with none, the document is
+  // the one a card without code gets, and nothing asks for a sandbox
+  const coded = { ...input, logic: "export function normalize(state) { return state }" }
+  assert.deepEqual(compileOffstagePrompt({ stage: "record", input: coded }), compiled)
+  assert.notDeepEqual(
+    compileOffstagePrompt({ stage: "record", input: coded, wire: { tools: true }, sandbox }),
+    compiled,
+  )
   const polished = compileOffstagePrompt({
     stage: "polish",
     input: { prose: `${"雨".repeat(240)}。他的指节攥得发白。`, lexicon: [{ id: "k", pattern: "指节.{0,18}?白" }] },

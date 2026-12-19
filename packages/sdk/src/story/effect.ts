@@ -8,11 +8,13 @@ import type { Card } from "@effect-tavern/runtime/src/card.ts"
 import { RunId } from "@effect-tavern/runtime/src/ids.ts"
 import type { Rows } from "@effect-tavern/runtime/src/layer.ts"
 import type { TimelineSnapshot } from "@effect-tavern/runtime/src/api.ts"
+import type { PreviewActResult } from "@effect-tavern/runtime/src/frontend/protocol.ts"
 import type { PipelinePolicy } from "@effect-tavern/runtime/src/plan.ts"
 import type { Failure, RunStart, TimelineEvent } from "@effect-tavern/runtime/src/projection.ts"
 import { Rejected } from "@effect-tavern/runtime/src/rejected.ts"
 import * as Commands from "@effect-tavern/runtime/src/session-command.ts"
 import { makeSession, type Phase, type Session } from "@effect-tavern/runtime/src/session.ts"
+import type { PreviewGiven } from "@effect-tavern/runtime/src/session-act.ts"
 import { createStoryStore, storyEvidence, type StoryStore } from "@effect-tavern/runtime/src/story-store.ts"
 import { Busy, makeTurn, RunOver, timelineChange, type Out } from "@effect-tavern/runtime/src/story-turn.ts"
 import { Cause, Effect, Result, Schema, Scope, Stream } from "effect"
@@ -23,6 +25,10 @@ import type { Sandbox } from "../run.ts"
 /** A command as JSON: the runtime's `WireCommand` with its ids as plain numbers and strings; a `node` left out is the
  *  head when it runs, an `expectedRevision` the revision it was decided on (a stale one answers `stale-revision`). */
 export type SessionCommand = typeof Commands.WireCommand.Encoded
+/** A move through the card's code, as a command's `action` names it. */
+export type Action = typeof Commands.LogicTrigger.Encoded
+export type { PreviewActResult } from "@effect-tavern/runtime/src/frontend/protocol.ts"
+export type { PreviewGiven } from "@effect-tavern/runtime/src/session-act.ts"
 export type { StoryStore, StoryStoreJson } from "@effect-tavern/runtime/src/story-store.ts"
 export type { TimelineNode } from "@effect-tavern/runtime/src/projection.ts"
 export type { TimelineSnapshot } from "@effect-tavern/runtime/src/api.ts"
@@ -42,6 +48,10 @@ export interface StorySession {
   /** Every node of the story and where it stands: its head, its `revision` (a command's `expectedRevision`), and
    *  whether it is `empty` and how a view may open on it. */
   readonly timeline: Effect.Effect<TimelineSnapshot, TavernError>
+  /** The move `act` would make now on the head (on an empty story, the first turn's action), on its state or the one
+   *  given, under the seed it would draw or the one given: what it leaves, nothing written. A view's
+   *  `tavern.previewAct` (`@effect-tavern/sdk/frontend`). */
+  readonly previewAct: (action: Action, given?: PreviewGiven) => Effect.Effect<PreviewActResult, TavernError>
 }
 
 /** A story run here: a card, the models its stages run on, and where it is kept. */
@@ -133,6 +143,14 @@ const local = (o: LocalStory): Effect.Effect<StorySession, never, Scope.Scope> =
         }),
       stop: (runId) => Effect.sync(() => turn.stop(runId === undefined ? undefined : RunId.make(runId))),
       timeline: Effect.sync(() => s.timeline()),
+      previewAct: (action, given) =>
+        Schema.decodeUnknownEffect(Commands.LogicTrigger)(action).pipe(
+          Effect.flatMap((a) => Effect.try({ try: () => s.previewAct(a, given), catch: (e) => e })),
+          Effect.mapError((e) => {
+            const { code = "rejected", message } = failureOf(e)
+            return new TavernError({ code, message })
+          }),
+        ),
     }
   })
 
@@ -150,9 +168,9 @@ const remote = ({ tavern: t, story }: RemoteStory): StorySession => {
     } catch {}
     return new TavernError({ code: "unreachable", message: `HTTP ${status} from no tavern`, status })
   }
-  const json = <A>(path: string, method: "GET" | "POST") =>
+  const json = <A>(path: string, method: "GET" | "POST", body?: unknown) =>
     Effect.gen(function* () {
-      const res = yield* send(t, path, { method, story }, unreachable)
+      const res = yield* send(t, path, { method, story, ...(body !== undefined && { body }) }, unreachable)
       const text = yield* Effect.promise(() => res.text().catch(() => ""))
       if (!res.ok) return yield* Effect.fail(refused(res.status, text))
       return yield* Effect.try({
@@ -178,6 +196,7 @@ const remote = ({ tavern: t, story }: RemoteStory): StorySession => {
         (r) => r.stopped,
       ),
     timeline: json<TimelineSnapshot>("/nodes", "GET"),
+    previewAct: (action, given) => json<PreviewActResult>("/preview-act", "POST", { action, ...given }),
   }
 }
 

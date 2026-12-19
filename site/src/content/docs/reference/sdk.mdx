@@ -65,10 +65,11 @@ Write the code that handles each event in place of `render`.
 3. The prose, as it is written.
 4. Each node as it lands.
 
-A failure comes as the last event, never as a thrown error. A second command while a run is in flight gets `busy`. Two methods act on the session:
+A failure comes as the last event, never as a thrown error. A second command while a run is in flight gets `busy`. Three methods act on the session:
 
 - `stop(runId?)` ends a run.
 - `timeline()` reads every node.
+- `previewAct(action, given?)` shows the move `act` would make now, writing nothing: what a host answers a view's `tavern.previewAct` with.
 
 `createStorySession({ tavern: tavern(url), story: id })` opens a story that a tavern holds, and works the same way.
 

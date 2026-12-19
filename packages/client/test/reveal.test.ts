@@ -1,13 +1,13 @@
 // The native reader draws a run's prose at reading speed (reveal.ts) while the store has it whole: whole units a frame,
 // CJK closing punctuation kept with its character, one unit on waking after a pause, idle when caught up; a node that
 // lands first waits under the draft until it is drawn and its last units have blurred in; a covered reader draws all on
-// its next frame, a hidden page at once.
+// its next frame, a hidden page at once. A run that ends with nothing landed leaves the head it began over as it is.
 import { test } from "vite-plus/test"
 import { NodeId } from "@effect-tavern/runtime/src/ids.ts"
 import * as L from "@effect-tavern/runtime/src/log.ts"
 import assert from "node:assert/strict"
 import { timelineNode as node } from "./fixtures.ts"
-import { apply } from "../src/story-events.ts"
+import { apply, dismiss } from "../src/story-events.ts"
 import { drawAtOnce, revealing, setReaderCovered, shownDraft } from "../src/reveal.ts"
 import { draft, log, openStreams, stage } from "../src/turn-state.ts"
 import { registry } from "../src/atom.ts"
@@ -109,4 +109,30 @@ test("a covered reader and a hidden page draw at once", () => {
   tick()
   assert.equal(registry.get(shownDraft), null, "drawn: the node takes its place on the next frame")
   apply({ kind: "streamEnd" })
+})
+
+test("a swipe withdrawn before its node, or failed and dismissed, leaves the reply it began over still", () => {
+  // the head is 4 under 3 (above): a swipe of it streams under 3, the page hidden while it looks up
+  const swipe = () => {
+    apply({
+      kind: "attach",
+      runId: null,
+      phase: "lookup",
+      draft: { parent: NodeId.make(3), input: { text: "go" }, text: "" },
+    })
+    tick()
+    drawAtOnce()
+  }
+  swipe()
+  apply({ kind: "streamEnd" }) // withdrawn: nothing of the run was written
+  tick()
+  assert.deepEqual([registry.get(shownDraft), frames.length], [null, 0], "withdrawn")
+  swipe()
+  apply({ kind: "error", message: "no model" })
+  apply({ kind: "streamEnd" })
+  tick()
+  dismiss()
+  tick()
+  assert.deepEqual([registry.get(shownDraft), frames.length], [null, 0], "failed and dismissed")
+  assert.equal(registry.get(log).head, NodeId.make(4))
 })

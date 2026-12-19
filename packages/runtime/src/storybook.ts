@@ -1,9 +1,10 @@
 // External Storybook topology contract (Ink Knot & Divert / Storylet skeleton, #343).
 // Authored externally (.storybook.yaml / .storybook.json), statically validated on import and by `tavern card check`.
 import { Schema } from "effect"
-import { Cond, expandState, holds, type State as Paths } from "./cond.ts"
+import { Cond, expandState, holds, namespaceOf, reads, type State as Paths } from "./cond.ts"
 import { expand, type Names } from "./names.ts"
 import { mergeKnotPolicies, PipelinePolicy } from "./plan.ts"
+import { applyPatch, fieldMeta, type CompiledState, type JsonPatchOp } from "./state.ts"
 
 export const KnotId = Schema.String.check(Schema.isPattern(/^[a-zA-Z0-9_\-\u4e00-\u9fff]{1,64}$/u))
 export type KnotId = typeof KnotId.Type
@@ -334,6 +335,9 @@ export const settlePureDiverts = (
 }
 
 /** Computes the next active knot ids from fired pure diverts and fired cue probes; any knot with no fired divert stays active. */
+/** A condition that reads what no opening holds before code runs or the story is played. */
+const unknowable = (c: Cond) => reads(c).some((p) => namespaceOf(p) === "derived" || namespaceOf(p) === "lore")
+
 export const applyDiverts = (
   activeIds: readonly KnotId[],
   pureFired: ReadonlyMap<KnotId, readonly KnotId[]>,
@@ -362,13 +366,41 @@ export const applyDiverts = (
   return next
 }
 
+/** Where a story's first turn reads its plan: the state and events it opens on (a greeting's, or the card's own). */
+export interface Opening {
+  readonly where: string
+  readonly scope: Paths
+  readonly events: readonly string[]
+}
+
+/** Where a story's first turn opens: each greeting's state and events, or the card's own state with none. A greeting
+ *  whose patches do not apply is another rule's error, and opens nothing here. */
+export const firstTurns = (
+  greetings: readonly { readonly patches?: readonly JsonPatchOp[]; readonly events?: readonly string[] }[],
+  compiled: CompiledState,
+): Opening[] => {
+  const at = (where: string, patches: readonly JsonPatchOp[], events: readonly string[]): Opening[] => {
+    try {
+      const state = applyPatch(compiled.initial, patches)
+      return [{ where, scope: { state, derived: {}, lore: {}, meta: fieldMeta(compiled, state) }, events }]
+    } catch {
+      return []
+    }
+  }
+  return greetings.length
+    ? greetings.flatMap((g, i) => at(`from greetings[${i}]`, g.patches ?? [], g.events ?? []))
+    : at("of a story with no greeting", [], [])
+}
+
 /** Knots active together may not declare opposite values for one pipeline stage. Which knots are active together is
- *  decided here only where the graph alone forces it, before any condition, event or cue is read. A knot with no
- *  pure (cue-less) divert stays put until a cue fires after a scene, so: such start knots are all active when the
- *  story opens; and such targets of one knot's unconditional pure diverts (no `when`, no `cue`) enter together
- *  whenever that knot is reached. Every other co-activity hangs on state, events or a cue, and is left to the plan's
+ *  decided here only where it is known before any turn. The graph alone: a knot with no pure (cue-less) divert stays
+ *  put until a cue fires after a scene, so such start knots are all active when the story opens, and such targets of
+ *  one knot's unconditional pure diverts (no `when`, no `cue`) enter together whenever that knot is reached. And each
+ *  `opening`, as its first turn settles it (derived.ts `activeKnots` on an empty path): the start knots moved by the
+ *  pure diverts its state and events take, a router a start field chooses read on the value it opens with; unless a
+ *  pure divert reads what only code or play gives (`derived`, `lore`). Every other co-activity is left to the plan's
  *  runtime check (plan.ts `resolvePlan`), which refuses the turn and names the pair. */
-export const checkKnotPipelines = (book: StorybookSpec): StorybookDiagnostic[] => {
+export const checkKnotPipelines = (book: StorybookSpec, openings: readonly Opening[] = []): StorybookDiagnostic[] => {
   const byId = new Map(book.knots.map((k) => [k.id, k]))
   const stays = (k: StorybookKnot | undefined): k is StorybookKnot =>
     k !== undefined && !(k.diverts ?? []).some((d) => d.cue === undefined)
@@ -380,6 +412,12 @@ export const checkKnotPipelines = (book: StorybookSpec): StorybookDiagnostic[] =
         .map((id) => byId.get(id))
         .filter(stays),
     ]),
+    ...(book.knots.some((k) => (k.diverts ?? []).some((d) => d.cue === undefined && d.when && unknowable(d.when)))
+      ? []
+      : openings.map(({ where, scope, events }): [string, StorybookKnot[]] => {
+          const ids = settlePureDiverts(book, startKnots(book), scope, events)
+          return [`on the first turn ${where}`, book.knots.filter((k) => ids.includes(k.id))]
+        })),
   ]
   const seen = new Set<string>()
   return together.flatMap(([where, knots]) =>
