@@ -80,15 +80,25 @@ export const connections = ({ data, env, pinned }: { data: Data; env: EnvModel |
   }
   const connectDecision = (config: DecisionConfig, options?: CompileOptions) =>
     decisionConnection(config, { providerOf, secretOf, network }).connect(options)
-  /** A pair as the session runs it: the flattened connection, bound, wearing the routing's hat. */
-  const resolve = (pair: Pair, hatId: string | undefined, onExchange?: CompileOptions["onExchange"]): Model => {
+  /** A pair as the session runs it: the flattened connection, bound, wearing the routing's hat. `session`: the
+   *  conversation a story's calls name upstream (provider connection.ts `SESSION_HEADER`). */
+  const resolve = (
+    pair: Pair,
+    hatId: string | undefined,
+    onExchange?: CompileOptions["onExchange"],
+    session?: string,
+  ): Model => {
     const { p, m } = routedEntry(pair)
     const conn = connection(p, m, secretOf(p.secret))
-    return bind(hatId !== undefined ? { ...conn, hat: hatId } : conn, { onExchange, fetch: network(conn) })
+    return bind(hatId !== undefined ? { ...conn, hat: hatId } : conn, {
+      onExchange,
+      fetch: network(conn),
+      ...(session !== undefined && { session }),
+    })
   }
   const activeRouting = () => (pinned ? {} : routing())
   /** The decision model as a run binds it, when the setting is on. */
-  const boundDecision = (onExchange?: CompileOptions["onExchange"]): BoundDecision | undefined => {
+  const boundDecision = (onExchange?: CompileOptions["onExchange"], session?: string): BoundDecision | undefined => {
     const c = decision()
     if (!c?.enabled) return undefined
     // Both native and LLM modes resolve lazily on decide(): inspecting mode or modelId never reads the vault,
@@ -100,7 +110,11 @@ export const connections = ({ data, env, pinned }: { data: Data; env: EnvModel |
       decide: (state, questions, options) =>
         Effect.suspend(() => {
           try {
-            return connectDecision(c, { onExchange }).model.decide(state, questions, options)
+            return connectDecision(c, { onExchange, ...(session !== undefined && { session }) }).model.decide(
+              state,
+              questions,
+              options,
+            )
           } catch (cause) {
             if (!(cause instanceof ConnectionError)) throw cause
             return Effect.fail(modelError(cause))
@@ -119,10 +133,10 @@ export const connections = ({ data, env, pinned }: { data: Data; env: EnvModel |
       hat,
     }
   }
-  const model = (phase: Phase | "author", onExchange?: CompileOptions["onExchange"]): Model => {
+  const model = (phase: Phase | "author", onExchange?: CompileOptions["onExchange"], session?: string): Model => {
     const r = activeRouting()
     const pair = r.stages?.[phase] ?? r.default
-    if (pair) return resolve(pair, hatFor(r, phase), onExchange)
+    if (pair) return resolve(pair, hatFor(r, phase), onExchange, session)
     if (!env) throw new NoModel()
     return env(phase === "author" ? "record" : phase, onExchange)
   }

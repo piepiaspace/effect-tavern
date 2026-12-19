@@ -102,19 +102,30 @@ export const traced =
   }
 
 export interface CompileOptions {
+  /** The conversation these requests belong to (`SESSION_HEADER`): one stable value for a story's calls. Unset, the
+   *  bound model is a conversation of its own. */
+  session?: string
   onExchange?: OnExchange
   onTrace?: (t: Trace) => void
   traceBody?: boolean
   fetch?: Fetch
 }
 
-/** Set the provider's identity after the SDK has appended its runtime UA, including in a WebView. */
+/** The header a request names its conversation in. No vendor's own API reads it; gateways route and keep cache affinity
+ *  by it, and some refuse a request without one. `x-session-id` is the name agent harnesses share. */
+export const SESSION_HEADER = "x-session-id"
+
+/** Set the provider's identity after the SDK has appended its runtime UA, including in a WebView, and name the
+ *  conversation. The connection's own headers win on both. */
 export const providerFetch = (c: Pick<Connection, "proxy" | "headers">, o: CompileOptions): Fetch => {
-  const userAgent = new Headers(c.headers).get("user-agent") ?? "effect-tavern"
+  const own = new Headers(c.headers)
+  const userAgent = own.get("user-agent") ?? "effect-tavern"
+  const session = own.get(SESSION_HEADER) ?? o.session ?? crypto.randomUUID()
   const inner = o.fetch ?? fetchFor(c)
   const send: Fetch = (input, init) => {
     const headers = new Headers(init?.headers ?? (input instanceof Request ? input.headers : undefined))
     headers.set("user-agent", userAgent)
+    headers.set(SESSION_HEADER, session)
     return inner(input, { ...init, headers })
   }
   return o.onTrace ? traced(o.onTrace, o.traceBody ?? false, send) : send

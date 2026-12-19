@@ -214,6 +214,9 @@ export const library = ({
   const row = (id: StoryId) => data.stories.get(id)
   const exists = (id: StoryId) => row(id) !== undefined
   const clocks = revisionClocks()
+  // The conversation a story's model calls name upstream: stable while this library is open, new on the next open, so
+  // no gateway holds an id that follows a story for good.
+  const epoch = crypto.randomUUID()
   /** A story's session and its turn, opened on its first request on the story's card, the same ones after. */
   const open = (id: StoryId, pre?: StoryHead) => {
     const had = sessions.get(id)
@@ -222,6 +225,7 @@ export const library = ({
     if (!r) throw new InvalidRequest({ message: `no story ${id}` })
     const cardId = cards.prepared(r.card).card.id
     const store = data.store<Logged>(id, logbook.traceLost)
+    const upstream = `${epoch}-${id}`
     const session = makeSession({
       // the card as the shelf holds it now, and the player's rows as they stand: read on every request (runtime
       // session.ts `assemble`), so a workshop save or a pack toggle needs no new session
@@ -231,8 +235,8 @@ export const library = ({
         const p = fetchedPicks(picked)
         return rowsOf(cardId, personaOf(picked.story?.persona, picked.story?.yields, p.persona), picked.story?.pack, p)
       },
-      model: conn.model,
-      decision: conn.boundDecision,
+      model: (phase, onExchange) => conn.model(phase, onExchange, upstream),
+      decision: (onExchange) => conn.boundDecision(onExchange, upstream),
       store,
       hat: conn.hat,
       budget: conn.budget,

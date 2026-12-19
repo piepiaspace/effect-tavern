@@ -26,6 +26,7 @@ const shows = (rows: readonly string[], text: string) => {
 const first = Promise.withResolvers<string>()
 const release = Promise.withResolvers<void>()
 const bodies: string[] = []
+const conversations: (string | null)[] = []
 const denied = JSON.stringify({ error: { code: "group_model_denied", message: "分组权限".repeat(1000) } })
 const reply = "The other story\n\nfinishes first."
 
@@ -36,6 +37,7 @@ test("model exchanges are kept for the logbook and the trace", async () => {
     async fetch(req) {
       const body = await req.text()
       bodies.push(body)
+      conversations.push(req.headers.get("x-session-id"))
       if (bodies.length === 1) {
         first.resolve(body)
         await release.promise
@@ -97,6 +99,10 @@ test("model exchanges are kept for the logbook and the trace", async () => {
     await holding
     assert.equal(bodies.length, 3)
     assert.equal(bodies[2], received)
+    // each story names its own conversation upstream, the same one on every call and retry
+    assert.match(conversations[0]!, new RegExp(`^[0-9a-f-]{36}-${slow}$`))
+    assert.equal(conversations[2], conversations[0])
+    assert.equal(conversations[1], conversations[0]!.replace(/\d+$/, String(fast)))
     const output = screen.shown()
     assert.ok(output.includes(denied), "unfamiliar gateway error survives in full")
     // beside each failed call, the request as the gateway received it, raw

@@ -178,12 +178,17 @@ test("Structured Hat messages: paired tool-call + tool-result handshakes, assist
         model:
           format === "anthropic" ? "claude-sonnet-4-5" : format === "gemini" ? "gemini-2.5-flash" : "deepseek-chat",
         capabilities: { prefill: true },
-        ...(format === "anthropic" && { headers: { "uSeR-aGeNt": "Custom/1.0" } }),
+        ...(format === "anthropic" && { headers: { "uSeR-aGeNt": "Custom/1.0", "X-Session-Id": "own" } }),
       },
       {
         onTrace: (t) => traces.push(t),
         traceBody: true,
+        ...(format !== "gemini" && { session: "story-1" }),
         fetch: async (_input, init) => {
+          // the connection's own header, else the story's conversation, else one of the bound model's own
+          const session = new Headers(init?.headers).get("x-session-id")
+          if (format === "gemini") assert.match(session ?? "", /^[0-9a-f-]{36}$/)
+          else assert.equal(session, format === "anthropic" ? "own" : "story-1")
           assert.equal(
             new Headers(init?.headers).get("user-agent"),
             format === "anthropic" ? "Custom/1.0" : "effect-tavern",
