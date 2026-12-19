@@ -15,7 +15,7 @@ import {
   type FrontendRpcCall,
   type FrontendSnapshot,
   ViewSpec,
-} from "../src/frontend.ts"
+} from "@effect-tavern/sdk/frontend"
 
 const view = Schema.decodeUnknownSync(ViewSpec)({
   id: "shop",
