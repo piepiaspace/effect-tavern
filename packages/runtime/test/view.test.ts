@@ -433,6 +433,12 @@ test("the catalog view, the same block in the preview and the turn (#168)", asyn
   assert.match(help.stdout, /SUBCOMMANDS\n {2}init .*\n {2}check .*\n {2}view /)
 })
 
+test("card check forwards the pure sandbox to greeting previews when card.logic is present", async () => {
+  const checked = await run("check", new URL("../../../samples/life-of-pi/life-of-pi.yaml", import.meta.url).pathname)
+  assert.equal(checked.exitCode, 0, checked.stderr)
+  assert.match(checked.stdout, /^greeting 0 {2}\{"钟点":7/m)
+})
+
 // the commands, as `tavern card` runs them: exit codes and output
 const run = (...args: string[]) => runCard(args)
 

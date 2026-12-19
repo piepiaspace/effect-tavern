@@ -406,9 +406,13 @@ export const fields = (card: Card): string[] => {
     })
 }
 
-export const openings = (card: Card, rows: Rows): string[] =>
+export const openings = (
+  card: Card,
+  rows: Rows,
+  options?: { readonly preparePure?: (source: string) => PureInvoker },
+): string[] =>
   card.greetings.map((_, i) => {
-    const v = view(card, rows, { greeting: i })
+    const v = view(card, rows, { greeting: i, ...options })
     const list = (xs: string[]) => (xs.length ? xs.join(", ") : "-")
     return `greeting ${i}  ${JSON.stringify(v.state)}  bands: ${list(v.bands)}  windows: ${list(v.windows)}`
   })

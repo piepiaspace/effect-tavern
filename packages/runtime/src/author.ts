@@ -78,7 +78,7 @@ export const checkValue = (
     diagnostics.push(...checked.diagnostics)
     if (card && !diagnostics.some((d) => d.level === "error")) {
       preview = view(card, rows, options)
-      greetings = openings(card, rows)
+      greetings = openings(card, rows, options)
     }
   } catch (e) {
     diagnostics.push({ rule: "schema", level: "error", path: "$", message: e instanceof Error ? e.message : String(e) })
