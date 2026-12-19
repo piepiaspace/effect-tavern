@@ -1,15 +1,17 @@
-// Every player action as one typed command (#348 §3.3): a new turn from its sources, a sibling, a node amended in place
-// from one source, a stage of a node run or declined, the head moved, the branch's notes written. Session `perform`
-// takes each to one stream. The same algebra is every caller's: an HTTP action (`POST /`), the CLI (`tavern story
-// do`) and a view's bridge (frontend/protocol.ts `command`) all send a `WireCommand`, and `commandAt` is the one
-// mapping from it to the command the story runs, so a command added here is on every door at once.
+// Every player write as one typed command (#348 §3.3): a new turn from its sources, a sibling, a node amended in place
+// from one source, a stage of a node run or declined, the head moved, a node and what follows it dropped, the branch's
+// notes written or kept. Session `perform` is the story's one write and takes each to one stream. The same algebra is
+// every caller's: an HTTP action (`POST /`), the CLI (`tavern story do`), the SDK's story session and a view's
+// bridge (frontend/protocol.ts `command`) all send a `WireCommand`, and a story's turn holder (story-turn.ts `start`)
+// is the one door: decoded once, its revision checked, its node resolved (`commandAt`), then run. A command added here
+// is on every door at once.
 import { Schema } from "effect"
 import { NodeId, ProductId, ResourceId, RunId } from "./ids.ts"
 import { PipelinePolicy } from "./plan.ts"
+import { Rejected } from "./rejected.ts"
 import { Revision } from "./revision.ts"
 import { PatchStageId, PostStageId } from "./stage-state.ts"
 import { JsonPatchSchema } from "./state.ts"
-export { commandAt } from "./session-command-head.ts"
 
 const InputSchema = Schema.Struct({
   text: Schema.String,
@@ -115,6 +117,11 @@ const over = <N extends Schema.Top>(node: N) => {
         ...guard,
       }),
       Schema.Struct({ kind: Schema.Literal("forgetNote"), node, key: Schema.String, ...guard }),
+      /** The node and everything after it gone for good: dropping a root ends its thread. */
+      Schema.Struct({ kind: Schema.Literal("drop"), node, ...guard }),
+      /** The player's own "keep the notes up to here", now and whatever little there is: in the background, beside
+       *  the turns that follow (story-turn.ts), never over prose still being written. */
+      Schema.Struct({ kind: Schema.Literal("dream"), node, ...guard }),
     ] as const,
   }
 }
@@ -131,3 +138,17 @@ export type SessionCommand = typeof SessionCommand.Type
 export const WireCommand = Schema.Union(over(Schema.optionalKey(NodeId)).all)
 export type WireCommand = typeof WireCommand.Type
 export const decodeCommand = Schema.decodeUnknownSync(WireCommand)
+
+/** The kinds about a node of the story's own, read off the algebra itself: a caller may leave that node out for the
+ *  head. A checkout always names its place (null being one of its own), an advance its parent or none. */
+const headed: ReadonlySet<string> = new Set(
+  own.all.flatMap((m) => (m.fields.kind.literal !== "checkout" && "node" in m.fields ? [m.fields.kind.literal] : [])),
+)
+
+/** The one mapping from what a caller sends to what the story runs: an unsaid node is `head`; one on an empty story
+ *  is refused. Runs after the revision check, so a caller who saw another story is told so before this. */
+export const commandAt = (c: WireCommand, head: NodeId | null): SessionCommand => {
+  if (!headed.has(c.kind) || ("node" in c && c.node !== undefined)) return c as SessionCommand
+  if (head === null) throw new Rejected({ message: `${c.kind}: the story has no turn to name` })
+  return { ...c, node: head } as SessionCommand
+}

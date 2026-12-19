@@ -1,4 +1,5 @@
 // Offline contract runner. Every model comes from fake(); no connection or credentials are read.
+import { committed } from "./perform.ts"
 import assert from "node:assert/strict"
 import { fake, type FakeReply } from "@effect-tavern/provider"
 import { Effect, Schema, Stream } from "effect"
@@ -201,14 +202,15 @@ export const playScenario = async (
         if (session.log.head === null)
           throw new Error("act step requires an active node (set greeting or run a turn first)")
         const before = session.node(session.log.head).state
-        session.act(session.log.head, step.act)
+        committed(session.perform({ kind: "act", node: session.log.head, action: step.act }))
         for (const field of unmarkedLogicWrites(compiled, before, session.node(session.log.head).state))
           if (!notes.some((n) => n.field === field)) notes.push({ step: i + 1, act: step.act.type, field })
       } else {
         const failed: { product: string; message: string }[] = []
         await Effect.runPromise(
           Stream.runForEach(
-            session.advance({
+            session.perform({
+              kind: "advance",
               parent: session.log.head,
               input: { text: step.text ?? "", note: step.note, invoke: step.invoke },
               ...(step.action && { action: step.action }),

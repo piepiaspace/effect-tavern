@@ -528,7 +528,7 @@ test("PackEntry front matter, sections validation, and hole expansion (#245)", a
       policy: { ceiling: 0, prewarm: 0, keep: 1, stride: 1 }, // the fold reads what was delivered: the window's cost, the summary
     })
     picks.push(["packA/x"])
-    const first = await collect(S.advance({ parent: null, input: { text: "one" } }))
+    const first = await collect(S.perform({ kind: "advance", parent: null, input: { text: "one" } }))
     const n1 = nodeOf(first)
     const lookup = texts(asked(first, "lookup")).join("\n")
     assert.ok(!lookup.includes("packA/x="), lookup)
@@ -545,7 +545,7 @@ test("PackEntry front matter, sections validation, and hole expansion (#245)", a
     assert.ok(narrate.some((t) => t.includes("PACK-STYLE")))
     assert.match(narrate.at(-1)!, /^<writing_tail>\n<item>\nPACK-TAIL\n<\/item>\n<\/writing_tail>$/)
     assert.ok(!texts(asked(first, "record")).some((t) => t.includes("PACK-TAIL")))
-    const second = await collect(S.advance({ parent: n1.id, input: { text: "two" } }))
+    const second = await collect(S.perform({ kind: "advance", parent: n1.id, input: { text: "two" } }))
     const n2 = nodeOf(second)
     assert.ok(texts(asked(second, "narrate")).some((t) => t.includes("The first sentence. The rest of it.")))
 
@@ -557,11 +557,11 @@ test("PackEntry front matter, sections validation, and hole expansion (#245)", a
       S.snapshot().nodes.map((n) => n.id),
       [n1.id, n2.id],
     )
-    const third = await collect(S.advance({ parent: n2.id, input: { text: "three" } }))
+    const third = await collect(S.perform({ kind: "advance", parent: n2.id, input: { text: "three" } }))
     const narrated = texts(asked(third, "narrate"))
     assert.ok(!narrated.some((t) => t === ""))
     assert.ok(!narrated.some((t) => t.includes("PACK-STYLE")))
-    const sib = await collect(S.reword(n1.id))
+    const sib = await collect(S.perform({ kind: "reword", node: n1.id }))
     assert.ok(!texts(asked(sib, "narrate")).some((t) => t === ""))
     assert.ok(texts(asked(sib, "narrate")).some((t) => t.includes("The rest of it.")))
 
@@ -622,7 +622,7 @@ test("A turn reads its rows once, before it starts, and stands on them to record
     model,
   })
   reads = 0
-  const n = nodeOf(await collect(S.advance({ parent: null, input: { text: "one" } })))
+  const n = nodeOf(await collect(S.perform({ kind: "advance", parent: null, input: { text: "one" } })))
   assert.equal(reads, 1) // one assembly, from lookup to record
   reads = 0
   S.node(n.id)

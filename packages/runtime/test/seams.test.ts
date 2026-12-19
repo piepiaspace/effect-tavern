@@ -1,3 +1,4 @@
+import { committed } from "../support/perform.ts"
 import { fake, fakeText, type FakeCall, type FakeReply } from "@effect-tavern/provider"
 import { Effect, Stream } from "effect"
 import assert from "node:assert/strict"
@@ -182,7 +183,7 @@ test("Seam 1: STATE_HOLE expansion, SourceRef metadata, turn-0 LLM greet project
         return defaultAnswer(doc, { options: [] })
       }),
   })
-  const n0 = (await Effect.runPromise(outcome(s.begin({ greeting: 0 })))).id
+  const n0 = (await Effect.runPromise(outcome(s.perform({ kind: "greet", greeting: 0 })))).id
   assert.match(seenNarrate[0], /<storybook>[\s\S]*沈照已达中段，好感6。[\s\S]*<\/storybook>/)
   assert.ok(seenCues.some((q) => q.includes("沈照在好感6时告别")))
   // Single atomic amended commit for record + activeKnots => stageRevision === 1 (not 2)
@@ -214,8 +215,9 @@ test("Seam 1: STATE_HOLE expansion, SourceRef metadata, turn-0 LLM greet project
   )
 
   // setField re-derives pure when cleanly on target & strips stale activeKnots on descendants
-  const r1 = (await Effect.runPromise(outcome(s.advance({ parent: n0, input: { text: "继续。" } })))).id
-  s.setField(n0, [{ op: "replace", path: "/bond", value: 1 }])
+  const r1 = (await Effect.runPromise(outcome(s.perform({ kind: "advance", parent: n0, input: { text: "继续。" } }))))
+    .id
+  committed(s.perform({ kind: "setField", node: n0, patches: [{ op: "replace", path: "/bond", value: 1 }] }))
   assert.equal(s.log.nodes.get(n0)!.activeKnots, undefined)
   assert.equal(s.log.nodes.get(r1)!.activeKnots, undefined)
   assert.deepEqual(
@@ -246,9 +248,9 @@ test("Seam 1: STATE_HOLE expansion, SourceRef metadata, turn-0 LLM greet project
         return defaultAnswer(doc, { options: [] })
       }),
   })
-  const c0 = (await Effect.runPromise(outcome(sCue.begin({ greeting: 0 })))).id
+  const c0 = (await Effect.runPromise(outcome(sCue.perform({ kind: "greet", greeting: 0 })))).id
   assert.deepEqual(sCue.log.nodes.get(c0)!.activeKnots, ["e"])
-  sCue.setField(c0, [{ op: "replace", path: "/bond", value: 1 }])
+  committed(sCue.perform({ kind: "setField", node: c0, patches: [{ op: "replace", path: "/bond", value: 1 }] }))
   assert.deepEqual(sCue.log.nodes.get(c0)!.activeKnots, ["e"])
   assert.deepEqual(
     sCue.detail(c0).activeKnots?.map((k) => k.id),
@@ -347,12 +349,14 @@ test("Seam 4: recalled notes filter missing CAS hashes, session.note falls back 
   })
 
   const root = s.greet({ text: "开局。" }).node!.id
-  s.setNote(root, { key: "笔记/存在", summary: "ok", body: keptBody })
-  s.setNote(root, { key: "笔记/已丢失", summary: "gone", body: missingBody })
+  committed(s.perform({ kind: "setNote", node: root, key: "笔记/存在", summary: "ok", body: keptBody }))
+  committed(s.perform({ kind: "setNote", node: root, key: "笔记/已丢失", summary: "gone", body: missingBody }))
   // Simulate GC removing missingHash from CAS
   bodies.delete(missingHash)
   const ch2 = s.greet({ text: "第二章。" }, root, { boundary: true }).node!.id
-  const t2 = (await Effect.runPromise(outcome(s.advance({ parent: ch2, input: { text: "查笔记。" } })))).id
+  const t2 = (
+    await Effect.runPromise(outcome(s.perform({ kind: "advance", parent: ch2, input: { text: "查笔记。" } })))
+  ).id
 
   // Only the note present in CAS is persisted in recalledNotes
   assert.deepEqual(
@@ -361,7 +365,7 @@ test("Seam 4: recalled notes filter missing CAS hashes, session.note falls back 
   )
 
   // Now forget 笔记/存在 at t2; session.note(t2, "笔记/存在") still reads its recalled snapshot from CAS!
-  s.forgetNote(t2, "笔记/存在")
+  committed(s.perform({ kind: "forgetNote", node: t2, key: "笔记/存在" }))
   assert.equal(s.note(t2, "笔记/存在").body, keptBody)
 
   // noteDirectory({ grouped: false }) lists >64 notes individually without collapsing
@@ -414,13 +418,16 @@ test("Seam 4: a failed automatic dream backs off without losing the unkept turns
       }),
   })
   const root = s.greet({ text: LONG_TEXT }).node!.id
-  const t1 = (await Effect.runPromise(outcome(s.advance({ parent: root, input: { text: "继续。" } })))).id
+  const t1 = (await Effect.runPromise(outcome(s.perform({ kind: "advance", parent: root, input: { text: "继续。" } }))))
+    .id
   await assert.rejects(drain(s.prepareDream(t1)))
   assert.equal(s.prepareDream(t1), undefined, "same node is not retried immediately")
 
   // Next turn adds only a few tokens, yet total unkept tokens since last actual dreamt node still exceed threshold
   failDream = false
-  const t2 = (await Effect.runPromise(outcome(s.advance({ parent: t1, input: { text: "再来一句。" } })))).id
+  const t2 = (
+    await Effect.runPromise(outcome(s.perform({ kind: "advance", parent: t1, input: { text: "再来一句。" } })))
+  ).id
   assert.equal(s.prepareDream(t2), undefined, "a short follow-up is inside automatic backoff")
   const nextDream = s.prepareDream(t2, true)
   assert.ok(nextDream, "manual dreaming still sees the unkept turns")

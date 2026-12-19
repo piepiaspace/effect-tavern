@@ -30,7 +30,6 @@ import {
   type Routing,
   type Session,
   type Turn as Logged,
-  decodeCommand,
 } from "@effect-tavern/runtime/src/session.ts"
 import { Effect, Schema, Stream } from "effect"
 import type { Code } from "./term/index.ts"
@@ -298,9 +297,10 @@ export const library = ({
     drain: eachTurn((t) => t.drain),
     /** A story's turn in flight (runtime story-turn.ts), beside its session. */
     turn: (id: StoryId): Turn => open(id).turn,
+    /** One command through the story's door (runtime story-turn.ts `start`), decoded there once. */
     submit: (id: StoryId, action: unknown) => {
       const { session, turn } = open(id)
-      return events(id, session, turn.start(readInput(decodeCommand, action, "Invalid turn action")))
+      return events(id, session, readInput(turn.start, action, "Invalid turn action"))
     },
     attach: (id: StoryId) => {
       const { session, turn } = open(id)
@@ -308,10 +308,6 @@ export const library = ({
       return at && { ...at, events: events(id, session, at.events) }
     },
     stop: (id: StoryId, runId?: RunId) => open(id).turn.stop(runId),
-    drop: (id: StoryId, node: NodeId) => {
-      const { session, turn } = open(id)
-      return timelineChange(session, turn.drop(node))
-    },
     trace: (id: StoryId, node: NodeId) => {
       if (!session(id).log.nodes.has(node)) throw new InvalidRequest({ message: `no node ${node}` })
       return data.calls(id).get(node)

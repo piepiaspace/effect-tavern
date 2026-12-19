@@ -153,7 +153,11 @@ test("the story's closing pass never refuses: an ask the story's false leaves wi
 test("a frozen plan under the story's closing pass loses what the story closed and what stood on it", () => {
   const from = Object.fromEntries(Object.keys(DEFAULT_RP_POLICY).map((s) => [s, "command"])) as ExecutionPlan["from"]
   const frozen = { stages: DEFAULT_RP_POLICY, from }
-  assert.deepEqual(closedBy(frozen, { offstage: false }).stages, { ...DEFAULT_RP_POLICY, offstage: false, dream: false })
+  assert.deepEqual(closedBy(frozen, { offstage: false }).stages, {
+    ...DEFAULT_RP_POLICY,
+    offstage: false,
+    dream: false,
+  })
   assert.deepEqual(closedBy(frozen, { polish: false, dream: true }).stages, { ...DEFAULT_RP_POLICY, polish: false })
   assert.deepEqual(closedBy(frozen, undefined), frozen)
 })
@@ -240,12 +244,16 @@ it.prop(
 const opening = (story: PlanInput["story"]) =>
   story && Object.fromEntries(Object.entries(story).filter(([, v]) => v === true))
 
-it.prop("the story's false only closes: it refuses nothing, and opens nothing its trues alone leave closed", inputs, (input) => {
-  const [under, open] = [resolvePlan(input), resolvePlan({ ...input, story: opening(input.story) })]
-  if (Result.isFailure(open)) return
-  assert.ok(Result.isSuccess(under), Result.isFailure(under) ? under.failure.message : "")
-  for (const s of PIPELINE_STAGES) if (under.success.stages[s]) assert.ok(open.success.stages[s], s)
-})
+it.prop(
+  "the story's false only closes: it refuses nothing, and opens nothing its trues alone leave closed",
+  inputs,
+  (input) => {
+    const [under, open] = [resolvePlan(input), resolvePlan({ ...input, story: opening(input.story) })]
+    if (Result.isFailure(open)) return
+    assert.ok(Result.isSuccess(under), Result.isFailure(under) ? under.failure.message : "")
+    for (const s of PIPELINE_STAGES) if (under.success.stages[s]) assert.ok(open.success.stages[s], s)
+  },
+)
 
 it.prop("a closed offstage closes dream, whoever asked for it", inputs, (input) => {
   const r = resolvePlan(input)

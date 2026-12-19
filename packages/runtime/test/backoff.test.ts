@@ -84,7 +84,7 @@ const refused = (card: Partial<Card> = {}) => {
     const probes: [string, unknown][] = []
     const node = await Effect.runPromise(
       outcome(
-        S.advance({ parent: parent, input: { text: "go on" } }).pipe(
+        S.perform({ kind: "advance", parent: parent, input: { text: "go on" } }).pipe(
           Stream.tap((e) =>
             Effect.sync(() => {
               if (e.kind === "call" && e.via) probes.push([e.phase, (e.out as { error?: string }).error])
@@ -184,7 +184,7 @@ test("polish gate slice probe runs during cooldown without resetting it, and a b
     const probes: [string, unknown][] = []
     const node = await Effect.runPromise(
       outcome(
-        S.advance({ parent: parent, input: { text: "go on" } }).pipe(
+        S.perform({ kind: "advance", parent: parent, input: { text: "go on" } }).pipe(
           Stream.tap((e) =>
             Effect.sync(() => {
               if (e.kind === "call" && e.via) probes.push([e.phase, (e.out as { error?: string }).error])
@@ -287,7 +287,9 @@ test("a blocked slice probe during an active cooldown does not extend or reset t
   const root = S.greet({ text: "Dusk." }).node!.id
   const runTurn = async (parent: NodeId) => {
     calls.length = 0
-    const node = await Effect.runPromise(outcome(S.advance({ parent: parent, input: { text: "go on" } })))
+    const node = await Effect.runPromise(
+      outcome(S.perform({ kind: "advance", parent: parent, input: { text: "go on" } })),
+    )
     return { id: node.id, sent: [...calls] }
   }
 

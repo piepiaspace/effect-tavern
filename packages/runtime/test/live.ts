@@ -160,7 +160,7 @@ const program = Effect.gen(function* () {
         const t0 = performance.now()
         console.log(`\n━━ turn ← ${t.parent ?? "root"}  "${t.input.text || `(note) ${t.input.note}`}"`)
         yield* Stream.runForEach(
-          S.advance({ parent: t.parent === null ? null : NodeId.make(t.parent), input: t.input }),
+          S.perform({ kind: "advance", parent: t.parent === null ? null : NodeId.make(t.parent), input: t.input }),
           (e) => Effect.sync(() => print(e)),
         )
         console.log(`  ${Math.round(performance.now() - t0)}ms`)

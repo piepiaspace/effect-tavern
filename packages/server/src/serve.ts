@@ -581,13 +581,9 @@ export const handle = (
         if (typeof story !== "number") return Effect.succeed(story)
         return reply(() => ({ ...lib.session(story).timeline(), revision: lib.session(story).revision() }))
       })
-      .handle("dropNode", ({ headers, params }) => onNode(headers, params, ({ story, id }) => lib.drop(story, id)))
       .handle("nodeDetail", ({ headers, params }) => onNode(headers, params, ({ s, id }) => s.detail(id)))
       .handle("nodeTrace", ({ headers, params }) => onNode(headers, params, ({ story, id }) => lib.trace(story, id)))
       .handle("nodeNote", ({ headers, params, query }) => onNode(headers, params, ({ s, id }) => s.note(id, query.key)))
-      .handle("dream", ({ headers, params }) =>
-        onNode(headers, params, ({ story, id }) => (lib.turn(story).dream(id), { dreaming: id }), 400),
-      )
       .handle("stop", ({ headers, query }) => {
         const story = requireStory(headers["x-tavern-story"])
         if (typeof story !== "number") return Effect.succeed(story)

@@ -321,13 +321,22 @@ test("FR-6: twenty steps keep twenty nodes, read as one interlude, and leave the
   const policy: WindowBudgetPolicy = { ceiling: 0, prewarm: 0, keep: 4, stride: 1 }
   const S = makeSession({ card: walk, rows: () => plain, model, preparePure: bunPreparePure, policy })
   S.greet({ text: "The road begins." })
-  for (const i of [1, 2, 3, 4]) await go(S.advance({ input: { text: `Say ${i}.` } }))
+  for (const i of [1, 2, 3, 4]) await go(S.perform({ kind: "advance", input: { text: `Say ${i}.` } }))
   const steps: NodeId[] = []
   for (let i = 0; i < 20; i++)
     steps.push(
-      (await go(S.advance({ input: { text: "north" }, action: { type: "step" }, stages: { narrate: false } }))).id,
+      (
+        await go(
+          S.perform({
+            kind: "advance",
+            input: { text: "north" },
+            action: { type: "step" },
+            stages: { narrate: false },
+          }),
+        )
+      ).id,
     )
-  await go(S.advance({ input: { text: "How do you fare?" } }))
+  await go(S.perform({ kind: "advance", input: { text: "How do you fare?" } }))
 
   const nodes = S.timeline().nodes
   assert.equal(nodes.length, 26)
@@ -362,11 +371,11 @@ test("a turn's own verdict reaches its own narrator before the prose, and stands
   const { prompts, model } = narrating()
   const S = makeSession({ card: walk, rows: () => plain, model, preparePure: bunPreparePure })
   S.greet({ text: "The dragon wakes." })
-  await go(S.advance({ input: { text: "I strike." }, action: { type: "strike" } }))
+  await go(S.perform({ kind: "advance", input: { text: "I strike." }, action: { type: "strike" } }))
   const told = "<world_interlude>\nThe blade finds its heart: the dragon is dead.\n</world_interlude>"
   const first = prompts.at(-1)!
   assert.equal(first[first.indexOf("I strike.") + 1], told)
-  await go(S.advance({ input: { text: "I look around." } }))
+  await go(S.perform({ kind: "advance", input: { text: "I look around." } }))
   const next = prompts.at(-1)!
   const at = next.indexOf("I strike.")
   assert.deepEqual(next.slice(at, at + 3), ["I strike.", told, "Reply 1."])
@@ -386,7 +395,7 @@ test("the same path, head and budget cut the same live, in a preview and after a
   const open = () => makeSession({ card: chat, rows: () => ({}), model: () => model, store, policy: () => policy })
   const S = open()
   S.greet({ text: "The pier." })
-  const one = await go(S.advance({ input: { text: "Turn 1." } }))
+  const one = await go(S.perform({ kind: "advance", input: { text: "Turn 1." } }))
   const head = derivedFor(makeTurnMemoCore(), assemble(prepareCard(chat, 0), {}), () => policy)
     .at([])
     .window().tokens
@@ -394,13 +403,13 @@ test("the same path, head and budget cut the same live, in a preview and after a
   policy = { ceiling: head + Math.floor(3.5 * each), prewarm: head + 2 * each, keep: 2, stride: 1 }
   let parent = one.id
   for (const i of [2, 3, 4, 5, 6]) {
-    parent = (await go(S.advance({ parent, input: { text: `Turn ${i}.` } }))).id
+    parent = (await go(S.perform({ kind: "advance", parent, input: { text: `Turn ${i}.` } }))).id
     const handoff = S.prepareHandoff(parent)
     if (handoff) await Effect.runPromise(Stream.runDrain(handoff))
   }
   const live: Extract<Event, { kind: "call" }>[] = []
   await Effect.runPromise(
-    Stream.runForEach(S.advance({ parent, input: { text: "Turn 7." } }), (e) =>
+    Stream.runForEach(S.perform({ kind: "advance", parent, input: { text: "Turn 7." } }), (e) =>
       Effect.sync(() => {
         if (e.kind === "call" && e.phase === "narrate") live.push(e)
       }),

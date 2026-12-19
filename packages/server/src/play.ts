@@ -156,26 +156,15 @@ export const play = async (
       case "/forget":
         return send({ kind: "forgetNote", node: node(), key: rest })
       case "/dream": {
+        // the dream command runs beside the turns, and its stream is the dream's to its end, a failure its last event
         const at = node(rest)
-        await host.dream(story, at)
-        while ((await host.list()).some((s) => s.id === story && s.keeping !== undefined)) await Bun.sleep(200)
-        const detail = await host.detail(story, at)
-        if (detail.freshTurns > 0) {
-          const calls = (await host.trace(story, at)) as readonly {
-            task?: string
-            fault?: { code?: string; message?: string; status?: number; body?: string }
-          }[]
-          const fault = [...calls].reverse().find((c) => c.task === "dream" && c.fault)?.fault
-          const message = [
-            `story ${story} · dream`,
-            fault?.status && `HTTP ${fault.status}`,
-            fault?.body || fault?.message || fault?.code || "dream failed",
-          ]
-            .filter(Boolean)
-            .join("\n")
-          throw Object.assign(new Error(terminalText(message)), fault?.code ? { code: fault.code, fault } : {})
-        }
-        return show("notes", detail.notes)
+        let error: Error | undefined
+        await host.submit(story, { kind: "dream", node: at }, (e) => {
+          emit(e)
+          if (e.kind === "error") error = failure(e)
+        })
+        if (error) throw error
+        return show("notes", (await host.detail(story, at)).notes)
       }
       case "/swipe":
         return send({ kind: "swipe", node: node(rest) })

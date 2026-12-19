@@ -586,7 +586,7 @@ test("polish short-circuits full-text paragraph judge after gate block and marks
   const calls: Extract<Event, { kind: "call" }>[] = []
   await Effect.runPromise(
     outcome(
-      S.advance({ parent: g.id, input: { text: "继续" } }).pipe(
+      S.perform({ kind: "advance", parent: g.id, input: { text: "继续" } }).pipe(
         Stream.tap((e) =>
           Effect.sync(() => {
             if (e.kind === "call") calls.push(e)

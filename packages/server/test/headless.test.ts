@@ -105,9 +105,9 @@ test("a host without a page serves the API alone", async () => {
       await ready
       const node = installed.log.head!
       assert.throws(() => lib.submit(direct, greeting), Busy)
-      assert.throws(() => lib.drop(direct, node), Busy)
+      assert.throws(() => lib.submit(direct, { kind: "drop", node }), Busy)
       assert.equal((await http(direct, "/", "POST", greeting)).status, 409)
-      assert.equal((await http(direct, `/nodes/${node}`, "DELETE")).status, 409)
+      assert.equal((await http(direct, "/", "POST", { kind: "drop", node })).status, 409)
       assert.throws(() => lib.submit(direct, { kind: "skipStage", node: 999, stage: "record" }))
       assert.equal((await http(direct, "/", "POST", { kind: "skipStage", node: 999, stage: "record" })).status, 400)
 

@@ -111,12 +111,15 @@ test("the retired manual invoke is refused", async () => {
         ],
       )
       const refused = yield* Effect.forEach(["card:secret", "card:locked", "pack:p/always", "card:missing"], (id) =>
-        Effect.exit(go(S.advance({ parent: g.id, input: { text: "read", invoke: [ResourceId.make(id)] } }))),
+        Effect.exit(
+          go(S.perform({ kind: "advance", parent: g.id, input: { text: "read", invoke: [ResourceId.make(id)] } })),
+        ),
       )
       for (const exit of refused) assert.equal(exit._tag, "Failure")
       assert.equal(calls.length, 0)
       const t = yield* go(
-        S.advance({
+        S.perform({
+          kind: "advance",
           parent: g.id,
           input: {
             text: "read",
@@ -152,13 +155,13 @@ test("the retired manual invoke is refused", async () => {
       const tagged = rows.pack!
       const withTags = calls.map((c) => c.msgs)
       rows = { ...rows, pack: { ...tagged, entries: tagged.entries!.map(({ tag: _tag, ...entry }) => entry) } }
-      yield* go(S.advance({ parent: g.id, input: t.input }))
+      yield* go(S.perform({ kind: "advance", parent: g.id, input: t.input }))
       assert.deepEqual(
         calls.map((c) => c.msgs),
         withTags,
       )
       rows = { ...rows, pack: tagged }
-      const next = yield* go(S.advance({ parent: t.id, input: { text: "continue" } }))
+      const next = yield* go(S.perform({ kind: "advance", parent: t.id, input: { text: "continue" } }))
       assert.ok(!text("narrate").includes("GUIDE ONE") && !text("narrate").includes("MANUAL BODY"))
       assert.ok(text("narrate").includes("AUTO BODY") && text("lookup").includes("AUTO BODY"))
       const pack = rows.pack!
@@ -167,7 +170,8 @@ test("the retired manual invoke is refused", async () => {
         pack: { ...pack, entries: pack.entries!.map((e) => (e.id === "manual" ? { ...e, residency: "window" } : e)) },
       }
       const drill = yield* go(
-        S.advance({
+        S.perform({
+          kind: "advance",
           parent: g.id,
           input: { text: "", note: "请参考子节。", invoke: [ResourceId.make("pack:p/manual")] },
         }),
@@ -180,7 +184,7 @@ test("the retired manual invoke is refused", async () => {
       yield* Effect.reduce(
         [1, 2, 3, 4],
         () => next,
-        (last) => go(S.advance({ parent: last.id, input: { text: "continue" } })),
+        (last) => go(S.perform({ kind: "advance", parent: last.id, input: { text: "continue" } })),
       )
       assert.ok(!text("narrate").includes("AUTO BODY"))
       assert.ok(text("narrate").includes("PERMANENT BODY"))
@@ -196,27 +200,31 @@ test("the retired manual invoke is refused", async () => {
         },
       }
       const pinned = yield* go(
-        S.advance({ parent: g.id, input: { text: "read", invoke: [ResourceId.make("pack:p/always")] } }),
+        S.perform({
+          kind: "advance",
+          parent: g.id,
+          input: { text: "read", invoke: [ResourceId.make("pack:p/always")] },
+        }),
       )
       assert.deepEqual(pinned.deliveries, [])
       assert.deepEqual(S.timelineNode(pinned.id).invocations, [
         { resourceId: "pack:p/always", title: "常驻规范", source: "pack" },
       ])
       rows = { ...rows, pack: { ...mounted, entries: mounted.entries!.map((e) => ({ ...e, enabled: false })) } }
-      const disabled = yield* go(S.advance({ parent: t.id, input: { text: "continue" } }))
+      const disabled = yield* go(S.perform({ kind: "advance", parent: t.id, input: { text: "continue" } }))
       assert.deepEqual(disabled.deliveries, [])
       for (const phase of ["lookup", "narrate"])
         assert.doesNotMatch(text(phase), /PERMANENT BODY|AUTO BODY|ALWAYS BODY|MANUAL SECTION/)
-      const afterDrill = yield* go(S.advance({ parent: drill.id, input: { text: "continue" } }))
+      const afterDrill = yield* go(S.perform({ kind: "advance", parent: drill.id, input: { text: "continue" } }))
       assert.deepEqual(afterDrill.deliveries, [])
       assert.doesNotMatch(text("narrate"), /MANUAL BODY|MANUAL SECTION/)
       assert.doesNotMatch(text("lookup"), /MANUAL BODY|MANUAL SECTION/)
-      const rewordDisabled = yield* go(S.reword(drill.id))
+      const rewordDisabled = yield* go(S.perform({ kind: "reword", node: drill.id }))
       assert.deepEqual(rewordDisabled.deliveries, drill.deliveries)
       assert.ok(text("narrate").includes("MANUAL SECTION"))
       rows = {}
       assert.deepEqual(S.node(t.id).delivered, frozen)
-      const rerun = yield* go(S.reword(t.id))
+      const rerun = yield* go(S.perform({ kind: "reword", node: t.id }))
       assert.deepEqual(rerun.deliveries, frozen)
       assert.ok(text("narrate").includes("MANUAL BODY"))
       assert.deepEqual(
@@ -244,31 +252,47 @@ test("the retired manual invoke is refused", async () => {
         historic.timelineNode(t.id).invocations.map((chip) => chip.resourceId),
         ["pack:p/manual"],
       )
-      yield* go(replay.reword(t.id))
+      yield* go(replay.perform({ kind: "reword", node: t.id }))
       assert.ok(text("narrate").includes("GUIDE TWO")) // card changes cannot rewrite frozen deliveries
       // Chip-only editing is a real turn: check and record run, not the greeting edit shortcut.
       const active = makeSession({ card: { ...full, lore: card.lore }, rows: () => ({}), model: () => model })
       const rejected = yield* Effect.forEach(["", "   "], (text) =>
-        Effect.exit(go(active.advance({ parent: null, input: { text } }))),
+        Effect.exit(go(active.perform({ kind: "advance", parent: null, input: { text } }))),
       )
       for (const exit of rejected) assert.equal(exit._tag, "Failure")
       assert.equal(calls.length, 0)
       const a = yield* go(
-        active.advance({ parent: null, input: { text: "read", invoke: [ResourceId.make("card:guide")] } }),
+        active.perform({
+          kind: "advance",
+          parent: null,
+          input: { text: "read", invoke: [ResourceId.make("card:guide")] },
+        }),
       )
-      yield* go(active.edit(a.id, { text: "Edited chip-only turn" }))
+      yield* go(active.perform({ kind: "edit", node: a.id, text: "Edited chip-only turn" }))
       assert.deepEqual(
         calls.map((c) => c.phase),
         ["record"],
       )
       assert.ok(text("record").includes("Edited chip-only turn"))
-      const kept = yield* go(S.edit(next.id, { input: { text: "continue", invoke: [ResourceId.make("card:guide")] } }))
+      const kept = yield* go(
+        S.perform({
+          kind: "edit",
+          node: next.id,
+          input: { text: "continue", invoke: [ResourceId.make("card:guide")] },
+        }),
+      )
       assert.ok(kept.deliveries.some((d) => d.resourceId === "card:guide" && d.text.includes("GUIDE TWO")))
       assert.equal(S.timelineNode(kept.id).invocations[0]?.resourceId, "card:guide")
       assert.ok(!text("record").includes("GUIDE TWO"))
       assert.equal(
         (yield* Effect.exit(
-          go(S.edit(next.id, { input: { text: "continue", invoke: [ResourceId.make("card:secret")] } })),
+          go(
+            S.perform({
+              kind: "edit",
+              node: next.id,
+              input: { text: "continue", invoke: [ResourceId.make("card:secret")] },
+            }),
+          ),
         ))._tag,
         "Failure",
       )
@@ -283,7 +307,7 @@ test("invocation-only turn is accepted and sends Continue. as the user message",
       const model = fake((o) => defaultAnswer(readStage(o)))
       const S = makeSession({ card, rows: () => ({}), model: () => model })
       const landed = yield* go(
-        S.advance({ parent: null, input: { text: "", invoke: [ResourceId.make("card:guide")] } }),
+        S.perform({ kind: "advance", parent: null, input: { text: "", invoke: [ResourceId.make("card:guide")] } }),
       )
       assert.ok(landed)
       const narrate = calls.find((c) => c.phase === "narrate")
@@ -293,7 +317,7 @@ test("invocation-only turn is accepted and sends Continue. as the user message",
       assert.ok(userMsgs.every((m) => typeof m.content === "string" && m.content.trim().length > 0))
       assert.ok(userMsgs.some((m) => m.content === "Continue."))
       assert.ok(text("narrate").includes("GUIDE ONE"))
-      const swiped = yield* go(S.swipe(landed.id))
+      const swiped = yield* go(S.perform({ kind: "swipe", node: landed.id }))
       assert.ok(swiped)
     }),
   )

@@ -17,39 +17,32 @@ import {
   type BoundDecision,
   type Fault,
 } from "@effect-tavern/provider"
-import { Effect, Schema, Stream, type JsonPatch } from "effect"
+import { Effect, Schema, Stream } from "effect"
 import type { Card } from "./card.ts"
 import { derivedFor, makeTurnMemoCore, type Node } from "./derived.ts"
 import type { Hat } from "./fragment.ts"
-import { textOf, type Input, type Turn as TurnOf, type TurnAmendment } from "./journal.ts"
-import type { PostStageId } from "./stage-state.ts"
+import type { Input, Turn as TurnOf } from "./journal.ts"
 import { activeKnotViews } from "./storybook.ts"
 import type { Revision, RevisionClock, StaleRevision } from "./revision.ts"
-import type { AdvanceCommand, LogicTrigger, StageCommand } from "./session-command.ts"
 export { AdvanceCommand, LogicTrigger, SessionCommand, StageCommand, decodeCommand } from "./session-command.ts"
 import type { ExecutionPlan, PipelinePolicy } from "./plan.ts"
-import { unsignalled, type TurnSignal } from "./pipeline/signal.ts"
 import * as Log from "./log.ts"
 import { type Resolved, type Rows } from "./layer.ts"
 import { assemble, prepareCard, type Assembly, type PreparedCard } from "./assembly.ts"
 import { effectiveResidency, viewMount } from "./frontend/schema.ts"
 import { nodeCondition, projectNodeMedia } from "./media.ts"
-import { expandInput } from "./names.ts"
 import type { MessageTrace, WireErrorInfo, WrapTrace } from "./trace.ts"
 import type { Theater } from "./theater.ts"
-import { applyPatch } from "./state.ts"
-import { computeLogicAct, validateSetFieldPatches } from "./capabilities/world.ts"
-import { actSeed } from "./turn-fold.ts"
 import type { StoryContextPort } from "./context-engine/index.ts"
 import { freshTurns } from "./context-engine/dream.ts"
 import { contextFor, notesFor } from "./session-notes.ts"
+import { performer } from "./perform.ts"
 import { sameFlags, sameValue } from "./same.ts"
 import type { ObjectId } from "./storage.ts"
 import type { RunCodeModeEffect } from "./sandbox/index.ts"
 import type { PureInvoker } from "./state-check.ts"
 import { pipelineFor } from "./pipeline/run.ts"
 import { storyLog } from "./pipeline/story.ts"
-import { emitting } from "./pipeline/events.ts"
 
 export type Turn = TurnOf
 export const phases = ["lookup", "direct", "narrate", "polish", "record"] as const
@@ -204,7 +197,7 @@ export const makeSession = ({
   const context = contextFor(store, evidence)
   const story = storyLog(context.store, revision)
   const contextPort = context.port(() => story.held.log)
-  const { held, chain, turnOf, rest, commit } = story
+  const { held, chain, turnOf } = story
   let policy: WindowBudgetPolicy | undefined // one read for a synchronous snapshot; never retained across requests
   const policyOf = () => (typeof P === "function" ? P() : P)
   const core = makeTurnMemoCore()
@@ -317,58 +310,13 @@ export const makeSession = ({
   }
   const now = () => scope(assembly())
 
+  const { note, setNote, forgetNote } = notesFor(now, chain, contextPort)
   return {
-    ...notesFor(now, chain, contextPort),
+    /** The story's one write: a command (session-command.ts), its stream (perform.ts). */
+    perform: performer({ now, story, prepared: getPrepared, setNote, forgetNote }),
+    note,
+    /** A static node under `parent` (pipeline/run.ts `greet`): the greet command's own write, and a fixture's. */
     greet: (...args: Parameters<ReturnType<typeof scope>["greet"]>) => now().greet(...args),
-    /** The greet action: greeting `greeting` (0 by default; none on a card without greetings, when a note is given), with
-     *  the player's `opening` (effects on `start` fields only) after its `do` and the player's `note` after its own.
-     *  A greeting with text and no note is the static root above; otherwise node 0 is narrated from the note on the
-     *  opened state, its text never prepended. */
-    begin: (
-      a: { greeting?: number; patches?: readonly JsonPatch.JsonPatchOperation[]; note?: string },
-      signal: TurnSignal = unsignalled(),
-    ): Events => {
-      const S = now()
-      const { card, compiledState } = S
-      const i = a.greeting ?? 0
-      const g = card.greetings[i] ?? (!card.greetings.length && a.note ? {} : undefined)
-      if (!g) return Stream.fail(new Rejected({ message: `no greeting ${i}` }))
-      for (const op of a.patches ?? []) {
-        const node = compiledState.resolvePointer(op.path)
-        if (!node?.annotations.start || node.annotations.hidden)
-          return Stream.fail(new Rejected({ message: `${op.path}: not a field the player sets at the start` }))
-      }
-      const patches = [...(g.patches ?? []), ...(a.patches ?? [])]
-      if (patches.length) {
-        try {
-          compiledState.validate(applyPatch(compiledState.initial, patches))
-        } catch (cause) {
-          return Stream.fail(new Rejected({ message: cause instanceof Error ? cause.message : String(cause) }))
-        }
-      }
-      const events = g.events ?? []
-      const note = [g.note?.trim() && g.note, a.note?.trim() && a.note].filter(Boolean).join("\n\n")
-      if (g.text?.trim() && !note)
-        return Stream.succeed<Event>({
-          kind: "change",
-          ...S.greet({ ...g, ...(patches.length && { patches }) }),
-        })
-      return emitting(
-        (emit) =>
-          S.turn(emit, signal, {
-            parent: null,
-            input: { text: "", note },
-            from: "lookup",
-            ...((patches.length || events.length) && { pre: { patches, events } }),
-          }),
-        rest(),
-        signal,
-      )
-    },
-    runStage: (action: Extract<StageCommand, { kind: "runStage" }>, signal: TurnSignal = unsignalled()): Events =>
-      now().runStage(action, signal),
-    skipStage: (node: NodeId, stage: PostStageId, signal: TurnSignal = unsignalled()): Events =>
-      now().skipStage(node, stage, signal),
     context: (nodeId: NodeId | null) => now().derived.at(chain(nodeId)).context(),
     /** The entries a turn under `nodeId` could look up, as catalog lines: unlocked, model-readable, not in the request
      *  (context.ts `units`; the instrument bin/decision-lookup.ts asks them). */
@@ -432,14 +380,10 @@ export const makeSession = ({
     get log() {
       return held.log
     },
-    /** Head moves to a version's newest leaf (its whole follow-up comes back), or to null: an empty line. */
-    checkout: (id: NodeId | null): Change => now().moveHead(Log.checkout(held.log, id)),
     /** The card's openings, for the greet action: a new thread is a new root, so the client asks for one by index. */
     get greetings() {
       return getPrepared().card.greetings
     },
-    /** A node and its descendants gone for good: deleting a thread is dropping its root. */
-    drop: (id: NodeId): Change => now().moveHead(Log.drop(held.log, id)),
     get stateSpec() {
       return getPrepared().card.state
     },
@@ -457,94 +401,6 @@ export const makeSession = ({
     /** The layer as it stands: what a next request stands on, read fresh. */
     get layer(): Resolved {
       return assembly().resolved
-    },
-    /** A new turn (session-command.ts `advance`): a child of `parent` (head when absent, a root when null), from its
-     *  sources, the stages its plan opens. */
-    advance: (cmd: Omit<AdvanceCommand, "kind">, signal: TurnSignal = unsignalled()): Events => {
-      const S = now()
-      const prose = cmd.prose?.trim() ? cmd.prose : undefined
-      return emitting(
-        (emit) =>
-          S.turn(emit, signal, {
-            parent: cmd.parent === undefined ? held.log.head : cmd.parent,
-            input: cmd.input ?? { text: "" },
-            from: "lookup",
-            ...(cmd.action && { action: cmd.action }),
-            ...(cmd.facts !== undefined && { facts: cmd.facts }),
-            ...(prose !== undefined && { prose: { reply: [{ type: "text", text: prose }], by: "caller" as const } }),
-            ...(cmd.stages && { stages: cmd.stages }),
-          }),
-        rest(),
-        signal,
-      )
-    },
-    // Siblings: the same input under the same parent, started at a later stage. Nothing of the original is reused
-    // except what the stage order already fixed before the start point.
-    swipe: (nodeId: NodeId, signal: TurnSignal = unsignalled()): Events => now().sibling(nodeId, "lookup", signal),
-    /** A reword may carry a word to the narrator ("plainer"): it joins the input's note, this sibling's only. */
-    reword: (nodeId: NodeId, note?: string, signal: TurnSignal = unsignalled()): Events => {
-      const turn = turnOf(nodeId)
-      const S = now()
-      const extra = note && S.named(note)
-      return S.sibling(
-        nodeId,
-        "narrate",
-        signal,
-        extra ? { input: { ...turn.input, note: [turn.input.note, extra].filter(Boolean).join("\n") } } : undefined,
-      )
-    },
-    /** The player's edit lands immediately as a sibling and settles its own prose. */
-    edit: (nodeId: NodeId, patch: { text?: string; input?: Input }, signal: TurnSignal = unsignalled()): Events => {
-      if (patch.text === undefined && !patch.input)
-        return Stream.fail(new Rejected({ message: `node ${nodeId}: nothing to edit` }))
-      const S = now()
-      const {
-        id: _,
-        stages: __,
-        rawProse: ___,
-        stageRevision: _rev,
-        motifs: _motifs,
-        noteOps: _noteOps,
-        dreamt: _dreamt,
-        handoff: _handoff,
-        amendments: _amendments,
-        record: _record,
-        actCount: _actCount,
-        over: _over,
-        frozenPlan: _frozenPlan,
-        ...t
-      } = turnOf(nodeId)
-      // an opening (no line, no note): there is nothing for record to read the prose against, so the sibling
-      // root is the greeting with the player's prose in its place, its effects kept, and no call is made
-      if (!patch.input && !t.input.text && !t.input.note && !t.input.invoke?.length)
-        return emitting(
-          (emit) =>
-            emit({
-              kind: "change",
-              ...S.change(
-                commit(
-                  emit,
-                  Log.add(held.log, {
-                    ...t,
-                    ...(t.pre?.act && { actCount: 1 }),
-                    ...(_over === "passage" && { over: _over }),
-                    proseStatus: "supplied",
-                    theaters: {},
-                    reply: [{ type: "text", text: patch.text! }],
-                    sibling: "edit",
-                  }),
-                ),
-              ),
-            }),
-          rest(),
-        )
-      const reply: Turn["reply"] = patch.text !== undefined ? [{ type: "text", text: patch.text }] : t.reply
-      if (!textOf(reply))
-        return Stream.fail(new Rejected({ message: `node ${nodeId}: no prose to keep under a revised line` }))
-      return S.sibling(nodeId, "record", signal, {
-        prose: { reply, by: "player" },
-        ...(patch.input && { input: expandInput(patch.input, S.layer().names) }),
-      })
     },
     /** The imagery recent scenes keep reaching for, kept on `id` for the next turn to avoid (pipeline/stages/motifs.ts). */
     prepareMotifs: (id: NodeId, active: () => boolean): Events | undefined => {
@@ -565,52 +421,6 @@ export const makeSession = ({
     /** The prose handoff for the window swap ahead, kept on `id` (pipeline/stages/dreamer.ts); none when the window has
      *  not reached its prewarm mark, already holds one, or one was already tried there. */
     prepareHandoff: (id: NodeId): Events | undefined => now().prepareHandoff(id),
-    /** The player's own edit of the state on any node, checked against the shape and what card.logic alone writes
-     *  on the state the node folds to now, and kept as its next amendment. Never refused because of what came after
-     *  the node: the nodes after it keep what they stored and fold anew over it. */
-    setField: (nodeId: NodeId, patches: readonly JsonPatch.JsonPatchOperation[]): Change => {
-      const S = now()
-      try {
-        validateSetFieldPatches(S.compiledState, S.derived.at(chain(nodeId)).state, patches)
-      } catch (cause) {
-        if (cause instanceof Rejected) throw cause
-        throw new Rejected({ message: cause instanceof Error ? cause.message : String(cause) })
-      }
-      const res = S.amend(nodeId, (cur) => ({
-        node: { ...cur, amendments: [...(cur.amendments ?? []), { kind: "setField", patches }] },
-        fold: true,
-      }))!
-      return { invalidated: [], ...res }
-    },
-    /** A move through the card's code on the head node, in place (session-command.ts `act`). */
-    act: (nodeId: NodeId, action: LogicTrigger): Change => {
-      const S = now()
-      const logic = getPrepared().logic
-      if (!logic?.hasAct) throw new Rejected({ message: "card.logic.act is not declared" })
-      if (held.log.head !== nodeId) throw new Rejected({ message: "act requires the active branch head" })
-      // the seed the node draws next (turn-fold.ts `actSeed`), stored with the act and never drawn again
-      const actCount = (turnOf(nodeId).actCount ?? 0) + 1
-      const seed = actSeed(nodeId, actCount)
-      let out: ReturnType<typeof computeLogicAct>
-      try {
-        out = computeLogicAct(logic, S.compiledState, S.derived.at(chain(nodeId)).state, seed, action)
-      } catch (cause) {
-        if (cause instanceof Rejected) throw cause
-        throw new Rejected({ message: cause instanceof Error ? cause.message : String(cause) })
-      }
-      const fact: TurnAmendment = {
-        kind: "act",
-        seed,
-        type: action.type,
-        ...(action.payload !== undefined && { payload: action.payload }),
-        patches: out.patches,
-        events: out.events,
-        ...(out.narrative && { narrative: out.narrative }),
-      }
-      const patch = (cur: TurnOf) => S.closeScene({ ...cur, amendments: [...(cur.amendments ?? []), fact], actCount })
-      return { invalidated: [], ...S.amend(nodeId, (cur) => ({ node: patch(cur), fold: true }))! }
-    },
   }
 }
 export type Session = ReturnType<typeof makeSession>
-export { perform } from "./perform.ts"

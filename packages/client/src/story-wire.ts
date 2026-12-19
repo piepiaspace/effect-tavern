@@ -74,8 +74,18 @@ export const saveBeside = async (
   void fetchStories().catch(() => {})
 }
 
-/** Starts keeping the branch's notes up to `node`; the listing says while it goes on. */
+/** Keeps the branch's notes up to `node` (the dream command): the listing says while it goes on, and this answers
+ *  once it is over, a failure thrown. */
 export const keepNotes = async (story: StoryId, node: NodeId): Promise<void> => {
-  await req("POST /nodes/:id/dream", { params: { id: node }, story })
+  const response = await postAction({ kind: "dream", node }, story)
+  const ended = await readStoryEvents(
+    response,
+    (event) => {
+      if (event.kind === "error") throw new Error(event.message)
+    },
+    undefined,
+    () => void fetchStories().catch(() => {}),
+  )
   await fetchStories()
+  if (!ended) throw new Error(t("common.actionFailed"))
 }

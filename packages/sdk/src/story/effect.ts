@@ -117,7 +117,7 @@ const local = (o: LocalStory): Effect.Effect<StorySession, never, Scope.Scope> =
       execute: (command) =>
         Stream.suspend(() => {
           try {
-            return turn.start(Commands.decodeCommand(command)).pipe(
+            return turn.start(command).pipe(
               Stream.filterMap((e) => {
                 const out = publicEvent(s, e)
                 return out ? Result.succeed(out) : Result.failVoid

@@ -1,3 +1,4 @@
+import { committed } from "../support/perform.ts"
 import { fake } from "@effect-tavern/provider"
 import { Cause, Effect, Exit, Stream } from "effect"
 import assert from "node:assert/strict"
@@ -7,7 +8,7 @@ import { CardId, NodeId } from "../src/ids.ts"
 import { Rejected } from "../src/rejected.ts"
 import { checkRevision, revisionClock, StaleRevision } from "../src/revision.ts"
 import { commandAt, decodeCommand } from "../src/session-command.ts"
-import { makeSession, perform, type SessionCommand } from "../src/session.ts"
+import { makeSession, type SessionCommand } from "../src/session.ts"
 import { plain } from "../support/rows.ts"
 import { bunPreparePure } from "../support/sandbox.ts"
 import { defaultAnswer, readStage } from "../support/script.ts"
@@ -37,8 +38,7 @@ const session = () =>
     preparePure: bunPreparePure,
     revision: revisionClock("t"),
   })
-const run = (S: ReturnType<typeof session>, c: SessionCommand) =>
-  Effect.runPromiseExit(Stream.runCollect(perform(S, c)))
+const run = (S: ReturnType<typeof session>, c: SessionCommand) => Effect.runPromiseExit(Stream.runCollect(S.perform(c)))
 
 describe("a story's revision", () => {
   it("moves with every change a reader paints from, and each change carries the revision its commit left", async () => {
@@ -47,9 +47,9 @@ describe("a story's revision", () => {
     const greeted = S.greet(card.greetings[0])
     assert.equal(greeted.revision, "t.1")
     const root = greeted.node!.id
-    const acted = S.act(root, { type: "tick" })
+    const acted = committed(S.perform({ kind: "act", node: root, action: { type: "tick" } }))
     assert.equal(acted.revision, "t.2")
-    const noted = S.setNote(root, { key: "k", summary: "s", body: "b" })
+    const noted = committed(S.perform({ kind: "setNote", node: root, key: "k", summary: "s", body: "b" }))
     assert.equal(noted.revision, "t.3")
     assert.equal(S.revision(), "t.3")
     // the head to where it already is: nothing moved
@@ -63,7 +63,7 @@ describe("a story's revision", () => {
     const S = session()
     const root = S.greet(card.greetings[0]).node!.id
     const seen = S.revision()
-    S.act(root, { type: "tick" })
+    committed(S.perform({ kind: "act", node: root, action: { type: "tick" } }))
     const before = S.timeline()
     const exit = await run(S, { kind: "act", node: root, action: { type: "tick" }, expectedRevision: seen })
     assert.ok(Exit.isFailure(exit))

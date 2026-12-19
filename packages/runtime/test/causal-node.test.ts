@@ -1,6 +1,7 @@
 // A node's facts by source (#348): its pre, its record, then its amendments, folded in that order over its parent.
 // Each source is stored as it was given: a record rerun replaces the record alone, a field card.logic owns is
 // written by card.logic alone, and every action draws its own seed from the node's counter.
+import { committed } from "../support/perform.ts"
 import assert from "node:assert/strict"
 import { fake } from "@effect-tavern/provider"
 import { Effect, type JsonPatch, Stream } from "effect"
@@ -94,9 +95,9 @@ test("a field set by hand, then a purchase: the purchase reads the set value, an
   let draft: unknown = { state: { mood: "tense" } }
   const S = shopSession(() => draft)
   S.greet({ text: "The shop." })
-  const t = await Effect.runPromise(outcome(S.advance({ input: { text: "I look around." } })))
-  S.setField(t.id, [{ op: "replace", path: "/potions", value: 0 }])
-  S.act(t.id, { type: "buy" })
+  const t = await Effect.runPromise(outcome(S.perform({ kind: "advance", input: { text: "I look around." } })))
+  committed(S.perform({ kind: "setField", node: t.id, patches: [{ op: "replace", path: "/potions", value: 0 }] }))
+  committed(S.perform({ kind: "act", node: t.id, action: { type: "buy" } }))
   const state = () => S.node(t.id).state as Shop
   assert.deepEqual([state().potions, state().purse.gold, state().mood], [1, 15, "tense"])
   const amendments = JSON.stringify(S.log.nodes.get(t.id)!.amendments)
@@ -107,12 +108,12 @@ test("a field set by hand, then a purchase: the purchase reads the set value, an
 
   // record again, now writing the potions too: the hand and the purchase still come after it
   draft = { state: { mood: "wary", potions: 7 } }
-  await run(S.runStage({ kind: "runStage", node: t.id, stage: "record" }))
+  await run(S.perform({ kind: "runStage", node: t.id, stage: "record" }))
   assert.deepEqual([state().potions, state().purse.gold, state().mood], [1, 15, "wary"])
   assert.ok(S.node(t.id).events.includes("bought"))
   assert.equal(JSON.stringify(S.log.nodes.get(t.id)!.amendments), amendments)
   // record declined: its segment gone, the rest still folds
-  await run(S.skipStage(t.id, "record"))
+  await run(S.perform({ kind: "skipStage", node: t.id, stage: "record" }))
   assert.equal(S.log.nodes.get(t.id)!.record, undefined)
   assert.deepEqual([state().potions, state().mood], [1, "calm"])
   assert.deepEqual(
@@ -128,7 +129,7 @@ test("what card.logic owns is refused to record and to the player's hand, by its
   let draft: unknown = { state: { purse: { gold: 99 } } }
   const S = shopSession(() => draft)
   S.greet({ text: "The shop." })
-  const t = await Effect.runPromise(outcome(S.advance({ input: { text: "I count my coins." } })))
+  const t = await Effect.runPromise(outcome(S.perform({ kind: "advance", input: { text: "I count my coins." } })))
   assert.equal(t.stages?.record?.status, "failed")
   assert.match(t.stages?.record?.error ?? "", /written by card\.logic alone/)
   assert.equal(t.record, undefined)
@@ -137,29 +138,36 @@ test("what card.logic owns is refused to record and to the player's hand, by its
     { op: "replace" as const, path: "/purse", value: { gold: 99 } },
     { op: "replace" as const, path: "", value: { purse: { gold: 99 }, potions: 3, mood: "calm", luck: 0 } },
   ]
-  for (const op of writes) assert.throws(() => S.setField(t.id, [op]), /written by card\.logic alone/, op.path)
+  for (const op of writes)
+    assert.throws(
+      () => committed(S.perform({ kind: "setField", node: t.id, patches: [op] })),
+      /written by card\.logic alone/,
+      op.path,
+    )
   assert.equal((S.node(t.id).state as Shop).purse.gold, 20)
   draft = { state: { mood: "content" } }
-  await run(S.runStage({ kind: "runStage", node: t.id, stage: "record" }))
+  await run(S.perform({ kind: "runStage", node: t.id, stage: "record" }))
   assert.equal((S.node(t.id).state as Shop).mood, "content")
 })
 
 test("every action on a node draws its own seed, kept with it; a reword copies the turn's, a swipe draws anew", async () => {
   const S = shopSession(() => ({}))
   S.greet({ text: "The shop." })
-  const t = await Effect.runPromise(outcome(S.advance({ input: { text: "I roll." }, action: { type: "roll" } })))
-  S.act(t.id, { type: "roll" })
-  S.act(t.id, { type: "roll" })
+  const t = await Effect.runPromise(
+    outcome(S.perform({ kind: "advance", input: { text: "I roll." }, action: { type: "roll" } })),
+  )
+  committed(S.perform({ kind: "act", node: t.id, action: { type: "roll" } }))
+  committed(S.perform({ kind: "act", node: t.id, action: { type: "roll" } }))
   const node = S.log.nodes.get(t.id)!
   const seeds = [node.pre!.act!.seed, ...node.amendments!.map((a) => (a.kind === "act" ? a.seed : -1))]
   assert.deepEqual(seeds, [actSeed(t.id, 1), actSeed(t.id, 2), actSeed(t.id, 3)])
   assert.equal(new Set(seeds).size, 3)
   assert.equal(node.actCount, 3)
 
-  const reworded = await Effect.runPromise(outcome(S.reword(t.id)))
+  const reworded = await Effect.runPromise(outcome(S.perform({ kind: "reword", node: t.id })))
   assert.deepEqual(reworded.pre, node.pre)
   assert.equal(reworded.amendments, undefined)
-  const swiped = await Effect.runPromise(outcome(S.swipe(t.id)))
+  const swiped = await Effect.runPromise(outcome(S.perform({ kind: "swipe", node: t.id })))
   assert.equal(swiped.pre?.act?.seed, actSeed(swiped.id, 1))
   assert.notEqual(swiped.pre?.act?.seed, node.pre!.act!.seed)
 })
@@ -175,7 +183,14 @@ test("a node keeps its action, its facts and its plan through a restart; a swipe
   const S = shopSession(() => ({ state: { mood: "sure" } }), store)
   S.greet({ text: "The shop." })
   const t = await Effect.runPromise(
-    outcome(S.advance({ action: { type: "buy" }, facts: "The coins ring true.", stages: { narrate: false } })),
+    outcome(
+      S.perform({
+        kind: "advance",
+        action: { type: "buy" },
+        facts: "The coins ring true.",
+        stages: { narrate: false },
+      }),
+    ),
   )
   const reopened = shopSession(() => ({ state: { mood: "sure" } }), store)
   const kept = reopened.log.nodes.get(t.id)!
@@ -183,7 +198,7 @@ test("a node keeps its action, its facts and its plan through a restart; a swipe
     [kept.pre?.act?.type, kept.facts, kept.commandStages, kept.frozenPlan?.narrate, kept.proseStatus],
     ["buy", "The coins ring true.", { narrate: false }, false, "omitted"],
   )
-  const swiped = await Effect.runPromise(outcome(reopened.swipe(t.id)))
+  const swiped = await Effect.runPromise(outcome(reopened.perform({ kind: "swipe", node: t.id })))
   assert.deepEqual(
     [swiped.pre?.act?.type, swiped.facts, swiped.commandStages, (reopened.node(swiped.id).state as Shop).potions],
     ["buy", "The coins ring true.", { narrate: false }, 4],

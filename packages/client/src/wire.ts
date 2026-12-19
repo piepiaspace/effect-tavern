@@ -31,7 +31,7 @@ import type { ActiveContextView, NoteText, TurnDetail } from "@effect-tavern/run
 // story open only replaces the listing). A new story is of a card (`POST /stories {card}`); a card's page is readable
 // before any story of it (`GET /cards/<id>`). The manager's search (`GET /stories/search`) and the exports
 // (`/stories/<id>/export.md|json`, plain links the browser downloads) are the manager's (stories.ts, side.tsx).
-// `DELETE /nodes/<id>` drops a node and everything under it (the reply is the Change): the Timeline's branch delete.
+// The drop command (`POST /`) takes a node and everything under it: the Timeline's branch delete.
 // The turn is the server's, not the response's: closing a stream only stops reading it. `POST /stop` is the stop
 // (before the turn's node is written the turn is withdrawn, after it the prose halts and the node comes down the
 // same stream); `GET /turn` picks up the turn in flight on a story the client lands on (204 when there is none).
@@ -191,9 +191,16 @@ export const fetchCard = (current: () => boolean = () => true): Promise<void> =>
 /** A card's page by id, no story needed: where an empty library lands. */
 export const fetchCardOf = (id: string, current: () => boolean = () => true): Promise<void> =>
   readCardAt(() => req("GET /cards/:id", { params: { id } }), current)
+/** A node and everything under it dropped (the drop command), decided on the story as this client last read it: one
+ *  the story has moved past since is refused, and the story read again. */
 export const dropNodes = async (id: NodeId): Promise<void> => {
-  const c = await req("DELETE /nodes/:id", { params: { id } })
-  updateTimeline(c)
+  const seen = registry.get(revision)
+  const response = await postAction({ kind: "drop", node: id, ...(seen !== null && { expectedRevision: seen }) })
+  if (response.status === 409) await fetchNodes() // stale, or a turn in flight: the story as it stands now
+  await readStoryEvents(response, (e) => {
+    if (e.kind === "error") throw new Error(e.message)
+    if (e.kind === "change") updateTimeline(e)
+  })
   readPlan()
   await fetchStories() // the head moved: the row's last line and size follow
 }

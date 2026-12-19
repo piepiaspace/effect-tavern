@@ -1,3 +1,4 @@
+import { committed } from "../support/perform.ts"
 import { test } from "vite-plus/test"
 import { HatId, ProductId } from "../src/ids.ts"
 // The session (src/session.ts) on a scripted model, through its interface only: actions in, events out, nodes read
@@ -17,7 +18,7 @@ import assert from "node:assert/strict"
 import * as Log from "../src/log.ts"
 import type { Turn } from "../src/session.ts"
 import { prose } from "../src/journal.ts"
-import { cardView, makeSession, outcome, perform, type Event } from "../src/session.ts"
+import { cardView, makeSession, outcome, type Event } from "../src/session.ts"
 import { makeSignal } from "../src/pipeline/signal.ts"
 import { chat, full, recordingPlayer as player } from "./cards/index.ts"
 import { defaultAnswer, lookupAnswer, readStage } from "../support/script.ts"
@@ -114,7 +115,7 @@ test("scripted turns preserve streaming, state, deliveries, caching and branch e
     model,
   })
   const program = Effect.gen(function* () {
-    const c0 = yield* go(C.advance({ parent: null, input: { text: "hello" } }))
+    const c0 = yield* go(C.perform({ kind: "advance", parent: null, input: { text: "hello" } }))
     assert.deepEqual(calls(), ["narrate", "record", "record"])
     assert.deepEqual(c0.read, [])
     // The event stream: a stage announced before each call, the prose streamed by part, the node last.
@@ -146,7 +147,7 @@ test("scripted turns preserve streaming, state, deliveries, caching and branch e
     })
 
     let i = calls().length
-    const t1 = yield* go(S.advance({ parent: null, input: { text: "ask about li" } }))
+    const t1 = yield* go(S.perform({ kind: "advance", parent: null, input: { text: "ask about li" } }))
     assert.ok(!str(prompts("lookup")[0]).includes("Index:"))
     assert.deepEqual(since(i), ["lookup", "narrate", "record", "record"])
     assert.deepEqual(t1.read, [{ id: "li", layer: 1 }])
@@ -163,7 +164,7 @@ test("scripted turns preserve streaming, state, deliveries, caching and branch e
     i = calls().length
     narrations.push("fire")
     records.push({ state: { bond: 4 }, events: ["strike:hit"] })
-    const t2 = yield* go(S.advance({ parent: t1.id, input: { text: "strike B", note: "NOTE#2" } }))
+    const t2 = yield* go(S.perform({ kind: "advance", parent: t1.id, input: { text: "strike B", note: "NOTE#2" } }))
     assert.equal(stateOf(S.node(t2.id)).bond, 4)
     assert.deepEqual(since(i), ["narrate", "record", "record"])
     assert.deepEqual(S.node(t2.id).playerCatalog, [])
@@ -176,7 +177,7 @@ test("scripted turns preserve streaming, state, deliveries, caching and branch e
     // Turn 3: history carries both lore layers; the previous note and tone are gone; head is byte-identical.
     i = calls().length
     records.push({ state: { bond: 8 }, events: ["NOTE#4"] })
-    const t3 = yield* go(S.advance({ parent: t2.id, input: { text: "speak about Li" } }))
+    const t3 = yield* go(S.perform({ kind: "advance", parent: t2.id, input: { text: "speak about Li" } }))
     const v3 = str(lastNarr())
     assert.deepEqual(t3.read, [{ id: "li", layer: 2 }])
     assert.ok(
@@ -209,7 +210,7 @@ test("scripted turns preserve streaming, state, deliveries, caching and branch e
     // Truncation: one node, prose concatenated, two narrate calls, second prompt ends with the partial as assistant.
     i = calls().length
     narrations.push("cut")
-    const t4 = yield* go(C.advance({ parent: c0.id, input: { text: "more" } }))
+    const t4 = yield* go(C.perform({ kind: "advance", parent: c0.id, input: { text: "more" } }))
     assert.deepEqual(since(i), ["narrate", "narrate", "record", "record"])
     assert.ok(prose(t4).endsWith("partial …and the rest."))
     const resumed = prompts("narrate").at(-1)!.at(-1)!
@@ -219,7 +220,7 @@ test("scripted turns preserve streaming, state, deliveries, caching and branch e
     i = calls().length
     narrations.push("kill")
     records.push({ state: { bond: 16 }, events: ["warmth:close"] })
-    const t5 = yield* go(S.advance({ parent: t3.id, input: { text: "finish him" } }))
+    const t5 = yield* go(S.perform({ kind: "advance", parent: t3.id, input: { text: "finish him" } }))
     assert.equal(since(i).filter((s) => s === "narrate").length, 1)
     assert.match(prose(t5), /KILL/)
     // The band switched: bond reached 8 at t3's record, so t5's head reads the warm fragment and not the cool one.
@@ -230,12 +231,12 @@ test("scripted turns preserve streaming, state, deliveries, caching and branch e
     assert.ok(msgText(prompts("narrate").at(-1)![1]).startsWith(`<fiction>\n${full.fiction[0].text!}\n\n`))
     // nothing to run from: an act of nothing, an edit of nothing
     for (const ex of [
-      yield* Effect.exit(go(S.advance({ parent: t3.id, input: { text: "" } }))),
-      yield* Effect.exit(go(S.edit(t3.id, {}))),
+      yield* Effect.exit(go(S.perform({ kind: "advance", parent: t3.id, input: { text: "" } }))),
+      yield* Effect.exit(go(S.perform({ kind: "edit", node: t3.id }))),
     ])
       assert.ok(ex._tag === "Failure" && /a turn needs input|nothing to edit/.test(String(Cause.squash(ex.cause))))
     i = calls().length
-    const t6 = yield* go(S.advance({ parent: t5.id, input: { text: "rest" } }))
+    const t6 = yield* go(S.perform({ kind: "advance", parent: t5.id, input: { text: "rest" } }))
     assert.ok(!str(lastNarr()).includes("<correction>"))
     // Record events carry into the next turn's lore gate: t5's "warmth:close" opens li's third layer on t6.
     // At four turns on the path the first block (t1, t2) folds.
@@ -254,26 +255,26 @@ test("scripted turns preserve streaming, state, deliveries, caching and branch e
     ) // lore delivered inside the folded range survives in the fold
     // Lore dedupe still sees the folded deliveries; advancing under a ceiling of 0 moves the cut forward.
     i = calls().length
-    const t7 = yield* go(S.advance({ parent: t6.id, input: { text: "speak about Li" } }))
+    const t7 = yield* go(S.perform({ kind: "advance", parent: t6.id, input: { text: "speak about Li" } }))
     assert.deepEqual(since(i), ["narrate", "record", "record"])
     assert.deepEqual(t7.read, [])
-    yield* go(S.advance({ parent: t7.id, input: { text: "wait more" } }))
+    yield* go(S.perform({ kind: "advance", parent: t7.id, input: { text: "wait more" } }))
     const v8 = str(lastNarr())
     assert.ok(!v8.includes(prose(t3)) && v8.includes(prose(t6)))
     // A sibling of t7 re-renders the shorter path under t6, independent of t8's further fold.
-    const t7b = yield* go(S.swipe(t7.id))
+    const t7b = yield* go(S.perform({ kind: "swipe", node: t7.id }))
     const v7b = str(lastNarr())
     assert.deepEqual([t7b.parent, t7b.input], [t6.id, t7.input])
     assert.ok(v7b.includes(prose(t5)) && v7b.includes(prose(t6)) && !v7b.includes(prose(t2)))
 
     // Reword keeps the frozen direction and deliveries under the same parent.
     i = calls().length
-    const w = yield* go(S.reword(t2.id))
+    const w = yield* go(S.perform({ kind: "reword", node: t2.id }))
     assert.deepEqual(since(i), ["narrate", "record", "record"])
     assert.deepEqual([w.parent, w.read, w.deliveries, w.input.note], [t2.parent, t2.read, t2.deliveries, t2.input.note])
     assert.deepEqual([t2.sibling, t7b.sibling, w.sibling], [undefined, "swipe", "reword"]) // which action made it, for a version list
     // a reword with a word to the narrator: it rides as this sibling's note, in the request and on the record
-    const w2 = yield* go(S.reword(t2.id, "plainer"))
+    const w2 = yield* go(S.perform({ kind: "reword", node: t2.id, note: "plainer" }))
     assert.equal(w2.input.note, "NOTE#2\nplainer") // joined to the note the turn already had
     assert.ok(str(lastNarr()).includes("plainer"))
 
@@ -287,7 +288,7 @@ test("scripted turns preserve streaming, state, deliveries, caching and branch e
     }).node!
     assert.equal(stateOf(g).bond, 8)
     i = calls().length
-    const t9 = yield* go(S.advance({ parent: g.turn.id, input: { text: "wait" } }))
+    const t9 = yield* go(S.perform({ kind: "advance", parent: g.turn.id, input: { text: "wait" } }))
     assert.deepEqual(since(i), ["lookup", "narrate", "record", "record"])
     assert.deepEqual(t9.read, [
       { id: "li", layer: 1 },
@@ -304,19 +305,19 @@ test("scripted turns preserve streaming, state, deliveries, caching and branch e
     assert.deepEqual(S.node(t9.id).playerCatalog, []) // nothing under the window is left unread
     assert.ok(str(lastNarr()).includes(full.fiction[2].text!) && str(lastNarr()).includes("G"))
     // A reword reads t9's read back with the window's layers already in it: delivered once, not twice.
-    assert.deepEqual((yield* go(S.reword(t9.id))).read, t9.read)
+    assert.deepEqual((yield* go(S.perform({ kind: "reword", node: t9.id }))).read, t9.read)
     i = calls().length
     for (const t of S.log.nodes.values()) S.node(t.id) // replay: every projection from recorded outputs, no call
     assert.equal(calls().length, i)
     // An opening edited: the player's prose replaces the greeting's in a sibling root, the opening's effects kept, no
     // call made (there is no line or note for record to read the prose against).
-    const ge = yield* go(S.edit(g.turn.id, { text: "G2" }))
+    const ge = yield* go(S.perform({ kind: "edit", node: g.turn.id, text: "G2" }))
     assert.deepEqual([since(i), ge.parent, prose(ge), ge.pre, ge.sibling], [[], null, "G2", g.turn.pre, "edit"])
     assert.equal(stateOf(S.node(ge.id)).bond, 8)
 
     const size = S.log.nodes.size
     const d = yield* go(
-      S.runStage({ kind: "runStage", node: t3.id, stage: "theater", product: ProductId.make("inner") }),
+      S.perform({ kind: "runStage", node: t3.id, stage: "theater", product: ProductId.make("inner") }),
     )
     assert.deepEqual(since(i), ["record"])
     const demanded = str(made().at(-1)!.msgs)
@@ -324,7 +325,7 @@ test("scripted turns preserve streaming, state, deliveries, caching and branch e
     assert.match(demanded, /inner: What the character thought/)
     assert.ok(/^INNER#\d+$/.test(d.theaters.inner as string))
     i = calls().length
-    yield* go(S.runStage({ kind: "runStage", node: t3.id, stage: "theater", product: ProductId.make("options") }))
+    yield* go(S.perform({ kind: "runStage", node: t3.id, stage: "theater", product: ProductId.make("options") }))
     assert.deepEqual(since(i), ["record"])
     assert.equal(S.log.nodes.size, size)
     assert.equal(S.node(t5.id).turn.theaters.inner, undefined)
@@ -333,7 +334,7 @@ test("scripted turns preserve streaming, state, deliveries, caching and branch e
     // ───────── Player actions on a node ─────────
     // Edit settles the player's prose on a sibling of t2, using its frozen pre-turn context.
     i = calls().length
-    const e = yield* go(S.edit(t2.id, { text: "EDITED: the sleeve tears, a crane tattoo" }))
+    const e = yield* go(S.perform({ kind: "edit", node: t2.id, text: "EDITED: the sleeve tears, a crane tattoo" }))
     assert.deepEqual(since(i), ["record", "record"])
     assert.deepEqual(
       [e.parent, e.read, e.input.note, prose(e)],
@@ -343,7 +344,7 @@ test("scripted turns preserve streaming, state, deliveries, caching and branch e
     assert.ok(str(prompts("record").at(-1)!).includes("EDITED"))
     // edit with the line revised and the prose kept: the same sibling shape, the record redone over the new words
     i = calls().length
-    const r = yield* go(S.edit(t2.id, { input: { text: "REVISED line" } }))
+    const r = yield* go(S.perform({ kind: "edit", node: t2.id, input: { text: "REVISED line" } }))
     assert.deepEqual(since(i), ["record", "record"])
     assert.deepEqual(
       [r.parent, r.input.text, prose(r), r.input.note, r.sibling],
@@ -352,26 +353,34 @@ test("scripted turns preserve streaming, state, deliveries, caching and branch e
     assert.ok(str(prompts("record").at(-1)!).includes("REVISED line"))
     // edit whose prose breaks a rule: the player's words stand when record runs
     i = calls().length
-    const v = yield* go(S.edit(t2.id, { text: "EDITED: KILL" }))
+    const v = yield* go(S.perform({ kind: "edit", node: t2.id, text: "EDITED: KILL" }))
     assert.deepEqual([since(i), prose(v)], [["record", "record"], "EDITED: KILL"])
 
     // setField: a patch applied on t3; out-of-range value is refused and leaves node untouched.
     i = calls().length
-    assert.throws(() => S.setField(t3.id, [{ op: "replace", path: "/bond", value: 999 }]))
-    assert.equal(stateOf(S.setField(t3.id, [{ op: "replace", path: "/bond", value: 20 }]).node!).bond, 20)
+    assert.throws(() =>
+      committed(S.perform({ kind: "setField", node: t3.id, patches: [{ op: "replace", path: "/bond", value: 999 }] })),
+    )
+    assert.equal(
+      stateOf(
+        committed(S.perform({ kind: "setField", node: t3.id, patches: [{ op: "replace", path: "/bond", value: 20 }] }))
+          .node!,
+      ).bond,
+      20,
+    )
     assert.equal(calls().length, i)
 
     // Card lore is model-only by default; it never leaks into the player's menu.
     const p0 = S.greet({ text: "G", patches: [{ op: "replace", path: "/bond", value: 8 }] }).node!
     assert.deepEqual(S.node(p0.id).playerCatalog, [])
-    const t10 = yield* go(S.advance({ parent: p0.id, input: { text: "wait" } }))
+    const t10 = yield* go(S.perform({ kind: "advance", parent: p0.id, input: { text: "wait" } }))
     // stop: the player halts the prose while it streams (the signal completes on the first delta). The text so far is the
     // reply, nothing after narrate runs, the node says `stopped`; "go on" is a note child that reads the partial back.
     i = calls().length
     narrations.push("long")
     const halt = makeSignal()
     const t12 = yield* go(
-      S.advance({ parent: t10.id, input: { text: "wait" } }, halt.signal).pipe(
+      S.perform({ kind: "advance", parent: t10.id, input: { text: "wait" } }, halt.signal).pipe(
         Stream.tap((e) => Effect.sync(() => e.kind === "delta" && halt.send({ kind: "stop" }))),
       ),
     )
@@ -379,18 +388,18 @@ test("scripted turns preserve streaming, state, deliveries, caching and branch e
     assert.equal(t12.proseStatus, "stopped")
     assert.ok(prose(t12).startsWith("PROSE#") && prose(t12).length < 100, prose(t12))
     assert.equal(made().findLast((e) => e.phase === "narrate")!.out, prose(t12)) // the narrate call reports what was kept
-    const t13 = yield* go(S.advance({ parent: t12.id, input: { text: "", note: "继续。" } }))
+    const t13 = yield* go(S.perform({ kind: "advance", parent: t12.id, input: { text: "", note: "继续。" } }))
     assert.ok(str(lastNarr()).includes(prose(t12)) && t13.proseStatus === "generated")
 
     // an option is sent as any typed input is (the client fills the box): a child of c0 with that text as its line; on
     // a note card the same send is a direction, never a line in the story
-    const t11 = yield* go(C.advance({ parent: c0.id, input: { text: "O2" } }))
+    const t11 = yield* go(C.perform({ kind: "advance", parent: c0.id, input: { text: "O2" } }))
     assert.deepEqual([t11.parent, t11.input], [c0.id, { text: "O2" }])
-    const n0 = yield* go(N.advance({ parent: null, input: { text: "", note: "开场" } }))
-    const n1 = yield* go(N.advance({ parent: n0.id, input: { text: "", note: "O2" } }))
+    const n0 = yield* go(N.perform({ kind: "advance", parent: null, input: { text: "", note: "开场" } }))
+    const n1 = yield* go(N.perform({ kind: "advance", parent: n0.id, input: { text: "", note: "O2" } }))
     assert.deepEqual(n1.input, { text: "", note: "O2" })
     i = calls().length
-    const q0 = yield* go(Q.advance({ parent: null, input: { text: "hello" } }))
+    const q0 = yield* go(Q.perform({ kind: "advance", parent: null, input: { text: "hello" } }))
     assert.deepEqual([since(i), q0.theaters], [["narrate"], {}])
 
     // ───────── Derived lore counters in the window (§8 item 4), and a card's theater override ─────────
@@ -418,7 +427,7 @@ test("scripted turns preserve streaming, state, deliveries, caching and branch e
       model,
     })
     narrations.push("fire")
-    const a = yield* go(E.advance({ parent: null, input: { text: "wait" } }))
+    const a = yield* go(E.perform({ kind: "advance", parent: null, input: { text: "wait" } }))
     assert.ok(a.read.some((d) => d.id === "echo" && d.layer === 2))
     assert.ok(made().some((e) => e.product === "options" && str(e.msgs).includes("ASK#options")))
 
@@ -427,7 +436,7 @@ test("scripted turns preserve streaming, state, deliveries, caching and branch e
     const lookup = fake((o) => (light++, script(o)))
     const B = makeSession({ card: full, rows: () => player, model: (p) => (p === "lookup" ? lookup : scripted) })
     const before = made().length
-    yield* go(B.advance({ parent: null, input: { text: "about li" } }))
+    yield* go(B.perform({ kind: "advance", parent: null, input: { text: "about li" } }))
     const phases = made()
       .slice(before)
       .map((e) => e.phase)
@@ -448,7 +457,7 @@ test("scripted turns preserve streaming, state, deliveries, caching and branch e
           ? { id: HatId.make(id), name: "h", narrate: { tail: [{ role: "user", text: "HAT-TAIL" }] } }
           : undefined,
     })
-    yield* go(H.advance({ parent: null, input: { text: "about li" } }))
+    yield* go(H.perform({ kind: "advance", parent: null, input: { text: "about li" } }))
     assert.deepEqual(lastNarr().slice(-2).map(msgText), [
       `<writing_tail>\n<item>\nTASTE-TAIL\n</item>\n</writing_tail>`,
       "HAT-TAIL",
@@ -469,7 +478,7 @@ test("scripted turns preserve streaming, state, deliveries, caching and branch e
     })
     i = calls().length
     narrations.push("slop")
-    const p1 = yield* go(P.advance({ parent: null, input: { text: "hello" } }))
+    const p1 = yield* go(P.perform({ kind: "advance", parent: null, input: { text: "hello" } }))
     assert.deepEqual(since(i), ["narrate", "polish", "record", "record"])
     const asked = str(prompts("polish").at(-1)!)
     assert.ok(
@@ -486,12 +495,12 @@ test("scripted turns preserve streaming, state, deliveries, caching and branch e
     polishing = { pack: { ...polishing.pack, lexicon: polishing.pack.lexicon.map((e) => ({ ...e, enabled: false })) } }
     i = calls().length
     narrations.push("slop")
-    const p2 = yield* go(P.advance({ parent: p1.id, input: { text: "hello" } }))
+    const p2 = yield* go(P.perform({ kind: "advance", parent: p1.id, input: { text: "hello" } }))
     assert.deepEqual([since(i), /went white/.test(prose(p2))], [["narrate", "record", "record"], true])
     polishing = { pack: { ...polishing.pack, lexicon: polishing.pack.lexicon.map((e) => ({ ...e, enabled: true })) } }
     // The player's own prose (an edit) is never rewritten, hits or not.
     i = calls().length
-    const p3 = yield* go(P.edit(p1.id, { text: prose(p2) }))
+    const p3 = yield* go(P.perform({ kind: "edit", node: p1.id, text: prose(p2) }))
     assert.deepEqual([since(i), prose(p3)], [["record", "record"], prose(p2)])
     // A stopped stream is not polished: halted past the floor, the hits in the kept prose stand.
     i = calls().length
@@ -499,7 +508,7 @@ test("scripted turns preserve streaming, state, deliveries, caching and branch e
     const enough = makeSignal()
     let streamed = ""
     const p4 = yield* go(
-      P.advance({ parent: p1.id, input: { text: "hello" } }, enough.signal).pipe(
+      P.perform({ kind: "advance", parent: p1.id, input: { text: "hello" } }, enough.signal).pipe(
         Stream.tap((e) =>
           Effect.sync(() => {
             if (e.kind === "delta" && e.part.type === "text-delta") streamed += e.part.text
@@ -537,17 +546,22 @@ test("scripted turns preserve streaming, state, deliveries, caching and branch e
     }
     const tree = makeSession(opts)
     const root = tree.greet({ text: "opening" }).node!.id
-    const branch = yield* go(tree.advance({ parent: root, input: { text: "strike" } }))
-    yield* go(tree.advance({ parent: root, input: { text: "rest" } })) // head is on the other branch
-    const correction = tree.setField(root, [{ op: "replace", path: "/hp", value: 0 }])
+    const branch = yield* go(tree.perform({ kind: "advance", parent: root, input: { text: "strike" } }))
+    yield* go(tree.perform({ kind: "advance", parent: root, input: { text: "rest" } })) // head is on the other branch
+    const correction = committed(
+      tree.perform({ kind: "setField", node: root, patches: [{ op: "replace", path: "/hp", value: 0 }] }),
+    )
     assert.ok(correction.invalidated?.includes(branch.id))
     assert.equal(stateOf(tree.node(branch.id)).hp, 0)
     assert.equal(tree.snapshot().nodes.length, 3)
-    tree.setField(root, [{ op: "replace", path: "/hp", value: 5 }])
+    committed(tree.perform({ kind: "setField", node: root, patches: [{ op: "replace", path: "/hp", value: 5 }] }))
     assert.equal(stateOf(tree.node(branch.id)).hp, 5)
     const reopened = makeSession(opts)
     assert.deepEqual(reopened.snapshot(), tree.snapshot())
-    assert.equal((yield* go(reopened.advance({ parent: branch.id, input: { text: "strike" } }))).parent, branch.id)
+    assert.equal(
+      (yield* go(reopened.perform({ kind: "advance", parent: branch.id, input: { text: "strike" } }))).parent,
+      branch.id,
+    )
 
     // A dynamic opening (#148): a greeting with a note, the player's opening patches on an `x-start` field after the
     // greeting's patches, and the player's note after the card's.
@@ -564,7 +578,7 @@ test("scripted turns preserve streaming, state, deliveries, caching and branch e
     })
     i = calls().length
     const d0 = yield* go(
-      perform(dyn, { kind: "greet", patches: [{ op: "replace", path: "/bond", value: 8 }], note: "a wish" }),
+      dyn.perform({ kind: "greet", patches: [{ op: "replace", path: "/bond", value: 8 }], note: "a wish" }),
     )
     assert.deepEqual(since(i), ["lookup", "narrate", "record", "record"])
     assert.deepEqual(
@@ -581,14 +595,14 @@ test("scripted turns preserve streaming, state, deliveries, caching and branch e
     // Record receives the same direction derived from input.note as narration; its scene still consists of the published prose.
     assert.ok(str(prompts("record").at(-1)!).includes(`Player note: ${d0.input.note}`))
     // a swipe and a reword of the dynamic root keep its opening, and their state is the opened one
-    const ds = yield* go(perform(dyn, { kind: "swipe", node: d0.id }))
-    const dr = yield* go(perform(dyn, { kind: "reword", node: d0.id }))
+    const ds = yield* go(dyn.perform({ kind: "swipe", node: d0.id }))
+    const dr = yield* go(dyn.perform({ kind: "reword", node: d0.id }))
     assert.deepEqual([ds.pre, dr.pre, ds.sibling, dr.sibling], [d0.pre, d0.pre, "swipe", "reword"])
     assert.deepEqual([stateOf(dyn.node(ds.id)).bond, stateOf(dyn.node(dr.id)).bond], [8, 8])
     // a text greeting without a note stays static (no call), the player's opening appended to its patches
     i = calls().length
     const st = yield* go(
-      perform(dyn, { kind: "greet", greeting: 1, patches: [{ op: "replace", path: "/bond", value: 8 }] }),
+      dyn.perform({ kind: "greet", greeting: 1, patches: [{ op: "replace", path: "/bond", value: 8 }] }),
     )
     assert.deepEqual(
       [since(i), prose(st), st.pre],
@@ -596,19 +610,21 @@ test("scripted turns preserve streaming, state, deliveries, caching and branch e
     )
     // the opening's events reach one gate: the narrated root's own, never again on its turn 1; a static root has no gate,
     // so its turn 1 reads them (li offered there, not under the dynamic root)
-    const d1 = yield* go(dyn.advance({ parent: d0.id, input: { text: "wait" } }))
-    const s1 = yield* go(dyn.advance({ parent: st.id, input: { text: "wait" } }))
+    const d1 = yield* go(dyn.perform({ kind: "advance", parent: d0.id, input: { text: "wait" } }))
+    const s1 = yield* go(dyn.perform({ kind: "advance", parent: st.id, input: { text: "wait" } }))
     assert.deepEqual(d1.read, [])
     assert.ok(s1.read.some((d) => d.id === "li" && d.layer === 3))
     // only `x-start` fields: hp is not one
     assert.match(
-      (yield* Effect.flip(Stream.runDrain(dyn.begin({ patches: [{ op: "replace", path: "/hp", value: 5 }] })))).message,
+      (yield* Effect.flip(
+        Stream.runDrain(dyn.perform({ kind: "greet", patches: [{ op: "replace", path: "/hp", value: 5 }] })),
+      )).message,
       /hp|not a field the player sets|start/i,
     )
     // a card with no greetings opens from the player's note alone; with neither, there is nothing to open
     const bare = makeSession({ card: { ...full, greetings: [] }, rows: () => player, model })
-    assert.equal((yield* go(bare.begin({ note: "start here" }))).input.note, "start here")
-    assert.match((yield* Effect.flip(Stream.runDrain(bare.begin({})))).message, /no greeting 0/)
+    assert.equal((yield* go(bare.perform({ kind: "greet", note: "start here" }))).input.note, "start here")
+    assert.match((yield* Effect.flip(Stream.runDrain(bare.perform({ kind: "greet" })))).message, /no greeting 0/)
     // the client sees the note's first line where a greeting has no text, never the note itself
     assert.deepEqual(cardView({ ...full, greetings: [{ note: "line one\nline two" }] }).greetings, [
       { text: "line one" },
@@ -627,7 +643,7 @@ test("scripted turns preserve streaming, state, deliveries, caching and branch e
       },
     })
     const failure = await Effect.runPromise(
-      Effect.flip(Stream.runDrain(session.advance({ parent: null, input: { text: "hello" } }))),
+      Effect.flip(Stream.runDrain(session.perform({ kind: "advance", parent: null, input: { text: "hello" } }))),
     )
     assert.equal(failure, error)
   }

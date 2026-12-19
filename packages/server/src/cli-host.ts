@@ -79,8 +79,6 @@ export interface CliHost {
   detail(id: StoryId, node: NodeId): Promise<TurnDetail>
   trace(id: StoryId, node: NodeId): Promise<unknown>
   note(id: StoryId, node: NodeId, key: string): Promise<NoteText>
-  /** Starts keeping the branch's notes up to `node`; `list` says while it goes on. */
-  dream(id: StoryId, node: NodeId): Promise<unknown>
   /** The story's card as a client draws it (`GET /card`): its channel, the products the merge declares. */
   card(id: StoryId): Promise<CardView>
   /** One command as any caller sends it (`POST /`). */
@@ -271,7 +269,6 @@ export const host = (wire: Wire): CliHost => {
     trace: (id, node) => runApi(api.story.nodeTrace({ headers: storyHeader(id), params: { id: String(node) } })),
     note: (id, node, key) =>
       runApi(api.story.nodeNote({ headers: storyHeader(id), params: { id: String(node) }, query: { key } })),
-    dream: (id, node) => runApi(api.story.dream({ headers: storyHeader(id), params: { id: String(node) } })),
     card: (id) => runApi(api.story.card({ headers: storyHeader(id) })),
     capability: async (name, input, query) => {
       const response = await wire(
