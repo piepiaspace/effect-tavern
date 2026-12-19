@@ -1,17 +1,17 @@
 // The window's budget (#348). Two things bound the window the narrator reads (projection.ts
 // `resolveDeterministicWindow`), and the lesser holds: what the narrate model can hold (its context less the room the
-// reply and the turn's own material need) and the player's own ceiling, the install's with a story's own over it, null
-// leaving it to the model. Neither is stored on the path, so raising either brings back the history that fits at once.
+// reply and the turn's own material need) and the player's own ceiling, the install's (every story's), null leaving it
+// to the model. Neither is stored on the path, so raising either brings back the history that fits at once.
 // The prefix cache is another thing, the provider's (provider cache.ts): it never moves the cut.
 import { Schema } from "effect"
 import type { NodeId } from "./ids.ts"
 
 /** The player's say over the window: a ceiling in tokens, or null for whatever the narrate model holds. The install
- *  keeps one (none: `WINDOW_DEFAULTS.ceiling`); a story may keep its own over it. */
+ *  keeps one, every story's (none: `WINDOW_DEFAULTS.ceiling`). */
 export const WindowSetting = Schema.Struct({ ceiling: Schema.NullOr(Schema.Int.check(Schema.isGreaterThan(0))) })
 export type WindowSetting = typeof WindowSetting.Type
 
-/** What a budget falls back on, as data: the player's ceiling while neither the install nor the story sets one; the
+/** What a budget falls back on, as data: the player's ceiling while the install sets none; the
  *  context of a model that does not say its own; the reply's room when the model does not say its output; the room the
  *  turn's own material takes (its recall, its line, its directions); the stride; the exchanges always kept. */
 export const WINDOW_DEFAULTS = {
@@ -41,8 +41,8 @@ export interface WindowBudget extends WindowBudgetPolicy {
   readonly model: number
   /** The player's ceiling in force; null leaves it to the model. */
   readonly player: number | null
-  /** Whose the player's ceiling is: the story's own, the install's, or the default. */
-  readonly from: "story" | "install" | "default"
+  /** Whose the player's ceiling is: the install's, or the default. */
+  readonly from: "install" | "default"
   /** The bound that holds, the lesser of the two (the player's when they meet). */
   readonly binds: "model" | "player"
 }
@@ -51,10 +51,10 @@ export interface WindowModel {
   readonly contextTokens?: number | undefined
   readonly maxOutputTokens?: number | undefined
 }
-/** The budget from the narrate model and the player's settings: a story's own over the install's over the default. */
+/** The budget from the narrate model and the player's setting: the install's over the default. */
 export const windowBudget = (
   model: WindowModel = {},
-  setting: { readonly story?: WindowSetting | null | undefined; readonly install?: WindowSetting | undefined } = {},
+  setting: { readonly install?: WindowSetting | undefined } = {},
 ): WindowBudget => {
   const context = model.contextTokens ?? WINDOW_DEFAULTS.context
   const room = Math.min(
@@ -62,11 +62,9 @@ export const windowBudget = (
     Math.floor(context / 2),
   )
   const held = Math.max(0, context - room)
-  const [player, from] = setting.story
-    ? [setting.story.ceiling, "story" as const]
-    : setting.install
-      ? [setting.install.ceiling, "install" as const]
-      : [WINDOW_DEFAULTS.ceiling, "default" as const]
+  const [player, from] = setting.install
+    ? [setting.install.ceiling, "install" as const]
+    : [WINDOW_DEFAULTS.ceiling, "default" as const]
   const binds = player !== null && player <= held ? "player" : "model"
   const ceiling = player !== null && binds === "player" ? player : held
   return {

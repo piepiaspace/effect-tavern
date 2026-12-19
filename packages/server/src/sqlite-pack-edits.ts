@@ -11,7 +11,6 @@ import { STORY_LIST_BY_ID } from "./sqlite-queries.ts"
 import { objects, storyRow } from "./sqlite-view.ts"
 import type { StoredStory } from "@effect-tavern/runtime/src/library.ts"
 import { PIPELINE_STAGES, type PipelinePolicy } from "@effect-tavern/runtime/src/plan.ts"
-import type { WindowSetting } from "@effect-tavern/runtime/src/budget.ts"
 
 import { MissingPack } from "./errors.ts"
 export { MissingPack } from "./errors.ts"
@@ -83,7 +82,6 @@ export function patchStory(
     pack?: PackId | null
     follow?: true
     policy?: PipelinePolicy | null
-    budget?: WindowSetting | null
   },
   checkPersona: boolean,
 ): StoredStory | undefined {
@@ -100,8 +98,6 @@ export function patchStory(
     const declared = change.policy && PIPELINE_STAGES.some((stage) => change.policy![stage] !== undefined)
     steps.push(run("update story set policy=? where id=?", declared ? JSON.stringify(change.policy) : null, id))
   }
-  if (change.budget !== undefined)
-    steps.push(run("update story set budget=? where id=?", change.budget && JSON.stringify(change.budget), id))
   if (change.persona !== undefined)
     steps.push(run("update story set persona=?, yields=0 where id=?", change.persona, id))
   if (change.follow)

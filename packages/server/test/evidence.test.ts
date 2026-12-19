@@ -14,6 +14,7 @@ import type { Turn } from "@effect-tavern/runtime/src/journal.ts"
 import * as Log from "@effect-tavern/runtime/src/log.ts"
 import { open } from "../src/data.ts"
 import { openSqlite } from "../src/sqlite.ts"
+import { latest } from "../src/sqlite-schema.ts"
 
 const makeTurn = (id: number, parent: number | null, text: string, prose: string, note?: string): Turn => ({
   id: NodeId.make(id),
@@ -315,7 +316,7 @@ test("SQLite v25 migration strips residual memory: resources from node deliverie
     rawDb
       .query("insert into node (story, id, parent, json) values (?, ?, ?, ?)")
       .run(storyId, 0, null, JSON.stringify(legacyNode))
-    rawDb.exec("alter table story drop column policy; alter table story drop column budget; pragma user_version = 24")
+    rawDb.exec("alter table story drop column policy; pragma user_version = 24")
     rawDb.close()
 
     // Re-open to trigger v25 migration
@@ -329,7 +330,7 @@ test("SQLite v25 migration strips residual memory: resources from node deliverie
       upgraded.close()
     }
     const checkDb = new Database(file)
-    assert.equal(checkDb.query("pragma user_version").values()[0][0], 33)
+    assert.equal(checkDb.query("pragma user_version").values()[0][0], latest)
     checkDb.close()
   } finally {
     rmSync(dir, { recursive: true, force: true })

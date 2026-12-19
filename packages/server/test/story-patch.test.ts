@@ -80,6 +80,7 @@ test("PATCH /stories/:id writes one story's metadata and answers its row alone, 
     { color: "red" },
     { starred: "yes" },
     { dreaming: false }, // the old switch is no field
+    { budget: { ceiling: 6000 } }, // nor a window ceiling of the story's own: the install's is every story's
     { policy: "off" },
     { policy: { dream: "off" } },
     { policy: { dreaming: false } }, // a stage the policy does not name

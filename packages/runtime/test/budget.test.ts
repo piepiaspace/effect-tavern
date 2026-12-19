@@ -1,5 +1,5 @@
-// The window's budget (budget.ts): the lesser of what the narrate model holds and the player's ceiling, the story's own
-// over the install's over the default; raising either brings back the history that fits at once.
+// The window's budget (budget.ts): the lesser of what the narrate model holds and the player's ceiling, the install's
+// over the default; raising either brings back the history that fits at once.
 import assert from "node:assert/strict"
 import { test } from "vite-plus/test"
 import { windowBudget, WINDOW_DEFAULTS } from "../src/budget.ts"
@@ -39,20 +39,17 @@ test("the model holds its context less the reply's and the turn's room; the play
       [16_000, "model"],
     ],
   )
-  // the story's own over the install's over the default; null leaves it to the model
-  const install = { ceiling: 20_000 }
+  // the install's over the default; null leaves it to the model
   assert.deepEqual(
     [
-      windowBudget({}, { install }),
-      windowBudget({}, { install, story: { ceiling: 30_000 } }),
-      windowBudget({}, { install, story: { ceiling: null } }),
-      windowBudget({}, { install, story: null }),
+      windowBudget({}),
+      windowBudget({}, { install: { ceiling: 20_000 } }),
+      windowBudget({}, { install: { ceiling: null } }),
     ].map((b) => [b.ceiling, b.from, b.binds]),
     [
+      [48_000, "default", "player"],
       [20_000, "install", "player"],
-      [30_000, "story", "player"],
-      [112_000, "story", "model"],
-      [20_000, "install", "player"],
+      [112_000, "install", "model"],
     ],
   )
   assert.equal(windowBudget({}, { install: { ceiling: 112_000 } }).binds, "player", "where they meet, the player's")

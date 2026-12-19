@@ -10,6 +10,7 @@ import { open } from "../src/data.ts"
 import { migrateNodeSearch } from "../src/sqlite-search.ts"
 import { historyOf } from "@effect-tavern/runtime/src/history.ts"
 import type { Turn } from "@effect-tavern/runtime/src/journal.ts"
+import { latest } from "../src/sqlite-schema.ts"
 
 interface TestNode {
   id: NodeId
@@ -102,7 +103,7 @@ test("v20 → v21 backfill matches live v21 writes and passes FTS5 rank=1 integr
       drop trigger if exists node_text_au;
       drop table if exists node_fts;
       drop table if exists node_text;
-      alter table story drop column policy; alter table story drop column budget;
+      alter table story drop column policy;
       pragma user_version = 20;
     `)
     raw.query("insert into story (id, card, head, next, updated, turns) values (1, 'wuxia', 3, 5, 1, 3)").run()
@@ -285,7 +286,7 @@ test("v32 → v33: a node's told lines join its search text as a live write read
     const db = new Database(file)
     // the library as v32 left it: no told column, the index over three
     db.exec(`drop trigger node_text_ai; drop trigger node_text_ad; drop trigger node_text_au; drop table node_fts;
-      alter table node_text drop column told; alter table story drop column policy; alter table story drop column budget;
+      alter table node_text drop column told; alter table story drop column policy;
       alter table story add column dreaming integer; pragma user_version = 32`)
     db.prepare("insert into story (id, card, head, next, updated, turns) values (1, 'c1', 4, 5, 1, 2)").run()
     for (const n of nodes)
@@ -301,7 +302,7 @@ test("v32 → v33: a node's told lines join its search text as a live write read
     try {
       const raw = new Database(file)
       try {
-        assert.equal(raw.query("pragma user_version").values()[0][0], 33)
+        assert.equal(raw.query("pragma user_version").values()[0][0], latest)
         const rows = raw
           .query(
             "select t.told, n.json from node_text t join node n on n.story = t.story and n.id = t.node order by t.node",

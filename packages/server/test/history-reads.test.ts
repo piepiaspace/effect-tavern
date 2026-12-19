@@ -104,7 +104,6 @@ test("the reading copy keeps what a silent step told and leaves out the line of 
     title: "雾港",
     starred: false,
     policy: null,
-    budget: null,
     persona: null,
     pack: null,
     updated: 0,

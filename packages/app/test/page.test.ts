@@ -24,6 +24,7 @@ import { bunPreparePure, bunRunCodeModeEffect } from "../../runtime/support/sand
 import { open } from "../../server/src/data.ts"
 import { checkpointObject, checkpointValue } from "../../server/src/checkpoint.ts"
 import { migrateStoryPolicy } from "../../server/src/sqlite-story-policy.ts"
+import { latest } from "../../server/src/sqlite-schema.ts"
 
 let code: string
 beforeAll(async () => {
@@ -739,10 +740,11 @@ const verifyOrigin = async (schemeOrigin: string, locationOrigin = new URL(`${sc
     body: JSON.stringify({ kind: "greet" }),
   })
   assert.match(await told.text(), /^event: change$/m)
-  // the library's migrations crossed the bridge in full, v18's stage outcomes (#308), v21's FTS5 search (#321), and v24's state tree (#331) among them, none nested in another
-  assert.equal(db.query("pragma user_version").values()[0][0], 33)
+  // the library's migrations crossed the bridge in full, v18's stage outcomes (#308), v21's FTS5 search (#321), v24's state tree (#331) and v34's recent window (#350) among them, none nested in another
+  assert.equal(db.query("pragma user_version").values()[0][0], latest)
   assert.ok(statements.some((s) => s.sql.includes("'$.stages'")))
   assert.ok(statements.some((s) => s.sql.includes("node_fts")))
+  assert.ok(statements.some((s) => s.sql.includes("drop column budget")))
 
   // The bridge budgets, on a story with a pack and a persona of its own.
   const story = { ...json, "x-tavern-story": String(made.current) }

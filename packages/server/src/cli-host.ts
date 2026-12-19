@@ -65,12 +65,10 @@ export interface CliHost {
   wearName(story: StoryId, user: string): Promise<void>
   /** Set a story's stage policy whole (`null` clears it: every stage follows the card). */
   setPolicy(id: StoryId, policy: PipelinePolicy | null): Promise<StoryRow>
-  /** The install's window budget (a story's rides its view, `card`). */
+  /** The install's window budget, every story's (a story's cut rides its view, `card`). */
   budget(): Promise<WindowView>
   /** The install's ceiling (`undefined`: the default), written into the routing row beside what it holds. */
   setBudget(budget: WindowSetting | undefined): Promise<void>
-  /** A story's own ceiling (`null`: the install's). */
-  setStoryBudget(id: StoryId, budget: WindowSetting | null): Promise<StoryRow>
   drop(id: StoryId): Promise<void>
   export(id: StoryId, format: "md" | "json"): Promise<string>
   /** A story's log as `GET /nodes` answers it, with the revision it stands at. */
@@ -256,8 +254,6 @@ export const host = (wire: Wire): CliHost => {
       const { budget: _, ...rest } = await runApi(api.settings.routing())
       await runApi(api.settings.setRouting({ payload: budget ? { ...rest, budget } : rest }))
     },
-    setStoryBudget: async (id, budget) =>
-      (await runApi(api.stories.patch({ params: { id: String(id) }, payload: { budget } }))).story,
     drop: async (id) => {
       await runApi(api.stories.remove({ params: { id: String(id) }, headers: {} }))
     },

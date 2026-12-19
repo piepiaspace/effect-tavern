@@ -7,6 +7,7 @@ import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { open } from "../src/data.ts"
 import { checkpointObject, checkpointValue } from "../src/checkpoint.ts"
+import { latest } from "../src/sqlite-schema.ts"
 // v17 → v18 (sqlite-schema.ts `migrateTurnStages`): every pair of the old settlement
 // and passage statuses becomes the node's stage outcomes, a running one ("pending") none; the five old keys and the
 // "cap" end are gone; the rest of the node and the calls filed under it stay as they were.
@@ -41,12 +42,12 @@ test("v25 libraries receive the v26 routing and stage cleanup", () => {
     db.query("insert into node(story,id,parent,json) values(1,1,0,?)").run(
       JSON.stringify({ id: 1, parent: 0, stages: { check: { status: "committed" } } }),
     )
-    db.exec("alter table story drop column policy; alter table story drop column budget; pragma user_version=25")
+    db.exec("alter table story drop column policy; pragma user_version=25")
     db.close()
     open(file).close()
     const after = new Database(file)
     try {
-      assert.equal(after.query("pragma user_version").values()[0][0], 33)
+      assert.equal(after.query("pragma user_version").values()[0][0], latest)
       assert.deepEqual(JSON.parse((after.query("select json from routing").get() as { json: string }).json), {
         default: model,
         stages: { record: model },
@@ -143,12 +144,12 @@ test("v17 → v18: every old settlement and passage status becomes the node's st
         JSON.stringify({ phase: "record" }),
       )
     })
-    db.exec("alter table story drop column policy; alter table story drop column budget; pragma user_version = 17")
+    db.exec("alter table story drop column policy; pragma user_version = 17")
     db.close()
 
     open(file).close()
     const after = new Database(file)
-    assert.equal(after.query("pragma user_version").values()[0][0], 33)
+    assert.equal(after.query("pragma user_version").values()[0][0], latest)
     const rows = after.query("select id, json from node where story = 1 order by id").all() as {
       id: number
       json: string
@@ -219,12 +220,12 @@ test("v28 libraries lose the director whole: the card's spec, a node's notebook 
         stages: { direct: { status: "failed" }, record: { status: "committed" } },
       }),
     )
-    db.exec("alter table story drop column policy; alter table story drop column budget; pragma user_version=28")
+    db.exec("alter table story drop column policy; pragma user_version=28")
     db.close()
     open(file).close()
     const after = new Database(file)
     try {
-      assert.equal(after.query("pragma user_version").values()[0][0], 33)
+      assert.equal(after.query("pragma user_version").values()[0][0], latest)
       const { director: _, ...kept } = card
       assert.deepEqual(JSON.parse((after.query("select json from card").get() as { json: string }).json), kept)
       // the anchor is cut the same way: the card stays clean against it, and the old body is collected

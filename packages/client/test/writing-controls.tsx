@@ -86,7 +86,7 @@ export async function verifyWritingControls(agent: ReturnType<typeof createAgent
       // the story's plan as the server resolves it, the story's policy over the card's default
       ...(inStory && {
         plan: standingPlan({ story: storyRow.policy ?? undefined }),
-        window: { budget: windowBudget({}, { story: storyRow.budget }), cut: { tokens: 0 } },
+        window: { budget: windowBudget(), cut: { tokens: 0 } },
       }),
     }
   }
@@ -133,7 +133,6 @@ export async function verifyWritingControls(agent: ReturnType<typeof createAgent
     if (init?.method === "PATCH" && path === "/stories/3") {
       if ("pack" in body) storyRow = { ...storyRow, pack: body.pack }
       if ("policy" in body) storyRow = { ...storyRow, policy: body.policy }
-      if ("budget" in body) storyRow = { ...storyRow, budget: body.budget }
       return Response.json({ story: storyRow })
     }
     if (path === "/cards/blank/toggle") {

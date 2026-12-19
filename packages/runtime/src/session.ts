@@ -47,7 +47,7 @@ export const Pair = Schema.Struct({ provider: ProviderId, model: ModelId })
 export const Routing = Schema.Struct({
   default: Schema.optionalKey(Pair),
   hat: Schema.optionalKey(StoredHatId),
-  /** The player's window ceiling for every story that keeps none of its own (projection.ts `windowBudget`). */
+  /** The player's window ceiling, every story's: the install's one (budget.ts `windowBudget`). */
   budget: Schema.optionalKey(WindowSetting),
   stages: Schema.optionalKey(
     Schema.Struct(Object.fromEntries([...phases, "author"].map((p) => [p, Schema.optionalKey(Pair)]))),

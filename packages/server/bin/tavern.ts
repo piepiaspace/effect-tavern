@@ -28,7 +28,7 @@ import {
 import { runScenario } from "@effect-tavern/runtime/support/scenario.ts"
 import { decodeCard, type Card } from "@effect-tavern/runtime/src/card.ts"
 import { PIPELINE_STAGES, type PipelineStage } from "@effect-tavern/runtime/src/plan.ts"
-import type { WindowSetting, WindowView } from "@effect-tavern/runtime/src/budget.ts"
+import { WINDOW_DEFAULTS, type WindowSetting, type WindowView } from "@effect-tavern/runtime/src/budget.ts"
 import { Cause, Console, Effect, Exit, Option, Schema } from "effect"
 import { Argument, CliConfig, CliError, CliOutput, Command, Flag, GlobalFlag } from "effect/cli"
 import { existsSync, unlinkSync } from "node:fs"
@@ -552,23 +552,15 @@ const tree = (world: World) => {
       : Option.none()
   }
   const policyWord = (v: boolean | undefined) => (v === undefined ? "card" : v ? "on" : "off")
-  /** A ceiling as typed: tokens, `model` (whatever the model holds), or `follow` (the layer below: undefined). */
-  const ceilingOf =
-    (follow: string) =>
-    (s: string): Option.Option<WindowSetting | undefined> =>
-      s === follow
-        ? Option.some(undefined)
-        : s === "model"
-          ? Option.some({ ceiling: null })
-          : /^[1-9]\d*$/.test(s)
-            ? Option.some({ ceiling: Number(s) })
-            : Option.none()
-  const ceilingArg = (follow: string, below: string) =>
-    Argument.String(`tokens|model|${follow}`).pipe(
-      Argument.filterMap(ceilingOf(follow), (s) => `${s} is not a token count, model or ${follow}`),
-      Argument.withDescription(`the player's ceiling in tokens, model (whatever it holds), or ${follow} (${below})`),
-      Argument.optional,
-    )
+  /** A ceiling as typed: tokens, `model` (whatever the model holds), or `default` (none stored: undefined). */
+  const ceilingOf = (s: string): Option.Option<WindowSetting | undefined> =>
+    s === "default"
+      ? Option.some(undefined)
+      : s === "model"
+        ? Option.some({ ceiling: null })
+        : /^[1-9]\d*$/.test(s)
+          ? Option.some({ ceiling: Number(s) })
+          : Option.none()
   /** The resolved budget and, for a story, its cut, one line each. */
   const budgetLines = ({ budget: b, cut }: WindowView) => [
     `ceiling\t${b.ceiling} (${b.binds === "model" ? "the model's" : `${b.from}'s`})`,
@@ -577,7 +569,7 @@ const tree = (world: World) => {
     ...(cut ? [`window\t${cut.tokens}${cut.cutAfter === undefined ? "" : `, after #${cut.cutAfter}`}`] : []),
   ]
   const story = Command.make("story").pipe(
-    Command.withDescription("Stories: create, list, read, do, export, policy, budget, remove"),
+    Command.withDescription("Stories: create, list, read, do, export, policy, window, remove"),
     Command.withSubcommands([
       Command.make(
         "new",
@@ -691,18 +683,14 @@ const tree = (world: World) => {
           "Show a story's stage policy and the plan a line at its head would run (each stage on or off, and what decided it), or set stages of the policy (stage=on|off|card)",
         ),
       ),
-      Command.make("budget", { id: storyId, set: ceilingArg("install", "the install's") }, ({ id, set }) =>
+      Command.make("window", { id: storyId }, ({ id }) =>
         hosted(async (host, c) => {
-          const story = StoryId.make(id)
-          if (Option.isSome(set)) await host.setStoryBudget(story, set.value ?? null)
           // the window a line at the head would read, as the story's view carries it (resolved on the server)
-          const { window: view } = await host.card(story)
+          const { window: view } = await host.card(StoryId.make(id))
           if (!view) throw new Error(`no story ${id}`)
           out(c.json ? JSON.stringify({ id, ...view }) : [`Story ${id}`, ...budgetLines(view)].join("\n"))
         }),
-      ).pipe(
-        Command.withDescription("Show a story's context budget and cut, or set its ceiling (tokens|model|install)"),
-      ),
+      ).pipe(Command.withDescription("Show the window a story's next line reads: the install's budget and its cut")),
       Command.make("remove", { id: storyId }, ({ id }) =>
         hosted(async (host, c) => {
           await host.drop(StoryId.make(id))
@@ -712,14 +700,23 @@ const tree = (world: World) => {
     ]),
   )
 
-  const budgeting = Command.make("budget", { set: ceilingArg("default", "48000 tokens") }, ({ set }) =>
+  const ceiling = Argument.String("tokens|model|default").pipe(
+    Argument.filterMap(ceilingOf, (s) => `${s} is not a token count, model or default`),
+    Argument.withDescription(
+      `the player's ceiling in tokens, model (whatever it holds), or default (${WINDOW_DEFAULTS.ceiling} tokens)`,
+    ),
+    Argument.optional,
+  )
+  const budgeting = Command.make("budget", { set: ceiling }, ({ set }) =>
     hosted(async (host, c) => {
       if (Option.isSome(set)) await host.setBudget(set.value)
       const view = await host.budget()
       out(c.json ? JSON.stringify(view) : budgetLines(view).join("\n"))
     }),
   ).pipe(
-    Command.withDescription("Show the install's context budget, or set the player's ceiling (tokens|model|default)"),
+    Command.withDescription(
+      "Show the context budget every story reads under, or set the player's ceiling (tokens|model|default)",
+    ),
   )
 
   const playing = Command.make(

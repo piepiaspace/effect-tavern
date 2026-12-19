@@ -4,10 +4,10 @@ import assert from "node:assert/strict"
 import { mkdtempSync, rmSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
-import { StoryId } from "@effect-tavern/runtime/src/ids.ts"
 import { open } from "../src/data.ts"
-// sqlite-story-policy.ts `migrateWindowBudget`: a library whose routing keeps a fold ratio opens with the ceiling that
-// ratio resolved to on its narrate model, the ratio gone, and each story with a budget of its own to set (null).
+// sqlite-story-policy.ts `migrateWindowBudget` (v32 → v33): a library whose routing keeps a fold ratio opens with the
+// ceiling that ratio resolved to on its narrate model, the ratio gone; v34 keeps that ceiling as it is
+// (recent-window-migration.test.ts).
 
 const provider = (contextTokens: number) =>
   JSON.stringify({
@@ -26,17 +26,17 @@ const opened = (routing: Record<string, unknown>, contextTokens?: number) => {
   try {
     open(file).close()
     const db = new Database(file)
-    const version = db.query("pragma user_version").values()[0][0] as number
-    db.exec(`alter table story drop column policy; alter table story drop column budget;
-      alter table story add column dreaming integer; pragma user_version = ${version - 1}`)
+    // the v32 shape: a story's dreaming switch, no policy
+    db.exec(
+      `alter table story drop column policy; alter table story add column dreaming integer; pragma user_version = 32`,
+    )
     if (contextTokens !== undefined)
       db.query("insert into provider(id,name,json) values('p','P',?)").run(provider(contextTokens))
     db.query("insert or replace into routing(id,json) values(1,?)").run(JSON.stringify(routing))
-    db.query("insert into story(id,card,head,next,updated) values(1,'c',0,1,1)").run()
     db.close()
     const data = open(file)
     try {
-      return { routing: data.routing.read(), story: data.stories.get(StoryId.make(1))?.budget }
+      return data.routing.read()
     } finally {
       data.close()
     }
@@ -49,16 +49,13 @@ const pair = { default: { provider: "p", model: "m" } }
 
 test("a fold ratio becomes the ceiling it resolved to on the narrate model, once", () => {
   // 0.25 of 128K: 32000 less its reserve, under the old 48K cap
-  assert.deepEqual(opened({ ...pair, foldThreshold: 0.25 }, 128_000), {
-    routing: { ...pair, budget: { ceiling: 24_000 } },
-    story: null,
-  })
+  assert.deepEqual(opened({ ...pair, foldThreshold: 0.25 }, 128_000), { ...pair, budget: { ceiling: 24_000 } })
   // a ratio of 1 never cut: the model holds what it holds
-  assert.deepEqual(opened({ ...pair, foldThreshold: 1 }, 128_000).routing, { ...pair, budget: { ceiling: null } })
-  // one that reached the old cap is the default now: nothing stored
-  assert.deepEqual(opened({ ...pair, foldThreshold: 0.75 }, 200_000).routing, pair)
+  assert.deepEqual(opened({ ...pair, foldThreshold: 1 }, 128_000), { ...pair, budget: { ceiling: null } })
+  // one that reached the old cap was on the default of the day: nothing stored, it follows the default
+  assert.deepEqual(opened({ ...pair, foldThreshold: 0.75 }, 200_000), pair)
   // no model to read: the default context the ratio was a share of
-  assert.deepEqual(opened({ foldThreshold: 0.3 }).routing, { budget: { ceiling: 30_400 } })
+  assert.deepEqual(opened({ foldThreshold: 0.3 }), { budget: { ceiling: 30_400 } })
   // no ratio: the routing as it was
-  assert.deepEqual(opened(pair, 128_000).routing, pair)
+  assert.deepEqual(opened(pair, 128_000), pair)
 })

@@ -6,6 +6,7 @@ import { mkdtempSync, rmSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { open } from "../src/data.ts"
+import { latest } from "../src/sqlite-schema.ts"
 // v32 → v33 (sqlite-causal-nodes.ts): a node's four folded slots become its facts by source, its `end` its prose
 // status and `over`, a turn's lookup is marked settled unless it stopped before any prose, and a turn carries the plan
 // it ran under (a laid node none); every other key and every call filed under the node stay as they were.
@@ -73,9 +74,7 @@ test("v32 → v33: each node's facts by source, its prose status and its over, e
     db.prepare("insert into card (id, title, json, updated) values ('quiet', 'quiet', ?, 1)").run(
       JSON.stringify({ id: "quiet", fiction: [], greetings: [], lore: [], guard: [], memory: { dreaming: false } }),
     )
-    db.exec(
-      "alter table story drop column policy; alter table story drop column budget; alter table story add column dreaming integer",
-    )
+    db.exec("alter table story drop column policy; alter table story add column dreaming integer")
     for (const [story, card, dreaming] of [
       [2, "quiet", null],
       [3, "quiet", 1],
@@ -97,7 +96,7 @@ test("v32 → v33: each node's facts by source, its prose status and its over, e
     open(file).close()
     const after = new Database(file)
     try {
-      assert.equal(after.query("pragma user_version").values()[0][0], 33)
+      assert.equal(after.query("pragma user_version").values()[0][0], latest)
       const node = (id: number, story = 1) =>
         JSON.parse(
           (after.query("select json from node where story = ? and id = ?").get(story, id) as { json: string }).json,

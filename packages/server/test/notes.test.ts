@@ -13,6 +13,7 @@ import { chat } from "../../runtime/test/cards/index.ts"
 import { open } from "../src/data.ts"
 import { library } from "../src/library.ts"
 import { noteSteps } from "../src/sqlite-notes.ts"
+import { latest } from "../src/sqlite-schema.ts"
 
 const model = () => fake(() => ({ text: "" }))
 const withLibrary = (
@@ -148,14 +149,12 @@ test("v27 gains note_ref and keeps every blob it had", () => {
     lib.abort()
     first.close()
     const raw = new Database(path)
-    raw.exec(
-      "drop table note_ref; alter table story drop column policy; alter table story drop column budget; pragma user_version = 27",
-    )
+    raw.exec("drop table note_ref; alter table story drop column policy; pragma user_version = 27")
     const blobs = raw.query("select hash from blob order by hash").values()
     raw.close()
     const data = open(path)
     const db = new Database(path, { readonly: true })
-    assert.equal(db.query("pragma user_version").values()[0][0], 33)
+    assert.equal(db.query("pragma user_version").values()[0][0], latest)
     assert.deepEqual(db.query("select hash from blob order by hash").values(), blobs)
     assert.equal(data.store<Turn>(story).read()!.nodes.length, 1)
     db.close()
