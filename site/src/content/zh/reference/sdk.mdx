@@ -65,10 +65,11 @@ for await (const event of session.execute({ kind: "advance", input: { text: "Kno
 3. 边写边出的正文。
 4. 每个落地的节点。
 
-失败是最后一个事件，不会作为错误抛出。一次运行还没结束时再发命令，会得到 `busy`。会话上还有两个方法：
+失败是最后一个事件，不会作为错误抛出。一次运行还没结束时再发命令，会得到 `busy`。会话上还有三个方法：
 
 - `stop(runId?)` 停止一次运行。
 - `timeline()` 读出所有节点。
+- `previewAct(action, given?)` 预演 `act` 此刻会走的一步，什么都不写：宿主拿它回答视图的 `tavern.previewAct`。
 
 `createStorySession({ tavern: tavern(url), story: id })` 打开酒馆里的一个故事，用法相同。
 

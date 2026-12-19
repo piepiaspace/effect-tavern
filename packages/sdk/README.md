@@ -94,7 +94,7 @@ It yields what the command does, in order:
 
 A failure is the last event. It is never thrown.
 
-`stop(runId?)` stops a run, and `timeline()` reads the story. To use a story a tavern holds, call `createStorySession({ tavern: tavern(url), story: id })`.
+`stop(runId?)` stops a run, `timeline()` reads the story, and `previewAct(action)` shows the move `act` would make now, writing nothing (a view's `tavern.previewAct`). To use a story a tavern holds, call `createStorySession({ tavern: tavern(url), story: id })`.
 
 A store has one holder at a time: never open two live sessions over one store. To keep a story somewhere else, implement `StoryStore` with the same rule.
 
