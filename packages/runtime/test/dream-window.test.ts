@@ -24,7 +24,7 @@ test("a fresh turn leaving a small window starts a dream under 16,000 tokens, an
   const s = makeSession({
     card: { ...chat, theaters: [] },
     rows: () => ({}),
-    policy,
+    budget: policy,
     model: () =>
       fake((call) => {
         if (isDream(call)) return { text: fail ? "invalid" : "{}" }
@@ -35,7 +35,7 @@ test("a fresh turn leaving a small window starts a dream under 16,000 tokens, an
   const run = (events: Events | undefined) => Effect.runPromise(Stream.runDrain(events!))
   const act = async (parent: NodeId) =>
     (await Effect.runPromise(outcome(s.perform({ kind: "advance", parent, input: { text: "向前。" } })))).id
-  const cut = () => s.standing({}, undefined, policy).cut.cutAfter
+  const cut = () => s.standing({}, undefined, () => policy, undefined).window.cut.cutAfter
   const fresh = (head: NodeId) => freshTokens(freshTurns(Log.chain(s.log, head)))
 
   // while the window holds every turn, a few scenes start nothing

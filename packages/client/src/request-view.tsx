@@ -55,9 +55,8 @@ const KIND_LABEL: Record<SourceKind, Key> = {
   runtime: "promptTree.kindRuntime",
 }
 
-const BP_LABEL: Record<"head" | "summary" | "history", Key> = {
+const BP_LABEL: Record<"head" | "history", Key> = {
   head: "promptTree.bpHead",
-  summary: "promptTree.bpSummary",
   history: "promptTree.bpHistory",
 }
 
@@ -82,7 +81,7 @@ const SOURCE_GLYPH: Record<SourceKind, Component<{ "aria-hidden"?: "true" }>> = 
 }
 
 const kindLabel = (k: SourceKind) => t(KIND_LABEL[k])
-const bpLabel = (z: "head" | "summary" | "history") => t(BP_LABEL[z])
+const bpLabel = (z: "head" | "history") => t(BP_LABEL[z])
 const destLabel = (dest: SourceDestination) =>
   !dest.ok ? "" : t(dest.target ? DEST_LABEL[dest.target.kind] : "promptTree.jumpEditor")
 
@@ -142,7 +141,6 @@ export const SourceDetailCard = (props: {
     if (s.hatSlot && s.hatSlot !== lbl) out.push(`${s.hatStage ?? "narrate"}.${s.hatSlot}`)
     if (s.path && s.path !== lbl && !out.includes(s.path)) out.push(s.path)
     if (s.nodeId !== undefined) out.push(`#${s.nodeId}${s.nodes && s.nodes.to !== s.nodeId ? `–#${s.nodes.to}` : ""}`)
-    if (s.summaryRange) out.push(`#${s.summaryRange.from}–#${s.summaryRange.to}`)
     return out
   }
   return (

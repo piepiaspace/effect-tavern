@@ -1,22 +1,17 @@
-// Keeping what slides out of the window, in the background (context-engine/dream.ts). Two jobs, one node each:
-//  - handoff: once the window's tail past its last handoff passes the prewarm mark, a prose handoff of the branch up to
-//    the node, for the cut ahead to rest on (projection.ts `resolveDeterministicWindow`). It is kept whether or not the
-//    story dreams: the window is cut either way.
-//  - dream: the branch's notes from the turns since the last dream, once enough has happened, once the oldest of those
-//    turns has left the window the next turn reads (a small window outruns the token mark: what leaves it unkept is
-//    out of the narrator's sight and out of recall alike), or the player asks. A plan whose `dream` is closed there
-//    starts none on its own.
-// Both are offstage calls: a plan whose `offstage` is closed at the node starts neither (run.ts `planAt`).
-// Both ask direct's model with the standing context and their own reference, outside any turn: a request of theirs is
-// a one-shot and writes no cache (provider cache.ts), a dream's sandbox loop a burst (sandbox-session.ts).
-// Neither is ended by a turn's Stop: only by its fiber's interruption (story-turn.ts), which forgets that it was tried.
+// Keeping the branch's notes, in the background (context-engine/dream.ts): a dream over the turns since the last one,
+// once enough has happened, once the oldest of those turns has left the window the next turn reads (a small window
+// outruns the token mark: what leaves it unkept is out of the narrator's sight and out of recall alike), or the player
+// asks, on its node. The history outside the window is never folded or replaced:
+// it stays in the log, the search index and the notes, and comes back word for word when the window grows. A dream is
+// an offstage call: a plan whose `offstage` is closed at the node starts none, nor one whose `dream` is (run.ts
+// `planAt`). It asks direct's model with the standing context and its own reference, outside any turn: each request is
+// a one-shot and writes no cache (provider cache.ts), its sandbox loop a burst (sandbox-session.ts). It is not ended by
+// a turn's Stop: only by its fiber's interruption (story-turn.ts), which forgets that it was tried.
 import { Effect } from "effect"
 import { DREAM_AFTER_TOKENS, freshTokens, freshTurns } from "../../context-engine/dream.ts"
 import type { createContextEngine } from "../../context-engine/index.ts"
 import { mergeNoteOps } from "../../context-engine/notes.ts"
 import { dreamOn, dreamSlice } from "../../capabilities/dream.ts"
-import { compactHandoff, handoffWindow } from "../../capabilities/handoff.ts"
-import { staged } from "../../fragment.ts"
 import type { NodeId } from "../../ids.ts"
 import type { ExecutionPlan } from "../../plan.ts"
 import { Rejected } from "../../rejected.ts"
@@ -36,7 +31,7 @@ export const dreamerFor = (
   story: StoryLog,
   calls: ReturnType<typeof callsFor>,
   contextEngine: ReturnType<typeof createContextEngine>,
-  /** The plan at a node (run.ts `planAt`): its `offstage` opens the handoff, its `dream` the story's own dreams. */
+  /** The plan at a node (run.ts `planAt`): its `dream` opens the story's own dreams. */
   planAt: (id: NodeId) => ExecutionPlan["stages"],
 ) => {
   /** Whether the story dreams after `base`: the plan there opens `dream` (a closed offstage closes it too). Every
@@ -45,42 +40,6 @@ export const dreamerFor = (
   const dreams = (base: NodeId) => planAt(base).dream
   const unchanged = (base: NodeId, path: readonly Turn[]) => () =>
     story.held.log.nodes.has(base) && path.every((t) => sameScene(story.held.log.nodes.get(t.id), t))
-
-  /** The handoff at `base`, or none when the window's tail past its last handoff is short of the prewarm mark, or it was
-   *  tried here. */
-  const prepareHandoff = (base: NodeId): Events | undefined => {
-    const path = story.chain(base)
-    const node = path.at(-1)!
-    if (!standsFor.transcript(node) || story.handed.has(base) || !planAt(base).offstage) return
-    const here = scene.derived.at(path)
-    if (!here.needsPrewarm()) return
-    const current = unchanged(base, path)
-    story.handed.add(base)
-    return emitting(
-      (emit) =>
-        Effect.gen(function* () {
-          const context = here.context()
-          const { handoff } = yield* compactHandoff({
-            ...handoffWindow(path),
-            standingContext: {
-              ...staged(scene.layer, context),
-              input: node.input,
-              hasPlayerCharacter: scene.card.hasPlayerCharacter,
-              names: scene.layer.names,
-            },
-          }).pipe(bound(calls, emit))
-          if (!current()) {
-            story.handed.delete(base)
-            return
-          }
-          const change = scene.amend(base, (cur) => ({ node: { ...cur, handoff }, fold: false, quiet: true }), emit)!
-          yield* emit({ kind: "change", ...change })
-        }).pipe(Effect.onInterrupt(() => Effect.sync(() => void story.handed.delete(base)))),
-      (left) => {
-        if (left.length && current()) story.file(base, left)
-      },
-    )
-  }
 
   /** Triggered at base, but every read and write belongs to the last turn actually covered (capabilities/dream.ts). */
   const prepareDream = (base: NodeId, asked = false): Events | undefined => {
@@ -157,5 +116,5 @@ export const dreamerFor = (
       },
     )
   }
-  return { dreams, prepareDream, prepareHandoff }
+  return { dreams, prepareDream }
 }

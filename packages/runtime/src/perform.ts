@@ -158,7 +158,6 @@ export const performer = ({ now, story, act, setNote, forgetNote }: Writer) => {
         motifs: _motifs,
         noteOps: _noteOps,
         dreamt: _dreamt,
-        handoff: _handoff,
         amendments: _amendments,
         record: _record,
         actCount: _actCount,

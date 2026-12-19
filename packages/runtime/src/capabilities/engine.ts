@@ -12,7 +12,7 @@ import type { ObjectId } from "../storage.ts"
 import { CodeSandbox } from "./env.ts"
 import { branchOf, notesOf, type NoteJson, type TranscriptTurn } from "./transcript.ts"
 
-/** Search and windows over `path`, and the bodies of the notes handed in. */
+/** Search and windows over `path`, and the bodies of the notes passed in. */
 export const historyPort = (path: readonly Turn[], bodies: ReadonlyMap<ObjectId, string>): StoryContextPort => {
   const log = Log.of({ nodes: path, head: path.at(-1)?.id ?? null })
   return {

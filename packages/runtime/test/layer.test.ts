@@ -525,7 +525,6 @@ test("PackEntry front matter, sections validation, and hole expansion (#245)", a
       card: c,
       rows: () => rows,
       model,
-      policy: { ceiling: 0, prewarm: 0, keep: 1, stride: 1 }, // the fold reads what was delivered: the window's cost, the summary
     })
     picks.push(["packA/x"])
     const first = await collect(S.perform({ kind: "advance", parent: null, input: { text: "one" } }))

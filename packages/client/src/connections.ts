@@ -383,7 +383,7 @@ export const stalePair = (
 
 // ───────── The routing section (默认模型) ─────────
 // What the settings page's 默认模型 section and the reader's play sheet (#223) both draw and write: the menus' options
-// and their stale markers, the edits as transforms of a Routing (handed to `putRouting`), what a stage resolves to, and
+// and their stale markers, the edits as transforms of a Routing (passed to `putRouting`), what a stage resolves to, and
 // the conflicts shown under a card and their words. The stage tables hold keys; the caller draws them with `t()`.
 /** A stage a model can be routed to; the hat stages are the ones a template applies to. */
 export type RouteStage = keyof NonNullable<Routing["stages"]>

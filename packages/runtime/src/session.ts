@@ -5,7 +5,7 @@ import { Rejected } from "./rejected.ts"
 import { NoModel, ConnectionError } from "@effect-tavern/provider/src/providers.ts"
 import { turnDetail, type ActiveContextView, type TimelineNode } from "./projection.ts"
 import type { TimelineSnapshot } from "./api.ts"
-import { windowBudget, WindowSetting, type WindowBudgetPolicy } from "./budget.ts"
+import { windowBudget, WindowSetting, type WindowBudget, type WindowBudgetPolicy } from "./budget.ts"
 import type { OnExchange, Exchange } from "@effect-tavern/provider/src/exchange.ts"
 import { ModelError, type Usage, type Fault } from "@effect-tavern/provider/src/fault.ts"
 import type { Message, Model, Part } from "@effect-tavern/provider/src/call.ts"
@@ -47,7 +47,7 @@ export const Pair = Schema.Struct({ provider: ProviderId, model: ModelId })
 export const Routing = Schema.Struct({
   default: Schema.optionalKey(Pair),
   hat: Schema.optionalKey(StoredHatId),
-  /** The player's window ceiling, every story's: the install's one (budget.ts `windowBudget`). */
+  /** The player's ceiling on the recent transcript, for every story (budget.ts `windowBudget`); none: the app's default. */
   budget: Schema.optionalKey(WindowSetting),
   stages: Schema.optionalKey(
     Schema.Struct(Object.fromEntries([...phases, "author"].map((p) => [p, Schema.optionalKey(Pair)]))),
@@ -94,7 +94,7 @@ export type Event =
       product?: string // the theater product this call generates
       asks?: readonly Asked[] // record: the products the call asked for, as they were declared then
       mode?: TheaterMode // theater: what ran it
-      task?: "dream" | "handoff" // direct: keeping the branch's notes, or the window's prose handoff, not motifs
+      task?: "dream" // direct: keeping the branch's notes, not motifs
       via?: "decision"
       model?: string
       fault?: Fault
@@ -153,7 +153,8 @@ export const makeSession = ({
   decision: decisionFor,
   store,
   hat,
-  policy: P = windowBudget(),
+  narrateHat: wornId,
+  budget: B = windowBudget(),
   preparePure,
   runCodeModeEffect,
   evidence,
@@ -172,9 +173,13 @@ export const makeSession = ({
   decision?: (onExchange?: OnExchange) => BoundDecision | undefined
   store?: Store // the log's persistence, with the calls filed beside each node; none = in memory
   hat?: (id: string) => Hat | undefined // a connection's hat by id, read per request (library.ts); none = no hat
-  // the window's budget, a value or read on every fold (library.ts `budget`: the narrate model's and the player's, so
-  // an edit of either is in force from the next request); tests pass a small budget to fold short scripted prose
-  policy?: WindowBudgetPolicy | (() => WindowBudgetPolicy)
+  // the hat id narrate wears now, read without binding its model (library-connections.ts `narrateHat`): its texts ride
+  // every narrate request, so the window's first reading counts them (window-cost.ts); none = counted at the request
+  narrateHat?: () => string | undefined
+  // the recent transcript's budget at what a request carries beside its history, read on every cut (library.ts: the
+  // narrate model's and the player's, so an edit of either is in force from the next request); none: the whole epoch.
+  // Tests pass a small fixed one to cut short scripted prose
+  budget?: WindowBudgetPolicy | ((nonHistory: number) => WindowBudgetPolicy)
   /** Optional QuickJS pure-logic compiler for inline `Card` values with `card.logic`. */
   preparePure?: (source: string) => PureInvoker
   /** Optional QuickJS Tier 1 Code Mode runner for off-stage stages. */
@@ -192,14 +197,17 @@ export const makeSession = ({
   const story = storyLog(context.store, revision)
   const contextPort = context.port(() => story.held.log)
   const { held, chain, turnOf } = story
-  let policy: WindowBudgetPolicy | undefined // one read for a synchronous snapshot; never retained across requests
-  const policyOf = () => (typeof P === "function" ? P() : P)
+  const budgetOf = typeof B === "function" ? B : () => B
+  const narrateHat = () => {
+    const id = wornId?.()
+    return id === undefined ? undefined : hat?.(id)
+  }
   const core = makeTurnMemoCore()
 
   /** Everything one assembly decides, over the story's state. A turn takes one before its stream starts and keeps it
    *  through record, its theaters and its passage; a synchronous read takes one per call. */
-  const scope = (A: Assembly, budget?: WindowBudgetPolicy) => {
-    const derived = derivedFor(core, A, () => budget ?? policy ?? policyOf())
+  const scope = (A: Assembly, budget: (nonHistory: number) => WindowBudgetPolicy = budgetOf, worn = narrateHat) => {
+    const derived = derivedFor(core, A, { budget, hat: worn })
     const pipeline = pipelineFor(
       A,
       story,
@@ -326,12 +334,7 @@ export const makeSession = ({
     /** Complete in-process snapshot for runtime consumers; HTTP uses timeline(). */
     snapshot: (): Log.Snapshot<Node> => {
       const S = now()
-      policy = policyOf()
-      try {
-        return { nodes: [...held.log.nodes.values()].map(S.scene.project), head: held.log.head, next: held.log.next }
-      } finally {
-        policy = undefined
-      }
+      return { nodes: [...held.log.nodes.values()].map(S.scene.project), head: held.log.head, next: held.log.next }
     },
     /** The log as it stands: head, and every turn by id. */
     get log() {
@@ -364,20 +367,27 @@ export const makeSession = ({
       const A = assembly()
       return scope(A).prepareMotifs(id, () => active() && assembly() === A)
     },
-    /** The plan a line at the head would freeze (plans.ts `ahead`) and its window's cut, under what the caller read. */
-    standing: (r: Rows, stages: PipelinePolicy | undefined, budget: WindowBudgetPolicy) => {
-      const S = scope(assembly(r), budget)
-      const { tokens, cutAfter } = S.derived.at(chain(held.log.head)).window()
-      return { plan: S.ahead(held.log.head, stages), cut: { tokens, ...(cutAfter !== undefined && { cutAfter }) } }
+    /** The plan a line at the head would freeze (plans.ts `ahead`) and its window, over the standing cost at the head
+     *  (derived.ts `window`), under what the caller read. */
+    standing: (
+      r: Rows,
+      stages: PipelinePolicy | undefined,
+      budget: (nonHistory: number) => WindowBudget,
+      wornId: string | undefined,
+    ) => {
+      const worn = wornId === undefined ? undefined : hat?.(wornId)
+      const S = scope(assembly(r), budget, () => worn)
+      const { tokens, cutAfter, nonHistory } = S.derived.at(chain(held.log.head)).window()
+      return {
+        plan: S.ahead(held.log.head, stages),
+        window: { budget: budget(nonHistory), cut: { tokens, ...(cutAfter !== undefined && { cutAfter }) } },
+      }
     },
     /** The plan as it stands at a landed node, for the work that follows it outside its turn (plans.ts `planAt`): its
-     *  `offstage` opens motifs and the handoff there, its `dream` the story's own dreams. */
+     *  `offstage` opens motifs there, its `dream` the story's own dreams. */
     planAt: (id: NodeId) => now().planAt(id),
     /** Keeps the branch's notes up to `id` (pipeline/stages/dreamer.ts); none when there is nothing to do there. */
     prepareDream: (id: NodeId, asked?: boolean): Events | undefined => now().prepareDream(id, asked),
-    /** The prose handoff for the window swap ahead, kept on `id` (pipeline/stages/dreamer.ts); none when the window has
-     *  not reached its prewarm mark, already holds one, or one was already tried there. */
-    prepareHandoff: (id: NodeId): Events | undefined => now().prepareHandoff(id),
     /** A view's `previewAct`: the move `act` would make now, nothing written (session-act.ts). */
     previewAct,
   }

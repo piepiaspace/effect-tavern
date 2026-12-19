@@ -10,7 +10,6 @@ import { Hat } from "../fragment.ts"
 import { Rejected } from "../rejected.ts"
 import { DreamInput, dreamDocument } from "./dream.ts"
 import { CapabilityError, CodeSandbox, door, sandboxedLogic } from "./env.ts"
-import { handoffDocument, HandoffInput } from "./handoff.ts"
 import { compileLookup, lookupDocument, LookupInput } from "./lookup.ts"
 import { codeTargets, planPolish, polishDocument, PolishInput } from "./polish.ts"
 import { CompiledPromptJson, narrateDocument, NarratePromptRequest } from "./prompt.ts"
@@ -37,7 +36,6 @@ export const OffstageCompileInput = Schema.Union([
   Schema.Struct({ stage: Schema.Literal("polish"), input: PolishInput, ...ForModel }),
   Schema.Struct({ stage: Schema.Literal("record"), input: RecordInput, ...ForModel }),
   Schema.Struct({ stage: Schema.Literal("theater"), input: TheaterInput, ...ForModel }),
-  Schema.Struct({ stage: Schema.Literal("handoff"), input: HandoffInput, ...ForModel }),
   Schema.Struct({ stage: Schema.Literal("dream"), input: DreamInput, ...ForModel }),
 ])
 export type OffstageCompileInput = typeof OffstageCompileInput.Type
@@ -82,8 +80,6 @@ const documentOf = (input: OffstageCompileInput, model: Model, sandbox: boolean)
       })
     case "theater":
       return on("record", theaterCall(input.input, hatOf)?.document)
-    case "handoff":
-      return on("direct", handoffDocument(input.input, hatOf))
     case "dream":
       return Effect.map(dreamDocument(input.input, hatOf, codeMode), (document) => ({ slot: "direct", document }))
   }

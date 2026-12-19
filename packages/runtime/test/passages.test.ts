@@ -64,22 +64,12 @@ test("a passage opens a new window over the state it carries on", async () => {
   const path = [...S.log.nodes.values()]
   assert.equal(path.length, 3)
   assert.equal(p.parent, path[1].id)
-  const A = assemble(prepareCard({ ...card, lore: [] }, 0), theatersOff)
-  const D = makeDerived(
-    () => A,
-    () => ({ ceiling: 0, prewarm: 0, keep: 2, stride: 1 }),
-  )
-  assert.equal(D.at(path).summary(), undefined)
   assert.deepEqual(
     narratorMessages(
-      resolveDeterministicWindow(projectModelTranscript(path), new Map(), 0, {
-        ceiling: Infinity,
-        prewarm: Infinity,
-        keep: 4,
-        stride: 1,
-      }),
+      resolveDeterministicWindow(projectModelTranscript(path), { ceiling: null, stride: 1 }).entries,
     ).map((m) => m.text),
     ["new dawn"],
+    "no ceiling keeps the whole epoch, and the epoch opens at the boundary",
   )
   const E = create({ ...card, passages: [{ when: { all: [] }, text: "ending", end: true }, ...card.passages!] })
   const e0 = laid(E, card.greetings[0])
@@ -122,7 +112,6 @@ test("a passage opens a new window over the state it carries on", async () => {
         hasPlayerCharacter: false,
         passages: [{ ...card.passages![0], when: { path: "clock", is: 3 } }],
       },
-      policy: { ceiling: 0, prewarm: 0, keep: 2, stride: 1 },
       model: () =>
         fake((o) => {
           const doc = readStage(o)
@@ -186,10 +175,7 @@ test("a passage opens a new window over the state it carries on", async () => {
   assert.equal(R.log.nodes.size, 3)
   // A boundary retires window deliveries, but permanent context and unlock floors survive the reset.
   const ldA = assemble(prepareCard({ ...card, lore: [entry] }, 0), theatersOff)
-  const ld = makeDerived(
-    () => ldA,
-    () => ({ ceiling: 0, prewarm: 0, keep: 2, stride: 1 }),
-  )
+  const ld = makeDerived(() => ldA, { budget: () => ({ ceiling: null, stride: 1 }), hat: () => undefined })
   const lp = path.map((t, i) =>
     i === 1
       ? {
@@ -214,7 +200,7 @@ test("a passage opens a new window over the state it carries on", async () => {
   )
   assert.equal((ld.at(lp).context().lore as Record<string, { floor: number }>).secret.floor, 1)
   const longer = [
-    ...lp.map((t, idx) => (idx === 0 ? { ...t, handoff: "day note handoff" } : t)),
+    ...lp,
     ...[3, 4, 5].map((id) => ({
       ...p,
       id: NodeId.make(id),
@@ -222,11 +208,14 @@ test("a passage opens a new window over the state it carries on", async () => {
       input: { text: `turn ${id}` },
       boundary: undefined,
       events: ["new epoch"],
-      ...(id === 3 ? { handoff: "new epoch handoff" } : {}),
     })),
   ]
-  assert.ok(ld.at(longer).summary()?.text.includes("new epoch handoff"))
-  assert.ok(!ld.at(longer).summary()?.text.includes("day note handoff"))
+  const kept = ld.at(longer).window().entries
+  assert.ok(kept.length > 0)
+  assert.ok(
+    kept.every((e) => (e.kind === "exchange" ? e.nodeId : e.fromNode) >= p.id),
+    "the window never reaches back past the boundary, whatever its room",
+  )
   // The player's record under a failed passage stands; the story goes on from the failed node itself.
   assert.equal(R.timelineNode(failed.parent!).stages?.record?.status, "committed")
   failPassage = true

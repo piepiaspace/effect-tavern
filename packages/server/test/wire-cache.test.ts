@@ -10,7 +10,7 @@ import {
   type Model,
 } from "@effect-tavern/provider"
 import type { Format } from "@effect-tavern/provider/src/url.ts"
-import { DREAM, HANDOFF } from "@effect-tavern/runtime/src/context-engine/prompts.ts"
+import { DREAM } from "@effect-tavern/runtime/src/context-engine/prompts.ts"
 import { HatId } from "@effect-tavern/runtime/src/ids.ts"
 import { defaultAnswer, readStage } from "@effect-tavern/runtime/support/script.ts"
 import { Effect } from "effect"
@@ -30,7 +30,6 @@ const answerFor = (o: FakeCall): Answer => {
   const last = fakeText(o.prompt.at(-1)!)
   const doc = readStage(o)
   const notes = { notes: [{ key: "地点/雾港", summary: "a port", body: "It floods.", turnRefs: [1] }] }
-  if (last.endsWith(HANDOFF)) return { text: JSON.stringify({ handoff: "They wait by the flooded port." }) }
   if (doc.tools.includes("commit") && doc.phase === "direct") {
     // a note the story keeps already is read whole before it is rewritten (dream.ts `planDream`), as a model told so does
     const kept = o.prompt.some((m) => /<notes count="[1-9]/.test(fakeText(m)))
@@ -244,7 +243,6 @@ const kindOf = (c: { phase: string; body: string }) => {
   if (c.phase !== "direct") return c.phase
   if (c.body.includes("run_code")) return "dream-loop"
   if (c.body.includes('"motifs"')) return "motifs"
-  if (c.body.includes("handoff")) return "handoff"
   return "dream"
 }
 
@@ -259,7 +257,7 @@ const expected = (
   c: { phase: string; body: string },
 ): string => {
   const kind = kindOf(c)
-  const none = kind === "handoff" || kind === "motifs" || kind === "dream" || (variant === "hats" && kind === "narrate")
+  const none = kind === "motifs" || kind === "dream" || (variant === "hats" && kind === "narrate")
   if (format === "openai-compatible") return "-"
   if (format === "gemini") return setting === "off" || none ? "off" : "-"
   if (setting === "off" || none) return "-"
@@ -285,7 +283,6 @@ test(
             "polish",
             "record",
             "motifs",
-            "handoff",
             variant === "sandbox" ? "dream-loop" : "dream",
           ])
             assert.ok(kinds.has(k), `${label}: no ${k} call`)
@@ -319,7 +316,7 @@ test(
             const wrote = firsts
               .map((c) => {
                 const sentAs = cacheIn(c.body)
-                const off = setting === "off" || ["handoff", "motifs", "dream"].includes(kindOf(c))
+                const off = setting === "off" || ["motifs", "dream"].includes(kindOf(c))
                 return `${sentAs === "off" ? "-" : sentAs}${off ? " (off)" : ""}`
               })
               .sort()

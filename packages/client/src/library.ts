@@ -26,7 +26,7 @@ import { t } from "./i18n.ts"
 export const stories = Atom.make<{ current: StoryId | null; stories: readonly StoryRow[] } | null>(null).pipe(
   Atom.keepAlive,
 )
-/** Something runs on the story: its turn, its motifs, or the keeping of its window's handoff and notes. */
+/** Something runs on the story: its turn, its motifs, or the keeping of its notes. */
 export const isRunning = (s: StoryRow): boolean =>
   s.busy !== null || s.preparing !== undefined || s.keeping !== undefined
 const background = (kind: "preparing" | "keeping") =>
@@ -34,7 +34,7 @@ const background = (kind: "preparing" | "keeping") =>
     const listing = get(stories)
     return listing?.stories.find((s) => s.id === listing.current)?.[kind]
   })
-/** The open story's background work, by the node it stands on: motifs, and the window's handoff or the branch's notes. */
+/** The open story's background work, by the node it stands on: motifs, and the branch's notes. */
 export const preparing = background("preparing")
 export const keeping = background("keeping")
 export const personas = Atom.make<readonly Persona[]>([]).pipe(Atom.keepAlive)

@@ -405,7 +405,6 @@ export const openLogbook = (
             action.kind === "runStage" ||
             action.kind === "skipStage" ||
             action.kind === "motifs" ||
-            action.kind === "handoff" ||
             action.kind === "dream"
               ? action.node
               : undefined

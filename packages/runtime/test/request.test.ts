@@ -45,7 +45,6 @@ const asks: Record<Stage, Ask> = {
     stage: "narrate",
     fiction,
     history,
-    summarized: false,
     told: [{ title: "Li", text: "A's lost friend." }],
     state: '{"scene":{"place":"P"}}',
   },
@@ -68,7 +67,6 @@ const bareNarrate: Extract<Ask, { stage: "narrate" }> = {
   stage: "narrate",
   fiction: [],
   history: [],
-  summarized: false,
   told: [],
 }
 
@@ -297,18 +295,7 @@ test("zone marks and reasoningBack", () => {
   for (const s of offStages) assert.deepEqual(marks(line[s]), [1], s)
   assert.deepEqual(marks(line.narrate), [1, 3])
 
-  const summarized = request(c({ text: "x" }), {
-    ...asks.narrate,
-    history: [{ role: "system", text: "Summary: N1" }, ...history],
-    summarized: true,
-  } as Ask)
-  assert.deepEqual(marks(summarized), [1, 2, 4])
-  assert.equal(text(summarized[2]), "<story_summary>\nSummary: N1\n</story_summary>")
-
-  assert.deepEqual(
-    [zoneOf(summarized[1]), zoneOf(summarized[2]), zoneOf(summarized[4])],
-    ["static", "prefix", "prefix"],
-  )
+  assert.deepEqual([zoneOf(line.narrate[1]), zoneOf(line.narrate[3])], ["static", "prefix"])
   const wired = request(c({ text: "x" }), asks.narrate, { reasoningBack: true })
   assert.deepEqual(wired[3].content, reply.parts)
   assert.equal(line.narrate[3].content, "PROSE#1")
@@ -539,18 +526,16 @@ test("requestDetailed trace spans, turn placement, and XML attribute escaping", 
     },
     {
       ...(asks.narrate as Extract<Ask, { stage: "narrate" }>),
-      history: [{ role: "system", text: "Summary: N1" }, ...history],
-      summarized: true,
+      history,
     },
     { hat },
   )
 
-  // The zones close on the head's last message, the fold, and the history's last message.
+  // The zones close on the head's last message and the history's last message.
   assert.deepEqual(
     rich.messages.flatMap((m, i) => (zoneOf(m) ? [[i, zoneOf(m)]] : [])),
     [
       [rich.traces.filter((t) => t.zone === "head").at(-1)!.index, "static"],
-      [rich.traces.find((t) => t.subzone === "summary")!.index, "prefix"],
       [rich.traces.filter((t) => t.zone === "history").at(-1)!.index, "prefix"],
     ],
   )
@@ -577,7 +562,6 @@ test("requestDetailed trace spans, turn placement, and XML attribute escaping", 
     const tr = rich.traces.find((t) => t.subzone === subzone)!
     return tr.spans.map((sp) => text(rich.messages[tr.index]).slice(sp.start, sp.end))
   }
-  assert.deepEqual(slice("summary"), ["Summary: N1"])
   assert.deepEqual(slice("standing_context"), ["Write in Chinese.", "张三", "边境小镇。", "用第二人称写玩家。"])
   assert.equal(slice("turn").at(-1), noteDirection(drawn.note))
   assert.deepEqual(slice("tail"), ["TAIL-1", "TAIL-2"])

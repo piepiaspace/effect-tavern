@@ -4,7 +4,7 @@ import { test } from "vite-plus/test"
 import assert from "node:assert/strict"
 import { fake } from "@effect-tavern/provider"
 import { CapabilityError, tavern, type Tavern } from "@effect-tavern/sdk"
-import { compactHandoff, consolidateDream, lookup } from "@effect-tavern/sdk/context"
+import { consolidateDream, lookup } from "@effect-tavern/sdk/context"
 import { narrate, narrateStream } from "@effect-tavern/sdk/narrate"
 import { polish } from "@effect-tavern/sdk/polish"
 import { compileNarratePrompt, compileOffstagePrompt } from "@effect-tavern/sdk/prompt"
@@ -81,20 +81,7 @@ test("lookup is usable with no narration after it: what the player invoked comes
   assert.equal((await refusal(none)).code, "rejected")
 })
 
-test("compactHandoff and polish take an app's own turns and prose", async () => {
-  const out = await compactHandoff({
-    turns: [
-      { id: 4, input: "Open the gate.", prose: "The gate groans open onto the moor." },
-      { id: 5, input: "Walk on.", prose: "Mist closes behind." },
-    ],
-    priorHandoff: "They came north in winter.",
-    model: fake((o) => {
-      const sent = JSON.stringify(o.prompt)
-      assert.ok(sent.includes("The gate groans open") && sent.includes("They came north in winter."))
-      return { text: JSON.stringify({ handoff: " North, through the gate, into mist. " }) }
-    }),
-  })
-  assert.deepEqual(out, { handoff: "North, through the gate, into mist." })
+test("polish takes an app's own prose", async () => {
   // a model fault reaches the caller as a CapabilityError naming the capability
   const failed = await refusal(
     polish({
@@ -145,7 +132,6 @@ test("every door is a call of the SDK on a tavern, which sends the call's input 
   await record(on<Parameters<typeof record>[0]>())
   await theater(on<Parameters<typeof theater>[0]>())
   await judgeTheaters(on<Parameters<typeof judgeTheaters>[0]>())
-  await compactHandoff(on<Parameters<typeof compactHandoff>[0]>())
   await divert(on<Parameters<typeof divert>[0]>())
   await consolidateDream(on<Parameters<typeof consolidateDream>[0]>())
   assert.deepEqual([...new Set(sent.map((s) => s.door))].sort(), [...doorNames].sort())

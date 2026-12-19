@@ -1,6 +1,8 @@
 import { laid } from "../support/perform.ts"
 import { test } from "vite-plus/test"
-import { PackId, ResourceId } from "../src/ids.ts"
+import { PackId, ResourceId, type NodeId } from "../src/ids.ts"
+import type { WindowBudgetPolicy } from "../src/budget.ts"
+import * as Log from "../src/log.ts"
 import assert from "node:assert/strict"
 import { fake } from "@effect-tavern/provider"
 import { Effect, Stream } from "effect"
@@ -93,12 +95,18 @@ test("the retired manual invoke is refused", async () => {
     }
     return defaultAnswer(doc, { notes: "a note", scene: { place: "Here", present: [] }, people: [] })
   })
+  let budget: WindowBudgetPolicy = { ceiling: null, stride: 1 }
   const S = makeSession({
     card,
     rows: () => rows,
     model: () => model,
-    policy: { ceiling: 0, prewarm: 0, keep: 2, stride: 1 },
+    budget: () => budget,
   })
+  // room for the last two exchanges before a turn, so the window moves on as the loop below advances
+  const keepTwo = (head: NodeId) => {
+    const kept = projectModelTranscript(Log.chain(S.log, head)).slice(-2)
+    budget = { ceiling: kept.reduce((s, e) => s + e.tokens, 0), stride: 1 }
+  }
   await Effect.runPromise(
     Effect.gen(function* () {
       const g = laid(S, { text: "Opening" }).node!
@@ -144,12 +152,7 @@ test("the retired manual invoke is refused", async () => {
       assert.ok(!text("narrate").includes("COLLIDING SECRET"))
       assert.equal(
         narratorMessages(
-          resolveDeterministicWindow(projectModelTranscript([g.turn, t]), new Map(), 0, {
-            ceiling: Infinity,
-            prewarm: Infinity,
-            keep: 4,
-            stride: 1,
-          }),
+          resolveDeterministicWindow(projectModelTranscript([g.turn, t]), { ceiling: null, stride: 1 }).entries,
         ).filter((m) => m.role === "user").length,
         1,
       )
@@ -185,7 +188,10 @@ test("the retired manual invoke is refused", async () => {
       yield* Effect.reduce(
         [1, 2, 3, 4],
         () => next,
-        (last) => go(S.perform({ kind: "advance", parent: last.id, input: { text: "continue" } })),
+        (last) => {
+          keepTwo(last.id)
+          return go(S.perform({ kind: "advance", parent: last.id, input: { text: "continue" } }))
+        },
       )
       assert.ok(!text("narrate").includes("AUTO BODY"))
       assert.ok(text("narrate").includes("PERMANENT BODY"))

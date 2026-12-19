@@ -934,7 +934,7 @@ const LazyPage = (props: { settings?: boolean; children: JSX.Element }) => (
 export const App = () => {
   const pg = drawnPage(read(page))
   const covered = createMemo(() => pg() !== "reader")
-  // Refresh the shelf while any foreground turn, motifs pass, handoff or dream is running.
+  // Refresh the shelf while any foreground turn, motifs pass or dream is running.
   onSettled(() => {
     const id = setInterval(() => {
       if (registry.get(stories)?.stories.some(isRunning)) fetchStories().catch(() => {}) // the dots stay until a read succeeds

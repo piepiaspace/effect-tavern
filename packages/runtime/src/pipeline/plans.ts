@@ -66,8 +66,8 @@ export const plansFor = (
       ...layers(),
       supplied,
     })
-  /** The plan as it stands at a landed node, for the work that follows it outside its turn (motifs, the handoff, a
-   *  dream, a stage run again): its command's stages over the knots active there and the layers as they are now, so
+  /** The plan as it stands at a landed node, for the work that follows it outside its turn (motifs, a dream, a stage
+   *  run again): its command's stages over the knots active there and the layers as they are now, so
    *  the player's switch, closed since, closes it at once. A plan the knots there refuse closes everything. */
   const planAt = (id: NodeId): ExecutionPlan["stages"] => {
     if (!story.held.log.nodes.has(id)) return CLOSED

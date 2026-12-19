@@ -69,10 +69,6 @@ Call \`commit\` directly if you have enough information. Use \`run_code\` only f
 export const DREAM_PICK = `This is an off-stage request, not the player's line: do not continue the scene or answer in character. The turns in <turns> are new since the story's notes were last kept. From <notes>, pick the notes these turns touch, directly or sideways (another name, an object, a consequence), that should be checked against them or extended.
 Answer with one JSON object and nothing else: {"inspect":string[]}, the keys most relevant first; an empty list when none.`
 
-export const HANDOFF = `This is an off-stage request, not the player's line: do not continue the scene or answer in character. The oldest turns of this story are about to leave the narrator's view.
-Write \`handoff\`: 2-4 short paragraphs of plain prose, in the story's own language, that carry the story from <story_summary> (when given) through the turns in <turns> up to the latest one: where things stand, who is present and how they feel, the tensions and promises still open. It replaces those turns for the narrator, so keep what the next scene needs and nothing it will not. Never list event ids or state keys.
-Answer with one JSON object and nothing else: {"handoff":string}.`
-
 const LOOKUP_CRITERIA =
   "Select a catalog line with [judge: ...] if <recent_scenes> and <input> meet its criterion; any other entry that <input> (or player note) names, asks about or acts on, not incidental or declined ones; and a dormant note in <notes> that helps continue the scene <recent_scenes> ends on as <input> takes it, not one it left behind or turned from."
 

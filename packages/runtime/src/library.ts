@@ -125,7 +125,7 @@ export interface StoredStory {
 export interface Activity {
   busy: Phase | null
   preparing?: NodeId // the next turn's notes, given up when the player goes on
-  keeping?: NodeId // the window's handoff or the branch's notes, which go on under later turns
+  keeping?: NodeId // the branch's notes, kept under later turns
 }
 export interface StoryRow extends StoredStory, Activity {}
 export interface Listing {

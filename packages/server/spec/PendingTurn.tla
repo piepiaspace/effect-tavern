@@ -53,7 +53,7 @@ EXTENDS Naturals, FiniteSets
   Left out: theaters, polish, the storybook's post-turn cue diverts (they cannot reroll pre), background commits
   (BackgroundCommit.tla), subscribers and skips (TurnLifecycle.tla), passages (a passage's node is written as any
   turn's, and that one write commits its parent's passage, so no skip comes between them). A background lane starts only on a node
-  whose proseStatus is final and that holds what the lane reads: motifs need prose; dream and handoff need an
+  whose proseStatus is final and that holds what the lane reads: motifs need prose; a dream needs an
   established scene (prose or explicit facts) or a narrative line the model transcript carries; a purely internal
   step starts none. So none ever sees a pending node.
 *)

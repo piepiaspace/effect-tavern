@@ -6,8 +6,8 @@ import { makeBlockedBackoff } from "./backoff.ts"
 import type { Emit } from "./events.ts"
 import type { Turn, Call, Store, Filed } from "../session.ts"
 
-/** A story's log and what its runs remember beside it: the blocked passes (`backoff`), and the nodes a dream (`tried`)
- *  or a handoff (`handed`) was started at, so one that fails is not started again every turn. Its revision
+/** A story's log and what its runs remember beside it: the blocked passes (`backoff`), and the nodes a dream was started
+ *  at (`tried`), so one that fails is not started again every turn. Its revision
  *  (revision.ts) moves with every commit that lands a node, drops one or moves head; a commit marked `quiet` (the
  *  background's own keeping) and a trace filed beside a node leave it where it is. Each commit answers with the revision
  *  it leaves, so a change is stamped with exactly that one. */
@@ -80,7 +80,6 @@ export const storyLog = (store: Store | undefined, clock: RevisionClock = revisi
     rest,
     backoff: makeBlockedBackoff(),
     tried: new Set<NodeId>(),
-    handed: new Set<NodeId>(),
   }
 }
 export type StoryLog = ReturnType<typeof storyLog>

@@ -71,7 +71,7 @@ On failure, the Promise rejects with a `CapabilityError` carrying the [codes lis
 | `/polish` | `polish` |
 | `/narrate` | `narrate`, `narrateStream` (streams prose chunks as they arrive, then yields the final output) |
 | `/record` | `record`, `theater`, `judgeTheaters`, `divert` |
-| `/context` | `lookup`, `compactHandoff`, `consolidateDream` |
+| `/context` | `lookup`, `consolidateDream` |
 | `/world` | `act`, `patch`, `holds`, `story`, `createWorld` |
 | `/prompt` | `compileNarratePrompt`, `compileOffstagePrompt` |
 
@@ -125,7 +125,7 @@ const prompt = compileNarratePrompt({
 })
 ```
 
-`inMemoryContextPort` and custom `MemoryStorePort` implementations (`readBranch`, `readNotes`, `commitNotes`, `commitHandoff`) take plain `number` turn IDs and can return synchronously or via Promises (for IndexedDB or your own database). When composing without a session, your host chooses which window of turns to pass: passing `turns` to `compileNarratePrompt` (or `narrate`) folds silent `told` steps into `<world_interlude>` in chronological order, while `history` accepts plain `{ role, text }` chat pairs (pass one or the other).
+`inMemoryContextPort` and custom `MemoryStorePort` implementations (`readBranch`, `readNotes`, `readNoteBodies`, `commitNotes`) take plain `number` turn IDs and can return synchronously or via Promises (for IndexedDB or your own database). When composing without a session, your host chooses which window of turns to pass: passing `turns` to `compileNarratePrompt` (or `narrate`) folds silent `told` steps into `<world_interlude>` in chronological order, while `history` accepts plain `{ role, text }` chat pairs (pass one or the other).
 
 ## Level 3: a whole story
 

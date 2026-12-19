@@ -28,7 +28,7 @@ import {
 import { runScenario } from "@effect-tavern/runtime/support/scenario.ts"
 import { decodeCard, type Card } from "@effect-tavern/runtime/src/card.ts"
 import { PIPELINE_STAGES, type PipelineStage } from "@effect-tavern/runtime/src/plan.ts"
-import { WINDOW_DEFAULTS, type WindowSetting, type WindowView } from "@effect-tavern/runtime/src/budget.ts"
+import { APP_DEFAULT_RECENT_TOKENS, type WindowSetting, type WindowView } from "@effect-tavern/runtime/src/budget.ts"
 import { Cause, Console, Effect, Exit, Option, Schema } from "effect"
 import { Argument, CliConfig, CliError, CliOutput, Command, Flag, GlobalFlag } from "effect/cli"
 import { existsSync, unlinkSync } from "node:fs"
@@ -552,20 +552,20 @@ const tree = (world: World) => {
       : Option.none()
   }
   const policyWord = (v: boolean | undefined) => (v === undefined ? "card" : v ? "on" : "off")
-  /** A ceiling as typed: tokens, `model` (whatever the model holds), or `default` (none stored: undefined). */
+  /** A ceiling as typed: tokens, `none` (no ceiling of the player's), or `default` (the app's: undefined). */
   const ceilingOf = (s: string): Option.Option<WindowSetting | undefined> =>
     s === "default"
       ? Option.some(undefined)
-      : s === "model"
+      : s === "none"
         ? Option.some({ ceiling: null })
         : /^[1-9]\d*$/.test(s)
           ? Option.some({ ceiling: Number(s) })
           : Option.none()
-  /** The resolved budget and, for a story, its cut, one line each. */
+  /** The resolved budget and, for a story, its cut, one line each: what bounds the recent transcript, and why. */
   const budgetLines = ({ budget: b, cut }: WindowView) => [
-    `ceiling\t${b.ceiling} (${b.binds === "model" ? "the model's" : `${b.from}'s`})`,
-    `player\t${b.player ?? "model"} (${b.from})`,
-    `model\t${b.model}`,
+    `ceiling\t${b.ceiling ?? "none"} (${b.binds === "player" ? `the ${b.from}'s` : b.binds === "model" ? "the model's room" : "nothing binds"})`,
+    `player\t${b.player ?? "none"} (${b.from})`,
+    `model\t${b.modelContext === null ? "context unknown" : `${b.modelRoom} of ${b.modelContext} (reply ${b.reservedOut}, beside the history ${b.nonHistory})`}`,
     ...(cut ? [`window\t${cut.tokens}${cut.cutAfter === undefined ? "" : `, after #${cut.cutAfter}`}`] : []),
   ]
   const story = Command.make("story").pipe(
@@ -690,7 +690,11 @@ const tree = (world: World) => {
           if (!view) throw new Error(`no story ${id}`)
           out(c.json ? JSON.stringify({ id, ...view }) : [`Story ${id}`, ...budgetLines(view)].join("\n"))
         }),
-      ).pipe(Command.withDescription("Show the window a story's next line reads: the install's budget and its cut")),
+      ).pipe(
+        Command.withDescription(
+          "Show the recent transcript budget a story's next turn reads (the install's ceiling and the model's room) and its cut",
+        ),
+      ),
       Command.make("remove", { id: storyId }, ({ id }) =>
         hosted(async (host, c) => {
           await host.drop(StoryId.make(id))
@@ -700,22 +704,26 @@ const tree = (world: World) => {
     ]),
   )
 
-  const ceiling = Argument.String("tokens|model|default").pipe(
-    Argument.filterMap(ceilingOf, (s) => `${s} is not a token count, model or default`),
-    Argument.withDescription(
-      `the player's ceiling in tokens, model (whatever it holds), or default (${WINDOW_DEFAULTS.ceiling} tokens)`,
-    ),
-    Argument.optional,
-  )
-  const budgeting = Command.make("budget", { set: ceiling }, ({ set }) =>
-    hosted(async (host, c) => {
-      if (Option.isSome(set)) await host.setBudget(set.value)
-      const view = await host.budget()
-      out(c.json ? JSON.stringify(view) : budgetLines(view).join("\n"))
-    }),
+  const budgeting = Command.make(
+    "budget",
+    {
+      set: Argument.String("tokens|none|default").pipe(
+        Argument.filterMap(ceilingOf, (s) => `${s} is not a token count, none or default`),
+        Argument.withDescription(
+          `the ceiling on the recent transcript in tokens, none, or default (${APP_DEFAULT_RECENT_TOKENS} tokens)`,
+        ),
+        Argument.optional,
+      ),
+    },
+    ({ set }) =>
+      hosted(async (host, c) => {
+        if (Option.isSome(set)) await host.setBudget(set.value)
+        const view = await host.budget()
+        out(c.json ? JSON.stringify(view) : budgetLines(view).join("\n"))
+      }),
   ).pipe(
     Command.withDescription(
-      "Show the context budget every story reads under, or set the player's ceiling (tokens|model|default)",
+      "Show the recent transcript budget, or set the player's ceiling on it (tokens|none|default)",
     ),
   )
 

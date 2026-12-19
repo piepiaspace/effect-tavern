@@ -5,7 +5,7 @@ import { flush, Show } from "solid-js"
 import type { Card } from "@effect-tavern/runtime/src/card.ts"
 import { PIPELINE_STAGES, type PipelineStage, standingPlan } from "@effect-tavern/runtime/src/plan.ts"
 import type { Local } from "@effect-tavern/runtime/src/layer.ts"
-import { windowBudget } from "@effect-tavern/runtime/src/budget.ts"
+import { APP_DEFAULT_RECENT_TOKENS, windowBudget } from "@effect-tavern/runtime/src/budget.ts"
 import * as L from "@effect-tavern/runtime/src/log.ts"
 import { cardView } from "@effect-tavern/runtime/src/session.ts"
 import { activeOf, tabs } from "../src/tab-state.ts"
@@ -86,7 +86,7 @@ export async function verifyWritingControls(agent: ReturnType<typeof createAgent
       // the story's plan as the server resolves it, the story's policy over the card's default
       ...(inStory && {
         plan: standingPlan({ story: storyRow.policy ?? undefined }),
-        window: { budget: windowBudget(), cut: { tokens: 0 } },
+        window: { budget: windowBudget({}, { defaultCeiling: APP_DEFAULT_RECENT_TOKENS }), cut: { tokens: 0 } },
       }),
     }
   }
@@ -544,7 +544,7 @@ export async function verifyWritingControls(agent: ReturnType<typeof createAgent
     )
     for (const stage of ["offstage", "record", "dream"] as const)
       await act(stageRow(stage), "setValue", t("policy.card"))
-    check(storyRow.policy === null, "a policy handed back to the card stage by stage is none")
+    check(storyRow.policy === null, "a policy given back to the card stage by stage is none")
     const items = await openPicker()
     check(
       items.length === 3 && !items.some((label) => label?.includes(t("writing.followPack"))),

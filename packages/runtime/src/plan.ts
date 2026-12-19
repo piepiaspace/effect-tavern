@@ -16,8 +16,7 @@ export const PipelinePolicy = Schema.Struct({
   record: Schema.optionalKey(Schema.Boolean),
   /** Side products read from the established scene. */
   theater: Schema.optionalKey(Schema.Boolean),
-  /** Model calls outside the turn's own line — motifs, the handoff prewarm, storybook cue probes, dreaming — closed
-   *  together when false. */
+  /** Model calls outside the turn's own line — motifs, storybook cue probes, dreaming — closed together when false. */
   offstage: Schema.optionalKey(Schema.Boolean),
   /** The background dream that keeps the branch's notes: an offstage call, so a closed offstage closes it too. */
   dream: Schema.optionalKey(Schema.Boolean),

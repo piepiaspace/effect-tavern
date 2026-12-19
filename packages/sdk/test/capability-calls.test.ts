@@ -371,11 +371,6 @@ test("the prompt compiler gives the document a stage would send, from that stage
   assert.match(textOf(polished.messages), /指节攥得发白/)
   // nothing to polish: no document
   assert.deepEqual(compileOffstagePrompt({ stage: "polish", input: { prose: "Calm." } }), { messages: [] })
-  const handoff = compileOffstagePrompt({
-    stage: "handoff",
-    input: { turns: [{ id: 1, prose: "The gate opens." }] },
-  })
-  assert.match(textOf(handoff.messages), /The gate opens\./)
 })
 
 test("a mark on an object covers the fields declared under it", async () => {
@@ -400,7 +395,7 @@ test("a mark on an object covers the fields declared under it", async () => {
   assert.match(refused.message, /card\.logic alone/)
 })
 
-test("a context engine keeps each handoff in the store and reads the next on from it, over a store that answers later", async () => {
+test("a context engine writes a dream's notes back to a store that answers later", async () => {
   const turns = [
     { id: 0, input: "", prose: "Fog over the harbour." },
     { id: 1, input: "Ask the captain.", prose: "The captain lies about the cargo." },
@@ -413,27 +408,21 @@ test("a context engine keeps each handoff in the store and reads the next on fro
     readNotes: (anchor) => later(store.readNotes(anchor)),
     readNoteBodies: (hashes) => later(store.readNoteBodies(hashes)),
     commitNotes: (anchor, delta) => later(store.commitNotes(anchor, delta)),
-    commitHandoff: (anchor, handoff) => later(store.commitHandoff(anchor, handoff)),
   }
-  const read: string[] = []
-  const handoffs = ["The captain lied.", "The captain lied; the cargo is gone."]
   const engine = createContextEngine({
     port,
-    model: fake((o) => {
-      read.push(said(o))
-      return { text: JSON.stringify({ handoff: handoffs[read.length - 1] }) }
+    sandbox,
+    model: fake((): FakeReply => {
+      const notes = [{ key: "人物/船长", summary: "a liar", body: "He lied about the cargo.", turnRefs: [1] }]
+      return { text: "", toolCalls: [{ name: "commit", input: { notes } }] }
     }),
   })
-  assert.equal((await engine.compact(1)).handoff, handoffs[0])
-  assert.equal(store.toJSON().nodes.at(-1)!.handoff, handoffs[0])
-  store.append({ id: 2, input: "Search the hold.", prose: "The hold is empty." })
-  assert.equal((await engine.compact(2)).handoff, handoffs[1])
-  // the second reads on from the first: its turns since, after the handoff that covers the rest
-  assert.match(read[1], /The captain lied\./)
-  assert.match(read[1], /The hold is empty\./)
-  assert.doesNotMatch(read[1], /Fog over the harbour/)
+  assert.equal((await engine.consolidate(1)).anchor, 1)
+  const notes = [...store.readNotes(1).values()]
   assert.deepEqual(
-    store.toJSON().nodes.map((n) => n.handoff),
-    [undefined, handoffs[0], handoffs[1]],
+    notes.map((n) => n.key),
+    ["人物/船长"],
   )
+  assert.equal(store.readNoteBodies(notes.map((n) => n.bodyHash)).get(notes[0].bodyHash), "He lied about the cargo.")
+  assert.ok(store.readBranch(1).at(-1)!.dreamt, "the branch reads as kept, from the store")
 })

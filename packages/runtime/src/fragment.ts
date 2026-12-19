@@ -39,7 +39,6 @@ export interface Msg {
   /** A past assistant turn as parts; whether they go back to the model (reasoning included) is the connection's call. */
   parts?: readonly Part[]
   nodeId?: NodeId
-  summaryRange?: { from: number; to: number }
   /** A `<world_interlude>`: what the steps between two exchanges told, with the nodes it covers (projection.ts). */
   interlude?: { from: NodeId; to: NodeId }
   source?: SourceRef

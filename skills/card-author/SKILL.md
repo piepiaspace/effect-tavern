@@ -36,7 +36,7 @@ Branch the card's architecture by intent:
 
 ### Stage Routing & Turn Defaults
 
-With no `pipeline` overrides, a narrated turn runs `lookup (when needed) → narrate → polish → record ∥ theater → passage` with background `dream` enabled (set `pipeline: { dream: false }` only when `state` already carries everything a long story needs). Card, knot, or command `pipeline` switches close unneeded stages at zero model cost. Pair a flagship prose model on `narrate` with a fast, high-discipline model on off-stage `record`, `lookup`, and `direct` (motifs, handoff, dreaming); sandboxed Code Mode activates automatically for large `lookup` catalogs and complex or `logic`-backed `record` trees.
+With no `pipeline` overrides, a narrated turn runs `lookup (when needed) → narrate → polish → record ∥ theater → passage` with background `dream` enabled (set `pipeline: { dream: false }` only when `state` already carries everything a long story needs). Card, knot, or command `pipeline` switches close unneeded stages at zero model cost. Pair a flagship prose model on `narrate` with a fast, high-discipline model on off-stage `record`, `lookup`, and `direct` (motifs, dreaming); sandboxed Code Mode activates automatically for large `lookup` catalogs and complex or `logic`-backed `record` trees.
 
 ## 2. Two-Hat Workflow
 

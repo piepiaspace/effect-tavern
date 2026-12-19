@@ -127,7 +127,7 @@ export const compileLookup = (input: LookupInput, hatOf: (id: string) => Hat | u
       () => assemble(prepareCard(input.card, 0, undefined, preparePure && { preparePure }), input.rows ?? {}),
     )
     const { path, notes, evidence } = historyOf(input.turns, input.notes)
-    const here = derivedFor(makeTurnMemoCore(), A, () => windowBudget()).at(path)
+    const here = derivedFor(makeTurnMemoCore(), A, { budget: () => windowBudget(), hat: () => undefined }).at(path)
     const state = input.state ?? here.state
     const line = expandInput(input.input, A.resolved.names)
     const opened = openTurn(here.resources(state), here.resident(), line)

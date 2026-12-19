@@ -622,11 +622,11 @@ test("direct calls separate motifs and dream roles, count ordinals per role, and
   const dream = row({
     phase: "direct",
     task: "dream",
-    out: { notes: [], handoff: "雾已落满钟楼阶梯。\n众人退回门廊。" },
+    out: { notes: [{ key: "地点/钟楼", body: "雾已落满钟楼阶梯。" }] },
   })
   assert.equal(directRole(dream), "dream")
-  assert.deepEqual(directed(dream), { handoff: "雾已落满钟楼阶梯。\n众人退回门廊。" })
-  assert.deepEqual(digest(dream, facts), { pills: [], line: "雾已落满钟楼阶梯。" })
+  assert.deepEqual(directed(dream), { notes: [{ key: "地点/钟楼", body: "雾已落满钟楼阶梯。" }] })
+  assert.deepEqual(digest(dream, facts), { pills: [{ word: "notes", n: 1 }] })
 })
 
 test("raw probe results stay observations, and only the accepted native commit supplies the result", () => {

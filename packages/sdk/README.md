@@ -51,7 +51,7 @@ console.log({
 
 - **`minLength` (default `200` chars)**: Short texts under 200 characters skip lexicon rules, cross-turn echo (`recentProse`), and pack judges/motifs by default so one-liners incur zero LLM cost in chat; pass `minLength: 0` when testing or polishing short replies. Story constraints in `guard` do not use `minLength` and check paragraphs whenever `guard` rules and a `decision` model are provided.
 - Failures reject with a `CapabilityError` (`code`: `model-fault`, `no-model`, `rejected`, `sandbox-fault`, `unreachable`, etc.).
-- Other single-capability subpaths: `/narrate` (`narrate`, `narrateStream`), `/record` (`record`, `theater`, `judgeTheaters`, `divert`), `/context` (`lookup`, `compactHandoff`, `consolidateDream`), `/world` (`act`, `patch`, `holds`, `story`), and `/prompt` (`compileNarratePrompt`, `compileOffstagePrompt`).
+- Other single-capability subpaths: `/narrate` (`narrate`, `narrateStream`), `/record` (`record`, `theater`, `judgeTheaters`, `divert`), `/context` (`lookup`, `consolidateDream`), `/world` (`act`, `patch`, `holds`, `story`), and `/prompt` (`compileNarratePrompt`, `compileOffstagePrompt`).
 
 ## Level 2: composed with no session
 

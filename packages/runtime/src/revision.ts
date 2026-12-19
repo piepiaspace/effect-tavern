@@ -1,7 +1,7 @@
 import { Schema } from "effect"
 // A story's revision (#348 FR-10 ③): one token that moves on every change a reader could have painted from (the head
 // moved, a node written or amended in place, a node's notes, the story's policy) and on nothing else (a
-// trace filed beside a node, the background's own keeping: motifs, a handoff, a dream). Every write may name the
+// trace filed beside a node, the background's own keeping: motifs, a dream). Every write may name the
 // revision it was decided on (session-command.ts `expectedRevision`); one that names any other is refused before
 // anything runs, with the revision the story stands at now. The holder owns the clock: an in-memory one per story, and
 // a fresh epoch each process, so a revision read before a restart never equals one read after it.

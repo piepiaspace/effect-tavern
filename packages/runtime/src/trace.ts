@@ -43,7 +43,6 @@ export interface SourceRef {
   whenDetails?: readonly ConditionDetail[]
   rawText?: string
   nodeId?: NodeId
-  summaryRange?: { from: number; to: number }
   /** The nodes a story source covers: an interlude's run of steps. */
   nodes?: { from: number; to: number }
 }
@@ -54,7 +53,6 @@ export type SpanKind =
   | "fragment"
   | "fiction"
   | "hat"
-  | "summary"
   | "history"
   | "input"
   | "context"
@@ -77,7 +75,6 @@ export type MessageSubzone =
   | "standing_context" // `<standing_context>`: resolved head fragments and standing pack entries
   | "fiction"
   | "hat-head"
-  | "summary"
   | "history"
   | "interlude" // `<world_interlude>`: in the history, the steps between two exchanges; after the input, this turn's own
   | "hat-turn"
@@ -108,7 +105,7 @@ export interface MessageTrace {
   source?: SourceRef
   spans: readonly Span[]
   /** The cache breakpoint sent after this message (provider cache.ts `compileCache`): none when nothing is cached. */
-  breakpoint?: { zone: "head" | "summary" | "history"; ttl?: CacheTtl }
+  breakpoint?: { zone: "head" | "history"; ttl?: CacheTtl }
 }
 
 export type OmittedReason =
@@ -116,8 +113,7 @@ export type OmittedReason =
   | "disabled"
   | "empty_text"
   | "empty_slot"
-  | "folded"
-  | "outside_window"
+  | "outside_window" // a turn before the recent transcript's cut
   | "earlier_passage" // a turn before the last passage boundary: the request's history starts at the boundary
   | "invalid"
   | "not_wrapped" // under a hat's wrap: part of a message the text form cannot carry (hand-written hat reasoning)

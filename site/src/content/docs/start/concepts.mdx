@@ -24,7 +24,7 @@ The same turn spine also supports silent mechanical steps—walking a map, resti
 | `narrate` | The plan enables narration (on by default; skips prose generation and lands `omitted` when off) | Writes the story |
 | `polish` | A lexicon rule, cross-turn repetition, or a semantic check matches | Rewrites only the matching sentence groups or paragraphs outside dialogue, using the pack's voice |
 | `record` | The plan enables settlement and the card declares `state` | Records what the prose or established facts changed into validated state patches (automatic `theaters` run in parallel in their own calls) |
-| Background `direct` | After settlement, each on its own trigger: motifs with cross-turn repetition on and a decision connection, or after another polish rule changed the prose; a handoff once the active window passes its prewarm mark; a dream after 16,000 tokens of new prose, once the oldest prose it has not kept leaves the window, at a boundary, or when you ask, unless the story or card closes `dream` (or `offstage`) | Motifs from the last three to five prose scenes; a prose handoff for the window swap ahead; the branch's notes |
+| Background `direct` | After settlement, each on its own trigger: motifs with cross-turn repetition on and a decision connection, or after another polish rule changed the prose; a dream after 16,000 tokens of new prose, once the oldest prose it has not kept leaves the window, at a boundary, or when you ask, unless the story or card closes `dream` (or `offstage`) | Motifs from the last three to five prose scenes; the branch's notes |
 
 </Disclosure>
 
@@ -72,6 +72,6 @@ Each turn settles state in a fixed order: first the `pre` patches of an opening,
 
 Nothing is inserted into the middle of the history by depth. Past turns stay stable, which makes prefix cache hits more likely. As a story grows, older notes are compressed over fixed intervals instead of rewriting one summary every few turns.
 
-The history the narrator reads has a budget: your ceiling in tokens, one for every story, set under Routing, and never more than the narrate model holds. Past it, the earliest turns give way to a handoff, in jumps rather than a turn at a time, so the prefix stays the same for many turns. The budget decides what the model reads; the prefix cache only decides what reading it costs, and a cache that has expired never moves the cut.
+The recent transcript the narrator reads has a budget: your ceiling in tokens, set under Routing (64,000 by default, or none), and never more than the narrate model has room for beside the rest of the request. Past it, the earliest turns drop out of the transcript, in jumps rather than a turn at a time, so the prefix stays the same for many turns; what they established lives on in state and in notes the next turns recall. The budget decides what the model reads; the prefix cache only decides what reading it costs, and a cache that has expired never moves the cut.
 
 Coming from a legacy tavern? See the [concept map in the glossary](/reference/glossary/).

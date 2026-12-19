@@ -14,7 +14,7 @@ import { CardId, ModelId, NodeId, ProviderId, StoryId } from "@effect-tavern/run
 // - a lazy page entered from home for the first time (the settings) loads its code before home leaves: at no moment in
 //   between is the stage empty.
 // What a headless run cannot show: a real long press (the selection handles, the link preview a long press on a link
-// opens in an iOS web view), a finger's sideways scroll handed on or not, and a soft keyboard; only the computed styles
+// opens in an iOS web view), a finger's sideways scroll passed on or not, and a soft keyboard; only the computed styles
 // and the focus that decide them.
 import { render } from "@solidjs/web"
 import { For } from "solid-js"

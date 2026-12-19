@@ -93,7 +93,7 @@ export const runHostSave = async (work: (h: Host) => Promise<boolean>): Promise<
   }
 }
 
-/** A file the page made (a pack, the lexicon, an export fetched), saved: handed to the app's host, where the player
+/** A file the page made (a pack, the lexicon, an export fetched), saved: passed to the app's host, where the player
  *  picks the place and may cancel (false), or downloaded by the browser, which asks nothing the page hears of (true). */
 export const saveFile = async (file: Blob, name: string): Promise<boolean> => {
   if (host()) return runHostSave((h) => h.save(file, name))

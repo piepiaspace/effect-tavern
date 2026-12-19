@@ -4,7 +4,7 @@
 // story a tavern holds, over its routes. Same commands, same events.
 import { readFault } from "@effect-tavern/provider/src/fault.ts"
 import { NoModel } from "@effect-tavern/provider/src/providers.ts"
-import type { WindowBudgetPolicy } from "@effect-tavern/runtime/src/budget.ts"
+import { windowBudget, type WindowModel } from "@effect-tavern/runtime/src/budget.ts"
 import { Card, decodeCard } from "@effect-tavern/runtime/src/card.ts"
 import { StoryRows as StoryRowsSchema } from "@effect-tavern/runtime/src/capabilities/prompt.ts"
 import { RunId } from "@effect-tavern/runtime/src/ids.ts"
@@ -72,8 +72,9 @@ export interface LocalStory {
   readonly rows?: StoryRows
   /** The player's stage policy, the outer clamp over the card, its knots and any command. */
   readonly policy?: PipelinePolicy
-  /** The narrator's window budget. */
-  readonly budget?: WindowBudgetPolicy
+  /** The recent transcript's budget: the player's ceiling in tokens (none or null: no ceiling) and what the narrate
+   *  model declares of its context and output (none: unknown, nothing to bound by). Absent, the whole epoch is kept. */
+  readonly budget?: { readonly ceiling?: number | null; readonly model?: WindowModel }
   /** Runs the card's code and Code Mode (`@effect-tavern/sdk/sandbox`). */
   readonly sandbox?: Sandbox
 }
@@ -136,7 +137,7 @@ const local = (o: LocalStory): Effect.Effect<StorySession, TavernError, Scope.Sc
     const store = o.store ?? createStoryStore()
     const { model, decision, sandbox } = o
     const policy = o.policy && stripUndefined(o.policy)
-    const budget = o.budget && stripUndefined(o.budget)
+    const { ceiling = null, model: bounds = {} } = (o.budget && stripUndefined(o.budget)) ?? {}
     const resolveModel = (phase: Phase) => {
       const m = typeof model === "function" ? model(phase) : model
       if (!m) throw new NoModel()
@@ -150,7 +151,7 @@ const local = (o: LocalStory): Effect.Effect<StorySession, TavernError, Scope.Sc
           model: (phase) => resolveModel(phase),
           ...(decision && { decision: () => decisionOf(decision) }),
           store,
-          ...(budget && { policy: budget }),
+          budget: (nonHistory) => windowBudget(bounds, { install: { ceiling } }, nonHistory),
           ...(sandbox && { preparePure: sandbox.preparePure, runCodeModeEffect: sandbox.runCodeMode }),
           evidence: storyEvidence(store, () => session.log),
           ...(policy && { storyPolicy: () => policy }),

@@ -6,7 +6,9 @@ import assert from "node:assert/strict"
 import { assemble, prepareCard } from "../src/assembly.ts"
 import type { Card } from "../src/card.ts"
 import { holds } from "../src/cond.ts"
+import type { WindowBudgetPolicy } from "../src/budget.ts"
 import { makeDerived } from "../src/derived.ts"
+import { projectModelTranscript } from "../src/projection.ts"
 import type { Turn as TurnOf } from "../src/journal.ts"
 import { prepareSandbox } from "../src/sandbox/index.ts"
 import { full } from "./cards/index.ts"
@@ -16,14 +18,10 @@ const sandbox = await prepareSandbox(
 )
 
 type Turn = TurnOf
-// Scripted prose is a few tokens a turn, so a budget of 0 folds as early as `keep` and `block` allow: two turns kept,
-// the boundary a block of two behind them.
-const derivedOf = (card: Card, policy = { ceiling: 0, prewarm: 0, keep: 2, stride: 1 }) => {
+// No ceiling unless a test brings one: the window keeps the whole epoch.
+const derivedOf = (card: Card, budget: () => WindowBudgetPolicy = () => ({ ceiling: null, stride: 1 })) => {
   const A = assemble(prepareCard(card, 0, undefined, { preparePure: sandbox.preparePure }), {})
-  return makeDerived(
-    () => A,
-    () => policy,
-  )
+  return makeDerived(() => A, { budget, hat: () => undefined })
 }
 let next = 0
 /** A turn appended to `path`, returning the longer path. */
@@ -135,14 +133,14 @@ test("Settlements are shared by every read of one path; an amended ancestor refo
   assert.deepEqual(D.at(path).context().state, { scene: { open: true } })
 })
 
-test("The summary, history and residency read one window over the same immutable branch", () => {
-  const d = derivedOf({ ...full, lore: [] })
+test("The history and residency read one window over the same immutable branch", () => {
+  let ceiling = 0
+  const d = derivedOf({ ...full, lore: [] }, () => ({ ceiling, stride: 1 }))
   let path: Turn[] = []
   for (let i = 0; i < 4; i++) {
     path = add(path, {
       input: { text: i === 2 ? "" : String(i) },
       record: { patches: [], events: ["T" + i, "D" + i] },
-      ...(i === 0 ? { handoff: "Handoff for T0" } : {}),
       deliveries: [
         {
           resourceId: ResourceId.make("card:" + i),
@@ -156,17 +154,27 @@ test("The summary, history and residency read one window over the same immutable
     })
   }
   const view = () => d.at(path)
-  // turn 2 has no user input, so the cut steps back to turn 1 rather than silently dropping turn 2
-  assert.equal(view().window().folded, 1)
-  assert.equal(view().summary()?.text, "Handoff for T0")
-  assert.deepEqual(view().summary(), view().summary())
+  const entries = projectModelTranscript(path)
+  const from = (i: number) => entries.slice(i).reduce((s, e) => s + e.tokens, 0)
+  // turn 2 has no user input, so no window opens on it: room for turns 2 and 3 keeps turn 3 alone
+  ceiling = from(2)
+  assert.equal(view().window().folded, 3)
   assert.deepEqual(
     view()
       .history()
       .map((m) => m.role),
-    ["system", "user", "assistant", "assistant", "user", "assistant"],
+    ["user", "assistant"],
   )
-  assert.equal(view().history()[1]?.text, "1")
+  ceiling = from(1)
+  assert.equal(view().window().folded, 1)
+  assert.deepEqual(view().window(), view().window())
+  assert.deepEqual(
+    view()
+      .history()
+      .map((m) => m.role),
+    ["user", "assistant", "assistant", "user", "assistant"],
+  )
+  assert.equal(view().history()[0]?.text, "1")
   assert.deepEqual(
     view()
       .resident()

@@ -219,7 +219,7 @@ const type = async (name: string, value: string, nth = 0) => {
 const blocks = (part?: string) => [
   ...document.querySelectorAll<HTMLElement>(`${part ? `[aria-labelledby="workshop-${part}"] ` : ""}.workshop-block`),
 ]
-/** Every edit handed to the desk (a dialog hands its text over once it has closed), then the desk's own delay over,
+/** Every edit passed to the desk (a dialog hands its text over once it has closed), then the desk's own delay over,
  *  then every write it sent answered. */
 const save = due(DELAY)
 const settled = async () => {

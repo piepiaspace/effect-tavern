@@ -1,14 +1,6 @@
-// Context as plain calls: lookup, handoff and dream over a history handed in, and a context engine over a store the
-// app keeps, each a promise that rejects with a `CapabilityError`.
-import type {
-  DreamInput,
-  DreamResult,
-  HandoffInput,
-  HandoffOutput,
-  LookupInput,
-  LookupOutput,
-  MemoryStorePort,
-} from "./effect.ts"
+// Context as plain calls: lookup and dream over a history the caller gives, and a context engine over a store the app
+// keeps, each a promise that rejects with a `CapabilityError`.
+import type { DreamInput, DreamResult, LookupInput, LookupOutput, MemoryStorePort } from "./effect.ts"
 import type { ModelCall } from "../asking.ts"
 import { plain, promised, type Cancel } from "../run.ts"
 import * as E from "./effect.ts"
@@ -16,8 +8,6 @@ import * as E from "./effect.ts"
 export type {
   DreamInput,
   DreamResult,
-  HandoffInput,
-  HandoffOutput,
   LookupInput,
   LookupOutput,
   MemoryStore,
@@ -29,22 +19,16 @@ export type {
 export { inMemoryContextPort } from "./effect.ts"
 
 export const lookup = plain(E.lookup)
-export const compactHandoff = plain(E.compactHandoff)
 export const consolidateDream = plain(E.consolidateDream)
 
-/** The memory capabilities over a store the app keeps: what the turn after `anchor` reads, the handoff of the branch up
- *  to it, and the notes its turns teach, written back to the store. */
+/** The memory capabilities over a store the app keeps: what the turn after `anchor` reads, and the notes its turns
+ *  teach, written back to the store. */
 export interface ContextEngine {
   readonly retrieve: (
     anchor: number | null,
     input: Omit<LookupInput, "turns" | "notes">,
     cancel?: Cancel,
   ) => Promise<LookupOutput>
-  readonly compact: (
-    anchor: number,
-    input?: Omit<HandoffInput, "turns" | "priorHandoff">,
-    cancel?: Cancel,
-  ) => Promise<HandoffOutput>
   readonly consolidate: (
     anchor: number,
     input?: Omit<DreamInput, "turns" | "since" | "notes">,
@@ -56,7 +40,6 @@ export const createContextEngine = (options: ModelCall & { readonly port: Memory
   const engine = E.createContextEngine(options)
   return {
     retrieve: (anchor, input, cancel) => promised(engine.retrieve(anchor, input), cancel),
-    compact: (anchor, input, cancel) => promised(engine.compact(anchor, input), cancel),
     consolidate: (anchor, input, cancel) => promised(engine.consolidate(anchor, input), cancel),
   }
 }

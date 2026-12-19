@@ -3,8 +3,8 @@
 // Two skeletons, one function, one tag vocabulary: story material inside named tags, instructions apart from it.
 // Narrate goes out in five zones (order hardcoded):
 //   head     hat.lead, DELIVER (tool mode), `<standing_context>`, card fiction, hat.head; its last msg closes the static zone.
-//   history  fold as `<story_summary>`, then transcript (projection.ts): exchanges, and `<world_interlude>` between
-//            them; each closes a prefix zone (provider cache.ts marks).
+//   history  the recent transcript (projection.ts): exchanges, and `<world_interlude>` between them; the last closes
+//            the prefix zone (provider cache.ts marks).
 //   input    hat.turn, then player's line ("Continue." for note-only), then what this turn's own action told as a
 //            `<world_interlude>`.
 //   turn     one system msg: boundary comment, `<recalled_context>`, `<turn_state>`, `<stage_directions>`, `<avoid_motifs>`.
@@ -108,12 +108,11 @@ export type Ask =
       catalog: string // context.ts `catalogBlock`: what can be read, whole or counted with the input's matches
     }
   | { stage: "direct"; sleep: "motifs"; history: readonly { prose: string }[] }
-  | { stage: "direct"; sleep: "dream" | "handoff"; reference: readonly string[]; task: string } // context-engine/dream.ts
+  | { stage: "direct"; sleep: "dream"; reference: readonly string[]; task: string } // context-engine/dream.ts
   | {
       stage: "narrate"
       fiction: readonly Slotted[]
       history: readonly Msg[]
-      summarized: boolean // history[0] is the fold
       interlude?: readonly string[] // what this turn's own action told before its prose (its pre's narrative)
       told: readonly { title: string; text: string; sourceRef?: SourceRef }[]
       storybook?: readonly ProjectedStorybookKnot[]
@@ -221,8 +220,6 @@ const standingBlock = (items: readonly Slotted[], c: Common, note?: string) => {
   )
   return w
 }
-/** The fold's opening tag before its handoff text in narrate's transcript. */
-const SUMMARY = "<story_summary>\n"
 /** What the world's own steps told, in their creator's words: between two exchanges, or before this turn's prose. */
 const INTERLUDE = "world_interlude"
 export const worldInterlude = (ls: readonly string[]) => tag(INTERLUDE, ls.join("\n"))
@@ -854,29 +851,18 @@ export const requestDetailed = (c: Common, a: Ask, w: Wire = {}): DetailedReques
         })
       })
 
-      // 2. History: the fold, when there is one, inside `<story_summary>`, its span on its own text
+      // 2. History: the recent transcript, its last message closing the prefix zone
       a.history.forEach((m, i, all) => {
-        const prefixEnd = i === all.length - 1 || (i === 0 && a.summarized) // where the history's prefix zone closes
-        const isSummary = i === 0 && a.summarized
+        const prefixEnd = i === all.length - 1
         const src: SourceRef = m.source ?? {
           kind: "story",
-          label: isSummary ? "summary" : m.role === "user" ? "turn.input" : "turn.reply",
+          label: m.role === "user" ? "turn.input" : "turn.reply",
           ...(m.nodeId !== undefined && { nodeId: m.nodeId }),
-          ...(m.summaryRange && { summaryRange: m.summaryRange }),
         }
         if (m.interlude) {
           const iw = interludeWriter(m.text, "history", src)
           const msg = sys(iw.text())
           pushMsg("history", "interlude", prefixEnd ? zoned(msg, "prefix") : msg, iw.spans, { source: src })
-          return
-        }
-        if (isSummary) {
-          const sw = writer()
-          sw.raw(SUMMARY)
-          sw.push(m.text, "summary", src)
-          sw.raw("\n</story_summary>")
-          const msg = sys(sw.text())
-          pushMsg("history", "summary", prefixEnd ? zoned(msg, "prefix") : msg, sw.spans, { source: src })
           return
         }
         const msg = prefixEnd ? zoned(toP(w)(m), "prefix") : toP(w)(m)

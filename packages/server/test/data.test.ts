@@ -888,7 +888,7 @@ test("Store: the authority commits, a fresh holder over the same rows equals it,
     rmSync(dir, { recursive: true, force: true })
   }
   // A library whose story table predates `autoincrement` is rebuilt on open: the rows and their nodes kept under the
-  // same ids, and a deleted story's id never handed to the next one made (the client tells the placeholder from the
+  // same ids, and a deleted story's id never given to the next one made (the client tells the placeholder from the
   // story it was on by the id).
   {
     const dir = mkdtempSync(join(tmpdir(), "tavern-noinc-"))

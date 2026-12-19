@@ -4,7 +4,7 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { scaffold } from "@effect-tavern/runtime/support/author.ts"
-import { windowBudget } from "@effect-tavern/runtime/src/budget.ts"
+import { APP_DEFAULT_RECENT_TOKENS, windowBudget } from "@effect-tavern/runtime/src/budget.ts"
 import { createServer } from "node:http"
 import type { AddressInfo } from "node:net"
 import { run as tavern } from "../bin/tavern.ts"
@@ -146,25 +146,28 @@ test("In process: run(argv, world) with the world's stdout and stderr as strings
     assert.deepEqual(await policy("dream=card", "offstage=card"), { id, policy: null })
     assert.equal((await run(["story", "policy", String(id), "dreaming=off"])).code, 2)
     assert.ok((await done("story", "--help")).includes("policy"))
-    // the context budget: the install's ceiling beside what the model holds, every story's; a story's window is its cut
+    // the recent transcript's budget: the install's ceiling beside the model's room; a story shows its own cut under it
     const budget = async (...args: string[]) => JSON.parse(await done(...args, "--json"))
-    assert.deepEqual((await budget("budget")).budget, windowBudget())
+    assert.deepEqual((await budget("budget")).budget, windowBudget({}, { defaultCeiling: APP_DEFAULT_RECENT_TOKENS }))
     assert.deepEqual((await budget("budget", "20000")).budget, windowBudget({}, { install: { ceiling: 20_000 } }))
     const story = await budget("story", "window", String(id))
     assert.deepEqual(
       [story.budget, story.cut],
-      [windowBudget({}, { install: { ceiling: 20_000 } }), { tokens: story.cut.tokens }],
+      [windowBudget({}, { install: { ceiling: 20_000 } }, story.budget.nonHistory), { tokens: story.cut.tokens }],
     )
+    assert.ok(story.budget.nonHistory > 0, "a story's window counts what stands beside its history")
+    assert.ok(!("budget" in JSON.parse(await done("story", "list", "--json"))[0]))
     assert.equal(
       await done("story", "window", String(id)),
-      `Story ${id}\nceiling\t20000 (install's)\nplayer\t20000 (install)\nmodel\t112000\nwindow\t${story.cut.tokens}\n`,
+      `Story ${id}\nceiling\t20000 (the install's)\nplayer\t20000 (install)\nmodel\tcontext unknown\nwindow\t${story.cut.tokens}\n`,
     )
-    assert.equal((await budget("story", "window", String(id))).budget.binds, "player")
-    assert.equal((await budget("budget", "model")).budget.binds, "model")
-    assert.equal((await budget("story", "window", String(id))).budget.binds, "model", "the install's is every story's")
-    assert.equal((await run(["story", "window", String(id), "20000"])).code, 2, "a story sets no ceiling of its own")
-    assert.ok(!("budget" in JSON.parse(await done("story", "list", "--json"))[0]))
-    assert.equal((await budget("budget", "default")).budget.ceiling, 48_000)
+    assert.notEqual(
+      (await run(["story", "window", String(id), "model"])).code,
+      0,
+      "a story keeps no ceiling of its own",
+    )
+    assert.deepEqual((await budget("budget", "none")).budget, windowBudget({}, { install: { ceiling: null } }))
+    assert.equal((await budget("budget", "default")).budget.ceiling, 64_000)
     assert.equal((await run(["budget", "lots"])).code, 2)
     assert.deepEqual(JSON.parse(await done("story", "remove", String(id), "--json")), { id, removed: true })
     // refused or failed: exit 1
