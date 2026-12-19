@@ -80,6 +80,24 @@ test("compileCache: a mark on a message Anthropic's wire leaves out stands on th
   assert.deepEqual(sent[1].providerOptions, { anthropic: { cacheControl: { type: "ephemeral" } } })
 })
 
+test("compileCache: a mark on a message that ends in a thinking block stands on the message before it", () => {
+  // Anthropic takes no cache_control on a thinking block, and @ai-sdk/anthropic drops one there into a warning
+  const out = compileCache({ format: "anthropic", cadence: "session" }, [
+    { role: "system", content: "head" },
+    { role: "user", content: "hi" },
+    zoned(
+      {
+        role: "assistant",
+        content: [{ type: "reasoning", text: "signed", providerOptions: { anthropic: { signature: "s" } } }],
+      },
+      "prefix",
+    ),
+    { role: "user", content: "go" },
+  ])
+  assert.deepEqual([...out.breakpoints.keys()], [1])
+  assert.equal(wire("anthropic", out.messages).length, 4)
+})
+
 test("compileCache: past Anthropic's 4 breakpoints, the head and the last three stay", () => {
   const marked = Array.from({ length: 7 }, (_, i) =>
     zoned<Message>({ role: i % 2 ? "assistant" : "user", content: `m${i}` }, i === 0 ? "static" : "prefix"),

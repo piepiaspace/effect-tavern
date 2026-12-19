@@ -52,14 +52,22 @@ export interface CompiledCache {
   readonly off: boolean
 }
 
-/** Where each mark stands on Anthropic's wire: a message the wire leaves out (messages.ts `signedOnly`) hands its mark to
- *  the message before it, and past the vendor's budget the first mark (the head every call shares) and the last ones
+/** Whether a message can carry a breakpoint on Anthropic's wire: it is sent (messages.ts `signedOnly`) and does not end
+ *  in a thinking block, which takes no cache_control (@ai-sdk/anthropic drops one there into a warning nobody reads). */
+const holds = (m: ModelMessage): boolean => {
+  const sent = signedOnly(m)
+  if (!sent) return false
+  return typeof sent.content === "string" || sent.content.at(-1)?.type !== "reasoning"
+}
+
+/** Where each mark stands on Anthropic's wire: a message that cannot carry one (`holds`) hands its mark to the message
+ *  before it that can, and past the vendor's budget the first mark (the head every call shares) and the last ones
  *  stay: the last two are what a loop's step reads and writes. */
 const placed = (messages: readonly ModelMessage[]): (Mark | undefined)[] => {
   const zones = messages.map(zoneOf)
   let kept = -1
   messages.forEach((m, i) => {
-    if (signedOnly(m)) kept = i
+    if (holds(m)) kept = i
     else if (zones[i] !== undefined) {
       if (kept >= 0) zones[kept] ??= zones[i]
       zones[i] = undefined
