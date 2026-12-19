@@ -13,9 +13,8 @@ import type { WindowSetting } from "@effect-tavern/runtime/src/budget.ts"
 import type { Layer, Local } from "@effect-tavern/runtime/src/layer.ts"
 import { batch, rows, type BatchDatabase } from "./sqlite-batch.ts"
 import { localValue } from "./sqlite-pack-edits.ts"
-import { STORY_ROW } from "./sqlite-queries.ts"
+import { STORY_ROW, type Row } from "./sqlite-queries.ts"
 import { mediaUrl } from "./serve-media.ts"
-type Row = Record<string, unknown>
 /** The row's own columns that a request needs (identity, card, persona, pack) and what names its turns. */
 export interface StoryHead {
   id: StoryId
@@ -68,18 +67,73 @@ export const packRow = (r: Row): Layer => ({
   name: r["name"] as string,
 })
 
-export interface ViewRows {
+export interface PickRows {
   /** The story asked for; none when none was asked or it is not here. */
   story?: StoryHead
-  /** The card (the story's, else the one asked for); none when it is not on the shelf. `json` only for a card not
-   *  among `held`. */
-  card?: { id: CardId; origin: Origin; json?: string }
   /** The player's row on the card as library.ts reads it (a built-in card's pack left out); none when it has none. */
   local?: Local
   defaults: { pack: PackId | null; persona: PersonaId | null }
-  /** Every pack and persona the story, the local row or the defaults name: at most three of each. */
+  /** Every pack and persona the story, the local row or the defaults name. */
   packs: readonly Layer[]
   personas: readonly Persona[]
+}
+
+/** The pick rows for a card (and optionally a story) in one batch: local row, install defaults, candidate packs and
+ *  personas, and the story's head row when `storyId` is given. Read at a top-level boundary only. */
+export function pickRows(
+  db: BatchDatabase,
+  {
+    cardId,
+    storyId,
+    packId,
+    personaId,
+  }: { cardId: CardId; storyId?: StoryId; packId?: PackId | null; personaId?: PersonaId | null },
+): PickRows {
+  const story = storyId ?? null
+  const pack = packId ?? null
+  const persona = personaId ?? null
+  const steps = [
+    rows(`select ${localValue} as local from local l left join card c on c.id=l.card where l.card=?1`, cardId),
+    rows(
+      "select (select pack from pack_default where id=1) as pack, (select persona from persona_default where id=1) as persona",
+    ),
+    rows(
+      `select id, name, json from pack where id in (?1, (select pack from story where id=?2),
+         (select json_extract(json,'$.pack') from local where card=?3), (select pack from pack_default where id=1))`,
+      pack,
+      story,
+      cardId,
+    ),
+    rows(
+      `select id, name, json from persona where id in (?1, (select persona from story where id=?2),
+         (select json_extract(json,'$.persona') from local where card=?3),
+         (select persona from persona_default where id=1))`,
+      persona,
+      story,
+      cardId,
+    ),
+    ...(storyId !== undefined ? [rows(STORY_ROW, storyId)] : []),
+  ]
+  const [localRows, defaultRows, packRows, personaRows, storyRows] = batch(db, steps).map(objects)
+  const l = localRows[0]
+  const d = defaultRows[0]
+  const s = storyRows?.[0]
+  return {
+    ...(s && { story: storyHead(s) }),
+    ...(l?.["local"] != null && { local: JSON.parse(l["local"] as string) as Local }),
+    defaults: {
+      pack: d["pack"] == null ? null : PackId.make(d["pack"] as string, { disableChecks: true }),
+      persona: d["persona"] == null ? null : PersonaId.make(d["persona"] as string, { disableChecks: true }),
+    },
+    packs: packRows.map(packRow),
+    personas: personaRows.map(personaRow),
+  }
+}
+
+export interface ViewRows extends PickRows {
+  /** The card (the story's, else the one asked for); none when it is not on the shelf. `json` only for a card not
+   *  among `held`. */
+  card?: { id: CardId; origin: Origin; json?: string }
   /** The card's bundle files: bundle path to the host path serving its bytes; none when it has none. */
   assets?: Readonly<Record<string, string>>
   /** The routing row (decoded by the caller, as `routing.read`), and the providers its narrate pair and its default

@@ -823,6 +823,65 @@ const verifyOrigin = async (schemeOrigin: string, locationOrigin = new URL(`${sc
   statements.length = 0
   assert.equal((await api("/nodes", { headers: story })).status, 200)
   assert.equal(nodeReads(), 0, "the resident session answers the nodes")
+
+  // Editing an ancestor's field on a 100-node story projects all descendants under one Assembly and one read:
+  // /__db crossings must stay O(1) instead of scaling 4N + 8 (previously 408 crossings at N = 100).
+  const deep = (await (
+    await api("/stories", { method: "POST", headers: json, body: JSON.stringify({ card: "wuxia" }) })
+  ).json()) as { current: number }
+  const deepStory = { ...json, "x-tavern-story": String(deep.current) }
+  await api(`/stories/${deep.current}`, {
+    method: "PATCH",
+    headers: json,
+    body: JSON.stringify({ pack: "starter", persona: "wanderer" }),
+  })
+  const sampleRow = db.query("select json from node where story = ? order by id limit 1").get(other.current) as {
+    json: string
+  }
+  const sampleNode = JSON.parse(sampleRow.json) as Record<string, unknown>
+  db.query("insert into node(story,id,json) values(?,?,?)").run(
+    deep.current,
+    1,
+    JSON.stringify({ ...sampleNode, id: 1, parent: null }),
+  )
+  for (let i = 2; i <= 100; i++) {
+    const turn = {
+      ...sampleNode,
+      id: i,
+      parent: i - 1,
+      input: { kind: "say", text: `turn ${i}` },
+      reply: [{ kind: "prose", text: `reply ${i}` }],
+      proseStatus: "settled",
+      pre: { patches: [], events: [] },
+      record: { patches: [], events: [] },
+      amendments: [],
+      read: [],
+      deliveries: [],
+      stages: {},
+    }
+    db.query("insert into node(story,id,json) values(?,?,?)").run(deep.current, i, JSON.stringify(turn))
+  }
+  db.query("update story set head = 100, next = 101 where id = ?").run(deep.current)
+  // open and warm the 100-node session
+  assert.equal((await api("/nodes", { headers: deepStory })).status, 200)
+  before = bridgeRequests
+  const amended = await api("/", {
+    method: "POST",
+    headers: deepStory,
+    body: JSON.stringify({
+      kind: "setField",
+      node: 1,
+      patches: [{ op: "replace", path: "/hp", value: 77 }],
+    }),
+  })
+  assert.equal(amended.status, 200)
+  const amendedText = await amended.text()
+  const deepCrossings = bridgeRequests - before
+  assert.match(amendedText, /^event: change$/m)
+  assert.ok(amendedText.includes('"id":100'), "all 99 descendants invalidated in the change event")
+  assert.ok(deepCrossings <= 6, `100-node root setField crossed /__db ${deepCrossings} times (expected <= 6)`)
+  assert.equal((await api(`/stories/${deep.current}`, { method: "DELETE" })).status, 200)
+
   assert.equal((await api(`/stories/${other.current}`, { method: "DELETE" })).status, 200)
 
   // every card's local row in one answer, as the client's cold start asks (wire.ts `fetchLocals`)

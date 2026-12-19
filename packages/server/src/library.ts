@@ -186,7 +186,7 @@ export const library = ({
   const standing = (story: StoryHead, rows: Rows, r: ViewRows): Pick<CardView, "plan" | "window"> => {
     const providers = (id: string) => r.providers.find((p) => p.id === id)
     const budget = conn.budgetIn((r.routing as Routing | undefined) ?? {}, providers, story.budget)
-    const { plan, cut } = session(story.id).standing(rows, story.policy ?? undefined, budget)
+    const { plan, cut } = session(story.id, story).standing(rows, story.policy ?? undefined, budget)
     return { plan, window: { budget, cut } }
   }
   const cardViewOf = (r: ViewRows, prepared: PreparedCard): CardView => {
@@ -213,10 +213,10 @@ export const library = ({
   const exists = (id: StoryId) => row(id) !== undefined
   const clocks = revisionClocks()
   /** A story's session and its turn, opened on its first request on the story's card, the same ones after. */
-  const open = (id: StoryId) => {
+  const open = (id: StoryId, pre?: StoryHead) => {
     const had = sessions.get(id)
     if (had) return had
-    const r = row(id)
+    const r = pre ?? row(id)
     if (!r) throw new InvalidRequest({ message: `no story ${id}` })
     const cardId = cards.prepared(r.card).card.id
     const store = data.store<Logged>(id, logbook.traceLost)
@@ -225,8 +225,9 @@ export const library = ({
       // session.ts `assemble`), so a workshop save or a pack toggle needs no new session
       card: () => cards.prepared(cardId),
       rows: () => {
-        const current = row(id)
-        return rowsOf(cardId, personaOf(current?.persona, current?.yields), current?.pack)
+        const picked = data.pickRows({ cardId, storyId: id })
+        const p = fetchedPicks(picked)
+        return rowsOf(cardId, personaOf(picked.story?.persona, picked.story?.yields, p.persona), picked.story?.pack, p)
       },
       model: conn.model,
       decision: conn.boundDecision,
@@ -254,7 +255,7 @@ export const library = ({
     sessions.set(id, opened)
     return opened
   }
-  const session = (id: StoryId): Session => open(id).session
+  const session = (id: StoryId, pre?: StoryHead): Session => open(id, pre).session
   const activity = (id: StoryId): Activity => sessions.peek(id)?.turn.activity ?? { busy: null }
   // Capture the session which produced the stream, even when its card is replaced before consumption.
   const events = (story: StoryId, s: Session, stream: Stream.Stream<Out>): Stream.Stream<PublicEvent> =>

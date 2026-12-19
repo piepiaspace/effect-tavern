@@ -239,6 +239,7 @@ export const connections = ({ data, env, pinned }: { data: Data; env: EnvModel |
     return h
   }
   return {
+    pinned,
     network,
     activeRouting,
     routedEntry,

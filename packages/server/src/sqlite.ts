@@ -17,14 +17,11 @@ import { checkpointStore } from "./sqlite-checkpoints.ts"
 import { createSqliteContextPort } from "./sqlite-context.ts"
 import { mediaPointers } from "./sqlite-media.ts"
 import { nameStore } from "./sqlite-names.ts"
-import { gcSteps } from "./sqlite-queries.ts"
+import { gcSteps, parse, type Row } from "./sqlite-queries.ts"
 import { latest, upgrade } from "./sqlite-schema.ts"
 import { storyStore } from "./sqlite-stories.ts"
 import { themesStore } from "./sqlite-themes.ts"
-import { viewRows, type ViewRows } from "./sqlite-view.ts"
-
-type Row = Record<string, unknown>
-const parse = <T>(r: Row | null): T | undefined => (r ? (JSON.parse(r["json"] as string) as T) : undefined)
+import { pickRows, viewRows, type PickRows, type ViewRows } from "./sqlite-view.ts"
 
 /** Open the SQLite store after its host has claimed the file. A library stamped by a newer program (`user_version` past
  *  `latest`) is never opened, never downgraded. */
@@ -79,6 +76,8 @@ export const openSqlite = (file: string, onClose?: () => void) => {
     /** What a card's view stands on, in one batch (sqlite-view.ts): at a top-level read boundary, never inside a
      *  transaction. */
     viewRows: (ask: Parameters<typeof viewRows>[1]): ViewRows => viewRows(db, ask),
+    /** The pick rows for a card (and optionally a story), in one batch (sqlite-view.ts): at a top-level read boundary. */
+    pickRows: (ask: Parameters<typeof pickRows>[1]): PickRows => pickRows(db, ask),
     close: () => {
       if (closed) return
       closed = true

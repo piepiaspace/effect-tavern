@@ -11,11 +11,9 @@ import { removeAssetSteps } from "./sqlite-assets.ts"
 import { batch, rows, run, type Step } from "./sqlite-batch.ts"
 import { anchorSteps } from "./sqlite-checkpoints.ts"
 import { cardSnapshot, putMediaSteps, type PutMedia } from "./sqlite-media.ts"
-import { gcHashesSteps, gcSteps } from "./sqlite-queries.ts"
+import { gcSteps, parse, type Row } from "./sqlite-queries.ts"
 import { objects } from "./sqlite-view.ts"
 
-type Row = Record<string, unknown>
-const parse = <T>(r: Row | null): T | undefined => (r ? (JSON.parse(r["json"] as string) as T) : undefined)
 /** What a card write stored: the json's length (the shelf weighs its prepared card by it), and the shelf row as a
  *  read of it would answer (`cardRow`), so a write needs no read after it. */
 export interface CardWritten {
@@ -68,6 +66,38 @@ const removeCardSteps = (id: string) => [
 /** `released`: what a batch's media GC let go, handed to the pool once committed (sqlite-media.ts `mediaPointers`). */
 export const cardStore = (db: Database, released: (result: unknown) => void) => {
   const q = (sql: string) => db.query(sql)
+  const putCard = (
+    card: Card,
+    projected: Facets,
+    origin: Origin,
+    {
+      anchor = true,
+      gc = true,
+      preJson,
+      media,
+      list = false,
+    }: { anchor?: boolean; gc?: boolean; preJson?: string; media?: PutMedia; list?: boolean } = {},
+  ) => {
+    const json = preJson ?? cardBody(card)
+    const anchored = anchor && origin.via !== "builtin"
+    const write = cardWrite(card, json, projected, origin)
+    const mediaSteps = putMediaSteps(card.id, media, anchored)
+    if (!list && !anchored && !mediaSteps.length) {
+      q(write.sql).run(...write.params!)
+      return { written: cardWritten(card, json, projected, origin), cards: [] as CardRow[] }
+    }
+    const steps: Step[] = [write]
+    if (anchored) {
+      steps.push(...anchorSteps("card", card.id, checkpointObject(checkpointValue("card", card)), !!origin.edited))
+      if (gc) steps.push(...gcSteps())
+    }
+    const results = batch(db, list ? [...steps, ...mediaSteps, rows(cardListSql)] : [...steps, ...mediaSteps])
+    if (mediaSteps.length) released(results.at(list ? -2 : -1))
+    return {
+      written: cardWritten(card, json, projected, origin),
+      cards: list ? objects(results.at(-1)).map(cardRow) : ([] as CardRow[]),
+    }
+  }
   return {
     snapshot: (id: string) => cardSnapshot(db, id),
     replace: (
@@ -102,27 +132,8 @@ export const cardStore = (db: Database, released: (result: unknown) => void) => 
       return r ? cardRow(r) : undefined
     },
     /** A card written whole with facets, origin, and optional `media` steps (sqlite-media.ts); none leaves files as is. */
-    put: (card: Card, projected: Facets, origin: Origin, anchor = true, preJson?: string, media?: PutMedia) => {
-      const json = preJson ?? cardBody(card)
-      const write = cardWrite(card, json, projected, origin)
-      const mediaSteps = putMediaSteps(card.id, media, anchor && origin.via !== "builtin")
-      if (!anchor && !mediaSteps.length) {
-        q(write.sql).run(...write.params!)
-        return cardWritten(card, json, projected, origin)
-      }
-      const steps = [write]
-      if (anchor && origin.via !== "builtin") {
-        const obj = checkpointObject(checkpointValue("card", card))
-        const prev = q("select hash from checkpoint where kind='card' and entity_id=?").get(card.id) as {
-          hash: string
-        } | null
-        steps.push(...anchorSteps("card", card.id, obj, !!origin.edited))
-        if (prev && prev.hash !== obj.hash) steps.push(...gcHashesSteps([prev.hash]))
-      }
-      const results = batch(db, [...steps, ...mediaSteps])
-      if (mediaSteps.length) released(results.at(-1))
-      return cardWritten(card, json, projected, origin)
-    },
+    put: (card: Card, projected: Facets, origin: Origin, anchor = true, preJson?: string, media?: PutMedia) =>
+      putCard(card, projected, origin, { anchor, preJson, media }).written,
     putWithList: (
       card: Card,
       projected: Facets,
@@ -131,19 +142,7 @@ export const cardStore = (db: Database, released: (result: unknown) => void) => 
       gc = true,
       preJson?: string,
       media?: PutMedia,
-    ) => {
-      const json = preJson ?? cardBody(card)
-      const anchored = anchor && origin.via !== "builtin"
-      const steps: Step[] = [cardWrite(card, json, projected, origin)]
-      if (anchored) {
-        steps.push(...anchorSteps("card", card.id, checkpointObject(checkpointValue("card", card)), !!origin.edited))
-        if (gc) steps.push(...gcSteps())
-      }
-      const mediaSteps = putMediaSteps(card.id, media, anchored)
-      const results = batch(db, [...steps, ...mediaSteps, rows(cardListSql)])
-      if (mediaSteps.length) released(results.at(-2))
-      return { written: cardWritten(card, json, projected, origin), cards: objects(results.at(-1)).map(cardRow) }
-    },
+    ) => putCard(card, projected, origin, { anchor, gc, preJson, media, list: true }),
     /** One card's json column, parsed (decoded by the caller); none when the table has no such id. */
     get: (id: string): unknown => parse<unknown>(q("select json from card where id = ?").get(id) as Row | null),
     /** The card, its stories (with their nodes and calls via cascade), and the player's local row on it. */

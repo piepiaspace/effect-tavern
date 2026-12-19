@@ -6,10 +6,9 @@ import type { Local } from "@effect-tavern/runtime/src/layer.ts"
 import type { Database } from "bun:sqlite"
 import type { LegacyFragment } from "./sqlite-entries.ts"
 import { legacyStarter } from "./sqlite-starter.ts"
+import { parse, type Row } from "./sqlite-queries.ts"
 import type { LegacyProduct, OldPack } from "./sqlite-writing.ts"
 
-type Row = Record<string, unknown>
-const parse = <T>(r: Row | null): T | undefined => (r ? (JSON.parse(r["json"] as string) as T) : undefined)
 const set = <V>(k: string, v: V | undefined) => (v === undefined || (Array.isArray(v) && !v.length) ? {} : { [k]: v })
 /** The shape of the `player` row before layer.ts, as far as the one-shot below reads it. */
 interface OldPlayer {

@@ -69,8 +69,8 @@ export const play = async (
   if (numeric && !(await host.list()).some((s) => s.id === Number(target))) throw new Error(`no story ${target}`)
   const story = numeric ? StoryId.make(Number(target)) : await host.create(target)
   if (options.user?.trim()) await host.wearName(story, options.user.trim())
-  let head = (await host.timeline(story)).head
-  const view = await host.card(story)
+  const [initialTimeline, view] = await Promise.all([host.timeline(story), host.card(story)])
+  let head = initialTimeline.head
   const suggestions = view.layer.theaters.filter(isComposerTheater)
   const emit = (event: CliEvent) => {
     if (event.kind === "change") head = event.head
@@ -101,15 +101,17 @@ export const play = async (
     if (!options.jsonl) {
       console.log()
       if (head !== null) {
-        const detail = await host.detail(story, head)
+        const [detail, timeline] = await Promise.all([
+          host.detail(story, head),
+          action.kind === "greet" && !streamed ? host.timeline(story) : undefined,
+        ])
         for (const p of detail.patches)
           console.log(
             `${p.path}: ${JSON.stringify(getAtPointer(detail.beforeState, p.path)) ?? "—"} → ${JSON.stringify(getAtPointer(detail.afterState, p.path)) ?? "—"}`,
           )
         for (const p of suggestions)
           if (detail.theaters[p.id] !== undefined) console.log(JSON.stringify(detail.theaters[p.id]))
-        if (action.kind === "greet" && !streamed)
-          console.log((await host.timeline(story)).nodes.find((n) => n.id === head)?.prose ?? "")
+        if (timeline) console.log(timeline.nodes.find((n) => n.id === head)?.prose ?? "")
       }
     }
     if (error) throw error

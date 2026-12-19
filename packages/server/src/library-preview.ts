@@ -3,6 +3,7 @@
 // A connection that would refuse a send is a diagnostic beside the tree, never a failure of it.
 import { capabilities, connection, ConnectionError } from "@effect-tavern/provider"
 import { prepareCard, preparedOf, type PreparedCard } from "@effect-tavern/runtime/src/assembly.ts"
+import type { WindowSetting } from "@effect-tavern/runtime/src/budget.ts"
 import { validateCard } from "@effect-tavern/runtime/src/author.ts"
 import type { Card } from "@effect-tavern/runtime/src/card.ts"
 import { hatToolProblem, normalizeHatDelivery, type Hat } from "@effect-tavern/runtime/src/fragment.ts"
@@ -19,7 +20,7 @@ import { PreviewAssumed, PreviewRequest } from "@effect-tavern/runtime/src/previ
 import type { PureInvoker } from "@effect-tavern/runtime/src/state-check.ts"
 import type { Session } from "@effect-tavern/runtime/src/session.ts"
 import { Schema } from "effect"
-import { InvalidRequest, PreviewError } from "./errors.ts"
+import { InvalidRequest, PreviewError, Refused } from "./errors.ts"
 import { decodeHat, type connections, type EnvModel } from "./library-connections.ts"
 import { readInput } from "./request-input.ts"
 import type { shelf } from "./shelf.ts"
@@ -43,7 +44,7 @@ export const previewer =
     row,
     session,
   }: {
-    cards: Pick<ReturnType<typeof shelf>, "has" | "prepared">
+    cards: Pick<ReturnType<typeof shelf>, "prepared">
     conn: ReturnType<typeof connections>
     env: EnvModel | undefined
     pureOpt: { preparePure: (source: string) => PureInvoker } | undefined
@@ -53,20 +54,27 @@ export const previewer =
       story?: { persona: PersonaId | null; yields: boolean; pack?: PackId | null },
     ) => { rows: Rows }
     row: (id: StoryId) => StoryHead | undefined
-    session: (id: StoryId) => Session
+    session: (id: StoryId, pre?: StoryHead) => Session
   }) =>
   (raw: unknown): PreviewNarrateResult => {
-    const { activeRouting, routedEntry, secretOf, hat, hatFor, budget } = conn
+    const { routedEntry, secretOf, hat, hatFor, budgetIn, pinned } = conn
     const req = readInput(decodePreviewRequest, raw)
 
     const readCard = (id: CardId): PreparedCard => {
-      if (cards.has(id)) return cards.prepared(id)
-      if (id === FREE_CHAT_ID) return FREE_CHAT_PREPARED
-      throw new PreviewError({ status: 404, message: `no card ${id}`, code: "no-card" })
+      try {
+        return cards.prepared(id)
+      } catch (e) {
+        if (e instanceof Refused && e.code === "no-card") {
+          if (id === FREE_CHAT_ID) return FREE_CHAT_PREPARED
+          throw new PreviewError({ status: 404, message: `no card ${id}`, code: "no-card" })
+        }
+        throw e
+      }
     }
 
     const assumed = ({ assumedReads }: Assumed) => ({ ...(assumedReads !== undefined && { assumedReads }) })
     const packNamesOf = (rows: Rows) => (rows.pack ? { [rows.pack.id]: rows.pack.name } : {})
+    let storyBudget: WindowSetting | null | undefined
 
     const at =
       req.facet === "hat"
@@ -108,8 +116,9 @@ export const previewer =
           : (() => {
               const storyRow = row(req.storyId)
               if (!storyRow) throw new PreviewError({ status: 404, message: `no story ${req.storyId}` })
+              storyBudget = storyRow.budget
               const card = readCard(storyRow.card)
-              const { log, memo } = session(req.storyId)
+              const { log, memo } = session(req.storyId, storyRow)
               const nodeId = req.nodeId === undefined ? log.head : req.nodeId
               if (nodeId !== null && !log.nodes.has(nodeId))
                 throw new PreviewError({ status: 404, message: `no node ${nodeId}` })
@@ -129,7 +138,8 @@ export const previewer =
               }
             })()
 
-    const r = activeRouting()
+    const rawRouting = conn.routing.read()
+    const r = pinned ? {} : rawRouting
     const pair = r.stages?.narrate ?? r.default
     let entry: ReturnType<typeof routedEntry> | undefined
     let routeError: ConnectionError | undefined
@@ -202,7 +212,8 @@ export const previewer =
         : { prefill: true, tools: true, deliver, reasoningBack: true, routingSource: "none" }
     const preview = previewNarrate({
       ...at,
-      budget: budget(at.facet === "story" ? row(at.storyId)?.budget : undefined), // the one the next turn and GET /nodes cut by
+      // Reuse already-fetched routing, provider, and story row instead of re-querying all three.
+      budget: budgetIn(rawRouting, (id) => (entry?.p.id === id ? entry.p : undefined), storyBudget),
       ...(wornHat && { hat: wornHat }),
       connection: wornHat ? { ...meta, hatId: wornHat.id, hatName: wornHat.name } : meta,
       ...(req.input !== undefined && { input: req.input }),

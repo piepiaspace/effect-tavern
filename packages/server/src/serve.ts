@@ -238,17 +238,9 @@ export const handle = (
       Effect.catch((e) => Effect.succeed(badHttp(e, status))),
     )
 
-  const replyResponse = (
-    f: () => HttpServerResponse.HttpServerResponse | Promise<HttpServerResponse.HttpServerResponse>,
-    status = 400,
-  ): Effect.Effect<HttpServerResponse.HttpServerResponse> =>
-    Effect.tryPromise({ try: async () => await f(), catch: (e) => e }).pipe(
-      Effect.catch((e) => Effect.succeed(badHttp(e, status))),
-    )
-
   const stories = (asked: StoryId | undefined, current?: StoryId) => {
     const rows = lib.stories.list()
-    const named = current ?? (asked !== undefined && lib.exists(asked) ? asked : undefined)
+    const named = current ?? (asked !== undefined && rows.some((r) => r.id === asked) ? asked : undefined)
     return { current: named ?? rows[0]?.id ?? null, stories: rows }
   }
 
@@ -590,6 +582,26 @@ export const handle = (
 
   const Capabilities = capabilityDoors(lib, { scripted, keepaliveMs, badHttp, sse: sseFrames })
 
+  const exportStoryRoute = (
+    ext: "md" | "json",
+    contentType: string,
+    format: (x: NonNullable<ReturnType<Library["stories"]["export"]>>) => string,
+  ) =>
+    HttpRouter.route("GET", `/stories/:id/export.${ext}`, () =>
+      Effect.gen(function* () {
+        const { params } = yield* HttpRouter.RouteContext
+        const id = Number(params["id"])
+        if (!Schema.is(StoryId)(id)) return notFoundResponse("Invalid story ID")
+        return yield* reply(() => {
+          const x = lib.stories.export(id)
+          if (!x) return notFoundResponse(`no story ${id}`)
+          return HttpServerResponse.text(format(x), {
+            headers: { "content-type": contentType, "content-disposition": disposition(x.story, ext) },
+          })
+        })
+      }),
+    )
+
   // Streaming SSE routes, file downloads, and raw YAML/JSON card uploads live on native HttpRouter.
   const RawRoutes = HttpRouter.addAll([
     HttpRouter.route("POST", "/", (request: HttpServerRequest.HttpServerRequest) =>
@@ -597,7 +609,7 @@ export const handle = (
         const story = requireStory(request.headers["x-tavern-story"])
         if (typeof story !== "number") return story
         const raw = yield* request.text.pipe(Effect.orElseSucceed(() => ""))
-        return yield* replyResponse(() => {
+        return yield* reply(() => {
           lib.session(story)
           const action = parseJsonBody(raw, (u) => u)
           try {
@@ -624,42 +636,10 @@ export const handle = (
         return streamResponse(events, ["attach", snapshot], keepaliveMs)
       }),
     ),
-    HttpRouter.route("GET", "/stories/:id/export.md", () =>
-      Effect.gen(function* () {
-        const { params } = yield* HttpRouter.RouteContext
-        const id = Number(params["id"])
-        if (!Schema.is(StoryId)(id)) return notFoundResponse("Invalid story ID")
-        return yield* replyResponse(() => {
-          const x = lib.stories.export(id)
-          if (!x) return notFoundResponse(`no story ${id}`)
-          return HttpServerResponse.text(markdown(x), {
-            headers: {
-              "content-type": "text/markdown; charset=utf-8",
-              "content-disposition": disposition(x.story, "md"),
-            },
-          })
-        })
-      }),
-    ),
-    HttpRouter.route("GET", "/stories/:id/export.json", () =>
-      Effect.gen(function* () {
-        const { params } = yield* HttpRouter.RouteContext
-        const id = Number(params["id"])
-        if (!Schema.is(StoryId)(id)) return notFoundResponse("Invalid story ID")
-        return yield* replyResponse(() => {
-          const x = lib.stories.export(id)
-          if (!x) return notFoundResponse(`no story ${id}`)
-          return HttpServerResponse.text(JSON.stringify(backup(x), null, 2), {
-            headers: {
-              "content-type": "application/json",
-              "content-disposition": disposition(x.story, "json"),
-            },
-          })
-        })
-      }),
-    ),
-    storybookParseRoute(replyResponse),
-    ...cardFileRoutes(lib, replyResponse, (raw) => routeId(CardId, raw)),
+    exportStoryRoute("md", "text/markdown; charset=utf-8", markdown),
+    exportStoryRoute("json", "application/json", (x) => JSON.stringify(backup(x), null, 2)),
+    storybookParseRoute(reply),
+    ...cardFileRoutes(lib, reply, (raw) => routeId(CardId, raw)),
     ...Capabilities.routes,
   ])
 

@@ -24,9 +24,8 @@ import { migrateStateTree, migrateStateTreeRemnants } from "./sqlite-state-tree.
 import { migrateStoryPolicy, migrateWindowBudget } from "./sqlite-story-policy.ts"
 import { THEME_TABLES_SQL } from "./sqlite-themes.ts"
 import { migrateLocalAssembly } from "./sqlite-writing.ts"
+import { parse, type Row } from "./sqlite-queries.ts"
 
-type Row = Record<string, unknown>
-const parse = <T>(r: Row | null): T | undefined => (r ? (JSON.parse(r["json"] as string) as T) : undefined)
 const storyColumns =
   "id integer primary key autoincrement, card text not null, title text, head integer, next integer not null default 0, updated integer not null, starred integer not null default 0, persona text"
 const schema = `

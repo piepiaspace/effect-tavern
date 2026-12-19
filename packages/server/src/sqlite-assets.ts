@@ -11,11 +11,9 @@ import { checkpointObject, checkpointValue } from "./checkpoint.ts"
 import { batch, rows, run, type Step } from "./sqlite-batch.ts"
 import { initialAnchor } from "./sqlite-checkpoints.ts"
 import { editPacks, localValue, packSteps, writeLocal } from "./sqlite-pack-edits.ts"
-import { gcSteps } from "./sqlite-queries.ts"
+import { gcSteps, parse, type Row } from "./sqlite-queries.ts"
 import { objects, packRow, personaRow } from "./sqlite-view.ts"
 
-type Row = Record<string, unknown>
-const parse = <T>(r: Row | null): T | undefined => (r ? (JSON.parse(r["json"] as string) as T) : undefined)
 const packListMarkedSql =
   "select p.id, p.name, p.json, case when d.pack = p.id then 1 else 0 end as is_default from pack p left join pack_default d on d.id = 1 order by p.name, p.id"
 const personaListMarkedSql =
@@ -92,6 +90,13 @@ const packDelRelated = (id: string): Step[] => [
   run("update local set json=json_remove(json,'$.pack') where json_extract(json,'$.pack')=?", id),
   removeEmptyLocals(),
 ]
+
+const putPackSteps = (pack: Layer, mark?: unknown): Step[] => {
+  const steps = packSteps(pack)
+  if (mark === true) steps.push(run("insert or replace into pack_default(id,pack) values(1,?)", pack.id))
+  if (mark === false) steps.push(run("delete from pack_default where pack=?", pack.id))
+  return steps
+}
 
 export const assetStores = (db: Database) => {
   const q = (sql: string) => db.query(sql)
@@ -192,21 +197,9 @@ export const assetStores = (db: Database) => {
         const r = q("select id,name,json from pack where id=?").get(id) as Row | null
         return r ? packRow(r) : undefined
       },
-      put: (pack: Layer, mark?: unknown) => {
-        const { id } = pack
-        const steps = packSteps(pack)
-        if (mark === true) steps.push(run("insert or replace into pack_default(id,pack) values(1,?)", id))
-        if (mark === false) steps.push(run("delete from pack_default where pack=?", id))
-        batch(db, steps)
-      },
-      putAndList: (pack: Layer, mark?: unknown): (Layer & { default?: true })[] => {
-        const { id } = pack
-        const steps = packSteps(pack)
-        if (mark === true) steps.push(run("insert or replace into pack_default(id,pack) values(1,?)", id))
-        if (mark === false) steps.push(run("delete from pack_default where pack=?", id))
-        const list = batch(db, [...steps, rows(packListMarkedSql)]).at(-1)
-        return objects(list).map(markedPackRow)
-      },
+      put: (pack: Layer, mark?: unknown) => void batch(db, putPackSteps(pack, mark)),
+      putAndList: (pack: Layer, mark?: unknown): (Layer & { default?: true })[] =>
+        objects(batch(db, [...putPackSteps(pack, mark), rows(packListMarkedSql)]).at(-1)).map(markedPackRow),
       del: (id: string) => removeAsset("pack", id, packDelRelated(id)),
       delAndList: (id: string): (Layer & { default?: true })[] => {
         const list = batch(db, [...removeAssetSteps("pack", id, packDelRelated(id)), rows(packListMarkedSql)]).at(-1)
