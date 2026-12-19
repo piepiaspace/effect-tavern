@@ -122,9 +122,9 @@ Source of truth: `packages/runtime/src/{card,state,state-check,state-authority,p
 - **`pipeline`** (card, knot, command, story): `{ lookup?, narrate?, polish?, record?, theater?, offstage?, dream? }`.
   - **Two-phase plan freeze:** resolved once per turn _after_ `logic.act` and pure `when` diverts settle, so stepping into a knot with `narrate: true` narrates on that same turn. Active knots setting opposite booleans for one stage refuse the turn before writing (`knot-pipeline-conflict`).
   - **Precedence:** `command → active knots → card → default (all true)`, clamped from outside by the story's policy.
-  - **Stage rules:** `narrate: false` commits a rollbackable node with `proseStatus: "omitted"` and zero model calls; `record` and `theater` require an established scene (prose or supplied `facts`); `polish` never touches player-authored prose; `offstage: false` closes motifs, handoff prewarm, `cue` probes, and `dream` together; `dream: false` closes only background note consolidation.
+  - **Stage rules:** `narrate: false` commits a rollbackable node with `proseStatus: "omitted"` and zero model calls; `record` and `theater` require an established scene (prose or supplied `facts`); `polish` never touches player-authored prose; `offstage: false` closes motifs, `cue` probes, and `dream` together; `dream: false` closes only background note consolidation.
   - **Across a `boundary: true` passage:**
-    - **Resets:** narrator transcript window, handoff summary, `window`-resident lore deliveries, and `echo` `recentProse` / active `motifs`.
+    - **Resets:** narrator transcript window, `window`-resident lore deliveries, and `echo` `recentProse` / active `motifs`.
     - **Keeps:** `state` fold, `lore` monotone unlock floors, `permanent`-resident lore, and all already-committed branch notes (`dream: false` stops automatic note consolidation, not recall of notes already written).
 
 ---

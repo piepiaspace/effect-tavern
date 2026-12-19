@@ -71,7 +71,7 @@ console.log({
 | `/polish` | `polish` |
 | `/narrate` | `narrate`、`narrateStream`（流式产出正文片段，最后给出完整输出） |
 | `/record` | `record`、`theater`、`judgeTheaters`、`divert` |
-| `/context` | `lookup`、`compactHandoff`、`consolidateDream` |
+| `/context` | `lookup`、`consolidateDream` |
 | `/world` | `act`、`patch`、`holds`、`story`、`createWorld` |
 | `/prompt` | `compileNarratePrompt`、`compileOffstagePrompt` |
 
@@ -124,7 +124,7 @@ const prompt = compileNarratePrompt({
 })
 ```
 
-`inMemoryContextPort` 与自定义 `MemoryStorePort`（`readBranch`、`readNotes`、`commitNotes`、`commitHandoff`）均直接使用普通 `number` 作为回合 ID，支持同步返回或 Promise（如对接 IndexedDB 或自有数据库）。自行组合时由宿主管理保留窗口；向 `compileNarratePrompt`（或 `narrate`）传入 `turns` 会沿用与完整故事会话一致的三路投影保留静默轮纪要，只有纯 `{ role, text }` 对话对时则改传 `history`（二者择一）。
+`inMemoryContextPort` 与自定义 `MemoryStorePort`（`readBranch`、`readNotes`、`readNoteBodies`、`commitNotes`）均直接使用普通 `number` 作为回合 ID，支持同步返回或 Promise（如对接 IndexedDB 或自有数据库）。自行组合时由宿主管理保留窗口；向 `compileNarratePrompt`（或 `narrate`）传入 `turns` 会沿用与完整故事会话一致的三路投影保留静默轮纪要，只有纯 `{ role, text }` 对话对时则改传 `history`（二者择一）。
 
 ## 第三层：完整故事会话
 
