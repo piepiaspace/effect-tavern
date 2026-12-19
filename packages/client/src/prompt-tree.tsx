@@ -944,10 +944,6 @@ export const PromptTreePage = () => {
                               res().residencyStatus === "delivered_this_turn" ||
                               res().residencyStatus === "resident_in_window" ||
                               res().residencyStatus === "resident_permanent"
-                            const lockedPermanent = () =>
-                              res().residencyStatus === "resident_permanent" &&
-                              !res().simulatedRead &&
-                              !res().playerInvoked
                             return (
                               <div class="pt-res-card" data-rid={res().resourceId}>
                                 <div class="flex items-center flex-wrap gap-1">
@@ -974,19 +970,14 @@ export const PromptTreePage = () => {
                                 </div>
                                 <Show
                                   when={
-                                    (!lockedPermanent() && res().access.model) ||
+                                    res().modelSelectable ||
                                     res().access.player ||
                                     mem().assumedReads.includes(res().resourceId) ||
                                     mem().inputInvoke.includes(res().resourceId)
                                   }
                                 >
                                   <div class="pt-res-actions flex flex-wrap gap-2">
-                                    <Show
-                                      when={
-                                        (!lockedPermanent() && res().access.model) ||
-                                        mem().assumedReads.includes(res().resourceId)
-                                      }
-                                    >
+                                    <Show when={res().modelSelectable || mem().assumedReads.includes(res().resourceId)}>
                                       <Tick
                                         class="pt-check"
                                         on={mem().assumedReads.includes(res().resourceId)}
@@ -1011,9 +1002,7 @@ export const PromptTreePage = () => {
                                     <For each={res().sections} keyed={(s) => s.resourceId}>
                                       {(sec) => {
                                         const canRead = () =>
-                                          res().access.model ||
-                                          sec().inCatalog ||
-                                          mem().assumedReads.includes(sec().resourceId)
+                                          sec().inCatalog || mem().assumedReads.includes(sec().resourceId)
                                         return (
                                           <Tick
                                             class="pt-check sm"

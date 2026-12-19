@@ -19,6 +19,7 @@ import { Effect, Stream } from "effect"
 import assert from "node:assert/strict"
 import type { Card } from "../src/card.ts"
 import { lookupDoor } from "../src/capabilities/lookup.ts"
+import { previewNarrate } from "../src/preview.ts"
 import { routed } from "../src/capabilities/router.ts"
 import type { NodeId } from "../src/ids.ts"
 import type { Turn } from "../src/journal.ts"
@@ -309,5 +310,34 @@ it.effect("called alone, the lookup lands nothing outside the set, and its sandb
       found: [],
       here: "refused",
     })
+  }),
+)
+
+it.effect("the Prompt Tree's assumed reads are the lookup model's: from the same set, none of it with no line", () =>
+  Effect.sync(() => {
+    const at = (text: string) => {
+      const res = previewNarrate({
+        card: { ...chat, lore, theaters: [] },
+        rows: {},
+        connection: { format: "openai-compatible", prefill: true, reasoningBack: false },
+        facet: "card",
+        input: { text },
+        assumedReads: ["card:pier", "card:j"],
+      })
+      if (res.facet !== "card") throw new Error("a card preview")
+      return res
+    }
+    const quiet = at("")
+    assert.deepEqual(quiet.upstream.lookup.readableIds, [])
+    assert.deepEqual(quiet.upstream.lookup.assumedReads, [])
+    assert.deepEqual(
+      quiet.upstream.lookup.rejectedReads.map((r) => r.resourceId),
+      ["card:pier", "card:j"],
+    )
+    assert.ok(quiet.resources.every((r) => !r.modelSelectable && !r.inCatalog && !r.simulatedRead))
+    const said = at("去旧栈桥看看。")
+    assert.deepEqual(said.upstream.lookup.readableIds, ["card:pier", "card:j"])
+    assert.deepEqual(said.upstream.lookup.assumedReads, ["card:pier", "card:j"])
+    assert.ok(said.resources.every((r) => r.simulatedRead && r.residencyStatus === "delivered_this_turn"))
   }),
 )

@@ -15,7 +15,6 @@ import { type Cond, type State as Paths } from "./cond.ts"
 import {
   catalogBlock,
   contextLookup,
-  turnDeliveries,
   freeze,
   latest,
   loreResource,
@@ -25,6 +24,7 @@ import {
   type DeliverySnapshot,
   type Resource,
 } from "./context.ts"
+import { openTurn, recallable } from "./context-engine/pre-turn.ts"
 import { derivedFor, makeTurnMemoCore, type TurnMemoCore } from "./derived.ts"
 import { assemble, preparedOf, type PreparedCard } from "./assembly.ts"
 import { type Hat, type Msg } from "./fragment.ts"
@@ -290,7 +290,7 @@ const eventOptions = (card: Card): string[] => {
   return [...events]
 }
 
-const staticGreetingTurn = (
+export const staticGreetingTurn = (
   card: Card,
   names: Names,
   greetingIndex: number,
@@ -466,34 +466,38 @@ export const previewNarrate = (opts: PreviewNarrateInput): PreviewNarrateResult 
   const resources: Resource[] = here.resources(overriddenState)
   const resident = story ? here.resident() : []
 
-  // 1. Player invocations (check access.player cleanly without mutating story)
-  const invokedIds = [...new Set(input.invoke ?? [])]
-  const playerSelected: Resource[] = []
-  for (const id of invokedIds) {
-    const found = resources.find((r) => r.resourceId === id && r.access.player)
-    if (found) playerSelected.push(found)
-    else {
-      diagnostics.push({
-        level: "warn",
-        code: "invalid_invoke",
-        message: `${id}: cannot be invoked by player at this state`,
-      })
-    }
+  // 1. What the player invoked, opened as a turn opens it (pre-turn.ts `openTurn`): an id the player cannot invoke here
+  //    is named and left out, where the turn would be refused
+  let invokedIds = [...new Set(input.invoke ?? [])]
+  let opened = openTurn(resources, resident, { ...input, invoke: invokedIds })
+  while ("invalid" in opened) {
+    const invalid = opened.invalid
+    diagnostics.push({
+      level: "warn",
+      code: "invalid_invoke",
+      message: `${invalid}: cannot be invoked by player at this state`,
+    })
+    invokedIds = invokedIds.filter((id) => id !== invalid)
+    opened = openTurn(resources, resident, { ...input, invoke: invokedIds })
   }
+  let deliveries: DeliverySnapshot[] = opened.deliveries
+  const preDisclosures: Disclosure[] = [...opened.looked]
 
-  // 2. Always-on model deliveries
-  const initial = turnDeliveries(resources, playerSelected)
-  let deliveries: DeliverySnapshot[] = initial.map((r) =>
-    freeze(
-      r,
-      resident.find((s) => s.resourceId === r.resourceId),
-    ),
-  )
-  const preDisclosures: Disclosure[] = initial.flatMap((r) => r.disclosures)
-
-  // 3. Simulated model lookup reads via contextLookup.read() (never bypassing access.model or parent-face rules)
+  // 2. The lookup model's reads, assumed: what the turn may recall on its own (pre-turn.ts `recallable`, its lookup on;
+  //    a preview recalls no note) read through contextLookup.read(), never bypassing access.model or parent-face rules
   const preInjected = latest([...resident, ...deliveries])
-  const lookupCtx = contextLookup(resources, preInjected)
+  const recall = recallable(
+    {
+      path: basePath,
+      boundary: false,
+      recall: true,
+      input: { ...input, invoke: invokedIds },
+      resources,
+      notes: new Map(),
+    },
+    preInjected,
+  )
+  const lookupCtx = contextLookup(resources, preInjected, recall.entries)
   const catalogBefore = lookupCtx.catalog(input.text || input.note || "")
   const readableBefore = lookupCtx.readable().map((r) => r.resourceId)
   const assumedReads: string[] = []
@@ -509,7 +513,7 @@ export const previewNarrate = (opts: PreviewNarrateInput): PreviewNarrateResult 
   deliveries.push(...lookupCtx.delivered)
   preDisclosures.push(...lookupCtx.disclosures)
 
-  // 4. Gate + disclosures + open windows
+  // 3. Gate + disclosures + open windows
   const gate = here.gate({ state: overriddenState, events: turnEvents, before: preDisclosures })
   deliveries = withLoreOffers(deliveries, resident, L.entries, gate.offered)
 
@@ -642,7 +646,7 @@ export const previewNarrate = (opts: PreviewNarrateInput): PreviewNarrateResult 
 
   // Build Resource Lifecycle Panel with parallel independent states
   const postInjected = latest([...resident, ...deliveries])
-  const lookupAfter = contextLookup(resources, postInjected)
+  const lookupAfter = contextLookup(resources, postInjected, recall.entries)
   const unitsAfter = new Map(lookupAfter.units().map((u) => [u.resourceId, u]))
   const resourceMap = new Map(resources.map((r) => [r.resourceId, r]))
   const residentMap = new Map([...resident, ...resources.filter((r) => r.position)].map((d) => [d.resourceId, d]))

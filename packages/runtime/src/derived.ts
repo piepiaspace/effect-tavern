@@ -2,14 +2,7 @@ import type { Schema } from "effect"
 import type { Assembly } from "./assembly.ts"
 import { holds, type Cond, type State as Paths } from "./cond.ts"
 import { makeNoteFold } from "./context-engine/notes.ts"
-import {
-  catalogEntry,
-  contextLookup,
-  residentOn,
-  resourcesAt,
-  type DeliverySnapshot,
-  type Resource,
-} from "./context.ts"
+import { catalogEntry, residentOn, resourcesAt, type DeliverySnapshot, type Resource } from "./context.ts"
 import type { NodeId } from "./ids.ts"
 import { deliveredIn, deliveredOn, type Turn } from "./journal.ts"
 import { key, type Disclosure } from "./lore.ts"
@@ -469,10 +462,6 @@ export const derivedFor = (core: TurnMemoCore, assembly: Assembly, source: Windo
       resident: (afterBoundary = false) =>
         resident(path, afterBoundary ? path.length : retained().absolute, ownResources()),
       playerCatalog: () => playerCatalog(ownResources()),
-      lookup: () => {
-        const rs = ownResources()
-        return contextLookup(rs, resident(path, retained().absolute, rs))
-      },
       /** The window the next turn here reads: over the standing cost before its lookup, over a request's whole cost
        *  beside its history once it is assembled (`nonHistory`), which only ever cuts more. */
       window: windowAt,

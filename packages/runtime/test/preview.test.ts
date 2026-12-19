@@ -1445,8 +1445,19 @@ test("#219 §3: lookup runs only on a turn with input (session.ts `hasInput`)", 
       }),
     ),
   ]
-  // Explicit simulated reads apply in preview even before typing trial input (and still validate access & existence).
-  for (const res of [...facets(undefined), ...facets({ text: "Read the map." })]) {
+  // With no line the turn recalls nothing on its own (pre-turn.ts `recallable`): a read assumed of its lookup model is
+  // refused, as its commit would be
+  for (const res of facets(undefined)) {
+    assert.equal(res.upstream.lookup.status, "skipped_in_preview", res.facet)
+    assert.deepEqual(res.upstream.lookup.assumedReads, [], res.facet)
+    assert.deepEqual(
+      res.upstream.lookup.rejectedReads.map((r) => r.resourceId),
+      ["card:map", "card:nope"],
+      res.facet,
+    )
+  }
+  // With one, the assumed reads apply (and still validate access & existence).
+  for (const res of facets({ text: "Read the map." })) {
     assert.equal(res.upstream.lookup.status, "simulated_assumed", res.facet)
     assert.deepEqual(res.upstream.lookup.assumedReads, ["card:map"], res.facet)
     assert.deepEqual(

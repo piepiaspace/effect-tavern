@@ -246,7 +246,7 @@ const show = Command.make(
       Flag.withDefault(false),
     ),
     input: Flag.String("input").pipe(
-      Flag.withDescription("sample player input text for lookup catalog matching and request assembly"),
+      Flag.withDescription("sample player line; with none (and no --note or --pin) a turn asks lookup nothing"),
       Flag.optional,
     ),
     note: Flag.String("note").pipe(Flag.withDescription("sample player note for request assembly"), Flag.optional),
@@ -271,7 +271,9 @@ const show = Command.make(
       Flag.withDefault(false),
     ),
     hat: Flag.String("hat").pipe(
-      Flag.withDescription("a .hat.json file to wear: its messages, and on narrate its delivery tool and wrap"),
+      Flag.withDescription(
+        "a .hat.json file to wear (never on lookup): its messages, and on narrate its delivery tool and wrap",
+      ),
       Flag.optional,
     ),
     views: Flag.Boolean("views").pipe(

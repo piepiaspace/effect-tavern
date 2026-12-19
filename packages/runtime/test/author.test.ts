@@ -187,7 +187,14 @@ test("the card commands author, check, preview and run a card", async () => {
       ],
     }
     const rows: Rows = {
-      pack: { id: PackId.make("p"), name: "P", entries: [{ id: "secret", text: "PACK BODY" }] },
+      pack: {
+        id: PackId.make("p"),
+        name: "P",
+        entries: [
+          { id: "secret", text: "PACK BODY" },
+          { id: "other", text: "OTHER BODY" },
+        ],
+      },
     }
     const preview = view(collision, rows, { pin: "pack:p/secret" })
     // narrate reads both bodies, no ids; lookup, which reads by id, keeps them apart
@@ -196,6 +203,7 @@ test("the card commands author, check, preview and run a card", async () => {
     assert.ok(
       blocks.some((m) => m.includes("<recalled_context>") && m.includes("PACK BODY") && !m.includes("CARD BODY")),
     )
+    // with something left to read, the turn that invokes the pack's entry sends lookup what it already reads
     const document = JSON.stringify(view(collision, rows, { pin: "pack:p/secret", stage: "lookup" }).doc)
     assert.match(document, /<standing_context>.*CARD BODY/)
     assert.match(document, /\[pack:p\/secret revision=.*PACK BODY/)
