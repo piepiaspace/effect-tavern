@@ -74,7 +74,7 @@ Write \`handoff\`: 2-4 short paragraphs of plain prose, in the story's own langu
 Answer with one JSON object and nothing else: {"handoff":string}.`
 
 const LOOKUP_CRITERIA =
-  "When a catalog line carries [judge: ...], select it if <recent_scenes> and <input> satisfy that criterion; otherwise select entries (and any dormant notes in <notes>) that <input> (and player note) names, asks about, or acts on, skipping incidental comparisons and explicitly declined entries."
+  "Select a catalog line with [judge: ...] if <recent_scenes> and <input> meet its criterion; any other entry that <input> (or player note) names, asks about or acts on, not incidental or declined ones; and a dormant note in <notes> that helps continue the scene <recent_scenes> ends on as <input> takes it, not one it left behind or turned from."
 
 const LOOKUP_SANDBOX_PROTOCOL =
   'Call `commit` directly when the catalog and notes suffice. Otherwise use `run_code` to query host.lore, host.history, host.notes, host.state or host.decide. Return the data directly, e.g. `return await host.lore.read(["id"])`. Reads deliver nothing.'

@@ -39,6 +39,9 @@ export const LookupInput = Schema.Struct({
   /** The events the turn opens with (its act's): what a gate's offer reads beside the state. */
   events: Schema.optionalKey(Schema.Array(Schema.String)),
   input: TurnInput,
+  /** What the turn's own steps told before its prose, already happened (an act's narrative, facts set down): recall
+   *  reads the scene they leave, and a turn with no line still recalls when they bring a judged entry or a note back. */
+  turnNarrative: Schema.optionalKey(Schema.Array(Schema.String)),
   seed: Schema.optionalKey(Schema.Int),
 })
 export type LookupInput = typeof LookupInput.Type
@@ -57,8 +60,8 @@ export type LookupOutput = typeof LookupOutput.Type
 
 /** A lookup over compiled handles: the engine it runs in, the card's derived view at the branch and its lore, the
  *  branch (its last turn the one the turn follows) and the notes in force there, and the turn: its seed, whether it
- *  follows a boundary (no window) and recalls (the plan's `lookup`), its line, the state and events it opens at, and
- *  what it already reads (what the player invoked, or a rerun's own). */
+ *  follows a boundary (no window) and recalls (the plan's `lookup`), its line, what its own steps told before its prose,
+ *  the state and events it opens at, and what it already reads (what the player invoked, or a rerun's own). */
 export interface LookupAt {
   readonly engine: Pick<ContextEngine, "prepareTurn">
   readonly here: ReturnType<Derived["at"]>
@@ -69,6 +72,7 @@ export interface LookupAt {
   readonly boundary: boolean
   readonly recall: boolean
   readonly input: Input
+  readonly turnNarrative?: readonly string[]
   readonly state: Schema.Json
   readonly events: readonly string[]
   readonly deliveries: readonly DeliverySnapshot[]
@@ -85,6 +89,7 @@ const turnOf = (at: Omit<LookupAt, "engine">): PrepareTurnInput => {
     boundary,
     recall: at.recall,
     input: at.input,
+    ...(at.turnNarrative?.length && { turnNarrative: at.turnNarrative }),
     openState: state,
     pre: here.context(state),
     resources: here.resources(state),
@@ -138,6 +143,7 @@ export const compileLookup = (input: LookupInput, hatOf: (id: string) => Hat | u
       boundary: false,
       recall: true,
       input: line,
+      ...(input.turnNarrative?.length && { turnNarrative: input.turnNarrative }),
       state,
       events: input.events ?? [],
       deliveries: opened.deliveries,

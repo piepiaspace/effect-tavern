@@ -107,6 +107,7 @@ const found = await memory.retrieve(anchor, {
   card,
   state: step.state,
   events: step.events,
+  turnNarrative: step.narrative, // 动作已讲出的事已经发生：召回读的是它留下的场景
   input: { text: "在渡口扎营。" },
 })
 

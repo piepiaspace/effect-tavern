@@ -12,11 +12,15 @@ import { POLISH_GUIDE, type BuiltinTag, type Target } from "./polish.ts"
 import { tag } from "./request.ts"
 export const TOP = 8 // per-call lore delivery cap (contextLookup.read)
 
-// The questions, each followed by the unit's title, the rule or the entry's text. Measured in Chinese by server
-// bin/decision-lookup.ts (#168), decision-replay.ts and decision-probe.ts; kept as measured.
+// The questions, each followed by the unit's title, the rule or the entry's text. LOOKUP_ASK and JUDGE_ASK were measured
+// in Chinese on the decision model (#168) and are kept as measured.
 const LOOKUP_ASK = "<input> 本轮的言行或要求，是否点名、询问或正面牵涉下面这项（明确说不用或无关的选否）？\n"
 // An author's own criterion (#314: an on_demand entry's or an automatic theater's `judge`), over the same scene + input.
 const JUDGE_ASK = "依据 <scene> 与 <input>，下面这条判据是否成立？\n判据："
+// A dormant note is the story's own past, not a name the player calls: whether it bears on where the scene stands
+// (a reunion on the old pier as the player says only "go on", a step the turn's own action just took).
+const NOTE_ASK =
+  "结合 <scene> 当前的场景局势与 <input> 玩家的言行，下面这段过往记录是否有助于理解或续写眼前这一幕（无关或已被明确岔开的选否）？\n"
 /** One answered question as the trace row shows it: its label and its probability (null: none came back); `read`: a
  *  lookup unit the host then delivered (by id: two units may share a title); `band`: the thresholds it was read
  *  against when they are not the stage's own; `choice`: the option a choice question took; `score`: a score's reading
@@ -51,9 +55,11 @@ const boolLines = <T>(
     return { label: label(item, i), p: probabilityOf(answers[key(item, i)]), ...(b && { band: b }) }
   })
 
-/** Lookup's state (where the story stands, whole, then `<input>`) and one boolean question per catalog unit (`u<i>`) and
- *  dormant note (`n<i>`): an unread entry's face, an unread section of a held one, or a dormant note's key + summary.
- *  `scene` is the last scene's prose with what the world told since (context-engine/shared.ts `lastScene`). */
+/** Lookup's state and one boolean question per catalog unit (`u<i>`) and dormant note (`n<i>`): an unread entry's face
+ *  (LOOKUP_ASK, over `<input>` alone) or its author's `judge` (JUDGE_ASK), an unread section of a held one, a dormant
+ *  note's key + summary (NOTE_ASK). `scene` is where the story stands (context-engine/shared.ts `lastScene`, with what
+ *  the turn's own steps told before its prose); it is sent only when a question reads it, a judge or a note
+ *  (`needsScene`): a pass over plain entries alone shows the decision model nothing of the story but the input. */
 export const lookupQuestions = (o: {
   scene: string
   input: { text?: string; note?: string }
@@ -61,17 +67,21 @@ export const lookupQuestions = (o: {
   notes?: readonly { readonly key: string; readonly summary: string }[]
 }): {
   state: string
+  /** The state carries `<scene>`: the pass shows the scene's text whole (pre-turn.ts reads it as `exposure`). */
+  needsScene: boolean
   questions: Record<string, Question>
   asked: { resourceId: string; label: string; judge?: string }[]
   askedNotes: { key: string; label: string }[]
 } => {
   const asked = askedOf(o.units)
   const askedNotes = (o.notes ?? []).map((n) => ({ key: n.key, label: `${n.key} — ${n.summary}` }))
+  const scene = asked.some((u) => u.judge) || askedNotes.length ? o.scene : ""
   return {
-    state: sceneState(o.scene, o.input),
+    state: sceneState(scene, o.input),
+    needsScene: scene !== "",
     questions: Object.fromEntries([
       ...asked.map((u, i) => [`u${i}`, boolQ(u.judge ? `${JUDGE_ASK}${u.judge}` : `${LOOKUP_ASK}${u.label}`)]),
-      ...askedNotes.map((n, i) => [`n${i}`, boolQ(`${LOOKUP_ASK}${n.label}`)]),
+      ...askedNotes.map((n, i) => [`n${i}`, boolQ(`${NOTE_ASK}${n.label}`)]),
     ]),
     asked,
     askedNotes,

@@ -24,7 +24,7 @@ import type { OffstageAsk } from "../capabilities/prompt.ts"
 import type { Decided } from "../pipeline/calls.ts"
 import { failed } from "../stage-state.ts"
 import { untilStop } from "../pipeline/signal.ts"
-import { lookupAsk, sceneText } from "../request.ts"
+import { lookupAsk, sceneText, type SceneEntry } from "../request.ts"
 import type { StageKey, StageRecord } from "../stage-state.ts"
 import type { ObjectId } from "../storage.ts"
 import type { CompiledState } from "../state.ts"
@@ -88,6 +88,9 @@ export interface PrepareTurnInput {
    *  notes. Without it, the turn still takes what the player invoked and what the gate offers, with no call. */
   readonly recall: boolean
   readonly input: Input
+  /** What the turn's own steps told before its prose (its act's narrative, the facts its command set down): already
+   *  happened when lookup runs, so recall reads the scene the turn stands in, and a turn with no line still recalls. */
+  readonly turnNarrative?: readonly string[]
   readonly openState: Schema.Json
   readonly pre: Paths
   readonly resources: readonly Resource[]
@@ -105,26 +108,47 @@ export interface PrepareTurnInput {
   readonly applyOffers: (deliveries: DeliverySnapshot[], offered: readonly Disclosure[]) => DeliverySnapshot[]
 }
 
+/** Where the story stands, as recall reads it: the last scene, then what the turn's own steps told, one interlude with
+ *  what the world told since that scene (as the transcript folds steps with no prose); after a boundary, that alone. */
+const standingOf = (scene: readonly SceneEntry[], told: readonly string[]): SceneEntry[] => {
+  if (!told.length) return [...scene]
+  const last = scene.at(-1)
+  return last?.kind === "interlude"
+    ? [...scene.slice(0, -1), { kind: "interlude", told: [...last.told, ...told] }]
+    : [...scene, { kind: "interlude", told }]
+}
+
 /** What a turn's lookup reads before it asks anything: the lookup over its resources, the notes dormant outside its
- *  window, where the story stands (the transcript's last scene and what the world's steps told since, as both the
- *  decision and the lookup model read it, not the last prose alone), and its state as the stage reads it. */
+ *  window, where the story stands (the transcript's last scene, what the world's steps told since and what the turn's
+ *  own told before its prose, as both the decision and the lookup model read it, not the last prose alone), and its
+ *  state as the stage reads it. */
 const readingOf = (compiledState: CompiledState, args: PrepareTurnInput) => {
   const { path, boundary, input, openState, notes, activeWindowIds, resources, resident, deliveries } = args
+  const told = (args.turnNarrative ?? []).filter((s) => s.trim())
   return {
     lookup: contextLookup(resources, latest([...resident, ...deliveries])),
     dormant: dormantNotes(notes, activeWindowIds ?? new Set(boundary ? [] : path.map((t) => t.id))),
-    hasInput: Boolean(input.text || input.note || input.invoke?.length),
+    hasInput: Boolean(input.text.trim() || input.note?.trim() || input.invoke?.length),
+    hasNarrative: told.length > 0,
     queryText: input.text || input.note || "",
-    standing: boundary ? [] : lastScene(path),
+    standing: standingOf(boundary ? [] : lastScene(path), told),
     stateText: compiledState.newsStateText(openState),
   }
 }
 type Reading = ReturnType<typeof readingOf>
 
-/** Whether the turn's lookup may ask a model: it recalls, the player said something, and there is lore it may read or
- *  a note it may recall. */
+/** The units the decision model is asked about: every readable one under a line; with none, only the judged ones, whose
+ *  criterion reads the scene (a plain entry is asked whether the line names it, and there is no line). */
+const askable = (r: Reading, units: ReturnType<Reading["lookup"]["units"]>) =>
+  r.hasInput ? units : units.filter((u) => u.judge)
+
+/** Whether the turn's lookup may ask a model: it recalls; and the player said something, with lore it may read or a
+ *  note it may recall, or the turn's own steps told something, with a judged entry or a note the new scene may bring
+ *  back. A purely internal step asks nothing. */
 const asksModel = (args: PrepareTurnInput, r: Reading) =>
-  args.recall && r.hasInput && (r.lookup.readable().length > 0 || r.dormant.size > 0)
+  args.recall &&
+  (r.hasInput || r.hasNarrative) &&
+  (r.dormant.size > 0 || (r.hasInput ? r.lookup.readable().length > 0 : askable(r, r.lookup.units()).length > 0))
 
 /** The lookup stage's document: what the turn already reads, the state, where the story stands, the dormant notes'
  *  directory, and the catalog of what may still be read (with the judged entries when no decision model judged them). */
@@ -199,7 +223,8 @@ export const makePrepareTurn = (deps: ContextEngineDeps) => {
   const bindRecalled = makeRecalled(deps)
 
   /** A turn's lookup (the lookup capability): what it delivers, the notes it recalls with their bodies, and what it
-   *  disclosed. None when the run was stopped first. A lookup pass sends the last scene whole (`exposure`). */
+   *  disclosed. None when the run was stopped first. A decision pass sends where the story stands only when a judge or a
+   *  note reads it (`needsScene`, then `exposure`); the lookup model always reads it. */
   return (args: PrepareTurnInput): Effect.Effect<PrepareTurnResult | undefined, ModelFailure, ModelRouter> =>
     Effect.gen(function* () {
       const router = yield* ModelRouter
@@ -292,7 +317,7 @@ export const makePrepareTurn = (deps: ContextEngineDeps) => {
             {
               semantic,
               decided: d,
-              exposure: scene ? "full" : undefined,
+              exposure: q.needsScene ? "full" : undefined,
               onError: () => {
                 decisionFailed = true
               },
@@ -303,11 +328,11 @@ export const makePrepareTurn = (deps: ContextEngineDeps) => {
           decider = yield* Effect.result(router.decision("lookup"))
           const llm = decider._tag === "Success" && decider.success?.mode === "llm"
           const firstView = lookup.catalog(queryText)
-          const units = lookup.units()
+          const units = askable(reading, lookup.units())
           const judged = units.filter((u) => u.judge)
           const settled =
             !llm && firstView.complete && dormantList.length <= MAX_DECISION_NOTES
-              ? yield* pass(firstView.units, dormantList, true, false, decider)
+              ? yield* pass(askable(reading, firstView.units), dormantList, true, false, decider)
               : judged.length
                 ? yield* pass(judged, [], judged.length === units.length && dormantList.length === 0, true, decider)
                 : undefined

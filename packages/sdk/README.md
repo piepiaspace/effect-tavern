@@ -73,6 +73,7 @@ const found = await memory.retrieve(turns.at(-1)?.id ?? null, {
   card,
   state: step.state,
   events: step.events,
+  turnNarrative: step.narrative, // what the act told already happened: recall reads the scene it leaves
   input: { text: "Make camp by the ford." },
 })
 
