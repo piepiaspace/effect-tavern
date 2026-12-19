@@ -60,9 +60,16 @@ const agreed = (shown: string, text: string): string => {
 }
 const reducedMotion = () => typeof matchMedia === "function" && matchMedia("(prefers-reduced-motion: reduce)").matches
 
-/** The draft as the reader draws it: the store's, its text as far as drawn; or, its node landed before the reader
- *  caught up, the draft it was until it has. */
-export const shownDraft = Atom.make((get): Draft | null => {
+/** The same draft as last shown, when nothing of it moved (a delta the reader has not drawn yet): its readers sleep. */
+let shown: Draft | null = null
+const steady = (next: Draft | null): Draft | null => {
+  if (!next || !shown) return (shown = next)
+  const [a, b]: Readonly<Record<string, unknown>>[] = [{ ...shown }, { ...next }]
+  const keys = Object.keys(b)
+  return keys.length === Object.keys(a).length && keys.every((k) => a[k] === b[k]) ? shown : (shown = next)
+}
+
+const drawnOf = (get: <B>(a: Atom.Atom<B>) => B): Draft | null => {
   const d = get(draft)
   const c = get(drawn)
   const whole = !!get(error) || get(lost) || reducedMotion()
@@ -74,7 +81,10 @@ export const shownDraft = Atom.make((get): Draft | null => {
   const node = landedNode(get(log), c.base)
   if (!node) return null
   return { ...c.base, text: node.prose.startsWith(c.text) ? c.text : node.prose }
-})
+}
+/** The draft as the reader draws it: the store's, its text as far as drawn; or, its node landed before the reader
+ *  caught up, the draft it was until it has. */
+export const shownDraft = Atom.make((get): Draft | null => steady(drawnOf(get)))
 /** The reader is still drawing a run's prose: it shows the run writing, whatever stage the story has moved on to. */
 export const revealing = Atom.make((get) => {
   const s = get(shownDraft)
