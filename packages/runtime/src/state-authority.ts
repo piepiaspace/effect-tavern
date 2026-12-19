@@ -14,7 +14,7 @@
 // remove) moves an item with its own, never touching them; a value that shortens such a list cannot say which item went
 // and is refused (a map keyed by id is the author's tool). A write is stored as it was given and completed again wherever
 // it folds (`foldOthers`, derived.ts `foldIn`): what card.logic owns under it is what card.logic last wrote, an act
-// landed later on an ancestor included. spec/CausalFold.tla checks the fold.
+// landed later on an ancestor included. spec/OwnedLeaf.tla checks the fold.
 import { JsonPatch, type Schema } from "effect"
 import type { Card } from "./card.ts"
 import { canonicalJson } from "./canonical-json.ts"
