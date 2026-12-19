@@ -488,6 +488,21 @@ test("the last request keeps every tool and the automatic choice, says its probe
   assert.equal(out.status, "budget_exhausted")
 })
 
+test("a probe refused on the last step does not block the completion called after it", async () => {
+  const { model } = script([[call("p", "inspect")], [call("late", "inspect"), call("last", "settle")]])
+  const out = await run(model, {
+    tools: {
+      inspect: { ...stageTool(empty, "read", async () => ({ ok: true, value: 1 })), probe: true },
+      settle: stageTool(empty, "settle", async () => ({ ok: true, value: "done" })),
+    },
+    completion: { tool: "settle" },
+    budget: { maxSteps: 2 },
+  })
+  // the probe wrote nothing and nobody would have read it: the work the completion settles is whole without it
+  assert.equal(out.status, "completed")
+  assert.equal(out.trace[1].calls[0].result.ok, false)
+})
+
 it.effect("a new step gets a fresh timeout without resetting the whole deadline", () =>
   Effect.gen(function* () {
     const waits = [0, 1].map(() => ({ entered: Promise.withResolvers<void>(), release: Promise.withResolvers<void>() }))

@@ -254,6 +254,7 @@ export const runStageTools = (model: Model, initial: readonly Message[], options
                 return undefined
               }
               let failedThisStep = false
+              let refusedProbe = false
               for (const [position, call] of r.toolCalls.entries()) {
                 signal.throwIfAborted()
                 if (call.providerExecuted)
@@ -273,6 +274,8 @@ export const runStageTools = (model: Model, initial: readonly Message[], options
                     "Completion must be last, after successful preceding calls. Correct the errors and try again.",
                   )
                 } else if (index === last && probes.includes(call.toolName)) {
+                  // a probe only reads: refused, it leaves the work whole, so it does not block a completion after it
+                  refusedProbe = true
                   result = error(
                     "last_step",
                     `${call.toolName} does not run on the last step: nothing reads its result.`,
@@ -301,7 +304,8 @@ export const runStageTools = (model: Model, initial: readonly Message[], options
                 result = JSON.parse(JSON.stringify(result)) as ToolResult
                 if (!result || typeof result.ok !== "boolean") throw new Error("tool returned an invalid result")
                 if (!previous) cache.set(call.toolCallId, { signature, result: copy(result) })
-                failedThisStep ||= !result.ok
+                failedThisStep ||= !result.ok && !refusedProbe
+                refusedProbe = false
                 const callTrace: ToolTrace = {
                   toolCallId: call.toolCallId,
                   name: call.toolName,
