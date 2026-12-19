@@ -38,6 +38,8 @@ import {
   polishTailTargets,
 } from "../src/decision.ts"
 import { readCard } from "../support/author.ts"
+import { planPolish, polishDoor } from "../src/capabilities/polish.ts"
+import { routed } from "../src/capabilities/router.ts"
 import { cardNames, loadCard } from "./cards/index.ts"
 
 const spans = (t: string) => sentences(t).map(([a, b]) => t.slice(a, b))
@@ -608,4 +610,78 @@ test("polish short-circuits full-text paragraph judge after gate block and marks
   assert.equal((polishDecisions[1].out as { verdict: string }).verdict, "skip")
   assert.equal((polishDecisions[2].out as { verdict: string }).verdict, "skip")
   assert.equal((polishDecisions[2].out as { error?: string }).error, "backoff:blocked")
+})
+
+test("planPolish and polishDoor thread minLength across lexicon, capped, echo, judges and motifs while keeping guard independent", async () => {
+  const shortProse = "青石板湿冷如铁。他的指节攥得发白。然而风还是停了。"
+  assert.ok(shortProse.length < FLOOR)
+  const history = ["第一回，青石板湿冷如铁。", "第二回，青石板湿冷如铁。", "第三回，青石板湿冷如铁。"]
+  const baseInput = {
+    prose: shortProse,
+    lexicon: [
+      { id: "zero", pattern: "指节.{0,18}?白" },
+      { id: "cap", pattern: "然而", max: 1 },
+    ],
+    polish: {
+      echo: true,
+      judges: [{ id: "hook", label: "结尾钩子", judge: "结尾是否有反问？", scope: "tail" as const }],
+    },
+    recentProse: history,
+    avoidMotifs: ["青石板"],
+  }
+
+  // Default floor (200): all 5 length-gated passes stay idle on <200 char prose
+  const defaultPlan = planPolish(baseInput, true)
+  assert.equal(defaultPlan.idle, true)
+  assert.deepEqual(
+    [
+      defaultPlan.zeroTargets.length,
+      defaultPlan.cappedTargets.length,
+      defaultPlan.echoTargets.length,
+      defaultPlan.judges.length,
+      defaultPlan.motifs,
+    ],
+    [0, 0, 0, 0, undefined],
+  )
+
+  // Story guard rules remain independent of minLength even on short prose
+  const withGuard = planPolish({ ...baseInput, guard: ["主角不能开口说话"] }, true)
+  assert.equal(withGuard.idle, false)
+  assert.deepEqual(
+    withGuard.judges.map((j) => j.id),
+    ["guard-0"],
+  )
+
+  // minLength: 0 activates all 5 length-gated passes on short prose
+  const unlockedPlan = planPolish({ ...baseInput, minLength: 0 }, true)
+  assert.equal(unlockedPlan.idle, false)
+  assert.equal(unlockedPlan.zeroTargets.length, 1)
+  assert.equal(unlockedPlan.cappedTargets.length, 1)
+  assert.equal(unlockedPlan.echoTargets.length, 1)
+  assert.deepEqual(unlockedPlan.motifs, ["青石板"])
+  assert.deepEqual(
+    unlockedPlan.judges.map((j) => j.id),
+    ["hook", "recent-motifs"],
+  )
+
+  // polishDoor: 0 calls at default floor, 1 call with minLength: 0
+  const model = fake(() => ({ text: JSON.stringify({ "hit-1": "石阶冰凉。他握住了刀柄。风停了。" }) }))
+  const skipped = await Effect.runPromise(
+    routed(polishDoor.run({ prose: shortProse, lexicon: [{ id: "zero", pattern: "指节.{0,18}?白" }] }), { model }),
+  )
+  assert.deepEqual(skipped, { prose: shortProse, changed: false, callsMade: 0 })
+
+  const rewritten = await Effect.runPromise(
+    routed(
+      polishDoor.run({
+        prose: shortProse,
+        minLength: 0,
+        lexicon: [{ id: "zero", pattern: "指节.{0,18}?白" }],
+      }),
+      { model },
+    ),
+  )
+  assert.equal(rewritten.callsMade, 1)
+  assert.equal(rewritten.changed, true)
+  assert.equal(rewritten.rawProse, shortProse)
 })

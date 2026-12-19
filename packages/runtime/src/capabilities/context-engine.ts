@@ -4,7 +4,6 @@
 // next compaction reads on from (as a story's does: pipeline/stages/dreamer.ts). The capabilities' work is handed in: in
 // process on the caller's models, or a tavern's over the wire (the SDK's remote), the port the same.
 import { Effect } from "effect"
-import { NodeId, ObjectId } from "../ids.ts"
 import type { DreamInput, DreamResult } from "./dream.ts"
 import type { CapabilityError } from "./env.ts"
 import { handoffWindow, type HandoffInput, type HandoffOutput } from "./handoff.ts"
@@ -47,11 +46,10 @@ const read = <A>(f: () => Awaitable<A>): Effect.Effect<A> =>
   })
 
 export const standaloneContextEngine = <R>(store: MemoryStorePort, work: MemoryWork<R>): StandaloneContextEngine<R> => {
-  const at = (anchor: number | null) => (anchor === null ? null : NodeId.make(anchor))
-  const branch = (anchor: number | null) => read(() => store.readBranch(at(anchor)))
+  const branch = (anchor: number | null) => read(() => store.readBranch(anchor))
   const notesAt = (anchor: number | null) =>
     Effect.gen(function* () {
-      const notes = yield* read(() => store.readNotes(at(anchor)))
+      const notes = yield* read(() => store.readNotes(anchor))
       const bodies = yield* read(() => store.readNoteBodies([...notes.values()].map((n) => n.bodyHash)))
       return notesJson(notes, bodies)
     })
@@ -65,7 +63,7 @@ export const standaloneContextEngine = <R>(store: MemoryStorePort, work: MemoryW
       Effect.gen(function* () {
         const turns = yield* branch(anchor)
         const out = yield* work.handoff({ ...input, ...handoffWindow(turns) })
-        yield* read(() => store.commitHandoff(NodeId.make(anchor), out.handoff))
+        yield* read(() => store.commitHandoff(anchor, out.handoff))
         return out
       }),
     consolidate: (anchor, input = {}) =>
@@ -81,7 +79,7 @@ export const standaloneContextEngine = <R>(store: MemoryStorePort, work: MemoryW
         yield* read(() =>
           store.commitNotes(out.anchor, {
             ops: out.ops,
-            bodies: new Map(Object.entries(out.bodies).map(([hash, body]) => [ObjectId.make(hash), body])),
+            bodies: new Map(Object.entries(out.bodies)),
           }),
         )
         return out

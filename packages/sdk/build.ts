@@ -56,10 +56,134 @@ rmSync(consumer, { recursive: true, force: true })
 mkdirSync(`${consumer}node_modules/@effect-tavern`, { recursive: true })
 symlinkSync(new URL("dist", import.meta.url).pathname, `${consumer}node_modules/@effect-tavern/sdk`)
 const subpaths = Object.keys(pkg.exports).map((path) => `@effect-tavern/sdk${path.slice(1)}`)
+const consumerExpressions = `
+import { polish } from "@effect-tavern/sdk/polish"
+import { polish as polishEffect } from "@effect-tavern/sdk/polish/effect"
+import { compileNarratePrompt, compileOffstagePrompt } from "@effect-tavern/sdk/prompt"
+import { createWorld } from "@effect-tavern/sdk/world"
+import { narrate } from "@effect-tavern/sdk/narrate"
+import { record, theater } from "@effect-tavern/sdk/record"
+import { createContextEngine, inMemoryContextPort, type MemoryStorePort } from "@effect-tavern/sdk/context"
+import {
+  createStorySession,
+  createStoryStore,
+  type CardInput,
+  type LocalStory,
+  type StoryRows,
+} from "@effect-tavern/sdk/story"
+import { createStorySession as createStorySessionEffect } from "@effect-tavern/sdk/story/effect"
+import { buildFrontendDocument, eligibleNodeViews, projectFrontendSnapshot } from "@effect-tavern/sdk/frontend"
+
+export async function verifyConsumerSurface() {
+  const model = { url: "https://example.invalid/v1", key: "", model: "demo" }
+  await polish({ prose: "短句。", minLength: 0, lexicon: [{ id: "h", pattern: "短" }], model })
+  const polishedEffect = polishEffect({
+    prose: "短句。",
+    minLength: 0,
+    pack: { id: "p", name: "Pack", lexicon: [{ id: "h", pattern: "短" }] },
+    model,
+  })
+  void polishedEffect
+
+  const turns = [{ id: 1, input: "走", prose: "起雾了。" }]
+  const port = inMemoryContextPort(turns)
+  const branch = port.readBranch(turns[0].id)
+  const notes = [...port.readNotes(turns[0].id).values()]
+  const bodies = port.readNoteBodies(notes.map((n) => n.bodyHash))
+  const bodyText: string | undefined = notes[0] ? bodies.get(notes[0].bodyHash) : undefined
+  const reopened = inMemoryContextPort(port.toJSON())
+  void [branch, bodyText, reopened]
+
+  const customPort: MemoryStorePort = {
+    readBranch: (anchor) => port.readBranch(anchor),
+    readNotes: (anchor) => port.readNotes(anchor),
+    readNoteBodies: (hashes) => new Map(hashes.map((h) => [h, ""] as const)),
+    commitNotes: (anchor, delta) => port.commitNotes(anchor, delta),
+    commitHandoff: (anchor, handoff) => port.commitHandoff(anchor, handoff),
+  }
+
+  const card = {
+    id: "road",
+    title: "山路",
+    version: "1.0",
+    source: "hand" as const,
+    fiction: [],
+    greetings: [],
+    guard: [],
+    lore: [],
+    theaters: [{ id: "mood", text: "Mood." }],
+    views: [{ id: "hud", consumes: ["mood"], html: "<div></div>" }],
+  } satisfies CardInput
+
+  const rows: StoryRows = {
+    pack: { id: "pack-1", name: "Pack", theaters: [{ id: "aside", text: "Aside." }] },
+    local: { id: "local-1", name: "Local", card: "road", pack: "pack-1", persona: "p-1" },
+    persona: { id: "p-1", name: "Traveller", text: "On foot." },
+  }
+
+  compileNarratePrompt({ card, rows, input: { text: "走", invoke: ["card:guide"] } })
+  compileNarratePrompt({ card, rows, turns, input: { text: "走" } })
+  compileOffstagePrompt({
+    stage: "polish",
+    input: { prose: "短句。", minLength: 0, lexicon: [{ id: "h", pattern: "短" }] },
+  })
+
+  const engine = createContextEngine({ port: customPort, model })
+  await engine.retrieve(turns[0].id, { card, rows, input: { text: "走" } })
+  await engine.compact(turns[0].id)
+  await engine.consolidate(turns[0].id)
+
+  await narrate({ card, rows, turns, input: { text: "走" }, model })
+  await theater({
+    theater: { id: "mood", text: "Mood." },
+    scene: { kind: "prose", prose: "起雾了。" },
+    mode: "demand",
+    context: {},
+    model,
+  })
+
+  const world = await createWorld({
+    state: { schema: { type: "object", properties: { mile: { type: "integer" } } }, initial: { mile: 0 } },
+    logic: "export function act(s) { return { state: s } }",
+  })
+  await record({
+    stateSpec: world.stateSpec,
+    logic: world.logic,
+    priorState: world.initial,
+    scene: { kind: "prose", prose: "起雾了。" },
+    model,
+  })
+
+  const store = createStoryStore()
+  const headless = await createStorySession({ card, rows, store })
+  await headless.previewAct({ type: "walk" })
+  await createStorySession({ card, rows, model, store: createStoryStore(store.toJSON()) })
+  await createStorySession({ card, model: (slot) => (slot === "narrate" ? model : undefined) })
+  const effectStory = createStorySessionEffect({ card })
+  void effectStory
+
+  const decodedCard = card as LocalStory["card"]
+  await createStorySession({ card: decodedCard })
+
+  const view = card.views[0]
+  const snapshot = projectFrontendSnapshot({
+    view,
+    latest: true,
+    interactive: true,
+    status: { phase: "idle", busy: false, streaming: false, runId: null },
+    revision: "r.1",
+    state: {},
+    turn: null,
+  })
+  buildFrontendDocument({ view, snapshot })
+  eligibleNodeViews(card.views, { head: true, theater: {} })
+}
+`
 await Bun.write(
   `${consumer}consumer.ts`,
   subpaths.map((path, i) => `import * as m${i} from "${path}"\n`).join("") +
-    `export const all = [${subpaths.map((_, i) => `m${i}`).join(", ")}]\n`,
+    `export const all = [${subpaths.map((_, i) => `m${i}`).join(", ")}]\n` +
+    consumerExpressions,
 )
 await Bun.write(
   `${consumer}tsconfig.json`,

@@ -9,6 +9,7 @@ import { Effect, Schema, Stream } from "effect"
 import type { Hat } from "../fragment.ts"
 import { textOf as proseOf, type Turn } from "../journal.ts"
 import { failedCall, NO_USAGE, nameOf, type DeliveryMeta } from "../pipeline/calls.ts"
+import { Rejected, toRejected } from "../rejected.ts"
 import type { DraftTarget } from "../session.ts"
 import type { ProseStatus } from "../stage-state.ts"
 import type { MessageTrace, WireErrorInfo } from "../trace.ts"
@@ -77,9 +78,11 @@ const deliveryMeta = (
     }),
   }
 
-export const executeNarrate = (input: NarrateInput): Effect.Effect<NarrateOutput, ModelFailure, ModelRouter> =>
+export const executeNarrate = (
+  input: NarrateInput,
+): Effect.Effect<NarrateOutput, ModelFailure | Rejected, ModelRouter> =>
   Effect.gen(function* () {
-    const prompt = narratePromptOf(input)
+    const prompt = yield* Effect.try({ try: () => narratePromptOf(input), catch: toRejected })
     const target = input.draft
     const router = yield* ModelRouter
     const { emit } = yield* TraceSinkRef

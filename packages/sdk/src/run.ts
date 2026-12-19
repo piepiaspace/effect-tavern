@@ -4,7 +4,12 @@
 // a Promise, or a value for work that never waits.
 import type { CallCadence } from "@effect-tavern/provider/src/cache.ts"
 import type { CapabilityName, Door } from "@effect-tavern/runtime/src/capabilities/env.ts"
-import { capabilityOf, CapabilityError, CodeSandbox } from "@effect-tavern/runtime/src/capabilities/env.ts"
+import {
+  capabilityOf,
+  CapabilityError,
+  CodeSandbox,
+  stripUndefined,
+} from "@effect-tavern/runtime/src/capabilities/env.ts"
 import { Cause, Effect, Exit, Schema } from "effect"
 import { door as onTavern, type Tavern } from "./remote.ts"
 
@@ -69,6 +74,8 @@ const decoderFor = (schema: Door["input"], omitted: ReadonlySet<string>): Unknow
   return hit
 }
 
+export { stripUndefined }
+
 /** The call's input read with its door's schema, exactly its fields, as a tavern's door reads it; the fields it hands in
  *  `compiled` pass as they are. A refusal names the door and what was wrong. */
 export const decoded = <S extends Door["input"]>(
@@ -79,7 +86,9 @@ export const decoded = <S extends Door["input"]>(
 ): Effect.Effect<S["Type"], CapabilityError> => {
   const kept = compiled ? Object.entries(input).filter(([k, v]) => compiled(k, v)) : []
   const keys = new Set(kept.map(([k]) => k))
-  const json = kept.length ? Object.fromEntries(Object.entries(input).filter(([k]) => !keys.has(k))) : input
+  const json = stripUndefined(
+    kept.length ? Object.fromEntries(Object.entries(input).filter(([k]) => !keys.has(k))) : input,
+  )
   return decoderFor(
     schema,
     keys,

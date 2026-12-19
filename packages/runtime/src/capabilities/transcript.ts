@@ -81,7 +81,7 @@ export const notesOf = (notes: readonly NoteJson[]): { notes: Notes; bodies: Map
 }
 
 /** Notes in force with their bodies, as an outside caller reads them; a note whose body is missing is left out. */
-export const notesJson = (notes: Notes, bodies: ReadonlyMap<ObjectId, string>): NoteJson[] =>
+export const notesJson = (notes: Notes, bodies: { readonly get: (hash: ObjectId) => string | undefined }): NoteJson[] =>
   [...notes.values()].flatMap((n) => {
     const text = bodies.get(n.bodyHash)
     return text === undefined

@@ -773,7 +773,7 @@ describe("frontend/dts & card types CLI", () => {
       resolve(import.meta.dirname, "../../../samples/ferry/ferry.yaml"),
       resolve(import.meta.dirname, "../test/cards/ri.yaml"),
       resolve(import.meta.dirname, "../../../skills/card-author/examples/status-view.yaml"),
-      resolve(import.meta.dirname, "../../../skills/card-author/examples/starter.yaml"),
+      resolve(import.meta.dirname, "../../../skills/card-author/examples/inline-strip.yaml"),
     ]
 
     const dir = mkdtempSync(join(tmpdir(), "tavern-dts-"))

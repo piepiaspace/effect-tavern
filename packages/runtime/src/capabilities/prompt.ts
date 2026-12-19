@@ -17,12 +17,15 @@ import type { Input } from "../journal.ts"
 import { Layer, Local, type ResolvedTrace } from "../layer.ts"
 import { expand, fill, Names } from "../names.ts"
 import { labels } from "../phrase.ts"
+import { narratorMessages, projectModelTranscript } from "../projection.ts"
+import { Rejected } from "../rejected.ts"
 import { request, requestDetailed, type Ask, type Common } from "../request.ts"
 import { compileState, type CompiledState } from "../state.ts"
 import { KnotId, type ProjectedStorybookKnot } from "../storybook.ts"
 import type { DeliveryToolTrace, MessageTrace, OmittedItem, SourceRef, WireErrorInfo, WrapTrace } from "../trace.ts"
 import { CapabilityError, tryCapability } from "./env.ts"
 import { breakpointed, traceSource, enrichSourceWhen, prepareHat, sourceForDelivery } from "./prompt-parts.ts"
+import { branchOf, TranscriptTurn } from "./transcript.ts"
 
 export interface NarrateDocumentInput {
   card: Card
@@ -404,6 +407,10 @@ export const NarratePromptRequest = Schema.Struct({
   history: Schema.optionalKey(
     Schema.Array(Schema.Struct({ role: Schema.Literals(["user", "assistant"]), text: Schema.String })),
   ),
+  /** Structured turn history (`TranscriptTurn[]`, the same shape `lookup`, `handoff`, `dream`, and
+   *  `inMemoryContextPort` take): exchanges and silent `told` steps fold into `<world_interlude>` in order.
+   *  Mutually exclusive with `history`. */
+  turns: Schema.optionalKey(Schema.Array(TranscriptTurn)),
   /** The history opens with a fold of what came before. */
   summarized: Schema.optionalKey(Schema.Boolean),
   /** What the turn's own action told before its prose, in its creator's words. */
@@ -436,14 +443,20 @@ export type NarratePrompt = Omit<NarratePromptInput, "hat" | "wire">
 /** The assembled materials of a request; a story's pass through. */
 export const narratePromptOf = (r: Omit<NarratePromptRequest, "hat" | "wire"> | NarratePrompt): NarratePrompt => {
   if ("resolvedTrace" in r) return r
+  if (r.history !== undefined && r.turns !== undefined)
+    throw new Rejected({ message: "narrate prompt takes either history or turns, not both" })
   const { logic: _logic, ...card } = r.card // the card's code shapes state, never the document
   const A = assemble(prepareCard(card, 0), r.rows ?? {})
+  const history =
+    r.turns !== undefined
+      ? narratorMessages({ entries: projectModelTranscript(branchOf(r.turns)), tokens: 0, uncovered: 0 })
+      : (r.history ?? [])
   return {
     card: A.prepared.card,
     compiledState: A.prepared.state,
     resolvedTrace: A.trace,
     state: r.context ?? { state: A.prepared.state.initial },
-    history: r.history ?? [],
+    history,
     summarized: r.summarized ?? false,
     ...(r.interlude && { interlude: r.interlude }),
     told: r.told ?? [],

@@ -65,3 +65,18 @@ test.each(Object.entries(modelFree))(
     assert.ok(bytes < limit, `${subpath}: ${bytes} bytes, over ${limit}`)
   },
 )
+
+test("packed dist/ types pass strict consumer compilation with types: [] and no internal imports", async () => {
+  const pkgDir = new URL("..", import.meta.url).pathname
+  const proc = Bun.spawn(["bun", "run", "build"], { cwd: pkgDir, stdout: "pipe", stderr: "pipe" })
+  const [exitCode, stdout, stderr] = await Promise.all([
+    proc.exited,
+    new Response(proc.stdout).text(),
+    new Response(proc.stderr).text(),
+  ])
+  assert.equal(exitCode, 0, `${stdout}\n${stderr}`)
+  const distPkg = (await Bun.file(new URL("../dist/package.json", import.meta.url)).json()) as {
+    exports: Record<string, unknown>
+  }
+  assert.deepEqual(Object.keys(distPkg.exports), Object.keys(pkg.exports))
+})

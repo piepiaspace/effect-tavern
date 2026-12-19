@@ -32,6 +32,9 @@ import { OffstageContext, offstageFor } from "./prompt.ts"
 
 export const PolishInput = Schema.Struct({
   prose: Schema.String,
+  /** Shortest prose worth a polish pass (`FLOOR` = 200 characters when absent; 0 polishes any length). Story `guard`
+   *  rules still run whenever a decision model is bound. */
+  minLength: Schema.optionalKey(Schema.Finite.check(Schema.isGreaterThanOrEqualTo(0))),
   /** A writing pack: its lexicon joins `lexicon` (its entry takes the place of one with the same pattern), its polish
    *  config stands where `polish` is absent with its judges' names filled from its own, and its names are never an
    *  echo, as a story's layer merges them (layer.ts `packPolish`). */
@@ -75,27 +78,30 @@ export interface PolishPlan {
 /** The plan for `input`, where `hasDecision` says whether a decision model is bound (a motif judge needs one). */
 export const planPolish = (input: PolishInput, hasDecision: boolean): PolishPlan => {
   const text = input.prose
+  const floor = input.minLength ?? FLOOR
   const names = input.pack?.names ?? {}
   const fromPack = input.pack && packPolish(input.lexicon ?? [], input.pack, names)
   const lexicon = fromPack?.lexicon ?? input.lexicon ?? []
   const config = input.polish ?? fromPack?.polish
-  const reviewEcho = polishEchoEnabled(config?.echo, text.length)
+  const reviewEcho = polishEchoEnabled(config?.echo, text.length, floor)
   const motifs = reviewEcho ? input.avoidMotifs : undefined
   const zeroTargets = scan(
     text,
     lexicon.filter((e) => !e.max),
+    floor,
   )
   const cappedTargets = scan(
     text,
     lexicon.filter((e) => e.max !== undefined && e.max > 0),
+    floor,
   )
   // Cross-turn repetition (Echo): enabled by default unless explicitly set to false.
   const recent = reviewEcho ? (input.recentProse ?? []).slice(-5).filter(Boolean) : []
   const echoTargets = recent.length
-    ? scanEcho(text, recent, { whitelist: [...(input.echoWhitelist ?? []), ...Object.values(names)] })
+    ? scanEcho(text, recent, { floor, whitelist: [...(input.echoWhitelist ?? []), ...Object.values(names)] })
     : []
   const judges: PolishJudge[] = [
-    ...(text.length >= FLOOR ? (config?.judges ?? []).filter((j) => j.enabled !== false && j.judge.trim()) : []),
+    ...(text.length >= floor ? (config?.judges ?? []).filter((j) => j.enabled !== false && j.judge.trim()) : []),
     ...(motifs?.length && hasDecision
       ? [
           {
@@ -220,7 +226,8 @@ export const executePolish = (
         polishDocument(input, plan, targets, router.hat),
       )
       const prose = splice(text, targets, out)
-      return { prose, changed: prose !== text, rawProse: text, callsMade: 0 }
+      const changed = prose !== text
+      return { prose, changed, ...(changed && { rawProse: text }), callsMade: 0 }
     })
     const result = yield* Effect.provideService(work, TraceSinkRef, counted)
     return { ...result, callsMade }

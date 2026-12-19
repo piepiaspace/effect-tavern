@@ -3,16 +3,18 @@
 // session's own card and sandbox, or on a tavern's story over its route; nothing written either way.
 import { test } from "vite-plus/test"
 import assert from "node:assert/strict"
-import { fake } from "@effect-tavern/provider"
-import { tavern } from "@effect-tavern/sdk"
-import { createStorySession } from "@effect-tavern/sdk/story"
-import type { Card } from "@effect-tavern/runtime/src/card.ts"
+import { tavern, TavernError } from "@effect-tavern/sdk"
+import { createStorySession, type CardInput } from "@effect-tavern/sdk/story"
 import { chat } from "../../runtime/test/cards/index.ts"
 import { sandbox } from "./support.ts"
 
-const dice: Card = {
-  ...chat,
-  passages: [],
+const dice: CardInput = {
+  id: "dice",
+  title: "Dice",
+  fiction: [],
+  greetings: [],
+  lore: [],
+  guard: [],
   state: {
     schema: { type: "object", properties: { roll: { type: "integer", "x-authority": "logic" } }, required: ["roll"] },
     initial: { roll: 0 },
@@ -24,8 +26,8 @@ const dice: Card = {
   `,
 }
 
-test("a story session answers previewAct before its first turn, in process, and writes nothing", async () => {
-  const session = await createStorySession({ card: dice, model: fake(() => ({ text: "" })), sandbox })
+test("a story session answers previewAct before its first turn with no model, in process, and writes nothing", async () => {
+  const session = await createStorySession({ card: dice, sandbox })
   try {
     const shown = await session.previewAct({ type: "throw" })
     assert.equal(typeof (shown.state as { roll: number }).roll, "number")
@@ -33,8 +35,8 @@ test("a story session answers previewAct before its first turn, in process, and 
     const again = await session.previewAct({ type: "throw" }, { state: { roll: 9 }, seed: shown.seed })
     assert.deepEqual(again.state, shown.state, "the same seed, the same roll")
     await assert.rejects(
-      createStorySession({ card: chat, model: fake(() => ({ text: "" })) }).then((s) => s.previewAct({ type: "x" })),
-      { code: "rejected" },
+      createStorySession({ card: chat }).then((s) => s.previewAct({ type: "x" })),
+      (e: unknown) => e instanceof TavernError && e.code === "rejected",
     )
   } finally {
     await session.close()

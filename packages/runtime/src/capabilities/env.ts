@@ -9,7 +9,7 @@ import type { OnExchange } from "@effect-tavern/provider/src/exchange.ts"
 import type { StageOptions } from "@effect-tavern/provider/src/stage.ts"
 import { readFault } from "@effect-tavern/provider/src/fault.ts"
 import type { ConnectionError, NoModel } from "@effect-tavern/provider/src/providers.ts"
-import { Context, Effect, Option, Schema } from "effect"
+import { Cause, Context, Effect, Option, Schema } from "effect"
 import type { Line } from "../decision.ts"
 import type { Hat } from "../fragment.ts"
 import type { callsFor, Decided } from "../pipeline/calls.ts"
@@ -203,7 +203,16 @@ export const door = <
       : { readonly "the input schema decodes what run cannot take": never }),
 ): Door<Name, In, I, O, R> & S => ({
   ...d,
-  run: (input) => d.run(input).pipe(Effect.mapError(asCapabilityError(capabilityOf(d.name)))),
+  run: (input) =>
+    Effect.suspend(() => d.run(input)).pipe(
+      Effect.mapError(asCapabilityError(capabilityOf(d.name))),
+      Effect.catchCause((cause) => {
+        const squashed = Cause.squash(cause)
+        return squashed instanceof Rejected || squashed instanceof CapabilityError
+          ? Effect.fail(asCapabilityError(capabilityOf(d.name))(squashed))
+          : Effect.failCause(cause)
+      }),
+    ),
 })
 
 type CapabilityCode = CapabilityError["code"]
@@ -236,3 +245,19 @@ export const sandboxedLogic = (capability: CapabilityName, source: string) =>
       })
     return yield* tryCapability(capability, "sandbox-fault", () => compileCardLogic(source, sandbox.value.preparePure))
   })
+
+/** Plain JSON objects omit `undefined`-valued keys over HTTP (`JSON.stringify`); drop them at in-process decode boundaries
+ *  too so optional properties passed as `foo: maybeValue` behave identically on both faces while arrays and handles stand. */
+export const stripUndefined = <T>(value: T): T => {
+  if (Array.isArray(value)) return value.map(stripUndefined) as T
+  if (typeof value === "object" && value !== null) {
+    const proto = Object.getPrototypeOf(value)
+    if (proto === Object.prototype || proto === null)
+      return Object.fromEntries(
+        Object.entries(value)
+          .filter(([, v]) => v !== undefined)
+          .map(([k, v]) => [k, stripUndefined(v)]),
+      ) as T
+  }
+  return value
+}

@@ -17,6 +17,7 @@ import type {
 
 export type {
   Action,
+  CardInput,
   LocalStory,
   PreviewActResult,
   PreviewGiven,
@@ -24,6 +25,7 @@ export type {
   SessionCommand,
   Stopped,
   StoryEvent,
+  StoryRows,
   StoryStore,
   StoryStoreJson,
   TimelineNode,
@@ -48,7 +50,13 @@ export interface StorySession {
 
 export const createStorySession = async (options: LocalStory | RemoteStory): Promise<StorySession> => {
   const scope = await Effect.runPromise(Scope.make())
-  const s = await Effect.runPromise(Scope.provide(E.createStorySession(options), scope))
+  let s: E.StorySession
+  try {
+    s = await promised(Scope.provide(E.createStorySession(options), scope))
+  } catch (e) {
+    await Effect.runPromise(Scope.close(scope, Exit.void))
+    throw e
+  }
   return {
     execute: (command) => Stream.toAsyncIterable(s.execute(command)),
     stop: (runId, cancel) => promised(s.stop(runId), cancel),
