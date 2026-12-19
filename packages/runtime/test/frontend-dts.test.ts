@@ -63,6 +63,12 @@ ok<Holds<P.CommittedTurnView<Theaters>, D.CommittedTurn>>(true)
 ok<Holds<P.InFlightDraftView, D.InFlightDraft>>(true)
 ok<Holds<P.HistoryDelta<Theaters>, D.HistoryDelta>>(true)
 ok<Holds<P.FrontendStatus, D.FrontendSnapshot["status"]>>(true)
+// an event's payload is its message (the message's own kind, the event's name again, aside; a state as the card types it)
+type Sent<K extends P.HostToGuestMessage["kind"], Opaque extends string = never> = Omit<Extract<P.HostToGuestMessage, { kind: K }>, "kind" | Opaque>
+ok<Holds<Sent<"state:patch", "before" | "after">, Omit<D.TavernEventMap["state:patch"], "before" | "after">>>(true)
+ok<Holds<Sent<"theater:update">, D.TavernEventMap["theater:update"]>>(true)
+ok<Holds<Sent<"theme:change">, D.TavernEventMap["theme:change"]>>(true)
+ok<Holds<Sent<"composer:change">, D.TavernEventMap["composer:change"]>>(true)
 ok<Holds<P.PreviewActResult<D.State>, Awaited<ReturnType<D.TavernClient["previewAct"]>>>>(true)
 ok<Holds<P.FrontendSnapshot<D.State, Readonly<Record<string, unknown>>, Theaters>, D.FrontendSnapshot>>(true)
 `

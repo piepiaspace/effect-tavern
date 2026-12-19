@@ -161,3 +161,25 @@ test("a player's replace across a union branch stays whole: an ancestor's later 
   assert.deepEqual(S.node(child).state, { gear: { kind: "bow", arrows: 10 } })
   assert.ok(S.detail(child).sources.every((s) => s.dropped === undefined))
 })
+
+test("a start field the player sets on the greeting is completed like any write that is not card.logic's", () => {
+  const start = {
+    ...schema,
+    properties: { ...schema.properties, boss: { ...schema.properties.boss, "x-start": true } },
+  }
+  const card: Card = { ...chat, state: { schema: start, initial }, greetings: [{ text: "A den." }] }
+  const S = makeSession({
+    card,
+    rows: () => plain,
+    model: () => fake(() => ({ text: "" })),
+    preparePure: bunPreparePure,
+  })
+  // the player names the wolf and cannot give it card.logic's hp: it takes its default
+  const boss = { op: "replace", path: "/boss", value: { name: "Wolf" } } as const
+  const root = committed(S.perform({ kind: "greet", patches: [boss] })).node!.id
+  assert.deepEqual(S.node(root).state, at({ boss: { name: "Wolf", hp: 100 } }))
+  assert.throws(
+    () => committed(S.perform({ kind: "greet", patches: [{ ...boss, value: { name: "Wolf", hp: 1 } }] })),
+    /hp.*card\.logic alone/,
+  )
+})

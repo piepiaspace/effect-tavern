@@ -21,6 +21,7 @@ import type { Transition } from "./pipeline/scene.ts"
 import type { Revision } from "./revision.ts"
 import { applyPatch } from "./state.ts"
 import { validateSetFieldPatches } from "./capabilities/world.ts"
+import { landOp } from "./state-authority.ts"
 import { actsFor } from "./session-act.ts"
 
 /** A fixture's write, never a caller's: an authored node laid under `parent` (a root when absent) as a greeting or a
@@ -75,7 +76,8 @@ export const performer = ({ now, story, prepared, setNote, forgetNote }: Writer)
     const i = a.greeting ?? 0
     const g = card.greetings[i] ?? (!card.greetings.length && a.note ? {} : undefined)
     if (!g) return Stream.fail(new Rejected({ message: `no greeting ${i}` }))
-    const patches = [...(g.patches ?? []), ...(a.patches ?? [])]
+    // the player's own, each completed as a write that is not card.logic's (state-authority.ts) and kept so
+    const mine: JsonPatch.JsonPatchOperation[] = []
     try {
       // the player's ops each on the state the greeting's and theirs before it leave
       let opened = applyPatch(compiledState.initial, g.patches ?? [])
@@ -83,12 +85,15 @@ export const performer = ({ now, story, prepared, setNote, forgetNote }: Writer)
         const node = compiledState.resolvePointer(op.path, opened)
         if (!node?.annotations.start || node.annotations.hidden)
           return Stream.fail(new Rejected({ message: `${op.path}: not a field the player sets at the start` }))
-        opened = applyPatch(opened, [op])
+        const next = landOp(compiledState, opened, op, "write")
+        mine.push(op.op !== "remove" && next.value !== undefined ? { ...op, value: next.value } : op)
+        opened = next.state
       }
       compiledState.validate(opened)
     } catch (cause) {
       return Stream.fail(rejected(cause))
     }
+    const patches = [...(g.patches ?? []), ...mine]
     const events = g.events ?? []
     const note = [g.note?.trim() && g.note, a.note?.trim() && a.note].filter(Boolean).join("\n\n")
     if (g.text?.trim() && !note)
