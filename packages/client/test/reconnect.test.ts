@@ -13,26 +13,13 @@ import { card } from "../src/card-view.ts"
 import { composition, updateComposition } from "../src/composition.ts"
 import { demanded, draft, latestViewsReady, error, log, stage, lost, working, type Wire } from "../src/turn-state.ts"
 import { registry } from "../src/atom.ts"
-import { apply } from "../src/playout.ts"
+import { apply } from "../src/story-events.ts"
 import { failureText } from "../src/failure.ts"
 import { t } from "../src/i18n.ts"
 import { createTurn } from "../src/turn.ts"
 import { listen, type Ends } from "../src/wire.ts"
 import { makeCardView, timelineNode as node } from "./fixtures.ts"
 
-let frames: (() => void)[] = []
-;(globalThis as any).requestAnimationFrame = (f: () => void) => frames.push(f)
-;(globalThis as any).cancelAnimationFrame = () => void (frames = [])
-let clock = 0
-Object.defineProperty(performance, "now", { value: () => clock })
-const playOut = () => {
-  for (let n = 0; frames.length && n < 400; n++) {
-    clock += 16
-    const fs = frames
-    frames = []
-    fs.forEach((f) => f())
-  }
-}
 const settled = async () => {
   for (let i = 0; i < 20; i++) await Promise.resolve()
 }
@@ -110,7 +97,6 @@ const act = (text: string) => {
   updateComposition({ text })
   turn.act()
   last().emit({ kind: "stage", phase: "narrate" }, delta("so far"))
-  playOut()
 }
 
 registry.set(card, makeCardView())
@@ -136,10 +122,8 @@ test("a cut stream keeps the draft and holds the composer", async () => {
     },
     delta(" on"),
   )
-  playOut()
   assert.equal(registry.get(draft)?.text, "so far and on")
   last().emit({ kind: "change", revision: "r.1", node: node(1, 0, "so far and on", "hello"), head: NodeId.make(1) })
-  playOut()
   assert.deepEqual(
     [registry.get(draft), registry.get(error), registry.get(lost), registry.get(log).head],
     [null, null, false, 1],
@@ -163,7 +147,6 @@ test("(a2) a backgrounded frame leaves graphemes queued", async () => {
     draft: { parent: NodeId.make(0), input: { text: "resume" }, text: "server snapshot" },
   })
   assert.equal(registry.get(draft)?.text, "server snapshot")
-  playOut()
   assert.equal(registry.get(draft)?.text, "server snapshot")
   reset()
 })
@@ -199,9 +182,11 @@ test("(c) the reading fails too (plain network loss, the page active): one try",
   await settled()
   assert.equal(reads, 1)
   assert.equal(registry.get(lost), true)
-  assert.deepEqual([registry.get(draft)?.text, registry.get(error), registry.get(working)], ["so far", null, true])
-  playOut()
-  assert.equal(registry.get(draft)?.text, "so far")
+  // the draft holds what reached it, every word of it the server's
+  assert.deepEqual(
+    [registry.get(draft)?.text, registry.get(error), registry.get(working)],
+    ["so far stale tail", null, true],
+  )
   assert.equal(registry.get(composition).text, "")
   await settled()
   assert.deepEqual([reads, attaches()], [1, 0]) // nothing more until asked
@@ -216,7 +201,6 @@ test("(c) the reading fails too (plain network loss, the page active): one try",
     phase: "narrate",
     draft: { parent: NodeId.make(2), input: { text: "offline" }, text: "so far!" },
   })
-  playOut()
   assert.equal(registry.get(draft)?.text, "so far!")
 })
 

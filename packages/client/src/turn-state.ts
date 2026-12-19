@@ -2,7 +2,7 @@
 // and by `change` events; head is where the reader is, and the server keeps it), the draft whose prose streams over
 // it, and the run in flight: its stage, the node it is on, the plan it froze, its failure. A turn's node is written
 // pending before its first model call, so the draft streams over a node already in the log and that node lands in
-// place when the run settles it (playout.ts `apply`); a passage opens a new draft under the node it follows. A failed
+// place when the run settles it (story-events.ts `apply`); a passage opens a new draft under the node it follows. A failed
 // turn keeps its draft as a ghost under `error`.
 import type { NodeId } from "@effect-tavern/runtime/src/ids.ts"
 import * as L from "@effect-tavern/runtime/src/log.ts"

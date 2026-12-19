@@ -50,7 +50,7 @@ test("activePortraits() and the prose buckets stay stable while a turn streams a
     import("solid-js"),
     import("../src/markdown.ts"),
     import("../src/media.ts"),
-    import("../src/playout.ts"),
+    import("../src/story-events.ts"),
     import("../src/card-view.ts"),
     import("../src/turn-state.ts"),
     import("../src/reading-line.ts"),

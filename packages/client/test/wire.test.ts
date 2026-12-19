@@ -16,7 +16,7 @@ import {
   send,
   toggleAsset,
 } from "../src/wire.ts"
-import { clear, dismiss } from "../src/playout.ts"
+import { clear, dismiss } from "../src/story-events.ts"
 import { error, openStreams, stage, type Wire } from "../src/turn-state.ts"
 import { registry } from "../src/atom.ts"
 import { stories } from "../src/library.ts"
