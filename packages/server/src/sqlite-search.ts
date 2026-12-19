@@ -1,10 +1,10 @@
 // Extracted node text projection and FTS5 trigram search over story lines. A node's searchable text is its player's
-// line, its note, its prose and what it told (runtime projection.ts `turnTold`: its pre's and acts' narrative, its
-// facts when it wrote no prose), so a step with no prose is found by what happened in it.
+// line, its note, its prose and what it told (runtime history.ts `historyOf`: its pre's and acts' narrative, its facts
+// when it wrote no prose), so a step with no prose is found by what happened in it.
 import { extractSnippet, foldAscii } from "@effect-tavern/runtime/src/context-engine/evidence.ts"
 import { StoryId } from "@effect-tavern/runtime/src/ids.ts"
 import { isTurnInput, type Turn } from "@effect-tavern/runtime/src/journal.ts"
-import { turnTold } from "@effect-tavern/runtime/src/projection.ts"
+import { historyOf } from "@effect-tavern/runtime/src/history.ts"
 import type { Hit } from "@effect-tavern/runtime/src/library.ts"
 import type { Database } from "bun:sqlite"
 import { run, type Step } from "./sqlite-batch.ts"
@@ -29,7 +29,9 @@ const extractNodeText = (node: unknown): { text: string; note: string; prose: st
     text,
     note,
     prose,
-    told: turnTold({ ...(node as Turn), reply: (n.reply ?? []) as Turn["reply"] }).join("\n"),
+    told: historyOf({ ...(node as Turn), input: { text, note }, reply: (n.reply ?? []) as Turn["reply"] }).told.join(
+      "\n",
+    ),
     isTurn,
   }
 }
@@ -108,10 +110,10 @@ end;
 `
 
 /** What JavaScript's `trim` takes off, for the backfill below to read prose and facts as `toldLines` does. */
-const SPACE =
+export const SPACE =
   "char(9, 10, 11, 12, 13, 32, 160, 5760, 8192, 8193, 8194, 8195, 8196, 8197, 8198, 8199, 8200, 8201, 8202, 8232, 8233, 8239, 8287, 12288, 65279)"
 /** v33 (#348), in the cut's one step after `migrateCausalNodes` (it reads the nodes' new shape): a node's told lines
- *  beside its text, note and prose, `turnTold` in SQL (pre narrative, then the facts when the prose is blank, then each
+ *  beside its text, note and prose, `historyOf`'s told lines in SQL (pre narrative, then the facts when the prose is blank, then each
  *  act's narrative, a line each), and the FTS index rebuilt over all four. An external-content table takes no new
  *  column, so it and its triggers are made again. The column is added where it is missing (a library wound back to an
  *  older version keeps its tables as they are). */

@@ -16,10 +16,11 @@ import { NodeId, StoryId } from "@effect-tavern/runtime/src/ids.ts"
 import { toldLines } from "@effect-tavern/runtime/src/projection.ts"
 import type { Database } from "bun:sqlite"
 import { readNoteBodies } from "./sqlite-notes.ts"
-import { ftsRecallPhrase } from "./sqlite-search.ts"
+import { ftsRecallPhrase, SPACE } from "./sqlite-search.ts"
 
 /** `ordered`: the anchor (?2) and its ancestors in story ?1 with their text and turn number; `step` counts back from
- *  the anchor. */
+ *  the anchor. A node's line and note read as runtime history.ts `historyOf` reads them: only where it was narrated
+ *  (its prose not blank), never the intent of a turn that failed or was never narrated. */
 const BRANCH_CTE = `ancestors(id, parent, step) as (
   select n.id, n.parent, 0
   from node n
@@ -33,8 +34,8 @@ ordered as (
   select
     a.id,
     a.step,
-    coalesce(nt.text, '') as text,
-    coalesce(nt.note, '') as note,
+    case when trim(coalesce(nt.prose, ''), ${SPACE}) = '' then '' else coalesce(nt.text, '') end as text,
+    case when trim(coalesce(nt.prose, ''), ${SPACE}) = '' then '' else coalesce(nt.note, '') end as note,
     coalesce(nt.prose, '') as prose,
     coalesce(nt.told, '') as told,
     sum(coalesce(nt.is_turn, 0)) over (order by a.step desc rows between unbounded preceding and current row) as turn
@@ -119,11 +120,11 @@ target as (
   select step from ordered where id = ?3
 ),
 windowed as (
-  select o.id, o.step, o.turn, o.text, o.prose
+  select o.id, o.step, o.turn, o.text, o.note, o.prose
   from ordered o
   join target t on o.step between t.step - ?5 and t.step + ?4
 )
-select w.id, w.turn, w.text, json_extract(n.json, '$.input.note') as note, w.prose,
+select w.id, w.turn, w.text, case when trim(w.note, ${SPACE}) = '' then null else w.note end as note, w.prose,
   json_extract(n.json, '$.pre.narrative') as before_told, json_extract(n.json, '$.facts') as facts,
   (select json_group_array(x.value) from json_each(n.json, '$.amendments') a, json_each(a.value, '$.narrative') x
     where json_extract(a.value, '$.kind') = 'act') as after_told

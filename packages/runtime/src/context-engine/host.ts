@@ -14,7 +14,8 @@ import {
 } from "../sandbox/index.ts"
 import type { Json } from "../sandbox/policy.ts"
 import { newsState } from "../state.ts"
-import { turnTranscript } from "../projection.ts"
+import { historyOf } from "../history.ts"
+import { projectModelTranscript } from "../projection.ts"
 import { foldTurn } from "../turn-fold.ts"
 import { packRecentTurns, type StoryContextPort } from "./evidence.ts"
 import { notesHost } from "./notes-host.ts"
@@ -158,25 +159,32 @@ export const createOffstageHost = (opts: OffstageHostOptions): OffstageHost => {
     return asJson(JsonPatch.get(stateAtTurnIndex(idx), state))
   }
 
+  /** The last entries of the model transcript, as the narrator reads them: a narrated turn each, and the steps with no
+   *  prose between two of them as one entry of what they told (its node the last it covers). A run of mechanism steps
+   *  never pushes the dialogue out, and the line of a turn that never came to pass is not read. */
   const recentTurns = (rawCount?: unknown) => {
     const requested = typeof rawCount === "number" && Number.isFinite(rawCount) ? Math.floor(rawCount) : 5
     const limit = Math.max(1, Math.min(10, requested))
+    const turnOf = new Map<NodeId, { node: Turn; turn: number }>()
     let turn = 0
-    const numbered = anchorPath.map((node) => {
-      if (isTurnInput(node.input)) turn++
-      return { node, turn }
-    })
+    for (const node of anchorPath) turnOf.set(node.id, { node, turn: isTurnInput(node.input) ? ++turn : turn })
     return packRecentTurns(
-      numbered.slice(-limit).map(({ node, turn }) => {
-        const told = turnTranscript(node).flatMap((u) => u.lines)
-        return {
-          nodeId: node.id,
-          turn,
-          input: node.input.text ?? "",
-          ...(told.length && { told }),
-          prose: proseOf(node.reply),
-        }
-      }),
+      projectModelTranscript(anchorPath)
+        .slice(-limit)
+        .map((e) => {
+          if (e.kind === "interlude")
+            return { nodeId: e.toNode, turn: turnOf.get(e.toNode)!.turn, input: "", told: [...e.lines], prose: "" }
+          const { node, turn } = turnOf.get(e.nodeId)!
+          const { input, note } = historyOf(node)
+          return {
+            nodeId: e.nodeId,
+            turn,
+            input,
+            ...(note !== undefined && { note }),
+            ...(e.lines.length && { told: [...e.lines] }),
+            prose: proseOf(e.assistant),
+          }
+        }),
     )
   }
 

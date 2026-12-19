@@ -127,7 +127,7 @@ export const storyStore = (db: Database, closed: () => boolean) => {
         return (result as { rows: number[][] }).rows.map(([id]) => StoryId.make(id))
       },
       /** The card's stories (every card's when it is absent) whose head's line holds `q` in a player's line, a note,
-       *  the prose (the text parts of the reply) or what a node told (runtime projection.ts `turnTold`), one Hit per
+       *  the prose (the text parts of the reply) or what a node told (runtime history.ts `historyOf`), one Hit per
        *  story: the earliest hit node on the line (a snippet of the field that hit, the line first, then the note, the
        *  prose, what it told), numbered by the turns up to it, and the count of hit nodes.
        *  ASCII case folds (`foldAscii`, SQLite's lower()); a blank query hits nothing. Uses FTS5 trigram recall over

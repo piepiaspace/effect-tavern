@@ -8,7 +8,7 @@ import { join } from "node:path"
 import { test } from "vite-plus/test"
 import { open } from "../src/data.ts"
 import { migrateNodeSearch } from "../src/sqlite-search.ts"
-import { turnTold } from "@effect-tavern/runtime/src/projection.ts"
+import { historyOf } from "@effect-tavern/runtime/src/history.ts"
 import type { Turn } from "@effect-tavern/runtime/src/journal.ts"
 
 interface TestNode {
@@ -309,7 +309,7 @@ test("v32 → v33: a node's told lines join its search text as a live write read
           .all() as { told: string; json: string }[]
         assert.deepEqual(
           rows.map((r) => r.told),
-          rows.map((r) => turnTold(JSON.parse(r.json) as Turn).join("\n")),
+          rows.map((r) => historyOf(JSON.parse(r.json) as Turn).told.join("\n")),
         )
         assert.deepEqual(
           rows.map((r) => r.told),
