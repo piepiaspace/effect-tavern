@@ -22,7 +22,6 @@ import {
   type StateAnnotations,
   type StateBand,
 } from "./state-schema.ts"
-
 import { newsState, newsStateText as formatNewsState } from "./state-news.ts"
 export { parseScopePath, readScopePath } from "./state-path.ts"
 export { newsState }
