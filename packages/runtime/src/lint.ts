@@ -33,7 +33,7 @@ import { checkCondAgainstState, checkPatchAgainstState } from "./state-check.ts"
 import { logicOwnedUnwritten } from "./state-authority.ts"
 import { dottedPath as dotted, schemaPathOf as schemaPath } from "./state-schema.ts"
 import { ANY } from "./state-walk.ts"
-import { checkKnotPipelines, checkStorybook } from "./storybook.ts"
+import { checkKnotPipelines, checkStorybook, firstTurns } from "./storybook.ts"
 import {
   catalogOfTheater,
   compileTheaterSchema,
@@ -1141,8 +1141,9 @@ const rules: Rule[] = [
     ),
   // External Storybook topology: start/end anchors, unique ids, valid targets, reachability, no dead ends.
   (card) => (card.storybook ? checkStorybook(card.storybook) : []),
-  // Knots active together may not declare opposite values for one pipeline stage where the graph alone forces it.
-  (card) => (card.storybook ? checkKnotPipelines(card.storybook) : []),
+  // Knots active together may not declare opposite values for one pipeline stage where the graph alone forces it, or
+  // where a story's first turn finds them, on each greeting's state (the card's own, with none).
+  (card, compiled) => (card.storybook ? checkKnotPipelines(card.storybook, firstTurns(card.greetings, compiled)) : []),
 ]
 
 export const lint = (card: Card, options: LintOptions = {}): Diagnostic[] => {

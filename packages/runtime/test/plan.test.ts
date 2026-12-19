@@ -298,12 +298,13 @@ const knot = (id: string, kind: "start" | "beat" | "end", extra: object = {}) =>
   ...extra,
 })
 
-test("lint reports knots the graph alone makes active together whose pipelines contradict, and only those", () => {
+test("lint reports knots the graph or a first turn makes active together whose pipelines contradict, and only those", () => {
   const book = decodeStorybook({
     knots: [
       knot("hall", "start", { pipeline: { narrate: false }, diverts: [{ to: "end", cue: "leaves" }] }),
       knot("yard", "start", { pipeline: { narrate: true }, diverts: [{ to: "end", cue: "leaves" }] }),
-      // a start that may move on by a pure divert before any turn: not certainly active at the opening
+      // a start a start field routes (bond): not certainly active at the opening, so the graph leaves it; a first turn
+      // on bond 0 (greetings[0]) finds it beside hall, one on bond 4 (greetings[1]) has moved it on to fork
       knot("gate", "start", {
         pipeline: { narrate: true },
         diverts: [{ to: "fork", when: { path: "/bond", op: "gte", value: 3 } }],
@@ -331,6 +332,7 @@ test("lint reports knots the graph alone makes active together whose pipelines c
     [
       ["error", "storybook.knots.hall.pipeline.narrate"],
       ["error", "storybook.knots.left.pipeline.record"],
+      ["error", "storybook.knots.hall.pipeline.narrate"],
     ],
   )
   assert.match(
@@ -338,4 +340,10 @@ test("lint reports knots the graph alone makes active together whose pipelines c
     /hall turns narrate off and yard turns it on, and both are active when the story opens/,
   )
   assert.match(found[1].message, /on entering fork/)
+  assert.match(
+    found[2].message,
+    /hall turns narrate off and gate turns it on, and both are active on the first turn from greetings\[0\]/,
+  )
+  const routed = { ...card, greetings: [chat.greetings[1]] }
+  assert.equal(lint(routed).filter((d) => d.rule === "knot-pipeline-conflict").length, 2, "on bond 4 gate has moved on")
 })
