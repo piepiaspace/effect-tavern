@@ -315,6 +315,16 @@ test("In process: run(argv, world) with the world's stdout and stderr as strings
     const staleCommand = await spawned("story", "do", String(story), doCommand, "--json")
     assert.equal(staleCommand.code, 1)
     assert.match(staleCommand.err, /stale|过期/i)
+    // a command that is not JSON, or no command of the story's, is the caller's mistake, not the tavern's
+    for (const [bad, said] of [
+      ["greet", /not JSON/],
+      ['{"kind":"nope"}', /not one of the story's commands/],
+    ] as const) {
+      const refused = await spawned("story", "do", String(story), bad)
+      assert.equal(refused.code, 1)
+      assert.match(refused.err, said)
+      assert.doesNotMatch(refused.err, /内部错误|Internal error/)
+    }
     assert.deepEqual(JSON.parse(await ok("story", "show", String(story), "--json")), afterCommand)
     await ok("--server", url, "card", "install", file)
     const remote = Number(await ok("story", "new", "cli", "--server", url))

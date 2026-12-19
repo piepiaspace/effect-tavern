@@ -15,6 +15,9 @@ import type { CliHost } from "../cli-host.ts"
 import { Answered, InvalidRequest } from "../errors.ts"
 import type { Config, World } from "./config.ts"
 
+/** The --list name column: the longest name and two spaces. */
+const width = Math.max(...doorNames.map((n) => n.length)) + 2
+
 type Hosted<R> = (f: (host: CliHost, c: Config) => Promise<void>) => Effect.Effect<void, unknown, R>
 
 /** A streaming door's frame as it reaches the command (serve-capabilities.ts `Frame`). */
@@ -66,7 +69,7 @@ export const capabilityCommand = <R>(world: World, hosted: Hosted<R>, at: (file:
           out(
             json
               ? `${JSON.stringify(doorNames.map((n) => ({ name: n, capability: capabilityOf(n), about: doors[n].about, streams: "streams" in doors[n] })))}\n`
-              : doorNames.map((n) => `${n.padEnd(15)}${doors[n].about}\n`).join(""),
+              : doorNames.map((n) => `${n.padEnd(width)}${doors[n].about}\n`).join(""),
           )
           return
         }

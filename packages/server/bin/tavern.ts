@@ -626,7 +626,7 @@ const tree = (world: World) => {
         ({ id, command }) =>
           hosted(async (host, c) => {
             const raw = command === "-" ? await Bun.stdin.text() : command
-            await doCommand(host, StoryId.make(id), JSON.parse(raw), c.json)
+            await doCommand(host, StoryId.make(id), raw, c.json)
           }),
       ).pipe(
         Command.withDescription(

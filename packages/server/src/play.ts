@@ -3,6 +3,7 @@ import type { Schema } from "effect"
 import { isComposerTheater } from "@effect-tavern/runtime/src/theater.ts"
 import { getAtPointer, normalizePointer } from "@effect-tavern/runtime/src/state.ts"
 import { decodeCommand, type WireCommand } from "@effect-tavern/runtime/src/session-command.ts"
+import { InvalidRequest } from "./errors.ts"
 import { terminalText } from "./term/screen.ts"
 import type { CliEvent, CliHost } from "./cli-host.ts"
 
@@ -30,12 +31,28 @@ const failureOf = (story: StoryId, e: Extract<CliEvent, { kind: "error" }>) => {
   return Object.assign(new Error(terminalText(message)), { code: e.code, fault: { ...e, message } })
 }
 
+/** A command as the caller wrote it: text that is not JSON, or JSON that is none of the story's commands, is the
+ *  caller's mistake and refused as such. */
+const commandOf = (text: string): WireCommand => {
+  let raw: unknown
+  try {
+    raw = JSON.parse(text)
+  } catch (e) {
+    throw new InvalidRequest({ message: `the command is not JSON: ${(e as Error).message}` })
+  }
+  try {
+    return decodeCommand(raw)
+  } catch (e) {
+    throw new InvalidRequest({ message: `not one of the story's commands: ${(e as Error).message}` })
+  }
+}
+
 /** One command of the story's algebra as any caller sends it (`tavern story do`): the body of `POST /` and of a view's
  *  `tavern.perform` (session-command.ts `WireCommand`: a node left out is the head, an `expectedRevision` the story
  *  has moved past refused before anything runs). Its events as they come, JSONL with `jsonl`, else its prose and the
  *  story's head and revision after it. */
-export const doCommand = async (host: CliHost, story: StoryId, raw: unknown, jsonl: boolean) => {
-  const command = decodeCommand(raw)
+export const doCommand = async (host: CliHost, story: StoryId, text: string, jsonl: boolean) => {
+  const command = commandOf(text)
   let error: Error | undefined
   await host.submit(story, command, (e) => {
     if (jsonl) console.log(JSON.stringify(e))
@@ -177,7 +194,7 @@ export const play = async (
       case "/checkout":
         return send({ kind: "checkout", node: rest === "root" ? null : idOf(rest) })
       case "/do":
-        return send(decodeCommand(JSON.parse(rest)))
+        return send(commandOf(rest))
       case "/tree":
         show("tree", await host.timeline(story))
         return
