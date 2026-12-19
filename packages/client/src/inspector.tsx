@@ -91,6 +91,7 @@ import { KeyValues, Reading, Value } from "./readings.tsx"
 import { StageFailure } from "./stage-failures.tsx"
 import { SearchField, Segment, WrapMark } from "./controls.tsx"
 import { Marked, RequestView } from "./request-view.tsx"
+import { RequestReading, sentComposition } from "./request-reading.tsx"
 import { previewFromPlay, sourceDestination } from "./prompt-tree-state.ts"
 import { channelOf, fields, lineOf, versions, whens, type Element } from "./record.ts"
 import { openSettings } from "./settings-navigation.ts"
@@ -965,6 +966,9 @@ const Detail = (props: {
           {(c) => (
             <TabsPanel value="prompt" class="dbody">
               <Show when={view() === "prompt"}>
+                <Show when={sentComposition(c())}>
+                  {(input) => <RequestReading input={input()} reported={c().usage.input} window={c().window} />}
+                </Show>
                 <RequestView
                   compact
                   messages={c().msgs}

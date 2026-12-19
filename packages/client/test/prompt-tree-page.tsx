@@ -289,6 +289,18 @@ async function run() {
       throw Error("Missing folded history detail")
     if (root.querySelector(".pt-omitted-detail .rv-jump")?.textContent !== t("promptTree.jumpTimeline"))
       throw Error("Folded history should open the timeline")
+    // the request's reading: its input by part, and the recent transcript under the player's ceiling of 16
+    const reading = root.querySelector(`.pt-main [role="group"][aria-label="${t("reading.title")}"]`)?.textContent ?? ""
+    if (
+      ![
+        t("reading.ceiling", { tokens: "16", by: t("reading.byPlayer") }),
+        t("reading.outside", { n: 2 }),
+        t("reading.part.head"),
+        t("reading.part.history"),
+      ].every((w) => reading.includes(w)) ||
+      reading.includes(t("reading.reported", { tokens: "" }).trim())
+    )
+      throw Error(`The story's reading should show the window and parts, and no reported count: ${reading}`)
 
     // Cold-switching to another branch node in the same story keeps the outline and header mounted without flashing blank.
     const headMsg = root.querySelector(".rv-msg")!

@@ -474,13 +474,11 @@ export const withMainHat =
     const { hat: _, ...rest } = r
     return id ? { ...rest, hat: id } : rest
   }
-/** The player's window ceiling for every story (runtime budget.ts `WindowSetting`); none is the default. */
+/** The player's ceiling on the recent transcript for every story (runtime budget.ts `WindowSetting`); a routing row
+ *  with none keeps the app's default. */
 export const withBudget =
-  (budget: WindowSetting | undefined) =>
-  (r: Routing): Routing => {
-    const { budget: _, ...rest } = r
-    return budget ? { ...rest, budget } : rest
-  }
+  (budget: WindowSetting) =>
+  (r: Routing): Routing => ({ ...r, budget })
 /** A stage's template from its menu value (`stageHatValue`): `""` follows the main one, `HAT_NONE` is none; an empty
  *  `stageHats` is left out. */
 export const withStageHat =

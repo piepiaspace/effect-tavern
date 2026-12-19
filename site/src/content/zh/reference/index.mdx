@@ -97,8 +97,8 @@ steps:
 | `tavern story show <id>` | 查看时间轴和正文 |
 | `tavern story export <id> --format md` | 导出为 Markdown；也可以选择 `json` |
 | `tavern story policy <id> [stage=on\|off\|card ...]` | 查看故事的阶段策略及其在当前节点解析出的计划（每个阶段开或关、由谁决定），或把某些阶段强制打开、关闭、交还给卡片 |
-| `tavern budget [tokens\|model\|default]` | 查看所有故事共用的上下文预算，或为它们设置你的上限 |
-| `tavern story window <id>` | 查看故事下一句读到的窗口：这份预算以及它在故事上的切点 |
+| `tavern budget [tokens\|none\|default]` | 查看所有故事共用的近期原文预算，或为它们设置你的上限 |
+| `tavern story window <id>` | 查看故事下一句读到的窗口：这份预算、它在故事上的切点，以及有几轮更早的原文被留在外面 |
 | `tavern story remove <id>` | 删除故事 |
 
 ## 在终端里游玩
