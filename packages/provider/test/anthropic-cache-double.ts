@@ -11,13 +11,17 @@ const tokens = (chars: number) => Math.ceil(chars / 4)
 
 type Block = { type?: string; cache_control?: { type: string; ttl?: string }; [k: string]: unknown }
 /** A request's blocks in the vendor's cache order: tools, system, then each message's content. */
-export const blocksOf = (body: any): Block[] => [
-  ...((body.tools ?? []) as Block[]),
-  ...(typeof body.system === "string" ? [{ type: "text", text: body.system }] : ((body.system ?? []) as Block[])),
-  ...(body.messages as { role: string; content: string | Block[] }[]).flatMap((m) =>
-    typeof m.content === "string" ? [{ type: "text", text: m.content, role: m.role }] : m.content.map((b) => ({ ...b, role: m.role })),
-  ),
-]
+export const blocksOf = (body: any): Block[] => {
+  const text = (t: string, role?: string): Block => ({ type: "text", text: t, ...(role && { role }) })
+  const messages = body.messages as { role: string; content: string | Block[] }[]
+  return [
+    ...((body.tools ?? []) as Block[]),
+    ...(typeof body.system === "string" ? [text(body.system as string)] : ((body.system ?? []) as Block[])),
+    ...messages.flatMap((m): Block[] =>
+      typeof m.content === "string" ? [text(m.content, m.role)] : m.content.map((b) => ({ ...b, role: m.role })),
+    ),
+  ]
+}
 /** The positions of a request's breakpoints, by block index, with their TTL. */
 export const breakpointsOf = (body: any): { at: number; ttl: string }[] =>
   blocksOf(body).flatMap((b, at) => (b.cache_control ? [{ at, ttl: b.cache_control.ttl ?? "5m" }] : []))
@@ -43,7 +47,8 @@ export const anthropicCacheDouble = (answer: (body: any, index: number) => { con
         status: 400,
         headers: { "content-type": "application/json" },
       })
-    if (marks.length > 4) return refuse(`A maximum of 4 blocks with cache_control may be provided. Found ${marks.length}.`)
+    if (marks.length > 4)
+      return refuse(`A maximum of 4 blocks with cache_control may be provided. Found ${marks.length}.`)
     if (marks.some((m, i) => m.ttl === "1h" && marks.slice(0, i).some((p) => p.ttl === "5m")))
       return refuse("a ttl='1h' cache_control block must not come after a ttl='5m' one")
     // the prefix up to each block, marks left out (a mark is not content), and its size
@@ -56,7 +61,9 @@ export const anthropicCacheDouble = (answer: (body: any, index: number) => { con
       sizes.push(tokens(text.length))
     }
     // positions: a run of tool_use (or tool_result) blocks is one
-    const position = blocks.map((b, i) => (i > 0 && (b.type === "tool_use" || b.type === "tool_result") && blocks[i - 1].type === b.type ? 0 : 1))
+    const position = blocks.map((b, i) =>
+      i > 0 && (b.type === "tool_use" || b.type === "tool_result") && blocks[i - 1].type === b.type ? 0 : 1,
+    )
     let read = 0
     for (const { at } of marks) {
       for (let i = at, seen = 0; i >= 0 && seen < 20; i--) {

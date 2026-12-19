@@ -12,7 +12,10 @@ import { runStageTools, stageTool } from "../src/stage.ts"
 import { anthropicCacheDouble, blocksOf, breakpointsOf } from "./anthropic-cache-double.ts"
 
 const STEPS = 8
-const reference = Array.from({ length: 600 }, (_, i) => `Scene ${i + 1}: the tide rose over the pier and she counted the exits.`).join("\n")
+const reference = Array.from(
+  { length: 600 },
+  (_, i) => `Scene ${i + 1}: the tide rose over the pier and she counted the exits.`,
+).join("\n")
 const document: Message[] = [
   zoned({ role: "system", content: "You are the stage manager of an interactive story." }, "static"),
   { role: "system", content: `<reference>\n${reference}\n</reference>` },
@@ -72,7 +75,7 @@ for (const [cadence, cache] of [
       const marks = breakpointsOf(bodies[n])
       assert.ok(
         marks.some((m) => m.at >= sentBefore - 1),
-        `step ${n}: breakpoints at ${marks.map((m) => m.at)}, the step before sent ${sentBefore} blocks`,
+        `step ${n}: breakpoints at ${marks.map((m) => m.at).join(",")}, the step before sent ${sentBefore} blocks`,
       )
       // what is not read from the cache is only what this step added: the reference is never paid for again
       assert.ok(usages[n].cacheRead > 0, `step ${n}: ${JSON.stringify(usages[n])}`)

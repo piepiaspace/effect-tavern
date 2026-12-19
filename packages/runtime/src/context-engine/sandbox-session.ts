@@ -100,7 +100,8 @@ export const sandboxSessionFor =
           },
           { parseOptions: { onExcessProperty: "error" } },
         )
-      const cadence = loopCadence(s.phase, yield* CallCadenceRef)
+      const around = yield* CallCadenceRef
+      const cadence = loopCadence(s.phase, around)
       const outcome = yield* router
         .native(
           s.phase,

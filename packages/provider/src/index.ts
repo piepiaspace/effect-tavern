@@ -1,6 +1,5 @@
 export * from "./call.ts"
 export {
-  cacheFor,
   CallCadenceRef,
   compileCache,
   zoned,
