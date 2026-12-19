@@ -1,6 +1,5 @@
 import type { Database } from "bun:sqlite"
 import { checkpointObject, checkpointValue } from "./checkpoint.ts"
-import { anchorSteps } from "./sqlite-checkpoints.ts"
 import { gcSteps } from "./sqlite-queries.ts"
 import { WINDOW_DEFAULTS } from "@effect-tavern/runtime/src/budget.ts"
 // #348 Cut 3: the stage policy (runtime plan.ts) is the only switch. A story's dreaming switch (0, 1 or null) becomes
@@ -16,28 +15,55 @@ const moved = ({ memory, ...card }: Record<string, unknown>): Record<string, unk
   return { ...card, pipeline: { ...pipeline, dream: pipeline["dream"] ?? dreaming } }
 }
 
+/** Under packages/app every statement is a synchronous request over the page's /__db bridge (docs/standards/app.md),
+ *  so the step is a fixed number of them, whatever the library holds: one read of every card and card anchor that has
+ *  a `memory`, the moves (and the anchors' new hashes) computed here, then each table written once from a JSON array. */
 export function migrateStoryPolicy(db: Database) {
   db.exec(`alter table story add column policy text;
     update story set policy = case dreaming when 0 then '{"dream":false}' when 1 then '{"dream":true}' end
       where dreaming is not null;
     alter table story drop column dreaming;`)
-  const setCard = db.query("update card set json = ? where id = ?")
-  for (const r of db
-    .query<{ id: string; json: string }, []>("select id, json from card where json_type(json, '$.memory') is not null")
-    .all())
-    setCard.run(JSON.stringify(moved(JSON.parse(r.json) as Record<string, unknown>)), r.id)
-  const anchors = db
-    .query<{ entity_id: string; body: string; origin_edited: number; updated_at: number | null }, []>(
-      "select c.entity_id,c.origin_edited,c.updated_at,b.body from checkpoint c join blob b on b.hash=c.hash where c.kind='card' and json_type(b.body, '$.memory') is not null",
+  const rows = db
+    .query<{ anchor: number; id: string; json: string; edited: number | null; at: number | null }, []>(
+      `select 0 as anchor, id, json, null as edited, null as at from card where json_type(json, '$.memory') is not null
+      union all
+      select 1, c.entity_id, b.body, c.origin_edited, c.updated_at from checkpoint c join blob b on b.hash = c.hash
+        where c.kind = 'card' and json_type(b.body, '$.memory') is not null`,
     )
     .all()
+  const card = (r: (typeof rows)[number]) => moved(JSON.parse(r.json) as Record<string, unknown>)
+  const cards = rows.filter((r) => !r.anchor).map((r) => ({ id: r.id, json: JSON.stringify(card(r)) }))
+  const anchors = rows
+    .filter((r) => r.anchor)
+    .map((r) => ({
+      id: r.id,
+      edited: r.edited ? 1 : 0,
+      at: r.at,
+      ...checkpointObject(checkpointValue("card", card(r))),
+    }))
+  if (cards.length)
+    db.query(
+      `update card set json = (select json_extract(value, '$.json') from json_each(?1) where json_extract(value, '$.id') = card.id)
+        where id in (select json_extract(value, '$.id') from json_each(?1))`,
+    ).run(JSON.stringify(cards))
   if (!anchors.length) return
-  for (const a of anchors) {
-    const obj = checkpointObject(checkpointValue("card", moved(JSON.parse(a.body) as Record<string, unknown>)))
-    for (const step of anchorSteps("card", a.entity_id, obj, !!a.origin_edited, a.updated_at))
-      db.query(step.sql).run(...(step.params ?? []))
-  }
-  for (const step of gcSteps(64)) db.exec(step.sql)
+  const json = JSON.stringify(anchors)
+  db.query(
+    `insert or ignore into blob(hash, encoding, body, byte_len, created_at)
+      select json_extract(value, '$.hash'), 'utf8', json_extract(value, '$.body'), json_extract(value, '$.size'), ?2
+      from json_each(?1)`,
+  ).run(json, Date.now())
+  db.query(
+    `insert or replace into checkpoint(kind, entity_id, hash, origin_edited, updated_at)
+      select 'card', json_extract(value, '$.id'), json_extract(value, '$.hash'), json_extract(value, '$.edited'),
+        json_extract(value, '$.at')
+      from json_each(?1)`,
+  ).run(json)
+  db.exec(
+    gcSteps(64)
+      .map((s) => s.sql)
+      .join(";\n"),
+  )
 }
 
 /** #348 Cut 4: the window's budget is the player's own ceiling in tokens beside what the narrate model holds (runtime
