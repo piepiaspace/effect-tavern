@@ -3,7 +3,7 @@
 // what it writes changed.
 import type * as L from "@effect-tavern/runtime/src/log.ts"
 import type { TimelineNode as Node } from "@effect-tavern/runtime/src/projection.ts"
-import type { SessionCommand } from "@effect-tavern/runtime/src/session.ts"
+import type { WireCommand } from "@effect-tavern/runtime/src/session-command.ts"
 import { type Id, log } from "./turn-state.ts"
 import { registry } from "./atom.ts"
 
@@ -11,9 +11,10 @@ import { registry } from "./atom.ts"
 export const grew = (was: L.Log<Node>, parent: Id | null): boolean =>
   [...registry.get(log).nodes.values()].some((n) => n.parent === parent && !was.nodes.has(n.id))
 /** Whether the timeline read again shows a draft-less action done, against `was`, the timeline it was sent on. */
-export const answered = (a: SessionCommand, was: L.Log<Node>): boolean => {
+export const answered = (a: WireCommand, was: L.Log<Node>): boolean => {
   const now = registry.get(log)
-  const at = (l: L.Log<Node>) => ("node" in a && a.node !== null ? l.nodes.get(a.node) : undefined)
+  const id = "node" in a ? (a.node === undefined ? was.head : a.node) : null // an unsaid node: the head it was sent at
+  const at = (l: L.Log<Node>) => (id === null ? undefined : l.nodes.get(id))
   const same = (x: unknown, y: unknown) => JSON.stringify(x) === JSON.stringify(y)
   switch (a.kind) {
     case "runStage":

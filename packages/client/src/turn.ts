@@ -7,8 +7,7 @@ import { emptyDraft, type DraftModel, inputOf, composition, revising, withdraw }
 // reads a running turn, while abandon drops this client's draft when switching stories. Stop and skip name the run.
 import * as L from "@effect-tavern/runtime/src/log.ts"
 import type { TimelineNode as Node } from "@effect-tavern/runtime/src/projection.ts"
-import { commandAt } from "@effect-tavern/runtime/src/session-command-head.ts"
-import type { SessionCommand, WireCommand } from "@effect-tavern/runtime/src/session-command.ts"
+import type { WireCommand } from "@effect-tavern/runtime/src/session-command.ts"
 import { whenActive as watched } from "./host.ts"
 import { answered, grew } from "./turn-landed.ts"
 import { known, run } from "./run-id.ts"
@@ -52,6 +51,8 @@ import type { Transport } from "./turn-transport.ts"
 /** A story is being opened (reading.ts): the one before is still drawn, the composer is the next one's already. Nothing
  *  is sent meanwhile, since it would go to the one left; the line stays in the box. */
 export const opening = make(false)
+/** A command's end as its sender hears it: its failure's message and code, or none. */
+type Done = (err?: string, code?: string) => void
 
 export const createTurn = ({
   send,
@@ -66,7 +67,7 @@ export const createTurn = ({
   let era = 0 // a story left, or a new action sent: a reconnect begun before it lands nothing
   let waiting: (() => void) | undefined // a reconnect waiting for the page to be active
   let before: L.Log<Node> | null = null // the timeline as it stood when the turn in flight began or was first attached
-  let asked: SessionCommand | undefined // the action that began it, when this client sent it (none for one attached on landing)
+  let asked: WireCommand | undefined // the action that began it, when this client sent it (none for one attached on landing)
   const stoppingPreparation = make<symbol | null>(null)
   // A stop on its way: a stream that ends meanwhile may be its withdrawal (the server ends the stream empty), so it is
   // read again only once the stop is answered and did not withdraw the turn.
@@ -141,11 +142,7 @@ export const createTurn = ({
     }
     streams.push(attach({ lost: (heard) => (heard ? cut() : failed()), idle: () => void over(), run: learn }))
   }
-  const go = (
-    action: SessionCommand,
-    snap: L.Log<Node> = registry.get(log),
-    onDone?: (err?: string, code?: string) => void,
-  ) => {
+  const go = (action: WireCommand, snap: L.Log<Node> = registry.get(log), onDone?: Done) => {
     if (registry.get(opening)) return onDone?.("aborted")
     if (action.kind !== "checkout") clearCheckout()
     if (action.kind !== "checkout") clearCheckoutTarget()
@@ -153,8 +150,10 @@ export const createTurn = ({
     registry.set(run, null)
     before = snap
     asked = action
-    registry.set(demanded, action.kind === "runStage" && action.stage === "theater" ? action.node : null)
-    registry.set(runNode, action.kind === "runStage" || action.kind === "skipStage" ? action.node : null)
+    // the node it is about as this client holds the story, for the reader to light; the server resolves its own
+    const about = "node" in action ? (action.node === undefined ? snap.head : action.node) : null
+    registry.set(demanded, action.kind === "runStage" && action.stage === "theater" ? about : null)
+    registry.set(runNode, action.kind === "runStage" || action.kind === "skipStage" ? about : null)
     const mine = era
     const baseEnds: wire.Ends =
       action.kind === "runStage" && action.stage === "polish"
@@ -162,8 +161,8 @@ export const createTurn = ({
             ...ends,
             done: () => {
               if (mine !== era || registry.get(error)) return
-              const prev = snap.nodes.get(action.node)?.prose
-              const next = registry.get(log).nodes.get(action.node)?.prose
+              const prev = about === null ? undefined : snap.nodes.get(about)?.prose
+              const next = about === null ? undefined : registry.get(log).nodes.get(about)?.prose
               if (prev !== undefined && next === prev) notifyInfo?.(t("readings.polishUnchanged"))
             },
           }
@@ -194,8 +193,9 @@ export const createTurn = ({
       : baseEnds
     streams.push(send(action, streamEnds))
   }
-  /** Head to a version's newest leaf (the server moves it), or an empty line: the reader's key or a view's command. */
-  const checkout = (id: Id | null, done?: (err?: string, code?: string) => void): void => {
+  /** Head to a version's newest leaf (the server moves it), or an empty line: the reader's key or a view's command,
+   *  with the revision that command was decided on. */
+  const checkout = (id: Id | null, done?: Done, expectedRevision?: WireCommand["expectedRevision"]): void => {
     if (registry.get(opening)) return done?.("aborted")
     clearCheckoutTarget()
     const prev = registry.get(log)
@@ -213,7 +213,7 @@ export const createTurn = ({
       markOptimisticCheckout(optimistic)
       registry.set(log, optimistic)
     }
-    go({ kind: "checkout", node: id }, prev, done)
+    go({ kind: "checkout", node: id, ...(expectedRevision !== undefined && { expectedRevision }) }, prev, done)
     if (!optimistic && baseHead === prev.head) return
     const targetHead = optimistic ? optimistic.head : prev.head
     const failedMsg = t("common.actionFailed")
@@ -236,10 +236,7 @@ export const createTurn = ({
     }
     pendingCheckout = { baseHead, targetHead, unsub }
   }
-  const awaitAction = (
-    run: (done: (err?: string, code?: string) => void) => void,
-    signal?: AbortSignal,
-  ): Promise<void> =>
+  const awaitAction = (run: (done: Done) => void, signal?: AbortSignal): Promise<void> =>
     new Promise<void>((resolve, reject) => {
       if (signal?.aborted) {
         reject(new Error("aborted"))
@@ -262,10 +259,10 @@ export const createTurn = ({
   const start = (
     parent: Id | null,
     input: Input,
-    action: SessionCommand,
+    action: WireCommand,
     text = "",
     submitted?: DraftModel,
-    onDone?: (err?: string, code?: string) => void,
+    onDone?: Done,
   ) => {
     if (registry.get(opening)) return onDone?.("aborted")
     registry.set(error, null)
@@ -276,7 +273,7 @@ export const createTurn = ({
       composition: submitted,
       invocations:
         submitted?.invocations ??
-        ("node" in action && action.node !== null ? registry.get(log).nodes.get(action.node)?.invocations : undefined),
+        ("node" in action && action.node != null ? registry.get(log).nodes.get(action.node)?.invocations : undefined),
       fresh: action.kind === "advance" || registry.get(revising) !== null,
     })
     go(action, undefined, onDone)
@@ -365,48 +362,47 @@ export const createTurn = ({
       if (named instanceof Promise) void named.then(skip)
       else skip(named)
     },
-    setField: (id: Id, patches: Extract<SessionCommand, { kind: "setField" }>["patches"]): void =>
+    setField: (id: Id, patches: Extract<WireCommand, { kind: "setField" }>["patches"]): void =>
       go({ kind: "setField", node: id, patches }),
-    /** One command of the story's algebra as a caller sends it (a view's `tavern.perform` and its sugar): a node left
-     *  out is the head as this client holds it (session-command.ts `commandAt`, the server's own mapping), the
-     *  revision it names goes with it. The ones a player's line or prose starts put up their draft first, as the
-     *  reader's own keys do. Resolves once the command's stream has ended, rejects with its failure (its `code`). */
-    perform: (command: WireCommand, signal?: AbortSignal): Promise<void> =>
+    /** One command as a caller sends it (a view's `tavern.perform` and its sugar), sent as it is: the node it leaves
+     *  out and the revision it names are the server's to resolve and check (a stale one comes back `stale-revision`).
+     *  A line or prose puts up its draft first, as the reader's keys do, when this client holds the node it goes under.
+     *  Resolves once the command's stream has ended, rejects with its failure (its `code`). */
+    perform: (a: WireCommand, signal?: AbortSignal): Promise<void> =>
       awaitAction((done) => {
-        const a = commandAt(command, registry.get(log).head)
         registry.set(error, null)
-        const own = (id: Id) => node(id)
+        const l = registry.get(log)
+        const at = "node" in a ? (a.node === undefined ? l.head : a.node) : null
+        const n = at === null ? undefined : l.nodes.get(at)
+        const draft = (input: (n: Node) => Input, text: (n: Node) => string = () => "") =>
+          n ? start(n.parent, input(n), a, text(n), undefined, done) : go(a, l, done)
         switch (a.kind) {
           case "advance":
             return a.input
-              ? start(a.parent === undefined ? registry.get(log).head : a.parent, a.input, a, "", undefined, done)
-              : go(a, undefined, done)
+              ? start(a.parent === undefined ? l.head : a.parent, a.input, a, "", undefined, done)
+              : go(a, l, done)
           case "checkout":
-            return checkout(a.node, done)
+            return checkout(a.node, done, a.expectedRevision)
           case "swipe":
-            return start(own(a.node).parent, own(a.node).input, a, "", undefined, done)
-          case "reword": {
-            const n = own(a.node)
-            const input = { ...n.input, note: [n.input.note, a.note].filter(Boolean).join("\n") || undefined }
-            return start(n.parent, input, a, "", undefined, done)
-          }
-          case "edit": {
-            const n = own(a.node)
-            return start(n.parent, a.input ?? n.input, a, a.text ?? prose(n), undefined, done)
-          }
+            return draft((n) => n.input)
+          case "reword":
+            return draft((n) => ({ ...n.input, note: [n.input.note, a.note].filter(Boolean).join("\n") || undefined }))
+          case "edit":
+            return draft(
+              (n) => a.input ?? n.input,
+              (n) => a.text ?? prose(n),
+            )
           case "runStage":
-            return a.stage === "narrate"
-              ? start(own(a.node).parent, own(a.node).input, a, "", undefined, done)
-              : go(a, undefined, done)
+            return a.stage === "narrate" ? draft((n) => n.input) : go(a, l, done)
           case "skipStage": {
-            if (!registry.get(working)) return go(a, undefined, done)
+            if (!registry.get(working)) return go(a, l, done)
             const named = known()
             const skip = (runId: RunId | null) =>
               runId === null ? done() : streams.push(send({ ...a, runId }, { fail: done, done: () => done() }))
             return void (named instanceof Promise ? named.then(skip) : skip(named))
           }
           default:
-            return go(a, undefined, done)
+            return go(a, l, done)
         }
       }, signal),
     /** One 小剧场 asked for over a node's scene: a record call, the answer kept on the node, no turn and no draft. */
@@ -420,8 +416,10 @@ export const createTurn = ({
         go({ kind: "runStage", node: id, stage: "theater", product }, undefined, done)
       }, signal),
     stoppingPreparation,
-    stop: async (): Promise<void> => {
+    /** The player's Stop: the run in flight, or none, the background preparation; naming a run, that run or nothing. */
+    stop: async (runId?: RunId): Promise<void> => {
       if (!registry.get(working)) {
+        if (runId !== undefined) return
         if (registry.get(preparing) === undefined || registry.get(stoppingPreparation)) return
         const request = Symbol()
         registry.set(stoppingPreparation, request)
@@ -439,7 +437,7 @@ export const createTurn = ({
       const asking = (stopping = {})
       let how: Awaited<ReturnType<typeof stop>> | "undelivered"
       try {
-        const named = known()
+        const named = runId ?? known()
         const id = named instanceof Promise ? await named : named
         how = id === null ? null : await stop(id)
       } catch {
