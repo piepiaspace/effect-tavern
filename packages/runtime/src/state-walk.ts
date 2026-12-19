@@ -7,6 +7,7 @@
 // a value no branch admits) every branch it could be is walked, so a mark on any of them is seen.
 import type { JsonPatch, Schema, SchemaRepresentation } from "effect"
 import { selectVisibleUnionBranch } from "./state-representation.ts"
+export { filled } from "./state-meta.ts"
 import {
   deref,
   mergeAnnotations,
@@ -230,19 +231,6 @@ export const fieldsOf = (doc: SchemaDoc, ...at: [] | [state: unknown]): Place[] 
   const state = onValue ? at[0] : undefined
   for (const p of placesOf(refs, [], rootStep(doc), state)) go(p, state, new Set())
   return [...out.values()]
-}
-
-/** The places a field's path names in `value`: itself when it holds no `*`, else each item or key the value fills there. */
-export const filled = (pointer: string, value: unknown): string[] => {
-  if (!pointer.includes(ANY)) return [pointer]
-  const go = (rest: readonly string[], v: unknown, at: readonly string[]): string[][] => {
-    if (!rest.length) return [[...at]]
-    const [head, ...tail] = rest
-    if (head !== ANY) return v === undefined ? [] : go(tail, childValue(v, head), [...at, head])
-    const keys = Array.isArray(v) ? v.map((_, i) => String(i)) : isObject(v) ? Object.keys(v) : []
-    return keys.flatMap((k) => go(tail, childValue(v, k), [...at, k]))
-  }
-  return go(pointerToTokens(pointer), value, []).map(tokensToPointer)
 }
 
 /** The places a path leads to, each with the places it passed through on the way (itself last): read on `state`, a

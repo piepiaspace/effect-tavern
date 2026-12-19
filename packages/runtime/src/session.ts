@@ -217,7 +217,7 @@ export const makeSession = ({
       return { ...result, invalidated: affected }
     }
 
-    return { ...pipeline, moveHead, ...timelineOf(A, derived, () => held.log, chain) }
+    return { ...pipeline, moveHead, ...timelineOf(A, derived, () => held.log) }
   }
   let cachedAssembly:
     | {
@@ -290,13 +290,12 @@ export const makeSession = ({
         playerCatalog: here.playerCatalog(),
       }
     },
-    projectTimeline: (n: Node): TimelineNode => now().toTimeline(chain(n.parent), n),
+    projectTimeline: (n: Node): TimelineNode => now().toTimeline(n),
     projectTimelineChange: (node?: Node, invalidated?: readonly NodeId[]) =>
       !node && !invalidated?.length ? {} : now().projectChange(node, invalidated),
     timelineNode: (id: NodeId): TimelineNode => {
       const S = now()
-      const path = chain(id)
-      return S.toTimeline(path.slice(0, -1), S.derived.at(path).node(false))
+      return S.toTimeline(S.derived.at(chain(id)).node(false))
     },
     /** Every node, and where the story stands: its head, its revision, whether it is empty (api.ts `TimelineSnapshot`). */
     timeline: (): TimelineSnapshot => {

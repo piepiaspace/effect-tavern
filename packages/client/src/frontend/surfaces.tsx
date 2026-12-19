@@ -108,15 +108,27 @@ export const FrontendSandbox = (props: FrontendSandboxProps) => {
       })
     } else {
       const view = props.view
-      void import("@effect-tavern/runtime/src/frontend/transpile.ts").then(({ transpileViewScript }) => {
-        if (iframeEl !== el) return
-        el.srcdoc = assembleFrontendDocument({
-          view,
-          compiledScript: transpileViewScript(rawScript),
-          snapshot: snap,
-          mediaOrigin,
+      const fail = (cause: unknown) => {
+        if (session !== host) return
+        props.onDiagnostic?.({
+          kind: "runtime-error",
+          viewId: view.id,
+          message: cause instanceof Error ? cause.message : String(cause),
         })
-      })
+      }
+      void import("@effect-tavern/runtime/src/frontend/transpile.ts").then(({ transpileViewScript }) => {
+        if (session !== host) return
+        try {
+          el.srcdoc = assembleFrontendDocument({
+            view,
+            compiledScript: transpileViewScript(rawScript),
+            snapshot: snap,
+            mediaOrigin,
+          })
+        } catch (cause) {
+          fail(cause)
+        }
+      }, fail)
     }
     return host
   }

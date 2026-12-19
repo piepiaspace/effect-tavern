@@ -13,12 +13,7 @@ import { nodeCondition, projectNodeMedia } from "./media.ts"
 import { sourcesAt, timelineNode, type TimelineNode } from "./projection.ts"
 import type { TurnFold } from "./turn-fold.ts"
 
-export const timelineOf = (
-  A: Assembly,
-  derived: Derived,
-  log: () => Log.Log<Turn>,
-  _chain: (id: NodeId | null) => readonly Turn[],
-) => {
+export const timelineOf = (A: Assembly, derived: Derived, log: () => Log.Log<Turn>) => {
   const card = A.prepared.card
   const compiledState = A.prepared.state
   const theaters = A.resolved.theaters
@@ -110,7 +105,7 @@ export const timelineOf = (
     return { nodes, project }
   }
 
-  const toTimeline = (_parents: readonly Turn[], n: Node): TimelineNode => projector().project(n.turn, n)
+  const toTimeline = (n: Node): TimelineNode => projector().project(n.turn, n)
 
   /** Single-pass topological O(N) projection of every node in the log. */
   const timelineNodes = (): TimelineNode[] => {

@@ -66,7 +66,8 @@ const childAt = (v: unknown, k: string): unknown => {
   return next === MISSING ? undefined : next
 }
 
-const expandPointer = (pointer: string, value: unknown): string[] => {
+/** The places a field's path names in `value`: itself when it holds no `*`, else each item or key the value fills there. */
+export const filled = (pointer: string, value: unknown): string[] => {
   if (!pointer.includes("*")) return [pointer]
   const go = (rest: readonly string[], v: unknown, at: readonly string[]): string[][] => {
     if (!rest.length) return [[...at]]
@@ -81,7 +82,7 @@ const expandPointer = (pointer: string, value: unknown): string[] => {
 const computeFieldMeta = (compiled: CompiledState, state: unknown): Record<string, FieldMeta> => {
   const out: Record<string, FieldMeta> = {}
   for (const field of compiled.listFields())
-    for (const pointer of expandPointer(field.pointer, state)) {
+    for (const pointer of filled(field.pointer, state)) {
       const value = getAtPointer(state, pointer)
       const band = bandIn(field.annotations.bands, value)
       const ratio =
