@@ -342,9 +342,17 @@ it.effect("edit and reword land before their own record can end the story", () =
 
 it.effect("an ancestor the card can no longer read rejects every stage re-entry without a write or model call", () =>
   Effect.gen(function* () {
-    // the card retyped `bond` since the story wrote a string to it: its lock cannot compare it to 8
+    // the shape admits a word for `bond` as well as a number, and the story wrote one: its lock cannot compare it to 8
+    const shape = chat.state!.schema as { properties: Record<string, object> }
     const card: Card = {
       ...chat,
+      state: {
+        ...chat.state!,
+        schema: {
+          ...shape,
+          properties: { ...shape.properties, bond: { anyOf: [{ type: "integer" }, { type: "string" }] } },
+        },
+      },
       passages: [{ when: { all: [] }, text: "Later" }],
       theaters: [notes],
       lore: [

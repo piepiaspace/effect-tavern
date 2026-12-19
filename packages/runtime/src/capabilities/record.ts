@@ -184,7 +184,7 @@ export function executeRecord(
           anchorPath: path,
           notes,
           state: base,
-          initialState: compiled.initial,
+          compiled,
           derived: (input.context?.derived as Readonly<Record<string, unknown>> | undefined) ?? {},
         },
         // a script returns the whole next state from a clone (never through `mergeDraft`, which would double an

@@ -306,7 +306,7 @@ test("newsState keeps non-zero initial state and zero transitions while collapsi
     evidence: createMemoryContextPort(() => log, new Map()),
     notes: new Map(),
     state: visibleCurrent,
-    initialState: compiled.initial,
+    compiled,
     projectState: compiled.visibleState,
     derived: {},
   })

@@ -235,7 +235,7 @@ export const makeSession = ({
         Object.hasOwn(titles, id) ? titles[id] : undefined,
       )
       const applicable = views.filter((v) => !v.when || matches(v.when))
-      if (views.length) Object.assign(node, sourcesAt(n.turn, compiledState))
+      if (views.length) Object.assign(node, sourcesAt(n, compiledState))
       // a latest view reads the head; a head written pending is its run's, the reader on its parent until it lands
       const at = held.log.head === null ? undefined : held.log.nodes.get(held.log.head)
       const head = n.id === at?.id || (at?.proseStatus === "pending" && n.id === at.parent)

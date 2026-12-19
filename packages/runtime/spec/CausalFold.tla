@@ -7,7 +7,9 @@ EXTENDS Naturals, Sequences, FiniteSets
     prev --pre--> preState --record--> recState --amendments[1..k], in the order they happened--> state
 
   The rules: a field marked "x-authority": "logic" is written only by card.logic (pre and act); record and setField
-  are rejected on it. A stored act (patch, events, seed) is a fact and is never replayed. A record rerun or skip
+  are rejected on it. Every folded state fits the state's shape, as each write's did when it was checked: a source whose
+  patch, replayed whole over a parent that has changed since (an ancestor's rerun switched the union branch it adds
+  into), would leave a fitting state unfit lands nothing, stays stored, and lands again once it fits. A stored act (patch, events, seed) is a fact and is never replayed. A record rerun or skip
   replaces only that node's record segment; pre, amendments and every later node stay as they were. A node written
   before Cut 3 migrates exactly: opening -> pre, {patches, events} -> record, adjustPatch -> one "migrated"
   amendment (old act and setField patches, already apart from record's), actSeq -> the act counter.
@@ -21,23 +23,29 @@ EXTENDS Naturals, Sequences, FiniteSets
   - runtime/src/journal.ts             : Turn.pre (PreTurnFact), Turn.record (RecordFact), Turn.amendments
                                          (TurnAmendment: act | setField | migrated), Turn.actCount -> pre, rec, amends,
                                          nextSeq
-  - runtime/src/turn-fold.ts           : foldTurn (pre, then record, then amendments in order) -> Fold; replayPatch
-                                         (lenient: an op whose path is gone is skipped) -> Apply; actSeed(nodeId, n)
-  - runtime/src/derived.ts             : settleFresh = foldTurn, cached per node and parent state
+  - runtime/src/turn-fold.ts           : foldTurn (pre, then record, then amendments in order, each source whole) -> Fold;
+                                         replayPatch (lenient: an op whose path is gone is skipped) -> Apply;
+                                         actSeed(nodeId, n)
+  - runtime/src/derived.ts             : foldIn (foldTurn under compiled.validate: a source that leaves a fitting state
+                                         unfit is dropped, its reason kept) -> Step, ShapeGuard; settleFresh = foldIn,
+                                         cached per node and parent state; a parent's state changing -> Ancestor
   - runtime/src/capabilities/world.ts  : computeLogicAct, worldAct (seed actSeed(node, actCount + 1)),
                                          validateSetFieldPatches -> Exec, SetField
   - runtime/src/state-authority.ts     : refuseLogicWrites (record's draft and setField alike: no owned value
                                          changes), authoredPatch (a setField kept as the change it makes, so no op
                                          stands on an owned field it left as it was) -> AuthorityGuard
   - runtime/src/pipeline/stages/narration.ts: the turn's pre.act rolled under actSeed(node, 1) -> the pre a turn lands
-  - runtime/src/session.ts             : act (head only), setField (any node) append one amendment -> Act, SetField
+  - runtime/src/perform.ts             : act (head only, session-act.ts), setField (any node) append one amendment
+                                         -> Act, SetField
+  - runtime/src/projection.ts          : SourceView.dropped, the reason the Inspector shows for a dropped source
   - runtime/src/pipeline/outcome.ts    : recordedTo / unrecordedTo replace or drop the node's record alone -> RunRecord
   - runtime/src/pipeline/run.ts        : settle(again) for runStage("record"); skipStage("record") -> RunRecord
   - server/src/sqlite-causal-nodes.ts  : the one migration (opening, patches/events, adjustPatch, actSeq) -> Init's migrated node
 
   The world, scaled down: gold and slain carry "x-authority": "logic"; potions is written by card.logic but the creator
-  left it unmarked (the case a lint should flag); sword (an object: sword/sharp exists only with it) and sharp are
-  descriptive. Prev holds gold = Price. Two logic acts: "buy" (needs gold >= Price, else throws; gold - Price,
+  left it unmarked (the case a lint should flag); sword and sharp are descriptive: sword is a union, "sword" or "bow"
+  (two branches of one object, so a path into it resolves on either) or "none" (no object: a path into it is gone),
+  and the shape admits sharp only on the sword branch. Prev holds gold = Price. Two logic acts: "buy" (needs gold >= Price, else throws; gold - Price,
   one potion more, event "bought") and "strike" (needs the sword, else throws; hits on roll 1 or a sharp sword:
   slain := TRUE, event "slain", else "missed"). The roll stands for the PRNG draw of the act's seed.
 
@@ -47,9 +55,11 @@ EXTENDS Naturals, Sequences, FiniteSets
   - AuthorityGuard   : record and setField are rejected on a logic-authority field, on any node
   - SharedActCounter : pre.act and act amendments draw seeds from one per-node counter that also continues a
                        migrated node's actSeq (FALSE: amendments count only themselves, from 1)
+  - ShapeGuard       : a source that would leave a fitting state unfit is dropped (FALSE: it lands, as before)
 
   Bounds: MaxGold = 3, Price = 2, MaxPotions = 2, MaxAmend = 2. A node's descendants are not modelled: no rule reads
-  or writes them (a rerun touches only its own node). Not modelled: theaters, polish, the storybook, nested paths
+  or writes them (a rerun touches only its own node). Its ancestors are one variable, the parent's state, which their
+  own reruns and edits move (Ancestor). Not modelled: theaters, polish, the storybook, nested paths
   under an owned field (record writing a parent of an owned field counts as writing it), one op per field per patch.
 *)
 
@@ -61,9 +71,11 @@ CONSTANTS
   CausalOrder,
   SplitSources,
   AuthorityGuard,
-  SharedActCounter
+  SharedActCounter,
+  ShapeGuard
 
 VARIABLES
+  prev,       \* the parent's state: what the node folds over, moved by its ancestors' own writes
   pre,        \* [act, roll, seed, patch, events]: the turn's pre-logic verdict (never written by a stage)
   rec,        \* [patch, events]: record's own segment (a migrated node's events also hold its old acts' events)
   amends,     \* Seq of [kind, act, roll, seed, patch, events]: acts, setFields (and a migrated one) in order
@@ -72,12 +84,13 @@ VARIABLES
   log,        \* ghost: the amendments as they were committed
   pre0        \* ghost: pre as it was committed
 
-vars == <<pre, rec, amends, nextSeq, live, log, pre0>>
+vars == <<prev, pre, rec, amends, nextSeq, live, log, pre0>>
 
 Acts == {"buy", "strike"}
 Rolls == 0..1
 Owned == {"gold", "slain"}
-Prev == [gold |-> Price, potions |-> 0, sword |-> TRUE, sharp |-> FALSE, slain |-> FALSE]
+Prev == [gold |-> Price, potions |-> 0, sword |-> "sword", sharp |-> FALSE, slain |-> FALSE]
+Gear == {"sword", "bow", "none"}
 NoPre == [act |-> "none", roll |-> 0, seed |-> 0, patch |-> {}, events |-> {}]
 NoRec == [patch |-> {}, events |-> {}]
 \* A node written before Cut 3 with one act (actSeq 1: seed 1, a purchase) and record output: record kept its own
@@ -87,8 +100,11 @@ OldAdjust == [kind |-> "migrated", act |-> "none", roll |-> 0, seed |-> 0,
               patch |-> {<<"gold", 0>>, <<"potions", 1>>}, events |-> {}]
 OldSeeds == {1}
 
-\* JSON pointer existence: /sword/sharp exists only while the sword object does.
-OpValid(s, op) == op[1] = "sharp" => s.sword
+\* JSON pointer existence: /sword/sharp resolves while the object does, on either branch.
+OpValid(s, op) == op[1] = "sharp" => s.sword /= "none"
+
+\* The state's shape (compiled.validate): sharp only on the sword branch.
+Fits(s) == s.sharp => s.sword = "sword"
 
 \* replayPatch: each op whose path exists lands; one whose parent is gone is skipped (and stays stored).
 Apply(s, p) ==
@@ -104,7 +120,7 @@ Exec(a, roll, s) ==
        THEN [ok |-> TRUE, events |-> {"bought"},
              patch |-> {<<"gold", s.gold - Price>>, <<"potions", IF s.potions < MaxPotions THEN s.potions + 1 ELSE MaxPotions>>}]
        ELSE [ok |-> FALSE, patch |-> {}, events |-> {}]
-  ELSE IF ~s.sword THEN [ok |-> FALSE, patch |-> {}, events |-> {}]
+  ELSE IF s.sword /= "sword" THEN [ok |-> FALSE, patch |-> {}, events |-> {}]
        ELSE IF roll = 1 \/ s.sharp
             THEN [ok |-> TRUE, patch |-> {<<"slain", TRUE>>}, events |-> {"slain"}]
             ELSE [ok |-> TRUE, patch |-> {}, events |-> {"missed"}]
@@ -117,19 +133,24 @@ NotAct(a) == a.kind /= "act"
 IsMigrated(a) == a.kind = "migrated"
 OwnedOps(p) == {op \in p : op[1] \in Owned}
 
-RECURSIVE ApplyAll(_, _)
-ApplyAll(s, seq) == IF seq = <<>> THEN s ELSE ApplyAll(Apply(s, Head(seq).patch), Tail(seq))
+\* foldIn: one source's patch replayed whole; one that would leave a fitting state unfit lands nothing.
+Step(s, p) == IF ShapeGuard /\ Fits(s) /\ ~Fits(Apply(s, p)) THEN s ELSE Apply(s, p)
 
-PreState == Apply(Prev, pre.patch)
-RecState == Apply(PreState, rec.patch)
+RECURSIVE ApplyAll(_, _)
+ApplyAll(s, seq) == IF seq = <<>> THEN s ELSE ApplyAll(Step(s, Head(seq).patch), Tail(seq))
+
 Ordered(seq) == IF CausalOrder THEN seq ELSE SelectSeq(seq, IsAct) \o SelectSeq(seq, NotAct)
-FoldOf(r, seq) == ApplyAll(Apply(PreState, r.patch), Ordered(seq))
+\* The node's fold over a parent state pv.
+FoldOver(pv, r, seq) == ApplyAll(Step(Step(pv, pre.patch), r.patch), Ordered(seq))
+PreState == Step(prev, pre.patch)
+RecState == Step(PreState, rec.patch)
+FoldOf(r, seq) == FoldOver(prev, r, seq)
 Fold == FoldOf(rec, amends)
 \* The state amendment i folds over, in causal order.
 StateBefore(i) == ApplyAll(RecState, SubSeq(amends, 1, i - 1))
 \* Only what card.logic wrote, in order (a migrated amendment holds old act patches, so it counts as logic).
 IsLogic(a) == a.kind \in {"act", "migrated"}
-LogicFold == ApplyAll(Apply(Prev, pre.patch), SelectSeq(amends, IsLogic))
+LogicFold == ApplyAll(Apply(prev, pre.patch), SelectSeq(amends, IsLogic))
 Migrated == \E i \in 1..Len(amends) : IsMigrated(amends[i])
 
 \* The guard on record and setField writes.
@@ -139,13 +160,14 @@ RecordProposals ==
   {[patch |-> {}, events |-> {"told"}]}
   \cup {[patch |-> {<<"gold", g>>}, events |-> {"told"}] : g \in {0, MaxGold}}
   \cup {[patch |-> {<<"potions", 0>>}, events |-> {"told"}]}
-  \cup {[patch |-> {<<"sword", FALSE>>}, events |-> {"lost"}]}
+  \cup {[patch |-> {<<"sword", g>>, <<"sharp", FALSE>>}, events |-> {"lost"}] : g \in {"bow", "none"}}
   \cup {[patch |-> {<<"sharp", b>>}, events |-> {"told"}] : b \in BOOLEAN}
   \cup {[patch |-> {<<"slain", FALSE>>}, events |-> {"told"}]}
 
 SetFieldOps == {<<"gold", MaxGold>>, <<"potions", 0>>, <<"sharp", TRUE>>}
 
 Init ==
+  /\ prev = Prev
   /\ \/ /\ rec = NoRec
         /\ amends = <<>>
         /\ \/ /\ pre = NoPre
@@ -167,6 +189,7 @@ Init ==
    record segment is replaced. *)
 RunRecord(p) ==
   /\ \A op \in p.patch : OpValid(PreState, op)
+  /\ Fits(Apply(PreState, p.patch))
   /\ Writable(p.patch)
   /\ LET wiped == [i \in 1..Len(amends) |-> IF IsAct(amends[i]) THEN [amends[i] EXCEPT !.events = {}] ELSE amends[i]]
          next == IF SplitSources THEN amends ELSE wiped
@@ -174,9 +197,9 @@ RunRecord(p) ==
        /\ rec' = p
        /\ amends' = next
        /\ live' = FoldOf(p, next)
-  /\ UNCHANGED <<pre, nextSeq, log, pre0>>
+  /\ UNCHANGED <<prev, pre, nextSeq, log, pre0>>
 
-(* session.ts act: on the branch head, on the folded state, seed from the node's counter; appended as an act
+(* session-act.ts act: on the branch head, on the folded state, seed from the node's counter; appended as an act
    amendment. *)
 Act(a, roll) ==
   /\ Len(amends) < MaxAmend
@@ -189,34 +212,44 @@ Act(a, roll) ==
        /\ log' = Append(amends, e)
        /\ live' = Apply(Fold, x.patch)
   /\ nextSeq' = nextSeq + 1
-  /\ UNCHANGED <<pre, rec, pre0>>
+  /\ UNCHANGED <<prev, pre, rec, pre0>>
 
-(* session.ts setField on any node: validated against the node's folded state and the authority guard; appended as a
+(* perform.ts setField on any node: validated against the node's folded state and the authority guard; appended as a
    setField amendment. Nothing else moves. *)
 SetField(op) ==
   /\ Len(amends) < MaxAmend
   /\ OpValid(Fold, op)
+  /\ Fits(Apply(Fold, {op}))
   /\ Writable({op})
   /\ LET e == [kind |-> "set", act |-> "none", roll |-> 0, seed |-> 0, patch |-> {op}, events |-> {}]
      IN /\ amends' = Append(amends, e)
         /\ log' = Append(amends, e)
   /\ live' = Apply(Fold, {op})
-  /\ UNCHANGED <<pre, rec, nextSeq, pre0>>
+  /\ UNCHANGED <<prev, pre, rec, nextSeq, pre0>>
+
+(* An ancestor's own write (its record rerun, a setField on it) moves the parent's state: the sword's branch switched,
+   its sharpness gone with it. The node's facts stay as stored and fold anew over it: what the player sees now. *)
+Ancestor(g) ==
+  /\ prev' = [prev EXCEPT !.sword = g, !.sharp = FALSE]
+  /\ live' = FoldOver(prev', rec, amends)
+  /\ UNCHANGED <<pre, rec, amends, nextSeq, log, pre0>>
 
 Next ==
+  \/ \E g \in Gear : Ancestor(g)
   \/ \E p \in RecordProposals \cup {NoRec} : RunRecord(p)
   \/ \E a \in Acts, roll \in Rolls : Act(a, roll)
   \/ \E op \in SetFieldOps : SetField(op)
 
 Spec == Init /\ [][Next]_vars
 
-State == [gold : 0..MaxGold, potions : 0..MaxPotions, sword : BOOLEAN, sharp : BOOLEAN, slain : BOOLEAN]
+State == [gold : 0..MaxGold, potions : 0..MaxPotions, sword : Gear, sharp : BOOLEAN, slain : BOOLEAN]
 
 TypeOK ==
   /\ pre.act \in Acts \cup {"none"}
   /\ Len(amends) <= MaxAmend
   /\ \A i \in 1..Len(amends) : amends[i].kind \in {"act", "set", "migrated"}
   /\ nextSeq \in 1..(MaxAmend + 2)
+  /\ prev \in State
   /\ live \in State
   /\ Fold \in State
 
@@ -240,6 +273,14 @@ OwnedVerdictsHold ==
       IN x.ok /\ x.events = amends[i].events /\ OwnedOps(x.patch) = OwnedOps(amends[i].patch)
 
 \* Seeds of the node's acts (pre.act, act amendments, a migrated node's old acts) never repeat.
+\* Every state the fold reaches fits the shape: a stale add into a switched branch never lands.
+ShapeHolds == Fits(PreState) /\ Fits(Fold)
+
+\* A source is dropped only when it would not fit: one that fits where it now falls lands whole.
+DropsOnlyMisfits ==
+  /\ Fits(Apply(prev, pre.patch)) => PreState = Apply(prev, pre.patch)
+  /\ Fits(Apply(PreState, rec.patch)) => RecState = Apply(PreState, rec.patch)
+
 SeedsDistinct ==
   LET actIdx == {i \in 1..Len(amends) : IsAct(amends[i])}
       old == IF Migrated THEN OldSeeds ELSE {}

@@ -109,6 +109,9 @@ interface SourceView {
   readonly act?: string;
   readonly patches: readonly { readonly op: string; readonly path: string; readonly value?: unknown }[];
   readonly events: readonly string[];
+  /** Why its patches did not land: the state they would leave is one the shape no longer admits, a fact before them
+   *  having changed. It stays stored, and lands again once it fits. */
+  readonly dropped?: string;
 }
 
 /** A turn as it stands committed on the line. A node a run wrote before its prose (pending) is never one: it is the

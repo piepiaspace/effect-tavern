@@ -111,7 +111,7 @@ export const makePostTurn = (deps: ContextEngineDeps) => {
           anchorPath: path,
           notes,
           state: compiledState.visibleState(state),
-          initialState: compiledState.initial,
+          compiled: compiledState,
           projectState: compiledState.visibleState,
           derived,
           readNotes: read,

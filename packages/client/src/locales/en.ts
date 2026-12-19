@@ -271,6 +271,7 @@ const en: Dict = {
     sourceAct: "Action {type}",
     sourceSetField: "Set by hand",
     sourceMigrated: "Carried over",
+    sourceDropped: "No longer fits the state, not applied",
   },
   manager: {
     all: "All",
