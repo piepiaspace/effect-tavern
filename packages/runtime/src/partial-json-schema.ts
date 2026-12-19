@@ -95,29 +95,89 @@ export const withoutLogicOwned = (schema: Record<string, unknown>): Record<strin
   return walk(schema) as Record<string, unknown>
 }
 
-/** Each mark of `"x-authority": "logic"` in a schema where it is written, the outermost of a subtree: its place in the
- *  schema (`.properties.boss.anyOf.0.properties.hp`) and the field it stands for as an author names it (`boss.hp`,
- *  `enemies[].hp`, `counters.*`; a definition by its name). */
-export const logicMarks = (schema: Record<string, unknown>): { readonly at: string; readonly name: string }[] => {
-  const out: { at: string; name: string }[] = []
+/** A mark of `"x-authority": "logic"` where it is written, the outermost of a subtree, as the state reaches it. */
+export interface LogicMark {
+  /** Its place in the schema (`.properties.boss.anyOf.0.properties.hp`; inside a definition, the definition's). */
+  readonly at: string
+  /** The field as an author names it (`boss.hp`, `enemies[].hp`, `counters.*`). */
+  readonly name: string
+  /** Listed in its object's `required`. */
+  readonly required: boolean
+  readonly default: boolean
+  /** Its object may come into being after the start by a writer other than card.logic: it lies in a union's branch, an
+   *  optional property, a list's items or a map's values, at any depth. */
+  readonly creatable: boolean
+  /** It lies in a list's items. */
+  readonly inList: boolean
+}
+
+/** Every mark of `"x-authority": "logic"` in a schema, walked from the root through `$ref` (a definition reached from
+ *  several places is one mark, each flag held when any place holds it). */
+export const logicMarks = (schema: Record<string, unknown>): LogicMark[] => {
+  const defs = isRecord(schema.$defs) ? schema.$defs : {}
+  const out = new Map<string, LogicMark>()
   const join = (name: string, key: string) => (name ? `${name}.${key}` : key)
-  const walk = (node: unknown, at: string, name: string) => {
+  interface Where {
+    readonly creatable: boolean // the object walked may come into being
+    readonly inList: boolean
+  }
+  const walk = (
+    node: unknown,
+    at: string,
+    name: string,
+    where: Where,
+    slot: Where & { required: boolean },
+    seen: ReadonlySet<string>,
+  ) => {
     if (!isRecord(node)) return
     if (marked(node)) {
-      out.push({ at, name })
+      const had = out.get(at)
+      out.set(at, {
+        at,
+        name: had?.name ?? name,
+        required: !!had?.required || slot.required,
+        default: Object.hasOwn(node, "default"),
+        creatable: !!had?.creatable || slot.creatable,
+        inList: !!had?.inList || slot.inList,
+      })
       return
     }
+    const ref = typeof node.$ref === "string" && node.$ref.startsWith("#/$defs/") ? node.$ref.slice(8) : undefined
+    if (ref !== undefined && !seen.has(ref))
+      walk(defs[ref], `.$defs.${ref}`, name, where, slot, new Set([...seen, ref]))
+    const required = Array.isArray(node.required) ? node.required : []
+    const entry = (sub: unknown, path: string, as: string, list: boolean) => {
+      const inside = { creatable: true, inList: where.inList || list }
+      walk(sub, path, as, inside, { ...inside, required: false }, seen)
+    }
     for (const [k, v] of Object.entries(node)) {
-      if ((k === "properties" || k === "patternProperties" || k === "$defs") && isRecord(v))
-        for (const [key, sub] of Object.entries(v))
-          walk(sub, `${at}.${k}.${key}`, k === "$defs" ? key : join(name, key))
-      else if (k === "items" || k === "contains") walk(v, `${at}.${k}`, `${name}[]`)
-      else if (k === "additionalProperties") walk(v, `${at}.${k}`, join(name, "*"))
-      else if (Array.isArray(v) && ["anyOf", "oneOf", "allOf", "prefixItems"].includes(k))
-        v.forEach((b, i) => walk(b, `${at}.${k}.${i}`, k === "prefixItems" ? `${name}[${i}]` : name))
-      else if (["if", "then", "else", "not"].includes(k)) walk(v, `${at}.${k}`, name)
+      if (k === "properties" && isRecord(v))
+        for (const [key, sub] of Object.entries(v)) {
+          const req = required.includes(key)
+          const inside = { creatable: where.creatable || !req, inList: where.inList }
+          walk(sub, `${at}.${k}.${key}`, join(name, key), inside, { ...where, required: req }, seen)
+        }
+      else if (k === "patternProperties" && isRecord(v))
+        for (const [key, sub] of Object.entries(v)) entry(sub, `${at}.${k}.${key}`, join(name, "*"), false)
+      else if (k === "additionalProperties") entry(v, `${at}.${k}`, join(name, "*"), false)
+      else if (k === "items" || k === "contains") entry(v, `${at}.${k}`, `${name}[]`, true)
+      else if (k === "prefixItems" && Array.isArray(v))
+        v.forEach((b, i) => entry(b, `${at}.${k}.${i}`, `${name}[${i}]`, true))
+      else if ((k === "anyOf" || k === "oneOf") && Array.isArray(v)) {
+        const inside = { ...where, creatable: where.creatable || v.length > 1 }
+        v.forEach((b, i) => walk(b, `${at}.${k}.${i}`, name, inside, slot, seen))
+      } else if (k === "allOf" && Array.isArray(v))
+        v.forEach((b, i) => walk(b, `${at}.${k}.${i}`, name, where, slot, seen))
+      else if (["if", "then", "else", "not"].includes(k)) walk(v, `${at}.${k}`, name, where, slot, seen)
     }
   }
-  walk(schema, "", "")
-  return out
+  walk(
+    schema,
+    "",
+    "",
+    { creatable: false, inList: false },
+    { creatable: false, inList: false, required: true },
+    new Set(),
+  )
+  return [...out.values()]
 }

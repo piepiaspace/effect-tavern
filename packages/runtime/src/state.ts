@@ -2,7 +2,7 @@ import { Effect, JsonPatch, JsonSchema, Schema, SchemaRepresentation } from "eff
 import { withoutLogicOwned } from "./partial-json-schema.ts"
 import { isComplexRepresentation } from "./state-complexity.ts"
 import { renderTsSignature, schemaOf } from "./state-representation.ts"
-import { childOf, fieldsOf, filled, placesAt, visibleValue, type Place } from "./state-walk.ts"
+import { childOf, diffValue, fieldsOf, filled, placesAt, visibleValue, type Place } from "./state-walk.ts"
 import {
   classify,
   compileJsonSchema,
@@ -310,7 +310,7 @@ export const compileState = (spec: StateSpec = EMPTY_STATE_SPEC): CompiledState 
     fn?: (next: Schema.Json, prev: Schema.Json) => Schema.Json,
   ): JsonPatch.JsonPatch => {
     const valid = validate(fn ? fn(structuredClone(draft), base) : draft)
-    return JsonPatch.get(base, valid)
+    return diffValue(representation, base, valid)
   }
 
   const setAtPointer = (doc: Schema.Json, path: string, value: Schema.Json): JsonPatch.JsonPatch => {

@@ -1,6 +1,7 @@
-// One walk of the state schema, for every reader that asks what holds at a place: the authority guard (state-authority.ts),
-// the visibility strip (`visibleState`, `visibleOps`), the pointer resolution a write reads (state.ts `resolvePointer`, on
-// the state the write lands on: the branch its value is in) and the fields of a state (`fieldsOf`). A place is
+// One walk of the state schema, for every reader that asks what holds at a place: the authority's completion of a write
+// (state-authority.ts), the diff a computed state is stored as (`diffValue`), the visibility strip (`visibleState`,
+// `visibleOps`), the pointer resolution a write reads (state.ts `resolvePointer`, on the state the write lands on: the
+// branch its value is in) and the fields of a state (`fieldsOf`). A place is
 // reached through $ref, a union narrowed to the branch the value there matches, an object's properties or its open keys
 // (`additionalProperties`), and an array's items. Where no value fixes a union's branch (a path read on the schema alone,
 // a value no branch admits) every branch it could be is walked, so a mark on any of them is seen.
@@ -61,6 +62,18 @@ const kindFits = (rep: Rep, refs: Refs, v: unknown): boolean => {
   }
 }
 
+/** Whether an object type declares every key of `v` with a value of its kind there (a tag its literal). */
+const keysFit = (rep: Rep, refs: Refs, v: Record<string, unknown>): boolean => {
+  const cur = deref(rep, refs)
+  return (
+    cur._tag === "Objects" &&
+    Object.entries(v).every(([k, x]) => {
+      const step = childOf(cur, refs, k)
+      return step !== undefined && kindFits(step.rep, refs, x)
+    })
+  )
+}
+
 /** The shapes a type stands for at a place holding `value` (`undefined`: no value, the schema alone): through $ref, a
  *  union narrowed to the branch the value matches, else to each branch of its kind; with no value, each branch but null.
  *  A union's own annotations hold over its branch's. */
@@ -69,21 +82,29 @@ const shapesOf = (rep: Rep, refs: Refs, value?: unknown): readonly Shape[] => {
   const own = readAnnotations(repAnnotations(cur))
   if (cur._tag !== "Union") return [{ rep: cur, annotations: own }]
   const matched = value === undefined ? undefined : selectVisibleUnionBranch(cur.types, refs, value as Schema.Json)
-  const branches = matched
+  const kinds = matched
     ? [matched]
     : cur.types.filter((t) => (value === undefined ? deref(t, refs)._tag !== "Null" : kindFits(t, refs, value)))
+  // a value no branch admits whole (one a write is still completing) is in the one branch its keys all fit, if one
+  const keyed = kinds.length > 1 && isObject(value) ? kinds.filter((t) => keysFit(t, refs, value)) : []
+  const branches = keyed.length === 1 ? keyed : kinds
   if (!branches.length) return [{ rep: cur, annotations: own }]
   return branches.flatMap((b) =>
     shapesOf(b, refs, value).map((s) => ({ rep: s.rep, annotations: mergeAnnotations(own, s.annotations) })),
   )
 }
 
+/** A place's type as its parent declares it: a property's, an open key's, an element's or an item's. */
+export interface Step {
+  readonly rep: Rep
+  readonly annotations: StateAnnotations
+  readonly optional: boolean
+}
+/** The state itself, as a step from nowhere. */
+export const rootStep = (doc: SchemaDoc): Step => ({ rep: doc.representation, annotations: {}, optional: false })
+
 /** One step down from a shape: a property, an open key, an element or an item (`-` is the next one). */
-export const childOf = (
-  rep: Rep,
-  refs: Refs,
-  token: string,
-): { readonly rep: Rep; readonly annotations: StateAnnotations; readonly optional: boolean } | undefined => {
+export const childOf = (rep: Rep, refs: Refs, token: string): Step | undefined => {
   if (rep._tag === "Objects") {
     const prop = rep.propertySignatures.find((p) => String(p.name) === token)
     if (prop) return { rep: prop.type, annotations: readAnnotations(prop.annotations), optional: prop.isOptional }
@@ -99,12 +120,8 @@ export const childOf = (
   return undefined
 }
 
-const placesOf = (
-  refs: Refs,
-  tokens: readonly string[],
-  step: { readonly rep: Rep; readonly annotations: StateAnnotations; readonly optional: boolean },
-  value?: unknown,
-): Place[] =>
+/** The places a step leads to holding `value`: one per shape it stands for there. */
+export const placesOf = (refs: Refs, tokens: readonly string[], step: Step, value?: unknown): Place[] =>
   shapesOf(step.rep, refs, value).map((s) => ({
     tokens,
     rep: s.rep,
@@ -134,9 +151,7 @@ const walkValue = (
     }
   }
   if (from) go(from, value)
-  else
-    for (const p of placesOf(refs, [], { rep: doc.representation, annotations: {}, optional: false }, value))
-      go(p, value)
+  else for (const p of placesOf(refs, [], rootStep(doc), value)) go(p, value)
 }
 
 const childValue = (v: unknown, token: string): unknown =>
@@ -197,8 +212,7 @@ export const fieldsOf = (doc: SchemaDoc, ...at: [] | [state: unknown]): Place[] 
     }
   }
   const state = onValue ? at[0] : undefined
-  for (const p of placesOf(refs, [], { rep: doc.representation, annotations: {}, optional: false }, state))
-    go(p, state, new Set())
+  for (const p of placesOf(refs, [], rootStep(doc), state)) go(p, state, new Set())
   return [...out.values()]
 }
 
@@ -217,15 +231,20 @@ export const filled = (pointer: string, value: unknown): string[] => {
 
 /** The places a path leads to, each with the places it passed through on the way (itself last): read on `state`, a
  *  union on the way is the branch the value there is in; with no state, or where the path runs past what the state
- *  holds, it is every branch that could hold the path. */
-export const placesAt = (doc: SchemaDoc, tokens: readonly string[], state?: unknown): (readonly Place[])[] => {
+ *  holds, it is every branch that could hold the path. `value`, when given, is what the path's own place holds (an
+ *  op's value): its union is the branch that value is in. */
+export const placesAt = (
+  doc: SchemaDoc,
+  tokens: readonly string[],
+  state?: unknown,
+  value?: unknown,
+): (readonly Place[])[] => {
   const refs = doc.references
-  let v = state
-  let trails: Place[][] = placesOf(refs, [], { rep: doc.representation, annotations: {}, optional: false }, v).map(
-    (p) => [p],
-  )
+  const at = (i: number, v: unknown) => (i === tokens.length && value !== undefined ? value : v)
+  let v = at(0, state)
+  let trails: Place[][] = placesOf(refs, [], rootStep(doc), v).map((p) => [p])
   for (let i = 0; i < tokens.length; i++) {
-    v = childValue(v, tokens[i])
+    v = at(i + 1, childValue(v, tokens[i]))
     trails = trails.flatMap((trail) => {
       const step = childOf(trail.at(-1)!.rep, refs, tokens[i])
       return step ? placesOf(refs, tokens.slice(0, i + 1), step, v).map((p) => [...trail, p]) : []
@@ -282,16 +301,51 @@ export const visibleValue = (doc: SchemaDoc, state: Schema.Json): Schema.Json =>
   (omitAt(state, markedIn(doc, state, hidden)) as Schema.Json | undefined) ?? {}
 
 /** A patch as the player and the narrator see it: an op at a hidden place (or under one) dropped, and the hidden places
- *  inside a value written whole taken out of it, its visible siblings kept. A union on the path with no value to choose
- *  its branch hides what any branch hides. */
+ *  inside a value written whole taken out of it, its visible siblings kept. The op's own place is the branch its value
+ *  is in; a union above it, with no value to choose its branch, hides what any branch hides. */
 export const visibleOps = (
   doc: SchemaDoc,
   ops: readonly JsonPatch.JsonPatchOperation[],
 ): JsonPatch.JsonPatchOperation[] =>
   ops.flatMap((op): JsonPatch.JsonPatchOperation[] => {
-    const trails = placesAt(doc, pointerToTokens(op.path))
+    const trails = placesAt(doc, pointerToTokens(op.path), undefined, op.op === "remove" ? undefined : op.value)
     if (trails.some((t) => t.some((p) => hidden(p.annotations)))) return []
     if (op.op === "remove") return [op]
     const inner = new Set(trails.flatMap((t) => [...markedIn(doc, op.value, hidden, t.at(-1))]))
     return inner.size ? [{ ...op, value: omitAt(op.value, inner) as Schema.Json }] : [op]
   })
+
+/** The patch that takes `before` to `after`, as JsonPatch.get writes it (by key, by index, an array's tail added or
+ *  removed), except where a union's branch changes or a value's kind does: one whole replace there, never a tear into
+ *  the keys two branches share, which would land on whatever branch an ancestor's later write leaves there. */
+export const diffValue = (doc: SchemaDoc, before: Schema.Json, after: Schema.Json): JsonPatch.JsonPatchOperation[] => {
+  const refs = doc.references
+  const out: JsonPatch.JsonPatchOperation[] = []
+  const go = (step: Step | undefined, tokens: readonly string[], b: Schema.Json, a: Schema.Json): void => {
+    if (Object.is(b, a)) return
+    const path = tokensToPointer(tokens)
+    const pa = step ? placesOf(refs, tokens, step, a) : []
+    const pb = step ? placesOf(refs, tokens, step, b) : []
+    const rep = pa.length === 1 ? pa[0].rep : undefined
+    const same = !step || (rep !== undefined && pb.length === 1 && pb[0].rep === rep)
+    const below = (token: string) => (rep ? childOf(rep, refs, token) : undefined)
+    if (same && Array.isArray(b) && Array.isArray(a)) {
+      for (let i = 0; i < Math.min(b.length, a.length); i++) go(below(String(i)), [...tokens, String(i)], b[i], a[i])
+      for (let i = b.length - 1; i >= a.length; i--) out.push({ op: "remove", path: `${path}/${i}` })
+      for (let i = b.length; i < a.length; i++) out.push({ op: "add", path: `${path}/${i}`, value: a[i] })
+      return
+    }
+    if (same && isObject(b) && isObject(a)) {
+      for (const k of [...new Set([...Object.keys(b), ...Object.keys(a)])].sort()) {
+        const at = [...tokens, k]
+        if (!Object.hasOwn(a, k)) out.push({ op: "remove", path: tokensToPointer(at) })
+        else if (!Object.hasOwn(b, k)) out.push({ op: "add", path: tokensToPointer(at), value: a[k] })
+        else go(below(k), at, b[k], a[k])
+      }
+      return
+    }
+    out.push({ op: "replace", path, value: a })
+  }
+  go(rootStep(doc), [], before, after)
+  return out
+}

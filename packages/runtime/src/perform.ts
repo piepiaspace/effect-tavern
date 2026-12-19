@@ -197,13 +197,13 @@ export const performer = ({ now, story, prepared, setNote, forgetNote }: Writer)
   }
 
   /** The player's own edit of the state on any node, checked against the shape and what card.logic alone writes on the
-   *  state the node folds to now, and kept, the change it makes, as its next amendment. Never refused because of what came after the node:
+   *  state the node folds to now, and kept as given as its next amendment, completed again wherever it folds. Never refused because of what came after the node:
    *  the nodes after it keep what they stored and fold anew over it. */
   const setField = (nodeId: NodeId, patches: readonly JsonPatch.JsonPatchOperation[]): Change => {
     const S = now()
     let kept: JsonPatch.JsonPatch
     try {
-      kept = validateSetFieldPatches(S.compiledState, S.derived.at(chain(nodeId)).state, patches)
+      kept = validateSetFieldPatches(S.compiledState, S.derived.at(chain(nodeId)).state, patches).patches
     } catch (cause) {
       throw rejected(cause)
     }

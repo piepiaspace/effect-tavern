@@ -31,9 +31,9 @@ EXTENDS Naturals, Sequences, FiniteSets
                                          cached per node and parent state; a parent's state changing -> Ancestor
   - runtime/src/capabilities/world.ts  : computeLogicAct, worldAct (seed actSeed(node, actCount + 1)),
                                          validateSetFieldPatches -> Exec, SetField
-  - runtime/src/state-authority.ts     : refuseLogicWrites (record's draft and setField alike: no owned value
-                                         changes), authoredPatch (a setField kept as the change it makes, so no op
-                                         stands on an owned field it left as it was) -> AuthorityGuard
+  - runtime/src/state-authority.ts     : landOp in write mode (record's draft and setField alike: no owned value
+                                         moves) -> AuthorityGuard; landOp in fold mode, foldOthers (record's patch and a
+                                         setField landed completed, OwnedLeaf.tla models it) -> Apply on them
   - runtime/src/pipeline/stages/narration.ts: the turn's pre.act rolled under actSeed(node, 1) -> the pre a turn lands
   - runtime/src/perform.ts             : act (head only, session-act.ts), setField (any node) append one amendment
                                          -> Act, SetField

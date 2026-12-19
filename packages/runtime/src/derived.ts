@@ -25,7 +25,8 @@ import { fieldMeta, getAtPointer, type CompiledState } from "./state.ts"
 import type { CompiledLogic } from "./state-check.ts"
 import { settlePureDiverts, startKnots, type KnotId } from "./storybook.ts"
 import { tokens } from "./tokens.ts"
-import { foldTurn, type Dropped, type TurnFold } from "./turn-fold.ts"
+import { foldOthers } from "./state-authority.ts"
+import { foldTurn, type Dropped, type Sources, type TurnFold } from "./turn-fold.ts"
 
 const title = (ref: string, state: Schema.Json): string | undefined => {
   const value = getAtPointer(state, ref)
@@ -47,14 +48,16 @@ export interface Node {
   dropped?: readonly Dropped[]
 }
 
-const folds = new WeakMap<CompiledState, (prev: Schema.Json, t: Turn) => TurnFold>()
+const folds = new WeakMap<CompiledState, (prev: Schema.Json, t: Sources) => TurnFold>()
 /** A node's fold under the state's shape: every folded state is one the shape admits, as each was when its write was
- *  checked. A source whose patch, replayed whole, would leave a state that fits one that does not (a fact before it
- *  changed: a record rerun switched the union branch it adds into) lands nothing; the reason stays beside it for the
- *  Inspector (projection.ts `SourceView.dropped`), and the source stays stored, landing again once it fits. A state
- *  that already does not fit (the card's shape changed under the story) is not judged. Every reader folds here: the
- *  turns' settlements and a Code Mode host's replay alike (context-engine/host.ts). */
-export const foldIn = (compiled: CompiledState): ((prev: Schema.Json, t: Turn) => TurnFold) => {
+ *  checked, and a write by anyone but card.logic lands completed on the state it lands on now (state-authority.ts
+ *  `foldOthers`). Each source is judged as a step: one whose patch, landed whole, would leave a state that fits one that
+ *  does not (a fact before it changed: a record rerun switched the union branch it adds into) lands nothing, though a
+ *  later source would fit again; the reason stays beside it for the Inspector (projection.ts `SourceView.dropped`), and
+ *  the source stays stored, landing again once it fits. A state that already does not fit (the card's shape changed
+ *  under the story) is not judged. Every reader folds here: the turns' settlements, a turn's open state and a Code Mode
+ *  host's replay alike (context-engine/host.ts). */
+export const foldIn = (compiled: CompiledState): ((prev: Schema.Json, t: Sources) => TurnFold) => {
   const hit = folds.get(compiled)
   if (hit) return hit
   const judged = new WeakMap<object, string | null>()
@@ -71,12 +74,8 @@ export const foldIn = (compiled: CompiledState): ((prev: Schema.Json, t: Turn) =
     if (key) judged.set(key, reason)
     return reason ?? undefined
   }
-  const fold = (prev: Schema.Json, t: Turn): TurnFold => {
-    const plain = foldTurn(prev, t)
-    if ((misfit(plain.pre) === undefined && misfit(plain.state) === undefined) || misfit(prev) !== undefined)
-      return plain
-    return foldTurn(prev, t, misfit)
-  }
+  const rules = { refuse: misfit, others: foldOthers(compiled) }
+  const fold = (prev: Schema.Json, t: Sources): TurnFold => foldTurn(prev, t, rules)
   folds.set(compiled, fold)
   return fold
 }
@@ -122,8 +121,8 @@ const makeMechanics = (compiled: CompiledState, logic?: CompiledLogic) => {
   // the node's facts by source, in the order they happened, under the state's shape
   const settleFresh = foldIn(compiled)
 
-  const settledFrom = new WeakMap<Turn, { from: Schema.Json; out: ReturnType<typeof settleFresh> }>()
-  const settleTurn = (prev: Schema.Json, t: Turn) => {
+  const settledFrom = new WeakMap<Sources, { from: Schema.Json; out: ReturnType<typeof settleFresh> }>()
+  const settleTurn = (prev: Schema.Json, t: Sources) => {
     const hit = settledFrom.get(t)
     if (hit?.from === prev) return hit.out
     const out = settleFresh(prev, t)
@@ -417,7 +416,7 @@ export const derivedFor = (core: TurnMemoCore, assembly: Assembly, policy: () =>
         }
         return ids
       },
-      settle: (t: Turn) => settleTurn(last().state, t),
+      settle: (t: Sources) => settleTurn(last().state, t),
       node: (withCatalog = true): Node => {
         const t = path.at(-1)!
         const settled = last()
