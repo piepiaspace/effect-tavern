@@ -37,7 +37,8 @@ export interface PreTurnFact {
 }
 
 /** What record read off the established scene. A record rerun replaces it, a skip empties it; nothing else on the
- *  node, nor any node after it, moves. Never writes a field card.logic owns (state-authority.ts). */
+ *  node, nor any node after it, moves. What card.logic owns in it is only what the card's
+ *  own normalize wrote: record's draft never supplies one (state-authority.ts). */
 export interface RecordFact {
   readonly patches: readonly JsonPatch.JsonPatchOperation[]
   readonly events: readonly string[]
