@@ -28,13 +28,14 @@ The server answers at its addresses (`127.0.0.1`, or a LAN address such as `http
 
 ## Make cards
 
-The first six commands work on local files and call no models. The last three use the model you chose for card authoring.
+The first seven commands work on local files and call no models. The last three use the model you chose for card authoring.
 
 | Command | What it does |
 | --- | --- |
 | `tavern card init <id>` | Creates a card. Choose a template with `--template rp` or `--template novel` |
 | `tavern card check <card>` | Checks the format, rules and views, and the files a card folder or `.zip` carries |
 | `tavern card bundle <card> -o <file.zip>` | Packs a card and only the files it names into a `.zip` |
+| `tavern card types <card> --out tavern.d.ts` | Generates `window.tavern` type definitions for a card's state, actions and views |
 | `tavern card view <card>` | Shows exactly what a stage reads; narrate's is the request a turn sends. Add `--views` to preview views |
 | `tavern card test <card> [scenario]` | Tests with scripted replies. Without a scenario, it tries one turn |
 | `tavern card unroll <legacy-card>` | Unrolls a SillyTavern PNG or JSON card |
@@ -95,6 +96,7 @@ The shelf holds your installed cards. Card libraries are optional places to get 
 | `tavern story list` | Lists stories |
 | `tavern story new <card>` | Starts a story |
 | `tavern story show <id>` | Shows its timeline and prose |
+| `tavern story do <id> <json>` | Executes a structured story command (such as `advance`, `act`, or `checkout`) |
 | `tavern story export <id> --format md` | Exports Markdown, or `json` |
 | `tavern story policy <id> [stage=on\|off\|card ...]` | Shows the story's stage policy and the plan it resolves at the head (per stage: on or off, and what decided it), or forces stages on, closes them, or hands them back to the card |
 | `tavern budget [tokens\|none\|default]` | Shows the recent transcript's ceiling every story reads under, or sets it for all of them |

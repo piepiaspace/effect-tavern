@@ -46,7 +46,7 @@ Code and cards share these names. This page gives a one-line definition of the c
 | `swipe` / `reword` / `edit` | Three ways to redo a turn, described under [The log tree](/start/concepts/#the-log-tree) |
 | `Derived` | Results computed along the story's path and never stored separately |
 | `Logic` | A card's pure code (`normalize`, `derive`, `act`) that keeps state within its rules, computes `derived` values, and handles deterministic `tavern.act()` mechanics |
-| `Fold` | How patches settle into state along a path, or how older history is compressed |
+| `Fold` | How patches settle into state along a path, or how the recent transcript is cut to its `Budget` |
 | `Budget` | The recent transcript: how much recent story text the narrator reads each turn, under your token ceiling; everything earlier stays whole in the story's record. Separate from the prefix cache |
 | `Head` / `Tail` | The prompt zones before and after the history |
 
@@ -57,8 +57,8 @@ Code and cards share these names. This page gives a one-line definition of the c
 | `Layer` / `Pack` | A reusable writing pack. Each story uses one, or none |
 | `Local` | A card's local tags and names, plus the default persona and pack for its new stories |
 | `Names` | The names that replace `{{key}}` |
-| `Connection` | Settings for a language model endpoint |
-| `DecisionModel` | A connection for structured judgments such as choosing an entry or deciding whether a theater runs |
+| `Connection` | A language model and its capability settings under a provider (`anthropic`, `openai-compatible`, or `gemini`) |
+| `DecisionModel` | A dedicated structured-judgment connection (native probability APIs or LLM mode) for lookup, theater gating, semantic polish and storybook diverts |
 | `Hat` | Message formatting for a particular model, called a prompt template in the interface |
 
 ## Coming from a legacy tavern

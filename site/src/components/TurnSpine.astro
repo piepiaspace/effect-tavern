@@ -26,8 +26,8 @@ const row1: Stage[] = [
 ];
 
 const row2: Stage[] = [
-  { id: "narrate", kind: "llm", role: isZh ? "流式叙事" : "Stream prose", always: true },
-  { id: "polish", kind: "llm", role: isZh ? "去套话润色" : "Lexicon polish" },
+  { id: "narrate", kind: "llm", role: isZh ? "流式叙事" : "Stream prose" },
+  { id: "polish", kind: "hybrid", role: isZh ? "词表、复读与语义润色" : "Lexicon, echo & guard polish" },
   { id: "record ∥ theater", kind: "llm", role: isZh ? "并行记账与小剧场" : "Settle and play side scenes" },
   { id: "motifs ∥ dream", kind: "llm", role: isZh ? "后台提取意象与整理笔记" : "Motifs and notes in the background" },
 ];

@@ -28,7 +28,7 @@ Each step a turn runs can be called alone: compile a prompt, polish some prose, 
 
 Send the input to `POST /api/capabilities/<name>` on a running tavern. The answer is the output as JSON. `narrate` answers with server-sent events instead: `delta` events as the prose is written, then one `output` (or `error`), then `end`.
 
-A call runs on the tavern's own models, through the routing set in the app. Add `?route=<stage>` to run every call on that stage's model, or `?provider=<id>&model=<id>` to name a model the tavern lists. API keys stay in the tavern: they are never sent or accepted. `world` and `prompt` need no model and work on a tavern with no connection at all. Card code in an input (`logic`) runs in the tavern's sandbox, under its limits.
+A call runs on the tavern's own models, through the routing set in the app. Add `?route=<stage>` to run every call on that stage's model, `?provider=<id>&model=<id>` to name a model the tavern lists, or `?cadence=oneshot|burst|session` to control prefix cache placement. API keys stay in the tavern: they are never sent or accepted. `world` and `prompt` need no model and work on a tavern with no connection at all. Card code in an input (`logic`) runs in the tavern's sandbox, under its limits.
 
 Closing the connection stops the call, along with its model request.
 

@@ -34,9 +34,11 @@ The heart of AI roleplay is runtime logic, not a flashy frontend taped over prom
 Effect Tavern is deliberately incompatible with SillyTavern. We started from a clean sheet to return to classical prompt-engineering RP backed by a deterministic world—absorbing the engineering complexity inside the runtime so authoring stays clear, play stays fluid, and expression stays free.
 
 - **Deterministic worlds, pure prose.** Code owns the turn loop, state settlement, and story gating. Narration stays focused on fiction instead of smuggling status bars or fighting regex scripts.
-- **Layered assembly without presets.** Cards define the story, writing packs shape prose, personas represent the player, and connections manage model endpoints. Strict head-and-tail framing keeps prompt prefix caches intact across turns.
-- **Lossless branching timelines.** Every turn is an immutable node in a tree. Rewind, reroll, reword, edit, or fork at any point—world state, memories, and unlocked lore stay in lockstep on every branch.
-- **One runtime everywhere.** Run the desktop or Android app with no terminal, or drive the exact same engine through the CLI, Termux, or a headless self-hosted server.
+- **Purpose-built Context Engine.** Cards define the world, writing packs shape prose, and personas represent the player inside a strict head-and-tail layout. The recent transcript cuts deterministically on fixed 8,192-token stride marks so prefix caches stay intact, while background `Dream` passes distill earlier scenes into branch-local notes recalled on demand.
+- **Format-and-endpoint-centric provider layer.** Inspired by `ai-sdk`, a unified adapter layer spans `anthropic`, `openai-compatible`, and `gemini` wire formats with a shared Secret Vault, heterogeneous per-stage routing, per-model capability and reasoning overrides, and zone/cadence-aware prefix cache compilation.
+- **Dedicated Decision Model.** A second model class beside narration—supporting native probability APIs (Gemini Decisions, OpenAI Decisions, Typesafe Jev with zero prose generation) as well as standard LLM mode—handles structured retrieval, theater gating, semantic polish, and storybook diverts.
+- **Lossless branching timelines.** Every turn is an immutable node in a tree. Rewind, reroll, reword, edit, or fork at any point—world state, branch notes, and unlocked lore stay in lockstep on every branch.
+- **One runtime everywhere.** Run the desktop or Android app with no terminal, or drive the exact same engine through the CLI, Termux, a headless self-hosted server, or the standalone SDK.
 
 ### Powered by Effect
 

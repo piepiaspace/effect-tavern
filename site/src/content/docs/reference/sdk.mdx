@@ -31,7 +31,7 @@ Each capability subpath offers two faces:
 Where a call executes depends on what you pass as `model` (or to a `story` session):
 
 - **In your process or browser (Embedded)**: pass `model: { url, key, model }`. Endpoints default to OpenAI-compatible wire format; add `format: "anthropic"` or `format: "gemini"`, or supply a custom `fetch`. In a browser, requests go straight to a CORS-accessible model endpoint (or your own proxy via `fetch`), keeping keys inside your client or process.
-- **Against a running tavern (Remote)**: import `tavern` from `@effect-tavern/sdk` and pass `model: tavern("http://127.0.0.1:7777")`. Calls run on `tavern serve`'s configured models and routing with no keys sent. This works from Node, Bun, CLI scripts, trusted backends, or same-origin pages served by `tavern`; arbitrary cross-origin web pages get `403` from `tavern serve`'s origin gate so untrusted sites cannot spend your model quota.
+- **Against a running tavern (Remote)**: import `tavern` from `@effect-tavern/sdk` and pass `model: tavern("http://127.0.0.1:7777")`. Calls run on `tavern`'s configured models and routing with no keys sent. This works from Node, Bun, CLI scripts, trusted backends, or same-origin pages served by `tavern`; arbitrary cross-origin web pages get `403` from `tavern`'s origin gate so untrusted sites cannot spend your model quota.
 
 ## Level 1: one capability
 
