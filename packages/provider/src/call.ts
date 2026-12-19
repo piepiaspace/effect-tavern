@@ -15,7 +15,7 @@ import {
   type ToolSet,
 } from "ai"
 import { Cause, Effect, Queue, Schema, Stream } from "effect"
-import { cacheFor, GEMINI_CACHE_OFF_HEADER, type CacheMode } from "./cache.ts"
+import { cacheFor, GEMINI_CACHE_OFF_HEADER, type CacheMode, type SendOptions } from "./cache.ts"
 export type { CacheMode } from "./cache.ts" // the type of `Model.cache`
 import type { Capabilities } from "./capabilities.ts"
 import { compatStrictSchema } from "./compat-schema.ts"
@@ -48,7 +48,7 @@ export {
 export type DeliverMode = "text" | "tool"
 
 export type Effort = "off" | "low" | "medium" | "high" | "max"
-export interface CallOptions {
+export interface CallOptions extends SendOptions {
   /** Stage name; goes out as the schema name on `object` and is what a fake or a trace sees. */
   name?: string
   maxRetries?: number
@@ -59,8 +59,6 @@ export interface CallOptions {
   toolChoice?: "auto" | "force"
   /** The delivery tool's name, description and `text` parameter description under `deliver: "tool"`. */
   deliverTool?: DeliverTool
-  /** A hat wraps the prompt into the delivery tool (#220): there is no stable prefix, so no cache is written. */
-  wrapped?: boolean
   /** Merged under the model's own provider key. */
   providerOptions?: Record<string, Record<string, unknown>>
 }
@@ -541,7 +539,7 @@ export const object = <S extends Schema.Top & Schema.Constraint & Schema.Constra
   messages: readonly Message[],
   o: CallOptions = {},
 ) =>
-  Effect.flatMap(cacheFor(m, messages, o.wrapped), (cache) => {
+  Effect.flatMap(cacheFor(m, messages, o), (cache) => {
     let partial: string | undefined
     return Effect.tryPromise({
       try: async (abortSignal) => {
@@ -743,7 +741,7 @@ const resolveNarrativeCalls = (
 }
 
 export const text = (m: Model, messages: readonly Message[], o: CallOptions = {}) =>
-  Effect.flatMap(cacheFor(m, messages, o.wrapped), (cache) =>
+  Effect.flatMap(cacheFor(m, messages, o), (cache) =>
     Effect.tryPromise({
       try: async (abortSignal) => {
         const eff = effectiveOptions(m, o)
@@ -810,7 +808,7 @@ export interface Reply {
  *  would crash the process. So the iterator is never cancelled: interruption aborts the signal and the drain runs on
  *  to the `abort` part ai-sdk then emits, which is dropped. */
 export const streamed = (m: Model, messages: readonly Message[], o: CallOptions = {}) =>
-  cacheFor(m, messages, o.wrapped).pipe(
+  cacheFor(m, messages, o).pipe(
     Effect.flatMap((cache) =>
       Effect.try({
         try: () => {

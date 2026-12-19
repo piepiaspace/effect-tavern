@@ -5,6 +5,7 @@
 // for a vendor that caches on its own. The marks never reach the wire.
 import type { ModelMessage } from "ai"
 import { Context, Effect } from "effect"
+import { signedOnly } from "./messages.ts"
 import type { Format } from "./url.ts"
 
 /** How long a part of a prompt stays the same: `static`, the head every call of a story shares (standing context, card
@@ -29,6 +30,8 @@ type Mark = Exclude<PromptZone, "volatile">
 export const zoned = <M extends ModelMessage>(m: M, zone: Mark): M => ({ ...m, zone })
 /** The zone `m` closes, when it is marked. */
 export const zoneOf = (m: ModelMessage): Mark | undefined => (m as { zone?: Mark }).zone
+/** Anthropic reads at most 4 breakpoints in a request, and refuses a fifth with a 400. */
+const BREAKPOINTS = 4
 
 /** What a call's cache is compiled from: the vendor, the connection's setting, the cadence the call runs under, and
  *  whether a hat wraps the prompt into its delivery tool (#220: the tool, first in every vendor's cache order, changes
@@ -49,39 +52,71 @@ export interface CompiledCache {
   readonly off: boolean
 }
 
-/** The one place a prompt's cache meets a vendor. `static` takes the connection's TTL under `session`; every other
- *  breakpoint the short one; `burst` is always short; `oneshot` writes none. */
+/** Where each mark stands on Anthropic's wire: a message the wire leaves out (messages.ts `signedOnly`) hands its mark to
+ *  the message before it, and past the vendor's budget the first mark (the head every call shares) and the last ones
+ *  stay: the last two are what a loop's step reads and writes. */
+const placed = (messages: readonly ModelMessage[]): (Mark | undefined)[] => {
+  const zones = messages.map(zoneOf)
+  let kept = -1
+  messages.forEach((m, i) => {
+    if (signedOnly(m)) kept = i
+    else if (zones[i] !== undefined) {
+      if (kept >= 0) zones[kept] ??= zones[i]
+      zones[i] = undefined
+    }
+  })
+  const marked = zones.flatMap((z, i) => (z === undefined ? [] : [i]))
+  for (const i of marked.slice(1, Math.max(1, marked.length - BREAKPOINTS + 1))) zones[i] = undefined
+  return zones
+}
+
+/** The one place a prompt's cache meets a vendor: every provider call compiles its document here, and so does
+ *  PromptCompiler's document for the design-time Prompt Tree. `static` takes the connection's TTL under `session`;
+ *  every other breakpoint the short one; `burst` is always short; `oneshot` writes none. */
 export const compileCache = (call: CacheCall, messages: readonly ModelMessage[]): CompiledCache => {
   const off = call.setting === "off" || call.wrapped === true || call.cadence === "oneshot"
   const breakpoints = new Map<number, CacheTtl>()
+  const zones = off || call.format !== "anthropic" ? [] : placed(messages)
   const out = messages.map((m, i) => {
-    const zone = zoneOf(m)
-    if (zone === undefined) return m
-    const { zone: _zone, ...msg } = m as ModelMessage & { zone: Mark }
-    if (off || call.format !== "anthropic") return msg
+    const msg = zoneOf(m) === undefined ? m : (({ zone: _zone, ...rest }) => rest)(m as ModelMessage & { zone: Mark })
+    const zone = zones[i]
+    if (zone === undefined) return msg
     const ttl: CacheTtl = zone === "static" && call.cadence === "session" && call.setting === "1h" ? "1h" : "5m"
     breakpoints.set(i, ttl)
     return {
       ...msg,
       providerOptions: {
         ...msg.providerOptions,
-        anthropic: { cacheControl: { type: "ephemeral", ...(ttl === "1h" && { ttl }) } },
+        anthropic: {
+          ...msg.providerOptions?.anthropic,
+          cacheControl: { type: "ephemeral", ...(ttl === "1h" && { ttl }) },
+        },
       },
     }
   })
   return { messages: out, breakpoints, off }
 }
 
-/** A call's cache under the cadence it runs in: every provider call compiles through here, and so does what the harness
- *  shows of a call (the Inspector's messages, the Prompt Tree's breakpoints). `model`: the bound connection. */
+/** A call's cache under the cadence it runs in: every provider call compiles its document through here, and hands what
+ *  it compiled to its caller's `onSend` (call.ts `CallOptions`), which is what the harness shows of the call.
+ *  `model`: the bound connection. */
 export const cacheFor = (
   model: { readonly format?: Format; readonly cache?: CacheMode },
   messages: readonly ModelMessage[],
-  wrapped?: boolean,
+  o: SendOptions = {},
 ): Effect.Effect<CompiledCache> =>
-  Effect.map(Effect.service(CallCadenceRef), (cadence) =>
-    compileCache({ format: model.format, setting: model.cache, cadence, wrapped }, messages),
-  )
+  Effect.map(Effect.service(CallCadenceRef), (cadence) => {
+    const sent = compileCache({ format: model.format, setting: model.cache, cadence, wrapped: o.wrapped }, messages)
+    o.onSend?.(sent)
+    return sent
+  })
+/** What a call says of its cache beside its document (call.ts `CallOptions` carries both). */
+export interface SendOptions {
+  /** A hat wraps the prompt into the delivery tool (#220): there is no stable prefix, so no cache is written. */
+  readonly wrapped?: boolean | undefined
+  /** Told each request a call sends, as compiled, before it leaves: a tool loop tells each step's. */
+  readonly onSend?: ((sent: CompiledCache) => void) | undefined
+}
 
 /** Internal header carrying a call's `off` from `settings()` to the Gemini fetch wrapper (stripped before the request
  *  reaches the exchange observer or network). */

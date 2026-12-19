@@ -263,18 +263,6 @@ test("Structured Hat messages: paired tool-call + tool-result handshakes, assist
   }
 })
 
-test("a left-out reasoning-only message hands its cache breakpoint to the message before it", () => {
-  const cc = { anthropic: { cacheControl: { type: "ephemeral" } } }
-  const out = wire("anthropic", [
-    { role: "system", content: "head" },
-    { role: "user", content: "hi" },
-    { role: "assistant", content: [{ type: "reasoning", text: "unsigned" }], providerOptions: cc },
-    { role: "user", content: "go" },
-  ])
-  assert.equal(out.length, 3)
-  assert.deepEqual(out[1].providerOptions, cc)
-})
-
 test("a call's cache reaches each vendor as compiled: Gemini's cache_control seen by the observer, Anthropic's breakpoints, nothing on OpenAI-compatible", async () => {
   for (const format of ["anthropic", "gemini", "openai-compatible"] as const) {
     for (const mode of ["session", "burst", "oneshot", "wrapped", "conn-off"] as const) {

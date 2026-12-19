@@ -5,6 +5,7 @@ import { test } from "vite-plus/test"
 import assert from "node:assert/strict"
 import { compileCache, zoned, type CacheMode, type CallCadence } from "../src/cache.ts"
 import type { Message } from "../src/call.ts"
+import { wire } from "../src/messages.ts"
 import type { Format } from "../src/url.ts"
 
 const prompt: Message[] = [
@@ -64,4 +65,26 @@ test("compileCache: no format sends nothing, so it marks nothing for a vendor", 
   assert.equal(out.breakpoints.size, 0)
   assert.equal(out.off, false)
   assert.ok(out.messages.every((m) => !("zone" in m) && m.providerOptions === undefined))
+})
+
+test("compileCache: a mark on a message Anthropic's wire leaves out stands on the message before it", () => {
+  const out = compileCache({ format: "anthropic", cadence: "session" }, [
+    { role: "system", content: "head" },
+    { role: "user", content: "hi" },
+    zoned({ role: "assistant", content: [{ type: "reasoning", text: "unsigned" }] }, "prefix"),
+    { role: "user", content: "go" },
+  ])
+  assert.deepEqual([...out.breakpoints.keys()], [1])
+  const sent = wire("anthropic", out.messages)
+  assert.equal(sent.length, 3)
+  assert.deepEqual(sent[1].providerOptions, { anthropic: { cacheControl: { type: "ephemeral" } } })
+})
+
+test("compileCache: past Anthropic's 4 breakpoints, the head and the last three stay", () => {
+  const marked = Array.from({ length: 7 }, (_, i) =>
+    zoned<Message>({ role: i % 2 ? "assistant" : "user", content: `m${i}` }, i === 0 ? "static" : "prefix"),
+  )
+  const out = compileCache({ format: "anthropic", cadence: "burst" }, [...marked, { role: "user", content: "now" }])
+  assert.deepEqual([...out.breakpoints.keys()], [0, 4, 5, 6])
+  assert.equal(out.messages.filter((m) => m.providerOptions?.anthropic?.cacheControl).length, 4)
 })

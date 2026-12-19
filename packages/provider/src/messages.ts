@@ -27,22 +27,9 @@ export const signedOnly = (m: Message): Message | undefined => {
 export const wire = (format: Format, assembled: readonly Message[], prefill?: boolean): Message[] => {
   const messages: Message[] = []
   for (const m of assembled) {
+    // a message left out carries no breakpoint: cache.ts `compileCache` gave its mark to the message before
     const kept = format === "anthropic" ? signedOnly(m) : m
-    if (kept) {
-      messages.push(kept)
-      continue
-    }
-    // a message left out keeps its zone's cache breakpoint: it moves to the message before
-    const cc = m.providerOptions?.anthropic?.cacheControl
-    const prev = messages.at(-1)
-    if (cc && prev)
-      messages[messages.length - 1] = {
-        ...prev,
-        providerOptions: {
-          ...prev.providerOptions,
-          anthropic: { ...prev.providerOptions?.anthropic, cacheControl: cc },
-        },
-      }
+    if (kept) messages.push(kept)
   }
   // the one prefill rule: the request does not end in an assistant message (an assistant inside, or a tool result at the end, is fine)
   if (prefill === false && messages.at(-1)?.role === "assistant")

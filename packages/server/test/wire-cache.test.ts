@@ -240,19 +240,21 @@ const kindOf = (c: { phase: string; body: string }) => {
 
 // What each call sends, per vendor and the connection's setting: the turn's stages are a session (the head takes the
 // connection's TTL, the history the short one), a dream's tool loop a burst, the background one-shots write nothing; a
-// wrapped narrate writes nothing; the connection's "off" beats everything; OpenAI-compatible caches on its own.
+// wrapped narrate writes nothing; the connection's "off" beats everything; OpenAI-compatible caches on its own. A Code
+// Mode loop's step marks its own end, and after the first the end of the step before (provider stage.ts).
 const expected = (
   format: Format,
   setting: CacheMode | undefined,
   variant: "sandbox" | "hats",
-  kind: string,
+  c: { phase: string; body: string },
 ): string => {
+  const kind = kindOf(c)
   const none = kind === "handoff" || kind === "motifs" || kind === "dream" || (variant === "hats" && kind === "narrate")
   if (format === "openai-compatible") return "-"
   if (format === "gemini") return setting === "off" || none ? "off" : "-"
   if (setting === "off" || none) return "-"
-  if (kind === "dream-loop") return "5m"
-  const head = setting === "1h" ? "1h" : "5m"
+  const head = setting === "1h" && kind !== "dream-loop" ? "1h" : "5m"
+  if (c.body.includes("run_code")) return c.body.includes('"tool_result"') ? `${head} 5m 5m` : `${head} 5m`
   return kind === "narrate" ? `${head} 5m` : head
 }
 
@@ -278,7 +280,7 @@ test(
           ])
             assert.ok(kinds.has(k), `${label}: no ${k} call`)
           for (const c of captured)
-            assert.equal(cacheIn(c.body), expected(format, setting, variant, kindOf(c)), `${label} ${kindOf(c)}`)
+            assert.equal(cacheIn(c.body), expected(format, setting, variant, c), `${label} ${kindOf(c)}`)
           // the Inspector's narrate: its messages and its trace carry the breakpoints the body does, and "off" when none
           const sent = captured.filter((c) => c.phase === "narrate").map((c) => cacheIn(c.body))
           const filed = calls.filter((c) => c.phase === "narrate")
