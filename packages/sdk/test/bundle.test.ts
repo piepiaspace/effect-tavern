@@ -1,5 +1,7 @@
 // Every public subpath of the SDK bundled for a browser: none drags in Node, Bun or SQLite, and only `/sandbox` carries
-// the QuickJS sandbox (its WebAssembly is the caller's to load, so no subpath bundles a byte of it).
+// the QuickJS sandbox (its WebAssembly is the caller's to load, so no subpath bundles a byte of it). A subpath that asks
+// no model carries no model driver (`ai`, `@ai-sdk/*`, `zod`) and stays small, measured as a caller's bundler ships
+// it: minified, `effect` the caller's own.
 import { test } from "vite-plus/test"
 import assert from "node:assert/strict"
 import pkg from "../package.json" with { type: "json" }
@@ -26,3 +28,35 @@ test.each(subpaths)("%s bundles for a browser with no Node, Bun, SQLite or WebAs
   assert.ok(!/AGFzbQ|\\0asm/.test(code), `${subpath}: WebAssembly is bundled`)
   assert.equal(/quickjs-wasi|QuickJS\.create/.test(code), subpath === "./sandbox", `${subpath}: QuickJS`)
 })
+
+/** The subpaths that ask no model, and what each may weigh. The prompt compiler carries every stage's own document
+ *  code (the stage and the compiler call the same functions), so it weighs more than a door to a tavern. */
+const modelFree: Record<string, number> = {
+  ".": 100_000,
+  "./world": 100_000,
+  "./world/effect": 100_000,
+  "./prompt": 200_000,
+  "./prompt/effect": 200_000,
+}
+
+test.each(Object.entries(modelFree))(
+  "%s carries no model driver and stays under its weight",
+  async (subpath, limit) => {
+    const source = pkg.exports[subpath as keyof typeof pkg.exports]
+    const built = await Bun.build({
+      entrypoints: [new URL(`../${source}`, import.meta.url).pathname],
+      target: "browser",
+      format: "esm",
+      minify: true,
+      external: ["effect", "effect/*"],
+      metafile: true,
+    })
+    assert.ok(built.success, built.logs.map((log) => log.message).join("\n"))
+    const drivers = Object.keys(built.metafile?.inputs ?? {}).filter((id) =>
+      /node_modules\/(?:\.bun\/[^/]+\/node_modules\/)?(?:ai|@ai-sdk\/[^/]+|zod)\//.test(id),
+    )
+    assert.deepEqual(drivers, [], `${subpath}: a model driver is bundled`)
+    const bytes = (await Promise.all(built.outputs.map((o) => o.text()))).join("").length
+    assert.ok(bytes < limit, `${subpath}: ${bytes} bytes, over ${limit}`)
+  },
+)

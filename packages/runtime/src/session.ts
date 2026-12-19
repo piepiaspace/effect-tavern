@@ -6,17 +6,10 @@ import { NoModel, ConnectionError } from "@effect-tavern/provider/src/providers.
 import { sourcesAt, timelineNode, turnDetail, type ActiveContextView, type TimelineNode } from "./projection.ts"
 import type { EmptyStory, TimelineSnapshot } from "./api.ts"
 import { windowBudget, WindowSetting, type WindowBudgetPolicy } from "./budget.ts"
-import {
-  type OnExchange,
-  type Exchange,
-  ModelError,
-  type Message,
-  type Model,
-  type Part,
-  type Usage,
-  type BoundDecision,
-  type Fault,
-} from "@effect-tavern/provider"
+import type { OnExchange, Exchange } from "@effect-tavern/provider/src/exchange.ts"
+import { ModelError, type Usage, type Fault } from "@effect-tavern/provider/src/fault.ts"
+import type { Message, Model, Part } from "@effect-tavern/provider/src/call.ts"
+import type { BoundDecision } from "@effect-tavern/provider/src/decide.ts"
 import { Effect, Schema, Stream, type JsonPatch } from "effect"
 import type { Card } from "./card.ts"
 import { derivedFor, makeTurnMemoCore, type Node } from "./derived.ts"

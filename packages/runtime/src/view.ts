@@ -1,4 +1,4 @@
-import type { Message } from "@effect-tavern/provider"
+import type { Message } from "@effect-tavern/provider/src/call.ts"
 import { zoneOf } from "@effect-tavern/provider/src/cache.ts"
 import type { JsonPatch, Schema } from "effect"
 import { activeLore, drawn, type Card } from "./card.ts"

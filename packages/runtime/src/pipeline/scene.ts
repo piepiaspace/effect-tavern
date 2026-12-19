@@ -1,6 +1,4 @@
-import { modelError } from "@effect-tavern/provider"
-import { mask, readFault, type Fault } from "@effect-tavern/provider/src/fault.ts"
-import { NoModel } from "@effect-tavern/provider/src/providers.ts"
+import { modelError } from "@effect-tavern/provider/src/fault.ts"
 import { Effect, Schema } from "effect"
 import type { Assembly } from "../assembly.ts"
 import type { Card } from "../card.ts"
@@ -14,7 +12,7 @@ import { expand } from "../names.ts"
 import { Rejected } from "../rejected.ts"
 import type { Revision } from "../revision.ts"
 import type { Asked, Change, TheaterMode, Turn, TurnError } from "../session.ts"
-import { PostStageId, setStage, type StageKey, type StageRecord } from "../stage-state.ts"
+import { failed, PostStageId, setStage, type StageKey, type StageRecord } from "../stage-state.ts"
 import type { ObjectId } from "../storage.ts"
 import { isAutoTheater, type Theater } from "../theater.ts"
 import { executeRecord, type EstablishedScene } from "../capabilities/record.ts"
@@ -29,18 +27,6 @@ import type { StoryLog } from "./story.ts"
 
 export type Transition = Partial<Pick<Turn, "boundary" | "passage" | "over">>
 export type Passage = NonNullable<Card["passages"]>[number]
-
-/** A stage's failure on its node, from the fault that ended it. */
-export const faulted = (fault: Fault, code: StageRecord["code"] = fault.code): StageRecord => ({
-  status: "failed",
-  code,
-  error: mask(fault.message),
-})
-
-export const failed = (e: TurnError): StageRecord => {
-  const fault = readFault(e)
-  return faulted(fault, e instanceof NoModel ? e.code : fault.code)
-}
 
 export const unreadable = (node: NodeId, cause: unknown) =>
   new Rejected({

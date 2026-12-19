@@ -1,4 +1,4 @@
-import { CallCadenceRef } from "@effect-tavern/provider"
+import { CallCadenceRef } from "@effect-tavern/provider/src/cache.ts"
 import { Effect, Option, Result, Stream } from "effect"
 import type { Assembly } from "../assembly.ts"
 import type { Card, Greeting } from "../card.ts"

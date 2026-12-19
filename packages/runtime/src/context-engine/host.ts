@@ -1,5 +1,7 @@
 // Main-thread async `host.{lore, history, notes, decide}` bridge + sync `Start.snapshot` assembly and `run_code` StageTool.
-import { type BoundDecision, type Question, type StageTool, type Usage, stageTool } from "@effect-tavern/provider"
+import type { BoundDecision, Question } from "@effect-tavern/provider/src/decide.ts"
+import { type StageTool, stageTool } from "@effect-tavern/provider/src/stage-tool.ts"
+import type { Usage } from "@effect-tavern/provider/src/fault.ts"
 import { Effect, JsonPatch, Schema, Semaphore } from "effect"
 import type { contextLookup } from "../context.ts"
 import { NodeId } from "../ids.ts"

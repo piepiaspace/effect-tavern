@@ -1,13 +1,10 @@
 // Lookup and dream probe with run_code and submit typed data with commit.
 // Record alone can commit a modified state clone inside the sandbox.
-import {
-  CallCadenceRef,
-  modelError,
-  stageTool,
-  type Message,
-  type Model,
-  type StageBudget,
-} from "@effect-tavern/provider"
+import { CallCadenceRef } from "@effect-tavern/provider/src/cache.ts"
+import { modelError } from "@effect-tavern/provider/src/fault.ts"
+import { stageTool } from "@effect-tavern/provider/src/stage-tool.ts"
+import type { Message, Model } from "@effect-tavern/provider/src/call.ts"
+import type { StageBudget } from "@effect-tavern/provider/src/stage.ts"
 import { Effect, type Schema } from "effect"
 import { ModelRouter, TurnSignalRef, type ModelFailure } from "../capabilities/env.ts"
 import type { Decided } from "../pipeline/calls.ts"

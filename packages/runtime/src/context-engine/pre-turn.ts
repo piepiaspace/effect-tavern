@@ -3,7 +3,7 @@
 // 2. 0ms pass-through when !needLookup
 // 3. One lookup stage with optional read-only probes before submission
 // Nothing here writes a direction: the player's line and note lead the turn, and off-stage material is reference.
-import { modelError } from "@effect-tavern/provider"
+import { modelError } from "@effect-tavern/provider/src/fault.ts"
 import { Effect, Option, Schema } from "effect"
 import {
   catalogBlock,
@@ -22,7 +22,7 @@ import { ModelRouter, TurnSignalRef, type ModelFailure } from "../capabilities/e
 import type { State as Paths } from "../cond.ts"
 import type { OffstageAsk } from "../capabilities/prompt.ts"
 import type { Decided } from "../pipeline/calls.ts"
-import { failed } from "../pipeline/scene.ts"
+import { failed } from "../stage-state.ts"
 import { untilStop } from "../pipeline/signal.ts"
 import { lookupAsk, sceneText } from "../request.ts"
 import type { StageKey, StageRecord } from "../stage-state.ts"

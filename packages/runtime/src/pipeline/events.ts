@@ -1,5 +1,5 @@
 import { NodeId } from "../ids.ts"
-import type { OnExchange } from "@effect-tavern/provider"
+import type { OnExchange } from "@effect-tavern/provider/src/exchange.ts"
 import { Effect, Queue, Stream } from "effect"
 import { unsignalled, type TurnSignal } from "./signal.ts"
 import type { Call, Event, Events, Phase, TurnError } from "../session.ts"
