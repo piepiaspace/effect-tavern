@@ -28,7 +28,7 @@
     "@copilotkit/aimock": "1.48.0",
     "@effect-tavern/sdk": "workspace:*",
     "@effect/vitest": "catalog:",
-    "@types/bun": "1.4.5",
+    "@types/bun": "1.5.0",
     "typescript": "catalog:",
     "vitest": "catalog:"
   }

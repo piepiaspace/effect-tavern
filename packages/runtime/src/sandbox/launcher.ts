@@ -1,4 +1,4 @@
-import { Deferred, Effect, Exit, Semaphore } from "effect"
+import { Deferred, Effect, Exit, Schema, Semaphore } from "effect"
 import type { Realm } from "./realm.ts"
 import { startGuest } from "./guest.ts"
 import { messageOf, type GuestEvent, type Reply, type Start } from "./policy.ts"
@@ -13,6 +13,11 @@ export interface WorkerStart {
 }
 export type WorkerRequest = { kind: "start"; data: WorkerStart } | { kind: "reply"; value: Reply }
 
+class WorkerStartError extends Schema.TaggedError<WorkerStartError>()("tavern/SandboxWorkerError", {
+  message: Schema.String,
+  cause: Schema.optional(Schema.Defect({ excludeCause: true })),
+}) {}
+
 const workerSlots = Semaphore.makeUnsafe(2)
 
 export const withPort = <A, E>(
@@ -21,7 +26,7 @@ export const withPort = <A, E>(
   post: (event: GuestEvent) => void,
   makeWorker: (() => Worker) | undefined,
   use: (port: Port) => Effect.Effect<A, E>,
-): Effect.Effect<A, E | Error> => {
+): Effect.Effect<A, E | WorkerStartError> => {
   if (!makeWorker) {
     return Effect.acquireUseRelease(
       Effect.sync(() => {
@@ -91,7 +96,7 @@ export const withPort = <A, E>(
               throw cause
             }
           },
-          catch: (cause) => new Error(messageOf(cause)),
+          catch: (cause) => new WorkerStartError({ message: messageOf(cause), cause }),
         }),
         (worker) =>
           use({

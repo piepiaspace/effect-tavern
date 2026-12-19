@@ -78,7 +78,7 @@ Cards are declarative YAML or JSON—readable, diffable, and testable offline wi
 
 ## Development
 
-Requires **Bun** `>= 1.4.5` and **Vite+** (`vp`).
+Requires **Bun** `>= 1.5.0` and **Vite+** (`vp`).
 
 ```sh
 vp install
