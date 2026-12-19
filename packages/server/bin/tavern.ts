@@ -35,7 +35,16 @@ import { existsSync, unlinkSync } from "node:fs"
 import { readFile, stat } from "node:fs/promises"
 import { basename, resolve } from "node:path"
 import { format } from "node:util"
-import { compiled, config, processWorld, version, type Config, type Flags, type World } from "../src/cli/config.ts"
+import {
+  bundleRoot,
+  compiled,
+  config,
+  processWorld,
+  version,
+  type Config,
+  type Flags,
+  type World,
+} from "../src/cli/config.ts"
 import { noDevice } from "../src/cli/device.ts"
 import { doctor } from "../src/cli/doctor.ts"
 import { Failed } from "../src/cli/failed.ts"
@@ -80,8 +89,8 @@ const Version = GlobalFlag.Action({
 const mechanics = (c: Card) => JSON.stringify([c.state, c.logic, c.over])
 const builtIns = CliConfig.layer({ builtIns: [GlobalFlag.Help, Version] })
 
-/** The client build: an asset inside the compiled binary, packages/client/dist from source. */
-const dist = resolve(import.meta.dirname, compiled ? "dist" : "../../client/dist")
+/** The client build: an asset at the compiled binary's root, packages/client/dist from source. */
+const dist = resolve(bundleRoot(import.meta.path) ?? import.meta.dirname, compiled ? "dist" : "../../client/dist")
 
 /** Clean non-zero exit without printing a failure message: `status` with no tavern, `doctor` with a ✗. */
 class ExitWith extends Schema.TaggedError<ExitWith>()("tavern/ExitWith", {
