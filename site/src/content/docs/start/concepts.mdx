@@ -24,7 +24,7 @@ The same turn spine also supports silent mechanical steps—walking a map, resti
 | `narrate` | The plan enables narration (on by default; skips prose generation and lands `omitted` when off) | Writes the story |
 | `polish` | A lexicon rule, cross-turn repetition, or a semantic check matches | Rewrites only the matching sentence groups or paragraphs outside dialogue, using the pack's voice |
 | `record` | The plan enables settlement and the card declares `state` | Records what the prose or established facts changed into validated state patches (automatic `theaters` run in parallel in their own calls) |
-| Background `direct` | After settlement, each on its own trigger: motifs with cross-turn repetition on and a decision connection, or after another polish rule changed the prose; a handoff once the active window passes its prewarm mark; a dream after 16,000 tokens of new prose, at a boundary, or when you ask, unless the story or card closes `dream` (or `offstage`) | Motifs from the last three to five prose scenes; a prose handoff for the window swap ahead; the branch's notes |
+| Background `direct` | After settlement, each on its own trigger: motifs with cross-turn repetition on and a decision connection, or after another polish rule changed the prose; a handoff once the active window passes its prewarm mark; a dream after 16,000 tokens of new prose, once the oldest prose it has not kept leaves the window, at a boundary, or when you ask, unless the story or card closes `dream` (or `offstage`) | Motifs from the last three to five prose scenes; a prose handoff for the window swap ahead; the branch's notes |
 
 </Disclosure>
 

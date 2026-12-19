@@ -2,8 +2,10 @@
 //  - handoff: once the window's tail past its last handoff passes the prewarm mark, a prose handoff of the branch up to
 //    the node, for the cut ahead to rest on (projection.ts `resolveDeterministicWindow`). It is kept whether or not the
 //    story dreams: the window is cut either way.
-//  - dream: the branch's notes from the turns since the last dream, once enough has happened or the player asks. A plan
-//    whose `dream` is closed there starts none on its own.
+//  - dream: the branch's notes from the turns since the last dream, once enough has happened, once the oldest of those
+//    turns has left the window the next turn reads (a small window outruns the token mark: what leaves it unkept is
+//    out of the narrator's sight and out of recall alike), or the player asks. A plan whose `dream` is closed there
+//    starts none on its own.
 // Both are offstage calls: a plan whose `offstage` is closed at the node starts neither (run.ts `planAt`).
 // Both ask direct's model with the standing context and their own reference, outside any turn: a request of theirs is
 // a one-shot and writes no cache (provider cache.ts), a dream's sandbox loop a burst (sandbox-session.ts).
@@ -90,7 +92,9 @@ export const dreamerFor = (
     } else {
       if (!dreams(base) || !standsFor.transcript(node) || !fresh.length || story.tried.has(base)) return
       if (!node.boundary) {
-        if (freshTokens(fresh) < DREAM_AFTER_TOKENS) return
+        // or the window's cut (derived.ts `absolute`, where notes turn dormant: pre-turn.ts) has passed a fresh turn
+        const exitedWindow = () => branch.indexOf(fresh[0]) < scene.derived.at(branch).window().absolute
+        if (freshTokens(fresh) < DREAM_AFTER_TOKENS && !exitedWindow()) return
         const last = branch.findLastIndex((t) => !!t.dreamt || story.tried.has(t.id))
         if (last >= 0 && !branch[last].dreamt) {
           const since = branch.slice(last + 1)
