@@ -129,9 +129,10 @@ export const performer = ({ now, story, prepared, setNote, forgetNote }: Writer)
       return Stream.fail(new Rejected({ message: `node ${nodeId}: nothing to edit` }))
     const S = now()
     const t = turnOf(nodeId)
-    // an opening (no line, no note): there is nothing for record to read the prose against, so the sibling root is the
-    // greeting with the player's prose in its place, its effects kept, and no call is made
-    if (!patch.input && !t.input.text && !t.input.note && !t.input.invoke?.length) {
+    // a static node (a greeting, a passage's opening: no plan ever ran on it) holds authored effects, not recorded ones:
+    // its sibling is the same node with the player's prose in its place, and no call is made. Every planned turn, one
+    // made of an action, facts or prose alone too, records the player's prose again.
+    if (!patch.input && !t.frozenPlan) {
       const {
         id: _,
         stages: __,

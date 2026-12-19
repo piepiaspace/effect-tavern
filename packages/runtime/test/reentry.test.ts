@@ -273,6 +273,32 @@ it.effect("repairing a failed automatic theater by name commits its product and 
   }),
 )
 
+it.effect(
+  "an edit records again the prose of a turn made without a line; a static opening's edit keeps its effects and calls nothing",
+  () =>
+    Effect.gen(function* () {
+      const records: string[] = []
+      const model = fake((o) => {
+        const stage = readStage(o)
+        if (stage.phase === "record") records.push(stage.phase)
+        return defaultAnswer(stage, harbor)
+      })
+      const s = makeSession({ card: chat, rows: () => ({}), model: () => model })
+      const opening = s.greet({ text: "Opening" }).node!.id
+      const told = yield* outcome(s.perform({ kind: "advance", prose: "They walk on." }))
+      const recorded = records.length
+      assert.deepEqual([told.frozenPlan?.record, recorded, told.input.text], [true, 1, ""])
+      const edited = yield* outcome(s.perform({ kind: "edit", node: told.id, text: "They stay." }))
+      assert.deepEqual([records.length, prose(edited), edited.sibling], [recorded + 1, "They stay.", "edit"])
+      assert.deepEqual(edited.record?.patches, [{ op: "replace", path: "/scene/place", value: "harbor" }])
+      const greeting = yield* outcome(s.perform({ kind: "edit", node: opening, text: "New opening" }))
+      assert.deepEqual(
+        [records.length, prose(greeting), greeting.record, greeting.parent],
+        [recorded + 1, "New opening", undefined, null],
+      )
+    }),
+)
+
 it.effect("edit and reword land before their own record can end the story", () =>
   Effect.gen(function* () {
     const card: Card = { ...chat, over: { path: "scene.place", is: "harbor" } }
