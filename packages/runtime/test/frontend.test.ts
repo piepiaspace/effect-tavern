@@ -548,7 +548,6 @@ describe("frontend/document", () => {
       compiledState: compiled,
       names: {},
       head: true,
-      greetings: 1,
     })
     const byId = Object.fromEntries(reports.map((r) => [r.id, r]))
     expect(byId.stage_main.mounted).toBe(true)
@@ -611,7 +610,6 @@ describe("frontend/document", () => {
       compiledState: compileState(undefined),
       names: {},
       head: true,
-      greetings: 1,
     })
     const byId = Object.fromEntries(reports.map((r) => [r.id, r]))
     expect(byId.book.mounted).toBe(true)

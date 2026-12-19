@@ -170,13 +170,10 @@ test("a hidden page shows streamed text at once", () => {
   assert.equal(registry.get(draft)?.text, "甲")
   apply({ kind: "delta", part: { type: "text-delta", id: "b", text: "丙" } })
   assert.equal(registry.get(draft)?.text, "甲丙")
-  const latestContext = { state: {}, derived: {} }
-  apply({ kind: "change", revision: "r.1", head: NodeId.make(11), node: { ...node(11, 1, "甲丙"), latestContext } })
-  apply({ kind: "change", revision: "r.1", head: NodeId.make(12), node: { ...node(12, 11, "次"), latestContext } })
+  apply({ kind: "change", revision: "r.1", head: NodeId.make(11), node: node(11, 1, "甲丙") })
+  apply({ kind: "change", revision: "r.1", head: NodeId.make(12), node: node(12, 11, "次") })
   apply({ kind: "streamEnd" })
   assert.equal(registry.get(working), false)
-  assert.equal(registry.get(log).nodes.get(NodeId.make(11))?.latestContext, undefined)
-  assert.deepEqual(registry.get(log).nodes.get(NodeId.make(12))?.latestContext, latestContext)
 
   page.hidden = false
   apply({

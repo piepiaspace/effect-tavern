@@ -192,14 +192,9 @@ export const updateTimeline = (e: L.Change<Node> & { updated?: readonly Node[]; 
   if (e.revision !== undefined) registry.set(storyRevision, e.revision)
   registry.update(log, (l) => {
     const next = L.apply(l, e)
-    const previous = l.head !== null && l.head !== next.head ? next.nodes.get(l.head) : undefined
-    if (!e.updated?.length && !previous?.latestContext) return next
+    if (!e.updated?.length) return next
     const nodes = new Map(next.nodes)
-    if (previous?.latestContext) {
-      const { latestContext: _, ...historical } = previous
-      nodes.set(previous.id, historical)
-    }
-    for (const n of e.updated ?? []) nodes.set(n.id, n)
+    for (const n of e.updated) nodes.set(n.id, n)
     return { ...next, nodes }
   })
 }

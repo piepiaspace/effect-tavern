@@ -31,7 +31,6 @@ export interface PlayerCatalogItem extends InvocationToken {
 }
 
 export interface TimelineNode {
-  latestContext?: { state: Schema.Json; derived: Readonly<Record<string, Schema.Json>> }
   state?: Schema.Json
   derived?: Readonly<Record<string, Schema.Json>>
   events?: readonly string[]

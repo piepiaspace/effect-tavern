@@ -45,14 +45,13 @@ test("The `hud` and `radio` views project state, meta, derived, and theaters cle
       deliverySummary: [],
       changeSummary: { patches: 0, deliveries: 0, theaters: 0 },
       state: last.state,
-      latestContext: { state: last.state, derived: { supply_total: 9 } },
+      derived: { supply_total: 9 },
     },
     theaters,
     compiledState: compileState(card.state),
     names: card.names ?? {},
     catalogs: card.catalogs,
     head: true,
-    greetings: card.greetings.length,
   })
   const hud = reports.find((r) => r.id === "hud")!
   const radio = reports.find((r) => r.id === "radio")!

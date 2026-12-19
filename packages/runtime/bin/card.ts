@@ -400,7 +400,7 @@ const views = (
     const reports = previewFrontendViews(input)
     const before = input.before && previewFrontendViews(input.before)
     const node = input.node
-    const state = node ? (node.state ?? node.latestContext?.state ?? {}) : input.compiledState.initial
+    const state = node ? (node.state ?? {}) : input.compiledState.initial
     const where = `${c.id} at ${JSON.stringify(state)}, ${input.where}${node ? ` (node ${node.id})` : ""}`
     if (json)
       yield* Console.log(

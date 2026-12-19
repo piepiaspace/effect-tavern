@@ -92,9 +92,7 @@ export const eligibleHeadViews = (
     readonly empty?: EmptyStory
   },
 ): readonly ViewSpec[] =>
-  at.head
-    ? eligibleSurfaceViews(views, surface, at.head)
-    : eligibleEmptyViews(views, surface, at.empty ?? {})
+  at.head ? eligibleSurfaceViews(views, surface, at.head) : eligibleEmptyViews(views, surface, at.empty ?? {})
 
 /** Theater IDs claimed by any mounted view at the given node (including an active dock, stream or stage on head). With a
  *  stream drawing the reading flow at the head, no inline view mounts there to claim one. */
@@ -300,10 +298,8 @@ export const previewFrontendViews = (input: FrontendPreviewInput): readonly Fron
     catalogs: input.catalogs,
     nodeMedia: node?.media,
   })
-  const state = node
-    ? (node.latestContext?.state ?? node.state ?? {})
-    : (input.empty?.state ?? input.compiledState.initial)
-  const derived = node?.latestContext?.derived ?? node?.derived ?? input.empty?.derived ?? {}
+  const state = node ? (node.state ?? {}) : (input.empty?.state ?? input.compiledState.initial)
+  const derived = node?.derived ?? input.empty?.derived ?? {}
   const meta = fieldMeta(input.compiledState, state)
   const { line } = readerLine(input.history ?? (node ? [node] : []))
   const turn = line.at(-1) ?? null

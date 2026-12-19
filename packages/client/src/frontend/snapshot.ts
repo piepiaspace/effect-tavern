@@ -136,8 +136,8 @@ export const buildNodeSnapshot = (input: {
   const compiled = compiledStateFor(input.card)
   // an empty story: the card's starting state and what its code derives from it, as the story's host read them
   const start = node ? undefined : registry.get(emptyStory)
-  const state = node?.latestContext?.state ?? node?.state ?? (node ? {} : (start?.state ?? compiled?.initial ?? {}))
-  const derived = node?.latestContext?.derived ?? node?.derived ?? start?.derived ?? {}
+  const state = node ? (node.state ?? {}) : (start?.state ?? compiled?.initial ?? {})
+  const derived = node ? (node.derived ?? {}) : (start?.derived ?? {})
   const meta = compiled ? fieldMeta(compiled, state) : {}
   const media = projectFrontendMedia({
     catalogs: input.card.catalogs,

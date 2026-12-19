@@ -1011,7 +1011,7 @@ const runPhaseTwo = async (isDesktop: boolean) => {
   // A committed turn can spend several frames on automatic products before its choices appear.
   const longTurn = {
     ...timelineNode(1, 0, "对岸灯火渐近。\n\n".repeat(32)),
-    latestContext: registry.get(log).nodes.get(NodeId.make(0))?.latestContext,
+    state: registry.get(log).nodes.get(NodeId.make(0))?.state,
   }
   registry.set(openStreams, 1)
   apply({ kind: "stage", phase: "record" })

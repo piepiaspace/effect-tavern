@@ -79,7 +79,7 @@ it("the played story exercises what the timeline projects", () => {
   assert.ok(nodes.some((n) => n.invocations.some((c) => c.resourceId === pin && c.title === "老艄公的规矩")))
   assert.ok(nodes.some((n) => n.theater.inner === "心声"))
   assert.ok(nodes.some((n) => n.media?.illustrations?.length))
-  assert.ok(nodes.some((n) => n.latestContext))
+  assert.ok(nodes.some((n) => n.state))
 })
 
 // ───────── stripped: the key and the timeline both stand ─────────
