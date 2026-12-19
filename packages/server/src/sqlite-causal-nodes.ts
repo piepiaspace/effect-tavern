@@ -16,6 +16,12 @@ import type { Database } from "bun:sqlite"
 //   a turn (a line, a note or an      -> stages.lookup "committed" unless it holds an outcome: the lookup settled before
 //   invocation)                          the prose; a node stopped with none is left without, so a narrate retry looks
 //                                       up again (runtime narration.ts `lookedUp`)
+//                                    -> frozenPlan: the plan it ran under, as a turn resolves one now over the same
+//                                       ground (runtime plan.ts): narrated, unless its prose is the player's own (an
+//                                       edit: no lookup, narrate or polish), a stage it kept an outcome of opened; dream
+//                                       by the story's dreaming switch, else the card's `memory.dreaming`, else on (read
+//                                       here, before `migrateStoryPolicy` moves them). A node no line made (a greeting,
+//                                       a passage with no note) was laid: no plan ran on it, and it keeps none
 
 const facts = (patches: string, events: string) => `json_object(
   'patches', json(coalesce(json_extract(json, '${patches}'), '[]')),
@@ -25,6 +31,12 @@ const ended = `case when json_extract(json, '$.end') = 'over' then coalesce(json
   else coalesce(json_extract(json, '$.end'), 'end') end`
 const prose = `exists (select 1 from json_each(node.json, '$.reply') r
   where json_extract(r.value, '$.type') = 'text' and coalesce(json_extract(r.value, '$.text'), '') != '')`
+const bool = (cond: string) => `json(case when ${cond} then 'true' else 'false' end)`
+const kept = (stage: string) => `json_type(json, '$.stages.${stage}') is not null`
+const narrated = `coalesce(json_extract(json, '$.sibling'), '') != 'edit'`
+const dreaming = `coalesce((select case s.dreaming when 1 then 1 when 0 then 0
+  else coalesce(json_extract(c.json, '$.memory.dreaming'), 1) end
+  from story s left join card c on c.id = s.card where s.id = node.story), 1) = 1`
 const said = `(coalesce(json_extract(json, '$.input.text'), '') != ''
   or coalesce(json_type(json, '$.input.note'), 'null') != 'null' or ${some("$.input.invoke")})`
 
@@ -49,6 +61,13 @@ update node set json = json_set(json, '$.over',
 update node set json = json_remove(json, '$.opening', '$.patches', '$.events', '$.adjustPatch', '$.actSeq', '$.end',
   '$.beforeOver');
 update node set json = json_remove(json, '$.windowStart') where json_type(json, '$.windowStart') is not null;
+update node set json = json_set(json, '$.frozenPlan', json_object(
+  'lookup', ${bool(`${narrated} or ${kept("lookup")}`)},
+  'narrate', ${bool(`${narrated} or ${kept("narrate")}`)},
+  'polish', ${bool(`${narrated} or ${kept("polish")} or json_type(json, '$.rawProse') is not null`)},
+  'record', json('true'), 'theater', json('true'), 'offstage', json('true'),
+  'dream', ${bool(dreaming)}))
+  where ${said};
 update node set json = json_set(json, '$.stages.lookup', json('{"status":"committed"}'))
   where ${said} and json_type(json, '$.stages.lookup') is null
     and not (json_extract(json, '$.proseStatus') = 'stopped' and not ${prose});

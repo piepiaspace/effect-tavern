@@ -4,7 +4,7 @@
 import type { JsonPatch } from "effect"
 import { Stream } from "effect"
 import type { NodeId } from "./ids.ts"
-import { textOf, type Input, type Turn } from "./journal.ts"
+import { laid, textOf, type Input, type Turn } from "./journal.ts"
 import * as Log from "./log.ts"
 import { expandInput } from "./names.ts"
 import { emitting } from "./pipeline/events.ts"
@@ -145,10 +145,10 @@ export const performer = ({ now, story, prepared, setNote, forgetNote }: Writer)
       return Stream.fail(new Rejected({ message: `node ${nodeId}: nothing to edit` }))
     const S = now()
     const t = turnOf(nodeId)
-    // a static node (a greeting, a passage's opening: no plan ever ran on it) holds authored effects, not recorded ones:
+    // a laid node (a greeting, a passage's opening) holds authored effects, not recorded ones:
     // its sibling is the same node with the player's prose in its place, and no call is made. Every planned turn, one
     // made of an action, facts or prose alone too, records the player's prose again.
-    if (!patch.input && !t.frozenPlan) {
+    if (!patch.input && laid(t)) {
       const {
         id: _,
         stages: __,
