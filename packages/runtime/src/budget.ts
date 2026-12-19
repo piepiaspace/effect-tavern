@@ -50,7 +50,10 @@ export interface WindowModel {
   readonly contextTokens?: number | undefined
   readonly maxOutputTokens?: number | undefined
 }
-const declared = (n: number | undefined) => (n !== undefined && Number.isFinite(n) && n > 0 ? Math.floor(n) : null)
+/** A bound as a count of tokens: a finite number of at least one, floored; anything else (none, null, Infinity, NaN,
+ *  under one) bounds nothing, so a budget never carries a number JSON cannot hold. */
+const declared = (n: number | null | undefined) =>
+  typeof n === "number" && Number.isFinite(n) && n >= 1 ? Math.floor(n) : null
 
 /** The budget from the narrate model, the player's setting and what the request carries beside the history
  *  (`nonHistory`: 0 where no story is named, a story's standing cost for its next turn, the request's own cost once it
@@ -63,11 +66,11 @@ export const windowBudget = (
 ): WindowBudget => {
   const modelContext = declared(model.contextTokens)
   const reservedOut = declared(model.maxOutputTokens) ?? 0
-  const carried = Math.max(0, Math.round(nonHistory))
+  const carried = Number.isFinite(nonHistory) ? Math.max(0, Math.round(nonHistory)) : 0
   const modelRoom = modelContext === null ? null : Math.max(0, modelContext - reservedOut - carried)
   const [player, from] = setting.install
-    ? [setting.install.ceiling, "install" as const]
-    : [setting.defaultCeiling ?? null, "default" as const]
+    ? [declared(setting.install.ceiling), "install" as const]
+    : [declared(setting.defaultCeiling), "default" as const]
   const binds =
     player !== null && (modelRoom === null || player <= modelRoom) ? "player" : modelRoom !== null ? "model" : "none"
   return {
@@ -83,9 +86,31 @@ export const windowBudget = (
   }
 }
 
+/** A caller's budget outside a tavern (the SDK's local story, the lookup capability): its own ceiling on the recent
+ *  transcript in tokens (absent or null: none) and what the narrate model declares (absent: unknown, nothing to bound
+ *  by). No default of the app's: absent altogether, the whole epoch is kept. */
+export const WindowRequest = Schema.Struct({
+  ceiling: Schema.optionalKey(Schema.NullOr(Schema.Int.check(Schema.isGreaterThan(0)))),
+  model: Schema.optionalKey(
+    Schema.Struct({
+      contextTokens: Schema.optionalKey(Schema.Int.check(Schema.isGreaterThan(0))),
+      maxOutputTokens: Schema.optionalKey(Schema.Int.check(Schema.isGreaterThan(0))),
+    }),
+  ),
+})
+export type WindowRequest = typeof WindowRequest.Type
+/** A caller's budget at what a request carries beside its history: its ceiling as the install's would stand. */
+export const requestedBudget =
+  (r: WindowRequest | undefined) =>
+  (nonHistory: number): WindowBudget =>
+    windowBudget(r?.model, r && { install: { ceiling: r.ceiling ?? null } }, nonHistory)
+
 /** The window a story's next turn reads: its budget, and with a story named, the cut on the path to its head
- *  (projection.ts `resolveDeterministicWindow`): what the kept transcript costs, and the last node cut away. */
+ *  (projection.ts `resolveDeterministicWindow`): what the kept transcript costs, the last node cut away, and what the
+ *  budget was read over (`over`): what every request at the head carries whatever its turn brings (`standing`: a
+ *  story's view, `tavern story window`), or one request as assembled, its line and what it recalled (`request`: a
+ *  preview, a turn as sent), which only ever cuts more. The two agree unless the model's room binds. */
 export interface WindowView {
   readonly budget: WindowBudget
-  readonly cut?: { readonly tokens: number; readonly cutAfter?: NodeId }
+  readonly cut?: { readonly tokens: number; readonly cutAfter?: NodeId; readonly over: "standing" | "request" }
 }

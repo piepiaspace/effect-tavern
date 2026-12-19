@@ -380,7 +380,10 @@ export const makeSession = ({
       const { tokens, cutAfter, nonHistory } = S.derived.at(chain(held.log.head)).window()
       return {
         plan: S.ahead(held.log.head, stages),
-        window: { budget: budget(nonHistory), cut: { tokens, ...(cutAfter !== undefined && { cutAfter }) } },
+        window: {
+          budget: budget(nonHistory),
+          cut: { tokens, ...(cutAfter !== undefined && { cutAfter }), over: "standing" as const },
+        },
       }
     },
     /** The plan as it stands at a landed node, for the work that follows it outside its turn (plans.ts `planAt`): its

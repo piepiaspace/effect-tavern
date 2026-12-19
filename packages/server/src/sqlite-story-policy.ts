@@ -106,14 +106,14 @@ const ceilingOf = (ratio: number, context: number = V33.context) => {
  *  shape it is stored (none: the app's default; `{ceiling: N}`: N tokens of it, a number the player typed holding as
  *  that; `{ceiling: null}`: no cap of the player's), so the routing row is not touched. A story's own ceiling goes
  *  with its column. The prose handoff goes off every node, and the direct calls that wrote one with it, their stored
- *  payloads collected. A fixed number of statements whatever the library holds (the app's /__db bridge). */
+ *  payloads collected. One request over the app's /__db bridge, whatever the library holds. */
 export function migrateRecentWindow(db: Database) {
-  db.exec(`alter table story drop column budget;
-    update node set json = json_remove(json, '$.handoff') where json_type(json, '$.handoff') is not null;
-    delete from call where 'handoff' in (json_extract(json, '$.call.task'), json_extract(json, '$.call."$esc".task'));`)
   db.exec(
-    gcSteps(64)
-      .map((s) => s.sql)
-      .join(";\n"),
+    [
+      "alter table story drop column budget",
+      "update node set json = json_remove(json, '$.handoff') where json_type(json, '$.handoff') is not null",
+      `delete from call where 'handoff' in (json_extract(json, '$.call.task'), json_extract(json, '$.call."$esc".task'))`,
+      ...gcSteps(64).map((s) => s.sql),
+    ].join(";\n"),
   )
 }

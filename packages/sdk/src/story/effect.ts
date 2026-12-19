@@ -4,7 +4,7 @@
 // story a tavern holds, over its routes. Same commands, same events.
 import { readFault } from "@effect-tavern/provider/src/fault.ts"
 import { NoModel } from "@effect-tavern/provider/src/providers.ts"
-import { windowBudget, type WindowModel } from "@effect-tavern/runtime/src/budget.ts"
+import { requestedBudget, WindowRequest } from "@effect-tavern/runtime/src/budget.ts"
 import { Card, decodeCard } from "@effect-tavern/runtime/src/card.ts"
 import { StoryRows as StoryRowsSchema } from "@effect-tavern/runtime/src/capabilities/prompt.ts"
 import { RunId } from "@effect-tavern/runtime/src/ids.ts"
@@ -74,7 +74,7 @@ export interface LocalStory {
   readonly policy?: PipelinePolicy
   /** The recent transcript's budget: the player's ceiling in tokens (none or null: no ceiling) and what the narrate
    *  model declares of its context and output (none: unknown, nothing to bound by). Absent, the whole epoch is kept. */
-  readonly budget?: { readonly ceiling?: number | null; readonly model?: WindowModel }
+  readonly budget?: typeof WindowRequest.Encoded
   /** Runs the card's code and Code Mode (`@effect-tavern/sdk/sandbox`). */
   readonly sandbox?: Sandbox
 }
@@ -117,6 +117,7 @@ const publicEvent = (s: Session, e: Out): StoryEvent | undefined => {
 }
 
 const decodeStoryRows = Schema.decodeUnknownSync(StoryRowsSchema, { onExcessProperty: "error" })
+const decodeBudget = Schema.decodeUnknownSync(WindowRequest, { onExcessProperty: "error" })
 const readRows = (raw: StoryRows | undefined): Rows => {
   if (!raw) return {}
   const cleaned = stripUndefined(raw)
@@ -130,14 +131,17 @@ const readRows = (raw: StoryRows | undefined): Rows => {
 
 const local = (o: LocalStory): Effect.Effect<StorySession, TavernError, Scope.Scope> =>
   Effect.gen(function* () {
-    const { card, rows } = yield* Effect.try({
-      try: () => ({ card: decodeCard(stripUndefined(o.card)), rows: readRows(o.rows) }),
+    const { card, rows, budget } = yield* Effect.try({
+      try: () => ({
+        card: decodeCard(stripUndefined(o.card)),
+        rows: readRows(o.rows),
+        budget: o.budget && decodeBudget(stripUndefined(o.budget)),
+      }),
       catch: (e) => new TavernError({ code: "rejected", message: e instanceof Error ? e.message : String(e) }),
     })
     const store = o.store ?? createStoryStore()
     const { model, decision, sandbox } = o
     const policy = o.policy && stripUndefined(o.policy)
-    const { ceiling = null, model: bounds = {} } = (o.budget && stripUndefined(o.budget)) ?? {}
     const resolveModel = (phase: Phase) => {
       const m = typeof model === "function" ? model(phase) : model
       if (!m) throw new NoModel()
@@ -151,7 +155,7 @@ const local = (o: LocalStory): Effect.Effect<StorySession, TavernError, Scope.Sc
           model: (phase) => resolveModel(phase),
           ...(decision && { decision: () => decisionOf(decision) }),
           store,
-          budget: (nonHistory) => windowBudget(bounds, { install: { ceiling } }, nonHistory),
+          budget: requestedBudget(budget),
           ...(sandbox && { preparePure: sandbox.preparePure, runCodeModeEffect: sandbox.runCodeMode }),
           evidence: storyEvidence(store, () => session.log),
           ...(policy && { storyPolicy: () => policy }),

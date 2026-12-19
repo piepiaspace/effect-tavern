@@ -74,6 +74,7 @@ const found = await memory.retrieve(turns.at(-1)?.id ?? null, {
   state: step.state,
   events: step.events,
   turnNarrative: step.narrative, // what the act told already happened: recall reads the scene it leaves
+  budget: { ceiling: 64_000 }, // the recent transcript you send the narrator: notes whose turns it cuts may be recalled
   input: { text: "Make camp by the ford." },
 })
 

@@ -4,7 +4,7 @@
 // hands in its compiled handles (its derived view at the branch, its engine), a caller JSON compiled here.
 import { Effect, Option, Schema } from "effect"
 import { assemble, prepareCard } from "../assembly.ts"
-import { windowBudget } from "../budget.ts"
+import { requestedBudget, WindowRequest } from "../budget.ts"
 import { Card } from "../card.ts"
 import type { DeliverySnapshot } from "../context.ts"
 import type { ContextEngine } from "../context-engine/index.ts"
@@ -42,6 +42,13 @@ export const LookupInput = Schema.Struct({
   /** What the turn's own steps told before its prose, already happened (an act's narrative, facts set down): recall
    *  reads the scene they leave, and a turn with no line still recalls when they bring a judged entry or a note back. */
   turnNarrative: Schema.optionalKey(Schema.Array(Schema.String)),
+  /** The turn's own prose when it already stands (set down by its caller, nothing to narrate): recall reads it as the
+   *  scene the turn is, `turnNarrative` before it and the line beside it. */
+  turnProse: Schema.optionalKey(Schema.String),
+  /** The recent transcript's budget the turn stands under, as a story would cut it (budget.ts `WindowRequest`): what
+   *  lore resident for the window still holds, and which notes have left it and may be recalled. Absent, no ceiling
+   *  and no model to bound by: the whole of `turns` is the window, and no note is dormant. */
+  budget: Schema.optionalKey(WindowRequest),
   seed: Schema.optionalKey(Schema.Int),
 })
 export type LookupInput = typeof LookupInput.Type
@@ -61,7 +68,7 @@ export type LookupOutput = typeof LookupOutput.Type
 /** A lookup over compiled handles: the engine it runs in, the card's derived view at the branch and its lore, the
  *  branch (its last turn the one the turn follows) and the notes in force there, and the turn: its seed, whether it
  *  follows a boundary (no window) and recalls (the plan's `lookup`), its line, what its own steps told before its prose,
- *  the state and events it opens at, and what it already reads (what the player invoked, or a rerun's own). */
+ *  its prose when its command set it down, the state and events it opens at, and what it already reads (what the player invoked, or a rerun's own). */
 export interface LookupAt {
   readonly engine: Pick<ContextEngine, "prepareTurn">
   readonly here: ReturnType<Derived["at"]>
@@ -73,6 +80,7 @@ export interface LookupAt {
   readonly recall: boolean
   readonly input: Input
   readonly turnNarrative?: readonly string[]
+  readonly turnProse?: string
   readonly state: Schema.Json
   readonly events: readonly string[]
   readonly deliveries: readonly DeliverySnapshot[]
@@ -90,6 +98,7 @@ const turnOf = (at: Omit<LookupAt, "engine">): PrepareTurnInput => {
     recall: at.recall,
     input: at.input,
     ...(at.turnNarrative?.length && { turnNarrative: at.turnNarrative }),
+    ...(at.turnProse?.trim() && { turnProse: at.turnProse }),
     openState: state,
     pre: here.context(state),
     resources: here.resources(state),
@@ -127,7 +136,8 @@ export const compileLookup = (input: LookupInput, hatOf: (id: string) => Hat | u
       () => assemble(prepareCard(input.card, 0, undefined, preparePure && { preparePure }), input.rows ?? {}),
     )
     const { path, notes, evidence } = historyOf(input.turns, input.notes)
-    const here = derivedFor(makeTurnMemoCore(), A, { budget: () => windowBudget(), hat: () => undefined }).at(path)
+    const budget = requestedBudget(input.budget)
+    const here = derivedFor(makeTurnMemoCore(), A, { budget, hat: () => undefined }).at(path)
     const state = input.state ?? here.state
     const line = expandInput(input.input, A.resolved.names)
     const opened = openTurn(here.resources(state), here.resident(), line)
@@ -144,6 +154,7 @@ export const compileLookup = (input: LookupInput, hatOf: (id: string) => Hat | u
       recall: true,
       input: line,
       ...(input.turnNarrative?.length && { turnNarrative: input.turnNarrative }),
+      ...(input.turnProse?.trim() && { turnProse: input.turnProse }),
       state,
       events: input.events ?? [],
       deliveries: opened.deliveries,

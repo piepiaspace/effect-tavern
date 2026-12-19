@@ -91,6 +91,9 @@ export interface PrepareTurnInput {
   /** What the turn's own steps told before its prose (its act's narrative, the facts its command set down): already
    *  happened when lookup runs, so recall reads the scene the turn stands in, and a turn with no line still recalls. */
   readonly turnNarrative?: readonly string[]
+  /** The turn's own prose when it already stands as lookup runs (its command set it down): the scene the turn is, read
+   *  as the newest one, the told lines before it, the player's line beside it. */
+  readonly turnProse?: string
   readonly openState: Schema.Json
   readonly pre: Paths
   readonly resources: readonly Resource[]
@@ -125,13 +128,16 @@ const standingOf = (scene: readonly SceneEntry[], told: readonly string[]): Scen
 const readingOf = (compiledState: CompiledState, args: PrepareTurnInput) => {
   const { path, boundary, input, openState, notes, activeWindowIds, resources, resident, deliveries } = args
   const told = (args.turnNarrative ?? []).filter((s) => s.trim())
+  const prose = args.turnProse?.trim() ? args.turnProse : undefined
   return {
     lookup: contextLookup(resources, latest([...resident, ...deliveries])),
     dormant: dormantNotes(notes, activeWindowIds ?? new Set(boundary ? [] : path.map((t) => t.id))),
     hasInput: Boolean(input.text.trim() || input.note?.trim() || input.invoke?.length),
-    hasNarrative: told.length > 0,
+    hasNarrative: told.length > 0 || prose !== undefined,
     queryText: input.text || input.note || "",
-    standing: standingOf(boundary ? [] : lastScene(path), told),
+    standing: prose
+      ? [{ kind: "exchange" as const, line: input.text, told, prose }]
+      : standingOf(boundary ? [] : lastScene(path), told),
     stateText: compiledState.newsStateText(openState),
   }
 }

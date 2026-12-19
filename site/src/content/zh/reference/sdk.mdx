@@ -108,6 +108,7 @@ const found = await memory.retrieve(anchor, {
   state: step.state,
   events: step.events,
   turnNarrative: step.narrative, // 动作已讲出的事已经发生：召回读的是它留下的场景
+  budget: { ceiling: 64_000 }, // 你发给主笔的近期原文：被切出窗口的轮次所记下的笔记才可能被召回
   input: { text: "在渡口扎营。" },
 })
 

@@ -388,7 +388,9 @@ export const resolveDeterministicWindow = (
   const before = Array<number>(n + 1).fill(0) // the tokens of the entries before each, from the epoch's start
   for (let i = 0; i < n; i++) before[i + 1] = before[i] + entries[i].tokens
   const total = before[n]
-  if (policy.ceiling === null || total <= policy.ceiling) return { entries, tokens: total }
+  // no ceiling (null; a caller's Infinity or NaN bounds nothing either), or one the whole epoch fits under
+  if (policy.ceiling === null || !Number.isFinite(policy.ceiling) || total <= policy.ceiling)
+    return { entries, tokens: total }
   const opens = Array<boolean>(n + 1).fill(true) // the next exchange carries its line
   for (let i = n - 1; i >= 0; i--) {
     const e = entries[i]

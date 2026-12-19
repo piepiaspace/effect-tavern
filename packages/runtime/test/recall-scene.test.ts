@@ -5,10 +5,10 @@
 import { laid } from "../support/perform.ts"
 import { it } from "@effect/vitest"
 import { fake, fakeDecision, fakeText, ModelError, type BoundDecision, type FakeCall } from "@effect-tavern/provider"
-import { Effect, Stream } from "effect"
+import { Effect, Exit, Schema, Stream } from "effect"
 import assert from "node:assert/strict"
 import type { Card } from "../src/card.ts"
-import { compileLookup, lookupDocument, lookupDoor } from "../src/capabilities/lookup.ts"
+import { compileLookup, lookupDocument, lookupDoor, LookupInput } from "../src/capabilities/lookup.ts"
 import { routed } from "../src/capabilities/router.ts"
 import type { NodeId } from "../src/ids.ts"
 import { makeSession, outcome, type Event } from "../src/session.ts"
@@ -226,38 +226,54 @@ const walking = (decision: BoundDecision) => {
   return { S, narrate }
 }
 
-it.effect("in a story, a step with no line recalls by its act's narrative, and by facts the command set down", () =>
-  Effect.gen(function* () {
-    const { sent, decision } = sceneReader("旧栈桥", SLEEVE.key)
-    const { S, narrate } = walking(decision)
-    const root = laid(S, { text: "开局。" }).node!.id
-    const t1 = (yield* outcome(S.perform({ kind: "advance", parent: root, input: { text: "收下袖扣。" } }))).id
-    yield* Stream.runDrain(
-      S.perform({ kind: "setNote", node: t1, key: SLEEVE.key, summary: SLEEVE.summary, body: SLEEVE.text }),
-    )
-    const ch2 = laid(S, { text: "十年后。" }, t1, { boundary: true }).node!.id
+it.effect(
+  "in a story, a step with no line recalls by its act's narrative, by facts the command set down, by prose it set down",
+  () =>
+    Effect.gen(function* () {
+      const { sent, decision } = sceneReader("旧栈桥", SLEEVE.key)
+      const { S, narrate } = walking(decision)
+      const root = laid(S, { text: "开局。" }).node!.id
+      const t1 = (yield* outcome(S.perform({ kind: "advance", parent: root, input: { text: "收下袖扣。" } }))).id
+      yield* Stream.runDrain(
+        S.perform({ kind: "setNote", node: t1, key: SLEEVE.key, summary: SLEEVE.summary, body: SLEEVE.text }),
+      )
+      const ch2 = laid(S, { text: "十年后。" }, t1, { boundary: true }).node!.id
 
-    const walked = yield* outcome(S.perform({ kind: "advance", parent: ch2, action: { type: "walk" } }))
-    assert.deepEqual(
-      walked.recalledNotes?.map((n) => n.key),
-      [SLEEVE.key],
-    )
-    assert.ok(sent.at(-1)!.state.includes(`<world_interlude>\n${PIER}`))
-    assert.match(narrate.at(-1)!, /<recalled_context>[\s\S]*袖扣塞进你手里[\s\S]*<\/recalled_context>/)
+      const walked = yield* outcome(S.perform({ kind: "advance", parent: ch2, action: { type: "walk" } }))
+      assert.deepEqual(
+        walked.recalledNotes?.map((n) => n.key),
+        [SLEEVE.key],
+      )
+      assert.ok(sent.at(-1)!.state.includes(`<world_interlude>\n${PIER}`))
+      assert.match(narrate.at(-1)!, /<recalled_context>[\s\S]*袖扣塞进你手里[\s\S]*<\/recalled_context>/)
 
-    // the facts a command sets down are the turn's own too, while no prose of its own stands for them
-    const set = yield* outcome(S.perform({ kind: "advance", parent: ch2, facts: PIER }))
-    assert.deepEqual(
-      set.recalledNotes?.map((n) => n.key),
-      [SLEEVE.key],
-    )
-    assert.ok(sent.at(-1)!.state.includes(`<world_interlude>\n${PIER}`))
+      // the facts a command sets down are the turn's own too, while no prose of its own stands for them: recall reads
+      // them, and so does the narrator, whose prose then stands for them
+      const set = yield* outcome(S.perform({ kind: "advance", parent: ch2, facts: PIER }))
+      assert.deepEqual(
+        set.recalledNotes?.map((n) => n.key),
+        [SLEEVE.key],
+      )
+      assert.ok(sent.at(-1)!.state.includes(`<world_interlude>\n${PIER}`))
+      assert.ok(narrate.at(-1)!.includes(PIER), "the narrator writes knowing the facts set down")
 
-    // with no note to bring back and no judged entry, the same step asks nothing
-    const before = sent.length
-    yield* outcome(S.perform({ kind: "advance", parent: root, action: { type: "walk" } }))
-    assert.equal(sent.length, before)
-  }),
+      // prose the command sets down is the scene the turn already is: a lookup it asks for reads it, the line beside it
+      const walkedOn = "她独自走上旧栈桥，木板在脚下吱呀作响。"
+      const supplied = yield* outcome(
+        S.perform({ kind: "advance", parent: ch2, prose: walkedOn, stages: { lookup: true } }),
+      )
+      assert.deepEqual(
+        supplied.recalledNotes?.map((n) => n.key),
+        [SLEEVE.key],
+      )
+      assert.ok(sent.at(-1)!.state.includes(walkedOn), sent.at(-1)!.state)
+      assert.ok(!sent.at(-1)!.state.includes("十年后。"), "the turn's own prose is the newest scene")
+
+      // with no note to bring back and no judged entry, the same step asks nothing
+      const before = sent.length
+      yield* outcome(S.perform({ kind: "advance", parent: root, action: { type: "walk" } }))
+      assert.equal(sent.length, before)
+    }),
 )
 
 /** A story whose native decision fails as `fail` says, its lookup model counting the turns handed to it. */
@@ -336,4 +352,43 @@ it.effect("a plain error is not a refusal: the lookup goes to its model and the 
       at = t.id
     }
   }),
+)
+
+it.effect(
+  "a lookup under the caller's budget cuts the window as a story would: a note whose turn it cut is dormant",
+  () =>
+    Effect.gen(function* () {
+      const { sent, decision } = sceneReader("旧码头", PROMISE.key)
+      const llm = silent()
+      const long = "雾气沉沉，潮水一次次拍上岸边的石阶。".repeat(40)
+      const turns = [
+        { id: 1, input: "我们在码头分别。", prose: long },
+        { id: 2, input: "十年过去。", prose: long },
+        { id: 7, input: "我回到港口。", prose: DOCK },
+      ]
+      const run = (budget?: { ceiling: number | null }) =>
+        routed(
+          lookupDoor.run({ card: bare, turns, notes: [PROMISE], input: { text: "继续" }, ...(budget && { budget }) }),
+          { model: llm.model, decision },
+        )
+      // no budget, or no ceiling: the whole history is the window, and the note's turn is in it
+      yield* Effect.forEach([undefined, { ceiling: null }], (budget) =>
+        run(budget).pipe(Effect.map((none) => assert.deepEqual(none.recalledNotes, []))),
+      )
+      assert.equal(sent.length, 0, "nothing dormant, nothing to ask")
+      // a ceiling that keeps the last turn alone: the note's turn has left the window, and the reunion recalls it
+      const out = yield* run({ ceiling: 200 })
+      assert.deepEqual(
+        out.recalledNotes.map((n) => n.key),
+        [PROMISE.key],
+      )
+      assert.ok(sent[0].questions[0].startsWith(NOTE_ASK))
+      // a ceiling is a count of tokens or none: one a story could not hold does not decode
+      for (const ceiling of [0, -1, 1.5, Number.POSITIVE_INFINITY])
+        assert.ok(
+          Exit.isFailure(
+            Schema.decodeUnknownExit(LookupInput)({ card: bare, input: { text: "" }, budget: { ceiling } }),
+          ),
+        )
+    }),
 )

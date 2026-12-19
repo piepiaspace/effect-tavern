@@ -21,7 +21,9 @@ import { collect } from "./helpers.ts"
 
 const SCENE = "The tide comes in over the pier and goes out again. ".repeat(60)
 const mark = (k: number) => `turn ${k} mark`
-type Cut = { tokens: number; cutAfter?: NodeId }
+type Cut = { tokens: number; cutAfter?: NodeId; over?: "standing" | "request" }
+/** Where a cut falls, whichever reading it is (a view's over the standing cost, a preview's over the request). */
+const at = (c: Cut) => ({ tokens: c.tokens, ...(c.cutAfter !== undefined && { cutAfter: c.cutAfter }) })
 
 test("a story's cut is the same in the CLI, the preview, the live turn, and after reopening under any cache", async () => {
   const dir = mkdtempSync(join(tmpdir(), "tavern-window-"))
@@ -48,7 +50,7 @@ test("a story's cut is the same in the CLI, the preview, the live turn, and afte
     assert.ok(cut.cutAfter !== undefined, "fourteen scenes pass a 6000-token ceiling")
     const preview = lib.preview({ facet: "story", storyId: story })
     assert.ok(preview.facet === "story")
-    assert.deepEqual(preview.story.window.cut, cut)
+    assert.deepEqual(at(preview.story.window.cut), at(cut))
     assert.deepEqual((await cli.card(story)).window?.cut, cut)
 
     // the turn the model is sent starts right after the cut: the first scene it holds is the cut's child
@@ -88,7 +90,7 @@ test("a story's cut is the same in the CLI, the preview, the live turn, and afte
         assert.deepEqual([view.budget.modelContext, view.budget.binds, view.cut], [1_000_000, "player", after], cache)
         const shown = reopened.preview({ facet: "story", storyId: story })
         assert.ok(shown.facet === "story")
-        assert.deepEqual(shown.story.window.cut, after, cache)
+        assert.deepEqual(at(shown.story.window.cut), at(after), cache)
         assert.deepEqual((await host(handle(reopened)).card(story)).window?.cut, after, cache)
       }
     } finally {

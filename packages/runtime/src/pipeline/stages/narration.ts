@@ -264,8 +264,10 @@ export const narrationFor = (
         recall: stages.lookup,
         input,
         // what the node itself told before its prose, as the transcript will read it (the facts only while no prose of
-        // its own stands for them): a swipe's or a retry's node is its own, its pre and facts with it
+        // its own stands for them), and the prose its command set down, the scene it already is: a swipe's or a
+        // retry's node is its own, its pre and facts with it
         turnNarrative: toldLines({ before: cur.pre?.narrative, facts: cur.facts, prose: proseOf(cur) }),
+        ...(cur.proseStatus === "supplied" && { turnProse: proseOf(cur) }),
         state: openState,
         events: f.openEvents,
         deliveries: cur.deliveries,
@@ -306,13 +308,16 @@ export const narrationFor = (
         return text ? [{ key: n.key, text }] : []
       })
       const activeStorybook = projectedStorybook(card.storybook, knots, pre, gateEvents, layer.names)
+      const told = toldLines({ before: turnOf(id).pre?.narrative, facts: turnOf(id).facts, prose: "" })
       const prompt: NarratePrompt = {
         card,
         compiledState,
         resolvedTrace: layerTrace,
         state: pre,
         history: boundary ? [] : here.history(),
-        ...(turnOf(id).pre?.narrative?.length && { interlude: turnOf(id).pre!.narrative }),
+        // what the turn's own steps told before the prose, the facts its command set down with them: the prose is
+        // written knowing them, and stands for the facts once it lands (projection.ts `toldLines`)
+        ...(told.length && { interlude: told }),
         told: latest([...here.resident(boundary), ...deliveries]),
         ...(recalledNoteBodies.length && { recalledNotes: recalledNoteBodies }),
         ...(activeStorybook.length && { storybook: activeStorybook }),

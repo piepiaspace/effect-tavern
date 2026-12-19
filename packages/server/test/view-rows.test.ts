@@ -68,7 +68,7 @@ const standingWindow = (lib: Lib, id: StoryId) => {
   const { nonHistory } = lib.storyView(id).window!.budget
   assert.equal(last.budget.modelRoom, null)
   assert.ok(nonHistory <= last.budget.nonHistory, `standing ${nonHistory} past the request's ${last.budget.nonHistory}`)
-  return { ...last, budget: { ...last.budget, nonHistory } }
+  return { budget: { ...last.budget, nonHistory }, cut: { ...last.cut, over: "standing" as const } }
 }
 
 const kit = PackId.make("kit")
@@ -230,7 +230,14 @@ test("viewRows brings the providers the narrate pair and the default name, and a
     windowBudget({ contextTokens: 200_000 }, { install: { ceiling: null } }, last.budget.nonHistory),
   )
   assert.ok(window.budget.nonHistory > 0 && last.budget.nonHistory >= window.budget.nonHistory)
-  assert.deepEqual(window.cut, last.cut, "an empty story keeps its whole transcript either way")
+  assert.deepEqual(
+    [window.cut, last.cut].map((c) => [c?.tokens, c?.cutAfter, c?.over]),
+    [
+      [0, undefined, "standing"],
+      [0, undefined, "request"],
+    ],
+    "an empty story keeps its whole transcript either way, each reading saying which it is",
+  )
   data.routing.write({ ...data.routing.read()!, budget: { ceiling: 6000 } })
   assert.deepEqual(
     [lib.storyView(story).window!.budget.ceiling, lib.storyView(story).window!.budget.binds],

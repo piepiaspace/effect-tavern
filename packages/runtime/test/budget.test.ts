@@ -1,8 +1,16 @@
 // The recent transcript's budget (budget.ts): the lesser of the player's ceiling and the room the narrate model leaves
 // for history beside the rest of the request, each known or none; raising either brings back the history that fits.
 import assert from "node:assert/strict"
+import { it } from "@effect/vitest"
+import { Exit, Schema, SchemaGetter } from "effect"
 import { test } from "vite-plus/test"
-import { APP_DEFAULT_RECENT_TOKENS, WINDOW_STRIDE_TOKENS, windowBudget } from "../src/budget.ts"
+import {
+  APP_DEFAULT_RECENT_TOKENS,
+  requestedBudget,
+  WINDOW_STRIDE_TOKENS,
+  windowBudget,
+  WindowRequest,
+} from "../src/budget.ts"
 import { NodeId } from "../src/ids.ts"
 import type { Turn } from "../src/journal.ts"
 import { projectModelTranscript, resolveDeterministicWindow } from "../src/projection.ts"
@@ -87,4 +95,57 @@ test("raising either source brings back the history that fits at once", () => {
   assert.ok(kept(windowBudget({ contextTokens: 24_000 }, free, 8_000)) <= narrow)
   // and back down again, to the same cut as before
   assert.equal(kept(windowBudget(small, { install: { ceiling: 10_000 } })), tight)
+})
+
+const edges = [0, -1, 1.5, Number.NaN, Number.POSITIVE_INFINITY, Number.NEGATIVE_INFINITY]
+const anyNumber = Schema.Union([Schema.Number, Schema.Int.check(Schema.isBetween({ minimum: 0, maximum: 5 }))]).pipe(
+  Schema.decodeTo(Schema.Number, {
+    decode: SchemaGetter.transform((n: number) => (Number.isInteger(n) && n >= 0 && n <= 5 ? edges[n] : n)),
+    encode: SchemaGetter.transform((n: number) => n),
+  }),
+)
+const bounds = {
+  context: Schema.UndefinedOr(anyNumber),
+  output: Schema.UndefinedOr(anyNumber),
+  install: Schema.UndefinedOr(Schema.NullOr(anyNumber)),
+  fallback: Schema.UndefinedOr(Schema.NullOr(anyNumber)),
+  carried: anyNumber,
+}
+it.prop(
+  "whatever a caller hands in, a budget carries only counts JSON holds as themselves, and the ceiling is the lesser",
+  bounds,
+  ({ context, output, install, fallback, carried }) => {
+    const b = windowBudget(
+      { contextTokens: context, maxOutputTokens: output },
+      { ...(install !== undefined && { install: { ceiling: install } }), defaultCeiling: fallback },
+      carried,
+    )
+    assert.deepEqual(JSON.parse(JSON.stringify(b)), b)
+    for (const n of [b.ceiling, b.modelContext, b.modelRoom, b.player, b.reservedOut, b.nonHistory])
+      assert.ok(n === null || ((Number.isSafeInteger(n) || Number.isInteger(n)) && n >= 0), String(n))
+    if (b.player !== null) assert.ok(b.player > 0 && b.ceiling! <= b.player)
+    if (b.modelRoom !== null) assert.ok(b.ceiling! <= b.modelRoom)
+    assert.equal(b.ceiling === null, b.binds === "none")
+  },
+)
+
+test("a reply that takes the whole context leaves the history no room: the window keeps nothing, honestly", () => {
+  for (const maxOutputTokens of [8_000, 9_000]) {
+    const b = windowBudget({ contextTokens: 8_000, maxOutputTokens }, { install: { ceiling: 64_000 } })
+    assert.deepEqual([b.modelRoom, b.ceiling, b.binds], [0, 0, "model"])
+    const w = resolveDeterministicWindow(projectModelTranscript(turns(3)), b)
+    assert.deepEqual([w.entries.length, w.tokens], [0, 0])
+  }
+})
+
+test("a caller's budget outside a tavern: its ceiling as the install's, no default of the app's", () => {
+  assert.deepEqual(requestedBudget(undefined)(0), windowBudget())
+  assert.deepEqual(requestedBudget({})(5), windowBudget({}, { install: { ceiling: null } }, 5))
+  const m = { contextTokens: 32_000, maxOutputTokens: 4_000 }
+  assert.deepEqual(
+    requestedBudget({ ceiling: 20_000, model: m })(9_000),
+    windowBudget(m, { install: { ceiling: 20_000 } }, 9_000),
+  )
+  for (const ceiling of [0, 1.5, Number.POSITIVE_INFINITY, Number.NaN])
+    assert.ok(Exit.isFailure(Schema.decodeUnknownExit(WindowRequest)({ ceiling })), String(ceiling))
 })

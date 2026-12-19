@@ -865,7 +865,11 @@ export const previewNarrate = (opts: PreviewNarrateInput): PreviewNarrateResult 
         foldStart: final.folded,
         window: {
           budget: budgetOf(final.nonHistory),
-          cut: { tokens: final.tokens, ...(final.cutAfter !== undefined && { cutAfter: final.cutAfter }) },
+          cut: {
+            tokens: final.tokens,
+            ...(final.cutAfter !== undefined && { cutAfter: final.cutAfter }),
+            over: "request",
+          },
         },
         settlementFailed,
       },

@@ -566,7 +566,11 @@ const tree = (world: World) => {
     `ceiling\t${b.ceiling ?? "none"} (${b.binds === "player" ? `the ${b.from}'s` : b.binds === "model" ? "the model's room" : "nothing binds"})`,
     `player\t${b.player ?? "none"} (${b.from})`,
     `model\t${b.modelContext === null ? "context unknown" : `${b.modelRoom} of ${b.modelContext} (reply ${b.reservedOut}, beside the history ${b.nonHistory})`}`,
-    ...(cut ? [`window\t${cut.tokens}${cut.cutAfter === undefined ? "" : `, after #${cut.cutAfter}`}`] : []),
+    ...(cut
+      ? [
+          `window\t${cut.tokens}${cut.cutAfter === undefined ? "" : `, after #${cut.cutAfter}`} (${cut.over === "standing" ? "before the turn's own line and recall" : "the whole request"})`,
+        ]
+      : []),
   ]
   const story = Command.make("story").pipe(
     Command.withDescription("Stories: create, list, read, do, export, policy, window, remove"),

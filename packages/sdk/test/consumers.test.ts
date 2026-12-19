@@ -564,6 +564,13 @@ test("level 3: createStorySession validates CardInput and StoryRows at the bound
     }),
     (e: unknown) => e instanceof TavernError && e.code === "rejected",
   )
+  // A recent transcript budget no story could hold (a ceiling that is no count of tokens, a context of none) is refused
+  for (const budget of [{ ceiling: 0 }, { ceiling: Number.POSITIVE_INFINITY }, { model: { contextTokens: -1 } }])
+    await assert.rejects(
+      createStorySession({ card: lighthouseCard, budget }),
+      (e: unknown) => e instanceof TavernError && e.code === "rejected",
+      JSON.stringify(budget),
+    )
   // Card with logic but no sandbox fails cleanly with sandbox-fault (both Promise and Effect faces)
   await assert.rejects(
     createStorySession({ card: roadCard }),

@@ -56,6 +56,8 @@ test("a fold ratio becomes the ceiling it resolved to on the narrate model, once
   assert.deepEqual(opened({ ...pair, foldThreshold: 0.75 }, 200_000), pair)
   // no model to read: the default context the ratio was a share of
   assert.deepEqual(opened({ foldThreshold: 0.3 }), { budget: { ceiling: 30_400 } })
-  // no ratio: the routing as it was
+  // no ratio (the player never moved it off the default share): the routing as it was, whatever the model holds, so
+  // the install follows the app's default and the model's own room, never a number the player did not choose
   assert.deepEqual(opened(pair, 128_000), pair)
+  assert.deepEqual(opened(pair, 32_000), pair)
 })
