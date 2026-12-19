@@ -146,6 +146,7 @@ export const timelineNode = (
   theaters: readonly Theater[],
   media?: NodeMedia,
   packTitle?: (id: string) => string | undefined,
+  visible: (s: Schema.Json) => Schema.Json = compiled.visibleState,
 ): TimelineNode => {
   const theater = Object.fromEntries(
     theaters.filter((t) => n.turn.theaters[t.id] !== undefined).map((t) => [t.id, n.turn.theaters[t.id]]),
@@ -183,7 +184,7 @@ export const timelineNode = (
       revision,
     })),
     changeSummary: {
-      patches: visiblePatches(compiled, before, n.state).length,
+      patches: JsonPatch.get(visible(before), visible(n.state)).length,
       deliveries: n.delivered.length,
       theaters: Object.keys(theater).length,
     },

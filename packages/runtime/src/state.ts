@@ -142,10 +142,7 @@ const bandIn = (bands: readonly StateBand[] | undefined, value: unknown): StateB
   return active
 }
 
-/** Every field's metadata on one state, keyed by its pointer and by its dot path (`meta.好感度.band` in a Cond or a
- *  view, `meta["/好感度"]` in code): a field of every branch, a field under `*` at each place the state fills
- *  (`meta.party.0.hp.band`). One reading for the fold's Conds and the views. */
-export const fieldMeta = (compiled: CompiledState, state: unknown): Record<string, FieldMeta> => {
+const computeFieldMeta = (compiled: CompiledState, state: unknown): Record<string, FieldMeta> => {
   const out: Record<string, FieldMeta> = {}
   for (const field of compiled.listFields())
     for (const pointer of filled(field.pointer, state)) {
@@ -167,6 +164,24 @@ export const fieldMeta = (compiled: CompiledState, state: unknown): Record<strin
       out[pointerToTokens(f.pointer).join(".")] = entry
     }
   return out
+}
+
+const fieldMetaCache = new WeakMap<CompiledState, WeakMap<object, Record<string, FieldMeta>>>()
+
+/** Every field's metadata on one state, keyed by its pointer and by its dot path (`meta.好感度.band` in a Cond or a
+ *  view, `meta["/好感度"]` in code): a field of every branch, a field under `*` at each place the state fills
+ *  (`meta.party.0.hp.band`). One reading for the fold's Conds and the views. */
+export const fieldMeta = (compiled: CompiledState, state: unknown): Record<string, FieldMeta> => {
+  if (state !== null && typeof state === "object") {
+    let byState = fieldMetaCache.get(compiled)
+    if (!byState) fieldMetaCache.set(compiled, (byState = new WeakMap()))
+    const hit = byState.get(state)
+    if (hit) return hit
+    const out = computeFieldMeta(compiled, state)
+    byState.set(state, out)
+    return out
+  }
+  return computeFieldMeta(compiled, state)
 }
 
 export const EMPTY_STATE_SPEC: StateSpec = {
@@ -350,12 +365,23 @@ export const compileState = (spec: StateSpec = EMPTY_STATE_SPEC): CompiledState 
   }
 }
 
+const baseRecordSchemaCache = new WeakMap<CompiledState, Record<string, unknown>>()
+const plainRecordOutputCache = new WeakMap<CompiledState, Schema.Top>()
+
 export const recordOutputSchema = (
   compiled: CompiledState,
   catalogs: readonly CatalogLike[] = [],
   isOpen: (when: unknown) => boolean = () => true,
 ): Schema.Top => {
-  const partial = partialJsonSchema(withoutLogicOwned(compiled.spec.schema))
+  if (!catalogs.length) {
+    const hit = plainRecordOutputCache.get(compiled)
+    if (hit) return hit
+  }
+  let partial = baseRecordSchemaCache.get(compiled)
+  if (!partial) {
+    partial = partialJsonSchema(withoutLogicOwned(compiled.spec.schema))
+    baseRecordSchemaCache.set(compiled, partial)
+  }
   const resolved = catalogs.length
     ? (resolveCatalogsInJsonSchema(partial, catalogs, isOpen) ?? {
         type: "object",
@@ -363,10 +389,12 @@ export const recordOutputSchema = (
         additionalProperties: false,
       })
     : partial
-  return Schema.Struct({
+  const out = Schema.Struct({
     state: Schema.optionalKey(compileJsonSchema(resolved)),
     events: Schema.optionalKey(Schema.Array(Schema.String)),
   })
+  if (!catalogs.length) plainRecordOutputCache.set(compiled, out)
+  return out
 }
 
 export const applyPatch = (base: Schema.Json, patch: JsonPatch.JsonPatch): Schema.Json =>

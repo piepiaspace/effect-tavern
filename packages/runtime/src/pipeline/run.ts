@@ -120,7 +120,7 @@ export const pipelineFor = (
         scene: est,
         context: scope,
         events: after.events,
-        names: scene.layer().names,
+        names: scene.layer.names,
       }).pipe(bound(calls, emit, undefined, { scene: { node: nodeId, path: settledPath } }))
       return fired.length ? activeKnots : undefined
     })
@@ -331,22 +331,13 @@ export const pipelineFor = (
   }
 
   return {
-    card: scene.card,
-    compiledState: scene.compiledState,
+    scene,
     derived,
-    layer: scene.layer,
-    theaters: listTheaters,
-    catalogs: scene.catalogs,
-    named: scene.named,
-    project: scene.project,
-    change,
     prepareMotifs: motifs.prepareMotifs,
     planAt,
     ahead,
     prepareDream: dreamer.prepareDream,
     prepareHandoff: dreamer.prepareHandoff,
-    amend: scene.amend,
-    closeScene: scene.closeScene,
     turn,
     sibling,
     greet,
@@ -356,13 +347,10 @@ export const pipelineFor = (
     runStage: (a: Extract<StageCommand, { kind: "runStage" }>, signal: TurnSignal): Events => {
       const t = turnOf(a.node)
       const refuse = (message: string) => Stream.fail(new Rejected({ message }))
-      if (a.stage === "narrate") {
-        const closed = clamped("narrate")
-        if (closed) return Stream.fail(closed)
-      } else if (a.stage !== "passage") {
+      if (a.stage !== "passage") {
         const closed = clamped(a.stage)
         if (closed) return Stream.fail(closed)
-        if (a.stage === "polish" ? !proseOf(t) : !scene.established(t))
+        if (a.stage !== "narrate" && (a.stage === "polish" ? !proseOf(t) : !scene.established(t)))
           return refuse(
             a.stage === "polish"
               ? `node ${a.node}: no prose to polish`
@@ -402,7 +390,7 @@ export const pipelineFor = (
             Effect.gen(function* () {
               const work = yield* readScene(a.node, () => scene.sceneContext(chain(t.parent), t))
               if (a.product === undefined) return yield* theatersAgain(emit, signal, a.node, work)
-              const p = listTheaters().find((x) => x.id === a.product)
+              const p = listTheaters.find((x) => x.id === a.product)
               if (!p) return yield* new Rejected({ message: `${a.product}: not a theater of this card` })
               const g = yield* guard(signal, a.node, "theater", theater(emit, p, scene.established(t)!, work, "demand"))
               if (g.kind === "failed") return yield* Effect.fail(g.error)

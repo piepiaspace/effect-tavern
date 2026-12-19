@@ -31,7 +31,7 @@ export const motifsFor = (
     if (!standsFor.motifs(node) || node.over || !planAt(nodeId).offstage) return
     // motifs are the wording prose keeps reaching for: they count and read prose alone (context-engine/shared.ts
     // `recentScenes`), and a step that wrote none, its interlude included, is passed over
-    if (recentScenes(epoch(path)).length < 3 || !echoEnabled(scene.layer().polish?.echo)) return
+    if (recentScenes(epoch(path)).length < 3 || !echoEnabled(scene.layer.polish?.echo)) return
     // A dormant rule alone never starts a model call.
     if (node.rawProse === undefined && !calls.hasDecision()) return
     const current = () => active() && path.every((t) => sameScene(story.held.log.nodes.get(t.id), t))

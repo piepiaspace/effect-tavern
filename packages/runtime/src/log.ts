@@ -95,6 +95,11 @@ const under = <T extends Noded>(log: Log<T>, id: Id): T[] => {
     .sort((a, b) => a.id - b.id)
     .filter((n) => inside.has(n.id) || (n.parent !== null && inside.has(n.parent) && inside.add(n.id)))
 }
+/** Every descendant of `id` in id order (excluding `id` itself). */
+export const descendants = <T extends Noded>(log: Log<T>, id: Id): Id[] =>
+  under(log, id)
+    .slice(1)
+    .map((n) => n.id)
 /** How many nodes follow a node: what a checkout away from it leaves behind. */
 export const below = <T extends Noded>(log: Log<T>, id: Id): number => under(log, id).length - 1
 /** The newest leaf in a node's subtree (the node itself when childless): the greatest id there. */

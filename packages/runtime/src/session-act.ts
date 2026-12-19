@@ -9,10 +9,10 @@ import type { NodeId } from "./ids.ts"
 import type { Turn, TurnAmendment } from "./journal.ts"
 import type { Log } from "./log.ts"
 import type { Scene } from "./pipeline/scene.ts"
-import { Rejected } from "./rejected.ts"
+import { Rejected, toRejected } from "./rejected.ts"
 import type { LogicTrigger } from "./session-command.ts"
 import type { Change } from "./session.ts"
-import { applyPatch, type CompiledState } from "./state.ts"
+import { applyPatch } from "./state.ts"
 import type { CompiledLogic } from "./state-check.ts"
 import { actSeed } from "./turn-fold.ts"
 
@@ -24,10 +24,8 @@ export interface PreviewGiven {
 
 export const actsFor = (
   now: () => {
-    readonly compiledState: CompiledState
     readonly derived: Derived
-    readonly amend: Scene["amend"]
-    readonly closeScene: Scene["closeScene"]
+    readonly scene: Pick<Scene, "compiledState" | "amend" | "closeScene">
   },
   logicOf: () => CompiledLogic | undefined,
   log: () => Log<Turn>,
@@ -43,10 +41,16 @@ export const actsFor = (
     const seed = given.seed ?? actSeed(at ?? log().next, actCount)
     const state = given.state ?? S.derived.at(chain(at)).state
     try {
-      return { S, logic, actCount, seed, state, out: computeLogicAct(logic, S.compiledState, state, seed, action) }
+      return {
+        S,
+        logic,
+        actCount,
+        seed,
+        state,
+        out: computeLogicAct(logic, S.scene.compiledState, state, seed, action),
+      }
     } catch (cause) {
-      if (cause instanceof Rejected) throw cause
-      throw new Rejected({ message: cause instanceof Error ? cause.message : String(cause) })
+      throw toRejected(cause)
     }
   }
   return {
@@ -64,15 +68,16 @@ export const actsFor = (
         events: out.events,
         ...(out.narrative && { narrative: out.narrative }),
       }
-      const patch = (cur: Turn) => S.closeScene({ ...cur, amendments: [...(cur.amendments ?? []), fact], actCount })
-      return { invalidated: [], ...S.amend(nodeId, (cur) => ({ node: patch(cur), fold: true }))! }
+      const patch = (cur: Turn) =>
+        S.scene.closeScene({ ...cur, amendments: [...(cur.amendments ?? []), fact], actCount })
+      return { invalidated: [], ...S.scene.amend(nodeId, (cur) => ({ node: patch(cur), fold: true }))! }
     },
     /** The same move as `act` would make it now on the head (as the first turn's action, on an empty story), on its
      *  state or the one given: what it leaves, nothing written and no seed drawn. */
     previewAct: (action: LogicTrigger, given?: PreviewGiven): PreviewActResult => {
       const { S, logic, seed, state, out } = roll(log().head, action, given)
       return {
-        ...settledIn({ compiled: S.compiledState, logic }, applyPatch(state, out.patches)),
+        ...settledIn({ compiled: S.scene.compiledState, logic }, applyPatch(state, out.patches)),
         patches: out.patches,
         events: out.events,
         ...(out.narrative && { narrative: out.narrative }),

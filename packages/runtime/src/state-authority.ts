@@ -24,8 +24,6 @@ import { applyPatch, fieldLabel, StateError, type CompiledState } from "./state.
 import {
   deref,
   dottedPath,
-  getAtPointer,
-  hasAtPointer,
   pointerToTokens,
   repAnnotations,
   tokensToPointer,
@@ -138,16 +136,57 @@ export const landOp = (
   state: Schema.Json,
   op: JsonPatch.JsonPatchOperation,
   mode: "write" | "fold",
+  needKept = mode === "write",
 ): { readonly state: Schema.Json; readonly kept?: JsonPatch.JsonPatchOperation; readonly value?: Schema.Json } => {
   const doc = compiled.representation
   const refs = doc.references
   const raw = pointerToTokens(op.path)
-  const parent = getAtPointer(state, tokensToPointer(raw.slice(0, -1)))
-  const tokens = raw.at(-1) === "-" && Array.isArray(parent) ? [...raw.slice(0, -1), String(parent.length)] : raw
+  let parent: unknown = state
+  let parentFound = true
+  for (let i = 0; i < raw.length - 1; i++) {
+    if (parent === null || parent === undefined || typeof parent !== "object") {
+      parentFound = false
+      parent = undefined
+      break
+    }
+    const token = raw[i]
+    if (Array.isArray(parent)) {
+      const idx = Number(token)
+      if (!Number.isInteger(idx) || idx < 0 || idx >= parent.length) {
+        parentFound = false
+        parent = undefined
+        break
+      }
+      parent = parent[idx]
+    } else if (Object.hasOwn(parent, token)) {
+      parent = (parent as Record<string, unknown>)[token]
+    } else {
+      parentFound = false
+      parent = undefined
+      break
+    }
+  }
+  const last = raw.at(-1)
+  const tokens = last === "-" && Array.isArray(parent) ? [...raw.slice(0, -1), String(parent.length)] : raw
   // what the op writes over: what stands at its path, unless it inserts an item there
-  const exists = raw.at(-1) !== "-" && hasAtPointer(state, op.path)
-  const old =
-    exists && (op.op !== "add" || isObject(parent)) ? (getAtPointer(state, op.path) as Schema.Json) : undefined
+  let exists = false
+  let cur: unknown
+  if (raw.length === 0) {
+    exists = true
+    cur = state
+  } else if (parentFound && last !== "-" && parent !== null && parent !== undefined && typeof parent === "object") {
+    if (Array.isArray(parent)) {
+      const idx = Number(last)
+      if (Number.isInteger(idx) && idx >= 0 && idx < parent.length) {
+        exists = true
+        cur = parent[idx]
+      }
+    } else if (Object.hasOwn(parent, last!)) {
+      exists = true
+      cur = (parent as Record<string, unknown>)[last!]
+    }
+  }
+  const old = exists && (op.op !== "add" || isObject(parent)) ? (cur as Schema.Json) : undefined
   const trails = placesAt(doc, tokens, state)
   const trail = trails.find((t) => t.some((p) => owned(p.annotations))) ?? trails[0]
   const mark = trail ? trail.findIndex((p) => owned(p.annotations)) : -1
@@ -168,6 +207,7 @@ export const landOp = (
   const value = complete(compiled, step, tokens, old, op.value, refusal)
   const refusedNow = mode === "write" && refused(refusal)
   if (refusedNow) throw refusedNow
+  if (!needKept) return { state: applyPatch(state, [{ ...op, value }]), value }
   const own = placesOf(refs, tokens, step, op.value)
   const restated = own.length === 1 ? markedIn(doc, op.value, owned, own[0]) : new Set<string>()
   const kept = restated.size ? { ...op, value: omitAt(op.value, restated) as Schema.Json } : op
@@ -177,7 +217,7 @@ export const landOp = (
 /** A whole state written by anyone but card.logic over `base` (record's draft merged over it, Code Mode's commit),
  *  completed: what it would move of card.logic's is refused, and what it leaves out filled. */
 export const completeDraft = (compiled: CompiledState, base: Schema.Json, draft: Schema.Json): Schema.Json =>
-  landOp(compiled, base, { op: "replace", path: "", value: draft }, "write").state
+  landOp(compiled, base, { op: "replace", path: "", value: draft }, "write", false).state
 
 const marks = new WeakMap<CompiledState, boolean>()
 const MARK = '"x-authority":"logic"'

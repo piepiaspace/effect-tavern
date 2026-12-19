@@ -103,6 +103,34 @@ interface GatePrefix {
   readonly len: number
 }
 
+interface KnotPrefix {
+  readonly prev: KnotPrefix | undefined
+  readonly settled: TurnFold | undefined
+  readonly gate: GatePrefix | undefined
+  readonly ids: readonly KnotId[]
+}
+
+const standingHeadTokensCache = new WeakMap<Assembly, number>()
+const standingHeadTokensOf = (assembly: Assembly): number => {
+  const hit = standingHeadTokensCache.get(assembly)
+  if (hit !== undefined) return hit
+  const parts: string[] = []
+  for (const f of assembly.resolved.frame) {
+    if (f.text) parts.push(f.text)
+    if (f.persona?.name) parts.push(f.persona.name)
+    if (f.persona?.text) parts.push(f.persona.text)
+  }
+  for (const s of assembly.resolved.standing) {
+    if (s.text) parts.push(s.text)
+  }
+  for (const f of assembly.prepared.card.fiction) {
+    if (f.text) parts.push(f.text)
+  }
+  const total = parts.length ? tokens(parts.join("\n")) : 0
+  standingHeadTokensCache.set(assembly, total)
+  return total
+}
+
 const makeMechanics = (compiled: CompiledState, logic?: CompiledLogic) => {
   const derivedCache = new WeakMap<object, Readonly<Record<string, Schema.Json>>>()
   const deriveOf = (state: Schema.Json): Readonly<Record<string, Schema.Json>> => {
@@ -131,7 +159,11 @@ const makeMechanics = (compiled: CompiledState, logic?: CompiledLogic) => {
   }
 
   const gateTables = new WeakMap<object, { base: GatePrefix; byTurn: WeakMap<Turn, GatePrefix> }>()
-  return { deriveOf, settleTurn, gateTables }
+  const knotTables = new WeakMap<
+    object,
+    { valid: ReadonlySet<KnotId>; start: readonly KnotId[]; base: KnotPrefix; byTurn: WeakMap<Turn, KnotPrefix> }
+  >()
+  return { deriveOf, settleTurn, gateTables, knotTables }
 }
 
 export type MechanicsCache = ReturnType<typeof makeMechanics>
@@ -166,33 +198,16 @@ export const derivedFor = (core: TurnMemoCore, assembly: Assembly, policy: () =>
   const { entries } = assembly.resolved
   const lore = prepared.activeLore
   const L = assembly.lore
-  const { deriveOf, settleTurn, gateTables } = core.settledFor(mechanicsKey, compiled, logic)
-
-  /** Standing Head baseline (Zone 1 persona, standing entries, and card fiction), counted once per window. */
-  const standingHeadTokens = (() => {
-    const parts: string[] = []
-    for (const f of assembly.resolved.frame) {
-      if (f.text) parts.push(f.text)
-      if (f.persona?.name) parts.push(f.persona.name)
-      if (f.persona?.text) parts.push(f.persona.text)
-    }
-    for (const s of assembly.resolved.standing) {
-      if (s.text) parts.push(s.text)
-    }
-    for (const f of prepared.card.fiction) {
-      if (f.text) parts.push(f.text)
-    }
-    return parts.length ? tokens(parts.join("\n")) : 0
-  })()
+  const { deriveOf, settleTurn, gateTables, knotTables } = core.settledFor(mechanicsKey, compiled, logic)
 
   /** The model transcript's window here (projection.ts), with where it starts on the path: `folded` nodes of the epoch
    *  fall before it, `absolute` is its first node's index on the path. */
-  const windowOn = (path: readonly Turn[]) => {
+  const windowOn = (path: readonly Turn[], p: WindowBudgetPolicy = policy()) => {
     const turns = epoch(path)
     const handoffs = new Map(turns.flatMap((t) => (t.handoff?.trim() ? [[t.id, t.handoff] as const] : [])))
-    const w = resolveDeterministicWindow(projectModelTranscript(path), handoffs, standingHeadTokens, policy())
+    const w = resolveDeterministicWindow(projectModelTranscript(path), handoffs, standingHeadTokensOf(assembly), p)
     const folded = w.cutAfter === undefined ? 0 : turns.findIndex((t) => t.id === w.cutAfter) + 1
-    return { ...w, folded, absolute: path.length - turns.length + folded }
+    return { ...w, folded, absolute: path.length - turns.length + folded, prewarm: p.prewarm }
   }
 
   type Settled = ReturnType<typeof settleTurn>
@@ -247,54 +262,47 @@ export const derivedFor = (core: TurnMemoCore, assembly: Assembly, policy: () =>
     return table
   }
 
+  const stepGate = (table: ReturnType<typeof gateTable>, cur: GatePrefix, t: Turn, o: Settled): GatePrefix => {
+    const hit = table.byTurn.get(t)
+    if (hit && hit.prev === cur && hit.settled === o) return hit
+    let floors = observeFloors(cur.floors, o.pre)
+    if (o.state !== o.pre) floors = observeFloors(floors, o.state)
+    const ds = deliveredIn(t)
+    let lastIndex = cur.lastIndex
+    let shown = cur.shown
+    if (ds.length) {
+      const nextLast = new Map(cur.lastIndex)
+      const nextShown = new Map(cur.shown)
+      const turnIdx = cur.len
+      for (const d of ds) {
+        if (nextLast.get(d.id) !== turnIdx) {
+          nextLast.set(d.id, turnIdx)
+          nextShown.set(d.id, (nextShown.get(d.id) ?? 0) + 1)
+        }
+      }
+      lastIndex = nextLast
+      shown = nextShown
+    }
+    const next: GatePrefix = { prev: cur, settled: o, floors, lastIndex, shown, len: cur.len + 1 }
+    table.byTurn.set(t, next)
+    return next
+  }
+
   const gatePrefix = (path: readonly Turn[], along: readonly Settled[]) => {
     const table = gateTable()
     let cur = table.base
-    for (let i = 0; i < path.length; i++) {
-      const t = path[i]
-      const o = along[i]
-      const hit = table.byTurn.get(t)
-      if (hit && hit.prev === cur && hit.settled === o) {
-        cur = hit
-        continue
-      }
-      let floors = observeFloors(cur.floors, o.pre)
-      floors = observeFloors(floors, o.state)
-      const ds = deliveredIn(t)
-      let lastIndex = cur.lastIndex
-      let shown = cur.shown
-      if (ds.length) {
-        const nextLast = new Map(cur.lastIndex)
-        const nextShown = new Map(cur.shown)
-        const turnIdx = cur.len
-        for (const d of ds) {
-          if (nextLast.get(d.id) !== turnIdx) {
-            nextLast.set(d.id, turnIdx)
-            nextShown.set(d.id, (nextShown.get(d.id) ?? 0) + 1)
-          }
-        }
-        lastIndex = nextLast
-        shown = nextShown
-      }
-      cur = { prev: cur, settled: o, floors, lastIndex, shown, len: cur.len + 1 }
-      table.byTurn.set(t, cur)
-    }
+    for (let i = 0; i < path.length; i++) cur = stepGate(table, cur, path[i], along[i])
     return cur
   }
 
-  const gated = (
-    path: readonly Turn[],
+  const gatedFrom = (
+    prefix: GatePrefix,
+    state: Schema.Json,
+    baseState: Schema.Json,
     extra: readonly Disclosure[] = [],
-    atState?: Schema.Json,
-    preSettled?: readonly Settled[],
   ): Paths => {
-    const along = preSettled ?? settledAlong(path)
-    const lastSettled = along.at(-1)
-    const baseState = lastSettled?.state ?? compiled.initial
-    const state = atState ?? baseState
     const atScope = scope(state)
     if (!lore.length) return { ...atScope, lore: {} }
-    const prefix = gatePrefix(path, along)
     const extraObserve = state !== baseState
     const extraIds = extra.length ? new Set(extra.map((d) => d.id)) : undefined
     const loreState: Record<string, { since: number; shown: number; floor: number }> = {}
@@ -307,7 +315,7 @@ export const derivedFor = (core: TurnMemoCore, assembly: Assembly, policy: () =>
         : (() => {
             const lastIdx = prefix.lastIndex.get(e.id)
             return {
-              since: lastIdx !== undefined ? path.length - lastIdx : Infinity,
+              since: lastIdx !== undefined ? prefix.len - lastIdx : Infinity,
               shown: prefix.shown.get(e.id) ?? 0,
               floor,
             }
@@ -318,6 +326,84 @@ export const derivedFor = (core: TurnMemoCore, assembly: Assembly, policy: () =>
     }
     return { ...atScope, lore: loreState }
   }
+
+  const gated = (
+    path: readonly Turn[],
+    extra: readonly Disclosure[] = [],
+    atState?: Schema.Json,
+    preSettled?: readonly Settled[],
+  ): Paths => {
+    const along = preSettled ?? settledAlong(path)
+    const lastSettled = along.at(-1)
+    const baseState = lastSettled?.state ?? compiled.initial
+    const state = atState ?? baseState
+    if (!lore.length) return { ...scope(state), lore: {} }
+    return gatedFrom(gatePrefix(path, along), state, baseState, extra)
+  }
+
+  const knotTable = (book: NonNullable<typeof prepared.card.storybook>) => {
+    let table = knotTables.get(book)
+    if (!table) {
+      const start = startKnots(book)
+      table = {
+        valid: new Set(book.knots.map((k) => k.id)),
+        start,
+        base: { prev: undefined, settled: undefined, gate: undefined, ids: start },
+        byTurn: new WeakMap(),
+      }
+      knotTables.set(book, table)
+    }
+    return table
+  }
+
+  const knotPrefix = (
+    book: NonNullable<typeof prepared.card.storybook>,
+    path: readonly Turn[],
+    along: readonly Settled[],
+  ): readonly KnotId[] => {
+    const gTable = lore.length ? gateTable() : undefined
+    const kTable = knotTable(book)
+    let curGate = gTable?.base
+    let curKnot = kTable.base
+    for (let i = 0; i < path.length; i++) {
+      const t = path[i]
+      const o = along[i]
+      if (gTable) curGate = stepGate(gTable, curGate!, t, o)
+      const hit = kTable.byTurn.get(t)
+      if (hit && hit.prev === curKnot && hit.settled === o && hit.gate === curGate) {
+        curKnot = hit
+        continue
+      }
+      let ids = curKnot.ids
+      if (t.activeKnots !== undefined) {
+        const kept = t.activeKnots.filter((id) => kTable.valid.has(id))
+        ids = kept.length ? kept : kTable.start
+      }
+      const sc = curGate ? gatedFrom(curGate, o.state, o.state) : { ...scope(o.state), lore: {} }
+      ids = settlePureDiverts(book, ids, sc, o.events)
+      curKnot = { prev: curKnot, settled: o, gate: curGate, ids }
+      kTable.byTurn.set(t, curKnot)
+    }
+    return curKnot.ids
+  }
+
+  const nodeFrom = (
+    t: Turn,
+    settled: Pick<TurnFold, "state" | "events" | "dropped">,
+    playerCatalogItems: readonly PlayerCatalogItem[] = [],
+    visibleOf: (s: Schema.Json) => Schema.Json = compiled.visibleState,
+  ): Node => ({
+    id: t.id,
+    parent: t.parent,
+    turn: t,
+    state: settled.state,
+    derived: deriveOf(settled.state),
+    ...(heading ? { heading: title(heading, visibleOf(settled.state)) } : {}),
+    events: settled.events,
+    delivered: t.deliveries,
+    ...(settled.dropped && { dropped: settled.dropped }),
+    playerCatalog: playerCatalogItems,
+  })
 
   const resourcesOn = (path: readonly Turn[], atState?: Schema.Json, preSettled?: readonly Settled[]): Resource[] => {
     const s = gated(path, [], atState, preSettled)
@@ -335,7 +421,7 @@ export const derivedFor = (core: TurnMemoCore, assembly: Assembly, policy: () =>
 
   const at = (path: readonly Turn[]) => {
     let window: ReturnType<typeof windowOn> | undefined
-    const retained = () => (window ??= windowOn(path))
+    const retained = (p?: WindowBudgetPolicy) => (window ??= windowOn(path, p))
     let all: ReturnType<typeof settledAlong> | undefined
     const along = () => (all ??= settledAlong(path))
     let pathResources: Resource[] | undefined
@@ -378,8 +464,9 @@ export const derivedFor = (core: TurnMemoCore, assembly: Assembly, policy: () =>
       window: () => retained(),
       /** The window's tail past its last handoff has reached the prewarm mark: a handoff is due. */
       needsPrewarm: () => {
-        const p = policy()
-        return Number.isFinite(p.prewarm) && p.prewarm > 0 && retained().uncovered >= p.prewarm
+        const p = window ? undefined : policy()
+        const prewarm = window ? window.prewarm : p!.prewarm
+        return Number.isFinite(prewarm) && prewarm > 0 && retained(p).uncovered >= prewarm
       },
       summary: () => retained().summary,
       /** The narrator's transcript: the window as messages. */
@@ -391,48 +478,21 @@ export const derivedFor = (core: TurnMemoCore, assembly: Assembly, policy: () =>
       activeKnots: (openState?: Schema.Json, gateEvents?: readonly string[]) => {
         const book = prepared.card.storybook
         if (!book) return []
-        const valid = new Set(book.knots.map((k) => k.id))
         const settled = along()
-        let ids: readonly KnotId[] = startKnots(book)
         if (!path.length) {
-          const scope = gated(path, [], openState ?? compiled.initial, settled)
-          return settlePureDiverts(book, ids, scope, gateEvents ?? [])
+          const sc = gated(path, [], openState ?? compiled.initial, settled)
+          return settlePureDiverts(book, knotTable(book).start, sc, gateEvents ?? [])
         }
-        for (let i = 0; i < path.length; i++) {
-          const t = path[i]
-          const sub = path.slice(0, i + 1)
-          const subSettled = settled.slice(0, i + 1)
-          const cur = settled[i]
-          if (t.activeKnots !== undefined) {
-            const kept = t.activeKnots.filter((id) => valid.has(id))
-            ids = kept.length ? kept : startKnots(book)
-          }
-          const scope = gated(sub, [], cur.state, subSettled)
-          ids = settlePureDiverts(book, ids, scope, cur.events)
-        }
+        const ids = knotPrefix(book, path, settled)
         if (openState !== undefined || gateEvents !== undefined) {
-          const scope = gated(path, [], openState ?? last().state, settled)
-          ids = settlePureDiverts(book, ids, scope, gateEvents ?? last().events)
+          const sc = gated(path, [], openState ?? last().state, settled)
+          return settlePureDiverts(book, ids, sc, gateEvents ?? last().events)
         }
         return ids
       },
       settle: (t: Sources) => settleTurn(last().state, t),
-      node: (withCatalog = true): Node => {
-        const t = path.at(-1)!
-        const settled = last()
-        return {
-          id: t.id,
-          parent: t.parent,
-          turn: t,
-          state: settled.state,
-          derived: deriveOf(settled.state),
-          ...(heading ? { heading: title(heading, compiled.visibleState(settled.state)) } : {}),
-          events: settled.events,
-          delivered: t.deliveries,
-          ...(settled.dropped && { dropped: settled.dropped }),
-          playerCatalog: withCatalog ? playerCatalog(ownResources()) : [],
-        }
-      },
+      node: (withCatalog = true): Node =>
+        nodeFrom(path.at(-1)!, last(), withCatalog ? playerCatalog(ownResources()) : []),
       gate: ({
         state,
         events,
@@ -451,7 +511,15 @@ export const derivedFor = (core: TurnMemoCore, assembly: Assembly, policy: () =>
       },
     }
   }
-  return { at, settleTurn }
+  const gateWalker = () => {
+    const table = gateTable()
+    return {
+      base: table.base,
+      step: (cur: GatePrefix, t: Turn, o: Settled) => stepGate(table, cur, t, o),
+      context: (prefix: GatePrefix, state: Schema.Json) => gatedFrom(prefix, state, state),
+    }
+  }
+  return { at, settleTurn, deriveOf, nodeFrom, gateWalker }
 }
 export type Derived = ReturnType<typeof derivedFor>
 

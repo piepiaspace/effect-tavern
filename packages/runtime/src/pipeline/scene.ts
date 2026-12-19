@@ -55,16 +55,16 @@ export const sceneFor = (
   const card = prepared.card
   const compiledState = prepared.state
   const logic = prepared.logic
-  const layer = () => A.resolved
-  const layerTrace = () => A.trace
-  const packNames = () => A.packNames
-  const catalogs = () => A.catalogs
-  const L = () => A.lore
-  const named = (text: string) => expand(text, layer().names)
-  const theaters = () => layer().theaters
+  const layer = A.resolved
+  const layerTrace = A.trace
+  const packNames = A.packNames
+  const catalogs = A.catalogs
+  const L = A.lore
+  const theaters = layer.theaters
+  const named = (text: string) => expand(text, layer.names)
 
   const askedOf = (picks: readonly Pick<Theater, "id">[]): Asked[] =>
-    theaters()
+    theaters
       .filter((t) => picks.some((x) => x.id === t.id))
       .map(({ id, label, schema, surface, from }) => ({
         id,
@@ -120,11 +120,11 @@ export const sceneFor = (
         priorState: baseState,
         scene: est,
         standingContext: {
-          ...staged(layer(), context),
+          ...staged(layer, context),
           hasPlayerCharacter: card.hasPlayerCharacter,
-          names: layer().names,
+          names: layer.names,
         },
-        catalogs: catalogs(),
+        catalogs,
         context,
         ...(scene.seed !== undefined && { seed: scene.seed }),
         ...(logic && { logic }),
@@ -150,7 +150,7 @@ export const sceneFor = (
       pre,
       context,
       needsRecord: !compiledState.isEmpty,
-      theaters: theaters().filter(isAutoTheater),
+      theaters: theaters.filter(isAutoTheater),
     }
   }
 
@@ -167,11 +167,11 @@ export const sceneFor = (
       mode,
       context,
       ...(!compiledState.isEmpty && { visibleState: compiledState.visibleState(context.state as Schema.Json) }),
-      catalogs: catalogs(),
+      catalogs,
       standingContext: {
-        ...staged(layer(), context),
+        ...staged(layer, context),
         hasPlayerCharacter: card.hasPlayerCharacter,
-        names: layer().names,
+        names: layer.names,
       },
       asks: askedOf([t]),
     }).pipe(
@@ -186,18 +186,6 @@ export const sceneFor = (
         }).pipe(Effect.andThen(Effect.fail(error)))
       }),
     )
-
-  const descendantsOf = (log: Log.Log<Turn>, nodeId: NodeId): NodeId[] => {
-    const seen = new Set<NodeId>([nodeId])
-    const after: NodeId[] = []
-    for (const t of [...log.nodes.values()].sort((a, b) => a.id - b.id)) {
-      if (t.parent !== null && seen.has(t.parent)) {
-        seen.add(t.id)
-        after.push(t.id)
-      }
-    }
-    return after
-  }
 
   const stageWrite = (node: Turn) =>
     Log.replace(held.log, { ...node, stageRevision: (turnOf(node.id).stageRevision ?? 0) + 1 })
@@ -225,7 +213,7 @@ export const sceneFor = (
     const { motifs: _stale, ...unprepared } = r.node
     const node = r.fold && r.node.motifs !== undefined ? unprepared : r.node
     const bumped = emit ? { ...node, stageRevision: (turnOf(nodeId).stageRevision ?? 0) + 1 } : node
-    const invalidated = r.fold ? descendantsOf(held.log, nodeId) : []
+    const invalidated = r.fold ? Log.descendants(held.log, nodeId) : []
     const c = change(commit(emit, Log.replace(held.log, bumped), r.bodies, r.quiet))
     return invalidated.length ? { ...c, invalidated } : c
   }

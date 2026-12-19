@@ -1,5 +1,5 @@
 import { NodeId } from "../../ids.ts"
-import { Rejected } from "../../rejected.ts"
+import { Rejected, toRejected } from "../../rejected.ts"
 import { latest } from "../../context.ts"
 import { openTurn, type ContextEngine } from "../../context-engine/index.ts"
 import { Cause, Effect, Exit, Result, type Schema } from "effect"
@@ -103,6 +103,15 @@ export const narrationFor = (
   const write = (emit: Emit, next: Turn, bodies?: Parameters<typeof commit>[2]) =>
     emit({ kind: "change", ...change(commit(emit, Log.replace(held.log, next), bodies)) })
 
+  const freeze = (o: Omit<Frozen, "gateEvents" | "knots"> & { readonly knots?: readonly KnotId[] }): Frozen => {
+    const gateEvents = [...o.openEvents, ...o.here.post]
+    return {
+      ...o,
+      gateEvents,
+      knots: o.knots ?? o.here.activeKnots(o.openState, gateEvents),
+    }
+  }
+
   /** A turn up to its node, before any model is asked. Nothing is written until the action has run through the card's
    *  code on the parent's state (under the seed of the id the node will take: the log's next id, read once), the
    *  storybook's pure diverts have settled on what it did, and the plan is resolved over the knots active then: a
@@ -114,7 +123,7 @@ export const narrationFor = (
   const pend = (emit: Emit, signal: TurnSignal, spec: TurnSpec): Effect.Effect<Frozen | undefined, TurnError> =>
     Effect.gen(function* () {
       const { parent, base, from, transition } = spec
-      const input = base ? spec.input : expandInput(spec.input, layer().names)
+      const input = base ? spec.input : expandInput(spec.input, layer.names)
       const facts = spec.facts?.trim() ? spec.facts : undefined
       const supplied = spec.prose?.reply.some((p) => p.type === "text" && p.text) ? spec.prose : undefined
       const said = !!(input.text.trim() || input.note?.trim() || input.invoke?.length)
@@ -142,10 +151,7 @@ export const narrationFor = (
         const seed = actSeed(id, 1)
         const out = yield* Effect.try({
           try: () => computeLogicAct(logic, compiledState, here.state, seed, action),
-          catch: (cause) =>
-            cause instanceof Rejected
-              ? cause
-              : new Rejected({ message: cause instanceof Error ? cause.message : String(cause) }),
+          catch: toRejected,
         })
         fact = {
           patches: out.patches,
@@ -196,7 +202,7 @@ export const narrationFor = (
         proseStatus: supplied ? "supplied" : plan.stages.narrate ? "pending" : "omitted",
         theaters: {},
       }
-      const frozen: Frozen = {
+      const frozen = freeze({
         id,
         from,
         parent,
@@ -207,10 +213,9 @@ export const narrationFor = (
         boundary,
         openState,
         openEvents,
-        gateEvents,
         knots,
         stages: plan.stages,
-      }
+      })
       return yield* Effect.uninterruptible(
         Effect.suspend(() => {
           // a Stop before this write withdraws the run whole: nothing of it is written
@@ -250,7 +255,7 @@ export const narrationFor = (
       const prepared = yield* lookupAt({
         engine: contextEngine,
         here,
-        entries: L().entries,
+        entries: L.entries,
         path,
         notes: here.notes(),
         seed: id,
@@ -292,15 +297,16 @@ export const narrationFor = (
 
       const sum = boundary ? undefined : here.window().summary
       const activeMotifs =
-        !boundary && echoEnabled(layer().polish?.echo) && path.at(-1)?.motifs?.length ? path.at(-1)!.motifs : undefined
+        !boundary && echoEnabled(layer.polish?.echo) && path.at(-1)?.motifs?.length ? path.at(-1)!.motifs : undefined
       const recalledNoteBodies = recalledNotes.flatMap((n) => {
         const text = recalledBodies.get(n.bodyHash)
         return text ? [{ key: n.key, text }] : []
       })
-      const activeStorybook = projectedStorybook(card.storybook, knots, pre, gateEvents, layer().names)
+      const activeStorybook = projectedStorybook(card.storybook, knots, pre, gateEvents, layer.names)
       const prompt: NarratePrompt = {
         card,
-        resolvedTrace: layerTrace(),
+        compiledState,
+        resolvedTrace: layerTrace,
         state: pre,
         history: boundary ? [] : here.history(),
         summarized: sum !== undefined,
@@ -312,7 +318,7 @@ export const narrationFor = (
         ...(activeMotifs && { motifs: activeMotifs }),
         input,
         events: gateEvents,
-        packNames: packNames(),
+        packNames,
       }
       const target: DraftTarget = { parent: f.parent, input: f.said }
       /** narrate (capabilities/narrate.ts), streamed into the draft at `target`. */
@@ -371,10 +377,7 @@ export const narrationFor = (
       if (!stages.narrate) return yield* new Rejected({ message: `node ${nodeId}: its plan writes no prose` })
       const path = chain(t.parent)
       const here = derived.at(path)
-      const openState = here.settle(t).pre
-      const openEvents = t.pre?.events ?? []
-      const gateEvents = [...openEvents, ...here.post]
-      const frozen: Frozen = {
+      const frozen = freeze({
         id: nodeId,
         from: "lookup",
         parent: t.parent,
@@ -383,12 +386,10 @@ export const narrationFor = (
         input: t.input,
         said: t.passage ? { text: "" } : t.input,
         boundary: !!t.boundary,
-        openState,
-        openEvents,
-        gateEvents,
-        knots: here.activeKnots(openState, gateEvents),
+        openState: here.settle(t).pre,
+        openEvents: t.pre?.events ?? [],
         stages,
-      }
+      })
       const pending = yield* Effect.uninterruptible(
         Effect.suspend(() => {
           if (signal.stopped()) return Effect.succeed(false)

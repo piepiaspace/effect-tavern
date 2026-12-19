@@ -11,18 +11,16 @@ import { emitting } from "./pipeline/events.ts"
 import { unsignalled, type TurnSignal } from "./pipeline/signal.ts"
 import type { pipelineFor } from "./pipeline/run.ts"
 import type { StoryLog } from "./pipeline/story.ts"
-import { Rejected } from "./rejected.ts"
+import { Rejected, toRejected } from "./rejected.ts"
 import { checkRevision, StaleRevision } from "./revision.ts"
-import type { SessionCommand } from "./session-command.ts"
+import type { LogicTrigger, SessionCommand } from "./session-command.ts"
 import type { Change, Event, Events } from "./session.ts"
-import type { PreparedCard } from "./assembly.ts"
 import type { Greeting } from "./card.ts"
 import type { Transition } from "./pipeline/scene.ts"
 import type { Revision } from "./revision.ts"
 import { applyPatch } from "./state.ts"
 import { validateSetFieldPatches } from "./capabilities/world.ts"
 import { landOp } from "./state-authority.ts"
-import { actsFor } from "./session-act.ts"
 
 /** A fixture's write, never a caller's: an authored node laid under `parent` (a root when absent) as a greeting or a
  *  passage's opening is written (pipeline/run.ts `greet`), no model asked. It is outside the command algebra
@@ -42,7 +40,7 @@ export interface Writer {
     readonly moveHead: (next: Parameters<StoryLog["held"]["commit"]>[0]) => Change
   }
   readonly story: StoryLog
-  readonly prepared: () => PreparedCard
+  readonly act: (nodeId: NodeId, action: LogicTrigger) => Change
   readonly setNote: (id: NodeId, draft: { key: string; summary: string; body: string }) => Change
   readonly forgetNote: (id: NodeId, key: string) => Change
 }
@@ -57,10 +55,8 @@ const once = (write: () => Change): Events =>
       throw cause
     }
   })
-const rejected = (cause: unknown) =>
-  cause instanceof Rejected ? cause : new Rejected({ message: cause instanceof Error ? cause.message : String(cause) })
 
-export const performer = ({ now, story, prepared, setNote, forgetNote }: Writer) => {
+export const performer = ({ now, story, act, setNote, forgetNote }: Writer) => {
   const { held, turnOf, rest, chain } = story
 
   /** The greet command: greeting `greeting` (0 by default; none on a card without greetings, when a note is given),
@@ -72,7 +68,7 @@ export const performer = ({ now, story, prepared, setNote, forgetNote }: Writer)
     signal: TurnSignal,
   ): Events => {
     const S = now()
-    const { card, compiledState } = S
+    const { card, compiledState } = S.scene
     const i = a.greeting ?? 0
     const g = card.greetings[i] ?? (!card.greetings.length && a.note ? {} : undefined)
     if (!g) return Stream.fail(new Rejected({ message: `no greeting ${i}` }))
@@ -91,7 +87,7 @@ export const performer = ({ now, story, prepared, setNote, forgetNote }: Writer)
       }
       compiledState.validate(opened)
     } catch (cause) {
-      return Stream.fail(rejected(cause))
+      return Stream.fail(toRejected(cause))
     }
     const patches = [...(g.patches ?? []), ...mine]
     const events = g.events ?? []
@@ -135,7 +131,7 @@ export const performer = ({ now, story, prepared, setNote, forgetNote }: Writer)
   const reword = (nodeId: NodeId, note: string | undefined, signal: TurnSignal): Events => {
     const turn = turnOf(nodeId)
     const S = now()
-    const extra = note && S.named(note)
+    const extra = note && S.scene.named(note)
     return S.sibling(
       nodeId,
       "narrate",
@@ -170,26 +166,20 @@ export const performer = ({ now, story, prepared, setNote, forgetNote }: Writer)
         frozenPlan: _frozenPlan,
         ...kept
       } = t
-      return emitting(
-        (emit) =>
-          emit({
-            kind: "change",
-            ...S.change(
-              story.commit(
-                emit,
-                Log.add(held.log, {
-                  ...kept,
-                  ...(t.pre?.act && { actCount: 1 }),
-                  ...(_over === "passage" && { over: _over }),
-                  proseStatus: "supplied",
-                  theaters: {},
-                  reply: [{ type: "text", text: patch.text! }],
-                  sibling: "edit",
-                }),
-              ),
-            ),
-          }),
-        rest(),
+      return once(() =>
+        S.scene.change(
+          held.commit(
+            Log.add(held.log, {
+              ...kept,
+              ...(t.pre?.act && { actCount: 1 }),
+              ...(_over === "passage" && { over: _over }),
+              proseStatus: "supplied",
+              theaters: {},
+              reply: [{ type: "text", text: patch.text! }],
+              sibling: "edit",
+            }),
+          ),
+        ),
       )
     }
     const reply: Turn["reply"] = patch.text !== undefined ? [{ type: "text", text: patch.text }] : t.reply
@@ -197,7 +187,7 @@ export const performer = ({ now, story, prepared, setNote, forgetNote }: Writer)
       return Stream.fail(new Rejected({ message: `node ${nodeId}: no prose to keep under a revised line` }))
     return S.sibling(nodeId, "record", signal, {
       prose: { reply, by: "player" },
-      ...(patch.input && { input: expandInput(patch.input, S.layer().names) }),
+      ...(patch.input && { input: expandInput(patch.input, S.scene.layer.names) }),
     })
   }
 
@@ -208,23 +198,16 @@ export const performer = ({ now, story, prepared, setNote, forgetNote }: Writer)
     const S = now()
     let kept: JsonPatch.JsonPatch
     try {
-      kept = validateSetFieldPatches(S.compiledState, S.derived.at(chain(nodeId)).state, patches).patches
+      kept = validateSetFieldPatches(S.scene.compiledState, S.derived.at(chain(nodeId)).state, patches).patches
     } catch (cause) {
-      throw rejected(cause)
+      throw toRejected(cause)
     }
-    const res = S.amend(nodeId, (cur) => ({
+    const res = S.scene.amend(nodeId, (cur) => ({
       node: { ...cur, amendments: [...(cur.amendments ?? []), { kind: "setField", patches: kept }] },
       fold: true,
     }))!
     return { invalidated: [], ...res }
   }
-
-  const { act } = actsFor(
-    now,
-    () => prepared().logic,
-    () => held.log,
-    chain,
-  )
 
   /** The notes kept up to `node` on the player's ask, never over a turn whose prose is still being written. */
   const dream = (nodeId: NodeId): Events => {

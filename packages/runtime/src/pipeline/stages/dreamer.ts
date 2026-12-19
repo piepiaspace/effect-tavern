@@ -61,10 +61,10 @@ export const dreamerFor = (
           const { handoff } = yield* compactHandoff({
             ...handoffWindow(path),
             standingContext: {
-              ...staged(scene.layer(), context),
+              ...staged(scene.layer, context),
               input: node.input,
               hasPlayerCharacter: scene.card.hasPlayerCharacter,
-              names: scene.layer().names,
+              names: scene.layer.names,
             },
           }).pipe(bound(calls, emit))
           if (!current()) {

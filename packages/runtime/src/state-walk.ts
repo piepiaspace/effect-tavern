@@ -103,13 +103,29 @@ export interface Step {
 /** The state itself, as a step from nowhere. */
 export const rootStep = (doc: SchemaDoc): Step => ({ rep: doc.representation, annotations: {}, optional: false })
 
+interface ObjectIndex {
+  readonly props: ReadonlyMap<string, Step>
+  readonly open: Step | undefined
+}
+const objectIndexes = new WeakMap<SchemaRepresentation.Objects, ObjectIndex>()
+const indexOf = (rep: SchemaRepresentation.Objects, refs: Refs): ObjectIndex => {
+  let idx = objectIndexes.get(rep)
+  if (idx) return idx
+  const props = new Map<string, Step>()
+  for (const p of rep.propertySignatures)
+    props.set(String(p.name), { rep: p.type, annotations: readAnnotations(p.annotations), optional: p.isOptional })
+  const openSig = rep.indexSignatures.find((s) => deref(s.type, refs)._tag !== "Never")
+  const open = openSig ? { rep: openSig.type, annotations: {}, optional: true } : undefined
+  idx = { props, open }
+  objectIndexes.set(rep, idx)
+  return idx
+}
+
 /** One step down from a shape: a property, an open key, an element or an item (`-` is the next one). */
 export const childOf = (rep: Rep, refs: Refs, token: string): Step | undefined => {
   if (rep._tag === "Objects") {
-    const prop = rep.propertySignatures.find((p) => String(p.name) === token)
-    if (prop) return { rep: prop.type, annotations: readAnnotations(prop.annotations), optional: prop.isOptional }
-    const open = rep.indexSignatures.find((s) => deref(s.type, refs)._tag !== "Never")
-    return open && { rep: open.type, annotations: {}, optional: true }
+    const idx = indexOf(rep, refs)
+    return idx.props.get(token) ?? idx.open
   }
   if (rep._tag === "Arrays") {
     const i = Number(token)
@@ -296,9 +312,44 @@ export const markedIn = (
 }
 
 const hidden = (a: StateAnnotations) => a.hidden === true
+const hiddenCache = new WeakMap<SchemaDoc, boolean>()
+/** Whether any reachable place in `doc` carries `x-hidden: true`, cached per document. */
+export const hasHidden = (doc: SchemaDoc): boolean => {
+  const hit = hiddenCache.get(doc)
+  if (hit !== undefined) return hit
+  const refs = doc.references
+  const seen = new Set<Rep>()
+  const visit = (rep: Rep): boolean => {
+    if (readAnnotations(repAnnotations(rep)).hidden === true) return true
+    const cur = deref(rep, refs)
+    if (seen.has(cur)) return false
+    seen.add(cur)
+    if (readAnnotations(repAnnotations(cur)).hidden === true) return true
+    switch (cur._tag) {
+      case "Objects":
+        for (const p of cur.propertySignatures)
+          if (readAnnotations(p.annotations).hidden === true || visit(p.type)) return true
+        for (const s of cur.indexSignatures) if (deref(s.type, refs)._tag !== "Never" && visit(s.type)) return true
+        return false
+      case "Arrays":
+        for (const el of cur.elements)
+          if (readAnnotations(el.annotations).hidden === true || visit(el.type)) return true
+        for (const r of cur.rest) if (visit(r)) return true
+        return false
+      case "Union":
+        return cur.types.some(visit)
+      default:
+        return false
+    }
+  }
+  const result = visit(doc.representation)
+  hiddenCache.set(doc, result)
+  return result
+}
+
 /** A state as the player and the narrator see it: every place marked `x-hidden` taken out, the rest kept. */
 export const visibleValue = (doc: SchemaDoc, state: Schema.Json): Schema.Json =>
-  (omitAt(state, markedIn(doc, state, hidden)) as Schema.Json | undefined) ?? {}
+  hasHidden(doc) ? ((omitAt(state, markedIn(doc, state, hidden)) as Schema.Json | undefined) ?? {}) : (state ?? {})
 
 /** A patch as the player and the narrator see it: an op at a hidden place (or under one) dropped, and the hidden places
  *  inside a value written whole taken out of it, its visible siblings kept. The op's own place is the branch its value
@@ -307,13 +358,15 @@ export const visibleOps = (
   doc: SchemaDoc,
   ops: readonly JsonPatch.JsonPatchOperation[],
 ): JsonPatch.JsonPatchOperation[] =>
-  ops.flatMap((op): JsonPatch.JsonPatchOperation[] => {
-    const trails = placesAt(doc, pointerToTokens(op.path), undefined, op.op === "remove" ? undefined : op.value)
-    if (trails.some((t) => t.some((p) => hidden(p.annotations)))) return []
-    if (op.op === "remove") return [op]
-    const inner = new Set(trails.flatMap((t) => [...markedIn(doc, op.value, hidden, t.at(-1))]))
-    return inner.size ? [{ ...op, value: omitAt(op.value, inner) as Schema.Json }] : [op]
-  })
+  !hasHidden(doc)
+    ? [...ops]
+    : ops.flatMap((op): JsonPatch.JsonPatchOperation[] => {
+        const trails = placesAt(doc, pointerToTokens(op.path), undefined, op.op === "remove" ? undefined : op.value)
+        if (trails.some((t) => t.some((p) => hidden(p.annotations)))) return []
+        if (op.op === "remove") return [op]
+        const inner = new Set(trails.flatMap((t) => [...markedIn(doc, op.value, hidden, t.at(-1))]))
+        return inner.size ? [{ ...op, value: omitAt(op.value, inner) as Schema.Json }] : [op]
+      })
 
 /** The patch that takes `before` to `after`, as JsonPatch.get writes it (by key, by index, an array's tail added or
  *  removed), except where a union's branch changes or a value's kind does: one whole replace there, never a tear into

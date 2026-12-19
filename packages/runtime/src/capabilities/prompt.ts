@@ -18,7 +18,7 @@ import { Layer, Local, type ResolvedTrace } from "../layer.ts"
 import { expand, fill, Names } from "../names.ts"
 import { labels } from "../phrase.ts"
 import { request, requestDetailed, type Ask, type Common } from "../request.ts"
-import { compileState } from "../state.ts"
+import { compileState, type CompiledState } from "../state.ts"
 import { KnotId, type ProjectedStorybookKnot } from "../storybook.ts"
 import type { DeliveryToolTrace, MessageTrace, OmittedItem, SourceRef, WireErrorInfo, WrapTrace } from "../trace.ts"
 import { CapabilityError } from "./env.ts"
@@ -26,6 +26,7 @@ import { breakpointed, traceSource, enrichSourceWhen, prepareHat, sourceForDeliv
 
 export interface NarrateDocumentInput {
   card: Card
+  compiledState?: CompiledState
   resolvedTrace: ResolvedTrace
   hat?: Hat
   /** The connection's say on what the wire takes. */
@@ -97,7 +98,7 @@ export const assembleNarrate = (o: NarrateDocumentInput): NarrateDocument & { pr
   const { card, resolvedTrace: RT, hat, wire: w, state } = o
   const R = RT.resolved
   const cardId = card.id
-  const by = labels(compileState(card.state))
+  const by = labels(o.compiledState ?? compileState(card.state))
 
   const frameInputs: HeadInput[] = R.frame.map((f, i) => ({
     ...f,
@@ -437,6 +438,7 @@ export const narratePromptOf = (r: Omit<NarratePromptRequest, "hat" | "wire"> | 
   const A = assemble(prepareCard(card, 0), r.rows ?? {})
   return {
     card: A.prepared.card,
+    compiledState: A.prepared.state,
     resolvedTrace: A.trace,
     state: r.context ?? { state: A.prepared.state.initial },
     history: r.history ?? [],

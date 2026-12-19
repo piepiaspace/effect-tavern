@@ -2,7 +2,7 @@ import { NodeId, ProductId } from "../../ids.ts"
 import { Rejected } from "../../rejected.ts"
 import { NoModel, ConnectionError } from "@effect-tavern/provider/src/providers.ts"
 import { ModelError } from "@effect-tavern/provider/src/fault.ts"
-import { Effect } from "effect"
+import { Effect, Semaphore } from "effect"
 import { textOf as proseOf } from "../../journal.ts"
 import { executePolish, planPolish, type PolishInput } from "../../capabilities/polish.ts"
 import { judgeTheaters } from "../../capabilities/theater.ts"
@@ -45,7 +45,7 @@ export const postStagesFor = (scene: Scene, story: StoryLog, calls: ReturnType<t
     Effect.gen(function* () {
       const t = turnOf(nodeId)
       const text = t.rawProse ?? proseOf(t.reply)
-      const resolved = layer()
+      const resolved = layer
       const input: PolishInput = {
         prose: text,
         lexicon: resolved.lexicon,
@@ -114,12 +114,11 @@ export const postStagesFor = (scene: Scene, story: StoryLog, calls: ReturnType<t
       const est = established(scene)
       if (!est) return { ran, failedProducts, failure, theaters: outputs }
       const judged = gated ? list.filter((p) => p.judge && (!p.when || holds(p.when, work.context))) : []
-      const { skip } = yield* judgeTheaters({ scene: est, products: judged }).pipe(
-        bound(calls, emit, undefined, { scene: { node: nodeId, path: chain(scene.parent) } }),
-      )
-      yield* Effect.forEach(
-        skip.length ? list.filter((p) => !skip.includes(p.id)) : list,
-        (p) =>
+      const judgedIds = new Set(judged.map((p) => p.id))
+      const unjudged = judged.length ? list.filter((p) => !judgedIds.has(p.id)) : list
+      const sem = Semaphore.makeUnsafe(4)
+      const runOne = (p: Theater) =>
+        sem.withPermit(
           theater(emit, p, est, work, "auto").pipe(
             Effect.flatMap((got) => {
               if (!Object.keys(got).length) return Effect.void
@@ -135,8 +134,25 @@ export const postStagesFor = (scene: Scene, story: StoryLog, calls: ReturnType<t
               }),
             ),
           ),
-        { concurrency: 4, discard: true },
-      )
+        )
+      const judgedBranch = judged.length
+        ? sem
+            .withPermit(
+              judgeTheaters({ scene: est, products: judged }).pipe(
+                bound(calls, emit, undefined, { scene: { node: nodeId, path: chain(scene.parent) } }),
+              ),
+            )
+            .pipe(
+              Effect.flatMap(({ skip }) => {
+                const keep = skip.length ? judged.filter((p) => !skip.includes(p.id)) : judged
+                return Effect.forEach(keep, runOne, { concurrency: "unbounded", discard: true })
+              }),
+            )
+        : Effect.void
+      const unjudgedBranch = unjudged.length
+        ? Effect.forEach(unjudged, runOne, { concurrency: "unbounded", discard: true })
+        : Effect.void
+      yield* Effect.all([unjudgedBranch, judgedBranch], { concurrency: 2, discard: true })
       return { ran, failedProducts, failure, theaters: outputs }
     })
   /** The theaters' outcome on the node: the products that failed, or committed. */
@@ -149,7 +165,7 @@ export const postStagesFor = (scene: Scene, story: StoryLog, calls: ReturnType<t
     Effect.gen(function* () {
       const t = turnOf(nodeId)
       const was = t.stages?.theater
-      const list = listTheaters().filter(
+      const list = listTheaters.filter(
         (p) => isAutoTheater(p) && (was?.failedProducts?.includes(p.id) || !(p.id in t.theaters)),
       )
       if (!list.length && was?.status !== "failed")

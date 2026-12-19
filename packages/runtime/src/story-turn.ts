@@ -37,8 +37,7 @@ export type Out =
  *  drew anew, as timeline nodes. */
 export const timelineChange = (s: Session, { invalidated, node, nodes: _nodes, ...change }: Change) => ({
   ...change,
-  ...(node && { node: s.projectTimeline(node) }),
-  ...(invalidated?.length && { updated: invalidated.map((id) => s.timelineNode(id)) }),
+  ...s.projectTimelineChange(node, invalidated),
 })
 
 /** The phase an action is in before its first `stage`; a synchronous action (greet, checkout, setField, an idle

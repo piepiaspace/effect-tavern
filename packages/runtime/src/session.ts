@@ -207,7 +207,7 @@ export const makeSession = ({
       { model: modelFor, decision: decisionFor, hat },
       { evidence: contextPort, runCodeModeEffect, story: storyPolicy, card: () => getPrepared().card },
     )
-    const { change } = pipeline
+    const { change } = pipeline.scene
     const views = A.prepared.views
     const moveHead = (next: Parameters<typeof held.commit>[0]) => {
       const old = held.log.head
@@ -217,7 +217,7 @@ export const makeSession = ({
       return { ...result, invalidated: affected }
     }
 
-    return { ...pipeline, moveHead, ...timelineOf(A, pipeline, () => held.log) }
+    return { ...pipeline, moveHead, ...timelineOf(A, derived, () => held.log, chain) }
   }
   let cachedAssembly:
     | {
@@ -227,6 +227,7 @@ export const makeSession = ({
         persona: Rows["persona"]
         onFlags: readonly (boolean | undefined)[] | undefined
         value: Assembly
+        scope?: ReturnType<typeof scope>
       }
     | undefined
   /** The request's assembly: the card's latest version under the player's rows as they stand now. */
@@ -256,12 +257,22 @@ export const makeSession = ({
     }
     return value
   }
-  const now = () => scope(assembly())
+  const now = () => {
+    const A = assembly()
+    if (cachedAssembly?.value === A) return (cachedAssembly.scope ??= scope(A))
+    return scope(A)
+  }
 
+  const { act, previewAct } = actsFor(
+    now,
+    () => getPrepared().logic,
+    () => held.log,
+    chain,
+  )
   const { note, setNote, forgetNote } = notesFor(now, chain, contextPort)
   return {
     /** The story's one write: a command (session-command.ts), its stream (perform.ts). */
-    perform: performer({ now, story, prepared: getPrepared, setNote, forgetNote }),
+    perform: performer({ now, story, act, setNote, forgetNote }),
     note,
     context: (nodeId: NodeId | null) => now().derived.at(chain(nodeId)).context(),
     /** The entries a turn under `nodeId` could look up, as catalog lines: unlocked, model-readable, not in the request
@@ -274,12 +285,14 @@ export const makeSession = ({
       const S = now()
       const here = S.derived.at(chain(nodeId))
       return {
-        state: S.compiledState.visibleState(here.state),
+        state: S.scene.compiledState.visibleState(here.state),
         derived: here.derived,
         playerCatalog: here.playerCatalog(),
       }
     },
     projectTimeline: (n: Node): TimelineNode => now().toTimeline(chain(n.parent), n),
+    projectTimelineChange: (node?: Node, invalidated?: readonly NodeId[]) =>
+      !node && !invalidated?.length ? {} : now().projectChange(node, invalidated),
     timelineNode: (id: NodeId): TimelineNode => {
       const S = now()
       const path = chain(id)
@@ -289,10 +302,7 @@ export const makeSession = ({
     timeline: (): TimelineSnapshot => {
       const S = now()
       return {
-        nodes: [...held.log.nodes.values()].map((t) => {
-          const path = chain(t.id)
-          return S.toTimeline(path.slice(0, -1), S.derived.at(path).node(false))
-        }),
+        nodes: S.timelineNodes(),
         head: held.log.head,
         next: held.log.next,
         empty: S.emptyStory(),
@@ -307,19 +317,19 @@ export const makeSession = ({
       return turnDetail(
         at.node(false),
         S.derived.at(path.slice(0, -1)).state,
-        S.compiledState,
+        S.scene.compiledState,
         at.notes(),
         freshTurns(path).length,
-        activeKnotViews(S.card.storybook, at.activeKnots(), S.layer().names, at.context()),
+        activeKnotViews(S.scene.card.storybook, at.activeKnots(), S.scene.layer.names, at.context()),
       )
     },
-    node: (id: NodeId): Node => now().project(turnOf(id)),
+    node: (id: NodeId): Node => now().scene.project(turnOf(id)),
     /** Complete in-process snapshot for runtime consumers; HTTP uses timeline(). */
     snapshot: (): Log.Snapshot<Node> => {
       const S = now()
       policy = policyOf()
       try {
-        return { nodes: [...held.log.nodes.values()].map(S.project), head: held.log.head, next: held.log.next }
+        return { nodes: [...held.log.nodes.values()].map(S.scene.project), head: held.log.head, next: held.log.next }
       } finally {
         policy = undefined
       }
@@ -370,12 +380,7 @@ export const makeSession = ({
      *  not reached its prewarm mark, already holds one, or one was already tried there. */
     prepareHandoff: (id: NodeId): Events | undefined => now().prepareHandoff(id),
     /** A view's `previewAct`: the move `act` would make now, nothing written (session-act.ts). */
-    previewAct: actsFor(
-      now,
-      () => getPrepared().logic,
-      () => held.log,
-      chain,
-    ).previewAct,
+    previewAct,
   }
 }
 export type Session = ReturnType<typeof makeSession>
