@@ -305,6 +305,7 @@ const writes = {
   persona: serialWrites(),
   hat: serialWrites(),
   story: serialWrites(),
+  routing: serialWrites(),
 }
 type RowKind = keyof typeof writes
 export const pendingAssetWrite = (kind: RowKind, id?: string) => writes[kind].pending(id)
@@ -531,18 +532,17 @@ export const testDecision = async (): Promise<DecisionProbe> => {
 export const fetchRouting = async (): Promise<void> => registry.set(routing, await req("GET /routing"))
 /** The routing row after a write that may move a story's window: its view is read again (stage-sync.ts), plan and all. */
 const rerouted = async (row: Promise<Routing>): Promise<void> => registry.set(routing, await stage.wrote(row))
-let routingWrite: Promise<void> = Promise.resolve()
-/** Each click edits the route acknowledged by the previous write, even when several clicks arrive together. */
+/** Each edit runs on the route the write before it left, clicks at once too; an edit changing nothing sends nothing. */
 export const putRouting = (edit: (r: Routing) => Routing): Promise<void> =>
-  (routingWrite = routingWrite
-    .catch(() => {})
-    .then(() => rerouted(req("PUT /routing", { payload: edit(registry.get(routing)) }))))
+  writes.routing.run("routing", async () => {
+    const next = edit(registry.get(routing))
+    if (next !== registry.get(routing)) await rerouted(req("PUT /routing", { payload: next }))
+  })
 export const fetchHats = async (): Promise<void> => registry.set(hats, await req("GET /hats"))
 export const putHat = ({ id, ...body }: Hat): Promise<void> =>
   writes.hat.run(id, async () => registry.set(hats, await req("PUT /hats/:id", { params: { id }, payload: body })))
 /** Every write still on its way, each settled (a refused one stands refused; the read after it reads what is there). */
-const writesLanded = (): Promise<unknown> =>
-  Promise.all([...Object.values(writes).map((w) => w.settle()), routingWrite.catch(() => {})])
+const writesLanded = (): Promise<unknown> => Promise.all(Object.values(writes).map((w) => w.settle()))
 export const deleteHat = async (id: string): Promise<void> => {
   registry.set(hats, await req("DELETE /hats/:id", { params: { id } }))
   await fetchRouting() // any routing slot naming it is cleared with it

@@ -402,7 +402,7 @@ test("A preview waits for the writes already on their way (an editor left with B
     putHat({ id: HatId.make("h"), name: "Hat" }),
     putPersona(PersonaId.make("p"), (p) => p),
     putPack(PackId.make("k"), (p) => p),
-    putRouting((r) => r),
+    putRouting((r) => ({ ...r, hat: HatId.make("h") })),
     pickStoryPack(StoryId.make(1), null),
   ].map((w) => w.catch(() => {}))
   const preview = fetchPreview({ facet: "hat" })
@@ -422,6 +422,22 @@ test("A preview waits for the writes already on their way (an editor left with B
   assert.deepEqual(await preview, { facet: "hat" })
   assert.ok(sent)
   assert.equal(order.at(-1), "POST /api/preview")
+  nextStream = undefined
+})
+
+test("a routing edit that leaves the acknowledged row as it is sends nothing, and holds no later edit back", async () => {
+  const sent: string[] = []
+  nextStream = (url, init) => {
+    sent.push(`${init?.method ?? "GET"} ${url}`)
+    return Response.json(JSON.parse(typeof init?.body === "string" ? init.body : "{}"))
+  }
+  await putRouting((r) => r)
+  assert.deepEqual(sent, [])
+  await Promise.all([putRouting((r) => r), putRouting((r) => ({ ...r, hat: HatId.make("h") }))])
+  assert.deepEqual(
+    sent.filter((s) => s === "PUT /api/routing"),
+    ["PUT /api/routing"],
+  )
   nextStream = undefined
 })
 

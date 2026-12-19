@@ -32,6 +32,7 @@ import {
   staleHatOption,
   staleModelOption,
   withDefaultPair,
+  withBudget,
   withMainHat,
   withStageHat,
   withStagePair,
@@ -687,6 +688,15 @@ test("Hat prose delivery (`text` omitted, `tool` explicit) and narrate routing c
   assert.deepEqual(withMainHat(HatId.make("h2"))(base), { default: pair, hat: "h2" })
   assert.deepEqual(withMainHat(undefined)(base), { default: pair })
   assert.equal("hat" in withMainHat(undefined)(base), false)
+  // the recent transcript's ceiling: the one the row holds (the app's default when it names none) leaves it as it is,
+  // so the routing queue sends nothing; any other is written whole
+  assert.equal(withBudget(64_000)(base), base)
+  const open = { ...base, budget: { ceiling: null } }
+  assert.equal(withBudget(null)(open), open)
+  const capped = { ...base, budget: { ceiling: 32_000 } }
+  assert.equal(withBudget(32_000)(capped), capped)
+  assert.deepEqual(withBudget(64_000)(capped), { ...base, budget: { ceiling: 64_000 } })
+  assert.deepEqual(withBudget(null)(base), { ...base, budget: { ceiling: null } })
   const staged: Routing = { ...base, stages: {}, stageHats: { narrate: HatId.make("h2") } }
   assert.deepEqual(withStageHat("polish", HatId.make("h3"))(staged), {
     ...base,
