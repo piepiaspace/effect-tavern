@@ -15,7 +15,7 @@ import {
   StateSpec,
   type CompiledState,
 } from "../state.ts"
-import { authoredPatch } from "../state-authority.ts"
+import { landOp } from "../state-authority.ts"
 import type { CompiledLogic } from "../state-check.ts"
 import { actSeed } from "../turn-fold.ts"
 import {
@@ -52,26 +52,30 @@ export const computeLogicAct = (
   }
 }
 
-/** A player's own edit: every op lands on a path the shape has, a required field is never removed, nothing card.logic
- *  alone writes changes (state-authority.ts), and the state after it is valid. Returns the patch to keep: the change it
- *  makes. Throws StateError. */
+/** A player's own edit: every op lands on a path the shape has, completed as a write by anyone but card.logic is
+ *  (state-authority.ts: what card.logic owns under it filled, never moved), a required field is never removed, and the
+ *  state after it is valid. Returns the ops to keep, as given but for the owned values they restated (an op that only
+ *  restates one is not kept), and the state they leave. Throws StateError. */
 export const validateSetFieldPatches = (
   compiledState: CompiledState,
   currentState: Schema.Json,
   patches: readonly JsonPatch.JsonPatchOperation[],
-): JsonPatch.JsonPatch => {
+): { readonly patches: JsonPatch.JsonPatch; readonly state: Schema.Json } => {
   let landed = currentState
+  const kept: JsonPatch.JsonPatchOperation[] = []
   for (const op of patches) {
     // each op resolves on the state the ops before it leave: through the branch a union holds there
     const targetPath = op.path.endsWith("/-") ? op.path.slice(0, -2) + "/0" : op.path
     const node = compiledState.resolvePointer(targetPath, landed)
     if (!node) throw new StateError({ message: `${op.path}: unknown state path` })
+    const next = landOp(compiledState, landed, op, "write")
     if (op.op === "remove" && !node.optional)
       throw new StateError({ message: `${op.path}: cannot remove required state field` })
-    if (op.op === "add" || op.op === "replace") node.validate(op.value)
-    landed = applyPatch(landed, [op])
+    if (next.value !== undefined) node.validate(next.value)
+    if (next.kept) kept.push(next.kept)
+    landed = next.state
   }
-  return authoredPatch(compiledState, currentState, compiledState.validate(landed))
+  return { patches: kept, state: compiledState.validate(landed) }
 }
 
 const WorldSource = {
@@ -263,8 +267,7 @@ export const patchIn = (
 ): Effect.Effect<WorldStateOutput, CapabilityError> =>
   Effect.try({
     try: () => {
-      validateSetFieldPatches(world.compiled, input.state, input.patches)
-      return settledIn(world, applyPatch(input.state, input.patches))
+      return settledIn(world, validateSetFieldPatches(world.compiled, input.state, input.patches).state)
     },
     catch: refused("rejected"),
   })

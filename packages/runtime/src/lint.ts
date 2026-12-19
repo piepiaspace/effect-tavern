@@ -30,7 +30,7 @@ import {
   type ResolvedNode,
 } from "./state.ts"
 import { checkCondAgainstState, checkPatchAgainstState } from "./state-check.ts"
-import { logicOwnedUnwritten } from "./state-authority.ts"
+import { authorityLint } from "./state-authority.ts"
 import { dottedPath as dotted, schemaPathOf as schemaPath } from "./state-schema.ts"
 import { ANY } from "./state-walk.ts"
 import { checkKnotPipelines, checkStorybook } from "./storybook.ts"
@@ -638,7 +638,7 @@ const rules: Rule[] = [
       ),
     )
   },
-  logicOwnedUnwritten,
+  authorityLint,
   // A hidden field the player never sees and nothing reads is a switch wired to nothing.
   // When opaque author scripts (`card.logic` or scripted `card.views`) are present, stop guessing reads.
   (card, compiled) => {

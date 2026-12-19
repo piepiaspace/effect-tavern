@@ -25,6 +25,7 @@ import { fieldMeta, getAtPointer, type CompiledState } from "./state.ts"
 import type { CompiledLogic } from "./state-check.ts"
 import { settlePureDiverts, startKnots, type KnotId } from "./storybook.ts"
 import { tokens } from "./tokens.ts"
+import { foldOthers } from "./state-authority.ts"
 import { foldTurn, type Dropped, type Sources, type TurnFold } from "./turn-fold.ts"
 
 const title = (ref: string, state: Schema.Json): string | undefined => {
@@ -49,7 +50,8 @@ export interface Node {
 
 const folds = new WeakMap<CompiledState, (prev: Schema.Json, t: Sources) => TurnFold>()
 /** A node's fold under the state's shape: every folded state is one the shape admits, as each was when its write was
- *  checked. Each source is judged as a step: one whose patch, landed whole, would leave a state that fits one that
+ *  checked, and a write by anyone but card.logic lands completed on the state it lands on now (state-authority.ts
+ *  `foldOthers`). Each source is judged as a step: one whose patch, landed whole, would leave a state that fits one that
  *  does not (a fact before it changed: a record rerun switched the union branch it adds into) lands nothing, though a
  *  later source would fit again; the reason stays beside it for the Inspector (projection.ts `SourceView.dropped`), and
  *  the source stays stored, landing again once it fits. A state that already does not fit (the card's shape changed
@@ -72,7 +74,7 @@ export const foldIn = (compiled: CompiledState): ((prev: Schema.Json, t: Sources
     if (key) judged.set(key, reason)
     return reason ?? undefined
   }
-  const rules = { refuse: misfit }
+  const rules = { refuse: misfit, others: foldOthers(compiled) }
   const fold = (prev: Schema.Json, t: Sources): TurnFold => foldTurn(prev, t, rules)
   folds.set(compiled, fold)
   return fold

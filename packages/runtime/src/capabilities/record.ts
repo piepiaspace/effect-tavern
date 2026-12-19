@@ -20,7 +20,7 @@ import {
   StateSpec,
   type CompiledState,
 } from "../state.ts"
-import { refuseLogicWrites } from "../state-authority.ts"
+import { completeDraft } from "../state-authority.ts"
 import { catalogSelectionHints, validateCatalogChanges } from "../state-catalog.ts"
 import type { CompiledLogic } from "../state-check.ts"
 import { Catalog } from "../theater.ts"
@@ -164,10 +164,10 @@ export function executeRecord(
       ? (next: Schema.Json, prev: Schema.Json) => logic.normalize(next, prev, input.seed)
       : undefined
     /** The state the scene leaves, as patches: a draft merged over the prior state, or the whole state Code Mode
-     *  returns, baked alike. What card.logic owns is read, never written, here. */
+     *  returns, baked alike. What card.logic owns is completed by the harness, never written, here; its normalize runs
+     *  after. */
     const bake = (next: Schema.Json, events: readonly string[]): RecordOutput => {
-      refuseLogicWrites(compiled, base, next)
-      const patches = compiled.bakePatch(base, next, normalize)
+      const patches = compiled.bakePatch(base, completeDraft(compiled, base, next), normalize)
       validateCatalogChanges(compiled, base, applyPatch(base, patches), input.catalogs ?? [], gate)
       return { patches, events: [...events] }
     }
