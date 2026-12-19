@@ -52,6 +52,8 @@ func main() {
 		switch r.URL.Path {
 		case "/__db":
 			serveDB(w, r)
+		case "/__db/reset":
+			serveDBReset(w, r)
 		case "/__save":
 			serveSave(w, r)
 		default:

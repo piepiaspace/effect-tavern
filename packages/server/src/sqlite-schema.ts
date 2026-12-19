@@ -72,6 +72,10 @@ const steps: readonly (string | ((db: Database) => void))[] = [
 
 export const latest = baseline + steps.length
 
+/** Detect a fresh database stamped `user_version = 1` by the brief v1.0.0 release (already on the v34 schema). */
+export const isFlattenedV100 = (db: Database): boolean =>
+  (db.query("select name from pragma_table_info('story')").all() as { name: string }[]).some((c) => c.name === "policy")
+
 const initialize = (db: Database) => {
   db.exec("begin immediate")
   try {

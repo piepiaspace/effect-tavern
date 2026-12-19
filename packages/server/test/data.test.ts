@@ -320,6 +320,21 @@ test("Hot open reads only user_version and refuses newer libraries", () => {
     older.exec("pragma user_version = 24")
     older.close()
     assert.throws(() => open(file), /older than minimum supported/)
+    // A v1.0.0 database (user_version = 1 on the v34 schema with story.policy) self-heals to latest with zero data loss.
+    const v100 = new Database(file)
+    v100.exec("pragma user_version = 1")
+    v100.close()
+    const healed = open(file)
+    healed.close()
+    const stamped = new Database(file)
+    assert.equal(stamped.query("pragma user_version").values()[0][0], latest)
+    stamped.close()
+    // A genuine ancient v1 database (no story.policy) is still refused as LibraryOlder.
+    const ancientFile = join(dir, "ancient-v1.db")
+    const ancient = new Database(ancientFile)
+    ancient.exec("create table story (id integer primary key, card text not null); pragma user_version = 1;")
+    ancient.close()
+    assert.throws(() => open(ancientFile), /older than minimum supported/)
   } finally {
     rmSync(dir, { recursive: true, force: true })
   }

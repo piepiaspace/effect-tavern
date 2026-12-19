@@ -3,6 +3,7 @@ package main
 import (
 	"encoding/json"
 	"net/http/httptest"
+	"os"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -41,6 +42,49 @@ func TestCloseDBLifecycle(t *testing.T) {
 	openDB()
 	closeDB()
 	closeDB() // idempotent
+}
+
+func TestDBReset(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "tavern.db")
+	t.Setenv("TAVERN_DB", path)
+	openDB()
+	defer closeDB()
+
+	// Seed an old user_version and a marker table.
+	w := httptest.NewRecorder()
+	serveDB(w, httptest.NewRequest("POST", "/__db", strings.NewReader(`{"mode":"exec","sql":"create table old_data(v text); insert into old_data values ('keep'); pragma user_version = 24;"}`)))
+	if w.Code != 200 {
+		t.Fatalf("seed failed: %d %s", w.Code, w.Body.String())
+	}
+
+	// GET is refused.
+	wGet := httptest.NewRecorder()
+	serveDBReset(wGet, httptest.NewRequest("GET", "/__db/reset", nil))
+	if wGet.Code != 405 {
+		t.Fatalf("expected 405, got %d", wGet.Code)
+	}
+
+	// POST backs up the old file and reopens a fresh empty database.
+	wPost := httptest.NewRecorder()
+	serveDBReset(wPost, httptest.NewRequest("POST", "/__db/reset", nil))
+	if wPost.Code != 200 {
+		t.Fatalf("reset failed: %d %s", wPost.Code, wPost.Body.String())
+	}
+	var reply struct{ Backup string }
+	if err := json.Unmarshal(wPost.Body.Bytes(), &reply); err != nil || !strings.HasPrefix(reply.Backup, "tavern.db.v0-") {
+		t.Fatalf("unexpected reset reply: %s", wPost.Body.String())
+	}
+	if _, err := os.Stat(filepath.Join(dir, reply.Backup)); err != nil {
+		t.Fatalf("backup file missing: %v", err)
+	}
+
+	// Reopened DB has user_version = 0 and no old_data table.
+	wVer := httptest.NewRecorder()
+	serveDB(wVer, httptest.NewRequest("POST", "/__db", strings.NewReader(`{"mode":"rows","sql":"pragma user_version"}`)))
+	if wVer.Code != 200 || !strings.Contains(wVer.Body.String(), "[[0]]") {
+		t.Fatalf("expected fresh user_version 0, got %d %s", wVer.Code, wVer.Body.String())
+	}
 }
 
 func TestDBSearchFTS5Trigram(t *testing.T) {

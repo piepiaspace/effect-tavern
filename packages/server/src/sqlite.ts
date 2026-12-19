@@ -18,7 +18,7 @@ import { createSqliteContextPort } from "./sqlite-context.ts"
 import { mediaPointers } from "./sqlite-media.ts"
 import { nameStore } from "./sqlite-names.ts"
 import { gcSteps, parse, type Row } from "./sqlite-queries.ts"
-import { baseline, latest, upgrade } from "./sqlite-schema.ts"
+import { baseline, isFlattenedV100, latest, upgrade } from "./sqlite-schema.ts"
 import { storyStore } from "./sqlite-stories.ts"
 import { themesStore } from "./sqlite-themes.ts"
 import { pickRows, viewRows, type PickRows, type ViewRows } from "./sqlite-view.ts"
@@ -28,13 +28,18 @@ import { pickRows, viewRows, type PickRows, type ViewRows } from "./sqlite-view.
 export const openSqlite = (file: string, onClose?: () => void) => {
   const db = new Database(file, { create: true, strict: true })
   try {
-    const version = db.query<{ user_version: number }, []>("pragma user_version").get()!.user_version
-    if (version > latest) throw new LibraryNewer({ version, supported: latest })
-    if (version > 0 && version < baseline) throw new LibraryOlder({ version, supported: baseline, file })
-    if (version === 0) db.exec("pragma auto_vacuum=incremental")
+    const rawVersion = db.query<{ user_version: number }, []>("pragma user_version").get()!.user_version
+    if (rawVersion > latest) throw new LibraryNewer({ version: rawVersion, supported: latest })
+    if (rawVersion === 0) db.exec("pragma auto_vacuum=incremental")
     db.exec(
       "pragma journal_mode = wal; pragma synchronous = normal; pragma temp_store = memory; pragma busy_timeout = 5000; pragma foreign_keys = on;",
     )
+    let version = rawVersion
+    if (version === 1 && isFlattenedV100(db)) {
+      db.exec(`pragma user_version = ${latest}`)
+      version = latest
+    }
+    if (version > 0 && version < baseline) throw new LibraryOlder({ version, supported: baseline, file })
     upgrade(db, version)
   } catch (e) {
     db.close()

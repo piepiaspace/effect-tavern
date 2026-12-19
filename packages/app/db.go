@@ -8,12 +8,14 @@ import (
 	"database/sql"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"log"
 	"net/http"
 	"os"
 	"path/filepath"
 	"strings"
 	"sync"
+	"time"
 
 	"github.com/egoist/mygo"
 	_ "modernc.org/sqlite"
@@ -33,6 +35,7 @@ type dbCall struct {
 
 var (
 	dbMu    sync.Mutex
+	dbPath  string
 	db      *sql.DB
 	dbConn  *sql.Conn
 	dbStmts map[string]*sql.Stmt
@@ -66,6 +69,28 @@ func prepareLocked(ctx context.Context, query string) (*sql.Stmt, error) {
 	return stmt, nil
 }
 
+func openDBLocked(path string) error {
+	var err error
+	if db, err = sql.Open("sqlite", path); err != nil {
+		return err
+	}
+	db.SetMaxOpenConns(1)
+	if dbConn, err = db.Conn(context.Background()); err != nil {
+		db.Close()
+		db = nil
+		return err
+	}
+	if _, err = dbConn.ExecContext(context.Background(), "pragma synchronous = normal; pragma temp_store = memory; pragma busy_timeout = 5000;"); err != nil {
+		dbConn.Close()
+		dbConn = nil
+		db.Close()
+		db = nil
+		return err
+	}
+	dbPath = path
+	return nil
+}
+
 func openDB() {
 	path := os.Getenv("TAVERN_DB") // tests: a library of their own
 	if path == "" {
@@ -75,23 +100,14 @@ func openDB() {
 		}
 		path = filepath.Join(dir, "tavern.db")
 	}
-	var err error
-	if db, err = sql.Open("sqlite", path); err != nil {
-		log.Fatal(err)
-	}
-	db.SetMaxOpenConns(1)
-	if dbConn, err = db.Conn(context.Background()); err != nil {
-		log.Fatal(err)
-	}
-	if _, err = dbConn.ExecContext(context.Background(), "pragma synchronous = normal; pragma temp_store = memory; pragma busy_timeout = 5000;"); err != nil {
+	dbMu.Lock()
+	defer dbMu.Unlock()
+	if err := openDBLocked(path); err != nil {
 		log.Fatal(err)
 	}
 }
 
-// closeDB on quit: the last connection's close checkpoints the WAL into the file.
-func closeDB() {
-	dbMu.Lock()
-	defer dbMu.Unlock()
+func closeDBLocked() {
 	clearPreparedLocked()
 	if dbConn != nil {
 		dbConn.Close()
@@ -101,6 +117,50 @@ func closeDB() {
 		db.Close()
 		db = nil
 	}
+}
+
+// closeDB on quit: the last connection's close checkpoints the WAL into the file.
+func closeDB() {
+	dbMu.Lock()
+	defer dbMu.Unlock()
+	closeDBLocked()
+}
+
+// serveDBReset backs up an incompatible legacy library file beside itself and opens a fresh one, so desktop and
+// Android users who cannot reach the private data directory can recover in one click without losing the old file.
+func serveDBReset(w http.ResponseWriter, r *http.Request) {
+	w.Header().Set("Content-Type", "application/json")
+	if r.Method != http.MethodPost {
+		w.WriteHeader(http.StatusMethodNotAllowed)
+		json.NewEncoder(w).Encode(map[string]string{"error": "POST required"})
+		return
+	}
+	dbMu.Lock()
+	defer dbMu.Unlock()
+	if dbPath == "" {
+		w.WriteHeader(http.StatusServiceUnavailable)
+		json.NewEncoder(w).Encode(map[string]string{"error": "database not initialized"})
+		return
+	}
+	path := dbPath
+	closeDBLocked()
+	backup := fmt.Sprintf("%s.v0-%s.bak", path, time.Now().UTC().Format("20060102-150405"))
+	if _, err := os.Stat(path); err == nil {
+		if err := os.Rename(path, backup); err != nil {
+			_ = openDBLocked(path)
+			w.WriteHeader(http.StatusInternalServerError)
+			json.NewEncoder(w).Encode(map[string]string{"error": err.Error()})
+			return
+		}
+	}
+	_ = os.Remove(path + "-wal")
+	_ = os.Remove(path + "-shm")
+	if err := openDBLocked(path); err != nil {
+		w.WriteHeader(http.StatusInternalServerError)
+		json.NewEncoder(w).Encode(map[string]string{"error": err.Error()})
+		return
+	}
+	json.NewEncoder(w).Encode(map[string]string{"backup": filepath.Base(backup)})
 }
 
 // param: JSON numbers as SQLite would take them from bun:sqlite, integers as integers.
