@@ -96,6 +96,17 @@ export class LibraryNewer extends Schema.TaggedError<LibraryNewer>()("tavern/Lib
   }
 }
 
+export class LibraryOlder extends Schema.TaggedError<LibraryOlder>()("tavern/LibraryOlder", {
+  version: Num,
+  supported: Num,
+  file: OptStr,
+}) {
+  readonly code = "library-older" as const
+  override get message() {
+    return `library version ${this.version} is older than minimum supported ${this.supported}`
+  }
+}
+
 export class Unreachable extends Schema.TaggedError<Unreachable>()("tavern/Unreachable", { url: Str, cause: Defect }) {
   readonly code = "host-unreachable" as const
   override get message() {

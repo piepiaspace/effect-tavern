@@ -73,6 +73,14 @@ export const en: Table = {
     next: "Update to the latest version with tavern update, then start again.",
     kept: "Your data was not changed.",
   }),
+  "library-older": (f) => ({
+    what: "The data comes from an older 0.x tavern",
+    why: "1.0 upgrades directly from v0.35.0 onward and no longer bundles earlier migrations.",
+    next: f.file
+      ? `To keep your data, open it once in v0.35.0 first, then update again; otherwise move or remove ${f.file} and restart.`
+      : "To keep your data, open it once in v0.35.0 first, then update again; otherwise move or remove tavern.db and restart.",
+    kept: "Your data was not changed.",
+  }),
   "host-unreachable": () => ({
     what: "Cannot reach the tavern",
     why: "Nothing answers at that address: it is not running, or the address is wrong.",

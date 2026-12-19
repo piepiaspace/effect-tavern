@@ -9,7 +9,7 @@ import { once } from "node:events"
 import { createServer } from "node:http"
 import type { AddressInfo } from "node:net"
 import { Cause } from "effect"
-import { LibraryHeld, LibraryNewer } from "../src/errors.ts"
+import { LibraryHeld, LibraryNewer, LibraryOlder } from "../src/errors.ts"
 import { NoModel } from "@effect-tavern/provider/src/providers.ts"
 import { Refused } from "../src/shelf.ts"
 import {
@@ -154,6 +154,9 @@ test("the words never carry a status number, a protocol or an SDK's name; the fa
   )
   const newer = explain(new LibraryNewer({ version: 9, supported: 7 }), "en")
   assert.deepEqual([newer.code, newer.facts], ["library-newer", "user_version 9 > 7"])
+  const older = explain(new LibraryOlder({ version: 24, supported: 32, file: "/tmp/tavern.db" }), "en")
+  assert.deepEqual([older.code, older.facts], ["library-older", "user_version 24 < 32 /tmp/tavern.db"])
+  assert.match((older.next ?? []).join("\n"), /v0\.35\.0/)
   assert.equal(code(Cause.fail(new NoModel())), "no-model") // a Cause is squashed first
 })
 

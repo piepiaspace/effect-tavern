@@ -103,6 +103,11 @@ function domain(error: Domain, routeStatus: number): Diagnosis {
         facts: { code: error.code, message, version: error.version, supported: error.supported },
         httpStatus: 409,
       }
+    case "tavern/LibraryOlder":
+      return {
+        facts: { code: error.code, message, version: error.version, supported: error.supported, file: error.file },
+        httpStatus: 409,
+      }
     case "tavern/HostNotScripted":
       return { facts: { code: error.code, message, host: error.url }, httpStatus: 409 }
     case "tavern/Unreachable":

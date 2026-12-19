@@ -61,7 +61,7 @@ ${NAMES_TABLE_SQL};
 `
 
 // v0.35.0 shipped at user_version 32; keep only the v32 -> v34 upgrade steps for smooth in-app updates to 1.0.x.
-const baseline = 32
+export const baseline = 32
 // Step i upgrades a library from `baseline + i` to `baseline + i + 1` in one transaction.
 const steps: readonly (string | ((db: Database) => void))[] = [
   // v32 -> v33 (#348): causal node facts, told search, stage policy, and token window budget

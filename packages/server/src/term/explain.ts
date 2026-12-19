@@ -37,6 +37,9 @@ const factLine = (f: Facts, lang: Lang): string | undefined => {
     case "library-newer":
       parts.push(f.version !== undefined ? `user_version ${f.version} > ${f.supported ?? "?"}` : undefined)
       break
+    case "library-older":
+      parts.push(f.version !== undefined ? `user_version ${f.version} < ${f.supported ?? "?"}` : undefined, f.file)
+      break
     case "host-silent":
       parts.push(f.pid !== undefined ? `pid ${f.pid}` : undefined, f.file)
       break

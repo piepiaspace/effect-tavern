@@ -857,7 +857,7 @@ const tree = (world: World) => {
 /** The library cannot be reached (exit 3): held by another process, from a newer version, nothing answers at the
  *  tavern's address, its owner never said one, or MODEL=fake met a tavern on a real model. */
 const unreachable = (e: unknown) =>
-  ["library-held", "library-newer", "host-unreachable", "host-silent", "host-not-scripted"].includes(
+  ["library-held", "library-newer", "library-older", "host-unreachable", "host-silent", "host-not-scripted"].includes(
     String((e as { code?: unknown } | null)?.code),
   )
 

@@ -316,6 +316,10 @@ test("Hot open reads only user_version and refuses newer libraries", () => {
     newer.exec("pragma user_version = 999")
     newer.close()
     assert.throws(() => open(file), /newer than supported/)
+    const older = new Database(file)
+    older.exec("pragma user_version = 24")
+    older.close()
+    assert.throws(() => open(file), /older than minimum supported/)
   } finally {
     rmSync(dir, { recursive: true, force: true })
   }

@@ -10,6 +10,7 @@ export const ServerCode = Schema.Literals([
   "port-in-use",
   "library-held",
   "library-newer",
+  "library-older",
   "host-unreachable",
   "host-silent",
   "host-not-scripted",
