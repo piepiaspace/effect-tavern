@@ -5,13 +5,14 @@ import { fieldLabel, parseScopePath, type CompiledState } from "./state.ts"
 
 export type Label = (path: string) => string
 
-export const labels = (compiled: CompiledState): Label => {
-  const m = new Map(compiled.listFields().map((f) => [f.pointer, fieldLabel(f)]))
-  return (p) => {
+/** A state path in the words of the field it names (a list's item or a map's key too: its `x-label`, else the path). */
+export const labels =
+  (compiled: CompiledState): Label =>
+  (p) => {
     const parsed = parseScopePath(p)
-    return parsed.namespace === "state" ? (m.get(parsed.pointer) ?? p) : p
+    const node = parsed.namespace === "state" ? compiled.resolvePointer(parsed.pointer) : undefined
+    return node ? fieldLabel(node) : p
   }
-}
 
 const OP = { lt: "<", lte: "≤", gt: ">", gte: "≥" } as const
 const scalar = (v: unknown) =>

@@ -1,6 +1,6 @@
 // One walk of the state schema, for every reader that asks what holds at a place: the authority guard (state-authority.ts),
-// the visibility strip (`visibleState`, `visibleOps`) and the pointer resolution a write and `listFields` read (state.ts
-// `resolvePointer`, on the state the write lands on: the branch its value is in). A place is
+// the visibility strip (`visibleState`, `visibleOps`), the pointer resolution a write reads (state.ts `resolvePointer`, on
+// the state the write lands on: the branch its value is in) and the fields of a state (`fieldsOf`). A place is
 // reached through $ref, a union narrowed to the branch the value there matches, an object's properties or its open keys
 // (`additionalProperties`), and an array's items. Where no value fixes a union's branch (a path read on the schema alone,
 // a value no branch admits) every branch it could be is walked, so a mark on any of them is seen.
@@ -141,6 +141,79 @@ const walkValue = (
 
 const childValue = (v: unknown, token: string): unknown =>
   Array.isArray(v) ? v[Number(token)] : isObject(v) && Object.hasOwn(v, token) ? v[token] : undefined
+
+/** The token that stands for any item of a list and any value of a map in a field's path (`party.*.hp`). */
+export const ANY = "*"
+
+/** The fields of a state, one answer for every reader. A field is a place the walk stops at: anything but an object
+ *  with declared properties, whose properties (and any open keys) are its fields in turn; a field takes the group and
+ *  the hidden mark of the places it lies under, and an item or a value its list's or map's label when it has none. On the schema alone (`state` not given: the lint, fieldMeta, a
+ *  card's field listing) a union is every branch it could hold, null aside, so a nullable object's fields and each
+ *  branch's fields are fields at their paths, and a path several branches declare is one field. A list's items and a
+ *  map's values have no path of their own: their fields stand under `*` (`party.*.hp`, `trust.*`), and a reader
+ *  that needs a place keys such a field by each place a state fills (`filled`). On a value (the Inspector, a turn's
+ *  news, the start fields) the fields are those of the branch each value is in, and a list or a map is one field at its
+ *  own path, drawn whole; a property the value does not hold is read on the schema alone below it. */
+export const fieldsOf = (doc: SchemaDoc, ...at: [] | [state: unknown]): Place[] => {
+  const refs = doc.references
+  const onValue = at.length > 0
+  const out = new Map<string, Place>()
+  const go = (place: Place, v: unknown, trail: ReadonlySet<Rep>): void => {
+    const r = place.rep
+    const props = r._tag === "Objects" ? r.propertySignatures.map((p) => String(p.name)) : []
+    const open = r._tag === "Objects" ? r.indexSignatures.some((s) => deref(s.type, refs)._tag !== "Never") : false
+    // on a value a list or a map is one field, but the state itself is never a field: its keys and items are
+    const whole = onValue && !props.length && place.tokens.length > 0
+    const filledKeys = Array.isArray(v) ? v.map((_, i) => String(i)) : isObject(v) ? Object.keys(v) : []
+    const tokens: string[] =
+      trail.has(r) || whole
+        ? []
+        : r._tag === "Objects"
+          ? [...props, ...(!open ? [] : onValue ? filledKeys.filter((k) => !props.includes(k)) : [ANY])]
+          : r._tag === "Arrays"
+            ? onValue
+              ? filledKeys
+              : [...r.elements.map((_, i) => String(i)), ...(r.rest.length ? [ANY] : [])]
+            : []
+    if (!tokens.length) {
+      const key = tokensToPointer(place.tokens)
+      if (place.tokens.length && !out.has(key)) out.set(key, place)
+      return
+    }
+    const inherited = { group: place.annotations.group, hidden: place.annotations.hidden }
+    const below = new Set(trail).add(r)
+    for (const token of tokens) {
+      const step = childOf(r, refs, token)
+      const child = token === ANY ? undefined : childValue(v, token)
+      if (step)
+        for (const p of placesOf(refs, [...place.tokens, token], step, child)) {
+          const a = p.annotations
+          const group = a.group ?? inherited.group
+          const hidden = a.hidden || inherited.hidden
+          const label = a.label ?? (token === ANY ? place.annotations.label : undefined)
+          const marks = { ...(group && { group }), ...(hidden && { hidden }), ...(label && { label }) }
+          go({ ...p, annotations: { ...a, ...marks } }, child, below)
+        }
+    }
+  }
+  const state = onValue ? at[0] : undefined
+  for (const p of placesOf(refs, [], { rep: doc.representation, annotations: {}, optional: false }, state))
+    go(p, state, new Set())
+  return [...out.values()]
+}
+
+/** The places a field's path names in `value`: itself when it holds no `*`, else each item or key the value fills there. */
+export const filled = (pointer: string, value: unknown): string[] => {
+  if (!pointer.includes(ANY)) return [pointer]
+  const go = (rest: readonly string[], v: unknown, at: readonly string[]): string[][] => {
+    if (!rest.length) return [[...at]]
+    const [head, ...tail] = rest
+    if (head !== ANY) return v === undefined ? [] : go(tail, childValue(v, head), [...at, head])
+    const keys = Array.isArray(v) ? v.map((_, i) => String(i)) : isObject(v) ? Object.keys(v) : []
+    return keys.flatMap((k) => go(tail, childValue(v, k), [...at, k]))
+  }
+  return go(pointerToTokens(pointer), value, []).map(tokensToPointer)
+}
 
 /** The places a path leads to, each with the places it passed through on the way (itself last): read on `state`, a
  *  union on the way is the branch the value there is in; with no state, or where the path runs past what the state

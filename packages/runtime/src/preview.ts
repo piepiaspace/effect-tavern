@@ -834,7 +834,7 @@ export const previewNarrate = (opts: PreviewNarrateInput): PreviewNarrateResult 
         rejectedReads,
       },
     },
-    fields: compiledState.listFields().map((f) => ({
+    fields: compiledState.fieldsAt(overriddenState).map((f) => ({
       path: f.pointer,
       label: fieldLabel(f),
       type: f.kind,

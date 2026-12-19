@@ -95,13 +95,15 @@ test("the catalog view, the same block in the preview and the turn (#168)", asyn
     "field /foe  value",
     "field /bond  scale -30..100  cuts 0 8",
     "field /scene/place  value",
-    "field /scene/present  value",
-    "field /people  value",
+    "field /scene/present/*/name  value",
+    "field /scene/present/*/mood  steps calm | tense",
+    "field /people/*/name  value",
+    "field /people/*/note  value",
   ])
   assert.deepEqual(fields(await loadCard("yandao")), [
     "field /局势  gauge 0..10  cuts 6",
     "field /起点  steps 平静 | 血案",
-    "field /记事  value",
+    "field /记事/*  value",
   ])
   assert.deepEqual(openings(await loadCard("banxing"), player), ["greeting 0  {}  bands: -  windows: -"])
   assert.throws(() => view(yandao, player, { state: { 起点: "fight" } }))

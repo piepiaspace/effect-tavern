@@ -101,12 +101,23 @@ export const pointerToTokens = (path: string): readonly string[] => {
 
 /** A field's path as an author writes it: `scene.place`. */
 export const dottedPath = (pointer: string) => pointerToTokens(pointer).join(".")
-/** A field's place in the card: its node in the state schema. */
-export const schemaPathOf = (pointer: string) =>
-  "state.schema" +
-  pointerToTokens(pointer)
-    .map((t) => (/^\d+$|^-$/.test(t) ? ".items" : ".properties." + t))
-    .join("")
+/** A field's place in the card: its node in the state schema. An index, `-` or a list's `*` is its items; a map's `*`
+ *  (`isMap` of the path before it) is its `additionalProperties`. */
+export const schemaPathOf = (pointer: string, isMap: (pointer: string) => boolean = () => false) => {
+  const tokens = pointerToTokens(pointer)
+  return (
+    "state.schema" +
+    tokens
+      .map((t, i) =>
+        t === "*" && isMap(tokensToPointer(tokens.slice(0, i)))
+          ? ".additionalProperties"
+          : /^\d+$|^-$|^\*$/.test(t)
+            ? ".items"
+            : ".properties." + t,
+      )
+      .join("")
+  )
+}
 
 export const tokensToPointer = (tokens: readonly string[]): string =>
   tokens.length === 0 ? "" : "/" + tokens.map(JsonPointer.escapeToken).join("/")

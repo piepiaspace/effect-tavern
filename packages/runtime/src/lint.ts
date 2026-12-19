@@ -32,6 +32,7 @@ import {
 import { checkCondAgainstState, checkPatchAgainstState } from "./state-check.ts"
 import { logicOwnedUnwritten } from "./state-authority.ts"
 import { dottedPath as dotted, schemaPathOf as schemaPath } from "./state-schema.ts"
+import { ANY } from "./state-walk.ts"
 import { checkKnotPipelines, checkStorybook } from "./storybook.ts"
 import {
   catalogOfTheater,
@@ -261,6 +262,23 @@ const DIGITS = "0123456789".split("")
 const COMPARE = ["大于", "小于", "高于", "低于", "超过", "不足", "达到", "不到", ">=", "<=", "≥", "≤", ">", "<"]
 const DIGIT_ALT = `(${DIGITS.join("|")})`
 const DIGIT_OR_COMPARE_ALT = `(${[...DIGITS, ...COMPARE].map(escapeRe).join("|")})`
+/** A field's node in the state schema, a map's `*` its `additionalProperties`. */
+const fieldPath = (compiled: CompiledState, pointer: string) =>
+  schemaPath(pointer, (at) => compiled.resolvePointer(at)?.kind === "object")
+/** Whether `pointer` is at or under `field`, a `*` there any item or key. */
+const covers = (field: string, pointer: string) => {
+  const f = pointerToTokens(field)
+  const p = pointerToTokens(pointer)
+  return f.length <= p.length && f.every((t, i) => t === ANY || t === p[i])
+}
+
+/** How prose names a field: its dot path, a field under `*` by its list or map. */
+const proseName = (pointer: string) => {
+  const tokens = pointerToTokens(pointer)
+  const any = tokens.indexOf(ANY)
+  return (any < 0 ? tokens : tokens.slice(0, any)).join(".")
+}
+
 /** The lexicon `field-in-prose` scans the card's prose with: each field (its dot path) next to a digit or a comparison
  *  (2 patterns per field, #320). */
 export const fieldLexicon = (paths: readonly string[]): PolishRule[] =>
@@ -369,7 +387,7 @@ const rules: Rule[] = [
       const bands = f.annotations.bands
       if (!bands) continue
       const bad = (message: string) =>
-        out.push({ rule: "bad-band", level: "error", path: schemaPath(f.pointer) + ".x-bands", message })
+        out.push({ rule: "bad-band", level: "error", path: fieldPath(compiled, f.pointer) + ".x-bands", message })
       if (f.kind !== "integer" && f.kind !== "number") bad("bands need a numeric field")
       for (const [i, b] of bands.entries()) {
         if (!identifier.test(b.id) || bands.some((x, j) => x.id === b.id && j < i))
@@ -430,7 +448,7 @@ const rules: Rule[] = [
         .listFields()
         .flatMap((f) =>
           (f.annotations.bands ?? []).map((b, i): [string, string] => [
-            schemaPath(f.pointer) + ".x-bands[" + i + "].label",
+            fieldPath(compiled, f.pointer) + ".x-bands[" + i + "].label",
             b.label,
           ]),
         ),
@@ -636,11 +654,11 @@ const rules: Rule[] = [
     ]
     return compiled
       .listFields()
-      .filter((f) => f.annotations.hidden && !read.some((p) => p === f.pointer || p.startsWith(f.pointer + "/")))
+      .filter((f) => f.annotations.hidden && !read.some((p) => covers(f.pointer, p)))
       .map((f) => ({
         rule: "dead-field",
         level: "warn" as const,
-        path: schemaPath(f.pointer),
+        path: fieldPath(compiled, f.pointer),
         message: `${dotted(f.pointer)} is hidden and nothing reads it (no when, unlock, offer, heading or logic)`,
         hint: "read it in a condition, or drop the field",
       }))
@@ -682,7 +700,7 @@ const rules: Rule[] = [
             out.push({
               rule: "band-gap",
               level: "warn",
-              path: schemaPath(f.pointer),
+              path: fieldPath(compiled, f.pointer),
               message:
                 kind === "gap"
                   ? `no fiction variant on ${dotted(f.pointer)} holds at ${where} (variants: ${bands.map((x) => x.id).join(", ")})`
@@ -729,7 +747,7 @@ const rules: Rule[] = [
     prose(
       card,
       "field-in-prose",
-      fieldLexicon(compiled.listFields().map((f) => dotted(f.pointer))),
+      fieldLexicon([...new Set(compiled.listFields().map((f) => proseName(f.pointer)))].filter(Boolean)),
       "a field next to a number or a comparison",
       "the narrator never sees numbers: put the text in a fiction variant with `when`",
     ),
