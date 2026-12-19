@@ -2,7 +2,7 @@ import { Effect, JsonPatch, JsonSchema, Schema, SchemaRepresentation } from "eff
 import { withoutLogicOwned } from "./partial-json-schema.ts"
 import { isComplexRepresentation } from "./state-complexity.ts"
 import { renderTsSignature, schemaOf } from "./state-representation.ts"
-import { childOf, placesAt, visibleValue } from "./state-walk.ts"
+import { childOf, fieldsOf, filled, placesAt, visibleValue, type Place } from "./state-walk.ts"
 import {
   classify,
   compileJsonSchema,
@@ -106,7 +106,10 @@ export interface CompiledState {
   readonly validateEffect: (value: unknown) => Effect.Effect<Schema.Json, StateError>
   /** The place a path names, read on `state` when given (the branch each union on the way holds there; state-walk.ts). */
   readonly resolvePointer: (path: string, state?: Schema.Json) => ResolvedNode | undefined
+  /** The schema's fields, every branch's, a list's items and a map's values under `*` (state-walk.ts `fieldsOf`). */
   readonly listFields: () => readonly ResolvedNode[]
+  /** The fields a state shows: the branch each value is in, a list or a map whole (state-walk.ts `fieldsOf`). */
+  readonly fieldsAt: (state: unknown) => readonly ResolvedNode[]
   readonly visibleState: (state: Schema.Json) => Schema.Json
   readonly newsState: (state: Schema.Json) => Schema.Json
   readonly newsStateText: (state: Schema.Json) => string | undefined
@@ -132,27 +135,37 @@ export interface FieldMeta {
   readonly bandLabel?: string
 }
 
+const bandIn = (bands: readonly StateBand[] | undefined, value: unknown): StateBand | undefined => {
+  if (typeof value !== "number" || !Number.isFinite(value)) return undefined
+  let active: StateBand | undefined
+  for (const band of bands ?? []) if (value >= band.min) active = band
+  return active
+}
+
 /** Every field's metadata on one state, keyed by its pointer and by its dot path (`meta.好感度.band` in a Cond or a
- *  view, `meta["/好感度"]` in code). One reading for the fold's Conds and the views. */
+ *  view, `meta["/好感度"]` in code): a field of every branch, a field under `*` at each place the state fills
+ *  (`meta.party.0.hp.band`). One reading for the fold's Conds and the views. */
 export const fieldMeta = (compiled: CompiledState, state: unknown): Record<string, FieldMeta> => {
   const out: Record<string, FieldMeta> = {}
-  for (const f of compiled.listFields()) {
-    const value = getAtPointer(state, f.pointer)
-    const band = compiled.bandOf(f.pointer, value)
-    const ratio =
-      typeof value === "number" && f.min !== undefined && f.max !== undefined && f.max > f.min
-        ? (Math.min(f.max, Math.max(f.min, value)) - f.min) / (f.max - f.min)
-        : undefined
-    const entry: FieldMeta = {
-      label: fieldLabel(f),
-      ...(f.min !== undefined && { min: f.min }),
-      ...(f.max !== undefined && { max: f.max }),
-      ...(ratio !== undefined && { ratio }),
-      ...(band && { band: band.id, bandLabel: band.label }),
+  for (const field of compiled.listFields())
+    for (const pointer of filled(field.pointer, state)) {
+      const f = { ...field, pointer }
+      const value = getAtPointer(state, pointer)
+      const band = bandIn(f.annotations.bands, value)
+      const ratio =
+        typeof value === "number" && f.min !== undefined && f.max !== undefined && f.max > f.min
+          ? (Math.min(f.max, Math.max(f.min, value)) - f.min) / (f.max - f.min)
+          : undefined
+      const entry: FieldMeta = {
+        label: fieldLabel(f),
+        ...(f.min !== undefined && { min: f.min }),
+        ...(f.max !== undefined && { max: f.max }),
+        ...(ratio !== undefined && { ratio }),
+        ...(band && { band: band.id, bandLabel: band.label }),
+      }
+      out[f.pointer] = entry
+      out[pointerToTokens(f.pointer).join(".")] = entry
     }
-    out[f.pointer] = entry
-    out[pointerToTokens(f.pointer).join(".")] = entry
-  }
   return out
 }
 
@@ -273,68 +286,23 @@ export const compileState = (spec: StateSpec = EMPTY_STATE_SPEC): CompiledState 
     return bySchema.get(key)
   }
 
-  let cachedFields: readonly ResolvedNode[] | undefined
-  const listFields = (): readonly ResolvedNode[] => {
-    if (cachedFields) return cachedFields
-    const out: ResolvedNode[] = []
-    const walk = (
-      rep: SchemaRepresentation.Representation,
-      tokens: readonly string[],
-      inheritedGroup?: string,
-      inheritedHidden?: boolean,
-      seen = new Set<string>(),
-    ) => {
-      if (rep._tag === "Reference") {
-        if (seen.has(rep.$ref)) return
-        const target = representation.references[rep.$ref]
-        if (!target) return
-        const nextSeen = new Set(seen)
-        nextSeen.add(rep.$ref)
-        walk(target, tokens, inheritedGroup, inheritedHidden, nextSeen)
-        return
-      }
-      const cur = deref(rep, representation.references)
-      if (cur._tag !== "Objects") return
-      for (const prop of cur.propertySignatures) {
-        const key = String(prop.name)
-        const nextTokens = [...tokens, key]
-        const resolved = resolvePointer(tokensToPointer(nextTokens))
-        if (!resolved) continue
-        const group = resolved.annotations.group ?? inheritedGroup
-        const hidden = resolved.annotations.hidden || inheritedHidden || undefined
-        const node: ResolvedNode = {
-          ...resolved,
-          annotations: {
-            ...resolved.annotations,
-            ...(group ? { group } : {}),
-            ...(hidden ? { hidden: true } : {}),
-          },
-        }
-        if (node.kind === "object") {
-          const objRep = deref(node.rep, representation.references)
-          if (objRep._tag === "Objects" && objRep.propertySignatures.length > 0) {
-            walk(objRep, nextTokens, group, hidden, seen)
-            continue
-          }
-        }
-        out.push(node)
-      }
-    }
-    walk(representation.representation, [])
-    cachedFields = out
-    return out
+  // A field is its path read on the schema alone (a variant's tag offers every branch's), with the group, hidden mark
+  // and label its walk inherited: on a state the walk picks which fields there are, not what each one declares.
+  const fieldNode = (p: Place): ResolvedNode[] => {
+    const node = resolvePointer(tokensToPointer(p.tokens))
+    if (!node) return []
+    const { group, hidden, label } = p.annotations
+    const marks = { ...(group && { group }), ...(hidden && { hidden }), ...(label && { label }) }
+    return [{ ...node, annotations: { ...node.annotations, ...marks } }]
   }
+  let cachedFields: readonly ResolvedNode[] | undefined
+  const listFields = (): readonly ResolvedNode[] => (cachedFields ??= fieldsOf(representation).flatMap(fieldNode))
+  const fieldsAt = (state: unknown): readonly ResolvedNode[] => fieldsOf(representation, state).flatMap(fieldNode)
 
   const visibleState = (state: Schema.Json): Schema.Json => visibleValue(representation, state)
 
-  const bandOf = (path: string, value: unknown): StateBand | undefined => {
-    if (typeof value !== "number" || !Number.isFinite(value)) return undefined
-    const bands = resolvePointer(path)?.annotations.bands
-    if (!bands?.length) return undefined
-    let active: StateBand | undefined
-    for (const band of bands) if (value >= band.min) active = band
-    return active
-  }
+  const bandOf = (path: string, value: unknown): StateBand | undefined =>
+    bandIn(resolvePointer(path)?.annotations.bands, value)
 
   const bakePatch = (
     base: Schema.Json,
@@ -372,6 +340,7 @@ export const compileState = (spec: StateSpec = EMPTY_STATE_SPEC): CompiledState 
     validateEffect,
     resolvePointer,
     listFields,
+    fieldsAt,
     visibleState,
     newsState: (raw) => (isEmpty ? {} : newsState(visInit(), visibleState(raw))),
     newsStateText: (raw) => (isEmpty ? undefined : formatNewsState(visInit(), visibleState(raw))),

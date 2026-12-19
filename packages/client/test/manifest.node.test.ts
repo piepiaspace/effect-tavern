@@ -116,6 +116,29 @@ test("what each chip lists when tapped: fields by label, the lore's size, the op
   assert.deepEqual(openingTags(yandao, route), ["起点 = 血案", "局势 = 7"]) // a hidden field is no tag
   assert.equal(openingTag(yandao, { text: "x", patches: [{ op: "replace", path: "/局势", value: 7 }] }), "局势 = 7")
   assert.equal(openingTag(yandao, { text: "x" }), undefined)
+  // a hidden field inside a nullable object is no tag either, nor a part of the value an opening writes whole
+  const lair = view({
+    state: state({
+      boss: {
+        anyOf: [
+          {
+            type: "object",
+            properties: { name: { type: "string" }, lair: { type: "string", "x-hidden": true } },
+            additionalProperties: false,
+          },
+          { type: "null" },
+        ],
+      },
+    }),
+  })
+  const den = {
+    text: "x",
+    patches: [
+      { op: "replace", path: "/boss", value: { name: "狼王", lair: "北岭" } },
+      { op: "replace", path: "/boss/lair", value: "南岭" },
+    ],
+  } as const
+  assert.deepEqual(openingTags(lair, den), ['boss = {"name":"狼王"}'])
   assert.equal(admitsOpening(yandao, bloody, ""), true)
   assert.equal(admitsOpening(yandao, bloody, "盐津 血案"), true) // matches across prose and state tag
   assert.equal(admitsOpening(yandao, bloody, "盐津 -血案"), false) // `-` negates
