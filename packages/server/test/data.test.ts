@@ -321,6 +321,49 @@ test("Hot open reads only user_version and refuses newer libraries", () => {
   }
 })
 
+test("v0.35.0 (user_version 32) library upgrades cleanly to latest (34)", () => {
+  const dir = mkdtempSync(join(tmpdir(), "tavern-v32-upgrade-"))
+  const file = join(dir, "tavern.db")
+  try {
+    open(file).close()
+    const raw = new Database(file)
+    // Simulate a v0.35.0 (user_version 32) database: story.dreaming instead of policy, routing.foldThreshold, legacy node shape + handoff.
+    raw.exec(`
+      alter table story drop column policy;
+      alter table story add column dreaming integer;
+      insert into story (id, card, updated, dreaming) values (1, 'c1', 1, 0);
+      insert into node (story, id, parent, json) values (1, 0, null, '${JSON.stringify({
+        id: 0,
+        parent: null,
+        input: { text: "hello" },
+        reply: [{ type: "text", text: "scene" }],
+        patches: [{ op: "add", path: "/x", value: 1 }],
+        end: "end",
+        handoff: { text: "old" },
+      })}');
+      insert into routing (id, json) values (1, '{"foldThreshold":0.5}');
+      pragma user_version = 32;
+    `)
+    raw.close()
+
+    const upgraded = open(file)
+    try {
+      assert.deepEqual(upgraded.stories.get(StoryId.make(1))?.policy, { dream: false })
+      const node = upgraded.store<L.Noded & Record<string, unknown>>(StoryId.make(1)).read()!.nodes[0]
+      assert.equal(node["proseStatus"], "generated")
+      assert.equal(node["handoff"], undefined)
+      assert.deepEqual(node["record"], { patches: [{ op: "add", path: "/x", value: 1 }], events: [] })
+    } finally {
+      upgraded.close()
+    }
+    const verify = new Database(file)
+    assert.equal(verify.query("pragma user_version").values()[0][0], latest)
+    verify.close()
+  } finally {
+    rmSync(dir, { recursive: true, force: true })
+  }
+})
+
 // The default pack (#239): a fresh library is seeded with the first-party pack once, at creation, marked the default;
 // one whose player deleted every pack stays empty.
 test("The default pack (#239)", () => {

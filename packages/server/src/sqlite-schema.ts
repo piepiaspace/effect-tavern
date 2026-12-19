@@ -1,15 +1,17 @@
-// The library's 1.0.0 baseline schema and version walk. A fresh file (`user_version = 0`) is initialized to the
-// baseline in one transaction (`initialize`), including the seeded starter writing pack and its initial checkpoint.
-// Any future schema change appends a new step to `steps` and advances `latest`, never editing `schema` (a stamped
-// library skips `initialize`).
+// The library's 1.0.0 schema and version walk. A fresh file (`user_version = 0`) is initialized directly to the
+// current `latest` schema in one transaction (`initialize`), including the seeded starter writing pack and its initial
+// checkpoint. Libraries from v0.35.0 (`user_version = 32`) upgrade cleanly through `steps` up to `latest`; any future
+// schema change appends a new step to `steps`, never editing `schema` (a stamped library skips `initialize`).
 import { createStarterPack } from "@effect-tavern/runtime/src/starter-pack.ts"
 import { Database } from "bun:sqlite"
 import { checkpointObject, checkpointValue } from "./checkpoint.ts"
+import { migrateCausalNodes } from "./sqlite-causal-nodes.ts"
 import { CHECKPOINT_TABLES_SQL, initialPackAnchor } from "./sqlite-checkpoints.ts"
 import { MEDIA_TABLES_SQL } from "./sqlite-media.ts"
 import { NAMES_TABLE_SQL } from "./sqlite-names.ts"
 import { NOTE_REF_SQL } from "./sqlite-notes.ts"
-import { SEARCH_TABLES_SQL } from "./sqlite-search.ts"
+import { migrateToldSearch, SEARCH_TABLES_SQL } from "./sqlite-search.ts"
+import { migrateRecentWindow, migrateStoryPolicy, migrateWindowBudget } from "./sqlite-story-policy.ts"
 import { THEME_TABLES_SQL } from "./sqlite-themes.ts"
 
 const schema = `
@@ -58,9 +60,15 @@ ${MEDIA_TABLES_SQL}
 ${NAMES_TABLE_SQL};
 `
 
-const baseline = 1
+// v0.35.0 shipped at user_version 32; keep only the v32 -> v34 upgrade steps for smooth in-app updates to 1.0.x.
+const baseline = 32
 // Step i upgrades a library from `baseline + i` to `baseline + i + 1` in one transaction.
-const steps: readonly (string | ((db: Database) => void))[] = []
+const steps: readonly (string | ((db: Database) => void))[] = [
+  // v32 -> v33 (#348): causal node facts, told search, stage policy, and token window budget
+  (db) => [migrateCausalNodes, migrateToldSearch, migrateStoryPolicy, migrateWindowBudget].forEach((step) => step(db)),
+  // v33 -> v34 (#350): install-wide recent transcript ceiling, drop story.budget and node.handoff
+  migrateRecentWindow,
+]
 
 export const latest = baseline + steps.length
 
@@ -73,7 +81,7 @@ const initialize = (db: Database) => {
     db.query("insert into pack_default (id, pack) values (1, ?)").run(id)
     const anchor = checkpointObject(checkpointValue("pack", { id, name, ...rest }))
     for (const step of initialPackAnchor(id, anchor)) db.query(step.sql).run(...(step.params ?? []))
-    db.exec(`pragma user_version = ${baseline}; commit`)
+    db.exec(`pragma user_version = ${latest}; commit`)
   } catch (e) {
     db.exec("rollback")
     throw e
@@ -82,8 +90,15 @@ const initialize = (db: Database) => {
 
 export const upgrade = (db: Database, version: number) => {
   if (version === latest) return
-  if (version < baseline) initialize(db)
-  for (let v = Math.max(version, baseline); v < latest; v++) {
+  if (version === 0) {
+    initialize(db)
+    return
+  }
+  if (version < baseline)
+    throw new Error(
+      `library version ${version} is from an unsupported pre-v0.35.0 release (minimum supported: ${baseline})`,
+    )
+  for (let v = version; v < latest; v++) {
     const step = steps[v - baseline]
     db.exec("begin immediate")
     try {

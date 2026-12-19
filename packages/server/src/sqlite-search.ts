@@ -94,6 +94,49 @@ end;`
 export const SPACE =
   "char(9, 10, 11, 12, 13, 32, 160, 5760, 8192, 8193, 8194, 8195, 8196, 8197, 8198, 8199, 8200, 8201, 8202, 8232, 8233, 8239, 8287, 12288, 65279)"
 
+/** v33 (#348), in the cut's one step after `migrateCausalNodes` (it reads the nodes' new shape): a node's told lines
+ *  beside its text, note and prose, `historyOf`'s told lines in SQL (pre narrative, then the facts when the prose is blank, then each
+ *  act's narrative, a line each), and the FTS index rebuilt over all four. */
+export const migrateToldSearch = (db: Database) => {
+  const columns = db.query("select name from pragma_table_info('node_text')").all() as { name: string }[]
+  if (!columns.some((c) => c.name === "told")) db.exec("alter table node_text add column told text not null default ''")
+  db.exec(`
+drop trigger if exists node_text_ai;
+drop trigger if exists node_text_ad;
+drop trigger if exists node_text_au;
+drop table if exists node_fts;
+update node_text set told = coalesce((select group_concat(line, char(10)) from (
+  select x.value as line from node n, json_each(n.json, '$.pre.narrative') x
+    where n.story = node_text.story and n.id = node_text.node
+  union all
+  select trim(json_extract(n.json, '$.facts'), ${SPACE}) from node n
+    where n.story = node_text.story and n.id = node_text.node and trim(node_text.prose, ${SPACE}) = ''
+      and trim(coalesce(json_extract(n.json, '$.facts'), ''), ${SPACE}) != ''
+  union all
+  select x.value from node n, json_each(n.json, '$.amendments') a, json_each(a.value, '$.narrative') x
+    where n.story = node_text.story and n.id = node_text.node and json_extract(a.value, '$.kind') = 'act'
+)), '');
+create virtual table node_fts using fts5(
+  text, note, prose, told,
+  content='node_text',
+  content_rowid='id',
+  tokenize='trigram'
+);
+insert into node_fts(node_fts) values('rebuild');
+create trigger node_text_ai after insert on node_text begin
+  insert into node_fts(rowid, text, note, prose, told) values (new.id, new.text, new.note, new.prose, new.told);
+end;
+create trigger node_text_ad after delete on node_text begin
+  insert into node_fts(node_fts, rowid, text, note, prose, told) values ('delete', old.id, old.text, old.note, old.prose, old.told);
+end;
+create trigger node_text_au after update on node_text
+when old.text is not new.text or old.note is not new.note or old.prose is not new.prose or old.told is not new.told begin
+  insert into node_fts(node_fts, rowid, text, note, prose, told) values ('delete', old.id, old.text, old.note, old.prose, old.told);
+  insert into node_fts(rowid, text, note, prose, told) values (new.id, new.text, new.note, new.prose, new.told);
+end;
+`)
+}
+
 const MATCH_EXPR =
   "(instr(lower(nt.text), ?1) > 0 or instr(lower(nt.note), ?1) > 0 or instr(lower(nt.prose), ?1) > 0 or instr(lower(nt.told), ?1) > 0)"
 
