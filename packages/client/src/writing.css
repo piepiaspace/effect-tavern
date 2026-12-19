@@ -17,10 +17,6 @@
     min-height: 0;
   }
 }
-.wstrip {
-  display: flex;
-  gap: var(--space-3);
-}
 
 /* Pill tabs (packs.tsx) */
 .wtabs {
@@ -198,6 +194,15 @@
 .pack-badge {
   background: var(--alpha-1);
 }
+.wpack-pop:not([data-presentation="sheet"]) {
+  width: min(18rem, calc(100vw - 2rem));
+}
+.wpack-pop[data-presentation="sheet"] {
+  padding: var(--space-3) var(--space-3) max(var(--safe-bottom), var(--space-4));
+  .writing-pick {
+    min-height: 44px;
+  }
+}
 
 /* Switchboard cards */
 .sw-grid {
@@ -233,6 +238,22 @@
 .sw-preview-btn {
   color: inherit;
   transition: color var(--dur-1) var(--ease);
+}
+
+/* Policy groups (policy-fields.tsx) */
+.policy-groups {
+  container-type: inline-size;
+}
+.policy-grid {
+  grid-template-columns: minmax(0, 1fr);
+}
+@container (width >= 31rem) {
+  .policy-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .policy-lead {
+    grid-column: 1;
+  }
 }
 
 /* Outputs column */
@@ -291,11 +312,6 @@
     flex: 1 1 auto;
     height: 32px;
     padding-inline: var(--space-2);
-  }
-}
-@container stage (width >= 40rem) {
-  .sw-grid {
-    gap: var(--space-3);
   }
 }
 @container stage (width >= 56rem) {

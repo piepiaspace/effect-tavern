@@ -275,9 +275,7 @@ export const starStory = (id: StoryId, starred: boolean): Promise<void> => patch
 export const followStoryPersona = (id: StoryId): Promise<void> => stage.wrote(patchStory(id, { follow: true }))
 export const pickStoryPersona = (id: StoryId, persona: PersonaId | null): Promise<void> =>
   stage.wrote(patchStory(id, { persona }))
-/** This story's window ceiling (runtime budget.ts; null: the install's), and its stage policy, whole (null: the card's). */
-export const setStoryBudget = (id: StoryId, budget: RoutePayload<"PATCH /stories/:id">["budget"]): Promise<void> =>
-  stage.wrote(patchStory(id, { budget }))
+/** This story's stage policy, whole (null: the card's). */
 export const setStoryPolicy = (id: StoryId, policy: PipelinePolicy | null): Promise<void> =>
   stage.wrote(patchStory(id, { policy }))
 /** The manager's search: the stories whose turns hold `q`, as hits by story (stories.ts `Hit`). */

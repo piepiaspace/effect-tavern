@@ -4,6 +4,7 @@ import { PALETTE_TAGS, type PackEntry, type PaletteTag } from "@effect-tavern/ru
 import { expand } from "@effect-tavern/runtime/src/names.ts"
 import { Button } from "@ui-sdk/solid/button"
 import { Listbox, ListboxItem } from "@ui-sdk/solid/listbox"
+import { createPopoverController, Popover, PopoverContent, PopoverTrigger } from "@ui-sdk/solid/popover"
 import { Toggle, ToggleGroup } from "@ui-sdk/solid/toggle"
 import { createEffect, createMemo, createSignal, For, onSettled, Show } from "solid-js"
 import { read } from "./bridge.ts"
@@ -15,13 +16,13 @@ import { close } from "./pages.ts"
 import { pendingTable } from "./pending.ts"
 import { policyWith, PolicyRows } from "./policy-fields.tsx"
 import { previewFromPlay } from "./prompt-tree-state.ts"
-import { StoryBudget } from "./story-budget.tsx"
 import { openSettings } from "./settings-navigation.ts"
 import { activeOf, tabs } from "./tab-state.ts"
 import { card } from "./card-view.ts"
 import { cardTitle, isFreeChat, packs, stories } from "./library.ts"
 import { log, storyPlan } from "./turn-state.ts"
 import { onCardPage, pendingLocalWrite, pickLocalPack, pickStoryPack, setStoryPolicy, toggleAsset } from "./wire.ts"
+import { wide } from "./viewport.ts"
 import { OutputsSection, type Output } from "./writing-outputs.tsx"
 
 function palette(entries: readonly PackEntry[]) {
@@ -157,7 +158,7 @@ export const WritingPage = () => {
     setError("")
     write.catch(failed)
   }
-  const picker = dialogHandle()
+  const picker = createPopoverController()
   const choice = () => (story() === undefined ? view()?.local.pack : view()?.pack)
   const key = (id: string | null | undefined) => JSON.stringify(id) ?? "follow"
   const options = createMemo(() => [
@@ -189,8 +190,8 @@ export const WritingPage = () => {
   return (
     <div class="inspect wpage overscroll-contain text-body" ref={pageEl}>
       <article class="wsheet w-full max-w-[76rem] mx-auto grid" aria-label={t("writing.title")}>
-        <div class="wleft flex flex-col min-w-0 min-h-0 gap-4">
-          <header class="whead flex flex-none items-center gap-2">
+        <div class="wleft flex flex-col min-w-0 min-h-0 gap-3">
+          <header class="whead flex flex-none flex-wrap items-center gap-2">
             <Button
               type="button"
               class="icon"
@@ -206,15 +207,97 @@ export const WritingPage = () => {
               {isFreeChat(view()) ? t("writing.freeChatTitle") : t("writing.title")}
             </h1>
             <Show when={cardTitle(view())}>{(name) => <span class="tag clip">{name()}</span>}</Show>
-            <Button
-              type="button"
-              class="icon ms-auto"
-              aria-label={t("promptTree.preview")}
-              data-tip={t("promptTree.preview")}
-              onClick={() => void preview()}
-            >
-              <Stack />
-            </Button>
+            <div class="ms-auto flex items-center gap-1.5 min-w-0">
+              <Show
+                when={canChoose()}
+                fallback={
+                  <span class="pack-badge inline-flex items-center max-w-[14rem] gap-1 h-7 px-3 rounded-pill text-ink text-footnote font-[550]">
+                    <span class="truncate">{selectedName()}</span>
+                  </span>
+                }
+              >
+                <Popover
+                  controller={picker}
+                  presentation={wide() ? "popover" : "sheet"}
+                  onOpenChange={(open) => {
+                    if (open) blurField()
+                  }}
+                >
+                  <PopoverTrigger
+                    type="button"
+                    class="pack-badge inline-flex items-center max-w-[14rem] gap-1 h-7 px-3 rounded-pill text-ink text-footnote font-[550]"
+                    aria-label={t("writing.pickPack")}
+                  >
+                    <Show when={selected()?.default}>
+                      <StarFill class="size-3 flex-none opacity-[0.78]" aria-hidden="true" />
+                    </Show>
+                    <span class="truncate">{selectedName()}</span>
+                    <Caret class="size-3 flex-none opacity-[0.78]" aria-hidden="true" />
+                  </PopoverTrigger>
+                  <PopoverContent
+                    class="popup-list wpack-pop flex flex-col p-2 gap-1.5"
+                    aria-label={t("settings.packs")}
+                    side="bottom"
+                    align="end"
+                    sideOffset={6}
+                    collisionPadding={8}
+                  >
+                    <Listbox
+                      class="writing-picks max-h-[min(18rem,50dvh)] overflow-y-auto"
+                      aria-label={t("writing.packChoices")}
+                      activation="manual"
+                      loop
+                      deselectable
+                      value={key(choice())}
+                      onValueChange={choose}
+                    >
+                      <For each={options()} keyed={(option) => key(option.id)}>
+                        {(option) => (
+                          <ListboxItem class="writing-pick" value={key(option().id)}>
+                            <span class="inline-flex items-center gap-1 min-w-0">
+                              <Show when={option().star}>
+                                <StarFill class="size-3 flex-none opacity-[0.78]" aria-hidden="true" />
+                              </Show>
+                              <span class="truncate">{option().title}</span>
+                            </span>
+                            <span class="inline-flex items-center gap-2">
+                              <Show when={option().star}>
+                                <span class="tag">{t("common.default")}</span>
+                              </Show>
+                              <Check class="writing-pick-check size-[14px] flex-none text-ink" aria-hidden="true" />
+                            </span>
+                            <Show when={option().id === undefined}>
+                              <small>{writingLine(list().find((p) => p.default)?.id, list())}</small>
+                            </Show>
+                          </ListboxItem>
+                        )}
+                      </For>
+                    </Listbox>
+                    <div class="flex justify-end pt-0.5">
+                      <Button
+                        type="button"
+                        class="btn sm ghost"
+                        onClick={() => {
+                          picker.close()
+                          openSettings("packs", selected()?.id)
+                        }}
+                      >
+                        {t("writing.managePacks")} <Next aria-hidden="true" />
+                      </Button>
+                    </div>
+                  </PopoverContent>
+                </Popover>
+              </Show>
+              <Button
+                type="button"
+                class="icon"
+                aria-label={t("promptTree.preview")}
+                data-tip={t("promptTree.preview")}
+                onClick={() => void preview()}
+              >
+                <Stack />
+              </Button>
+            </div>
           </header>
           <Show when={error()}>
             {(message) => (
@@ -223,46 +306,17 @@ export const WritingPage = () => {
               </p>
             )}
           </Show>
-          <div class="wstrip flex items-center justify-between flex-wrap gap-x-4 gap-y-2.5 flex-none min-w-0 py-3 px-4 rounded-card bg-surface-2 shadow-1">
-            <div class="flex items-center gap-2.5 min-w-0">
-              <span class="text-footnote font-semibold text-ink-2 flex-none">{t("settings.packs")}</span>
-              <Show
-                when={canChoose()}
-                fallback={
-                  <span class="pack-badge inline-flex items-center max-w-full gap-1 h-7 px-3 rounded-pill text-ink text-footnote font-[550]">
-                    <span class="truncate">{selectedName()}</span>
-                  </span>
-                }
-              >
-                <Button
-                  type="button"
-                  class="pack-badge inline-flex items-center max-w-full gap-1 h-7 px-3 rounded-pill text-ink text-footnote font-[550]"
-                  aria-label={t("writing.pickPack")}
-                  onClick={() => {
-                    blurField()
-                    void picker.open()
-                  }}
-                >
-                  <Show when={selected()?.default}>
-                    <StarFill class="size-3 flex-none opacity-[0.78]" aria-hidden="true" />
-                  </Show>
-                  <span class="truncate">{selectedName()}</span>
-                  <Caret class="size-3 flex-none opacity-[0.78]" aria-hidden="true" />
-                </Button>
-              </Show>
-            </div>
-          </div>
           <Show when={groups().length}>
-            <section class="flex flex-col flex-none min-h-0 gap-2" aria-label={t("writing.palette")}>
+            <section class="flex flex-col flex-none min-h-0 gap-1.5" aria-label={t("writing.palette")}>
               <h3>{t("writing.palette")}</h3>
               <div class="sw-grid grid grid-cols-[minmax(0,1fr)]">
                 <For each={groups()} keyed={(group) => group.tag}>
                   {(group) => (
                     <section
-                      class="sw-card flex flex-col min-w-0 gap-2 py-3 px-4 rounded-card bg-surface-2 shadow-1"
+                      class="sw-card flex flex-col min-w-0 gap-1 py-2 px-3.5 rounded-card bg-surface-2 shadow-1"
                       aria-label={paletteLabel(group().tag)}
                     >
-                      <div class="flex items-center flex-wrap justify-between gap-y-2 gap-x-3 min-w-0">
+                      <div class="flex items-center flex-wrap justify-between gap-y-1.5 gap-x-3 min-w-0">
                         <h4 class="sw-title flex-none text-footnote font-semibold text-ink-2">
                           {paletteLabel(group().tag)}
                         </h4>
@@ -273,7 +327,7 @@ export const WritingPage = () => {
                           onSelect={(id) => void selectInGroup(group(), id)}
                         />
                       </div>
-                      <div class="min-w-0 [block-size:2lh] text-caption text-ink-3 leading-body overflow-hidden">
+                      <div class="min-w-0 [block-size:1lh] text-caption text-ink-3 leading-body overflow-hidden">
                         <Show when={activeId(group())}>
                           {(id) => {
                             const entry = () => group().items.find((item) => item.id === id())
@@ -294,7 +348,7 @@ export const WritingPage = () => {
                                     void entryDetails.open()
                                   }}
                                 >
-                                  <span class="sw-sentence m-0 [font:inherit] wrap-anywhere">
+                                  <span class="sw-sentence block truncate m-0 [font:inherit]">
                                     {entryText(entry()!)}
                                   </span>
                                 </Button>
@@ -311,11 +365,12 @@ export const WritingPage = () => {
           </Show>
           <Show when={story()}>
             {(sid) => (
-              <section class="flex flex-col flex-none gap-2" aria-labelledby="writing-policy">
+              <section class="flex flex-col flex-none gap-1.5" aria-labelledby="writing-policy">
                 <h3 id="writing-policy">{t("policy.title")}</h3>
-                <div class="py-3 px-4 rounded-card bg-surface-2 shadow-1">
+                <div class="py-2.5 px-4 rounded-card bg-surface-2 shadow-1">
                   <PolicyRows
                     class="m-0"
+                    layout="grid"
                     label={t("policy.title")}
                     follow={t("policy.card")}
                     policy={storyPolicy(sid())}
@@ -326,7 +381,6 @@ export const WritingPage = () => {
               </section>
             )}
           </Show>
-          <StoryBudget story={story()} />
         </div>
         <OutputsSection pageEl={() => pageEl} on={outputOn} onToggle={(p) => void toggleOutput(p)} />
       </article>
@@ -362,53 +416,6 @@ export const WritingPage = () => {
             </>
           )}
         </Show>
-      </Modal>
-      <Modal controller={picker} title={t("settings.packs")}>
-        <div class="modal-body pt-2 px-3 pb-3">
-          <Listbox
-            class="writing-picks"
-            aria-label={t("writing.packChoices")}
-            activation="manual"
-            loop
-            deselectable
-            value={key(choice())}
-            onValueChange={choose}
-          >
-            <For each={options()} keyed={(option) => key(option.id)}>
-              {(option) => (
-                <ListboxItem class="writing-pick" value={key(option().id)}>
-                  <span class="inline-flex items-center gap-1 min-w-0">
-                    <Show when={option().star}>
-                      <StarFill class="size-3 flex-none opacity-[0.78]" aria-hidden="true" />
-                    </Show>
-                    <span class="truncate">{option().title}</span>
-                  </span>
-                  <span class="inline-flex items-center gap-2">
-                    <Show when={option().star}>
-                      <span class="tag">{t("common.default")}</span>
-                    </Show>
-                    <Check class="writing-pick-check size-[14px] flex-none text-ink" aria-hidden="true" />
-                  </span>
-                  <Show when={option().id === undefined}>
-                    <small>{writingLine(list().find((p) => p.default)?.id, list())}</small>
-                  </Show>
-                </ListboxItem>
-              )}
-            </For>
-          </Listbox>
-        </div>
-        <div class="modal-foot">
-          <Button
-            type="button"
-            class="btn sm ghost"
-            onClick={() => {
-              picker.close()
-              openSettings("packs", selected()?.id)
-            }}
-          >
-            {t("writing.managePacks")} <Next aria-hidden="true" />
-          </Button>
-        </div>
       </Modal>
     </div>
   )

@@ -115,7 +115,7 @@ export function OutputsSection(props: {
         }
       >
         <Carousel
-          class="flex flex-col flex-1 gap-3 min-w-0 min-h-0"
+          class="flex flex-col flex-1 gap-3 min-w-0 min-h-0 outline-none"
           aria-label={t("packs.tabProducts")}
           page={currentPage()}
           onPageChange={setPage}

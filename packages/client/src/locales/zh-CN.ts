@@ -750,9 +750,7 @@ const zh = {
   },
   budget: {
     title: "上下文预算",
-    story: "本故事的上下文预算",
     default: "默认",
-    install: "随全局",
     ceiling: "上限",
     model: "随模型",
     tokens: "{label}（千 token）",
@@ -779,6 +777,9 @@ const zh = {
     theater: "小剧场",
     offstage: "幕后调用",
     dream: "后台整理笔记",
+    prose: "正文",
+    afterTurn: "回合后",
+    background: "幕后",
   },
   workshop: {
     addAlias: "添加代称",

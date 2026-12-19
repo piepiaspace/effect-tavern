@@ -20,7 +20,7 @@ import { getPromptTreeMemory } from "../src/prompt-tree-state.ts"
 import { edit } from "../src/tabs.ts"
 import { WritingPage } from "../src/writing.tsx"
 import { makeStoryRow } from "./fixtures.ts"
-import { quiet, tracked, until, withheld } from "./settle.ts"
+import { quiet, tracked, withheld } from "./settle.ts"
 
 function check(ok: unknown, why: string): asserts ok {
   if (!ok) throw Error(why)
@@ -340,7 +340,6 @@ export async function verifyWritingControls(agent: ReturnType<typeof createAgent
     await act("Slow", "setOpen", false)
     const stageRow = (stage: PipelineStage) => `${t("policy.title")} · ${t(`policy.${stage}`)}`
     check(!host.querySelector("#writing-policy"), "the story's stage policy is hidden outside a story")
-    check(!host.querySelector("#writing-budget"), "the story's context budget is hidden outside a story")
     const rowOf = (name: string) =>
       [...host.querySelectorAll<HTMLElement>(".wprod-row")].find(
         (n) => n.querySelector(".wprod-title")?.textContent === name,
@@ -547,15 +546,6 @@ export async function verifyWritingControls(agent: ReturnType<typeof createAgent
     for (const stage of ["offstage", "record", "dream"] as const)
       await act(stageRow(stage), "setValue", t("policy.card"))
     check(storyRow.policy === null, "a policy handed back to the card stage by stage is none")
-    const budgetLine = () => host.querySelector("#writing-budget")?.parentElement?.textContent ?? ""
-    await act(t("budget.story"), "setValue", t("budget.model"))
-    await until(() => budgetLine().includes(t("budget.byModel")))
-    check(
-      JSON.stringify(storyRow.budget) === '{"ceiling":null}' && budgetLine().includes(t("budget.byModel")),
-      `a story leaves its window to the model: ${budgetLine()}`,
-    )
-    await act(t("budget.story"), "setValue", t("budget.install"))
-    check(storyRow.budget === null, "a story handed back takes the install's ceiling")
     const items = await openPicker()
     check(
       items.length === 3 && !items.some((label) => label?.includes(t("writing.followPack"))),

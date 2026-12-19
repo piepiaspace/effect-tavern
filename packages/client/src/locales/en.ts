@@ -754,9 +754,7 @@ const en: Dict = {
   },
   budget: {
     title: "Context budget",
-    story: "This story's context budget",
     default: "Default",
-    install: "Global",
     ceiling: "Ceiling",
     model: "Model",
     tokens: "{label}, in thousands of tokens",
@@ -783,6 +781,9 @@ const en: Dict = {
     theater: "Theaters",
     offstage: "Offstage",
     dream: "Background notes",
+    prose: "Prose",
+    afterTurn: "After turn",
+    background: "Background",
   },
   workshop: {
     addAlias: "Add alias",
