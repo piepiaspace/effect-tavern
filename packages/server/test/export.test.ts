@@ -82,7 +82,7 @@ test("a story exports as Markdown", () => {
   const snapshot = structuredClone(x.snapshot)
   assert.deepEqual(backup(x, at), {
     format: "effect-tavern/story",
-    version: 8,
+    version: 7,
     exported: "2026-10-28T12:00:00.000Z",
     card: { id: "wuxia", title: "竹林" },
     story: { id: 7, title: "竹林夜话", starred: true, policy: { dream: false }, updated: 1700000000000 },

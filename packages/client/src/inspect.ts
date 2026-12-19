@@ -11,8 +11,8 @@ import type { Degraded } from "@effect-tavern/runtime/src/stage-state.ts"
 import type { JsonPatchOp } from "@effect-tavern/runtime/src/state.ts"
 import { tokensToPointer } from "@effect-tavern/runtime/src/state.ts"
 import type { Line as DecisionLine } from "@effect-tavern/runtime/src/decision.ts"
-import { directed, directRole, type Directed, type DirectRole } from "./inspect-direct.ts"
-export { directed, directRole, type Directed, type DirectRole }
+import { directed, directRole, knownRole, type Directed } from "./inspect-direct.ts"
+export { directed, directRole, knownRole, type Directed }
 
 export type Call = Extract<Event, { kind: "call" }>
 export type Message = Call["msgs"][number]
@@ -48,7 +48,7 @@ export type Subject =
   | { kind: "untold" }
   | { kind: "notes" }
   | { kind: "record"; rows: Row[]; landed: boolean } // landed: its detail is what the node keeps
-  | { kind: "call"; row: Row; ord?: number; role?: DirectRole }
+  | { kind: "call"; row: Row; ord?: number; role?: string } // role: a direct call's job (inspect-direct.ts)
   | { kind: "step"; row: Row; step: StageStep }
 export interface Line {
   id: string // stable as calls are filed: their place in the trace

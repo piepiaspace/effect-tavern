@@ -51,6 +51,8 @@ const writes: Routing[] = []
 const hatWrites: Hat[] = []
 const otherHatWrites: Hat[] = []
 let routingDelay: Promise<void> | undefined
+/** Routing writes held open, one per PUT in order: each answers once released, refused when `fail`. */
+const routingHolds: { gate: Promise<void>; fail: boolean }[] = []
 let hatResponse: Promise<Response>
 globalThis.fetch = tracked(async (input: RequestInfo | URL, init?: RequestInit) => {
   const url = typeof input === "string" ? input : input instanceof URL ? input.href : input.url
@@ -59,7 +61,10 @@ globalThis.fetch = tracked(async (input: RequestInfo | URL, init?: RequestInit) 
   if (method === "PUT" && path === "/routing") {
     const next = JSON.parse(typeof init?.body === "string" ? init.body : "{}") as Routing
     writes.push(next)
+    const held = routingHolds.shift()
     await routingDelay
+    await held?.gate
+    if (held?.fail) return Response.json({ message: "refused" }, { status: 500 })
     return Response.json(next)
   }
   if (method === "PUT" && path === "/hats/hat-gemini") {
@@ -158,6 +163,85 @@ const run = async () => {
     ceilingBox()?.value === "" && ceilingBox()?.placeholder === "不限制",
     `emptied, the box reads 不限制: ${ceilingBox()?.value}`,
   )
+
+  // Every commit rides the routing queue (wire.ts `putRouting`), judged against the row the write before it left, and a
+  // write that fails takes back its own edit alone; the box shows the edit on its way, then the row as it stands
+  const hold = (fail = false) => {
+    const d = Promise.withResolvers<void>()
+    routingHolds.push({ gate: d.promise, fail })
+    return d
+  }
+  const enter = (text: string) => {
+    type(text)
+    ceilingBox()?.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true }))
+  }
+  const stored = () => registry.get(routing).budget
+  const boxReads = (text: string) => until(() => ceilingBox()?.value === text)
+  enter("64000")
+  await until(() => stored()?.ceiling === 64_000)
+  // changed and changed back before the first write answers: the second is judged after the first, so both go
+  const back = hold()
+  const sent = writes.length
+  enter("32000")
+  await until(() => writes.length === sent + 1)
+  enter("64000")
+  check(
+    await boxReads("64000"),
+    `the box shows the latest commit while the writes are on their way: ${ceilingBox()?.value}`,
+  )
+  back.resolve()
+  await until(() => writes.length === sent + 2)
+  await quiet()
+  check(
+    stored()?.ceiling === 64_000 &&
+      writes.at(-2)?.budget?.ceiling === 32_000 &&
+      writes.at(-1)?.budget?.ceiling === 64_000,
+    `changed back before the first write answered, the last commit stands: ${JSON.stringify(writes.slice(sent))}`,
+  )
+  // a write refused while a newer commit waits behind it: the newer one is kept on screen and then written
+  const refused = hold(true)
+  enter("16000")
+  await until(() => writes.at(-1)?.budget?.ceiling === 16_000)
+  enter("8000")
+  refused.resolve()
+  await until(() => writes.at(-1)?.budget?.ceiling === 8000)
+  await quiet()
+  check(
+    stored()?.ceiling === 8000 && ceilingBox()?.value === "8000",
+    `a refused write does not take back the newer commit: ${ceilingBox()?.value}, ${JSON.stringify(stored())}`,
+  )
+  // refused with nothing behind it: the box goes back to the row as it stands
+  const alone = hold(true)
+  enter("4000")
+  await until(() => writes.at(-1)?.budget?.ceiling === 4000)
+  alone.resolve()
+  check(await boxReads("8000"), `a refused write alone goes back to what is stored: ${ceilingBox()?.value}`)
+  // emptied and given back before the first write answers
+  const cleared = hold()
+  enter("")
+  await until(() => writes.at(-1)?.budget?.ceiling === null)
+  enter("8000")
+  cleared.resolve()
+  await until(() => writes.at(-1)?.budget?.ceiling === 8000)
+  await quiet()
+  check(
+    stored()?.ceiling === 8000 && ceilingBox()?.value === "8000",
+    `emptied and given back, the number stands: ${ceilingBox()?.value}, ${JSON.stringify(stored())}`,
+  )
+  // a whole number box: Alt with an arrow steps by one like any step, never to a fraction
+  const step = (key: "ArrowUp" | "ArrowDown") => {
+    const input = ceilingBox()
+    input?.focus()
+    input?.dispatchEvent(new KeyboardEvent("keydown", { key, altKey: true, bubbles: true, cancelable: true }))
+    input?.dispatchEvent(new KeyboardEvent("keyup", { key, altKey: true, bubbles: true, cancelable: true }))
+  }
+  step("ArrowUp")
+  await until(() => stored()?.ceiling === 8001)
+  check(ceilingBox()?.value === "8001", `Alt and an arrow step a whole token: ${ceilingBox()?.value}`)
+  step("ArrowDown")
+  await until(() => stored()?.ceiling === 8000)
+  ceilingBox()?.blur()
+  check(await boxReads("8000"), `and back: ${ceilingBox()?.value}`)
 
   // Main model prompt template + prefill conflict warning
   check(triggerOf("默认提示词模板")?.querySelector(".label")?.textContent === "无模板", "main hat starts empty")

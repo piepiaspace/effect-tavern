@@ -225,7 +225,7 @@ export const narrationFor = (
           const amendedParent =
             transition && parent !== null ? setStage(turnOf(parent), "passage", { status: "committed" }) : undefined
           const written = amendedParent ? Log.addWith(held.log, node, [amendedParent]) : Log.add(held.log, node)
-          if (written[1].node!.id !== id) throw new Error(`node ${id}: the log gave out ${written[1].node!.id}`)
+          if (written[1].node!.id !== id) throw new Error(`node ${id}: the log handed out ${written[1].node!.id}`)
           const added = commit(emit, written)
           return (
             amendedParent

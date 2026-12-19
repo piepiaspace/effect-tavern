@@ -22,7 +22,7 @@ export interface Exported {
 /** The backup: a format name and version first, so a reader knows what it holds before the tree. */
 export const backup = (x: Exported, at = new Date()) => ({
   format: "effect-tavern/story",
-  version: 8, // 8: no window ceiling of the story's own, no handoff on a node (#350); 7: facts by source, the stage policy (#348)
+  version: 7, // 7: facts by source, the stage policy for the dreaming switch (#348), no handoff on a node (#350)
   exported: at.toISOString(),
   card: x.card,
   story: {

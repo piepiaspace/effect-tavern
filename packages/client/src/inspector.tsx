@@ -60,6 +60,7 @@ import {
   digest,
   directed,
   flat,
+  knownRole,
   labelOf,
   landing,
   lineHits,
@@ -277,6 +278,8 @@ const Ops = (props: { ops: readonly Op[] }) => (
   </span>
 )
 
+/** A direct call's job by the interface's word for it, or by the name it was filed under when the client knows none. */
+const roleWord = (role: string) => (knownRole(role) ? t(`inspector.${role}`) : role)
 /** A line's name: the stage by its phase id, a product by its shown name; a step is what it did. */
 const Name = (props: { line: Line; facts: Facts }) => (
   <Switch>
@@ -293,7 +296,7 @@ const Name = (props: { line: Line; facts: Facts }) => (
           >
             {labelOf(props.facts, of().row.call.product!)}
           </Show>
-          <Show when={of().role}>{(role) => <span class="tag font-normal">{t(`inspector.${role()}`)}</span>}</Show>
+          <Show when={of().role}>{(role) => <span class="tag font-normal">{roleWord(role())}</span>}</Show>
           <Show when={of().ord}>{(n) => <span class="text-ink-3 font-normal">{n()}</span>}</Show>
           <Show when={of().row.call.wrap}>
             <WrapMark />

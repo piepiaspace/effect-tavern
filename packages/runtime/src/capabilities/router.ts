@@ -94,7 +94,7 @@ export interface RouteModels {
   readonly cadence?: CallCadence
 }
 
-/** A router over models passed in, with no story around it. */
+/** A router over models handed in, with no story around it. */
 export const routeModels = ({ model, decision, hat }: RouteModels): ModelRouter["Service"] =>
   routerOf(
     callsFor(
@@ -107,7 +107,7 @@ export const routeModels = ({ model, decision, hat }: RouteModels): ModelRouter[
     ),
   )
 
-/** `effect` on models passed in, at their cadence (ambient when unsaid: a lone call is a one-shot), with the code
+/** `effect` on models handed in, at their cadence (ambient when unsaid: a lone call is a one-shot), with the code
  *  sandbox the caller provides, if any (a card's code given as source, Code Mode). */
 export const routed = <A, E, R>(
   effect: Effect.Effect<A, E, R>,

@@ -1,6 +1,6 @@
 // The world, the Effect face: a card's state, its code and its storybook with no model and no story. Each operation
 // over JSON names its world (`act`, `patch`, `holds`, `story`); `createWorld` compiles one once and runs them over it,
-// its compiled state and code given out for the calls that take them (record).
+// its compiled state and code handed out for the calls that take them (record).
 import { CapabilityError, CodeSandbox, type Door } from "@effect-tavern/runtime/src/capabilities/env.ts"
 import * as World from "@effect-tavern/runtime/src/capabilities/world.ts"
 import type { CompiledState } from "@effect-tavern/runtime/src/state.ts"

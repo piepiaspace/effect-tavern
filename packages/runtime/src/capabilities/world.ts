@@ -113,7 +113,7 @@ export const WorldActOutput = Schema.Struct({
   state: Schema.Json,
   derived: Schema.Record(Schema.String, Schema.Json),
   narrative: Schema.optionalKey(Schema.Array(Schema.String)),
-  /** The active knots after the act, when a storybook was passed in. */
+  /** The active knots after the act, when a storybook was handed in. */
   activeKnots: Schema.optionalKey(Schema.Array(KnotId)),
 })
 export type WorldActOutput = typeof WorldActOutput.Type

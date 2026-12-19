@@ -547,7 +547,7 @@ export async function verifyWritingControls(agent: ReturnType<typeof createAgent
     )
     for (const stage of ["offstage", "record", "dream"] as const)
       await act(stageRow(stage), "setValue", t("policy.card"))
-    check(storyRow.policy === null, "a policy given back to the card stage by stage is none")
+    check(storyRow.policy === null, "a policy handed back to the card stage by stage is none")
     const items = await openPicker()
     check(
       items.length === 3 && !items.some((label) => label?.includes(t("writing.followPack"))),

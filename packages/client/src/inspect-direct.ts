@@ -5,22 +5,28 @@ const isObj = (v: unknown): v is Record<string, unknown> => typeof v === "object
 const strings = (v: unknown) =>
   Array.isArray(v) ? v.filter((x): x is string => typeof x === "string" && x.trim().length > 0) : []
 
-/** Which off-stage job a `direct` LLM call did: the recent scenes' motifs, or keeping the branch's notes. */
-export type DirectRole = "motifs" | "dream"
+/** The off-stage jobs this client reads the answers of: the recent scenes' motifs, and keeping the branch's notes. */
+const KNOWN = ["motifs", "dream"] as const
+export type KnownRole = (typeof KNOWN)[number]
+export const knownRole = (role: string): role is KnownRole => (KNOWN as readonly string[]).includes(role)
 export interface Directed {
   motifs?: readonly string[]
   notes?: readonly { readonly key: string; readonly body: string }[]
   forget?: readonly string[]
 }
 
-export const directRole = (r: Row | undefined): DirectRole | undefined => {
+/** Which off-stage job a `direct` LLM call did, by the task it was filed under (none: motifs). The call log outlives
+ *  its jobs: a task this client does not know (one since retired) is its stored name, its answer read as stored. */
+export const directRole = (r: Row | undefined): string | undefined => {
   if (!r || r.phase !== "direct" || r.call.via === "decision") return undefined
-  return r.call.task === "dream" ? "dream" : "motifs"
+  return r.call.task ?? "motifs"
 }
 
-/** Structured off-stage answer: the motifs, or the notes a dream kept and the ones it archived. */
+/** Structured off-stage answer of a job this client knows: the motifs, or the notes a dream kept and the ones it
+ *  archived. */
 export const directed = (r: Row): Directed | undefined => {
-  if (r.phase !== "direct" || r.call.via === "decision" || r.call.fault) return undefined
+  const role = directRole(r)
+  if (!role || !knownRole(role) || r.call.fault) return undefined
   const v = committedValue(r.call.out)
   if (!isObj(v)) return undefined
   const motifs = strings(v["motifs"])

@@ -304,7 +304,7 @@ func save(t *testing.T, name, body string, pick func(path, name string) (string,
 			t.Errorf("the picker opened before the response began (flushed %v, status %d)", rec.Flushed, rec.Code)
 		}
 		if got, err := os.ReadFile(path); err != nil || string(got) != body {
-			t.Errorf("the picker was given %q, %v, want the body", got, err)
+			t.Errorf("the picker was handed %q, %v, want the body", got, err)
 		}
 		return pick(path, name)
 	}

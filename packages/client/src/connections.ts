@@ -20,7 +20,7 @@ import {
 } from "@effect-tavern/runtime/src/fragment.ts"
 import { type Key, t } from "./i18n.ts"
 import type { HatId } from "@effect-tavern/runtime/src/ids.ts"
-import type { WindowSetting } from "@effect-tavern/runtime/src/budget.ts"
+import { APP_DEFAULT_RECENT_TOKENS, type WindowSetting } from "@effect-tavern/runtime/src/budget.ts"
 import { identify, type Names } from "@effect-tavern/provider/src/names.ts"
 import { modelRows } from "./model-name.ts"
 import type { Pair, Routing } from "@effect-tavern/runtime/src/session.ts"
@@ -383,7 +383,7 @@ export const stalePair = (
 
 // ───────── The routing section (默认模型) ─────────
 // What the settings page's 默认模型 section and the reader's play sheet (#223) both draw and write: the menus' options
-// and their stale markers, the edits as transforms of a Routing (passed to `putRouting`), what a stage resolves to, and
+// and their stale markers, the edits as transforms of a Routing (handed to `putRouting`), what a stage resolves to, and
 // the conflicts shown under a card and their words. The stage tables hold keys; the caller draws them with `t()`.
 /** A stage a model can be routed to; the hat stages are the ones a template applies to. */
 export type RouteStage = keyof NonNullable<Routing["stages"]>
@@ -474,11 +474,13 @@ export const withMainHat =
     const { hat: _, ...rest } = r
     return id ? { ...rest, hat: id } : rest
   }
-/** The player's ceiling on the recent transcript for every story (runtime budget.ts `WindowSetting`); a routing row
- *  with none keeps the app's default. */
+/** The recent transcript's ceiling a routing row holds (runtime budget.ts `WindowSetting`; none: the app's default), and
+ *  the edit setting it for every story: the one the row holds leaves it as it is (wire.ts `putRouting` sends nothing). */
+export const recentCeiling = (budget?: WindowSetting) => (budget ? budget.ceiling : APP_DEFAULT_RECENT_TOKENS)
 export const withBudget =
-  (budget: WindowSetting) =>
-  (r: Routing): Routing => ({ ...r, budget })
+  (ceiling: number | null) =>
+  (r: Routing): Routing =>
+    recentCeiling(r.budget) === ceiling ? r : { ...r, budget: { ceiling } }
 /** A stage's template from its menu value (`stageHatValue`): `""` follows the main one, `HAT_NONE` is none; an empty
  *  `stageHats` is left out. */
 export const withStageHat =

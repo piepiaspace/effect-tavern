@@ -1,5 +1,5 @@
 // Context, the Effect face: what a turn reads (lookup) and the notes kept from the turns since the last (dream), each
-// over a history the caller gives; and the context engine that runs the same two over a store the caller keeps
+// over a history handed in; and the context engine that runs the same two over a store the caller keeps
 // (`MemoryStorePort`: in memory, as JSON, or its own), on the caller's models or a tavern's.
 import { standaloneContextEngine } from "@effect-tavern/runtime/src/capabilities/context-engine.ts"
 import * as Dream from "@effect-tavern/runtime/src/capabilities/dream.ts"

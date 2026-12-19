@@ -629,6 +629,18 @@ test("direct calls separate motifs and dream roles, count ordinals per role, and
   assert.deepEqual(digest(dream, facts), { pills: [{ word: "notes", n: 1 }] })
 })
 
+test("a direct call filed under a task this client does not know reads by the name it was filed under, as stored", () => {
+  // the call log outlives its jobs (session.ts `Call.task`): no motifs or notes are guessed out of its answer
+  const gone = { ...call("direct"), task: "fold-v0", out: { folded: "雾里的渡口。" } }
+  const rs = rows([call("narrate"), call("direct"), gone, gone], { proseStatus: "generated" })
+  assert.deepEqual(rs.map(directRole), [undefined, "motifs", "fold-v0", "fold-v0"])
+  assert.deepEqual(ordinals(rs), [undefined, undefined, 1, 2], "counted apart from motifs, by its own name")
+  const line = chain(rs, { landed: true, untold: false }).find((l) => l.of.kind === "call" && l.of.row === rs[2])
+  assert.deepEqual(line?.of.kind === "call" && line.of.role, "fold-v0")
+  assert.equal(directed(rs[2]), undefined, "its answer is not read as one of the known jobs'")
+  assert.deepEqual(digest(rs[2], facts), { pills: [] })
+})
+
 test("raw probe results stay observations, and only the accepted native commit supplies the result", () => {
   const input = { deliver: ["card:a", "card:a"] }
   const checked = { deliver: ["card:a"] }
