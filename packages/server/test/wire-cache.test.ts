@@ -31,8 +31,16 @@ const answerFor = (o: FakeCall): Answer => {
   const doc = readStage(o)
   const notes = { notes: [{ key: "地点/雾港", summary: "a port", body: "It floods.", turnRefs: [1] }] }
   if (last.endsWith(HANDOFF)) return { text: JSON.stringify({ handoff: "They wait by the flooded port." }) }
-  if (doc.tools.includes("commit") && doc.phase === "direct")
+  if (doc.tools.includes("commit") && doc.phase === "direct") {
+    // a note the story keeps already is read whole before it is rewritten (dream.ts `planDream`), as a model told so does
+    const kept = o.prompt.some((m) => /<notes count="[1-9]/.test(fakeText(m)))
+    if (kept && !o.prompt.some((m) => m.role === "tool"))
+      return {
+        text: "",
+        toolCalls: [{ name: "run_code", input: { code: 'return await host.notes.read(["地点/雾港"])' } }],
+      }
     return { text: "", toolCalls: [{ name: "commit", input: notes }] }
+  }
   if (last.endsWith(DREAM)) return { text: JSON.stringify(notes) }
   if (doc.phase === "narrate") return { text: PROSE }
   if (doc.phase === "polish")
@@ -281,6 +289,11 @@ test(
             variant === "sandbox" ? "dream-loop" : "dream",
           ])
             assert.ok(kinds.has(k), `${label}: no ${k} call`)
+          // three dreams, each a request that commits; a dream over a kept note reads it first, one step more, in every
+          // vendor's format: the loop ends on the commit it lands
+          const dreams = captured.filter((c) => kindOf(c) === "dream" || kindOf(c) === "dream-loop")
+          assert.equal(dreams.length, variant === "sandbox" ? 5 : 3, label)
+          assert.ok(!captured.some((c) => c.body.includes("invalid_commit")), `${label}: a commit refused`)
           for (const c of captured)
             assert.equal(cacheIn(c.body), expected(format, setting, variant, c), `${label} ${kindOf(c)}`)
           // the Inspector's narrate: its messages and its trace carry the breakpoints the body does, and "off" when none
