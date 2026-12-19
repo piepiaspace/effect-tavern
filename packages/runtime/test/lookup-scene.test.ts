@@ -44,14 +44,14 @@ it.effect("after twenty steps with no prose, the scene lookup reads is where the
       preparePure: bunPreparePure,
     })
     const root = S.greet(walker.greetings[0]).node!
-    let at = (yield* outcome(S.advance({ parent: root.id, input: { text: "我拔剑。" } }))).id
+    let at = (yield* outcome(S.perform({ kind: "advance", parent: root.id, input: { text: "我拔剑。" } }))).id
     const steps = Array.from({ length: 20 }, (_, i) => i + 1)
     yield* Effect.forEach(
       steps,
       (i) =>
-        outcome(S.advance({ parent: at, action: { type: "step", payload: i }, stages: { narrate: false } })).pipe(
-          Effect.map((t) => void (at = t.id)),
-        ),
+        outcome(
+          S.perform({ kind: "advance", parent: at, action: { type: "step", payload: i }, stages: { narrate: false } }),
+        ).pipe(Effect.map((t) => void (at = t.id))),
       { discard: true },
     )
     const path = Log.chain(S.log, at)

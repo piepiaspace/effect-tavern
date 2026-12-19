@@ -12,6 +12,7 @@ import { withoutLogicOwned } from "../src/partial-json-schema.ts"
 import { makeSession } from "../src/session.ts"
 import { compileState, StateError } from "../src/state.ts"
 import { refuseLogicWrites, unmarkedLogicWrites } from "../src/state-authority.ts"
+import { committed } from "../support/perform.ts"
 import { plain } from "../support/rows.ts"
 import { defaultAnswer, readStage } from "../support/script.ts"
 import { bunPreparePure } from "../support/sandbox.ts"
@@ -142,11 +143,30 @@ test("a player's edit: a parent replaced whole keeps its owned value and is kept
     patches: [{ op: "replace", path: "/boss", value: { name: "Wolf", hp: 9 } }],
   }).node!
   assert.throws(
-    () => S.setField(root.id, [{ op: "replace", path: "/boss", value: { name: "Wolf", hp: 1 } }]),
+    () =>
+      committed(
+        S.perform({
+          kind: "setField",
+          node: root.id,
+          patches: [{ op: "replace", path: "/boss", value: { name: "Wolf", hp: 1 } }],
+        }),
+      ),
     /boss\.hp.*card\.logic alone/,
   )
-  assert.throws(() => S.setField(root.id, [{ op: "replace", path: "/boss", value: null }]), /boss\.hp/)
-  S.setField(root.id, [{ op: "replace", path: "/boss", value: { hp: 9, name: "Old Wolf" } }])
+  assert.throws(
+    () =>
+      committed(
+        S.perform({ kind: "setField", node: root.id, patches: [{ op: "replace", path: "/boss", value: null }] }),
+      ),
+    /boss\.hp/,
+  )
+  committed(
+    S.perform({
+      kind: "setField",
+      node: root.id,
+      patches: [{ op: "replace", path: "/boss", value: { hp: 9, name: "Old Wolf" } }],
+    }),
+  )
   assert.deepEqual(S.node(root.id).state, at({ boss: { name: "Old Wolf", hp: 9 } }))
   // what is kept writes the name alone, never the owned value it left as it was
   assert.deepEqual(S.log.nodes.get(root.id)!.amendments?.at(-1), {
@@ -168,7 +188,7 @@ test("record's draft that drops owned values through their parent array is refus
     { name: "b", hp: 2 },
   ]
   const root = S.greet({ text: "Wolves.", patches: [{ op: "replace", path: "/enemies", value: enemies }] }).node!
-  await Effect.runPromise(Stream.runDrain(S.advance({ parent: root.id, input: { text: "Strike." } })))
+  await Effect.runPromise(Stream.runDrain(S.perform({ kind: "advance", parent: root.id, input: { text: "Strike." } })))
   const head = S.node(S.log.head!)
   assert.match(String(head.turn.stages?.record?.error), /enemies\.0\.hp, enemies\.1\.hp: written by card\.logic alone/)
   assert.deepEqual(head.state, at({ enemies }))

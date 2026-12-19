@@ -1,5 +1,6 @@
 // A field card.logic owns, inside a story: a player's edit to it is refused, its act writes it, and record in Code Mode
 // is refused a commit that writes it.
+import { committed } from "../support/perform.ts"
 import { test } from "vite-plus/test"
 import assert from "node:assert/strict"
 import { fake, type FakeReply } from "@effect-tavern/provider"
@@ -31,8 +32,14 @@ test("a story refuses a player's edit to a field card.logic owns, and its act st
     preparePure: bunPreparePure,
   })
   const root = S.greet({ text: "Dice on the table." }).node!
-  assert.throws(() => S.setField(root.id, [{ op: "replace", path: "/rolls", value: [1] }]), /rolls.*card\.logic alone/)
-  S.act(root.id, { type: "roll" })
+  assert.throws(
+    () =>
+      committed(
+        S.perform({ kind: "setField", node: root.id, patches: [{ op: "replace", path: "/rolls", value: [1] }] }),
+      ),
+    /rolls.*card\.logic alone/,
+  )
+  committed(S.perform({ kind: "act", node: root.id, action: { type: "roll" } }))
   assert.deepEqual(S.node(root.id).state, { rolls: [6] })
 })
 
@@ -73,7 +80,9 @@ test("record in Code Mode is refused a commit that writes a field card.logic own
     runCodeModeEffect: bunRunCodeModeEffect,
   })
   const root = S.greet({ text: "The tavern." }).node!
-  await Effect.runPromise(Stream.runDrain(S.advance({ parent: root.id, input: { text: "Pay five gold." } })))
+  await Effect.runPromise(
+    Stream.runDrain(S.perform({ kind: "advance", parent: root.id, input: { text: "Pay five gold." } })),
+  )
   assert.equal(commits.length, 2)
   assert.match(commits[1], /rolls.*card\.logic alone/)
   assert.deepEqual(S.node(S.log.head!).state, { gold: 5, rolls: [] })

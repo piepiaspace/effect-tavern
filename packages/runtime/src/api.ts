@@ -18,7 +18,7 @@ import type { Diagnostic } from "./lint.ts"
 import { doors, type AnsweredDoor, type Doors } from "./capabilities/doors.ts"
 import { Card, type Card as CardType } from "./card.ts"
 import { Hat, type Hat as HatType } from "./fragment.ts"
-import { CardId, ModelId, type NodeId, RunId, StoryId, StoredPackId, StoredPersonaId } from "./ids.ts"
+import { CardId, ModelId, RunId, StoryId, StoredPackId, StoredPersonaId } from "./ids.ts"
 import { Local as LocalSchema, type Layer, type Local } from "./layer.ts"
 import type { CardRow, CardView, DepotRow, DepotView, Hit, Listing, Persona, StoryRow } from "./library.ts"
 import type { Theme } from "./theme.ts"
@@ -136,7 +136,6 @@ export interface StopResult {
   stopped: "withdrawn" | "halted" | null
 }
 
-export type NodeDropChange = L.Change<TimelineNode> & { updated?: readonly TimelineNode[]; revision: Revision }
 /** A story before its first turn as its views read it (frontend/project.ts `eligibleEmptyViews`): the guarded views
  *  whose `when` holds on the card's starting state, as a node's `applicableViews` hold on its turn. */
 export interface EmptyStory {
@@ -387,11 +386,9 @@ const StoryGroup = HttpApiGroup.make("story")
   .add(get("card", "/card", ok<CardView>(), withStory))
   .add(get("context", "/context", ok<ActiveContextView>(), { headers: StoryHeader, query: { node: Schema.String } }))
   .add(get("nodes", "/nodes", ok<TimelineSnapshot>(), withStory))
-  .add(del("dropNode", "/nodes/:id", ok<NodeDropChange>(), withStory))
   .add(get("nodeDetail", "/nodes/:id/detail", ok<TurnDetail>(), withStory))
   .add(get("nodeTrace", "/nodes/:id/trace", ok<readonly Call[]>(), withStory))
   .add(get("nodeNote", "/nodes/:id/note", ok<NoteText>(), { headers: StoryHeader, query: { key: Schema.String } }))
-  .add(post("dream", "/nodes/:id/dream", ok<{ readonly dreaming: NodeId }>(), withStory))
   .add(post("stop", "/stop", ok<StopResult>(), { headers: StoryHeader, query: { runId: Schema.optionalKey(RunId) } }))
 
 /** Every capability that answers in JSON, its own input and output (capabilities/doors.ts); a door that streams sits

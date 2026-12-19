@@ -88,7 +88,9 @@ it.effect("knots that disagree refuse the turn before any write: no node, no cal
     S.greet({ text: "The table." })
     const before = JSON.stringify(store.saved)
     const writes = store.writes.length
-    const exit = yield* Effect.exit(runDrain(S.advance({ input: { text: "Roll." }, action: { type: "roll" } })))
+    const exit = yield* Effect.exit(
+      runDrain(S.perform({ kind: "advance", input: { text: "Roll." }, action: { type: "roll" } })),
+    )
     assert.ok(Exit.isFailure(exit))
     assert.match(String(Cause.squash(exit.cause)), /loud.*quiet|quiet.*loud/)
     assert.deepEqual([JSON.stringify(store.saved), store.writes.length, asked.length], [before, writes, 0])
@@ -112,7 +114,9 @@ it.effect("the node is stored pending, under the seed its id gives, before any m
       store,
     })
     const root = S.greet({ text: "The table." }).node!
-    const t = yield* outcome(S.advance({ parent: root.id, input: { text: "Roll." }, action: { type: "roll" } }))
+    const t = yield* outcome(
+      S.perform({ kind: "advance", parent: root.id, input: { text: "Roll." }, action: { type: "roll" } }),
+    )
     assert.ok(seen, "a model was asked")
     assert.deepEqual(
       [seen.id, seen.proseStatus, seen.reply, seen.pre?.act?.seed, seen.frozenPlan?.narrate],
@@ -121,7 +125,9 @@ it.effect("the node is stored pending, under the seed its id gives, before any m
     assert.deepEqual([t.proseStatus, t.pre], ["generated", seen.pre])
     // a plan that narrates nothing is written `omitted` from its first write
     const writes = store.writes.length
-    const quiet = yield* outcome(S.advance({ parent: t.id, action: { type: "roll" }, stages: { narrate: false } }))
+    const quiet = yield* outcome(
+      S.perform({ kind: "advance", parent: t.id, action: { type: "roll" }, stages: { narrate: false } }),
+    )
     assert.deepEqual([...new Set(store.writes.slice(writes).map((c) => c.node?.proseStatus))], ["omitted"])
     assert.equal(quiet.pre?.act?.seed, actSeed(quiet.id, 1))
   }),
@@ -141,7 +147,7 @@ it.effect("a run stopped before its node is written writes nothing", () =>
     const before = JSON.stringify(store.saved)
     const { signal, send } = makeSignal()
     send({ kind: "stop" })
-    yield* runDrain(S.advance({ input: { text: "Roll." }, action: { type: "roll" } }, signal))
+    yield* runDrain(S.perform({ kind: "advance", input: { text: "Roll." }, action: { type: "roll" } }, signal))
     assert.equal(JSON.stringify(store.saved), before)
   }),
 )
@@ -174,7 +180,7 @@ it.effect("a run stopped or cut during its lookup leaves its node stopped or fai
       const root = S.greet(looked.greetings[0]).node!
       const { signal, send } = makeSignal()
       const fiber = yield* Effect.forkChild(
-        runDrain(S.advance({ parent: root.id, input: { text: "我拔剑。" } }, signal)),
+        runDrain(S.perform({ kind: "advance", parent: root.id, input: { text: "我拔剑。" } }, signal)),
       )
       yield* Effect.promise(() => held.entered)
       const id = S.log.head!
@@ -217,7 +223,7 @@ it.effect(
       const { S, state, store } = flaky()
       const root = S.greet({ text: "The table." }).node!
       const exit = yield* Effect.exit(
-        runDrain(S.advance({ parent: root.id, input: { text: "Roll." }, action: { type: "roll" } })),
+        runDrain(S.perform({ kind: "advance", parent: root.id, input: { text: "Roll." }, action: { type: "roll" } })),
       )
       assert.ok(Exit.isFailure(exit))
       const failed = S.log.nodes.get(S.log.head!)!
@@ -228,7 +234,7 @@ it.effect(
       assert.deepEqual(stored(store, failed.id)?.proseStatus, "failed")
 
       state.down = false
-      const t = yield* outcome(S.runStage({ kind: "runStage", node: failed.id, stage: "narrate" }))
+      const t = yield* outcome(S.perform({ kind: "runStage", node: failed.id, stage: "narrate" }))
       assert.deepEqual([t.id, t.proseStatus, prose(t), S.log.nodes.size], [failed.id, "generated", PROSE, 2])
       assert.equal(JSON.stringify([t.pre, t.actCount, t.frozenPlan, S.node(t.id).state]), verdict)
       assert.equal(t.stages?.narrate, undefined)
@@ -236,7 +242,7 @@ it.effect(
       assert.equal(t.stages?.record?.status, "committed")
       assert.equal(state.narrations, 2)
       // a node with its prose narrates again no more: a reword is a version beside it
-      const again = yield* Effect.exit(runDrain(S.runStage({ kind: "runStage", node: t.id, stage: "narrate" })))
+      const again = yield* Effect.exit(runDrain(S.perform({ kind: "runStage", node: t.id, stage: "narrate" })))
       assert.ok(Exit.isFailure(again))
     }),
 )
@@ -247,14 +253,16 @@ it.effect("a node stopped before any prose narrates again in place, on the input
     const S = makeSession({ card: looked, rows: () => recordingPlayer, model: () => held.model })
     const root = S.greet(looked.greetings[0]).node!
     const { signal, send } = makeSignal()
-    const fiber = yield* Effect.forkChild(runDrain(S.advance({ parent: root.id, input: { text: "我拔剑。" } }, signal)))
+    const fiber = yield* Effect.forkChild(
+      runDrain(S.perform({ kind: "advance", parent: root.id, input: { text: "我拔剑。" } }, signal)),
+    )
     yield* Effect.promise(() => held.entered)
     send({ kind: "stop" })
     yield* Fiber.await(fiber)
     held.open()
     const id = S.log.head!
     assert.equal(S.log.nodes.get(id)!.proseStatus, "stopped")
-    const t = yield* outcome(S.runStage({ kind: "runStage", node: id, stage: "narrate" }))
+    const t = yield* outcome(S.perform({ kind: "runStage", node: id, stage: "narrate" }))
     assert.deepEqual([t.id, t.proseStatus, prose(t)], [id, "generated", PROSE])
     assert.equal(t.input.text, "我拔剑。")
   }),
@@ -275,7 +283,9 @@ it.effect(
       })
       const S = makeSession({ card: looked, rows: () => recordingPlayer, model: () => model })
       const root = S.greet(looked.greetings[0]).node!
-      const exit = yield* Effect.exit(runDrain(S.advance({ parent: root.id, input: { text: "我拔剑。" } })))
+      const exit = yield* Effect.exit(
+        runDrain(S.perform({ kind: "advance", parent: root.id, input: { text: "我拔剑。" } })),
+      )
       assert.ok(Exit.isFailure(exit))
       const failed = S.log.nodes.get(S.log.head!)!
       assert.deepEqual([failed.proseStatus, failed.stages?.lookup], ["failed", { status: "committed" }])
@@ -285,7 +295,7 @@ it.effect(
       assert.ok(lookups > 0)
 
       state.down = false
-      const t = yield* outcome(S.runStage({ kind: "runStage", node: failed.id, stage: "narrate" }))
+      const t = yield* outcome(S.perform({ kind: "runStage", node: failed.id, stage: "narrate" }))
       assert.deepEqual([t.id, t.proseStatus, prose(t), state.lookups], [failed.id, "generated", PROSE, lookups])
       assert.equal(JSON.stringify([t.deliveries, t.read, t.recalledNotes, t.stages?.lookup]), snapshot)
       // and the narrator read what was delivered
@@ -300,7 +310,7 @@ it.effect("a story opened over a store turns every pending node failed, in one w
     const S = makeSession({ card: looked, rows: () => recordingPlayer, model: () => held.model, store })
     const root = S.greet(looked.greetings[0]).node!
     // the process dies at the lookup: the run's fiber never ends, and its node stays pending in the store
-    yield* Effect.forkDetach(runDrain(S.advance({ parent: root.id, input: { text: "我拔剑。" } })))
+    yield* Effect.forkDetach(runDrain(S.perform({ kind: "advance", parent: root.id, input: { text: "我拔剑。" } })))
     yield* Effect.promise(() => held.entered)
     const id = S.log.head!
     assert.equal(stored(store, id)?.proseStatus, "pending")
@@ -315,7 +325,7 @@ it.effect("a story opened over a store turns every pending node failed, in one w
     assert.equal(reopened.log.nodes.get(id)!.stages?.lookup, undefined)
     held.open()
     const lookups = held.lookups()
-    const t = yield* outcome(reopened.runStage({ kind: "runStage", node: id, stage: "narrate" }))
+    const t = yield* outcome(reopened.perform({ kind: "runStage", node: id, stage: "narrate" }))
     assert.deepEqual([t.proseStatus, prose(t), t.stages?.lookup], ["generated", PROSE, { status: "committed" }])
     assert.equal(held.lookups(), lookups + 1)
     assert.deepEqual(stored(store, id)?.stages?.lookup, { status: "committed" })
@@ -326,12 +336,12 @@ it.effect("a failed node with turns after it refuses to narrate in place; advanc
   Effect.gen(function* () {
     const { S, state } = flaky()
     S.greet({ text: "The table." })
-    yield* Effect.exit(runDrain(S.advance({ input: { text: "Roll." }, action: { type: "roll" } })))
+    yield* Effect.exit(runDrain(S.perform({ kind: "advance", input: { text: "Roll." }, action: { type: "roll" } })))
     const failed = S.log.head!
     state.down = false
-    const next = yield* outcome(S.advance({ parent: failed, input: { text: "Again." } }))
+    const next = yield* outcome(S.perform({ kind: "advance", parent: failed, input: { text: "Again." } }))
     assert.equal(next.parent, failed)
-    const exit = yield* Effect.exit(runDrain(S.runStage({ kind: "runStage", node: failed, stage: "narrate" })))
+    const exit = yield* Effect.exit(runDrain(S.perform({ kind: "runStage", node: failed, stage: "narrate" })))
     assert.ok(Exit.isFailure(exit))
     assert.match(String(Cause.squash(exit.cause)), /turns follow it/)
     assert.equal(S.log.nodes.get(failed)!.proseStatus, "failed")
@@ -350,7 +360,9 @@ it.effect("background passes stand on a node with its final prose status and som
     })
     const root = S.greet({ text: LONG }).node!
     // a purely internal step: an act with nothing to tell, no prose, no facts
-    const step = yield* outcome(S.advance({ parent: root.id, action: { type: "roll" }, stages: { narrate: false } }))
+    const step = yield* outcome(
+      S.perform({ kind: "advance", parent: root.id, action: { type: "roll" }, stages: { narrate: false } }),
+    )
     assert.equal(step.proseStatus, "omitted")
     assert.deepEqual(
       [S.prepareMotifs(step.id, () => true), S.prepareHandoff(step.id), S.prepareDream(step.id)],
@@ -358,7 +370,13 @@ it.effect("background passes stand on a node with its final prose status and som
     )
     // the same step with the facts it established: a scene the dream can read
     const told = yield* outcome(
-      S.advance({ parent: root.id, action: { type: "roll" }, facts: "The die shows six.", stages: { narrate: false } }),
+      S.perform({
+        kind: "advance",
+        parent: root.id,
+        action: { type: "roll" },
+        facts: "The die shows six.",
+        stages: { narrate: false },
+      }),
     )
     assert.ok(S.prepareDream(told.id))
     // the predicate itself: never on a pending node, whatever it holds

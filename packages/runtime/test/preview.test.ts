@@ -343,10 +343,11 @@ test("Exact SDK message parity: makeSession live `narrate` vs previewNarrate + w
     })
 
     // Greet + turn 1
-    await Effect.runPromise(Stream.runDrain(s.begin({ greeting: 0 })))
+    await Effect.runPromise(Stream.runDrain(s.perform({ kind: "greet", greeting: 0 })))
     await Effect.runPromise(
       Stream.runForEach(
-        s.advance({
+        s.perform({
+          kind: "advance",
           parent: s.log.head,
           input: { text: "Check the deck", invoke: [ResourceId.make("card:player-badge")] },
         }),
@@ -485,7 +486,7 @@ test("Resident face + unread section side by side & parts wholeMessage trace", a
     rows: () => ({}),
     model: () => fake(() => ({ text: "ok" })),
   })
-  await Effect.runPromise(Stream.runDrain(s.begin({ greeting: 0 })))
+  await Effect.runPromise(Stream.runDrain(s.perform({ kind: "greet", greeting: 0 })))
   // Simulate a prior turn that already froze `card:archive` and produced reasoning parts!
   const archRev = as(
     "card",
@@ -547,7 +548,9 @@ test("Resident face + unread section side by side & parts wholeMessage trace", a
       reasoningBack: true,
     }),
   })
-  await Effect.runPromise(Stream.runDrain(resumed.advance({ parent: nextLog.head, input: { text: "Next question" } })))
+  await Effect.runPromise(
+    Stream.runDrain(resumed.perform({ kind: "advance", parent: nextLog.head, input: { text: "Next question" } })),
+  )
   // Multi-state simultaneous: archive face is resident_in_window AND 2 sections remain in catalog!
   const arch = pv.resources.find((r) => r.resourceId === "card:archive")!
   assert.equal(arch.residencyStatus, "resident_in_window")
@@ -661,7 +664,7 @@ test("Short-circuit `any`/`all` in real session & preview, dynamic greeting outc
     rows: () => ({}),
     model: () => fake(() => ({ text: "Safe reply." })),
   })
-  await Effect.runPromise(Stream.runDrain(scSession.advance({ parent: null, input: { text: "Go" } })))
+  await Effect.runPromise(Stream.runDrain(scSession.perform({ kind: "advance", parent: null, input: { text: "Go" } })))
 
   // Preview on short-circuited `any` marks 2nd detail as `skipped: true`, does not leak opening `alarm` into Outcome,
   // and sanitizes out-of-range/unknown fields.
@@ -731,7 +734,7 @@ test("Short-circuit `any`/`all` in real session & preview, dynamic greeting outc
   assert.deepEqual(trial.opening.eventOptions, ["seen", "night"])
   assert.ok(trial.messages.some((m) => typeof m.content === "string" && m.content.includes("Begin.\n\naside")))
   const session = makeSession({ card: openingCard, rows: () => ({}), model: () => fake(() => ({ text: "ok" })) })
-  const openingCalls = await Effect.runPromise(Stream.runCollect(session.begin({ greeting: 0 })))
+  const openingCalls = await Effect.runPromise(Stream.runCollect(session.perform({ kind: "greet", greeting: 0 })))
   const narrator = Array.from(openingCalls).find((e) => e.kind === "call" && e.phase === "narrate")
   assert.ok(narrator?.kind === "call")
   assert.deepEqual(opening.messages, narrator.msgs)
@@ -852,8 +855,10 @@ test('Hat.deliver === "tool": lead span attribution, session parity, `deliver_ne
       hat: toolHat.id,
     }),
   })
-  await Effect.runPromise(Stream.runDrain(s.begin({ greeting: 0 })))
-  await Effect.runPromise(Stream.runDrain(s.advance({ parent: NodeId.make(0), input: { text: "Look around." } })))
+  await Effect.runPromise(Stream.runDrain(s.perform({ kind: "greet", greeting: 0 })))
+  await Effect.runPromise(
+    Stream.runDrain(s.perform({ kind: "advance", parent: NodeId.make(0), input: { text: "Look around." } })),
+  )
 
   // `deliver_needs_tools` error when connection.tools === false
   const noTools = as(
@@ -1030,9 +1035,11 @@ test("Protocol-shell Hat: all 4 narrate slots, paired tool handshakes, assistant
         hat: shellHat.id,
       }),
     })
-    await Effect.runPromise(Stream.runDrain(s.begin({ greeting: 0 })))
+    await Effect.runPromise(Stream.runDrain(s.perform({ kind: "greet", greeting: 0 })))
     await Effect.runPromise(
-      Stream.runDrain(s.advance({ parent: NodeId.make(0), input: { text: "Open the shutter.", note: "Slowly." } })),
+      Stream.runDrain(
+        s.perform({ kind: "advance", parent: NodeId.make(0), input: { text: "Open the shutter.", note: "Slowly." } }),
+      ),
     )
   }
 
@@ -1286,9 +1293,11 @@ test("The delivery tool (#221) and the hat's wrap (#220) through preview: `{{too
     }),
   })
   const events: Event[] = []
-  await Effect.runPromise(Stream.runForEach(s.begin({ greeting: 0 }), (e) => Effect.sync(() => void events.push(e))))
   await Effect.runPromise(
-    Stream.runForEach(s.advance({ parent: NodeId.make(0), input: { text: "Look." } }), (e) =>
+    Stream.runForEach(s.perform({ kind: "greet", greeting: 0 }), (e) => Effect.sync(() => void events.push(e))),
+  )
+  await Effect.runPromise(
+    Stream.runForEach(s.perform({ kind: "advance", parent: NodeId.make(0), input: { text: "Look." } }), (e) =>
       Effect.sync(() => void events.push(e)),
     ),
   )

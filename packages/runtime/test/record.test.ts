@@ -1,3 +1,4 @@
+import { committed } from "../support/perform.ts"
 import { test } from "vite-plus/test"
 import { NodeId, ProductId, ResourceId } from "../src/ids.ts"
 // End-to-end transaction semantics through the session's public interface: record's state draft, theaters, adjust.
@@ -36,7 +37,7 @@ test("Inactive theaters and passages have the same persistence cost as plain cha
     store: { read: () => undefined, write: (change) => writes.push(change) },
   })
   for (const text of ["first", "second"]) {
-    const node = await Effect.runPromise(outcome(T.advance({ parent: T.log.head, input: { text } })))
+    const node = await Effect.runPromise(outcome(T.perform({ kind: "advance", parent: T.log.head, input: { text } })))
     // the node written pending before its first call, then with what its lookup landed, then with its prose
     const looked = { lookup: { status: "committed" } }
     assert.deepEqual(
@@ -73,11 +74,17 @@ test("Session edits and openings validate the complete resulting state", async (
   const root = T.greet({ text: "Base" }).node!.id
 
   assert.throws(
-    () => T.setField(root, [{ op: "replace", path: "/list", value: ["one", "two"] }]),
+    () =>
+      committed(
+        T.perform({ kind: "setField", node: root, patches: [{ op: "replace", path: "/list", value: ["one", "two"] }] }),
+      ),
     /length of at most 1/i,
   )
   assert.deepEqual(T.context(root).state, { list: ["one"] })
-  await assert.rejects(Effect.runPromise(Stream.runDrain(T.begin({ greeting: 0 }))), /length of at most 1/i)
+  await assert.rejects(
+    Effect.runPromise(Stream.runDrain(T.perform({ kind: "greet", greeting: 0 }))),
+    /length of at most 1/i,
+  )
   assert.equal(T.log.nodes.size, 1)
 })
 
@@ -109,7 +116,7 @@ test("A failed record writes nothing; prose was persisted before record started"
     },
   })
   const state = (id: NodeId) => S.context(id).state as any
-  const go = () => Effect.runPromise(outcome(S.advance({ parent: S.log.head, input: { text: "go" } })))
+  const go = () => Effect.runPromise(outcome(S.perform({ kind: "advance", parent: S.log.head, input: { text: "go" } })))
   replies = [json({ state: { people: [{ name: "李鹤", note: "警惕" }], scene: { place: "woods" } }, events: ["met"] })]
   const a = await go()
   assert.equal(a.stages?.record?.status, "committed")
@@ -141,7 +148,7 @@ test("A failed record writes nothing; prose was persisted before record started"
   assert.equal(saved!.nodes.at(-1)!.stages?.record?.status, "failed")
   const count = narrations
   replies = [json({ state: { scene: { place: "recovered" } } })]
-  const retried = await Effect.runPromise(outcome(S.runStage({ kind: "runStage", node: failed.id, stage: "record" })))
+  const retried = await Effect.runPromise(outcome(S.perform({ kind: "runStage", node: failed.id, stage: "record" })))
   assert.equal(retried.id, failed.id)
   assert.equal(retried.stages?.record?.status, "committed")
   assert.equal(narrations, count)
@@ -154,7 +161,7 @@ test("A failed record writes nothing; prose was persisted before record started"
   assert.equal(broken.record, undefined)
   assert.equal(state(broken.id).scene.place, "recovered")
   replies = [json({ state: { people: [{ name: "同名", note: "未知" }] } })]
-  const repaired = await Effect.runPromise(outcome(S.runStage({ kind: "runStage", node: broken.id, stage: "record" })))
+  const repaired = await Effect.runPromise(outcome(S.perform({ kind: "runStage", node: broken.id, stage: "record" })))
   assert.equal(repaired.stages?.record?.status, "committed")
   assert.equal(state(repaired.id).people.length, 3)
   // A value outside its bounds does not decode either.
@@ -166,17 +173,19 @@ test("A failed record writes nothing; prose was persisted before record started"
   replies = []
   await go()
   const skipId = S.log.head!
-  await Effect.runPromise(Stream.runDrain(S.skipStage(skipId, "record")))
+  await Effect.runPromise(Stream.runDrain(S.perform({ kind: "skipStage", node: skipId, stage: "record" })))
   assert.equal(S.log.nodes.get(skipId)!.stages?.record?.status, "skipped")
   replies = [json({})]
-  const resettled = await Effect.runPromise(outcome(S.runStage({ kind: "runStage", node: skipId, stage: "record" })))
+  const resettled = await Effect.runPromise(outcome(S.perform({ kind: "runStage", node: skipId, stage: "record" })))
   assert.equal(resettled.stages?.record?.status, "committed")
   replies = [json({})]
   await go()
   // Branches use only ancestor patches.
-  S.checkout(a.id)
+  committed(S.perform({ kind: "checkout", node: a.id }))
   replies = [json({ state: { scene: { place: "branch" } } })]
-  const branch = await Effect.runPromise(outcome(S.advance({ parent: a.id, input: { text: "branch" } })))
+  const branch = await Effect.runPromise(
+    outcome(S.perform({ kind: "advance", parent: a.id, input: { text: "branch" } })),
+  )
   assert.equal(state(branch.id).scene.place, "branch")
   assert.deepEqual(state(branch.id).people, [{ name: "李鹤", note: "警惕" }])
   assert.equal(state(retried.id).scene.place, "recovered")
@@ -208,7 +217,10 @@ test("A failed record writes nothing; prose was persisted before record started"
     const run = makeSignal()
     const fiber = Effect.runFork(
       Stream.runCollect(
-        T.advance({ parent: parent === null ? null : NodeId.make(parent), input: { text: "wait" } }, run.signal),
+        T.perform(
+          { kind: "advance", parent: parent === null ? null : NodeId.make(parent), input: { text: "wait" } },
+          run.signal,
+        ),
       ),
     )
     await ready
@@ -216,7 +228,14 @@ test("A failed record writes nothing; prose was persisted before record started"
     assert.equal(T.log.nodes.get(node)!.stages?.record, undefined)
     if (mode === "skip") run.send({ kind: "skip", node, stage: "record" })
     else if (mode === "cancel") await Effect.runPromise(Fiber.interrupt(fiber))
-    else T.setField(mode === "ancestor" ? parent! : node, [{ op: "replace", path: "/hp", value: 20 }])
+    else
+      committed(
+        T.perform({
+          kind: "setField",
+          node: mode === "ancestor" ? parent! : node,
+          patches: [{ op: "replace", path: "/hp", value: 20 }],
+        }),
+      )
     release()
     await Effect.runPromise(Fiber.await(fiber))
     assert.equal(
@@ -277,14 +296,16 @@ test("A failed record writes nothing; prose was persisted before record started"
       return defaultAnswer(d, { people: "李鹤" })
     })
     const T = makeSession({ card, rows: () => ({}), model: () => M })
-    const one = await Effect.runPromise(outcome(T.advance({ parent: null, input: { text: "enter" } })))
+    const one = await Effect.runPromise(outcome(T.perform({ kind: "advance", parent: null, input: { text: "enter" } })))
     assert.ok(prompts[0].includes("PLACE=inn SCORE=0"))
     assert.ok(!prompts[0].includes("FOREST-ONLY"))
     assert.deepEqual(asked[0], [])
     assert.deepEqual(one.theaters, {})
     assert.equal(T.node(one.id).heading, "woods")
     assert.deepEqual(T.node(one.id).playerCatalog, []) // unlocked model lore is not a player command
-    const two = await Effect.runPromise(outcome(T.advance({ parent: one.id, input: { text: "explore" } })))
+    const two = await Effect.runPromise(
+      outcome(T.perform({ kind: "advance", parent: one.id, input: { text: "explore" } })),
+    )
     assert.ok(prompts[1].includes("PLACE=woods SCORE=0"))
     assert.ok(prompts[1].includes("FOREST-ONLY"))
     assert.deepEqual(asked[1], ["people"])
@@ -330,7 +351,7 @@ test("A failed record writes nothing; prose was persisted before record started"
 
     // record writes what the state is after the scene, not a delta: a correction on an ancestor does not carry
     // through a descendant that set the same field
-    T.setField(one.id, [{ op: "replace", path: "/score", value: 5 }])
+    committed(T.perform({ kind: "setField", node: one.id, patches: [{ op: "replace", path: "/score", value: 5 }] }))
     assert.equal((T.activeContext(one.id).state as any).score, 5)
     assert.equal((T.activeContext(two.id).state as any).score, 1)
     assert.equal((T.detail(two.id).beforeState as any).score, 5)
@@ -364,9 +385,9 @@ test("A failed record writes nothing; prose was persisted before record started"
       rows: () => ({}),
       model: () => fake((o) => (isStateRecord(o) ? json(replies.shift()) : defaultAnswer(readStage(o)))),
     })
-    const one = await Effect.runPromise(outcome(T.advance({ parent: null, input: { text: "go" } })))
+    const one = await Effect.runPromise(outcome(T.perform({ kind: "advance", parent: null, input: { text: "go" } })))
     assert.deepEqual(T.context(one.id).state, { details: { a: "", b: "b" }, list: [] })
-    const two = await Effect.runPromise(outcome(T.advance({ parent: one.id, input: { text: "go" } })))
+    const two = await Effect.runPromise(outcome(T.perform({ kind: "advance", parent: one.id, input: { text: "go" } })))
     assert.equal(two.stages?.record?.status, "failed")
     assert.deepEqual(T.context(two.id).state, { details: { a: "", b: "b" }, list: [] })
   }
@@ -395,7 +416,9 @@ test("A failed record writes nothing; prose was persisted before record started"
     const T = makeSession({ card: { ...chat, catalogs, theaters: [bgm] }, rows: () => ({}), model: () => M })
     const turn = (parent: number | null) =>
       Effect.runPromise(
-        outcome(T.advance({ parent: parent === null ? null : NodeId.make(parent), input: { text: "go" } })),
+        outcome(
+          T.perform({ kind: "advance", parent: parent === null ? null : NodeId.make(parent), input: { text: "go" } }),
+        ),
       )
     picks.push(["battle"]) // battle: hp is 40, filtered out
     const one = await turn(null)
@@ -405,7 +428,7 @@ test("A failed record writes nothing; prose was persisted before record started"
     assert.ok(asked[0].includes("bgm"))
     picks.push(["calm"])
     const fixed = await Effect.runPromise(
-      outcome(T.runStage({ kind: "runStage", node: one.id, stage: "theater", product: ProductId.make("bgm") })),
+      outcome(T.perform({ kind: "runStage", node: one.id, stage: "theater", product: ProductId.make("bgm") })),
     )
     assert.deepEqual(fixed.theaters.bgm, ["calm"])
     assert.equal(fixed.stages?.theater?.status, "committed")
@@ -421,7 +444,7 @@ test("A failed record writes nothing; prose was persisted before record started"
       model: () => M,
     })
     const callsBefore = asked.length
-    const none = await Effect.runPromise(outcome(N.advance({ parent: null, input: { text: "go" } })))
+    const none = await Effect.runPromise(outcome(N.perform({ kind: "advance", parent: null, input: { text: "go" } })))
     assert.equal(none.stages?.theater, undefined)
     assert.equal(asked.length, callsBefore)
     assert.ok(!("bgm" in none.theaters))
@@ -512,26 +535,46 @@ test("A failed record writes nothing; prose was persisted before record started"
         }),
     })
     await assert.rejects(
-      Effect.runPromise(Stream.runDrain(T.begin({ greeting: 0, patches: [opening("forged")] }))),
+      Effect.runPromise(Stream.runDrain(T.perform({ kind: "greet", greeting: 0, patches: [opening("forged")] }))),
       /player sets at the start/,
     )
-    const n = T.node((await Effect.runPromise(outcome(T.begin({ greeting: 0 })))).id)
+    const n = T.node((await Effect.runPromise(outcome(T.perform({ kind: "greet", greeting: 0 })))).id)
     assert.ok(prompts.get("narrate")?.includes("OPEN_FIXTURE_DOOR"))
     assert.ok(prompts.get("record")?.includes("OPENING"))
     assert.deepEqual(n.turn.pre?.patches, [opening("OPENING")])
     assert.deepEqual(n.turn.record?.patches, [opening("MODEL")])
     assert.equal((T.context(n.id).state as any).scene.place, "MODEL")
-    T.setField(n.id, [opening("manual")])
+    committed(T.perform({ kind: "setField", node: n.id, patches: [opening("manual")] }))
     assert.equal((T.context(n.id).state as any).scene.place, "manual")
     assert.deepEqual(T.detail(n.id).patches, [opening("manual")])
     assert.equal(T.timelineNode(n.id).changeSummary.patches, 1)
-    assert.throws(() => T.setField(n.id, [{ op: "replace", path: "/nowhere", value: 1 }]), /unknown state path/)
+    assert.throws(
+      () =>
+        committed(
+          T.perform({ kind: "setField", node: n.id, patches: [{ op: "replace", path: "/nowhere", value: 1 }] }),
+        ),
+      /unknown state path/,
+    )
     // one bad op refuses the whole correction
-    assert.throws(() => T.setField(n.id, [opening("rollback"), { op: "replace", path: "/hp", value: "full" }]))
+    assert.throws(() =>
+      committed(
+        T.perform({
+          kind: "setField",
+          node: n.id,
+          patches: [opening("rollback"), { op: "replace", path: "/hp", value: "full" }],
+        }),
+      ),
+    )
     assert.equal((T.context(n.id).state as any).scene.place, "manual")
     const ancestor = T.greet({ text: "root" }).node!.id
-    const child = await Effect.runPromise(outcome(T.advance({ parent: ancestor, input: { text: "unlock" } })))
-    assert.ok(T.setField(ancestor, [{ op: "replace", path: "/bond", value: 5 }]).invalidated?.includes(child.id))
+    const child = await Effect.runPromise(
+      outcome(T.perform({ kind: "advance", parent: ancestor, input: { text: "unlock" } })),
+    )
+    assert.ok(
+      committed(
+        T.perform({ kind: "setField", node: ancestor, patches: [{ op: "replace", path: "/bond", value: 5 }] }),
+      ).invalidated?.includes(child.id),
+    )
     assert.equal((T.context(child.id).state as any).bond, 5)
     assert.equal((T.context(child.id).state as any).scene.place, "MODEL")
   }
@@ -550,7 +593,16 @@ test("An opening's patches replay over an ancestor's later correction", () => {
   const child = T.greet({ text: "Enter", patches: [{ op: "replace", path: "/scene/present", value: after }] }, root)
     .node!.id
   assert.deepEqual(T.detail(child).patches, [{ op: "replace", path: "/scene/present/0/mood", value: "tense" }])
-  assert.deepEqual(T.setField(root, [{ op: "replace", path: "/scene/place", value: "pavilion" }]).invalidated, [child])
+  assert.deepEqual(
+    committed(
+      T.perform({
+        kind: "setField",
+        node: root,
+        patches: [{ op: "replace", path: "/scene/place", value: "pavilion" }],
+      }),
+    ).invalidated,
+    [child],
+  )
   assert.deepEqual((T.context(child).state as any).scene, { place: "pavilion", present: after })
   // an op whose path the correction removed: a replace of a gone key adds it, an op under a gone parent is dropped,
   // and the story still reads
@@ -564,7 +616,9 @@ test("An opening's patches replay over an ancestor's later correction", () => {
     },
     child,
   ).node!.id
-  T.setField(child, [{ op: "replace", path: "/scene/present", value: [] }])
+  committed(
+    T.perform({ kind: "setField", node: child, patches: [{ op: "replace", path: "/scene/present", value: [] }] }),
+  )
   assert.deepEqual((T.context(leaf).state as any).scene, { place: "ford", present: [] })
   assert.equal(T.timeline().nodes.length, 3)
 })
@@ -591,7 +645,7 @@ test("A draft that merges past the schema fails the record and writes nothing", 
   const calls: Extract<Event, { kind: "call" }>[] = []
   const t = await Effect.runPromise(
     outcome(
-      T.advance({ parent: null, input: { text: "go" } }).pipe(
+      T.perform({ kind: "advance", parent: null, input: { text: "go" } }).pipe(
         Stream.tap((event) =>
           Effect.sync(() => {
             if (event.kind === "call") calls.push(event)

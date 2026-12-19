@@ -54,6 +54,9 @@ export interface TimelineNode {
   sources?: readonly SourceView[]
   actCount?: number
   sibling?: Turn["sibling"]
+  /** The stages its plan opened, frozen before its first call; none on a static node (a greeting, a passage's
+   *  opening). With `stages`, what the turn still owes: a stage opened here with no outcome never ran. */
+  plan?: Turn["frozenPlan"]
   stages?: Turn["stages"]
   stageRevision?: number
   canUnpolish?: boolean
@@ -168,6 +171,7 @@ export const timelineNode = (
     ...(n.turn.over && { over: n.turn.over }),
     sibling: n.turn.sibling,
     ...(n.turn.stageRevision && { stageRevision: n.turn.stageRevision }),
+    ...(n.turn.frozenPlan && { plan: n.turn.frozenPlan }),
     ...(n.turn.stages && { stages: n.turn.stages }),
     ...(n.turn.rawProse !== undefined && { canUnpolish: true }),
     deliverySummary: n.delivered.map(({ resourceId, title, source, revision }) => ({

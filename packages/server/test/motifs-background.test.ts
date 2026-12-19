@@ -1,3 +1,4 @@
+import { committed } from "@effect-tavern/runtime/support/perform.ts"
 import { fake, type FakeCall, type FakeReply } from "@effect-tavern/provider"
 import { defaultAnswer, readStage } from "@effect-tavern/runtime/support/script.ts"
 import type { Turn } from "@effect-tavern/runtime/src/session.ts"
@@ -124,7 +125,8 @@ test("late motifs compare the captured branch before writing", async () => {
     const { lib, story, s, root, anchor, data, release } = await holdingMotifs()
     try {
       // Mutate directly so these cases exercise the commit guard independently of host preemption.
-      if (change === "ancestor") s.setField(root, [{ op: "replace", path: "/bond", value: 4 }])
+      if (change === "ancestor")
+        committed(s.perform({ kind: "setField", node: root, patches: [{ op: "replace", path: "/bond", value: 4 }] }))
       release.resolve()
       await vi.waitFor(() => assert.equal(lib.turn(story).preparing, undefined))
       const expected = change === "none" ? [MOTIF] : undefined
@@ -162,5 +164,23 @@ test("a failing background preparation clears preparing cleanly without breaking
   } finally {
     lib.abort()
     data.close()
+  }
+})
+
+test("the player closing offstage ends the motifs in flight, unwritten; a policy that leaves offstage open leaves them", async () => {
+  for (const policy of [{ offstage: false }, { dream: false }] as const) {
+    const { lib, story, anchor, data, call, release } = await holdingMotifs()
+    try {
+      lib.stories.patch(story, { policy })
+      const closed = policy.offstage === false
+      assert.equal(call.abortSignal?.aborted, closed, JSON.stringify(policy))
+      release.resolve()
+      await vi.waitFor(() => assert.equal(lib.turn(story).preparing, undefined))
+      assert.deepEqual(lib.session(story).log.nodes.get(anchor)!.motifs, closed ? undefined : [MOTIF])
+    } finally {
+      release.resolve()
+      lib.abort()
+      data.close()
+    }
   }
 })

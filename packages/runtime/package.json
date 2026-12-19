@@ -7,6 +7,7 @@
     "./src/*": "./src/*",
     "./support/author.ts": "./support/author.ts",
     "./support/pack.ts": "./support/pack.ts",
+    "./support/perform.ts": "./support/perform.ts",
     "./support/rows.ts": "./support/rows.ts",
     "./support/sandbox.ts": "./support/sandbox.ts",
     "./support/scenario.ts": "./support/scenario.ts",

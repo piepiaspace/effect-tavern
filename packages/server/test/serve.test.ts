@@ -16,7 +16,7 @@ import { readTurnEvents, type TurnStreamEvent } from "@effect-tavern/runtime/src
 type Event = TimelineEvent | Extract<RuntimeEvent, { kind: "call" }>
 // The adapter on a scripted session over a real socket: an action goes in as JSON, its events come back as SSE in the
 // session's order, a bad body is a 400, a bad action is an `error` event, and whether `call` events
-// carry the request. `greet` opens a new root, `checkout` moves head, DELETE /nodes/<id> drops a subtree and answers with the Change.
+// carry the request. `greet` opens a new root, `checkout` moves head, `drop` takes a subtree and answers with the Change.
 // The turn is the story's (#116): closing the response stops nothing, GET /turn re-attaches, POST /stop stops, a busy
 // story answers 409; stories of one card and of two run side by side; a story route without its story is a 404.
 import { fake, fakeText } from "@effect-tavern/provider"
@@ -486,7 +486,7 @@ test("the HTTP API over a real listener", () =>
     const refused = await post({ kind: "advance", input: { text: "no" } })
     assert.deepEqual([refused.status, ((await refused.json()) as { code: string }).code], [409, "busy"])
     assert.equal((await post({ kind: "checkout", node: null })).status, 409)
-    assert.equal((await fetch(`${base}/nodes/${node.id}`, { method: "DELETE" })).status, 409)
+    assert.equal((await post({ kind: "drop", node: node.id })).status, 409)
     assert.equal((await fetch(`${base}/stories/${story}`, { method: "DELETE" })).status, 409)
     const rows = (await (await fetch(`${base}/stories`)).json()) as { stories: { id: number; busy: string | null }[] }
     assert.equal(rows.stories.find((s) => s.id === story)!.busy, "narrate")
@@ -569,7 +569,7 @@ test("the HTTP API over a real listener", () =>
     const u = (under.at(-1)!.data as Extract<Event, { kind: "change" }>).node!
     assert.deepEqual([u.parent, lib.session(story).log.head], [node.id + 1, u.id])
     assert.ok(lib.calls(story).get(node.id).length > 0)
-    const c = (await (await fetch(`${base}/nodes/${node.id}`, { method: "DELETE" })).json()) as {
+    const c = sse(await (await post({ kind: "drop", node: node.id })).text()).at(-1)!.data as unknown as {
       dropped: number[]
       head: number | null
     }
@@ -579,7 +579,8 @@ test("the HTTP API over a real listener", () =>
     ) // head was inside: the newest survivor
     assert.equal(lib.calls(story).get(node.id).length, 0)
     assert.equal((await fetch(`${base}/nodes/${node.id}/trace`)).status, 404)
-    assert.equal((await fetch(`${base}/nodes/${node.id}`, { method: "DELETE" })).status, 404)
+    const gone = sse(await (await post({ kind: "drop", node: node.id })).text()).at(-1)!
+    assert.deepEqual([gone.event, gone.data.code], ["error", "rejected"])
     const again = sse(await (await post({ kind: "advance", parent: null, input: { text: "hi" } })).text())
     assert.equal((again.at(-1)!.data as Extract<Event, { kind: "change" }>).node!.id, u.id + 1) // one past every id ever handed out, the dropped tail's included
 

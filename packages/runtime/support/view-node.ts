@@ -2,6 +2,7 @@
 // model (scenario.ts), projected by the session's own `timelineNode` and drawn by `cardView`'s compiled views, layer and
 // catalogs; and the story before its first turn, its guards judged by the session's own `timeline().empty`. Nothing here
 // re-derives the projection.
+import { committed } from "./perform.ts"
 import type { Card } from "../src/card.ts"
 import type { Layer } from "../src/layer.ts"
 import * as Log from "../src/log.ts"
@@ -59,7 +60,7 @@ export const viewNode = async (
   const head = session.log.head
   if (head !== null) {
     const patches = overrides(session.compiledState, session.node(head).state, at.state)
-    if (patches.length) session.setField(head, patches)
+    if (patches.length) committed(session.perform({ kind: "setField", node: head, patches: patches }))
   } else if (at.state) throw new Error("--state sets fields on a turn: an empty story has none")
   const history = Log.path(session.log).map((t) => session.timelineNode(t.id))
   const prepared = prepareCard(card, 0, undefined, { preparePure: bunPreparePure })

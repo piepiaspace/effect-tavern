@@ -43,7 +43,7 @@ const said = (o: FakeCall) => JSON.stringify(o.prompt)
 const S = create()
 test("A passage can fire after plain narration even when no record call is due", async () => {
   const T = create({ ...card, state: undefined, passages: [{ when: { all: [] }, text: "Ending", end: true }] })
-  const ending = await Effect.runPromise(outcome(T.advance({ parent: null, input: { text: "end" } })))
+  const ending = await Effect.runPromise(outcome(T.perform({ kind: "advance", parent: null, input: { text: "end" } })))
   assert.equal(ending.over, "passage")
   assert.equal(ending.passage, true)
   assert.equal(T.log.nodes.get(ending.parent!)!.stages?.passage?.status, "committed")
@@ -52,7 +52,9 @@ test("A passage can fire after plain narration even when no record call is due",
 
 test("a passage opens a new window over the state it carries on", async () => {
   const root = S.greet(card.greetings[0])
-  const p = await Effect.runPromise(outcome(S.advance({ parent: root.head, input: { text: "old day" } })))
+  const p = await Effect.runPromise(
+    outcome(S.perform({ kind: "advance", parent: root.head, input: { text: "old day" } })),
+  )
   assert.equal(p.passage, true)
   assert.equal(p.boundary, true)
   assert.deepEqual(p.pre, { patches: [clock(0)], events: [] })
@@ -80,25 +82,28 @@ test("a passage opens a new window over the state it carries on", async () => {
   )
   const E = create({ ...card, passages: [{ when: { all: [] }, text: "ending", end: true }, ...card.passages!] })
   const e0 = E.greet(card.greetings[0])
-  const e = await Effect.runPromise(outcome(E.advance({ parent: e0.head, input: { text: "end" } })))
+  const e = await Effect.runPromise(outcome(E.perform({ kind: "advance", parent: e0.head, input: { text: "end" } })))
   assert.equal(e.over, "passage")
   await assert.rejects(
-    Effect.runPromise(outcome(E.advance({ parent: e.id, input: { text: "again" } }))),
+    Effect.runPromise(outcome(E.perform({ kind: "advance", parent: e.id, input: { text: "again" } }))),
     /terminal node/,
   )
-  await Effect.runPromise(outcome(E.swipe(e.parent!)))
+  await Effect.runPromise(outcome(E.perform({ kind: "swipe", node: e.parent! })))
   // a passage's text with a hole nothing fills commits with the literal (#170: names.ts)
   const U = create({ ...card, passages: [{ when: { all: [] }, text: "ending {{user}}", end: true }] })
   const u = await Effect.runPromise(
-    outcome(U.advance({ parent: U.greet(card.greetings[0]).head, input: { text: "end" } })),
+    outcome(U.perform({ kind: "advance", parent: U.greet(card.greetings[0]).head, input: { text: "end" } })),
   )
   assert.deepEqual(u.reply, [{ type: "text", text: "ending {{user}}" }])
   const O = create({ ...card, passages: undefined, over: { path: "clock", op: "gte", value: 1 } })
   const o0 = O.greet(card.greetings[0])
-  assert.equal((await Effect.runPromise(outcome(O.advance({ parent: o0.head, input: { text: "end" } })))).over, "rule")
+  assert.equal(
+    (await Effect.runPromise(outcome(O.perform({ kind: "advance", parent: o0.head, input: { text: "end" } })))).over,
+    "rule",
+  )
   const N = create({ ...card, passages: [{ when: { all: [] }, note: "new dawn", boundary: true, end: true }] })
   const n0 = N.greet(card.greetings[0])
-  const n = await Effect.runPromise(outcome(N.advance({ parent: n0.head, input: { text: "day" } })))
+  const n = await Effect.runPromise(outcome(N.perform({ kind: "advance", parent: n0.head, input: { text: "day" } })))
   assert.equal(n.over, "passage")
   assert.equal(n.boundary, true)
   assert.equal(N.log.nodes.size, 3)
@@ -131,9 +136,13 @@ test("a passage opens a new window over the state it carries on", async () => {
           return defaultAnswer(doc)
         }),
     })
-    const first = await Effect.runPromise(outcome(s.advance({ parent: null, input: { text: plan } })))
-    const second = await Effect.runPromise(outcome(s.advance({ parent: first.id, input: { text: "继续送信" } })))
-    const third = await Effect.runPromise(outcome(s.advance({ parent: second.id, input: { text: "把信交给县令" } })))
+    const first = await Effect.runPromise(outcome(s.perform({ kind: "advance", parent: null, input: { text: plan } })))
+    const second = await Effect.runPromise(
+      outcome(s.perform({ kind: "advance", parent: first.id, input: { text: "继续送信" } })),
+    )
+    const third = await Effect.runPromise(
+      outcome(s.perform({ kind: "advance", parent: second.id, input: { text: "把信交给县令" } })),
+    )
     assert.equal(third.passage, true)
     assert.ok(scenes.narrate[1].includes(plan))
     assert.equal(scenes.record.length, 3)
@@ -161,13 +170,13 @@ test("a passage opens a new window over the state it carries on", async () => {
       }),
   })
   const r0 = R.greet(dynamic.greetings[0])
-  await Effect.runPromise(Stream.runDrain(R.advance({ parent: r0.head, input: { text: "old day" } })))
+  await Effect.runPromise(Stream.runDrain(R.perform({ kind: "advance", parent: r0.head, input: { text: "old day" } })))
   const failed = R.log.nodes.get(R.log.head!)!
   assert.equal(R.log.nodes.get(failed.parent!)?.stages?.passage?.status, "committed")
   assert.deepEqual([failed.passage, failed.proseStatus, failed.reply], [true, "failed", []])
   assert.match(failed.stages?.narrate?.error ?? "", /passage unavailable/)
   failPassage = false
-  const r = await Effect.runPromise(outcome(R.runStage({ kind: "runStage", node: failed.id, stage: "narrate" })))
+  const r = await Effect.runPromise(outcome(R.perform({ kind: "runStage", node: failed.id, stage: "narrate" })))
   assert.equal(r.id, failed.id)
   assert.equal(records, 1)
   assert.equal(r.passage, true)
@@ -220,13 +229,15 @@ test("a passage opens a new window over the state it carries on", async () => {
   // The player's record under a failed passage stands; the story goes on from the failed node itself.
   assert.equal(R.timelineNode(failed.parent!).stages?.record?.status, "committed")
   failPassage = true
-  await Effect.runPromise(Stream.runDrain(R.advance({ parent: r.id, input: { text: "another day" } })))
+  await Effect.runPromise(Stream.runDrain(R.perform({ kind: "advance", parent: r.id, input: { text: "another day" } })))
   const failedPassage = R.log.nodes.get(R.log.head!)!
   assert.deepEqual([failedPassage.passage, failedPassage.proseStatus], [true, "failed"])
   assert.equal(R.log.nodes.get(failedPassage.parent!)!.stages?.record?.status, "committed")
   failPassage = false
   await Effect.runPromise(
-    outcome(R.advance({ parent: failedPassage.id, input: { text: "continue after a failed passage" } })),
+    outcome(
+      R.perform({ kind: "advance", parent: failedPassage.id, input: { text: "continue after a failed passage" } }),
+    ),
   )
   assert.ok([...R.log.nodes.values()].some((t) => t.parent === failedPassage.id))
   // A dynamic passage reads its own opening and the new window from lookup through record, on the node written pending
@@ -283,13 +294,15 @@ test("a passage opens a new window over the state it carries on", async () => {
       }),
   })
   const v0 = V.greet(dynamicCard.greetings[0])
-  await Effect.runPromise(Stream.runDrain(V.advance({ parent: v0.head, input: { text: "old input evidence" } })))
+  await Effect.runPromise(
+    Stream.runDrain(V.perform({ kind: "advance", parent: v0.head, input: { text: "old input evidence" } })),
+  )
   const failedOpening = V.log.head!
   assert.equal(V.log.nodes.get(failedOpening)!.proseStatus, "failed")
   assert.equal(V.timelineNode(V.log.nodes.get(failedOpening)!.parent!).stages?.passage?.status, "committed")
   assert.equal(V.log.nodes.size, 3)
   failOpening = false
-  const v = await Effect.runPromise(outcome(V.runStage({ kind: "runStage", node: failedOpening, stage: "narrate" })))
+  const v = await Effect.runPromise(outcome(V.perform({ kind: "runStage", node: failedOpening, stage: "narrate" })))
   assert.deepEqual([v.id, v.passage, v.proseStatus], [failedOpening, true, "generated"])
   assert.equal(V.log.nodes.size, 3)
   assert.deepEqual(V.context(v.id).state, { clock: 0, scene: { place: "new-world-place" } })
@@ -343,7 +356,9 @@ test("a passage opens a new window over the state it carries on", async () => {
   const Q = makeSession({ card: dynamic, rows: () => ({}), model: () => slow })
   const q0 = Q.greet(dynamic.greetings[0])
   const qs = makeSignal()
-  const fiber = Effect.runFork(Stream.runCollect(Q.advance({ parent: q0.head, input: { text: "day" } }, qs.signal)))
+  const fiber = Effect.runFork(
+    Stream.runCollect(Q.perform({ kind: "advance", parent: q0.head, input: { text: "day" } }, qs.signal)),
+  )
   await ready
   const dawn = Q.log.nodes.get(Q.log.head!)!
   const q = dawn.parent!
@@ -369,13 +384,13 @@ test("a passage opens a new window over the state it carries on", async () => {
       }),
   })
   const c0 = C.greet(dynamicCard.greetings[0])
-  await Effect.runPromise(outcome(C.advance({ parent: c0.head, input: { text: "day" } })))
+  await Effect.runPromise(outcome(C.perform({ kind: "advance", parent: c0.head, input: { text: "day" } })))
   const child = C.log.nodes.get(C.log.head!)!
   assert.equal(child.passage, true)
   assert.equal(C.timelineNode(child.id).stages?.record?.status, "failed")
   assert.equal(C.timelineNode(child.parent!).stages?.record?.status, "committed")
-  await Effect.runPromise(Stream.runDrain(C.skipStage(child.id, "record")))
-  await Effect.runPromise(outcome(C.advance({ parent: child.id, input: { text: "continue" } })))
+  await Effect.runPromise(Stream.runDrain(C.perform({ kind: "skipStage", node: child.id, stage: "record" })))
+  await Effect.runPromise(outcome(C.perform({ kind: "advance", parent: child.id, input: { text: "continue" } })))
   // A theater asked again on a node reads the scene that node's own run read: a passage's opening, never its record.
   {
     const prompts: unknown[] = []
@@ -404,13 +419,13 @@ test("a passage opens a new window over the state it carries on", async () => {
           return defaultAnswer(d, { ...tick, track: ["pre"] })
         }),
     })
-    const child = await Effect.runPromise(outcome(T.advance({ parent: null, input: { text: "day" } })))
+    const child = await Effect.runPromise(outcome(T.perform({ kind: "advance", parent: null, input: { text: "day" } })))
     assert.deepEqual(order, ["track", "track"])
     assert.equal(child.passage, true)
     assert.equal(clockOf(T as never, child.id), 1)
     for (const [i, id] of [child.parent!, child.id].entries()) {
       await Effect.runPromise(
-        outcome(T.runStage({ kind: "runStage", node: id, stage: "theater", product: ProductId.make("track") })),
+        outcome(T.perform({ kind: "runStage", node: id, stage: "theater", product: ProductId.make("track") })),
       )
       assert.deepEqual(prompts.at(-1), prompts[i])
       assert.ok(!JSON.stringify(prompts[i]).includes('"post"'))
@@ -447,7 +462,9 @@ test("a filtered dynamic ending lands its fragment without checking or polishing
     rows: () => ({}),
     model: () => model,
   })
-  const child = await Effect.runPromise(outcome(session.advance({ parent: null, input: { text: "begin" } })))
+  const child = await Effect.runPromise(
+    outcome(session.perform({ kind: "advance", parent: null, input: { text: "begin" } })),
+  )
   assert.deepEqual(
     [child.passage, child.proseStatus, child.stages?.narrate?.status, child.stages?.record],
     [true, "truncated", "failed", undefined],
@@ -477,7 +494,9 @@ test("static and dynamic passages commit parent passage:committed and child node
       },
     })
     const root = session.greet(passageCard.greetings[0])
-    const child = await Effect.runPromise(outcome(session.advance({ parent: root.head, input: { text: "go" } })))
+    const child = await Effect.runPromise(
+      outcome(session.perform({ kind: "advance", parent: root.head, input: { text: "go" } })),
+    )
     assert.equal(child.passage, true)
     assert.equal(session.log.nodes.get(child.parent!)!.stages?.passage?.status, "committed")
     const passageWrite = writes.find((w) => w.node === child.id)
@@ -517,7 +536,7 @@ test("skipStage('passage') racing after passage child lands still settles the ch
   })
   const root = session.greet(passageCard.greetings[0])
   const child = await Effect.runPromise(
-    outcome(session.advance({ parent: root.head, input: { text: "go" } }, sig.signal)),
+    outcome(session.perform({ kind: "advance", parent: root.head, input: { text: "go" } }, sig.signal)),
   )
   assert.equal(skippedAfterLand, true)
   assert.equal(child.passage, true)

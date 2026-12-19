@@ -342,7 +342,7 @@ export const pipelineFor = (
     project: scene.project,
     change,
     prepareMotifs: motifs.prepareMotifs,
-    dreams: dreamer.dreams,
+    planAt,
     ahead,
     prepareDream: dreamer.prepareDream,
     prepareHandoff: dreamer.prepareHandoff,

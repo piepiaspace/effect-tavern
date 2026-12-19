@@ -27,7 +27,7 @@ const yes = (probability: number) => ({ type: "boolean" as const, probability })
 const run = (S: ReturnType<typeof makeSession>, from: Turn["id"] | null) => {
   const calls: Extract<Event, { kind: "call" }>[] = []
   return outcome(
-    S.advance({ parent: from, input: { text: "她在试探我" } }).pipe(
+    S.perform({ kind: "advance", parent: from, input: { text: "她在试探我" } }).pipe(
       Stream.tap((e) =>
         Effect.sync(() => {
           if (e.kind === "call") calls.push(e)
@@ -296,7 +296,7 @@ it.effect("a rerun of a theater its judge skipped generates it, with no decision
     })
     const { t } = yield* run(S, S.log.head)
     assert.deepEqual([asked, t.theaters], [1, {}])
-    const again = yield* outcome(S.runStage({ kind: "runStage", stage: "theater", node: t.id }))
+    const again = yield* outcome(S.perform({ kind: "runStage", stage: "theater", node: t.id }))
     assert.deepEqual([asked, again.theaters.aside], [1, "an aside"])
   }),
 )

@@ -49,8 +49,12 @@ test("a prewarmed handoff is written without cutting; past the ceiling the cut r
   const s = makeSession({ card, rows: () => ({}), model: () => model, policy })
 
   const n0 = s.greet({ text: proseChunk }).node!.id
-  const n1 = (await Effect.runPromise(outcome(s.advance({ parent: n0, input: { text: "Look around." } })))).id
-  const n2 = (await Effect.runPromise(outcome(s.advance({ parent: n1, input: { text: "Walk to the pier." } })))).id
+  const n1 = (
+    await Effect.runPromise(outcome(s.perform({ kind: "advance", parent: n0, input: { text: "Look around." } })))
+  ).id
+  const n2 = (
+    await Effect.runPromise(outcome(s.perform({ kind: "advance", parent: n1, input: { text: "Walk to the pier." } })))
+  ).id
 
   // Crossed prewarm (850), below the ceiling (1220): the handoff is due; a dream is not (far short of its threshold)
   assert.equal(s.prepareHandoff(n1), undefined, "short of the prewarm mark")
@@ -62,15 +66,25 @@ test("a prewarmed handoff is written without cutting; past the ceiling the cut r
   assert.equal(s.log.nodes.get(n2)!.noteOps, undefined)
   assert.equal(s.log.nodes.get(n2)!.handoff, "The travellers waited by the foggy stone pier until the bell struck.")
   // Window is NOT cut yet on n2 -> n3 still sees full history without summary
-  const n3 = (await Effect.runPromise(outcome(s.advance({ parent: n2, input: { text: "Listen to the bell." } })))).id
+  const n3 = (
+    await Effect.runPromise(outcome(s.perform({ kind: "advance", parent: n2, input: { text: "Listen to the bell." } })))
+  ).id
   const narrated = () => asked.filter((c) => !isHandoff(c) && readStage(c).phase === "narrate")
   assert.doesNotMatch(narrated().at(-1)!.prompt.map(fakeText).join("\n"), /<story_summary>/)
 
   // Grow past the ceiling with enough turns to keep >= 4 exchanges after n2
-  const n4 = (await Effect.runPromise(outcome(s.advance({ parent: n3, input: { text: "Check the lantern." } })))).id
-  const n5 = (await Effect.runPromise(outcome(s.advance({ parent: n4, input: { text: "Call out." } })))).id
-  const n6 = (await Effect.runPromise(outcome(s.advance({ parent: n5, input: { text: "Step forward." } })))).id
-  const n7 = (await Effect.runPromise(outcome(s.advance({ parent: n6, input: { text: "Open the gate." } })))).id
+  const n4 = (
+    await Effect.runPromise(outcome(s.perform({ kind: "advance", parent: n3, input: { text: "Check the lantern." } })))
+  ).id
+  const n5 = (
+    await Effect.runPromise(outcome(s.perform({ kind: "advance", parent: n4, input: { text: "Call out." } })))
+  ).id
+  const n6 = (
+    await Effect.runPromise(outcome(s.perform({ kind: "advance", parent: n5, input: { text: "Step forward." } })))
+  ).id
+  const n7 = (
+    await Effect.runPromise(outcome(s.perform({ kind: "advance", parent: n6, input: { text: "Open the gate." } })))
+  ).id
 
   // Past the ceiling, the cut rests right after n2's handoff: the summary, then n3's line on
   const swappedCall = narrated().at(-1)!
@@ -87,7 +101,7 @@ test("a prewarmed handoff is written without cutting; past the ceiling the cut r
   let next = s.prepareHandoff(head)
   for (const text of ["Wait.", "Turn back.", "Sit down.", "Sleep."]) {
     if (next) break
-    head = (await Effect.runPromise(outcome(s.advance({ parent: head, input: { text } })))).id
+    head = (await Effect.runPromise(outcome(s.perform({ kind: "advance", parent: head, input: { text } })))).id
     next = s.prepareHandoff(head)
   }
   assert.ok(next, "the swapped window reaches its own prewarm mark")
@@ -159,7 +173,7 @@ test("parent Turn.motifs are projected into narrate Zone 4 when echo is enabled 
     motifs: ["flickering lantern", "cold iron"],
   })
 
-  await Effect.runPromise(outcome(s.advance({ parent: root, input: { text: "Look up." } })))
+  await Effect.runPromise(outcome(s.perform({ kind: "advance", parent: root, input: { text: "Look up." } })))
   const call = narratePrompts.at(-1)!
   // Zone 4 is the system message immediately after the user input message
   const turnMsg = call.prompt.at(-1)!
@@ -175,7 +189,7 @@ test("parent Turn.motifs are projected into narrate Zone 4 when echo is enabled 
   })
   const r2 = sOff.greet({ text: "A lantern flickered." }).node!.id
   ;(sOff.log.nodes as Map<NodeId, Turn>).set(r2, { ...sOff.log.nodes.get(r2)!, motifs: ["flickering lantern"] })
-  await Effect.runPromise(outcome(sOff.advance({ parent: r2, input: { text: "Look up." } })))
+  await Effect.runPromise(outcome(sOff.perform({ kind: "advance", parent: r2, input: { text: "Look up." } })))
   const offAll = narratePrompts.at(-1)!.prompt.map(fakeText).join("\n")
   assert.doesNotMatch(offAll, /<avoid_motifs>/)
 })
@@ -341,10 +355,14 @@ test("a prewarm handoff reads the full active window, even past an earlier dream
   const policy: WindowBudgetPolicy = { ceiling: 1600, prewarm: 850, keep: 4, stride: 1 }
   const s = makeSession({ card: chat, rows: () => ({}), model: () => anthropicModel, policy })
   const n0 = s.greet({ text: "UNIQUE_EARLIER_TURN_ZERO" }).node!.id
-  const n1 = (await Effect.runPromise(outcome(s.advance({ parent: n0, input: { text: "Walk to dock." } })))).id
+  const n1 = (
+    await Effect.runPromise(outcome(s.perform({ kind: "advance", parent: n0, input: { text: "Walk to dock." } })))
+  ).id
   // Simulate an earlier dream having marked n1.dreamt = true without a handoff
   ;(s.log.nodes as Map<NodeId, Turn>).set(n1, { ...s.log.nodes.get(n1)!, dreamt: true })
-  const n2 = (await Effect.runPromise(outcome(s.advance({ parent: n1, input: { text: "Check the bell." } })))).id
+  const n2 = (
+    await Effect.runPromise(outcome(s.perform({ kind: "advance", parent: n1, input: { text: "Check the bell." } })))
+  ).id
 
   const events = s.prepareHandoff(n2)
   assert.ok(events, "prewarm makes the handoff due even when n1 was already dreamt")

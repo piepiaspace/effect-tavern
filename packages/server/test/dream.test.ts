@@ -16,6 +16,7 @@ import { library } from "../src/library.ts"
 import { play } from "../src/play.ts"
 import { handle } from "../src/serve.ts"
 import { collect } from "./helpers.ts"
+import { Busy } from "@effect-tavern/runtime/src/story-turn.ts"
 
 // one scene past a dream's 16000 fresh tokens on its own (about 21000); two pass the default 128K policy's prewarm
 const LONG = "雾港的夜里，她数着出口。".repeat(1400)
@@ -81,7 +82,7 @@ test("a dream goes on under later turns and a Stop, one at a time; the node it h
     assert.equal(d.call.abortSignal?.aborted, false)
     assert.equal(d.dreams(), 1) // still one at a time while the first dream is in flight
     assert.equal(d.handoffs(), 0) // the child's window passed its prewarm mark, and waits its turn too
-    assert.throws(() => d.lib.turn(d.story).dream(child))
+    assert.throws(() => d.lib.submit(d.story, { kind: "dream", node: child }), Busy)
     d.release.resolve()
     await d.idle()
     // once base finished: the child's handoff first, then the child is checked again, for its dream
@@ -93,7 +94,7 @@ test("a dream goes on under later turns and a Stop, one at a time; the node it h
     assert.equal(s.log.nodes.get(child)!.dreamt, true)
     assert.equal(s.note(child, "地点/雾港").body, "It floods.")
     assert.equal(held(d), 1)
-    d.lib.drop(d.story, d.root)
+    await collect(d.lib.submit(d.story, { kind: "drop", node: d.root }))
     assert.equal(held(d), 0)
   } finally {
     d.release.resolve()
@@ -109,7 +110,7 @@ test("dropping a pendingDream node before the active dream finishes prevents re-
     const s = d.lib.session(d.story)
     const child = s.log.head!
     assert.equal(d.dreams(), 1)
-    d.lib.drop(d.story, child)
+    await collect(d.lib.submit(d.story, { kind: "drop", node: child }))
     d.release.resolve()
     await d.idle()
     assert.equal(d.dreams(), 1)
@@ -127,8 +128,8 @@ test("dropping the dream's node, or closing the story, ends it; dropping another
     try {
       if (how === "other") {
         await collect(d.lib.submit(d.story, { kind: "advance", input: { text: "Aside." } }))
-        d.lib.drop(d.story, d.lib.session(d.story).log.head!)
-      } else if (how === "drop") d.lib.drop(d.story, d.root)
+        await collect(d.lib.submit(d.story, { kind: "drop", node: d.lib.session(d.story).log.head! }))
+      } else if (how === "drop") await collect(d.lib.submit(d.story, { kind: "drop", node: d.root }))
       else d.lib.abort()
       await vi.waitFor(() => assert.equal(d.call.abortSignal?.aborted, how !== "other"))
       d.release.resolve()
@@ -175,7 +176,7 @@ test("lib.drain awaits background dreaming naturally, and lib.close interrupts a
   }
 })
 
-test("POST /nodes/:id/dream returns 404 for missing node, 400 for Rejected or misconfigured model, 200 non-blocking otherwise", async () => {
+test("the dream command: a missing model refuses it at the door, nothing to keep is its stream's refusal, a dream streams to its end", async () => {
   const data = open(":memory:")
   const lib = library({ data })
   const wire = handle(lib)
@@ -185,16 +186,12 @@ test("POST /nodes/:id/dream returns 404 for missing node, 400 for Rejected or mi
     const root = lib.session(story).greet({ text: "Fog." }).node!.id
     const postDream = (node: number) =>
       wire(
-        new Request(`http://tavern/nodes/${node}/dream`, {
+        new Request("http://tavern/", {
           method: "POST",
-          headers: { "x-tavern-story": String(story) },
+          headers: { "x-tavern-story": String(story), "content-type": "application/json" },
+          body: JSON.stringify({ kind: "dream", node }),
         }),
       )
-
-    // Missing node -> 404
-    const missing = await postDream(999)
-    assert.equal(missing.status, 404)
-
     // Pre-flight model check: no model configured -> 400 no-model synchronously
     const noModel = await postDream(root)
     assert.equal(noModel.status, 400)
@@ -218,7 +215,6 @@ test("POST /nodes/:id/dream returns 404 for missing node, 400 for Rejected or mi
     data.close()
   }
 
-  // With a working model: Rejected (greeting has no fresh turns) -> 400, valid turn -> 200 non-blocking
   const data2 = open(":memory:")
   const model = fake((call) => {
     if (fakeText(call.prompt.at(-1)!).endsWith(DREAM))
@@ -228,34 +224,20 @@ test("POST /nodes/:id/dream returns 404 for missing node, 400 for Rejected or mi
     return defaultAnswer(readStage(call), { options: [] })
   })
   const lib2 = library({ data: data2, model: () => model })
-  const wire2 = handle(lib2)
   try {
     lib2.cards.install(chat, { via: "file" })
     const story = lib2.stories.create(chat.id)
     const root = lib2.session(story).greet({ text: "" }).node!.id
-    const postDream = (node: number) =>
-      wire2(
-        new Request(`http://tavern/nodes/${node}/dream`, {
-          method: "POST",
-          headers: { "x-tavern-story": String(story) },
-        }),
-      )
-
-    const rejected = await postDream(root)
-    assert.equal(rejected.status, 400)
-    assert.equal((await rejected.json()).code, "rejected")
-
+    const refusal = async (node: number) =>
+      (await collect(lib2.submit(story, { kind: "dream", node }))).flatMap((e) => (e.kind === "error" ? [e.code] : []))
+    assert.deepEqual(await refusal(999), ["rejected"])
+    assert.deepEqual(await refusal(root), ["rejected"]) // the greeting: nothing since notes were last kept
     await collect(lib2.submit(story, { kind: "advance", input: { text: "Walk." } }))
     const turnNode = lib2.session(story).log.head!
-    const ok = await postDream(turnNode)
-    assert.equal(ok.status, 200)
-    assert.deepEqual(await ok.json(), { dreaming: turnNode })
-    await Effect.runPromise(lib2.drain)
+    const kept = await collect(lib2.submit(story, { kind: "dream", node: turnNode }))
+    assert.ok(kept.some((e) => e.kind === "change") && kept.every((e) => e.kind !== "error"))
     assert.equal(lib2.session(story).log.nodes.get(turnNode)!.dreamt, true)
-    // Dreaming again on the same node with no new turns -> 400 rejected
-    const again = await postDream(turnNode)
-    assert.equal(again.status, 400)
-    assert.equal((await again.json()).code, "rejected")
+    assert.deepEqual(await refusal(turnNode), ["rejected"]) // again with no new turns
   } finally {
     await Effect.runPromise(lib2.close)
     data2.close()
@@ -286,10 +268,7 @@ test("play /dream throws when dream fails mid-flight, and --input drains backgro
           drained = true
         },
       }
-      await assert.rejects(
-        () => play(cli, String(story), { input: "/dream", jsonl: true }),
-        /dream upstream boom|dream/,
-      )
+      await assert.rejects(() => play(cli, String(story), { input: "/dream", jsonl: true }), /story \d+ · direct/)
       assert.equal(drained, false)
     } finally {
       await Effect.runPromise(lib.close)
@@ -474,7 +453,7 @@ test("automatic dreaming drains successive 32k prefixes and stops below threshol
       assert.equal(autoSession.note(autoBase, `scene/${id}`).body, `body ${id}`)
     }
 
-    // 2. Manual `turn.dream(base)` preserves `asked = true` across every slice up to `base`, even with story dreaming off.
+    // 2. The player's dream command preserves `asked = true` across every slice up to `base`, even with story dreaming off.
     asked.length = 0
     const manualStory = lib.stories.create(chat.id)
     lib.stories.patch(manualStory, { policy: { dream: false } })
@@ -483,7 +462,7 @@ test("automatic dreaming drains successive 32k prefixes and stops below threshol
     const second = s.greet({ text: "TWO" + LONG }, first).node!.id
     const third = s.greet({ text: "雨".repeat(25600) }, second).node!.id
     const base = s.greet({ text: "尾声" }, third).node!.id
-    lib.turn(manualStory).dream(base)
+    await collect(lib.submit(manualStory, { kind: "dream", node: base }))
     await Effect.runPromise(lib.drain)
     assert.deepEqual(
       asked.map((p) => [...p.matchAll(/<turn id="(\d+)">/g)].map((m) => Number(m[1]))),
@@ -526,7 +505,7 @@ test("automatic failure suppresses the next short turn and a manual dream runs i
     const s = lib.session(story)
     const base = s.log.head!
     assert.equal(s.log.nodes.get(base)!.dreamt, undefined)
-    lib.turn(story).dream(base)
+    await collect(lib.submit(story, { kind: "dream", node: base }))
     await Effect.runPromise(lib.drain)
     assert.equal(attempts, 2)
     assert.equal(s.log.nodes.get(base)!.dreamt, true)

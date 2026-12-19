@@ -1,3 +1,4 @@
+import { committed } from "../support/perform.ts"
 import assert from "node:assert/strict"
 import { fake } from "@effect-tavern/provider"
 import { test } from "vite-plus/test"
@@ -135,8 +136,12 @@ test("the player writes, reads and retires a note; an edited sibling starts with
   const s = makeSession({ card: chat, rows: () => ({}), model: () => fake(() => ({ text: "" })) })
   const root = s.greet({ text: "Fog." }).node!.id
   const child = s.greet({ text: "Rain." }, root).node!.id
-  s.setNote(root, { key: "人物/林晚", summary: "guarded", body: "She counts the exits." })
-  s.setNote(child, { key: "人物/林晚", summary: "warmer", body: "She stopped counting." })
+  committed(
+    s.perform({ kind: "setNote", node: root, key: "人物/林晚", summary: "guarded", body: "She counts the exits." }),
+  )
+  committed(
+    s.perform({ kind: "setNote", node: child, key: "人物/林晚", summary: "warmer", body: "She stopped counting." }),
+  )
   const [note] = s.detail(child).notes
   assert.deepEqual(note.turnRefs, [root]) // a rewrite keeps the evidence it stood on
   assert.equal(note.updatedAtTurn, child)
@@ -145,11 +150,11 @@ test("the player writes, reads and retires a note; an edited sibling starts with
     body: "She stopped counting.",
     before: "She counts the exits.",
   })
-  s.forgetNote(child, "人物/林晚")
+  committed(s.perform({ kind: "forgetNote", node: child, key: "人物/林晚" }))
   assert.deepEqual(s.detail(child).notes, [])
   assert.equal(s.detail(root).notes.length, 1)
   assert.throws(() => s.note(child, "人物/林晚"), Rejected)
-  assert.throws(() => s.forgetNote(child, "人物/林晚"), Rejected)
+  assert.throws(() => committed(s.perform({ kind: "forgetNote", node: child, key: "人物/林晚" })), Rejected)
 })
 
 test("joinPlans prunes orphan bodies and searchNotes only batch-reads bodies for non-key/summary matches", () => {

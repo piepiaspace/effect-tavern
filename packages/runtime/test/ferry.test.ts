@@ -1,3 +1,4 @@
+import { committed } from "../support/perform.ts"
 import { test } from "vite-plus/test"
 import { NodeId, PackId, ProductId } from "../src/ids.ts"
 // End-to-end verification of `samples/ferry/ferry.yaml` («渡口») and unified `ViewShell` (`consumes`) contracts (#228, #243):
@@ -174,7 +175,7 @@ test("ferry & ri cards validate, project media/views, and preserve branch contra
       riViews.map((v) => v.id),
       ["ri_hud"],
     )
-    const events = await collect(S.advance({ parent: root.id, input: { text: "向她问好。" } }))
+    const events = await collect(S.perform({ kind: "advance", parent: root.id, input: { text: "向她问好。" } }))
     const calls = events.filter((e) => e.kind === "call")
     assert.ok(calls.some((c) => c.phase === "polish"))
     assert.deepEqual(
@@ -208,7 +209,7 @@ test("ferry & ri cards validate, project media/views, and preserve branch contra
       "/__media/ri/audio/chapel-sunlight.mp3",
     )
     playing.theaters.find((p) => p.id === "inner")!.on = false
-    const next = await collect(S.advance({ parent: first.id, input: { text: "继续。" } }))
+    const next = await collect(S.perform({ kind: "advance", parent: first.id, input: { text: "继续。" } }))
     assert.ok(!next.some((e) => e.kind === "call" && e.product === "inner"))
     assert.equal(S.timelineNode(lastNode(next).id).theater.inner, undefined)
   }
@@ -270,7 +271,7 @@ test("ferry & ri cards validate, project media/views, and preserve branch contra
       derived: {},
     })
     assert.deepEqual(S.timelineNode(root.id).state, root.state) // the per-turn `letter` exposes `node.state`
-    const events = await collect(S.advance({ parent: root.id, input: { text: "上船歇脚。" } }))
+    const events = await collect(S.perform({ kind: "advance", parent: root.id, input: { text: "上船歇脚。" } }))
     const turn1 = lastNode(events)
     assert.equal(S.timelineNode(root.id).latestContext, undefined)
     const proj = S.projectTimeline(turn1)
@@ -335,7 +336,9 @@ test("ferry & ri cards validate, project media/views, and preserve branch contra
       score: [{ id: "clear_water" }],
     })
     const sunny1 = lastNode(
-      await collect(S.advance({ parent: sunny0.id, input: { text: "等潮水上来，请那位夜渡客一同登船。" } })),
+      await collect(
+        S.perform({ kind: "advance", parent: sunny0.id, input: { text: "等潮水上来，请那位夜渡客一同登船。" } }),
+      ),
     )
     assert.deepEqual(S.projectTimeline(sunny1).media, {
       illustrations: [{ theaterId: "ferry_cg", catalog: "crossings", id: "misty_pier", afterParagraph: 1 }],
@@ -350,7 +353,9 @@ test("ferry & ri cards validate, project media/views, and preserve branch contra
       cg: [{ afterParagraph: 2, id: "night_crossing" }],
       score: [],
     })
-    const sunny2 = lastNode(await collect(S.advance({ parent: sunny1.id, input: { text: "解缆过江。" } })))
+    const sunny2 = lastNode(
+      await collect(S.perform({ kind: "advance", parent: sunny1.id, input: { text: "解缆过江。" } })),
+    )
     const sunny2Proj = S.projectTimeline(sunny2)
     assert.deepEqual(sunny2Proj.media, {
       illustrations: [{ theaterId: "ferry_cg", catalog: "crossings", id: "night_crossing", afterParagraph: 2 }],
@@ -365,7 +370,9 @@ test("ferry & ri cards validate, project media/views, and preserve branch contra
       cg: [],
       score: [],
     })
-    const sunny3 = lastNode(await collect(S.advance({ parent: sunny2.id, input: { text: "靠岸登阶。" } })))
+    const sunny3 = lastNode(
+      await collect(S.perform({ kind: "advance", parent: sunny2.id, input: { text: "靠岸登阶。" } })),
+    )
     assert.deepEqual(S.projectTimeline(sunny3).media, {
       portraits: [{ id: "ferryman", catalog: "ferryman", item: "calm" }],
     })
@@ -400,7 +407,9 @@ test("ferry & ri cards validate, project media/views, and preserve branch contra
       cg: [{ afterParagraph: 2, id: "rain_lantern" }],
       score: [{ id: "night_rain" }],
     })
-    const rainy1 = lastNode(await collect(S.advance({ parent: rainy0.id, input: { text: "进船篷避雨喝茶。" } })))
+    const rainy1 = lastNode(
+      await collect(S.perform({ kind: "advance", parent: rainy0.id, input: { text: "进船篷避雨喝茶。" } })),
+    )
     assert.deepEqual(S.projectTimeline(rainy1).media, {
       illustrations: [{ theaterId: "ferry_cg", catalog: "crossings", id: "rain_lantern", afterParagraph: 2 }],
       portraits: [{ id: "ferryman", catalog: "ferryman", item: "rain_cape" }],
@@ -408,7 +417,7 @@ test("ferry & ri cards validate, project media/views, and preserve branch contra
     })
 
     // Checkout back to Sunny branch restores head = sunny3 and Sunny path's BGM source (`sunny1` -> `clear_water`).
-    const checkedOut = S.checkout(sunny0.id)
+    const checkedOut = committed(S.perform({ kind: "checkout", node: sunny0.id }))
     assert.equal(checkedOut.head, sunny3.id)
     const restoredIds = Log.chain(S.log, checkedOut.head).map((t) => t.id)
     assert.deepEqual(restoredIds, [sunny0.id, sunny1.id, sunny2.id, sunny3.id])
@@ -437,16 +446,19 @@ test("ferry & ri cards validate, project media/views, and preserve branch contra
     assert.ok(at(checkedOut.head).latestContext)
 
     // Ancestor `setField` on `sunny0` (`潮位` 1 -> 0): invalidates descendants!
-    const amended = S.setField(sunny0.id, [{ op: "replace", path: "/潮位", value: 0 }])
+    const amended = committed(
+      S.perform({ kind: "setField", node: sunny0.id, patches: [{ op: "replace", path: "/潮位", value: 0 }] }),
+    )
     assert.deepEqual(amended.invalidated, [sunny1.id, sunny2.id, sunny3.id])
     assert.deepEqual(S.timelineNode(sunny0.id).media?.portraits, [
       { id: "ferryman", catalog: "ferryman", item: "calm" },
     ])
 
     // Snapshot / reload equivalence across incremental `timelineNode` and a freshly opened session on `store`.
-    const snap = S.timeline()
+    // the revision is the holder's clock, not the story's: a reopened session counts its own
+    const snap = { ...S.timeline(), revision: "" }
     const reopened = makeSession({ card: ferry, rows: () => ({}), model: () => scripted, store })
-    assert.deepEqual(reopened.timeline(), snap)
+    assert.deepEqual({ ...reopened.timeline(), revision: "" }, snap)
     for (const node of snap.nodes) assert.deepEqual(S.timelineNode(node.id), node)
   }
 })

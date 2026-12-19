@@ -210,6 +210,11 @@ globalThis.fetch = tracked(async (input: RequestInfo | URL, init?: RequestInit) 
     if (typeof init.body !== "string") throw Error("expected a JSON body")
     const write = JSON.parse(init.body)
     if (write.node !== 1) throw Error("unexpected node")
+    if (write.kind === "dream") {
+      dreams++
+      dreamingNode = NodeId.make(1)
+      return new Response("event: end\n\n")
+    }
     if (write.kind === "setNote") {
       noteWriteStories.push(story)
       kept.set(write.key, { summary: write.summary, body: write.body })
@@ -217,11 +222,6 @@ globalThis.fetch = tracked(async (input: RequestInfo | URL, init?: RequestInit) 
     else throw Error("unexpected action")
     const event = { kind: "change", revision: "r.1", head: 1, node: registry.get(log).nodes.get(NodeId.make(1)) }
     return new Response(`data: ${JSON.stringify(event)}\n\nevent: end\n\n`)
-  }
-  if (url.endsWith("/nodes/1/dream") && init?.method === "POST") {
-    dreams++
-    dreamingNode = NodeId.make(1)
-    return Response.json({ dreaming: 1 })
   }
   if (url.includes("/nodes/1/note?")) {
     const key = new URL(url, location.href).searchParams.get("key")!

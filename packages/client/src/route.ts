@@ -38,11 +38,9 @@ const storyRoutes: Record<StoryRoute, true> = {
   "GET /card": true,
   "GET /context": true,
   "GET /nodes": true,
-  "DELETE /nodes/:id": true,
   "GET /nodes/:id/detail": true,
   "GET /nodes/:id/trace": true,
   "GET /nodes/:id/note": true,
-  "POST /nodes/:id/dream": true,
   "POST /stop": true,
 }
 const namesStory = (route: ApiRoute): route is StoryRoute => Object.hasOwn(storyRoutes, route)

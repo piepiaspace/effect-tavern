@@ -61,17 +61,21 @@ const model = fake((o) => defaultAnswer(readStage(o), { inner: "心声", options
 // greet, act, act with the standing face invoked, a swipe of it (a branch), and one more act on the swipe
 const played = makeSession({ card, rows: () => rows, model: () => model })
 const root = played.greet(card.greetings[0]).node!
-const first = await Effect.runPromise(outcome(played.advance({ parent: root.id, input: { text: "上船" } })))
-const invoked = await Effect.runPromise(
-  outcome(played.advance({ parent: first.id, input: { text: "讲讲规矩", invoke: [pin] } })),
+const first = await Effect.runPromise(
+  outcome(played.perform({ kind: "advance", parent: root.id, input: { text: "上船" } })),
 )
-const swiped = await Effect.runPromise(outcome(played.swipe(invoked.id)))
-await Effect.runPromise(outcome(played.advance({ parent: swiped.id, input: { text: "开船" } })))
+const invoked = await Effect.runPromise(
+  outcome(played.perform({ kind: "advance", parent: first.id, input: { text: "讲讲规矩", invoke: [pin] } })),
+)
+const swiped = await Effect.runPromise(outcome(played.perform({ kind: "swipe", node: invoked.id })))
+await Effect.runPromise(outcome(played.perform({ kind: "advance", parent: swiped.id, input: { text: "开船" } })))
 const story = Log.snapshot(played.log)
 const replay = (c: Card, r: Rows) =>
   makeSession({ card: c, rows: () => r, model: () => model, store: { read: () => story, write: () => {} } })
 
-const base = { key: timelineKey(card, rows), timeline: replay(card, rows).timeline() }
+// a timeline less its revision, the holder's clock (each replay counts its own)
+const told = (s: ReturnType<typeof replay>) => ({ ...s.timeline(), revision: "" })
+const base = { key: timelineKey(card, rows), timeline: told(replay(card, rows)) }
 
 it("the played story exercises what the timeline projects", () => {
   const nodes = base.timeline.nodes
@@ -169,7 +173,7 @@ it.effect.prop(
     Effect.sync(() => {
       const changed = mutate(m)
       assert.equal(timelineKey(changed.card, changed.rows), base.key)
-      assert.deepEqual(replay(changed.card, changed.rows).timeline(), base.timeline)
+      assert.deepEqual(told(replay(changed.card, changed.rows)), base.timeline)
     }),
   { arbitrary: { runs: 40 } },
 )

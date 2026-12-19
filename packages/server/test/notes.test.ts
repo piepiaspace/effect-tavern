@@ -1,4 +1,5 @@
 // Notes at rest (#332): bodies shared by hash, the edges that keep them, and what is left when the nodes go.
+import { committed } from "@effect-tavern/runtime/support/perform.ts"
 import assert from "node:assert/strict"
 import { mkdtempSync, rmSync } from "node:fs"
 import { tmpdir } from "node:os"
@@ -43,9 +44,9 @@ test("branches share a body, and the last node that names it takes it along", ()
     const root = s.greet({ text: "Fog." }).node!.id
     const left = s.greet({ text: "Left." }, root).node!.id
     const right = s.greet({ text: "Right." }, root).node!.id
-    s.setNote(root, { key: "k", summary: "s", body: "root body" })
-    s.setNote(left, { key: "k", summary: "s", body: "shared body" })
-    s.setNote(right, { key: "other", summary: "s", body: "shared body" })
+    committed(s.perform({ kind: "setNote", node: root, key: "k", summary: "s", body: "root body" }))
+    committed(s.perform({ kind: "setNote", node: left, key: "k", summary: "s", body: "shared body" }))
+    committed(s.perform({ kind: "setNote", node: right, key: "other", summary: "s", body: "shared body" }))
     assert.deepEqual(db.query("select count(*) from blob where hash = ?").values(hashUtf8("shared body")), [[1]])
     assert.equal(s.note(left, "k").body, "shared body")
     assert.equal(s.note(left, "k").before, "root body")
@@ -62,18 +63,18 @@ test("branches share a body, and the last node that names it takes it along", ()
     assert.deepEqual(other.detail(left).notes, s.detail(left).notes)
     assert.equal(other.note(right, "other").body, "shared body")
 
-    s.drop(left)
+    committed(s.perform({ kind: "drop", node: left }))
     assert.deepEqual(held(db, "root body", "shared body"), ["root body", "shared body"])
-    s.drop(right)
+    committed(s.perform({ kind: "drop", node: right }))
     assert.deepEqual(held(db, "root body", "shared body"), ["root body"])
 
     // rewritten in place: the node keeps the body it replaced, and lets go of the one before that
-    s.setNote(root, { key: "k", summary: "s", body: "second" })
-    s.setNote(root, { key: "k", summary: "s", body: "third" })
+    committed(s.perform({ kind: "setNote", node: root, key: "k", summary: "s", body: "second" }))
+    committed(s.perform({ kind: "setNote", node: root, key: "k", summary: "s", body: "third" }))
     assert.deepEqual(held(db, "root body", "second", "third"), ["second", "third"])
-    s.setField(root, [{ op: "replace", path: "/bond", value: 4 }]) // an amend that says nothing of the notes
+    committed(s.perform({ kind: "setField", node: root, patches: [{ op: "replace", path: "/bond", value: 4 }] })) // an amend that says nothing of the notes
     assert.equal(s.note(root, "k").body, "third")
-    s.drop(root)
+    committed(s.perform({ kind: "drop", node: root }))
     assert.equal(edges(db), 0)
     assert.deepEqual(db.query("select count(*) from blob where hash not in (select hash from checkpoint)").values(), [
       [0],
@@ -89,8 +90,8 @@ test("a deleted story leaves no edge and no body; another story's stay", () =>
     ] as const) {
       const s = lib.session(story)
       const root = s.greet({ text: "Fog." }).node!.id
-      s.setNote(root, { key: "own", summary: "s", body: own })
-      s.setNote(root, { key: "both", summary: "s", body: "both" })
+      committed(s.perform({ kind: "setNote", node: root, key: "own", summary: "s", body: own }))
+      committed(s.perform({ kind: "setNote", node: root, key: "both", summary: "s", body: "both" }))
     }
     // a story reads its own notes only, though the blob is one
     assert.deepEqual(
@@ -120,12 +121,12 @@ test("SQLite and memory answer the same for a story's notes", () => {
     const told = sessions.map((s) => {
       const root = s.greet({ text: "Fog." }).node!.id
       const kid = s.greet({ text: "Rain." }, root).node!.id
-      s.setNote(root, { key: "a/b", summary: "one", body: "first" })
-      s.setNote(kid, { key: "a/b", summary: "two", body: "second" })
-      s.setNote(kid, { key: "a/c", summary: "three", body: "third" })
-      s.forgetNote(kid, "a/c")
+      committed(s.perform({ kind: "setNote", node: root, key: "a/b", summary: "one", body: "first" }))
+      committed(s.perform({ kind: "setNote", node: kid, key: "a/b", summary: "two", body: "second" }))
+      committed(s.perform({ kind: "setNote", node: kid, key: "a/c", summary: "three", body: "third" }))
+      committed(s.perform({ kind: "forgetNote", node: kid, key: "a/c" }))
       const at = [s.detail(root).notes, s.detail(kid).notes, s.note(root, "a/b"), s.note(kid, "a/b")]
-      s.drop(kid)
+      committed(s.perform({ kind: "drop", node: kid }))
       return { at, after: [s.log.nodes.get(root)!.noteOps, s.note(root, "a/b")] }
     })
     assert.deepEqual(told[0], told[1])
@@ -210,7 +211,7 @@ test("recalledNotes keeps its CAS body alive in note_ref across rewrites and rel
     const story = lib.stories.create(chat.id)
     const s = lib.session(story)
     const root = s.greet({ text: "Fog." }).node!.id
-    s.setNote(root, { key: "k", summary: "s1", body: "v1 body" })
+    committed(s.perform({ kind: "setNote", node: root, key: "k", summary: "s1", body: "v1 body" }))
     const v1Hash = hashUtf8("v1 body")
     const recallNode = s.greet({ text: "Later." }, root, { boundary: true }).node!.id
     // Simulate a turn node landing with recalledNotes pointing to v1Hash
@@ -225,13 +226,13 @@ test("recalledNotes keeps its CAS body alive in note_ref across rewrites and rel
     store.write({ head: recallNode, node: withRecall }, { ...s.log, nodes: nextNodes })
 
     // Overwrite the note on root twice so root drops v1Hash even from supersedes
-    s.setNote(root, { key: "k", summary: "s2", body: "v2 body" })
-    s.setNote(root, { key: "k", summary: "s3", body: "v3 body" })
+    committed(s.perform({ kind: "setNote", node: root, key: "k", summary: "s2", body: "v2 body" }))
+    committed(s.perform({ kind: "setNote", node: root, key: "k", summary: "s3", body: "v3 body" }))
     assert.deepEqual(held(db, "v1 body", "v2 body", "v3 body"), ["v1 body", "v2 body", "v3 body"])
     assert.equal(data.evidence(story).readNoteBodies([v1Hash]).get(v1Hash), "v1 body")
 
     // Dropping the recalling node releases v1Hash
-    s.drop(recallNode)
+    committed(s.perform({ kind: "drop", node: recallNode }))
     assert.deepEqual(held(db, "v1 body", "v2 body", "v3 body"), ["v2 body", "v3 body"])
   }))
 
@@ -240,7 +241,7 @@ test("amending a node in place to clear noteOps and recalledNotes deletes note_r
     const story = lib.stories.create(chat.id)
     const s = lib.session(story)
     const root = s.greet({ text: "Fog." }).node!.id
-    s.setNote(root, { key: "k", summary: "s", body: "only here" })
+    committed(s.perform({ kind: "setNote", node: root, key: "k", summary: "s", body: "only here" }))
     assert.deepEqual(held(db, "only here"), ["only here"])
     assert.equal(edges(db), 1)
 

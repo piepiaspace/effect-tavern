@@ -1,10 +1,9 @@
 // A story as plain calls: `createStorySession` runs one here (a card, the caller's models, a store it keeps) or on a
 // tavern (its id), and `execute(command)` is each command's events as an async iterable, a failure its last event.
 import { Effect, Exit, Scope, Stream } from "effect"
-import type * as Log from "@effect-tavern/runtime/src/log.ts"
 import { promised, type Cancel } from "../run.ts"
 import * as E from "./effect.ts"
-import type { LocalStory, RemoteStory, SessionCommand, Stopped, StoryEvent, TimelineNode } from "./effect.ts"
+import type { LocalStory, RemoteStory, SessionCommand, Stopped, StoryEvent, TimelineSnapshot } from "./effect.ts"
 
 export type {
   LocalStory,
@@ -15,6 +14,7 @@ export type {
   StoryStore,
   StoryStoreJson,
   TimelineNode,
+  TimelineSnapshot,
 } from "./effect.ts"
 export { createStoryStore } from "./effect.ts"
 
@@ -24,8 +24,9 @@ export interface StorySession {
   readonly execute: (command: SessionCommand) => AsyncIterable<StoryEvent>
   /** Stops the run named, or whatever runs now. */
   readonly stop: (runId?: string, cancel?: Cancel) => Promise<Stopped>
-  /** Every node of the story and where it stands. */
-  readonly timeline: (cancel?: Cancel) => Promise<Log.Snapshot<TimelineNode>>
+  /** Every node of the story and where it stands: its head, its `revision` (a command's `expectedRevision`), and
+   *  whether it is `empty` and how a view may open on it. */
+  readonly timeline: (cancel?: Cancel) => Promise<TimelineSnapshot>
   /** Ends any run in flight and the work after it; the store stays the caller's. */
   readonly close: () => Promise<void>
 }

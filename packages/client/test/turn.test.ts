@@ -422,3 +422,28 @@ test("a narration that fails leaves its node failed with the line on it; narrati
   assert.deepEqual([registry.get(draft), registry.get(log).nodes.get(NodeId.make(1))?.prose], [null, "done"])
   turn.abandon()
 })
+
+test("a view's command goes to the server as it was made: no node resolved or refused from the local cache, its revision kept", () => {
+  const sent = (command: SessionCommand) => {
+    void turn.perform(command).catch(() => {})
+    return last().action
+  }
+  // a node this client does not hold: the server's to refuse, never this cache's
+  assert.deepEqual(sent({ kind: "swipe", node: NodeId.make(99), expectedRevision: "r.9" }), {
+    kind: "swipe",
+    node: 99,
+    expectedRevision: "r.9",
+  })
+  // an unsaid node is the head as the server holds it when the command runs
+  assert.deepEqual(sent({ kind: "act", action: { type: "x" }, expectedRevision: "r.9" }), {
+    kind: "act",
+    action: { type: "x" },
+    expectedRevision: "r.9",
+  })
+  // a checkout carries the revision it was decided on
+  assert.deepEqual(sent({ kind: "checkout", node: null, expectedRevision: "r.9" }), {
+    kind: "checkout",
+    node: null,
+    expectedRevision: "r.9",
+  })
+})

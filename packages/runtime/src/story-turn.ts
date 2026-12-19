@@ -21,22 +21,13 @@ import type { Activity } from "./library.ts"
 import type { Draft } from "./projection.ts"
 import { textOf } from "./journal.ts"
 import { Rejected } from "./rejected.ts"
-import { StaleRevision } from "./revision.ts"
+import { checkRevision } from "./revision.ts"
 import { commandAt, decodeCommand } from "./session-command.ts"
-import {
-  perform,
-  type Change,
-  type SessionCommand,
-  type Event,
-  type Events,
-  type Phase,
-  type Session,
-} from "./session.ts"
+import { type Change, type SessionCommand, type Event, type Events, type Phase, type Session } from "./session.ts"
 import { makeSignal, type SignalAction } from "./pipeline/signal.ts"
 import { Cause, Effect, Exit, FiberHandle, Queue, Schema, Scope, Stream } from "effect"
 
-/** What a subscriber reads: the run's id first (its starter's stream), the session's events, and the failure as a last
- *  element (the wire's `error` event). */
+/** What a subscriber reads: the run's id first (its starter's), the session's events, and the failure last (`error`). */
 export type Out =
   | Event
   | { kind: "run"; runId: RunId }
@@ -110,8 +101,7 @@ export class Busy extends Schema.TaggedError<Busy>()("tavern/Busy", {}) {
   }
 }
 
-/** A skip that names a run no longer in flight (or never was): nothing is done and nothing failed (the server answers
- *  it 204, nothing to read). */
+/** A skip that names a run no longer in flight (or never was): nothing is done and nothing failed (the wire's 204). */
 export class RunOver extends Schema.TaggedError<RunOver>()("tavern/RunOver", {}) {
   override get message() {
     return "the run named is not in flight"
@@ -122,6 +112,17 @@ export class RunOver extends Schema.TaggedError<RunOver>()("tavern/RunOver", {})
 interface Background {
   readonly node: NodeId
 }
+
+/** A background command's caller (the player's dream): its events, a failure last; closing it stops nothing. */
+const listener = () => {
+  const q = Effect.runSync(Queue.unbounded<Out, Cause.Done>())
+  return {
+    offer: (e: Out) => void Queue.offerUnsafe(q, e),
+    end: () => Queue.endUnsafe(q),
+    events: Stream.fromQueue(q),
+  }
+}
+type Listener = ReturnType<typeof listener>
 
 export type ObservedAction = SessionCommand | { readonly kind: "motifs" | "handoff" | "dream"; readonly node: NodeId }
 export const makeTurn = (
@@ -167,20 +168,21 @@ export const makeTurn = (
   }
   // What slides out of the window, kept in the background one job at a time (runtime pipeline/stages/dreamer.ts): the
   // window's handoff first when it is due, then the branch's notes. A job stands on its node alone: a later turn or a
-  // Stop leaves it running, and it ends early only when that node is dropped, the story closes, or (a dream) a policy
-  // closes dream there. If a new turn finishes while one runs, its node is remembered (latest wins) and checked once the
-  // job finishes; after a handoff its own node is checked again, for the dream it went ahead of.
+  // Stop leaves it running, and it ends early only when that node is dropped, the story closes, or a policy closes it
+  // there. If a new turn finishes while one runs, its node is remembered (latest wins) and checked once the job
+  // finishes; after a handoff its own node is checked again, for the dream it went ahead of. The player's dream (the
+  // command, `asked`) runs slice after slice up to its node, its caller hearing each.
   let keeping: (Background & { readonly kind: "handoff" | "dream" }) | undefined
   let pendingKeep: NodeId | undefined
-  const keep = (node: NodeId, asked = false) => {
-    if (closed) return
+  const keep = (node: NodeId, asked?: Listener) => {
+    if (closed) return asked?.end()
     if (keeping) {
       if (!asked) pendingKeep = node
-      return
+      return asked?.end()
     }
     const handoff = asked ? undefined : s.prepareHandoff(node)
     const kind = handoff ? "handoff" : "dream"
-    const events = handoff ?? s.prepareDream(node, asked)
+    const events = handoff ?? (asked ? s.perform({ kind: "dream", node }) : s.prepareDream(node))
     if (!events) return
     let advanced = false
     const job = { node, kind } as const
@@ -192,16 +194,23 @@ export const makeTurn = (
           Effect.sync(() => {
             if (kind === "dream" && event.kind === "change" && event.node?.turn.dreamt && event.node.id !== node)
               advanced = true
+            asked?.offer(event)
           }),
         ).pipe(
-          Effect.ignoreCause,
+          Effect.catchCause((cause) =>
+            Effect.sync(() => {
+              if (!Cause.hasInterruptsOnly(cause))
+                asked?.offer({ kind: "error", phase: "direct", at: Date.now(), cause })
+            }),
+          ),
           Effect.ensuring(
             Effect.sync(() => {
-              if (keeping !== job) return
+              if (keeping !== job) return asked?.end()
               keeping = undefined
               if (!closed && advanced && asked && s.log.nodes.has(node)) {
-                keep(node, true)
+                keep(node, asked)
               } else {
+                asked?.end()
                 const next = pendingKeep ?? (kind === "handoff" || advanced ? node : undefined)
                 pendingKeep = undefined
                 if (!closed && next !== undefined && s.log.nodes.has(next)) keep(next)
@@ -239,6 +248,9 @@ export const makeTurn = (
     if (mine) run = undefined
     for (const q of r.subs) Queue.endUnsafe(q)
     if (mine) {
+      // what the run dropped takes the work kept on it along
+      if (pendingKeep !== undefined && !s.log.nodes.has(pendingKeep)) pendingKeep = undefined
+      if (keeping && !s.log.nodes.has(keeping.node)) cancelKeep()
       if (prepareAt !== undefined) {
         prepare(prepareAt)
         keep(prepareAt)
@@ -300,19 +312,20 @@ export const makeTurn = (
     get pinned(): boolean {
       return !!run || !!preparing || !!keeping || !!failed
     },
-    /** Decodes and submits an action; a busy turn accepts only a skip of one of its stages. A skip that names a run
-     *  other than the one in flight (it ended, or never was) does nothing and is refused `RunOver` (a 204 on the wire).
-     *  An action that names a revision the story has moved past is refused `StaleRevision` before anything else: the
-     *  check and the claim of the story are this one synchronous step, so no write lands between them. A node it leaves
-     *  out is the head (session-command.ts `commandAt`); a skip's, the node of the run in flight. */
+    /** The story's one door: a command as any caller sends it, decoded here once, its revision checked, its node
+     *  resolved (a node it leaves out is the head, session-command.ts `commandAt`; a skip's, the node of the run in
+     *  flight), then run. An action that names a revision the story has moved past is refused `StaleRevision` before
+     *  anything else, the check and the claim of the story one synchronous step, so no write lands between them. A busy
+     *  turn accepts only a skip of one of its stages; a skip that names a run other than the one in flight (it ended, or
+     *  never was) does nothing and is refused `RunOver` (a 204 on the wire). The player's dream runs in the background,
+     *  beside the turns that follow, and is busy while a turn or other keeping holds the story. */
     start: (raw: unknown): Stream.Stream<Out> => {
       const wire = decodeCommand(raw)
-      const { expectedRevision, ...command } = commandAt(
+      checkRevision(s.revision(), wire.expectedRevision)
+      const { expectedRevision: _, ...command } = commandAt(
         wire,
         wire.kind === "skipStage" && run?.node !== undefined ? run.node : s.log.head,
       )
-      if (expectedRevision !== undefined && expectedRevision !== s.revision())
-        throw new StaleRevision({ revision: s.revision() })
       const a: SessionCommand = command
       if (a.kind === "skipStage" && a.runId !== undefined) {
         if (run?.id !== a.runId) throw new RunOver()
@@ -321,6 +334,13 @@ export const makeTurn = (
       if (run) {
         if (a.kind === "skipStage") return skip(run, a.node, a.stage)
         throw new Busy()
+      }
+      if (a.kind === "dream") {
+        if (keeping) throw new Busy()
+        checkDreamModel()
+        const heard = listener()
+        keep(a.node, heard)
+        return heard.events
       }
       cancelPreparation()
       failed = undefined
@@ -342,7 +362,7 @@ export const makeTurn = (
       FiberHandle.setUnsafe(
         runHandle,
         Effect.runFork(
-          Stream.runForEach(observe(a, perform(s, a, signal)), (e) =>
+          Stream.runForEach(observe(a, s.perform(a, signal)), (e) =>
             Effect.sync(() => {
               track(r, e)
               for (const q of r.subs) if (!Queue.offerUnsafe(q, e)) r.subs.delete(q)
@@ -376,40 +396,28 @@ export const makeTurn = (
       )
       return events
     },
-    drop: (node: NodeId) => {
-      if (run) throw new Busy()
-      if (!s.log.nodes.has(node)) throw new Rejected({ message: `no node ${node}` })
-      const change = s.drop(node)
-      const prepared = cancelPreparation()
-      if (pendingKeep !== undefined && !s.log.nodes.has(pendingKeep)) pendingKeep = undefined
-      const kept = !!keeping && !s.log.nodes.has(keeping.node) && cancelKeep()
-      if (prepared || kept) settled()
-      return change
-    },
-    /** The player's own "keep the notes up to here", now and whatever little there is. */
-    dream: (node: NodeId): void => {
-      if (keeping) throw new Busy()
-      if (!s.log.nodes.has(node)) throw new Rejected({ message: `no node ${node}` })
-      checkDreamModel()
-      keep(node, true)
-    },
-    /** The story's or its card's stage policy changed: a dream in flight that the plan at its node no longer opens
-     *  (runtime dreamer.ts `dreams`) ends now, unwritten; a handoff runs on, and a remembered node is still checked,
-     *  for the handoff it may need. */
+    /** The story's or its card's stage policy changed: background work the plan at its node no longer opens ends now,
+     *  unwritten. Motifs and the handoff are offstage calls; a dream is `dream`, closed too with offstage. A handoff
+     *  outlives a closed dream alone (the window is cut either way); a remembered node is still checked, for what it
+     *  may still need. */
     policyChanged: (): void => {
-      if (keeping?.kind !== "dream" || s.dreams(keeping.node)) return
-      keeping = undefined
-      Effect.runFork(FiberHandle.clear(keepHandle))
-      const next = pendingKeep
-      pendingKeep = undefined
-      if (next !== undefined && s.log.nodes.has(next)) keep(next)
-      settled()
+      const motifs = !!preparing && !s.planAt(preparing.node).offstage && cancelPreparation()
+      const plan = keeping && s.planAt(keeping.node)
+      const kept = !!plan && !(keeping!.kind === "dream" ? plan.dream : plan.offstage)
+      if (kept) {
+        keeping = undefined
+        Effect.runFork(FiberHandle.clear(keepHandle))
+        const next = pendingKeep
+        pendingKeep = undefined
+        if (next !== undefined && s.log.nodes.has(next)) keep(next)
+      }
+      if (motifs || kept) settled()
     },
     /** "withdrawn" before the run's node is written (nothing is saved, the story is free at once: the write reads the
      *  Stop in the same step), "halted" after it (the run ends on the same streams, holding the story until it does:
      *  the node's prose is written `stopped` with what narrate wrote, a later stage is cut, nothing after it runs), null
-     *  when nothing runs. Naming a run (`runId`) stops that
-     *  run or nothing (null); unnamed, it stops whatever runs now, and with no run the background preparation. */
+     *  when nothing runs. Naming a run (`runId`) stops that run or nothing (null); unnamed, it stops whatever runs
+     *  now, and with no run the background preparation. */
     stop: (runId?: RunId): "withdrawn" | "halted" | null => {
       const r = run
       if (runId !== undefined && r?.id !== runId) return null
@@ -440,7 +448,7 @@ export const makeTurn = (
       Effect.runFork(FiberHandle.clear(runHandle))
       end(r)
     },
-    /** Interrupts all in-flight turn and background fibers and awaits their finalizers. */
+    /** Interrupts every turn and background fiber in flight and awaits their finalizers. */
     close: Effect.suspend(() => {
       closed = true
       preparing = undefined

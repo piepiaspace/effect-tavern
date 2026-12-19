@@ -1,3 +1,4 @@
+import { committed } from "../support/perform.ts"
 import { test } from "vite-plus/test"
 import { NodeId, ProductId } from "../src/ids.ts"
 import assert from "node:assert/strict"
@@ -463,7 +464,9 @@ test("Legacy card without media: no `media` key on cardView or TimelineNode; cat
   statePlans.push({ boat: { aboard: true, moor: "江心" }, tide: 2 })
   cgPlans.push([{ afterParagraph: 2, id: "misty_pier" }])
   scorePlans.push([{ id: "clear_water" }])
-  const t1Events = await collect(S.advance({ parent: g0.id, input: { text: "请渡客上船，解缆开船。" } }))
+  const t1Events = await collect(
+    S.perform({ kind: "advance", parent: g0.id, input: { text: "请渡客上船，解缆开船。" } }),
+  )
   assert.ok(
     recordPrompts.some((p) => p.includes("ferry_cg:") && p.includes('"misty_pier"') && !p.includes('"night_crossing"')),
   )
@@ -487,7 +490,7 @@ test("Legacy card without media: no `media` key on cardView or TimelineNode; cat
     { afterParagraph: 2, id: "misty_pier" },
   ])
   scorePlans.push([])
-  const t2Events = await collect(S.advance({ parent: n1.id, input: { text: "往江心撑去。" } }))
+  const t2Events = await collect(S.perform({ kind: "advance", parent: n1.id, input: { text: "往江心撑去。" } }))
   assert.ok(
     recordPrompts.some((p) => p.includes("ferry_cg:") && p.includes('"night_crossing"') && p.includes('"misty_pier"')),
   )
@@ -507,7 +510,7 @@ test("Legacy card without media: no `media` key on cardView or TimelineNode; cat
   // Demand custom-ID theater `scene_sketch` on n2: merges in binding order (`ferry_cg` then `scene_sketch`).
   sketchPlans.push([{ afterParagraph: 2, id: "night_crossing" }])
   const dEvents = await collect(
-    S.runStage({ kind: "runStage", node: n2.id, stage: "theater", product: ProductId.make("scene_sketch") }),
+    S.perform({ kind: "runStage", node: n2.id, stage: "theater", product: ProductId.make("scene_sketch") }),
   )
   const n2AfterSketch = dEvents.flatMap((e) => (e.kind === "change" && e.node ? [e.node] : [])).at(-1)!
   assert.deepEqual(S.projectTimeline(n2AfterSketch).media?.illustrations, [
@@ -518,7 +521,7 @@ test("Legacy card without media: no `media` key on cardView or TimelineNode; cat
   // Re-demand `scene_sketch` returning empty `[]`: `theater.scene_sketch` remains `[]`, while `media.illustrations` drops it.
   sketchPlans.push([])
   const dEmptyEvents = await collect(
-    S.runStage({ kind: "runStage", node: n2.id, stage: "theater", product: ProductId.make("scene_sketch") }),
+    S.perform({ kind: "runStage", node: n2.id, stage: "theater", product: ProductId.make("scene_sketch") }),
   )
   const n2Cleared = dEmptyEvents.flatMap((e) => (e.kind === "change" && e.node ? [e.node] : [])).at(-1)!
   assert.deepEqual(S.projectTimeline(n2Cleared).theater.scene_sketch, [])
@@ -528,10 +531,16 @@ test("Legacy card without media: no `media` key on cardView or TimelineNode; cat
   ])
   // Ancestor `setField` on root `g0`: set 潮位=0 and 天气=雨.
   // g0 ferryman becomes `rain_cape`; n1 replaces 潮位 to 2 (high_tide + aboard_night), n2 replaces 潮位 to 3 (ledger_witness).
-  const fieldChange = S.setField(g0.id, [
-    { op: "replace", path: "/潮位", value: 0 },
-    { op: "replace", path: "/天气", value: "雨" },
-  ])
+  const fieldChange = committed(
+    S.perform({
+      kind: "setField",
+      node: g0.id,
+      patches: [
+        { op: "replace", path: "/潮位", value: 0 },
+        { op: "replace", path: "/天气", value: "雨" },
+      ],
+    }),
+  )
   assert.deepEqual(fieldChange.invalidated, [n1.id, n2.id])
   const incG0 = S.projectTimeline(fieldChange.node!)
   const incN1 = S.timelineNode(n1.id)
@@ -549,10 +558,10 @@ test("Legacy card without media: no `media` key on cardView or TimelineNode; cat
     { id: "ledger_witness", catalog: "witness", item: "seen_ledger" },
   ])
   // Verify full equivalence across incremental projections, `S.timeline()`, and a freshly reopened session over `store`!
-  const fullTimeline = S.timeline()
+  const fullTimeline = { ...S.timeline(), revision: "" } // the revision is the holder's clock: a reopened one counts its own
   assert.deepEqual(fullTimeline.nodes, [incG0, incN1, incN2])
   const reopened = makeSession({ card: ferryCard, rows: () => ({}), model: () => scripted, store })
-  assert.deepEqual(reopened.timeline(), fullTimeline)
+  assert.deepEqual({ ...reopened.timeline(), revision: "" }, fullTimeline)
   // Replay the same journal after the author removes an item from the catalog.
   {
     const card = decodeCard({
