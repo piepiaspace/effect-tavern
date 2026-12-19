@@ -6,6 +6,7 @@ import assert from "node:assert/strict"
 import type { Turn } from "../src/journal.ts"
 import { sourcesAt } from "../src/projection.ts"
 import { compileState } from "../src/state.ts"
+import { visibleOps } from "../src/state-walk.ts"
 
 const compiled = compileState({
   schema: {
@@ -62,4 +63,31 @@ test("a whole state hides a field inside a union branch with a constrained numbe
     ward: { level: 1 },
     foes: [{ name: "Ash" }],
   })
+})
+
+test("a value written whole at a union keeps what its own branch shows, whatever another branch hides", () => {
+  const form = compileState({
+    schema: {
+      type: "object",
+      properties: {
+        form: {
+          oneOf: [
+            {
+              type: "object",
+              properties: { kind: { const: "wolf" }, note: { type: "string", "x-hidden": true } },
+              required: ["kind"],
+            },
+            { type: "object", properties: { kind: { const: "man" }, note: { type: "string" } }, required: ["kind"] },
+          ],
+        },
+      },
+    },
+    initial: {},
+  })
+  const write = (value: Record<string, string>) =>
+    visibleOps(form.representation, [{ op: "replace", path: "/form", value }])
+  assert.deepEqual(write({ kind: "man", note: "hello" }), [
+    { op: "replace", path: "/form", value: { kind: "man", note: "hello" } },
+  ])
+  assert.deepEqual(write({ kind: "wolf", note: "hunt" }), [{ op: "replace", path: "/form", value: { kind: "wolf" } }])
 })

@@ -217,15 +217,22 @@ export const filled = (pointer: string, value: unknown): string[] => {
 
 /** The places a path leads to, each with the places it passed through on the way (itself last): read on `state`, a
  *  union on the way is the branch the value there is in; with no state, or where the path runs past what the state
- *  holds, it is every branch that could hold the path. */
-export const placesAt = (doc: SchemaDoc, tokens: readonly string[], state?: unknown): (readonly Place[])[] => {
+ *  holds, it is every branch that could hold the path. `value`, when given, is what the path's own place holds (an
+ *  op's value): its union is the branch that value is in. */
+export const placesAt = (
+  doc: SchemaDoc,
+  tokens: readonly string[],
+  state?: unknown,
+  value?: unknown,
+): (readonly Place[])[] => {
   const refs = doc.references
-  let v = state
+  const at = (i: number, v: unknown) => (i === tokens.length && value !== undefined ? value : v)
+  let v = at(0, state)
   let trails: Place[][] = placesOf(refs, [], { rep: doc.representation, annotations: {}, optional: false }, v).map(
     (p) => [p],
   )
   for (let i = 0; i < tokens.length; i++) {
-    v = childValue(v, tokens[i])
+    v = at(i + 1, childValue(v, tokens[i]))
     trails = trails.flatMap((trail) => {
       const step = childOf(trail.at(-1)!.rep, refs, tokens[i])
       return step ? placesOf(refs, tokens.slice(0, i + 1), step, v).map((p) => [...trail, p]) : []
@@ -282,14 +289,14 @@ export const visibleValue = (doc: SchemaDoc, state: Schema.Json): Schema.Json =>
   (omitAt(state, markedIn(doc, state, hidden)) as Schema.Json | undefined) ?? {}
 
 /** A patch as the player and the narrator see it: an op at a hidden place (or under one) dropped, and the hidden places
- *  inside a value written whole taken out of it, its visible siblings kept. A union on the path with no value to choose
- *  its branch hides what any branch hides. */
+ *  inside a value written whole taken out of it, its visible siblings kept. The op's own place is the branch its value
+ *  is in; a union above it, with no value to choose its branch, hides what any branch hides. */
 export const visibleOps = (
   doc: SchemaDoc,
   ops: readonly JsonPatch.JsonPatchOperation[],
 ): JsonPatch.JsonPatchOperation[] =>
   ops.flatMap((op): JsonPatch.JsonPatchOperation[] => {
-    const trails = placesAt(doc, pointerToTokens(op.path))
+    const trails = placesAt(doc, pointerToTokens(op.path), undefined, op.op === "remove" ? undefined : op.value)
     if (trails.some((t) => t.some((p) => hidden(p.annotations)))) return []
     if (op.op === "remove") return [op]
     const inner = new Set(trails.flatMap((t) => [...markedIn(doc, op.value, hidden, t.at(-1))]))
