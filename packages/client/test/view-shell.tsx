@@ -14,6 +14,7 @@ import * as tabs from "../src/tabs.ts"
 import { turn } from "../src/turn.ts"
 import { composition, updateComposition } from "../src/composition.ts"
 import { log, working } from "../src/turn-state.ts"
+import { revealing } from "../src/reveal.ts"
 import { registry } from "../src/atom.ts"
 import { tabs as tabsAtom } from "../src/tab-state.ts"
 import { fetchDetail, fetchNodes, importCard } from "../src/wire.ts"
@@ -365,6 +366,10 @@ const run = async () => {
           sawDelta += ev.delta
           tavern.fill("DELTA:" + JSON.stringify({ localCounter, open: details.open, delta: sawDelta }))
         })
+        // the run that ended wrote this turn: it stands on the view by the time the draft ends
+        tavern.on("draft", (d) => {
+          if (d === null) tavern.fill("ENDED:" + (tavern.current.turn?.id ?? "none"))
+        })
         tavern.on("status:change", (st) => {
           if (st.streaming) sawStreaming = true
           tavern.fill("STATUS:" + JSON.stringify({ sawStreaming, streaming: st.streaming, localCounter, open: details.open }))
@@ -499,6 +504,10 @@ const run = async () => {
     setStatus({ phase: "idle", busy: false, streaming: false, runId: null })
     await quiet()
     require(host.querySelector("iframe") === frame, "iframe DOM reference stays identical after snapshot update")
+    require(await until(() => fills.some((l) => l.startsWith("ENDED:"))), "the draft's end reaches the view")
+    require(fills.includes(
+      "ENDED:0",
+    ), `the turn the run wrote reaches the view before its draft ends (${fills.filter((l) => l.startsWith("ENDED:"))})`)
 
     dispose()
     host.remove()
@@ -525,6 +534,8 @@ const run = async () => {
     updateComposition({ text: "向她问好。" })
     turn.act()
     require(await until(() => !registry.get(working) && registry.get(log).nodes.size >= 2), "turn settles with node 1")
+    // the reader draws the prose out after the store has it, then the node takes the draft's place
+    require(await until(() => !registry.get(revealing)), "the reader has drawn the turn")
     await quiet()
 
     const tailFrameAfter = document.querySelector<HTMLIFrameElement>(".frontend-latest-slot iframe")

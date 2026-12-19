@@ -10,7 +10,7 @@ import type {
   PreviewActResult,
 } from "@effect-tavern/runtime/src/frontend/protocol.ts"
 import type { ViewSpec } from "@effect-tavern/runtime/src/frontend/schema.ts"
-import type { NodeId } from "@effect-tavern/runtime/src/ids.ts"
+import { RunId, type NodeId } from "@effect-tavern/runtime/src/ids.ts"
 import type { CardView } from "@effect-tavern/runtime/src/library.ts"
 import { resolveCatalogUrl } from "@effect-tavern/runtime/src/media.ts"
 import type { TimelineNode as Node } from "@effect-tavern/runtime/src/projection.ts"
@@ -257,7 +257,7 @@ export const createReaderStatus = (): (() => FrontendStatus) => {
  *  other (one that ended meanwhile, and the one after it, are left alone). A skip with no node is the run's node's. */
 export const runReaderControl = (signal: FrontendControlSignal): void => {
   if (signal.runId !== registry.get(runInFlight)) return
-  if (signal.action === "stop") return void turn.stop()
+  if (signal.action === "stop") return void turn.stop(RunId.make(signal.runId))
   const node = signal.nodeId ?? registry.get(runNode)
   if (node !== null) turn.skipStage(node, signal.stage)
 }

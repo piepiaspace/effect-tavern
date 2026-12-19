@@ -417,7 +417,7 @@ export const createTurn = ({
         go({ kind: "runStage", node: id, stage: "theater", product }, undefined, done)
       }, signal),
     stoppingPreparation,
-    stop: async (): Promise<void> => {
+    stop: async (runId?: RunId): Promise<void> => {
       if (!registry.get(working)) {
         if (registry.get(preparing) === undefined || registry.get(stoppingPreparation)) return
         const request = Symbol()
@@ -436,7 +436,7 @@ export const createTurn = ({
       const asking = (stopping = {})
       let how: Awaited<ReturnType<typeof stop>> | "undelivered"
       try {
-        const named = known()
+        const named = runId ?? known()
         const id = named instanceof Promise ? await named : named
         how = id === null ? null : await stop(id)
       } catch {
