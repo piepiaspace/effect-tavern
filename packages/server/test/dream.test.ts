@@ -311,7 +311,7 @@ test("a story policy that closes dream ends the dream in flight, unwritten; one 
     [chat, undefined, [{ policy: { dream: false } }], true],
     // a closed offstage closes dream with it (plan.ts)
     [chat, undefined, [{ policy: { offstage: false } }], true],
-    // the story dreams over its card's no; given back to the card, it stops
+    // the story dreams over its card's no; handed back to the card, it stops
     [off, { dream: true }, [{ policy: { dream: true, record: false } }], false],
     [off, { dream: true }, [{ policy: null }], true],
   ]

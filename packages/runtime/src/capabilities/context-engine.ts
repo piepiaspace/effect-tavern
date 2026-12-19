@@ -1,8 +1,8 @@
 // StandaloneContextEngine: the memory capabilities over one MemoryStorePort, for an app that keeps its own history. Each
 // reads what it needs from the store at a turn (the branch, the notes in force, their bodies), and consolidation writes
 // back its note delta at the turn it read up to (as a story's dream does: pipeline/stages/dreamer.ts). The
-// capabilities' work is given: in process on the caller's models, or a tavern's over the wire (the SDK's remote), the
-// port the same.
+// capabilities' work is handed in: in process on the caller's models, or a tavern's over the wire (the SDK's remote),
+// the port the same.
 import { Effect } from "effect"
 import type { DreamInput, DreamResult } from "./dream.ts"
 import type { CapabilityError } from "./env.ts"

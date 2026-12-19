@@ -6,7 +6,7 @@ import type { Page } from "./tab-state.ts"
 // then the nodes when the key moved or were owed. A page or tab moving onto Tier 1/2 makes up what is owed (`reveal`).
 // Whether the timeline moved is the server's word (`CardView.timelineKey`, compared with `!==` and nothing else). Every
 // read of the card or the nodes, whoever sends it, settles what it covers (`cardRead`, `nodesRead`), so a navigation's
-// own read is never sent twice. The reads, the tier and the view are passed in (wire.ts builds the live one), so the
+// own read is never sent twice. The reads, the tier and the view are handed in (wire.ts builds the live one), so the
 // logic runs without a browser (test/stage-sync.node.test.ts).
 
 export type PageKind = Exclude<Page, object> | "inspect"

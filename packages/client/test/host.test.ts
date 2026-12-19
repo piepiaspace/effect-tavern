@@ -210,7 +210,7 @@ test("a file the page made: saved, cancelled in the picker, or failed", async ()
   assert.equal(onDownload({} as never), undefined, "and a download link is left to the browser")
 })
 
-// a download link's click: fetched, named by the server, passed to the host; its answer is the picker's
+// a download link's click: fetched, named by the server, handed to the host; its answer is the picker's
 const click = (href: string) => {
   let prevented = false
   const e = { preventDefault: () => (prevented = true), currentTarget: { href } }

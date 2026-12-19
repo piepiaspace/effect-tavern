@@ -584,7 +584,7 @@ test("the HTTP API over a real listener", () =>
     const gone = sse(await (await post({ kind: "drop", node: node.id })).text()).at(-1)!
     assert.deepEqual([gone.event, gone.data.code], ["error", "rejected"])
     const again = sse(await (await post({ kind: "advance", parent: null, input: { text: "hi" } })).text())
-    assert.equal((again.at(-1)!.data as Extract<Event, { kind: "change" }>).node!.id, u.id + 1) // one past every id ever given out, the dropped tail's included
+    assert.equal((again.at(-1)!.data as Extract<Event, { kind: "change" }>).node!.id, u.id + 1) // one past every id ever handed out, the dropped tail's included
 
     // The library on the wire. A persona is the player's, picked per card on the local row: the pick puts its text in
     // the narrator's head (seen when inspecting) from the next request on, an edit of the persona too, no new story;

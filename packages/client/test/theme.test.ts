@@ -122,21 +122,21 @@ test("a pick the host could not take is not shown as taken: the host's own pick 
   assert.deepEqual(at(), ["dark", "dark", "dark", null], "a refused pick falls back to the host's, pinned")
 })
 
-test("an install from before the host kept the pick: the page's own is passed to the host and leaves storage", async () => {
-  // an install from before the host kept the pick: the page's own is passed to the host and leaves storage, and its
+test("an install from before the host kept the pick: the page's own is handed to the host and leaves storage", async () => {
+  // an install from before the host kept the pick: the page's own is handed to the host and leaves storage, and its
   // pin stays (a fresh load of the module)
   refuse = false
   calls.length = 0
   kept.set("theme", "light")
   delete root.dataset["theme"]
-  const carried: typeof import("../src/theme.ts") = await import(fresh)
+  const handed: typeof import("../src/theme.ts") = await import(fresh)
   await tick()
   flush()
   assert.deepEqual(
-    [calls, carried.pick(), root.dataset["theme"] ?? null, kept.get("theme") ?? null],
+    [calls, handed.pick(), root.dataset["theme"] ?? null, kept.get("theme") ?? null],
     [["set light"], "light", "light", null],
     "the old pick goes to the host, is pinned, and leaves the page's storage",
   )
 })
 
-const fresh = "../src/theme.ts?carried-over" // a query loads the module again, apart from the one above
+const fresh = "../src/theme.ts?handed-over" // a query loads the module again, apart from the one above
