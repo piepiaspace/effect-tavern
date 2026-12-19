@@ -272,11 +272,10 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: "22"
-          registry-url: "https://registry.npmjs.org"
       - name: Upgrade npm for Trusted Publishing (OIDC >= 11.5.1)
         run: npm install -g npm@latest
       - name: Publish @effect-tavern/sdk to npm
-        run: npm publish sdk/*.tgz --provenance --access public
+        run: npm publish ./sdk/*.tgz --provenance --access public
 
   publish:
     needs: [build, app, sdk]
