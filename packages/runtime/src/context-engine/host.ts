@@ -342,8 +342,6 @@ export const createRunCodeTool = <T>({
   const description = validateCommit ? RECORD_DESCRIPTION : PROBE_DESCRIPTION
   const tool = stageTool(Schema.Struct({ code: Schema.String }), description, async ({ code }, ctx) => {
     const penultimate = ctx.step === ctx.maxSteps - 2
-    const reminder =
-      !validateCommit && penultimate ? { hint: "Final step remaining. Call commit next with your final result." } : {}
     const beforeDecide = { ...decideUsage }
     const abort = new AbortController()
     const onAbort = () => abort.abort()
@@ -378,7 +376,6 @@ export const createRunCodeTool = <T>({
         return {
           ok: false as const,
           code: "sandbox_error",
-          ...reminder,
           message: formatFailure(res.err.message, res.err.calls, res.err.console),
           detail,
         }
@@ -389,8 +386,7 @@ export const createRunCodeTool = <T>({
         ...(du && { decideUsage: du }),
       }
       const raw = res.value.value
-      if (!validateCommit)
-        return { ok: true, value: unwrapInspect(raw), ...reminder, detail: { ...sandbox, probe: true } }
+      if (!validateCommit) return { ok: true, value: unwrapInspect(raw), detail: { ...sandbox, probe: true } }
       if (!isRecord(raw) || (raw["kind"] !== "inspect" && raw["kind"] !== "commit")) {
         return {
           ok: false as const,
