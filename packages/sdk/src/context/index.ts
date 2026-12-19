@@ -10,7 +10,7 @@ import type {
   MemoryStorePort,
 } from "./effect.ts"
 import type { ModelCall } from "../asking.ts"
-import { promised, type Cancel } from "../run.ts"
+import { plain, promised, type Cancel } from "../run.ts"
 import * as E from "./effect.ts"
 
 export type {
@@ -28,12 +28,9 @@ export type {
 } from "./effect.ts"
 export { inMemoryContextPort } from "./effect.ts"
 
-export const lookup = (input: LookupInput & ModelCall & Cancel): Promise<LookupOutput> =>
-  promised(E.lookup(input), input)
-export const compactHandoff = (input: HandoffInput & ModelCall & Cancel): Promise<HandoffOutput> =>
-  promised(E.compactHandoff(input), input)
-export const consolidateDream = (input: DreamInput & ModelCall & Cancel): Promise<DreamResult> =>
-  promised(E.consolidateDream(input), input)
+export const lookup = plain(E.lookup)
+export const compactHandoff = plain(E.compactHandoff)
+export const consolidateDream = plain(E.consolidateDream)
 
 /** The memory capabilities over a store the app keeps: what the turn after `anchor` reads, the handoff of the branch up
  *  to it, and the notes its turns teach, written back to the store. */

@@ -13,6 +13,7 @@ import {
   revision as storyRevision,
   demanded,
   draft,
+  draftText,
   error,
   type Id,
   log,
@@ -69,7 +70,14 @@ export const apply = (e: Wire): void => {
     case "attach":
       // the turn as it stands: its prose so far, the live deltas on from there. `fresh` is the server's: an act's line
       // that fails from here goes back in the box, a swipe's or an edit's is already on its node.
-      registry.set(draft, e.draft)
+      if (e.draft) {
+        const { text, ...meta } = e.draft
+        registry.set(draft, meta)
+        registry.set(draftText, text)
+      } else {
+        registry.set(draft, null)
+        registry.set(draftText, "")
+      }
       registry.set(stage, e.phase)
       registry.set(runNode, e.node ?? null)
       written = e.node !== undefined && registry.get(log).nodes.get(e.node)?.proseStatus === "pending" ? e.node : null
@@ -85,8 +93,8 @@ export const apply = (e: Wire): void => {
         const target = e.draft
         if (target) {
           const open = registry.get(draft)
-          const fresh = { parent: target.parent, input: target.input, text: "" }
-          registry.set(draft, open ? { ...open, text: "", thinking: undefined } : fresh)
+          registry.set(draft, open ? { ...open, thinking: undefined } : { parent: target.parent, input: target.input })
+          registry.set(draftText, "")
         }
       }
       return
@@ -94,11 +102,16 @@ export const apply = (e: Wire): void => {
     case "delta":
       if (e.part.type === "reasoning-delta") {
         const d = registry.get(draft)
-        if (d && !d.thinking && !d.text) registry.update(draft, (cur) => (cur ? { ...cur, thinking: true } : cur))
+        if (d && !d.thinking && !registry.get(draftText))
+          registry.update(draft, (cur) => (cur ? { ...cur, thinking: true } : cur))
       }
       if (e.part.type === "text-delta" && e.part.text) {
-        const chunk = e.part.text
-        registry.update(draft, (d) => (d ? { ...d, text: d.text + chunk, thinking: undefined } : d))
+        const d = registry.get(draft)
+        if (d) {
+          if (d.thinking) registry.update(draft, (cur) => (cur ? { ...cur, thinking: undefined } : cur))
+          const chunk = e.part.text
+          registry.update(draftText, (t) => t + chunk)
+        }
       }
       return
     case "change": {
@@ -140,6 +153,7 @@ export const apply = (e: Wire): void => {
 
 const clearDraft = (): void => {
   registry.set(draft, null)
+  registry.set(draftText, "")
   registry.set(lost, false)
 }
 const landDraft = (revision: boolean): void => {
@@ -168,5 +182,6 @@ export const settle = (revision = true): void => {
 export const dismiss = (): void => {
   registry.set(demanded, null)
   registry.set(draft, null)
+  registry.set(draftText, "")
   registry.set(error, null)
 }

@@ -47,7 +47,7 @@ const query = (t: Tavern, cadence?: CallCadence) => {
 }
 
 /** One request to the tavern; a fetch that never answered is `unreachable`. */
-export const send = <E>(
+const send = <E>(
   t: Tavern,
   path: string,
   init: { readonly method: "GET" | "POST"; readonly body?: unknown; readonly story?: number },
@@ -88,12 +88,15 @@ const bodyOf = (text: string): Record<string, unknown> | undefined => {
 
 const isCode = Schema.is(CapabilityError.fields.code)
 
-/** A capability's failure as the tavern sent it (server failure.ts `publicFailure`): the same `CapabilityError` a call
- *  in process fails with, its provider's facts kept (the upstream's own status, a 429 or a 401, over the tavern's
- *  answer); a refusal of the request itself (a gate, a malformed input) is `rejected`. `status` is the tavern's HTTP
- *  status, absent for a stream's error frame. */
-const capabilityFailure = (door: string, text: string, status?: number): CapabilityError => {
-  const body = bodyOf(text)
+/** A capability's failure from a parsed body (or none when what answered was not a tavern): the same `CapabilityError`
+ *  a call in process fails with, its provider's facts kept (the upstream's own status, a 429 or a 401, over the
+ *  tavern's answer); a refusal of the request itself (a gate, a malformed input) is `rejected`. `status` is the
+ *  tavern's HTTP status, absent for a stream's error frame. */
+const capabilityFailureFromBody = (
+  door: string,
+  body: Record<string, unknown> | undefined,
+  status?: number,
+): CapabilityError => {
   const capability = capabilityOf(door)
   if (!body) return new CapabilityError({ capability, code: "unreachable", message: `HTTP ${status} from no tavern` })
   const { code, message, capability: _named, kind: _frame, fault: faultCode, ...facts } = body
@@ -111,6 +114,24 @@ const capabilityFailure = (door: string, text: string, status?: number): Capabil
   })
 }
 
+const capabilityFailure = (door: string, text: string, status?: number): CapabilityError =>
+  capabilityFailureFromBody(door, bodyOf(text), status)
+
+/** One JSON request to the tavern; a non-2xx answer goes through `refused`, bad JSON through `unreachable`. */
+export const sendJson = <O, E>(
+  t: Tavern,
+  path: string,
+  init: { readonly method: "GET" | "POST"; readonly body?: unknown; readonly story?: number },
+  unreachable: (message: string) => E,
+  refused: (status: number, text: string) => E,
+): Effect.Effect<O, E> =>
+  Effect.gen(function* () {
+    const res = yield* send(t, path, init, unreachable)
+    const text = yield* Effect.tryPromise({ try: () => res.text(), catch: (e) => unreachable(String(e)) })
+    if (!res.ok) return yield* Effect.fail(refused(res.status, text))
+    return yield* Effect.try({ try: () => JSON.parse(text) as O, catch: () => unreachable("the answer was not JSON") })
+  })
+
 /** A door's answer, in JSON, its model calls at the caller's `cadence` (the tavern's own when unsaid). */
 export const door = <O>(
   t: Tavern,
@@ -118,19 +139,13 @@ export const door = <O>(
   input: unknown,
   cadence?: CallCadence,
 ): Effect.Effect<O, CapabilityError> =>
-  Effect.gen(function* () {
-    const unreachable = (message: string) =>
-      new CapabilityError({ capability: capabilityOf(name), code: "unreachable", message })
-    const res = yield* send(
-      t,
-      `/capabilities/${name}${query(t, cadence)}`,
-      { method: "POST", body: input },
-      unreachable,
-    )
-    const text = yield* Effect.tryPromise({ try: () => res.text(), catch: (e) => unreachable(String(e)) })
-    if (!res.ok) return yield* Effect.fail(capabilityFailure(name, text, res.status))
-    return yield* Effect.try({ try: () => JSON.parse(text) as O, catch: () => unreachable("the answer was not JSON") })
-  })
+  sendJson<O, CapabilityError>(
+    t,
+    `/capabilities/${name}${query(t, cadence)}`,
+    { method: "POST", body: input },
+    (message) => new CapabilityError({ capability: capabilityOf(name), code: "unreachable", message }),
+    (status, text) => capabilityFailure(name, text, status),
+  )
 
 /** A streaming door's frames (serve-capabilities.ts): its prose as it is written (`delta`), then its `output`; its
  *  `error` frame fails the stream as the capability's failure. */
@@ -148,7 +163,7 @@ export const doorStream = <O, F extends { readonly kind: "delta" } | { readonly 
     (status, text) => capabilityFailure(name, text, status),
   ).pipe(
     Stream.mapEffect((frame) =>
-      frame.kind === "error" ? Effect.fail(capabilityFailure(name, JSON.stringify(frame))) : Effect.succeed(frame),
+      frame.kind === "error" ? Effect.fail(capabilityFailureFromBody(name, frame)) : Effect.succeed(frame),
     ),
   )
 

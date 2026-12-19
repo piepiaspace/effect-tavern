@@ -17,14 +17,14 @@ import type { ViewSpec } from "@effect-tavern/runtime/src/frontend/schema.ts"
 import type { CardView } from "@effect-tavern/runtime/src/library.ts"
 import type { EmptyStory } from "@effect-tavern/runtime/src/api.ts"
 import type { TimelineNode as Node } from "@effect-tavern/runtime/src/projection.ts"
-import { createMemo, For, Show } from "solid-js"
+import { createMemo, For, Show, untrack } from "solid-js"
 import { inRoot, registry } from "../atom.ts"
 import { read } from "../bridge.ts"
 import { storyCard } from "../card-view.ts"
 import { composition } from "../composition.ts"
 import { stories } from "../library.ts"
 import { path } from "../reading-line.ts"
-import { checkoutTarget, emptyStory } from "../turn-state.ts"
+import { checkoutTarget, emptyStory, working } from "../turn-state.ts"
 import {
   buildNodeSnapshot,
   createReaderDraft,
@@ -110,43 +110,46 @@ export const readerHead: ReaderHead = inRoot(() => createReaderHead(read(path)))
 export const readerStage = inRoot(() => createHeadViews(() => storyCard.current, "stage"))
 
 /** One sandbox per view, all of them the head's: a new story mounts them afresh, nothing else does. */
-export const HeadViews = (props: { readonly card: CardView; readonly views: readonly ViewSpec[] }) => (
-  <For each={[readerHead.storyId()]} keyed={(id) => id}>
-    {() => (
-      <For each={props.views} keyed={(v) => v.id}>
-        {(view) => {
-          const snap = createMemo(() => {
-            const c = registry.get(composition)
-            return buildNodeSnapshot({
-              view: view(),
-              card: props.card,
-              node: readerHead.node(),
-              line: readerHead.line(),
-              latest: true,
-              interactive: isViewInteractive(view(), { head: true, busy: readerHead.status().busy }),
-              status: readerHead.status(),
-              composer: { text: c.text, note: c.note },
+export const HeadViews = (props: { readonly card: CardView; readonly views: readonly ViewSpec[] }) => {
+  const busy = read(working)
+  return (
+    <For each={[readerHead.storyId()]} keyed={(id) => id}>
+      {() => (
+        <For each={props.views} keyed={(v) => v.id}>
+          {(view) => {
+            const snap = createMemo(() => {
+              const c = registry.get(composition)
+              return buildNodeSnapshot({
+                view: view(),
+                card: props.card,
+                node: readerHead.node(),
+                line: readerHead.line(),
+                latest: true,
+                interactive: isViewInteractive(view(), { head: true, busy: busy() }),
+                status: untrack(readerHead.status),
+                composer: { text: c.text, note: c.note },
+              })
             })
-          })
-          const onRpc = (call: FrontendRpcCall, signal: AbortSignal) =>
-            runReaderRpc(call, { view: view(), card: props.card }, signal)
-          return (
-            <FrontendSandbox
-              view={view()}
-              snapshot={snap()}
-              snapshotReason={readerHead.reason()}
-              draft={readerHead.draft()}
-              draftText={readerHead.draftText()}
-              status={readerHead.status()}
-              composer={readerHead.composer()}
-              onRpc={onRpc}
-            />
-          )
-        }}
-      </For>
-    )}
-  </For>
-)
+            const onRpc = (call: FrontendRpcCall, signal: AbortSignal) =>
+              runReaderRpc(call, { view: view(), card: props.card }, signal)
+            return (
+              <FrontendSandbox
+                view={view()}
+                snapshot={snap()}
+                snapshotReason={readerHead.reason()}
+                draft={readerHead.draft()}
+                draftText={readerHead.draftText()}
+                status={readerHead.status()}
+                composer={readerHead.composer()}
+                onRpc={onRpc}
+              />
+            )
+          }}
+        </For>
+      )}
+    </For>
+  )
+}
 
 const latestViews = (card: CardView | null | undefined, head: Node | undefined): readonly ViewSpec[] =>
   card?.views?.length && head

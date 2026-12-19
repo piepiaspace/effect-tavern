@@ -13,7 +13,7 @@ import { type Key, t } from "./i18n.ts"
 import { Aside, Check, Copy, Edit, More, Reword, Swipe } from "./icons.tsx"
 import { dismiss } from "./story-events.ts"
 import { isUnsettledHead } from "./reading-line.ts"
-import { demandable, type Declared } from "./record.ts"
+import { demandable } from "./record.ts"
 import { Failed, narratesAgain } from "./stage-failures.tsx"
 import { turn } from "./turn.ts"
 import { editing, error, type Id, isDemanded, isErrorNode, stageNames, working } from "./turn-state.ts"
@@ -33,35 +33,73 @@ export const SiblingKind = (props: { of: Node["sibling"]; class?: string; fallba
   </Switch>
 )
 
-const StageMenuPopup = (props: { node: Node; n: number; polish: boolean; record: boolean; autoOpen?: boolean }) => {
+const ArmedMenu = (props: {
+  label: string
+  tip: string
+  align: "start" | "end"
+  disabled?: boolean
+  icon: JSX.Element
+  autoOpen?: boolean
+  onAction: (id: string) => void
+  children: JSX.Element
+}) => {
   const ctrl = createMenuController()
   onSettled(() => {
     if (props.autoOpen) void ctrl.open()
   })
   return (
-    <Menu
-      controller={ctrl}
-      presentation="auto"
-      onAction={(id) => {
-        if (id === "restore") turn.skipStage(props.node.id, "polish")
-        if (id === "polish" || id === "record") turn.runStage(props.node.id, id)
-      }}
-    >
-      <MenuTrigger class="icon" aria-label={t("readings.stagesOf", { n: props.n })} data-tip="">
-        <More />
+    <Menu controller={ctrl} presentation="auto" onAction={props.onAction}>
+      <MenuTrigger class="icon" disabled={props.disabled} aria-label={props.label} data-tip={props.tip}>
+        {props.icon}
       </MenuTrigger>
-      <MenuContent class="popup-list" side="top" align="end" sideOffset={4}>
-        <MenuItem class="item" value="polish" disabled={!props.polish}>
-          {t("readings.repolish")}
-        </MenuItem>
-        <MenuItem class="item" value="restore" disabled={!props.node.canUnpolish}>
-          {t("readings.restoreProse")}
-        </MenuItem>
-        <MenuItem class="item" value="record" disabled={!props.record}>
-          {t("readings.recalculate")}
-        </MenuItem>
+      <MenuContent class="popup-list" side="top" align={props.align} sideOffset={4}>
+        {props.children}
       </MenuContent>
     </Menu>
+  )
+}
+
+const LazyMenu = (props: {
+  lazy?: boolean
+  label: string
+  tip: string
+  align: "start" | "end"
+  disabled?: boolean
+  icon: () => JSX.Element
+  onAction: (id: string) => void
+  children: JSX.Element
+}) => {
+  const [armed, setArmed] = createSignal(false)
+  return (
+    <Show
+      when={!props.lazy || armed()}
+      fallback={
+        <button
+          type="button"
+          class="icon"
+          disabled={props.disabled}
+          aria-label={props.label}
+          data-tip={props.tip}
+          aria-haspopup="menu"
+          aria-expanded="false"
+          onClick={() => setArmed(true)}
+        >
+          {props.icon()}
+        </button>
+      }
+    >
+      <ArmedMenu
+        label={props.label}
+        tip={props.tip}
+        align={props.align}
+        disabled={props.disabled}
+        icon={props.icon()}
+        autoOpen={armed()}
+        onAction={props.onAction}
+      >
+        {props.children}
+      </ArmedMenu>
+    </Show>
   )
 }
 
@@ -78,7 +116,6 @@ export const SettleTurn = (props: { node: Node }) => {
 
 export const StageMenu = (props: { node: Node; n: number; lazy?: boolean; menuOnly?: boolean }) => {
   const busy = read(working)
-  const [armed, setArmed] = createSignal(false)
   const polish = () =>
     props.node.canUnpolish ||
     !!props.node.stages?.polish ||
@@ -86,29 +123,30 @@ export const StageMenu = (props: { node: Node; n: number; lazy?: boolean; menuOn
   const record = () => !!props.node.stages?.record || !compiledOf(storyCard.current?.state).isEmpty
   return (
     <Show when={!busy() && props.node.plan && (polish() || record())}>
-      <Show when={!props.menuOnly && isUnsettledHead(props.node.id)}>
-        <button type="button" class="btn ghost sm" onClick={() => turn.runStage(props.node.id, "record")}>
-          {t("readings.settleTurn")}
-        </button>
+      <Show when={!props.menuOnly}>
+        <SettleTurn node={props.node} />
       </Show>
-      <Show
-        when={!props.lazy || armed()}
-        fallback={
-          <button
-            type="button"
-            class="icon"
-            aria-label={t("readings.stagesOf", { n: props.n })}
-            data-tip=""
-            aria-haspopup="menu"
-            aria-expanded="false"
-            onClick={() => setArmed(true)}
-          >
-            <More />
-          </button>
-        }
+      <LazyMenu
+        lazy={props.lazy}
+        label={t("readings.stagesOf", { n: props.n })}
+        tip=""
+        align="end"
+        icon={() => <More />}
+        onAction={(id) => {
+          if (id === "restore") turn.skipStage(props.node.id, "polish")
+          if (id === "polish" || id === "record") turn.runStage(props.node.id, id)
+        }}
       >
-        <StageMenuPopup node={props.node} n={props.n} polish={polish()} record={record()} autoOpen={armed()} />
-      </Show>
+        <MenuItem class="item" value="polish" disabled={!polish()}>
+          {t("readings.repolish")}
+        </MenuItem>
+        <MenuItem class="item" value="restore" disabled={!props.node.canUnpolish}>
+          {t("readings.restoreProse")}
+        </MenuItem>
+        <MenuItem class="item" value="record" disabled={!record()}>
+          {t("readings.recalculate")}
+        </MenuItem>
+      </LazyMenu>
     </Show>
   )
 }
@@ -175,79 +213,38 @@ export const Rewrite = (props: {
  *  nothing to ask for, no button. Not a sibling action (the demand runs no narrate). A failed demand has no draft to
  *  carry its ghost: the reason shows after the menu in the row of the node that asked (turn-state.ts `demanded`, set by the
  *  menu and by a theater block's dice alike), until the next action clears it. */
-const DemandMenu = (props: {
-  node: Node
-  n: number
-  demands: readonly { value: Declared["id"]; label: string }[]
-  busy: boolean
-  autoOpen?: boolean
-}) => {
-  const ctrl = createMenuController()
-  onSettled(() => {
-    if (props.autoOpen) void ctrl.open()
-  })
-  return (
-    <Menu
-      controller={ctrl}
-      presentation="auto"
-      onAction={(id) => {
-        dismiss()
-        const chosen = props.demands.find((product) => product.value === id)
-        if (chosen) turn.demand(props.node.id, chosen.value)
-      }}
-    >
-      <MenuTrigger
-        class="icon"
-        disabled={props.busy}
-        aria-label={t("readings.asideOf", { n: props.n })}
-        data-tip={t("readings.aside")}
-      >
-        <Aside aria-hidden="true" />
-      </MenuTrigger>
-      <MenuContent class="popup-list" side="top" align="start" sideOffset={4}>
-        <For each={props.demands} keyed={(o) => o.value}>
-          {(o) => (
-            <MenuItem value={o().value} class="item">
-              <span class="name">
-                <span class="text">{o().label}</span>
-              </span>
-            </MenuItem>
-          )}
-        </For>
-      </MenuContent>
-    </Menu>
-  )
-}
-
 export const Demand = (props: { node: Node; n: number; consumedIds?: ReadonlySet<string>; lazy?: boolean }) => {
   const view = () => storyCard.current
   const busy = read(working)
   const failed = read(error)
-  const [armed, setArmed] = createSignal(false)
   const demands = () =>
     demandable(view()?.layer?.theaters ?? [], props.node, view()?.media, view()?.catalogs, props.consumedIds)
   return (
     <>
       <Show when={demands().length}>
-        <Show
-          when={!props.lazy || armed()}
-          fallback={
-            <button
-              type="button"
-              class="icon"
-              disabled={busy()}
-              aria-label={t("readings.asideOf", { n: props.n })}
-              data-tip={t("readings.aside")}
-              aria-haspopup="menu"
-              aria-expanded="false"
-              onClick={() => setArmed(true)}
-            >
-              <Aside aria-hidden="true" />
-            </button>
-          }
+        <LazyMenu
+          lazy={props.lazy}
+          disabled={busy()}
+          label={t("readings.asideOf", { n: props.n })}
+          tip={t("readings.aside")}
+          align="start"
+          icon={() => <Aside aria-hidden="true" />}
+          onAction={(id) => {
+            dismiss()
+            const chosen = demands().find((product) => product.value === id)
+            if (chosen) turn.demand(props.node.id, chosen.value)
+          }}
         >
-          <DemandMenu node={props.node} n={props.n} demands={demands()} busy={busy()} autoOpen={armed()} />
-        </Show>
+          <For each={demands()} keyed={(o) => o.value}>
+            {(o) => (
+              <MenuItem value={o().value} class="item">
+                <span class="name">
+                  <span class="text">{o().label}</span>
+                </span>
+              </MenuItem>
+            )}
+          </For>
+        </LazyMenu>
       </Show>
       <Show
         when={(isDemanded(props.node.id) || (isErrorNode(props.node.id) && !narratesAgain(props.node))) && failed()}

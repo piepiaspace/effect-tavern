@@ -32,46 +32,45 @@ export interface ViewMountContext {
   readonly applicableViews?: readonly string[]
 }
 
+const mountableViews = (
+  views: readonly ViewSpec[] | undefined,
+  at: ViewMountContext,
+  match: (v: ViewSpec) => boolean,
+): readonly ViewSpec[] =>
+  views?.length
+    ? views.filter(
+        (v) =>
+          match(v) && viewMount(v, { applies: viewApplies(v, at), head: at.head, theater: at.theater }) === undefined,
+      )
+    : []
+
 /** Inline views that should mount at a specific turn node (excludes `dock` and `stage`). */
 export const eligibleInlineViews = (
   views: readonly ViewSpec[] | undefined,
   at: ViewMountContext,
-): readonly ViewSpec[] => {
-  if (!views?.length) return []
-  return views.filter((v) => {
-    if (effectiveSurface(v) !== "inline") return false
-    return viewMount(v, { applies: viewApplies(v, at), head: at.head, theater: at.theater }) === undefined
-  })
-}
+): readonly ViewSpec[] => mountableViews(views, at, (v) => effectiveSurface(v) === "inline")
 
 /** Inline views mounted on a turn node excluding `latest` (which lives in the stable tail slot). */
 export const eligibleNodeViews = (views: readonly ViewSpec[] | undefined, at: ViewMountContext): readonly ViewSpec[] =>
-  eligibleInlineViews(views, at).filter((v) => effectiveResidency(v) !== "latest")
+  mountableViews(views, at, (v) => effectiveSurface(v) === "inline" && effectiveResidency(v) !== "latest")
 
 /** Inline `latest` views that should mount in the stable tail slot at the active branch head. */
 export const eligibleLatestViews = (
   views: readonly ViewSpec[] | undefined,
   at: Omit<ViewMountContext, "head">,
-): readonly ViewSpec[] => {
-  if (!views?.length) return []
-  return views.filter((v) => {
-    if (effectiveSurface(v) !== "inline" || effectiveResidency(v) !== "latest") return false
-    return viewMount(v, { applies: viewApplies(v, at), head: true, theater: at.theater }) === undefined
-  })
-}
+): readonly ViewSpec[] =>
+  mountableViews(
+    views,
+    { ...at, head: true },
+    (v) => effectiveSurface(v) === "inline" && effectiveResidency(v) === "latest",
+  )
 
 /** Persistent `dock`, `stream` or `stage` views active at the branch head. */
 export const eligibleSurfaceViews = (
   views: readonly ViewSpec[] | undefined,
   surface: "dock" | "stream" | "stage",
   at: Omit<ViewMountContext, "head">,
-): readonly ViewSpec[] => {
-  if (!views?.length) return []
-  return views.filter((v) => {
-    if (effectiveSurface(v) !== surface) return false
-    return viewMount(v, { applies: viewApplies(v, at), head: true, theater: at.theater }) === undefined
-  })
-}
+): readonly ViewSpec[] => mountableViews(views, { ...at, head: true }, (v) => effectiveSurface(v) === surface)
 
 /** The `dock`, `stream` or `stage` views that mount on an empty story (`mountsOnEmpty`); `applicableViews`: the
  *  guarded views whose `when` holds on the card's starting state (`StoryTimeline.empty`). */
@@ -123,6 +122,16 @@ export interface ProjectMediaInput {
   readonly resolveUrl?: (catalog: string, item: string) => string | undefined
 }
 
+const EMPTY_CATALOGS: Readonly<Record<string, Readonly<Record<string, ResolvedMediaItem>>>> = {}
+const catalogMapCache = new WeakMap<
+  readonly Catalog[],
+  {
+    readonly resolver: unknown
+    readonly nodeId: number
+    readonly map: Readonly<Record<string, Readonly<Record<string, ResolvedMediaItem>>>>
+  }
+>()
+
 export const projectFrontendMedia = ({
   catalogs,
   nodeMedia,
@@ -133,20 +142,31 @@ export const projectFrontendMedia = ({
   const resolveFor = (target: MediaVariantTarget): string | undefined =>
     resolveTarget ? resolveTarget(target) : resolveUrl?.(target.catalog, target.item)
 
-  const catalogMap: Record<string, Record<string, ResolvedMediaItem>> = {}
-  for (const cat of catalogs ?? []) {
-    const items: Record<string, ResolvedMediaItem> = {}
-    for (const item of cat.items) {
-      const src = resolveFor({ kind: "illustration", nodeId, catalog: cat.id, item: item.id })
-      items[item.id] = {
-        id: item.id,
-        label: item.label ?? item.id,
-        ...(src !== undefined ? { src } : {}),
-        ...(item.aspect !== undefined ? { aspect: item.aspect } : {}),
-        ...(item.focus !== undefined ? { focus: [item.focus[0], item.focus[1]] as const } : {}),
+  const resolver = resolveTarget ?? resolveUrl
+  let catalogMap: Readonly<Record<string, Readonly<Record<string, ResolvedMediaItem>>>> = EMPTY_CATALOGS
+  if (catalogs?.length) {
+    const hit = catalogMapCache.get(catalogs)
+    if (hit && hit.resolver === resolver && hit.nodeId === nodeId) {
+      catalogMap = hit.map
+    } else {
+      const built: Record<string, Record<string, ResolvedMediaItem>> = {}
+      for (const cat of catalogs) {
+        const items: Record<string, ResolvedMediaItem> = {}
+        for (const item of cat.items) {
+          const src = resolveFor({ kind: "illustration", nodeId, catalog: cat.id, item: item.id })
+          items[item.id] = {
+            id: item.id,
+            label: item.label ?? item.id,
+            ...(src !== undefined ? { src } : {}),
+            ...(item.aspect !== undefined ? { aspect: item.aspect } : {}),
+            ...(item.focus !== undefined ? { focus: [item.focus[0], item.focus[1]] as const } : {}),
+          }
+        }
+        built[cat.id] = items
       }
+      catalogMapCache.set(catalogs, { resolver, nodeId, map: built })
+      catalogMap = built
     }
-    catalogMap[cat.id] = items
   }
 
   const portraits: Record<string, ResolvedMediaItem> = {}

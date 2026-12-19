@@ -84,7 +84,7 @@ test("a run's events reach the store as they come: a view's skip of the stage th
   registry.set(openStreams, 1)
   registry.set(run, RunId.make("run-r"))
   registry.set(runNode, null) // a reword: the run is on no node until its node lands
-  registry.set(draft, { parent: null, input: { text: "" }, text: "" })
+  registry.set(draft, { parent: null, input: { text: "" } })
   apply({ kind: "stage", phase: "narrate" })
   apply({ kind: "delta", part: { type: "text-delta", id: "0", text: "风从北边来，一句接一句地写下去。".repeat(8) } })
   apply({ kind: "change", revision: "r.2", head: node, node: timelineNode(3, null, "风从北边来。") })

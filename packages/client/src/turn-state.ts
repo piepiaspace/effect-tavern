@@ -31,6 +31,7 @@ export const stageNames: Record<Phase, Key> = {
 }
 
 export type Id = NodeId
+export type DraftMeta = Omit<SharedDraft, "text"> & { composition?: DraftModel; thinking?: boolean }
 export type Draft = SharedDraft & { composition?: DraftModel; thinking?: boolean }
 export type Wire = Event | ({ kind: "error" } & Failure) | Attach | { kind: "streamEnd" }
 
@@ -41,9 +42,11 @@ export const revision = Atom.make<Revision | null>(null)
 /** The story before its first turn as its views read it (`GET /nodes`'s `empty`): what a head of null mounts. Read
  *  again with the nodes whenever the card or rows move the timeline (stage-sync.ts). */
 export const emptyStory = Atom.make<EmptyStory>({})
-export const draft = Atom.make<Draft | null>(null)
-/** A draft is open, and the node it hangs under (`undefined` with none; `null` is a draft at the root). Prose streams
- *  into `draft` every frame: a reader that only asks whether one is open, or where, reads these and sleeps through it. */
+export const draft = Atom.make<DraftMeta | null>(null)
+/** The prose streaming into the open draft, apart from `draft` metadata so `text-delta` events never wake readers of
+ *  draft metadata (`createReaderDraft`, `drafting`, `draftParent`). */
+export const draftText = Atom.make("")
+/** A draft is open, and the node it hangs under (`undefined` with none; `null` is a draft at the root). */
 export const drafting = Atom.make((get) => get(draft) !== null)
 export const draftParent = Atom.make((get) => {
   const d = get(draft)

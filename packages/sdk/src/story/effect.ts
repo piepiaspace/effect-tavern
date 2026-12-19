@@ -19,7 +19,7 @@ import { createStoryStore, storyEvidence, type StoryStore } from "@effect-tavern
 import { Busy, makeTurn, RunOver, timelineChange, type Out } from "@effect-tavern/runtime/src/story-turn.ts"
 import { Cause, Effect, Result, Schema, Scope, Stream } from "effect"
 import { decisionOf, modelOf, type BoundDecision, type ModelLike } from "../model.ts"
-import { isTavern, send, sse, TavernError, type Tavern } from "../remote.ts"
+import { isTavern, sendJson, sse, TavernError, type Tavern } from "../remote.ts"
 import type { Sandbox } from "../run.ts"
 
 /** A command as JSON: the runtime's `WireCommand` with its ids as plain numbers and strings; a `node` left out is the
@@ -169,15 +169,7 @@ const remote = ({ tavern: t, story }: RemoteStory): StorySession => {
     return new TavernError({ code: "unreachable", message: `HTTP ${status} from no tavern`, status })
   }
   const json = <A>(path: string, method: "GET" | "POST", body?: unknown) =>
-    Effect.gen(function* () {
-      const res = yield* send(t, path, { method, story, ...(body !== undefined && { body }) }, unreachable)
-      const text = yield* Effect.promise(() => res.text().catch(() => ""))
-      if (!res.ok) return yield* Effect.fail(refused(res.status, text))
-      return yield* Effect.try({
-        try: () => JSON.parse(text) as A,
-        catch: () => unreachable("the answer was not JSON"),
-      })
-    })
+    sendJson<A, TavernError>(t, path, { method, story, ...(body !== undefined && { body }) }, unreachable, refused)
   return {
     execute: (command) =>
       sse<StoryEvent, TavernError>(t, "/", { method: "POST", body: command, story }, unreachable, refused).pipe(

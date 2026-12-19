@@ -106,7 +106,7 @@ test("activePortraits() and the prose buckets stay stable while a turn streams a
     assert.equal(first, scope.readStatus())
 
     // Streaming draft on a sibling branch does NOT alter committed `path().at(-1)` portraits!
-    registry.set(draft, { parent: null, input: { text: "新分支" }, text: "正在生成草稿……" })
+    registry.set(draft, { parent: null, input: { text: "新分支" } })
     flush()
     assert.equal(scope.readReader(), first)
 

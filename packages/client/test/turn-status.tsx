@@ -6,7 +6,7 @@ import { t } from "../src/i18n.ts"
 import { RecordSheet } from "../src/turn-record.tsx"
 import { refit, shrinkwrap } from "../src/shrinkwrap.ts"
 import { apply, clear, running } from "../src/story-events.ts"
-import { draft, error, lost, runNode, stage } from "../src/turn-state.ts"
+import { draft, draftText, error, lost, runNode, stage } from "../src/turn-state.ts"
 import { registry } from "../src/atom.ts"
 import { leadKind, settleKind, TurnStatus, type TurnStatusKind } from "../src/turn-status.tsx"
 import "../src/app.css"
@@ -67,6 +67,7 @@ runBrowserFixture(async ({ check }) => {
   //    (a) narrate -> narrate (truncation resume) appends prose and never enters rewrite
   const disposeDraft = render(() => {
     const d = read(draft)
+    const text = read(draftText)
     const phase = read(stage)
     const err = read(error)
     const gone = read(lost)
@@ -74,7 +75,9 @@ runBrowserFixture(async ({ check }) => {
       <div class="panel">
         <div class="scroll">
           <main>
-            <Show when={d()}>{(dr) => <Draft d={dr()} phase={phase()} error={err()} lost={gone()} />}</Show>
+            <Show when={d()}>
+              {(dr) => <Draft d={{ ...dr(), text: text() }} phase={phase()} error={err()} lost={gone()} />}
+            </Show>
           </main>
         </div>
       </div>
@@ -83,15 +86,16 @@ runBrowserFixture(async ({ check }) => {
   flush()
 
   // (a) Truncation continuation: narrate -> narrate appends instead of rewriting
-  registry.set(draft, { parent: null, input: { text: "继续" }, text: "" })
+  registry.set(draft, { parent: null, input: { text: "继续" } })
+  registry.set(draftText, "")
   apply({ kind: "stage", phase: "narrate" })
   apply({ kind: "delta", part: { type: "text-delta", id: "0", text: "甲" } })
-  for (let i = 0; i < 40 && registry.get(draft)?.text !== "甲"; i++) await nextFrame()
+  for (let i = 0; i < 40 && registry.get(draftText) !== "甲"; i++) await nextFrame()
   apply({ kind: "stage", phase: "narrate" })
   apply({ kind: "delta", part: { type: "text-delta", id: "0", text: "乙" } })
-  for (let i = 0; i < 40 && registry.get(draft)?.text !== "甲乙"; i++) await nextFrame()
+  for (let i = 0; i < 40 && registry.get(draftText) !== "甲乙"; i++) await nextFrame()
   flush()
-  check(registry.get(draft)?.text === "甲乙", `expected resumed prose "甲乙", got "${registry.get(draft)?.text}"`)
+  check(registry.get(draftText) === "甲乙", `expected resumed prose "甲乙", got "${registry.get(draftText)}"`)
   check(root.querySelector('[role="status"].turn-status') === null, "truncation resume must not show rewriting status")
 
   // (c) A lost stream whose reading failed too (#226): the draft stays as it was, not greyed, under the plain
@@ -99,7 +103,8 @@ runBrowserFixture(async ({ check }) => {
   // again) and the line comes back, the draft still held. Waiting on the retry is still: no status animating before
   // any prose, no caret after it; reading again animates as writing does.
   clear()
-  registry.set(draft, { parent: null, input: { text: "断线" }, text: "" })
+  registry.set(draft, { parent: null, input: { text: "断线" } })
+  registry.set(draftText, "")
   registry.set(lost, true)
   flush()
   const status = () => root.querySelector('.draft [role="status"].turn-status')
@@ -108,7 +113,8 @@ runBrowserFixture(async ({ check }) => {
   flush()
   check(status() !== null, "not lost: the status before the first character is back")
   clear()
-  registry.set(draft, { parent: null, input: { text: "断线" }, text: "写到一半" })
+  registry.set(draft, { parent: null, input: { text: "断线" } })
+  registry.set(draftText, "写到一半")
   registry.set(lost, true)
   flush()
   const alert = () => root.querySelector<HTMLElement>('.draft [role="alert"]')
@@ -125,7 +131,7 @@ runBrowserFixture(async ({ check }) => {
   for (let i = 0; i < 100 && !registry.get(lost); i++) await nextFrame()
   flush()
   check(registry.get(lost) && alert() !== null, "retry failing again: the line is back")
-  check(registry.get(draft)?.text === "写到一半", "retry failing again: the draft is held as it was")
+  check(registry.get(draftText) === "写到一半", "retry failing again: the draft is held as it was")
   check(streaming() === null, "retry failing again: draft stops streaming again")
 
   clear()

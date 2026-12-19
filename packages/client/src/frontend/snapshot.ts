@@ -13,15 +13,16 @@ import type { NodeId } from "@effect-tavern/runtime/src/ids.ts"
 import type { CardView } from "@effect-tavern/runtime/src/library.ts"
 import { resolveCatalogUrl } from "@effect-tavern/runtime/src/media.ts"
 import type { TimelineNode as Node } from "@effect-tavern/runtime/src/projection.ts"
-import { compileState, type CompiledState } from "@effect-tavern/runtime/src/state.ts"
 import { Schema } from "effect"
 import { createMemo, flush } from "solid-js"
 import { read } from "../bridge.ts"
+import { compiledOf } from "../card-state.ts"
 import { storyCard } from "../card-view.ts"
 import { composition } from "../composition.ts"
 import {
   draft,
   drafting,
+  draftText,
   emptyStory,
   isOptimisticCheckout,
   log,
@@ -42,17 +43,6 @@ import { RpcRefused, type RpcAnswer } from "@effect-tavern/runtime/src/frontend/
 
 // The wire history exposes IDs as plain numbers; keep the browser import type-only and validate before map lookup.
 const nodeIdFromWire = Schema.Natural.pipe(Schema.brand("NodeId"))
-
-const compiledStateCache = new WeakMap<object, CompiledState>()
-const compiledStateFor = (card: CardView): CompiledState | undefined => {
-  if (!card.state) return undefined
-  let hit = compiledStateCache.get(card.state)
-  if (!hit) {
-    hit = compileState(card.state)
-    compiledStateCache.set(card.state, hit)
-  }
-  return hit
-}
 
 const namesOf = (card: CardView): Readonly<Record<string, string>> =>
   card.layer?.names && typeof card.layer.names === "object" ? { ...card.layer.names } : {}
@@ -141,7 +131,7 @@ export const buildNodeSnapshot = (input: {
   readonly composer?: { readonly text: string; readonly note: string }
 }): FrontendSnapshot => {
   const node = input.node
-  const compiled = compiledStateFor(input.card)
+  const compiled = input.card.state ? compiledOf(input.card.state) : undefined
   const media = turnMedia(input.card)
   const last = input.line?.at(-1)
   const turnView = !node
@@ -222,10 +212,7 @@ export const createReaderDraft = (): (() => InFlightDraftView | null) => {
     },
   )
 }
-export const createReaderDraftText = (): (() => string) => {
-  const d = read(draft)
-  return () => d()?.text ?? ""
-}
+export const createReaderDraftText = (): (() => string) => read(draftText)
 
 /** The run as the reader's views see it: a memo only a change of phase, busy, streaming, run or plan wakes. The plan is
  *  the server's as it came (a run's frozen one, else the story view's, held whole: card-view.ts), so it is compared by

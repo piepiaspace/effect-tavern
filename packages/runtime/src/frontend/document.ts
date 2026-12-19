@@ -49,9 +49,25 @@ const collectMediaOrigins = (snapshot: FrontendSnapshot, mediaOrigin?: string): 
 const escapeScriptText = (text: string): string => text.replace(/<\/script/gi, "<\\/script")
 const escapeStyleText = (text: string): string => text.replace(/<\/style/gi, "<\\/style")
 
-/** Strips TypeScript types from a view's `script` via sucrase (<1ms, zero bundler). */
-export const transpileViewScript = (source: string): string =>
-  transform(source, { transforms: ["typescript"], disableESTransforms: true }).code
+const transpiledScripts = new Map<string, string>()
+const MAX_TRANSPILED_SCRIPTS = 64
+
+/** Strips TypeScript types from a view's `script` via sucrase (<1ms, zero bundler), LRU-cached by source text. */
+export const transpileViewScript = (source: string): string => {
+  const hit = transpiledScripts.get(source)
+  if (hit !== undefined) {
+    transpiledScripts.delete(source)
+    transpiledScripts.set(source, hit)
+    return hit
+  }
+  const code = transform(source, { transforms: ["typescript"], disableESTransforms: true }).code
+  if (transpiledScripts.size >= MAX_TRANSPILED_SCRIPTS) {
+    const oldest = transpiledScripts.keys().next().value
+    if (oldest !== undefined) transpiledScripts.delete(oldest)
+  }
+  transpiledScripts.set(source, code)
+  return code
+}
 
 const buildPreludeScript = (initialSnapshot: FrontendSnapshot, singleConsumed: string | undefined): string => {
   const serialized = escapeScriptText(JSON.stringify(initialSnapshot))
@@ -123,8 +139,9 @@ const buildPreludeScript = (initialSnapshot: FrontendSnapshot, singleConsumed: s
       emit("draft", msg.draft);
       notifySubs();
     } else if (msg.kind === "draft:delta") {
-      if (snap.draft && snap.draft.runId === msg.runId) with_({ draft: Object.assign({}, snap.draft, { text: msg.text }) });
-      emit("draft:delta", { runId: msg.runId, delta: msg.delta, text: msg.text });
+      var nextText = msg.reset ? msg.delta : ((snap.draft && snap.draft.runId === msg.runId ? snap.draft.text : "") + msg.delta);
+      if (snap.draft && snap.draft.runId === msg.runId) with_({ draft: Object.assign({}, snap.draft, { text: nextText }) });
+      emit("draft:delta", { runId: msg.runId, delta: msg.delta, text: nextText });
       notifySubs();
     } else if (msg.kind === "status:change") {
       with_({ status: msg.status });
@@ -161,10 +178,6 @@ const buildPreludeScript = (initialSnapshot: FrontendSnapshot, singleConsumed: s
       var entry = pending[msg.reqId];
       if (!entry) return;
       delete pending[msg.reqId];
-      if (msg.snapshot) {
-        takeSnapshot("update", msg.snapshot);
-        notifySubs();
-      }
       if (msg.ok) entry.resolve(msg.value !== undefined ? msg.value : snap);
       else {
         var err = new Error(msg.error || "rpc-failed");
@@ -362,6 +375,8 @@ export interface BuildDocumentOptions {
   readonly view: Pick<ViewSpec, "id" | "consumes" | "html" | "css" | "script" | "history">
   readonly snapshot: FrontendSnapshot
   readonly mediaOrigin?: string
+  /** Pre-compiled JS for `view.script` (or custom transpiler); defaults to `transpileViewScript`. */
+  readonly compiledScript?: string
 }
 
 /**
@@ -370,7 +385,12 @@ export interface BuildDocumentOptions {
  * things, first in its head: the CSP and the `window.tavern` prelude. The view's own `css` and `script` close its head
  * and its body.
  */
-export const buildFrontendDocument = ({ view, snapshot: whole, mediaOrigin }: BuildDocumentOptions): string => {
+export const buildFrontendDocument = ({
+  view,
+  snapshot: whole,
+  mediaOrigin,
+  compiledScript,
+}: BuildDocumentOptions): string => {
   const singleConsumed = view.consumes?.length === 1 ? view.consumes[0] : undefined
   // the first snapshot carries the history window the view declared (history.ts), never more of the line
   const snapshot =
@@ -389,11 +409,12 @@ export const buildFrontendDocument = ({ view, snapshot: whole, mediaOrigin }: Bu
     `${host}\n${source}`
   if (view.css)
     doc = insertBeforeLastTag(doc, "</head>", `<style id="__tavern_author_css__">${escapeStyleText(view.css)}</style>`)
-  if (view.script)
+  const script = compiledScript ?? (view.script ? transpileViewScript(view.script) : undefined)
+  if (script)
     doc = insertBeforeLastTag(
       doc,
       "</body>",
-      `<script id="__tavern_author_js__">\n${escapeScriptText(transpileViewScript(view.script))}\n</script>`,
+      `<script id="__tavern_author_js__">\n${escapeScriptText(script)}\n</script>`,
     )
   return doc
 }

@@ -4,7 +4,7 @@ import { makeCardView, timelineNode as node, token } from "./fixtures.ts"
 import { composition, updateComposition, cancelRevise, revise, revising } from "../src/composition.ts"
 import { apply, dismiss } from "../src/story-events.ts"
 import { card } from "../src/card-view.ts"
-import { checkoutTarget, draft, error, log, stage, working, type Wire } from "../src/turn-state.ts"
+import { checkoutTarget, draft, draftText, error, log, stage, working, type Wire } from "../src/turn-state.ts"
 import { registry } from "../src/atom.ts"
 import { stories } from "../src/library.ts"
 import type { StoryRow } from "@effect-tavern/runtime/src/library.ts"
@@ -188,13 +188,10 @@ test("(h) back on a story whose turn runs on: the attach draws it as it stands (
   turn.attach()
   const draftNow = { parent: NodeId.make(1), input: { text: "back" }, text: "so far " }
   last().emit({ kind: "attach", runId: null, phase: "narrate", draft: draftNow })
-  assert.deepEqual(
-    [registry.get(draft)?.text, registry.get(stage), registry.get(working)],
-    ["so far ", "narrate", true],
-  )
+  assert.deepEqual([registry.get(draftText), registry.get(stage), registry.get(working)], ["so far ", "narrate", true])
   last().emit(delta("and more"))
   playOut()
-  assert.equal(registry.get(draft)?.text, "so far and more")
+  assert.equal(registry.get(draftText), "so far and more")
   const at = registry.get(log).nodes.size
   last().emit({ kind: "change", revision: "r.1", node: node(at, 1, "so far and more", "back"), head: NodeId.make(at) })
   playOut()
@@ -382,7 +379,7 @@ test("a node written pending keeps the act's draft streaming over it until it la
     delta("prose"),
   )
   playOut()
-  assert.equal(registry.get(draft)?.text, "prose")
+  assert.equal(registry.get(draftText), "prose")
   last().emit({ kind: "change", revision: "r.1", node: node(2, 0, "prose", "new line"), head: NodeId.make(2) })
   playOut()
   assert.deepEqual([registry.get(draft), registry.get(revising)], [null, null])
@@ -416,7 +413,7 @@ test("a narration that fails leaves its node failed with the line on it; narrati
     delta("done"),
   )
   playOut()
-  assert.equal(registry.get(draft)?.text, "done")
+  assert.equal(registry.get(draftText), "done")
   last().emit({ kind: "change", revision: "r.1", node: node(1, 0, "done", "roll"), head: NodeId.make(1) })
   playOut()
   assert.deepEqual([registry.get(draft), registry.get(log).nodes.get(NodeId.make(1))?.prose], [null, "done"])

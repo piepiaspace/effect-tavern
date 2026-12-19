@@ -47,6 +47,28 @@ export const onTavernAs = <O>(
       )
     : onTavern<O>(t, name, input, cadence)
 
+type UnknownDecoder = (u: unknown) => Effect.Effect<unknown, Schema.SchemaError>
+const decoderCache = new WeakMap<object, Map<string, UnknownDecoder>>()
+
+const decoderFor = (schema: Door["input"], omitted: ReadonlySet<string>): UnknownDecoder => {
+  const key = omitted.size ? [...omitted].sort().join("\0") : ""
+  let byKeys = decoderCache.get(schema)
+  if (!byKeys) decoderCache.set(schema, (byKeys = new Map()))
+  let hit = byKeys.get(key)
+  if (!hit) {
+    // the handles' own fields are not read: a struct's other fields are
+    const read: Door["input"] =
+      omitted.size && Schema.isSchema(schema) && "fields" in schema
+        ? (Schema.Struct(
+            Object.fromEntries(Object.entries(schema.fields as Schema.Struct.Fields).filter(([k]) => !omitted.has(k))),
+          ) as unknown as Door["input"])
+        : schema
+    hit = Schema.decodeUnknownEffect(read, { onExcessProperty: "error" })
+    byKeys.set(key, hit)
+  }
+  return hit
+}
+
 /** The call's input read with its door's schema, exactly its fields, as a tavern's door reads it; the fields it hands in
  *  `compiled` pass as they are. A refusal names the door and what was wrong. */
 export const decoded = <S extends Door["input"]>(
@@ -57,15 +79,11 @@ export const decoded = <S extends Door["input"]>(
 ): Effect.Effect<S["Type"], CapabilityError> => {
   const kept = compiled ? Object.entries(input).filter(([k, v]) => compiled(k, v)) : []
   const keys = new Set(kept.map(([k]) => k))
-  // the handles' own fields are not read: a struct's other fields are
-  const read: Door["input"] =
-    kept.length && Schema.isSchema(schema) && "fields" in schema
-      ? (Schema.Struct(
-          Object.fromEntries(Object.entries(schema.fields as Schema.Struct.Fields).filter(([k]) => !keys.has(k))),
-        ) as unknown as Door["input"])
-      : schema
   const json = kept.length ? Object.fromEntries(Object.entries(input).filter(([k]) => !keys.has(k))) : input
-  return Schema.decodeUnknownEffect(read, { onExcessProperty: "error" })(json).pipe(
+  return decoderFor(
+    schema,
+    keys,
+  )(json).pipe(
     Effect.map((value): S["Type"] => (kept.length ? { ...(value as object), ...Object.fromEntries(kept) } : value)),
     Effect.mapError(
       (e) =>

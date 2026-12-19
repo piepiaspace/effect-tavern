@@ -102,3 +102,79 @@ test("a view mounted against the SDK's host shakes hands, reads, commands and st
   assert.deepEqual(fills, ["read:20", "patched:15", "answered:15"])
   assert.deepEqual(controls, [{ action: "stop", runId: "run-1" }])
 })
+
+test("same-frame snapshot and draft delta never double-append text, and remounting mid-stream keeps receiving deltas", async () => {
+  const streamView = Schema.decodeUnknownSync(ViewSpec)({
+    id: "reader",
+    html: "<div></div>",
+    script: `
+      tavern.subscribe((s) => {
+        if (s.draft) tavern.fill("snap:" + s.draft.text)
+      })
+      tavern.on("draft:delta", (e) => tavern.fill("delta:" + e.delta + "=" + e.text))
+      tavern.fill("init:" + (tavern.current.draft ? tavern.current.draft.text : ""))
+    `,
+  })
+  const makeSnap = (text: string, revision: string): FrontendSnapshot =>
+    projectFrontendSnapshot({
+      view: streamView,
+      latest: true,
+      interactive: true,
+      status: { phase: "narrate", busy: true, streaming: true, runId: "run-1" },
+      revision,
+      state: {},
+      turn: null,
+      draft: {
+        runId: "run-1",
+        parentId: null,
+        targetNumber: 1,
+        input: { text: "hi" },
+        nodeId: null,
+        phase: "narrate",
+        text,
+        events: [],
+        told: [],
+      },
+    })
+
+  // 1. Remount mid-stream with initial draft "A", then push "AB" without calling pushDraft first
+  const remountFills: string[] = []
+  let wake: (() => void) | undefined
+  const waitUntil = (pred: () => boolean) =>
+    new Promise<void>((resolve) => {
+      const check = () => {
+        if (pred()) resolve()
+        else wake = check
+      }
+      check()
+    })
+  const initial = makeSnap("A", "r.1")
+  const remountFrame = frame(buildFrontendDocument({ view: streamView, snapshot: initial }))
+  const remountHost = mountFrontendHost(remountFrame.element, {
+    viewId: streamView.id,
+    initialSnapshot: initial,
+    onFill: ({ text }) => {
+      remountFills.push(text ?? "")
+      const fn = wake
+      wake = undefined
+      fn?.()
+    },
+  })
+  remountFrame.load()
+  await waitUntil(() => remountFills.length >= 1)
+  remountHost.pushDraftText("run-1", "AB")
+  await waitUntil(() => remountFills.length >= 3)
+  assert.deepEqual(remountFills, ["init:A", "delta:B=AB", "snap:AB"])
+
+  // 2. Same frame: pushDraftText("ABC") AND pushSnapshot already carrying "ABC" -> guest gets "ABC", never "ABCC"
+  remountFills.length = 0
+  remountHost.pushDraftText("run-1", "ABC")
+  remountHost.pushSnapshot("update", makeSnap("ABC", "r.2"))
+  await waitUntil(() => remountFills.length >= 1)
+  // Flush a second frame via pushComposer/snapshot to confirm no stray delta arrives after "snap:ABC"
+  remountHost.pushSnapshot("update", makeSnap("ABCD", "r.3"))
+  remountHost.pushDraftText("run-1", "ABCDE")
+  await waitUntil(() => remountFills.length >= 4)
+  assert.deepEqual(remountFills, ["snap:ABC", "snap:ABCD", "delta:E=ABCDE", "snap:ABCDE"])
+  remountHost.close()
+})

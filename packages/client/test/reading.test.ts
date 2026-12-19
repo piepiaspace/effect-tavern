@@ -244,7 +244,6 @@ test("revising survives story switch and cancels gracefully if the revised node 
   registry.set(draft, {
     parent: null,
     input: { text: "submitted revision" },
-    text: "",
     invocations: [],
     fresh: true,
     composition: line("submitted revision"),

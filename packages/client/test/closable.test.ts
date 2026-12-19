@@ -37,7 +37,7 @@ const { closable, stepBack } = await import("../src/back.ts")
 const { close, guardClose, open, openStory, stepsOf } = await import("../src/pages.ts")
 const { pane, section, setPane } = await import("../src/settings-navigation.ts")
 const { activeOf, page, tabs } = await import("../src/tab-state.ts")
-const { draft, editing, log } = await import("../src/turn-state.ts")
+const { draft, draftText, editing, log } = await import("../src/turn-state.ts")
 const { editCloser } = await import("../src/reading-line.ts")
 const { registry } = await import("../src/atom.ts")
 const { stories } = await import("../src/library.ts")
@@ -142,7 +142,8 @@ const lineTo = (head: number) =>
 
 test("the edit's step reads where a draft hangs, never its prose: a streamed frame wakes nothing (#248)", () => {
   registry.set(editing, NodeId.make(2))
-  registry.set(draft, { parent: 2, text: "" } as never)
+  registry.set(draft, { parent: 2 } as never)
+  registry.set(draftText, "")
   let runs = 0
   const [steps, dispose] = createRoot((dispose) => {
     const steps = createMemo(() => (runs++, editCloser.steps()))
@@ -152,15 +153,16 @@ test("the edit's step reads where a draft hangs, never its prose: a streamed fra
   assert.equal(steps(), 1)
   const asked = runs
   for (const s of ["山", "川", "异", "域"]) {
-    registry.update(draft, (d) => (d ? { ...d, text: d.text + s } : d))
+    registry.update(draftText, (t) => t + s)
     flush()
   }
   assert.deepEqual([steps(), runs], [1, asked], "four frames streamed, the step not asked again")
-  registry.set(draft, { parent: 1, text: "" } as never) // a draft under turn 1: the edit on 2 is cut off the page
+  registry.set(draft, { parent: 1 } as never) // a draft under turn 1: the edit on 2 is cut off the page
   flush()
   assert.deepEqual([steps(), runs > asked], [0, true])
   dispose()
   registry.set(draft, null)
+  registry.set(draftText, "")
   registry.set(editing, null)
 })
 

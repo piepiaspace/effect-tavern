@@ -165,7 +165,7 @@ export type HostToGuestMessage =
     }
   /** The run in flight opened, moved on, wrote its node, or ended (null). */
   | { readonly kind: "draft"; readonly draft: InFlightDraftView | null }
-  | { readonly kind: "draft:delta"; readonly runId: string; readonly delta: string; readonly text: string }
+  | { readonly kind: "draft:delta"; readonly runId: string; readonly delta: string; readonly reset?: true }
   | { readonly kind: "status:change"; readonly status: FrontendStatus }
   | {
       readonly kind: "state:patch"
@@ -183,9 +183,7 @@ export type HostToGuestMessage =
       readonly kind: "ack"
       readonly reqId: number
       readonly ok: true
-      /** A command's: the snapshot after it. */
-      readonly snapshot?: FrontendSnapshot
-      /** A read's answer (`previewAct`, `earlier`). */
+      /** A read's answer (`previewAct`, `earlier`); commands flush their snapshot before ack. */
       readonly value?: unknown
     }
   | {

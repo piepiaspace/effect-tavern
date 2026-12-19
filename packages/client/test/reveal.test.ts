@@ -9,7 +9,7 @@ import assert from "node:assert/strict"
 import { timelineNode as node } from "./fixtures.ts"
 import { apply, dismiss } from "../src/story-events.ts"
 import { drawAtOnce, revealing, setReaderCovered, shownDraft } from "../src/reveal.ts"
-import { draft, log, openStreams, stage } from "../src/turn-state.ts"
+import { draft, draftText, log, openStreams, stage } from "../src/turn-state.ts"
 import { registry } from "../src/atom.ts"
 
 let frames: (() => void)[] = []
@@ -40,7 +40,7 @@ test("prose is drawn a unit a frame behind the store, and the loop parks when ca
   open(1)
   apply({ kind: "delta", part: { type: "text-delta", id: "0", text: "he" } })
   apply({ kind: "delta", part: { type: "text-delta", id: "0", text: "llo world" } })
-  assert.equal(registry.get(draft)?.text, "hello world", "the store has it whole")
+  assert.equal(registry.get(draftText), "hello world", "the store has it whole")
   assert.equal(shown(), "", "the reader has drawn nothing before its frame")
   tick()
   assert.equal(shown(), "hello", "the first frame draws one whole unit, however much piled up")

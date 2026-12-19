@@ -11,7 +11,7 @@ import type * as L from "@effect-tavern/runtime/src/log.ts"
 import type { TimelineNode as Node } from "@effect-tavern/runtime/src/projection.ts"
 import * as Atom from "./atom.ts"
 import { registry } from "./atom.ts"
-import { draft, error, log, lost, settling, stage, type Draft } from "./turn-state.ts"
+import { draft, draftText, error, log, lost, settling, stage, type Draft, type DraftMeta } from "./turn-state.ts"
 
 // nominal/floor speed (chars/s), cushion & end-drain (s), EMA K, frame dt bounds (s), backlog cap, blur-in settle (ms)
 const segmenter = new Intl.Segmenter()
@@ -39,17 +39,17 @@ const nextUnitEnd = (buf: string, start: number): number => {
 /** What the reader has drawn of a run: its draft as last seen, the text drawn, whether it is done (its node landed
  *  and drawn, or gone), and the head as it stood when the run began (`over`), which is never what the run landed. */
 interface Drawn {
-  readonly base: Draft | null
+  readonly base: DraftMeta | null
   readonly text: string
   readonly done: boolean
   readonly over?: Node | undefined
 }
 const drawn = Atom.make<Drawn>({ base: null, text: "", done: true })
 
-const sameRun = (a: Draft, b: Draft) => a.parent === b.parent && a.input === b.input
+const sameRun = (a: DraftMeta, b: DraftMeta) => a.parent === b.parent && a.input === b.input
 const headOf = (l: L.Log<Node>) => (l.head !== null ? l.nodes.get(l.head) : undefined)
 /** A run's drawing begun over the line as it stands. */
-const begun = (d: Draft, text = ""): Drawn => ({ base: d, text, done: false, over: headOf(registry.get(log)) })
+const begun = (d: DraftMeta, text = ""): Drawn => ({ base: d, text, done: false, over: headOf(registry.get(log)) })
 /** The node a run wrote, once it stands on the line: a head the run did not begin over, under the run's parent, its
  *  prose settled. A run that wrote nothing (withdrawn, refused) leaves the head it began over, which is no landing. */
 const landedNode = (l: L.Log<Node>, c: Drawn): Node | undefined => {
@@ -63,24 +63,36 @@ const agreed = (shown: string, text: string): string => {
   while (k < shown.length && shown[k] === text[k]) k++
   return shown.slice(0, k)
 }
-const reducedMotion = () => typeof matchMedia === "function" && matchMedia("(prefers-reduced-motion: reduce)").matches
+const reducedQuery = typeof matchMedia === "function" ? matchMedia("(prefers-reduced-motion: reduce)") : null
+let isReducedMotion = reducedQuery?.matches ?? false
+reducedQuery?.addEventListener?.("change", (e) => {
+  isReducedMotion = e.matches
+})
+const reducedMotion = () => isReducedMotion
 
 /** The same draft as last shown, when nothing of it moved (a delta the reader has not drawn yet): its readers sleep. */
 let shown: Draft | null = null
 const steady = (next: Draft | null): Draft | null => {
   if (!next || !shown) return (shown = next)
-  const [a, b]: Readonly<Record<string, unknown>>[] = [{ ...shown }, { ...next }]
-  const keys = Object.keys(b)
-  return keys.length === Object.keys(a).length && keys.every((k) => a[k] === b[k]) ? shown : (shown = next)
+  return shown.parent === next.parent &&
+    shown.input === next.input &&
+    shown.text === next.text &&
+    shown.thinking === next.thinking &&
+    shown.fresh === next.fresh &&
+    shown.composition === next.composition &&
+    shown.invocations === next.invocations
+    ? shown
+    : (shown = next)
 }
 
 const drawnOf = (get: <B>(a: Atom.Atom<B>) => B): Draft | null => {
   const d = get(draft)
+  const text = get(draftText)
   const c = get(drawn)
   const whole = !!get(error) || get(lost) || reducedMotion()
   if (d) {
-    if (whole) return d
-    return { ...d, text: c.base && !c.done && sameRun(c.base, d) ? agreed(c.text, d.text) : "" }
+    if (whole) return { ...d, text }
+    return { ...d, text: c.base && !c.done && sameRun(c.base, d) ? agreed(c.text, text) : "" }
   }
   if (whole || !c.base || c.done) return null
   const node = landedNode(get(log), c)
@@ -95,7 +107,7 @@ export const revealing = Atom.make((get) => {
   const s = get(shownDraft)
   if (!s) return false
   const d = get(draft)
-  return !d || s.text.length < d.text.length
+  return !d || s.text.length < get(draftText).length
 })
 
 /** The pace of the run being drawn, the frames' own. */
@@ -122,7 +134,7 @@ const tick = () => {
     if (!c.done) registry.set(drawn, { ...c, done: true })
     return
   }
-  const target = d ? d.text : node!.prose
+  const target = d ? registry.get(draftText) : node!.prose
   let text = d || node!.prose.startsWith(c.text) ? agreed(c.text, target) : target
   if (covered) text = target
   let head = text.length
@@ -171,9 +183,11 @@ export const setReaderCovered = (on: boolean): void => {
 export const drawAtOnce = (): void => {
   const c = registry.get(drawn)
   const d = registry.get(draft)
-  if (d) return registry.set(drawn, c.base && !c.done && sameRun(c.base, d) ? { ...c, text: d.text } : begun(d, d.text))
+  const text = registry.get(draftText)
+  if (d) return registry.set(drawn, c.base && !c.done && sameRun(c.base, d) ? { ...c, text } : begun(d, text))
   if (!c.done) registry.set(drawn, { ...c, done: true })
 }
 
 // a frame is asked for, nothing written: what the store says reaches `shownDraft` by itself
 registry.subscribe(draft, schedule)
+registry.subscribe(draftText, schedule)

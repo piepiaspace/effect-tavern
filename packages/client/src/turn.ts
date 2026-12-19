@@ -20,6 +20,7 @@ import {
   clearCheckoutTarget,
   demanded,
   draft,
+  draftText,
   error,
   type Id,
   log,
@@ -266,13 +267,13 @@ export const createTurn = ({
     registry.set(draft, {
       parent,
       input,
-      text,
       composition: submitted,
       invocations:
         submitted?.invocations ??
         ("node" in action && action.node != null ? registry.get(log).nodes.get(action.node)?.invocations : undefined),
       fresh: action.kind === "advance" || registry.get(revising) !== null,
     })
+    registry.set(draftText, text)
     go(action, undefined, onDone)
   }
   const node = (id: Id) => L.get(registry.get(log), id)
@@ -281,6 +282,46 @@ export const createTurn = ({
     const n = node(registry.get(revising)!.node)
     const { note: _, invoke: __, ...kept } = n.input
     return { n, input: { ...kept, ...inputOf(text, note), ...(selected.length ? { invoke: selected } : {}) } }
+  }
+  /** Dispatches any wire command, opening a draft first when this client holds the target node. */
+  const dispatch = (a: WireCommand, done?: Done): void => {
+    registry.set(error, null)
+    const l = registry.get(log)
+    const at = "node" in a ? (a.node === undefined ? l.head : a.node) : null
+    const n = at === null ? undefined : l.nodes.get(at)
+    const withDraft = (input: (n: Node) => Input, text: (n: Node) => string = () => "") =>
+      n ? start(n.parent, input(n), a, text(n), undefined, done) : go(a, l, done)
+    switch (a.kind) {
+      case "advance":
+        return a.input
+          ? start(a.parent === undefined ? l.head : a.parent, a.input, a, "", undefined, done)
+          : go(a, l, done)
+      case "checkout":
+        return checkout(a.node, done, a.expectedRevision)
+      case "swipe":
+        return withDraft((n) => n.input)
+      case "reword":
+        return withDraft((n) => ({ ...n.input, note: [n.input.note, a.note].filter(Boolean).join("\n") || undefined }))
+      case "edit":
+        return withDraft(
+          (n) => a.input ?? n.input,
+          (n) => a.text ?? prose(n),
+        )
+      case "runStage":
+        return a.stage === "narrate" ? withDraft((n) => n.input) : go(a, l, done)
+      case "skipStage": {
+        if (!registry.get(working)) return go(a, l, done)
+        const mine = streams
+        const skip = (runId: RunId | null) => {
+          if (runId === null || streams !== mine) return done?.()
+          streams.push(send({ ...a, runId }, done ? { fail: done, done: () => done() } : {}))
+        }
+        const named = known()
+        return void (named instanceof Promise ? named.then(skip) : skip(named))
+      }
+      default:
+        return go(a, l, done)
+    }
   }
   return {
     /** The player's line (and note) as a new turn under head; revising, beside the revised one under the same parent. */
@@ -306,20 +347,11 @@ export const createTurn = ({
       if (registry.get(card)?.greetings.length) go({ kind: "greet", ...(index !== undefined && { greeting: index }) })
     },
     checkout: (id: Id | null): void => checkout(id),
-    swipe: (id: Id): void => {
-      const n = node(id)
-      start(n.parent, n.input, { kind: "swipe", node: id })
-    },
-    reword: (id: Id, note?: string): void => {
-      const n = node(id)
-      const input = { ...n.input, note: [n.input.note, note].filter(Boolean).join("\n") || undefined } // joined as the session joins it
-      start(n.parent, input, { kind: "reword", node: id, ...(note !== undefined && { note }) })
-    },
+    swipe: (id: Id): void => dispatch({ kind: "swipe", node: id }),
+    reword: (id: Id, note?: string): void =>
+      dispatch({ kind: "reword", node: id, ...(note !== undefined && { note }) }),
     /** The prose rewritten by the player: record runs over it, nothing is narrated. */
-    edit: (id: Id, text: string): void => {
-      const n = node(id)
-      start(n.parent, n.input, { kind: "edit", node: id, text }, text)
-    },
+    edit: (id: Id, text: string): void => dispatch({ kind: "edit", node: id, text }),
     /** The revised line sent with the prose kept: a sibling whose record is redone over the same prose. */
     keep: (): void => {
       if (registry.get(opening)) return
@@ -337,81 +369,23 @@ export const createTurn = ({
     /** A node that failed, or stopped before any prose, narrated again in place on the pre and plan it keeps (its
      *  verdict never rolled again): its draft streams over it, and the stages after the prose follow. */
     retry: (id: Id, signal?: AbortSignal): Promise<void> =>
-      awaitAction((done) => {
-        const n = node(id)
-        start(n.parent, n.input, { kind: "runStage", node: id, stage: "narrate" }, "", undefined, done)
-      }, signal),
+      awaitAction((done) => dispatch({ kind: "runStage", node: id, stage: "narrate" }, done), signal),
     /** Run one post stage on this node. */
-    runStage: (id: Id, stage: PostStageId): void => {
-      registry.set(error, null)
-      go({ kind: "runStage", node: id, stage })
-    },
+    runStage: (id: Id, stage: PostStageId): void => dispatch({ kind: "runStage", node: id, stage }),
     /** A node's stage declined: while the turn in flight runs it, that stage alone is cut (the turn writes it and goes
      *  on); otherwise it is written skipped now. */
-    skipStage: (id: Id, stage: PostStageId): void => {
-      registry.set(error, null)
-      if (!registry.get(working)) return go({ kind: "skipStage", node: id, stage })
-      const mine = streams
-      const skip = (runId: RunId | null) => {
-        if (runId !== null && streams === mine) streams.push(send({ kind: "skipStage", node: id, stage, runId }, {}))
-      }
-      const named = known()
-      if (named instanceof Promise) void named.then(skip)
-      else skip(named)
-    },
+    skipStage: (id: Id, stage: PostStageId): void => dispatch({ kind: "skipStage", node: id, stage }),
     setField: (id: Id, patches: Extract<WireCommand, { kind: "setField" }>["patches"]): void =>
       go({ kind: "setField", node: id, patches }),
     /** One command as a caller sends it (a view's `tavern.perform` and its sugar), sent as it is: the node it leaves
      *  out and the revision it names are the server's to resolve and check (a stale one comes back `stale-revision`).
      *  A line or prose puts up its draft first, as the reader's keys do, when this client holds the node it goes under.
      *  Resolves once the command's stream has ended, rejects with its failure (its `code`). */
-    perform: (a: WireCommand, signal?: AbortSignal): Promise<void> =>
-      awaitAction((done) => {
-        registry.set(error, null)
-        const l = registry.get(log)
-        const at = "node" in a ? (a.node === undefined ? l.head : a.node) : null
-        const n = at === null ? undefined : l.nodes.get(at)
-        const draft = (input: (n: Node) => Input, text: (n: Node) => string = () => "") =>
-          n ? start(n.parent, input(n), a, text(n), undefined, done) : go(a, l, done)
-        switch (a.kind) {
-          case "advance":
-            return a.input
-              ? start(a.parent === undefined ? l.head : a.parent, a.input, a, "", undefined, done)
-              : go(a, l, done)
-          case "checkout":
-            return checkout(a.node, done, a.expectedRevision)
-          case "swipe":
-            return draft((n) => n.input)
-          case "reword":
-            return draft((n) => ({ ...n.input, note: [n.input.note, a.note].filter(Boolean).join("\n") || undefined }))
-          case "edit":
-            return draft(
-              (n) => a.input ?? n.input,
-              (n) => a.text ?? prose(n),
-            )
-          case "runStage":
-            return a.stage === "narrate" ? draft((n) => n.input) : go(a, l, done)
-          case "skipStage": {
-            if (!registry.get(working)) return go(a, l, done)
-            const named = known()
-            const skip = (runId: RunId | null) =>
-              runId === null ? done() : streams.push(send({ ...a, runId }, { fail: done, done: () => done() }))
-            return void (named instanceof Promise ? named.then(skip) : skip(named))
-          }
-          default:
-            return go(a, l, done)
-        }
-      }, signal),
+    perform: (a: WireCommand, signal?: AbortSignal): Promise<void> => awaitAction((done) => dispatch(a, done), signal),
     /** One 小剧场 asked for over a node's scene: a record call, the answer kept on the node, no turn and no draft. */
-    demand: (id: Id, product: ProductId): void => {
-      registry.set(error, null)
-      go({ kind: "runStage", node: id, stage: "theater", product })
-    },
+    demand: (id: Id, product: ProductId): void => dispatch({ kind: "runStage", node: id, stage: "theater", product }),
     demandAsync: (id: Id, product: ProductId, signal?: AbortSignal): Promise<void> =>
-      awaitAction((done) => {
-        registry.set(error, null)
-        go({ kind: "runStage", node: id, stage: "theater", product }, undefined, done)
-      }, signal),
+      awaitAction((done) => dispatch({ kind: "runStage", node: id, stage: "theater", product }, done), signal),
     stoppingPreparation,
     /** The player's Stop: the run in flight, or none, the background preparation; naming a run, that run or nothing. */
     stop: async (runId?: RunId): Promise<void> => {

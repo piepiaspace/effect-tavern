@@ -9,7 +9,7 @@ import { CLOCKED } from "./clocked.ts"
 import { emptyDraft, composition } from "../src/composition.ts"
 import { timelineNode as node } from "./fixtures.ts"
 import { apply } from "../src/story-events.ts"
-import { draft, log, stage, working, openStreams, error, runNode } from "../src/turn-state.ts"
+import { draft, draftText, log, stage, working, openStreams, error, runNode } from "../src/turn-state.ts"
 import { path } from "../src/reading-line.ts"
 import { registry } from "../src/atom.ts"
 
@@ -20,7 +20,8 @@ test("the line follows a checkout, and a draft's prose is in the store as it com
   assert.deepEqual(line(), [0, 2])
   apply({ kind: "change", revision: "r.1", head: NodeId.make(1) }) // a checkout's reply
   assert.deepEqual(line(), [0, 1])
-  registry.set(draft, { parent: NodeId.make(1), input: { text: "x" }, text: "" })
+  registry.set(draft, { parent: NodeId.make(1), input: { text: "x" } })
+  registry.set(draftText, "")
   apply({ kind: "stage", phase: "narrate" })
   apply({ kind: "delta", part: { type: "reasoning-delta", id: "r0", text: "hmm" } })
   assert.equal(registry.get(draft)!.thinking, true) // reasoning distinguishes thinking from waiting before prose arrives
@@ -29,19 +30,19 @@ test("the line follows a checkout, and a draft's prose is in the store as it com
   apply({ kind: "change", revision: "r.1", head: NodeId.make(1) })
   apply({ kind: "delta", part: { type: "text-delta", id: "0", text: "he" } })
   apply({ kind: "delta", part: { type: "text-delta", id: "0", text: "llo" } })
-  assert.equal(registry.get(draft)!.text, "hello")
+  assert.equal(registry.get(draftText), "hello")
   assert.equal(registry.get(draft)!.thinking, undefined) // prose started: thinking clears
 })
 
 test("a narrate without a target resumes the same prose, a node lands at once, and a passage starts beneath it", () => {
   apply({ kind: "stage", phase: "narrate" })
   apply({ kind: "delta", part: { type: "text-delta", id: "0", text: "!" } })
-  assert.equal(registry.get(draft)!.text, "hello!")
+  assert.equal(registry.get(draftText), "hello!")
   apply({ kind: "change", revision: "r.1", node: node(3, 1, "hello!"), head: NodeId.make(3) })
   assert.equal(registry.get(draft), null)
   apply({ kind: "stage", phase: "narrate", draft: { parent: NodeId.make(3), input: { text: "" } } })
   apply({ kind: "delta", part: { type: "text-delta", id: "0", text: "again" } })
-  assert.equal(registry.get(draft)?.text, "again")
+  assert.equal(registry.get(draftText), "again")
   apply({ kind: "change", revision: "r.1", node: node(4, 3, "again"), head: NodeId.make(4) })
   assert.equal(registry.get(draft), null)
   assert.deepEqual(line(), [0, 1, 3, 4])
@@ -49,7 +50,8 @@ test("a narrate without a target resumes the same prose, a node lands at once, a
 
 test("a stage, the node and its record land as they arrive, however much prose came before them", async () => {
   registry.set(openStreams, 1)
-  registry.set(draft, { parent: NodeId.make(4), input: { text: "y" }, text: "" })
+  registry.set(draft, { parent: NodeId.make(4), input: { text: "y" } })
+  registry.set(draftText, "")
   apply({ kind: "stage", phase: "narrate" })
   apply({ kind: "delta", part: { type: "text-delta", id: "0", text: "slow words ".repeat(40) } })
   apply({ kind: "change", revision: "r.1", node: node(5, 4, "slow words"), head: NodeId.make(5) })
@@ -62,7 +64,8 @@ test("a stage, the node and its record land as they arrive, however much prose c
   apply({ kind: "streamEnd" })
   const { artifact } = await captureArtifact(
     () => {
-      registry.set(draft, { parent: null, input: { text: "saved input" }, text: "saved prose", fresh: true })
+      registry.set(draft, { parent: null, input: { text: "saved input" }, fresh: true })
+      registry.set(draftText, "saved prose")
       registry.set(composition, emptyDraft())
       const pending = node(99, null, "saved prose")
       registry.set(openStreams, 1)
