@@ -7,7 +7,7 @@ import { lookupAt } from "../../capabilities/lookup.ts"
 import { executeNarrate } from "../../capabilities/narrate.ts"
 import type { NarratePrompt } from "../../capabilities/prompt.ts"
 import { computeLogicAct } from "../../capabilities/world.ts"
-import { actSeed, replayPatch } from "../../turn-fold.ts"
+import { actSeed } from "../../turn-fold.ts"
 import { prose as proseOf, type Input, type PreTurnFact } from "../../journal.ts"
 import type { Part } from "../../fragment.ts"
 import type { ExecutionPlan, PipelinePolicy, PipelineStage } from "../../plan.ts"
@@ -154,9 +154,9 @@ export const narrationFor = (
           act: { type: action.type, ...(action.payload !== undefined && { payload: action.payload }), seed },
         }
       }
-      const openPatches = fact?.patches ?? []
       const openEvents = fact?.events ?? []
-      const openState: Schema.Json = openPatches.length ? replayPatch(here.state, openPatches) : here.state
+      // the pre as every reader folds it (derived.ts `foldIn`): one an ancestor's change no longer admits lands nothing
+      const openState: Schema.Json = fact ? here.settle({ input, pre: fact }).pre : here.state
       const gateEvents = [...openEvents, ...here.post]
       const knots = here.activeKnots(openState, gateEvents)
       const planned = planOf({
