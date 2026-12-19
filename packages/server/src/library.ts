@@ -13,6 +13,7 @@ import { diagnose, publicFailure } from "./failure.ts"
 import { InvalidRequest, NoStory } from "./errors.ts"
 import type { Fetch } from "@effect-tavern/provider/src/connection.ts"
 import type { CompileOptions, Model } from "@effect-tavern/provider"
+import { compileViewScripts } from "@effect-tavern/runtime/src/frontend/transpile.ts"
 import { FREE_CHAT_ID, type CardRow, type CardView, type StoryRow } from "@effect-tavern/runtime/src/library.ts"
 import { author } from "./author.ts"
 import { transferPack } from "./pack-transfer.ts"
@@ -195,9 +196,11 @@ export const library = ({
     const local = r.local ?? { id: "local", name: c.id, card: c.id }
     const { on, picked, rows } = resolveRows(c, c.id, r.story, picks)
     const { meta, ...rest } = cardView(prepared, rows)
+    const compiledViewScripts = compileViewScripts(prepared.views)
     return {
       ...meta,
       ...rest,
+      ...(compiledViewScripts && { compiledViewScripts }),
       origin: r.card!.origin,
       ...(r.assets && { assets: r.assets }),
       local,

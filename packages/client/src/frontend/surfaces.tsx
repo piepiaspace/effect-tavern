@@ -1,4 +1,4 @@
-import { buildFrontendDocument } from "@effect-tavern/runtime/src/frontend/document.ts"
+import { assembleFrontendDocument } from "@effect-tavern/runtime/src/frontend/assemble.ts"
 import { eligibleNodeViews, isViewInteractive } from "@effect-tavern/runtime/src/frontend/project.ts"
 import type {
   FrontendControlSignal,
@@ -35,6 +35,7 @@ export type ViewRpc = (call: FrontendRpcCall, signal: AbortSignal) => Promise<Rp
 
 export interface FrontendSandboxProps {
   readonly view: ViewSpec
+  readonly compiledScript?: string
   readonly snapshot: FrontendSnapshot
   readonly snapshotReason?: "init" | "update" | "checkout"
   /** The run in flight writing the next turn (a head view's; none for an earlier turn's), its text apart. */
@@ -94,13 +95,29 @@ export const FrontendSandbox = (props: FrontendSandboxProps) => {
       onRpc: props.onRpc,
       onDiagnostic: props.onDiagnostic,
     })
-    el.srcdoc = buildFrontendDocument({
-      view: props.view,
-      snapshot: snap,
-      // the page's address, not its origin: the app's mygo://localhost has origin "null", and only the address names
-      // the scheme its /__media files come from
-      mediaOrigin: typeof window !== "undefined" ? window.location.href : undefined,
-    })
+    const mediaOrigin = typeof window !== "undefined" ? window.location.href : undefined
+    const rawScript = props.view.script
+    if (props.compiledScript !== undefined || !rawScript) {
+      el.srcdoc = assembleFrontendDocument({
+        view: props.view,
+        compiledScript: props.compiledScript,
+        snapshot: snap,
+        // the page's address, not its origin: the app's mygo://localhost has origin "null", and only the address names
+        // the scheme its /__media files come from
+        mediaOrigin,
+      })
+    } else {
+      const view = props.view
+      void import("@effect-tavern/runtime/src/frontend/transpile.ts").then(({ transpileViewScript }) => {
+        if (iframeEl !== el) return
+        el.srcdoc = assembleFrontendDocument({
+          view,
+          compiledScript: transpileViewScript(rawScript),
+          snapshot: snap,
+          mediaOrigin,
+        })
+      })
+    }
     return host
   }
 
@@ -259,7 +276,12 @@ const VirtualizedNodeView = (props: {
       style={frameBox(resolveFrame(props.view))}
     >
       <Show when={inView()}>
-        <FrontendSandbox view={props.view} snapshot={snap()} onRpc={props.onRpc} />
+        <FrontendSandbox
+          view={props.view}
+          compiledScript={props.card.compiledViewScripts?.[props.view.id]}
+          snapshot={snap()}
+          onRpc={props.onRpc}
+        />
       </Show>
     </div>
   )

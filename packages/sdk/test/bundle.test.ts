@@ -41,6 +41,7 @@ const modelFree: Record<string, number> = {
   "./prompt": 165_000,
   "./prompt/effect": 165_000,
   "./frontend": 260_000, // a view's TypeScript stripped in the page (sucrase, some 200 KB of it)
+  "./frontend/host": 40_000, // host + document assembly with no TypeScript transpiler
 }
 
 test.each(Object.entries(modelFree))(

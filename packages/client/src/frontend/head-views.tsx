@@ -135,6 +135,7 @@ export const HeadViews = (props: { readonly card: CardView; readonly views: read
             return (
               <FrontendSandbox
                 view={view()}
+                compiledScript={props.card.compiledViewScripts?.[view().id]}
                 snapshot={snap()}
                 snapshotReason={readerHead.reason()}
                 draft={readerHead.draft()}

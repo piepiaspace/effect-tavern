@@ -20,7 +20,8 @@
     "./story": "./src/story/index.ts",
     "./story/effect": "./src/story/effect.ts",
     "./sandbox": "./src/sandbox.ts",
-    "./frontend": "./src/frontend.ts"
+    "./frontend": "./src/frontend.ts",
+    "./frontend/host": "./src/frontend-host.ts"
   },
   "scripts": {
     "test": "bun --bun vp test run --root ../.. --project sdk",

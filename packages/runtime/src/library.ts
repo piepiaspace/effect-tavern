@@ -87,6 +87,8 @@ export interface CardView {
   assets?: Readonly<Record<string, string>>
   media?: Card["media"]
   views?: readonly ViewSpec[]
+  /** Server-compiled JS for each view's TypeScript `script`, keyed by `view.id` (cached per prepared card). */
+  compiledViewScripts?: Readonly<Record<string, string>>
   state?: StateSpec
   local: Local
   pack: PackId | null
