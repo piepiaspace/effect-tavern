@@ -6,7 +6,8 @@ import { activeLore } from "./card.ts"
 // The design-time Prompt Tree preview (facets: hat, card, story). Real play and `previewNarrate` assemble the narrate
 // document through PromptCompiler's `compileNarrate` (capabilities/prompt.ts), so head (<standing_context>,
 // <fiction>), hat, history, turn and tail are identical.
-import { signedOnly, type CacheMode, type Message } from "@effect-tavern/provider/src/call.ts"
+import type { CacheMode, Message } from "@effect-tavern/provider/src/call.ts"
+import { signedOnly } from "@effect-tavern/provider/src/messages.ts"
 import type { Format } from "@effect-tavern/provider/src/url.ts"
 import { shownGreeting, type Card } from "./card.ts"
 import { cardConds } from "./card-slots.ts"

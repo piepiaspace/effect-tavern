@@ -3,4 +3,5 @@
 export { CapabilityError } from "@effect-tavern/runtime/src/capabilities/env.ts"
 export type { BoundDecision, Model, ModelLike, ModelSpec } from "./model.ts"
 export { tavern, TavernError, type Tavern, type TavernOptions } from "./remote.ts"
-export type { Cancel, ModelCall, PureCall, Sandbox } from "./run.ts"
+export type { ModelCall } from "./asking.ts"
+export type { Cancel, PureCall, Sandbox } from "./run.ts"

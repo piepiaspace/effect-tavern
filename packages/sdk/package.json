@@ -37,6 +37,7 @@
     "@copilotkit/aimock": "1.48.0",
     "@effect/vitest": "catalog:",
     "@types/bun": "1.4.5",
+    "@types/json-schema": "7.0.15",
     "typescript": "catalog:",
     "vitest": "catalog:"
   }

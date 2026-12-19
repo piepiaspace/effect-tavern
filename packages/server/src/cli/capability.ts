@@ -4,6 +4,7 @@
 // as a JSON line instead, and `--json` the output alone. `--list` names every door, reaching nothing.
 import { Json } from "@effect-tavern/runtime/bin/cli.ts"
 import { doorNames, doors, isDoorName } from "@effect-tavern/runtime/src/capabilities/doors.ts"
+import { capabilityOf } from "@effect-tavern/runtime/src/capabilities/env.ts"
 import { readTurnEvents } from "@effect-tavern/runtime/src/sse.ts"
 import { phases } from "@effect-tavern/runtime/src/session.ts"
 import { Effect, Option } from "effect"
@@ -56,7 +57,7 @@ export const capabilityCommand = <R>(world: World, hosted: Hosted<R>, at: (file:
           if (!list) return yield* new InvalidRequest({ message: "name a capability, or --list" })
           out(
             json
-              ? `${JSON.stringify(doorNames.map((n) => ({ name: n, capability: doors[n].capability, about: doors[n].about, streams: "streams" in doors[n] })))}\n`
+              ? `${JSON.stringify(doorNames.map((n) => ({ name: n, capability: capabilityOf(n), about: doors[n].about, streams: "streams" in doors[n] })))}\n`
               : doorNames.map((n) => `${n.padEnd(15)}${doors[n].about}\n`).join(""),
           )
           return

@@ -1,9 +1,9 @@
-// WorldEngine: a card's world with no model and no story. Its state shape and starting state, what its code derives
+// The world: a card's world with no model and no story. Its state shape and starting state, what its code derives
 // and does on a player's action (in the code sandbox), whether a condition holds at a state, a player's own edit
 // checked against the shape and against what card.logic alone writes, and where its storybook stands: the active knots
 // once pure diverts settle, their stage switches and any conflict between them. Cue diverts need a model and are the
 // divert capability's (divert.ts). A story settles its turns through the same parts (derived.ts, session.ts).
-import { Context, Effect, JsonPatch, Schema } from "effect"
+import { Effect, JsonPatch, Schema } from "effect"
 import { Cond, holds, type State as Paths } from "../cond.ts"
 import { mergeKnotPolicies, PIPELINE_STAGES, PipelinePolicy } from "../plan.ts"
 import {
@@ -27,7 +27,7 @@ import {
   startKnots,
   StorybookSpec,
 } from "../storybook.ts"
-import { CapabilityError, sandboxedLogic } from "./env.ts"
+import { CapabilityError, door, sandboxedLogic } from "./env.ts"
 
 /** A player's action through the card's `act` under `seed` (turn-fold.ts `actSeed`): the patch that takes the
  *  state there (normalized as a turn's would be), the events the act emitted, and what it tells of itself for the
@@ -182,7 +182,7 @@ export const compileWorld = (source: {
   })
 
 /** An operation's input with its world given apart. */
-type Over<I> = Omit<I, "stateSpec" | "logic">
+export type Over<I> = Omit<I, "stateSpec" | "logic">
 
 /** The world's scope at a state: the state and what its code derives from it. */
 export const settledIn = ({ logic }: CompiledWorld, state: Schema.Json): WorldStateOutput => ({
@@ -293,19 +293,34 @@ const named =
   (input: I): Effect.Effect<A, CapabilityError> =>
     Effect.flatMap(compileWorld(input), (world) => op(world, input))
 
-export class WorldEngine extends Context.Service<
-  WorldEngine,
-  {
-    readonly act: (input: WorldActInput) => Effect.Effect<WorldActOutput, CapabilityError>
-    readonly patch: (input: WorldPatchInput) => Effect.Effect<WorldStateOutput, CapabilityError>
-    readonly holds: (input: WorldHoldsInput) => Effect.Effect<WorldHoldsOutput, CapabilityError>
-    readonly story: (input: WorldStoryInput) => Effect.Effect<WorldStoryOutput, CapabilityError>
-  }
->()("tavern/WorldEngine") {
-  static readonly live: WorldEngine["Service"] = {
-    act: named(actIn),
-    patch: named(patchIn),
-    holds: named(holdsIn),
-    story: named(storyIn),
-  }
-}
+export const worldActDoor = door({
+  name: "world/act",
+  about: "a player's action through the card's code: the patch, the events, the state after",
+  input: WorldActInput,
+  output: WorldActOutput,
+  run: named(actIn),
+})
+
+export const worldPatchDoor = door({
+  name: "world/patch",
+  about: "a player's own edit, checked against the state's shape",
+  input: WorldPatchInput,
+  output: WorldStateOutput,
+  run: named(patchIn),
+})
+
+export const worldHoldsDoor = door({
+  name: "world/holds",
+  about: "whether a condition holds at a state",
+  input: WorldHoldsInput,
+  output: WorldHoldsOutput,
+  run: named(holdsIn),
+})
+
+export const worldStoryDoor = door({
+  name: "world/story",
+  about: "where a storybook stands at a state: its active knots, their stage switches, the cues ahead",
+  input: WorldStoryInput,
+  output: WorldStoryOutput,
+  run: named(storyIn),
+})

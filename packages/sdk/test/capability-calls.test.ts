@@ -3,11 +3,17 @@
 import { test } from "vite-plus/test"
 import assert from "node:assert/strict"
 import { fake, fakeDecision, fakeText, type FakeCall, type FakeReply, type Message } from "@effect-tavern/provider"
-import { consolidateDream, inMemoryContextPort, lookup } from "@effect-tavern/sdk/context"
+import {
+  consolidateDream,
+  createContextEngine,
+  inMemoryContextPort,
+  lookup,
+  type MemoryStorePort,
+} from "@effect-tavern/sdk/context"
 import { narrate } from "@effect-tavern/sdk/narrate"
 import { compileOffstagePrompt } from "@effect-tavern/sdk/prompt"
-import { record, theater } from "@effect-tavern/sdk/record"
-import { act, divert, patch, story } from "@effect-tavern/sdk/world"
+import { divert, record, theater } from "@effect-tavern/sdk/record"
+import { act, patch, story } from "@effect-tavern/sdk/world"
 import type { Card } from "@effect-tavern/runtime/src/card.ts"
 import { DREAM_CODE } from "@effect-tavern/runtime/src/context-engine/prompts.ts"
 import { ProductId } from "@effect-tavern/runtime/src/ids.ts"
@@ -57,10 +63,27 @@ test("record bakes the model's draft into patches; card code as source runs in t
     events: ["hurt"],
   })
   const logic = "export function normalize(next) { return { ...next, hp: Math.max(next.hp, 2) } }"
-  assert.deepEqual((await record({ ...input, logic, model, sandbox })).patches, [
+  const tools = { ...model, tools: false }
+  assert.deepEqual((await record({ ...input, logic, model: tools, sandbox })).patches, [
     { op: "replace", path: "/hp", value: 2 },
   ])
   assert.equal((await refusal(record({ ...input, logic, model }))).code, "sandbox-fault")
+})
+
+test("record runs in Code Mode for an outside caller as for a story: a card's normalize, a sandbox, a model with tools", async () => {
+  const logic = "export function normalize(next) { return { ...next, hp: Math.max(next.hp, 2) } }"
+  let read: string | undefined
+  const model = fake((o): FakeReply => {
+    assert.ok(o.tools?.some((t) => t.type === "function" && t.name === "run_code"))
+    read = said(o)
+    const code =
+      "const s = structuredClone(host.state.get()); s.hp = 0; return { kind: 'commit', value: { state: s, events: ['hurt'] } }"
+    return { text: "", toolCalls: [{ name: "run_code", input: { code } }] }
+  })
+  const out = await record({ stateSpec, priorState: { hp: 3 }, scene, logic, model, sandbox })
+  assert.match(read!, /A blade bites/)
+  // the card's normalize bakes what the code wrote, as it does a draft
+  assert.deepEqual(out, { patches: [{ op: "replace", path: "/hp", value: 2 }], events: ["hurt"] })
 })
 
 test("theater answers a product over an established scene", async () => {
@@ -84,6 +107,25 @@ const lore = (id: string, body: string): Card["lore"][number] => ({
   layers: [body],
   unlock: { all: [] },
   offer: { any: [] },
+})
+
+test("standalone lookup stands at the state the caller says: a gate's offer reads it", async () => {
+  const gate = { ...lore("gate", "A gate."), layers: ["A gate.", "Behind it, the well."] }
+  const card = {
+    ...chat,
+    state: {
+      schema: { type: "object", properties: { door: { type: "string" } }, required: ["door"] },
+      initial: { door: "shut" },
+    },
+    lore: [{ ...gate, offer: { all: [{ path: "door", is: "open" }] } }],
+    theaters: [],
+  }
+  const model = fake(() => ({ text: JSON.stringify({ deliver: [] }) }))
+  const call = { card, turns: [{ id: 0, prose: "The square." }], input: { text: "look" }, model }
+  const deepest = (out: { disclosures: readonly { layer: number }[] }) =>
+    Math.max(0, ...out.disclosures.map((d) => d.layer))
+  assert.equal(deepest(await lookup(call)), 0)
+  assert.equal(deepest(await lookup({ ...call, state: { door: "open" } })), 2)
 })
 
 test("standalone lookup reads the catalog in Code Mode when the caller provides a sandbox", async () => {
@@ -300,9 +342,9 @@ test('"x-hidden" is who sees, "x-authority" who writes: record writes a hidden f
   assert.match(refused.message, /fate.*card\.logic alone/)
 })
 
-test("PromptCompiler gives the document a stage would send, from that stage's own input, with no model", async () => {
+test("the prompt compiler gives the document a stage would send, from that stage's own input, with no model", async () => {
   const input = { stateSpec, priorState: { hp: 3 }, scene }
-  const compiled = await compileOffstagePrompt({ stage: "record", input })
+  const compiled = compileOffstagePrompt({ stage: "record", input })
   assert.equal(compiled.slot, "record")
   let sent: FakeCall | undefined
   await record({
@@ -313,15 +355,15 @@ test("PromptCompiler gives the document a stage would send, from that stage's ow
     }),
   })
   assert.equal(textOf(compiled.messages), said(sent!))
-  const polished = await compileOffstagePrompt({
+  const polished = compileOffstagePrompt({
     stage: "polish",
     input: { prose: `${"雨".repeat(240)}。他的指节攥得发白。`, lexicon: [{ id: "k", pattern: "指节.{0,18}?白" }] },
   })
   assert.equal(polished.slot, "polish")
   assert.match(textOf(polished.messages), /指节攥得发白/)
   // nothing to polish: no document
-  assert.deepEqual(await compileOffstagePrompt({ stage: "polish", input: { prose: "Calm." } }), { messages: [] })
-  const handoff = await compileOffstagePrompt({
+  assert.deepEqual(compileOffstagePrompt({ stage: "polish", input: { prose: "Calm." } }), { messages: [] })
+  const handoff = compileOffstagePrompt({
     stage: "handoff",
     input: { turns: [{ id: 1, prose: "The gate opens." }] },
   })
@@ -348,4 +390,42 @@ test("a mark on an object covers the fields declared under it", async () => {
     patch({ stateSpec: spec, state: spec.initial, patches: [{ op: "replace", path: "/dice/count", value: 3 }] }),
   )
   assert.match(refused.message, /card\.logic alone/)
+})
+
+test("a context engine keeps each handoff in the store and reads the next on from it, over a store that answers later", async () => {
+  const turns = [
+    { id: 0, input: "", prose: "Fog over the harbour." },
+    { id: 1, input: "Ask the captain.", prose: "The captain lies about the cargo." },
+  ]
+  const store = inMemoryContextPort(turns)
+  // an app's own store, its database answering as promises
+  const later = <A>(a: A) => new Promise<A>((resolve) => setTimeout(() => resolve(a), 1))
+  const port: MemoryStorePort = {
+    readBranch: (anchor) => later(store.readBranch(anchor)),
+    readNotes: (anchor) => later(store.readNotes(anchor)),
+    readNoteBodies: (hashes) => later(store.readNoteBodies(hashes)),
+    commitNotes: (anchor, delta) => later(store.commitNotes(anchor, delta)),
+    commitHandoff: (anchor, handoff) => later(store.commitHandoff(anchor, handoff)),
+  }
+  const read: string[] = []
+  const handoffs = ["The captain lied.", "The captain lied; the cargo is gone."]
+  const engine = createContextEngine({
+    port,
+    model: fake((o) => {
+      read.push(said(o))
+      return { text: JSON.stringify({ handoff: handoffs[read.length - 1] }) }
+    }),
+  })
+  assert.equal((await engine.compact(1)).handoff, handoffs[0])
+  assert.equal(store.toJSON().nodes.at(-1)!.handoff, handoffs[0])
+  store.append({ id: 2, input: "Search the hold.", prose: "The hold is empty." })
+  assert.equal((await engine.compact(2)).handoff, handoffs[1])
+  // the second reads on from the first: its turns since, after the handoff that covers the rest
+  assert.match(read[1], /The captain lied\./)
+  assert.match(read[1], /The hold is empty\./)
+  assert.doesNotMatch(read[1], /Fog over the harbour/)
+  assert.deepEqual(
+    store.toJSON().nodes.map((n) => n.handoff),
+    [undefined, handoffs[0], handoffs[1]],
+  )
 })

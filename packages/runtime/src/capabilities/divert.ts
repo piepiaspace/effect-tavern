@@ -1,7 +1,7 @@
 // Divert: where a storybook goes after a scene. Pure `when` diverts settle with no model (the world engine's
 // `story`); a `cue` divert fires only when the decision model reads a clear yes over the established scene. A knot
 // whose diverts do not fire stays where it is.
-import { Context, Effect, Schema } from "effect"
+import { Effect, Schema } from "effect"
 import type { State as Paths } from "../cond.ts"
 import { divertQuestions, divertSelect } from "../decision.ts"
 import { Names } from "../names.ts"
@@ -13,7 +13,7 @@ import {
   settlePureDiverts,
   StorybookSpec,
 } from "../storybook.ts"
-import { asCapabilityError, CapabilityError, ModelRouter, type ModelFailure } from "./env.ts"
+import { door, ModelRouter, type ModelFailure } from "./env.ts"
 import { EstablishedScene, sceneOf } from "./record.ts"
 
 export const DivertInput = Schema.Struct({
@@ -69,12 +69,10 @@ export const executeDivert = (input: DivertInput): Effect.Effect<DivertOutput, M
     return { activeKnots: [...activeKnots], fired: [...fired] }
   })
 
-/** @effect-expect-leaking ModelRouter: the router is the run's (its reporting and its Stop), provided per call. */
-export class DivertCapability extends Context.Service<
-  DivertCapability,
-  { readonly execute: (input: DivertInput) => Effect.Effect<DivertOutput, CapabilityError, ModelRouter> }
->()("tavern/DivertCapability") {
-  static readonly live: DivertCapability["Service"] = {
-    execute: (input) => executeDivert(input).pipe(Effect.mapError(asCapabilityError("divert"))),
-  }
-}
+export const divertDoor = door({
+  name: "divert",
+  about: "where a storybook goes after a scene: pure diverts, and cues the decision model reads",
+  input: DivertInput,
+  output: DivertOutput,
+  run: executeDivert,
+})

@@ -2,7 +2,8 @@
 // with its `TurnSignalRef`. A story binds its own calls (with its refusal memory and the scene a pass exposes); a
 // caller outside any story binds the models it hands in.
 import { CallCadenceRef, type CallCadence } from "@effect-tavern/provider/src/cache.ts"
-import type { BoundDecision, Model } from "@effect-tavern/provider"
+import type { BoundDecision } from "@effect-tavern/provider/src/decide.ts"
+import type { Model } from "@effect-tavern/provider/src/call.ts"
 import { Effect } from "effect"
 import type { Hat } from "../fragment.ts"
 import type { NodeId } from "../ids.ts"

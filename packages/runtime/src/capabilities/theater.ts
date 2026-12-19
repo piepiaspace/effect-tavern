@@ -1,11 +1,12 @@
 // Theater: a side product of an established scene (a letter, a status card, a reaction), each its own call, shaped by the
 // product's own schema. Before a scene's automatic theaters run, a decision model may judge which have nothing to do
 // with it.
-import { Context, Effect, Schema } from "effect"
+import { Effect, Schema } from "effect"
 import { holds, type State as Paths } from "../cond.ts"
 import { theaterQuestions, theaterSkips } from "../decision.ts"
 import { Catalog, compileTheaterSchema, Theater, theaterAsk } from "../theater.ts"
-import { asCapabilityError, CapabilityError, ModelRouter, type CallAbout, type ModelFailure } from "./env.ts"
+import type { Hat } from "../fragment.ts"
+import { door, ModelRouter, type CallAbout } from "./env.ts"
 import { OffstageContext, offstageFor } from "./prompt.ts"
 import { EstablishedScene, sceneOf } from "./record.ts"
 
@@ -32,29 +33,39 @@ export type TheaterInput = Omit<typeof TheaterInput.Type, "context"> & {
 export const TheaterOutput = Schema.Record(Schema.String, Schema.Json)
 export type TheaterOutput = Readonly<Record<string, unknown>>
 
-export const executeTheater = (input: TheaterInput): Effect.Effect<TheaterOutput, ModelFailure, ModelRouter> =>
+/** The product's call: its answer's shape and its document for the model that writes it. None when it does not run
+ *  (an automatic product whose `when` does not hold, a shape with nothing left to take). */
+export const theaterCall = (input: TheaterInput, hatOf: (id: string) => Hat | undefined) => {
+  const { theater: t, mode, context } = input
+  if (mode === "auto" && t.when && !holds(t.when, context)) return undefined
+  const compiled = compileTheaterSchema(t, input.catalogs ?? [], context)
+  if (!compiled) return undefined
+  const { prose, input: line } = sceneOf(input.scene)
+  return {
+    schema: Schema.Struct({ [t.id]: compiled as Schema.Codec<unknown> }),
+    document: offstageFor(
+      { ...input.standingContext, input: line },
+      hatOf,
+    )({
+      stage: "record",
+      state: input.visibleState === undefined ? undefined : JSON.stringify(input.visibleState),
+      asks: [`${t.id}: ${theaterAsk(t, context)}`],
+      prose,
+    }),
+  }
+}
+
+export const executeTheater = (input: TheaterInput) =>
   Effect.gen(function* () {
-    const { theater: t, mode } = input
-    const context: Paths = input.context
-    if (mode === "auto" && t.when && !holds(t.when, context)) return {}
-    const compiled = compileTheaterSchema(t, input.catalogs ?? [], context)
-    if (!compiled) return {}
     const router = yield* ModelRouter
-    const { prose, input: line } = sceneOf(input.scene)
-    const out = yield* router.object(
-      "record",
-      Schema.Struct({ [t.id]: compiled as Schema.Codec<unknown> }),
-      offstageFor(
-        { ...input.standingContext, input: line },
-        router.hat,
-      )({
-        stage: "record",
-        state: input.visibleState === undefined ? undefined : JSON.stringify(input.visibleState),
-        asks: [`${t.id}: ${theaterAsk(t, context)}`],
-        prose,
-      }),
-      { product: t.id, ...(input.asks && { asks: input.asks }), mode },
-    )
+    const call = theaterCall(input, router.hat)
+    if (!call) return {}
+    const { theater: t, mode } = input
+    const out = yield* router.object("record", call.schema, call.document, {
+      product: t.id,
+      ...(input.asks && { asks: input.asks }),
+      mode,
+    })
     return { [t.id]: out[t.id] }
   })
 
@@ -69,7 +80,7 @@ export const TheaterJudgeOutput = Schema.Struct({ skip: Schema.Array(Schema.Stri
 export type TheaterJudgeOutput = typeof TheaterJudgeOutput.Type
 
 /** The products with a `judge` asked together of the decision model. The pass sends the scene whole. */
-export const judgeTheaters = (input: TheaterJudgeInput): Effect.Effect<TheaterJudgeOutput, ModelFailure, ModelRouter> =>
+export const judgeTheaters = (input: TheaterJudgeInput) =>
   Effect.gen(function* () {
     const judged = input.products.filter((p) => p.judge)
     if (!judged.length) return { skip: [] }
@@ -89,16 +100,18 @@ export const judgeTheaters = (input: TheaterJudgeInput): Effect.Effect<TheaterJu
     return { skip: skip ?? [] }
   })
 
-/** @effect-expect-leaking ModelRouter: the router is the run's (its reporting and its Stop), provided per call. */
-export class TheaterCapability extends Context.Service<
-  TheaterCapability,
-  {
-    readonly execute: (input: TheaterInput) => Effect.Effect<TheaterOutput, CapabilityError, ModelRouter>
-    readonly judge: (input: TheaterJudgeInput) => Effect.Effect<TheaterJudgeOutput, CapabilityError, ModelRouter>
-  }
->()("tavern/TheaterCapability") {
-  static readonly live: TheaterCapability["Service"] = {
-    execute: (input) => executeTheater(input).pipe(Effect.mapError(asCapabilityError("theater"))),
-    judge: (input) => judgeTheaters(input).pipe(Effect.mapError(asCapabilityError("theater"))),
-  }
-}
+export const theaterDoor = door({
+  name: "theater",
+  about: "one side product of an established scene",
+  input: TheaterInput,
+  output: TheaterOutput,
+  run: executeTheater,
+})
+
+export const theaterJudgeDoor = door({
+  name: "theater/judge",
+  about: "the products a decision model reads as unrelated to the scene",
+  input: TheaterJudgeInput,
+  output: TheaterJudgeOutput,
+  run: judgeTheaters,
+})

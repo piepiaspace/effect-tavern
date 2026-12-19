@@ -1,9 +1,9 @@
-import { withLoreOffers } from "../../lore-delivery.ts"
 import { NodeId } from "../../ids.ts"
 import { Rejected } from "../../rejected.ts"
 import { latest } from "../../context.ts"
 import { openTurn, type ContextEngine } from "../../context-engine/index.ts"
 import { Cause, Effect, Exit, Result, type Schema } from "effect"
+import { lookupAt } from "../../capabilities/lookup.ts"
 import { executeNarrate } from "../../capabilities/narrate.ts"
 import type { NarratePrompt } from "../../capabilities/prompt.ts"
 import { computeLogicAct } from "../../capabilities/world.ts"
@@ -14,14 +14,14 @@ import type { ExecutionPlan, PipelinePolicy, PipelineStage } from "../../plan.ts
 import type { LogicTrigger } from "../../session-command.ts"
 import { setStage, type SiblingKind, type StageRecord } from "../../stage-state.ts"
 import type { TurnSignal } from "../signal.ts"
-import type { State as Paths } from "../../cond.ts"
 import * as Log from "../../log.ts"
 import { expandInput } from "../../names.ts"
 import { projectedStorybook, type KnotId } from "../../storybook.ts"
 import type { Emit } from "../events.ts"
 import type { StoryLog } from "../story.ts"
 import { echoEnabled } from "../motifs.ts"
-import { failed, faulted, type Scene, type Reading, type Transition } from "../scene.ts"
+import { failed, faulted } from "../../stage-state.ts"
+import type { Scene, Reading, Transition } from "../scene.ts"
 import { bound } from "../bind.ts"
 import type { callsFor } from "../calls.ts"
 import type { Turn, TurnError, DraftTarget } from "../../session.ts"
@@ -234,7 +234,7 @@ export const narrationFor = (
    *  the node was written with, and what it landed is written onto the node at once with its outcome (`committed`, or
    *  `failed` when it degraded), before anything else is asked: a narration that fails, or a process that dies, after
    *  it leaves that snapshot for the retry. None when the run was stopped first. */
-  const lookedUp = (emit: Emit, signal: TurnSignal, f: Frozen, pre: Paths) =>
+  const lookedUp = (emit: Emit, signal: TurnSignal, f: Frozen) =>
     Effect.gen(function* () {
       const { id, path, here, input, boundary, openState, stages } = f
       const cur = turnOf(id)
@@ -246,28 +246,22 @@ export const narrationFor = (
           recalledBodies: contextEngine.recalled(kept).recalledBodies,
         }
       }
-      const resident = here.resident(boundary)
-      const win = boundary ? undefined : here.window()
-      const prepared = yield* contextEngine
-        .prepareTurn({
-          path,
-          anchorNodeId: f.parent,
-          seed: id,
-          boundary,
-          recall: stages.lookup,
-          input,
-          openState,
-          pre,
-          resources: here.resources(openState),
-          resident,
-          notes: here.notes(),
-          activeWindowIds: new Set(boundary ? [] : path.slice(win!.absolute).map((t) => t.id)),
-          deliveries: [...cur.deliveries],
-          looked: [...cur.read],
-          runGate: (before) => here.gate({ state: openState, events: f.openEvents, before }),
-          applyOffers: (cur, offered) => withLoreOffers(cur, resident, L().entries, offered),
-        })
-        .pipe(bound(calls, emit, signal, { scene: { node: id, path }, ...gated(stages, "lookup") }))
+      // the lookup capability, on the story's handles
+      const prepared = yield* lookupAt({
+        engine: contextEngine,
+        here,
+        entries: L().entries,
+        path,
+        notes: here.notes(),
+        seed: id,
+        boundary,
+        recall: stages.lookup,
+        input,
+        state: openState,
+        events: f.openEvents,
+        deliveries: cur.deliveries,
+        looked: cur.read,
+      }).pipe(bound(calls, emit, signal, { scene: { node: id, path }, ...gated(stages, "lookup") }))
       if (!prepared) return undefined
       const { deliveries, recalledNotes, recalledBodies, disclosures } = prepared
       const { recalledNotes: _was, ...rest } = turnOf(id)
@@ -289,7 +283,7 @@ export const narrationFor = (
       const { id, path, here, input, boundary, openState, gateEvents, knots, stages } = f
       const pre = here.context(openState)
       backoff.begin(id)
-      const looked = yield* lookedUp(emit, signal, f, pre)
+      const looked = yield* lookedUp(emit, signal, f)
       if (!looked) return undefined
       const { deliveries, recalledNotes, recalledBodies } = looked
       const frame: Frame = { from: f.from, input, pre }

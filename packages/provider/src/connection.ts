@@ -124,8 +124,7 @@ export const compile = (c: Connection, o: CompileOptions = {}): LanguageModel =>
   const { base } = plan(c.format, c.endpoint, c.model)
   const baseFetch = providerFetch(c, o)
   const fetch = c.format === "gemini" ? geminiCacheFetch(baseFetch) : baseFetch
-  // ai-sdk types `fetch` as `typeof fetch`, which under Bun types also requires `preconnect`; the SDK only calls it
-  const common = { baseURL: base, headers: c.headers, fetch: fetch as typeof globalThis.fetch }
+  const common = { baseURL: base, headers: c.headers, fetch }
   const cred = c.credential
   switch (c.format) {
     case "anthropic":

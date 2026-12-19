@@ -244,7 +244,15 @@ export default defineConfig({
           "no-restricted-imports": [
             "error",
             {
-              paths: ["bun", "@effect/platform-bun"],
+              paths: [
+                "bun",
+                "@effect/platform-bun",
+                {
+                  name: "@effect-tavern/provider",
+                  message:
+                    "Import the module (@effect-tavern/provider/src/*), not the root barrel: it loads every model driver, so a pure caller would too.",
+                },
+              ],
               patterns: [
                 {
                   group: [

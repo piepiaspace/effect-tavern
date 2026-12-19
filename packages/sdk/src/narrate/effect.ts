@@ -7,8 +7,9 @@ import {
 } from "@effect-tavern/runtime/src/capabilities/env.ts"
 import * as Narrate from "@effect-tavern/runtime/src/capabilities/narrate.ts"
 import { Effect, Option, Queue, Result, Stream } from "effect"
+import { asking, run, type ModelCall } from "../asking.ts"
 import { doorStream, isTavern } from "../remote.ts"
-import { asking, decoded, inputOf, onModels, type ModelCall } from "../run.ts"
+import { inputOf } from "../run.ts"
 
 /** What narrate writes from: a card under the player's rows, the scene's state, the history, what the turn reads. */
 export type NarrateInput = typeof Narrate.NarrateInput.Encoded
@@ -37,22 +38,21 @@ export const narrate = (input: NarrateInput & ModelCall): Effect.Effect<NarrateO
               ),
         ),
       )
-    : asking("narrate", Narrate.NarrateInput, input, Narrate.NarrateCapability.live.execute)
+    : asking(Narrate.narrateDoor)(input)
 
 export const narrateStream = (input: NarrateInput & ModelCall): Stream.Stream<NarrateFrame, CapabilityError> => {
   const { model } = input
-  if (isTavern(model)) return doorStream<NarrateOutput, NarrateFrame>(model, "narrate", inputOf(input))
-  const work = Effect.flatMap(
-    decoded("narrate", Narrate.NarrateInput, inputOf(input)),
-    Narrate.NarrateCapability.live.execute,
-  )
+  if (isTavern(model))
+    return doorStream<NarrateOutput, NarrateFrame>(model, Narrate.narrateDoor.name, inputOf(input), input.cadence)
   return Stream.callback<NarrateFrame, CapabilityError>((queue) =>
     Effect.gen(function* () {
       const sink = {
         emit: (e: CapabilityTraceEvent) =>
           e.kind === "delta" ? Queue.offer(queue, e).pipe(Effect.asVoid) : Effect.void,
       }
-      const output = yield* onModels({ ...input, model }, Effect.provideService(work, TraceSinkRef, sink))
+      const output = yield* run(Narrate.narrateDoor, { ...input, model }).pipe(
+        Effect.provideService(TraceSinkRef, sink),
+      )
       yield* Queue.offer(queue, { kind: "output", output })
       yield* Queue.end(queue)
     }),

@@ -1,7 +1,10 @@
-// Record and theater as plain calls: each a promise that rejects with a `CapabilityError`.
-import { promised, type Cancel, type ModelCall } from "../run.ts"
+// Record, theater and divert as plain calls: each a promise that rejects with a `CapabilityError`.
+import type { ModelCall } from "../asking.ts"
+import { plain } from "../run.ts"
 import * as E from "./effect.ts"
 import type {
+  DivertInput,
+  DivertOutput,
   RecordInput,
   RecordOutput,
   TheaterInput,
@@ -11,6 +14,8 @@ import type {
 } from "./effect.ts"
 
 export type {
+  DivertInput,
+  DivertOutput,
   RecordInput,
   RecordOutput,
   TheaterInput,
@@ -19,11 +24,7 @@ export type {
   TheaterOutput,
 } from "./effect.ts"
 
-export const record = (input: RecordInput & ModelCall & Cancel): Promise<RecordOutput> =>
-  promised(E.record(input), input)
-
-export const theater = (input: TheaterInput & ModelCall & Cancel): Promise<TheaterOutput> =>
-  promised(E.theater(input), input)
-
-export const judgeTheaters = (input: TheaterJudgeInput & ModelCall & Cancel): Promise<TheaterJudgeOutput> =>
-  promised(E.judgeTheaters(input), input)
+export const record = plain<RecordInput & ModelCall, RecordOutput>(E.record)
+export const theater = plain<TheaterInput & ModelCall, TheaterOutput>(E.theater)
+export const judgeTheaters = plain<TheaterJudgeInput & ModelCall, TheaterJudgeOutput>(E.judgeTheaters)
+export const divert = plain<DivertInput & ModelCall, DivertOutput>(E.divert)

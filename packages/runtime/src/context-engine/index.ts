@@ -1,8 +1,7 @@
 // High-cohesion Context Engine deep module facade (Stage A).
-import type { Model } from "@effect-tavern/provider"
 import { makePostTurn } from "./post-turn.ts"
-import { makePrepareTurn, makeRecalled } from "./pre-turn.ts"
-import { shouldUseRecordCodeMode, type ContextEngineDeps } from "./shared.ts"
+import { lookupStageDocument, makePrepareTurn, makeRecalled } from "./pre-turn.ts"
+import type { ContextEngineDeps } from "./shared.ts"
 
 export * from "./dream.ts"
 export * from "./evidence.ts"
@@ -16,20 +15,19 @@ export * from "./sandbox-session.ts"
 export * from "./shared.ts"
 
 export const createContextEngine = (deps: ContextEngineDeps) => {
-  const { compiledState, compiledLogic, runCodeModeEffect } = deps
-  const hasSandbox = Boolean(runCodeModeEffect)
-  const prepareTurn = makePrepareTurn(deps)
-  const { prepareMotifs, runDream, runRecordCodeMode } = makePostTurn(deps)
-
+  const { prepareMotifs, runDream, dreamDocument } = makePostTurn(deps)
   return {
-    prepareTurn,
+    prepareTurn: makePrepareTurn(deps),
+    /** The document the turn's lookup sends when no decision model settles it first; none when it asks no model. */
+    lookupDocument: lookupStageDocument(deps),
     recalled: makeRecalled(deps),
     prepareMotifs,
     runDream,
-    runRecordCodeMode,
-    hasSandbox,
-    shouldUseRecordCodeMode: (model: Pick<Model, "tools">) =>
-      shouldUseRecordCodeMode({ compiledState, compiledLogic, model, hasSandbox }),
+    /** The first document a dream sends. */
+    dreamDocument,
+    /** Where the story's history is searched and its notes' bodies read, and the code sandbox its Code Mode runs in. */
+    evidence: deps.evidence,
+    runCodeModeEffect: deps.runCodeModeEffect,
   }
 }
 

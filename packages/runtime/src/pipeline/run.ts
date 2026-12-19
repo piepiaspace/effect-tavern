@@ -1,4 +1,4 @@
-import { CallCadenceRef } from "@effect-tavern/provider"
+import { CallCadenceRef } from "@effect-tavern/provider/src/cache.ts"
 import { Effect, Option, Result, Stream } from "effect"
 import type { Assembly } from "../assembly.ts"
 import type { Card, Greeting } from "../card.ts"
@@ -46,7 +46,6 @@ export const pipelineFor = (
   const calls = callsFor(models, story.backoff)
   const contextEngine = createContextEngine({
     compiledState: A.prepared.state,
-    compiledLogic: A.prepared.logic,
     ask: offstageOver(A, calls.hatOf),
     evidence: runtime.evidence,
     runCodeModeEffect: runtime.runCodeModeEffect,
@@ -179,7 +178,7 @@ export const pipelineFor = (
               "record",
               Effect.gen(function* () {
                 const rec = recorded
-                  ? yield* record(emit, signal, chain(nodeId), nodeId, work.context, work.pre, node)
+                  ? yield* record(emit, signal, chain(nodeId), work.context, work.pre, node)
                   : EMPTY_RECORD
                 const draft = closeScene(recordedTo(turnOf(nodeId), rec))
                 const activeKnots = yield* evaluateStorybook(emit, nodeId, draft, gates)

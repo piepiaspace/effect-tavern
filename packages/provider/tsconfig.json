@@ -10,5 +10,6 @@
     "noEmit": true,
     "allowImportingTsExtensions": true
   },
-  "include": ["src/*.ts", "test/*.ts"]
+  // src/ is its own project, with no runtime's globals (src/tsconfig.json); dev.ts is a developer's machine's
+  "include": ["src/dev.ts", "test/*.ts"]
 }

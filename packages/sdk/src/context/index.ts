@@ -9,7 +9,8 @@ import type {
   LookupOutput,
   MemoryStorePort,
 } from "./effect.ts"
-import { promised, type Cancel, type ModelCall } from "../run.ts"
+import type { ModelCall } from "../asking.ts"
+import { promised, type Cancel } from "../run.ts"
 import * as E from "./effect.ts"
 
 export type {
@@ -42,7 +43,11 @@ export interface ContextEngine {
     input: Omit<LookupInput, "turns" | "notes">,
     cancel?: Cancel,
   ) => Promise<LookupOutput>
-  readonly compact: (anchor: number, input?: Omit<HandoffInput, "turns">, cancel?: Cancel) => Promise<HandoffOutput>
+  readonly compact: (
+    anchor: number,
+    input?: Omit<HandoffInput, "turns" | "priorHandoff">,
+    cancel?: Cancel,
+  ) => Promise<HandoffOutput>
   readonly consolidate: (
     anchor: number,
     input?: Omit<DreamInput, "turns" | "since" | "notes">,

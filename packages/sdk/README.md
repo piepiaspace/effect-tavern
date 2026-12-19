@@ -36,9 +36,9 @@ To run the same call on a tavern, pass `model: tavern("http://127.0.0.1:7777")`.
 The other capabilities work the same way:
 
 - `/narrate`: `narrate` and `narrateStream`
-- `/record`: `record`, `theater` and `judgeTheaters`
+- `/record`: `record`, `theater`, `judgeTheaters` and `divert`
 - `/context`: `lookup`, `compactHandoff` and `consolidateDream`
-- `/world`: `act`, `patch`, `holds`, `story` and `divert`
+- `/world`: `act`, `patch`, `holds` and `story`
 
 ## Level 2: composed with no session
 

@@ -1,32 +1,18 @@
 // Narrate: the scene's prose, streamed from the narrate model over the compiled narrate document. A Stop halts the
 // stream and keeps what it wrote; a `length` finish is asked to go on once, with the partial as a trailing assistant
 // message, when the connection declares `prefill`; prose cut off upstream stands, marked truncated.
-import {
-  CallCadenceRef,
-  ModelError,
-  modelError,
-  streamed,
-  type Message,
-  type Model,
-  type Usage,
-} from "@effect-tavern/provider"
+import { CallCadenceRef } from "@effect-tavern/provider/src/cache.ts"
+import { ModelError, modelError, type Usage } from "@effect-tavern/provider/src/fault.ts"
+import { streamed, type Message, type Model } from "@effect-tavern/provider/src/call.ts"
 import { readFault } from "@effect-tavern/provider/src/fault.ts"
-import { Context, Effect, Schema, Stream } from "effect"
+import { Effect, Schema, Stream } from "effect"
 import type { Hat } from "../fragment.ts"
 import { textOf as proseOf, type Turn } from "../journal.ts"
 import { failedCall, NO_USAGE, nameOf, type DeliveryMeta } from "../pipeline/calls.ts"
 import type { DraftTarget } from "../session.ts"
 import type { ProseStatus } from "../stage-state.ts"
 import type { MessageTrace, WireErrorInfo } from "../trace.ts"
-import {
-  asCapabilityError,
-  CapabilityError,
-  ModelRouter,
-  TraceSinkRef,
-  TurnSignalRef,
-  type CapabilityTraceEvent,
-  type ModelFailure,
-} from "./env.ts"
+import { door, ModelRouter, TraceSinkRef, TurnSignalRef, type CapabilityTraceEvent, type ModelFailure } from "./env.ts"
 import {
   compileNarrate,
   narratePromptOf,
@@ -287,12 +273,11 @@ export const executeNarrate = (input: NarrateInput): Effect.Effect<NarrateOutput
     return { kind: "prose", parts, proseStatus: second.cut ? "stopped" : "generated" }
   })
 
-/** @effect-expect-leaking ModelRouter: the router is the run's (its reporting and its Stop), provided per call. */
-export class NarrateCapability extends Context.Service<
-  NarrateCapability,
-  { readonly execute: (input: NarrateInput) => Effect.Effect<NarrateOutput, CapabilityError, ModelRouter> }
->()("tavern/NarrateCapability") {
-  static readonly live: NarrateCapability["Service"] = {
-    execute: (input) => executeNarrate(input).pipe(Effect.mapError(asCapabilityError("narrate"))),
-  }
-}
+export const narrateDoor = door({
+  name: "narrate",
+  about: "the scene's prose, streamed as it is written",
+  input: NarrateInput,
+  output: NarrateOutput,
+  run: executeNarrate,
+  streams: true,
+})

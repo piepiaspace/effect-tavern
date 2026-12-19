@@ -32,18 +32,18 @@ This works in a browser page with no story, no database and no Effect. The input
 | --- | --- |
 | `/polish` | `polish` |
 | `/narrate` | `narrate`, `narrateStream` (the prose as it is written, then the output) |
-| `/record` | `record`, `theater`, `judgeTheaters` |
+| `/record` | `record`, `theater`, `judgeTheaters`, `divert` |
 | `/context` | `lookup`, `compactHandoff`, `consolidateDream` |
-| `/world` | `act`, `patch`, `holds`, `story`, `divert` |
+| `/world` | `act`, `patch`, `holds`, `story` |
 | `/prompt` | `compileNarratePrompt`, `compileOffstagePrompt` |
 
 ## Level 2: composed with no session
 
 You can combine these without a session:
 
-- **`createWorld`** compiles a card's state, code and storybook once. Then `act`, `patch`, `holds` and `story` run over it.
+- **`createWorld`** compiles a card's state, code and storybook once. Then `act`, `patch`, `holds` and `story` run over it, and `record` takes its compiled `stateSpec` and `logic`.
 - **`compileNarratePrompt`** gives the exact document narrate would send.
-- **`createContextEngine`** runs `lookup`, `compactHandoff` and `consolidateDream` over a history you keep. `inMemoryContextPort` holds that history in memory, and `toJSON` saves it. You can also supply your own `MemoryStorePort`.
+- **`createContextEngine`** runs `lookup`, `compactHandoff` and `consolidateDream` over a history you keep. `inMemoryContextPort` holds that history in memory, and `toJSON` saves it. You can also supply your own `MemoryStorePort`, answering at once or with promises. `compactHandoff` keeps each handoff in the store and reads the next one on from it.
 
 To run a card's code, you need a sandbox. `@effect-tavern/sdk/sandbox` is the only subpath that includes QuickJS. Make the sandbox with `createSandbox(bytes)`, where `bytes` is the `quickjs-wasi/quickjs.wasm` file. You load that file yourself, so no other subpath carries it.
 

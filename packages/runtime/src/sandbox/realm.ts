@@ -2,7 +2,16 @@ import { Intrinsics, QuickJS, type WasiOptions } from "quickjs-wasi"
 import type { Start } from "./policy.ts"
 import { lockdown } from "./prelude.ts"
 
-// Kept self-contained so QuickJS and WASI can use the same generator.
+// The same generator for WASI here and for Math.random in QuickJS (as source: a function's own text is not there to
+// read in a binary built without it, `--no-compile-function-source`).
+const MULBERRY32_SOURCE = String.raw`function mulberry32(seed) {
+  return () => {
+    let n = (seed = (seed + 0x6d2b79f5) >>> 0)
+    n = Math.imul(n ^ (n >>> 15), n | 1)
+    n ^= n + Math.imul(n ^ (n >>> 7), n | 61)
+    return (n ^ (n >>> 14)) >>> 0
+  }
+}`
 function mulberry32(seed: number) {
   return () => {
     let n = (seed = (seed + 0x6d2b79f5) >>> 0)
@@ -52,7 +61,7 @@ export function prepareRealm(wasm: WebAssembly.Module, initial: Start["budget"])
   try {
     return template.withScope(() => {
       const setter = template.evalCode(`(() => {
-        const generator = (${mulberry32.toString()});
+        const generator = (${MULBERRY32_SOURCE});
         let draw = generator(0);
         Math.random = () => draw() / 4294967296;
         return seed => { draw = generator(seed); };

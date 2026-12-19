@@ -1,7 +1,7 @@
 // Polish: the narrator's prose revised where it trips the lexicon, echoes the last scenes, or (with a decision model)
 // breaks a judge's or a guard's line. Code scans; adjacent hits in a paragraph merge into sentence-group `<target>`
 // spans, one call rewrites them all, and the rewrite is spliced in. No hit asks nothing.
-import { Context, Effect, Schema } from "effect"
+import { Effect, Schema } from "effect"
 import {
   polishGateFilter,
   polishGateQuestions,
@@ -26,7 +26,8 @@ import {
   type Target,
 } from "../polish.ts"
 import { Layer, packPolish } from "../layer.ts"
-import { asCapabilityError, CapabilityError, ModelRouter, TraceSinkRef, type ModelFailure } from "./env.ts"
+import type { Hat } from "../fragment.ts"
+import { door, ModelRouter, TraceSinkRef, type ModelFailure } from "./env.ts"
 import { OffstageContext, offstageFor } from "./prompt.ts"
 
 export const PolishInput = Schema.Struct({
@@ -124,6 +125,31 @@ export const planPolish = (input: PolishInput, hasDecision: boolean): PolishPlan
   }
 }
 
+/** The targets to rewrite among `found` (the lexicon's, the echo scan's, the judges'), merged into sentence groups. */
+export const polishTargets = (input: PolishInput, found: readonly Target[]) =>
+  selectTargets(mergeTargets(input.prose, found))
+
+/** The targets code alone finds: what a caller with no decision model has rewritten. */
+export const codeTargets = (input: PolishInput, plan: PolishPlan) =>
+  polishTargets(input, [...plan.zeroTargets, ...plan.cappedTargets, ...plan.echoTargets])
+
+/** The rewrite's document for `targets`: the guide to them, the motifs to avoid, and the prose with them marked. */
+export const polishDocument = (
+  input: PolishInput,
+  plan: PolishPlan,
+  targets: readonly Target[],
+  hatOf: (id: string) => Hat | undefined,
+) =>
+  offstageFor(
+    input.standingContext ?? {},
+    hatOf,
+  )({
+    stage: "polish",
+    guide: guideOf(targets),
+    motifs: plan.motifs,
+    prose: marked(input.prose, targets),
+  })
+
 /** Polish `input` (on `plan`, made by `planPolish` when not given). The lexicon's zero-tolerance hits are first
  *  checked for false positives on a native decision model; judges run on any decision model, two passes at once. */
 export const executePolish = (
@@ -198,22 +224,12 @@ export const executePolish = (
           for (const got of results) if (got?.length) judgeTargets.push(...got)
         }
       }
-      const targets = selectTargets(
-        mergeTargets(text, [...keptZero, ...plan.cappedTargets, ...plan.echoTargets, ...judgeTargets]),
-      )
+      const targets = polishTargets(input, [...keptZero, ...plan.cappedTargets, ...plan.echoTargets, ...judgeTargets])
       if (!targets.length) return unchanged
       const out = yield* router.object(
         "polish",
         Schema.Struct(Object.fromEntries(targets.map((x) => [x.id, Schema.String] as const))),
-        offstageFor(
-          input.standingContext ?? {},
-          router.hat,
-        )({
-          stage: "polish",
-          guide: guideOf(targets),
-          motifs: plan.motifs,
-          prose: marked(text, targets),
-        }),
+        polishDocument(input, plan, targets, router.hat),
       )
       const prose = splice(text, targets, out)
       return { prose, changed: prose !== text, rawProse: text, callsMade: 0 }
@@ -222,12 +238,10 @@ export const executePolish = (
     return { ...result, callsMade }
   })
 
-/** @effect-expect-leaking ModelRouter: the router is the run's (its reporting and its Stop), provided per call. */
-export class PolishCapability extends Context.Service<
-  PolishCapability,
-  { readonly execute: (input: PolishInput) => Effect.Effect<PolishOutput, CapabilityError, ModelRouter> }
->()("tavern/PolishCapability") {
-  static readonly live: PolishCapability["Service"] = {
-    execute: (input) => executePolish(input).pipe(Effect.mapError(asCapabilityError("polish"))),
-  }
-}
+export const polishDoor = door({
+  name: "polish",
+  about: "prose revised where it trips the lexicon, echoes the last scenes or breaks a guard",
+  input: PolishInput,
+  output: PolishOutput,
+  run: executePolish,
+})

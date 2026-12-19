@@ -1,5 +1,7 @@
 import { Schema } from "effect"
-import { FaultCode } from "@effect-tavern/provider/src/fault.ts"
+import { FaultCode, mask, readFault, type Fault } from "@effect-tavern/provider/src/fault.ts"
+import { NoModel } from "@effect-tavern/provider/src/providers.ts"
+import type { TurnError } from "./session.ts"
 import { ProductId } from "./ids.ts"
 // What a node keeps of its stages: outcomes only. A stage that has not run, ran
 // to an ordinary end with nothing to say, or was cut by a Stop or a crash leaves no key; what runs now is the running
@@ -91,4 +93,16 @@ export const setStage = <T extends { readonly stages?: StageMap }>(
   const { stages: _, ...rest } = t
   const stages = withStage(t.stages, key, record)
   return (stages ? { ...rest, stages } : rest) as T
+}
+
+/** A stage's failure on its node, from the fault that ended it. */
+export const faulted = (fault: Fault, code: StageRecord["code"] = fault.code): StageRecord => ({
+  status: "failed",
+  code,
+  error: mask(fault.message),
+})
+
+export const failed = (e: TurnError): StageRecord => {
+  const fault = readFault(e)
+  return faulted(fault, e instanceof NoModel ? e.code : fault.code)
 }

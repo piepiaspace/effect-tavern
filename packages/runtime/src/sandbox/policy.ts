@@ -67,7 +67,25 @@ export function checkSize(text: string, max: number) {
 }
 
 // This closed function is also installed in QuickJS. Keep it independent of host bindings.
-export function stringifyJson(value: unknown): string | undefined {
+/** `stringifyJson` as source for the guest programs: a function's own text is not there to read in a binary built
+ *  without it (`--no-compile-function-source`). */
+export const STRINGIFY_JSON_SOURCE = String.raw`function stringifyJson(value) {
+  return JSON.stringify(value, (_key, v) => {
+    if (
+      v === undefined ||
+      v === null ||
+      typeof v === "boolean" ||
+      typeof v === "string" ||
+      (typeof v === "number" && Number.isFinite(v)) ||
+      (typeof v === "object" &&
+        (Array.isArray(v) || Object.getPrototypeOf(v) === Object.prototype || Object.getPrototypeOf(v) === null))
+    )
+      return v
+    throw new TypeError("Expected a JSON value")
+  })
+}`
+
+function stringifyJson(value: unknown): string | undefined {
   return JSON.stringify(value, (_key, v: unknown) => {
     if (
       v === undefined ||

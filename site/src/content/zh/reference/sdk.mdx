@@ -32,18 +32,18 @@ const out = await polish({ prose, pack, recentProse, model: { url, key, model: "
 | --- | --- |
 | `/polish` | `polish` |
 | `/narrate` | `narrate`、`narrateStream`（边写边出正文，最后给出输出） |
-| `/record` | `record`、`theater`、`judgeTheaters` |
+| `/record` | `record`、`theater`、`judgeTheaters`、`divert` |
 | `/context` | `lookup`、`compactHandoff`、`consolidateDream` |
-| `/world` | `act`、`patch`、`holds`、`story`、`divert` |
+| `/world` | `act`、`patch`、`holds`、`story` |
 | `/prompt` | `compileNarratePrompt`、`compileOffstagePrompt` |
 
 ## 第二层：不开会话的组合
 
 下面这些可以不开会话组合使用：
 
-- **`createWorld`** 把卡片的状态、代码和故事书编译一次，之后 `act`、`patch`、`holds`、`story` 都在它上面运行。
+- **`createWorld`** 把卡片的状态、代码和故事书编译一次，之后 `act`、`patch`、`holds`、`story` 都在它上面运行；`record` 直接接收它编译好的 `stateSpec` 和 `logic`。
 - **`compileNarratePrompt`** 给出叙述要发送的完整文档。
-- **`createContextEngine`** 在你保存的历史上运行 `lookup`、`compactHandoff` 和 `consolidateDream`。`inMemoryContextPort` 把这段历史放在内存里，用 `toJSON` 保存；也可以自己实现 `MemoryStorePort`。
+- **`createContextEngine`** 在你保存的历史上运行 `lookup`、`compactHandoff` 和 `consolidateDream`。`inMemoryContextPort` 把这段历史放在内存里，用 `toJSON` 保存；也可以自己实现 `MemoryStorePort`，同步返回或返回 Promise 都行。`compactHandoff` 会把每次交接存进存储，下一次接着它往下写。
 
 运行卡片代码需要沙箱。只有 `@effect-tavern/sdk/sandbox` 这个子路径包含 QuickJS。用 `createSandbox(bytes)` 创建沙箱，`bytes` 是 `quickjs-wasi/quickjs.wasm` 文件。这个文件由你自己加载，所以其他子路径都不带它。
 

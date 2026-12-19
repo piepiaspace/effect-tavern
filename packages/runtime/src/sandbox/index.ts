@@ -6,7 +6,7 @@ import { prepareRealm, restoreRealm } from "./realm.ts"
 
 import { withPort, type Port } from "./launcher.ts"
 import {
-  stringifyJson,
+  STRINGIFY_JSON_SOURCE,
   checkSize,
   encode,
   limits,
@@ -98,7 +98,7 @@ function makePureCompiler(wasm: WebAssembly.Module) {
               const fn = ns[name];
               const parsed = JSON.parse(input);
               const out = name === "act" ? fn(parsed[0], parsed[1], { random: Math.random }) : fn(...parsed);
-              return (${stringifyJson.toString()})(out);
+              return (${STRINGIFY_JSON_SOURCE})(out);
             }; }, error => { invoke = () => { throw error; }; });
             return () => invoke();
           }`,

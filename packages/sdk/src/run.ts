@@ -1,33 +1,15 @@
-// How an SDK call runs: on the caller's models in process (the capability's own `live`, routed as a story routes its
-// calls: runtime capabilities/router.ts), or on a tavern over the wire (remote.ts), chosen by what the call is handed.
-// The faces are drawn from here: the Effect one as it is, the plain one as a Promise (or a value, for work that asks
-// no model and stays in process).
+// How an SDK call runs, for work that asks no model: in process (the capability's door, its input read as a tavern
+// reads it), or on a tavern over the wire (remote.ts). No model is bound here: work that asks one runs through
+// asking.ts, so a caller of a pure face never loads a model's driver. The plain faces are drawn from the Effect ones:
+// a Promise, or a value for work that never waits.
 import type { CallCadence } from "@effect-tavern/provider/src/cache.ts"
-import type { DoorName } from "@effect-tavern/runtime/src/capabilities/doors.ts"
-import {
-  CapabilityError,
-  CodeSandbox,
-  type CapabilityName,
-  type ModelRouter,
-} from "@effect-tavern/runtime/src/capabilities/env.ts"
-import { routed, type RouteModels } from "@effect-tavern/runtime/src/capabilities/router.ts"
-import type { Phase } from "@effect-tavern/runtime/src/session.ts"
+import type { CapabilityName, Door } from "@effect-tavern/runtime/src/capabilities/env.ts"
+import { capabilityOf, CapabilityError, CodeSandbox } from "@effect-tavern/runtime/src/capabilities/env.ts"
 import { Cause, Effect, Exit, Schema } from "effect"
-import { decisionOf, modelOf, type BoundDecision, type ModelLike } from "./model.ts"
-import { capabilityOf, door, isTavern, type Tavern } from "./remote.ts"
+import { door as onTavern, type Tavern } from "./remote.ts"
 
 /** The QuickJS sandbox a card's code runs in (`@effect-tavern/sdk/sandbox`). */
 export type Sandbox = CodeSandbox["Service"]
-
-/** Where work that asks a model runs: on `model`, the caller's own (one for every stage, or one per stage), or a
- *  tavern's. A decision model, when given, runs the pre-checks; `cadence` says how the calls run for the prompt cache
- *  (alone by default); the sandbox runs a card's code given as source. A tavern brings its own of each. */
-export interface ModelCall {
-  readonly model: ModelLike | Tavern | ((slot: Phase) => ModelLike)
-  readonly decision?: ModelLike | BoundDecision
-  readonly cadence?: CallCadence
-  readonly sandbox?: Sandbox
-}
 
 /** Where work that asks no model runs: in process (with the sandbox for a card's code), or on a tavern. */
 export interface PureCall {
@@ -44,65 +26,76 @@ const ON = new Set(["model", "decision", "cadence", "sandbox", "tavern", "signal
 /** The call's own input, without where it runs. */
 export const inputOf = <I>(call: object): I => Object.fromEntries(Object.entries(call).filter(([k]) => !ON.has(k))) as I
 
-const routeOf = (
-  on: Omit<ModelCall, "model"> & { readonly model: ModelLike | ((slot: Phase) => ModelLike) },
-): RouteModels => {
-  const { model } = on
-  return {
-    model: typeof model === "function" ? (slot) => modelOf(model(slot)) : modelOf(model),
-    ...(on.decision && { decision: decisionOf(on.decision) }),
-    ...(on.cadence && { cadence: on.cadence }),
-  }
-}
+/** A field the call may hand in compiled (a story's handle: a compiled state, compiled code), passed over as it is. */
+export type Compiled = (key: string, value: unknown) => boolean
 
-/** `work` on the caller's own models, with its sandbox when it has one. */
-export const onModels = <A, E>(
-  call: Omit<ModelCall, "model"> & { readonly model: ModelLike | ((slot: Phase) => ModelLike) },
-  work: Effect.Effect<A, E, ModelRouter>,
-): Effect.Effect<A, E> => routed(work, routeOf(call), call.sandbox)
+/** The call on a tavern: its JSON over the wire; a compiled handle stays in process, so it is refused. */
+export const onTavernAs = <O>(
+  t: Tavern,
+  name: string,
+  input: object,
+  compiled?: Compiled,
+  cadence?: CallCadence,
+): Effect.Effect<O, CapabilityError> =>
+  compiled && Object.entries(input).some(([k, v]) => compiled(k, v))
+    ? Effect.fail(
+        new CapabilityError({
+          capability: capabilityOf(name),
+          code: "rejected",
+          message: `${name}: a compiled handle stays in process; a tavern takes JSON`,
+        }),
+      )
+    : onTavern<O>(t, name, input, cadence)
 
-/** A capability's input schema: what a caller sends is its JSON form, read as a tavern reads it. */
-export type Codec = Schema.Top & Schema.Constraint & { readonly DecodingServices: never }
-
-/** The call's input read with its capability's schema, exactly its fields, as a tavern's door reads it: a refusal
- *  names the door and what was wrong. */
-export const decoded = <S extends Codec>(
-  name: DoorName | CapabilityName,
+/** The call's input read with its door's schema, exactly its fields, as a tavern's door reads it; the fields it hands in
+ *  `compiled` pass as they are. A refusal names the door and what was wrong. */
+export const decoded = <S extends Door["input"]>(
+  name: string,
   schema: S,
-  input: unknown,
-): Effect.Effect<S["Type"], CapabilityError> =>
-  Schema.decodeUnknownEffect(schema, { onExcessProperty: "error" })(input).pipe(
+  input: object,
+  compiled?: Compiled,
+): Effect.Effect<S["Type"], CapabilityError> => {
+  const kept = compiled ? Object.entries(input).filter(([k, v]) => compiled(k, v)) : []
+  const keys = new Set(kept.map(([k]) => k))
+  // the handles' own fields are not read: a struct's other fields are
+  const read: Door["input"] =
+    kept.length && Schema.isSchema(schema) && "fields" in schema
+      ? (Schema.Struct(
+          Object.fromEntries(Object.entries(schema.fields as Schema.Struct.Fields).filter(([k]) => !keys.has(k))),
+        ) as unknown as Door["input"])
+      : schema
+  const json = kept.length ? Object.fromEntries(Object.entries(input).filter(([k]) => !keys.has(k))) : input
+  return Schema.decodeUnknownEffect(read, { onExcessProperty: "error" })(json).pipe(
+    Effect.map((value): S["Type"] => (kept.length ? { ...(value as object), ...Object.fromEntries(kept) } : value)),
     Effect.mapError(
       (e) =>
-        new CapabilityError({ capability: capabilityOf(name), code: "rejected", message: `${name}: ${e.message}` }),
+        new CapabilityError({
+          capability: capabilityOf(name) satisfies CapabilityName,
+          code: "rejected",
+          message: `${name}: ${e.message}`,
+        }),
     ),
   )
-
-/** Work that asks a model, on the caller's models or on a tavern. */
-export const asking = <S extends Codec, O>(
-  name: DoorName,
-  schema: S,
-  call: S["Encoded"] & ModelCall,
-  run: (input: S["Type"]) => Effect.Effect<O, CapabilityError, ModelRouter>,
-): Effect.Effect<O, CapabilityError> => {
-  const input = inputOf<S["Encoded"]>(call)
-  const { model } = call
-  if (isTavern(model)) return door<O>(model, name, input)
-  return onModels({ ...call, model }, Effect.flatMap(decoded(name, schema, input), run))
 }
 
-/** Work that asks no model, in process or on a tavern. */
-export const pure = <S extends Codec, O>(
-  name: DoorName,
-  schema: S,
-  call: S["Encoded"] & PureCall,
-  run: (input: S["Type"]) => Effect.Effect<O, CapabilityError>,
-): Effect.Effect<O, CapabilityError> => {
-  const input = inputOf<S["Encoded"]>(call)
-  if (call.tavern) return door<O>(call.tavern, name, input)
-  const work = Effect.flatMap(decoded(name, schema, input), run)
-  return call.sandbox ? Effect.provideService(work, CodeSandbox, call.sandbox) : work
-}
+/** The door's call on what its input decoded to. */
+export const through = <In extends Door["input"], I, O, R>(
+  d: Door<string, In, I, O, R>,
+  input: object,
+  compiled?: Compiled,
+): Effect.Effect<O, CapabilityError, R> =>
+  // the door's input schema decodes what its `run` takes (env.ts `door` checks it where the door is made)
+  Effect.flatMap(decoded(d.name, d.input, input, compiled), (i) => d.run(i as I))
+
+/** A door's Effect face for work that asks no model, in process or on a tavern. */
+export const pure =
+  <In extends Door["input"], I, O>(d: Door<string, In, I, O>, compiled?: Compiled) =>
+  (call: In["Encoded"] & PureCall): Effect.Effect<O, CapabilityError> => {
+    const input = inputOf<object>(call)
+    if (call.tavern) return onTavernAs<O>(call.tavern, d.name, input, compiled)
+    const work = through(d, input, compiled)
+    return call.sandbox ? Effect.provideService(work, CodeSandbox, call.sandbox) : work
+  }
 
 /** An Effect as a Promise, cancelled by the caller's signal; it rejects with the failure itself. */
 export const promised = <A, E>(effect: Effect.Effect<A, E>, { signal }: Cancel = {}): Promise<A> =>
@@ -114,3 +107,21 @@ export const settled = <A, E>(effect: Effect.Effect<A, E>): A => {
   if (Exit.isSuccess(exit)) return exit.value
   throw Cause.squash(exit.cause)
 }
+
+/** The plain face of work that asks a model: a promise, cancelled by its signal. */
+export const plain =
+  <I, O>(face: (input: I) => Effect.Effect<O, CapabilityError>) =>
+  (input: I & Cancel): Promise<O> =>
+    promised(face(input), input)
+
+/** The plain face of work that asks no model: its value at once in process (throwing its `CapabilityError`), a promise
+ *  of it from a tavern. */
+export interface PlainPure<I, O> {
+  (input: I & Omit<PureCall, "tavern">): O
+  (input: I & { readonly tavern: Tavern } & Cancel): Promise<O>
+}
+export const plainPure = <I, O>(face: (input: I & PureCall) => Effect.Effect<O, CapabilityError>): PlainPure<I, O> =>
+  ((input: I & PureCall & Cancel) => (input.tavern ? promised(face(input), input) : settled(face(input)))) as PlainPure<
+    I,
+    O
+  >

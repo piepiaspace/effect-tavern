@@ -1,8 +1,9 @@
 // PromptCompiler: the documents a model reads, compiled with no model and no story. `compileNarrate` is the one narrate
 // assembly (a story's turn, the design-time Prompt Tree and an outside caller all read it); `compileOffstage` the
 // document of every other stage (lookup, direct, polish, record and its theaters) over the standing context it is given.
-import { compileCache, type CacheMode, type CallCadence } from "@effect-tavern/provider/src/cache.ts"
-import { signedOnly, wire, type Message, type Model } from "@effect-tavern/provider/src/call.ts"
+import { CallCadenceRef, compileCache, type CacheMode, type CallCadence } from "@effect-tavern/provider/src/cache.ts"
+import type { Message, Model } from "@effect-tavern/provider/src/call.ts"
+import { signedOnly, wire } from "@effect-tavern/provider/src/messages.ts"
 import type { Format } from "@effect-tavern/provider/src/url.ts"
 import { Effect, Schema } from "effect"
 import { assemble, prepareCard, type Assembly } from "../assembly.ts"
@@ -426,12 +427,12 @@ export const narratePromptOf = (r: Omit<NarratePromptRequest, "hat" | "wire"> | 
   }
 }
 
-/** The narrate document for a request, with no model asked. */
-export const compilePrompt = (r: NarratePromptRequest): CompiledPrompt =>
+/** The narrate document for a request, with no model asked, at the cadence its wire names (else `cadence`). */
+export const compilePrompt = (r: NarratePromptRequest, cadence: CallCadence = "oneshot"): CompiledPrompt =>
   compileNarrate({
     ...narratePromptOf(r),
     ...(r.hat && { hat: r.hat }),
-    wire: { ...r.wire, cadence: r.wire?.cadence ?? "oneshot" },
+    wire: { ...r.wire, cadence: r.wire?.cadence ?? cadence },
   })
 
 /** A compiled document as JSON: the messages, what reached the wire, and where each came from. */
@@ -457,6 +458,10 @@ const compiling = <A>(f: () => A): Effect.Effect<A, CapabilityError> =>
       }),
   })
 
-/** The narrate document for a request (PromptCompiler's `narrate`, compiler.ts). No model is asked. */
+/** The narrate document for a request (compiler.ts `prompt/narrate`), at the cadence the call runs at when its wire
+ *  names none (a lone call's, `oneshot`, unless the caller says). No model is asked. */
 export const narrateDocument = (request: NarratePromptRequest): Effect.Effect<CompiledPrompt, CapabilityError> =>
-  compiling(() => compilePrompt(request))
+  Effect.gen(function* () {
+    const cadence = yield* CallCadenceRef
+    return yield* compiling(() => compilePrompt(request, cadence))
+  })

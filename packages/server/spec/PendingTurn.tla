@@ -33,8 +33,8 @@ EXTENDS Naturals, FiniteSets
                                                         one store write) -> Restart
   - packages/runtime/src/session.ts                   : setField, act -> Amend
   Assumption: one live holder per story. Restart stands for "the story opens with no run of its own"; the sweep is
-  only safe when the story store gives a story to one holder at a time: the contract session.ts `Store` and
-  memory-store.ts `MemoryStorePort` state (the SQLite store keeps it: one process owns its file).
+  only safe when the story store gives a story to one holder at a time: the contract session.ts `Store` states (the
+  SQLite store keeps it: one process owns its file).
 
   Constants (TRUE is the design rule; the Broken cfg turns every rule off):
   - CheckBeforeCommit : the knot conflict check and plan freeze precede the pending commit

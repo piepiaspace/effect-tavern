@@ -69,8 +69,7 @@ it("the declarations a view is given hold every value the protocol sends, and no
           moduleResolution: "nodenext",
           allowImportingTsExtensions: true,
           lib: ["ES2023", "DOM"],
-          types: ["bun"],
-          typeRoots: [resolve(import.meta.dirname, "../node_modules/@types")],
+          types: [], // as the runtime's src is checked: no Bun or Node globals
         },
         files: ["check.ts"],
       }),

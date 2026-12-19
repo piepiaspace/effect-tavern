@@ -83,6 +83,29 @@ test("a capability that needs no model answers on a host with no connection; one
   )
 })
 
+test("a door takes a card-sized body, and its calls come at the cadence the caller names", async () => {
+  const { handler } = tavern({ data: open(":memory:") })
+  // a state over the 1 MiB other routes take: a card's world is as large as a card
+  const big = await post(handler, "world/holds", {
+    stateSpec,
+    state: { hp: 0, lore: "x".repeat(2 << 20) },
+    when: { path: "state.hp", op: "lte", value: 0 },
+  })
+  assert.equal(big.status, 200, await big.clone().text())
+  const at = (q: string) =>
+    handler(
+      new Request(`http://127.0.0.1:7777/capabilities/prompt/narrate${q}`, {
+        method: "POST",
+        body: JSON.stringify({ card: chat, input: { text: "Knock." }, wire: { format: "anthropic" } }),
+      }),
+    )
+  const lone = (await (await at("")).json()) as { cache?: string }
+  const session = (await (await at("?cadence=session")).json()) as { cache?: string }
+  assert.equal(lone.cache, "off")
+  assert.notEqual(session.cache, "off")
+  assert.equal((await at("?cadence=often")).status, 400)
+})
+
 /** NoModel's own words, as the no-model answer carries them. */
 const polishMessage = async () => {
   const { NoModel } = await import("@effect-tavern/provider/src/providers.ts")
