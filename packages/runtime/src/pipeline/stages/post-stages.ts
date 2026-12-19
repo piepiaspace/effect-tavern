@@ -5,8 +5,8 @@ import { ModelError } from "@effect-tavern/provider/src/fault.ts"
 import { Effect, Semaphore } from "effect"
 import { textOf as proseOf } from "../../journal.ts"
 import { executePolish, planPolish, type PolishInput } from "../../capabilities/polish.ts"
+import { standingContextOf } from "../../capabilities/prompt.ts"
 import { judgeTheaters } from "../../capabilities/theater.ts"
-import { staged } from "../../fragment.ts"
 import { epoch } from "../../projection.ts"
 import { recentScenes } from "../../context-engine/shared.ts"
 import { setStage, type StageRecord } from "../../stage-state.ts"
@@ -64,12 +64,7 @@ export const postStagesFor = (scene: Scene, story: StoryLog, calls: ReturnType<t
           ]),
         ],
         ...(!t.boundary && t.parent !== null && turnOf(t.parent).motifs && { avoidMotifs: turnOf(t.parent).motifs }),
-        standingContext: {
-          ...staged(resolved, reading.pre),
-          input: reading.input,
-          hasPlayerCharacter: card.hasPlayerCharacter,
-          names: resolved.names,
-        },
+        standingContext: standingContextOf(resolved, card, reading.pre, reading.input),
       }
       const polished = (to: (cur: Turn) => string) =>
         patch(emit, nodeId, (cur) => setStage(polishedTo(cur, to(cur)), "polish", { status: "committed" }))

@@ -21,7 +21,7 @@ import { request, requestDetailed, type Ask, type Common } from "../request.ts"
 import { compileState, type CompiledState } from "../state.ts"
 import { KnotId, type ProjectedStorybookKnot } from "../storybook.ts"
 import type { DeliveryToolTrace, MessageTrace, OmittedItem, SourceRef, WireErrorInfo, WrapTrace } from "../trace.ts"
-import { CapabilityError } from "./env.ts"
+import { CapabilityError, tryCapability } from "./env.ts"
 import { breakpointed, traceSource, enrichSourceWhen, prepareHat, sourceForDelivery } from "./prompt-parts.ts"
 
 export interface NarrateDocumentInput {
@@ -100,14 +100,10 @@ export const assembleNarrate = (o: NarrateDocumentInput): NarrateDocument & { pr
   const cardId = card.id
   const by = labels(o.compiledState ?? compileState(card.state))
 
-  const frameInputs: HeadInput[] = R.frame.map((f, i) => ({
-    ...f,
-    source: RT.sources.frame[i],
-  }))
-  const tailInputs: HeadInput[] = R.tail.map((f, i) => ({
-    ...f,
-    source: RT.sources.tail[i],
-  }))
+  const withSource = (items: typeof R.frame, sources: readonly SourceRef[]): HeadInput[] =>
+    items.map((f, i) => ({ ...f, source: sources[i] }))
+  const frameInputs = withSource(R.frame, RT.sources.frame)
+  const tailInputs = withSource(R.tail, RT.sources.tail)
   const rawFiction = card.fiction.map((f) => ({
     ...f,
     from: "card" as const,
@@ -341,20 +337,26 @@ export const offstageFor =
  *  `state`, the input, the stage's ask. */
 export type OffstageAsk = (state: Paths, input: Input, ask: Ask) => (model: Model) => Message[]
 
+/** The standing context an off-stage stage reads at `state`: the frame and tail evaluated there, the card's
+ *  player-character flag, and the layer's names, with `input` when given separately from a scene. */
+export const standingContextOf = (
+  resolved: Assembly["resolved"],
+  card: Pick<Card, "hasPlayerCharacter">,
+  state: Paths,
+  input?: Input,
+): OffstageContext => ({
+  ...staged(resolved, state),
+  ...(input !== undefined && { input }),
+  hasPlayerCharacter: card.hasPlayerCharacter,
+  names: resolved.names,
+})
+
 /** A stage's document over an assembled card: the frame at the state the stage reads, the player's line, then the
  *  stage's own ask, for the model that reads it. */
 export const offstageOver =
   (A: Pick<Assembly, "resolved" | "prepared">, hatOf: (id: string) => Hat | undefined): OffstageAsk =>
   (state, input, ask) =>
-    offstageFor(
-      {
-        ...staged(A.resolved, state),
-        input,
-        hasPlayerCharacter: A.prepared.card.hasPlayerCharacter,
-        names: A.resolved.names,
-      },
-      hatOf,
-    )(ask)
+    offstageFor(standingContextOf(A.resolved, A.prepared.card, state, input), hatOf)(ask)
 
 /** The player's rows on a card: their pack, their local row, their persona. */
 export const StoryRows = Schema.Struct({
@@ -475,21 +477,9 @@ export const CompiledPromptJson = Schema.Struct({
   cache: Schema.optionalKey(Schema.Literal("off")),
 })
 
-const compiling = <A>(f: () => A): Effect.Effect<A, CapabilityError> =>
-  Effect.try({
-    try: f,
-    catch: (e) =>
-      new CapabilityError({
-        capability: "prompt",
-        code: "rejected",
-        message: e instanceof Error ? e.message : String(e),
-      }),
-  })
-
 /** The narrate document for a request (compiler.ts `prompt/narrate`), at the cadence the call runs at when its wire
  *  names none (a lone call's, `oneshot`, unless the caller says). No model is asked. */
 export const narrateDocument = (request: NarratePromptRequest): Effect.Effect<CompiledPrompt, CapabilityError> =>
-  Effect.gen(function* () {
-    const cadence = yield* CallCadenceRef
-    return yield* compiling(() => compilePrompt(request, cadence))
-  })
+  Effect.flatMap(CallCadenceRef, (cadence) =>
+    tryCapability("prompt", "rejected", () => compilePrompt(request, cadence)),
+  )

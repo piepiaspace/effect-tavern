@@ -62,35 +62,21 @@ export const evaluateCondition = (
     if ("not" in node) {
       return !evalNode(`${path}.not`, node.not)
     }
-    if ("all" in node) {
-      if (!node.all.length) {
-        details.push({ path, label: expr, expr, passed: true, actual: true })
-        return true
-      }
-      let ok = true
-      for (let i = 0; i < node.all.length; i++) {
-        const childPath = `${path}.all[${i}]`
-        if (!ok) {
-          markSkipped(childPath, node.all[i])
-          continue
-        }
-        if (!evalNode(childPath, node.all[i])) ok = false
-      }
-      return ok
+    const isAll = "all" in node
+    const items = isAll ? node.all : node.any
+    const key = isAll ? "all" : "any"
+    if (!items.length) {
+      details.push({ path, label: expr, expr, passed: isAll, actual: isAll })
+      return isAll
     }
-    // "any" in node
-    if (!node.any.length) {
-      details.push({ path, label: expr, expr, passed: false, actual: false })
-      return false
-    }
-    let ok = false
-    for (let i = 0; i < node.any.length; i++) {
-      const childPath = `${path}.any[${i}]`
-      if (ok) {
-        markSkipped(childPath, node.any[i])
+    let ok = isAll
+    for (let i = 0; i < items.length; i++) {
+      const childPath = `${path}.${key}[${i}]`
+      if (ok !== isAll) {
+        markSkipped(childPath, items[i])
         continue
       }
-      if (evalNode(childPath, node.any[i])) ok = true
+      if (evalNode(childPath, items[i]) !== isAll) ok = !isAll
     }
     return ok
   }
@@ -276,30 +262,27 @@ export const sourceForDelivery = (
   rawText?: string,
 ): SourceRef => {
   const parsed = parseResourceId(d.resourceId)
-  if (parsed.source === "card") {
-    const { entry: entryId, section: sectionId } = parsed
+  const common = {
+    entryId: parsed.entry,
+    ...(parsed.section && { sectionId: parsed.section }),
+    resourceId: d.resourceId,
+    label: d.title,
+    ...(rawText !== undefined && { rawText }),
+  }
+  if (parsed.source === "card")
     return {
       kind: "card",
       cardId,
-      entryId,
-      ...(sectionId && { sectionId }),
-      resourceId: d.resourceId,
-      label: d.title,
-      path: sectionId ? `lore.${entryId}.sections` : `lore.${entryId}`,
-      ...(rawText !== undefined && { rawText }),
+      ...common,
+      path: parsed.section ? `lore.${parsed.entry}.sections` : `lore.${parsed.entry}`,
     }
-  }
-  const { entry: entryId, section: sectionId, pack: from, item: entry } = parsed
+  const { pack: from, item: entry, section } = parsed
   return {
     kind: "pack",
     from,
     packId: from,
     ...(packNames?.[from] && { packName: packNames[from] }),
-    entryId,
-    ...(sectionId && { sectionId }),
-    resourceId: d.resourceId,
-    label: d.title,
-    path: sectionId ? `entries.${entry}.sections.${sectionId}` : `entries.${entry}`,
-    ...(rawText !== undefined && { rawText }),
+    ...common,
+    path: section ? `entries.${entry}.sections.${section}` : `entries.${entry}`,
   }
 }

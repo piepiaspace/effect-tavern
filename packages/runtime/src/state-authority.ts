@@ -24,8 +24,11 @@ import { applyPatch, fieldLabel, StateError, type CompiledState } from "./state.
 import {
   deref,
   dottedPath,
+  MISSING,
   pointerToTokens,
   repAnnotations,
+  resolvePointer,
+  stepToken,
   tokensToPointer,
   type StateAnnotations,
 } from "./state-schema.ts"
@@ -141,52 +144,12 @@ export const landOp = (
   const doc = compiled.representation
   const refs = doc.references
   const raw = pointerToTokens(op.path)
-  let parent: unknown = state
-  let parentFound = true
-  for (let i = 0; i < raw.length - 1; i++) {
-    if (parent === null || parent === undefined || typeof parent !== "object") {
-      parentFound = false
-      parent = undefined
-      break
-    }
-    const token = raw[i]
-    if (Array.isArray(parent)) {
-      const idx = Number(token)
-      if (!Number.isInteger(idx) || idx < 0 || idx >= parent.length) {
-        parentFound = false
-        parent = undefined
-        break
-      }
-      parent = parent[idx]
-    } else if (Object.hasOwn(parent, token)) {
-      parent = (parent as Record<string, unknown>)[token]
-    } else {
-      parentFound = false
-      parent = undefined
-      break
-    }
-  }
+  const parent = raw.length ? resolvePointer(state, raw, raw.length - 1) : state
   const last = raw.at(-1)
   const tokens = last === "-" && Array.isArray(parent) ? [...raw.slice(0, -1), String(parent.length)] : raw
   // what the op writes over: what stands at its path, unless it inserts an item there
-  let exists = false
-  let cur: unknown
-  if (raw.length === 0) {
-    exists = true
-    cur = state
-  } else if (parentFound && last !== "-" && parent !== null && parent !== undefined && typeof parent === "object") {
-    if (Array.isArray(parent)) {
-      const idx = Number(last)
-      if (Number.isInteger(idx) && idx >= 0 && idx < parent.length) {
-        exists = true
-        cur = parent[idx]
-      }
-    } else if (Object.hasOwn(parent, last!)) {
-      exists = true
-      cur = (parent as Record<string, unknown>)[last!]
-    }
-  }
-  const old = exists && (op.op !== "add" || isObject(parent)) ? (cur as Schema.Json) : undefined
+  const cur = !raw.length ? state : last === "-" || parent === MISSING ? MISSING : stepToken(parent, last!)
+  const old = cur !== MISSING && (op.op !== "add" || isObject(parent)) ? (cur as Schema.Json) : undefined
   const trails = placesAt(doc, tokens, state)
   const trail = trails.find((t) => t.some((p) => owned(p.annotations))) ?? trails[0]
   const mark = trail ? trail.findIndex((p) => owned(p.annotations)) : -1

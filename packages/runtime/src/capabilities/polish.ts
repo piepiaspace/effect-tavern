@@ -172,47 +172,38 @@ export const executePolish = (
       },
     }
     const work = Effect.gen(function* () {
+      const decide = <V>(
+        q: { state: string; questions: Parameters<typeof router.decide>[2] },
+        read: Parameters<typeof router.decide<V>>[3],
+        exposure: "slice" | "full",
+        semantic = true,
+      ) =>
+        router.decide("polish", q.state, q.questions, read, {
+          ...(semantic && { semantic: true, onUnsettled: "skip" as const }),
+          exposure,
+        })
+
       // The false-positive gate reads zero-tolerance lexicon hits only; frequency-capped rules stay.
-      const zeroPass: Effect.Effect<readonly Target[], ModelFailure> = plan.zeroTargets.length
-        ? (() => {
-            const gq = polishGateQuestions({ prose: text, targets: plan.zeroTargets })
-            return router
-              .decide("polish", gq.state, gq.questions, (answers) => polishGateFilter(answers, plan.zeroTargets), {
-                exposure: "slice",
-              })
-              .pipe(Effect.map((gated) => gated ?? plan.zeroTargets))
-          })()
+      const gq = plan.zeroTargets.length ? polishGateQuestions({ prose: text, targets: plan.zeroTargets }) : undefined
+      const zeroPass = gq
+        ? decide(gq, (a) => polishGateFilter(a, plan.zeroTargets), "slice", false).pipe(
+            Effect.map((g) => g ?? plan.zeroTargets),
+          )
         : Effect.succeed(plan.zeroTargets)
 
       const tailJudges = plan.judges.filter((j) => j.scope === "tail")
-      const tailPass: Effect.Effect<readonly Target[] | undefined, ModelFailure> = (() => {
-        if (!tailJudges.length) return Effect.succeed(undefined)
-        const tq = polishTailQuestions({ prose: text, judges: tailJudges })
-        return tq.lastPara
-          ? router.decide(
-              "polish",
-              tq.state,
-              tq.questions,
-              (answers) => polishTailTargets(answers, tailJudges, tq.lastPara),
-              { semantic: true, onUnsettled: "skip", exposure: "slice" },
-            )
+      const tq = tailJudges.length ? polishTailQuestions({ prose: text, judges: tailJudges }) : undefined
+      const lastPara = tq?.lastPara
+      const tailPass =
+        tq && lastPara
+          ? decide(tq, (a) => polishTailTargets(a, tailJudges, lastPara), "slice")
           : Effect.succeed(undefined)
-      })()
 
       const paraJudges = plan.judges.filter((j) => j.scope !== "tail")
-      const paraPass: Effect.Effect<readonly Target[] | undefined, ModelFailure> = (() => {
-        if (!paraJudges.length) return Effect.succeed(undefined)
-        const pq = polishParagraphQuestions({ prose: text, judges: paraJudges })
-        return pq.paras.length
-          ? router.decide(
-              "polish",
-              pq.state,
-              pq.questions,
-              (answers) => polishParagraphTargets(answers, paraJudges, pq.paras),
-              { semantic: true, onUnsettled: "skip", exposure: "full" },
-            )
-          : Effect.succeed(undefined)
-      })()
+      const pq = paraJudges.length ? polishParagraphQuestions({ prose: text, judges: paraJudges }) : undefined
+      const paraPass = pq?.paras.length
+        ? decide(pq, (a) => polishParagraphTargets(a, paraJudges, pq.paras), "full")
+        : Effect.succeed(undefined)
 
       const [keptZero, tailRes, paraRes] = yield* Effect.all([zeroPass, tailPass, paraPass], { concurrency: 3 })
       const targets = polishTargets(input, [

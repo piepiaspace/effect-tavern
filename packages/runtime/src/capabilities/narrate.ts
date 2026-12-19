@@ -3,9 +3,8 @@
 // the partial as a trailing assistant message, when the connection declares `prefill`; prose cut off upstream stands,
 // marked truncated.
 import type { CompiledCache } from "@effect-tavern/provider/src/cache.ts"
-import { ModelError, type Usage } from "@effect-tavern/provider/src/fault.ts"
-import { streamed, type Message } from "@effect-tavern/provider/src/call.ts"
-import { readFault } from "@effect-tavern/provider/src/fault.ts"
+import { Fault, ModelError, readFault, type Usage } from "@effect-tavern/provider/src/fault.ts"
+import { contentFilterMessage, streamed, upstreamOutputError, type Message } from "@effect-tavern/provider/src/call.ts"
 import { Effect, Schema, Stream } from "effect"
 import type { Hat } from "../fragment.ts"
 import { textOf as proseOf, type Turn } from "../journal.ts"
@@ -22,7 +21,6 @@ import {
   type NarratePrompt,
 } from "./prompt.ts"
 import { breakpointed, stripTraceRawText } from "./prompt-parts.ts"
-import { Fault } from "@effect-tavern/provider/src/fault.ts"
 
 /** What narrate writes from: the narrate document's materials, as an outside caller hands them in (a card and the
  *  player's rows) or as a story assembled them. The model's hat and wire say are its own. */
@@ -78,37 +76,6 @@ const deliveryMeta = (
       },
     }),
   }
-
-const contentFilterError = (r: { text: string; rawFinishReason?: string }, model: string | undefined): ModelError => {
-  const reason = r.rawFinishReason ? `content-filter (${r.rawFinishReason})` : "content-filter"
-  const where = r.text.length > 0 ? `output cut off after ${r.text.length} chars` : "output blocked empty"
-  const message = `narrate blocked by ${reason}: ${where}`
-  return new ModelError({
-    message,
-    cause: new Error(message),
-    fault: { code: "upstream", status: 200, ...(model && { model }), message },
-  })
-}
-
-const emptyReplyError = (
-  r: {
-    finishReason: string
-    rawFinishReason?: string
-    parts: readonly { type: string; text: string }[]
-    reasoning?: string
-  },
-  model: string | undefined,
-): ModelError => {
-  const finish = r.rawFinishReason ? `${r.finishReason} (${r.rawFinishReason})` : r.finishReason
-  const hasReasoning = r.parts.some((p) => p.type === "reasoning" && p.text.length > 0) || Boolean(r.reasoning)
-  const detail = hasReasoning ? "reasoning returned with no prose" : "0 prose chars"
-  const message = `empty reply from upstream (finishReason: ${finish}; ${detail})`
-  return new ModelError({
-    message,
-    cause: new Error(message),
-    fault: { code: "upstream", status: 200, ...(model && { model }), message },
-  })
-}
 
 export const executeNarrate = (input: NarrateInput): Effect.Effect<NarrateOutput, ModelFailure, ModelRouter> =>
   Effect.gen(function* () {
@@ -197,7 +164,8 @@ export const executeNarrate = (input: NarrateInput): Effect.Effect<NarrateOutput
         }
         const extra = { out: done.text || undefined, usage: done.usage }
         if (done.finishReason === "content-filter") {
-          const error = contentFilterError(done, model)
+          const where = done.text.length > 0 ? `output cut off after ${done.text.length} chars` : "output blocked empty"
+          const error = upstreamOutputError(`${contentFilterMessage("narrate", done.rawFinishReason)}: ${where}`, model)
           yield* failing(error, extra)
           return { parts: done.parts, text: done.text, error }
         }
@@ -208,7 +176,11 @@ export const executeNarrate = (input: NarrateInput): Effect.Effect<NarrateOutput
           !delivery &&
           done.text.trim().length > 0
         if (!willResume && !proseOf([...priorParts, ...done.parts]).trim()) {
-          const error = emptyReplyError(done, model)
+          const finish = done.rawFinishReason ? `${done.finishReason} (${done.rawFinishReason})` : done.finishReason
+          const detail = done.parts.some((p) => p.type === "reasoning" && p.text.length > 0)
+            ? "reasoning returned with no prose"
+            : "0 prose chars"
+          const error = upstreamOutputError(`empty reply from upstream (finishReason: ${finish}; ${detail})`, model)
           yield* failing(error, extra)
           return { parts: done.parts, text: done.text, error }
         }

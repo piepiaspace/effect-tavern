@@ -15,9 +15,9 @@ import type { Asked, Change, TheaterMode, Turn, TurnError } from "../session.ts"
 import { failed, PostStageId, setStage, type StageKey, type StageRecord } from "../stage-state.ts"
 import type { ObjectId } from "../storage.ts"
 import { isAutoTheater, type Theater } from "../theater.ts"
+import { standingContextOf } from "../capabilities/prompt.ts"
 import { executeRecord, type EstablishedScene } from "../capabilities/record.ts"
 import { executeTheater } from "../capabilities/theater.ts"
-import { staged } from "../fragment.ts"
 import { bound } from "./bind.ts"
 import { failedCall, type callsFor } from "./calls.ts"
 import type { Emit } from "./events.ts"
@@ -119,11 +119,7 @@ export const sceneFor = (
         stateSpec: compiledState,
         priorState: baseState,
         scene: est,
-        standingContext: {
-          ...staged(layer, context),
-          hasPlayerCharacter: card.hasPlayerCharacter,
-          names: layer.names,
-        },
+        standingContext: standingContextOf(layer, card, context),
         catalogs,
         context,
         ...(scene.seed !== undefined && { seed: scene.seed }),
@@ -168,11 +164,7 @@ export const sceneFor = (
       context,
       ...(!compiledState.isEmpty && { visibleState: compiledState.visibleState(context.state as Schema.Json) }),
       catalogs,
-      standingContext: {
-        ...staged(layer, context),
-        hasPlayerCharacter: card.hasPlayerCharacter,
-        names: layer.names,
-      },
+      standingContext: standingContextOf(layer, card, context),
       asks: askedOf([t]),
     }).pipe(
       bound(calls, emit),

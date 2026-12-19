@@ -206,6 +206,24 @@ export const door = <
   run: (input) => d.run(input).pipe(Effect.mapError(asCapabilityError(capabilityOf(d.name)))),
 })
 
+type CapabilityCode = CapabilityError["code"]
+
+/** Run a synchronous computation, wrapping any thrown error as a `CapabilityError`. */
+export const tryCapability = <A>(
+  capability: CapabilityName,
+  code: CapabilityCode | ((e: unknown) => CapabilityCode),
+  fn: () => A,
+): Effect.Effect<A, CapabilityError> =>
+  Effect.try({
+    try: fn,
+    catch: (e) =>
+      new CapabilityError({
+        capability,
+        code: typeof code === "function" ? code(e) : code,
+        message: e instanceof Error ? e.message : String(e),
+      }),
+  })
+
 /** The card's code compiled in the sandbox the caller provides; refused when there is none. */
 export const sandboxedLogic = (capability: CapabilityName, source: string) =>
   Effect.gen(function* () {
@@ -216,9 +234,5 @@ export const sandboxedLogic = (capability: CapabilityName, source: string) =>
         code: "sandbox-fault",
         message: "the card's code runs in a code sandbox; none was provided",
       })
-    return yield* Effect.try({
-      try: () => compileCardLogic(source, sandbox.value.preparePure),
-      catch: (e) =>
-        new CapabilityError({ capability, code: "sandbox-fault", message: e instanceof Error ? e.message : String(e) }),
-    })
+    return yield* tryCapability(capability, "sandbox-fault", () => compileCardLogic(source, sandbox.value.preparePure))
   })

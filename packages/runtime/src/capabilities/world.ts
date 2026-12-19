@@ -27,7 +27,7 @@ import {
   startKnots,
   StorybookSpec,
 } from "../storybook.ts"
-import { CapabilityError, door, sandboxedLogic } from "./env.ts"
+import { CapabilityError, door, sandboxedLogic, tryCapability } from "./env.ts"
 
 /** A player's action through the card's `act` under `seed` (turn-fold.ts `actSeed`): the patch that takes the
  *  state there (normalized as a turn's would be), the events the act emitted, and what it tells of itself for the
@@ -165,9 +165,6 @@ export const WorldStoryOutput = Schema.Struct({
 })
 export type WorldStoryOutput = typeof WorldStoryOutput.Type
 
-const refused = (code: "rejected" | "sandbox-fault") => (e: unknown) =>
-  new CapabilityError({ capability: "world", code, message: e instanceof Error ? e.message : String(e) })
-
 /** A card's world compiled once: its state's shape, and its code in the sandbox when it has any. Every operation runs
  *  over one; a request names its world as JSON and is compiled for that request, a caller that keeps a world compiles it
  *  once and runs each operation over it (the SDK's `createWorld`). */
@@ -182,7 +179,7 @@ export const compileWorld = (source: {
   readonly logic?: string
 }): Effect.Effect<CompiledWorld, CapabilityError> =>
   Effect.gen(function* () {
-    const compiled = yield* Effect.try({ try: () => compileState(source.stateSpec), catch: refused("rejected") })
+    const compiled = yield* tryCapability("world", "rejected", () => compileState(source.stateSpec))
     if (source.logic === undefined) return { compiled, logic: undefined }
     return { compiled, logic: yield* sandboxedLogic("world", source.logic) }
   })
@@ -235,8 +232,10 @@ export const actIn = (
       return Effect.fail(
         new CapabilityError({ capability: "world", code: "rejected", message: "card.logic.act is not declared" }),
       )
-    return Effect.try({
-      try: () => {
+    return tryCapability(
+      "world",
+      (e) => (e instanceof StateError ? "rejected" : "sandbox-fault"),
+      () => {
         const actCount = (input.actCount ?? 0) + 1
         const seed = input.seed ?? actSeed(input.node, actCount)
         const out = computeLogicAct(logic, compiled, input.state, seed, input.action)
@@ -257,38 +256,32 @@ export const actIn = (
           }),
         }
       },
-      catch: (e) => refused(e instanceof StateError ? "rejected" : "sandbox-fault")(e),
-    })
+    )
   })
 
 export const patchIn = (
   world: CompiledWorld,
   input: Over<WorldPatchInput>,
 ): Effect.Effect<WorldStateOutput, CapabilityError> =>
-  Effect.try({
-    try: () => {
-      return settledIn(world, validateSetFieldPatches(world.compiled, input.state, input.patches).state)
-    },
-    catch: refused("rejected"),
-  })
+  tryCapability("world", "rejected", () =>
+    settledIn(world, validateSetFieldPatches(world.compiled, input.state, input.patches).state),
+  )
 
 export const holdsIn = (
   world: CompiledWorld,
   input: Over<WorldHoldsInput>,
 ): Effect.Effect<WorldHoldsOutput, CapabilityError> =>
-  Effect.try({
-    try: () => ({ holds: holds(input.when, scopeAt(world, input.state), input.events ?? []) }),
-    catch: refused("sandbox-fault"),
-  })
+  tryCapability("world", "sandbox-fault", () => ({
+    holds: holds(input.when, scopeAt(world, input.state), input.events ?? []),
+  }))
 
 export const storyIn = (
   world: CompiledWorld,
   input: Over<WorldStoryInput>,
 ): Effect.Effect<WorldStoryOutput, CapabilityError> =>
-  Effect.try({
-    try: () => storyAt(input.storybook, input.activeKnots, scopeAt(world, input.state), input.events ?? []),
-    catch: refused("sandbox-fault"),
-  })
+  tryCapability("world", "sandbox-fault", () =>
+    storyAt(input.storybook, input.activeKnots, scopeAt(world, input.state), input.events ?? []),
+  )
 
 /** An operation over the world its request names. */
 const named =

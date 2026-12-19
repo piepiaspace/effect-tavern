@@ -2,12 +2,12 @@ import { Effect, JsonPatch, JsonSchema, Schema, SchemaRepresentation } from "eff
 import { withoutLogicOwned } from "./partial-json-schema.ts"
 import { isComplexRepresentation } from "./state-complexity.ts"
 import { renderTsSignature, schemaOf } from "./state-representation.ts"
-import { childOf, diffValue, fieldsOf, filled, placesAt, visibleValue, type Place } from "./state-walk.ts"
+import { childOf, diffValue, fieldsOf, placesAt, visibleValue, type Place } from "./state-walk.ts"
+import { bandIn } from "./state-meta.ts"
 import {
   classify,
   compileJsonSchema,
   deref,
-  getAtPointer,
   hasAtPointer,
   mergeAnnotations,
   normalizePointer,
@@ -23,6 +23,7 @@ import {
   type StateBand,
 } from "./state-schema.ts"
 import { newsState, newsStateText as formatNewsState } from "./state-news.ts"
+export { fieldLabel, fieldMeta, type FieldMeta } from "./state-meta.ts"
 export { parseScopePath, readScopePath } from "./state-path.ts"
 export { newsState }
 
@@ -120,68 +121,6 @@ export interface CompiledState {
     normalize?: (next: Schema.Json, prev: Schema.Json) => Schema.Json,
   ) => JsonPatch.JsonPatch
   readonly setAtPointer: (doc: Schema.Json, path: string, value: Schema.Json) => JsonPatch.JsonPatch
-}
-
-/** A field's shown name: its `x-label`, else its path as an author writes it (`scene.place`, no leading slash). */
-export const fieldLabel = (node: Pick<ResolvedNode, "annotations" | "pointer">): string =>
-  node.annotations.label ?? (pointerToTokens(node.pointer).join(".") || node.pointer)
-
-export interface FieldMeta {
-  readonly label: string
-  readonly min?: number
-  readonly max?: number
-  readonly ratio?: number // where a bounded number stands between its min and max, 0..1 (a view's gauge)
-  readonly band?: string
-  readonly bandLabel?: string
-}
-
-const bandIn = (bands: readonly StateBand[] | undefined, value: unknown): StateBand | undefined => {
-  if (typeof value !== "number" || !Number.isFinite(value)) return undefined
-  let active: StateBand | undefined
-  for (const band of bands ?? []) if (value >= band.min) active = band
-  return active
-}
-
-const computeFieldMeta = (compiled: CompiledState, state: unknown): Record<string, FieldMeta> => {
-  const out: Record<string, FieldMeta> = {}
-  for (const field of compiled.listFields())
-    for (const pointer of filled(field.pointer, state)) {
-      const f = { ...field, pointer }
-      const value = getAtPointer(state, pointer)
-      const band = bandIn(f.annotations.bands, value)
-      const ratio =
-        typeof value === "number" && f.min !== undefined && f.max !== undefined && f.max > f.min
-          ? (Math.min(f.max, Math.max(f.min, value)) - f.min) / (f.max - f.min)
-          : undefined
-      const entry: FieldMeta = {
-        label: fieldLabel(f),
-        ...(f.min !== undefined && { min: f.min }),
-        ...(f.max !== undefined && { max: f.max }),
-        ...(ratio !== undefined && { ratio }),
-        ...(band && { band: band.id, bandLabel: band.label }),
-      }
-      out[f.pointer] = entry
-      out[pointerToTokens(f.pointer).join(".")] = entry
-    }
-  return out
-}
-
-const fieldMetaCache = new WeakMap<CompiledState, WeakMap<object, Record<string, FieldMeta>>>()
-
-/** Every field's metadata on one state, keyed by its pointer and by its dot path (`meta.好感度.band` in a Cond or a
- *  view, `meta["/好感度"]` in code): a field of every branch, a field under `*` at each place the state fills
- *  (`meta.party.0.hp.band`). One reading for the fold's Conds and the views. */
-export const fieldMeta = (compiled: CompiledState, state: unknown): Record<string, FieldMeta> => {
-  if (state !== null && typeof state === "object") {
-    let byState = fieldMetaCache.get(compiled)
-    if (!byState) fieldMetaCache.set(compiled, (byState = new WeakMap()))
-    const hit = byState.get(state)
-    if (hit) return hit
-    const out = computeFieldMeta(compiled, state)
-    byState.set(state, out)
-    return out
-  }
-  return computeFieldMeta(compiled, state)
 }
 
 export const EMPTY_STATE_SPEC: StateSpec = {

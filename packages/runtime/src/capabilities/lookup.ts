@@ -20,7 +20,7 @@ import { expandInput } from "../names.ts"
 import { Rejected } from "../rejected.ts"
 import { StageRecord } from "../stage-state.ts"
 import { engineFor, historyOf } from "./engine.ts"
-import { CapabilityError, CodeSandbox, door, ModelRouter } from "./env.ts"
+import { CodeSandbox, door, ModelRouter, tryCapability } from "./env.ts"
 import { Delivery, offstageOver, StoryRows, TurnInput } from "./prompt.ts"
 import { NoteJson, TranscriptTurn } from "./transcript.ts"
 
@@ -116,15 +116,11 @@ export const compileLookup = (input: LookupInput, hatOf: (id: string) => Hat | u
   Effect.gen(function* () {
     const sandbox = yield* Effect.serviceOption(CodeSandbox)
     const preparePure = Option.getOrUndefined(Option.map(sandbox, (s) => s.preparePure))
-    const A = yield* Effect.try({
-      try: () => assemble(prepareCard(input.card, 0, undefined, preparePure && { preparePure }), input.rows ?? {}),
-      catch: (e) =>
-        new CapabilityError({
-          capability: "lookup",
-          code: input.card.logic !== undefined && !preparePure ? "sandbox-fault" : "rejected",
-          message: e instanceof Error ? e.message : String(e),
-        }),
-    })
+    const A = yield* tryCapability(
+      "lookup",
+      input.card.logic !== undefined && !preparePure ? "sandbox-fault" : "rejected",
+      () => assemble(prepareCard(input.card, 0, undefined, preparePure && { preparePure }), input.rows ?? {}),
+    )
     const { path, notes, evidence } = historyOf(input.turns, input.notes)
     const here = derivedFor(makeTurnMemoCore(), A, () => windowBudget()).at(path)
     const state = input.state ?? here.state
