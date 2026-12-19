@@ -48,11 +48,38 @@ const root = join(import.meta.dirname, "..")
 const dist = join(root, "packages/server/dist")
 const sha256 = async (file: string) => Bun.CryptoHasher.hash("sha256", await Bun.file(file).bytes(), "hex")
 
+export interface HostPlatform {
+  readonly platform: NodeJS.Platform
+  readonly arch: string
+  readonly musl: boolean
+}
+
+const currentHost = (): HostPlatform => {
+  const glibc = (
+    process.report?.getReport?.() as { readonly header?: { readonly glibcVersionRuntime?: string } } | undefined
+  )?.header?.glibcVersionRuntime
+  return {
+    platform: process.platform,
+    arch: process.arch,
+    musl: process.platform === "linux" && !glibc,
+  }
+}
+
+/** Bun 1.5 AOT (`--aot`) only compiles for the host it runs on; cross-OS, cross-arch, musl-on-glibc, and Android stay on JIT. */
+export const isNativeTarget = (t: Target, host: HostPlatform = currentHost()): boolean => {
+  if (t.os !== host.platform) return false
+  const arch = t.bun.includes("-arm64") ? "arm64" : "x64"
+  if (arch !== host.arch) return false
+  if (t.os === "linux" && t.bun.endsWith("-musl") !== host.musl) return false
+  return true
+}
+
 /** One target into packages/server/dist/<asset>, and <asset>.gz beside it. VERSION from the environment. */
 const compile = async (t: Target) => {
+  const aot = isNativeTarget(t)
   const r = Bun.spawnSync(["bun", "run", "compile"], {
     cwd: join(root, "packages/server"),
-    env: { ...Bun.env, TARGET: t.bun, ASSET: t.asset },
+    env: { ...Bun.env, TARGET: t.bun, ASSET: t.asset, AOT: aot ? "1" : "0" },
     stdout: "inherit",
     stderr: "inherit",
   })
