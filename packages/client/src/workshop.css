@@ -75,7 +75,7 @@
 .workshop-aside {
   display: flex;
   flex-direction: column;
-  gap: var(--space-5);
+  gap: var(--space-3);
   min-width: 0;
 }
 .workshop-identity {
@@ -100,7 +100,7 @@
   }
   > .workshop-summary-row {
     list-style: "";
-    margin: var(--space-3) 0 0;
+    margin: var(--space-2) 0 0;
     padding: 0;
   }
 }
@@ -174,6 +174,7 @@
 }
 .workshop-openings-viewport {
   margin: calc(-1 * var(--space-2)) calc(-1 * var(--space-4));
+  outline: none;
 }
 .workshop-openings-page {
   padding: var(--space-2) var(--space-4);
@@ -276,7 +277,7 @@
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
   gap: var(--space-2);
-  margin-top: var(--space-2);
+  margin-top: var(--space-1);
 }
 .workshop-alias-tile,
 .workshop-alias-add {
@@ -359,7 +360,7 @@
   @container stage (width >= 56rem) {
     .workshop-desk:not([hidden]) {
       overflow: hidden;
-      padding: var(--space-5) max(var(--space-6), var(--safe-right)) calc(var(--space-5) + var(--safe-bottom))
+      padding: var(--space-4) max(var(--space-6), var(--safe-right)) calc(var(--space-4) + var(--safe-bottom))
         max(var(--space-6), var(--safe-left));
     }
     .workshop-sheet {
@@ -368,8 +369,8 @@
       margin: 0;
       min-height: 0;
       display: grid;
-      grid-template-columns: minmax(22rem, 27rem) minmax(0, 1fr);
-      gap: var(--space-7);
+      grid-template-columns: minmax(0, 1.35fr) minmax(20rem, 1fr);
+      gap: var(--space-6);
       align-items: stretch;
     }
     .workshop-aside {

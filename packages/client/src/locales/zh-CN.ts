@@ -768,7 +768,7 @@ const zh = {
     knot: "剧本",
     command: "本轮",
     story: "本故事",
-    unmet: "无从",
+    unmet: "受限",
     conflict: "剧本 {off}（关）与 {on}（开）相左",
     lookup: "检索",
     narrate: "叙事",

@@ -5,7 +5,7 @@ import { t } from "./i18n.ts"
 import { Plus } from "./icons.tsx"
 import { validNameKey } from "./manuscript.ts"
 
-const MAX_WORKSHOP_ALIASES = 6
+const MAX_WORKSHOP_ALIASES = 3
 
 type AliasTarget = {
   initialKey: string | null

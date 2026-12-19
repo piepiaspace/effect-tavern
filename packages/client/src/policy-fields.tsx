@@ -73,18 +73,28 @@ export const PolicyRows = (props: {
       if (declared() || at() || by === undefined) return props.follow
       return `${t(SOURCE[by])} · ${word(runs()!)}`
     }
-    const balked = () => from() === "unmet" || from() === "conflict"
+    const unmet = () => from() === "unmet"
+    const conflicting = () => from() === "conflict"
     const tip = () => {
       const c = at()
-      return c ? t("policy.conflict", { off: c.off, on: c.on }) : from() === "unmet" ? t("policy.unmet") : undefined
+      return c ? t("policy.conflict", { off: c.off, on: c.on }) : unmet() ? t("policy.unmet") : undefined
     }
     return (
       <li
-        class={["flex items-center justify-between gap-2 min-w-0", lead && "policy-lead"]}
+        class={[
+          "flex items-center justify-between gap-2 min-w-0 transition-opacity",
+          lead && "policy-lead",
+          unmet() && "opacity-40 hover:opacity-80 focus-within:opacity-80",
+        ]}
         data-from={from()}
         data-runs={runs() === undefined ? undefined : String(runs())}
       >
-        <span class={["text-footnote font-medium truncate", balked() ? "text-ink-3" : "text-ink"]}>
+        <span
+          class={[
+            "text-footnote font-medium truncate transition-colors",
+            conflicting() ? "text-warn" : runs() === false ? "text-ink-2" : "text-ink",
+          ]}
+        >
           {t(`policy.${stage}`)}
         </span>
         <Segment

@@ -33,7 +33,7 @@ export const windowTag = ({ budget, cut }: WindowView) =>
     ...(cut?.cutAfter !== undefined ? [t("promptTree.cutAfter", { n: cut.cutAfter })] : []),
   ].join(" · ")
 
-export const BudgetField = (props: {
+const BudgetField = (props: {
   label: string
   /** What leaving it alone is called here: the default, or the install's. */
   follow: string

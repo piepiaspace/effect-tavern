@@ -150,7 +150,7 @@ export const WorkshopOpenings = (props: {
           }
         >
           <Carousel
-            class="workshop-openings-carousel flex flex-col flex-1 gap-3 min-w-0 min-h-0"
+            class="workshop-openings-carousel flex flex-col flex-1 gap-3 min-w-0 min-h-0 outline-none"
             aria-label={t("workshop.openings")}
             page={currentPage()}
             slidesPerPage={1}

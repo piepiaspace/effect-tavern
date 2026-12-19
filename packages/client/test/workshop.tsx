@@ -306,14 +306,11 @@ const run = async () => {
     `Tab 1 fields saved: ${JSON.stringify(last())}`,
   )
 
-  // Custom aliases: add up to 6 (cap hides add slot), edit/rename, and delete via Modal
+  // Custom aliases: add up to 3 (single-row cap hides add slot), edit/rename, and delete via Modal
   for (const [k, v] of [
     ["char", "谢明昭"],
     ["city", "雾港"],
     ["org", "观测站"],
-    ["era", "旧历"],
-    ["ship", "渡舟"],
-    ["inn", "听雨轩"],
   ] as const) {
     await press(t("workshop.addAlias"))
     await type(t("workshop.aliasKey"), k)
@@ -322,13 +319,10 @@ const run = async () => {
   }
   await settled()
   check(
-    last().names?.char === "谢明昭" &&
-      last().names?.city === "雾港" &&
-      last().names?.org === "观测站" &&
-      last().names?.inn === "听雨轩",
+    last().names?.char === "谢明昭" && last().names?.city === "雾港" && last().names?.org === "观测站",
     `aliases saved: ${JSON.stringify(last().names)}`,
   )
-  check(!key(t("workshop.addAlias")), "add alias slot hides once 6 aliases exist")
+  check(!key(t("workshop.addAlias")), "add alias slot hides once 3 aliases exist")
   await press(t("workshop.editAlias", { key: "org" }))
   await type(t("workshop.aliasKey"), "guild")
   await type(t("workshop.aliasValue"), "盐帮")

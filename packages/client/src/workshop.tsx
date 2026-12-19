@@ -534,18 +534,21 @@ export const ManuscriptPage = () => {
                 <div class="workshop-head flex items-center min-h-control-sm pl-0.5">
                   <h2 id="workshop-pipeline">{t("policy.title")}</h2>
                 </div>
-                <PolicyRows
-                  label={t("policy.title")}
-                  follow={t("policy.default")}
-                  policy={manuscript().pipeline}
-                  plan={standingPlan({ card: manuscript().pipeline })}
-                  onPick={(stage, value) =>
-                    write(({ pipeline, ...m }) => {
-                      const next = policyWith(pipeline, stage, value)
-                      return next ? { ...m, pipeline: next } : m
-                    })
-                  }
-                />
+                <div class="mt-1.5 py-2 px-3.5 rounded-card bg-surface-2 shadow-1">
+                  <PolicyRows
+                    layout="grid"
+                    label={t("policy.title")}
+                    follow={t("policy.default")}
+                    policy={manuscript().pipeline}
+                    plan={standingPlan({ card: manuscript().pipeline })}
+                    onPick={(stage, value) =>
+                      write(({ pipeline, ...m }) => {
+                        const next = policyWith(pipeline, stage, value)
+                        return next ? { ...m, pipeline: next } : m
+                      })
+                    }
+                  />
+                </div>
               </section>
               <StorybookFields cardId={here()!.id} card={here()!.card} manuscript={manuscript()} write={write} />
               <WorkshopAliases
