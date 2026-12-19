@@ -187,6 +187,8 @@ const trace: Call[] = [
     { notes: [{ key: "地点/钟楼", body: "雾已落满钟楼阶梯，众人退回门廊。" }] },
     { task: "dream" },
   ),
+  // a job this client does not run (the call log outlives its jobs): read by the name it was filed under, as stored
+  call("direct", 25003, 800, { folded: "渡口的旧船已经不在。" }, { task: "fold-v0" }),
 ]
 registry.set(
   log,
@@ -344,6 +346,7 @@ const run = async () => {
         "阿列没说出口的话",
         "接下来的行动",
         `direct${t("inspector.dream")}`,
+        "directfold-v0",
         t("inspector.untold"),
         t("notes.title"),
       ]),
@@ -442,6 +445,15 @@ const run = async () => {
   check(
     await until(() => body().includes("地点/钟楼") && body().includes("雾已落满钟楼阶梯，众人退回门廊。")),
     "a dream call renders the notes it kept instead of None",
+  )
+  if (phone) {
+    toPane(t("inspector.pipeline"))
+    await until(() => shows(".pane.pipeline"))
+  }
+  line("directfold-v0")!.click()
+  check(
+    await until(() => body().includes("folded") && body().includes("渡口的旧船已经不在。")),
+    `a call of a job the client does not know shows its answer as stored: ${body()}`,
   )
   if (phone) {
     toPane(t("inspector.pipeline"))

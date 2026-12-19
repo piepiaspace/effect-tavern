@@ -52,7 +52,10 @@ export type ModelFailure = ModelError | NoModel | ConnectionError
 
 type Calls = ReturnType<typeof callsFor>
 /** What a call reports of what it asked: the theater product it generates, the products asked, what ran it, the task. */
-export type CallAbout = Pick<Extract<Event, { kind: "call" }>, "product" | "asks" | "mode" | "task">
+/** What a call reports of what it asked; `task` the one off-stage job this runtime runs by name (the log keeps any). */
+export type CallAbout = Pick<Extract<Event, { kind: "call" }>, "product" | "asks" | "mode"> & {
+  readonly task?: "dream"
+}
 type ObjectSchema = Schema.Top & Schema.Constraint & Schema.ConstraintDecoder<unknown>
 
 /** The models a capability may ask and how each call is made and reported (pipeline/calls.ts, bound to the run's

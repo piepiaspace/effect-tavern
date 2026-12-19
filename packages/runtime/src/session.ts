@@ -95,7 +95,9 @@ export type Event =
       product?: string // the theater product this call generates
       asks?: readonly Asked[] // record: the products the call asked for, as they were declared then
       mode?: TheaterMode // theater: what ran it
-      task?: "dream" // direct: keeping the branch's notes, not motifs
+      // direct: the job by name ("dream": keeping the branch's notes; none: motifs). The log outlives a job: a call filed
+      // under one since retired keeps the name it ran under, and a reader shows a name it does not know as it is
+      task?: string
       via?: "decision"
       model?: string
       fault?: Fault

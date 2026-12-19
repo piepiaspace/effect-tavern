@@ -14,6 +14,7 @@ import type { Line } from "../decision.ts"
 import type { BlockedBackoff } from "./backoff.ts"
 import type { CallEmit } from "./events.ts"
 import type { Event, Phase } from "../session.ts"
+import type { CallAbout } from "../capabilities/env.ts"
 
 const stoppedError = () => new Error("the run was stopped")
 
@@ -121,8 +122,6 @@ const sendingOf = () => {
   }
 }
 
-/** What a call reports of what it asked. */
-type AskMeta = Pick<Extract<Event, { kind: "call" }>, "product" | "asks" | "mode" | "task">
 /** What a narrate call under tool delivery reports beside its messages: the tool as sent, and the wrap when it wrapped. */
 export type DeliveryMeta = Partial<Pick<Extract<Event, { kind: "call" }>, "deliver" | "tool" | "wrap" | "cache">>
 export interface ModelServices {
@@ -152,7 +151,7 @@ export const callsFor = ({ model: modelFor, decision: decisionFor, hat }: ModelS
     })
   /** A stage's model, which sends no request once the run is stopped: a stage cut by a Stop can be on its way to
    *  its call (a record starting beside a theater) when the Stop lands, and the call never leaves. */
-  const resolveModel = (phase: Phase, emit: CallEmit, about?: AskMeta) =>
+  const resolveModel = (phase: Phase, emit: CallEmit, about?: CallAbout) =>
     configured(() => modelFor(phase, emit.observe(phase))).pipe(
       Effect.tapError((e) => emit({ ...failedCall(phase, [], undefined, Date.now(), e), ...about })),
       Effect.map((M) => unlessStopped(M, emit.stopped)),
@@ -171,7 +170,7 @@ export const callsFor = ({ model: modelFor, decision: decisionFor, hat }: ModelS
     phase: Phase,
     schema: S,
     messages: (model: Model) => Message[],
-    about?: AskMeta & {
+    about?: CallAbout & {
       readonly resolved?: Model
       readonly validate?: (value: S["Type"]) => void
       /** Asked in words, with no response format (`spokenObject`). */
@@ -339,7 +338,7 @@ export const callsFor = ({ model: modelFor, decision: decisionFor, hat }: ModelS
     phase: "lookup" | "direct" | "record",
     messages: (model: Model) => Message[],
     options: StageOptions,
-    about?: AskMeta & {
+    about?: CallAbout & {
       readonly extraUsage?: () => Usage
       readonly resolved?: Model
     },

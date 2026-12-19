@@ -11,22 +11,29 @@ import { latest } from "../src/sqlite-schema.ts"
 import { dehydrateCall } from "../src/stored-call.ts"
 // v33 → v34 (sqlite-story-policy.ts `migrateRecentWindow`, #350): the install's ceiling is the recent transcript's and
 // the only one, kept in whatever shape it is stored; a story's own goes with its column; the prose handoff goes off
-// every node, and the direct calls that wrote one with it, their stored payloads collected.
+// every node. The calls the retired handoff made stay as they were filed: the call log is evidence that ages out on its
+// own (sqlite-calls.ts `traced`), not the migration's to cut short.
 
 const pair = { default: { provider: "p", model: "m" } }
 const told = "她站在十年前分别的栈桥上。".repeat(16) // long enough to be stored as a blob beside its call
 
-/** A direct call as the store files it (sqlite-calls.ts), its long text in the blob table. */
-const filed = (db: Database, node: number, task: "handoff" | "dream") => {
-  const { envelope, objects } = dehydrateCall({
+/** A direct call as the runtime reported it under `task`: its own answer, and a reference text it shares with every
+ *  other call (one blob for all). `escaped`: it carries a key the store's envelope reserves, so it is filed escaped. */
+const direct = (task: string, escaped = false) =>
+  ({
     kind: "call",
     phase: "direct",
-    msgs: [],
+    msgs: [{ role: "user", content: told }],
     out: { [task]: `${task}:${told}` },
     usage: { input: 1, output: 1 },
     ms: 1,
     task,
-  } as unknown as Call)
+    ...(escaped && { $text: "kept as it was written" }),
+  }) as unknown as Call
+
+/** A call as the store files it (sqlite-calls.ts), its long text in the blob table. */
+const filed = (db: Database, node: number, call: Call) => {
+  const { envelope, objects } = dehydrateCall(call)
   db.query("insert into call(story,node,json) values(1,?,?)").run(node, JSON.stringify(envelope))
   const seq = db.query("select max(seq) from call").values()[0][0] as number
   for (const [hash, body] of objects) {
@@ -41,7 +48,8 @@ const filed = (db: Database, node: number, task: "handoff" | "dream") => {
 }
 
 /** A library at v33 (the story's own `budget` column back) with the routing row `routing` (none: no row), a story whose
- *  own ceiling is set, a node carrying a handoff beside one that never did, and a handoff and a dream call; opened. */
+ *  own ceiling is set, a node carrying a handoff beside one that never did, the handoff's calls (one filed escaped) and
+ *  a dream's; opened. */
 const opened = (routing: Record<string, unknown> | undefined) => {
   const dir = mkdtempSync(join(tmpdir(), "tavern-recent-window-"))
   const file = join(dir, "tavern.db")
@@ -56,15 +64,25 @@ const opened = (routing: Record<string, unknown> | undefined) => {
     const plain = { input: { text: "继续" }, prose: "潮声。" }
     db.query("insert into node(story,id,parent,json) values(1,0,null,?)").run(JSON.stringify(handed))
     db.query("insert into node(story,id,parent,json) values(1,1,0,?)").run(JSON.stringify(plain))
-    const [handoffBlob] = filed(db, 0, "handoff")
-    const [dreamBlob] = filed(db, 1, "dream")
+    const calls = { 0: [direct("handoff"), direct("handoff", true)], 1: [direct("dream")] }
+    for (const [node, cs] of Object.entries(calls)) for (const c of cs) filed(db, Number(node), c)
+    const stored = () => ({
+      calls: db.query("select story, node, json from call order by seq").values(),
+      refs: db.query("select seq, hash from call_ref order by seq, hash").values(),
+      blobs: db.query("select hash, body from blob order by hash").values(),
+    })
+    const before = stored()
     const routingBefore = db.query("select json from routing").values()
     db.close()
 
     const data = open(file)
     let read
     try {
-      read = { routing: data.routing.read(), story: data.stories.get(StoryId.make(1)) }
+      read = {
+        routing: data.routing.read(),
+        story: data.stories.get(StoryId.make(1)),
+        trace: data.calls(StoryId.make(1)).list(),
+      }
     } finally {
       data.close()
     }
@@ -79,12 +97,13 @@ const opened = (routing: Record<string, unknown> | undefined) => {
         nodes: raw.query("select id, json from node order by id").values() as [number, string][],
         handed,
         plain,
-        tasks: (raw.query("select json from call order by seq").values() as [string][]).map(
-          ([json]) => (JSON.parse(json) as { call: { task: string } }).call.task,
-        ),
-        blobs: [handoffBlob, dreamBlob].map(
-          (h) => raw.query("select count(*) from blob where hash = ?").values(h)[0][0],
-        ),
+        calls,
+        before,
+        after: {
+          calls: raw.query("select story, node, json from call order by seq").values(),
+          refs: raw.query("select seq, hash from call_ref order by seq, hash").values(),
+          blobs: raw.query("select hash, body from blob order by hash").values(),
+        },
       }
     } finally {
       raw.close()
@@ -112,7 +131,7 @@ test("v34 keeps the install's ceiling in every stored shape and drops the story'
   }
 })
 
-test("v34 takes the handoff off every node and the calls that wrote one, their blobs collected", () => {
+test("v34 takes the handoff off every node and leaves every filed call as it was", () => {
   const r = opened(pair)
   const { handoff: _, ...rest } = r.handed
   assert.deepEqual(
@@ -123,6 +142,17 @@ test("v34 takes the handoff off every node and the calls that wrote one, their b
     ],
   )
   assert.equal(r.nodes[1][1], JSON.stringify(r.plain), "a node that never had a handoff is not rewritten")
-  assert.deepEqual(r.tasks, ["dream"], "the dream's call stays, the handoff's goes")
-  assert.deepEqual(r.blobs, [0, 1], "the handoff call's payload collected, the dream's kept")
+  const envelopes = r.before.calls.map(([, , json]) => JSON.parse(json as string) as { call: object })
+  assert.deepEqual(
+    envelopes.map((e) => "$esc" in e.call),
+    [false, true, false],
+    "one of the handoff's calls filed escaped",
+  )
+  // the retired task's calls, plain and escaped, their own payloads and the one they share with the dream: all kept
+  assert.deepEqual(r.after, r.before, "the call log, its refs and its blobs untouched")
+  assert.deepEqual(
+    r.trace,
+    r.calls,
+    "the Inspector's trace reads every call back whole, the retired task's by its name",
+  )
 })

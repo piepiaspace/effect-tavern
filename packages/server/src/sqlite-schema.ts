@@ -160,7 +160,8 @@ const steps: readonly (string | ((db: Database) => void))[] = [
   // policy as the only switch (the dreaming switches go), and the window's budget as the player's ceiling in tokens (the
   // fold threshold goes)
   (db) => [migrateCausalNodes, migrateToldSearch, migrateStoryPolicy, migrateWindowBudget].forEach((step) => step(db)),
-  // #350: the install's ceiling is the recent transcript's and the only one (a story's own goes); the handoff goes
+  // #350: the install's ceiling is the recent transcript's and the only one (a story's own goes); the handoff goes off
+  // every node, the calls it made kept as filed
   migrateRecentWindow,
 ]
 export const latest = baseline + steps.length
