@@ -1,7 +1,7 @@
 // The native reader draws a run's prose at reading speed (reveal.ts) while the store has it whole: whole units a frame,
 // CJK closing punctuation kept with its character, one unit on waking after a pause, idle when caught up; a node that
-// lands first waits under the draft until it is drawn and its last units have blurred in; a covered reader or a hidden
-// page draws at once.
+// lands first waits under the draft until it is drawn and its last units have blurred in; a covered reader draws all on
+// its next frame, a hidden page at once.
 import { test } from "vite-plus/test"
 import { NodeId } from "@effect-tavern/runtime/src/ids.ts"
 import * as L from "@effect-tavern/runtime/src/log.ts"
@@ -95,8 +95,10 @@ test("a covered reader and a hidden page draw at once", () => {
   apply({ kind: "delta", part: { type: "text-delta", id: "c1", text: "一二三" } })
   assert.equal(shown(), "")
   setReaderCovered(true)
-  assert.equal(shown(), "一二三")
+  tick()
+  assert.equal(shown(), "一二三", "covered: its next frame draws all")
   apply({ kind: "delta", part: { type: "text-delta", id: "c2", text: "四五" } })
+  tick()
   assert.equal(shown(), "一二三四五")
   setReaderCovered(false)
   apply({ kind: "delta", part: { type: "text-delta", id: "c3", text: "六" } })
@@ -104,6 +106,7 @@ test("a covered reader and a hidden page draw at once", () => {
   drawAtOnce() // the page went hidden
   assert.equal(shown(), "一二三四五六")
   apply({ kind: "change", revision: "r.1", head: NodeId.make(4), node: node(4, 3, "一二三四五六") })
-  assert.equal(registry.get(shownDraft), null, "drawn: the node takes its place at once")
+  tick()
+  assert.equal(registry.get(shownDraft), null, "drawn: the node takes its place on the next frame")
   apply({ kind: "streamEnd" })
 })
