@@ -19,7 +19,7 @@ const asked: string[] = []
   createElement: () => ({ innerHTML: "", textContent: "" }),
 }
 const { runReaderControl } = await import("../src/frontend/snapshot.ts")
-const { mountFrontendHost } = await import("../src/frontend/host.ts")
+const { mountFrontendHost } = await import("@effect-tavern/runtime/src/frontend/host.ts")
 const { projectFrontendSnapshot } = await import("@effect-tavern/runtime/src/frontend/project.ts")
 const { run } = await import("../src/run-id.ts")
 const { registry } = await import("../src/atom.ts")

@@ -1,10 +1,5 @@
 import { committedTurn, readerLine } from "@effect-tavern/runtime/src/frontend/history.ts"
-import {
-  inFlightDraft,
-  isViewInteractive,
-  projectFrontendMedia,
-  projectFrontendSnapshot,
-} from "@effect-tavern/runtime/src/frontend/project.ts"
+import { inFlightDraft, isViewInteractive, snapshotAt } from "@effect-tavern/runtime/src/frontend/project.ts"
 import type {
   CommittedTurnView,
   FrontendControlSignal,
@@ -19,7 +14,7 @@ import type { NodeId } from "@effect-tavern/runtime/src/ids.ts"
 import type { CardView } from "@effect-tavern/runtime/src/library.ts"
 import { resolveCatalogUrl } from "@effect-tavern/runtime/src/media.ts"
 import type { TimelineNode as Node } from "@effect-tavern/runtime/src/projection.ts"
-import { compileState, fieldMeta, type CompiledState } from "@effect-tavern/runtime/src/state.ts"
+import { compileState, type CompiledState } from "@effect-tavern/runtime/src/state.ts"
 import { Schema } from "effect"
 import { createMemo, flush } from "solid-js"
 import { read } from "../bridge.ts"
@@ -44,7 +39,7 @@ import { theme } from "../theme.ts"
 import { callStory } from "../route.ts"
 import { responseValue } from "../response.ts"
 import * as wire from "../wire.ts"
-import { RpcRefused, type RpcAnswer } from "./host.ts"
+import { RpcRefused, type RpcAnswer } from "@effect-tavern/runtime/src/frontend/host.ts"
 
 // The wire history exposes IDs as plain numbers; keep the browser import type-only and validate before map lookup.
 const nodeIdFromWire = Schema.Natural.pipe(Schema.brand("NodeId"))
@@ -134,39 +129,30 @@ export const buildNodeSnapshot = (input: {
 }): FrontendSnapshot => {
   const node = input.node
   const compiled = compiledStateFor(input.card)
-  // an empty story: the card's starting state and what its code derives from it, as the story's host read them
-  const start = node ? undefined : registry.get(emptyStory)
-  const state = node ? (node.state ?? {}) : (start?.state ?? compiled?.initial ?? {})
-  const derived = node ? (node.derived ?? {}) : (start?.derived ?? {})
-  const meta = compiled ? fieldMeta(compiled, state) : {}
-  const media = projectFrontendMedia({
-    catalogs: input.card.catalogs,
-    nodeMedia: node?.media,
-    ...(node && { nodeId: node.id }),
-    resolveTarget: (target) => toAbsoluteMediaUrl(resolveCatalogUrl(input.card.catalogs, target, input.card.assets)),
-  })
   const last = input.line?.at(-1)
   const turnView = !node
     ? null
     : last?.id === node.id
       ? last
       : committedTurn(node, input.number ?? floorOf(registry.get(log).nodes, node.id), siblingsOf(node))
-  return projectFrontendSnapshot({
+  return snapshotAt({
     view: input.view,
+    node,
+    ...(compiled && { compiledState: compiled }),
+    // an empty story: the card's starting state and what its code derives from it, as the story's host read them
+    ...(!node && { empty: registry.get(emptyStory) }),
+    ...(input.card.catalogs && { catalogs: input.card.catalogs }),
+    resolveTarget: (target) => toAbsoluteMediaUrl(resolveCatalogUrl(input.card.catalogs, target, input.card.assets)),
     latest: input.latest,
     interactive: input.interactive,
     status: input.status,
     revision: registry.get(revision) ?? "",
-    state,
-    derived,
-    meta,
     turn: turnView,
     draft: null,
     ...(input.view.history !== undefined && {
       history: input.line ?? (node ? lineTo(registry.get(log).nodes, node.id) : []),
     }),
     names: namesOf(input.card),
-    media,
     composer: input.composer,
     scheme: theme(),
   })
@@ -327,16 +313,22 @@ export const runReaderRpc = async (
 ): Promise<RpcAnswer> => {
   if (call.method === "previewAct")
     return { value: await previewAct(call, ctx.card, readerSnapshot(ctx.view, ctx.card).state) }
-  if (call.method !== "command") throw new RpcRefused("unknown-method")
+  if (call.method !== "command") throw new RpcRefused({ message: "unknown-method" })
   try {
     await turn.perform(call.command, signal)
   } catch (e) {
     const code = e instanceof Error && "code" in e && typeof e.code === "string" ? e.code : undefined
     const message = e instanceof Error ? e.message : String(e)
-    if (code !== "stale-revision") throw new RpcRefused(message, code)
+    if (code !== "stale-revision") throw new RpcRefused({ message, ...(code !== undefined && { code }) })
     await wire.fetchNodes()
     flush()
-    throw new RpcRefused(message, code, registry.get(revision) ?? undefined, readerSnapshot(ctx.view, ctx.card))
+    const at = registry.get(revision)
+    throw new RpcRefused({
+      message,
+      code,
+      ...(at !== null && { revision: at }),
+      snapshot: readerSnapshot(ctx.view, ctx.card),
+    })
   }
   flush()
   return { snapshot: readerSnapshot(ctx.view, ctx.card) }

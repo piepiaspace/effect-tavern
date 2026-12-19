@@ -19,7 +19,8 @@
     "./context/effect": "./src/context/effect.ts",
     "./story": "./src/story/index.ts",
     "./story/effect": "./src/story/effect.ts",
-    "./sandbox": "./src/sandbox.ts"
+    "./sandbox": "./src/sandbox.ts",
+    "./frontend": "./src/frontend.ts"
   },
   "scripts": {
     "test": "bun --bun vp test run --root ../.. --project sdk",

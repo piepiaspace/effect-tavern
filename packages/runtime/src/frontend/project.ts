@@ -227,6 +227,33 @@ export const projectFrontendSnapshot = (input: ProjectSnapshotInput): FrontendSn
   }
 }
 
+/** A view's snapshot where a story stands, as every host assembles it (the client's reader, the CLI preview, an SDK
+ *  host): on a node, its state, derived and media; on an empty story (no node), the starting state the story's timeline
+ *  gives (`empty`), else the state's initial. */
+export interface SnapshotAtInput extends Omit<ProjectSnapshotInput, "state" | "derived" | "meta" | "media"> {
+  readonly node: TimelineNode | undefined
+  readonly compiledState?: CompiledState
+  readonly empty?: EmptyStory
+  readonly catalogs?: readonly Catalog[]
+  /** A catalog item's address for the page (projectFrontendMedia). */
+  readonly resolveTarget?: (target: MediaVariantTarget) => string | undefined
+}
+export const snapshotAt = ({ node, compiledState, empty, catalogs, resolveTarget, ...rest }: SnapshotAtInput) => {
+  const state = node ? (node.state ?? {}) : (empty?.state ?? compiledState?.initial ?? {})
+  return projectFrontendSnapshot({
+    ...rest,
+    state,
+    derived: node ? (node.derived ?? {}) : (empty?.derived ?? {}),
+    meta: compiledState ? fieldMeta(compiledState, state) : {},
+    media: projectFrontendMedia({
+      catalogs,
+      nodeMedia: node?.media,
+      ...(node && { nodeId: node.id }),
+      ...(resolveTarget && { resolveTarget }),
+    }),
+  })
+}
+
 /** The run in flight as a view sees it: under `parentId` at the floor after `parentNumber` (0 for a root), its node
  *  once `pending` is written (`history.ts` `readerLine`), with what that node's facts emitted and told so far. */
 export const inFlightDraft = (input: {
@@ -294,13 +321,6 @@ const PREVIEW_REVISION = "preview"
  *  from the inline ones. */
 export const previewFrontendViews = (input: FrontendPreviewInput): readonly FrontendViewReport[] => {
   const node = input.node
-  const media = projectFrontendMedia({
-    catalogs: input.catalogs,
-    nodeMedia: node?.media,
-  })
-  const state = node ? (node.state ?? {}) : (input.empty?.state ?? input.compiledState.initial)
-  const derived = node?.derived ?? input.empty?.derived ?? {}
-  const meta = fieldMeta(input.compiledState, state)
   const { line } = readerLine(input.history ?? (node ? [node] : []))
   const turn = line.at(-1) ?? null
   const head = node ? input.head : true
@@ -332,19 +352,19 @@ export const previewFrontendViews = (input: FrontendPreviewInput): readonly Fron
           : undefined)
     const mounted = reason === undefined
     const snapshot = mounted
-      ? projectFrontendSnapshot({
+      ? snapshotAt({
           view,
+          node,
+          compiledState: input.compiledState,
+          ...(input.empty && { empty: input.empty }),
+          ...(input.catalogs && { catalogs: input.catalogs }),
           latest: head,
           interactive: isViewInteractive(view, { head }),
           status: { phase: "idle", busy: false, streaming: false, runId: null },
           revision: PREVIEW_REVISION,
-          state,
-          derived,
-          meta,
           turn,
           ...(view.history !== undefined && { history: historyWindow(line, view.history) }),
           names: input.names,
-          media,
         })
       : undefined
     return {

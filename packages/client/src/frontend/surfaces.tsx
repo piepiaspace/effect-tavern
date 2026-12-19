@@ -21,7 +21,12 @@ import { createEffect, createMemo, createSignal, For, onSettled, Show, untrack }
 import { openLightbox } from "../lightbox.tsx"
 import { updateComposition } from "../composition.ts"
 import { registry } from "../atom.ts"
-import { mountFrontendHost, observeViewport, type FrontendHostSession, type RpcAnswer } from "./host.ts"
+import {
+  mountFrontendHost,
+  type FrontendHostSession,
+  type RpcAnswer,
+} from "@effect-tavern/runtime/src/frontend/host.ts"
+import { observeViewport } from "./viewport.ts"
 import { buildNodeSnapshot, floorOf, runReaderControl } from "./snapshot.ts"
 import { log } from "../turn-state.ts"
 

@@ -1,4 +1,9 @@
-import { foldHistory, historyDelta, historyWindow, isEmptyDelta } from "@effect-tavern/runtime/src/frontend/history.ts"
+// The host's half of the view protocol (protocol.ts): what any page that mounts a view's document (buildFrontendDocument)
+// runs beside it, the client's reader one caller among others. It hands the frame its port, keeps what the view holds
+// (its snapshot, its history window, the draft's text) and sends what changed, a frame at a time; runs the view's calls
+// one at a time, its snapshot flushed before each answer; and passes a control (a stop, a skip) on at once.
+import { Deferred, Effect, Exit, FiberHandle, FiberSet, JsonPatch, Option, Schema, Scope, Semaphore } from "effect"
+import { foldHistory, historyDelta, historyWindow, isEmptyDelta } from "./history.ts"
 import {
   decodeGuestMessage,
   type CommittedTurnView,
@@ -11,9 +16,18 @@ import {
   type HostToGuestMessage,
   type InFlightDraftView,
   type SnapshotReason,
-} from "@effect-tavern/runtime/src/frontend/protocol.ts"
-import type { ViewHistory } from "@effect-tavern/runtime/src/frontend/schema.ts"
-import { Deferred, Effect, Exit, FiberHandle, FiberSet, JsonPatch, Option, Scope, Semaphore, type Schema } from "effect"
+} from "./protocol.ts"
+import type { ViewHistory } from "./schema.ts"
+
+/** The frame a view's document is loaded into, as the host reads it: an `<iframe>` (its `srcdoc` the document), or
+ *  anything that loads a document and posts to it the same way. */
+export interface FrontendFrame {
+  readonly contentWindow: {
+    readonly postMessage: (message: unknown, targetOrigin: string, transfer: MessagePort[]) => void
+  } | null
+  readonly addEventListener: (type: "load", listener: () => void) => void
+  readonly removeEventListener: (type: "load", listener: () => void) => void
+}
 
 /** What a view's call answers: a command's snapshot after it, a read's value (`previewAct`). */
 export interface RpcAnswer {
@@ -23,16 +37,12 @@ export interface RpcAnswer {
 
 /** A call refused: its code (`stale-revision`, `busy`, `rejected`, …), where the story stands when stale, and the
  *  snapshot of it the view is given before the refusal reaches it. */
-export class RpcRefused extends Error {
-  constructor(
-    message: string,
-    readonly code?: string,
-    readonly revision?: string,
-    readonly snapshot?: FrontendSnapshot,
-  ) {
-    super(message)
-  }
-}
+export class RpcRefused extends Schema.TaggedError<RpcRefused>()("tavern/RpcRefused", {
+  message: Schema.String,
+  code: Schema.optionalKey(Schema.String),
+  revision: Schema.optionalKey(Schema.String),
+  snapshot: Schema.optionalKey(Schema.declare((u): u is FrontendSnapshot => typeof u === "object" && u !== null)),
+}) {}
 
 export interface FrontendHostHandlers {
   readonly viewId: string
@@ -63,18 +73,24 @@ export interface FrontendHostSession {
   readonly close: () => void
 }
 
+/** A page's next frame; outside a page (a test, a worker), the next task. */
+const frames = globalThis as {
+  readonly requestAnimationFrame?: (f: () => void) => number
+  readonly cancelAnimationFrame?: (id: number) => void
+}
 const nextFrame = Effect.callback<void>((resume) => {
-  if (typeof requestAnimationFrame !== "function") {
+  const { requestAnimationFrame: request, cancelAnimationFrame: cancel } = frames
+  if (!request || !cancel) {
     const id = setTimeout(() => resume(Effect.void), 0)
     return Effect.sync(() => clearTimeout(id))
   }
-  const id = requestAnimationFrame(() => resume(Effect.void))
-  return Effect.sync(() => cancelAnimationFrame(id))
+  const id = request(() => resume(Effect.void))
+  return Effect.sync(() => cancel(id))
 })
 
 const sameJson = (a: unknown, b: unknown): boolean => a === b || JSON.stringify(a) === JSON.stringify(b)
 
-/** Single outbound seam: immune to Solid store / projection Proxy objects that fail Structured Clone. */
+/** Single outbound seam: a value Structured Clone refuses (a host's reactive proxy) goes as its JSON. */
 const postToPort = (port: MessagePort, msg: HostToGuestMessage): void => {
   try {
     port.postMessage(msg)
@@ -86,13 +102,13 @@ const postToPort = (port: MessagePort, msg: HostToGuestMessage): void => {
 type SnapshotMessage = Extract<HostToGuestMessage, { kind: "snapshot" }>
 
 /**
- * Scoped Effect v4 host controller for a single sandboxed `<iframe>`.
+ * The host of one view's frame.
  * Owns `MessageChannel`, `load` handshake, `Deferred` port readiness, `rAF`-coalesced outbound pump,
  * snapshot transition differ (`state:patch` / `theater:update` / the history delta), and a serialized RPC queue with
  * flush-before-ack. A `control` message (`tavern.stop()`) bypasses that queue: a stop waiting behind the command it
  * stops would never run.
  */
-export const mountFrontendHost = (iframe: HTMLIFrameElement, handlers: FrontendHostHandlers): FrontendHostSession => {
+export const mountFrontendHost = (iframe: FrontendFrame, handlers: FrontendHostHandlers): FrontendHostSession => {
   const scope = Effect.runSync(Scope.make())
   const readyPort = Effect.runSync(Deferred.make<MessagePort>())
   const pumpHandle = Effect.runSync(FiberHandle.make<void, never>().pipe(Scope.provide(scope)))
@@ -321,9 +337,11 @@ export const mountFrontendHost = (iframe: HTMLIFrameElement, handlers: FrontendH
               ? Effect.tryPromise({
                   try: (signal) => handlers.onRpc!(call, signal),
                   catch: (err) =>
-                    err instanceof RpcRefused ? err : new RpcRefused(err instanceof Error ? err.message : String(err)),
+                    err instanceof RpcRefused
+                      ? err
+                      : new RpcRefused({ message: err instanceof Error ? err.message : String(err) }),
                 })
-              : Effect.fail(new RpcRefused("rpc-unavailable"))
+              : Effect.fail(new RpcRefused({ message: "rpc-unavailable" }))
         const ack = (m: Extract<HostToGuestMessage, { kind: "ack" }>) => {
           if (!closed) postToPort(port, m)
         }
@@ -457,39 +475,4 @@ const merged = (a: HistoryDelta, b: HistoryDelta): Pick<HistoryDelta, "dropped" 
   const dropped = [...a.dropped, ...b.dropped.filter((id) => !added.has(id))]
   for (const id of dropped) amended.delete(id)
   return { to: b.to, dropped, amended: [...amended.values()], added: [...keptAdded, ...b.added] }
-}
-
-// ───────── Shared Single IntersectionObserver Viewport Pool ─────────
-
-const callbacks = new WeakMap<Element, (inView: boolean) => void>()
-let sharedObserver: IntersectionObserver | null = null
-
-const getSharedObserver = (): IntersectionObserver | null => {
-  if (typeof IntersectionObserver !== "function") return null
-  if (!sharedObserver) {
-    sharedObserver = new IntersectionObserver(
-      (entries) => {
-        for (const entry of entries) {
-          callbacks.get(entry.target)?.(entry.isIntersecting)
-        }
-      },
-      { rootMargin: "600px 0px" },
-    )
-  }
-  return sharedObserver
-}
-
-/** Observes visibility of a historical `turn`/`past` view slot via the single shared `IntersectionObserver`. */
-export const observeViewport = (el: Element, onChange: (inView: boolean) => void): (() => void) => {
-  const obs = getSharedObserver()
-  if (!obs) {
-    onChange(true)
-    return () => {}
-  }
-  callbacks.set(el, onChange)
-  obs.observe(el)
-  return () => {
-    obs.unobserve(el)
-    callbacks.delete(el)
-  }
 }
