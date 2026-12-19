@@ -6,8 +6,10 @@ import { applyPatch } from "./state.ts"
 // checks it.
 
 /** A stored patch replayed over its parent's state as it is now. A fact on an ancestor (a record rerun, a setField) is
- *  never refused for what came after it, so an op may meet a path that is gone: a `replace` whose key is gone adds
- *  it, an op whose parent is gone is skipped here and stays on its node, and the rest of the patch still lands. */
+ *  never refused for what came after it, so an op may meet a path that is gone: it is skipped here and stays on its
+ *  node, and the rest of the patch still lands. A `replace` whose key is gone is gone with it, never turned into an
+ *  `add`: the key may have left with a union branch the rerun switched or an array it shortened, and adding it back
+ *  would write a field the state's shape no longer has (spec/CausalFold.tla `Apply`). */
 export const replayPatch = (base: Schema.Json, patch: readonly JsonPatch.JsonPatchOperation[]): Schema.Json => {
   if (!patch.length) return base
   try {
@@ -18,12 +20,7 @@ export const replayPatch = (base: Schema.Json, patch: readonly JsonPatch.JsonPat
       try {
         cur = applyPatch(cur, [op])
       } catch {
-        if (op.op !== "replace") continue
-        try {
-          cur = applyPatch(cur, [{ ...op, op: "add" }])
-        } catch {
-          // the op's parent is gone: nothing of it stands
-        }
+        // the op's path is gone: nothing of it stands
       }
     }
     return cur
