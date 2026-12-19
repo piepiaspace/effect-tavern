@@ -166,24 +166,37 @@ export const runStageTools = (model: Model, initial: readonly Message[], options
       // The loop's document: the caller's, then each step's reply and tool results. A step's request marks the end of
       // the one before it (what that step wrote, read back now) and its own end (what the next step reads), so a
       // vendor that caches by breakpoint reads the whole prefix every step; the caller's own marks stand before them.
+      // The last step marks only the first: no request follows it, so a write at its end would be paid for, never read.
       const history: Message[] = [...initial]
+      const last = budget.maxSteps - 1
       let sentEnd = -1
-      const marked = () =>
-        history.map((m, i) => (i === sentEnd || i === history.length - 1 ? zoned(m, zoneOf(m) ?? "prefix") : m))
-      // A final probe has no subsequent request to consume its result. Leave tool choice automatic.
-      const finalTools: ToolSet =
-        budget.maxSteps > 1
-          ? Object.fromEntries(
-              Object.entries(tools).filter(
-                ([name]) => ("tool" in completion && name === completion.tool) || !options.tools[name].probe,
-              ),
-            )
-          : tools
+      const marked = (index: number) =>
+        history.map((m, i) =>
+          i === sentEnd || (index < last && i === history.length - 1) ? zoned(m, zoneOf(m) ?? "prefix") : m,
+        )
+      // Every step sends the same tools and the same automatic tool choice. The tool definitions open every vendor's
+      // cached prefix (and Anthropic keys the messages' cache on tool_choice too), so a last step that dropped its
+      // probes or forced its choice would read nothing back, though it carries the whole grown history. A probe's result
+      // needs a later request to read it, and the last step has none: there a probe is refused, not run, and the step's
+      // own trailing message, after its last breakpoint, says so.
+      const probes = Object.keys(options.tools).filter(
+        (name) => options.tools[name].probe && !("tool" in completion && name === completion.tool),
+      )
+      const closing: Message[] = probes.length
+        ? [
+            {
+              role: "user",
+              content: `This is the last step: ${probes.join(", ")} will not run, since nothing reads a result after it. ${
+                "tool" in completion ? `Call ${completion.tool} with your final result.` : "Answer in text."
+              }`,
+            },
+          ]
+        : []
       const cache = new Map<string, { signature: string; result: ToolResult }>()
       const ceiling = budget.maxTotalOutputTokens ?? Infinity
       let visible = 0
       const runStep = (index: number) =>
-        Effect.flatMap(cacheFor(model, marked(), options.call), (sent) =>
+        Effect.flatMap(cacheFor(model, [...marked(index), ...(index === last ? closing : [])], options.call), (sent) =>
           Effect.tryPromise({
             try: async (signal): Promise<StageOutcome | undefined> => {
               const messages = wireForModel(model, sent.messages)
@@ -192,7 +205,6 @@ export const runStageTools = (model: Model, initial: readonly Message[], options
               trace.push(step)
               emit({ kind: "request", step: index, messages })
               const started = Date.now()
-              const available = index === budget.maxSteps - 1 ? finalTools : tools
               const r = await generateText({
                 model: model.model,
                 ...settings(
@@ -204,7 +216,7 @@ export const runStageTools = (model: Model, initial: readonly Message[], options
                 maxOutputTokens: budget.maxOutputTokens ?? options.call?.maxOutputTokens ?? model.maxOutputTokens,
                 maxRetries: 0, // a retry is an explicit new attempt, never hidden from the budget/trace
                 messages,
-                tools: available,
+                tools,
                 abortSignal: signal,
               })
               signal.throwIfAborted()
@@ -260,7 +272,12 @@ export const runStageTools = (model: Model, initial: readonly Message[], options
                     "completion_blocked",
                     "Completion must be last, after successful preceding calls. Correct the errors and try again.",
                   )
-                } else if (previous && Object.hasOwn(available, call.toolName)) {
+                } else if (index === last && probes.includes(call.toolName)) {
+                  result = error(
+                    "last_step",
+                    `${call.toolName} does not run on the last step: nothing reads its result.`,
+                  )
+                } else if (previous && Object.hasOwn(tools, call.toolName)) {
                   result = copy(previous.result)
                   replayed = true
                 } else if (call.invalid) {
@@ -268,7 +285,7 @@ export const runStageTools = (model: Model, initial: readonly Message[], options
                     "invalid_tool_call",
                     call.error instanceof Error ? call.error.message : String(call.error),
                   )
-                } else if (!Object.hasOwn(available, call.toolName)) {
+                } else if (!Object.hasOwn(tools, call.toolName)) {
                   result = error("unknown_tool", `Unknown tool: ${call.toolName}`)
                 } else {
                   // Unexpected exceptions are fatal; only explicit validation results are recoverable.

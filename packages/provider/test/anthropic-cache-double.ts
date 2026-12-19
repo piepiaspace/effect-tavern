@@ -2,7 +2,9 @@
 // read 2026-12-18): at most 4 `cache_control` breakpoints (more is a 400), a 1h breakpoint never after a 5m one (a
 // 400), a breakpoint below the model's minimum cacheable prefix writes nothing, a write stores the prefix up to its
 // breakpoint, and a read looks back at most 20 positions from each breakpoint for a prefix an earlier request wrote
-// (a run of consecutive tool_use, or of tool_result, blocks counting as one position). Tokens are counted as 4 chars.
+// (a run of consecutive tool_use, or of tool_result, blocks counting as one position). What a change misses follows the
+// vendor's order `tools` → `system` → `messages`: a tool definition changed misses everything, a `tool_choice` changed
+// only the messages. Tokens are counted as 4 chars.
 // The usage it answers is what such a cache would bill: the proof a request READS what the one before it wrote.
 
 /** The 1,024-token floor (Claude Opus 4.8, Sonnet 5): stricter than the 512 of the 5.5 generation. */
@@ -83,7 +85,14 @@ export const anthropicCacheDouble = (answer: (body: any, index: number) => { con
     const keys: string[] = []
     const sizes: number[] = []
     let text = body.model as string
-    for (const { cache_control: _cc, ...b } of blocks) {
+    const firstMessage =
+      blocks.length -
+      (body.messages as { content: string | Block[] }[]).reduce(
+        (n, m) => n + (typeof m.content === "string" ? 1 : m.content.length),
+        0,
+      )
+    for (const [i, { cache_control: _cc, ...b }] of blocks.entries()) {
+      if (i === firstMessage) text += JSON.stringify(body.tool_choice ?? null)
       text += JSON.stringify(b)
       keys.push(text)
       sizes.push(tokens(text.length))

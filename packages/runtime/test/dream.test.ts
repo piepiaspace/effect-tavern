@@ -1292,10 +1292,12 @@ test("a probe assembling a valid nonempty DreamOutput from whole notes never adv
   const next = laid(t.s, { text: LONG }, t.root).node!.id
   await assert.rejects(drain(t.s.prepareDream(next)), /budget_exhausted: steps/)
   assert.equal(t.dreams.length, 8)
-  assert.match(JSON.stringify(t.dreams[7].prompt.at(-1)), /She knows.*Final step remaining/)
+  // the last step reads the probe before it, keeps every tool, and its own closing words say run_code will not run
+  assert.match(JSON.stringify(t.dreams[7].prompt.at(-2)), /She knows/)
+  assert.match(JSON.stringify(t.dreams[7].prompt.at(-1)), /last step: run_code will not run.*Call commit/)
   assert.deepEqual(
     t.dreams[7].tools?.map((t) => t.name),
-    ["commit"],
+    ["run_code", "commit"],
   )
   assert.equal(t.s.log.nodes.get(next)!.dreamt, undefined)
   assert.equal(t.s.log.nodes.get(next)!.noteOps, undefined)

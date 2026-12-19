@@ -301,16 +301,16 @@ test("lookup can commit directly against the native schema even with a complete 
   assert.deepEqual(out["budget"], { maxSteps: 4, stepTimeoutMs: 60000, timeoutMs: 90000, maxTotalOutputTokens: 8192 })
 })
 
-test("only commit is offered after the penultimate probe, even after text and a rejected commit", async () => {
+test("the last step keeps run_code on the wire and says it will not run, even after text and a rejected commit", async () => {
   const f = fixture(entries, (o, n) => {
     if (n === 0) return { text: "thinking" }
     if (n === 1) return deliver(["card:none"])
     if (n === 2) return runCode('return {deliver:["card:b"]}')
     assert.match(JSON.stringify(o.prompt), /invalid_commit/)
-    assert.match(JSON.stringify(o.prompt.at(-1)), /Final step remaining.*commit/)
+    assert.match(JSON.stringify(o.prompt.at(-1)), /last step: run_code will not run.*Call commit/)
     assert.deepEqual(
       o.tools?.map((t) => t.name),
-      ["commit"],
+      ["run_code", "commit"],
     )
     return deliver(["card:a"])
   })

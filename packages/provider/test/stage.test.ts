@@ -442,7 +442,7 @@ test("reasoning is reported in full but consumes no visible budget or implicit r
   assert.equal(out.usage.reasoning, 9000)
 })
 
-test("the final request omits probe tools with automatic choice and never executes an unadvertised probe", async () => {
+test("the last request keeps every tool and the automatic choice, says its probes will not run, and refuses one", async () => {
   for (const finish of [true, false]) {
     let probes = 0
     const { model, requests } = script([[call("p", "inspect")], [call("last", finish ? "settle" : "inspect")]])
@@ -455,13 +455,37 @@ test("the final request omits probe tools with automatic choice and never execut
       budget: { maxSteps: 2 },
     })
     assert.deepEqual(
-      requests.map((r) => r.tools?.map((t) => t.name)),
-      [["inspect", "settle"], ["settle"]],
+      requests.map((r) => [r.tools?.map((t) => t.name), r.toolChoice?.type]),
+      [
+        [["inspect", "settle"], "auto"],
+        [["inspect", "settle"], "auto"],
+      ],
     )
-    assert.equal(requests[1].toolChoice?.type, "auto")
+    // the closing words are the last request's own, after everything the first one sent
+    assert.doesNotMatch(JSON.stringify(requests[0].prompt), /last step/)
+    assert.match(JSON.stringify(requests[1].prompt.at(-1)), /last step: inspect will not run.*Call settle/)
     assert.equal(probes, 1)
-    assert.equal(out.status, finish ? "completed" : "budget_exhausted")
+    if (finish) assert.equal(out.status, "completed")
+    else {
+      assert.deepEqual(out.status === "budget_exhausted" && out.reason, "steps")
+      assert.deepEqual(out.trace[1].calls[0].result, {
+        ok: false,
+        code: "last_step",
+        message: "inspect does not run on the last step: nothing reads its result.",
+      })
+    }
   }
+  // a loop of one step is its own last; a text completion is told to answer
+  let probes = 0
+  const { model, requests } = script([[call("only", "inspect")]])
+  const out = await run(model, {
+    tools: { inspect: { ...stageTool(empty, "read", async () => ({ ok: true, value: ++probes })), probe: true } },
+    completion: { text: true },
+    budget: { maxSteps: 1 },
+  })
+  assert.match(JSON.stringify(requests[0].prompt.at(-1)), /last step: inspect will not run.*Answer in text/)
+  assert.equal(probes, 0)
+  assert.equal(out.status, "budget_exhausted")
 })
 
 it.effect("a new step gets a fresh timeout without resetting the whole deadline", () =>

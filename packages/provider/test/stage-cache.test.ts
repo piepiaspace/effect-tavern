@@ -1,7 +1,9 @@
 // A tool loop on the Anthropic wire, its cache read off the request bodies (#348 Cut 4): an offstage-shaped document
 // (a short static head, tens of thousands of chars of reference, the stage's input) driven 8 steps against a double
-// that caches as the vendor documents it (anthropic-cache-double.ts). Each step after the first must carry a breakpoint
-// at or after the end of what the step before sent, and so read it; under `oneshot` nothing is written.
+// that caches as the vendor documents it (anthropic-cache-double.ts). Its probe is a probe, as the real lookup and dream
+// loops' run_code is. Each step after the first must carry a breakpoint at or after the end of what the step before sent,
+// and so read it; the last step reads the whole prefix the step before wrote and writes none, since no step reads after
+// it; under `oneshot` nothing is written.
 import { test } from "vite-plus/test"
 import assert from "node:assert/strict"
 import { Effect, Schema } from "effect"
@@ -45,10 +47,13 @@ const loop = (cadence: CallCadence, cache?: CacheMode) => {
   return Effect.runPromise(
     runStageTools(model, document, {
       tools: {
-        probe: stageTool(Schema.Struct({ key: Schema.String }), "Probe a key", async ({ key }) => ({
-          ok: true,
-          value: `${key}: ${"the lamp by the door is lit; ".repeat(12)}`,
-        })),
+        probe: {
+          ...stageTool(Schema.Struct({ key: Schema.String }), "Probe a key", async ({ key }) => ({
+            ok: true,
+            value: `${key}: ${"the lamp by the door is lit; ".repeat(12)}`,
+          })),
+          probe: true,
+        },
         finish: stageTool(Schema.Struct({ summary: Schema.String }), "Finish", async ({ summary }) => ({
           ok: true,
           value: summary,
@@ -82,11 +87,45 @@ for (const [cadence, cache] of [
       assert.ok(usages[n].input < 400, `step ${n}: ${JSON.stringify(usages[n])}`)
       assert.equal(out.trace[n].usage?.cacheRead, usages[n].cacheRead)
     }
+    // every step but the last writes the end of what it sent; the last reads all the step before sent and writes nothing
+    const last = STEPS - 1
+    const whole = (u: (typeof usages)[number]) => u.input + u.cacheRead + u.cacheWrite
+    for (let n = 0; n < last; n++) assert.ok(usages[n].cacheWrite > 0, `step ${n}: ${JSON.stringify(usages[n])}`)
+    assert.equal(usages[last].cacheRead, whole(usages[last - 1]), JSON.stringify(usages.slice(-2)))
+    assert.equal(usages[last].cacheWrite, 0)
+    const sentBefore = blocksOf(bodies[last - 1]).length
+    assert.ok(breakpointsOf(bodies[last]).every((m) => m.at < sentBefore))
+    assert.deepEqual(bodies[last].tools, bodies[0].tools)
     // the head keeps the connection's TTL in a session, and the rest the short one
     const ttls = breakpointsOf(bodies[STEPS - 1]).map((m) => m.ttl)
     assert.deepEqual(ttls[0], cadence === "session" && cache === "1h" ? "1h" : "5m")
     assert.ok(ttls.slice(1).every((t) => t === "5m"))
   })
+
+test("the double misses as the vendor does: a tool changed misses everything, a tool_choice changed only the messages", async () => {
+  const { fetch, usages } = anthropicCacheDouble(() => ({ content: [{ type: "text", text: "ok" }], stop: "end_turn" }))
+  const mark = { type: "ephemeral" }
+  const body = (tools: object[], toolChoice?: object) => ({
+    model: "claude-sonnet-5",
+    tools,
+    ...(toolChoice && { tool_choice: toolChoice }),
+    system: [{ type: "text", text: reference, cache_control: mark }],
+    messages: [{ role: "user", content: [{ type: "text", text: reference, cache_control: mark }] }],
+  })
+  const tool = (name: string) => ({ name, description: name, input_schema: { type: "object" } })
+  for (const b of [
+    body([tool("probe"), tool("finish")]),
+    body([tool("probe"), tool("finish")]),
+    body([tool("probe"), tool("finish")], { type: "none" }),
+    body([tool("finish")]),
+  ])
+    await fetch("https://api.example", { method: "POST", body: JSON.stringify(b) })
+  const [first, same, choice, dropped] = usages
+  assert.equal(first.cacheRead, 0)
+  assert.equal(same.cacheWrite, 0)
+  assert.ok(choice.cacheRead > 0 && choice.cacheRead < same.cacheRead && choice.cacheWrite > 0)
+  assert.equal(dropped.cacheRead, 0)
+})
 
 test("a oneshot loop writes no breakpoint", async () => {
   const { out, bodies, usages } = await loop("oneshot")
