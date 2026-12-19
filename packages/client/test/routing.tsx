@@ -12,7 +12,7 @@ import { cards, hats, providers, routing } from "../src/library.ts"
 import { registry } from "../src/atom.ts"
 import type { Routing } from "@effect-tavern/runtime/src/session.ts"
 import type { Hat } from "@effect-tavern/runtime/src/fragment.ts"
-import { windowBudget } from "@effect-tavern/runtime/src/budget.ts"
+import { APP_DEFAULT_RECENT_TOKENS, windowBudget } from "@effect-tavern/runtime/src/budget.ts"
 import { buildPreviewRequest, getPromptTreeMemory } from "../src/prompt-tree-state.ts"
 import { createBrowserFixture } from "./fixture-runner.ts"
 import { quiet, tracked, until } from "./settle.ts"
@@ -82,7 +82,13 @@ globalThis.fetch = tracked(async (input: RequestInfo | URL, init?: RequestInit) 
     return Response.json([...registry.get(hats).filter((h) => h.id !== written.id), written].sort(order))
   }
   if (path.endsWith("/models/names")) return Response.json({ version: "", names: {} })
-  if (path === "/budget") return Response.json({ budget: windowBudget({}, { install: registry.get(routing).budget }) })
+  if (path === "/budget")
+    return Response.json({
+      budget: windowBudget(
+        { contextTokens: 128_000 },
+        { install: registry.get(routing).budget, defaultCeiling: APP_DEFAULT_RECENT_TOKENS },
+      ),
+    })
   return Response.json({})
 })
 
@@ -112,42 +118,42 @@ const pick = async (label: string, optionText: string) => {
 const run = async () => {
   await quiet()
 
-  // The context budget: the player's ceiling beside what the model holds, the lesser shown with what binds it
+  // The recent transcript's budget: the player's ceiling beside the model's room, the lesser shown with what binds it
   const budgetCard = () => document.querySelector<HTMLElement>(".budget-card")
   const segmentItem = (label: string) =>
     [...(budgetCard()?.querySelectorAll<HTMLElement>(".seg-pill-item") ?? [])].find(
       (el) => el.textContent?.trim() === label,
     )
   check(
-    budgetCard()?.textContent?.includes("实际 48k · 你的上限"),
-    `default ceiling shown: ${budgetCard()?.textContent}`,
+    budgetCard()?.textContent?.includes("实际 64k · 你的上限"),
+    `the app's default ceiling shown: ${budgetCard()?.textContent}`,
   )
   segmentItem("随模型")?.click()
-  await until(() => budgetCard()?.textContent?.includes("实际 112k · 模型所容"))
+  await until(() => budgetCard()?.textContent?.includes("实际 128k · 模型所容"))
   check(
     JSON.stringify(writes.at(-1)?.budget) === '{"ceiling":null}' && budgetCard()?.textContent?.includes("模型所容"),
     `leaving it to the model writes a null ceiling and shows the model binding: ${JSON.stringify(writes.at(-1))}`,
   )
   segmentItem("上限")?.click()
-  await until(() => writes.at(-1)?.budget?.ceiling === 112_000)
+  await until(() => writes.at(-1)?.budget?.ceiling === 128_000)
   const tokensInput = () => document.querySelector<HTMLInputElement>('input[aria-label="上下文预算（千 token）"]')
   await until(tokensInput)
   const tokens = tokensInput()
-  check(tokens?.value === "112", `a ceiling starts at what holds now: ${tokens?.value}`)
+  check(tokens?.value === "128", `a ceiling starts at what holds now: ${tokens?.value}`)
   if (tokens) {
     tokens.focus()
-    tokens.value = "64"
+    tokens.value = "48"
     tokens.dispatchEvent(new InputEvent("input", { bubbles: true }))
     tokens.blur()
   }
-  await until(() => writes.at(-1)?.budget?.ceiling === 64_000)
+  await until(() => writes.at(-1)?.budget?.ceiling === 48_000)
   check(
-    budgetCard()?.textContent?.includes("实际 64k · 你的上限"),
+    budgetCard()?.textContent?.includes("实际 48k · 你的上限"),
     `a lower ceiling binds: ${budgetCard()?.textContent}`,
   )
   segmentItem("默认")?.click()
   await until(() => writes.at(-1) !== undefined && !("budget" in writes.at(-1)!))
-  check(budgetCard()?.textContent?.includes("实际 48k"), "the default again leaves no budget in routing")
+  check(budgetCard()?.textContent?.includes("实际 64k"), "the default again leaves no budget in routing")
 
   // Main model prompt template + prefill conflict warning
   check(triggerOf("默认提示词模板")?.querySelector(".label")?.textContent === "无模板", "main hat starts empty")

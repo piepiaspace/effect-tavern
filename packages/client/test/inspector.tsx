@@ -151,7 +151,13 @@ const trace: Call[] = [
     },
   ),
   call("record", 25000, 10000, { state: afterState, events: ["钟楼门开"] }),
-  call("direct", 25002, 1200, { notes: [], handoff: "雾已落满钟楼阶梯，众人退回门廊。" }, { task: "dream" }),
+  call(
+    "direct",
+    25002,
+    1200,
+    { notes: [{ key: "地点/钟楼", body: "雾已落满钟楼阶梯，众人退回门廊。" }] },
+    { task: "dream" },
+  ),
 ]
 registry.set(
   log,
@@ -405,8 +411,8 @@ const run = async () => {
   }
   line(`direct${t("inspector.dream")}`)!.click()
   check(
-    await until(() => body().includes(t("notes.handoff")) && body().includes("雾已落满钟楼阶梯，众人退回门廊。")),
-    "a prewarm dream call renders its prose handoff instead of None",
+    await until(() => body().includes("地点/钟楼") && body().includes("雾已落满钟楼阶梯，众人退回门廊。")),
+    "a dream call renders the notes it kept instead of None",
   )
   if (phone) {
     toPane(t("inspector.pipeline"))

@@ -2,6 +2,7 @@ import { CardId, HatId, NodeId, StoryId } from "@effect-tavern/runtime/src/ids.t
 import type { Card } from "@effect-tavern/runtime/src/card.ts"
 import type { Hat } from "@effect-tavern/runtime/src/fragment.ts"
 import { previewNarrate } from "@effect-tavern/runtime/src/preview.ts"
+import { windowBudget } from "@effect-tavern/runtime/src/budget.ts"
 import { render } from "@solidjs/web"
 import { installDiagnosticsBridge } from "@solidjs/diagnostics/browser"
 import { createSignal, flush } from "solid-js"
@@ -83,7 +84,8 @@ const storyFor = (nodeId?: number | null) =>
     storyId: StoryId.make(3),
     nodeId: nodeId == null ? null : NodeId.make(nodeId),
     branchHead: NodeId.make(6),
-    connection: { ...options.connection, contextTokens: 32 },
+    // a recent transcript of four short turns: the two before them fall outside it
+    budget: (nonHistory: number) => windowBudget({}, { install: { ceiling: 16 } }, nonHistory),
     storyPath: nodeId === null ? [] : nodeId === undefined ? storyPath : storyPath.slice(0, nodeId),
   })
 const requests: { facet: string; hatId?: string; cardId?: string }[] = []

@@ -17,7 +17,7 @@ type NodeHandler = (req: IncomingMessage, res: ServerResponse) => Promise<void>
 interface Session {
   handler: (bind: string) => NodeHandler // the session's wire behind its gate at Vite's address
   announce: (at: AddressInfo, scheme: "http" | "https") => Promise<() => void>
-  media: unknown // the dev library's MediaCas, handed back to serveMedia
+  media: unknown // the dev library's MediaCas, given back to serveMedia
   gate: (bind: string) => unknown // who may reach the session at Vite's address (server src/request-gate.ts), for refuse
 }
 interface MediaModule {

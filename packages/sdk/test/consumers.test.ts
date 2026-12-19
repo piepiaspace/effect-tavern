@@ -457,7 +457,7 @@ test("level 3: missing model fails cleanly with no-model while preserving commit
       await retrySession.close()
     }
 
-    // (b) advance({ action, prose }) when post-stages (polish, record) and background tasks (handoff, dream) run with no model:
+    // (b) advance({ action, prose }) when post-stages (polish, record) and background tasks (motifs, dream) run with no model:
     // committed prose & pre remain intact, post-stage failures record no-model on the node, explicit runStage/dream
     // emit no-model error events, and background fire-and-forget tasks never crash or leak rejections
     const { pipeline: _omitPipeline, ...baseRoad } = roadCard
@@ -468,8 +468,8 @@ test("level 3: missing model fails cleanly with no-model while preserving commit
     } satisfies CardInput
     const noModelB = await createStorySession({
       card: fullStagesCard,
-      // tiny window budget so prewarm handoff triggers in the background right away
-      budget: { ceiling: 40, prewarm: 10, keep: 1, stride: 10 },
+      // a tiny recent transcript: every turn's window is cut, and nothing in the background depends on it
+      budget: { ceiling: 40 },
       sandbox,
     })
     try {

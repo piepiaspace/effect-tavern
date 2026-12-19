@@ -45,13 +45,10 @@ export type DreamOutput = typeof DreamOutput.Type
 /** The first of a dream's two answers (prompts.ts `DREAM_PICK`). */
 export const DreamPick = Schema.Struct({ inspect: Schema.Array(Schema.String) })
 
-export const HandoffOutput = Schema.Struct({ handoff: Schema.String })
-export type HandoffOutput = typeof HandoffOutput.Type
-
 // A turn as the model transcript reads it (projection.ts): the player's line only beside the prose that answered it,
 // and what the world's steps told in their creator's words; a purely internal step is nothing here.
 const said = (t: Turn) => [t.input.text, t.input.note].filter((s) => s?.trim()).join("\n")
-export const hasTurnText = (t: Turn): boolean => turnTranscript(t).length > 0
+const hasTurnText = (t: Turn): boolean => turnTranscript(t).length > 0
 const turnTokens = (t: Turn) => turnTranscript(t).reduce((n, u) => n + u.tokens, 0)
 export const freshTokens = (turns: readonly Turn[]) => turns.reduce((n, t) => n + turnTokens(t), 0)
 
@@ -64,13 +61,6 @@ export const oldestTurns = (turns: readonly Turn[]): readonly Turn[] => {
   let sum = 0
   const end = turns.findIndex((turn) => (sum += turnTokens(turn)) > MAX_DREAM_TOKENS)
   return end === -1 ? turns : turns.slice(0, Math.max(1, end))
-}
-
-/** The newest of `turns` within the request's ceiling, never none. */
-export const newestTurns = (turns: readonly Turn[]): readonly Turn[] => {
-  let from = turns.length - 1
-  for (let sum = turnTokens(turns[from]); from > 0 && (sum += turnTokens(turns[from - 1])) <= MAX_DREAM_TOKENS; from--);
-  return turns.slice(from)
 }
 
 const whole = (t: Turn) => {
@@ -137,12 +127,6 @@ export const dreamReference = (
   ...(bodies ? [bodies] : []),
   tag("turns", fresh.map(whole).join("\n\n")),
   ...(codeMode ? [tag("host_api", DREAM_HOST_TS_DECLARATION)] : []),
-]
-
-/** The handoff request's reference: the window's earlier handoff, when it has one, and its turns in full. */
-export const handoffReference = (turns: readonly Turn[], priorHandoff?: string): readonly string[] => [
-  ...(priorHandoff?.trim() ? [tag("story_summary", priorHandoff.trim())] : []),
-  tag("turns", turns.map(whole).join("\n\n")),
 ]
 
 /** What an answer does to the notes at the end of `path`. Each change is judged alone: one that cites a turn off the

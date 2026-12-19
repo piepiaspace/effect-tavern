@@ -75,7 +75,7 @@ export const normalize = (format: Format, input: string, requested: Resolution |
   return { url: `${url.origin}${prefix}`, resolution }
 }
 
-/** The base URL handed to the ai-sdk factory, plus the URLs it will hit (for the inspector and for `listModels`). */
+/** The base URL passed to the ai-sdk factory, plus the URLs it will hit (for the inspector and for `listModels`). */
 export const plan = (format: Format, endpoint: Endpoint, model = "{model}") => {
   const n = normalize(format, endpoint.url, endpoint.resolution)
   const base = n.resolution === "format-default" ? `${n.url}${RULES[format].defaultPath}` : n.url

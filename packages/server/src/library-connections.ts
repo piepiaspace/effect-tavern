@@ -2,7 +2,7 @@
 // (provider, model) and the hat it wears, and the decision model; and what they resolve to, read from the tables on
 // every call so an edit is in force from the next request: the model a stage runs on (the routing row's pair, the
 // stage's own or the default; a stage the row does not name runs on the environment's model, dev.ts, and `pinned` puts
-// that over the row, MODEL=fake), the window's budget the narrate model and the player's ceiling make, and the probes a
+// that over the row, MODEL=fake), the recent transcript's budget the narrate model and the player's ceiling make, and the probes a
 // settings page sends. A pair that does not resolve (provider gone, disabled, no key, no endpoint) fails that request
 // naming the provider. A hat is the player's, worn where the routing puts it (`Routing.hat`, `stageHats`): deleting
 // one takes it off the routing (`pruneHat`), and a provider's delete or a model it no longer lists takes its pairs off.
@@ -35,7 +35,7 @@ import { mask, modelError, ModelError } from "@effect-tavern/provider"
  *  offers its way into Settings → 默认模型 without reading the message; a pair with no connection (providers.ts
  *  `ConnectionError`) rides it the same way, into Settings → 服务商, and every other failure by its fault code. */
 import { NoModel } from "@effect-tavern/provider/src/providers.ts"
-import { windowBudget, type WindowBudget, type WindowSetting } from "@effect-tavern/runtime/src/budget.ts"
+import { APP_DEFAULT_RECENT_TOKENS, windowBudget, type WindowBudget } from "@effect-tavern/runtime/src/budget.ts"
 import type { RouteModels } from "@effect-tavern/runtime/src/capabilities/router.ts"
 import { Hat, hatToolProblem, normalizeHatDelivery } from "@effect-tavern/runtime/src/fragment.ts"
 import { HatId, ModelId, SecretId, type ProviderId } from "@effect-tavern/runtime/src/ids.ts"
@@ -126,18 +126,18 @@ export const connections = ({ data, env, pinned }: { data: Data; env: EnvModel |
     if (!env) throw new NoModel()
     return env(phase === "author" ? "record" : phase, onExchange)
   }
-  /** The window's budget (runtime budget.ts) off the narrate pair's entry and the player's ceiling, read on every fold;
-   *  never throwing (`GET /nodes` folds on a fresh install too): no pair, no entry, or pinned, the default model. The
-   *  routing row and the providers as the caller read them; `story`: the story's own ceiling, none for the install's. */
-  const budgetIn = (
-    r: Routing,
-    provider: (id: string) => Provider | undefined,
-    story?: WindowSetting | null,
-  ): WindowBudget => {
+  /** The recent transcript's budget (runtime budget.ts) off the narrate pair's entry and the install's ceiling (the
+   *  app's default when it keeps none), at what a request carries beside its history (`nonHistory`), read on every cut;
+   *  never throwing (a story's view cuts on a fresh install too): no pair, no entry, or pinned, a model that declares
+   *  nothing. The routing row and the providers as the caller read them. */
+  const budgetIn = (r: Routing, provider: (id: string) => Provider | undefined, nonHistory = 0): WindowBudget => {
     const pair = pinned ? undefined : (r.stages?.narrate ?? r.default)
     const m = pair && provider(pair.provider)?.models.find((x) => x.id === pair.model)
-    return windowBudget(m || {}, { install: r.budget, story })
+    return windowBudget(m || {}, { install: r.budget, defaultCeiling: APP_DEFAULT_RECENT_TOKENS }, nonHistory)
   }
+  /** The hat id narrate wears under a routing row, its model unbound (`model`): none on the environment's model. */
+  const narrateHatIn = (r: Routing): string | undefined =>
+    !pinned && (r.stages?.narrate ?? r.default) ? hatFor(r, "narrate") : undefined
   /** The routing row without the pairs `keep` refuses; written only when something went. */
   const prune = (keep: (pair: Pair) => boolean) => {
     const r = routing()
@@ -251,8 +251,10 @@ export const connections = ({ data, env, pinned }: { data: Data; env: EnvModel |
     boundDecision,
     capabilityModels,
     budgetIn,
-    /** The budget as the tables hold it now: the install's, or with `story` that story's ceiling over it. */
-    budget: (story?: WindowSetting | null): WindowBudget => budgetIn(routing(), (id) => data.providers.get(id), story),
+    /** The budget as the tables hold it now, at `nonHistory` (none: no story named, nothing beside the history). */
+    narrateHatIn,
+    narrateHat: () => narrateHatIn(routing()),
+    budget: (nonHistory = 0): WindowBudget => budgetIn(routing(), (id) => data.providers.get(id), nonHistory),
     /** The install's default model as the routing has it, "provider / model" (the narrate stage's when no default is
      *  set); none when nothing is routed. Never throws: a pair whose provider is gone still names its ids. */
     defaultModel: (): string | undefined => {

@@ -144,7 +144,7 @@ test("Seam 1: STATE_HOLE expansion, SourceRef metadata, turn-0 LLM greet project
 
   const req = requestDetailed(
     { frame: [], input: { text: "hi" }, cardId: card.id },
-    { stage: "narrate", fiction: [], history: [], summarized: false, told: [], storybook: proj },
+    { stage: "narrate", fiction: [], history: [], told: [], storybook: proj },
   )
   const sbSpan = req.traces.flatMap((t) => t.spans).find((s) => s.source.path === "storybook.knots.s")
   assert.equal(sbSpan?.source.rawText, "{{user}}当前好感{{/bond}}。")
@@ -435,9 +435,9 @@ test("Seam 4: a failed automatic dream backs off without losing the unkept turns
   assert.equal(s.log.nodes.get(t2)!.dreamt, true)
 })
 
-// ───────── Seam 5: needsPrewarm past the ceiling + live card pipeline.dream ─────────
+// ───────── Seam 5: a turn past the ceiling + live card pipeline.dream ─────────
 
-test("Seam 5: a turn that jumps past the ceiling with no handoff to rest on leaves the handoff due", () => {
+test("Seam 5: a turn that alone outgrows the ceiling leaves no history rather than a window over it", () => {
   const mkTurn = (id: number, text: string): Turn => ({
     id: NodeId.make(id),
     parent: id === 0 ? null : NodeId.make(id - 1),
@@ -457,9 +457,12 @@ test("Seam 5: a turn that jumps past the ceiling with no handoff to rest on leav
     mkTurn(5, "huge ".repeat(600)),
   ]
   const entries = projectModelTranscript(path)
-  const w = resolveDeterministicWindow(entries, new Map(), 0, { ceiling: 200, prewarm: 100, keep: 4, stride: 1 })
-  assert.equal(w.cutAfter, 1, "the window keeps its four exchanges past the ceiling")
-  assert.ok(w.uncovered >= 100, "nothing covers the window: the handoff is due")
+  const w = resolveDeterministicWindow(entries, { ceiling: 200, stride: 1 })
+  assert.deepEqual([w.entries, w.tokens, w.cutAfter], [[], 0, 5], "the latest exchange alone is past the ceiling")
+  // one more turn under it, and the window holds that turn alone: the huge one never comes back in part
+  const after = projectModelTranscript([...path, mkTurn(6, "f")])
+  const w2 = resolveDeterministicWindow(after, { ceiling: 200, stride: 1 })
+  assert.deepEqual(w2.entries, after.slice(-1))
 })
 
 test("Seam 5: closing the live card's pipeline.dream while prepareDream is in flight aborts commit cleanly", async () => {

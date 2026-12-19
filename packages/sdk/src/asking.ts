@@ -1,6 +1,6 @@
 // How an SDK call that asks a model runs: on the caller's models in process (the capability's door, routed as a story
 // routes its calls: runtime capabilities/router.ts), or on a tavern over the wire (remote.ts), chosen by what the call
-// is handed. The only module of the SDK's capability faces that binds a model's driver (model.ts).
+// is given. The only module of the SDK's capability faces that binds a model's driver (model.ts).
 import type { CallCadence } from "@effect-tavern/provider/src/cache.ts"
 import type { CapabilityError, Door, ModelRouter } from "@effect-tavern/runtime/src/capabilities/env.ts"
 import { routed, type RouteModels } from "@effect-tavern/runtime/src/capabilities/router.ts"

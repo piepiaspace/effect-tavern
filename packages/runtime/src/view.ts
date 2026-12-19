@@ -265,7 +265,6 @@ export const view = (card: Card, rows: Rows, o: Options = {}): View => {
               stage,
               fiction: head(fiction, { state: context }),
               history: [],
-              summarized: false,
               told: sent,
               ...(card.storybook && {
                 storybook: projectedStorybook(

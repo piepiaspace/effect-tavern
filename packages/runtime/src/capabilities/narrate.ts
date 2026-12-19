@@ -6,7 +6,8 @@ import type { CompiledCache } from "@effect-tavern/provider/src/cache.ts"
 import { Fault, ModelError, readFault, type Usage } from "@effect-tavern/provider/src/fault.ts"
 import { contentFilterMessage, streamed, upstreamOutputError, type Message } from "@effect-tavern/provider/src/call.ts"
 import { Effect, Schema, Stream } from "effect"
-import type { Hat } from "../fragment.ts"
+import { inputComposition, nonHistoryTokens } from "../composition.ts"
+import type { Hat, Msg } from "../fragment.ts"
 import { textOf as proseOf, type Turn } from "../journal.ts"
 import { failedCall, NO_USAGE, nameOf, type DeliveryMeta } from "../pipeline/calls.ts"
 import { Rejected, toRejected } from "../rejected.ts"
@@ -29,6 +30,9 @@ export const NarrateInput = NarratePromptRequest.mapFields(({ hat: _hat, wire: _
 export type NarrateInput = (typeof NarrateInput.Type | NarratePrompt) & {
   /** Where the prose streams before a story lands it, on the stage event. */
   readonly draft?: DraftTarget
+  /** A story's history again, cut over what the assembled request carries beside it (composition.ts
+   *  `nonHistoryTokens`): the window's last reading, which only ever cuts more (derived.ts `window`). */
+  readonly refit?: (nonHistory: number) => readonly Msg[]
 }
 
 /** What a narration gave: prose that ended, was stopped, or was cut off upstream (with the fault that cut it), or
@@ -191,15 +195,11 @@ export const executeNarrate = (
         return { parts: done.parts, text: done.text, finishReason: done.finishReason }
       })
     const worn = M.hat === undefined ? undefined : router.hat(M.hat)
-    const prep = assembleNarrate({
-      ...prompt,
-      hat: worn,
-      wire: {
-        format: M.format,
-        prefill: M.prefill,
-        reasoningBack: M.reasoningBack,
-      },
-    })
+    const wire = { format: M.format, prefill: M.prefill, reasoningBack: M.reasoningBack }
+    const assembled = assembleNarrate({ ...prompt, hat: worn, wire })
+    const history = input.refit?.(nonHistoryTokens(inputComposition(assembled))) ?? prompt.history
+    const prep =
+      history.length === prompt.history.length ? assembled : assembleNarrate({ ...prompt, history, hat: worn, wire })
     const delivery = narrativeDelivery(worn, prep)
     const trace = stripTraceRawText(prep.traces)
     const blank = (parts: Turn["reply"]) => !proseOf(parts).trim()

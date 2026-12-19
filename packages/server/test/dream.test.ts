@@ -1,6 +1,6 @@
 import { laid } from "@effect-tavern/runtime/support/perform.ts"
 import { fake, fakeText, type FakeCall } from "@effect-tavern/provider"
-import { DREAM, HANDOFF } from "@effect-tavern/runtime/src/context-engine/prompts.ts"
+import { DREAM } from "@effect-tavern/runtime/src/context-engine/prompts.ts"
 import type { Card } from "@effect-tavern/runtime/src/card.ts"
 import type { PipelinePolicy } from "@effect-tavern/runtime/src/plan.ts"
 import type { StoryPatchPayload } from "@effect-tavern/runtime/src/api.ts"
@@ -19,10 +19,9 @@ import { handle } from "../src/serve.ts"
 import { collect } from "./helpers.ts"
 import { Busy } from "@effect-tavern/runtime/src/story-turn.ts"
 
-// one scene past a dream's 16000 fresh tokens on its own (about 21000); two pass the default 128K policy's prewarm
+// one scene past a dream's 16000 fresh tokens on its own (about 21000)
 const LONG = "雾港的夜里，她数着出口。".repeat(1400)
 const isDream = (call: FakeCall) => fakeText(call.prompt.at(-1)!).endsWith(DREAM)
-const isHandoff = (call: FakeCall) => fakeText(call.prompt.at(-1)!).endsWith(HANDOFF)
 type StoryPatch = typeof StoryPatchPayload.Type
 
 /** A story whose first long turn has started a dream, held at its request. `policy`: the story's own, set before its
@@ -31,9 +30,7 @@ const dreaming = async ({ card = chat, policy }: { card?: Card; policy?: Pipelin
   const entered = Promise.withResolvers<FakeCall>()
   const release = Promise.withResolvers<void>()
   let dreams = 0
-  let handoffs = 0
   const model = fake((call) => {
-    if (isHandoff(call)) return { text: JSON.stringify({ handoff: "They wait by the flooded port." }) }
     if (isDream(call))
       return {
         text: JSON.stringify({ notes: [{ key: "地点/雾港", summary: "a port", body: "It floods.", turnRefs: [1] }] }),
@@ -45,7 +42,6 @@ const dreaming = async ({ card = chat, policy }: { card?: Card; policy?: Pipelin
   assert.ok(typeof sdk === "object" && sdk.specificationVersion === "v4")
   const generate = sdk.doGenerate.bind(sdk)
   sdk.doGenerate = async (call) => {
-    if (isHandoff(call)) handoffs++
     if (isDream(call)) {
       dreams++
       entered.resolve(call)
@@ -65,14 +61,14 @@ const dreaming = async ({ card = chat, policy }: { card?: Card; policy?: Pipelin
   const base = lib.session(story).log.head!
   assert.equal(lib.stories.list()[0].keeping, base)
   const idle = () => vi.waitFor(() => assert.equal(lib.turn(story).activity.keeping, undefined))
-  return { data, lib, story, root, base, call, release, idle, dreams: () => dreams, handoffs: () => handoffs }
+  return { data, lib, story, root, base, call, release, idle, dreams: () => dreams }
 }
 
 /** Whether a live node still names the dreamt body. */
 const held = (d: Awaited<ReturnType<typeof dreaming>>) =>
   d.data.evidence(d.story).readNoteBodies([hashUtf8("It floods.")]).size
 
-test("a dream goes on under later turns and a Stop, one at a time; the node it held back gets its handoff, then its dream", async () => {
+test("a dream goes on under later turns and a Stop, one at a time; the node it held back is checked next, for its own", async () => {
   const d = await dreaming()
   try {
     await collect(d.lib.submit(d.story, { kind: "advance", input: { text: "Go on." } }))
@@ -82,16 +78,12 @@ test("a dream goes on under later turns and a Stop, one at a time; the node it h
     assert.equal(s.log.nodes.get(child)!.parent, d.base)
     assert.equal(d.call.abortSignal?.aborted, false)
     assert.equal(d.dreams(), 1) // still one at a time while the first dream is in flight
-    assert.equal(d.handoffs(), 0) // the child's window passed its prewarm mark, and waits its turn too
     assert.throws(() => d.lib.submit(d.story, { kind: "dream", node: child }), Busy)
     d.release.resolve()
     await d.idle()
-    // once base finished: the child's handoff first, then the child is checked again, for its dream
-    assert.equal(d.handoffs(), 1)
+    // once base finished, the child it held back is checked, for its own dream
     assert.equal(d.dreams(), 2)
     assert.equal(s.log.nodes.get(d.base)!.dreamt, true)
-    assert.equal(s.log.nodes.get(d.base)!.handoff, undefined)
-    assert.equal(s.log.nodes.get(child)!.handoff, "They wait by the flooded port.")
     assert.equal(s.log.nodes.get(child)!.dreamt, true)
     assert.equal(s.note(child, "地点/雾港").body, "It floods.")
     assert.equal(held(d), 1)
@@ -319,7 +311,7 @@ test("a story policy that closes dream ends the dream in flight, unwritten; one 
     [chat, undefined, [{ policy: { dream: false } }], true],
     // a closed offstage closes dream with it (plan.ts)
     [chat, undefined, [{ policy: { offstage: false } }], true],
-    // the story dreams over its card's no; handed back to the card, it stops
+    // the story dreams over its card's no; given back to the card, it stops
     [off, { dream: true }, [{ policy: { dream: true, record: false } }], false],
     [off, { dream: true }, [{ policy: null }], true],
   ]
@@ -346,12 +338,10 @@ test("a story policy that closes dream ends the dream in flight, unwritten; one 
   }
 })
 
-test("a story that does not dream still keeps its window's handoff at the prewarm mark; one that dreams keeps both", async () => {
+test("a window cut past its ceiling asks nothing in the background: a story that does not dream asks nothing at all", async () => {
   for (const own of [false, true]) {
     const asked: string[] = []
     const model = fake((call) => {
-      if (isHandoff(call))
-        return (asked.push("handoff"), { text: JSON.stringify({ handoff: "They wait by the port." }) })
       if (isDream(call))
         return (
           asked.push("dream"),
@@ -367,7 +357,7 @@ test("a story that does not dream still keeps its window's handoff at the prewar
     const data = open(":memory:")
     const lib = library({ data, model: () => model })
     try {
-      // a ceiling of 9600: prewarm at 6400 tokens, which the first long scene passes
+      // a ceiling of 9600 tokens, which the first long scene alone is past
       data.routing.write({ budget: { ceiling: 9600 } })
       lib.cards.install(chat, { via: "file" })
       const story = lib.stories.create(chat.id)
@@ -378,8 +368,7 @@ test("a story that does not dream still keeps its window's handoff at the prewar
       await Effect.runPromise(lib.drain)
       assert.equal(lib.turn(story).activity.keeping, undefined)
       const node = lib.session(story).log.nodes.get(base)!
-      assert.deepEqual(asked, own ? ["handoff", "dream"] : ["handoff"])
-      assert.equal(node.handoff, "They wait by the port.")
+      assert.deepEqual(asked, own ? ["dream"] : [])
       assert.equal(node.dreamt, own ? true : undefined)
     } finally {
       await Effect.runPromise(lib.close)
@@ -417,7 +406,6 @@ test("automatic dreaming drains successive 32k prefixes and stops below threshol
   const data = open(":memory:")
   const asked: string[] = []
   const model = fake((call) => {
-    if (isHandoff(call)) return { text: JSON.stringify({ handoff: "Handoff." }) }
     if (isDream(call)) {
       const prompt = call.prompt.map(fakeText).join("\n")
       asked.push(prompt)
@@ -488,7 +476,6 @@ test("automatic failure suppresses the next short turn and a manual dream runs i
   let long = true
   const model = fake((call) => {
     if (isDream(call)) return { text: ++attempts === 1 ? "invalid" : "{}" }
-    if (isHandoff(call)) return { text: '{"handoff":"Handoff."}' }
     const doc = readStage(call)
     return doc.phase === "narrate" ? { text: long ? LONG : "short" } : defaultAnswer(doc, { options: [] })
   })

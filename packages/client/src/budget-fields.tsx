@@ -1,9 +1,9 @@
-// The window's budget (runtime budget.ts): the player's ceiling in tokens beside what the narrate model holds, the
-// lesser holding. One control for the install (settings) and a story (its writing page): left alone, a story takes the
-// install's ceiling and the install the default; "model" leaves it to whatever the model holds. What holds is read where
-// the budget is resolved: a story's off its view (`CardView.window`), read again with its plan; the install's from
-// `GET /budget`, asked again whenever the routing row or a provider changes.
-import { WINDOW_DEFAULTS, type WindowSetting, type WindowView } from "@effect-tavern/runtime/src/budget.ts"
+// The recent transcript's budget (runtime budget.ts): the player's ceiling in tokens beside the room the narrate model
+// leaves for history, the lesser holding. One control for the install (settings): left alone, the app's default ceiling;
+// "model" sets none, leaving it to the model's room (or, a model that declares no context, to nothing). What holds is
+// read where the budget is resolved: a story's off its view (`CardView.window`), read again with its plan; the
+// install's from `GET /budget`, asked again whenever the routing row or a provider changes.
+import { APP_DEFAULT_RECENT_TOKENS, type WindowSetting, type WindowView } from "@effect-tavern/runtime/src/budget.ts"
 import { NumberInput, NumberInputControl, NumberInputGroup } from "@ui-sdk/solid/number-input"
 import { createEffect, createSignal, Show } from "solid-js"
 import { read } from "./bridge.ts"
@@ -19,17 +19,21 @@ const K = 1000
 /** Tokens as the window speaks of them: 48k, 984k, 1.5k. */
 const tokensShort = (n: number) => (n >= K ? `${Math.round(n / 100) / 10}k` : String(n))
 
-/** What holds the window and why, as the server resolved it. */
-export const budgetLine = (view: WindowView) =>
-  [
-    t("budget.holds", { tokens: tokensShort(view.budget.ceiling) }),
-    t(view.budget.binds === "model" ? "budget.byModel" : "budget.byPlayer"),
-  ].join(" · ")
+/** What holds the window and why, as the server resolved it: no ceiling at all keeps the whole epoch. */
+export const budgetLine = ({ budget: b }: WindowView) =>
+  b.ceiling === null
+    ? t("budget.whole")
+    : [
+        t("budget.holds", { tokens: tokensShort(b.ceiling) }),
+        t(b.binds === "model" ? "budget.byModel" : "budget.byPlayer"),
+      ].join(" · ")
 
-/** The window a preview resolved: its tokens of the ceiling, and the node it starts after. */
+/** The window a preview resolved: its tokens (of the ceiling, when there is one), and the node it starts after. */
 export const windowTag = ({ budget, cut }: WindowView) =>
   [
-    t("promptTree.window", { tokens: tokensShort(cut?.tokens ?? 0), ceiling: tokensShort(budget.ceiling) }),
+    budget.ceiling === null
+      ? t("promptTree.windowWhole", { tokens: tokensShort(cut?.tokens ?? 0) })
+      : t("promptTree.window", { tokens: tokensShort(cut?.tokens ?? 0), ceiling: tokensShort(budget.ceiling) }),
     ...(cut?.cutAfter !== undefined ? [t("promptTree.cutAfter", { n: cut.cutAfter })] : []),
   ].join(" · ")
 
@@ -48,7 +52,7 @@ const BudgetField = (props: {
     if (m === "follow") return props.onPick(undefined)
     if (m === "model") return props.onPick({ ceiling: null })
     // a ceiling starts at what holds now, so picking it moves nothing until the number does
-    const holds = props.view?.budget.ceiling ?? WINDOW_DEFAULTS.ceiling
+    const holds = props.view?.budget.ceiling ?? APP_DEFAULT_RECENT_TOKENS
     props.onPick({ ceiling: Math.max(K, Math.round(holds / K) * K) })
   }
   return (

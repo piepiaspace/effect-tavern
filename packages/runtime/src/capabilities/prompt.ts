@@ -36,7 +36,6 @@ export interface NarrateDocumentInput {
   wire: { format?: Format; prefill?: boolean; reasoningBack?: boolean }
   state: Paths
   history: readonly Msg[]
-  summarized: boolean
   /** What this turn's own action told before its prose (its pre's narrative): the prose is written knowing it. */
   interlude?: readonly string[]
   told: readonly DeliverySnapshot[]
@@ -196,7 +195,6 @@ export const assembleNarrate = (o: NarrateDocumentInput): NarrateDocument & { pr
     stage: "narrate",
     fiction: keptFiction,
     history: o.history,
-    summarized: o.summarized,
     ...(o.interlude?.length && { interlude: o.interlude }),
     told: [
       ...o.told.map((d) => ({
@@ -407,12 +405,9 @@ export const NarratePromptRequest = Schema.Struct({
   history: Schema.optionalKey(
     Schema.Array(Schema.Struct({ role: Schema.Literals(["user", "assistant"]), text: Schema.String })),
   ),
-  /** Structured turn history (`TranscriptTurn[]`, the same shape `lookup`, `handoff`, `dream`, and
-   *  `inMemoryContextPort` take): exchanges and silent `told` steps fold into `<world_interlude>` in order.
-   *  Mutually exclusive with `history`. */
+  /** Structured turn history (`TranscriptTurn[]`, the same shape `lookup`, `dream`, and `inMemoryContextPort` take):
+   *  exchanges and silent `told` steps fold into `<world_interlude>` in order. Mutually exclusive with `history`. */
   turns: Schema.optionalKey(Schema.Array(TranscriptTurn)),
-  /** The history opens with a fold of what came before. */
-  summarized: Schema.optionalKey(Schema.Boolean),
   /** What the turn's own action told before its prose, in its creator's words. */
   interlude: Schema.optionalKey(Schema.Array(Schema.String)),
   told: Schema.optionalKey(Schema.Array(Delivery)),
@@ -448,16 +443,13 @@ export const narratePromptOf = (r: Omit<NarratePromptRequest, "hat" | "wire"> | 
   const { logic: _logic, ...card } = r.card // the card's code shapes state, never the document
   const A = assemble(prepareCard(card, 0), r.rows ?? {})
   const history =
-    r.turns !== undefined
-      ? narratorMessages({ entries: projectModelTranscript(branchOf(r.turns)), tokens: 0, uncovered: 0 })
-      : (r.history ?? [])
+    r.turns !== undefined ? narratorMessages(projectModelTranscript(branchOf(r.turns))) : (r.history ?? [])
   return {
     card: A.prepared.card,
     compiledState: A.prepared.state,
     resolvedTrace: A.trace,
     state: r.context ?? { state: A.prepared.state.initial },
     history,
-    summarized: r.summarized ?? false,
     ...(r.interlude && { interlude: r.interlude }),
     told: r.told ?? [],
     ...(r.recalledNotes && { recalledNotes: r.recalledNotes }),

@@ -1,8 +1,8 @@
 // MemoryStorePort: where an app's history keeps its memory, read and written through one port by the standalone context
 // engine (context-engine.ts). It reads the branch to a turn, the notes in force there and their bodies; it writes a note
-// delta at a turn with the bodies it names, and a handoff at a turn, each in one write. Each may answer at once or as a
-// promise (an app's IndexedDB, its own database). In memory or as JSON here (`createMemoryStore`), or the app's own.
-// A story keeps its memory in its own log (pipeline/story.ts): the same nodes, the same note deltas and handoffs.
+// delta at a turn with the bodies it names, in one write. Each may answer at once or as a promise (an app's IndexedDB,
+// its own database). In memory or as JSON here (`createMemoryStore`), or the app's own. A story keeps its memory in its
+// own log (pipeline/story.ts): the same nodes, the same note deltas.
 import { Schema } from "effect"
 import { makeNoteFold, mergeNoteOps, type NoteDeltaOp, type Notes } from "../context-engine/notes.ts"
 import { NodeId } from "../ids.ts"
@@ -23,26 +23,22 @@ export type Awaitable<A> = A | PromiseLike<A>
 
 /** One holder at a time: an app's history is read and written by one engine, never two at once. */
 export interface MemoryStorePort {
-  /** The branch from the root to `anchor`, oldest first, each turn with what was kept on it (its note delta, `dreamt`,
-   *  its handoff); none at null. */
+  /** The branch from the root to `anchor`, oldest first, each turn with what was kept on it (its note delta,
+   *  `dreamt`); none at null. */
   readonly readBranch: (anchor: number | null) => Awaitable<readonly Turn[]>
   /** The notes in force at `anchor`: every delta kept on its branch, folded. */
   readonly readNotes: (anchor: number | null) => Awaitable<Notes>
   readonly readNoteBodies: (hashes: readonly string[]) => Awaitable<ReadonlyMap<string, string>>
   /** The delta kept at `anchor` with its bodies, in one write; the branch up to `anchor` is then read (`dreamt`). */
   readonly commitNotes: (anchor: number, delta: NoteDelta) => Awaitable<void>
-  /** The handoff of the branch up to `anchor`: the next one reads on from it. */
-  readonly commitHandoff: (anchor: number, handoff: string) => Awaitable<void>
 }
 
-/** A kept turn: the turn, the one it follows, the note changes kept on it, whether a dream has read up to it, and the
- *  handoff of the branch up to it. */
+/** A kept turn: the turn, the one it follows, the note changes kept on it, and whether a dream has read up to it. */
 export const MemoryNode = Schema.Struct({
   ...TranscriptTurn.fields,
   parent: Schema.NullOr(Schema.Int),
   noteOps: Schema.optionalKey(Schema.Array(NoteOpJson)),
   dreamt: Schema.optionalKey(Schema.Literal(true)),
-  handoff: Schema.optionalKey(Schema.String),
 })
 export type MemoryNode = typeof MemoryNode.Type
 
@@ -50,14 +46,12 @@ const nodeOf = (n: MemoryNode): Turn => ({
   ...turnOf(n, n.parent),
   ...(n.noteOps?.length && { noteOps: n.noteOps }),
   ...(n.dreamt && { dreamt: true as const }),
-  ...(n.handoff !== undefined && { handoff: n.handoff }),
 })
 const memoryNodeOf = (t: Turn): MemoryNode => ({
   ...transcriptOf(t),
   parent: t.parent,
   ...(t.noteOps?.length && { noteOps: [...t.noteOps] }),
   ...(t.dreamt && { dreamt: true as const }),
-  ...(t.handoff !== undefined && { handoff: t.handoff }),
 })
 
 /** A memory store as JSON: the history's nodes with what was kept on them, and the note bodies by hash. */
@@ -75,7 +69,6 @@ export interface MemoryStore extends MemoryStorePort {
   readonly readNotes: (anchor: number | null) => Notes
   readonly readNoteBodies: (hashes: readonly string[]) => ReadonlyMap<string, string>
   readonly commitNotes: (anchor: number, delta: NoteDelta) => void
-  readonly commitHandoff: (anchor: number, handoff: string) => void
   /** A turn the outside history went on with; it becomes the newest. Its id must be greater than every kept one. */
   readonly append: (turn: TranscriptTurn) => void
   readonly toJSON: () => MemoryStoreJson
@@ -118,7 +111,6 @@ export const createMemoryStore = (from: readonly TranscriptTurn[] | MemoryStoreJ
       }))
       for (const [hash, body] of delta.bodies) bodies.set(ObjectId.make(hash), body)
     },
-    commitHandoff: (anchor, handoff) => amend(anchor, () => ({ handoff })),
   }
   return {
     ...port,

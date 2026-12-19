@@ -183,12 +183,12 @@ export const library = ({
    *  persona, with no story the one the card is on (`personaFor`, answered as `persona`): the local row as it stands,
    *  the mounted packs by name, the one merge, and with a story the plan and the window at its head (`standing`). A
    *  client merges nothing. All of it from one view read (`r`). */
-  /** A story's plan and window at its head (session.ts `standing`), its budget off the view's routing row and providers. */
+  /** A story's plan and window at its head (session.ts `standing`), its budget and narrate's hat off the view's rows. */
   const standing = (story: StoryHead, rows: Rows, r: ViewRows): Pick<CardView, "plan" | "window"> => {
     const providers = (id: string) => r.providers.find((p) => p.id === id)
-    const budget = conn.budgetIn((r.routing as Routing | undefined) ?? {}, providers, story.budget)
-    const { plan, cut } = session(story.id, story).standing(rows, story.policy ?? undefined, budget)
-    return { plan, window: { budget, cut } }
+    const routing = (r.routing as Routing | undefined) ?? {}
+    const budget = (nonHistory: number) => conn.budgetIn(routing, providers, nonHistory)
+    return session(story.id, story).standing(rows, story.policy ?? undefined, budget, conn.narrateHatIn(routing))
   }
   const cardViewOf = (r: ViewRows, prepared: PreparedCard): CardView => {
     const picks = fetchedPicks(r)
@@ -236,7 +236,8 @@ export const library = ({
       decision: conn.boundDecision,
       store,
       hat: conn.hat,
-      policy: () => conn.budget(row(id)?.budget),
+      narrateHat: conn.narrateHat,
+      budget: conn.budget,
       evidence: data.evidence(id),
       storyPolicy: () => row(id)?.policy ?? undefined,
       revision: clocks.of(id),
@@ -288,7 +289,7 @@ export const library = ({
     capabilityModels: conn.capabilityModels,
     /** The code sandbox card code runs in (QuickJS, with its limits), when the host has one. */
     sandbox: preparePure && runCodeModeEffect ? { preparePure, runCodeMode: runCodeModeEffect } : undefined,
-    /** The model a stage runs on and the fold policy, as every session reads them on its next request. */
+    /** The model a stage runs on, as every session reads it on its next request. */
     model: conn.model,
     defaultModel: conn.defaultModel,
     author: author(() => conn.model("author"), pureOpt),
@@ -463,7 +464,8 @@ export const library = ({
     providers: conn.providers,
     network: data.network,
     routing: conn.routing,
-    /** The install's window budget as resolved; a story's rides its view (`CardView.window`). */
+    /** The install's recent transcript budget as resolved, nothing beside the history counted; a story's rides its view
+     *  (`CardView.window`), over what its next request carries. */
     budget: (): WindowView => ({ budget: conn.budget() }),
     decision: conn.decision,
     /** The model-name table in force (names.ts). */

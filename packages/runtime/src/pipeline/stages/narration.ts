@@ -223,7 +223,7 @@ export const narrationFor = (
           const amendedParent =
             transition && parent !== null ? setStage(turnOf(parent), "passage", { status: "committed" }) : undefined
           const written = amendedParent ? Log.addWith(held.log, node, [amendedParent]) : Log.add(held.log, node)
-          if (written[1].node!.id !== id) throw new Error(`node ${id}: the log handed out ${written[1].node!.id}`)
+          if (written[1].node!.id !== id) throw new Error(`node ${id}: the log gave out ${written[1].node!.id}`)
           const added = commit(emit, written)
           return (
             amendedParent
@@ -295,7 +295,6 @@ export const narrationFor = (
       const landed: Landed = { id, frame, stages }
       if (turnOf(id).proseStatus !== "pending") return landed
 
-      const sum = boundary ? undefined : here.window().summary
       const activeMotifs =
         !boundary && echoEnabled(layer.polish?.echo) && path.at(-1)?.motifs?.length ? path.at(-1)!.motifs : undefined
       const recalledNoteBodies = recalledNotes.flatMap((n) => {
@@ -309,7 +308,6 @@ export const narrationFor = (
         resolvedTrace: layerTrace,
         state: pre,
         history: boundary ? [] : here.history(),
-        summarized: sum !== undefined,
         ...(turnOf(id).pre?.narrative?.length && { interlude: turnOf(id).pre!.narrative }),
         told: latest([...here.resident(boundary), ...deliveries]),
         ...(recalledNoteBodies.length && { recalledNotes: recalledNoteBodies }),
@@ -321,8 +319,12 @@ export const narrationFor = (
         packNames,
       }
       const target: DraftTarget = { parent: f.parent, input: f.said }
-      /** narrate (capabilities/narrate.ts), streamed into the draft at `target`. */
-      const n = yield* executeNarrate({ ...prompt, draft: target }).pipe(bound(calls, emit, signal))
+      /** narrate (capabilities/narrate.ts), streamed into the draft at `target`, its window read again over the
+       *  request's whole cost once assembled (derived.ts `window`): what the turn recalled may cut it further. */
+      const refit = boundary ? undefined : (nonHistory: number) => here.history(nonHistory)
+      const n = yield* executeNarrate({ ...prompt, draft: target, ...(refit && { refit }) }).pipe(
+        bound(calls, emit, signal),
+      )
       if (n.kind === "none") return undefined
       const cut =
         n.proseStatus === "truncated" ? (n.fault ? faulted(n.fault) : { status: "failed" as const }) : undefined

@@ -63,7 +63,7 @@ const removeCardSteps = (id: string) => [
   ...putMediaSteps(id, [], false),
 ]
 
-/** `released`: what a batch's media GC let go, handed to the pool once committed (sqlite-media.ts `mediaPointers`). */
+/** `released`: what a batch's media GC let go, passed to the pool once committed (sqlite-media.ts `mediaPointers`). */
 export const cardStore = (db: Database, released: (result: unknown) => void) => {
   const q = (sql: string) => db.query(sql)
   const putCard = (

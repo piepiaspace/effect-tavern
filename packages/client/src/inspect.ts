@@ -563,12 +563,11 @@ export const digest = (r: Row, f: Facts): Digest => {
     }
     case "direct": {
       const d = directed(r)
-      const summary = d?.handoff
       const counts = (["motifs", "notes"] as const).flatMap((word) => {
         const n = d?.[word]?.length
         return n ? [{ word, n }] : []
       })
-      return { pills: [...(bad ? [bad] : []), ...counts], ...(summary && { line: firstSentence(summary) }) }
+      return { pills: [...(bad ? [bad] : []), ...counts] }
     }
     case "narrate": {
       return {

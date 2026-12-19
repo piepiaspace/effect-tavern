@@ -7,7 +7,6 @@ import { promptNarrateDoor, promptOffstageDoor } from "./compiler.ts"
 import { divertDoor } from "./divert.ts"
 import { dreamDoor } from "./dream.ts"
 import type { Door } from "./env.ts"
-import { handoffDoor } from "./handoff.ts"
 import { lookupDoor } from "./lookup.ts"
 import { narrateDoor } from "./narrate.ts"
 import { polishDoor } from "./polish.ts"
@@ -33,7 +32,6 @@ export const doors = byName(
   recordDoor,
   theaterDoor,
   theaterJudgeDoor,
-  handoffDoor,
   divertDoor,
   dreamDoor,
 )

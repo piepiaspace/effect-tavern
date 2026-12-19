@@ -27,7 +27,7 @@ import {
 } from "./context.ts"
 import { derivedFor, makeTurnMemoCore, type TurnMemoCore } from "./derived.ts"
 import { assemble, preparedOf, type PreparedCard } from "./assembly.ts"
-import { type Hat } from "./fragment.ts"
+import { type Hat, type Msg } from "./fragment.ts"
 import { type Input, type Turn } from "./journal.ts"
 import { type PackEntry, type Rows } from "./layer.ts"
 import { type Disclosure, type Lore } from "./lore.ts"
@@ -35,6 +35,7 @@ import { expand, expandInput, unfilled, type Names } from "./names.ts"
 import { conditionChildren, unlockPath, unlocks } from "./paths.ts"
 import { boundaryIndex } from "./projection.ts"
 import { windowBudget, type WindowBudget, type WindowView } from "./budget.ts"
+import { inputComposition, nonHistoryTokens, type InputComposition } from "./composition.ts"
 import { labels } from "./phrase.ts"
 import { echoEnabled } from "./pipeline/motifs.ts"
 import { applyPatch, fieldLabel, getAtPointer, type FieldKind } from "./state.ts"
@@ -144,9 +145,9 @@ interface Assumed {
 export type PreviewNarrateInput = {
   hat?: Hat
   connection: Omit<PreviewConnectionMeta, "toolChoice" | "tool" | "wrap">
-  /** The window's budget the story's next turn runs under (library.ts `budget`); absent, the connection's context
-   *  under the default ceiling. */
-  budget?: WindowBudget
+  /** The recent transcript's budget at what the request carries beside its history (library.ts: the narrate model's
+   *  and the player's); absent, the connection's context alone, with no ceiling of the player's. */
+  budget?: (nonHistory: number) => WindowBudget
   input?: Input
 } & (
   | { facet: "hat" }
@@ -186,6 +187,8 @@ export interface PreviewCut {
   /** Under the hat's wrap: the wrapped messages as they would have been sent, their traces and their sections in
    *  `connection.tool.description` (trace.ts `WrapTrace`). */
   wrap?: WrapTrace & { messages: readonly Message[] }
+  /** What the request carries, part by part, estimated (composition.ts): what a call's real usage is read beside. */
+  input: InputComposition
   diagnostics: readonly PreviewDiagnostic[]
 }
 
@@ -239,11 +242,10 @@ export type PreviewNarrateResult = PreviewCut &
           nodeId: NodeId | null
           branchHead: NodeId | null
           turnCount: number
+          /** The epoch's turns before the window: they stay in the log, the search index and the notes. */
           foldStart: number
-          /** The window as the next turn here cuts it. */
-          window: Required<Pick<WindowView, "cut">> & WindowView
-          summarized: boolean
-          summaryRange?: { from: number; to: number }
+          /** The window as the next turn here cuts it, over the request's whole cost beside its history. */
+          window: Required<WindowView>
           settlementFailed: boolean
         }
       })
@@ -367,8 +369,9 @@ export const previewNarrate = (opts: PreviewNarrateInput): PreviewNarrateResult 
   const R = A.resolved
   const by = labels(compiledState)
   const L = A.lore
-  const budget = opts.budget ?? windowBudget({ contextTokens: connection.contextTokens })
-  const derived = derivedFor(story?.memo ?? makeTurnMemoCore(), A, () => budget)
+  const budgetOf =
+    opts.budget ?? ((nonHistory: number) => windowBudget({ contextTokens: connection.contextTokens }, {}, nonHistory))
+  const derived = derivedFor(story?.memo ?? makeTurnMemoCore(), A, { budget: budgetOf, hat: () => hat })
 
   const diagnostics: PreviewDiagnostic[] = []
   const extraOmitted: OmittedItem[] = []
@@ -435,8 +438,8 @@ export const previewNarrate = (opts: PreviewNarrateInput): PreviewNarrateResult 
   const gateEvents = [...turnEvents, ...here.post]
   const s1Context = here.context(overriddenState)
 
-  // Story facet: a failed settlement and a missing summary are facts on `story` (neither holds the next turn back);
-  // what refuses the next turn is a diagnostic
+  // Story facet: a failed settlement is a fact on `story` (it does not hold the next turn back); what refuses the
+  // next turn is a diagnostic
   const settlementFailed = !!story && basePath.some((t) => t.stages?.record?.status === "failed")
 
   if (story && basePath.at(-1)?.over)
@@ -457,29 +460,6 @@ export const previewNarrate = (opts: PreviewNarrateInput): PreviewNarrateResult 
       earlierPassage: { turns: earlier.length, boundary: basePath[boundary].id },
       source: { kind: "story", label },
     })
-  }
-
-  const foldStart = story ? here.window().folded : 0
-  const sum = story ? here.summary() : undefined
-  if (story && foldStart > 0) {
-    const epochTurns = basePath.slice(boundary)
-    // One row for the folded run: it grows with the story, the rows a turn each would too; a turn is read on the Timeline.
-    const foldedTurns = epochTurns.slice(0, foldStart)
-    const first = foldedTurns[0]
-    const last = foldedTurns.at(-1)
-    if (first && last) {
-      const label = first === last ? `#${first.id}` : `#${first.id}–#${last.id}`
-      extraOmitted.push({
-        category: "turn",
-        id: `turns-${first.id}-${last.id}`,
-        label,
-        reason: sum ? "folded" : "outside_window",
-        detail: sum
-          ? `${foldedTurns.length} turns folded into summary (${sum.from}–${sum.to})`
-          : `${foldedTurns.length} turns slid out of history window without summary`,
-        source: { kind: "story", label },
-      })
-    }
   }
 
   // Resources + residency + simulation (session.ts exact delivery semantics)
@@ -544,29 +524,53 @@ export const previewNarrate = (opts: PreviewNarrateInput): PreviewNarrateResult 
     RT.resolved.names,
   )
 
-  const prepped = compileNarrate({
-    card,
-    resolvedTrace: RT,
-    hat,
-    wire: {
-      format: connection.format,
-      prefill: connection.prefill,
-      reasoningBack: connection.reasoningBack,
-      cache: connection.cache,
-      cadence: "session", // narrate runs inside a turn (pipeline/run.ts)
-    },
-    state: s1Context,
-    history: here.history(),
-    summarized: sum !== undefined,
-    told: latest([...resident, ...deliveries]),
-    ...(activeStorybook.length && { storybook: activeStorybook }),
-    stateText: compiledState.newsStateText(overriddenState),
-    ...(activeMotifs && { motifs: activeMotifs }),
-    input,
-    events: gateEvents,
-    packNames,
-    extraOmitted,
-  })
+  const compileWith = (history: readonly Msg[], omitted: readonly OmittedItem[]) =>
+    compileNarrate({
+      card,
+      resolvedTrace: RT,
+      hat,
+      wire: {
+        format: connection.format,
+        prefill: connection.prefill,
+        reasoningBack: connection.reasoningBack,
+        cache: connection.cache,
+        cadence: "session", // narrate runs inside a turn (pipeline/run.ts)
+      },
+      state: s1Context,
+      history,
+      told: latest([...resident, ...deliveries]),
+      ...(activeStorybook.length && { storybook: activeStorybook }),
+      stateText: compiledState.newsStateText(overriddenState),
+      ...(activeMotifs && { motifs: activeMotifs }),
+      input,
+      events: gateEvents,
+      packNames,
+      extraOmitted: omitted,
+    })
+  // The window's last reading, as a turn's (capabilities/narrate.ts): over what the assembled request carries beside
+  // its history, which only ever cuts more (derived.ts `window`)
+  const drafted = compileWith(here.history(), extraOmitted)
+  const final = here.window(nonHistoryTokens(inputComposition(drafted)))
+  // One row for the turns before the window: it grows with the story, the rows a turn each would too
+  const outside = story ? basePath.slice(boundary).slice(0, final.folded) : []
+  const [first, last] = [outside[0], outside.at(-1)]
+  const outsideRow: OmittedItem[] =
+    first && last
+      ? [
+          {
+            category: "turn",
+            id: `turns-${first.id}-${last.id}`,
+            label: first === last ? `#${first.id}` : `#${first.id}–#${last.id}`,
+            reason: "outside_window",
+            detail: `${outside.length} turns before the recent transcript's cut`,
+            source: { kind: "story", label: first === last ? `#${first.id}` : `#${first.id}–#${last.id}` },
+          },
+        ]
+      : []
+  const prepped =
+    outsideRow.length || final.entries.length !== here.window().entries.length
+      ? compileWith(here.history(final.nonHistory), [...extraOmitted, ...outsideRow])
+      : drafted
 
   const effectiveDeliver = hat?.deliver ?? connection.deliver ?? "text"
   const effectiveConnection: PreviewConnectionMeta = {
@@ -811,6 +815,7 @@ export const previewNarrate = (opts: PreviewNarrateInput): PreviewNarrateResult 
     ...(prepped.wrap && {
       wrap: { ...prepped.wrap, traces: shownOnce(prepped.wrap.traces, prepped.wrap.messages, []).traces },
     }),
+    input: inputComposition(prepped),
     diagnostics,
   }
   if (!carded) return { ...cut, facet: "hat" }
@@ -857,16 +862,11 @@ export const previewNarrate = (opts: PreviewNarrateInput): PreviewNarrateResult 
         nodeId: story.nodeId ?? basePath.at(-1)?.id ?? null,
         branchHead: story.branchHead,
         turnCount: basePath.length,
-        foldStart,
+        foldStart: final.folded,
         window: {
-          budget,
-          cut: {
-            tokens: here.window().tokens,
-            ...(here.window().cutAfter !== undefined && { cutAfter: here.window().cutAfter }),
-          },
+          budget: budgetOf(final.nonHistory),
+          cut: { tokens: final.tokens, ...(final.cutAfter !== undefined && { cutAfter: final.cutAfter }) },
         },
-        summarized: sum !== undefined,
-        ...(sum && { summaryRange: { from: sum.from, to: sum.to } }),
         settlementFailed,
       },
     }

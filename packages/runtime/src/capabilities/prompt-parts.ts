@@ -110,8 +110,7 @@ export const breakpointed = (
   traces.map((tr, i) => {
     const ttl = breakpoints.get(i)
     if (ttl === undefined) return tr
-    const zone = tr.zone === "head" ? "head" : tr.subzone === "summary" ? "summary" : "history"
-    return { ...tr, breakpoint: { zone, ttl } }
+    return { ...tr, breakpoint: { zone: tr.zone === "head" ? "head" : "history", ttl } }
   })
 
 export const enrichSourceWhen = (

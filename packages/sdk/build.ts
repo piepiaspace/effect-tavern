@@ -99,7 +99,6 @@ export async function verifyConsumerSurface() {
     readNotes: (anchor) => port.readNotes(anchor),
     readNoteBodies: (hashes) => new Map(hashes.map((h) => [h, ""] as const)),
     commitNotes: (anchor, delta) => port.commitNotes(anchor, delta),
-    commitHandoff: (anchor, handoff) => port.commitHandoff(anchor, handoff),
   }
 
   const card = {
@@ -130,7 +129,6 @@ export async function verifyConsumerSurface() {
 
   const engine = createContextEngine({ port: customPort, model })
   await engine.retrieve(turns[0].id, { card, rows, input: { text: "走" } })
-  await engine.compact(turns[0].id)
   await engine.consolidate(turns[0].id)
 
   await narrate({ card, rows, turns, input: { text: "走" }, model })

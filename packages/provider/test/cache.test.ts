@@ -1,6 +1,6 @@
 // The compile matrix (cache.ts `compileCache`): zone marks × cadence × the connection's setting × a hat's wrap, per
-// vendor. A narrate-shaped prompt: the head closes `static`, the fold and the transcript each close `prefix`, the input
-// is volatile.
+// vendor. A narrate-shaped prompt: the head closes `static`, a pinned block and the transcript each close `prefix`, the
+// input is volatile.
 import { test } from "vite-plus/test"
 import assert from "node:assert/strict"
 import { compileCache, zoned, type CacheMode, type CallCadence } from "../src/cache.ts"
@@ -11,13 +11,13 @@ import type { Format } from "../src/url.ts"
 const prompt: Message[] = [
   { role: "system", content: "standing" },
   zoned({ role: "system", content: "fiction" }, "static"),
-  zoned({ role: "system", content: "<story_summary>" }, "prefix"),
+  zoned({ role: "system", content: "pinned" }, "prefix"),
   { role: "user", content: "earlier line" },
   zoned({ role: "assistant", content: "earlier prose" }, "prefix"),
   { role: "user", content: "this turn" },
 ]
 
-// [setting, cadence, wrapped] → Anthropic's breakpoints at messages 1 (head), 2 (fold), 4 (transcript), "" for none; off
+// [setting, cadence, wrapped] → Anthropic's breakpoints at messages 1 (head), 2 (pinned), 4 (transcript), "" for none; off
 const rows: [CacheMode | undefined, CallCadence, boolean, string, boolean][] = [
   [undefined, "oneshot", false, "", true],
   [undefined, "burst", false, "1:5m 2:5m 4:5m", false],

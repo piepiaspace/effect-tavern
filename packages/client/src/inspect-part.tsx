@@ -56,7 +56,7 @@ export const Part = (props: { icon: Glyph; title: JSX.Element; from?: string; ch
 /** An off-stage `direct` call's answer: the motifs it found, or the notes a dream kept. */
 export const DirectResult = (props: { of: Directed; q: string }) => (
   <Show
-    when={props.of.motifs?.length || props.of.notes?.length || props.of.forget?.length || props.of.handoff}
+    when={props.of.motifs?.length || props.of.notes?.length || props.of.forget?.length}
     fallback={<p class="dim">{t("readings.none")}</p>}
   >
     <Show when={props.of.motifs?.length}>
@@ -81,15 +81,6 @@ export const DirectResult = (props: { of: Directed; q: string }) => (
           <For each={props.of.forget}>{(key) => <span class="tag">{key}</span>}</For>
         </div>
       </Part>
-    </Show>
-    <Show when={props.of.handoff}>
-      {(text) => (
-        <Part icon={Read} title={t("notes.handoff")}>
-          <p class={PTEXT}>
-            <Marked text={text()} q={props.q} />
-          </p>
-        </Part>
-      )}
     </Show>
   </Show>
 )

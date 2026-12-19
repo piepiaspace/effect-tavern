@@ -125,7 +125,6 @@ export const CapabilityName = Schema.Literals([
   "polish",
   "record",
   "theater",
-  "handoff",
   "dream",
   "divert",
 ])

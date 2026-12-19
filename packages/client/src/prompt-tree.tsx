@@ -44,7 +44,6 @@ const OMITTED_REASON: Record<OmittedReason, Key> = {
   disabled: "promptTree.reasonDisabled",
   empty_text: "promptTree.reasonEmptyText",
   empty_slot: "promptTree.reasonEmptySlot",
-  folded: "promptTree.reasonFolded",
   outside_window: "promptTree.reasonOutsideWindow",
   invalid: "promptTree.reasonInvalid",
   not_wrapped: "promptTree.reasonNotWrapped",
@@ -867,8 +866,6 @@ export const PromptTreePage = () => {
                               const story = cut.facet === "story" ? cut.story : undefined
                               if (story && item().reason === "outside_window")
                                 return t("promptTree.turnsOutsideWindow", { n: story.foldStart })
-                              if (story?.summaryRange && item().reason === "folded")
-                                return t("promptTree.turnsSummarized", { n: story.foldStart, ...story.summaryRange })
                               return item().detail
                             }
                             return (
@@ -1142,12 +1139,6 @@ export const PromptTreePage = () => {
                       <span class="tag mono" data-tip={budgetLine(st().window)}>
                         {windowTag(st().window)}
                       </span>
-                      <Show when={st().summarized && st().summaryRange}>
-                        {(range) => <span class="tag ok">{t("promptTree.summarizedRange", range())}</span>}
-                      </Show>
-                      <Show when={st().foldStart > 0 && !st().summarized}>
-                        <span class="tag warn">{t("promptTree.missingSummary")}</span>
-                      </Show>
                       <Show when={st().settlementFailed}>
                         <span class="tag warn">{t("promptTree.settlementFailed")}</span>
                       </Show>

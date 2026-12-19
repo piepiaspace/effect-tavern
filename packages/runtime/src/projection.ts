@@ -363,125 +363,90 @@ export const projectModelTranscript = (path: readonly Turn[]): readonly Transcri
 export interface ResolvedTranscriptWindow {
   /** The entries kept, from the cut on. */
   readonly entries: readonly TranscriptEntry[]
-  /** The handoff that stands for what fell before the cut, with the nodes it covers. */
-  readonly summary?: { readonly from: NodeId; readonly to: NodeId; readonly text: string }
   /** The last node cut away; none when nothing is. */
   readonly cutAfter?: NodeId
-  /** What the window costs, the standing head included. */
+  /** What the kept entries cost: the recent transcript alone. */
   readonly tokens: number
-  /** What it costs past its last handoff (all of it when none falls inside): what the next handoff would cover. */
-  readonly uncovered: number
 }
 
 const firstNode = (e: TranscriptEntry) => (e.kind === "exchange" ? e.nodeId : e.fromNode)
 const lastNode = (e: TranscriptEntry) => (e.kind === "exchange" ? e.nodeId : e.toNode)
-/** The window over a transcript: a pure function of the entries, the handoffs on their nodes, the standing head and the
- *  budget, so the CLI, the prompt tree, a preview and a live turn cut the same, before and after a restart, the cache
- *  warm or gone. Nothing of it is stored.
- *  The cut moves in jumps. It rests only on the transcript's resting points, which the path and its handoffs alone fix:
- *  each handoff's checkpoint (the summary then meets the window with no gap), a stride past the one before (the first a
- *  stride past the epoch's start); then, past the last of them, the path's own marks, the first entry each stride of its
- *  tokens on. The cut is the first resting point that fits, so it stays put while turns append under the ceiling and
- *  moves only once the window overflows, at least a stride on, and the next turns append under an unchanged prefix
- *  again. It never drops below `keep` exchanges, never opens on prose whose line it dropped nor inside an interlude,
- *  and only moves back as the budget grows. Node ids grow along a path. */
+/** The window over a transcript: a pure function of the entries and the budget, so the CLI, the prompt tree, a preview
+ *  and a live turn cut the same, before and after a restart, the cache warm or gone. Nothing of it is stored.
+ *  Under the ceiling (or with none) everything stays, an opening with no line of the player's included. Past it, the
+ *  cut opens only where a node begins and the first exchange after it carries its line, never inside a node's run.
+ *  `exact` is the earliest such cut that fits. The cut prefers the path's own resting marks, a stride of tokens apart
+ *  from the epoch's start whatever the budget, so it stays put while turns append and moves only once they overflow,
+ *  at least a stride on: the first mark at or past `exact`, while what it keeps is at least half the ceiling; else
+ *  `exact` itself, so a small budget is held to the exchange. Raising the budget never moves the cut later; a ceiling
+ *  short of the last exchange keeps nothing. Node ids grow along a path. */
 export const resolveDeterministicWindow = (
   entries: readonly TranscriptEntry[],
-  handoffsByNode: ReadonlyMap<NodeId, string>,
-  headTokens: number,
   policy: WindowBudgetPolicy,
 ): ResolvedTranscriptWindow => {
   const n = entries.length
   const before = Array<number>(n + 1).fill(0) // the tokens of the entries before each, from the epoch's start
   for (let i = 0; i < n; i++) before[i + 1] = before[i] + entries[i].tokens
-  const exchanges = Array<number>(n + 1).fill(0)
+  const total = before[n]
+  if (policy.ceiling === null || total <= policy.ceiling) return { entries, tokens: total }
   const opens = Array<boolean>(n + 1).fill(true) // the next exchange carries its line
   for (let i = n - 1; i >= 0; i--) {
     const e = entries[i]
-    exchanges[i] = exchanges[i + 1] + (e.kind === "exchange" ? 1 : 0)
     opens[i] = e.kind === "exchange" ? e.user !== undefined : opens[i + 1]
   }
-  let maxStart = 0
-  for (let i = n - 1; i > 0; i--)
-    if (exchanges[i] >= Math.max(1, policy.keep) && opens[i]) {
-      maxStart = i
+  const cuts = (i: number) => i === n || (i > 0 && opens[i] && firstNode(entries[i]) !== lastNode(entries[i - 1]))
+  const stride = Math.max(1, policy.stride)
+  const rests: number[] = []
+  for (let i = 1, last = 0; i < n; i++) if (cuts(i) && before[i] >= before[last] + stride) rests.push((last = i))
+  const ceiling = Math.max(0, policy.ceiling)
+  let exact = n
+  for (let i = 1; i < n; i++)
+    if (cuts(i) && total - before[i] <= ceiling) {
+      exact = i
       break
     }
-  // each handoff's checkpoint: the entry after the one that ends on its node (or the one it falls inside, read again)
-  const after = [...handoffsByNode.keys()].map((h) => {
-    const e = entries.findIndex((x) => lastNode(x) >= h)
-    return { h, at: e < 0 ? n : lastNode(entries[e]) === h ? e + 1 : e }
-  })
-  const opensAt = (i: number) => i > 0 && i < n && opens[i]
-  const stride = Math.max(1, policy.stride)
-  // the epoch's start is where the cut stands before it first moves: the first resting point is a stride past it too
-  const rests: number[] = []
-  let last = 0
-  for (const at of [...new Set(after.map((c) => c.at))].filter(opensAt).sort((a, b) => a - b))
-    if (before[at] >= before[last] + stride) rests.push((last = at))
-  for (let i = last + 1; i < n; i++) if (opensAt(i) && before[i] >= before[last] + stride) rests.push((last = i))
-  // the tokens the cut must drop: a resting point fits when at least these lie before it
-  const over = headTokens + before[n] - policy.ceiling
-  const rest = over > 0 ? rests.find((i) => before[i] >= over) : 0
-  const start = Math.min(rest ?? maxStart, maxStart)
-  const covering = after.filter((c) => c.at > 0 && c.at <= start).sort((a, b) => b.h - a.h)[0]
-  const text = covering && handoffsByNode.get(covering.h)?.trim()
-  const lastRest = Math.max(start, ...after.map((c) => c.at))
+  const rest = rests.find((r) => r >= exact)
+  const start = rest !== undefined && total - before[rest] >= Math.floor(ceiling / 2) ? rest : exact
   return {
     entries: entries.slice(start),
-    ...(text && { summary: { from: firstNode(entries[0]), to: covering.h, text } }),
     ...(start > 0 && { cutAfter: lastNode(entries[start - 1]) }),
-    tokens: headTokens + before[n] - before[start],
-    uncovered: headTokens + before[n] - before[Math.min(n, lastRest)],
+    tokens: total - before[start],
   }
 }
 
-/** The window as the narrator's messages: the summary, then each entry, an exchange's own told lines between its line
- *  and its prose (where they stood when it was narrated). request.ts words them. */
-export const narratorMessages = (w: ResolvedTranscriptWindow): Msg[] => {
+/** The window as the narrator's messages: each entry, an exchange's own told lines between its line and its prose
+ *  (where they stood when it was narrated). request.ts words them. */
+export const narratorMessages = (entries: readonly TranscriptEntry[]): Msg[] => {
   const interlude = (lines: readonly string[], from: NodeId, to: NodeId): Msg => ({
     role: "system",
     text: lines.join("\n"),
     interlude: { from, to },
     source: { kind: "story", label: "interlude", nodeId: from, nodes: { from, to } },
   })
-  const sum = w.summary
-  return [
-    ...(sum
-      ? [
+  return entries.flatMap((e): Msg[] =>
+    e.kind === "interlude"
+      ? [interlude(e.lines, e.fromNode, e.toNode)]
+      : [
+          ...(e.user !== undefined
+            ? [
+                {
+                  role: "user",
+                  text: e.user,
+                  nodeId: e.nodeId,
+                  source: { kind: "story", label: "turn.input", nodeId: e.nodeId },
+                } satisfies Msg,
+              ]
+            : []),
+          ...(e.lines.length ? [interlude(e.lines, e.nodeId, e.nodeId)] : []),
           {
-            role: "system",
-            text: sum.text,
-            summaryRange: { from: sum.from, to: sum.to },
-            source: { kind: "story", label: "summary", summaryRange: { from: sum.from, to: sum.to } },
-          } satisfies Msg,
-        ]
-      : []),
-    ...w.entries.flatMap((e): Msg[] =>
-      e.kind === "interlude"
-        ? [interlude(e.lines, e.fromNode, e.toNode)]
-        : [
-            ...(e.user !== undefined
-              ? [
-                  {
-                    role: "user",
-                    text: e.user,
-                    nodeId: e.nodeId,
-                    source: { kind: "story", label: "turn.input", nodeId: e.nodeId },
-                  } satisfies Msg,
-                ]
-              : []),
-            ...(e.lines.length ? [interlude(e.lines, e.nodeId, e.nodeId)] : []),
-            {
-              role: "assistant",
-              text: textOf(e.assistant),
-              parts: e.assistant,
-              nodeId: e.nodeId,
-              source: { kind: "story", label: "turn.reply", nodeId: e.nodeId },
-            },
-          ],
-    ),
-  ]
+            role: "assistant",
+            text: textOf(e.assistant),
+            parts: e.assistant,
+            nodeId: e.nodeId,
+            source: { kind: "story", label: "turn.reply", nodeId: e.nodeId },
+          },
+        ],
+  )
 }
 
 /** What a reader lists for a node: a turn as itself, prose or the prose it is still owed; a step whose plan wrote no

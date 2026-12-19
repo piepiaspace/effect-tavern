@@ -1,5 +1,4 @@
 import { fake, fakeText, type FakeCall } from "@effect-tavern/provider"
-import { HANDOFF } from "@effect-tavern/runtime/src/context-engine/prompts.ts"
 import { ModelId, ProviderId, type NodeId } from "@effect-tavern/runtime/src/ids.ts"
 import { defaultAnswer, readStage } from "@effect-tavern/runtime/support/script.ts"
 import { Effect } from "effect"
@@ -17,10 +16,10 @@ import { collect } from "./helpers.ts"
 
 // FR-7 ①: one story's cut is the same wherever it is read: the terminal, the prompt tree's preview, the turn the model
 // is sent, and a library opened again on the same file by a process routed elsewhere, its cache warm, off or long; the
-// cut is a function of the path, the head and the budget, and nothing about it is stored.
+// cut is a function of the path, what its request carries beside the history and the budget, and nothing about it is
+// stored.
 
 const SCENE = "The tide comes in over the pier and goes out again. ".repeat(60)
-const isHandoff = (call: FakeCall) => fakeText(call.prompt.at(-1)!).endsWith(HANDOFF)
 const mark = (k: number) => `turn ${k} mark`
 type Cut = { tokens: number; cutAfter?: NodeId }
 
@@ -29,7 +28,6 @@ test("a story's cut is the same in the CLI, the preview, the live turn, and afte
   const file = join(dir, "tavern.db")
   const narrated: FakeCall[] = []
   const model = fake((call) => {
-    if (isHandoff(call)) return { text: JSON.stringify({ handoff: "They wait on the pier." }) }
     const doc = readStage(call)
     if (doc.phase !== "narrate") return defaultAnswer(doc, { options: [] })
     narrated.push(call)
@@ -87,7 +85,7 @@ test("a story's cut is the same in the CLI, the preview, the live turn, and afte
           budget: { ceiling: 6000 },
         })
         const view = reopened.storyView(story).window!
-        assert.deepEqual([view.budget.model, view.budget.binds, view.cut], [984_000, "player", after], cache)
+        assert.deepEqual([view.budget.modelContext, view.budget.binds, view.cut], [1_000_000, "player", after], cache)
         const shown = reopened.preview({ facet: "story", storyId: story })
         assert.ok(shown.facet === "story")
         assert.deepEqual(shown.story.window.cut, after, cache)

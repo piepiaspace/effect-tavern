@@ -73,7 +73,7 @@ export const pipelineFor = (
   const { held, chain, turnOf, commit, file, rest } = story
   const whole = (t: Turn) => t.proseStatus === "generated" || t.proseStatus === "supplied"
   /** A turn's calls come back turn after turn and share their head (request.ts): the session cadence (provider cache.ts).
-   *  The background jobs a turn leaves (motifs, handoff, dream) run outside it and set their own. */
+   *  The background jobs a turn leaves (motifs, dream) run outside it and set their own. */
   const inSession = <A, E, R>(e: Effect.Effect<A, E, R>) => Effect.provideService(e, CallCadenceRef, "session")
 
   const after = (emit: Emit, signal: TurnSignal, { id, frame, stages }: Landed): Effect.Effect<void, TurnError> =>
@@ -337,7 +337,6 @@ export const pipelineFor = (
     planAt,
     ahead,
     prepareDream: dreamer.prepareDream,
-    prepareHandoff: dreamer.prepareHandoff,
     turn,
     sibling,
     greet,

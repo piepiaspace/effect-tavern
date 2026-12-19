@@ -123,7 +123,7 @@ const listener = () => {
 }
 type Listener = ReturnType<typeof listener>
 
-export type ObservedAction = SessionCommand | { readonly kind: "motifs" | "handoff" | "dream"; readonly node: NodeId }
+export type ObservedAction = SessionCommand | { readonly kind: "motifs" | "dream"; readonly node: NodeId }
 export const makeTurn = (
   s: Session,
   observe: (action: ObservedAction, events: Events) => Events,
@@ -165,13 +165,12 @@ export const makeTurn = (
       ),
     )
   }
-  // What slides out of the window, kept in the background one job at a time (runtime pipeline/stages/dreamer.ts): the
-  // window's handoff first when it is due, then the branch's notes. A job stands on its node alone: a later turn or a
-  // Stop leaves it running, and it ends early only when that node is dropped, the story closes, or a policy closes it
-  // there. If a new turn finishes while one runs, its node is remembered (latest wins) and checked once the job
-  // finishes; after a handoff its own node is checked again, for the dream it went ahead of. The player's dream (the
-  // command, `asked`) runs slice after slice up to its node, its caller hearing each.
-  let keeping: (Background & { readonly kind: "handoff" | "dream" }) | undefined
+  // The branch's notes, kept in the background one dream at a time (runtime pipeline/stages/dreamer.ts). A dream stands
+  // on its node alone: a later turn or a Stop leaves it running, and it ends early only when that node is dropped, the
+  // story closes, or a policy closes it there. If a new turn finishes while one runs, its node is remembered (latest
+  // wins) and checked once the dream finishes. The player's dream (the command, `asked`) runs slice after slice up to
+  // its node, its caller hearing each.
+  let keeping: Background | undefined
   let pendingKeep: NodeId | undefined
   const keep = (node: NodeId, asked?: Listener) => {
     if (closed) return asked?.end()
@@ -179,20 +178,17 @@ export const makeTurn = (
       if (!asked) pendingKeep = node
       return asked?.end()
     }
-    const handoff = asked ? undefined : s.prepareHandoff(node)
-    const kind = handoff ? "handoff" : "dream"
-    const events = handoff ?? (asked ? s.perform({ kind: "dream", node }) : s.prepareDream(node))
+    const events = asked ? s.perform({ kind: "dream", node }) : s.prepareDream(node)
     if (!events) return
     let advanced = false
-    const job = { node, kind } as const
+    const job: Background = { node }
     keeping = job
     FiberHandle.setUnsafe(
       keepHandle,
       Effect.runFork(
-        Stream.runForEach(observe({ kind, node }, events), (event) =>
+        Stream.runForEach(observe({ kind: "dream", node }, events), (event) =>
           Effect.sync(() => {
-            if (kind === "dream" && event.kind === "change" && event.node?.turn.dreamt && event.node.id !== node)
-              advanced = true
+            if (event.kind === "change" && event.node?.turn.dreamt && event.node.id !== node) advanced = true
             asked?.offer(event)
           }),
         ).pipe(
@@ -210,7 +206,7 @@ export const makeTurn = (
                 keep(node, asked)
               } else {
                 asked?.end()
-                const next = pendingKeep ?? (kind === "handoff" || advanced ? node : undefined)
+                const next = pendingKeep ?? (advanced ? node : undefined)
                 pendingKeep = undefined
                 if (!closed && next !== undefined && s.log.nodes.has(next)) keep(next)
               }
@@ -396,13 +392,12 @@ export const makeTurn = (
       return events
     },
     /** The story's or its card's stage policy changed: background work the plan at its node no longer opens ends now,
-     *  unwritten. Motifs and the handoff are offstage calls; a dream is `dream`, closed too with offstage. A handoff
-     *  outlives a closed dream alone (the window is cut either way); a remembered node is still checked, for what it
-     *  may still need. */
+     *  unwritten. Motifs are an offstage call; a dream is `dream`, closed too with offstage. A remembered node is still
+     *  checked, for what it may still need. */
     policyChanged: (): void => {
       const motifs = !!preparing && !s.planAt(preparing.node).offstage && cancelPreparation()
       const plan = keeping && s.planAt(keeping.node)
-      const kept = !!plan && !(keeping!.kind === "dream" ? plan.dream : plan.offstage)
+      const kept = !!plan && !plan.dream
       if (kept) {
         keeping = undefined
         Effect.runFork(FiberHandle.clear(keepHandle))
@@ -461,7 +456,7 @@ export const makeTurn = (
       }
       return Scope.close(scope, Exit.void)
     }),
-    /** Awaits background motifs preparation and keeping (handoff, dream) fibers to complete naturally. */
+    /** Awaits background motifs preparation and keeping (dream) fibers to complete naturally. */
     drain: Effect.whileLoop({
       while: () => !closed && (preparing !== undefined || keeping !== undefined || pendingKeep !== undefined),
       body: () =>

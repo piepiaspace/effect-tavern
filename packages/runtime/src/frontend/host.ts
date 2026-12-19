@@ -412,7 +412,7 @@ export const mountFrontendHost = (iframe: FrontendFrame, handlers: FrontendHostH
       port1.onmessage = (ev) => handleInbound(port1, ev.data)
       port1.start()
 
-      const handoff = () => {
+      const passPort = () => {
         if (closed || transferred || !iframe.contentWindow) return
         transferred = true
         try {
@@ -422,12 +422,12 @@ export const mountFrontendHost = (iframe: FrontendFrame, handlers: FrontendHostH
           transferred = false
         }
       }
-      iframe.addEventListener("load", handoff)
-      return { port1, handoff }
+      iframe.addEventListener("load", passPort)
+      return { port1, passPort }
     }),
-    ({ port1, handoff }) =>
+    ({ port1, passPort }) =>
       Effect.sync(() => {
-        iframe.removeEventListener("load", handoff)
+        iframe.removeEventListener("load", passPort)
         port1.onmessage = null
         port1.close()
       }),

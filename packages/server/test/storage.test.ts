@@ -183,6 +183,5 @@ const ask: Ask = {
   stage: "narrate",
   fiction: [],
   history: [],
-  summarized: false,
   told: [],
 }

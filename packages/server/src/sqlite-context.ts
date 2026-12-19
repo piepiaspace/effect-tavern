@@ -220,7 +220,7 @@ export const createSqliteContextPort = (db: Database, storyId: StoryId): StoryCo
   },
 })
 
-const RECOMPUTE_STORY_SUMMARY_SQL = `with recursive
+const RECOMPUTE_STORY_TALLY_SQL = `with recursive
 line(story, id, parent, is_turn) as (
   select s.id, n.id, n.parent, coalesce(nt.is_turn, 0)
   from story s
@@ -274,7 +274,7 @@ export const migrateStripMemoryResources = (db: Database): void => {
           or coalesce(json_array_length(n.json, '$.input.invoke'), 0) > 0 then 1 else 0 end
       from node n join memory_cleanup m on m.story = n.story and m.id = n.id where true
       on conflict (story, node) do update set text = excluded.text, note = excluded.note, prose = excluded.prose, is_turn = excluded.is_turn;
-    ${RECOMPUTE_STORY_SUMMARY_SQL.replace("where s.id = ?1", "where s.id in (select story from memory_cleanup)").replace("where id = ?1", "where id in (select story from memory_cleanup)")};
+    ${RECOMPUTE_STORY_TALLY_SQL.replace("where s.id = ?1", "where s.id in (select story from memory_cleanup)").replace("where id = ?1", "where id in (select story from memory_cleanup)")};
     drop table memory_cleanup;
   `)
 }

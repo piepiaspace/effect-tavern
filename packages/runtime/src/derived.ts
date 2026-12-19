@@ -20,11 +20,10 @@ import {
   resolveDeterministicWindow,
   type PlayerCatalogItem,
 } from "./projection.ts"
-import type { WindowBudgetPolicy } from "./budget.ts"
 import { fieldMeta, getAtPointer, type CompiledState } from "./state.ts"
 import type { CompiledLogic } from "./state-check.ts"
-import { settlePureDiverts, startKnots, type KnotId } from "./storybook.ts"
-import { tokens } from "./tokens.ts"
+import { projectedStorybook, settlePureDiverts, startKnots, type KnotId } from "./storybook.ts"
+import { standingTokens, type WindowSource } from "./window-cost.ts"
 import { foldOthers } from "./state-authority.ts"
 import { foldTurn, type Dropped, type Sources, type TurnFold } from "./turn-fold.ts"
 
@@ -110,27 +109,6 @@ interface KnotPrefix {
   readonly ids: readonly KnotId[]
 }
 
-const standingHeadTokensCache = new WeakMap<Assembly, number>()
-const standingHeadTokensOf = (assembly: Assembly): number => {
-  const hit = standingHeadTokensCache.get(assembly)
-  if (hit !== undefined) return hit
-  const parts: string[] = []
-  for (const f of assembly.resolved.frame) {
-    if (f.text) parts.push(f.text)
-    if (f.persona?.name) parts.push(f.persona.name)
-    if (f.persona?.text) parts.push(f.persona.text)
-  }
-  for (const s of assembly.resolved.standing) {
-    if (s.text) parts.push(s.text)
-  }
-  for (const f of assembly.prepared.card.fiction) {
-    if (f.text) parts.push(f.text)
-  }
-  const total = parts.length ? tokens(parts.join("\n")) : 0
-  standingHeadTokensCache.set(assembly, total)
-  return total
-}
-
 const makeMechanics = (compiled: CompiledState, logic?: CompiledLogic) => {
   const derivedCache = new WeakMap<object, Readonly<Record<string, Schema.Json>>>()
   const deriveOf = (state: Schema.Json): Readonly<Record<string, Schema.Json>> => {
@@ -191,7 +169,7 @@ export const makeTurnMemoCore = (): TurnMemoCore => {
   }
 }
 
-export const derivedFor = (core: TurnMemoCore, assembly: Assembly, policy: () => WindowBudgetPolicy) => {
+export const derivedFor = (core: TurnMemoCore, assembly: Assembly, source: WindowSource) => {
   const { prepared, mechanicsKey } = assembly
   const { state: compiled, logic } = prepared
   const { heading, over } = prepared.card
@@ -200,14 +178,15 @@ export const derivedFor = (core: TurnMemoCore, assembly: Assembly, policy: () =>
   const L = assembly.lore
   const { deriveOf, settleTurn, gateTables, knotTables } = core.settledFor(mechanicsKey, compiled, logic)
 
-  /** The model transcript's window here (projection.ts), with where it starts on the path: `folded` nodes of the epoch
-   *  fall before it, `absolute` is its first node's index on the path. */
-  const windowOn = (path: readonly Turn[], p: WindowBudgetPolicy = policy()) => {
+  /** The model transcript's window here (projection.ts), cut to the budget over what the request carries beside the
+   *  history (`nonHistory`, never counted below the path's standing cost, so a second reading only tightens it), with
+   *  where it starts on the path: `folded` nodes of the epoch fall before it, `absolute` is its first node's index. */
+  const windowOn = (path: readonly Turn[], standing: number, nonHistory = standing) => {
     const turns = epoch(path)
-    const handoffs = new Map(turns.flatMap((t) => (t.handoff?.trim() ? [[t.id, t.handoff] as const] : [])))
-    const w = resolveDeterministicWindow(projectModelTranscript(path), handoffs, standingHeadTokensOf(assembly), p)
+    const carried = Math.max(standing, nonHistory)
+    const w = resolveDeterministicWindow(projectModelTranscript(path), source.budget(carried))
     const folded = w.cutAfter === undefined ? 0 : turns.findIndex((t) => t.id === w.cutAfter) + 1
-    return { ...w, folded, absolute: path.length - turns.length + folded, prewarm: p.prewarm }
+    return { ...w, folded, absolute: path.length - turns.length + folded, nonHistory: carried }
   }
 
   type Settled = ReturnType<typeof settleTurn>
@@ -420,8 +399,6 @@ export const derivedFor = (core: TurnMemoCore, assembly: Assembly, policy: () =>
   const once = (ds: readonly Disclosure[]) => [...new Map(ds.map((d) => [key(d), d])).values()]
 
   const at = (path: readonly Turn[]) => {
-    let window: ReturnType<typeof windowOn> | undefined
-    const retained = (p?: WindowBudgetPolicy) => (window ??= windowOn(path, p))
     let all: ReturnType<typeof settledAlong> | undefined
     const along = () => (all ??= settledAlong(path))
     let pathResources: Resource[] | undefined
@@ -433,6 +410,41 @@ export const derivedFor = (core: TurnMemoCore, assembly: Assembly, policy: () =>
         events: [] as readonly string[],
         post: [] as readonly string[],
       }
+    /** Active storybook knot ids folded per-turn along `path`: semantic `cue` landings persist in `Turn.activeKnots`,
+     *  while deterministic `when` diverts settle to fixpoint at each turn's state/events in 0ms. */
+    const activeKnots = (openState?: Schema.Json, gateEvents?: readonly string[]) => {
+      const book = prepared.card.storybook
+      if (!book) return []
+      const settled = along()
+      if (!path.length) {
+        const sc = gated(path, [], openState ?? compiled.initial, settled)
+        return settlePureDiverts(book, knotTable(book).start, sc, gateEvents ?? [])
+      }
+      const ids = knotPrefix(book, path, settled)
+      if (openState !== undefined || gateEvents !== undefined) {
+        const sc = gated(path, [], openState ?? last().state, settled)
+        return settlePureDiverts(book, ids, sc, gateEvents ?? last().events)
+      }
+      return ids
+    }
+    let standing: number | undefined
+    /** What every request here carries whatever its turn looks up (window-cost.ts): the window's first reading. */
+    const standingCost = () =>
+      (standing ??= standingTokens(assembly, source.hat(), {
+        told: resident(path, path.length, ownResources()),
+        stateText: compiled.newsStateText(last().state),
+        storybook: projectedStorybook(
+          prepared.card.storybook,
+          activeKnots(),
+          gated(path, [], last().state, along()),
+          last().events,
+          assembly.resolved.names,
+        ),
+      }))
+    let window: ReturnType<typeof windowOn> | undefined
+    const retained = () => (window ??= windowOn(path, standingCost()))
+    const windowAt = (nonHistory?: number) =>
+      nonHistory === undefined ? retained() : windowOn(path, standingCost(), nonHistory)
     return {
       get state(): Schema.Json {
         return last().state
@@ -461,35 +473,14 @@ export const derivedFor = (core: TurnMemoCore, assembly: Assembly, policy: () =>
         const rs = ownResources()
         return contextLookup(rs, resident(path, retained().absolute, rs))
       },
-      window: () => retained(),
-      /** The window's tail past its last handoff has reached the prewarm mark: a handoff is due. */
-      needsPrewarm: () => {
-        const p = window ? undefined : policy()
-        const prewarm = window ? window.prewarm : p!.prewarm
-        return Number.isFinite(prewarm) && prewarm > 0 && retained(p).uncovered >= prewarm
-      },
-      summary: () => retained().summary,
+      /** The window the next turn here reads: over the standing cost before its lookup, over a request's whole cost
+       *  beside its history once it is assembled (`nonHistory`), which only ever cuts more. */
+      window: windowAt,
       /** The narrator's transcript: the window as messages. */
-      history: () => narratorMessages(retained()),
+      history: (nonHistory?: number) => narratorMessages(windowAt(nonHistory).entries),
       /** The notes in force here, by key, in the order they were last written. */
       notes: () => core.notes(path),
-      /** Active storybook knot ids folded per-turn along `path`: semantic `cue` landings persist in `Turn.activeKnots`,
-       *  while deterministic `when` diverts settle to fixpoint at each turn's state/events in 0ms. */
-      activeKnots: (openState?: Schema.Json, gateEvents?: readonly string[]) => {
-        const book = prepared.card.storybook
-        if (!book) return []
-        const settled = along()
-        if (!path.length) {
-          const sc = gated(path, [], openState ?? compiled.initial, settled)
-          return settlePureDiverts(book, knotTable(book).start, sc, gateEvents ?? [])
-        }
-        const ids = knotPrefix(book, path, settled)
-        if (openState !== undefined || gateEvents !== undefined) {
-          const sc = gated(path, [], openState ?? last().state, settled)
-          return settlePureDiverts(book, ids, sc, gateEvents ?? last().events)
-        }
-        return ids
-      },
+      activeKnots,
       settle: (t: Sources) => settleTurn(last().state, t),
       node: (withCatalog = true): Node =>
         nodeFrom(path.at(-1)!, last(), withCatalog ? playerCatalog(ownResources()) : []),
@@ -523,7 +514,7 @@ export const derivedFor = (core: TurnMemoCore, assembly: Assembly, policy: () =>
 }
 export type Derived = ReturnType<typeof derivedFor>
 
-export const makeDerived = (assembly: () => Assembly, policy: () => WindowBudgetPolicy) => {
+export const makeDerived = (assembly: () => Assembly, source: WindowSource) => {
   const core = makeTurnMemoCore()
-  return { at: (path: readonly Turn[]) => derivedFor(core, assembly(), policy).at(path) }
+  return { at: (path: readonly Turn[]) => derivedFor(core, assembly(), source).at(path) }
 }

@@ -2,7 +2,7 @@ import type { NodeId } from "./ids.ts"
 // The log tree, self-contained: nodes with a parent, siblings under one parent as the versions of a turn, a root's
 // subtree as a thread, and one head (a leaf, or null: an empty line awaiting the first input) as the only "where we
 // are". A Log is a value; the writes decide a Change and `apply` is the only mutation, so a replica that applies every
-// Change in order equals the authority by construction. A new id is one past every id ever handed out (`next`, kept
+// Change in order equals the authority by construction. A new id is one past every id ever given out (`next`, kept
 // in the snapshot), so a child's id is greater than its parent's and the greatest id in any subtree is a leaf: that
 // one rule is "newest"; and an id never comes back after a drop, so anything keyed by ids (a summary cached by range)
 // can never name a node it did not mean. No imports: the runtime, the server and the client all use this file, and it knows none of them.

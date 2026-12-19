@@ -48,16 +48,27 @@ const readEach = (lib: Lib, data: Data, card: CardId, story?: StoryId): CardView
     // a story with no turn yet: no knot active, the card's pipeline under the story's policy
     ...(current && {
       plan: standingPlan({ ...(c.pipeline && { card: c.pipeline }), ...(current.policy && { story: current.policy }) }),
-      window: storyWindow(lib, current.id),
+      window: standingWindow(lib, current.id),
     }),
   }
 }
 
-/** A story's window as the prompt tree's preview resolves it, off the routing and provider tables read on their own. */
+/** A story's window as the prompt tree's preview resolves it, off the routing and provider tables read on their own:
+ *  the window's last reading, over what the request carries beside its history (runtime derived.ts `window`). */
 const storyWindow = (lib: Lib, id: StoryId) => {
   const shown = lib.preview({ facet: "story", storyId: id })
   assert.ok(shown.facet === "story")
   return shown.story.window
+}
+
+/** The same window as a view shows it: the first reading, over what every request there carries whatever its lookup
+ *  finds, no more than the request's own; with no model's room in play, nothing else differs. */
+const standingWindow = (lib: Lib, id: StoryId) => {
+  const last = storyWindow(lib, id)
+  const { nonHistory } = lib.storyView(id).window!.budget
+  assert.equal(last.budget.modelRoom, null)
+  assert.ok(nonHistory <= last.budget.nonHistory, `standing ${nonHistory} past the request's ${last.budget.nonHistory}`)
+  return { ...last, budget: { ...last.budget, nonHistory } }
 }
 
 const kit = PackId.make("kit")
@@ -205,10 +216,22 @@ test("viewRows brings the providers the narrate pair and the default name, and a
     budget: { ceiling: null },
   })
   assert.deepEqual(sorted(rows().providers), ["main", "narrator"])
+  // narrate's room binds: the view's reading over the standing cost, the preview's over the whole request, which
+  // carries a little more and so leaves a little less room
   const window = lib.storyView(story).window!
-  assert.deepEqual(window, storyWindow(lib, story))
-  assert.deepEqual(window.budget, windowBudget({ contextTokens: 200_000 }, { install: { ceiling: null } }), "narrate's")
-  data.stories.patch(story, { budget: { ceiling: 6000 } }, false)
+  const last = storyWindow(lib, story)
+  assert.deepEqual(
+    window.budget,
+    windowBudget({ contextTokens: 200_000 }, { install: { ceiling: null } }, window.budget.nonHistory),
+    "narrate's",
+  )
+  assert.deepEqual(
+    last.budget,
+    windowBudget({ contextTokens: 200_000 }, { install: { ceiling: null } }, last.budget.nonHistory),
+  )
+  assert.ok(window.budget.nonHistory > 0 && last.budget.nonHistory >= window.budget.nonHistory)
+  assert.deepEqual(window.cut, last.cut, "an empty story keeps its whole transcript either way")
+  data.routing.write({ ...data.routing.read()!, budget: { ceiling: 6000 } })
   assert.deepEqual(
     [lib.storyView(story).window!.budget.ceiling, lib.storyView(story).window!.budget.binds],
     [6000, "player"],

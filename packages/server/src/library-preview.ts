@@ -3,7 +3,6 @@
 // A connection that would refuse a send is a diagnostic beside the tree, never a failure of it.
 import { capabilities, connection, ConnectionError } from "@effect-tavern/provider"
 import { prepareCard, preparedOf, type PreparedCard } from "@effect-tavern/runtime/src/assembly.ts"
-import type { WindowSetting } from "@effect-tavern/runtime/src/budget.ts"
 import { validateCard } from "@effect-tavern/runtime/src/author.ts"
 import type { Card } from "@effect-tavern/runtime/src/card.ts"
 import { hatToolProblem, normalizeHatDelivery, type Hat } from "@effect-tavern/runtime/src/fragment.ts"
@@ -74,7 +73,6 @@ export const previewer =
 
     const assumed = ({ assumedReads }: Assumed) => ({ ...(assumedReads !== undefined && { assumedReads }) })
     const packNamesOf = (rows: Rows) => (rows.pack ? { [rows.pack.id]: rows.pack.name } : {})
-    let storyBudget: WindowSetting | null | undefined
 
     const at =
       req.facet === "hat"
@@ -116,7 +114,6 @@ export const previewer =
           : (() => {
               const storyRow = row(req.storyId)
               if (!storyRow) throw new PreviewError({ status: 404, message: `no story ${req.storyId}` })
-              storyBudget = storyRow.budget
               const card = readCard(storyRow.card)
               const { log, memo } = session(req.storyId, storyRow)
               const nodeId = req.nodeId === undefined ? log.head : req.nodeId
@@ -212,8 +209,8 @@ export const previewer =
         : { prefill: true, tools: true, deliver, reasoningBack: true, routingSource: "none" }
     const preview = previewNarrate({
       ...at,
-      // Reuse already-fetched routing, provider, and story row instead of re-querying all three.
-      budget: budgetIn(rawRouting, (id) => (entry?.p.id === id ? entry.p : undefined), storyBudget),
+      // Reuse the routing and provider already fetched instead of querying them again.
+      budget: (nonHistory) => budgetIn(rawRouting, (id) => (entry?.p.id === id ? entry.p : undefined), nonHistory),
       ...(wornHat && { hat: wornHat }),
       connection: wornHat ? { ...meta, hatId: wornHat.id, hatName: wornHat.name } : meta,
       ...(req.input !== undefined && { input: req.input }),

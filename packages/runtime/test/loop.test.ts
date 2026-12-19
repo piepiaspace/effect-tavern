@@ -1,6 +1,8 @@
 import { committed, laid } from "../support/perform.ts"
 import { test } from "vite-plus/test"
-import { HatId, ProductId } from "../src/ids.ts"
+import { HatId, ProductId, type NodeId } from "../src/ids.ts"
+import type { WindowBudgetPolicy } from "../src/budget.ts"
+import { projectModelTranscript } from "../src/projection.ts"
 // The session (src/session.ts) on a scripted model, through its interface only: actions in, events out, nodes read
 // back. Every stage's request shape (from `call` events) and the node's contents are asserted. The script answers by
 // phase name and by what the request says; reveals, kills and cuts are queued per turn.
@@ -91,10 +93,15 @@ const stateOf = (node: { state: unknown }) => node.state as Record<string, unkno
 // ───────── Through the interface: every event kept, the node read off the end ─────────
 const scripted = fake((o) => script(o))
 const model = () => scripted
-// Scripted prose is a few tokens a turn, so a budget of 0 folds as early as `keep` and `block` allow: two turns kept,
-// the boundary a block of two behind them.
-const policy = { ceiling: 0, prewarm: 0, keep: 2, stride: 1 }
-const S = makeSession({ card: full, rows: () => player, model, policy }) // the RPG card
+// No ceiling until the loop brings one: `keepTwo` sets it to what the last two exchanges before a turn cost, so that
+// turn's narrator reads those two and no more.
+let budget: WindowBudgetPolicy = { ceiling: null, stride: 1 }
+const S = makeSession({ card: full, rows: () => player, model, budget: () => budget }) // the RPG card
+const keepTwo = (head: NodeId) => {
+  const exchanges = projectModelTranscript(Log.chain(S.log, head)).slice(-2)
+  assert.ok(exchanges.every((e) => e.kind === "exchange"))
+  budget = { ceiling: exchanges.reduce((s, e) => s + e.tokens, 0), stride: 1 }
+}
 test("scripted turns preserve streaming, state, deliveries, caching and branch edits", async () => {
   assert.equal(S.meta.hasPlayerCharacter, true) // the default channel the client opens on: undeclared is act
   const N = makeSession({ card: { ...full, hasPlayerCharacter: false }, rows: () => player, model })
@@ -236,36 +243,40 @@ test("scripted turns preserve streaming, state, deliveries, caching and branch e
     ])
       assert.ok(ex._tag === "Failure" && /a turn needs input|nothing to edit/.test(String(Cause.squash(ex.cause))))
     i = calls().length
+    keepTwo(t5.id)
     const t6 = yield* go(S.perform({ kind: "advance", parent: t5.id, input: { text: "rest" } }))
     assert.ok(!str(lastNarr()).includes("<correction>"))
     // Record events carry into the next turn's lore gate: t5's "warmth:close" opens li's third layer on t6.
-    // At four turns on the path the first block (t1, t2) folds.
     assert.ok(S.node(t5.id).events.includes("warmth:close"))
     assert.deepEqual(since(i), ["narrate", "record", "record"])
     assert.ok(t6.read.some((d) => d.id === "li" && d.layer === 3))
     assert.ok(str(lastNarr()).includes(full.lore.find((e) => e.id === "li")!.layers![2]))
     assert.equal(stateOf(S.node(t6.id)).bond, 16)
 
-    // Compression in the loop: at 4 turns on the path, the first turns (t1, t2) fold out.
+    // The recent transcript in the loop: room for two exchanges, so t1 and t2 fall before the cut.
     const v6 = str(lastNarr())
     assert.ok(!v6.includes(prose(t1)) && !v6.includes(prose(t2)) && v6.includes(prose(t3)) && v6.includes(prose(t5)))
     assert.ok(
       v6.includes(full.lore.find((e) => e.id === "li")!.layers![1]) &&
         v6.includes(full.lore.find((e) => e.id === "li")!.layers![0]),
-    ) // lore delivered inside the folded range survives in the fold
-    // Lore dedupe still sees the folded deliveries; advancing under a ceiling of 0 moves the cut forward.
+    ) // lore delivered on turns before the cut stays resident
+    // Lore dedupe still sees the deliveries before the cut; advancing under the same room moves the cut forward.
     i = calls().length
+    keepTwo(t6.id)
     const t7 = yield* go(S.perform({ kind: "advance", parent: t6.id, input: { text: "speak about Li" } }))
     assert.deepEqual(since(i), ["narrate", "record", "record"])
     assert.deepEqual(t7.read, [])
+    keepTwo(t7.id)
     yield* go(S.perform({ kind: "advance", parent: t7.id, input: { text: "wait more" } }))
     const v8 = str(lastNarr())
     assert.ok(!v8.includes(prose(t3)) && v8.includes(prose(t6)))
-    // A sibling of t7 re-renders the shorter path under t6, independent of t8's further fold.
+    // A sibling of t7 re-renders the shorter path under t6, independent of t8's further cut.
+    keepTwo(t6.id)
     const t7b = yield* go(S.perform({ kind: "swipe", node: t7.id }))
     const v7b = str(lastNarr())
     assert.deepEqual([t7b.parent, t7b.input], [t6.id, t7.input])
     assert.ok(v7b.includes(prose(t5)) && v7b.includes(prose(t6)) && !v7b.includes(prose(t2)))
+    budget = { ceiling: null, stride: 1 }
 
     // Reword keeps the frozen direction and deliveries under the same parent.
     i = calls().length

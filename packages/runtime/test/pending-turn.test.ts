@@ -365,10 +365,7 @@ it.effect("background passes stand on a node with its final prose status and som
       S.perform({ kind: "advance", parent: root.id, action: { type: "roll" }, stages: { narrate: false } }),
     )
     assert.equal(step.proseStatus, "omitted")
-    assert.deepEqual(
-      [S.prepareMotifs(step.id, () => true), S.prepareHandoff(step.id), S.prepareDream(step.id)],
-      [undefined, undefined, undefined],
-    )
+    assert.deepEqual([S.prepareMotifs(step.id, () => true), S.prepareDream(step.id)], [undefined, undefined])
     // the same step with the facts it established: a scene the dream can read
     const told = yield* outcome(
       S.perform({

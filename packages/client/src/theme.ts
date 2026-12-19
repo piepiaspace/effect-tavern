@@ -142,7 +142,7 @@ if (dark) {
   pin(stored()) // index.html applied a stored pick before paint; this keeps the DOM in step once the module loads
   if (app) {
     // An install from before the host kept the pick has one in this web view's storage and none in the host: it is
-    // handed over once and removed from storage, so an update changes nobody's theme; the pin index.html made from it
+    // carried over once and removed from storage, so an update changes nobody's theme; the pin index.html made from it
     // stays. Otherwise the pick is the host's to tell, and pinned when it answers, unless the player picked meanwhile.
     const old = stored()
     if (old)

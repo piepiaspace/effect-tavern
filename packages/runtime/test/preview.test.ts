@@ -320,7 +320,7 @@ test("Exact SDK message parity: makeSession live `narrate` vs previewNarrate + w
       card,
       rows: () => rows,
       hat: (id) => (id === hat.id ? hat : undefined),
-      policy: windowBudget({ contextTokens: 128000 }),
+      budget: (nonHistory) => windowBudget({ contextTokens: 128000 }, {}, nonHistory),
       model: (phase) => {
         const m = fake((o) => {
           if (phase === "narrate") {
