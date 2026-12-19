@@ -1,5 +1,5 @@
 import { NoModel, ConnectionError } from "@effect-tavern/provider/src/providers.ts"
-import { cacheFor } from "@effect-tavern/provider/src/cache.ts"
+import type { CompiledCache } from "@effect-tavern/provider/src/cache.ts"
 import { object, parseJsonText, text, type Message, type Model } from "@effect-tavern/provider/src/call.ts"
 import { blocked, type BoundDecision, type Question } from "@effect-tavern/provider/src/decide.ts"
 import type { OnExchange } from "@effect-tavern/provider/src/exchange.ts"
@@ -107,6 +107,20 @@ const spokenObject = <S extends Schema.Top & Schema.Constraint & Schema.Constrai
     ),
   )
 
+/** What a call reports of what it sent: its first request as the provider compiled it (provider cache.ts `onSend`), a
+ *  loop's later steps being in its trace, and `cache: "off"` when that request writes no cache; nothing when the call
+ *  was cut before its request was built. */
+const sendingOf = () => {
+  let first: CompiledCache | undefined
+  return {
+    onSend: (sent: CompiledCache) => void (first ??= sent),
+    sent: (): { msgs: readonly Message[]; cache?: "off" } => ({
+      msgs: first?.messages ?? [],
+      ...(first?.off && { cache: "off" as const }),
+    }),
+  }
+}
+
 /** What a call reports of what it asked. */
 type AskMeta = Pick<Extract<Event, { kind: "call" }>, "product" | "asks" | "mode" | "task">
 /** What a narrate call under tool delivery reports beside its messages: the tool as sent, and the wrap when it wrapped. */
@@ -169,47 +183,44 @@ export const callsFor = ({ model: modelFor, decision: decisionFor, hat }: ModelS
       const t0 = Date.now()
       const { resolved, validate, spoken, ...askAbout } = about ?? {}
       const M = resolved ?? (yield* resolveModel(phase, emit, askAbout))
-      // the call as it is sent, cache compiled for the cadence it runs under: what the call reports too
-      const sent = yield* cacheFor(M, messages(M))
-      const msgs = sent.messages
       // effort and the output ceiling are the bound model entry's own: the harness names neither (an unset one sends
       // nothing), since a thinking model's reasoning counts against any ceiling the harness would pick
       const model = nameOf(M.model)
-      const cacheOff = sent.off ? ({ cache: "off" as const } as const) : undefined
-      const options = { name: phase, effort: M.effort, maxOutputTokens: M.maxOutputTokens }
+      const sending = sendingOf()
+      const options = { name: phase, effort: M.effort, maxOutputTokens: M.maxOutputTokens, onSend: sending.onSend }
       const asked: Effect.Effect<{ readonly value: S["Type"]; readonly usage: Usage }, ModelError> = spoken
-        ? spokenObject(M, schema, msgs, options)
-        : object(M, schema, msgs, options)
+        ? spokenObject(M, schema, messages(M), options)
+        : object(M, schema, messages(M), options)
       const r = yield* asked.pipe(
         Effect.tap((result) => Effect.try({ try: () => validate?.(result.value), catch: modelError })),
-        Effect.tapError((e) => emit({ ...failedCall(phase, msgs, model, t0, e, cacheOff), ...askAbout })),
+        Effect.tapError((e) =>
+          emit({ ...failedCall(phase, sending.sent().msgs, model, t0, e, sending.sent()), ...askAbout }),
+        ),
         // cut by a Stop or a skip: the call is still the node's, said cancelled
         Effect.onInterrupt(() =>
           emit({
             kind: "call",
             phase,
-            msgs,
+            ...sending.sent(),
             ...askAbout,
             out: { status: "cancelled" },
             usage: NO_USAGE,
             at: t0,
             ms: Date.now() - t0,
             ...(model && { model }),
-            ...cacheOff,
           }),
         ),
       )
       yield* emit({
         kind: "call",
         phase,
-        msgs,
+        ...sending.sent(),
         ...askAbout,
         out: r.value,
         usage: r.usage,
         at: t0,
         ms: Date.now() - t0,
         ...(model && { model }),
-        ...cacheOff,
       })
       return r.value
     })
@@ -340,8 +351,7 @@ export const callsFor = ({ model: modelFor, decision: decisionFor, hat }: ModelS
       let reported = false
       const { extraUsage, resolved, ...askAbout } = about ?? {}
       const M = resolved ?? (yield* resolveModel(phase, emit, askAbout))
-      const sent = yield* cacheFor(M, messages(M))
-      const msgs = sent.messages
+      const sending = sendingOf()
       const model = nameOf(M.model)
       const sumUsage = (u: Usage): Usage => {
         const extra = extraUsage?.()
@@ -361,18 +371,18 @@ export const callsFor = ({ model: modelFor, decision: decisionFor, hat }: ModelS
           yield* emit({
             kind: "call",
             phase,
-            msgs,
+            ...sending.sent(),
             ...askAbout,
             out: { ...out, budget: options.budget },
             usage: sumUsage(usage),
             at: started,
             ms: Date.now() - started,
             ...(model && { model }),
-            ...(sent.off && { cache: "off" as const }),
             ...(fault && { fault }),
           })
         })
-      return yield* runStageTools(M, msgs, { ...options, onEvent: (e) => events.push(e) }).pipe(
+      const call = { ...options.call, onSend: sending.onSend }
+      return yield* runStageTools(M, messages(M), { ...options, call, onEvent: (e) => events.push(e) }).pipe(
         Effect.tap((r) => report(r, r.usage)),
         Effect.tapError((e) => report({ status: "failed", message: e.message, trace: e.trace }, e.usage, readFault(e))),
         Effect.mapError((e) => new ModelError({ message: e.message, cause: e })),

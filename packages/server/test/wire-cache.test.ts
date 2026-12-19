@@ -229,6 +229,8 @@ const cacheIn = (body: string) => {
   )
   return marks.map((m) => m.mode ?? m.ttl ?? "5m").join(" ") || "-"
 }
+/** A loop's step after its first: the body carries the results of the step before, in its vendor's form. */
+const laterStep = (body: string) => /"tool_result"|"functionResponse"|"role":"tool"/.test(body)
 /** Which call a body is, by its phase and what it asks. */
 const kindOf = (c: { phase: string; body: string }) => {
   if (c.phase !== "direct") return c.phase
@@ -254,7 +256,7 @@ const expected = (
   if (format === "gemini") return setting === "off" || none ? "off" : "-"
   if (setting === "off" || none) return "-"
   const head = setting === "1h" && kind !== "dream-loop" ? "1h" : "5m"
-  if (c.body.includes("run_code")) return c.body.includes('"tool_result"') ? `${head} 5m 5m` : `${head} 5m`
+  if (c.body.includes("run_code")) return laterStep(c.body) ? `${head} 5m 5m` : `${head} 5m`
   return kind === "narrate" ? `${head} 5m` : head
 }
 
@@ -295,6 +297,31 @@ test(
             assert.deepEqual([marks, traced], [body, body], label)
             // the Inspector's "cache off": what the call wrote to no cache, whatever the vendor
             assert.equal(call.cache === "off", setting === "off" || variant === "hats", label)
+          }
+          // every other call files the messages its first request sent, breakpoints and all (a loop's later steps are
+          // in its trace), and "off" when that request wrote no cache
+          for (const phase of ["lookup", "polish", "record", "direct"]) {
+            // (a dream's calls are filed by node, not in the order they were sent: compared as a set)
+            const firsts = captured.filter((c) => c.phase === phase && !laterStep(c.body))
+            const wrote = firsts
+              .map((c) => {
+                const sentAs = cacheIn(c.body)
+                const off = setting === "off" || ["handoff", "motifs", "dream"].includes(kindOf(c))
+                return `${sentAs === "off" ? "-" : sentAs}${off ? " (off)" : ""}`
+              })
+              .sort()
+            const filedAs = calls
+              .filter((c) => c.phase === phase && c.via !== "decision")
+              .map((call) => {
+                const marks = call.msgs.flatMap((m) => {
+                  const cc = (m.providerOptions?.anthropic as { cacheControl?: { ttl?: string } } | undefined)
+                    ?.cacheControl
+                  return cc ? [cc.ttl ?? "5m"] : []
+                })
+                return `${marks.join(" ") || "-"}${call.cache === "off" ? " (off)" : ""}`
+              })
+              .sort()
+            assert.deepEqual(filedAs, wrote, `${label} ${phase}`)
           }
         }
   },
