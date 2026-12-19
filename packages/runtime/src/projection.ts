@@ -10,6 +10,7 @@ import type { NodeMedia } from "./media.ts"
 import { noteDirection } from "./request.ts"
 import type { Event, Phase } from "./session.ts"
 import type { CompiledState } from "./state.ts"
+import { visibleOps } from "./state-walk.ts"
 import type { WindowBudgetPolicy } from "./budget.ts"
 import type { ActiveKnotView } from "./storybook.ts"
 import type { Theater } from "./theater.ts"
@@ -92,14 +93,17 @@ export const sourcesAt = (t: Turn, compiled: CompiledState): Pick<TimelineNode, 
   ...(t.actCount ? { actCount: t.actCount } : {}),
 })
 const sourcesOf = (t: Turn, compiled: CompiledState): SourceView[] => {
-  const visible = (ops: readonly JsonPatch.JsonPatchOperation[]) =>
-    ops.filter((op) => !compiled.resolvePointer(op.path)?.annotations.hidden)
   const view = (
     kind: SourceView["kind"],
     f: { patches: SourceView["patches"]; events?: SourceView["events"]; act?: { type: string }; type?: string },
   ): SourceView => {
     const act = f.act?.type ?? f.type
-    return { kind, ...(act !== undefined && { act }), patches: visible(f.patches), events: f.events ?? [] }
+    return {
+      kind,
+      ...(act !== undefined && { act }),
+      patches: visibleOps(compiled.representation, f.patches),
+      events: f.events ?? [],
+    }
   }
   return [
     ...(t.pre ? [view("pre", t.pre)] : []),
