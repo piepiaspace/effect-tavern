@@ -75,7 +75,8 @@ const documentOf = (input: OffstageCompileInput, model: Model, sandbox: boolean)
       return Effect.gen(function* () {
         const record = input.input
         if (compiledOf(record.stateSpec).isEmpty) return { slot: "record", document: undefined }
-        const logic = record.logic === undefined ? undefined : yield* sandboxedLogic("record", record.logic)
+        // the card's code decides only whether record runs as Code Mode, which a sandbox alone runs
+        const logic = sandbox && record.logic !== undefined ? yield* sandboxedLogic("record", record.logic) : undefined
         const inCode = recordInCode(record, logic, { tools: model.tools, sandbox })
         return { slot: "record", document: recordDocument(record, hatOf, inCode) }
       })
