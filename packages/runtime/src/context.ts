@@ -217,25 +217,30 @@ export type Catalog =
 const CATALOG_UNITS = 256
 export const CATALOG_CHARS = 10000
 const headOf = (u: { title: string; summary?: string }) => [u.title, u.summary].filter(Boolean).join(" — ")
-const lineOf = (u: Unit, includeJudge = false) =>
+const lineOf = (u: Unit) =>
   [
-    `${u.resourceId} ${headOf(u)}${u.resident ? " (resident: sections only)" : ""}${includeJudge && !u.resident && u.judge ? ` [judge: ${u.judge}]` : ""}`,
+    `${u.resourceId} ${headOf(u)}${u.resident ? " (resident: sections only)" : ""}${!u.resident && u.judge ? ` [judge: ${u.judge}]` : ""}`,
     ...(u.sections ?? []).map((x) => `  ${x.resourceId} ${sectionTitle(u.title, x.title)}`),
   ].join("\n")
 /** The catalog as the LLM loop's first request reads it (and `card view --stage lookup`). */
-export const catalogBlock = (c: Catalog, opts?: { readonly includeJudge?: boolean }) => {
-  const includeJudge = Boolean(opts?.includeJudge)
-  return c.complete
-    ? [`Available (${c.units.length}, complete):`, ...c.units.map((u) => lineOf(u, includeJudge))].join("\n")
+export const catalogBlock = (c: Catalog) =>
+  c.complete
+    ? [`Available (${c.units.length}, complete):`, ...c.units.map(lineOf)].join("\n")
     : [
         `Available (${Object.values(c.counts).reduce((n, x) => n + x, 0)}): ${Object.entries(c.counts)
           .map(([s, n]) => `${s} ${n}`)
           .join(", ")}`,
-        ...(c.matched.length ? ["Matching <input>:", ...c.matched.map((u) => lineOf(u, includeJudge))] : []),
+        ...(c.matched.length ? ["Matching <input>:", ...c.matched.map(lineOf)] : []),
       ].join("\n")
-}
 
-export const contextLookup = (resources: readonly Resource[], injected: readonly DeliverySnapshot[]) => {
+/** The lookup over a request's resources, what it holds (`injected`) and, for a turn's recall, the entries it may take
+ *  (`scope`, each with its sections; pre-turn.ts `recallable`): every view (units, catalog, search, peek) and every
+ *  read is over those alone. None: every entry. */
+export const contextLookup = (
+  resources: readonly Resource[],
+  injected: readonly DeliverySnapshot[],
+  scope?: ReadonlySet<string>,
+) => {
   const byId = new Map<string, Resource>()
   const sectionsByParent = new Map<string, Resource[]>()
   for (const r of resources) {
@@ -256,8 +261,13 @@ export const contextLookup = (resources: readonly Resource[], injected: readonly
   const disclosures: Disclosure[] = []
   const unheld = (r: Resource) => held.get(r.resourceId)?.revision !== r.revision
   const accessible = (r: Resource) => r.access.model || !unheld(r)
+  const closed = new Set<string>()
+  const inScope = (r: Resource) => {
+    const id = r.of ?? r.resourceId
+    return !closed.has(id) && (!scope || scope.has(id))
+  }
   const open = (r: Resource) => {
-    if (!r.access.model || r.activation !== "on_demand") return false
+    if (!r.access.model || r.activation !== "on_demand" || !inScope(r)) return false
     if (!r.of) return true
     const parent = byId.get(r.of)
     return !!parent && accessible(parent)
@@ -398,16 +408,19 @@ export const contextLookup = (resources: readonly Resource[], injected: readonly
         ...(xs.length > 0 ? { sections: xs.map(label) } : {}),
       }
     })
-  const catalog = (query: string, opts?: { readonly includeJudge?: boolean }): Catalog => {
-    const includeJudge = Boolean(opts?.includeJudge)
+  const catalog = (query: string): Catalog => {
     const pool = readable()
     const all = units()
     const n = all.reduce((n, u) => n + (u.resident ? 0 : 1) + (u.sections?.length ?? 0), 0)
-    if (n <= CATALOG_UNITS && all.map((u) => lineOf(u, includeJudge)).join("\n").length <= CATALOG_CHARS)
-      return { complete: true, units: all }
+    if (n <= CATALOG_UNITS && all.map(lineOf).join("\n").length <= CATALOG_CHARS) return { complete: true, units: all }
     const counts: Partial<Record<Source, number>> = {}
     for (const r of pool) counts[r.source] = (counts[r.source] ?? 0) + 1
     return { complete: false, counts, matched: query.trim() ? search(query) : [] }
+  }
+  /** Takes entries out of `scope` for the rest of the turn: a judge the decision model settled against. */
+  const close = (ids: readonly string[]) => {
+    for (const id of ids) closed.add(id)
+    searchIndex = undefined
   }
   /** Strictly read-only peek over authorized resources (up to 8 IDs): zero delivery or disclosure side effects. */
   const peek = (refs: readonly string[]) => {
@@ -439,6 +452,7 @@ export const contextLookup = (resources: readonly Resource[], injected: readonly
     planDeliveries,
     read,
     peek,
+    close,
     told,
     delivered,
     disclosures,

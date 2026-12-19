@@ -19,7 +19,7 @@ The same turn spine also supports silent mechanical steps—walking a map, resti
 
 | Stage | Runs when | What it does |
 | --- | --- | --- |
-| `lookup` | The plan enables retrieval and there is unlocked lore, a pack entry, or notes to search | Finds the material this turn needs |
+| `lookup` | The plan enables retrieval and the turn may recall something: unread lore, a pack entry, or a note whose turns left the window; with no line from the player, only an entry with a `judge` or such a note | Finds the material this turn needs |
 | `gate` | The card declares `lore` | Works out which lore is unlocked and what may be revealed this turn |
 | `narrate` | The plan enables narration (on by default; skips prose generation and lands `omitted` when off) | Writes the story |
 | `polish` | A lexicon rule, cross-turn repetition, or a semantic check matches | Rewrites only the matching sentence groups or paragraphs outside dialogue, using the pack's voice |

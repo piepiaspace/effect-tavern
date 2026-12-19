@@ -107,7 +107,7 @@ const found = await memory.retrieve(anchor, {
   card,
   state: step.state,
   events: step.events,
-  turnNarrative: step.narrative, // 动作已讲出的事已经发生：召回读的是它留下的场景
+  turnNarrative: step.narrative, // 动作已讲出的事已经发生：召回读的是它留下的场景（没有玩家发言时只召回带 judge 的词条与休眠笔记）
   budget: { ceiling: 64_000 }, // 你发给主笔的近期原文：被切出窗口的轮次所记下的笔记才可能被召回
   input: { text: "在渡口扎营。" },
 })

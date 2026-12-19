@@ -121,19 +121,36 @@ const standingOf = (scene: readonly SceneEntry[], told: readonly string[]): Scen
     : [...scene, { kind: "interlude", told }]
 }
 
-/** What a turn's lookup reads before it asks anything: the lookup over its resources, the notes dormant outside its
- *  window, where the story stands (the transcript's last scene, what the world's steps told since and what the turn's
- *  own told before its prose, as both the decision and the lookup model read it, not the last prose alone), and its
- *  state as the stage reads it. */
+/** What a turn may recall on its own, settled before any model is asked and whichever then answers (a decision model,
+ *  the lookup model, its sandbox, none): nothing when it does not recall, or when neither the player nor its own steps
+ *  said anything; else the entries still to read (under a line every one; with none only the judged ones, whose
+ *  criterion reads the scene, a plain entry being asked whether the line names it) and the notes dormant outside its
+ *  window. What the player invoked and what the gates offer are not recall and never pass through it. */
+const recallable = (args: PrepareTurnInput, held: readonly DeliverySnapshot[], told: number, prose: boolean) => {
+  const { path, boundary, input, notes, activeWindowIds, resources } = args
+  const hasInput = Boolean(input.text.trim() || input.note?.trim() || input.invoke?.length)
+  if (!args.recall || !(hasInput || told > 0 || prose)) return { entries: new Set<string>(), notes: new Map() as Notes }
+  const units = contextLookup(resources, held).units()
+  return {
+    entries: new Set(units.filter((u) => hasInput || (!u.resident && u.judge)).map((u) => u.resourceId)),
+    notes: dormantNotes(notes, activeWindowIds ?? new Set(boundary ? [] : path.map((t) => t.id))),
+  }
+}
+
+/** What a turn's lookup reads before it asks anything: the lookup over what it may recall (`recallable`), the notes it
+ *  may recall, whether it asks a model at all (it may recall something), where the story stands (the transcript's last
+ *  scene, what the world's steps told since and what the turn's own told before its prose, as both the decision and the
+ *  lookup model read it, not the last prose alone), and its state as the stage reads it. */
 const readingOf = (compiledState: CompiledState, args: PrepareTurnInput) => {
-  const { path, boundary, input, openState, notes, activeWindowIds, resources, resident, deliveries } = args
+  const { path, boundary, input, openState, resources, resident, deliveries } = args
   const told = (args.turnNarrative ?? []).filter((s) => s.trim())
   const prose = args.turnProse?.trim() ? args.turnProse : undefined
+  const held = latest([...resident, ...deliveries])
+  const can = recallable(args, held, told.length, prose !== undefined)
   return {
-    lookup: contextLookup(resources, latest([...resident, ...deliveries])),
-    dormant: dormantNotes(notes, activeWindowIds ?? new Set(boundary ? [] : path.map((t) => t.id))),
-    hasInput: Boolean(input.text.trim() || input.note?.trim() || input.invoke?.length),
-    hasNarrative: told.length > 0 || prose !== undefined,
+    lookup: contextLookup(resources, held, can.entries),
+    notes: can.notes,
+    asks: can.entries.size > 0 || can.notes.size > 0,
     queryText: input.text || input.note || "",
     standing: prose
       ? [{ kind: "exchange" as const, line: input.text, told, prose }]
@@ -143,27 +160,14 @@ const readingOf = (compiledState: CompiledState, args: PrepareTurnInput) => {
 }
 type Reading = ReturnType<typeof readingOf>
 
-/** The units the decision model is asked about: every readable one under a line; with none, only the judged ones, whose
- *  criterion reads the scene (a plain entry is asked whether the line names it, and there is no line). */
-const askable = (r: Reading, units: ReturnType<Reading["lookup"]["units"]>) =>
-  r.hasInput ? units : units.filter((u) => u.judge)
-
-/** Whether the turn's lookup may ask a model: it recalls; and the player said something, with lore it may read or a
- *  note it may recall, or the turn's own steps told something, with a judged entry or a note the new scene may bring
- *  back. A purely internal step asks nothing. */
-const asksModel = (args: PrepareTurnInput, r: Reading) =>
-  args.recall &&
-  (r.hasInput || r.hasNarrative) &&
-  (r.dormant.size > 0 || (r.hasInput ? r.lookup.readable().length > 0 : askable(r, r.lookup.units()).length > 0))
-
-/** The lookup stage's document: what the turn already reads, the state, where the story stands, the dormant notes'
- *  directory, and the catalog of what may still be read (with the judged entries when no decision model judged them). */
+/** The lookup stage's document: what the turn already reads, the state, where the story stands, the directory of the
+ *  notes it may recall, and the catalog of what it may still read, judged entries with their criterion. */
 const documentOf = (
   ask: OffstageAsk,
   args: PrepareTurnInput,
   r: Reading,
   told: readonly DeliverySnapshot[],
-  { includeJudge, codeMode }: { readonly includeJudge: boolean; readonly codeMode: boolean },
+  codeMode: boolean,
 ) =>
   ask(
     args.pre,
@@ -174,8 +178,8 @@ const documentOf = (
       derived: codeMode ? (args.pre.derived as Readonly<Record<string, unknown>> | undefined) : undefined,
       history: r.standing,
       codeMode,
-      notes: noteDirectory(r.dormant, { grouped: codeMode }),
-      catalog: catalogBlock(r.lookup.catalog(r.queryText, { includeJudge }), { includeJudge }),
+      notes: noteDirectory(r.notes, { grouped: codeMode }),
+      catalog: catalogBlock(r.lookup.catalog(r.queryText)),
     }),
   )
 
@@ -184,9 +188,7 @@ const documentOf = (
 export const lookupStageDocument =
   (deps: Pick<ContextEngineDeps, "compiledState" | "ask">) => (args: PrepareTurnInput, codeMode: boolean) => {
     const r = readingOf(deps.compiledState, args)
-    return asksModel(args, r)
-      ? documentOf(deps.ask, args, r, latest([...args.resident, ...args.deliveries]), { includeJudge: true, codeMode })
-      : undefined
+    return r.asks ? documentOf(deps.ask, args, r, latest([...args.resident, ...args.deliveries]), codeMode) : undefined
   }
 
 export interface PrepareTurnResult {
@@ -243,7 +245,6 @@ export const makePrepareTurn = (deps: ContextEngineDeps) => {
         openState,
         pre,
         resident,
-        notes,
         deliveries: initialDeliveries,
         looked,
         runGate,
@@ -254,11 +255,11 @@ export const makePrepareTurn = (deps: ContextEngineDeps) => {
       const stages: { -readonly [K in StageKey]?: StageRecord } = {}
 
       const reading = readingOf(compiledState, args)
-      const { lookup, dormant, queryText, standing } = reading
-      const dormantList = [...dormant.values()]
-      // Snapshot dormant note bodies from CAS before any async LLM call so a concurrent background dream
+      const { lookup, notes: recallNotes, queryText, standing } = reading
+      const noteList = [...recallNotes.values()]
+      // Snapshot the recallable notes' bodies from CAS before any async LLM call so a concurrent background dream
       // rewriting/GC-ing blobs cannot drop a recalled body before this turn lands.
-      const dormantBodies = dormantList.length ? evidence.readNoteBodies(dormantList.map((n) => n.bodyHash)) : undefined
+      const noteBodies = noteList.length ? evidence.readNoteBodies(noteList.map((n) => n.bodyHash)) : undefined
       const visibleState = compiledState.isEmpty ? undefined : compiledState.visibleState(openState)
 
       const recalledKeys: string[] = []
@@ -268,7 +269,7 @@ export const makePrepareTurn = (deps: ContextEngineDeps) => {
         for (const raw of keys) {
           const key = cleanKey(raw)
           if (seen.has(key)) continue
-          const meta = notes.get(key)
+          const meta = recallNotes.get(key)
           if (!meta) continue
           seen.add(key)
           out.push({
@@ -285,9 +286,8 @@ export const makePrepareTurn = (deps: ContextEngineDeps) => {
       // ── Phase 1: 0-LLM pre-checks (BoundDecision lookup + gate offers) ──
       let decider: Decided | undefined
       let needLookup = false
-      let judgesEvaluated = false
       let decisionFailed = false
-      if (asksModel(args, reading)) {
+      if (reading.asks) {
         const scene = standing.map(sceneText).join("\n\n")
         const pass = (
           units: ReturnType<typeof lookup.units>,
@@ -305,7 +305,8 @@ export const makePrepareTurn = (deps: ContextEngineDeps) => {
               const s = lookupSelect(answers, units, passNotes)
               const r = s.ids && lookup.read(s.ids)
               if (!r || !r.ok) return { lines: s.lines.map(({ read: _read, ...l }) => l) }
-              judgesEvaluated = true
+              // a judge the pass settled against is not the lookup model's to open again
+              lookup.close(q.asked.flatMap((u) => (u.judge && !s.ids!.includes(u.resourceId) ? [u.resourceId] : [])))
               if (s.noteKeys?.length) recalledKeys.push(...s.noteKeys)
               const delivered = [
                 ...(s.ids?.map((id) => q.asked.find((u) => u.resourceId === id)!.label) ?? []),
@@ -334,13 +335,13 @@ export const makePrepareTurn = (deps: ContextEngineDeps) => {
           decider = yield* Effect.result(router.decision("lookup"))
           const llm = decider._tag === "Success" && decider.success?.mode === "llm"
           const firstView = lookup.catalog(queryText)
-          const units = askable(reading, lookup.units())
+          const units = lookup.units()
           const judged = units.filter((u) => u.judge)
           const settled =
-            !llm && firstView.complete && dormantList.length <= MAX_DECISION_NOTES
-              ? yield* pass(askable(reading, firstView.units), dormantList, true, false, decider)
+            !llm && firstView.complete && noteList.length <= MAX_DECISION_NOTES
+              ? yield* pass(firstView.units, noteList, true, false, decider)
               : judged.length
-                ? yield* pass(judged, [], judged.length === units.length && dormantList.length === 0, true, decider)
+                ? yield* pass(judged, [], judged.length === units.length && noteList.length === 0, true, decider)
                 : undefined
           return settled === undefined
         })
@@ -360,7 +361,7 @@ export const makePrepareTurn = (deps: ContextEngineDeps) => {
       // ── Phase 2: 0ms zero-call pass-through ──
       if (!needLookup) {
         deliveries = applyOffers(deliveries, preGate.offered)
-        const bound = bindRecalled(snapshotNotes(recalledKeys), dormantBodies)
+        const bound = bindRecalled(snapshotNotes(recalledKeys), noteBodies)
         return {
           deliveries,
           recalledNotes: bound.recalledNotes,
@@ -373,19 +374,19 @@ export const makePrepareTurn = (deps: ContextEngineDeps) => {
       // ── Phase 3: one lookup stage choosing what to deliver ──
 
       const llmStep = Effect.gen(function* () {
-        const includeJudge = !judgesEvaluated
         const model = yield* router.modelFor("lookup")
         const messages = (codeMode: boolean) =>
-          documentOf(ask, args, reading, latest([...resident, ...deliveries]), { includeJudge, codeMode })
+          documentOf(ask, args, reading, latest([...resident, ...deliveries]), codeMode)
         const validateCommit = (val: typeof LookupOutput.Type): CommitCheck<typeof LookupOutput.Type> => {
           const deliver = [...new Set(val.deliver)]
           const check = lookup.planDeliveries(deliver)
           if (!check.ok) return { ok: false, message: check.message }
-          const recallNotes = [...new Set((val.recallNotes ?? []).map(cleanKey))]
-          if (recallNotes.length > TOP)
+          const keys = [...new Set((val.recallNotes ?? []).map(cleanKey))]
+          if (keys.length > TOP)
             return { ok: false, message: `\`recallNotes\` may recall at most ${TOP} notes per turn` }
-          for (const key of recallNotes) if (!notes.has(key)) return { ok: false, message: `unknown note key "${key}"` }
-          return { ok: true, value: { deliver, ...(recallNotes.length && { recallNotes }) } }
+          for (const key of keys)
+            if (!recallNotes.has(key)) return { ok: false, message: `"${key}": not a note in <notes>` }
+          return { ok: true, value: { deliver, ...(keys.length && { recallNotes: keys }) } }
         }
         const result = yield* sandbox({
           phase: "lookup",
@@ -399,7 +400,7 @@ export const makePrepareTurn = (deps: ContextEngineDeps) => {
             compiled: compiledState,
             projectState: compiledState.visibleState,
             derived: (pre.derived as Readonly<Record<string, unknown>> | undefined) ?? {},
-            notes,
+            notes: recallNotes,
             lookup,
           },
           decided: decisionFailed ? "off" : decider,
@@ -423,7 +424,7 @@ export const makePrepareTurn = (deps: ContextEngineDeps) => {
       const gate = lookup.disclosures.length > beforeDisclosures ? runGate(looked) : preGate
       deliveries = applyOffers(deliveries, gate.offered)
 
-      const bound = bindRecalled(snapshotNotes(recalledKeys), dormantBodies)
+      const bound = bindRecalled(snapshotNotes(recalledKeys), noteBodies)
       return {
         deliveries,
         recalledNotes: bound.recalledNotes,

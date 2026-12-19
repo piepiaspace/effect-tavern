@@ -38,18 +38,20 @@ const run = (S: ReturnType<typeof makeSession>, from: Turn["id"] | null) => {
   ).pipe(Effect.map((t) => ({ t, calls })))
 }
 
-it.effect("a judge stays out of literal matching and the catalog line; the question asks it instead of the title", () =>
-  Effect.sync(() => {
-    const look = contextLookup([loreResource({ id: "j", title: "J", layers: ["body"], judge: JUDGE }, 1)], [])
-    assert.deepEqual(look.search("zzz"), [])
-    const view = look.catalog("zzz")
-    assert.ok(view.complete)
-    assert.ok(!catalogBlock(view).includes("zzz"))
-    const q = lookupQuestions({ scene: "", input: { text: "hi" }, units: view.units })
-    assert.deepEqual(q.asked, [{ resourceId: "card:j", label: "J", judge: JUDGE }])
-    assert.ok(q.questions.u0.instructions.endsWith(JUDGE))
-    assert.ok(!q.questions.u0.instructions.includes("J\n") && !q.questions.u0.instructions.endsWith("J"))
-  }),
+it.effect(
+  "a judge stays out of literal matching; the catalog line carries it, the question asks it instead of the title",
+  () =>
+    Effect.sync(() => {
+      const look = contextLookup([loreResource({ id: "j", title: "J", layers: ["body"], judge: JUDGE }, 1)], [])
+      assert.deepEqual(look.search("zzz"), [])
+      const view = look.catalog("zzz")
+      assert.ok(view.complete)
+      assert.ok(catalogBlock(view).endsWith(`card:j J [judge: ${JUDGE}]`))
+      const q = lookupQuestions({ scene: "", input: { text: "hi" }, units: view.units })
+      assert.deepEqual(q.asked, [{ resourceId: "card:j", label: "J", judge: JUDGE }])
+      assert.ok(q.questions.u0.instructions.endsWith(JUDGE))
+      assert.ok(!q.questions.u0.instructions.includes("J\n") && !q.questions.u0.instructions.endsWith("J"))
+    }),
 )
 
 it.effect("judge is allowed on on_demand entries and automatic theaters only", () =>
@@ -383,10 +385,10 @@ it.effect(
 )
 
 it.effect(
-  "incomplete catalog Matching <input> carries [judge] when includeJudge is true, and Phase 1 decision block disables host.decide in Phase 3 run_code",
+  "incomplete catalog Matching <input> carries [judge], and Phase 1 decision block disables host.decide in Phase 3 run_code",
   () =>
     Effect.gen(function* () {
-      // 1) Incomplete catalog (`complete: false`) preserves `judge` on search matches when `includeJudge: true`
+      // 1) Incomplete catalog (`complete: false`) preserves `judge` on search matches
       const many = Array.from({ length: 260 }, (_, i) =>
         loreResource(
           {
@@ -399,10 +401,9 @@ it.effect(
         ),
       )
       const look = contextLookup(many, [])
-      const view = look.catalog("古风文风", { includeJudge: true })
+      const view = look.catalog("古风文风")
       assert.equal(view.complete, false)
-      assert.ok(!catalogBlock(view).includes("[judge:"))
-      assert.ok(catalogBlock(view, { includeJudge: true }).includes("[judge: 亲密古风戏码时启用]"))
+      assert.ok(catalogBlock(view).includes("[judge: 亲密古风戏码时启用]"))
 
       // 2) Phase 1 decision block disables `host.decide` in Phase 3 `run_code` (returns null, zero retry)
       let decideCalls = 0
