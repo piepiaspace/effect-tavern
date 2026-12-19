@@ -95,6 +95,11 @@ const under = <T extends Noded>(log: Log<T>, id: Id): T[] => {
     .sort((a, b) => a.id - b.id)
     .filter((n) => inside.has(n.id) || (n.parent !== null && inside.has(n.parent) && inside.add(n.id)))
 }
+/** Every descendant of `id` in id order (excluding `id` itself). */
+export const descendants = <T extends Noded>(log: Log<T>, id: Id): Id[] =>
+  under(log, id)
+    .slice(1)
+    .map((n) => n.id)
 /** How many nodes follow a node: what a checkout away from it leaves behind. */
 export const below = <T extends Noded>(log: Log<T>, id: Id): number => under(log, id).length - 1
 /** The newest leaf in a node's subtree (the node itself when childless): the greatest id there. */
@@ -138,15 +143,6 @@ export const replace = <T extends Noded>(log: Log<T>, node: T): Written<T> => {
   const was = get(log, node.id)
   if (was.parent !== node.parent) throw new Error(`node ${node.id}: a replacement keeps its parent`)
   return write(log, { node, head: log.head })
-}
-/** Multiple nodes replaced whole in one atomic Change: id, parent and head kept. */
-export const replaceMany = <T extends Noded>(log: Log<T>, nodes: readonly T[]): Written<T> => {
-  for (const node of nodes) {
-    const was = get(log, node.id)
-    if (was.parent !== node.parent) throw new Error(`node ${node.id}: a replacement keeps its parent`)
-  }
-  if (nodes.length === 1) return write(log, { node: nodes[0], head: log.head })
-  return write(log, { nodes, head: log.head })
 }
 /** Head moves to the newest leaf under the node (a version's whole follow-up comes back); null empties the line. */
 export const checkout = <T extends Noded>(log: Log<T>, id: Id | null): Written<T> =>

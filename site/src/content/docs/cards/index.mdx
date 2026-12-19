@@ -1,6 +1,6 @@
 ---
 title: Authoring Cards
-description: Card structure, a mechanism-first workflow, common mistakes, and remastering legacy cards.
+description: Creative starting points and structural boundaries, a mechanism-first workflow, common mistakes, and remastering legacy cards.
 sidebar:
   order: 5
   label: Authoring Cards
@@ -8,15 +8,35 @@ sidebar:
     label: Cards
 ---
 
-A card is a YAML or JSON file, with no template scripts or regex. Conditions, values and their effects are all data, and code runs them.
+A card is a YAML or JSON file, with no template scripts or regex. Conditions, values and their effects are all data, and code runs them—yet most cards need no state machine at all. Start with voice and openings, and add structure only where facts must hold or secrets must stay hidden.
 
 Start from the [minimal template](https://github.com/piepiaspace/effect-tavern/blob/main/skills/card-author/examples/starter.yaml), or run `tavern card init my-card`. The [schema reference](https://github.com/piepiaspace/effect-tavern/blob/main/skills/card-author/references/schema.md) covers every field.
+
+## What do I want to write, and where to start
+
+| What I want to write | Where to start |
+| --- | --- |
+| A character with a distinct voice | `fiction`, `greetings` ([starter.yaml](https://github.com/piepiaspace/effect-tavern/blob/main/skills/card-author/examples/starter.yaml)) |
+| Relationships or posture shifting from lived deeds, without affection scoreboards | `state` (`x-prompt`), `record`, `when` |
+| A secret that must not leak early | `lore` (`layers`, `unlock`, `offer`) |
+| Irreversible facts a prose rewrite cannot undo | `logic.act`, `x-authority: logic`, `reword` |
+| Skipping years or miles off-camera, telling the narrator only what mattered | `pipeline` (`narrate: false`), `narrative` (`<world_interlude>`) ([interlude.yaml](https://github.com/piepiaspace/effect-tavern/blob/main/skills/card-author/examples/interlude.yaml)) |
+| Fixed dramatic structure with free play inside each act | `storybook`, `passages`, `boundary` ([life-of-pi.yaml](https://github.com/piepiaspace/effect-tavern/blob/main/samples/life-of-pi/life-of-pi.yaml)) |
+| Making the reading surface or audiovisual atmosphere part of the work | `views`, `media` ([Views & Media](/cards/views/), [ferry.yaml](https://github.com/piepiaspace/effect-tavern/blob/main/samples/ferry/ferry.yaml)) |
+
+## What structure guarantees, and what stays with prose
+
+| Guaranteed by structure | Left to prose craft |
+| --- | --- |
+| Stored facts and bounds, write authority over each field (`x-authority`), branch-consistent state, and exactly what enters or stays out of the prompt on each turn | How a character masks a secret, tone and restraint, and whether the model executes a detail gracefully |
+
+A locked `lore` layer stays out of the request, controlling when its text is supplied (though if other lore, history, interludes, or notes already carry clues, the model may still infer from them); once a layer is delivered, whether the character guards it or lets a hint slip belongs to how you write their voice and situation.
 
 ## Mechanism first, prose second
 
 <Steps>
-  <Step title="Build the mechanism">
-    Use one-line placeholders for prose. Decide whether the player has a character, then add state, lore and theaters. Run `tavern card check` until there are no errors, then use `tavern card test` to lock down key behavior without spending tokens.
+  <Step title="Triage first, then build the mechanism">
+    Before writing fields, decide three things: what must hold, what must stay hidden, and what stays free—only add state or code for the first two. Use one-line placeholders for prose, decide whether the player has a character, and wire only the state, lore and theaters you need. Run `tavern card check` until there are no errors, then use `tavern card test` to lock down key behavior without spending tokens.
   </Step>
   <Step title="Write the prose">
     Once the mechanism is settled, write the setting, characters, openings and each layer of the secrets. Use `tavern card view` to see exactly what the model reads, especially on either side of a state change.
@@ -40,17 +60,28 @@ See the [CLI page](/reference/) for how to use each command.
 | Gradual reveals and background material | `lore` |
 | Side scenes and options for the player | `theaters` |
 | Chapter changes, time loops and endings | `passages` |
-| Background notes switch (`dreaming`) and external branching plot graph | `memory`, `storybook` |
+| External branching plot graph | `storybook` |
+| Which stages a turn runs, for the whole card or one chapter (a map walked without prose, a boss scene written), background notes (`dream`) among them | `pipeline` on the card or a storybook knot |
 | Constraints for semantic polish and stock phrases to polish | `guard`, `lexicon` |
 | Images, audio and panels in the story | `catalogs`, `media`, `views` |
 
-## Three key mechanisms
+## Key mechanisms
 
 **State bands.** Use `x-bands` to name the ranges of a numeric field. Conditions and views can then share those names instead of repeating thresholds.
 
 **Lore layers and sections.** `layers` hold truths that are revealed gradually. `unlock` sets how many layers are unlocked and never goes back down. `offer` decides whether the next one may be revealed this turn. `sections` hold background material to look up when needed. Give every entry and section a clear title. Entries can also have a summary, so a search can tell what to read.
 
-**Passages.** After each turn is recorded, the first of the `passages` whose condition holds will run. Its `patches` change state. `boundary: true` starts a new act: the history starts afresh while state and unlocked lore carry over. `end: true` ends the story there.
+**Passages.** After each turn is recorded, the first of the `passages` whose condition holds will run. Its `patches` change state, and `end: true` ends the story there. `boundary: true` starts a new act—here is what resets and what carries across a chapter break:
+
+| Context | Across `boundary: true` |
+| --- | --- |
+| Dialogue history and window handoff summary | Reset for the new act |
+| `window` lore residency and recent echo motifs | Reset |
+| `state` and `lore` unlock floors | Kept across the full branch path |
+| `permanent` lore residency | Kept |
+| Branch `notes` | Already-written notes remain recallable; `pipeline: { dream: false }` stops new automatic dreams |
+
+**Pipeline.** `pipeline` switches a turn's stages (`lookup`, `narrate`, `polish`, `record`, `theater`, `offstage`, `dream`) on or off for the card or for a storybook knot. The plan is fixed after the player's action has moved the state and the chapter has changed, so stepping onto a boss tile in a chapter that writes no prose already writes the boss scene. Knots active together must agree, or the turn is refused. A turn without prose still lands, can be taken back and can change the chapter. The player's own policy for a story stands over all of it: a stage the story closes never runs. Structured `action` moves (such as `wait` in `interlude.yaml`) are triggered by a card view, `tavern story do <id> '{"kind":"advance","action":{"type":"wait"}}'`, or the SDK rather than guessed from free-text chat; run `tavern card test skills/card-author/examples/interlude.yaml skills/card-author/examples/interlude.scenario.yaml` to step through it offline.
 
 ## Common mistakes
 

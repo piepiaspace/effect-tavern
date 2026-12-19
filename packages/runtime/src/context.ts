@@ -30,11 +30,7 @@ export interface Resource extends DeliverySnapshot {
   of?: ResourceId // a section's entry resource (`card:<entry>` or `pack:<row>/<entry>`); never frozen into the snapshot
 }
 const encoder = new TextEncoder()
-const sha256Hex = (text: string): string => {
-  if (typeof Bun !== "undefined" && typeof Bun.CryptoHasher === "function")
-    return new Bun.CryptoHasher("sha256").update(text).digest("hex")
-  return bytesToHex(sha256(encoder.encode(text)))
-}
+const sha256Hex = (text: string): string => bytesToHex(sha256(encoder.encode(text)))
 const loreRevCache = new WeakMap<readonly string[], Map<number, { text: string; rev: string }>>()
 const sectionRevCache = new WeakMap<{ readonly text: string }, { text: string; rev: string }>()
 const packResourcesCache = new WeakMap<PackEntry, readonly Resource[]>()

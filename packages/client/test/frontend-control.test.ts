@@ -19,10 +19,14 @@ const asked: string[] = []
   createElement: () => ({ innerHTML: "", textContent: "" }),
 }
 const { runReaderControl } = await import("../src/frontend/snapshot.ts")
-const { mountFrontendHost } = await import("../src/frontend/host.ts")
+const { mountFrontendHost } = await import("@effect-tavern/runtime/src/frontend/host.ts")
 const { projectFrontendSnapshot } = await import("@effect-tavern/runtime/src/frontend/project.ts")
 const { run } = await import("../src/run-id.ts")
-const { registry, runNode, stage, working } = await import("../src/store.ts")
+const { registry } = await import("../src/atom.ts")
+const { draft, log, openStreams, runNode, stage, working } = await import("../src/turn-state.ts")
+const { apply } = await import("../src/story-events.ts")
+const L = await import("@effect-tavern/runtime/src/log.ts")
+const { timelineNode } = await import("./fixtures.ts")
 
 const settle = () => new Promise((resolve) => setTimeout(resolve, 0))
 const stops = () => asked.filter((a) => a.startsWith("POST ") && a.includes("/stop")).length
@@ -74,6 +78,28 @@ test("a view's stop and skip reach the run they named and no other", async () =>
   assert.equal(stops(), 1, "idle: nothing to stop")
 })
 
+test("a run's events reach the store as they come: a view's skip of the stage the run just entered reaches it", async () => {
+  const node = NodeId.make(3)
+  registry.set(log, L.of({ nodes: [timelineNode(3, null, "旧的一段。")], head: node }))
+  registry.set(openStreams, 1)
+  registry.set(run, RunId.make("run-r"))
+  registry.set(runNode, null) // a reword: the run is on no node until its node lands
+  registry.set(draft, { parent: null, input: { text: "" } })
+  apply({ kind: "stage", phase: "narrate" })
+  apply({ kind: "delta", part: { type: "text-delta", id: "0", text: "风从北边来，一句接一句地写下去。".repeat(8) } })
+  apply({ kind: "change", revision: "r.2", head: node, node: timelineNode(3, null, "风从北边来。") })
+  apply({ kind: "stage", phase: "record" })
+  assert.equal(registry.get(stage), "record", "the story is where its server says")
+  assert.equal(registry.get(draft), null, "the draft landed with its node")
+  const before = skips().length
+  runReaderControl({ action: "skipStage", runId: "run-r", stage: "record" })
+  await settle()
+  assert.equal(skips().length, before + 1, "the skip is sent")
+  assert.match(skips().at(-1)!, /"node":3/, "on the node that landed")
+  registry.set(openStreams, 0)
+  apply({ kind: "streamEnd" })
+})
+
 /** A frame's host on a stand-in iframe: the guest's end of the channel, and what the host posts down it. */
 const hosted = (handlers: Omit<Parameters<typeof mountFrontendHost>[1], "viewId">) => {
   let load: (() => void) | undefined
@@ -121,11 +147,19 @@ test("a view's stop reaches the reader at once, beside the rpc it would wait beh
     onRpc: () => {
       rpcs++
       changed()
-      return new Promise((resolve) => (release = () => resolve(undefined)))
+      return new Promise((resolve) => (release = () => resolve({})))
     },
   })
-  guest.postMessage({ kind: "rpc", reqId: 1, call: { method: "send", text: "走吧。" } })
-  guest.postMessage({ kind: "rpc", reqId: 2, call: { method: "act", type: "wait" } })
+  guest.postMessage({
+    kind: "rpc",
+    reqId: 1,
+    call: { method: "command", command: { kind: "advance", input: { text: "走吧。" } } },
+  })
+  guest.postMessage({
+    kind: "rpc",
+    reqId: 2,
+    call: { method: "command", command: { kind: "act", action: { type: "wait" } } },
+  })
   assert.ok(await until(() => rpcs === 1), "the send is in flight, the act waits behind it")
   guest.postMessage({ kind: "control", signal: { action: "stop", runId: "run-a" } })
   assert.ok(await until(() => controls.length === 1), "the stop is not queued behind the send")
@@ -145,8 +179,9 @@ test("the host's light or dark reaches a view as data: theme:change and the snap
       latest: true,
       interactive: true,
       status: { phase: "idle", busy: false, streaming: false, runId: null },
+      revision: "r.0",
       state: {},
-      turn: { id: 0, number: 0, prose: "" },
+      turn: null,
       scheme,
     })
   const { session, received } = hosted({ initialSnapshot: snap("light") })

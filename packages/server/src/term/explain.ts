@@ -91,6 +91,7 @@ const factLine = (f: Facts, lang: Lang): string | undefined => {
     case "host-refused": // the words name it
     case "no-model":
     case "busy":
+    case "stale-revision":
     case "no-card":
     case "card-exists":
     case "card-changed":

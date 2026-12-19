@@ -56,7 +56,7 @@ export const validateCard = (
         })
       }
     }
-    diagnostics.push(...lint(card, { derivedKeys }))
+    diagnostics.push(...lint(card, { derivedKeys, ...(logic && { logicWrites: logic.hasAct || logic.hasNormalize }) }))
   } catch (e) {
     diagnostics.push(...schemaDiagnostics(e))
   }

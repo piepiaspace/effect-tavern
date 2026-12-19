@@ -1,16 +1,17 @@
+import { committed, laid } from "../support/perform.ts"
 import { fake, fakeText, type FakeCall, type FakeReply } from "@effect-tavern/provider"
 import { Effect, Stream } from "effect"
 import assert from "node:assert/strict"
 import { test } from "vite-plus/test"
 import { prepareCard } from "../src/assembly.ts"
 import { validateCard } from "../src/author.ts"
-import { effectiveDreaming, type Card } from "../src/card.ts"
+import type { Card } from "../src/card.ts"
 import { cardConds, cardTextSlots } from "../src/card-slots.ts"
 import { dreamReference } from "../src/context-engine/dream.ts"
 import { DREAM } from "../src/context-engine/prompts.ts"
 import { noteDirectory } from "../src/context-engine/notes-host.ts"
 import { makeNoteFold, type NoteDeltaOp } from "../src/context-engine/notes.ts"
-import { resolveWindow } from "../src/history.ts"
+import { projectModelTranscript, resolveDeterministicWindow } from "../src/projection.ts"
 import { CardId, NodeId } from "../src/ids.ts"
 import { previewNarrate } from "../src/preview.ts"
 import { requestDetailed } from "../src/request.ts"
@@ -182,7 +183,7 @@ test("Seam 1: STATE_HOLE expansion, SourceRef metadata, turn-0 LLM greet project
         return defaultAnswer(doc, { options: [] })
       }),
   })
-  const n0 = (await Effect.runPromise(outcome(s.begin({ greeting: 0 })))).id
+  const n0 = (await Effect.runPromise(outcome(s.perform({ kind: "greet", greeting: 0 })))).id
   assert.match(seenNarrate[0], /<storybook>[\s\S]*沈照已达中段，好感6。[\s\S]*<\/storybook>/)
   assert.ok(seenCues.some((q) => q.includes("沈照在好感6时告别")))
   // Single atomic amended commit for record + activeKnots => stageRevision === 1 (not 2)
@@ -206,7 +207,7 @@ test("Seam 1: STATE_HOLE expansion, SourceRef metadata, turn-0 LLM greet project
     rows: () => ({}),
     model: () => fake((call) => defaultAnswer(readStage(call), { options: [] })),
   })
-  const r0 = sInit.greet({ text: "静默开场。" }).node!.id
+  const r0 = laid(sInit, { text: "静默开场。" }).node!.id
   assert.equal(sInit.log.nodes.get(r0)!.activeKnots, undefined)
   assert.deepEqual(
     sInit.detail(r0).activeKnots?.map((k) => k.id),
@@ -214,8 +215,9 @@ test("Seam 1: STATE_HOLE expansion, SourceRef metadata, turn-0 LLM greet project
   )
 
   // setField re-derives pure when cleanly on target & strips stale activeKnots on descendants
-  const r1 = (await Effect.runPromise(outcome(s.act(n0, { text: "继续。" })))).id
-  s.setField(n0, [{ op: "replace", path: "/bond", value: 1 }])
+  const r1 = (await Effect.runPromise(outcome(s.perform({ kind: "advance", parent: n0, input: { text: "继续。" } }))))
+    .id
+  committed(s.perform({ kind: "setField", node: n0, patches: [{ op: "replace", path: "/bond", value: 1 }] }))
   assert.equal(s.log.nodes.get(n0)!.activeKnots, undefined)
   assert.equal(s.log.nodes.get(r1)!.activeKnots, undefined)
   assert.deepEqual(
@@ -246,9 +248,9 @@ test("Seam 1: STATE_HOLE expansion, SourceRef metadata, turn-0 LLM greet project
         return defaultAnswer(doc, { options: [] })
       }),
   })
-  const c0 = (await Effect.runPromise(outcome(sCue.begin({ greeting: 0 })))).id
+  const c0 = (await Effect.runPromise(outcome(sCue.perform({ kind: "greet", greeting: 0 })))).id
   assert.deepEqual(sCue.log.nodes.get(c0)!.activeKnots, ["e"])
-  sCue.setField(c0, [{ op: "replace", path: "/bond", value: 1 }])
+  committed(sCue.perform({ kind: "setField", node: c0, patches: [{ op: "replace", path: "/bond", value: 1 }] }))
   assert.deepEqual(sCue.log.nodes.get(c0)!.activeKnots, ["e"])
   assert.deepEqual(
     sCue.detail(c0).activeKnots?.map((k) => k.id),
@@ -256,9 +258,9 @@ test("Seam 1: STATE_HOLE expansion, SourceRef metadata, turn-0 LLM greet project
   )
 })
 
-// ───────── Seam 2: cardTextSlots, cardConds, checkCondAgainstState, effectiveDreaming ─────────
+// ───────── Seam 2: cardTextSlots, cardConds, checkCondAgainstState ─────────
 
-test("Seam 2: cardTextSlots/cardConds unify lint, preview eventOptions, view gates; checkCondAgainstState validates meta & lore; effectiveDreaming", () => {
+test("Seam 2: cardTextSlots/cardConds unify lint, preview eventOptions, view gates; checkCondAgainstState validates meta & lore", () => {
   const card: Card = {
     ...chat,
     storybook: decodeStorybook({
@@ -306,12 +308,6 @@ test("Seam 2: cardTextSlots/cardConds unify lint, preview eventOptions, view gat
   })
   assert.equal(badLore.length, 1)
   assert.match(badLore[0].message, /not a counter of a declared lore entry/)
-
-  // effectiveDreaming precedence
-  assert.equal(effectiveDreaming(undefined, undefined), true)
-  assert.equal(effectiveDreaming(null, false), false)
-  assert.equal(effectiveDreaming(true, false), true)
-  assert.equal(effectiveDreaming(false, true), false)
 })
 
 // ───────── Seam 4: CAS recalled notes atomic binding, note fallback, noteDirectory({ grouped: false }), dreamReference <derived>, story.tried ─────────
@@ -352,13 +348,15 @@ test("Seam 4: recalled notes filter missing CAS hashes, session.note falls back 
       }),
   })
 
-  const root = s.greet({ text: "开局。" }).node!.id
-  s.setNote(root, { key: "笔记/存在", summary: "ok", body: keptBody })
-  s.setNote(root, { key: "笔记/已丢失", summary: "gone", body: missingBody })
+  const root = laid(s, { text: "开局。" }).node!.id
+  committed(s.perform({ kind: "setNote", node: root, key: "笔记/存在", summary: "ok", body: keptBody }))
+  committed(s.perform({ kind: "setNote", node: root, key: "笔记/已丢失", summary: "gone", body: missingBody }))
   // Simulate GC removing missingHash from CAS
   bodies.delete(missingHash)
-  const ch2 = s.greet({ text: "第二章。" }, root, { boundary: true }).node!.id
-  const t2 = (await Effect.runPromise(outcome(s.act(ch2, { text: "查笔记。" })))).id
+  const ch2 = laid(s, { text: "第二章。" }, root, { boundary: true }).node!.id
+  const t2 = (
+    await Effect.runPromise(outcome(s.perform({ kind: "advance", parent: ch2, input: { text: "查笔记。" } })))
+  ).id
 
   // Only the note present in CAS is persisted in recalledNotes
   assert.deepEqual(
@@ -367,7 +365,7 @@ test("Seam 4: recalled notes filter missing CAS hashes, session.note falls back 
   )
 
   // Now forget 笔记/存在 at t2; session.note(t2, "笔记/存在") still reads its recalled snapshot from CAS!
-  s.forgetNote(t2, "笔记/存在")
+  committed(s.perform({ kind: "forgetNote", node: t2, key: "笔记/存在" }))
   assert.equal(s.note(t2, "笔记/存在").body, keptBody)
 
   // noteDirectory({ grouped: false }) lists >64 notes individually without collapsing
@@ -377,10 +375,8 @@ test("Seam 4: recalled notes filter missing CAS hashes, session.note falls back 
     input: { text: "go" },
     deliveries: [],
     read: [],
-    end: "end",
+    proseStatus: "generated",
     reply: [{ type: "text", text: "prose" }],
-    patches: [],
-    events: [],
     theaters: {},
   }
   const noteOps: NoteDeltaOp[] = Array.from({ length: 70 }, (_, i) => ({
@@ -421,14 +417,17 @@ test("Seam 4: a failed automatic dream backs off without losing the unkept turns
         return defaultAnswer(doc, { options: [] })
       }),
   })
-  const root = s.greet({ text: LONG_TEXT }).node!.id
-  const t1 = (await Effect.runPromise(outcome(s.act(root, { text: "继续。" })))).id
+  const root = laid(s, { text: LONG_TEXT }).node!.id
+  const t1 = (await Effect.runPromise(outcome(s.perform({ kind: "advance", parent: root, input: { text: "继续。" } }))))
+    .id
   await assert.rejects(drain(s.prepareDream(t1)))
   assert.equal(s.prepareDream(t1), undefined, "same node is not retried immediately")
 
   // Next turn adds only a few tokens, yet total unkept tokens since last actual dreamt node still exceed threshold
   failDream = false
-  const t2 = (await Effect.runPromise(outcome(s.act(t1, { text: "再来一句。" })))).id
+  const t2 = (
+    await Effect.runPromise(outcome(s.perform({ kind: "advance", parent: t1, input: { text: "再来一句。" } })))
+  ).id
   assert.equal(s.prepareDream(t2), undefined, "a short follow-up is inside automatic backoff")
   const nextDream = s.prepareDream(t2, true)
   assert.ok(nextDream, "manual dreaming still sees the unkept turns")
@@ -436,31 +435,35 @@ test("Seam 4: a failed automatic dream backs off without losing the unkept turns
   assert.equal(s.log.nodes.get(t2)!.dreamt, true)
 })
 
-// ───────── Seam 5: needsPrewarm across swapCeiling + live card dreaming toggle ─────────
+// ───────── Seam 5: needsPrewarm past the ceiling + live card pipeline.dream ─────────
 
-test("Seam 5: resolveWindow preserves preSwapTokens so jumping across swapCeiling still triggers needsPrewarm", () => {
+test("Seam 5: a turn that jumps past the ceiling with no handoff to rest on leaves the handoff due", () => {
   const mkTurn = (id: number, text: string): Turn => ({
     id: NodeId.make(id),
     parent: id === 0 ? null : NodeId.make(id - 1),
     input: { text: id === 0 ? "" : "go" },
     deliveries: [],
     read: [],
-    end: "end",
+    proseStatus: "generated",
     reply: [{ type: "text", text }],
-    patches: [],
-    events: [],
     theaters: {},
   })
-  const path = [mkTurn(0, "a"), mkTurn(1, "b"), mkTurn(2, "c"), mkTurn(3, "d"), mkTurn(4, "e"), mkTurn(5, "huge")]
-  const costs = [50, 50, 50, 50, 50, 900]
-  const w = resolveWindow(path, (t) => costs[t.id], 0, { lowTarget: 300, prewarm: 600, swapCeiling: 1000, keep: 4 })
-  assert.ok(w.swapStart !== undefined, "should trigger swap")
-  assert.equal(w.preSwapTokens, 1150)
-  assert.equal(w.hasPrewarmedHandoff, false)
+  const path = [
+    mkTurn(0, "a"),
+    mkTurn(1, "b"),
+    mkTurn(2, "c"),
+    mkTurn(3, "d"),
+    mkTurn(4, "e"),
+    mkTurn(5, "huge ".repeat(600)),
+  ]
+  const entries = projectModelTranscript(path)
+  const w = resolveDeterministicWindow(entries, new Map(), 0, { ceiling: 200, prewarm: 100, keep: 4, stride: 1 })
+  assert.equal(w.cutAfter, 1, "the window keeps its four exchanges past the ceiling")
+  assert.ok(w.uncovered >= 100, "nothing covers the window: the handoff is due")
 })
 
-test("Seam 5: toggling live card.memory.dreaming off while prepareDream is in flight aborts commit cleanly", async () => {
-  let cardDoc: Card = { ...chat, id: CardId.make("live-dream"), lore: [], state: undefined, memory: { dreaming: true } }
+test("Seam 5: closing the live card's pipeline.dream while prepareDream is in flight aborts commit cleanly", async () => {
+  let cardDoc: Card = { ...chat, id: CardId.make("live-dream"), lore: [], state: undefined, pipeline: { dream: true } }
   let prepared = prepareCard(cardDoc, 1)
   let flipCard: (() => void) | undefined
   const s = makeSession({
@@ -476,14 +479,14 @@ test("Seam 5: toggling live card.memory.dreaming off while prepareDream is in fl
         return defaultAnswer(readStage(call), { options: [] })
       }),
   })
-  const root = s.greet({ text: "雨声不断落下。".repeat(3500) }).node!.id
+  const root = laid(s, { text: "雨声不断落下。".repeat(3500) }).node!.id
   flipCard = () => {
-    cardDoc = { ...cardDoc, memory: { dreaming: false } }
+    cardDoc = { ...cardDoc, pipeline: { dream: false } }
     prepared = prepareCard(cardDoc, 2)
   }
   const evs = s.prepareDream(root)
   assert.ok(evs)
   await drain(evs)
-  assert.equal(s.log.nodes.get(root)!.dreamt, undefined, "live card dreaming=false must abort commit")
+  assert.equal(s.log.nodes.get(root)!.dreamt, undefined, "a live card's dream: false must abort commit")
   assert.equal(s.log.nodes.get(root)!.noteOps, undefined)
 })

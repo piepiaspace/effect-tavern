@@ -1,0 +1,162 @@
+# Inline status strip exemplar (surface: inline, residency: latest, frame: { height: 112 }).
+# Demonstrates state bands (x-bands/meta), derived values (logic.derive), a composer options theater,
+# and a self-styled inline HUD view following the host's light/dark theme through window.tavern.
+id: inline-strip
+title: 炉边状态条
+summary: 驿站炉边：演示状态树阶梯（x-bands/meta）、卡片逻辑派生量（derived）、作曲区选项小剧场与一条自带样式的流内状态栏视图（window.tavern）。
+version: "1.0"
+source: hand
+names:
+  char: 同行者
+persona:
+  text: 你是一名路过此地的旅人。
+fiction:
+  - id: companion
+    label: 同行者
+    text: "{{char}}坐在壁炉旁整理行囊，语气平和，习惯先听对方说完再回应。"
+  - id: posture-distant
+    label: 姿态（疏离）
+    when: { path: trust, band: [cold, neutral] }
+    text: "{{char}}保持着恰当的距离，礼貌回应你的话，不主动谈及自己的来历。"
+  - id: posture-close
+    label: 姿态（熟稔）
+    when: { path: trust, band: warm }
+    text: "{{char}}神色放松下来，愿意与你分享沿途见闻和随身物件。"
+greetings:
+  - text: 壁炉里的木柴轻轻爆了一声。{{char}}抬眼看你，把桌上空着的茶杯推近半寸：“先坐吧，外头风大。”
+state:
+  schema:
+    type: object
+    properties:
+      trust:
+        type: integer
+        minimum: 0
+        maximum: 10
+        x-label: 信任
+        x-start: true
+        x-bands:
+          - { id: cold, min: 0, label: 戒备 }
+          - { id: neutral, min: 3, label: 平和 }
+          - { id: warm, min: 7, label: 熟稔 }
+        x-prompt: 这一幕里{{char}}对你的态度：话题受阻、退后一步或结束交谈减 2；寻常寒暄或静默共处不变；主动递物、分享消息或放松神态加 2
+      scene:
+        type: object
+        x-label: 驿站景况
+        x-prompt: 当前所在位置（place）与时段（time）。本轮未变时不写。
+        properties:
+          place: { enum: [大堂, 炉边, 门廊] }
+          time: { enum: [傍晚, 深夜, 清晨] }
+        required: [place, time]
+      pack:
+        type: array
+        x-label: 随身物件
+        x-prompt: 桌上或随身可见的物件，每样一项：name 是名称，count 是数量。有变化时写出完整清单，没有变化时不写。
+        items:
+          type: object
+          properties:
+            name: { type: string }
+            count: { type: integer, minimum: 0 }
+          required: [name, count]
+    required: [trust, scene, pack]
+  initial:
+    trust: 3
+    scene: { place: 炉边, time: 傍晚 }
+    pack: [{ name: 热茶, count: 2 }, { name: 提灯, count: 1 }]
+logic: |-
+  export function derive(state) {
+    return { pack_total: state.pack.reduce((n, item) => n + item.count, 0) }
+  }
+lore:
+  - id: setting
+    title: 场景前提
+    activation: always
+    text: 一座安静的驿站，壁炉正暖，窗外天色将晚。
+guard: []
+theaters:
+  - id: options
+    surface: composer
+    label: 接下来
+    schema: { type: array, items: { type: string }, maxItems: 3 }
+    text: 接下来你可以说的话或做的举动，至多三条，每条一句。
+views:
+  # A strip under the newest turn. An inline view is a box as wide as the reading column and as tall as frame.height;
+  # the document inside is this card's own, so it brings its own margins, fonts and colors.
+  - id: hud
+    label: 状态栏
+    surface: inline
+    residency: latest
+    frame: { height: 112 }
+    css: |
+      :root {
+        --paper: light-dark(#f8f3ea, #25211c);
+        --edge: light-dark(#e6dccb, #3a3229);
+        --ink: light-dark(#2f2a24, #ede5d8);
+        --soft: light-dark(#7c7164, #a99d8e);
+        --frost: light-dark(#5f7d99, #8fb1d0);
+        --ember: light-dark(#b6582c, #ea8d58);
+        --track: light-dark(#ebe2d3, #352e26);
+        font: 14px/1.5 system-ui, "PingFang SC", "Noto Sans SC", sans-serif;
+        color: var(--ink);
+      }
+      html, body { height: 100%; margin: 0; }
+      .strip {
+        box-sizing: border-box;
+        height: 100%;
+        display: flex;
+        flex-direction: column;
+        justify-content: center;
+        gap: 12px;
+        padding: 0 18px;
+        border-radius: 12px;
+        background: var(--paper);
+        box-shadow: inset 0 0 0 1px var(--edge);
+      }
+      .line { display: flex; align-items: baseline; gap: 10px; min-width: 0; }
+      .name { font-family: "Songti SC", "Noto Serif SC", Georgia, serif; font-size: 16px; font-weight: 700; }
+      .scene, .pack { color: var(--soft); font-size: 12.5px; white-space: nowrap; }
+      .pack { margin-left: auto; }
+      .pack b { color: var(--ink); font-weight: 600; font-variant-numeric: tabular-nums; }
+      .trust { display: flex; align-items: center; gap: 10px; font-size: 12.5px; color: var(--soft); }
+      .meter { flex: 1; height: 6px; border-radius: 999px; background: var(--track); overflow: hidden; }
+      .meter i {
+        display: block;
+        height: 100%;
+        width: calc(var(--ratio, 0) * 100%);
+        border-radius: inherit;
+        background: var(--tone, var(--soft));
+        transition: width 400ms ease;
+      }
+      .strip[data-band="cold"] { --tone: var(--frost); }
+      .strip[data-band="warm"] { --tone: var(--ember); }
+      .band { min-width: 2.5em; text-align: right; color: var(--tone, var(--ink)); font-weight: 600; }
+    html: |
+      <section class="strip" id="strip">
+        <div class="line">
+          <span class="name" id="char"></span>
+          <span class="scene" id="scene"></span>
+          <span class="pack">随身 <b id="pack">0</b> 件</span>
+        </div>
+        <div class="trust">
+          <span>信任</span>
+          <span class="meter" id="trust" role="meter" aria-label="信任" aria-valuemin="0" aria-valuemax="10"><i></i></span>
+          <span class="band" id="band"></span>
+        </div>
+      </section>
+    script: |
+      const strip = document.getElementById("strip")!
+      const meter = document.getElementById("trust")!
+      function render(snap: typeof tavern.current) {
+        // The colors above are written with light-dark(): follow the host's light or dark.
+        document.documentElement.style.colorScheme = snap.theme.scheme
+        const s = snap.state
+        const trust = snap.meta["/trust"]
+        document.getElementById("char")!.textContent = snap.names.char ?? "同行者"
+        document.getElementById("scene")!.textContent = `${s.scene.place} · ${s.scene.time}`
+        document.getElementById("pack")!.textContent = String(snap.derived.pack_total ?? 0)
+        document.getElementById("band")!.textContent = trust?.bandLabel ?? ""
+        strip.dataset.band = trust?.band ?? ""
+        meter.style.setProperty("--ratio", String(trust?.ratio ?? 0))
+        meter.setAttribute("aria-valuenow", String(s.trust))
+      }
+      render(tavern.current)
+      tavern.subscribe(render)

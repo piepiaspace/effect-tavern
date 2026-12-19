@@ -1,10 +1,11 @@
-// The card page's derivations from the card's projection (store.ts CardView): the chip row, and an opening's line in
+// The card page's derivations from the card's projection (runtime library.ts `CardView`): the chip row, and an opening's line in
 // the list. Pure: no Solid, no DOM.
 import type { ShownGreeting as Greeting } from "@effect-tavern/runtime/src/card.ts"
 import { labels, patchOp } from "@effect-tavern/runtime/src/phrase.ts"
-import { fieldLabel, normalizePointer } from "@effect-tavern/runtime/src/state.ts"
+import { fieldLabel } from "@effect-tavern/runtime/src/state.ts"
+import { visibleOps } from "@effect-tavern/runtime/src/state-walk.ts"
 import { compiledOf } from "./card-state.ts"
-import type { CardView } from "./store.ts"
+import type { CardView } from "@effect-tavern/runtime/src/library.ts"
 import { t } from "./i18n.ts"
 import { plain } from "./markdown.ts"
 import { FLAGS, parse } from "./query.ts"
@@ -37,17 +38,8 @@ export const chips = (c: CardView): Chip[] => {
 export const firstLine = (text: string): string => plain(text.trim().split(/\r?\n/)[0] ?? "")
 type Op = NonNullable<Greeting["patches"]>[number]
 const setsWord = (op: Op) => op.op !== "remove" && typeof op.value === "string"
-/** The ops of an opening a player may see: none under a hidden field. */
-const shownOps = (c: CardView, g: Greeting): Op[] => {
-  const hidden = compiledOf(c.state)
-    .listFields()
-    .filter((f) => f.annotations.hidden)
-    .map((f) => f.pointer)
-  return (g.patches ?? []).filter((op) => {
-    const p = normalizePointer(op.path)
-    return !hidden.some((h) => p === h || p.startsWith(h + "/"))
-  })
-}
+/** The ops of an opening a player may see: none at a hidden place, and a value written whole without what it hides. */
+const shownOps = (c: CardView, g: Greeting): Op[] => visibleOps(compiledOf(c.state).representation, g.patches ?? [])
 /** All visible state changes an opening makes at the start, words first (a route's name tells most). */
 export const openingTags = (c: CardView, g: Greeting): string[] => {
   const ops = shownOps(c, g)

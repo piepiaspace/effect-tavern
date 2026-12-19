@@ -1,5 +1,7 @@
 export * from "./schema.ts"
 export * from "./protocol.ts"
 export * from "./project.ts"
+export * from "./history.ts"
 export * from "./document.ts"
 export * from "./dts.ts"
+export * from "./host.ts"

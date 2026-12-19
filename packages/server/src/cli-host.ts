@@ -1,7 +1,7 @@
 // Only the operations the terminal uses, written once against a Wire (wire.ts): the library this command opened, called
 // in-process, or a running tavern over the network (reach.ts picks). All JSON endpoints are derived from the shared
 // `TavernApi` contract via `HttpApiClient.makeWith` over a `Wire`-backed `HttpClient`.
-import { type ApiPayload, type StopResult, TavernApi } from "@effect-tavern/runtime/src/api.ts"
+import { type ApiPayload, type StopResult, TavernApi, type TimelineSnapshot } from "@effect-tavern/runtime/src/api.ts"
 import {
   CardId,
   type NodeId,
@@ -13,15 +13,11 @@ import {
 } from "@effect-tavern/runtime/src/ids.ts"
 import type { ReadSource } from "@effect-tavern/runtime/src/bundle.ts"
 import type { Layer } from "@effect-tavern/runtime/src/layer.ts"
+import type { PipelinePolicy } from "@effect-tavern/runtime/src/plan.ts"
+import type { WindowSetting, WindowView } from "@effect-tavern/runtime/src/budget.ts"
 import type { CardRow, CardView, DepotRow, DepotView, Listing, StoryRow } from "@effect-tavern/runtime/src/library.ts"
-import type {
-  ActiveContextView,
-  Attach,
-  NoteText,
-  TimelineNode,
-  TurnDetail,
-} from "@effect-tavern/runtime/src/projection.ts"
-import type { Action } from "@effect-tavern/runtime/src/session.ts"
+import type { ActiveContextView, Attach, NoteText, TurnDetail } from "@effect-tavern/runtime/src/projection.ts"
+import type { WireCommand } from "@effect-tavern/runtime/src/session-command.ts"
 import { readTurnEvents } from "@effect-tavern/runtime/src/sse.ts"
 import { Cause, Effect } from "effect"
 import { HttpClient, HttpClientError, HttpClientResponse } from "effect/http"
@@ -67,23 +63,32 @@ export interface CliHost {
   create(card: string): Promise<StoryId>
   /** Wear a library persona with this name on a single story. */
   wearName(story: StoryId, user: string): Promise<void>
-  /** Set a story's dreaming switch (`null` follows its card). */
-  setDreaming(id: StoryId, dreaming: boolean | null): Promise<StoryRow>
+  /** Set a story's stage policy whole (`null` clears it: every stage follows the card). */
+  setPolicy(id: StoryId, policy: PipelinePolicy | null): Promise<StoryRow>
+  /** The install's window budget (a story's rides its view, `card`). */
+  budget(): Promise<WindowView>
+  /** The install's ceiling (`undefined`: the default), written into the routing row beside what it holds. */
+  setBudget(budget: WindowSetting | undefined): Promise<void>
+  /** A story's own ceiling (`null`: the install's). */
+  setStoryBudget(id: StoryId, budget: WindowSetting | null): Promise<StoryRow>
   drop(id: StoryId): Promise<void>
   export(id: StoryId, format: "md" | "json"): Promise<string>
-  timeline(id: StoryId): Promise<{ head: NodeId | null; nodes: readonly TimelineNode[] }>
+  /** A story's log as `GET /nodes` answers it, with the revision it stands at. */
+  timeline(id: StoryId): Promise<TimelineSnapshot>
   context(id: StoryId, node: NodeId | null): Promise<ActiveContextView>
   detail(id: StoryId, node: NodeId): Promise<TurnDetail>
   trace(id: StoryId, node: NodeId): Promise<unknown>
   note(id: StoryId, node: NodeId, key: string): Promise<NoteText>
-  /** Starts keeping the branch's notes up to `node`; `list` says while it goes on. */
-  dream(id: StoryId, node: NodeId): Promise<unknown>
   /** The story's card as a client draws it (`GET /card`): its channel, the products the merge declares. */
   card(id: StoryId): Promise<CardView>
-  submit(id: StoryId, action: Action, emit: Emit): Promise<void>
+  /** One command as any caller sends it (`POST /`). */
+  submit(id: StoryId, action: WireCommand, emit: Emit): Promise<void>
   attach(id: StoryId, emit: Emit): Promise<void>
   /** Stops the run named, or whatever runs now when none is (`POST /stop`). */
   stop(id: StoryId, runId?: RunId): Promise<StopResult>
+  /** A capability's door (`POST /capabilities/<name>`) on `input`, the JSON body as given; `query` names a route or a
+   *  model. The response is the door's: JSON, or SSE for one that streams. */
+  capability(name: string, input: string, query: Readonly<Record<string, string>>): Promise<Response>
   /** Awaits in-process background motifs/dream tasks before exiting a CLI play run. */
   drain?(timeoutMs?: number): Promise<void>
   close(): void | Promise<void>
@@ -101,13 +106,14 @@ export const readEvents = async (response: Response, emit: Emit): Promise<void> 
 const answered = async (response: Response) => {
   const text = await response.text()
   try {
-    const body = JSON.parse(text) as { message?: unknown; code?: unknown; host?: unknown }
+    const body = JSON.parse(text) as { message?: unknown; code?: unknown; host?: unknown; revision?: unknown }
     if (typeof body.message === "string")
       return new Answered({
         status: response.status,
         message: body.message || `HTTP ${response.status}`,
         code: typeof body.code === "string" ? body.code : undefined,
         host: typeof body.host === "string" ? body.host : undefined,
+        revision: typeof body.revision === "string" ? body.revision : undefined,
       })
   } catch {}
   return new Answered({ status: response.status, message: `HTTP ${response.status}` })
@@ -243,8 +249,15 @@ export const host = (wire: Wire): CliHost => {
       if (!existing) await runApi(api.personas.put({ params: { id }, payload: { name, text: "" } }))
       await runApi(api.stories.patch({ params: { id: String(story) }, payload: { persona: StoredPersonaId.make(id) } }))
     },
-    setDreaming: async (id, dreaming) =>
-      (await runApi(api.stories.patch({ params: { id: String(id) }, payload: { dreaming } }))).story,
+    setPolicy: async (id, policy) =>
+      (await runApi(api.stories.patch({ params: { id: String(id) }, payload: { policy } }))).story,
+    budget: () => runApi(api.settings.budget()),
+    setBudget: async (budget) => {
+      const { budget: _, ...rest } = await runApi(api.settings.routing())
+      await runApi(api.settings.setRouting({ payload: budget ? { ...rest, budget } : rest }))
+    },
+    setStoryBudget: async (id, budget) =>
+      (await runApi(api.stories.patch({ params: { id: String(id) }, payload: { budget } }))).story,
     drop: async (id) => {
       await runApi(api.stories.remove({ params: { id: String(id) }, headers: {} }))
     },
@@ -256,8 +269,18 @@ export const host = (wire: Wire): CliHost => {
     trace: (id, node) => runApi(api.story.nodeTrace({ headers: storyHeader(id), params: { id: String(node) } })),
     note: (id, node, key) =>
       runApi(api.story.nodeNote({ headers: storyHeader(id), params: { id: String(node) }, query: { key } })),
-    dream: (id, node) => runApi(api.story.dream({ headers: storyHeader(id), params: { id: String(node) } })),
     card: (id) => runApi(api.story.card({ headers: storyHeader(id) })),
+    capability: async (name, input, query) => {
+      const response = await wire(
+        new Request(`http://tavern/capabilities/${name}?${new URLSearchParams(query)}`, {
+          method: "POST",
+          headers: { "content-type": "application/json" },
+          body: input,
+        }),
+      )
+      if (!response.ok) throw await answered(response)
+      return response
+    },
     submit: async (id, action, emit) => readEvents(await rawRequest("/", "POST", action, id), emit),
     attach: async (id, emit) => readEvents(await rawRequest("/turn", "GET", undefined, id), emit),
     stop: (id, runId) =>

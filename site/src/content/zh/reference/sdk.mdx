@@ -1,0 +1,205 @@
+---
+title: SDK
+description: 在你自己的程序或网页里把各项能力乃至整个故事当作库来用，跑在自有模型或运行中的酒馆上。
+sidebar:
+  order: 9
+  label: SDK
+---
+
+`@effect-tavern/sdk` 把[各项能力](/zh/reference/capabilities/)与完整的分支故事会话作为普通函数交给其他程序，也提供在外部页面挂载卡片视图的宿主协议。所有输入输出均为纯 JSON，与酒馆 HTTP 路由上的结构一致。
+
+## 安装与依赖
+
+SDK 作为 GitHub Release 的 `.tgz` 产物发布（不上传至公共 npm 仓库），也可以直接从源码构建 `packages/sdk/dist`：
+
+```sh
+# 从指定版本的 GitHub Release 安装（effect 为对等依赖）
+npm install https://github.com/piepiaspace/effect-tavern/releases/download/v<version>/effect-tavern-sdk-<version>.tgz effect
+
+# 或从本地仓库构建并安装 packages/sdk/dist
+cd packages/sdk && bun run build
+```
+
+每个能力子路径都有两套接口：
+
+- `@effect-tavern/sdk/polish`（默认子路径）使用标准 Promise 与异步迭代器，**无需任何 Effect 知识即可调用**。
+- `@effect-tavern/sdk/polish/effect` 返回 Effect 与 Stream，供本身基于 Effect 的程序直接组合。
+- `quickjs-wasi` 仅在你通过 `@effect-tavern/sdk/sandbox` 加载 `quickjs-wasi/quickjs.wasm` 运行卡片代码（`card.logic` 或 Code Mode）时才需要；其余子路径均不打包 QuickJS。
+
+## 在哪里运行与浏览器边界
+
+调用在哪里执行，取决于你传给 `model`（或 `story` 会话）的连接方式：
+
+- **进程内 / 浏览器直连（Embedded）**：传入 `model: { url, key, model }`。默认为 OpenAI 兼容端点，传 `format: "anthropic"` 或 `format: "gemini"` 可切换协议格式，也可传 `fetch` 自定义请求转发。在浏览器页面中，它会直接请求允许跨域（CORS）的模型端点或你自己的代理，密钥只留在你的程序里。
+- **委托运行中的酒馆（Remote）**：从 `@effect-tavern/sdk` 导入 `tavern`，传入 `model: tavern("http://127.0.0.1:7777")`。调用跑在 `tavern` 服务已配置的模型与路由上，不传输任何密钥。这种方式适用于 Node、Bun、命令行脚本、受信后端，或由该酒馆同源托管的页面；任意第三方跨域网页调用本地 `tavern` 会被来源门禁拦截并返回 `403`，防止外部网站盗刷你的模型额度。
+
+## 第一层：单独调用一项能力
+
+无需故事、存储或会话，在浏览器或任意脚本中即可单独调用一项能力：
+
+```ts
+import { polish } from "@effect-tavern/sdk/polish"
+
+const out = await polish({
+  prose: "「别回头。」她低声说。他的指节捏得发白，一言不发地推开了木门。",
+  minLength: 0,
+  lexicon: [{ id: "knuckles", label: "指节发白", pattern: "指节.{0,12}?白", tag: "cliche" }],
+  model: {
+    url: "https://api.example.com/v1",
+    key: apiKey, // Node/Bun 读环境变量，浏览器由宿主或自定义 fetch 提供
+    model: "gpt-5",
+  },
+})
+
+console.log({
+  prose: out.prose,         // 对白原样保留，仅改写命中的叙述句
+  changed: out.changed,     // boolean：是否发生了实际改写
+  rawProse: out.rawProse,   // 改写前的原文（仅在 changed 为 true 时存在）
+  callsMade: out.callsMade, // 实际发起的模型请求次数（未命中时为 0）
+})
+```
+
+关于 `polish` 的长度门槛与扫描边界：
+
+- **`minLength`（默认 `200` 字符）**：在常规对话中，不足 200 字符的短回复默认跳过词表、跨轮复读（`recentProse`）与写作包语义检查（`judges` / `avoidMotifs`），以省去短句的额外调用开销；测试单句或润色短文本时显式传入 `minLength: 0` 即可扫描。
+- **对白保护与 `guard`**：引号内的角色对白受掩码保护，不会被词表误伤；卡片设定禁令 `guard` 不受 `minLength` 限制，只要传入了 `guard` 规则且绑定了 `decision` 判定模型，就会按段审查。
+
+失败时 Promise 以 `CapabilityError` 拒绝，错误码与[能力页](/zh/reference/capabilities/#通过-http)一致，外加表示远端酒馆无响应的 `unreachable`。
+
+| 子路径 | 调用 |
+| --- | --- |
+| `/polish` | `polish` |
+| `/narrate` | `narrate`、`narrateStream`（流式产出正文片段，最后给出完整输出） |
+| `/record` | `record`、`theater`、`judgeTheaters`、`divert` |
+| `/context` | `lookup`、`compactHandoff`、`consolidateDream` |
+| `/world` | `act`、`patch`、`holds`、`story`、`createWorld` |
+| `/prompt` | `compileNarratePrompt`、`compileOffstagePrompt` |
+
+## 第二层：无会话组合能力
+
+不想托管完整故事树时，可以把确定性世界（`createWorld`）、分支记忆引擎（`createContextEngine`）与提示词编译器（`compileNarratePrompt`）串联到你自己的状态与历史存储上：
+
+```ts
+import { createSandbox } from "@effect-tavern/sdk/sandbox"
+import { createWorld } from "@effect-tavern/sdk/world"
+import { createContextEngine, inMemoryContextPort } from "@effect-tavern/sdk/context"
+import { compileNarratePrompt } from "@effect-tavern/sdk/prompt"
+
+// 1. 编译卡片状态与纯代码（仅含 card.logic 的卡片需要 sandbox）
+const sandbox = await createSandbox(quickjsWasmBytes) // 自行加载 quickjs-wasi/quickjs.wasm 字节
+const world = await createWorld({
+  state: card.state,
+  logic: card.logic,
+  storybook: card.storybook,
+  sandbox,
+})
+const step = world.act({
+  state: world.initial,
+  action: { type: "travel", payload: { miles: 12 } },
+  node: 1,
+})
+
+// 2. 在自有历史上检索本轮设定与长期笔记（回合 ID 为普通 number；含 card.logic 时一并传入 sandbox）
+const port = inMemoryContextPort(turns) // 可用 port.toJSON() 持久化，或自行实现 MemoryStorePort
+const memory = createContextEngine({ port, model, sandbox })
+const anchor = turns.at(-1)?.id ?? null
+const found = await memory.retrieve(anchor, {
+  card,
+  state: step.state,
+  events: step.events,
+  input: { text: "在渡口扎营。" },
+})
+
+// 3. 将动作产出的状态、幕间记事（step.narrative）与检索结果编译为完整叙事请求
+const prompt = compileNarratePrompt({
+  card,
+  context: { state: step.state, derived: step.derived },
+  turns, // 按发生顺序把对话与静默轮的 told 纪要投影为 <world_interlude>（纯聊天数组也可改传 history）
+  interlude: step.narrative,
+  told: found.deliveries,
+  recalledNotes: found.recalledNotes,
+  events: step.events,
+  input: { text: "在渡口扎营。" },
+  wire: { format: "anthropic" },
+})
+```
+
+`inMemoryContextPort` 与自定义 `MemoryStorePort`（`readBranch`、`readNotes`、`commitNotes`、`commitHandoff`）均直接使用普通 `number` 作为回合 ID，支持同步返回或 Promise（如对接 IndexedDB 或自有数据库）。自行组合时由宿主管理保留窗口；向 `compileNarratePrompt`（或 `narrate`）传入 `turns` 会沿用与完整故事会话一致的三路投影保留静默轮纪要，只有纯 `{ role, text }` 对话对时则改传 `history`（二者择一）。
+
+## 第三层：完整故事会话
+
+`createStorySession` 直接接收普通 JSON `card` 对象（无需内部品牌类型），驱动与酒馆完全一致的分支时间轴与回合状态机：
+
+```ts
+import { createStorySession, createStoryStore } from "@effect-tavern/sdk/story"
+
+const store = createStoryStore(savedJson) // 传入上次保存的 JSON 即可恢复；新开局不传参
+const session = await createStorySession({ card, model, store, sandbox }) // 无 card.logic 时可省略 sandbox
+
+for await (const event of session.execute({ kind: "advance", input: { text: "敲门。" } })) {
+  if (event.kind === "delta" && event.part.type === "text-delta") {
+    process.stdout.write(event.part.text)
+  } else if (event.kind === "change" && event.node) {
+    console.log("节点更新：", event.node.id, event.node.proseStatus, "revision:", event.revision)
+  } else if (event.kind === "error") {
+    console.error("阶段失败：", event.phase, event.code, event.message)
+  }
+}
+
+const snapshot = store.toJSON() // 随时序列化保存，下次传入 createStoryStore(snapshot) 重新打开
+await session.close()           // 结束进行中的回合与后台任务，store 仍归调用方持有
+```
+
+- **`model` 可选（零模型世界会话）**：在本地会话上可以省略 `model`（`createStorySession({ card, store, sandbox })`）。纯确定性回合（如 `narrate: false` 的 `action` 回合、原地 `act`、`setField`、`checkout`）以及保存、重开都无需配置任何模型；只有实际触发需要模型的阶段时才会以 `no-model` 干净报错，已落定的动作与状态保持完好。
+- **会话控制与查询**：`execute` 接受 `advance`、`greet`、`act`、`swipe`、`reword`、`edit`、`runStage`、`skipStage`、`checkout` 等全部故事命令；命令级拒绝或中断作为流里的最后一个 `error` 事件产出（从不直接抛出），而正文或既成事实落盘后的非致命后置阶段故障（如 `record` 失败）则记录在 `node.stages` 上。同一时间只运行一个回合（并发命令返回 `busy`）。会话还提供 `stop(runId?)`、`timeline()`、`previewAct(action, given?)` 与 `close()`。
+- **连接远端故事与单持有者规则**：传入 `createStorySession({ tavern: tavern(url), story: id })` 可以用同一套接口操作酒馆里的既有故事。同一个本地 `StoryStore` 同一时间只能由一个活跃会话持有。
+
+## 在你自己的页面里挂载卡片视图
+
+要在自有网页中渲染 `Card.views` 并打通 `window.tavern` 桥接，使用 `/frontend`（自带页面内 TypeScript 编译）或 `/frontend/host`（适合脚本已预编译为纯 JS 的场景，不含 `sucrase`，浏览器打包体积更轻）：
+
+```ts
+import { buildFrontendDocument, mountFrontendHost, RpcRefused, snapshotAt } from "@effect-tavern/sdk/frontend"
+
+// 务必在写入 srcdoc 之前先设置 sandbox，保持不透明源隔离
+iframe.setAttribute("sandbox", "allow-scripts")
+
+const initialSnapshot = snapshotAt({
+  view,
+  node: headNode,
+  compiledState,
+  turn: committedTurn,
+  latest: true,
+  interactive: true,
+  status: { phase: "idle", busy: false, streaming: false, runId: null },
+  revision,
+})
+
+const host = mountFrontendHost(iframe, {
+  viewId: view.id,
+  initialSnapshot,
+  history: view.history,
+  onControl: (signal) => {
+    if (signal.action === "stop") void session.stop(signal.runId)
+  },
+  onRpc: async (call) => {
+    if (call.method === "previewAct") {
+      return { value: await session.previewAct(call.action, { state: call.state, seed: call.seed }) }
+    }
+    if (call.method === "command") {
+      // call.command 携带视图发起操作时的 expectedRevision；拒绝时抛出 RpcRefused 并附最新快照完成重同步
+      for await (const event of session.execute(call.command)) {
+        if (event.kind === "error") {
+          const snapshot = await projectLatestSnapshot()
+          throw new RpcRefused({ code: event.code, message: event.message, revision: snapshot.revision, snapshot })
+        }
+      }
+      return { snapshot: await projectLatestSnapshot() }
+    }
+    return {}
+  },
+})
+
+iframe.srcdoc = buildFrontendDocument({ view, snapshot: initialSnapshot })
+// 故事推进时调用 host.pushSnapshot("update", next)、host.pushDraft(...)、host.pushStatus(...)，卸载时调用 host.close()
+```

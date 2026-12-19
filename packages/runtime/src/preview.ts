@@ -1,14 +1,17 @@
 import { withLoreOffers } from "./lore-delivery.ts"
-import { CardId, NodeId, type ResourceId, type StoryId, entryResourceId, parseResourceId } from "./ids.ts"
+import { compileNarrate } from "./capabilities/prompt.ts"
+import { evaluateCondition, traceSource } from "./capabilities/prompt-parts.ts"
+import { CardId, NodeId, type ResourceId, type StoryId, entryResourceId } from "./ids.ts"
 import { activeLore } from "./card.ts"
-// Shared `narrate` request preparation and design-time Prompt Tree preview (facets: hat, card, story).
-// Both `session.ts` (real play) and `previewNarrate` assemble the narrate document through `prepareNarrate`,
-// guaranteeing identical head (<standing_context>, <fiction>), hat, history, turn and tail output.
-import { signedOnly, wire, type CacheMode, type Message } from "@effect-tavern/provider/src/call.ts"
+// The design-time Prompt Tree preview (facets: hat, card, story). Real play and `previewNarrate` assemble the narrate
+// document through PromptCompiler's `compileNarrate` (capabilities/prompt.ts), so head (<standing_context>,
+// <fiction>), hat, history, turn and tail are identical.
+import type { CacheMode, Message } from "@effect-tavern/provider/src/call.ts"
+import { signedOnly } from "@effect-tavern/provider/src/messages.ts"
 import type { Format } from "@effect-tavern/provider/src/url.ts"
 import { shownGreeting, type Card } from "./card.ts"
 import { cardConds } from "./card-slots.ts"
-import { holds, lookup, type Cond, type State as Paths } from "./cond.ts"
+import { type Cond, type State as Paths } from "./cond.ts"
 import {
   catalogBlock,
   contextLookup,
@@ -24,29 +27,19 @@ import {
 } from "./context.ts"
 import { derivedFor, makeTurnMemoCore, type TurnMemoCore } from "./derived.ts"
 import { assemble, preparedOf, type PreparedCard } from "./assembly.ts"
-import {
-  evaluateHead,
-  hatToolName,
-  staged,
-  type Hat,
-  type HatEntry,
-  type HatNarrateSlot,
-  type HeadInput,
-  type Msg,
-  type Slotted,
-} from "./fragment.ts"
-import { boundaryIndex, narratorHistory, policyFor, type Policy } from "./history.ts"
+import { type Hat } from "./fragment.ts"
 import { type Input, type Turn } from "./journal.ts"
-import { type PackEntry, type ResolvedTrace, type Rows } from "./layer.ts"
+import { type PackEntry, type Rows } from "./layer.ts"
 import { type Disclosure, type Lore } from "./lore.ts"
-import { expand, expandInput, fill, keepHoles, unfilled, type Names } from "./names.ts"
+import { expand, expandInput, unfilled, type Names } from "./names.ts"
 import { conditionChildren, unlockPath, unlocks } from "./paths.ts"
-import { cond, labels } from "./phrase.ts"
+import { boundaryIndex } from "./projection.ts"
+import { windowBudget, type WindowBudget, type WindowView } from "./budget.ts"
+import { labels } from "./phrase.ts"
 import { echoEnabled } from "./pipeline/motifs.ts"
-import { applyPatch, compileState, fieldLabel, getAtPointer, type FieldKind } from "./state.ts"
-import { projectedStorybook, type ProjectedStorybookKnot } from "./storybook.ts"
+import { applyPatch, fieldLabel, getAtPointer, type FieldKind } from "./state.ts"
+import { projectedStorybook } from "./storybook.ts"
 import type { Schema } from "effect"
-import { requestDetailed, type Ask, type Common, type HatSource } from "./request.ts"
 import {
   type ConditionDetail,
   type DeliveryToolTrace,
@@ -73,7 +66,6 @@ export interface PreviewConnectionMeta {
   reasoningBack: boolean
   cache?: CacheMode
   contextTokens?: number
-  foldThreshold?: number
   providerId?: string
   providerName?: string
   modelId?: string
@@ -152,8 +144,9 @@ interface Assumed {
 export type PreviewNarrateInput = {
   hat?: Hat
   connection: Omit<PreviewConnectionMeta, "toolChoice" | "tool" | "wrap">
-  /** The fold policy the story's next turn runs under; absent, it is read off the connection's context window. */
-  policy?: Policy
+  /** The window's budget the story's next turn runs under (library.ts `budget`); absent, the connection's context
+   *  under the default ceiling. */
+  budget?: WindowBudget
   input?: Input
 } & (
   | { facet: "hat" }
@@ -247,138 +240,14 @@ export type PreviewNarrateResult = PreviewCut &
           branchHead: NodeId | null
           turnCount: number
           foldStart: number
+          /** The window as the next turn here cuts it. */
+          window: Required<Pick<WindowView, "cut">> & WindowView
           summarized: boolean
           summaryRange?: { from: number; to: number }
           settlementFailed: boolean
         }
       })
   )
-
-export interface PrepareNarrateInput {
-  card: Card
-  resolvedTrace: ResolvedTrace
-  hat?: Hat
-  wire: { format?: Format; prefill?: boolean; reasoningBack?: boolean; cache?: CacheMode }
-  state: Paths
-  history: readonly Msg[]
-  summarized: boolean
-  told: readonly DeliverySnapshot[]
-  recalledNotes?: readonly { readonly key: string; readonly text: string }[]
-  storybook?: readonly ProjectedStorybookKnot[]
-  stateText?: string
-  motifs?: readonly string[]
-  input: Input
-  events?: readonly string[]
-  packNames?: Readonly<Record<string, string>>
-  extraOmitted?: readonly OmittedItem[]
-}
-
-export interface PrepareNarrateResult {
-  messages: Message[]
-  wiredMessages: Message[]
-  traces: MessageTrace[]
-  omitted: OmittedItem[]
-  wireError?: WireErrorInfo
-  /** request.ts `DetailedRequest`: the delivery tool under tool delivery, the wrapped context under wrap. */
-  tool?: DeliveryToolTrace
-  wrap?: WrapTrace & { messages: Message[] }
-  /** `"off"` when prefix caching is disabled for this request (connection `cache: "off"` or hat wrap). */
-  cache?: "off"
-}
-
-export const evaluateCondition = (
-  c: Cond,
-  state: Paths,
-  by: (path: string) => string,
-  events: readonly string[] = [],
-): { expr: string; passed: boolean; details: ConditionDetail[] } => {
-  const details: ConditionDetail[] = []
-  const markSkipped = (path: string, node: Cond) => {
-    const expr = cond(node, by)
-    if ("path" in node) {
-      details.push({ path: node.path, label: by(node.path), expr, passed: false, actual: undefined, skipped: true })
-      return
-    }
-    if ("event" in node) {
-      details.push({ path, label: node.event, expr, passed: false, actual: undefined, skipped: true })
-      return
-    }
-    const children = conditionChildren(path, node)
-    if (!children.length) {
-      details.push({ path, label: expr, expr, passed: false, actual: undefined, skipped: true })
-      return
-    }
-    for (const [childPath, child] of children) markSkipped(childPath, child)
-  }
-  const evalNode = (path: string, node: Cond): boolean => {
-    const expr = cond(node, by)
-    if ("path" in node) {
-      const passed = holds(node, state, events)
-      details.push({
-        path: node.path,
-        label: by(node.path),
-        expr,
-        passed,
-        actual: lookup(state, node.path),
-      })
-      return passed
-    }
-    if ("event" in node) {
-      const passed = events.includes(node.event)
-      details.push({
-        path,
-        label: node.event,
-        expr,
-        passed,
-        actual: passed,
-      })
-      return passed
-    }
-    if ("not" in node) {
-      return !evalNode(`${path}.not`, node.not)
-    }
-    if ("all" in node) {
-      if (!node.all.length) {
-        details.push({ path, label: expr, expr, passed: true, actual: true })
-        return true
-      }
-      let ok = true
-      for (let i = 0; i < node.all.length; i++) {
-        const childPath = `${path}.all[${i}]`
-        if (!ok) {
-          markSkipped(childPath, node.all[i])
-          continue
-        }
-        if (!evalNode(childPath, node.all[i])) ok = false
-      }
-      return ok
-    }
-    // "any" in node
-    if (!node.any.length) {
-      details.push({ path, label: expr, expr, passed: false, actual: false })
-      return false
-    }
-    let ok = false
-    for (let i = 0; i < node.any.length; i++) {
-      const childPath = `${path}.any[${i}]`
-      if (ok) {
-        markSkipped(childPath, node.any[i])
-        continue
-      }
-      if (evalNode(childPath, node.any[i])) ok = true
-    }
-    return ok
-  }
-  const passed = evalNode("when", c)
-  return { expr: cond(c, by), passed, details }
-}
-
-const traceSource = (source: SourceRef): SourceRef => {
-  if (source.rawText === undefined) return source
-  const compact = { ...source }
-  delete compact.rawText
-  return compact
-}
 
 const plainText = (m: Message | undefined): string => {
   if (!m) return ""
@@ -407,380 +276,6 @@ const shownOnce = (traces: readonly MessageTrace[], messages: readonly Message[]
   }),
   omitted: omitted.map((o) => ({ ...o, source: unlessShown(o.source, o.preview) })),
 })
-
-/** Strip raw template text from traces before persisting to call logs (bodies live in `msgs`). */
-export const stripTraceRawText = (traces: readonly MessageTrace[]): MessageTrace[] => {
-  return traces.map((tr) => ({
-    ...tr,
-    ...(tr.source && { source: traceSource(tr.source) }),
-    spans: tr.spans.map((sp) => ({ ...sp, source: traceSource(sp.source) })),
-  }))
-}
-
-const enrichSourceWhen = (
-  src: SourceRef,
-  when: Cond | undefined,
-  passed: boolean,
-  state: Paths,
-  by: (path: string) => string,
-  events: readonly string[],
-): SourceRef => {
-  if (!when) return src
-  const ev = evaluateCondition(when, state, by, events)
-  return {
-    ...src,
-    when,
-    whenText: ev.expr,
-    whenResult: passed,
-    whenDetails: ev.details,
-  }
-}
-
-/** A handshake's arguments with every hole in its JSON string values filled (never by substitution into the JSON
- *  text, so a name with a quote or a newline stays a string); text that is not JSON is filled as text.  */
-const expandToolInput = (raw: string, names: Names): string => {
-  const deep = (v: unknown): unknown =>
-    typeof v === "string"
-      ? expand(v, names)
-      : Array.isArray(v)
-        ? v.map(deep)
-        : v !== null && typeof v === "object"
-          ? Object.fromEntries(Object.entries(v).map(([k, x]) => [k, deep(x)]))
-          : v
-  try {
-    return JSON.stringify(deep(JSON.parse(raw)))
-  } catch {
-    return expand(raw, names)
-  }
-}
-
-export const prepareHat = (
-  worn: Hat,
-  table: Names,
-): {
-  hat: Hat
-  sources: {
-    lead: (HatSource | undefined)[]
-    head: (HatSource | undefined)[]
-    turn: (HatSource | undefined)[]
-    tail: (HatSource | undefined)[]
-  }
-  omitted: OmittedItem[]
-} => {
-  const omitted: OmittedItem[] = []
-  // under tool delivery `{{tool}}` is the tool's name in every text of the hat, over a Names key of that spelling;
-  // under its wrap `{{context}}` stays in the tool's description for request.ts to place the story context
-  const toolName = hatToolName(worn)
-  const names = toolName ? { ...table, tool: toolName } : table
-  const toolField = (field: "description" | "param") => {
-    const raw = worn.tool?.[field]
-    if (!toolName || raw === undefined || !raw.trim()) return undefined
-    const scope = field === "description" ? keepHoles(names, ["context"]) : names
-    return expand(raw, scope)
-  }
-  const description = toolField("description")
-  const param = toolField("param")
-  const tool = worn.tool && {
-    ...(worn.tool.name !== undefined && { name: worn.tool.name }),
-    ...(description !== undefined && { description }),
-    ...(param !== undefined && { param }),
-  }
-  const prep = (rows: readonly HatEntry[] = [], stage: "narrate" | "review", slot: HatNarrateSlot) => {
-    const kept: HatEntry[] = []
-    const sources: (HatSource | undefined)[] = []
-    rows.forEach((m, i) => {
-      const hasReasoning = (m.role === "assistant" || m.role === "tool") && Boolean(m.reasoning?.trim())
-      const rawPreview = [hasReasoning ? m.reasoning : "", m.role === "tool" ? m.toolInput : "", m.text]
-        .filter(Boolean)
-        .join("\n")
-      // A tool handshake is two messages: the call (reasoning) and the result (text), each with its own raw template.
-      const src: SourceRef = {
-        kind: "hat",
-        hatId: worn.id,
-        hatName: worn.name,
-        hatStage: stage,
-        hatSlot: slot,
-        hatIndex: i,
-        rawText: m.role === "tool" ? m.text : rawPreview,
-      }
-      const isBlank =
-        m.role === "tool"
-          ? !m.toolName.trim()
-          : !m.text.trim() && !(m.role === "assistant" && Boolean(m.reasoning?.trim()))
-      if (isBlank) {
-        if (stage === "narrate")
-          omitted.push({
-            category: "hat",
-            id: `${stage}.${slot}[${i}]`,
-            label: worn.name,
-            reason: "empty_text",
-            source: src,
-          })
-        return
-      }
-      const expandedText = expand(m.text, names)
-      const expandedReasoning = hasReasoning ? expand(m.reasoning!, names) : undefined
-      const expandedInput = m.role === "tool" && m.toolInput ? expandToolInput(m.toolInput, names) : undefined
-      if (m.role === "tool") {
-        kept.push({
-          ...m,
-          toolName: m.toolName.trim(),
-          ...(expandedInput !== undefined && { toolInput: expandedInput }),
-          text: expandedText,
-          ...(hasReasoning ? { reasoning: expandedReasoning } : { reasoning: undefined }),
-        })
-      } else {
-        kept.push({
-          role: m.role,
-          text: expandedText,
-          ...(hasReasoning && expandedReasoning !== undefined && { reasoning: expandedReasoning }),
-        })
-      }
-      sources.push(m.role === "tool" && hasReasoning ? { ...src, rawReasoning: m.reasoning } : src)
-    })
-    return { kept, sources }
-  }
-  const lead = prep(worn.narrate?.lead, "narrate", "lead")
-  const head = prep(worn.narrate?.head, "narrate", "head")
-  const turn = prep(worn.narrate?.turn, "narrate", "turn")
-  const tail = prep(worn.narrate?.tail, "narrate", "tail")
-  const review = prep(worn.review?.head, "review", "head")
-
-  return {
-    hat: {
-      ...worn,
-      ...(tool && { tool }),
-      narrate: { lead: lead.kept, head: head.kept, turn: turn.kept, tail: tail.kept },
-      review: { head: review.kept },
-    },
-    sources: { lead: lead.sources, head: head.sources, turn: turn.sources, tail: tail.sources },
-    omitted,
-  }
-}
-
-export const sourceForDelivery = (
-  cardId: CardId,
-  d: Pick<DeliverySnapshot, "resourceId" | "title" | "text" | "source">,
-  packNames?: Readonly<Record<string, string>>,
-  rawText?: string,
-): SourceRef => {
-  const parsed = parseResourceId(d.resourceId)
-  if (parsed.source === "card") {
-    const { entry: entryId, section: sectionId } = parsed
-    return {
-      kind: "card",
-      cardId,
-      entryId,
-      ...(sectionId && { sectionId }),
-      resourceId: d.resourceId,
-      label: d.title,
-      path: sectionId ? `lore.${entryId}.sections` : `lore.${entryId}`,
-      ...(rawText !== undefined && { rawText }),
-    }
-  }
-  const { entry: entryId, section: sectionId, pack: from, item: entry } = parsed
-  return {
-    kind: "pack",
-    from,
-    packId: from,
-    ...(packNames?.[from] && { packName: packNames[from] }),
-    entryId,
-    ...(sectionId && { sectionId }),
-    resourceId: d.resourceId,
-    label: d.title,
-    path: sectionId ? `entries.${entry}.sections.${sectionId}` : `entries.${entry}`,
-    ...(rawText !== undefined && { rawText }),
-  }
-}
-
-/** Shared narrate assembly used identically by live sessions and design-time preview. */
-export const prepareNarrate = (o: PrepareNarrateInput): PrepareNarrateResult => {
-  const { card, resolvedTrace: RT, hat, wire: w, state } = o
-  const R = RT.resolved
-  const cardId = card.id
-  const by = labels(compileState(card.state))
-
-  const frameInputs: HeadInput[] = R.frame.map((f, i) => ({
-    ...f,
-    source: RT.sources.frame[i],
-  }))
-  const tailInputs: HeadInput[] = R.tail.map((f, i) => ({
-    ...f,
-    source: RT.sources.tail[i],
-  }))
-  const rawFiction = card.fiction.map((f) => ({
-    ...f,
-    from: "card" as const,
-    source: {
-      kind: "card" as const,
-      cardId,
-      fragmentId: f.id,
-      path: `fiction.${f.id}`,
-      label: f.label ?? f.id,
-      ...(f.text !== undefined && { rawText: f.text }),
-    } satisfies SourceRef,
-  }))
-  const fictionInputs: HeadInput[] = fill(rawFiction, R.names)
-
-  const at = staged({ frame: frameInputs, standing: R.standing, tail: tailInputs }, state)
-  const evalFiction = evaluateHead(fictionInputs, { state })
-
-  const enrichKept = (items: Slotted[]): Slotted[] =>
-    items.map((m) =>
-      m.source?.when ? { ...m, source: enrichSourceWhen(m.source, m.source.when, true, state, by, []) } : m,
-    )
-
-  const omittedFromHead = (
-    category: "frame" | "tail" | "fiction",
-    items: ReturnType<typeof evaluateHead>["omitted"],
-  ): OmittedItem[] =>
-    items.map(({ fragment: f, reason, when }) => {
-      const baseSrc: SourceRef = f.source ?? {
-        kind: f.persona ? "persona" : category === "fiction" ? "card" : "pack",
-        ...(category === "fiction" && { cardId }),
-        fragmentId: f.id,
-        label: f.label ?? f.id,
-        path: `${category}.${f.id}`,
-        ...(f.text !== undefined && { rawText: f.text }),
-      }
-      const source = when ? enrichSourceWhen(baseSrc, when, false, state, by, []) : baseSrc
-      return {
-        category,
-        id: f.id,
-        ...(f.label && { label: f.label }),
-        reason,
-        ...(f.text !== undefined && { preview: f.text }),
-        source,
-      }
-    })
-
-  const prepHat = hat ? prepareHat(hat, R.names) : undefined
-
-  const keptFrame = enrichKept(at.frame)
-  const keptTail = enrichKept(at.tail)
-  const keptFiction = enrichKept(evalFiction.kept)
-
-  // Only attach a template when it reproduces the frozen delivery. A resident snapshot may predate an editor change.
-  const lore = new Map(activeLore(card).map((entry) => [entry.id, entry]))
-  const rawDelivery = (d: DeliverySnapshot) => {
-    const id = d.resourceId.slice(d.source.length + 1)
-    if (d.source === "pack") {
-      const source = RT.sources.entries[id]
-      const raw = source?.rawText
-      return raw && raw !== d.text && expand(raw, R.names) === d.text ? raw : undefined
-    }
-    const [entryId, section] = id.split("#")
-    const entry = lore.get(entryId)
-    if (!entry) return undefined
-    if (section) {
-      const raw = entry.sections?.find((s) => s.id === section)?.text
-      return raw && raw !== d.text && expand(raw, R.names) === d.text ? raw : undefined
-    }
-    let offset = 0
-    for (const [i, raw] of entry.layers.entries()) {
-      const expanded = expand(raw, R.names)
-      if (!d.text.startsWith(expanded, offset)) return undefined
-      offset += expanded.length
-      if (offset === d.text.length) {
-        const template = entry.layers.slice(0, i + 1).join("\n\n")
-        return template !== d.text ? template : undefined
-      }
-      if (!d.text.startsWith("\n\n", offset)) return undefined
-      offset += 2
-    }
-    return undefined
-  }
-  // A reword owns the bodies delivered on that turn, even if an editor has since moved them to the head or tail.
-  const frozen = new Set(o.told.map((d) => d.resourceId))
-  const useLive = (m: Slotted) => !m.source?.resourceId || !frozen.has(m.source.resourceId)
-  const ask: Ask = {
-    stage: "narrate",
-    fiction: keptFiction,
-    history: o.history,
-    summarized: o.summarized,
-    told: [
-      ...o.told.map((d) => ({
-        title: d.title,
-        text: d.text,
-        sourceRef: sourceForDelivery(cardId, d, o.packNames, rawDelivery(d)),
-      })),
-      ...(o.recalledNotes ?? []).map((n) => ({
-        title: n.key,
-        text: n.text,
-        sourceRef: { kind: "story" as const, label: n.key, path: `notes.${n.key}` },
-      })),
-    ],
-    state: o.stateText,
-    ...(o.storybook?.length && { storybook: o.storybook }),
-    ...(o.motifs?.length && { motifs: o.motifs }),
-  }
-  const common: Common = {
-    cardId,
-    frame: keptFrame.filter(useLive),
-    tail: keptTail.filter(useLive),
-    input: o.input,
-  }
-  const detailed = requestDetailed(common, ask, {
-    reasoningBack: w.reasoningBack,
-    cache: w.cache,
-    ...(prepHat && { hat: prepHat.hat, hatSources: prepHat.sources }),
-  })
-
-  let wiredMessages: Message[] = detailed.messages
-  let wireError: WireErrorInfo | undefined
-  const toolPrefill = hat?.deliver === "tool" && detailed.messages.at(-1)?.role === "assistant"
-  const toolPrefillMessage =
-    "request ends in an assistant message, and hat deliver: tool cannot end in an assistant prefill: end the hat's tail in a user or system message"
-  const prefillError = (message: string): WireErrorInfo => {
-    const messageIndex = Math.max(0, detailed.messages.length - 1)
-    const lastTrace = detailed.traces[messageIndex]
-    const source = lastTrace?.spans[0]?.source ?? lastTrace?.source
-    return {
-      code: "prefill_disallowed",
-      message,
-      messageIndex,
-      ...(w.format && { format: w.format }),
-      ...(source && { source: traceSource(source) }),
-    }
-  }
-  if (!w.format) {
-    if (toolPrefill) wireError = prefillError(toolPrefillMessage)
-  } else {
-    try {
-      wiredMessages = wire(w.format, detailed.messages, toolPrefill ? false : w.prefill, detailed.cache)
-    } catch (err) {
-      wiredMessages = wire(w.format, detailed.messages, true, detailed.cache)
-      wireError = prefillError(toolPrefill ? toolPrefillMessage : err instanceof Error ? err.message : String(err))
-    }
-    // wire() leaves out a message anthropic would get empty (signedOnly): it has no wired role, the rest keep their order
-    let j = 0
-    detailed.traces.forEach((tr, i) => {
-      const m = detailed.messages[i]
-      if (w.format === "anthropic" && m && !signedOnly(m)) return
-      const wm = wiredMessages[j++]
-      if (wm) tr.wiredRole = wm.role
-    })
-  }
-
-  return {
-    messages: detailed.messages,
-    wiredMessages,
-    traces: detailed.traces,
-    omitted: [
-      ...RT.omitted,
-      ...(o.extraOmitted ?? []),
-      ...omittedFromHead("frame", at.omitted.frame),
-      ...omittedFromHead("tail", at.omitted.tail),
-      ...omittedFromHead("fiction", evalFiction.omitted),
-      ...(prepHat?.omitted ?? []),
-      ...detailed.omitted,
-    ],
-    ...(wireError && { wireError }),
-    ...(detailed.tool && { tool: detailed.tool }),
-    ...(detailed.wrap && { wrap: detailed.wrap }),
-    ...(detailed.cache && { cache: detailed.cache }),
-  }
-}
 
 /** Events available to simulate in the preview. */
 const eventOptions = (card: Card): string[] => {
@@ -816,11 +311,9 @@ const staticGreetingTurn = (
       input: { text: "" },
       read: [],
       deliveries: [],
-      end: "end",
+      proseStatus: "supplied",
       reply: [{ type: "text", text }],
-      ...((g.patches?.length || g.events?.length) && { opening: { patches: g.patches ?? [], events: g.events ?? [] } }),
-      patches: [],
-      events: [],
+      ...((g.patches?.length || g.events?.length) && { pre: { patches: g.patches ?? [], events: g.events ?? [] } }),
       theaters: {},
     }
     return { turn }
@@ -874,8 +367,8 @@ export const previewNarrate = (opts: PreviewNarrateInput): PreviewNarrateResult 
   const R = A.resolved
   const by = labels(compiledState)
   const L = A.lore
-  const policy = opts.policy ?? policyFor(connection.contextTokens, connection.foldThreshold)
-  const derived = derivedFor(story?.memo ?? makeTurnMemoCore(), A, () => policy)
+  const budget = opts.budget ?? windowBudget({ contextTokens: connection.contextTokens })
+  const derived = derivedFor(story?.memo ?? makeTurnMemoCore(), A, () => budget)
 
   const diagnostics: PreviewDiagnostic[] = []
   const extraOmitted: OmittedItem[] = []
@@ -946,7 +439,7 @@ export const previewNarrate = (opts: PreviewNarrateInput): PreviewNarrateResult 
   // what refuses the next turn is a diagnostic
   const settlementFailed = !!story && basePath.some((t) => t.stages?.record?.status === "failed")
 
-  if (story && basePath.at(-1)?.end === "over")
+  if (story && basePath.at(-1)?.over)
     diagnostics.push({ level: "warn", code: "terminal_node", message: "Terminal node cannot accept children." })
 
   // One row for the turns before the last passage boundary: the request's history starts at the boundary
@@ -966,7 +459,7 @@ export const previewNarrate = (opts: PreviewNarrateInput): PreviewNarrateResult 
     })
   }
 
-  const foldStart = story ? here.fold() : 0
+  const foldStart = story ? here.window().folded : 0
   const sum = story ? here.summary() : undefined
   if (story && foldStart > 0) {
     const epochTurns = basePath.slice(boundary)
@@ -1051,7 +544,7 @@ export const previewNarrate = (opts: PreviewNarrateInput): PreviewNarrateResult 
     RT.resolved.names,
   )
 
-  const prepped = prepareNarrate({
+  const prepped = compileNarrate({
     card,
     resolvedTrace: RT,
     hat,
@@ -1060,9 +553,10 @@ export const previewNarrate = (opts: PreviewNarrateInput): PreviewNarrateResult 
       prefill: connection.prefill,
       reasoningBack: connection.reasoningBack,
       cache: connection.cache,
+      cadence: "session", // narrate runs inside a turn (pipeline/run.ts)
     },
     state: s1Context,
-    history: story ? here.history() : narratorHistory(basePath),
+    history: here.history(),
     summarized: sum !== undefined,
     told: latest([...resident, ...deliveries]),
     ...(activeStorybook.length && { storybook: activeStorybook }),
@@ -1340,7 +834,7 @@ export const previewNarrate = (opts: PreviewNarrateInput): PreviewNarrateResult 
         rejectedReads,
       },
     },
-    fields: compiledState.listFields().map((f) => ({
+    fields: compiledState.fieldsAt(overriddenState).map((f) => ({
       path: f.pointer,
       label: fieldLabel(f),
       type: f.kind,
@@ -1364,6 +858,13 @@ export const previewNarrate = (opts: PreviewNarrateInput): PreviewNarrateResult 
         branchHead: story.branchHead,
         turnCount: basePath.length,
         foldStart,
+        window: {
+          budget,
+          cut: {
+            tokens: here.window().tokens,
+            ...(here.window().cutAfter !== undefined && { cutAfter: here.window().cutAfter }),
+          },
+        },
         summarized: sum !== undefined,
         ...(sum && { summaryRange: { from: sum.from, to: sum.to } }),
         settlementFailed,

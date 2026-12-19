@@ -1,32 +1,21 @@
 import { test } from "vite-plus/test"
 import { NodeId, ProductId, RunId, StoryId } from "@effect-tavern/runtime/src/ids.ts"
 import { makeCardView, timelineNode as node, token } from "./fixtures.ts"
-import { composition, updateComposition } from "../src/store.ts"
+import { composition, updateComposition, cancelRevise, revise, revising } from "../src/composition.ts"
+import { apply, dismiss } from "../src/story-events.ts"
+import { card } from "../src/card-view.ts"
+import { checkoutTarget, draft, draftText, error, log, stage, working, type Wire } from "../src/turn-state.ts"
+import { registry } from "../src/atom.ts"
+import { stories } from "../src/library.ts"
+import type { StoryRow } from "@effect-tavern/runtime/src/library.ts"
 // The turn in flight (src/turn.ts) on a scripted wire: an act lands; a stop the server withdraws puts the line back in
 // its box, one it halts waits on the same stream for the stopped node (or record's error, the line back); a failed
 // revision keeps the revision and gives the line back; a story switch drops the stream without withdrawing; a demand
 // holds the composer with no draft; an attach draws the turn as it stands and plays on to its node or its failure.
 import * as L from "@effect-tavern/runtime/src/log.ts"
-import type { Action } from "@effect-tavern/runtime/src/session.ts"
+import type { WireCommand as SessionCommand } from "@effect-tavern/runtime/src/session-command.ts"
 import assert from "node:assert/strict"
-import {
-  apply,
-  cancelRevise,
-  card,
-  dismiss,
-  draft,
-  error,
-  log,
-  registry,
-  revise,
-  revising,
-  stage,
-  stories,
-  working,
-  type StoryRow,
-  type Wire,
-} from "../src/store.ts"
-import { createTurn } from "../src/turn.ts"
+import { createTurn, opening } from "../src/turn.ts"
 import type { Ends } from "../src/wire.ts"
 
 let frames: (() => void)[] = []
@@ -47,10 +36,10 @@ const delta = (text: string): Wire => ({ kind: "delta", part: { type: "text-delt
 
 // the scripted wire: each send or attach is a stream the test feeds; an aborted one applies nothing more. A stop
 // answers what the server would decide (`stopping`).
-type Stream = { action?: Action; aborted: boolean; emit: (...es: Wire[]) => void }
+type Stream = { action?: SessionCommand; aborted: boolean; emit: (...es: Wire[]) => void }
 const streams: Stream[] = []
 const last = () => streams.at(-1)!
-const open = (action?: Action, ends?: Ends) => {
+const open = (action?: SessionCommand, ends?: Ends) => {
   const s: Stream = { action, aborted: false, emit: (...es) => es.forEach((e) => !s.aborted && apply(e)) }
   streams.push(s)
   if (action) ends?.run?.(RunId.make(`run-${streams.length}`)) // the run's id, its server's first event
@@ -73,10 +62,10 @@ registry.set(log, L.of({ nodes: [node(0, null, "root")], head: NodeId.make(0) })
 test("a turn streams its draft and lands its node", () => {
   updateComposition({ text: "hi", note: "", noteOpen: false })
   turn.act()
-  assert.deepEqual(last().action, { kind: "act", input: { text: "hi" } })
+  assert.deepEqual(last().action, { kind: "advance", input: { text: "hi" } })
   assert.equal(registry.get(draft)?.parent, 0)
   last().emit({ kind: "stage", phase: "lookup" }, { kind: "stage", phase: "narrate" }, delta("hel"), delta("lo"))
-  last().emit({ kind: "change", node: node(1, 0, "hello", "hi"), head: NodeId.make(1) })
+  last().emit({ kind: "change", revision: "r.1", node: node(1, 0, "hello", "hi"), head: NodeId.make(1) })
   playOut()
   assert.deepEqual(
     [registry.get(draft), registry.get(revising), registry.get(error), registry.get(stage)],
@@ -117,7 +106,7 @@ test("(c) the server halts it (after a character): nothing runs after it, the st
   stopping = "halted"
   await turn.stop()
   assert.deepEqual([registry.get(stage), last().aborted], ["narrate", false])
-  last().emit({ kind: "change", node: node(was, 1, "abc", "go"), head: NodeId.make(was) })
+  last().emit({ kind: "change", revision: "r.1", node: node(was, 1, "abc", "go"), head: NodeId.make(was) })
   playOut()
   assert.equal(registry.get(log).nodes.size, was + 1)
   assert.deepEqual([registry.get(draft), registry.get(stage), registry.get(error)], [null, null, null])
@@ -143,7 +132,7 @@ test("(e) a revision that fails: the revision stays, the revised line is back in
   updateComposition({ text: "hi again", note: "", noteOpen: false })
   turn.act()
   updateComposition({ text: "", note: "", noteOpen: false })
-  assert.deepEqual(last().action, { kind: "act", parent: 0, input: { text: "hi again" } }) // beside the old one
+  assert.deepEqual(last().action, { kind: "advance", parent: 0, input: { text: "hi again" } }) // beside the old one
   last().emit({ kind: "error", message: "boom" })
   assert.equal(registry.get(revising)?.node, 1)
   assert.equal(registry.get(composition).text, "hi again")
@@ -163,7 +152,12 @@ test("(f) another story while streaming: the stream is closed, the draft gone, n
   turn.abandon()
   assert.ok(s.aborted)
   assert.deepEqual([registry.get(draft), registry.get(stage), registry.get(composition).text], [null, null, ""])
-  s.emit(delta("more"), { kind: "change", node: node(size, 1, "partmore", "bye"), head: NodeId.make(size) })
+  s.emit(delta("more"), {
+    kind: "change",
+    revision: "r.1",
+    node: node(size, 1, "partmore", "bye"),
+    head: NodeId.make(size),
+  })
   playOut()
   assert.deepEqual([registry.get(draft), registry.get(log).nodes.size], [null, size])
 })
@@ -174,17 +168,17 @@ test("(g) a demand runs a stage with no draft: the composer is held all the same
   turn.demand(NodeId.make(1), ProductId.make("aside"))
   last().emit({ kind: "stage", phase: "record" })
   assert.deepEqual([registry.get(draft), registry.get(working)], [null, true])
-  last().emit({ kind: "change", node: node(1, 0, "hello", "hi"), head: registry.get(log).head })
+  last().emit({ kind: "change", revision: "r.1", node: node(1, 0, "hello", "hi"), head: registry.get(log).head })
   assert.equal(registry.get(working), false)
   assert.equal(registry.get(revising), revision)
   turn.setField(NodeId.make(1), [{ op: "replace", path: "/hp", value: 5 }])
-  last().emit({ kind: "change", node: node(1, 0, "hello", "hi"), head: registry.get(log).head })
+  last().emit({ kind: "change", revision: "r.1", node: node(1, 0, "hello", "hi"), head: registry.get(log).head })
   assert.equal(registry.get(revising), revision)
   updateComposition({ text: "revised", note: "", noteOpen: false })
   turn.act()
   updateComposition({ text: "", note: "", noteOpen: false })
-  assert.deepEqual(last().action, { kind: "act", parent: 0, input: { text: "revised" } })
-  last().emit({ kind: "change", node: node(10, 0, "new", "revised"), head: NodeId.make(10) })
+  assert.deepEqual(last().action, { kind: "advance", parent: 0, input: { text: "revised" } })
+  last().emit({ kind: "change", revision: "r.1", node: node(10, 0, "new", "revised"), head: NodeId.make(10) })
   assert.equal(registry.get(revising), null)
 })
 
@@ -194,15 +188,12 @@ test("(h) back on a story whose turn runs on: the attach draws it as it stands (
   turn.attach()
   const draftNow = { parent: NodeId.make(1), input: { text: "back" }, text: "so far " }
   last().emit({ kind: "attach", runId: null, phase: "narrate", draft: draftNow })
-  assert.deepEqual(
-    [registry.get(draft)?.text, registry.get(stage), registry.get(working)],
-    ["so far ", "narrate", true],
-  )
+  assert.deepEqual([registry.get(draftText), registry.get(stage), registry.get(working)], ["so far ", "narrate", true])
   last().emit(delta("and more"))
   playOut()
-  assert.equal(registry.get(draft)?.text, "so far and more")
+  assert.equal(registry.get(draftText), "so far and more")
   const at = registry.get(log).nodes.size
-  last().emit({ kind: "change", node: node(at, 1, "so far and more", "back"), head: NodeId.make(at) })
+  last().emit({ kind: "change", revision: "r.1", node: node(at, 1, "so far and more", "back"), head: NodeId.make(at) })
   playOut()
   assert.deepEqual([registry.get(draft), registry.get(working), registry.get(log).head], [null, false, at])
   turn.attach()
@@ -258,7 +249,7 @@ test("A stop belongs to the story whose streams it was sent on, even when its re
 test("a Stop or skip pressed before the server names the run waits for that name and goes to that run alone", async () => {
   turn.abandon()
   const asked: (RunId | undefined)[] = []
-  const skips: Action[] = []
+  const skips: SessionCommand[] = []
   let named: Ends = {}
   const gap = createTurn({
     send: (action, ends) => {
@@ -300,7 +291,7 @@ test("Chip-only turns carry all selections, clear them on send, and restore them
   updateComposition({ invocations: ["pack:guide", "pack:pack/style"].map(token) })
   updateComposition({ text: "", note: "", noteOpen: false })
   turn.act()
-  assert.deepEqual(last().action, { kind: "act", input: { text: "", invoke: ["pack:guide", "pack:pack/style"] } })
+  assert.deepEqual(last().action, { kind: "advance", input: { text: "", invoke: ["pack:guide", "pack:pack/style"] } })
   assert.deepEqual(
     registry.get(composition).invocations.map((i) => i.resourceId),
     [],
@@ -349,11 +340,107 @@ test("checkout updates head optimistically and rolls back on failure", () => {
   notices.length = 0
   turn.checkout(branchA.id)
   assert.equal(registry.get(log).head, leafA.id)
-  last().emit({ kind: "change", head: leafA.id })
+  last().emit({ kind: "change", revision: "r.1", head: leafA.id })
   assert.equal(registry.get(log).head, leafA.id)
   last().emit({ kind: "error", message: "later" })
   assert.equal(registry.get(log).head, leafA.id)
   assert.equal(notices.length, 0)
   dismiss()
   turn.abandon()
+})
+
+test("abandoning a story clears its checkout target before another story reuses the node id", () => {
+  turn.abandon()
+  registry.set(opening, false)
+  const root = node(41, null, "old story")
+  const child = node(42, root.id, "old child")
+  const current = node(43, null, "current story root")
+  registry.set(log, L.of({ nodes: [root, child, current], head: current.id }))
+  turn.checkout(root.id)
+  assert.equal(checkoutTarget(), child.id)
+  turn.abandon()
+  registry.set(log, L.of({ nodes: [node(42, null, "new story")], head: NodeId.make(42) }))
+  registry.get(log)
+  assert.equal(checkoutTarget(), null)
+})
+
+test("a node written pending keeps the act's draft streaming over it until it lands, the revision with it", () => {
+  const root = node(0, null, "root")
+  const was = node(1, 0, "old", "old line")
+  registry.set(log, L.of({ nodes: [root, was], head: was.id }))
+  revise(was, "text")
+  updateComposition({ text: "new line", note: "", noteOpen: false })
+  turn.act()
+  const pending = { ...node(2, 0, "", "new line"), proseStatus: "pending" as const }
+  last().emit({ kind: "change", revision: "r.1", node: pending, head: pending.id }, { kind: "stage", phase: "lookup" })
+  assert.deepEqual([registry.get(draft)?.parent, registry.get(draft)?.input.text], [0, "new line"])
+  last().emit(
+    { kind: "stage", phase: "narrate", draft: { parent: NodeId.make(0), input: { text: "new line" } } },
+    delta("prose"),
+  )
+  playOut()
+  assert.equal(registry.get(draftText), "prose")
+  last().emit({ kind: "change", revision: "r.1", node: node(2, 0, "prose", "new line"), head: NodeId.make(2) })
+  playOut()
+  assert.deepEqual([registry.get(draft), registry.get(revising)], [null, null])
+  turn.abandon()
+})
+
+test("a narration that fails leaves its node failed with the line on it; narrating it again streams over it in place", () => {
+  registry.set(log, L.of({ nodes: [node(0, null, "root")], head: NodeId.make(0) }))
+  updateComposition({ text: "roll", note: "", noteOpen: false })
+  turn.act()
+  updateComposition({ text: "", note: "", noteOpen: false })
+  const pending = { ...node(1, 0, "", "roll"), proseStatus: "pending" as const }
+  const failed = { ...node(1, 0, "", "roll"), proseStatus: "failed" as const }
+  last().emit(
+    { kind: "change", revision: "r.1", node: pending, head: pending.id },
+    { kind: "stage", phase: "narrate", draft: { parent: NodeId.make(0), input: { text: "roll" } } },
+    { kind: "change", revision: "r.1", node: failed, head: failed.id },
+    { kind: "error", phase: "narrate", code: "upstream", message: "503" },
+  )
+  playOut()
+  // the failed node stands with the line: nothing goes back in the box, and no ghost draws over it
+  assert.deepEqual([registry.get(draft), registry.get(composition).text], [null, ""])
+  assert.equal(registry.get(log).nodes.get(NodeId.make(1))?.proseStatus, "failed")
+  dismiss()
+  void turn.retry(NodeId.make(1)).catch(() => undefined)
+  assert.deepEqual(last().action, { kind: "runStage", node: 1, stage: "narrate" })
+  assert.deepEqual([registry.get(draft)?.parent, registry.get(draft)?.input.text], [0, "roll"])
+  last().emit(
+    { kind: "change", revision: "r.1", node: pending, head: pending.id },
+    { kind: "stage", phase: "narrate", draft: { parent: NodeId.make(0), input: { text: "roll" } } },
+    delta("done"),
+  )
+  playOut()
+  assert.equal(registry.get(draftText), "done")
+  last().emit({ kind: "change", revision: "r.1", node: node(1, 0, "done", "roll"), head: NodeId.make(1) })
+  playOut()
+  assert.deepEqual([registry.get(draft), registry.get(log).nodes.get(NodeId.make(1))?.prose], [null, "done"])
+  turn.abandon()
+})
+
+test("a view's command goes to the server as it was made: no node resolved or refused from the local cache, its revision kept", () => {
+  const sent = (command: SessionCommand) => {
+    void turn.perform(command).catch(() => {})
+    return last().action
+  }
+  // a node this client does not hold: the server's to refuse, never this cache's
+  assert.deepEqual(sent({ kind: "swipe", node: NodeId.make(99), expectedRevision: "r.9" }), {
+    kind: "swipe",
+    node: 99,
+    expectedRevision: "r.9",
+  })
+  // an unsaid node is the head as the server holds it when the command runs
+  assert.deepEqual(sent({ kind: "act", action: { type: "x" }, expectedRevision: "r.9" }), {
+    kind: "act",
+    action: { type: "x" },
+    expectedRevision: "r.9",
+  })
+  // a checkout carries the revision it was decided on
+  assert.deepEqual(sent({ kind: "checkout", node: null, expectedRevision: "r.9" }), {
+    kind: "checkout",
+    node: null,
+    expectedRevision: "r.9",
+  })
 })

@@ -4,6 +4,7 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { scaffold } from "@effect-tavern/runtime/support/author.ts"
+import { windowBudget } from "@effect-tavern/runtime/src/budget.ts"
 import { createServer } from "node:http"
 import type { AddressInfo } from "node:net"
 import { run as tavern } from "../bin/tavern.ts"
@@ -11,7 +12,7 @@ import { config, type World } from "../src/cli/config.ts"
 import { readEvents } from "../src/cli-host.ts"
 import type { CliEvent } from "../src/cli-host.ts"
 import { staticRoot } from "../src/start.ts"
-import { app } from "../src/serve.ts"
+import { app } from "../src/listener.ts"
 import { node } from "../src/wire.ts"
 
 const bin = new URL("../bin/tavern.ts", import.meta.url).pathname
@@ -116,21 +117,53 @@ test("In process: run(argv, world) with the world's stdout and stderr as strings
     assert.ok(existsSync(join(elsewhere, "tavern.db")))
     const { id } = JSON.parse(await done("story", "new", "one", "--json"))
     assert.equal(JSON.parse(await done("story", "list", "--json"))[0].id, id)
-    assert.deepEqual(JSON.parse(await done("story", "dreaming", String(id), "off", "--json")), { id, dreaming: false })
-    assert.equal(JSON.parse(await done("story", "list", "--json"))[0].dreaming, false)
-    assert.equal(await done("story", "dreaming", String(id), "on"), `Story ${id}: dreaming on\n`)
-    assert.equal(JSON.parse(await done("story", "list", "--json"))[0].dreaming, true)
-    assert.deepEqual(JSON.parse(await done("story", "dreaming", String(id), "default", "--json")), {
-      id,
-      dreaming: null,
-    })
-    assert.equal(JSON.parse(await done("story", "list", "--json"))[0].dreaming, null)
-    assert.ok((await done("story", "--help")).includes("dreaming"))
+    // the policy as stored, and the plan a line at the head would run as the story's view carries it
+    const told = async (...set: string[]) => JSON.parse(await done("story", "policy", String(id), ...set, "--json"))
+    const policy = async (...set: string[]) => {
+      const { plan: _, ...rest } = await told(...set)
+      return rest
+    }
+    const fresh = await told()
+    assert.deepEqual(fresh.policy, null)
+    assert.ok(
+      Object.values(fresh.plan.stages).every(Boolean) && Object.values(fresh.plan.from).every((s) => s === "default"),
+    )
+    const closed = await told("dream=off", "record=on")
+    assert.deepEqual(closed.policy, { dream: false, record: true })
+    assert.deepEqual(
+      [closed.plan.stages.dream, closed.plan.from.dream, closed.plan.from.record],
+      [false, "story", "story"],
+    )
+    assert.deepEqual(JSON.parse(await done("story", "list", "--json"))[0].policy, { dream: false, record: true })
+    // one stage at a time: the rest stand; `card` hands a stage back to the card
+    assert.deepEqual(await policy("record=card", "offstage=off"), { id, policy: { dream: false, offstage: false } })
+    assert.equal(
+      await done("story", "policy", String(id)),
+      `Story ${id}\n` +
+        ["lookup", "narrate", "polish", "record", "theater"].map((s) => `${s}\tcard\ton\tdefault\n`).join("") +
+        "offstage\toff\toff\tstory\ndream\toff\toff\tstory\n",
+    )
+    assert.deepEqual(await policy("dream=card", "offstage=card"), { id, policy: null })
+    assert.equal((await run(["story", "policy", String(id), "dreaming=off"])).code, 2)
+    assert.ok((await done("story", "--help")).includes("policy"))
+    // the context budget: the install's and a story's ceiling, each beside what the model holds; the story's own cut
+    const budget = async (...args: string[]) => JSON.parse(await done(...args, "--json"))
+    assert.deepEqual((await budget("budget")).budget, windowBudget())
+    assert.deepEqual((await budget("budget", "20000")).budget, windowBudget({}, { install: { ceiling: 20_000 } }))
+    const story = await budget("story", "budget", String(id))
+    assert.deepEqual(
+      [story.budget.ceiling, story.budget.from, story.cut],
+      [20_000, "install", { tokens: story.cut.tokens }],
+    )
+    assert.deepEqual((await budget("story", "budget", String(id), "model")).budget.binds, "model")
+    assert.deepEqual(JSON.parse(await done("story", "list", "--json"))[0].budget, { ceiling: null })
+    assert.equal(
+      await done("story", "budget", String(id), "install"),
+      `Story ${id}\nceiling\t20000 (install's)\nplayer\t20000 (install)\nmodel\t112000\nwindow\t${story.cut.tokens}\n`,
+    )
+    assert.equal((await budget("budget", "default")).budget.ceiling, 48_000)
+    assert.equal((await run(["budget", "lots"])).code, 2)
     assert.deepEqual(JSON.parse(await done("story", "remove", String(id), "--json")), { id, removed: true })
-    // `story delete` stays for one release, out of help
-    const again = JSON.parse(await done("story", "new", "one", "--json")).id
-    assert.deepEqual(JSON.parse(await done("story", "delete", String(again), "--json")), { id: again, removed: true })
-    assert.ok(!(await done("story", "--help")).includes("delete"))
     // refused or failed: exit 1
     writeFileSync(join(inProcess, "bad.yaml"), "id: bad\n")
     const refused = await run(["card", "install", "bad.yaml"])
@@ -218,10 +251,10 @@ test("In process: run(argv, world) with the world's stdout and stderr as strings
         .split("\n")
         .map((s) => JSON.parse(s))
     const unnamed = await turn()
-    assert.ok(unnamed.some((e) => e.kind === "change" && e.node?.end === "end"))
+    assert.ok(unnamed.some((e) => e.kind === "change" && e.node?.proseStatus === "generated"))
     const events = await turn("--user", "阿青")
     assert.ok(events.some((e) => e.kind === "delta"))
-    assert.ok(events.some((e) => e.kind === "change" && e.node?.end === "end"))
+    assert.ok(events.some((e) => e.kind === "change" && e.node?.proseStatus === "generated"))
     const saved = JSON.parse(await here("story", "export", String(story), "--format", "json"))
     assert.equal(saved.snapshot.nodes.length, 2)
     assert.match(await here("story", "export", String(story)), /hello world/)
@@ -272,6 +305,17 @@ test("In process: run(argv, world) with the world's stdout and stderr as strings
     assert.equal(twice.out, "")
     // --server names the same one; before or after the command
     assert.deepEqual(JSON.parse(await ok("story", "show", String(story), "--json", "--server", url)), now)
+    const doCommand = JSON.stringify({ kind: "advance", input: { text: "command" }, expectedRevision: now.revision })
+    const commandEvents = (await ok("story", "do", String(story), doCommand, "--json"))
+      .trim()
+      .split("\n")
+      .map((line) => JSON.parse(line).kind as string)
+    assert.ok(commandEvents.includes("change"), commandEvents.join())
+    const afterCommand = JSON.parse(await ok("story", "show", String(story), "--json"))
+    const staleCommand = await spawned("story", "do", String(story), doCommand, "--json")
+    assert.equal(staleCommand.code, 1)
+    assert.match(staleCommand.err, /stale|过期/i)
+    assert.deepEqual(JSON.parse(await ok("story", "show", String(story), "--json")), afterCommand)
     await ok("--server", url, "card", "install", file)
     const remote = Number(await ok("story", "new", "cli", "--server", url))
     await ok("play", String(remote), "--server", url, "--input", "remote hello", "--jsonl")

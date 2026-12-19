@@ -16,17 +16,15 @@ import {
   object,
   streamed,
   text,
-  Usage,
   usage,
   type CallOptions,
   type Message,
   type Model,
-  type ModelError,
 } from "../src/call.ts"
 import { bind, type Connection, type Fetch } from "../src/connection.ts"
 import type { Exchange } from "../src/exchange.ts"
 import { fake } from "../src/fake.ts"
-import { readFault } from "../src/fault.ts"
+import { readFault, Usage, type ModelError } from "../src/fault.ts"
 
 ;(globalThis as { AI_SDK_LOG_WARNINGS?: boolean }).AI_SDK_LOG_WARNINGS = false
 

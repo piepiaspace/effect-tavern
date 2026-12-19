@@ -1,3 +1,4 @@
+import { committed, laid } from "../support/perform.ts"
 import assert from "node:assert/strict"
 import { it } from "@effect/vitest"
 import { Effect, Stream } from "effect"
@@ -14,53 +15,65 @@ import { defaultAnswer, readStage } from "../support/script.ts"
 import * as Log from "../src/log.ts"
 import { chat } from "./cards/index.ts"
 
-const act = (s: ReturnType<typeof makeSession>) => outcome(s.act(s.log.head, { text: "continue" }))
+const act = (s: ReturnType<typeof makeSession>) =>
+  outcome(s.perform({ kind: "advance", parent: s.log.head, input: { text: "continue" } }))
 const again = (node: Turn["id"], stage: "record" | "polish" | "theater") => ({ kind: "runStage" as const, node, stage })
 const notes: Theater = { id: ProductId.make("notes"), text: "Notes" }
 const harbor = { state: { scene: { place: "harbor" } } }
 
-it.effect("replacing an earlier record refolds exactly its subtree", () =>
-  Effect.gen(function* () {
-    let place = "forest"
-    let card: Card = { ...chat, passages: [] }
-    let saved: Log.Snapshot<Turn> | undefined
-    const writes: Log.Change<Turn>[] = []
-    const store: Store = {
-      read: () => saved,
-      write: (c, log) => {
-        saved = Log.snapshot(log)
-        writes.push(c)
-      },
-    }
-    const model = fake((o) => {
-      const d = readStage(o)
-      if (d.phase === "record") return { text: JSON.stringify(place ? { state: { scene: { place } } } : {}) }
-      return defaultAnswer(d)
-    })
-    const create = () => makeSession({ card, rows: () => ({}), model: () => model, store })
-    const s = create()
-    yield* act(s)
-    const target = yield* act(s)
-    place = ""
-    const child = yield* act(s)
-    const leaf = yield* act(s)
-    s.checkout(target.id)
-    place = "harbor"
-    card = { ...card, passages: [{ when: { all: [] }, text: "Tomorrow" }] }
-    const reloaded = create()
-    const events = yield* Stream.runCollect(reloaded.runStage(again(target.id, "record")))
-    const amended = events.find((e) => e.kind === "change")
-    assert.deepEqual(amended?.invalidated, [child.id, leaf.id])
-    assert.equal(reloaded.log.nodes.size, 4)
-    assert.deepEqual(reloaded.log.nodes.get(target.id)!.patches, [
-      { op: "replace", path: "/scene/place", value: "harbor" },
-    ])
-    assert.deepEqual((reloaded.context(leaf.id).state as { scene: unknown }).scene, { place, present: [] })
-    // the record's rerun wrote its own node, then stripped its descendants' machine preparation: the passage that now
-    // opens on the leaf is not run by it
-    assert.ok(writes.some((c) => c.node?.id === target.id))
-    assert.equal(reloaded.log.nodes.size, 4)
-  }),
+it.effect(
+  "rerunning an earlier record replaces its record alone: every node after it keeps its bytes and folds anew",
+  () =>
+    Effect.gen(function* () {
+      let place = "forest"
+      let card: Card = { ...chat, passages: [] }
+      let saved: Log.Snapshot<Turn> | undefined
+      const writes: Log.Change<Turn>[] = []
+      const store: Store = {
+        read: () => saved,
+        write: (c, log) => {
+          saved = Log.snapshot(log)
+          writes.push(c)
+        },
+      }
+      const model = fake((o) => {
+        const d = readStage(o)
+        if (d.phase === "record") return { text: JSON.stringify(place ? { state: { scene: { place } } } : {}) }
+        return defaultAnswer(d)
+      })
+      const create = () => makeSession({ card, rows: () => ({}), model: () => model, store })
+      const s = create()
+      yield* act(s)
+      const target = yield* act(s)
+      place = ""
+      const child = yield* act(s)
+      const leaf = yield* act(s)
+      committed(s.perform({ kind: "checkout", node: target.id }))
+      place = "harbor"
+      card = { ...card, passages: [{ when: { all: [] }, text: "Tomorrow" }] }
+      const reloaded = create()
+      const stored = (id: Turn["id"]) => JSON.stringify(reloaded.log.nodes.get(id))
+      const [beforeTarget, beforeChild, beforeLeaf] = [stored(target.id), stored(child.id), stored(leaf.id)]
+      writes.length = 0
+      const events = yield* Stream.runCollect(reloaded.perform(again(target.id, "record")))
+      const amended = events.find((e) => e.kind === "change")
+      assert.deepEqual(amended?.invalidated, [child.id, leaf.id])
+      assert.equal(reloaded.log.nodes.size, 4)
+      const after = reloaded.log.nodes.get(target.id)!
+      assert.deepEqual(after.record?.patches, [{ op: "replace", path: "/scene/place", value: "harbor" }])
+      const { record: _was, stageRevision: _r0, ...restBefore } = JSON.parse(beforeTarget) as Turn
+      const { record: _now, stageRevision: _r1, ...restAfter } = JSON.parse(JSON.stringify(after)) as Turn
+      assert.deepEqual(restAfter, restBefore)
+      // the nodes after it: not one byte rewritten, their state folded anew over the new record
+      assert.deepEqual([stored(child.id), stored(leaf.id)], [beforeChild, beforeLeaf])
+      assert.deepEqual((reloaded.context(leaf.id).state as { scene: unknown }).scene, { place: "harbor", present: [] })
+      // one write, of the target alone; the passage that now opens on the leaf is not run by it
+      assert.deepEqual(
+        writes.map((c) => [c.node?.id, c.nodes?.length]),
+        [[target.id, undefined]],
+      )
+      assert.equal(reloaded.log.nodes.size, 4)
+    }),
 )
 
 it.effect("failed and stopped reruns keep the committed journal byte-for-byte and file their calls", () =>
@@ -93,7 +106,7 @@ it.effect("failed and stopped reruns keep the committed journal byte-for-byte an
       Effect.gen(function* () {
         mode = cut
         filed.length = 0
-        const result = yield* Effect.result(Stream.runDrain(s.runStage(again(t.id, "record"), stop.signal)))
+        const result = yield* Effect.result(Stream.runDrain(s.perform(again(t.id, "record"), stop.signal)))
         assert.equal(result._tag, cut === "fail" ? "Failure" : "Success")
         assert.equal(JSON.stringify(s.log.nodes.get(t.id)), before)
         assert.deepEqual(filed, [{ node: t.id, phase: "record" }])
@@ -119,10 +132,10 @@ it.effect("repolish reads the original against today's lexicon and skip restores
     assert.equal(t.rawProse, text)
     assert.ok(s.timelineNode(t.id).canUnpolish)
     pattern = "微微"
-    const next = yield* outcome(s.runStage(again(t.id, "polish")))
+    const next = yield* outcome(s.perform(again(t.id, "polish")))
     assert.notEqual(prose(next), prose(t))
     assert.equal(s.detail(t.id).rawProse, text)
-    s.skipStage(t.id, "polish")
+    yield* Stream.runDrain(s.perform({ kind: "skipStage", node: t.id, stage: "polish" }))
     assert.equal(s.timelineNode(t.id).prose, text)
     assert.equal(s.detail(t.id).rawProse, undefined)
   }),
@@ -153,12 +166,12 @@ it.effect("a passage's own record can close and reopen the leaf while preserving
     assert.ok(t.passage)
     assert.equal((s.context(t.id).state as { clock: number }).clock, 1)
     draft = { state: { clock: 2 } }
-    const next = yield* outcome(s.runStage(again(t.id, "record")))
-    assert.equal(next.end, "over")
-    s.skipStage(t.id, "record")
+    const next = yield* outcome(s.perform(again(t.id, "record")))
+    assert.equal(next.over, "rule")
+    yield* Stream.runDrain(s.perform({ kind: "skipStage", node: t.id, stage: "record" }))
     assert.deepEqual(
-      [s.timelineNode(t.id).end, (s.context(t.id).state as { clock: number }).clock, s.log.nodes.size],
-      ["end", 1, 2],
+      [s.timelineNode(t.id).over, (s.context(t.id).state as { clock: number }).clock, s.log.nodes.size],
+      [undefined, 1, 2],
     )
   }),
 )
@@ -180,13 +193,13 @@ it.effect("automatic theaters with a committed result buffer newly enabled produ
     const t = yield* act(s)
     assert.equal(t.stages?.theater?.status, "committed")
     products = [...products, product("second"), product("third")]
-    const err = yield* Effect.flip(Stream.runDrain(s.runStage(again(t.id, "theater"))))
+    const err = yield* Effect.flip(Stream.runDrain(s.perform(again(t.id, "theater"))))
     assert.ok(err instanceof NoModel)
     assert.equal(JSON.stringify(s.log.nodes.get(t.id)), JSON.stringify(t))
-    const node = yield* outcome(s.runStage(again(t.id, "theater")))
+    const node = yield* outcome(s.perform(again(t.id, "theater")))
     assert.deepEqual(node.theaters, { first: "one", second: "two", third: "three" })
     products = [...products, { ...product("closed"), when: { any: [] } }]
-    const events = yield* Stream.runCollect(s.runStage(again(t.id, "theater")))
+    const events = yield* Stream.runCollect(s.perform(again(t.id, "theater")))
     assert.ok(events.every((e) => e.kind !== "change"))
   }),
 )
@@ -194,16 +207,16 @@ it.effect("automatic theaters with a committed result buffer newly enabled produ
 it.effect("a rule ending can be taken back to the exact interrupted prose end after reopening the story", () =>
   Effect.forEach(
     ["stopped", "truncated"] as const,
-    (end) =>
+    (proseStatus) =>
       Effect.gen(function* () {
         const card: Card = { ...chat, over: { path: "scene.place", is: "harbor" } }
         const model = fake((o) => defaultAnswer(readStage(o), harbor))
-        const opening = makeSession({ card, model: () => model, rows: () => ({}) }).greet({ text: "draft" }).node!.turn
+        const opening = laid(makeSession({ card, model: () => model, rows: () => ({}) }), { text: "draft" }).node!.turn
         const partial: Turn = {
           ...opening,
           input: { text: "continue" },
-          end,
-          ...(end === "truncated" && { stages: { narrate: { status: "failed" as const, error: "cut" } } }),
+          proseStatus,
+          ...(proseStatus === "truncated" && { stages: { narrate: { status: "failed" as const, error: "cut" } } }),
         }
         let saved: Log.Snapshot<Turn> = { nodes: [partial], head: partial.id }
         const load = () =>
@@ -218,10 +231,10 @@ it.effect("a rule ending can be taken back to the exact interrupted prose end af
               },
             },
           })
-        const recorded = yield* outcome(load().runStage(again(partial.id, "record")))
-        assert.equal(recorded.end, "over")
-        load().skipStage(partial.id, "record")
-        assert.equal(saved.nodes[0].end, end)
+        const recorded = yield* outcome(load().perform(again(partial.id, "record")))
+        assert.deepEqual([recorded.over, recorded.proseStatus], ["rule", proseStatus])
+        yield* Stream.runDrain(load().perform({ kind: "skipStage", node: partial.id, stage: "record" }))
+        assert.deepEqual([saved.nodes[0].over, saved.nodes[0].proseStatus], [undefined, proseStatus])
         assert.deepEqual(saved.nodes[0].stages?.narrate, partial.stages?.narrate)
       }),
     { discard: true },
@@ -249,7 +262,7 @@ it.effect("repairing a failed automatic theater by name commits its product and 
     fail = false
     writes.length = 0
     const events = yield* Stream.runCollect(
-      s.runStage({ kind: "runStage", stage: "theater", node: node.id, product: id }),
+      s.perform({ kind: "runStage", stage: "theater", node: node.id, product: id }),
     )
     assert.equal(events.filter((e) => e.kind === "change").length, 1)
     assert.equal(writes.length, 1)
@@ -258,6 +271,33 @@ it.effect("repairing a failed automatic theater by name commits its product and 
       ["a word", { status: "committed" }],
     )
   }),
+)
+
+it.effect(
+  "an edit records again the prose of a turn made without a line; a static opening's edit keeps its effects and calls nothing",
+  () =>
+    Effect.gen(function* () {
+      const records: string[] = []
+      const model = fake((o) => {
+        const stage = readStage(o)
+        if (stage.phase === "record") records.push(stage.phase)
+        return defaultAnswer(stage, harbor)
+      })
+      const s = makeSession({ card: chat, rows: () => ({}), model: () => model })
+      const opening = laid(s, { text: "Opening" }).node!.id
+      const told = yield* outcome(s.perform({ kind: "advance", prose: "They walk on." }))
+      const recorded = records.length
+      assert.deepEqual([told.frozenPlan?.record, recorded, told.input.text], [true, 1, ""])
+      const edited = yield* outcome(s.perform({ kind: "edit", node: told.id, text: "They stay." }))
+      assert.deepEqual([records.length, prose(edited), edited.sibling], [recorded + 1, "They stay.", "edit"])
+      assert.deepEqual(edited.record?.patches, [{ op: "replace", path: "/scene/place", value: "harbor" }])
+      assert.deepEqual([s.timelineNode(told.id).plan?.record, s.timelineNode(opening).plan], [true, undefined])
+      const greeting = yield* outcome(s.perform({ kind: "edit", node: opening, text: "New opening" }))
+      assert.deepEqual(
+        [records.length, prose(greeting), greeting.record, greeting.parent],
+        [recorded + 1, "New opening", undefined, null],
+      )
+    }),
 )
 
 it.effect("edit and reword land before their own record can end the story", () =>
@@ -273,26 +313,26 @@ it.effect("edit and reword land before their own record can end the story", () =
         return model
       },
     })
-    const opening = s.greet({ text: "Opening" }).node!.id
-    const closed = yield* outcome(s.runStage(again(opening, "record")))
-    assert.equal(closed.beforeOver, "end")
-    const edited = yield* outcome(s.edit(opening, { text: "New opening" }))
-    assert.deepEqual([edited.end, edited.beforeOver, edited.patches, edited.theaters], ["end", undefined, [], {}])
+    const opening = laid(s, { text: "Opening" }).node!.id
+    const closed = yield* outcome(s.perform(again(opening, "record")))
+    assert.deepEqual([closed.over, closed.proseStatus], ["rule", "supplied"])
+    const edited = yield* outcome(s.perform({ kind: "edit", node: opening, text: "New opening" }))
+    assert.deepEqual(
+      [edited.proseStatus, edited.over, edited.record, edited.theaters],
+      ["supplied", undefined, undefined, {}],
+    )
     const base = yield* act(s)
-    assert.equal(base.end, "over")
+    assert.equal(base.over, "rule")
     fail = true
     yield* Effect.forEach(
-      [s.reword(base.id), s.edit(base.id, { text: "Different" })],
+      [s.perform({ kind: "reword", node: base.id }), s.perform({ kind: "edit", node: base.id, text: "Different" })],
       (stream) =>
         Effect.gen(function* () {
           const events = yield* Stream.runCollect(stream)
           const landed = events.find((e) => e.kind === "change")?.node?.turn
-          assert.deepEqual(
-            [landed?.end, landed?.beforeOver, landed?.patches, landed?.events],
-            ["end", undefined, [], []],
-          )
+          assert.deepEqual([landed?.over, landed?.record], [undefined, undefined])
           const sibling = s.log.nodes.get(s.log.head!)!
-          assert.deepEqual([sibling.end, sibling.stages?.record?.code], ["end", "no-model"])
+          assert.deepEqual([sibling.over, sibling.stages?.record?.code], [undefined, "no-model"])
           yield* act(s)
         }),
       { discard: true },
@@ -302,9 +342,17 @@ it.effect("edit and reword land before their own record can end the story", () =
 
 it.effect("an ancestor the card can no longer read rejects every stage re-entry without a write or model call", () =>
   Effect.gen(function* () {
-    // the card retyped `bond` since the story wrote a string to it: its lock cannot compare it to 8
+    // the shape admits a word for `bond` as well as a number, and the story wrote one: its lock cannot compare it to 8
+    const shape = chat.state!.schema as { properties: Record<string, object> }
     const card: Card = {
       ...chat,
+      state: {
+        ...chat.state!,
+        schema: {
+          ...shape,
+          properties: { ...shape.properties, bond: { anyOf: [{ type: "integer" }, { type: "string" }] } },
+        },
+      },
       passages: [{ when: { all: [] }, text: "Later" }],
       theaters: [notes],
       lore: [
@@ -317,7 +365,7 @@ it.effect("an ancestor the card can no longer read rejects every stage re-entry 
       ],
     }
     const original = makeSession({ card, rows: () => ({}), model: () => fake(() => ({ text: "line" })) })
-    const root = original.greet({ text: "opening" }).node!.turn
+    const root = laid(original, { text: "opening" }).node!.turn
     const { node: child } = Log.add(original.log, { ...root, parent: root.id, input: { text: "continue" } })[1]
     const broken = makeSession({
       card,
@@ -326,7 +374,10 @@ it.effect("an ancestor the card can no longer read rejects every stage re-entry 
       store: {
         read: () => ({
           head: child!.id,
-          nodes: [{ ...root, patches: [{ op: "replace", path: "/bond", value: "close" }] }, child!],
+          nodes: [
+            { ...root, record: { patches: [{ op: "replace", path: "/bond", value: "close" }], events: [] } },
+            child!,
+          ],
         }),
         write: () => assert.fail("unreadable scene wrote a change"),
       },
@@ -336,17 +387,20 @@ it.effect("an ancestor the card can no longer read rejects every stage re-entry 
       (stage) =>
         Effect.gen(function* () {
           const action = { kind: "runStage" as const, node: child!.id, stage }
-          const error = yield* Effect.flip(Stream.runDrain(broken.runStage(action)))
+          const error = yield* Effect.flip(Stream.runDrain(broken.perform(action)))
           assert.equal(error._tag, "tavern/Rejected")
           assert.match(error.message, /cannot be read.*bond is not a number/)
         }),
       { discard: true },
     )
     const error = yield* Effect.flip(
-      Stream.runDrain(broken.runStage({ kind: "runStage", node: child!.id, stage: "theater", product: notes.id })),
+      Stream.runDrain(broken.perform({ kind: "runStage", node: child!.id, stage: "theater", product: notes.id })),
     )
     assert.equal(error._tag, "tavern/Rejected")
-    assert.throws(() => broken.skipStage(child!.id, "passage"), { _tag: "tavern/Rejected" })
+    const skipped = yield* Effect.flip(
+      Stream.runDrain(broken.perform({ kind: "skipStage", node: child!.id, stage: "passage" })),
+    )
+    assert.equal(skipped._tag, "tavern/Rejected")
   }),
 )
 
@@ -375,7 +429,7 @@ it.effect("retrying a failed theater clears obsolete failures in one change with
         assert.ok(!JSON.stringify(t.stages).includes("example123"))
         product = { ...product, ...change }
         requests = 0
-        const events = yield* Stream.runCollect(s.runStage(again(t.id, "theater")))
+        const events = yield* Stream.runCollect(s.perform(again(t.id, "theater")))
         assert.equal(requests, 0)
         assert.equal(events.filter((e) => e.kind === "change").length, 1)
         assert.equal(s.log.nodes.get(t.id)?.stages?.theater, undefined)

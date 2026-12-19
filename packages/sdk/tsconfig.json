@@ -1,0 +1,15 @@
+{
+  "extends": "../../tsconfig.effect.json",
+  "compilerOptions": {
+    "strict": true,
+    "skipLibCheck": true,
+    "target": "es2023",
+    "module": "nodenext",
+    "moduleResolution": "nodenext",
+    "types": ["bun"],
+    "noEmit": true,
+    "allowImportingTsExtensions": true
+  },
+  // src/ is its own project, with no runtime's globals (src/tsconfig.json)
+  "include": ["test/**/*.ts", "build.ts", "vite.config.ts"]
+}

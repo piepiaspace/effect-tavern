@@ -13,18 +13,11 @@ import { Cards } from "../src/cards.tsx"
 import { Home } from "../src/home.tsx"
 import { t } from "../src/i18n.ts"
 import { Shell } from "../src/shell.tsx"
-import {
-  activeOf,
-  card,
-  cards,
-  FREE_CHAT_ID,
-  page,
-  registry,
-  stories,
-  tabs,
-  type ShelfCard,
-  type StoryRow,
-} from "../src/store.ts"
+import { activeOf, page, tabs } from "../src/tab-state.ts"
+import { card } from "../src/card-view.ts"
+import { cards, stories } from "../src/library.ts"
+import { FREE_CHAT_ID, type CardRow as ShelfCard, type StoryRow } from "@effect-tavern/runtime/src/library.ts"
+import { registry } from "../src/atom.ts"
 import { add, select } from "../src/tabs.ts"
 import { Workshop } from "../src/workshop.tsx"
 import { WritingPage } from "../src/writing.tsx"

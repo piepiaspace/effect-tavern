@@ -1,0 +1,18 @@
+{
+  "extends": "./tsconfig.json",
+  "compilerOptions": {
+    "noEmit": false,
+    // the published types assume no runtime's globals: a browser's caller has neither Node's nor Bun's
+    "types": [],
+    "declaration": true,
+    "emitDeclarationOnly": true,
+    "rootDir": "../..",
+    // the runtime and the provider as sources of this build, not libraries: their declarations are emitted and bundled
+    "paths": {
+      "@effect-tavern/runtime/*": ["../runtime/*"],
+      "@effect-tavern/provider/*": ["../provider/*"],
+      "@effect-tavern/provider": ["../provider/src/index.ts"]
+    }
+  },
+  "include": ["src/**/*.ts"]
+}

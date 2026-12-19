@@ -1,0 +1,564 @@
+# A stream view: one document stands where the reading flow stands, mounted once and kept across turns
+# and checkouts; the host keeps its top bar, composer and docks around it. Each turn is a letter the player sends and
+# the keeper's reply, and the stream draws the line as a stack of letters:
+#   - one <li> per committed turn, touched only when a "history:delta" names it (dropped, amended, added);
+#   - the run in flight drawn from snapshot.draft and "draft:delta" at its own floor: a rewrite of the newest letter
+#     dims the letter it replaces until the new one lands;
+#   - a bounded history window (history: 30) reaching further back with tavern.earlier as the reader scrolls up;
+#   - the tail followed while a letter is written, unless the reader has scrolled away;
+#   - swipe and retry on the newest letter, stop while one is written, and a cover on the empty story that opens the
+#     card's greeting (mountOnEmpty + tavern.greet);
+#   - the drafts of a letter rewritten: turn.siblings names its versions, and tavern.checkout(id) of one reads the
+#     correspondence on from there.
+# Verified by packages/runtime/test/card-examples.test.ts: zero lint diagnostics, the scenario plays, the views project.
+id: stream-letters
+title: 鹞岛来信
+summary: |-
+  你与鹞岛灯塔的守灯人通信。每一轮是你寄出的一封信和她的回信，整条阅读流画成一叠信。示例卡，演示接管阅读流的 stream 视图。
+version: "1.0"
+source: hand
+names:
+  char: 苏禾
+  isle: 鹞岛
+persona:
+  text: |-
+    你住在内陆的城里，从一本旧航海年鉴的附页上抄下了{{isle}}灯塔的地址，寄出了第一封信。
+fiction:
+  - id: keeper
+    label: 守灯人
+    text: |-
+      {{char}}，三十四岁，一个人守{{isle}}灯塔第六年。补给船十来天来一次，信跟着船走，一来一回要半个多月。她的日子是一张固定的表：日落前四十分钟上塔点灯，午夜和凌晨四点各上去一次，擦透镜，添油，看一眼海；白天睡到中午，下午修东西、记气象、在礁石间捡被浪推上来的东西。
+      她说话直，不客套，写信却耐心，会把一件小事从头讲到尾。她对陆地上的日子好奇，问得很具体：你那里的公交车几点收班，菜市场的鱼是不是冰过的。她不谈自己为什么来岛上；被问到时，就讲一件别的事。
+  - id: letter
+    label: 回信的样子
+    text: |-
+      每一轮的正文是{{char}}的一封回信，从称呼写起，到落款为止，信外不写一个字。还不知道对方名字时称呼“陌生人”，知道以后用对方信里的署名。先回应对方信里具体说到的事，再写岛上这些天的一两件事；结尾可以问一句，也可以不问。三到六段。落款两行：“{{char}}”，下一行是日期，接着上一封往后推，隔着船期，通常相隔十天上下。
+greetings:
+  - text: |-
+      陌生人：
+
+      你的信是跟着十月最后一班补给船来的，在船舱里压了十一天，信封一角泡过水，字还认得。
+
+      我这里很少收到信。船老大递给我的时候说，八成是寄错了。我说不会，地址一个字都不差，连“守灯人收”的“收”字都写了。现在已经没人这么写了。
+
+      你问灯塔是不是整夜都亮。是的，从日落前四十分钟到日出后二十分钟。透镜十秒转一圈，闪两下白光，海图上写作“白光两闪十秒”。你在年鉴上读到的，应该就是这一行。
+
+      今天起了北风，浪打到第二级台阶。我在台阶上捡到一只完整的海胆壳，放在窗台上了。
+
+      你那里是什么季节的样子？城里的树叶落了没有？
+
+      {{char}}
+      十月二十九日
+    patches:
+      - { op: replace, path: /postmark, value: 十月二十九日 · 北风 }
+state:
+  schema:
+    type: object
+    properties:
+      postmark:
+        type: string
+        x-label: 邮戳
+        x-prompt: 这封回信落款的日期，和信里写到的那几天的天气，写成“十一月七日 · 起雾”的样子。
+    required: [postmark]
+  initial: { postmark: "" }
+# Each turn is titled by its postmark: the stream draws it as the stamp on the letter (CommittedTurn.heading).
+heading: /postmark
+lore: []
+guard: []
+theaters:
+  - id: enclosed
+    label: 随信附
+    schema: { type: array, items: { type: string }, maxItems: 2 }
+    text: |-
+      这封回信里{{char}}随信附上的小东西，每样一个短语，如“一片压干的海石竹”。信里没有说附了东西时给空数组。
+views:
+  # The reading flow itself. A stream has no frame (it fills the flow's place) and no residency (it is mounted once).
+  # It consumes enclosed: the host's own drawing of that theater gives way to the line under each letter.
+  - id: letters
+    label: 信
+    surface: stream
+    # The empty story opens on the cover, whose one button opens the greeting. Unsaid, a stream does not mount there
+    # and the host offers the opening itself.
+    mountOnEmpty: true
+    history: 30
+    consumes: [enclosed]
+    html: |
+      <main class="desk">
+        <section id="cover" class="cover" hidden>
+          <p class="address" id="address"></p>
+          <button id="open" class="open" type="button">拆开回信</button>
+        </section>
+        <div id="earlier" class="earlier" aria-hidden="true"></div>
+        <ol id="letters" class="letters"></ol>
+        <button id="tail" class="tail" type="button" hidden>回到正在写的信</button>
+      </main>
+    css: |
+      :root {
+        --paper: light-dark(#fbf7ef, #2a2722);
+        --paper-edge: light-dark(#e9e0cf, #3a352e);
+        --ink: light-dark(#2e2a25, #e8e0d2);
+        --soft: light-dark(#80766a, #a39885);
+        --faint: light-dark(#b4a998, #6e6557);
+        --stamp: light-dark(#a8432f, #e08a6f);
+        --shadow: light-dark(rgb(70 50 20 / 0.08), rgb(0 0 0 / 0.35));
+        --serif: "Songti SC", "Noto Serif SC", "Source Han Serif SC", Georgia, serif;
+        --sans: system-ui, "PingFang SC", "Noto Sans SC", sans-serif;
+        font: 17px/1.95 var(--serif);
+        color: var(--ink);
+        scrollbar-width: thin;
+        scrollbar-color: var(--faint) transparent;
+      }
+      html, body { margin: 0; min-height: 100%; }
+      body { -webkit-text-size-adjust: 100%; }
+      [hidden] { display: none !important; }
+      .desk {
+        box-sizing: border-box;
+        max-width: 42rem;
+        min-height: 100dvh;
+        margin: 0 auto;
+        padding: clamp(20px, 5vw, 48px) clamp(12px, 4vw, 32px) 96px;
+        display: flex;
+        flex-direction: column;
+      }
+      .letters { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: clamp(28px, 6vw, 48px); }
+      .letters:empty { display: none; }
+      .exchange { display: flex; flex-direction: column; gap: 16px; transition: opacity 400ms ease; }
+      /* a letter being written again: the whole exchange dims, or only the letter when the new one answers the same */
+      .exchange[data-superseded="all"], .exchange[data-superseded="letter"] .letter { opacity: 0.32; }
+      .exchange[data-superseded] .letter { transition: opacity 400ms ease; }
+
+      /* the player's own letter: plain, set back, no paper of its own */
+      .mine {
+        margin: 0 0 0 clamp(16px, 12%, 72px);
+        padding: 0;
+        font: 15px/1.85 var(--sans);
+        color: var(--soft);
+      }
+      .mine p { margin: 0 0 0.5em; white-space: pre-wrap; overflow-wrap: anywhere; }
+      .mine p:last-child { margin-bottom: 0; }
+
+      .letter {
+        position: relative;
+        padding: clamp(22px, 6vw, 48px) clamp(20px, 6vw, 52px) clamp(22px, 5vw, 40px);
+        background: var(--paper);
+        border-radius: 3px;
+        box-shadow: 0 0 0 1px var(--paper-edge), 0 10px 28px -14px var(--shadow);
+      }
+      .postmark {
+        float: right;
+        margin: -6px -4px 10px 16px;
+        padding: 2px 10px;
+        border: 1.5px solid currentColor;
+        border-radius: 4px;
+        color: var(--stamp);
+        font: 12px/1.7 var(--sans);
+        letter-spacing: 0.08em;
+        transform: rotate(-2.5deg);
+        opacity: 0.85;
+      }
+      .body p { margin: 0 0 0.9em; text-indent: 2em; white-space: pre-wrap; overflow-wrap: anywhere; }
+      .body p.salute { text-indent: 0; }
+      .body p.sign { text-indent: 0; text-align: right; margin: 0; }
+      .body p.sign + p.sign { color: var(--soft); font-size: 15px; }
+      .enclosed { clear: both; margin: 20px 0 0; font: 13px/1.7 var(--sans); color: var(--soft); }
+      .lost { margin: 12px 0 0; font: 14px/1.7 var(--sans); color: var(--stamp); }
+
+      .actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 16px; margin-top: 22px; font: 13px/1.6 var(--sans); }
+      .actions button, .open, .tail {
+        border: 0;
+        padding: 6px 0;
+        background: none;
+        color: var(--soft);
+        font: inherit;
+        cursor: pointer;
+        text-decoration: underline;
+        text-decoration-color: var(--faint);
+        text-underline-offset: 4px;
+      }
+      .actions button:hover, .open:hover { color: var(--ink); }
+      button:focus-visible { outline: 2px solid var(--stamp); outline-offset: 3px; border-radius: 2px; }
+      .actions .said { color: var(--stamp); }
+      .drafts { display: flex; align-items: center; gap: 14px; margin-top: 18px; font: 13px/1.6 var(--sans); color: var(--soft); }
+      .drafts button { border: 0; padding: 6px 2px; background: none; color: var(--soft); font: inherit; cursor: pointer; }
+      .drafts button:hover:not(:disabled) { color: var(--ink); }
+      .drafts button:disabled { opacity: 0.35; cursor: default; }
+      .drafts[data-busy] button { pointer-events: none; opacity: 0.35; }
+
+      .draft .writing { color: var(--soft); font: 13px/1.7 var(--sans); margin-bottom: 8px; }
+      .draft .body p:last-child::after {
+        content: "";
+        display: inline-block;
+        width: 0.5em;
+        height: 1em;
+        margin-left: 2px;
+        vertical-align: -0.12em;
+        border-bottom: 1.5px solid var(--soft);
+        animation: blink 1.1s steps(2, start) infinite;
+      }
+      @keyframes blink { to { visibility: hidden; } }
+      @media (prefers-reduced-motion: reduce) {
+        .draft .body p:last-child::after { animation: none; }
+        .exchange, .exchange[data-superseded] .letter { transition: none; }
+      }
+
+      .cover {
+        flex: 1;
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        justify-content: center;
+        gap: 28px;
+        min-height: 60dvh;
+        text-align: center;
+      }
+      .address { margin: 0; white-space: pre-line; font-size: 19px; line-height: 2.2; letter-spacing: 0.2em; }
+      .open { font-size: 15px; letter-spacing: 0.1em; }
+      .earlier { height: 1px; }
+      .tail {
+        position: fixed;
+        left: 50%;
+        bottom: 16px;
+        transform: translateX(-50%);
+        padding: 6px 14px;
+        border-radius: 999px;
+        background: var(--paper);
+        box-shadow: 0 0 0 1px var(--paper-edge), 0 6px 18px -8px var(--shadow);
+        text-decoration: none;
+        font: 13px/1.6 var(--sans);
+      }
+      @media (max-width: 480px) {
+        :root { font-size: 16px; }
+        .postmark { float: none; display: inline-block; margin: 0 0 14px; }
+      }
+    script: |
+      type Turn = NonNullable<typeof tavern.current.turn>
+      type Draft = NonNullable<typeof tavern.current.draft>
+
+      const list = document.getElementById("letters") as HTMLOListElement
+      const cover = document.getElementById("cover")!
+      const sentinel = document.getElementById("earlier")!
+      const tailButton = document.getElementById("tail") as HTMLButtonElement
+      const scroller = document.scrollingElement ?? document.documentElement
+
+      function make<K extends keyof HTMLElementTagNameMap>(tag: K, className?: string, text?: string) {
+        const node = document.createElement(tag)
+        if (className) node.className = className
+        if (text !== undefined) node.textContent = text
+        return node
+      }
+
+      /** Paragraphs set into a host, reusing the ones already there: as a letter streams only its last one moves. */
+      function setParagraphs(host: HTMLElement, text: string) {
+        const parts = text.split(/\n+/).map((s) => s.trim()).filter(Boolean)
+        parts.forEach((part, i) => {
+          const p = host.children[i] as HTMLElement | undefined
+          if (!p) host.append(make("p", undefined, part))
+          else if (p.textContent !== part) p.textContent = part
+        })
+        while (host.children.length > parts.length) host.lastElementChild!.remove()
+      }
+
+      /** A letter's shape: the salutation opens it; her name and the date close it. */
+      const DATE = /^[〇一二三四五六七八九十\d]+月[〇一二三四五六七八九十\d]+日$/
+      function shapeLetter(body: HTMLElement) {
+        const ps = [...body.children] as HTMLElement[]
+        ps.forEach((p) => p.classList.remove("salute", "sign"))
+        if (ps[0]?.textContent?.endsWith("：")) ps[0].classList.add("salute")
+        const signer = tavern.current.names.char
+        for (const p of ps.slice(1).slice(-2)) {
+          const line = p.textContent ?? ""
+          if (line === signer || DATE.test(line)) p.classList.add("sign")
+        }
+      }
+
+      // One <li> per committed turn, by id, with the text it was drawn from: a delta touches only what it names.
+      const rows = new Map<number, { row: HTMLLIElement; turn: Turn; drawn: string }>()
+
+      function fillRow(row: HTMLLIElement, turn: Turn) {
+        const parts: HTMLElement[] = []
+        if (turn.input.text) {
+          const mine = make("blockquote", "mine")
+          setParagraphs(mine, turn.input.text)
+          parts.push(mine)
+        }
+        const letter = make("article", "letter")
+        if (turn.heading) letter.append(make("header", "postmark", turn.heading))
+        const body = make("div", "body")
+        setParagraphs(body, turn.prose)
+        shapeLetter(body)
+        letter.append(body)
+        if (turn.proseStatus === "failed") letter.append(make("p", "lost", "这封回信没有寄到。"))
+        if (turn.proseStatus === "stopped") letter.append(make("p", "lost", "这封回信写到一半，被截住了。"))
+        const enclosed = turn.theaters.enclosed
+        if (enclosed?.length) letter.append(make("p", "enclosed", "随信附：" + enclosed.join("；")))
+        if (turn.siblings.length > 1) letter.append(drafts(turn))
+        parts.push(letter)
+        row.replaceChildren(...parts)
+      }
+
+      /** A letter she wrote more than once: which draft this is, and the one before and after it. Reading another draft
+       *  moves the line to it, and the letters that answered it. */
+      function drafts(turn: Turn): HTMLElement {
+        const at = turn.siblings.indexOf(turn.id)
+        const nav = make("nav", "drafts")
+        nav.setAttribute("aria-label", "这封信的几稿")
+        const step = (to: number | undefined, label: string) => {
+          const button = make("button", undefined, label)
+          button.type = "button"
+          button.disabled = to === undefined
+          if (to !== undefined) button.addEventListener("click", () => attempt(() => tavern.checkout(to)))
+          return button
+        }
+        nav.append(
+          step(turn.siblings[at - 1], "‹ 前一稿"),
+          make("span", undefined, "第 " + (at + 1) + " 稿，共 " + turn.siblings.length + " 稿"),
+          step(turn.siblings[at + 1], "后一稿 ›"),
+        )
+        return nav
+      }
+
+      function drawTurn(turn: Turn): HTMLLIElement {
+        const drawn = JSON.stringify(turn)
+        const held = rows.get(turn.id)
+        if (held && held.drawn === drawn) return held.row
+        const row = held?.row ?? make("li", "exchange")
+        fillRow(row, turn)
+        rows.set(turn.id, { row, turn, drawn })
+        return row
+      }
+
+      function dropTurn(id: number) {
+        rows.get(id)?.row.remove()
+        rows.delete(id)
+      }
+
+      /** The whole window afresh (the first snapshot, a checkout, a resync): rows still on the line are kept. */
+      function drawLine(turns: readonly Turn[]) {
+        const keep = new Set(turns.map((t) => t.id))
+        for (const id of [...rows.keys()]) if (!keep.has(id)) dropTurn(id)
+        let at: Element | null = list.firstElementChild
+        for (const turn of turns) {
+          const row = drawTurn(turn)
+          if (row !== at) list.insertBefore(row, at)
+          at = row.nextElementSibling
+        }
+      }
+
+      // The run in flight: one row of its own after the line, the rows at its floor and after dimmed until it lands.
+      let draftRow: HTMLLIElement | null = null
+      let draftBody: HTMLElement | null = null
+      let draftMine: HTMLElement | null = null
+      let draftNode: number | null = null
+      let draftFloor: number | null = null
+      let draftInput = ""
+
+      const stopButton = make("button", undefined, "截住这封信")
+      stopButton.type = "button"
+      stopButton.addEventListener("click", () => tavern.stop())
+
+      /** The draft is drawn until its prose settles and its turn stands on the line (the run may go on after that, with
+       *  its record and theaters); then the committed row takes its place. */
+      function drawDraft(draft: Draft | null) {
+        const landed = draft !== null && draft.nodeId !== null && rows.has(draft.nodeId)
+        if (draft && !landed) {
+          if (!draftRow) {
+            draftRow = make("li", "exchange draft")
+            draftMine = make("blockquote", "mine")
+            const letter = make("article", "letter")
+            draftBody = make("div", "body")
+            const foot = make("footer", "actions")
+            foot.append(stopButton)
+            letter.append(make("p", "writing", (tavern.current.names.char ?? "") + "在写回信"), draftBody, foot)
+            draftRow.append(draftMine, letter)
+            list.append(draftRow)
+          }
+          draftNode = draft.nodeId
+          draftFloor = draft.targetNumber
+          draftInput = draft.input.text
+          setParagraphs(draftMine!, draft.input.text)
+          setParagraphs(draftBody!, draft.text)
+          shapeLetter(draftBody!)
+          markFloor()
+          follow()
+          return
+        }
+        draftFloor = null
+        markFloor()
+        // the turn it wrote has its row by now: the host sends a landed turn before the draft that ends
+        removeDraft()
+      }
+
+      function removeDraft() {
+        draftRow?.remove()
+        draftRow = draftBody = draftMine = null
+        draftNode = null
+      }
+
+      /** The rows at the draft's floor and after it: a swipe or a reword writes that floor again. When the letter at
+       *  the floor answers the same line the draft does, that line stays lit and the draft does not repeat it. */
+      function markFloor() {
+        const floor = draftRow ? draftFloor : null
+        let kept = false
+        for (const { row, turn } of rows.values()) {
+          const superseded = floor !== null && turn.number >= floor
+          const same = superseded && turn.number === floor && !!draftInput && turn.input.text === draftInput
+          kept ||= same
+          if (superseded) row.dataset.superseded = same ? "letter" : "all"
+          else delete row.dataset.superseded
+          row.inert = superseded
+        }
+        if (draftMine) draftMine.hidden = !draftInput || kept
+      }
+
+      // What the newest letter offers: write it again (swipe), send again what failed (retry). Nothing while a run is
+      // in flight; a refusal is said in one line beside them.
+      const actions = make("footer", "actions")
+      const swipeButton = make("button", undefined, "请她重写这一封")
+      const retryButton = make("button", undefined, "再寄一次")
+      const said = make("span", "said")
+      swipeButton.type = retryButton.type = "button"
+      actions.append(swipeButton, retryButton, said)
+
+      function attempt(command: () => Promise<unknown>) {
+        said.textContent = ""
+        command().catch((err: { code?: string; message?: string }) => {
+          // stale: the story moved on and the latest snapshot has been pushed; the page already shows it
+          if (err.code !== "stale-revision") said.textContent = err.message ?? "没能寄出"
+        })
+      }
+      swipeButton.addEventListener("click", () => {
+        const head = tavern.current.turn
+        if (head) attempt(() => tavern.swipe(head.id))
+      })
+      retryButton.addEventListener("click", () => {
+        const head = tavern.current.turn
+        if (head) attempt(() => tavern.retry(head.id))
+      })
+
+      function placeActions() {
+        const snap = tavern.current
+        const head = snap.turn
+        const idle = !snap.status.busy && !snap.draft
+        const written = head?.proseStatus === "generated" || head?.proseStatus === "truncated"
+        const lost = head?.proseStatus === "failed" || head?.proseStatus === "stopped"
+        const letter = head && rows.get(head.id)?.row.querySelector(".letter")
+        if (!letter || !idle || !(written || lost)) {
+          actions.remove()
+          return
+        }
+        swipeButton.hidden = !written
+        retryButton.hidden = !lost
+        if (actions.parentElement !== letter) letter.append(actions)
+        stopButton.hidden = true
+      }
+
+      function drawStatus() {
+        stopButton.hidden = !tavern.current.status.runId
+        const busy = tavern.current.status.busy || !!tavern.current.draft
+        for (const nav of list.querySelectorAll<HTMLElement>(".drafts")) nav.toggleAttribute("data-busy", busy)
+        placeActions()
+      }
+
+      // The empty story: the cover, whose button opens the card's greeting.
+      document.getElementById("open")!.addEventListener("click", () => attempt(() => tavern.greet({ greeting: 0 })))
+      function drawCover() {
+        const snap = tavern.current
+        const isle = snap.names.isle ?? ""
+        document.getElementById("address")!.textContent = "寄往 " + isle + "灯塔\n守灯人 收"
+        cover.hidden = !(snap.turn === null && !snap.draft)
+      }
+
+      // Following the tail: while a letter is written the page stays at its foot, unless the reader scrolled away.
+      let following = true
+      function follow() {
+        if (following) scroller.scrollTop = scroller.scrollHeight
+        tailButton.hidden = following || !draftRow
+      }
+      addEventListener(
+        "scroll",
+        () => {
+          following = scroller.scrollHeight - scroller.scrollTop - scroller.clientHeight < 64
+          tailButton.hidden = following || !draftRow
+        },
+        { passive: true },
+      )
+      tailButton.addEventListener("click", () => {
+        following = true
+        follow()
+      })
+
+      // Further back: the window holds the last 30 letters; the top of the page asks for 15 more at a time, keeping
+      // the letter the reader is on where it was.
+      let reaching = false
+      let atTop = false
+      async function reachBack() {
+        const held = tavern.current.history
+        if (reaching || !atTop || !held?.length || held[0].number <= 1) return
+        reaching = true
+        const fromFoot = scroller.scrollHeight - scroller.scrollTop
+        let got = 0
+        try {
+          const earlier = await tavern.earlier(15)
+          got = earlier.length
+          let first: Element | null = list.firstElementChild
+          for (const turn of [...earlier].reverse()) first = list.insertBefore(drawTurn(turn), first)
+          scroller.scrollTop = scroller.scrollHeight - fromFoot
+        } finally {
+          reaching = false
+        }
+        if (got) reachBack()
+      }
+      new IntersectionObserver((entries) => {
+        atTop = entries.some((e) => e.isIntersecting)
+        reachBack()
+      }).observe(sentinel)
+
+      function drawScheme() {
+        document.documentElement.style.colorScheme = tavern.current.theme.scheme
+      }
+
+      function drawAll() {
+        const snap = tavern.current
+        drawScheme()
+        drawLine(snap.history ?? (snap.turn ? [snap.turn] : []))
+        drawDraft(snap.draft)
+        drawCover()
+        drawStatus()
+      }
+
+      tavern.on("history:delta", (delta) => {
+        for (const id of delta.dropped) dropTurn(id)
+        for (const turn of delta.amended) if (rows.has(turn.id)) drawTurn(turn)
+        for (const turn of delta.added) {
+          const row = drawTurn(turn)
+          if (draftRow && turn.id === draftNode) {
+            draftRow.replaceWith(row)
+            removeDraft()
+          } else list.insertBefore(row, draftRow)
+        }
+        markFloor()
+        drawStatus()
+        follow()
+      })
+      tavern.on("snapshot", ({ reason }) => {
+        if (reason !== "update") drawAll()
+        else {
+          drawCover()
+          drawStatus()
+        }
+      })
+      tavern.on("draft", (draft) => {
+        drawDraft(draft)
+        drawStatus()
+      })
+      tavern.on("draft:delta", ({ text }) => {
+        if (!draftBody) return
+        setParagraphs(draftBody, text)
+        shapeLetter(draftBody)
+        follow()
+      })
+      tavern.on("status:change", drawStatus)
+      tavern.on("theme:change", drawScheme)
+
+      drawAll()
+      scroller.scrollTop = scroller.scrollHeight

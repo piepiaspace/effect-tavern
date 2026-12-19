@@ -16,7 +16,7 @@ import type { NodeId, StoryId } from "@effect-tavern/runtime/src/ids.ts"
 // An owned TTY with colour can redraw one live row (screen.ts `screenOn`: no escapes without colour). Redirected output has dated summaries and a one-minute wait notice
 // in full and turn modes. A guest on Vite's terminal writes permanent lines immediately, without the banner.
 import type { Event, Events, Phase } from "@effect-tavern/runtime/src/session.ts"
-import type { ObservedAction } from "./turn.ts"
+import type { ObservedAction } from "@effect-tavern/runtime/src/story-turn.ts"
 import { Cause, Effect, Exit, Stream } from "effect"
 import { join } from "node:path"
 import { homedir } from "node:os"
@@ -64,7 +64,7 @@ export const levels: readonly Level[] = ["full", "turn", "quiet"]
 
 export interface Logbook {
   defect: (detail: string) => void
-  /** A node was saved without its calls (sqlite.ts `store`): one line, the story goes on. */
+  /** A node was saved without its calls (sqlite-stories.ts `store`): one line, the story goes on. */
   traceLost: (cause: unknown) => void
   /** The server is up (the banner; from here on the logbook speaks), or it could not start (the failure's block). */
   host(fact: { url: string; data: string; version: string; model?: string } | { failed: unknown }): void
@@ -390,9 +390,9 @@ export const openLogbook = (
             if (e.fault) callFaults.set(e, filedFault(e.fault, e.phase, failedAttempts))
             calls.push(e)
             if (e.fault && !e.via) failedAt = e.phase
-          } else if (e.node) {
+          } else if (e.kind === "change" && e.node) {
             node = e.node.id
-            stopped = e.node.turn.end === "stopped"
+            stopped = e.node.turn.proseStatus === "stopped"
             stages = e.node.turn.stages
           }
         }

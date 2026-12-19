@@ -1,11 +1,13 @@
 // Lookup and dream probe with run_code and submit typed data with commit.
 // Record alone can commit a modified state clone inside the sandbox.
-import { modelError, stageTool, type Message, type Model, type StageBudget } from "@effect-tavern/provider"
+import { CallCadenceRef, type CallCadence } from "@effect-tavern/provider/src/cache.ts"
+import { modelError } from "@effect-tavern/provider/src/fault.ts"
+import { stageTool } from "@effect-tavern/provider/src/stage-tool.ts"
+import type { Message, Model } from "@effect-tavern/provider/src/call.ts"
+import type { StageBudget } from "@effect-tavern/provider/src/stage.ts"
 import { Effect, type Schema } from "effect"
+import { ModelRouter, TurnSignalRef, type ModelFailure } from "../capabilities/env.ts"
 import type { Decided } from "../pipeline/calls.ts"
-import type { Emit } from "../pipeline/events.ts"
-import type { TurnSignal } from "../pipeline/signal.ts"
-import type { TurnError } from "../session.ts"
 import { createOffstageHost, createRunCodeTool, isRunCodeCommit, type OffstageHostOptions } from "./host.ts"
 import { decideUsageValue, emptyDecideUsage, type ContextEngineDeps } from "./shared.ts"
 
@@ -15,8 +17,6 @@ type OutputSchema = Schema.Top & Schema.Constraint & Schema.ConstraintDecoder<un
 type Messages = (model: Model) => Message[]
 
 type SandboxSession<T, S extends OutputSchema> = {
-  readonly emit: Emit
-  readonly signal: TurnSignal
   readonly messages: Messages
   readonly seed: number
   readonly host: Omit<OffstageHostOptions, "evidence" | "decision" | "decideUsage">
@@ -32,7 +32,7 @@ type SandboxSession<T, S extends OutputSchema> = {
       readonly model: Model
       readonly schema: S
       readonly validateCommit: (value: S["Type"]) => CommitCheck<T>
-      readonly fallback: () => Effect.Effect<Messages, TurnError>
+      readonly fallback: () => Effect.Effect<Messages, ModelFailure, ModelRouter>
     }
 )
 
@@ -43,16 +43,25 @@ const budgets: Record<"lookup" | "record" | "direct", StageBudget> = {
   direct: { maxSteps: 8, stepTimeoutMs: 120_000, timeoutMs: 300_000, maxTotalOutputTokens: 24_576 },
 }
 
+/** The cadence a tool loop's steps run at. Its steps come seconds apart, each reading the one before, so a loop is never
+ *  `oneshot`: a lookup or record called alone, outside any story, runs as a `burst`. Inside a story a lookup or record
+ *  keeps the turn's `session`, its head the one the turn's other stages share at the connection's TTL. A dream is a
+ *  `burst` wherever it runs: after the turn, its prefix read within its own minutes and never by the next turn, so a
+ *  long-lived write of its head would be paid for and not read. */
+const loopCadence = (phase: "lookup" | "direct" | "record", around: CallCadence): CallCadence =>
+  phase === "direct" || around === "oneshot" ? "burst" : around
+
 export const sandboxSessionFor =
-  ({ calls, evidence, runCodeModeEffect }: ContextEngineDeps) =>
-  <T, S extends OutputSchema = OutputSchema>(s: SandboxSession<T, S>): Effect.Effect<T, TurnError> =>
+  ({ evidence, runCodeModeEffect }: Pick<ContextEngineDeps, "evidence" | "runCodeModeEffect">) =>
+  <T, S extends OutputSchema = OutputSchema>(s: SandboxSession<T, S>): Effect.Effect<T, ModelFailure, ModelRouter> =>
     Effect.gen(function* () {
+      const router = yield* ModelRouter
       if (s.phase !== "record" && (!runCodeModeEffect || s.model.tools === false)) {
         const messages = yield* s.fallback()
         let value: T
-        yield* calls.obj(s.emit, s.phase, s.schema, messages, {
+        yield* router.object(s.phase, s.schema, messages, {
           resolved: s.model,
-          ...(s.phase === "direct" && { task: "dream", cache: "off" }),
+          ...(s.phase === "direct" && { task: "dream" }),
           validate: (input) => {
             const result = s.validateCommit(input)
             if (!result.ok) throw new Error(result.message)
@@ -62,7 +71,7 @@ export const sandboxSessionFor =
         return value!
       }
       if (!runCodeModeEffect) return yield* modelError(new Error("sandbox is unavailable for record code mode"))
-      const decided = s.decided ?? (yield* Effect.result(calls.resolveDecision(s.phase, s.emit)))
+      const decided = s.decided ?? (yield* Effect.result(router.decision(s.phase)))
       const decision = decided !== "off" && decided._tag === "Success" ? decided.success : undefined
       const decideUsage = emptyDecideUsage()
       let committed: { readonly value: T } | undefined
@@ -73,7 +82,7 @@ export const sandboxSessionFor =
       const run_code = createRunCodeTool({
         runCodeModeEffect,
         host: createOffstageHost({ ...s.host, evidence, decision, decideUsage }),
-        signal: s.signal,
+        signal: yield* TurnSignalRef,
         seed: s.seed,
         decideUsage,
         ...(s.phase === "record" && { validateCommit: (value: unknown) => checked(s.validateCommit(value)) }),
@@ -91,22 +100,25 @@ export const sandboxSessionFor =
           },
           { parseOptions: { onExcessProperty: "error" } },
         )
-      const outcome = yield* calls.native(
-        s.emit,
-        s.phase,
-        s.messages,
-        {
-          tools: commit ? { run_code, commit } : { run_code },
-          completion: commit ? { tool: "commit" } : { tool: "run_code", when: isRunCodeCommit },
-          budget: budgets[s.phase],
-          call: { name: s.phase },
-        },
-        {
-          extraUsage: () => decideUsageValue(decideUsage),
-          ...(s.phase === "direct" && { task: "dream" }),
-          ...(s.model && { resolved: s.model }),
-        },
-      )
+      const around = yield* CallCadenceRef
+      const cadence = loopCadence(s.phase, around)
+      const outcome = yield* router
+        .native(
+          s.phase,
+          s.messages,
+          {
+            tools: commit ? { run_code, commit } : { run_code },
+            completion: commit ? { tool: "commit" } : { tool: "run_code", when: isRunCodeCommit },
+            budget: budgets[s.phase],
+            call: { name: s.phase },
+          },
+          {
+            extraUsage: () => decideUsageValue(decideUsage),
+            ...(s.phase === "direct" && { task: "dream" }),
+            ...(s.model && { resolved: s.model }),
+          },
+        )
+        .pipe(Effect.provideService(CallCadenceRef, cadence))
       if (outcome.status === "completed" && committed) return committed.value
       const why = outcome.status === "budget_exhausted" ? `${outcome.status}: ${outcome.reason}` : outcome.status
       const stage = s.phase === "direct" ? "dream" : s.phase

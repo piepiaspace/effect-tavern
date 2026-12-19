@@ -2,11 +2,11 @@
 // notes have been kept; the turns after it are the fresh ones. The calls are post-turn.ts `keepNotes`, started by
 // pipeline/stages/dreamer.ts.
 import { Schema } from "effect"
-import { prose, type Turn } from "../journal.ts"
+import { textOf, type Turn } from "../journal.ts"
+import { turnTranscript } from "../projection.ts"
 import { Rejected } from "../rejected.ts"
-import { tag } from "../request.ts"
+import { tag, worldInterlude } from "../request.ts"
 import type { ObjectId } from "../storage.ts"
-import { tokens } from "../tokens.ts"
 import { MAX_EVIDENCE_BYTES, utf8Bytes } from "./evidence.ts"
 import { DREAM_HOST_TS_DECLARATION } from "./prompts.ts"
 import { MAX_LISTED_NOTES, noteDirectory } from "./notes-host.ts"
@@ -46,10 +46,13 @@ export type DreamOutput = typeof DreamOutput.Type
 export const DreamPick = Schema.Struct({ inspect: Schema.Array(Schema.String) })
 
 export const HandoffOutput = Schema.Struct({ handoff: Schema.String })
+export type HandoffOutput = typeof HandoffOutput.Type
 
+// A turn as the model transcript reads it (projection.ts): the player's line only beside the prose that answered it,
+// and what the world's steps told in their creator's words; a purely internal step is nothing here.
 const said = (t: Turn) => [t.input.text, t.input.note].filter((s) => s?.trim()).join("\n")
-export const hasTurnText = (t: Turn): boolean => Boolean(said(t).trim() || prose(t).trim())
-const turnTokens = (t: Turn) => tokens(said(t)) + tokens(prose(t))
+export const hasTurnText = (t: Turn): boolean => turnTranscript(t).length > 0
+const turnTokens = (t: Turn) => turnTranscript(t).reduce((n, u) => n + u.tokens, 0)
 export const freshTokens = (turns: readonly Turn[]) => turns.reduce((n, t) => n + turnTokens(t), 0)
 
 /** The turns after the last one `kept` says the notes were kept to, those with any text. */
@@ -72,7 +75,16 @@ export const newestTurns = (turns: readonly Turn[]): readonly Turn[] => {
 
 const whole = (t: Turn) => {
   const line = said(t)
-  return `<turn id="${t.id}">\n${line ? `Player's line: ${line}\n\n` : ""}${prose(t)}\n</turn>`
+  const body = turnTranscript(t).flatMap((u) =>
+    u.kind === "fragment"
+      ? [worldInterlude(u.lines)]
+      : [
+          ...(line ? [`Player's line: ${line}`] : []),
+          ...(u.lines.length ? [worldInterlude(u.lines)] : []),
+          textOf(u.assistant),
+        ],
+  )
+  return `<turn id="${t.id}">\n${body.join("\n\n")}\n</turn>`
 }
 
 const noteBlock = (key: string, body: string) => `<note key=${JSON.stringify(key)}>\n${body}\n</note>`

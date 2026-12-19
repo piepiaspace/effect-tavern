@@ -1,23 +1,17 @@
 import { Effect } from "effect"
 import type { ContextEngine } from "../../context-engine/index.ts"
-import { epoch } from "../../history.ts"
+import { recentScenes } from "../../context-engine/shared.ts"
+import { epoch } from "../../projection.ts"
 import type { NodeId } from "../../ids.ts"
-import { prose } from "../../journal.ts"
-import type { Events, Turn } from "../../session.ts"
+import type { ExecutionPlan } from "../../plan.ts"
+import type { Events } from "../../session.ts"
+import { bound } from "../bind.ts"
 import type { callsFor } from "../calls.ts"
 import { emitting } from "../events.ts"
 import { echoEnabled } from "../motifs.ts"
 import type { Scene } from "../scene.ts"
 import type { StoryLog } from "../story.ts"
-import { sameScene, settled } from "./background.ts"
-
-const recentSceneCount = (path: readonly Turn[]) => {
-  let count = 0
-  for (let i = path.length - 1; i >= 0 && count < 5; i--) {
-    if (prose(path[i]).trim()) count++
-  }
-  return count
-}
+import { sameScene, standsFor } from "./background.ts"
 
 /** After a turn settles: the imagery recent scenes keep reaching for, for the next narration and polish to avoid.
  *  It looks back only; nothing here guesses what the player does next. */
@@ -26,24 +20,30 @@ export const motifsFor = (
   story: StoryLog,
   calls: ReturnType<typeof callsFor>,
   contextEngine: ContextEngine,
+  planAt: (id: NodeId) => ExecutionPlan["stages"],
 ) => {
   /** Nodes are immutable and replaced on amendment. Compare the captured branch immediately before the synchronous
    *  write, even if a provider returns after cancellation. */
   const prepareMotifs = (nodeId: NodeId, active: () => boolean): Events | undefined => {
     const path = story.chain(nodeId)
     const node = path.at(-1)!
-    if (!settled(node)) return
-    if (recentSceneCount(epoch(path)) < 3 || !echoEnabled(scene.layer().polish?.echo)) return
+    // motifs are for the next turn's prose: a node that ends the story has none after it
+    if (!standsFor.motifs(node) || node.over || !planAt(nodeId).offstage) return
+    // motifs are the wording prose keeps reaching for: they count and read prose alone (context-engine/shared.ts
+    // `recentScenes`), and a step that wrote none, its interlude included, is passed over
+    if (recentScenes(epoch(path)).length < 3 || !echoEnabled(scene.layer.polish?.echo)) return
     // A dormant rule alone never starts a model call.
     if (node.rawProse === undefined && !calls.hasDecision()) return
     const current = () => active() && path.every((t) => sameScene(story.held.log.nodes.get(t.id), t))
     return emitting(
       (emit) =>
         Effect.gen(function* () {
-          const motifs = yield* contextEngine.prepareMotifs({ emit, path, node, pre: scene.derived.at(path).context() })
+          const motifs = yield* contextEngine
+            .prepareMotifs({ path, node, pre: scene.derived.at(path).context() })
+            .pipe(bound(calls, emit))
           // A quiet turn adds nothing to the branch. Rerecord already invalidated the machine's previous outputs.
           if (!motifs.length || !current()) return
-          const change = scene.amend(nodeId, (cur) => ({ node: { ...cur, motifs }, fold: false }), emit)!
+          const change = scene.amend(nodeId, (cur) => ({ node: { ...cur, motifs }, fold: false, quiet: true }), emit)!
           yield* emit({ kind: "change", ...change })
         }),
       (left) => {

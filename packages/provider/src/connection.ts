@@ -33,7 +33,7 @@ export interface Connection {
   credential: Credential
   model: string
   capabilities?: Partial<Capabilities>
-  /** Cache policy: `"5m"` / `"1h"` lifetime (Anthropic breakpoint TTL), or `"off"` to disable cache writes. */
+  /** Cache policy: `"5m"` / `"1h"` lifetime (Anthropic breakpoint TTL), or `"off"` to disable cache writes (cache.ts). */
   cache?: CacheMode
   headers?: Record<string, string>
   /** Unset inherits the install default, "system" follows the host, false connects directly, a URL selects a proxy. */
@@ -123,9 +123,8 @@ export const providerFetch = (c: Pick<Connection, "proxy" | "headers">, o: Compi
 export const compile = (c: Connection, o: CompileOptions = {}): LanguageModel => {
   const { base } = plan(c.format, c.endpoint, c.model)
   const baseFetch = providerFetch(c, o)
-  const fetch = c.format === "gemini" ? geminiCacheFetch(c.cache === "off", baseFetch) : baseFetch
-  // ai-sdk types `fetch` as `typeof fetch`, which under Bun types also requires `preconnect`; the SDK only calls it
-  const common = { baseURL: base, headers: c.headers, fetch: fetch as typeof globalThis.fetch }
+  const fetch = c.format === "gemini" ? geminiCacheFetch(baseFetch) : baseFetch
+  const common = { baseURL: base, headers: c.headers, fetch }
   const cred = c.credential
   switch (c.format) {
     case "anthropic":

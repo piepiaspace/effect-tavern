@@ -1,5 +1,7 @@
 import { Schema } from "effect"
-import { FaultCode } from "@effect-tavern/provider/src/fault.ts"
+import { FaultCode, mask, readFault, type Fault } from "@effect-tavern/provider/src/fault.ts"
+import { NoModel } from "@effect-tavern/provider/src/providers.ts"
+import type { TurnError } from "./session.ts"
 import { ProductId } from "./ids.ts"
 // What a node keeps of its stages: outcomes only. A stage that has not run, ran
 // to an ordinary end with nothing to say, or was cut by a Stop or a crash leaves no key; what runs now is the running
@@ -30,9 +32,12 @@ export type StageRecord = typeof StageRecord.Type
  *  taken as the commit. */
 export type Degraded = "inspect_as_commit"
 
-/** A node's stage outcomes, sparse. lookup is keyed
- *  only when they degraded (failed, the turn went on without them); narrate only when its prose was cut off upstream
- *  (`end: "truncated"`). */
+/** A node's stage outcomes, sparse. lookup is keyed once the turn's lookup settled, its snapshot (deliveries, `read`,
+ *  recalled notes) on the node: `committed`, or `failed` when it degraded and the turn went on without it; a reword or
+ *  an edit carries its original's. No key: no lookup settled on the node (a greeting, or a run that ended before its
+ *  lookup did), so a narrate retry looks up once; with one, the retry narrates from what is stored, with no call.
+ *  narrate is keyed only when its prose failed (`proseStatus: "failed"`, with the fault) or was cut off upstream
+ *  (`"truncated"`). */
 export const StageMap = Schema.Struct({
   lookup: Schema.optionalKey(StageRecord),
   narrate: Schema.optionalKey(StageRecord),
@@ -44,11 +49,25 @@ export const StageMap = Schema.Struct({
 export type StageMap = typeof StageMap.Type
 export type StageKey = keyof StageMap
 
-/** How a turn's prose ended: "end", ordinary; "over", the story's end (the card's `rules.over`, a passage's `end`): no
- *  child; "stopped", the player halted it mid-stream; "truncated", upstream cut it after some prose (a content filter, a
- *  failed continuation, a broken stream), and the part written stands. */
-export const TurnEnd = Schema.Literals(["end", "over", "stopped", "truncated"])
-export type TurnEnd = typeof TurnEnd.Type
+/** How a node's prose stands. "pending": its pre and plan are on the node, its prose still to come, while the run that
+ *  wrote it holds the story (opening a story turns any left behind by a crash into "failed"); "generated": narrate
+ *  wrote it (polished or not); "supplied": it came with the turn (a greeting's or a passage's text, a caller's, the
+ *  player's own edit); "omitted": the turn's plan writes no prose; "failed": the run ended before any prose (narrate
+ *  or its lookup failed, or the process died); "stopped": the player halted it, mid-stream or before a word;
+ *  "truncated": upstream cut it after some prose (a content filter, a failed continuation, a broken stream), and the
+ *  part written stands. A "failed" node, or a "stopped" one with no prose, narrates again in place (`runStage`
+ *  narrate), from the lookup it landed when `stages.lookup` says one settled. Whether the story ends there is the
+ *  node's `over`, apart from this. */
+export const ProseStatus = Schema.Literals([
+  "pending",
+  "generated",
+  "supplied",
+  "omitted",
+  "failed",
+  "stopped",
+  "truncated",
+])
+export type ProseStatus = typeof ProseStatus.Type
 
 /** The player action that created a sibling. */
 export const SiblingKind = Schema.Literals(["swipe", "reword", "edit"])
@@ -74,4 +93,16 @@ export const setStage = <T extends { readonly stages?: StageMap }>(
   const { stages: _, ...rest } = t
   const stages = withStage(t.stages, key, record)
   return (stages ? { ...rest, stages } : rest) as T
+}
+
+/** A stage's failure on its node, from the fault that ended it. */
+export const faulted = (fault: Fault, code: StageRecord["code"] = fault.code): StageRecord => ({
+  status: "failed",
+  code,
+  error: mask(fault.message),
+})
+
+export const failed = (e: TurnError): StageRecord => {
+  const fault = readFault(e)
+  return faulted(fault, e instanceof NoModel ? e.code : fault.code)
 }

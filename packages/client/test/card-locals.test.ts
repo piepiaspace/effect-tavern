@@ -2,7 +2,9 @@ import { test } from "vite-plus/test"
 import assert from "node:assert/strict"
 import { CardId } from "@effect-tavern/runtime/src/ids.ts"
 import type { Local } from "@effect-tavern/runtime/src/layer.ts"
-import { card, locals, registry } from "../src/store.ts"
+import { card } from "../src/card-view.ts"
+import { locals } from "../src/library.ts"
+import { registry } from "../src/atom.ts"
 import { fetchCardOf, sameLocal } from "../src/wire.ts"
 
 const row = (names: Record<string, string>): Local => ({

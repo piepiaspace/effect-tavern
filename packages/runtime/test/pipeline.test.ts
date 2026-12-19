@@ -1,3 +1,4 @@
+import { committed, laid } from "../support/perform.ts"
 import assert from "node:assert/strict"
 import { it } from "@effect/vitest"
 import { test } from "vite-plus/test"
@@ -68,10 +69,12 @@ const run = async (faults: Partial<Record<Faulted, Fault>>) => {
     model: scripted(faults),
     store: { read: () => undefined, write: (_c, log) => void written.push(JSON.stringify(Log.snapshot(log))) },
   })
-  const root = S.greet(card.greetings[0]).node!
+  const root = laid(S, card.greetings[0]).node!
   const events: Event[] = []
   const exit = await Effect.runPromiseExit(
-    Stream.runForEach(S.act(root.id, { text: "我拔剑。" }), (e) => Effect.sync(() => void events.push(e))),
+    Stream.runForEach(S.perform({ kind: "advance", parent: root.id, input: { text: "我拔剑。" } }), (e) =>
+      Effect.sync(() => void events.push(e)),
+    ),
   )
   return { S, root, events, exit, written }
 }
@@ -86,14 +89,16 @@ const faultsArb = Arbitrary.all(
 )
 
 it.effect.prop(
-  "whatever stages after the prose fail, the node lands with every word, its outcomes say so, and nothing is pending",
+  "whatever stages after the prose fail, the node lands with every word, its outcomes say so, and nothing is left pending",
   { faults: faultsArb },
   ({ faults }) =>
     Effect.promise(async () => {
       const { S, root, exit, written } = await run(faults)
       const on = (s: Faulted) => faults[s] !== "none"
       assert.ok(Exit.isSuccess(exit), Exit.isFailure(exit) ? String(Cause.squash(exit.cause)) : "")
-      for (const snapshot of written) assert.ok(!snapshot.includes('"pending"'), snapshot)
+      // the turn's node is written pending before its first call; the run leaves no node so
+      assert.ok(written.some((snapshot) => snapshot.includes('"pending"')))
+      assert.ok(!written.at(-1)!.includes('"pending"'), String(written.at(-1)))
       const [turn, ...siblings] = versions(S, root.id)
       assert.deepEqual(siblings, [])
       assert.equal(turn.rawProse ?? prose(turn), FIRST)
@@ -109,11 +114,15 @@ it.effect.prop(
       assert.equal(turn.stages?.record?.status, on("record") ? "failed" : "committed")
       if (on("theater")) assert.deepEqual(turn.stages?.theater?.failedProducts, ["options"])
       else assert.deepEqual(turn.theaters.options, canned.options)
-      // a passage opens only on a committed record; a failed one is the passage's outcome on the turn's node
+      // a passage opens only on a committed record; its node, once written, commits the passage, and its prose failing
+      // is that node's own outcome
       const child = [...S.log.nodes.values()].find((t) => t.parent === turn.id)
       if (on("record")) assert.deepEqual([turn.stages?.passage, child], [undefined, undefined])
-      else if (on("passage")) assert.deepEqual([turn.stages?.passage?.status, child], ["failed", undefined])
-      else assert.deepEqual([turn.stages?.passage?.status, child?.passage], ["committed", true])
+      else
+        assert.deepEqual(
+          [turn.stages?.passage?.status, child?.passage, child?.proseStatus],
+          ["committed", true, on("passage") ? "failed" : "generated"],
+        )
     }),
   { arbitrary: { runs: 60 } },
 )
@@ -129,18 +138,20 @@ test("Stop during polish keeps the narrated node and starts no settlement calls"
     return defaultAnswer(d, canned)
   })
   const S = makeSession({ card, rows: () => recordingPlayer, model: () => model })
-  const root = S.greet(card.greetings[0]).node!
-  await Effect.runPromise(Stream.runDrain(S.act(root.id, { text: "我拔剑。" }, stop.signal)))
+  const root = laid(S, card.greetings[0]).node!
+  await Effect.runPromise(
+    Stream.runDrain(S.perform({ kind: "advance", parent: root.id, input: { text: "我拔剑。" } }, stop.signal)),
+  )
   const [turn, ...siblings] = versions(S, root.id)
   assert.deepEqual(siblings, [])
-  assert.deepEqual([prose(turn), turn.end, turn.stages?.record], [FIRST, "end", undefined])
+  assert.deepEqual([prose(turn), turn.proseStatus, turn.stages?.record], [FIRST, "generated", undefined])
   assert.equal(called.at(-1), "polish")
 })
 
-test("an edit lands the player's prose first, whatever the models do after, with no stages or polish of the old", async () => {
+test("an edit lands the player's prose first, whatever the models do after, on its original's lookup alone", async () => {
   const S0 = makeSession({ card, rows: () => recordingPlayer, model: scripted({}) })
-  const opening = S0.greet(card.greetings[0]).node!
-  await Effect.runPromise(outcome(S0.act(opening.id, { text: "我拔剑。" })))
+  const opening = laid(S0, card.greetings[0]).node!
+  await Effect.runPromise(outcome(S0.perform({ kind: "advance", parent: opening.id, input: { text: "我拔剑。" } })))
   const t = versions(S0, opening.id).at(-1)!
   assert.ok(t.stages !== undefined)
   // every model gone: the edit's record fails, the player's words stand on a fresh sibling
@@ -154,14 +165,15 @@ test("an edit lands the player's prose first, whatever the models do after, with
   })
   for (const target of [t.id, opening.id]) {
     const text = `玩家改写的正文 ${target}。`
-    const exit = await Effect.runPromiseExit(Stream.runDrain(dead.edit(target, { text })))
+    const exit = await Effect.runPromiseExit(Stream.runDrain(dead.perform({ kind: "edit", node: target, text })))
     assert.ok(Exit.isSuccess(exit), Exit.isFailure(exit) ? String(Cause.squash(exit.cause)) : "")
     const edited = dead.log.nodes.get(dead.log.head!)!
     assert.deepEqual([edited.sibling, prose(edited), edited.rawProse], ["edit", text, undefined])
-    // nothing of the version it was made from: no lookup, narration or polish outcome, no raw prose; what is
-    // there is this edit's own (its record and theaters, failed with no model)
-    for (const kept of ["lookup", "narrate", "polish", "passage"] as const)
-      assert.equal(edited.stages?.[kept], undefined, kept)
+    // nothing of the version it was made from but its lookup, settled (what it landed, read with no call; a
+    // greeting's edit is a greeting, with none): no narration or polish outcome, no raw prose; the rest is this
+    // edit's own (its record and theaters, failed with no model)
+    assert.deepEqual(edited.stages?.lookup, target === t.id ? { status: "committed" } : undefined)
+    for (const kept of ["narrate", "polish", "passage"] as const) assert.equal(edited.stages?.[kept], undefined, kept)
     if (target === t.id) {
       assert.equal(edited.stages?.record?.status, "failed")
     }
@@ -192,7 +204,9 @@ test("a guard uses paragraph polish and preserves the narrator's single streamed
         j0_p1: { type: "boolean", probability: 0.01 },
       })),
   })
-  const node = await Effect.runPromise(outcome(S.act(null, { text: "open the door" })))
+  const node = await Effect.runPromise(
+    outcome(S.perform({ kind: "advance", parent: null, input: { text: "open the door" } })),
+  )
   assert.deepEqual(
     [S.log.nodes.size, node.rawProse, prose(node)],
     [1, raw, "The lantern flickered.\n\nThe room was still."],
@@ -215,12 +229,16 @@ test("a successful rerecord invalidates machine motifs; a failed one keeps them"
         return defaultAnswer(d, canned)
       }),
   })
-  const root = S.greet({ text: "A guard." }).node!
-  const first = await Effect.runPromise(outcome(S.act(root.id, { text: "approach" })))
-  const node = await Effect.runPromise(outcome(S.act(first.id, { text: "ring the bell" })))
+  const root = laid(S, { text: "A guard." }).node!
+  const first = await Effect.runPromise(
+    outcome(S.perform({ kind: "advance", parent: root.id, input: { text: "approach" } })),
+  )
+  const node = await Effect.runPromise(
+    outcome(S.perform({ kind: "advance", parent: first.id, input: { text: "ring the bell" } })),
+  )
   const prepare = () => Effect.runPromise(Stream.runDrain(S.prepareMotifs(node.id, () => true)!))
   const rerecord = () =>
-    Effect.runPromise(Stream.runDrain(S.runStage({ kind: "runStage", node: node.id, stage: "record" })))
+    Effect.runPromise(Stream.runDrain(S.perform({ kind: "runStage", node: node.id, stage: "record" })))
   const snapshot = () => S.log.nodes.get(node.id)!
   await prepare()
   assert.deepEqual(snapshot().motifs, ["Repeated brass bells"])
@@ -265,7 +283,7 @@ test("sleep-time motifs belong to this prose window and only reach the next turn
   })
   const act = (parent: Turn["id"], text: string) => {
     scene = text
-    return Effect.runPromise(outcome(S.act(parent, { text })))
+    return Effect.runPromise(outcome(S.perform({ kind: "advance", parent: parent, input: { text } })))
   }
   const prepare = async (node: Turn) => {
     const start = prompts.length
@@ -277,7 +295,7 @@ test("sleep-time motifs belong to this prose window and only reach the next turn
     return { request: prompts.at(-1)!, changed: events.some((e) => e.kind === "change") }
   }
 
-  const blank = S.greet({ text: "" }).node!
+  const blank = laid(S, { text: "" }).node!
   const first = await act(blank.id, "wake up")
   const second = await act(first.id, "walk outside")
   // two scenes are not yet a pattern: nothing is asked
@@ -313,10 +331,10 @@ test("sleep-time motifs belong to this prose window and only reach the next turn
     if (parent === river) {
       await prepare(child)
       assert.deepEqual(S.log.nodes.get(child.id)?.motifs, [motif])
-      S.setField(child.id, [{ op: "replace", path: "/hp", value: 10 }])
+      committed(S.perform({ kind: "setField", node: child.id, patches: [{ op: "replace", path: "/hp", value: 10 }] }))
       prompts.length = 0
       const opening = await Effect.runPromise(
-        outcome(S.runStage({ kind: "runStage", node: child.id, stage: "passage" })),
+        outcome(S.perform({ kind: "runStage", node: child.id, stage: "passage" })),
       )
       assert.equal(opening.boundary, true)
       assert.ok(prompts.some((p) => p.phase === "polish"))

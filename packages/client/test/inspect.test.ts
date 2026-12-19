@@ -49,14 +49,14 @@ const shape = (rs: ReturnType<typeof rows>) => rs.map((r) => [r.phase, r.status]
 // a chat card's turn: narrate and record only, two rows; the other stages are not drawn
 const chat = [call("narrate"), call("record")]
 test("a plain turn shows narrate and record", () => {
-  assert.deepEqual(shape(rows(chat, { end: "end" })), [
+  assert.deepEqual(shape(rows(chat, { proseStatus: "generated" })), [
     ["narrate", "ok"],
     ["record", "ok"],
   ])
 })
 
 test("a motifs call after settlement stays on its own line and leaves record as the landing", () => {
-  const lines = chain(rows([call("narrate"), call("record"), call("direct")], { end: "end" }), {
+  const lines = chain(rows([call("narrate"), call("record"), call("direct")], { proseStatus: "generated" }), {
     landed: true,
     untold: true,
   })
@@ -71,7 +71,7 @@ const outline = (lines: readonly Line[]): unknown[] => lines.map((l) => (l.kids 
 const none = { landed: false, untold: false }
 
 test("a stop mid-prose: the narrate is where the player halted, record still has its own line", () => {
-  const stopped = rows([call("lookup"), call("narrate"), call("record")], { end: "stopped" })
+  const stopped = rows([call("lookup"), call("narrate"), call("record")], { proseStatus: "stopped" })
   assert.deepEqual(shape(stopped), [
     ["lookup", "ok"],
     ["narrate", "stopped"],
@@ -81,7 +81,7 @@ test("a stop mid-prose: the narrate is where the player halted, record still has
 })
 
 test("without a record it opens on the prose; with no calls kept, on what the node keeps, else on the input", () => {
-  assert.equal(landing(chain(rows([call("lookup"), call("narrate")], { end: "stopped" }), none)), "call:1")
+  assert.equal(landing(chain(rows([call("lookup"), call("narrate")], { proseStatus: "stopped" }), none)), "call:1")
   assert.deepEqual(outline(chain([], { landed: true, untold: false })), ["input", "record"])
   assert.equal(landing(chain([], none)), "input")
 })
@@ -98,7 +98,7 @@ test("one run of record calls is one line: the settlement first, then the theate
       at(call("record"), 11, "inner"),
       at(call("record"), 10),
     ],
-    { end: "end" },
+    { proseStatus: "generated" },
   )
   const lines = chain(rs, { landed: true, untold: false })
   assert.deepEqual(outline(lines), [
@@ -182,10 +182,12 @@ test("search: literal, case-insensitive", () => {
 })
 
 test("a row's hits: its request and its prose answer (an object answer is not searched); none for an empty query", () => {
-  const [hit] = rows([{ ...call("narrate"), msgs: [usr("a.b"), sys("A.B")], out: "and a.b" }], { end: "end" })
+  const [hit] = rows([{ ...call("narrate"), msgs: [usr("a.b"), sys("A.B")], out: "and a.b" }], {
+    proseStatus: "generated",
+  })
   assert.equal(rowHits(hit, "a.b"), 3)
   assert.equal(rowHits(hit, ""), 0)
-  assert.equal(rowHits(rows([call("record")], { end: "end" })[0], "a.b"), 0)
+  assert.equal(rowHits(rows([call("record")], { proseStatus: "generated" })[0], "a.b"), 0)
   // the opened row lands on the request when the query hits there, else on the result (the prose's marks)
   assert.equal(defaultView(hit, "a.b"), "prompt")
   assert.equal(defaultView(hit, "and"), "result")
@@ -229,8 +231,8 @@ const facts: Facts = {
     pointer === "/affinity" ? "好感度" : pointer === "/mood" ? "心情" : pointer.replace(/^\//, "").replaceAll("/", "."),
 }
 
-const row = (c: Partial<Call>, end: "end" | "stopped" = "end") =>
-  rows([{ ...call(c.phase ?? "narrate"), ...c }], { end })[0]
+const row = (c: Partial<Call>, proseStatus: "generated" | "stopped" = "generated") =>
+  rows([{ ...call(c.phase ?? "narrate"), ...c }], { proseStatus })[0]
 
 test("the ordinal only when a stage ran twice; a pre-check counts apart from its LLM call", () => {
   // the ordinal only when a stage ran twice; a pre-check counts apart from its LLM call, lookup's apart from direct's
@@ -245,7 +247,7 @@ test("the ordinal only when a stage ran twice; a pre-check counts apart from its
           call("direct"),
           call("narrate"),
         ],
-        { end: "end" },
+        { proseStatus: "generated" },
       ),
     ),
     [undefined, undefined, 1, undefined, undefined, 2],
@@ -379,13 +381,15 @@ test("the digest shows what each record call wrote", () => {
       out: { lines: [], verdict: "escalate", error: "x" },
       fault: { code: "upstream", message: "x" },
     }
-    assert.deepEqual(shape(rows([call("narrate"), decision, call("direct"), failed], { end: "end" })), [
+    assert.deepEqual(shape(rows([call("narrate"), decision, call("direct"), failed], { proseStatus: "generated" })), [
       ["narrate", "ok"],
       ["direct", "ok"],
       ["direct", "ok"],
       ["record", "failed"],
     ])
-    assert.deepEqual(digest(rows([failed], { end: "end" })[0], facts).pills, [{ word: "failed", tone: "bad" }])
+    assert.deepEqual(digest(rows([failed], { proseStatus: "generated" })[0], facts).pills, [
+      { word: "failed", tone: "bad" },
+    ])
   }
   // a step's thinking and text come from its response; a refused call a finished stage got past is counted, not red
   {
@@ -601,13 +605,13 @@ test("runCodeDetail and stepOps project run_code script, host bridge calls, cons
 
 test("direct calls separate motifs and dream roles, count ordinals per role, and parse motifs", () => {
   const rs = rows([call("narrate"), call("record"), call("direct"), { ...call("direct"), task: "dream" }], {
-    end: "end",
+    proseStatus: "generated",
   })
   assert.equal(directRole(rs[2]), "motifs")
   assert.equal(directRole(rs[3]), "dream")
   assert.deepEqual(ordinals(rs), [undefined, undefined, undefined, undefined])
 
-  const rerun = rows([call("narrate"), call("direct"), call("direct")], { end: "end" })
+  const rerun = rows([call("narrate"), call("direct"), call("direct")], { proseStatus: "generated" })
   assert.deepEqual(ordinals(rerun), [undefined, 1, 2])
 
   const post = row({ phase: "direct", out: { motifs: ["白纱", "烛光"] } })

@@ -1,38 +1,48 @@
-import {
-  isViewInteractive,
-  projectFrontendMedia,
-  projectFrontendSnapshot,
-  toStageHistory,
-} from "@effect-tavern/runtime/src/frontend/project.ts"
+import { committedTurn, readerLine, type TurnMedia } from "@effect-tavern/runtime/src/frontend/history.ts"
+import { inFlightDraft, isViewInteractive, snapshotAt } from "@effect-tavern/runtime/src/frontend/project.ts"
 import type {
+  CommittedTurnView,
   FrontendControlSignal,
   FrontendRpcCall,
   FrontendSnapshot,
   FrontendStatus,
-  StageTurnEntry,
+  InFlightDraftView,
 } from "@effect-tavern/runtime/src/frontend/protocol.ts"
-import { effectiveSurface, type ViewSpec } from "@effect-tavern/runtime/src/frontend/schema.ts"
+import type { ViewSpec } from "@effect-tavern/runtime/src/frontend/schema.ts"
+import type { NodeId } from "@effect-tavern/runtime/src/ids.ts"
 import type { CardView } from "@effect-tavern/runtime/src/library.ts"
 import { resolveCatalogUrl } from "@effect-tavern/runtime/src/media.ts"
 import type { TimelineNode as Node } from "@effect-tavern/runtime/src/projection.ts"
-import { compileState, fieldMeta, type CompiledState } from "@effect-tavern/runtime/src/state.ts"
+import { Schema } from "effect"
 import { createMemo, flush } from "solid-js"
 import { read } from "../bridge.ts"
-import { composition, drafting, isOptimisticCheckout, log, path, registry, runNode, stage, working } from "../store.ts"
+import { compiledOf } from "../card-state.ts"
+import { storyCard } from "../card-view.ts"
+import { composition } from "../composition.ts"
+import {
+  draft,
+  drafting,
+  draftText,
+  emptyStory,
+  isOptimisticCheckout,
+  log,
+  revision,
+  runNode,
+  stage,
+  storyPlan,
+  working,
+} from "../turn-state.ts"
+import { childrenByParent, path } from "../reading-line.ts"
+import { registry } from "../atom.ts"
 import { turn } from "../turn.ts"
 import { runInFlight } from "../run-id.ts"
 import { theme } from "../theme.ts"
+import { req } from "../route.ts"
+import * as wire from "../wire.ts"
+import { RpcRefused, type RpcAnswer } from "@effect-tavern/runtime/src/frontend/host.ts"
 
-const compiledStateCache = new WeakMap<object, CompiledState>()
-const compiledStateFor = (card: CardView): CompiledState | undefined => {
-  if (!card.state) return undefined
-  let hit = compiledStateCache.get(card.state)
-  if (!hit) {
-    hit = compileState(card.state)
-    compiledStateCache.set(card.state, hit)
-  }
-  return hit
-}
+// The wire history exposes IDs as plain numbers; keep the browser import type-only and validate before map lookup.
+const nodeIdFromWire = Schema.Natural.pipe(Schema.brand("NodeId"))
 
 const namesOf = (card: CardView): Readonly<Record<string, string>> =>
   card.layer?.names && typeof card.layer.names === "object" ? { ...card.layer.names } : {}
@@ -44,100 +54,186 @@ export const toAbsoluteMediaUrl = (url: string | undefined): string | undefined 
   return new URL(url, window.location.href).href
 }
 
-const hasProjectionState = (card: CardView | null | undefined, node: Node | undefined): boolean => {
-  if (!node) return false
-  const compiled = card ? compiledStateFor(card) : undefined
-  if (!compiled || compiled.isEmpty) return true
-  return node.latestContext !== undefined || node.state !== undefined
-}
-
 /**
- * Holds the previous committed branch line while an optimistic checkout is in flight and its target
- * node does not yet carry full state, preventing empty `{}` checkout snapshots followed by spurious
- * cross-branch `state:patch` events.
+ * Holds the previous committed branch line while an optimistic checkout is in flight. Views receive its
+ * authoritative snapshot only after the server confirms the move.
  */
-export const createSettledNodes = (
-  card: () => CardView | null | undefined,
-  nodes: () => readonly Node[],
-  storyId: () => string,
-): (() => readonly Node[]) => {
+export const createSettledNodes = (nodes: () => readonly Node[], storyId: () => string): (() => readonly Node[]) => {
   let lastStory = ""
   let committed: readonly Node[] = []
   return createMemo(() => {
     const sid = storyId()
-    const next = nodes()
+    const line = nodes()
+    // a node written pending is its run's, still in flight: views read the line as it stood before it, until it lands
+    const pending = line.at(-1)?.proseStatus === "pending"
+    const next = pending ? line.slice(0, -1) : line
     if (sid !== lastStory) {
       lastStory = sid
       committed = next
       return next
     }
-    const head = next.at(-1)
-    if (isOptimisticCheckout(registry.get(log)) && committed.length > 0 && head && !hasProjectionState(card(), head)) {
-      return committed
-    }
+    if (pending) return committed
+    if (isOptimisticCheckout(registry.get(log)) && committed.length > 0) return committed
     committed = next
     return next
   })
 }
 
+/** The card's pictures as its views' turns and snapshots carry them: one per card, so a turn's entry stays the same. */
+const turnMedias = new WeakMap<CardView, TurnMedia>()
+const turnMedia = (card: CardView): TurnMedia => {
+  let hit = turnMedias.get(card)
+  if (!hit) {
+    hit = {
+      ...(card.catalogs && { catalogs: card.catalogs }),
+      resolveTarget: (target) => toAbsoluteMediaUrl(resolveCatalogUrl(card.catalogs, target, card.assets)),
+    }
+    turnMedias.set(card, hit)
+  }
+  return hit
+}
+
+/** A node's floor: its place on its line, the root 1; none (an empty line) 0. */
+export const floorOf = (nodes: ReadonlyMap<NodeId, Node>, id: NodeId | null): number => {
+  let n = 0
+  for (let at = id; at !== null && n <= nodes.size; at = nodes.get(at)?.parent ?? null) n++
+  return n
+}
+
+/** A turn's versions: the committed turns under its parent, oldest first (a sibling still being written is its run's). */
+const siblingsOf = (n: Node): readonly number[] =>
+  (registry.get(childrenByParent).get(n.parent) ?? [n]).filter((s) => s.proseStatus !== "pending").map((s) => s.id)
+
+/** The committed line up to `id` (root first), as a view's history reads it. */
+const lineTo = (nodes: ReadonlyMap<NodeId, Node>, id: NodeId, media: TurnMedia): readonly CommittedTurnView[] => {
+  const chain: Node[] = []
+  for (let at: NodeId | null = id; at !== null && chain.length <= nodes.size;) {
+    const n = nodes.get(at)
+    if (!n) break
+    chain.unshift(n)
+    at = n.parent
+  }
+  return readerLine(chain, siblingsOf, media).line
+}
+
+/** A view's snapshot of the committed turn it stands on (`node`; none on an empty story: the card's starting state),
+ *  at its floor. `line`: the committed line up to it, read only by a view that declares `history` (the host cuts the
+ *  window). The run in flight is the sandbox's to fill in (surfaces.tsx), as it stands when the snapshot is sent. */
 export const buildNodeSnapshot = (input: {
   readonly view: ViewSpec
   readonly card: CardView
-  readonly node: Node
-  readonly turnNumber?: number
+  readonly node: Node | undefined
+  readonly number?: number
+  readonly line?: readonly CommittedTurnView[]
   readonly latest: boolean
   readonly interactive: boolean
   readonly status: FrontendStatus
-  readonly draftProse?: string
-  readonly history?: readonly StageTurnEntry[]
   readonly composer?: { readonly text: string; readonly note: string }
 }): FrontendSnapshot => {
-  const state = input.node.latestContext?.state ?? input.node.state ?? {}
-  const derived = input.node.latestContext?.derived ?? input.node.derived ?? {}
-  const compiled = compiledStateFor(input.card)
-  const meta = compiled ? fieldMeta(compiled, state) : {}
-  const media = projectFrontendMedia({
-    catalogs: input.card.catalogs,
-    nodeMedia: input.node.media,
-    nodeId: input.node.id,
-    resolveTarget: (target) => toAbsoluteMediaUrl(resolveCatalogUrl(input.card.catalogs, target, input.card.assets)),
-  })
-  return projectFrontendSnapshot({
+  const node = input.node
+  const compiled = input.card.state ? compiledOf(input.card.state) : undefined
+  const media = turnMedia(input.card)
+  const last = input.line?.at(-1)
+  const turnView = !node
+    ? null
+    : last?.id === node.id
+      ? last
+      : committedTurn(node, input.number ?? floorOf(registry.get(log).nodes, node.id), siblingsOf(node), media)
+  return snapshotAt({
     view: input.view,
+    node,
+    ...(compiled && { compiledState: compiled }),
+    // an empty story: the card's starting state and what its code derives from it, as the story's host read them
+    ...(!node && { empty: registry.get(emptyStory) }),
+    ...media,
     latest: input.latest,
     interactive: input.interactive,
     status: input.status,
-    state,
-    derived,
-    meta,
-    theaters: input.node.theater,
-    turn: {
-      id: input.node.id,
-      number: input.turnNumber ?? input.node.id,
-      heading: input.node.heading,
-      input: { text: input.node.input?.text ?? "", ...(input.node.input?.note ? { note: input.node.input.note } : {}) },
-      prose: input.draftProse !== undefined ? input.draftProse : input.node.prose,
-      events: input.node.events ?? [],
-      end: input.node.end,
-    },
+    revision: registry.get(revision) ?? "",
+    turn: turnView,
+    draft: null,
+    ...(input.view.history !== undefined && {
+      history: input.line ?? (node ? lineTo(registry.get(log).nodes, node.id, media) : []),
+    }),
     names: namesOf(input.card),
-    ...(input.history !== undefined ? { history: input.history } : {}),
-    media,
     composer: input.composer,
     scheme: theme(),
   })
 }
 
-/** The run as the reader's views see it: a memo only a change of phase, busy, streaming or run wakes. */
+/** The committed line as the reader's head views read it: the settled path (a pending head is the run's), at floors. */
+export const createReaderLine = (settled: () => readonly Node[]): (() => readonly CommittedTurnView[]) => {
+  const versions = read(childrenByParent)
+  return createMemo(() => {
+    versions()
+    const card = storyCard.current
+    return readerLine(settled(), siblingsOf, card ? turnMedia(card) : undefined).line
+  })
+}
+
+/** The run in flight as a view sees it, apart from the line: where its turn will stand and its node once written. A
+ *  memo that a frame of prose does not wake: the text goes on its own (`createReaderDraftText`). */
+export const createReaderDraft = (): (() => InFlightDraftView | null) => {
+  const d = read(draft)
+  const named = read(runInFlight)
+  const phase = read(stage)
+  const at = read(runNode)
+  const l = read(log)
+  return createMemo<InFlightDraftView | null>(
+    () => {
+      const cur = d()
+      const runId = named()
+      if (!cur || runId === null) return null
+      const nodes = l().nodes
+      const on = at()
+      const written = on !== null ? nodes.get(on) : undefined
+      return inFlightDraft({
+        runId,
+        phase: phase() ?? "lookup",
+        parentId: cur.parent,
+        parentNumber: floorOf(nodes, cur.parent),
+        input: cur.input,
+        text: "",
+        ...(written?.proseStatus === "pending" && { pending: written }),
+      })
+    },
+    {
+      equals: (a, b) =>
+        a === b ||
+        (!!a &&
+          !!b &&
+          a.runId === b.runId &&
+          a.parentId === b.parentId &&
+          a.targetNumber === b.targetNumber &&
+          a.phase === b.phase &&
+          a.nodeId === b.nodeId &&
+          a.events.length === b.events.length &&
+          a.told.length === b.told.length),
+    },
+  )
+}
+export const createReaderDraftText = (): (() => string) => read(draftText)
+
+/** The run as the reader's views see it: a memo only a change of phase, busy, streaming, run or plan wakes. The plan is
+ *  the server's as it came (a run's frozen one, else the story view's, held whole: card-view.ts), so it is compared by
+ *  reference and posted to the frame as it is. */
 export const createReaderStatus = (): (() => FrontendStatus) => {
   const phase = read(stage)
   const busy = read(working)
   const open = read(drafting)
   const named = read(runInFlight)
   return createMemo<FrontendStatus>(
-    () => ({ phase: phase() ?? "idle", busy: busy(), streaming: open(), runId: named() }),
+    () => {
+      const plan = storyPlan()
+      return { phase: phase() ?? "idle", busy: busy(), streaming: open(), runId: named(), ...(plan && { plan }) }
+    },
     {
-      equals: (a, b) => a.phase === b.phase && a.busy === b.busy && a.streaming === b.streaming && a.runId === b.runId,
+      equals: (a, b) =>
+        a.phase === b.phase &&
+        a.busy === b.busy &&
+        a.streaming === b.streaming &&
+        a.runId === b.runId &&
+        a.plan === b.plan,
     },
   )
 }
@@ -145,58 +241,69 @@ export const createReaderStatus = (): (() => FrontendStatus) => {
 /** A view's `tavern.stop()` or `tavern.skipStage()`: the player's Stop or skip key, for the run the view named and no
  *  other (one that ended meanwhile, and the one after it, are left alone). A skip with no node is the run's node's. */
 export const runReaderControl = (signal: FrontendControlSignal): void => {
-  if (signal.runId !== registry.get(runInFlight)) return
-  if (signal.action === "stop") return void turn.stop()
+  const named = registry.get(runInFlight)
+  if (named === null || signal.runId !== named) return
+  if (signal.action === "stop") return void turn.stop(named)
   const node = signal.nodeId ?? registry.get(runNode)
   if (node !== null) turn.skipStage(node, signal.stage)
 }
 
-export const runReaderRpc = async (
-  call: FrontendRpcCall,
-  ctx: {
-    readonly view: ViewSpec
-    readonly card: CardView
-  },
-  signal?: AbortSignal,
-): Promise<FrontendSnapshot | undefined> => {
-  if (call.method === "send") {
-    await turn.sendAction(
-      {
-        text: call.text,
-        ...(call.note !== undefined ? { note: call.note } : {}),
-        ...(call.invoke?.length ? { invoke: call.invoke } : {}),
-      },
-      signal,
-    )
-  } else if (call.method === "demand") {
-    const headId = registry.get(log).head
-    if (headId === null) throw new Error("no-head-node")
-    await turn.demandAsync(headId, call.theaterId, signal)
-  } else if (call.method === "act") {
-    const headId = registry.get(log).head
-    if (headId === null) throw new Error("no-head-node")
-    await turn.logicAct(headId, call.type, call.payload, signal)
-  }
-  flush()
-  const freshPath = registry.get(path)
-  const freshHead = freshPath.at(-1)
-  if (!freshHead) return undefined
+/** The snapshot of a head view as the client holds the story now: what a call's answer carries. */
+const readerSnapshot = (view: ViewSpec, card: CardView): FrontendSnapshot => {
+  const { line } = readerLine(registry.get(path), siblingsOf, turnMedia(card))
+  const nodes = registry.get(log).nodes
+  const head = line.at(-1)
   const busy = registry.get(working)
   const comp = registry.get(composition)
+  const plan = storyPlan()
   return buildNodeSnapshot({
-    view: ctx.view,
-    card: ctx.card,
-    node: freshHead,
-    turnNumber: freshPath.length,
+    view,
+    card,
+    node: head ? nodes.get(Schema.decodeUnknownSync(nodeIdFromWire)(head.id)) : undefined,
+    line,
     latest: true,
-    interactive: isViewInteractive(ctx.view, { head: true, busy }),
+    interactive: isViewInteractive(view, { head: true, busy }),
     status: {
       phase: registry.get(stage) ?? "idle",
       busy,
       streaming: registry.get(drafting),
       runId: registry.get(runInFlight),
+      ...(plan && { plan }),
     },
     composer: { text: comp.text, note: comp.note },
-    ...(effectiveSurface(ctx.view) === "stage" ? { history: toStageHistory(freshPath) } : {}),
   })
+}
+
+/** A head view's call: a command of the story's algebra run as the reader's own keys run it, or a read. A command
+ *  refused as stale reads the story again and gives the view the snapshot of it with the refusal. */
+export const runReaderRpc = async (
+  call: FrontendRpcCall,
+  ctx: { readonly view: ViewSpec; readonly card: CardView },
+  signal?: AbortSignal,
+): Promise<RpcAnswer> => {
+  // a read of the story's own: its session runs the move on the head it stands at, nothing written
+  if (call.method === "previewAct") {
+    const { action, state, seed } = call
+    const given = { ...(state !== undefined && { state }), ...(seed !== undefined && { seed }) }
+    return { value: await req("POST /preview-act", { payload: { action, ...given }, signal }) }
+  }
+  if (call.method !== "command") throw new RpcRefused({ message: "unknown-method" })
+  try {
+    await turn.perform(call.command, signal)
+  } catch (e) {
+    const code = e instanceof Error && "code" in e && typeof e.code === "string" ? e.code : undefined
+    const message = e instanceof Error ? e.message : String(e)
+    if (code !== "stale-revision") throw new RpcRefused({ message, ...(code !== undefined && { code }) })
+    await wire.fetchNodes()
+    flush()
+    const at = registry.get(revision)
+    throw new RpcRefused({
+      message,
+      code,
+      ...(at !== null && { revision: at }),
+      snapshot: readerSnapshot(ctx.view, ctx.card),
+    })
+  }
+  flush()
+  return { snapshot: readerSnapshot(ctx.view, ctx.card) }
 }

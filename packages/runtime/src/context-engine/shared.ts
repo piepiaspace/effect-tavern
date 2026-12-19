@@ -1,7 +1,10 @@
 // Shared types, constants, and routing predicates for Context Engine (Stage A).
-import type { Model, Usage } from "@effect-tavern/provider"
-import { prose as proseOf, type Turn } from "../journal.ts"
-import type { callsFor } from "../pipeline/calls.ts"
+import type { Model } from "@effect-tavern/provider/src/call.ts"
+import type { Usage } from "@effect-tavern/provider/src/fault.ts"
+import { prose as proseOf, textOf, type Turn } from "../journal.ts"
+import { projectModelTranscript } from "../projection.ts"
+import type { SceneEntry } from "../request.ts"
+import type { OffstageAsk } from "../capabilities/prompt.ts"
 import type { RunCodeModeEffect } from "../sandbox/index.ts"
 import type { CompiledState } from "../state.ts"
 import type { CompiledLogic } from "../state-check.ts"
@@ -14,8 +17,8 @@ export const isRecord = (v: unknown): v is Record<string, unknown> =>
 
 export interface ContextEngineDeps {
   readonly compiledState: CompiledState
-  readonly compiledLogic?: CompiledLogic
-  readonly calls: ReturnType<typeof callsFor>
+  /** A stage's document over the standing context the engine runs in. */
+  readonly ask: OffstageAsk
   readonly evidence: StoryContextPort
   readonly runCodeModeEffect?: RunCodeModeEffect
 }
@@ -46,6 +49,8 @@ export const decideUsageValue = (acc: DecideUsageAccumulator): Usage => ({
   ...(acc.reasoning ? { reasoning: acc.reasoning } : {}),
 })
 
+/** The recent scenes' prose, for the motifs pass: motifs are the wording prose keeps reaching for, and an interlude is
+ *  not prose, so a step that wrote none is passed over here (lookup reads where the story stands instead: `lastScene`). */
 export const recentScenes = (path: readonly Turn[]) => {
   const scenes: { input: string; prose: string }[] = []
   for (let i = path.length - 1; i >= 0 && scenes.length < 5; i--) {
@@ -53,6 +58,26 @@ export const recentScenes = (path: readonly Turn[]) => {
     if (text.trim()) scenes.push({ input: path[i].input.text, prose: text })
   }
   return scenes.reverse()
+}
+
+/** Where the story stands, as lookup reads it: the model transcript's entries (projection.ts) from its last exchange on,
+ *  that scene's line, what its action told and its prose, then what the world's steps told since, as one interlude; or
+ *  that interlude alone when no turn of the epoch has prose. Never prose alone: after twenty steps with no prose, recall
+ *  is asked about the scene twenty steps on, not the one they left. */
+export const lastScene = (path: readonly Turn[]): SceneEntry[] => {
+  const entries = projectModelTranscript(path)
+  const from = Math.max(
+    0,
+    entries.findLastIndex((e) => e.kind === "exchange"),
+  )
+  const line = new Map(path.map((t) => [t.id, t.input.text]))
+  return entries
+    .slice(from)
+    .map((e) =>
+      e.kind === "interlude"
+        ? { kind: "interlude", told: e.lines }
+        : { kind: "exchange", line: line.get(e.nodeId) ?? "", told: e.lines, prose: textOf(e.assistant) },
+    )
 }
 
 /** Auto-enable predicate for post-turn `record` Code Mode. */

@@ -1,3 +1,4 @@
+import { committed as wrote, laid } from "../support/perform.ts"
 import assert from "node:assert/strict"
 import {
   fake,
@@ -11,6 +12,7 @@ import {
 import { Effect, Fiber, Stream } from "effect"
 import { test } from "vite-plus/test"
 import type { Card } from "../src/card.ts"
+import type { PipelinePolicy } from "../src/plan.ts"
 import { createOffstageHost } from "../src/context-engine/host.ts"
 import { dreamReference, noteBodies, planDream } from "../src/context-engine/dream.ts"
 import { MAX_EVIDENCE_BYTES, utf8Bytes } from "../src/context-engine/evidence.ts"
@@ -24,7 +26,7 @@ import {
   HANDOFF,
   HOST_TS_DECLARATION,
 } from "../src/context-engine/prompts.ts"
-import type { Policy } from "../src/history.ts"
+import type { WindowBudgetPolicy } from "../src/budget.ts"
 import { NodeId } from "../src/ids.ts"
 import type { Turn } from "../src/journal.ts"
 import { makeSession, outcome, Rejected, type Event, type Events } from "../src/session.ts"
@@ -46,7 +48,7 @@ type Calls = Extract<Event, { kind: "call" }>[]
 const stage = (
   answer: (call: FakeCall) => unknown,
   model: Partial<Model> = {},
-  { card = chat, dreaming }: { card?: Card; dreaming?: () => boolean | null } = {},
+  { card = chat, storyPolicy }: { card?: Card; storyPolicy?: () => PipelinePolicy | undefined } = {},
 ) => {
   const asked: FakeCall[] = []
   const reply = (call: FakeCall): FakeReply => {
@@ -59,7 +61,7 @@ const stage = (
     return doc.phase === "narrate" ? { text: LONG } : defaultAnswer(doc, { options: [] })
   }
   const bound: Model = { ...fake(reply), ...model }
-  const s = makeSession({ card, rows: () => ({}), model: () => bound, ...(dreaming && { dreaming }) })
+  const s = makeSession({ card, rows: () => ({}), model: () => bound, ...(storyPolicy && { storyPolicy }) })
   const run = async (events: Events | undefined) => {
     const calls: Calls = []
     await Effect.runPromise(
@@ -72,15 +74,15 @@ const stage = (
     return calls
   }
   const act = async (text: string, parent = s.log.head) =>
-    (await Effect.runPromise(outcome(s.act(parent, { text })))).id
+    (await Effect.runPromise(outcome(s.perform({ kind: "advance", parent: parent, input: { text } })))).id
   return { s, asked, run, act, dreams: () => asked.filter(isDream) }
 }
 
 test("a dream that fails is not tried again at its node, and the next one still reads its turns", async () => {
   const broken = stage(() => "no", { format: "anthropic" })
-  const r = broken.s.greet({ text: "Fog." }).node!.id
+  const r = laid(broken.s, { text: "Fog." }).node!.id
   // written short, straight into the log, and asked for: the next scene alone then passes the threshold, and both fit
-  const one = broken.s.greet({ text: "She counts the exits." }, r).node!.id
+  const one = laid(broken.s, { text: "She counts the exits." }, r).node!.id
   await assert.rejects(broken.run(broken.s.prepareDream(one, true)))
   assert.equal(broken.s.log.nodes.get(one)!.dreamt, undefined)
   assert.equal(broken.s.prepareDream(one), undefined)
@@ -97,7 +99,7 @@ test("a dream that fails is not tried again at its node, and the next one still 
 
 test("a dream starts after enough fresh prose, or when asked; asking twice at one place is refused", async () => {
   const t = stage(() => ({}))
-  const root = t.s.greet({ text: "Fog." }).node!.id
+  const root = laid(t.s, { text: "Fog." }).node!.id
   assert.equal(t.s.prepareDream(root), undefined)
   await t.run(t.s.prepareDream(root, true))
   assert.equal(t.s.log.nodes.get(root)!.dreamt, true)
@@ -121,7 +123,7 @@ test("a dream lands on its own node under what the player wrote meanwhile, and r
       { key: "地点/雾港", summary: "a port", body: "It floods.", turnRefs: [0, 1] },
     ],
   }))
-  const root = t.s.greet({ text: "Fog." }).node!.id
+  const root = laid(t.s, { text: "Fog." }).node!.id
   const base = await t.act("Wait.", root)
   const events = t.s.prepareDream(base)!
   const running = Effect.runPromise(
@@ -133,8 +135,8 @@ test("a dream lands on its own node under what the player wrote meanwhile, and r
         : Effect.void,
     ),
   )
-  const child = t.s.greet({ text: "Later." }, base).node!.id
-  t.s.setNote(root, { key: "人物/林晚", summary: "mine", body: "The player's." })
+  const child = laid(t.s, { text: "Later." }, base).node!.id
+  wrote(t.s.perform({ kind: "setNote", node: root, key: "人物/林晚", summary: "mine", body: "The player's." }))
   await held.promise
   await running
   assert.equal(t.s.note(base, "人物/林晚").body, "The player's.")
@@ -156,7 +158,7 @@ test("a dream lands on its own node under what the player wrote meanwhile, and r
     ],
     forget: ["没有"],
   }))
-  const badRoot = bad.s.greet({ text: "Fog." }).node!.id
+  const badRoot = laid(bad.s, { text: "Fog." }).node!.id
   const badBase = await bad.act("Wait.", badRoot)
   await assert.rejects(bad.run(bad.s.prepareDream(badBase, true)), /not on this branch|no such note/)
   assert.equal(bad.s.log.nodes.get(badBase)!.dreamt, undefined)
@@ -168,10 +170,8 @@ const turn: Turn = {
   input: { text: "go" },
   deliveries: [],
   read: [],
-  end: "end",
+  proseStatus: "generated",
   reply: [{ type: "text", text: "prose" }],
-  patches: [],
-  events: [],
   theaters: {},
 }
 /** Notes as a library holds them, also ones longer than `MAX_NOTE_BODY_BYTES` (kept before the cap). */
@@ -238,10 +238,10 @@ test("lookup is told the notes; host.notes reads them within the budget", async 
         return doc.phase === "narrate" ? { text: LONG } : defaultAnswer(doc, { options: [] })
       }),
   })
-  const root = s.greet({ text: "Fog." }).node!.id
-  s.setNote(root, { key: "人物/林晚", summary: "guarded", body: "She counts exits." })
+  const root = laid(s, { text: "Fog." }).node!.id
+  wrote(s.perform({ kind: "setNote", node: root, key: "人物/林晚", summary: "guarded", body: "She counts exits." }))
   // Before a swap or boundary, #0 is still in the active window so the note is not dormant.
-  await Effect.runPromise(outcome(s.act(root, { text: "Wait." })))
+  await Effect.runPromise(outcome(s.perform({ kind: "advance", parent: root, input: { text: "Wait." } })))
   assert.equal(asked.filter((c) => readStage(c).phase === "lookup").length, 1)
   assert.doesNotMatch(
     said(asked.filter((c) => readStage(c).phase === "lookup")[0])
@@ -250,8 +250,8 @@ test("lookup is told the notes; host.notes reads them within the budget", async 
     /<notes>\n/,
   )
   // After a chapter boundary, #0 is outside the active window so the note is dormant and shown in <notes>.
-  const ch2 = s.greet({ text: "Chapter two." }, root, { boundary: true }).node!.id
-  await Effect.runPromise(outcome(s.act(ch2, { text: "Ask about exits." })))
+  const ch2 = laid(s, { text: "Chapter two." }, root, { boundary: true }).node!.id
+  await Effect.runPromise(outcome(s.perform({ kind: "advance", parent: ch2, input: { text: "Ask about exits." } })))
   const lookup = asked.filter((c) => readStage(c).phase === "lookup")
   assert.equal(lookup.length, 2)
   assert.match(
@@ -307,8 +307,9 @@ test("a dream committing first does not drop concurrent motifs on the same node"
   })
   // Motifs need three recent scenes and, with no polish draft to compare, a decision model.
   const s = makeSession({ card: chat, rows: () => ({}), model: () => bound, decision: () => fakeDecision(() => ({})) })
-  let base = s.greet({ text: "Fog." }).node!.id
-  for (const text of ["Wait.", "Listen.", "Look."]) base = (await Effect.runPromise(outcome(s.act(base, { text })))).id
+  let base = laid(s, { text: "Fog." }).node!.id
+  for (const text of ["Wait.", "Listen.", "Look."])
+    base = (await Effect.runPromise(outcome(s.perform({ kind: "advance", parent: base, input: { text } })))).id
 
   let dreamed = false
   await Effect.runPromise(
@@ -357,8 +358,10 @@ test("a chapter boundary triggers automatic dreaming under the token threshold; 
       return directModel
     },
   })
-  const root = s.greet({ text: "Short opening." }).node!.id
-  const endOfAct = (await Effect.runPromise(outcome(s.act(root, { text: "Cross the gate." })))).id
+  const root = laid(s, { text: "Short opening." }).node!.id
+  const endOfAct = (
+    await Effect.runPromise(outcome(s.perform({ kind: "advance", parent: root, input: { text: "Cross the gate." } })))
+  ).id
   assert.equal(s.log.nodes.get(endOfAct)!.boundary, true)
 
   dropNarrate = true
@@ -398,16 +401,24 @@ test("amending base or an ancestor while prepareDream is in flight aborts stale 
       card: chat,
       rows: () => ({}),
       model: () => bound,
-      policy: { lowTarget: 950, prewarm: 850, swapCeiling: 1600, keep: 4 },
+      policy: { ceiling: 1600, prewarm: 850, keep: 4, stride: 1 },
     })
-    const root = s.greet({ text: "Fog." }).node!.id
-    const base = (await Effect.runPromise(outcome(s.act(root, { text: "Wait." })))).id
+    const root = laid(s, { text: "Fog." }).node!.id
+    const base = (
+      await Effect.runPromise(outcome(s.perform({ kind: "advance", parent: root, input: { text: "Wait." } })))
+    ).id
 
     let amended = false
     amendInFlight = () => {
       amended = true
       assert.equal(s.log.nodes.get(base)!.dreamt, undefined)
-      s.setField(target === "base" ? base : root, [{ op: "replace", path: "/hp", value: 42 }])
+      wrote(
+        s.perform({
+          kind: "setField",
+          node: target === "base" ? base : root,
+          patches: [{ op: "replace", path: "/hp", value: 42 }],
+        }),
+      )
     }
     const events = s.prepareDream(base)!
     assert.ok(events)
@@ -452,10 +463,11 @@ test("concurrent motifs and setNote on another key do not invalidate an in-fligh
     rows: () => ({}),
     model: () => bound,
     decision: () => fakeDecision(() => ({})),
-    policy: { lowTarget: 950, prewarm: 850, swapCeiling: 1600, keep: 4 },
+    policy: { ceiling: 1600, prewarm: 850, keep: 4, stride: 1 },
   })
-  let base = s.greet({ text: "Fog." }).node!.id
-  for (const text of ["Wait.", "Listen.", "Look."]) base = (await Effect.runPromise(outcome(s.act(base, { text })))).id
+  let base = laid(s, { text: "Fog." }).node!.id
+  for (const text of ["Wait.", "Listen.", "Look."])
+    base = (await Effect.runPromise(outcome(s.perform({ kind: "advance", parent: base, input: { text } })))).id
 
   const dreamEvents = s.prepareDream(base)!
   assert.ok(dreamEvents)
@@ -464,7 +476,9 @@ test("concurrent motifs and setNote on another key do not invalidate an in-fligh
   // Both prepareMotifs (which writes motifs + bumps stageRevision) and setNote (another key)
   // commit while prepareDream is still in flight.
   await Effect.runPromise(Stream.runDrain(s.prepareMotifs(base, () => true)!))
-  s.setNote(base, { key: "地点/雾港", summary: "player note", body: "Player wrote this." })
+  wrote(
+    s.perform({ kind: "setNote", node: base, key: "地点/雾港", summary: "player note", body: "Player wrote this." }),
+  )
   assert.equal(s.log.nodes.get(base)!.dreamt, undefined, "prepareDream should still be in flight")
   assert.deepEqual(s.log.nodes.get(base)!.motifs, ["The bell tower at dusk."])
   assert.ok((s.log.nodes.get(base)!.stageRevision ?? 0) >= 1)
@@ -479,8 +493,8 @@ test("concurrent motifs and setNote on another key do not invalidate an in-fligh
 
 const SHORT = "The harbour mist thickens around the stone pier. ".repeat(6)
 // chat's standing head (~660 tokens) and ~85 a turn: three turns pass 850, short of a dream's 16000 fresh tokens
-const SMALL: Policy = { lowTarget: 950, prewarm: 850, swapCeiling: 1600, keep: 4 }
-const quiet = (card: Card, handoff: (call: FakeCall) => string, dreaming?: () => boolean | null) => {
+const SMALL: WindowBudgetPolicy = { ceiling: 1600, prewarm: 850, keep: 4, stride: 1 }
+const quiet = (card: Card, handoff: (call: FakeCall) => string, storyPolicy?: () => PipelinePolicy | undefined) => {
   const asked: FakeCall[] = []
   const bound: Model = {
     ...fake((call): FakeReply => {
@@ -492,7 +506,13 @@ const quiet = (card: Card, handoff: (call: FakeCall) => string, dreaming?: () =>
     }),
     format: "anthropic",
   }
-  const s = makeSession({ card, rows: () => ({}), model: () => bound, policy: SMALL, ...(dreaming && { dreaming }) })
+  const s = makeSession({
+    card,
+    rows: () => ({}),
+    model: () => bound,
+    policy: SMALL,
+    ...(storyPolicy && { storyPolicy }),
+  })
   return { s, asked }
 }
 const drain = async (events: Events | undefined) => {
@@ -511,57 +531,63 @@ test("a card that does not dream starts no dream on its own, and an asked dream 
   const t = stage(
     () => keep("人物/林晚", "She counts exits.", [1]),
     {},
-    { card: { ...chat, memory: { dreaming: false } } },
+    { card: { ...chat, pipeline: { dream: false } } },
   )
-  const root = t.s.greet({ text: "Fog." }).node!.id
+  const root = laid(t.s, { text: "Fog." }).node!.id
   const first = await t.act("Wait.", root)
-  assert.equal(t.s.prepareDream(first), undefined, "past the threshold, the card's switch keeps it asleep")
+  assert.equal(t.s.prepareDream(first), undefined, "past the threshold, the card's pipeline keeps it asleep")
   await t.run(t.s.prepareDream(first, true))
   assert.equal(t.s.log.nodes.get(first)!.dreamt, true)
   assert.equal(t.s.note(first, "人物/林晚").body, "She counts exits.")
 })
 
-test("the story's own switch stands over its card's; null follows the card", async () => {
-  const off: Card = { ...chat, memory: { dreaming: false } }
-  for (const [card, dreaming, dreams] of [
-    [chat, () => false, false],
-    [off, () => true, true],
-    [off, () => null, false],
-    [chat, () => null, true],
+test("the story's policy stands over its card's pipeline; a stage it leaves out follows the card", async () => {
+  const off: Card = { ...chat, pipeline: { dream: false } }
+  const quietStage: Card = { ...chat, pipeline: { offstage: false } }
+  for (const [card, story, dreams] of [
+    [chat, { dream: false }, false],
+    [off, { dream: true }, true],
+    [off, { record: false }, false],
+    [chat, {}, true],
     [chat, undefined, true],
+    // a closed offstage closes dream with it, at either layer
+    [chat, { offstage: false }, false],
+    [quietStage, { dream: true }, false],
+    [quietStage, { offstage: true }, true],
   ] as const) {
-    const t = stage(() => ({}), {}, { card, ...(dreaming && { dreaming }) })
-    const root = t.s.greet({ text: "Fog." }).node!.id
+    const t = stage(() => ({}), {}, { card, ...(story && { storyPolicy: () => story }) })
+    const root = laid(t.s, { text: "Fog." }).node!.id
     const first = await t.act("Wait.", root)
-    assert.equal(!!t.s.prepareDream(first), dreams, `card ${card.memory?.dreaming}, story ${dreaming?.()}`)
+    assert.equal(!!t.s.prepareDream(first), dreams, JSON.stringify([card.pipeline, story]))
+    assert.equal(t.s.planAt(first).dream, dreams)
   }
-  // read on every trigger: a switch flipped between turns is in force at the next one
-  let on: boolean | null = false
-  const t = stage(() => ({}), {}, { dreaming: () => on })
-  const root = t.s.greet({ text: "Fog." }).node!.id
+  // read on every trigger: a policy changed between turns is in force at the next one
+  let policy: PipelinePolicy | undefined = { dream: false }
+  const t = stage(() => ({}), {}, { storyPolicy: () => policy })
+  const root = laid(t.s, { text: "Fog." }).node!.id
   const first = await t.act("Wait.", root)
   assert.equal(t.s.prepareDream(first), undefined)
-  on = null
+  policy = undefined
   assert.ok(t.s.prepareDream(first))
 })
 
-test("a dream switched off while it runs writes nothing, and the node may dream again once it is back on", async () => {
-  let on: boolean | null = true
+test("a dream closed while it runs writes nothing, and the node may dream again once it is open", async () => {
+  let policy: PipelinePolicy | undefined = undefined
   const t = stage(
     () => {
-      on = false
+      policy = { dream: false }
       return keep("人物/林晚", "She counts exits.", [1])
     },
     {},
-    { dreaming: () => on },
+    { storyPolicy: () => policy },
   )
-  const root = t.s.greet({ text: "Fog." }).node!.id
+  const root = laid(t.s, { text: "Fog." }).node!.id
   const first = await t.act("Wait.", root)
   await t.run(t.s.prepareDream(first))
   assert.equal(t.dreams().length, 1)
   assert.equal(t.s.log.nodes.get(first)!.dreamt, undefined)
   assert.equal(t.s.log.nodes.get(first)!.noteOps, undefined)
-  on = true
+  policy = undefined
   assert.ok(t.s.prepareDream(first), "not counted as tried")
 })
 
@@ -577,8 +603,10 @@ test("an interrupted dream is not counted as tried", async () => {
     return doc.phase === "narrate" ? { text: LONG } : defaultAnswer(doc, { options: [] })
   })
   const s = makeSession({ card: chat, rows: () => ({}), model: () => bound })
-  const root = s.greet({ text: "Fog." }).node!.id
-  const first = (await Effect.runPromise(outcome(s.act(root, { text: "Wait." })))).id
+  const root = laid(s, { text: "Fog." }).node!.id
+  const first = (
+    await Effect.runPromise(outcome(s.perform({ kind: "advance", parent: root, input: { text: "Wait." } })))
+  ).id
   const fiber = Effect.runFork(Stream.runDrain(s.prepareDream(first)!))
   await dreaming
   await Effect.runPromise(Fiber.interrupt(fiber))
@@ -588,20 +616,28 @@ test("an interrupted dream is not counted as tried", async () => {
 
 test("a dream is told what the state already holds", async () => {
   const t = stage(() => ({}))
-  const root = t.s.greet({ text: "Fog." }).node!.id
+  const root = laid(t.s, { text: "Fog." }).node!.id
   const first = await t.act("Wait.", root)
-  t.s.setField(first, [{ op: "replace", path: "/hp", value: 42 }])
+  wrote(t.s.perform({ kind: "setField", node: first, patches: [{ op: "replace", path: "/hp", value: 42 }] }))
   await t.run(t.s.prepareDream(first, true))
   assert.match(asText(t.dreams()[0]), /<state>[\s\S]*42[\s\S]*<\/state>/)
 })
 
 test("a handoff is kept at the prewarm mark whether or not the story dreams, on its own node, once", async () => {
-  for (const dreaming of [() => false, () => true] as const) {
-    const t = quiet(chat, () => JSON.stringify({ handoff: "They wait by the pier." }), dreaming)
-    const n0 = t.s.greet({ text: SHORT }).node!.id
-    const n1 = (await Effect.runPromise(outcome(t.s.act(n0, { text: "Walk." })))).id
+  for (const dream of [false, true]) {
+    const t = quiet(
+      chat,
+      () => JSON.stringify({ handoff: "They wait by the pier." }),
+      () => ({ dream }),
+    )
+    const n0 = laid(t.s, { text: SHORT }).node!.id
+    const n1 = (
+      await Effect.runPromise(outcome(t.s.perform({ kind: "advance", parent: n0, input: { text: "Walk." } })))
+    ).id
     assert.equal(t.s.prepareHandoff(n1), undefined, "short of the prewarm mark")
-    const n2 = (await Effect.runPromise(outcome(t.s.act(n1, { text: "Listen." })))).id
+    const n2 = (
+      await Effect.runPromise(outcome(t.s.perform({ kind: "advance", parent: n1, input: { text: "Listen." } })))
+    ).id
     assert.equal(t.s.prepareDream(n2), undefined, "far short of a dream's threshold")
     const calls = await drain(t.s.prepareHandoff(n2))
     assert.deepEqual(
@@ -622,16 +658,24 @@ test("a handoff is kept at the prewarm mark whether or not the story dreams, on 
 
 test("a failed handoff is not tried again at its node; a stale one writes nothing and may be tried again", async () => {
   const broken = quiet(chat, () => "no")
-  const b0 = broken.s.greet({ text: SHORT }).node!.id
-  const b1 = (await Effect.runPromise(outcome(broken.s.act(b0, { text: "Walk." })))).id
-  const b2 = (await Effect.runPromise(outcome(broken.s.act(b1, { text: "Listen." })))).id
+  const b0 = laid(broken.s, { text: SHORT }).node!.id
+  const b1 = (
+    await Effect.runPromise(outcome(broken.s.perform({ kind: "advance", parent: b0, input: { text: "Walk." } })))
+  ).id
+  const b2 = (
+    await Effect.runPromise(outcome(broken.s.perform({ kind: "advance", parent: b1, input: { text: "Listen." } })))
+  ).id
   await assert.rejects(drain(broken.s.prepareHandoff(b2)))
   assert.equal(broken.s.log.nodes.get(b2)!.handoff, undefined)
   assert.equal(broken.s.prepareHandoff(b2), undefined, "a failure is not retried every turn")
   const empty = quiet(chat, () => JSON.stringify({ handoff: "  " }))
-  const e0 = empty.s.greet({ text: SHORT }).node!.id
-  const e1 = (await Effect.runPromise(outcome(empty.s.act(e0, { text: "Walk." })))).id
-  const e2 = (await Effect.runPromise(outcome(empty.s.act(e1, { text: "Listen." })))).id
+  const e0 = laid(empty.s, { text: SHORT }).node!.id
+  const e1 = (
+    await Effect.runPromise(outcome(empty.s.perform({ kind: "advance", parent: e0, input: { text: "Walk." } })))
+  ).id
+  const e2 = (
+    await Effect.runPromise(outcome(empty.s.perform({ kind: "advance", parent: e1, input: { text: "Listen." } })))
+  ).id
   await assert.rejects(drain(empty.s.prepareHandoff(e2)), /came back empty/)
 
   for (const target of ["base", "ancestor"] as const) {
@@ -641,10 +685,21 @@ test("a failed handoff is not tried again at its node; a stale one writes nothin
       amend = undefined
       return JSON.stringify({ handoff: "Kept." })
     })
-    const n0 = t.s.greet({ text: SHORT }).node!.id
-    const n1 = (await Effect.runPromise(outcome(t.s.act(n0, { text: "Walk." })))).id
-    const n2 = (await Effect.runPromise(outcome(t.s.act(n1, { text: "Listen." })))).id
-    amend = () => t.s.setField(target === "base" ? n2 : n0, [{ op: "replace", path: "/hp", value: 42 }])
+    const n0 = laid(t.s, { text: SHORT }).node!.id
+    const n1 = (
+      await Effect.runPromise(outcome(t.s.perform({ kind: "advance", parent: n0, input: { text: "Walk." } })))
+    ).id
+    const n2 = (
+      await Effect.runPromise(outcome(t.s.perform({ kind: "advance", parent: n1, input: { text: "Listen." } })))
+    ).id
+    amend = () =>
+      wrote(
+        t.s.perform({
+          kind: "setField",
+          node: target === "base" ? n2 : n0,
+          patches: [{ op: "replace", path: "/hp", value: 42 }],
+        }),
+      )
     await drain(t.s.prepareHandoff(n2))
     assert.equal(t.s.log.nodes.get(n2)!.handoff, undefined, `${target}: a stale handoff writes nothing`)
     const retry = t.s.prepareHandoff(n2)
@@ -784,7 +839,7 @@ const dreamer = (
     model: () => bound,
     ...(sandbox && { runCodeModeEffect: bunRunCodeModeEffect }),
   })
-  const root = s.greet({ text: "Fog over the harbour." }).node!.id
+  const root = laid(s, { text: "Fog over the harbour." }).node!.id
   return { s, root, dreams }
 }
 const note = (key: string, body: string, turnRefs: readonly number[]) => ({
@@ -807,8 +862,16 @@ test("in the sandbox a dream reads a note, then rewrites it", async () => {
   const t = dreamer(() =>
     readThen(["人物/林晚"], { notes: [note("人物/林晚", "She knows the captain lied.", [next])] }),
   )
-  t.s.setNote(t.root, { key: "人物/林晚", summary: "trusting", body: "She trusts the captain." })
-  next = t.s.greet({ text: "The captain's lie comes out." }, t.root).node!.id
+  wrote(
+    t.s.perform({
+      kind: "setNote",
+      node: t.root,
+      key: "人物/林晚",
+      summary: "trusting",
+      body: "She trusts the captain.",
+    }),
+  )
+  next = laid(t.s, { text: "The captain's lie comes out." }, t.root).node!.id
   const calls = await drain(t.s.prepareDream(next, true))
   assert.equal(t.dreams.length, 1)
   assert.equal(t.s.note(next, "人物/林晚").body, "She knows the captain lied.")
@@ -832,8 +895,16 @@ test("a sandbox rewrite of a note it did not read comes back as invalid_commit, 
     assert.match(JSON.stringify(call.prompt), /invalid_commit[\s\S]*rewritten without reading it whole first/)
     return readThen(["人物/林晚"], value())
   })
-  t.s.setNote(t.root, { key: "人物/林晚", summary: "trusting", body: "She trusts the captain." })
-  next = t.s.greet({ text: "The captain's lie comes out." }, t.root).node!.id
+  wrote(
+    t.s.perform({
+      kind: "setNote",
+      node: t.root,
+      key: "人物/林晚",
+      summary: "trusting",
+      body: "She trusts the captain.",
+    }),
+  )
+  next = laid(t.s, { text: "The captain's lie comes out." }, t.root).node!.id
   await drain(t.s.prepareDream(next, true))
   assert.equal(t.dreams.length, 2)
   assert.equal(t.s.note(next, "人物/林晚").body, "She knows the captain lied.")
@@ -847,9 +918,25 @@ test("a sandbox dream merges two notes on one subject into one key", async () =>
       forget: ["青玉扣/白玉小剑符"],
     }),
   )
-  t.s.setNote(t.root, { key: "姜小白/保命法宝", summary: "a charm", body: "姜小白贴身带着一枚青玉扣。" })
-  t.s.setNote(t.root, { key: "青玉扣/白玉小剑符", summary: "a sword charm", body: "白玉小剑符能挡一击。" })
-  next = t.s.greet({ text: "青玉扣碎开，原来正是白玉小剑符。" }, t.root).node!.id
+  wrote(
+    t.s.perform({
+      kind: "setNote",
+      node: t.root,
+      key: "姜小白/保命法宝",
+      summary: "a charm",
+      body: "姜小白贴身带着一枚青玉扣。",
+    }),
+  )
+  wrote(
+    t.s.perform({
+      kind: "setNote",
+      node: t.root,
+      key: "青玉扣/白玉小剑符",
+      summary: "a sword charm",
+      body: "白玉小剑符能挡一击。",
+    }),
+  )
+  next = laid(t.s, { text: "青玉扣碎开，原来正是白玉小剑符。" }, t.root).node!.id
   await drain(t.s.prepareDream(next, true))
   assert.deepEqual(
     t.s.detail(next).notes.map((n) => n.key),
@@ -865,9 +952,11 @@ test("hindsight: an old note read in one step is rewritten in the next, resting 
       ? runCode('return await host.notes.read(["人物/阿七"])')
       : commit({ notes: [note("人物/阿七", "阿七不是船夫，是盐帮的眼线。", [t.root, next])] }),
   )
-  t.s.setNote(t.root, { key: "人物/阿七", summary: "boatman", body: "阿七是雾港的船夫。" })
-  const mid = t.s.greet({ text: "阿七摇船。" }, t.root).node!.id
-  next = t.s.greet({ text: "盐帮的人朝阿七点头。" }, mid).node!.id
+  wrote(
+    t.s.perform({ kind: "setNote", node: t.root, key: "人物/阿七", summary: "boatman", body: "阿七是雾港的船夫。" }),
+  )
+  const mid = laid(t.s, { text: "阿七摇船。" }, t.root).node!.id
+  next = laid(t.s, { text: "盐帮的人朝阿七点头。" }, mid).node!.id
   await drain(t.s.prepareDream(next, true))
   assert.equal(t.dreams.length, 2)
   assert.equal(t.s.note(next, "人物/阿七").body, "阿七不是船夫，是盐帮的眼线。")
@@ -877,8 +966,8 @@ test("hindsight: an old note read in one step is rewritten in the next, resting 
 
 test("a sandbox dream that commits {} is kept with no note changes", async () => {
   const t = dreamer(() => commit({}))
-  t.s.setNote(t.root, { key: "人物/林晚", summary: "guarded", body: "She counts exits." })
-  const next = t.s.greet({ text: "Nothing happens." }, t.root).node!.id
+  wrote(t.s.perform({ kind: "setNote", node: t.root, key: "人物/林晚", summary: "guarded", body: "She counts exits." }))
+  const next = laid(t.s, { text: "Nothing happens." }, t.root).node!.id
   const calls = await drain(t.s.prepareDream(next, true))
   assert.equal(t.s.log.nodes.get(next)!.dreamt, true)
   assert.equal(t.s.log.nodes.get(next)!.noteOps, undefined)
@@ -887,7 +976,7 @@ test("a sandbox dream that commits {} is kept with no note changes", async () =>
 
 test("a first dream can commit on step one without starting QuickJS", async () => {
   const t = dreamer(() => commit(keep("人物/林晚", "She counts exits.", [0])))
-  const next = t.s.greet({ text: "林晚 counts the exits." }, t.root).node!.id
+  const next = laid(t.s, { text: "林晚 counts the exits." }, t.root).node!.id
   const calls = await drain(t.s.prepareDream(next, true))
   assert.equal(t.dreams.length, 1)
   assert.ok(isDreamCode(t.dreams[0]))
@@ -914,9 +1003,11 @@ test("without tools, notes that fit are all shown in one answer", async () => {
   for (const opts of [{ model: { tools: false } }, { sandbox: false }]) {
     let next = NodeId.make(0)
     const t = dreamer(() => keep("人物/林晚", "She knows.", [next]), opts)
-    t.s.setNote(t.root, { key: "人物/林晚", summary: "guarded", body: "She counts exits." })
-    t.s.setNote(t.root, { key: "地点/雾港", summary: "a port", body: "It floods." })
-    next = t.s.greet({ text: "Later." }, t.root).node!.id
+    wrote(
+      t.s.perform({ kind: "setNote", node: t.root, key: "人物/林晚", summary: "guarded", body: "She counts exits." }),
+    )
+    wrote(t.s.perform({ kind: "setNote", node: t.root, key: "地点/雾港", summary: "a port", body: "It floods." }))
+    next = laid(t.s, { text: "Later." }, t.root).node!.id
     const calls = await drain(t.s.prepareDream(next, true))
     assert.equal(t.dreams.length, 1)
     const ask = asText(t.dreams[0])
@@ -950,8 +1041,8 @@ test("without tools, notes past the budget are picked first; rewriting an unpick
     ["地点/雾港", "y"],
     ["物件/铁钥匙", "z"],
   ] as const)
-    bad.s.setNote(bad.root, { key, summary: `about ${key}`, body: ch.repeat(12_000) })
-  next = bad.s.greet({ text: "The tide rises." }, bad.root).node!.id
+    wrote(bad.s.perform({ kind: "setNote", node: bad.root, key, summary: `about ${key}`, body: ch.repeat(12_000) }))
+  next = laid(bad.s, { text: "The tide rises." }, bad.root).node!.id
   await assert.rejects(drain(bad.s.prepareDream(next, true)), /rewritten without reading it whole first/)
   assert.equal(bad.s.log.nodes.get(next)!.dreamt, undefined, "partial refusal must not mark dreamt")
   assert.equal(bad.s.note(next, "人物/林晚").body, "x".repeat(12_000))
@@ -972,8 +1063,8 @@ test("without tools, notes past the budget are picked first; rewriting an unpick
     ["地点/雾港", "y"],
     ["物件/铁钥匙", "z"],
   ] as const)
-    t.s.setNote(t.root, { key, summary: `about ${key}`, body: ch.repeat(12_000) })
-  next2 = t.s.greet({ text: "The tide rises." }, t.root).node!.id
+    wrote(t.s.perform({ kind: "setNote", node: t.root, key, summary: `about ${key}`, body: ch.repeat(12_000) }))
+  next2 = laid(t.s, { text: "The tide rises." }, t.root).node!.id
   const calls = await drain(t.s.prepareDream(next2, true))
   assert.equal(t.dreams.length, 2)
   const [pick, answer] = t.dreams.map(asText)
@@ -1036,8 +1127,8 @@ test("step 4 end-to-end: free-RP card dreams, slides out of window, recalls note
         return defaultAnswer(doc, { options: [] })
       }),
   })
-  const root = s.greet({ text: "暮色四合。" }).node!.id
-  await Effect.runPromise(outcome(s.act(root, { text: "收下林晚的信物。" })))
+  const root = laid(s, { text: "暮色四合。" }).node!.id
+  await Effect.runPromise(outcome(s.perform({ kind: "advance", parent: root, input: { text: "收下林晚的信物。" } })))
   const t1 = s.log.head!
   // Dream writes the note on t1
   await drain(s.prepareDream(t1, true))
@@ -1047,14 +1138,14 @@ test("step 4 end-to-end: free-RP card dreams, slides out of window, recalls note
   )
 
   // Before sliding out of window: note is not dormant, so lookup does NOT run (0 cost)
-  await Effect.runPromise(outcome(s.act(t1, { text: "继续赶路。" })))
+  await Effect.runPromise(outcome(s.perform({ kind: "advance", parent: t1, input: { text: "继续赶路。" } })))
   const t2 = s.log.head!
   assert.equal(lookupCalls, 0)
   assert.equal(s.log.nodes.get(t2)!.recalledNotes, undefined)
 
   // Cross a boundary so t1 slides out of the active narrate window
-  const ch2 = s.greet({ text: "数月后，中秋将至。" }, t2, { boundary: true }).node!.id
-  await Effect.runPromise(outcome(s.act(ch2, { text: "去赴林晚的约。" })))
+  const ch2 = laid(s, { text: "数月后，中秋将至。" }, t2, { boundary: true }).node!.id
+  await Effect.runPromise(outcome(s.perform({ kind: "advance", parent: ch2, input: { text: "去赴林晚的约。" } })))
   const t3 = s.log.head!
 
   assert.equal(lookupCalls, 1)
@@ -1114,11 +1205,13 @@ test("step 4 decision model: dormant note joins lookupQuestions and delivers bod
         return defaultAnswer(doc, { options: [] })
       }),
   })
-  const root = s.greet({ text: "开局。" }).node!.id
-  s.setNote(root, { key: "约定/青玉扣", summary: "中秋茶楼信物", body: "青玉扣上刻着竹叶。" })
-  s.setNote(root, { key: "地点/北门", summary: "北门紧闭", body: "北门夜里落锁。" })
-  const ch2 = s.greet({ text: "第二章。" }, root, { boundary: true }).node!.id
-  await Effect.runPromise(outcome(s.act(ch2, { text: "摸出玉扣去茶楼。" })))
+  const root = laid(s, { text: "开局。" }).node!.id
+  wrote(
+    s.perform({ kind: "setNote", node: root, key: "约定/青玉扣", summary: "中秋茶楼信物", body: "青玉扣上刻着竹叶。" }),
+  )
+  wrote(s.perform({ kind: "setNote", node: root, key: "地点/北门", summary: "北门紧闭", body: "北门夜里落锁。" }))
+  const ch2 = laid(s, { text: "第二章。" }, root, { boundary: true }).node!.id
+  await Effect.runPromise(outcome(s.perform({ kind: "advance", parent: ch2, input: { text: "摸出玉扣去茶楼。" } })))
   const t = s.log.head!
 
   assert.equal(decisionCalls, 1)
@@ -1157,12 +1250,14 @@ test("lookup can read dormant notes in the sandbox and commit recallNotes", asyn
         return defaultAnswer(doc, { options: [] })
       }),
   })
-  const root = s.greet({ text: "开局。" }).node!.id
+  const root = laid(s, { text: "开局。" }).node!.id
   for (let i = 1; i <= 17; i++) {
-    s.setNote(root, { key: `笔记/n${i}`, summary: `摘要 ${i}`, body: `正文内容第 ${i} 条。` })
+    wrote(
+      s.perform({ kind: "setNote", node: root, key: `笔记/n${i}`, summary: `摘要 ${i}`, body: `正文内容第 ${i} 条。` }),
+    )
   }
-  const ch2 = s.greet({ text: "第二章。" }, root, { boundary: true }).node!.id
-  await Effect.runPromise(outcome(s.act(ch2, { text: "查第17条。" })))
+  const ch2 = laid(s, { text: "第二章。" }, root, { boundary: true }).node!.id
+  await Effect.runPromise(outcome(s.perform({ kind: "advance", parent: ch2, input: { text: "查第17条。" } })))
   const t = s.log.head!
 
   assert.equal(sawRunCode, true)
@@ -1193,18 +1288,20 @@ test("a probe assembling a valid nonempty DreamOutput from whole notes never adv
     return {notes:[{key:meta.key,summary:meta.summary,body:whole.body,turnRefs:whole.turnRefs}]}
   `),
   )
-  t.s.setNote(t.root, { key: "人物/林晚", summary: "guarded", body: "She knows." })
-  const next = t.s.greet({ text: LONG }, t.root).node!.id
+  wrote(t.s.perform({ kind: "setNote", node: t.root, key: "人物/林晚", summary: "guarded", body: "She knows." }))
+  const next = laid(t.s, { text: LONG }, t.root).node!.id
   await assert.rejects(drain(t.s.prepareDream(next)), /budget_exhausted: steps/)
   assert.equal(t.dreams.length, 8)
-  assert.match(JSON.stringify(t.dreams[7].prompt.at(-1)), /She knows.*Final step remaining/)
+  // the last step reads the probe before it, keeps every tool, and its own closing words say run_code will not run
+  assert.match(JSON.stringify(t.dreams[7].prompt.at(-2)), /She knows/)
+  assert.match(JSON.stringify(t.dreams[7].prompt.at(-1)), /last step: run_code will not run.*Call commit/)
   assert.deepEqual(
     t.dreams[7].tools?.map((t) => t.name),
-    ["commit"],
+    ["run_code", "commit"],
   )
   assert.equal(t.s.log.nodes.get(next)!.dreamt, undefined)
   assert.equal(t.s.log.nodes.get(next)!.noteOps, undefined)
-  assert.equal(t.s.prepareDream(t.s.greet({ text: "短句" }, next).node!.id), undefined)
+  assert.equal(t.s.prepareDream(laid(t.s, { text: "短句" }, next).node!.id), undefined)
 })
 
 test("dream covers the oldest contiguous prefix and only sees that prefix, including in host history", async () => {
@@ -1214,14 +1311,14 @@ test("dream covers the oldest contiguous prefix and only sees that prefix, inclu
     if (n === 1) {
       // Optional `{ kind: "inspect", value }` envelope is unwrapped transparently on the wire.
       assert.doesNotMatch(JSON.stringify(call.prompt.at(-1)), /"kind":"inspect"/)
-      if (dropTip) t.s.drop(second)
+      if (dropTip) wrote(t.s.perform({ kind: "drop", node: second }))
       return commit(keep("A", "First", [first]))
     }
     return commit(keep("B", "Second", [second]))
   })
-  t.s.greet({ text: "sibling" }, t.root)
-  const first = t.s.greet({ text: "OLD" + LONG }, t.root).node!.id
-  let second = t.s.greet({ text: "FUTURE" + LONG }, first).node!.id
+  laid(t.s, { text: "sibling" }, t.root)
+  const first = laid(t.s, { text: "OLD" + LONG }, t.root).node!.id
+  let second = laid(t.s, { text: "FUTURE" + LONG }, first).node!.id
   // Dropping tip `second` while the older prefix anchored at `first` is dreaming does not discard `first`'s commit.
   dropTip = true
   await drain(t.s.prepareDream(second))
@@ -1229,7 +1326,7 @@ test("dream covers the oldest contiguous prefix and only sees that prefix, inclu
   assert.doesNotMatch(JSON.stringify(t.dreams[1].prompt), /FUTURE/)
   assert.equal(t.s.log.nodes.get(first)!.dreamt, true)
   assert.equal(t.s.log.nodes.get(first)!.noteOps?.length, 1)
-  second = t.s.greet({ text: "FUTURE" + LONG }, first).node!.id
+  second = laid(t.s, { text: "FUTURE" + LONG }, first).node!.id
   dropTip = false
   await drain(t.s.prepareDream(second))
   assert.match(asText(t.dreams[2]), /FUTURE/)
@@ -1242,15 +1339,15 @@ test("dream covers the oldest contiguous prefix and only sees that prefix, inclu
 test("automatic failures wait for 8000 additional tokens on that branch; manual requests bypass backoff", async () => {
   let fail = true
   const t = stage(() => (fail ? "invalid" : {}))
-  const base = t.s.greet({ text: LONG }).node!.id
+  const base = laid(t.s, { text: LONG }).node!.id
   await assert.rejects(t.run(t.s.prepareDream(base)))
   assert.equal(t.s.prepareDream(base), undefined)
-  const short = t.s.greet({ text: "雨".repeat(6399) }, base).node!.id
+  const short = laid(t.s, { text: "雨".repeat(6399) }, base).node!.id
   assert.equal(t.s.prepareDream(short), undefined)
   fail = false
-  const sibling = t.s.greet({ text: LONG }, null).node!.id
+  const sibling = laid(t.s, { text: LONG }, null).node!.id
   await t.run(t.s.prepareDream(sibling))
-  const enough = t.s.greet({ text: "雨".repeat(6400) }, base).node!.id
+  const enough = laid(t.s, { text: "雨".repeat(6400) }, base).node!.id
   await t.run(t.s.prepareDream(enough))
   assert.equal(t.s.prepareDream(short), undefined)
   await t.run(t.s.prepareDream(short, true))
@@ -1261,19 +1358,19 @@ test("automatic failures wait for 8000 additional tokens on that branch; manual 
 test("a new boundary bypasses automatic dream backoff without 8000 new tokens", async () => {
   let broken = true
   const t = stage(() => (broken ? "invalid" : {}))
-  const root = t.s.greet({ text: LONG }).node!.id
+  const root = laid(t.s, { text: LONG }).node!.id
   await assert.rejects(t.run(t.s.prepareDream(root)))
   broken = false
-  const next = t.s.greet({ text: "下一章" }, root, { boundary: true }).node!.id
+  const next = laid(t.s, { text: "下一章" }, root, { boundary: true }).node!.id
   await t.run(t.s.prepareDream(next))
   assert.equal(t.s.log.nodes.get(next)!.dreamt, true)
 })
 
 test("a contiguous 32,000-token prefix includes its last whole turn and leaves the next one fresh", async () => {
   const t = stage(() => ({}))
-  const first = t.s.greet({ text: "雨".repeat(12800) }).node!.id
-  const end = t.s.greet({ text: "雪".repeat(12800) }, first).node!.id
-  const tail = t.s.greet({ text: "风" }, end).node!.id
+  const first = laid(t.s, { text: "雨".repeat(12800) }).node!.id
+  const end = laid(t.s, { text: "雪".repeat(12800) }, first).node!.id
+  const tail = laid(t.s, { text: "风" }, end).node!.id
   await t.run(t.s.prepareDream(tail))
   assert.equal(t.s.log.nodes.get(first)!.dreamt, undefined)
   assert.equal(t.s.log.nodes.get(end)!.dreamt, true)
@@ -1287,8 +1384,8 @@ test("a single oversized turn goes whole and alone and only a successful retry a
   let fail = true
   const t = stage(() => (fail ? "invalid" : keep("A", "First", [0])))
   const text = "开始" + "雨".repeat(26_000) + "结束"
-  const first = t.s.greet({ text }).node!.id
-  const next = t.s.greet({ text: "later scene" }, first).node!.id
+  const first = laid(t.s, { text }).node!.id
+  const next = laid(t.s, { text: "later scene" }, first).node!.id
   await assert.rejects(t.run(t.s.prepareDream(next)))
   assert.equal(t.s.log.nodes.get(first)!.dreamt, undefined)
   assert.equal(t.s.log.nodes.get(next)!.dreamt, undefined)

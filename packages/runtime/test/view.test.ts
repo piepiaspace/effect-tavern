@@ -1,3 +1,4 @@
+import { committed, laid } from "../support/perform.ts"
 import { beforeAll, test } from "vite-plus/test"
 import { CardId, HatId, PackId, ProductId, ResourceId } from "../src/ids.ts"
 // src/view.ts against the real thing: the documents a session sends for a turn, captured off a scripted model, hold
@@ -26,12 +27,12 @@ const scripted = fake((o) => {
 })
 const model = () => scripted
 const S = makeSession({ card: yandao, rows: () => player, model, runCodeModeEffect: bunRunCodeModeEffect })
-const root = S.greet(yandao.greetings[1]).node!.id
+const root = laid(S, yandao.greetings[1]).node!.id
 const calls = new Map<string, readonly Message[]>()
 beforeAll(async () => {
-  S.setField(root, [{ op: "replace", path: "/局势", value: 8 }])
+  committed(S.perform({ kind: "setField", node: root, patches: [{ op: "replace", path: "/局势", value: 8 }] }))
   await Effect.runPromise(
-    Stream.runForEach(S.act(root, { text: "", note: "继续" }), (e) =>
+    Stream.runForEach(S.perform({ kind: "advance", parent: root, input: { text: "", note: "继续" } }), (e) =>
       Effect.sync(() => {
         if (e.kind === "call" && !e.product) calls.set(e.phase, e.msgs)
       }),
@@ -94,13 +95,15 @@ test("the catalog view, the same block in the preview and the turn (#168)", asyn
     "field /foe  value",
     "field /bond  scale -30..100  cuts 0 8",
     "field /scene/place  value",
-    "field /scene/present  value",
-    "field /people  value",
+    "field /scene/present/*/name  value",
+    "field /scene/present/*/mood  steps calm | tense",
+    "field /people/*/name  value",
+    "field /people/*/note  value",
   ])
   assert.deepEqual(fields(await loadCard("yandao")), [
     "field /局势  gauge 0..10  cuts 6",
     "field /起点  steps 平静 | 血案",
-    "field /记事  value",
+    "field /记事/*  value",
   ])
   assert.deepEqual(openings(await loadCard("banxing"), player), ["greeting 0  {}  bands: -  windows: -"])
   assert.throws(() => view(yandao, player, { state: { 起点: "fight" } }))
@@ -278,10 +281,14 @@ test("the catalog view, the same block in the preview and the turn (#168)", asyn
     calls.clear()
     await Effect.runPromise(
       Stream.runForEach(
-        runtime.act(runtime.greet(card.greetings[0]).node!.id, {
-          text: "",
-          note: "继续",
-          invoke: [ResourceId.make("card:manual")],
+        runtime.perform({
+          kind: "advance",
+          parent: laid(runtime, card.greetings[0]).node!.id,
+          input: {
+            text: "",
+            note: "继续",
+            invoke: [ResourceId.make("card:manual")],
+          },
         }),
         (e) =>
           Effect.sync(() => {
@@ -376,7 +383,12 @@ test("the catalog view, the same block in the preview and the turn (#168)", asyn
     assert.match(first.stdout, /"aboard":false/)
     // JSON: the same report, stable keys
     const json = JSON.parse((await run("view", ferry, "--views", "--json")).stdout)
-    assert.deepEqual(Object.keys(json), ["card", "node", "at", "views"])
+    assert.deepEqual(Object.keys(json), ["card", "node", "at", "views", "empty"])
+    // before its opening the story is empty, and an inline view waits for a turn
+    assert.deepEqual(
+      json.empty.map((v: { id: string; mounted: boolean; reason?: string }) => [v.id, v.mounted, v.reason]),
+      [["ferry_hud", false, "not-on-empty"]],
+    )
     assert.deepEqual(
       json.views.map((v: { id: string; frame: unknown; residency?: string; mounted: boolean; reason?: string }) => [
         v.id,

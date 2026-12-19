@@ -1,7 +1,7 @@
 import type { CardId, NodeId, ResourceId } from "./ids.ts"
 // Source attribution and request-trace types for Prompt Tree preview and Inspector traces.
 // Browser-safe: imports types only from @effect-tavern/provider so runtime/layer/fragment stay pure.
-import type { CacheTtl } from "@effect-tavern/provider/src/call.ts"
+import type { CacheTtl } from "@effect-tavern/provider/src/cache.ts"
 import type { Format } from "@effect-tavern/provider/src/url.ts"
 import type { Cond } from "./cond.ts"
 
@@ -44,6 +44,8 @@ export interface SourceRef {
   rawText?: string
   nodeId?: NodeId
   summaryRange?: { from: number; to: number }
+  /** The nodes a story source covers: an interlude's run of steps. */
+  nodes?: { from: number; to: number }
 }
 
 export type SpanKind =
@@ -77,6 +79,7 @@ export type MessageSubzone =
   | "hat-head"
   | "summary"
   | "history"
+  | "interlude" // `<world_interlude>`: in the history, the steps between two exchanges; after the input, this turn's own
   | "hat-turn"
   | "input"
   | "context"
@@ -104,6 +107,7 @@ export interface MessageTrace {
   wholeMessage?: boolean
   source?: SourceRef
   spans: readonly Span[]
+  /** The cache breakpoint sent after this message (provider cache.ts `compileCache`): none when nothing is cached. */
   breakpoint?: { zone: "head" | "summary" | "history"; ttl?: CacheTtl }
 }
 

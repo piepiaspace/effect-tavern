@@ -1,38 +1,32 @@
-import { catalogSelectionHints, validateCatalogChanges } from "../state-catalog.ts"
-import { modelError } from "@effect-tavern/provider"
-import { mask, readFault } from "@effect-tavern/provider/src/fault.ts"
-import { NoModel } from "@effect-tavern/provider/src/providers.ts"
+import { modelError } from "@effect-tavern/provider/src/fault.ts"
 import { Effect, Schema } from "effect"
 import type { Assembly } from "../assembly.ts"
 import type { Card } from "../card.ts"
 import type { ContextEngine } from "../context-engine/index.ts"
-import { holds, type Cond } from "../cond.ts"
+import { holds } from "../cond.ts"
 import type { Derived, Node } from "../derived.ts"
 import { NodeId } from "../ids.ts"
-import { textOf as proseOf, type Input } from "../journal.ts"
+import { textOf as proseOf, type Input, type RecordFact } from "../journal.ts"
 import * as Log from "../log.ts"
 import { expand } from "../names.ts"
-import { recordAsk } from "../request.ts"
 import { Rejected } from "../rejected.ts"
+import type { Revision } from "../revision.ts"
 import type { Asked, Change, TheaterMode, Turn, TurnError } from "../session.ts"
-import { PostStageId, setStage, type StageKey, type StageRecord } from "../stage-state.ts"
+import { failed, PostStageId, setStage, type StageKey, type StageRecord } from "../stage-state.ts"
 import type { ObjectId } from "../storage.ts"
-import { applyPatch, mergeDraft, recordOutputSchema } from "../state.ts"
-import { compileTheaterSchema, isAutoTheater, theaterAsk, type Theater } from "../theater.ts"
+import { isAutoTheater, type Theater } from "../theater.ts"
+import { standingContextOf } from "../capabilities/prompt.ts"
+import { executeRecord, type EstablishedScene } from "../capabilities/record.ts"
+import { executeTheater } from "../capabilities/theater.ts"
+import { bound } from "./bind.ts"
 import { failedCall, type callsFor } from "./calls.ts"
 import type { Emit } from "./events.ts"
-import { stripMachinePreparation } from "./motifs.ts"
-import { unpolished, unrecordedTo, type RecordResult } from "./outcome.ts"
+import { unpolished, unrecordedTo } from "./outcome.ts"
 import type { Guarded, TurnSignal } from "./signal.ts"
 import type { StoryLog } from "./story.ts"
 
-export type Transition = Partial<Pick<Turn, "boundary" | "passage" | "end">>
+export type Transition = Partial<Pick<Turn, "boundary" | "passage" | "over">>
 export type Passage = NonNullable<Card["passages"]>[number]
-
-export const failed = (e: TurnError): StageRecord => {
-  const fault = readFault(e)
-  return { status: "failed", code: e instanceof NoModel ? e.code : fault.code, error: mask(fault.message) }
-}
 
 export const unreadable = (node: NodeId, cause: unknown) =>
   new Rejected({
@@ -57,21 +51,20 @@ export const sceneFor = (
   contextEngine: ContextEngine,
 ) => {
   const { held, chain, turnOf, commit } = story
-  const { ask, obj, resolveModel } = calls
   const { prepared } = A
   const card = prepared.card
   const compiledState = prepared.state
   const logic = prepared.logic
-  const layer = () => A.resolved
-  const layerTrace = () => A.trace
-  const packNames = () => A.packNames
-  const catalogs = () => A.catalogs
-  const L = () => A.lore
-  const named = (text: string) => expand(text, layer().names)
-  const theaters = () => layer().theaters
+  const layer = A.resolved
+  const layerTrace = A.trace
+  const packNames = A.packNames
+  const catalogs = A.catalogs
+  const L = A.lore
+  const theaters = layer.theaters
+  const named = (text: string) => expand(text, layer.names)
 
   const askedOf = (picks: readonly Pick<Theater, "id">[]): Asked[] =>
-    theaters()
+    theaters
       .filter((t) => picks.some((x) => x.id === t.id))
       .map(({ id, label, schema, surface, from }) => ({
         id,
@@ -81,92 +74,63 @@ export const sceneFor = (
         from,
       }))
 
+  /** What a node established, as record, the theaters and the storybook's cues read it: its prose with the player's
+   *  line beside it, or the facts its command set down. None when it has neither: what the player only meant is not
+   *  a scene. */
+  const established = (t: Turn): EstablishedScene | undefined => {
+    const text = proseOf(t.reply)
+    if (text) {
+      return {
+        kind: "prose",
+        prose: text,
+        playerLine: t.input.text,
+        ...(t.input.note !== undefined && { playerNote: t.input.note }),
+      }
+    }
+    return t.facts === undefined ? undefined : { kind: "facts", facts: t.facts }
+  }
+
   const project = (t: Turn): Node => derived.at(chain(t.id)).node()
-  const change = (c: Log.Change<Turn>): Change => {
+  /** A committed change as the session tells it, stamped with the revision its commit left. */
+  const change = (c: Log.Change<Turn> & { readonly revision: Revision }): Change => {
     const primary = c.node ?? c.nodes?.[0]
     return {
       head: c.head,
+      revision: c.revision,
       ...(c.dropped && { dropped: c.dropped }),
       ...(primary && { node: project(primary) }),
     }
   }
 
+  /** Record over the node's scene (capabilities/record.ts), on the story's compiled state and code, with its branch,
+   *  notes and evidence for Code Mode to read. */
   const record = (
     emit: Emit,
     signal: TurnSignal,
     path: readonly Turn[],
-    anchorNodeId: NodeId,
     context: Context,
     baseState: Schema.Json,
-    scene: Pick<Turn, "input" | "reply" | "deliveries" | "seed">,
-  ): Effect.Effect<RecordResult, TurnError> =>
-    Effect.gen(function* () {
-      if (compiledState.isEmpty) return { patches: [], events: [] }
-      const stateSignature = expand(compiledState.tsSignature, layer().names)
-      const normalize = logic?.hasNormalize
-        ? (next: Schema.Json, prev: Schema.Json) => logic.normalize(next, prev, scene.seed)
-        : undefined
-      // Code Mode scripts mutate a full state clone and return `FullNextState` directly (never through `mergeDraft`,
-      // which would double `x-fold: "append"` arrays or resurrect deleted dynamic keys).
-      const bakeFull = (nextState: Schema.Json | undefined, events: readonly string[]): RecordResult => {
-        const patches = compiledState.bakePatch(baseState, nextState ?? baseState, normalize)
-        validateCatalogChanges(compiledState, baseState, applyPatch(baseState, patches), catalogs(), (when) =>
-          holds(when as Cond, context),
-        )
-        return { patches, events }
-      }
-      // Zero-code `calls.obj` returns a `SparseDraft` merged over `baseState`.
-      const bakeDraft = (draftState: Schema.Json | undefined, events: readonly string[]): RecordResult => ({
-        patches: compiledState.bakePatch(
-          baseState,
-          draftState !== undefined ? mergeDraft(baseState, draftState, compiledState) : baseState,
-          normalize,
-        ),
-        events,
-      })
-      const model = yield* resolveModel("record", emit)
-      if (contextEngine.shouldUseRecordCodeMode(model)) {
-        return yield* contextEngine.runRecordCodeMode({
-          emit,
-          signal,
+    scene: Turn,
+  ): Effect.Effect<RecordFact, TurnError> =>
+    Effect.suspend(() => {
+      const est = established(scene)
+      if (compiledState.isEmpty || !est) return Effect.succeed({ patches: [], events: [] })
+      return executeRecord({
+        stateSpec: compiledState,
+        priorState: baseState,
+        scene: est,
+        standingContext: standingContextOf(layer, card, context),
+        catalogs,
+        context,
+        ...(scene.seed !== undefined && { seed: scene.seed }),
+        ...(logic && { logic }),
+        history: {
           path,
           notes: derived.at(path).notes(),
-          anchorNodeId,
-          seed: scene.seed ?? 0,
-          context,
-          baseState,
-          stateSignature: [
-            stateSignature,
-            catalogSelectionHints(compiledState, catalogs(), (when) => holds(when as Cond, context)),
-          ]
-            .filter(Boolean)
-            .join("\n"),
-          input: scene.input,
-          prose: proseOf(scene.reply),
-          bake: bakeFull,
-          resolvedModel: model,
-        })
-      }
-      const isOpen = (when: unknown) => holds(when as Cond, context)
-      const schema = recordOutputSchema(compiledState, catalogs(), isOpen)
-      const msgs = ask(
-        context,
-        scene.input,
-        recordAsk({
-          state: JSON.stringify(baseState),
-          schema: stateSignature,
-          prose: proseOf(scene.reply),
-        }),
-      )
-      let settled: RecordResult = { patches: [], events: [] }
-      yield* obj(emit, "record", schema as Schema.Codec<unknown>, msgs, {
-        resolved: model,
-        validate: (value) => {
-          const raw = value as { state?: Schema.Json; events?: readonly string[] }
-          settled = bakeDraft(raw.state, raw.events ?? [])
+          evidence: contextEngine.evidence,
+          ...(contextEngine.runCodeModeEffect && { runCodeModeEffect: contextEngine.runCodeModeEffect }),
         },
-      })
-      return settled
+      }).pipe(bound(calls, emit, signal))
     })
 
   const sceneContext = (path: readonly Turn[], node: Turn) => {
@@ -182,33 +146,28 @@ export const sceneFor = (
       pre,
       context,
       needsRecord: !compiledState.isEmpty,
-      theaters: theaters().filter(isAutoTheater),
+      theaters: theaters.filter(isAutoTheater),
     }
   }
 
   const theater = (
     emit: Emit,
     t: Theater,
-    scene: Pick<Turn, "input" | "reply" | "deliveries">,
+    scene: EstablishedScene,
     { context }: Pick<ReturnType<typeof sceneContext>, "context">,
     mode: TheaterMode,
   ) =>
-    Effect.gen(function* () {
-      if (mode === "auto" && t.when && !holds(t.when, context)) return {}
-      const compiled = compileTheaterSchema(t, catalogs(), context)
-      if (!compiled) return {}
-      const msgs = ask(context, scene.input, {
-        stage: "record",
-        state: compiledState.isEmpty
-          ? undefined
-          : JSON.stringify(compiledState.visibleState(context.state as Schema.Json)),
-        asks: [`${t.id}: ${theaterAsk(t, context)}`],
-        prose: proseOf(scene.reply),
-      })
-      const schema = Schema.Struct({ [t.id]: compiled as Schema.Codec<unknown> })
-      const out = yield* obj(emit, "record", schema, msgs, { product: t.id, asks: askedOf([t]), mode })
-      return { [t.id]: out[t.id] }
+    executeTheater({
+      theater: t,
+      scene,
+      mode,
+      context,
+      ...(!compiledState.isEmpty && { visibleState: compiledState.visibleState(context.state as Schema.Json) }),
+      catalogs,
+      standingContext: standingContextOf(layer, card, context),
+      asks: askedOf([t]),
     }).pipe(
+      bound(calls, emit),
       Effect.catchDefect((cause) => {
         const error = modelError(cause)
         return emit({
@@ -220,43 +179,34 @@ export const sceneFor = (
       }),
     )
 
-  const descendantsOf = (log: Log.Log<Turn>, nodeId: NodeId): NodeId[] => {
-    const seen = new Set<NodeId>([nodeId])
-    const after: NodeId[] = []
-    for (const t of [...log.nodes.values()].sort((a, b) => a.id - b.id)) {
-      if (t.parent !== null && seen.has(t.parent)) {
-        seen.add(t.id)
-        after.push(t.id)
-      }
-    }
-    return after
-  }
-
   const stageWrite = (node: Turn) =>
     Log.replace(held.log, { ...node, stageRevision: (turnOf(node.id).stageRevision ?? 0) + 1 })
 
+  /** One node rewritten in place. `fold`: the change moves what the node folds to, so every node after it folds
+   *  anew; their stored bytes stay as they are (the fold's caches key on the state each stands on) and the change
+   *  names them `invalidated` for a client to read again. */
   const amend = (
     nodeId: NodeId,
-    reduce: (
-      t: Turn,
-    ) => { readonly node: Turn; readonly fold: boolean; readonly bodies?: ReadonlyMap<ObjectId, string> } | undefined,
+    reduce: (t: Turn) =>
+      | {
+          readonly node: Turn
+          readonly fold: boolean
+          readonly bodies?: ReadonlyMap<ObjectId, string>
+          /** The background's own keeping (motifs, a handoff, a dream): nothing a reader paints, the revision stands. */
+          readonly quiet?: true
+        }
+      | undefined,
     emit?: Emit,
   ): Change | undefined => {
     const r = reduce(turnOf(nodeId))
     if (!r) return undefined
-    const target = r.fold ? stripMachinePreparation(r.node) : r.node
-    const bumped = emit ? { ...target, stageRevision: (turnOf(target.id).stageRevision ?? 0) + 1 } : target
-    const invalidated = r.fold ? descendantsOf(held.log, nodeId) : []
-    const updated: Turn[] = [bumped]
-    if (r.fold && invalidated.length) {
-      for (const id of invalidated) {
-        const cur = turnOf(id)
-        const cleaned = stripMachinePreparation(cur, { stripActiveKnots: true })
-        if (cleaned !== cur) updated.push(cleaned)
-      }
-    }
-    const next = Log.replaceMany(held.log, updated)
-    const c = change(commit(emit, next, r.bodies))
+    // the node's own motifs were drawn from the scene it folded to; a fold moves it, so they go (the next prepare draws
+    // them again). Nothing after the node is touched.
+    const { motifs: _stale, ...unprepared } = r.node
+    const node = r.fold && r.node.motifs !== undefined ? unprepared : r.node
+    const bumped = emit ? { ...node, stageRevision: (turnOf(nodeId).stageRevision ?? 0) + 1 } : node
+    const invalidated = r.fold ? Log.descendants(held.log, nodeId) : []
+    const c = change(commit(emit, Log.replace(held.log, bumped), r.bodies, r.quiet))
     return invalidated.length ? { ...c, invalidated } : c
   }
 
@@ -284,14 +234,14 @@ export const sceneFor = (
   const saveTheaters = (emit: Emit, nodeId: NodeId, got: Turn["theaters"]) =>
     patch(emit, nodeId, (t) => ({ ...t, theaters: { ...t.theaters, ...got } }))
 
+  /** A leaf's `over` as the card's `over` holds on what it folds to now; a passage's `end` stands as it landed. */
   const closeScene = (node: Turn): Turn => {
-    if ((!card.over && !node.beforeOver) || Log.children(held.log, node.id).length) return node
-    const settled = derived.at([...chain(node.parent), node])
-    if (settled.isOver()) return node.end === "over" ? node : { ...node, end: "over", beforeOver: node.end }
-    if (node.end !== "over") return node
-    const { beforeOver, ...rest } = node
-    if (beforeOver) return { ...rest, end: beforeOver }
-    return node.passage ? node : { ...rest, end: node.stages?.narrate?.status === "failed" ? "truncated" : "end" }
+    if (node.over === "passage" || Log.children(held.log, node.id).length) return node
+    const over = !!card.over && derived.at([...chain(node.parent), node]).isOver()
+    if (over === (node.over === "rule")) return node
+    if (over) return { ...node, over: "rule" }
+    const { over: _, ...rest } = node
+    return rest
   }
 
   const declined = (t: Turn, stage: PostStageId): { node: Turn; fold: boolean } | undefined => {
@@ -321,7 +271,7 @@ export const sceneFor = (
 
   const passageAt = (nodeId: NodeId): Passage | undefined => {
     const node = turnOf(nodeId)
-    if (!card.passages?.length || node.end === "over" || node.passage) return undefined
+    if (!card.passages?.length || node.over || node.passage) return undefined
     if ((node.parent === null && !node.input.text) || Log.children(held.log, nodeId).length) return undefined
     const context = derived.at(chain(nodeId)).context()
     return card.passages.find((p) => holds(p.when, context))
@@ -344,6 +294,7 @@ export const sceneFor = (
     L,
     named,
     theaters,
+    established,
     project,
     change,
     sceneContext,

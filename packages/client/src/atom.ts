@@ -1,5 +1,5 @@
 // The client's state engine: effect/reactivity's Atom + AtomRegistry surface (make, keepAlive, registry.get/set/
-// update/subscribe) on Solid 2 signals, so store.ts and its readers keep their shape with one reactive system in the
+// update/subscribe) on Solid 2 signals, so the state modules (turn-state.ts, library.ts and their kin) and their readers keep their shape with one reactive system in the
 // page. An atom is its own tracked getter: `make(v)` is a signal, `make(get => …)` a memo whose `get` tracks. Everything
 // lives under one root owned by no component, for the page's life, as the registry did.
 import {

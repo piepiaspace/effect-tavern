@@ -2,7 +2,7 @@
 # Demonstrates: a state tree with x-bands + meta.* (ratio/band/bandLabel), card logic + derived.*,
 # a side dock that follows the host's light and dark, an inline per-turn view with a fixed look of its own,
 # a theater's structured value, and tavern.fill().
-# Verified by packages/runtime/test/status-view.test.ts with zero errors and zero warnings.
+# Verified by packages/runtime/test/card-examples.test.ts with zero errors and zero warnings.
 # Pictures (catalogs, bundled files, tavern.media(), lightbox) are shown by samples/ferry, which carries its own.
 id: status-view
 title: 雪线小屋
@@ -308,7 +308,7 @@ views:
         document.documentElement.style.colorScheme = snap.theme.scheme
         const voices = Array.isArray(snap.value) ? (snap.value as { who: string; says: string }[]) : []
         set.dataset.live = String(snap.view.latest)
-        set.style.setProperty("--tune", String(((snap.turn.number * 37) % 100) / 100))
+        set.style.setProperty("--tune", String((((snap.turn?.number ?? 0) * 37) % 100) / 100))
         document.getElementById("tag")!.textContent = `窗外${snap.state.weather ?? ""}`
         list.replaceChildren(
           ...voices.map((v) => {

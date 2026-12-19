@@ -3,7 +3,7 @@
 // server (never importing packages/client). A stage is named by its phase id, as the Inspector's row names it; numbers are
 // the Inspector's glyphs (↑ ↓ ↻ +), never words. The banner, a host that did not start and a log file that cannot be
 // written are the host's own lines (`host`).
-import type { ObservedAction } from "../turn.ts"
+import type { ObservedAction } from "@effect-tavern/runtime/src/story-turn.ts"
 import type { Lang } from "../term/index.ts"
 
 /** What a turn's line calls the action: its kind, or "theater" for a theater product asked for on a node. */

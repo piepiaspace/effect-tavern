@@ -7,7 +7,7 @@ import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { open } from "../src/data.ts"
 import { checkpointObject, checkpointValue } from "../src/checkpoint.ts"
-// v17 → v18 (sqlite.ts `migrateTurnStages`): every pair of the old settlement
+// v17 → v18 (sqlite-schema.ts `migrateTurnStages`): every pair of the old settlement
 // and passage statuses becomes the node's stage outcomes, a running one ("pending") none; the five old keys and the
 // "cap" end are gone; the rest of the node and the calls filed under it stay as they were.
 
@@ -41,12 +41,12 @@ test("v25 libraries receive the v26 routing and stage cleanup", () => {
     db.query("insert into node(story,id,parent,json) values(1,1,0,?)").run(
       JSON.stringify({ id: 1, parent: 0, stages: { check: { status: "committed" } } }),
     )
-    db.exec("alter table story drop column dreaming; pragma user_version=25")
+    db.exec("alter table story drop column policy; alter table story drop column budget; pragma user_version=25")
     db.close()
     open(file).close()
     const after = new Database(file)
     try {
-      assert.equal(after.query("pragma user_version").values()[0][0], 32)
+      assert.equal(after.query("pragma user_version").values()[0][0], 33)
       assert.deepEqual(JSON.parse((after.query("select json from routing").get() as { json: string }).json), {
         default: model,
         stages: { record: model },
@@ -57,10 +57,12 @@ test("v25 libraries receive the v26 routing and stage cleanup", () => {
         parent: null,
         stages: { record: { status: "committed" } },
         theaters: { aside: "legacy output" },
+        proseStatus: "omitted",
       })
       assert.deepEqual(JSON.parse((after.query("select json from node where id = 1").get() as { json: string }).json), {
         id: 1,
         parent: 0,
+        proseStatus: "omitted",
       })
     } finally {
       after.close()
@@ -115,8 +117,8 @@ const want = (settlement: (typeof SETTLEMENT)[number], passage: (typeof PASSAGE)
       : passage === "failed"
         ? { status: "failed", ...(settlement === "failed" && { error: "record unavailable" }) }
         : undefined
-  const stages = { ...(record && { record }), ...(p && { passage: p }) }
-  return Object.keys(stages).length ? stages : undefined
+  // and v33 marks the turn's lookup settled (sqlite-causal-nodes.ts)
+  return { ...(record && { record }), ...(p && { passage: p }), lookup: { status: "committed" } }
 }
 
 test("v17 → v18: every old settlement and passage status becomes the node's stage outcomes, and the calls stay", () => {
@@ -141,12 +143,12 @@ test("v17 → v18: every old settlement and passage status becomes the node's st
         JSON.stringify({ phase: "record" }),
       )
     })
-    db.exec("alter table story drop column dreaming; pragma user_version = 17")
+    db.exec("alter table story drop column policy; alter table story drop column budget; pragma user_version = 17")
     db.close()
 
     open(file).close()
     const after = new Database(file)
-    assert.equal(after.query("pragma user_version").values()[0][0], 32)
+    assert.equal(after.query("pragma user_version").values()[0][0], 33)
     const rows = after.query("select id, json from node where story = 1 order by id").all() as {
       id: number
       json: string
@@ -161,7 +163,7 @@ test("v17 → v18: every old settlement and passage status becomes the node's st
         "passageStatus",
       ])
         assert.equal(key in t, false, `${id} ${key}`)
-      assert.equal(t["end"], "end", `${id}`)
+      assert.equal(t["proseStatus"], "generated", `${id}`)
       assert.ok(!json.includes('"pending"'), json)
       if (id === 0) continue
       const [s, p] = pairs[id - 1]
@@ -217,12 +219,12 @@ test("v28 libraries lose the director whole: the card's spec, a node's notebook 
         stages: { direct: { status: "failed" }, record: { status: "committed" } },
       }),
     )
-    db.exec("alter table story drop column dreaming; pragma user_version=28")
+    db.exec("alter table story drop column policy; alter table story drop column budget; pragma user_version=28")
     db.close()
     open(file).close()
     const after = new Database(file)
     try {
-      assert.equal(after.query("pragma user_version").values()[0][0], 32)
+      assert.equal(after.query("pragma user_version").values()[0][0], 33)
       const { director: _, ...kept } = card
       assert.deepEqual(JSON.parse((after.query("select json from card").get() as { json: string }).json), kept)
       // the anchor is cut the same way: the card stays clean against it, and the old body is collected
@@ -234,40 +236,14 @@ test("v28 libraries lose the director whole: the card's spec, a node's notebook 
       const node = (id: number) =>
         JSON.parse((after.query("select json from node where id = ?").get(id) as { json: string }).json)
       // director, notebook, direction, and direct stage are all stripped
-      assert.deepEqual(node(0), { id: 0, parent: null })
-      assert.deepEqual(node(1), { id: 1, parent: 0, motifs: ["灯影"], stages: { record: { status: "committed" } } })
-    } finally {
-      after.close()
-    }
-  } finally {
-    rmSync(dir, { recursive: true, force: true })
-  }
-})
-
-test("v29 libraries receive the v30 story dreaming switch, null: the card's", () => {
-  const dir = mkdtempSync(join(tmpdir(), "tavern-v29-dreaming-"))
-  const file = join(dir, "tavern.db")
-  try {
-    open(file).close()
-    const db = new Database(file)
-    db.query("insert into story(id,card,head,next,updated) values(1,'old',0,1,1)").run()
-    db.exec("alter table story drop column dreaming; pragma user_version=29")
-    db.close()
-    const data = open(file)
-    try {
-      assert.equal(data.stories.get(StoryId.make(1))?.dreaming, null)
-      assert.equal(data.stories.patch(StoryId.make(1), { dreaming: false }, false)?.dreaming, false)
-    } finally {
-      data.close()
-    }
-    const after = new Database(file)
-    try {
-      assert.equal(after.query("pragma user_version").values()[0][0], 32)
-      const cols = after
-        .query("select name, type, dflt_value from pragma_table_info('story') where name = 'dreaming'")
-        .all()
-      assert.deepEqual(cols, [{ name: "dreaming", type: "INTEGER", dflt_value: null }])
-      assert.equal((after.query("select dreaming from story where id = 1").get() as { dreaming: number }).dreaming, 0)
+      assert.deepEqual(node(0), { id: 0, parent: null, proseStatus: "omitted" })
+      assert.deepEqual(node(1), {
+        id: 1,
+        parent: 0,
+        motifs: ["灯影"],
+        stages: { record: { status: "committed" } },
+        proseStatus: "omitted",
+      })
     } finally {
       after.close()
     }

@@ -1,0 +1,8 @@
+{
+  // the package's source runs in a browser, the WebView app and Bun alike: no runtime's globals are assumed (dev.ts, a
+  // developer's machine's, is the package's own with Bun's)
+  "extends": "../tsconfig.json",
+  "compilerOptions": { "types": [] },
+  "include": ["./**/*.ts"],
+  "exclude": ["dev.ts"]
+}

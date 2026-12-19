@@ -1,9 +1,13 @@
 // Library queries shared with the read-only doctor command.
 import { run, type Step } from "./sqlite-batch.ts"
+
+export type Row = Record<string, unknown>
+export const parse = <T>(r: Row | null): T | undefined => (r ? (JSON.parse(r["json"] as string) as T) : undefined)
+
 export const STORY_ROW =
-  "select s.id, s.card, s.persona, s.pack, s.yields, s.dreaming, s.title, c.title as cardTitle from story s left join card c on c.id = s.card where s.id = ?"
+  "select s.id, s.card, s.persona, s.pack, s.yields, s.policy, s.budget, s.title, c.title as cardTitle from story s left join card c on c.id = s.card where s.id = ?"
 const STORY_LIST_COLS =
-  "select s.id, s.card, s.title, s.starred, s.persona, s.pack, s.dreaming, s.updated, s.turns, s.last_input as last from story s"
+  "select s.id, s.card, s.title, s.starred, s.persona, s.pack, s.policy, s.budget, s.updated, s.turns, s.last_input as last from story s"
 /** All stories in display order (uses `story_updated_id`). */
 export const STORY_LIST = `${STORY_LIST_COLS} order by s.updated desc, s.id desc`
 /** One card's stories in display order (uses `story_card_updated`). */
@@ -19,7 +23,7 @@ export const unreachableBeforeNotes =
 export const unreachable = `${unreachableBeforeNotes} and not exists (select 1 from note_ref where hash = blob.hash)`
 
 export function gcSteps(pages = 64, unreachable_ = unreachable): Step[] {
-  const steps: Step[] = [{ mode: "exec", sql: `delete from blob where ${unreachable_}` }]
+  const steps: Step[] = [run(`delete from blob where ${unreachable_}`)]
   if (Number.isSafeInteger(pages) && pages > 0) steps.push({ mode: "exec", sql: `pragma incremental_vacuum(${pages})` })
   return steps
 }

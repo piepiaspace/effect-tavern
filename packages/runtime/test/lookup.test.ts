@@ -1,3 +1,4 @@
+import { laid } from "../support/perform.ts"
 import { test } from "vite-plus/test"
 import { PackId, ResourceId } from "../src/ids.ts"
 import assert from "node:assert/strict"
@@ -59,8 +60,8 @@ const fixture = (
     decision,
     runCodeModeEffect: bunRunCodeModeEffect,
   })
-  const g = S.greet({ text: opening }).node!
-  const go = (s: ReturnType<typeof S.act>) =>
+  const g = laid(S, { text: opening }).node!
+  const go = (s: ReturnType<typeof S.perform>) =>
     Effect.runPromise(
       outcome(
         s.pipe(
@@ -99,7 +100,7 @@ test("A standing card face exposes sections on turn one", async () => {
   }
   const tail = { id: "closing", activation: "always", at: "tail", text: "Close the scene." } as const
   const f = fixture([atlas, growing, tail], () => deliver(["card:atlas#dock"]))
-  const first = await f.go(f.S.act(f.g.id, { text: "visit the docks" }))
+  const first = await f.go(f.S.perform({ kind: "advance", parent: f.g.id, input: { text: "visit the docks" } }))
   const lookup = JSON.stringify(f.lookup[0].prompt)
   assert.ok(lookup.includes("resident: sections only") && lookup.includes("card:atlas#dock"))
   assert.ok(!lookup.includes(tail.text))
@@ -120,12 +121,12 @@ test("A standing card face exposes sections on turn one", async () => {
         return defaultAnswer(readStage(o))
       }),
   })
-  const next = await f.go(reopened.act(first.id, { text: "continue" }))
+  const next = await f.go(reopened.perform({ kind: "advance", parent: first.id, input: { text: "continue" } }))
   assert.deepEqual(next.deliveries, [])
   assert.deepEqual(next.read, [])
   assert.doesNotMatch(seen.join(" "), /Standing atlas body|Dock coordinates|First clue|Last clue/)
   assert.deepEqual(reopened.log.nodes.get(first.id)!.deliveries, first.deliveries)
-  const replay = await f.go(reopened.reword(first.id))
+  const replay = await f.go(reopened.perform({ kind: "reword", node: first.id }))
   assert.deepEqual(replay.deliveries, first.deliveries)
 })
 
@@ -144,7 +145,9 @@ test("Multi-hop follows run_code inspect then commit", async () => {
     "opening",
     true,
   )
-  const t = await f.go(f.S.act(f.g.id, { text: "about a", note: "look carefully" }))
+  const t = await f.go(
+    f.S.perform({ kind: "advance", parent: f.g.id, input: { text: "about a", note: "look carefully" } }),
+  )
   assert.equal(f.lookup.length, 2)
   assert.deepEqual(
     t.read.map((d) => d.id),
@@ -157,7 +160,7 @@ test("Multi-hop follows run_code inspect then commit", async () => {
   const trace = f.calls.find((c) => c.phase === "lookup")!.out as { trace: { calls: unknown[] }[] }
   assert.equal(trace.trace.flatMap((s) => s.calls).length, 2)
   assert.match(JSON.stringify(trace.trace[0]?.calls[0]), /"detail":\{"calls"/)
-  const reword = await f.go(f.S.reword(t.id))
+  const reword = await f.go(f.S.perform({ kind: "reword", node: t.id }))
   assert.equal(f.lookup.length, 2)
   assert.deepEqual(reword.deliveries, t.deliveries)
 })
@@ -174,22 +177,26 @@ test("The journal keeps both versions if lookup reads layer 1 before the gate of
     ],
     () => deliver(["card:layered"]),
   )
-  const t = await f.go(f.S.act(f.g.id, { text: "find" }))
+  const t = await f.go(f.S.perform({ kind: "advance", parent: f.g.id, input: { text: "find" } }))
   assert.deepEqual(
     t.deliveries.map((d) => d.text),
     ["BASE", "BASE\n\nDEEP"],
   )
   assert.equal(t.deliveries[1].superseded, t.deliveries[0].revision)
-  const edited = await f.go(f.S.edit(t.id, { input: { text: "find", invoke: [ResourceId.make("card:layered")] } }))
+  const edited = await f.go(
+    f.S.perform({ kind: "edit", node: t.id, input: { text: "find", invoke: [ResourceId.make("card:layered")] } }),
+  )
   assert.deepEqual(edited.deliveries, t.deliveries) // keep both revisions, their order and superseded evidence
 
-  assert.deepEqual((await f.go(f.S.reword(t.id))).deliveries, t.deliveries)
+  assert.deepEqual((await f.go(f.S.perform({ kind: "reword", node: t.id }))).deliveries, t.deliveries)
 })
 
 test("Adding a player pin to an automatically delivered resource does not append the same version again", async () => {
   const f = fixture([{ ...lore("shared"), activation: "always", access: { model: true, player: true } }], () => done)
-  const t = await f.go(f.S.act(f.g.id, { text: "go" }))
-  const edited = await f.go(f.S.edit(t.id, { input: { text: "go", invoke: [ResourceId.make("card:shared")] } }))
+  const t = await f.go(f.S.perform({ kind: "advance", parent: f.g.id, input: { text: "go" } }))
+  const edited = await f.go(
+    f.S.perform({ kind: "edit", node: t.id, input: { text: "go", invoke: [ResourceId.make("card:shared")] } }),
+  )
   assert.equal(t.deliveries.length, 0)
   assert.deepEqual(edited.deliveries, t.deliveries)
 })
@@ -211,7 +218,7 @@ test("Recoverable permission errors return to the model; forbidden text never re
     "opening",
     true,
   )
-  const t = await f.go(f.S.act(f.g.id, { text: "find" }))
+  const t = await f.go(f.S.perform({ kind: "advance", parent: f.g.id, input: { text: "find" } }))
   assert.deepEqual(t.read, [{ id: "a", layer: 1 }])
   assert.ok(JSON.stringify(f.lookup[1].prompt).includes("unavailable"))
   assert.ok(!JSON.stringify(f.lookup).includes("LOCKED BODY"))
@@ -232,7 +239,7 @@ test("A huge catalog is incomplete: the first request carries the counts by sour
     (_, n) => (n === 0 ? runCode('return await host.lore.search("shared")') : deliver([])),
     () => never,
   )
-  await f.go(f.S.act(f.g.id, { text: "shared hook" }))
+  await f.go(f.S.perform({ kind: "advance", parent: f.g.id, input: { text: "shared hook" } }))
   assert.equal(asked, 0)
   assert.ok(!f.calls.some((c) => c.via))
   const first = JSON.stringify(f.lookup[0])
@@ -252,7 +259,7 @@ test("A complete catalog at its character bound still keeps the first request un
     title: `${title}.`,
   }))
   const f = fixture(wide, () => done)
-  await f.go(f.S.act(f.g.id, { text: "find" }))
+  await f.go(f.S.perform({ kind: "advance", parent: f.g.id, input: { text: "find" } }))
   const first = JSON.stringify(f.lookup[0])
   assert.ok(
     first.includes(`Available (${n}, complete):`) && first.includes(`card:wide${String(n - 1).padStart(3, "0")}`),
@@ -269,7 +276,7 @@ test("Infinite inspect loop is bounded at maxSteps=4", async () => {
     "opening",
     true,
   )
-  const t = await f.go(f.S.act(f.g.id, { text: "find" }))
+  const t = await f.go(f.S.perform({ kind: "advance", parent: f.g.id, input: { text: "find" } }))
   assert.equal(f.lookup.length, 4)
   assert.equal(t.deliveries.length, 0)
   assert.equal((f.calls.find((c) => c.phase === "lookup")!.out as { status: string }).status, "budget_exhausted")
@@ -277,7 +284,7 @@ test("Infinite inspect loop is bounded at maxSteps=4", async () => {
 
 test("lookup can commit directly against the native schema even with a complete catalog", async () => {
   const f = fixture(entries, () => deliver(["card:a", "card:a"]))
-  const t = await f.go(f.S.act(f.g.id, { text: "find" }))
+  const t = await f.go(f.S.perform({ kind: "advance", parent: f.g.id, input: { text: "find" } }))
   assert.equal(f.lookup.length, 1)
   const tools = f.lookup[0].tools
   assert.deepEqual(
@@ -294,20 +301,20 @@ test("lookup can commit directly against the native schema even with a complete 
   assert.deepEqual(out["budget"], { maxSteps: 4, stepTimeoutMs: 60000, timeoutMs: 90000, maxTotalOutputTokens: 8192 })
 })
 
-test("only commit is offered after the penultimate probe, even after text and a rejected commit", async () => {
+test("the last step keeps run_code on the wire and says it will not run, even after text and a rejected commit", async () => {
   const f = fixture(entries, (o, n) => {
     if (n === 0) return { text: "thinking" }
     if (n === 1) return deliver(["card:none"])
     if (n === 2) return runCode('return {deliver:["card:b"]}')
     assert.match(JSON.stringify(o.prompt), /invalid_commit/)
-    assert.match(JSON.stringify(o.prompt.at(-1)), /Final step remaining.*commit/)
+    assert.match(JSON.stringify(o.prompt.at(-1)), /last step: run_code will not run.*Call commit/)
     assert.deepEqual(
       o.tools?.map((t) => t.name),
-      ["commit"],
+      ["run_code", "commit"],
     )
     return deliver(["card:a"])
   })
-  const t = await f.go(f.S.act(f.g.id, { text: "find" }))
+  const t = await f.go(f.S.perform({ kind: "advance", parent: f.g.id, input: { text: "find" } }))
   assert.deepEqual(
     t.deliveries.map((d) => d.resourceId),
     ["card:a"],
@@ -322,7 +329,7 @@ test("a probe never delivers, even if its result has a valid commit shape", asyn
     'return {kind:"commit",value:{deliver:["card:a"]}}',
   ]) {
     const f = fixture(entries, (_, n) => (n === 3 ? { text: "done" } : runCode(code)))
-    const t = await f.go(f.S.act(f.g.id, { text: "find" }))
+    const t = await f.go(f.S.perform({ kind: "advance", parent: f.g.id, input: { text: "find" } }))
     assert.deepEqual(t.deliveries, [])
     assert.match(t.stages?.lookup?.error ?? "", /budget_exhausted: steps/)
     const out = f.calls.find((c) => c.phase === "lookup")!.out as Record<string, unknown>
@@ -349,7 +356,7 @@ test("A failed lookup degrades in place: the turn lands and marks the stage fail
   const f = fixture(entries, () => {
     throw new Error("lookup transport failed")
   })
-  const degraded = await f.go(f.S.act(f.g.id, { text: "find" }))
+  const degraded = await f.go(f.S.perform({ kind: "advance", parent: f.g.id, input: { text: "find" } }))
   assert.equal(f.S.log.nodes.size, 2)
   assert.equal(degraded.stages?.lookup?.status, "failed")
   assert.match(degraded.stages?.lookup?.error ?? "", /lookup transport failed/)
@@ -566,7 +573,7 @@ test("Session: a locked entry's sections are neither readable nor searchable", a
     "opening",
     true,
   )
-  const t1 = await f.go(f.S.act(f.g.id, { text: "who keeps the light" }))
+  const t1 = await f.go(f.S.perform({ kind: "advance", parent: f.g.id, input: { text: "who keeps the light" } }))
   assert.ok(JSON.stringify(f.lookup[1].prompt).includes("unavailable"))
   assert.ok(!JSON.stringify(f.lookup).includes("VAULT SECRET"))
   assert.ok(!JSON.stringify(f.lookup[2].prompt.at(-1)).includes("card:vault"))
@@ -574,7 +581,7 @@ test("Session: a locked entry's sections are neither readable nor searchable", a
     t1.deliveries.map((d) => d.resourceId),
     ["card:mira"],
   )
-  await f.go(f.S.act(t1.id, { text: "tell me about her past" }))
+  await f.go(f.S.perform({ kind: "advance", parent: t1.id, input: { text: "tell me about her past" } }))
   assert.equal(f.lookup.length, 4)
   assert.ok(JSON.stringify(f.lookup[3].prompt).includes("Sections: card:mira#past"))
   const narrated = f.calls.filter((c) => c.phase === "narrate").map((c) => JSON.stringify(c.msgs))
@@ -635,7 +642,9 @@ test("Native lookup continues into sections during the same turn", async () => {
     () => decision,
     scene,
   )
-  const t = await f.go(f.S.act(f.g.id, { text: "her years at sea", note: "slow down" }))
+  const t = await f.go(
+    f.S.perform({ kind: "advance", parent: f.g.id, input: { text: "her years at sea", note: "slow down" } }),
+  )
   assert.equal(f.lookup.length, 1)
   assert.deepEqual(
     t.deliveries.map((d) => d.resourceId),
@@ -656,7 +665,7 @@ test("Native lookup continues into sections during the same turn", async () => {
     out.lines.filter((l) => l.read).map((l) => l.label),
     ["Mira keeps the lighthouse."],
   )
-  const t2 = await f.go(f.S.act(t.id, { text: "her years at sea" }))
+  const t2 = await f.go(f.S.perform({ kind: "advance", parent: t.id, input: { text: "her years at sea" } }))
   assert.equal(f.lookup.length, 1)
   assert.ok(!t2.deliveries.some((d) => d.resourceId === "card:mira#past"))
 })
@@ -684,7 +693,7 @@ test("Unlabeled faces and sections still use a single Decision pass, with author
       () => done,
       () => decision,
     )
-    const t = await f.go(f.S.act(f.g.id, { text: "dock" }))
+    const t = await f.go(f.S.perform({ kind: "advance", parent: f.g.id, input: { text: "dock" } }))
     assert.equal(seen.length, 1)
     assert.ok(seen[0].endsWith((section ? "Atlas › " : "") + body.slice(0, 160)))
     assert.equal(f.lookup.length, 0)
@@ -705,7 +714,7 @@ test("A failed decision call: the LLM loop runs, the whole catalog in its first 
     () => deliver(["card:c"]),
     () => boom,
   )
-  const t = await f.go(f.S.act(f.g.id, { text: "find" }))
+  const t = await f.go(f.S.perform({ kind: "advance", parent: f.g.id, input: { text: "find" } }))
   assert.equal((f.calls.find((c) => c.via)!.out as { error: string }).error, "upstream down")
   const first = JSON.stringify(f.lookup[0].prompt)
   assert.ok(first.includes("Available (4, complete):\\ncard:a A points to card:b.\\ncard:b"))
@@ -903,7 +912,9 @@ test("PackEntry Skill front matter (`title` / `summary`) & `sections` modes (#24
       }),
   })
   refs = ["pack:craft/cinema", "pack:craft/bare"]
-  const first = await Effect.runPromise(outcome(S.act(null, { text: "高潮对峙" })))
+  const first = await Effect.runPromise(
+    outcome(S.perform({ kind: "advance", parent: null, input: { text: "高潮对峙" } })),
+  )
   const oldHead = packs[0].text
   const oldTail = packs[1].text
   mounted = mounted.map((e) =>
@@ -915,7 +926,9 @@ test("PackEntry Skill front matter (`title` / `summary`) & `sections` modes (#24
   )
   requests.length = 0
   refs = ["pack:craft/cinema#subtext"]
-  const second = await Effect.runPromise(outcome(S.act(first.id, { text: "继续试探" })))
+  const second = await Effect.runPromise(
+    outcome(S.perform({ kind: "advance", parent: first.id, input: { text: "继续试探" } })),
+  )
   assert.deepEqual(
     second.deliveries.map((d) => d.resourceId),
     ["pack:craft/cinema#subtext"],
@@ -927,7 +940,7 @@ test("PackEntry Skill front matter (`title` / `summary`) & `sections` modes (#24
     assert.equal(doc.split("New tail.").length - 1, phase === "narrate" ? 1 : 0, phase)
   }
   requests.length = 0
-  const replayed = await Effect.runPromise(outcome(S.reword(first.id)))
+  const replayed = await Effect.runPromise(outcome(S.perform({ kind: "reword", node: first.id })))
   assert.deepEqual(replayed.deliveries, first.deliveries)
   const replayDoc = requests.find((r) => r.phase === "narrate")!.text
   for (const body of [oldHead, oldTail]) assert.equal(replayDoc.split(body).length - 1, 1)

@@ -23,7 +23,7 @@ import {
 import { isComposerTheater, type Catalog, type Theater } from "@effect-tavern/runtime/src/theater.ts"
 import { countEffectiveIllustrations, illustrationTheaterIds, type Media } from "./media.ts"
 import { t } from "./i18n.ts"
-import type { CardView } from "./store.ts"
+import type { CardView } from "@effect-tavern/runtime/src/library.ts"
 
 type JsonSchema = Readonly<Record<string, unknown>>
 
@@ -68,7 +68,8 @@ export const reading = (
     const options = f.enumValues!.map(String)
     return { kind: "steps", path, label, options, was: options.indexOf(String(was)), now: options.indexOf(String(now)) }
   }
-  if (d.as !== "value")
+  // a field that comes into being or goes (a nullable object filled, a branch left) has no number at one end: a value row
+  if (d.as !== "value" && typeof was === "number" && typeof now === "number")
     return {
       kind: "meter",
       path,
@@ -87,15 +88,20 @@ export const reading = (
 export const whens = (view: Pick<CardView, "fiction"> | null | undefined) => view?.fiction.map((f) => f.when) ?? []
 
 const under = (a: string, b: string) => a === b || a.startsWith(b + "/")
-/** The fields a turn moved, in the card's order: every shown field a patch wrote, wrote under or replaced whole, then
- *  any path no field covers (a key of a map) as a value of its own. Hidden fields are not in the detail's states. */
+/** The fields a turn moved, in the card's order: every shown field a patch wrote, wrote under or replaced whole, at the
+ *  state after it, then each field of the state before it that the turn left (a branch it switched away from), then any
+ *  path no field covers as a value of its own. Hidden fields are not in the detail's states. */
 export const fields = (
   compiled: CompiledState,
   detail: Pick<TurnDetail, "patches" | "beforeState" | "afterState">,
   whens: readonly (Cond | undefined)[] = [],
 ): Element[] => {
-  const shown = compiled.listFields().filter((f) => !f.annotations.hidden)
   const touched = (p: string) => (f: ResolvedNode) => under(p, f.pointer) || under(f.pointer, p)
+  const after = compiled.fieldsAt(detail.afterState).filter((f) => !f.annotations.hidden)
+  const left = compiled
+    .fieldsAt(detail.beforeState)
+    .filter((f) => !f.annotations.hidden && !after.some((a) => touched(a.pointer)(f)))
+  const shown = [...after, ...left]
   const out = shown
     .filter((f) => detail.patches.some((op) => touched(op.path)(f)))
     .map((f) =>
@@ -104,7 +110,7 @@ export const fields = (
         getAtPointer(detail.beforeState, f.pointer),
         getAtPointer(detail.afterState, f.pointer),
         whens,
-        compiled.resolvePointer(f.pointer)?.jsonSchema?.().schema,
+        f.jsonSchema().schema,
       ),
     )
   const loose = [...new Set(detail.patches.map((op) => op.path))].filter((p) => !shown.some(touched(p)))
@@ -180,15 +186,15 @@ export const hasReadings = (view: CardView | null | undefined): boolean =>
 /** Is the ledger non-empty: the one rule for drawing a turn's Record pill. */
 export const marked = (node: Node): boolean => node.changeSummary.patches > 0 || node.changeSummary.deliveries > 0
 
-/** Every shown field at a state, in the card's order, grouped by `x-group` in order of first appearance; ungrouped
- *  fields come first under no name. */
+/** Every shown field at a state (the branch each value is in, a list or a map whole), in the card's order, grouped by
+ *  `x-group` in order of first appearance; ungrouped fields come first under no name. */
 export const status = (
   compiled: CompiledState,
   state: unknown,
   whens: readonly (Cond | undefined)[] = [],
 ): { group?: string; items: Element[] }[] => {
   const groups = new Map<string | undefined, Element[]>([[undefined, []]])
-  for (const f of compiled.listFields()) {
+  for (const f of compiled.fieldsAt(state)) {
     if (f.annotations.hidden) continue
     const v = getAtPointer(state, f.pointer)
     const group = f.annotations.group
@@ -197,7 +203,7 @@ export const status = (
       bucket = []
       groups.set(group, bucket)
     }
-    bucket.push(reading(f, v, v, whens, f.jsonSchema?.().schema))
+    bucket.push(reading(f, v, v, whens, f.jsonSchema().schema))
   }
   return [...groups].filter(([, items]) => items.length).map(([group, items]) => (group ? { group, items } : { items }))
 }

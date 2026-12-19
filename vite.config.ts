@@ -16,31 +16,27 @@ const solidRules = Object.fromEntries(
 
 // File-length ratchet for existing >500 LOC source files: new files cap at 500, existing large files may only shrink.
 const MAX_LINES_RATCHET: Record<string, number> = {
-  "packages/client/src/settings.tsx": 1817,
+  "packages/client/src/settings.tsx": 1574,
   "packages/client/src/providers.tsx": 1552,
   "packages/runtime/src/preview.ts": 1487,
   "packages/client/src/prompt-tree.tsx": 1346,
   "packages/client/src/inspector.tsx": 1273,
   "packages/client/src/prompts-tab.tsx": 1242,
-  "packages/runtime/src/lint.ts": 1184,
-  "packages/server/src/library.ts": 1181,
+  "packages/runtime/src/lint.ts": 1175,
   "packages/runtime/src/request.ts": 1137,
-  "packages/server/src/sqlite.ts": 1079,
   "packages/client/src/App.tsx": 1073,
   "packages/provider/src/call.ts": 1062,
-  "packages/client/src/readings.tsx": 1033,
-  "packages/server/src/serve.ts": 899,
   "packages/client/src/polish-tab.tsx": 845,
   "packages/client/src/side.tsx": 805,
-  "packages/client/src/wire.ts": 782,
+  "packages/server/src/serve.ts": 800,
+  "packages/client/src/wire.ts": 781,
   "packages/runtime/src/polish.ts": 760,
   "packages/client/src/lightbox.tsx": 699,
-  "packages/client/src/store.ts": 700,
   "packages/client/src/workshop.tsx": 697,
   "packages/client/src/inspect.ts": 676,
   "packages/client/src/home-sound.ts": 662,
   "packages/client/src/request-view.tsx": 644,
-  "packages/runtime/src/session.ts": 622,
+  "packages/runtime/src/session.ts": 615,
   "packages/client/src/card.tsx": 615,
   "packages/runtime/src/pipeline/stages/narration.ts": 613,
   "packages/client/src/timeline.tsx": 578,
@@ -102,6 +98,7 @@ export default defineConfig({
       suite("runtime", 60_000),
       suite("server", 60_000),
       suite("app", 60_000), // bundles the page it runs
+      suite("sdk", 60_000), // bundles each subpath for a browser
       checks("release", 60_000), // install.sh, on simulated machines
       checks("tools", 20_000), // what guards this repository; no release depends on it
       {
@@ -167,7 +164,7 @@ export default defineConfig({
     },
     overrides: [
       {
-        files: ["packages/provider/**", "packages/runtime/**", "packages/server/**"],
+        files: ["packages/provider/**", "packages/runtime/**", "packages/server/**", "packages/sdk/**"],
         plugins: ["effecttsgo"],
         rules: {
           "tavern/documented-defect": "error",
@@ -182,6 +179,7 @@ export default defineConfig({
           "packages/provider/test/**",
           "packages/runtime/test/**",
           "packages/server/test/**",
+          "packages/sdk/test/**",
           "packages/runtime/bin/**",
           "packages/server/bin/**",
         ],
@@ -230,8 +228,10 @@ export default defineConfig({
                     "@effect-tavern/app*",
                     "**/app/**",
                     "**/test/**",
+                    "@effect-tavern/sdk/src/**",
                   ],
-                  message: "server/src must not import client, app, or test modules.",
+                  message:
+                    "server/src must not import client, app, or test modules, nor the SDK but by its public subpaths.",
                 },
               ],
             },
@@ -244,7 +244,15 @@ export default defineConfig({
           "no-restricted-imports": [
             "error",
             {
-              paths: ["bun", "@effect/platform-bun"],
+              paths: [
+                "bun",
+                "@effect/platform-bun",
+                {
+                  name: "@effect-tavern/provider",
+                  message:
+                    "Import the module (@effect-tavern/provider/src/*), not the root barrel: it loads every model driver, so a pure caller would too.",
+                },
+              ],
               patterns: [
                 {
                   group: [
@@ -254,13 +262,15 @@ export default defineConfig({
                     "@effect-tavern/server*",
                     "@effect-tavern/client*",
                     "@effect-tavern/app*",
+                    "@effect-tavern/sdk*",
                     "**/client/**",
                     "**/server/**",
                     "**/app/**",
+                    "**/sdk/**",
                     "**/test/**",
                   ],
                   message:
-                    "runtime/src and provider/src must stay portable and must not import server, client, app, or test modules.",
+                    "runtime/src and provider/src must stay portable and must not import the SDK, server, client, app, or test modules.",
                 },
               ],
             },
@@ -318,12 +328,86 @@ export default defineConfig({
                     "@effect/platform-bun/*",
                     "@effect-tavern/server*",
                     "@effect-tavern/app*",
+                    "@effect-tavern/sdk/src/**",
                     "**/server/**",
                     "**/app/**",
                     "**/test/**",
                   ],
                   message:
-                    "client/src must stay browser-pure and must not import Node/Bun, server, app, or test modules.",
+                    "client/src must stay browser-pure and must not import Node/Bun, server, app, or test modules, nor the SDK but by its public subpaths.",
+                },
+              ],
+            },
+          ],
+        },
+      },
+      {
+        files: ["packages/sdk/src/**"],
+        rules: {
+          "no-restricted-imports": [
+            "error",
+            {
+              paths: [
+                "bun",
+                "@effect/platform-bun",
+                {
+                  name: "@effect-tavern/provider",
+                  message: "Import browser-safe subpaths (@effect-tavern/provider/src/*) instead of the root barrel.",
+                },
+              ],
+              patterns: [
+                {
+                  group: [
+                    "node:*",
+                    "bun:*",
+                    "@effect/platform-bun/*",
+                    "@effect-tavern/server*",
+                    "@effect-tavern/client*",
+                    "@effect-tavern/app*",
+                    "**/server/**",
+                    "**/client/**",
+                    "**/app/**",
+                    "**/test/**",
+                    "quickjs-wasi*",
+                    "@effect-tavern/runtime/src/sandbox/**",
+                  ],
+                  message:
+                    "sdk/src runs in a browser: no Node/Bun, server, client, app or test modules; QuickJS is /sandbox's alone.",
+                },
+              ],
+            },
+          ],
+        },
+      },
+      {
+        files: ["packages/sdk/src/sandbox.ts"],
+        rules: {
+          "no-restricted-imports": [
+            "error",
+            {
+              paths: [
+                "bun",
+                "@effect/platform-bun",
+                {
+                  name: "@effect-tavern/provider",
+                  message: "Import browser-safe subpaths (@effect-tavern/provider/src/*) instead of the root barrel.",
+                },
+              ],
+              patterns: [
+                {
+                  group: [
+                    "node:*",
+                    "bun:*",
+                    "@effect/platform-bun/*",
+                    "@effect-tavern/server*",
+                    "@effect-tavern/client*",
+                    "@effect-tavern/app*",
+                    "**/server/**",
+                    "**/client/**",
+                    "**/app/**",
+                    "**/test/**",
+                  ],
+                  message: "sdk/src/sandbox.ts runs in a browser: no Node/Bun, server, client, app or test modules.",
                 },
               ],
             },

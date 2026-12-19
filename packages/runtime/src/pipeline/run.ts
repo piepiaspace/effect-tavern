@@ -1,25 +1,31 @@
-import { Effect, Stream } from "effect"
+import { CallCadenceRef } from "@effect-tavern/provider/src/cache.ts"
+import { Effect, Option, Result, Stream } from "effect"
 import type { Assembly } from "../assembly.ts"
-import type { Greeting } from "../card.ts"
+import type { Card, Greeting } from "../card.ts"
 import { createContextEngine, type StoryContextPort } from "../context-engine/index.ts"
 import type { Derived } from "../derived.ts"
-import { divertQuestions, divertSelect } from "../decision.ts"
 import { NodeId } from "../ids.ts"
-import { prose as proseOf, type Input, type Opening } from "../journal.ts"
+import { laid, prose as proseOf, suppliedBy } from "../journal.ts"
 import * as Log from "../log.ts"
 import { Rejected } from "../rejected.ts"
 import type { RunCodeModeEffect } from "../sandbox/index.ts"
-import type { Change, Events, StageAction, Turn, TurnError } from "../session.ts"
+import type { StageCommand } from "../session-command.ts"
+import type { Change, Events, Turn, TurnError } from "../session.ts"
 import { setStage, type PostStageId } from "../stage-state.ts"
-import { applyDiverts, expandStorybookText, planDiverts, settlePureDiverts, type KnotId } from "../storybook.ts"
+import type { KnotId } from "../storybook.ts"
+import type { ExecutionPlan, PipelinePolicy } from "../plan.ts"
+import { executeDivert } from "../capabilities/divert.ts"
+import { bound } from "./bind.ts"
+import { offstageOver } from "../capabilities/prompt.ts"
 import { callsFor, type ModelServices } from "./calls.ts"
 import { emitting, type Emit } from "./events.ts"
-import { recordedTo, type RecordResult } from "./outcome.ts"
+import { recordedTo } from "./outcome.ts"
 import { readScene, sceneFor, unreadable, type Passage, type Transition } from "./scene.ts"
-import { guard, skippable, type TurnSignal } from "./signal.ts"
+import { guard, untilStop, type TurnSignal } from "./signal.ts"
 import { motifsFor } from "./stages/motifs.ts"
 import { dreamerFor } from "./stages/dreamer.ts"
-import { narrationFor, type Landed } from "./stages/narration.ts"
+import { narrationFor, type Landed, type TurnSpec } from "./stages/narration.ts"
+import { plansFor } from "./plans.ts"
 import { postStagesFor } from "./stages/post-stages.ts"
 import type { StoryLog } from "./story.ts"
 
@@ -31,22 +37,24 @@ export const pipelineFor = (
   runtime: {
     readonly evidence: StoryContextPort
     readonly runCodeModeEffect?: RunCodeModeEffect
-    readonly dreaming?: () => boolean | null | undefined
-    readonly cardDreaming?: () => boolean | undefined
+    /** The story's policy: the player's outer clamp (plan.ts). */
+    readonly story?: () => PipelinePolicy | undefined
+    /** The card as it stands now (its latest version). */
+    readonly card: () => Card
   },
 ) => {
-  const calls = callsFor(A, models, story.backoff)
+  const calls = callsFor(models, story.backoff)
   const contextEngine = createContextEngine({
     compiledState: A.prepared.state,
-    compiledLogic: A.prepared.logic,
-    calls,
+    ask: offstageOver(A, calls.hatOf),
     evidence: runtime.evidence,
     runCodeModeEffect: runtime.runCodeModeEffect,
   })
   const scene = sceneFor(A, story, derived, calls, contextEngine)
-  const motifs = motifsFor(scene, story, calls, contextEngine)
-  const dreamer = dreamerFor(scene, story, calls, contextEngine, runtime.dreaming, runtime.cardDreaming)
-  const compose = narrationFor(scene, story, calls, models.hat, contextEngine)
+  const { planOf, planAt, clamped, standing, ahead } = plansFor(scene, story, derived, runtime)
+  const motifs = motifsFor(scene, story, calls, contextEngine, planAt)
+  const dreamer = dreamerFor(scene, story, calls, contextEngine, planAt)
+  const { pend, fill, compose, retry } = narrationFor(scene, story, calls, contextEngine, planOf)
   const { polishStage, theaters, theatersAgain, theaterOutcome } = postStagesFor(scene, story, calls)
   const {
     named,
@@ -63,17 +71,18 @@ export const pipelineFor = (
     mark,
   } = scene
   const { held, chain, turnOf, commit, file, rest } = story
-  const whole = (t: Turn) => t.end === "end" || t.end === "over"
+  const whole = (t: Turn) => t.proseStatus === "generated" || t.proseStatus === "supplied"
+  /** A turn's calls come back turn after turn and share their head (request.ts): the session cadence (provider cache.ts).
+   *  The background jobs a turn leaves (motifs, handoff, dream) run outside it and set their own. */
+  const inSession = <A, E, R>(e: Effect.Effect<A, E, R>) => Effect.provideService(e, CallCadenceRef, "session")
 
-  const after = (emit: Emit, signal: TurnSignal, { id, frame }: Landed): Effect.Effect<void, TurnError> =>
+  const after = (emit: Emit, signal: TurnSignal, { id, frame, stages }: Landed): Effect.Effect<void, TurnError> =>
     Effect.gen(function* () {
-      const node = turnOf(id)
-      if (node.end === "stopped") return
-      if (frame.from !== "record" && whole(node) && (yield* polishStage(emit, signal, id, frame)) === "stop") return
-      yield* settle(emit, signal, id)
+      if (stages.polish && whole(turnOf(id)) && (yield* polishStage(emit, signal, id, frame)) === "stop") return
+      yield* settle(emit, signal, id, stages)
     })
 
-  const EMPTY_RECORD: RecordResult = { patches: [], events: [] }
+  const EMPTY_RECORD = { patches: [], events: [] }
 
   const withActiveKnots = (t: Turn, nextIds: readonly KnotId[] | undefined): Turn => {
     if (nextIds !== undefined) return { ...t, activeKnots: nextIds }
@@ -82,13 +91,14 @@ export const pipelineFor = (
     return rest
   }
 
-  /** Post-turn backward storybook divert evaluation: pure `when` edges fire in 0ms; semantic `cue` edges use
-   *  `calls.decisionPass` over the completed `<scene>`. When the probe is absent, blocked, or unsettled (`undefined`),
+  /** Post-turn backward storybook divert evaluation (capabilities/divert.ts): pure `when` edges fire in 0ms; semantic
+   *  `cue` edges ask the decision model over the completed `<scene>`. When the probe is absent, blocked, or unsettled (`undefined`),
    *  the knot stays put — never speculatively advancing or injecting directions. */
   const evaluateStorybook = (
     emit: Emit,
     nodeId: NodeId,
     draft: Turn,
+    gates: Pick<ExecutionPlan["stages"], "offstage">,
   ): Effect.Effect<readonly KnotId[] | undefined, TurnError> =>
     Effect.gen(function* () {
       const book = scene.card.storybook
@@ -96,37 +106,58 @@ export const pipelineFor = (
       const parentPath = chain(draft.parent)
       const parentDerived = derived.at(parentPath)
       const pre = parentDerived.settle(draft).pre
-      const preEvents = [...(draft.opening?.events ?? []), ...parentDerived.post]
+      const preEvents = [...(draft.pre?.events ?? []), ...parentDerived.post]
       const beforeIds = parentDerived.activeKnots(pre, preEvents)
       const settledPath = [...parentPath, draft]
       const after = derived.at(settledPath)
       const scope = after.context()
-      const { pureFired, cueProbes } = planDiverts(book, beforeIds, scope, after.events)
-      let firedCueIds = new Set<string>()
-      if (cueProbes.length) {
-        const text = proseOf(draft)
-        const names = scene.layer().names
-        const expandedProbes = cueProbes.map((p) => ({
-          ...p,
-          label: expandStorybookText(p.label, names, scope),
-          cue: expandStorybookText(p.cue, names, scope),
-        }))
-        const q = divertQuestions({ scene: text, input: draft.input, probes: expandedProbes })
-        const decided = yield* calls.decisionPass(
-          emit,
-          "record",
-          q.state,
-          q.questions,
-          (answers) => divertSelect(answers, expandedProbes),
-          { semantic: true, onUnsettled: "skip", fullText: text ? { node: nodeId, path: settledPath } : undefined },
-        )
-        if (decided?.length) firedCueIds = new Set(decided)
-      }
-      if (!firedCueIds.size) return undefined
-      return settlePureDiverts(book, applyDiverts(beforeIds, pureFired, firedCueIds, cueProbes), scope, after.events)
+      // a cue reads what the scene established, never what the player only meant; asking it is offstage work
+      const est = scene.established(draft)
+      if (!est || !gates.offstage) return undefined
+      const { activeKnots, fired } = yield* executeDivert({
+        storybook: book,
+        activeKnots: beforeIds,
+        scene: est,
+        context: scope,
+        events: after.events,
+        names: scene.layer.names,
+      }).pipe(bound(calls, emit, undefined, { scene: { node: nodeId, path: settledPath } }))
+      return fired.length ? activeKnots : undefined
     })
 
-  const settle = (emit: Emit, signal: TurnSignal, nodeId: NodeId, again = false): Effect.Effect<void, TurnError> =>
+  /** The storybook moves on the committed scene whether or not record wrote anything (#346): when record fails, or the
+   *  player declines it (a skip in the run or later), the storybook is evaluated from the parent's knots on the state
+   *  as record left it, so cue diverts advance while the node keeps record failed or skipped. A rerun of record
+   *  evaluates afresh from the parent's knots. A Stop writes nothing; a probe that fails leaves the knots where they
+   *  stand, as an unsure one does. */
+  const storybookWithoutRecord = (
+    emit: Emit,
+    signal: TurnSignal,
+    nodeId: NodeId,
+    gates: Pick<ExecutionPlan["stages"], "offstage">,
+  ): Effect.Effect<void, TurnError> =>
+    Effect.gen(function* () {
+      if (!scene.card.storybook) return
+      const evaluated = yield* untilStop(signal, Effect.result(evaluateStorybook(emit, nodeId, turnOf(nodeId), gates)))
+      if (Option.isNone(evaluated) || Result.isFailure(evaluated.value)) return
+      const activeKnots = evaluated.value.success
+      yield* amended(emit, nodeId, (cur) => {
+        const next = withActiveKnots(cur, activeKnots)
+        return next === cur ? undefined : { node: next, fold: true }
+      })
+    })
+
+  /** Record, the theaters and the storybook over a landed scene, as far as `gates` (the turn's plan) open them; `again`:
+   *  record run again on the node (the player's ask), with no theater. Record and the theaters run beside each other
+   *  and neither ends the other (#346): each concludes on the node, and a failure that leaves the stream failing
+   *  surfaces once both are done. */
+  const settle = (
+    emit: Emit,
+    signal: TurnSignal,
+    nodeId: NodeId,
+    gates: ExecutionPlan["stages"],
+    again = false,
+  ): Effect.Effect<void, TurnError> =>
     Effect.gen(function* () {
       if (yield* signal.isStopped) return
       const node = turnOf(nodeId)
@@ -138,18 +169,19 @@ export const pipelineFor = (
         if (again) return yield* error
         return yield* concluded(emit, nodeId, "record", { kind: "failed", error }, () => Effect.void)
       }
+      const recorded = work.needsRecord && gates.record
       const recording: Effect.Effect<string, TurnError> =
-        work.needsRecord || again
+        recorded || again
           ? guard(
               signal,
               nodeId,
               "record",
               Effect.gen(function* () {
-                const rec = work.needsRecord
-                  ? yield* record(emit, signal, chain(nodeId), nodeId, work.context, work.pre, node)
+                const rec = recorded
+                  ? yield* record(emit, signal, chain(nodeId), work.context, work.pre, node)
                   : EMPTY_RECORD
                 const draft = closeScene(recordedTo(turnOf(nodeId), rec))
-                const activeKnots = yield* evaluateStorybook(emit, nodeId, draft)
+                const activeKnots = yield* evaluateStorybook(emit, nodeId, draft, gates)
                 return { rec, activeKnots }
               }),
             ).pipe(
@@ -159,13 +191,19 @@ export const pipelineFor = (
                     node: withActiveKnots(closeScene(recordedTo(cur, rec)), activeKnots),
                     fold: true,
                   })),
+                ).pipe(
+                  Effect.tap((kind) =>
+                    kind === "failed" || kind === "skip"
+                      ? storybookWithoutRecord(emit, signal, nodeId, gates)
+                      : Effect.void,
+                  ),
                 ),
               ),
             )
           : Effect.gen(function* () {
               const cur = turnOf(nodeId)
               const closed = closeScene(cur)
-              const activeKnots = yield* evaluateStorybook(emit, nodeId, closed)
+              const activeKnots = yield* evaluateStorybook(emit, nodeId, closed, gates)
               if (yield* signal.isStopped) return "stop"
               const next = withActiveKnots(closed, activeKnots)
               if (next !== cur) {
@@ -177,7 +215,7 @@ export const pipelineFor = (
               return "done"
             })
       const playing =
-        !again && work.theaters.length
+        !again && gates.theater && work.theaters.length
           ? guard(signal, nodeId, "theater", theaters(emit, nodeId, work.theaters, work, node, { gated: true })).pipe(
               Effect.flatMap((g) =>
                 g.kind === "done" && !g.value.ran && !g.value.failedProducts.length
@@ -186,8 +224,12 @@ export const pipelineFor = (
               ),
             )
           : Effect.void
-      const [rec] = yield* Effect.all([recording, playing], { concurrency: 2 })
-      if (rec !== "done" || (yield* signal.isStopped)) return
+      const [recordOutcome, theaterOutcome_] = yield* Effect.all([Effect.result(recording), Effect.result(playing)], {
+        concurrency: 2,
+      })
+      if (Result.isFailure(recordOutcome)) return yield* Effect.fail(recordOutcome.failure)
+      if (Result.isFailure(theaterOutcome_)) return yield* Effect.fail(theaterOutcome_.failure)
+      if (recordOutcome.success !== "done" || (yield* signal.isStopped)) return
       if (turnOf(nodeId).stages?.passage?.status === "skipped") return
       const p = yield* readScene(nodeId, () => passageAt(nodeId))
       if (p) yield* passage(emit, signal, nodeId, p)
@@ -202,13 +244,11 @@ export const pipelineFor = (
       input: { text: "" },
       read: [],
       deliveries: [],
-      end: "end",
+      proseStatus: g.text ? "supplied" : "omitted",
       reply: [{ type: "text", text: named(g.text ?? "") }],
       ...((g.patches?.length || g.events?.length) && {
-        opening: { patches: g.patches ?? [], events: g.events ?? [] },
+        pre: { patches: g.patches ?? [], events: g.events ?? [] },
       }),
-      patches: [],
-      events: [],
       theaters: {},
       ...transition,
     }
@@ -224,84 +264,108 @@ export const pipelineFor = (
       const transition: Transition = {
         passage: true as const,
         ...(p.boundary && { boundary: true as const }),
-        ...(p.end && { end: "over" as const }),
+        ...(p.end && { over: "passage" as const }),
       }
       if (!p.note?.trim()) {
         const child = greet(p, nodeId, transition, emit)
-        yield* emit({ kind: "change", head: nodeId, node: scene.project(turnOf(nodeId)) })
+        yield* emit({ kind: "change", head: nodeId, revision: child.revision, node: scene.project(turnOf(nodeId)) })
         return yield* emit({ kind: "change", ...child })
       }
-      let landed: Landed | undefined
-      const c = yield* skippable(
-        signal,
-        nodeId,
-        "passage",
-        compose(
-          emit,
-          signal,
-          nodeId,
-          { text: "", note: p.note },
-          "lookup",
-          undefined,
-          { patches: p.patches, events: p.events },
+      // the passage's node is written at once, before any model is asked, and the same write commits the parent's
+      // passage: from then on the passage is that node, and a skip has nothing left to decline. A passage refused
+      // before its node (its pre, its plan) is the passage's outcome on the parent.
+      const pended = yield* Effect.result(
+        pend(emit, signal, {
+          parent: nodeId,
+          input: { text: "", note: p.note },
+          from: "lookup",
+          ...((p.patches?.length || p.events?.length) && {
+            pre: { patches: p.patches ?? [], events: p.events ?? [] },
+          }),
           transition,
-          (l) => {
-            landed = l
-          },
-        ),
+        }),
       )
-      const committed = c.kind === "done" ? c.value : landed
-      if (committed) return yield* after(emit, signal, committed)
-      if (c.kind !== "done") return yield* concluded(emit, nodeId, "passage", c, () => Effect.void)
+      if (Result.isFailure(pended))
+        return yield* concluded(emit, nodeId, "passage", { kind: "failed", error: pended.failure }, () => Effect.void)
+      if (!pended.success) return
+      // prose that fails is that node's outcome (`failed`, its fault on it, narrated again in place), and the turn
+      // before it stands
+      const landed = yield* fill(emit, signal, pended.success).pipe(Effect.catch(() => Effect.succeed(undefined)))
+      if (landed) yield* after(emit, signal, landed)
     })
 
-  const turn = (
-    emit: Emit,
-    signal: TurnSignal,
-    parent: NodeId | null,
-    submitted: Input,
-    from: "lookup" | "narrate" | "record",
-    base?: Turn,
-    start?: Opening,
-  ): Effect.Effect<void, TurnError> =>
-    compose(emit, signal, parent, submitted, from, base, start).pipe(
+  const turn = (emit: Emit, signal: TurnSignal, spec: TurnSpec): Effect.Effect<void, TurnError> =>
+    compose(emit, signal, spec).pipe(
       Effect.flatMap((landed) => (landed ? after(emit, signal, landed) : Effect.void)),
+      inSession,
     )
 
+  /** A sibling of `nodeId`: the same turn under the same parent, started at a later stage, from what that turn was
+   *  made of, as its node keeps it. Nothing of the original is reused except what the stage order already fixed before
+   *  the start point: a swipe rolls its `pre.act` again, a reword and an edit copy its pre whole, seed and all, an
+   *  edit settles the player's prose (`prose`) or the prose kept under their revised line. */
   const sibling = (
     nodeId: NodeId,
     from: "lookup" | "narrate" | "record",
     signal: TurnSignal,
-    patch?: Partial<Turn>,
+    change: { readonly input?: Turn["input"]; readonly prose?: TurnSpec["prose"] } = {},
   ) => {
-    const original = turnOf(nodeId)
-    const base = { ...original, ...patch, input: original.input }
-    return emitting((emit) => turn(emit, signal, base.parent, patch?.input ?? base.input, from, base), rest(), signal)
+    const base = turnOf(nodeId)
+    const act = base.pre?.act
+    const spec: TurnSpec = {
+      parent: base.parent,
+      base,
+      from,
+      input: change.input ?? base.input,
+      ...(act && { action: { type: act.type, ...(act.payload !== undefined && { payload: act.payload }) } }),
+      ...(base.facts !== undefined && { facts: base.facts }),
+      ...(base.commandStages && { stages: base.commandStages }),
+      // a swipe keeps prose the caller supplied with the turn's command; a reword writes its own
+      ...(change.prose
+        ? { prose: change.prose }
+        : from === "lookup" &&
+          !laid(base) &&
+          suppliedBy(base) === "caller" && { prose: { reply: base.reply, by: "caller" as const } }),
+    }
+    return emitting((emit) => turn(emit, signal, spec), rest(), signal)
   }
 
   return {
-    card: scene.card,
-    compiledState: scene.compiledState,
+    scene,
     derived,
-    layer: scene.layer,
-    theaters: listTheaters,
-    catalogs: scene.catalogs,
-    named: scene.named,
-    project: scene.project,
-    change,
     prepareMotifs: motifs.prepareMotifs,
+    planAt,
+    ahead,
     prepareDream: dreamer.prepareDream,
     prepareHandoff: dreamer.prepareHandoff,
-    amend: scene.amend,
-    closeScene: scene.closeScene,
     turn,
     sibling,
     greet,
-    runStage: (a: Extract<StageAction, { kind: "runStage" }>, signal: TurnSignal): Events => {
+    /** One stage of a node run again on the player's ask. A stage the story's policy closes is refused; record and the
+     *  theaters need the scene the node established, polish its prose; narrate, a node whose prose failed or was
+     *  stopped before any (narration.ts `retry`), the stages after it following as in its turn. */
+    runStage: (a: Extract<StageCommand, { kind: "runStage" }>, signal: TurnSignal): Events => {
       const t = turnOf(a.node)
       const refuse = (message: string) => Stream.fail(new Rejected({ message }))
-      const run = (body: (emit: Emit) => Effect.Effect<unknown, TurnError>) => emitting(body, rest(a.node), signal)
+      if (a.stage !== "passage") {
+        const closed = clamped(a.stage)
+        if (closed) return Stream.fail(closed)
+        if (a.stage !== "narrate" && (a.stage === "polish" ? !proseOf(t) : !scene.established(t)))
+          return refuse(
+            a.stage === "polish"
+              ? `node ${a.node}: no prose to polish`
+              : `node ${a.node}: ${a.stage} requires established prose or explicit facts`,
+          )
+      }
+      const run = (body: (emit: Emit) => Effect.Effect<unknown, TurnError>) =>
+        emitting((emit) => inSession(body(emit)), rest(a.node), signal)
       switch (a.stage) {
+        case "narrate":
+          return run((emit) =>
+            retry(emit, signal, a.node, standing).pipe(
+              Effect.flatMap((landed) => (landed ? after(emit, signal, landed) : Effect.void)),
+            ),
+          )
         case "polish":
           return run((emit) =>
             Effect.gen(function* () {
@@ -310,7 +374,7 @@ export const pipelineFor = (
             }),
           )
         case "record":
-          return run((emit) => settle(emit, signal, a.node, true))
+          return run((emit) => settle(emit, signal, a.node, { ...planAt(a.node), record: true }, true))
         case "passage": {
           if (Log.children(held.log, a.node).length) return refuse("passage requires a leaf node")
           return run((emit) =>
@@ -326,9 +390,9 @@ export const pipelineFor = (
             Effect.gen(function* () {
               const work = yield* readScene(a.node, () => scene.sceneContext(chain(t.parent), t))
               if (a.product === undefined) return yield* theatersAgain(emit, signal, a.node, work)
-              const p = listTheaters().find((x) => x.id === a.product)
+              const p = listTheaters.find((x) => x.id === a.product)
               if (!p) return yield* new Rejected({ message: `${a.product}: not a theater of this card` })
-              const g = yield* guard(signal, a.node, "theater", theater(emit, p, t, work, "demand"))
+              const g = yield* guard(signal, a.node, "theater", theater(emit, p, scene.established(t)!, work, "demand"))
               if (g.kind === "failed") return yield* Effect.fail(g.error)
               if (g.kind === "skip") return yield* amended(emit, a.node, (cur) => scene.declined(cur, "theater"))
               if (g.kind !== "done") return
@@ -347,23 +411,32 @@ export const pipelineFor = (
           )
       }
     },
-    skipStage: (nodeId: NodeId, stage: PostStageId): Change => {
-      const t = turnOf(nodeId)
-      if (stage === "passage") {
-        if (Log.children(held.log, nodeId).length) throw new Rejected({ message: "passage requires a leaf node" })
-        if (t.stages?.passage?.status !== "failed") {
-          let p: Passage | undefined
-          try {
-            p = passageAt(nodeId)
-          } catch (cause) {
-            throw unreadable(nodeId, cause)
-          }
-          if (!p) throw new Rejected({ message: `node ${nodeId}: no passage to skip` })
-        }
-      }
-      const c = scene.amend(nodeId, (cur) => scene.declined(cur, stage))
-      if (!c) throw new Rejected({ message: `node ${nodeId}: no ${stage} to decline` })
-      return c
-    },
+    /** Declines a stage of a settled node; declining record then moves the storybook on the scene as it stands. */
+    skipStage: (nodeId: NodeId, stage: PostStageId, signal: TurnSignal): Events =>
+      emitting(
+        (emit) =>
+          Effect.gen(function* () {
+            const t = turnOf(nodeId)
+            if (stage === "passage") {
+              if (Log.children(held.log, nodeId).length)
+                return yield* new Rejected({ message: "passage requires a leaf node" })
+              const p = t.stages?.passage?.status === "failed" || (yield* readScene(nodeId, () => passageAt(nodeId)))
+              if (!p) return yield* new Rejected({ message: `node ${nodeId}: no passage to skip` })
+            }
+            const c = yield* Effect.suspend(() => {
+              try {
+                return Effect.succeed(scene.amend(nodeId, (cur) => scene.declined(cur, stage)))
+              } catch (cause) {
+                if (cause instanceof Rejected) return Effect.fail(cause)
+                throw cause
+              }
+            })
+            if (!c) return yield* new Rejected({ message: `node ${nodeId}: no ${stage} to decline` })
+            yield* emit({ kind: "change", ...c })
+            if (stage === "record") yield* storybookWithoutRecord(emit, signal, nodeId, planAt(nodeId))
+          }).pipe(inSession),
+        rest(nodeId),
+        signal,
+      ),
   }
 }

@@ -5,7 +5,7 @@ process.env.TZ = "UTC"
 import { readFault, ModelError, type Usage } from "@effect-tavern/provider"
 import {
   Rejected,
-  type Action,
+  type SessionCommand,
   type Event,
   type Events,
   type Phase,
@@ -46,8 +46,8 @@ const delta = (text: string, dt = 100): Step => ({
   dt,
   e: { kind: "delta", part: { type: "text-delta", id: "0", text } },
 })
-const change = (id: number, end = "end"): Step => ({
-  e: { kind: "change", head: id, node: { id, turn: { end } } } as unknown as Event,
+const change = (id: number, proseStatus = "generated"): Step => ({
+  e: { kind: "change", head: id, node: { id, turn: { proseStatus } } } as unknown as Event,
 })
 const refused = Object.assign(new Error("invalid x-api-key"), {
   name: "AI_APICallError",
@@ -62,9 +62,9 @@ const failure = new ModelError({ message: "invalid x-api-key", cause: refused })
 const fault = readFault(failure)
 
 const prose = [delta(`第一段。${SECRET}`), delta("雨停了。"), delta("他没有说话。")]
-const scripts: Record<string, { action: Action; steps: Step[]; end?: "fail" | "interrupt" }> = {
+const scripts: Record<string, { action: SessionCommand; steps: Step[]; end?: "fail" | "interrupt" }> = {
   landed: {
-    action: { kind: "act", input: { text: `我的输入 ${SECRET}` } },
+    action: { kind: "advance", input: { text: `我的输入 ${SECRET}` } },
     steps: [
       stage("lookup"),
       call("lookup", 1200, u(2000, 80, 1500)),
@@ -94,11 +94,11 @@ const scripts: Record<string, { action: Action; steps: Step[]; end?: "fail" | "i
     ],
   },
   stopped: {
-    action: { kind: "act", input: { text: "go" } },
+    action: { kind: "advance", input: { text: "go" } },
     steps: [stage("narrate"), ...prose, call("narrate", 2000, u(0, 0)), change(9, "stopped")],
   },
   withdrawn: {
-    action: { kind: "act", input: { text: "never" } },
+    action: { kind: "advance", input: { text: "never" } },
     steps: [stage("lookup"), call("lookup", 1000, u(1800, 60)), stage("narrate", 500)],
     end: "interrupt",
   },
@@ -124,7 +124,7 @@ for (const phase of ["lookup", "direct", "narrate", "polish", "record"] as const
           ]
   const landed = phase === "record" ? [stage("polish"), call("polish", 500, u(2000, 20)), change(10)] : []
   scripts[`failed-${phase}`] = {
-    action: { kind: "act", input: { text: "go" } },
+    action: { kind: "advance", input: { text: "go" } },
     steps: [
       ...before,
       ...landed,
@@ -229,7 +229,7 @@ test("transparent, and every action one entry", async () => {
         ? "failed"
         : s.end === "interrupt"
           ? "withdrawn"
-          : s.steps.some((x) => (x.e as any)?.node?.turn.end === "stopped")
+          : s.steps.some((x) => (x.e as any)?.node?.turn.proseStatus === "stopped")
             ? "stopped"
             : "landed",
     ),
@@ -242,7 +242,7 @@ test("transparent, and every action one entry", async () => {
   assert.deepEqual(Object.keys(landed), ["at", "story", "action", "end", "ms", "node", "usage", "calls"])
   assert.equal(landed.at, "2026-11-18T14:02:11.000Z")
   assert.equal(landed.story, 3)
-  assert.equal(landed.action, "act")
+  assert.equal(landed.action, "advance")
   assert.deepEqual(landed.usage, { input: 10200, output: 1042, cacheRead: 8400, cacheWrite: 0 })
   assert.deepEqual(landed.calls[0], { phase: "lookup", model: "claude-haiku-5-5", ms: 1200, usage: u(2000, 80, 1500) })
   const failed = entries[Object.keys(scripts).indexOf("failed-narrate")]
@@ -339,7 +339,7 @@ test("A failed attempt can recover", async () => {
     const book = openLogbook({ screen, dir: d, level, guest: true })
     await run(
       book.turn(StoryId.make(3), card)(
-        { kind: "act", input: { text: "" } },
+        { kind: "advance", input: { text: "" } },
         Stream.fromIterable([request, response, call("lookup", 100, u(0, 0), { via: "decision" }).e, change(8).e]),
       ),
     )
@@ -456,7 +456,7 @@ test("A refused action (session.ts `Rejected`: empty input, a settlement already
       logbook.host({ url: "http://127.0.0.1:7777", data: dir, version: "0.0.0" })
       const said = screen.shown().length
       const refused: Events = Stream.fail(new Rejected({ message: "empty input" }))
-      const { exit } = await run(logbook.turn(StoryId.make(1), card)({ kind: "act", input: { text: "" } }, refused))
+      const { exit } = await run(logbook.turn(StoryId.make(1), card)({ kind: "advance", input: { text: "" } }, refused))
       assert.ok(Exit.isFailure(exit) && Cause.squash(exit.cause) instanceof Rejected)
       assert.equal(screen.shown().length, said)
       assert.equal(existsSync(join(dir, "turns.jsonl")), false)
@@ -609,7 +609,9 @@ test("The same lookup request before and after a terminal resize", async () => {
       attempt: 1,
       exchange: { kind: "request", url: "https://example.test", body },
     }
-    await run(book.turn(StoryId.make(3), card)({ kind: "act", input: { text: "当然可以了" } }, Stream.make(request)))
+    await run(
+      book.turn(StoryId.make(3), card)({ kind: "advance", input: { text: "当然可以了" } }, Stream.make(request)),
+    )
     const rows = output.split("\n")
     assert.ok(rows.includes("[input]"))
     const prose = rows.slice(rows.indexOf("  <scene>") + 1, rows.indexOf("  </scene>"))
@@ -704,7 +706,7 @@ test("a long name keeps the stage, the attempt and the status in place; a cut ne
       {
         story: StoryId.make(3),
         title: long,
-        action: "act",
+        action: "advance",
         at: T0,
         ms: 6200,
         end: "failed",
@@ -739,7 +741,7 @@ test("what ran and the Inspector's pills, from a turn's exchanges and calls", as
   now = T0
   await run(
     book.turn(StoryId.make(3), card)(
-      { kind: "act", input: { text: "go" } },
+      { kind: "advance", input: { text: "go" } },
       Stream.fromIterable([
         sent("lookup", 1),
         back("lookup", 1),
@@ -771,7 +773,7 @@ test("what ran and the Inspector's pills, from a turn's exchanges and calls", as
         {
           story: StoryId.make(3),
           title: { card: "伴星" },
-          action: "act",
+          action: "advance",
           at: T0,
           ms: 100,
           end: "landed",
@@ -801,7 +803,7 @@ test("a failed stage that is the last one listed takes its pill in place", () =>
         {
           story: StoryId.make(3),
           title: { card: "伴星" },
-          action: "act",
+          action: "advance",
           at: T0,
           ms: 100,
           end: "failed",
@@ -850,7 +852,10 @@ test("a request partly unknown is still all there; a failed call's request is wh
     }
     const failed: Event = { ...request, exchange: { kind: "response", status: 400, ms: 5, error: "bad" } }
     await run(
-      book.turn(StoryId.make(3), card)({ kind: "act", input: { text: "" } }, Stream.fromIterable([request, failed])),
+      book.turn(StoryId.make(3), card)(
+        { kind: "advance", input: { text: "" } },
+        Stream.fromIterable([request, failed]),
+      ),
     )
     const rows = m.shown()
     assert.ok(!rows.some((r) => r.includes("undefined")))

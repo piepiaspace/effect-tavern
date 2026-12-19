@@ -2,10 +2,11 @@ import { Deferred, Effect, Option } from "effect"
 import type { NodeId } from "../ids.ts"
 import type { PostStageId } from "../stage-state.ts"
 // The one way into a running action: the player's Stop, and a skip aimed at one
-// stage of one node. The pipeline only listens; whoever runs the action (server turn.ts, a test) sends. Stop ends the
-// whole run wherever it is: narrate halts its stream and lands what it wrote, every other stage is interrupted and
-// writes nothing, and nothing after it starts. A skip interrupts that one stage and the
-// pipeline writes `skipped` for it and goes on.
+// stage of one node. The pipeline only listens; whoever runs the action (story-turn.ts, a test) sends. Stop ends the
+// whole run wherever it is: before the run's node is written nothing of it is (the write reads the Stop in the same
+// step); after, narrate halts its stream and lands what it wrote, a lookup is cut and the node's prose is written
+// `stopped`, every later stage is interrupted and writes nothing, and nothing after it starts. A skip interrupts that
+// one stage and the pipeline writes `skipped` for it and goes on.
 
 export type SignalAction =
   | { readonly kind: "stop" }
@@ -20,10 +21,6 @@ export interface TurnSignal {
   readonly onStop: Effect.Effect<void>
   /** Subscribe only while this stage is active. Leaving it removes its address from the running action. */
   readonly onSkip: (node: NodeId, stage: PostStageId) => Effect.Effect<void>
-  /** Synchronously marks that non-empty prose has started streaming, ahead of event queue drain. */
-  readonly markProse: () => void
-  /** Whether non-empty prose has started streaming in this run. */
-  readonly hasProse: () => boolean
 }
 
 /** A signal and its sender, one per run. An unmatched skip can be refused immediately by the host. */
@@ -31,7 +28,6 @@ export const makeSignal = (): { readonly signal: TurnSignal; readonly send: (a: 
   const stopped = Deferred.makeUnsafe<void>()
   const skips = new Map<string, Deferred.Deferred<void>>()
   const onStop = Deferred.await(stopped)
-  let prose = false
   return {
     signal: {
       isStopped: Effect.sync(() => Deferred.isDoneUnsafe(stopped)),
@@ -44,10 +40,6 @@ export const makeSignal = (): { readonly signal: TurnSignal; readonly send: (a: 
           skips.set(key, d)
           return Deferred.await(d).pipe(Effect.ensuring(Effect.sync(() => void skips.delete(key))))
         }),
-      markProse: () => {
-        prose = true
-      },
-      hasProse: () => prose,
     },
     send: (a) => {
       const d = a.kind === "stop" ? stopped : skips.get(`${a.node}:${a.stage}`)
@@ -91,7 +83,7 @@ export const guard = <A, E, R>(
   })
 
 /** A stage cut only by its skip (a stop is the stage's own to handle: narrate lands what it wrote). */
-export const skippable = <A, E, R>(
+const skippable = <A, E, R>(
   signal: TurnSignal,
   node: NodeId,
   stage: PostStageId,
@@ -101,7 +93,7 @@ export const skippable = <A, E, R>(
     Effect.map((g) => (g.kind === "failed" && signal.stopped() ? ({ kind: "stop" } as const) : g)),
   )
 
-/** Work before any node lands (lookup or direct): none once the run is stopped. */
+/** Work whose answer is moot once the run is stopped (lookup, a storybook cue): none, the Stop winning a tie. */
 export const untilStop = <A, E, R>(
   signal: TurnSignal,
   effect: Effect.Effect<A, E, R>,

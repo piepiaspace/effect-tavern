@@ -1,6 +1,6 @@
 ---
 title: 制卡流程
-description: 卡片结构、先机制后文字的制作流程、常见错误，以及旧卡重制。
+description: 创作起点与结构边界、先机制后文字的制作流程、常见错误，以及旧卡重制。
 sidebar:
   order: 5
   label: 制卡流程
@@ -8,15 +8,35 @@ sidebar:
     label: 制卡
 ---
 
-卡片是一份 YAML 或 JSON 文件，不需要模板脚本或正则。条件、数值和触发后的效果都写成数据，由代码执行。
+卡片是一份 YAML 或 JSON 文件，不需要模板脚本或正则。条件、数值和触发后的效果都写成数据，由代码执行；但并不是每张卡都需要状态机——大多数卡片只需要写好声音与开场，只有必须兑现的事实和不能提前泄露的秘密才值得动用结构。
 
 可以从[最小模板](https://github.com/piepiaspace/effect-tavern/blob/main/skills/card-author/examples/starter.yaml)开始，也可以运行 `tavern card init my-card`。完整字段见[结构参考](https://github.com/piepiaspace/effect-tavern/blob/main/skills/card-author/references/schema.md)。
+
+## 我想写什么，从哪里开始
+
+| 我想写什么 | 从哪里开始 |
+| --- | --- |
+| 一个声音鲜明、直接开聊的角色 | `fiction`、`greetings`（[starter.yaml](https://github.com/piepiaspace/effect-tavern/blob/main/skills/card-author/examples/starter.yaml)） |
+| 关系或姿态随共同经历自然转变，而不是好感度计分板 | `state`（`x-prompt`）、`record`、`when` |
+| 在时机成熟前绝不能说漏嘴的秘密 | `lore`（`layers`、`unlock`、`offer`） |
+| 一旦发生就不能靠重写正文悔棋的既定事实 | `logic.act`、`x-authority: logic`、`reword` |
+| 镜头外跨过数年或数里，只把关键变化告诉叙事者 | `pipeline`（`narrate: false`）、`narrative`（`<world_interlude>`）（[interlude.yaml](https://github.com/piepiaspace/effect-tavern/blob/main/skills/card-author/examples/interlude.yaml)） |
+| 分幕推进的戏剧结构，每一幕之内自由游玩 | `storybook`、`passages`、`boundary`（[life-of-pi.yaml](https://github.com/piepiaspace/effect-tavern/blob/main/samples/life-of-pi/life-of-pi.yaml)） |
+| 让版面或视听氛围本身成为作品的一部分 | `views`、`media`（[视图与媒体](/zh/cards/views/)、[ferry.yaml](https://github.com/piepiaspace/effect-tavern/blob/main/samples/ferry/ferry.yaml)） |
+
+## 结构保证什么，什么交给文字
+
+| 交给结构保证的硬边界 | 留给文字打磨的软表现 |
+| --- | --- |
+| 存下的事实与数值范围、谁有权修改哪个字段（`x-authority`）、每个分支的状态一致性，以及哪些设定、状态与历史本轮会进入或留在提示词之外 | 角色如何掩饰秘密、语气与分寸感，以及模型能否把一个细节写得妥帖传神 |
+
+锁住的 `lore` 层不会放进请求里，从源头控制原文何时送达（但若其他设定、历史、纪要或笔记里已留有线索，模型仍可能顺着线索推想）；而一旦某一层送入提示词，角色是守口如瓶还是欲言又止，就取决于你在文本里怎么写他的处境与性格。
 
 ## 先机制，后文字
 
 <Steps>
-  <Step title="搭好机制">
-    正文先用一句话占位。先确定玩家是否扮演角色，再写状态、设定和小剧场。运行 `tavern card check`，直到没有错误；再用 `tavern card test` 固定关键行为，这一步不消耗 Token。
+  <Step title="先做创作分流，再搭机制">
+    动手前先分清三件事：什么必须成立、什么必须藏住、什么保持自由——只为前两项引入状态或代码。正文先用一句话占位，确定玩家是否扮演角色，再写必要的状态、设定和小剧场。运行 `tavern card check` 直到没有错误，再用 `tavern card test` 固定关键行为，这一步不消耗 Token。
   </Step>
   <Step title="再写文字">
     机制确定后，再写设定、人物、开场和各层秘密。用 `tavern card view` 查看模型实际读到的内容，重点检查状态变化前后的差别。
@@ -40,17 +60,28 @@ sidebar:
 | 逐步揭示的设定和背景资料 | `lore` |
 | 给玩家的小剧场和选项 | `theaters` |
 | 章节切换、时间循环和结局 | `passages` |
-| 后台笔记开关（`dreaming`）与外挂分幕剧本图 | `memory`、`storybook` |
+| 外挂分幕剧本图 | `storybook` |
+| 一回合跑哪些阶段，可对整张卡或某一幕设（走地图不写正文，遇首领时写下场面），后台笔记（`dream`）也在其中 | 卡或剧本节点上的 `pipeline` |
 | 语义润色依据的约束、正文里需要润色的套话 | `guard`、`lexicon` |
 | 图片、音频，以及正文里的面板 | `catalogs`、`media`、`views` |
 
-## 三个关键机制
+## 关键机制
 
 **状态分段。** 在数值字段里用 `x-bands` 给各段命名，条件和视图就能共用这些名字，不必到处重复阈值。
 
 **设定的层与节。** `layers` 是逐步揭开的真相：`unlock` 决定已经解锁到哪一层，只增不减；`offer` 决定本轮能否揭示下一层。`sections` 是按需查阅的背景资料。给每个条目和每一节写清标题，条目还可以加摘要，方便检索时判断该读什么。
 
-**过场。** `passages` 在每轮记录完成后检查，执行第一条符合条件的过场。过场的 `patches` 修改状态。`boundary: true` 开始新的一幕：历史从这里重新计算，状态和已解锁的设定都会保留。`end: true` 表示故事到此结束。
+**过场。** `passages` 在每轮记录完成后检查，执行第一条符合条件的过场。过场的 `patches` 修改状态。`end: true` 表示故事到此结束。`boundary: true` 开启新的一幕，各类上下文跨越章节分界时的去留如下：
+
+| 内容 | 跨过 `boundary: true` 后 |
+| --- | --- |
+| 对话历史与切窗交接摘要（`handoff`） | 清空，从新一幕重新起算 |
+| `window` 驻留的设定与近期重复意象（`motifs`） | 清空 |
+| `state` 与 `lore` 已解锁层数（`unlock` 水位） | 保留，继续沿完整路径折叠 |
+| `permanent` 驻留的设定 | 保留 |
+| 分支笔记（`notes`） | 已写下的笔记仍可按需召回；若同时设 `pipeline: { dream: false }` 则停止后续自动做梦整理 |
+
+**管线。** `pipeline` 可在卡上或剧本节点上开关一回合的阶段（`lookup`、`narrate`、`polish`、`record`、`theater`、`offstage`、`dream`）。计划在玩家的行动改变状态、章节随之切换之后才定下，所以在不写正文的章节里踏上首领格，这一回合就会写出首领的场面。同时生效的节点必须意见一致，否则这一回合会被拒绝。没有正文的回合照样落地，可以撤回，也能推动章节。玩家给故事定的策略压在这一切之上：故事关闭的阶段一定不跑。像 `interlude.yaml` 这类由结构化 `action` 推动的静默步进，在游玩时由卡片视图按钮、`tavern story do <id> '{"kind":"advance","action":{"type":"wait"}}'` 或 SDK 触发（系统不会从聊天文字里猜测指令），可直接用 `tavern card test skills/card-author/examples/interlude.yaml skills/card-author/examples/interlude.scenario.yaml` 离线体验完整流程。
 
 ## 常见错误
 

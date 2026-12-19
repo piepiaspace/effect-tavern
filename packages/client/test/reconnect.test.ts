@@ -7,43 +7,30 @@ import { RunId, NodeId, ProductId } from "@effect-tavern/runtime/src/ids.ts"
 // failed turn as ever; leaving the story calls a waiting reconnect off; nothing sends the action a second time.
 import * as L from "@effect-tavern/runtime/src/log.ts"
 import { TURN_END_FRAME } from "@effect-tavern/runtime/src/sse.ts"
-import type { Action } from "@effect-tavern/runtime/src/session.ts"
+import type { WireCommand as SessionCommand } from "@effect-tavern/runtime/src/session-command.ts"
 import assert from "node:assert/strict"
+import { card } from "../src/card-view.ts"
+import { composition, updateComposition } from "../src/composition.ts"
 import {
-  card,
-  composition,
   demanded,
   draft,
+  draftText,
   latestViewsReady,
   error,
   log,
   stage,
   lost,
-  registry,
-  updateComposition,
   working,
   type Wire,
-  apply,
-} from "../src/store.ts"
+} from "../src/turn-state.ts"
+import { registry } from "../src/atom.ts"
+import { apply } from "../src/story-events.ts"
 import { failureText } from "../src/failure.ts"
 import { t } from "../src/i18n.ts"
 import { createTurn } from "../src/turn.ts"
 import { listen, type Ends } from "../src/wire.ts"
 import { makeCardView, timelineNode as node } from "./fixtures.ts"
 
-let frames: (() => void)[] = []
-;(globalThis as any).requestAnimationFrame = (f: () => void) => frames.push(f)
-;(globalThis as any).cancelAnimationFrame = () => void (frames = [])
-let clock = 0
-Object.defineProperty(performance, "now", { value: () => clock })
-const playOut = () => {
-  for (let n = 0; frames.length && n < 400; n++) {
-    clock += 16
-    const fs = frames
-    frames = []
-    fs.forEach((f) => f())
-  }
-}
 const settled = async () => {
   for (let i = 0; i < 20; i++) await Promise.resolve()
 }
@@ -51,10 +38,10 @@ const delta = (text: string): Wire => ({ kind: "delta", part: { type: "text-delt
 
 // The scripted wire: a send or an attach is a stream the test feeds and then breaks (`cut`, as wire.ts reports a
 // failed read), ends with a 204 (`idle`), or closes. What the server holds is `server`: `GET /nodes` answers it.
-type Stream = { action?: Action; aborted: boolean; ends: Ends; emit: (...es: Wire[]) => void; cut: () => void }
+type Stream = { action?: SessionCommand; aborted: boolean; ends: Ends; emit: (...es: Wire[]) => void; cut: () => void }
 const streams: Stream[] = []
 const last = () => streams.at(-1)!
-const open = (action: Action | undefined, ends: Ends) => {
+const open = (action: SessionCommand | undefined, ends: Ends) => {
   let heard = false
   const s: Stream = {
     action,
@@ -121,7 +108,6 @@ const act = (text: string) => {
   updateComposition({ text })
   turn.act()
   last().emit({ kind: "stage", phase: "narrate" }, delta("so far"))
-  playOut()
 }
 
 registry.set(card, makeCardView())
@@ -132,7 +118,7 @@ registry.set(log, server)
 test("a cut stream keeps the draft and holds the composer", async () => {
   act("hello")
   last().cut()
-  assert.equal(registry.get(draft)?.text, "so far") // the draft as it was
+  assert.equal(registry.get(draftText), "so far") // the draft as it was
   assert.equal(registry.get(composition).text, "") // the line not withdrawn
   assert.equal(registry.get(error), null)
   assert.equal(registry.get(working), true) // the composer stays held: no second send while it is unknown
@@ -147,10 +133,8 @@ test("a cut stream keeps the draft and holds the composer", async () => {
     },
     delta(" on"),
   )
-  playOut()
-  assert.equal(registry.get(draft)?.text, "so far and on")
-  last().emit({ kind: "change", node: node(1, 0, "so far and on", "hello"), head: NodeId.make(1) })
-  playOut()
+  assert.equal(registry.get(draftText), "so far and on")
+  last().emit({ kind: "change", revision: "r.1", node: node(1, 0, "so far and on", "hello"), head: NodeId.make(1) })
   assert.deepEqual(
     [registry.get(draft), registry.get(error), registry.get(lost), registry.get(log).head],
     [null, null, false, 1],
@@ -173,9 +157,8 @@ test("(a2) a backgrounded frame leaves graphemes queued", async () => {
     phase: "narrate",
     draft: { parent: NodeId.make(0), input: { text: "resume" }, text: "server snapshot" },
   })
-  assert.equal(registry.get(draft)?.text, "server snapshot")
-  playOut()
-  assert.equal(registry.get(draft)?.text, "server snapshot")
+  assert.equal(registry.get(draftText), "server snapshot")
+  assert.equal(registry.get(draftText), "server snapshot")
   reset()
 })
 
@@ -210,9 +193,11 @@ test("(c) the reading fails too (plain network loss, the page active): one try",
   await settled()
   assert.equal(reads, 1)
   assert.equal(registry.get(lost), true)
-  assert.deepEqual([registry.get(draft)?.text, registry.get(error), registry.get(working)], ["so far", null, true])
-  playOut()
-  assert.equal(registry.get(draft)?.text, "so far")
+  // the draft holds what reached it, every word of it the server's
+  assert.deepEqual(
+    [registry.get(draftText), registry.get(error), registry.get(working)],
+    ["so far stale tail", null, true],
+  )
   assert.equal(registry.get(composition).text, "")
   await settled()
   assert.deepEqual([reads, attaches()], [1, 0]) // nothing more until asked
@@ -227,8 +212,7 @@ test("(c) the reading fails too (plain network loss, the page active): one try",
     phase: "narrate",
     draft: { parent: NodeId.make(2), input: { text: "offline" }, text: "so far!" },
   })
-  playOut()
-  assert.equal(registry.get(draft)?.text, "so far!")
+  assert.equal(registry.get(draftText), "so far!")
 })
 
 test("(d) the re-attached stream breaks after its first event: a new cut, read again at once", async () => {
@@ -363,6 +347,7 @@ test("(i) actions with no draft (a demand, a record retried): never `lost`, whic
   turn.runStage(NodeId.make(recordOn), "record")
   last().emit({
     kind: "change",
+    revision: "r.1",
     node: node(recordOn, asideOn, "unsettled"),
     head: NodeId.make(recordOn),
   })
@@ -390,6 +375,7 @@ test("(i) actions with no draft (a demand, a record retried): never `lost`, whic
   turn.runStage(NodeId.make(recordOn), "record")
   last().emit({
     kind: "change",
+    revision: "r.1",
     node: node(recordOn, asideOn, "unsettled"),
     head: NodeId.make(recordOn),
   })
@@ -417,7 +403,7 @@ test("(i) actions with no draft (a demand, a record retried): never `lost`, whic
   reset()
 })
 
-const drawless = (start: () => void, kind: Action["kind"]) => {
+const drawless = (start: () => void, kind: SessionCommand["kind"]) => {
   // offline at the POST: no event, then the reading fails
   start()
   down = true
@@ -481,14 +467,14 @@ test("(j) the real reader (wire.ts `listen`) under the turn", async () => {
   const partial = node(fresh(), registry.get(draft)!.parent, "landed")
   server = L.apply(server, { node: partial, head: partial.id })
   feed!.enqueue(frame({ kind: "stage", phase: "record" }))
-  feed!.enqueue(frame({ kind: "change", node: partial, head: partial.id }))
+  feed!.enqueue(frame({ kind: "change", revision: "r.1", node: partial, head: partial.id }))
   feed!.close()
   await until(() => attaches() === 1)
   assert.equal(attaches(), 1)
   assert.equal(registry.get(latestViewsReady), false)
   last().emit(
     { kind: "attach", runId: null, phase: "record", draft: null },
-    { kind: "change", node: { ...partial, theater: { inner: "late answer" } }, head: partial.id },
+    { kind: "change", revision: "r.1", node: { ...partial, theater: { inner: "late answer" } }, head: partial.id },
     { kind: "streamEnd" },
   )
   assert.equal(registry.get(log).nodes.get(partial.id)?.theater.inner, "late answer")
@@ -497,7 +483,14 @@ test("(j) the real reader (wire.ts `listen`) under the turn", async () => {
   reset()
   await actReal("whole")
   const whole = fresh()
-  feed!.enqueue(frame({ kind: "change", node: node(whole, registry.get(draft)!.parent, "done", "whole"), head: whole }))
+  feed!.enqueue(
+    frame({
+      kind: "change",
+      revision: "r.1",
+      node: node(whole, registry.get(draft)!.parent, "done", "whole"),
+      head: whole,
+    }),
+  )
   feed!.enqueue(bytes(TURN_END_FRAME))
   feed!.close()
   await until(() => registry.get(draft) === null)
@@ -549,10 +542,10 @@ test("(k) a stop that cannot be delivered (offline, or refused) never rejects at
   await turn.stop()
   await settled()
   assert.deepEqual([reads, registry.get(lost), registry.get(error)], [1, true, null])
-  assert.deepEqual([registry.get(draft)?.text, registry.get(composition).text], ["so far", ""])
+  assert.deepEqual([registry.get(draftText), registry.get(composition).text], ["so far", ""])
   await turn.stop()
   await settled()
-  assert.deepEqual([reads, attaches(), registry.get(lost), registry.get(draft)?.text], [1, 0, true, "so far"])
+  assert.deepEqual([reads, attaches(), registry.get(lost), registry.get(draftText)], [1, 0, true, "so far"])
   reset()
   act("refused")
   await turn.stop()

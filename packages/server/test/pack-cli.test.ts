@@ -159,7 +159,7 @@ steps:
         - "Neon reflects in the puddles."
     expect:
       delivered: ["pack:noir/shots", "pack:noir/shots#rain"]
-      end: end
+      proseStatus: generated
 `,
     )
     const tested = await runCli(["card", "test", cardPath, scenarioPath], dir, data)

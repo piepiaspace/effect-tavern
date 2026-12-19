@@ -20,7 +20,8 @@ import {
   withoutModels,
 } from "./connections.ts"
 import { Next } from "./icons.tsx"
-import { providers, registry } from "./store.ts"
+import { providers } from "./library.ts"
+import { registry } from "./atom.ts"
 import { putProvider, type Listed } from "./wire.ts"
 import { notify } from "./toast.tsx"
 import { type Key, t } from "./i18n.ts"

@@ -646,6 +646,29 @@ test("bad-view (#342): view lint checks world contracts without policing HTML/CS
   assert.ok(diags.some((d) => d.rule === "bad-view" && d.message.includes("media.illustrations")))
   assert.ok(diags.some((d) => d.rule === "bad-view" && d.message.includes("at most one stage")))
   assert.ok(diags.some((d) => d.rule === "bad-view" && d.path === "views.bad_js.script"))
+
+  // each field of a view belongs to some surfaces: declared elsewhere, it is named at its own path
+  const misplaced: Card = {
+    ...viewed,
+    views: [
+      { id: ProductId.make("book"), surface: "stream", frame: { height: 300 }, html: "" },
+      { id: ProductId.make("book2"), surface: "stream", chrome: "minimal", html: "" },
+      { id: ProductId.make("strip"), dock: "top", mountOnEmpty: true, html: "" },
+      { id: ProductId.make("game"), surface: "stage", chrome: "minimal", mountOnEmpty: false, html: "" },
+      { id: ProductId.make("panel"), surface: "dock", mountOnEmpty: true, html: "" },
+    ],
+  }
+  const paths = lint(misplaced)
+    .filter((d) => d.rule === "bad-view")
+    .map((d) => d.path)
+    .sort()
+  assert.deepEqual(paths, [
+    "views.book.frame",
+    "views.book2",
+    "views.book2.chrome",
+    "views.strip.dock",
+    "views.strip.mountOnEmpty",
+  ])
 })
 
 // The fixture cards (test/cards): no errors, and clean lint.

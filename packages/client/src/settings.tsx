@@ -2,9 +2,7 @@ import type { HatId, PersonaId } from "@effect-tavern/runtime/src/ids.ts"
 // Install-wide settings layer (#33): providers, routing, templates, personas, packs, cards, and general.
 import { DeliveryTool, DeliveryToolBadge } from "./delivery-tool.tsx"
 import { hatEntryActive, hatToolName, hatWraps, type Hat, type HatEntry } from "@effect-tavern/runtime/src/fragment.ts"
-import { NumberInput, NumberInputControl, NumberInputGroup } from "@ui-sdk/solid/number-input"
 import { Popover, PopoverContent, PopoverTitle, PopoverTrigger } from "@ui-sdk/solid/popover"
-import { Slider, SliderControl, SliderIndicator, SliderThumb, SliderTrack } from "@ui-sdk/solid/slider"
 import { type JSX } from "@solidjs/web"
 import {
   createContext,
@@ -87,13 +85,14 @@ import {
   validToolInput,
   withDefaultPair,
   withDeliver,
-  withFoldThreshold,
+  withBudget,
   withMainHat,
   withStageHat,
   withStagePair,
   type HatStage,
 } from "./connections.ts"
 import { Appearance } from "./appearance.tsx"
+import { InstallBudget } from "./budget-fields.tsx"
 import { Cards } from "./cards.tsx"
 import { General } from "./general.tsx"
 import { CheckpointControl, type CheckpointSession } from "./checkpoint-control.tsx"
@@ -112,21 +111,10 @@ const deleteFail = () => notify.error(t("common.deleteFailed"))
 const toastNewNotes = (before: readonly HatNote[], after: readonly HatNote[]) => {
   for (const n of after) if (!before.includes(n)) notify.hint(`hat-note:${n}`, noteText(n))
 }
-import {
-  activeOf,
-  cards,
-  cardTitle,
-  decision,
-  hats,
-  locals,
-  nameTable,
-  personas,
-  providers,
-  registry,
-  routing,
-  tabs,
-  type Pair,
-} from "./store.ts"
+import { activeOf, tabs } from "./tab-state.ts"
+import { cards, cardTitle, decision, hats, locals, nameTable, personas, providers, routing } from "./library.ts"
+import { registry } from "./atom.ts"
+import type { Pair } from "@effect-tavern/runtime/src/session.ts"
 import { personaDisplayName } from "./stories.ts"
 import { wide } from "./viewport.ts"
 import { type Key, t } from "./i18n.ts"
@@ -313,10 +301,9 @@ const Routing = (props: { onDecision: () => void; onProviders: () => void }) => 
               </Show>
             }
           />
-          <FoldThreshold
-            value={route().foldThreshold}
-            onChange={(v) => putRouting(withFoldThreshold(v)).catch(saveFail)}
-          />
+          <div class="setting-card budget-card">
+            <InstallBudget setting={route().budget} onPick={(b) => void putRouting(withBudget(b)).catch(saveFail)} />
+          </div>
         </div>
         <div class="flex flex-col gap-2">
           <div class="block-title">
@@ -367,118 +354,6 @@ const Routing = (props: { onDecision: () => void; onProviders: () => void }) => 
         </div>
       </div>
     </section>
-  )
-}
-
-const FOLD_MIN = 25
-const FOLD_MAX = 100
-const FOLD_DEFAULT = 50
-const FOLD_TICKS = [25, 50, 75, 100] as const
-const FOLD_RULER = Array.from({ length: 16 }, (_, i) => FOLD_MIN + i * 5)
-
-const clampFold = (n: number) => Math.max(FOLD_MIN, Math.min(FOLD_MAX, Math.round(n)))
-
-/** Global context fold threshold: continuous 25–100% ruler slider paired with a precise % input (100% disables folding). */
-const FoldThreshold = (props: { value: number | undefined; onChange: (v: number | undefined) => Promise<void> }) => {
-  const [draft, setDraft] = createSignal<number | null>(null)
-  let seq = 0
-  const stored = () => clampFold((props.value ?? FOLD_DEFAULT / 100) * 100)
-  const pct = () => draft() ?? stored()
-  const pos = (n: number) => `${((n - FOLD_MIN) / (FOLD_MAX - FOLD_MIN)) * 100}%`
-  const commit = (n: number) => {
-    const next = clampFold(n)
-    const id = ++seq
-    setDraft(next)
-    void props.onChange(next === FOLD_DEFAULT ? undefined : next / 100).finally(() => {
-      if (seq === id) setDraft(null)
-    })
-  }
-  return (
-    <div class="setting-card threshold-card">
-      <div class="flex items-center justify-between gap-2 min-h-[26px]">
-        <span class="stage-head">{t("settings.foldThreshold")}</span>
-        <div class="inline-flex items-center gap-2">
-          <Show when={pct() !== FOLD_DEFAULT}>
-            <button type="button" class="effort-reset" onClick={() => commit(FOLD_DEFAULT)}>
-              {t("models.effortReset")}
-            </button>
-          </Show>
-          <NumberInput
-            class="threshold-num-root"
-            aria-label={t("settings.foldThreshold")}
-            min={FOLD_MIN}
-            max={FOLD_MAX}
-            step={1}
-            value={pct()}
-            onValueCommit={(v) => v !== null && commit(v)}
-          >
-            <NumberInputGroup class="threshold-num inline-flex items-center h-[26px] px-2 rounded-base bg-alpha-1 hairline focus-within:shadow-[inset_0_0_0_1.5px_var(--ring)]">
-              <NumberInputControl
-                class="w-[3ch] p-0 border-0 bg-transparent text-ink text-footnote tabular-nums text-right outline-none"
-                aria-label={t("settings.foldThreshold")}
-                enterkeyhint="done"
-              />
-              <span class="text-caption text-ink-3" aria-hidden="true">
-                %
-              </span>
-            </NumberInputGroup>
-          </NumberInput>
-        </div>
-      </div>
-      <Slider
-        class="effort-slider threshold-slider flex flex-col gap-1"
-        min={FOLD_MIN}
-        max={FOLD_MAX}
-        step={1}
-        largeStep={5}
-        value={pct()}
-        format={(n) => (n >= FOLD_MAX ? t("settings.foldOff") : `${n}%`)}
-        onValueChange={(v) => {
-          seq++
-          const n = typeof v === "number" ? v : (v[0] ?? FOLD_DEFAULT)
-          setDraft(clampFold(n))
-        }}
-        onValueCommit={(v) => {
-          const n = typeof v === "number" ? v : (v[0] ?? FOLD_DEFAULT)
-          commit(n)
-        }}
-      >
-        <SliderControl class="effort-control flex items-center h-5 px-0 cursor-default touch-pan-y">
-          <SliderTrack class="w-full h-1 rounded-pill bg-alpha-2">
-            <SliderIndicator class="effort-fill rounded-pill bg-ink" />
-            <SliderThumb class="effort-thumb size-4 rounded-pill bg-ink" aria-label={t("settings.foldThreshold")} />
-          </SliderTrack>
-        </SliderControl>
-        <div class="relative h-1.5" aria-hidden="true">
-          <For each={FOLD_RULER} keyed={false}>
-            {(mark) => (
-              <span
-                class="threshold-mark"
-                data-major={mark() % 25 === 0 ? "" : undefined}
-                data-passed={mark() <= pct() ? "" : undefined}
-                style={{ left: pos(mark()) }}
-              />
-            )}
-          </For>
-        </div>
-        <div class="relative h-5">
-          <For each={FOLD_TICKS} keyed={false}>
-            {(mark) => (
-              <button
-                type="button"
-                class="effort-tick absolute top-0 p-0 text-caption whitespace-nowrap"
-                data-active={pct() === mark() ? "" : undefined}
-                data-edge={mark() === FOLD_MIN ? "start" : mark() === FOLD_MAX ? "end" : undefined}
-                style={{ left: pos(mark()) }}
-                onClick={() => commit(mark())}
-              >
-                {mark() === FOLD_MAX ? t("settings.foldOff") : `${mark()}%`}
-              </button>
-            )}
-          </For>
-        </div>
-      </Slider>
-    </div>
   )
 }
 

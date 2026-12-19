@@ -10,7 +10,8 @@ import { CardId, NodeId, StoryId } from "@effect-tavern/runtime/src/ids.ts"
 import assert from "node:assert/strict"
 import { createMemo, createRoot, flush } from "solid-js"
 import * as L from "@effect-tavern/runtime/src/log.ts"
-import type { StoryRow, Tab } from "../src/store.ts"
+import type { StoryRow } from "@effect-tavern/runtime/src/library.ts"
+import type { Tab } from "../src/tab-state.ts"
 
 // a phone to viewport.ts, which asks once as it loads: under 72rem, until `widen` tells it otherwise
 let widen: ((now: { matches: boolean }) => void) | undefined
@@ -35,7 +36,11 @@ globalThis.fetch = (async (url: string) => {
 const { closable, stepBack } = await import("../src/back.ts")
 const { close, guardClose, open, openStory, stepsOf } = await import("../src/pages.ts")
 const { pane, section, setPane } = await import("../src/settings-navigation.ts")
-const { activeOf, draft, editCloser, editing, log, page, registry, stories, tabs } = await import("../src/store.ts")
+const { activeOf, page, tabs } = await import("../src/tab-state.ts")
+const { draft, draftText, editing, log } = await import("../src/turn-state.ts")
+const { editCloser } = await import("../src/reading-line.ts")
+const { registry } = await import("../src/atom.ts")
+const { stories } = await import("../src/library.ts")
 const { wide } = await import("../src/viewport.ts")
 
 const rest = () => new Promise((r) => setTimeout(r)) // a close's reads (the story back in the slots) answered
@@ -137,7 +142,8 @@ const lineTo = (head: number) =>
 
 test("the edit's step reads where a draft hangs, never its prose: a streamed frame wakes nothing (#248)", () => {
   registry.set(editing, NodeId.make(2))
-  registry.set(draft, { parent: 2, text: "" } as never)
+  registry.set(draft, { parent: 2 } as never)
+  registry.set(draftText, "")
   let runs = 0
   const [steps, dispose] = createRoot((dispose) => {
     const steps = createMemo(() => (runs++, editCloser.steps()))
@@ -147,15 +153,16 @@ test("the edit's step reads where a draft hangs, never its prose: a streamed fra
   assert.equal(steps(), 1)
   const asked = runs
   for (const s of ["山", "川", "异", "域"]) {
-    registry.update(draft, (d) => (d ? { ...d, text: d.text + s } : d))
+    registry.update(draftText, (t) => t + s)
     flush()
   }
   assert.deepEqual([steps(), runs], [1, asked], "four frames streamed, the step not asked again")
-  registry.set(draft, { parent: 1, text: "" } as never) // a draft under turn 1: the edit on 2 is cut off the page
+  registry.set(draft, { parent: 1 } as never) // a draft under turn 1: the edit on 2 is cut off the page
   flush()
   assert.deepEqual([steps(), runs > asked], [0, true])
   dispose()
   registry.set(draft, null)
+  registry.set(draftText, "")
   registry.set(editing, null)
 })
 

@@ -1,3 +1,4 @@
+import { laid } from "../support/perform.ts"
 import { test } from "vite-plus/test"
 import { ProductId } from "../src/ids.ts"
 // Generic schema-driven MODEL=fake fallback (support/script.ts): readStage carries per-theater JSON schemas from
@@ -280,8 +281,10 @@ test("Full makeSession + dev.ts shared defaultAnswer pattern (auto theater, dema
   const S = makeSession({ card, rows: () => player, model: () => devStyleModel })
 
   // Sunny branch (`weather = "clear"`): `scenes_cat` resolves to single survivor `["misty_pier"]` and `bgm_cat` to `["clear_water"]`.
-  const sunnyRoot = S.greet({ text: "晴岸待渡。" }).node!
-  const tSunny = await Effect.runPromise(outcome(S.act(sunnyRoot.id, { text: "上船" })))
+  const sunnyRoot = laid(S, { text: "晴岸待渡。" }).node!
+  const tSunny = await Effect.runPromise(
+    outcome(S.perform({ kind: "advance", parent: sunnyRoot.id, input: { text: "上船" } })),
+  )
   assert.equal(tSunny.stages?.record?.status, "committed")
   assert.deepEqual(tSunny.theaters.custom_cg, [{ afterParagraph: 1, id: "misty_pier" }])
   assert.deepEqual(tSunny.theaters.custom_score, [{ id: "clear_water" }])
@@ -292,37 +295,41 @@ test("Full makeSession + dev.ts shared defaultAnswer pattern (auto theater, dema
   // Demanding `custom_demand_cg` on the sunny node goes through `theater` (`object`) and picks `misty_pier`.
   const demandedSunny = await Effect.runPromise(
     outcome(
-      S.runStage({ kind: "runStage", node: tSunny.id, stage: "theater", product: ProductId.make("custom_demand_cg") }),
+      S.perform({ kind: "runStage", node: tSunny.id, stage: "theater", product: ProductId.make("custom_demand_cg") }),
     ),
   )
   assert.deepEqual(demandedSunny.theaters.custom_demand_cg, [{ afterParagraph: 1, id: "misty_pier" }])
 
   // Rain branch (`weather = "rain"`): `scenes_cat` resolves to `["rain_lantern", "misty_pier"]` (picks first: `rain_lantern`)
   // and `bgm_cat` resolves to single survivor `["night_rain"]`.
-  const rainRoot = S.greet({
+  const rainRoot = laid(S, {
     text: "江雨欲来。",
     patches: [{ op: "replace", path: "/weather", value: "rain" }],
   }).node!
-  const tRain = await Effect.runPromise(outcome(S.act(rainRoot.id, { text: "听雨" })))
+  const tRain = await Effect.runPromise(
+    outcome(S.perform({ kind: "advance", parent: rainRoot.id, input: { text: "听雨" } })),
+  )
   assert.equal(tRain.stages?.record?.status, "committed")
   assert.deepEqual(tRain.theaters.custom_cg, [{ afterParagraph: 1, id: "rain_lantern" }])
   assert.deepEqual(tRain.theaters.custom_score, [{ id: "night_rain" }])
 
   const demandedRain = await Effect.runPromise(
     outcome(
-      S.runStage({ kind: "runStage", node: tRain.id, stage: "theater", product: ProductId.make("custom_demand_cg") }),
+      S.perform({ kind: "runStage", node: tRain.id, stage: "theater", product: ProductId.make("custom_demand_cg") }),
     ),
   )
   assert.deepEqual(demandedRain.theaters.custom_demand_cg, [{ afterParagraph: 1, id: "rain_lantern" }])
 
   // Scenario override with explicit empty arrays `[]` is preserved across both auto and demand theaters.
   extraCanned = { custom_cg: [], custom_score: [], custom_demand_cg: [] }
-  const tQuiet = await Effect.runPromise(outcome(S.act(rainRoot.id, { text: "静坐" })))
+  const tQuiet = await Effect.runPromise(
+    outcome(S.perform({ kind: "advance", parent: rainRoot.id, input: { text: "静坐" } })),
+  )
   assert.deepEqual(tQuiet.theaters.custom_cg, [])
   assert.deepEqual(tQuiet.theaters.custom_score, [])
   const demandedQuiet = await Effect.runPromise(
     outcome(
-      S.runStage({ kind: "runStage", node: tQuiet.id, stage: "theater", product: ProductId.make("custom_demand_cg") }),
+      S.perform({ kind: "runStage", node: tQuiet.id, stage: "theater", product: ProductId.make("custom_demand_cg") }),
     ),
   )
   assert.deepEqual(demandedQuiet.theaters.custom_demand_cg, [])

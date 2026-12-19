@@ -1,12 +1,12 @@
 import { NodeId, type StoryId } from "@effect-tavern/runtime/src/ids.ts"
 // Inspector traces for the most recently filed nodes across all branches of a story. Calls are written by the story's
-// store (sqlite.ts `store`), in the batch that writes the node change they ride on; this module reads them and builds
+// store (sqlite-stories.ts `store`), in the batch that writes the node change they ride on; this module reads them and builds
 // the filing steps.
 import type { ObjectId } from "@effect-tavern/runtime/src/storage.ts"
 import { batch, rows, run, type BatchDatabase, type Step } from "./sqlite-batch.ts"
 import { gcHashesSteps } from "./sqlite-queries.ts"
 import { dehydrateCall, hydrateCall } from "./stored-call.ts"
-import type { Call } from "./turn.ts"
+import type { Call } from "@effect-tavern/runtime/src/session.ts"
 
 export const traced = 200
 

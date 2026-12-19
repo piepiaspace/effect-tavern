@@ -1,5 +1,12 @@
 import type { Input } from "@effect-tavern/runtime/src/journal.ts"
-import type { TimelineNode as Node, InvocationToken } from "@effect-tavern/runtime/src/projection.ts"
+import { StepLine } from "./step-line.tsx"
+import {
+  projectReaderStream,
+  type InvocationToken,
+  type ReaderItem,
+  type TimelineNode as Node,
+  type Failure,
+} from "@effect-tavern/runtime/src/projection.ts"
 // One screen: the reading line as sections, the draft growing at its end, a composer at the bottom. A turn's actions
 // sit under what they act on (#101): a row under the player's bubble (revise, copy), a row under the prose (the
 // Record pill, drawn when the turn has a ledger and opening a full-page sheet of it, src/record.ts projecting it; the
@@ -10,8 +17,8 @@ import type { TimelineNode as Node, InvocationToken } from "@effect-tavern/runti
 // phone's drawer and sheets. The pages (home, card, Timeline, Settings, Writing, 读数: Status and the portraits;
 // Inspect) fill the stage card over the reader, which stays mounted under them so
 // a turn in flight keeps streaming. The sheets are dialogs and the snippet menu a popover over the box, both
-// @ui-sdk's (#181): it holds the behaviour, the styles are ours. This file is the reader: the flow and the column; readings.tsx draws the
-// Record's pieces, composer.tsx the box, inspector.tsx the Inspect page, bridge.ts the atom → accessor read they all use.
+// @ui-sdk's (#181): it holds the behaviour, the styles are ours. This file is the reader: the flow and the column; a turn's row and Record are
+// turn-actions.tsx, turn-record.tsx, theater-blocks.tsx and stage-failures.tsx, drawn with readings.tsx; composer.tsx the box, inspector.tsx the Inspect page, bridge.ts the atom → accessor read they all use.
 import type { Phase } from "@effect-tavern/runtime/src/session.ts"
 import type { JSX } from "@solidjs/web"
 import {
@@ -27,67 +34,48 @@ import {
   Show,
 } from "solid-js"
 import { read } from "./bridge.ts"
+import { hasLatestViews, LatestViewSlot } from "./frontend/head-views.tsx"
 import { ReaderFrontendShell } from "./frontend/shell-surfaces.tsx"
-import { hasLatestViews, LatestViewSlot, NodeViewSlots } from "./frontend/surfaces.tsx"
+import { bare } from "./frontend/stage-chrome.tsx"
+import { NodeViewSlots } from "./frontend/surfaces.tsx"
+import { Options, RunFailure } from "./reader-foot.tsx"
 import { Composer } from "./composer.tsx"
 import { copyText } from "./host.ts"
 import { Home } from "./home.tsx"
 import { imeController } from "./ime.ts"
-import { Back, Check, Close, Copy, Down, Edit, Insert, Warning } from "./icons.tsx"
+import { Back, Check, Close, Copy, Down, Edit, Warning } from "./icons.tsx"
 import { blocks } from "./markdown.ts"
 import { Prose } from "./prose.tsx"
-import {
-  claimedNodeTheaters,
-  Demand,
-  Failed,
-  RecordSheet,
-  sameIds,
-  StageMenu,
-  SettleTurn,
-  Settlement,
-  Rewrite,
-  StatusPage,
-  Theater,
-} from "./readings.tsx"
+import { claimedNodeTheaters, sameIds, Theater } from "./theater-blocks.tsx"
+import { Demand, StageMenu, SettleTurn, Rewrite } from "./turn-actions.tsx"
+import { narratesAgain, Settlement } from "./stage-failures.tsx"
+import { RecordSheet } from "./turn-record.tsx"
+import { StatusPage } from "./status-page.tsx"
 import { lineOf, suggestions, versions } from "./record.ts"
 import { Shell } from "./shell.tsx"
 import { shrinkwrap } from "./shrinkwrap.ts"
 import { Swipe } from "./swipe.ts"
 import { VersionsPicker } from "./versions-picker.tsx"
 import { wide } from "./viewport.ts"
+import { childrenByParent, drawn, path, prose } from "./reading-line.ts"
+import { isRevising, revise, revising } from "./composition.ts"
+import { revealing, setReaderCovered, shownDraft } from "./reveal.ts"
 import {
-  childrenByParent,
-  updateComposition,
-  dismiss,
-  draft,
-  draftParent,
-  drafting,
-  drawn,
   editing,
   error,
   isEditing,
-  isRevising,
   log,
   lost,
-  page,
-  path,
-  prose,
-  registry,
-  isRunning,
-  stories,
-  revise,
-  revising,
-  setReaderCovered,
   settling,
   stage,
-  stageNames,
-  storyCard,
   type Draft as DraftState,
-  type Failure,
   type Id,
-  type Page,
   working,
-} from "./store.ts"
+} from "./turn-state.ts"
+import { page, type Page } from "./tab-state.ts"
+import { registry } from "./atom.ts"
+import { isRunning, stories } from "./library.ts"
+import { storyCard } from "./card-view.ts"
 import { Tip } from "./tooltip.tsx"
 import { turn } from "./turn.ts"
 import { fetchStories } from "./wire.ts"
@@ -336,7 +324,8 @@ const Latest = () => {
   const [away, setAway] = createSignal(false)
   const lib = read(stories)
   const all = read(log)
-  const open = read(drafting)
+  const shown = read(shownDraft)
+  const open = createMemo(() => shown() !== null)
   let settledHead: Id | null = null
   // another story opened: the reader lands at its live edge whatever the hand was doing (the row was just clicked):
   // following is on when its nodes arrive, and that arrival sticks by itself (two stories of one opening are the same
@@ -537,9 +526,13 @@ const Latest = () => {
   )
 }
 
-/** The node being written: anchored at the top when it starts, quiet status before first character, blur-in prose
- *  reveal while streaming, settling pill once prose finishes. A failed turn stays as a grey ghost with
- *  the error under it (its line is back in the box unless the reader already started typing, and copy remains available). */
+/** A turn in flight, drawn in place of its node. The run writes that node pending before its first model call, so from
+ *  then on it is in the log; the reading line stops at its parent (reading-line.ts `drawn`) and the draft streams over
+ *  it until the run settles it and it lands in place (story-events.ts `apply`). Anchored at the top when it starts, quiet
+ *  status before the first character, blur-in prose reveal while streaming, the settling pill once the prose is done.
+ *  A failed run's draft stays as a grey ghost with the error under it, over the node it left failed (its line is back
+ *  in the box unless the reader already started typing, and copy remains available); a run withdrawn before its node
+ *  was written leaves no node, and its line goes back in the box. */
 export const Draft = (props: {
   d: DraftState
   phase: Phase | null
@@ -567,13 +560,15 @@ export const Draft = (props: {
       <div class="drafts">
         <div class="now" aria-busy={writing() ? "true" : undefined}>
           <Show
-            when={hasProse() || !writing()}
+            when={hasProse()}
             fallback={
-              <TurnStatus
-                kind={leadKind(props.phase, props.d)}
-                variant="lead"
-                immediate={props.phase !== null && props.phase !== "narrate"}
-              />
+              <Show when={writing()}>
+                <TurnStatus
+                  kind={leadKind(props.phase, props.d)}
+                  variant="lead"
+                  immediate={props.phase !== null && props.phase !== "narrate"}
+                />
+              </Show>
             }
           >
             <Prose text={renderedText()} open={writing()} />
@@ -585,33 +580,7 @@ export const Draft = (props: {
           <TurnStatus kind={settleKind(props.phase)} variant="pill" />
         </footer>
       </Show>
-      <Show when={props.error}>
-        {(e) => (
-          <div class="error" role="alert">
-            <Warning aria-hidden="true" />
-            <div class="body">
-              <Show when={e().phase}>{(p) => <span class="phase">{t(stageNames[p()])}</span>}</Show>
-              <span>
-                <Failed error={e()} />
-              </span>
-            </div>
-            <button type="button" class="icon" aria-label={t("common.dismiss")} onClick={dismiss}>
-              <Close />
-            </button>
-          </div>
-        )}
-      </Show>
-      <Show when={props.lost}>
-        <div class="error" role="alert">
-          <Warning aria-hidden="true" />
-          <div class="body">
-            <span>{t("app.connectionLost")}</span>
-          </div>
-          <button type="button" class="btn sm" onClick={() => void turn.reconnect()}>
-            {t("common.retry")}
-          </button>
-        </div>
-      </Show>
+      <RunFailure error={props.error} lost={props.lost} />
     </section>
   )
 }
@@ -691,22 +660,6 @@ const Said = (props: {
   )
 }
 
-/** The raised container of this turn's options: a row fills the composer, never sends. No head: the one raised card
- *  at the flow's end, numbered rows with the insert glyph, says what it is; the name is for the screen reader. */
-const Options = (props: { items: readonly string[] }) => (
-  <div class="options" role="group" aria-label={t("app.options")}>
-    <For each={props.items} keyed={false}>
-      {(t, i) => (
-        <button class="option" onClick={() => updateComposition({ text: t() })}>
-          <span class="n">{i + 1}</span>
-          <span>{t()}</span>
-          <Insert aria-hidden="true" />
-        </button>
-      )}
-    </For>
-  </div>
-)
-
 const emptyConsumed: ReadonlySet<string> = new Set()
 
 const hasOwnKeys = (obj: Readonly<Record<string, unknown>>): boolean => {
@@ -770,10 +723,10 @@ const TurnFooter = (props: {
               onGo={go}
             />
           </Show>
-          <Show when={props.node.end === "stopped"}>
+          <Show when={props.node.proseStatus === "stopped" && !narratesAgain(props.node)}>
             <span class="end">{t("app.stopped")}</span>
           </Show>
-          <Show when={props.node.end === "truncated"}>
+          <Show when={props.node.proseStatus === "truncated"}>
             <span class="end">{t("app.truncated")}</span>
           </Show>
           <Show when={!props.covered}>
@@ -798,8 +751,11 @@ const TurnFooter = (props: {
   )
 }
 
+/** A turn's section; a step that wrote no prose is one compact line (step-line.tsx), its actions the head's
+ *  alone: every step is on the timeline to go back to. */
 const Section = (props: {
   node: Node
+  step?: Extract<ReaderItem<Node>, { kind: "step" }>
   n: number
   head: boolean
   last: boolean
@@ -808,6 +764,7 @@ const Section = (props: {
   covered?: boolean
 }) => {
   const revised = read(revising)
+  const phase = read(stage)
   const consumedIds = createMemo(
     () =>
       storyCard.current?.views?.length ? claimedNodeTheaters(storyCard.current, props.node, props.head) : emptyConsumed,
@@ -818,27 +775,46 @@ const Section = (props: {
     if (text !== undefined) turn.edit(props.node.id, text)
   }
   return (
-    <section id={`node-${props.node.id}`}>
-      <Said
-        input={props.node.input}
-        node={props.node}
-        revising={isRevising(props.node.id) ? revised()?.field : undefined}
-        eager={props.head}
-      />
-      <Show
-        when={isEditing(props.node.id)}
-        fallback={<Prose text={prose(props.node)} node={props.node} lazyMedia={!props.recent} />}
-      >
-        <Editor text={prose(props.node)} onDone={done} />
+    <section id={`node-${props.node.id}`} class={{ step: !!props.step }}>
+      <Show when={props.step}>
+        {(s) => <StepLine told={s().told} events={s().events} said={props.node.input.text} />}
       </Show>
-      <Show when={props.node.stages}>
-        <Settlement node={props.node} />
-      </Show>
-      <Show when={hasOwnKeys(props.node.theater)}>
-        <Theater values={props.node.theater} consumedIds={consumedIds()} node={props.node} />
+      <Show when={!props.step}>
+        <Said
+          input={props.node.input}
+          node={props.node}
+          revising={isRevising(props.node.id) ? revised()?.field : undefined}
+          eager={props.head}
+        />
+        <Show
+          when={isEditing(props.node.id)}
+          fallback={
+            <Show
+              when={prose(props.node)}
+              fallback={
+                <Show
+                  when={props.node.proseStatus === "pending"}
+                  fallback={<Show when={props.node.told?.join("\n\n")}>{(told) => <Prose text={told()} />}</Show>}
+                >
+                  <TurnStatus kind={leadKind(phase(), {})} variant="lead" />
+                </Show>
+              }
+            >
+              {(text) => <Prose text={text()} node={props.node} lazyMedia={!props.recent} />}
+            </Show>
+          }
+        >
+          <Editor text={prose(props.node)} onDone={done} />
+        </Show>
+        <Show when={props.node.stages || narratesAgain(props.node)}>
+          <Settlement node={props.node} />
+        </Show>
+        <Show when={hasOwnKeys(props.node.theater)}>
+          <Theater values={props.node.theater} consumedIds={consumedIds()} node={props.node} />
+        </Show>
       </Show>
       <NodeViewSlots card={storyCard.current} node={props.node} head={props.head} />
-      <Show when={!props.deferFooter}>
+      <Show when={!props.deferFooter && (!props.step || props.head)}>
         <TurnFooter
           node={props.node}
           n={props.n}
@@ -855,15 +831,18 @@ const Section = (props: {
 
 const Reader = (props: { covered?: boolean }) => {
   const line = read(path)
-  const d = read(draft)
+  // the draft as the reader draws it (reveal.ts): its node, landed before the prose was drawn, waits under it
+  const d = read(shownDraft)
+  const drawing = read(revealing)
   const phase = read(stage)
   const err = read(error)
   const gone = read(lost)
-  const parent = read(draftParent)
-  const open = read(drafting)
+  const parent = createMemo(() => d()?.parent)
+  const open = createMemo(() => d() !== null)
   const shown = createMemo(() => drawn(line(), parent() === undefined ? null : { parent: parent()! }), {
     equals: (a, b) => a.length === b.length && a.every((n, i) => n === b[i]),
   })
+  const items = createMemo(() => projectReaderStream(shown()))
   const headNode = () => shown().at(-1)
   const headHasLatest = createMemo(() => hasLatestViews(storyCard.current, headNode()))
   createEffect(
@@ -875,45 +854,50 @@ const Reader = (props: { covered?: boolean }) => {
   )
   return (
     <ReaderFrontendShell
-      card={storyCard.current}
-      nodes={line()}
       covered={props.covered}
-      scrollContent={
-        <div class="scroll">
-          <main>
-            <For each={shown()} keyed={(n) => n.id}>
-              {(n, i) => (
-                <Section
-                  node={n()}
-                  n={i() + 1}
-                  covered={!!props.covered}
-                  head={i() === shown().length - 1}
-                  last={!open() && i() === shown().length - 1}
-                  deferFooter={i() === shown().length - 1 && headHasLatest()}
-                  recent={i() >= shown().length - 4}
-                />
-              )}
-            </For>
-            <Show when={d()}>
-              {(dr) => <Draft d={dr()} phase={phase()} error={err()} lost={gone()} covered={!!props.covered} />}
-            </Show>
-            <LatestViewSlot card={storyCard.current} nodes={line()} />
-            <Show when={headHasLatest() && headNode()}>
-              {(head) => (
-                <div class="head-actions" data-node-id={head().id}>
-                  <TurnFooter node={head()} n={shown().length} head last={!open()} recent covered={!!props.covered} />
-                </div>
-              )}
-            </Show>
-          </main>
-        </div>
-      }
-      footerContent={
+      flow={
         <>
-          <Composer />
+          <div class="scroll">
+            <main>
+              <For each={items()} keyed={(item) => item.node.id}>
+                {(item, i) => (
+                  <Section
+                    node={item().node}
+                    step={item().kind === "step" ? (item() as Extract<ReaderItem<Node>, { kind: "step" }>) : undefined}
+                    n={i() + 1}
+                    covered={!!props.covered}
+                    head={i() === shown().length - 1}
+                    last={!open() && i() === shown().length - 1}
+                    deferFooter={i() === shown().length - 1 && headHasLatest()}
+                    recent={i() >= shown().length - 4}
+                  />
+                )}
+              </For>
+              <Show when={d()}>
+                {(dr) => (
+                  <Draft
+                    d={dr()}
+                    phase={drawing() ? "narrate" : phase()}
+                    error={err()}
+                    lost={gone()}
+                    covered={!!props.covered}
+                  />
+                )}
+              </Show>
+              <LatestViewSlot card={storyCard.current} />
+              <Show when={headHasLatest() && headNode()}>
+                {(head) => (
+                  <div class="head-actions" data-node-id={head().id}>
+                    <TurnFooter node={head()} n={shown().length} head last={!open()} recent covered={!!props.covered} />
+                  </div>
+                )}
+              </Show>
+            </main>
+          </div>
           <Latest />
         </>
       }
+      composer={<Composer />}
     />
   )
 }
@@ -967,7 +951,7 @@ export const App = () => {
     }
   })
   return (
-    <Swipe enabled={!wide()} aria-label={t("side.swipe")}>
+    <Swipe enabled={!wide() && !bare()} aria-label={t("side.swipe")}>
       <Shell loading={isPending(() => pg())}>
         <Reader covered={covered()} />
         {/* the pages fill the stage card over the reader (shell.css), each with its own head and Back; home has none */}

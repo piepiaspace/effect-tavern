@@ -10,7 +10,10 @@ import { t } from "../src/i18n.ts"
 import type { Call } from "../src/inspect.ts"
 import { Confirm } from "../src/controls.tsx"
 import { Inspect } from "../src/inspector.tsx"
-import { card, log, packs, registry, stories } from "../src/store.ts"
+import { card } from "../src/card-view.ts"
+import { log } from "../src/turn-state.ts"
+import { packs, stories } from "../src/library.ts"
+import { registry } from "../src/atom.ts"
 import { makeCardView, makeStoryRow, timelineNode } from "./fixtures.ts"
 import { createBrowserFixture } from "./fixture-runner.ts"
 import { quiet, tracked, until } from "./settle.ts"
@@ -207,18 +210,18 @@ globalThis.fetch = tracked(async (input: RequestInfo | URL, init?: RequestInit) 
     if (typeof init.body !== "string") throw Error("expected a JSON body")
     const write = JSON.parse(init.body)
     if (write.node !== 1) throw Error("unexpected node")
+    if (write.kind === "dream") {
+      dreams++
+      dreamingNode = NodeId.make(1)
+      return new Response("event: end\n\n")
+    }
     if (write.kind === "setNote") {
       noteWriteStories.push(story)
       kept.set(write.key, { summary: write.summary, body: write.body })
     } else if (write.kind === "forgetNote") kept.delete(write.key)
     else throw Error("unexpected action")
-    const event = { kind: "change", head: 1, node: registry.get(log).nodes.get(NodeId.make(1)) }
+    const event = { kind: "change", revision: "r.1", head: 1, node: registry.get(log).nodes.get(NodeId.make(1)) }
     return new Response(`data: ${JSON.stringify(event)}\n\nevent: end\n\n`)
-  }
-  if (url.endsWith("/nodes/1/dream") && init?.method === "POST") {
-    dreams++
-    dreamingNode = NodeId.make(1)
-    return Response.json({ dreaming: 1 })
   }
   if (url.includes("/nodes/1/note?")) {
     const key = new URL(url, location.href).searchParams.get("key")!
@@ -248,7 +251,11 @@ globalThis.fetch = tracked(async (input: RequestInfo | URL, init?: RequestInit) 
       patches,
       beforeState,
       afterState,
-      events: ["钟楼门开"],
+      events: ["钟楼门开", "钟声三响"],
+      sources: [
+        { kind: "record", patches, events: ["钟楼门开"] },
+        { kind: "act", act: "ring", patches: [], events: ["钟声三响"] },
+      ],
       theaters: {
         inner: "他还的是铜的那把。铁的那把不见了。",
         next: ["问他钟楼最近有谁上去过", "把铁钥匙放到桌上"],
@@ -474,6 +481,11 @@ const run = async () => {
     check(shows(".pane.pipeline") && shows(".pane.node") && !shows(".panes"), "the desktop shows both, and no tabs")
     for (const text of ["七支", "四支，靠祭坛一侧全灭", "钟楼门开", "铁的那把不见了", "把铁钥匙放到桌上"])
       check(body().includes(text), `the record shows ${text}`)
+    const by = [t("inspector.sourceRecord"), "钟楼门开", t("inspector.sourceAct", { type: "ring" }), "钟声三响"]
+    check(
+      by.map((s) => body().indexOf(s)).every((at, i, all) => at >= 0 && (i === 0 || at > all[i - 1])),
+      "the node's facts read by source, in the order they fold",
+    )
     check(body().includes("夜航写作包"), "a product names the pack it is from")
     check($(".dscroll .meter"), "a field is drawn as the Record draws it")
     check(tabs().length === 0, "a lone view has no tabs")

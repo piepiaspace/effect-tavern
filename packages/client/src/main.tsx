@@ -1,12 +1,12 @@
 import "./theme.ts"
 import { render } from "@solidjs/web"
 import { App, preloadPages } from "./App.tsx"
-import { flushHiddenProse } from "./store.ts"
+import { drawAtOnce } from "./reveal.ts"
 import { boot } from "./pages.ts"
 import { installPress } from "./press.ts"
 import "./app.css"
 
-document.addEventListener("visibilitychange", flushHiddenProse)
+document.addEventListener("visibilitychange", () => document.hidden && drawAtOnce())
 installPress()
 
 // Settle the initial snapshot and active tab before mounting so a reload paints once in its final state,

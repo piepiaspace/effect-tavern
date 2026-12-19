@@ -6,6 +6,7 @@ import { connectionCodes, type Fault, type FaultCode } from "@effect-tavern/prov
 export const ServerCode = Schema.Literals([
   "no-model",
   "busy",
+  "stale-revision",
   "port-in-use",
   "library-held",
   "library-newer",
@@ -49,6 +50,8 @@ export type Facts = Omit<Fault, "code"> & {
   code: Code
   pid?: number
   file?: string
+  /** Where the story stands now, for a write decided on a revision it has moved past. */
+  revision?: string
   port?: number
   version?: number
   supported?: number

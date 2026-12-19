@@ -70,6 +70,7 @@ test("a composer list is offered above the input box, whatever its id; a 小剧�
   assert.equal(meter({ min: 0, max: 100, view: "scale" }).scale, true)
   const detail: TurnDetail = {
     id: NodeId.make(1),
+    sources: [],
     notes: [],
     freshTurns: 0,
     deliveries: [
@@ -225,6 +226,65 @@ test("a data reading carries nested object and item annotations into its rendere
   assert.equal(schema?.type, "array")
   const items = schema?.items as { properties?: Record<string, { "x-label"?: string }> } | undefined
   assert.equal(items?.properties?.name?.["x-label"], "姓名")
+})
+
+test("the status shows a field of a nullable object with its own reading, a branch's fields where the state is in it", () => {
+  const armory = compileState({
+    schema: {
+      type: "object",
+      properties: {
+        boss: {
+          anyOf: [
+            {
+              type: "object",
+              properties: { hp: { type: "integer", minimum: 0, maximum: 10, "x-label": "首领体力" } },
+              required: ["hp"],
+            },
+            { type: "null" },
+          ],
+          "x-group": "敌",
+        },
+        gear: {
+          anyOf: [
+            { type: "object", properties: { kind: { const: "sword" }, edge: { type: "string" } }, required: ["kind"] },
+            { type: "object", properties: { kind: { const: "bow" }, arrows: { type: "integer" } }, required: ["kind"] },
+          ],
+        },
+      },
+    },
+    initial: { boss: null, gear: { kind: "sword" } },
+  })
+  const at = (state: unknown) =>
+    status(armory, state).flatMap((g) => g.items.map((e): [string | undefined, Element] => [g.group, e]))
+  assert.deepEqual(at({ boss: { hp: 4 }, gear: { kind: "bow", arrows: 3 } }), [
+    [undefined, { kind: "steps", path: "/gear/kind", label: "gear.kind", options: ["sword", "bow"], was: 1, now: 1 }],
+    [undefined, { kind: "value", path: "/gear/arrows", label: "gear.arrows", was: 3, now: 3 }],
+    [
+      "敌",
+      { kind: "meter", path: "/boss/hp", label: "首领体力", min: 0, max: 10, was: 4, now: 4, cuts: [], scale: false },
+    ],
+  ])
+  assert.deepEqual(
+    at({ boss: null, gear: { kind: "sword" } }).map(([, e]) => ("path" in e ? e.path : e.kind)),
+    ["/gear/kind", "/gear/edge", "/boss"],
+  )
+  // a turn that switches the branch shows the field it left and the one it reached, and a boss come into being by its hp
+  assert.deepEqual(
+    fields(armory, {
+      patches: [
+        { op: "replace", path: "/gear", value: { kind: "bow", arrows: 3 } },
+        { op: "replace", path: "/boss", value: { hp: 9 } },
+      ],
+      beforeState: { boss: null, gear: { kind: "sword", edge: "keen" } },
+      afterState: { boss: { hp: 9 }, gear: { kind: "bow", arrows: 3 } },
+    }).map((e) => ("path" in e ? [e.path, "was" in e ? e.was : undefined, "now" in e ? e.now : undefined] : e.kind)),
+    [
+      ["/boss/hp", undefined, 9],
+      ["/gear/kind", 0, 1],
+      ["/gear/arrows", undefined, 3],
+      ["/gear/edge", "keen", undefined],
+    ],
+  )
 })
 
 test("versions are told apart from the sentence where they differ, not from the opening they share", () => {

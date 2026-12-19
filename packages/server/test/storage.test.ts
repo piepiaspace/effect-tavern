@@ -1,16 +1,17 @@
 import { test } from "vite-plus/test"
+import { compileCache } from "@effect-tavern/provider"
 import { CardId, HatId } from "@effect-tavern/runtime/src/ids.ts"
 // Executable contracts for #238. Run with `bun run test storage`.
 import assert from "node:assert/strict"
 import { CheckpointMutation, hashUtf8 } from "@effect-tavern/runtime/src/storage.ts"
 import { requestDetailed, type Common, type Ask } from "@effect-tavern/runtime/src/request.ts"
-import { stripTraceRawText } from "@effect-tavern/runtime/src/preview.ts"
+import { stripTraceRawText } from "@effect-tavern/runtime/src/capabilities/prompt-parts.ts"
 import type { Hat } from "@effect-tavern/runtime/src/fragment.ts"
 import { decideCheckpoint } from "../src/checkpoint.ts"
 import { dehydrateCall, hydrateCall } from "../src/stored-call.ts"
 import { open } from "../src/data.ts"
 import * as L from "@effect-tavern/runtime/src/log.ts"
-import type { Call } from "../src/turn.ts"
+import type { Call } from "@effect-tavern/runtime/src/session.ts"
 
 const working = { hash: hashUtf8('{"name":"draft"}'), originEdited: true }
 const anchor = { hash: hashUtf8("{}"), updatedAt: null, originEdited: false }
@@ -114,8 +115,13 @@ test("a checkpoint request reverts, pins or is refused", () => {
   const tree = L.hold(data.store(story))
   const calls = data.calls(story)
   for (const wrapped of [false, true]) {
-    const req = requestDetailed(common, ask, { hat: { ...hat, wrap: wrapped }, cache: "1h" })
-    const { messages, traces, tool, wrap } = req
+    const req = requestDetailed(common, ask, { hat: { ...hat, wrap: wrapped } })
+    const { traces, tool, wrap } = req
+    // as a call files them: compiled for an Anthropic session call on a 1h connection
+    const messages = compileCache(
+      { format: "anthropic", setting: "1h", cadence: "session", wrapped },
+      req.messages,
+    ).messages
     assert.ok(tool)
     const trace: Call = {
       ...call,

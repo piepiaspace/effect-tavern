@@ -76,6 +76,12 @@ docker run -d -p 127.0.0.1:7777:7777 -v tavern:/data ghcr.io/piepiaspace/effect-
 
 ---
 
+## 作为库与能力接入
+
+回合管线里的每一项能力（`polish`、`prompt`、`world`、`context`、`narrate`、`record`）与完整的分支 `story` 会话都可以脱离宿主应用单独借用：通过 [`@effect-tavern/sdk`](packages/sdk/README.md)（提供 Promise 与 Effect 两套接口，可在浏览器或自有进程直连模型，也可委托给运行中的 `tavern` 服务）、`POST /api/capabilities/*` HTTP 接口，或 `tavern capability <name>` 命令行调用。详见 **[SDK](https://tavern.piepia.space/zh/reference/sdk/)** 与 **[能力](https://tavern.piepia.space/zh/reference/capabilities/)**。
+
+---
+
 ## 本地开发
 
 需要 **Bun** `>= 1.5.0` 与 **Vite+**（`vp`）。

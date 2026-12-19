@@ -1,3 +1,4 @@
+import { laid } from "../support/perform.ts"
 import { test } from "vite-plus/test"
 import { HatId, NodeId, ProductId } from "../src/ids.ts"
 // Every call a stage makes is reported by exactly one `call` event, landed or failed: a failed one carries the fault
@@ -47,17 +48,17 @@ const run = async (fail?: Phase, demand = false, cardOverride?: typeof card) => 
   const model = scripted(demand ? undefined : fail)
   let current = model
   const S = makeSession({ card: cardOverride ?? card, rows: () => theatersOff, model: () => current })
-  const root = S.greet(card.greetings[0]).node!
+  const root = laid(S, card.greetings[0]).node!
   const events: Event[] = []
   const collect = (s: Stream.Stream<Event, unknown>) =>
     Effect.runPromiseExit(Stream.runForEach(s, (e) => Effect.sync(() => void events.push(e))))
-  let exit = await collect(S.act(root.id, { text: "我看了看四周。⦅小心⦆" }))
+  let exit = await collect(S.perform({ kind: "advance", parent: root.id, input: { text: "我看了看四周。⦅小心⦆" } }))
   if (demand) {
     const node = events.flatMap((e) => (e.kind === "change" && e.node ? [e.node] : [])).at(-1)!
     events.length = 0
     current = scripted("record")
     exit = await collect(
-      S.runStage({ kind: "runStage", node: node.id, stage: "theater", product: ProductId.make("inner") }),
+      S.perform({ kind: "runStage", node: node.id, stage: "theater", product: ProductId.make("inner") }),
     )
   }
   return { events, exit, S }
@@ -128,9 +129,13 @@ test("the output ceiling every stage sends is the model entry's own, and none wh
       return d.phase === "narrate" ? { text: "不是这样而是那样。".repeat(30) } : defaultAnswer(d, canned)
     })
     const S = makeSession({ card, rows: () => theatersOff, model: () => ({ ...model, maxOutputTokens: ceiling }) })
-    const root = S.greet(card.greetings[0]).node!
+    const root = laid(S, card.greetings[0]).node!
     assert.ok(
-      Exit.isSuccess(await Effect.runPromiseExit(Stream.runDrain(S.act(root.id, { text: "我看了看四周。⦅小心⦆" })))),
+      Exit.isSuccess(
+        await Effect.runPromiseExit(
+          Stream.runDrain(S.perform({ kind: "advance", parent: root.id, input: { text: "我看了看四周。⦅小心⦆" } })),
+        ),
+      ),
     )
     for (const p of ["lookup", "narrate", "polish", "record"]) assert.equal(seen.get(p), ceiling, `${p} ${ceiling}`)
   }
@@ -216,7 +221,8 @@ test('HTTP-200 content-filter & empty-reply guards + Hat.deliver === "tool"', as
     return { events, exit }
   }
 
-  // 1a. HTTP-200 content-filter blocked empty (`rawFinishReason: "PROHIBITED_CONTENT"`): fails with upstream 200 fault, no node saved
+  // 1a. HTTP-200 content-filter blocked empty (`rawFinishReason: "PROHIBITED_CONTENT"`): fails with upstream 200 fault,
+  // the turn's node failed with it and no prose
   {
     const M = customNarrateModel({
       doStream: async () => ({
@@ -231,10 +237,14 @@ test('HTTP-200 content-filter & empty-reply guards + Hat.deliver === "tool"', as
       }),
     })
     const S = makeSession({ card: chat, rows: () => theatersOff, model: () => M })
-    const root = S.greet({ text: "Opening." }).node!
-    const { events, exit } = await collectEvents(S.act(root.id, { text: "Tell me more." }))
+    const root = laid(S, { text: "Opening." }).node!
+    const { events, exit } = await collectEvents(
+      S.perform({ kind: "advance", parent: root.id, input: { text: "Tell me more." } }),
+    )
     assert.ok(Exit.isFailure(exit))
-    assert.equal(S.log.nodes.size, 1) // only greeting stands; no blank child node committed!
+    const blocked = S.log.nodes.get(S.log.head!)!
+    assert.deepEqual([S.log.nodes.size, blocked.proseStatus, blocked.reply], [2, "failed", []])
+    assert.equal(blocked.stages?.narrate?.code, "upstream")
     assert.equal(calls(events).length, 1)
     const [call] = calls(events)
     assert.equal(call.phase, "narrate")
@@ -268,12 +278,14 @@ test('HTTP-200 content-filter & empty-reply guards + Hat.deliver === "tool"', as
       }),
     })
     const S = makeSession({ card: chat, rows: () => theatersOff, model: () => M })
-    const root = S.greet({ text: "Opening." }).node!
-    const { events, exit } = await collectEvents(S.act(root.id, { text: "Strike!" }))
+    const root = laid(S, { text: "Opening." }).node!
+    const { events, exit } = await collectEvents(
+      S.perform({ kind: "advance", parent: root.id, input: { text: "Strike!" } }),
+    )
     assert.ok(Exit.isSuccess(exit))
     assert.equal(S.log.nodes.size, 2)
     const cut = S.log.nodes.get(S.log.head!)!
-    assert.deepEqual([cut.end, prose(cut), cut.stages?.narrate?.status], ["truncated", partial, "failed"])
+    assert.deepEqual([cut.proseStatus, prose(cut), cut.stages?.narrate?.status], ["truncated", partial, "failed"])
     assert.match(cut.stages?.narrate?.error ?? "", /content-filter/)
     const [call] = calls(events)
     assert.equal(call.fault?.code, "upstream")
@@ -301,10 +313,12 @@ test('HTTP-200 content-filter & empty-reply guards + Hat.deliver === "tool"', as
       }),
     })
     const S = makeSession({ card: chat, rows: () => theatersOff, model: () => M })
-    const root = S.greet({ text: "Opening." }).node!
-    const { events, exit } = await collectEvents(S.act(root.id, { text: "Hello?" }))
+    const root = laid(S, { text: "Opening." }).node!
+    const { events, exit } = await collectEvents(
+      S.perform({ kind: "advance", parent: root.id, input: { text: "Hello?" } }),
+    )
     assert.ok(Exit.isFailure(exit))
-    assert.equal(S.log.nodes.size, 1)
+    assert.deepEqual([S.log.nodes.size, S.log.nodes.get(S.log.head!)!.proseStatus], [2, "failed"])
     const [call] = calls(events)
     assert.equal(call.fault?.code, "upstream")
     assert.equal(call.fault?.status, 200)
@@ -322,14 +336,14 @@ test('HTTP-200 content-filter & empty-reply guards + Hat.deliver === "tool"', as
       rows: () => theatersOff,
       model: (phase) => (phase === "narrate" ? M : scripted()),
     })
-    const root = S.greet({ text: "Opening." }).node!
+    const root = laid(S, { text: "Opening." }).node!
     const { exit } = await collectEvents(
-      S.act(root.id, { text: "Speak." }, halt.signal).pipe(
+      S.perform({ kind: "advance", parent: root.id, input: { text: "Speak." } }, halt.signal).pipe(
         Stream.tap((e) => Effect.sync(() => e.kind === "delta" && halt.send({ kind: "stop" }))),
       ),
     )
     assert.ok(Exit.isSuccess(exit))
-    assert.equal(S.log.nodes.get(NodeId.make(1))?.end, "stopped")
+    assert.equal(S.log.nodes.get(NodeId.make(1))?.proseStatus, "stopped")
   }
 
   // A length continuation sends the previous partial reply as its final assistant message.
@@ -348,8 +362,10 @@ test('HTTP-200 content-filter & empty-reply guards + Hat.deliver === "tool"', as
       rows: () => theatersOff,
       model: (phase) => (phase === "narrate" ? model : scripted()),
     })
-    const root = session.greet({ text: "Opening." }).node!
-    const { events, exit } = await collectEvents(session.act(root.id, { text: "Speak." }))
+    const root = laid(session, { text: "Opening." }).node!
+    const { events, exit } = await collectEvents(
+      session.perform({ kind: "advance", parent: root.id, input: { text: "Speak." } }),
+    )
     assert.ok(Exit.isSuccess(exit))
     const narrations = calls(events).filter((c) => c.phase === "narrate")
     assert.equal(narrations.length, 2)
@@ -404,10 +420,12 @@ test('HTTP-200 content-filter & empty-reply guards + Hat.deliver === "tool"', as
       hat: (id) => hats[id],
       model: (phase) => (phase === "narrate" ? M() : scripted()),
     })
-    const root = S.greet({ text: "Opening." }).node!
+    const root = laid(S, { text: "Opening." }).node!
 
     // M.tools === false -> fails fast with clear ModelError before calling upstream
-    const noToolsRes = await collectEvents(S.act(root.id, { text: "Try without tools." }))
+    const noToolsRes = await collectEvents(
+      S.perform({ kind: "advance", parent: root.id, input: { text: "Try without tools." } }),
+    )
     assert.ok(Exit.isFailure(noToolsRes.exit))
     assert.equal(upstreamCalls, 0)
     assert.match(String(Cause.squash(noToolsRes.exit.cause)), /hat deliver: tool requires native tool calling/)
@@ -417,7 +435,9 @@ test('HTTP-200 content-filter & empty-reply guards + Hat.deliver === "tool"', as
     // Trailing assistant prefill -> fails fast before calling upstream even when M.prefill === true
     toolsCap = true
     activeHat = "tool-prefill"
-    const prefillRes = await collectEvents(S.act(root.id, { text: "Try with prefill." }))
+    const prefillRes = await collectEvents(
+      S.perform({ kind: "advance", parent: root.id, input: { text: "Try with prefill." } }),
+    )
     assert.ok(Exit.isFailure(prefillRes.exit))
     assert.equal(upstreamCalls, 0)
     assert.match(String(Cause.squash(prefillRes.exit.cause)), /hat deliver: tool cannot end in an assistant prefill/)
@@ -425,10 +445,11 @@ test('HTTP-200 content-filter & empty-reply guards + Hat.deliver === "tool"', as
 
     // Valid tool hat + finishReason === "length" + M.prefill === true -> skips prefill continuation (1 call, not 2!)
     activeHat = "tool-ok"
-    const lenRes = await collectEvents(S.act(root.id, { text: "Write scene." }))
+    const lenRes = await collectEvents(S.perform({ kind: "advance", parent: root.id, input: { text: "Write scene." } }))
     assert.ok(Exit.isSuccess(lenRes.exit))
+    // the two turns refused above stand as failed nodes before it
     assert.equal(
-      S.log.nodes.get(NodeId.make(1))?.reply.find((part) => part.type === "text")?.text,
+      S.log.nodes.get(S.log.head!)?.reply.find((part) => part.type === "text")?.text,
       "Cut prose without prefill resume.",
     )
     assert.equal(upstreamCalls, 1)
@@ -468,8 +489,10 @@ test('HTTP-200 content-filter & empty-reply guards + Hat.deliver === "tool"', as
       hat: (id) => hats[id],
       model: (phase) => (phase === "narrate" ? toolModel : scripted()),
     })
-    const toolRoot = toolSession.greet({ text: "Opening." }).node!
-    const toolTurn = await collectEvents(toolSession.act(toolRoot.id, { text: "抬头看月亮。" }))
+    const toolRoot = laid(toolSession, { text: "Opening." }).node!
+    const toolTurn = await collectEvents(
+      toolSession.perform({ kind: "advance", parent: toolRoot.id, input: { text: "抬头看月亮。" } }),
+    )
     assert.ok(Exit.isSuccess(toolTurn.exit))
     assert.equal(sawStreamNarrativeTool, true)
     const landedNode = toolSession.log.nodes.get(NodeId.make(1))!
@@ -508,11 +531,13 @@ test('HTTP-200 content-filter & empty-reply guards + Hat.deliver === "tool"', as
       hat: (id) => hats[id],
       model: (phase) => (phase === "narrate" ? malformedToolModel : scripted()),
     })
-    const malRoot = malformedSession.greet({ text: "Opening." }).node!
-    const malTurn = await collectEvents(malformedSession.act(malRoot.id, { text: "Say hello." }))
+    const malRoot = laid(malformedSession, { text: "Opening." }).node!
+    const malTurn = await collectEvents(
+      malformedSession.perform({ kind: "advance", parent: malRoot.id, input: { text: "Say hello." } }),
+    )
     assert.ok(Exit.isSuccess(malTurn.exit))
     const malNode = malformedSession.log.nodes.get(NodeId.make(1))!
-    assert.deepEqual([malNode.end, prose(malNode)], ["truncated", "She said "])
+    assert.deepEqual([malNode.proseStatus, prose(malNode)], ["truncated", "She said "])
     assert.match(malNode.stages?.narrate?.error ?? "", /malformed narrative tool arguments/)
     const malCall = calls(malTurn.events).find((c) => c.phase === "narrate")!
     assert.match(malCall.fault?.message ?? "", /malformed narrative tool arguments/)
@@ -565,8 +590,10 @@ test('HTTP-200 content-filter & empty-reply guards + Hat.deliver === "tool"', as
       hat: (id) => wrapHats[id],
       model: (phase) => (phase === "narrate" ? wrapModel() : scripted()),
     })
-    const wrapRoot = wrapSession.greet({ text: "Opening." }).node!
-    const wrapTurn = await collectEvents(wrapSession.act(wrapRoot.id, { text: "Look up." }))
+    const wrapRoot = laid(wrapSession, { text: "Opening." }).node!
+    const wrapTurn = await collectEvents(
+      wrapSession.perform({ kind: "advance", parent: wrapRoot.id, input: { text: "Look up." } }),
+    )
     assert.ok(Exit.isSuccess(wrapTurn.exit))
     assert.equal(
       wrapSession.log.nodes.get(NodeId.make(1))?.reply.find((p) => p.type === "text")?.text,
@@ -595,7 +622,9 @@ test('HTTP-200 content-filter & empty-reply guards + Hat.deliver === "tool"', as
     // the outer shell ending on the assistant is refused before any request
     const before = seen.length
     wrapHat = "wrap-prefill"
-    const pre = await collectEvents(wrapSession.act(wrapRoot.id, { text: "Again." }))
+    const pre = await collectEvents(
+      wrapSession.perform({ kind: "advance", parent: wrapRoot.id, input: { text: "Again." } }),
+    )
     assert.ok(Exit.isFailure(pre.exit))
     assert.match(String(Cause.squash(pre.exit.cause)), /cannot end in an assistant prefill/)
     assert.equal(seen.length, before)
@@ -628,8 +657,10 @@ test('HTTP-200 content-filter & empty-reply guards + Hat.deliver === "tool"', as
             )
           : scripted(),
     })
-    const r0 = recordSession.greet({ text: "Opening." }).node!
-    const recordTurn = await collectEvents(recordSession.act(r0.id, { text: "Speak." }))
+    const r0 = laid(recordSession, { text: "Opening." }).node!
+    const recordTurn = await collectEvents(
+      recordSession.perform({ kind: "advance", parent: r0.id, input: { text: "Speak." } }),
+    )
     // record's failure is an outcome on the node; the turn goes on
     assert.ok(Exit.isSuccess(recordTurn.exit))
     assert.equal(recordSession.log.nodes.get(NodeId.make(1))?.stages?.record?.status, "failed")
@@ -685,8 +716,8 @@ test('HTTP-200 content-filter & empty-reply guards + Hat.deliver === "tool"', as
         hat: handshakeHat.id,
       }),
     })
-    const root = S.greet({ text: "Opening." }).node!
-    const blockedTurn = await collectEvents(S.act(root.id, { text: "Speak." }))
+    const root = laid(S, { text: "Opening." }).node!
+    const blockedTurn = await collectEvents(S.perform({ kind: "advance", parent: root.id, input: { text: "Speak." } }))
     assert.ok(Exit.isFailure(blockedTurn.exit))
     assert.match(
       String(Cause.squash(blockedTurn.exit.cause)),
@@ -694,7 +725,9 @@ test('HTTP-200 content-filter & empty-reply guards + Hat.deliver === "tool"', as
     )
 
     toolsEnabled = true
-    const blockedPolish = await collectEvents(S.act(root.id, { text: "Speak." }))
+    const blockedPolish = await collectEvents(
+      S.perform({ kind: "advance", parent: root.id, input: { text: "Speak." } }),
+    )
     assert.ok(Exit.isSuccess(blockedPolish.exit))
     assert.equal(S.log.nodes.get(S.log.head!)?.stages?.polish?.status, "failed")
     assert.match(
@@ -703,7 +736,7 @@ test('HTTP-200 content-filter & empty-reply guards + Hat.deliver === "tool"', as
     )
 
     polishToolsEnabled = true
-    const okTurn = await collectEvents(S.act(root.id, { text: "Speak." }))
+    const okTurn = await collectEvents(S.perform({ kind: "advance", parent: root.id, input: { text: "Speak." } }))
     assert.ok(Exit.isSuccess(okTurn.exit))
     const polishCall = calls(okTurn.events).find((c) => c.phase === "polish")!
     assert.ok(polishCall.msgs.some((m) => m.role === "tool"))

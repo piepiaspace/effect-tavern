@@ -1,0 +1,82 @@
+# Off-camera world progression & selective `<world_interlude>` exemplar (zero views).
+# Waiting for the evening tide at White-Sand Pier:
+#   - `tide` carries `x-authority: logic` (visible mechanism fact moved only by `logic.act`);
+#   - `ink_case` carries `x-hidden: true` (hidden plot switch judged from prose by `record`, omitted from `<turn_state>`);
+#   - silent `wait` steps run under `narrate: false` (`proseStatus: omitted`, zero model calls), emitting `narrative`
+#     only on notable off-camera changes so quiet steps cost zero `<world_interlude>` tokens;
+#   - stepping onto `tide: 3` triggers the pure `when` divert to `ready` BEFORE plan freeze, narrating that very turn.
+id: interlude
+title: 渡口候潮
+summary: 白沙渡黄昏候潮：演示可观察事实建模（x-authority vs x-hidden）、静默步进与选择性 <world_interlude> 幕间折叠。
+version: "1.0"
+source: hand
+names:
+  char: 老艄公
+persona:
+  text: 你是傍晚赶到白沙渡的过江旅人，在岸阶歇脚等晚潮漫过沙脊。
+fiction:
+  - id: ferryman
+    label: 老艄公
+    text: |-
+      {{char}}在白沙渡撑了三十年横水渡，赤脚穿麻耳草鞋，舱尾泥炉上总煨着一壶粗梗老茶。他话少沉稳，只拿水情、石阶与眼前物事搭话：「等水漫过底下第三级青石，船肚就浮起来了。」
+  - id: passenger
+    label: 夜渡客
+    when: { path: tide, op: gte, value: 2 }
+    text: |-
+      石桩旁站着刚赶到的夜渡客沈寄舟，穿洗白的靛青布衫，肩背油布长匣，匣角沾着松烟墨迹与夜露，神色克制温和。
+greetings:
+  - text: |-
+      暮色里的沧江平阔如镜，江心白沙脊还露着浅白水痕。{{char}}坐在船梢矮凳上斟了半碗热茶搁在舱口：“水还浅，先坐着喝口茶，等晚潮顶上来再解缆。”
+state:
+  schema:
+    type: object
+    properties:
+      tide:
+        type: integer
+        minimum: 0
+        maximum: 3
+        x-label: 晚潮石阶
+        x-authority: logic
+      ink_case:
+        type: boolean
+        x-label: 留意墨匣
+        x-hidden: true
+        x-prompt: 这一幕里旅人或{{char}}是否留意并谈及夜渡客油布长匣上的松烟墨迹：明确提起或细看为 true，未提及时保持原值
+    required: [tide, ink_case]
+  initial: { tide: 0, ink_case: false }
+logic: |-
+  const NOTES = {
+    2: "芦苇小径尽头走来一名背油布长匣的夜渡客，在拴船石桩旁收步候船。",
+    3: "海口顶上来的晚潮漫过埠头第三级青石，乌篷渡船稳稳浮了起来。",
+  }
+  export function act(state, action) {
+    if (action.type !== "wait") throw new Error("未知动作：" + action.type)
+    const tide = Math.min(3, state.tide + 1)
+    const note = tide !== state.tide ? NOTES[tide] : undefined
+    return {
+      state: { ...state, tide },
+      events: tide === 3 ? ["tide_ready"] : [],
+      ...(note ? { narrative: note } : {}),
+    }
+  }
+lore:
+  - id: pier
+    title: 白沙渡潮信
+    activation: always
+    text: 白沙渡江心横着一道暗沙脊，唯有黄昏晚潮漫过埠头第三级青石阶时，乌篷渡船方能越过沙脊过江。
+guard: []
+storybook:
+  knots:
+    - id: wait
+      kind: start
+      title: 岸阶候潮
+      brief: 晚潮尚未漫过沙脊，乌篷渡船还搁在浅滩边。
+      pipeline: { narrate: false, record: false }
+      diverts:
+        - to: ready
+          when: { path: tide, op: gte, value: 3 }
+    - id: ready
+      kind: end
+      title: 晚潮漫阶
+      brief: 晚潮已漫过第三级青石，背油布长匣的夜渡客立在石桩旁候船，随时可以解缆夜航。
+      pipeline: { narrate: true, record: true }

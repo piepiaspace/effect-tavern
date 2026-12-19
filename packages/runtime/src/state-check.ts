@@ -13,6 +13,7 @@ export interface PureInvoker {
 export interface LogicActResult {
   readonly state: Schema.Json
   readonly events?: readonly string[]
+  readonly narrative?: readonly string[]
 }
 
 export interface CompiledLogic {
@@ -55,7 +56,9 @@ export const compileCardLogic = (source: string, preparePure: (src: string) => P
       if (!hasAct) throw new StateError({ message: "card.logic.act is not declared" })
       const out = invoke("act", [state, action], seed !== undefined ? { seed } : undefined)
       if (!out || typeof out !== "object" || Array.isArray(out) || !("state" in out)) {
-        throw new StateError({ message: "card.logic.act must return an object of shape { state, events? }" })
+        throw new StateError({
+          message: "card.logic.act must return an object of shape { state, events? }",
+        })
       }
       const rec = out as Record<string, Schema.Json>
       if (rec.events !== undefined) {
@@ -63,48 +66,16 @@ export const compileCardLogic = (source: string, preparePure: (src: string) => P
           throw new StateError({ message: "card.logic.act events must be an array of strings" })
         }
       }
+      const told = typeof rec.narrative === "string" ? [rec.narrative] : rec.narrative
+      if (told !== undefined && (!Array.isArray(told) || !told.every((t): t is string => typeof t === "string")))
+        throw new StateError({ message: "card.logic.act narrative must be a string or an array of strings" })
       return {
         state: rec.state,
         ...(rec.events && rec.events.length ? { events: rec.events } : {}),
+        ...(told?.length && { narrative: told }),
       }
     },
   }
-}
-
-export const computeLogicAct = (
-  logic: CompiledLogic,
-  compiledState: CompiledState,
-  currentState: Schema.Json,
-  turn: { readonly events: readonly string[]; readonly actSeq?: number },
-  nodeId: number,
-  action: { readonly type: string; readonly payload?: Schema.Json },
-): {
-  readonly patches: JsonPatch.JsonPatch
-  readonly events: readonly string[]
-  readonly actSeq: number
-} => {
-  const actSeq = (turn.actSeq ?? 0) + 1
-  const seed = (((nodeId + 1) * 2654435761) ^ (actSeq * 1013904223)) >>> 0
-  const result = logic.act(currentState, action, seed)
-  const patches = compiledState.bakePatch(currentState, result.state, (next, prev) => logic.normalize(next, prev, seed))
-  const events = result.events?.length ? [...turn.events, ...result.events] : turn.events
-  return { patches, events, actSeq }
-}
-
-export const validateSetFieldPatches = (
-  compiledState: CompiledState,
-  currentState: Schema.Json,
-  patches: readonly JsonPatch.JsonPatchOperation[],
-): void => {
-  for (const op of patches) {
-    const targetPath = op.path.endsWith("/-") ? op.path.slice(0, -2) + "/0" : op.path
-    const node = compiledState.resolvePointer(targetPath)
-    if (!node) throw new StateError({ message: `${op.path}: unknown state path` })
-    if (op.op === "remove" && !node.optional)
-      throw new StateError({ message: `${op.path}: cannot remove required state field` })
-    if ((op.op === "add" || op.op === "replace") && node.validate) node.validate(op.value)
-  }
-  compiledState.validate(applyPatch(currentState, patches))
 }
 
 // ───────── Static Compiler Diagnostics (Cond & JsonPatch vs CompiledState) ─────────
@@ -265,7 +236,7 @@ export const checkCondAgainstState = (
           path: at,
           message: `value ${JSON.stringify(leaf.is)} is not in enum for "${node.pointer}" (${node.enumValues.map((v) => JSON.stringify(v)).join(", ")})`,
         })
-      } else if (node.validate) {
+      } else {
         try {
           node.validate(leaf.is)
         } catch (cause) {
@@ -288,6 +259,9 @@ export const checkPatchAgainstState = (
   at: string,
 ): readonly StateDiagnostic[] => {
   const diagnostics: StateDiagnostic[] = []
+  // each op resolves on the state the ops before it leave (the branch a union holds there); an op that does not apply
+  // leaves the rest on the state before it, and the whole patch is applied again below
+  let landed = compiled.initial
   for (let i = 0; i < patch.length; i++) {
     const op = patch[i]
     const opAt = `${at}[${i}]`
@@ -301,7 +275,7 @@ export const checkPatchAgainstState = (
       continue
     }
     const targetPath = op.path.endsWith("/-") ? op.path.slice(0, -2) + "/0" : op.path
-    const node = compiled.resolvePointer(targetPath)
+    const node = compiled.resolvePointer(targetPath, landed)
     if (!node) {
       diagnostics.push({
         rule: "state-path",
@@ -311,7 +285,7 @@ export const checkPatchAgainstState = (
       })
       continue
     }
-    if ((op.op === "add" || op.op === "replace") && node.validate) {
+    if (op.op === "add" || op.op === "replace") {
       try {
         node.validate(op.value)
       } catch (cause) {
@@ -322,6 +296,11 @@ export const checkPatchAgainstState = (
           message: `patch value at "${op.path}" failed schema check: ${cause instanceof Error ? cause.message : String(cause)}`,
         })
       }
+    }
+    try {
+      landed = applyPatch(landed, [op])
+    } catch {
+      // the whole patch's application below says why
     }
   }
   if (!diagnostics.length && patch.length) {

@@ -15,7 +15,8 @@ import {
   type ToolSet,
 } from "ai"
 import { Cause, Effect, Queue, Schema, Stream } from "effect"
-import { GEMINI_CACHE_OFF_HEADER, stripCacheControl, type CacheMode } from "./cache.ts"
+import { cacheFor, GEMINI_CACHE_OFF_HEADER, type CacheMode, type SendOptions } from "./cache.ts"
+export type { CacheMode } from "./cache.ts" // the type of `Model.cache`
 import type { Capabilities } from "./capabilities.ts"
 import { compatStrictSchema } from "./compat-schema.ts"
 import type { Observer } from "./exchange.ts"
@@ -26,7 +27,8 @@ import {
   type DeliverTool,
   type ResolvedDeliverTool,
 } from "./deliver.ts"
-import { Fault } from "./fault.ts"
+import { ModelError, modelError, Usage } from "./fault.ts"
+import { wire } from "./messages.ts"
 import type { Format } from "./url.ts"
 
 export type Message = ModelMessage
@@ -46,7 +48,7 @@ export {
 export type DeliverMode = "text" | "tool"
 
 export type Effort = "off" | "low" | "medium" | "high" | "max"
-export interface CallOptions {
+export interface CallOptions extends SendOptions {
   /** Stage name; goes out as the schema name on `object` and is what a fake or a trace sees. */
   name?: string
   maxRetries?: number
@@ -57,12 +59,9 @@ export interface CallOptions {
   toolChoice?: "auto" | "force"
   /** The delivery tool's name, description and `text` parameter description under `deliver: "tool"`. */
   deliverTool?: DeliverTool
-  /** `"off"`: disable cache writes (Anthropic strips breakpoints; Gemini sends `cache_control: { mode: "off" }`). */
-  cache?: "off"
   /** Merged under the model's own provider key. */
   providerOptions?: Record<string, Record<string, unknown>>
 }
-export { breakpoint, type CacheMode, type CacheTtl } from "./cache.ts"
 
 const GEMINI_BUDGET: Record<Effort, number> = { off: 0, low: 2048, medium: 8192, high: 24576, max: 32768 }
 const GEMINI_1_RE = /(^|[/.])gemini-1(?:[.-]|$)/i
@@ -127,71 +126,11 @@ export const standard = <S extends Schema.Top & Schema.Constraint & Schema.Const
   return { "~standard": { ...v["~standard"], jsonSchema: j["~standard"].jsonSchema } }
 }
 
-/** Anthropic takes reasoning back only as a thinking block carrying its own reply's signature (or redacted data);
- *  @ai-sdk/anthropic drops any other reasoning part into a warning nobody reads, and an assistant message holding only
- *  such parts would go out as `content: []`, a 400. So unsigned reasoning (a Hat's written reasoning, another format's
- *  past reply) is dropped here on purpose, and a message left with nothing is not sent: `undefined`. */
-export const signedOnly = (m: Message): Message | undefined => {
-  if (m.role !== "assistant" || typeof m.content === "string") return m
-  const content = m.content.filter((p) => {
-    if (p.type !== "reasoning") return true
-    const a = p.providerOptions?.anthropic
-    return a?.signature != null || a?.redactedData != null
-  })
-  if (content.length === m.content.length) return m
-  return content.length ? { ...m, content } : undefined
-}
-
-/** Wire placement. Anthropic takes a mid-conversation system message only directly after a user message (verified live:
- *  400 after assistant or tool_result), and @ai-sdk/anthropic hoists the first system block to top-level `system` when
- *  no leading system block opened the prompt (`head === 0`); those go out as `user`, content unchanged, while leading
- *  system messages (the head) stay untouched. Gemini takes system messages only as the leading run (they become
- *  systemInstruction; @ai-sdk/google throws on any later one), so every system message after the first non-system one
- *  goes out as user, content unchanged. When `cache === "off"`, Anthropic strips every `cacheControl` breakpoint. */
-export const wire = (format: Format, assembled: readonly Message[], prefill?: boolean, cache?: "off"): Message[] => {
-  const messages: Message[] = []
-  for (const m of assembled) {
-    const kept = format === "anthropic" ? signedOnly(m) : m
-    if (kept) {
-      messages.push(kept)
-      continue
-    }
-    // a message left out keeps its zone's cache breakpoint: it moves to the message before
-    if (cache === "off") continue
-    const cc = m.providerOptions?.anthropic?.cacheControl
-    const prev = messages.at(-1)
-    if (cc && prev)
-      messages[messages.length - 1] = {
-        ...prev,
-        providerOptions: {
-          ...prev.providerOptions,
-          anthropic: { ...prev.providerOptions?.anthropic, cacheControl: cc },
-        },
-      }
-  }
-  // the one prefill rule: the request does not end in an assistant message (an assistant inside, or a tool result at the end, is fine)
-  if (prefill === false && messages.at(-1)?.role === "assistant")
-    throw new Error(
-      "request ends in an assistant message, and this connection does not take a prefill (capabilities.prefill is false): end the hat's tail in a user or system message",
-    )
-  const head = messages.findIndex((m) => m.role !== "system")
-  return messages.map((m, i) => {
-    const msg = format === "anthropic" && cache === "off" ? stripCacheControl(m) : m
-    if (msg.role !== "system") return msg
-    const prev = messages[i - 1]?.role
-    const rewrite =
-      format === "anthropic"
-        ? head === 0 || prev === "assistant" || prev === "tool"
-        : format === "gemini" && head >= 0 && i > head
-    return rewrite ? { ...msg, role: "user" } : msg
-  })
-}
-
-/** Apply the bound connection's capabilities to the assembled messages before any SDK call. */
-export const wireForModel = (model: Model, messages: readonly Message[], cache?: "off"): Message[] => {
+/** Apply the bound connection's capabilities to a call's compiled messages before any SDK call. */
+export const wireForModel = (model: Model, messages: readonly Message[]): Message[] => {
   if (model.tools === false && messages.some((m) => m.role === "tool"))
     throw new Error("hat tool handshake requires native tool calling on this connection")
-  return wire(model.format, messages, model.prefill, cache === "off" || model.cache === "off" ? "off" : undefined)
+  return wire(model.format, messages, model.prefill)
 }
 
 const mergeProviderOptions = (
@@ -216,11 +155,12 @@ const mergeProviderOptions = (
 export const geminiThreshold = (modelId?: string): "OFF" | "BLOCK_NONE" =>
   modelId !== undefined && (GEMINI_1_RE.test(modelId) || GEMINI_PRE2_RE.test(modelId)) ? "BLOCK_NONE" : "OFF"
 
-export const settings = (format: Format, o: CallOptions, modelId?: string) => ({
+/** The SDK call's settings; `off`: the call writes no cache (`CompiledCache.off`), which Gemini is told in its body. */
+export const settings = (format: Format, o: CallOptions, modelId?: string, off?: boolean) => ({
   allowSystemInMessages: true, // the head and mid-history lore are system messages in the message list; ai 7 refuses them by default
   maxOutputTokens: o.maxOutputTokens,
   maxRetries: o.maxRetries,
-  ...(format === "gemini" && o.cache === "off" ? { headers: { [GEMINI_CACHE_OFF_HEADER]: "off" } } : {}),
+  ...(format === "gemini" && off ? { headers: { [GEMINI_CACHE_OFF_HEADER]: "off" } } : {}),
   // No sampling parameters: the harness holds no opinion on them. Claude rejects temperature, Kimi K2.5+ accepts
   // one fixed value only, and an unset field is never sent.
   providerOptions: mergeProviderOptions(
@@ -230,14 +170,6 @@ export const settings = (format: Format, o: CallOptions, modelId?: string) => ({
   ) as never,
 })
 
-export const Usage = Schema.Struct({
-  input: Schema.mutableKey(Schema.Number),
-  output: Schema.mutableKey(Schema.Number),
-  cacheRead: Schema.mutableKey(Schema.Number),
-  cacheWrite: Schema.mutableKey(Schema.Number),
-  reasoning: Schema.optionalKey(Schema.mutableKey(Schema.Number)),
-})
-export type Usage = typeof Usage.Type
 const ZERO_USAGE: Usage = { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 }
 export const usage = (u: LanguageModelUsage): Usage => ({
   input: u.inputTokens ?? 0,
@@ -246,20 +178,6 @@ export const usage = (u: LanguageModelUsage): Usage => ({
   cacheWrite: u.inputTokenDetails.cacheWriteTokens ?? 0,
   ...(u.outputTokenDetails?.reasoningTokens ? { reasoning: u.outputTokenDetails.reasoningTokens } : {}),
 })
-
-export class ModelError extends Schema.TaggedError<ModelError>()("tavern/ModelError", {
-  message: Schema.String,
-  cause: Schema.Defect({ excludeCause: true }),
-  fault: Schema.optional(Fault),
-  usage: Schema.optional(Usage),
-  partial: Schema.optional(Schema.String),
-}) {}
-// tryPromise wraps the rejection in an UnknownError; the ai-sdk error underneath carries the provider's message.
-export const modelError = (wrapped: unknown) => {
-  const cause = Cause.isUnknownError(wrapped) ? wrapped.cause : wrapped
-  if (cause instanceof ModelError) return cause
-  return new ModelError({ message: cause instanceof Error ? cause.message : String(cause), cause })
-}
 
 export const observedError = (wrapped: unknown, observer?: Observer, partial?: string, raw?: unknown) => {
   const error = modelError(wrapped)
@@ -315,7 +233,7 @@ export interface Model {
   reasoningBack?: boolean // connection's `capabilities.reasoningBack`: past turns' reasoning parts are sent back
   effort?: Effort
   maxOutputTokens?: number
-  cache?: CacheMode // the connection's cache policy ("5m" | "1h" | "off")
+  cache?: CacheMode // the connection's cache policy ("5m" | "1h" | "off"); cache.ts `compileCache` reads it
   hat?: string // the connection's hat, a library id (`Connection.hat`), read per request through makeSession's `hat`
 }
 
@@ -328,7 +246,6 @@ export const effectiveOptions = (m: Model, o: CallOptions): CallOptions => ({
   ...(m.maxOutputTokens !== undefined && { maxOutputTokens: m.maxOutputTokens }),
   ...(m.effort !== undefined && { effort: m.effort }),
   ...o,
-  ...(o.cache === "off" || m.cache === "off" ? { cache: "off" as const } : {}),
 })
 
 const structuredToolChoice = (
@@ -346,8 +263,12 @@ const structuredToolChoice = (
 const narrativeSchema = (param: string) =>
   standard(Schema.Struct({ text: Schema.String.annotate({ description: param }) }))
 const NARRATIVE_SCHEMA = narrativeSchema(NARRATIVE_PARAM_DESCRIPTION)
-/** The delivery tool this call sends, defaults filled; a name not every vendor accepts throws before any request. */
-const deliverToolOf = (o: CallOptions): ResolvedDeliverTool => {
+/** The delivery tool this call sends, defaults filled. A connection with no native tool calling, a request ending in an
+ *  assistant prefill (the reply goes in the tool, not after the prefill) or a name not every vendor accepts throws before
+ *  any request. */
+const deliverToolOf = (m: Model, o: CallOptions, messages: readonly Message[]): ResolvedDeliverTool => {
+  if (m.tools === false) throw new Error("hat deliver: tool requires native tool calling on this connection")
+  if (messages.at(-1)?.role === "assistant") throw new Error("hat deliver: tool cannot end in an assistant prefill")
   const tool = resolveDeliverTool(o.deliverTool)
   const problem = toolNameProblem(tool.name)
   if (problem) throw new Error(problem)
@@ -501,7 +422,7 @@ export const narrativeDecoder = (): ((delta: string) => string) => {
   }
 }
 
-const upstreamOutputError = (
+export const upstreamOutputError = (
   message: string,
   modelId: string | undefined,
   cause?: unknown,
@@ -518,10 +439,10 @@ const upstreamOutputError = (
   })
 }
 
-const contentFilterMessage = (kind: string, rawFinishReason?: string) =>
+export const contentFilterMessage = (kind: string, rawFinishReason?: string) =>
   `${kind} blocked by content-filter${rawFinishReason ? ` (${rawFinishReason})` : ""}`
 
-const missingOutputMessage = (finishReason: string, rawFinishReason?: string, detail?: string) =>
+export const missingOutputMessage = (finishReason: string, rawFinishReason?: string, detail?: string) =>
   `structured output missing (finishReason: ${finishReason}${rawFinishReason ? `, rawFinishReason: ${rawFinishReason}` : ""})${detail ? `: ${detail}` : ""}`
 
 const malformedNarrativeMessage = (err?: unknown) => {
@@ -597,6 +518,16 @@ const violationParts = (content: unknown): { text: string; reasoning: string | u
   return { text, reasoning: hasReasoning ? reasoning : undefined, parts }
 }
 
+const violationInfo = (err: ToolChoiceViolationError, spy?: ReturnType<typeof spyGenerate>) => {
+  const fin = spy?.last()
+  return {
+    finishReason: fin?.unified ?? err.finishReason,
+    rawFinishReason: fin?.raw,
+    usage: fin?.usage ?? ZERO_USAGE,
+    extracted: violationParts((err as { content?: unknown }).content),
+  }
+}
+
 const failStructured = (
   finishReason: string,
   rawFinishReason: string | undefined,
@@ -616,132 +547,132 @@ const failStructured = (
     partial,
   )
 
-export const object = <S extends Schema.Top & Schema.Constraint & Schema.ConstraintDecoder<unknown>>(
+type ObjectSchema = Schema.Top & Schema.Constraint & Schema.ConstraintDecoder<unknown>
+interface CachedObjectSchema<S extends ObjectSchema> {
+  output: ReturnType<typeof standard<S>>
+  decode: (u: unknown) => Promise<S["Type"]>
+  strict?: ReturnType<typeof standard<S>>
+}
+const objectSchemaCache = new WeakMap<object, unknown>()
+const objectSchemaOf = <S extends ObjectSchema>(schema: S): CachedObjectSchema<S> => {
+  let entry = objectSchemaCache.get(schema) as CachedObjectSchema<S> | undefined
+  if (!entry) {
+    entry = { output: standard(schema), decode: Schema.decodeUnknownPromise(schema) }
+    objectSchemaCache.set(schema, entry)
+  }
+  return entry
+}
+
+export const object = <S extends ObjectSchema>(
   m: Model,
   schema: S,
   messages: readonly Message[],
   o: CallOptions = {},
-) => {
-  let partial: string | undefined
-  return Effect.tryPromise({
-    try: async (abortSignal) => {
-      const eff = effectiveOptions(m, o)
-      const modelId = modelIdOf(m.model)
-      const wired = wireForModel(m, messages, eff.cache)
-      const output = standard(schema)
-      const spy = spyGenerate(m.model)
-      const toolMode = m.structured === "tool"
-      const toolName = eff.name || "structured_output"
-      const decode = Schema.decodeUnknownPromise(schema)
+) =>
+  Effect.flatMap(cacheFor(m, messages, o), (cache) => {
+    let partial: string | undefined
+    return Effect.tryPromise({
+      try: async (abortSignal) => {
+        const eff = effectiveOptions(m, o)
+        const modelId = modelIdOf(m.model)
+        const wired = wireForModel(m, cache.messages)
+        const cached = objectSchemaOf(schema)
+        const { output, decode } = cached
+        const spy = spyGenerate(m.model)
+        const toolMode = m.structured === "tool"
+        const toolName = eff.name || "structured_output"
 
-      // openai-compatible: gateways often enforce strict JSON Schema (`required` = all keys) even when `strict: false`.
-      // `compatStrictSchema` maps optional keys to nullable required keys on the wire and strips synthetic nulls on decode.
-      const compat = !toolMode && m.format === "openai-compatible"
-      const jsonOnly = compat && m.structured === "json"
-      const wireOutput = compat && !jsonOnly ? compatStrictSchema(output) : output
-      const callOpts = compat
-        ? {
-            ...eff,
-            providerOptions: {
-              ...eff.providerOptions,
-              compat: { ...eff.providerOptions?.compat, strictJsonSchema: false },
-            },
+        // openai-compatible: gateways often enforce strict JSON Schema (`required` = all keys) even when `strict: false`.
+        // `compatStrictSchema` maps optional keys to nullable required keys on the wire and strips synthetic nulls on decode.
+        const compat = !toolMode && m.format === "openai-compatible"
+        const jsonOnly = compat && m.structured === "json"
+        const wireOutput = compat && !jsonOnly ? (cached.strict ??= compatStrictSchema(output)) : output
+        const callOpts = compat
+          ? {
+              ...eff,
+              providerOptions: {
+                ...eff.providerOptions,
+                compat: { ...eff.providerOptions?.compat, strictJsonSchema: false },
+              },
+            }
+          : eff
+        const requestMessages = jsonOnly
+          ? [
+              ...wired,
+              {
+                role: "system" as const,
+                content: `Answer with one JSON object matching this JSON Schema:\n${JSON.stringify(output["~standard"].jsonSchema.input({ target: "draft-07" }))}`,
+              },
+            ]
+          : wired
+        const fail = (
+          fin: string,
+          rawFin: string | undefined,
+          used: Usage | undefined,
+          cause?: unknown,
+          detail?: string,
+        ) => failStructured(fin, rawFin, modelId, used, partial, cause, detail)
+        const tools: ToolSet = { [toolName]: { description: "Return the structured output.", inputSchema: output } }
+        let result: Awaited<ReturnType<typeof generateText>>
+        try {
+          result = await generateText({
+            model: spy.model,
+            messages: requestMessages,
+            abortSignal,
+            ...(toolMode
+              ? { tools, toolChoice: structuredToolChoice(m.format, modelId, eff.effort, toolName) }
+              : { output: Output.object({ schema: wireOutput, name: eff.name }) }),
+            ...settings(m.format, callOpts, modelId, cache.off),
+          })
+        } catch (err) {
+          if (toolMode && ToolChoiceViolationError.isInstance(err)) {
+            const { finishReason, rawFinishReason, usage: used, extracted } = violationInfo(err, spy)
+            partial = extracted.text || undefined
+            if (finishReason === "content-filter" || !extracted.text.trim())
+              throw fail(finishReason, rawFinishReason, used, err)
+            const value = await decode(parseJsonText(extracted.text)).catch((e) => {
+              throw fail(finishReason, rawFinishReason, used, e, e instanceof Error ? e.message : String(e))
+            })
+            m.exchange?.finish(extracted.text)
+            return { value, usage: used, finishReason, rawFinishReason }
           }
-        : eff
-      const requestMessages = jsonOnly
-        ? [
-            ...wired,
-            {
-              role: "system" as const,
-              content: `Answer with one JSON object matching this JSON Schema:\n${JSON.stringify(output["~standard"].jsonSchema.input({ target: "draft-07" }))}`,
-            },
-          ]
-        : wired
+          if (!toolMode && NoObjectGeneratedError.isInstance(err)) {
+            const fin = spy.last()
+            partial = err.text || undefined
+            throw fail(fin?.unified ?? err.finishReason ?? "other", fin?.raw, fin?.usage, err, err.message)
+          }
+          throw err
+        }
 
-      const tools: ToolSet = { [toolName]: { description: "Return the structured output.", inputSchema: output } }
-      let result: Awaited<ReturnType<typeof generateText>>
-      try {
-        result = await generateText({
-          model: spy.model,
-          messages: requestMessages,
-          abortSignal,
-          ...(toolMode
-            ? { tools, toolChoice: structuredToolChoice(m.format, modelId, eff.effort, toolName) }
-            : { output: Output.object({ schema: wireOutput, name: eff.name }) }),
-          ...settings(m.format, callOpts, modelId),
-        })
-      } catch (err) {
-        if (toolMode && ToolChoiceViolationError.isInstance(err)) {
-          const fin = spy.last()
-          const finishReason = fin?.unified ?? err.finishReason
-          const rawFinishReason = fin?.raw
-          const used = fin?.usage ?? ZERO_USAGE
-          const extracted = violationParts((err as { content?: unknown }).content)
-          partial = extracted.text || undefined
-          if (finishReason === "content-filter" || !extracted.text.trim())
-            throw failStructured(finishReason, rawFinishReason, modelId, used, partial, err)
-          let value: S["Type"]
-          try {
-            value = await decode(parseJsonText(extracted.text))
-          } catch (decodeErr) {
-            throw failStructured(
-              finishReason,
-              rawFinishReason,
-              modelId,
-              used,
-              partial,
-              decodeErr,
-              decodeErr instanceof Error ? decodeErr.message : String(decodeErr),
-            )
-          }
-          m.exchange?.finish(extracted.text)
-          return { value, usage: used, finishReason, rawFinishReason }
+        const body = replyText(result.response.messages)
+        const used = usage(result.usage)
+        partial = body || undefined
+        if (result.finishReason === "content-filter") throw fail(result.finishReason, result.rawFinishReason, used)
+        let value: S["Type"] | undefined
+        try {
+          if (toolMode) {
+            const call = result.toolCalls.find((c) => c.toolName === toolName) ?? result.toolCalls[0]
+            if (call !== undefined) {
+              if (call.invalid) throw call.error ?? new Error("invalid tool arguments")
+              value = await decode(typeof call.input === "string" ? parseJsonText(call.input) : call.input)
+            } else if (result.text.trim()) value = await decode(parseJsonText(result.text))
+          } else value = result.output
+        } catch (err) {
+          throw fail(
+            result.finishReason,
+            result.rawFinishReason,
+            used,
+            err,
+            err instanceof Error ? err.message : String(err),
+          )
         }
-        if (!toolMode && NoObjectGeneratedError.isInstance(err)) {
-          const fin = spy.last()
-          const finishReason = fin?.unified ?? err.finishReason ?? "other"
-          partial = err.text || undefined
-          throw failStructured(finishReason, fin?.raw, modelId, fin?.usage, partial, err, err.message)
-        }
-        throw err
-      }
-
-      const body = replyText(result.response.messages)
-      const used = usage(result.usage)
-      partial = body || undefined
-      if (result.finishReason === "content-filter")
-        throw failStructured(result.finishReason, result.rawFinishReason, modelId, used, partial)
-      let value: S["Type"] | undefined
-      try {
-        if (toolMode) {
-          const call = result.toolCalls.find((c) => c.toolName === toolName) ?? result.toolCalls[0]
-          if (call !== undefined) {
-            if (call.invalid) throw call.error ?? new Error("invalid tool arguments")
-            value = await decode(typeof call.input === "string" ? parseJsonText(call.input) : call.input)
-          } else if (result.text.trim()) {
-            value = await decode(parseJsonText(result.text))
-          }
-        } else {
-          value = result.output
-        }
-      } catch (err) {
-        throw failStructured(
-          result.finishReason,
-          result.rawFinishReason,
-          modelId,
-          used,
-          partial,
-          err,
-          err instanceof Error ? err.message : String(err),
-        )
-      }
-      if (value === undefined) throw failStructured(result.finishReason, result.rawFinishReason, modelId, used, partial)
-      m.exchange?.finish(body)
-      return { value, usage: used, finishReason: result.finishReason, rawFinishReason: result.rawFinishReason }
-    },
-    catch: (e) => observedError(e, m.exchange, partial),
+        if (value === undefined) throw fail(result.finishReason, result.rawFinishReason, used)
+        m.exchange?.finish(body)
+        return { value, usage: used, finishReason: result.finishReason, rawFinishReason: result.rawFinishReason }
+      },
+      catch: (e) => observedError(e, m.exchange, partial),
+    })
   })
-}
 
 export type ReplyPart = Extract<
   Exclude<AssistantModelMessage["content"], string>[number],
@@ -785,95 +716,6 @@ type NarrativeToolCall = {
   error?: unknown
 }
 
-const resolveNarrativeCalls = (
-  calls: readonly NarrativeToolCall[],
-  toolName: string,
-  finishReason: FinishReason,
-  modelId: string | undefined,
-  used: Usage,
-  fallbackPartial: string | undefined,
-  decodedByCall?: ReadonlyMap<string, string>,
-  decodedNarrative = "",
-): string | undefined => {
-  const narrativeCalls = calls.filter((c) => c.toolName === toolName)
-  if (narrativeCalls.length === 0 && !decodedByCall?.size) return undefined
-  const invalidCall = finishReason !== "length" ? narrativeCalls.find((c) => c.invalid) : undefined
-  if (invalidCall) {
-    const rawInput =
-      fallbackPartial ?? (typeof invalidCall.input === "string" ? invalidCall.input : JSON.stringify(invalidCall.input))
-    throw upstreamOutputError(
-      malformedNarrativeMessage(invalidCall.error),
-      modelId,
-      invalidCall.error,
-      used,
-      rawInput || decodedNarrative || undefined,
-    )
-  }
-  // At the token limit the SDK can omit an unfinished call from toolCalls; keep its streamed prefix in call order.
-  const textByCall = new Map(finishReason === "length" ? decodedByCall : undefined)
-  for (const call of narrativeCalls) {
-    const prefix = decodedByCall?.get(call.toolCallId)
-    textByCall.set(
-      call.toolCallId,
-      call.invalid ? prefix || extractNarrativeInputText(call.input) : extractNarrativeInputText(call.input, prefix),
-    )
-  }
-  return textByCall.size ? [...textByCall.values()].join("") : decodedNarrative
-}
-
-export const text = (m: Model, messages: readonly Message[], o: CallOptions = {}) =>
-  Effect.tryPromise({
-    try: async (abortSignal) => {
-      const eff = effectiveOptions(m, o)
-      const modelId = modelIdOf(m.model)
-      const wired = wireForModel(m, messages, eff.cache)
-      const tool = eff.deliver === "tool" ? deliverToolOf(eff) : undefined
-      const spy = tool ? spyGenerate(m.model) : undefined
-      try {
-        const r = await generateText({
-          model: spy ? spy.model : m.model,
-          messages: wired,
-          abortSignal,
-          ...(tool && narrativeCall(tool, eff.toolChoice)),
-          ...settings(m.format, eff, modelId),
-        })
-        const body = replyText(r.response.messages)
-        const used = usage(r.usage)
-        const assistant = r.response.messages.find((msg): msg is AssistantModelMessage => msg.role === "assistant")
-        const resolvedText = tool
-          ? resolveNarrativeCalls(r.toolCalls, tool.name, r.finishReason, modelId, used, body || undefined)
-          : undefined
-        m.exchange?.finish(body)
-        const delivered = resolvedText !== undefined && tool !== undefined
-        return {
-          text: delivered ? resolvedText : r.text,
-          reasoning: r.reasoningText,
-          /** The reply as parts the provider will take back: text, and reasoning with its signature in providerOptions. */
-          parts: delivered ? narrativeReplyParts(assistant, resolvedText, tool.name) : replyParts(assistant),
-          usage: used,
-          finishReason: delivered && r.finishReason === "tool-calls" ? ("stop" as const) : r.finishReason,
-          rawFinishReason: r.rawFinishReason,
-        }
-      } catch (err) {
-        if (tool && ToolChoiceViolationError.isInstance(err)) {
-          const fin = spy?.last()
-          const extracted = violationParts((err as { content?: unknown }).content)
-          m.exchange?.finish([extracted.reasoning, extracted.text].filter(Boolean).join("\n"))
-          return {
-            text: extracted.text,
-            reasoning: extracted.reasoning,
-            parts: extracted.parts,
-            usage: fin?.usage ?? ZERO_USAGE,
-            finishReason: fin?.unified ?? err.finishReason,
-            rawFinishReason: fin?.raw,
-          }
-        }
-        throw err
-      }
-    },
-    catch: (e) => observedError(e, m.exchange),
-  })
-
 export interface Reply {
   text: string
   parts: ReplyPart[]
@@ -881,54 +723,153 @@ export interface Reply {
   finishReason: FinishReason
   rawFinishReason?: string
 }
+
+const prepareNarrative = (m: Model, messages: readonly Message[], o: CallOptions, off?: boolean) => {
+  const eff = effectiveOptions(m, o)
+  const modelId = modelIdOf(m.model)
+  const tool = eff.deliver === "tool" ? deliverToolOf(m, eff, messages) : undefined
+  return {
+    modelId,
+    tool,
+    call: {
+      messages: wireForModel(m, messages),
+      ...(tool && narrativeCall(tool, eff.toolChoice)),
+      ...settings(m.format, eff, modelId, off),
+    },
+  }
+}
+
+const remapNarrativeFinish = (raw: FinishReason, delivered: boolean, violation?: FinishReason): FinishReason =>
+  violation ?? (delivered && raw === "tool-calls" ? "stop" : raw)
+
+const buildNarrativeReply = (
+  messages: readonly ModelMessage[],
+  rawUsage: LanguageModelUsage,
+  finishReason: FinishReason,
+  rawFinishReason: string | undefined,
+  fallbackText: string,
+  toolCalls: readonly NarrativeToolCall[],
+  tool: ResolvedDeliverTool | undefined,
+  modelId: string | undefined,
+  opts?: { fallbackPartial?: string; decodedByCall?: ReadonlyMap<string, string>; violation?: FinishReason },
+): Reply => {
+  const used = usage(rawUsage)
+  const assistant = messages.find((msg): msg is AssistantModelMessage => msg.role === "assistant")
+  const decodedByCall = opts?.decodedByCall
+  let resolvedText: string | undefined
+  if (tool) {
+    const narrativeCalls = toolCalls.filter((c) => c.toolName === tool.name)
+    if (narrativeCalls.length > 0 || decodedByCall?.size) {
+      const invalidCall = finishReason !== "length" ? narrativeCalls.find((c) => c.invalid) : undefined
+      if (invalidCall) {
+        const rawInput =
+          opts?.fallbackPartial ??
+          (typeof invalidCall.input === "string" ? invalidCall.input : JSON.stringify(invalidCall.input))
+        const decoded = decodedByCall ? [...decodedByCall.values()].join("") : ""
+        throw upstreamOutputError(
+          malformedNarrativeMessage(invalidCall.error),
+          modelId,
+          invalidCall.error,
+          used,
+          rawInput || decoded || undefined,
+        )
+      }
+      // At the token limit the SDK can omit an unfinished call from toolCalls; keep its streamed prefix in call order.
+      const textByCall = new Map(finishReason === "length" ? decodedByCall : undefined)
+      for (const call of narrativeCalls) {
+        const prefix = decodedByCall?.get(call.toolCallId)
+        textByCall.set(
+          call.toolCallId,
+          call.invalid
+            ? prefix || extractNarrativeInputText(call.input)
+            : extractNarrativeInputText(call.input, prefix),
+        )
+      }
+      resolvedText = [...(textByCall.size ? textByCall : decodedByCall!).values()].join("")
+    }
+  }
+  const finish = remapNarrativeFinish(
+    finishReason,
+    (resolvedText !== undefined && tool !== undefined) || (decodedByCall?.size ?? 0) > 0,
+    opts?.violation,
+  )
+  return resolvedText !== undefined && tool !== undefined
+    ? {
+        text: resolvedText,
+        parts: narrativeReplyParts(assistant, resolvedText, tool.name),
+        usage: used,
+        finishReason: finish,
+        rawFinishReason,
+      }
+    : { text: fallbackText, parts: replyParts(assistant), usage: used, finishReason: finish, rawFinishReason }
+}
+
+export const text = (m: Model, messages: readonly Message[], o: CallOptions = {}) =>
+  Effect.flatMap(cacheFor(m, messages, o), (cache) =>
+    Effect.tryPromise({
+      try: async (abortSignal) => {
+        const { modelId, tool, call } = prepareNarrative(m, cache.messages, o, cache.off)
+        const spy = tool ? spyGenerate(m.model) : undefined
+        try {
+          const r = await generateText({ model: spy ? spy.model : m.model, abortSignal, ...call })
+          const body = replyText(r.response.messages)
+          const reply = buildNarrativeReply(
+            r.response.messages,
+            r.usage,
+            r.finishReason,
+            r.rawFinishReason,
+            r.text,
+            r.toolCalls,
+            tool,
+            modelId,
+            { fallbackPartial: body || undefined },
+          )
+          m.exchange?.finish(body)
+          return { ...reply, reasoning: r.reasoningText }
+        } catch (err) {
+          if (tool && ToolChoiceViolationError.isInstance(err)) {
+            const { finishReason, rawFinishReason, usage: used, extracted } = violationInfo(err, spy)
+            m.exchange?.finish([extracted.reasoning, extracted.text].filter(Boolean).join("\n"))
+            return { ...extracted, usage: used, finishReason, rawFinishReason }
+          }
+          throw err
+        }
+      },
+      catch: (e) => observedError(e, m.exchange),
+    }),
+  )
+
 /** One streaming request with two faces: `parts` as ai-sdk emits them (the finish part carries usage), and `reply`,
  *  what `text` would have returned, resolved once `parts` is drained. Interrupting `parts` aborts the request.
  *  Cancelling ai-sdk's iterator early leaves a promise rejecting with `undefined` (ai 7.0.62, verified live), which
  *  would crash the process. So the iterator is never cancelled: interruption aborts the signal and the drain runs on
  *  to the `abort` part ai-sdk then emits, which is dropped. */
 export const streamed = (m: Model, messages: readonly Message[], o: CallOptions = {}) =>
-  Effect.try({
-    try: () => {
-      const eff = effectiveOptions(m, o)
-      return {
-        eff,
-        tool: eff.deliver === "tool" ? deliverToolOf(eff) : undefined,
-        wired: wireForModel(m, messages, eff.cache),
-      }
-    },
-    catch: modelError,
-  }).pipe(
-    Effect.map(({ eff, tool, wired }) => {
-      const modelId = modelIdOf(m.model)
+  cacheFor(m, messages, o).pipe(
+    Effect.flatMap((cache) =>
+      Effect.try({ try: () => prepareNarrative(m, cache.messages, o, cache.off), catch: modelError }),
+    ),
+    Effect.map(({ modelId, tool, call }) => {
       const ac = new AbortController()
       const r = streamText({
         model: m.model,
-        messages: wired,
         abortSignal: ac.signal,
         // the failure reaches the caller as the stream's error part; ai-sdk's default here prints the whole error
         // object, stack and all, to the console
         onError: () => {},
         includeRawChunks: !!m.exchange,
-        ...(tool && narrativeCall(tool, eff.toolChoice)),
-        ...settings(m.format, eff, modelId),
+        ...call,
       })
-      let decodedNarrative = ""
       const decodedByCall = new Map<string, string>()
       let violationFinishReason: FinishReason | undefined
-      const resolveFinishReason = (raw: FinishReason): FinishReason =>
-        violationFinishReason ?? (decodedByCall.size > 0 && raw === "tool-calls" ? "stop" : raw)
 
       const parts = Stream.callback<Part, ModelError>(
         (queue) =>
           Effect.gen(function* () {
             let partial = ""
             const decoders = new Map<string, (delta: string) => string>()
-            yield* Effect.addFinalizer(() =>
-              Effect.sync(() => {
-                m.exchange?.finish(partial)
-                ac.abort()
-              }),
-            )
+            const emit = (part: Part) => Queue.offerUnsafe(queue, part)
+            yield* Effect.addFinalizer(() => Effect.sync(() => (m.exchange?.finish(partial), ac.abort())))
             yield* Effect.promise(async () => {
               let lastRaw: unknown
               try {
@@ -958,7 +899,7 @@ export const streamed = (m: Model, messages: readonly Message[], o: CallOptions 
                       if (p.toolName === tool.name) {
                         decoders.set(p.id, narrativeDecoder())
                         decodedByCall.set(p.id, "")
-                        Queue.offerUnsafe(queue, { type: "text-start", id: p.id })
+                        emit({ type: "text-start", id: p.id })
                       }
                       continue
                     }
@@ -966,14 +907,13 @@ export const streamed = (m: Model, messages: readonly Message[], o: CallOptions 
                       const chunk = decoders.get(p.id)?.(p.delta) ?? ""
                       if (chunk.length > 0) {
                         decodedByCall.set(p.id, (decodedByCall.get(p.id) ?? "") + chunk)
-                        decodedNarrative += chunk
                         if (m.exchange) partial += chunk
-                        Queue.offerUnsafe(queue, { type: "text-delta", id: p.id, text: chunk })
+                        emit({ type: "text-delta", id: p.id, text: chunk })
                       }
                       continue
                     }
                     if (p.type === "tool-input-end") {
-                      if (decodedByCall.has(p.id)) Queue.offerUnsafe(queue, { type: "text-end", id: p.id })
+                      if (decodedByCall.has(p.id)) emit({ type: "text-end", id: p.id })
                       continue
                     }
                     if (p.type === "tool-call") {
@@ -981,11 +921,10 @@ export const streamed = (m: Model, messages: readonly Message[], o: CallOptions 
                         const chunk = extractNarrativeInputText(p.input)
                         decodedByCall.set(p.toolCallId, chunk)
                         if (chunk.length > 0) {
-                          decodedNarrative += chunk
                           if (m.exchange) partial += chunk
-                          Queue.offerUnsafe(queue, { type: "text-start", id: p.toolCallId })
-                          Queue.offerUnsafe(queue, { type: "text-delta", id: p.toolCallId, text: chunk })
-                          Queue.offerUnsafe(queue, { type: "text-end", id: p.toolCallId })
+                          emit({ type: "text-start", id: p.toolCallId })
+                          emit({ type: "text-delta", id: p.toolCallId, text: chunk })
+                          emit({ type: "text-end", id: p.toolCallId })
                         }
                       }
                       continue
@@ -1000,10 +939,13 @@ export const streamed = (m: Model, messages: readonly Message[], o: CallOptions 
                   if (m.exchange && (p.type === "text-delta" || p.type === "reasoning-delta")) partial += p.text
                   if (p.type === "finish" || p.type === "abort") m.exchange?.finish(partial)
                   if (p.type === "finish" || p.type === "finish-step") {
-                    Queue.offerUnsafe(queue, { ...p, finishReason: resolveFinishReason(p.finishReason) })
+                    emit({
+                      ...p,
+                      finishReason: remapNarrativeFinish(p.finishReason, decodedByCall.size > 0, violationFinishReason),
+                    })
                     continue
                   }
-                  if (p.type !== "abort") Queue.offerUnsafe(queue, p)
+                  if (p.type !== "abort") emit(p)
                 }
                 Queue.endUnsafe(queue)
               } catch (e) {
@@ -1014,42 +956,26 @@ export const streamed = (m: Model, messages: readonly Message[], o: CallOptions 
         { bufferSize: Infinity },
       )
       const reply: Effect.Effect<Reply, ModelError> = Effect.tryPromise({
-        try: async (): Promise<Reply> => {
-          const [rawMessages, rawUsage, rawReason, rawFinishReason] = await Promise.all([
+        try: async () => {
+          const [messages, rawUsage, finishReason, rawFinishReason, toolCalls, fallbackText] = await Promise.all([
             r.responseMessages,
             r.usage,
             r.finishReason,
             r.rawFinishReason,
+            r.toolCalls,
+            r.text,
           ])
-          const used = usage(rawUsage)
-          const assistant = rawMessages.find((msg): msg is AssistantModelMessage => msg.role === "assistant")
-          const resolvedText = tool
-            ? resolveNarrativeCalls(
-                await r.toolCalls,
-                tool.name,
-                rawReason,
-                modelId,
-                used,
-                undefined,
-                decodedByCall,
-                decodedNarrative,
-              )
-            : undefined
-          if (resolvedText !== undefined && tool)
-            return {
-              text: resolvedText,
-              parts: narrativeReplyParts(assistant, resolvedText, tool.name),
-              usage: used,
-              finishReason: resolveFinishReason(rawReason),
-              rawFinishReason,
-            }
-          return {
-            text: await r.text,
-            parts: replyParts(assistant),
-            usage: used,
-            finishReason: resolveFinishReason(rawReason),
+          return buildNarrativeReply(
+            messages,
+            rawUsage,
+            finishReason,
             rawFinishReason,
-          }
+            fallbackText,
+            toolCalls,
+            tool,
+            modelId,
+            { decodedByCall, violation: violationFinishReason },
+          )
         },
         catch: modelError,
       })

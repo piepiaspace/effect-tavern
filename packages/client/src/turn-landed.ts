@@ -3,19 +3,22 @@
 // what it writes changed.
 import type * as L from "@effect-tavern/runtime/src/log.ts"
 import type { TimelineNode as Node } from "@effect-tavern/runtime/src/projection.ts"
-import type { Action } from "@effect-tavern/runtime/src/session.ts"
-import { type Id, log, registry } from "./store.ts"
+import type { WireCommand } from "@effect-tavern/runtime/src/session-command.ts"
+import { type Id, log } from "./turn-state.ts"
+import { registry } from "./atom.ts"
 
 /** A node under `parent` that `was` did not hold: a turn's own node, landed. */
 export const grew = (was: L.Log<Node>, parent: Id | null): boolean =>
   [...registry.get(log).nodes.values()].some((n) => n.parent === parent && !was.nodes.has(n.id))
 /** Whether the timeline read again shows a draft-less action done, against `was`, the timeline it was sent on. */
-export const answered = (a: Action, was: L.Log<Node>): boolean => {
+export const answered = (a: WireCommand, was: L.Log<Node>): boolean => {
   const now = registry.get(log)
-  const at = (l: L.Log<Node>) => ("node" in a && a.node !== null ? l.nodes.get(a.node) : undefined)
+  const id = "node" in a ? (a.node === undefined ? was.head : a.node) : null // an unsaid node: the head it was sent at
+  const at = (l: L.Log<Node>) => (id === null ? undefined : l.nodes.get(id))
   const same = (x: unknown, y: unknown) => JSON.stringify(x) === JSON.stringify(y)
   switch (a.kind) {
     case "runStage":
+      if (a.stage === "narrate") return at(now)?.proseStatus !== at(was)?.proseStatus // narrated again in place
       if (at(now)?.stageRevision !== at(was)?.stageRevision) return true
       // a theater product: its answer kept on the node (asked again, a new answer); a record or a passage: its outcome
       if (a.stage === "theater" && a.product !== undefined)
@@ -26,7 +29,7 @@ export const answered = (a: Action, was: L.Log<Node>): boolean => {
     case "checkout":
       return now.head !== was.head
     case "setField":
-    case "logicAct":
+    case "act":
       return !same(at(now), at(was))
     case "greet":
       return grew(was, null)

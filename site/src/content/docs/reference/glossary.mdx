@@ -2,7 +2,7 @@
 title: Glossary
 description: Core names used in code and cards, and how legacy tavern concepts map to them.
 sidebar:
-  order: 8
+  order: 10
 ---
 
 Code and cards share these names. This page gives a one-line definition of the common ones. See [GLOSSARY.md](https://github.com/piepiaspace/effect-tavern/blob/main/GLOSSARY.md) in the repository for full definitions.
@@ -33,7 +33,7 @@ Code and cards share these names. This page gives a one-line definition of the c
 | `Catalog` / `Frontend Provider` (`Card.views`) | A list of attachments, and sandboxed HTML/CSS/JS views rendered via `window.tavern` |
 | `Guard` / `Lexicon` | Constraints for semantic polish, and phrases matched for local polish |
 | `Notes` | What a branch remembers beyond its recent scenes, each under a key, with the turns it came from |
-| `Dream` | The background task that keeps a branch's `Notes`, controlled by `memory.dreaming` (default on) |
+| `Dream` | The background task that keeps a branch's `Notes`, opened or closed by the `dream` stage of the card's `pipeline` and the story's policy (default on) |
 | `Passage` / `Boundary` | A transition after recording, and the start of a new act |
 | `Storybook` / `Knot` / `Divert` | An optional external plot graph whose active knots guide narration and advance along `when` or `cue` diverts |
 
@@ -47,6 +47,7 @@ Code and cards share these names. This page gives a one-line definition of the c
 | `Derived` | Results computed along the story's path and never stored separately |
 | `Logic` | A card's pure code (`normalize`, `derive`, `act`) that keeps state within its rules, computes `derived` values, and handles deterministic `tavern.act()` mechanics |
 | `Fold` | How patches settle into state along a path, or how older history is compressed |
+| `Budget` | How much history the narrator reads: your ceiling in tokens or what the model holds, whichever is less; separate from the prefix cache |
 | `Head` / `Tail` | The prompt zones before and after the history |
 
 ## Settings and connections

@@ -1,3 +1,4 @@
+import { committed, laid } from "../support/perform.ts"
 import { assert, describe, it } from "@effect/vitest"
 import { Effect } from "effect"
 import { readFileSync } from "node:fs"
@@ -598,22 +599,31 @@ describe("state (Effect JsonSchema + SchemaRepresentation + JsonPatch + Arbitrar
         }),
     })
 
-    const g = session.greet(rpgCard.greetings[0])
-    const t1 = await Effect.runPromise(outcome(session.act(g.head, { text: "上船" })))
+    const g = laid(session, rpgCard.greetings[0])
+    const t1 = await Effect.runPromise(
+      outcome(session.perform({ kind: "advance", parent: g.head, input: { text: "上船" } })),
+    )
     // x-prompt expanded {{user}} and flattened the newline inside the single-line TS comment
     assert.isTrue(recordSchemaSeen.includes("@x-prompt 记录 林渡 的日程。 每轮推进日期。"))
     assert.equal(getAtPointer(session.context(t1.id).state, "/day"), 2)
     assert.equal((session.context(t1.id).derived as Record<string, unknown>).phase, "midgame")
-    assert.equal(t1.end, "end")
+    assert.deepEqual([t1.proseStatus, t1.over], ["generated", undefined])
 
     // setField refuses removing a required property
-    assert.throws(() => session.setField(t1.id, [{ op: "remove", path: "/day" }]), /required/)
+    assert.throws(
+      () => committed(session.perform({ kind: "setField", node: t1.id, patches: [{ op: "remove", path: "/day" }] })),
+      /required/,
+    )
 
-    const t2 = await Effect.runPromise(outcome(session.act(t1.id, { text: "到对岸" })))
+    const t2 = await Effect.runPromise(
+      outcome(session.perform({ kind: "advance", parent: t1.id, input: { text: "到对岸" } })),
+    )
     assert.equal(getAtPointer(session.context(t2.id).state, "/day"), 75)
     assert.equal((session.context(t2.id).derived as Record<string, unknown>).canFinish, true)
-    assert.equal(t2.end, "over")
-    const afterOver = await Effect.runPromiseExit(outcome(session.act(t2.id, { text: "继续" })))
+    assert.equal(t2.over, "rule")
+    const afterOver = await Effect.runPromiseExit(
+      outcome(session.perform({ kind: "advance", parent: t2.id, input: { text: "继续" } })),
+    )
     assert.equal(afterOver._tag, "Failure")
   })
 

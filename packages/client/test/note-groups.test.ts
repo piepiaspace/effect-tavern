@@ -42,7 +42,9 @@ test("a dream is told from the turn's own direct calls, with the notes it wrote"
     notes: [{ key: "阿列/钥匙", summary: "两把", body: "铜的还了。", turns: [1] }, { key: 1 }],
     forget: ["渡口/船"],
   }
-  const rs = rows([call("narrate"), call("direct"), call("direct", { task: "dream", out })], { end: "end" })
+  const rs = rows([call("narrate"), call("direct"), call("direct", { task: "dream", out })], {
+    proseStatus: "generated",
+  })
   assert.deepEqual([directRole(rs[1]), directRole(rs[2])], ["motifs", "dream"])
   assert.deepEqual(directed(rs[2]), { notes: [{ key: "阿列/钥匙", body: "铜的还了。" }], forget: ["渡口/船"] })
   assert.deepEqual(digest(rs[2], { deliveries: [], fields: [] } as never).pills, [{ word: "notes", n: 1 }])

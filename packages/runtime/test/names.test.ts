@@ -1,3 +1,4 @@
+import { laid } from "../support/perform.ts"
 import { test } from "vite-plus/test"
 import { HatId, PackId, ProductId } from "../src/ids.ts"
 // Names across authored content, model requests and persisted player input.
@@ -126,12 +127,12 @@ test("A session: known and unknown names at each entry point", async () => {
     })
   const S = session()
   // the opening is stored expanded; a hole nothing fills stays in it as written
-  const root = S.greet(card.greetings[0]).node!
+  const root = laid(S, card.greetings[0]).node!
   assert.deepEqual(root.turn.reply, [{ type: "text", text: "G 依瑞丝" }])
-  const open = session().greet({ text: "G {{char}} {{missing}}" }).node!
+  const open = laid(session(), { text: "G {{char}} {{missing}}" }).node!
   assert.deepEqual(open.turn.reply, [{ type: "text", text: "G 依瑞丝 {{missing}}" }])
   picks.push(["li", "li#s", "pk/x"])
-  const first = await collect(S.act(root.id, { text: "{{char}} typed" }))
+  const first = await collect(S.perform({ kind: "advance", parent: root.id, input: { text: "{{char}} typed" } }))
   const narrate = doc(first, "narrate")
   for (const s of [
     "FRAME 依瑞丝",
@@ -168,7 +169,7 @@ test("A session: known and unknown names at each entry point", async () => {
   )
   // History: the literal holes in a past line and a past reply go back as they are
   picks.push(["held"])
-  const second = await collect(S.act(n1.id, { text: "again" }))
+  const second = await collect(S.perform({ kind: "advance", parent: n1.id, input: { text: "again" } }))
   const history = doc(second, "narrate")
   assert.ok(has(history, "依瑞丝 typed"))
   assert.ok(has(history, "said {{char}}"))
@@ -178,14 +179,14 @@ test("A session: known and unknown names at each entry point", async () => {
   assert.ok(
     has(
       doc(
-        await collect(S.runStage({ kind: "runStage", node: n2.id, stage: "theater", product: ProductId.make("gone") })),
+        await collect(S.perform({ kind: "runStage", node: n2.id, stage: "theater", product: ProductId.make("gone") })),
         "record",
       ),
       "TOWN-NO {{missing}}",
     ),
   )
   const asked = await collect(
-    S.runStage({ kind: "runStage", node: n2.id, stage: "theater", product: ProductId.make("blk") }),
+    S.perform({ kind: "runStage", node: n2.id, stage: "theater", product: ProductId.make("blk") }),
   )
   assert.ok(has(doc(asked, "record"), "blk: BLOCK 依瑞丝"))
   assert.equal(nodeOf(asked).turn.theaters.blk, "DEMANDED")
@@ -197,25 +198,40 @@ test("A session: known and unknown names at each entry point", async () => {
     ["HELD 玩家给的."],
   )
   assert.ok(S.snapshot().nodes.length >= 3)
-  assert.ok(nodeOf(await collect(S.act(n2.id, { text: "on" }))))
+  assert.ok(nodeOf(await collect(S.perform({ kind: "advance", parent: n2.id, input: { text: "on" } }))))
   rows = player
-  const third = await collect(S.act(n2.id, { text: "on" }))
+  const third = await collect(S.perform({ kind: "advance", parent: n2.id, input: { text: "on" } }))
   assert.ok(has(doc(third, "narrate"), "HELD 玩家给的."))
   // Stored input is a snapshot. Editing or adding a note expands only newly authored material.
   {
     const s = session()
     rows = { ...player, persona: { name: "甲", text: "" } }
-    const opening = nodeOf(await collect(s.begin({ note: "开始 {{user}}" })))
+    const opening = nodeOf(await collect(s.perform({ kind: "greet", note: "开始 {{user}}" })))
     assert.equal(opening.turn.input.note, "开始 甲")
-    const first = nodeOf(await collect(s.act(opening.id, { text: "{{user}} {{later}}", note: "附言 {{user}}" })))
+    const first = nodeOf(
+      await collect(
+        s.perform({
+          kind: "advance",
+          parent: opening.id,
+          input: { text: "{{user}} {{later}}", note: "附言 {{user}}" },
+        }),
+      ),
+    )
     rows = { ...player, persona: { name: "乙", text: "" }, local: { ...local, names: { later: "新词" } } }
-    assert.deepEqual(nodeOf(await collect(s.swipe(first.id))).turn.input, { text: "甲 {{later}}", note: "附言 甲" })
-    assert.deepEqual(nodeOf(await collect(s.reword(first.id, "改为 {{user}}"))).turn.input, {
+    assert.deepEqual(nodeOf(await collect(s.perform({ kind: "swipe", node: first.id }))).turn.input, {
       text: "甲 {{later}}",
-      note: "附言 甲\n改为 乙",
+      note: "附言 甲",
     })
     assert.deepEqual(
-      nodeOf(await collect(s.edit(first.id, { input: { text: "{{user}}", note: "{{later}}" } }))).turn.input,
+      nodeOf(await collect(s.perform({ kind: "reword", node: first.id, note: "改为 {{user}}" }))).turn.input,
+      {
+        text: "甲 {{later}}",
+        note: "附言 甲\n改为 乙",
+      },
+    )
+    assert.deepEqual(
+      nodeOf(await collect(s.perform({ kind: "edit", node: first.id, input: { text: "{{user}}", note: "{{later}}" } })))
+        .turn.input,
       { text: "乙", note: "新词" },
     )
     assert.equal(s.node(first.id).turn.input.text, "甲 {{later}}")
@@ -233,8 +249,8 @@ test("A session: known and unknown names at each entry point", async () => {
       [{ lore: [{ id: "l", layers: ["L."], sections: [{ id: "s", text: "S {{missing}}." }], ...always }] }, "", ""],
     ] as [Partial<Card>, string, string][]) {
       const C = at(c)
-      assert.ok(C.greet(C.greetings[0]).node, JSON.stringify(c))
-      const es = await collect(C.act(null, { text: "hi" }))
+      assert.ok(laid(C, C.greetings[0]).node, JSON.stringify(c))
+      const es = await collect(C.perform({ kind: "advance", parent: null, input: { text: "hi" } }))
       assert.ok(nodeOf(es), JSON.stringify(c))
       if (seen) assert.ok(has(doc(es, phase), seen), seen)
     }
@@ -248,11 +264,11 @@ test("A session: known and unknown names at each entry point", async () => {
         },
       ],
     })
-    const qn = nodeOf(await collect(Q.act(null, { text: "hi" })))
+    const qn = nodeOf(await collect(Q.perform({ kind: "advance", parent: null, input: { text: "hi" } })))
     assert.ok(
       has(
         doc(
-          await collect(Q.runStage({ kind: "runStage", node: qn.id, stage: "theater", product: ProductId.make("q") })),
+          await collect(Q.perform({ kind: "runStage", node: qn.id, stage: "theater", product: ProductId.make("q") })),
           "record",
         ),
         "q: Q {{missing}}",
@@ -263,12 +279,14 @@ test("A session: known and unknown names at each entry point", async () => {
     const hello = { greetings: [{ text: "早安，{{user}}" }] }
     const bare = at(hello)
     assert.deepEqual([bare.layer.holes, bare.layer.names.user], [["user"], undefined])
-    assert.deepEqual(nodeOf(await collect(bare.begin({}))).turn.reply, [{ type: "text", text: "早安，{{user}}" }])
+    assert.deepEqual(nodeOf(await collect(bare.perform({ kind: "greet" }))).turn.reply, [
+      { type: "text", text: "早安，{{user}}" },
+    ])
     // only the effective persona can supply this name
     const worn = at(hello, { ...plain, persona: { name: "林默", text: "P" } })
-    assert.deepEqual(worn.greet(worn.greetings[0]).node!.turn.reply, [{ type: "text", text: "早安，林默" }])
+    assert.deepEqual(laid(worn, worn.greetings[0]).node!.turn.reply, [{ type: "text", text: "早安，林默" }])
     const local = at(hello, { ...plain, local: { id: "local", name: "local", card: chat.id, names: { user: "阿青" } } })
-    assert.deepEqual(local.greet(local.greetings[0]).node!.turn.reply, [{ type: "text", text: "早安，{{user}}" }])
+    assert.deepEqual(laid(local, local.greetings[0]).node!.turn.reply, [{ type: "text", text: "早安，{{user}}" }])
 
     // A nameless ensemble card keeps the pack's unresolved character name.
     const yandao = await loadCard("yandao")
@@ -292,7 +310,7 @@ test("A session: known and unknown names at each entry point", async () => {
     })
     assert.deepEqual([Y.layer.holes, Y.layer.entries[0].text], [["char"], "{{char}} 的往事。"])
     assert.equal(Y.layer.theaters.find((p) => p.id === "aside")!.text, "{{char}} 的旁白")
-    const ran = await collect(Y.begin({ note: "开始" }))
+    const ran = await collect(Y.perform({ kind: "greet", note: "开始" }))
     assert.ok(nodeOf(ran))
     assert.ok(!doc(ran, "narrate").some((m) => m.includes("{{char}}")))
   }

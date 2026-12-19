@@ -7,6 +7,9 @@ import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { test } from "vite-plus/test"
 import { open } from "../src/data.ts"
+import { migrateNodeSearch } from "../src/sqlite-search.ts"
+import { historyOf } from "@effect-tavern/runtime/src/history.ts"
+import type { Turn } from "@effect-tavern/runtime/src/journal.ts"
 
 interface TestNode {
   id: NodeId
@@ -99,7 +102,7 @@ test("v20 → v21 backfill matches live v21 writes and passes FTS5 rank=1 integr
       drop trigger if exists node_text_au;
       drop table if exists node_fts;
       drop table if exists node_text;
-      alter table story drop column dreaming;
+      alter table story drop column policy; alter table story drop column budget;
       pragma user_version = 20;
     `)
     raw.query("insert into story (id, card, head, next, updated, turns) values (1, 'wuxia', 3, 5, 1, 3)").run()
@@ -237,6 +240,93 @@ test("search index stays consistent across amend, checkout, drop, story delete, 
       assert.deepEqual(data.stories.search(undefined, "她"), [])
       assert.equal(readNodeText(file).length, 0)
       checkFtsIntegrity(file)
+    } finally {
+      data.close()
+    }
+  } finally {
+    rmSync(dir, { recursive: true, force: true })
+  }
+})
+
+test("v32 → v33: a node's told lines join its search text as a live write reads them, and the index finds a step with no prose", () => {
+  const dir = mkdtempSync(join(tmpdir(), "tavern-search-v33-"))
+  const file = join(dir, "tavern.db")
+  const text = (s: string) => [{ type: "text", text: s }]
+  const act = (narrative: string[]) => ({ kind: "act", seed: 1, type: "step", patches: [], events: [], narrative })
+  const nodes = [
+    { id: 0, parent: null, input: { text: "" }, end: "end", reply: text("Opening.") },
+    // prose: its pre's and acts' narrative are told, its facts stand in the prose
+    {
+      id: 1,
+      parent: 0,
+      input: { text: "go" },
+      pre: { patches: [], events: [], narrative: ["The planks hold."] },
+      facts: "Crossed.",
+      amendments: [act(["A gull lands."]), { kind: "setField", patches: [] }],
+      end: "end",
+      reply: text("You go."),
+    },
+    // no prose: its facts (trimmed) are its scene, then its acts
+    {
+      id: 2,
+      parent: 1,
+      input: { text: "" },
+      facts: "  The tide turns.\n",
+      amendments: [act(["Fog.", "雾起"])],
+      end: "end",
+      reply: [],
+    },
+    // prose of nothing but an ideographic space is no prose, as JavaScript's trim reads it
+    { id: 3, parent: 2, input: { text: "" }, facts: "Rain.", end: "end", reply: text("\u3000") },
+    { id: 4, parent: 3, input: { text: "wait" }, end: "end", reply: text("Nothing.") },
+  ]
+  try {
+    open(file).close()
+    const db = new Database(file)
+    // the library as v32 left it: no told column, the index over three
+    db.exec(`drop trigger node_text_ai; drop trigger node_text_ad; drop trigger node_text_au; drop table node_fts;
+      alter table node_text drop column told; alter table story drop column policy; alter table story drop column budget;
+      alter table story add column dreaming integer; pragma user_version = 32`)
+    db.prepare("insert into story (id, card, head, next, updated, turns) values (1, 'c1', 4, 5, 1, 2)").run()
+    for (const n of nodes)
+      db.prepare("insert into node (story, id, parent, json) values (1, ?, ?, ?)").run(
+        n.id,
+        n.parent,
+        JSON.stringify(n),
+      )
+    db.exec(migrateNodeSearch)
+    db.close()
+
+    const data = open(file)
+    try {
+      const raw = new Database(file)
+      try {
+        assert.equal(raw.query("pragma user_version").values()[0][0], 33)
+        const rows = raw
+          .query(
+            "select t.told, n.json from node_text t join node n on n.story = t.story and n.id = t.node order by t.node",
+          )
+          .all() as { told: string; json: string }[]
+        assert.deepEqual(
+          rows.map((r) => r.told),
+          rows.map((r) => historyOf(JSON.parse(r.json) as Turn).told.join("\n")),
+        )
+        assert.deepEqual(
+          rows.map((r) => r.told),
+          ["", "The planks hold.\nA gull lands.", "The tide turns.\nFog.\n雾起", "Rain.", ""],
+        )
+      } finally {
+        raw.close()
+      }
+      checkFtsIntegrity(file)
+      assert.deepEqual(data.stories.search(undefined, "tide turns"), [
+        { id: StoryId.make(1), turn: 1, kind: "told", text: "The tide turns.\nFog.\n雾起", count: 1 },
+      ])
+      assert.deepEqual(
+        data.stories.search(undefined, "雾").map((h) => h.kind),
+        ["told"],
+      )
+      assert.deepEqual(data.stories.search(undefined, "Crossed"), [])
     } finally {
       data.close()
     }

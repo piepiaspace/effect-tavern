@@ -1,9 +1,16 @@
 import { Option, type Schema } from "effect"
-import type { NodeId, ProductId, ResourceId } from "../ids.ts"
+import type { NodeId } from "../ids.ts"
+import type { StandingPlan } from "../plan.ts"
+import type { SourceView } from "../projection.ts"
+import type { Revision } from "../revision.ts"
+import type { LogicTrigger, WireCommand } from "../session-command.ts"
 import type { Phase } from "../session.ts"
-import type { PostStageId, TurnEnd } from "../stage-state.ts"
+import type { PostStageId, ProseStatus } from "../stage-state.ts"
 import type { FieldMeta, JsonPatchOp } from "../state.ts"
 import type { ViewSurface } from "./schema.ts"
+// The bridge between a view and its host, v2 (#348 §3.5): what a view reads is the committed line and the run in
+// flight, two things apart (`turn` ⊥ `draft`); what it does is the story's own command algebra (session-command.ts),
+// each write naming the revision the view painted from.
 
 export interface ResolvedMediaItem {
   readonly id: string
@@ -13,14 +20,59 @@ export interface ResolvedMediaItem {
   readonly focus?: readonly [number, number]
 }
 
-export interface StageTurnEntry {
+/** A turn as it stands committed on the line. A node a run wrote pending (before its first model call) is not one: it
+ *  is the draft's (`InFlightDraftView.nodeId`) until its prose settles, and the line ends at its parent meanwhile. */
+export interface CommittedTurnView<TTheaters = Readonly<Record<string, unknown>>> {
   readonly id: number
+  readonly parentId: number | null
+  /** Its floor: its place on the line counted from the root, the first turn 1. */
   readonly number: number
+  /** Its versions: the committed turns under its parent, oldest first, itself among them. A `checkout` of one moves
+   *  the line to that version's newest leaf. */
+  readonly siblings: readonly number[]
   readonly heading?: string
   readonly input: { readonly text: string; readonly note?: string }
   readonly prose: string
-  readonly theaters: Readonly<Record<string, unknown>>
+  /** How its prose stands; never "pending". */
+  readonly proseStatus: Exclude<ProseStatus, "pending">
+  readonly theaters: TTheaters
+  /** What it told of the world in its creator's words, in order: its act's narrative, the facts its command set down,
+   *  each later act's narrative. */
+  readonly told: readonly string[]
   readonly events: readonly string[]
+  /** Its facts by source, in the order its state folds them (pre, record, then each amendment: an act, a setField, a
+   *  migrated one), writes to hidden fields left out. */
+  readonly sources: readonly SourceView[]
+  /** The pictures its theaters placed in its prose, in order, each after the paragraph it names: what a view drawing
+   *  the passage draws where the reader does. */
+  readonly illustrations: readonly TurnIllustration[]
+  /** The story ends here: by its passage's end, or by the card's over rule. */
+  readonly over?: "passage" | "rule"
+}
+
+/** A picture in a turn's prose: its catalog item resolved for the page, after paragraph `afterParagraph` (1 the first;
+ *  paragraphs are what blank lines part). */
+export interface TurnIllustration extends ResolvedMediaItem {
+  readonly catalog: string
+  readonly afterParagraph: number
+}
+
+/** The run in flight that writes a turn, never on the line: where its turn will stand and what it has so far. */
+export interface InFlightDraftView {
+  readonly runId: string
+  /** The node its turn goes under, and the floor it will be: a turn written again under an old parent (a swipe, a
+   *  reword, an edit of an earlier turn) is that parent's child and has that floor. */
+  readonly parentId: number | null
+  readonly targetNumber: number
+  readonly phase: Phase
+  readonly input: { readonly text: string; readonly note?: string }
+  /** The prose so far. */
+  readonly text: string
+  /** Its node once written pending, its action's verdict in it, before any model is asked; null until then. */
+  readonly nodeId: number | null
+  /** What that node's own facts emitted and told so far (the verdict before the prose); empty until it is written. */
+  readonly events: readonly string[]
+  readonly told: readonly string[]
 }
 
 export interface FrontendStatus {
@@ -30,6 +82,9 @@ export interface FrontendStatus {
   /** The run in flight, opaque to the view and null when idle: `tavern.stop()` names it, and the host stops nothing
    *  else (a stop that reaches it after that run ended does nothing). */
   readonly runId: string | null
+  /** The plan the story runs (plan.ts): the run's, frozen, once a turn in flight has one; else the plan a line sent at
+   *  the head would run now, as the story's view carries it. Absent where no story stands behind the view. */
+  readonly plan?: StandingPlan
 }
 
 export interface FrontendSnapshot<
@@ -43,22 +98,24 @@ export interface FrontendSnapshot<
     readonly latest: boolean
     readonly interactive: boolean
   }
+  /** The story's revision this was painted from (revision.ts); every write the view sends names it by itself. */
+  readonly revision: Revision
   readonly status: FrontendStatus
+  /** `turn`'s state, what its code derives from it, each field's metadata; the card's starting state on an empty
+   *  story. */
   readonly state: TState
   readonly derived: TDerived
   readonly meta: Readonly<Record<string, FieldMeta>>
-  readonly theaters: TTheaters
+  /** The single theater the view consumes, on `turn`. */
   readonly value?: unknown
-  readonly turn: {
-    readonly id: number | null
-    readonly number: number
-    readonly heading?: string
-    readonly input: { readonly text: string; readonly note?: string }
-    readonly prose: string
-    readonly events: readonly string[]
-    readonly end?: TurnEnd
-  }
-  readonly history?: readonly StageTurnEntry[]
+  /** The turn the view stands on: the head of the committed line for a view at the head (none on an empty story),
+   *  its own turn for an inline view of an earlier one. */
+  readonly turn: CommittedTurnView<TTheaters> | null
+  /** The run in flight writing the next turn; none for a view of an earlier turn. */
+  readonly draft: InFlightDraftView | null
+  /** The line up to `turn`, oldest first, for a view that declares `history`: the window it declared in its first
+   *  snapshot (and on a resync), kept by `history:delta` from then on, reaching further back by `tavern.earlier`. */
+  readonly history?: readonly CommittedTurnView<TTheaters>[]
   readonly names: Readonly<Record<string, string>>
   readonly media: {
     readonly portraits: Readonly<Record<string, ResolvedMediaItem>>
@@ -69,13 +126,46 @@ export interface FrontendSnapshot<
   readonly theme: { readonly scheme: "light" | "dark" }
 }
 
+/** What changed on a view's history since the revision it holds (`from`): the entries it holds that are still on the
+ *  line stand, `amended` replacing any whose content moved; the rest of what it holds is `dropped`; `added` follows
+ *  the last one standing, oldest first; the head is the snapshot's `turn` it comes with. A view whose history is not
+ *  at `from` asks for a resync (history.ts `foldHistory`). Shaped for a surface that keeps one DOM per turn across
+ *  turns: it touches the turns named and nothing else. */
+export interface HistoryDelta<TTheaters = Readonly<Record<string, unknown>>> {
+  readonly from: Revision
+  readonly to: Revision
+  readonly dropped: readonly number[]
+  readonly amended: readonly CommittedTurnView<TTheaters>[]
+  readonly added: readonly CommittedTurnView<TTheaters>[]
+}
+
+/** What `previewAct` answers: the act run through the card's code on a state, nothing written and no seed drawn from
+ *  any node. */
+export interface PreviewActResult<TState = unknown> {
+  readonly state: TState
+  readonly derived: Readonly<Record<string, unknown>>
+  readonly patches: readonly JsonPatchOp[]
+  readonly events: readonly string[]
+  readonly narrative?: readonly string[]
+  /** The seed it ran under. */
+  readonly seed: number
+}
+
+export type SnapshotReason = "init" | "update" | "checkout" | "resync"
+
 export type HostToGuestMessage =
   | {
       readonly kind: "snapshot"
-      readonly reason: "init" | "update" | "checkout"
+      /** `init`, `checkout` and `resync` carry the view's history afresh (its window, in `snapshot.history`); an
+       *  `update` carries none there, only what changed on it since the revision the view holds (`history`), folded in
+       *  before the view is told, so it never sees a turn and a history from two revisions. */
+      readonly reason: SnapshotReason
       readonly snapshot: FrontendSnapshot
+      readonly history?: HistoryDelta
     }
-  | { readonly kind: "prose:delta"; readonly delta: string; readonly prose: string; readonly turnNumber: number }
+  /** The run in flight opened, moved on, wrote its node, or ended (null). */
+  | { readonly kind: "draft"; readonly draft: InFlightDraftView | null }
+  | { readonly kind: "draft:delta"; readonly runId: string; readonly delta: string; readonly reset?: true }
   | { readonly kind: "status:change"; readonly status: FrontendStatus }
   | {
       readonly kind: "state:patch"
@@ -92,27 +182,36 @@ export type HostToGuestMessage =
   | {
       readonly kind: "ack"
       readonly reqId: number
-      readonly ok: boolean
-      readonly snapshot?: FrontendSnapshot
-      readonly error?: string
+      readonly ok: true
+      /** A read's answer (`previewAct`, `earlier`); commands flush their snapshot before ack. */
+      readonly value?: unknown
+    }
+  | {
+      readonly kind: "ack"
+      readonly reqId: number
+      readonly ok: false
+      readonly error: string
+      /** The refusal's code (`stale-revision`, `busy`, `rejected`, …) and, stale, the revision the story is at now:
+       *  the host pushes the snapshot of it. */
+      readonly code?: string
+      readonly revision?: Revision
     }
 
 export type FrontendRpcCall =
+  /** One of the story's commands, as any caller sends it (session-command.ts `WireCommand`: a node left out is the
+   *  head), naming the revision it was decided on. */
+  | { readonly method: "command"; readonly command: WireCommand }
+  /** `card.logic.act` on `state` (the view's turn's, the card's starting state on an empty story): nothing is
+   *  written, no seed is drawn from any node. `seed` unsaid is the one the act would draw if it were done now: the next
+   *  act on the head, or on an empty story the first turn's action. */
   | {
-      readonly method: "send"
-      readonly text: string
-      readonly note?: string
-      readonly invoke?: readonly ResourceId[]
+      readonly method: "previewAct"
+      readonly action: LogicTrigger
+      readonly state?: Schema.Json
+      readonly seed?: number
     }
-  | {
-      readonly method: "demand"
-      readonly theaterId: ProductId
-    }
-  | {
-      readonly method: "act"
-      readonly type: string
-      readonly payload?: Schema.Json
-    }
+  /** The `count` turns before `before` on the line, oldest first: history further back than the view holds. */
+  | { readonly method: "earlier"; readonly before: NodeId; readonly count: number }
 
 export type FrontendDiagnostic =
   | {
@@ -136,6 +235,12 @@ export type FrontendDiagnostic =
       readonly message: string
     }
 
+const isRecord = (v: unknown): v is Record<string, unknown> => typeof v === "object" && v !== null && !Array.isArray(v)
+const isInt = (v: unknown): v is number => typeof v === "number" && Number.isInteger(v)
+const isNodeId = (v: unknown): v is NodeId => isInt(v) && v >= 0
+const POST_STAGES: readonly unknown[] = ["polish", "record", "theater", "passage"] satisfies readonly PostStageId[]
+const isPostStage = (v: unknown): v is PostStageId => POST_STAGES.includes(v)
+
 /** A guest's word to the run in flight, beside the RPC queue: never queued behind an `rpc` in flight, and for the run
  *  it names alone. `stop` is the player's Stop; `skipStage` declines one post stage of the run, on `nodeId` or, unsaid,
  *  on the node the run is on (the native reader's skip key). */
@@ -150,44 +255,40 @@ export type FrontendControlSignal =
 
 export type GuestToHostMessage =
   | { readonly kind: "ready" }
+  /** The view's history is not at the revision a delta was from: the host sends its window afresh. */
+  | { readonly kind: "resync" }
   | { readonly kind: "control"; readonly signal: FrontendControlSignal }
   | { readonly kind: "fill"; readonly text?: string; readonly note?: string }
   | { readonly kind: "lightbox"; readonly catalog: string; readonly item: string }
   | { readonly kind: "rpc"; readonly reqId: number; readonly call: FrontendRpcCall }
   | { readonly kind: "diagnostic"; readonly diagnostic: FrontendDiagnostic }
 
-const isRecord = (v: unknown): v is Record<string, unknown> => typeof v === "object" && v !== null && !Array.isArray(v)
-const isProductId = (v: unknown): v is ProductId => typeof v === "string" && v.length > 0
-const isResourceId = (v: unknown): v is ResourceId => typeof v === "string" && v.length > 0
-const isInt = (v: unknown): v is number => typeof v === "number" && Number.isInteger(v)
-const isNodeId = (v: unknown): v is NodeId => isInt(v) && v >= 0
-const POST_STAGES: readonly unknown[] = ["polish", "record", "theater", "passage"] satisfies readonly PostStageId[]
-const isPostStage = (v: unknown): v is PostStageId => POST_STAGES.includes(v)
+const isJson = (v: unknown): v is Schema.Json => v !== undefined && typeof v !== "function" && typeof v !== "symbol"
 
+/** A command is read to its kind here and decoded whole where it runs (the server's `decodeCommand`). */
 const decodeRpcCall = (raw: unknown): FrontendRpcCall | undefined => {
   if (!isRecord(raw)) return undefined
-  if (raw.method === "send") {
-    if (typeof raw.text !== "string") return undefined
-    if (raw.note !== undefined && typeof raw.note !== "string") return undefined
-    if (raw.invoke !== undefined && (!Array.isArray(raw.invoke) || !raw.invoke.every(isResourceId))) return undefined
+  if (raw.method === "command") {
+    const c = raw.command
+    if (!isRecord(c) || typeof c.kind !== "string") return undefined
+    return { method: "command", command: c as WireCommand }
+  }
+  if (raw.method === "previewAct") {
+    const a = raw.action
+    if (!isRecord(a) || typeof a.type !== "string") return undefined
+    if (a.payload !== undefined && !isJson(a.payload)) return undefined
+    if (raw.state !== undefined && !isJson(raw.state)) return undefined
+    if (raw.seed !== undefined && !isInt(raw.seed)) return undefined
     return {
-      method: "send",
-      text: raw.text,
-      ...(raw.note !== undefined ? { note: raw.note } : {}),
-      ...(raw.invoke !== undefined ? { invoke: raw.invoke } : {}),
+      method: "previewAct",
+      action: { type: a.type, ...(a.payload !== undefined && { payload: a.payload }) },
+      ...(raw.state !== undefined && { state: raw.state }),
+      ...(raw.seed !== undefined && { seed: raw.seed }),
     }
   }
-  if (raw.method === "demand") {
-    if (!isProductId(raw.theaterId)) return undefined
-    return { method: "demand", theaterId: raw.theaterId }
-  }
-  if (raw.method === "act") {
-    if (typeof raw.type !== "string") return undefined
-    return {
-      method: "act",
-      type: raw.type,
-      ...(raw.payload !== undefined ? { payload: raw.payload as Schema.Json } : {}),
-    }
+  if (raw.method === "earlier") {
+    if (!isNodeId(raw.before) || !isInt(raw.count) || raw.count < 1) return undefined
+    return { method: "earlier", before: raw.before, count: raw.count }
   }
   return undefined
 }
@@ -225,6 +326,7 @@ const decodeDiagnostic = (raw: unknown): FrontendDiagnostic | undefined => {
 export const decodeGuestMessage = (raw: unknown): Option.Option<GuestToHostMessage> => {
   if (!isRecord(raw)) return Option.none()
   if (raw.kind === "ready") return Option.some({ kind: "ready" })
+  if (raw.kind === "resync") return Option.some({ kind: "resync" })
   if (raw.kind === "control") {
     const signal = raw.signal
     if (!isRecord(signal) || typeof signal.runId !== "string") return Option.none()

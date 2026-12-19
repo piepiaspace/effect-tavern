@@ -1,0 +1,45 @@
+{
+  "name": "@effect-tavern/sdk",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts",
+    "./polish": "./src/polish/index.ts",
+    "./polish/effect": "./src/polish/effect.ts",
+    "./prompt": "./src/prompt/index.ts",
+    "./prompt/effect": "./src/prompt/effect.ts",
+    "./world": "./src/world/index.ts",
+    "./world/effect": "./src/world/effect.ts",
+    "./narrate": "./src/narrate/index.ts",
+    "./narrate/effect": "./src/narrate/effect.ts",
+    "./record": "./src/record/index.ts",
+    "./record/effect": "./src/record/effect.ts",
+    "./context": "./src/context/index.ts",
+    "./context/effect": "./src/context/effect.ts",
+    "./story": "./src/story/index.ts",
+    "./story/effect": "./src/story/effect.ts",
+    "./sandbox": "./src/sandbox.ts",
+    "./frontend": "./src/frontend.ts",
+    "./frontend/host": "./src/frontend-host.ts"
+  },
+  "scripts": {
+    "test": "bun --bun vp test run --root ../.. --project sdk",
+    "verify": "bun run test",
+    "build": "vp pack && bun build.ts"
+  },
+  "dependencies": {
+    "@effect-tavern/provider": "workspace:*",
+    "@effect-tavern/runtime": "workspace:*",
+    "effect": "4.2.0",
+    "quickjs-wasi": "3.7.1"
+  },
+  "devDependencies": {
+    "@copilotkit/aimock": "1.48.0",
+    "@effect/vitest": "catalog:",
+    "@types/bun": "1.4.5",
+    "@types/json-schema": "7.0.15",
+    "typescript": "catalog:",
+    "vitest": "catalog:"
+  }
+}

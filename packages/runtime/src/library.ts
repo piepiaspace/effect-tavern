@@ -1,4 +1,5 @@
 import type { CardId, DepotId, NodeId, PackId, PersonaId, StoryId } from "./ids.ts"
+import type { Revision } from "./revision.ts"
 // Shared library records and read contracts, independent of persistence and transport.
 import type { Card, ShownGreeting as Greeting } from "./card.ts"
 import type { StateSpec } from "./state.ts"
@@ -8,6 +9,8 @@ import type { Input } from "./journal.ts"
 import type { Local, shown } from "./layer.ts"
 import type { Facets } from "./assembly.ts"
 import type { Phase } from "./session.ts"
+import type { PipelinePolicy, StandingPlan } from "./plan.ts"
+import type { WindowSetting, WindowView } from "./budget.ts"
 
 /** Number a colliding name within an asset collection, skipping the asset being renamed and both
  *  spellings of an existing numbered name (e.g. "模板 2" and "模板2"). */
@@ -62,7 +65,17 @@ export interface CardView {
   facets: Facets // what the card is, off its structure (session.ts `facets`): the keys a client draws in its own words
   heading?: string // what titles a turn (Card.heading); absent, turns have no titles
   hasPlayerCharacter?: boolean
-  dreaming?: boolean // the card's default dreaming policy (Card.memory?.dreaming)
+  /** A story's view: the plan a player's line at its head would run now, resolved once on the server (session.ts
+   *  `plan`) over the knots active there, the card, the default and the story's policy; a client shows it and derives
+   *  nothing. Absent on a card's view with no story. */
+  plan?: StandingPlan
+  /** A story's view: the window a line at its head would read, its budget as resolved (the narrate model's and the
+   *  player's ceiling, the lesser holding) and its cut on the path (budget.ts `WindowView`); read again with the plan.
+   *  Absent on a card's view with no story. */
+  window?: WindowView
+  /** A story's view: the revision the story stands at (revision.ts), the one a write decided on this view names.
+   *  Absent on a card's view with no story. */
+  revision?: Revision
   greetings: readonly Greeting[] // the openings: a story starts with one (greet, by index) or, with none, with the player's line
   guard: number // must-nots check enforces: a count, never the words
   lore: { entries: number; layers: number } // the card's size; what is readable now is on the node
@@ -74,6 +87,8 @@ export interface CardView {
   assets?: Readonly<Record<string, string>>
   media?: Card["media"]
   views?: readonly ViewSpec[]
+  /** Server-compiled JS for each view's TypeScript `script`, keyed by `view.id` (cached per prepared card). */
+  compiledViewScripts?: Readonly<Record<string, string>>
   state?: StateSpec
   local: Local
   pack: PackId | null
@@ -101,7 +116,8 @@ export interface StoredStory {
   starred: boolean
   pack: PackId | null
   persona: PersonaId | null
-  dreaming: boolean | null // the story's own dreaming switch; null follows the card's `memory.dreaming`
+  policy: PipelinePolicy | null // the player's stage policy for the story, the outer clamp (plan.ts); null: none
+  budget: WindowSetting | null // the player's window ceiling for the story (projection.ts `windowBudget`); null: the install's
   updated: number
   turns: number
   last: Input | null
@@ -141,7 +157,7 @@ export interface DepotView extends DepotRow {
 export interface Hit {
   id: StoryId
   turn: number
-  kind: "input" | "note" | "reply"
+  kind: "input" | "note" | "reply" | "told" // the field the snippet is from (evidence.ts `HistorySearchHit`)
   text: string
   count: number
 }

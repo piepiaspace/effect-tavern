@@ -3,7 +3,8 @@ import { mkdtempSync, rmSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import type { Library, PublicEvent } from "../src/library.ts"
-import { handle, listen } from "../src/serve.ts"
+import { handle } from "../src/serve.ts"
+import { listen } from "../src/listener.ts"
 
 export async function withTempDir<T>(prefix: string, fn: (dir: string) => T | Promise<T>): Promise<T> {
   const dir = mkdtempSync(join(tmpdir(), prefix))

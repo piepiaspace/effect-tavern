@@ -1,4 +1,4 @@
-import { stringifyJson } from "./policy.ts"
+import { STRINGIFY_JSON_SOURCE } from "./policy.ts"
 // These programs run inside QuickJS. Only JSON strings cross its native callback.
 export const lockdown = String.raw`
 (() => {
@@ -91,7 +91,7 @@ export const bootstrap = String.raw`(function(bridge, namesJson, snapshotJson) {
   "use strict";
   const pending = new Map(), root = Object.create(null);
   let serial = 0;
-  const encode = (${stringifyJson.toString()});
+  const encode = (${STRINGIFY_JSON_SOURCE});
   const tools = Object.create(null), names = JSON.parse(namesJson);
   const snap = snapshotJson && snapshotJson !== "null" ? JSON.parse(snapshotJson) : null;
   function send(message) { bridge(encode(message)); }

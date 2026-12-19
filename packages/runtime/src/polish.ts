@@ -69,7 +69,7 @@ export interface Target {
   notes?: string[]
 }
 
-export const FLOOR = 200 // prose shorter than this is not worth a call (Story Oracle's cost gate)
+export const FLOOR = 200 // default minimum prose length worth a polish call (overridable via `minLength`)
 export const MAX_TARGETS = 8 // soft per-turn target budget so polish stays a fast, localized edit
 const RUN = 18 // `*` spans at most this many characters (within one line, never crossing dialogue mask)
 const HIDDEN = "\u0000" // a masked dialogue character: no pattern matches it, `*` does not cross it

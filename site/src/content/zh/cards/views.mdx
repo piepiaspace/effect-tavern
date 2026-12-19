@@ -9,7 +9,7 @@ sidebar:
 
 在回合下方展开的一段文字、一排建议回复都不需要视图：它们是[小剧场](/zh/cards/)，由酒馆自己绘制。卡片需要自己的画面时才用视图——仪表、立绘、播放器、面板、小游戏。
 
-完整规则见[视图参考](https://github.com/piepiaspace/effect-tavern/blob/main/skills/card-author/references/views.md)，也可以直接参考[示例卡](https://github.com/piepiaspace/effect-tavern/blob/main/skills/card-author/examples/status-view.yaml)。
+完整规则见[视图参考](https://github.com/piepiaspace/effect-tavern/blob/main/skills/card-author/references/views.md)。四种表面（`inline`、`dock`、`stream`、`stage`）只决定视图在酒馆阅读器里绘制哪一块区域；如果你想在自己的外部网页或程序里借用酒馆的能力乃至跑完整个故事，那是 [SDK](/zh/reference/sdk/) 的分层接入方式，与卡片视图表面是两回事。每种表面都有一张可以照着起步的示例卡：流内的状态条（[inline-strip](https://github.com/piepiaspace/effect-tavern/blob/main/skills/card-author/examples/inline-strip.yaml)）、侧栏面板（[雪线小屋](https://github.com/piepiaspace/effect-tavern/blob/main/skills/card-author/examples/status-view.yaml)）、卡片自己的阅读流（[鹞岛来信](https://github.com/piepiaspace/effect-tavern/blob/main/skills/card-author/examples/stream-letters.yaml)），以及从捏人开始的整屏游戏（[驼铃](https://github.com/piepiaspace/effect-tavern/blob/main/skills/card-author/examples/stage-caravan.yaml)）。
 
 ## 一个例子
 
@@ -68,9 +68,14 @@ views:
   - `dock: "side"`（默认）是一列宽 `frame.width` 的侧栏（默认 340，最多占阅读区宽度的 42%）。屏幕窄于 72rem 时它变成盖在阅读区上的抽屉，从顶栏打开，宽度按声明、最多为屏宽减去 32px；关闭时仍保持加载，脚本状态与正在播放的音频都不会中断。
   - `dock: "top" | "bottom"` 在任何宽度下都是高 `frame.height` 的横条（默认 180，最多占屏幕高度的 35%）。
   - 同一槽位的多个 Dock 按 `frame.weight`（默认 1）分配空间，各自独立滚动。
-- `surface: "stage"` 接管整个阅读器，不写 `frame`，并接收分支 `history` 与 `checkout` 切换事件。
+- `surface: "stream"` 是放在阅读流位置上的一个页面，只挂载一次，跨回合、跨切换分支都保持不动；酒馆在它周围保留顶栏、输入框和各处 Dock。整条阅读流都由它来画：各个回合、回合下的小剧场、正在写的回复、回合上的操作。它不写 `frame`，每张卡至多一个。
+- `surface: "stage"` 接管整个阅读器，不写 `frame`，每张卡至多一个。设置 `chrome: "minimal"` 时，酒馆的顶栏与侧栏让位给一个悬浮的小胶囊：正在写的回复与它的停止键、检查器，以及回到酒馆自己阅读界面的入口。
 
-`consumes` 用来接管一个或多个小剧场，让视图代替默认界面。
+`consumes` 用来接管一个或多个小剧场，让视图代替默认界面。要读故事线的视图（比如 stream 或 stage）设置 `history`（回合数，或 `"all"`）。
+
+## 空故事
+
+第一个回合之前，故事是空的：视图看到的回合为空，状态是卡片的初始状态，派生值是卡片代码由这个状态算出的结果。inline 视图不会在这里出现。dock、stream 或 stage 设置 `mountOnEmpty: true` 时出现，不设置就不出现。这样的视图自己开启故事：比如一页封面，用 `tavern.greet` 打开某个开场白；或者一个捏人界面，用 `tavern.previewAct` 预演卡片自己的 `act`，再用 `tavern.advance({ action })` 落下第一个回合。
 
 ## 深色与浅色
 
@@ -78,18 +83,18 @@ views:
 
 ## `window.tavern` SDK
 
-每个视图首帧即可同步读取 `tavern.current`，并订阅后续变化：
+每个视图首帧即可同步读取 `tavern.current`，并订阅后续变化。快照把两样东西分开：`turn` 是视图所在的已落定回合，`draft` 是正在写的回复，并说明它的回合将落在哪里（重写较早的回合时，就落在那个回合的位置）。回合的 `siblings` 是它的各个版本：同一父节点下已落定的回合，从早到晚，包括它自己；用 `tavern.checkout(id)` 切到其中一个，故事就从那个版本接着读下去。
 
 | API | 用途 |
 | --- | --- |
-| `tavern.current` / `tavern.subscribe(fn)` | 读取当前 `FrontendSnapshot`（`state`、`meta`、`derived`、`theaters`、`value`、`turn`、`media`、`status`、`theme`、`composer`、`history`）并响应更新 |
-| `tavern.on(event, fn)` | 订阅 `prose:delta`、`state:patch`、`theater:update`、`status:change`、`theme:change`、`composer:change` 或 `snapshot` 事件 |
+| `tavern.current` / `tavern.subscribe(fn)` | 读取当前 `FrontendSnapshot`（`state`、`meta`、`derived`、`value`、`turn`、`draft`、`history`、`media`、`status`、`theme`、`composer`、`revision`），任何变化都会通知 |
+| `tavern.on(event, fn)` | 订阅 `snapshot`、`history:delta`、`draft`、`draft:delta`、`state:patch`、`theater:update`、`status:change`、`theme:change` 或 `composer:change` 事件 |
+| `tavern.earlier(count)` / `tavern.foldHistory(list, delta)` | 读取视图手上更早的回合；把一个 `history:delta` 合进视图自己的列表 |
+| `tavern.advance`、`act`、`setField`、`greet`、`swipe`、`reword`、`edit`、`checkout`、`retry`、`demand`、`setNote`、`forgetNote`、`perform` | 故事自己的命令，与 HTTP API 和命令行所用的相同。每个都以执行后的快照兑现；从故事已经越过的快照发出的命令会被拒绝（`stale-revision`），视图随即收到最新快照 |
+| `tavern.previewAct(type, payload?, options?)` | 在状态副本上运行卡片的 `act`，不写入任何东西，骰子与此刻真正执行时相同 |
 | `tavern.media(catalog, item?)` | 读取立绘（`tavern.media("ri")`）或目录资源（`tavern.media("scenes", "dusk")`） |
-| `tavern.fill(text \| { text, note })` | 把文字或导演备注填入宿主输入框，但不发送 |
-| `tavern.send(text, opts?)` / `tavern.demand(id)` | 提交一轮对话或按需触发一个小剧场 |
-| `tavern.act(type, payload?)` | 在 Tier 2 QuickJS 中异步执行确定性 `card.logic.act`，零模型调用 |
-| `tavern.lightbox(catalog, item)` | 在宿主灯箱中打开目录图片 |
-| `tavern.stop()` / `tavern.skipStage(stage, nodeId?)` | 停止进行中的回合，或跳过它的某个后续阶段（`polish`、`record`、`theater`、`passage`）；即使 `send` 仍在等待也立即生效，且只作用于 `status.runId` 所指的那一次运行 |
+| `tavern.fill(text \| { text, note })` / `tavern.lightbox(catalog, item)` | 把文字或导演备注填入宿主输入框，但不发送；在宿主灯箱中打开目录图片 |
+| `tavern.stop()` / `tavern.skipStage(stage, nodeId?)` | 停止正在写的回复，或跳过它的某个后续阶段（`polish`、`record`、`theater`、`passage`）；即使有命令仍在等待也立即生效，且只作用于 `status.runId` 所指的那一次运行 |
 
 
 ## 类型生成、检查与投影
@@ -98,9 +103,10 @@ views:
 tavern card types my-card.yaml --out tavern.d.ts
 tavern card check my-card.yaml
 tavern card view my-card.yaml --views --scenario scenario.yaml --json
+tavern card test my-card.yaml scenario.yaml
 ```
 
-`card types` 生成面向当前卡片的严格 `tavern.d.ts`；`view --views` 离线列出每个视图挂在哪里、`frame` 解析出的外框（如 `[side dock, width 300px, weight 1]`）以及在该状态下是否挂载（不会执行 HTML，也不会调用模型），加上 `--json` 可查看完整投影快照。`card check` 拒绝卡片里任何未定义的键，例如写在 `frame` 外面的 `height`。
+`card types` 生成面向当前卡片的严格 `tavern.d.ts`；`view --views` 离线列出每个视图挂在哪里、`frame` 解析出的外框（如 `[side dock, width 300px, weight 1]`）以及在该状态下是否挂载（不会执行 HTML，也不会调用模型），加上 `--json` 可查看完整投影快照。`card test` 离线跑一段场景，包括由卡片 `act` 推动的回合，与 `tavern.advance({ action })` 发出的一样。`card check` 拒绝卡片里任何未定义的键，例如写在 `frame` 外面的 `height`。
 
 <Aside type="caution" title="沙箱边界">
   视图运行在不透明源 iframe 与 `connect-src 'none'` 约束下：脚本无法访问 `window.parent`、`localStorage`、cookie 或发起 `fetch`/XHR。图片、音视频与字体 CSP 仅放行 `data:`、`blob:`、宿主源及 `catalogs` 中声明的媒体源，拦截未声明的第三方外域。

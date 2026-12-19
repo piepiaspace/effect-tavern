@@ -24,7 +24,9 @@ export interface HistorySearchRequest {
 export interface HistorySearchHit {
   readonly nodeId: NodeId
   readonly turn: number
-  readonly kind: "input" | "note" | "reply"
+  /** The field the snippet is from, as history.ts `historyOf` reads the node: the player's line and the note (only
+   *  where it was narrated), the prose, or what the turn told, so a step with no prose is found by what happened in it. */
+  readonly kind: "input" | "note" | "reply" | "told"
   readonly snippet: string
 }
 
@@ -50,6 +52,9 @@ export interface HistoryWindowTurn {
   readonly turn: number
   readonly input: string
   readonly note?: string
+  /** What the world told on the turn in its creator's words, as the model transcript carries it (projection.ts): read
+   *  before the prose, or alone when a step wrote none. */
+  readonly told?: readonly string[]
   readonly prose: string
   readonly truncated?: boolean
 }

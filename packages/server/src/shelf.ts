@@ -33,7 +33,7 @@ import { bundleAssetPaths } from "@effect-tavern/runtime/src/media.ts"
 import { hashBytes, ObjectId } from "@effect-tavern/runtime/src/storage.ts"
 import { leasedMediaCas, memoryMediaCas, sliceBytes, type LeasedMediaCas, type MediaCas } from "./media-cas.ts"
 import type { MediaRow } from "./sqlite-media.ts"
-import type { CardWritten } from "./sqlite.ts"
+import type { CardWritten } from "./sqlite-cards.ts"
 import type { ViewRows } from "./sqlite-view.ts"
 import { preparedCache } from "./prepared-cache.ts"
 
@@ -211,6 +211,35 @@ export const shelf = (
     })!
     return { card: cardRow, cards }
   }
+  const runInstallFrom = async <R>(
+    source: ReadSource,
+    replace: boolean,
+    finish: (card: Card, media: MediaRow[]) => R,
+  ): Promise<R> => {
+    const { text } = await fromBundle(() => readCardManifest(source))
+    const card = parsedCard(text, preparePure)
+    admit(card, replace)
+    const leased: ObjectId[] = []
+    try {
+      const media = await fromBundle(() => collect(card, source, leased))
+      admit(card, replace)
+      return finish(card, media)
+    } finally {
+      if (leased.length) cas.release(leased)
+    }
+  }
+  const beginRemove = (id: CardId) => {
+    if (!row(id)) throw noCard(id)
+    // out of the pool first: the sessions closing on it trim the pool, which must not weigh a card about to go
+    cache.delete(id)
+    removing(id)
+  }
+  const makeBlank = (title?: string): Card => {
+    let id: string
+    do id = `card-${crypto.randomUUID().slice(0, 8)}`
+    while (row(id))
+    return checkedCard(blank(id, title?.trim()))
+  }
   const saveCard = (id: CardId, value: unknown, was?: string, withList = false) => {
     const saved = data.cards.snapshot(id)
     if (!saved) throw noCard(id)
@@ -323,52 +352,37 @@ export const shelf = (
      *  gate, then every bundle file it names checked and stored under in-flight leases, then the card and its files
      *  written in one transaction. Bytes first, pointers after: a failure in between leaves bytes no card points at,
      *  never the reverse. */
-    installFrom: async (source: ReadSource, origin: Origin, { replace = false } = {}): Promise<CardRow> => {
-      const { text } = await fromBundle(() => readCardManifest(source))
-      const card = parsedCard(text, preparePure)
-      admit(card, replace)
-      const leased: ObjectId[] = []
-      try {
-        const media = await fromBundle(() => collect(card, source, leased))
-        admit(card, replace)
-        return put(card, origin, true, undefined, media)
-      } finally {
-        if (leased.length) cas.release(leased)
-      }
-    },
+    installFrom: (source: ReadSource, origin: Origin, { replace = false } = {}): Promise<CardRow> =>
+      runInstallFrom(source, replace, (card, media) => put(card, origin, true, undefined, media)),
     /** Same as `installFrom`, returning the updated shelf list in the same write batch (one bridge crossing). */
-    installFromWithList: async (
+    installFromWithList: (
       source: ReadSource,
       origin: Origin,
       { replace = false } = {},
-    ): Promise<{ card: CardRow; cards: CardRow[] }> => {
-      const { text } = await fromBundle(() => readCardManifest(source))
-      const card = parsedCard(text, preparePure)
-      admit(card, replace)
-      const leased: ObjectId[] = []
-      try {
-        const media = await fromBundle(() => collect(card, source, leased))
-        admit(card, replace)
-        return putWithList(card, origin, true, true, undefined, media)
-      } finally {
-        if (leased.length) cas.release(leased)
-      }
-    },
+    ): Promise<{ card: CardRow; cards: CardRow[] }> =>
+      runInstallFrom(source, replace, (card, media) => putWithList(card, origin, true, true, undefined, media)),
     /** The card to hand back as a file: its text, and with it every file of its own it names, packed with that text
      *  as `card.yaml` (runtime bundle.ts `packCardZip`): what `installFrom` reads back to the same card. */
     exportFile: async (id: CardId): Promise<{ card: Card; text: string; zip?: Uint8Array }> => {
       const card = get(id)
       const text = printCard(card)
+      const paths = bundleAssetPaths(card.catalogs)
+      if (!paths.length) return { card, text }
       const stored = new Map(data.media.of(id).map((m) => [m.path, m.hash]))
-      const assets: [string, Uint8Array][] = []
-      for (const path of bundleAssetPaths(card.catalogs)) {
-        const hash = stored.get(path)
-        const slice = hash === undefined ? undefined : await cas.read(ObjectId.make(hash))
-        if (!slice)
-          throw new Refused({ code: "media-missing", message: `the file ${path} of card ${id} is gone`, status: 500 })
-        assets.push([path, await sliceBytes(slice)])
+      const assets: [string, Uint8Array][] = Array.from({ length: paths.length })
+      let next = 0
+      const worker = async () => {
+        for (let i = next++; i < paths.length; i = next++) {
+          const path = paths[i]
+          const hash = stored.get(path)
+          const slice = hash === undefined ? undefined : await cas.read(ObjectId.make(hash))
+          if (!slice)
+            throw new Refused({ code: "media-missing", message: `the file ${path} of card ${id} is gone`, status: 500 })
+          assets[i] = [path, await sliceBytes(slice)]
+        }
       }
-      return assets.length ? { card, text, zip: packCardZip({ cardText: text, assets }) } : { card, text }
+      await Promise.all(Array.from({ length: Math.min(4, paths.length) }, worker))
+      return { card, text, zip: packCardZip({ cardText: text, assets }) }
     },
     /** The card's bundle files as stored: path, object, extension (sqlite-media.ts). */
     media: (id: CardId) => data.media.of(id),
@@ -386,17 +400,12 @@ export const shelf = (
     },
     /** Gone, with its stories and the player's local row on it. */
     remove: (id: CardId) => {
-      if (!row(id)) throw noCard(id)
-      // out of the pool first: the sessions closing on it trim the pool, which must not weigh a card about to go
-      cache.delete(id)
-      removing(id)
+      beginRemove(id)
       data.cards.del(id)
     },
     /** Same as `remove`, returning the updated shelf list in the same batch. */
     removeWithList: (id: CardId): CardRow[] => {
-      if (!row(id)) throw noCard(id)
-      cache.delete(id)
-      removing(id)
+      beginRemove(id)
       return data.cards.delWithList(id)
     },
     /** The card and its file text from a single read. */
@@ -408,19 +417,10 @@ export const shelf = (
     text: (id: CardId): string => printCard(get(id)),
     /** A blank card of a fresh id, the workshop's: on the shelf at once, playable as it stands. `title` is what the
      *  shelf calls it until its author names it (the client's word for a card without a name); none, its id. */
-    create: (title?: string): CardRow => {
-      let id: string
-      do id = `card-${crypto.randomUUID().slice(0, 8)}`
-      while (row(id))
-      return put(checkedCard(blank(id, title?.trim())), { via: "workshop" })
-    },
+    create: (title?: string): CardRow => put(makeBlank(title), { via: "workshop" }),
     /** Same as `create`, returning the updated shelf list in the same batch (no redundant existence check). */
-    createWithList: (title?: string): { card: CardRow; cards: CardRow[] } => {
-      let id: string
-      do id = `card-${crypto.randomUUID().slice(0, 8)}`
-      while (row(id))
-      return putWithList(checkedCard(blank(id, title?.trim())), { via: "workshop" }, true, false)
-    },
+    createWithList: (title?: string): { card: CardRow; cards: CardRow[] } =>
+      putWithList(makeBlank(title), { via: "workshop" }, true, false),
     /** The card whole with its revision: what the workshop reads, and names again when it saves. */
     whole: (id: CardId): { card: Card; rev: string } => {
       const saved = data.cards.snapshot(id)

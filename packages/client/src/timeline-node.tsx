@@ -6,9 +6,10 @@ import { ask } from "./controls.tsx"
 import { Chat, Checkout, Probe, Stack, Trash } from "./icons.tsx"
 import { previewFromPlay } from "./prompt-tree-state.ts"
 import { plain, Prose } from "./prose.tsx"
-import { SiblingKind } from "./readings.tsx"
+import { SiblingKind } from "./turn-actions.tsx"
 import { apart, heading, lineOf, versions } from "./record.ts"
-import { type Id, prose } from "./store.ts"
+import type { Id } from "./turn-state.ts"
+import { prose } from "./reading-line.ts"
 import { Tip } from "./tooltip.tsx"
 import { t } from "./i18n.ts"
 
@@ -55,8 +56,10 @@ export const TimelineNodePane = (props: {
                   <Show when={!props.isHead(n().id) && props.onLine.has(n().id)}>
                     <span class="tag ok">{t("timeline.onLine")}</span>
                   </Show>
-                  <Show when={n().end === "stopped" || n().end === "truncated"}>
-                    <span class="tag bad">{t(n().end === "stopped" ? "common.stopped" : "common.truncated")}</span>
+                  <Show when={n().proseStatus === "stopped" || n().proseStatus === "truncated"}>
+                    <span class="tag bad">
+                      {t(n().proseStatus === "stopped" ? "common.stopped" : "common.truncated")}
+                    </span>
                   </Show>
                 </h2>
                 <span class="acts inline-flex items-center gap-1">
@@ -155,8 +158,10 @@ export const TimelineNodePane = (props: {
                         </Show>
                         {told()[i()]}
                       </span>
-                      <Show when={s().end === "stopped" || s().end === "truncated"}>
-                        <span class="tag bad">{t(s().end === "stopped" ? "common.stopped" : "common.truncated")}</span>
+                      <Show when={s().proseStatus === "stopped" || s().proseStatus === "truncated"}>
+                        <span class="tag bad">
+                          {t(s().proseStatus === "stopped" ? "common.stopped" : "common.truncated")}
+                        </span>
                       </Show>
                       <Show when={props.isHead(s().id)}>
                         <span class="tag solid">HEAD</span>
@@ -169,7 +174,7 @@ export const TimelineNodePane = (props: {
             </Show>
             <Show
               when={n().input.text || n().input.note || n().invocations.length > 0}
-              fallback={<span class="dim">{t("timeline.openingOnly")}</span>}
+              fallback={<span class="dim">{t(prose(n()) ? "timeline.openingOnly" : "timeline.wordless")}</span>}
             >
               <div class="spoke">
                 <Show when={n().input.text || (!n().input.note && n().invocations.length > 0)}>
@@ -186,9 +191,13 @@ export const TimelineNodePane = (props: {
                 </Show>
               </div>
             </Show>
-            <div class="flex flex-col gap-[var(--gap-item)] font-prose text-prose leading-prose text-ink">
-              <Prose text={prose(n())} />
-            </div>
+            <Show when={prose(n())}>
+              {(text) => (
+                <div class="flex flex-col gap-[var(--gap-item)] font-prose text-prose leading-prose text-ink">
+                  <Prose text={text()} />
+                </div>
+              )}
+            </Show>
           </>
         )}
       </Show>

@@ -67,7 +67,9 @@ test("only a confirmed motif paragraph reaches the writer", async () => {
   })
   const act = (parent: Turn["parent"], text: string) => {
     answer = text
-    return Effect.runPromise(outcome(s.act(parent, { text: "continue", note: "private note" })))
+    return Effect.runPromise(
+      outcome(s.perform({ kind: "advance", parent: parent, input: { text: "continue", note: "private note" } })),
+    )
   }
   const first = await act(null, recent[0])
   const second = await act(first.id, recent[1])
@@ -130,7 +132,9 @@ test("a writing pack without Decision prepares motifs only after another polish 
   let parent: Turn["parent"] = null
   for (const text of [...recent, clean]) {
     answer = text
-    const turn: Turn = await Effect.runPromise(outcome(s.act(parent, { text: "continue" })))
+    const turn: Turn = await Effect.runPromise(
+      outcome(s.perform({ kind: "advance", parent: parent, input: { text: "continue" } })),
+    )
     parent = turn.id
     assert.equal(
       s.prepareMotifs(turn.id, () => true),
@@ -139,7 +143,7 @@ test("a writing pack without Decision prepares motifs only after another polish 
   }
   assert.deepEqual(phases.splice(0), ["narrate", "narrate", "narrate", "narrate"])
   answer = clean + "\n他深吸了一口气。"
-  const hit = await Effect.runPromise(outcome(s.act(parent, { text: "go on" })))
+  const hit = await Effect.runPromise(outcome(s.perform({ kind: "advance", parent: parent, input: { text: "go on" } })))
   await Effect.runPromise(Stream.runDrain(s.prepareMotifs(hit.id, () => true)!))
   assert.deepEqual(phases, ["narrate", "polish", "direct"])
   assert.deepEqual(s.log.nodes.get(hit.id)?.motifs, [motif])

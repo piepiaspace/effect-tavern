@@ -3,29 +3,24 @@ import { render } from "@solidjs/web"
 import type { createAgent } from "@ui-sdk/solid/agent"
 import { flush, Show } from "solid-js"
 import type { Card } from "@effect-tavern/runtime/src/card.ts"
+import { PIPELINE_STAGES, type PipelineStage, standingPlan } from "@effect-tavern/runtime/src/plan.ts"
 import type { Local } from "@effect-tavern/runtime/src/layer.ts"
+import { windowBudget } from "@effect-tavern/runtime/src/budget.ts"
 import * as L from "@effect-tavern/runtime/src/log.ts"
 import { cardView } from "@effect-tavern/runtime/src/session.ts"
-import {
-  activeOf,
-  card,
-  cards,
-  locals,
-  log,
-  packs,
-  registry,
-  stories,
-  tabs,
-  type StoryRow,
-  type Pack,
-} from "../src/store.ts"
+import { activeOf, tabs } from "../src/tab-state.ts"
+import { card } from "../src/card-view.ts"
+import { cards, locals, packs, stories, type Pack } from "../src/library.ts"
+import { log } from "../src/turn-state.ts"
+import { registry } from "../src/atom.ts"
+import type { StoryRow } from "@effect-tavern/runtime/src/library.ts"
 import { CardPage } from "../src/card.tsx"
 import { t } from "../src/i18n.ts"
 import { getPromptTreeMemory } from "../src/prompt-tree-state.ts"
 import { edit } from "../src/tabs.ts"
 import { WritingPage } from "../src/writing.tsx"
 import { makeStoryRow } from "./fixtures.ts"
-import { quiet, tracked, withheld } from "./settle.ts"
+import { quiet, tracked, until, withheld } from "./settle.ts"
 
 function check(ok: unknown, why: string): asserts ok {
   if (!ok) throw Error(why)
@@ -88,6 +83,11 @@ export async function verifyWritingControls(agent: ReturnType<typeof createAgent
       persona: null,
       personaChoice: "none" as const,
       follows: null,
+      // the story's plan as the server resolves it, the story's policy over the card's default
+      ...(inStory && {
+        plan: standingPlan({ story: storyRow.policy ?? undefined }),
+        window: { budget: windowBudget({}, { story: storyRow.budget }), cut: { tokens: 0 } },
+      }),
     }
   }
   const listing = () => ({ current: storyRow.id, stories: [storyRow] })
@@ -132,7 +132,8 @@ export async function verifyWritingControls(agent: ReturnType<typeof createAgent
     }
     if (init?.method === "PATCH" && path === "/stories/3") {
       if ("pack" in body) storyRow = { ...storyRow, pack: body.pack }
-      if ("dreaming" in body) storyRow = { ...storyRow, dreaming: body.dreaming }
+      if ("policy" in body) storyRow = { ...storyRow, policy: body.policy }
+      if ("budget" in body) storyRow = { ...storyRow, budget: body.budget }
       return Response.json({ story: storyRow })
     }
     if (path === "/cards/blank/toggle") {
@@ -337,10 +338,9 @@ export async function verifyWritingControls(agent: ReturnType<typeof createAgent
       "clicking the palette preview opens the full wording and editor link",
     )
     await act("Slow", "setOpen", false)
-    check(
-      !host.querySelector(`.wstrip [role=switch][aria-label="${t("workshop.dreaming")}"]`),
-      "story dreaming switch is hidden outside a story",
-    )
+    const stageRow = (stage: PipelineStage) => `${t("policy.title")} · ${t(`policy.${stage}`)}`
+    check(!host.querySelector("#writing-policy"), "the story's stage policy is hidden outside a story")
+    check(!host.querySelector("#writing-budget"), "the story's context budget is hidden outside a story")
     const rowOf = (name: string) =>
       [...host.querySelectorAll<HTMLElement>(".wprod-row")].find(
         (n) => n.querySelector(".wprod-title")?.textContent === name,
@@ -520,17 +520,42 @@ export async function verifyWritingControls(agent: ReturnType<typeof createAgent
     edit({ page: "writing", under: ["reader"] })
     registry.set(card, view(true))
     await quiet()
-    const dreamSwitch = host.querySelector<HTMLElement>(`.wstrip [role=switch][aria-label="${t("workshop.dreaming")}"]`)
+    const segment = (stage: PipelineStage) => host.querySelector<HTMLElement>(`[aria-label="${stageRow(stage)}"]`)
+    const row = (stage: PipelineStage) => segment(stage)!.closest("li")!
     check(
-      dreamSwitch?.getAttribute("aria-checked") === "true",
-      "story dreaming switch sits inside wstrip and defaults on",
+      PIPELINE_STAGES.every((stage) => row(stage).dataset.from === "default" && row(stage).dataset.runs === "true") &&
+        segment("dream")!.textContent.includes(`${t("policy.default")} · ${t("policy.on")}`) &&
+        storyRow.policy === null,
+      "a story's stage policy shows every stage following, each with what decides it and whether it runs",
     )
-    await act(t("workshop.dreaming"), "toggle")
-    await quiet()
+    await act(stageRow("record"), "setValue", t("policy.on"))
+    check(JSON.stringify(storyRow.policy) === '{"record":true}', "forcing record writes the story's policy whole")
+    await act(stageRow("offstage"), "setValue", t("policy.off"))
     check(
-      storyRow.dreaming === false && dreamSwitch?.getAttribute("aria-checked") === "false",
-      "toggling story dreaming patches the story",
+      row("offstage").dataset.from === "story" &&
+        row("dream").dataset.from === "unmet" &&
+        row("dream").dataset.runs === "false" &&
+        segment("dream")!.textContent.includes(`${t("policy.unmet")} · ${t("policy.off")}`),
+      "a closed offstage leaves dream nothing to work on: the row says so as its plan resolves it",
     )
+    await act(stageRow("dream"), "setValue", t("policy.on"))
+    check(
+      JSON.stringify(storyRow.policy) === '{"record":true,"offstage":false,"dream":true}' &&
+        row("dream").dataset.from === "unmet",
+      "dream stays the player's to pick: forced on with offstage closed, it still reads unmet",
+    )
+    for (const stage of ["offstage", "record", "dream"] as const)
+      await act(stageRow(stage), "setValue", t("policy.card"))
+    check(storyRow.policy === null, "a policy handed back to the card stage by stage is none")
+    const budgetLine = () => host.querySelector("#writing-budget")?.parentElement?.textContent ?? ""
+    await act(t("budget.story"), "setValue", t("budget.model"))
+    await until(() => budgetLine().includes(t("budget.byModel")))
+    check(
+      JSON.stringify(storyRow.budget) === '{"ceiling":null}' && budgetLine().includes(t("budget.byModel")),
+      `a story leaves its window to the model: ${budgetLine()}`,
+    )
+    await act(t("budget.story"), "setValue", t("budget.install"))
+    check(storyRow.budget === null, "a story handed back takes the install's ceiling")
     const items = await openPicker()
     check(
       items.length === 3 && !items.some((label) => label?.includes(t("writing.followPack"))),

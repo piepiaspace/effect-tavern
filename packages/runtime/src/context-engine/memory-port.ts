@@ -1,5 +1,6 @@
 // Pure in-memory StoryContextPort backed by Log.chain for runtime tests and offline `tavern card test`.
-import { isTurnInput, textOf, type Turn } from "../journal.ts"
+import { historyOf } from "../history.ts"
+import { isTurnInput, type Turn } from "../journal.ts"
 import * as Log from "../log.ts"
 import type { ObjectId } from "../storage.ts"
 import {
@@ -39,11 +40,13 @@ export const createMemoryEvidencePort = (getLog: () => Log.Log<Turn>): StoryEvid
     // Newest-first along the ancestor chain (matches SQLite adapter ordering)
     for (let i = numbered.length - 1; i >= 0; i--) {
       const { node, turn: turnNo } = numbered[i]
+      const h = historyOf(node)
       const hit = matchTerms(
         [
-          { kind: "input", text: node.input.text ?? "" },
-          { kind: "note", text: node.input.note ?? "" },
-          { kind: "reply", text: textOf(node.reply) },
+          { kind: "input", text: h.input },
+          { kind: "note", text: h.note ?? "" },
+          { kind: "reply", text: h.prose },
+          { kind: "told", text: h.told.join("\n") },
         ],
         terms,
       )
@@ -73,12 +76,14 @@ export const createMemoryEvidencePort = (getLog: () => Log.Log<Turn>): StoryEvid
       const node = path[i]
       if (isTurnInput(node.input)) turn++
       if (i >= start) {
+        const { input, note, told, prose } = historyOf(node)
         slice.push({
           nodeId: node.id,
           turn,
-          input: node.input.text ?? "",
-          ...(node.input.note !== undefined && { note: node.input.note }),
-          prose: textOf(node.reply),
+          input,
+          ...(note !== undefined && { note }),
+          ...(told.length && { told }),
+          prose,
         })
       }
     }

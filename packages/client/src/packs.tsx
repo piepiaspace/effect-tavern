@@ -13,7 +13,7 @@ import { CheckpointControl } from "./checkpoint-control.tsx"
 import { ask, blurField, Name, newId, ToList, type Pane } from "./controls.tsx"
 import { Copy, Export, Package, Plus, Star, StarFill, Trash } from "./icons.tsx"
 import { packHoles, serializePack, withPackName } from "./pack.ts"
-import { cards, cardTitle, isFreeChat, locals, packs, type Pack } from "./store.ts"
+import { cards, cardTitle, isFreeChat, locals, packs, type Pack } from "./library.ts"
 import { leaveInput, type Save } from "./layer-tabs.tsx"
 import { InputsTab } from "./inputs-tab.tsx"
 import { PolishTab } from "./polish-tab.tsx"
@@ -24,7 +24,6 @@ import { pendingTable } from "./pending.ts"
 import { notify } from "./toast.tsx"
 import { Tip } from "./tooltip.tsx"
 import { deletePack, forkPack, pendingPackWrite, putPack, saveFile } from "./wire.ts"
-
 import { packNavigation, takePackTarget, type PackTab } from "./settings-navigation.ts"
 const PACK_TABS: [PackTab, Key][] = [
   ["prompts", "prompts.tab"],

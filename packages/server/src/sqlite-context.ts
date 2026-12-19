@@ -13,12 +13,14 @@ import {
   type StoryContextPort,
 } from "@effect-tavern/runtime/src/context-engine/evidence.ts"
 import { NodeId, StoryId } from "@effect-tavern/runtime/src/ids.ts"
+import { toldLines } from "@effect-tavern/runtime/src/projection.ts"
 import type { Database } from "bun:sqlite"
 import { readNoteBodies } from "./sqlite-notes.ts"
-import { ftsRecallPhrase } from "./sqlite-search.ts"
+import { ftsRecallPhrase, SPACE } from "./sqlite-search.ts"
 
 /** `ordered`: the anchor (?2) and its ancestors in story ?1 with their text and turn number; `step` counts back from
- *  the anchor. */
+ *  the anchor. A node's line and note read as runtime history.ts `historyOf` reads them: only where it was narrated
+ *  (its prose not blank), never the intent of a turn that failed or was never narrated. */
 const BRANCH_CTE = `ancestors(id, parent, step) as (
   select n.id, n.parent, 0
   from node n
@@ -32,9 +34,10 @@ ordered as (
   select
     a.id,
     a.step,
-    coalesce(nt.text, '') as text,
-    coalesce(nt.note, '') as note,
+    case when trim(coalesce(nt.prose, ''), ${SPACE}) = '' then '' else coalesce(nt.text, '') end as text,
+    case when trim(coalesce(nt.prose, ''), ${SPACE}) = '' then '' else coalesce(nt.note, '') end as note,
     coalesce(nt.prose, '') as prose,
+    coalesce(nt.told, '') as told,
     sum(coalesce(nt.is_turn, 0)) over (order by a.step desc rows between unbounded preceding and current row) as turn
   from ancestors a
   left join node_text nt on nt.story = ?1 and nt.node = a.id
@@ -67,6 +70,7 @@ ${
     where instr(lower(o.text), t.value) = 0
       and instr(lower(o.note), t.value) = 0
       and instr(lower(o.prose), t.value) = 0
+      and instr(lower(o.told), t.value) = 0
   )${fts ? " and o.id in (select id from fts_hits)" : ""}
   order by o.step
   limit ?4 offset ?5
@@ -76,14 +80,16 @@ kinds as (
     when ${holdsAll("p.text")} then 'input'
     when ${holdsAll("p.note")} then 'note'
     when ${holdsAll("p.prose")} then 'reply'
+    when ${holdsAll("p.told")} then 'told'
     when ${holdsAny("p.text")} then 'input'
     when ${holdsAny("p.note")} then 'note'
-    else 'reply'
+    when ${holdsAny("p.prose")} then 'reply'
+    else 'told'
   end as kind
   from page p
 ),
 fields as (
-  select id, step, turn, kind, case kind when 'input' then text when 'note' then note else prose end as field
+  select id, step, turn, kind, case kind when 'input' then text when 'note' then note when 'reply' then prose else told end as field
   from kinds
 ),
 terms as (
@@ -114,11 +120,14 @@ target as (
   select step from ordered where id = ?3
 ),
 windowed as (
-  select o.id, o.step, o.turn, o.text, o.prose
+  select o.id, o.step, o.turn, o.text, o.note, o.prose
   from ordered o
   join target t on o.step between t.step - ?5 and t.step + ?4
 )
-select w.id, w.turn, w.text, json_extract(n.json, '$.input.note') as note, w.prose
+select w.id, w.turn, w.text, case when trim(w.note, ${SPACE}) = '' then null else w.note end as note, w.prose,
+  json_extract(n.json, '$.pre.narrative') as before_told, json_extract(n.json, '$.facts') as facts,
+  (select json_group_array(x.value) from json_each(n.json, '$.amendments') a, json_each(a.value, '$.narrative') x
+    where json_extract(a.value, '$.kind') = 'act') as after_told
 from windowed w
 join node n on n.story = ?1 and n.id = w.id
 order by w.step desc`
@@ -126,7 +135,7 @@ order by w.step desc`
 type SearchRow = {
   id: number
   turn: number
-  kind: "input" | "note" | "reply"
+  kind: "input" | "note" | "reply" | "told"
   snippet: string
 }
 
@@ -136,6 +145,9 @@ type WindowRow = {
   text: string
   note: string | null
   prose: string
+  before_told: string | null
+  facts: string | null
+  after_told: string
 }
 
 export const createSqliteContextPort = (db: Database, storyId: StoryId): StoryContextPort => ({
@@ -187,13 +199,22 @@ export const createSqliteContextPort = (db: Database, storyId: StoryId): StoryCo
       .query(BRANCH_WINDOW_SQL)
       .all(storyId, anchorNodeId, aroundNodeId, beforeCount, afterCount) as WindowRow[]
 
-    const slice: HistoryWindowTurn[] = rows.map((r) => ({
-      nodeId: NodeId.make(Number(r.id)),
-      turn: Number(r.turn),
-      input: r.text ?? "",
-      ...(r.note !== null && r.note !== undefined && { note: String(r.note) }),
-      prose: r.prose ?? "",
-    }))
+    const slice: HistoryWindowTurn[] = rows.map((r) => {
+      const told = toldLines({
+        before: r.before_told ? (JSON.parse(r.before_told) as string[]) : [],
+        ...(r.facts !== null && { facts: r.facts }),
+        after: JSON.parse(r.after_told) as string[],
+        prose: r.prose ?? "",
+      })
+      return {
+        nodeId: NodeId.make(Number(r.id)),
+        turn: Number(r.turn),
+        input: r.text ?? "",
+        ...(r.note !== null && r.note !== undefined && { note: String(r.note) }),
+        ...(told.length && { told }),
+        prose: r.prose ?? "",
+      }
+    })
 
     return packWindowTurns(anchorNodeId, aroundNodeId, slice, clampMaxBytes(maxBytes))
   },

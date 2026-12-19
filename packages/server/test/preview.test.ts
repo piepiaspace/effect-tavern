@@ -213,9 +213,9 @@ test("Story facet branches independently and reflects PUT /hats edits without mu
       return (sse(await res.text()).at(-1)!.data as Extract<TimelineEvent, { kind: "change" }>).node!
     }
     const rootNode = await act({ kind: "greet" })
-    const branchA = await act({ kind: "act", parent: rootNode.id, input: { text: "Branch A move" } })
+    const branchA = await act({ kind: "advance", parent: rootNode.id, input: { text: "Branch A move" } })
     await act({ kind: "setField", node: branchA.id, patches: [{ op: "replace", path: "/bond", value: 3 }] })
-    const branchB = await act({ kind: "act", parent: rootNode.id, input: { text: "Branch B move" } })
+    const branchB = await act({ kind: "advance", parent: rootNode.id, input: { text: "Branch B move" } })
     await act({ kind: "setField", node: branchB.id, patches: [{ op: "replace", path: "/bond", value: 9 }] })
     const branchASwipe = await act({ kind: "swipe", node: branchA.id })
     await act({ kind: "setField", node: branchASwipe.id, patches: [{ op: "replace", path: "/bond", value: 2 }] })

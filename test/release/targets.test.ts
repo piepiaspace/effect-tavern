@@ -3,7 +3,7 @@ import assert from "node:assert/strict"
 import { readFileSync } from "node:fs"
 import { join } from "node:path"
 import { test } from "vite-plus/test"
-import { TARGETS } from "../../release/targets.ts"
+import { isNativeTarget, TARGETS } from "../../release/targets.ts"
 
 const root = join(import.meta.dirname, "../..")
 const asked = readFileSync(join(root, "install.sh"), "utf8") + readFileSync(join(root, "install.ps1"), "utf8")
@@ -26,4 +26,16 @@ test("the installers ask for exactly the assets a release has", () => {
   ]
   assert.deepEqual(TARGETS.map((t) => t.asset).sort(), [...new Set(named)].sort())
   assert.match(asked, /tavern-linux-\$cpu-musl/)
+})
+
+test("AOT is enabled only for targets matching the host platform, arch, and libc", () => {
+  const nativeFor = (platform: NodeJS.Platform, arch: string, musl = false) =>
+    TARGETS.filter((t) => isNativeTarget(t, { platform, arch, musl })).map((t) => t.asset)
+
+  assert.deepEqual(nativeFor("darwin", "arm64"), ["tavern-darwin-arm64"])
+  assert.deepEqual(nativeFor("darwin", "x64"), ["tavern-darwin-x64"])
+  assert.deepEqual(nativeFor("linux", "x64", false), ["tavern-linux-x64"])
+  assert.deepEqual(nativeFor("linux", "arm64", true), ["tavern-linux-arm64-musl"])
+  assert.deepEqual(nativeFor("win32", "x64"), ["tavern-windows-x64.exe"])
+  assert.deepEqual(nativeFor("android", "arm64"), ["tavern-android"])
 })

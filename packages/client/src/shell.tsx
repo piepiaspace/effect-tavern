@@ -1,8 +1,6 @@
-// The shell (#117): three layers on the canvas. The ground is
-// the install's chrome: a thin top strip (the sidebar's fold key at the far left, the tabs (tabs.ts), each naming its
-// card › story, with a dot while its story runs or after it landed unseen, and "+"; at the right end settings, theme
-// and language) and
-// the sidebar (side.tsx) in the left space. On it stands one entity, the stage card, which holds whatever the stage
+// The shell (#117): three layers on the canvas. The ground is the install's chrome: a thin top strip (the sidebar's fold
+// key at the far left, the tabs (tabs.ts), each naming its card › story, with a dot while its story runs or after it
+// landed unseen, and "+"; at the right end settings, theme and language) and the sidebar (side.tsx) in the left space. On it stands one entity, the stage card, which holds whatever the stage
 // shows: the reader (no strip: three keys, Timeline, Inspector and 读数, float at its top right), or a page that fills
 // it (the card page, Timeline, Inspector, Writing, Settings, 读数; each with its own head, pages.ts). The sidebar
 // folds to nothing (no icon rail): the key, a click on the stage's left edge, or a pull past the threshold; folded,
@@ -12,7 +10,8 @@
 // the reader's strip is ☰ (the sidebar as a drawer, whose workspace holds the persona and writing), `card › story ▾`
 // as a key that opens the play sheet (play-sheet.tsx: the model, template, persona and writing in place, and the
 // Inspector), and two keys, Timeline and 读数, with a third for the card's side dock when it has one (a drawer here,
-// frontend dock-drawer.tsx); home's strip names home in plain text.
+// frontend dock-drawer.tsx); home's strip names home in plain text. A card's stage adds a key to and from it (frontend
+// stage-chrome.tsx), and a minimal one on the reader trades all of this chrome for a capsule of its own (`bare`).
 import { type JSX } from "@solidjs/web"
 import { wide } from "./viewport.ts"
 import { createMemo, createSignal, For, latest, Show } from "solid-js"
@@ -47,12 +46,16 @@ import { Edge } from "./edge.tsx"
 import { remembered, SIDE } from "./fold.ts"
 import { Lightbox, MediaFrame } from "./lightbox.tsx"
 import { activePortraits } from "./media.ts"
-import { hasReadings } from "./readings.tsx"
+import { hasReadings } from "./record.ts"
 import { InstallKeys, Sidebar } from "./side.tsx"
 import { closePlaySheet, openPlaySheet, PlaySheet } from "./play-sheet.tsx"
-import { card, cards, cardTitle, isHome, page, type Page, path, stories, tabs } from "./store.ts"
+import { card } from "./card-view.ts"
+import { cards, cardTitle, stories } from "./library.ts"
+import { isHome, page, type Page, tabs } from "./tab-state.ts"
+import { path } from "./reading-line.ts"
 import { add, remove, unread } from "./tabs.ts"
 import { DockKey } from "./frontend/dock-drawer.tsx"
+import { bare, StageKey } from "./frontend/stage-chrome.tsx"
 import { close, open, pick } from "./pages.ts"
 import { t } from "./i18n.ts"
 
@@ -225,7 +228,7 @@ export const Shell = (props: { loading?: boolean; children: JSX.Element }) => {
   )
   return (
     <>
-      <Show when={wide()}>
+      <Show when={wide() && !bare()}>
         <header class="shell-top">
           <Show
             when={pg() !== "settings"}
@@ -337,9 +340,10 @@ export const Shell = (props: { loading?: boolean; children: JSX.Element }) => {
         data-folded={folded() ? "true" : "false"}
         data-peek={folded() && peek() ? "true" : "false"}
         data-resizing={resizing() ? "true" : undefined}
+        data-chrome={bare() ? "minimal" : undefined}
         style={{ "--side-w": `${shown() ?? width()}px` }}
       >
-        <Show when={wide()}>
+        <Show when={wide() && !bare()}>
           {/* the screen's left edge, live while folded: the pointer there floats the sidebar */}
           <div class="edge" onPointerEnter={openPeek} onPointerLeave={cancelOpenPeek} />
           <aside
@@ -358,7 +362,7 @@ export const Shell = (props: { loading?: boolean; children: JSX.Element }) => {
           data-loading={props.loading ? "true" : undefined}
           aria-busy={props.loading ? "true" : undefined}
         >
-          <Show when={wide()}>
+          <Show when={wide() && !bare()}>
             <Edge
               class="resizer"
               aria-label={t("side.resize")}
@@ -375,85 +379,88 @@ export const Shell = (props: { loading?: boolean; children: JSX.Element }) => {
               when={wide()}
               fallback={
                 /* the phone's strip: the drawer, what is read (in the reader a key to the play sheet, elsewhere a
-                  name), the reader's keys; a page covers it with its own head */
-                <header class="strip">
-                  <span class="strip-start">
-                    <button
-                      type="button"
-                      class="icon"
-                      aria-label={t("side.navigation")}
-                      onClick={() => void drawer.open()}
-                    >
-                      <List />
-                    </button>
-                    <Show when={pg() === "reader" && portraits().length > 0}>
+                  name), the reader's keys; a page covers it with its own head; a minimal stage has none */
+                <Show when={!bare()}>
+                  <header class="strip">
+                    <span class="strip-start">
                       <button
                         type="button"
-                        class="strip-portraits"
+                        class="icon"
+                        aria-label={t("side.navigation")}
+                        onClick={() => void drawer.open()}
+                      >
+                        <List />
+                      </button>
+                      <Show when={pg() === "reader" && portraits().length > 0}>
+                        <button
+                          type="button"
+                          class="strip-portraits"
+                          aria-haspopup="dialog"
+                          aria-label={t("play.portraits")}
+                          onClick={openPlaySheet}
+                        >
+                          <For each={portraits().slice(0, 3)} keyed={(p) => p.id}>
+                            {(p) => (
+                              <MediaFrame
+                                as="span"
+                                class="strip-avatar"
+                                src={p().url}
+                                focus={p().focus}
+                                aspect={p().aspect}
+                                label={p().label}
+                                fallbackText={initialOf(p().slotLabel || p().label)}
+                              />
+                            )}
+                          </For>
+                        </button>
+                      </Show>
+                    </span>
+                    {/* in the reader the names open the play sheet, a turn in flight or not (it is read there too) */}
+                    <Show
+                      when={pg() === "reader"}
+                      fallback={
+                        <div class="crumb">
+                          <Show when={pg() !== "home"} fallback={<span class="s">{t("home.tab")}</span>}>
+                            <Names />
+                          </Show>
+                        </div>
+                      }
+                    >
+                      <button
+                        type="button"
+                        class="crumb"
                         aria-haspopup="dialog"
-                        aria-label={t("play.portraits")}
+                        aria-label={t("play.open", { card: storyCard(), story: storyTitle() })}
                         onClick={openPlaySheet}
                       >
-                        <For each={portraits().slice(0, 3)} keyed={(p) => p.id}>
-                          {(p) => (
-                            <MediaFrame
-                              as="span"
-                              class="strip-avatar"
-                              src={p().url}
-                              focus={p().focus}
-                              aspect={p().aspect}
-                              label={p().label}
-                              fallbackText={initialOf(p().slotLabel || p().label)}
-                            />
-                          )}
-                        </For>
+                        <Names />
+                        <Caret class="caret" aria-hidden="true" />
                       </button>
                     </Show>
-                  </span>
-                  {/* in the reader the names open the play sheet, a turn in flight or not (it is read there too) */}
-                  <Show
-                    when={pg() === "reader"}
-                    fallback={
-                      <div class="crumb">
-                        <Show when={pg() !== "home"} fallback={<span class="s">{t("home.tab")}</span>}>
-                          <Names />
-                        </Show>
-                      </div>
-                    }
-                  >
-                    <button
-                      type="button"
-                      class="crumb"
-                      aria-haspopup="dialog"
-                      aria-label={t("play.open", { card: storyCard(), story: storyTitle() })}
-                      onClick={openPlaySheet}
-                    >
-                      <Names />
-                      <Caret class="caret" aria-hidden="true" />
-                    </button>
-                  </Show>
-                  <span class="strip-end">
-                    <Show when={pg() !== "home"}>
-                      <Keys inspector={false} />
-                    </Show>
-                    <Show when={pg() === "reader"}>
-                      <DockKey />
-                    </Show>
-                  </span>
-                </header>
+                    <span class="strip-end">
+                      <Show when={pg() !== "home"}>
+                        <Keys inspector={false} />
+                      </Show>
+                      <Show when={pg() === "reader"}>
+                        <DockKey />
+                        <StageKey />
+                      </Show>
+                    </span>
+                  </header>
+                </Show>
               }
             >
-              {/* no strip: the reader's three keys float in the stage card's top right corner, over the blank beside
-                the prose column, and go with the reader when a page covers it. Their footprint is bounded: at 72rem
-                with the sidebar dragged to its 320px ceiling the stage card is about 824px, `main` clamps to 672px,
-                76px of blank plus main's own inline padding is about 100px a side; so three 26px keys, two 4px gaps
-                and the 12px right inset are 98px, the ceiling. They sit on the centre line of the sidebar's top row,
-                their right edge under the install keys' on the strip above (shell.css); the column's head (reader.css
-                `--head`) is that row's height, so the first line starts under them and the prose passes under them in
-                the top fade */}
-              <Show when={pg() === "reader"}>
+              {/* no strip: the reader's keys float in the stage card's top right corner, over the blank beside the
+                prose column, and go with the reader when a page covers it. Bounded: at 72rem with the sidebar dragged
+                to its 320px ceiling the stage card is about 824px, `main` clamps to 672px, 76px of blank plus main's
+                padding is about 100px a side; three 26px keys, two 4px gaps and the 12px right inset are 98px. A
+                stage's fourth key passes over the column's head in its fade. They sit on the centre line of the
+                sidebar's top row, their right edge under the install keys' on the strip above (shell.css); the column's
+                head (reader.css `--head`) is that row's height, so the first line starts under them */}
+              <Show when={pg() === "reader" && !bare()}>
                 <div class="stage-keys">
                   <Keys inspector />
+                  <StageKey />
                 </div>
               </Show>
             </Show>

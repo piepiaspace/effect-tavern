@@ -16,7 +16,10 @@ import {
   send,
   toggleAsset,
 } from "../src/wire.ts"
-import { clear, dismiss, error, openStreams, registry, stage, stories, type Wire } from "../src/store.ts"
+import { clear, dismiss } from "../src/story-events.ts"
+import { error, openStreams, stage, type Wire } from "../src/turn-state.ts"
+import { registry } from "../src/atom.ts"
+import { stories } from "../src/library.ts"
 
 const encoder = new TextEncoder()
 const byteByByte = (bytes: Uint8Array) =>
@@ -103,8 +106,8 @@ test("Truncated final frame reports an incomplete event stream error and does no
   assert.equal(storyFetches, fetchesBefore)
 })
 
-// Web attach()/send() end-to-end into store atoms: truncated final frame surfaces error in store; explicit abort does not.
-test("Web attach()/send() end-to-end into store atoms: truncated final frame surfaces error in store", async () => {
+// Web attach()/send() end-to-end into the turn's atoms: a truncated final frame surfaces an error; an explicit abort does not.
+test("Web attach()/send() end-to-end into the turn's atoms: a truncated final frame surfaces an error", async () => {
   clear()
   dismiss()
   registry.set(stories, { current: StoryId.make(1), stories: [] })
@@ -118,7 +121,7 @@ test("Web attach()/send() end-to-end into store atoms: truncated final frame sur
         },
       }),
     )
-  const close = send({ kind: "act", input: { text: "hello" } })
+  const close = send({ kind: "advance", input: { text: "hello" } })
   while (registry.get(error) === null) await Promise.resolve()
   assert.match(registry.get(error)!.message, /incomplete event stream/)
   assert.equal(registry.get(openStreams), 0)
@@ -343,11 +346,16 @@ test("A caller that hears a lost stream (`Ends`, #226): the transport failing is
   assert.deepEqual([h.lost, h.got.map((e) => e.kind)], [[false], []])
   // a node that lands with its record still to run is the same turn: an end there is lost too
   const pending = { id: 1, parent: 0 }
-  h = await run(async () => sse({ kind: "change", node: pending, head: 1 }))
+  h = await run(async () => sse({ kind: "change", revision: "r.1", node: pending, head: 1 }))
   assert.deepEqual(h.lost, [true])
   // Both an immediately committed node and a later commit can still have theater calls in flight.
-  const commit = { kind: "change", node: { ...pending, stages: { record: { status: "committed" } } }, head: 1 }
-  for (const prior of [[], [{ kind: "change", node: pending, head: 1 }]]) {
+  const commit = {
+    kind: "change",
+    revision: "r.1",
+    node: { ...pending, stages: { record: { status: "committed" } } },
+    head: 1,
+  }
+  for (const prior of [[], [{ kind: "change", revision: "r.1", node: pending, head: 1 }]]) {
     h = await run(async () => sse(...prior, commit))
     assert.deepEqual(h.lost, [true])
   }

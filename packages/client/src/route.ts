@@ -12,7 +12,8 @@ import type {
 } from "@effect-tavern/runtime/src/api.ts"
 import type { StoryId } from "@effect-tavern/runtime/src/ids.ts"
 import { responseValue } from "./response.ts"
-import { registry, stories } from "./store.ts"
+import { registry } from "./atom.ts"
+import { stories } from "./library.ts"
 
 /** Names the story a request is about (`x-tavern-story`): the open one unless `id` says otherwise; none, no header. */
 export const callStory = (
@@ -37,12 +38,11 @@ const storyRoutes: Record<StoryRoute, true> = {
   "GET /card": true,
   "GET /context": true,
   "GET /nodes": true,
-  "DELETE /nodes/:id": true,
   "GET /nodes/:id/detail": true,
   "GET /nodes/:id/trace": true,
   "GET /nodes/:id/note": true,
-  "POST /nodes/:id/dream": true,
   "POST /stop": true,
+  "POST /preview-act": true,
 }
 const namesStory = (route: ApiRoute): route is StoryRoute => Object.hasOwn(storyRoutes, route)
 

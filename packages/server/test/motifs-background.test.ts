@@ -1,3 +1,4 @@
+import { committed } from "@effect-tavern/runtime/support/perform.ts"
 import { fake, type FakeCall, type FakeReply } from "@effect-tavern/provider"
 import { defaultAnswer, readStage } from "@effect-tavern/runtime/support/script.ts"
 import type { Turn } from "@effect-tavern/runtime/src/session.ts"
@@ -33,8 +34,8 @@ const play = async (lib: ReturnType<typeof library>) => {
   await collect(lib.submit(story, { kind: "greet" }))
   const s = lib.session(story)
   const root = s.log.head!
-  await collect(lib.submit(story, { kind: "act", input: { text: "Wait by the gate." } }))
-  const last = await collect(lib.submit(story, { kind: "act", input: { text: "Knock on the gate." } }))
+  await collect(lib.submit(story, { kind: "advance", input: { text: "Wait by the gate." } }))
+  const last = await collect(lib.submit(story, { kind: "advance", input: { text: "Knock on the gate." } }))
   const ended = last.flatMap((e) => (e.kind === "run" ? [e.runId] : []))[0]
   return { story, s, root, ended }
 }
@@ -84,7 +85,7 @@ test("a rapid next turn and Stop preempt sleep-time motifs while the composer is
     try {
       if (interrupt === "stop") assert.equal(lib.stop(story), "halted")
       else {
-        const events = await collect(lib.submit(story, { kind: "act", input: { text: "Leave at once." } }))
+        const events = await collect(lib.submit(story, { kind: "advance", input: { text: "Leave at once." } }))
         assert.ok(events.every((e) => e.kind !== "error"))
         const child = s.log.nodes.get(s.log.head!)!
         assert.equal(child.parent, anchor)
@@ -124,7 +125,8 @@ test("late motifs compare the captured branch before writing", async () => {
     const { lib, story, s, root, anchor, data, release } = await holdingMotifs()
     try {
       // Mutate directly so these cases exercise the commit guard independently of host preemption.
-      if (change === "ancestor") s.setField(root, [{ op: "replace", path: "/bond", value: 4 }])
+      if (change === "ancestor")
+        committed(s.perform({ kind: "setField", node: root, patches: [{ op: "replace", path: "/bond", value: 4 }] }))
       release.resolve()
       await vi.waitFor(() => assert.equal(lib.turn(story).preparing, undefined))
       const expected = change === "none" ? [MOTIF] : undefined
@@ -157,10 +159,28 @@ test("a failing background preparation clears preparing cleanly without breaking
     await vi.waitFor(() => assert.equal(lib.turn(story).preparing, undefined))
     assert.equal(failed, 1)
     assert.equal(lib.turn(story).busy, null)
-    const next = await collect(lib.submit(story, { kind: "act", input: { text: "Try again." } }))
+    const next = await collect(lib.submit(story, { kind: "advance", input: { text: "Try again." } }))
     assert.ok(next.every((e) => e.kind !== "error"))
   } finally {
     lib.abort()
     data.close()
+  }
+})
+
+test("the player closing offstage ends the motifs in flight, unwritten; a policy that leaves offstage open leaves them", async () => {
+  for (const policy of [{ offstage: false }, { dream: false }] as const) {
+    const { lib, story, anchor, data, call, release } = await holdingMotifs()
+    try {
+      lib.stories.patch(story, { policy })
+      const closed = policy.offstage === false
+      assert.equal(call.abortSignal?.aborted, closed, JSON.stringify(policy))
+      release.resolve()
+      await vi.waitFor(() => assert.equal(lib.turn(story).preparing, undefined))
+      assert.deepEqual(lib.session(story).log.nodes.get(anchor)!.motifs, closed ? undefined : [MOTIF])
+    } finally {
+      release.resolve()
+      lib.abort()
+      data.close()
+    }
   }
 })

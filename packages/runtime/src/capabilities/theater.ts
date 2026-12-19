@@ -1,0 +1,117 @@
+// Theater: a side product of an established scene (a letter, a status card, a reaction), each its own call, shaped by the
+// product's own schema. Before a scene's automatic theaters run, a decision model may judge which have nothing to do
+// with it.
+import { Effect, Schema } from "effect"
+import { holds, type State as Paths } from "../cond.ts"
+import { theaterQuestions, theaterSkips } from "../decision.ts"
+import { Catalog, compileTheaterSchema, Theater, theaterAsk } from "../theater.ts"
+import type { Hat } from "../fragment.ts"
+import { door, ModelRouter, type CallAbout } from "./env.ts"
+import { OffstageContext, offstageFor } from "./prompt.ts"
+import { EstablishedScene, sceneOf } from "./record.ts"
+
+export const TheaterInput = Schema.Struct({
+  theater: Theater,
+  scene: EstablishedScene,
+  /** `auto`: the scene's own run, which skips a product whose `when` does not hold; `demand`: asked for by name. */
+  mode: Schema.Literals(["auto", "demand"]),
+  /** The scene's condition scope (`state`, `derived`, `meta`, `lore`): the product's `when`, its text's holes
+   *  and its catalogs' gates read it. */
+  context: Schema.Record(Schema.String, Schema.Json),
+  /** The state as the product may see it; none when the card keeps none. */
+  visibleState: Schema.optionalKey(Schema.Json),
+  catalogs: Schema.optionalKey(Schema.Array(Catalog)),
+  standingContext: Schema.optionalKey(OffstageContext),
+})
+export type TheaterInput = Omit<typeof TheaterInput.Type, "context"> & {
+  readonly context: Paths
+  /** How the call reports the products it asked (a story's carry where each came from, session.ts `Asked`). */
+  readonly asks?: CallAbout["asks"]
+}
+
+/** The product's answer by its id; empty when it did not run. */
+export const TheaterOutput = Schema.Record(Schema.String, Schema.Json)
+export type TheaterOutput = Readonly<Record<string, unknown>>
+
+/** The product's call: its answer's shape and its document for the model that writes it. None when it does not run
+ *  (an automatic product whose `when` does not hold, a shape with nothing left to take). */
+export const theaterCall = (input: TheaterInput, hatOf: (id: string) => Hat | undefined) => {
+  const { theater: t, mode, context } = input
+  if (mode === "auto" && t.when && !holds(t.when, context)) return undefined
+  const compiled = compileTheaterSchema(t, input.catalogs ?? [], context)
+  if (!compiled) return undefined
+  const { prose, input: line } = sceneOf(input.scene)
+  return {
+    schema: Schema.Struct({ [t.id]: compiled as Schema.Codec<unknown> }),
+    document: offstageFor(
+      { ...input.standingContext, input: line },
+      hatOf,
+    )({
+      stage: "record",
+      state: input.visibleState === undefined ? undefined : JSON.stringify(input.visibleState),
+      asks: [`${t.id}: ${theaterAsk(t, context)}`],
+      prose,
+    }),
+  }
+}
+
+export const executeTheater = (input: TheaterInput) =>
+  Effect.gen(function* () {
+    const router = yield* ModelRouter
+    const call = theaterCall(input, router.hat)
+    if (!call) return {}
+    const { theater: t, mode } = input
+    const out = yield* router.object("record", call.schema, call.document, {
+      product: t.id,
+      ...(input.asks && { asks: input.asks }),
+      mode,
+    })
+    return { [t.id]: out[t.id] }
+  })
+
+export const TheaterJudgeInput = Schema.Struct({
+  scene: EstablishedScene,
+  products: Schema.Array(Theater),
+})
+export type TheaterJudgeInput = typeof TheaterJudgeInput.Type
+/** The products a decision model reads as clearly unrelated to the scene; none judged (no decision model, a failed
+ *  or blocked call) skips none. */
+export const TheaterJudgeOutput = Schema.Struct({ skip: Schema.Array(Schema.String) })
+export type TheaterJudgeOutput = typeof TheaterJudgeOutput.Type
+
+/** The products with a `judge` asked together of the decision model. The pass sends the scene whole. */
+export const judgeTheaters = (input: TheaterJudgeInput) =>
+  Effect.gen(function* () {
+    const judged = input.products.filter((p) => p.judge)
+    if (!judged.length) return { skip: [] }
+    const router = yield* ModelRouter
+    const { prose, input: line } = sceneOf(input.scene)
+    const q = theaterQuestions({ scene: prose, input: line, products: judged })
+    const skip = yield* router.decide(
+      "record",
+      q.state,
+      q.questions,
+      (answers) => {
+        const r = theaterSkips(answers, judged)
+        return { lines: r.lines, value: r.skip }
+      },
+      { semantic: true, exposure: "full" },
+    )
+    return { skip: skip ?? [] }
+  })
+
+export const theaterDoor = /* @__PURE__ */ door({
+  name: "theater",
+  about: "one side product of an established scene",
+  input: TheaterInput,
+  output: TheaterOutput,
+  run: executeTheater,
+})
+
+export const theaterJudgeDoor = /* @__PURE__ */ door({
+  name: "theater/judge",
+  about: "the products a decision model reads as unrelated to the scene",
+  input: TheaterJudgeInput,
+  output: TheaterJudgeOutput,
+  run: judgeTheaters,
+})

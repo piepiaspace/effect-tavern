@@ -1,3 +1,4 @@
+import { laid } from "@effect-tavern/runtime/support/perform.ts"
 import { test } from "vite-plus/test"
 import {
   CardId,
@@ -16,7 +17,7 @@ import { readTurnEvents, type TurnStreamEvent } from "@effect-tavern/runtime/src
 type Event = TimelineEvent | Extract<RuntimeEvent, { kind: "call" }>
 // The adapter on a scripted session over a real socket: an action goes in as JSON, its events come back as SSE in the
 // session's order, a bad body is a 400, a bad action is an `error` event, and whether `call` events
-// carry the request. `greet` opens a new root, `checkout` moves head, DELETE /nodes/<id> drops a subtree and answers with the Change.
+// carry the request. `greet` opens a new root, `checkout` moves head, `drop` takes a subtree and answers with the Change.
 // The turn is the story's (#116): closing the response stops nothing, GET /turn re-attaches, POST /stop stops, a busy
 // story answers 409; stories of one card and of two run side by side; a story route without its story is a 404.
 import { fake, fakeText } from "@effect-tavern/provider"
@@ -35,7 +36,8 @@ import type { Card } from "@effect-tavern/runtime/src/card.ts"
 import { CARD_BYTES } from "@effect-tavern/runtime/src/library.ts"
 import { open, type Data } from "../src/data.ts"
 import { library } from "../src/library.ts"
-import { app, handle, listen } from "../src/serve.ts"
+import { handle } from "../src/serve.ts"
+import { app, listen } from "../src/listener.ts"
 import { shelf } from "../src/shelf.ts"
 import { tavern } from "../src/tavern.ts"
 import { openLogbook } from "../src/logbook.ts"
@@ -95,7 +97,7 @@ test("A card-page Begin resolves the current preference on its empty story at th
   lib.locals.pack(card.id, null)
   assert.equal((await use(first)).status, 200)
   assert.equal(data.stories.get(first)?.pack, null)
-  lib.session(first).greet({ text: "开始" })
+  laid(lib.session(first), { text: "开始" })
   lib.locals.pack(card.id, PackId.make("starter"))
   assert.equal((await use(first)).status, 409)
   assert.equal(data.stories.get(first)?.pack, null)
@@ -311,7 +313,11 @@ test("the HTTP API over a real listener", () =>
       globalThis.fetch(url, { ...init, headers: { "x-tavern-story": String(story) } })
     const post = (v: unknown, signal?: AbortSignal) => fetch(base, { method: "POST", body: JSON.stringify(v), signal })
     assert.equal((await globalThis.fetch(`${base}/nodes`)).status, 404) // a story route names its story
-    assert.deepEqual(await (await fetch(`${base}/nodes`)).json(), wired(lib.session(story).timeline()))
+    assert.deepEqual(
+      await (await fetch(`${base}/nodes`)).json(),
+      wired({ ...lib.session(story).timeline(), revision: lib.session(story).revision() }),
+    )
+    const painted = ((await (await fetch(`${base}/nodes`)).json()) as { revision: string }).revision
     const about = (await (await fetch(`${base}/card`)).json()) as Record<string, unknown>
     assert.equal(about["pov"], undefined) // undeclared = act
     // the card's projection: the openings whole, the fiction without its text, the guard and lore as counts
@@ -383,12 +389,13 @@ test("the HTTP API over a real listener", () =>
     assert.equal((await local({}, CardId.make("none"))).status, 404)
     assert.equal((await local({})).status, 200)
 
-    const r = await post({ kind: "act", parent: null, input: { text: "hi" } })
+    const r = await post({ kind: "advance", parent: null, input: { text: "hi" } })
     assert.equal(r.headers.get("content-type"), "text/event-stream")
     const evs = sse(await r.text())
     assert.deepEqual(
       evs.map((e) => e.event).filter((event, i) => event !== evs[i - 1]?.event),
-      ["run", "stage", "delta", "change", "stage", "change"],
+      // the node written pending before the first call, then with its prose, then its record
+      ["run", "plan", "change", "stage", "delta", "change", "stage", "change"],
     )
     assert.equal(
       evs
@@ -400,6 +407,13 @@ test("the HTTP API over a real listener", () =>
     assert.equal(node.input.text, "hi")
     assert.deepEqual(node, wired(lib.session(story).timelineNode(node.id))) // the wire carries the projection whole
     assert.equal(lib.session(story).log.head, node.id)
+    const headAfterAct = lib.session(story).log.head
+    const stale = await post({ kind: "act", action: { type: "tick" }, expectedRevision: painted })
+    assert.equal(stale.status, 409)
+    const refusal = (await stale.json()) as { code: string; revision: string }
+    assert.equal(refusal.code, "stale-revision")
+    assert.equal(refusal.revision, lib.session(story).revision())
+    assert.equal(lib.session(story).log.head, headAfterAct)
     const absent = await fetch(base + "/context?node=999999")
     assert.equal(absent.status, 404)
     assert.equal((await absent.json()).message, "no node 999999")
@@ -429,7 +443,7 @@ test("the HTTP API over a real listener", () =>
     assert.equal((await fetch(`${base}/nodes/99999/trace`)).status, 404)
 
     // an option sent as the next act under its node (the client fills the box; there is no pick action)
-    const picked = sse(await (await post({ kind: "act", parent: node.id, input: { text: "B" } })).text())
+    const picked = sse(await (await post({ kind: "advance", parent: node.id, input: { text: "B" } })).text())
     assert.equal((picked.at(-1)!.data as Extract<Event, { kind: "change" }>).node!.input.text, "B")
     const childId = (picked.at(-1)!.data as Extract<Event, { kind: "change" }>).node!.id
     const adjusted = sse(
@@ -469,12 +483,12 @@ test("the HTTP API over a real listener", () =>
       return sse(got)
     }
     const ac = new AbortController()
-    await until(await post({ kind: "act", parent: null, input: { text: "slow" } }, ac.signal), /event: delta/)
+    await until(await post({ kind: "advance", parent: null, input: { text: "slow" } }, ac.signal), /event: delta/)
     ac.abort()
-    const refused = await post({ kind: "act", input: { text: "no" } })
+    const refused = await post({ kind: "advance", input: { text: "no" } })
     assert.deepEqual([refused.status, ((await refused.json()) as { code: string }).code], [409, "busy"])
     assert.equal((await post({ kind: "checkout", node: null })).status, 409)
-    assert.equal((await fetch(`${base}/nodes/${node.id}`, { method: "DELETE" })).status, 409)
+    assert.equal((await post({ kind: "drop", node: node.id })).status, 409)
     assert.equal((await fetch(`${base}/stories/${story}`, { method: "DELETE" })).status, 409)
     const rows = (await (await fetch(`${base}/stories`)).json()) as { stories: { id: number; busy: string | null }[] }
     assert.equal(rows.stories.find((s) => s.id === story)!.busy, "narrate")
@@ -488,15 +502,18 @@ test("the HTTP API over a real listener", () =>
       ["attach", "narrate", null, { text: "slow" }, true],
     )
     const finished = (attached.at(-1)!.data as Extract<Event, { kind: "change" }>).node!
-    assert.deepEqual([finished.input.text, finished.end, finished.prose.length], ["slow", "end", 240])
+    assert.deepEqual([finished.input.text, finished.proseStatus, finished.prose.length], ["slow", "generated", 240])
     assert.equal((await fetch(`${base}/turn`)).status, 204)
 
     // POST /stop after the first character: the prose halts and the same stream carries the `stopped` node to its end
-    const cut = await until(await post({ kind: "act", parent: null, input: { text: "slow" } }), /event: delta/)
+    const cut = await until(await post({ kind: "advance", parent: null, input: { text: "slow" } }), /event: delta/)
     assert.deepEqual(await (await fetch(`${base}/stop`, { method: "POST" })).json(), { stopped: "halted" })
     const stopped = ((await rest(cut)).at(-1)!.data as Extract<Event, { kind: "change" }>).node!
     const kept = stopped.prose
-    assert.deepEqual([stopped.input.text, stopped.end, kept.length > 0 && kept.length < 240], ["slow", "stopped", true])
+    assert.deepEqual(
+      [stopped.input.text, stopped.proseStatus, kept.length > 0 && kept.length < 240],
+      ["slow", "stopped", true],
+    )
     assert.deepEqual(await (await fetch(`${base}/stop`, { method: "POST" })).json(), { stopped: null })
     assert.equal(
       ((await (await fetch(`${base}/nodes`)).json()) as { nodes: unknown[] }).nodes.length,
@@ -506,7 +523,7 @@ test("the HTTP API over a real listener", () =>
     const before = await (await fetch(base + "/nodes")).json()
     for (const invalid of ["pack:", "pack:a#b#c"]) {
       for (const action of [
-        { kind: "act", parent: node.id },
+        { kind: "advance", parent: node.id },
         { kind: "edit", node: node.id },
       ]) {
         const res = await post({ ...action, input: { text: "edit", invoke: [invalid] } })
@@ -531,7 +548,7 @@ test("the HTTP API over a real listener", () =>
     // its run named, then the refusal
     assert.deepEqual([err.length, err[0].event, err[1].event, err[1].data.code], [2, "run", "error", "rejected"])
     assert.ok(err[1].data.message)
-    const orphan = sse(await (await post({ kind: "act", parent: 99, input: { text: "hi" } })).text())
+    const orphan = sse(await (await post({ kind: "advance", parent: 99, input: { text: "hi" } })).text())
     assert.deepEqual(
       [orphan.length, orphan[1].event, orphan[1].data.code, orphan[1].data.message],
       [2, "error", "rejected", "no node 99"],
@@ -546,12 +563,15 @@ test("the HTTP API over a real listener", () =>
     const tree = [...lib.session(story).log.nodes.keys()]
     // checkout: head to a version's newest leaf (its follow-up comes back); act without a parent lands under head
     const back = sse(await (await post({ kind: "checkout", node: node.id })).text())
-    assert.deepEqual(back.at(-1)!.data, { kind: "change", head: node.id + 1 }) // "hi" → its child "B"
-    const under = sse(await (await post({ kind: "act", input: { text: "under head" } })).text())
+    const moved = back.at(-1)!.data as { revision: string }
+    assert.deepEqual(back.at(-1)!.data, { kind: "change", head: node.id + 1, revision: moved.revision }) // "hi" → its child "B"
+    // the story stands at the revision its last change carried (GET /nodes)
+    assert.equal(((await (await fetch(`${base}/nodes`)).json()) as { revision: string }).revision, moved.revision)
+    const under = sse(await (await post({ kind: "advance", input: { text: "under head" } })).text())
     const u = (under.at(-1)!.data as Extract<Event, { kind: "change" }>).node!
     assert.deepEqual([u.parent, lib.session(story).log.head], [node.id + 1, u.id])
     assert.ok(lib.calls(story).get(node.id).length > 0)
-    const c = (await (await fetch(`${base}/nodes/${node.id}`, { method: "DELETE" })).json()) as {
+    const c = sse(await (await post({ kind: "drop", node: node.id })).text()).at(-1)!.data as unknown as {
       dropped: number[]
       head: number | null
     }
@@ -561,8 +581,9 @@ test("the HTTP API over a real listener", () =>
     ) // head was inside: the newest survivor
     assert.equal(lib.calls(story).get(node.id).length, 0)
     assert.equal((await fetch(`${base}/nodes/${node.id}/trace`)).status, 404)
-    assert.equal((await fetch(`${base}/nodes/${node.id}`, { method: "DELETE" })).status, 404)
-    const again = sse(await (await post({ kind: "act", parent: null, input: { text: "hi" } })).text())
+    const gone = sse(await (await post({ kind: "drop", node: node.id })).text()).at(-1)!
+    assert.deepEqual([gone.event, gone.data.code], ["error", "rejected"])
+    const again = sse(await (await post({ kind: "advance", parent: null, input: { text: "hi" } })).text())
     assert.equal((again.at(-1)!.data as Extract<Event, { kind: "change" }>).node!.id, u.id + 1) // one past every id ever handed out, the dropped tail's included
 
     // The library on the wire. A persona is the player's, picked per card on the local row: the pick puts its text in
@@ -593,7 +614,7 @@ test("the HTTP API over a real listener", () =>
     story = StoryId.make(opened.current) // the client adopts what the listing names
     assert.deepEqual(((await (await fetch(`${base}/nodes`)).json()) as { nodes: unknown[] }).nodes, [])
     const headOf = async (text: string) => {
-      const got = sse(await (await post({ kind: "act", parent: null, input: { text } })).text())
+      const got = sse(await (await post({ kind: "advance", parent: null, input: { text } })).text())
       const id = (got.at(-1)!.data as Extract<Event, { kind: "change" }>).node!.id
       const trace = (await (await fetch(`${base}/nodes/${id}/trace`)).json()) as Extract<
         RuntimeEvent,
@@ -677,7 +698,7 @@ test("the HTTP API over a real listener", () =>
       [fresh.title, fresh.starred, fresh.turns, fresh.last, "opening" in fresh],
       [null, false, 0, null, false],
     )
-    await (await post({ kind: "act", input: { text: "onward" } })).text() // the stream read to its end: the turn is saved
+    await (await post({ kind: "advance", input: { text: "onward" } })).text() // the stream read to its end: the turn is saved
     const acted = await row()
     assert.deepEqual([acted.turns, acted.last], [1, { text: "onward" }])
     const named = await row({ method: "PATCH", body: JSON.stringify({ title: "  竹林夜话 " }) })
@@ -862,9 +883,10 @@ test("Many cards, one process (#116)", async () => {
     const listed = (await (await fetch(`${base}/stories`)).json()) as { current: number; stories: { card: string }[] }
     assert.deepEqual([listed.current, listed.stories.map((s) => s.card)], [c, ["two", chat.id, chat.id]])
     const act = (id: number) =>
-      fetch(base, on(id, { method: "POST", body: JSON.stringify({ kind: "act", input: { text: `on ${id}` } }) })).then(
-        async (r) => sse(await r.text()).at(-1)!,
-      )
+      fetch(
+        base,
+        on(id, { method: "POST", body: JSON.stringify({ kind: "advance", input: { text: `on ${id}` } }) }),
+      ).then(async (r) => sse(await r.text()).at(-1)!)
     const ends = await Promise.all([a, b, c].map(act))
     assert.deepEqual(
       ends.map((e) => [e.event, (e.data as Extract<Event, { kind: "change" }>).node?.input.text]),
@@ -1187,7 +1209,7 @@ test("A tavern with no routing and no environment model still answers GET /nodes
     assert.equal((await fetch(`${base}/nodes`, { headers })).status, 200)
     const none = sse(
       await (
-        await fetch(base, { method: "POST", headers, body: JSON.stringify({ kind: "act", input: { text: "hi" } }) })
+        await fetch(base, { method: "POST", headers, body: JSON.stringify({ kind: "advance", input: { text: "hi" } }) })
       ).text(),
     ).at(-1)!
     assert.deepEqual([none.event, none.data.code], ["error", "no-model"])
@@ -1203,7 +1225,7 @@ test("A tavern with no routing and no environment model still answers GET /nodes
     t.lib.routing.write({ default: { provider: "relay", model: "m" } })
     const off = sse(
       await (
-        await fetch(base, { method: "POST", headers, body: JSON.stringify({ kind: "act", input: { text: "hi" } }) })
+        await fetch(base, { method: "POST", headers, body: JSON.stringify({ kind: "advance", input: { text: "hi" } }) })
       ).text(),
     ).at(-1)!
     assert.deepEqual([off.event, off.data.code], ["error", "provider-disabled"])
@@ -1230,7 +1252,11 @@ test("A tavern with no routing and no environment model still answers GET /nodes
     try {
       const refused = sse(
         await (
-          await fetch(base, { method: "POST", headers, body: JSON.stringify({ kind: "act", input: { text: "hi" } }) })
+          await fetch(base, {
+            method: "POST",
+            headers,
+            body: JSON.stringify({ kind: "advance", input: { text: "hi" } }),
+          })
         ).text(),
       ).at(-1)!
       const wire = refused.data as Record<string, unknown>
@@ -1280,7 +1306,7 @@ test("End to end, one failure on three surfaces: record's provider answers 401",
         await fetch(base, {
           method: "POST",
           headers: { "x-tavern-story": String(story) },
-          body: JSON.stringify({ kind: "act", input: { text: "hi" } }),
+          body: JSON.stringify({ kind: "advance", input: { text: "hi" } }),
         })
       ).text(),
     )
@@ -1372,7 +1398,7 @@ test("Cancelling an attached `/turn` SSE response leaves the turn finishing clea
     const r = await fetch(base, {
       method: "POST",
       headers: { "x-tavern-story": String(storyId) },
-      body: JSON.stringify({ kind: "act", parent: null, input: { text: "wait for thoughts" } }),
+      body: JSON.stringify({ kind: "advance", parent: null, input: { text: "wait for thoughts" } }),
     })
     assert.equal(r.status, 200)
     const attachRes = await fetch(`${base}/turn`, { headers: { "x-tavern-story": String(storyId) } })

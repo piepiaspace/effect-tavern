@@ -2,7 +2,7 @@
 title: Web 客户端
 description: 客户端的页面结构、阅读器、检查工具和界面基础。
 sidebar:
-  order: 10
+  order: 12
 ---
 
 Web 客户端位于 `packages/client`，使用 Solid 2.0 和 `@ui-sdk`。它与 CLI 使用同一套 API。
@@ -15,7 +15,7 @@ Web 客户端位于 `packages/client`，使用 Solid 2.0 和 `@ui-sdk`。它与 
 | --- | --- | --- |
 | 底层 | 标签页、全局设置，以及卡片和故事侧栏 | `shell.tsx`、`side.tsx`、`tabs.ts` |
 | 主舞台 | 阅读器，以及覆盖在上方的各个页面 | `App.tsx`、`pages.ts` |
-| 弹层 | 对话框、选择器和记录面板 | `dialogs.tsx`、`readings.tsx` |
+| 弹层 | 对话框、选择器和记录面板 | `dialogs.tsx`、`sheet.tsx`、`turn-record.tsx` |
 
 阅读器始终保持挂载，所以打开其他页面不会中断正在生成的回合。宽度小于 `72rem` 时，主舞台占满屏幕，侧栏变成抽屉。
 
@@ -33,7 +33,7 @@ Web 客户端位于 `packages/client`，使用 Solid 2.0 和 `@ui-sdk`。它与 
 
 ## 制卡工坊
 
-工坊有两个标签页：一个编辑卡面、玩家身份、开场、代称、后台笔记开关（`memory.dreaming`）与外挂剧本（`storybook`），另一个编辑提示词。修改会自动保存到书架上的卡片，不另存草稿。工坊中没有显示的内容会原样保留。
+工坊有两个标签页：一个编辑卡面、玩家身份、开场、代称、一回合跑哪些阶段（`pipeline`）与外挂剧本（`storybook`），另一个编辑提示词。修改会自动保存到书架上的卡片，不另存草稿。工坊中没有显示的内容会原样保留。
 
 ## 状态、控件与样式
 

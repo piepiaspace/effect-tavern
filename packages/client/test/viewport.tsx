@@ -5,7 +5,8 @@
 // weight and two bottom docks the band, each scrolling its own document, the slot as large as its largest frame; the
 // reader's keys sit beside the column. A historical view's slot is its declared box before, while and after its frame
 // mounts. And a view's tavern.stop() stops the run it named at once, beside the send still waiting, while a stop naming
-// another run does nothing. Under 72rem the side column is a drawer the strip's key opens, its frames never reloaded.
+// another run does nothing. Under 72rem the side column is a drawer the strip's key opens, its frames never reloaded. A
+// stream view is the flow, one document across turns, its own swipe and checkout, the drawer and both widths.
 import { projectFrontendSnapshot } from "@effect-tavern/runtime/src/frontend/project.ts"
 import type { ViewSpec } from "@effect-tavern/runtime/src/frontend/schema.ts"
 import { ProductId } from "@effect-tavern/runtime/src/ids.ts"
@@ -17,7 +18,9 @@ import { runReaderControl } from "../src/frontend/snapshot.ts"
 import { FrontendSandbox } from "../src/frontend/surfaces.tsx"
 import { boot, close, open, showCard } from "../src/pages.ts"
 import { run as named } from "../src/run-id.ts"
-import { composition, log, registry, updateComposition, working } from "../src/store.ts"
+import { composition, updateComposition } from "../src/composition.ts"
+import { log, working } from "../src/turn-state.ts"
+import { registry } from "../src/atom.ts"
 import { turn } from "../src/turn.ts"
 import { wide } from "../src/viewport.ts"
 import { importCard } from "../src/wire.ts"
@@ -53,8 +56,9 @@ const snapshotOf = (view: ViewSpec) =>
     latest: true,
     interactive: true,
     status: { phase: "idle", busy: false, streaming: false, runId: null },
+    revision: "r.0",
     state: {},
-    turn: { id: 0, number: 0, prose: "" },
+    turn: null,
   })
 
 /** One view in a slot `width` wide (clipped to `clip` px tall when given), outside the reader: its box and fills. */
@@ -174,11 +178,63 @@ views:
       tavern.on("composer:change", (c) => {
         if (c.text !== "SEND_AND_STOP" || armed) return
         armed = true
-        tavern.send("走吧。").then(
+        tavern.advance({ input: "走吧。" }).then(
           () => tavern.fill("SENT:ok"),
           (e) => tavern.fill("SENT:" + String(e && e.message)),
         )
       })
+`
+
+/** A stream with everything the native flow would draw beside it: a latest and a past view, and a side dock. */
+const STREAM_CARD = `id: stream_contract
+title: 江流卡
+summary: 验证流视图取代阅读流、跨轮跨分支常驻。
+version: "1.0"
+source: hand
+fiction:
+  - id: base
+    text: 渡口。
+greetings:
+  - text: 江面起了雾。
+lore: []
+guard: []
+theaters:
+  - id: options
+    label: 接下来
+    surface: composer
+    text: 两条建议。
+    schema: { type: array, items: { type: string }, maxItems: 3 }
+views:
+  - id: flow
+    label: 江流
+    surface: stream
+    html: '<div id="flow"></div>'
+    script: |
+      const born = Math.random()
+      const reasons: string[] = []
+      tavern.on("snapshot", (ev) => { reasons.push(ev.reason) })
+      const answer = (key: string, p: Promise<{ turn: { id: number } | null }>) =>
+        p.then(
+          (s) => tavern.fill(key + ":" + JSON.stringify({ born, turn: s.turn?.id ?? null, reasons })),
+          (e) => tavern.fill(key + ":" + JSON.stringify({ born, error: String(e) })),
+        )
+      tavern.on("composer:change", (c) => {
+        if (c.text === "PROBE_STREAM") answer("STREAM", Promise.resolve(tavern.current))
+        if (c.text === "STREAM_SWIPE") answer("SWIPED", tavern.swipe())
+        if (c.text.startsWith("STREAM_CHECKOUT:")) answer("CHECKED", tavern.checkout(Number(c.text.slice(16))))
+      })
+  - id: hud
+    label: 状态
+    residency: latest
+    html: '<div>hud</div>'
+  - id: echo
+    residency: past
+    html: '<div>echo</div>'
+  - id: tide
+    label: 潮汐
+    surface: dock
+    dock: side
+    html: '<div>潮汐</div>'
 `
 
 /** What a side dock's own script says when asked: its scroll, and the number it drew as its document loaded. */
@@ -455,6 +511,96 @@ const run = async () => {
     require(document.activeElement === side(), "turned wide while open, the column keeps the focus")
     require(tide() === frame, "the same frame across both crossings")
     require((await probeDock("TIDE"))?.born === born, "its document never reloaded")
+  }
+
+  // 8. A stream view is the flow: one document in its place, mounted once and kept across a turn as it streams and
+  //    lands, the view's own swipe and checkout, and the drawer at both widths. The native flow is gone whole (its turns,
+  //    the follow machine and its key, the tail and past slots, a draft); the composer, its options, the keys and the
+  //    side dock stay.
+  {
+    const stream = await importCard(STREAM_CARD)
+    await showCard(stream.id)
+    await quiet()
+    const streamFrames = new Set<Element>()
+    const mounts = new MutationObserver(() => {
+      for (const el of document.querySelectorAll(".frontend-stream iframe")) streamFrames.add(el)
+    })
+    mounts.observe(document.getElementById("root")!, { childList: true, subtree: true })
+    await pressBegin()
+    const flowFrame = () => document.querySelector<HTMLIFrameElement>('.frontend-stream [data-view-id="flow"] iframe')
+    require(await until(() => registry.get(log).nodes.size === 1 && Boolean(flowFrame())), "the stream takes the flow")
+    const frame = flowFrame()
+    const native = () =>
+      [".scroll", "main > section", ".latest", ".frontend-latest-slot", ".frontend-node-slot", "section.draft"].filter(
+        (q) => document.querySelector(q),
+      )
+    require(native().length === 0, `no native flow beside it (${native().join(", ")})`)
+    require(Boolean(document.querySelector(".reader-body > .composer")), "the composer stays")
+    require(Boolean(document.querySelector('.frontend-dock[data-dock="side"] iframe')), "the side dock stays")
+    const asked = async (marker: string, key: string) => {
+      updateComposition({ text: "" })
+      await until(() => registry.get(composition).text === "")
+      updateComposition({ text: marker })
+      const ok = await until(() => registry.get(composition).text.startsWith(`${key}:`), 5000)
+      const got = registry.get(composition).text
+      updateComposition({ text: "" })
+      return ok
+        ? (JSON.parse(got.slice(key.length + 1)) as { born: number; turn: number | null; reasons: string[] })
+        : undefined
+    }
+    const born = (await asked("PROBE_STREAM", "STREAM"))?.born
+    require(born !== undefined, "the stream tells its number")
+
+    await model({
+      clear: true,
+      turns: [{ prose: "雾散了。".repeat(30), narrateDelay: 60, canned: { options: ["上船", "回岸"] } }],
+    })
+    updateComposition({ text: "看看江面。" })
+    turn.act()
+    require(await until(() => registry.get(working)), "a turn runs")
+    require(native().length === 0 &&
+      flowFrame() === frame, `streaming, still no native flow and the same frame (${native().join(", ")})`)
+    require(await until(() => !registry.get(working) && registry.get(log).nodes.size === 2, 10_000), "the turn lands")
+    await quiet()
+    const first = registry.get(log).head
+    require(native().length === 0 && flowFrame() === frame, "landed, the same")
+    require(await until(
+      () => document.querySelectorAll(".stream-foot .option").length === 2,
+    ), "the head's options stand above the composer")
+
+    const swiped = await asked("STREAM_SWIPE", "SWIPED")
+    require(swiped &&
+      swiped.born === born &&
+      swiped.turn !== first, `the view's swipe answers in the same document (${JSON.stringify(swiped)})`)
+    require(await until(() => !registry.get(working) && registry.get(log).head !== first), "the swipe lands")
+    const checked = await asked(`STREAM_CHECKOUT:${first}`, "CHECKED")
+    require(checked &&
+      checked.born === born &&
+      checked.turn === first &&
+      checked.reasons.includes(
+        "checkout",
+      ), `the view's checkout lands in it as a checkout (${JSON.stringify(checked)})`)
+    require(await until(() => registry.get(log).head === first), "the head moved back")
+
+    const key = () => document.querySelector<HTMLElement>('.strip-end [aria-controls="side-dock"]')
+    await input({ kind: "size", width: 800, height: 800 })
+    require(await until(() => !wide() && Boolean(key())), "narrow, with the drawer's key")
+    const k = key()!.getBoundingClientRect()
+    await input({ kind: "click", x: k.left + k.width / 2, y: k.top + k.height / 2 })
+    require(await until(
+      () => document.querySelector<HTMLElement>(".frontend-dock")?.dataset.drawer === "open",
+    ), "the drawer opens")
+    await input({ kind: "key", key: "Escape" })
+    require(await until(
+      () => document.querySelector<HTMLElement>(".frontend-dock")?.dataset.drawer === "closed",
+    ), "and closes")
+    await input({ kind: "size", width: 1280, height: 800 })
+    require(await until(() => wide()), "wide again")
+    await frames(4)
+    mounts.disconnect()
+    require(flowFrame() === frame && streamFrames.size === 1, `one stream frame all along (${streamFrames.size})`)
+    require((await asked("PROBE_STREAM", "STREAM"))?.born === born, "its document never reloaded")
+    require(native().length === 0, "and no native flow came back")
   }
 
   const diagnostics = defects(bridge.end().diagnostics)

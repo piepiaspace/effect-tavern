@@ -1,6 +1,18 @@
-import { JsonPointer, JsonSchema, Schema, SchemaAST, SchemaRepresentation } from "effect"
+import { JsonSchema, Schema, SchemaRepresentation } from "effect"
+import { mapSchemaChildren, SCHEMA_OMIT } from "./partial-json-schema.ts"
+import { pointerToTokens, tokensToPointer } from "./state-meta.ts"
 
 export { partialJsonSchema } from "./partial-json-schema.ts"
+export {
+  getAtPointer,
+  hasAtPointer,
+  MISSING,
+  normalizePointer,
+  pointerToTokens,
+  resolvePointer,
+  stepToken,
+  tokensToPointer,
+} from "./state-meta.ts"
 
 export const StateBand = Schema.Struct({
   id: Schema.String,
@@ -12,7 +24,13 @@ export type StateBand = typeof StateBand.Type
 export interface StateAnnotations {
   readonly label?: string
   readonly group?: string
+  /** `"x-hidden": true`: visibility alone. Never shown to the player or the narrator (no status row, no
+   *  `<turn_state>`); record still reads and writes it like any field, and the player's edit may set it. A hidden field
+   *  record must not touch carries `"x-authority": "logic"` too: the two marks are apart. */
   readonly hidden?: boolean
+  /** `"x-authority": "logic"`: who writes, apart from who sees. card.logic alone writes the field and all under it (its
+   *  `act`, and the `normalize` it runs); record and the player only read it (state-authority.ts). */
+  readonly authority?: "logic"
   readonly start?: boolean
   readonly view?: "gauge" | "scale"
   readonly fold?: "append" | "latest"
@@ -23,33 +41,21 @@ export interface StateAnnotations {
 }
 
 const parseBands = (raw: unknown): readonly StateBand[] | undefined => {
-  if (Array.isArray(raw)) {
-    const out: StateBand[] = []
-    for (const item of raw) {
-      if (
+  if (!raw || typeof raw !== "object") return undefined
+  const out: StateBand[] = Array.isArray(raw)
+    ? raw.flatMap((item) =>
         item &&
         typeof item === "object" &&
-        typeof (item as Record<string, unknown>).id === "string" &&
-        typeof (item as Record<string, unknown>).min === "number" &&
-        typeof (item as Record<string, unknown>).label === "string"
-      ) {
-        out.push({
-          id: (item as Record<string, unknown>).id as string,
-          min: (item as Record<string, unknown>).min as number,
-          label: (item as Record<string, unknown>).label as string,
-        })
-      }
-    }
-    return out.length ? out.toSorted((a, b) => a.min - b.min) : undefined
-  }
-  if (raw && typeof raw === "object") {
-    const out: StateBand[] = []
-    for (const [id, min] of Object.entries(raw as Record<string, unknown>)) {
-      if (typeof min === "number" && Number.isFinite(min)) out.push({ id, min, label: id })
-    }
-    return out.length ? out.toSorted((a, b) => a.min - b.min) : undefined
-  }
-  return undefined
+        typeof item.id === "string" &&
+        typeof item.min === "number" &&
+        typeof item.label === "string"
+          ? [{ id: item.id, min: item.min, label: item.label }]
+          : [],
+      )
+    : Object.entries(raw).flatMap(([id, min]) =>
+        typeof min === "number" && Number.isFinite(min) ? [{ id, min, label: id }] : [],
+      )
+  return out.length ? out.toSorted((a, b) => a.min - b.min) : undefined
 }
 
 export const repAnnotations = (rep: SchemaRepresentation.Representation): Schema.Annotations.Annotations | undefined =>
@@ -69,6 +75,7 @@ export const readAnnotations = (ann?: Schema.Annotations.Annotations): StateAnno
         : {}),
     ...(typeof a["x-group"] === "string" ? { group: a["x-group"] } : {}),
     ...(a["x-hidden"] === true ? { hidden: true } : {}),
+    ...(a["x-authority"] === "logic" ? { authority: "logic" as const } : {}),
     ...(a["x-start"] === true ? { start: true } : {}),
     ...(view ? { view } : {}),
     ...(fold ? { fold } : {}),
@@ -86,40 +93,25 @@ export const mergeAnnotations = (outer: StateAnnotations, inner: StateAnnotation
 
 // ───────── JSON Pointer Utilities ─────────
 
-export const pointerToTokens = (path: string): readonly string[] => {
-  if (path === "") return []
-  if (path.startsWith("/")) return path.slice(1).split("/").map(JsonPointer.unescapeToken)
-  return path.split(".").filter(Boolean)
+/** A field's path as an author writes it: `scene.place`. */
+export const dottedPath = (pointer: string) => pointerToTokens(pointer).join(".")
+/** A field's place in the card: its node in the state schema. An index, `-` or a list's `*` is its items; a map's `*`
+ *  (`isMap` of the path before it) is its `additionalProperties`. */
+export const schemaPathOf = (pointer: string, isMap: (pointer: string) => boolean = () => false) => {
+  const tokens = pointerToTokens(pointer)
+  return (
+    "state.schema" +
+    tokens
+      .map((t, i) =>
+        t === "*" && isMap(tokensToPointer(tokens.slice(0, i)))
+          ? ".additionalProperties"
+          : /^\d+$|^-$|^\*$/.test(t)
+            ? ".items"
+            : ".properties." + t,
+      )
+      .join("")
+  )
 }
-
-export const tokensToPointer = (tokens: readonly string[]): string =>
-  tokens.length === 0 ? "" : "/" + tokens.map(JsonPointer.escapeToken).join("/")
-
-export const normalizePointer = (path: string): string => tokensToPointer(pointerToTokens(path))
-
-const MISSING = Symbol("missing")
-const traversePointer = (doc: unknown, path: string): unknown => {
-  let cur: unknown = doc
-  for (const token of pointerToTokens(path)) {
-    if (cur === null || cur === undefined || typeof cur !== "object") return MISSING
-    if (Array.isArray(cur)) {
-      const idx = Number(token)
-      if (!Number.isInteger(idx) || idx < 0 || idx >= cur.length) return MISSING
-      cur = cur[idx]
-    } else {
-      if (!Object.hasOwn(cur, token)) return MISSING
-      cur = (cur as Record<string, unknown>)[token]
-    }
-  }
-  return cur
-}
-
-export const getAtPointer = (doc: unknown, path: string): unknown => {
-  const v = traversePointer(doc, path)
-  return v === MISSING ? undefined : v
-}
-
-export const hasAtPointer = (doc: unknown, path: string): boolean => traversePointer(doc, path) !== MISSING
 
 // ───────── Representation Inspection ─────────
 
@@ -244,52 +236,6 @@ export const classify = (
   return { kind: "unknown", nullable: false }
 }
 
-const unwrapAst = (ast: SchemaAST.AST): SchemaAST.AST => {
-  let cur = ast
-  while (cur._tag === "Suspend" || cur._tag === "Union") {
-    if (cur._tag === "Suspend") cur = cur.thunk()
-    else {
-      const nonNull = cur.types.filter((t) => t._tag !== "Null" && t._tag !== "Undefined")
-      if (nonNull.length === 1) cur = nonNull[0]!
-      else break
-    }
-  }
-  return cur
-}
-
-export const resolveAstAtTokens = (ast: SchemaAST.AST, tokens: readonly string[]): SchemaAST.AST | undefined => {
-  let cur: SchemaAST.AST = ast
-  for (const token of tokens) {
-    cur = unwrapAst(cur)
-    if (cur._tag === "Objects") {
-      const prop = cur.propertySignatures.find((p) => String(p.name) === token)
-      if (prop) {
-        cur = prop.type
-        continue
-      }
-      if (cur.indexSignatures.length > 0) {
-        cur = cur.indexSignatures[0].type
-        continue
-      }
-      return undefined
-    }
-    if (cur._tag === "Arrays") {
-      const idx = Number(token)
-      if (Number.isInteger(idx) && idx >= 0 && idx < cur.elements.length) {
-        cur = cur.elements[idx]!
-        continue
-      }
-      if (cur.rest.length > 0) {
-        cur = cur.rest[0]!
-        continue
-      }
-      return undefined
-    }
-    return undefined
-  }
-  return cur
-}
-
 // ───────── TypeScript Signature Renderer ─────────
 
 const formatKey = (k: string) => (/^[A-Za-z_$][A-Za-z0-9_$]*$/.test(k) ? k : JSON.stringify(k))
@@ -360,7 +306,8 @@ export const renderTsType = (
         if (ann.prompt) hints.push(`@x-prompt ${oneLine(ann.prompt)}`)
         else if (ann.description) hints.push(oneLine(ann.description))
         if (ann.label && ann.label !== key) hints.push(`label: ${ann.label}`)
-        if (ann.hidden) hints.push(`@x-hidden`)
+        if (ann.hidden) hints.push(`@x-hidden (never shown to the player or the narrator; still read and written)`)
+        if (ann.authority) hints.push(`@x-authority logic (read-only: card.logic writes it)`)
         if (ann.fold) hints.push(`@x-fold ${ann.fold}`)
         if (ann.catalog) hints.push(`@x-catalog ${ann.catalog}`)
         const comment = hints.length ? ` // ${hints.join(" | ")}` : ""
@@ -387,55 +334,6 @@ export interface CatalogLike {
 
 const CLOSED = Symbol("closed-catalog")
 
-const mapSchemaChildren = (
-  obj: Record<string, unknown>,
-  fn: (node: unknown, inItems: boolean) => unknown,
-  inItems: boolean,
-  skip?: ReadonlySet<string>,
-): Record<string, unknown> | typeof CLOSED => {
-  const out: Record<string, unknown> = {}
-  const removedProps = new Set<string>()
-  for (const [k, v] of Object.entries(obj)) {
-    if (skip?.has(k) && !inItems) continue
-    if (k === "properties" || k === "$defs" || k === "definitions") {
-      if (v && typeof v === "object" && !Array.isArray(v)) {
-        const map: Record<string, unknown> = {}
-        for (const [pk, pv] of Object.entries(v as Record<string, unknown>)) {
-          const next = fn(pv, inItems)
-          if (next === CLOSED) {
-            if (k === "properties") removedProps.add(pk)
-          } else {
-            map[pk] = next
-          }
-        }
-        out[k] = map
-      } else {
-        out[k] = v
-      }
-    } else if (k === "items" || k === "prefixItems") {
-      const next = fn(v, true)
-      if (next === CLOSED) return CLOSED
-      out[k] = next
-    } else if (k === "additionalProperties" || k === "anyOf" || k === "oneOf" || k === "allOf") {
-      const next = fn(v, inItems)
-      if (next === CLOSED) {
-        if (k === "additionalProperties") out[k] = false
-        else return CLOSED
-      } else {
-        out[k] = next
-      }
-    } else {
-      out[k] = v
-    }
-  }
-  if (removedProps.size > 0 && Array.isArray(out.required)) {
-    if ((out.required as unknown[]).some((r) => typeof r === "string" && removedProps.has(r))) {
-      return CLOSED
-    }
-  }
-  return out
-}
-
 /**
  * Resolves `x-catalog` annotations to live `enum` values of currently-open catalog items.
  * Returns `undefined` when a required field or array element's catalog has 0 open items (so callers can skip the
@@ -446,28 +344,39 @@ export const resolveCatalogsInJsonSchema = (
   catalogs: readonly CatalogLike[],
   isOpen: (when: unknown) => boolean = () => true,
 ): Record<string, unknown> | undefined => {
-  const walk = (node: unknown, inItems: boolean): unknown => {
+  const walk = (node: unknown): unknown => {
     if (!node || typeof node !== "object") return node
     if (Array.isArray(node)) {
-      const next = node.map((item) => walk(item, inItems))
+      const next = node.map(walk)
       return next.includes(CLOSED) ? CLOSED : next
     }
     const obj = node as Record<string, unknown>
-    if (typeof obj["x-catalog"] === "string") {
-      const cat = catalogs.find((c) => c.id === obj["x-catalog"])
-      if (cat) {
-        const ids = cat.items.filter((it) => it.when === undefined || isOpen(it.when)).map((it) => it.id)
-        if (ids.length === 0) return CLOSED
-        const out = mapSchemaChildren(obj, walk, inItems)
-        if (out === CLOSED) return CLOSED
-        out.type = "string"
-        out.enum = ids
-        return out
-      }
-    }
-    return mapSchemaChildren(obj, walk, inItems)
+    const cat = typeof obj["x-catalog"] === "string" ? catalogs.find((c) => c.id === obj["x-catalog"]) : undefined
+    const enumIds = cat?.items.filter((it) => it.when === undefined || isOpen(it.when)).map((it) => it.id)
+    if (enumIds && !enumIds.length) return CLOSED
+    let closed = false
+    const removed = new Set<string>()
+    const out = mapSchemaChildren(
+      obj,
+      (child, k, subKey) => {
+        const next = walk(child)
+        if (next !== CLOSED) return next
+        if (k === "properties") {
+          removed.add(String(subKey))
+          return SCHEMA_OMIT
+        }
+        if (k === "$defs" || k === "definitions") return SCHEMA_OMIT
+        if (k === "additionalProperties") return false
+        closed = true
+        return SCHEMA_OMIT
+      },
+      true,
+    )
+    if (closed || (removed.size && Array.isArray(out.required) && out.required.some((r) => removed.has(String(r)))))
+      return CLOSED
+    return enumIds ? { ...out, type: "string", enum: enumIds } : out
   }
-  const result = walk(schema, false)
+  const result = walk(schema)
   return result === CLOSED ? undefined : (result as Record<string, unknown>)
 }
 

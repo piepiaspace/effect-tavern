@@ -11,7 +11,7 @@ import { library } from "../src/library.ts"
 import { readFileSync } from "node:fs"
 import { join } from "node:path"
 import { openLogbook } from "../src/logbook.ts"
-import { Busy } from "../src/turn.ts"
+import { Busy } from "@effect-tavern/runtime/src/story-turn.ts"
 import { collect, parseSse, wired, withServer, withTempDir } from "./helpers.ts"
 
 const stateOf = (initial: number): NonNullable<Card["state"]> => ({
@@ -56,7 +56,7 @@ test("a host without a page serves the API alone", async () => {
           ...(body === undefined ? {} : { body: JSON.stringify(body) }),
         })
       assert.equal((await http(remote, "/bun:info")).status, 404)
-      const invalid = { kind: "act", input: { text: 42 } }
+      const invalid = { kind: "advance", input: { text: 42 } }
       assert.throws(() => lib.submit(direct, invalid))
       assert.equal((await http(remote, "/", "POST", invalid)).status, 400)
       assert.throws(() => lib.packs.put({ id: "p", name: 42 }))
@@ -94,7 +94,7 @@ test("a host without a page serves the API alone", async () => {
         record = resolve
       })
       const done = collect(
-        lib.submit(direct, { kind: "act", input: { text: "go" } }).pipe(
+        lib.submit(direct, { kind: "advance", input: { text: "go" } }).pipe(
           Stream.tap((event) =>
             Effect.sync(() => {
               if (event.kind === "stage" && event.phase === "record") record()
@@ -105,9 +105,9 @@ test("a host without a page serves the API alone", async () => {
       await ready
       const node = installed.log.head!
       assert.throws(() => lib.submit(direct, greeting), Busy)
-      assert.throws(() => lib.drop(direct, node), Busy)
+      assert.throws(() => lib.submit(direct, { kind: "drop", node }), Busy)
       assert.equal((await http(direct, "/", "POST", greeting)).status, 409)
-      assert.equal((await http(direct, `/nodes/${node}`, "DELETE")).status, 409)
+      assert.equal((await http(direct, "/", "POST", { kind: "drop", node })).status, 409)
       assert.throws(() => lib.submit(direct, { kind: "skipStage", node: 999, stage: "record" }))
       assert.equal((await http(direct, "/", "POST", { kind: "skipStage", node: 999, stage: "record" })).status, 400)
 
@@ -188,7 +188,7 @@ test("Hold one model response until the other branch has published its change on
           { via: "file" },
         )
         const id = lib.stories.create(card.id)
-        const act = { kind: "act", input: { text: "go" } }
+        const act = { kind: "advance", input: { text: "go" } }
         const s = lib.session(id)
         const ended = collect(
           lib.submit(id, act).pipe(

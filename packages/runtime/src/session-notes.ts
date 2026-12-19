@@ -26,7 +26,7 @@ export const contextFor = (store: Store | undefined, given: StoryContextPort | u
 }
 
 export const notesFor = (
-  now: () => { readonly derived: Derived; readonly amend: Scene["amend"] },
+  now: () => { readonly derived: Derived; readonly scene: Pick<Scene, "amend"> },
   chain: (id: NodeId) => readonly Turn[],
   port: StoryContextPort,
 ) => {
@@ -35,7 +35,11 @@ export const notesFor = (
     const S = now()
     const path = chain(id)
     const { ops, bodies } = plan(path, S.derived.at(path).notes())
-    return S.amend(id, (cur) => ({ node: { ...cur, noteOps: mergeNoteOps(cur.noteOps, ops) }, fold: false, bodies }))!
+    return S.scene.amend(id, (cur) => ({
+      node: { ...cur, noteOps: mergeNoteOps(cur.noteOps, ops) },
+      fold: false,
+      bodies,
+    }))!
   }
   return {
     /** One note in force at `id` (or recalled on `id` if later forgotten/overwritten), in full. */

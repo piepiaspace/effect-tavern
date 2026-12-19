@@ -1,8 +1,8 @@
+import { laid } from "../support/perform.ts"
 import { test } from "vite-plus/test"
 import { fakeDecision } from "@effect-tavern/provider"
 import { Effect, Stream } from "effect"
 import assert from "node:assert/strict"
-import { assemble, preparedOf } from "../src/assembly.ts"
 import { makeSession } from "../src/session.ts"
 import { makeBlockedBackoff } from "../src/pipeline/backoff.ts"
 import { callsFor } from "../src/pipeline/calls.ts"
@@ -21,7 +21,7 @@ test("a Decision request prepared before Stop refuses to send when executed afte
         return { reply: { type: "boolean", probability: 1 } }
       }, "llm"),
   }
-  const calls = callsFor(assemble(preparedOf(chat), {}), models, makeBlockedBackoff())
+  const calls = callsFor(models, makeBlockedBackoff())
   const run = emitting(
     (emit) =>
       Effect.gen(function* () {
@@ -62,13 +62,17 @@ test("a Stop while opening or answering a Decision ends the turn without a fallb
       model: (phase) =>
         assert.fail(`${phase} requested its language model (stop at ${stopAt}, stopped=${halt.signal.stopped()})`),
     })
-    const root = session.greet({ text: "Opening." }).node!
-    const events = await Effect.runPromise(Stream.runCollect(session.act(root.id, { text: "gate" }, halt.signal)))
+    const root = laid(session, { text: "Opening." }).node!
+    const events = await Effect.runPromise(
+      Stream.runCollect(session.perform({ kind: "advance", parent: root.id, input: { text: "gate" } }, halt.signal)),
+    )
     assert.equal(sent, stopAt === "open" ? 0 : 1)
     assert.ok(events.filter((e) => e.kind === "stage" && e.phase === "lookup").length <= 1)
     const calls = events.filter((e) => e.kind === "call")
     assert.ok(calls.every((c) => c.via === "decision" && !c.fault))
     if (stopAt === "open") assert.equal(calls.length, 0)
-    assert.equal(session.log.nodes.size, 1)
+    // the turn's node was written before its lookup: the Stop leaves it stopped, with no prose and nothing pending
+    const node = session.log.nodes.get(session.log.head!)!
+    assert.deepEqual([session.log.nodes.size, node.proseStatus, node.reply], [2, "stopped", []])
   }
 })

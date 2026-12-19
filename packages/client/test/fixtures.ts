@@ -9,7 +9,7 @@ export const timelineNode = (id: number, parent: number | null, prose: string, t
   input: { text },
   invocations: [],
   theater: {},
-  end: "end",
+  proseStatus: "generated",
   deliverySummary: [],
   changeSummary: { patches: 0, deliveries: 0, theaters: 0 },
 })
@@ -26,7 +26,8 @@ export const makeStoryRow = (overrides: Partial<StoryRow> = {}): StoryRow => ({
   starred: false,
   pack: null,
   persona: null,
-  dreaming: null,
+  policy: null,
+  budget: null,
   updated: 1,
   turns: 0,
   last: null,

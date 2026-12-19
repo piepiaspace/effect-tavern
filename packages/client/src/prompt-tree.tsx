@@ -11,6 +11,7 @@ import { read } from "./bridge.ts"
 import { identify } from "@effect-tavern/provider/src/names.ts"
 import { Menu, Stepper, Switch, Tick, WrapMark, Segment } from "./controls.tsx"
 import { Family } from "./family.tsx"
+import { budgetLine, windowTag } from "./budget-fields.tsx"
 import { Back, EyeOff, Fold, Next, Plugs, Swipe, Warning } from "./icons.tsx"
 import { t, type Key } from "./i18n.ts"
 import { close, openPreviewEditor, openStoryPage } from "./pages.ts"
@@ -30,20 +31,10 @@ import {
 } from "./prompt-tree-state.ts"
 import { RequestView, SourceDetailCard, wrappedExpandKey } from "./request-view.tsx"
 import { openSettings, pickedAtom } from "./settings-navigation.ts"
-import {
-  activeOf,
-  cards,
-  cardTitle,
-  characterCards,
-  FREE_CHAT_ID,
-  hats,
-  isFreeChat,
-  log,
-  nameTable,
-  packs,
-  stories,
-  tabs,
-} from "./store.ts"
+import { activeOf, tabs } from "./tab-state.ts"
+import { cards, cardTitle, characterCards, hats, isFreeChat, nameTable, packs, stories } from "./library.ts"
+import { FREE_CHAT_ID } from "@effect-tavern/runtime/src/library.ts"
+import { log } from "./turn-state.ts"
 import { fetchPreview, fetchStoryNodes } from "./wire.ts"
 
 const enumKey = (value: unknown) => JSON.stringify(value)
@@ -1148,13 +1139,11 @@ export const PromptTreePage = () => {
                   {(st) => (
                     <div class="flex flex-wrap gap-1 select-none">
                       <span class="tag mono">{t("promptTree.turnCount", { n: st().turnCount })}</span>
+                      <span class="tag mono" data-tip={budgetLine(st().window)}>
+                        {windowTag(st().window)}
+                      </span>
                       <Show when={st().summarized && st().summaryRange}>
-                        <span class="tag ok">
-                          {t("promptTree.summarizedRange", {
-                            from: st().summaryRange!.from,
-                            to: st().summaryRange!.to,
-                          })}
-                        </span>
+                        {(range) => <span class="tag ok">{t("promptTree.summarizedRange", range())}</span>}
                       </Show>
                       <Show when={st().foldStart > 0 && !st().summarized}>
                         <span class="tag warn">{t("promptTree.missingSummary")}</span>

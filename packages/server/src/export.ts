@@ -1,13 +1,16 @@
 // A story leaves the library two ways (#75): as a backup, the log tree whole as JSON (every node, every branch, head
-// and next), what an import would read back; and as a reading copy, the head's line as Markdown: the opening, each
-// player line (and the note that went with it), the prose and its 小剧场, nothing the model was asked and nothing it was
-// judged by. Both are pure over what the library holds, so they are built here and tested without a server.
-import { textOf, type Input } from "@effect-tavern/runtime/src/journal.ts"
+// and next), what an import would read back; and as a reading copy, the head's line as Markdown, read through the model
+// transcript (runtime history.ts): the opening, each narrated turn's line (and the note that went with it), what the
+// world told, the prose and its 小剧场; a step with no prose by what it told; nothing the model was asked and nothing it
+// was judged by, and never the line of a turn that failed or was never narrated. Both are pure over what the library holds, so they are built here and tested without a server.
+import { historyOf } from "@effect-tavern/runtime/src/history.ts"
+import type { Input } from "@effect-tavern/runtime/src/journal.ts"
+import { turnTranscript } from "@effect-tavern/runtime/src/projection.ts"
 import * as L from "@effect-tavern/runtime/src/log.ts"
 import { isComposerTheater, renderTheater, type Theater } from "@effect-tavern/runtime/src/theater.ts"
 import type { Turn } from "@effect-tavern/runtime/src/session.ts"
 import type { ObjectId } from "@effect-tavern/runtime/src/storage.ts"
-import type { StoryRow } from "./data.ts"
+import type { StoredStory as StoryRow } from "@effect-tavern/runtime/src/library.ts"
 
 export interface Exported {
   card: { id: string; title: string }
@@ -19,14 +22,15 @@ export interface Exported {
 /** The backup: a format name and version first, so a reader knows what it holds before the tree. */
 export const backup = (x: Exported, at = new Date()) => ({
   format: "effect-tavern/story",
-  version: 6, // 6: the branch's notes, their bodies beside the tree (#332)
+  version: 7, // 7: each node's facts by source, the story's stage policy in place of its dreaming switch, its window ceiling (#348)
   exported: at.toISOString(),
   card: x.card,
   story: {
     id: x.story.id,
     title: x.story.title,
     starred: x.story.starred,
-    dreaming: x.story.dreaming,
+    policy: x.story.policy,
+    budget: x.story.budget,
     updated: x.story.updated,
   },
   snapshot: x.snapshot,
@@ -34,7 +38,7 @@ export const backup = (x: Exported, at = new Date()) => ({
 })
 
 /** What a turn asked for, as a quote: the line, and under it the note to the narrator, marked. */
-const asked = (i: Input): string[] => {
+const asked = (i: Pick<Input, "text" | "note">): string[] => {
   const out: string[] = []
   if (i.text.trim())
     out.push(
@@ -54,28 +58,32 @@ const asked = (i: Input): string[] => {
   }
   return out
 }
-/** The reply as it reads: the prose whole, then each of the node's 小剧场 (not a composer list) in italics, named, in
- *  the card's order. */
+/** A node as it reads: its quote, what it told before its prose, the prose whole, each of its 小剧场 (not a composer
+ *  list) in italics, named, in the card's order, then what its acts told after. A step with no prose is what it told. */
 const told = (t: Turn, theaters: Exported["theaters"]): string[] => {
-  const prose = textOf(t.reply).trim()
-  const out = prose ? [prose] : []
+  const { input, note, prose } = historyOf(t)
+  const units = turnTranscript(t)
+  const exchange = units.find((u) => u.kind === "exchange")
+  const quote = asked({ text: input, ...(note !== undefined && { note }) })
+  const out = [
+    ...(quote.length ? [quote.join("\n")] : []),
+    ...(exchange?.lines ?? []),
+    ...(prose.trim() ? [prose.trim()] : []),
+  ]
   for (const p of theaters) {
     const v = t.theaters[p.id]
     if (isComposerTheater(p) || v === undefined) continue
     const text = renderTheater(v).trim()
     if (text) out.push(`*（${p.label ?? p.id}）${text}*`)
   }
-  return out
+  return [...out, ...units.flatMap((u) => (u.kind === "fragment" ? u.lines : []))]
 }
-/** The reading copy. Blocks are separated by a blank line; a turn is its quote then its prose; a greeting (no input)
- *  is its prose alone. The head line names the story, the card, the turns and the time of export. */
+/** The reading copy. Blocks are separated by a blank line, a told line each; a greeting (no input) has no quote. The
+ *  head line names the story, the card, the turns and the time of export. */
 export const markdown = (x: Exported, at = new Date()): string => {
   const line = L.path(L.of(x.snapshot))
   const head = `# ${x.story.title ?? "New story"}\n\n${x.card.title} · ${x.story.turns} 轮 · 导出于 ${at.toISOString().slice(0, 10)}\n\n---`
-  const blocks = line.flatMap((t) => {
-    const quote = asked(t.input)
-    return [...(quote.length ? [quote.join("\n")] : []), ...told(t, x.theaters)]
-  })
+  const blocks = line.flatMap((t) => told(t, x.theaters))
   return `${[head, ...blocks].join("\n\n")}\n`
 }
 

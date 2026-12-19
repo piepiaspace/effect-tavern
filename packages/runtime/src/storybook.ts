@@ -1,8 +1,10 @@
 // External Storybook topology contract (Ink Knot & Divert / Storylet skeleton, #343).
 // Authored externally (.storybook.yaml / .storybook.json), statically validated on import and by `tavern card check`.
 import { Schema } from "effect"
-import { Cond, expandState, holds, type State as Paths } from "./cond.ts"
+import { Cond, expandState, holds, namespaceOf, reads, type State as Paths } from "./cond.ts"
 import { expand, type Names } from "./names.ts"
+import { mergeKnotPolicies, PipelinePolicy } from "./plan.ts"
+import { applyPatch, fieldMeta, type CompiledState, type JsonPatchOp } from "./state.ts"
 
 export const KnotId = Schema.String.check(Schema.isPattern(/^[a-zA-Z0-9_\-\u4e00-\u9fff]{1,64}$/u))
 export type KnotId = typeof KnotId.Type
@@ -29,6 +31,9 @@ export const StorybookKnot = Schema.Struct({
   when: Schema.optionalKey(Cond),
   /** Outgoing edges (required for non-end knots; at least one path must lead to an end knot). */
   diverts: Schema.optionalKey(Schema.Array(Divert)),
+  /** Stage switches while this knot is active, over the card's `pipeline` (plan.ts). Knots active together may not
+   *  declare opposite values for one stage. */
+  pipeline: Schema.optionalKey(PipelinePolicy),
 })
 export type StorybookKnot = typeof StorybookKnot.Type
 
@@ -40,7 +45,7 @@ export type StorybookSpec = typeof StorybookSpec.Type
 export const decodeStorybook = Schema.decodeUnknownSync(StorybookSpec)
 
 export interface StorybookDiagnostic {
-  readonly rule: "storybook-graph"
+  readonly rule: "storybook-graph" | "knot-pipeline-conflict"
   readonly level: "error"
   readonly path: string
   readonly message: string
@@ -330,6 +335,9 @@ export const settlePureDiverts = (
 }
 
 /** Computes the next active knot ids from fired pure diverts and fired cue probes; any knot with no fired divert stays active. */
+/** A condition that reads what no opening holds before code runs or the story is played. */
+const unknowable = (c: Cond) => reads(c).some((p) => namespaceOf(p) === "derived" || namespaceOf(p) === "lore")
+
 export const applyDiverts = (
   activeIds: readonly KnotId[],
   pureFired: ReadonlyMap<KnotId, readonly KnotId[]>,
@@ -356,4 +364,80 @@ export const applyDiverts = (
     }
   }
   return next
+}
+
+/** Where a story's first turn reads its plan: the state and events it opens on (a greeting's, or the card's own). */
+export interface Opening {
+  readonly where: string
+  readonly scope: Paths
+  readonly events: readonly string[]
+}
+
+/** Where a story's first turn opens: each greeting's state and events, or the card's own state with none. A greeting
+ *  whose patches do not apply is another rule's error, and opens nothing here. */
+export const firstTurns = (
+  greetings: readonly { readonly patches?: readonly JsonPatchOp[]; readonly events?: readonly string[] }[],
+  compiled: CompiledState,
+): Opening[] => {
+  const at = (where: string, patches: readonly JsonPatchOp[], events: readonly string[]): Opening[] => {
+    try {
+      const state = applyPatch(compiled.initial, patches)
+      return [{ where, scope: { state, derived: {}, lore: {}, meta: fieldMeta(compiled, state) }, events }]
+    } catch {
+      return []
+    }
+  }
+  return greetings.length
+    ? greetings.flatMap((g, i) => at(`from greetings[${i}]`, g.patches ?? [], g.events ?? []))
+    : at("of a story with no greeting", [], [])
+}
+
+/** Knots active together may not declare opposite values for one pipeline stage. Which knots are active together is
+ *  decided here only where it is known before any turn. The graph alone: a knot with no pure (cue-less) divert stays
+ *  put until a cue fires after a scene, so such start knots are all active when the story opens, and such targets of
+ *  one knot's unconditional pure diverts (no `when`, no `cue`) enter together whenever that knot is reached. And each
+ *  `opening`, as its first turn settles it (derived.ts `activeKnots` on an empty path): the start knots moved by the
+ *  pure diverts its state and events take, a router a start field chooses read on the value it opens with; unless a
+ *  pure divert reads what only code or play gives (`derived`, `lore`). Every other co-activity is left to the plan's
+ *  runtime check (plan.ts `resolvePlan`), which refuses the turn and names the pair. */
+export const checkKnotPipelines = (book: StorybookSpec, openings: readonly Opening[] = []): StorybookDiagnostic[] => {
+  const byId = new Map(book.knots.map((k) => [k.id, k]))
+  const stays = (k: StorybookKnot | undefined): k is StorybookKnot =>
+    k !== undefined && !(k.diverts ?? []).some((d) => d.cue === undefined)
+  const together: [string, StorybookKnot[]][] = [
+    ["when the story opens", book.knots.filter((k) => k.kind === "start" && stays(k))],
+    ...book.knots.map((k): [string, StorybookKnot[]] => [
+      `on entering ${k.id}`,
+      [...new Set((k.diverts ?? []).filter((d) => d.cue === undefined && !d.when).map((d) => d.to))]
+        .map((id) => byId.get(id))
+        .filter(stays),
+    ]),
+    ...(book.knots.some((k) => (k.diverts ?? []).some((d) => d.cue === undefined && d.when && unknowable(d.when)))
+      ? []
+      : openings.map(({ where, scope, events }): [string, StorybookKnot[]] => {
+          const ids = settlePureDiverts(book, startKnots(book), scope, events)
+          return [`on the first turn ${where}`, book.knots.filter((k) => ids.includes(k.id))]
+        })),
+  ]
+  const seen = new Set<string>()
+  return together.flatMap(([where, knots]) =>
+    knots.flatMap((a, i) =>
+      knots.slice(i + 1).flatMap((b) =>
+        mergeKnotPolicies([a, b]).conflicts.flatMap((c): StorybookDiagnostic[] => {
+          const key = `${c.stage}:${c.off}:${c.on}`
+          if (seen.has(key)) return []
+          seen.add(key)
+          return [
+            {
+              rule: "knot-pipeline-conflict",
+              level: "error",
+              path: `storybook.knots.${c.off}.pipeline.${c.stage}`,
+              message: `${c.off} turns ${c.stage} off and ${c.on} turns it on, and both are active ${where}`,
+              hint: "declare the stage on one of them only, or the same value on both",
+            },
+          ]
+        }),
+      ),
+    ),
+  )
 }

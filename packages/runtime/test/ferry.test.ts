@@ -1,3 +1,4 @@
+import { committed, laid } from "../support/perform.ts"
 import { test } from "vite-plus/test"
 import { NodeId, PackId, ProductId } from "../src/ids.ts"
 // End-to-end verification of `samples/ferry/ferry.yaml` («渡口») and unified `ViewShell` (`consumes`) contracts (#228, #243):
@@ -165,16 +166,16 @@ test("ferry & ri cards validate, project media/views, and preserve branch contra
       rows: () => ({ pack }),
       model: () => M,
     })
-    const root = S.greet(ri.greetings[0]).node!
+    const root = laid(S, ri.greetings[0]).node!
     const headNode = S.timelineNode(root.id)
-    assert.equal((headNode.latestContext?.state as Record<string, unknown>)?.好感度, 15)
-    assert.equal("哥哥" in (headNode.latestContext!.state as Record<string, unknown>), true) // x-hidden available to frontend views
+    assert.equal((headNode.state as Record<string, unknown>)?.好感度, 15)
+    assert.equal("哥哥" in (headNode.state! as Record<string, unknown>), true) // x-hidden available to frontend views
     const riViews = cardView(ri).views!
     assert.deepEqual(
       riViews.map((v) => v.id),
       ["ri_hud"],
     )
-    const events = await collect(S.act(root.id, { text: "向她问好。" }))
+    const events = await collect(S.perform({ kind: "advance", parent: root.id, input: { text: "向她问好。" } }))
     const calls = events.filter((e) => e.kind === "call")
     assert.ok(calls.some((c) => c.phase === "polish"))
     assert.deepEqual(
@@ -195,7 +196,7 @@ test("ferry & ri cards validate, project media/views, and preserve branch contra
     assert.equal(asked("inner").mode, "auto")
     assert.ok(!JSON.stringify(calls.find((c) => c.phase === "narrate")!.msgs).includes("没有说出口的真实想法"))
     const first = S.timelineNode(lastNode(events).id)
-    assert.equal((first.latestContext?.state as Record<string, unknown>)?.好感度, 18)
+    assert.equal((first.state as Record<string, unknown>)?.好感度, 18)
     assert.deepEqual(first.theater.inner, inner)
     assert.deepEqual(first.media?.bgm, { catalog: "ri_bgm", id: "chapel_sunlight" })
     const riAssets = Object.fromEntries(bundleAssetPaths(ri.catalogs).map((p) => [p, `/__media/${p}`]))
@@ -208,7 +209,7 @@ test("ferry & ri cards validate, project media/views, and preserve branch contra
       "/__media/ri/audio/chapel-sunlight.mp3",
     )
     playing.theaters.find((p) => p.id === "inner")!.on = false
-    const next = await collect(S.act(first.id, { text: "继续。" }))
+    const next = await collect(S.perform({ kind: "advance", parent: first.id, input: { text: "继续。" } }))
     assert.ok(!next.some((e) => e.kind === "call" && e.product === "inner"))
     assert.equal(S.timelineNode(lastNode(next).id).theater.inner, undefined)
   }
@@ -261,18 +262,14 @@ test("ferry & ri cards validate, project media/views, and preserve branch contra
       ],
     }
     const S = makeSession({ card: guardedCard, rows: () => ({}), model: () => genericFake })
-    const root = S.greet(ferry.greetings[0]).node!
+    const root = laid(S, ferry.greetings[0]).node!
     assert.deepEqual(S.projectTimeline(root).media, {
       portraits: [{ id: "ferryman", catalog: "ferryman", item: "calm" }],
     })
-    assert.deepEqual(S.timelineNode(root.id).latestContext, {
-      state: root.state,
-      derived: {},
-    })
     assert.deepEqual(S.timelineNode(root.id).state, root.state) // the per-turn `letter` exposes `node.state`
-    const events = await collect(S.act(root.id, { text: "上船歇脚。" }))
+    const events = await collect(S.perform({ kind: "advance", parent: root.id, input: { text: "上船歇脚。" } }))
     const turn1 = lastNode(events)
-    assert.equal(S.timelineNode(root.id).latestContext, undefined)
+    assert.deepEqual(S.timelineNode(root.id).state, root.state) // still read there by the per-turn `letter`
     const proj = S.projectTimeline(turn1)
     assert.deepEqual(proj.media?.illustrations, [
       { theaterId: "ferry_cg", catalog: "crossings", id: "misty_pier", afterParagraph: 1 },
@@ -322,7 +319,7 @@ test("ferry & ri cards validate, project media/views, and preserve branch contra
     const S = makeSession({ card: ferry, rows: () => ({}), model: () => scripted, store })
 
     // Sunny branch root (Greeting 0: 晴, 潮位=1)
-    const sunny0 = S.greet(ferry.greetings[0]).node!
+    const sunny0 = laid(S, ferry.greetings[0]).node!
     assert.deepEqual(S.projectTimeline(sunny0).media, {
       portraits: [{ id: "ferryman", catalog: "ferryman", item: "calm" }],
     })
@@ -334,7 +331,11 @@ test("ferry & ri cards validate, project media/views, and preserve branch contra
       cg: [{ afterParagraph: 1, id: "misty_pier" }],
       score: [{ id: "clear_water" }],
     })
-    const sunny1 = lastNode(await collect(S.act(sunny0.id, { text: "等潮水上来，请那位夜渡客一同登船。" })))
+    const sunny1 = lastNode(
+      await collect(
+        S.perform({ kind: "advance", parent: sunny0.id, input: { text: "等潮水上来，请那位夜渡客一同登船。" } }),
+      ),
+    )
     assert.deepEqual(S.projectTimeline(sunny1).media, {
       illustrations: [{ theaterId: "ferry_cg", catalog: "crossings", id: "misty_pier", afterParagraph: 1 }],
       portraits: [{ id: "ferryman", catalog: "ferryman", item: "high_tide" }],
@@ -348,7 +349,9 @@ test("ferry & ri cards validate, project media/views, and preserve branch contra
       cg: [{ afterParagraph: 2, id: "night_crossing" }],
       score: [],
     })
-    const sunny2 = lastNode(await collect(S.act(sunny1.id, { text: "解缆过江。" })))
+    const sunny2 = lastNode(
+      await collect(S.perform({ kind: "advance", parent: sunny1.id, input: { text: "解缆过江。" } })),
+    )
     const sunny2Proj = S.projectTimeline(sunny2)
     assert.deepEqual(sunny2Proj.media, {
       illustrations: [{ theaterId: "ferry_cg", catalog: "crossings", id: "night_crossing", afterParagraph: 2 }],
@@ -363,7 +366,9 @@ test("ferry & ri cards validate, project media/views, and preserve branch contra
       cg: [],
       score: [],
     })
-    const sunny3 = lastNode(await collect(S.act(sunny2.id, { text: "靠岸登阶。" })))
+    const sunny3 = lastNode(
+      await collect(S.perform({ kind: "advance", parent: sunny2.id, input: { text: "靠岸登阶。" } })),
+    )
     assert.deepEqual(S.projectTimeline(sunny3).media, {
       portraits: [{ id: "ferryman", catalog: "ferryman", item: "calm" }],
     })
@@ -389,7 +394,7 @@ test("ferry & ri cards validate, project media/views, and preserve branch contra
     )
 
     // Rainy branch root (Greeting 1: `patches` sets 天气=雨, 潮位=1 -> ferryman wears `rain_cape`)
-    const rainy0 = S.greet(ferry.greetings[1]).node!
+    const rainy0 = laid(S, ferry.greetings[1]).node!
     assert.deepEqual(S.projectTimeline(rainy0).media, {
       portraits: [{ id: "ferryman", catalog: "ferryman", item: "rain_cape" }],
     })
@@ -398,7 +403,9 @@ test("ferry & ri cards validate, project media/views, and preserve branch contra
       cg: [{ afterParagraph: 2, id: "rain_lantern" }],
       score: [{ id: "night_rain" }],
     })
-    const rainy1 = lastNode(await collect(S.act(rainy0.id, { text: "进船篷避雨喝茶。" })))
+    const rainy1 = lastNode(
+      await collect(S.perform({ kind: "advance", parent: rainy0.id, input: { text: "进船篷避雨喝茶。" } })),
+    )
     assert.deepEqual(S.projectTimeline(rainy1).media, {
       illustrations: [{ theaterId: "ferry_cg", catalog: "crossings", id: "rain_lantern", afterParagraph: 2 }],
       portraits: [{ id: "ferryman", catalog: "ferryman", item: "rain_cape" }],
@@ -406,7 +413,7 @@ test("ferry & ri cards validate, project media/views, and preserve branch contra
     })
 
     // Checkout back to Sunny branch restores head = sunny3 and Sunny path's BGM source (`sunny1` -> `clear_water`).
-    const checkedOut = S.checkout(sunny0.id)
+    const checkedOut = committed(S.perform({ kind: "checkout", node: sunny0.id }))
     assert.equal(checkedOut.head, sunny3.id)
     const restoredIds = Log.chain(S.log, checkedOut.head).map((t) => t.id)
     assert.deepEqual(restoredIds, [sunny0.id, sunny1.id, sunny2.id, sunny3.id])
@@ -414,7 +421,7 @@ test("ferry & ri cards validate, project media/views, and preserve branch contra
     assert.equal(restoredBgmSource.id, sunny1.id)
 
     // A guarded `latest` view: `applicableViews` says where its guard held, head or history, while
-    // history carries no `latestContext`, since it mounts only on the head.
+    // history carries no state, since it mounts only on the head.
     const lantern = {
       id: ProductId.make("lantern"),
       html: "<div>lantern</div>",
@@ -429,22 +436,25 @@ test("ferry & ri cards validate, project media/views, and preserve branch contra
     assert.notEqual(sunny1.id, checkedOut.head)
     assert.deepEqual(at(sunny1.id).applicableViews, ["lantern"])
     assert.deepEqual(at(rainy1.id).applicableViews, [])
-    assert.equal(at(sunny1.id).latestContext, undefined)
-    assert.equal(at(rainy1.id).latestContext, undefined)
+    assert.equal(at(sunny1.id).state, undefined)
+    assert.equal(at(rainy1.id).state, undefined)
     assert.deepEqual(at(checkedOut.head).applicableViews, ["lantern"])
-    assert.ok(at(checkedOut.head).latestContext)
+    assert.ok(at(checkedOut.head).state)
 
     // Ancestor `setField` on `sunny0` (`潮位` 1 -> 0): invalidates descendants!
-    const amended = S.setField(sunny0.id, [{ op: "replace", path: "/潮位", value: 0 }])
+    const amended = committed(
+      S.perform({ kind: "setField", node: sunny0.id, patches: [{ op: "replace", path: "/潮位", value: 0 }] }),
+    )
     assert.deepEqual(amended.invalidated, [sunny1.id, sunny2.id, sunny3.id])
     assert.deepEqual(S.timelineNode(sunny0.id).media?.portraits, [
       { id: "ferryman", catalog: "ferryman", item: "calm" },
     ])
 
     // Snapshot / reload equivalence across incremental `timelineNode` and a freshly opened session on `store`.
-    const snap = S.timeline()
+    // the revision is the holder's clock, not the story's: a reopened session counts its own
+    const snap = { ...S.timeline(), revision: "" }
     const reopened = makeSession({ card: ferry, rows: () => ({}), model: () => scripted, store })
-    assert.deepEqual(reopened.timeline(), snap)
+    assert.deepEqual({ ...reopened.timeline(), revision: "" }, snap)
     for (const node of snap.nodes) assert.deepEqual(S.timelineNode(node.id), node)
   }
 })

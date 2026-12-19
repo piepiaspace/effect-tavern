@@ -104,7 +104,7 @@ test("a held turn records on the assembly it began with; what follows is on the 
 
   await collect(lib.submit(story, { kind: "greet" }))
   const session = lib.session(story)
-  const turn = collect(lib.submit(story, { kind: "act", input: { text: "go" } }))
+  const turn = collect(lib.submit(story, { kind: "advance", input: { text: "go" } }))
   await entered.promise
 
   // under the held turn: a pack theater toggle, a save of the card's lore and heading, a save of its state, a timeline
@@ -129,10 +129,14 @@ test("a held turn records on the assembly it began with; what follows is on the 
   }))
   const during = await send("/nodes")
   assert.equal(during.status, 200)
-  // a projection is on the card as it stands: the greeting is titled by the heading the save gave the card
+  // a projection is on the card as it stands: the greeting, and the held turn's node written pending, are titled by
+  // the heading the save gave the card
   assert.deepEqual(
-    (await during.json()).nodes.map((n: { heading?: string }) => n.heading),
-    ["1"],
+    (await during.json()).nodes.map((n: { heading?: string; proseStatus?: string }) => [n.heading, n.proseStatus]),
+    [
+      ["1", "supplied"],
+      ["1", "pending"],
+    ],
   )
 
   release.resolve()
@@ -161,7 +165,7 @@ test("a held turn records on the assembly it began with; what follows is on the 
   assert.deepEqual(context.state, { score: 1, mood: 4 })
   assert.ok(previewed.includes("NEW LORE") && !previewed.includes("OLD LORE"))
   records.length = 0
-  const next = await collect(lib.submit(story, { kind: "act", input: { text: "again" } }))
+  const next = await collect(lib.submit(story, { kind: "advance", input: { text: "again" } }))
   assert.ok(!next.some((e) => e.kind === "error"))
   assert.deepEqual(
     records.flatMap((r) => r.doc.asked),

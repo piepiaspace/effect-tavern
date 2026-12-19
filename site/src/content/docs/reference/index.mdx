@@ -55,7 +55,7 @@ steps:
       record:
         - state: { place: 门口 }
     expect:
-      end: end
+      over: false
       state: { place: 门口 }
 ```
 
@@ -96,6 +96,9 @@ The shelf holds your installed cards. Card libraries are optional places to get 
 | `tavern story new <card>` | Starts a story |
 | `tavern story show <id>` | Shows its timeline and prose |
 | `tavern story export <id> --format md` | Exports Markdown, or `json` |
+| `tavern story policy <id> [stage=on\|off\|card ...]` | Shows the story's stage policy and the plan it resolves at the head (per stage: on or off, and what decided it), or forces stages on, closes them, or hands them back to the card |
+| `tavern budget [tokens\|model\|default]` | Shows the context budget every story starts from, or sets your ceiling for all of them |
+| `tavern story budget <id> [tokens\|model\|install]` | Shows the story's context budget and cut, or sets its own ceiling |
 | `tavern story remove <id>` | Deletes a story |
 
 ## Play in a terminal
@@ -119,9 +122,21 @@ Add `--model fake` to try it without spending tokens. `--input` runs one line an
 | `/forget <key>` | Archives a note |
 | `/dream [node]` | Organizes the branch’s notes now |
 | `/swipe [node]`, `/reword [note]` | Redoes the whole turn, or only its prose |
+| `/retry [node]` | Narrates again in place a turn whose prose failed or was stopped before any came, on the roll and lookup it kept |
 | `/checkout <node\|root>` | Switches branches, or returns to the start |
 | `/tree`, `/context`, `/detail [node]`, `/inspect [node]` | Shows the story tree, current state, turn details or model calls |
 | `/attach`, `/stop [run]`, `/quit` | Reconnects to a running turn, stops generation (the run named by its `[run …]` line, or whatever runs now) or exits |
+
+## Call a capability
+
+Runs one [capability](/reference/capabilities/) alone on the tavern's models, with no story.
+
+| Command | What it does |
+| --- | --- |
+| `tavern capability <name>` | Reads the JSON input from stdin, or from `--file`, and prints the JSON output |
+| `tavern capability --list` | Lists the capabilities |
+
+`narrate` prints its prose as it is written. Add `--jsonl` for one JSON line per event, or `--json` for the output alone. `--route <stage>` runs every call on that stage's model, and `--provider <id> --model <id>` on a model the tavern lists. A capability run alone writes no prompt cache; `--cadence burst` says its calls come back within minutes, and `--cadence session` turn after turn, as in an app's own conversation.
 
 ## Choose a library
 

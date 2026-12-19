@@ -20,7 +20,7 @@ import { bundleAssetPaths } from "@effect-tavern/runtime/src/media.ts"
 import { open as openData } from "../../server/src/data.ts"
 import { memoryMediaCas, type MediaCas } from "../../server/src/media-cas.ts"
 import { serveMedia } from "../../server/src/serve-media.ts"
-import { app } from "../../server/src/serve.ts"
+import { app } from "../../server/src/listener.ts"
 import { tavern } from "../../server/src/tavern.ts"
 import { BUILT, buildBrowserFixtures } from "./build-browser.ts"
 import type {
@@ -424,14 +424,15 @@ const fixtures: FixtureEntry[] = [
   ],
   [
     "test/view-shell.tsx",
-    () => "view shells preserve input state and natural framing under reactive diagnostics",
+    () =>
+      "view shells preserve input state and natural framing under reactive diagnostics, an empty story mounts what asks to, and a stage is one key from the reader under either chrome",
     [],
     createMediaUiHost,
   ],
   [
     "test/viewport.tsx",
     () =>
-      "a view's box is its declared frame under real taps and a width change, docks share their slots by weight, a past slot keeps its box as it mounts, a view's stop reaches its run alone, and under 72rem the side column is a drawer whose frames never reload, taking the focus as it opens and handing it back to its key, and closed under a page laid over the reader",
+      "a view's box is its declared frame under real taps and a width change, docks share their slots by weight, a past slot keeps its box as it mounts, a view's stop reaches its run alone, under 72rem the side column is a drawer whose frames never reload, taking the focus as it opens and handing it back to its key, and closed under a page laid over the reader, and a stream view is the flow, one document across turns, checkouts and the drawer",
     ["--window-size=1280,800"],
     createMediaUiHost,
   ],

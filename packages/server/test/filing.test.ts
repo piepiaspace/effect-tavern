@@ -3,7 +3,7 @@ import { vi } from "vite-plus/test"
 import type { NoteDeltaOp } from "@effect-tavern/runtime/src/context-engine/notes.ts"
 import { CardId, NodeId } from "@effect-tavern/runtime/src/ids.ts"
 import { hashUtf8 } from "@effect-tavern/runtime/src/storage.ts"
-// Calls filed at the store's seam (log.ts `Store` meta, session.ts `Filed`, sqlite.ts `store`): a node change and the
+// Calls filed at the store's seam (log.ts `Store` meta, session.ts `Filed`, sqlite-stories.ts `store`): a node change and the
 // calls that ride on it are one write batch; calls with no node change ride a node-less change under a node already
 // there; a turn that fails after its node landed files its failed call under it; an amend keeps the node's trace; a
 // filing that arrives after its story is gone writes nothing and throws nothing.
@@ -20,7 +20,7 @@ import { chat, recordingPlayer as player } from "../../runtime/test/cards/index.
 import { open } from "../src/data.ts"
 import { library } from "../src/library.ts"
 import { shelf } from "../src/shelf.ts"
-import type { Call } from "../src/turn.ts"
+import type { Call } from "@effect-tavern/runtime/src/session.ts"
 
 interface N extends L.Noded {
   text: string
@@ -172,7 +172,7 @@ it.effect("a record that fails after its node landed files the failed call under
     const lib = library({ data, model: () => M })
     const story = lib.stories.create(chat.id)
     const events = yield* Stream.runCollect(
-      lib.turn(story).start({ kind: "act", parent: null, input: { text: "lost" } }),
+      lib.turn(story).start({ kind: "advance", parent: null, input: { text: "lost" } }),
     )
     assert.ok([...events].every((e) => e.kind !== "error")) // a failed record is the node's outcome, not the turn's
     const node = lib.session(story).log.head!

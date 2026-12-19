@@ -39,6 +39,11 @@ export const zh: Table = {
   // the server's own
   "no-model": () => ({ what: "还没有选默认模型", next: `到${ROUTING}里选一个模型。` }),
   busy: () => ({ what: "这个故事还在写上一轮", next: "等它写完，或先停止，再发送。" }),
+  "stale-revision": () => ({
+    what: "这个故事在你决定之后已经变了",
+    why: "另一个窗口、命令行或视图先写了它。",
+    next: "重新读一遍故事，再发送。",
+  }),
   "port-in-use": (f) => ({
     what: f.port ? `端口 ${f.port} 已被占用` : "端口已被占用",
     why: "可能是别的程序，或另一个数据目录的酒馆。",

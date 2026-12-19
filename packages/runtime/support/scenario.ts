@@ -1,4 +1,5 @@
 // Offline contract runner. Every model comes from fake(); no connection or credentials are read.
+import { committed } from "./perform.ts"
 import assert from "node:assert/strict"
 import { fake, type FakeReply } from "@effect-tavern/provider"
 import { Effect, Schema, Stream } from "effect"
@@ -6,8 +7,9 @@ import type { Card } from "../src/card.ts"
 import { ResourceId } from "../src/ids.ts"
 import { catalogsOf, resolve, type Layer, type Rows } from "../src/layer.ts"
 import { makeSession } from "../src/session.ts"
-import { TurnEnd } from "../src/stage-state.ts"
+import { ProseStatus } from "../src/stage-state.ts"
 import { compileState, getAtPointer } from "../src/state.ts"
+import { unmarkedLogicWrites } from "../src/state-authority.ts"
 import { compileTheaterSchema } from "../src/theater.ts"
 import { plain } from "./rows.ts"
 import { bunPreparePure, bunRunCodeModeEffect } from "./sandbox.ts"
@@ -19,8 +21,14 @@ const Expect = Schema.Struct({
   lore: Schema.optionalKey(Schema.Array(Schema.String)),
   delivered: Schema.optionalKey(Schema.Array(Schema.String)),
   resident: Schema.optionalKey(Schema.Array(Schema.String)),
-  end: Schema.optionalKey(TurnEnd),
+  proseStatus: Schema.optionalKey(ProseStatus),
+  over: Schema.optionalKey(Schema.Boolean),
   theaters: Schema.optionalKey(Schema.Record(Schema.String, Schema.Unknown)),
+})
+
+const Trigger = Schema.Struct({
+  type: Schema.String,
+  payload: Schema.optionalKey(Schema.Json),
 })
 
 const Scenario = Schema.Struct({
@@ -31,12 +39,11 @@ const Scenario = Schema.Struct({
       text: Schema.optionalKey(Schema.String),
       note: Schema.optionalKey(Schema.String),
       invoke: Schema.optionalKey(Schema.Array(ResourceId)),
-      act: Schema.optionalKey(
-        Schema.Struct({
-          type: Schema.String,
-          payload: Schema.optionalKey(Schema.Json),
-        }),
-      ),
+      /** A move through card.logic.act in place on the head, as a view's `tavern.act` does. */
+      act: Schema.optionalKey(Trigger),
+      /** A new turn moved by card.logic.act, as a view's `tavern.advance({ action })` lands one: on an empty story the
+       *  first. */
+      action: Schema.optionalKey(Trigger),
       replies: Schema.optionalKey(Schema.Record(Schema.String, Schema.Array(Schema.Unknown))),
       expect: Schema.optionalKey(Expect),
     }),
@@ -63,6 +70,16 @@ const assertPartial = (actual: unknown, expected: unknown, path: string): void =
   }
   assert.deepEqual(actual, expected, path)
 }
+
+/** A field an act step wrote with no `"x-authority": "logic"` mark. Information, not a fault: record and the player
+ *  may write it too, which is right when they are meant to. */
+export interface ScenarioNote {
+  readonly step: number
+  readonly act: string
+  readonly field: string
+}
+export const scenarioNoteText = (n: ScenarioNote) =>
+  `step ${n.step}: act ${n.act} writes ${n.field}, which has no "x-authority": "logic". Marking it leaves it to card.logic alone: record and the player could no longer write it. Leave it unmarked when they are meant to write it too.`
 
 export const playScenario = async (
   card: Card,
@@ -160,13 +177,12 @@ export const playScenario = async (
     preparePure: bunPreparePure,
     runCodeModeEffect: bunRunCodeModeEffect,
   })
-  if (scenario.greeting !== undefined) {
-    const greeting = card.greetings[scenario.greeting]
-    if (!greeting) throw new Error(`unknown greeting ${scenario.greeting}`)
-    session.greet(greeting)
-  }
+  if (scenario.greeting !== undefined) committed(session.perform({ kind: "greet", greeting: scenario.greeting }))
   const compiled = compileState(card.state)
   const results = []
+  /** What the run tells the author without failing it: a field an act wrote that carries no `"x-authority": "logic"`,
+   *  once a field. */
+  const notes: ScenarioNote[] = []
   for (const [i, step] of scenario.steps.slice(0, upTo).entries()) {
     try {
       records.clear()
@@ -177,15 +193,24 @@ export const playScenario = async (
         if (!["lookup", "direct", "narrate", "polish", "record"].includes(phase))
           throw new Error(`unknown phase ${phase}`)
       for (const reply of replies.record ?? []) vet(reply)
+      if (step.act && step.action) throw new Error("a step is an act in place or a turn moved by an action, not both")
       if (step.act) {
         if (session.log.head === null)
           throw new Error("act step requires an active node (set greeting or run a turn first)")
-        session.logicAct(session.log.head, step.act)
+        const before = session.node(session.log.head).state
+        committed(session.perform({ kind: "act", node: session.log.head, action: step.act }))
+        for (const field of unmarkedLogicWrites(compiled, before, session.node(session.log.head).state))
+          if (!notes.some((n) => n.field === field)) notes.push({ step: i + 1, act: step.act.type, field })
       } else {
         const failed: { product: string; message: string }[] = []
         await Effect.runPromise(
           Stream.runForEach(
-            session.act(session.log.head, { text: step.text ?? "", note: step.note, invoke: step.invoke }),
+            session.perform({
+              kind: "advance",
+              parent: session.log.head,
+              input: { text: step.text ?? "", note: step.note, invoke: step.invoke },
+              ...(step.action && { action: step.action }),
+            }),
             (e) =>
               Effect.sync(() => {
                 if (e.kind === "call" && e.product && e.fault)
@@ -205,7 +230,8 @@ export const playScenario = async (
       const actual = {
         state: node.state,
         events: node.events,
-        end: node.turn.end,
+        proseStatus: node.turn.proseStatus,
+        over: !!node.turn.over,
         lore: node.turn.read.map((d) => `${d.id}#${d.layer}`),
         delivered: node.delivered.map((d) => d.resourceId),
         resident: session.resident(node.id).map((d) => d.resourceId),
@@ -228,7 +254,7 @@ export const playScenario = async (
       throw new Error(`step ${i + 1}: ${said(e)}`, { cause: e })
     }
   }
-  return { session, results }
+  return { session, results, notes }
 }
 
 export const runScenario = async (card: Card, value?: unknown, options?: { pack?: Layer }) =>

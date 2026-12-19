@@ -14,7 +14,8 @@ export interface ToolContext {
 export interface StageTool {
   description: string
   inputSchema: FlexibleSchema<unknown>
-  /** Read-only probe whose result needs a subsequent model turn; omitted on the final step when `maxSteps > 1`. */
+  /** Read-only probe whose result needs a subsequent model turn: refused on the last step, where none follows; its
+   *  definition stays in that request, which shares every step's cached prefix (stage.ts). */
   probe?: boolean
   execute: (input: unknown, context: ToolContext) => Promise<ToolResult>
 }

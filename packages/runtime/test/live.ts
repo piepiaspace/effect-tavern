@@ -1,3 +1,4 @@
+import { laid } from "../support/perform.ts"
 import { NodeId } from "../src/ids.ts"
 // The session (src/session.ts) on a real connection, for one card: `bun run live wuxia | banxing | ri | yandao [greeting]`.
 // Opt-in like provider's `bun run live`, never in `verify`: it spends money and depends on the key.
@@ -5,7 +6,8 @@ import { NodeId } from "../src/ids.ts"
 // Printed off the event stream, the way the inspector would show it: the prose as it streams, every stage's request
 // size, output and usage, then the node. No assertions on the prose; the point is judgement quality, request shapes
 // and cache behaviour. Skips without a key.
-import { bind, localAnthropic, type Message, type Trace } from "@effect-tavern/provider"
+import { bind, type Message, type Trace } from "@effect-tavern/provider"
+import { localAnthropic } from "@effect-tavern/provider/src/dev.ts"
 import { Effect, Stream } from "effect"
 import type { Card } from "../src/card.ts"
 import { prose } from "../src/journal.ts"
@@ -102,7 +104,7 @@ const clip = (s: string, n = 160) => (s.length > n ? `${s.slice(0, n)}…` : s).
 
 const greeting = card.greetings[Number(process.argv[3] ?? (which === "ri" ? 2 : 0))]
 if (greeting) {
-  const g = S.greet(greeting).node!
+  const g = laid(S, greeting).node!
   console.log(`━━ node ${g.turn.id}: greeting (${greeting.text?.length ?? 0} chars), state=${show(g.state)}`)
 }
 
@@ -115,6 +117,7 @@ const print = (e: Event) => {
       if (e.phase === "narrate") process.stdout.write("  narrate ┃ ")
       return
     case "exchange":
+    case "plan":
       return
     case "delta":
       if (e.part.type === "text-delta") {
@@ -141,9 +144,9 @@ const print = (e: Event) => {
     case "change": {
       if (!e.node) return
       const { turn: t, state, events } = e.node
-      console.log(`  node: read=${show(t.read)} end=${t.end} events=${show(events)}`)
+      console.log(`  node: read=${show(t.read)} prose=${t.proseStatus} events=${show(events)}`)
       if (t.input.note) console.log(`        note=${show(t.input.note)}`)
-      console.log(`        patches=${show(t.patches)} state=${show(state)} theaters=${show(t.theaters)}`)
+      console.log(`        record=${show(t.record)} state=${show(state)} theaters=${show(t.theaters)}`)
       console.log(`        reply has ${t.reply.filter((p) => p.type === "reasoning").length} reasoning part(s)`)
       console.log(`  prose: ${clip(prose(t), 600)}`)
     }
@@ -157,8 +160,9 @@ const program = Effect.gen(function* () {
       Effect.gen(function* () {
         const t0 = performance.now()
         console.log(`\n━━ turn ← ${t.parent ?? "root"}  "${t.input.text || `(note) ${t.input.note}`}"`)
-        yield* Stream.runForEach(S.act(t.parent === null ? null : NodeId.make(t.parent), t.input), (e) =>
-          Effect.sync(() => print(e)),
+        yield* Stream.runForEach(
+          S.perform({ kind: "advance", parent: t.parent === null ? null : NodeId.make(t.parent), input: t.input }),
+          (e) => Effect.sync(() => print(e)),
         )
         console.log(`  ${Math.round(performance.now() - t0)}ms`)
       }),

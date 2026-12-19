@@ -1,5 +1,5 @@
-import { effectiveDreaming } from "@effect-tavern/runtime/src/card.ts"
 import type { StoryId } from "@effect-tavern/runtime/src/ids.ts"
+import type { PipelinePolicy, PipelineStage } from "@effect-tavern/runtime/src/plan.ts"
 import { PALETTE_TAGS, type PackEntry, type PaletteTag } from "@effect-tavern/runtime/src/layer.ts"
 import { expand } from "@effect-tavern/runtime/src/names.ts"
 import { Button } from "@ui-sdk/solid/button"
@@ -7,16 +7,21 @@ import { Listbox, ListboxItem } from "@ui-sdk/solid/listbox"
 import { Toggle, ToggleGroup } from "@ui-sdk/solid/toggle"
 import { createEffect, createMemo, createSignal, For, onSettled, Show } from "solid-js"
 import { read } from "./bridge.ts"
-import { blurField, dialogHandle, Modal, Switch } from "./controls.tsx"
+import { blurField, dialogHandle, Modal } from "./controls.tsx"
 import { Back, Caret, Check, Next, Stack, StarFill } from "./icons.tsx"
 import { t } from "./i18n.ts"
 import { paletteLabel, writingLine } from "./pack.ts"
 import { close } from "./pages.ts"
 import { pendingTable } from "./pending.ts"
+import { policyWith, PolicyRows } from "./policy-fields.tsx"
 import { previewFromPlay } from "./prompt-tree-state.ts"
+import { StoryBudget } from "./story-budget.tsx"
 import { openSettings } from "./settings-navigation.ts"
-import { activeOf, card, cardTitle, isFreeChat, log, packs, stories, tabs } from "./store.ts"
-import { onCardPage, pendingLocalWrite, pickLocalPack, pickStoryPack, setStoryDreaming, toggleAsset } from "./wire.ts"
+import { activeOf, tabs } from "./tab-state.ts"
+import { card } from "./card-view.ts"
+import { cardTitle, isFreeChat, packs, stories } from "./library.ts"
+import { log, storyPlan } from "./turn-state.ts"
+import { onCardPage, pendingLocalWrite, pickLocalPack, pickStoryPack, setStoryPolicy, toggleAsset } from "./wire.ts"
 import { OutputsSection, type Output } from "./writing-outputs.tsx"
 
 function palette(entries: readonly PackEntry[]) {
@@ -101,20 +106,13 @@ export const WritingPage = () => {
   const ownStoryRow = () => stories()?.stories.find((row) => row.id === current().story && row.card === cid())
   const ownStory = () => ownStoryRow()?.id
   const story = () => (onCardPage(current()) ? undefined : ownStory())
-  const dreamingPending = pendingTable<boolean>()
-  const dreamingOn = () => {
-    const sid = story()
-    const confirmed = effectiveDreaming(ownStoryRow()?.dreaming, view()?.dreaming)
-    return sid === undefined ? confirmed : dreamingPending.shown(String(sid), confirmed)
-  }
-  const toggleDreaming = async (sid: StoryId) => {
-    const next = !dreamingOn()
-    const cardDefault = view()?.dreaming ?? true
+  // the story's policy, whole: each pick writes it all, so the newest pick shows until its write has landed
+  const policyPending = pendingTable<PipelinePolicy | null>()
+  const storyPolicy = (sid: StoryId) => policyPending.shown(String(sid), ownStoryRow()?.policy ?? null)
+  const pickStage = async (sid: StoryId, stage: PipelineStage, value: boolean | undefined) => {
+    const next = policyWith(storyPolicy(sid), stage, value) ?? null
     setError("")
-    if (
-      !(await dreamingPending.ask(String(sid), next, () => setStoryDreaming(sid, next === cardDefault ? null : next)))
-    )
-      failed()
+    if (!(await policyPending.ask(String(sid), next, () => setStoryPolicy(sid, next)))) failed()
   }
   const reuseStory = () => (onCardPage(current()) && log().nodes.size === 0 ? ownStory() : undefined)
   const canChoose = () => story() !== undefined || !isFreeChat(view())
@@ -253,14 +251,6 @@ export const WritingPage = () => {
                 </Button>
               </Show>
             </div>
-            <Show when={story()}>
-              {(sid) => (
-                <div class="flex items-center gap-2.5 flex-none">
-                  <span class="text-footnote font-semibold text-ink-2">{t("workshop.dreaming")}</span>
-                  <Switch label={t("workshop.dreaming")} on={dreamingOn()} onFlip={() => void toggleDreaming(sid())} />
-                </div>
-              )}
-            </Show>
           </div>
           <Show when={groups().length}>
             <section class="flex flex-col flex-none min-h-0 gap-2" aria-label={t("writing.palette")}>
@@ -319,6 +309,24 @@ export const WritingPage = () => {
               </div>
             </section>
           </Show>
+          <Show when={story()}>
+            {(sid) => (
+              <section class="flex flex-col flex-none gap-2" aria-labelledby="writing-policy">
+                <h3 id="writing-policy">{t("policy.title")}</h3>
+                <div class="py-3 px-4 rounded-card bg-surface-2 shadow-1">
+                  <PolicyRows
+                    class="m-0"
+                    label={t("policy.title")}
+                    follow={t("policy.card")}
+                    policy={storyPolicy(sid())}
+                    plan={storyPlan()}
+                    onPick={(stage, value) => void pickStage(sid(), stage, value)}
+                  />
+                </div>
+              </section>
+            )}
+          </Show>
+          <StoryBudget story={story()} />
         </div>
         <OutputsSection pageEl={() => pageEl} on={outputOn} onToggle={(p) => void toggleOutput(p)} />
       </article>

@@ -6,7 +6,14 @@ import type {
   TimelineSnapshot,
 } from "@effect-tavern/runtime/src/api.ts"
 import type { CardId, NodeId, PackId, PersonaId, StoryId } from "@effect-tavern/runtime/src/ids.ts"
-import type { Listing } from "@effect-tavern/runtime/src/library.ts"
+import type {
+  Listing,
+  DepotRow,
+  DepotView,
+  Persona,
+  CardView,
+  CardRow as ShelfCard,
+} from "@effect-tavern/runtime/src/library.ts"
 export type { CheckpointStatus }
 export type { Listing } from "@effect-tavern/runtime/src/library.ts"
 import { host, runHostSave, saveFile } from "./host.ts"
@@ -14,7 +21,7 @@ import { t } from "./i18n.ts"
 import { responseError, responseValue } from "./response.ts"
 import type { ListedModel as Listed } from "@effect-tavern/provider/src/providers.ts"
 import { readCache } from "./read-cache.ts"
-import { make } from "./atom.ts"
+import { make, registry } from "./atom.ts"
 import { createStageSync, tierOf } from "./stage-sync.ts"
 import type { ActiveContextView, NoteText, TurnDetail } from "@effect-tavern/runtime/src/projection.ts"
 // The seam to packages/server: `GET /card`, `GET /nodes` (nodes and head) and the library (`/stories`, `/personas`,
@@ -24,14 +31,15 @@ import type { ActiveContextView, NoteText, TurnDetail } from "@effect-tavern/run
 // story open only replaces the listing). A new story is of a card (`POST /stories {card}`); a card's page is readable
 // before any story of it (`GET /cards/<id>`). The manager's search (`GET /stories/search`) and the exports
 // (`/stories/<id>/export.md|json`, plain links the browser downloads) are the manager's (stories.ts, side.tsx).
-// `DELETE /nodes/<id>` drops a node and everything under it (the reply is the Change): the Timeline's branch delete.
+// The drop command (`POST /`) takes a node and everything under it: the Timeline's branch delete.
 // The turn is the server's, not the response's: closing a stream only stops reading it. `POST /stop` is the stop
-// (before the first character the turn is withdrawn, after it the prose halts and the node comes down the same
-// stream); `GET /turn` picks up the turn in flight on a story the client lands on (204 when there is none).
+// (before the turn's node is written the turn is withdrawn, after it the prose halts and the node comes down the
+// same stream); `GET /turn` picks up the turn in flight on a story the client lands on (204 when there is none).
 import type { DecisionConfig, DecisionProbe } from "@effect-tavern/provider/src/decision.ts"
 import type { Probe, Provider, SecretView } from "@effect-tavern/provider/src/providers.ts"
 import type { Card } from "@effect-tavern/runtime/src/card.ts"
 import type { StorybookSpec } from "@effect-tavern/runtime/src/storybook.ts"
+import type { PipelinePolicy } from "@effect-tavern/runtime/src/plan.ts"
 import type { Hat } from "@effect-tavern/runtime/src/fragment.ts"
 import { acceptListing, fetchStories, postAction, readStoryEvents } from "./story-wire.ts"
 import { callStory as call, req, request } from "./route.ts"
@@ -39,7 +47,7 @@ import type { ModelId, ProviderId, RunId } from "@effect-tavern/runtime/src/ids.
 export { fetchStories } from "./story-wire.ts"
 import type { Layer, Local } from "@effect-tavern/runtime/src/layer.ts"
 import * as L from "@effect-tavern/runtime/src/log.ts"
-import type { Action } from "@effect-tavern/runtime/src/session.ts"
+import type { SessionCommand, Routing } from "@effect-tavern/runtime/src/session.ts"
 import type {
   CheckpointConflict,
   CheckpointKind,
@@ -49,39 +57,30 @@ import type {
 import { isIncompleteStream } from "@effect-tavern/runtime/src/sse-stream.ts"
 import type { Call } from "./inspect.ts"
 import type { Hit } from "./stories.ts"
+import { apply, updateTimeline } from "./story-events.ts"
+import { emptyStory, openStreams, log, revision, runPlan, working, type Wire } from "./turn-state.ts"
+import type { WireCommand } from "@effect-tavern/runtime/src/session-command.ts"
 import {
-  apply,
-  updateTimeline,
-  openStreams,
   keeping,
   preparing,
-  card,
   cards,
   depots,
-  type DepotRow,
-  type DepotView,
   hats,
   locals,
-  log,
   nameTable,
   packs,
-  type Persona,
   personas,
   providers,
-  registry,
   routing,
   secrets,
   decision,
   defaultProxy,
   stories,
-  type CardView,
-  type ShelfCard,
-  type Routing,
-  type Wire,
-  activeOf,
-  tabs,
-  type Tab,
-} from "./store.ts"
+} from "./library.ts"
+import { card } from "./card-view.ts"
+import { activeOf, tabs, type Tab } from "./tab-state.ts"
+import type { Ends } from "./turn-transport.ts"
+export type { Ends } from "./turn-transport.ts"
 
 const base = "/api"
 /** A body or its {error}: a non-2xx answer throws the server's reason. */
@@ -120,6 +119,8 @@ export const readNodes = async (story: StoryId | null): Promise<() => void> => {
   const snapshot = await req("GET /nodes", { story })
   return () => {
     registry.set(log, L.of(snapshot))
+    registry.set(revision, snapshot.revision)
+    registry.set(emptyStory, snapshot.empty)
     landed()
   }
 }
@@ -190,9 +191,17 @@ export const fetchCard = (current: () => boolean = () => true): Promise<void> =>
 /** A card's page by id, no story needed: where an empty library lands. */
 export const fetchCardOf = (id: string, current: () => boolean = () => true): Promise<void> =>
   readCardAt(() => req("GET /cards/:id", { params: { id } }), current)
+/** A node and everything under it dropped (the drop command), decided on the story as this client last read it: one
+ *  the story has moved past since is refused, and the story read again. */
 export const dropNodes = async (id: NodeId): Promise<void> => {
-  const c = await req("DELETE /nodes/:id", { params: { id } })
-  updateTimeline(c)
+  const seen = registry.get(revision)
+  const response = await postAction({ kind: "drop", node: id, ...(seen !== null && { expectedRevision: seen }) })
+  if (response.status === 409) await fetchNodes() // stale, or a turn in flight: the story as it stands now
+  await readStoryEvents(response, (e) => {
+    if (e.kind === "error") throw new Error(e.message)
+    if (e.kind === "change") updateTimeline(e)
+  })
+  readPlan()
   await fetchStories() // the head moved: the row's last line and size follow
 }
 export const fetchPersonas = async (): Promise<void> => registry.set(personas, await req("GET /personas"))
@@ -204,6 +213,15 @@ export const fetchTabCard = async (t: Tab, valid: () => boolean): Promise<void> 
   await (own && !onCardPage(t) ? fetchCard(valid) : fetchCardOf(t.card, valid))
 }
 const activeTab = () => activeOf(registry.get(tabs))
+/** The open story's view read again once its head may have moved (its runs over, a branch dropped): the plan the view
+ *  carries stands at the head. A run's frozen plan stands until then (turn-state.ts `storyPlan`). */
+const readPlan = (): void => {
+  const t = activeTab()
+  const own = t.story !== null && !onCardPage(t) && registry.get(card)?.id === t.card
+  void (own ? fetchCard(() => activeTab() === t) : Promise.resolve())
+    .catch(() => {}) // a failed read leaves the view as it was; the next run's end reads again
+    .finally(() => !registry.get(working) && registry.set(runPlan, null))
+}
 /** The active stage's reads after asset writes (stage-sync.ts): every write below that changes what the card view
  *  says (packs, names, products, persona, snippets, format keys) reports to it as it is sent; a tab switched meanwhile
  *  keeps a read from landing on the wrong card. */
@@ -257,9 +275,11 @@ export const starStory = (id: StoryId, starred: boolean): Promise<void> => patch
 export const followStoryPersona = (id: StoryId): Promise<void> => stage.wrote(patchStory(id, { follow: true }))
 export const pickStoryPersona = (id: StoryId, persona: PersonaId | null): Promise<void> =>
   stage.wrote(patchStory(id, { persona }))
-/** This story's own dreaming switch (null follows the card). */
-export const setStoryDreaming = (id: StoryId, dreaming: boolean | null): Promise<void> =>
-  stage.wrote(patchStory(id, { dreaming }))
+/** This story's window ceiling (runtime budget.ts; null: the install's), and its stage policy, whole (null: the card's). */
+export const setStoryBudget = (id: StoryId, budget: RoutePayload<"PATCH /stories/:id">["budget"]): Promise<void> =>
+  stage.wrote(patchStory(id, { budget }))
+export const setStoryPolicy = (id: StoryId, policy: PipelinePolicy | null): Promise<void> =>
+  stage.wrote(patchStory(id, { policy }))
 /** The manager's search: the stories whose turns hold `q`, as hits by story (stories.ts `Hit`). */
 export const searchStories = (q: string): Promise<Hit[]> => req("GET /stories/search", { query: { q } })
 /** Where a story's export is: a link the browser downloads (the server names the file by the title). */
@@ -465,7 +485,7 @@ const writeProvider = (run: () => Provider | undefined): Promise<void> =>
       if (!entry) return
       const { id, ...body } = entry
       registry.set(providers, await req("PUT /providers/:id", { params: { id }, payload: body }))
-      await fetchRouting()
+      await rerouted(req("GET /routing"))
     }))
 export const putProvider = (entry: Provider): Promise<void> => writeProvider(() => entry)
 export const patchProvider = (id: Provider["id"], fn: (p: Provider) => Provider): Promise<void> =>
@@ -475,7 +495,7 @@ export const patchProvider = (id: Provider["id"], fn: (p: Provider) => Provider)
   })
 export const deleteProvider = async (id: string): Promise<void> => (
   registry.set(providers, await req("DELETE /providers/:id", { params: { id } })),
-  await fetchRouting()
+  await rerouted(req("GET /routing"))
 )
 export type { ListedModel as Listed } from "@effect-tavern/provider/src/providers.ts"
 export const listModels = (id: string): Promise<Listed[]> => req("GET /providers/:id/models", { params: { id } })
@@ -511,15 +531,14 @@ export const testDecision = async (): Promise<DecisionProbe> => {
   return req("POST /decision/test")
 }
 export const fetchRouting = async (): Promise<void> => registry.set(routing, await req("GET /routing"))
+/** The routing row after a write that may move a story's window: its view is read again (stage-sync.ts), plan and all. */
+const rerouted = async (row: Promise<Routing>): Promise<void> => registry.set(routing, await stage.wrote(row))
 let routingWrite: Promise<void> = Promise.resolve()
 /** Each click edits the route acknowledged by the previous write, even when several clicks arrive together. */
 export const putRouting = (edit: (r: Routing) => Routing): Promise<void> =>
   (routingWrite = routingWrite
     .catch(() => {})
-    .then(async () => {
-      const next = edit(registry.get(routing))
-      registry.set(routing, await req("PUT /routing", { payload: next }))
-    }))
+    .then(() => rerouted(req("PUT /routing", { payload: edit(registry.get(routing)) }))))
 export const fetchHats = async (): Promise<void> => registry.set(hats, await req("GET /hats"))
 export const putHat = ({ id, ...body }: Hat): Promise<void> =>
   writes.hat.run(id, async () => registry.set(hats, await req("PUT /hats/:id", { params: { id }, payload: body })))
@@ -662,30 +681,20 @@ export const fetchSettings = (): Promise<unknown> =>
     fetchNames(),
   ])
 
-/** A transport failure or EOF before the server's end frame calls `lost` with whether a turn event arrived.
- *  A server error also ends the turn. A 204 on attach calls `idle`. */
-export interface Ends {
-  lost?: (heard: boolean) => void
-  idle?: () => void
-  done?: () => void
-  fail?: (message: string) => void
-  /** The run the stream reads, named by the server: an action's first event, an attach's snapshot. */
-  run?: (id: RunId) => void
-}
 /** Sends one action; returns what closes its stream (the turn goes on on the server). */
-export const send = (action: Action, ends?: Ends): (() => void) =>
+export const send = (action: WireCommand, ends?: Ends): (() => void) =>
   listen((signal) => postAction(action, undefined, signal), apply, ends)
 /** Starts an action on a specific story id without touching the active tab's slots (used when a home send finishes
  *  after the player switched tabs: once the server accepts the request, the turn runs to completion on the server). */
-export const sendTo = async (storyId: StoryId, action: Action): Promise<void> => {
+export const sendTo = async (storyId: StoryId, action: SessionCommand): Promise<void> => {
   const res = await postAction(action, storyId)
   if (!res.ok) throw await responseError(res)
   void res.body?.cancel().catch(() => {})
 }
 /** The turn in flight on this story, if any (`GET /turn`): its `attach` then its events; returns what closes it. */
 export const attach = (ends?: Ends): (() => void) => listen((signal) => call(`${base}/turn`, { signal }), apply, ends)
-/** The player's stop (`POST /stop`) for the run named, or whatever runs now: "withdrawn" before the first character,
- *  "halted" after it, null when it stopped nothing (idle, or that run is over). */
+/** The player's stop (`POST /stop`) for the run named, or whatever runs now: "withdrawn" before the run's node is
+ *  written, "halted" after it, null when it stopped nothing (idle, or that run is over). */
 export const stop = async (runId?: RunId): Promise<RouteSuccess<"POST /stop">["stopped"]> =>
   (await req("POST /stop", { query: { runId } })).stopped
 /** Reads an SSE response into `emit` until it ends or is closed; a 204 is nothing to read. */
@@ -704,7 +713,10 @@ export const listen = (
     if (!opened) return
     opened = false
     registry.update(openStreams, (count) => count - 1)
-    if (finished && !ac.signal.aborted && !registry.get(openStreams)) emit({ kind: "streamEnd" })
+    if (finished && !ac.signal.aborted && !registry.get(openStreams)) {
+      emit({ kind: "streamEnd" })
+      readPlan()
+    }
   }
   ac.signal.addEventListener(
     "abort",
@@ -757,12 +769,10 @@ export const listen = (
       if ((broken || isIncompleteStream(e)) && ends.lost) return ends.lost(heard)
       finished = true
       const message = e instanceof Error ? e.message : String(e)
-      emit({
-        kind: "error",
-        message,
-        ...(e instanceof Error && "code" in e && typeof e.code === "string" ? { code: e.code } : {}),
-      })
-      ends.fail?.(message)
+      const code = e instanceof Error && "code" in e && typeof e.code === "string" ? e.code : undefined
+      // refused as stale, nothing ran: no failed turn to show, the sender reads the story again
+      if (code !== "stale-revision") emit({ kind: "error", message, ...(code !== undefined && { code }) })
+      ends.fail?.(message, code)
     } finally {
       closed()
     }

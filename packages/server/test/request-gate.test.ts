@@ -8,6 +8,7 @@ import { connect } from "node:net"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { fake } from "@effect-tavern/provider"
+import { doorNames, doors } from "@effect-tavern/runtime/src/capabilities/doors.ts"
 import { decodeCard } from "@effect-tavern/runtime/src/card.ts"
 import { scaffold } from "@effect-tavern/runtime/support/author.ts"
 import { SecretId } from "@effect-tavern/runtime/src/ids.ts"
@@ -18,7 +19,8 @@ import { Answered } from "../src/errors.ts"
 import { library } from "../src/library.ts"
 import { memoryMediaCas } from "../src/media-cas.ts"
 import type { Gate } from "../src/request-gate.ts"
-import { app, handle, listen } from "../src/serve.ts"
+import { handle } from "../src/serve.ts"
+import { app, listen } from "../src/listener.ts"
 import { explain } from "../src/term/explain.ts"
 
 const KEY = "sk-the-players-own-key"
@@ -191,6 +193,57 @@ test("listening beyond loopback, the tavern's own page works by localhost, a LAN
     )
     assert.equal(write.status, 403)
     assert.match(json(write).message, /TAVERN_HOSTS=tavern\.example\.com tavern start/)
+  })
+})
+
+test("every capability door, answered or streamed, stands behind the same gate", async () => {
+  await serving(en, async (port, calls) => {
+    const at = `127.0.0.1:${port}`
+    const own = {
+      host: at,
+      origin: `http://${at}`,
+      "sec-fetch-site": "same-origin",
+      "content-type": "application/json",
+    }
+    // the gate refuses from the head alone, so a refused request carries no body: one the server never reads would
+    // reset the connection under the answer
+    const refused: [string, Record<string, string>, string][] = [
+      ["another site's page", { host: at, origin: "https://evil.example", "sec-fetch-site": "cross-site" }, "rejected"],
+      ["a no-cors POST, its origin alone", { host: at, origin: "https://evil.example" }, "rejected"],
+      ["a same-site page", { host: at, "sec-fetch-site": "same-site" }, "rejected"],
+      ["a rebound name, no browser header", { host: `rebound.example:${port}` }, "host-refused"],
+      [
+        "a rebound page, same-origin to itself",
+        { host: `rebound.example:${port}`, origin: `http://rebound.example:${port}`, "sec-fetch-site": "same-origin" },
+        "host-refused",
+      ],
+    ]
+    // past the gate the door reads its body, and refuses one that is not its input
+    const admitted: [string, Record<string, string>][] = [
+      ["the tavern's own page", own],
+      ["a command", { host: at, "content-type": "application/json" }],
+    ]
+    for (const name of doorNames) {
+      const path = `/api/capabilities/${name}`
+      const door = `${name} (${"streams" in doors[name] ? "streamed" : "answered"})`
+      for (const [who, head, code] of refused) {
+        const got = await ask(port, "POST", path, { ...head, "content-type": "text/plain" })
+        assert.deepEqual([got.status, json(got).code], [403, code], `${door}, ${who}`)
+      }
+      for (const [who, head] of admitted) {
+        const got = await ask(port, "POST", path, head, '{"nothing":true}')
+        assert.equal(got.status, 400, `${door}, ${who}`)
+        assert.ok(json(got).message.startsWith(`${name}: `), `${door}, ${who}: ${got.body}`)
+      }
+    }
+    assert.equal(calls(), 0)
+    // the tavern's own page with a real input reaches the model
+    const input = JSON.stringify({
+      prose: `${"雨".repeat(240)}。他的指节攥得发白。`,
+      lexicon: [{ id: "k", pattern: "指节.{0,18}?白" }],
+    })
+    assert.notEqual((await ask(port, "POST", "/api/capabilities/polish", own, input)).status, 403)
+    assert.ok(calls() > 0, "the tavern's own page reaches the model")
   })
 })
 

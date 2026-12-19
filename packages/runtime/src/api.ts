@@ -15,18 +15,25 @@ import { ProxySetting } from "@effect-tavern/provider/src/proxy.ts"
 import { Schema, Struct } from "effect"
 import { HttpApi, HttpApiEndpoint, HttpApiGroup } from "effect/http-api"
 import type { Diagnostic } from "./lint.ts"
+import { doors, type AnsweredDoor, type Doors } from "./capabilities/doors.ts"
+import type { AnyDoor } from "./capabilities/env.ts"
 import { Card, type Card as CardType } from "./card.ts"
 import { Hat, type Hat as HatType } from "./fragment.ts"
-import { CardId, ModelId, type NodeId, RunId, StoryId, StoredPackId, StoredPersonaId } from "./ids.ts"
+import { CardId, ModelId, RunId, StoryId, StoredPackId, StoredPersonaId } from "./ids.ts"
 import { Local as LocalSchema, type Layer, type Local } from "./layer.ts"
 import type { CardRow, CardView, DepotRow, DepotView, Hit, Listing, Persona, StoryRow } from "./library.ts"
 import type { Theme } from "./theme.ts"
 import type * as L from "./log.ts"
 import { Name as PersonaName, Names } from "./names.ts"
 import { PackTransfer, type RenamedItem } from "./pack-assets.ts"
+import { PipelinePolicy } from "./plan.ts"
+import type { PreviewActResult } from "./frontend/protocol.ts"
 import type { PreviewNarrateResult } from "./preview.ts"
 import type { PreviewPayload } from "./preview-request.ts"
 import type { ActiveContextView, NoteText, TimelineNode, TurnDetail } from "./projection.ts"
+import type { Revision } from "./revision.ts"
+import { LogicTrigger } from "./session-command.ts"
+import { WindowSetting, type WindowView } from "./budget.ts"
 import { type Call, Routing, type Routing as RoutingType } from "./session.ts"
 import { CheckpointMutation, type CheckpointStanding } from "./storage.ts"
 import type { SortOutput } from "./workshop.ts"
@@ -126,14 +133,28 @@ export interface PackTransferResult {
   renamed: RenamedItem[]
 }
 
-/** What a stop did: withdrew the run (before its first character and node), halted it, or nothing (`null`: nothing ran,
- *  or the run it named is not the one running). */
+/** What a stop did: withdrew the run (before its node was written, before any model call), halted it, or nothing
+ *  (`null`: nothing ran, or the run it named is not the one running). */
 export interface StopResult {
   stopped: "withdrawn" | "halted" | null
 }
 
-export type NodeDropChange = L.Change<TimelineNode> & { updated?: readonly TimelineNode[] }
-export type TimelineSnapshot = L.Snapshot<TimelineNode>
+/** A story before its first turn as its views read it (frontend/project.ts `eligibleEmptyViews`): the guarded views
+ *  whose `when` holds on the card's starting state, as a node's `applicableViews` hold on its turn. */
+export interface EmptyStory {
+  readonly applicableViews?: readonly string[]
+  /** Where the card has views: its starting state and what its code derives from it, what a view mounted there reads
+   *  as `state` and `derived`. */
+  readonly state?: Schema.Json
+  readonly derived?: Readonly<Record<string, Schema.Json>>
+}
+
+/** A story's log as a client reads it (`GET /nodes`): the revision it stands at, and the story before its first turn
+ *  (`empty`), what a head of null shows. */
+export interface TimelineSnapshot extends L.Snapshot<TimelineNode> {
+  readonly revision: Revision
+  readonly empty: EmptyStory
+}
 
 /** A pack written whole under its route's id; `default` marks it the install's default. */
 export type PackPayload = Omit<Layer, "id"> & { readonly default?: boolean }
@@ -240,7 +261,10 @@ export const StoryPatchPayload = strictStruct({
   persona: Schema.optionalKey(Schema.NullOr(StoredPersonaId)),
   pack: Schema.optionalKey(Schema.NullOr(StoredPackId)),
   follow: Schema.optionalKey(Schema.Literal(true)),
-  dreaming: Schema.optionalKey(Schema.NullOr(Schema.Boolean)), // null: back on the card's
+  /** The player's stage policy for the story, whole (a stage it leaves out follows the card); null clears it. */
+  policy: Schema.optionalKey(Schema.NullOr(strictStruct(PipelinePolicy.fields))),
+  /** The player's window ceiling for the story (`{ceiling: null}`: whatever the model holds); null follows the install's. */
+  budget: Schema.optionalKey(Schema.NullOr(strictStruct(WindowSetting.fields))),
 })
 export const StoryIdsPayload = Schema.Struct({ ids: Schema.Array(StoryId) })
 export const NewStoryPayload = Schema.Struct({ card: CardId })
@@ -328,6 +352,8 @@ const SettingsGroup = HttpApiGroup.make("settings")
   .add(put("setDecision", "/decision", ok<DecisionConfigType | null>(), { payload: DecisionConfig }))
   .add(post("testDecision", "/decision/test", ok<DecisionProbe>()))
   .add(get("routing", "/routing", ok<RoutingType>()))
+  // the install's window budget as resolved (a story's rides its view, library.ts `CardView.window`)
+  .add(get("budget", "/budget", ok<WindowView>()))
   .add(put("setRouting", "/routing", ok<RoutingType>(), { payload: Routing }))
 
 const CardsGroup = HttpApiGroup.make("cards")
@@ -359,16 +385,46 @@ const AuthorGroup = HttpApiGroup.make("author")
   .add(post("review", "/author/review", ok<ReviewResult>(), { payload: ReviewPayload }))
   .add(post("preview", "/preview", ok<PreviewNarrateResult>(), { payload: ok<PreviewPayload>() }))
 
+/** A view's `previewAct` on its story: the move on the head's state or the one given, under the head's next seed or the
+ *  one given (session-act.ts). */
+const PreviewActPayload = Schema.Struct({
+  action: LogicTrigger,
+  state: Schema.optionalKey(Schema.Json),
+  seed: Schema.optionalKey(Schema.Int),
+})
+
 const StoryGroup = HttpApiGroup.make("story")
   .add(get("card", "/card", ok<CardView>(), withStory))
   .add(get("context", "/context", ok<ActiveContextView>(), { headers: StoryHeader, query: { node: Schema.String } }))
   .add(get("nodes", "/nodes", ok<TimelineSnapshot>(), withStory))
-  .add(del("dropNode", "/nodes/:id", ok<NodeDropChange>(), withStory))
   .add(get("nodeDetail", "/nodes/:id/detail", ok<TurnDetail>(), withStory))
   .add(get("nodeTrace", "/nodes/:id/trace", ok<readonly Call[]>(), withStory))
   .add(get("nodeNote", "/nodes/:id/note", ok<NoteText>(), { headers: StoryHeader, query: { key: Schema.String } }))
-  .add(post("dream", "/nodes/:id/dream", ok<{ readonly dreaming: NodeId }>(), withStory))
   .add(post("stop", "/stop", ok<StopResult>(), { headers: StoryHeader, query: { runId: Schema.optionalKey(RunId) } }))
+  .add(post("previewAct", "/preview-act", ok<PreviewActResult>(), { headers: StoryHeader, payload: PreviewActPayload }))
+
+/** Every capability that answers in JSON, its own input and output (capabilities/doors.ts); a door that streams sits
+ *  beside the contract (serve-capabilities.ts). No story, row or session is touched. */
+type CapabilityEndpoint = {
+  [K in AnsweredDoor]: HttpApiEndpoint.HttpApiEndpoint<
+    K,
+    "POST",
+    `/capabilities/${K}`,
+    never,
+    never,
+    Doors[K]["input"],
+    never,
+    Doors[K]["output"]
+  >
+}[AnsweredDoor]
+const CapabilitiesGroup = HttpApiGroup.make("capabilities").add(
+  ...((Object.values(doors) as readonly AnyDoor[])
+    .filter((d) => !d.streams)
+    .map((d) => post(d.name, `/capabilities/${d.name}`, d.output, { payload: d.input })) as unknown as [
+    CapabilityEndpoint,
+    ...CapabilityEndpoint[],
+  ]),
+)
 
 export const TavernApi = HttpApi.make("tavern")
   .add(HostGroup)
@@ -385,6 +441,7 @@ export const TavernApi = HttpApi.make("tavern")
   .add(DepotsGroup)
   .add(AuthorGroup)
   .add(StoryGroup)
+  .add(CapabilitiesGroup)
 
 // ── Type-only views of the contract ──────────────────────────────────────────────────────────────────────────────────
 

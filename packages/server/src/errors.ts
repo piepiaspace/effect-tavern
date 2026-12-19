@@ -55,21 +55,6 @@ export class NoStory extends Schema.TaggedError<NoStory>()("tavern/NoStory", { i
   }
 }
 
-export class Busy extends Schema.TaggedError<Busy>()("tavern/Busy", {}) {
-  readonly code = "busy" as const
-  override get message() {
-    return "story is busy: a turn is in flight"
-  }
-}
-
-/** A skip that names a run no longer in flight (or never was): nothing is done and nothing failed, so `POST /` answers
- *  it 204, nothing to read (turn.ts `start`, serve.ts). */
-export class RunOver extends Schema.TaggedError<RunOver>()("tavern/RunOver", {}) {
-  override get message() {
-    return "the run named is not in flight"
-  }
-}
-
 export class MissingPack extends Schema.TaggedError<MissingPack>()("tavern/MissingPack", { id: Str }) {
   override get message() {
     return "no pack " + this.id
@@ -92,6 +77,8 @@ export class CheckpointRefused extends Schema.TaggedError<CheckpointRefused>()("
   }
 }
 
+/** A library another live process holds (its pid in the lock): what data.ts `open` refuses with, by a code the terminal
+ *  words (term/explain.ts). */
 export class LibraryHeld extends Schema.TaggedError<LibraryHeld>()("tavern/LibraryHeld", { file: Str, pid: Num }) {
   readonly code = "library-held" as const
   override get message() {
@@ -136,6 +123,8 @@ export class Answered extends Schema.TaggedError<Answered>()("tavern/Answered", 
   code: OptStr,
   /** The name a `host-refused` answer refused. */
   host: OptStr,
+  /** Where the story stands, on a `stale-revision` refusal. */
+  revision: OptStr,
 }) {}
 
 export class Failed extends Schema.TaggedError<Failed>()("tavern/Failed", {

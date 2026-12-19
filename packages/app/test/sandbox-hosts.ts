@@ -16,29 +16,32 @@ if (!existsSync(chrome)) throw new Error("verify:sandbox requires Chromium. Set 
 const at = (path: string) => fileURLToPath(new URL(path, import.meta.url))
 
 async function binary(root: string) {
-  const dir = join(root, "isolated")
-  await mkdir(dir)
-  const executable = join(dir, process.platform === "win32" ? "sandbox.exe" : "sandbox")
   const asset = join(root, "index.html")
   await Bun.write(asset, "<title>asset</title>")
-  const built = Bun.spawnSync(
-    [
-      process.execPath,
-      "build",
-      "--compile",
-      at("../../server/test/sandbox-binary.ts"),
-      at("../../server/src/sandbox-worker.ts"),
-      "--asset",
-      asset,
-      "--outfile",
-      executable,
-    ],
-    { cwd: root },
-  )
-  assert.equal(built.exitCode, 0, built.stderr.toString())
-  const run = Bun.spawnSync([executable], { cwd: dir, timeout: 15000 })
-  assert.equal(run.exitCode, 0, run.stderr.toString())
-  assert.equal(run.stdout.toString().trim(), "binary-host")
+  for (const mode of ["jit", "aot"] as const) {
+    const dir = join(root, `isolated-${mode}`)
+    await mkdir(dir)
+    const executable = join(dir, process.platform === "win32" ? `sandbox-${mode}.exe` : `sandbox-${mode}`)
+    const built = Bun.spawnSync(
+      [
+        process.execPath,
+        "build",
+        "--compile",
+        ...(mode === "aot" ? ["--aot"] : []),
+        at("../../server/test/sandbox-binary.ts"),
+        at("../../server/src/sandbox-worker.ts"),
+        "--asset",
+        asset,
+        "--outfile",
+        executable,
+      ],
+      { cwd: root },
+    )
+    assert.equal(built.exitCode, 0, `${mode}: ${built.stderr.toString()}`)
+    const run = Bun.spawnSync([executable], { cwd: dir, timeout: 15000 })
+    assert.equal(run.exitCode, 0, `${mode}: ${run.stderr.toString()}`)
+    assert.equal(run.stdout.toString().trim(), "binary-host", mode)
+  }
 }
 
 async function page(root: string) {

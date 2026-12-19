@@ -1,3 +1,4 @@
+import { laid } from "@effect-tavern/runtime/support/perform.ts"
 import { test } from "vite-plus/test"
 import {
   CardId,
@@ -12,13 +13,13 @@ import {
   StoryId,
 } from "@effect-tavern/runtime/src/ids.ts"
 // The library (src/library.ts) through its own interface, over an in-memory store: stories and their sessions on the
-// cards their rows name, the turn in flight (src/turn.ts), the persona cascade, the vault, routing and its pruning, the
+// cards their rows name, the turn in flight (runtime story-turn.ts), the persona cascade, the vault, routing and its pruning, the
 // fold policy, model listings and probes against local fake upstreams, the card shelf. What the wire makes of it
 // (status codes, SSE, headers) is test/serve.test.ts's.
 import { LLMock } from "@copilotkit/aimock"
 import { fake, fakeText, type Model } from "@effect-tavern/provider"
 import type { Card } from "@effect-tavern/runtime/src/card.ts"
-import { policyFor } from "@effect-tavern/runtime/src/history.ts"
+import { windowBudget } from "@effect-tavern/runtime/src/budget.ts"
 import { makeSession, type Call, type Store } from "@effect-tavern/runtime/src/session.ts"
 import { chat, loadCard, recordingPlayer as player } from "../../runtime/test/cards/index.ts"
 import { defaultAnswer, readStage } from "@effect-tavern/runtime/support/script.ts"
@@ -27,11 +28,12 @@ import assert from "node:assert/strict"
 import { createServer } from "node:http"
 import type { AddressInfo } from "node:net"
 import { open, type Data } from "../src/data.ts"
-import { library, NoModel } from "../src/library.ts"
+import { library } from "../src/library.ts"
+import { NoModel } from "@effect-tavern/provider/src/providers.ts"
 import { InvalidRequest, NoStory } from "../src/errors.ts"
 import { shelf } from "../src/shelf.ts"
 import { openLogbook } from "../src/logbook.ts"
-import { makeTurn, type Out } from "../src/turn.ts"
+import { makeTurn, type Out } from "@effect-tavern/runtime/src/story-turn.ts"
 
 // the localhost upstreams below stay off a shell proxy: through one, a refused socket comes back as the proxy's 502
 process.env.NO_PROXY = "localhost,127.0.0.1"
@@ -64,7 +66,7 @@ test("A card-owned theater can be enabled on the stand with no pack", async () =
   assert.equal(lib.cards.get(card.id).theaters?.find((p) => p.id === "notes")?.on, true)
   assert.equal(lib.cards.list().find((c) => c.id === card.id)?.origin.edited, true)
   await Effect.runPromise(
-    Stream.runDrain(lib.turn(story).start({ kind: "act", parent: null, input: { text: "推开城门。" } })),
+    Stream.runDrain(lib.turn(story).start({ kind: "advance", parent: null, input: { text: "推开城门。" } })),
   )
   const log = lib.session(story).log
   assert.equal(log.nodes.get(log.head!)!.theaters.notes, "N1")
@@ -129,7 +131,9 @@ test("A library over `data` with chat and `other` on its shelf", async () => {
     const story = lib.stories.create(made.id)
     const say = (text: string) =>
       Effect.runPromise(
-        Stream.runDrain(lib.turn(story).start({ kind: "act", parent: lib.session(story).log.head, input: { text } })),
+        Stream.runDrain(
+          lib.turn(story).start({ kind: "advance", parent: lib.session(story).log.head, input: { text } }),
+        ),
       )
     await say("你好")
     assert.deepEqual([phases, lib.session(story).log.nodes.size], [["narrate"], 1])
@@ -176,7 +180,7 @@ test("A library over `data` with chat and `other` on its shelf", async () => {
       ["starter", null, "other"],
     )
     const text = "帮我看这段代码"
-    await Effect.runPromise(Stream.runDrain(lib.turn(bare).start({ kind: "act", parent: null, input: { text } })))
+    await Effect.runPromise(Stream.runDrain(lib.turn(bare).start({ kind: "advance", parent: null, input: { text } })))
     assert.deepEqual(messages, [[{ role: "user", text }]])
     const id = lib.cards.create().id
     lib.cards.save(id, { ...lib.cards.get(id), greetings: [{ note: "从城门说起。" }] })
@@ -227,7 +231,7 @@ test("A library over `data` with chat and `other` on its shelf", async () => {
       }
     }
   }
-  // The turn in flight is the story's (src/turn.ts), crossed in process as the wire crosses it. Three stories, two on one
+  // The turn in flight is the story's (runtime story-turn.ts), crossed in process as the wire crosses it. Three stories, two on one
   // card and one on another, each run a turn at once and each lands. A turn whose only listener goes away runs on to its
   // node; a late `attach` gets the phase and the draft so far, then the live events to the node. A second turn on a busy
   // story is refused. A stop before the first character withdraws (nothing saved, the story free at once), after it the
@@ -246,7 +250,7 @@ test("A library over `data` with chat and `other` on its shelf", async () => {
     const lib = over(data, () => slow)
     const run = (s: Stream.Stream<Out>) => Effect.runPromise(Stream.runCollect(s)).then((es) => [...es])
     const landed = (es: Out[]) => (es.at(-1) as Extract<Out, { kind: "change" }>).node!
-    const act = (text: string) => ({ kind: "act" as const, parent: null, input: { text } })
+    const act = (text: string) => ({ kind: "advance" as const, parent: null, input: { text } })
     const [p, q, r] = [lib.stories.create(chat.id), lib.stories.create(chat.id), lib.stories.create(other.id)]
     const all = await Promise.all([p, q, r].map((id) => run(lib.turn(id).start(act(`story ${id}`)))))
     assert.deepEqual(
@@ -276,29 +280,29 @@ test("A library over `data` with chat and `other` on its shelf", async () => {
     )
     const rest = await run(back.events)
     assert.equal(landed(rest).turn.input.text, "slow")
-    assert.equal(landed(rest).turn.end, "end")
+    assert.equal(landed(rest).turn.proseStatus, "generated")
     assert.deepEqual([t.busy, t.attach(), lib.session(p).log.nodes.size], [null, undefined, 2])
 
-    // stop: before the first character nothing is saved and the story is free at once; after it a `stopped` node lands
+    // stop: the run's node is written before any call, so a stop at once lands it `stopped` with no prose, the stream
+    // ending clean; a stop after the first characters lands them
     const early = run(t.start(act("never")))
-    assert.equal(t.stop(), "withdrawn")
+    assert.equal(t.stop(), "halted")
+    const none = landed(await early)
+    assert.deepEqual([none.turn.input.text, none.turn.proseStatus, none.turn.reply], ["never", "stopped", []])
+    assert.ok(!(await early).some((e) => e.kind === "error"))
     assert.equal(t.busy, null)
-    assert.deepEqual(
-      (await early).filter((e) => e.kind !== "stage" && e.kind !== "run"),
-      [],
-    ) // the stream ends clean, its run named: no prose, no node, no error
-    assert.equal(lib.session(p).log.nodes.size, 2)
+    assert.equal(lib.session(p).log.nodes.size, 3)
     const late = t.start(act("cut"))
     const cut = run(late)
     while (!t.attach()?.draft?.text) await new Promise((f) => setTimeout(f, 5))
     assert.equal(t.stop(), "halted")
     const halted = landed(await cut).turn
-    assert.deepEqual([halted.input.text, halted.end], ["cut", "stopped"])
+    assert.deepEqual([halted.input.text, halted.proseStatus], ["cut", "stopped"])
     assert.equal(t.stop(), null)
-    assert.equal(lib.session(p).log.nodes.size, 3)
+    assert.equal(lib.session(p).log.nodes.size, 4)
 
-    // a failure nobody heard: kept for one attach with its draft, then gone
-    const bad = Effect.runFork(Stream.runDrain(t.start({ kind: "act", input: { text: "lost" } })))
+    // a failure nobody heard: kept for one attach, then gone; the player's line stands on the node it left failed
+    const bad = Effect.runFork(Stream.runDrain(t.start({ kind: "advance", input: { text: "lost" } })))
     await Effect.runPromise(Fiber.interrupt(bad)) // gone before narrate fails
     // a card edit moves no session: the pending error stays for its attach, and every read is on the card as it stands
     const held = lib.session(p)
@@ -310,8 +314,9 @@ test("A library over `data` with chat and `other` on its shelf", async () => {
     const failed = lib.attach(p)
     assert.equal(lib.session(p), held)
     assert.equal(lib.session(p).meta.title, "Final edition")
-    assert.equal(failed?.draft?.input.text, "lost") // nothing landed: the player's line is the draft to take back
-    assert.equal(lib.session(p).log.nodes.size, 3)
+    assert.equal(failed?.draft, null)
+    const lost = lib.session(p).log.nodes.get(lib.session(p).log.head!)!
+    assert.deepEqual([lost.input.text, lost.proseStatus, lib.session(p).log.nodes.size], ["lost", "failed", 5])
     const told = await Effect.runPromise(Stream.runCollect(failed.events))
     assert.deepEqual(
       told.map((e) => e.kind),
@@ -530,7 +535,8 @@ test("The vault: a value goes in once and comes back only as a hint (first six, 
 // Routing: a stage runs on its own pair, else the default's, else the environment's model, else NoModel; `pinned` puts
 // the environment's over the row. A pair that does not resolve fails naming the provider. A disabled provider keeps its
 // pairs (it can be switched back on); a model dropped from its list takes its pairs; a deleted provider takes all.
-// The fold policy follows the narrate pair's model entry, never throwing: no pair, or pinned, is 8000.
+// The window's budget follows the narrate pair's model entry and the player's ceiling, never throwing: no pair, or
+// pinned, holds the default ceiling.
 test("Routing: a stage runs on its own pair, else the default's, else the environment's model, else NoModel", () => {
   const data = open(":memory:")
   data.secrets.put({ id: SecretId.make("k"), name: "K", type: "api_key", value: "v" })
@@ -547,20 +553,31 @@ test("Routing: a stage runs on its own pair, else the default's, else the enviro
   const on = (m: Model) => (m === env ? "env" : (m.model as { modelId: string }).modelId)
   const pair = (model: string) => ({ provider: "relay", model })
   assert.equal(on(lib.model("narrate")), "env")
-  assert.deepEqual(lib.policy(), policyFor())
-  assert.equal(lib.policy().swapCeiling, 48000)
+  assert.deepEqual(lib.budget().budget, windowBudget())
+  assert.equal(lib.budget().budget.ceiling, 48000)
   lib.providers.put(relay)
   lib.routing.write({ default: pair("m"), stages: { lookup: pair("n") } })
   assert.deepEqual([on(lib.model("lookup")), on(lib.model("narrate"))], ["n", "m"])
-  assert.deepEqual([lib.policy(), lib.policy().swapCeiling], [policyFor(16000), 6000]) // a 16k window keeps a positive breathing band
-  lib.routing.write({ default: pair("m"), foldThreshold: 1, stages: { lookup: pair("n") } })
-  assert.equal(lib.policy().swapCeiling, Number.POSITIVE_INFINITY) // 100% disables folding
+  // a 16k model holds half its context for the window, under the default ceiling
+  assert.deepEqual([lib.budget().budget, lib.budget().budget.ceiling], [windowBudget({ contextTokens: 16000 }), 8000])
+  assert.equal(lib.budget().budget.binds, "model")
+  lib.routing.write({ default: pair("m"), budget: { ceiling: 6000 }, stages: { lookup: pair("n") } })
+  assert.deepEqual(
+    [lib.budget().budget.ceiling, lib.budget().budget.binds, lib.budget().budget.from],
+    [6000, "player", "install"],
+  )
+  lib.routing.write({ default: pair("m"), budget: { ceiling: null }, stages: { lookup: pair("n") } })
+  assert.deepEqual([lib.budget().budget.ceiling, lib.budget().budget.binds], [8000, "model"])
+  lib.providers.put({
+    ...relay,
+    models: [{ id: ModelId.make("m"), contextTokens: 1_000_000 }, { id: ModelId.make("n") }],
+  })
+  assert.equal(lib.budget().budget.ceiling, 984_000) // a 1M model, the player leaving it to the model: all of it but the reply's room
   lib.routing.write({ default: pair("m"), stages: { lookup: pair("n") } })
-  lib.providers.put({ ...relay, models: [{ id: ModelId.make("m"), contextTokens: 200000 }, { id: ModelId.make("n") }] })
-  assert.ok(lib.policy().swapCeiling > 0) // a 200k one keeps the tail
+  assert.equal(lib.budget().budget.ceiling, 48000)
   const story = lib.stories.create(chat.id)
   const session = lib.session(story)
-  for (let i = 0; i < 100; i++) session.greet({ text: "opening" })
+  for (let i = 0; i < 100; i++) laid(session, { text: "opening" })
   const read = data.routing.read,
     getProvider = data.providers.get,
     stories = data.stories.list
@@ -590,7 +607,7 @@ test("Routing: a stage runs on its own pair, else the default's, else the enviro
   data.stories.list = stories
   lib.routing.write({ default: pair("m"), stages: { lookup: pair("n") } })
   const pinned = library({ data: stocked(data, chat), model, pinned: true })
-  assert.deepEqual([on(pinned.model("lookup")), pinned.policy().swapCeiling], ["env", 48000])
+  assert.deepEqual([on(pinned.model("lookup")), pinned.budget().budget.ceiling], ["env", 48000])
   assert.throws(() => library({ data: stocked(open(":memory:"), chat) }).model("narrate"), NoModel)
 
   lib.providers.put({ ...relay, enabled: false })
@@ -825,7 +842,7 @@ test("Stopping or skipping a slow record keeps the prose; a skip broadcasts the 
     )
     const done = Effect.runPromise(
       Stream.runCollect(
-        T.start({ kind: "act", input: { text: "wait" } }).pipe(
+        T.start({ kind: "advance", input: { text: "wait" } }).pipe(
           Stream.tap((e) =>
             Effect.sync(() => {
               if (e.kind === "stage" && e.phase === "record") entered()
@@ -850,7 +867,8 @@ test("Stopping or skipping a slow record keeps the prose; a skip broadcasts the 
   }
 })
 
-// A dynamic passage narrates after its parent has settled. A skip of the parent's passage cuts its narration.
+// A dynamic passage narrates after its parent has settled. Its node is written before it narrates, committing the
+// parent's passage: a skip of that passage then has nothing to decline and is refused, and the passage lands.
 test("A dynamic passage narrates after its parent has settled", async () => {
   const S = makeSession({
     card: { ...chat, passages: [{ when: { all: [] }, note: "New chapter" }] },
@@ -861,23 +879,24 @@ test("A dynamic passage narrates after its parent has settled", async () => {
   let skipped: number | undefined
   const events = await Effect.runPromise(
     Stream.runCollect(
-      T.start({ kind: "act", input: { text: "go" } }).pipe(
+      T.start({ kind: "advance", input: { text: "go" } }).pipe(
         Stream.tap((e) =>
           Effect.sync(() => {
             const parent = e.kind === "stage" && e.phase === "narrate" ? e.draft?.parent : undefined
             if (parent === undefined || parent === null || skipped !== undefined) return
             skipped = parent
-            Effect.runFork(Stream.runDrain(T.start({ kind: "skipStage", node: parent, stage: "passage" })))
+            assert.equal(S.log.nodes.get(parent)?.stages?.passage?.status, "committed")
+            assert.throws(() => T.start({ kind: "skipStage", node: parent, stage: "passage" }), { _tag: "tavern/Busy" })
           }),
         ),
       ),
     ),
   )
   assert.ok(skipped !== undefined)
-  assert.equal(S.log.nodes.get(NodeId.make(skipped))?.stages?.passage?.status, "skipped")
-  assert.ok(events.some((e) => e.kind === "change" && e.node?.turn.stages?.passage?.status === "skipped"))
+  assert.equal(S.log.nodes.get(NodeId.make(skipped))?.stages?.passage?.status, "committed")
+  assert.ok(events.some((e) => e.kind === "change" && e.node?.turn.passage && e.node.turn.proseStatus === "generated"))
   assert.equal(T.busy, null)
-  assert.equal(S.log.nodes.size, 1)
+  assert.equal(S.log.nodes.size, 2)
 })
 
 // Lookup uses the saved decision connection on the next turn, including after a configuration edit.
@@ -899,10 +918,10 @@ test("lookup reads the current decision connection and files its fallback call",
   } as const
   lib.decision.write({ ...dec, secret: key.id })
   const id = lib.stories.create(guarded.id)
-  const checks = async (parent: number | null) => {
+  const checks = async (parent: NodeId | null) => {
     const es = [
       ...(await Effect.runPromise(
-        Stream.runCollect(lib.turn(id).start({ kind: "act", parent, input: { text: "go" } })),
+        Stream.runCollect(lib.turn(id).start({ kind: "advance", parent, input: { text: "go" } })),
       )),
     ]
     const node = es.flatMap((e) => (e.kind === "change" && e.node ? [e.node.id] : [])).at(-1)!

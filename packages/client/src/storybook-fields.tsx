@@ -1,12 +1,12 @@
-// Workshop Memory (Dreaming) toggle and lightweight external Storybook mount row + modal (#343).
+// The workshop's lightweight external Storybook mount row + modal (#343).
 // Deliberately no visual graph editor or free-text textarea: clicking the row opens a drop/file modal aligned with ImportCardDialog.
 import type { Card } from "@effect-tavern/runtime/src/card.ts"
 import type { CardId } from "@effect-tavern/runtime/src/ids.ts"
-import { lint, type Diagnostic } from "@effect-tavern/runtime/src/lint.ts"
+import type { Diagnostic } from "@effect-tavern/runtime/src/lint.ts"
 import { decodeStorybook, storybookSummary, type StorybookSpec } from "@effect-tavern/runtime/src/storybook.ts"
 import { Button } from "@ui-sdk/solid/button"
-import { createEffect, createMemo, createSignal, Show } from "solid-js"
-import { dialogHandle, Modal, Switch } from "./controls.tsx"
+import { createEffect, createSignal, Show } from "solid-js"
+import { dialogHandle, Modal } from "./controls.tsx"
 import { locale, t } from "./i18n.ts"
 import { Export, Next, Trash } from "./icons.tsx"
 import { cardOf, type Manuscript } from "./manuscript.ts"
@@ -28,15 +28,17 @@ const parseStorybookFile = async (file: File): Promise<StorybookSpec | null> => 
   }
 }
 
-const storybookErrors = (candidate: Card): Diagnostic[] =>
-  lint(candidate).filter(
+const storybookErrors = async (candidate: Card): Promise<Diagnostic[]> => {
+  const { lint } = await import("@effect-tavern/runtime/src/lint.ts")
+  return lint(candidate).filter(
     (d) => d.level === "error" && (d.rule.startsWith("storybook") || d.path.startsWith("storybook")),
   )
+}
 
 const formatDiagnostics = (errors: readonly Diagnostic[]): string =>
   errors.map((d) => `${d.path}: ${d.message}`).join("\n")
 
-export const MemoryAndStorybookFields = (props: {
+export const StorybookFields = (props: {
   cardId: CardId
   card?: Card | null
   manuscript: Manuscript
@@ -66,10 +68,23 @@ export const MemoryAndStorybookFields = (props: {
 
   const baseCard = (): Card => props.card ?? { id: props.cardId, fiction: [], greetings: [], lore: [], guard: [] }
 
-  const attachedLines = createMemo(() => {
-    if (!props.manuscript.storybook) return ""
-    return formatDiagnostics(storybookErrors(cardOf(baseCard(), props.manuscript)))
-  })
+  const [attachedLines, setAttachedLines] = createSignal("")
+  createEffect(
+    () => (props.manuscript.storybook ? cardOf(baseCard(), props.manuscript) : null),
+    (candidate) => {
+      if (!candidate) {
+        setAttachedLines("")
+        return
+      }
+      let cancelled = false
+      void storybookErrors(candidate).then((errors) => {
+        if (!cancelled) setAttachedLines(formatDiagnostics(errors))
+      })
+      return () => {
+        cancelled = true
+      }
+    },
+  )
 
   const shownRefusal = (): RefusalNote | null =>
     refused() ?? (attachedLines() ? { text: t("workshop.storybookInvalid"), lines: attachedLines() } : null)
@@ -87,7 +102,8 @@ export const MemoryAndStorybookFields = (props: {
         setRefused({ text: t("workshop.storybookInvalid") })
         return
       }
-      const errors = storybookErrors(cardOf(baseCard(), { ...props.manuscript, storybook: spec }))
+      const errors = await storybookErrors(cardOf(baseCard(), { ...props.manuscript, storybook: spec }))
+      if (run !== seq) return
       if (errors.length) {
         setRefused({ text: t("workshop.storybookInvalid"), lines: formatDiagnostics(errors) })
         return
@@ -124,16 +140,6 @@ export const MemoryAndStorybookFields = (props: {
 
   return (
     <>
-      <section aria-labelledby="workshop-dreaming" class="workshop-toggle-section">
-        <div class="workshop-head flex items-center justify-between min-h-control-sm pl-0.5">
-          <h2 id="workshop-dreaming">{t("workshop.dreaming")}</h2>
-          <Switch
-            label={t("workshop.dreaming")}
-            on={props.manuscript.dreaming}
-            onFlip={() => props.write((m) => ({ ...m, dreaming: !m.dreaming }))}
-          />
-        </div>
-      </section>
       <section aria-labelledby="workshop-storybook" class="workshop-toggle-section">
         <div class="workshop-head flex items-center justify-between gap-2 min-h-control-sm pl-0.5">
           <h2 id="workshop-storybook" class="flex-none">

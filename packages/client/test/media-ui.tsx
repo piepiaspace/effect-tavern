@@ -25,7 +25,12 @@ import { App } from "../src/App.tsx"
 import { t } from "../src/i18n.ts"
 import { boot, showCard, toReader } from "../src/pages.ts"
 import { openSettings } from "../src/settings-navigation.ts"
-import { apply, dismiss, log, openStreams, packs, page, path, registry, stories, working } from "../src/store.ts"
+import { apply, dismiss } from "../src/story-events.ts"
+import { log, openStreams, working } from "../src/turn-state.ts"
+import { packs, stories } from "../src/library.ts"
+import { page } from "../src/tab-state.ts"
+import { path } from "../src/reading-line.ts"
+import { registry } from "../src/atom.ts"
 import { fetchCards, fetchNodes, fetchPacks, pendingPackWrite, putPack, pickStoryPack } from "../src/wire.ts"
 import { turn } from "../src/turn.ts"
 import { timelineNode } from "./fixtures.ts"
@@ -1006,17 +1011,17 @@ const runPhaseTwo = async (isDesktop: boolean) => {
   // A committed turn can spend several frames on automatic products before its choices appear.
   const longTurn = {
     ...timelineNode(1, 0, "对岸灯火渐近。\n\n".repeat(32)),
-    latestContext: registry.get(log).nodes.get(NodeId.make(0))?.latestContext,
+    state: registry.get(log).nodes.get(NodeId.make(0))?.state,
   }
   registry.set(openStreams, 1)
   apply({ kind: "stage", phase: "record" })
-  apply({ kind: "change", head: NodeId.make(1), node: longTurn })
+  apply({ kind: "change", revision: "r.1", head: NodeId.make(1), node: longTurn })
   const scroll = document.querySelector<HTMLElement>(".scroll")!
   await quiet()
   scroll.scrollTop = scroll.scrollHeight
   await quiet()
   const withChoices = { ...longTurn, theater: { options: ["招呼船家", "点灯", "登岸", "等候"] } }
-  apply({ kind: "change", head: NodeId.make(1), node: withChoices })
+  apply({ kind: "change", revision: "r.1", head: NodeId.make(1), node: withChoices })
   await quiet()
   check(
     !document.querySelector("#node-1 .options, .head-actions[data-node-id='1'] .options"),
@@ -1033,7 +1038,12 @@ const runPhaseTwo = async (isDesktop: boolean) => {
     "a reader at the bottom follows the late choices",
   )
 
-  apply({ kind: "change", head: NodeId.make(2), node: { ...longTurn, id: NodeId.make(2), parent: NodeId.make(1) } })
+  apply({
+    kind: "change",
+    revision: "r.1",
+    head: NodeId.make(2),
+    node: { ...longTurn, id: NodeId.make(2), parent: NodeId.make(1) },
+  })
   apply({
     kind: "attach",
     runId: null,

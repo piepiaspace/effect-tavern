@@ -17,16 +17,9 @@ import { ask, dialogHandle, Modal, ToList, type Pane } from "./controls.tsx"
 import { Export, Import, Sync, Trash } from "./icons.tsx"
 import { type Key, t } from "./i18n.ts"
 import { removeCard } from "./pages.ts"
-import {
-  cards,
-  characterCards,
-  depots,
-  registry,
-  stories,
-  type DepotView,
-  type Origin,
-  type ShelfCard,
-} from "./store.ts"
+import { cards, characterCards, depots, stories } from "./library.ts"
+import { registry } from "./atom.ts"
+import type { DepotView, Origin, CardRow as ShelfCard } from "@effect-tavern/runtime/src/library.ts"
 import { fileMb, STRUCTURED_MB, StructuredFileDrop } from "./structured-file-drop.tsx"
 import { addDepot, cardFile, importCard, importLink, onDownload, pullCard, removeDepot, viewDepot } from "./wire.ts"
 

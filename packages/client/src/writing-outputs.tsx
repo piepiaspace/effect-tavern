@@ -17,7 +17,8 @@ import { Next, Prev } from "./icons.tsx"
 import { t } from "./i18n.ts"
 import { KIND_LABEL, productKind } from "./pack.ts"
 import { openSettings } from "./settings-navigation.ts"
-import { card, cardTitle, packs } from "./store.ts"
+import { card } from "./card-view.ts"
+import { cardTitle, packs } from "./library.ts"
 
 export type Output = CardView["layer"]["theaters"][number]
 

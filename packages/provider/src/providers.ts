@@ -17,7 +17,7 @@ export const ModelEntry = Schema.Struct({
   format: Schema.optionalKey(Format), // over the provider's defaultFormat
   effort: Schema.optionalKey(Schema.Literals(["off", "low", "medium", "high", "max"])),
   maxOutputTokens: Schema.optionalKey(Schema.Number),
-  contextTokens: Schema.optionalKey(Schema.Number), // the narrate model's sets the fold budget (runtime history.ts `policyFor`)
+  contextTokens: Schema.optionalKey(Schema.Number), // the narrate model's bounds the window (runtime budget.ts `windowBudget`)
   capabilities: Schema.optionalKey(
     Schema.Struct({
       tools: Schema.optionalKey(Schema.Boolean),

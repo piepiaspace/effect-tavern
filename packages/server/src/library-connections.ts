@@ -1,0 +1,402 @@
+// The install's connections: the providers and the vault's keys, the routing row that pairs each stage with a
+// (provider, model) and the hat it wears, and the decision model; and what they resolve to, read from the tables on
+// every call so an edit is in force from the next request: the model a stage runs on (the routing row's pair, the
+// stage's own or the default; a stage the row does not name runs on the environment's model, dev.ts, and `pinned` puts
+// that over the row, MODEL=fake), the window's budget the narrate model and the player's ceiling make, and the probes a
+// settings page sends. A pair that does not resolve (provider gone, disabled, no key, no endpoint) fails that request
+// naming the provider. A hat is the player's, worn where the routing puts it (`Routing.hat`, `stageHats`): deleting
+// one takes it off the routing (`pruneHat`), and a provider's delete or a model it no longer lists takes its pairs off.
+import type { Fetch } from "@effect-tavern/provider/src/connection.ts"
+import {
+  bind,
+  connection,
+  ConnectionError,
+  probeDecision,
+  type CompileOptions,
+  type DecisionConfig,
+  type BoundDecision,
+  listModels,
+  plan,
+  text,
+  secretType,
+  secretView,
+  type Connection,
+  type Format,
+  type ListedModel,
+  type Model,
+  type ModelEntry,
+  type Probe,
+  type Provider,
+  type Secret,
+  type Trace,
+} from "@effect-tavern/provider"
+import { mask, modelError, ModelError } from "@effect-tavern/provider"
+/** No pair for the stage and no environment model. Its `code` rides the stream's `error` event (serve.ts), so the client
+ *  offers its way into Settings → 默认模型 without reading the message; a pair with no connection (providers.ts
+ *  `ConnectionError`) rides it the same way, into Settings → 服务商, and every other failure by its fault code. */
+import { NoModel } from "@effect-tavern/provider/src/providers.ts"
+import { windowBudget, type WindowBudget, type WindowSetting } from "@effect-tavern/runtime/src/budget.ts"
+import type { RouteModels } from "@effect-tavern/runtime/src/capabilities/router.ts"
+import { Hat, hatToolProblem, normalizeHatDelivery } from "@effect-tavern/runtime/src/fragment.ts"
+import { HatId, ModelId, SecretId, type ProviderId } from "@effect-tavern/runtime/src/ids.ts"
+import { uniqueAssetName } from "@effect-tavern/runtime/src/library.ts"
+import type { Pair, Phase, Routing } from "@effect-tavern/runtime/src/session.ts"
+import { Effect, Schema } from "effect"
+import { decodeStoredHat } from "./checkpoint.ts"
+import { decisionConnection, modelEntry } from "./connections.ts"
+import type { Data } from "./data.ts"
+import { InvalidRequest } from "./errors.ts"
+import { outbound } from "./proxy-host.ts"
+import { readInput } from "./request-input.ts"
+
+export const decodeHat = Schema.decodeUnknownSync(Hat)
+/** The environment's model for a stage the routing row does not name (dev.ts). */
+export type EnvModel = (phase: Phase, onExchange?: CompileOptions["onExchange"]) => Model
+
+export const connections = ({ data, env, pinned }: { data: Data; env: EnvModel | undefined; pinned: boolean }) => {
+  /** The fetch a connection goes out through: its own proxy, else the install's (proxy-host.ts). */
+  const network =
+    (c: { proxy?: string | false }): Fetch =>
+    (input, init) =>
+      outbound(input, init, c.proxy ?? data.network.read() ?? undefined)
+  const routing = (): Routing => (data.routing.read() as Routing | undefined) ?? {}
+  const providerOf = (id: string): Provider => {
+    const p = data.providers.get(id)
+    if (!p) throw new ConnectionError({ code: "provider-missing", message: `no provider ${id}` })
+    return p
+  }
+  const secretOf = (id?: SecretId) => (id === undefined ? undefined : data.secrets.get(id))
+  const decision = (): DecisionConfig | undefined => data.decision.read() as DecisionConfig | undefined
+  /** The hat id a routed phase wears: narrate + review stages (polish, record) only; an explicit null opts out
+   *  of the main hat, undefined inherits it, and non-hat stages stay bare. */
+  const hatFor = (r: Routing, phase: Phase | "author"): string | undefined => {
+    if (phase !== "narrate" && phase !== "polish" && phase !== "record") return undefined
+    const stageHat = r.stages ? r.stageHats?.[phase] : undefined
+    return stageHat === null ? undefined : (stageHat ?? r.hat)
+  }
+  const routedEntry = (pair: Pair) => {
+    const p = providerOf(pair.provider)
+    return { p, m: modelEntry(p, pair.model) }
+  }
+  const connectDecision = (config: DecisionConfig, options?: CompileOptions) =>
+    decisionConnection(config, { providerOf, secretOf, network }).connect(options)
+  /** A pair as the session runs it: the flattened connection, bound, wearing the routing's hat. */
+  const resolve = (pair: Pair, hatId: string | undefined, onExchange?: CompileOptions["onExchange"]): Model => {
+    const { p, m } = routedEntry(pair)
+    const conn = connection(p, m, secretOf(p.secret))
+    return bind(hatId !== undefined ? { ...conn, hat: hatId } : conn, { onExchange, fetch: network(conn) })
+  }
+  const activeRouting = () => (pinned ? {} : routing())
+  /** The decision model as a run binds it, when the setting is on. */
+  const boundDecision = (onExchange?: CompileOptions["onExchange"]): BoundDecision | undefined => {
+    const c = decision()
+    if (!c?.enabled) return undefined
+    // Both native and LLM modes resolve lazily on decide(): inspecting mode or modelId never reads the vault,
+    // and broken connections report through the same ModelError surface regardless of mode.
+    return {
+      mode: c.mode,
+      modelId: c.mode === "native" ? c.model.trim() : c.target.model,
+      connection: c.mode === "native" ? JSON.stringify([c.driver, c.url, c.secret]) : c.target.provider,
+      decide: (state, questions, options) =>
+        Effect.suspend(() => {
+          try {
+            return connectDecision(c, { onExchange }).model.decide(state, questions, options)
+          } catch (cause) {
+            if (!(cause instanceof ConnectionError)) throw cause
+            return Effect.fail(modelError(cause))
+          }
+        }),
+    }
+  }
+  /** The models a capability called alone runs on: each call on its stage's route, as a story's would be; every call
+   *  on the route of the stage `route` names; or every call on `pair`, a model a provider here lists (wearing the
+   *  routing's hat for the stage). The keys stay here: a caller names, it never hands in. */
+  const capabilityModels = ({ route, pair }: { route?: Phase; pair?: Pair } = {}): RouteModels => {
+    const decided = boundDecision()
+    return {
+      model: (phase) => (pair ? resolve(pair, hatFor(activeRouting(), route ?? phase)) : model(route ?? phase)),
+      ...(decided && { decision: decided }),
+      hat,
+    }
+  }
+  const model = (phase: Phase | "author", onExchange?: CompileOptions["onExchange"]): Model => {
+    const r = activeRouting()
+    const pair = r.stages?.[phase] ?? r.default
+    if (pair) return resolve(pair, hatFor(r, phase), onExchange)
+    if (!env) throw new NoModel()
+    return env(phase === "author" ? "record" : phase, onExchange)
+  }
+  /** The window's budget (runtime budget.ts) off the narrate pair's entry and the player's ceiling, read on every fold;
+   *  never throwing (`GET /nodes` folds on a fresh install too): no pair, no entry, or pinned, the default model. The
+   *  routing row and the providers as the caller read them; `story`: the story's own ceiling, none for the install's. */
+  const budgetIn = (
+    r: Routing,
+    provider: (id: string) => Provider | undefined,
+    story?: WindowSetting | null,
+  ): WindowBudget => {
+    const pair = pinned ? undefined : (r.stages?.narrate ?? r.default)
+    const m = pair && provider(pair.provider)?.models.find((x) => x.id === pair.model)
+    return windowBudget(m || {}, { install: r.budget, story })
+  }
+  /** The routing row without the pairs `keep` refuses; written only when something went. */
+  const prune = (keep: (pair: Pair) => boolean) => {
+    const r = routing()
+    const stages = Object.entries(r.stages ?? {}).filter(([, v]) => v && keep(v))
+    const lost = (r.default && !keep(r.default)) || stages.length !== Object.keys(r.stages ?? {}).length
+    if (!lost) return
+    const { default: main, stages: _, ...rest } = r
+    data.routing.write({
+      ...rest,
+      ...(main && keep(main) && { default: main }),
+      ...(r.stages && { stages: Object.fromEntries(stages) }),
+    })
+  }
+  /** Clear a deleted hat id from the routing row; written only when it was referenced. */
+  const pruneHat = (id: string) => {
+    const r = routing()
+    const stageHats = Object.entries(r.stageHats ?? {}).filter(([, v]) => v !== id)
+    const lost = r.hat === id || stageHats.length !== Object.keys(r.stageHats ?? {}).length
+    if (!lost) return
+    const { hat, stageHats: _, ...rest } = r
+    data.routing.write({
+      ...rest,
+      ...(hat !== undefined && hat !== id && { hat }),
+      ...(stageHats.length > 0 && { stageHats: Object.fromEntries(stageHats) }),
+    })
+  }
+  /** A provider probed whether or not it is enabled (the player tests before switching it on), on a model entry of its
+   *  own or a bare id, with the one fetch traced. */
+  const probe = (id: string, m: ModelEntry) => {
+    const p = providerOf(id)
+    return connection({ ...p, enabled: true }, m, secretOf(p.secret))
+  }
+  /** One request through `c` as a Probe: the fetch's trace (the last one, when ai-sdk retried; status 0 when nothing
+   *  answered), or `url` with status 0 when it never got to a fetch. `code` is the first socket error code down the
+   *  cause chain (ai-sdk wraps the fetch error, call.ts wraps that). */
+  const probed = async (
+    formats: Format[],
+    url: string,
+    go: (onTrace: (t: Trace) => void) => Promise<unknown>,
+  ): Promise<Probe> => {
+    let trace: Trace | undefined
+    const onTrace = (t: Trace) => void (trace = t)
+    let error: string | undefined
+    let code: string | undefined
+    try {
+      await go(onTrace)
+    } catch (e) {
+      error = e instanceof Error ? e.message : String(e)
+      for (let x: unknown = e, i = 0; x instanceof Error && i < 6; x = x.cause, i++) {
+        const c = (x as { code?: unknown }).code
+        if (typeof c === "string" && c) {
+          code = c
+          break
+        }
+      }
+    }
+    const { url: sent, method, status, ms } = trace ?? { url, method: "GET", status: 0, ms: 0 }
+    return {
+      formats,
+      url: sent,
+      method,
+      status,
+      ms,
+      ok: error === undefined,
+      ...(code && { code }),
+      ...(error !== undefined && { error }),
+    }
+  }
+  /** The format a listed model goes under, when the listing says it is not on the provider's default protocol and an
+   *  endpoint the provider has is on one it names; otherwise none (the default, or nothing known). */
+  const formatFor = (p: Provider, formats: Format[] | undefined): Format | undefined =>
+    formats && !formats.includes(p.defaultFormat) ? formats.find((f) => p.endpoints[f]?.url.trim()) : undefined
+  /** Where a provider lists models: one group per distinct listing URL over every endpoint it has (two formats on
+   *  one address are one group, under the default format's auth), the default's first. What the listing and the
+   *  connectivity probe both walk, so they never disagree on which endpoints exist. Throws on a bad configuration. */
+  const listings = (id: string): Array<{ url: string; formats: Format[]; c: Connection }> => {
+    const p = providerOf(id)
+    const formats = (Object.keys(p.endpoints) as Format[]).filter((f) => p.endpoints[f]?.url.trim())
+    const ordered = [p.defaultFormat, ...formats.filter((f) => f !== p.defaultFormat)]
+    const byUrl = new Map<string, { url: string; formats: Format[]; c: Connection }>()
+    for (const f of ordered) {
+      const c = probe(id, { id: ModelId.make(""), format: f })
+      const url = plan(c.format, c.endpoint).models
+      const g = byUrl.get(url) ?? { url, formats: [], c }
+      g.formats.push(f)
+      byUrl.set(url, g)
+    }
+    return [...byUrl.values()]
+  }
+  const listHats = (): Hat[] => data.hats.list().map(normalizeHatDelivery)
+  const hat = (id: string) => {
+    const found = data.hats.get(id)
+    return found ? normalizeHatDelivery(found) : undefined
+  }
+  const checkedHat = (value: unknown, decode = decodeHat) => {
+    const h = normalizeHatDelivery(readInput(decode, value))
+    const problem = hatToolProblem(h)
+    if (problem) throw new InvalidRequest({ message: `hat "${h.name}": ${problem}` })
+    return h
+  }
+  return {
+    pinned,
+    network,
+    activeRouting,
+    routedEntry,
+    secretOf,
+    hatFor,
+    hat,
+    checkedHat,
+    model,
+    boundDecision,
+    capabilityModels,
+    budgetIn,
+    /** The budget as the tables hold it now: the install's, or with `story` that story's ceiling over it. */
+    budget: (story?: WindowSetting | null): WindowBudget => budgetIn(routing(), (id) => data.providers.get(id), story),
+    /** The install's default model as the routing has it, "provider / model" (the narrate stage's when no default is
+     *  set); none when nothing is routed. Never throws: a pair whose provider is gone still names its ids. */
+    defaultModel: (): string | undefined => {
+      const r = routing()
+      const pair = r.default ?? r.stages?.narrate
+      if (!pair) return undefined
+      const p = data.providers.get(pair.provider)
+      return `${p?.name || pair.provider} / ${pair.model}`
+    },
+    hats: {
+      list: listHats,
+      /** Written under a name no other hat holds (library.ts `uniqueAssetName`): a colliding one is numbered, the same
+       *  hat rewritten keeps its own. A delivery tool name not every model accepts is refused in plain words. */
+      put: (h: Hat): Hat[] => {
+        const existing = data.hats.list()
+        const hat = checkedHat(
+          h,
+          Schema.is(HatId)(h.id) || !existing.some((old) => old.id === h.id) ? decodeHat : decodeStoredHat,
+        )
+        return data.hats.putAndList({ ...hat, name: uniqueAssetName(existing, h.name, h.id) }).map(normalizeHatDelivery)
+      },
+      del: (id: string) => {
+        data.hats.del(id)
+        pruneHat(id)
+      },
+    },
+    /** The vault as the wire lists it: never a value (that is `value`, one key on request). A provider naming a deleted secret has no key. */
+    secrets: {
+      list: () => data.secrets.list().map(secretView),
+      /** The type is the caller's (the vault's own menu), else read off the key (`secretType`). */
+      add: (s: Omit<Secret, "id" | "type"> & { type?: Secret["type"] }) => {
+        const made = { id: SecretId.make(crypto.randomUUID()), ...s, type: s.type ?? secretType(s.value) }
+        data.secrets.put(made)
+        return secretView(made)
+      },
+      /** A name or type changed, and the value when one is given (a retyped key); the hint follows it, and so does
+       *  the type when the caller gave none: the key says what it is. */
+      set: (id: SecretId, s: { name: string; type?: Secret["type"]; value?: string }) => {
+        const old = data.secrets.get(id)
+        if (!old) throw new InvalidRequest({ message: `no secret ${id}` })
+        const type = s.type ?? (s.value !== undefined ? secretType(s.value) : old.type)
+        data.secrets.put({ ...old, name: s.name, type, ...(s.value !== undefined && { value: s.value }) })
+      },
+      del: data.secrets.del,
+      /** The one key that leaves: GET /secrets/<id>/value, the owner's reveal or copy. */
+      value: (id: SecretId): string | undefined => data.secrets.get(id)?.value,
+    },
+    providers: {
+      list: data.providers.list,
+      /** Written; a routing pair on a model it no longer lists is cleared (a disabled provider's pairs stay: it can be
+       *  switched back on). */
+      put: (p: Provider) => {
+        data.providers.put(p)
+        prune((pair) => pair.provider !== p.id || p.models.some((m) => m.id === pair.model))
+      },
+      /** Gone, and from the routing: a stage that ran on it follows the default again, or the environment's model. */
+      del: (id: ProviderId) => {
+        data.providers.del(id)
+        prune((pair) => pair.provider !== id)
+      },
+      /** The provider's model list from every endpoint it has (`listings`), merged by id in listing order, each with
+       *  the format it goes under when it is off the default (`formatFor`). A model's formats are what its listing
+       *  says (`supported_endpoints`), else the formats of the endpoint that listed it: a model only the OpenAI host
+       *  lists goes under openai-compatible without the gateway's field. A listing that fails is left out while
+       *  another answers (the connectivity tag names it); all failing is the first's error. Read only: the sync
+       *  drawer writes the format into the entries it adds, and offers to on the ones already there. */
+      models: async (id: string): Promise<ListedModel[]> => {
+        const p = providerOf(id)
+        const groups = listings(id)
+        const got = await Promise.allSettled(groups.map((g) => listModels(g.c, { fetch: network(g.c) })))
+        const merged = new Map<ModelId, Format[]>()
+        got.forEach((r, i) => {
+          if (r.status !== "fulfilled") return
+          for (const m of r.value) {
+            const formats = m.formats ?? groups[i].formats
+            merged.set(ModelId.make(m.id), [...new Set([...(merged.get(ModelId.make(m.id)) ?? []), ...formats])])
+          }
+        })
+        if (!merged.size) {
+          const failed = got.find((r) => r.status === "rejected")
+          if (failed) {
+            const cause: unknown = failed.reason
+            const message = cause instanceof Error ? cause.message : String(cause)
+            throw new ModelError({ message, cause, fault: { code: "upstream", message: mask(message) } })
+          }
+        }
+        return [...merged].map(([id, formats]) => {
+          const format = formatFor(p, formats)
+          return { id, ...(format && { format }) }
+        })
+      },
+      /** Minimal requests, each a Probe (a completed probe is one whatever it found; what throws here is the provider's
+       *  configuration: no key, no endpoint, a bad URL). With a model, one request for a short answer using the model's
+       *  own format and settings (no effort override, no ceiling but the entry's own). Without, the listing from every endpoint the provider has: one request per distinct listing
+       *  URL (two formats on one address share a probe, sent under the default format's auth), the default's first. */
+      test: async (id: string, model?: string): Promise<Probe[]> => {
+        const p = providerOf(id)
+        if (model !== undefined) {
+          const c = probe(id, p.models.find((m) => m.id === model) ?? { id: ModelId.make(model) })
+          return [
+            await probed([c.format], plan(c.format, c.endpoint, c.model).generate, async (onTrace) => {
+              const failed = await Effect.runPromise(
+                text(bind(c, { onTrace, fetch: network(c) }), [{ role: "user", content: "Hi" }]).pipe(
+                  Effect.match({ onFailure: (e) => e, onSuccess: () => undefined }),
+                ),
+              )
+              if (failed) throw failed
+            }),
+          ]
+        }
+        return Promise.all(
+          listings(id).map((g) =>
+            probed(g.formats, g.url, (onTrace) => listModels(g.c, { onTrace, fetch: network(g.c) })),
+          ),
+        )
+      },
+    },
+    routing: { read: routing, write: data.routing.write },
+    /** The decision setting owns the native connection or points at an explicitly selected provider/model. */
+    decision: {
+      read: decision,
+      write: (c: DecisionConfig) => data.decision.write(c),
+      /** The model, when it is switched on and has what it needs; what is missing throws, naming it. */
+      model: (o?: CompileOptions): BoundDecision => {
+        const c = decision()
+        if (!c?.enabled) throw new InvalidRequest({ message: "decision model: not enabled" })
+        return connectDecision(c, o).model
+      },
+      /** One minimal real request (a yes/no question about one word) as a Probe, enabled or not; a 400's worth of
+       *  configuration (nothing saved, no key, no model) throws instead. */
+      test: async () => {
+        const c = decision()
+        if (!c) throw new InvalidRequest({ message: "decision model: not configured" })
+        let trace: (t: Trace) => void = () => {}
+        const { model, url } = connectDecision(c, { onTrace: (t) => trace(t) })
+        const result = await probed([], url, async (onTrace) => {
+          trace = onTrace
+          const failed = await Effect.runPromise(
+            probeDecision(model).pipe(Effect.match({ onFailure: (e) => e, onSuccess: () => undefined })),
+          )
+          if (failed) throw failed
+        })
+        return { ...result, mode: model.mode, model: model.modelId }
+      },
+    },
+  }
+}

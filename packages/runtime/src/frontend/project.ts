@@ -1,12 +1,23 @@
 import type { MediaVariantTarget, NodeMedia } from "../media.ts"
+import type { EmptyStory } from "../api.ts"
 import type { TimelineNode } from "../projection.ts"
-import type { TurnEnd } from "../stage-state.ts"
-import { fieldMeta, type CompiledState, type FieldMeta } from "../state.ts"
+import type { Revision } from "../revision.ts"
+import type { Phase } from "../session.ts"
+import type { CompiledState } from "../state.ts"
+import { fieldMeta, type FieldMeta } from "../state-meta.ts"
 import type { Catalog, Theater } from "../theater.ts"
-import type { FrontendSnapshot, FrontendStatus, ResolvedMediaItem, StageTurnEntry } from "./protocol.ts"
+import { historyWindow, readerLine } from "./history.ts"
+import type {
+  CommittedTurnView,
+  FrontendSnapshot,
+  FrontendStatus,
+  InFlightDraftView,
+  ResolvedMediaItem,
+} from "./protocol.ts"
 import {
   effectiveResidency,
   effectiveSurface,
+  mountsOnEmpty,
   resolveFrame,
   viewApplies,
   viewMount,
@@ -22,58 +33,81 @@ export interface ViewMountContext {
   readonly applicableViews?: readonly string[]
 }
 
+const mountableViews = (
+  views: readonly ViewSpec[] | undefined,
+  at: ViewMountContext,
+  match: (v: ViewSpec) => boolean,
+): readonly ViewSpec[] =>
+  views?.length
+    ? views.filter(
+        (v) =>
+          match(v) && viewMount(v, { applies: viewApplies(v, at), head: at.head, theater: at.theater }) === undefined,
+      )
+    : []
+
 /** Inline views that should mount at a specific turn node (excludes `dock` and `stage`). */
 export const eligibleInlineViews = (
   views: readonly ViewSpec[] | undefined,
   at: ViewMountContext,
-): readonly ViewSpec[] => {
-  if (!views?.length) return []
-  return views.filter((v) => {
-    if (effectiveSurface(v) !== "inline") return false
-    return viewMount(v, { applies: viewApplies(v, at), head: at.head, theater: at.theater }) === undefined
-  })
-}
+): readonly ViewSpec[] => mountableViews(views, at, (v) => effectiveSurface(v) === "inline")
 
 /** Inline views mounted on a turn node excluding `latest` (which lives in the stable tail slot). */
 export const eligibleNodeViews = (views: readonly ViewSpec[] | undefined, at: ViewMountContext): readonly ViewSpec[] =>
-  eligibleInlineViews(views, at).filter((v) => effectiveResidency(v) !== "latest")
+  mountableViews(views, at, (v) => effectiveSurface(v) === "inline" && effectiveResidency(v) !== "latest")
 
 /** Inline `latest` views that should mount in the stable tail slot at the active branch head. */
 export const eligibleLatestViews = (
   views: readonly ViewSpec[] | undefined,
   at: Omit<ViewMountContext, "head">,
-): readonly ViewSpec[] => {
-  if (!views?.length) return []
-  return views.filter((v) => {
-    if (effectiveSurface(v) !== "inline" || effectiveResidency(v) !== "latest") return false
-    return viewMount(v, { applies: viewApplies(v, at), head: true, theater: at.theater }) === undefined
-  })
-}
+): readonly ViewSpec[] =>
+  mountableViews(
+    views,
+    { ...at, head: true },
+    (v) => effectiveSurface(v) === "inline" && effectiveResidency(v) === "latest",
+  )
 
-/** Persistent `dock` or `stage` views active at the branch head. */
+/** Persistent `dock`, `stream` or `stage` views active at the branch head. */
 export const eligibleSurfaceViews = (
   views: readonly ViewSpec[] | undefined,
-  surface: "dock" | "stage",
+  surface: "dock" | "stream" | "stage",
   at: Omit<ViewMountContext, "head">,
-): readonly ViewSpec[] => {
-  if (!views?.length) return []
-  return views.filter((v) => {
-    if (effectiveSurface(v) !== surface) return false
-    return viewMount(v, { applies: viewApplies(v, at), head: true, theater: at.theater }) === undefined
-  })
-}
+): readonly ViewSpec[] => mountableViews(views, { ...at, head: true }, (v) => effectiveSurface(v) === surface)
 
-/** Theater IDs claimed by any mounted view at the given node (including active dock/stage on head). */
+/** The `dock`, `stream` or `stage` views that mount on an empty story (`mountsOnEmpty`); `applicableViews`: the
+ *  guarded views whose `when` holds on the card's starting state (`StoryTimeline.empty`). */
+export const eligibleEmptyViews = (
+  views: readonly ViewSpec[] | undefined,
+  surface: "dock" | "stream" | "stage",
+  at: { readonly applicableViews?: readonly string[] },
+): readonly ViewSpec[] =>
+  (views ?? []).filter((v) => effectiveSurface(v) === surface && mountsOnEmpty(v) && viewApplies(v, at))
+
+/** The `dock`, `stream` or `stage` views the reader mounts where its story stands: at the head node, or with none (an
+ *  empty story) the ones that mount there. Every host asks this one question (client shell, CLI preview). */
+export const eligibleHeadViews = (
+  views: readonly ViewSpec[] | undefined,
+  surface: "dock" | "stream" | "stage",
+  at: {
+    readonly head: Omit<ViewMountContext, "head"> | undefined
+    readonly empty?: EmptyStory
+  },
+): readonly ViewSpec[] =>
+  at.head ? eligibleSurfaceViews(views, surface, at.head) : eligibleEmptyViews(views, surface, at.empty ?? {})
+
+/** Theater IDs claimed by any mounted view at the given node (including an active dock, stream or stage on head). With a
+ *  stream drawing the reading flow at the head, no inline view mounts there to claim one. */
 export const claimedNodeTheaters = (
   views: readonly ViewSpec[] | undefined,
   at: ViewMountContext,
 ): ReadonlySet<string> => {
   const claimed = new Set<string>()
   if (!views?.length) return claimed
+  const streamed = at.head && eligibleSurfaceViews(views, "stream", at).length > 0
   for (const v of views) {
     if (!v.consumes?.length) continue
     const surface = effectiveSurface(v)
     if (surface !== "inline" && !at.head) continue
+    if (surface === "inline" && streamed) continue
     if (viewMount(v, { applies: viewApplies(v, at), head: at.head, theater: at.theater }) === undefined) {
       for (const id of v.consumes) claimed.add(id)
     }
@@ -89,6 +123,16 @@ export interface ProjectMediaInput {
   readonly resolveUrl?: (catalog: string, item: string) => string | undefined
 }
 
+const EMPTY_CATALOGS: Readonly<Record<string, Readonly<Record<string, ResolvedMediaItem>>>> = {}
+const catalogMapCache = new WeakMap<
+  readonly Catalog[],
+  {
+    readonly resolver: unknown
+    readonly nodeId: number
+    readonly map: Readonly<Record<string, Readonly<Record<string, ResolvedMediaItem>>>>
+  }
+>()
+
 export const projectFrontendMedia = ({
   catalogs,
   nodeMedia,
@@ -99,20 +143,31 @@ export const projectFrontendMedia = ({
   const resolveFor = (target: MediaVariantTarget): string | undefined =>
     resolveTarget ? resolveTarget(target) : resolveUrl?.(target.catalog, target.item)
 
-  const catalogMap: Record<string, Record<string, ResolvedMediaItem>> = {}
-  for (const cat of catalogs ?? []) {
-    const items: Record<string, ResolvedMediaItem> = {}
-    for (const item of cat.items) {
-      const src = resolveFor({ kind: "illustration", nodeId, catalog: cat.id, item: item.id })
-      items[item.id] = {
-        id: item.id,
-        label: item.label ?? item.id,
-        ...(src !== undefined ? { src } : {}),
-        ...(item.aspect !== undefined ? { aspect: item.aspect } : {}),
-        ...(item.focus !== undefined ? { focus: [item.focus[0], item.focus[1]] as const } : {}),
+  const resolver = resolveTarget ?? resolveUrl
+  let catalogMap: Readonly<Record<string, Readonly<Record<string, ResolvedMediaItem>>>> = EMPTY_CATALOGS
+  if (catalogs?.length) {
+    const hit = catalogMapCache.get(catalogs)
+    if (hit && hit.resolver === resolver && hit.nodeId === nodeId) {
+      catalogMap = hit.map
+    } else {
+      const built: Record<string, Record<string, ResolvedMediaItem>> = {}
+      for (const cat of catalogs) {
+        const items: Record<string, ResolvedMediaItem> = {}
+        for (const item of cat.items) {
+          const src = resolveFor({ kind: "illustration", nodeId, catalog: cat.id, item: item.id })
+          items[item.id] = {
+            id: item.id,
+            label: item.label ?? item.id,
+            ...(src !== undefined ? { src } : {}),
+            ...(item.aspect !== undefined ? { aspect: item.aspect } : {}),
+            ...(item.focus !== undefined ? { focus: [item.focus[0], item.focus[1]] as const } : {}),
+          }
+        }
+        built[cat.id] = items
       }
+      catalogMapCache.set(catalogs, { resolver, nodeId, map: built })
+      catalogMap = built
     }
-    catalogMap[cat.id] = items
   }
 
   const portraits: Record<string, ResolvedMediaItem> = {}
@@ -152,20 +207,15 @@ export interface ProjectSnapshotInput {
   readonly latest: boolean
   readonly interactive: boolean
   readonly status: FrontendStatus
+  readonly revision: Revision
   readonly state: unknown
   readonly derived?: Readonly<Record<string, unknown>>
   readonly meta?: Readonly<Record<string, FieldMeta>>
-  readonly theaters?: Readonly<Record<string, unknown>>
-  readonly turn: {
-    readonly id: number | null
-    readonly number: number
-    readonly heading?: string
-    readonly input?: { readonly text: string; readonly note?: string }
-    readonly prose?: string
-    readonly events?: readonly string[]
-    readonly end?: TurnEnd
-  }
-  readonly history?: readonly StageTurnEntry[]
+  readonly turn: CommittedTurnView | null
+  readonly draft?: InFlightDraftView | null
+  /** The whole committed line up to `turn`, for a view that declares `history`: the host cuts its window and keeps
+   *  it by deltas (history.ts). */
+  readonly history?: readonly CommittedTurnView[]
   readonly names?: Readonly<Record<string, string>>
   readonly media?: FrontendSnapshot["media"]
   readonly composer?: { readonly text: string; readonly note: string }
@@ -173,32 +223,24 @@ export interface ProjectSnapshotInput {
 }
 
 export const projectFrontendSnapshot = (input: ProjectSnapshotInput): FrontendSnapshot => {
-  const surface = effectiveSurface(input.view)
-  const theaters = input.theaters ?? {}
   const singleConsumed = input.view.consumes?.length === 1 ? input.view.consumes[0] : undefined
+  const value = singleConsumed !== undefined ? input.turn?.theaters[singleConsumed] : undefined
   return {
     view: {
       id: input.view.id,
-      surface,
+      surface: effectiveSurface(input.view),
       latest: input.latest,
       interactive: input.interactive,
     },
+    revision: input.revision,
     status: input.status,
     state: input.state ?? {},
     derived: input.derived ?? {},
     meta: input.meta ?? {},
-    theaters,
-    ...(singleConsumed !== undefined ? { value: theaters[singleConsumed] } : {}),
-    turn: {
-      id: input.turn.id,
-      number: input.turn.number,
-      ...(input.turn.heading !== undefined ? { heading: input.turn.heading } : {}),
-      input: input.turn.input ?? { text: "" },
-      prose: input.turn.prose ?? "",
-      events: input.turn.events ?? [],
-      ...(input.turn.end !== undefined ? { end: input.turn.end } : {}),
-    },
-    ...(surface === "stage" && input.history !== undefined ? { history: input.history } : {}),
+    ...(value !== undefined && { value }),
+    turn: input.turn,
+    draft: input.draft ?? null,
+    ...(input.history !== undefined && { history: input.history }),
     names: input.names ?? {},
     media: input.media ?? { portraits: {}, catalogs: {} },
     composer: input.composer ?? { text: "", note: "" },
@@ -206,37 +248,76 @@ export const projectFrontendSnapshot = (input: ProjectSnapshotInput): FrontendSn
   }
 }
 
+/** A view's snapshot where a story stands, as every host assembles it (the client's reader, the CLI preview, an SDK
+ *  host): on a node, its state, derived and media; on an empty story (no node), the starting state the story's timeline
+ *  gives (`empty`), else the state's initial. */
+export interface SnapshotAtInput extends Omit<ProjectSnapshotInput, "state" | "derived" | "meta" | "media"> {
+  readonly node: TimelineNode | undefined
+  readonly compiledState?: CompiledState
+  readonly empty?: EmptyStory
+  readonly catalogs?: readonly Catalog[]
+  /** A catalog item's address for the page (projectFrontendMedia). */
+  readonly resolveTarget?: (target: MediaVariantTarget) => string | undefined
+}
+export const snapshotAt = ({ node, compiledState, empty, catalogs, resolveTarget, ...rest }: SnapshotAtInput) => {
+  const state = node ? (node.state ?? {}) : (empty?.state ?? compiledState?.initial ?? {})
+  return projectFrontendSnapshot({
+    ...rest,
+    state,
+    derived: node ? (node.derived ?? {}) : (empty?.derived ?? {}),
+    meta: compiledState ? fieldMeta(compiledState, state) : {},
+    media: projectFrontendMedia({
+      catalogs,
+      nodeMedia: node?.media,
+      ...(node && { nodeId: node.id }),
+      ...(resolveTarget && { resolveTarget }),
+    }),
+  })
+}
+
+/** The run in flight as a view sees it: under `parentId` at the floor after `parentNumber` (0 for a root), its node
+ *  once `pending` is written (`history.ts` `readerLine`), with what that node's facts emitted and told so far. */
+export const inFlightDraft = (input: {
+  readonly runId: string
+  readonly phase: Phase
+  readonly parentId: number | null
+  readonly parentNumber: number
+  readonly input: { readonly text: string; readonly note?: string }
+  readonly text: string
+  readonly pending?: TimelineNode
+}): InFlightDraftView => ({
+  runId: input.runId,
+  parentId: input.parentId,
+  targetNumber: input.parentNumber + 1,
+  phase: input.phase,
+  input: { text: input.input.text, ...(input.input.note ? { note: input.input.note } : {}) },
+  text: input.text,
+  nodeId: input.pending?.id ?? null,
+  events: input.pending?.events ?? [],
+  told: input.pending?.told ?? [],
+})
+
 /**
  * Shared interactivity rule across GUI and CLI: only active head persistent views
- * (`latest`, `dock`, `stage`) accept RPC actions. Per-turn (`turn`/`past`) inline views are read-only.
+ * (`latest`, `dock`, `stream`, `stage`) accept RPC actions. Per-turn (`turn`/`past`) inline views are read-only.
  */
 export const isViewInteractive = (
   view: Pick<ViewSpec, "surface" | "residency" | "consumes">,
   at: { readonly head: boolean; readonly busy?: boolean },
 ): boolean => at.head && !at.busy && (effectiveSurface(view) !== "inline" || effectiveResidency(view) === "latest")
 
-/** Projects a branch's timeline nodes into the stage view's `history` entries. */
-export const toStageHistory = (nodes: readonly TimelineNode[]): readonly StageTurnEntry[] =>
-  nodes.map((n, i) => ({
-    id: n.id,
-    number: i + 1,
-    ...(n.heading !== undefined ? { heading: n.heading } : {}),
-    input: { text: n.input?.text ?? "", ...(n.input?.note ? { note: n.input.note } : {}) },
-    prose: n.prose,
-    theaters: n.theater,
-    events: n.events ?? [],
-  }))
-
 export interface FrontendPreviewInput {
   readonly views: readonly ViewSpec[]
-  readonly node: TimelineNode
+  /** The turn read; none for an empty story, read on the card's starting state before its first turn. */
+  readonly node?: TimelineNode
   readonly theaters: readonly Theater[]
   readonly compiledState: CompiledState
   readonly names: Readonly<Record<string, string>>
   readonly catalogs?: readonly Catalog[]
   readonly head: boolean
-  readonly opening?: boolean
   readonly history?: readonly TimelineNode[]
+  /** The empty story's guarded views that hold (`StoryTimeline.empty`), read for an empty story. */
+  readonly empty?: EmptyStory
 }
 
 export interface FrontendViewReport {
@@ -244,7 +325,7 @@ export interface FrontendViewReport {
   readonly label?: string
   /** Where the view mounts and the box it gets there (`resolveFrame`). */
   readonly frame: ResolvedFrame
-  /** Which turns an inline view mounts on; a dock or a stage reads the newest turn and has none. */
+  /** Which turns an inline view mounts on; a dock, a stream or a stage reads the newest turn and has none. */
   readonly residency?: ViewResidency
   readonly consumes: readonly string[]
   readonly eligible: boolean
@@ -253,57 +334,58 @@ export interface FrontendViewReport {
   readonly snapshot?: FrontendSnapshot
 }
 
+/** A preview has no story behind it: its snapshots name no revision a write could be checked against. */
+const PREVIEW_REVISION = "preview"
+
+/** Each view at a node, or on an empty story (no `node`), as the reader mounts it: by the predicates the client's shell
+ *  reads (`viewMount`, `mountsOnEmpty`), a stage taking the reader from every other view and a stream the reading flow
+ *  from the inline ones. */
 export const previewFrontendViews = (input: FrontendPreviewInput): readonly FrontendViewReport[] => {
-  const media = projectFrontendMedia({
-    catalogs: input.catalogs,
-    nodeMedia: input.node.media,
-  })
-  const state = input.node.latestContext?.state ?? input.node.state ?? {}
-  const derived = input.node.latestContext?.derived ?? input.node.derived ?? {}
-  const meta = fieldMeta(input.compiledState, state)
-  const historyNodes = input.history ?? [input.node]
-  const stageHistory = toStageHistory(historyNodes)
-  const turnNumber = historyNodes.length
+  const node = input.node
+  const { line } = readerLine(input.history ?? (node ? [node] : []), undefined, { catalogs: input.catalogs ?? [] })
+  const turn = line.at(-1) ?? null
+  const head = node ? input.head : true
+  const empty = input.empty ?? {}
 
   const evaluated = input.views.map((view) => {
     const surface = effectiveSurface(view)
     const residency = effectiveResidency(view)
-    const applies = viewApplies(view, input.node)
-    const baseReason = viewMount(view, { applies, head: input.head, theater: input.node.theater })
+    const baseReason: MountReason | undefined = node
+      ? viewMount(view, { applies: viewApplies(view, node), head, theater: node.theater })
+      : !mountsOnEmpty(view)
+        ? "not-on-empty"
+        : viewApplies(view, empty)
+          ? undefined
+          : "guard-false"
     return { view, surface, residency, eligible: baseReason === undefined, baseReason }
   })
 
-  const hasActiveStage = evaluated.some((e) => e.surface === "stage" && e.eligible)
+  const staged = evaluated.some((e) => e.surface === "stage" && e.eligible)
+  const streamed = evaluated.some((e) => e.surface === "stream" && e.eligible)
 
   return evaluated.map(({ view, surface, residency, eligible, baseReason }) => {
     const reason: MountReason | undefined =
-      baseReason ?? (hasActiveStage && surface !== "stage" ? "stage-takeover" : undefined)
+      baseReason ??
+      (staged && surface !== "stage"
+        ? "stage-takeover"
+        : streamed && surface === "inline"
+          ? "stream-takeover"
+          : undefined)
     const mounted = reason === undefined
     const snapshot = mounted
-      ? projectFrontendSnapshot({
+      ? snapshotAt({
           view,
-          latest: input.head,
-          interactive: isViewInteractive(view, { head: input.head }),
+          node,
+          compiledState: input.compiledState,
+          ...(input.empty && { empty: input.empty }),
+          ...(input.catalogs && { catalogs: input.catalogs }),
+          latest: head,
+          interactive: isViewInteractive(view, { head }),
           status: { phase: "idle", busy: false, streaming: false, runId: null },
-          state,
-          derived,
-          meta,
-          theaters: input.node.theater,
-          turn: {
-            id: input.node.id,
-            number: turnNumber,
-            heading: input.node.heading,
-            input: {
-              text: input.node.input?.text ?? "",
-              ...(input.node.input?.note ? { note: input.node.input.note } : {}),
-            },
-            prose: input.node.prose,
-            events: input.node.events ?? [],
-            end: input.node.end,
-          },
-          ...(surface === "stage" ? { history: stageHistory } : {}),
+          revision: PREVIEW_REVISION,
+          turn,
+          ...(view.history !== undefined && { history: historyWindow(line, view.history) }),
           names: input.names,
-          media,
         })
       : undefined
     return {
@@ -323,7 +405,7 @@ export const previewFrontendViews = (input: FrontendPreviewInput): readonly Fron
 /** A view's place and box as an author reads it: `inline/turn, height 168px`, `side dock, width 340px, weight 1`,
  *  `stage`. */
 export const formatPlacement = (frame: ResolvedFrame, residency?: ViewResidency): string => {
-  if (frame.surface === "stage") return "stage"
+  if (frame.surface === "stage" || frame.surface === "stream") return frame.surface
   if (frame.surface === "inline")
     return `inline/${residency}, ${"aspect" in frame ? `aspect ${Number(frame.aspect.toFixed(3))}` : `height ${frame.height}px`}`
   const extent = "width" in frame ? `width ${frame.width}px` : `height ${frame.height}px`

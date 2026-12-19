@@ -33,6 +33,8 @@ export interface World {
   readonly terminal?: { readonly in: boolean; readonly err: boolean }
   /** One line the person types (stdin), the question already on stderr; undefined at the end of input. */
   readonly ask?: () => Promise<string | undefined>
+  /** All of stdin, to its end (a capability's input). */
+  readonly stdin?: () => Promise<string>
   /** Ends a running `tavern start` (a test's); otherwise the process's SIGINT and SIGTERM. */
   readonly signal?: AbortSignal
 }
@@ -62,6 +64,11 @@ declare const TAVERN_ASSET: string | undefined
 export const version: string = typeof TAVERN_VERSION === "string" && TAVERN_VERSION ? TAVERN_VERSION : "dev"
 /** Running as the compiled binary (its modules live under Bun's `$bunfs` or Windows `/~BUN/`), not from source. */
 export const compiled = import.meta.url.includes("$bunfs") || import.meta.url.includes("/~BUN/")
+/** The compiled binary's root (`/$bunfs/root`, `B:\~BUN\root` on Windows), where its assets are embedded: a module's own
+ *  directory is the root only when one entry is compiled, and `bin/` or `src/` under it when two are. None from
+ *  source. */
+export const bundleRoot = (path: string): string | undefined =>
+  /^(.*?[\\/](?:\$bunfs|~BUN)[\\/]root)(?=[\\/]|$)/.exec(path)?.[1]
 /** Stamped at compile beside the version (`--define TAVERN_ASSET='"tavern-android"'`, release/targets.ts). */
 const asset = typeof TAVERN_ASSET === "string" && TAVERN_ASSET ? TAVERN_ASSET : undefined
 
@@ -103,6 +110,7 @@ export const processWorld = (): World => {
     self,
     terminal: { in: process.stdin.isTTY === true, err: process.stderr.isTTY === true },
     ask: askStdin,
+    stdin: () => Bun.stdin.text(),
   }
 }
 

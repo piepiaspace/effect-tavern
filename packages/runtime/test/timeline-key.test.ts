@@ -1,3 +1,4 @@
+import { laid } from "../support/perform.ts"
 import { it } from "@effect/vitest"
 import { fake } from "@effect-tavern/provider"
 import { Effect, Schema } from "effect"
@@ -60,16 +61,22 @@ const model = fake((o) => defaultAnswer(readStage(o), { inner: "心声", options
 
 // greet, act, act with the standing face invoked, a swipe of it (a branch), and one more act on the swipe
 const played = makeSession({ card, rows: () => rows, model: () => model })
-const root = played.greet(card.greetings[0]).node!
-const first = await Effect.runPromise(outcome(played.act(root.id, { text: "上船" })))
-const invoked = await Effect.runPromise(outcome(played.act(first.id, { text: "讲讲规矩", invoke: [pin] })))
-const swiped = await Effect.runPromise(outcome(played.swipe(invoked.id)))
-await Effect.runPromise(outcome(played.act(swiped.id, { text: "开船" })))
+const root = laid(played, card.greetings[0]).node!
+const first = await Effect.runPromise(
+  outcome(played.perform({ kind: "advance", parent: root.id, input: { text: "上船" } })),
+)
+const invoked = await Effect.runPromise(
+  outcome(played.perform({ kind: "advance", parent: first.id, input: { text: "讲讲规矩", invoke: [pin] } })),
+)
+const swiped = await Effect.runPromise(outcome(played.perform({ kind: "swipe", node: invoked.id })))
+await Effect.runPromise(outcome(played.perform({ kind: "advance", parent: swiped.id, input: { text: "开船" } })))
 const story = Log.snapshot(played.log)
 const replay = (c: Card, r: Rows) =>
   makeSession({ card: c, rows: () => r, model: () => model, store: { read: () => story, write: () => {} } })
 
-const base = { key: timelineKey(card, rows), timeline: replay(card, rows).timeline() }
+// a timeline less its revision, the holder's clock (each replay counts its own)
+const told = (s: ReturnType<typeof replay>) => ({ ...s.timeline(), revision: "" })
+const base = { key: timelineKey(card, rows), timeline: told(replay(card, rows)) }
 
 it("the played story exercises what the timeline projects", () => {
   const nodes = base.timeline.nodes
@@ -77,7 +84,7 @@ it("the played story exercises what the timeline projects", () => {
   assert.ok(nodes.some((n) => n.invocations.some((c) => c.resourceId === pin && c.title === "老艄公的规矩")))
   assert.ok(nodes.some((n) => n.theater.inner === "心声"))
   assert.ok(nodes.some((n) => n.media?.illustrations?.length))
-  assert.ok(nodes.some((n) => n.latestContext))
+  assert.ok(nodes.some((n) => n.state))
 })
 
 // ───────── stripped: the key and the timeline both stand ─────────
@@ -167,7 +174,7 @@ it.effect.prop(
     Effect.sync(() => {
       const changed = mutate(m)
       assert.equal(timelineKey(changed.card, changed.rows), base.key)
-      assert.deepEqual(replay(changed.card, changed.rows).timeline(), base.timeline)
+      assert.deepEqual(told(replay(changed.card, changed.rows)), base.timeline)
     }),
   { arbitrary: { runs: 40 } },
 )

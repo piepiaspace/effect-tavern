@@ -22,22 +22,12 @@ import {
   startFreeChat,
   toHome,
 } from "../src/pages.ts"
-import {
-  activeOf,
-  card,
-  cards,
-  focus,
-  FREE_CHAT_ID,
-  homeDrafts,
-  isHome,
-  layer,
-  log,
-  page,
-  registry,
-  stories,
-  type StoryRow,
-  tabs,
-} from "../src/store.ts"
+import { activeOf, focus, homeDrafts, isHome, layer, page, tabs } from "../src/tab-state.ts"
+import { card } from "../src/card-view.ts"
+import { cards, stories } from "../src/library.ts"
+import { FREE_CHAT_ID, type StoryRow } from "@effect-tavern/runtime/src/library.ts"
+import { log } from "../src/turn-state.ts"
+import { registry } from "../src/atom.ts"
 import { add } from "../src/tabs.ts"
 import { getPromptTreeMemory, openPromptTree, patchPromptTreeMemory } from "../src/prompt-tree-state.ts"
 import { fetchCard, fetchCardOf, fetchNodes } from "../src/wire.ts"
@@ -350,7 +340,7 @@ test("Free chat from home (#209): lazily ensures the built-in free-chat card onc
     ],
     ["reader", FREE_CHAT_ID, 100, 1],
   )
-  assert.deepEqual(sentActions, [{ story: "100", action: { kind: "act", input: { text: "你好" } } }])
+  assert.deepEqual(sentActions, [{ story: "100", action: { kind: "advance", input: { text: "你好" } } }])
   await toHome()
   asked.length = 0
   assert.equal(await startFreeChat("再来一段"), true)
@@ -363,7 +353,7 @@ test("Free chat from home (#209): lazily ensures the built-in free-chat card onc
     ],
     ["reader", FREE_CHAT_ID, 101, 0],
   )
-  assert.deepEqual(sentActions.at(-1), { story: "101", action: { kind: "act", input: { text: "再来一段" } } })
+  assert.deepEqual(sentActions.at(-1), { story: "101", action: { kind: "advance", input: { text: "再来一段" } } })
 })
 
 test("Switching tabs while POST /stories is in flight: new active tab stays on home", async () => {
@@ -394,7 +384,7 @@ test("Switching tabs while POST /stories is in flight: new active tab stays on h
   )
   const boundOrigin = registry.get(tabs).list.find((t) => t.id === originId)!
   assert.deepEqual([boundOrigin.story, boundOrigin.card, boundOrigin.page], [102, FREE_CHAT_ID, "reader"])
-  assert.deepEqual(sentActions.at(-1), { story: "102", action: { kind: "act", input: { text: "切页前发出的话" } } })
+  assert.deepEqual(sentActions.at(-1), { story: "102", action: { kind: "advance", input: { text: "切页前发出的话" } } })
 })
 
 test("Deleting the active free-chat story returns the tab to home rather than an empty CardPage", async () => {

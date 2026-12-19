@@ -22,10 +22,8 @@ const makeTurn = (id: number, parent: number | null, text: string, prose: string
   input: { text, ...(note !== undefined && { note }) },
   deliveries: [],
   read: [],
-  end: "end",
+  proseStatus: "generated",
   reply: [{ type: "text", text: prose }],
-  patches: [],
-  events: [],
   theaters: {},
 })
 
@@ -168,6 +166,120 @@ test("SQLite StoryEvidencePort isolates by (storyId, anchorNodeId) with FTS5 & s
   }
 })
 
+test("a history window carries what each turn told, from SQLite as from memory, as the model transcript does", () => {
+  const data = open(":memory:")
+  try {
+    const cardId = CardId.make("c-told")
+    data.cards.put(stubCard(cardId, "Told"), stubFacets, { via: "file" })
+    const act = (narrative: string[]) => ({
+      kind: "act" as const,
+      seed: 1,
+      type: "step",
+      patches: [],
+      events: [],
+      narrative,
+    })
+    const turns: Turn[] = [
+      makeTurn(0, null, "", "The bridge."),
+      // prose: what its action told before it and the acts after it; its facts stand in the prose
+      {
+        ...makeTurn(1, 0, "Cross", "You cross."),
+        pre: { patches: [], events: [], narrative: ["The planks hold."] },
+        facts: "Crossed.",
+        amendments: [act(["A gull lands."]), { kind: "setField", patches: [] }],
+      },
+      // no prose: its facts are its scene
+      {
+        ...makeTurn(2, 1, "", ""),
+        reply: [],
+        proseStatus: "omitted",
+        facts: "The tide turns.",
+        amendments: [act(["Fog."])],
+      },
+      // a purely internal step tells nothing
+      { ...makeTurn(3, 2, "", ""), reply: [], proseStatus: "omitted" },
+    ]
+    const story = writeTree(data, cardId, turns, NodeId.make(3))
+    const req = { anchorNodeId: NodeId.make(3), aroundNodeId: NodeId.make(2), before: 2, after: 1 }
+    const fromSqlite = data.evidence(story).readHistoryWindow(req)
+    const fromMemory = createMemoryEvidencePort(() =>
+      Log.of<Turn>({ nodes: turns, head: NodeId.make(3) }),
+    ).readHistoryWindow(req)
+    assert.deepEqual(
+      fromSqlite.turns.map((t) => [Number(t.nodeId), t.told]),
+      [
+        [0, undefined],
+        [1, ["The planks hold.", "A gull lands."]],
+        [2, ["The tide turns.", "Fog."]],
+        [3, undefined],
+      ],
+    )
+    assert.deepEqual(fromSqlite.turns, fromMemory.turns)
+  } finally {
+    data.close()
+  }
+})
+
+test("history search reads what a turn told, from SQLite as from memory, and the stories' search finds a step with no prose", () => {
+  const data = open(":memory:")
+  try {
+    const cardId = CardId.make("c-told-search")
+    data.cards.put(stubCard(cardId, "Told"), stubFacets, { via: "file" })
+    const act = (narrative: string[]) => ({
+      kind: "act" as const,
+      seed: 1,
+      type: "step",
+      patches: [],
+      events: [],
+      narrative,
+    })
+    const turns: Turn[] = [
+      makeTurn(0, null, "", "The bridge."),
+      {
+        ...makeTurn(1, 0, "Cross", "You cross."),
+        pre: { patches: [], events: [], narrative: ["The planks hold."] },
+        facts: "Crossed over.",
+        amendments: [act(["A gull lands."])],
+      },
+      // no prose: what it told is all there is of it
+      {
+        ...makeTurn(2, 1, "", ""),
+        reply: [],
+        proseStatus: "omitted",
+        facts: "The tide turns.",
+        amendments: [act(["起雾了。"])],
+      },
+      { ...makeTurn(3, 2, "", ""), reply: [], proseStatus: "omitted" },
+    ]
+    const story = writeTree(data, cardId, turns, NodeId.make(3))
+    const memory = createMemoryEvidencePort(() => Log.of<Turn>({ nodes: turns, head: NodeId.make(3) }))
+    const search = (query: string) => {
+      const req = { anchorNodeId: NodeId.make(3), query }
+      const fromSqlite = data.evidence(story).searchHistory(req)
+      assert.deepEqual(fromSqlite, memory.searchHistory(req), query)
+      return fromSqlite.hits.map((h) => [Number(h.nodeId), h.kind, h.snippet])
+    }
+    assert.deepEqual(search("tide"), [[2, "told", "The tide turns.\n起雾了。"]])
+    assert.deepEqual(search("起雾"), [[2, "told", "The tide turns.\n起雾了。"]]) // a short query scans
+    // every term in one field or across them: the snippet from the first that holds them all
+    assert.deepEqual(search("planks gull"), [[1, "told", "The planks hold.\nA gull lands."]])
+    assert.deepEqual(search("cross planks"), [[1, "input", "Cross"]])
+    // facts beside prose are the prose's: not told, not found
+    assert.deepEqual(search("over"), [])
+    const hits = data.stories.search(cardId, "tide")
+    assert.deepEqual(
+      hits.map(({ kind, text, count }) => [kind, text, count]),
+      [["told", "The tide turns.\n起雾了。", 1]],
+    )
+    assert.deepEqual(
+      data.stories.search(cardId, "雾").map((h) => h.kind),
+      ["told"],
+    )
+  } finally {
+    data.close()
+  }
+})
+
 test("SQLite v25 migration strips residual memory: resources from node deliveries and input.invoke", () => {
   const dir = mkdtempSync(join(tmpdir(), "tavern-v25-"))
   const file = join(dir, "library.db")
@@ -196,16 +308,14 @@ test("SQLite v25 migration strips residual memory: resources from node deliverie
         },
       ],
       read: [],
-      end: "end",
+      proseStatus: "generated",
       reply: [{ type: "text", text: "hello" }],
-      patches: [],
-      events: [],
       theaters: {},
     }
     rawDb
       .query("insert into node (story, id, parent, json) values (?, ?, ?, ?)")
       .run(storyId, 0, null, JSON.stringify(legacyNode))
-    rawDb.exec("alter table story drop column dreaming; pragma user_version = 24")
+    rawDb.exec("alter table story drop column policy; alter table story drop column budget; pragma user_version = 24")
     rawDb.close()
 
     // Re-open to trigger v25 migration
@@ -219,7 +329,7 @@ test("SQLite v25 migration strips residual memory: resources from node deliverie
       upgraded.close()
     }
     const checkDb = new Database(file)
-    assert.equal(checkDb.query("pragma user_version").values()[0][0], 32)
+    assert.equal(checkDb.query("pragma user_version").values()[0][0], 33)
     checkDb.close()
   } finally {
     rmSync(dir, { recursive: true, force: true })

@@ -1,9 +1,15 @@
 import { Schema } from "effect"
 import { Cond } from "../cond.ts"
-import { ProductId } from "../ids.ts"
 import type { Theater } from "../theater.ts"
 
-export const ViewSurface = Schema.Literals(["inline", "dock", "stage"])
+// Card validation needs the ProductId brand, but importing its schema here would pull the runtime ID module into the
+// browser bundle. Keep this wire-level spelling aligned with ids.ts's storedId contract.
+const ProductIdSchema = Schema.String.check(Schema.isMinLength(1), Schema.isTrimmed()).pipe(Schema.brand("ProductId"))
+
+/** Where a view mounts. `inline`: a box in the reading flow. `dock`: a panel beside it. `stream`: the reading flow
+ *  itself, one document in its place that stays mounted across turns while the host keeps its top bar, composer and
+ *  docks. `stage`: the whole reader. */
+export const ViewSurface = Schema.Literals(["inline", "dock", "stream", "stage"])
 export type ViewSurface = typeof ViewSurface.Type
 
 export const ViewResidency = Schema.Literals(["latest", "past", "turn"])
@@ -11,6 +17,12 @@ export type ViewResidency = typeof ViewResidency.Type
 
 export const DockSlot = Schema.Literals(["side", "top", "bottom"])
 export type DockSlot = typeof DockSlot.Type
+
+/** What the host keeps around a stage while it owns the reader. `default`: its own top bar and side rail.
+ *  `minimal`: a small floating capsule alone (the run in flight and its stop, the inspector, the way back to the
+ *  native reader). */
+export const StageChrome = Schema.Literals(["default", "minimal"])
+export type StageChrome = typeof StageChrome.Type
 
 const FramePx = Schema.Finite.check(Schema.isGreaterThan(0))
 const ASPECT = /^\s*(\d+(?:\.\d+)?)\s*\/\s*(\d+(?:\.\d+)?)\s*$/
@@ -44,15 +56,26 @@ export const ViewFrame = Schema.Struct({
 })
 export type ViewFrame = typeof ViewFrame.Type
 
+/** How much of the line a view reads (`FrontendSnapshot.history`): its last `n` turns, or all of it, in its first
+ *  snapshot; after that it is kept by `history:delta` and may reach further back with `tavern.earlier`. */
+export const ViewHistory = Schema.Union([Schema.Int.check(Schema.isGreaterThan(0)), Schema.Literal("all")])
+export type ViewHistory = typeof ViewHistory.Type
+
 export const ViewSpec = Schema.Struct({
-  id: ProductId,
+  id: ProductIdSchema,
   label: Schema.optionalKey(Schema.String),
   surface: Schema.optionalKey(ViewSurface),
   dock: Schema.optionalKey(DockSlot),
   frame: Schema.optionalKey(ViewFrame),
   residency: Schema.optionalKey(ViewResidency),
+  /** A stage's alone (`StageChrome`). */
+  chrome: Schema.optionalKey(StageChrome),
+  /** Whether a dock, stream or stage mounts on an empty story (no turn yet), reading the card's starting state with
+   *  `turn: null`. Unsaid, it does not (`mountsOnEmpty`). */
+  mountOnEmpty: Schema.optionalKey(Schema.Boolean),
+  history: Schema.optionalKey(ViewHistory),
   when: Schema.optionalKey(Cond),
-  consumes: Schema.optionalKey(Schema.Array(ProductId)),
+  consumes: Schema.optionalKey(Schema.Array(ProductIdSchema)),
   html: Schema.String,
   css: Schema.optionalKey(Schema.String),
   script: Schema.optionalKey(Schema.String),
@@ -63,14 +86,18 @@ export const effectiveSurface = (v: Pick<ViewSpec, "surface">): ViewSurface => v
 
 export const effectiveDock = (v: Pick<ViewSpec, "dock">): DockSlot => v.dock ?? "side"
 
+export const effectiveChrome = (v: Pick<ViewSpec, "chrome">): StageChrome => v.chrome ?? "default"
+
 /** The box a view mounts in, wherever it mounts (client, CLI, any SDK host): an inline box spans the reader column and
  *  is `height` tall, or `aspect` of that width; a side dock is a `width` column, a top or bottom dock a `height` band,
- *  each sharing its slot by `weight`; a stage fills what the host gives it. */
+ *  each sharing its slot by `weight`; a stream fills the reading flow's place and a stage the reader, as the host
+ *  gives them. */
 export type ResolvedFrame =
   | { readonly surface: "inline"; readonly height: number }
   | { readonly surface: "inline"; readonly aspect: number }
   | { readonly surface: "dock"; readonly dock: "side"; readonly width: number; readonly weight: number }
   | { readonly surface: "dock"; readonly dock: "top" | "bottom"; readonly height: number; readonly weight: number }
+  | { readonly surface: "stream" }
   | { readonly surface: "stage" }
 
 /** The box of a view that declares none of its extent. */
@@ -80,7 +107,7 @@ export const FRAME_DEFAULTS = { inlineHeight: 240, sideWidth: 340, bandHeight: 1
 export const resolveFrame = (v: Pick<ViewSpec, "surface" | "dock" | "frame">): ResolvedFrame => {
   const surface = effectiveSurface(v)
   const f = v.frame ?? {}
-  if (surface === "stage") return { surface }
+  if (surface === "stage" || surface === "stream") return { surface }
   if (surface === "inline") {
     return f.height === undefined && f.aspect !== undefined
       ? { surface, aspect: aspectRatio(f.aspect) }
@@ -96,7 +123,7 @@ export const resolveFrame = (v: Pick<ViewSpec, "surface" | "dock" | "frame">): R
 /** The fields of `frame` a view's surface (and dock slot) reads. */
 export const frameFields = (v: Pick<ViewSpec, "surface" | "dock">): readonly (keyof ViewFrame)[] => {
   const surface = effectiveSurface(v)
-  if (surface === "stage") return []
+  if (surface === "stage" || surface === "stream") return []
   if (surface === "inline") return ["height", "aspect"]
   return effectiveDock(v) === "side" ? ["width", "weight"] : ["height", "weight"]
 }
@@ -115,7 +142,17 @@ export function consumableSurface(
   return !!theater && !illustrations?.some((i) => i.theater === theater.id)
 }
 
-export type MountReason = "guard-false" | "turn-nothing" | "latest-not-head" | "past-is-head" | "stage-takeover"
+/** Why a view does not mount: its `when` does not hold; its turn has none of what it consumes; a latest view off the
+ *  head, a past one on it; a stage owns the reader; a stream draws the reading flow an inline view lives in; on an empty
+ *  story, it is not one that mounts there (`mountsOnEmpty`). */
+export type MountReason =
+  | "guard-false"
+  | "turn-nothing"
+  | "latest-not-head"
+  | "past-is-head"
+  | "stage-takeover"
+  | "stream-takeover"
+  | "not-on-empty"
 
 export const viewApplies = (
   view: Pick<ViewSpec, "id" | "when">,
@@ -136,3 +173,8 @@ export const viewMount = (
   if (res === "past" && at.head) return "past-is-head"
   return !view.consumes?.length || view.consumes.some((id) => at.theater[id] !== undefined) ? undefined : "turn-nothing"
 }
+
+/** Whether a view mounts on an empty story: a dock, a stream or a stage that says so, never an inline one (it lives in
+ *  a turn, and there is none). Its `when` is judged on the card's starting state like any turn's. */
+export const mountsOnEmpty = (view: Pick<ViewSpec, "surface" | "mountOnEmpty">): boolean =>
+  effectiveSurface(view) !== "inline" && view.mountOnEmpty === true

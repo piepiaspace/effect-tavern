@@ -1,5 +1,5 @@
 import { Cause } from "effect"
-import { isFaultCode, mask, readFault } from "@effect-tavern/provider/src/fault.ts"
+import { isFaultCode, mask, readFault, type Fault } from "@effect-tavern/provider/src/fault.ts"
 import { ConnectionError, NoModel } from "@effect-tavern/provider/src/providers.ts"
 import { UrlError } from "@effect-tavern/provider/src/url.ts"
 import { Rejected } from "@effect-tavern/runtime/src/session.ts"
@@ -7,6 +7,9 @@ import { PackPaletteError } from "@effect-tavern/runtime/src/layer.ts"
 import { PackTransferError } from "@effect-tavern/runtime/src/pack-assets.ts"
 import { AssetValidationError } from "@effect-tavern/runtime/src/lore.ts"
 import { IncompleteStream } from "@effect-tavern/runtime/src/sse.ts"
+import { CapabilityError } from "@effect-tavern/runtime/src/capabilities/env.ts"
+import { Busy, RunOver } from "@effect-tavern/runtime/src/story-turn.ts"
+import { StaleRevision } from "@effect-tavern/runtime/src/revision.ts"
 import * as Host from "./errors.ts"
 import { isServerCode, type Facts } from "./term/codes.ts"
 
@@ -19,6 +22,10 @@ const domains = [
   PackTransferError,
   AssetValidationError,
   IncompleteStream,
+  CapabilityError,
+  Busy,
+  RunOver,
+  StaleRevision,
   ...Object.values(Host),
 ]
 type Domain = InstanceType<(typeof domains)[number]>
@@ -41,6 +48,12 @@ function domain(error: Domain, routeStatus: number): Diagnosis {
       return { facts: { code: error.code, message }, httpStatus: 400 }
     case "tavern/Busy":
       return { facts: { code: error.code, message }, httpStatus: 409 }
+    case "tavern/StaleRevision": // nothing ran; the revision is where the story stands, for the caller to read again
+      return {
+        facts: { code: error.code, message, revision: error.revision },
+        httpStatus: 409,
+        detail: { revision: error.revision },
+      }
     case "tavern/NoStory":
       return { facts: { code: error.code, message }, httpStatus: 404 }
     case "tavern/Refused": {
@@ -101,6 +114,7 @@ function domain(error: Domain, routeStatus: number): Diagnosis {
           message,
           status: error.status,
           ...(error.host !== undefined && { host: error.host }),
+          ...(error.revision !== undefined && { revision: error.revision }),
         },
         publicCode: error.code,
         httpStatus: error.status,
@@ -109,6 +123,31 @@ function domain(error: Domain, routeStatus: number): Diagnosis {
       return { facts: error, httpStatus: routeStatus }
     case "tavern/IncompleteStream":
       return { facts: { code: "upstream", message }, httpStatus: 502 }
+    case "tavern/CapabilityError":
+      return capability(error, message)
+  }
+}
+
+/** A capability called alone: its own code on the wire with the capability it names; a model's fault is worded as any
+ *  model call's (its facts the provider's), a missing model as `no-model`, the rest as the refusal it is. */
+function capability(error: CapabilityError, message: string): Diagnosis {
+  const detail = { capability: error.capability }
+  switch (error.code) {
+    case "no-model":
+      return { facts: { code: "no-model", message }, httpStatus: 400, detail }
+    case "model-fault": {
+      const fault = error.fault as Fault | undefined // asCapabilityError keeps the provider's facts (fault.ts readFault)
+      return {
+        facts: fault ? { ...fault, message: mask(fault.message) } : { code: "upstream", message },
+        publicCode: error.code,
+        httpStatus: 502,
+        detail: { ...detail, ...(fault && { fault: fault.code }) },
+      }
+    }
+    case "policy-conflict":
+      return { facts: { code: "rejected", message }, publicCode: error.code, httpStatus: 409, detail }
+    default:
+      return { facts: { code: "rejected", message }, publicCode: error.code, httpStatus: 400, detail }
   }
 }
 

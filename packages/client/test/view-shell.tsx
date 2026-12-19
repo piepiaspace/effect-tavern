@@ -2,6 +2,7 @@ import { NodeId, ProductId } from "@effect-tavern/runtime/src/ids.ts"
 import { packCardZip, zipSource } from "@effect-tavern/runtime/src/bundle.ts"
 import type { ViewSpec } from "@effect-tavern/runtime/src/frontend/schema.ts"
 import { projectFrontendSnapshot } from "@effect-tavern/runtime/src/frontend/project.ts"
+import type { InFlightDraftView } from "@effect-tavern/runtime/src/frontend/protocol.ts"
 import "../src/theme.ts"
 import { render } from "@solidjs/web"
 import { createSignal } from "solid-js"
@@ -11,13 +12,18 @@ import { FrontendSandbox } from "../src/frontend/surfaces.tsx"
 import { boot, showCard } from "../src/pages.ts"
 import * as tabs from "../src/tabs.ts"
 import { turn } from "../src/turn.ts"
-import { composition, log, registry, tabs as tabsAtom, updateComposition, working } from "../src/store.ts"
-import { fetchDetail, importCard } from "../src/wire.ts"
+import { composition, updateComposition } from "../src/composition.ts"
+import { log, working } from "../src/turn-state.ts"
+import { revealing } from "../src/reveal.ts"
+import { registry } from "../src/atom.ts"
+import { tabs as tabsAtom } from "../src/tab-state.ts"
+import { fetchDetail, fetchNodes, importCard } from "../src/wire.ts"
 import { defects, quiet, tracked, until } from "./settle.ts"
 import { postResult } from "./media-transport.ts"
+import { t } from "../src/i18n.ts"
 import "../src/app.css"
 
-let failNextLogicAct409 = false
+let failNextAct409 = false
 let checkoutGate: Promise<void> | null = null
 let checkoutSeen = false
 const rawFetch = globalThis.fetch.bind(globalThis)
@@ -25,8 +31,8 @@ const baseTrackedFetch = tracked(rawFetch)
 const interceptedFetch: typeof fetch = Object.assign(
   async (input: RequestInfo | URL, init?: RequestInit): Promise<Response> => {
     const body = typeof init?.body === "string" ? init.body : ""
-    if (failNextLogicAct409 && body.includes('"logicAct"')) {
-      failNextLogicAct409 = false
+    if (failNextAct409 && body.includes('"kind":"act"')) {
+      failNextAct409 = false
       return new Response(JSON.stringify({ error: "busy" }), {
         status: 409,
         headers: { "content-type": "application/json" },
@@ -93,7 +99,7 @@ views:
       const render = (snap: typeof tavern.current) => {
         phaseEl.textContent = snap.status.streaming ? "streaming" : snap.status.phase
         favorEl.textContent = String((snap.state as { favor?: number }).favor ?? 0)
-        proseEl.textContent = snap.turn.prose
+        proseEl.textContent = snap.turn?.prose ?? ""
       }
       render(tavern.current)
       tavern.subscribe(render)
@@ -147,14 +153,22 @@ views:
       })
       tavern.on("snapshot", (ev) => {
         if (ev.reason === "checkout") {
-          timelineLog.push({ kind: "checkout", id: ev.snapshot.turn.id, gold: ev.snapshot.state?.gold })
+          timelineLog.push({ kind: "checkout", id: ev.snapshot.turn?.id, gold: ev.snapshot.state?.gold })
           tavern.fill("CHECKOUT_LOG:" + JSON.stringify(timelineLog))
         }
       })
       void (async () => {
         try {
-          const [s1, s2] = await Promise.all([tavern.act("buy"), tavern.act("buy")])
-          const sent = await tavern.send("好。")
+          const s1 = await tavern.act("buy")
+          // two writes decided on the same painted revision: the first lands, the second is refused stale and the view
+          // is given the story as it stands
+          const [raced, stale] = await Promise.allSettled([tavern.act("buy"), tavern.act("buy")])
+          if (raced.status !== "fulfilled" || stale.status !== "rejected" || stale.reason.code !== "stale-revision") {
+            tavern.fill("ACT_MISMATCH:" + JSON.stringify({ raced: raced.status, stale: stale.status === "rejected" ? stale.reason.code : "landed" }))
+            return
+          }
+          const s2 = raced.value
+          const sent = await tavern.advance({ input: "好。" })
           const afterSendAct = await tavern.act("buy")
           const ok =
             s1.state.gold === 15 &&
@@ -162,6 +176,7 @@ views:
             s2.state.clicks === 2 &&
             sent.turn.id !== s2.turn.id &&
             sent.turn.number === 2 &&
+            sent.turn.parentId === s2.turn.id &&
             sent.state.gold === 10 &&
             afterSendAct.turn.id === sent.turn.id &&
             afterSendAct.state.gold === 5 &&
@@ -193,6 +208,80 @@ views:
       })()
 `
 
+/** A greeting-free card whose stream and side dock ask to mount on an empty story, beside a dock whose guard fails
+ *  there and one that does not ask. */
+const EMPTY_STREAM_CARD = `id: empty_stream_card
+title: 空故事江流
+summary: 空故事按 mountOnEmpty 与起始状态守卫挂载。
+version: "1.0"
+source: hand
+fiction: []
+greetings: []
+state:
+  schema:
+    type: object
+    properties:
+      gold: { type: integer, minimum: 0, maximum: 99 }
+    required: [gold]
+  initial: { gold: 20 }
+lore: []
+guard: []
+views:
+  - id: flow
+    label: 江流
+    surface: stream
+    mountOnEmpty: true
+    when: { path: gold, op: gte, value: 10 }
+    html: '<div id="flow"></div>'
+    script: |
+      tavern.on("composer:change", (c) => {
+        if (c.text === "GO_FLOW") void tavern.advance({ input: "出发" })
+      })
+  - id: ledger
+    label: 账本
+    surface: dock
+    dock: side
+    mountOnEmpty: true
+    html: '<div>账本</div>'
+  - id: rich
+    label: 富余
+    surface: dock
+    dock: bottom
+    frame: { height: 80 }
+    mountOnEmpty: true
+    when: { path: gold, op: gt, value: 50 }
+    html: '<div>富余</div>'
+  - id: later
+    label: 之后
+    surface: dock
+    dock: top
+    frame: { height: 60 }
+    html: '<div>之后</div>'
+`
+
+/** A greeting-free card with one minimal stage: it takes the empty story, as it says. */
+const MINIMAL_STAGE_CARD = `id: minimal_stage_card
+title: 极简舞台
+summary: 极简舞台只留一枚角落胶囊。
+version: "1.0"
+source: hand
+fiction: []
+greetings: []
+lore: []
+guard: []
+views:
+  - id: shop
+    label: 商店
+    surface: stage
+    chrome: minimal
+    mountOnEmpty: true
+    html: '<div>shop</div>'
+    script: |
+      tavern.on("composer:change", (c) => {
+        if (c.text === "OPEN_SHOP") void tavern.advance({ input: "开张" }).catch(() => {})
+      })
+`
+
 const failures: string[] = []
 const require = (ok: unknown, label: string) => {
   if (!ok) failures.push(label)
@@ -205,11 +294,41 @@ const pressBegin = async (card: string) => {
   key()?.click()
 }
 
+const model = (body: unknown) => rawFetch("/__fixture/model", { method: "POST", body: JSON.stringify(body) })
+const keyNamed = (name: string, within: ParentNode = document) =>
+  within.querySelector<HTMLButtonElement>(`button[aria-label="${name}"]`)
+const capsule = () => document.querySelector<HTMLElement>(".stage-capsule")
+const shown = (el: Element | null) => Boolean(el && !el.closest("[hidden]"))
+
+/** The stage's way to the reader and back: its key (the capsule's, under minimal chrome) shows the reader with the
+ *  host's chrome, and the strip's key brings the same stage frame back. */
+const leaveAndReturn = async (label: string, mounted: Set<Element>) => {
+  const frame = document.querySelector(".frontend-stage iframe")
+  const minimal = Boolean(capsule())
+  const leave = keyNamed(
+    t("side.leaveStage"),
+    minimal ? capsule()! : document.querySelector<HTMLElement>(".strip-end")!,
+  )
+  require(Boolean(frame) && Boolean(leave), `${label}: a way to the reader (${minimal ? "capsule" : "strip"})`)
+  leave?.click()
+  require(await until(
+    () => !shown(frame) && shown(document.querySelector(".reader-body")),
+  ), `${label}: the reader shows`)
+  require(!capsule() &&
+    !document.querySelector('.canvas[data-chrome="minimal"]'), `${label}: the host's chrome is back`)
+  const back = keyNamed(t("side.returnToStage"), document.querySelector<HTMLElement>(".strip-end")!)
+  require(Boolean(back), `${label}: the strip leads back to the stage`)
+  back?.click()
+  require(await until(() => shown(frame) && !document.querySelector(".reader-body")), `${label}: the stage again`)
+  require(document.querySelector(".frontend-stage iframe") === frame && mounted.size === 1, `${label}: the same frame`)
+  require(Boolean(capsule()) === minimal, `${label}: its chrome as before`)
+}
+
 const run = async () => {
   const bridge = installDiagnosticsBridge()
   bridge.begin()
 
-  // 1. Isolated FrontendSandbox: full <!doctype html> with author theme (zero .tv-*), CSP, prose:delta, and the declared
+  // 1. Isolated FrontendSandbox: full <!doctype html> with author theme (zero .tv-*), CSP, draft:delta, and the declared
   //    box it keeps whatever its content does.
   {
     const fills: string[] = []
@@ -230,10 +349,14 @@ const run = async () => {
         let localCounter = 1
         let sawStreaming = false
         let sawDelta = ""
-        tavern.on("prose:delta", (ev) => {
+        tavern.on("draft:delta", (ev) => {
           localCounter++
           sawDelta += ev.delta
           tavern.fill("DELTA:" + JSON.stringify({ localCounter, open: details.open, delta: sawDelta }))
+        })
+        // the run that ended wrote this turn: it stands on the view by the time the draft ends
+        tavern.on("draft", (d) => {
+          if (d === null) tavern.fill("ENDED:" + (tavern.current.turn?.id ?? "none"))
         })
         tavern.on("status:change", (st) => {
           if (st.streaming) sawStreaming = true
@@ -258,11 +381,24 @@ const run = async () => {
       interactive: true,
       status: { phase: "idle", busy: false, streaming: false, runId: null },
       state: { hp: 10 },
-      turn: { id: 0, number: 0, prose: "" },
+      revision: "r.0",
+      turn: null,
     })
+    const run: InFlightDraftView = {
+      runId: "run-1",
+      parentId: null,
+      targetNumber: 1,
+      phase: "narrate",
+      input: { text: "" },
+      text: "",
+      nodeId: null,
+      events: [],
+      told: [],
+    }
 
     const [snap, setSnap] = createSignal(baseSnap)
-    const [streamingProse, setStreamingProse] = createSignal<{ prose: string; turnNumber: number } | null>(null)
+    const [inFlight, setInFlight] = createSignal<InFlightDraftView | null>(null)
+    const [draftText, setDraftText] = createSignal("")
     const [status, setStatus] = createSignal(baseSnap.status)
 
     const host = document.createElement("div")
@@ -274,7 +410,8 @@ const run = async () => {
         <FrontendSandbox
           view={probeView}
           snapshot={snap()}
-          streamingProse={streamingProse()}
+          draft={inFlight()}
+          draftText={draftText()}
           status={status()}
           onFill={(p) => {
             if (p.text) fills.push(p.text)
@@ -313,12 +450,14 @@ const run = async () => {
     require(box?.height === 180, `the declared box holds (${box?.height})`)
     require(frameBox?.height === 180 && frameBox.width === box?.width, `the frame fills its box (${frameBox?.height})`)
 
-    // Simulate streaming phase + prose:delta without reloading iframe.
-    setStatus({ phase: "narrate", busy: true, streaming: true, runId: null })
-    setStreamingProse({ prose: "晚风拂过", turnNumber: 1 })
+    // Simulate streaming phase + draft:delta without reloading iframe.
+    setStatus({ phase: "narrate", busy: true, streaming: true, runId: "run-1" })
+    setInFlight(run)
+    await quiet()
+    setDraftText("晚风拂过")
     require(await until(
       () => fills.some((l) => l.startsWith("DELTA:")) && fills.some((l) => l.startsWith("STATUS:")),
-    ), `prose:delta & status:change delivered (${JSON.stringify(fills)})`)
+    ), `draft:delta & status:change delivered (${JSON.stringify(fills)})`)
     const deltaPayload = JSON.parse(fills.findLast((l) => l.startsWith("DELTA:"))!.slice(6)) as {
       localCounter: number
       open: boolean
@@ -326,14 +465,37 @@ const run = async () => {
     }
     require(deltaPayload.open === true, "internal <details open> preserved across streaming")
     require(deltaPayload.localCounter === 2, "internal JS state preserved (iframe not reloaded)")
-    require(deltaPayload.delta === "晚风拂过", `prose:delta payload matches (${deltaPayload.delta})`)
+    require(deltaPayload.delta === "晚风拂过", `draft:delta payload matches (${deltaPayload.delta})`)
     require(host.querySelector("iframe") === frame, "iframe DOM reference is strictly identical")
 
     // Update snapshot after turn settles.
-    setSnap({ ...baseSnap, state: { hp: 20 }, turn: { ...baseSnap.turn, id: 1, number: 1, prose: "晚风拂过。" } })
+    setInFlight(null)
+    setSnap({
+      ...baseSnap,
+      revision: "r.1",
+      state: { hp: 20 },
+      turn: {
+        id: 0,
+        parentId: null,
+        siblings: [0],
+        number: 1,
+        input: { text: "" },
+        prose: "晚风拂过。",
+        proseStatus: "generated",
+        theaters: {},
+        told: [],
+        events: [],
+        sources: [],
+        illustrations: [],
+      },
+    })
     setStatus({ phase: "idle", busy: false, streaming: false, runId: null })
     await quiet()
     require(host.querySelector("iframe") === frame, "iframe DOM reference stays identical after snapshot update")
+    require(await until(() => fills.some((l) => l.startsWith("ENDED:"))), "the draft's end reaches the view")
+    require(fills.includes(
+      "ENDED:0",
+    ), `the turn the run wrote reaches the view before its draft ends (${fills.filter((l) => l.startsWith("ENDED:")).join(", ")})`)
 
     dispose()
     host.remove()
@@ -360,6 +522,8 @@ const run = async () => {
     updateComposition({ text: "向她问好。" })
     turn.act()
     require(await until(() => !registry.get(working) && registry.get(log).nodes.size >= 2), "turn settles with node 1")
+    // the reader draws the prose out after the store has it, then the node takes the draft's place
+    require(await until(() => !registry.get(revealing)), "the reader has drawn the turn")
     await quiet()
 
     const tailFrameAfter = document.querySelector<HTMLIFrameElement>(".frontend-latest-slot iframe")
@@ -389,7 +553,125 @@ const run = async () => {
       return Boolean(nextFrame && nextFrame !== tailFrameAfter)
     }), "switching to a new story of the same card rebuilds latest iframe (zero cross-story state leak)")
 
-    // 3. Stage takeover + Tier 2 tavern.act + send->act save isolation + 409 recovery + atomic checkout + tab nav.
+    // 3. An empty, greeting-free story opens directly on its stage. previewAct runs the card's act on the starting state
+    //    in the story's session without creating a node, then an explicit tavern.advance creates the root.
+    const emptyStageCard = await importCard(
+      [
+        "id: empty_stage_preview_card",
+        "title: 空故事预览",
+        "summary: 空故事先预览机制状态，玩家明确推进后才建立根节点。",
+        'version: "1.0"',
+        "source: hand",
+        "fiction: []",
+        "greetings: []",
+        "state:",
+        "  schema:",
+        "    type: object",
+        "    properties:",
+        "      gold: { type: integer, minimum: 0, maximum: 99 }",
+        "    required: [gold]",
+        "  initial: { gold: 20 }",
+        "logic: |",
+        "  export function act(state, action) {",
+        '    return action.type === "inspect" ? { state: { gold: state.gold + 1 } } : { state }',
+        "  }",
+        "lore: []",
+        "guard: []",
+        "theaters:",
+        "  - id: inventory",
+        "    label: Inventory",
+        "    text: Inventory contents.",
+        "    schema: { type: string }",
+        "views:",
+        "  - id: empty_stage",
+        "    label: Empty-story preview",
+        "    surface: stage",
+        "    mountOnEmpty: true",
+        "    consumes: [inventory]",
+        "    html: '<button id=\"confirm\">Confirm</button>'",
+        "    script: |",
+        "      void (async () => {",
+        "        try {",
+        "          const before = tavern.current",
+        '          const preview = await tavern.previewAct("inspect")',
+        "          if (before.state.gold !== 20 || preview.state.gold !== 21) {",
+        '            tavern.fill("EMPTY_PREVIEW_FAILED:" + JSON.stringify({ turn: before.turn, state: before.state, preview }))',
+        "            return",
+        "          }",
+        '          tavern.fill("EMPTY_PREVIEW_READY:" + JSON.stringify({ turn: before.turn, state: before.state, preview }))',
+        "          await new Promise((resolve) => setTimeout(resolve, 5000))",
+        "          void tavern.advance({",
+        '            input: "开始",',
+        '            prose: "故事从这里开始。",',
+        "            stages: { lookup: false, narrate: false, polish: false, record: false, theater: false, offstage: false, dream: false }",
+        "          })",
+        '          .then((started) => tavern.fill("EMPTY_ADVANCED:" + JSON.stringify({ turn: started.turn, state: started.state })))',
+        "        } catch (error) {",
+        '          tavern.fill("EMPTY_PREVIEW_ERROR:" + String(error))',
+        "        }",
+        "      })()",
+      ].join("\n"),
+    )
+    await showCard(emptyStageCard.id)
+    await quiet()
+    await pressBegin("the empty-story preview card")
+    require(await until(() =>
+      registry.get(composition).text.startsWith("EMPTY_PREVIEW_READY:"),
+    ), `empty stage previews its starting state (${JSON.stringify(registry.get(composition).text)})`)
+    await fetchNodes()
+    require(registry.get(log).nodes.size === 0 &&
+      registry.get(log).head === null, "previewAct leaves the empty story without a persisted node")
+    const emptyFrame = document.querySelector(".frontend-stage iframe")
+    require(Boolean(emptyFrame) && !document.querySelector(".scroll"), "the empty story is the stage's, no native flow")
+    require(await until(
+      () => registry.get(log).nodes.size === 1,
+    ), `explicit tavern.advance creates the empty story's root (nodes=${JSON.stringify([...registry.get(log).nodes.values()].map((node) => ({ id: node.id, parent: node.parent, input: node.input, prose: node.prose })))})`)
+    await fetchNodes()
+    require(document.querySelector(".frontend-stage iframe") ===
+      emptyFrame, "the first advance keeps the stage's frame")
+    require(registry.get(log).nodes.size === 1 &&
+      registry.get(log).head !==
+        null, `the first node is persisted only after explicit advance (size=${registry.get(log).nodes.size}, head=${registry.get(log).head}, nodes=${JSON.stringify([...registry.get(log).nodes.values()].map((node) => ({ id: node.id, parent: node.parent, input: node.input, prose: node.prose })))})`)
+
+    // 3b. An empty story mounts a stream or a dock by mountOnEmpty and the starting state's guards, judged by the server;
+    //     one that does not ask is the native opening's. The stream's first advance keeps its frame, and the views of a
+    //     head join it then.
+    const emptyStreamCard = await importCard(EMPTY_STREAM_CARD)
+    await showCard(emptyStreamCard.id)
+    await quiet()
+    await pressBegin("the empty-story stream card")
+    const flowFrame = () => document.querySelector(".frontend-stream iframe")
+    const docked = (id: string) => Boolean(document.querySelector(`.frontend-dock [data-view-id="${id}"] iframe`))
+    require(await until(
+      () => Boolean(flowFrame()) && docked("ledger"),
+    ), "an empty story mounts the stream and dock that ask")
+    require(registry.get(log).head === null && !document.querySelector(".scroll"), "on an empty story, no native flow")
+    require(!docked("rich") && !docked("later"), "a dock whose guard fails, or that does not ask, waits for a head")
+    const emptyFlow = flowFrame()
+    await model({ clear: true, turns: [{ prose: "雾里有船。" }] })
+    updateComposition({ text: "GO_FLOW" })
+    require(await until(
+      () => registry.get(log).nodes.size === 1 && !registry.get(working),
+      10_000,
+    ), "the stream's advance lands")
+    require(await until(() => docked("later")), "a head brings the dock that waited for one")
+    require(flowFrame() === emptyFlow && !docked("rich"), "the same stream frame, and the failing guard still holds")
+
+    const nativeCard = await importCard(
+      EMPTY_STREAM_CARD.replace("id: empty_stream_card", "id: native_opening_card").replaceAll(
+        "    mountOnEmpty: true\n",
+        "",
+      ),
+    )
+    await showCard(nativeCard.id)
+    await quiet()
+    await pressBegin("the card whose views do not ask")
+    require(await until(
+      () => registry.get(log).head === null && Boolean(document.querySelector(".scroll")),
+    ), "the native opening")
+    require(!flowFrame() && !document.querySelector(".frontend-dock"), "with no stream and no dock on it")
+
+    // 4. Stage takeover + Tier 2 tavern.act + send->act save isolation + 409 recovery + atomic checkout + tab nav.
     const stageCard = await importCard(STAGE_MECHANICS_CARD)
     await showCard(stageCard.id)
     await quiet()
@@ -422,7 +704,7 @@ const run = async () => {
       require(gold1 === 5, `node 1 gold committed at 5 (got ${gold1})`)
 
       // HTTP 409 rejects RPC Promise immediately without deadlocking the next valid tavern.act.
-      failNextLogicAct409 = true
+      failNextAct409 = true
       updateComposition({ text: "RUN_409_TEST" })
       const got409 = await until(() => registry.get(composition).text.startsWith("ACT_409_RESULT:"))
       const res409Text = registry.get(composition).text
@@ -487,7 +769,10 @@ const run = async () => {
       require(tabErr === null, `host tab add/select/remove works under stage takeover (err=${String(tabErr)})`)
     }
 
-    // 4. Conditional stage view (when: gold > 0) unmounts cleanly once gold drops to 0.
+    // The default chrome's key, with the reader's own: the reader beneath, then the same stage again.
+    await leaveAndReturn("the default stage", stageFrames)
+
+    // 5. Conditional stage view (when: gold > 0) unmounts cleanly once gold drops to 0.
     const conditionalStageCard = await importCard(`id: conditional_stage_card
 title: 条件舞台卡
 summary: 验证 when 条件失效后条件舞台正确卸载。
@@ -533,7 +818,47 @@ views:
         Boolean(document.querySelector(".scroll")),
     ), "conditional stage view unmounts cleanly when `when` becomes false")
 
-    // 5. Bundled audio in opaque srcdoc sandbox (<audio> via /__media/*.wav with Range/CORS) + symmetric .zip export.
+    // 5b. A minimal stage on an empty story: the window is the stage's but for a corner capsule, which holds the way to the
+    //     reader, no Inspector until there is a node, and the run in flight with its Stop while one runs.
+    const minimalCard = await importCard(MINIMAL_STAGE_CARD)
+    await showCard(minimalCard.id)
+    await quiet()
+    const minimalFrames = new Set<Element>()
+    const seen = new MutationObserver(() => {
+      for (const el of document.querySelectorAll(".frontend-stage iframe")) minimalFrames.add(el)
+    })
+    seen.observe(root, { childList: true, subtree: true })
+    await pressBegin("the minimal stage card")
+    require(await until(() =>
+      Boolean(document.querySelector(".frontend-stage iframe") && capsule()),
+    ), "the minimal stage and its capsule")
+    require(!document.querySelector(
+      ".shell-top, .strip-end, .stage-keys, .scroll",
+    ), "no strip, keys or reader beside it")
+    require(Boolean(
+      document.querySelector('.canvas[data-chrome="minimal"]'),
+    ), "the canvas gives the stage its whole box")
+    require(!keyNamed(t("side.inspector"), capsule()!) &&
+      !keyNamed(t("composer.stop"), capsule()!), "idle and empty: the way out alone")
+    await leaveAndReturn("the minimal stage, empty", minimalFrames)
+    await model({ clear: true, turns: [{ prose: "开张。".repeat(40), narrateDelay: 60 }] })
+    updateComposition({ text: "OPEN_SHOP" })
+    require(await until(
+      () => registry.get(working) && Boolean(keyNamed(t("composer.stop"), capsule()!)),
+    ), "a run shows its Stop in the capsule")
+    keyNamed(t("composer.stop"), capsule()!)?.click()
+    require(await until(() => !registry.get(working), 10_000), "and the Stop stops it")
+    await model({ clear: true, turns: [{ prose: "开张了。" }] })
+    updateComposition({ text: "OPEN_SHOP" })
+    require(await until(
+      () => registry.get(log).head !== null && !registry.get(working),
+      10_000,
+    ), "the stage's first turn lands")
+    require(await until(() => Boolean(keyNamed(t("side.inspector"), capsule()!))), "a node brings the Inspector")
+    seen.disconnect()
+    await leaveAndReturn("the minimal stage", minimalFrames)
+
+    // 6. Bundled audio in opaque srcdoc sandbox (<audio> via /__media/*.wav with Range/CORS) + symmetric .zip export.
     const makeWav = (samples = 800, rate = 8000): Uint8Array => {
       const dataLen = samples * 2
       const buf = new Uint8Array(44 + dataLen)

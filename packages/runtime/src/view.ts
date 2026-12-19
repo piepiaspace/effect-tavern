@@ -1,4 +1,5 @@
-import type { Message } from "@effect-tavern/provider"
+import type { Message } from "@effect-tavern/provider/src/call.ts"
+import { zoneOf } from "@effect-tavern/provider/src/cache.ts"
 import type { JsonPatch, Schema } from "effect"
 import { activeLore, drawn, type Card } from "./card.ts"
 import { holds, lookup, type Cond } from "./cond.ts"
@@ -19,7 +20,7 @@ import { expand, fill } from "./names.ts"
 import { conditionChildren, unlockPath, unlocks, whenPaths } from "./paths.ts"
 import { cond, labels } from "./phrase.ts"
 import { guideOf, marked, mergeTargets, scan, selectTargets } from "./polish.ts"
-import { prepareHat } from "./preview.ts"
+import { prepareHat } from "./capabilities/prompt-parts.ts"
 import { lookupAsk, recordAsk, requestDetailed, type Ask } from "./request.ts"
 import type { Phase } from "./session.ts"
 import { applyPatch, cardLogicSource, compileState, fieldMeta, type CompiledState } from "./state.ts"
@@ -77,7 +78,7 @@ export const overrides = (
   const ops: JsonPatch.JsonPatchOperation[] = []
   let cur = base
   for (const [path, raw] of Object.entries(state ?? {})) {
-    const node = compiled.resolvePointer(path)
+    const node = compiled.resolvePointer(path, cur)
     const coerced: Schema.Json =
       node?.kind === "boolean"
         ? raw === "true"
@@ -243,7 +244,7 @@ export const view = (card: Card, rows: Rows, o: Options = {}): View => {
       ? lookupAsk({
           context: frozen.map(lookupContext.told),
           state: visibleStateText,
-          history: g?.text ? [{ input: "", prose: expand(g.text, R.names) }] : undefined,
+          history: g?.text ? [{ kind: "exchange", line: "", told: [], prose: expand(g.text, R.names) }] : undefined,
           codeMode: lookupCode,
           catalog: catalogBlock(lookupCatalog, { includeJudge: true }),
         })
@@ -319,7 +320,8 @@ export const view = (card: Card, rows: Rows, o: Options = {}): View => {
     `\n── ${stage} document: ${doc.length} messages, ~${total} tokens ──`,
     ...doc.map(
       (m, i) =>
-        `[${i}] ${m.role}${m.providerOptions?.anthropic?.cacheControl ? " [cache breakpoint]" : ""}\n${textOf(m)}`,
+        // no connection here: the zone a message closes, which each call compiles for its vendor (provider cache.ts)
+        `[${i}] ${m.role}${zoneOf(m) ? ` [cache: ${zoneOf(m)}]` : ""}\n${textOf(m)}`,
     ),
     ...(tool
       ? [

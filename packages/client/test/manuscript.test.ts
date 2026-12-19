@@ -35,6 +35,19 @@ test("views come back unchanged from the manuscript", () => {
   assert.deepEqual(cardOf(illustrated, manuscriptOf(illustrated)).views, illustrated.views)
 })
 
+test("the card's pipeline is read and written whole; a pipeline that declares nothing is none", () => {
+  const piped: Card = { ...blank, pipeline: { record: false, dream: false } }
+  const m = manuscriptOf(piped)
+  assert.deepEqual(m.pipeline, { record: false, dream: false })
+  assert.ok(same(cardOf(piped, m), piped))
+  assert.deepEqual(cardOf(piped, { ...m, pipeline: { record: false } }).pipeline, { record: false })
+  const { pipeline: _, ...bare } = m
+  assert.ok(!("pipeline" in cardOf(piped, bare)))
+  assert.deepEqual(cardOf(blank, { ...manuscriptOf(blank), pipeline: { offstage: false } }).pipeline, {
+    offstage: false,
+  })
+})
+
 test("A card made elsewhere, opened and not touched: the same card, key for key", async () => {
   // A card made elsewhere, opened and not touched: the same card, key for key, so nothing is saved for the opening of it.
   for (const name of cardNames) {
@@ -81,7 +94,6 @@ test("A new standing entry is visible to background stages unless its author sel
     title: "",
     summary: "",
     hasPlayerCharacter: true,
-    dreaming: true,
     personaName: "",
     personaText: "",
     names: {},

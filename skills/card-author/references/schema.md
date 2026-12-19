@@ -1,25 +1,26 @@
 # Card Schema & Placement Reference
 
-Source of truth: `packages/runtime/src/card.ts`, `state.ts`, `state-check.ts`, `theater.ts`, `fragment.ts`, `cond.ts`, `lore.ts`, `context.ts`, `derived.ts`, `media.ts`, `frontend/schema.ts`, `lint.ts`.
+Source of truth: `packages/runtime/src/{card,state,state-check,state-authority,plan,storybook,polish,theater,fragment,cond,lore,context,derived,media,lint}.ts`, `packages/runtime/src/frontend/schema.ts`.
 
 ## Stage Visibility Matrix
 
-| Card Field                                                       | Stages That Read It                                                                                                                                                      |
-| ---------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `persona`, fixed head entries (`activation: always`, `at: head`) | Shared `<standing_context>` cached prefix across all LLM stages. Independent `DecisionModel` reads `<world>` (effective `persona` + card-owned fixed head entries only). |
-| Fixed tail entries (`activation: always`, `at: tail`)            | `narrate` tail only (must be unsectioned and model-readable).                                                                                                            |
-| `fiction`                                                        | `narrate` only                                                                                                                                                           |
-| `lore` (`layers`, `sections`)                                    | `lookup` (catalog/search/read), `gate` (offers), `narrate` (delivered text)                                                                                              |
-| `state` (schema, `x-prompt`)                                     | `record` (writes a partial draft; the host merges, normalizes, validates and stores a JsonPatch); visible fields reach `narrate` as state; `Cond`, views                 |
-| `logic`                                                          | Host only: `normalize` on every record write, `derive` on every fold (`derived.<key>` in `Cond`, interpolation and views); never sent to any model                       |
-| `theaters` + `catalogs`                                          | One `record`-stage call per theater after the prose                                                                                                                      |
-| `guard`                                                          | Post-prose paragraph review with a decision model                                                                                                                        |
-| `lexicon`                                                        | `polish` only (rewrites matched sentences outside dialogue)                                                                                                              |
-| `greetings`                                                      | Node `0` (`patches`/`events` open the state; `note` triggers dynamic narration)                                                                                          |
-| `passages`                                                       | Post-`record` transition child node (first-match `when`; `patches`/`events`, optional `boundary`, optional `end`)                                                        |
-| `media` + `views`                                                | Host validation & client rendering only: media in the reader, views in sandboxed frames (never sent to any model)                                                        |
-| `storybook`                                                      | Active knots projected into `narrate` Zone 4 `<storybook>` (0ms, zero spoilers); outgoing `diverts` evaluated post-`record` (`when` in 0ms, `cue` via `DecisionModel`)   |
-| `title`, `summary`, `version`, `source`                          | Card page metadata only (never sent to any model)                                                                                                                        |
+| Card Field                                                       | Stages That Read It                                                                                                                                                                                                          |
+| ---------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `persona`, fixed head entries (`activation: always`, `at: head`) | Shared `<standing_context>` cached prefix across all LLM stages. Independent `DecisionModel` reads `<world>` (effective `persona` + card-owned fixed head entries only).                                                     |
+| Fixed tail entries (`activation: always`, `at: tail`)            | `narrate` tail only (unsectioned, model-readable).                                                                                                                                                                           |
+| `fiction`                                                        | `narrate` only                                                                                                                                                                                                               |
+| `lore` (`layers`, `sections`)                                    | `lookup` (catalog/search/read), `gate` (offers), `narrate` (delivered text)                                                                                                                                                  |
+| `state` (schema, `x-prompt`)                                     | `record` (writes partial draft over free fields; host merges, runs `logic.normalize`, validates, stores JsonPatch); visible fields reach `narrate` in `<turn_state>`; `Cond`, views                                          |
+| `logic`                                                          | Host only (never sent to any model): `normalize` on record/act patches, `derive` on every fold (`derived.<key>`), `act(state, action, { random })` on `advance({ action })` / `act` / `previewAct` (`narrative` → `narrate`) |
+| `theaters` + `catalogs`                                          | One `record`-stage call per active theater after prose settles                                                                                                                                                               |
+| `guard`                                                          | Post-prose paragraph constraint review via `DecisionModel` (independent of `polish` length floor)                                                                                                                            |
+| `lexicon`                                                        | `polish` only (rewrites matched non-dialogue sentences when prose ≥ 200 chars)                                                                                                                                               |
+| `greetings`                                                      | Node `0` (`patches`/`events` open state; `note` triggers dynamic opening narration)                                                                                                                                          |
+| `passages`                                                       | Post-`record` transition child node (first-match `when`; `patches`/`events`, optional `boundary`, optional `end`)                                                                                                            |
+| `media` + `views`                                                | Host validation & client rendering only (media in reader, views in sandboxed iframes; never sent to any model)                                                                                                               |
+| `storybook`                                                      | Active knots projected into `narrate` Zone 4 `<storybook>` (0ms, zero spoilers); outgoing `diverts` evaluated post-`record` (`when` in 0ms, `cue` via `DecisionModel`)                                                       |
+| `pipeline` (card, knots)                                         | Stage switches resolved once after `logic.act` and pure `when` diverts settle; closed stages make zero model calls                                                                                                           |
+| `title`, `summary`, `version`, `source`                          | Card page metadata only (never sent to any model)                                                                                                                                                                            |
 
 ---
 
@@ -27,93 +28,120 @@ Source of truth: `packages/runtime/src/card.ts`, `state.ts`, `state-check.ts`, `
 
 ### 1. Persona, Standing Entries & Writing Packs
 
-- Use `persona: { name?, text? }` for the default player identity. Set `hasPlayerCharacter: false` on ensemble/novel cards whose inputs direct the narrator.
+- Declare `persona: { name?, text? }` for the default player identity. Set `hasPlayerCharacter: false` on ensemble or novel cards whose inputs direct the narrator.
 - **Unified `Entry` shape** (shared by card `lore` and writing-pack `entries`): `{ id, title?, summary?, judge?, text (or layers[] on card lore), sections?: [{ id, title?, text }], access?, activation?, residency?, at?, enabled? }`.
-  - `judge` (model-readable on_demand only): one line the decision model reads to surface the entry; never matched literally or shown in the catalog.
-  - Fixed head entries (`activation: "always"`, default `at: "head"`, `access.model !== false`) assemble their body into the shared `<standing_context>` prefix; any `sections` they declare remain available to `lookup`.
-  - Fixed tail entries (`activation: "always"`, `at: "tail"`, unsectioned, `access.model !== false`) appear in `narrate` tail only.
-  - Compound entries (`sections`, ceiling 8, unique `#`-free IDs) unlock their `#section` children (`card:<entry>#<sec>` / `pack:<pack>/<entry>#<sec>`) for `lookup` once the parent entry is readable or pinned.
-- **Writing packs (`Layer`, `.pack.json` / `.yaml`):** Each story selects at most one pack. Pack entries may declare a bounded palette `tag` (`perspective` ≤ 4, `echo` ≤ 2, `agency` ≤ 2, `length` ≤ 3; at most 1 enabled entry per tag). Validate offline with `tavern pack check <file>`.
+  - `judge` (model-readable `on_demand` only): one line `DecisionModel` reads to surface the entry; never matched literally or shown in the catalog.
+  - Fixed head entries (`activation: "always"`, default `at: "head"`, `access.model !== false`) assemble their body into `<standing_context>`; any `sections` remain available to `lookup`.
+  - Fixed tail entries (`activation: "always"`, `at: "tail"`, unsectioned, `access.model !== false`) enter `narrate` tail only.
+  - Compound entries (`sections`, ceiling 8, unique `#`-free IDs) expose `#section` children (`card:<entry>#<sec>` / `pack:<pack>/<entry>#<sec>`) to `lookup` once the parent entry is readable or pinned.
+- **Writing packs (`Layer`, `.pack.json` / `.yaml`):** Each story selects at most one pack. Pack entries may declare a bounded palette `tag` (`perspective` ≤ 4, `echo` ≤ 2, `agency` ≤ 2, `length` ≤ 3; at most 1 enabled entry per tag). Validate with `tavern pack check <file>`.
 
 ### 2. `fiction`: Characters, Cast & State Bands
 
 - Array of `Fragment`: `{ id, label?, text?, role?, enabled?, when?, at? }`.
 - `label` names the module on the Card Page without exposing `text`.
 - `when` turns a fragment into a state-gated **band**.
-- `at` places the fragment at `head` (the default shared prefix) or `tail` (the end of the narrator request only).
+- `at` places the fragment at `head` (default shared prefix) or `tail` (end of `narrate` request only).
 
 ### 3. `greetings` & `passages`
 
-- **`greetings`**: `[{ text?, note?, patches?, events? }]` (at least `text` or `note`; `empty-greeting` lint).
-  - `patches`: RFC 6902 ops opening node `0` over `state.initial` (a route, a later date, a tenser town); `events` reach turn 1's `gate`. A record rerun on the node never touches them.
+- **`greetings`**: `[{ text?, note?, patches?, events? }]` (requires `text` or `note`; `empty-greeting` lint).
+  - `patches`: RFC 6902 ops opening node `0` over `state.initial`; `events` reach turn 1's `gate`. Record reruns never overwrite them.
   - Static opening: `text` alone commits verbatim at zero token cost.
-  - Dynamic opening: `note` (or the player's `--note` / `x-start` fields) runs `narrate` over the opened state.
+  - Dynamic opening: `note` (or player `--note` / `x-start` fields) runs `narrate` over the opened state.
 - **`passages`**: `[{ when: Cond, text?, note?, patches?, events?, boundary?: boolean, end?: boolean }]`.
   - Evaluated first-match-wins, non-reentrantly, after a player turn's `record` commits.
-  - Patches set values; they never compute. A counter is an append (`{ op: add, path: /days/-, value: … }`) that `logic.derive` counts.
-  - `boundary: true` starts a new transcript window (a chapter break): narrator history and `window`-resident lore restart while state and lore floors keep folding over the whole path.
-  - `end: true` marks the passage node `end: "over"`.
+  - Patches assign values rather than computing counters: append an entry (`{ op: add, path: /days/-, value: … }`) and count it in `logic.derive`.
+  - `boundary: true` starts a new transcript epoch (see boundary reset rules under `pipeline` in §8).
+  - `end: true` terminates the story at the passage node (`over: "passage"`).
 
 ### 4. `state`, `logic` & `over`
 
-- **`state`**: `{ schema, initial }` — one JSON Schema (draft 2020-12) tree for the whole story, any depth: integers with bounds, enums, booleans, strings, nested objects, arrays, dictionaries (`additionalProperties`). Declared objects are closed. `initial` must validate.
-- **`x-*` annotations** (any node):
-  - `x-label` shown name (default: the path as written, `scene.place`); `x-group` status-panel section; `x-hidden: true` never shown to the player or the narrator (an ending switch), still folded and readable by `Cond`; `x-start: true` settable by the player when a story opens (never with `x-hidden`).
-  - `x-bands: [{ id, min, label }]` on a number: stages exposed as `meta.<path>.band` / `bandLabel` and `{ path, band }` Conds; `x-view: gauge | scale` overrides the meter.
-  - `x-prompt`: the one line `record` judges this subtree by. Name observable deeds and the change each makes (`冷淡不变；触动加 4；防线大开加 8，并记事件 warmth:close`), and the events it should emit.
-  - `x-fold: append` on an array: a record draft's items are appended (a chronicle, a roster of new names); without it a draft array replaces the whole array.
-  - `x-catalog: <id>` on a string: its value is a catalog item id (record narrows the choice to open items).
-- **`meta.<path>`** (read-only, `Cond` and views): `label`, `min?`, `max?`, `ratio?` (`0..1` when both bounds exist), `band?`, `bandLabel?`.
-- **UI meter (`drawn`)**: enum → `steps`; bounded integer → `scale` when `min < 0` or bands/`fiction` cut ≥ 2 thresholds, else `gauge`; anything else → `value`.
-- **`logic`** (optional, Tier 2 pure JS, no I/O, CPU-capped): `export function normalize(next, prev)` runs on every record write before validation (clamps, invariants, conserved sums, keeping a passage-owned field untouched); `export function derive(state)` returns a JSON object read as `derived.<key>`. A rule the model must never break is code here, not words in an `x-prompt`.
-- **Settlement order on a node**: `opening (greeting/passage patches) → record patches → player adjustPatch`. A player's edit (`setField`) wins last and is never refused because of later branches.
-- **`over`**: `Cond` for code-decided story termination.
+- **`state`**: `{ schema, initial }` — one JSON Schema (draft 2020-12) tree for the whole story: bounded integers, enums, booleans, strings, closed objects, arrays, and maps (`additionalProperties`). `initial` must validate against `schema`.
+- **`x-*` annotations** (any schema node):
+  - `x-label`: display name (defaults to dotted path `scene.place`); `x-group`: status-panel section; `x-start: true`: player-editable on story open (incompatible with `x-hidden`).
+  - `x-bands: [{ id, min, label }]` on a number: exposes `meta.<path>.band` / `bandLabel` and `{ path, band }` `Cond`s; `x-view: gauge | scale` overrides the default meter.
+  - `x-prompt`: one-line rubric `record` judges a free subtree by. Name concrete observable deeds, their deltas, the unchanged baseline, and any events emitted.
+  - `x-fold: append` on an array: appends `record` draft items instead of replacing the whole array.
+  - `x-catalog: <id>` on a string: constrains `record` to open item IDs from `<id>`.
+  - **Visibility (`x-hidden: true`) vs. write ownership (`x-authority: logic`)**:
+    - `x-hidden: true` controls **who sees**: omitted from the status panel and `<turn_state>`, yet folded normally, readable by `Cond`, `logic`, and `views`, and still judged/written by `record`.
+    - `x-authority: logic` controls **who writes**: owned exclusively by `card.logic` (`act` and `normalize`); `record` reads the current value for context, is never offered the field to write, and player `setField` edits that alter it are refused. Mark every field moved by `tavern.act` or `tavern.advance({ action })`.
+    - **Three-way pattern:** visible mechanism state (tide step, coin pouch, dice) → `x-authority: logic`; hidden prose-judged plot switch (clue noticed, unspoken route) → `x-hidden: true`; hidden mechanism truth neither shown nor judged by `record` → both. For nested/nullable/list/map containers, see [Appendix: Container Rules for `x-authority: logic`](#appendix-container-rules-for-x-authority-logic).
+- **Field paths, `meta.<path>` & UI meters**:
+  - Leaves address through nullable objects and union branches (`boss.hp`), and through `*` across lists and maps (`party.*.hp`, `trust.*`), inheriting enclosing `x-group` and `x-hidden`.
+  - `meta.<path>` (read-only in `Cond` and `views`): `{ label, min?, max?, ratio?, band?, bandLabel? }` (`meta.party.0.hp.band`).
+  - Default UI meter: enum → `steps`; bounded integer → `scale` (when `min < 0` or ≥ 2 cuts) else `gauge`; everything else → `value`.
+- **`logic`** (optional, Tier 2 pure QuickJS sandbox, no I/O, CPU-capped):
+  - `export function normalize(next, prev)`: runs on every `record` and `act` patch before schema validation (clamps, conserved sums, cross-field invariants). Express hard invariants here rather than in `x-prompt`.
+  - `export function derive(state)`: returns a plain JSON object exposed at `derived.<key>` in `Cond`, interpolation, and `views`.
+  - `export function act(state, action, { random })`: deterministic transition for `action: { type, payload? }`, where `random()` draws seeded floats in `[0, 1)`. Returns `{ state, events?, narrative? }`:
+    - `state`: next state tree (normalized and baked into a stored JsonPatch; never recomputed on replay).
+    - `events`: optional `string[]` signals read by `Cond`, `lore` `offer`, `passages`, and `storybook` `diverts`.
+    - `narrative`: optional `string | string[]` — the **only** mechanism output folded into `<world_interlude>` for `narrate` when conversation runs; omitting `narrative` on routine/quiet steps costs zero narrator tokens.
+  - **Three ways to invoke `act`:**
+    - `advance({ action })` (or scenario `action:`): lands a new rollbackable turn node; `act` runs _before_ pure `when` diverts and stage plan freeze.
+    - `act(type, payload)` (or scenario `act:`): amends the current head node in place (`amendments`).
+    - `previewAct(type, payload)`: pure dry-run under the next deterministic seed; writes nothing.
+- **Settlement order on a node**: `pre (greeting/passage patches, or turn action) → record → amendments (in-place acts and player setField edits, in order)`. Rerunning `record` replaces only the `record` slice while preserving subsequent acts and player edits.
+- **`over`**: `Cond` for deterministic story termination (`over: "rule"`).
 
 ### 5. `lore`: Progressive Layers, Sections & `ContextPolicy`
 
-- `{ id, layers: string[], sections?: [{ id, text }], unlock, offer?, access?, activation?, residency? }`.
-- Give entries and sections an explicit `title`. Use an optional entry `summary` to describe when lookup should read it.
-- **`unlock` (monotone floor):** Single `Cond` or array of `Cond` (one per layer). `{ all: [] }` = always unlocked; `{ any: [] }` = never unlocked.
-- **`offer` (turn window):** `Cond` over state, events, and `lore.<id>.since | shown`. Opens `current + 1` for this turn.
-- **`sections`:** Horizontal appendices (`card:<entry>#<section>`, max 8, unique IDs without `#`, `bad-section`). Available to `lookup` whenever the parent entry is visible.
-- **`ContextPolicy`** (omit unless overriding): `access: { model: true, player: false }`, `activation: "on_demand" | "always"`, `residency: "window" | "permanent" | "turn"`.
+- `{ id, title?, summary?, judge?, layers: string[], sections?: [{ id, title?, text }], unlock, offer?, access?, activation?, residency? }`.
+- Give every entry and section an explicit `title`, plus `summary` when `lookup` needs directory guidance.
+- **`unlock` (monotone floor):** single `Cond` (layer 1) or `Cond[]` (one per layer). `{ all: [] }` = always unlocked; `{ any: [] }` = never unlocked.
+- **`offer` (turn window):** `Cond` over state, events, and `lore.<id>.since | shown`; opens `current + 1` for that turn.
+- **`ContextPolicy` defaults:** `access: { model: true, player: false }`, `activation: "on_demand"`, `residency: "window"` (`"window" | "permanent" | "turn"`).
 
 ### 6. `theaters` & `catalogs`
 
-- **`theaters`**: `{ id, label?, text, schema?, when?, on?, trigger?, surface?, judge? }` — reader-facing companion outputs (inner voice, a radio, forum replies, move suggestions). They never write state.
-  - `schema`: a JSON Schema fragment for the value (default `{ type: string }`); `x-catalog` strings pick images or tracks; `x-label` names a property in the reader.
-  - `surface: composer` offers the value (an array of strings) above the input box; default `theater` draws it under the prose. `trigger: demand` waits for the player; `on` defaults to `true`; `judge` (automatic theaters only) is one line the decision model reads after `when` holds — a clear no skips that turn's call.
+- **`theaters`**: `{ id, label?, text, schema?, when?, on?, trigger?, surface?, judge? }` — companion outputs that never mutate `state`.
+  - `schema`: JSON Schema fragment (default `{ type: "string" }`); supports `x-catalog` and `x-label`.
+  - `surface: "composer"` renders string-array chips above the input box; default `"theater"` renders under the turn's prose. `trigger: "demand"` waits for manual trigger; `judge` (automatic theaters only) lets `DecisionModel` skip irrelevant turns after `when` holds.
 - **`catalogs`**: `[{ id, kind?, baseUrl?, items: [{ id, label?, when?, focus?, aspect?, variants? }] }]`.
-  - `kind`: `image`, `audio`, `video` or `font`. `focus: [x, y]` (`0..1`), `aspect: "W / H"` (`0.25..4`).
-  - Referenced by `x-catalog` strings in `state` or a theater `schema`. `item.when` restricts what record may pick; stored values validate against the full catalog.
-  - `baseUrl`: absent or a relative directory (`portraits/ferryman`) means the files ship with the card — keep the card in a folder beside them, or a `.zip` (`tavern card bundle`). Allowed files: webp png jpg gif avif · mp3 ogg opus m4a wav flac · mp4 webm · woff2 woff ttf otf (no SVG); each is checked by its bytes on install. An `https://` `baseUrl` points at files hosted elsewhere.
+  - `kind`: `image | audio | video | font`; `focus: [x, y]` (`0..1`); `aspect: "W / H"` (`0.25..4`).
+  - `item.when` narrows what `record`/theaters may pick on that turn; stored values validate against the full catalog.
+  - Bundled files (`baseUrl` omitted or relative inside a card directory / `.zip` via `tavern card bundle`) verify magic bytes on install: `webp png jpg gif avif · mp3 ogg opus m4a wav flac · mp4 webm · woff2 woff ttf otf` (no SVG). External assets use `https://` `baseUrl`.
 
 ### 7. `media` & `views`
 
-- **`media`**: `{ illustrations?: [{ theater }], portraits?: [{ id?, label?, catalog }], gallery?: string[], bgm?: { theater } }`. An illustration theater's value is `[{ afterParagraph, id }]` with `id` an `x-catalog` string. Bound catalogs take a bundled or `https://` `baseUrl` and relative `variants`. `bgm` is a runtime contract only (no client audio player yet).
-- **`views` (`ViewSpec`)**: `[{ id, label?, surface?: "inline" | "dock" | "stage", dock?: "side" | "top" | "bottom", frame?: { height?, width?, aspect?, weight? }, residency?: "latest" | "past" | "turn", when?: Cond, consumes?: ProductId[], html, css?, script? }]`. `frame` is the view's declared box: `height` or `aspect` on `inline`, `width` and `weight` on a side dock, `height` and `weight` on a top/bottom dock, nothing on `stage`. Full reference in [views.md](views.md).
+- **`media`**: `{ illustrations?: [{ theater }], portraits?: [{ id?, label?, catalog }], gallery?: string[], bgm?: { theater } }`. Illustration theaters emit `[{ afterParagraph, id }]` referencing a catalog (`bgm` is a runtime contract only).
+- **`views` (`ViewSpec`)**: `[{ id, label?, surface?: "inline" | "dock" | "stream" | "stage", dock?: "side" | "top" | "bottom", frame?: { height?, width?, aspect?, weight? }, residency?: "latest" | "past" | "turn", chrome?: "default" | "minimal", mountOnEmpty?: boolean, history?: number | "all", when?: Cond, consumes?: ProductId[], html, css?, script? }]`. Surface-specific keys (`dock`, `frame`, `residency`, `chrome`, `mountOnEmpty`) error on surfaces that do not read them; at most one `stream` and one `stage` per card. Full protocol in [views.md](views.md).
 
-### 8. `Cond`, `names`, `guard`, `lexicon`, `heading`, `memory` & `storybook`
+### 8. `Cond`, `names`, `guard`, `polish` (`lexicon`), `heading`, `storybook` & `pipeline`
 
-- **`Cond`:** `{ path, is }`, `{ path, op: "lt" | "lte" | "gt" | "gte", value }`, `{ path, band: string | string[] }`, `{ all: Cond[] }`, `{ any: Cond[] }`, `{ not: Cond }`, `{ event: string }`.
-  - Paths: a JSON Pointer or dot path into state (`/scene/place`, `scene.place`, `bond`), `derived.<key>`, `meta.<path>.<prop>`, `lore.<id>.since | shown | floor`.
-  - Reserved top-level state keys: `state`, `derived`, `lore`, `meta`.
-- **`names`:** `{ user?, char?, [key]: string }` single-pass `{{key}}` expansion (`unfilled-name` warn, `unsupported-macro` error).
-- **`guard`:** Story constraints for optional post-prose paragraph review with a decision model.
-- **`lexicon`:** `[{ id, label?, pattern, tag?, max?, enabled? }]`
-  - `label`: optional human-readable rule name shown in UI (falls back to `pattern`).
-  - `pattern`: standard JS RegExp body without leading/trailing `/`, compiled with `g` (e.g. `深吸了?一口气`, `嘴角.{0,12}?(勾起|挂着)`, `(仿佛|宛如|犹如)`). Scanned per non-dialogue segment inside each sentence so `.` never crosses newlines, sentence bounds, or dialogue quotes while inline short `“…”` scare-quotes stay visible.
-  - `tag`: closed rewrite strategy `"cliche" | "filler" | "density" | "tone"` (default `"cliche"`, or `"density"` when `max > 0`). Pack rules override card rules with the same trimmed `pattern` (including `enabled: false`).
-  - `max`: per-1,000-chars density cap, used only with `tag: "density"` (positive number, e.g. `1.5`, `2`).
-- **Writing pack `polish` (pack `Layer` only):** `{ echo?: boolean, judges?: [{ id, label, judge, scope?: "tail" | "paragraph", enabled? }] }`.
-  - `echo`: cross-turn repetition detector over the last 5 turns (default `true`; set `echo: false` to disable). Automatically whitelists `names` and standing/lore titles.
-  - `judges`: optional semantic checks run via `BoundDecision` (silent no-op when unconfigured or blocked). `scope: "tail"` inspects only the last 2 paragraphs; `scope: "paragraph"` (default) pinpoints offending paragraphs (chunked to at most 12 blocks). Supports `{{name}}` expansion.
-- **`heading`:** a state path (`scene.place`) whose value titles each turn.
-- **`memory`:** `{ dreaming?: boolean }`. `dreaming: false` stops the background dream that keeps the branch's notes (default on); a story can still turn it back on, and the window's prose handoff runs either way. Turn it off only where the card's own state already carries everything a long story needs.
-- **`storybook`:** `{ knots: [{ id, kind: "start" | "beat" | "end", title, brief, when?, diverts?: [{ to, when?, cue? }] }] }`. Optional external plot graph imported as `.storybook.json` (or authored in card YAML). Static `storybook-graph` checks require ≥2 knots, ≥1 `start` and ≥1 `end`, unique IDs, valid divert targets, every knot reachable from `start`, and every non-`end` knot able to reach an `end`. Only active knots whose optional `when` holds enter `narrate` Zone 4 `<storybook>`; pure `when` diverts fire in 0ms post-`record`, and semantic `cue` diverts evaluate backward via `DecisionModel` (staying put if absent/blocked/uncertain).
+- **`Cond`:** `{ path, is }`, `{ path, op: "lt" | "lte" | "gt" | "gte", value }`, `{ path, band: string | string[] }`, `{ all: Cond[] }`, `{ any: Cond[] }`, `{ not: Cond }`, `{ event: string }`. Paths read state (`/scene/place` or `scene.place`), `derived.<key>`, `meta.<path>.<prop>`, or `lore.<id>.since | shown | floor`. Top-level state keys `state`, `derived`, `lore`, `meta` are reserved.
+- **`names`:** `{ user?, char?, [key]: string }` single-pass `{{key}}` macro table (`unfilled-name` warn, `unsupported-macro` error).
+- **`guard` & `polish` (`lexicon` + pack `polish`):**
+  - **200-char floor (`FLOOR = 200`):** prose shorter than 200 characters skips `polish` (`lexicon`, cross-turn `echo`, and pack `polish.judges`). `guard` evaluates story constraints independently whenever a `DecisionModel` is bound.
+  - **`lexicon`:** `[{ id, label?, pattern, tag?, max?, enabled? }]` — JS RegExp body (without `/…/`), scanned per non-dialogue segment within each sentence (short inline `“…”` scare-quotes remain visible). `tag`: `"cliche" | "filler" | "density" | "tone"` (default `"cliche"`, or `"density"` when `max > 0` per 1,000 chars). Pack rules with the same trimmed `pattern` override card rules.
+  - **Pack `polish` (`Layer` only):** `{ echo?: boolean, judges?: [{ id, label, judge, scope?: "tail" | "paragraph", enabled? }] }`. `echo` detects cross-turn repetition across the last 5 turns (default `true`, whitelisting `names` and lore titles).
+- **`heading`:** state path (`scene.place`) whose value titles each turn.
+- **`storybook`:** `{ knots: [{ id, kind: "start" | "beat" | "end", title, brief, when?, pipeline?, diverts?: [{ to, when?, cue? }] }] }`. Validated by `storybook-graph`: ≥ 2 knots, ≥ 1 `start` and ≥ 1 `end`, unique IDs, valid divert targets, every knot reachable from `start`, every non-`end` knot able to reach an `end`. Active knots whose optional `when` holds enter `narrate` Zone 4 `<storybook>`; pure `when` diverts settle to fixpoint in 0ms, while `cue` diverts evaluate post-turn via `DecisionModel`.
+- **`pipeline`** (card, knot, command, story): `{ lookup?, narrate?, polish?, record?, theater?, offstage?, dream? }`.
+  - **Two-phase plan freeze:** resolved once per turn _after_ `logic.act` and pure `when` diverts settle, so stepping into a knot with `narrate: true` narrates on that same turn. Active knots setting opposite booleans for one stage refuse the turn before writing (`knot-pipeline-conflict`).
+  - **Precedence:** `command → active knots → card → default (all true)`, clamped from outside by the story's policy.
+  - **Stage rules:** `narrate: false` commits a rollbackable node with `proseStatus: "omitted"` and zero model calls; `record` and `theater` require an established scene (prose or supplied `facts`); `polish` never touches player-authored prose; `offstage: false` closes motifs, handoff prewarm, `cue` probes, and `dream` together; `dream: false` closes only background note consolidation.
+  - **Across a `boundary: true` passage:**
+    - **Resets:** narrator transcript window, handoff summary, `window`-resident lore deliveries, and `echo` `recentProse` / active `motifs`.
+    - **Keeps:** `state` fold, `lore` monotone unlock floors, `permanent`-resident lore, and all already-committed branch notes (`dream: false` stops automatic note consolidation, not recall of notes already written).
 
 ---
 
 ## Static Checks (`card check`)
 
-Schema decode + `packages/runtime/src/lint.ts` / `state-check.ts`. The decode is strict: a key the schema does not name is a `schema` error at its path (`views[0].height`: a `height` beside `frame` instead of in it, a misspelt key, a field that was removed), never dropped. Every JSON Pointer in a `Cond`, a greeting or passage patch, and `heading` is checked against the state schema (`state-path`, `state-type`, `state-band`, `state-patch`, `state-schema`); the others are `duplicate-id`, `empty-greeting`, `empty-passage`, `empty-theater`, `empty-text`, `unfilled-name`, `view`, `media`, `lore`, `lexicon`, `theater`, `storybook-graph`. `card check --json` lists each with its path.
+Strict schema decode + `lint.ts` / `state-check.ts` / `state-authority.ts`. Unknown keys fail at their exact path (`schema`). Every JSON Pointer in `Cond`, `patches`, and `heading` is checked against `state.schema` (`state-path`, `state-type`, `state-band`, `state-patch`, `state-schema`). Additional rules: `duplicate-id`, `empty-greeting`, `empty-passage`, `empty-theater`, `empty-text`, `unfilled-name`, `unsupported-macro`, `inline-theater`, `view`, `media`, `lore`, `lexicon-pattern`, `theater`, `storybook-graph`, `knot-pipeline-conflict`, `logic-owned-unwritten`, `logic-owned-uncreatable`, `logic-owned-in-list`. Inspect machine-readable diagnostics via `card check --json`.
+
+---
+
+## Appendix: Container Rules for `x-authority: logic`
+
+The position of `"x-authority": "logic"` in `state.schema` sets its ownership scope:
+
+1. **Mark on a container** (an object, nullable object, array, `additionalProperties` map, union, or union branch): `card.logic` alone creates, replaces, and deletes the container and everything under it.
+2. **Mark on a leaf inside an unmarked container:** `record` and `setField` still create, replace, null out, switch branches on, or add/remove entries in the container; the owned leaf lives and dies with its container, while its value belongs exclusively to `card.logic`:
+   - When `record` or `setField` rewrites an existing container, the harness preserves the owned leaf's current value automatically (omitting or restating the value succeeds; supplying a different value is refused by field name).
+   - When `record` or `setField` creates a new container instance, the owned leaf receives its JSON Schema `default` (or stays absent until `logic.normalize` populates it). A `required` owned leaf inside a container others can create must therefore declare a schema `default`, or the mark must move up to the container (`logic-owned-uncreatable` error).
+3. **Arrays vs. maps (`additionalProperties`):** Array items have positional index only, not stable identity. Whole-array drafts from `record` (or Code Mode) may edit items in place and append new items (taking defaults), whereas shortening or reordering an array whose items hold `x-authority: logic` fields is refused (`logic-owned-in-list` warning). When `record` must remove individual entries that carry logic-owned fields, model the collection as an ID-keyed object map (`additionalProperties`).
+4. **Unwritten mark check:** Marking any path `x-authority: logic` on a card whose `logic` exports neither `act` nor `normalize` triggers `logic-owned-unwritten` (warn).

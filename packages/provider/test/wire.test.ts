@@ -3,7 +3,15 @@ import assert from "node:assert/strict"
 import { Effect, Stream } from "effect"
 import { bind, type Trace } from "../src/connection.ts"
 import { fake } from "../src/fake.ts"
-import { breakpoint, effectiveOptions, replyText, stream, text, wire, type Message } from "../src/call.ts"
+import { CallCadenceRef, zoned } from "../src/cache.ts"
+import { replyText, stream, text, type Message } from "../src/call.ts"
+import { wire } from "../src/messages.ts"
+
+/** A breakpoint as compileCache (cache.ts) writes it for Anthropic: what wire() carries through. */
+const breakpoint = <M extends Message>(m: M, ttl?: "1h"): M => ({
+  ...m,
+  providerOptions: { ...m.providerOptions, anthropic: { cacheControl: { type: "ephemeral", ...(ttl && { ttl }) } } },
+})
 
 // [sys, usr, sys, asst, sys]; the last one carries a cache breakpoint, which must survive the role change
 const sys = (content: string): Message => ({ role: "system", content })
@@ -255,50 +263,9 @@ test("Structured Hat messages: paired tool-call + tool-result handshakes, assist
   }
 })
 
-test("a left-out reasoning-only message hands its cache breakpoint to the message before it", () => {
-  const cc = { anthropic: { cacheControl: { type: "ephemeral" } } }
-  const out = wire("anthropic", [
-    { role: "system", content: "head" },
-    { role: "user", content: "hi" },
-    { role: "assistant", content: [{ type: "reasoning", text: "unsigned" }], providerOptions: cc },
-    { role: "user", content: "go" },
-  ])
-  assert.equal(out.length, 3)
-  assert.deepEqual(out[1].providerOptions, cc)
-})
-
-test('wire("anthropic", ..., "off") strips every cacheControl breakpoint while keeping other providerOptions', () => {
-  const out = wire(
-    "anthropic",
-    [
-      breakpoint(sys("head"), "1h"),
-      {
-        role: "user",
-        content: "hi",
-        providerOptions: {
-          anthropic: { cacheControl: { type: "ephemeral" }, keepMe: true },
-          other: { x: 1 },
-        },
-      },
-      {
-        role: "assistant",
-        content: [{ type: "reasoning", text: "unsigned" }],
-        providerOptions: { anthropic: { cacheControl: { type: "ephemeral" } } },
-      },
-      { role: "user", content: "go" },
-    ],
-    undefined,
-    "off",
-  )
-  assert.equal(out.length, 3)
-  assert.equal(out[0].providerOptions, undefined)
-  assert.deepEqual(out[1].providerOptions, { anthropic: { keepMe: true }, other: { x: 1 } })
-  assert.equal(out[2].providerOptions, undefined)
-})
-
-test('cache: "off" translates per format: Gemini injects cache_control visible to observer; Anthropic strips breakpoints; OpenAI-compatible sends neither', async () => {
+test("a call's cache reaches each vendor as compiled: Gemini's cache_control seen by the observer, Anthropic's breakpoints, nothing on OpenAI-compatible", async () => {
   for (const format of ["anthropic", "gemini", "openai-compatible"] as const) {
-    for (const mode of ["default", "call-off", "conn-off"] as const) {
+    for (const mode of ["session", "burst", "oneshot", "wrapped", "conn-off"] as const) {
       const observedBodies: string[] = []
       let seenHeaders: Headers | undefined
       const bound = bind(
@@ -308,7 +275,7 @@ test('cache: "off" translates per format: Gemini injects cache_control visible t
           endpoint: { url: "https://example.test", resolution: "format-default" },
           credential: { type: "api_key", key: "k" },
           model: format === "gemini" ? "gemini-4-hydrogen" : "m",
-          ...(mode === "conn-off" && { cache: "off" as const }),
+          cache: mode === "conn-off" ? "off" : "1h",
         },
         {
           onExchange: (ev) => {
@@ -344,28 +311,33 @@ test('cache: "off" translates per format: Gemini injects cache_control visible t
           },
         },
       )
-      const msgs: Message[] = [breakpoint(sys("head"), "1h"), { role: "user", content: "hi" }]
+      const msgs: Message[] = [zoned(sys("head"), "static"), { role: "user", content: "hi" }]
+      const call = text(bound, msgs, {
+        effort: "off",
+        maxOutputTokens: 16,
+        ...(mode === "wrapped" && { wrapped: true }),
+      })
       const out = await Effect.runPromise(
-        text(bound, msgs, { effort: "off", maxOutputTokens: 16, ...(mode === "call-off" && { cache: "off" }) }),
+        mode === "oneshot"
+          ? call
+          : call.pipe(Effect.provideService(CallCadenceRef, mode === "burst" ? "burst" : "session")),
       )
       assert.equal(out.text, "ok")
       assert.equal(seenHeaders?.has("x-tavern-cache-control"), false)
       const body = JSON.parse(observedBodies[0])
-      const off = mode !== "default"
+      const off = mode !== "session" && mode !== "burst"
       if (format === "gemini") {
         if (off) assert.deepEqual(body.cache_control, { mode: "off" })
         else assert.equal("cache_control" in body, false)
       } else if (format === "anthropic") {
+        // a burst's steps come back within minutes: the short lifetime, whatever the connection keeps
         if (off) assert.equal(body.system[0].cache_control, undefined)
+        else if (mode === "burst") assert.deepEqual(body.system[0].cache_control, { type: "ephemeral" })
         else assert.deepEqual(body.system[0].cache_control, { type: "ephemeral", ttl: "1h" })
       } else {
         assert.equal("cache_control" in body, false)
       }
+      assert.doesNotMatch(observedBodies[0], /"zone"/)
     }
   }
-})
-
-test('effectiveOptions keeps connection-level cache: "off" even when call options pass { cache: undefined }', () => {
-  const m = { format: "gemini" as const, model: "gemini-4-hydrogen", prefill: false, cache: "off" as const }
-  assert.equal(effectiveOptions(m, { cache: undefined }).cache, "off")
 })

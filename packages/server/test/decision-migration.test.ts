@@ -14,7 +14,7 @@ test("v18 → v19 makes an existing decision connection explicitly native", () =
     const db = new Database(file)
     const native = { enabled: true, driver: "google", model: "test", secret: "key", proxy: false }
     db.query("insert into decision values (1,?)").run(JSON.stringify(native))
-    db.exec("alter table story drop column dreaming; pragma user_version=18")
+    db.exec("alter table story drop column policy; alter table story drop column budget; pragma user_version=18")
     db.close()
     const upgraded = open(file)
     try {

@@ -20,10 +20,8 @@ const makeTurn = (id: number, parent: number | null, text: string, prose: string
   input: { text, ...(note !== undefined && { note }) },
   deliveries: [],
   read: [],
-  end: "end",
+  proseStatus: "generated",
   reply: [{ type: "text", text: prose }],
-  patches: [],
-  events: [],
   theaters: {},
 })
 

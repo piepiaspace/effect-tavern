@@ -3,7 +3,7 @@ import { NoteActions, NoteList, RecalledNoteList } from "./notes.tsx"
 import { polishTagDisplay } from "./polish-tag.ts"
 import { Tabs, TabsList, TabsPanel, TabsTab } from "@ui-sdk/solid/tabs"
 import { Tree, TreeGroup, TreeItem, TreeItemIndicator, TreeItemLabel } from "@ui-sdk/solid/tree"
-import type { TimelineNode as Node } from "@effect-tavern/runtime/src/projection.ts"
+import type { SourceView, TimelineNode as Node } from "@effect-tavern/runtime/src/projection.ts"
 import type { SourceRef } from "@effect-tavern/runtime/src/trace.ts"
 import { AsyncView } from "./async-view.tsx"
 import { fetchDetail, fetchTrace, fetchContext } from "./wire.ts"
@@ -25,7 +25,6 @@ import {
 } from "solid-js"
 import { read } from "./bridge.ts"
 import { copyText } from "./host.ts"
-
 import {
   Back,
   Change,
@@ -88,13 +87,19 @@ import {
   type Row,
 } from "./inspect.ts"
 import { compiledOf } from "./card-state.ts"
-import { KeyValues, Reading, StageFailure, Value } from "./readings.tsx"
+import { KeyValues, Reading, Value } from "./readings.tsx"
+import { StageFailure } from "./stage-failures.tsx"
 import { SearchField, Segment, WrapMark } from "./controls.tsx"
 import { Marked, RequestView } from "./request-view.tsx"
 import { previewFromPlay, sourceDestination } from "./prompt-tree-state.ts"
 import { channelOf, fields, lineOf, versions, whens, type Element } from "./record.ts"
 import { openSettings } from "./settings-navigation.ts"
-import { packs, activeOf, card, cards, isFreeChat, log, path, registry, stories, tabs, type Id } from "./store.ts"
+import { packs, cards, isFreeChat, stories } from "./library.ts"
+import { activeOf, tabs } from "./tab-state.ts"
+import { card } from "./card-view.ts"
+import { log, type Id } from "./turn-state.ts"
+import { path } from "./reading-line.ts"
+import { registry } from "./atom.ts"
 import { close, editCard, open } from "./pages.ts"
 import { t, type Key } from "./i18n.ts"
 import { Tip } from "./tooltip.tsx"
@@ -723,6 +728,23 @@ const jump = (source: SourceRef) => {
   }
 }
 
+const EventTag = (props: { of: string }) => (
+  <span class="tag h-auto whitespace-normal py-1 leading-snug">{props.of}</span>
+)
+/** A source of the node's facts by name, an action's by its type. */
+const sourceLabel = (s: SourceView): string =>
+  s.act !== undefined
+    ? t("inspector.sourceAct", { type: s.act })
+    : t(
+        s.kind === "pre"
+          ? "inspector.sourcePre"
+          : s.kind === "record"
+            ? "inspector.sourceRecord"
+            : s.kind === "setField"
+              ? "inspector.sourceSetField"
+              : "inspector.sourceMigrated",
+      )
+
 type View = "result" | "prompt" | "json"
 type Full = Node & Awaited<ReturnType<typeof fetchDetail>>
 /** The picked line in full. Made anew for each line, so a view, a scroll or an open message never carries over. */
@@ -894,12 +916,27 @@ const Detail = (props: {
               </For>
               <Show when={props.changes.length || props.node.events.length}>
                 <Part icon={Status} title={t("inspector.state")}>
-                  <Show when={props.node.events.length}>
-                    <div class="flex flex-wrap gap-1.5">
-                      <For each={props.node.events}>
-                        {(e) => <span class="tag h-auto whitespace-normal py-1 leading-snug">{e}</span>}
-                      </For>
-                    </div>
+                  <Show
+                    when={props.node.sources.some((s) => s.kind !== "record" || s.dropped !== undefined)}
+                    fallback={
+                      <Show when={props.node.events.length}>
+                        <div class="flex flex-wrap gap-1.5">
+                          <For each={props.node.events}>{(e) => <EventTag of={e} />}</For>
+                        </div>
+                      </Show>
+                    }
+                  >
+                    <For each={props.node.sources} keyed={false}>
+                      {(s) => (
+                        <div class="flex flex-wrap items-baseline gap-1.5">
+                          <span class="text-caption text-ink-3">{sourceLabel(s())}</span>
+                          <Show when={s().dropped !== undefined}>
+                            <span class="text-caption text-ink-3">{t("inspector.sourceDropped")}</span>
+                          </Show>
+                          <For each={s().events}>{(e) => <EventTag of={e} />}</For>
+                        </div>
+                      )}
+                    </For>
                   </Show>
                   <div class="record">
                     <For each={props.changes} keyed={false}>

@@ -24,7 +24,8 @@ import { open } from "../src/data.ts"
 import { library } from "../src/library.ts"
 import { fsLocalDepot } from "../src/read-source-dir.ts"
 import { HostNotScripted, HostSilent, reach } from "../src/reach.ts"
-import { app, handle } from "../src/serve.ts"
+import { handle } from "../src/serve.ts"
+import { app } from "../src/listener.ts"
 import { shelf } from "../src/shelf.ts"
 import { node, over, Unreachable } from "../src/wire.ts"
 
@@ -88,7 +89,7 @@ test("a command reaches its library in process or over a listener", async () => 
       assert.equal(lib.locals.read(CardId.make("cli")).names?.user, undefined)
       assert.equal((await h.card(story)).pack, lib.packs.list().find((p) => p.default)?.id ?? null)
       const events: CliEvent[] = []
-      await h.submit(story, { kind: "act", input: { text: "hello" } }, (e) => events.push(e))
+      await h.submit(story, { kind: "advance", input: { text: "hello" } }, (e) => events.push(e))
       assert.ok(events.some((e) => e.kind === "delta"))
       const landed = events.findLast((e) => e.kind === "change")
       assert.ok(landed?.kind === "change" && landed.node?.stages?.record?.status === "committed")
@@ -107,9 +108,9 @@ test("a command reaches its library in process or over a listener", async () => 
       assert.deepEqual(attached, [])
       assert.deepEqual(await h.stop(story), { stopped: null })
       // a turn in flight: an attach sees it from where it is, a stop halts it, a second action is busy
-      const running = h.submit(story, { kind: "act", input: { text: "slow" } }, () => {})
+      const running = h.submit(story, { kind: "advance", input: { text: "slow" } }, () => {})
       while (lib.attach(story)?.phase !== "narrate") await Bun.sleep(5)
-      const busy = await refusal(h.submit(story, { kind: "act", input: { text: "no" } }, () => {}))
+      const busy = await refusal(h.submit(story, { kind: "advance", input: { text: "no" } }, () => {}))
       assert.deepEqual([busy.status, busy.code], [409, "busy"])
       const seen: CliEvent[] = []
       const following = h.attach(story, (e) => seen.push(e))
@@ -118,7 +119,7 @@ test("a command reaches its library in process or over a listener", async () => 
       assert.deepEqual(await h.stop(story), { stopped: "halted" })
       await Promise.all([running, following])
       const stopped = seen.findLast((e) => e.kind === "change")
-      assert.ok(stopped?.kind === "change" && stopped.node?.end === "stopped")
+      assert.ok(stopped?.kind === "change" && stopped.node?.proseStatus === "stopped")
       // a local directory as a card library: the terminal's alone
       const depotDir = join(dir, "depot")
       mkdirSync(join(depotDir, "cards"), { recursive: true })
@@ -168,7 +169,7 @@ test("a command reaches its library in process or over a listener", async () => 
         const refused = await refusal(plain.depots.add(depotDir))
         assert.equal(refused.code, "depot-unreadable")
         const s = await plain.create("cli")
-        await plain.submit(s, { kind: "act", input: { text: "hello" } }, () => {})
+        await plain.submit(s, { kind: "advance", input: { text: "hello" } }, () => {})
         const t = (await plain.trace(s, (await plain.timeline(s)).head!)) as { msgs: unknown[] }[]
         assert.ok(t.length > 0 && t.every((c) => c.msgs.length > 0))
         await plain.drop(s)
@@ -210,7 +211,7 @@ test("a command reaches its library in process or over a listener", async () => 
           new Request("http://tavern/", {
             method: "POST",
             headers: { "x-tavern-story": String(story) },
-            body: JSON.stringify({ kind: "act", input: { text } }),
+            body: JSON.stringify({ kind: "advance", input: { text } }),
           }),
         )
       const paths = {
@@ -240,7 +241,7 @@ test("a command reaches its library in process or over a listener", async () => 
         while (lib.attach(story)) await Bun.sleep(10)
         const after = lib.session(story).timeline()
         assert.equal(after.nodes.length, before + 1, name)
-        assert.notEqual(after.nodes.at(-1)!.end, "stopped", name)
+        assert.notEqual(after.nodes.at(-1)!.proseStatus, "stopped", name)
       }
     }
 

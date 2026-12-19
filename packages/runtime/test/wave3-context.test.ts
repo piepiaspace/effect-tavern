@@ -1,7 +1,8 @@
 // Wave 3 (Stage C) Context Engine invariants:
-// 1. Two-gate sticky windowing + prewarmed Epoch Handoff (prepareHandoff) + Zone 4 deliveries excluded from costIn
+// 1. The window's cut resting on a prewarmed handoff (prepareHandoff) + Zone 4 deliveries excluded from its cost
 // 2. Parent Turn.motifs projected into narrate Zone 4 (right of history cache breakpoint)
 // 3. News-Only state projection + host.state.get("full" | "news") & host.state.diff(sinceNodeId?)
+import { laid } from "../support/perform.ts"
 import assert from "node:assert/strict"
 import { fake, fakeText, type FakeCall, type FakeReply, type Model } from "@effect-tavern/provider"
 import { Effect, Schema, Stream } from "effect"
@@ -12,7 +13,7 @@ import { createOffstageHost } from "../src/context-engine/host.ts"
 import { createMemoryContextPort } from "../src/context-engine/memory-port.ts"
 import { HANDOFF } from "../src/context-engine/prompts.ts"
 import { makeDerived } from "../src/derived.ts"
-import type { Policy } from "../src/history.ts"
+import type { WindowBudgetPolicy } from "../src/budget.ts"
 import { NodeId, PackId } from "../src/ids.ts"
 import type { Turn } from "../src/journal.ts"
 import * as Log from "../src/log.ts"
@@ -29,7 +30,7 @@ const sandbox = await prepareSandbox(
 
 const isHandoff = (call: FakeCall) => fakeText(call.prompt.at(-1)!).endsWith(HANDOFF)
 
-test("prewarmed handoff is written without cutting; hitting swapCeiling locks sticky windowStart", async () => {
+test("a prewarmed handoff is written without cutting; past the ceiling the cut rests right after it", async () => {
   const proseChunk = "The harbour mist thickens around the stone pier. ".repeat(6)
   const asked: FakeCall[] = []
   const model: Model = fake((call): FakeReply => {
@@ -43,16 +44,20 @@ test("prewarmed handoff is written without cutting; hitting swapCeiling locks st
   })
 
   // chat Standing Head is ~660 tokens + ~85 tokens/turn:
-  // 3 turns (~915) >= prewarm (850); 6 turns (~1170) <= swapCeiling (1220); 7 turns (~1255) > swapCeiling -> aligns to n3
-  const policy: Policy = { lowTarget: 950, prewarm: 850, swapCeiling: 1220, keep: 4 }
+  // 3 turns (~915) >= prewarm (850); 6 turns (~1170) <= ceiling (1220); 7 turns (~1255) > ceiling -> rests after n2
+  const policy: WindowBudgetPolicy = { ceiling: 1220, prewarm: 850, keep: 4, stride: 1 }
   const card: Card = chat
   const s = makeSession({ card, rows: () => ({}), model: () => model, policy })
 
-  const n0 = s.greet({ text: proseChunk }).node!.id
-  const n1 = (await Effect.runPromise(outcome(s.act(n0, { text: "Look around." })))).id
-  const n2 = (await Effect.runPromise(outcome(s.act(n1, { text: "Walk to the pier." })))).id
+  const n0 = laid(s, { text: proseChunk }).node!.id
+  const n1 = (
+    await Effect.runPromise(outcome(s.perform({ kind: "advance", parent: n0, input: { text: "Look around." } })))
+  ).id
+  const n2 = (
+    await Effect.runPromise(outcome(s.perform({ kind: "advance", parent: n1, input: { text: "Walk to the pier." } })))
+  ).id
 
-  // Crossed prewarm (850), below swapCeiling (1220): the handoff is due; a dream is not (far short of its threshold)
+  // Crossed prewarm (850), below the ceiling (1220): the handoff is due; a dream is not (far short of its threshold)
   assert.equal(s.prepareHandoff(n1), undefined, "short of the prewarm mark")
   assert.equal(s.prepareDream(n2), undefined)
   const handoffEvents = s.prepareHandoff(n2)
@@ -62,35 +67,42 @@ test("prewarmed handoff is written without cutting; hitting swapCeiling locks st
   assert.equal(s.log.nodes.get(n2)!.noteOps, undefined)
   assert.equal(s.log.nodes.get(n2)!.handoff, "The travellers waited by the foggy stone pier until the bell struck.")
   // Window is NOT cut yet on n2 -> n3 still sees full history without summary
-  const n3 = (await Effect.runPromise(outcome(s.act(n2, { text: "Listen to the bell." })))).id
-  assert.equal(s.log.nodes.get(n3)!.windowStart, undefined)
+  const n3 = (
+    await Effect.runPromise(outcome(s.perform({ kind: "advance", parent: n2, input: { text: "Listen to the bell." } })))
+  ).id
+  const narrated = () => asked.filter((c) => !isHandoff(c) && readStage(c).phase === "narrate")
+  assert.doesNotMatch(narrated().at(-1)!.prompt.map(fakeText).join("\n"), /<story_summary>/)
 
-  // Grow past swapCeiling (> 950) with enough turns to keep >= 4 turns after n2
-  const n4 = (await Effect.runPromise(outcome(s.act(n3, { text: "Check the lantern." })))).id
-  const n5 = (await Effect.runPromise(outcome(s.act(n4, { text: "Call out." })))).id
-  const n6 = (await Effect.runPromise(outcome(s.act(n5, { text: "Step forward." })))).id
-  const n7 = (await Effect.runPromise(outcome(s.act(n6, { text: "Open the gate." })))).id
+  // Grow past the ceiling with enough turns to keep >= 4 exchanges after n2
+  const n4 = (
+    await Effect.runPromise(outcome(s.perform({ kind: "advance", parent: n3, input: { text: "Check the lantern." } })))
+  ).id
+  const n5 = (
+    await Effect.runPromise(outcome(s.perform({ kind: "advance", parent: n4, input: { text: "Call out." } })))
+  ).id
+  const n6 = (
+    await Effect.runPromise(outcome(s.perform({ kind: "advance", parent: n5, input: { text: "Step forward." } })))
+  ).id
+  const n7 = (
+    await Effect.runPromise(outcome(s.perform({ kind: "advance", parent: n6, input: { text: "Open the gate." } })))
+  ).id
 
-  // One of the turns after n2 crossed swapCeiling and locked sticky windowStart
-  const swapped = [n4, n5, n6, n7].find((id) => s.log.nodes.get(id)!.windowStart !== undefined)
-  assert.ok(swapped !== undefined, "crossing swapCeiling locks sticky windowStart on the committed turn")
-  const pinnedStart = s.log.nodes.get(swapped)!.windowStart!
-  assert.equal(pinnedStart, n3, "swap aligns cleanly right after n2's prewarmed handoff")
-
-  // Verify the narrate call that swapped included the prose handoff AND kept fixed assistant replies
-  const narrateCalls = asked.filter((c) => !isHandoff(c) && readStage(c).phase === "narrate")
-  const swappedCall = narrateCalls.at(-1)!
+  // Past the ceiling, the cut rests right after n2's handoff: the summary, then n3's line on
+  const swappedCall = narrated().at(-1)!
   const allText = swappedCall.prompt.map(fakeText).join("\n")
   assert.match(allText, /The travellers waited by the foggy stone pier until the bell struck\./)
+  assert.doesNotMatch(allText, /Walk to the pier\./)
+  assert.match(allText, /Listen to the bell\./)
+  const pinnedStart = n3
   const assistantReplies = swappedCall.prompt.filter((m) => m.role === "assistant")
   assert.ok(assistantReplies.length >= 1, "swapped narrate retains at least one fixed assistant reply anchor")
 
-  // The next handoff, past the swap, carries the one before the sticky start as its summary and the turns after it
+  // The next handoff carries the one before it as its summary and the turns after it
   let head = n7
   let next = s.prepareHandoff(head)
   for (const text of ["Wait.", "Turn back.", "Sit down.", "Sleep."]) {
     if (next) break
-    head = (await Effect.runPromise(outcome(s.act(head, { text })))).id
+    head = (await Effect.runPromise(outcome(s.perform({ kind: "advance", parent: head, input: { text } })))).id
     next = s.prepareHandoff(head)
   }
   assert.ok(next, "the swapped window reaches its own prewarm mark")
@@ -104,13 +116,13 @@ test("prewarmed handoff is written without cutting; hitting swapCeiling locks st
   assert.match(second, new RegExp(`<turn id="${pinnedStart}">`))
 })
 
-test("costIn excludes Zone 4 deliveries and includes Standing Head baseline", () => {
+test("the window's cost excludes Zone 4 deliveries and includes the Standing Head baseline", () => {
   const card: Card = {
     ...chat,
     fiction: [{ id: "f1", role: "system", text: "Standing world lore. ".repeat(40) }],
   }
   const A = assemble(prepareCard(card, 0), {})
-  const policy: Policy = { lowTarget: 1000, prewarm: 2000, swapCeiling: 3000, keep: 4 }
+  const policy: WindowBudgetPolicy = { ceiling: 3000, prewarm: 2000, keep: 4, stride: 1 }
   const D = makeDerived(
     () => A,
     () => policy,
@@ -121,10 +133,8 @@ test("costIn excludes Zone 4 deliveries and includes Standing Head baseline", ()
     input: { text: "hi" },
     deliveries: [],
     read: [],
-    end: "end",
+    proseStatus: "generated",
     reply: [{ type: "text", text: "hello" }],
-    patches: [],
-    events: [],
     theaters: {},
   }
   const t0WithHugeDelivery: Turn = {
@@ -143,7 +153,7 @@ test("costIn excludes Zone 4 deliveries and includes Standing Head baseline", ()
   const wPlain = D.at([t0]).window()
   const wDelivered = D.at([t0WithHugeDelivery]).window()
   assert.ok(wPlain.tokens > 50, "Standing Head baseline is counted in window tokens")
-  assert.equal(wDelivered.tokens, wPlain.tokens, "Zone 4 deliveries do not inflate transcript costIn")
+  assert.equal(wDelivered.tokens, wPlain.tokens, "Zone 4 deliveries do not inflate the transcript's cost")
 })
 
 test("parent Turn.motifs are projected into narrate Zone 4 when echo is enabled and not on a boundary", async () => {
@@ -157,14 +167,14 @@ test("parent Turn.motifs are projected into narrate Zone 4 when echo is enabled 
     return defaultAnswer(doc, { options: [] })
   })
   const s = makeSession({ card: chat, rows: () => ({}), model: () => model })
-  const root = s.greet({ text: "A lantern flickered." }).node!.id
+  const root = laid(s, { text: "A lantern flickered." }).node!.id
   // Attach active motifs onto root (as sleep/review would)
   ;(s.log.nodes as Map<NodeId, Turn>).set(root, {
     ...s.log.nodes.get(root)!,
     motifs: ["flickering lantern", "cold iron"],
   })
 
-  await Effect.runPromise(outcome(s.act(root, { text: "Look up." })))
+  await Effect.runPromise(outcome(s.perform({ kind: "advance", parent: root, input: { text: "Look up." } })))
   const call = narratePrompts.at(-1)!
   // Zone 4 is the system message immediately after the user input message
   const turnMsg = call.prompt.at(-1)!
@@ -178,9 +188,9 @@ test("parent Turn.motifs are projected into narrate Zone 4 when echo is enabled 
     rows: () => ({ pack: { id: PackId.make("p"), name: "p", polish: { echo: false } } }),
     model: () => model,
   })
-  const r2 = sOff.greet({ text: "A lantern flickered." }).node!.id
+  const r2 = laid(sOff, { text: "A lantern flickered." }).node!.id
   ;(sOff.log.nodes as Map<NodeId, Turn>).set(r2, { ...sOff.log.nodes.get(r2)!, motifs: ["flickering lantern"] })
-  await Effect.runPromise(outcome(sOff.act(r2, { text: "Look up." })))
+  await Effect.runPromise(outcome(sOff.perform({ kind: "advance", parent: r2, input: { text: "Look up." } })))
   const offAll = narratePrompts.at(-1)!.prompt.map(fakeText).join("\n")
   assert.doesNotMatch(offAll, /<avoid_motifs>/)
 })
@@ -265,24 +275,29 @@ test("newsState keeps non-zero initial state and zero transitions while collapsi
     input: { text: "start" },
     deliveries: [],
     read: [],
-    end: "end",
+    proseStatus: "generated",
     reply: [{ type: "text", text: "opening" }],
-    patches: [
-      { op: "replace", path: "/hp", value: 90 },
-      { op: "replace", path: "/secret/code", value: "hidden-step-0" },
-    ],
-    events: [],
+    record: {
+      patches: [
+        { op: "replace", path: "/hp", value: 90 },
+        { op: "replace", path: "/secret/code", value: "hidden-step-0" },
+      ],
+      events: [],
+    },
     theaters: {},
   }
   const t1: Turn = {
     ...t0,
     id: NodeId.make(1),
     parent: NodeId.make(0),
-    patches: [
-      { op: "replace", path: "/hp", value: 0 },
-      { op: "replace", path: "/secret/code", value: "hidden-updated" },
-      { op: "replace", path: "/quests/main/active", value: true },
-    ],
+    record: {
+      patches: [
+        { op: "replace", path: "/hp", value: 0 },
+        { op: "replace", path: "/secret/code", value: "hidden-updated" },
+        { op: "replace", path: "/quests/main/active", value: true },
+      ],
+      events: [],
+    },
   }
   const log = Log.of({ nodes: [t0, t1], head: t1.id })
   const host = createOffstageHost({
@@ -291,7 +306,7 @@ test("newsState keeps non-zero initial state and zero transitions while collapsi
     evidence: createMemoryContextPort(() => log, new Map()),
     notes: new Map(),
     state: visibleCurrent,
-    initialState: compiled.initial,
+    compiled,
     projectState: compiled.visibleState,
     derived: {},
   })
@@ -338,13 +353,17 @@ test("a prewarm handoff reads the full active window, even past an earlier dream
     return doc.phase === "narrate" ? { text: proseChunk } : defaultAnswer(doc, { options: [] })
   })
   const anthropicModel: Model = { ...model, format: "anthropic" }
-  const policy: Policy = { lowTarget: 950, prewarm: 850, swapCeiling: 1600, keep: 4 }
+  const policy: WindowBudgetPolicy = { ceiling: 1600, prewarm: 850, keep: 4, stride: 1 }
   const s = makeSession({ card: chat, rows: () => ({}), model: () => anthropicModel, policy })
-  const n0 = s.greet({ text: "UNIQUE_EARLIER_TURN_ZERO" }).node!.id
-  const n1 = (await Effect.runPromise(outcome(s.act(n0, { text: "Walk to dock." })))).id
+  const n0 = laid(s, { text: "UNIQUE_EARLIER_TURN_ZERO" }).node!.id
+  const n1 = (
+    await Effect.runPromise(outcome(s.perform({ kind: "advance", parent: n0, input: { text: "Walk to dock." } })))
+  ).id
   // Simulate an earlier dream having marked n1.dreamt = true without a handoff
   ;(s.log.nodes as Map<NodeId, Turn>).set(n1, { ...s.log.nodes.get(n1)!, dreamt: true })
-  const n2 = (await Effect.runPromise(outcome(s.act(n1, { text: "Check the bell." })))).id
+  const n2 = (
+    await Effect.runPromise(outcome(s.perform({ kind: "advance", parent: n1, input: { text: "Check the bell." } })))
+  ).id
 
   const events = s.prepareHandoff(n2)
   assert.ok(events, "prewarm makes the handoff due even when n1 was already dreamt")
@@ -380,10 +399,8 @@ test("dormant all-zero newsState omits empty state tags and previewNarrate proje
     input: { text: "start" },
     deliveries: [],
     read: [],
-    end: "end",
+    proseStatus: "generated",
     reply: [{ type: "text", text: "A lantern flickered." }],
-    patches: [],
-    events: [],
     theaters: {},
     motifs: ["flickering lantern", "cold iron"],
   }

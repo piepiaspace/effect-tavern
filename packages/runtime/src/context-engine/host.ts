@@ -1,5 +1,7 @@
 // Main-thread async `host.{lore, history, notes, decide}` bridge + sync `Start.snapshot` assembly and `run_code` StageTool.
-import { type BoundDecision, type Question, type StageTool, type Usage, stageTool } from "@effect-tavern/provider"
+import type { BoundDecision, Question } from "@effect-tavern/provider/src/decide.ts"
+import { type StageTool, stageTool } from "@effect-tavern/provider/src/stage-tool.ts"
+import type { Usage } from "@effect-tavern/provider/src/fault.ts"
 import { Effect, JsonPatch, Schema, Semaphore } from "effect"
 import type { contextLookup } from "../context.ts"
 import { NodeId } from "../ids.ts"
@@ -13,8 +15,11 @@ import {
   type SandboxSnapshot,
 } from "../sandbox/index.ts"
 import type { Json } from "../sandbox/policy.ts"
-import { newsState } from "../state.ts"
-import { replayTurnState } from "../state-replay.ts"
+import { newsState, type CompiledState } from "../state.ts"
+import { historyOf } from "../history.ts"
+import { projectModelTranscript } from "../projection.ts"
+import { foldIn } from "../derived.ts"
+import { foldTurn } from "../turn-fold.ts"
 import { packRecentTurns, type StoryContextPort } from "./evidence.ts"
 import { notesHost } from "./notes-host.ts"
 import type { Notes } from "./notes.ts"
@@ -94,8 +99,9 @@ export interface OffstageHostOptions {
   /** The notes in force at the anchor. */
   readonly notes: Notes
   readonly state: Schema.Json
-  /** Full card initial state default (before visibility projection); enables `newsState` and safe `host.state.diff` replay. */
-  readonly initialState?: Schema.Json
+  /** The state's shape: its initial value (before visibility projection) starts the replay behind `host.state.diff` and
+   *  `newsState`, and each turn settles under it as every reader's does (derived.ts `foldIn`). */
+  readonly compiled?: CompiledState
   /** Optional visibility projector applied to replayed snapshots before `host.state.diff` and `newsState` comparison. */
   readonly projectState?: (state: Schema.Json) => Schema.Json
   readonly derived: Readonly<Record<string, unknown>>
@@ -119,7 +125,7 @@ export const createOffstageHost = (opts: OffstageHostOptions): OffstageHost => {
     evidence,
     notes,
     state,
-    initialState,
+    compiled,
     projectState,
     derived,
     lookup,
@@ -129,11 +135,13 @@ export const createOffstageHost = (opts: OffstageHostOptions): OffstageHost => {
   } = opts
   const semaphore = Semaphore.makeUnsafe(MAX_DECIDE_CONCURRENCY)
   const project = projectState ?? ((s: Schema.Json) => s)
+  const initialState = compiled?.initial
+  const fold = compiled ? foldIn(compiled) : foldTurn
 
   const stateAtTurnIndex = (upToIndex: number): Schema.Json => {
     let cur: Schema.Json = initialState ?? {}
     for (let i = 0; i <= upToIndex && i < anchorPath.length; i++) {
-      cur = replayTurnState(cur, anchorPath[i]).state
+      cur = fold(cur, anchorPath[i]).state
     }
     return project(cur)
   }
@@ -157,21 +165,32 @@ export const createOffstageHost = (opts: OffstageHostOptions): OffstageHost => {
     return asJson(JsonPatch.get(stateAtTurnIndex(idx), state))
   }
 
+  /** The last entries of the model transcript, as the narrator reads them: a narrated turn each, and the steps with no
+   *  prose between two of them as one entry of what they told (its node the last it covers). A run of mechanism steps
+   *  never pushes the dialogue out, and the line of a turn that never came to pass is not read. */
   const recentTurns = (rawCount?: unknown) => {
     const requested = typeof rawCount === "number" && Number.isFinite(rawCount) ? Math.floor(rawCount) : 5
     const limit = Math.max(1, Math.min(10, requested))
+    const turnOf = new Map<NodeId, { node: Turn; turn: number }>()
     let turn = 0
-    const numbered = anchorPath.map((node) => {
-      if (isTurnInput(node.input)) turn++
-      return { node, turn }
-    })
+    for (const node of anchorPath) turnOf.set(node.id, { node, turn: isTurnInput(node.input) ? ++turn : turn })
     return packRecentTurns(
-      numbered.slice(-limit).map(({ node, turn }) => ({
-        nodeId: node.id,
-        turn,
-        input: node.input.text ?? "",
-        prose: proseOf(node.reply),
-      })),
+      projectModelTranscript(anchorPath)
+        .slice(-limit)
+        .map((e) => {
+          if (e.kind === "interlude")
+            return { nodeId: e.toNode, turn: turnOf.get(e.toNode)!.turn, input: "", told: [...e.lines], prose: "" }
+          const { node, turn } = turnOf.get(e.nodeId)!
+          const { input, note } = historyOf(node)
+          return {
+            nodeId: e.nodeId,
+            turn,
+            input,
+            ...(note !== undefined && { note }),
+            ...(e.lines.length && { told: [...e.lines] }),
+            prose: proseOf(e.assistant),
+          }
+        }),
     )
   }
 
@@ -323,8 +342,6 @@ export const createRunCodeTool = <T>({
   const description = validateCommit ? RECORD_DESCRIPTION : PROBE_DESCRIPTION
   const tool = stageTool(Schema.Struct({ code: Schema.String }), description, async ({ code }, ctx) => {
     const penultimate = ctx.step === ctx.maxSteps - 2
-    const reminder =
-      !validateCommit && penultimate ? { hint: "Final step remaining. Call commit next with your final result." } : {}
     const beforeDecide = { ...decideUsage }
     const abort = new AbortController()
     const onAbort = () => abort.abort()
@@ -359,7 +376,6 @@ export const createRunCodeTool = <T>({
         return {
           ok: false as const,
           code: "sandbox_error",
-          ...reminder,
           message: formatFailure(res.err.message, res.err.calls, res.err.console),
           detail,
         }
@@ -370,8 +386,7 @@ export const createRunCodeTool = <T>({
         ...(du && { decideUsage: du }),
       }
       const raw = res.value.value
-      if (!validateCommit)
-        return { ok: true, value: unwrapInspect(raw), ...reminder, detail: { ...sandbox, probe: true } }
+      if (!validateCommit) return { ok: true, value: unwrapInspect(raw), detail: { ...sandbox, probe: true } }
       if (!isRecord(raw) || (raw["kind"] !== "inspect" && raw["kind"] !== "commit")) {
         return {
           ok: false as const,

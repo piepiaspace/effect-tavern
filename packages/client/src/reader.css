@@ -102,6 +102,9 @@ main {
     content-visibility: auto;
     contain-intrinsic-block-size: auto 20rem;
   }
+  > section.step:not(:last-of-type) {
+    contain-intrinsic-block-size: auto 1.5rem;
+  }
   > section:last-of-type {
     min-height: calc(100cqh - var(--head) - var(--foot));
   }
@@ -114,6 +117,16 @@ section {
   &:has(> .editor) > .actions {
     display: none;
   }
+}
+/* A step that wrote no prose: one quiet line of what it told, else its events, between the turns around it. */
+.step-line {
+  margin: 0;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-1);
+  color: var(--ink-3);
+  font-size: var(--text-body);
 }
 
 .prose-in {
@@ -1068,7 +1081,34 @@ button.chip:active:not(:disabled) {
   min-height: 0;
   overflow: hidden;
 }
-
+/* A stream view is the reading flow (shell-surfaces.tsx): it fills the flow's place and sits above the reader's edge
+   fades, the composer floating over its foot as over the turns. Under it, the run's failure and the head's options. */
+.frontend-stream {
+  position: relative;
+  z-index: 2;
+  display: flex;
+  flex: 1;
+  min-width: 0;
+  min-height: 0;
+  > .frontend-sandbox {
+    flex: 1;
+    height: 100%;
+  }
+}
+.stream-foot {
+  position: relative;
+  z-index: 2;
+  display: flex;
+  flex-direction: column;
+  flex: none;
+  gap: var(--gap-item);
+  width: 100%;
+  max-width: var(--measure);
+  max-height: 35dvh;
+  margin-inline: auto;
+  padding: var(--space-2) max(var(--space-5), var(--safe-right)) 0 max(var(--space-5), var(--safe-left));
+  overflow-y: auto;
+}
 .frontend-frame {
   display: block;
   width: 100%;
@@ -1177,11 +1217,38 @@ main:has(> .frontend-latest-slot) > section:last-of-type {
   }
 }
 
+/* A stage is the whole reader, kept mounted (hidden) while the player reads beneath it (stage-chrome.tsx). */
 .frontend-stage {
+  position: relative;
   display: flex;
   flex: 1;
   width: 100%;
   min-height: 0;
+  &[hidden] {
+    display: none;
+  }
+}
+/* A minimal stage's one piece of host chrome: a small pill in its top corner, clear of the safe areas, as wide as its
+   keys and never more of the stage than that. */
+.stage-capsule {
+  position: absolute;
+  z-index: 3;
+  inset-block-start: max(var(--safe-top), var(--space-2));
+  inset-inline-end: max(var(--safe-right), var(--space-2));
+  display: flex;
+  align-items: center;
+  gap: var(--space-half);
+  max-width: calc(100% - 2 * var(--space-2));
+  padding: var(--space-half);
+  border-radius: var(--radius-pill);
+  background: color-mix(in oklab, var(--surface-2) 86%, transparent);
+  box-shadow: var(--shadow-1);
+  color: var(--ink-2);
+  -webkit-backdrop-filter: blur(12px);
+  backdrop-filter: blur(12px);
+  > .busy-dot {
+    margin-inline: var(--space-1) var(--space-half);
+  }
 }
 
 .frontend-stage > .frontend-sandbox {

@@ -1,4 +1,4 @@
-import { Schema } from "effect"
+import { Cause, Schema } from "effect"
 // Error facts shared by the runtime, server and reader. A model error can carry a masked fault from the
 // exchange observer. Otherwise readFault follows cause and the SDK retry wrapper's lastError (errors.length
 // gives the attempt count). AI_APICallError supplies statusCode, responseHeaders and responseBody;
@@ -98,4 +98,30 @@ export const readFault = (error: unknown): Fault => {
     message: mask(rawError(original)),
     ...(original instanceof Error && { stack: mask(original.stack ?? original.message) }),
   }
+}
+
+/** What a call spent, in tokens. */
+export const Usage = Schema.Struct({
+  input: Schema.mutableKey(Schema.Number),
+  output: Schema.mutableKey(Schema.Number),
+  cacheRead: Schema.mutableKey(Schema.Number),
+  cacheWrite: Schema.mutableKey(Schema.Number),
+  reasoning: Schema.optionalKey(Schema.mutableKey(Schema.Number)),
+})
+export type Usage = typeof Usage.Type
+
+/** A model call's failure: its message, what caused it, the masked fault the exchange observer read, what it spent, and
+ *  the prose it had written when it broke. */
+export class ModelError extends Schema.TaggedError<ModelError>()("tavern/ModelError", {
+  message: Schema.String,
+  cause: Schema.Defect({ excludeCause: true }),
+  fault: Schema.optional(Fault),
+  usage: Schema.optional(Usage),
+  partial: Schema.optional(Schema.String),
+}) {}
+// tryPromise wraps the rejection in an UnknownError; the ai-sdk error underneath carries the provider's message.
+export const modelError = (wrapped: unknown) => {
+  const cause = Cause.isUnknownError(wrapped) ? wrapped.cause : wrapped
+  if (cause instanceof ModelError) return cause
+  return new ModelError({ message: cause instanceof Error ? cause.message : String(cause), cause })
 }

@@ -1,0 +1,242 @@
+// Polish: the narrator's prose revised where it trips the lexicon, echoes the last scenes, or (with a decision model)
+// breaks a judge's or a guard's line. Code scans; adjacent hits in a paragraph merge into sentence-group `<target>`
+// spans, one call rewrites them all, and the rewrite is spliced in. No hit asks nothing.
+import { Effect, Schema } from "effect"
+import {
+  polishGateFilter,
+  polishGateQuestions,
+  polishParagraphQuestions,
+  polishParagraphTargets,
+  polishTailQuestions,
+  polishTailTargets,
+} from "../decision.ts"
+import { polishEchoEnabled } from "../pipeline/motifs.ts"
+import {
+  Entry,
+  FLOOR,
+  guideOf,
+  marked,
+  mergeTargets,
+  PolishConfig,
+  PolishJudge,
+  scan,
+  scanEcho,
+  selectTargets,
+  splice,
+  type Target,
+} from "../polish.ts"
+import { Layer, packPolish } from "../layer.ts"
+import type { Hat } from "../fragment.ts"
+import { door, ModelRouter, TraceSinkRef, type ModelFailure } from "./env.ts"
+import { OffstageContext, offstageFor } from "./prompt.ts"
+
+export const PolishInput = Schema.Struct({
+  prose: Schema.String,
+  /** Shortest prose worth a polish pass (`FLOOR` = 200 characters when absent; 0 polishes any length). Story `guard`
+   *  rules still run whenever a decision model is bound. */
+  minLength: Schema.optionalKey(Schema.Finite.check(Schema.isGreaterThanOrEqualTo(0))),
+  /** A writing pack: its lexicon joins `lexicon` (its entry takes the place of one with the same pattern), its polish
+   *  config stands where `polish` is absent with its judges' names filled from its own, and its names are never an
+   *  echo, as a story's layer merges them (layer.ts `packPolish`). */
+  pack: Schema.optionalKey(Layer),
+  lexicon: Schema.optionalKey(Schema.Array(Entry)),
+  polish: Schema.optionalKey(PolishConfig),
+  /** The card's guard lines, names filled: each is judged per paragraph when a decision model is bound. */
+  guard: Schema.optionalKey(Schema.Array(Schema.String)),
+  /** The prose of the last scenes before this one (at most five are read), for the cross-scene echo scan. */
+  recentProse: Schema.optionalKey(Schema.Array(Schema.String)),
+  /** Proper names an echo never counts: characters, entry titles. */
+  echoWhitelist: Schema.optionalKey(Schema.Array(Schema.String)),
+  /** Imagery the recent scenes kept reaching for (a story's motifs): judged and named to the rewrite. */
+  avoidMotifs: Schema.optionalKey(Schema.Array(Schema.String)),
+  /** The standing context the rewrite reads. */
+  standingContext: Schema.optionalKey(OffstageContext),
+})
+export type PolishInput = typeof PolishInput.Type
+
+export const PolishOutput = Schema.Struct({
+  prose: Schema.String,
+  changed: Schema.Boolean,
+  /** The prose as it came in, present exactly when a rewrite was spliced into it. */
+  rawProse: Schema.optionalKey(Schema.String),
+  /** The model requests the polish sent, decision passes included; 0 when nothing hit. */
+  callsMade: Schema.Number,
+})
+export type PolishOutput = typeof PolishOutput.Type
+
+/** What code finds before any model is asked: the lexicon's and the echo scan's hits, and the judges a decision model
+ *  would weigh. `idle`: nothing to ask, the prose stands. */
+export interface PolishPlan {
+  readonly zeroTargets: readonly Target[]
+  readonly cappedTargets: readonly Target[]
+  readonly echoTargets: readonly Target[]
+  readonly judges: readonly PolishJudge[]
+  readonly motifs: readonly string[] | undefined
+  readonly idle: boolean
+}
+
+/** The plan for `input`, where `hasDecision` says whether a decision model is bound (a motif judge needs one). */
+export const planPolish = (input: PolishInput, hasDecision: boolean): PolishPlan => {
+  const text = input.prose
+  const floor = input.minLength ?? FLOOR
+  const names = input.pack?.names ?? {}
+  const fromPack = input.pack && packPolish(input.lexicon ?? [], input.pack, names)
+  const lexicon = fromPack?.lexicon ?? input.lexicon ?? []
+  const config = input.polish ?? fromPack?.polish
+  const reviewEcho = polishEchoEnabled(config?.echo, text.length, floor)
+  const motifs = reviewEcho ? input.avoidMotifs : undefined
+  const zeroTargets = scan(
+    text,
+    lexicon.filter((e) => !e.max),
+    floor,
+  )
+  const cappedTargets = scan(
+    text,
+    lexicon.filter((e) => e.max !== undefined && e.max > 0),
+    floor,
+  )
+  // Cross-turn repetition (Echo): enabled by default unless explicitly set to false.
+  const recent = reviewEcho ? (input.recentProse ?? []).slice(-5).filter(Boolean) : []
+  const echoTargets = recent.length
+    ? scanEcho(text, recent, { floor, whitelist: [...(input.echoWhitelist ?? []), ...Object.values(names)] })
+    : []
+  const judges: PolishJudge[] = [
+    ...(text.length >= floor ? (config?.judges ?? []).filter((j) => j.enabled !== false && j.judge.trim()) : []),
+    ...(motifs?.length && hasDecision
+      ? [
+          {
+            id: "recent-motifs",
+            label: "重复意象",
+            judge: `这一段的旁白是否重复使用了最近几轮的下列意象或措辞？必要的情节照应不算重复。\n${motifs.join("\n")}`,
+            scope: "paragraph" as const,
+          },
+        ]
+      : []),
+    ...(input.guard ?? [])
+      .filter((rule) => rule.trim())
+      .map((rule, i) => ({
+        id: `guard-${i}`,
+        label: rule,
+        judge: `这一段是否直接违反以下设定？${rule}`,
+        scope: "paragraph" as const,
+      })),
+  ]
+  return {
+    zeroTargets,
+    cappedTargets,
+    echoTargets,
+    judges,
+    motifs,
+    idle: !zeroTargets.length && !cappedTargets.length && !echoTargets.length && !judges.length,
+  }
+}
+
+/** The targets to rewrite among `found` (the lexicon's, the echo scan's, the judges'), merged into sentence groups. */
+export const polishTargets = (input: PolishInput, found: readonly Target[]) =>
+  selectTargets(mergeTargets(input.prose, found))
+
+/** The targets code alone finds: what a caller with no decision model has rewritten. */
+export const codeTargets = (input: PolishInput, plan: PolishPlan) =>
+  polishTargets(input, [...plan.zeroTargets, ...plan.cappedTargets, ...plan.echoTargets])
+
+/** The rewrite's document for `targets`: the guide to them, the motifs to avoid, and the prose with them marked. */
+export const polishDocument = (
+  input: PolishInput,
+  plan: PolishPlan,
+  targets: readonly Target[],
+  hatOf: (id: string) => Hat | undefined,
+) =>
+  offstageFor(
+    input.standingContext ?? {},
+    hatOf,
+  )({
+    stage: "polish",
+    guide: guideOf(targets),
+    motifs: plan.motifs,
+    prose: marked(input.prose, targets),
+  })
+
+/** Polish `input` (on `plan`, made by `planPolish` when not given). The lexicon's zero-tolerance hits are first
+ *  checked for false positives on a native decision model; judges run on any decision model, two passes at once. */
+export const executePolish = (
+  input: PolishInput,
+  given?: PolishPlan,
+): Effect.Effect<PolishOutput, ModelFailure, ModelRouter> =>
+  Effect.gen(function* () {
+    const router = yield* ModelRouter
+    const plan = given ?? planPolish(input, router.hasDecision())
+    const text = input.prose
+    const unchanged: PolishOutput = { prose: text, changed: false, callsMade: 0 }
+    if (plan.idle) return unchanged
+    const sink = yield* TraceSinkRef
+    let callsMade = 0
+    const counted = {
+      ...sink,
+      emit: (e: Parameters<typeof sink.emit>[0]) => {
+        if (e.kind === "call" && e.msgs.length) callsMade++
+        return sink.emit(e)
+      },
+    }
+    const work = Effect.gen(function* () {
+      const decide = <V>(
+        q: { state: string; questions: Parameters<typeof router.decide>[2] },
+        read: Parameters<typeof router.decide<V>>[3],
+        exposure: "slice" | "full",
+        semantic = true,
+      ) =>
+        router.decide("polish", q.state, q.questions, read, {
+          ...(semantic && { semantic: true, onUnsettled: "skip" as const }),
+          exposure,
+        })
+
+      // The false-positive gate reads zero-tolerance lexicon hits only; frequency-capped rules stay.
+      const gq = plan.zeroTargets.length ? polishGateQuestions({ prose: text, targets: plan.zeroTargets }) : undefined
+      const zeroPass = gq
+        ? decide(gq, (a) => polishGateFilter(a, plan.zeroTargets), "slice", false).pipe(
+            Effect.map((g) => g ?? plan.zeroTargets),
+          )
+        : Effect.succeed(plan.zeroTargets)
+
+      const tailJudges = plan.judges.filter((j) => j.scope === "tail")
+      const tq = tailJudges.length ? polishTailQuestions({ prose: text, judges: tailJudges }) : undefined
+      const lastPara = tq?.lastPara
+      const tailPass =
+        tq && lastPara
+          ? decide(tq, (a) => polishTailTargets(a, tailJudges, lastPara), "slice")
+          : Effect.succeed(undefined)
+
+      const paraJudges = plan.judges.filter((j) => j.scope !== "tail")
+      const pq = paraJudges.length ? polishParagraphQuestions({ prose: text, judges: paraJudges }) : undefined
+      const paraPass = pq?.paras.length
+        ? decide(pq, (a) => polishParagraphTargets(a, paraJudges, pq.paras), "full")
+        : Effect.succeed(undefined)
+
+      const [keptZero, tailRes, paraRes] = yield* Effect.all([zeroPass, tailPass, paraPass], { concurrency: 3 })
+      const targets = polishTargets(input, [
+        ...keptZero,
+        ...plan.cappedTargets,
+        ...plan.echoTargets,
+        ...(tailRes ?? []),
+        ...(paraRes ?? []),
+      ])
+      if (!targets.length) return unchanged
+      const out = yield* router.object(
+        "polish",
+        Schema.Struct(Object.fromEntries(targets.map((x) => [x.id, Schema.String] as const))),
+        polishDocument(input, plan, targets, router.hat),
+      )
+      const prose = splice(text, targets, out)
+      const changed = prose !== text
+      return { prose, changed, ...(changed && { rawProse: text }), callsMade: 0 }
+    })
+    const result = yield* Effect.provideService(work, TraceSinkRef, counted)
+    return { ...result, callsMade }
+  })
+
+export const polishDoor = /* @__PURE__ */ door({
+  name: "polish",
+  about: "prose revised where it trips the lexicon, echoes the last scenes or breaks a guard",
+  input: PolishInput,
+  output: PolishOutput,
+  run: executePolish,
+})

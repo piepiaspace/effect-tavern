@@ -1,18 +1,22 @@
 // The document each stage reads, assembled in one place: every wrapper, label and line of harness wording lives here,
-// so one module owns what a model reads (fragment.ts evaluates the slots, history.ts the views, layer.ts the split).
+// so one module owns what a model reads (fragment.ts evaluates the slots, projection.ts the transcript, layer.ts the split).
 // Two skeletons, one function, one tag vocabulary: story material inside named tags, instructions apart from it.
 // Narrate goes out in five zones (order hardcoded):
-//   head     hat.lead, DELIVER (tool mode), `<standing_context>`, card fiction, hat.head; cache breakpoint on last msg.
-//   history  fold as `<story_summary>` (breakpoint), then transcript (breakpoint on last msg).
-//   input    hat.turn, then player's line ("Continue." for note-only).
+//   head     hat.lead, DELIVER (tool mode), `<standing_context>`, card fiction, hat.head; its last msg closes the static zone.
+//   history  fold as `<story_summary>`, then transcript (projection.ts): exchanges, and `<world_interlude>` between
+//            them; each closes a prefix zone (provider cache.ts marks).
+//   input    hat.turn, then player's line ("Continue." for note-only), then what this turn's own action told as a
+//            `<world_interlude>`.
 //   turn     one system msg: boundary comment, `<recalled_context>`, `<turn_state>`, `<stage_directions>`, `<avoid_motifs>`.
 //   tail     player's `<writing_tail>`, then hat.tail.
 // Inside a zone sources keep authored order (`when`/`enabled` only filter, never move). Empty containers are omitted.
-// Under hat tool-wrap (#220/#221), `wrapNarrate` moves non-lead/tail messages into the delivery tool description with no cache breakpoints.
-// Off-stage passes open with STAGE_ROLE + read-only `<standing_context>`, one system reference message, and one user task message.
+// Under hat tool-wrap (#220/#221), `wrapNarrate` moves non-lead/tail messages into the delivery tool description (no cache is written).
+// Off-stage passes open with STAGE_ROLE + read-only `<standing_context>` (the static zone every stage of a turn shares), one
+// system reference message, and one user task message. Zones are marks only: the provider compiles them per call (cache.ts).
 // Spans: each slot, entry and line of wording is pushed where it lands; tags and comments are raw.
 import type { CardId } from "./ids.ts"
-import { breakpoint, type CacheMode, type CacheTtl, type Message } from "@effect-tavern/provider/src/call.ts"
+import { zoned } from "@effect-tavern/provider/src/cache.ts"
+import type { Message } from "@effect-tavern/provider/src/call.ts"
 import {
   NARRATIVE_PARAM_DESCRIPTION,
   NARRATIVE_TOOL,
@@ -71,10 +75,9 @@ const NOTE = {
 /** A harness constant's source: built in, by its id. */
 const builtIn = (id: string): SourceRef => ({ kind: "harness", builtIn: true, path: `harness.${id}`, label: id })
 
-/** The connection's say: whether past reasoning parts go back, and the cache policy. */
+/** The connection's say: whether past reasoning parts go back, and the hat it wears. */
 export interface Wire {
   reasoningBack?: boolean
-  cache?: CacheMode
   hat?: Hat
   hatSources?: {
     lead?: readonly (HatSource | undefined)[]
@@ -99,7 +102,7 @@ export type Ask =
       context: readonly (DeliverySnapshot & Pick<Unit, "sections">)[]
       state?: string
       derived?: Readonly<Record<string, unknown>>
-      history?: readonly { input: string; prose: string }[]
+      history?: readonly SceneEntry[]
       codeMode?: boolean
       notes?: readonly string[] // the branch's notes as a directory (notes-host.ts)
       catalog: string // context.ts `catalogBlock`: what can be read, whole or counted with the input's matches
@@ -111,6 +114,7 @@ export type Ask =
       fiction: readonly Slotted[]
       history: readonly Msg[]
       summarized: boolean // history[0] is the fold
+      interlude?: readonly string[] // what this turn's own action told before its prose (its pre's narrative)
       told: readonly { title: string; text: string; sourceRef?: SourceRef }[]
       storybook?: readonly ProjectedStorybookKnot[]
       state?: string // visible world state snapshot when non-empty
@@ -219,6 +223,26 @@ const standingBlock = (items: readonly Slotted[], c: Common, note?: string) => {
 }
 /** The fold's opening tag before its handoff text in narrate's transcript. */
 const SUMMARY = "<story_summary>\n"
+/** What the world's own steps told, in their creator's words: between two exchanges, or before this turn's prose. */
+const INTERLUDE = "world_interlude"
+export const worldInterlude = (ls: readonly string[]) => tag(INTERLUDE, ls.join("\n"))
+/** Where the story stands, as lookup reads it (context-engine/shared.ts `lastScene`): an exchange of the model
+ *  transcript (the player's line, what its own action told, its prose), or an interlude of what the world's steps told. */
+export type SceneEntry =
+  | { readonly kind: "exchange"; readonly line: string; readonly told: readonly string[]; readonly prose: string }
+  | { readonly kind: "interlude"; readonly told: readonly string[] }
+/** A scene's text without the player's line: what was told, then the prose. */
+export const sceneText = (s: SceneEntry): string =>
+  s.kind === "interlude"
+    ? worldInterlude(s.told)
+    : [...(s.told.length ? [worldInterlude(s.told)] : []), s.prose].join("\n\n")
+const interludeWriter = (text: string, kind: SpanKind, source: SourceRef) => {
+  const iw = writer()
+  iw.raw(`<${INTERLUDE}>\n`)
+  iw.push(text, kind, source)
+  iw.raw(`\n</${INTERLUDE}>`)
+  return iw
+}
 /** Lines in a tag, or nothing when there are none. */
 const lines = (name: string, ls: readonly string[], sep = "\n") => (ls.length ? [tag(name, ls.join(sep))] : [])
 /** An off-stage pass's reference: its blocks in one system message, none when there are none. */
@@ -247,8 +271,6 @@ export interface DetailedRequest {
   tool?: DeliveryToolTrace
   /** narrate under a hat's wrap: the wrapped messages as they would have been sent, with their traces and sections. */
   wrap?: WrapTrace & { messages: Message[] }
-  /** `"off"` when prefix caching is disabled for this request (either the connection's `cache: "off"` or hat wrap). */
-  cache?: "off"
 }
 
 const writer = () => {
@@ -650,8 +672,6 @@ const wrapNarrate = (
 export const requestDetailed = (c: Common, a: Ask, w: Wire = {}): DetailedRequest => {
   const omitted: OmittedItem[] = []
   const standing = c.frame
-  const ttl: CacheTtl | undefined = w.cache === "1h" ? "1h" : w.cache === "5m" ? "5m" : undefined
-  const connCacheOff = w.cache === "off"
   const offstage = (review: boolean): Message[] => {
     const messages: Message[] = [sys(STAGE_ROLE)]
     if (standing.length) messages.push(sys(standingBlock(standing, c, NOTE.reference).text()))
@@ -660,7 +680,7 @@ export const requestDetailed = (c: Common, a: Ask, w: Wire = {}): DetailedReques
       messages.push(...hat.flatMap((item) => item.messages.map((x) => x.msg)))
     }
     const last = messages.length - 1
-    messages[last] = breakpoint(messages[last], ttl)
+    messages[last] = zoned(messages[last], "static")
     return messages
   }
   switch (a.stage) {
@@ -671,7 +691,9 @@ export const requestDetailed = (c: Common, a: Ask, w: Wire = {}): DetailedReques
           ...reference(
             ...lines(
               "recent_scenes",
-              (a.history ?? []).map((scene) => tag("scene", sceneBody({ text: scene.input }, scene.prose))),
+              (a.history ?? []).map((s) =>
+                s.kind === "exchange" ? tag("scene", sceneBody({ text: s.line }, sceneText(s))) : sceneText(s),
+              ),
               "\n\n",
             ),
             ...lines("recalled_context", a.context.map(lookupEntry), "\n\n"),
@@ -706,7 +728,6 @@ export const requestDetailed = (c: Common, a: Ask, w: Wire = {}): DetailedReques
       const messages: Message[] = []
       const traces: MessageTrace[] = []
       const wraps = hatWraps(w.hat)
-      const cacheOff = connCacheOff || wraps
       const tool = w.hat?.deliver === "tool" ? deliveryTool(w.hat, wraps, omitted) : undefined
       const pushMsg = (
         zoneName: MessageZone,
@@ -714,7 +735,6 @@ export const requestDetailed = (c: Common, a: Ask, w: Wire = {}): DetailedReques
         msg: Message,
         spans: readonly Span[],
         opts: {
-          breakpoint?: MessageTrace["breakpoint"]
           source?: SourceRef
           wholeMessage?: boolean
         } = {},
@@ -736,7 +756,6 @@ export const requestDetailed = (c: Common, a: Ask, w: Wire = {}): DetailedReques
           ...(opts.wholeMessage && { wholeMessage: true }),
           ...(opts.source && { source: opts.source }),
           spans,
-          ...(opts.breakpoint && { breakpoint: opts.breakpoint }),
         })
       }
       const pushHatMsg = (zoneName: MessageZone, subzone: MessageSubzone, item: CompiledHatMessage) => {
@@ -754,7 +773,7 @@ export const requestDetailed = (c: Common, a: Ask, w: Wire = {}): DetailedReques
         )
       }
 
-      // 1. Head: one queue, emitted as pushed (the order is the header's); the breakpoint on its last message
+      // 1. Head: one queue, emitted as pushed (the order is the header's); its last message closes the static zone
       const head: {
         subzone: MessageSubzone
         msg: Message
@@ -828,17 +847,16 @@ export const requestDetailed = (c: Common, a: Ask, w: Wire = {}): DetailedReques
       }
       head.forEach((d, i) => {
         const isLast = i === head.length - 1
-        const msg = isLast ? breakpoint(d.msg, ttl) : d.msg
+        const msg = isLast ? zoned(d.msg, "static") : d.msg
         pushMsg("head", d.subzone, msg, d.spans, {
           source: d.source,
           ...(d.wholeMessage && { wholeMessage: true }),
-          ...(isLast && !cacheOff && { breakpoint: { zone: "head", ...(ttl && { ttl }) } }),
         })
       })
 
       // 2. History: the fold, when there is one, inside `<story_summary>`, its span on its own text
       a.history.forEach((m, i, all) => {
-        const bp = i === all.length - 1 || (i === 0 && a.summarized)
+        const prefixEnd = i === all.length - 1 || (i === 0 && a.summarized) // where the history's prefix zone closes
         const isSummary = i === 0 && a.summarized
         const src: SourceRef = m.source ?? {
           kind: "story",
@@ -846,19 +864,22 @@ export const requestDetailed = (c: Common, a: Ask, w: Wire = {}): DetailedReques
           ...(m.nodeId !== undefined && { nodeId: m.nodeId }),
           ...(m.summaryRange && { summaryRange: m.summaryRange }),
         }
+        if (m.interlude) {
+          const iw = interludeWriter(m.text, "history", src)
+          const msg = sys(iw.text())
+          pushMsg("history", "interlude", prefixEnd ? zoned(msg, "prefix") : msg, iw.spans, { source: src })
+          return
+        }
         if (isSummary) {
           const sw = writer()
           sw.raw(SUMMARY)
           sw.push(m.text, "summary", src)
           sw.raw("\n</story_summary>")
           const msg = sys(sw.text())
-          pushMsg("history", "summary", bp ? breakpoint(msg) : msg, sw.spans, {
-            source: src,
-            ...(bp && !cacheOff && { breakpoint: { zone: "summary" } }),
-          })
+          pushMsg("history", "summary", prefixEnd ? zoned(msg, "prefix") : msg, sw.spans, { source: src })
           return
         }
-        const msg = bp ? breakpoint(toP(w)(m)) : toP(w)(m)
+        const msg = prefixEnd ? zoned(toP(w)(m), "prefix") : toP(w)(m)
         const isParts = typeof msg.content !== "string"
         const spans: Span[] =
           !isParts && (msg.content as string).length
@@ -867,7 +888,6 @@ export const requestDetailed = (c: Common, a: Ask, w: Wire = {}): DetailedReques
         pushMsg("history", "history", msg, spans, {
           source: src,
           ...(isParts && { wholeMessage: true }),
-          ...(bp && !cacheOff && { breakpoint: { zone: "history" } }),
         })
       })
 
@@ -886,6 +906,11 @@ export const requestDetailed = (c: Common, a: Ask, w: Wire = {}): DetailedReques
       pushMsg("input", "input", usr(inText), [{ start: 0, end: inText.length, kind: "input", source: inSrc }], {
         source: inSrc,
       })
+      if (a.interlude?.length) {
+        const src: SourceRef = { kind: "runtime", label: "interlude" }
+        const iw = interludeWriter(a.interlude.join("\n"), "input", src)
+        pushMsg("input", "interlude", sys(iw.text()), iw.spans, { source: src })
+      }
 
       // 4. This turn's reference and directions: one system message after the input, the boundary comment first
       const state: Piece[] =
@@ -979,19 +1004,12 @@ export const requestDetailed = (c: Common, a: Ask, w: Wire = {}): DetailedReques
       for (const item of compileHatSlot(w.hat?.narrate?.tail, w.hatSources?.tail, w, "narrate", "tail", omitted)) {
         for (const hm of item.messages) pushHatMsg("tail", "hat-tail", hm)
       }
-      if (!tool) return { messages, traces, omitted, ...(cacheOff && { cache: "off" as const }) }
-      if (!wraps)
-        return {
-          messages,
-          traces,
-          omitted,
-          tool: finalTool(tool, tool.template),
-          ...(cacheOff && { cache: "off" as const }),
-        }
-      return { ...wrapNarrate(messages, traces, omitted, tool), cache: "off" as const }
+      if (!tool) return { messages, traces, omitted }
+      if (!wraps) return { messages, traces, omitted, tool: finalTool(tool, tool.template) }
+      return wrapNarrate(messages, traces, omitted, tool)
     }
     case "polish": {
-      // deduplicated `<guide>` strategies and optional `<writing_tail>` after the shared head cache breakpoint, `<draft>` with `<target>` marks below
+      // deduplicated `<guide>` strategies and optional `<writing_tail>` after the shared head (its static zone), `<draft>` with `<target>` marks below
       const tailBlock = c.tail?.length
         ? (() => {
             const tw = writer()

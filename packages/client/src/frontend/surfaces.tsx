@@ -1,15 +1,12 @@
-import { buildFrontendDocument } from "@effect-tavern/runtime/src/frontend/document.ts"
-import {
-  eligibleLatestViews,
-  eligibleNodeViews,
-  isViewInteractive,
-} from "@effect-tavern/runtime/src/frontend/project.ts"
+import { assembleFrontendDocument } from "@effect-tavern/runtime/src/frontend/assemble.ts"
+import { eligibleNodeViews, isViewInteractive } from "@effect-tavern/runtime/src/frontend/project.ts"
 import type {
   FrontendControlSignal,
   FrontendDiagnostic,
   FrontendRpcCall,
   FrontendSnapshot,
   FrontendStatus,
+  InFlightDraftView,
 } from "@effect-tavern/runtime/src/frontend/protocol.ts"
 import {
   effectiveSurface,
@@ -20,31 +17,35 @@ import {
 import type { CardView } from "@effect-tavern/runtime/src/library.ts"
 import type { TimelineNode as Node } from "@effect-tavern/runtime/src/projection.ts"
 import type { JSX } from "@solidjs/web"
-import { createEffect, createMemo, createSignal, For, onSettled, Show } from "solid-js"
-import { read } from "../bridge.ts"
+import { createEffect, createMemo, createSignal, For, onSettled, Show, untrack } from "solid-js"
 import { openLightbox } from "../lightbox.tsx"
-import { composition, draft, registry, stories, updateComposition } from "../store.ts"
-import { mountFrontendHost, observeViewport, type FrontendHostSession } from "./host.ts"
+import { updateComposition } from "../composition.ts"
+import { registry } from "../atom.ts"
 import {
-  buildNodeSnapshot,
-  createReaderStatus,
-  createSettledNodes,
-  runReaderControl,
-  runReaderRpc,
-} from "./snapshot.ts"
+  mountFrontendHost,
+  type FrontendHostSession,
+  type RpcAnswer,
+} from "@effect-tavern/runtime/src/frontend/host.ts"
+import { observeViewport } from "./viewport.ts"
+import { buildNodeSnapshot, floorOf, runReaderControl } from "./snapshot.ts"
+import { log } from "../turn-state.ts"
 
-export { buildNodeSnapshot, createReaderStatus, createSettledNodes, runReaderRpc } from "./snapshot.ts"
+/** A view's call, as a sandbox hands it on. */
+export type ViewRpc = (call: FrontendRpcCall, signal: AbortSignal) => Promise<RpcAnswer>
 
 export interface FrontendSandboxProps {
   readonly view: ViewSpec
+  readonly compiledScript?: string
   readonly snapshot: FrontendSnapshot
   readonly snapshotReason?: "init" | "update" | "checkout"
-  readonly streamingProse?: { readonly prose: string; readonly turnNumber: number } | null
+  /** The run in flight writing the next turn (a head view's; none for an earlier turn's), its text apart. */
+  readonly draft?: InFlightDraftView | null
+  readonly draftText?: string
   readonly status?: FrontendStatus
   readonly composer?: { readonly text: string; readonly note: string }
   /** A control signal from the view; the reader's Stop and skip key when none is given. */
   readonly onControl?: (signal: FrontendControlSignal) => void
-  readonly onRpc?: (call: FrontendRpcCall, signal: AbortSignal) => Promise<FrontendSnapshot | undefined>
+  readonly onRpc?: ViewRpc
   readonly onDiagnostic?: (diagnostic: FrontendDiagnostic) => void
   readonly onFill?: (payload: { readonly text?: string; readonly note?: string }) => void
 }
@@ -52,7 +53,7 @@ export interface FrontendSandboxProps {
 /** A view's box as its resolved frame declares it, nothing measured: an inline box's height (or aspect of the column's
  *  width), a dock's share of its slot; a stage fills what it is given. The frame inside is always 100% × 100% of it. */
 const frameBox = (frame: ResolvedFrame): JSX.CSSProperties | undefined => {
-  if (frame.surface === "stage") return undefined
+  if (frame.surface === "stage" || frame.surface === "stream") return undefined
   if (frame.surface === "dock") return { "flex-grow": String(frame.weight) }
   return "aspect" in frame ? { "aspect-ratio": String(frame.aspect) } : { height: `${frame.height}px` }
 }
@@ -65,13 +66,17 @@ const frameBox = (frame: ResolvedFrame): JSX.CSSProperties | undefined => {
 export const FrontendSandbox = (props: FrontendSandboxProps) => {
   let iframeEl: HTMLIFrameElement | undefined
   let session: FrontendHostSession | undefined
-  let lastProse = ""
+  /** The run in flight as it stands now, its text with it: what a snapshot sent carries. */
+  const draftNow = (): InFlightDraftView | null =>
+    untrack(() => (props.draft ? { ...props.draft, text: props.draftText ?? "" } : null))
+  const withDraft = (snap: FrontendSnapshot): FrontendSnapshot => ({ ...snap, draft: draftNow() })
 
-  const mountHost = (el: HTMLIFrameElement, snap: FrontendSnapshot): FrontendHostSession => {
-    lastProse = snap.turn.prose
+  const mountHost = (el: HTMLIFrameElement, given: FrontendSnapshot): FrontendHostSession => {
+    const snap = withDraft(given)
     const host = mountFrontendHost(el, {
       viewId: props.view.id,
       initialSnapshot: snap,
+      ...(props.view.history !== undefined && { history: props.view.history }),
       onControl: (signal) => (props.onControl ?? runReaderControl)(signal),
       onFill: (payload) => {
         if (props.onFill) {
@@ -90,13 +95,41 @@ export const FrontendSandbox = (props: FrontendSandboxProps) => {
       onRpc: props.onRpc,
       onDiagnostic: props.onDiagnostic,
     })
-    el.srcdoc = buildFrontendDocument({
-      view: props.view,
-      snapshot: snap,
-      // the page's address, not its origin: the app's mygo://localhost has origin "null", and only the address names
-      // the scheme its /__media files come from
-      mediaOrigin: typeof window !== "undefined" ? window.location.href : undefined,
-    })
+    const mediaOrigin = typeof window !== "undefined" ? window.location.href : undefined
+    const rawScript = props.view.script
+    if (props.compiledScript !== undefined || !rawScript) {
+      el.srcdoc = assembleFrontendDocument({
+        view: props.view,
+        compiledScript: props.compiledScript,
+        snapshot: snap,
+        // the page's address, not its origin: the app's mygo://localhost has origin "null", and only the address names
+        // the scheme its /__media files come from
+        mediaOrigin,
+      })
+    } else {
+      const view = props.view
+      const fail = (cause: unknown) => {
+        if (session !== host) return
+        props.onDiagnostic?.({
+          kind: "runtime-error",
+          viewId: view.id,
+          message: cause instanceof Error ? cause.message : String(cause),
+        })
+      }
+      void import("@effect-tavern/runtime/src/frontend/transpile.ts").then(({ transpileViewScript }) => {
+        if (session !== host) return
+        try {
+          el.srcdoc = assembleFrontendDocument({
+            view,
+            compiledScript: transpileViewScript(rawScript),
+            snapshot: snap,
+            mediaOrigin,
+          })
+        } catch (cause) {
+          fail(cause)
+        }
+      }, fail)
+    }
     return host
   }
 
@@ -120,23 +153,24 @@ export const FrontendSandbox = (props: FrontendSandboxProps) => {
     { defer: true },
   )
 
+  // the snapshot and the run in flight go as one: a turn that lands and the draft that wrote it reach the view in the
+  // same frame, the turn first
   createEffect(
-    () => ({ snap: props.snapshot, reason: props.snapshotReason ?? "update" }),
-    ({ snap, reason }) => {
+    () => ({ snap: props.snapshot, reason: props.snapshotReason ?? "update", draft: props.draft }),
+    (next, prev) => {
       if (!session) return
-      lastProse = snap.turn.prose
-      session.pushSnapshot(reason, snap)
+      if (next.snap !== prev?.snap || next.reason !== prev.reason)
+        session.pushSnapshot(next.reason, withDraft(next.snap))
+      if (next.draft !== prev?.draft) session.pushDraft(draftNow())
     },
     { defer: true },
   )
 
   createEffect(
-    () => props.streamingProse,
-    (stream) => {
-      if (!session || !stream) return
-      const delta = stream.prose.startsWith(lastProse) ? stream.prose.slice(lastProse.length) : stream.prose
-      lastProse = stream.prose
-      if (delta.length > 0) session.pushProseDelta(delta, stream.prose, stream.turnNumber)
+    () => props.draftText,
+    (text) => {
+      const d = untrack(() => props.draft)
+      if (session && d && text !== undefined) session.pushDraftText(d.runId, text)
     },
     { defer: true },
   )
@@ -176,114 +210,8 @@ export const FrontendSandbox = (props: FrontendSandboxProps) => {
   )
 }
 
-/**
- * Stable tail slot for `surface: "inline", residency: "latest"` views.
- * Mounted directly in `<main>` after `<For>` and `<Draft>` so `iframe` instances are NEVER reparented
- * across streaming, record settlement, or new turns (FR-2 / DP-2).
- */
 export const sameViews = (a: readonly ViewSpec[], b: readonly ViewSpec[]) =>
   a.length === b.length && a.every((v, i) => v === b[i])
-
-export const isCheckoutTransition = (prev: Node | undefined, next: Node | undefined): boolean =>
-  Boolean(prev && next && next.id !== prev.id && next.parent !== prev.id)
-
-export const hasLatestViews = (card: CardView | null | undefined, headNode: Node | undefined): boolean =>
-  Boolean(
-    card?.views?.length &&
-    headNode &&
-    eligibleLatestViews(card.views, {
-      theater: headNode.theater,
-      applicableViews: headNode.applicableViews,
-    }).length,
-  )
-
-export const LatestViewSlot = (props: {
-  readonly card: CardView | null | undefined
-  readonly nodes: readonly Node[]
-  readonly onRpc?: (call: FrontendRpcCall, signal: AbortSignal) => Promise<FrontendSnapshot | undefined>
-}) => {
-  const d = read(draft)
-  const comp = read(composition)
-  const lib = read(stories)
-  const storyId = () => String(lib()?.current ?? "story")
-  const settled = createSettledNodes(
-    () => props.card,
-    () => props.nodes,
-    storyId,
-  )
-  const headNode = () => settled().at(-1)
-  const turnNumber = () => settled().length
-  const status = createReaderStatus()
-  const composer = createMemo(() => ({ text: comp().text, note: comp().note }), {
-    equals: (a, b) => a.text === b.text && a.note === b.note,
-  })
-  const views = createMemo(
-    () => {
-      const head = headNode()
-      if (!props.card?.views?.length || !head) return []
-      return eligibleLatestViews(props.card.views, {
-        theater: head.theater,
-        applicableViews: head.applicableViews,
-      })
-    },
-    { equals: sameViews },
-  )
-
-  return (
-    <For each={[storyId()]} keyed={(id) => id}>
-      {() => {
-        let prevHead: Node | undefined
-        const reason = createMemo<"update" | "checkout">(() => {
-          const next = headNode()
-          const r = isCheckoutTransition(prevHead, next) ? "checkout" : "update"
-          prevHead = next
-          return r
-        })
-        return (
-          <Show when={views().length && props.card && headNode()}>
-            <div class="frontend-latest-slot" data-slot="latest-views">
-              <For each={views()} keyed={(v) => v.id}>
-                {(view) => {
-                  const snap = createMemo(() => {
-                    const c = registry.get(composition)
-                    return buildNodeSnapshot({
-                      view: view(),
-                      card: props.card!,
-                      node: headNode()!,
-                      turnNumber: turnNumber(),
-                      latest: true,
-                      interactive: isViewInteractive(view(), { head: true, busy: status().busy }),
-                      status: status(),
-                      composer: { text: c.text, note: c.note },
-                    })
-                  })
-                  const streaming = createMemo(() =>
-                    d()?.text !== undefined && headNode() ? { prose: d()!.text, turnNumber: turnNumber() + 1 } : null,
-                  )
-                  const handleRpc = (call: FrontendRpcCall, signal: AbortSignal) =>
-                    props.onRpc
-                      ? props.onRpc(call, signal)
-                      : runReaderRpc(call, { view: view(), card: props.card! }, signal)
-                  return (
-                    <FrontendSandbox
-                      view={view()}
-                      snapshot={snap()}
-                      snapshotReason={reason()}
-                      streamingProse={streaming()}
-                      status={status()}
-                      composer={composer()}
-                      onRpc={handleRpc}
-                    />
-                  )
-                }}
-              </For>
-            </div>
-          </Show>
-        )
-      }}
-    </For>
-  )
-}
 
 /**
  * Viewport-virtualized slots for per-turn (`turn` / `past`) inline views inside a turn `<section>`: one shared
@@ -294,7 +222,7 @@ export const NodeViewSlots = (props: {
   readonly card: CardView | null | undefined
   readonly node: Node
   readonly head: boolean
-  readonly onRpc?: (call: FrontendRpcCall, signal: AbortSignal) => Promise<FrontendSnapshot | undefined>
+  readonly onRpc?: ViewRpc
 }) => {
   const views = createMemo(
     () => {
@@ -330,7 +258,7 @@ const VirtualizedNodeView = (props: {
   readonly card: CardView
   readonly node: Node
   readonly head: boolean
-  readonly onRpc?: (call: FrontendRpcCall, signal: AbortSignal) => Promise<FrontendSnapshot | undefined>
+  readonly onRpc?: ViewRpc
 }) => {
   const [inView, setInView] = createSignal(() => props.head)
   let wrapper: HTMLDivElement | undefined
@@ -345,6 +273,7 @@ const VirtualizedNodeView = (props: {
       view: props.view,
       card: props.card,
       node: props.node,
+      number: floorOf(registry.get(log).nodes, props.node.id),
       latest: props.head,
       interactive: isViewInteractive(props.view, { head: props.head }),
       status: { phase: "idle", busy: false, streaming: false, runId: null },
@@ -359,7 +288,12 @@ const VirtualizedNodeView = (props: {
       style={frameBox(resolveFrame(props.view))}
     >
       <Show when={inView()}>
-        <FrontendSandbox view={props.view} snapshot={snap()} onRpc={props.onRpc} />
+        <FrontendSandbox
+          view={props.view}
+          compiledScript={props.card.compiledViewScripts?.[props.view.id]}
+          snapshot={snap()}
+          onRpc={props.onRpc}
+        />
       </Show>
     </div>
   )

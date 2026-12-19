@@ -30,7 +30,10 @@ import {
   type ResolvedNode,
 } from "./state.ts"
 import { checkCondAgainstState, checkPatchAgainstState } from "./state-check.ts"
-import { checkStorybook } from "./storybook.ts"
+import { authorityLint } from "./state-authority.ts"
+import { dottedPath as dotted, schemaPathOf as schemaPath } from "./state-schema.ts"
+import { ANY } from "./state-walk.ts"
+import { checkKnotPipelines, checkStorybook, firstTurns } from "./storybook.ts"
 import {
   catalogOfTheater,
   compileTheaterSchema,
@@ -39,14 +42,12 @@ import {
   type Theater,
 } from "./theater.ts"
 import { transpileViewScript } from "./frontend/document.ts"
+import { placementFaults } from "./frontend/placement.ts"
 import {
   consumableSurface,
-  effectiveDock,
   effectiveResidency,
   effectiveSurface,
-  frameFields,
   residencyOverlaps,
-  type ViewFrame,
   type ViewResidency,
 } from "./frontend/schema.ts"
 
@@ -87,6 +88,7 @@ export const schemaDiagnostics = (error: unknown): Diagnostic[] => {
 
 export interface LintOptions {
   readonly derivedKeys?: ReadonlySet<string> // what card.logic.derive returned on the initial state
+  readonly logicWrites?: boolean // card.logic declares an `act` or a `normalize` (unknown when it was not compiled)
 }
 type Rule = (card: Card, compiled: CompiledState, options: LintOptions) => Diagnostic[]
 
@@ -116,13 +118,6 @@ const varOf = (path: string): Var => {
   return { ns: "state", pointer: parseScopePath(path).pointer }
 }
 const varKey = (v: Var) => ("pointer" in v ? "s:" + v.pointer : v.ns + ":" + v.key)
-const dotted = (pointer: string) => pointerToTokens(pointer).join(".")
-/** A field's place in the card: its node in the state schema. */
-const schemaPath = (pointer: string) =>
-  "state.schema" +
-  pointerToTokens(pointer)
-    .map((t) => (/^\d+$|^-$/.test(t) ? ".items" : ".properties." + t))
-    .join("")
 const put = (doc: unknown, pointer: string, value: unknown): Record<string, unknown> => {
   const root = structuredClone(doc && typeof doc === "object" ? doc : {}) as Record<string, unknown>
   const tokens = pointerToTokens(pointer)
@@ -267,6 +262,23 @@ const DIGITS = "0123456789".split("")
 const COMPARE = ["大于", "小于", "高于", "低于", "超过", "不足", "达到", "不到", ">=", "<=", "≥", "≤", ">", "<"]
 const DIGIT_ALT = `(${DIGITS.join("|")})`
 const DIGIT_OR_COMPARE_ALT = `(${[...DIGITS, ...COMPARE].map(escapeRe).join("|")})`
+/** A field's node in the state schema, a map's `*` its `additionalProperties`. */
+const fieldPath = (compiled: CompiledState, pointer: string) =>
+  schemaPath(pointer, (at) => compiled.resolvePointer(at)?.kind === "object")
+/** Whether `pointer` is at or under `field`, a `*` there any item or key. */
+const covers = (field: string, pointer: string) => {
+  const f = pointerToTokens(field)
+  const p = pointerToTokens(pointer)
+  return f.length <= p.length && f.every((t, i) => t === ANY || t === p[i])
+}
+
+/** How prose names a field: its dot path, a field under `*` by its list or map. */
+const proseName = (pointer: string) => {
+  const tokens = pointerToTokens(pointer)
+  const any = tokens.indexOf(ANY)
+  return (any < 0 ? tokens : tokens.slice(0, any)).join(".")
+}
+
 /** The lexicon `field-in-prose` scans the card's prose with: each field (its dot path) next to a digit or a comparison
  *  (2 patterns per field, #320). */
 export const fieldLexicon = (paths: readonly string[]): PolishRule[] =>
@@ -375,7 +387,7 @@ const rules: Rule[] = [
       const bands = f.annotations.bands
       if (!bands) continue
       const bad = (message: string) =>
-        out.push({ rule: "bad-band", level: "error", path: schemaPath(f.pointer) + ".x-bands", message })
+        out.push({ rule: "bad-band", level: "error", path: fieldPath(compiled, f.pointer) + ".x-bands", message })
       if (f.kind !== "integer" && f.kind !== "number") bad("bands need a numeric field")
       for (const [i, b] of bands.entries()) {
         if (!identifier.test(b.id) || bands.some((x, j) => x.id === b.id && j < i))
@@ -436,7 +448,7 @@ const rules: Rule[] = [
         .listFields()
         .flatMap((f) =>
           (f.annotations.bands ?? []).map((b, i): [string, string] => [
-            schemaPath(f.pointer) + ".x-bands[" + i + "].label",
+            fieldPath(compiled, f.pointer) + ".x-bands[" + i + "].label",
             b.label,
           ]),
         ),
@@ -626,6 +638,7 @@ const rules: Rule[] = [
       ),
     )
   },
+  authorityLint,
   // A hidden field the player never sees and nothing reads is a switch wired to nothing.
   // When opaque author scripts (`card.logic` or scripted `card.views`) are present, stop guessing reads.
   (card, compiled) => {
@@ -641,11 +654,11 @@ const rules: Rule[] = [
     ]
     return compiled
       .listFields()
-      .filter((f) => f.annotations.hidden && !read.some((p) => p === f.pointer || p.startsWith(f.pointer + "/")))
+      .filter((f) => f.annotations.hidden && !read.some((p) => covers(f.pointer, p)))
       .map((f) => ({
         rule: "dead-field",
         level: "warn" as const,
-        path: schemaPath(f.pointer),
+        path: fieldPath(compiled, f.pointer),
         message: `${dotted(f.pointer)} is hidden and nothing reads it (no when, unlock, offer, heading or logic)`,
         hint: "read it in a condition, or drop the field",
       }))
@@ -687,7 +700,7 @@ const rules: Rule[] = [
             out.push({
               rule: "band-gap",
               level: "warn",
-              path: schemaPath(f.pointer),
+              path: fieldPath(compiled, f.pointer),
               message:
                 kind === "gap"
                   ? `no fiction variant on ${dotted(f.pointer)} holds at ${where} (variants: ${bands.map((x) => x.id).join(", ")})`
@@ -734,7 +747,7 @@ const rules: Rule[] = [
     prose(
       card,
       "field-in-prose",
-      fieldLexicon(compiled.listFields().map((f) => dotted(f.pointer))),
+      fieldLexicon([...new Set(compiled.listFields().map((f) => proseName(f.pointer)))].filter(Boolean)),
       "a field next to a number or a comparison",
       "the narrator never sees numbers: put the text in a fiction variant with `when`",
     ),
@@ -806,6 +819,7 @@ const rules: Rule[] = [
     const consumedBy = new Map<string, { viewId: string; residency: ViewResidency }[]>()
     const seenViewIds = new Set<string>()
     let stageCount = 0
+    let streamCount = 0
     for (const view of card.views ?? []) {
       const path = "views." + view.id
       const bad = (
@@ -819,40 +833,11 @@ const rules: Rule[] = [
       else seenViewIds.add(view.id)
       const surface = effectiveSurface(view)
       const res = effectiveResidency(view)
-      if (surface !== "inline" && view.residency !== undefined && view.residency !== "latest") {
-        bad(
-          `surface "${surface}" always mounts as latest; residency "${view.residency}" is ignored`,
-          `${path}.residency`,
-          'remove residency or set residency: "latest"',
-          "warn",
-        )
-      }
-      if (view.frame) {
-        const where = surface === "dock" ? `a ${effectiveDock(view)} dock` : `surface "${surface}"`
-        const reads = frameFields(view)
-        if (!reads.length)
-          bad(`${where} fills what the host gives it; it has no frame`, `${path}.frame`, "remove frame")
-        else
-          for (const key of Object.keys(view.frame) as (keyof ViewFrame)[]) {
-            if (!reads.includes(key))
-              bad(
-                `${where} has no frame ${key}; its frame is ${reads.join(" and ")}`,
-                `${path}.frame.${key}`,
-                `remove frame.${key}`,
-              )
-          }
-        if (surface === "inline" && view.frame.height !== undefined && view.frame.aspect !== undefined)
-          bad(
-            "an inline frame is a height or an aspect, never both",
-            `${path}.frame`,
-            "keep height for a fixed box, or aspect for one that follows the column's width",
-          )
-      }
-      if (surface === "stage") {
-        stageCount++
-        if (stageCount > 1)
-          bad("a card may declare at most one stage view", path, "combine stage surfaces into one view")
-      }
+      for (const f of placementFaults(view)) bad(f.message, path + f.at, f.hint, f.level)
+      if (surface === "stage" && ++stageCount > 1)
+        bad("a card may declare at most one stage view", path, "combine stage surfaces into one view")
+      if (surface === "stream" && ++streamCount > 1)
+        bad("a card may declare at most one stream view", path, "one document draws the whole reading flow")
       for (const [i, cid] of (view.consumes ?? []).entries()) {
         const at = `${path}.consumes[${i}]`
         if (!cid.trim()) {
@@ -1156,6 +1141,9 @@ const rules: Rule[] = [
     ),
   // External Storybook topology: start/end anchors, unique ids, valid targets, reachability, no dead ends.
   (card) => (card.storybook ? checkStorybook(card.storybook) : []),
+  // Knots active together may not declare opposite values for one pipeline stage where the graph alone forces it, or
+  // where a story's first turn finds them, on each greeting's state (the card's own, with none).
+  (card, compiled) => (card.storybook ? checkKnotPipelines(card.storybook, firstTurns(card.greetings, compiled)) : []),
 ]
 
 export const lint = (card: Card, options: LintOptions = {}): Diagnostic[] => {

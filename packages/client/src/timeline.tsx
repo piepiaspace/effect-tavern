@@ -20,10 +20,13 @@ import { TimelineDock, TimelineRail } from "./timeline-nav.tsx"
 import { TimelineNodePane } from "./timeline-node.tsx"
 import { type Cell, DRAFT, layout } from "./lanes.ts"
 import { excerpt } from "./markdown-blocks.ts"
-import { SiblingKind } from "./readings.tsx"
+import { SiblingKind } from "./turn-actions.tsx"
 import { heading, lineOf, sceneOf } from "./record.ts"
 import { close, open } from "./pages.ts"
-import { card, draft, draftParent, type Id, log, path, prose, registry, working } from "./store.ts"
+import { card } from "./card-view.ts"
+import { draft, draftParent, draftText, type Id, log, working } from "./turn-state.ts"
+import { path, prose } from "./reading-line.ts"
+import { registry } from "./atom.ts"
 import { turn } from "./turn.ts"
 import { dropNodes } from "./wire.ts"
 import { notify } from "./toast.tsx"
@@ -65,6 +68,7 @@ export const Timeline = () => {
   const all = read(log)
   const line = read(path)
   const d = read(draft)
+  const dText = read(draftText)
   const parent = read(draftParent)
   const view = read(card)
   const busy = read(working) // the story stays put while a turn is in flight: no checkout, no drop (as in the reader)
@@ -306,9 +310,9 @@ export const Timeline = () => {
             <Match when={isTarget(p.id)}>
               <span class="tag ok h-auto px-1">→leaf</span>
             </Match>
-            <Match when={n().end === "stopped" || n().end === "truncated"}>
+            <Match when={n().proseStatus === "stopped" || n().proseStatus === "truncated"}>
               <span class="tag bad h-auto px-1">
-                {t(n().end === "stopped" ? "timeline.stopBadge" : "timeline.truncBadge")}
+                {t(n().proseStatus === "stopped" ? "timeline.stopBadge" : "timeline.truncBadge")}
               </span>
             </Match>
           </Switch>
@@ -356,9 +360,9 @@ export const Timeline = () => {
             <Match when={p.c.ids.some(isTarget)}>
               <span class="tag ok h-auto px-1">→leaf</span>
             </Match>
-            <Match when={shown().end === "stopped" || shown().end === "truncated"}>
+            <Match when={shown().proseStatus === "stopped" || shown().proseStatus === "truncated"}>
               <span class="tag bad h-auto px-1">
-                {t(shown().end === "stopped" ? "timeline.stopBadge" : "timeline.truncBadge")}
+                {t(shown().proseStatus === "stopped" ? "timeline.stopBadge" : "timeline.truncBadge")}
               </span>
             </Match>
           </Switch>
@@ -377,9 +381,7 @@ export const Timeline = () => {
         <span class="flex-none font-semibold">{t("common.draft")}</span>
         <span class={CELL_WHERE}>{p.c.parent === null ? "root" : `#${p.c.parent}`}</span>
       </div>
-      <div class={CELL_ROW2}>
-        {d()?.input.text || d()?.input.note || excerpt(d()?.text ?? "") || t("timeline.writing")}
-      </div>
+      <div class={CELL_ROW2}>{d()?.input.text || d()?.input.note || excerpt(dText()) || t("timeline.writing")}</div>
     </div>
   )
 

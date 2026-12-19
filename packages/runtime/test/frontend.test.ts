@@ -12,10 +12,14 @@ import {
   eligibleLatestViews,
   eligibleNodeViews,
   eligibleSurfaceViews,
+  eligibleEmptyViews,
+  eligibleHeadViews,
+  formatFrontendPreview,
   fragmentDocument,
   FRAME_DEFAULTS,
   FRONTEND_CSP,
   isViewInteractive,
+  mountsOnEmpty,
   previewFrontendViews,
   projectFrontendMedia,
   projectFrontendSnapshot,
@@ -25,6 +29,7 @@ import {
   transpileViewScript,
   viewMount,
   ViewSpec,
+  type CommittedTurnView,
 } from "../src/frontend/index.ts"
 import { validateCard } from "../src/author.ts"
 import { CardId, NodeId, ProductId } from "../src/ids.ts"
@@ -32,6 +37,20 @@ import { lint } from "../src/lint.ts"
 import { compileState } from "../src/state.ts"
 
 const decodeView = Schema.decodeUnknownSync(ViewSpec, { onExcessProperty: "error" })
+const committed = (
+  t: Pick<CommittedTurnView, "id" | "number" | "prose"> & Partial<CommittedTurnView>,
+): CommittedTurnView => ({
+  parentId: null,
+  siblings: [t.id],
+  input: { text: "" },
+  proseStatus: "generated",
+  theaters: {},
+  told: [],
+  events: [],
+  sources: [],
+  illustrations: [],
+  ...t,
+})
 
 describe("frontend/schema", () => {
   it("computes effective surface, residency, and non-overlapping latest/past windows", () => {
@@ -80,8 +99,14 @@ describe("frontend/protocol", () => {
     const okAct = decodeGuestMessage({
       kind: "rpc",
       reqId: 1,
-      call: { method: "act", type: "buy", payload: { item: "potion" } },
+      call: { method: "command", command: { kind: "act", action: { type: "buy", payload: { item: "potion" } } } },
     })
+    const okPreview = decodeGuestMessage({
+      kind: "rpc",
+      reqId: 2,
+      call: { method: "previewAct", action: { type: "buy" }, state: { gold: 3 }, seed: 7 },
+    })
+    const okEarlier = decodeGuestMessage({ kind: "rpc", reqId: 3, call: { method: "earlier", before: 4, count: 10 } })
     const okDiag = decodeGuestMessage({
       kind: "diagnostic",
       diagnostic: { kind: "runtime-error", viewId: "hud", message: "boom", line: 4, column: 2 },
@@ -90,6 +115,23 @@ describe("frontend/protocol", () => {
 
     expect(Option.isSome(okReady)).toBe(true)
     expect(Option.isSome(okAct)).toBe(true)
+    expect(okPreview).toEqual(
+      Option.some({
+        kind: "rpc",
+        reqId: 2,
+        call: { method: "previewAct", action: { type: "buy" }, state: { gold: 3 }, seed: 7 },
+      }),
+    )
+    expect(Option.isSome(okEarlier)).toBe(true)
+    expect(decodeGuestMessage({ kind: "resync" })).toEqual(Option.some({ kind: "resync" }))
+    for (const call of [
+      { method: "act", type: "buy" }, // v1's shape: a command is one of the algebra's
+      { method: "command", command: { node: 1 } },
+      { method: "previewAct", action: { type: 3 } },
+      { method: "previewAct", action: { type: "x" }, seed: 1.5 },
+      { method: "earlier", before: 4, count: 0 },
+    ])
+      expect(Option.isNone(decodeGuestMessage({ kind: "rpc", reqId: 9, call })), JSON.stringify(call)).toBe(true)
     expect(Option.isSome(okDiag)).toBe(true)
     expect(Option.isNone(bad)).toBe(true)
     expect(decodeGuestMessage({ kind: "ready", height: 120, width: 360 })).toEqual(Option.some({ kind: "ready" }))
@@ -274,6 +316,44 @@ describe("frontend/schema frame", () => {
 })
 
 describe("frontend/project", () => {
+  it("selects the stream view that applies, and fills its place with no frame", () => {
+    const views = [
+      decodeView({ id: "book", surface: "stream", history: "all", html: "" }),
+      decodeView({ id: "inline", html: "" }),
+      decodeView({ id: "guarded", surface: "stream", when: { path: "state.ready", is: true }, html: "" }),
+    ]
+    expect(eligibleSurfaceViews(views, "stream", { theater: {} }).map((v) => v.id)).toEqual(["book"])
+    expect(resolveFrame(views[0])).toEqual({ surface: "stream" })
+    expect(effectiveResidency(views[0])).toBe("latest")
+    expect(isViewInteractive(views[0], { head: true })).toBe(true)
+  })
+
+  it("mounts on an empty story what declares it, and nothing unsaid", () => {
+    const views = [
+      decodeView({ id: "inline", html: "" }),
+      decodeView({ id: "dock", surface: "dock", html: "" }),
+      decodeView({ id: "open-dock", surface: "dock", mountOnEmpty: true, html: "" }),
+      decodeView({ id: "book", surface: "stream", mountOnEmpty: true, html: "" }),
+      decodeView({ id: "stage", surface: "stage", html: "" }),
+      decodeView({
+        id: "guarded",
+        surface: "dock",
+        mountOnEmpty: true,
+        when: { path: "state.ready", is: true },
+        html: "",
+      }),
+    ]
+    const ids = (surface: "dock" | "stream" | "stage", at: { applicableViews?: string[] } = {}) =>
+      eligibleEmptyViews(views, surface, at).map((v) => v.id)
+    expect(ids("dock")).toEqual(["open-dock"])
+    expect(ids("dock", { applicableViews: ["guarded"] })).toEqual(["open-dock", "guarded"])
+    expect(ids("stream")).toEqual(["book"])
+    expect(ids("stage")).toEqual([]) // a stage unsaid does not, whatever the card opens with
+    expect(mountsOnEmpty(decodeView({ id: "s", surface: "stage", mountOnEmpty: true, html: "" }))).toBe(true)
+    expect(mountsOnEmpty(decodeView({ id: "s", surface: "stage", mountOnEmpty: false, html: "" }))).toBe(false)
+    expect(mountsOnEmpty(decodeView({ id: "i", mountOnEmpty: true, html: "" }))).toBe(false)
+  })
+
   it("separates latest tail slot from per-node views and claims theaters accurately", () => {
     const views = [
       decodeView({ id: "hud", residency: "latest", consumes: ["notes"], html: "" }),
@@ -282,12 +362,12 @@ describe("frontend/project", () => {
     ]
 
     expect(eligibleLatestViews(views, { theater: {} }).map((v) => v.id)).toEqual(["hud"])
-    expect(eligibleNodeViews(views, { head: true, theater: { notes: "a" } })).toEqual([])
+    expect(eligibleNodeViews(views, { head: true, theater: { notes: "a" } }).map((v) => v.id)).toEqual([])
     expect(eligibleNodeViews(views, { head: false, theater: { notes: "a" } }).map((v) => v.id)).toEqual(["past-notes"])
     expect(eligibleSurfaceViews(views, "dock", { theater: {} }).map((v) => v.id)).toEqual(["map"])
 
     expect([...claimedNodeTheaters(views, { head: true, theater: {} })].sort()).toEqual(["notes", "radar"])
-    expect([...claimedNodeTheaters(views, { head: false, theater: { notes: "a" } })]).toEqual(["notes"])
+    expect([...claimedNodeTheaters(views, { head: false, theater: { notes: "a" } })].sort()).toEqual(["notes"])
   })
 
   it("projects media dictionaries and snapshot fields including single-consume value alias", () => {
@@ -304,13 +384,14 @@ describe("frontend/project", () => {
       latest: true,
       interactive: true,
       status: { phase: "idle", busy: false, streaming: false, runId: null },
+      revision: "r.1",
       state: { hp: 10 },
-      theaters: { memo: "hello" },
-      turn: { id: 1, number: 1, prose: "Once upon a time" },
+      turn: committed({ id: 1, number: 1, prose: "Once upon a time", theaters: { memo: "hello" } }),
       media,
     })
     expect(snap.value).toBe("hello")
-    expect(snap.turn.prose).toBe("Once upon a time")
+    expect(snap.turn?.prose).toBe("Once upon a time")
+    expect(snap.draft).toBeNull()
   })
 })
 
@@ -324,15 +405,16 @@ describe("frontend/document", () => {
       id: "hud",
       html: `<div class="panel" id="root"></div>`,
       css: `.panel { padding: 8px; }`,
-      script: `const label: string = tavern.current.turn.prose; document.getElementById("root")!.textContent = label;`,
+      script: `const label: string = tavern.current.turn?.prose ?? ""; document.getElementById("root")!.textContent = label;`,
     })
     const snap = projectFrontendSnapshot({
       view,
       latest: true,
       interactive: true,
       status: { phase: "idle", busy: false, streaming: false, runId: null },
+      revision: "r.1",
       state: { note: "</script><script>alert(1)</script>" },
-      turn: { id: 1, number: 1, prose: "hi" },
+      turn: committed({ id: 1, number: 1, prose: "hi" }),
     })
 
     const doc = buildFrontendDocument({ view, snapshot: snap })
@@ -357,7 +439,8 @@ describe("frontend/document", () => {
       interactive: true,
       status: { phase: "idle", busy: false, streaming: false, runId: null },
       state: {},
-      turn: { id: 0, number: 0, prose: "" },
+      revision: "r.0",
+      turn: null,
     })
     const doc = buildFrontendDocument({ view, snapshot: snap, mediaOrigin: "https://tavern.local:8443/path" })
     expect(doc).toContain("<title>Game</title>")
@@ -374,7 +457,8 @@ describe("frontend/document", () => {
       interactive: true,
       status: { phase: "idle", busy: false, streaming: false, runId: null },
       state: {},
-      turn: { id: 0, number: 0, prose: "" },
+      revision: "r.0",
+      turn: null,
       media: {
         portraits: {},
         catalogs: {
@@ -418,7 +502,7 @@ describe("frontend/document", () => {
       greetings: [{ text: "Opening." }],
       lore: [],
       guard: [],
-      views: [decodeView({ id: "stage_main", surface: "stage", html: "<div>stage</div>" })],
+      views: [decodeView({ id: "stage_main", surface: "stage", history: "all", html: "<div>stage</div>" })],
     }
     const input = await viewNode(card, {
       scenario: {
@@ -428,7 +512,7 @@ describe("frontend/document", () => {
     })
     const reports = previewFrontendViews(input)
     expect(reports[0]?.mounted).toBe(true)
-    expect(reports[0]?.snapshot?.turn.number).toBe(2)
+    expect(reports[0]?.snapshot?.turn?.number).toBe(2)
     expect(reports[0]?.snapshot?.history?.length).toBe(2)
     expect(reports[0]?.snapshot?.history?.map((h) => h.number)).toEqual([1, 2])
   })
@@ -455,7 +539,7 @@ describe("frontend/document", () => {
         input: { text: "go" },
         prose: "hello",
         theater: { memo: "note" },
-        end: "end",
+        proseStatus: "generated",
         state: { secret: 7 },
         invocations: [],
         deliverySummary: [],
@@ -499,6 +583,140 @@ describe("frontend/document", () => {
       ],
     }
     expect(lint(card).filter((d) => d.rule === "dead-field")).toEqual([])
+  })
+
+  it("a stream takes the reading flow from the inline views, in the preview and in what they claim", () => {
+    const views = [
+      decodeView({ id: "book", surface: "stream", consumes: ["memo"], html: "<div>book</div>" }),
+      decodeView({ id: "note", consumes: ["memo"], html: "<div>memo</div>" }),
+      decodeView({ id: "hud", html: "<div>hud</div>" }),
+      decodeView({ id: "side", surface: "dock", html: "<div>dock</div>" }),
+    ]
+    const node = {
+      id: NodeId.make(1),
+      parent: null,
+      input: { text: "go" },
+      prose: "hello",
+      theater: { memo: "note" },
+      proseStatus: "generated",
+      state: {},
+      invocations: [],
+      deliverySummary: [],
+      changeSummary: { patches: 0, deliveries: 0, theaters: 0 },
+    } as const
+    const reports = previewFrontendViews({
+      views,
+      node,
+      theaters: [],
+      compiledState: compileState(undefined),
+      names: {},
+      head: true,
+    })
+    const byId = Object.fromEntries(reports.map((r) => [r.id, r]))
+    expect(byId.book.mounted).toBe(true)
+    expect(byId.book.frame).toEqual({ surface: "stream" })
+    expect(byId.note.reason).toBe("stream-takeover")
+    expect(byId.hud.reason).toBe("stream-takeover")
+    expect(byId.side.mounted).toBe(true)
+    expect(formatFrontendPreview(reports)).toContain("book [stream]: mounted consumes=[memo]")
+    expect([...claimedNodeTheaters(views, { head: true, theater: node.theater })]).toEqual(["memo"])
+    expect([...claimedNodeTheaters(views.slice(1), { head: true, theater: node.theater })]).toEqual(["memo"])
+    expect([...claimedNodeTheaters([views[1]], { head: false, theater: node.theater })]).toEqual(["memo"])
+  })
+
+  it("an empty story mounts by mountOnEmpty and its starting state's guards, the same on the CLI as in the shell", () => {
+    const views = [
+      decodeView({ id: "stage", surface: "stage", html: "<div>stage</div>" }),
+      decodeView({ id: "book", surface: "stream", mountOnEmpty: true, html: "<div>book</div>" }),
+      decodeView({
+        id: "rail",
+        surface: "dock",
+        mountOnEmpty: true,
+        when: { path: "/gold", op: "gt", value: 0 },
+        html: "",
+      }),
+      decodeView({ id: "hud", html: "<div>hud</div>" }),
+    ]
+    const compiled = compileState({
+      schema: { type: "object", properties: { gold: { type: "integer" } }, required: ["gold"] },
+      initial: { gold: 3 },
+    })
+    const at = (applicableViews?: string[], given = views) =>
+      Object.fromEntries(
+        previewFrontendViews({
+          views: given,
+          theaters: [],
+          compiledState: compiled,
+          names: {},
+          head: true,
+          empty: applicableViews ? { applicableViews } : {},
+        }).map((r) => [r.id, r]),
+      )
+    const opening = at(["rail"])
+    expect(opening.stage.reason).toBe("not-on-empty")
+    expect(opening.book.mounted).toBe(true)
+    expect(opening.book.snapshot?.turn).toBeNull()
+    expect(opening.book.snapshot?.state).toEqual({ gold: 3 })
+    expect(opening.rail.mounted).toBe(true)
+    expect(opening.hud.reason).toBe("not-on-empty")
+    expect(at([]).rail.reason).toBe("guard-false")
+    const bare = at(["rail"], [decodeView({ ...views[0], mountOnEmpty: true }), ...views.slice(1)])
+    expect(bare.stage.mounted).toBe(true)
+    expect(bare.book.reason).toBe("stage-takeover")
+    expect(bare.rail.reason).toBe("stage-takeover")
+    const head = { theater: {}, applicableViews: ["rail"] }
+    expect(eligibleHeadViews(views, "stream", { head: undefined }).map((v) => v.id)).toEqual(["book"])
+    expect(eligibleHeadViews(views, "dock", { head: undefined, empty: {} })).toEqual([])
+    expect(eligibleHeadViews(views, "stage", { head }).map((v) => v.id)).toEqual(["stage"])
+  })
+
+  it("the session judges an empty story's guards on the card's starting state, and the CLI reads it", async () => {
+    const { viewNode } = await import("../support/view-node.ts")
+    const card: Card = {
+      id: CardId.make("empty-guards"),
+      fiction: [{ id: "base", text: "Room." }],
+      greetings: [],
+      lore: [],
+      guard: [],
+      state: {
+        schema: { type: "object", properties: { gold: { type: "integer" } }, required: ["gold"] },
+        initial: { gold: 3 },
+      },
+      views: [
+        decodeView({
+          id: "rich",
+          surface: "stage",
+          mountOnEmpty: true,
+          when: { path: "/gold", op: "gt", value: 0 },
+          html: "",
+        }),
+        decodeView({
+          id: "poor",
+          surface: "stage",
+          mountOnEmpty: true,
+          when: { path: "/gold", op: "lt", value: 1 },
+          html: "",
+        }),
+      ],
+    }
+    const input = await viewNode(card)
+    expect(input.node).toBeUndefined()
+    expect(input.where).toBe("an empty story")
+    expect(input.empty).toEqual({ state: { gold: 3 }, derived: {}, applicableViews: ["rich"] })
+    const reports = previewFrontendViews(input)
+    expect(reports[0].snapshot).toMatchObject({ turn: null, state: { gold: 3 } })
+    expect(reports.map((r) => [r.id, r.mounted, r.reason])).toEqual([
+      ["rich", true, undefined],
+      ["poor", false, "guard-false"],
+    ])
+    const opened = await viewNode({ ...card, greetings: [{ text: "Opening." }] })
+    expect(opened.node).toBeDefined()
+    expect(opened.before?.node).toBeUndefined()
+    // a greeting to open with changes nothing of it: the view says whether it mounts there
+    expect(previewFrontendViews(opened.before!).map((r) => [r.id, r.mounted, r.reason])).toEqual([
+      ["rich", true, undefined],
+      ["poor", false, "guard-false"],
+    ])
   })
 })
 
@@ -555,7 +773,7 @@ describe("frontend/dts & card types CLI", () => {
       resolve(import.meta.dirname, "../../../samples/ferry/ferry.yaml"),
       resolve(import.meta.dirname, "../test/cards/ri.yaml"),
       resolve(import.meta.dirname, "../../../skills/card-author/examples/status-view.yaml"),
-      resolve(import.meta.dirname, "../../../skills/card-author/examples/starter.yaml"),
+      resolve(import.meta.dirname, "../../../skills/card-author/examples/inline-strip.yaml"),
     ]
 
     const dir = mkdtempSync(join(tmpdir(), "tavern-dts-"))
@@ -599,7 +817,8 @@ describe("frontend/document: a neutral viewport", () => {
       interactive: true,
       status: { phase: "idle", busy: false, streaming: false, runId: null },
       state: {},
-      turn: { id: 0, number: 0, prose: "" },
+      revision: "r.0",
+      turn: null,
       scheme,
     })
   const styles = (doc: string) => [...doc.matchAll(/<style\b([^>]*)>/gi)].map((m) => m[1].trim())
@@ -694,7 +913,8 @@ describe("frontend/document regression guards", () => {
       interactive: true,
       status: { phase: "idle", busy: false, streaming: false, runId: null },
       state: {},
-      turn: { id: 0, number: 0, prose: "" },
+      revision: "r.0",
+      turn: null,
       scheme: "dark",
     })
     const doc = buildFrontendDocument({ view, snapshot: snap })

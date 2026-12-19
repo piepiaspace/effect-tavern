@@ -27,22 +27,34 @@ import {
 } from "@effect-tavern/runtime/support/pack.ts"
 import { runScenario } from "@effect-tavern/runtime/support/scenario.ts"
 import { decodeCard, type Card } from "@effect-tavern/runtime/src/card.ts"
+import { PIPELINE_STAGES, type PipelineStage } from "@effect-tavern/runtime/src/plan.ts"
+import type { WindowSetting, WindowView } from "@effect-tavern/runtime/src/budget.ts"
 import { Cause, Console, Effect, Exit, Option, Schema } from "effect"
 import { Argument, CliConfig, CliError, CliOutput, Command, Flag, GlobalFlag } from "effect/cli"
 import { existsSync, unlinkSync } from "node:fs"
 import { readFile, stat } from "node:fs/promises"
 import { basename, resolve } from "node:path"
 import { format } from "node:util"
-import { compiled, config, processWorld, version, type Config, type Flags, type World } from "../src/cli/config.ts"
+import {
+  bundleRoot,
+  compiled,
+  config,
+  processWorld,
+  version,
+  type Config,
+  type Flags,
+  type World,
+} from "../src/cli/config.ts"
 import { noDevice } from "../src/cli/device.ts"
 import { doctor } from "../src/cli/doctor.ts"
 import { Failed } from "../src/cli/failed.ts"
 import { already, showStatus, stop } from "../src/cli/lifecycle.ts"
+import { capabilityCommand } from "../src/cli/capability.ts"
 import { fail, screenOf } from "../src/cli/say.ts"
 import { update } from "../src/cli/update.ts"
 import type { CliHost } from "../src/cli-host.ts"
 import { InvalidRequest } from "../src/errors.ts"
-import { play } from "../src/play.ts"
+import { doCommand, play } from "../src/play.ts"
 import { reachEffect } from "../src/reach.ts"
 import { sourceForPath } from "../src/read-source-dir.ts"
 import { startEffect, told } from "../src/start.ts"
@@ -77,8 +89,8 @@ const Version = GlobalFlag.Action({
 const mechanics = (c: Card) => JSON.stringify([c.state, c.logic, c.over])
 const builtIns = CliConfig.layer({ builtIns: [GlobalFlag.Help, Version] })
 
-/** The client build: an asset inside the compiled binary, packages/client/dist from source. */
-const dist = resolve(import.meta.dirname, compiled ? "dist" : "../../client/dist")
+/** The client build: an asset at the compiled binary's root, packages/client/dist from source. */
+const dist = resolve(bundleRoot(import.meta.path) ?? import.meta.dirname, compiled ? "dist" : "../../client/dist")
 
 /** Clean non-zero exit without printing a failure message: `status` with no tavern, `doctor` with a ✗. */
 class ExitWith extends Schema.TaggedError<ExitWith>()("tavern/ExitWith", {
@@ -531,15 +543,41 @@ const tree = (world: World) => {
   )
 
   const storyId = Argument.Int("id").pipe(Argument.withDescription("numeric story id"))
-  const storyRemove = (name: string) =>
-    Command.make(name, { id: storyId }, ({ id }) =>
-      hosted(async (host, c) => {
-        await host.drop(StoryId.make(id))
-        out(c.json ? JSON.stringify({ id, removed: true }) : `Removed ${id}`)
-      }),
-    ).pipe(Command.withDescription("Remove a story and all of its nodes"))
+  const MODES = { on: true, off: false, card: undefined } as const
+  /** One `stage=on|off|card` of `story policy`: the stage and what the story says of it (undefined: the card's). */
+  const stageSetting = (s: string): Option.Option<readonly [PipelineStage, boolean | undefined]> => {
+    const [stage = "", mode = ""] = s.split("=")
+    return (PIPELINE_STAGES as readonly string[]).includes(stage) && Object.hasOwn(MODES, mode)
+      ? Option.some([stage as PipelineStage, MODES[mode as keyof typeof MODES]])
+      : Option.none()
+  }
+  const policyWord = (v: boolean | undefined) => (v === undefined ? "card" : v ? "on" : "off")
+  /** A ceiling as typed: tokens, `model` (whatever the model holds), or `follow` (the layer below: undefined). */
+  const ceilingOf =
+    (follow: string) =>
+    (s: string): Option.Option<WindowSetting | undefined> =>
+      s === follow
+        ? Option.some(undefined)
+        : s === "model"
+          ? Option.some({ ceiling: null })
+          : /^[1-9]\d*$/.test(s)
+            ? Option.some({ ceiling: Number(s) })
+            : Option.none()
+  const ceilingArg = (follow: string, below: string) =>
+    Argument.String(`tokens|model|${follow}`).pipe(
+      Argument.filterMap(ceilingOf(follow), (s) => `${s} is not a token count, model or ${follow}`),
+      Argument.withDescription(`the player's ceiling in tokens, model (whatever it holds), or ${follow} (${below})`),
+      Argument.optional,
+    )
+  /** The resolved budget and, for a story, its cut, one line each. */
+  const budgetLines = ({ budget: b, cut }: WindowView) => [
+    `ceiling\t${b.ceiling} (${b.binds === "model" ? "the model's" : `${b.from}'s`})`,
+    `player\t${b.player ?? "model"} (${b.from})`,
+    `model\t${b.model}`,
+    ...(cut ? [`window\t${cut.tokens}${cut.cutAfter === undefined ? "" : `, after #${cut.cutAfter}`}`] : []),
+  ]
   const story = Command.make("story").pipe(
-    Command.withDescription("Stories: create, list, read, export, dreaming, remove"),
+    Command.withDescription("Stories: create, list, read, do, export, policy, budget, remove"),
     Command.withSubcommands([
       Command.make(
         "new",
@@ -567,12 +605,34 @@ const tree = (world: World) => {
             c.json
               ? JSON.stringify(timeline)
               : [
-                  `Story ${id}, head ${timeline.head ?? "root"}`,
-                  ...timeline.nodes.map((n) => `#${n.id} <- ${n.parent ?? "root"} [${n.end}]\n${n.prose}`),
+                  `Story ${id}, head ${timeline.head ?? "root"}, revision ${timeline.revision}`,
+                  ...timeline.nodes.map(
+                    (n) => `#${n.id} <- ${n.parent ?? "root"} [${n.proseStatus}${n.over ? ", over" : ""}]\n${n.prose}`,
+                  ),
                 ].join("\n\n"),
           )
         }),
       ).pipe(Command.withDescription("Print a story's timeline and prose (or full timeline snapshot with --json)")),
+      Command.make(
+        "do",
+        {
+          id: storyId,
+          command: Argument.String("command").pipe(
+            Argument.withDescription(
+              'one command as JSON, the body of POST / and of a view\'s tavern.perform ({"kind":"act","action":{"type":"rest"}}; a node left out is the head; "expectedRevision" refuses it once the story has moved on); - reads it from stdin',
+            ),
+          ),
+        },
+        ({ id, command }) =>
+          hosted(async (host, c) => {
+            const raw = command === "-" ? await Bun.stdin.text() : command
+            await doCommand(host, StoryId.make(id), JSON.parse(raw), c.json)
+          }),
+      ).pipe(
+        Command.withDescription(
+          "Run one of the story's commands (advance, act, setField, greet, swipe, reword, edit, checkout, runStage, skipStage, setNote, forgetNote); --json streams its events as JSONL",
+        ),
+      ),
       Command.make(
         "export",
         {
@@ -589,28 +649,77 @@ const tree = (world: World) => {
           }),
       ).pipe(Command.withDescription("Export a story as Markdown or JSON")),
       Command.make(
-        "dreaming",
+        "policy",
         {
           id: storyId,
-          mode: Argument.Literals("mode", ["on", "off", "default"]).pipe(
-            Argument.withDescription("on (always dream), off (stop and disable), or default (follow the card)"),
+          set: Argument.String("stage=on|off|card").pipe(
+            Argument.filterMap(stageSetting, (s) => `${s} is not stage=on|off|card (${PIPELINE_STAGES.join(", ")})`),
+            Argument.withDescription(
+              `a stage (${PIPELINE_STAGES.join(", ")}) forced on, closed, or following the card`,
+            ),
+            Argument.variadic(),
           ),
         },
-        ({ id, mode }) =>
+        ({ id, set }) =>
           hosted(async (host, c) => {
-            const dreaming = mode === "on" ? true : mode === "off" ? false : null
-            const updated = await host.setDreaming(StoryId.make(id), dreaming)
+            const story = StoryId.make(id)
+            const row = (await host.list()).find((s) => s.id === story)
+            if (!row) throw new Error(`no story ${id}`)
+            const next: { -readonly [K in PipelineStage]?: boolean } = { ...row.policy }
+            for (const [stage, v] of set) {
+              if (v === undefined) delete next[stage]
+              else next[stage] = v
+            }
+            const policy = set.length ? (await host.setPolicy(story, next)).policy : row.policy
+            // the plan a line at the head would run, as the story's view carries it (resolved on the server)
+            const { plan } = await host.card(story)
+            const runs = (s: PipelineStage) =>
+              plan && "stages" in plan ? [plan.stages[s] ? "on" : "off", plan.from[s]] : []
+            const refused = plan && "conflict" in plan ? [plan.conflict] : []
             out(
               c.json
-                ? JSON.stringify({ id: updated.id, dreaming: updated.dreaming })
-                : `Story ${updated.id}: dreaming ${mode}`,
+                ? JSON.stringify({ id, policy, plan })
+                : [
+                    `Story ${id}`,
+                    ...PIPELINE_STAGES.map((s) => [s, policyWord(policy?.[s]), ...runs(s)].join("\t")),
+                    ...refused.map((k) => `conflict\t${k.stage}\t${k.off} off\t${k.on} on`),
+                  ].join("\n"),
             )
           }),
-      ).pipe(Command.withDescription("Set a story's dreaming switch (on, off, or default to follow its card)")),
-      storyRemove("remove"),
-      // the old name, for one release
-      storyRemove("delete").pipe(Command.unlisted),
+      ).pipe(
+        Command.withDescription(
+          "Show a story's stage policy and the plan a line at its head would run (each stage on or off, and what decided it), or set stages of the policy (stage=on|off|card)",
+        ),
+      ),
+      Command.make("budget", { id: storyId, set: ceilingArg("install", "the install's") }, ({ id, set }) =>
+        hosted(async (host, c) => {
+          const story = StoryId.make(id)
+          if (Option.isSome(set)) await host.setStoryBudget(story, set.value ?? null)
+          // the window a line at the head would read, as the story's view carries it (resolved on the server)
+          const { window: view } = await host.card(story)
+          if (!view) throw new Error(`no story ${id}`)
+          out(c.json ? JSON.stringify({ id, ...view }) : [`Story ${id}`, ...budgetLines(view)].join("\n"))
+        }),
+      ).pipe(
+        Command.withDescription("Show a story's context budget and cut, or set its ceiling (tokens|model|install)"),
+      ),
+      Command.make("remove", { id: storyId }, ({ id }) =>
+        hosted(async (host, c) => {
+          await host.drop(StoryId.make(id))
+          out(c.json ? JSON.stringify({ id, removed: true }) : `Removed ${id}`)
+        }),
+      ).pipe(Command.withDescription("Remove a story and all of its nodes")),
     ]),
+  )
+
+  const budgeting = Command.make("budget", { set: ceilingArg("default", "48000 tokens") }, ({ set }) =>
+    hosted(async (host, c) => {
+      if (Option.isSome(set)) await host.setBudget(set.value)
+      const view = await host.budget()
+      out(c.json ? JSON.stringify(view) : budgetLines(view).join("\n"))
+    }),
+  ).pipe(
+    Command.withDescription("Show the install's context budget, or set the player's ceiling (tokens|model|default)"),
   )
 
   const playing = Command.make(
@@ -717,7 +826,20 @@ const tree = (world: World) => {
 
   return Command.make("tavern").pipe(
     Command.withDescription("Effect Tavern command-line interface."),
-    Command.withSubcommands([serving, stopping, statusing, updating, doctoring, card, pack, depot, story, playing]),
+    Command.withSubcommands([
+      serving,
+      stopping,
+      statusing,
+      updating,
+      doctoring,
+      card,
+      pack,
+      depot,
+      story,
+      budgeting,
+      playing,
+      capabilityCommand(world, hosted, at),
+    ]),
     Command.withGlobalFlags([Json, Data, Server]),
   )
 }

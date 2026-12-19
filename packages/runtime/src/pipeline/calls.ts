@@ -1,35 +1,18 @@
 import { NoModel, ConnectionError } from "@effect-tavern/provider/src/providers.ts"
-import {
-  blocked,
-  readFault,
-  type OnExchange,
-  object,
-  parseJsonText,
-  runStageTools,
-  text,
-  ModelError,
-  modelError,
-  type Message,
-  type Model,
-  type Usage,
-  type StageEvent,
-  type StageOptions,
-  type BoundDecision,
-  type Question,
-  type Fault,
-} from "@effect-tavern/provider"
+import type { CompiledCache } from "@effect-tavern/provider/src/cache.ts"
+import { object, parseJsonText, text, type Message, type Model } from "@effect-tavern/provider/src/call.ts"
+import { blocked, type BoundDecision, type Question } from "@effect-tavern/provider/src/decide.ts"
+import type { OnExchange } from "@effect-tavern/provider/src/exchange.ts"
+import { ModelError, modelError, readFault, type Fault, type Usage } from "@effect-tavern/provider/src/fault.ts"
+import { runStageTools, type StageEvent, type StageOptions } from "@effect-tavern/provider/src/stage.ts"
 import { Effect, Result, Schema } from "effect"
-import type { State as Paths } from "../cond.ts"
-import { staged, type Hat } from "../fragment.ts"
+import type { Hat } from "../fragment.ts"
 import type { NodeId } from "../ids.ts"
-import type { Input, Turn } from "../journal.ts"
-import type { Assembly } from "../assembly.ts"
-import { prepareHat } from "../preview.ts"
-import { request, type Ask } from "../request.ts"
+import type { Turn } from "../journal.ts"
 import type { MessageTrace, WireErrorInfo } from "../trace.ts"
 import type { Line } from "../decision.ts"
 import type { BlockedBackoff } from "./backoff.ts"
-import type { Emit } from "./events.ts"
+import type { CallEmit } from "./events.ts"
 import type { Event, Phase } from "../session.ts"
 
 const stoppedError = () => new Error("the run was stopped")
@@ -73,7 +56,7 @@ export const failedCall = (
   t0: number,
   e: unknown,
   meta?: { trace?: readonly MessageTrace[]; wireError?: WireErrorInfo; out?: unknown; usage?: Usage } & DeliveryMeta,
-) => {
+): Extract<Event, { kind: "call" }> => {
   const errMeta = e instanceof ModelError ? e : undefined
   return {
     kind: "call",
@@ -124,6 +107,20 @@ const spokenObject = <S extends Schema.Top & Schema.Constraint & Schema.Constrai
     ),
   )
 
+/** What a call reports of what it sent: its first request as the provider compiled it (provider cache.ts `onSend`), a
+ *  loop's later steps being in its trace, and `cache: "off"` when that request writes no cache; nothing when the call
+ *  was cut before its request was built. */
+const sendingOf = () => {
+  let first: CompiledCache | undefined
+  return {
+    onSend: (sent: CompiledCache) => void (first ??= sent),
+    sent: (): { msgs: readonly Message[]; cache?: "off" } => ({
+      msgs: first?.messages ?? [],
+      ...(first?.off && { cache: "off" as const }),
+    }),
+  }
+}
+
 /** What a call reports of what it asked. */
 type AskMeta = Pick<Extract<Event, { kind: "call" }>, "product" | "asks" | "mode" | "task">
 /** What a narrate call under tool delivery reports beside its messages: the tool as sent, and the wrap when it wrapped. */
@@ -143,15 +140,8 @@ export interface FullText {
   readonly asked?: boolean
   readonly scope?: "full" | "slice"
 }
-export const callsFor = (
-  A: Assembly,
-  { model: modelFor, decision: decisionFor, hat }: ModelServices,
-  backoff: BlockedBackoff,
-) => {
-  const card = A.prepared.card
-  const layer = () => A.resolved
-  // ───────── The document each stage reads (src/request.ts) ─────────
-  /** A stage's document: the frame at this state, the input, then the stage's own ask. */
+/** The calls of a story or of a capability run alone, on the models `ModelServices` binds. */
+export const callsFor = ({ model: modelFor, decision: decisionFor, hat }: ModelServices, backoff: BlockedBackoff) => {
   const configured = <A>(read: () => A) =>
     Effect.try({
       try: read,
@@ -162,51 +152,28 @@ export const callsFor = (
     })
   /** A stage's model, which sends no request once the run is stopped: a stage cut by a Stop can be on its way to
    *  its call (a record starting beside a theater) when the Stop lands, and the call never leaves. */
-  const resolveModel = (phase: Phase, emit: Emit, about?: AskMeta) =>
+  const resolveModel = (phase: Phase, emit: CallEmit, about?: AskMeta) =>
     configured(() => modelFor(phase, emit.observe(phase))).pipe(
       Effect.tapError((e) => emit({ ...failedCall(phase, [], undefined, Date.now(), e), ...about })),
       Effect.map((M) => unlessStopped(M, emit.stopped)),
     )
   // Binding a Decision connection is local. Only decide() sends a request.
   const hasDecision = () => Effect.runSync(configured(() => !!decisionFor?.()).pipe(Effect.orElseSucceed(() => false)))
-  const resolveDecision = (phase: Phase, emit: Emit) =>
+  const resolveDecision = (phase: Phase, emit: CallEmit) =>
     Effect.gen(function* () {
       yield* running(emit.stopped)
       const D = yield* configured(() => decisionFor?.(emit.observe(phase, "decision")))
       return D && unlessStoppedDecision(D, emit.stopped)
     })
-  const ask = (state: Paths, input: Input, a: Ask) => (M: Model) => {
-    const resolved = layer()
-    const { frame, tail } = staged(resolved, state)
-    const N = resolved.names
-    const worn = M.hat === undefined ? undefined : hat?.(M.hat)
-    const prepHat = worn ? prepareHat(worn, N) : undefined
-    return request(
-      {
-        hasPlayerCharacter: card.hasPlayerCharacter,
-        frame,
-        tail,
-        input,
-      },
-      a,
-      {
-        reasoningBack: M.reasoningBack,
-        cache: M.cache,
-        ...(prepHat && { hat: prepHat.hat, hatSources: prepHat.sources }),
-      },
-    )
-  }
-
   // ───────── Calls, each announced before and reported after ─────────
   const obj = <S extends Schema.Top & Schema.Constraint & Schema.ConstraintDecoder<unknown>>(
-    emit: Emit,
+    emit: CallEmit,
     phase: Phase,
     schema: S,
     messages: (model: Model) => Message[],
     about?: AskMeta & {
       readonly resolved?: Model
       readonly validate?: (value: S["Type"]) => void
-      readonly cache?: "off"
       /** Asked in words, with no response format (`spokenObject`). */
       readonly spoken?: boolean
     },
@@ -214,52 +181,46 @@ export const callsFor = (
     Effect.gen(function* () {
       yield* emit({ kind: "stage", phase })
       const t0 = Date.now()
-      const { resolved, validate, cache, spoken, ...askAbout } = about ?? {}
+      const { resolved, validate, spoken, ...askAbout } = about ?? {}
       const M = resolved ?? (yield* resolveModel(phase, emit, askAbout))
-      const msgs = messages(M)
       // effort and the output ceiling are the bound model entry's own: the harness names neither (an unset one sends
       // nothing), since a thinking model's reasoning counts against any ceiling the harness would pick
       const model = nameOf(M.model)
-      const cacheOff = cache === "off" || M.cache === "off" ? ({ cache: "off" as const } as const) : undefined
-      const options = {
-        name: phase,
-        effort: M.effort,
-        maxOutputTokens: M.maxOutputTokens,
-        ...cacheOff,
-      }
+      const sending = sendingOf()
+      const options = { name: phase, effort: M.effort, maxOutputTokens: M.maxOutputTokens, onSend: sending.onSend }
       const asked: Effect.Effect<{ readonly value: S["Type"]; readonly usage: Usage }, ModelError> = spoken
-        ? spokenObject(M, schema, msgs, options)
-        : object(M, schema, msgs, options)
+        ? spokenObject(M, schema, messages(M), options)
+        : object(M, schema, messages(M), options)
       const r = yield* asked.pipe(
         Effect.tap((result) => Effect.try({ try: () => validate?.(result.value), catch: modelError })),
-        Effect.tapError((e) => emit({ ...failedCall(phase, msgs, model, t0, e, cacheOff), ...askAbout })),
+        Effect.tapError((e) =>
+          emit({ ...failedCall(phase, sending.sent().msgs, model, t0, e, sending.sent()), ...askAbout }),
+        ),
         // cut by a Stop or a skip: the call is still the node's, said cancelled
         Effect.onInterrupt(() =>
           emit({
             kind: "call",
             phase,
-            msgs,
+            ...sending.sent(),
             ...askAbout,
             out: { status: "cancelled" },
             usage: NO_USAGE,
             at: t0,
             ms: Date.now() - t0,
             ...(model && { model }),
-            ...cacheOff,
           }),
         ),
       )
       yield* emit({
         kind: "call",
         phase,
-        msgs,
+        ...sending.sent(),
         ...askAbout,
         out: r.value,
         usage: r.usage,
         at: t0,
         ms: Date.now() - t0,
         ...(model && { model }),
-        ...cacheOff,
       })
       return r.value
     })
@@ -273,7 +234,7 @@ export const callsFor = (
    *  the model's mode first hands its resolution over (`decided`). A `fullText` pass of a native model is not sent
    *  while its branch cools down from blocked ones (backoff.ts): its row says so, and the stage goes on as if blocked. */
   const decisionPass = <V>(
-    emit: Emit,
+    emit: CallEmit,
     phase: "lookup" | "direct" | "polish" | "record",
     state: string,
     questions: Record<string, Question>,
@@ -374,7 +335,7 @@ export const callsFor = (
 
   /** Native tool stages report the full SDK tool trace, including cancellation and nested decide usage. */
   const native = (
-    emit: Emit,
+    emit: CallEmit,
     phase: "lookup" | "direct" | "record",
     messages: (model: Model) => Message[],
     options: StageOptions,
@@ -390,7 +351,7 @@ export const callsFor = (
       let reported = false
       const { extraUsage, resolved, ...askAbout } = about ?? {}
       const M = resolved ?? (yield* resolveModel(phase, emit, askAbout))
-      const msgs = messages(M)
+      const sending = sendingOf()
       const model = nameOf(M.model)
       const sumUsage = (u: Usage): Usage => {
         const extra = extraUsage?.()
@@ -410,18 +371,18 @@ export const callsFor = (
           yield* emit({
             kind: "call",
             phase,
-            msgs,
+            ...sending.sent(),
             ...askAbout,
             out: { ...out, budget: options.budget },
             usage: sumUsage(usage),
             at: started,
             ms: Date.now() - started,
             ...(model && { model }),
-            ...(M.cache === "off" && { cache: "off" as const }),
             ...(fault && { fault }),
           })
         })
-      return yield* runStageTools(M, msgs, { ...options, onEvent: (e) => events.push(e) }).pipe(
+      const call = { ...options.call, onSend: sending.onSend }
+      return yield* runStageTools(M, messages(M), { ...options, call, onEvent: (e) => events.push(e) }).pipe(
         Effect.tap((r) => report(r, r.usage)),
         Effect.tapError((e) => report({ status: "failed", message: e.message, trace: e.trace }, e.usage, readFault(e))),
         Effect.mapError((e) => new ModelError({ message: e.message, cause: e })),
@@ -434,5 +395,7 @@ export const callsFor = (
         ),
       )
     })
-  return { ask, resolveModel, resolveDecision, hasDecision, obj, native, decisionPass }
+  /** A connection's hat by id, as the request that wears it reads it. */
+  const hatOf = (id: string): Hat | undefined => hat?.(id)
+  return { resolveModel, resolveDecision, hasDecision, hatOf, obj, native, decisionPass }
 }

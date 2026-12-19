@@ -1,11 +1,5 @@
-import type { JsonPatch } from "effect"
-import { textOf, type Turn } from "../journal.ts"
+import { textOf, type RecordFact, type Turn } from "../journal.ts"
 import { setStage } from "../stage-state.ts"
-
-export interface RecordResult {
-  readonly patches: readonly JsonPatch.JsonPatchOperation[]
-  readonly events: readonly string[]
-}
 
 const withProse = (reply: Turn["reply"], text: string): Turn["reply"] => {
   let first = true
@@ -24,10 +18,17 @@ export const polishedTo = (t: Turn, text: string): Turn => {
 export const unpolished = (t: Turn): Turn =>
   setStage(polishedTo(t, t.rawProse ?? textOf(t.reply)), "polish", { status: "skipped" })
 
-export const recordedTo = (t: Turn, rec: RecordResult): Turn =>
-  setStage({ ...t, patches: rec.patches, events: rec.events }, "record", { status: "committed" })
+/** The node with record's answer as its record segment, and nothing else of it moved: its pre, its amendments and every
+ *  node after it stand as they were. An answer that wrote nothing leaves no segment. */
+export const recordedTo = (t: Turn, rec: RecordFact): Turn => {
+  const { record: _, ...rest } = t
+  const next = rec.patches.length || rec.events.length ? { ...rest, record: rec } : rest
+  return setStage(next, "record", { status: "committed" })
+}
 
+/** The node with its record segment gone, the player having declined it; its knots are evaluated again from its
+ *  parent's (run.ts `storybookWithoutRecord`). */
 export const unrecordedTo = (t: Turn): Turn => {
-  const { activeKnots: _drop, ...rest } = t
-  return setStage({ ...rest, patches: [], events: [] }, "record", { status: "skipped" })
+  const { activeKnots: _drop, record: _record, ...rest } = t
+  return setStage(rest, "record", { status: "skipped" })
 }
