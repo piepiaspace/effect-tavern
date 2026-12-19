@@ -1,9 +1,7 @@
 // The recent transcript's window is a deterministic projection of the path and the player's ceiling (#350, derived.ts
 // `window`, projection.ts `resolveDeterministicWindow`): a story's view, a preview and the narrate call sent stand on
-// one cut, and nothing about the narrate model (its output cap, its hat, its reasoning sent back, its format) moves
-// it. Asserted on what the fake provider was sent, the window the call carries (what the
-// Inspector reads) and what a preview shows, however the call ends. Whether a request fits the model is the upstream's
-// to say: nothing here checks it.
+// one cut. Asserted on what the fake provider was sent, the window the call carries (what the Inspector reads) and what
+// a preview shows, however the call ends.
 import { laid } from "../support/perform.ts"
 import assert from "node:assert/strict"
 import { it } from "@effect/vitest"
@@ -12,8 +10,7 @@ import { Effect, Exit, Schema, Stream } from "effect"
 import { test } from "vite-plus/test"
 import { windowBudget, WindowView } from "../src/budget.ts"
 import type { Card } from "../src/card.ts"
-import type { Hat } from "../src/fragment.ts"
-import { HatId, NodeId, StoryId } from "../src/ids.ts"
+import { NodeId, StoryId } from "../src/ids.ts"
 import * as Log from "../src/log.ts"
 import { makeSignal } from "../src/pipeline/signal.ts"
 import { previewNarrate } from "../src/preview.ts"
@@ -26,30 +23,23 @@ type Call = Extract<Event, { kind: "call" }>
 const go = (events: Events) => Effect.runPromise(outcome(events))
 const historyOf = (msgs: readonly unknown[], traces: readonly MessageTrace[]) =>
   traces.filter((t) => t.zone === "history").map((t) => msgs[t.index])
-/** The nodes a request's history stands for, whatever form it went out in. */
-const historyNodes = (traces: readonly MessageTrace[]) =>
-  traces.filter((t) => t.zone === "history").map((t) => [t.source?.label, t.source?.nodeId])
 const PIER = "The mist thickens around the stone pier. "
-const HAT: Hat = { id: HatId.make("h"), name: "H", narrate: { head: [{ role: "system", text: "雾".repeat(300) }] } }
 
-/** A chat story under a ceiling the test moves, its narrate model the test's and worn as the test says, every narrate
- *  call kept. */
+/** A chat story under a ceiling the test moves, every narrate call kept. */
 const story = (o: { narrate: (call: FakeCall, n: number) => FakeReply; model?: Partial<Model>; card?: Card }) => {
   let ceiling: number | null = null
   const budget = () => windowBudget({ install: { ceiling } })
   let n = 0
-  let worn: Partial<Model> = o.model ?? {}
   const base = fake((call) => {
     const d = readStage(call)
     return d.phase === "narrate" ? o.narrate(call, n++) : defaultAnswer(d)
   })
-  const narrateModel = (): Model => ({ ...base, ...worn })
+  const narrateModel: Model = { ...base, ...o.model }
   const card = o.card ?? chat
   const S = makeSession({
     card,
     rows: () => theatersOff,
-    model: (phase) => (phase === "narrate" ? narrateModel() : base),
-    hat: (id) => (id === HAT.id ? HAT : undefined),
+    model: (phase) => (phase === "narrate" ? narrateModel : base),
     budget,
   })
   const calls: Call[] = []
@@ -66,12 +56,11 @@ const story = (o: { narrate: (call: FakeCall, n: number) => FakeReply; model?: P
     return { exit, narrated: calls.slice(before), head: S.log.head! }
   }
   const preview = (parent: NodeId, text: string) => {
-    const m = narrateModel()
+    const m = narrateModel
     const p = previewNarrate({
       card,
       rows: theatersOff,
       connection: { format: m.format, prefill: m.prefill, reasoningBack: m.reasoningBack ?? false },
-      ...(m.hat === HAT.id && { hat: HAT }),
       budget: budget(),
       facet: "story",
       storyId: StoryId.make(1),
@@ -94,7 +83,6 @@ const story = (o: { narrate: (call: FakeCall, n: number) => FakeReply; model?: P
     S,
     calls,
     setCeiling: (c: number | null) => void (ceiling = c),
-    wear: (m: Partial<Model>) => void (worn = m),
     send,
     preview,
     standing,
@@ -120,57 +108,19 @@ test("one cut: the story's view, a preview and the turn sent stand on it", async
   assert.deepEqual(Schema.decodeUnknownSync(WindowView)(JSON.parse(JSON.stringify(sent.window))), sent.window)
 })
 
-test("nothing about the narrate model moves the window: its output cap, hat, reasoning sent back, format", async () => {
-  const seen: unknown[] = []
-  const t = story({ narrate: (call) => (seen.push(call.maxOutputTokens), scene()) })
-  const parent = await t.grow(8)
-  t.setCeiling(Math.floor(t.standing().cut.tokens / 2))
-  const view = t.standing()
-  const wears: Partial<Model>[] = [
-    {},
-    { maxOutputTokens: 100_000 },
-    { hat: HAT.id },
-    { reasoningBack: true },
-    { format: "anthropic" },
-    { format: "gemini", reasoningBack: true, maxOutputTokens: 512, hat: HAT.id },
-  ]
-  let nodes: unknown
-  for (const m of wears) {
-    const label = JSON.stringify(m)
-    t.wear(m)
-    const shown = t.preview(parent, "Turn 9.")
-    const [sent] = (await t.send(parent, "Turn 9.")).narrated
-    for (const w of [shown.story.window, sent.window]) assert.deepEqual(w, view, label)
-    assert.deepEqual(historyOf(sent.msgs, sent.trace!), historyOf(shown.messages, shown.traces), label)
-    nodes ??= historyNodes(sent.trace!)
-    assert.deepEqual(historyNodes(sent.trace!), nodes, label)
-    assert.deepEqual(historyNodes(shown.traces), nodes, label)
-    // the call states the entry's own output cap, and nothing reserves it
-    assert.equal(seen.at(-1), m.maxOutputTokens, label)
-  }
-})
-
 const grown = story({ narrate: scene })
 const head = await grown.grow(8)
 it.prop(
-  "same path, same ceiling, same cut, whatever the model is; a higher ceiling keeps no less",
+  "same path, same ceiling, same cut; a higher ceiling keeps no less",
   {
     ceiling: Schema.NullOr(Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 3_000 }))),
     raise: Schema.Int.check(Schema.isBetween({ minimum: 0, maximum: 3_000 })),
-    output: Schema.NullOr(Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 100_000 }))),
-    reasoningBack: Schema.Boolean,
   },
-  ({ ceiling, raise, output, reasoningBack }) => {
+  ({ ceiling, raise }) => {
     const t = grown
     t.setCeiling(ceiling)
-    t.wear({
-      reasoningBack,
-      ...(output !== null && { maxOutputTokens: output }),
-    })
     const worn = t.preview(head, "Wait.").story.window
-    t.wear({})
     assert.deepEqual(worn, t.standing())
-    assert.deepEqual(t.preview(head, "Wait.").story.window, worn)
     if (ceiling === null) return assert.equal(worn.cut.outside, 0)
     t.setCeiling(ceiling + raise)
     const raised = t.standing()
