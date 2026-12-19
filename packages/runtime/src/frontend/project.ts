@@ -321,7 +321,7 @@ const PREVIEW_REVISION = "preview"
  *  from the inline ones. */
 export const previewFrontendViews = (input: FrontendPreviewInput): readonly FrontendViewReport[] => {
   const node = input.node
-  const { line } = readerLine(input.history ?? (node ? [node] : []))
+  const { line } = readerLine(input.history ?? (node ? [node] : []), undefined, { catalogs: input.catalogs ?? [] })
   const turn = line.at(-1) ?? null
   const head = node ? input.head : true
   const empty = input.empty ?? {}

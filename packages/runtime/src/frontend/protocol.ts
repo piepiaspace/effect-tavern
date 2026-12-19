@@ -43,8 +43,18 @@ export interface CommittedTurnView<TTheaters = Readonly<Record<string, unknown>>
   /** Its facts by source, in the order its state folds them (pre, record, then each amendment: an act, a setField, a
    *  migrated one), writes to hidden fields left out. */
   readonly sources: readonly SourceView[]
+  /** The pictures its theaters placed in its prose, in order, each after the paragraph it names: what a view drawing
+   *  the passage draws where the reader does. */
+  readonly illustrations: readonly TurnIllustration[]
   /** The story ends here: by its passage's end, or by the card's over rule. */
   readonly over?: "passage" | "rule"
+}
+
+/** A picture in a turn's prose: its catalog item resolved for the page, after paragraph `afterParagraph` (1 the first;
+ *  paragraphs are what blank lines part). */
+export interface TurnIllustration extends ResolvedMediaItem {
+  readonly catalog: string
+  readonly afterParagraph: number
 }
 
 /** The run in flight that writes a turn, never on the line: where its turn will stand and what it has so far. */

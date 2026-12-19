@@ -493,6 +493,7 @@ const run = async () => {
         told: [],
         events: [],
         sources: [],
+        illustrations: [],
       },
     })
     setStatus({ phase: "idle", busy: false, streaming: false, runId: null })

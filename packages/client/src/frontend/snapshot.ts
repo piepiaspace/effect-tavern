@@ -1,4 +1,4 @@
-import { committedTurn, readerLine } from "@effect-tavern/runtime/src/frontend/history.ts"
+import { committedTurn, readerLine, type TurnMedia } from "@effect-tavern/runtime/src/frontend/history.ts"
 import { inFlightDraft, isViewInteractive, snapshotAt } from "@effect-tavern/runtime/src/frontend/project.ts"
 import type {
   CommittedTurnView,
@@ -18,6 +18,7 @@ import { compileState, type CompiledState } from "@effect-tavern/runtime/src/sta
 import { Schema } from "effect"
 import { createMemo, flush } from "solid-js"
 import { read } from "../bridge.ts"
+import { storyCard } from "../card-view.ts"
 import { composition } from "../composition.ts"
 import {
   draft,
@@ -90,6 +91,20 @@ export const createSettledNodes = (nodes: () => readonly Node[], storyId: () => 
   })
 }
 
+/** The card's pictures as its views' turns and snapshots carry them: one per card, so a turn's entry stays the same. */
+const turnMedias = new WeakMap<CardView, TurnMedia>()
+const turnMedia = (card: CardView): TurnMedia => {
+  let hit = turnMedias.get(card)
+  if (!hit) {
+    hit = {
+      ...(card.catalogs && { catalogs: card.catalogs }),
+      resolveTarget: (target) => toAbsoluteMediaUrl(resolveCatalogUrl(card.catalogs, target, card.assets)),
+    }
+    turnMedias.set(card, hit)
+  }
+  return hit
+}
+
 /** A node's floor: its place on its line, the root 1; none (an empty line) 0. */
 export const floorOf = (nodes: ReadonlyMap<NodeId, Node>, id: NodeId | null): number => {
   let n = 0
@@ -102,7 +117,7 @@ const siblingsOf = (n: Node): readonly number[] =>
   (registry.get(childrenByParent).get(n.parent) ?? [n]).filter((s) => s.proseStatus !== "pending").map((s) => s.id)
 
 /** The committed line up to `id` (root first), as a view's history reads it. */
-const lineTo = (nodes: ReadonlyMap<NodeId, Node>, id: NodeId): readonly CommittedTurnView[] => {
+const lineTo = (nodes: ReadonlyMap<NodeId, Node>, id: NodeId, media: TurnMedia): readonly CommittedTurnView[] => {
   const chain: Node[] = []
   for (let at: NodeId | null = id; at !== null && chain.length <= nodes.size;) {
     const n = nodes.get(at)
@@ -110,7 +125,7 @@ const lineTo = (nodes: ReadonlyMap<NodeId, Node>, id: NodeId): readonly Committe
     chain.unshift(n)
     at = n.parent
   }
-  return readerLine(chain, siblingsOf).line
+  return readerLine(chain, siblingsOf, media).line
 }
 
 /** A view's snapshot of the committed turn it stands on (`node`; none on an empty story: the card's starting state),
@@ -129,20 +144,20 @@ export const buildNodeSnapshot = (input: {
 }): FrontendSnapshot => {
   const node = input.node
   const compiled = compiledStateFor(input.card)
+  const media = turnMedia(input.card)
   const last = input.line?.at(-1)
   const turnView = !node
     ? null
     : last?.id === node.id
       ? last
-      : committedTurn(node, input.number ?? floorOf(registry.get(log).nodes, node.id), siblingsOf(node))
+      : committedTurn(node, input.number ?? floorOf(registry.get(log).nodes, node.id), siblingsOf(node), media)
   return snapshotAt({
     view: input.view,
     node,
     ...(compiled && { compiledState: compiled }),
     // an empty story: the card's starting state and what its code derives from it, as the story's host read them
     ...(!node && { empty: registry.get(emptyStory) }),
-    ...(input.card.catalogs && { catalogs: input.card.catalogs }),
-    resolveTarget: (target) => toAbsoluteMediaUrl(resolveCatalogUrl(input.card.catalogs, target, input.card.assets)),
+    ...media,
     latest: input.latest,
     interactive: input.interactive,
     status: input.status,
@@ -150,7 +165,7 @@ export const buildNodeSnapshot = (input: {
     turn: turnView,
     draft: null,
     ...(input.view.history !== undefined && {
-      history: input.line ?? (node ? lineTo(registry.get(log).nodes, node.id) : []),
+      history: input.line ?? (node ? lineTo(registry.get(log).nodes, node.id, media) : []),
     }),
     names: namesOf(input.card),
     composer: input.composer,
@@ -161,7 +176,11 @@ export const buildNodeSnapshot = (input: {
 /** The committed line as the reader's head views read it: the settled path (a pending head is the run's), at floors. */
 export const createReaderLine = (settled: () => readonly Node[]): (() => readonly CommittedTurnView[]) => {
   const versions = read(childrenByParent)
-  return createMemo(() => (versions(), readerLine(settled(), siblingsOf).line))
+  return createMemo(() => {
+    versions()
+    const card = storyCard.current
+    return readerLine(settled(), siblingsOf, card ? turnMedia(card) : undefined).line
+  })
 }
 
 /** The run in flight as a view sees it, apart from the line: where its turn will stand and its node once written. A
@@ -245,7 +264,7 @@ export const runReaderControl = (signal: FrontendControlSignal): void => {
 
 /** The snapshot of a head view as the client holds the story now: what a call's answer carries. */
 const readerSnapshot = (view: ViewSpec, card: CardView): FrontendSnapshot => {
-  const { line } = readerLine(registry.get(path), siblingsOf)
+  const { line } = readerLine(registry.get(path), siblingsOf, turnMedia(card))
   const nodes = registry.get(log).nodes
   const head = line.at(-1)
   const busy = registry.get(working)

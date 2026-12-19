@@ -105,7 +105,8 @@ interface SourceView {
   /** pre: the turn's own command (its action, or its opening); record: the facts read from its prose; act and setField:
    *  amendments made on it later, in order; migrated: a change carried over from an older store. */
   readonly kind: "pre" | "record" | "act" | "setField" | "migrated";
-  readonly act?: { readonly type: string; readonly payload?: unknown; readonly narrative?: readonly string[] };
+  /** The action it rolled (its \`type\`): a pre's command, or an act amendment's. */
+  readonly act?: string;
   readonly patches: readonly { readonly op: string; readonly path: string; readonly value?: unknown }[];
   readonly events: readonly string[];
 }
@@ -132,7 +133,15 @@ interface CommittedTurn {
   readonly events: readonly string[];
   /** Its facts by source, in the order its state folds them; writes to hidden fields left out. */
   readonly sources: readonly SourceView[];
+  /** The pictures its theaters placed in its prose, in order: each after paragraph \`afterParagraph\` (1 the first;
+   *  paragraphs are what blank lines part), drawn where the reader draws them. */
+  readonly illustrations: readonly TurnIllustration[];
   readonly over?: "passage" | "rule";
+}
+
+interface TurnIllustration extends ResolvedMediaItem {
+  readonly catalog: string;
+  readonly afterParagraph: number;
 }
 
 /** The run in flight that writes a turn, apart from the line: where its turn will stand and what it has so far. A turn
