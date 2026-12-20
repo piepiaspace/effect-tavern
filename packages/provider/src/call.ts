@@ -61,6 +61,8 @@ export interface CallOptions extends SendOptions {
   deliverTool?: DeliverTool
   /** Merged under the model's own provider key. */
   providerOptions?: Record<string, Record<string, unknown>>
+  /** Sampling a caller names (a chat's explicit knobs): each sent as named, an unset one never. */
+  sampling?: { temperature?: number; topP?: number; stopSequences?: string[] }
 }
 
 const GEMINI_BUDGET: Record<Effort, number> = { off: 0, low: 2048, medium: 8192, high: 24576, max: 32768 }
@@ -161,8 +163,9 @@ export const settings = (format: Format, o: CallOptions, modelId?: string, off?:
   maxOutputTokens: o.maxOutputTokens,
   maxRetries: o.maxRetries,
   ...(format === "gemini" && off ? { headers: { [GEMINI_CACHE_OFF_HEADER]: "off" } } : {}),
-  // No sampling parameters: the harness holds no opinion on them. Claude rejects temperature, Kimi K2.5+ accepts
-  // one fixed value only, and an unset field is never sent.
+  // Sampling only as the caller names it: the harness holds no opinion (Claude rejects temperature under thinking, Kimi
+  // K2.5+ takes one fixed value), and an unset field is never sent.
+  ...o.sampling,
   providerOptions: mergeProviderOptions(
     format === "gemini" ? { google: { threshold: geminiThreshold(modelId) } } : undefined,
     o.effort ? effortOptions(format, o.effort, modelId) : undefined,
@@ -285,16 +288,7 @@ const narrativeCall = (tool: ResolvedDeliverTool, choice: CallOptions["toolChoic
   toolChoice: choice === "force" ? ({ type: "tool", toolName: tool.name } as const) : ("auto" as const),
 })
 
-const SIMPLE_ESCAPES: Record<string, string> = {
-  '"': '"',
-  "\\": "\\",
-  "/": "/",
-  b: "\b",
-  f: "\f",
-  n: "\n",
-  r: "\r",
-  t: "\t",
-}
+const ESCAPES: Record<string, string> = { '"': '"', "\\": "\\", "/": "/", b: "\b", f: "\f", n: "\n", r: "\r", t: "\t" }
 
 const parseJsonKey = (raw: string): string => {
   try {
@@ -361,7 +355,7 @@ export const narrativeDecoder = (): ((delta: string) => string) => {
           if (ch === "u") textEsc = ""
           else {
             flush()
-            emit((SIMPLE_ESCAPES[ch] ?? ch).charCodeAt(0))
+            emit((ESCAPES[ch] ?? ch).charCodeAt(0))
             textEsc = false
           }
         } else if (ch === '"') {

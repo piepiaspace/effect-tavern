@@ -25,7 +25,7 @@ const MAX_LINES_RATCHET: Record<string, number> = {
   "packages/runtime/src/lint.ts": 1164,
   "packages/runtime/src/request.ts": 974,
   "packages/client/src/App.tsx": 1002,
-  "packages/provider/src/call.ts": 987,
+  "packages/provider/src/call.ts": 981,
   "packages/client/src/polish-tab.tsx": 845,
   "packages/client/src/side.tsx": 805,
   "packages/server/src/serve.ts": 726,
