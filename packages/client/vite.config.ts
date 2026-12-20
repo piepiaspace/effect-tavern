@@ -288,6 +288,59 @@ export default defineConfig({
           },
         ],
       },
+      output: {
+        // Keep stable vendor libraries on their own cache lines and tag initial-only groups with `$initial`
+        // so lazy-only UI primitives and author tools (e.g. sucrase in transpile) stay out of the boot graph.
+        codeSplitting: {
+          groups: [
+            { name: "vendor-solid", test: /node_modules[\\/](?:solid-js|@solidjs)[\\/]/, priority: 30 },
+            { name: "vendor-effect", test: /node_modules[\\/]effect[\\/]/, priority: 30 },
+            {
+              name: "vendor-ui",
+              test: /node_modules[\\/]@ui-sdk[\\/]/,
+              tags: ["$initial"],
+              priority: 25,
+            },
+            {
+              name: "vendor-icons",
+              test: /(?:node_modules[\\/]kubai-icons[\\/]|~icons[\\/]lobe[\\/]|icons-custom\.json)/,
+              tags: ["$initial"],
+              priority: 25,
+            },
+            {
+              name: "vendor-prose",
+              test: /node_modules[\\/](?:@chenglou[\\/]pretext|micromark|mdast-|unist-|@speed-highlight|character-entities|decode-named-character-reference|get-east-asian-width)/,
+              tags: ["$initial"],
+              priority: 25,
+            },
+            {
+              name: "i18n",
+              test: /packages[\\/]client[\\/]src[\\/]i18n/,
+              tags: ["$initial"],
+              priority: 20,
+            },
+            {
+              name: "app-runtime",
+              test: /packages[\\/](?:runtime|provider)[\\/]/,
+              tags: ["$initial"],
+              priority: 18,
+            },
+            {
+              name: "app-shared",
+              tags: ["$initial"],
+              minShareCount: 2,
+              priority: 10,
+            },
+            {
+              name: "lazy-shared",
+              minShareCount: 2,
+              entriesAware: true,
+              entriesAwareMergeThreshold: 50 * 1024,
+              priority: 5,
+            },
+          ],
+        },
+      },
     },
   },
   // one copy of the core in dev, shared by the app and @ui-sdk/solid
