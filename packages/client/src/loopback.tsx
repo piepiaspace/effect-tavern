@@ -4,6 +4,7 @@
 import { NumberInput, NumberInputControl, NumberInputGroup } from "@ui-sdk/solid/number-input"
 import { createSignal, onSettled, Show } from "solid-js"
 import { Segment, Switch as ToggleSwitch } from "./controls.tsx"
+import { listenerChanged } from "./host-facts.ts"
 import { copyText, host, type LoopbackState } from "./host.ts"
 import { t } from "./i18n.ts"
 import { Check, Copy, Refresh } from "./icons.tsx"
@@ -45,6 +46,7 @@ export const LoopbackPrefs = () => {
     void change
       .then(
         (next) => {
+          listenerChanged(next)
           setState(next)
           done?.()
         },

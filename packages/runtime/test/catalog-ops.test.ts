@@ -89,6 +89,10 @@ describe("the write side's pure parts", () => {
       expect(credentialOverlap({ name: "x" }, { name: "y" })).toEqual([])
       expect(credentialOverlap({ apiKey: "new" }, undefined)).toEqual(["write apiKey"])
       expect(credentialOverlap({ notes: ["sk-proj-abcdefghij"] }, undefined)).toEqual(["write notes[0]"])
+      expect(credentialOverlap({ url: "https://relay.example" }, { url: "https://u:p@relay.example" })).toEqual([
+        "before url",
+      ])
+      expect(credentialOverlap({ note: "Authorization: Bearer abc" }, undefined)).toEqual(["write note"])
       expect(credentialOverlap({ headers: {} }, { headers: { authorization: "Bearer abcdefgh" } })).toEqual([
         "before headers.authorization",
       ])

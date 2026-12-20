@@ -198,7 +198,8 @@ test("v34 -> v35: the built-in card's stories become free chats node for node; a
       assert.deepEqual(after.query("select * from checkpoint where kind = 'card' and entity_id = ?").all(BUILTIN), [])
       assert.deepEqual(after.query("select * from note_ref").all(), [])
       assert.deepEqual(after.query("select hash from blob where hash in (?, ?)").all(note, checkpoint), [])
-      assert.deepEqual(after.query("select name from sqlite_master where name = 'tool_ref'").values(), [["tool_ref"]])
+      for (const table of ["tool_ref", "mutation_receipt", "card_draft", "outside"])
+        assert.ok(after.query("select name from sqlite_master where type = 'table' and name = ?").get(table), table)
       assert.deepEqual(
         after
           .query("select name from sqlite_master where name in ('mutation_receipt', 'card_draft') order by name")

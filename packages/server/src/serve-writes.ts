@@ -37,7 +37,7 @@ const conversationOf = (raw: string | undefined) => {
 const notFound = (message: string) => HttpServerResponse.jsonUnsafe({ code: "not-found", message }, { status: 404 })
 
 /** The writes as the library's owner works them, each a promise (the doors here, the command line in-process). */
-const ownerWrites = (lib: Pick<Library, "ports" | "cards" | "outside">) => {
+const ownerWrites = (lib: Pick<Library, "ports" | "cards">) => {
   const ctx: OpContext = { surface: "http", ports: lib.ports }
   const run = <A>(e: Effect.Effect<A, CapabilityError>) => Effect.runPromise(e)
   const ports = () => writePorts("receipts.list", ctx)
@@ -76,12 +76,7 @@ const ownerWrites = (lib: Pick<Library, "ports" | "cards" | "outside">) => {
           return { receipts: yield* Effect.forEach(found, (r) => receiptView(p, r)) }
         }),
       ),
-    undo: (id: string) =>
-      run(
-        undoReceipt("receipts.undo", ctx, id).pipe(
-          Effect.tap(({ receipt }) => lib.outside.live.announce([{ kind: receipt.targetKind, id: receipt.targetId }])),
-        ),
-      ),
+    undo: (id: string) => run(undoReceipt("receipts.undo", ctx, id)),
     drafts: (query: { conversation?: string }) =>
       run(
         Effect.gen(function* () {
@@ -91,12 +86,7 @@ const ownerWrites = (lib: Pick<Library, "ports" | "cards" | "outside">) => {
         }),
       ),
     draft: (id: string) => run(draftView(ctx, id)),
-    open: (id: string) =>
-      run(
-        openDraft(ctx, id, install).pipe(
-          Effect.tap(({ card }) => lib.outside.live.announce([{ kind: "card", id: card }])),
-        ),
-      ),
+    open: (id: string) => run(openDraft(ctx, id, install)),
     discard: (id: string) => run(Effect.flatMap(ports(), (p) => p.drafts.discard(id))),
   }
 }

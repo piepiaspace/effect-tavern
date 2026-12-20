@@ -13,6 +13,7 @@
 // of the node (the Inspector's), each step's settled tool calls written onto the node before the next step is asked.
 // The run is a plain `(command, signal) => Stream` beside a pure reducer, so the run gate (one run per conversation,
 // late attach, stop, questions) holds it as it holds a story's turn.
+import type { LibraryChanged } from "./outside.ts"
 import { CallCadenceRef } from "@effect-tavern/provider/src/cache.ts"
 import type { Model } from "@effect-tavern/provider/src/call.ts"
 import type { Exchange, OnExchange } from "@effect-tavern/provider/src/exchange.ts"
@@ -84,6 +85,7 @@ export type ChatError =
  *  model request filed with the node, `phase: "chat"`). */
 export type ChatEvent =
   | ChatStreamEvent
+  | LibraryChanged
   | {
       readonly kind: "exchange"
       readonly node?: NodeId
@@ -327,6 +329,7 @@ export const makeChatSession = ({
       const tools = yield* chatTools({
         catalog,
         ops: p.ops,
+        changes: { announce: (changes) => Effect.sync(() => emit({ kind: "changed", changes })) },
         scope: () => settings.scope,
         grant: p.grant,
         signal,
@@ -334,7 +337,7 @@ export const makeChatSession = ({
       })
       const events = runToolLoop(p.model, p.request.messages, {
         tools,
-        budget: { maxSteps: CHAT_MAX_STEPS, maxConsecutiveStepsPerCall: 2 },
+        budget: { maxSteps: CHAT_MAX_STEPS, maxIdenticalToolSteps: 2 },
         call: p.options,
         stop: signal,
         rewriteResult: chatResult({ put: (hash, text) => void blobs.set(hash, text) }),
@@ -476,7 +479,7 @@ export const makeChatSession = ({
       run: perform,
       initial: (): ChatRunView => chatRunStart,
       reduce: (view: ChatRunView, e: ChatEvent): ChatRunView =>
-        e.kind === "exchange" || e.kind === "call" ? view : foldChatRun(view, e),
+        e.kind === "exchange" || e.kind === "call" || e.kind === "changed" ? view : foldChatRun(view, e),
       written: (c: ChatCommand) => {
         const next = inner.log.next
         const named = c.kind === "retry" ? c.node : undefined

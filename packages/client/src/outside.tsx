@@ -1,5 +1,4 @@
 import type {
-  LibraryChange,
   LiveFrame,
   OutsideAnswer,
   OutsideAsk,
@@ -16,7 +15,7 @@ import { req } from "./route.ts"
 import { kindOf } from "./stage-sync.ts"
 import { activeOf, tabs } from "./tab-state.ts"
 import { notify } from "./toast.ts"
-import { fetchProviders, fetchRouting, reloadAsset } from "./wire.ts"
+import { refreshChange } from "./wire.ts"
 
 export const OutsidePrefs = () => {
   const [settings, setSettings] = createSignal<OutsideSettings>()
@@ -57,9 +56,6 @@ export const OutsidePrefs = () => {
   )
 }
 
-const refresh = ({ kind, id }: LibraryChange) =>
-  kind === "routing" ? fetchRouting() : kind === "provider" ? fetchProviders() : reloadAsset(kind, id)
-
 const connect = (receive: (frame: LiveFrame) => void, reset: () => void) => {
   const ac = new AbortController()
   const signal = ac.signal
@@ -83,16 +79,15 @@ const connect = (receive: (frame: LiveFrame) => void, reset: () => void) => {
       .catch(() => {})
   }
   let off: (() => void) | undefined
+  let delay = 1000
   const listen = async () => {
     try {
       const response = await fetch("/api/live", { signal })
-      if (
-        signal.aborted ||
-        !response.ok ||
-        !response.body ||
-        !response.headers.get("content-type")?.startsWith("text/event-stream")
-      )
+      if (signal.aborted) return
+      if (response.status >= 500) throw new Error()
+      if (!response.ok || !response.body || !response.headers.get("content-type")?.startsWith("text/event-stream"))
         return
+      delay = 1000
       last = ""
       publish()
       off = registry.subscribe(tabs, publish)
@@ -101,10 +96,11 @@ const connect = (receive: (frame: LiveFrame) => void, reset: () => void) => {
       // A disconnected host replays unanswered requests when the listener returns.
     } finally {
       off?.()
-      if (!signal.aborted) {
-        reset()
-        retry = setTimeout(() => void listen(), 2500)
-      }
+    }
+    if (!signal.aborted) {
+      reset()
+      retry = setTimeout(() => void listen(), delay)
+      delay = Math.min(30000, delay * 2)
     }
   }
   void listen()
@@ -180,7 +176,7 @@ export const OutsideLive = () => {
           case "changed":
             updates = updates.then(async () => {
               for (const change of frame.changes)
-                await refresh(change).catch(() => notify.error(t("common.loadFailed")))
+                await refreshChange(change).catch(() => notify.error(t("common.loadFailed")))
             })
         }
       },

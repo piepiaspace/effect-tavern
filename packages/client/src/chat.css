@@ -120,14 +120,11 @@
 /* The page */
 .chat-page {
   position: absolute;
-  inset: calc(var(--strip) + var(--safe-top)) 0 0;
+  inset: 0;
   z-index: 2;
   display: flex;
   background: var(--surface-1);
   color: var(--ink);
-  @media (width >= 72rem) {
-    inset: 0;
-  }
 }
 .chat-main {
   position: relative;
@@ -149,6 +146,11 @@
   display: flex;
   align-items: center;
   gap: var(--space-2);
+  @media (width < 72rem) {
+    height: calc(var(--strip) + var(--safe-top));
+    padding: var(--safe-top) max(var(--space-2), var(--safe-right)) 0 max(var(--space-2), var(--safe-left));
+    text-align: center;
+  }
   .title {
     flex: 1;
     min-width: 0;

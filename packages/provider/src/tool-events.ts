@@ -11,8 +11,8 @@ import type { LoopTool } from "./tools.ts"
 
 export interface ToolLoopBudget {
   maxSteps: number
-  /** Consecutive steps that may run the same tool with the same JSON input before asking for a correction. */
-  maxConsecutiveStepsPerCall?: number
+  /** Consecutive steps allowed to repeat the same ordered calls and inputs before asking for a correction. */
+  maxIdenticalToolSteps?: number
   /** Per model request, including the final request. */
   maxOutputTokens?: number
   /** Cumulative visible output across steps. Does not constrain reasoning or set a request limit. */

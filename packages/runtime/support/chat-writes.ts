@@ -17,7 +17,7 @@ import { freezeIncident } from "../src/catalog/incident.ts"
 import type { OpContext } from "../src/catalog/op.ts"
 import { ROUTING_ID, snapshotHash, type TargetRef } from "../src/catalog/receipt.ts"
 import { catalog } from "../src/catalog/registry.ts"
-import { openDraft } from "../src/catalog/drafts.ts"
+import { cardsDraftOp, openDraft } from "../src/catalog/drafts.ts"
 import { applyWrite, undoReceipt, type WritePorts } from "../src/catalog/writes.ts"
 import type { Hat } from "../src/fragment.ts"
 import { HatId, ModelId, NodeId, ProviderId, StoryId } from "../src/ids.ts"
@@ -271,6 +271,20 @@ export const chatWriteScenarios = (where: string, open: (settings: ChatSettings,
       assert.ok(shelved)
       const twice = yield* Effect.flip(openDraft(owner(ports), drafted.draft.id, install))
       assert.equal(twice.code, "conflict")
+      // Editing a shelved card goes through the receipt guard, unlike installing a new one.
+      const text = "A torch bearer learns basic instructions. Key-concepts: key-moments, cookie: sweet."
+      const edit = yield* cardsDraftOp.run(
+        {
+          card: { ...VALID, fiction: [{ id: "keeper", text }] },
+          base: { revision: snapshotHash(shelved.value) },
+          summary: "Change the keeper's duties",
+        },
+        owner(ports),
+      )
+      assert.ok(edit.draft)
+      const edited = yield* openDraft(owner(ports), edit.draft.id, install)
+      assert.ok(edited.receipt)
+      assert.match(JSON.stringify(edited.receipt.changes), /torch bearer learns basic instructions/)
     }),
   )
 }

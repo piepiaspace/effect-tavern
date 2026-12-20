@@ -36,6 +36,7 @@ import { closePlaySheet, openPlaySheet, PlaySheet } from "./play-sheet.tsx"
 import { card } from "./card-view.ts"
 import { cards, cardTitle, stories } from "./library.ts"
 import { page, tabs } from "./tab-state.ts"
+import { kindOf } from "./stage-sync.ts"
 import { StripTab } from "./shell-tab.tsx"
 import { path } from "./reading-line.ts"
 import { add } from "./tabs.ts"
@@ -67,6 +68,11 @@ let phoneDrawer: { open: () => unknown } | undefined
 export const openDrawer = (): void => {
   if (!wide()) phoneDrawer?.open()
 }
+export const SidebarKey = () => (
+  <button type="button" class="icon" aria-label={t("side.navigation")} onClick={openDrawer}>
+    <List />
+  </button>
+)
 export const Shell = (props: { loading?: boolean; children: JSX.Element }) => {
   const pg = read(page)
   const view = read(card)
@@ -274,7 +280,7 @@ export const Shell = (props: { loading?: boolean; children: JSX.Element }) => {
         </Show>
         <div
           class="stage"
-          data-stage={typeof pg() === "object" ? "inspect" : pg()}
+          data-stage={kindOf(pg())}
           data-loading={props.loading ? "true" : undefined}
           aria-busy={props.loading ? "true" : undefined}
         >
@@ -296,17 +302,10 @@ export const Shell = (props: { loading?: boolean; children: JSX.Element }) => {
               fallback={
                 /* the phone's strip: the drawer, what is read (in the reader a key to the play sheet, elsewhere a
                   name), the reader's keys; a page covers it with its own head; a minimal stage has none */
-                <Show when={!bare()}>
+                <Show when={!bare() && pg() !== "chat"}>
                   <header class="strip">
                     <span class="strip-start">
-                      <button
-                        type="button"
-                        class="icon"
-                        aria-label={t("side.navigation")}
-                        onClick={() => void drawer.open()}
-                      >
-                        <List />
-                      </button>
+                      <SidebarKey />
                       <Show when={pg() === "reader" && portraits().length > 0}>
                         <button
                           type="button"

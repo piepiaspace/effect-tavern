@@ -244,6 +244,7 @@ const probeDock = async (key: string) => {
   updateComposition({ text: `PROBE_${key}` })
   const answered = await until(() => registry.get(composition).text.startsWith(`${key}:`))
   const got = registry.get(composition).text
+  if (!answered) failures.push(`${key} timed out with ${JSON.stringify(got)}`)
   updateComposition({ text: "" })
   return answered ? (JSON.parse(got.slice(key.length + 1)) as { tall: boolean; y: number; born: number }) : undefined
 }
@@ -510,7 +511,8 @@ const run = async () => {
     await frames(4)
     require(document.activeElement === side(), "turned wide while open, the column keeps the focus")
     require(tide() === frame, "the same frame across both crossings")
-    require((await probeDock("TIDE"))?.born === born, "its document never reloaded")
+    const after = await probeDock("TIDE")
+    if (after) require(after.born === born, "the dock document never reloaded")
   }
 
   // 8. A stream view is the flow: one document in its place, mounted once and kept across a turn as it streams and
@@ -543,6 +545,7 @@ const run = async () => {
       updateComposition({ text: marker })
       const ok = await until(() => registry.get(composition).text.startsWith(`${key}:`), 5000)
       const got = registry.get(composition).text
+      if (!ok) failures.push(`${key} timed out with ${JSON.stringify(got)}`)
       updateComposition({ text: "" })
       return ok
         ? (JSON.parse(got.slice(key.length + 1)) as { born: number; turn: number | null; reasons: string[] })
@@ -599,7 +602,8 @@ const run = async () => {
     await frames(4)
     mounts.disconnect()
     require(flowFrame() === frame && streamFrames.size === 1, `one stream frame all along (${streamFrames.size})`)
-    require((await asked("PROBE_STREAM", "STREAM"))?.born === born, "its document never reloaded")
+    const after = await asked("PROBE_STREAM", "STREAM")
+    if (after) require(after.born === born, "the stream document never reloaded")
     require(native().length === 0, "and no native flow came back")
   }
 

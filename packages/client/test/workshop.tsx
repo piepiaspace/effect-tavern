@@ -11,6 +11,7 @@ import { loreLayers, type Card } from "@effect-tavern/runtime/src/card.ts"
 import { Show } from "solid-js"
 import { read } from "../src/bridge.ts"
 import { ImportCardDialog } from "../src/cards.tsx"
+import { OpenDraft } from "../src/chat-actions.tsx"
 import { Confirm } from "../src/controls.tsx"
 import { AppToasts } from "../src/toast.tsx"
 import { close, onKey, open } from "../src/pages.ts"
@@ -85,6 +86,15 @@ globalThis.fetch = tracked(async (input: RequestInfo | URL, init?: RequestInit) 
         ? new TextDecoder().decode(init.body)
         : ""
   if (method === "GET" && path === "/cards") return Response.json(shelf())
+  if (path === "/drafts/revise") return Response.json({ draft: { base: { card: made.id }, summary: "改写盐道" } })
+  if (path === "/drafts/revise/open") {
+    put({ ...made, title: "新盐道" })
+    return Response.json({ card: made.id, receipt: { receipt: { id: "rewrite" } } })
+  }
+  if (path === "/receipts/rewrite/undo") {
+    put(made)
+    return Response.json({ receipt: { targetKind: "card", targetId: made.id } })
+  }
   if (method === "POST" && path === "/cards/new") {
     const card = blank("card-0001", (JSON.parse(body) as { title?: string }).title)
     put(card)
@@ -176,6 +186,7 @@ render(
     <div style={{ position: "relative", height: "100vh" }}>
       <Show when={pg() === "workshop"}>
         <Workshop />
+        <OpenDraft id="revise" />
       </Show>
       <Show when={pg() === "manuscript"}>
         <ManuscriptPage />
@@ -263,6 +274,21 @@ const run = async () => {
   open("workshop")
   await quiet()
   check(words().includes("盐道") && key("新建卡片"), `the list shows the shelf and New: ${words()}`)
+
+  await press(t("chat.openDraft"))
+  const confirm = document.querySelector<HTMLElement>(".confirm")!
+  check(!key(t("chat.openDraft"), confirm)?.classList.contains("danger"), "applying an editable draft is reversible")
+  await press(t("chat.openDraft"), confirm)
+  check(fields("卡片名")[0]?.value === "新盐道", "the draft opens on the revised card")
+  await press(t("chat.undo"))
+  check(await until(() => fields("卡片名")[0]?.value === made.title), "undo restores the open card")
+  await type("卡片名", "盐道续")
+  await settled()
+  check(held.get(made.id)?.title === "盐道续", "the next edit saves against the restored revision")
+  await type("卡片名", made.title!)
+  await settled()
+  close()
+  await quiet()
 
   // New card opens on Tab 1 (卡面与开场) with the player character, the persona's name and row, and openings
   await press("新建卡片")

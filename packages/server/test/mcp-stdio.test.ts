@@ -40,6 +40,12 @@ test("page alone grants no MCP access and only the desktop trusts its bridge", (
     try {
       const get = async (index: number, headers: Record<string, string>) =>
         (await hosts[index].handler(new Request("http://localhost/mcp", { headers }))).status
+      for (const host of hosts) {
+        const facts = await (await host.handler(new Request("http://localhost/host"))).json()
+        assert.equal(!!facts.mcp, host === hosts[2])
+        assert.ok(!JSON.stringify(facts).includes("test-token"))
+      }
+      assert.equal((await hosts[0].handler(new Request("http://localhost/live"))).status, 404)
       const via = { "x-tavern-via": "loopback" }
       assert.equal(await get(0, via), 404)
       assert.equal(await get(1, {}), 401)

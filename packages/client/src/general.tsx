@@ -9,7 +9,7 @@ import { Check, Copy, GitHub, History, Issue, Jump, Read, Refresh } from "./icon
 import { OutsidePrefs } from "./outside.tsx"
 import { LoopbackPrefs } from "./loopback.tsx"
 import { SavedProxy } from "./providers.tsx"
-import { req } from "./route.ts"
+import { outsideEnabled, serverVersion, loadHost } from "./host-facts.ts"
 import { defaultProxy, nameTable } from "./library.ts"
 import { choose as chooseTheme, pick as themePick, type Appearance } from "./theme.ts"
 import { Tip } from "./tooltip.tsx"
@@ -31,27 +31,6 @@ const ISSUES_URL = `${REPO_URL}/issues`
 const RELEASES_URL = `${REPO_URL}/releases`
 const MODELS_DEV_URL = "https://models.dev"
 const docsUrl = () => (locale() === "zh-CN" ? "https://tavern.piepia.space/zh/" : "https://tavern.piepia.space/")
-
-const [version, setVersion] = createSignal<string | null>(null)
-let versionLoaded = false
-let versionLoading = false
-const loadVersion = () => {
-  if (versionLoaded || versionLoading) return
-  versionLoading = true
-  void req("GET /host")
-    .then(
-      (data) => {
-        if (data.version) {
-          versionLoaded = true
-          setVersion(data.version)
-        }
-      },
-      () => {},
-    )
-    .finally(() => {
-      versionLoading = false
-    })
-}
 
 type IconComponent = (p: JSX.SvgSVGAttributes<SVGSVGElement>) => JSX.Element
 const ABOUT_LINKS: readonly { id: string; label: () => string; href: () => string; icon: IconComponent }[] = [
@@ -108,7 +87,7 @@ export const General = () => {
   const [copied, setCopied] = createSignal(false)
   let copyTimer: ReturnType<typeof setTimeout> | undefined
   onSettled(() => {
-    loadVersion()
+    if (!serverVersion()) loadHost()
     ensureUpdaterWired()
     return () => {
       if (copyTimer) clearTimeout(copyTimer)
@@ -119,7 +98,7 @@ export const General = () => {
   const pct = () => downloadPercent(up())
   const displayVersion = () => {
     const fromHost = up().currentVersion
-    return formatVersionTag(fromHost || version())
+    return formatVersionTag(fromHost || serverVersion())
   }
 
   const copyVersion = () => {
@@ -179,7 +158,9 @@ export const General = () => {
                 <ModelNames />
               </div>
               <LoopbackPrefs />
-              <OutsidePrefs />
+              <Show when={outsideEnabled()}>
+                <OutsidePrefs />
+              </Show>
               <Show when={host() && up().status !== "disabled"}>
                 <div class="general-pref-row">
                   <div class="general-pref-line">

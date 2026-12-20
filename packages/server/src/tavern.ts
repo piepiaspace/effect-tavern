@@ -50,6 +50,9 @@ export const tavern = ({
 }) => {
   if (seeded) seed(o.data, seeded.key)
   const lib = library(o)
-  const handler = outsideDoor(lib, handle(lib, { scripted, page }), { ...(outside && { admit: outside }), version })
+  const handler = outsideDoor(lib, handle(lib, { scripted, page, mcp: outside?.kind === "token" }), {
+    ...(outside && { admit: outside }),
+    version,
+  })
   return { data: o.data, lib, handler }
 }

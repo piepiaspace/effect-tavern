@@ -16,8 +16,7 @@ export interface Executed {
   readonly changes?: readonly LibraryChange[]
 }
 
-/** Where what a write changed is told, whichever surface the call came through (a conversation's loop, MCP, the
- *  host's doors): the host tells every running client (server outside-live.ts); by default nobody hears. */
+/** A chat reports changes on its run stream. External callers notify the connected pages. */
 export interface ChangeSink {
   readonly announce: (changes: readonly LibraryChange[]) => Effect.Effect<void>
 }

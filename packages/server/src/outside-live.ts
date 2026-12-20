@@ -1,6 +1,6 @@
 // The host's side of what a running client shares about callers from outside it (runtime outside.ts): what the player
 // has focused, which the client says and the host holds for an outside agent to read (`tavern://ui/active`); what a
-// catalog write changed, told to every running client and every agent watching a resource (execute.ts `ChangesRef`
+// outside write changed, told to every running client and every agent watching a resource (execute.ts `ChangesRef`
 // is `announce`); and the player's approval desk, where an outside call's question goes when its agent cannot ask its
 // own user: a client on the live stream shows it, the player answers. With no client there, a question is answered
 // none at once and the guard refuses: fail closed. A question stays open while its caller waits, whoever comes and

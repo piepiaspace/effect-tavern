@@ -115,14 +115,17 @@ test("an upstream refusal keeps its status, id and body in every format", async 
   assert.ok(!mask("Bearer relay-secret sk-test-0123456789abcdef").includes("relay-secret"))
 })
 
-test("faults mask upstream credentials beyond provider keys, including short bearer tokens", () => {
+test("faults mask credentials in headers even when short, and leave ordinary English intact", () => {
   const fault = readFault({
     name: "AI_APICallError",
     message: "https://u:p@relay.example/v1?access_token=xyz",
-    responseBody: "Bearer abc x-api-key: xyz123 github_pat_1234567890",
+    responseBody: "Authorization: Bearer abc x-api-key: xyz123 github_pat_1234567890",
   })
   assert.equal(fault.message, "https://****@relay.example/v1?access_token=****")
-  assert.equal(fault.body, "Bearer **** x-api-key: **** github_pat_****")
+  assert.equal(fault.body, "Authorization: Bearer **** x-api-key: **** github_pat_****")
+  assert.equal(mask("Basic dXNlcjpwYXNz"), "Basic ****")
+  const prose = "basic validation failed. The ring bearer finished Basic Training. key-moments. cookie: sweet"
+  assert.equal(mask(prose), prose)
 })
 
 const events: Exchange[] = []

@@ -78,6 +78,7 @@ export const outsideDoor = (
     const path = new URL(request.url).pathname
     if (path === MCP_PATH) return mcp ? mcp(request) : status(404, "no MCP door on this tavern")
     if (path !== "/live" && !path.startsWith("/live/")) return wire(request)
+    if (!admit) return status(404)
     if (viaLoopback(request)) return status(403, "an outside caller does not reach the player's live stream")
     if (path === "/live" && request.method === "GET") return liveStream(lib, request.signal)
     if (path === "/live/focus" && request.method === "PUT") {

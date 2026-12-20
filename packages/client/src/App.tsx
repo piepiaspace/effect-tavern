@@ -83,6 +83,7 @@ import { Tip } from "./tooltip.tsx"
 import { turn } from "./turn.ts"
 import { fetchStories } from "./wire.ts"
 import { leadKind, settleKind, TurnStatus } from "./turn-status.tsx"
+import { outsideEnabled, loadHost } from "./host-facts.ts"
 import { OutsideLive } from "./outside.tsx"
 import { mountBack } from "./back.ts"
 import { close, onKey } from "./pages.ts"
@@ -890,6 +891,7 @@ const LazyPage = (props: { settings?: boolean; children: JSX.Element }) => (
 )
 
 export const App = () => {
+  onSettled(loadHost)
   const pg = drawnPage(read(page))
   const covered = createMemo(() => pg() !== "reader")
   // Refresh the shelf while any foreground turn, motifs pass or dream is running.
@@ -911,7 +913,9 @@ export const App = () => {
   })
   return (
     <Swipe enabled={!wide() && !bare()} aria-label={t("side.swipe")}>
-      <OutsideLive />
+      <Show when={outsideEnabled()}>
+        <OutsideLive />
+      </Show>
       <Shell loading={isPending(() => pg())}>
         <Reader covered={covered()} />
         {/* the pages fill the stage card over the reader (shell.css), each with its own head and Back; home has none */}

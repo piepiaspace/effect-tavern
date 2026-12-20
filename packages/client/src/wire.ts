@@ -5,6 +5,7 @@ import type {
   RouteSuccess,
   TimelineSnapshot,
 } from "@effect-tavern/runtime/src/api.ts"
+import type { LibraryChange } from "@effect-tavern/runtime/src/outside.ts"
 import type { CardId, NodeId, PackId, PersonaId, StoryId } from "@effect-tavern/runtime/src/ids.ts"
 import type {
   Listing,
@@ -613,6 +614,14 @@ export async function reloadAsset(kind: CheckpointKind, id: string): Promise<voi
     kind === "card" ? fetchCards() : kind === "pack" ? Promise.all([fetchPacks(), fetchLocals()]) : fetchPersonas(),
   )
   if (kind !== "card") writes[kind].reloaded(id)
+}
+
+export const refreshChange = ({ kind, id }: LibraryChange) =>
+  kind === "routing" ? fetchRouting() : kind === "provider" ? fetchProviders() : reloadAsset(kind, id)
+
+export const undoReceipt = async (id: string) => {
+  const { receipt } = await req("POST /receipts/:id/undo", { params: { id } })
+  await refreshChange({ kind: receipt.targetKind, id: receipt.targetId })
 }
 
 export type CheckpointOutcome =

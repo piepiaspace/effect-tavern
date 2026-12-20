@@ -216,15 +216,8 @@ const loop = (
           ]
         : []
       const cache = new Map<string, { signature: string; result: ToolResult; status: ToolCallStatus }>()
-      // Count distinct steps, not calls within a single response. A gap resets the streak.
-      const streaks = new Map<string, { first: number; last: number }>()
-      const repeated = (signature: string, index: number) => {
-        if (budget.maxConsecutiveStepsPerCall === undefined) return false
-        const prior = streaks.get(signature)
-        const first = prior && prior.last >= index - 1 ? prior.first : index
-        streaks.set(signature, { first, last: index })
-        return index - first >= budget.maxConsecutiveStepsPerCall
-      }
+      let previousStep: string[] = []
+      let identicalSteps = 0
       const ceiling = budget.maxTotalOutputTokens ?? Infinity
       let visible = 0
 
@@ -252,6 +245,11 @@ const loop = (
       /** The calls of one step, in order, until one ends the run. */
       const runCalls = (step: LoopStep, calls: readonly StepToolCall[]) => {
         const index = step.index
+        // Re-reading the same asset after a different edit is progress. Compare the whole step, ignoring call IDs.
+        const signatures = calls.map((c) => canonical([c.toolName, c.input]))
+        const same = signatures.length === previousStep.length && signatures.every((s, i) => s === previousStep[i])
+        identicalSteps = same ? identicalSteps + 1 : 1
+        previousStep = signatures
         let failedThisStep = false
         let refusedProbe = false
         const runCall = (call: StepToolCall, position: number) =>
@@ -260,7 +258,7 @@ const loop = (
             if (call.providerExecuted)
               return yield* fail(new Error("provider-executed tools are not supported in a tool loop"))
             const t0 = Date.now()
-            const signature = canonical([call.toolName, call.input])
+            const signature = signatures[position]
             const previous = cache.get(call.toolCallId)
             const isFinish = "tool" in completion && completion.tool === call.toolName
             const isTerminalOnly = isFinish && !completion.when
@@ -290,11 +288,11 @@ const loop = (
               }
             } else if (previous && Object.hasOwn(options.tools, call.toolName)) {
               answered = { result: copy(previous.result), status: previous.status, replayed: true }
-            } else if (repeated(signature, index)) {
+            } else if (identicalSteps > (budget.maxIdenticalToolSteps ?? Infinity)) {
               answered = {
                 result: error(
                   "doom_loop",
-                  "This call keeps repeating. Change the input or answer from the results already available.",
+                  "These calls keep repeating. Change the input or answer from the results already available.",
                 ),
                 status: "failed",
               }
@@ -436,6 +434,7 @@ const loop = (
               ),
             )
           if (!streamed.toolCalls.length) {
+            previousStep = []
             if ("text" in completion) return completed(streamed.text)
             history.push({
               role: "user",

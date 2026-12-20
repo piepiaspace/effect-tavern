@@ -10,6 +10,7 @@ import { Context, Effect, Option, Schema } from "effect"
 import type { ChatIncidentGrant, ChatScopePreset, ChatSettings, ChatToolCallFact, ToolOutputPayload } from "./chat.ts"
 import { outputForModel, READ_OUTPUT, trimToolOutput, type BlobSink } from "./chat-fold.ts"
 import type { ChatQuestion } from "./chat-protocol.ts"
+import { ChangesRef, type ChangeSink } from "./catalog/execute.ts"
 import type { Approvals } from "./catalog/authorize.ts"
 import { wireToolName, type AnyOp, type OpPorts } from "./catalog/op.ts"
 import { loopTools, opsFor } from "./catalog/surfaces.ts"
@@ -155,6 +156,7 @@ const approvalsOf = (ask: ChatSignal["ask"]): Approvals => ({
 /** A run's tools: `ops` guarded under the scope `scope` reads at each call (absent: read-only) and the grant, asking
  *  through `signal`; and the paging tool over `read`. */
 export const chatTools = (spec: {
+  readonly changes: ChangeSink
   readonly catalog: ChatCatalog | undefined
   readonly ops: readonly AnyOp[]
   readonly scope: () => ChatScopePreset | undefined
@@ -172,5 +174,6 @@ export const chatTools = (spec: {
         ...(spec.catalog.conversation !== undefined && { conversation: spec.catalog.conversation }),
       }).pipe(
         Effect.map((tools) => ({ ...tools, [READ_OUTPUT]: readOutputTool(spec.read) })),
+        Effect.provideService(ChangesRef, spec.changes),
         Effect.provideContext(spec.catalog.services ?? (Context.empty() as Context.Context<unknown>)),
       )

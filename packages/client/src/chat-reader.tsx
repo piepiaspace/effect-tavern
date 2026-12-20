@@ -10,7 +10,8 @@ import * as L from "@effect-tavern/runtime/src/log.ts"
 import { createEffect, createSignal, For, Show } from "solid-js"
 import { autosize } from "./autosize.ts"
 import { read } from "./bridge.ts"
-import { sendFirst } from "./chat-pages.ts"
+import { openChat, sendFirst } from "./chat-pages.ts"
+import { SidebarKey } from "./shell.tsx"
 import { ChatRunSettings } from "./chat-run-settings.tsx"
 import {
   chatRows,
@@ -40,26 +41,27 @@ import { t } from "./i18n.ts"
 
 const Composer = () => {
   const strip = read(tabs)
-  const h = read(held)
   const going = read(running)
   const typed = read(lines)
   const drafts = read(homeDrafts)
-  const tabId = () => activeOf(strip()).id
+  const tab = () => activeOf(strip())
   // a conversation's unsent line is its own; a draft's is the tab's, the one Home keeps (a line typed there carries in)
   const text = () => {
-    const id = h()?.id
-    return id !== undefined ? (typed()[id] ?? "") : (drafts()[tabId()] ?? "")
+    const { id, chat } = tab()
+    return chat === "draft" ? (drafts()[id] ?? "") : typeof chat === "number" ? (typed()[chat] ?? "") : ""
   }
   const setText = (v: string) => {
-    const id = registry.get(held)?.id
-    if (id !== undefined) setLine(id, v)
-    else setHomeDraft(tabId(), v)
+    const { id, chat } = tab()
+    if (chat === "draft") setHomeDraft(id, v)
+    else if (typeof chat === "number") setLine(chat, v)
   }
   const submit = (): boolean => {
     const v = text()
     if (!v.trim() || registry.get(running)) return false
-    if (registry.get(held)) void run({ kind: "send", input: { text: v } })
-    else void sendFirst({ text: v })
+    const { chat } = activeOf(registry.get(tabs))
+    if (chat === "draft") void sendFirst({ text: v })
+    else if (chat === registry.get(held)?.id) void run({ kind: "send", input: { text: v } })
+    else return false
     return true
   }
   const ime = imeController(submit)
@@ -142,17 +144,24 @@ const Trouble = () => {
 }
 
 export const ChatPage = () => {
+  const strip = read(tabs)
+  const target = () => activeOf(strip()).chat
+  const failed = read(failure)
   const h = read(held)
   const lv = read(live)
   const out = read(outgoing)
   const turns = read(line)
   const rows = read(chatRows)
   const going = read(running)
-  const [panel, setPanel] = createSignal(wide())
+  const ready = () => (target() === "draft" ? h() === null : target() === h()?.id)
+  const [panel, setPanel] = createSignal(() => {
+    wide() // A desktop panel should never turn into a modal on resize.
+    return false
+  })
   const title = () => {
-    const c = h()
-    if (!c) return out() ? out()!.input.text : t("chat.new")
-    const row = rows().find((r) => r.id === c.id)
+    const id = target()
+    if (id === "draft") return t("chat.new")
+    const row = rows().find((r) => r.id === id)
     return row ? chatName(row) : t("chat.untitled")
   }
   const liveTurn = () => lv()?.view.turn ?? null
@@ -177,10 +186,14 @@ export const ChatPage = () => {
     <div class="chat-page" data-panel={panel() && wide() ? "open" : undefined}>
       <div class="chat-main">
         <header class="chat-head">
+          <Show when={!wide()}>
+            <SidebarKey />
+          </Show>
           <h1 class="title">{title()}</h1>
           <Tip
             label={t("chat.runSettings")}
             class="icon sm"
+            disabled={!ready()}
             aria-pressed={panel() ? "true" : "false"}
             onClick={() => setPanel(!panel())}
           >
@@ -195,37 +208,62 @@ export const ChatPage = () => {
             stick = el.scrollHeight - el.scrollTop - el.clientHeight < 64
           }}
         >
-          <main class="chat-flow">
-            <For each={turns()} keyed={(n) => n.id}>
-              {(n) => {
-                const mine = () => (liveTurn()?.id === n().id ? liveTurn()! : n())
-                return (
-                  <TurnView
-                    turn={mine()}
-                    conv={h()!.id}
-                    versions={versions(n())}
-                    live={liveTurn()?.id === n().id}
-                    busy={going()}
-                    asks={asks()}
-                  />
-                )
-              }}
-            </For>
-            <Show when={out()}>
-              {(o) => (
-                <section class="chat-turn outgoing">
-                  <div class="spoke">
-                    <div class="said">{o().input.text}</div>
+          <main class="chat-flow" aria-busy={!ready() && !failed() ? "true" : undefined}>
+            <Show
+              when={ready()}
+              fallback={
+                <Show when={failed()}>
+                  <div class="error" role="alert">
+                    <span class="body">{t("common.loadFailed")}</span>
+                    <button
+                      type="button"
+                      class="btn sm"
+                      onClick={() => {
+                        const id = target()
+                        if (typeof id === "number") void openChat(id)
+                      }}
+                    >
+                      {t("common.retry")}
+                    </button>
                   </div>
-                </section>
-              )}
+                </Show>
+              }
+            >
+              <For each={turns()} keyed={(n) => n.id}>
+                {(n) => {
+                  const mine = () => (liveTurn()?.id === n().id ? liveTurn()! : n())
+                  return (
+                    <TurnView
+                      turn={mine()}
+                      conv={h()!.id}
+                      versions={versions(n())}
+                      live={liveTurn()?.id === n().id}
+                      busy={going()}
+                      asks={asks()}
+                    />
+                  )
+                }}
+              </For>
+              <Show when={out()}>
+                {(o) => (
+                  <section class="chat-turn outgoing">
+                    <div class="spoke">
+                      <div class="said">{o()}</div>
+                    </div>
+                  </section>
+                )}
+              </Show>
+              <Trouble />
             </Show>
-            <Trouble />
           </main>
         </div>
-        <Composer />
+        <Show when={ready()}>
+          <Composer />
+        </Show>
       </div>
-      <ChatRunSettings open={panel()} wide={wide()} onClose={() => setPanel(false)} />
+      <Show when={ready()}>
+        <ChatRunSettings open={panel()} wide={wide()} onClose={() => setPanel(false)} />
+      </Show>
     </div>
   )
 }

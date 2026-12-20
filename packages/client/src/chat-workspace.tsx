@@ -186,7 +186,7 @@ export const ChatSpace = (props: {
                       <button
                         type="button"
                         class="icon sm"
-                        aria-label={r().starred ? t("chat.unstar") : t("chat.star")}
+                        aria-label={`${r().starred ? t("chat.unstar") : t("chat.star")} · ${chatName(r())}`}
                         aria-pressed={r().starred ? "true" : "false"}
                         onClick={() => void change(r().id, { starred: !r().starred }).catch(failed)}
                       >
@@ -197,7 +197,7 @@ export const ChatSpace = (props: {
                       <button
                         type="button"
                         class="icon sm"
-                        aria-label={t("chat.rename")}
+                        aria-label={`${t("chat.rename")} · ${chatName(r())}`}
                         onClick={() => setRenaming(r().id)}
                       >
                         <Edit aria-hidden="true" />
@@ -205,7 +205,7 @@ export const ChatSpace = (props: {
                       <button
                         type="button"
                         class="icon sm"
-                        aria-label={t("chat.delete")}
+                        aria-label={`${t("chat.delete")} · ${chatName(r())}`}
                         onClick={() => askDrop([r().id])}
                       >
                         <Trash aria-hidden="true" />

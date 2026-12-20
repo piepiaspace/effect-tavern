@@ -113,7 +113,7 @@ const en: Dict = {
     supply: "Write the reply yourself",
     calls: "Requests this turn",
     callOut: "What came back",
-    noCalls: "This turn left no requests.",
+    noCalls: "No requests recorded",
     step: "Step {n}",
     compare: "Compare versions side by side",
     showVersion: "Show version {n}",
@@ -164,6 +164,7 @@ const en: Dict = {
       temperature: "Temperature",
       topP: "Top P",
       stop: "Stop sequences",
+      perLine: "One per line",
       system: "System instructions",
       window: "Recent transcript ceiling",
       whole: "Whole history",
@@ -171,8 +172,8 @@ const en: Dict = {
       noHat: "None",
       tools: "Tools",
       scope: "Scope",
-      unsent: "Default (not sent)",
-      reset: "Back to default (not sent)",
+      unsent: "Model default",
+      reset: "Reset to default",
     },
     group: {
       settings: "Settings",
@@ -694,7 +695,7 @@ const en: Dict = {
   outside: {
     scope: "External MCP permissions",
     request: "External MCP request",
-    client: "Client-provided name: {name}",
+    client: "From {name}",
   },
   loopback: {
     copy: "Copy client configuration",

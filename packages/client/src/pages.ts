@@ -191,7 +191,7 @@ const onCard = (
   id: CardId,
   page: "card" | "manuscript",
   reread: () => boolean,
-  workshopTab?: WorkshopTab,
+  workshop?: Omit<WorkshopTarget, "id">,
 ): Promise<void> => {
   if (tab().card !== id) edit({ card: id })
   const target = tab()
@@ -199,7 +199,7 @@ const onCard = (
     await reading.activate(target.story)
     if (valid() && (registry.get(card)?.id !== id || reread())) await wire.fetchCardOf(id, valid)
     if (valid() && tab() === target) {
-      if (workshopTab) workshopTarget = { id, tab: workshopTab }
+      if (workshop) workshopTarget = { id, ...workshop }
       open(page)
     }
   })
@@ -211,15 +211,17 @@ const onCard = (
 export const showCard = (id: CardId): Promise<void> => onCard(id, "card", () => true)
 /** A card open in the workshop (workshop.tsx), by id: its manuscript over whatever the tab was on, so its Back
  *  returns there (the workshop's list, a story, the card's page). */
-export const editCard = (id: CardId, initialTab: WorkshopTab = "card"): Promise<void> =>
-  onCard(id, "manuscript", () => false, initialTab)
+export const editCard = (id: CardId, tab: WorkshopTab = "card", draft?: DraftUndo): Promise<void> =>
+  onCard(id, "manuscript", () => false, { tab, draft })
 
 export type WorkshopTab = "card" | "prompts"
-let workshopTarget: { id: CardId; tab: WorkshopTab } | undefined
-export const takeWorkshopTarget = (id: CardId): WorkshopTab => {
+type DraftUndo = { id: string; summary: string }
+type WorkshopTarget = { id: CardId; tab: WorkshopTab; draft?: DraftUndo }
+let workshopTarget: WorkshopTarget | undefined
+export const takeWorkshopTarget = (id: CardId): WorkshopTarget => {
   const target = workshopTarget
   workshopTarget = undefined
-  return target?.id === id ? target.tab : "card"
+  return target?.id === id ? target : { id, tab: "card" }
 }
 
 /** A preview can show a sample or another card. Its editor opens on that card; Back restores the preview's tab. */

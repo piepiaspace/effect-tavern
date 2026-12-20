@@ -1,5 +1,5 @@
 // What the tavern shares with a running client about callers from outside it (#352, M4): an agent connected over MCP
-// (server mcp/), and any write a catalog call made, whoever made it. Three things cross: what the player has focused
+// (server mcp/), and the writes it makes. Three things cross: what the player has focused
 // (the client publishes it, the host holds it, an outside agent reads it as the `tavern://ui/active` resource; a write
 // never takes it for its target), what a write changed (the client reads those assets again, so it never needs a
 // reload), and a question for the player when an outside call's scope says ask and the agent cannot ask its own user.
@@ -44,10 +44,13 @@ export const OutsideAsk = Schema.Struct({
 })
 export type OutsideAsk = typeof OutsideAsk.Type
 
+export const LibraryChanged = Schema.Struct({ kind: Schema.Literal("changed"), changes: Schema.Array(LibraryChange) })
+export type LibraryChanged = typeof LibraryChanged.Type
+
 /** A frame of the client's live stream (`GET /live`): what changed, a question asked, a question no longer open
  *  (answered here or elsewhere, or its caller gone). */
 export const LiveFrame = Schema.Union([
-  Schema.Struct({ kind: Schema.Literal("changed"), changes: Schema.Array(LibraryChange) }),
+  LibraryChanged,
   Schema.Struct({ kind: Schema.Literal("ask"), ask: OutsideAsk }),
   Schema.Struct({ kind: Schema.Literal("settled"), id: Schema.String }),
 ])

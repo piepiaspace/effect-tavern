@@ -24,14 +24,18 @@ import type {
   ChatTimeline,
   ChatWireCommand,
 } from "@effect-tavern/runtime/src/chat-protocol.ts"
-import type { NodeId, RunId, StoryId } from "@effect-tavern/runtime/src/ids.ts"
+import type { RunId, StoryId } from "@effect-tavern/runtime/src/ids.ts"
 import * as L from "@effect-tavern/runtime/src/log.ts"
 import type { Revision } from "@effect-tavern/runtime/src/revision.ts"
 import * as Atom from "./atom.ts"
 import { registry } from "./atom.ts"
+import { refreshChange } from "./wire.ts"
+import { notify } from "./toast.ts"
+import { t } from "./i18n.ts"
 import * as wire from "./chat-wire.ts"
 import type { ChatRow } from "./chat-wire.ts"
 import { newId } from "./id.ts"
+import { homeDrafts, setHomeDraft, tabs } from "./tab-state.ts"
 
 /** The conversation as last read: its tree, where it stands, its settings now and what `{}` resolves to. */
 export interface Held {
@@ -60,8 +64,8 @@ export const live = Atom.make<Live | null>(null).pipe(Atom.keepAlive)
 export const failure = Atom.make<ChatFailure | null>(null).pipe(Atom.keepAlive)
 /** The stream of a run dropped before its end: the run may go on; an attach picks it up again. */
 export const lost = Atom.make(false).pipe(Atom.keepAlive)
-/** A line sent and not yet on the log (its node not written): drawn as sent, under the parent it goes to. */
-export const outgoing = Atom.make<{ input: ChatInput; parent: NodeId | null } | null>(null).pipe(Atom.keepAlive)
+/** Until the pending node arrives, this text belongs to the outgoing bubble. */
+export const outgoing = Atom.make<string | null>(null).pipe(Atom.keepAlive)
 /** Every conversation, as the listing last said. */
 export const chatRows = Atom.make<readonly ChatRow[]>([]).pipe(Atom.keepAlive)
 /** A run is going on the open conversation, as far as this reader knows. */
@@ -109,6 +113,9 @@ const mine = (gen: number) => gen === generation
 const applyFrame = (frame: ChatFrame, gen: number, opened?: (id: StoryId) => void): void => {
   if (!mine(gen)) return
   switch (frame.kind) {
+    case "changed":
+      for (const change of frame.changes) void refreshChange(change).catch(() => notify.error(t("common.loadFailed")))
+      return
     case "created": {
       registry.set(held, {
         id: frame.conversation,
@@ -166,13 +173,7 @@ const applyFrame = (frame: ChatFrame, gen: number, opened?: (id: StoryId) => voi
         }
         return { ...h, log, revision: frame.revision }
       })
-      if (frame.node?.status === "pending") {
-        // Keep a refused line editable. A new edit made while the request was in flight wins.
-        const id = registry.get(held)?.id
-        const sent = registry.get(outgoing)
-        if (id !== undefined && sent && registry.get(lines)[id] === sent.input.text) setLine(id, "")
-        registry.set(outgoing, null)
-      }
+      if (frame.node?.status === "pending") registry.set(outgoing, null)
       registry.update(live, (l) => l && { ...l, view: foldChatRun(l.view, frame) })
       return
     }
@@ -191,6 +192,7 @@ const follow = async (
   const ctl = new AbortController()
   reading = ctl
   const gen = generation
+  const tab = registry.get(tabs).active
   registry.set(lost, false)
   let ended = false
   try {
@@ -210,9 +212,15 @@ const follow = async (
     registry.set(lost, true)
     return
   }
+  const h = registry.get(held)
+  const refused = registry.get(outgoing)
+  if (refused) {
+    if (h) {
+      if (!registry.get(lines)[h.id]) setLine(h.id, refused)
+    } else if (!registry.get(homeDrafts)[tab]) setHomeDraft(tab, refused)
+  }
   registry.set(live, null)
   registry.set(outgoing, null)
-  const h = registry.get(held)
   if (h) busy(h.id, false)
   await Promise.all([h ? reread(h.id, gen) : undefined, fetchChats().catch(() => {})])
 }
@@ -252,8 +260,11 @@ export const activate = async (to: StoryId | "draft" | null, valid: () => boolea
   registry.set(outgoing, null)
   registry.set(held, null)
   if (to === null || to === "draft") return
-  const tl = await wire.readChat(to)
-  if (!mine(gen) || !valid()) return
+  const tl = await wire.readChat(to).catch((e) => {
+    if (mine(gen) && valid()) registry.set(failure, failureOf(e))
+    return null
+  })
+  if (!tl || !mine(gen) || !valid()) return
   registry.set(held, fromTimeline(to, tl))
   busy(to, tl.chat.busy)
   if (tl.chat.busy || tl.nodes.some((n) => n.status === "pending"))
@@ -276,7 +287,7 @@ export const begin = (input: ChatInput, settings: ChatSettings, opened: (id: Sto
   registry.set(held, null)
   const s = normalizeChatSettings(settings)
   openingSettings = s
-  registry.set(outgoing, { input, parent: null })
+  registry.set(outgoing, input.text)
   const body = { input, ...(Object.keys(s).length && { settings: s }), requestId: newId("chat") }
   return follow((emit, signal) => wire.openChat(body, emit, signal), opened)
 }
@@ -286,7 +297,10 @@ export const run = (cmd: ChatWireCommand): Promise<void> => {
   const h = registry.get(held)
   if (!h) return Promise.resolve()
   registry.set(failure, null)
-  if (cmd.kind === "send") registry.set(outgoing, { input: cmd.input, parent: cmd.parent ?? h.log.head })
+  if (cmd.kind === "send") {
+    setLine(h.id, "")
+    registry.set(outgoing, cmd.input.text)
+  }
   const guarded: ChatWireCommand =
     cmd.kind === "send" || h.revision === null || cmd.expectedRevision !== undefined
       ? cmd

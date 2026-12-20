@@ -45,6 +45,7 @@ import { CheckpointMutation, type CheckpointStanding } from "./storage.ts"
 import type { SortOutput } from "./workshop.ts"
 
 export interface HostFacts {
+  mcp?: boolean
   pid: number
   version: string
   scripted: boolean

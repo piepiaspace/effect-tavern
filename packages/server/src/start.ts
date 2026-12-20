@@ -106,7 +106,9 @@ export interface StartOptions {
 }
 
 export const startEffect = (
-  c: Pick<Config, "data" | "fake" | "port" | "bind" | "lang" | "log" | "version" | "hosts"> & { json?: boolean },
+  c: Pick<Config, "data" | "fake" | "port" | "bind" | "lang" | "log" | "version" | "hosts" | "mcpToken"> & {
+    json?: boolean
+  },
   { dist, screen = stderrScreen(), device = noDevice, opening = false, signal }: StartOptions = {},
 ): Effect.Effect<void, unknown> => {
   const logbook = openLogbook({ dir: join(c.data, "log"), level: c.log, lang: c.lang, screen })
@@ -163,7 +165,9 @@ export const startEffect = (
 }
 
 export const start = (
-  c: Pick<Config, "data" | "fake" | "port" | "bind" | "lang" | "log" | "version" | "hosts"> & { json?: boolean },
+  c: Pick<Config, "data" | "fake" | "port" | "bind" | "lang" | "log" | "version" | "hosts" | "mcpToken"> & {
+    json?: boolean
+  },
   options: StartOptions = {},
 ): Promise<void> =>
   Effect.runPromiseExit(startEffect(c, options)).then((exit) => {

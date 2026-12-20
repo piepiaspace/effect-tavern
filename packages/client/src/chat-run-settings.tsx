@@ -100,12 +100,14 @@ const Body = (props: { onClose?: () => void }) => {
   const route = read(routing)
   const names = read(nameTable)
   const hatList = read(hats)
-  const settings = (): ChatSettings => h()?.settings ?? drafts()[activeOf(strip()).id] ?? {}
+  const tab = () => activeOf(strip())
+  const settings = (): ChatSettings => (tab().chat === "draft" ? (drafts()[tab().id] ?? {}) : (h()?.settings ?? {}))
   const inherited = createMemo((): ChatInherited => h()?.inherited ?? inheritedHere(route(), ps()))
   const patch = (p: ChatSettingsPatch) => {
     const on = h()
-    if (on) void change(on.id, { settings: p }).catch(() => notify.error(t("chat.changeFailed")))
-    else setDraftSettings(activeOf(strip()).id, p)
+    if (tab().chat === "draft") setDraftSettings(tab().id, p)
+    else if (on && tab().chat === on.id)
+      void change(on.id, { settings: p }).catch(() => notify.error(t("chat.changeFailed")))
   }
   const sampling = (k: keyof ChatSampling, v: ChatSampling[keyof ChatSampling]) =>
     patch({ sampling: { ...settings().sampling, [k]: v } })
@@ -117,6 +119,8 @@ const Body = (props: { onClose?: () => void }) => {
   const groups = createMemo(() => offeredGroups(h()?.grant !== undefined))
   const conflicts = createMemo(() => chatConflicts(settings(), inherited(), ps(), hatList(), h()?.grant !== undefined))
   const [system, setSystem] = createSignal<string | null>(null)
+  const [stops, setStops] = createSignal<string | null>(null)
+  const stopText = () => stops() ?? settings().sampling?.stopSequences?.join("\n") ?? ""
   const systemText = () => system() ?? settings().systemPrompt ?? ""
   const tools = () => settings().enabledToolGroups ?? []
   const flipGroup = (g: ChatToolGroup) =>
@@ -182,24 +186,19 @@ const Body = (props: { onClose?: () => void }) => {
         max={1}
         onSet={(v) => sampling("topP", v === undefined ? undefined : Math.min(1, Math.max(0, v)))}
       />
-      <Row
-        label={t("chat.set.stop")}
-        falls={settings().sampling?.stopSequences?.length ? undefined : t("chat.set.unsent")}
-      >
-        <div class="input-box sm">
-          <input
-            type="text"
-            aria-label={t("chat.set.stop")}
-            value={(settings().sampling?.stopSequences ?? []).join(" | ")}
-            onChange={(e) => {
-              const list = e.currentTarget.value
-                .split("|")
-                .map((s) => s.trim())
-                .filter(Boolean)
-              sampling("stopSequences", list.length ? list : undefined)
-            }}
-          />
-        </div>
+      <Row label={t("chat.set.stop")} falls={t("chat.set.perLine")}>
+        <textarea
+          class="chat-system"
+          ref={autosize(stopText)}
+          aria-label={t("chat.set.stop")}
+          value={stopText()}
+          onInput={(e) => setStops(e.currentTarget.value)}
+          onChange={(e) => {
+            const list = e.currentTarget.value.split("\n").filter(Boolean)
+            setStops(null)
+            sampling("stopSequences", list.length ? list : undefined)
+          }}
+        />
       </Row>
       <Row label={t("chat.set.system")}>
         <textarea

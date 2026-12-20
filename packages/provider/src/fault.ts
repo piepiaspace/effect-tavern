@@ -43,14 +43,11 @@ export const isFaultCode = (code: unknown): code is FaultCode =>
 
 const MASK = "****"
 
-/** Values shaped like credentials, wherever they sit (each keeps its first characters so a reader sees which kind). */
-const PATTERNS: readonly [RegExp, string][] = [
-  // provider key prefixes: OpenAI, Anthropic, Google, Groq, xAI, GitHub, Slack, generic `key-`
-  [/\b(sk-ant-|sk-proj-|sk-|sk_|rk_|AIza|gsk_|xai-|gh[pos]_|github_pat_|xox[abpr]-|key-)[\w*-]{6,}/g, `$1${MASK}`],
-  [/\b(bearer\s+)[^\s"',]+/gi, `$1${MASK}`],
-  [/\b(basic\s+)[A-Za-z0-9+/]{6,}={0,2}/gi, `$1${MASK}`],
-  // a header line or a JSON-ish pair whose name is a credential's
-  [/((?:authorization|api-key|cookie)"?\s*[:=]\s*"?)[^\s",;}]{4,}/gi, `$1${MASK}`],
+/** Explicit credentials. A write checks these signatures directly, independently of diagnostic redaction. */
+const CREDENTIALS: readonly [RegExp, string][] = [
+  [/((?:authorization|api-key)"?\s*[:=]\s*"?(?:(?:basic|bearer)\s+)?)[^\s",;}]+/gi, "$1****"],
+  [/(cookie"?\s*[:=]\s*"?)[^\s",;=]+=[^\r\n"]*/gi, "$1****"],
+  [/\b(sk-ant-|sk-proj-|sk-|sk_|rk_|AIza|gsk_|xai-|gh[pos]_|github_pat_|xox[abpr]-)[\w*-]{6,}/g, "$1****"],
   [/([?&](?:key|api_?key|token|access_token|sig(?:nature)?)=)[^&\s"'#]+/gi, `$1${MASK}`],
   // a URL's user:password@
   [/(\b[a-z][a-z0-9+.-]*:\/\/)[^/\s:@]+:[^/\s@]+@/gi, `$1${MASK}@`],
@@ -58,8 +55,14 @@ const PATTERNS: readonly [RegExp, string][] = [
   [/\beyJ[\w-]{8,}(?:\.[\w-]{8,}){2}/g, MASK],
 ]
 
-/** The pattern layer over free text. */
-export const mask = (text: string): string => PATTERNS.reduce((s, [re, to]) => s.replace(re, to), text)
+export const hasCredential = (text: string): boolean => CREDENTIALS.some(([re]) => text.search(re) !== -1)
+
+/** Diagnostic fragments may have lost the header name. Leave ordinary phrases like "basic training" alone. */
+export const mask = (text: string): string =>
+  CREDENTIALS.reduce((s, [re, to]) => s.replace(re, to), text).replace(
+    /\b((?:[Bb]earer|[Bb]asic|BEARER|BASIC)\s+)(?=[\w+~/-]{8})(?:[A-Za-z][a-z]*[A-Z]|[A-Za-z]*[\d_+/=~-])[\w.+~/-]*=*/g,
+    "$1****",
+  )
 
 type Fields = Record<string, unknown>
 const fields = (v: unknown): v is Fields => typeof v === "object" && v !== null

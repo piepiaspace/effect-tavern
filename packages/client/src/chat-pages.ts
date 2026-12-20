@@ -38,7 +38,7 @@ export const toChats = (): Promise<void> => {
 export const newChat = (): Promise<void> =>
   tab().chat === "draft" && tab().page === "chat" ? Promise.resolve() : onChat("draft")
 export const openChat = (id: StoryId): Promise<void> =>
-  tab().chat === id
+  tab().chat === id && registry.get(chat.held)?.id === id
     ? tab().page === "chat"
       ? Promise.resolve()
       : (edit({ page: "chat", under: [], card: null }), Promise.resolve())
@@ -51,11 +51,13 @@ export const sendFirst = (input: ChatInput): Promise<void> => {
   const t = tab()
   const settings = registry.get(chat.draftSettings)[t.id] ?? {}
   if (t.chat !== "draft" || t.page !== "chat") edit({ story: null, card: null, chat: "draft", page: "chat", under: [] })
-  return navigate(async () => {
+  return navigate(async (current) => {
     await reading.activate(null)
+    if (!current()) return
+    clearHomeDraft(t.id)
     void chat.begin(input, settings, (id) => {
       const draft = registry.get(homeDrafts)[t.id]
-      if (draft && draft !== input.text) chat.setLine(id, draft)
+      if (draft) chat.setLine(id, draft)
       clearHomeDraft(t.id)
       chat.dropDraft(t.id)
       opened(t.id, id)

@@ -112,7 +112,7 @@ const zh = {
     supply: "亲自写这条回复",
     calls: "本轮请求",
     callOut: "返回内容",
-    noCalls: "这一轮没有留下请求。",
+    noCalls: "暂无请求记录",
     step: "第 {n} 步",
     compare: "并排比较各版本",
     showVersion: "切到第 {n} 版",
@@ -163,6 +163,7 @@ const zh = {
       temperature: "温度",
       topP: "Top P",
       stop: "停止序列",
+      perLine: "每行一个",
       system: "系统指令",
       window: "近期原文上限",
       whole: "完整历史",
@@ -170,8 +171,8 @@ const zh = {
       noHat: "不挂载",
       tools: "工具",
       scope: "权限",
-      unsent: "默认（不发送）",
-      reset: "恢复默认（不发送）",
+      unsent: "模型默认",
+      reset: "恢复默认",
     },
     group: {
       settings: "设置",
@@ -690,7 +691,7 @@ const zh = {
   outside: {
     scope: "外部 MCP 权限",
     request: "外部 MCP 请求",
-    client: "客户端自报名称：{name}",
+    client: "来自 {name}",
   },
   loopback: {
     copy: "复制客户端配置",

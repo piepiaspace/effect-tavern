@@ -1,4 +1,3 @@
-import { ChangesRef, type ChangeSink } from "@effect-tavern/runtime/src/catalog/execute.ts"
 // The free chats behind the wire (#352): a holder per conversation beside the stories' (library.ts), each its session
 // (runtime chat-session.ts) over its SQLite rows (sqlite-chats.ts) under its run gate (run-gate.ts): one run at a time,
 // late attach with the snapshot and the open questions, a stop or an answer naming its run. What a chat runs on is the
@@ -54,7 +53,6 @@ type HostEvent = ChatEvent | Created
 const notFound = (id: StoryId) => new NoChat({ message: `no chat ${id}` })
 
 export const chatLibrary = ({
-  changes,
   data,
   conn,
   ports,
@@ -64,7 +62,6 @@ export const chatLibrary = ({
   ops = catalog,
 }: {
   data: Data
-  changes: ChangeSink
   conn: ReturnType<typeof connections>
   ports: OpPorts
   sandbox?: CodeSandbox["Service"] | undefined
@@ -99,7 +96,6 @@ export const chatLibrary = ({
 
   const catalogOf = (chat: () => StoryId | undefined): ChatCatalog => {
     let services = Context.make(ModelRouter, routeModels(conn.capabilityModels())).pipe(
-      Context.add(ChangesRef, changes),
       Context.add(AuditRef, {
         record: (entry) =>
           Effect.sync(() => {

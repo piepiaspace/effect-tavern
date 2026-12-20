@@ -106,6 +106,7 @@ export interface HandleOptions {
   scripted?: boolean
   /** The page is served beside the API: said on GET /host. */
   page?: boolean
+  mcp?: boolean
   /** SSE comment heartbeat interval in ms while a turn stream is open; default `KEEPALIVE_MS` (15_000). */
   keepaliveMs?: number
 }
@@ -215,7 +216,7 @@ const streamResponse = <E extends { readonly kind: string } = PublicEvent>(
 
 export const handle = (
   lib: Library,
-  { dirs = false, scripted = false, page = false, keepaliveMs = KEEPALIVE_MS }: HandleOptions = {},
+  { dirs = false, scripted = false, page = false, mcp, keepaliveMs = KEEPALIVE_MS }: HandleOptions = {},
 ): Wire => {
   const badWeb = (e: unknown, status = 400) => {
     const diagnosis = diagnose(e, status)
@@ -274,7 +275,7 @@ export const handle = (
     )
 
   const HostLive = HttpApiBuilder.group(TavernApi, "host", (h) =>
-    h.handle("get", () => Effect.succeed({ version, scripted, page, pid: process.pid })),
+    h.handle("get", () => Effect.succeed({ version, scripted, page, pid: process.pid, mcp })),
   )
 
   const StoriesLive = HttpApiBuilder.group(TavernApi, "stories", (h) =>

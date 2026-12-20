@@ -43,7 +43,7 @@ import { cards } from "./library.ts"
 import { registry } from "./atom.ts"
 import { notify } from "./toast.ts"
 import { Tip } from "./tooltip.tsx"
-import { cardFile, reloadAsset, onDownload, saveCard, saveUrl, wholeCard } from "./wire.ts"
+import { cardFile, reloadAsset, onDownload, saveCard, saveUrl, undoReceipt, wholeCard } from "./wire.ts"
 import { NOTICE, WorkshopDiagnosticsModal, type UnsavedStanding } from "./workshop-diagnostics.tsx"
 import { WorkshopAliases } from "./workshop-names.tsx"
 import { WorkshopOpenings } from "./workshop-openings.tsx"
@@ -248,6 +248,12 @@ export const ManuscriptPage = () => {
   }
   // the checkpoint standing is read again after a write the shelf took, never on a save that sent nothing (#317)
   const [checkpointTick, setCheckpointTick] = createSignal(0)
+  const [undoing, setUndoing] = createSignal(false)
+  let draftNotice: string | undefined
+  const dismissDraft = () => {
+    if (draftNotice) notify.dismiss(draftNotice)
+    draftNotice = undefined
+  }
   type PageDesk = { id: CardId; desk?: Desk }
   let active: PageDesk | undefined
   const install = (owner: PageDesk, { card, rev }: Awaited<ReturnType<typeof wholeCard>>) => {
@@ -266,6 +272,22 @@ export const ManuscriptPage = () => {
     if (again) setCheckpointTick((n) => n + 1)
     setOpened({ id: owner.id, desk: owner.desk, card })
   }
+  const undoDraft = async (owner: PageDesk, d: Desk, id: string) => {
+    if (active !== owner || owner.desk !== d || !d.clean()) return
+    setUndoing(true)
+    try {
+      await undoReceipt(id)
+      const restored = await wholeCard(owner.id)
+      if (owner.desk === d && d.clean()) install(owner, restored)
+      notify.success(t("chat.undone"))
+    } catch (e) {
+      notify.error(
+        t(e instanceof Error && "code" in e && e.code === "conflict" ? "chat.conflictWrite" : "common.actionFailed"),
+      )
+    } finally {
+      if (active === owner) setUndoing(false)
+    }
+  }
   // the page is on a card (the tab's): read it whole; leaving it, for another card or another page, saves what is left
   createEffect(
     () => [at(), activeId()] as const,
@@ -273,15 +295,27 @@ export const ManuscriptPage = () => {
       if (id === null) return
       const owner: PageDesk = { id }
       active = owner
-      setTab(takeWorkshopTarget(id))
+      const { tab, draft } = takeWorkshopTarget(id)
+      setTab(tab)
+      setUndoing(false)
       void wholeCard(id).then(
-        (whole) => install(owner, whole),
+        (whole) => {
+          install(owner, whole)
+          const d = owner.desk
+          if (!d || !draft) return
+          draftNotice = draft.id
+          notify.success(draft.summary, {
+            id: draft.id,
+            action: { label: t("chat.undo"), onAction: () => undoDraft(owner, d, draft.id) },
+          })
+        },
         () => {
           if (active === owner) setOpened({ id, desk: null, card: null })
         },
       )
       return () => {
         active = undefined
+        dismissDraft()
         void owner.desk?.save()
       }
     },
@@ -305,7 +339,8 @@ export const ManuscriptPage = () => {
   /** An edit: the manuscript moved on from the desk's own (the signal's read is one flush behind its write). */
   const write = (f: (m: Manuscript, card: Card) => Manuscript) => {
     const d = here()?.desk
-    if (!d) return
+    if (!d || undoing()) return
+    dismissDraft()
     const next = f(d.manuscript(), d.read)
     d.write(next)
     setManuscript(next)
@@ -386,6 +421,7 @@ export const ManuscriptPage = () => {
   return (
     <Tabs
       class="status-page workshop-page"
+      inert={undoing()}
       value={tab()}
       onValueChange={(next) => (next === "card" || next === "prompts") && (blurField(), setTab(next))}
     >

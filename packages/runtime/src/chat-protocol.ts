@@ -8,6 +8,7 @@
 // calls live and settled, approvals awaiting the player, the incident grant the host holds (read here, never written
 // through any of these), so tools and approvals need no second protocol. Browser-safe.
 import { ModelError, readFault } from "@effect-tavern/provider/src/fault.ts"
+import { LibraryChanged } from "./outside.ts"
 import { Cause, Schema } from "effect"
 import {
   ChatIncidentGrant,
@@ -227,6 +228,7 @@ export const chatFailure = (cause: Cause.Cause<unknown>): ChatFailure => {
  *  that ended a run. */
 export const ChatFrame = Schema.Union([
   ...ChatStreamEvent.members,
+  LibraryChanged,
   Schema.Struct({ kind: Schema.Literal("created"), conversation: StoryId }),
   Schema.Struct({ kind: Schema.Literal("run"), runId: RunId }),
   Schema.Struct({

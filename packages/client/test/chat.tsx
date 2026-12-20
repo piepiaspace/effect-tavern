@@ -3,15 +3,14 @@ import { render } from "@solidjs/web"
 import { Show } from "solid-js"
 import { registry } from "../src/atom.ts"
 import { read } from "../src/bridge.ts"
-import { deleteChats } from "../src/chat-pages.ts"
+import { deleteChats, newChat, openChat } from "../src/chat-pages.ts"
 import { ChatPage } from "../src/chat-reader.tsx"
 import { change, failure, held, lost, reattach, running, setDraftSettings } from "../src/chat-state.ts"
 import { calls, listChats, searchChats } from "../src/chat-wire.ts"
-import { ChatSpace } from "../src/chat-workspace.tsx"
+import { Shell } from "../src/shell.tsx"
 import { Home } from "../src/home.tsx"
 import { t } from "../src/i18n.ts"
 import { personas } from "../src/library.ts"
-import { OutsideLive } from "../src/outside.tsx"
 import { req } from "../src/route.ts"
 import { page, tabs } from "../src/tab-state.ts"
 import { runBrowserFixture } from "./fixture-runner.ts"
@@ -21,29 +20,27 @@ import "../src/app.css"
 runBrowserFixture(async ({ check, post }) => {
   const requests: string[] = []
   let interrupt: string | undefined
+  let holdRead = ""
+  const delayedRead = Promise.withResolvers<Response>()
+  const send = Promise.withResolvers<Response>()
   globalThis.fetch = tracked(async (input, init) => {
     requests.push(typeof input === "string" ? input : input instanceof URL ? input.href : input.url)
+    if (input === holdRead) return delayedRead.promise
     if (input === interrupt) {
       interrupt = undefined
       return new Response('event: run\ndata: {"runId":"test"}\n\nevent: change\ndata: {')
     }
-    if (input === "/api/chats?answers=1" && requests.filter((url) => url === input).length > 1)
-      return Response.json({ code: "no-model", message: "No model" }, { status: 409 })
+    if (input === "/api/chats?answers=1" && requests.filter((url) => url === input).length > 1) return send.promise
     return post(input, init)
   })
   const pg = read(page)
-  const leaveFor = async (go: () => unknown) => {
-    await go()
-  }
   const dispose = render(
     () => (
-      <>
-        <OutsideLive />
+      <Shell>
         <Show when={pg() === "chat"} fallback={<Home />}>
-          <ChatSpace hidden={false} inert={false} leaveFor={leaveFor} />
           <ChatPage />
         </Show>
-      </>
+      </Shell>
     ),
     document.getElementById("root")!,
   )
@@ -77,6 +74,51 @@ runBrowserFixture(async ({ check, post }) => {
   check(!registry.get(lost) && !registry.get(running), "an idle reattachment clears the interrupted run")
   await change(id, { settings: { systemPrompt: "Try another voice" } })
   const button = (label: string) => document.querySelector<HTMLButtonElement>(`button[aria-label="${label}"]`)
+  const resize = (width: number) =>
+    post("/__input", { method: "POST", body: JSON.stringify({ kind: "size", width, height: 800 }) })
+  await resize(1280)
+  await quiet()
+  check(!document.querySelector(".chat-settings"), "the conversation starts without settings")
+  button(t("chat.runSettings"))!.click()
+  await quiet()
+  const stops = document.querySelector<HTMLTextAreaElement>(
+    `.chat-settings textarea[aria-label="${t("chat.set.stop")}"]`,
+  )!
+  stops.value = "<|im_end|>\n<|eot_id|>"
+  stops.dispatchEvent(new Event("input", { bubbles: true }))
+  stops.dispatchEvent(new Event("change", { bubbles: true }))
+  await quiet()
+  check(
+    registry.get(held)?.settings.sampling?.stopSequences?.join("\n") === stops.value &&
+      stops.value.includes("|im_end|"),
+    "model delimiters stay literal",
+  )
+  await resize(390)
+  await quiet()
+  check(
+    !document.querySelector(".strip, .chat-settings-body") &&
+      document.querySelector(".chat-head")?.contains(button(t("side.navigation"))),
+    "one mobile header with navigation, no story strip or settings drawer",
+  )
+  await resize(1280)
+  await newChat()
+  holdRead = `/api/chats/${id}`
+  const pending = openChat(id)
+  check(await until(() => document.querySelector(".chat-flow[aria-busy=true]")), "loading an existing chat")
+  check(
+    !document.querySelector(".chat-composer") && document.querySelector(".chat-head h1")?.textContent !== t("chat.new"),
+    "no draft while loading",
+  )
+  holdRead = ""
+  delayedRead.resolve(Response.json({ message: "failed" }, { status: 503 }))
+  await pending
+  await quiet()
+  check(
+    !document.querySelector(".chat-composer") && document.querySelector(".chat-flow [role=alert]"),
+    "failed read stays on this conversation",
+  )
+  await openChat(id)
+  await quiet()
   button(t("chat.retry"))!.click()
   const action = (label: string) =>
     Array.from(document.querySelectorAll("button")).find((b) => b.textContent?.trim() === label)
@@ -87,7 +129,7 @@ runBrowserFixture(async ({ check, post }) => {
   check((await req("GET /personas"))[0]?.name === "Harbor keeper", "approved write changed the persona")
   check(
     await until(() => registry.get(personas)[0]?.name === "Harbor keeper"),
-    "the live feed refreshes the approved write",
+    "the chat stream refreshes the approved write without MCP",
   )
   action(t("chat.undo"))!.click()
   check(await until(() => registry.get(personas)[0]?.name === "Keeper"), "undo restores and reloads the persona")
@@ -113,6 +155,11 @@ runBrowserFixture(async ({ check, post }) => {
   draft.dispatchEvent(new Event("input", { bubbles: true }))
   await quiet()
   draft.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", ctrlKey: true, bubbles: true, cancelable: true }))
+  check(
+    await until(() => document.querySelector(".outgoing .said")?.textContent === "keep this draft" && !draft.value),
+    "send moves the line out of the editor immediately",
+  )
+  send.resolve(Response.json({ code: "no-model", message: "No model" }, { status: 409 }))
   check(await until(() => registry.get(failure)?.code === "no-model"), "first send is refused")
   check(draft.value === "keep this draft", "a refused first line is still editable")
   dispose()

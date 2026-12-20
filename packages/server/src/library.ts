@@ -280,7 +280,7 @@ export const library = ({
   const ports = catalogPorts(cards, resolveRows, data.writes)
   const sandbox = preparePure && runCodeModeEffect ? { preparePure, runCodeMode: runCodeModeEffect } : undefined
   const outside = outsideOf(data)
-  const shared = { data, conn, ports, sandbox, logbook, changes: outside.live }
+  const shared = { data, conn, ports, sandbox, logbook }
   const chats = chatLibrary({ ...shared, ops: chatOps, capacity: sessionCap })
   const eachTurn = (f: (t: Turn) => Effect.Effect<void>) =>
     Effect.suspend(() =>

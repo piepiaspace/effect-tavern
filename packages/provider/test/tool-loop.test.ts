@@ -176,7 +176,7 @@ it.effect("repeating identical input across steps asks for a correction; a diffe
     const a = call("validate", { key: "a", n: 1 })
     const b = call("validate", { key: "b", n: 1 })
     const { model, requests } = scripted([
-      { text: "", toolCalls: [a, a] },
+      { text: "", toolCalls: [a] },
       { text: "", toolCalls: [call("validate", { n: 1, key: "a" })] },
       { text: "", toolCalls: [a] },
       { text: "", toolCalls: [b] },
@@ -185,12 +185,28 @@ it.effect("repeating identical input across steps asks for a correction; a diffe
     ])
     const { outcome } = yield* run(model, {
       tools: { validate },
-      budget: { maxSteps: 6, maxConsecutiveStepsPerCall: 2 },
+      budget: { maxSteps: 6, maxIdenticalToolSteps: 2 },
     })
-    assert.deepEqual(seen, ["a", "a", "a", "b", "a"])
+    assert.deepEqual(seen, ["a", "a", "b", "a"])
     assert.equal(outcome.trace[2].calls[0].status, "failed")
     assert.match(wireText(requests[3]), /doom_loop/)
     assert.equal(outcome.status, "completed")
+  }),
+)
+
+it.effect("successive edits may each re-read the same asset", () =>
+  Effect.gen(function* () {
+    const read = call("read", { key: "card" })
+    const { model } = scripted([
+      ...["a", "b", "c"].map((key) => ({ text: "", toolCalls: [call("edit", { key }), read] })),
+      { text: "Done." },
+    ])
+    const seen: string[] = []
+    yield* run(model, {
+      tools: { edit: lookup(seen), read: lookup(seen) },
+      budget: { maxSteps: 4, maxIdenticalToolSteps: 2 },
+    })
+    assert.deepEqual(seen, ["a", "card", "b", "card", "c", "card"])
   }),
 )
 

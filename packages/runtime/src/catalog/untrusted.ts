@@ -1,10 +1,9 @@
 // Text from outside the tavern on its way to a model or a stored snapshot: an upstream's error body, a gateway's message,
 // a value a write would replace. Two layers mask credentials (a field named like one, then a value shaped like one,
 // wherever it sits), forged boundary tags are defanged (a relay's 400 body must not open a `<system>` block in the
-// diagnosing model's context), and an upstream's body is cut to a bounded excerpt. The write guard of M3 reads the same
-// detection: a write whose new or replaced value holds credential material is refused, so neither a receipt's snapshot
-// nor an undo ever carries or clobbers a key. Browser-safe.
-import { mask as maskText } from "@effect-tavern/provider/src/fault.ts"
+// diagnosing model's context), and an upstream's body is cut to a bounded excerpt. A write only refuses explicit
+// credentials and credential fields, even when diagnostics would obscure more of the text.
+import { hasCredential, mask as maskText } from "@effect-tavern/provider/src/fault.ts"
 import type { Schema } from "effect"
 import { truncateUtf8, utf8Bytes, utf8End } from "../context-engine/evidence.ts"
 
@@ -77,7 +76,7 @@ export const untrustedForModel = (text: string, maxBytes: number = WIRE_ERROR_BY
  *  Paths are dotted (`headers.authorization`, `keys[1]`), the root `$`. */
 const credentialPaths = (value: Schema.Json | undefined, at = "$"): string[] => {
   if (value === undefined || value === null || typeof value === "boolean" || typeof value === "number") return []
-  if (typeof value === "string") return maskText(value) === value ? [] : [at]
+  if (typeof value === "string") return hasCredential(value) ? [at] : []
   if (Array.isArray(value)) return value.flatMap((v, i) => credentialPaths(v, `${at}[${i}]`))
   return Object.entries(value).flatMap(([k, v]) => {
     const path = at === "$" ? k : `${at}.${k}`

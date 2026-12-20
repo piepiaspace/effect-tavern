@@ -1,4 +1,6 @@
 import type { LiveFrame, OutsideAnswer, UiFocus } from "@effect-tavern/runtime/src/outside.ts"
+import { Show } from "solid-js"
+import { listenerChanged, outsideEnabled, loadHost } from "../src/host-facts.ts"
 import { render } from "@solidjs/web"
 import { registry } from "../src/atom.ts"
 import { Undo, OpenDraft } from "../src/chat-actions.tsx"
@@ -13,6 +15,7 @@ runBrowserFixture(async ({ check }) => {
   const answers: OutsideAnswer[] = []
   const focus: UiFocus[] = []
   let push: (frame: LiveFrame) => void = () => {}
+  let streams = 0
   let cancelled = false
   let refreshes = 0
   let scope = "readonly"
@@ -22,7 +25,10 @@ runBrowserFixture(async ({ check }) => {
     const path = (typeof input === "string" ? input : input instanceof URL ? input.href : input.url).slice(4)
     const payload = () => JSON.parse(typeof init?.body === "string" ? init.body : "null")
     switch (path) {
+      case "/host":
+        return Response.json({ version: "test" })
       case "/live":
+        streams++
         return new Response(
           new ReadableStream<Uint8Array>({
             start(controller) {
@@ -48,7 +54,7 @@ runBrowserFixture(async ({ check }) => {
         return Response.json({})
       case "/receipts/r1/undo":
         undos++
-        return Response.json({})
+        return Response.json({ receipt: { targetKind: "routing", targetId: "routing" } })
       case "/drafts/d1":
         return Response.json({ draft: { id: "d1" } })
       case "/drafts/d1/open":
@@ -66,8 +72,10 @@ runBrowserFixture(async ({ check }) => {
   const dispose = render(
     () => (
       <>
-        <OutsideLive />
-        <OutsidePrefs />
+        <Show when={outsideEnabled()}>
+          <OutsideLive />
+          <OutsidePrefs />
+        </Show>
         <Undo id="r1" />
         <OpenDraft id="d1" />
       </>
@@ -79,6 +87,11 @@ runBrowserFixture(async ({ check }) => {
     Array.from(document.querySelectorAll<HTMLButtonElement>('button,[role="radio"]')).find(
       (e) => e.textContent === label,
     )
+  loadHost()
+  await quiet()
+  check(!streams && !focus.length && !button(t("chat.scope.workspace")), "no MCP means no stream, focus or permissions")
+  listenerChanged({ available: true, enabled: true, listening: true })
+  await until(() => focus.length && button(t("chat.scope.workspace")))
   check(focus[0]?.page === "home", "publishes initial focus")
   registry.update(tabs, (state) => ({
     ...state,
@@ -113,13 +126,18 @@ runBrowserFixture(async ({ check }) => {
   push({ kind: "settled", id: "withdrawn" })
   await quiet()
   check(!button(t("chat.approve")) && answers.length === 2, "withdrawal dismisses without answering")
+  listenerChanged({ available: true, enabled: false, listening: false })
+  check(
+    await until(() => cancelled && !button(t("chat.scope.workspace"))),
+    "switching off detaches and hides permissions",
+  )
   button(t("chat.undo"))!.click()
-  check(await until(() => undos === 1 && button(t("chat.undone"))?.disabled), "undo is single use")
+  check(await until(() => undos === 1 && refreshes === 2 && button(t("chat.undone"))?.disabled), "undo is single use")
   button(t("chat.openDraft"))!.click()
   check(
     await until(() => opens === 1 && registry.get(page) === "manuscript"),
     "open uses the bound draft id and enters Workshop",
   )
   dispose()
-  check(await until(() => cancelled), "stream detached")
+  check(streams === 1, "stays disconnected during local actions")
 })
