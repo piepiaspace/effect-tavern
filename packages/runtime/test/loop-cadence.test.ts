@@ -1,11 +1,12 @@
 // A tool loop's cadence (context-engine/sandbox-session.ts): its steps come seconds apart, so a Code Mode lookup
 // called alone, outside any story, still caches each step for the next, where a single call alone writes nothing.
 import { it } from "@effect/vitest"
+import { IN_PROCESS } from "../src/catalog/op.ts"
 import { fake, type FakeCall, type Model } from "@effect-tavern/provider"
 import { Effect } from "effect"
 import assert from "node:assert/strict"
 import type { Card } from "../src/card.ts"
-import { lookupDoor } from "../src/capabilities/lookup.ts"
+import { lookupOp } from "../src/capabilities/lookup.ts"
 import { routed } from "../src/capabilities/router.ts"
 import { bunPreparePure, bunRunCodeModeEffect } from "../support/sandbox.ts"
 import { chat } from "./cards/index.ts"
@@ -39,7 +40,11 @@ it.effect("a Code Mode lookup called alone caches every step for the next: a loo
         ? { text: "", toolCalls: [{ name: "run_code", input: { code: "return 1" } }] }
         : { text: "", toolCalls: [{ name: "commit", input: { deliver: [] } }] }
     })
-    yield* routed(lookupDoor.run({ card, turns: [], input: { text: "What is on the bridge?" } }), { model }, sandbox)
+    yield* routed(
+      lookupOp.run({ card, turns: [], input: { text: "What is on the bridge?" } }, IN_PROCESS),
+      { model },
+      sandbox,
+    )
     assert.equal(asked.length, 2)
     // the first step writes its end; the second reads it back and writes its own
     assert.ok(marks(asked[0]).includes(asked[0].prompt.length - 1), JSON.stringify(marks(asked[0])))
@@ -55,7 +60,7 @@ it.effect("a lookup called alone with no sandbox is one call, and writes no cach
       asked.push(o)
       return { text: JSON.stringify({ deliver: [] }) }
     })
-    yield* routed(lookupDoor.run({ card, turns: [], input: { text: "What is on the bridge?" } }), { model })
+    yield* routed(lookupOp.run({ card, turns: [], input: { text: "What is on the bridge?" } }, IN_PROCESS), { model })
     assert.equal(asked.length, 1)
     assert.deepEqual(marks(asked[0]), [])
   }),

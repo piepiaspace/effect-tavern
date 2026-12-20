@@ -11,8 +11,8 @@ export type CompiledPrompt = Prompt.CompiledPrompt
 export type OffstageCompileInput = typeof Compiler.OffstageCompileInput.Encoded
 export type CompiledOffstage = Compiler.CompiledOffstage
 
-export const compileNarratePrompt = pure(Compiler.promptNarrateDoor)
+export const compileNarratePrompt = pure(Compiler.promptNarrateOp)
 
 /** Lookup, record and dream read the card's code in the sandbox, and send their Code Mode documents there, when one is
  *  given. */
-export const compileOffstagePrompt = pure(Compiler.promptOffstageDoor)
+export const compileOffstagePrompt = pure(Compiler.promptOffstageOp)

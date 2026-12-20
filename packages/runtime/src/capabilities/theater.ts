@@ -6,7 +6,8 @@ import { holds, type State as Paths } from "../cond.ts"
 import { theaterQuestions, theaterSkips } from "../decision.ts"
 import { Catalog, compileTheaterSchema, Theater, theaterAsk } from "../theater.ts"
 import type { Hat } from "../fragment.ts"
-import { door, ModelRouter, type CallAbout } from "./env.ts"
+import { ModelRouter, type CallAbout } from "./env.ts"
+import { defineOp } from "../catalog/op.ts"
 import { OffstageContext, offstageFor } from "./prompt.ts"
 import { EstablishedScene, sceneOf } from "./record.ts"
 
@@ -100,18 +101,26 @@ export const judgeTheaters = (input: TheaterJudgeInput) =>
     return { skip: skip ?? [] }
   })
 
-export const theaterDoor = /* @__PURE__ */ door({
-  name: "theater",
-  about: "one side product of an established scene",
+export const theaterGenerateOp = /* @__PURE__ */ defineOp({
+  name: "theater.generate",
+  title: "Generate a side product",
+  description: "one side product of an established scene",
   input: TheaterInput,
   output: TheaterOutput,
+  effects: { spendsModel: true },
+  tier: "deferred",
+  group: "story",
   run: executeTheater,
 })
 
-export const theaterJudgeDoor = /* @__PURE__ */ door({
-  name: "theater/judge",
-  about: "the products a decision model reads as unrelated to the scene",
+export const theaterJudgeOp = /* @__PURE__ */ defineOp({
+  name: "theater.judge",
+  title: "Judge side products",
+  description: "the products a decision model reads as unrelated to the scene",
   input: TheaterJudgeInput,
   output: TheaterJudgeOutput,
+  effects: { spendsModel: true },
+  tier: "deferred",
+  group: "story",
   run: judgeTheaters,
 })

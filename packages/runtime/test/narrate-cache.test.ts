@@ -3,12 +3,13 @@
 // which the wire drops, at the position the history's prefix closes; a prefill continuation; a hat that wraps. Turn N+1
 // must read what turn N wrote, a continuation what its first request wrote, and a wrapped call writes nothing.
 import { it } from "@effect/vitest"
+import { IN_PROCESS } from "../src/catalog/op.ts"
 import { bind, zoneOf, type Model } from "@effect-tavern/provider"
 import { Effect } from "effect"
 import assert from "node:assert/strict"
 import { anthropicCacheDouble, breakpointsOf } from "../../provider/test/anthropic-cache-double.ts"
 import { TraceSinkRef, type CapabilityTraceEvent } from "../src/capabilities/env.ts"
-import { narrateDoor } from "../src/capabilities/narrate.ts"
+import { narrateOp } from "../src/capabilities/narrate.ts"
 import { assembleNarrate, compileNarrate, narratePromptOf } from "../src/capabilities/prompt.ts"
 import { routed } from "../src/capabilities/router.ts"
 import type { Hat, Msg } from "../src/fragment.ts"
@@ -63,11 +64,14 @@ const narrate = (
     yield* Effect.forEach(
       turns,
       (history) =>
-        routed(narrateDoor.run({ ...narratePromptOf({ card: chat, input: { text: "And then?" } }), history }), {
-          model,
-          cadence: "session",
-          ...(o.hat && { hat: (id: string) => (id === o.hat!.id ? o.hat : undefined) }),
-        }),
+        routed(
+          narrateOp.run({ ...narratePromptOf({ card: chat, input: { text: "And then?" } }), history }, IN_PROCESS),
+          {
+            model,
+            cadence: "session",
+            ...(o.hat && { hat: (id: string) => (id === o.hat!.id ? o.hat : undefined) }),
+          },
+        ),
       { discard: true },
     )
     return { ...wire, calls: events.filter((e) => e.kind === "call") }

@@ -5,6 +5,7 @@
 // model, none, one cooling down, one refused, one that failed. With no line, a plain entry (named by the line or not at
 // all) is never recalled; with a line, it is.
 import { laid } from "../support/perform.ts"
+import { IN_PROCESS } from "../src/catalog/op.ts"
 import { it } from "@effect/vitest"
 import {
   fake,
@@ -18,7 +19,7 @@ import {
 import { Effect, Stream } from "effect"
 import assert from "node:assert/strict"
 import type { Card } from "../src/card.ts"
-import { lookupDoor } from "../src/capabilities/lookup.ts"
+import { lookupOp } from "../src/capabilities/lookup.ts"
 import { previewNarrate } from "../src/preview.ts"
 import { routed } from "../src/capabilities/router.ts"
 import type { NodeId } from "../src/ids.ts"
@@ -254,7 +255,7 @@ it.effect("called alone, the lookup lands nothing outside the set, and its sandb
     const run = (pick: Pick, text = "") => {
       const docs: string[] = []
       const model = fake((o) => (docs.push(said(o)), submit(readStage(o), pick)))
-      return routed(lookupDoor.run({ ...alone, input: { text }, turnNarrative: [PIER] }), {
+      return routed(lookupOp.run({ ...alone, input: { text }, turnNarrative: [PIER] }, IN_PROCESS), {
         model,
       }).pipe(Effect.map((out) => ({ out, docs })))
     }
@@ -295,7 +296,7 @@ it.effect("called alone, the lookup lands nothing outside the set, and its sandb
         : { text: "", toolCalls: [{ name: "commit", input: { deliver: [] } }] }
     })
     yield* routed(
-      lookupDoor.run({ ...alone, input: { text: "" }, turnNarrative: [PIER] }),
+      lookupOp.run({ ...alone, input: { text: "" }, turnNarrative: [PIER] }, IN_PROCESS),
       { model },
       { preparePure: bunPreparePure, runCodeMode: bunRunCodeModeEffect },
     )

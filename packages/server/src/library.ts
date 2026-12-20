@@ -21,6 +21,7 @@ import { hasCardPersona, personaLabel, type Card } from "@effect-tavern/runtime/
 import { decodeLayer, decodeStoredLayer, type Layer, type Local, type Rows } from "@effect-tavern/runtime/src/layer.ts"
 import { LocalMetadataPayload, type StoryPatchPayload } from "@effect-tavern/runtime/src/api.ts"
 import type { PreparedCard } from "@effect-tavern/runtime/src/assembly.ts"
+import { catalogPorts } from "./library-ports.ts"
 import type { RunCodeModeEffect } from "@effect-tavern/runtime/src/sandbox/index.ts"
 import type { PureInvoker } from "@effect-tavern/runtime/src/state-check.ts"
 import {
@@ -291,6 +292,7 @@ export const library = ({
     capabilityModels: conn.capabilityModels,
     /** The code sandbox card code runs in (QuickJS, with its limits), when the host has one. */
     sandbox: preparePure && runCodeModeEffect ? { preparePure, runCodeMode: runCodeModeEffect } : undefined,
+    ports: catalogPorts(cards, resolveRows),
     /** The model a stage runs on, as every session reads it on its next request. */
     model: conn.model,
     defaultModel: conn.defaultModel,

@@ -10,7 +10,7 @@ import { polish } from "@effect-tavern/sdk/polish"
 import { compileNarratePrompt, compileOffstagePrompt } from "@effect-tavern/sdk/prompt"
 import { divert, judgeTheaters, record, theater } from "@effect-tavern/sdk/record"
 import { act, holds, patch, story } from "@effect-tavern/sdk/world"
-import { doorNames } from "@effect-tavern/runtime/src/capabilities/doors.ts"
+import { catalog } from "@effect-tavern/runtime/src/catalog/registry.ts"
 import { ResourceId } from "@effect-tavern/runtime/src/ids.ts"
 import { chat } from "../../runtime/test/cards/index.ts"
 import { refusal } from "./support.ts"
@@ -134,7 +134,13 @@ test("every door is a call of the SDK on a tavern, which sends the call's input 
   await judgeTheaters(on<Parameters<typeof judgeTheaters>[0]>())
   await divert(on<Parameters<typeof divert>[0]>())
   await consolidateDream(on<Parameters<typeof consolidateDream>[0]>())
-  assert.deepEqual([...new Set(sent.map((s) => s.door))].sort(), [...doorNames].sort())
+  // the SDK faces every operation of #348's capabilities, polish among them; the catalog's own (docs, workshop checks,
+  // diagnostics) are a conversation's and an agent's
+  const faced = catalog.filter((op) => op.group === "story" || op.name === "polish").map((op) => op.name)
+  assert.deepEqual(
+    [...new Set(sent.map((s) => s.door))].sort((a, b) => a.localeCompare(b)),
+    faced.sort((a, b) => a.localeCompare(b)),
+  )
   for (const s of sent) {
     assert.equal(s.query, "?route=polish")
     assert.deepEqual(s.body, { card: JSON.parse(JSON.stringify(chat)), input: { text: "x" } })

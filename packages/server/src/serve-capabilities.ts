@@ -1,7 +1,8 @@
-// The capabilities' doors on the wire (runtime capabilities/doors.ts): `POST /capabilities/<name>`, the capability's own
-// input in, its own output back, in JSON; a door that streams (narrate) answers in SSE, its prose as `delta` frames,
-// then `output` (or `error`), then `end`. Each call runs the in-process capability on the host's models, through the
-// routing a story uses (library.ts `capabilityModels`), and its code sandbox: no story, row or session is made or read.
+// The catalog's doors on the wire (runtime catalog/registry.ts): `POST /capabilities/<name>`, the operation's own input
+// in, its own output back, in JSON; one that streams (narrate) answers in SSE, its prose as `delta` frames, then
+// `output` (or `error`), then `end`. Each call is the catalog's one execution (catalog/execute.ts: decoded, guarded
+// with the owner's authority, run, encoded) on the host's models, through the routing a story uses (library.ts
+// `capabilityModels`), its code sandbox and its ports: no story, row or session is made.
 // A caller may name a stage's route (`?route=polish`) or a model a provider here lists (`?provider=…&model=…`); a key
 // never travels either way. A caller that goes away stops the call: the request's abort interrupts its fiber, and an SSE
 // reader's cancel its stream, the model's request with them.
@@ -10,12 +11,15 @@
 // outside page must not spend the player's model credit.
 import { TavernApi } from "@effect-tavern/runtime/src/api.ts"
 import { CALL_CADENCES, type CallCadence } from "@effect-tavern/provider/src/cache.ts"
-import { doors } from "@effect-tavern/runtime/src/capabilities/doors.ts"
-import { TraceSinkRef, type AnyDoor, type CapabilityTraceEvent } from "@effect-tavern/runtime/src/capabilities/env.ts"
+import { TraceSinkRef, type CapabilityTraceEvent } from "@effect-tavern/runtime/src/capabilities/env.ts"
+import { decodeInput, executeDecoded } from "@effect-tavern/runtime/src/catalog/execute.ts"
+import type { AnyOp } from "@effect-tavern/runtime/src/catalog/op.ts"
+import { catalog } from "@effect-tavern/runtime/src/catalog/registry.ts"
+import { opsFor } from "@effect-tavern/runtime/src/catalog/surfaces.ts"
 import { routed } from "@effect-tavern/runtime/src/capabilities/router.ts"
 import { ModelId, ProviderId } from "@effect-tavern/runtime/src/ids.ts"
 import { phases, type Phase } from "@effect-tavern/runtime/src/session.ts"
-import { Effect, Queue, Schema, Stream } from "effect"
+import { Effect, Queue, Stream } from "effect"
 import { HttpRouter, HttpServerRequest, HttpServerResponse } from "effect/http"
 import { HttpApiBuilder } from "effect/http-api"
 import { InvalidRequest } from "./errors.ts"
@@ -50,21 +54,14 @@ const cadenceOf = (url: string): CallCadence | undefined => {
   return cadence as CallCadence
 }
 
-const all = Object.values(doors) as readonly AnyDoor[]
+const all = opsFor(catalog, { surface: "http" })
 
-/** The door's input, read from the body: exactly its schema's fields. */
-const inputOf = (name: string, door: AnyDoor, text: string): unknown => {
-  let value: unknown
+/** The body as JSON, before the operation's own schema reads it. */
+const inputOf = (name: string, text: string): unknown => {
   try {
-    value = JSON.parse(text)
+    return JSON.parse(text)
   } catch (cause) {
     throw new InvalidRequest({ message: `${name}: the body is not JSON`, cause })
-  }
-  try {
-    return Schema.decodeUnknownSync(door.input, { onExcessProperty: "error" })(value)
-  } catch (e) {
-    if (Schema.isSchemaError(e)) throw new InvalidRequest({ message: `${name}: ${e.message}` })
-    throw e
   }
 }
 
@@ -90,29 +87,37 @@ export const capabilityDoors = (
     sse: (frames: Stream.Stream<Frame>, first: undefined, keepaliveMs: number) => Stream.Stream<Uint8Array>
   },
 ) => {
-  /** The door's call on the host's models and sandbox. */
-  const call = (door: AnyDoor, input: unknown, url: string) =>
+  /** The operation's call on the host's models, sandbox and ports, in the owner's hands (the request gate has let the
+   *  caller in): its output as JSON. */
+  const call = (op: AnyOp, input: unknown, url: string) =>
     Effect.suspend(() => {
       const cadence = cadenceOf(url)
       const models = lib.capabilityModels(pickOf(url, scripted))
-      return routed(door.run(input as never), cadence ? { ...models, cadence } : models, lib.sandbox)
+      const run = executeDecoded(op, input, { surface: "http", authority: { kind: "owner" }, ports: lib.ports })
+      return routed(
+        Effect.map(run, (d) => d.output),
+        cadence ? { ...models, cadence } : models,
+        lib.sandbox,
+      )
     })
 
-  /** What a request's body asks of the door. */
-  const opening = (door: AnyDoor, request: HttpServerRequest.HttpServerRequest) =>
+  /** What a request's body asks of the operation, read with its schema before any answer starts: a body that is not
+   *  its input is a 400, also on a door that streams. */
+  const opening = (door: AnyOp, request: HttpServerRequest.HttpServerRequest) =>
     request.text.pipe(
       Effect.orElseSucceed(() => ""),
-      Effect.map((text) => inputOf(door.name, door, text)),
+      Effect.map((text) => inputOf(door.name, text)),
+      Effect.flatMap((raw) => decodeInput(door, raw)),
     )
 
-  const answered = (door: AnyDoor) => (request: HttpServerRequest.HttpServerRequest) =>
+  const answered = (door: AnyOp) => (request: HttpServerRequest.HttpServerRequest) =>
     Effect.gen(function* () {
       const input = yield* opening(door, request)
       const output = yield* call(door, input, request.url)
       return HttpServerResponse.jsonUnsafe(output)
     }).pipe(Effect.catchCause((cause) => Effect.succeed(badHttp(cause))))
 
-  const streamed = (door: AnyDoor) => (request: HttpServerRequest.HttpServerRequest) =>
+  const streamed = (door: AnyOp) => (request: HttpServerRequest.HttpServerRequest) =>
     Effect.gen(function* () {
       const input = yield* opening(door, request)
       const frames = Stream.callback<Frame>((queue) =>
@@ -142,7 +147,7 @@ export const capabilityDoors = (
     }).pipe(Effect.catchCause((cause) => Effect.succeed(badHttp(cause))))
 
   return {
-    /** The doors that answer once: TavernApi's `capabilities` group. */
+    /** The operations that answer once: TavernApi's `capabilities` group. */
     live: HttpApiBuilder.group(TavernApi, "capabilities", (h) => {
       // one handler a door, each the same: the group's type cannot follow a loop, so it is told
       type Raw = { request: HttpServerRequest.HttpServerRequest }
@@ -151,7 +156,7 @@ export const capabilityDoors = (
         handlers = handlers.handleRaw(door.name, ({ request }) => answered(door)(request))
       return handlers as never
     }),
-    /** The doors that stream, beside the contract. */
+    /** The operations that stream, beside the contract. */
     routes: all
       .filter((d) => d.streams)
       .map((door) =>

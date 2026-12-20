@@ -25,7 +25,8 @@ import { catalogSelectionHints, validateCatalogChanges } from "../state-catalog.
 import type { CompiledLogic } from "../state-check.ts"
 import { Catalog } from "../theater.ts"
 import { historyOf, type History } from "./engine.ts"
-import { CapabilityError, CodeSandbox, door, ModelRouter, sandboxedLogic, type ModelFailure } from "./env.ts"
+import { CapabilityError, CodeSandbox, ModelRouter, sandboxedLogic, type ModelFailure } from "./env.ts"
+import { defineOp } from "../catalog/op.ts"
 import { OffstageContext, offstageFor } from "./prompt.ts"
 import { NoteJson, TranscriptTurn } from "./transcript.ts"
 
@@ -218,10 +219,14 @@ export function executeRecord(
   })
 }
 
-export const recordDoor = /* @__PURE__ */ door({
+export const recordOp = /* @__PURE__ */ defineOp({
   name: "record",
-  about: "the state a scene leaves behind, read from established prose or facts",
+  title: "Record a scene's state",
+  description: "the state a scene leaves behind, read from established prose or facts",
   input: RecordInput,
   output: RecordOutput,
+  effects: { spendsModel: true },
+  tier: "deferred",
+  group: "story",
   run: executeRecord,
 })

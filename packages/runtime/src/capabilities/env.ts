@@ -9,7 +9,7 @@ import type { OnExchange } from "@effect-tavern/provider/src/exchange.ts"
 import type { StageOptions } from "@effect-tavern/provider/src/stage.ts"
 import { readFault } from "@effect-tavern/provider/src/fault.ts"
 import type { ConnectionError, NoModel } from "@effect-tavern/provider/src/providers.ts"
-import { Cause, Context, Effect, Option, Schema } from "effect"
+import { Context, Effect, Option, Schema } from "effect"
 import type { Line } from "../decision.ts"
 import type { Hat } from "../fragment.ts"
 import type { callsFor, Decided } from "../pipeline/calls.ts"
@@ -120,6 +120,7 @@ export class CodeSandbox extends Context.Service<
   }
 >()("tavern/CodeSandbox") {}
 
+/** The capability an operation belongs to: its name's first segment (catalog/op.ts). */
 export const CapabilityName = Schema.Literals([
   "world",
   "prompt",
@@ -130,6 +131,9 @@ export const CapabilityName = Schema.Literals([
   "theater",
   "dream",
   "divert",
+  "docs",
+  "cards",
+  "diagnostics",
 ])
 export type CapabilityName = typeof CapabilityName.Type
 
@@ -146,6 +150,10 @@ export class CapabilityError extends Schema.TaggedError<CapabilityError>()("tave
     "missing-established-facts",
     // a tavern called over the wire could not be reached, or what answered was no tavern (the SDK's remote)
     "unreachable",
+    // the caller's scope refused the call, or the person asked declined it (catalog/authorize.ts)
+    "denied",
+    // what the operation reads is not here: no incident bound, no port lent by this host
+    "unavailable",
   ]),
   message: Schema.String,
   fault: Schema.optionalKey(Schema.Unknown),
@@ -166,56 +174,12 @@ export const asCapabilityError =
     })
   }
 
-type Codec = Schema.Top & Schema.Constraint & Schema.ConstraintDecoder<unknown>
+/** A catalog operation's name: its capability, alone or followed by dotted segments (`world.act` is the world's). A
+ *  new namespace is one more `CapabilityName`, so a failure always names a capability the wire's error knows. */
+export type OpPath = CapabilityName | `${CapabilityName}.${string}`
 
-/** The capability a door belongs to: its name's first segment (`world/act` is the world's). */
-export const capabilityOf = (name: string): CapabilityName => name.split("/")[0] as CapabilityName
-
-/** A capability's door: its name on the wire (`POST /capabilities/<name>`) and on the command line (`tavern capability
- *  <name>`), one line for `--list`, its input and output schemas, and the capability itself, its failures read once
- *  as a `CapabilityError`. One that `streams` sends its prose as it is written (`delta` frames before the output).
- *  The input's schema reads JSON; `run` takes the same call with compiled handles where the capability does. */
-export interface Door<Name extends string = string, In extends Codec = Codec, I = In["Type"], O = unknown, R = never> {
-  readonly name: Name
-  readonly about: string
-  readonly input: In
-  readonly output: Schema.Top
-  readonly run: (input: I) => Effect.Effect<O, CapabilityError, R>
-  readonly streams?: true
-}
-
-/** Any door, as a table of them is read (its `run` called only with what its own `input` decoded). */
-export type AnyDoor = Door<string, Codec, never, unknown, ModelRouter>
-
-/** A door. Each call is marked `@__PURE__`: making a door runs nothing, so a bundle that opens no door of a capability
- *  (the prompt compiler, which reads only the documents) drops the capability's execution with it. */
-export const door = <
-  const Name extends string,
-  In extends Codec,
-  I,
-  O,
-  E extends ModelFailure | Rejected | CapabilityError,
-  R = never,
-  const S extends { readonly streams?: true } = Record<never, never>,
->(
-  // what the schema decodes is a call `run` takes
-  d: Omit<Door<Name, In, I, O, R>, "run"> &
-    S & { readonly run: (input: I) => Effect.Effect<O, E, R> } & (In["Type"] extends I
-      ? unknown
-      : { readonly "the input schema decodes what run cannot take": never }),
-): Door<Name, In, I, O, R> & S => ({
-  ...d,
-  run: (input) =>
-    Effect.suspend(() => d.run(input)).pipe(
-      Effect.mapError(asCapabilityError(capabilityOf(d.name))),
-      Effect.catchCause((cause) => {
-        const squashed = Cause.squash(cause)
-        return squashed instanceof Rejected || squashed instanceof CapabilityError
-          ? Effect.fail(asCapabilityError(capabilityOf(d.name))(squashed))
-          : Effect.failCause(cause)
-      }),
-    ),
-})
+/** The capability an operation belongs to: its name's first segment. */
+export const capabilityOf = (name: string): CapabilityName => name.split(".")[0] as CapabilityName
 
 type CapabilityCode = CapabilityError["code"]
 
