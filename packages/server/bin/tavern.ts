@@ -55,6 +55,7 @@ import { doctor } from "../src/cli/doctor.ts"
 import { Failed } from "../src/cli/failed.ts"
 import { already, showStatus, stop } from "../src/cli/lifecycle.ts"
 import { capabilityCommand } from "../src/cli/capability.ts"
+import { receiptsCommand } from "../src/cli/receipts.ts"
 import { fail, screenOf } from "../src/cli/say.ts"
 import { update } from "../src/cli/update.ts"
 import type { CliHost } from "../src/cli-host.ts"
@@ -849,6 +850,7 @@ const tree = (world: World) => {
       budgeting,
       playing,
       capabilityCommand(world, hosted, at),
+      receiptsCommand(world, hosted),
     ]),
     Command.withGlobalFlags([Json, Data, Server]),
   )

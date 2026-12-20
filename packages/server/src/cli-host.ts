@@ -18,6 +18,7 @@ import type { WindowBudget, WindowSetting } from "@effect-tavern/runtime/src/bud
 import type { CardRow, CardView, DepotRow, DepotView, Listing, StoryRow } from "@effect-tavern/runtime/src/library.ts"
 import type { ActiveContextView, Attach, NoteText, TurnDetail } from "@effect-tavern/runtime/src/projection.ts"
 import type { WireCommand } from "@effect-tavern/runtime/src/session-command.ts"
+import type { ReceiptView } from "@effect-tavern/runtime/src/catalog/receipt.ts"
 import { readTurnEvents } from "@effect-tavern/runtime/src/sse.ts"
 import { Cause, Effect } from "effect"
 import { HttpClient, HttpClientError, HttpClientResponse } from "effect/http"
@@ -87,6 +88,10 @@ export interface CliHost {
   /** A capability's door (`POST /capabilities/<name>`) on `input`, the JSON body as given; `query` names a route or a
    *  model. The response is the door's: JSON, or SSE for one that streams. */
   capability(name: string, input: string, query: Readonly<Record<string, string>>): Promise<Response>
+  /** The receipts the catalog's writes left (`GET /receipts`): a conversation's, a target's (`kind/id`), or all. */
+  receipts(query: { conversation?: string; target?: string }): Promise<{ readonly receipts: readonly ReceiptView[] }>
+  /** A write undone by its receipt (`POST /receipts/:id/undo`). */
+  undo(id: string): Promise<ReceiptView>
   /** Awaits in-process background motifs/dream tasks before exiting a CLI play run. */
   drain?(timeoutMs?: number): Promise<void>
   close(): void | Promise<void>
@@ -277,6 +282,8 @@ export const host = (wire: Wire): CliHost => {
       if (!response.ok) throw await answered(response)
       return response
     },
+    receipts: (query) => runApi(api.writes.receipts({ query })),
+    undo: (id) => runApi(api.writes.undo({ params: { id } })),
     submit: async (id, action, emit) => readEvents(await rawRequest("/", "POST", action, id), emit),
     attach: async (id, emit) => readEvents(await rawRequest("/turn", "GET", undefined, id), emit),
     stop: (id, runId) =>
