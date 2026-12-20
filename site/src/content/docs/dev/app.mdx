@@ -19,8 +19,19 @@ For installers and data locations, see [Install & Run](/start/).
 | Saves and applies the appearance | Light or dark must be decided before the first window opens |
 | Reloads the page | A phone may end the web view's process in the background |
 | Connects to outside services | This avoids CORS limits and supports streamed responses |
+| Lets outside agents in, on a desktop | An agent such as Claude Code or Codex can reach the running server |
 
 The client uses host features such as downloads and the clipboard through `packages/client/src/host.ts`. In a browser, it uses the browser's own features instead.
+
+## Outside agents
+
+On a desktop, **Settings → General → Local MCP access** turns on a listener at `http://127.0.0.1:<port>/mcp`. It is off by default. It shows the configuration to paste into a client, as JSON, a Claude Code command, or a Codex table, and copies it with the token. Renewing the token locks out every client given the old one.
+
+The listener binds 127.0.0.1 only. It lets a request in only when all four checks pass: the `Host` is the address it bound, an `Origin` is absent or its own, the body is at most 2 MiB, and the `Bearer` token matches. A web page cannot drive it, whether by posting across sites or by rebinding a name to 127.0.0.1. The port and token are kept in `preferences.json` and survive restarts.
+
+Go hands each request to the page and never holds the SQLite lock while it waits (`loopback_bridge.go`). The page runs the request through its own server and streams the answer back as it is written. If either side gives up, the other is told: a client that leaves cancels the request, and a page that fails or reloads cuts the response short. The server sees these requests marked `x-tavern-via: loopback`.
+
+Phones have no listener: an agent that could use one runs on a computer.
 
 ## Build and test
 
