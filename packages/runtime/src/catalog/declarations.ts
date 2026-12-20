@@ -2,7 +2,7 @@
 // tavern's own nouns (Card, Cond, Patch, ...) written by name and declared once however many operations take them, and,
 // asked for, their JSON Schemas with those nouns as shared `$defs`. Naming is structural: a type that renders exactly
 // as a noun is written as that noun, so naming never changes what a type admits. Browser-safe.
-import { Schema, SchemaAST, SchemaRepresentation } from "effect"
+import { Schema, SchemaAST, type SchemaIssue, SchemaRepresentation } from "effect"
 import { Card, LoreEntry } from "../card.ts"
 import { EstablishedScene } from "../capabilities/record.ts"
 import { OffstageContext, StoryRows, TurnInput } from "../capabilities/prompt.ts"
@@ -47,6 +47,34 @@ const NOUNS: readonly (readonly [string, Schema.Top, "document" | "term"])[] = [
 
 export const nounNames = NOUNS.map(([name]) => name)
 const documents = new Set(NOUNS.filter(([, , kind]) => kind === "document").map(([name]) => name))
+
+// An optional key or an annotation copies the AST node but keeps its fields or alternatives.
+const nounKey = (ast: SchemaAST.AST) =>
+  ast._tag === "Objects" ? ast.propertySignatures : ast._tag === "Union" ? ast.types : ast
+const byNode = new Map(NOUNS.map(([name, schema]) => [nounKey(schema.ast), name]))
+
+/** Name only types the failing input actually reached, so a caller can look them up directly. */
+export const inspectHint = (issue: SchemaIssue.Issue): string => {
+  const names = new Set<string>()
+  const add = (ast: SchemaAST.AST) => {
+    const name = byNode.get(nounKey(ast))
+    if (name) names.add(name)
+  }
+  const visit = (e: SchemaIssue.Issue) => {
+    if ("ast" in e) add(e.ast)
+    // A missing field has no AST of its own. Its enclosing struct knows the expected type.
+    if (e._tag === "Composite" && e.ast._tag === "Objects")
+      for (const child of e.issues)
+        if (child._tag === "Pointer" && child.issue._tag === "MissingKey") {
+          const field = e.ast.propertySignatures.find((p) => p.name === child.path[0])
+          if (field) add(field.type)
+        }
+    if ("issue" in e) visit(e.issue)
+    if ("issues" in e) e.issues.forEach(visit)
+  }
+  visit(issue)
+  return names.size ? `\nSee catalog.inspect({ names: ${JSON.stringify([...names])} }).` : ""
+}
 
 /** Schemas, encoded side, in one representation document: shared references, the nouns' roots after the schemas'. */
 const documentOf = (schemas: readonly Schema.Top[]) => {

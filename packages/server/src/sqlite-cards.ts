@@ -49,7 +49,7 @@ function cardWrite({ id, ...card }: Card, json: string, projected: Facets, origi
 const cardColumns = "id, title, summary, facets, origin"
 const cardListSql = `select ${cardColumns} from card order by title`
 const WORLD_PARTS = ["state", "logic", "storybook"] as const
-const cardIndexSql = `select id, title, summary, length(cast(json as blob)) as bytes, ${WORLD_PARTS.map(
+const cardIndexSql = `select id, title, summary, json_extract(facets, '$.exports') as exports, length(cast(json as blob)) as bytes, ${WORLD_PARTS.map(
   (part) => `json_type(json, '$.${part}') is not null as ${part}`,
 ).join(", ")} from card order by title`
 const cardRow = (r: Row): CardRow => ({
@@ -159,6 +159,9 @@ export const cardStore = (db: Database, released: (result: unknown) => void) => 
         ...(r["summary"] ? { summary: r["summary"] as string } : {}),
         bytes: r["bytes"] as number,
         world: WORLD_PARTS.filter((part) => r[part]),
+        ...(typeof r["exports"] === "string" && {
+          exports: JSON.parse(r["exports"]) as NonNullable<ShelfEntry["exports"]>,
+        }),
       })),
     row: (id: string): CardRow | undefined => {
       const r = q(`select ${cardColumns} from card where id = ?`).get(id) as Row | null

@@ -1,6 +1,6 @@
 // The workshop's operations over cards: a card checked whole by the gate the shelf itself uses (author.ts
 // `validateCard`: schema, rules, initial world, the card's code in the sandbox, lint), with a line for what that gate
-// does not run, and the narrate request a new story of a shelved card, or of a draft, would send first, as the host's
+// does not run, and the narrate request at an opening or simulated scene, as the host's
 // Prompt Tree previews it (its routing's model, hat and wire), for a model drafting or debugging a card in a conversation.
 import { Effect, Option, Schema } from "effect"
 import { validateCard } from "../author.ts"
@@ -9,6 +9,7 @@ import { CardId } from "../ids.ts"
 import { CapabilityError, CodeSandbox } from "../capabilities/env.ts"
 import { defineOp, shelfPort, type OpContext } from "./op.ts"
 import { DraftId, readDraft } from "./shelved-world.ts"
+import { PreviewScene } from "../preview-request.ts"
 import { PackUnder, PersonaUnder, RequestSize, requestSize } from "../preview-under.ts"
 
 /** A diagnostic of the card gate as the catalog answers it; `info` says what the gate did not look at. */
@@ -43,6 +44,8 @@ export const unchecked = (card: Card | undefined): Diagnostic[] =>
       ]
     : []
 
+export const LogicExports = Schema.Array(Schema.Literals(["normalize", "derive", "act"]))
+
 export const cardsValidateOp = /* @__PURE__ */ defineOp({
   name: "cards.validate",
   title: "Validate a card",
@@ -54,6 +57,7 @@ export const cardsValidateOp = /* @__PURE__ */ defineOp({
     errors: Schema.Int,
     warnings: Schema.Int,
     diagnostics: Schema.Array(Diagnostic),
+    exports: Schema.optionalKey(LogicExports),
   }),
   effects: {},
   tier: "direct",
@@ -63,7 +67,10 @@ export const cardsValidateOp = /* @__PURE__ */ defineOp({
         card,
         Option.isSome(sandbox) ? { preparePure: sandbox.value.preparePure } : undefined,
       )
-      return verdict([...checked.diagnostics, ...unchecked(checked.card)])
+      return {
+        ...verdict([...checked.diagnostics, ...unchecked(checked.card)]),
+        ...(checked.exports && { exports: checked.exports }),
+      }
     }),
 })
 
@@ -96,11 +103,12 @@ export const promptPreviewOp = /* @__PURE__ */ defineOp({
   name: "prompt.preview",
   title: "Preview a card's prompt",
   description:
-    "The narrate request a new story of a shelved card would send on its first turn, as the Prompt Tree shows it: after the card's first opening (or the one named), under the pack and persona a new story of it takes (the player's pick for this card, else their default), on the narrate model the routing names, in the hat that model wears and over its wire. Returns what it was compiled under (narrator; pack and persona, each with where it came from, or none and why), its size (tokens as the harness estimates them; the player's ceiling bounds only the recent transcript, at a first turn the opening alone, not the card or the rest of the request), the messages as they go out, the delivery tool when the hat delivers by tool (under wrap, its description carries the context), what the card left out and why, a refusal the wire would make, and diagnostics. No model is asked, so no lookup picks lore here. Name the card on the shelf by its id, or a draft by its own id (it is previewed as drafted, under the settings its card's id has); give the player's line to see it in place.",
+    "Preview a shelf card or draft under the player's pack, persona, narrator, hat and wire. Give input for the player's line. Choose opening (index, default first) or scene: pass the full state, events and already active knots from world.act, plus optional history (turns oldest first, increasing ids) instead of a greeting. Without activeKnots, pure diverts settle from the start knots. Returns messages, delivery tool (its description carries wrapped context), settings and sources, token estimates (ceiling applies to transcript only), omissions, wire errors and diagnostics. No model or lookup runs.",
   input: Schema.Struct({
     card: Schema.optionalKey(CardId),
     draft: Schema.optionalKey(DraftId),
     input: Schema.optionalKey(Schema.String),
+    scene: Schema.optionalKey(PreviewScene),
     /** The opening the story starts from, by its index among the card's greetings. */
     opening: Schema.optionalKey(Schema.Int.check(Schema.isGreaterThanOrEqualTo(0))),
   }),
@@ -118,7 +126,7 @@ export const promptPreviewOp = /* @__PURE__ */ defineOp({
   }),
   effects: {},
   tier: "direct",
-  run: ({ card, draft, input, opening }, ctx) =>
+  run: ({ card, draft, input, opening, scene }, ctx) =>
     Effect.gen(function* () {
       const shelf = yield* shelfPort("prompt.preview", ctx)
       const { id, candidate } = yield* previewed(ctx, card, draft)
@@ -126,6 +134,7 @@ export const promptPreviewOp = /* @__PURE__ */ defineOp({
         card: id,
         ...(candidate !== undefined && { candidate }),
         input: input ?? "",
+        ...(scene && { scene }),
         ...(opening !== undefined && { opening }),
       })
       if (!preview || preview.facet !== "card")

@@ -17,7 +17,7 @@ import { tokens } from "../src/catalog/docs.ts"
 import { ops } from "../src/catalog/registry.ts"
 import {
   assertNoCredentialOverlap,
-  putAt,
+  putAll,
   snapshotHash,
   undoStanding,
   valueAt,
@@ -79,6 +79,7 @@ describe("the write side's pure parts", () => {
   it("points into an array by index or by an entry's id, and names what it cannot find", () => {
     const lore: Schema.Json[] = [{ id: "tide", text: "Low." }, { id: "7", text: "Seven." }, { text: "No id." }]
     const card: Schema.Json = { lore }
+    const putAt = (v: Schema.Json, path: string, to?: Schema.Json) => putAll(v, [{ path, to }])
     expect(valueAt(card, "/lore/tide/text")).toBe("Low.")
     expect(valueAt(card, "/lore/1/text")).toBe("Seven.")
     expect(putAt(card, "/lore/tide/text", "High.")).toEqual({
@@ -92,6 +93,26 @@ describe("the write side's pure parts", () => {
       "/lore/storm: no entry has the id storm; append with /lore/-",
     )
     expect(() => putAt(card, "/lore/9/text", "Far.")).toThrow("not an index")
+  })
+
+  it("groups nested edits on the original entries, keeping escaped names and collecting bad paths by input index", () => {
+    const card = { lore: [{ id: "a" }, { id: "b/c", variants: [{ id: "x" }, { id: "y" }] }] } as const
+    const bad: number[] = []
+    const edited = putAll(
+      card,
+      [
+        { path: "/lore/0" },
+        { path: "/lore/b~1c/variants/x" },
+        { path: "/lore/1/variants/1/text", to: "High." },
+        { path: "/lore/1/variants/-", to: { id: "z" } },
+        { path: "/lore/1/variants/missing/text", to: "oops" },
+        { path: "/lore/b~1c/id/field", to: "oops" },
+      ],
+      (index) => bad.push(index),
+    )
+    expect(bad).toEqual([4, 5])
+    expect(edited).toEqual({ lore: [{ id: "b/c", variants: [{ id: "y", text: "High." }, { id: "z" }] }] })
+    expect(card.lore).toHaveLength(2)
   })
 
   it("hashes a snapshot by its content, never its key order, and stands an undo on it", () => {
@@ -238,6 +259,9 @@ describe("the manual", () => {
       expect(nowhere).toMatchObject({ code: "rejected" })
       const list = yield* run<{ pages: { id: string }[] }>("docs.list", { lang: "en" })
       expect(list.pages.map((p) => p.id)).toContain("skill/card-author")
+      const localized = yield* run<{ pages: { id: string }[] }>("docs.list", { lang: "zh" })
+      expect(localized.pages.map((p) => p.id)).toContain("skill/card-author/schema")
+      expect(localized.pages.every((p) => p.id.startsWith("zh/") || p.id.startsWith("skill/"))).toBe(true)
     }),
   )
 })

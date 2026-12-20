@@ -12,6 +12,7 @@ import {
 } from "../decision.ts"
 import { polishEchoEnabled } from "../pipeline/motifs.ts"
 import {
+  ECHO_MIN_TURNS,
   Entry,
   FLOOR,
   guideOf,
@@ -44,8 +45,11 @@ export const PolishInput = Schema.Struct({
   polish: Schema.optionalKey(PolishConfig),
   /** The card's guard lines, names filled: each is judged per paragraph when a decision model is bound. */
   guard: Schema.optionalKey(Schema.Array(Schema.String)),
-  /** The prose of the last scenes before this one (at most five are read), for the cross-scene echo scan. */
-  recentProse: Schema.optionalKey(Schema.Array(Schema.String)),
+  recentProse: Schema.optionalKey(
+    Schema.Array(Schema.String).annotate({
+      description: `Previous scenes' prose, oldest first. Echo needs at least ${ECHO_MIN_TURNS} nonempty scenes in the last five.`,
+    }),
+  ),
   /** Proper names an echo never counts: characters, entry titles. */
   echoWhitelist: Schema.optionalKey(Schema.Array(Schema.String)),
   /** Imagery the recent scenes kept reaching for (a story's motifs): judged and named to the rewrite. */

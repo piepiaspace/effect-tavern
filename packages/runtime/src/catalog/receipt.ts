@@ -101,54 +101,86 @@ const isObject = (v: Schema.Json | undefined): v is JsonObject =>
   v !== null && typeof v === "object" && !Array.isArray(v)
 const isIndex = (s: string) => /^(?:0|[1-9]\d*)$/.test(s)
 /** The entry `seg` names in an array: its index, or the one entry whose `id` is `seg` (-1: none). */
-const entryOf = (at: readonly Schema.Json[], seg: string): number =>
+const entryOf = (at: readonly (Schema.Json | undefined)[], seg: string): number =>
   isIndex(seg) ? Number(seg) : at.findIndex((e) => isObject(e) && e["id"] === seg)
 
 /** The value at `pointer`; undefined when nothing is there. */
 export const valueAt = (value: Schema.Json | undefined, pointer: string): Schema.Json | undefined => {
   let at = value
   for (const seg of segmentsOf(pointer)) {
-    if (Array.isArray(at)) at = at[entryOf(at, seg)]
+    if (Array.isArray(at)) at = seg === "-" ? undefined : at[entryOf(at, seg)]
     else if (isObject(at)) at = Object.hasOwn(at, seg) ? at[seg] : undefined
     else return undefined
   }
   return at
 }
 
-/** `value` with `next` put at `pointer` (undefined: what is there taken out), copied along the path; missing objects on
- *  the way are made. An array index may be its length (or `-`) to append; anything else past an array's end, or a
- *  path through a string or a number, throws, naming the path. */
-export const putAt = (
+/** A set addresses the snapshot as read. Group siblings by the actual key at each level, so an id and its index
+ *  meet, and remove array entries only after their siblings have been edited. Appends take successive new slots. */
+export const putAll = (
   value: Schema.Json | undefined,
-  pointer: string,
-  next: Schema.Json | undefined,
-  resolved?: (string | number)[],
+  changes: readonly { path: string; to?: Schema.Json }[],
+  invalid: (index: number, message: string) => void = (_, message) => {
+    throw new RangeError(message)
+  },
 ): Schema.Json | undefined => {
-  const go = (at: Schema.Json | undefined, segs: readonly string[], done: string): Schema.Json | undefined => {
-    if (!segs.length) return next
-    const [seg, ...rest] = segs
-    const here = `${done}/${seg}`
-    if (Array.isArray(at)) {
-      const i = seg === "-" ? at.length : entryOf(at, seg)
-      if (i < 0) throw new RangeError(`${here}: no entry has the id ${seg}; append with ${done}/-`)
-      if (i > at.length || (i === at.length && rest.length))
-        throw new RangeError(`${here}: not an index of an array of ${at.length}`)
-      resolved?.push(i)
-      const inner = go(at[i], rest, here)
-      const copy = [...at]
-      if (inner === undefined) copy.splice(i, 1)
-      else copy[i] = inner
-      return copy
+  const edits = changes.map(({ path, to }, index) => ({ path, to, index, parts: segmentsOf(path) }))
+  const groupBy = <K>(entries: typeof edits, keyOf: (e: (typeof edits)[number]) => K | undefined) => {
+    const groups = new Map<K, typeof edits>()
+    for (const e of entries) {
+      const key = keyOf(e)
+      if (key === undefined) continue
+      const siblings = groups.get(key)
+      if (siblings) siblings.push(e)
+      else groups.set(key, [e])
     }
-    if (at !== undefined && !isObject(at)) throw new RangeError(`${done || "/"}: holds no fields`)
-    const obj: Record<string, Schema.Json> = Object.fromEntries(Object.entries(at ?? {}))
-    resolved?.push(seg)
-    const inner = go(obj[seg], rest, here)
-    if (inner === undefined) delete obj[seg]
-    else obj[seg] = inner
-    return obj
+    return groups
   }
-  return go(value, segmentsOf(pointer), "")
+  const go = (at: Schema.Json | undefined, group: typeof edits, path: (string | number)[]): Schema.Json | undefined => {
+    const depth = path.length
+    const leaf = group.find((e) => e.parts.length === depth)
+    if (leaf) {
+      if (group.length === 1) return leaf.to
+      const place = pointerOf(path) || "the whole value"
+      const inner = group.find((e) => e.parts.length > depth)
+      throw new RangeError(
+        inner
+          ? `${inner.path} lies inside ${place}, which this write also sets: set one of them`
+          : `${place} is named twice: name each place once`,
+      )
+    }
+    if (Array.isArray(at)) {
+      const copy: (Schema.Json | undefined)[] = [...at]
+      const slots = groupBy(group, (e) => {
+        const seg = e.parts[depth]
+        const i = seg === "-" ? copy.length : entryOf(copy, seg)
+        if (i < 0) {
+          invalid(e.index, `${pointerOf([...path, seg])}: no entry has the id ${seg}; append with ${pointerOf(path)}/-`)
+          return undefined
+        }
+        if (i > copy.length || (i === copy.length && e.parts.length > depth + 1)) {
+          invalid(e.index, `${pointerOf([...path, seg])}: not an index of an array of ${copy.length}`)
+          return undefined
+        }
+        if (i === copy.length) copy.push(e.to)
+        return i
+      })
+      for (const [i, siblings] of slots) copy[i] = go(at[i], siblings, [...path, i])
+      return copy.filter((v) => v !== undefined)
+    }
+    if (at !== undefined && !isObject(at)) {
+      for (const e of group) invalid(e.index, `${pointerOf(path) || "/"}: holds no fields`)
+      return at
+    }
+    const obj = new Map(Object.entries(at ?? {}))
+    for (const [key, siblings] of groupBy(group, (e) => e.parts[depth])) {
+      const inner = go(obj.get(key), siblings, [...path, key])
+      if (inner === undefined) obj.delete(key)
+      else obj.set(key, inner)
+    }
+    return Object.fromEntries(obj)
+  }
+  return edits.length ? go(value, edits, []) : value
 }
 
 /** One place a write changes: what was there and what is now (a side absent: nothing there). */

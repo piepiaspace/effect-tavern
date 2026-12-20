@@ -9,7 +9,7 @@ import { catalogsOf, resolve, resolveWithTrace, type Resolved, type ResolvedTrac
 import { makeLore, namedLore, type Lore } from "./lore.ts"
 import { expand } from "./names.ts"
 import { cardLogicSource, compileState, StateError, type CompiledState } from "./state.ts"
-import { compileCardLogic, type CompiledLogic, type PureInvoker } from "./state-check.ts"
+import { compileCardLogic, logicExports, type CompiledLogic, type PureInvoker } from "./state-check.ts"
 import type { Catalog, Theater } from "./theater.ts"
 import { tokens } from "./tokens.ts"
 import type { ViewSpec } from "./frontend/schema.ts"
@@ -18,10 +18,12 @@ export const facets = (
   card: Card,
   personaLines = [card.persona?.name, card.persona?.text].filter(Boolean),
   compiled: CompiledState = compileState(card.state),
+  logic?: CompiledLogic,
 ) => ({
   hasPlayerCharacter: card.hasPlayerCharacter !== false,
   fields: compiled.listFields().some((f) => !f.annotations.hidden),
   logic: !!card.logic,
+  ...(logic && { exports: logicExports(logic) }),
   theaters: !!card.theaters?.length,
   lore: card.lore.length > 0,
   openings: card.greetings.length > 1,
@@ -39,8 +41,8 @@ export type Facets = ReturnType<typeof facets>
 
 const digest = (value: unknown) => bytesToHex(sha256(utf8ToBytes(canonicalJson(value))))
 
-const cardMeta = (card: Card, compiled: CompiledState) => {
-  const f = facets(card, [card.persona?.name, card.persona?.text].filter(Boolean), compiled)
+const cardMeta = (card: Card, compiled: CompiledState, logic?: CompiledLogic) => {
+  const f = facets(card, undefined, compiled, logic)
   return {
     id: card.id,
     title: card.title ?? card.id,
@@ -107,7 +109,7 @@ export const prepareCard = (
   return {
     card,
     bytes,
-    meta: cardMeta(card, state),
+    meta: cardMeta(card, state, logic),
     greetings: card.greetings.map(shownGreeting),
     fiction: card.fiction.map(({ id, label, when }) => ({ id, label, when })),
     views: card.views ?? [],

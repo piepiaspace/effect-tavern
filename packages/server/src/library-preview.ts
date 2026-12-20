@@ -25,7 +25,7 @@ import type { shelf } from "./shelf.ts"
 import type { StoryHead } from "./sqlite-view.ts"
 
 type Assumed = Pick<Extract<PreviewRequest, { facet: "card" }>, keyof typeof PreviewAssumed>
-const decodePreviewRequest = Schema.decodeUnknownSync(PreviewRequest)
+const decodePreviewRequest = Schema.decodeUnknownSync(PreviewRequest, { onExcessProperty: "error" })
 
 /** `row` and `session` find a story the way every request does; `resolveRows` is the library's pick rule. */
 export const previewer =
@@ -98,6 +98,7 @@ export const previewer =
                 cardId,
                 rows,
                 packNames: packNamesOf(rows),
+                ...(req.scene && { scene: req.scene }),
                 ...(req.greetingIndex !== undefined && { greetingIndex: req.greetingIndex }),
                 ...(req.fields !== undefined && { fields: req.fields }),
                 ...(req.events !== undefined && { events: req.events }),

@@ -1,8 +1,10 @@
 // What the catalog's operations may read and write on this host, lent per call (runtime catalog/op.ts `OpPorts`): the
 // shelf as listed, a shelved card with the player's rows on it, as a new story of it would read them, and the request
-// its first turn would send as the Prompt Tree previews it (library-preview.ts); the settings and assets as the
+// an opening or simulated scene would send as the Prompt Tree previews it (library-preview.ts); the settings and assets as the
 // targets of a write, their receipts and the card drafts (sqlite-writes.ts), a card's write through the shelf so its
 // prepared form follows. No port reads a secret.
+import { CapabilityError } from "@effect-tavern/runtime/src/capabilities/env.ts"
+import { Rejected } from "@effect-tavern/runtime/src/rejected.ts"
 import type { OpPorts } from "@effect-tavern/runtime/src/catalog/op.ts"
 import { snapshotHash } from "@effect-tavern/runtime/src/catalog/receipt.ts"
 import { TargetRefused, type WritePorts } from "@effect-tavern/runtime/src/catalog/writes.ts"
@@ -64,18 +66,25 @@ export const catalogPorts = (
 ): OpPorts => ({
   cards: {
     list: () => Effect.sync(() => cards.index()),
-    preview: ({ card, candidate, input, opening }) =>
-      Effect.sync(() => {
+    preview: ({ card, candidate, input, opening, scene }) =>
+      Effect.suspend(() => {
         try {
-          return preview({
-            facet: "card",
-            cardId: card,
-            ...(candidate !== undefined && { candidateCard: candidate }),
-            input: { text: input },
-            ...(opening !== undefined && { greetingIndex: opening }),
-          })
+          return Effect.succeed(
+            preview({
+              facet: "card",
+              cardId: card,
+              ...(candidate !== undefined && { candidateCard: candidate }),
+              input: { text: input },
+              ...(opening !== undefined && { greetingIndex: opening }),
+              ...(scene && { scene }),
+            }),
+          )
         } catch (e) {
-          if (e instanceof PreviewError && e.code === "no-card") return undefined
+          if (e instanceof PreviewError && e.code === "no-card") return Effect.succeed(undefined)
+          if (e instanceof Rejected)
+            return Effect.fail(
+              new CapabilityError({ capability: "prompt", code: "rejected", message: "prompt.preview: " + e.message }),
+            )
           throw e
         }
       }),

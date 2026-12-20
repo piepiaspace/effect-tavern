@@ -7,7 +7,7 @@ import type { CallContext } from "../src/catalog/authorize.ts"
 import { catalogDoors } from "../src/catalog/codemode.ts"
 import { declare } from "../src/catalog/declarations.ts"
 import { execute } from "../src/catalog/execute.ts"
-import { catalog } from "../src/catalog/registry.ts"
+import { catalog, ops } from "../src/catalog/registry.ts"
 import { opsFor } from "../src/catalog/surfaces.ts"
 import { bunPreparePure, bunRunCodeModeEffect } from "../support/sandbox.ts"
 
@@ -74,6 +74,7 @@ describe("catalog doors", () => {
       expect(size(all)).toBeLessThan(17_000)
       const narrateAlone = yield* inspect({ names: ["prompt.narrate"] })
       const offstageAlone = yield* inspect({ names: ["prompt.offstage"] })
+      expect(offstageAlone.operations[0].input).toMatch(/recentProse.*Echo needs at least 3 nonempty scenes/)
       expect(size(narrateAlone)).toBeLessThan(3_000)
       expect(size(offstageAlone)).toBeLessThan(5_000)
       for (const noun of ["Card", "StateSpec", "Storybook"]) {
@@ -185,6 +186,26 @@ describe("catalog doors", () => {
           Exit.isSuccess,
         )
   })
+
+  it.effect("input errors name all missing fields and point to the affected declarations", () =>
+    Effect.gen(function* () {
+      const op = ops["prompt.narrate"]
+      const hat = {
+        deliver: "tool",
+        toolChoice: "force",
+        wrap: true,
+        narrate: { tail: [{ role: "assistant", text: "「" }] },
+      }
+      const bad = yield* Effect.flip(execute(op, { ...op.example, hat }, owner))
+      expect(bad.message).toContain('["hat"]["id"]')
+      expect(bad.message).toContain('["hat"]["name"]')
+      expect(bad.message).toContain('catalog.inspect({ names: ["Hat"] })')
+      const empty = yield* Effect.flip(execute(op, {}, owner))
+      expect(empty.message).toContain('catalog.inspect({ names: ["Card","TurnInput"] })')
+      const plain = yield* Effect.flip(execute(ops["docs.search"], {}, owner))
+      expect(plain.message).not.toContain("catalog.inspect")
+    }),
+  )
 
   it.effect("a script that throws on a host's refusal says which calls ran and how each ended", () =>
     Effect.gen(function* () {

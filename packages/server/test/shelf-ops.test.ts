@@ -36,7 +36,8 @@ const opened = async () => {
 }
 /** What these calls answer, as far as the test reads it. */
 interface Answer {
-  readonly cards: readonly { id: string; title: string; bytes: number; world: string[] }[]
+  readonly exports?: string[]
+  readonly cards: readonly { id: string; title: string; bytes: number; world: string[]; exports?: string[] }[]
   readonly card: { lore: { id: string }[] }
   readonly message: string
   readonly state: unknown
@@ -73,8 +74,11 @@ test("the shelf is listed by what an agent picks a card by, and a world is read 
       title: "灯塔",
       bytes: byId["light"].bytes,
       world: ["state", "logic"],
+      exports: ["act"],
     })
     assert.equal(byId[lifeOfPi.id].title, lifeOfPi.title)
+    assert.deepEqual(byId[lifeOfPi.id].exports, ["normalize", "derive"])
+    assert.deepEqual((await call("cards.validate", { card: light })).body.exports, ["act"])
     assert.ok(byId[lifeOfPi.id].bytes > 10_000)
 
     const missing = await call("cards.read", { card: "ferry" })

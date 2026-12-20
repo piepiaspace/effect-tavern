@@ -100,7 +100,7 @@ export const configProposeOp = /* @__PURE__ */ defineOp({
   name: "config.propose",
   title: "Propose a settings change",
   description:
-    "Work out a change of one setting (the routing, a provider's fields other than its key, headers and proxy, a hat, a pack, a persona) without making it: each place to change as a JSON Pointer into the setting's value as config.read gives it by id (/stages/narrate/model, /models/0/effort, /deliver) and the value to put there (leave value out to take the field out), with one line saying why for the player. Answers whether it would pass the setting's checks, what it changes, and the proposal to hand to config.apply as it is.",
+    "Preview edits to routing, a provider (except its key, headers and proxy), a hat, pack or persona. Give each JSON Pointer once against the value config.read returned, with value to set it or no value to remove it. Address array entries by id or index (/models/main/effort, /models/0/effort), append with /models/-. Give one line explaining why. Returns validation problems, the diff and a proposal to pass to config.apply.",
   input: Schema.Struct({
     target: SettingRef,
     revision: Schema.optionalKey(ObjectId),
@@ -141,7 +141,7 @@ export const configApplyOp = /* @__PURE__ */ defineOp({
   name: "config.apply",
   title: "Change a setting",
   description:
-    "Make a change config.propose worked out (pass its proposal as it is), or one written by hand: the target, the revision it was read at, each place with what it holds now (from; leave from out where nothing is there yet, since null is a value) and what to put there (to; leave to out to take the field out), and one line saying why for the player. Refused when the setting moved since it was read, when a from is not what its place holds (the refusal says what it holds), or when a change touches a key. Leaves a receipt the player can undo.",
+    "Apply a config.propose proposal unchanged, or give target, revision, changes and a one-line reason. Name each JSON Pointer once against the original revision (array id or index, - to append). Give from for the existing value, to for its replacement. Omit from for a new place or to for removal. Null is a value. Refuses stale revisions, mismatched from values and credential changes. Leaves an undoable receipt.",
   input: SettingWrite,
   output: Schema.Struct({ receipt: MutationReceipt, changes: Schema.Array(Change), revision: ObjectId }),
   effects: { mutatesAsset: true },
@@ -155,7 +155,7 @@ export const receiptsListOp = /* @__PURE__ */ defineOp({
   name: "receipts.list",
   title: "List the receipts",
   description:
-    "The writes left with a receipt, newest first, each with what it changed and whether it can be undone now (undoable; conflict: the setting changed since; undone). In a conversation, its own; name a target for that setting's.",
+    "Settings writes and opened edits to existing cards, newest first, with changes and standing (undoable, conflict if changed since, undone). Installing a new card leaves no receipt. In chat, only this conversation's receipts. Optionally filter by target.",
   input: Schema.Struct({
     target: Schema.optionalKey(TargetRef),
     limit: Schema.optionalKey(Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 100 }))),

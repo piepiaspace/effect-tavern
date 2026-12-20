@@ -21,7 +21,7 @@ import {
   assertNoCredentialOverlap,
   diffValues,
   JsonPointer,
-  putAt,
+  putAll,
   ROUTING_ID,
   snapshotHash,
   TargetRef,
@@ -302,30 +302,10 @@ export const PlannedWrite = Schema.Struct({
 })
 export type PlannedWrite = typeof PlannedWrite.Type
 
-/** A write that names one place twice, or a place and another inside it, would have its later change stand silently
- *  over the earlier: refused, naming the pair. */
-export const overlapping = (op: OpPath, paths: readonly string[]) => {
-  for (const [i, b] of paths.entries())
-    for (const a of paths.slice(0, i)) {
-      const [outer, inner] = b.startsWith(`${a}/`) ? [a, b] : [b, a]
-      if (a === b)
-        return Effect.fail(fail(op, "rejected", `${a || "the whole value"} is named twice: name each place once`))
-      if (inner.startsWith(`${outer}/`))
-        return Effect.fail(
-          fail(
-            op,
-            "rejected",
-            `${inner} lies inside ${outer || "the whole value"}, which this write also sets: set one of them`,
-          ),
-        )
-    }
-  return Effect.void
-}
-
-/** `changes` put on `current`; a path that cannot be walked is a rejection naming it. */
-const applied = (op: OpPath, current: Schema.Json, changes: readonly { path: string; to?: Schema.Json }[]) =>
+/** Walk the same set for a draft, a proposal and a hand-written application. Drafts collect every bad path. */
+export const applied = (op: OpPath, ...args: Parameters<typeof putAll>) =>
   Effect.try({
-    try: () => changes.reduce<Schema.Json | undefined>((v, c) => putAt(v, c.path, c.to), current) ?? null,
+    try: () => putAll(...args) ?? null,
     catch: (e) => fail(op, "rejected", e instanceof Error ? e.message : String(e)),
   })
 
@@ -338,10 +318,6 @@ export const plan = (
   set: readonly { readonly path: string; readonly value?: Schema.Json }[],
 ) =>
   Effect.gen(function* () {
-    yield* overlapping(
-      op,
-      set.map((s) => s.path),
-    )
     const { value: current } = yield* readTarget(op, ports, target)
     const changes = set.map((s) => ({ path: s.path, to: s.value }))
     const after = yield* applied(op, current, changes)
@@ -382,15 +358,12 @@ export const applyWrite = (
   Effect.gen(function* () {
     const ports = yield* writePorts(op, ctx)
     const { target, revision, changes, summary } = write
-    yield* overlapping(
-      op,
-      changes.map((c) => c.path),
-    )
     yield* assertNoCredentialOverlap(op, summary, undefined)
     const { value: current } = yield* readTarget(op, ports, target)
     const now = snapshotHash(current)
     if (now !== revision)
       return yield* fail(op, "conflict", `${nameOf(target)} stands at ${now}, not ${revision}: read it again`)
+    const after = yield* applied(op, current, changes)
     const moved = changes.flatMap((c) => {
       const found = valueAt(current, c.path)
       const at = c.path || "the whole value"
@@ -401,7 +374,6 @@ export const applyWrite = (
       ]
     })
     if (moved.length) return yield* fail(op, "rejected", moved.join("; "))
-    const after = yield* applied(op, current, changes)
     yield* assertNoCredentialOverlap(op, after, current, target.kind === "provider")
     const checked = yield* checkTarget(ports, target, after)
     if (checked.problems.length || checked.value === undefined)

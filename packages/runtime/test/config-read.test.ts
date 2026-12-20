@@ -24,6 +24,7 @@ const HAT = { id: "relay-hat", name: "Relay hat", deliver: "text" }
 const PACK = { id: "pack-1", name: "基础写作包", entries: [] }
 const ROUTING = { default: { provider: "vendor", model: "main" }, stageHats: { narrate: "relay-hat" } }
 const routing = { kind: "routing", id: ROUTING_ID } as const
+const provider = { kind: "provider", id: "vendor" } as const
 
 const setup = () => {
   const host = settingsHost({ routing: ROUTING, providers: [VENDOR], hats: [HAT], packs: [PACK] })
@@ -55,6 +56,74 @@ it.effect("with no ids: the routing whole and an index of the rest; named: those
     const missing = yield* Effect.flip(configReadOp.run({ ids: ["routing", "vendr"] }, ctx))
     assert.equal(missing.code, "rejected")
     assert.equal(missing.message, "config.read: no setting vendr: config.read with no ids lists them all")
+  }),
+)
+
+it.effect("proposal and hand-written application resolve id, index and append aliases alike", () =>
+  Effect.gen(function* () {
+    const ctx = setup()
+    const revision = (yield* configReadOp.run({ ids: ["vendor"] }, ctx)).targets[0].revision
+    const write = { target: provider, revision, summary: "Update the model list" }
+    yield* Effect.forEach(
+      [
+        ["/models/main/effort", "/models/0/effort", /named twice/],
+        ["/models/0", "/models/main/effort", /lies inside/],
+        ["/models/-", "/models/2", /named twice/],
+        ["/models/-", "/models/extra/effort", /lies inside/],
+      ] as const,
+      ([a, b, reason]) =>
+        Effect.gen(function* () {
+          const set = [
+            { path: a, value: { id: "extra" } },
+            { path: b, value: "low" },
+          ]
+          const proposal = yield* Effect.flip(configProposeOp.run({ ...write, set }, ctx))
+          const application = yield* Effect.flip(
+            applyWrite("config.apply", ctx, {
+              ...write,
+              changes: set.map(({ path, value }) => ({ path, to: value })),
+            }),
+          )
+          assert.match(proposal.message, reason)
+          assert.match(application.message, reason)
+        }),
+    )
+    const added = yield* configProposeOp.run(
+      {
+        ...write,
+        set: [
+          { path: "/models/-", value: { id: "third" } },
+          { path: "/models/-", value: { id: "fourth" } },
+        ],
+      },
+      ctx,
+    )
+    assert.ok(added.proposal, added.problems.join())
+    yield* applyWrite("config.apply", ctx, added.proposal)
+    const next = yield* configProposeOp.run(
+      {
+        target: provider,
+        summary: write.summary,
+        set: [
+          { path: "/models/spare" },
+          { path: "/models/2/id", value: "replacement" },
+          { path: "/models/third/effort", value: "low" },
+          { path: "/models/3" },
+          { path: "/models/-", value: { id: "last" } },
+        ],
+      },
+      ctx,
+    )
+    assert.ok(next.proposal, next.problems.join())
+    assert.equal(next.proposal.changes[1].from, "third")
+    yield* applyWrite("config.apply", ctx, next.proposal)
+    const final = yield* configReadOp.run({ ids: ["vendor"] }, ctx)
+    assert.ok("value" in final.targets[0])
+    assert.deepEqual((final.targets[0].value as { models: unknown }).models, [
+      { id: "main" },
+      { id: "replacement", effort: "low" },
+      { id: "last" },
+    ])
   }),
 )
 

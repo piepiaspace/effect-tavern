@@ -3,7 +3,7 @@ import { decodeCard, drawn, type Card } from "./card.ts"
 import type { Rows } from "./layer.ts"
 import { lint, schemaDiagnostics, type Diagnostic } from "./lint.ts"
 import { cardLogicSource, compileState, fieldLabel, StateError, type CompiledState } from "./state.ts"
-import { checkCardLogicEffect, compileCardLogic, type PureInvoker } from "./state-check.ts"
+import { checkCardLogicEffect, compileCardLogic, logicExports, type PureInvoker } from "./state-check.ts"
 import { fields, openings, view } from "./view.ts"
 
 const CARD_ID = /^[\p{L}\p{N}_.-]+$/u
@@ -19,8 +19,9 @@ export const cardIdError = (id: string): string | undefined =>
 export const validateCard = (
   value: unknown,
   options?: { readonly preparePure?: (source: string) => PureInvoker },
-): { card?: Card; diagnostics: Diagnostic[] } => {
+): { card?: Card; diagnostics: Diagnostic[]; exports?: ReturnType<typeof logicExports> } => {
   let card: Card | undefined
+  let logic: ReturnType<typeof compileCardLogic> | undefined
   const diagnostics: Diagnostic[] = []
   try {
     const idError =
@@ -29,7 +30,6 @@ export const validateCard = (
         : undefined
     if (idError) diagnostics.push({ rule: "schema", level: "error", path: "id", message: idError })
     card = decodeCard(value)
-    let logic: ReturnType<typeof compileCardLogic> | undefined
     if (card.logic) {
       if (!options?.preparePure) {
         diagnostics.push({
@@ -80,7 +80,7 @@ export const validateCard = (
   } catch (e) {
     diagnostics.push(...schemaDiagnostics(e))
   }
-  return { card, diagnostics }
+  return { card, diagnostics, ...(logic && { exports: logicExports(logic) }) }
 }
 
 export const checkValue = (

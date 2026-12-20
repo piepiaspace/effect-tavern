@@ -10,10 +10,18 @@ export interface PureInvoker {
   readonly exports?: ReadonlySet<string>
 }
 
+export const ACT_CONTRACT =
+  "export function act(state, action, { random }) returns { state, events?: string[], narrative?: string | string[] }"
+
 export interface LogicActResult {
   readonly state: Schema.Json
   readonly events?: readonly string[]
   readonly narrative?: readonly string[]
+}
+
+export const logicExports = (logic: CompiledLogic) => {
+  const enabled = { normalize: logic.hasNormalize, derive: logic.hasDerive, act: logic.hasAct }
+  return (["normalize", "derive", "act"] as const).filter((name) => enabled[name])
 }
 
 export interface CompiledLogic {
@@ -57,7 +65,7 @@ export const compileCardLogic = (source: string, preparePure: (src: string) => P
       const out = invoke("act", [state, action], seed !== undefined ? { seed } : undefined)
       if (!out || typeof out !== "object" || Array.isArray(out) || !("state" in out)) {
         throw new StateError({
-          message: "card.logic.act must return an object of shape { state, events? }",
+          message: `card.logic.act must return an object with state. ${ACT_CONTRACT}.`,
         })
       }
       const rec = out as Record<string, Schema.Json>

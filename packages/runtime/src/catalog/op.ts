@@ -13,6 +13,7 @@ import type { Card } from "../card.ts"
 import type { CardId, StoryId } from "../ids.ts"
 import type { Rows } from "../layer.ts"
 import type { LibraryChange } from "../outside.ts"
+import type { PreviewScene } from "../preview-request.ts"
 import type { PreviewNarrateResult } from "../preview.ts"
 import {
   asCapabilityError,
@@ -61,6 +62,8 @@ export interface ShelfEntry {
   readonly bytes: number
   /** The parts of a world it declares. */
   readonly world: readonly ("state" | "logic" | "storybook")[]
+  /** Absent when the shelf has no compiled metadata for this revision. */
+  readonly exports?: readonly ("normalize" | "derive" | "act")[]
 }
 
 /** The host's stores, lent as narrow ports: each reads one thing, and none reads a secret. A port the host does not lend
@@ -69,8 +72,8 @@ export interface OpPorts {
   readonly cards?: {
     readonly read: (id: CardId) => Effect.Effect<ShelvedCard | undefined>
     readonly list: () => Effect.Effect<readonly ShelfEntry[]>
-    /** The narrate request a new story of the card would send first, as the host's Prompt Tree previews it: at an
-     *  opening (the first unless named), under the routing's narrate model, the hat it wears and its wire. None when
+    /** The narrate request a card would send, as the host's Prompt Tree previews it: at an
+     *  opening or supplied scene, under the routing's narrate model, the hat it wears and its wire. None when
      *  the shelf holds no such card. */
     readonly preview: (request: {
       readonly card: CardId
@@ -79,7 +82,8 @@ export interface OpPorts {
       readonly candidate?: Schema.Json
       readonly input: string
       readonly opening?: number
-    }) => Effect.Effect<PreviewNarrateResult | undefined>
+      readonly scene?: PreviewScene
+    }) => Effect.Effect<PreviewNarrateResult | undefined, CapabilityError>
   }
   /** The player's settings and assets as targets of a write, their receipts and the card drafts (writes.ts). */
   readonly writes?: WritePorts

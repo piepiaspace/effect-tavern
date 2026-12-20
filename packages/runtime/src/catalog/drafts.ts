@@ -14,20 +14,18 @@ import { validateCard } from "../author.ts"
 import { CapabilityError, CodeSandbox } from "../capabilities/env.ts"
 import { CardId, ObjectId } from "../ids.ts"
 import { bundleAssetPaths } from "../media.ts"
-import { Diagnostic, unchecked, verdict } from "./cards.ts"
+import { Diagnostic, LogicExports, unchecked, verdict } from "./cards.ts"
 import { defineOp, shelfPort, type OpContext } from "./op.ts"
 import {
   assertNoCredentialOverlap,
   Change,
   diffValues,
   JsonPointer,
-  pointerOf,
-  putAt,
   snapshotHash,
   type ReceiptView,
 } from "./receipt.ts"
 import { DraftId, readDraft } from "./shelved-world.ts"
-import { CardDraft, overlapping, receiptView, replaceTarget, writePorts } from "./writes.ts"
+import { applied, CardDraft, receiptView, replaceTarget, writePorts } from "./writes.ts"
 
 const refused = (op: "cards.list" | "cards.read" | "cards.draft" | "cards.discard", message: string) =>
   Effect.fail(new CapabilityError({ capability: "cards", code: "rejected", message: `${op}: ${message}` }))
@@ -68,7 +66,7 @@ export const cardsListOp = /* @__PURE__ */ defineOp({
   name: "cards.list",
   title: "List the shelf and the drafts",
   description:
-    "The cards on the shelf, each with its id, title and summary, its size in bytes (what cards.read answers with), and the parts of a world it declares (state, logic, storybook), which world.act, world.patch, world.holds and world.story read by the card's id. Then the drafts made in this conversation (every draft, outside one), newest first, each with its id, the card it edits, and the card it became once the player opened it: cards.read, prompt.preview and the world operations take a draft by that id.",
+    "Shelf cards with id, title, summary, bytes and world parts. Logic exports list callable hooks (world.act requires act). If not indexed, cards.validate reports them. Recent drafts in this conversation follow, newest first, with the card edited or opened. Pass card or draft by id to cards.read, prompt.preview and world operations.",
   // no field at all: an empty Struct would let any object through
   input: Schema.Record(Schema.String, Schema.Never),
   output: Schema.Struct({
@@ -79,6 +77,7 @@ export const cardsListOp = /* @__PURE__ */ defineOp({
         summary: Schema.optionalKey(Schema.String),
         bytes: Schema.Int,
         world: Schema.Array(Schema.Literals(["state", "logic", "storybook"])),
+        exports: Schema.optionalKey(LogicExports),
       }),
     ),
     drafts: Schema.Array(DraftEntry),
@@ -215,19 +214,13 @@ export const cardsDraftOp = /* @__PURE__ */ defineOp({
       }
       let raw: Json
       if (edit) {
-        let patched = from
-        const paths: string[] = []
-        edit.set.forEach(({ path, value }, i) => {
-          try {
-            const resolved: (string | number)[] = []
-            patched = putAt(patched, path, value, resolved)
-            paths.push(pointerOf(resolved))
-          } catch (e) {
-            refuse(`edit.set.${i}`, e instanceof Error ? e.message : String(e))
-          }
-        })
+        const patched = yield* applied(
+          "cards.draft",
+          from,
+          edit.set.map(({ path, value }) => ({ path, to: value })),
+          (i, message) => refuse(`edit.set.${i}`, message),
+        )
         if (problems.length) return answer()
-        yield* overlapping("cards.draft", paths)
         if (!isCard(patched)) {
           refuse("edit.set", "the edit leaves no card: a card is an object")
           return answer()

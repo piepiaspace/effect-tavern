@@ -310,8 +310,8 @@ export const derivedFor = (core: TurnMemoCore, assembly: Assembly, budget: () =>
   ): Paths => {
     const along = preSettled ?? settledAlong(path)
     const lastSettled = along.at(-1)
-    const baseState = lastSettled?.state ?? compiled.initial
-    const state = atState ?? baseState
+    const baseState = lastSettled ? lastSettled.state : compiled.initial
+    const state = atState === undefined ? baseState : atState
     if (!lore.length) return { ...scope(state), lore: {} }
     return gatedFrom(gatePrefix(path, along), state, baseState, extra)
   }
@@ -445,12 +445,12 @@ export const derivedFor = (core: TurnMemoCore, assembly: Assembly, budget: () =>
         if (!book) return []
         const settled = along()
         if (!path.length) {
-          const sc = gated(path, [], openState ?? compiled.initial, settled)
+          const sc = gated(path, [], openState, settled)
           return settlePureDiverts(book, knotTable(book).start, sc, gateEvents ?? [])
         }
         const ids = knotPrefix(book, path, settled)
         if (openState !== undefined || gateEvents !== undefined) {
-          const sc = gated(path, [], openState ?? last().state, settled)
+          const sc = gated(path, [], openState, settled)
           return settlePureDiverts(book, ids, sc, gateEvents ?? last().events)
         }
         return ids

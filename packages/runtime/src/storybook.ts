@@ -164,6 +164,19 @@ export const checkStorybook = (spec: StorybookSpec): StorybookDiagnostic[] => {
 export const startKnots = (spec: StorybookSpec): readonly KnotId[] =>
   spec.knots.filter((k) => k.kind === "start").map((k) => k.id)
 
+/** A caller may omit the active set to use the start knots, never invent a knot or empty the set. */
+export const activeKnotProblem = (spec: StorybookSpec | undefined, given: readonly KnotId[]): string | undefined => {
+  if (!spec) return "requires a storybook"
+  if (!given.length)
+    return "is empty, but a storybook always has a knot active: pass the activeKnots the last call returned, or leave it out to start from the start knots"
+  const known = spec.knots.map((k) => k.id)
+  const unknown = given.filter((id) => !known.includes(id))
+  if (unknown.length)
+    return `names ${unknown.join(", ")}, not a knot of this storybook: its knots are ${known.join(", ")}`
+  if (new Set(given).size !== given.length) return "names a knot twice"
+  return undefined
+}
+
 /** All `when` conditions on a storybook's knots and diverts, with their lint paths. */
 export const storybookConds = (spec?: StorybookSpec): [string, Cond][] =>
   (spec?.knots ?? []).flatMap((k): [string, Cond][] => [

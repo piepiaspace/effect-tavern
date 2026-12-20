@@ -1,7 +1,7 @@
 import { withLoreOffers } from "./lore-delivery.ts"
 import { compileNarrate } from "./capabilities/prompt.ts"
 import { traceSource } from "./capabilities/prompt-parts.ts"
-import { CardId, NodeId, type ResourceId, type StoryId, entryResourceId } from "./ids.ts"
+import { CardId, type NodeId, type ResourceId, type StoryId, entryResourceId } from "./ids.ts"
 // The design-time Prompt Tree preview (facets: hat, card, story). Real play and `previewNarrate` assemble the narrate
 // document through PromptCompiler's `compileNarrate` (capabilities/prompt.ts), so head (<standing_context>,
 // <fiction>), hat, history, turn and tail are identical.
@@ -30,7 +30,7 @@ import { type Hat } from "./fragment.ts"
 import { type Input, type Turn } from "./journal.ts"
 import { type PackEntry, type Rows } from "./layer.ts"
 import { type Disclosure, type Lore } from "./lore.ts"
-import { expand, expandInput, unfilled, type Names } from "./names.ts"
+import { expand, expandInput, unfilled } from "./names.ts"
 import { conditionChildren, unlockPath, unlocks } from "./paths.ts"
 import { boundaryIndex } from "./projection.ts"
 import { windowBudget, type WindowBudget, type WindowView } from "./budget.ts"
@@ -38,6 +38,8 @@ import { evaluateCondition, labels } from "./phrase.ts"
 import { packUnder, personaUnder, type PackUnder, type PersonaUnder } from "./preview-under.ts"
 import { echoEnabled } from "./pipeline/motifs.ts"
 import { applyPatch, fieldLabel, getAtPointer, type FieldKind } from "./state.ts"
+import type { PreviewScene } from "./preview-request.ts"
+import { previewScene, staticGreetingTurn } from "./preview-scene.ts"
 import { projectedStorybook } from "./storybook.ts"
 import type { Schema } from "effect"
 import {
@@ -127,6 +129,7 @@ export interface PreviewDiagnostic {
     | "invalid_read"
     | "unfilled_holes"
     | "layer_dropped"
+    | "simulated_scene"
   message: string
   detail?: string
   holes?: readonly string[]
@@ -154,6 +157,7 @@ export type PreviewNarrateInput = {
       cardId?: CardId
       rows: Rows
       packNames?: Readonly<Record<string, string>>
+      scene?: PreviewScene
       greetingIndex?: number | null
       fields?: Record<string, Schema.Json>
       events?: readonly string[]
@@ -226,10 +230,11 @@ export type PreviewNarrateResult = PreviewCut &
         facet: "card"
         under: { pack: PackUnder; persona: PersonaUnder } // what a new story of the card takes, or none and why
         opening: {
+          state?: Schema.Json // the full trial state, absent in player-facing summaries
           greetings: readonly { index: number; label: string; noteOnly: boolean }[]
           greetingIndex: number | null
           eventOptions: readonly string[]
-          window: WindowView // the recent transcript's window the first turn is narrated over: the opening alone
+          window: WindowView // the opening or supplied transcript under the player's window budget
         }
       })
     | (PreviewCardPart & {
@@ -284,38 +289,6 @@ const eventOptions = (card: Card): string[] => {
   }
   for (const [, c] of cardConds(card)) collect(c)
   return [...events]
-}
-
-export const staticGreetingTurn = (
-  card: Card,
-  names: Names,
-  greetingIndex: number,
-): {
-  turn?: Turn
-  patches?: (typeof card.greetings)[number]["patches"]
-  events?: (typeof card.greetings)[number]["events"]
-  note?: string
-} => {
-  const g = card.greetings[greetingIndex]
-  if (!g) return {}
-  const note = g.note?.trim() ? expand(g.note, names) : ""
-  if (g.text?.trim() && !note) {
-    const text = expand(g.text, names)
-    const turn: Turn = {
-      id: NodeId.make(0),
-      parent: null,
-      seed: 0,
-      input: { text: "" },
-      read: [],
-      deliveries: [],
-      proseStatus: "supplied",
-      reply: [{ type: "text", text }],
-      ...((g.patches?.length || g.events?.length) && { pre: { patches: g.patches ?? [], events: g.events ?? [] } }),
-      theaters: {},
-    }
-    return { turn }
-  }
-  return { patches: g.patches, events: g.events, note: note || undefined }
 }
 
 const lookupReachable = (
@@ -384,9 +357,10 @@ export const previewNarrate = (opts: PreviewNarrateInput): PreviewNarrateResult 
     label: shownGreeting(g).text.split("\n")[0]?.slice(0, 60) || `Opening ${index + 1}`,
     noteOnly: !!g.note?.trim(),
   }))
-  const greetingIndex = !opening
-    ? null
-    : opening.greetingIndex === null
+  const scene = opening?.scene && previewScene(opening.scene, opening, card, compiledState)
+  if (scene) diagnostics.push({ level: "info", code: "simulated_scene", message: scene.note })
+  const greetingIndex =
+    !opening || scene || opening.greetingIndex === null
       ? null
       : card.greetings[opening.greetingIndex ?? 0]
         ? (opening.greetingIndex ?? 0)
@@ -398,6 +372,9 @@ export const previewNarrate = (opts: PreviewNarrateInput): PreviewNarrateResult 
   let greetingNote: string | undefined
   if (story) {
     basePath = story.storyPath
+  } else if (scene) {
+    basePath = scene.path
+    openingEvents = scene.events
   } else if (greetingIndex !== null) {
     const sgt = staticGreetingTurn(card, R.names, greetingIndex)
     if (sgt.turn) basePath = [sgt.turn]
@@ -413,8 +390,14 @@ export const previewNarrate = (opts: PreviewNarrateInput): PreviewNarrateResult 
     ? { ...rawInput, note: [greetingNote, rawInput.note?.trim() && rawInput.note].filter(Boolean).join("\n\n") }
     : rawInput
 
-  const here = derived.at(basePath)
-  const openedState: Schema.Json = openingPatches?.length ? applyPatch(here.state, openingPatches) : here.state
+  // A transcript gives us the same deterministic window as a story. It carries no world transitions.
+  const transcript = derived.at(basePath)
+  const here = scene ? derived.at([]) : transcript
+  const openedState: Schema.Json = scene
+    ? scene.state
+    : openingPatches?.length
+      ? applyPatch(here.state, openingPatches)
+      : here.state
   const applyOverrides = (base: Schema.Json, overrides?: Record<string, Schema.Json>): Schema.Json => {
     if (!overrides) return base
     let cur = base
@@ -516,15 +499,15 @@ export const previewNarrate = (opts: PreviewNarrateInput): PreviewNarrateResult 
     echoEnabled(RT.resolved.polish?.echo) && basePath.at(-1)?.motifs?.length ? basePath.at(-1)!.motifs : undefined
   const activeStorybook = projectedStorybook(
     card.storybook,
-    here.activeKnots(overriddenState, gateEvents),
+    scene?.activeKnots ?? here.activeKnots(overriddenState, gateEvents),
     s1Context,
     gateEvents,
     RT.resolved.names,
   )
 
   // The turns before the window's cut, one row for them all (it grows with the story, a row a turn would)
-  const { view } = here.window()
-  const outside = story ? basePath.slice(boundary).slice(0, view.cut.outside) : []
+  const { view } = transcript.window()
+  const outside = story || scene ? basePath.slice(boundary).slice(0, view.cut.outside) : []
   const [firstOutside, lastOutside] = [outside[0], outside.at(-1)]
   if (firstOutside && lastOutside) {
     const label = firstOutside === lastOutside ? `#${firstOutside.id}` : `#${firstOutside.id}–#${lastOutside.id}`
@@ -549,7 +532,7 @@ export const previewNarrate = (opts: PreviewNarrateInput): PreviewNarrateResult 
       cadence: "session", // narrate runs inside a turn (pipeline/run.ts)
     },
     state: s1Context,
-    history: here.history(),
+    history: transcript.history(),
     told: latest([...resident, ...deliveries]),
     ...(activeStorybook.length && { storybook: activeStorybook }),
     stateText: compiledState.newsStateText(overriddenState),
@@ -858,7 +841,13 @@ export const previewNarrate = (opts: PreviewNarrateInput): PreviewNarrateResult 
     ...part,
     facet: "card",
     under: { pack: packUnder(rows), persona: personaUnder(card, rows) },
-    opening: { greetings: greetingsMeta, greetingIndex, eventOptions: eventOptions(card), window: view },
+    opening: {
+      state: overriddenState,
+      greetings: greetingsMeta,
+      greetingIndex,
+      eventOptions: eventOptions(card),
+      window: view,
+    },
   }
 }
 

@@ -14,15 +14,17 @@ import {
   fieldMeta,
   JsonPatchOp,
   StateError,
+  StateValue,
   StateSpec,
   type CompiledState,
 } from "../state.ts"
 import { landOp } from "../state-authority.ts"
-import type { CompiledLogic } from "../state-check.ts"
+import { ACT_CONTRACT, type CompiledLogic } from "../state-check.ts"
 import { actSeed } from "../turn-fold.ts"
 import {
   KnotId,
   KnotKind,
+  activeKnotProblem,
   planDiverts,
   projectedKnots,
   settleDiverts,
@@ -90,15 +92,7 @@ export const validateSetFieldPatches = (
   return { patches: kept, state: compiledState.validate(landed) }
 }
 
-// An unconstrained JSON schema ({}) is treated as a string by some tool adapters.
-const CurrentState = Schema.Union([
-  Schema.JsonObject,
-  Schema.Array(Schema.Json),
-  Schema.String,
-  Schema.Finite,
-  Schema.Boolean,
-  Schema.Null,
-]).annotate({
+const CurrentState = StateValue.annotate({
   description:
     'Current state matching stateSpec.schema. Pass the JSON value directly, e.g. {"n":2}, not serialized text. Leave it out for the initial state.',
 })
@@ -290,15 +284,8 @@ const startingFrom = (
   const refused = (message: string) =>
     Effect.fail(new CapabilityError({ capability: "world", code: "rejected", message: `activeKnots ${message}` }))
   if (given === undefined) return Effect.succeed(startKnots(spec))
-  if (!given.length)
-    return refused(
-      "is empty, but a storybook always has a knot active: pass the activeKnots the last call returned, or leave it out to start from the start knots",
-    )
-  const known = spec.knots.map((k) => k.id)
-  const unknown = given.filter((id) => !known.includes(id))
-  return unknown.length
-    ? refused(`names ${unknown.join(", ")}, not a knot of this storybook: its knots are ${known.join(", ")}`)
-    : Effect.succeed(given)
+  const problem = activeKnotProblem(spec, given)
+  return problem ? refused(problem) : Effect.succeed(given)
 }
 
 /** Where a storybook stands at a state, and why: pure diverts settled from the knots given (the start knots when none
@@ -377,7 +364,11 @@ export const actIn = (
     const { compiled, logic } = world
     if (!logic?.hasAct)
       return Effect.fail(
-        new CapabilityError({ capability: "world", code: "rejected", message: "card.logic.act is not declared" }),
+        new CapabilityError({
+          capability: "world",
+          code: "rejected",
+          message: `card.logic.act is not declared. ${ACT_CONTRACT}.`,
+        }),
       )
     const book = input.storybook
     return Effect.flatMap(book ? startingFrom(book, input.activeKnots) : Effect.succeed([]), (knots) =>

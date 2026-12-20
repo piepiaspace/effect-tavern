@@ -70,6 +70,16 @@ export const JsonPatchOp = Schema.Union([
 export type JsonPatchOp = typeof JsonPatchOp.Type
 export const JsonPatchSchema = Schema.Array(JsonPatchOp)
 
+// An unconstrained JSON schema ({}) is treated as a string by some tool adapters.
+export const StateValue = /* @__PURE__ */ Schema.Union([
+  Schema.JsonObject,
+  Schema.Array(Schema.Json),
+  Schema.String,
+  Schema.Finite,
+  Schema.Boolean,
+  Schema.Null,
+])
+
 export const StateSpec = Schema.Struct({ schema: Schema.Record(Schema.String, Schema.Unknown), initial: Schema.Json })
 export type StateSpec = typeof StateSpec.Type
 export const CardLogic = Schema.Union([Schema.String, Schema.Struct({ source: Schema.String })])

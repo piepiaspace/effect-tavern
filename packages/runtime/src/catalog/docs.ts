@@ -210,7 +210,8 @@ export const docsReadOp = /* @__PURE__ */ defineOp({
 export const docsListOp = /* @__PURE__ */ defineOp({
   name: "docs.list",
   title: "The manual's pages",
-  description: "Every page of the manual with its id, title, one-line description and section headings.",
+  description:
+    "Manual pages by id, title, description and headings. Both languages include the shared English skill/card-author pages. Read any id with docs.read.",
   input: Schema.Struct({ lang: Schema.optionalKey(Lang) }),
   output: Schema.Struct({
     pages: Schema.Array(
@@ -227,7 +228,7 @@ export const docsListOp = /* @__PURE__ */ defineOp({
   run: ({ lang }) =>
     Effect.map(corpus, (pages) => ({
       pages: pages
-        .filter((p) => !lang || p.lang === lang)
+        .filter((p) => !lang || p.lang === lang || p.id.startsWith("skill/"))
         .map((p) => ({
           id: p.id,
           title: p.title,

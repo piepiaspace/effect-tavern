@@ -5,6 +5,7 @@ import { CapabilityError, type OpPath } from "./env.ts"
 import { defineOp, type OpContext } from "../catalog/op.ts"
 import { fromShelf, onShelf, type WorldCall } from "../catalog/shelved-world.ts"
 import { StorybookSpec } from "../storybook.ts"
+import { ACT_CONTRACT } from "../state-check.ts"
 import {
   actIn,
   compileWorld,
@@ -66,8 +67,7 @@ const storyNamed = (world: CompiledWorld, input: Over<typeof WorldStoryOpInput.T
 export const worldActOp = /* @__PURE__ */ defineOp({
   name: "world.act",
   title: "Act in a world",
-  description:
-    "Run a player action through card logic for its patch, events and resulting state and knots. Pass the returned state, actCount and activeKnots to continue.",
+  description: `Run a player action through card.logic: ${ACT_CONTRACT}. Pass the returned state, actCount and activeKnots to continue.`,
   input: onShelf(WorldActInput),
   output: WorldActOutput,
   effects: {},

@@ -164,7 +164,7 @@ describe("Tier 2 card.logic.act deterministic mechanics loop", () => {
     assert.ok(S.timelineNode(root.id).events?.includes("jackpot"))
   })
 
-  it("recovers from card.over when logic.act restores state and validates { state, events? } strictly", () => {
+  it("recovers from card.over when logic.act restores state and validates its result strictly", () => {
     const hpCard: Card = {
       id: CardId.make("hp-recovery"),
       title: "HP Recovery",
@@ -206,7 +206,7 @@ describe("Tier 2 card.logic.act deterministic mechanics loop", () => {
 
     assert.throws(
       () => committed(S.perform({ kind: "act", node: root.id, action: { type: "bare" } })),
-      /\{ state, events\? \}/,
+      /act\(state, action, \{ random \}\).*\{ state, events\?: string\[\], narrative\?: string \| string\[\] \}/,
     )
     assert.throws(
       () => committed(S.perform({ kind: "act", node: root.id, action: { type: "bad_events" } })),

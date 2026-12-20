@@ -4,6 +4,7 @@
 import { Context, Effect, Schema } from "effect"
 import { CapabilityError, capabilityOf, stripUndefined } from "../capabilities/env.ts"
 import { authorizeAndAudit, type CallContext } from "./authorize.ts"
+import { inspectHint } from "./declarations.ts"
 import type { LibraryChange } from "../outside.ts"
 import type { CatalogOp } from "./op.ts"
 
@@ -35,13 +36,13 @@ type Op<R> = GuardedOp<R>
 
 /** The operation's input read from a caller's JSON: exactly its schema's fields, a key it does not name refused. */
 export const decodeInput = (op: Pick<CatalogOp, "name" | "input">, raw: unknown) =>
-  Schema.decodeUnknownEffect(op.input, { onExcessProperty: "error" })(stripUndefined(raw ?? {})).pipe(
+  Schema.decodeUnknownEffect(op.input, { onExcessProperty: "error", errors: "all" })(stripUndefined(raw ?? {})).pipe(
     Effect.mapError(
       (e) =>
         new CapabilityError({
           capability: capabilityOf(op.name),
           code: "rejected",
-          message: `${op.name}: ${e.message}`,
+          message: `${op.name}: ${e.message}${inspectHint(e.issue)}`,
         }),
     ),
   )
