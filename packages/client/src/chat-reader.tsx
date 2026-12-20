@@ -89,6 +89,7 @@ const Composer = () => {
             <Tip
               class="icon chat-draft-mode"
               label={t(assistant() ? "chat.mode.toPlayground" : "chat.mode.toAgent")}
+              aria-label={t("chat.mode.agent")}
               aria-pressed={assistant() ? "true" : "false"}
               onClick={() => setDraftSettings(tab().id, { mode: assistant() ? "playground" : "agent" })}
             >

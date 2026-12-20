@@ -14,7 +14,11 @@ import type {
   ChatSettingsPatch,
   ChatTurn,
 } from "@effect-tavern/runtime/src/chat.ts"
-import { normalizeChatSettings, normalizeChatSettingsPatch } from "@effect-tavern/runtime/src/chat.ts"
+import {
+  normalizeChatSettings,
+  normalizeChatSettingsPatch,
+  storedChatSettings,
+} from "@effect-tavern/runtime/src/chat.ts"
 import { chatRunStart, foldChatRun } from "@effect-tavern/runtime/src/chat-fold.ts"
 import type {
   ChatFailure,
@@ -345,7 +349,7 @@ export const begin = (input: ChatInput, settings: ChatSettings, opened: (id: Sto
   registry.set(failure, null)
   registry.set(live, null)
   registry.set(held, null)
-  const s = normalizeChatSettings(settings)
+  const s = storedChatSettings(settings)
   const first = { tab, text: input.text, settings: s, opened }
   opening.set(tab, first)
   registry.set(outgoing, input.text)
