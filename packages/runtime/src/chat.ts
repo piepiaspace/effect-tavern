@@ -7,6 +7,8 @@
 import { Schema } from "effect"
 import { HatId, ModelId, NodeId, ObjectId, ProviderId, StoryId } from "./ids.ts"
 import { WindowSetting } from "./budget.ts"
+import { Fault } from "@effect-tavern/provider/src/fault.ts"
+import { IncidentEvidence } from "./catalog/evidence.ts"
 
 export const EffortLevel = Schema.Literals(["off", "low", "medium", "high", "max"])
 export type EffortLevel = typeof EffortLevel.Type
@@ -15,6 +17,7 @@ export const ChatModelPair = Schema.Struct({
   provider: ProviderId,
   model: ModelId,
 })
+export type ChatModelPair = typeof ChatModelPair.Type
 
 /** 显式采样覆盖：未调整的旋钮必须保持 undefined（JSON 省略），绝不塞 0.7/1.0 默认值。 */
 export const ChatSampling = Schema.Struct({
@@ -29,6 +32,14 @@ export type ChatSampling = typeof ChatSampling.Type
 export const ChatScopePreset = Schema.Literals(["readonly", "workspace", "admin"])
 export type ChatScopePreset = typeof ChatScopePreset.Type
 
+/** 能力目录（catalog/registry.ts）的工具组：每个 `CatalogOp` 恰属一组。`docs` 内置说明书；`diagnostics` 只读事件单冻结的现场；
+ *  `workshop` 制卡与单次试跑（校验、提示词预览、polish）；`story` #348 的原子叙事能力。 */
+export const ToolGroup = Schema.Literals(["docs", "diagnostics", "workshop", "story"])
+export type ToolGroup = typeof ToolGroup.Type
+/** 会话可启用的组：目录工具组，外加 `codeMode`（QuickJS 沙箱内以 `host.*` 调用整份目录）。 */
+export const ChatToolGroup = Schema.Literals([...ToolGroup.literals, "codeMode"])
+export type ChatToolGroup = typeof ChatToolGroup.Type
+
 /** 宿主持有的排障事件单授权与冻结现场（M2）：绝不放入用户/Agent 可 PATCH 的 ChatSettings（防伪造 conversationId 越权读其他故事），
  *  且在点击「在自由对话中分析」建局瞬间即固化失败调用 seq 与脱敏 requestShape 快照，不受后续重试或 sqlite-calls 200 节点淘汰影响。 */
 export const ChatIncidentGrant = Schema.Struct({
@@ -37,8 +48,8 @@ export const ChatIncidentGrant = Schema.Struct({
   callSeq: Schema.optionalKey(Schema.Int),
   phase: Schema.optionalKey(Schema.String),
   boundAt: Schema.Int,
-  /** 建局瞬间拍下的脱敏失败骨架（requestShape + wireError + 当时路由/Hat 摘要）。 */
-  frozenEvidence: Schema.Json,
+  /** 建局瞬间拍下的脱敏失败骨架（requestShape + 上游错误 + 当时路由/Hat 摘要；catalog/incident.ts `freezeIncident`）。 */
+  frozenEvidence: IncidentEvidence,
 })
 export type ChatIncidentGrant = typeof ChatIncidentGrant.Type
 
@@ -54,8 +65,8 @@ export const ChatSettings = Schema.Struct({
   hat: Schema.optionalKey(Schema.NullOr(HatId)),
   /** 可选：用户主动为该会话设定的近期原文 token 软上限；默认缺省（不裁切完整历史）。 */
   window: Schema.optionalKey(WindowSetting),
-  /** 启用的内置能力组（如 "docs" | "diagnostics" | "workshop" | "codeMode"）及外部 HTTP MCP ID（M2/M5）。 */
-  enabledToolGroups: Schema.optionalKey(Schema.Array(Schema.String)),
+  /** 启用的内置能力组（`ChatToolGroup`）及外部 HTTP MCP ID（M2/M5）。 */
+  enabledToolGroups: Schema.optionalKey(Schema.Array(ChatToolGroup)),
   externalMcpIds: Schema.optionalKey(Schema.Array(Schema.String)),
   scope: Schema.optionalKey(ChatScopePreset),
 })
@@ -73,7 +84,7 @@ export const ChatSettingsPatch = Schema.Struct({
   sampling: Schema.optionalKey(Schema.NullOr(ChatSampling)),
   hat: Schema.optionalKey(Schema.NullOr(HatId)),
   window: Schema.optionalKey(Schema.NullOr(WindowSetting)),
-  enabledToolGroups: Schema.optionalKey(Schema.NullOr(Schema.Array(Schema.String))),
+  enabledToolGroups: Schema.optionalKey(Schema.NullOr(Schema.Array(ChatToolGroup))),
   externalMcpIds: Schema.optionalKey(Schema.NullOr(Schema.Array(Schema.String))),
   scope: Schema.optionalKey(Schema.NullOr(ChatScopePreset)),
 })
@@ -90,6 +101,49 @@ export const CHAT_SETTING_KEYS = [
   "externalMcpIds",
   "scope",
 ] as const satisfies readonly (keyof ChatSettings & keyof ChatSettingsPatch)[]
+
+type Mutable<T> = { -readonly [K in keyof T]: T[K] }
+/** Settings in their one stored shape: nothing that means "inherit" or "unsent" is kept (a null pair or hat, a blank
+ *  system prompt, an empty sampling or tool list, no ceiling), so `{}` is the naked default and equal settings are
+ *  equal JSON. Each setting is read alone, so a patch normalizes key by key (`normalizeChatSettingsPatch`). */
+export const normalizeChatSettings = (s: ChatSettings): ChatSettings => {
+  const out: Mutable<ChatSettings> = {}
+  if (s.model) out.model = s.model
+  if (s.systemPrompt?.trim()) out.systemPrompt = s.systemPrompt
+  if (s.effort !== undefined) out.effort = s.effort
+  const sampling: Mutable<ChatSampling> = Object.fromEntries(
+    Object.entries(s.sampling ?? {}).filter(([, v]) => v !== undefined),
+  )
+  if (sampling.stopSequences && !sampling.stopSequences.length) delete sampling.stopSequences
+  if (Object.keys(sampling).length) out.sampling = sampling
+  if (s.hat) out.hat = s.hat
+  if (s.window && s.window.ceiling !== null) out.window = s.window
+  if (s.enabledToolGroups?.length) out.enabledToolGroups = s.enabledToolGroups
+  if (s.externalMcpIds?.length) out.externalMcpIds = s.externalMcpIds
+  if (s.scope !== undefined) out.scope = s.scope
+  return out
+}
+
+/** A patch in the stored shape: a value that normalizes to nothing (a blank prompt, an empty list) takes its setting
+ *  off, as null does. What every store applies, so the server's SQL and a session in memory leave the same settings. */
+export const normalizeChatSettingsPatch = (patch: ChatSettingsPatch): ChatSettingsPatch => {
+  const out: Record<string, unknown> = {}
+  for (const key of CHAT_SETTING_KEYS) {
+    const value = patch[key]
+    if (value === undefined) continue
+    out[key] = value === null ? null : (normalizeChatSettings({ [key]: value })[key] ?? null)
+  }
+  return out
+}
+
+/** The settings after a patch, normalized. */
+export const applyChatSettingsPatch = (s: ChatSettings, patch: ChatSettingsPatch): ChatSettings => {
+  const next: Record<string, unknown> = { ...s }
+  for (const [key, value] of Object.entries(normalizeChatSettingsPatch(patch)))
+    if (value === null) delete next[key]
+    else next[key] = value
+  return normalizeChatSettings(next)
+}
 
 /** 冻结在每个新生成 ChatTurn 节点上的【解析后实际生效】运行配置快照，支撑同父节点改参分叉 A/B 实验。
  *  注：v35 迁移来的旧历史节点允许缺省 `run`（UI 如实显示历史运行配置未记录，绝不伪造回填）。 */
@@ -178,6 +232,7 @@ export type ChatStepFact = typeof ChatStepFact.Type
 
 /** 包含 `truncated`（上游输出长度/过滤截断但保留已生成部分），兼顾实时运行与旧 RP 节点无损迁移。 */
 export const ChatTurnStatus = Schema.Literals(["pending", "generated", "supplied", "stopped", "failed", "truncated"])
+export type ChatTurnStatus = typeof ChatTurnStatus.Type
 
 export const ChatInput = Schema.Struct({
   text: Schema.String,
@@ -198,6 +253,9 @@ export const ChatTurn = Schema.Struct({
   run: Schema.optionalKey(ChatRunSnapshot),
   /** 有序执行步：M1 纯对话即单元素 `[{ parts: [...] }]`；M2 开启工具后自然扩展多步，零迁移成本！ */
   steps: Schema.Array(ChatStepFact),
+  /** Why a `failed` turn failed, or what cut a `truncated` one short, as the upstream said it (masked, no stack): a fact
+   *  of the node, still read after the call log has let the call go. */
+  fault: Schema.optionalKey(Fault),
 })
 export type ChatTurn = typeof ChatTurn.Type
 

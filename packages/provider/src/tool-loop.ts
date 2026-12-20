@@ -1,16 +1,10 @@
 // The tool loop (#352): the one execution core of every multi-step native tool run, RP's offstage stages and free chat
-// alike. Each step is one streamed request (tool-step.ts); the loop tells what streams, runs the calls the model made in
-// order under the caller's authorization, and reads every result back to the model in the next request. Tools operate
+// alike. Each step is one streamed request (tool-step.ts; tool-deliver.ts when a hat delivers the reply through its own
+// tool); the loop tells what streams, runs the calls the model made in order (who may run one is the tool's own to say,
+// a refusal its result coded `denied`), and reads every result back to the model in the next request. Tools operate
 // on caller-owned staging; completion validates that staging but never commits it: persistence belongs to the runtime.
 import type { ToolSet } from "ai"
 import { Effect, Option, Queue, Stream } from "effect"
-import {
-  ApprovalHandlerRef,
-  approvalId,
-  type PendingApproval,
-  type ToolAuthorization,
-  type ToolCallRequest,
-} from "./approval.ts"
 import { cacheFor, zoned, zoneOf } from "./cache.ts"
 import {
   contentFilterMessage,
@@ -22,19 +16,22 @@ import {
   type Model,
 } from "./call.ts"
 import type { Usage } from "./fault.ts"
-import { checkProtocolCompatibility } from "./protocol.ts"
+import { checkProtocolCompatibility, ProtocolConflict } from "./protocol.ts"
 import {
   ToolLoopError,
   type LoopStep,
   type ToolLoopOptions,
   type StepCall,
+  type ToolCallRequest,
   type ToolCallStatus,
   type ToolLoopEvent,
   type ToolLoopOutcome,
   type ToolTrace,
 } from "./tool-events.ts"
-import { streamStep, type StepToolCall } from "./tool-step.ts"
-import { runTool, type ToolResult } from "./tools.ts"
+import { deliveredStep } from "./tool-deliver.ts"
+import { streamStep, type StepEvent, type StepToolCall, type Streamed } from "./tool-step.ts"
+import { toolCallStatus, toolResultOutput, type ToolResult } from "./tool-result.ts"
+import { runTool } from "./tools.ts"
 
 const zero = (): Usage => ({ input: 0, output: 0, cacheRead: 0, cacheWrite: 0 })
 const error = (code: string, message: string): ToolResult => ({ ok: false, code, message })
@@ -50,7 +47,6 @@ const canonical = (value: unknown): string =>
       : v,
   )
 const copy = <T>(value: T): T => structuredClone(value)
-const ALLOW: ToolAuthorization = { kind: "allow" }
 
 /** The run as a stream of its events, ending on `done`. Interrupting it aborts the request in flight; it never stalls on
  *  a tool, an approval or a stopped stream. Each run gets a fresh result cache. */
@@ -164,8 +160,13 @@ const loop = (
       const { eff, tools } = yield* Effect.try({
         try: () => {
           const eff = effectiveOptions(model, options.call ?? {})
-          const conflict = checkProtocolCompatibility(model, undefined, names, eff)[0]
-          if (conflict) throw new Error(conflict.message)
+          const conflicts = checkProtocolCompatibility(
+            model,
+            eff.deliver === "tool" ? { deliver: "tool" } : undefined,
+            names,
+            eff,
+          )
+          if (conflicts.length) throw new ProtocolConflict({ conflicts })
           for (const [key, value] of Object.entries(budget))
             if (value !== undefined && (!Number.isSafeInteger(value) || value <= 0))
               throw new Error(`${key} must be a positive safe integer`)
@@ -219,32 +220,10 @@ const loop = (
       let visible = 0
 
       type Answered = { result: ToolResult; status: ToolCallStatus; replayed?: boolean }
-      /** A call the policy lets run, run: asked first when it says so, and cut by a stop. None: the run stopped. */
+      /** A call run, cut by a stop; none: the run stopped. Who may run it is the tool's own to say (the runtime's
+       *  catalog guard asks and audits inside execute): a refusal is a result coded `denied`. */
       const permitted = (request: ToolCallRequest, index: number) =>
         Effect.gen(function* () {
-          const verdict = options.authorize ? yield* options.authorize(request) : ALLOW
-          if (verdict.kind === "deny")
-            return Option.some<Answered>({ result: error("denied", verdict.reason), status: "denied" })
-          if (verdict.kind === "ask") {
-            const approval: PendingApproval = {
-              approvalId: approvalId(),
-              toolCallId: request.toolCallId,
-              toolName: request.name,
-              summary: verdict.summary,
-              input: copy(request.input),
-            }
-            emit({ kind: "approval", step: index, approval })
-            const handler = yield* ApprovalHandlerRef
-            const decided = yield* untilStop(handler.requestApproval(approval))
-            const said = Option.isNone(decided) ? "stopped" : decided.value.approved ? "approved" : "denied"
-            emit({ kind: "approval-resolved", step: index, approvalId: approval.approvalId, outcome: said })
-            if (Option.isNone(decided)) return Option.none<Answered>()
-            if (!decided.value.approved)
-              return Option.some<Answered>({
-                result: error("denied", decided.value.reason ?? "the user declined this call"),
-                status: "denied",
-              })
-          }
           emit({ kind: "tool-start", step: index, toolCallId: request.toolCallId })
           const ran = yield* untilStop(
             runTool(options.tools[request.name], request.input, {
@@ -258,7 +237,7 @@ const loop = (
           const result = options.rewriteResult
             ? yield* options.rewriteResult(ran.value, request).pipe(Effect.mapError(fail))
             : ran.value
-          return Option.some<Answered>({ result, status: result.ok ? "completed" : "failed" })
+          return Option.some<Answered>({ result, status: toolCallStatus(result) })
         })
 
       /** The calls of one step, in order, until one ends the run. */
@@ -333,9 +312,6 @@ const loop = (
               replayed: answered.replayed ?? false,
               ms: Date.now() - t0,
             })
-            const wire = result.ok
-              ? { ok: true, value: result.value }
-              : { ok: false, code: result.code, message: result.message }
             history.push({
               role: "tool",
               content: [
@@ -343,10 +319,7 @@ const loop = (
                   type: "tool-result",
                   toolCallId: call.toolCallId,
                   toolName: call.toolName,
-                  output: {
-                    type: result.ok ? "text" : "error-text",
-                    value: JSON.stringify({ ...wire, hint: result.hint }),
-                  },
+                  output: toolResultOutput(result),
                 },
               ],
             })
@@ -368,31 +341,45 @@ const loop = (
 
       const runStep = (index: number) =>
         Effect.gen(function* () {
-          const sent = yield* cacheFor(model, [...marked(index), ...(index === last ? closing : [])], options.call)
-          const messages = yield* Effect.try({ try: () => wireForModel(model, sent.messages), catch: fail })
-          sentEnd = history.length - 1
-          const step: LoopStep = { index, messages, calls: [] }
-          trace.push(step)
-          emit({ kind: "step-start", step: index, messages })
+          let step: LoopStep | undefined
+          const begin = (messages: Message[]) => {
+            sentEnd = history.length - 1
+            step = { index, messages, calls: [] }
+            trace.push(step)
+            emit({ kind: "step-start", step: index, messages })
+          }
+          const onEvent = (e: StepEvent) => {
+            if (e.kind === "tool-input") open.set(e.toolCallId, { step: step!, name: e.name })
+            if (e.kind === "tool-call") open.set(e.toolCallId, { step: step!, name: e.name, input: e.input })
+            emit(e)
+          }
+          const maxOutputTokens = budget.maxOutputTokens ?? eff.maxOutputTokens
           const started = Date.now()
-          const streamed = yield* streamStep(
-            model,
-            index,
-            {
-              messages,
-              tools,
-              settings: {
-                ...settings(model.format, eff, modelId, sent.off),
-                maxOutputTokens: budget.maxOutputTokens ?? eff.maxOutputTokens,
-              },
-            },
-            (e) => {
-              if (e.kind === "tool-input") open.set(e.toolCallId, { step, name: e.name })
-              if (e.kind === "tool-call") open.set(e.toolCallId, { step, name: e.name, input: e.input })
-              emit(e)
-            },
-            halt.signal,
-          ).pipe(Effect.mapError(fail))
+          const streamOwn = Effect.gen(function* () {
+            const sent = yield* cacheFor(model, [...marked(index), ...(index === last ? closing : [])], options.call)
+            const messages = yield* Effect.try({ try: () => wireForModel(model, sent.messages), catch: fail })
+            begin(messages)
+            return yield* streamStep(
+              model,
+              index,
+              { messages, tools, settings: { ...settings(model.format, eff, modelId, sent.off), maxOutputTokens } },
+              onEvent,
+              halt.signal,
+            ).pipe(Effect.mapError(fail))
+          })
+          // a reply the hat delivers through its own tool is one streamed call (call.ts), which no tool shares
+          const streamed: Streamed = yield* eff.deliver === "tool"
+            ? deliveredStep(
+                model,
+                index,
+                marked(index),
+                { ...options.call, ...(maxOutputTokens !== undefined && { maxOutputTokens }) },
+                begin,
+                onEvent,
+                halt.signal,
+              ).pipe(Effect.mapError(fail))
+            : streamOwn
+          const messages = step!.messages
           const used = streamed.usage
           total.input += used.input
           total.output += used.output
@@ -408,10 +395,10 @@ const loop = (
             ...(streamed.rawFinishReason !== undefined && { rawFinishReason: streamed.rawFinishReason }),
             ms: Date.now() - started,
           }
-          step.response = streamed.response
-          step.usage = used
-          step.finishReason = streamed.finishReason
-          step.ms = call.ms
+          step!.response = streamed.response
+          step!.usage = used
+          step!.finishReason = streamed.finishReason
+          step!.ms = call.ms
           emit({ kind: "step-end", step: index, call })
           if (streamed.stopped) return stopped()
           // The SDK answers invalid calls with tool messages of its own; ours replace them, one result per call. The
@@ -439,7 +426,7 @@ const loop = (
             })
             return undefined
           }
-          return yield* runCalls(step, streamed.toolCalls)
+          return yield* runCalls(step!, streamed.toolCalls)
         })
 
       let ended: ToolLoopOutcome | undefined

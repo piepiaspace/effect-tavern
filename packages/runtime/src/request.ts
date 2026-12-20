@@ -35,6 +35,7 @@ import type { DeliverySnapshot, Unit } from "./context.ts"
 import type { Input } from "./journal.ts"
 import type { CardPersona } from "./card.ts"
 import { expand } from "./names.ts"
+import { DELIVER, hatEntryMessages } from "./hat-messages.ts"
 import type { ProjectedStorybookKnot } from "./storybook.ts"
 import {
   CODE_MODE_PROMPTS,
@@ -61,9 +62,6 @@ import type {
 // Every non-narrate stage opens with STAGE_ROLE before `<standing_context>` and closes with its own task after the closing material
 // tag (#167: without both, reasoning models read a second-person persona at the top and a bare scene/line at the bottom
 // as a roleplay turn to continue).
-/** The lead line under tool delivery; `{{tool}}` is the tool's name. */
-const DELIVER =
-  "Deliver your entire reply by calling the {{tool}} tool with the complete text in its text argument; write nothing outside the call."
 /** Under wrap (#220), the one user message the harness adds when the hat's lead and tail hold none. */
 const WRAP = "Read the {{tool}} tool's description, then call it with your reply."
 /** The containers' one-line comments, written raw after the opening tag; `turn` opens narrate's turn message. */
@@ -344,19 +342,6 @@ const summarizeParts = (parts: readonly unknown[]) => {
   }
 }
 
-const parseToolInput = (raw: string | undefined): Record<string, unknown> => {
-  if (!raw || !raw.trim()) return {}
-  try {
-    const parsed: unknown = JSON.parse(raw)
-    if (parsed !== null && typeof parsed === "object" && !Array.isArray(parsed)) {
-      return parsed as Record<string, unknown>
-    }
-    return { raw }
-  } catch {
-    return { raw }
-  }
-}
-
 const hatRawText = (m: HatEntry): string => {
   if (m.role === "assistant" && m.reasoning?.trim()) {
     return m.text ? `${m.reasoning}\n${m.text}` : m.reasoning
@@ -393,61 +378,9 @@ const compileHatSlot = (
       hatIndex: origIndex,
       rawText: hatRawText(m),
     }
-    if (m.role === "tool") {
-      if (!m.toolName.trim()) {
-        if (stage === "narrate") {
-          omitted.push({
-            category: "hat",
-            id: `${stage}.${slot}[${origIndex}]`,
-            ...(w.hat?.name && { label: w.hat.name }),
-            reason: "empty_text",
-            source: baseSource,
-          })
-        }
-        return
-      }
-      const toolName = m.toolName.trim()
-      const callId = m.toolCallId?.trim() || `hat_call_${slot}_${origIndex}`
-      const input = parseToolInput(m.toolInput)
-      const callSource: SourceRef = {
-        ...baseSource,
-        rawText: m.reasoning?.trim() ? (rawReasoning ?? m.reasoning) : undefined,
-      }
-      const resultSource: SourceRef = { ...baseSource, rawText: baseSource.rawText ?? m.text }
-      kept.push({
-        entry: m,
-        messages: [
-          {
-            msg: {
-              role: "assistant",
-              content: [
-                ...(m.reasoning?.trim() ? [{ type: "reasoning" as const, text: m.reasoning }] : []),
-                { type: "tool-call" as const, toolCallId: callId, toolName, input },
-              ],
-            },
-            source: callSource,
-          },
-          {
-            msg: {
-              role: "tool",
-              content: [
-                {
-                  type: "tool-result" as const,
-                  toolCallId: callId,
-                  toolName,
-                  output: { type: "text" as const, value: m.text },
-                },
-              ],
-            },
-            source: resultSource,
-          },
-        ],
-      })
-      return
-    }
-    const hasReasoning = m.role === "assistant" && Boolean(m.reasoning?.trim())
-    if (!m.text.trim() && !hasReasoning) {
-      if (stage === "narrate") {
+    const messages = hatEntryMessages(m, slot, origIndex)
+    if (!messages.length) {
+      if (stage === "narrate")
         omitted.push({
           category: "hat",
           id: `${stage}.${slot}[${origIndex}]`,
@@ -455,31 +388,17 @@ const compileHatSlot = (
           reason: "empty_text",
           source: baseSource,
         })
-      }
       return
     }
-    if (m.role === "assistant" && m.reasoning?.trim()) {
-      kept.push({
-        entry: m,
-        messages: [
-          {
-            msg: {
-              role: "assistant",
-              content: [
-                { type: "reasoning" as const, text: m.reasoning },
-                ...(m.text.trim() ? [{ type: "text" as const, text: m.text }] : []),
-              ],
-            },
-            source: baseSource,
-          },
-        ],
-      })
-      return
-    }
-    kept.push({
-      entry: m,
-      messages: [{ msg: { role: m.role, content: m.text }, source: baseSource }],
-    })
+    // a tool handshake is its call (its source the call's reasoning) and its result (the entry's text)
+    const sourced =
+      m.role === "tool"
+        ? [
+            { ...baseSource, rawText: m.reasoning?.trim() ? (rawReasoning ?? m.reasoning) : undefined },
+            { ...baseSource, rawText: baseSource.rawText ?? m.text },
+          ]
+        : [baseSource]
+    kept.push({ entry: m, messages: messages.map((msg, k) => ({ msg, source: sourced[k] ?? baseSource })) })
   })
   return kept
 }

@@ -5,7 +5,7 @@
 import { NodeId, type ObjectId, type StoryId } from "@effect-tavern/runtime/src/ids.ts"
 import { isTurnInput } from "@effect-tavern/runtime/src/journal.ts"
 import type { Log, Noded, Snapshot, Store } from "@effect-tavern/runtime/src/log.ts"
-import type { Call } from "@effect-tavern/runtime/src/session.ts"
+import type { Filed, FiledCall } from "@effect-tavern/runtime/src/session.ts"
 import type { Database } from "bun:sqlite"
 import { batch, requireRow, rows, run, type Step } from "./sqlite-batch.ts"
 import { storyCalls } from "./sqlite-calls.ts"
@@ -39,11 +39,8 @@ const storySummary = <T extends Noded>(log: Log<T>): { turns: number; lastInput:
 }
 
 /** What a holder files beside a change (runtime session.ts `Filed`, chat-store.ts `ChatFiled`). */
-export interface Filing {
-  readonly node: NodeId
-  readonly calls: readonly Call[]
-  readonly bodies?: ReadonlyMap<ObjectId, string>
-}
+/** What a change files: a story's or a chat's calls, and the bodies its nodes name (runtime session.ts `Filed`). */
+export type Filing = Filed<FiledCall>
 
 /** One conversation's log over its rows, of the `kind` it must be (a row of the other kind is no such conversation).
  *  `decode` reads a node's json; `edges` are the steps that file the bodies a change carries and the edges its landed

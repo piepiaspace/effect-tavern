@@ -30,7 +30,10 @@ beforeAll(async () => {
   try {
     const built = await bundleServer({ outdir, version: "test" })
     assert.ok(built.success, built.logs.map((l) => l.message).join("\n"))
-    assert.ok((await Bun.file(join(outdir, "server.js")).text()).includes('"./sandbox.js"'))
+    const server = await Bun.file(join(outdir, "server.js")).text()
+    assert.ok(server.includes('"./sandbox.js"'))
+    // the manual's corpus stays out of the start: fetched beside it on the first docs.search
+    assert.ok(server.includes('"./docs-corpus.js"'))
     // run as a script, import.meta as a module in the page has it (no `main`)
     code = (await Bun.file(join(outdir, "server.js")).text())
       .replace(

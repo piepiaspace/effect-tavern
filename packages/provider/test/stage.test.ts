@@ -344,7 +344,7 @@ test("Configuration errors carry a typed stage error before making a request", a
 
 test("Unsupported native tooling is rejected locally, without falling back to JSON", async () => {
   const { model, requests } = script([])
-  await assert.rejects(run({ ...model, tools: false }, options()), /does not support native tool calling/)
+  await assert.rejects(run({ ...model, tools: false }, options()), /no native tool calling/)
   assert.equal(requests.length, 0)
 })
 

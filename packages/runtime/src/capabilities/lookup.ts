@@ -21,7 +21,8 @@ import { Rejected } from "../rejected.ts"
 import type { PureInvoker } from "../state-check.ts"
 import { StageRecord } from "../stage-state.ts"
 import { engineFor, historyOf } from "./engine.ts"
-import { CodeSandbox, door, ModelRouter, tryCapability } from "./env.ts"
+import { CodeSandbox, ModelRouter, tryCapability } from "./env.ts"
+import { defineOp } from "../catalog/op.ts"
 import { Delivery, offstageOver, StoryRows, TurnInput } from "./prompt.ts"
 import { NoteJson, TranscriptTurn } from "./transcript.ts"
 
@@ -190,10 +191,14 @@ export const executeLookup = (input: LookupInput) =>
     } satisfies LookupOutput
   })
 
-export const lookupDoor = /* @__PURE__ */ door({
+export const lookupOp = /* @__PURE__ */ defineOp({
   name: "lookup",
-  about: "what the next turn reads: the lore invoked, the gates' offers, the notes recalled",
+  title: "Look up what a turn reads",
+  description: "what the next turn reads: the lore invoked, the gates' offers, the notes recalled",
   input: LookupInput,
   output: LookupOutput,
+  effects: { spendsModel: true },
+  tier: "deferred",
+  group: "story",
   run: executeLookup,
 })

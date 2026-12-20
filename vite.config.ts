@@ -23,7 +23,7 @@ const MAX_LINES_RATCHET: Record<string, number> = {
   "packages/client/src/inspector.tsx": 1246,
   "packages/client/src/prompts-tab.tsx": 1242,
   "packages/runtime/src/lint.ts": 1164,
-  "packages/runtime/src/request.ts": 1055,
+  "packages/runtime/src/request.ts": 974,
   "packages/client/src/App.tsx": 1002,
   "packages/provider/src/call.ts": 853,
   "packages/client/src/polish-tab.tsx": 845,
@@ -125,8 +125,9 @@ export default defineConfig({
       "site/**",
       "packages/server/src/names.json",
       "packages/runtime/test/polish-corpus.json",
+      "packages/runtime/src/catalog/docs-corpus.ts",
       "tools/oxlint/**",
-    ], // standalone Astro docs site, generated name table and polish corpus, and vendored lint rules stay verbatim
+    ], // standalone Astro docs site, generated name table, polish corpus and docs corpus, and vendored lint rules stay verbatim
   },
   lint: {
     ignorePatterns: ["**/dist/**", "site/**", "tools/oxlint/**"],

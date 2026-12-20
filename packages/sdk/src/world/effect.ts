@@ -1,7 +1,8 @@
 // The world, the Effect face: a card's state, its code and its storybook with no model and no story. Each operation
 // over JSON names its world (`act`, `patch`, `holds`, `story`); `createWorld` compiles one once and runs them over it,
 // its compiled state and code handed out for the calls that take them (record).
-import { CapabilityError, CodeSandbox, type Door } from "@effect-tavern/runtime/src/capabilities/env.ts"
+import { CapabilityError, CodeSandbox } from "@effect-tavern/runtime/src/capabilities/env.ts"
+import type { CatalogOp } from "@effect-tavern/runtime/src/catalog/op.ts"
 import * as World from "@effect-tavern/runtime/src/capabilities/world.ts"
 import type { CompiledState } from "@effect-tavern/runtime/src/state.ts"
 import { cardLogicSource, type CardLogic } from "@effect-tavern/runtime/src/state.ts"
@@ -23,10 +24,10 @@ export type WorldHoldsOutput = World.WorldHoldsOutput
 export type WorldStoryInput = typeof World.WorldStoryInput.Encoded
 export type WorldStoryOutput = World.WorldStoryOutput
 
-export const act = pure(World.worldActDoor)
-export const patch = pure(World.worldPatchDoor)
-export const holds = pure(World.worldHoldsDoor)
-export const story = pure(World.worldStoryDoor)
+export const act = pure(World.worldActOp)
+export const patch = pure(World.worldPatchOp)
+export const holds = pure(World.worldHoldsOp)
+export const story = pure(World.worldStoryOp)
 
 /** A world as a card declares it: its state's shape, its code, its storybook. */
 export interface WorldSource {
@@ -57,9 +58,13 @@ export interface CompiledWorld {
   readonly story: (input: StoryOver) => Effect.Effect<WorldStoryOutput, CapabilityError>
 }
 
-/** An operation over the world: its input read as its door reads it. */
+/** An operation over the world: its input read as its catalog operation reads it. */
 const over =
-  <S extends Door["input"], A>(name: string, schema: S, op: (input: S["Type"]) => Effect.Effect<A, CapabilityError>) =>
+  <S extends CatalogOp["input"], A>(
+    name: string,
+    schema: S,
+    op: (input: S["Type"]) => Effect.Effect<A, CapabilityError>,
+  ) =>
   (input: object) =>
     Effect.flatMap(decoded(name, schema, input), op)
 /** A storybook's place, the world's own storybook standing in when the input names none. */

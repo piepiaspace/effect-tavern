@@ -8,4 +8,4 @@ import { asking } from "../asking.ts"
 export type PolishInput = typeof Polish.PolishInput.Encoded
 export type PolishOutput = Polish.PolishOutput
 
-export const polish = asking(Polish.polishDoor)
+export const polish = asking(Polish.polishOp)

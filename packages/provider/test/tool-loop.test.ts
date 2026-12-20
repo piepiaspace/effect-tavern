@@ -1,10 +1,9 @@
-// The tool loop on the fake provider: what a run streams, how it stops, what its budget and its authorization do, how a
+// The tool loop on the fake provider: what a run streams, how it stops, what its budget and a refusing tool do, how a
 // result re-enters the conversation, and where its cache breakpoints stand across steps.
 import { it } from "@effect/vitest"
 import assert from "node:assert/strict"
 import { Deferred, Effect, Fiber, Schema, Stream } from "effect"
 import { TestClock } from "effect/testing"
-import { ApprovalHandlerRef, makeApprovalRegistry, type ToolAuthorization } from "../src/approval.ts"
 import { CallCadenceRef } from "../src/cache.ts"
 import type { Message } from "../src/call.ts"
 import { fake, type FakeCall, type FakeReply } from "../src/fake.ts"
@@ -231,112 +230,50 @@ it.effect("a stop mid-tool cuts the tool, closes the call unrun and runs nothing
   }),
 )
 
-const asking =
-  (summary = "Write the card"): (() => Effect.Effect<ToolAuthorization>) =>
-  () =>
-    Effect.succeed({ kind: "ask", summary })
-
-it.effect.each([{ approved: true }, { approved: false }])(
-  "an approved call runs; a denied one is a result the model continues from (approved: $approved)",
-  ({ approved }) =>
-    Effect.gen(function* () {
-      let writes = 0
-      const { model, requests } = scripted([
-        { text: "", toolCalls: [call("write", {}, "w1")] },
-        { text: approved ? "Written." : "Understood, I left it." },
-      ])
-      const { outcome, events } = yield* run(model, {
-        tools: { write: loopTool(empty, "Write", async () => ({ ok: true, value: ++writes })) },
-        budget: { maxSteps: 3 },
-        authorize: asking(),
-      }).pipe(
-        Effect.provideService(ApprovalHandlerRef, {
-          requestApproval: (req) =>
-            Effect.succeed(approved ? { approved: true } : { approved: false, reason: `not now: ${req.summary}` }),
-        }),
-      )
-      assert.equal(outcome.status, "completed")
-      assert.equal(writes, approved ? 1 : 0)
-      const asked = events.find((e) => e.kind === "approval")
-      assert.ok(asked?.kind === "approval")
-      assert.deepEqual(
-        [asked.approval.toolName, asked.approval.toolCallId, asked.approval.summary],
-        ["write", "w1", "Write the card"],
-      )
-      const resolved = events.find((e) => e.kind === "approval-resolved")
-      assert.ok(resolved?.kind === "approval-resolved")
-      assert.equal(resolved.outcome, approved ? "approved" : "denied")
-      assert.equal(resolved.approvalId, asked.approval.approvalId)
-      const trace = events.flatMap((e) => (e.kind === "tool-end" ? [e.trace] : []))[0]
-      assert.equal(trace.status, approved ? "completed" : "denied")
-      assert.equal(
-        events.some((e) => e.kind === "tool-start"),
-        approved,
-      )
-      if (!approved) assert.match(wireText(requests[1]), /denied[^]*not now: Write the card/)
-    }),
-)
-
-it.effect("with no handler a call that asks is declined, fail-closed, and the run goes on", () =>
+it.effect("a call its tool refuses is denied, a result the model continues from, and the run goes on", () =>
   Effect.gen(function* () {
+    let scope: "admin" | "readonly" = "admin"
     let writes = 0
-    const { model, requests } = scripted([{ text: "", toolCalls: [call("write")] }, { text: "I could not." }])
-    const { outcome } = yield* run(model, {
-      tools: { write: loopTool(empty, "Write", async () => ({ ok: true, value: ++writes })) },
-      budget: { maxSteps: 3 },
-      authorize: asking(),
+    const { model, requests } = scripted([
+      { text: "", toolCalls: [call("write", {}, "first")] },
+      { text: "", toolCalls: [call("write", {}, "second")] },
+      { text: "Stopped writing." },
+    ])
+    // the tool guards itself, read at each call: the scope lowered by the first call binds the second
+    const { outcome, events } = yield* run(model, {
+      tools: {
+        write: loopTool(empty, "Write", async () => {
+          if (scope !== "admin") return { ok: false, code: "denied", message: "the scope is read-only now" }
+          writes++
+          scope = "readonly"
+          return { ok: true, value: writes }
+        }),
+      },
+      budget: { maxSteps: 4 },
     })
     assert.equal(outcome.status, "completed")
-    assert.equal(writes, 0)
-    assert.match(wireText(requests[1]), /interactive approval unavailable/)
-    assert.equal(outcome.trace[0].calls[0].status, "denied")
+    assert.equal(writes, 1)
+    assert.deepEqual(
+      events.flatMap((e) => (e.kind === "tool-end" ? [e.trace.status] : [])),
+      ["completed", "denied"],
+    )
+    assert.match(wireText(requests[2]), /denied[^]*the scope is read-only now/)
   }),
 )
 
-it.effect("a registry answers a pending approval, and a stop while one waits withdraws it and ends the run", () =>
+it.effect("a stop while a tool waits (on a person, say) cuts it, aborted, and ends the run", () =>
   Effect.gen(function* () {
-    // answered through the registry, as a session's view answers it
-    const registry = makeApprovalRegistry()
-    const answered = scripted([{ text: "", toolCalls: [call("write")] }, { text: "Done." }])
-    let writes = 0
-    const tools = { write: loopTool(empty, "Write", async () => ({ ok: true, value: ++writes })) }
-    const { outcome } = yield* run(answered.model, { tools, budget: { maxSteps: 3 }, authorize: asking() }, (e) => {
-      if (e.kind === "approval") {
-        const id = e.approval.approvalId
-        const answer = () => (registry.resolve(id, { approved: true }) ? undefined : void setTimeout(answer, 1))
-        answer()
-      }
-    }).pipe(Effect.provideService(ApprovalHandlerRef, registry.handler))
-    assert.equal(outcome.status, "completed")
-    assert.equal(writes, 1)
-    assert.deepEqual(registry.pending(), [])
-    assert.equal(registry.resolve("approval-none", { approved: true }), false)
-
-    // stopped while it waits: nobody answers, the Stop ends the run and the registry is left empty
     const waiting = scripted([{ text: "", toolCalls: [call("write", {}, "w9")] }])
     const { signal, stop } = stopper()
-    let pendingAtStop = -1
-    const stopped = yield* run(
-      waiting.model,
-      { tools, budget: { maxSteps: 3 }, authorize: asking(), stop: signal },
-      (e) => {
-        if (e.kind === "approval") {
-          const go = () => {
-            if (!registry.pending().length) return void setTimeout(go, 1)
-            pendingAtStop = registry.pending().length
-            stop()
-          }
-          go()
-        }
-      },
-    ).pipe(Effect.provideService(ApprovalHandlerRef, registry.handler))
+    const asked = Deferred.makeUnsafe<void>()
+    const tools = {
+      write: loopTool(empty, "Write", () => Deferred.succeed(asked, undefined).pipe(Effect.andThen(Effect.never))),
+    }
+    const fiber = yield* run(waiting.model, { tools, budget: { maxSteps: 3 }, stop: signal }).pipe(Effect.forkChild)
+    yield* Deferred.await(asked)
+    stop()
+    const stopped = yield* Fiber.join(fiber)
     assert.equal(stopped.outcome.status, "stopped")
-    assert.equal(pendingAtStop, 1)
-    assert.deepEqual(registry.pending(), [])
-    assert.equal(writes, 1)
-    const resolved = stopped.events.find((e) => e.kind === "approval-resolved")
-    assert.ok(resolved?.kind === "approval-resolved")
-    assert.equal(resolved.outcome, "stopped")
     assert.deepEqual(
       stopped.events.flatMap((e) => (e.kind === "tool-end" ? [[e.trace.toolCallId, e.trace.status]] : [])),
       [["w9", "aborted"]],
@@ -344,40 +281,37 @@ it.effect("a registry answers a pending approval, and a stop while one waits wit
   }),
 )
 
-it.effect("authorization is asked per call, so a permission lowered between steps binds the next call", () =>
-  Effect.gen(function* () {
-    let scope: "admin" | "readonly" = "admin"
-    const asked: string[] = []
-    let writes = 0
-    const { model, requests } = scripted([
-      { text: "", toolCalls: [call("write", {}, "first")] },
-      { text: "", toolCalls: [call("write", {}, "second")] },
-      { text: "Stopped writing." },
-    ])
-    const { outcome, events } = yield* run(model, {
-      tools: {
-        write: loopTool(empty, "Write", async () => {
-          writes++
-          scope = "readonly" // the user lowers the permission while the run is going
-          return { ok: true, value: writes }
-        }),
-      },
-      budget: { maxSteps: 4 },
-      authorize: (c) =>
-        Effect.sync(() => {
-          asked.push(c.toolCallId)
-          return scope === "admin" ? { kind: "allow" } : { kind: "deny", reason: "the scope is read-only now" }
-        }),
-    })
-    assert.equal(outcome.status, "completed")
-    assert.deepEqual(asked, ["first", "second"])
-    assert.equal(writes, 1)
-    assert.deepEqual(
-      events.flatMap((e) => (e.kind === "tool-end" ? [e.trace.status] : [])),
-      ["completed", "denied"],
-    )
-    assert.match(wireText(requests[2]), /the scope is read-only now/)
-  }),
+it.effect(
+  "a hat delivering through its own tool is one streamed step: its text, decoded as it streams, ends the run",
+  () =>
+    Effect.gen(function* () {
+      const { model, requests } = scripted([
+        { text: "", toolCalls: [call("narrative", { text: "Once upon a time." })] },
+      ])
+      const { outcome, events } = yield* run(model, {
+        tools: {},
+        budget: { maxSteps: 1 },
+        call: { deliver: "tool" },
+      })
+      assert.deepEqual(
+        [outcome.status, outcome.status === "completed" && outcome.value],
+        ["completed", "Once upon a time."],
+      )
+      assert.equal(events.flatMap((e) => (e.kind === "text" ? [e.text] : [])).join(""), "Once upon a time.")
+      assert.deepEqual(
+        events.map((e) => e.kind).filter((k) => k !== "text"),
+        ["step-start", "step-end", "done"],
+      )
+      assert.deepEqual(
+        requests[0].tools?.map((t) => t.name),
+        ["narrative"],
+      )
+      // a tool beside the delivery is refused before anything is sent
+      const refused = yield* Effect.flip(
+        run(scripted([]).model, { tools: { lookup: lookup() }, budget: { maxSteps: 2 }, call: { deliver: "tool" } }),
+      )
+      assert.match(refused.message, /delivers the whole reply through its own tool/)
+    }),
 )
 
 it.effect("a result is rewritten before anything keeps it: the trace, the events and the model see one form", () =>

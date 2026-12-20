@@ -14,7 +14,8 @@ import { Rejected, toRejected } from "../rejected.ts"
 import type { DraftTarget } from "../session.ts"
 import type { ProseStatus } from "../stage-state.ts"
 import type { MessageTrace, WireErrorInfo } from "../trace.ts"
-import { door, ModelRouter, TraceSinkRef, TurnSignalRef, type CapabilityTraceEvent, type ModelFailure } from "./env.ts"
+import { ModelRouter, TraceSinkRef, TurnSignalRef, type CapabilityTraceEvent, type ModelFailure } from "./env.ts"
+import { defineOp } from "../catalog/op.ts"
 import {
   assembleNarrate,
   narratePromptOf,
@@ -246,11 +247,15 @@ export const executeNarrate = (
     return { kind: "prose", parts, proseStatus: second.cut ? "stopped" : "generated" }
   })
 
-export const narrateDoor = /* @__PURE__ */ door({
+export const narrateOp = /* @__PURE__ */ defineOp({
   name: "narrate",
-  about: "the scene's prose, streamed as it is written",
+  title: "Narrate a scene",
+  description: "the scene's prose, streamed as it is written",
   input: NarrateInput,
   output: NarrateOutput,
+  effects: { spendsModel: true },
+  tier: "deferred",
+  group: "story",
   run: executeNarrate,
   streams: true,
 })

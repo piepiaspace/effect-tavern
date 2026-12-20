@@ -1,12 +1,13 @@
-// `tavern capability <name>`: one capability alone, its door (runtime capabilities/doors.ts) on the tavern the command
+// `tavern capability <name>`: one catalog operation alone (runtime catalog/registry.ts) on the tavern the command
 // reaches (src/reach.ts), the same as `POST /capabilities/<name>`: its JSON input from stdin or `--file`, its JSON output
 // on stdout. A door that streams (narrate) prints its prose as it comes, then a line break; `--jsonl` prints each frame
 // as a JSON line instead, and `--json` the output alone. `--list` names every door, reaching nothing. `--cadence` says how
 // its calls come, for the prompt cache, as the HTTP door's `?cadence=` does.
 import { CALL_CADENCES } from "@effect-tavern/provider/src/cache.ts"
 import { Json } from "@effect-tavern/runtime/bin/cli.ts"
-import { doorNames, doors, isDoorName } from "@effect-tavern/runtime/src/capabilities/doors.ts"
 import { capabilityOf } from "@effect-tavern/runtime/src/capabilities/env.ts"
+import { catalog } from "@effect-tavern/runtime/src/catalog/registry.ts"
+import { opsFor } from "@effect-tavern/runtime/src/catalog/surfaces.ts"
 import { readTurnEvents } from "@effect-tavern/runtime/src/sse.ts"
 import { phases } from "@effect-tavern/runtime/src/session.ts"
 import { Effect, Option } from "effect"
@@ -15,8 +16,12 @@ import type { CliHost } from "../cli-host.ts"
 import { Answered, InvalidRequest } from "../errors.ts"
 import type { Config, World } from "./config.ts"
 
+/** What the host's doors open: every operation but those only a conversation bound to an incident has. */
+const doors = new Map(opsFor(catalog, { surface: "http" }).map((op) => [op.name, op]))
 /** The --list name column: the longest name and two spaces. */
-const width = Math.max(...doorNames.map((n) => n.length)) + 2
+const width = Math.max(...[...doors.keys()].map((n) => n.length)) + 2
+/** An operation's description up to its first sentence's end, for one line of --list. */
+const gist = (description: string) => /^.*?[.。](?=\s|$)/.exec(description)?.[0] ?? description
 
 type Hosted<R> = (f: (host: CliHost, c: Config) => Promise<void>) => Effect.Effect<void, unknown, R>
 
@@ -32,7 +37,7 @@ export const capabilityCommand = <R>(world: World, hosted: Hosted<R>, at: (file:
     "capability",
     {
       name: Argument.String("name").pipe(
-        Argument.withDescription("the capability, as --list names it (world/act, polish, narrate, ...)"),
+        Argument.withDescription("the operation, as --list names it (world.act, polish, docs.search, ...)"),
         Argument.optional,
       ),
       list: Flag.Boolean("list").pipe(Flag.withDefault(false), Flag.withDescription("name every capability and stop")),
@@ -68,13 +73,14 @@ export const capabilityCommand = <R>(world: World, hosted: Hosted<R>, at: (file:
           if (!list) return yield* new InvalidRequest({ message: "name a capability, or --list" })
           out(
             json
-              ? `${JSON.stringify(doorNames.map((n) => ({ name: n, capability: capabilityOf(n), about: doors[n].about, streams: "streams" in doors[n] })))}\n`
-              : doorNames.map((n) => `${n.padEnd(width)}${doors[n].about}\n`).join(""),
+              ? `${JSON.stringify([...doors.values()].map((op) => ({ name: op.name, capability: capabilityOf(op.name), title: op.title, description: op.description, streams: op.streams === true })))}\n`
+              : [...doors.values()].map((op) => `${op.name.padEnd(width)}${gist(op.description)}\n`).join(""),
           )
           return
         }
         const door = name.value
-        if (!isDoorName(door))
+        const op = doors.get(door)
+        if (!op)
           return yield* new InvalidRequest({ message: `no capability ${door}: tavern capability --list names them` })
         yield* hosted(async (host) => {
           const input = Option.isSome(file) ? await Bun.file(at(file.value)).text() : ((await world.stdin?.()) ?? "")
@@ -86,7 +92,7 @@ export const capabilityCommand = <R>(world: World, hosted: Hosted<R>, at: (file:
             ...(Option.isSome(cadence) && { cadence: cadence.value }),
           }
           const response = await host.capability(door, input, query)
-          if (!("streams" in doors[door])) {
+          if (!op.streams) {
             out(`${JSON.stringify(await response.json())}\n`)
             return
           }

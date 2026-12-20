@@ -1,4 +1,4 @@
-// The capabilities' doors (runtime capabilities/doors.ts) over HTTP and on the command line: each capability alone, on
+// The catalog's doors (runtime catalog/registry.ts) over HTTP and on the command line: each operation alone, on
 // the host's models, with no story, row or session; the same answer through every door.
 import { test } from "vite-plus/test"
 import assert from "node:assert/strict"
@@ -6,7 +6,8 @@ import { writeFileSync } from "node:fs"
 import { join } from "node:path"
 import { fake, type FakeReply } from "@effect-tavern/provider"
 import { defaultAnswer, readStage } from "@effect-tavern/runtime/support/script.ts"
-import { doorNames } from "@effect-tavern/runtime/src/capabilities/doors.ts"
+import { catalog } from "@effect-tavern/runtime/src/catalog/registry.ts"
+import { opsFor } from "@effect-tavern/runtime/src/catalog/surfaces.ts"
 import { readTurnEvents } from "@effect-tavern/runtime/src/sse.ts"
 import { tavern as at } from "@effect-tavern/sdk"
 import { polish } from "@effect-tavern/sdk/polish"
@@ -20,6 +21,7 @@ import { app, listen } from "../src/listener.ts"
 import { tavern } from "../src/tavern.ts"
 import { withServer, withTempDir } from "./helpers.ts"
 
+const doorNames = opsFor(catalog, { surface: "http" }).map((op) => op.name)
 const scripted = fake((call) => defaultAnswer(readStage(call), { options: [] }))
 const prose = `${"雨".repeat(240)}。他的指节攥得发白。`
 const polishInput = { prose, lexicon: [{ id: "k", pattern: "指节.{0,18}?白" }] }
@@ -53,14 +55,14 @@ const cli = async (argv: string[], env: Record<string, string>, stdin = "") => {
 
 test("a capability that needs no model answers on a host with no connection; one that needs one says so", async () => {
   const { handler } = tavern({ data: open(":memory:") })
-  const holds = await post(handler, "world/holds", {
+  const holds = await post(handler, "world.holds", {
     stateSpec,
     state: { hp: 0 },
     when: { path: "state.hp", op: "lte", value: 0 },
   })
   assert.equal(holds.status, 200)
   assert.deepEqual(await holds.json(), { holds: true })
-  const doc = await post(handler, "prompt/narrate", { card: chat, input: { text: "Knock." } })
+  const doc = await post(handler, "prompt.narrate", { card: chat, input: { text: "Knock." } })
   assert.equal(doc.status, 200)
   const compiled = (await doc.json()) as { messages: unknown[]; traces: unknown[]; cache?: string }
   assert.ok(compiled.messages.length > 0 && compiled.traces.length === compiled.messages.length)
@@ -86,7 +88,7 @@ test("a capability that needs no model answers on a host with no connection; one
 test("a door takes a card-sized body, and its calls come at the cadence the caller names", async () => {
   const { handler } = tavern({ data: open(":memory:") })
   // a state over the 1 MiB other routes take: a card's world is as large as a card
-  const big = await post(handler, "world/holds", {
+  const big = await post(handler, "world.holds", {
     stateSpec,
     state: { hp: 0, lore: "x".repeat(2 << 20) },
     when: { path: "state.hp", op: "lte", value: 0 },
@@ -94,7 +96,7 @@ test("a door takes a card-sized body, and its calls come at the cadence the call
   assert.equal(big.status, 200, await big.clone().text())
   const at = (q: string) =>
     handler(
-      new Request(`http://127.0.0.1:7777/capabilities/prompt/narrate${q}`, {
+      new Request(`http://127.0.0.1:7777/capabilities/prompt.narrate${q}`, {
         method: "POST",
         body: JSON.stringify({ card: chat, input: { text: "Knock." }, wire: { format: "anthropic" } }),
       }),
@@ -110,13 +112,13 @@ test("on the command line, --cadence names how the capability's calls come", asy
   await withTempDir("tavern-cadence-", async (dir) => {
     const env = { DATA: join(dir, "library") }
     const input = JSON.stringify({ card: chat, input: { text: "Knock." }, wire: { format: "anthropic" } })
-    const lone = await cli(["capability", "prompt/narrate", "--json"], env, input)
-    const session = await cli(["capability", "prompt/narrate", "--json", "--cadence", "session"], env, input)
+    const lone = await cli(["capability", "prompt.narrate", "--json"], env, input)
+    const session = await cli(["capability", "prompt.narrate", "--json", "--cadence", "session"], env, input)
     assert.equal(lone.code, 0, lone.err)
     assert.equal(session.code, 0, session.err)
     assert.equal((JSON.parse(lone.out) as { cache?: string }).cache, "off")
     assert.equal((JSON.parse(session.out) as { cache?: string }).cache, undefined)
-    assert.notEqual((await cli(["capability", "prompt/narrate", "--cadence", "often"], env, input)).code, 0)
+    assert.notEqual((await cli(["capability", "prompt.narrate", "--cadence", "often"], env, input)).code, 0)
   })
 })
 
@@ -262,7 +264,7 @@ test("every door answers over HTTP, and refuses an input that is not its own", a
   // a model the host does not have is named, never reached
   const elsewhere = await post(
     handler,
-    "world/holds",
+    "world.holds",
     { stateSpec, state: { hp: 1 }, when: { path: "state.hp", op: "lte", value: 0 } },
     {},
   )
@@ -334,7 +336,7 @@ test("card code a caller sends runs in the host's QuickJS sandbox, under its lim
   const { preparePure, runCodeModeEffect } = await prepareBunSandbox()
   const { handler } = tavern({ data: open(":memory:"), preparePure, runCodeModeEffect })
   const act = (logic: string) =>
-    post(handler, "world/act", { stateSpec, logic, state: { hp: 3 }, action: { type: "hit" }, node: 1 })
+    post(handler, "world.act", { stateSpec, logic, state: { hp: 3 }, action: { type: "hit" }, node: 1 })
   const hit = await act(
     "export function act(state) { return { state: { hp: state.hp - 1 }, events: ['hit'], narrative: ['A blow lands.'] } }",
   )

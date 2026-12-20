@@ -10,18 +10,20 @@ import { Database } from "bun:sqlite"
 import type { ChatIncidentGrant, ChatTurn } from "@effect-tavern/runtime/src/chat.ts"
 import { CardId, ModelId, NodeId, ObjectId, ProviderId, StoryId } from "@effect-tavern/runtime/src/ids.ts"
 import * as L from "@effect-tavern/runtime/src/log.ts"
-import type { Call } from "@effect-tavern/runtime/src/session.ts"
+import type { ChatCall } from "@effect-tavern/runtime/src/session.ts"
 import { hashUtf8 } from "@effect-tavern/runtime/src/storage.ts"
 import { open } from "../src/data.ts"
 import { withTempDir } from "./helpers.ts"
 
-const call: Call = {
+const call: ChatCall = {
   kind: "call",
-  phase: "narrate",
+  phase: "chat",
+  step: 0,
   out: null,
   msgs: [],
   usage: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
   ms: 0,
+  at: 0,
 }
 const prompt = "你是一位耐心的助手。".repeat(500)
 const promptHash = hashUtf8(prompt)
@@ -41,7 +43,17 @@ const grant: ChatIncidentGrant = {
   nodeId: NodeId.make(0),
   callSeq: 3,
   boundAt: 1,
-  frozenEvidence: { wireError: "429" },
+  frozenEvidence: {
+    request: {
+      phase: "narrate",
+      wrap: false,
+      messageCount: 0,
+      roleCounts: {},
+      totalChars: 0,
+      messages: [],
+      toolNames: [],
+    },
+  },
 }
 
 test("a chat is created with its first node, lives beside the stories, and keeps its blobs with its nodes", () =>
@@ -175,11 +187,15 @@ test("a chat's title, star and settings patch; the incident grant is the host's 
     const { chat } = data.chats.create({ systemPrompt: "短", effort: "low" }, plain)
     const renamed = data.chats.patch(chat.id, { title: "调试", starred: true })!
     assert.deepEqual([renamed.title, renamed.starred, renamed.updated], ["调试", true, chat.updated])
-    const set = data.chats.patch(chat.id, { settings: { effort: "high", window: { ceiling: null } } })!
-    assert.deepEqual(set.settings, { systemPrompt: "短", effort: "high", window: { ceiling: null } })
+    const set = data.chats.patch(chat.id, { settings: { effort: "high", window: { ceiling: 8000 } } })!
+    assert.deepEqual(set.settings, { systemPrompt: "短", effort: "high", window: { ceiling: 8000 } })
     assert.ok(set.updated > chat.updated)
-    const off = data.chats.patch(chat.id, { settings: { effort: null, systemPrompt: null } })!
-    assert.deepEqual(off.settings, { window: { ceiling: null } })
+    // each setting as it is stored (chat.ts normalizeChatSettingsPatch): no ceiling and a blank prompt take theirs off
+    const off = data.chats.patch(chat.id, {
+      settings: { effort: null, systemPrompt: "  ", window: { ceiling: null } },
+    })!
+    assert.deepEqual(off.settings, {})
+    data.chats.patch(chat.id, { settings: { window: { ceiling: 8000 } } })
     assert.equal(data.chats.patch(story, { title: "不是对话" }), undefined)
     assert.equal(data.stories.get(story)?.title, null)
 
@@ -189,7 +205,7 @@ test("a chat's title, star and settings patch; the incident grant is the host's 
     // no settings patch reaches the grant, whatever it carries
     data.chats.patch(chat.id, { settings: { chat_grant: null, grant: null } as never })
     assert.deepEqual(data.chats.grant(chat.id), grant)
-    assert.deepEqual(data.chats.get(chat.id)?.settings, { window: { ceiling: null } })
+    assert.deepEqual(data.chats.get(chat.id)?.settings, { window: { ceiling: 8000 } })
     assert.equal(data.chats.bindGrant(story, grant), false)
     assert.equal(data.chats.grant(story), undefined)
     assert.equal(data.chats.bindGrant(chat.id, null), true)

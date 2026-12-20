@@ -1,0 +1,252 @@
+// A chat's request, assembled (#352): the conversation as it stands and nothing else. No persona, pack, card, policy,
+// standing context or harness wording: the system message is the player's own instructions or none, then the path's
+// turns as they were (each step's text, its reasoning when the connection takes it back, its tool calls with their
+// results in the bounded form they were kept in), then the new line. A hat the conversation chose wears its narrate
+// slots around them (lead and head before the conversation, turn before the new line, tail after it) and its delivery
+// tool; its wrap has no story context to wrap here and does nothing. The recent past is cut only under the ceiling the
+// conversation set (budget.ts, by the same window law as a story's), never by any default. Pure.
+import { zoned } from "@effect-tavern/provider/src/cache.ts"
+import type { CallOptions, Message, Model } from "@effect-tavern/provider/src/call.ts"
+import type { ProtocolHat } from "@effect-tavern/provider/src/protocol.ts"
+import { toolResultOutput } from "@effect-tavern/provider/src/tool-result.ts"
+import { WINDOW_STRIDE_TOKENS, type WindowView } from "./budget.ts"
+import { utf8ToBytes } from "@noble/hashes/utils.js"
+import {
+  EXCERPT_HEAD_CHARS,
+  type ChatInput,
+  type ChatModelPair,
+  type ChatRunSnapshot,
+  type ChatSettings,
+  type ChatToolCallFact,
+  type ChatTurn,
+} from "./chat.ts"
+import { head, resultOfFact, wellFormed } from "./chat-fold.ts"
+import { hatHasToolHandshake, hatToolName, type Hat } from "./fragment.ts"
+import { DELIVER, hatSlotMessages } from "./hat-messages.ts"
+import { expand } from "./names.ts"
+import { resolveDeterministicWindow, type TranscriptEntry } from "./projection.ts"
+import { hashUtf8, type ObjectId } from "./storage.ts"
+import { tokens } from "./tokens.ts"
+
+/** What a chat request is assembled from. */
+export interface ChatRequestSpec {
+  /** The turns before this one, root first. */
+  readonly path: readonly ChatTurn[]
+  readonly input: ChatInput
+  readonly systemPrompt?: string | undefined
+  readonly hat?: Hat | undefined
+  /** The connection's say: past reasoning parts go back (provider capabilities `reasoningBack`). */
+  readonly reasoningBack?: boolean | undefined
+  /** The conversation's own ceiling on the past, in tokens; null: the whole path goes. */
+  readonly ceiling: number | null
+}
+export interface ChatRequest {
+  readonly messages: Message[]
+  /** Where the past was cut, a story's window in the same shape (its budget the conversation's own ceiling). */
+  readonly window: WindowView
+}
+
+/** The player's line as it goes: its text, and a note a migrated conversation kept beside it. */
+export const userText = (input: ChatInput): string =>
+  [input.text, input.note].filter((s): s is string => !!s?.trim()).join("\n\n")
+
+/** One past turn as it goes back: the line, then each step as the assistant's message (reasoning, text and tool calls in
+ *  the order written) followed by a tool message per result, as the tool loop sent them (provider tool-loop.ts): the
+ *  same bytes, so the turn's cached prefix holds. A call whose arguments never closed was never sent and goes back as
+ *  nothing. A turn that wrote nothing is its line alone. */
+type AssistantPart = Exclude<Extract<Message, { role: "assistant" }>["content"], string>[number]
+type ToolResultPart = Exclude<Extract<Message, { role: "tool" }>["content"], string>[number]
+
+const sent = (call: ChatToolCallFact) => !(call.status === "aborted" && call.input === null)
+
+const turnMessages = (t: ChatTurn, reasoningBack: boolean): Message[] => {
+  const line = userText(t.input)
+  const out: Message[] = line ? [{ role: "user", content: line }] : []
+  for (const step of t.steps) {
+    const content = step.parts.flatMap((p): AssistantPart[] => {
+      if (p.type === "text") return p.text ? [{ type: "text", text: p.text }] : []
+      if (p.type === "reasoning")
+        return reasoningBack
+          ? [
+              {
+                type: "reasoning",
+                text: p.text,
+                ...(p.providerOptions && { providerOptions: p.providerOptions }),
+              },
+            ]
+          : []
+      return sent(p.call)
+        ? [{ type: "tool-call", toolCallId: p.call.toolCallId, toolName: p.call.name, input: p.call.input }]
+        : []
+    })
+    if (content.length) out.push({ role: "assistant", content })
+    for (const p of step.parts)
+      if (p.type === "tool-call" && sent(p.call))
+        out.push({
+          role: "tool",
+          content: [
+            {
+              type: "tool-result",
+              toolCallId: p.call.toolCallId,
+              toolName: p.call.name,
+              output: toolResultOutput(resultOfFact(p.call)),
+            } satisfies ToolResultPart,
+          ],
+        })
+  }
+  return out
+}
+
+/** What a turn costs as it goes back, by the estimate every window reads (tokens.ts): its line, its text, its tool
+ *  calls and results; reasoning is the connection's to send or not and is not counted. */
+const turnTokens = (t: ChatTurn): number =>
+  tokens(userText(t.input)) +
+  t.steps
+    .flatMap((s) => s.parts)
+    .reduce((n, p) => {
+      if (p.type === "text") return n + tokens(p.text)
+      if (p.type === "reasoning") return n
+      return n + tokens(JSON.stringify(p.call.input) ?? "") + tokens(toolResultOutput(resultOfFact(p.call)).value)
+    }, 0)
+
+/** The path under the conversation's ceiling: whole turns from a cut on, by the window law of a story's transcript. */
+const windowed = (path: readonly ChatTurn[], ceiling: number | null) => {
+  const entries: TranscriptEntry[] = path.map((t) => ({
+    kind: "exchange",
+    nodeId: t.id,
+    ...(userText(t.input) && { user: userText(t.input) }),
+    lines: [],
+    assistant: [],
+    tokens: turnTokens(t),
+  }))
+  const cut = resolveDeterministicWindow(entries, { ceiling, stride: WINDOW_STRIDE_TOKENS })
+  const kept = path.slice(path.length - cut.entries.length)
+  const window: WindowView = {
+    budget: { ceiling, from: "conversation", stride: WINDOW_STRIDE_TOKENS },
+    cut: {
+      tokens: cut.tokens,
+      outside: path.length - kept.length,
+      ...(cut.cutAfter !== undefined && { cutAfter: cut.cutAfter }),
+    },
+  }
+  return { kept, window }
+}
+
+/** The request: the hat's lead, its delivery line, the player's system message, the hat's head (the head ends there,
+ *  cached as `static`); the past (cached as `prefix` to its last message); the hat's turn, the new line, the hat's tail. */
+export const chatRequest = (spec: ChatRequestSpec): ChatRequest => {
+  const { hat } = spec
+  const tool = hatToolName(hat)
+  const head: Message[] = [
+    ...hatSlotMessages(hat?.narrate?.lead, "lead"),
+    ...(tool ? [{ role: "system" as const, content: expand(DELIVER, { tool }) }] : []),
+    ...(spec.systemPrompt?.trim() ? [{ role: "system" as const, content: spec.systemPrompt }] : []),
+    ...hatSlotMessages(hat?.narrate?.head, "head"),
+  ]
+  const { kept, window } = windowed(spec.path, spec.ceiling)
+  const past = kept.flatMap((t) => turnMessages(t, spec.reasoningBack ?? false))
+  const line = userText(spec.input)
+  const mark = (ms: Message[], zone: "static" | "prefix") =>
+    ms.map((m, i) => (i === ms.length - 1 ? zoned(m, zone) : m))
+  return {
+    messages: [
+      ...mark(head, "static"),
+      ...mark(past, "prefix"),
+      ...hatSlotMessages(hat?.narrate?.turn, "turn"),
+      ...(line ? [{ role: "user" as const, content: line }] : []),
+      ...hatSlotMessages(hat?.narrate?.tail, "tail"),
+    ],
+    window,
+  }
+}
+
+const CONTEXT_HOLE = /\{\{\s*context\s*\}\}/
+/** The call options a worn hat asks for: its delivery tool, each field the hat's own when written (`{{tool}}` filled; a
+ *  description waiting on `{{context}}`, which only a story's wrap fills, keeps the default), else the provider's. */
+const hatCallOptions = (hat: Hat | undefined): Pick<CallOptions, "deliver" | "toolChoice" | "deliverTool"> => {
+  const name = hatToolName(hat)
+  if (!hat || !name) return {}
+  const own = (field: "description" | "param") => {
+    const text = hat.tool?.[field]
+    return text?.trim() && !(field === "description" && CONTEXT_HOLE.test(text))
+      ? expand(text, { tool: name })
+      : undefined
+  }
+  const description = own("description")
+  const param = own("param")
+  return {
+    deliver: "tool",
+    ...(hat.toolChoice && { toolChoice: hat.toolChoice }),
+    deliverTool: { name, ...(description && { description }), ...(param && { param }) },
+  }
+}
+
+/** The hat as the protocol check meets it (provider protocol.ts): its delivery, whether its tail leaves the request in a
+ *  prefill, whether it writes tool handshakes. */
+export const hatProtocol = (hat: Hat | undefined): ProtocolHat | undefined =>
+  hat && {
+    ...(hat.deliver && { deliver: hat.deliver }),
+    prefill: hatSlotMessages(hat.narrate?.tail, "tail").at(-1)?.role === "assistant",
+    handshake: hatHasToolHandshake(hat),
+  }
+
+/** Up to this many UTF-8 bytes a system prompt rides its snapshot whole; past it, by hash, with its head. */
+const SYSTEM_PROMPT_INLINE_BYTES = 4 * 1024
+/** An output cap a snapshot can hold: a whole count of at least one. */
+const capOf = (n: number | undefined) => (n !== undefined && Number.isInteger(n) && n > 0 ? n : undefined)
+
+/** What a run ran with, resolved and frozen onto its node: the pair asked, the hat worn, the system prompt (whole when
+ *  short, else its head and the hash it is kept under, put in `blobs`), the effort and the sampling in force (each the
+ *  conversation's, else the connection's; a knob nobody set absent), the ceiling, the tools. */
+export const runSnapshot = (
+  s: ChatSettings,
+  pair: ChatModelPair,
+  model: Pick<Model, "effort" | "maxOutputTokens">,
+  hat: Hat | undefined,
+  tools: readonly string[],
+  blobs: Map<ObjectId, string>,
+): ChatRunSnapshot => {
+  const prompt = s.systemPrompt?.trim() ? s.systemPrompt : undefined
+  const long = prompt !== undefined && utf8ToBytes(prompt).length > SYSTEM_PROMPT_INLINE_BYTES
+  const hash = long ? hashUtf8(wellFormed(prompt)) : undefined
+  if (hash) blobs.set(hash, wellFormed(prompt!))
+  const effort = s.effort ?? model.effort
+  const cap = capOf(s.sampling?.maxOutputTokens ?? model.maxOutputTokens)
+  const sampling = { ...s.sampling, ...(cap !== undefined && { maxOutputTokens: cap }) }
+  return {
+    provider: pair.provider,
+    model: pair.model,
+    ...(hat && { hat: hat.id }),
+    hasSystemPrompt: prompt !== undefined,
+    ...(prompt !== undefined && { systemPromptPreview: long ? head(prompt, EXCERPT_HEAD_CHARS) : prompt }),
+    ...(hash && { systemPromptHash: hash }),
+    ...(effort && { effort }),
+    ...(Object.keys(sampling).length && { sampling }),
+    windowCeiling: s.window?.ceiling ?? null,
+    ...(tools.length && { activeTools: [...tools] }),
+  }
+}
+
+/** The call options a conversation's settings name over its connection's own: its effort and output cap when set, the
+ *  sampling knobs it set (no other), and its hat's delivery. */
+export const chatCallOptions = (s: ChatSettings, hat: Hat | undefined): CallOptions => {
+  const { temperature, topP, maxOutputTokens, stopSequences } = s.sampling ?? {}
+  const knobs = {
+    ...(temperature !== undefined && { temperature }),
+    ...(topP !== undefined && { topP }),
+    ...(stopSequences?.length && { stopSequences: [...stopSequences] }),
+  }
+  return {
+    name: "chat",
+    ...(s.effort && { effort: s.effort }),
+    ...(maxOutputTokens !== undefined && { maxOutputTokens }),
+    ...(Object.keys(knobs).length && { sampling: knobs }),
+    ...hatCallOptions(hat),
+  }
+}
+
+/** What a conversation that names nothing inherits from a connection: its effort and output cap. */
+export const inheritedOf = (model: Pick<Model, "effort" | "maxOutputTokens">) => {
+  const cap = capOf(model.maxOutputTokens)
+  return { ...(model.effort && { effort: model.effort }), ...(cap !== undefined && { maxOutputTokens: cap }) }
+}

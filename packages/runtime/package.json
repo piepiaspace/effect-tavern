@@ -6,6 +6,7 @@
   "exports": {
     "./src/*": "./src/*",
     "./support/author.ts": "./support/author.ts",
+    "./support/chat-tools.ts": "./support/chat-tools.ts",
     "./support/pack.ts": "./support/pack.ts",
     "./support/perform.ts": "./support/perform.ts",
     "./support/rows.ts": "./support/rows.ts",

@@ -9,7 +9,8 @@ import { Effect, Option, Schema } from "effect"
 import { Hat } from "../fragment.ts"
 import { Rejected } from "../rejected.ts"
 import { DreamInput, dreamDocument } from "./dream.ts"
-import { CapabilityError, CodeSandbox, door, sandboxedLogic } from "./env.ts"
+import { CapabilityError, CodeSandbox, sandboxedLogic } from "./env.ts"
+import { defineOp } from "../catalog/op.ts"
 import { compileLookup, lookupDocument, LookupInput } from "./lookup.ts"
 import { codeTargets, planPolish, polishDocument, PolishInput } from "./polish.ts"
 import { CompiledPromptJson, narrateDocument, NarratePromptRequest } from "./prompt.ts"
@@ -110,18 +111,26 @@ export const compileOffstageStage = (input: OffstageCompileInput): Effect.Effect
     ),
   )
 
-export const promptNarrateDoor = /* @__PURE__ */ door({
-  name: "prompt/narrate",
-  about: "the narrate document for a card and a history, compiled with no model",
+export const promptNarrateOp = /* @__PURE__ */ defineOp({
+  name: "prompt.narrate",
+  title: "Compile a narrate document",
+  description: "the narrate document for a card and a history, compiled with no model",
   input: NarratePromptRequest,
   output: CompiledPromptJson,
+  effects: {},
+  tier: "deferred",
+  group: "story",
   run: narrateDocument,
 })
 
-export const promptOffstageDoor = /* @__PURE__ */ door({
-  name: "prompt/offstage",
-  about: "the document an off-stage stage would send for its own input, with no model asked",
+export const promptOffstageOp = /* @__PURE__ */ defineOp({
+  name: "prompt.offstage",
+  title: "Compile an off-stage document",
+  description: "the document an off-stage stage would send for its own input, with no model asked",
   input: OffstageCompileInput,
   output: CompiledOffstage,
+  effects: {},
+  tier: "deferred",
+  group: "story",
   run: compileOffstageStage,
 })

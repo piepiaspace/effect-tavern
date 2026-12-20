@@ -28,8 +28,8 @@ export type LookupOutput = Lookup.LookupOutput
 export type DreamInput = typeof Dream.DreamInput.Encoded
 export type DreamResult = Dream.DreamResult
 
-export const lookup = asking(Lookup.lookupDoor)
-export const consolidateDream = asking(Dream.dreamDoor)
+export const lookup = asking(Lookup.lookupOp)
+export const consolidateDream = asking(Dream.dreamOp)
 
 /** A store held in memory over a history the app keeps (one branch of turns, oldest first) or one saved as JSON
  *  (`toJSON`); it is refused when it is not what it says. One holder at a time. */

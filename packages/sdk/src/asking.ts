@@ -1,8 +1,9 @@
-// How an SDK call that asks a model runs: on the caller's models in process (the capability's door, routed as a story
+// How an SDK call that asks a model runs: on the caller's models in process (the catalog operation, routed as a story
 // routes its calls: runtime capabilities/router.ts), or on a tavern over the wire (remote.ts), chosen by what the call
 // is handed. The only module of the SDK's capability faces that binds a model's driver (model.ts).
 import type { CallCadence } from "@effect-tavern/provider/src/cache.ts"
-import type { CapabilityError, Door, ModelRouter } from "@effect-tavern/runtime/src/capabilities/env.ts"
+import type { CapabilityError, ModelRouter } from "@effect-tavern/runtime/src/capabilities/env.ts"
+import type { CatalogOp } from "@effect-tavern/runtime/src/catalog/op.ts"
 import { routed, type RouteModels } from "@effect-tavern/runtime/src/capabilities/router.ts"
 import type { Phase } from "@effect-tavern/runtime/src/session.ts"
 import { Effect } from "effect"
@@ -36,16 +37,19 @@ const routeOf = (on: OwnModels): RouteModels => {
 const onModels = <A, E>(call: OwnModels, work: Effect.Effect<A, E, ModelRouter>): Effect.Effect<A, E> =>
   routed(work, routeOf(call), call.sandbox)
 
-/** The door's call on the caller's own models. */
-export const run = <In extends Door["input"], I, O>(
-  d: Door<string, In, I, O, ModelRouter>,
+/** The operation's call on the caller's own models. */
+export const run = <In extends CatalogOp["input"], I, O>(
+  d: CatalogOp<string, In, CatalogOp["output"], I, O, ModelRouter>,
   call: OwnModels,
   compiled?: Compiled,
 ) => onModels(call, through(d, inputOf<object>(call), compiled))
 
-/** A door's Effect face for work that asks a model, on the caller's models or on a tavern (with its cadence). */
+/** An operation's Effect face for work that asks a model, on the caller's models or on a tavern (with its cadence). */
 export const asking =
-  <In extends Door["input"], I, O>(d: Door<string, In, I, O, ModelRouter>, compiled?: Compiled) =>
+  <In extends CatalogOp["input"], I, O>(
+    d: CatalogOp<string, In, CatalogOp["output"], I, O, ModelRouter>,
+    compiled?: Compiled,
+  ) =>
   (call: In["Encoded"] & ModelCall): Effect.Effect<O, CapabilityError> => {
     const { model } = call
     if (isTavern(model)) return onTavernAs<O>(model, d.name, inputOf(call), compiled, call.cadence)

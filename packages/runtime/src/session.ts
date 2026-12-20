@@ -117,13 +117,31 @@ export type Event =
   | ({ kind: "change" } & Change) // the log moved: a node landed or was amended, nodes dropped, and where head is now
 /** A call as an action reports it: on the stream, and filed with the node it belongs to (`Filed`). */
 export type Call = Extract<Event, { kind: "call" }>
+/** A free chat's model request, one per step of its tool loop (chat-session.ts): the request as sent, the reply, what
+ *  it spent and why it ended; `window` on its first step, where its past was cut. */
+export interface ChatCall {
+  readonly kind: "call"
+  readonly phase: "chat"
+  readonly step: number
+  readonly msgs: readonly Message[]
+  readonly out: unknown
+  readonly usage: Usage
+  readonly ms: number
+  readonly at: number
+  readonly model?: string
+  readonly finishReason?: string
+  readonly fault?: Fault
+  readonly window?: WindowView
+}
+/** A call as a store files it with its node and the Inspector reads it back: a story's, or a free chat's. */
+export type FiledCall = Call | ChatCall
 /** What a commit files beside its change, in the same store write (log.ts `Store`'s meta): the calls an action reported
  *  since its last filing, under the node they belong to. A node change takes them under its node; calls no node change
  *  takes ride a node-less change (head where it is) under the node the action last reported, or the one it is about. */
-export type Filed = {
+export type Filed<C extends FiledCall = Call> = {
   readonly node: NodeId
-  readonly calls: readonly Call[]
-  /** The note bodies the change's nodes name and the store may not hold yet, by content hash. */
+  readonly calls: readonly C[]
+  /** The bodies the change's nodes name (a story's notes, a chat's blobs) and the store may not hold yet, by hash. */
   readonly bodies?: ReadonlyMap<ObjectId, string>
 }
 /** A story's persistence. Contract: one holder at a time. The store gives a story to one live session, never two at once

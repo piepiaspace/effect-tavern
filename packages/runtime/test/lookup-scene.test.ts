@@ -2,6 +2,7 @@
 // what the world's steps told since, never the last prose alone. The code-mode host's history reads the same told
 // lines. Motifs and polish stay on prose.
 import { laid } from "../support/perform.ts"
+import { IN_PROCESS } from "../src/catalog/op.ts"
 import { it } from "@effect/vitest"
 import { fake, fakeText, type FakeCall } from "@effect-tavern/provider"
 import { Effect } from "effect"
@@ -14,7 +15,7 @@ import * as Log from "../src/log.ts"
 import { makeSession, outcome } from "../src/session.ts"
 import { bunPreparePure } from "../support/sandbox.ts"
 import { defaultAnswer, readStage } from "../support/script.ts"
-import { lookupDoor } from "../src/capabilities/lookup.ts"
+import { lookupOp } from "../src/capabilities/lookup.ts"
 import { routed } from "../src/capabilities/router.ts"
 import { chat, full, recordingPlayer } from "./cards/index.ts"
 
@@ -111,7 +112,7 @@ it.effect("the lookup model reads the last scene, then what the steps told since
       { id: 0, input: "我拔剑。", prose: SCENE },
       ...Array.from({ length: 20 }, (_, i) => ({ id: i + 1, told: [`第${i + 1}步。`], prose: "" })),
     ]
-    yield* routed(lookupDoor.run({ card, turns, input: { text: "桥头那是什么？" } }), { model })
+    yield* routed(lookupOp.run({ card, turns, input: { text: "桥头那是什么？" } }, IN_PROCESS), { model })
     const scene = doc.indexOf(SCENE)
     const told = doc.indexOf("<world_interlude>\n第1步。")
     assert.ok(scene >= 0 && told > scene, doc)

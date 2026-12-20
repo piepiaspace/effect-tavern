@@ -3,7 +3,8 @@
 // the starter reads the run's id first; a late attach reads the snapshot, then what comes after; a stop withdraws a run
 // that has written nothing and halts one that has, read from the store at the stop, never from the events; a stop, a
 // cut or an answer that names another run reaches nothing; a failure nobody heard waits for the next attach; and a
-// question is answered by someone who answers, or it is answered none.
+// question asked with nobody to answer is answered none at once, while one asked of someone who answers waits through
+// that answerer leaving, for the next attach, until it is answered or the run stops or ends.
 import { it } from "@effect/vitest"
 import { Cause, Effect, Fiber, Option, Queue, Schema, Stream } from "effect"
 import assert from "node:assert/strict"
@@ -325,7 +326,7 @@ it.effect("a question waits for one who answers; an attach carries it; the first
   }),
 )
 
-it.effect("fail closed: no one who answers, the last answerer gone, or a stop, and the question is answered none", () =>
+it.effect("fail closed: asked with no one who answers, or stopped while open, and the question is answered none", () =>
   Effect.gen(function* () {
     // nobody who answers: a subscriber that only reads (a log, an MCP caller that cannot be asked)
     const t = toy()
@@ -334,22 +335,6 @@ it.effect("fail closed: no one who answers, the last answerer gone, or a stop, a
     const read = yield* reader.done
     assert.deepEqual(read.at(-2), { kind: "asked", answer: null })
     assert.ok(!kinds(read).includes("ask"), "never opened")
-
-    // the last who answers leaves while it is open
-    const asker = t.read(t.gate.begin({ parts: [], ask: "may I?" }, { answers: true }))
-    const watcher = t.read(t.gate.follow())
-    t.release(2)
-    yield* until("the question open", () => kinds(asker.seen).includes("ask"))
-    yield* Fiber.interrupt(asker.fiber)
-    const watched = yield* watcher.done
-    const opened = asker.seen.find((e) => e.kind === "ask")!
-    assert.deepEqual(
-      watched.filter((e) => e.kind === "answered" || e.kind === "asked"),
-      [
-        { kind: "answered", runId: opened.runId, ask: opened.ask, answered: false },
-        { kind: "asked", answer: null },
-      ],
-    )
 
     // a stop while it is open
     const stopped = t.read(t.gate.begin({ parts: [], ask: "may I?" }, { answers: true }))
@@ -360,7 +345,42 @@ it.effect("fail closed: no one who answers, the last answerer gone, or a stop, a
     const after = yield* stopped.done
     assert.deepEqual(after.at(-1), { kind: "landed", status: "stopped" })
     assert.ok(after.some((e) => e.kind === "answered" && !e.answered))
-    assert.deepEqual(t.ends, ["done", "done", "halted"])
+    assert.deepEqual(t.ends, ["done", "halted"])
+  }),
+)
+
+it.effect("a question outlives its answerer's stream: the next attach carries it and its answer reaches the run", () =>
+  Effect.gen(function* () {
+    const t = toy()
+    const asker = t.read(t.gate.begin({ parts: [], ask: "may I?" }, { answers: true }))
+    const id = t.gate.current!.id
+    t.release(2)
+    yield* until("the question open", () => kinds(asker.seen).includes("ask"))
+    // the phone's stream drops: nobody who answers is subscribed now, and the question waits on
+    yield* Fiber.interrupt(asker.fiber)
+    yield* tick
+    const back = t.gate.attach({ answers: true })!
+    assert.deepEqual([back.runId, back.asks], [id, [{ ask: "1", question: "may I?" }]])
+    const resumed = t.read(back.events)
+    assert.equal(t.gate.answer("1", "yes", id), true)
+    const seen = yield* resumed.done
+    assert.deepEqual(
+      seen.filter((e) => e.kind === "answered" || e.kind === "asked"),
+      [
+        { kind: "answered", runId: id, ask: "1", answered: true },
+        { kind: "asked", answer: "yes" },
+      ],
+    )
+    assert.deepEqual(t.ends, ["done"])
+
+    // left open with nobody there, it ends with the run: an abort answers it none
+    const dropped = t.read(t.gate.begin({ parts: [], ask: "may I?" }, { answers: true }))
+    t.release(2)
+    yield* until("the question open", () => kinds(dropped.seen).includes("ask"))
+    yield* Fiber.interrupt(dropped.fiber)
+    assert.equal(t.gate.attach()?.asks.length, 1)
+    t.gate.abort()
+    assert.deepEqual(t.ends, ["done", "aborted"])
   }),
 )
 

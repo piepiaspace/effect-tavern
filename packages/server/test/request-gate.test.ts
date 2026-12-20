@@ -8,7 +8,8 @@ import { connect } from "node:net"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { fake } from "@effect-tavern/provider"
-import { doorNames, doors } from "@effect-tavern/runtime/src/capabilities/doors.ts"
+import { catalog } from "@effect-tavern/runtime/src/catalog/registry.ts"
+import { opsFor } from "@effect-tavern/runtime/src/catalog/surfaces.ts"
 import { decodeCard } from "@effect-tavern/runtime/src/card.ts"
 import { scaffold } from "@effect-tavern/runtime/support/author.ts"
 import { SecretId } from "@effect-tavern/runtime/src/ids.ts"
@@ -223,9 +224,9 @@ test("every capability door, answered or streamed, stands behind the same gate",
       ["the tavern's own page", own],
       ["a command", { host: at, "content-type": "application/json" }],
     ]
-    for (const name of doorNames) {
+    for (const { name, streams } of opsFor(catalog, { surface: "http" })) {
       const path = `/api/capabilities/${name}`
-      const door = `${name} (${"streams" in doors[name] ? "streamed" : "answered"})`
+      const door = `${name} (${streams ? "streamed" : "answered"})`
       for (const [who, head, code] of refused) {
         const got = await ask(port, "POST", path, { ...head, "content-type": "text/plain" })
         assert.deepEqual([got.status, json(got).code], [403, code], `${door}, ${who}`)
