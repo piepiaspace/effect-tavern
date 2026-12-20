@@ -34,7 +34,7 @@
     "@tailwindcss/vite": "^4.3.5",
     "@types/bun": "1.5.0",
     "@types/mdast": "4.0.4",
-    "@x18n/cli": "0.1.15",
+    "@x18n/cli": "0.3.0",
     "tailwindcss": "^4.3.5",
     "typescript": "catalog:",
     "unplugin-icons": "24.0.0"
