@@ -24,12 +24,10 @@ import {
 } from "@effect-tavern/runtime/src/catalog/surfaces.ts"
 import type { ChatScopePreset } from "@effect-tavern/runtime/src/chat.ts"
 import { canonicalJson } from "@effect-tavern/runtime/src/storage.ts"
-import { hmac } from "@noble/hashes/hmac.js"
-import { sha256 } from "@noble/hashes/sha2.js"
-import { bytesToHex, utf8ToBytes } from "@noble/hashes/utils.js"
 import { Cause, Effect, Exit, Option, Queue, Schema, Stream } from "effect"
 import type { Live } from "../outside-live.ts"
-import { CODE, McpError, SUPPORTED, type Caller, type Params } from "./protocol.ts"
+import { digest, seal, unseal } from "./seal.ts"
+import { CODE, framed, McpError, SUPPORTED, type Caller, type Params } from "./protocol.ts"
 
 /** Any tool, as a table of them is read: its requirements are what `McpDeps.run` provides. */
 export type McpTool = GuardedOp<any>
@@ -71,34 +69,17 @@ const object = (v: unknown): Params | undefined =>
 
 // ── The question's state, sealed ─────────────────────────────────────────────────────────────────────────────────
 
-/** This process's key for the state a question rides out on: a restart makes every question's state stale, and the
- *  client is simply asked again. */
-const KEY = crypto.getRandomValues(new Uint8Array(32))
 const QUESTION_TTL = 10 * 60_000
 const APPROVE = "approve"
-const b64 = (s: string) => btoa(String.fromCharCode(...utf8ToBytes(s))).replace(/=+$/, "")
-const unb64 = (s: string) => new TextDecoder().decode(Uint8Array.from(atob(s), (c) => c.charCodeAt(0)))
-const digest = (tool: string, args: unknown) => bytesToHex(sha256(utf8ToBytes(canonicalJson({ tool, args }))))
-const sign = (body: string) => bytesToHex(hmac(sha256, KEY, utf8ToBytes(body)))
-
-const seal = (principal: string, tool: string, args: unknown): string => {
-  const body = b64(JSON.stringify({ p: principal, d: digest(tool, args), e: Date.now() + QUESTION_TTL }))
-  return `${body}.${sign(body)}`
-}
+const callDigest = (tool: string, args: unknown) => digest(canonicalJson({ tool, args }))
 
 /** The person's answer a retry brought back, when its state is this caller's, this call's and still fresh. */
 const answerOf = (params: Params, principal: string, tool: string, args: unknown): boolean | undefined => {
   const state = string(params["requestState"])
   const answer = object(object(params["inputResponses"])?.[APPROVE])
   if (!state || !answer) return undefined
-  const [body, mac] = state.split(".")
-  if (!body || !mac || sign(body) !== mac) return undefined
-  try {
-    const s = JSON.parse(unb64(body)) as { p?: unknown; d?: unknown; e?: unknown }
-    if (s.p !== principal || s.d !== digest(tool, args) || typeof s.e !== "number" || s.e < Date.now()) return undefined
-  } catch {
-    return undefined
-  }
+  const s = unseal(state)
+  if (!s || s["p"] !== principal || s["d"] !== callDigest(tool, args)) return undefined
   return elicited(answer)
 }
 
@@ -221,7 +202,7 @@ export const mcpServer = (deps: McpDeps) => {
         return {
           resultType: "input_required",
           inputRequests: { [APPROVE]: { method: "elicitation/create", params: question(true, x.client, asked) } },
-          requestState: seal(x.principal, op.name, args),
+          requestState: seal({ p: x.principal, d: callDigest(op.name, args) }, QUESTION_TTL),
         }
       return { ...mcpCallResult(failure.error) }
     }).pipe(Effect.catchDefect((d) => Effect.fail(new McpError({ code: CODE.internal, message: String(d) }))))
@@ -355,6 +336,10 @@ export const mcpServer = (deps: McpDeps) => {
     return { acknowledged: { resourceSubscriptions: [...watched] }, updates }
   }
 
-  return { handle, listen, capabilities }
+  /** One request's result as the caller's era frames it. */
+  const answer = (id: string, method: string, params: Params, x: Exchange): Effect.Effect<Params, McpError> =>
+    Effect.map(handle(id, method, params, x), (result) => framed(result, x, deps.version))
+
+  return { answer, listen }
 }
 export type McpServer = ReturnType<typeof mcpServer>

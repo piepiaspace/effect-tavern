@@ -58,6 +58,7 @@ import { previewer } from "./library-preview.ts"
 import { fetchedPicks, picks } from "./library-picks.ts"
 import { checkpointsWire } from "./library-checkpoints.ts"
 import { chatLibrary } from "./library-chats.ts"
+import { outsideOf } from "./outside-live.ts"
 
 type StoryPatch = typeof StoryPatchPayload.Type
 export type PublicError = Failure & { kind: "error"; code: Code; phase: Phase }
@@ -296,6 +297,7 @@ export const library = ({
     sandbox, // the code sandbox card code runs in (QuickJS, with its limits), when the host has one
     ports,
     chats, // the free chats (library-chats.ts), a holder each beside the stories'
+    outside: outsideOf(data),
     /** The model a stage runs on, as every session reads it on its next request. */
     model: conn.model,
     defaultModel: conn.defaultModel,

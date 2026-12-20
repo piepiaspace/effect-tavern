@@ -31,6 +31,7 @@ import type { Theme } from "./theme.ts"
 import type * as L from "./log.ts"
 import { Name as PersonaName, Names } from "./names.ts"
 import { PackTransfer, type RenamedItem } from "./pack-assets.ts"
+import { OutsideSettings } from "./outside.ts"
 import { PipelinePolicy } from "./plan.ts"
 import type { PreviewActResult } from "./frontend/protocol.ts"
 import type { PreviewNarrateResult } from "./preview.ts"
@@ -283,6 +284,9 @@ const SettingsGroup = HttpApiGroup.make("settings")
   // the install's recent transcript budget as resolved (a story's window rides its view, library.ts `CardView.window`)
   .add(get("budget", "/budget", WindowBudget))
   .add(put("setRouting", "/routing", ok<RoutingType>(), { payload: Routing }))
+  // what outside agents (MCP) may do, read at each of their calls (outside.ts)
+  .add(get("outside", "/outside", ok<OutsideSettings>()))
+  .add(put("setOutside", "/outside", ok<OutsideSettings>(), { payload: OutsideSettings }))
 
 const CardsGroup = HttpApiGroup.make("cards")
   .add(get("list", "/cards", ok<readonly CardRow[]>()))

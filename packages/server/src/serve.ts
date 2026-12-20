@@ -473,7 +473,9 @@ export const handle = (
       .handle("testDecision", () => reply(() => lib.decision.test()))
       .handle("routing", () => reply(() => lib.routing.read()))
       .handle("budget", () => reply(() => lib.budget()))
-      .handle("setRouting", ({ payload }) => reply(() => (lib.routing.write(payload), lib.routing.read()))),
+      .handle("setRouting", ({ payload }) => reply(() => (lib.routing.write(payload), lib.routing.read())))
+      .handle("outside", () => reply(() => lib.outside.settings.read()))
+      .handle("setOutside", ({ payload }) => reply(() => lib.outside.settings.write(payload))),
   )
 
   const withMissingCardCheck = <A>(card: CardId, f: () => A): A => {

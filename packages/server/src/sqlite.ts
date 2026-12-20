@@ -4,7 +4,7 @@
 // (sqlite-assets.ts), the shelf's cards (sqlite-cards.ts), the stories and their log trees (sqlite-stories.ts), the
 // free chats and theirs (sqlite-chats.ts), the checkpoints and media pointers, the themes, the model names, the calls,
 // the evidence port and a view's one read. The install's settings stay here, a row or a named table each: secrets,
-// providers, depots, routing, network, decision.
+// providers, depots, routing, network, decision, outside.
 import { DepotId, ProviderId, SecretId, type StoryId } from "@effect-tavern/runtime/src/ids.ts"
 import type { DepotRow } from "@effect-tavern/runtime/src/library.ts"
 import type { Provider, Secret } from "@effect-tavern/provider/src/providers.ts"
@@ -87,6 +87,11 @@ export const openSqlite = (file: string, onClose?: () => void) => {
     decision: {
       read: (): unknown => parse<unknown>(q("select json from decision where id = 1").get() as Row | null),
       write: (c: unknown) => void q("insert or replace into decision (id, json) values (1, ?)").run(JSON.stringify(c)),
+    },
+    /** What outside agents may do (runtime outside.ts `OutsideSettings`), one row; decoded by the caller. */
+    outside: {
+      read: (): unknown => parse<unknown>(q("select json from outside where id = 1").get() as Row | null),
+      write: (s: unknown) => void q("insert or replace into outside (id, json) values (1, ?)").run(JSON.stringify(s)),
     },
     names: nameStore(db),
     cards: cardStore(db, released),

@@ -8,8 +8,17 @@
 //
 // One per tavern, in memory: a restart forgets the focus (until the client says it again) and every open question
 // (their callers are gone with the process too).
-import type { HeldFocus, LibraryChange, LiveFrame, OutsideAsk, UiFocus } from "@effect-tavern/runtime/src/outside.ts"
-import { Deferred, Effect, Option, Queue, Stream } from "effect"
+import {
+  OUTSIDE_DEFAULTS,
+  OutsideSettings,
+  type HeldFocus,
+  type LibraryChange,
+  type LiveFrame,
+  type OutsideAsk,
+  type UiFocus,
+} from "@effect-tavern/runtime/src/outside.ts"
+import { Deferred, Effect, Option, Queue, Schema, Stream } from "effect"
+import type { Data } from "./data.ts"
 
 /** What an agent's `subscriptions/listen` hears: the focus moved, or a write changed these. */
 export type Watched =
@@ -91,3 +100,15 @@ export const makeLive = () => {
   }
 }
 export type Live = ReturnType<typeof makeLive>
+
+const readSettings = Schema.decodeUnknownOption(OutsideSettings)
+
+/** The library's side of outside callers: the live hub, and the one setting (what they may do), read at each call. */
+export const outsideOf = (data: Data) => ({
+  live: makeLive(),
+  settings: {
+    read: (): OutsideSettings => Option.getOrElse(readSettings(data.outside.read()), () => OUTSIDE_DEFAULTS),
+    write: (s: OutsideSettings): OutsideSettings => (data.outside.write(s), s),
+  },
+})
+export type Outside = ReturnType<typeof outsideOf>

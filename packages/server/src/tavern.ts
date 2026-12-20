@@ -5,6 +5,7 @@ import { ModelId, ProviderId, SecretId } from "@effect-tavern/runtime/src/ids.ts
 // HAT, the local key) and opens the store; a test passes `open(":memory:")` and installs the cards it plays.
 import type { Data } from "./data.ts"
 import { library } from "./library.ts"
+import { outsideDoor, type Admit } from "./outside-door.ts"
 import { handle } from "./serve.ts"
 
 /** First run on a developer machine: the key becomes the vault's one secret and the library's one provider, its
@@ -33,6 +34,8 @@ export const tavern = ({
   seed: seeded,
   scripted = false,
   page = false,
+  outside,
+  version = "dev",
   ...o
 }: Parameters<typeof library>[0] & {
   /** Seed an empty install with this key (`seed`). */
@@ -40,8 +43,13 @@ export const tavern = ({
   /** Every stage on the scripted model, and the page beside the API: what GET /host says (serve.ts `handle`). */
   scripted?: boolean
   page?: boolean
+  /** Who may call its MCP door (outside-door.ts); none, no door. */
+  outside?: Admit
+  /** The program's, as an MCP client reads it. */
+  version?: string
 }) => {
   if (seeded) seed(o.data, seeded.key)
   const lib = library(o)
-  return { data: o.data, lib, handler: handle(lib, { scripted, page }) }
+  const handler = outsideDoor(lib, handle(lib, { scripted, page }), { ...(outside && { admit: outside }), version })
+  return { data: o.data, lib, handler }
 }

@@ -18,6 +18,10 @@ import { THEME_TABLES_SQL } from "./sqlite-themes.ts"
 import { TOOL_REF_SQL } from "./sqlite-tool-refs.ts"
 import { WRITES_SQL } from "./sqlite-writes.ts"
 
+/** What outside agents may do (runtime outside.ts), one row (#352). */
+const OUTSIDE_TABLE_SQL =
+  "create table if not exists outside (id integer primary key check (id = 1), json text not null)"
+
 const schema = `
 create table if not exists persona (id text primary key, name text not null, json text not null);
 create table if not exists persona_default (id integer primary key check (id = 1), persona text not null);
@@ -30,6 +34,7 @@ create table if not exists provider (id text primary key, name text not null, js
 create table if not exists routing (id integer primary key check (id = 1), json text not null);
 create table if not exists network (id integer primary key check (id = 1), json text not null);
 create table if not exists decision (id integer primary key check (id = 1), json text not null);
+${OUTSIDE_TABLE_SQL};
 create table if not exists depot (id text primary key, name text not null, json text not null);
 create table if not exists card (id text primary key, title text not null, json text not null, updated integer not null, summary text, facets text, origin text);
 ${storyTableSql("story")};
@@ -69,8 +74,9 @@ const steps: readonly UpgradeStep[] = [
   // v33 -> v34 (#350): install-wide recent transcript ceiling, drop story.budget and node.handoff
   { run: migrateRecentWindow },
   // v34 -> v35 (#352): conversations by kind, the built-in free-chat card's stories become free chats, tool_ref, and the
-  // catalog's write receipts and card drafts
-  { run: migrateConversations, rebuilds: true },
+  // catalog's write receipts and card drafts, and
+  // what outside agents may do
+  { run: (db) => (migrateConversations(db), db.exec(OUTSIDE_TABLE_SQL)), rebuilds: true },
 ]
 
 export const latest = baseline + steps.length

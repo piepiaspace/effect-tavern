@@ -12,7 +12,7 @@
 import { TavernApi } from "@effect-tavern/runtime/src/api.ts"
 import { CALL_CADENCES, type CallCadence } from "@effect-tavern/provider/src/cache.ts"
 import { TraceSinkRef, type CapabilityTraceEvent } from "@effect-tavern/runtime/src/capabilities/env.ts"
-import { decodeInput, executeDecoded } from "@effect-tavern/runtime/src/catalog/execute.ts"
+import { ChangesRef, decodeInput, executeDecoded } from "@effect-tavern/runtime/src/catalog/execute.ts"
 import type { AnyOp } from "@effect-tavern/runtime/src/catalog/op.ts"
 import { catalog } from "@effect-tavern/runtime/src/catalog/registry.ts"
 import { opsFor } from "@effect-tavern/runtime/src/catalog/surfaces.ts"
@@ -93,7 +93,9 @@ export const capabilityDoors = (
     Effect.suspend(() => {
       const cadence = cadenceOf(url)
       const models = lib.capabilityModels(pickOf(url, scripted))
-      const run = executeDecoded(op, input, { surface: "http", authority: { kind: "owner" }, ports: lib.ports })
+      const run = executeDecoded(op, input, { surface: "http", authority: { kind: "owner" }, ports: lib.ports }).pipe(
+        Effect.provideService(ChangesRef, lib.outside.live),
+      )
       return routed(
         Effect.map(run, (d) => d.output),
         cadence ? { ...models, cadence } : models,
