@@ -32,10 +32,9 @@ export const inheritedHere = (route: Routing, ps: readonly Provider[]): ChatInhe
   }
 }
 
-/** The groups a conversation offers to turn on: the catalog's, diagnostics only on one bound to an incident; the code
- *  sandbox is not offered to a conversation yet (runtime chat-tools.ts). */
-export const offeredGroups = (granted: boolean): readonly ChatToolGroup[] =>
-  granted ? ["docs", "diagnostics", "settings", "workshop", "story"] : ["docs", "settings", "workshop", "story"]
+/** Only direct tools reach chat. Story operations are deferred and diagnostic tools need an incident. */
+export const offeredGroups = (granted: boolean) =>
+  granted ? (["docs", "diagnostics", "settings", "workshop"] as const) : (["docs", "settings", "workshop"] as const)
 
 /** The conflicts the next request would be refused for, on the model it would run on. Tools stand by their groups: the
  *  check reads whether there are any and names them, and the codes are what the panel words. */
@@ -50,7 +49,7 @@ export const chatConflicts = (
   if (!e) return []
   const format = e.model.format ?? e.provider.defaultFormat
   const caps = capabilities({ format, ...(e.model.capabilities && { capabilities: e.model.capabilities }) })
-  const offered = offeredGroups(granted)
+  const offered: readonly ChatToolGroup[] = offeredGroups(granted)
   const tools = (s.enabledToolGroups ?? []).filter((g) => offered.includes(g))
   return checkProtocolCompatibility(
     { format, tools: caps.tools, prefill: caps.prefill, ...(e.model.effort && { effort: e.model.effort }) },

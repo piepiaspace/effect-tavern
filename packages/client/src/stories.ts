@@ -21,7 +21,7 @@ export const ago = (at: number, now = Date.now()): string => {
   return Math.abs(now - at) < 864e5 ? `${day} ${pad(d.getHours())}:${pad(d.getMinutes())}:${pad(d.getSeconds())}` : day
 }
 /** Starred first; within each, the listing's own order (newest first). */
-export const ranked = (rows: readonly StoryRow[]): StoryRow[] =>
+export const ranked = <R extends Pick<StoryRow, "starred">>(rows: readonly R[]): R[] =>
   [...rows].sort((a, b) => Number(b.starred) - Number(a.starred))
 /** The sidebar's rows (#117): starred first, then the most recently touched first, whatever order the listing came in. */
 export const arranged = <R extends Pick<StoryRow, "starred" | "updated">>(rows: readonly R[]): R[] =>

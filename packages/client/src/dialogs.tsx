@@ -20,7 +20,9 @@ import { activeOf, focusCard, tabs } from "./tab-state.ts"
 import { card } from "./card-view.ts"
 import { locals, personas, stories } from "./library.ts"
 import { log } from "./turn-state.ts"
-import type { StoryRow } from "@effect-tavern/runtime/src/library.ts"
+import { deleteChats, openChat } from "./chat-pages.ts"
+import { change } from "./chat-state.ts"
+import type { ChatRow, StoryRow } from "@effect-tavern/runtime/src/library.ts"
 import { canPickPersona, openOn, personaDisplayName } from "./stories.ts"
 import { exportUrl, followStoryPersona, onDownload, nameStory, pickStoryPersona, putLocalMetadata } from "./wire.ts"
 import { notify } from "./toast.tsx"
@@ -61,22 +63,34 @@ const rename = dialogHandle()
 const exportDialog = dialogHandle()
 const tagman = dialogHandle()
 // what the rename and the export are about: set by the opener, read by the dialog while it shows
-const [renaming, setRenaming] = createSignal<StoryRow | null>(null)
+type Row = StoryRow | ChatRow
+const [renaming, setRenaming] = createSignal<Row | null>(null)
+const [managingChats, setManagingChats] = createSignal(false)
 const [exporting, setExporting] = createSignal<StoryRow | null>(null)
 /** This card's stories: every one with its star, the search, the cleanup and the exports. */
-export const openManager = (): void => void manager.open()
+export const openManager = (kind: Row["kind"] = "story"): void => {
+  setManagingChats(kind === "chat")
+  void manager.open()
+}
 /** The persona in force (the open story's, else the card's default), picked from the player's. */
 export const openPicker = (): void => void picker.open()
-const openRename = (s: StoryRow): void => (setRenaming(s), void rename.open())
+const openRename = (s: Row): void => (setRenaming(s), void rename.open())
 /** The one story a trash names, or the manager's checked set; its own list, so a cancel leaves the checks as they were. */
-const openDelete = (rows: readonly StoryRow[]): void => {
+const openDelete = (rows: readonly Row[]): void => {
   if (!rows.length) return
   const title =
-    rows.length > 1
-      ? t("side.confirmDeleteMany", { n: rows.length })
-      : t("side.confirmDeleteOne", { title: rows[0]?.title ?? t("stories.newStory") })
+    rows[0].kind === "chat"
+      ? t("chat.deleteAsk", { n: rows.length })
+      : rows.length > 1
+        ? t("side.confirmDeleteMany", { n: rows.length })
+        : t("side.confirmDeleteOne", { title: rows[0]?.title ?? t("stories.newStory") })
   ask(title, () => {
-    const req = rows.length === 1 ? deleteStory(rows[0].id) : deleteStories(rows.map((s) => s.id))
+    const req =
+      rows[0].kind === "chat"
+        ? deleteChats(rows.map((s) => s.id))
+        : rows.length === 1
+          ? deleteStory(rows[0].id)
+          : deleteStories(rows.map((s) => s.id))
     void req.catch(() => notify.error(t("common.deleteFailed")))
   })
 }
@@ -152,14 +166,20 @@ export const StoryDialogs = (props: { onLeave?: () => void }) => {
     const s = renaming()
     if (!s) return
     const next = name.value.trim()
-    if (next !== (s.title ?? "")) void nameStory(s.id, next).catch(() => notify.error(t("common.saveFailed")))
+    if (next !== (s.title ?? ""))
+      void (s.kind === "chat" ? change(s.id, { title: next || null }) : nameStory(s.id, next)).catch(() =>
+        notify.error(t("common.saveFailed")),
+      )
   }
   // the export: the two formats of #75 as links the browser downloads, the server naming the file by the title
   // the manager: this card's stories; a card opens its story and closes the sheet, then the phone's drawer under it
   // once the story can be drawn (as the sidebar's own picks, side.tsx `leaveFor`)
-  const openFromManager = async (s: StoryRow) => {
+  const openFromManager = async (s: Row) => {
     manager.close()
-    if (await reached(() => (s.id !== lib()?.current ? openStory(s.id) : undefined))) props.onLeave?.()
+    if (
+      await reached(() => (s.kind === "chat" ? openChat(s.id) : s.id !== lib()?.current ? openStory(s.id) : undefined))
+    )
+      props.onLeave?.()
   }
   // the tag manager: one fixed order (most cards, then the word); a click on a word edits it in place, Enter renames it
   // on every card, Escape or a blur keeps it; × drops it from every card (no confirm: one PUT, the word can be retyped)
@@ -198,7 +218,7 @@ export const StoryDialogs = (props: { onLeave?: () => void }) => {
   }
   return (
     <>
-      <Prompt controller={rename} title={t("side.renameStory")}>
+      <Prompt controller={rename} title={managingChats() ? t("chat.rename") : t("side.renameStory")}>
         <form method="dialog" onSubmit={commitRename}>
           <input
             class="field"
@@ -208,8 +228,8 @@ export const StoryDialogs = (props: { onLeave?: () => void }) => {
               name = el
               queueMicrotask(() => el.select())
             }}
-            aria-label={t("side.storyName")}
-            placeholder={t("stories.newStory")}
+            aria-label={managingChats() ? t("chat.rename") : t("side.storyName")}
+            placeholder={managingChats() ? undefined : t("stories.newStory")}
           />
           <div class="row">
             <button type="button" class="btn" onClick={() => rename.close()}>
@@ -251,6 +271,7 @@ export const StoryDialogs = (props: { onLeave?: () => void }) => {
       </Prompt>
       {/* the manager: a sheet, every story of this card with its star, the search, the cleanup */}
       <Manager
+        chats={managingChats()}
         controller={manager}
         onOpen={openFromManager}
         onRename={openRename}

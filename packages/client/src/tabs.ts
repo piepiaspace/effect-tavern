@@ -100,16 +100,16 @@ export const select = (id: number): Promise<void> => {
   return id === s.active || !s.list.some((t) => t.id === id) ? last : go(s.list, id)
 }
 const homeTab = (): Tab => ({ id: next++, story: null, card: null, chat: null, page: "home", under: [] })
-/** "+": a home tab at the end, made active; on a full strip the oldest tab but the active one goes. Never a copy of
+/** A fresh Home or chat draft tab at the end, made active; on a full strip the oldest tab but the active one goes. Never a copy of
  *  the one before it. */
-export const add = (): Promise<void> => {
+export const add = (page: "home" | "chat" = "home"): Promise<void> => {
   const s = now()
   let list = s.list
   if (list.length >= CAP) {
     const old = list.find((t) => t.id !== s.active)!
     list = list.filter((t) => t !== old)
   }
-  const fresh = homeTab()
+  const fresh: Tab = page === "chat" ? { ...homeTab(), page, chat: "draft" } : homeTab()
   return go([...list, fresh], fresh.id)
 }
 /** ×: the tab gone; the active one hands over to its neighbour, the right one first. The last tab gives way to a home

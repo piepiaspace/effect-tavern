@@ -34,9 +34,15 @@ export const toChats = (): Promise<void> => {
   }
   return onChat("draft")
 }
-/** "+ New chat": a clean draft in this tab; the sidebar stays in the space. */
-export const newChat = (): Promise<void> =>
-  tab().chat === "draft" && tab().page === "chat" ? Promise.resolve() : onChat("draft")
+/** Keep an unfinished draft in its own tab. An empty draft is already ready to type into. */
+export const newChat = (): Promise<void> => {
+  const t = tab()
+  if (t.chat !== "draft" || t.page !== "chat") return onChat("draft")
+  if (registry.get(homeDrafts)[t.id] || Object.keys(registry.get(chat.draftSettings)[t.id] ?? {}).length)
+    return add("chat")
+  document.querySelector<HTMLTextAreaElement>(".chat-composer textarea")?.focus()
+  return Promise.resolve()
+}
 export const openChat = (id: StoryId): Promise<void> =>
   tab().chat === id && registry.get(chat.held)?.id === id
     ? tab().page === "chat"

@@ -279,6 +279,11 @@ export const Sidebar = (props: {
               <Import />
             </Tip>
           </Show>
+          <Show when={which() === "chat"}>
+            <Tip label={t("chat.manager")} class="icon sm" onClick={() => openSheet(() => openManager("chat"))}>
+              <Archive />
+            </Tip>
+          </Show>
           <Show when={which() === "workspace"}>
             <Show when={card()}>
               {(c) => (

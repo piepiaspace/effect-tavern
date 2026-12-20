@@ -1,8 +1,4 @@
-// The stories manager (#75): every story of one card (the sidebar's workspace, #117) in one sheet, the picker's
-// mechanism one step wider. A search over the title here and over the turns on the server (the stories are unnamed as a
-// rule, so a title search finds nothing: the hit is a turn's line, note or prose, shown in the card's preview line in
-// place of the last line written), the 全部 / 收藏 toggle, and story cards (star, name, time and actions; preview when
-// present). Opening, renaming, deleting and exporting a story are the library's dialogs (dialogs.tsx).
+// One archive for a card’s stories or free chats. The two share selection, search, favorites and actions.
 import { createMemo, createSignal, For, Show } from "solid-js"
 import { Segment } from "./controls.tsx"
 import { read } from "./bridge.ts"
@@ -10,9 +6,12 @@ import type { DialogHandle } from "./controls.tsx"
 import { Check, Clue, Edit, Export, Star, StarFill, Trash } from "./icons.tsx"
 import { Sheet } from "./sheet.tsx"
 import { ago, kindLabel, matches, pieces, preview, ranked, turnLabel, type Hit } from "./stories.ts"
-import { focusCard } from "./tab-state.ts"
+import { activeOf, tabs, focusCard } from "./tab-state.ts"
 import { stories } from "./library.ts"
-import type { StoryRow } from "@effect-tavern/runtime/src/library.ts"
+import { change, chatRows } from "./chat-state.ts"
+import { searchChats } from "./chat-wire.ts"
+import { chatName } from "./chat-workspace.tsx"
+import type { ChatRow, StoryRow } from "@effect-tavern/runtime/src/library.ts"
 import { working } from "./turn-state.ts"
 import { searchStories, starStory } from "./wire.ts"
 import { pendingTable } from "./pending.ts"
@@ -40,29 +39,36 @@ const Mark = (props: { text: string; q: string }) => (
   </For>
 )
 
+type Row = StoryRow | ChatRow
 export const Manager = (props: {
+  chats: boolean
   /** The sheet's handle, kept by the opener. */
   controller: DialogHandle
-  onOpen: (s: StoryRow) => void
-  onRename: (s: StoryRow) => void
-  onDelete: (rows: readonly StoryRow[]) => void
+  onOpen: (s: Row) => void
+  onRename: (s: Row) => void
+  onDelete: (rows: readonly Row[]) => void
   onExport: (s: StoryRow) => void
 }) => {
   const lib = read(stories)
-  const busy = read(working)
+  const workingNow = read(working)
+  const strip = read(tabs)
+  const chats = read(chatRows)
+  const current = () => (props.chats ? activeOf(strip()).chat : lib()?.current)
+  const busy = () => !props.chats && workingNow()
+  const title = (s: Row) => (s.kind === "chat" ? chatName(s) : (s.title ?? t("stories.newStory")))
   const at = read(focusCard)
-  const rows = () => (lib()?.stories ?? []).filter((s) => s.card === at()) // this card's (#117: the manager is the workspace's)
+  const rows = (): readonly Row[] => (props.chats ? chats() : (lib()?.stories ?? []).filter((s) => s.card === at()))
   const [q, setQ] = createSignal("")
   const [hits, setHits] = createSignal<ReadonlyMap<number, Hit>>(new Map())
   const [filter, setFilter] = createSignal<"all" | "starred">("all")
   const [picked, setPicked] = createSignal<ReadonlySet<number>>(new Set())
   const [anchor, setAnchor] = createSignal<number | null>(null)
   const stars = pendingTable<boolean>()
-  const starred = (s: StoryRow) => stars.shown(String(s.id), s.starred)
-  const toggleStar = (s: StoryRow) => {
+  const starred = (s: Row) => stars.shown(String(s.id), s.starred)
+  const toggleStar = (s: Row) => {
     const next = !starred(s)
     void stars
-      .ask(String(s.id), next, () => starStory(s.id, next))
+      .ask(String(s.id), next, () => (s.kind === "chat" ? change(s.id, { starred: next }) : starStory(s.id, next)))
       .then((ok) => {
         if (!ok) {
           notify.error(t("common.saveFailed"), {
@@ -83,8 +89,9 @@ export const Manager = (props: {
     const n = ++seq
     const t = text.trim()
     if (!t) return
+    const searchRows = props.chats ? searchChats : searchStories
     timer = setTimeout(() => {
-      void searchStories(t).then((found) => {
+      void searchRows(t).then((found) => {
         if (n === seq) setHits(new Map(found.map((h) => [h.id, h])))
       })
     }, 200)
@@ -145,7 +152,7 @@ export const Manager = (props: {
           setAnchor(null)
         }
       }}
-      heading={t("manager.allStories")}
+      heading={props.chats ? t("chat.allChats") : t("manager.allStories")}
       tools={
         <Show when={chosen().length}>
           <span class="picked-bar">
@@ -174,13 +181,13 @@ export const Manager = (props: {
               type="search"
               enterkeyhint="search"
               ref={(el) => (search = el)}
-              placeholder={t("manager.searchPlaceholder")}
-              aria-label={t("manager.searchLabel")}
+              placeholder={props.chats ? t("chat.search") : t("manager.searchPlaceholder")}
+              aria-label={props.chats ? t("chat.search") : t("manager.searchLabel")}
               onInput={(e) => ask(e.currentTarget.value)}
             />
           </div>
           <Segment
-            label={t("manager.filterLabel")}
+            label={props.chats ? t("chat.filter") : t("manager.filterLabel")}
             value={filter()}
             options={[
               { value: "all", label: t("manager.all") },
@@ -196,14 +203,18 @@ export const Manager = (props: {
           <For each={list()} keyed={(s) => s.id}>
             {(s) => {
               const hit = () => hits().get(s().id)
-              const line = () => preview(s())
+              const line = () => (props.chats && !s().title ? null : preview(s()))
+              const story = () => {
+                const row = s()
+                return row.kind === "story" ? row : null
+              }
               const checked = () => picked().has(s().id)
               return (
                 <div
                   class="tile card group/card flex-none snap-start grid grid-cols-[minmax(0,1fr)] group-data-[selecting]/mgr:grid-cols-[auto_minmax(0,1fr)] gap-x-3 items-center has-[.preview]:items-start min-h-[40px] py-2 has-[.preview]:py-3 px-3 cursor-default [-webkit-touch-callout:none]"
                   role="listitem"
                   tabindex={0}
-                  aria-current={s().id === lib()?.current ? "true" : undefined}
+                  aria-current={s().id === current() ? "true" : undefined}
                   data-checked={checked() ? "" : undefined}
                   onKeyDown={(e) => {
                     if (
@@ -269,14 +280,14 @@ export const Manager = (props: {
                       <span
                         class={[
                           "flex-1 min-w-0 truncate",
-                          s().id === lib()?.current
+                          s().id === current()
                             ? "font-medium text-primary"
                             : s().title === null
                               ? "font-normal text-ink-2"
                               : "font-normal",
                         ]}
                       >
-                        <Mark text={s().title ?? t("stories.newStory")} q={q()} />
+                        <Mark text={title(s())} q={q()} />
                       </span>
                       <span
                         class={[
@@ -301,7 +312,13 @@ export const Manager = (props: {
                       <button
                         type="button"
                         class={[...ACT_ICON, "aria-pressed:text-warn"]}
-                        aria-label={starred(s()) ? t("manager.unstar") : t("manager.star")}
+                        aria-label={
+                          props.chats
+                            ? `${starred(s()) ? t("chat.unstar") : t("chat.star")} · ${title(s())}`
+                            : starred(s())
+                              ? t("manager.unstar")
+                              : t("manager.star")
+                        }
                         aria-pressed={starred(s()) ? "true" : "false"}
                         onClick={() => toggleStar(s())}
                       >
@@ -312,23 +329,27 @@ export const Manager = (props: {
                       <button
                         type="button"
                         class={[...ACT_ICON]}
-                        aria-label={t("manager.rename")}
+                        aria-label={props.chats ? `${t("chat.rename")} · ${title(s())}` : t("manager.rename")}
                         onClick={() => props.onRename(s())}
                       >
                         <Edit />
                       </button>
-                      <button
-                        type="button"
-                        class={[...ACT_ICON]}
-                        aria-label={t("common.export")}
-                        onClick={() => props.onExport(s())}
-                      >
-                        <Export />
-                      </button>
+                      <Show when={story()}>
+                        {(row) => (
+                          <button
+                            type="button"
+                            class={[...ACT_ICON]}
+                            aria-label={t("common.export")}
+                            onClick={() => props.onExport(row())}
+                          >
+                            <Export />
+                          </button>
+                        )}
+                      </Show>
                       <button
                         type="button"
                         class={[...ACT_ICON, "danger", "hover:enabled:bg-danger-soft", "hover:enabled:text-danger"]}
-                        aria-label={t("common.delete")}
+                        aria-label={props.chats ? `${t("chat.delete")} · ${title(s())}` : t("common.delete")}
                         disabled={busy()}
                         onClick={() => props.onDelete([s()])}
                       >
@@ -365,10 +386,16 @@ export const Manager = (props: {
             <div class="my-1 p-4 rounded-card bg-alpha-1 flex flex-col items-center gap-2 text-center text-ink-3 text-footnote">
               <span>
                 {q().trim()
-                  ? t("manager.noMatch", { q: q().trim() })
+                  ? props.chats
+                    ? t("chat.noMatch")
+                    : t("manager.noMatch", { q: q().trim() })
                   : filter() === "starred"
-                    ? t("manager.noStarred")
-                    : t("manager.noStories")}
+                    ? props.chats
+                      ? t("chat.noStarred")
+                      : t("manager.noStarred")
+                    : props.chats
+                      ? t("chat.empty")
+                      : t("manager.noStories")}
               </span>
               <Show when={q().trim()}>
                 <button type="button" class="btn sm" onClick={() => ((search.value = ""), ask(""))}>

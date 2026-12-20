@@ -105,7 +105,7 @@ main {
   > section.step:not(:last-of-type) {
     contain-intrinsic-block-size: auto 1.5rem;
   }
-  > section:last-of-type {
+  &:not(.chat-flow) > section:last-of-type {
     min-height: calc(100cqh - var(--head) - var(--foot));
   }
 }

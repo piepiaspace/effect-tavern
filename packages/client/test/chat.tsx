@@ -12,7 +12,7 @@ import { Home } from "../src/home.tsx"
 import { t } from "../src/i18n.ts"
 import { personas } from "../src/library.ts"
 import { req } from "../src/route.ts"
-import { page, tabs } from "../src/tab-state.ts"
+import { homeDrafts, page, tabs } from "../src/tab-state.ts"
 import { runBrowserFixture } from "./fixture-runner.ts"
 import { quiet, tracked, until } from "./settle.ts"
 import "../src/app.css"
@@ -77,6 +77,19 @@ runBrowserFixture(async ({ check, post }) => {
     post("/__input", { method: "POST", body: JSON.stringify({ kind: "size", width, height: 800 }) })
   await resize(1280)
   await quiet()
+  check(document.querySelector(".chat-main .scroll")?.scrollTop === 0, "short turns stay fully in view")
+  const newKey = () => document.querySelector<HTMLButtonElement>(".chat-space .new-story")
+  check(newKey()?.offsetWidth, "new chat remains accessible from the conversation")
+  button(t("chat.manager"))!.click()
+  await quiet()
+  const archive = () => document.querySelector(".manager [role=listitem]")
+  check(archive()?.textContent?.includes("chatneedle"), "chat archive shows the same row as the sidebar")
+  const star = () => archive()?.querySelector<HTMLButtonElement>("button[aria-pressed]")
+  star()!.click()
+  await quiet()
+  check((await listChats()).find((c) => c.id === id)?.starred, "the shared manager stars chats")
+  archive()!.dispatchEvent(new MouseEvent("click", { bubbles: true }))
+  await quiet()
   const width = () => document.querySelector(".chat-main")!.getBoundingClientRect().width
   const before = width()
   check(!document.querySelector(".chat-settings-body"), "the conversation starts without settings")
@@ -131,6 +144,10 @@ runBrowserFixture(async ({ check, post }) => {
   await resize(1280)
   await newChat()
   check(await until(() => document.querySelector(".chat-draft-label")), "active draft in sidebar")
+  check(newKey()?.offsetWidth, "new chat remains accessible on a draft")
+  newKey()!.click()
+  await quiet()
+  check(document.activeElement === document.querySelector(".chat-composer textarea"), "new chat focuses an empty draft")
   holdRead = `/api/chats/${id}`
   const pending = openChat(id)
   check(await until(() => document.querySelector(".chat-flow[aria-busy=true]")), "loading an existing chat")
@@ -200,5 +217,14 @@ runBrowserFixture(async ({ check, post }) => {
   send.resolve(Response.json({ code: "no-model", message: "No model" }, { status: 409 }))
   check(await until(() => registry.get(failure)?.code === "no-model"), "first send is refused")
   check(draft.value === "keep this draft", "a refused first line is still editable")
+  const original = registry.get(tabs).active
+  newKey()!.click()
+  await quiet()
+  check(
+    registry.get(tabs).active !== original &&
+      registry.get(homeDrafts)[original] === "keep this draft" &&
+      document.querySelector<HTMLTextAreaElement>(".chat-composer textarea")?.value === "",
+    "new chat preserves unfinished text on its original tab",
+  )
   dispose()
 })
