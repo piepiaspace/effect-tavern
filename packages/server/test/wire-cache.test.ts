@@ -62,8 +62,8 @@ const respond = (format: Connection["format"], url: string, body: any, a: Answer
   const text = jsonTool ? "" : a.text
   if (format === "anthropic") {
     const content = [
-      ...(text ? [{ type: "text", text }] : []),
-      ...calls.map((c) => ({ type: "tool_use", id: id(), name: c.name, input: c.input })),
+      ...(text ? [{ type: "text" as const, text }] : []),
+      ...calls.map((c) => ({ type: "tool_use" as const, id: id(), name: c.name, input: c.input })),
     ]
     const stop = calls.length ? "tool_use" : "end_turn"
     if (!body.stream)
@@ -91,12 +91,26 @@ const respond = (format: Connection["format"], url: string, body: any, a: Answer
           usage: { input_tokens: 1, output_tokens: 0 },
         },
       }),
-      ev("content_block_start", { type: "content_block_start", index: 0, content_block: { type: "text", text: "" } }),
-      ev("content_block_delta", { type: "content_block_delta", index: 0, delta: { type: "text_delta", text } }),
-      ev("content_block_stop", { type: "content_block_stop", index: 0 }),
+      // a streamed answer carries its calls as the vendor streams them: a tool_use block, its input in JSON deltas
+      ...content.flatMap((block, index) => [
+        ev("content_block_start", {
+          type: "content_block_start",
+          index,
+          content_block: block.type === "text" ? { type: "text", text: "" } : { ...block, input: {} },
+        }),
+        ev("content_block_delta", {
+          type: "content_block_delta",
+          index,
+          delta:
+            block.type === "text"
+              ? { type: "text_delta", text: block.text }
+              : { type: "input_json_delta", partial_json: JSON.stringify(block.input) },
+        }),
+        ev("content_block_stop", { type: "content_block_stop", index }),
+      ]),
       ev("message_delta", {
         type: "message_delta",
-        delta: { stop_reason: "end_turn", stop_sequence: null },
+        delta: { stop_reason: stop, stop_sequence: null },
         usage: { output_tokens: 1 },
       }),
       ev("message_stop", { type: "message_stop" }),
@@ -137,7 +151,12 @@ const respond = (format: Connection["format"], url: string, body: any, a: Answer
     })
   const chunk = (delta: unknown, finish_reason: string | null, extra = {}) =>
     `data: ${JSON.stringify({ id: "c1", object: "chat.completion.chunk", created: 0, model: body.model, choices: [{ index: 0, delta, finish_reason }], ...extra })}\n\n`
-  return sse([chunk({ role: "assistant", content: text }, null), chunk({}, finish, { usage }), "data: [DONE]\n\n"])
+  return sse([
+    chunk({ role: "assistant", content: text }, null),
+    ...tool_calls.map((c, index) => chunk({ tool_calls: [{ index, ...c }] }, null)),
+    chunk({}, finish, { usage }),
+    "data: [DONE]\n\n",
+  ])
 }
 
 const formats = ["anthropic", "gemini", "openai-compatible"] as const
