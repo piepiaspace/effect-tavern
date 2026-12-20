@@ -21,6 +21,16 @@ test("the shipped corpus is the docs as they stand: `bun run docs:index` after a
   assert.ok(links.includes("skill/card-author/workshop-and-testing"))
   assert.ok(links.includes("skill/card-author/examples/interlude.scenario"))
   for (const link of links) assert.ok(ids.includes(link), link)
+  for (const lang of ["en", "zh"]) {
+    const views = pages.find((p) => p.id === `${lang}/cards/views`)!
+    const text = views.sections.map((s) => s.text).join("\n")
+    assert.ok(text.includes("](skill/card-author/views)"))
+    assert.ok(text.includes("](skill/card-author/examples/inline-strip)"))
+    assert.ok(!text.includes("/blob/main/skills/card-author/"))
+  }
+  for (const page of pages.filter((p) => p.id.startsWith("skill/card-author/examples/")))
+    assert.ok(page.description, page.id)
+  assert.match(pages.find((p) => p.id.endsWith("/interlude.scenario"))!.description!, /interlude\.yaml.*tide/)
   assert.ok(!ids.some((id) => id.includes("/dev/") || id.endsWith("reference/sdk")), "developer pages stay out")
   for (const p of pages)
     assert.ok(

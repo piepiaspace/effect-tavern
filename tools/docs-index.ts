@@ -25,6 +25,10 @@ export interface CorpusPage {
 const SITE_GROUPS = new Set(["start", "play", "cards", "reference"])
 const SITE_SKIP = new Set(["reference/sdk.mdx"])
 const SKILL = "skills/card-author"
+const skillId = (file: string) =>
+  file === "SKILL.md"
+    ? "skill/card-author"
+    : "skill/card-author/" + file.replace(/^references\//, "").replace(/\.(md|yaml)$/, "")
 
 const frontmatter = (src: string): { body: string; title?: string; description?: string } => {
   const m = /^---\n([\s\S]*?)\n---\n/.exec(src)
@@ -55,6 +59,10 @@ const plain = (body: string): string => {
       (m) => `**${m[1]}**`,
     )
     const text = line
+      .replace(
+        /\]\(https:\/\/github\.com\/piepiaspace\/effect-tavern\/blob\/main\/skills\/card-author\/([^)#]+)(?:#[^)]*)?\)/g,
+        (_, file: string) => `](${skillId(file)})`,
+      )
       .replace(/\{\/\*[\s\S]*?\*\/\}/g, "")
       .replace(/<\/?[A-Z][A-Za-z]*(?:\s[^>]*)?\/?>/g, "")
       .trimEnd()
@@ -123,13 +131,14 @@ export const buildCorpus = async (root: string): Promise<CorpusPage[]> => {
     }
   }
   // Resolve relative links to docs.read ids so the model can follow them without a filesystem.
-  const skillId = (file: string) =>
-    file === "SKILL.md"
-      ? "skill/card-author"
-      : "skill/card-author/" + file.replace(/^references\//, "").replace(/\.(md|yaml)$/, "")
+  const examples = new Map<string, string>()
   const skill = async (file: string) => {
     const id = skillId(file)
     const { body, title, description } = frontmatter(await readFile(join(root, SKILL, file), "utf8"))
+    if (file === "SKILL.md") {
+      for (const [, name, summary] of body.matchAll(/^- \*\*\[examples\/([^\]]+\.yaml)\].*? — (.+)$/gm))
+        examples.set(name, summary)
+    }
     const linked = body.replace(/\]\(([^)#]+\.(?:md|yaml))(?:#[^)]*)?\)/g, (link, path: string) => {
       const target = posix.join(posix.dirname(file), path)
       return target.startsWith("references/") || target.startsWith("examples/") ? `](${skillId(target)})` : link
@@ -150,11 +159,15 @@ export const buildCorpus = async (root: string): Promise<CorpusPage[]> => {
   for (const f of await files("examples", ".yaml")) {
     const text = await readFile(join(root, SKILL, "examples", f), "utf8")
     const id = skillId(`examples/${f}`)
-    const title = `${f.endsWith(".scenario.yaml") ? "Test scenario" : "Example card"}: ${f}`
+    const card = f.replace(/\.scenario\.yaml$/, ".yaml")
+    const summary = examples.get(card)
+    if (!summary) throw new Error(`Describe examples/${card} under Runnable Templates in ${SKILL}/SKILL.md`)
+    const title = `${f !== card ? "Test scenario" : "Example card"}: ${f}`
     pages.push({
       id,
       lang: "en",
       title,
+      description: f === card ? `Runnable card. ${summary}` : `Test scenario for ${card}. ${summary}`,
       sections: [{ anchor: "", heading: title, text: `\`\`\`yaml\n${text.trim()}\n\`\`\`` }],
     })
   }

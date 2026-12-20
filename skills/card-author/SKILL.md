@@ -61,7 +61,7 @@ When editing an existing card or running Workshop tools (`compile` / `sort` / `r
 
 ## 4. Runnable Templates & Verification
 
-Copy the closest working template and verify offline at zero token cost:
+Copy the closest working template. In chat, use `cards.validate` for diagnostics, then pass the draft ID to `prompt.preview` and the `world.*` operations. Chat never runs views. The offline checks below run in the player's CLI.
 
 - **[examples/starter.yaml](examples/starter.yaml)** — Zero-state, zero-view character card: `persona`, `fiction` character + voice samples, one standing `lore` premise, and a vivid opening.
 - **[examples/interlude.yaml](examples/interlude.yaml)** + **[interlude.scenario.yaml](examples/interlude.scenario.yaml)** — Off-camera world progression (zero views): observable `tide` (`x-authority: logic`) vs hidden `ink_case` (`x-hidden: true`), silent `wait` turns (`narrate: false`, `proseStatus: omitted`), selective `logic.act` `narrative` folded into `<world_interlude>`, and two-phase plan freeze across a `storybook` `when` divert.

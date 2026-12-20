@@ -118,8 +118,8 @@ test("inline-strip.yaml passes validation and mounts its latest-residency inline
   assert.equal(hud.mounted, true)
   assert.equal(hud.residency, "latest")
   assert.deepEqual(hud.frame, { surface: "inline", height: 112 })
-  assert.equal(hud.snapshot?.meta["/trust"]?.band, "neutral")
-  assert.equal(hud.snapshot?.meta["/trust"]?.bandLabel, "平和")
+  assert.equal(hud.snapshot?.meta["/warmth"]?.band, "steady")
+  assert.equal(hud.snapshot?.meta["/warmth"]?.bandLabel, "平稳")
   assert.equal(hud.snapshot?.derived.pack_total, 3)
 })
 

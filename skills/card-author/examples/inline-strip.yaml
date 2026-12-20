@@ -14,31 +14,35 @@ fiction:
   - id: companion
     label: 同行者
     text: "{{char}}坐在壁炉旁整理行囊，语气平和，习惯先听对方说完再回应。"
-  - id: posture-distant
-    label: 姿态（疏离）
-    when: { path: trust, band: [cold, neutral] }
-    text: "{{char}}保持着恰当的距离，礼貌回应你的话，不主动谈及自己的来历。"
-  - id: posture-close
-    label: 姿态（熟稔）
-    when: { path: trust, band: warm }
-    text: "{{char}}神色放松下来，愿意与你分享沿途见闻和随身物件。"
+  - id: embers
+    label: 余烬
+    when: { path: warmth, band: embers }
+    text: 炉膛只剩几块暗红的炭，壶嘴不再冒汽。门缝里钻进来的风卷起一小撮灰。
+  - id: steady
+    label: 平稳
+    when: { path: warmth, band: steady }
+    text: 松木间的火苗有一掌高，细白的水汽从壶嘴里冒出来。
+  - id: blaze
+    label: 旺火
+    when: { path: warmth, band: blazing }
+    text: 壶盖被蒸汽顶得咔哒响。{{char}}拿袖口垫住壶柄，把水壶挪到炉沿。
 greetings:
   - text: 壁炉里的木柴轻轻爆了一声。{{char}}抬眼看你，把桌上空着的茶杯推近半寸：“先坐吧，外头风大。”
 state:
   schema:
     type: object
     properties:
-      trust:
+      warmth:
         type: integer
         minimum: 0
         maximum: 10
-        x-label: 信任
+        x-label: 炉温
         x-start: true
         x-bands:
-          - { id: cold, min: 0, label: 戒备 }
-          - { id: neutral, min: 3, label: 平和 }
-          - { id: warm, min: 7, label: 熟稔 }
-        x-prompt: 这一幕里{{char}}对你的态度：话题受阻、退后一步或结束交谈减 2；寻常寒暄或静默共处不变；主动递物、分享消息或放松神态加 2
+          - { id: embers, min: 0, label: 余烬 }
+          - { id: steady, min: 3, label: 平稳 }
+          - { id: blazing, min: 7, label: 正旺 }
+        x-prompt: 炉温随火势变化。添柴烧起来加 2，门开着灌进冷风或木柴燃尽减 2。火势没变时不写。
       scene:
         type: object
         x-label: 驿站景况
@@ -57,9 +61,9 @@ state:
             name: { type: string }
             count: { type: integer, minimum: 0 }
           required: [name, count]
-    required: [trust, scene, pack]
+    required: [warmth, scene, pack]
   initial:
-    trust: 3
+    warmth: 3
     scene: { place: 炉边, time: 傍晚 }
     pack: [{ name: 热茶, count: 2 }, { name: 提灯, count: 1 }]
 logic: |-
@@ -70,7 +74,7 @@ lore:
   - id: setting
     title: 场景前提
     activation: always
-    text: 一座安静的驿站，壁炉正暖，窗外天色将晚。
+    text: 驿站大堂的壁炉旁堆着劈好的松木，门廊通往山道。
 guard: []
 theaters:
   - id: options
@@ -116,7 +120,7 @@ views:
       .scene, .pack { color: var(--soft); font-size: 12.5px; white-space: nowrap; }
       .pack { margin-left: auto; }
       .pack b { color: var(--ink); font-weight: 600; font-variant-numeric: tabular-nums; }
-      .trust { display: flex; align-items: center; gap: 10px; font-size: 12.5px; color: var(--soft); }
+      .warmth { display: flex; align-items: center; gap: 10px; font-size: 12.5px; color: var(--soft); }
       .meter { flex: 1; height: 6px; border-radius: 999px; background: var(--track); overflow: hidden; }
       .meter i {
         display: block;
@@ -126,8 +130,8 @@ views:
         background: var(--tone, var(--soft));
         transition: width 400ms ease;
       }
-      .strip[data-band="cold"] { --tone: var(--frost); }
-      .strip[data-band="warm"] { --tone: var(--ember); }
+      .strip[data-band="embers"] { --tone: var(--frost); }
+      .strip[data-band="blazing"] { --tone: var(--ember); }
       .band { min-width: 2.5em; text-align: right; color: var(--tone, var(--ink)); font-weight: 600; }
     html: |
       <section class="strip" id="strip">
@@ -136,27 +140,27 @@ views:
           <span class="scene" id="scene"></span>
           <span class="pack">随身 <b id="pack">0</b> 件</span>
         </div>
-        <div class="trust">
-          <span>信任</span>
-          <span class="meter" id="trust" role="meter" aria-label="信任" aria-valuemin="0" aria-valuemax="10"><i></i></span>
+        <div class="warmth">
+          <span>炉温</span>
+          <span class="meter" id="warmth" role="meter" aria-label="炉温" aria-valuemin="0" aria-valuemax="10"><i></i></span>
           <span class="band" id="band"></span>
         </div>
       </section>
     script: |
       const strip = document.getElementById("strip")!
-      const meter = document.getElementById("trust")!
+      const meter = document.getElementById("warmth")!
       function render(snap: typeof tavern.current) {
         // The colors above are written with light-dark(): follow the host's light or dark.
         document.documentElement.style.colorScheme = snap.theme.scheme
         const s = snap.state
-        const trust = snap.meta["/trust"]
+        const warmth = snap.meta["/warmth"]
         document.getElementById("char")!.textContent = snap.names.char ?? "同行者"
         document.getElementById("scene")!.textContent = `${s.scene.place} · ${s.scene.time}`
         document.getElementById("pack")!.textContent = String(snap.derived.pack_total ?? 0)
-        document.getElementById("band")!.textContent = trust?.bandLabel ?? ""
-        strip.dataset.band = trust?.band ?? ""
-        meter.style.setProperty("--ratio", String(trust?.ratio ?? 0))
-        meter.setAttribute("aria-valuenow", String(s.trust))
+        document.getElementById("band")!.textContent = warmth?.bandLabel ?? ""
+        strip.dataset.band = warmth?.band ?? ""
+        meter.style.setProperty("--ratio", String(warmth?.ratio ?? 0))
+        meter.setAttribute("aria-valuenow", String(s.warmth))
       }
       render(tavern.current)
       tavern.subscribe(render)
