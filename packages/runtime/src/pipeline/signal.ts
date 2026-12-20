@@ -1,7 +1,8 @@
-import { Deferred, Effect, Option } from "effect"
+import { Effect, Option } from "effect"
 import type { NodeId } from "../ids.ts"
+import { makeRunSignal, type RunSignal, type StopSignal } from "../run-signal.ts"
 import type { PostStageId } from "../stage-state.ts"
-// The one way into a running action: the player's Stop, and a skip aimed at one
+// The one way into a running RP action (run-signal.ts, as a turn hears it): the player's Stop, and a skip aimed at one
 // stage of one node. The pipeline only listens; whoever runs the action (story-turn.ts, a test) sends. Stop ends the
 // whole run wherever it is: before the run's node is written nothing of it is (the write reads the Stop in the same
 // step); after, narrate halts its stream and lands what it wrote, a lookup is cut and the node's prose is written
@@ -12,41 +13,28 @@ export type SignalAction =
   | { readonly kind: "stop" }
   | { readonly kind: "skip"; readonly node: NodeId; readonly stage: PostStageId }
 
-export interface TurnSignal {
-  /** Whether the player has stopped the run. */
-  readonly isStopped: Effect.Effect<boolean>
-  /** The same, read at once where no effect runs: the model boundary, which asks no model once the run is stopped. */
-  readonly stopped: () => boolean
-  /** Completes once the player stops the run: what narrate's stream halts on. */
-  readonly onStop: Effect.Effect<void>
+export interface TurnSignal extends StopSignal {
   /** Subscribe only while this stage is active. Leaving it removes its address from the running action. */
   readonly onSkip: (node: NodeId, stage: PostStageId) => Effect.Effect<void>
 }
 
+/** Where a skip of `stage` on `node` is addressed on the run's signal. */
+export const skipAddress = (node: NodeId, stage: PostStageId): string => `${node}:${stage}`
+
+/** A run's signal as the RP pipeline hears it: its Stop, and each stage's skip at that stage's address. */
+export const turnSignal = (s: Pick<RunSignal, keyof StopSignal | "listen">): TurnSignal => ({
+  isStopped: s.isStopped,
+  stopped: s.stopped,
+  onStop: s.onStop,
+  onSkip: (node, stage) => s.listen(skipAddress(node, stage)),
+})
+
 /** A signal and its sender, one per run. An unmatched skip can be refused immediately by the host. */
 export const makeSignal = (): { readonly signal: TurnSignal; readonly send: (a: SignalAction) => boolean } => {
-  const stopped = Deferred.makeUnsafe<void>()
-  const skips = new Map<string, Deferred.Deferred<void>>()
-  const onStop = Deferred.await(stopped)
+  const run = makeRunSignal()
   return {
-    signal: {
-      isStopped: Effect.sync(() => Deferred.isDoneUnsafe(stopped)),
-      stopped: () => Deferred.isDoneUnsafe(stopped),
-      onStop,
-      onSkip: (node, stage) =>
-        Effect.suspend(() => {
-          const key = `${node}:${stage}`
-          const d = Deferred.makeUnsafe<void>()
-          skips.set(key, d)
-          return Deferred.await(d).pipe(Effect.ensuring(Effect.sync(() => void skips.delete(key))))
-        }),
-    },
-    send: (a) => {
-      const d = a.kind === "stop" ? stopped : skips.get(`${a.node}:${a.stage}`)
-      if (!d || Deferred.isDoneUnsafe(stopped)) return false
-      Deferred.doneUnsafe(d, Effect.void)
-      return true
-    },
+    signal: turnSignal(run.signal),
+    send: (a) => (a.kind === "stop" ? run.stop() : run.send(skipAddress(a.node, a.stage))),
   }
 }
 

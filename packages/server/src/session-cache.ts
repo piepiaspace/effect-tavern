@@ -1,6 +1,6 @@
-// The library's open sessions (library.ts), by story, most recently used last. A pinned one (a turn in flight, or a
-// failure nobody has heard yet: runtime story-turn.ts `busy`, `pendingFailure`) is never dropped; of the idle ones at most `capacity`
-// stay, the least recently used dropped first. Whatever leaves, evicted or deleted, is handed to `dropped`. A dropped
+// The library's open sessions (library.ts), by story, most recently used last. A pinned one (a run in flight, a failure
+// nobody has heard yet, or a story's background work: its holder's `pinned`, runtime run-gate.ts and story-turn.ts) is
+// never dropped; of the idle ones at most `capacity` stay, the least recently used dropped first. Whatever leaves, evicted or deleted, is handed to `dropped`. A dropped
 // story opens again cold on its next request, reading its nodes. A plain synchronous Map, for the same reasons as the
 // shelf's prepared cards (prepared-cache.ts).
 

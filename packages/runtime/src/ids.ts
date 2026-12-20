@@ -8,8 +8,8 @@ export type StoryId = typeof StoryId.Type
 export const NodeId = Schema.Natural.pipe(Schema.brand("NodeId"))
 export type NodeId = typeof NodeId.Type
 
-/** One run on a story (story-turn.ts): minted by its holder when the run starts, opaque, unique across restarts, never
- *  stored. A stop or a skip that names it reaches that run alone. */
+/** One run on a conversation (run-gate.ts): minted by its gate when the run starts, opaque, unique across restarts,
+ *  never stored. A stop, a cut or an answer that names it reaches that run alone. */
 export const RunId = Schema.String.check(Schema.isMinLength(1)).pipe(Schema.brand("RunId"))
 export type RunId = typeof RunId.Type
 

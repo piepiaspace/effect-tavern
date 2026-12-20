@@ -14,10 +14,10 @@ EXTENDS Naturals, FiniteSets
     # or: vp run verify:spec
 
   Code mapping:
-  - packages/runtime/src/story-turn.ts                : start (one run per story: any action but a skip answers Busy
-                                                        while one runs) -> StartAdvance/Swipe/Reword/Retry, Amend's
-                                                        guard; stop (halted once the log's next id moved, withdrawn
-                                                        before; named by runId) -> StopArrive; end -> Release
+  - packages/runtime/src/story-turn.ts, run-gate.ts   : start, begin (one run per story: any action but a skip answers
+                                                        Busy while one runs) -> StartAdvance/Swipe/Reword/Retry,
+                                                        Amend's guard; stop (halted once the log's next id moved,
+                                                        withdrawn before; named by runId) -> StopArrive; end -> Release
   - packages/runtime/src/pipeline/stages/narration.ts : pend (pre-logic under actSeed(log.next, 1), pure diverts,
                                                         knots, plan, then one uninterruptible write that reads the
                                                         Stop) -> StartRolled, Divert, Freeze, Commit; fill (lookup,
@@ -82,7 +82,7 @@ Settled == {"generated", "omitted", "failed", "stopped"}
 
 VARIABLES
   up,          \* the process is running
-  busy,        \* 0 or the run the story holds (story-turn.ts run)
+  busy,        \* 0 or the run the story holds (run-gate.ts run)
   nextRun,     \* next run id
   nextNode,    \* next node id (Log.next)
   kind,        \* [Runs -> Kinds]
@@ -399,7 +399,7 @@ StopSend(r) ==
   /\ UNCHANGED nodeVars
   /\ UNCHANGED <<creator, rewordOf, verdict0, amendsMade, revealed, lostRevealed, filledUnderChildren>>
 
-(* story-turn.ts stop: reaches the story; with a runId it stops only that run. Halted once the run's node exists (the log's
+(* run-gate.ts stop: reaches the story; with a runId it stops only that run. Halted once the run's node exists (the log's
    next id moved; a stage run on a node always); withdrawn (the story freed at once, the fiber interrupted later)
    before. A halted run holds the story until its fiber ends, and writes the node's status itself. *)
 StopArrive(m) ==

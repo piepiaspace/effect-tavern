@@ -17,7 +17,7 @@ import { library } from "../src/library.ts"
 import { play } from "../src/play.ts"
 import { handle } from "../src/serve.ts"
 import { collect } from "./helpers.ts"
-import { Busy } from "@effect-tavern/runtime/src/story-turn.ts"
+import { Busy } from "@effect-tavern/runtime/src/run-gate.ts"
 
 // one scene past a dream's 16000 fresh tokens on its own (about 21000)
 const LONG = "雾港的夜里，她数着出口。".repeat(1400)
