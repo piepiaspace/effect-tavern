@@ -2,7 +2,8 @@
 // tool and its call result, a tool for the conversation's tool loop, Code Mode's `host.*` declarations and the bridge
 // calls behind them, a WebMCP descriptor. A surface frames; the call itself is execute.ts, the same guard and the same
 // schemas everywhere.
-import { jsonTool, type LoopTool, type ToolResult } from "@effect-tavern/provider/src/tools.ts"
+import type { ToolResult } from "@effect-tavern/provider/src/tool-result.ts"
+import { jsonTool, type LoopTool } from "@effect-tavern/provider/src/tools.ts"
 import { Effect, Schema, SchemaRepresentation } from "effect"
 import type { ChatToolGroup } from "../chat.ts"
 import { CapabilityError } from "../capabilities/env.ts"
@@ -133,20 +134,17 @@ export const loopTools = <R>(
         wireToolName(op.name),
         jsonTool({
           description: op.description,
-          inputSchema: toolInputSchema(op) as never,
+          inputSchema: toolInputSchema(op),
           execute: (input, { toolCallId }) =>
             Effect.provideContext(
               execute<R>(op, input, { ...call, surface: "chat", callId: toolCallId }).pipe(
-                Effect.map(
-                  ({ output, receiptId }): ToolResult => ({
-                    ok: true,
-                    value: output,
-                    ...(receiptId !== undefined && { detail: { receiptId } }),
-                  }),
-                ),
-                Effect.catch(
-                  (e): Effect.Effect<ToolResult> =>
-                    Effect.succeed({ ok: false, code: e.code, message: untrustedForModel(e.message) }),
+                Effect.map(({ output, receiptId }): ToolResult => ({
+                  ok: true,
+                  value: output,
+                  ...(receiptId !== undefined && { detail: { receiptId } }),
+                })),
+                Effect.catch((e): Effect.Effect<ToolResult> =>
+                  Effect.succeed({ ok: false, code: e.code, message: untrustedForModel(e.message) }),
                 ),
               ),
               context,

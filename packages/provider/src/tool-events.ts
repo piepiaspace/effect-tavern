@@ -6,7 +6,8 @@ import { Schema, type Effect } from "effect"
 import type { CallOptions, Message } from "./call.ts"
 import { Usage } from "./fault.ts"
 import type { StepEvent } from "./tool-step.ts"
-import type { LoopTool, ToolResult } from "./tools.ts"
+import type { ToolResult } from "./tool-result.ts"
+import type { LoopTool } from "./tools.ts"
 
 export interface ToolLoopBudget {
   maxSteps: number

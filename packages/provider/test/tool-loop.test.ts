@@ -267,9 +267,7 @@ it.effect("a stop while a tool waits (on a person, say) cuts it, aborted, and en
     const { signal, stop } = stopper()
     const asked = Deferred.makeUnsafe<void>()
     const tools = {
-      write: loopTool(empty, "Write", () =>
-        Deferred.succeed(asked, undefined).pipe(Effect.andThen(Effect.never)),
-      ),
+      write: loopTool(empty, "Write", () => Deferred.succeed(asked, undefined).pipe(Effect.andThen(Effect.never))),
     }
     const fiber = yield* run(waiting.model, { tools, budget: { maxSteps: 3 }, stop: signal }).pipe(Effect.forkChild)
     yield* Deferred.await(asked)
@@ -283,33 +281,37 @@ it.effect("a stop while a tool waits (on a person, say) cuts it, aborted, and en
   }),
 )
 
-it.effect("a hat delivering through its own tool is one streamed step: its text, decoded as it streams, ends the run", () =>
-  Effect.gen(function* () {
-    const { model, requests } = scripted([{ text: "", toolCalls: [call("narrative", { text: "Once upon a time." })] }])
-    const { outcome, events } = yield* run(model, {
-      tools: {},
-      budget: { maxSteps: 1 },
-      call: { deliver: "tool" },
-    })
-    assert.deepEqual([outcome.status, outcome.status === "completed" && outcome.value], ["completed", "Once upon a time."])
-    assert.equal(
-      events.flatMap((e) => (e.kind === "text" ? [e.text] : [])).join(""),
-      "Once upon a time.",
-    )
-    assert.deepEqual(
-      events.map((e) => e.kind).filter((k) => k !== "text"),
-      ["step-start", "step-end", "done"],
-    )
-    assert.deepEqual(
-      requests[0].tools?.map((t) => t.name),
-      ["narrative"],
-    )
-    // a tool beside the delivery is refused before anything is sent
-    const refused = yield* Effect.flip(
-      run(scripted([]).model, { tools: { lookup: lookup() }, budget: { maxSteps: 2 }, call: { deliver: "tool" } }),
-    )
-    assert.match(refused.message, /delivers the whole reply through its own tool/)
-  }),
+it.effect(
+  "a hat delivering through its own tool is one streamed step: its text, decoded as it streams, ends the run",
+  () =>
+    Effect.gen(function* () {
+      const { model, requests } = scripted([
+        { text: "", toolCalls: [call("narrative", { text: "Once upon a time." })] },
+      ])
+      const { outcome, events } = yield* run(model, {
+        tools: {},
+        budget: { maxSteps: 1 },
+        call: { deliver: "tool" },
+      })
+      assert.deepEqual(
+        [outcome.status, outcome.status === "completed" && outcome.value],
+        ["completed", "Once upon a time."],
+      )
+      assert.equal(events.flatMap((e) => (e.kind === "text" ? [e.text] : [])).join(""), "Once upon a time.")
+      assert.deepEqual(
+        events.map((e) => e.kind).filter((k) => k !== "text"),
+        ["step-start", "step-end", "done"],
+      )
+      assert.deepEqual(
+        requests[0].tools?.map((t) => t.name),
+        ["narrative"],
+      )
+      // a tool beside the delivery is refused before anything is sent
+      const refused = yield* Effect.flip(
+        run(scripted([]).model, { tools: { lookup: lookup() }, budget: { maxSteps: 2 }, call: { deliver: "tool" } }),
+      )
+      assert.match(refused.message, /delivers the whole reply through its own tool/)
+    }),
 )
 
 it.effect("a result is rewritten before anything keeps it: the trace, the events and the model see one form", () =>

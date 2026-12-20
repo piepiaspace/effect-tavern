@@ -30,7 +30,8 @@ import {
 } from "./tool-events.ts"
 import { deliveredStep } from "./tool-deliver.ts"
 import { streamStep, type StepEvent, type StepToolCall, type Streamed } from "./tool-step.ts"
-import { runTool, toolCallStatus, toolResultOutput, type ToolResult } from "./tools.ts"
+import { toolCallStatus, toolResultOutput, type ToolResult } from "./tool-result.ts"
+import { runTool } from "./tools.ts"
 
 const zero = (): Usage => ({ input: 0, output: 0, cacheRead: 0, cacheWrite: 0 })
 const error = (code: string, message: string): ToolResult => ({ ok: false, code, message })
@@ -354,38 +355,30 @@ const loop = (
           }
           const maxOutputTokens = budget.maxOutputTokens ?? eff.maxOutputTokens
           const started = Date.now()
+          const streamOwn = Effect.gen(function* () {
+            const sent = yield* cacheFor(model, [...marked(index), ...(index === last ? closing : [])], options.call)
+            const messages = yield* Effect.try({ try: () => wireForModel(model, sent.messages), catch: fail })
+            begin(messages)
+            return yield* streamStep(
+              model,
+              index,
+              { messages, tools, settings: { ...settings(model.format, eff, modelId, sent.off), maxOutputTokens } },
+              onEvent,
+              halt.signal,
+            ).pipe(Effect.mapError(fail))
+          })
           // a reply the hat delivers through its own tool is one streamed call (call.ts), which no tool shares
-          const streamed: Streamed =
-            eff.deliver === "tool"
-              ? yield* deliveredStep(
-                  model,
-                  index,
-                  marked(index),
-                  { ...options.call, ...(maxOutputTokens !== undefined && { maxOutputTokens }) },
-                  begin,
-                  onEvent,
-                  halt.signal,
-                ).pipe(Effect.mapError(fail))
-              : yield* Effect.gen(function* () {
-                  const sent = yield* cacheFor(
-                    model,
-                    [...marked(index), ...(index === last ? closing : [])],
-                    options.call,
-                  )
-                  const messages = yield* Effect.try({ try: () => wireForModel(model, sent.messages), catch: fail })
-                  begin(messages)
-                  return yield* streamStep(
-                    model,
-                    index,
-                    {
-                      messages,
-                      tools,
-                      settings: { ...settings(model.format, eff, modelId, sent.off), maxOutputTokens },
-                    },
-                    onEvent,
-                    halt.signal,
-                  ).pipe(Effect.mapError(fail))
-                })
+          const streamed: Streamed = yield* eff.deliver === "tool"
+            ? deliveredStep(
+                model,
+                index,
+                marked(index),
+                { ...options.call, ...(maxOutputTokens !== undefined && { maxOutputTokens }) },
+                begin,
+                onEvent,
+                halt.signal,
+              ).pipe(Effect.mapError(fail))
+            : streamOwn
           const messages = step!.messages
           const used = streamed.usage
           total.input += used.input
