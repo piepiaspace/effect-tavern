@@ -16,7 +16,7 @@ import type { CardId } from "@effect-tavern/runtime/src/ids.ts"
 // space; under 72rem the same component is the phone's drawer. A row only switches the story: the rename, star,
 // export and delete live in the manager (manager.tsx, dialogs.tsx).
 import { createPopoverController, Popover, PopoverContent, PopoverTrigger } from "@ui-sdk/solid/popover"
-import { createMemo, createSignal, For, latest, onSettled, Show } from "solid-js"
+import { createEffect, createMemo, createSignal, For, latest, onSettled, Show } from "solid-js"
 import { read } from "./bridge.ts"
 import { askRemoveCard, openImportCard } from "./cards.tsx"
 import { openManager, openPicker, openTagManager } from "./dialogs.tsx"
@@ -117,6 +117,21 @@ export const Sidebar = (props: {
   const attach = (w: string) => tagsOf((ws) => [...ws, w])
   let tagBox: HTMLInputElement | undefined
   let shelfSearch: HTMLInputElement | undefined
+  let shelfList: HTMLUListElement | undefined
+  const syncShelfFade = () => {
+    const el = shelfList
+    if (!el) return
+    if (el.scrollHeight - el.scrollTop - el.clientHeight > 2) el.dataset["fadeBottom"] = "true"
+    else delete el.dataset["fadeBottom"]
+  }
+  onSettled(() => {
+    const el = shelfList
+    if (!el) return
+    syncShelfFade()
+    const ro = new ResizeObserver(syncShelfFade)
+    ro.observe(el)
+    return () => ro.disconnect()
+  })
   const [tagsRow, setTagsRow] = createSignal<HTMLDivElement>()
   const tagsMenu = createPopoverController()
   // after a word lands (Enter or a tap on an offered chip) the box empties and keeps the focus: the next word follows
@@ -178,6 +193,10 @@ export const Sidebar = (props: {
       a.length === b.length &&
       a.every((x, i) => x.id === b[i]?.id && x.title === b[i]?.title && x.summary === b[i]?.summary),
   })
+  createEffect(
+    () => shown().length,
+    () => queueMicrotask(syncShelfFade),
+  )
   // the facet panel (#130): a popover under the filter block while the box holds the focus and the query is only `#`
   // terms or ends in a `#…` being typed (query.ts `facetsWanted`; a plain word closes it, freeing the list under it).
   // System facets (squircle badges) and the player's tags (round pills) sit in separate groups, each with its hit count
@@ -420,7 +439,7 @@ export const Sidebar = (props: {
                 </Popover>
               </div>
             </Show>
-            <ul class="shelf-list scroller">
+            <ul class="shelf-list scroller" ref={(el) => (shelfList = el)} onScroll={syncShelfFade}>
               <For each={shown()} keyed={(c) => c.id}>
                 {(c) => (
                   <li>
