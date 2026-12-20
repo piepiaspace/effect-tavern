@@ -1,3 +1,4 @@
+import { scrubPlayPreview } from "../src/play-preview.ts"
 import { test } from "vite-plus/test"
 import { ResourceId } from "@effect-tavern/runtime/src/ids.ts"
 import { CardId, HatId, NodeId, StoryId } from "@effect-tavern/runtime/src/ids.ts"
@@ -24,7 +25,6 @@ import {
   sliceSpanText,
   snippetOf,
   spanRows,
-  scrubPlayPreview,
   sourceDestination,
 } from "../src/prompt-tree-state.ts"
 import { activeOf, page, tabs } from "../src/tab-state.ts"
@@ -44,6 +44,15 @@ registry.set(tabs, {
 
 const draftHat: Hat = { id: HatId.make("hat-1"), name: "Test Hat", narrate: { head: [{ role: "system", text: "Hi" }] } }
 const toolCandidate: Hat = { ...draftHat, deliver: "tool" }
+test("a scene replaces the opening only in its own sandbox", () => {
+  const cardId = CardId.make("island")
+  const scene = { state: { n: 4 }, events: ["wave"], history: [{ id: 3, prose: "A storm." }] }
+  const trial = { ...defaultMemory("card", cardId), scene, fields: { "/n": 2 }, events: ["start"], greetingIndex: 1 }
+  assert.deepEqual(buildPreviewRequest(trial), { facet: "card", cardId, scene })
+  assert.ok(!("scene" in buildPreviewRequest({ ...trial, owner: "play" })))
+  assert.equal({ ...trial, ...moveCut(trial, { cardId: CardId.make("other") }) }.scene, undefined)
+})
+
 test("opening from the settings keeps the pages under it", () => {
   openPromptTree({ owner: "hat", hatId: draftHat.id })
   assert.equal(registry.get(page), "prompt-tree")
@@ -366,12 +375,15 @@ test("Returning to a preview after deleting its Hat uses the route's current Hat
   }
   const withHidden = {
     ...outline,
+    opening: { ...outline.opening, state: { secret: 1 } },
     fields: [
       { path: "secret", label: "secret", type: "integer" as const, initial: 0, value: 1, hidden: true, start: false },
     ],
     traces: [{ ...outline.traces[0], spans: [fixed, secretSpan] }],
   }
   const scrubbed = scrubPlayPreview(withHidden)
+  assert.equal(asCard(scrubbed).opening.state, undefined)
+  assert.equal(withHidden.opening.state.secret, 1)
   assert.deepEqual(scrubbed.traces[0].spans[0], fixed)
   assert.equal(scrubbed.traces[0].spans[1].source.whenText, undefined)
   assert.equal(scrubbed.traces[0].spans[1].source.whenDetails, undefined)

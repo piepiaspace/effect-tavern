@@ -1,3 +1,4 @@
+import { scrubPlayPreview } from "./play-preview.ts"
 // Prompt Tree is a read-only cut of the narrate request, scoped to the template, opening, or story node that owns it.
 // The left side shows the request and source attribution, while the right side holds controls for the active facet.
 import type { CardId, ResourceId } from "@effect-tavern/runtime/src/ids.ts"
@@ -24,7 +25,6 @@ import {
   moveCut,
   omittedRows,
   reusePreviewOutline,
-  scrubPlayPreview,
   setPromptTreeMemory,
   sourceDestination,
   type PromptTreeMemory,
@@ -35,6 +35,7 @@ import { activeOf, tabs } from "./tab-state.ts"
 import { cards, cardTitle, hats, nameTable, packs, routed, stories } from "./library.ts"
 import { log } from "./turn-state.ts"
 import { fetchPreview, fetchStoryNodes } from "./wire.ts"
+import { TrialEvents, SceneTrial } from "./scene-trial.tsx"
 
 const enumKey = (value: unknown) => JSON.stringify(value)
 
@@ -204,6 +205,7 @@ export const PromptTreePage = () => {
         storyId: m.storyId,
         nodeId: m.nodeId,
         greetingIndex: m.greetingIndex,
+        scene: m.scene,
         fields: m.fields,
         events: m.events,
         assumedReads: m.assumedReads,
@@ -225,6 +227,7 @@ export const PromptTreePage = () => {
         a.storyId === b.storyId &&
         a.nodeId === b.nodeId &&
         a.greetingIndex === b.greetingIndex &&
+        a.scene === b.scene &&
         a.fields === b.fields &&
         a.events === b.events &&
         a.assumedReads === b.assumedReads &&
@@ -312,7 +315,7 @@ export const PromptTreePage = () => {
   /** The card at an opening, for its author: play offers no opening controls. */
   const opening = createMemo(() => {
     const r = result()
-    return r?.facet === "card" && r.card.id === mem().cardId && !play() ? r : undefined
+    return r?.facet === "card" && r.card.id === mem().cardId && !play() && !mem().scene ? r : undefined
   })
 
   const omitted = createMemo(() => omittedRows(shown()?.omitted ?? []))
@@ -469,11 +472,6 @@ export const PromptTreePage = () => {
 
   const resetFields = () => update({ fields: {} })
 
-  const toggleEvent = (ev: string) => {
-    const cur = mem().events
-    update({ events: cur.includes(ev) ? cur.filter((x) => x !== ev) : [...cur, ev] })
-  }
-
   let mainPane: HTMLElement | undefined
   let pendingAnchor: { rid: string; top: number; scrollTop: number } | null = null
   const anchorResource = (parentRid: string) => {
@@ -617,15 +615,6 @@ export const PromptTreePage = () => {
   )
 
   const [selectedOmitted, setSelectedOmitted] = createSignal<string | null>(null)
-  const [eventDraft, setEventDraft] = createSignal("")
-  const [eventsOpen, setEventsOpen] = createSignal(false)
-  const addCustomEvent = () => {
-    const ev = eventDraft().trim()
-    if (!ev) return
-    if (!mem().events.includes(ev)) update({ events: [...mem().events, ev] })
-    setEventDraft("")
-  }
-
   return (
     <div class="inspect pt-page" data-pane={pane() === "outline" ? "pipeline" : "node"}>
       <header class="top">
@@ -1025,51 +1014,7 @@ export const PromptTreePage = () => {
 
                 {/* Secondary section 3: Sandbox events (collapsed by default, supports custom readout events) */}
                 <Show when={opening()}>
-                  {(o) => (
-                    <details class="pt-fold" open={eventsOpen()} onToggle={(e) => setEventsOpen(e.currentTarget.open)}>
-                      <summary>
-                        <Next class="pt-chev" aria-hidden="true" />
-                        <span>{t("promptTree.events")}</span>
-                        <Show when={mem().events.length > 0}>
-                          <span class="tag mono">{mem().events.length}</span>
-                        </Show>
-                      </summary>
-                      <div class="pt-events flex flex-col pt-1 px-2 pb-2 gap-1">
-                        <For each={o().opening.eventOptions} keyed={false}>
-                          {(ev) => (
-                            <Tick class="pt-check sm" on={mem().events.includes(ev())} onFlip={() => toggleEvent(ev())}>
-                              <span class="mono">{ev()}</span>
-                            </Tick>
-                          )}
-                        </For>
-                        <For each={mem().events.filter((ev) => !o().opening.eventOptions.includes(ev))} keyed={false}>
-                          {(ev) => (
-                            <Tick class="pt-check sm" on onFlip={() => toggleEvent(ev())}>
-                              <span class="mono">{ev()}</span>
-                            </Tick>
-                          )}
-                        </For>
-                        <input
-                          type="text"
-                          class="pt-input hairline"
-                          aria-label={t("promptTree.events")}
-                          placeholder={t("promptTree.eventPlaceholder")}
-                          autocapitalize="none"
-                          autocorrect="off"
-                          spellcheck="false"
-                          enterkeyhint="done"
-                          value={eventDraft()}
-                          onInput={(e) => setEventDraft(e.currentTarget.value)}
-                          onKeyDown={(e) => {
-                            if (e.key === "Enter" && !e.isComposing) {
-                              e.preventDefault()
-                              addCustomEvent()
-                            }
-                          }}
-                        />
-                      </div>
-                    </details>
-                  )}
+                  <TrialEvents options={opening()?.opening.eventOptions ?? []} events={mem().events} update={update} />
                 </Show>
               </>
             )}
@@ -1302,6 +1247,14 @@ export const PromptTreePage = () => {
               </div>
             </Show>
 
+            <Show when={!play() && mem().cardId !== null}>
+              <SceneTrial
+                scene={mem().scene}
+                state={opening()?.opening.state}
+                events={mem().events}
+                onChange={(scene) => update({ scene, assumedReads: [], inputInvoke: [] })}
+              />
+            </Show>
             <TrialInput id="pt-sandbox-input" label={t("promptTree.playerInput")} />
           </Show>
         </aside>

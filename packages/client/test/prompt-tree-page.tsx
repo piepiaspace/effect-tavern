@@ -123,6 +123,7 @@ globalThis.fetch = tracked(async (input, init) => {
             ...options,
             facet: "card",
             fields: req.fields,
+            scene: req.scene,
             hat,
             connection,
             ...(req.input && { input: req.input }),
@@ -287,6 +288,27 @@ async function run() {
     if (narrow) paneSwitch.querySelector("button")!.click()
     flush()
 
+    controls.querySelector<HTMLButtonElement>(".pt-scene")!.click()
+    await quiet()
+    const json = document.querySelector<HTMLTextAreaElement>(".modal textarea")!
+    if (JSON.parse(json.value).state.score === undefined) throw Error("The trial did not start from the current state")
+    const enterScene = (value: string) => {
+      json.value = value
+      json.dispatchEvent(new Event("input", { bubbles: true }))
+      flush()
+      document.querySelector<HTMLButtonElement>(".pt-apply-scene")!.click()
+      flush()
+    }
+    enterScene('{"events":[]}')
+    if (!document.querySelector(".modal [role=alert]")) throw Error("A scene without state was accepted")
+    enterScene(JSON.stringify({ state: { score: 7 }, history: [{ id: 6, prose: "A passing train." }] }))
+    if (!(await until(() => span("Gate opened") && root.textContent?.includes("A passing train."))))
+      throw Error("The trial did not apply state and history")
+    if (controls.querySelector(".pt-fields")) throw Error("Opening fields are still editable in a scene")
+    await quiet()
+    controls.querySelector<HTMLButtonElement>(".pt-opening")!.click()
+    if (!(await until(() => controls.querySelector(".pt-fields") && !root.textContent?.includes("A passing train."))))
+      throw Error("The opening did not return")
     const switchDelay = Promise.withResolvers<void>()
     hold = switchDelay.promise
     selectTab(2)
