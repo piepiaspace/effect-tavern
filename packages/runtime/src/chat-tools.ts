@@ -1,0 +1,174 @@
+// A conversation's tools (#352): the catalog operations its settings enable (catalog/registry.ts, chosen by
+// `enabledToolGroups`, the diagnostics ones only on a chat the host bound to an incident), each call passing the one guard
+// (catalog/authorize.ts) with the scope read at that moment and a person asked through the run's gate; the
+// conversation's own paging tool, which reads a kept-apart output back by its hash; and the trimmer every result passes
+// before anything keeps it, so the trace, the events, the node and the model's next request all hold one form.
+import type { ToolCallRequest, ToolTrace } from "@effect-tavern/provider/src/tool-events.ts"
+import type { ToolResult } from "@effect-tavern/provider/src/tool-result.ts"
+import { loopTool, type LoopTool } from "@effect-tavern/provider/src/tools.ts"
+import { Context, Effect, Option, Schema } from "effect"
+import type { ChatIncidentGrant, ChatScopePreset, ChatSettings, ChatToolCallFact, ToolOutputPayload } from "./chat.ts"
+import { outputForModel, READ_OUTPUT, trimToolOutput, type BlobSink } from "./chat-fold.ts"
+import type { ChatQuestion } from "./chat-protocol.ts"
+import type { Approvals } from "./catalog/authorize.ts"
+import { wireToolName, type AnyOp, type OpPorts } from "./catalog/op.ts"
+import { loopTools, opsFor } from "./catalog/surfaces.ts"
+import { ObjectId } from "./ids.ts"
+import type { RunSignal } from "./run-signal.ts"
+
+/** The steps one turn may take: each a model request and the calls it made. */
+export const CHAT_MAX_STEPS = 24
+/** A page of a kept-apart output, at most this many UTF-8 bytes: small enough to stay inline itself. */
+const PAGE_BYTES = 8 * 1024
+
+/** A chat run's way to hear the player: the Stop, and a question put to whoever answers (a tool call's approval: yes,
+ *  no, or none when nobody answered, which the guard takes as no). The gate's run signal is one. */
+export type ChatSignal = Pick<RunSignal<ChatQuestion, boolean>, "stopped" | "onStop" | "ask">
+
+/** The catalog as the host lends it to its conversations: the operations (registry.ts `catalog`), the ports onto its
+ *  stores, and the services the operations run against (the models, the sandbox, the audit). */
+export interface ChatCatalog {
+  readonly ops: readonly AnyOp[]
+  readonly ports: OpPorts
+  readonly services?: Context.Context<unknown>
+}
+
+/** The operations a conversation is offered on `settings`: the direct ones of the groups it enables (Code Mode is no
+ *  group of operations here: it is not offered in a conversation yet), the incident's only under its grant. */
+export const chatOps = (
+  catalog: ChatCatalog | undefined,
+  settings: ChatSettings,
+  grant: ChatIncidentGrant | undefined,
+): AnyOp[] =>
+  catalog && settings.enabledToolGroups?.length
+    ? opsFor(catalog.ops, { surface: "chat", groups: settings.enabledToolGroups, incident: !!grant })
+    : []
+
+/** The tool names a run offers for `ops`, as the snapshot and the protocol check read them: the operations' wire names,
+ *  and the paging tool beside any of them. */
+export const chatToolNames = (ops: readonly AnyOp[]): string[] =>
+  ops.length ? [...ops.map((op) => wireToolName(op.name)), READ_OUTPUT] : []
+
+/** `text` from character `offset`, as much as fits in `maxBytes` of UTF-8, a surrogate pair never split; `nextOffset`
+ *  where the next page starts, absent on the last. */
+export const pageOf = (text: string, offset: number, maxBytes = PAGE_BYTES) => {
+  const from = Math.max(0, Math.min(Math.floor(offset), text.length))
+  let end = from
+  let bytes = 0
+  while (end < text.length) {
+    const c = text.codePointAt(end)!
+    const width = c < 0x80 ? 1 : c < 0x800 ? 2 : c < 0x10000 ? 3 : 4
+    if (bytes + width > maxBytes) break
+    bytes += width
+    end += c > 0xffff ? 2 : 1
+  }
+  return {
+    text: text.slice(from, end),
+    offset: from,
+    ...(end < text.length && { nextOffset: end }),
+    length: text.length,
+  }
+}
+
+const ReadInput = Schema.Struct({
+  hash: ObjectId,
+  offset: Schema.optionalKey(Schema.Int.check(Schema.isGreaterThanOrEqualTo(0))),
+})
+
+/** The paging tool over what `read` finds by hash (this run's outputs, then the conversation's kept ones). */
+const readOutputTool = (read: (hash: ObjectId) => string | undefined): LoopTool =>
+  loopTool(
+    ReadInput,
+    "Read a tool output that was too large to show whole, a page at a time, by the blob hash its excerpt names. " +
+      "Start at offset 0 (or leave it out) and continue from nextOffset until it is absent.",
+    ({ hash, offset }) => {
+      const text = read(hash)
+      return Effect.succeed<ToolResult>(
+        text === undefined
+          ? { ok: false, code: "not_found", message: `no output is kept under ${hash} in this conversation` }
+          : { ok: true, value: pageOf(text, offset ?? 0) },
+      )
+    },
+  )
+
+/** What the trimmer leaves on a result's `detail` for the fact: the output as kept, and the receipt a write left. */
+interface Kept {
+  readonly output: ToolOutputPayload
+  readonly receiptId?: string
+}
+
+/** Every ran call's result before anything keeps it (the loop's `rewriteResult`): a value as its kept form
+ *  (`trimToolOutput`, the whole of a large one put in `sink`), which the model reads as its excerpt and a pointer
+ *  (`outputForModel`); a page the paging tool read stays whole (it is bounded already); an error as its code and
+ *  message. Nothing else rides (no hint), so a later turn rebuilds the same result from the fact alone. */
+export const chatResult =
+  (sink: BlobSink) =>
+  (result: ToolResult, call: ToolCallRequest): Effect.Effect<ToolResult> =>
+    Effect.sync(() => {
+      if (!result.ok) return { ok: false, code: result.code, message: result.message }
+      const value = result.value as Schema.Json
+      const output: ToolOutputPayload =
+        call.name === READ_OUTPUT ? { storage: "inline", value } : trimToolOutput(value, sink)
+      const receiptId = (result.detail as { receiptId?: unknown } | undefined)?.receiptId
+      const detail: Kept = { output, ...(typeof receiptId === "string" && { receiptId }) }
+      return { ok: true, value: outputForModel(output), detail }
+    })
+
+/** A settled call as the node keeps it, from the loop's trace: its output as kept (or its error), its receipt. */
+export const toolFact = (t: ToolTrace): ChatToolCallFact => {
+  const kept = t.result.detail as Kept | undefined
+  return {
+    toolCallId: t.toolCallId,
+    name: t.name,
+    input: (t.input ?? null) as Schema.Json,
+    status: t.status,
+    ...(t.result.ok
+      ? { output: kept?.output ?? { storage: "inline", value: t.result.value as Schema.Json } }
+      : { error: { code: t.result.code, message: t.result.message } }),
+    ...(kept?.receiptId !== undefined && { receiptId: kept.receiptId }),
+    ms: t.ms,
+  }
+}
+
+/** The guard's approval seam on a run's signal: the question put on the gate, its answer the decision; none (nobody to
+ *  ask, the run stopped or over) is a refusal. */
+const approvalsOf = (ask: ChatSignal["ask"]): Approvals => ({
+  request: (r) =>
+    ask({
+      toolCallId: r.callId ?? "",
+      op: r.op,
+      title: r.title,
+      because: r.because,
+      input: (r.input ?? null) as Schema.Json,
+    }).pipe(
+      Effect.map(
+        Option.match({
+          onNone: () => ({ approved: false as const, reason: "nobody answered" }),
+          onSome: (yes) =>
+            yes ? { approved: true as const } : { approved: false as const, reason: "the player said no" },
+        }),
+      ),
+    ),
+})
+
+/** A run's tools: `ops` guarded under the scope `scope` reads at each call (absent: read-only) and the grant, asking
+ *  through `signal`; and the paging tool over `read`. */
+export const chatTools = (spec: {
+  readonly catalog: ChatCatalog | undefined
+  readonly ops: readonly AnyOp[]
+  readonly scope: () => ChatScopePreset | undefined
+  readonly grant: ChatIncidentGrant | undefined
+  readonly signal: ChatSignal
+  readonly read: (hash: ObjectId) => string | undefined
+}): Effect.Effect<Readonly<Record<string, LoopTool>>> =>
+  !spec.catalog || !spec.ops.length
+    ? Effect.succeed({})
+    : loopTools<unknown>(spec.ops, {
+        authority: { kind: "scope", scope: Effect.sync(() => spec.scope() ?? "readonly") },
+        approvals: approvalsOf(spec.signal.ask),
+        ports: spec.catalog.ports,
+        ...(spec.grant && { incident: spec.grant }),
+      }).pipe(
+        Effect.map((tools) => ({ ...tools, [READ_OUTPUT]: readOutputTool(spec.read) })),
+        Effect.provideContext(spec.catalog.services ?? (Context.empty() as Context.Context<unknown>)),
+      )

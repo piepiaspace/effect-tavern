@@ -8,7 +8,8 @@
 import { zoned } from "@effect-tavern/provider/src/cache.ts"
 import type { CallOptions, Message, Model } from "@effect-tavern/provider/src/call.ts"
 import type { ProtocolHat } from "@effect-tavern/provider/src/protocol.ts"
-import { WINDOW_STRIDE_TOKENS } from "./budget.ts"
+import { toolResultOutput } from "@effect-tavern/provider/src/tool-result.ts"
+import { WINDOW_STRIDE_TOKENS, type WindowView } from "./budget.ts"
 import { utf8ToBytes } from "@noble/hashes/utils.js"
 import {
   EXCERPT_HEAD_CHARS,
@@ -16,12 +17,12 @@ import {
   type ChatModelPair,
   type ChatRunSnapshot,
   type ChatSettings,
+  type ChatToolCallFact,
   type ChatTurn,
 } from "./chat.ts"
-import { head, toolOutputForModel, wellFormed } from "./chat-fold.ts"
+import { head, resultOfFact, wellFormed } from "./chat-fold.ts"
 import { hatHasToolHandshake, hatToolName, type Hat } from "./fragment.ts"
 import { DELIVER, hatSlotMessages } from "./hat-messages.ts"
-import type { NodeId } from "./ids.ts"
 import { expand } from "./names.ts"
 import { resolveDeterministicWindow, type TranscriptEntry } from "./projection.ts"
 import { hashUtf8, type ObjectId } from "./storage.ts"
@@ -39,16 +40,10 @@ export interface ChatRequestSpec {
   /** The conversation's own ceiling on the past, in tokens; null: the whole path goes. */
   readonly ceiling: number | null
 }
-/** Where the past was cut: the ceiling, what the kept turns cost, how many fell before the cut and the last of them. */
-export interface ChatWindow {
-  readonly ceiling: number | null
-  readonly tokens: number
-  readonly outside: number
-  readonly cutAfter?: NodeId
-}
 export interface ChatRequest {
   readonly messages: Message[]
-  readonly window: ChatWindow
+  /** Where the past was cut, a story's window in the same shape (its budget the conversation's own ceiling). */
+  readonly window: WindowView
 }
 
 /** The player's line as it goes: its text, and a note a migrated conversation kept beside it. */
@@ -56,9 +51,13 @@ export const userText = (input: ChatInput): string =>
   [input.text, input.note].filter((s): s is string => !!s?.trim()).join("\n\n")
 
 /** One past turn as it goes back: the line, then each step as the assistant's message (reasoning, text and tool calls in
- *  the order written) followed by its tool results. A turn that wrote nothing is its line alone. */
+ *  the order written) followed by a tool message per result, as the tool loop sent them (provider tool-loop.ts): the
+ *  same bytes, so the turn's cached prefix holds. A call whose arguments never closed was never sent and goes back as
+ *  nothing. A turn that wrote nothing is its line alone. */
 type AssistantPart = Exclude<Extract<Message, { role: "assistant" }>["content"], string>[number]
 type ToolResultPart = Exclude<Extract<Message, { role: "tool" }>["content"], string>[number]
+
+const sent = (call: ChatToolCallFact) => !(call.status === "aborted" && call.input === null)
 
 const turnMessages = (t: ChatTurn, reasoningBack: boolean): Message[] => {
   const line = userText(t.input)
@@ -76,22 +75,24 @@ const turnMessages = (t: ChatTurn, reasoningBack: boolean): Message[] => {
               },
             ]
           : []
-      return [{ type: "tool-call", toolCallId: p.call.toolCallId, toolName: p.call.name, input: p.call.input }]
+      return sent(p.call)
+        ? [{ type: "tool-call", toolCallId: p.call.toolCallId, toolName: p.call.name, input: p.call.input }]
+        : []
     })
     if (content.length) out.push({ role: "assistant", content })
-    const results = step.parts.flatMap((p): ToolResultPart[] =>
-      p.type === "tool-call"
-        ? [
+    for (const p of step.parts)
+      if (p.type === "tool-call" && sent(p.call))
+        out.push({
+          role: "tool",
+          content: [
             {
               type: "tool-result",
               toolCallId: p.call.toolCallId,
               toolName: p.call.name,
-              output: toolOutputForModel(p.call),
-            },
-          ]
-        : [],
-    )
-    if (results.length) out.push({ role: "tool", content: results })
+              output: toolResultOutput(resultOfFact(p.call)),
+            } satisfies ToolResultPart,
+          ],
+        })
   }
   return out
 }
@@ -105,13 +106,7 @@ const turnTokens = (t: ChatTurn): number =>
     .reduce((n, p) => {
       if (p.type === "text") return n + tokens(p.text)
       if (p.type === "reasoning") return n
-      const out = toolOutputForModel(p.call)
-      const value = "value" in out ? out.value : ""
-      return (
-        n +
-        tokens(JSON.stringify(p.call.input) ?? "") +
-        tokens(typeof value === "string" ? value : JSON.stringify(value))
-      )
+      return n + tokens(JSON.stringify(p.call.input) ?? "") + tokens(toolResultOutput(resultOfFact(p.call)).value)
     }, 0)
 
 /** The path under the conversation's ceiling: whole turns from a cut on, by the window law of a story's transcript. */
@@ -126,11 +121,13 @@ const windowed = (path: readonly ChatTurn[], ceiling: number | null) => {
   }))
   const cut = resolveDeterministicWindow(entries, { ceiling, stride: WINDOW_STRIDE_TOKENS })
   const kept = path.slice(path.length - cut.entries.length)
-  const window: ChatWindow = {
-    ceiling,
-    tokens: cut.tokens,
-    outside: path.length - kept.length,
-    ...(cut.cutAfter !== undefined && { cutAfter: cut.cutAfter }),
+  const window: WindowView = {
+    budget: { ceiling, from: "conversation", stride: WINDOW_STRIDE_TOKENS },
+    cut: {
+      tokens: cut.tokens,
+      outside: path.length - kept.length,
+      ...(cut.cutAfter !== undefined && { cutAfter: cut.cutAfter }),
+    },
   }
   return { kept, window }
 }

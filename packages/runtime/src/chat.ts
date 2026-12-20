@@ -19,20 +19,12 @@ export const ChatModelPair = Schema.Struct({
 })
 export type ChatModelPair = typeof ChatModelPair.Type
 
-/** One sampling knob each: what `ChatSampling` holds and a settings patch sets or clears (chat-protocol.ts). */
-export const SamplingKnobs = {
-  temperature: Schema.Finite.check(Schema.isBetween({ minimum: 0, maximum: 2 })),
-  topP: Schema.Finite.check(Schema.isBetween({ minimum: 0, maximum: 1 })),
-  maxOutputTokens: Schema.Int.check(Schema.isGreaterThan(0)),
-  stopSequences: Schema.Array(Schema.String),
-}
-
 /** 显式采样覆盖：未调整的旋钮必须保持 undefined（JSON 省略），绝不塞 0.7/1.0 默认值。 */
 export const ChatSampling = Schema.Struct({
-  temperature: Schema.optionalKey(SamplingKnobs.temperature),
-  topP: Schema.optionalKey(SamplingKnobs.topP),
-  maxOutputTokens: Schema.optionalKey(SamplingKnobs.maxOutputTokens),
-  stopSequences: Schema.optionalKey(SamplingKnobs.stopSequences),
+  temperature: Schema.optionalKey(Schema.Finite.check(Schema.isBetween({ minimum: 0, maximum: 2 }))),
+  topP: Schema.optionalKey(Schema.Finite.check(Schema.isBetween({ minimum: 0, maximum: 1 }))),
+  maxOutputTokens: Schema.optionalKey(Schema.Int.check(Schema.isGreaterThan(0))),
+  stopSequences: Schema.optionalKey(Schema.Array(Schema.String)),
 })
 export type ChatSampling = typeof ChatSampling.Type
 
@@ -92,7 +84,7 @@ export const ChatSettingsPatch = Schema.Struct({
   sampling: Schema.optionalKey(Schema.NullOr(ChatSampling)),
   hat: Schema.optionalKey(Schema.NullOr(HatId)),
   window: Schema.optionalKey(Schema.NullOr(WindowSetting)),
-  enabledToolGroups: Schema.optionalKey(Schema.NullOr(Schema.Array(Schema.String))),
+  enabledToolGroups: Schema.optionalKey(Schema.NullOr(Schema.Array(ChatToolGroup))),
   externalMcpIds: Schema.optionalKey(Schema.NullOr(Schema.Array(Schema.String))),
   scope: Schema.optionalKey(Schema.NullOr(ChatScopePreset)),
 })
@@ -109,6 +101,49 @@ export const CHAT_SETTING_KEYS = [
   "externalMcpIds",
   "scope",
 ] as const satisfies readonly (keyof ChatSettings & keyof ChatSettingsPatch)[]
+
+type Mutable<T> = { -readonly [K in keyof T]: T[K] }
+/** Settings in their one stored shape: nothing that means "inherit" or "unsent" is kept (a null pair or hat, a blank
+ *  system prompt, an empty sampling or tool list, no ceiling), so `{}` is the naked default and equal settings are
+ *  equal JSON. Each setting is read alone, so a patch normalizes key by key (`normalizeChatSettingsPatch`). */
+export const normalizeChatSettings = (s: ChatSettings): ChatSettings => {
+  const out: Mutable<ChatSettings> = {}
+  if (s.model) out.model = s.model
+  if (s.systemPrompt?.trim()) out.systemPrompt = s.systemPrompt
+  if (s.effort !== undefined) out.effort = s.effort
+  const sampling: Mutable<ChatSampling> = Object.fromEntries(
+    Object.entries(s.sampling ?? {}).filter(([, v]) => v !== undefined),
+  )
+  if (sampling.stopSequences && !sampling.stopSequences.length) delete sampling.stopSequences
+  if (Object.keys(sampling).length) out.sampling = sampling
+  if (s.hat) out.hat = s.hat
+  if (s.window && s.window.ceiling !== null) out.window = s.window
+  if (s.enabledToolGroups?.length) out.enabledToolGroups = s.enabledToolGroups
+  if (s.externalMcpIds?.length) out.externalMcpIds = s.externalMcpIds
+  if (s.scope !== undefined) out.scope = s.scope
+  return out
+}
+
+/** A patch in the stored shape: a value that normalizes to nothing (a blank prompt, an empty list) takes its setting
+ *  off, as null does. What every store applies, so the server's SQL and a session in memory leave the same settings. */
+export const normalizeChatSettingsPatch = (patch: ChatSettingsPatch): ChatSettingsPatch => {
+  const out: Record<string, unknown> = {}
+  for (const key of CHAT_SETTING_KEYS) {
+    const value = patch[key]
+    if (value === undefined) continue
+    out[key] = value === null ? null : (normalizeChatSettings({ [key]: value })[key] ?? null)
+  }
+  return out
+}
+
+/** The settings after a patch, normalized. */
+export const applyChatSettingsPatch = (s: ChatSettings, patch: ChatSettingsPatch): ChatSettings => {
+  const next: Record<string, unknown> = { ...s }
+  for (const [key, value] of Object.entries(normalizeChatSettingsPatch(patch)))
+    if (value === null) delete next[key]
+    else next[key] = value
+  return normalizeChatSettings(next)
+}
 
 /** 冻结在每个新生成 ChatTurn 节点上的【解析后实际生效】运行配置快照，支撑同父节点改参分叉 A/B 实验。
  *  注：v35 迁移来的旧历史节点允许缺省 `run`（UI 如实显示历史运行配置未记录，绝不伪造回填）。 */

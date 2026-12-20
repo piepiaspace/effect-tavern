@@ -2,7 +2,7 @@
 // reader attaches to (`ChatRunView`), what a live client draws from the same frames, and, settled, the steps the node
 // keeps; and a tool's output in the one bounded form it is kept in and sent back to the model in, by the steps after it
 // in the run and by every later turn (switching branches never runs a tool again: its fact is on the node). Browser-safe.
-import type { Message } from "@effect-tavern/provider/src/call.ts"
+import type { ToolResult } from "@effect-tavern/provider/src/tool-result.ts"
 import { utf8ToBytes } from "@noble/hashes/utils.js"
 import type { Schema } from "effect"
 import {
@@ -14,14 +14,7 @@ import {
   type ChatToolCallFact,
   type ToolOutputPayload,
 } from "./chat.ts"
-import type {
-  ChatLivePart,
-  ChatLiveStep,
-  ChatLiveToolCall,
-  ChatRunView,
-  ChatStreamEvent,
-  ChatStreamPart,
-} from "./chat-protocol.ts"
+import type { ChatLivePart, ChatLiveStep, ChatLiveToolCall, ChatRunView, ChatStreamEvent } from "./chat-protocol.ts"
 import { hashUtf8, type ObjectId } from "./storage.ts"
 
 // ───────── The fold ─────────
@@ -29,27 +22,8 @@ import { hashUtf8, type ObjectId } from "./storage.ts"
 /** A run before its node is written: nothing to draw yet. */
 export const chatRunStart: ChatRunView = { turn: null }
 
-type Text = Extract<ChatLivePart, { type: "text" }>
-type Reasoning = Extract<ChatLivePart, { type: "reasoning" }>
-type ToolPart = Extract<ChatLivePart, { type: "tool-call" }>
-
-/** A streamed piece into its step: a start opens a part under its stream id, a delta grows the newest part of that id,
- *  and a reasoning part keeps the last provider metadata written to it. */
-const foldPart = (step: ChatLiveStep, p: ChatStreamPart): ChatLiveStep => {
-  const parts = [...step.parts]
-  const kind = p.type.startsWith("text") ? "text" : "reasoning"
-  const i = parts.findLastIndex((q) => q.type === kind && q.id === p.id)
-  const meta = "providerMetadata" in p && p.providerMetadata ? { providerOptions: p.providerMetadata } : {}
-  if (p.type === "text-start" || p.type === "reasoning-start" || i < 0) {
-    if (p.type === "text-end" || p.type === "reasoning-end") return step
-    const text = "text" in p ? p.text : ""
-    parts.push(kind === "text" ? { type: "text", text, id: p.id } : { type: "reasoning", text, id: p.id, ...meta })
-    return { parts }
-  }
-  const was = parts[i] as Text | Reasoning
-  parts[i] = { ...was, ...("text" in p && { text: was.text + p.text }), ...(was.type === "reasoning" && meta) }
-  return { parts }
-}
+type Live = ChatLiveStep["parts"][number]
+type Text = Extract<ChatLivePart, { type: "text" | "reasoning" }>
 
 const withStep = (steps: readonly ChatLiveStep[], step: number, f: (s: ChatLiveStep) => ChatLiveStep) => {
   const out = [...steps]
@@ -57,11 +31,20 @@ const withStep = (steps: readonly ChatLiveStep[], step: number, f: (s: ChatLiveS
   out[step] = f(out[step])
   return out
 }
-const withCall = (s: ChatLiveStep, call: ChatLiveToolCall) => {
-  const i = s.parts.findIndex((p) => p.type === "tool-call" && p.call.toolCallId === call.toolCallId)
-  const part: ToolPart = { type: "tool-call", call }
-  return { parts: i < 0 ? [...s.parts, part] : s.parts.map((p, k) => (k === i ? part : p)) }
+/** The step with its part at `i` (the loop's numbering: parts open in order, so `i` is at most the next place). */
+const atPart = (s: ChatLiveStep, i: number, f: (p: Live | undefined) => Live): ChatLiveStep => {
+  const parts = [...s.parts]
+  parts[Math.min(i, parts.length)] = f(parts[i])
+  return { parts }
 }
+/** The step with the call `toolCallId` changed, wherever it stands. */
+const atCall = (s: ChatLiveStep, toolCallId: string, f: (c: ChatLiveToolCall) => ChatLiveToolCall): ChatLiveStep => ({
+  parts: s.parts.map((p) =>
+    p.type === "tool-call" && p.call.toolCallId === toolCallId ? { ...p, call: f(p.call) } : p,
+  ),
+})
+const grown = (was: Live | undefined, type: Text["type"], text: string): Text =>
+  was?.type === type ? { ...was, text: was.text + text } : { type, text }
 
 /** The run after one event. A node written takes the run's place when it is the run's (pending, or the run's own node
  *  settled); a dropped run's node leaves it; every other event moves the turn in flight. */
@@ -79,25 +62,41 @@ export const foldChatRun = (run: ChatRunView, e: ChatStreamEvent): ChatRunView =
   switch (e.kind) {
     case "step":
       return steps((s) => s)
-    case "part":
-      return steps((s) => foldPart(s, e.part))
-    case "tool-start":
+    case "text":
+      return steps((s) => atPart(s, e.part, (was) => grown(was, "text", e.text)))
+    case "reasoning":
       return steps((s) =>
-        withCall(s, {
-          toolCallId: e.toolCallId,
-          name: e.name,
-          input: e.input,
-          status: "running",
-        }),
+        atPart(s, e.part, (was) => ({
+          ...grown(was, "reasoning", e.text),
+          ...(e.providerOptions && { providerOptions: e.providerOptions }),
+        })),
       )
+    case "tool-input":
+      return steps((s) =>
+        atPart(s, e.part, () => ({
+          type: "tool-call",
+          call: { toolCallId: e.toolCallId, name: e.name, input: null, status: "input" },
+        })),
+      )
+    case "tool-call":
+      return steps((s) =>
+        atPart(s, e.part, () => ({
+          type: "tool-call",
+          call: { toolCallId: e.toolCallId, name: e.name, input: e.input, status: "called" },
+        })),
+      )
+    case "tool-start":
+      return steps((s) => atCall(s, e.toolCallId, (c) => ({ ...c, status: "running" })))
     case "tool-end":
-      return steps((s) => withCall(s, e.call))
+      return steps((s) => atCall(s, e.call.toolCallId, () => e.call))
   }
 }
 
-/** The steps a node keeps of a run: stream ids gone, empty text gone (reasoning stays while it carries metadata: a
- *  redacted block has no text), a call still running `aborted` (the run ended over it), an empty
- *  step gone. */
+/** What a call the run ended over says: it never ran. */
+const UNRUN = { code: "aborted", message: "the run ended before this call ran" }
+
+/** The steps a node keeps of a run: empty text gone (reasoning stays while it carries metadata: a redacted block has no
+ *  text), a call the run ended over `aborted`, an empty step gone. */
 export const settleSteps = (steps: readonly ChatLiveStep[]): ChatStepFact[] =>
   steps.flatMap((s) => {
     const parts = s.parts.flatMap((p): ChatStepPart[] => {
@@ -106,13 +105,15 @@ export const settleSteps = (steps: readonly ChatLiveStep[]): ChatStepFact[] =>
         return [
           {
             type: "tool-call",
-            call: { ...call, status: status === "running" ? "aborted" : status },
+            call:
+              status === "input" || status === "called" || status === "running"
+                ? { ...call, status: "aborted", error: UNRUN }
+                : { ...call, status },
           },
         ]
       }
-      if (p.type === "text") return p.text ? [{ type: "text", text: p.text }] : []
-      const { id: _, ...reasoning } = p
-      return p.text || p.providerOptions ? [reasoning] : []
+      if (p.type === "text") return p.text ? [p] : []
+      return p.text || p.providerOptions ? [p] : []
     })
     return parts.length ? [{ parts }] : []
   })
@@ -156,29 +157,22 @@ export const trimToolOutput = (value: Schema.Json, sink: BlobSink): ToolOutputPa
   }
 }
 
-type ToolResultOutput = Extract<
-  Extract<Message, { role: "tool" }>["content"][number],
-  { type: "tool-result" }
->["output"]
+/** The conversation's own tool that pages a kept-apart output back by its hash (chat-tools.ts). */
+export const READ_OUTPUT = "read_output"
 
-/** A settled call's result as the model reads it back, the same bytes every time: an inline value as itself, a kept-apart
- *  one as its head and tail around a line that says what was left out and where it is, a call that did not complete as
- *  its status and error. */
-export const toolOutputForModel = (call: ChatToolCallFact): ToolResultOutput => {
-  if (call.status !== "completed")
-    return {
-      type: "error-text",
-      value: `${call.status}${call.error ? `: ${call.error.code}: ${call.error.message}` : ""}`,
-    }
-  const out = call.output
-  if (!out) return { type: "text", value: "" }
-  if (out.storage === "inline")
-    return typeof out.value === "string" ? { type: "text", value: out.value } : { type: "json", value: out.value }
-  return {
-    type: "text",
-    value:
-      `[output of ${out.byteLength} bytes in ${out.totalLines} lines, kept whole as blob ${out.hash}; its first ` +
-      `${out.head.length} and last ${out.tail.length} characters follow${out.summary ? `. ${out.summary}` : ""}]\n` +
-      `${out.head}\n[… the middle left out …]\n${out.tail}`,
-  }
-}
+/** A tool's output as the model reads it: an inline value as itself; a kept-apart one as its head and tail around a line
+ *  that says what was left out, where it is kept, and how to read it (`READ_OUTPUT`). */
+export const outputForModel = (out: ToolOutputPayload): Schema.Json =>
+  out.storage === "inline"
+    ? out.value
+    : `[output of ${out.byteLength} bytes in ${out.totalLines} lines, kept whole as blob ${out.hash}; ${READ_OUTPUT} pages ` +
+      `it back by that hash; its first ${out.head.length} and last ${out.tail.length} characters follow${
+        out.summary ? `. ${out.summary}` : ""
+      }]\n${out.head}\n[… the middle left out …]\n${out.tail}`
+
+/** A settled call's result as the loop answered it, rebuilt from its fact: a later turn sends the past's results in the
+ *  same bytes (provider tool-result.ts `toolResultOutput`), so a cached prefix holds across turns. */
+export const resultOfFact = (call: ChatToolCallFact): ToolResult =>
+  call.status === "completed"
+    ? { ok: true, value: call.output ? outputForModel(call.output) : null }
+    : { ok: false, ...(call.error ?? UNRUN) }

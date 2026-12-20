@@ -1,14 +1,23 @@
 // The pure half of free chat (#352): the one fold a live reader and the persisted node both read, the steps a node keeps
-// once a run settles, a tool's output kept bounded and read back the same way every time, and the Run settings in
-// their one stored shape.
+// once a run settles, a tool's output kept bounded, read back the same way every time and paged back whole, and the Run
+// settings in their one stored shape.
 import { it } from "@effect/vitest"
 import { Schema } from "effect"
 import assert from "node:assert/strict"
 import { test } from "vite-plus/test"
-import { EXCERPT_HEAD_CHARS, EXCERPT_TAIL_CHARS, INLINE_TOOL_RESULT_BYTES, type ChatSettings } from "../src/chat.ts"
-import { chatRunStart, foldChatRun, settleSteps, toolOutputForModel, trimToolOutput } from "../src/chat-fold.ts"
+import { toolResultOutput } from "@effect-tavern/provider/src/tool-result.ts"
 import {
   applyChatSettingsPatch,
+  ChatSettingsPatch,
+  EXCERPT_HEAD_CHARS,
+  EXCERPT_TAIL_CHARS,
+  INLINE_TOOL_RESULT_BYTES,
+  normalizeChatSettingsPatch,
+  type ChatSettings,
+} from "../src/chat.ts"
+import { chatRunStart, foldChatRun, resultOfFact, settleSteps, trimToolOutput } from "../src/chat-fold.ts"
+import { pageOf } from "../src/chat-tools.ts"
+import {
   ChatAnswer,
   ChatFailure,
   ChatOpen,
@@ -17,7 +26,6 @@ import {
   ChatStopped,
   decodeChatCommand,
   decodeChatFrame,
-  decodeChatSettingsPatch,
   runs,
   type ChatLiveStep,
   type ChatStreamEvent,
@@ -53,47 +61,66 @@ it.prop(
   },
 )
 
-test("a kept output is read back as the same bytes every time: its ends, its size, where the rest is", () => {
+test("a kept output goes back to the model as the same bytes every time: its ends, its size, where the rest is", () => {
   const value = { rows: Array.from({ length: 2000 }, (_, i) => ({ i, name: `row ${i}` })) }
   const out = trimToolOutput(value, sink())
   const call = { toolCallId: "c", name: "query", input: {}, status: "completed" as const, output: out }
-  const read = toolOutputForModel(call)
-  assert.deepEqual(read, toolOutputForModel({ ...call }))
+  const read = toolResultOutput(resultOfFact(call))
+  assert.deepEqual(read, toolResultOutput(resultOfFact({ ...call })))
   assert.ok(read.type === "text" && out.storage === "blob")
+  const value0 = (JSON.parse(read.value) as { value: string }).value
   assert.ok(
-    read.value.startsWith(
-      `[output of ${out.byteLength} bytes in ${out.totalLines} lines, kept whole as blob ${out.hash}`,
+    value0.startsWith(
+      `[output of ${out.byteLength} bytes in ${out.totalLines} lines, kept whole as blob ${out.hash}; read_output`,
     ),
   )
-  assert.ok(read.value.endsWith(out.tail))
-  assert.deepEqual(toolOutputForModel({ ...call, output: { storage: "inline", value: { ok: 1 } } }), {
-    type: "json",
+  assert.ok(value0.endsWith(out.tail))
+  assert.deepEqual(resultOfFact({ ...call, output: { storage: "inline", value: { ok: 1 } } }), {
+    ok: true,
     value: { ok: 1 },
   })
   assert.deepEqual(
-    toolOutputForModel({ ...call, status: "denied", output: undefined, error: { code: "denied", message: "not now" } }),
-    { type: "error-text", value: "denied: denied: not now" },
+    toolResultOutput(
+      resultOfFact({ ...call, status: "denied", output: undefined, error: { code: "denied", message: "not now" } }),
+    ),
+    { type: "error-text", value: JSON.stringify({ ok: false, code: "denied", message: "not now" }) },
   )
 })
 
-test("the fold opens, grows and closes parts by stream id, follows only its own node, and settles tool calls", () => {
+it.prop(
+  "a kept output pages back whole: each page within its byte cap, a surrogate pair never split, the pages its text",
+  { text: Schema.String, cap: Schema.Int.check(Schema.isBetween({ minimum: 4, maximum: 64 })) },
+  ({ text, cap }) => {
+    let offset: number | undefined = 0
+    let back = ""
+    while (offset !== undefined) {
+      const page = pageOf(text, offset, cap)
+      assert.ok(bytes(page.text) <= cap && page.length === text.length)
+      assert.ok(page.text.length > 0 || text.length === 0)
+      back += page.text
+      offset = page.nextOffset
+    }
+    assert.equal(back, text)
+  },
+)
+
+test("the fold places parts where the loop numbered them, follows only its own node, and settles tool calls", () => {
   const node = NodeId.make(4)
   const pending = { id: node, parent: null, input: { text: "q" }, status: "pending" as const, steps: [] }
   const events: ChatStreamEvent[] = [
     { kind: "change", node: pending, head: node, revision: "e.1" },
     { kind: "step", node, step: 0 },
-    { kind: "part", node, step: 0, part: { type: "reasoning-start", id: "r" } },
-    {
-      kind: "part",
-      node,
-      step: 0,
-      part: { type: "reasoning-delta", id: "r", text: "hm", providerMetadata: { a: { s: "1" } } },
-    },
-    { kind: "part", node, step: 0, part: { type: "text-delta", id: "t", text: "Hel" } },
-    { kind: "part", node: NodeId.make(9), step: 0, part: { type: "text-delta", id: "t", text: "other" } },
-    { kind: "part", node, step: 0, part: { type: "text-delta", id: "t", text: "lo" } },
-    { kind: "tool-start", node, step: 0, toolCallId: "c1", name: "look", input: { q: 1 } },
-    { kind: "tool-start", node, step: 0, toolCallId: "c2", name: "look", input: { q: 2 } },
+    { kind: "reasoning", node, step: 0, part: 0, text: "", providerOptions: { a: { s: "0" } } },
+    { kind: "reasoning", node, step: 0, part: 0, text: "hm", providerOptions: { a: { s: "1" } } },
+    { kind: "text", node, step: 0, part: 1, text: "Hel" },
+    { kind: "text", node: NodeId.make(9), step: 0, part: 1, text: "other" },
+    { kind: "text", node, step: 0, part: 1, text: "lo" },
+    { kind: "tool-input", node, step: 0, part: 2, toolCallId: "c1", name: "look" },
+    { kind: "tool-call", node, step: 0, part: 2, toolCallId: "c1", name: "look", input: { q: 1 } },
+    { kind: "tool-input", node, step: 0, part: 3, toolCallId: "c2", name: "look" },
+    { kind: "tool-call", node, step: 0, part: 3, toolCallId: "c2", name: "look", input: { q: 2 } },
+    { kind: "tool-input", node, step: 0, part: 4, toolCallId: "c3", name: "look" },
+    { kind: "tool-start", node, step: 0, toolCallId: "c1" },
     {
       kind: "tool-end",
       node,
@@ -106,6 +133,7 @@ test("the fold opens, grows and closes parts by stream id, follows only its own 
         output: { storage: "inline", value: 7 },
       },
     },
+    { kind: "tool-start", node, step: 0, toolCallId: "c2" },
   ]
   const live = events.reduce(foldChatRun, chatRunStart)
   assert.deepEqual(
@@ -115,9 +143,11 @@ test("the fold opens, grows and closes parts by stream id, follows only its own 
       ["text", "Hello"],
       ["tool-call", "completed"],
       ["tool-call", "running"],
+      ["tool-call", "input"],
     ],
   )
-  // a run cut short settles a call still running as aborted and keeps the reasoning's metadata
+  // a run cut short settles a call it never finished as aborted and keeps the reasoning's metadata
+  const unrun = { code: "aborted", message: "the run ended before this call ran" }
   assert.deepEqual(settleSteps(live.turn!.steps), [
     {
       parts: [
@@ -133,7 +163,11 @@ test("the fold opens, grows and closes parts by stream id, follows only its own 
             output: { storage: "inline", value: 7 },
           },
         },
-        { type: "tool-call", call: { toolCallId: "c2", name: "look", input: { q: 2 }, status: "aborted" } },
+        {
+          type: "tool-call",
+          call: { toolCallId: "c2", name: "look", input: { q: 2 }, status: "aborted", error: unrun },
+        },
+        { type: "tool-call", call: { toolCallId: "c3", name: "look", input: null, status: "aborted", error: unrun } },
       ],
     },
   ])
@@ -141,23 +175,30 @@ test("the fold opens, grows and closes parts by stream id, follows only its own 
 })
 
 test("empty text and empty steps are not kept", () => {
-  const steps: ChatLiveStep[] = [
-    { parts: [{ type: "text", id: "a", text: "" }] },
-    { parts: [{ type: "text", text: "x" }] },
-  ]
+  const steps: ChatLiveStep[] = [{ parts: [{ type: "text", text: "" }] }, { parts: [{ type: "text", text: "x" }] }]
   assert.deepEqual(settleSteps(steps), [{ parts: [{ type: "text", text: "x" }] }])
 })
 
-test("Run settings keep one shape: a clear goes back to inheriting, equal settings are equal JSON", () => {
+test("Run settings keep one shape: a setting set whole, taken off by null or by a value that means nothing", () => {
   const model = { provider: ProviderId.make("p"), model: ModelId.make("m") }
   const s: ChatSettings = applyChatSettingsPatch(
     {},
     { model, systemPrompt: "  ", sampling: { temperature: 0.7, stopSequences: [] }, enabledToolGroups: [] },
   )
   assert.deepEqual(s, { model, sampling: { temperature: 0.7 } })
-  assert.deepEqual(applyChatSettingsPatch(s, { sampling: { temperature: null }, model: null }), {})
+  // what every store applies: a blank prompt and an empty list are taken off, as null is
+  assert.deepEqual(normalizeChatSettingsPatch({ systemPrompt: " ", enabledToolGroups: [], effort: "low" }), {
+    systemPrompt: null,
+    enabledToolGroups: null,
+    effort: "low",
+  })
+  assert.deepEqual(applyChatSettingsPatch(s, { sampling: { topP: 0.9 } }).sampling, { topP: 0.9 })
+  assert.deepEqual(applyChatSettingsPatch(s, { sampling: null, model: null }), {})
   assert.deepEqual(applyChatSettingsPatch(s, { window: { ceiling: null } }), s)
   assert.deepEqual(applyChatSettingsPatch(s, { window: { ceiling: 8000 } }).window, { ceiling: 8000 })
+  // the grant is no setting: a patch naming it does not reach it
+  const decoded = Schema.decodeUnknownSync(ChatSettingsPatch)({ effort: null, grant: { scope: "all" } })
+  assert.deepEqual(decoded, { effort: null })
 })
 
 test("a caller's command names the head when it leaves the node out, and nothing on an empty conversation", () => {
@@ -168,20 +209,25 @@ test("a caller's command names the head when it leaves the node out, and nothing
   assert.deepEqual(decodeChatFrame({ kind: "run", runId: "r1" }), { kind: "run", runId: "r1" })
 })
 
-test("the wire's doors: an opening, a stop, a settings patch that cannot reach the grant, a failure", () => {
+test("the wire's doors: an opening, a stop, a question and its answer, a failure", () => {
   const open = Schema.decodeUnknownSync(ChatOpen)({ input: { text: "Hi." }, settings: {}, requestId: "r-1" })
   assert.deepEqual(open, { input: { text: "Hi." }, settings: {}, requestId: "r-1" })
   assert.throws(() => Schema.decodeUnknownSync(ChatOpen)({ input: { text: "Hi." }, requestId: "" }))
   assert.deepEqual(Schema.decodeUnknownSync(ChatStop)({}), {})
   assert.deepEqual(Schema.decodeUnknownSync(ChatStopped)({ stopped: "halted" }), { stopped: "halted" })
-  assert.deepEqual(decodeChatSettingsPatch({ effort: null, grant: { scope: "all" } }), { effort: null })
   assert.deepEqual(
     ["send", "retry", "edit", "supply", "checkout", "drop"].filter((kind) => runs({ kind: kind as never })),
     ["send", "retry", "edit"],
   )
   const failure = Schema.decodeUnknownSync(ChatFailure)({ code: "upstream", message: "overloaded" })
   assert.deepEqual(decodeChatFrame({ kind: "error", ...failure }), { kind: "error", ...failure })
-  const question = { toolCallId: "c1", toolName: "look", summary: "look up q", inputPreview: { q: 1 } }
+  const question = {
+    toolCallId: "c1",
+    op: "cards.save",
+    title: "Save a card",
+    because: "mutatesAsset",
+    input: { q: 1 },
+  }
   const attach = { kind: "attach", runId: "r1", turn: null, asks: [{ ask: "1", question }] }
   assert.deepEqual(decodeChatFrame(attach), attach)
   assert.deepEqual(Schema.decodeUnknownSync(ChatAnswer)({ runId: "r1", ask: "1", approve: false }), {

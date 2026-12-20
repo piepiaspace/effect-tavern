@@ -6,7 +6,7 @@ import type { ObjectId } from "@effect-tavern/runtime/src/storage.ts"
 import { batch, rows, run, type BatchDatabase, type Step } from "./sqlite-batch.ts"
 import { gcHashesSteps } from "./sqlite-queries.ts"
 import { dehydrateCall, hydrateCall } from "./stored-call.ts"
-import type { Call } from "@effect-tavern/runtime/src/session.ts"
+import type { Call, FiledCall } from "@effect-tavern/runtime/src/session.ts"
 
 export const traced = 200
 
@@ -42,7 +42,7 @@ export function storyCalls(db: BatchDatabase, story: StoryId) {
      *  amend; the newest traced - 1 other nodes keep theirs). One read batch first: which blobs are new, which nodes
      *  expire. Every insert stands on the node's row: a node gone by then (a late filing after its story was removed)
      *  files nothing. */
-    file(node: NodeId, calls: readonly Call[]): Step[] {
+    file(node: NodeId, calls: readonly FiledCall[]): Step[] {
       if (!calls.length) return []
       const packed = calls.map(dehydrateCall)
       const objects = new Map<ObjectId, string>()

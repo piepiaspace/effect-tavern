@@ -35,8 +35,8 @@ export interface WindowBudgetPolicy {
 export const WindowBudget = Schema.Struct({
   /** The player's ceiling on the recent transcript as it is read, in tokens; null: none. */
   ceiling: Schema.NullOr(Bound),
-  /** Whose it is: the install's, or the default the caller brought. */
-  from: Schema.Literals(["install", "default"]),
+  /** Whose it is: the install's, the default the caller brought, or a free chat's own (chat.ts `window`). */
+  from: Schema.Literals(["install", "default", "conversation"]),
   /** The distance between the cut's resting marks. */
   stride: Bound,
 })

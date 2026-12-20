@@ -1,7 +1,7 @@
 // The persisted value of a Call is its JSON projection, as on the Inspector wire.
 import { hashBytes, wellFormedText, ObjectId } from "@effect-tavern/runtime/src/storage.ts"
 import type { Schema } from "effect"
-import type { Call } from "@effect-tavern/runtime/src/session.ts"
+import type { Call, FiledCall } from "@effect-tavern/runtime/src/session.ts"
 
 const MIN_BLOB_BYTES = 128
 const OBJECT_ID_RE = /^[0-9a-f]{64}$/
@@ -33,7 +33,7 @@ function toJsonValue(v: unknown): unknown {
   return v
 }
 
-export function dehydrateCall(call: Call) {
+export function dehydrateCall(call: FiledCall) {
   const objects = new Map<ObjectId, string>()
   const text = (s: string): string | { readonly $text: ObjectId } => {
     // Each UTF-16 code unit encodes to at most 3 UTF-8 bytes.
@@ -83,7 +83,8 @@ export function dehydrateCall(call: Call) {
     if (!isRecord(value)) return null
     const fields: Record<string, Schema.Json> = {}
     let escaped = false
-    const isTool = value === (call.tool as unknown) && call.wrap !== undefined
+    const wrap = "wrap" in call ? call.wrap : undefined
+    const isTool = "tool" in call && value === (call.tool as unknown) && wrap !== undefined
     for (const key in value) {
       if (!Object.hasOwn(value, key)) continue
       const v = toJsonValue(value[key])
@@ -92,9 +93,7 @@ export function dehydrateCall(call: Call) {
       setField(
         fields,
         key,
-        isTool && key === "description" && typeof v === "string" && call.wrap
-          ? slices(v, call.wrap.sections)
-          : encode(v),
+        isTool && key === "description" && typeof v === "string" && wrap ? slices(v, wrap.sections) : encode(v),
       )
     }
     return escaped ? { $esc: fields } : fields

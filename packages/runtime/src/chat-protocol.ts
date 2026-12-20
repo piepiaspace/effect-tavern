@@ -9,23 +9,20 @@
 // through any of these), so tools and approvals need no second protocol. Browser-safe.
 import { ModelError, readFault } from "@effect-tavern/provider/src/fault.ts"
 import { Cause, Schema } from "effect"
-import { WindowSetting } from "./budget.ts"
 import {
   ChatIncidentGrant,
   ChatInput,
   ChatModelPair,
-  ChatScopePreset,
   ChatSettings,
   ChatToolCallFact,
+  ChatTextPart,
   ChatToolCallStatus,
   ChatTurn,
   EffortLevel,
   ProviderOptionsRecord,
-  SamplingKnobs,
-  ToolOutputPayload,
-  type ChatSampling,
 } from "./chat.ts"
-import { HatId, NodeId, RunId, StoryId } from "./ids.ts"
+import { Risk } from "./catalog/authorize.ts"
+import { NodeId, RunId, StoryId } from "./ids.ts"
 import { Rejected } from "./rejected.ts"
 import { Revision } from "./revision.ts"
 
@@ -85,71 +82,6 @@ export type ChatStopped = typeof ChatStopped.Type
 
 // ───────── Settings ─────────
 
-/** An edit of the Run settings: each key set, or cleared with null (back to inheriting, a knob back to unsent). Sampling
- *  is edited knob by knob. The incident grant is not here: the host holds it, no patch reaches it. */
-export const ChatSettingsPatch = Schema.Struct({
-  model: Schema.optionalKey(Schema.NullOr(ChatModelPair)),
-  systemPrompt: Schema.optionalKey(Schema.NullOr(Schema.String)),
-  effort: Schema.optionalKey(Schema.NullOr(EffortLevel)),
-  sampling: Schema.optionalKey(
-    Schema.NullOr(
-      Schema.Struct({
-        temperature: Schema.optionalKey(Schema.NullOr(SamplingKnobs.temperature)),
-        topP: Schema.optionalKey(Schema.NullOr(SamplingKnobs.topP)),
-        maxOutputTokens: Schema.optionalKey(Schema.NullOr(SamplingKnobs.maxOutputTokens)),
-        stopSequences: Schema.optionalKey(Schema.NullOr(SamplingKnobs.stopSequences)),
-      }),
-    ),
-  ),
-  hat: Schema.optionalKey(Schema.NullOr(HatId)),
-  window: Schema.optionalKey(Schema.NullOr(WindowSetting)),
-  enabledToolGroups: Schema.optionalKey(Schema.NullOr(Schema.Array(Schema.String))),
-  externalMcpIds: Schema.optionalKey(Schema.NullOr(Schema.Array(Schema.String))),
-  scope: Schema.optionalKey(Schema.NullOr(ChatScopePreset)),
-  ...guard,
-})
-export type ChatSettingsPatch = typeof ChatSettingsPatch.Type
-export const decodeChatSettingsPatch = Schema.decodeUnknownSync(ChatSettingsPatch)
-
-type Mutable<T> = { -readonly [K in keyof T]: T[K] }
-/** Settings in their one stored shape: nothing that means "inherit" or "unsent" is kept (a null pair or hat, a blank
- *  system prompt, an empty sampling or tool list, no ceiling), so `{}` is the naked default and equal settings are
- *  equal JSON. */
-export const normalizeChatSettings = (s: ChatSettings): ChatSettings => {
-  const out: Mutable<ChatSettings> = {}
-  if (s.model) out.model = s.model
-  if (s.systemPrompt?.trim()) out.systemPrompt = s.systemPrompt
-  if (s.effort !== undefined) out.effort = s.effort
-  const sampling = Object.fromEntries(
-    Object.entries(s.sampling ?? {}).filter(([, v]) => v !== undefined),
-  ) as ChatSampling
-  if (sampling.stopSequences && !sampling.stopSequences.length) delete (sampling as Mutable<ChatSampling>).stopSequences
-  if (Object.keys(sampling).length) out.sampling = sampling
-  if (s.hat) out.hat = s.hat
-  if (s.window && s.window.ceiling !== null) out.window = s.window
-  if (s.enabledToolGroups?.length) out.enabledToolGroups = s.enabledToolGroups
-  if (s.externalMcpIds?.length) out.externalMcpIds = s.externalMcpIds
-  if (s.scope !== undefined) out.scope = s.scope
-  return out
-}
-
-/** The settings after a patch, normalized. */
-export const applyChatSettingsPatch = (
-  s: ChatSettings,
-  { expectedRevision: _revision, ...patch }: ChatSettingsPatch,
-): ChatSettings => {
-  const next: Record<string, unknown> = { ...s }
-  for (const [key, value] of Object.entries(patch)) {
-    if (key === "sampling" && value !== null && value !== undefined)
-      next.sampling = Object.fromEntries(
-        Object.entries({ ...s.sampling, ...(value as object) }).filter(([, v]) => v !== null && v !== undefined),
-      )
-    else if (value === null) delete next[key]
-    else if (value !== undefined) next[key] = value
-  }
-  return normalizeChatSettings(next)
-}
-
 /** What a conversation that names nothing runs on now: the main model and its connection's own effort and output cap
  *  (none when no main model is set). What the Run settings panel shows as inherited. */
 export const ChatInherited = Schema.Struct({
@@ -172,34 +104,17 @@ export type ChatOpen = typeof ChatOpen.Type
 
 // ───────── The run, live ─────────
 
-/** A streamed piece of a step's text or reasoning, as the model writes it; a reasoning part's provider metadata (a
- *  signature, an encrypted block) rides it and the last one written stands (ai-sdk's own rule). */
-export const ChatStreamPart = Schema.Union([
-  Schema.Struct({ type: Schema.Literals(["text-start", "text-end"]), id: Schema.String }),
-  Schema.Struct({ type: Schema.Literal("text-delta"), id: Schema.String, text: Schema.String }),
-  Schema.Struct({
-    type: Schema.Literals(["reasoning-start", "reasoning-end"]),
-    id: Schema.String,
-    providerMetadata: Schema.optionalKey(ProviderOptionsRecord),
-  }),
-  Schema.Struct({
-    type: Schema.Literal("reasoning-delta"),
-    id: Schema.String,
-    text: Schema.String,
-    providerMetadata: Schema.optionalKey(ProviderOptionsRecord),
-  }),
-])
-export type ChatStreamPart = typeof ChatStreamPart.Type
-
-/** What a run asks the player (M2: a tool call's approval), through its run signal's `ask`: the gate (run-gate.ts) keeps
- *  it open under an id of its own, carries it on every attach, and closes it with the answer, or with none (denied)
- *  once the run stops or ends or nobody who answers is left. What the card in the conversation shows; its call, by
- *  `toolCallId`, is the one running in the turn. */
+/** What a run asks the player, through its run signal's `ask`: a tool call the conversation's scope asks about
+ *  (catalog/authorize.ts), by the operation, what it is called, the side effect the scope asks about and the input it
+ *  would run on. The gate (run-gate.ts) keeps it open under an id of its own, carries it on every attach, and closes it
+ *  with the answer, or with none (denied) once the run stops or ends; asked with nobody who answers subscribed, it is
+ *  answered none at once. Its call, by `toolCallId`, is the one running in the turn. */
 export const ChatQuestion = Schema.Struct({
   toolCallId: Schema.String,
-  toolName: Schema.String,
-  summary: Schema.String,
-  inputPreview: Schema.Json,
+  op: Schema.String,
+  title: Schema.String,
+  because: Risk,
+  input: Schema.Json,
 })
 export type ChatQuestion = typeof ChatQuestion.Type
 /** The player's answer to a question open on a run (`POST /chats/:id/answer`): naming the run and the question, it
@@ -207,28 +122,17 @@ export type ChatQuestion = typeof ChatQuestion.Type
 export const ChatAnswer = Schema.Struct({ runId: RunId, ask: Schema.String, approve: Schema.Boolean })
 export type ChatAnswer = typeof ChatAnswer.Type
 
-/** A tool call as a live reader sees it: running (awaiting an answer while a question names it), or settled (then a
- *  `ChatToolCallFact`). */
+/** A tool call as a live reader sees it: its arguments still streaming (`input`, the input null), whole and waiting its
+ *  turn (`called`), `running` (awaiting an answer while a question names it), or settled (then a `ChatToolCallFact`). */
 export const ChatLiveToolCall = Schema.Struct({
-  toolCallId: Schema.String,
-  name: Schema.String,
-  input: Schema.Json,
-  status: Schema.Union([ChatToolCallStatus, Schema.Literal("running")]),
-  output: Schema.optionalKey(ToolOutputPayload),
-  error: Schema.optionalKey(Schema.Struct({ code: Schema.String, message: Schema.String })),
-  receiptId: Schema.optionalKey(Schema.String),
-  ms: Schema.optionalKey(Schema.Finite),
+  ...ChatToolCallFact.fields,
+  status: Schema.Union([ChatToolCallStatus, Schema.Literals(["input", "called", "running"])]),
 })
 export type ChatLiveToolCall = typeof ChatLiveToolCall.Type
-/** A part of a step in flight: a settled part, or text and reasoning still streaming under their stream id. */
+/** A part of a step in flight, at the place the loop numbered it (provider tool-step.ts `part`): text and reasoning as
+ *  they grow, a tool call as it goes. */
 export const ChatLivePart = Schema.Union([
-  Schema.Struct({ type: Schema.Literal("text"), text: Schema.String, id: Schema.optionalKey(Schema.String) }),
-  Schema.Struct({
-    type: Schema.Literal("reasoning"),
-    text: Schema.String,
-    providerOptions: Schema.optionalKey(ProviderOptionsRecord),
-    id: Schema.optionalKey(Schema.String),
-  }),
+  ChatTextPart,
   Schema.Struct({ type: Schema.Literal("tool-call"), call: ChatLiveToolCall }),
 ])
 export type ChatLivePart = typeof ChatLivePart.Type
@@ -249,9 +153,11 @@ export type ChatRunView = typeof ChatRunView.Type
 // ───────── Events ─────────
 
 const at = { node: NodeId, step: Schema.Int.check(Schema.isGreaterThanOrEqualTo(0)) }
+const part = { ...at, part: Schema.Int.check(Schema.isGreaterThanOrEqualTo(0)) }
 /** What a command's stream says, as every reader decodes it. A `change` is the log's move (a node written or amended,
- *  nodes dropped, where head is, the revision it left); the rest are the run's: a step opening, a streamed piece, a tool
- *  call starting and settling (its output already in the form it is kept and sent back in). `settings` is a settings
+ *  nodes dropped, where head is, the revision it left); the rest are the run's, the provider tool loop's own events
+ *  (tool-events.ts) under the node: a step opening, its text and reasoning growing at their part, a tool call opened and
+ *  whole, run, and settled (its output already in the form it is kept and sent back in). `settings` is a settings
  *  write. */
 export const ChatStreamEvent = Schema.Union([
   Schema.Struct({
@@ -262,14 +168,23 @@ export const ChatStreamEvent = Schema.Union([
     revision: Revision,
   }),
   Schema.Struct({ kind: Schema.Literal("step"), ...at }),
-  Schema.Struct({ kind: Schema.Literal("part"), ...at, part: ChatStreamPart }),
+  Schema.Struct({ kind: Schema.Literal("text"), ...part, text: Schema.String }),
+  /** `providerOptions`: the part's whole metadata so far, whenever it changes. */
   Schema.Struct({
-    kind: Schema.Literal("tool-start"),
-    ...at,
+    kind: Schema.Literal("reasoning"),
+    ...part,
+    text: Schema.String,
+    providerOptions: Schema.optionalKey(ProviderOptionsRecord),
+  }),
+  Schema.Struct({ kind: Schema.Literal("tool-input"), ...part, toolCallId: Schema.String, name: Schema.String }),
+  Schema.Struct({
+    kind: Schema.Literal("tool-call"),
+    ...part,
     toolCallId: Schema.String,
     name: Schema.String,
     input: Schema.Json,
   }),
+  Schema.Struct({ kind: Schema.Literal("tool-start"), ...at, toolCallId: Schema.String }),
   Schema.Struct({ kind: Schema.Literal("tool-end"), ...at, call: ChatToolCallFact }),
   Schema.Struct({ kind: Schema.Literal("settings"), settings: ChatSettings, revision: Revision }),
 ])

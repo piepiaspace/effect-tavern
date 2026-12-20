@@ -1,29 +1,24 @@
-// Free chat's runtime (#352 M1.2), on fake models in memory: a chat is naked by default (no RP material reaches the
-// model, no knob nobody set is sent), inherits its connection's own effort and cap and overrides them per conversation,
-// streams text and reasoning and sends the reasoning's provider metadata back, freezes what each request ran with onto
-// its node (two siblings under one parent keep two snapshots), sends a long first line whole, settles every way a run
-// ends (stopped, truncated, failed, the error as the upstream said it), refuses what cannot go before anything is
-// written, and keeps a tool's output in the bounded form it sends back.
+// Free chat's runtime (#352), on fake models in memory: a chat is naked by default (no RP material reaches the model, no
+// knob nobody set is sent), inherits its connection's own effort and cap and overrides them per conversation, streams
+// text and reasoning and sends the reasoning's provider metadata back, freezes what each request ran with onto its node
+// (two siblings under one parent keep two snapshots), sends a long first line whole, settles every way a run ends
+// (stopped, truncated, failed, the error as the upstream said it), and refuses what cannot go before anything is
+// written. Tools, approvals and kept outputs: chat-tools.test.ts.
 import { it } from "@effect/vitest"
 import { fake, fakeText, ModelError, type FakeCall, type FakeReply, type Model } from "@effect-tavern/provider"
 import { Cause, Effect, Exit, Schema, Stream } from "effect"
 import assert from "node:assert/strict"
-import {
-  chatTurnBlobHashes,
-  INLINE_TOOL_RESULT_BYTES,
-  type ChatModelPair,
-  type ChatSettings,
-  type ChatTurn,
-} from "../src/chat.ts"
-import type { ChatExecutor, ChatLoopEvent } from "../src/chat-execute.ts"
-import { chatRunStart, foldChatRun, trimToolOutput } from "../src/chat-fold.ts"
-import { ChatFrame, type ChatCommand, type ChatStreamEvent } from "../src/chat-protocol.ts"
-import { makeChatSession, memoryChatStore, type ChatEvent, type ChatSession } from "../src/chat-session.ts"
+import type { ChatModelPair, ChatSettings, ChatTurn } from "../src/chat.ts"
+import { chatRunStart, foldChatRun } from "../src/chat-fold.ts"
+import { ChatFrame, type ChatCommand, type ChatQuestion, type ChatStreamEvent } from "../src/chat-protocol.ts"
+import { makeChatSession, type ChatEvent, type ChatSession } from "../src/chat-session.ts"
+import { createChatStore } from "../src/chat-store.ts"
+import { catalog } from "../src/catalog/registry.ts"
 import type { Hat } from "../src/fragment.ts"
 import { HatId, ModelId, NodeId, ProviderId } from "../src/ids.ts"
 import * as Log from "../src/log.ts"
-import { makeSignal } from "../src/pipeline/signal.ts"
 import { Rejected } from "../src/rejected.ts"
+import { makeRunSignal } from "../src/run-signal.ts"
 import { hashUtf8 } from "../src/storage.ts"
 
 const pair = (p: string, m: string): ChatModelPair => ({ provider: ProviderId.make(p), model: ModelId.make(m) })
@@ -44,7 +39,14 @@ const recording = (reply: (o: FakeCall) => FakeReply = () => ({ text: "Hello." }
   const model: Model = { ...fake((o) => (asked.push(o), reply(o))), ...over }
   return { asked, model }
 }
-const run = (S: ChatSession, command: ChatCommand, signal = makeSignal().signal) =>
+const signalled = () => makeRunSignal<ChatQuestion, boolean>()
+/** A store holding `settings`, as a conversation opened on them. */
+const seeded = (settings: ChatSettings) => {
+  const store = createChatStore()
+  store.settings.patch(settings)
+  return store
+}
+const run = (S: ChatSession, command: ChatCommand, signal = signalled().signal) =>
   Stream.runCollect(S.perform(command, signal))
 const send = (S: ChatSession, text: string, parent?: number | null) =>
   run(S, {
@@ -64,7 +66,7 @@ const reader = (events: readonly ChatEvent[]) =>
 it.effect("a naked chat sends the line alone: no system message, no RP material, no knob nobody set", () =>
   Effect.gen(function* () {
     const main = recording()
-    const store = memoryChatStore()
+    const store = createChatStore()
     const S = makeChatSession({ store, models: models({ [key(MAIN)]: { ...main.model, hat: "routing-hat" } }) })
     yield* send(S, "Hi there.")
     const [o] = main.asked
@@ -79,7 +81,7 @@ it.effect("a naked chat sends the line alone: no system message, no RP material,
     const t = node(S, 0)
     assert.deepEqual(t.run, { provider: MAIN.provider, model: MAIN.model, hasSystemPrompt: false, windowCeiling: null })
     assert.deepEqual([t.status, prose(t), t.parent, S.log.head], ["generated", "Hello.", null, NodeId.make(0)])
-    assert.deepEqual(store.saved?.nodes, [t])
+    assert.deepEqual(store.read()?.nodes, [t])
   }),
 )
 
@@ -125,8 +127,8 @@ it.effect("the connection's own effort and cap are inherited, and the conversati
       sampling: { temperature: 0.3, maxOutputTokens: 512, stopSequences: ["END"] },
       windowCeiling: null,
     })
-    // a knob cleared goes back to unsent
-    S.patchSettings({ sampling: { temperature: null, stopSequences: null }, effort: null })
+    // a setting is set whole: knobs left out go back to unsent
+    S.patchSettings({ sampling: { maxOutputTokens: 512 }, effort: null })
     assert.deepEqual(S.settings, { model: OTHER, systemPrompt: "Be terse.", sampling: { maxOutputTokens: 512 } })
   }),
 )
@@ -143,9 +145,9 @@ it.live("text and reasoning stream as they are written, and the reasoning's prov
     )
     const S = makeChatSession({ models: models({ [key(MAIN)]: main.model }) })
     const events = yield* send(S, "Why?")
-    const parts = reader(events).flatMap((e) => (e.kind === "part" ? [e.part.type] : []))
-    assert.ok(parts.filter((p) => p === "text-delta").length > 1, "text streams in pieces")
-    assert.ok(parts.indexOf("reasoning-delta") < parts.indexOf("text-delta"))
+    const parts = reader(events).flatMap((e) => (e.kind === "text" || e.kind === "reasoning" ? [e.kind] : []))
+    assert.ok(parts.filter((p) => p === "text").length > 1, "text streams in pieces")
+    assert.ok(parts.indexOf("reasoning") < parts.indexOf("text"))
     const t = node(S, 0)
     assert.deepEqual(t.steps, [
       {
@@ -197,7 +199,7 @@ it.effect("a long system prompt goes out whole and rides its snapshot by hash, k
   Effect.gen(function* () {
     const prompt = "You are a careful reader. ".repeat(400)
     const main = recording()
-    const store = memoryChatStore({ systemPrompt: prompt })
+    const store = seeded({ systemPrompt: prompt })
     const S = makeChatSession({ store, models: models({ [key(MAIN)]: main.model }) })
     yield* send(S, "Read.")
     assert.equal(fakeText(main.asked[0].prompt[0]), prompt)
@@ -206,7 +208,7 @@ it.effect("a long system prompt goes out whole and rides its snapshot by hash, k
       [
         run.hasSystemPrompt,
         run.systemPromptHash,
-        store.blobs.get(hashUtf8(prompt)),
+        store.readBlobs([hashUtf8(prompt)]).get(hashUtf8(prompt)),
         prompt.startsWith(run.systemPromptPreview ?? "-"),
       ],
       [true, hashUtf8(prompt), prompt, true],
@@ -237,17 +239,17 @@ it.live("a Stop keeps what was written as stopped; a Stop before the node leaves
   Effect.gen(function* () {
     const main = recording(() => ({ text: "One two three four five six seven eight nine ten.", delay: 5 }))
     const S = makeChatSession({ models: models({ [key(MAIN)]: main.model }) })
-    const { signal, send: say } = makeSignal()
+    const { signal, stop } = signalled()
     yield* Stream.runForEach(S.perform({ kind: "send", input: { text: "Count." } }, signal), (e) =>
       Effect.sync(() => {
-        if (e.kind === "part" && e.part.type === "text-delta") say({ kind: "stop" })
+        if (e.kind === "text") stop()
       }),
     )
     const t = node(S, 0)
     assert.equal(t.status, "stopped")
     assert.ok(prose(t).length > 0 && prose(t).length < 50, prose(t))
-    const early = makeSignal()
-    early.send({ kind: "stop" })
+    const early = signalled()
+    early.stop()
     yield* Stream.runDrain(S.perform({ kind: "send", input: { text: "Never." } }, early.signal))
     assert.deepEqual([S.log.nodes.size, main.asked.length], [1, 1])
   }),
@@ -298,7 +300,7 @@ it.effect("an upstream length or filter cut is truncated with what it wrote; a f
 it.effect("what cannot go is refused before anything is written: a protocol conflict, a missing hat, no model", () =>
   Effect.gen(function* () {
     const main = recording(undefined, { format: "anthropic" })
-    const store = memoryChatStore({ effort: "high", sampling: { temperature: 0.5 } } satisfies ChatSettings)
+    const store = seeded({ effort: "high", sampling: { temperature: 0.5 } })
     const S = makeChatSession({ store, models: models({ [key(MAIN)]: main.model }) })
     const conflict = yield* Effect.flip(send(S, "Hi."))
     assert.equal(conflict._tag, "tavern/ProtocolConflict")
@@ -308,7 +310,7 @@ it.effect("what cannot go is refused before anything is written: a protocol conf
     const none = makeChatSession({ models: models({}) })
     const unresolved = yield* Effect.exit(send(none, "Hi."))
     assert.ok(Exit.isFailure(unresolved))
-    assert.deepEqual([S.log.nodes.size, none.log.nodes.size, main.asked.length, store.saved], [0, 0, 0, undefined])
+    assert.deepEqual([S.log.nodes.size, none.log.nodes.size, main.asked.length, store.read()], [0, 0, 0, undefined])
     assert.deepEqual(none.inherited(), { model: null })
   }),
 )
@@ -327,7 +329,7 @@ it.effect("a chosen hat wears its slots around the conversation; a hat deliverin
     }
     const main = recording()
     const S = makeChatSession({
-      store: memoryChatStore({ hat: hat.id, systemPrompt: "SYS" }),
+      store: seeded({ hat: hat.id, systemPrompt: "SYS" }),
       models: models({ [key(MAIN)]: main.model }),
       hat: (id) => (id === hat.id ? hat : undefined),
     })
@@ -335,12 +337,10 @@ it.effect("a chosen hat wears its slots around the conversation; a hat deliverin
     assert.deepEqual(main.asked[0].prompt.map(fakeText), ["LEAD", "SYS", "HEAD", "TURN", "LINE", "TAIL"])
     assert.equal(node(S, 0).run?.hat, hat.id)
     const tooled = makeChatSession({
-      store: memoryChatStore({ hat: hat.id }),
+      store: seeded({ hat: hat.id, enabledToolGroups: ["docs"] }),
       models: models({ [key(MAIN)]: main.model }),
       hat: () => ({ ...hat, deliver: "tool" }),
-      tools: () => ({
-        lookup: { description: "d", inputSchema: {} as never, execute: async () => ({ ok: true, value: 1 }) },
-      }),
+      catalog: { ops: catalog, ports: {} },
     })
     const refused = yield* Effect.flip(send(tooled, "Hi."))
     assert.match(refused.message, /delivers the whole reply through its own tool/)
@@ -348,61 +348,10 @@ it.effect("a chosen hat wears its slots around the conversation; a hat deliverin
   }),
 )
 
-it.effect("a tool's output is kept bounded, filed whole by hash with its node, and sent back as kept", () =>
-  Effect.gen(function* () {
-    const big = "log line\n".repeat(4000)
-    const seen: (readonly unknown[])[] = []
-    const loop: ChatExecutor = ({ blobs, messages }) => {
-      seen.push(messages)
-      if (seen.length > 1)
-        return Stream.make<ChatLoopEvent[]>({ kind: "step-start", step: 0 }, { kind: "done", finishReason: "stop" })
-      const output = trimToolOutput(big, blobs)
-      return Stream.make<ChatLoopEvent[]>(
-        { kind: "step-start", step: 0 },
-        { kind: "part", step: 0, part: { type: "text-start", id: "a" } },
-        { kind: "part", step: 0, part: { type: "text-delta", id: "a", text: "Reading the log." } },
-        { kind: "tool-start", step: 0, toolCallId: "t1", name: "read_log", input: { file: "x" } },
-        {
-          kind: "tool-end",
-          step: 0,
-          call: { toolCallId: "t1", name: "read_log", input: { file: "x" }, status: "completed", output },
-        },
-        { kind: "step-start", step: 1 },
-        { kind: "part", step: 1, part: { type: "text-delta", id: "b", text: "Done." } },
-        { kind: "done", finishReason: "stop" },
-      )
-    }
-    const store = memoryChatStore()
-    const S = makeChatSession({ store, models: models({ [key(MAIN)]: recording().model }), execute: loop })
-    yield* send(S, "Read it.")
-    const [first, second] = node(S, 0).steps
-    const call = first.parts[1]
-    assert.ok(call.type === "tool-call" && call.call.output?.storage === "blob")
-    assert.deepEqual(
-      [
-        call.call.output.hash,
-        call.call.output.byteLength > INLINE_TOOL_RESULT_BYTES,
-        store.blobs.get(call.call.output.hash),
-      ],
-      [hashUtf8(big), true, big],
-    )
-    assert.deepEqual(second, { parts: [{ type: "text", text: "Done." }] })
-    assert.deepEqual(
-      chatTurnBlobHashes(node(S, 0)).filter((h) => !store.blobs.has(h)),
-      [],
-    )
-    yield* send(S, "Again.")
-    const back = JSON.stringify(seen[1])
-    assert.match(back, /kept whole as blob/)
-    assert.equal(back.includes(big), false)
-  }),
-)
-
 it.effect(
   "a run a process left pending is failed when the conversation opens; supply, checkout and drop write at once",
   () =>
     Effect.gen(function* () {
-      const store = memoryChatStore()
       const pending: ChatTurn = {
         id: NodeId.make(0),
         parent: null,
@@ -410,7 +359,10 @@ it.effect(
         status: "pending",
         steps: [],
       }
-      store.saved = { nodes: [pending], head: NodeId.make(0), next: NodeId.make(1) }
+      const store = createChatStore({
+        log: { nodes: [pending], head: NodeId.make(0), next: NodeId.make(1) },
+        bodies: {},
+      })
       const S = makeChatSession({ store, models: models({ [key(MAIN)]: recording().model }) })
       assert.equal(node(S, 0).status, "failed")
       const before = S.revision()
@@ -437,7 +389,7 @@ it.live(
       const written = S.adapter.written(command)
       assert.equal(written(), false)
       const seen: boolean[] = []
-      yield* Stream.runForEach(S.adapter.run(command, makeSignal().signal), (e) =>
+      yield* Stream.runForEach(S.adapter.run(command, signalled().signal), (e) =>
         Effect.sync(() => {
           if (e.kind === "change") seen.push(written())
         }),
