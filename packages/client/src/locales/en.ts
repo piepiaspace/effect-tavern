@@ -140,6 +140,7 @@ const en: Dict = {
     asking: "Waiting for the model",
     afterObject: "Read “{what}”, deciding what's next",
     afterVerb: "Done: {verb}. Deciding what's next",
+    sep: ", ",
     seconds: "{s}s",
     minutes: "{m}m {s}s",
     failed: "{n} failed",

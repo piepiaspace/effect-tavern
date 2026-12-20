@@ -3,7 +3,7 @@
 // its hits, a validation as its findings, a settings change as a diff, a script as code. A tool this page has no
 // drawing for shows its input and output as outlines. Beside it, the run's one live line: what the model is doing now,
 // and to what.
-import type { ChatLiveToolCall } from "@effect-tavern/runtime/src/chat-protocol.ts"
+import type { ChatLivePart, ChatLiveToolCall } from "@effect-tavern/runtime/src/chat-protocol.ts"
 import type { StoryId } from "@effect-tavern/runtime/src/ids.ts"
 import { Button } from "@ui-sdk/solid/button"
 import { Collapsible, CollapsiblePanel, CollapsibleTrigger } from "@ui-sdk/solid/collapsible"
@@ -223,7 +223,7 @@ const Whole = (props: { call: ChatLiveToolCall; conv: StoryId }) => {
   )
 }
 
-const Body = (props: { call: ChatLiveToolCall; conv: StoryId }) => {
+export const Body = (props: { call: ChatLiveToolCall; conv: StoryId }) => {
   const input = () => rec(props.call.input)
   const out = () => (props.call.output?.storage === "inline" ? props.call.output.value : undefined)
   const o = () => rec(out())
@@ -284,18 +284,14 @@ const Body = (props: { call: ChatLiveToolCall; conv: StoryId }) => {
 
 // ───────── A row ─────────
 
-/** One call. Its state is the row's own look (CSS reads `data-status`): a running call's verb shimmers, a failed one
- *  says why in place of its result, a denied or aborted one is struck through. */
-export const ToolRow = (props: {
-  call: ChatLiveToolCall
-  conv: StoryId
-  names: Names
-  /** The call waits on the player's answer: it is not running, so nothing about it moves. */
-  held?: boolean
-  onExpand?: () => void
-}) => {
-  const line = createMemo(() => describe(props.call, props.names))
-  const [seen, setSeen] = createSignal(false)
+/** A line is a few words and keys: two that read the same are the same. */
+const sameLine = (a: Line, b: Line) => JSON.stringify(a) === JSON.stringify(b)
+
+/** A call on one line: its icon, what it did to what, what came back, how long it took. Its state is the line's own
+ *  look (CSS reads the row's `data-status`): a running call's verb shimmers, a failed one says why in place of its
+ *  result, a denied or aborted one is struck through. */
+export const RowFace = (props: { call: ChatLiveToolCall; names: Names; held?: boolean; caret?: boolean }) => {
+  const line = createMemo(() => describe(props.call, props.names), { equals: sameLine })
   const live = () =>
     !props.held && (props.call.status === "input" || props.call.status === "called" || props.call.status === "running")
   const outcome = (): string | undefined => {
@@ -311,10 +307,77 @@ export const ToolRow = (props: {
     }
   }
   return (
+    <>
+      <span class="glyph">
+        <ToolIcon name={props.call.name} />
+        <Show when={props.caret}>
+          <Caret class="caret" aria-hidden="true" />
+        </Show>
+      </span>
+      <span class={["name", { "live-text": live() }]}>
+        {t(props.call.status === "input" ? (line().writing ?? line().verb) : line().verb)}
+      </span>
+      <Show when={about(line())}>{(what) => <span class="what">{what()}</span>}</Show>
+      <Show when={outcome()}>{(text) => <span class="state">{text()}</span>}</Show>
+      <Show when={took(props.call.ms)}>{(time) => <span class="took">{time()}</span>}</Show>
+    </>
+  )
+}
+export const amiss = (call: ChatLiveToolCall, names: Names) => (describe(call, names).amiss ? "" : undefined)
+
+/** The newest of a passage of work while it runs: a few lines, the latest at the bottom, nothing to press. */
+export const Ticker = (props: {
+  parts: readonly Exclude<ChatLivePart, { type: "text" }>[]
+  names: Names
+  held: ReadonlySet<string>
+}) => (
+  <div class="ticker" inert>
+    <For each={props.parts.slice(-TICKER)} keyed={false}>
+      {(part) => (
+        <Switch>
+          <Match when={part().type === "tool-call" && (part() as { call: ChatLiveToolCall }).call}>
+            {(call) => (
+              <div class="chat-tool" data-status={call().status} data-amiss={amiss(call(), props.names)}>
+                <div class="head">
+                  <RowFace call={call()} names={props.names} held={props.held.has(call().toolCallId)} />
+                </div>
+              </div>
+            )}
+          </Match>
+          <Match when={part().type === "reasoning" && (part() as { text: string }).text}>
+            {(text) => (
+              <div class="chat-tool chat-thought">
+                <div class="head">
+                  <span class="glyph">
+                    <Model aria-hidden="true" />
+                  </span>
+                  <span class="what">{text().trim().split("\n").at(-1)}</span>
+                </div>
+              </div>
+            )}
+          </Match>
+        </Switch>
+      )}
+    </For>
+  </div>
+)
+const TICKER = 4
+
+/** One call: its line, and under it what the call read or wrote. */
+export const ToolRow = (props: {
+  call: ChatLiveToolCall
+  conv: StoryId
+  names: Names
+  /** The call waits on the player's answer: it is not running, so nothing about it moves. */
+  held?: boolean
+  onExpand?: () => void
+}) => {
+  const [seen, setSeen] = createSignal(false)
+  return (
     <Collapsible
       class="chat-tool"
       data-status={props.call.status}
-      data-amiss={line().amiss ? "" : undefined}
+      data-amiss={amiss(props.call, props.names)}
       onOpenChange={(open) => {
         if (!open) return
         setSeen(true)
@@ -322,16 +385,7 @@ export const ToolRow = (props: {
       }}
     >
       <CollapsibleTrigger class="head">
-        <span class="glyph">
-          <ToolIcon name={props.call.name} />
-          <Caret class="caret" aria-hidden="true" />
-        </span>
-        <span class={["name", { "live-text": live() }]}>
-          {t(props.call.status === "input" ? (line().writing ?? line().verb) : line().verb)}
-        </span>
-        <Show when={about(line())}>{(what) => <span class="what">{what()}</span>}</Show>
-        <Show when={outcome()}>{(text) => <span class="state">{text()}</span>}</Show>
-        <Show when={took(props.call.ms)}>{(time) => <span class="took">{time()}</span>}</Show>
+        <RowFace call={props.call} names={props.names} held={props.held} caret />
       </CollapsibleTrigger>
       <CollapsiblePanel class="body">
         <Show when={seen()}>

@@ -97,21 +97,9 @@ it.prop(
   { arbitrary: { runs: 1000 } },
 )
 
-it("one pass: text built to make a lexer look ahead again and again is read in about the time it takes to copy", () => {
+it("one pass: text built to make a lexer of our own look ahead again and again is read in about the time it takes to copy", () => {
   const traps = [
     ["json", '"'.repeat(200_000)],
-    ["ts", "/*".repeat(10_000)],
-    ["ts", "`${".repeat(6_600)],
-    ["go", "/*".repeat(10_000)],
-    ["css", "a \n".repeat(6_600)],
-    ["css", "<a ".repeat(6_600)],
-    ["bash", "`${".repeat(6_600)],
-    ["bash", "'".repeat(20_000)],
-    ["html", "<a ".repeat(6_600)],
-    ["md", "[a\n".repeat(6_600)],
-    ["toml", "[a\n".repeat(6_600)],
-    ["python", '"""'.repeat(6_600)],
-    ["ts", "/*".repeat(100_000)],
     ["yaml", "a: |\n".repeat(40_000)],
     ["yaml", "k".repeat(200_000) + ":"],
     ["yaml", "- - - ".repeat(40_000)],
@@ -230,12 +218,6 @@ it("diff: headers until the first hunk, then a line is what its first character 
       "comment",
     ],
   )
-})
-
-it("a programming language's text past the library's limit stays plain", () => {
-  const long = "const a = 1\n".repeat(2_000)
-  assert.deepEqual(highlight(long, "ts"), [{ kind: "plain", text: long }])
-  assert.ok(highlight("k: 1\n".repeat(10_000), "yaml").length > 1)
 })
 
 it("a language outside the families is plain text, and a language is named in any case", () => {

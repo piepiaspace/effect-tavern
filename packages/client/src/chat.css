@@ -505,48 +505,124 @@ main.chat-flow {
   }
 }
 
-/* The agent's work (#352). One line stands for it: the run's status while it runs, its summary after. Opened, it is
-   the trace: a row a call, said as a sentence, its state in the row's own look; a row opens onto what the call read
-   or wrote. Tonal steps and whitespace only; the one rule is the rail the trace hangs from. */
+/* The agent's work (#352), on the grammar Cherry Studio's process rows settled: work is lines of quiet text on the
+   page's own ground (a label for a passage of work, a line for a call, each as wide as its words and darkening under
+   the pointer), and only what a line opens onto sits on a surface, one tonal step, once. Nothing nests a surface in a
+   surface. */
 .chat-chain {
   min-width: 0;
+  max-width: 100%;
   font-size: var(--text-footnote);
   > .head {
-    display: inline-flex;
+    display: flex;
     align-items: center;
     gap: var(--space-2);
+    width: fit-content;
     max-width: 100%;
-    min-height: var(--control-sm);
+    min-height: 28px;
+    border-radius: var(--radius-sm);
+    text-align: start;
     color: var(--ink-3);
     @media (pointer: coarse) {
       min-height: var(--control);
     }
     @media (hover: hover) {
-      &:hover {
+      &:hover :is(.summary, .name) {
         color: var(--ink);
       }
     }
-    &:focus-visible {
-      color: var(--ink);
+    .lead {
+      flex: none;
+      display: grid;
+      place-items: center;
+      width: var(--icon-sm);
+      height: var(--icon-sm);
+    }
+    :is(.lead svg, svg.lead) {
+      width: 14px;
+      height: 14px;
+    }
+    .summary {
+      min-width: 0;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+      color: var(--ink-2);
+      transition: color var(--dur-2) var(--ease);
+    }
+    .count,
+    .state,
+    .took {
+      flex: none;
+      font-size: var(--text-caption);
+      font-variant-numeric: tabular-nums;
     }
     > .caret {
       flex: none;
       width: 12px;
       height: 12px;
+      opacity: 0.6;
       transition: rotate var(--dur-2) var(--ease);
     }
     &[aria-expanded="true"] > .caret {
       rotate: 180deg;
     }
-    .summary {
-      font-variant-numeric: tabular-nums;
-    }
   }
-  > .kids {
-    position: relative;
+  &[data-kind="many"] > .head .state {
+    color: var(--warn);
+  }
+  /* the newest steps of work in hand: a window of a few lines, the latest at the bottom, older ones fading out above */
+  > .ticker {
     display: flex;
     flex-direction: column;
-    margin-block: var(--space-1) var(--space-3);
+    justify-content: flex-end;
+    max-height: calc(4 * 28px);
+    overflow: hidden;
+    padding-inline-start: calc(var(--icon-sm) + var(--space-2));
+    mask-image: linear-gradient(to bottom, transparent 0, #000 28px);
+    &:has(> :nth-child(-n + 3):last-child) {
+      mask-image: none;
+    }
+  }
+  &:has(> .head[aria-expanded="true"]) > :is(.ticker, .tail) {
+    display: none;
+  }
+  &[data-kind="thought"] > .head .summary {
+    color: var(--ink-3);
+  }
+  /* a thought being written: its last lines, held to their end */
+  > .tail {
+    display: flex;
+    flex-direction: column;
+    justify-content: flex-end;
+    max-height: calc(3 * 1.6em);
+    overflow: hidden;
+    padding-inline-start: calc(var(--icon-sm) + var(--space-2));
+    color: var(--ink-3);
+    line-height: 1.6;
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+    mask-image: linear-gradient(to bottom, transparent 0, #000 1.4em);
+  }
+  /* a passage's steps stand under its label, a step in */
+  > .kids {
+    display: flex;
+    flex-direction: column;
+    padding-inline-start: calc(var(--icon-sm) + var(--space-2));
+  }
+}
+/* What a line opens onto: the one surface. A long reading scrolls inside it. */
+:is(.chat-tool > .body, .chat-chain[data-kind="thought"] > .kids) {
+  max-height: min(28rem, 60dvh);
+  overflow: auto;
+  overscroll-behavior: contain;
+  margin-block: var(--space-1) var(--space-2);
+  margin-inline-start: calc(var(--icon-sm) + var(--space-2));
+  padding: var(--space-3);
+  border-radius: var(--radius-card);
+  background: var(--alpha-1);
+  &:empty {
+    display: none;
   }
 }
 .chat-status {
@@ -567,21 +643,27 @@ main.chat-flow {
     display: flex;
     align-items: center;
     gap: var(--space-2);
-    width: calc(100% + var(--space-3));
+    width: fit-content;
+    max-width: 100%;
     min-height: 28px;
-    margin-inline-start: calc(var(--space-2) * -1);
-    padding-inline: var(--space-2) var(--space-1);
-    border-radius: var(--radius);
+    border-radius: var(--radius-sm);
     text-align: start;
     color: var(--ink-3);
     @media (pointer: coarse) {
       min-height: var(--control);
     }
     @media (hover: hover) {
-      &:hover {
-        background: var(--alpha-1);
+      &:hover .name {
+        color: var(--ink);
       }
     }
+  }
+  /* a lone call's caret trails its line, as a passage's does; a row among rows trades its glyph for one */
+  > .head > .caret {
+    rotate: 0deg;
+  }
+  > .head[aria-expanded="true"] > .caret {
+    rotate: 180deg;
   }
   .glyph {
     position: relative;
@@ -605,7 +687,8 @@ main.chat-flow {
       rotate: -90deg;
     }
   }
-  > .head:is(:focus-visible, [aria-expanded="true"]) .glyph {
+  /* a glyph with a caret under it trades its icon for the caret */
+  > .head:is(:focus-visible, [aria-expanded="true"]) .glyph:has(.caret) {
     svg:not(.caret) {
       opacity: 0;
     }
@@ -614,7 +697,7 @@ main.chat-flow {
     }
   }
   @media (hover: hover) {
-    > .head:hover .glyph {
+    > .head:hover .glyph:has(.caret) {
       svg:not(.caret) {
         opacity: 0;
       }
@@ -629,7 +712,7 @@ main.chat-flow {
   .name {
     flex: none;
     color: var(--ink-2);
-    font-weight: 500;
+    transition: color var(--dur-2) var(--ease);
   }
   .what {
     flex: 0 1 auto;
@@ -640,22 +723,21 @@ main.chat-flow {
   }
   .state,
   .took {
-    flex: none;
-    max-width: 45%;
+    flex: 0 1 auto;
+    min-width: 3em;
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
     font-size: var(--text-caption);
     font-variant-numeric: tabular-nums;
   }
-  .state {
-    margin-inline-start: auto;
+  .took {
+    flex: none;
+    min-width: 0;
   }
-  .state + .took {
-    margin-inline-start: 0;
-  }
-  .took:not(.state + .took) {
-    margin-inline-start: auto;
+  /* opened, a failure is said once, in full, on the surface below */
+  &[data-status="failed"] > .head[aria-expanded="true"] .state {
+    display: none;
   }
   &:is([data-status="failed"], [data-amiss]) .state {
     color: var(--warn);
@@ -671,13 +753,9 @@ main.chat-flow {
     display: flex;
     flex-direction: column;
     align-items: stretch;
-    gap: var(--space-2);
-    padding: var(--space-1) 0 var(--space-3) calc(var(--icon-sm) + var(--space-2));
+    gap: var(--space-3);
     color: var(--ink-2);
     font-size: var(--text-footnote);
-    &:empty {
-      display: none;
-    }
     p {
       margin: 0;
     }
@@ -686,7 +764,11 @@ main.chat-flow {
     }
   }
   .error {
+    padding: var(--space-1) var(--space-2);
+    border-radius: var(--radius-sm);
+    background: var(--warn-soft);
     color: var(--warn);
+    font-size: var(--text-caption);
     white-space: pre-wrap;
     overflow-wrap: anywhere;
   }
@@ -695,14 +777,31 @@ main.chat-flow {
   --code-cap: 24rem;
   font-size: var(--text-caption);
 }
+/* on the row's surface, text is text: no second ground, no second scroller */
+.chat-tool > .body {
+  .io {
+    --code-cap: none;
+    border-radius: 0;
+    background: none;
+    pre {
+      padding: 0;
+    }
+  }
+  :is(.doc, .hits, .findings, .changes .lines) {
+    max-height: none;
+    overflow: visible;
+    padding: 0;
+    border-radius: 0;
+    background: none;
+  }
+}
 .chat-think {
   white-space: pre-wrap;
   overflow-wrap: anywhere;
   color: var(--ink-2);
   line-height: 1.6;
 }
-/* What the model said along the way, and a manual page a call read: prose at the trace's size. */
-.chat-aside,
+/* A manual page a call read: prose at the trace's size. */
 .chat-tool .doc {
   --text-prose: var(--text-footnote);
   --leading-prose: 1.6;
@@ -711,14 +810,8 @@ main.chat-flow {
   gap: var(--space-2);
   color: var(--ink-2);
 }
-:is(.chat-aside, .chat-tool .doc) table {
+.chat-tool .doc table {
   font-size: inherit;
-}
-/* an aside sits in the rows' text column, under their words and not their icons, at a reading measure */
-.chat-aside {
-  max-width: 64ch;
-  padding-block: var(--space-2);
-  padding-inline-start: calc(var(--icon-sm) + var(--space-2));
 }
 .chat-tool .doc {
   max-height: 24rem;

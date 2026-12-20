@@ -139,6 +139,7 @@ const zh = {
     asking: "等待模型回应",
     afterObject: "看完「{what}」，想下一步",
     afterVerb: "{verb}完成，想下一步",
+    sep: "、",
     seconds: "{s} 秒",
     minutes: "{m} 分 {s} 秒",
     failed: "{n} 步未成功",

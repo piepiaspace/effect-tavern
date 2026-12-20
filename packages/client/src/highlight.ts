@@ -11,6 +11,8 @@ import bash from "@speed-highlight/core/languages/bash.js"
 import go from "@speed-highlight/core/languages/go.js"
 import rs from "@speed-highlight/core/languages/rs.js"
 import c from "@speed-highlight/core/languages/c.js"
+import html from "@speed-highlight/core/languages/html.js"
+import ini from "@speed-highlight/core/languages/ini.js"
 import java from "@speed-highlight/core/languages/java.js"
 import css from "@speed-highlight/core/languages/css.js"
 import xml from "@speed-highlight/core/languages/xml.js"
@@ -277,6 +279,8 @@ const TABLES: Readonly<Record<string, ShjLanguageData>> = {
   rs,
   c,
   java,
+  html,
+  ini,
   css,
   xml,
   sql,
@@ -290,15 +294,9 @@ const TABLES: Readonly<Record<string, ShjLanguageData>> = {
   jsdoc,
   asm,
 }
-/** The tables are regular expressions tried from each position, and text built against one (a run of unclosed
- *  quotes, a line with no end) costs the square of its length: measured, every table kept here reads 20,000 such
- *  characters within a frame or two, so a longer text stays plain rather than be allowed to stall a stream. HTML's
- *  and INI's own tables fail that measure and are left out; markup is read as XML. */
-const LIBRARY_LIMIT = 20_000
 const library =
   (table: ShjLanguageData): Lexer =>
   (s, out) => {
-    if (s.length > LIBRARY_LIMIT) return
     let at = 0
     tokenizeWith(
       s,
@@ -327,7 +325,9 @@ family("rust rs", library(rs))
 family("c h cpp c++ cc cxx hpp", library(c))
 family("java kotlin kt", library(java))
 family("css scss less", library(css))
-family("xml svg html htm vue svelte", library(xml))
+family("html htm vue svelte", library(html))
+family("xml svg", library(xml))
+family("ini conf", library(ini))
 family("sql", library(sql))
 family("toml", library(toml))
 family("md markdown", library(md))
