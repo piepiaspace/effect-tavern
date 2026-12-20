@@ -9,12 +9,14 @@ import type { Page } from "./tab-state.ts"
 // own read is never sent twice. The reads, the tier and the view are handed in (wire.ts builds the live one), so the
 // logic runs without a browser (test/stage-sync.node.test.ts).
 
-export type PageKind = Exclude<Page, object> | "inspect"
+export type PageKind = Exclude<Page, object> | "inspect" | "calls"
 export type StageTier = 0 | 1 | 2
 
 /** Every page's tier: a page added to `Page` without one does not compile. */
 export const PAGE_TIER: Record<PageKind, StageTier> = {
   home: 0,
+  chat: 0, // a free chat draws no card (#352)
+  calls: 0,
   settings: 0,
   workshop: 0,
   manuscript: 0,
@@ -26,7 +28,7 @@ export const PAGE_TIER: Record<PageKind, StageTier> = {
   status: 2,
   inspect: 2,
 }
-export const kindOf = (p: Page): PageKind => (typeof p === "object" ? "inspect" : p)
+export const kindOf = (p: Page): PageKind => (typeof p !== "object" ? p : "inspect" in p ? "inspect" : "calls")
 export const tierOf = (p: Page): StageTier => PAGE_TIER[kindOf(p)]
 
 /** What the timeline check reads of a card view. */

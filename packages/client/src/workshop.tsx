@@ -38,7 +38,7 @@ import {
 import { openPromptTree } from "./prompt-tree-state.ts"
 import { PromptsTab } from "./prompts-tab.tsx"
 import type { CardDiagnostic } from "./response.ts"
-import { activeOf, focus, tabs } from "./tab-state.ts"
+import { activeOf, focusCard, tabs } from "./tab-state.ts"
 import { cards } from "./library.ts"
 import { registry } from "./atom.ts"
 import { notify } from "./toast.ts"
@@ -232,7 +232,7 @@ const EMPTY: Manuscript = {
 }
 
 export const ManuscriptPage = () => {
-  const at = read(focus)
+  const at = read(focusCard)
   const strip = read(tabs)
   const activeId = createMemo(() => strip().active)
   const [tab, setTab] = createSignal<WorkshopTab>("card")

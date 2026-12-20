@@ -1,7 +1,7 @@
 // The phone's horizontal swipe (#226): a stroke to the right is page-level navigation, and nothing else. Over a page
 // that stands over the reader (anything back.ts has a closer for) it is one `stepBack`; with nothing to step out of it
-// opens the drawer (shell.tsx); in the drawer on a card's workspace it goes back to the shelf, as the strip's 全部卡片
-// does. No swipe moves between the panes of a two-pane page (Inspector, Timeline), and no other layer (a dialog, the
+// opens the drawer (shell.tsx); in the drawer on a card's workspace or the free-chat space it goes back to the shelf,
+// as the strip's 全部卡片 does. No swipe moves between the panes of a two-pane page (Inspector, Timeline), and no other layer (a dialog, the
 // play sheet, a menu) is swiped. It recognises a stroke and fires once on release: the page does not follow the
 // finger and there is no spring of its own.
 //
@@ -37,7 +37,7 @@ import { closerOpen, openLayers, stepBack } from "./back.ts"
 import { host } from "./host.ts"
 import { toHome } from "./pages.ts"
 import { openDrawer } from "./shell.tsx"
-import { layer } from "./tab-state.ts"
+import { focus } from "./tab-state.ts"
 import { registry } from "./atom.ts"
 
 export const SWIPE = {
@@ -76,14 +76,14 @@ const selecting = (): boolean => {
 }
 
 /** Whether a stroke to the right, started on `from` (an agent's has none), may do anything: with no layer open, yes;
- *  with one, only when it is the drawer's, the stroke is in the drawer, and the drawer shows a card's workspace. */
+ *  with one, only when it is the drawer's, the stroke is in the drawer, and the drawer stands in a space over the shelf. */
 const swipeable = (from: Element | null): boolean => {
   const layers = openLayers()
   if (!layers.length) return true
   if (layers.length > 1) return false
   // the drawer's layer is its viewport, which holds the scrim as well as the drawer
   const drawer = layers[0].closest(".drawer") ?? layers[0].querySelector(".drawer")
-  return !!drawer && (!from || drawer.contains(from)) && registry.get(layer) === "workspace"
+  return !!drawer && (!from || drawer.contains(from)) && registry.get(focus).kind !== "shelf"
 }
 
 /** What a stroke to the right does: the drawer's step to the shelf, or the page's back, or the drawer opened. */

@@ -10,7 +10,7 @@ import type { DialogHandle } from "./controls.tsx"
 import { Check, Clue, Edit, Export, Star, StarFill, Trash } from "./icons.tsx"
 import { Sheet } from "./sheet.tsx"
 import { ago, kindLabel, matches, pieces, preview, ranked, turnLabel, type Hit } from "./stories.ts"
-import { focus } from "./tab-state.ts"
+import { focusCard } from "./tab-state.ts"
 import { stories } from "./library.ts"
 import type { StoryRow } from "@effect-tavern/runtime/src/library.ts"
 import { working } from "./turn-state.ts"
@@ -50,7 +50,7 @@ export const Manager = (props: {
 }) => {
   const lib = read(stories)
   const busy = read(working)
-  const at = read(focus)
+  const at = read(focusCard)
   const rows = () => (lib()?.stories ?? []).filter((s) => s.card === at()) // this card's (#117: the manager is the workspace's)
   const [q, setQ] = createSignal("")
   const [hits, setHits] = createSignal<ReadonlyMap<number, Hit>>(new Map())

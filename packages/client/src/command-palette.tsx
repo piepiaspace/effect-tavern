@@ -29,7 +29,7 @@ import { t } from "./i18n.ts"
 import { Clue, Next } from "./icons.tsx"
 import { leaveWithGuard } from "./pages.ts"
 import { openSettings } from "./settings-navigation.ts"
-import { activeOf, focus, page, tabs } from "./tab-state.ts"
+import { activeOf, focusCard, page, tabs } from "./tab-state.ts"
 import { card as cardAtom } from "./card-view.ts"
 import { cards, hats, providers, routing, stories } from "./library.ts"
 import { path } from "./reading-line.ts"
@@ -140,7 +140,7 @@ export const CommandPalette = (props: { onToggleSidebar?: () => void; sidebarFol
   const [busy, line, atCard, view, allTabs, pg] = [
     read(working),
     read(path),
-    read(focus),
+    read(focusCard),
     read(cardAtom),
     read(tabs),
     read(page),

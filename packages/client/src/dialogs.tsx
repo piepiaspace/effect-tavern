@@ -16,7 +16,7 @@ import { Sheet } from "./sheet.tsx"
 import { openSettings } from "./settings-navigation.ts"
 import { deleteStories, deleteStory, openStory, reached } from "./pages.ts"
 import { registry } from "./atom.ts"
-import { activeOf, focus, tabs } from "./tab-state.ts"
+import { activeOf, focusCard, tabs } from "./tab-state.ts"
 import { card } from "./card-view.ts"
 import { locals, personas, stories } from "./library.ts"
 import { log } from "./turn-state.ts"
@@ -88,7 +88,7 @@ export const StoryDialogs = (props: { onLeave?: () => void }) => {
   const lib = read(stories)
   const people = read(personas)
   const allLocals = read(locals)
-  const cardId = read(focus)
+  const cardId = read(focusCard)
   const allTabs = read(tabs)
   const nodes = read(log)
   const view = read(card)

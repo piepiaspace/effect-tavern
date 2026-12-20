@@ -9,7 +9,7 @@ import { host } from "./host.ts"
 import { latestOf } from "./stories.ts"
 import { reading } from "./reading.ts"
 import { kindOf, type PageKind as Kind } from "./stage-sync.ts"
-import { activeOf, focus, isHome, page, type Page, type Tab, tabs } from "./tab-state.ts"
+import { activeOf, focusCard, isHome, page, type Page, type Tab, tabs } from "./tab-state.ts"
 import { card } from "./card-view.ts"
 import { cards, stories } from "./library.ts"
 import { error, log } from "./turn-state.ts"
@@ -47,7 +47,7 @@ export const clearCardTab = (cardId?: string): void => {
     pendingCardTab = null
 }
 export const requestCardTab = (next: CardTab, cardId?: CardId | null): void => {
-  pendingCardTab = { card: cardId ?? registry.get(focus) ?? registry.get(card)?.id ?? "*", tab: next }
+  pendingCardTab = { card: cardId ?? registry.get(focusCard) ?? registry.get(card)?.id ?? "*", tab: next }
   registry.update(cardTabReq, (n) => n + 1)
 }
 export const openCard = (): void => (requestCardTab("opening"), open("card"))

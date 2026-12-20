@@ -45,7 +45,7 @@ import { openSettings } from "./settings-navigation.ts"
 import { canPickPersona, personaLine } from "./stories.ts"
 import { card as cardAtom } from "./card-view.ts"
 import { hats, nameTable, packs, personas, providers, routing, stories } from "./library.ts"
-import { focus } from "./tab-state.ts"
+import { focusCard } from "./tab-state.ts"
 import { path } from "./reading-line.ts"
 import { working } from "./turn-state.ts"
 import { writingLine } from "./pack.ts"
@@ -78,7 +78,7 @@ export const PlaySheet = (props: { card: string; story: string; unnamed: boolean
   const busy = read(working)
   const line = read(path)
   const lib = read(stories)
-  const at = read(focus)
+  const at = read(focusCard)
   const view = read(cardAtom)
   const people = read(personas)
   const allPacks = read(packs)
