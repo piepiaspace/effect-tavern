@@ -1,0 +1,192 @@
+// Free chat (#352): a conversation the tavern runs for itself, with no card under it. It lives in the same
+// story -> node -> call store as a story and shares its log tree, but its node is a `ChatTurn`, never an RP `Turn`:
+// ordered steps of text, reasoning and tool calls, and the run settings frozen when the request left. `ChatSettings` is
+// what the conversation's panel edits now; `ChatRunSnapshot` is what one turn actually ran with, so two siblings under
+// one parent show the two requests that made them. A sampling knob nobody touched is absent, never a default.
+// Browser-safe: the client reads this module (no runtime value from @effect-tavern/provider).
+import { Schema } from "effect"
+import { HatId, ModelId, NodeId, ObjectId, ProviderId, StoryId } from "./ids.ts"
+import { WindowSetting } from "./budget.ts"
+
+export const EffortLevel = Schema.Literals(["off", "low", "medium", "high", "max"])
+export type EffortLevel = typeof EffortLevel.Type
+
+export const ChatModelPair = Schema.Struct({
+  provider: ProviderId,
+  model: ModelId,
+})
+
+/** 显式采样覆盖：未调整的旋钮必须保持 undefined（JSON 省略），绝不塞 0.7/1.0 默认值。 */
+export const ChatSampling = Schema.Struct({
+  temperature: Schema.optionalKey(Schema.Finite.check(Schema.isBetween({ minimum: 0, maximum: 2 }))),
+  topP: Schema.optionalKey(Schema.Finite.check(Schema.isBetween({ minimum: 0, maximum: 1 }))),
+  maxOutputTokens: Schema.optionalKey(Schema.Int.check(Schema.isGreaterThan(0))),
+  stopSequences: Schema.optionalKey(Schema.Array(Schema.String)),
+})
+export type ChatSampling = typeof ChatSampling.Type
+
+/** 面向用户的三档权限预设（M2 启用工具后生效，M1 预留槽位零迁移返工）。 */
+export const ChatScopePreset = Schema.Literals(["readonly", "workspace", "admin"])
+export type ChatScopePreset = typeof ChatScopePreset.Type
+
+/** 宿主持有的排障事件单授权与冻结现场（M2）：绝不放入用户/Agent 可 PATCH 的 ChatSettings（防伪造 conversationId 越权读其他故事），
+ *  且在点击「在自由对话中分析」建局瞬间即固化失败调用 seq 与脱敏 requestShape 快照，不受后续重试或 sqlite-calls 200 节点淘汰影响。 */
+export const ChatIncidentGrant = Schema.Struct({
+  conversationId: StoryId,
+  nodeId: NodeId,
+  callSeq: Schema.optionalKey(Schema.Int),
+  phase: Schema.optionalKey(Schema.String),
+  boundAt: Schema.Int,
+  /** 建局瞬间拍下的脱敏失败骨架（requestShape + wireError + 当时路由/Hat 摘要）。 */
+  frozenEvidence: Schema.Json,
+})
+export type ChatIncidentGrant = typeof ChatIncidentGrant.Type
+
+/** 持久化在 story.chat 列上的会话当前可编辑 Run Settings（默认全空 `{}` 即裸主模型直通）。 */
+export const ChatSettings = Schema.Struct({
+  /** 缺省或 null 表示跟随全局主模型（routing.default）；指定则单会话覆盖。 */
+  model: Schema.optionalKey(Schema.NullOr(ChatModelPair)),
+  /** 单会话自由编写的 System Instructions；空串或缺省时不发 system 消息。 */
+  systemPrompt: Schema.optionalKey(Schema.String),
+  effort: Schema.optionalKey(EffortLevel),
+  sampling: Schema.optionalKey(ChatSampling),
+  /** 默认关闭（缺省/null 即不挂载任何全局 RP Hat）；仅在用户显式选择某顶 Hat 测试时挂载。 */
+  hat: Schema.optionalKey(Schema.NullOr(HatId)),
+  /** 可选：用户主动为该会话设定的近期原文 token 软上限；默认缺省（不裁切完整历史）。 */
+  window: Schema.optionalKey(WindowSetting),
+  /** 启用的内置能力组（如 "docs" | "diagnostics" | "workshop" | "codeMode"）及外部 HTTP MCP ID（M2/M5）。 */
+  enabledToolGroups: Schema.optionalKey(Schema.Array(Schema.String)),
+  externalMcpIds: Schema.optionalKey(Schema.Array(Schema.String)),
+  scope: Schema.optionalKey(ChatScopePreset),
+})
+export type ChatSettings = typeof ChatSettings.Type
+
+/** 冻结在每个新生成 ChatTurn 节点上的【解析后实际生效】运行配置快照，支撑同父节点改参分叉 A/B 实验。
+ *  注：v35 迁移来的旧历史节点允许缺省 `run`（UI 如实显示历史运行配置未记录，绝不伪造回填）。 */
+export const ChatRunSnapshot = Schema.Struct({
+  provider: ProviderId,
+  model: ModelId,
+  /** 仅当会话显式挂载了 Hat 时记录。 */
+  hat: Schema.optionalKey(HatId),
+  hasSystemPrompt: Schema.Boolean,
+  /** <= 4 KiB 直接内联以便分支气泡直接对比；超长则写入 blob CAS 并登记 tool_ref。 */
+  systemPromptPreview: Schema.optionalKey(Schema.String),
+  systemPromptHash: Schema.optionalKey(ObjectId),
+  /** 经 effectiveOptions(connection, chatSettings) 解析后的实际生效 effort 与输出上限。 */
+  effort: Schema.optionalKey(EffortLevel),
+  sampling: Schema.optionalKey(ChatSampling),
+  windowCeiling: Schema.NullOr(Schema.Int.check(Schema.isGreaterThan(0))),
+  activeTools: Schema.optionalKey(Schema.Array(Schema.String)),
+})
+export type ChatRunSnapshot = typeof ChatRunSnapshot.Type
+
+export const INLINE_TOOL_RESULT_BYTES = 16 * 1024 // 16 KiB UTF-8 内联阈值
+export const EXCERPT_HEAD_CHARS = 1_500
+export const EXCERPT_TAIL_CHARS = 1_000
+
+export const ProviderOptionsRecord = Schema.Record(Schema.String, Schema.Record(Schema.String, Schema.Json))
+
+export const ChatTextPart = Schema.Union([
+  Schema.Struct({ type: Schema.Literal("text"), text: Schema.String }),
+  Schema.Struct({
+    type: Schema.Literal("reasoning"),
+    text: Schema.String,
+    /** 与 fragment.ts `Part` 100% 同构，完整保留 Anthropic signature / Gemini thoughtSignature / OpenAI 加密推理元数据。 */
+    providerOptions: Schema.optionalKey(ProviderOptionsRecord),
+  }),
+])
+export type ChatTextPart = typeof ChatTextPart.Type
+
+/** 工具输出载荷：持久化边界统一收紧为 `Schema.Json` 保证跨 SQLite / SSE / CAS / MCP 可序列化；
+ *  超过 16 KiB 自动将完整 UTF-8 正文写入 SQLite `blob` 表并登记 `tool_ref`，节点内只留头尾节选信封。 */
+export const ToolOutputPayload = Schema.Union([
+  Schema.Struct({
+    storage: Schema.Literal("inline"),
+    value: Schema.Json,
+  }),
+  Schema.Struct({
+    storage: Schema.Literal("blob"),
+    hash: ObjectId,
+    byteLength: Schema.Int.check(Schema.isGreaterThan(0)),
+    totalLines: Schema.Int.check(Schema.isGreaterThanOrEqualTo(0)),
+    head: Schema.String,
+    tail: Schema.String,
+    summary: Schema.optionalKey(Schema.String),
+  }),
+])
+export type ToolOutputPayload = typeof ToolOutputPayload.Type
+
+export const ChatToolCallStatus = Schema.Literals(["completed", "failed", "denied", "aborted"])
+
+export const ChatToolCallFact = Schema.Struct({
+  toolCallId: Schema.String,
+  name: Schema.String,
+  input: Schema.Json,
+  status: ChatToolCallStatus,
+  output: Schema.optionalKey(ToolOutputPayload),
+  error: Schema.optionalKey(Schema.Struct({ code: Schema.String, message: Schema.String })),
+  /** 若该工具产生了可一键撤销的资产/配置修改回执（M3），绑定回执 ID 以便在对话流直接渲染 Diff 与「撤销」按钮。 */
+  receiptId: Schema.optionalKey(Schema.String),
+  ms: Schema.optionalKey(Schema.Finite),
+})
+export type ChatToolCallFact = typeof ChatToolCallFact.Type
+
+/** 单步内的有序异构分片：严格保留 `思考 -> 文本 -> 工具 A -> 文本 -> 工具 B` 的真实交错顺序！ */
+export const ChatStepPart = Schema.Union([
+  ChatTextPart,
+  Schema.Struct({
+    type: Schema.Literal("tool-call"),
+    call: ChatToolCallFact,
+  }),
+])
+export type ChatStepPart = typeof ChatStepPart.Type
+
+export const ChatStepFact = Schema.Struct({
+  parts: Schema.Array(ChatStepPart),
+})
+export type ChatStepFact = typeof ChatStepFact.Type
+
+/** 包含 `truncated`（上游输出长度/过滤截断但保留已生成部分），兼顾实时运行与旧 RP 节点无损迁移。 */
+export const ChatTurnStatus = Schema.Literals(["pending", "generated", "supplied", "stopped", "failed", "truncated"])
+
+export const ChatInput = Schema.Struct({
+  text: Schema.String,
+  /** 兼容迁移历史自由对话中曾填写过的当轮附言（`Input.note`），避免与 `text` 同时存在或 `text === ""` 时丢失。 */
+  note: Schema.optionalKey(Schema.String),
+})
+export type ChatInput = typeof ChatInput.Type
+
+/** 自由对话日志树节点（满足 log.ts 的 `Noded` 约束：`{ id: NodeId; parent: NodeId | null }`）。 */
+export const ChatTurn = Schema.Struct({
+  id: NodeId,
+  parent: Schema.NullOr(NodeId),
+  input: ChatInput,
+  status: ChatTurnStatus,
+  /** 玩家手动编辑回复或重试分叉标记，与阅读器既有分支切换控件同构。 */
+  sibling: Schema.optionalKey(Schema.Literals(["retry", "edit"])),
+  /** 当轮实际发包使用的参数快照（手改 `supplied` 节点与 v35 历史迁移节点可缺省）。 */
+  run: Schema.optionalKey(ChatRunSnapshot),
+  /** 有序执行步：M1 纯对话即单元素 `[{ parts: [...] }]`；M2 开启工具后自然扩展多步，零迁移成本！ */
+  steps: Schema.Array(ChatStepFact),
+})
+export type ChatTurn = typeof ChatTurn.Type
+
+/** 提取节点全部可见文本（供列表预览与 `sqlite-search.ts` `node_text.prose` 全文索引提取）。 */
+export const chatTurnProse = (turn: Pick<ChatTurn, "steps">): string =>
+  turn.steps
+    .flatMap((s) => s.parts)
+    .filter((p): p is Extract<ChatTextPart, { type: "text" }> => p.type === "text")
+    .map((p) => p.text)
+    .join("")
+
+/** 提取节点上引用的全部超大工具输出与长系统提示词 CAS 哈希（供 `sqlite-tool-refs.ts` 维护 `tool_ref` 引用边与 GC）。 */
+export const chatTurnBlobHashes = (turn: Pick<ChatTurn, "steps" | "run">): ObjectId[] => {
+  const out: ObjectId[] = []
+  if (turn.run?.systemPromptHash) out.push(turn.run.systemPromptHash)
+  for (const step of turn.steps) {
+    for (const part of step.parts) {
+      if (part.type === "tool-call" && part.call.output?.storage === "blob") out.push(part.call.output.hash)
+    }
+  }
+  return out
+}
