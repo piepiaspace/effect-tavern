@@ -77,7 +77,7 @@ export const defang = (text: string): string =>
 const encoder = new TextEncoder()
 
 /** At most `maxBytes` of UTF-8: the head kept whole to a character, and a marker saying how much was cut. */
-export const excerpt = (text: string, maxBytes: number): string => {
+const excerpt = (text: string, maxBytes: number): string => {
   const total = encoder.encode(text).byteLength
   if (total <= maxBytes) return text
   const marker = ` …[cut, ${total} bytes in all]`
@@ -103,7 +103,7 @@ export const untrustedForModel = (text: string, maxBytes: number = WIRE_ERROR_BY
 
 /** Where a JSON value holds credential material: a credential-named field with a value, or a string shaped like one.
  *  Paths are dotted (`headers.authorization`, `keys[1]`), the root `$`. */
-export const credentialPaths = (value: Schema.Json | undefined, at = "$"): string[] => {
+const credentialPaths = (value: Schema.Json | undefined, at = "$"): string[] => {
   if (value === undefined || value === null || typeof value === "boolean" || typeof value === "number") return []
   if (typeof value === "string") return maskText(value) === value ? [] : [at]
   if (Array.isArray(value)) return value.flatMap((v, i) => credentialPaths(v, `${at}[${i}]`))

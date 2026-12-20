@@ -64,7 +64,7 @@ const B = 0.75
 
 /** The index over the corpus: a section is its page's title and its heading (each counted twice: a heading is the
  *  section's own summary) and its text. */
-export const indexOf = (pages: readonly DocPage[]): Index => {
+const indexOf = (pages: readonly DocPage[]): Index => {
   const entries: Entry[] = []
   const df = new Map<string, number>()
   for (const page of pages)
@@ -86,7 +86,7 @@ export const indexOf = (pages: readonly DocPage[]): Index => {
 }
 
 /** The ranked sections for a query, best first. */
-export const rank = (index: Index, query: string, lang?: "en" | "zh") => {
+const rank = (index: Index, query: string, lang?: "en" | "zh") => {
   const words = [...new Set(tokens(query))]
   const n = index.entries.length
   return index.entries

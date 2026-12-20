@@ -10,8 +10,8 @@ import { canonicalJson, hashUtf8 } from "../storage.ts"
 import { credentialOverlap } from "./untrusted.ts"
 
 /** What a write may target. `routing` and `provider` hold credential references: their writes pass the credential guard. */
-export const ReceiptTarget = Schema.Literals(["routing", "provider", "hat", "card", "pack", "persona"])
-export type ReceiptTarget = typeof ReceiptTarget.Type
+const ReceiptTarget = Schema.Literals(["routing", "provider", "hat", "card", "pack", "persona"])
+type ReceiptTarget = typeof ReceiptTarget.Type
 
 export const MutationReceipt = Schema.Struct({
   id: Schema.String,

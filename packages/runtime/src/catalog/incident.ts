@@ -100,7 +100,7 @@ export const projectRequestShape = (call: Call): RequestShape => {
 }
 
 /** The hat's switches: what slots it fills, never what it writes in them. */
-export const hatFacts = (hat: Hat): HatFacts => ({
+const hatFacts = (hat: Hat): HatFacts => ({
   id: hat.id,
   name: hat.name,
   ...(hat.deliver && { deliver: hat.deliver }),
@@ -136,7 +136,7 @@ const frozen = (ctx: OpContext) =>
       )
 
 const { messages: _messages, ...summaryFields } = RequestShape.fields
-export const IncidentSummary = Schema.Struct({
+const IncidentSummary = Schema.Struct({
   ...summaryFields,
   route: Schema.optionalKey(RouteFacts),
   hat: Schema.optionalKey(HatFacts),
