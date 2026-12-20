@@ -32,7 +32,7 @@ import { backup, disposition, markdown } from "./export.ts"
 import { diagnose, publicFailure } from "./failure.ts"
 import type { Library, PublicEvent } from "./library.ts"
 import { readInput } from "./request-input.ts"
-import { RunOver } from "@effect-tavern/runtime/src/story-turn.ts"
+import { RunOver } from "@effect-tavern/runtime/src/run-gate.ts"
 import type { Wire } from "./wire.ts"
 
 /** A request's body as bytes, up to `limit` bytes: 1 MB for what is a setting or an action, the card ceiling

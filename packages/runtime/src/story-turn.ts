@@ -1,22 +1,16 @@
-import { type NodeId, RunId } from "./ids.ts"
-// The turn in flight on one story, owned by the story (its host keeps one beside each session: the server's library.ts,
-// the SDK's story session), never by a response.
-// `start` runs an action to its end whether anyone listens or not and answers its events as a stream; a response is
-// only a subscriber, and closing it stops nothing. The run hears the player through one signal (runtime
-// pipeline/signal.ts). `stop` is the player's and ends the whole run: before the run's node is written (a turn writes
-// it, pending, before any model is asked), the action is interrupted and leaves nothing ("withdrawn"); after, the
-// signal stops it ("halted") and the run, still holding the story until its fiber ends, writes the node's prose
-// `stopped` (what narrate wrote, or none), cuts any later stage, and runs nothing after it (session.ts); which of the
-// two is this module's state. The node's status is the run's to write, never `stop`'s. A `skipStage` sent while a run is in flight is the
-// signal's too: it cuts that stage alone and the run writes it `skipped`. `busy` is the phase running, or null; a story
-// runs one turn at a time (the wire answers a second action 409). Each run has an id of its own (`RunId`, minted here,
-// never stored): its starter reads it first on its stream, a late subscriber in its snapshot, and a stop or a skip that
-// names it reaches that run or nothing (one that ended, or the next, is left alone; so is the background preparation).
-// `attach` is the late subscriber's: the snapshot (the run's id, its phase, and the draft: its parent, input and
-// prose so far) then live events. An unheard failure reaches the next attach
-// (snapshot, then the `error`); a new action clears it. The action's stream passes through `observe` (the server's
-// logbook, a reader only: the session's store files the calls with their nodes), whoever listens. The broadcast is
-// one Queue per subscriber, private to the run.
+import type { NodeId, RunId } from "./ids.ts"
+// The turn in flight on one story: the story's run gate (run-gate.ts) with an RP turn as its run, and the background
+// work a story does between turns (motifs, dream) beside it. Owned by the story (its host keeps one beside each session:
+// the server's library.ts, the SDK's story session), never by a response.
+// A turn is `session.perform` under the gate: it hears the player through one signal (runtime pipeline/signal.ts). A
+// turn writes its node, pending, before any model is asked, so a stop before that withdraws it and a stop after halts it:
+// the run, still holding the story until its fiber ends, writes the node's prose `stopped` (what narrate wrote, or
+// none), cuts any later stage, and runs nothing after it (session.ts); the node's status is the run's to write, never
+// `stop`'s. A `skipStage` sent while a run is in flight is a cut at that stage's address on the run's signal: it cuts that
+// stage alone and the run writes it `skipped`. `busy` is the phase running, or null. The snapshot a late subscriber reads
+// is the phase, the node once the run is on one, and the draft: its parent, input and prose so far. The action's stream
+// passes through `observe` (the server's logbook, a reader only: the session's store files the calls with their nodes),
+// whoever listens.
 import type { Activity } from "./library.ts"
 import type { Draft } from "./projection.ts"
 import { textOf } from "./journal.ts"
@@ -24,14 +18,14 @@ import { Rejected } from "./rejected.ts"
 import { checkRevision } from "./revision.ts"
 import { commandAt, decodeCommand } from "./session-command.ts"
 import { type Change, type SessionCommand, type Event, type Events, type Phase, type Session } from "./session.ts"
-import { makeSignal, type SignalAction } from "./pipeline/signal.ts"
-import { Cause, Effect, Exit, FiberHandle, Queue, Schema, Scope, Stream } from "effect"
+import { skipAddress, turnSignal } from "./pipeline/signal.ts"
+import { Busy, type GateOut, makeRunGate, RunOver } from "./run-gate.ts"
+import { Cause, Effect, Exit, FiberHandle, Queue, Scope, Stream } from "effect"
 
+/** A turn's failure as its subscribers read it: the phase it failed in. */
+export type Fault = { kind: "error"; phase: Phase; at: number; cause: Cause.Cause<unknown> }
 /** What a subscriber reads: the run's id first (its starter's), the session's events, and the failure last (`error`). */
-export type Out =
-  | Event
-  | { kind: "run"; runId: RunId }
-  | { kind: "error"; phase: Phase; at: number; cause: Cause.Cause<unknown> }
+export type Out = GateOut<Event, Fault>
 
 /** A change as a reader of the story reads it (projection.ts `TimelineEvent`): the node landed and those a moved head
  *  drew anew, as timeline nodes. */
@@ -81,29 +75,34 @@ const draftOf = (s: Session, a: SessionCommand): Draft | null => {
   }
 }
 
-interface Run {
-  id: RunId
-  phase: Phase
-  node?: NodeId
-  draft: Draft | null
-  // a stop halts through the signal, never withdraws: the action is about a node already there (a stage run on it)
-  halts: boolean
-  next: NodeId // the log's next id when the run began: the run's node is written once it moved
-  send: (a: SignalAction) => boolean
-  subs: Set<Queue.Queue<Out, Cause.Done>>
+/** What a late subscriber draws while a turn runs; `next`, the log's next id when the run began, is the turn's own. */
+interface Standing {
+  readonly phase: Phase
+  readonly node?: NodeId
+  readonly draft: Draft | null
+  readonly next: NodeId
 }
-/** A second action while a run holds the story: a story runs one turn at a time. */
-export class Busy extends Schema.TaggedError<Busy>()("tavern/Busy", {}) {
-  readonly code = "busy" as const
-  override get message() {
-    return "story is busy: a turn is in flight"
-  }
-}
+/** The action is about a node already there (a stage run on it): a stop halts it through the signal, never withdraws. */
+const about = (a: SessionCommand) => a.kind === "runStage" || a.kind === "skipStage"
 
-/** A skip that names a run no longer in flight (or never was): nothing is done and nothing failed (the wire's 204). */
-export class RunOver extends Schema.TaggedError<RunOver>()("tavern/RunOver", {}) {
-  override get message() {
-    return "the run named is not in flight"
+/** Pure: the standing after one of the turn's events. */
+const reduce = (r: Standing, e: Event): Standing => {
+  switch (e.kind) {
+    case "change":
+      if (!e.node) return r
+      // a node written pending is the draft's own: its prose streams into the draft until it lands
+      return { ...r, node: e.node.id, draft: e.node.turn.proseStatus === "pending" ? r.draft : null }
+    case "stage":
+      // A new passage opens under its own parent. Keep an advance's original draft with its resolved invocations.
+      if (e.draft)
+        return { ...r, phase: e.phase, draft: r.draft ?? { parent: e.draft.parent, input: e.draft.input, text: "" } }
+      return { ...r, phase: e.phase, draft: e.phase === "polish" || e.phase === "record" ? null : r.draft }
+    case "delta":
+      return e.part.type === "text-delta" && r.draft
+        ? { ...r, draft: { ...r.draft, text: r.draft.text + e.part.text } }
+        : r
+    default:
+      return r
   }
 }
 
@@ -131,11 +130,9 @@ export const makeTurn = (
   checkDreamModel: () => void = () => {},
 ) => {
   const scope = Effect.runSync(Scope.make())
-  const runHandle = Effect.runSync(FiberHandle.make<void>().pipe(Scope.provide(scope)))
   const prepareHandle = Effect.runSync(FiberHandle.make<void, never>().pipe(Scope.provide(scope)))
   const keepHandle = Effect.runSync(FiberHandle.make<void, never>().pipe(Scope.provide(scope)))
   let closed = false
-  let run: Run | undefined
   let preparing: Background | undefined
   const cancelPreparation = () => {
     const job = preparing
@@ -224,61 +221,49 @@ export const makeTurn = (
     if (job) Effect.runFork(FiberHandle.clear(keepHandle))
     return job !== undefined
   }
-  let failed: { phase: Phase; draft: Draft | null; at: number; cause: Cause.Cause<unknown> } | undefined
-  const subscribe = (r: Run): Stream.Stream<Out> => {
-    const q = Effect.runSync(Queue.unbounded<Out, Cause.Done>())
-    r.subs.add(q)
-    return Stream.fromQueue(q).pipe(
-      Stream.ensuring(
-        Effect.sync(() => {
-          r.subs.delete(q)
-          Queue.endUnsafe(q)
-        }),
-      ),
-    )
-  }
-  /** The run over: no longer the story's, every subscriber's stream ends. Idempotent. */
-  const end = (r: Run, prepareAt?: NodeId) => {
-    const mine = run === r
-    if (mine) run = undefined
-    for (const q of r.subs) Queue.endUnsafe(q)
-    if (mine) {
-      // what the run dropped takes the work kept on it along
-      if (pendingKeep !== undefined && !s.log.nodes.has(pendingKeep)) pendingKeep = undefined
-      if (keeping && !s.log.nodes.has(keeping.node)) cancelKeep()
-      if (prepareAt !== undefined) {
-        prepare(prepareAt)
-        keep(prepareAt)
-      }
-      settled()
-    }
-  }
-  const track = (r: Run, e: Event) => {
-    if (e.kind === "change" && e.node) {
-      r.node = e.node.id
-      // a node written pending is the draft's own: its prose streams into the draft until it lands
-      if (e.node.turn.proseStatus !== "pending") r.draft = null
-    }
-    if (e.kind === "stage") {
-      r.phase = e.phase
-      // A new passage opens under its own parent. Keep an advance's original draft with its resolved invocations.
-      if (e.draft) {
-        if (!r.draft) r.draft = { parent: e.draft.parent, input: e.draft.input, text: "" }
-      } else if (e.phase === "polish" || e.phase === "record") r.draft = null
-    }
-    if (e.kind === "delta" && e.part.type === "text-delta" && r.draft)
-      r.draft = { ...r.draft, text: r.draft.text + e.part.text }
-  }
-  /** A skip of a stage of the run in flight: the signal's (the run writes it, on its own streams); this response
-   *  answers that write, or ends with the run when the stage was over before the skip reached it. */
+  const gate = makeRunGate(
+    {
+      signal: turnSignal,
+      run: (a: SessionCommand, signal) => observe(a, s.perform(a, signal)),
+      initial: (a): Standing => ({
+        phase: first(a),
+        ...((a.kind === "runStage" || a.kind === "skipStage") && { node: a.node }),
+        draft: draftOf(s, a),
+        next: s.log.next,
+      }),
+      reduce,
+      // the session commits on this thread, so its log says at once whether the run's node is written, ahead of the
+      // run's events reaching `reduce`
+      written: (a) => {
+        const next = s.log.next
+        return () => about(a) || s.log.next !== next
+      },
+      fault: (r, at, cause): Fault => ({ kind: "error", phase: r.phase, at, cause }),
+      ended: (a, how, r) => {
+        // what the run dropped takes the work kept on it along
+        if (pendingKeep !== undefined && !s.log.nodes.has(pendingKeep)) pendingKeep = undefined
+        if (keeping && !s.log.nodes.has(keeping.node)) cancelKeep()
+        if (how !== "done" || r.node === undefined) return
+        // A passage may be the last node the run landed. Use that node even when the action named its parent.
+        const landed = r.node >= r.next && (a.kind !== "greet" || !!s.log.nodes.get(r.next)?.input.note)
+        if (!landed && !(a.kind === "runStage" && (a.stage === "record" || a.stage === "narrate"))) return
+        prepare(r.node)
+        keep(r.node)
+      },
+    },
+    settled,
+  )
+  /** A skip of a stage of the run in flight: a cut at that stage's address (the run writes it, on its own streams);
+   *  this response answers that write, or ends with the run when the stage was over before the skip reached it. */
   const skip = (
-    r: Run,
     node: NodeId,
     stage: Extract<SessionCommand, { kind: "skipStage" }>["stage"],
+    runId: RunId | undefined,
   ): Stream.Stream<Out> => {
+    if (runId !== undefined && gate.current?.id !== runId) throw new RunOver()
     if (!s.log.nodes.has(node)) throw new Rejected({ message: `no node ${node}` })
-    if (!r.send({ kind: "skip", node, stage })) throw new Busy()
-    return subscribe(r).pipe(
+    if (!gate.send(skipAddress(node, stage), runId)) throw new Busy()
+    return gate.follow(runId).pipe(
       Stream.filter(
         (e) => e.kind === "change" && e.node?.id === node && e.node.turn.stages?.[stage]?.status === "skipped",
       ),
@@ -288,24 +273,24 @@ export const makeTurn = (
   return {
     /** The phase of the turn in flight, or null. */
     get busy(): Phase | null {
-      return run?.phase ?? null
+      return gate.current?.snapshot.phase ?? null
     },
     get pendingFailure(): boolean {
-      return failed !== undefined
+      return gate.pendingFailure
     },
     get preparing(): NodeId | undefined {
       return preparing?.node
     },
     get activity(): Activity {
       return {
-        busy: run?.phase ?? null,
+        busy: gate.current?.snapshot.phase ?? null,
         ...(preparing && { preparing: preparing.node }),
         ...(keeping && { keeping: keeping.node }),
       }
     },
     /** Work or an unheard failure only this object holds: the session stays open. */
     get pinned(): boolean {
-      return !!run || !!preparing || !!keeping || !!failed
+      return gate.pinned || !!preparing || !!keeping
     },
     /** The story's one door: a command as any caller sends it, decoded here once, its revision checked, its node
      *  resolved (a node it leaves out is the head, session-command.ts `commandAt`; a skip's, the node of the run in
@@ -317,17 +302,15 @@ export const makeTurn = (
     start: (raw: unknown): Stream.Stream<Out> => {
       const wire = decodeCommand(raw)
       checkRevision(s.revision(), wire.expectedRevision)
+      const live = gate.current
       const { expectedRevision: _, ...command } = commandAt(
         wire,
-        wire.kind === "skipStage" && run?.node !== undefined ? run.node : s.log.head,
+        wire.kind === "skipStage" && live?.snapshot.node !== undefined ? live.snapshot.node : s.log.head,
       )
       const a: SessionCommand = command
-      if (a.kind === "skipStage" && a.runId !== undefined) {
-        if (run?.id !== a.runId) throw new RunOver()
-        return skip(run, a.node, a.stage)
-      }
-      if (run) {
-        if (a.kind === "skipStage") return skip(run, a.node, a.stage)
+      if (a.kind === "skipStage" && a.runId !== undefined) return skip(a.node, a.stage, a.runId)
+      if (live) {
+        if (a.kind === "skipStage") return skip(a.node, a.stage, undefined)
         throw new Busy()
       }
       if (a.kind === "dream") {
@@ -338,58 +321,7 @@ export const makeTurn = (
         return heard.events
       }
       cancelPreparation()
-      failed = undefined
-      const about = a.kind === "runStage" || a.kind === "skipStage"
-      const { signal, send } = makeSignal()
-      const r: Run = {
-        id: RunId.make(crypto.randomUUID()),
-        phase: first(a),
-        ...(about ? { node: a.node } : {}),
-        draft: draftOf(s, a),
-        halts: about,
-        next: s.log.next,
-        send,
-        subs: new Set(),
-      }
-      run = r
-      const events = Stream.concat(Stream.succeed<Out>({ kind: "run", runId: r.id }), subscribe(r))
-      let prepareAt: NodeId | undefined
-      FiberHandle.setUnsafe(
-        runHandle,
-        Effect.runFork(
-          Stream.runForEach(observe(a, s.perform(a, signal)), (e) =>
-            Effect.sync(() => {
-              track(r, e)
-              for (const q of r.subs) if (!Queue.offerUnsafe(q, e)) r.subs.delete(q)
-            }),
-          ).pipe(
-            Effect.tap(() =>
-              Effect.sync(() => {
-                if (r.node === undefined) return
-                // A passage may be the last node the run landed. Use that node even when the action named its parent.
-                const landed = r.node >= r.next && (a.kind !== "greet" || !!s.log.nodes.get(r.next)?.input.note)
-                if (landed || (a.kind === "runStage" && (a.stage === "record" || a.stage === "narrate")))
-                  prepareAt = r.node
-              }),
-            ),
-            Effect.catchCause((cause) =>
-              Effect.sync(() => {
-                if (Cause.hasInterruptsOnly(cause)) return
-                const at = Date.now()
-                const err: Out = { kind: "error", phase: r.phase, at, cause }
-                let delivered = 0
-                for (const q of r.subs) {
-                  if (Queue.offerUnsafe(q, err)) delivered++
-                  else r.subs.delete(q)
-                }
-                if (delivered === 0) failed = { phase: r.phase, at, draft: r.draft, cause } // nobody heard it: the next attach does
-              }),
-            ),
-            Effect.ensuring(Effect.sync(() => end(r, signal.stopped() ? undefined : prepareAt))),
-          ),
-        ),
-      )
-      return events
+      return gate.begin(a)
     },
     /** The story's or its card's stage policy changed: background work the plan at its node no longer opens ends now,
      *  unwritten. Motifs are an offstage call; a dream is `dream`, closed too with offstage. A remembered node is still
@@ -413,34 +345,16 @@ export const makeTurn = (
      *  when nothing runs. Naming a run (`runId`) stops that run or nothing (null); unnamed, it stops whatever runs
      *  now, and with no run the background preparation. */
     stop: (runId?: RunId): "withdrawn" | "halted" | null => {
-      const r = run
-      if (runId !== undefined && r?.id !== runId) return null
-      if (!r) {
-        if (!cancelPreparation()) return null
-        settled()
-        return "halted"
-      }
-      // the session commits on this thread, so its log says at once whether the run's node is written, ahead of the
-      // run's events reaching `track`
-      if (r.halts || s.log.next !== r.next) {
-        r.send({ kind: "stop" })
-        return "halted"
-      }
-      r.send({ kind: "stop" })
-      Effect.runFork(FiberHandle.clear(runHandle))
-      end(r)
-      return "withdrawn"
+      if (gate.current) return gate.stop(runId)
+      if (runId !== undefined || !cancelPreparation()) return null
+      settled()
+      return "halted"
     },
     /** Interrupts any turn in flight at once without saving a node, when the story or its card is being removed. */
     abort: () => {
       cancelPreparation()
       cancelKeep()
-      failed = undefined
-      const r = run
-      if (!r) return
-      r.send({ kind: "stop" })
-      Effect.runFork(FiberHandle.clear(runHandle))
-      end(r)
+      gate.abort()
     },
     /** Interrupts every turn and background fiber in flight and awaits their finalizers. */
     close: Effect.suspend(() => {
@@ -448,13 +362,7 @@ export const makeTurn = (
       preparing = undefined
       keeping = undefined
       pendingKeep = undefined
-      failed = undefined
-      const r = run
-      if (r) {
-        r.send({ kind: "stop" })
-        end(r)
-      }
-      return Scope.close(scope, Exit.void)
+      return Effect.andThen(gate.close, Scope.close(scope, Exit.void))
     }),
     /** Awaits background motifs preparation and keeping (dream) fibers to complete naturally. */
     drain: Effect.whileLoop({
@@ -466,28 +374,16 @@ export const makeTurn = (
         }),
       step: () => {},
     }),
-    /** The snapshot and the live events while a turn runs; a failure nobody heard, once; none when idle. */
+    /** The snapshot and the live events while a turn runs; a failure nobody heard, once (no run, its draft); none when
+     *  idle. */
     attach: ():
       | { runId: RunId | null; phase: Phase | null; node?: NodeId; draft: Draft | null; events: Stream.Stream<Out> }
       | undefined => {
-      if (run)
-        return {
-          runId: run.id,
-          phase: run.phase,
-          ...(run.node !== undefined && { node: run.node }),
-          draft: run.draft,
-          events: subscribe(run),
-        }
-      const f = failed
-      if (!f) return undefined
-      failed = undefined
-      settled()
-      return {
-        runId: null,
-        phase: null,
-        draft: f.draft,
-        events: Stream.make({ kind: "error", phase: f.phase, at: f.at, cause: f.cause }),
-      }
+      const at = gate.attach()
+      if (!at) return undefined
+      const { phase, node, draft } = at.snapshot
+      if (at.runId === null) return { runId: null, phase: null, draft, events: at.events }
+      return { runId: at.runId, phase, ...(node !== undefined && { node }), draft, events: at.events }
     },
   }
 }
