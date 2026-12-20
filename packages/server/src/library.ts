@@ -22,6 +22,7 @@ import { decodeLayer, decodeStoredLayer, type Layer, type Local, type Rows } fro
 import { LocalMetadataPayload, type StoryPatchPayload } from "@effect-tavern/runtime/src/api.ts"
 import type { PreparedCard } from "@effect-tavern/runtime/src/assembly.ts"
 import { catalogPorts } from "./library-ports.ts"
+import type { AnyOp } from "@effect-tavern/runtime/src/catalog/op.ts"
 import type { RunCodeModeEffect } from "@effect-tavern/runtime/src/sandbox/index.ts"
 import type { PureInvoker } from "@effect-tavern/runtime/src/state-check.ts"
 import {
@@ -74,6 +75,7 @@ export const library = ({
   runCodeModeEffect,
   media = memoryMediaCas(),
   localDepot,
+  chatOps,
 }: {
   data: Data
   /** The pool of cards' bundle files (media-cas.ts): a directory for a server, the app's own, a test's memory. */
@@ -88,6 +90,7 @@ export const library = ({
   preparedBytes?: number
   preparePure?: (source: string) => PureInvoker
   runCodeModeEffect?: RunCodeModeEffect
+  chatOps?: readonly AnyOp[] // what a free chat's tools are drawn from: the catalog (a test adds its own)
 }) => {
   const pureOpt = preparePure ? { preparePure } : undefined
   const pool = leasedMediaCas(media)
@@ -213,8 +216,7 @@ export const library = ({
   const row = (id: StoryId) => data.stories.get(id)
   const exists = (id: StoryId) => row(id) !== undefined
   const clocks = revisionClocks()
-  // The conversation a story's model calls name upstream: stable while this library is open, new on the next open, so
-  // no gateway holds an id that follows a story for good.
+  // what a story's calls name upstream: stable while this library is open, new on the next (no gateway follows a story)
   const epoch = crypto.randomUUID()
   /** A story's session and its turn, opened on its first request on the story's card, the same ones after. */
   const open = (id: StoryId, pre?: StoryHead) => {
@@ -283,7 +285,7 @@ export const library = ({
     )
   const ports = catalogPorts(cards, resolveRows)
   const sandbox = preparePure && runCodeModeEffect ? { preparePure, runCodeMode: runCodeModeEffect } : undefined
-  const chats = chatLibrary({ data, conn, ports, ...(sandbox && { sandbox }), logbook, capacity: sessionCap })
+  const chats = chatLibrary({ data, conn, ports, sandbox, ops: chatOps, logbook, capacity: sessionCap })
   const eachTurn = (f: (t: Turn) => Effect.Effect<void>) =>
     Effect.suspend(() =>
       Effect.forEach([...sessions.values()], ({ turn }) => f(turn), { concurrency: "unbounded", discard: true }),
@@ -484,8 +486,7 @@ export const library = ({
       const bytes = await readHttpsBytes(at, { fetch, code: "link-unreadable", maxBytes: BUNDLE_UPLOAD_BYTES })
       return cards.installFrom(bytesSource(bytes, at), { via: "link", url: at }, { replace })
     },
-    /** Read-only Stage 1 (`narrate`) Prompt Tree preview of one facet (hat, card or story), with zero DB writes or LLM
-     *  calls (library-preview.ts). */
+    /** Read-only Stage 1 (`narrate`) Prompt Tree preview of a hat, card or story; no writes, no calls (library-preview.ts). */
     preview: previewer({ cards, conn, env, pureOpt, resolveRows, row, session }),
     personas: {
       list: data.personas.listMarked,

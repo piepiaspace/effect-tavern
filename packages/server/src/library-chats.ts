@@ -22,7 +22,7 @@ import type { ChatCatalog } from "@effect-tavern/runtime/src/chat-tools.ts"
 import type { ChatPatchPayload, ChatPatched, ChatView } from "@effect-tavern/runtime/src/api-chats.ts"
 import { AuditRef } from "@effect-tavern/runtime/src/catalog/authorize.ts"
 import { freezeIncident } from "@effect-tavern/runtime/src/catalog/incident.ts"
-import type { OpPorts } from "@effect-tavern/runtime/src/catalog/op.ts"
+import type { AnyOp, OpPorts } from "@effect-tavern/runtime/src/catalog/op.ts"
 import { catalog } from "@effect-tavern/runtime/src/catalog/registry.ts"
 import { CodeSandbox, ModelRouter } from "@effect-tavern/runtime/src/capabilities/env.ts"
 import { routeModels } from "@effect-tavern/runtime/src/capabilities/router.ts"
@@ -59,13 +59,16 @@ export const chatLibrary = ({
   sandbox,
   logbook,
   capacity = SESSIONS,
+  ops = catalog,
 }: {
   data: Data
   conn: ReturnType<typeof connections>
   ports: OpPorts
-  sandbox?: CodeSandbox["Service"]
+  sandbox?: CodeSandbox["Service"] | undefined
   logbook: Logbook
   capacity?: number
+  /** The operations its tools are drawn from: the catalog's. */
+  ops?: readonly AnyOp[] | undefined
 }) => {
   // what a chat's calls name upstream: stable while this library is open, new on the next open (library.ts `epoch`)
   const epoch = crypto.randomUUID()
@@ -102,7 +105,7 @@ export const chatLibrary = ({
       }),
     )
     if (sandbox) services = Context.add(services, CodeSandbox, sandbox)
-    return { ops: catalog, ports, services: services as Context.Context<unknown> }
+    return { ops, ports, services: services as Context.Context<unknown> }
   }
 
   /** A store for a chat with no row yet: its settings in memory until its first write, the first node, creates the row
@@ -253,13 +256,9 @@ export const chatLibrary = ({
       return Stream.succeed<ChatFrame>(h.session.write(c as Parameters<ChatSession["write"]>[0]))
     },
     attach: (id: StoryId, answers = false) => attachTo(open(id), answers),
-    /** The run named (or whatever runs now) stopped; with no chat named, the open whose run it is (one stopped before
-     *  its first write has no conversation to name). */
-    stop: (id: StoryId | undefined, runId?: RunId): ChatStopped => {
-      if (id !== undefined) return { stopped: open(id).gate.stop(runId) }
-      const h = holders().find((h) => h.gate.current?.id === runId)
-      return { stopped: h?.gate.stop(runId) ?? null }
-    },
+    /** The run named (unnamed: whatever runs now) stopped; its first node is written in the step that began it, so a
+     *  stop finds it written and halts it ("halted"), or finds the run over (null). */
+    stop: (id: StoryId, runId?: RunId): ChatStopped => ({ stopped: open(id).gate.stop(runId) }),
     answer: (id: StoryId, runId: RunId, ask: string, approve: boolean): { answered: boolean } => {
       try {
         return { answered: open(id).gate.answer(ask, approve, runId) }

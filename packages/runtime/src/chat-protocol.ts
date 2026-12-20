@@ -94,7 +94,8 @@ export type ChatInherited = typeof ChatInherited.Type
 // ───────── Opening ─────────
 
 /** A conversation opened by its first line (`POST /chats`): one step, no empty conversation ever written. Its first
- *  frames are `created` then `run`, then the first turn's events. A `requestId` makes a retried open the same one. */
+ *  frames are `run`, then `created` (the row is written with the first node, in the step the run begins), then the
+ *  first turn's events. A `requestId` makes a retried open the same one. */
 export const ChatOpen = Schema.Struct({
   input: ChatInput,
   settings: Schema.optionalKey(ChatSettings),

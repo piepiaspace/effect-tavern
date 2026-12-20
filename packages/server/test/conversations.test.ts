@@ -137,6 +137,7 @@ test("v34 -> v35: the built-in card's stories become free chats node for node; a
       assert.deepEqual(only, {
         kind: "chat",
         id: StoryId.make(2),
+        incident: null,
         card: null,
         title: "闲聊",
         starred: true,

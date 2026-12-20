@@ -76,6 +76,7 @@ test("a chat is created with its first node, lives beside the stories, and keeps
       assert.deepEqual(chat, {
         kind: "chat",
         id: StoryId.make(story + 1),
+        incident: null,
         card: null,
         title: null,
         starred: false,

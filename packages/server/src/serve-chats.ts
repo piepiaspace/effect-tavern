@@ -101,7 +101,6 @@ export const chatDoors = (
         .handle("patch", ({ params, payload }) => onChat(params.id, (id) => reply(() => chats.patch(id, payload))))
         .handle("remove", ({ params }) => onChat(params.id, (id) => reply(() => chats.del(id))))
         .handle("stop", ({ params, payload }) => onChat(params.id, (id) => reply(() => chats.stop(id, payload.runId))))
-        .handle("stopOpen", ({ payload }) => reply(() => chats.stop(undefined, payload.runId)))
         .handle("answer", ({ params, payload }) =>
           onChat(params.id, (id) => reply(() => chats.answer(id, payload.runId, payload.ask, payload.approve))),
         )
