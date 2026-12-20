@@ -47,7 +47,7 @@ import type { ModelId, ProviderId, RunId } from "@effect-tavern/runtime/src/ids.
 export { fetchStories } from "./story-wire.ts"
 import type { Layer, Local } from "@effect-tavern/runtime/src/layer.ts"
 import * as L from "@effect-tavern/runtime/src/log.ts"
-import type { SessionCommand, Routing } from "@effect-tavern/runtime/src/session.ts"
+import type { Routing } from "@effect-tavern/runtime/src/session.ts"
 import type {
   CheckpointConflict,
   CheckpointKind,
@@ -403,9 +403,6 @@ export const importLink = (url: string, replace = false): Promise<ShelfCard> =>
 // answers the shelf like any other arrival, and the revision the next save is written from. `last` is a save on the
 // way out of the window: sent `keepalive`, so it outlives the page, where the body is small enough to be allowed to.
 export const newCard = (title: string): Promise<ShelfCard> => shelved(req("POST /cards/new", { payload: { title } }))
-/** Ensures the built-in free-chat blank card exists on the shelf (idempotent, lazy on first home send). */
-export const ensureFreeChat = (title?: string): Promise<ShelfCard> =>
-  shelved(req("POST /cards/free-chat", { payload: title ? { title } : {} }))
 export const wholeCard = (id: string): Promise<RouteSuccess<"GET /cards/:id/whole">> =>
   req("GET /cards/:id/whole", { params: { id } })
 export const saveCard = (card: Card, rev: string, last = false): Promise<string> =>
@@ -682,13 +679,6 @@ export const fetchSettings = (): Promise<unknown> =>
 /** Sends one action; returns what closes its stream (the turn goes on on the server). */
 export const send = (action: WireCommand, ends?: Ends): (() => void) =>
   listen((signal) => postAction(action, undefined, signal), apply, ends)
-/** Starts an action on a specific story id without touching the active tab's slots (used when a home send finishes
- *  after the player switched tabs: once the server accepts the request, the turn runs to completion on the server). */
-export const sendTo = async (storyId: StoryId, action: SessionCommand): Promise<void> => {
-  const res = await postAction(action, storyId)
-  if (!res.ok) throw await responseError(res)
-  void res.body?.cancel().catch(() => {})
-}
 /** The turn in flight on this story, if any (`GET /turn`): its `attach` then its events; returns what closes it. */
 export const attach = (ends?: Ends): (() => void) => listen((signal) => call(`${base}/turn`, { signal }), apply, ends)
 /** The player's stop (`POST /stop`) for the run named, or whatever runs now: "withdrawn" before the run's node is

@@ -16,6 +16,7 @@ import type { Call, Filed } from "@effect-tavern/runtime/src/session.ts"
 import { open } from "../src/data.ts"
 import { traced } from "../src/sqlite-calls.ts"
 import { latest } from "../src/sqlite-schema.ts"
+import { asV34 } from "./v34.ts"
 
 function call(phase: Call["phase"], out: unknown = null): Call {
   return { kind: "call", phase, out, msgs: [], usage: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 }, ms: 0 }
@@ -320,8 +321,9 @@ test("Hot open reads only user_version and refuses newer libraries", () => {
     older.exec("pragma user_version = 24")
     older.close()
     assert.throws(() => open(file), /older than minimum supported/)
-    // A v1.0.0 database (user_version = 1 on the v34 schema with story.policy) self-heals to latest with zero data loss.
+    // A v1.0.0 database (user_version = 1 on the v34 schema with story.policy) self-heals to v34 and walks to latest.
     const v100 = new Database(file)
+    asV34(v100)
     v100.exec("pragma user_version = 1")
     v100.close()
     const healed = open(file)
@@ -340,12 +342,13 @@ test("Hot open reads only user_version and refuses newer libraries", () => {
   }
 })
 
-test("v0.35.0 (user_version 32) library upgrades cleanly to latest (34)", () => {
+test("v0.35.0 (user_version 32) library upgrades cleanly to latest", () => {
   const dir = mkdtempSync(join(tmpdir(), "tavern-v32-upgrade-"))
   const file = join(dir, "tavern.db")
   try {
     open(file).close()
     const raw = new Database(file)
+    asV34(raw)
     // Simulate a v0.35.0 (user_version 32) database: story.dreaming instead of policy, routing.foldThreshold, legacy node shape + handoff.
     raw.exec(`
       alter table story drop column policy;

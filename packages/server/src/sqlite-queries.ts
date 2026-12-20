@@ -4,23 +4,35 @@ import { run, type Step } from "./sqlite-batch.ts"
 export type Row = Record<string, unknown>
 export const parse = <T>(r: Row | null): T | undefined => (r ? (JSON.parse(r["json"] as string) as T) : undefined)
 
+// A row of `story` is a conversation (runtime library.ts `StoredConversation`): `kind` says a story of a card or a free
+// chat, and every read of one kind names it, so a chat's id never opens as a story nor a story's as a chat.
 export const STORY_ROW =
-  "select s.id, s.card, s.persona, s.pack, s.yields, s.policy, s.title, c.title as cardTitle from story s left join card c on c.id = s.card where s.id = ?"
+  "select s.id, s.card, s.persona, s.pack, s.yields, s.policy, s.title, c.title as cardTitle from story s left join card c on c.id = s.card where s.id = ? and s.kind = 'story'"
 const STORY_LIST_COLS =
-  "select s.id, s.card, s.title, s.starred, s.persona, s.pack, s.policy, s.updated, s.turns, s.last_input as last from story s"
-/** All stories in display order (uses `story_updated_id`). */
+  "select s.id, s.card, s.title, s.starred, s.persona, s.pack, s.policy, s.updated, s.turns, s.last_input as last from story s where s.kind = 'story'"
+/** All stories in display order (uses `story_kind_updated`). */
 export const STORY_LIST = `${STORY_LIST_COLS} order by s.updated desc, s.id desc`
 /** One card's stories in display order (uses `story_card_updated`). */
-export const STORY_LIST_BY_CARD = `${STORY_LIST_COLS} where s.card = ? order by s.updated desc, s.id desc`
+export const STORY_LIST_BY_CARD = `${STORY_LIST_COLS} and s.card = ? order by s.updated desc, s.id desc`
 /** One story row by primary key (uses `story` PK). */
-export const STORY_LIST_BY_ID = `${STORY_LIST_COLS} where s.id = ?`
+export const STORY_LIST_BY_ID = `${STORY_LIST_COLS} and s.id = ?`
 /** One story row constrained to a card (uses `story` PK). */
-export const STORY_LIST_BY_CARD_AND_ID = `${STORY_LIST_COLS} where s.id = ? and s.card = ?`
+export const STORY_LIST_BY_CARD_AND_ID = `${STORY_LIST_COLS} and s.id = ? and s.card = ?`
+const CHAT_LIST_COLS =
+  "select s.id, s.title, s.starred, s.chat, s.updated, s.turns, s.last_input as last from story s where s.kind = 'chat'"
+/** All free chats in display order (uses `story_kind_updated`). */
+export const CHAT_LIST = `${CHAT_LIST_COLS} order by s.updated desc, s.id desc`
+/** One free chat's row by primary key. */
+export const CHAT_LIST_BY_ID = `${CHAT_LIST_COLS} and s.id = ?`
+/** The free chat a batch has just created (sqlite-tool-refs.ts `NEW_CHAT`). */
+export const CHAT_LIST_NEWEST = `${CHAT_LIST_COLS} and s.id = (select max(id) from story)`
 
 /** What kept a blob before v28 gave notes their own edge: the migrations below it, and the doctor on such a file. */
 export const unreachableBeforeNotes =
   "not exists (select 1 from checkpoint where hash = blob.hash) and not exists (select 1 from call_ref where hash = blob.hash)"
-export const unreachable = `${unreachableBeforeNotes} and not exists (select 1 from note_ref where hash = blob.hash)`
+/** What kept a blob before v35 gave a chat's large tool outputs and system prompts their edge (`tool_ref`). */
+export const unreachableBeforeToolRefs = `${unreachableBeforeNotes} and not exists (select 1 from note_ref where hash = blob.hash)`
+export const unreachable = `${unreachableBeforeToolRefs} and not exists (select 1 from tool_ref where hash = blob.hash)`
 
 export function gcSteps(pages = 64, unreachable_ = unreachable): Step[] {
   const steps: Step[] = [run(`delete from blob where ${unreachable_}`)]

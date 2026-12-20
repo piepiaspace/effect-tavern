@@ -8,17 +8,9 @@ import type { Provider, SecretView } from "@effect-tavern/provider/src/providers
 import type { Hat } from "@effect-tavern/runtime/src/fragment.ts"
 import type { StoryId } from "@effect-tavern/runtime/src/ids.ts"
 import type { Layer, Local } from "@effect-tavern/runtime/src/layer.ts"
-import {
-  isFreeChatCard,
-  type CardRow as ShelfCard,
-  type DepotRow,
-  type Persona,
-  type StoryRow,
-} from "@effect-tavern/runtime/src/library.ts"
+import type { CardRow as ShelfCard, DepotRow, Persona, StoryRow } from "@effect-tavern/runtime/src/library.ts"
 import type { Routing } from "@effect-tavern/runtime/src/session.ts"
 import * as Atom from "./atom.ts"
-import { registry } from "./atom.ts"
-import { t } from "./i18n.ts"
 
 /** The library (GET /stories, /personas, /cards/<id>/local): every card's stories and which is open (a story is one root's tree),
  *  the player's personas, and each card's local row (new-story pack and persona preferences, tags, names). Read at open. */
@@ -45,29 +37,9 @@ export const providers = Atom.make<readonly Provider[]>([]).pipe(Atom.keepAlive)
 /** Every card of the install (GET /cards, server shelf.ts): the sidebar's shelf (side.tsx, searched by query.ts), and
  *  what a persona's picks are named by. A row says how its card got here (`origin`); a new install has none. */
 export const cards = Atom.make<readonly ShelfCard[]>([]).pipe(Atom.keepAlive)
-/** Whether a card row, view, or card id is the built-in free-chat container (identified by origin, never by id alone). */
-export const isFreeChat = (
-  c: Pick<ShelfCard, "id" | "origin"> | string | null | undefined,
-  shelf: readonly ShelfCard[] = registry.get(cards),
-): boolean => {
-  if (!c) return false
-  if (typeof c !== "string") return isFreeChatCard(c)
-  return Array.isArray(shelf) && shelf.some((x) => x.id === c && isFreeChatCard(x))
-}
-/** The installed built-in free-chat card row, if it has been lazily created. */
-export const freeChatCard = (shelf: readonly ShelfCard[] = registry.get(cards)): ShelfCard | undefined =>
-  Array.isArray(shelf) ? shelf.find(isFreeChatCard) : undefined
-/** Display name of a card in the active locale: the built-in free-chat card follows the UI language. */
-export const cardTitle = (
-  c: Pick<ShelfCard, "id" | "title" | "origin"> | string | null | undefined,
-  shelf: readonly ShelfCard[] = registry.get(cards),
-): string => {
-  if (!c) return ""
-  if (isFreeChat(c, shelf)) return t("home.freeChat")
-  return typeof c === "string" ? c : c.title
-}
-/** User character cards on the shelf, excluding the built-in free-chat container. */
-export const characterCards = (shelf: readonly ShelfCard[]): readonly ShelfCard[] => shelf.filter((c) => !isFreeChat(c))
+/** A card's name: its row's title, or its id when the shelf no longer has it. */
+export const cardTitle = (c: Pick<ShelfCard, "title"> | string | null | undefined): string =>
+  !c ? "" : typeof c === "string" ? c : c.title
 /** The card libraries the install knows (GET /depots, server depot.ts): places cards can be taken from, none until the
  *  player adds one. What a library holds is read when it is opened (wire.ts `viewDepot`), never kept. */
 export const depots = Atom.make<readonly DepotRow[]>([]).pipe(Atom.keepAlive)

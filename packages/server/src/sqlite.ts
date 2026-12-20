@@ -2,8 +2,9 @@
 // used as a document store: a row is an id and a JSON column. `openSqlite` opens it, walks it up to this program's
 // version (sqlite-schema.ts) and composes the store from its parts, each its own module: the player's assets
 // (sqlite-assets.ts), the shelf's cards (sqlite-cards.ts), the stories and their log trees (sqlite-stories.ts), the
-// checkpoints and media pointers, the themes, the model names, the calls, the evidence port and a view's one read. The
-// install's settings stay here, a row or a named table each: secrets, providers, depots, routing, network, decision.
+// free chats and theirs (sqlite-chats.ts), the checkpoints and media pointers, the themes, the model names, the calls,
+// the evidence port and a view's one read. The install's settings stay here, a row or a named table each: secrets,
+// providers, depots, routing, network, decision.
 import { DepotId, ProviderId, SecretId, type StoryId } from "@effect-tavern/runtime/src/ids.ts"
 import type { DepotRow } from "@effect-tavern/runtime/src/library.ts"
 import type { Provider, Secret } from "@effect-tavern/provider/src/providers.ts"
@@ -13,12 +14,13 @@ import { assetStores, named } from "./sqlite-assets.ts"
 import { batch } from "./sqlite-batch.ts"
 import { storyCalls } from "./sqlite-calls.ts"
 import { cardStore } from "./sqlite-cards.ts"
+import { chatStore } from "./sqlite-chats.ts"
 import { checkpointStore } from "./sqlite-checkpoints.ts"
 import { createSqliteContextPort } from "./sqlite-context.ts"
 import { mediaPointers } from "./sqlite-media.ts"
 import { nameStore } from "./sqlite-names.ts"
 import { gcSteps, parse, type Row } from "./sqlite-queries.ts"
-import { baseline, isFlattenedV100, latest, upgrade } from "./sqlite-schema.ts"
+import { baseline, isFlattenedV100, latest, upgrade, V100_SCHEMA_VERSION } from "./sqlite-schema.ts"
 import { storyStore } from "./sqlite-stories.ts"
 import { themesStore } from "./sqlite-themes.ts"
 import { pickRows, viewRows, type PickRows, type ViewRows } from "./sqlite-view.ts"
@@ -36,8 +38,8 @@ export const openSqlite = (file: string, onClose?: () => void) => {
     )
     let version = rawVersion
     if (version === 1 && isFlattenedV100(db)) {
-      db.exec(`pragma user_version = ${latest}`)
-      version = latest
+      db.exec(`pragma user_version = ${V100_SCHEMA_VERSION}`)
+      version = V100_SCHEMA_VERSION
     }
     if (version > 0 && version < baseline) throw new LibraryOlder({ version, supported: baseline, file })
     upgrade(db, version)
@@ -77,6 +79,7 @@ export const openSqlite = (file: string, onClose?: () => void) => {
     cards: cardStore(db, released),
     depots: named<DepotRow>(db, "depot", DepotId),
     ...storyStore(db, () => closed),
+    ...chatStore(db, () => closed),
     calls: (story: StoryId) => storyCalls(db, story),
     evidence: (story: StoryId) => createSqliteContextPort(db, story),
     /** What a card's view stands on, in one batch (sqlite-view.ts): at a top-level read boundary, never inside a

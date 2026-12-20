@@ -1,5 +1,5 @@
 // The shelf's cards: a row a card, the card's json beside what the shelf lists it by (title, summary, facets, origin),
-// so a listing never reads the json; anchored by its checkpoint unless built in, with its bundle files' pointers written
+// so a listing never reads the json; anchored by its checkpoint, with its bundle files' pointers written
 // in the same batch (sqlite-media.ts). A delete takes the card's stories and the player's row on it.
 import type { Facets } from "@effect-tavern/runtime/src/assembly.ts"
 import type { Card } from "@effect-tavern/runtime/src/card.ts"
@@ -79,7 +79,7 @@ export const cardStore = (db: Database, released: (result: unknown) => void) => 
     }: { anchor?: boolean; gc?: boolean; preJson?: string; media?: PutMedia; list?: boolean } = {},
   ) => {
     const json = preJson ?? cardBody(card)
-    const anchored = anchor && origin.via !== "builtin"
+    const anchored = anchor
     const write = cardWrite(card, json, projected, origin)
     const mediaSteps = putMediaSteps(card.id, media, anchored)
     if (!list && !anchored && !mediaSteps.length) {

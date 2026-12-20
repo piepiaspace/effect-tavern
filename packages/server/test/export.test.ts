@@ -19,6 +19,7 @@ const turn = (id: number, parent: number | null, input: Turn["input"], reply: Tu
   theaters: {},
 })
 const story = {
+  kind: "story" as const,
   id: StoryId.make(7),
   card: CardId.make("wuxia"),
   title: "竹林夜话",

@@ -48,7 +48,7 @@ import { browse, editCard, leaveWithGuard, open, openStory, toHome } from "./pag
 import { previewFromPlay } from "./prompt-tree-state.ts"
 import { openSettings, type Section } from "./settings-navigation.ts"
 import { canPickPersona } from "./stories.ts"
-import { cardTitle, characterCards, isFreeChat, nameTable, type cards, type routing } from "./library.ts"
+import { cardTitle, nameTable, type cards, type routing } from "./library.ts"
 import type { CardView, StoryRow } from "@effect-tavern/runtime/src/library.ts"
 import type { Id } from "./turn-state.ts"
 import type { Page } from "./tab-state.ts"
@@ -281,7 +281,7 @@ export const buildCommandItems = (input: BuildInput) => {
         )
       }
     }
-    if (input.cid && !isFreeChat(input.cid, input.shelf)) {
+    if (input.cid) {
       const targetCard = input.cid
       contextItems.push(
         put(
@@ -296,7 +296,7 @@ export const buildCommandItems = (input: BuildInput) => {
   const storyItems = [...input.allStories]
     .sort((a, b) => b.updated - a.updated)
     .map((s) => {
-      const cTitle = cardTitle(input.shelf.find((c) => c.id === s.card) ?? s.card, input.shelf)
+      const cTitle = cardTitle(input.shelf.find((c) => c.id === s.card) ?? s.card)
       const label = s.title ?? t("stories.newStory")
       const metaText = s.title ? cTitle : s.turns > 0 ? `${cTitle} · ${t("common.turnN", { n: s.turns })}` : cTitle
       return put(
@@ -312,11 +312,11 @@ export const buildCommandItems = (input: BuildInput) => {
       )
     })
   const kwCards = words(t("command.kwCards"))
-  const cardItems = characterCards(input.shelf).map((c) =>
+  const cardItems = input.shelf.map((c) =>
     put(
       `card:${c.id}`,
       { icon: CardGlyph, active: input.cid === c.id, navigates: true, run: navAsync(() => browse(c.id)) },
-      { label: cardTitle(c, input.shelf), keywords: [c.id, ...kwCards] },
+      { label: c.title, keywords: [c.id, ...kwCards] },
     ),
   )
   const actionItems: CommandDataItem[] = [

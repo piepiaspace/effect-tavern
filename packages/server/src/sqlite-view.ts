@@ -10,7 +10,6 @@ import type { Input } from "@effect-tavern/runtime/src/journal.ts"
 import type { PipelinePolicy } from "@effect-tavern/runtime/src/plan.ts"
 import type { Layer, Local } from "@effect-tavern/runtime/src/layer.ts"
 import { batch, rows, type BatchDatabase } from "./sqlite-batch.ts"
-import { localValue } from "./sqlite-pack-edits.ts"
 import { STORY_ROW, type Row } from "./sqlite-queries.ts"
 import { mediaUrl } from "./serve-media.ts"
 /** The row's own columns that a request needs (identity, card, persona, pack) and what names its turns. */
@@ -38,6 +37,7 @@ export const storyHead = (r: Row): StoryHead => ({
 })
 /** A row of the story listing (sqlite-queries.ts `STORY_LIST`). */
 export const storyRow = (r: Row): StoredStory => ({
+  kind: "story",
   id: StoryId.make(Number(r["id"])),
   card: CardId.make(r["card"] as string, { disableChecks: true }),
   title: (r["title"] as string | null) ?? null,
@@ -63,7 +63,7 @@ export const packRow = (r: Row): Layer => ({
 export interface PickRows {
   /** The story asked for; none when none was asked or it is not here. */
   story?: StoryHead
-  /** The player's row on the card as library.ts reads it (a built-in card's pack left out); none when it has none. */
+  /** The player's row on the card as library.ts reads it; none when it has none. */
   local?: Local
   defaults: { pack: PackId | null; persona: PersonaId | null }
   /** Every pack and persona the story, the local row or the defaults name. */
@@ -86,7 +86,7 @@ export function pickRows(
   const pack = packId ?? null
   const persona = personaId ?? null
   const steps = [
-    rows(`select ${localValue} as local from local l left join card c on c.id=l.card where l.card=?1`, cardId),
+    rows("select json as local from local where card=?1", cardId),
     rows(
       "select (select pack from pack_default where id=1) as pack, (select persona from persona_default where id=1) as persona",
     ),
@@ -152,7 +152,7 @@ export function viewRows(
     rows(STORY_ROW, story),
     rows(
       `select c.id, c.origin, case when c.id in (select value from json_each(?3)) then null else c.json end as json,
-         ${localValue} as local
+         l.json as local
        from card c left join local l on l.card=c.id where c.id=${cardOf}`,
       story,
       card,

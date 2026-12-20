@@ -6,9 +6,8 @@ import { prepareCard, preparedOf, type PreparedCard } from "@effect-tavern/runti
 import { validateCard } from "@effect-tavern/runtime/src/author.ts"
 import type { Card } from "@effect-tavern/runtime/src/card.ts"
 import { hatToolProblem, normalizeHatDelivery, type Hat } from "@effect-tavern/runtime/src/fragment.ts"
-import { CardId, type PackId, type PersonaId, type StoryId } from "@effect-tavern/runtime/src/ids.ts"
+import type { CardId, PackId, PersonaId, StoryId } from "@effect-tavern/runtime/src/ids.ts"
 import type { Rows } from "@effect-tavern/runtime/src/layer.ts"
-import { FREE_CHAT_ID } from "@effect-tavern/runtime/src/library.ts"
 import * as Log from "@effect-tavern/runtime/src/log.ts"
 import {
   previewNarrate,
@@ -25,10 +24,6 @@ import { readInput } from "./request-input.ts"
 import type { shelf } from "./shelf.ts"
 import type { StoryHead } from "./sqlite-view.ts"
 
-const FREE_CHAT_PREPARED = prepareCard(
-  { id: CardId.make(FREE_CHAT_ID), title: "自由对话", fiction: [], greetings: [], lore: [], guard: [] },
-  0,
-)
 type Assumed = Pick<Extract<PreviewRequest, { facet: "card" }>, keyof typeof PreviewAssumed>
 const decodePreviewRequest = Schema.decodeUnknownSync(PreviewRequest)
 
@@ -63,10 +58,8 @@ export const previewer =
       try {
         return cards.prepared(id)
       } catch (e) {
-        if (e instanceof Refused && e.code === "no-card") {
-          if (id === FREE_CHAT_ID) return FREE_CHAT_PREPARED
+        if (e instanceof Refused && e.code === "no-card")
           throw new PreviewError({ status: 404, message: `no card ${id}`, code: "no-card" })
-        }
         throw e
       }
     }

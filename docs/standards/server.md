@@ -5,6 +5,8 @@ Irreducible invariants for the SQLite library, card shelf, HTTP/SSE host, and `t
 ## SQLite Migrations
 
 - Any schema change requires a new `user_version` step in `packages/server/src/sqlite-schema.ts` `steps`: a stamped library skips initial `CREATE` statements on open.
+- A step that rebuilds a table other tables reference declares `rebuilds`: foreign keys go off around its transaction alone (inside one the pragma is a no-op and the drop cascades), and `pragma foreign_key_check` must come back empty before it commits.
+- A step runs over the app's `/__db` bridge too: a fixed number of statements whatever the library holds (bulk writes through `json_each`), and no `batch()` inside its transaction.
 
 ## Network & Shelf Boundaries
 

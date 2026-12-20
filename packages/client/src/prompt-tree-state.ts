@@ -14,7 +14,7 @@ import { parseScopePath } from "@effect-tavern/runtime/src/state.ts"
 import { onCardPage, type PreviewFields, type PreviewRequest } from "./wire.ts"
 import { textOf } from "./inspect.ts"
 import { activeOf, tabs, type Tab } from "./tab-state.ts"
-import { isFreeChat, stories } from "./library.ts"
+import { stories } from "./library.ts"
 import { registry } from "./atom.ts"
 import { open, trade } from "./pages.ts"
 import type { PackTarget } from "./settings-navigation.ts"
@@ -274,7 +274,6 @@ export const sourceDestination = (
     hasPack?: (packId: string) => boolean
     hasNode?: (nodeId: NodeId) => boolean
     hasStory?: boolean
-    isFreeChatCard?: boolean
   } = {},
 ): SourceDestination => {
   if (source.builtIn || source.kind === "harness") {
@@ -287,7 +286,7 @@ export const sourceDestination = (
     case "card": {
       const cid = source.cardId ?? ctx.cardId ?? undefined
       const path = source.path ?? ""
-      if (!cid || ctx.isFreeChatCard || isFreeChat(cid)) return { ok: false, reason: "builtIn" }
+      if (!cid) return { ok: false, reason: "builtIn" }
       const tab = /^(lore|fiction)\./.test(path) ? "prompts" : "card"
       return { ok: true, target: { kind: "workshop", cardId: cid, tab } }
     }

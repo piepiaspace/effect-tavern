@@ -1,6 +1,6 @@
 import type { Database } from "bun:sqlite"
 import { checkpointObject, checkpointValue } from "./checkpoint.ts"
-import { gcSteps } from "./sqlite-queries.ts"
+import { gcSteps, unreachableBeforeToolRefs } from "./sqlite-queries.ts"
 // #348 Cut 3: the stage policy (runtime plan.ts) is the only switch. A story's dreaming switch (0, 1 or null) becomes
 // its policy (`{"dream":false}`, `{"dream":true}` or null) and the column goes; a card's `memory.dreaming` becomes
 // `pipeline.dream` (one the card already declares wins), and `memory`, which held nothing else, goes. A card's anchor
@@ -59,7 +59,7 @@ export function migrateStoryPolicy(db: Database) {
       from json_each(?1)`,
   ).run(json)
   db.exec(
-    gcSteps(64)
+    gcSteps(64, unreachableBeforeToolRefs)
       .map((s) => s.sql)
       .join(";\n"),
   )

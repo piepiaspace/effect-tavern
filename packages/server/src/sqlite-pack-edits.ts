@@ -14,10 +14,8 @@ import { PIPELINE_STAGES, type PipelinePolicy } from "@effect-tavern/runtime/src
 
 import { MissingPack } from "./errors.ts"
 export { MissingPack } from "./errors.ts"
-const builtin = "coalesce(json_extract(c.origin,'$.via'),'file')='builtin'"
-export const localValue = `case when ${builtin} then json_remove(l.json,'$.pack') else l.json end`
 const globalPack = "(select pack from pack_default where id=1)"
-const currentPack = `case when ${builtin} or json_type(l.json,'$.pack') is null then ${globalPack} else json_extract(l.json,'$.pack') end`
+const currentPack = `case when json_type(l.json,'$.pack') is null then ${globalPack} else json_extract(l.json,'$.pack') end`
 const packOfCard = `select ${currentPack} from card c left join local l on c.id=l.card where c.id=story.card`
 const emptyStory = "not exists(select 1 from node where node.story=story.id)"
 const requiredPack = (id: PackId) => requireRow(`no pack ${id}`, "select 1 from pack where id=?", id)
@@ -43,16 +41,18 @@ function localWrites(card: CardId, fields: Fields, keys: readonly Keys[], reuseS
     run("insert or ignore into local(card,json) values(?,?)", card, JSON.stringify(localId(card))),
     run(`update local set json=${json} where card=?`, ...args, card),
     run(
-      `update local set json=json_remove(json,'$.pack') where card=? and json_type(json,'$.pack') is not null and exists(select 1 from card c where c.id=local.card and ${builtin})`,
-      card,
-    ),
-    run(
       "delete from local where card=? and not exists(select 1 from json_each(local.json) where key not in ('id','name','card'))",
       card,
     ),
   )
   if (reuseStory !== undefined && keys.includes("pack"))
-    steps.push(run(`update story set pack=(${packOfCard}) where id=? and card=? and ${emptyStory}`, reuseStory, card))
+    steps.push(
+      run(
+        `update story set pack=(${packOfCard}) where id=? and kind='story' and card=? and ${emptyStory}`,
+        reuseStory,
+        card,
+      ),
+    )
   return steps
 }
 export function writeLocal(
@@ -85,26 +85,30 @@ export function patchStory(
   },
   checkPersona: boolean,
 ): StoredStory | undefined {
-  const orNoStory = "or not exists(select 1 from story where id=?2)"
+  const orNoStory = "or not exists(select 1 from story where id=?2 and kind='story')"
   const steps: Step[] = []
   if (typeof change.pack === "string")
     steps.push(requireRow(`no pack ${change.pack}`, `select 1 from pack where id=?1 ${orNoStory}`, change.pack, id))
   if (checkPersona && typeof change.persona === "string")
     steps.push(requireRow("Invalid persona ID", `select 1 from persona where id=?1 ${orNoStory}`, change.persona, id))
-  if (change.pack !== undefined) steps.push(run("update story set pack=? where id=?", change.pack, id))
-  if (change.title !== undefined) steps.push(run("update story set title=? where id=?", change.title, id))
-  if (change.starred !== undefined) steps.push(run("update story set starred=? where id=?", change.starred ? 1 : 0, id))
+  if (change.pack !== undefined) steps.push(run("update story set pack=? where id=? and kind='story'", change.pack, id))
+  if (change.title !== undefined)
+    steps.push(run("update story set title=? where id=? and kind='story'", change.title, id))
+  if (change.starred !== undefined)
+    steps.push(run("update story set starred=? where id=? and kind='story'", change.starred ? 1 : 0, id))
   if (change.policy !== undefined) {
     const declared = change.policy && PIPELINE_STAGES.some((stage) => change.policy![stage] !== undefined)
-    steps.push(run("update story set policy=? where id=?", declared ? JSON.stringify(change.policy) : null, id))
+    steps.push(
+      run("update story set policy=? where id=? and kind='story'", declared ? JSON.stringify(change.policy) : null, id),
+    )
   }
   if (change.persona !== undefined)
-    steps.push(run("update story set persona=?, yields=0 where id=?", change.persona, id))
+    steps.push(run("update story set persona=?, yields=0 where id=? and kind='story'", change.persona, id))
   if (change.follow)
     steps.push(
       run(
         `update story set persona=(select case when ${cardOwnsPersona} then null else ${defaultPersona} end
-          from card c where c.id=story.card), yields=1 where id=?`,
+          from card c where c.id=story.card), yields=1 where id=? and kind='story'`,
         id,
       ),
     )
@@ -115,8 +119,7 @@ export function patchStory(
 /** A card page can reuse its existing row only until the first node is written. */
 export function useCardPack(db: Database, story: StoryId) {
   const result = db
-    .query(`update story set pack=(${packOfCard}) where id=? and ${emptyStory}
-    and exists(select 1 from card c where c.id=story.card and not (${builtin}))`)
+    .query(`update story set pack=(${packOfCard}) where id=? and kind='story' and ${emptyStory}`)
     .run(story)
   return result.changes > 0
 }

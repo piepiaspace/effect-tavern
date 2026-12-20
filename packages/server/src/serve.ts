@@ -79,10 +79,7 @@ const isCardBodyRoute = (method: string, pathname: string): boolean =>
 
 const defaultsEmptyJsonObject = (method: string, pathname: string): boolean =>
   method === "POST" &&
-  (pathname === "/cards/new" ||
-    pathname === "/cards/free-chat" ||
-    /^\/packs\/[^/]+\/fork$/.test(pathname) ||
-    /^\/providers\/[^/]+\/test$/.test(pathname))
+  (pathname === "/cards/new" || /^\/packs\/[^/]+\/fork$/.test(pathname) || /^\/providers\/[^/]+\/test$/.test(pathname))
 
 const isRawTextRoute = (method: string, pathname: string): boolean =>
   method === "POST" && (pathname === "/cards" || pathname === "/storybook/parse")
@@ -490,9 +487,6 @@ export const handle = (
       .handle("list", () => reply(() => lib.cards.list()))
       .handle("locals", () => reply(() => lib.locals.all()))
       .handle("create", ({ payload }) => reply(() => lib.cards.createWithList(payload.title)))
-      .handle("freeChat", ({ payload }) =>
-        reply(() => ({ card: lib.cards.ensureFreeChat(payload.title), cards: lib.cards.list() })),
-      )
       .handle("link", ({ payload }) =>
         reply(async () => ({
           card: await lib.importLink(payload.url, { replace: payload.replace }),

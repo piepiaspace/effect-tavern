@@ -1,0 +1,82 @@
+// A genuine v34 library, for the tests of the steps from it (#352): a fresh library taken back to v34's `story` (a card
+// on every row, none of v35's columns, v34's indexes) with no `tool_ref`, stamped 34. The node rows a test seeds are
+// v34's too, each with the searchable text v34 wrote beside it (sqlite-search.ts `extractNodeText` on an RP node).
+import type { Database } from "bun:sqlite"
+import { extractNodeText } from "../src/sqlite-search.ts"
+
+/** On a library no story has been written to yet (a fresh `open`). */
+export const asV34 = (db: Database) =>
+  db.exec(`pragma foreign_keys = off;
+begin;
+create table story_v34 (
+  id integer primary key autoincrement,
+  card text not null,
+  title text,
+  head integer,
+  next integer not null default 0,
+  updated integer not null,
+  starred integer not null default 0,
+  persona text,
+  yields integer not null default 0,
+  pack text,
+  turns integer not null default 0,
+  last_input text,
+  policy text
+);
+drop table story;
+alter table story_v34 rename to story;
+create index story_card_updated on story(card, updated desc, id desc);
+create index story_updated_id on story(updated desc, id desc);
+create index story_persona on story(persona);
+create index story_pack on story(pack);
+drop table tool_ref;
+pragma user_version = 34;
+commit;
+pragma foreign_keys = on;`)
+
+export interface V34Story {
+  readonly id: number
+  readonly card: string
+  readonly title?: string
+  readonly starred?: boolean
+  readonly head: number | null
+  readonly turns?: number
+  readonly last?: unknown
+  /** RP nodes as v34 stored them: `id` and `parent` among their fields. */
+  readonly nodes: readonly ({ readonly id: number; readonly parent: number | null } & Record<string, unknown>)[]
+}
+
+/** A v34 story with its nodes and their search rows, as v34's store wrote them. */
+export const seedV34 = (db: Database, s: V34Story) => {
+  db.query(
+    `insert into story (id, card, title, head, next, updated, starred, turns, last_input) values (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+  ).run(
+    s.id,
+    s.card,
+    s.title ?? null,
+    s.head,
+    Math.max(0, ...s.nodes.map((n) => n.id + 1)),
+    s.id,
+    s.starred ? 1 : 0,
+    s.turns ?? 0,
+    s.last === undefined ? null : JSON.stringify(s.last),
+  )
+  for (const n of s.nodes) {
+    db.query("insert into node (story, id, parent, json) values (?, ?, ?, ?)").run(
+      s.id,
+      n.id,
+      n.parent,
+      JSON.stringify(n),
+    )
+    const t = extractNodeText(n)
+    db.query("insert into node_text (story, node, text, note, prose, told, is_turn) values (?, ?, ?, ?, ?, ?, ?)").run(
+      s.id,
+      n.id,
+      t.text,
+      t.note,
+      t.prose,
+      t.told,
+      t.isTurn,
+    )
+  }
+}

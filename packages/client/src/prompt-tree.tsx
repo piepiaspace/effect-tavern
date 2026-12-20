@@ -32,8 +32,7 @@ import {
 import { RequestView, SourceDetailCard, wrappedExpandKey } from "./request-view.tsx"
 import { openSettings, pickedAtom } from "./settings-navigation.ts"
 import { activeOf, tabs } from "./tab-state.ts"
-import { cards, cardTitle, characterCards, hats, isFreeChat, nameTable, packs, routed, stories } from "./library.ts"
-import { FREE_CHAT_ID } from "@effect-tavern/runtime/src/library.ts"
+import { cards, cardTitle, hats, nameTable, packs, routed, stories } from "./library.ts"
 import { log } from "./turn-state.ts"
 import { fetchPreview, fetchStoryNodes } from "./wire.ts"
 
@@ -102,7 +101,7 @@ export const PromptTreePage = () => {
       const hatId = hatList().find((h) => h.id === picked().templates)?.id
       return { ...defaultMemory("hat", null), ...(hatId !== undefined && { hatId }) }
     }
-    const fallbackCard = tab().card ?? characterCards(shelf())[0]?.id ?? FREE_CHAT_ID
+    const fallbackCard = tab().card ?? shelf()[0]?.id ?? null
     if (origin === "manuscript") return defaultMemory("card", fallbackCard)
     const storyId = lib()?.stories.find((s) => s.id === tab().story && s.card === fallbackCard)?.id
     return { ...defaultMemory("play", fallbackCard), mode: storyId === undefined ? "sandbox" : "story", storyId }
@@ -400,11 +399,10 @@ export const PromptTreePage = () => {
 
   const currentCardTitle = () => {
     const r = result()
-    if (r && r.facet !== "hat" && r.card.title)
-      return isFreeChat(r.card.id, shelf()) ? t("home.freeChat") : r.card.title
+    if (r && r.facet !== "hat" && r.card.title) return r.card.title
     const cid = r?.facet === "hat" ? null : mem().cardId
     if (!cid) return ""
-    return cardTitle(shelf().find((c) => c.id === cid) ?? cid, shelf())
+    return cardTitle(shelf().find((c) => c.id === cid) ?? cid)
   }
   /** The Hat editor's subject: the template it opened on, or the routed one it wears. */
   const hatTitle = () => {
@@ -419,7 +417,6 @@ export const PromptTreePage = () => {
     return sourceDestination(source, {
       cardId: cid,
       hasPack: (id) => packList().some((p) => p.id === id),
-      isFreeChatCard: isFreeChat(cid, shelf()),
       hasStory: m.mode === "story" && m.storyId !== undefined,
       hasNode: (nodeId) => storyNodes().some((n) => n.id === nodeId),
     })
@@ -572,7 +569,6 @@ export const PromptTreePage = () => {
 
   const modifiedFieldCount = () => modifiedFields(mem().fields, opening()?.fields ?? [])
 
-  const sampleCards = createMemo(() => characterCards(shelf()))
   /** The Hat editor applies a card as a sample, or none: the template alone. */
   const pickSample = (cardId: CardId | null) => {
     if (cardId === mem().cardId) return
@@ -1082,7 +1078,7 @@ export const PromptTreePage = () => {
 
         <aside class="pane node" aria-label={t("promptTree.paneControls")}>
           {/* The Hat editor's sample card: none (the template alone) unless the author applies one */}
-          <Show when={mem().owner === "hat" && sampleCards().length > 0}>
+          <Show when={mem().owner === "hat" && shelf().length > 0}>
             <div class="pt-group flex flex-col gap-1">
               <span class={LABEL}>{t("promptTree.sampleCardSelect")}</span>
               <Menu
@@ -1092,7 +1088,7 @@ export const PromptTreePage = () => {
                 value={JSON.stringify(mem().cardId)}
                 options={[
                   { value: "null", label: t("promptTree.sampleCardNone") },
-                  ...sampleCards().map((c) => ({ value: JSON.stringify(c.id), label: c.title })),
+                  ...shelf().map((c) => ({ value: JSON.stringify(c.id), label: c.title })),
                 ]}
                 onPick={(value) => pickSample(JSON.parse(value))}
               />

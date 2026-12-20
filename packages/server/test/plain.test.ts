@@ -1,6 +1,5 @@
 // A fresh standalone installation through its HTTP API and the real SDKs, with a local model gateway.
 import { test } from "vite-plus/test"
-import { FREE_CHAT_ID } from "@effect-tavern/runtime/src/library.ts"
 import { LLMock } from "@copilotkit/aimock"
 import assert from "node:assert/strict"
 import { existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs"
@@ -73,7 +72,9 @@ test("tavern start prints its exchanges in plain text", async () => {
         models: [{ id: model }],
       })
       await api("/routing", "PUT", { default: { provider: "mock", model } })
-      story = (await api("/stories", "POST", { card: FREE_CHAT_ID })).current
+      const blank = (await api("/cards/new", "POST", {})).card.id
+      story = (await api("/stories", "POST", { card: blank })).current
+      await api(`/stories/${story}`, "PATCH", { pack: null })
       const transcript: { who: string; texts: string[] }[] = []
       let hasLanguagePack = false
       for (const input of ["你好", "再见", "继续", "晚安"]) {

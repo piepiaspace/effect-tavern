@@ -14,7 +14,7 @@ import { InvalidRequest, NoStory } from "./errors.ts"
 import type { Fetch } from "@effect-tavern/provider/src/connection.ts"
 import type { CompileOptions, Model } from "@effect-tavern/provider"
 import { compileViewScripts } from "@effect-tavern/runtime/src/frontend/transpile.ts"
-import { FREE_CHAT_ID, type CardRow, type CardView, type StoryRow } from "@effect-tavern/runtime/src/library.ts"
+import type { CardRow, CardView, StoryRow } from "@effect-tavern/runtime/src/library.ts"
 import { author } from "./author.ts"
 import { transferPack } from "./pack-transfer.ts"
 import { hasCardPersona, personaLabel, type Card } from "@effect-tavern/runtime/src/card.ts"
@@ -372,10 +372,7 @@ export const library = ({
       },
       /** A new, empty story of `card`, on the persona the card is on (`personaFor`), copied: a later change of the
        *  card's pick or the install's default leaves it alone. Throws when there is no such card. */
-      create: (card: CardId): StoryId => {
-        if (card === FREE_CHAT_ID && !cards.has(card)) cards.ensureFreeChat()
-        return data.stories.new(card)
-      },
+      create: (card: CardId): StoryId => data.stories.new(card),
       /** Refused (throws) while a turn runs on the story: its writes would land on nothing. */
       del: (id: StoryId) => {
         if (!exists(id)) throw new InvalidRequest({ message: `no story ${id}` })

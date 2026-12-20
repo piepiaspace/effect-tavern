@@ -19,7 +19,7 @@ import { previewFromPlay } from "./prompt-tree-state.ts"
 import { openSettings } from "./settings-navigation.ts"
 import { activeOf, tabs } from "./tab-state.ts"
 import { card } from "./card-view.ts"
-import { cardTitle, isFreeChat, packs, stories } from "./library.ts"
+import { cardTitle, packs, stories } from "./library.ts"
 import { log, storyPlan } from "./turn-state.ts"
 import { onCardPage, pendingLocalWrite, pickLocalPack, pickStoryPack, setStoryPolicy, toggleAsset } from "./wire.ts"
 import { wide } from "./viewport.ts"
@@ -116,7 +116,6 @@ export const WritingPage = () => {
     if (!(await policyPending.ask(String(sid), next, () => setStoryPolicy(sid, next)))) failed()
   }
   const reuseStory = () => (onCardPage(current()) && log().nodes.size === 0 ? ownStory() : undefined)
-  const canChoose = () => story() !== undefined || !isFreeChat(view())
   const selected = () => list().find((p) => p.id === view()?.pack)
   const selectedName = () => writingLine(view()?.pack, list())
   const groups = createMemo(() => palette(selected()?.entries ?? []), {
@@ -203,91 +202,80 @@ export const WritingPage = () => {
             >
               <Back />
             </Button>
-            <h1 class="m-0 truncate text-title font-[650] leading-tight tracking-[-0.02em]">
-              {isFreeChat(view()) ? t("writing.freeChatTitle") : t("writing.title")}
-            </h1>
+            <h1 class="m-0 truncate text-title font-[650] leading-tight tracking-[-0.02em]">{t("writing.title")}</h1>
             <Show when={cardTitle(view())}>{(name) => <span class="tag clip">{name()}</span>}</Show>
             <div class="ms-auto flex items-center gap-1.5 min-w-0">
-              <Show
-                when={canChoose()}
-                fallback={
-                  <span class="pack-badge inline-flex items-center max-w-[14rem] gap-1 h-7 px-3 rounded-pill text-ink text-footnote font-[550]">
-                    <span class="truncate">{selectedName()}</span>
-                  </span>
-                }
+              <Popover
+                controller={picker}
+                presentation={wide() ? "popover" : "sheet"}
+                onOpenChange={(open) => {
+                  if (open) blurField()
+                }}
               >
-                <Popover
-                  controller={picker}
-                  presentation={wide() ? "popover" : "sheet"}
-                  onOpenChange={(open) => {
-                    if (open) blurField()
-                  }}
+                <PopoverTrigger
+                  type="button"
+                  class="pack-badge inline-flex items-center max-w-[14rem] gap-1 h-7 px-3 rounded-pill text-ink text-footnote font-[550]"
+                  aria-label={t("writing.pickPack")}
                 >
-                  <PopoverTrigger
-                    type="button"
-                    class="pack-badge inline-flex items-center max-w-[14rem] gap-1 h-7 px-3 rounded-pill text-ink text-footnote font-[550]"
-                    aria-label={t("writing.pickPack")}
+                  <Show when={selected()?.default}>
+                    <StarFill class="size-3 flex-none opacity-[0.78]" aria-hidden="true" />
+                  </Show>
+                  <span class="truncate">{selectedName()}</span>
+                  <Caret class="size-3 flex-none opacity-[0.78]" aria-hidden="true" />
+                </PopoverTrigger>
+                <PopoverContent
+                  class="popup-list wpack-pop flex flex-col p-2 gap-1.5"
+                  aria-label={t("settings.packs")}
+                  side="bottom"
+                  align="end"
+                  sideOffset={6}
+                  collisionPadding={8}
+                >
+                  <Listbox
+                    class="writing-picks max-h-[min(18rem,50dvh)] overflow-y-auto"
+                    aria-label={t("writing.packChoices")}
+                    activation="manual"
+                    loop
+                    deselectable
+                    value={key(choice())}
+                    onValueChange={choose}
                   >
-                    <Show when={selected()?.default}>
-                      <StarFill class="size-3 flex-none opacity-[0.78]" aria-hidden="true" />
-                    </Show>
-                    <span class="truncate">{selectedName()}</span>
-                    <Caret class="size-3 flex-none opacity-[0.78]" aria-hidden="true" />
-                  </PopoverTrigger>
-                  <PopoverContent
-                    class="popup-list wpack-pop flex flex-col p-2 gap-1.5"
-                    aria-label={t("settings.packs")}
-                    side="bottom"
-                    align="end"
-                    sideOffset={6}
-                    collisionPadding={8}
-                  >
-                    <Listbox
-                      class="writing-picks max-h-[min(18rem,50dvh)] overflow-y-auto"
-                      aria-label={t("writing.packChoices")}
-                      activation="manual"
-                      loop
-                      deselectable
-                      value={key(choice())}
-                      onValueChange={choose}
-                    >
-                      <For each={options()} keyed={(option) => key(option.id)}>
-                        {(option) => (
-                          <ListboxItem class="writing-pick" value={key(option().id)}>
-                            <span class="inline-flex items-center gap-1 min-w-0">
-                              <Show when={option().star}>
-                                <StarFill class="size-3 flex-none opacity-[0.78]" aria-hidden="true" />
-                              </Show>
-                              <span class="truncate">{option().title}</span>
-                            </span>
-                            <span class="inline-flex items-center gap-2">
-                              <Show when={option().star}>
-                                <span class="tag">{t("common.default")}</span>
-                              </Show>
-                              <Check class="writing-pick-check size-[14px] flex-none text-ink" aria-hidden="true" />
-                            </span>
-                            <Show when={option().id === undefined}>
-                              <small>{writingLine(list().find((p) => p.default)?.id, list())}</small>
+                    <For each={options()} keyed={(option) => key(option.id)}>
+                      {(option) => (
+                        <ListboxItem class="writing-pick" value={key(option().id)}>
+                          <span class="inline-flex items-center gap-1 min-w-0">
+                            <Show when={option().star}>
+                              <StarFill class="size-3 flex-none opacity-[0.78]" aria-hidden="true" />
                             </Show>
-                          </ListboxItem>
-                        )}
-                      </For>
-                    </Listbox>
-                    <div class="flex justify-end pt-0.5">
-                      <Button
-                        type="button"
-                        class="btn sm ghost"
-                        onClick={() => {
-                          picker.close()
-                          openSettings("packs", selected()?.id)
-                        }}
-                      >
-                        {t("writing.managePacks")} <Next aria-hidden="true" />
-                      </Button>
-                    </div>
-                  </PopoverContent>
-                </Popover>
-              </Show>
+                            <span class="truncate">{option().title}</span>
+                          </span>
+                          <span class="inline-flex items-center gap-2">
+                            <Show when={option().star}>
+                              <span class="tag">{t("common.default")}</span>
+                            </Show>
+                            <Check class="writing-pick-check size-[14px] flex-none text-ink" aria-hidden="true" />
+                          </span>
+                          <Show when={option().id === undefined}>
+                            <small>{writingLine(list().find((p) => p.default)?.id, list())}</small>
+                          </Show>
+                        </ListboxItem>
+                      )}
+                    </For>
+                  </Listbox>
+                  <div class="flex justify-end pt-0.5">
+                    <Button
+                      type="button"
+                      class="btn sm ghost"
+                      onClick={() => {
+                        picker.close()
+                        openSettings("packs", selected()?.id)
+                      }}
+                    >
+                      {t("writing.managePacks")} <Next aria-hidden="true" />
+                    </Button>
+                  </div>
+                </PopoverContent>
+              </Popover>
               <Button
                 type="button"
                 class="icon"

@@ -1,12 +1,10 @@
-import { CardId, StoryId } from "@effect-tavern/runtime/src/ids.ts"
-// Home page & free-chat UI surfaces in a real browser (#209): finalized rosette-04 emblem with no dev picker,
-// empty-shelf onboarding excludes the built-in free-chat container, home input is decoupled from Reader's .composer,
-// mobile surfaces Workshop & Manage cards on the home stage instead of inside the drawer, per-tab drafts stay isolated
-// across home tabs and survive switching away and back, desktop "+" auto-focuses the composer, submitting from home
-// lazily creates the free-chat card and starts a story directly in reader, Workshop and Settings -> Cards hide the
-// built-in card while preserving any legacy user card with the same id, and WritingPage labels its scope as free chat.
+import { CardId } from "@effect-tavern/runtime/src/ids.ts"
+// Home page in a real browser (#209, #352): finalized rosette-04 emblem with no dev picker, empty-shelf onboarding
+// until a card exists, home input decoupled from Reader's .composer, mobile surfaces Workshop & Manage cards on the
+// home stage instead of inside the drawer, per-tab drafts stay isolated across home tabs and survive switching away and
+// back, desktop "+" auto-focuses the composer, the composer sends nothing (no card is built in; free chat lands on its
+// own API), and a player's card whose id is `_free-chat` shows in the Workshop and Settings -> Cards like any other.
 import { render } from "@solidjs/web"
-import { cardView } from "@effect-tavern/runtime/src/session.ts"
 import { Show } from "solid-js"
 import { read } from "../src/bridge.ts"
 import { Cards } from "../src/cards.tsx"
@@ -14,15 +12,12 @@ import { Home } from "../src/home.tsx"
 import { t } from "../src/i18n.ts"
 import { Shell } from "../src/shell.tsx"
 import { activeOf, page, tabs } from "../src/tab-state.ts"
-import { card } from "../src/card-view.ts"
-import { cards, stories } from "../src/library.ts"
-import { FREE_CHAT_ID, type CardRow as ShelfCard, type StoryRow } from "@effect-tavern/runtime/src/library.ts"
+import { cards } from "../src/library.ts"
+import type { CardRow as ShelfCard } from "@effect-tavern/runtime/src/library.ts"
 import { registry } from "../src/atom.ts"
 import { add, select } from "../src/tabs.ts"
 import { Workshop } from "../src/workshop.tsx"
-import { WritingPage } from "../src/writing.tsx"
 import { createBrowserFixture } from "./fixture-runner.ts"
-import { makeStoryRow } from "./fixtures.ts"
 import { quiet, tracked, until } from "./settle.ts"
 import "../src/app.css"
 
@@ -30,61 +25,11 @@ const fixture = createBrowserFixture()
 const { check } = fixture
 
 const requests: string[] = []
-let shelf: ShelfCard[] = []
-let storyRows: StoryRow[] = []
-let sentLine: string | undefined
 
 globalThis.fetch = tracked(async (input: RequestInfo | URL, init?: RequestInit) => {
   const url = typeof input === "string" ? input : input instanceof URL ? input.href : input.url
-  const method = init?.method ?? "GET"
-  const path = url.replace(/^.*\/api/, "")
-  requests.push(`${method} ${path}`)
-  const body = typeof init?.body === "string" ? init.body : ""
-  if (method === "POST" && path === "/cards/free-chat") {
-    const fc: ShelfCard = { id: CardId.make(FREE_CHAT_ID), title: "自由对话", origin: { via: "builtin" } }
-    if (!shelf.some((c) => c.origin.via === "builtin")) shelf = [fc, ...shelf]
-    return Response.json({ card: fc, cards: shelf })
-  }
-  if (method === "POST" && path === "/stories") {
-    const { card: cid } = JSON.parse(body) as { card: string }
-    const id = 10 + storyRows.length
-    storyRows = [makeStoryRow({ id: StoryId.make(id), card: CardId.make(cid), updated: Date.now() }), ...storyRows]
-    return Response.json({ current: id, stories: storyRows })
-  }
-  if (method === "PUT" && path.startsWith("/stories/")) {
-    const id = Number(path.split("/").at(-1))
-    return Response.json({ current: id, stories: storyRows })
-  }
-  if (method === "GET" && path === "/nodes") return Response.json({ nodes: [], head: null })
-  if (method === "GET" && path === "/card") {
-    const { meta, ...rest } = cardView(
-      {
-        id: CardId.make(FREE_CHAT_ID),
-        title: "自由对话",
-        fiction: [],
-        greetings: [],
-        lore: [],
-        guard: [],
-      },
-      {},
-    )
-    return Response.json({
-      ...meta,
-      ...rest,
-      origin: { via: "builtin" },
-      local: { id: "local", name: FREE_CHAT_ID, card: FREE_CHAT_ID },
-      pack: null,
-      persona: null,
-      follows: null,
-    })
-  }
-  if (method === "GET" && path === "/turn") return new Response(null, { status: 204 })
-  if (method === "POST" && path === "") {
-    const action = JSON.parse(body) as { kind: string; input?: { text?: string } }
-    sentLine = action.input?.text
-    return new Response(null, { status: 204 })
-  }
-  if (path.endsWith("/models/names")) return Response.json({ version: "", names: {} })
+  requests.push(`${init?.method ?? "GET"} ${url.replace(/^.*\/api/, "")}`)
+  if (url.endsWith("/models/names")) return Response.json({ version: "", names: {} })
   return Response.json([])
 })
 
@@ -181,8 +126,8 @@ fixture.run(
 
     // 2. Decoupled home input & mobile home actions: home input does not reuse Reader's .composer/.attach classes,
     // and in the headless 800px (mobile) viewport the drawer omits Workshop & Manage cards while Home surfaces them
-    // once a character card exists.
-    const homeForm = document.querySelector<HTMLFormElement>(".home-composer")!
+    // once a card exists.
+    const homeForm = document.querySelector<HTMLElement>(".home-composer")!
     check(!homeForm.classList.contains("composer"), "home input should not share Reader's .composer class")
     check(document.querySelector(".home-attach") === null, "composer attach strip should be removed from home")
     document.querySelector<HTMLButtonElement>(`.strip button[aria-label="${t("side.navigation")}"]`)!.click()
@@ -215,17 +160,11 @@ fixture.run(
     await quiet()
     check(box().value === "第一页草稿", "switching back to home tab A restores its draft")
 
-    // 4. Empty-shelf onboarding stays visible when only the built-in free-chat card exists, hides once a character card
-    // exists (including a legacy user card whose id happens to be FREE_CHAT_ID).
-    const fc: ShelfCard = { id: CardId.make(FREE_CHAT_ID), title: "自由对话", origin: { via: "builtin" } }
-    const fcAlt: ShelfCard = { id: CardId.make(`${FREE_CHAT_ID}-1`), title: "自由对话", origin: { via: "builtin" } }
-    const legacy: ShelfCard = { id: CardId.make(FREE_CHAT_ID), title: "旧角色卡", origin: { via: "file" } }
-    registry.set(cards, [fc])
+    // 4. Empty-shelf onboarding hides once a card exists, whatever its id.
+    const named: ShelfCard = { id: CardId.make("_free-chat"), title: "旧角色卡", origin: { via: "file" } }
+    registry.set(cards, [named])
     await quiet()
-    check(document.querySelector(".home-first") !== null, "onboarding stays visible with only built-in free-chat card")
-    registry.set(cards, [fcAlt, legacy])
-    await quiet()
-    check(document.querySelector(".home-first") === null, "onboarding hides when a legacy character card exists")
+    check(document.querySelector(".home-first") === null, "onboarding hides once a card exists")
     const homeActions = [...document.querySelectorAll<HTMLButtonElement>(".home-actions button")].map((b) =>
       b.textContent?.trim(),
     )
@@ -268,61 +207,50 @@ fixture.run(
     closeBtn.click()
     await until(() => document.querySelector(".import-card") === null)
 
-    // 5. Starting a fresh free chat from home: submits text, lazily creates card + story in reader, sends act.
+    // 5. The composer sends nothing: no send button, and ⌘↵ / Ctrl↵ leaves the line in place on home.
     registry.set(cards, [])
-    registry.set(stories, { current: null, stories: [] })
     await quiet()
-    const send = () => document.querySelector<HTMLButtonElement>(".home-composer button[type='submit']")!
+    check(document.querySelector(".home-row button") === null, "home composer has no send button")
+    const asked = requests.length
     box().value = "你好，测试一下"
     box().dispatchEvent(new Event("input", { bubbles: true }))
+    for (const mod of [{ metaKey: true }, { ctrlKey: true }])
+      box().dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true, ...mod }))
     await quiet()
-    check(!send().disabled, "send button enabled with text")
-    send().click()
-    check(await until(() => registry.get(page) === "reader"), "submitting on home transitions directly to reader")
-    check(activeOf(registry.get(tabs)).card === FREE_CHAT_ID, "active tab targets built-in free-chat card")
-    check(sentLine === "你好，测试一下", `opening line sent as act (got ${sentLine})`)
-    check(requests.includes("POST /cards/free-chat"), "lazily called POST /cards/free-chat")
+    check(
+      registry.get(page) === "home" && box().value === "你好，测试一下" && requests.length === asked,
+      `the line stays in the home composer and nothing is requested (got ${requests.slice(asked).join(", ")})`,
+    )
     disposeShell()
 
-    // 6. Workshop & Settings -> Cards hide the built-in card while keeping any legacy file card with the same id;
-    // WritingPage displays free-chat scope.
+    // 6. Workshop & Settings -> Cards list a card whose id is `_free-chat` like any other.
     const disposeRest = render(
       () => (
         <div style={{ position: "relative", height: "100vh" }}>
           <Workshop />
           <Cards picked={undefined} onPick={() => {}} onBack={() => {}} />
-          <WritingPage />
         </div>
       ),
       document.getElementById("root")!,
     )
     await quiet()
-    check(document.querySelector(".workshop-none") !== null, "workshop treats built-in-only shelf as empty")
+    check(document.querySelector(".workshop-none") !== null, "workshop with an empty shelf shows its empty state")
     check(
       document.querySelector(".cards-detail .empty")?.textContent?.trim() === t("cards.empty"),
-      "settings cards hides built-in free-chat card",
+      "settings cards with an empty shelf shows its empty state",
     )
-    registry.set(cards, [fcAlt, legacy])
+    registry.set(cards, [named])
     await quiet()
     check(
       [...document.querySelectorAll(".workshop-card .title")].map((el) => el.textContent?.trim()).join(",") ===
         "旧角色卡",
-      "workshop preserves legacy user card even if its id is _free-chat",
+      "workshop lists the card whose id is _free-chat",
     )
     check(
       [...document.querySelectorAll(".cards-detail .card-name")].map((el) => el.textContent?.trim()).join(",") ===
         "旧角色卡",
-      "settings cards preserves legacy user card even if its id is _free-chat",
+      "settings cards lists the card whose id is _free-chat",
     )
-    check(
-      document.querySelector(".whead h1")?.textContent?.trim() === t("writing.freeChatTitle"),
-      "writing page uses free-chat title",
-    )
-    check(
-      document.querySelector(".whead .tag")?.textContent?.trim() === t("home.freeChat"),
-      "writing page identifies the free-chat card",
-    )
-    check(registry.get(card)?.id === FREE_CHAT_ID, "active card view is free-chat")
     disposeRest()
   },
   { endpoint: "/", snapshot: () => requests },

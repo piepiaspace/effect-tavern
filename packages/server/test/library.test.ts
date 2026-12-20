@@ -145,7 +145,8 @@ test("A library over `data` with chat and `other` on its shelf", async () => {
     await say("盐帮是什么")
     assert.deepEqual([...new Set(phases)], ["lookup", "narrate"])
   }
-  // Home snapshots the global default for each new free chat. A card's dynamic opening uses its own selection at turn zero.
+  // A new story snapshots the install's default pack; one with none sends the player's line alone. A card's dynamic
+  // opening uses its own selection at turn zero.
   {
     const messages: { role: string; text: string }[][] = []
     const data = open(":memory:")
@@ -158,13 +159,8 @@ test("A library over `data` with chat and `other` on its shelf", async () => {
           return defaultAnswer(doc, canned)
         }),
     })
-    const free = lib.cards.ensureFreeChat().id
-    data.locals.put({ id: "local", name: free, card: free, pack: null, tags: ["保留"] })
-    assert.equal(lib.locals.read(free).pack, undefined)
-    assert.equal(lib.locals.all()[free].pack, undefined)
+    const free = lib.cards.create().id
     assert.equal(lib.view(free).pack, "starter")
-    assert.equal(lib.locals.pack(free, null).pack, undefined)
-    assert.deepEqual(data.locals.get(free)?.tags, ["保留"])
     const first = lib.stories.create(free),
       bare = lib.stories.create(free)
     lib.stories.patch(bare, { pack: null })

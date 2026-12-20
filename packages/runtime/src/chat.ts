@@ -61,6 +61,36 @@ export const ChatSettings = Schema.Struct({
 })
 export type ChatSettings = typeof ChatSettings.Type
 
+/** A change to a conversation's settings, a setting at a time (server sqlite-chats.ts): a key absent stays as it is, a
+ *  key with a value replaces that setting whole (`sampling` and `window` included, as the panel shows them), a key set
+ *  to null takes the setting off, back to the default it stands for (`model` and `hat` read the same either way).
+ *  Each value is checked as its setting, so whatever a patch leaves is a `ChatSettings`; the incident grant is no
+ *  setting and no patch reaches it. */
+export const ChatSettingsPatch = Schema.Struct({
+  model: Schema.optionalKey(Schema.NullOr(ChatModelPair)),
+  systemPrompt: Schema.optionalKey(Schema.NullOr(Schema.String)),
+  effort: Schema.optionalKey(Schema.NullOr(EffortLevel)),
+  sampling: Schema.optionalKey(Schema.NullOr(ChatSampling)),
+  hat: Schema.optionalKey(Schema.NullOr(HatId)),
+  window: Schema.optionalKey(Schema.NullOr(WindowSetting)),
+  enabledToolGroups: Schema.optionalKey(Schema.NullOr(Schema.Array(Schema.String))),
+  externalMcpIds: Schema.optionalKey(Schema.NullOr(Schema.Array(Schema.String))),
+  scope: Schema.optionalKey(Schema.NullOr(ChatScopePreset)),
+})
+export type ChatSettingsPatch = typeof ChatSettingsPatch.Type
+/** The settings a patch names, in a fixed order. */
+export const CHAT_SETTING_KEYS = [
+  "model",
+  "systemPrompt",
+  "effort",
+  "sampling",
+  "hat",
+  "window",
+  "enabledToolGroups",
+  "externalMcpIds",
+  "scope",
+] as const satisfies readonly (keyof ChatSettings & keyof ChatSettingsPatch)[]
+
 /** 冻结在每个新生成 ChatTurn 节点上的【解析后实际生效】运行配置快照，支撑同父节点改参分叉 A/B 实验。
  *  注：v35 迁移来的旧历史节点允许缺省 `run`（UI 如实显示历史运行配置未记录，绝不伪造回填）。 */
 export const ChatRunSnapshot = Schema.Struct({

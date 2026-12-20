@@ -1,7 +1,8 @@
-// The library's 1.0.0 schema and version walk. A fresh file (`user_version = 0`) is initialized directly to the
-// current `latest` schema in one transaction (`initialize`), including the seeded starter writing pack and its initial
-// checkpoint. Libraries from v0.35.0 (`user_version = 32`) upgrade cleanly through `steps` up to `latest`; any future
-// schema change appends a new step to `steps`, never editing `schema` (a stamped library skips `initialize`).
+// The library's schema and version walk. A fresh file (`user_version = 0`) is initialized directly to the current
+// `latest` schema in one transaction (`initialize`), including the seeded starter writing pack and its initial
+// checkpoint. Libraries from v0.35.0 (`user_version = 32`) upgrade cleanly through `steps` up to `latest`; a schema
+// change edits `schema` to the new shape and appends the step that brings a stamped library there (a stamped library
+// skips `initialize`).
 import { createStarterPack } from "@effect-tavern/runtime/src/starter-pack.ts"
 import { Database } from "bun:sqlite"
 import { checkpointObject, checkpointValue } from "./checkpoint.ts"
@@ -9,10 +10,12 @@ import { migrateCausalNodes } from "./sqlite-causal-nodes.ts"
 import { CHECKPOINT_TABLES_SQL, initialPackAnchor } from "./sqlite-checkpoints.ts"
 import { MEDIA_TABLES_SQL } from "./sqlite-media.ts"
 import { NAMES_TABLE_SQL } from "./sqlite-names.ts"
+import { migrateConversations, STORY_INDEXES_SQL, storyTableSql } from "./sqlite-conversations.ts"
 import { NOTE_REF_SQL } from "./sqlite-notes.ts"
 import { migrateToldSearch, SEARCH_TABLES_SQL } from "./sqlite-search.ts"
 import { migrateRecentWindow, migrateStoryPolicy, migrateWindowBudget } from "./sqlite-story-policy.ts"
 import { THEME_TABLES_SQL } from "./sqlite-themes.ts"
+import { TOOL_REF_SQL } from "./sqlite-tool-refs.ts"
 
 const schema = `
 create table if not exists persona (id text primary key, name text not null, json text not null);
@@ -28,25 +31,8 @@ create table if not exists network (id integer primary key check (id = 1), json 
 create table if not exists decision (id integer primary key check (id = 1), json text not null);
 create table if not exists depot (id text primary key, name text not null, json text not null);
 create table if not exists card (id text primary key, title text not null, json text not null, updated integer not null, summary text, facets text, origin text);
-create table if not exists story (
-  id integer primary key autoincrement,
-  card text not null,
-  title text,
-  head integer,
-  next integer not null default 0,
-  updated integer not null,
-  starred integer not null default 0,
-  persona text,
-  yields integer not null default 0,
-  pack text,
-  turns integer not null default 0,
-  last_input text,
-  policy text
-);
-create index if not exists story_card_updated on story(card, updated desc, id desc);
-create index if not exists story_updated_id on story(updated desc, id desc);
-create index if not exists story_persona on story(persona);
-create index if not exists story_pack on story(pack);
+${storyTableSql("story")};
+${STORY_INDEXES_SQL};
 create table if not exists node (story integer not null references story (id) on delete cascade, id integer not null,
   parent integer, json text not null, primary key (story, id));
 create table if not exists call (seq integer primary key autoincrement, story integer not null, node integer not null,
@@ -54,24 +40,41 @@ create table if not exists call (seq integer primary key autoincrement, story in
 create index if not exists call_node on call (story, node);
 ${CHECKPOINT_TABLES_SQL}
 ${NOTE_REF_SQL};
+${TOOL_REF_SQL};
 ${SEARCH_TABLES_SQL}
 ${THEME_TABLES_SQL};
 ${MEDIA_TABLES_SQL}
 ${NAMES_TABLE_SQL};
 `
 
-// v0.35.0 shipped at user_version 32; keep only the v32 -> v34 upgrade steps for smooth in-app updates to 1.0.x.
+// v0.35.0 shipped at user_version 32; keep only the upgrade steps from v32 for smooth in-app updates to 1.x.
 export const baseline = 32
+/** One upgrade step. `rebuilds`: it drops and recreates a table other tables reference (SQLite's twelve-step schema
+ *  change), so foreign keys go off around it: off before its transaction opens (inside one the pragma is a silent
+ *  no-op, and the drop would cascade through every child row), checked whole before it commits, on again after it
+ *  either way. Only such a step runs without them. */
+interface UpgradeStep {
+  readonly run: (db: Database) => void
+  readonly rebuilds?: true
+}
 // Step i upgrades a library from `baseline + i` to `baseline + i + 1` in one transaction.
-const steps: readonly (string | ((db: Database) => void))[] = [
+const steps: readonly UpgradeStep[] = [
   // v32 -> v33 (#348): causal node facts, told search, stage policy, and token window budget
-  (db) => [migrateCausalNodes, migrateToldSearch, migrateStoryPolicy, migrateWindowBudget].forEach((step) => step(db)),
+  {
+    run: (db) =>
+      [migrateCausalNodes, migrateToldSearch, migrateStoryPolicy, migrateWindowBudget].forEach((step) => step(db)),
+  },
   // v33 -> v34 (#350): install-wide recent transcript ceiling, drop story.budget and node.handoff
-  migrateRecentWindow,
+  { run: migrateRecentWindow },
+  // v34 -> v35 (#352): conversations by kind, the built-in free-chat card's stories become free chats, and tool_ref
+  { run: migrateConversations, rebuilds: true },
 ]
 
 export const latest = baseline + steps.length
 
+/** The schema the brief v1.0.0 release stamped `user_version = 1`: v34's. Pinned, never `latest`: such a library walks
+ *  every step from here like any v34 one. */
+export const V100_SCHEMA_VERSION = 34
 /** Detect a fresh database stamped `user_version = 1` by the brief v1.0.0 release (already on the v34 schema). */
 export const isFlattenedV100 = (db: Database): boolean =>
   (db.query("select name from pragma_table_info('story')").all() as { name: string }[]).some((c) => c.name === "policy")
@@ -104,14 +107,25 @@ export const upgrade = (db: Database, version: number) => {
     )
   for (let v = version; v < latest; v++) {
     const step = steps[v - baseline]
-    db.exec("begin immediate")
+    if (step.rebuilds) db.exec("pragma foreign_keys = off")
     try {
-      if (typeof step === "string") db.exec(step)
-      else step(db)
-      db.exec(`pragma user_version = ${v + 1}; commit`)
-    } catch (e) {
-      db.exec("rollback")
-      throw e
+      db.exec("begin immediate")
+      try {
+        step.run(db)
+        if (step.rebuilds) {
+          const broken = db.query("pragma foreign_key_check").all()
+          if (broken.length)
+            throw new Error(
+              `upgrade to ${v + 1} leaves ${broken.length} broken references: ${JSON.stringify(broken.slice(0, 3))}`,
+            )
+        }
+        db.exec(`pragma user_version = ${v + 1}; commit`)
+      } catch (e) {
+        db.exec("rollback")
+        throw e
+      }
+    } finally {
+      if (step.rebuilds) db.exec("pragma foreign_keys = on")
     }
   }
 }

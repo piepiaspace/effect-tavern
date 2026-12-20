@@ -19,9 +19,8 @@ import { reading } from "./reading.ts"
 import { kindOf, PAGE_TIER, tierOf } from "./stage-sync.ts"
 import { activeOf, clearHomeDraft, isHome, type Page, type Tab, tabs, type Tabs } from "./tab-state.ts"
 import { card } from "./card-view.ts"
-import { cards, isFreeChat, stories } from "./library.ts"
+import { cards, stories } from "./library.ts"
 import { log } from "./turn-state.ts"
-import type { Origin } from "@effect-tavern/runtime/src/library.ts"
 import * as wire from "./wire.ts"
 
 export const CAP = 8
@@ -38,13 +37,6 @@ export const edit = (patch: Partial<Omit<Tab, "id">>): void => {
   registry.set(tabs, { ...s, list: s.list.map((t) => (t.id === s.active ? { ...t, ...patch } : t)) })
   if (patch.story !== undefined) seen(patch.story)
 }
-/** A specific tab by id, changed in place when still on the strip (e.g., an async home send finishing off-tab). */
-export const patchTab = (id: number, patch: Partial<Omit<Tab, "id">>): void => {
-  const s = now()
-  if (!s.list.some((t) => t.id === id)) return
-  registry.set(tabs, { ...s, list: s.list.map((t) => (t.id === id ? { ...t, ...patch } : t)) })
-  if (patch.story !== undefined && id === s.active) seen(patch.story)
-}
 
 /** On the tab now active, once the switch before it is done: its story in the slots and its card in the view; a story
  *  tab back on an empty log is on its card page (a restored tab), and the scroll it was left at comes back. The
@@ -57,7 +49,6 @@ const show = async (id: number, current: () => boolean): Promise<void> => {
   if (!current()) return
   if (
     t.story !== null &&
-    !isFreeChat(t.card) &&
     !registry.get(log).nodes.size &&
     (t.page === "reader" || t.page === "timeline" || t.page === "status" || typeof t.page === "object")
   )
@@ -138,16 +129,14 @@ export const remove = (id: number): Promise<void> => {
   registry.set(tabs, { list, active: (s.list[i + 1] ?? s.list[i - 1]).id })
   return navigate((current) => show(now().active, current))
 }
-/** Deleted stories: a tab on one stays, on its card's page with no story and home under it (free chat returns home). */
+/** Deleted stories: a tab on one stays, on its card's page with no story and home under it. */
 export const forget = (ids: readonly StoryId[]): void => {
   const s = now()
   registry.set(tabs, {
     ...s,
     list: s.list.map((t): Tab =>
       t.story !== null && ids.includes(t.story)
-        ? isFreeChat(t.card)
-          ? { id: t.id, story: null, card: null, page: "home", under: [] }
-          : { id: t.id, story: null, card: t.card, page: "card", under: ["home"] }
+        ? { id: t.id, story: null, card: t.card, page: "card", under: ["home"] }
         : t,
     ),
   })
@@ -203,7 +192,7 @@ const stackOf = (u: unknown, allowHome: boolean): Tab["under"] => {
 export const restore = (
   raw: unknown,
   lib: { stories: readonly { id: StoryId; card: CardId }[] } | null,
-  shelf: readonly { id: CardId; origin?: Origin }[],
+  shelf: readonly { id: CardId }[],
 ): Tabs | null => {
   let v: { tabs?: unknown; active?: unknown }
   try {
@@ -238,14 +227,9 @@ export const restore = (
           x.page === "prompt-tree"
             ? x.page
             : "card"
-        const isBuiltin = savedCard.origin?.via === "builtin"
-        if (isBuiltin && page === "card") {
-          list.push({ id, story: null, card: null, page: "home", under: [] })
-        } else {
-          const rawUnder = stackOf(x.under, true)
-          const under: Tab["under"] = rawUnder[0] === "home" ? rawUnder : page === "card" ? ["home"] : ["home", "card"]
-          list.push({ id, story: null, card: savedCard.id, page, under })
-        }
+        const rawUnder = stackOf(x.under, true)
+        const under: Tab["under"] = rawUnder[0] === "home" ? rawUnder : page === "card" ? ["home"] : ["home", "card"]
+        list.push({ id, story: null, card: savedCard.id, page, under })
       } else return
       if (i === v.active) active = id
     })

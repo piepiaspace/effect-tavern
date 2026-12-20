@@ -1,0 +1,93 @@
+import { test } from "vite-plus/test"
+// The step to v35 (#352) as the app runs it: every statement a synchronous request over the page's /__db bridge
+// (web/sqlite.ts, db.go), here on bun:sqlite. The step crosses a fixed number of times whatever the library holds, and
+// never opens a batch inside the transaction it runs in.
+import assert from "node:assert/strict"
+import { join } from "node:path"
+import { Database } from "bun:sqlite"
+import { Database as PageDatabase } from "../web/sqlite.ts"
+import { open } from "../../server/src/data.ts"
+import { latest, upgrade } from "../../server/src/sqlite-schema.ts"
+import { withTempDir } from "../../server/test/helpers.ts"
+import { asV34, seedV34 } from "../../server/test/v34.ts"
+
+/** A v34 library with `chats` stories on the built-in free-chat card, three nodes each, and one on a player's card. */
+const v34 = (file: string, chats: number) => {
+  open(file).close()
+  const db = new Database(file)
+  asV34(db)
+  db.exec(`insert into card (id, title, json, updated, origin) values
+    ('_free-chat', '自由对话', '{}', 1, '{"via":"builtin"}'), ('wuxia', '竹林', '{}', 1, '{"via":"file"}')`)
+  const node = (id: number, parent: number | null) => ({
+    id,
+    parent,
+    input: { text: `第 ${id} 句` },
+    reply: [{ type: "text", text: "嗯。" }],
+    proseStatus: "generated",
+  })
+  for (let id = 1; id <= chats + 1; id++)
+    seedV34(db, {
+      id,
+      card: id > chats ? "wuxia" : "_free-chat",
+      head: 2,
+      nodes: [node(0, null), node(1, 0), node(2, 1)],
+    })
+  db.close()
+}
+
+test("the step to v35 crosses the bridge a fixed number of times, none of them a batch", () =>
+  withTempDir("tavern-app-v35-", (dir) => {
+    const counts = [3, 60].map((chats) => {
+      const file = join(dir, `${chats}.db`)
+      v34(file, chats)
+      const db = new Database(file)
+      db.exec("pragma foreign_keys = on")
+      const modes: string[] = []
+      const page = globalThis as { XMLHttpRequest?: unknown }
+      const saved = page.XMLHttpRequest
+      page.XMLHttpRequest = class {
+        status = 0
+        responseText = ""
+        open() {}
+        setRequestHeader() {}
+        send(body: string) {
+          const c = JSON.parse(body) as { mode: string; sql: string; params?: never[] }
+          modes.push(c.mode)
+          try {
+            if (c.mode === "exec") {
+              db.exec(c.sql)
+              this.responseText = JSON.stringify({ changes: 0, lastInsertRowid: 0 })
+            } else if (c.mode === "rows") {
+              const q = db.query(c.sql)
+              const rows = q.values(...(c.params ?? []))
+              this.responseText = JSON.stringify({ columns: q.columnNames, rows })
+            } else {
+              const r = db.query(c.sql).run(...(c.params ?? []))
+              this.responseText = JSON.stringify({ changes: r.changes, lastInsertRowid: Number(r.lastInsertRowid) })
+            }
+            this.status = 200
+          } catch (e) {
+            this.status = 422
+            this.responseText = JSON.stringify({ error: String(e) })
+          }
+        }
+      }
+      try {
+        const bridged = new PageDatabase(file)
+        modes.length = 0
+        upgrade(bridged as unknown as Database, 34)
+      } finally {
+        page.XMLHttpRequest = saved
+      }
+      assert.equal(db.query("pragma user_version").values()[0][0], latest)
+      assert.deepEqual(db.query("select kind, count(*) from story group by kind order by kind").values(), [
+        ["chat", chats],
+        ["story", 1],
+      ])
+      db.close()
+      assert.ok(!modes.includes("batch"), modes.join(","))
+      return modes.length
+    })
+    assert.equal(counts[0], counts[1])
+    assert.ok(counts[0] <= 12, `crossed ${counts[0]} times`)
+  }))

@@ -96,7 +96,7 @@ import { WindowTag } from "./budget-fields.tsx"
 import { previewFromPlay, sourceDestination } from "./prompt-tree-state.ts"
 import { channelOf, fields, lineOf, versions, whens, type Element } from "./record.ts"
 import { openSettings } from "./settings-navigation.ts"
-import { packs, cards, isFreeChat, stories } from "./library.ts"
+import { packs, stories } from "./library.ts"
 import { activeOf, tabs } from "./tab-state.ts"
 import { card } from "./card-view.ts"
 import { log, type Id } from "./turn-state.ts"
@@ -701,7 +701,6 @@ const whereOf = (source: SourceRef) => {
   const id = registry.get(card)?.id ?? activeOf(registry.get(tabs)).card
   return sourceDestination(source, {
     cardId: id,
-    isFreeChatCard: isFreeChat(id, registry.get(cards)),
     hasPack: (pack) => registry.get(packs).some((p) => p.id === pack),
     hasStory: true,
     hasNode: (node) => registry.get(log).nodes.has(node),

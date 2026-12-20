@@ -17,7 +17,7 @@ import { ask, dialogHandle, Modal, ToList, type Pane } from "./controls.tsx"
 import { Export, Import, Sync, Trash } from "./icons.tsx"
 import { type Key, t } from "./i18n.ts"
 import { removeCard } from "./pages.ts"
-import { cards, characterCards, depots, stories } from "./library.ts"
+import { cards, depots, stories } from "./library.ts"
 import { registry } from "./atom.ts"
 import type { DepotView, Origin, CardRow as ShelfCard } from "@effect-tavern/runtime/src/library.ts"
 import { fileMb, STRUCTURED_MB, StructuredFileDrop } from "./structured-file-drop.tsx"
@@ -205,7 +205,6 @@ export const ImportCardDialog = () => (
 
 export const Cards = (props: Pane) => {
   const shelf = read(cards)
-  const installed = () => characterCards(shelf())
   const libs = read(depots)
   const depot = () => libs().find((d) => d.id === props.picked)
   /** What the last action on this page was refused for. */
@@ -290,7 +289,7 @@ export const Cards = (props: Pane) => {
             onClick={() => pick(INSTALLED)}
           >
             <span class="p-name">{t("cards.installed")}</span>
-            <span class="tag tabular-nums">{installed().length}</span>
+            <span class="tag tabular-nums">{shelf().length}</span>
           </button>
           <For each={libs()} keyed={(d) => d.id}>
             {(d) => (
@@ -370,7 +369,7 @@ export const Cards = (props: Pane) => {
               </header>
               <div class="detail-scroll scroller gap-3">
                 <Refusal note={note()} />
-                <For each={installed()} keyed={(c) => c.id} fallback={<div class="empty">{t("cards.empty")}</div>}>
+                <For each={shelf()} keyed={(c) => c.id} fallback={<div class="empty">{t("cards.empty")}</div>}>
                   {(c) => (
                     <CardRow
                       title={c().title}
