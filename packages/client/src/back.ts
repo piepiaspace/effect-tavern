@@ -17,10 +17,10 @@
 // - Nothing is pushed before the document has had a gesture: a cold start that lands on a page over the reader holds
 //   no entry until the first touch.
 // - Every back, and every unwind of an entry nothing stands for any more, leaves the entries it stepped off ahead of
-//   the current one, where they stay until a push cuts them away. While any lie ahead, a new step goes forward onto
-//   one of them (`history.go(+n)`) instead of pushing. After the first back of a session that is nearly every reopen:
-//   a push happens only at a depth the history has not been to since the last push (two pushes against some twenty
-//   traversals in a long fixture run). An entry gone forward onto was made under a gesture, whenever that was.
+//   the current one, where a push can cut them away. While any are reusable, a new step goes forward onto
+//   one of them (`history.go(+n)`) instead of pushing.
+//   A new iframe document invalidates forward entries, since traversing them can reload the old document.
+//   An entry gone forward onto was made under a gesture, whenever that was.
 // - The same forward repairs a back that left more open than the entries held: the page that closed uncovered a step
 //   of its own (the settings' detail), or the layer on top did not close. A field in a layer that took the Escape to
 //   leave itself is known at once, in the back's own task; anything else is judged VERDICT ms later, so a close that
@@ -271,6 +271,12 @@ export const mountBack = (): (() => void) => {
     later()
   }
   if (!activated()) for (const type of GESTURES) addEventListener(type, onGesture, true)
+  // Forward can restore an older child document in the same iframe, losing its script state and MessagePort.
+  // Once a view loads, the next push must replace entries made before that document existed.
+  const onLoad = (e: Event) => {
+    if (e.target instanceof HTMLIFrameElement && e.target.matches(".frontend-frame")) ahead = 0
+  }
+  document.addEventListener("load", onLoad, true)
   addEventListener("popstate", onPop)
   // Something closed with no event of its own (a layer unmounted while open: a pick in the drawer, a page left under
   // it) fires nothing the listeners below hear: looked for while entries are held.
@@ -319,6 +325,7 @@ export const mountBack = (): (() => void) => {
     if (mounted === mine) mounted = null
     disarm()
     clearTimeout(stepping)
+    document.removeEventListener("load", onLoad, true)
     removeEventListener("popstate", onPop)
     clearInterval(watch)
     document.removeEventListener("toggle", later, true)

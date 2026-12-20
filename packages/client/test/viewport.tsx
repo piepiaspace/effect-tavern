@@ -416,6 +416,8 @@ const run = async () => {
     ), "far off screen, the past slot holds no frame")
     const unmounted = slot()?.getBoundingClientRect().height
     require(near(unmounted, 200), `unmounted, it is its declared box (${unmounted})`)
+    // Give the reader the same signal to release auto-follow as a player scrolling back through the story.
+    document.querySelector(".scroll")?.dispatchEvent(new WheelEvent("wheel", { bubbles: true, deltaY: -1 }))
     slot()?.scrollIntoView({ block: "center", behavior: "instant" })
     const gapBefore = () => (after()?.getBoundingClientRect().top ?? 0) - (slot()?.getBoundingClientRect().top ?? 0)
     const gap0 = gapBefore()
@@ -440,6 +442,7 @@ const run = async () => {
     const key = () => document.querySelector<HTMLElement>('.strip-end [aria-controls="side-dock"]')
     const panel = () => side()?.parentElement?.getBoundingClientRect()
     const frame = tide()
+    frame?.addEventListener("load", () => failures.push("the existing tide iframe loaded another document"))
     const born = (await probeDock("TIDE"))?.born
     require(born !== undefined, "the tide dock tells its number")
     require(!key(), "a wide screen has no drawer key")
@@ -452,8 +455,9 @@ const run = async () => {
     require(await until(() => !wide() && Boolean(key())), "narrow, the strip offers the drawer's key")
     const closed = () => side()?.dataset.drawer === "closed" && side()?.inert === true
     require(await until(closed), `closed by default and inert (${side()?.dataset.drawer})`)
-    await frames(20)
-    require((side()?.getBoundingClientRect().left ?? 0) >= (panel()?.right ?? 0) - 1, "slid out past the panel's edge")
+    require(await until(
+      () => (side()?.getBoundingClientRect().left ?? 0) >= (panel()?.right ?? 0) - 1,
+    ), "slid out past the panel's edge")
     require(tide() === frame, "the same frame, not moved")
     require((await probeDock("TIDE"))?.born === born, "closed, it still hears the reader, and was never reloaded")
     require(key()?.getAttribute("aria-expanded") === "false", "the key says it is closed")
@@ -464,10 +468,11 @@ const run = async () => {
       require(await until(
         () => side()?.dataset.drawer === "open" && side()?.inert === false,
       ), `${label}: the key opens it`)
-      await frames(20)
-      const s = side()?.getBoundingClientRect()
-      const p = panel()
-      require(s && p && s.right <= p.right + 1 && s.left >= p.left, `${label}: open, it lies within the panel`)
+      require(await until(() => {
+        const s = side()?.getBoundingClientRect()
+        const p = panel()
+        return s && p && s.right <= p.right + 1 && s.left >= p.left
+      }), `${label}: open, it lies within the panel`)
       require(key()?.getAttribute("aria-expanded") === "true", `${label}: the key says it is open`)
       require(document.activeElement ===
         side(), `${label}: the focus is in the panel (${document.activeElement?.tagName})`)
@@ -500,7 +505,9 @@ const run = async () => {
     const edge = shell.getBoundingClientRect()
     const atop = document.elementFromPoint(edge.right - 24, edge.top + edge.height / 2)
     require(Boolean(atop?.closest(".status-page")), `the page lies above where the drawer was (${atop?.className})`)
+    require(await until(() => history.state?.back === 1), "the workshop has its back entry")
     close()
+    require(await until(() => !history.state?.back), "back at the reader history entry")
     require(await until(() => !cover() && Boolean(key())), "back on the reader")
     require(closed(), "and the drawer is still closed")
 
@@ -508,8 +515,7 @@ const run = async () => {
     await input({ kind: "size", width: 1280, height: 800 })
     require(await until(() => wide() && side()?.dataset.drawer === undefined), "wide again, no drawer")
     require(near(side()?.getBoundingClientRect().width, 360) && !side()?.inert, "the column beside the reader again")
-    await frames(4)
-    require(document.activeElement === side(), "turned wide while open, the column keeps the focus")
+    require(await until(() => document.activeElement === side()), "turned wide while open, the column keeps the focus")
     require(tide() === frame, "the same frame across both crossings")
     const after = await probeDock("TIDE")
     if (after) require(after.born === born, "the dock document never reloaded")
