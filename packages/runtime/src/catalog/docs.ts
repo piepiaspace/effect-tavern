@@ -90,7 +90,7 @@ const rank = (index: Index, query: string, lang?: "en" | "zh") => {
   const words = [...new Set(tokens(query))]
   const n = index.entries.length
   return index.entries
-    .filter((e) => !lang || e.page.lang === lang)
+    .filter((e) => !lang || e.page.lang === lang || e.page.id.startsWith("skill/"))
     .map((e) => {
       let score = 0
       for (const w of words) {
@@ -135,7 +135,7 @@ export const docsSearchOp = /* @__PURE__ */ defineOp({
     "Search Effect Tavern's own manual (playing, models and hats, writing cards and their schema, views, the glossary) in English or Chinese. Returns the best sections with a snippet each; read one whole with docs.read. Use it before answering how the tavern works or how a card field is written.",
   input: Schema.Struct({
     query: Schema.String.check(Schema.isMinLength(1)),
-    /** Only pages in this language (`skill/...` pages are English). */
+    /** Filter localized manual pages. Shared skills are searchable in either language. */
     lang: Schema.optionalKey(Lang),
     limit: Schema.optionalKey(Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 10 }))),
   }),

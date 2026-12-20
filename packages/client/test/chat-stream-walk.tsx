@@ -180,11 +180,18 @@ runBrowserFixture(async ({ check }) => {
       push({ ...at, kind: "reasoning", part: 0, text: "Read " })
       browse()
     }
+    const liveHead = () => element(`#chat-node-${node} .chat-chain > .head`)
+    if (seed === 1) {
+      check(liveHead().ariaExpanded === "false", "streaming reasoning starts collapsed")
+      liveHead().click()
+      await frame()
+    }
     push({ ...tool, kind: "tool-input" })
     browse()
     push({ ...tool, kind: "tool-call", input: {} })
     push({ ...at, kind: "tool-start", toolCallId: "tool" }, [ask])
     await frame()
+    if (seed === 1) check(liveHead().ariaExpanded === "true", "approval preserves expanded reasoning")
     check(!element(".turn-status-text") && element(".chat-ask"), `seed ${seed} waits quietly`)
     if (random() < 0.65) {
       element(".chat-ask .icon").click()
@@ -209,6 +216,11 @@ runBrowserFixture(async ({ check }) => {
       !element(".chat-ask, .chat-status") && viewport.scrollTop === original,
       `seed ${seed} leaves the reader in place`,
     )
+    if (seed === 1) {
+      check(liveHead().ariaExpanded === "true", "the reply leaves manually expanded work open")
+      liveHead().click()
+      await frame()
+    }
     element(".latest").click()
     check(gap() < 2, `seed ${seed} returns to the live edge`)
   }

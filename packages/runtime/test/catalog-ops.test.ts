@@ -196,6 +196,9 @@ describe("the manual", () => {
       expect(zh.hits[0]?.page).toMatch(/^zh\//)
       const read = yield* run<{ title: string; text: string }>("docs.read", { id: zh.hits[0].id })
       expect(read.text.length).toBeGreaterThan(0)
+      const skill = yield* run<{ hits: { page: string }[] }>("docs.search", { query: "x-authority", lang: "zh" })
+      expect(skill.hits.some((h) => h.page.startsWith("skill/card-author/"))).toBe(true)
+      expect(skill.hits.every((h) => !h.page.startsWith("en/"))).toBe(true)
       const schema = yield* run<{ nextOffset?: number }>("docs.read", { id: "skill/card-author/schema" })
       if (schema.nextOffset !== undefined) {
         const next = yield* run<{
