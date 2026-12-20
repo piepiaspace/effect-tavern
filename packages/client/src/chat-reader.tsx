@@ -6,7 +6,7 @@
 import type { ChatTurn } from "@effect-tavern/runtime/src/chat.ts"
 import type { StoryId } from "@effect-tavern/runtime/src/ids.ts"
 import * as L from "@effect-tavern/runtime/src/log.ts"
-import { createEffect, createMemo, createSignal, For, onCleanup, Show } from "solid-js"
+import { createEffect, createMemo, createSignal, For, onSettled, Show } from "solid-js"
 import { autosize } from "./autosize.ts"
 import { read } from "./bridge.ts"
 import { openChat, sendFirst } from "./chat-pages.ts"
@@ -70,7 +70,7 @@ const Composer = () => {
     return true
   }
   const ime = imeController(submit)
-  onCleanup(ime.dispose)
+  onSettled(() => ime.dispose)
   return (
     <form
       class="composer chat-composer"

@@ -127,7 +127,8 @@ export const close = (): void => {
     }
     if (to === "home") return void toHome()
     const rest = under.slice(0, -1)
-    const releaseCard = tab().chat !== null && (to === "workshop" || (typeof to === "object" && "calls" in to))
+    const releaseCard =
+      tab().chat !== null && (to === "settings" || to === "workshop" || (typeof to === "object" && "calls" in to))
     edit({ page: to, under: rest, ...(releaseCard && { card: null }) })
   } finally {
     restoreReturnFocus(saved)

@@ -1,6 +1,6 @@
 import { turnSearch } from "./turn-search.ts"
 // One archive for a card’s stories or free chats. The two share selection, search, favorites and actions.
-import { createMemo, createSignal, For, onCleanup, Show } from "solid-js"
+import { createMemo, createSignal, For, onSettled, Show } from "solid-js"
 import { Segment } from "./controls.tsx"
 import { read } from "./bridge.ts"
 import type { DialogHandle } from "./controls.tsx"
@@ -122,7 +122,7 @@ export const Manager = (props: {
   let startX = 0
   let startY = 0
   const clearHold = () => clearTimeout(holdTimer)
-  onCleanup(clearHold)
+  onSettled(() => clearHold)
   /** Shown: the search and selection start over (the field is drawn anew and takes the focus, but on a touch screen). */
   const reset = () => {
     ask("")

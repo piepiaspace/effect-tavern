@@ -1,7 +1,7 @@
 import type { ChatTurn } from "@effect-tavern/runtime/src/chat.ts"
 import type { ChatLiveTurn } from "@effect-tavern/runtime/src/chat-protocol.ts"
 import type { StoryId } from "@effect-tavern/runtime/src/ids.ts"
-import { createMemo, createSignal, For, onCleanup, Show, untrack } from "solid-js"
+import { createMemo, createSignal, For, onSettled, Show, untrack } from "solid-js"
 import { imeController } from "./ime.ts"
 import { autosize } from "./autosize.ts"
 import { openCalls } from "./chat-pages.ts"
@@ -35,7 +35,7 @@ const Editor = (props: { value: string; label: string; onKeep: (text: string) =>
     return true
   }
   const ime = imeController(() => untrack(submit))
-  onCleanup(ime.dispose)
+  onSettled(() => ime.dispose)
   return (
     <div class="editor-wrap">
       <textarea

@@ -406,6 +406,12 @@ test("chat stays beneath the workshop on Back, reload and removal of the edited 
   assert.deepEqual([tab().page, tab().card, layerOf()], ["workshop", null, "chat"])
   close()
   assert.deepEqual([tab().page, tab().chat, layerOf()], ["chat", "draft", "chat"])
+  open("settings")
+  await editCard(card)
+  close()
+  assert.deepEqual([tab().page, tab().card, tab().chat], ["settings", null, "draft"])
+  close()
+  assert.deepEqual([tab().page, tab().chat], ["chat", "draft"])
   const chat = StoryId.make(80)
   const calls = { calls: NodeId.make(0) }
   const inspected = restore(
