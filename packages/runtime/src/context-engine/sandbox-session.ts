@@ -2,9 +2,9 @@
 // Record alone can commit a modified state clone inside the sandbox.
 import { CallCadenceRef, type CallCadence } from "@effect-tavern/provider/src/cache.ts"
 import { modelError } from "@effect-tavern/provider/src/fault.ts"
-import { stageTool } from "@effect-tavern/provider/src/stage-tool.ts"
+import { loopTool } from "@effect-tavern/provider/src/tools.ts"
 import type { Message, Model } from "@effect-tavern/provider/src/call.ts"
-import type { StageBudget } from "@effect-tavern/provider/src/stage.ts"
+import type { ToolLoopBudget } from "@effect-tavern/provider/src/tool-events.ts"
 import { Effect, type Schema } from "effect"
 import { ModelRouter, TurnSignalRef, type ModelFailure } from "../capabilities/env.ts"
 import type { Decided } from "../pipeline/calls.ts"
@@ -37,7 +37,7 @@ type SandboxSession<T, S extends OutputSchema> = {
 )
 
 const foreground = { stepTimeoutMs: 60_000, timeoutMs: 90_000, maxTotalOutputTokens: 8_192 }
-const budgets: Record<"lookup" | "record" | "direct", StageBudget> = {
+const budgets: Record<"lookup" | "record" | "direct", ToolLoopBudget> = {
   lookup: { ...foreground, maxSteps: 4 },
   record: { ...foreground, maxSteps: 3 },
   direct: { maxSteps: 8, stepTimeoutMs: 120_000, timeoutMs: 300_000, maxTotalOutputTokens: 24_576 },
@@ -89,7 +89,7 @@ export const sandboxSessionFor =
       })
       const commit =
         s.phase !== "record" &&
-        stageTool(
+        loopTool(
           s.schema,
           "Submit the final result and finish this stage.",
           async (value) => {

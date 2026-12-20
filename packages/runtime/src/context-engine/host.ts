@@ -1,6 +1,6 @@
-// Main-thread async `host.{lore, history, notes, decide}` bridge + sync `Start.snapshot` assembly and `run_code` StageTool.
+// Main-thread async `host.{lore, history, notes, decide}` bridge + sync `Start.snapshot` assembly and `run_code` LoopTool.
 import type { BoundDecision, Question } from "@effect-tavern/provider/src/decide.ts"
-import { type StageTool, stageTool } from "@effect-tavern/provider/src/stage-tool.ts"
+import { type LoopTool, loopTool } from "@effect-tavern/provider/src/tools.ts"
 import type { Usage } from "@effect-tavern/provider/src/fault.ts"
 import { Effect, JsonPatch, Schema, Semaphore } from "effect"
 import type { contextLookup } from "../context.ts"
@@ -338,9 +338,9 @@ export const createRunCodeTool = <T>({
     value: unknown,
   ) => { readonly ok: true; readonly value: T } | { readonly ok: false; readonly message: string }
   readonly decideUsage: DecideUsageAccumulator
-}): StageTool => {
+}): LoopTool => {
   const description = validateCommit ? RECORD_DESCRIPTION : PROBE_DESCRIPTION
-  const tool = stageTool(Schema.Struct({ code: Schema.String }), description, async ({ code }, ctx) => {
+  const tool = loopTool(Schema.Struct({ code: Schema.String }), description, async ({ code }, ctx) => {
     const penultimate = ctx.step === ctx.maxSteps - 2
     const beforeDecide = { ...decideUsage }
     const abort = new AbortController()

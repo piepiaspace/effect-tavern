@@ -203,10 +203,7 @@ test("a row's hits: its request and its prose answer (an object answer is not se
   const cancelled = nativeTrace({
     status: "cancelled",
     budget: { maxSteps: 3 },
-    events: [
-      { kind: "request", step: 0, messages: [] },
-      { kind: "tool", step: 0, call: tool },
-    ],
+    trace: [{ index: 0, messages: [], calls: [tool] }],
   })!
   assert.equal(cancelled.status, "cancelled")
   assert.equal(cancelled.steps[0].calls[0].toolCallId, "t1")
@@ -220,6 +217,7 @@ const tool = {
   name: "run_code",
   input: { code: 'return { kind: "inspect", value: 1 }' },
   result: { ok: false, code: "stale", message: "refresh" },
+  status: "failed" as const,
   replayed: false,
   ms: 1,
 }
@@ -451,6 +449,7 @@ const inspected = {
     },
     detail: { calls: [{ name: "lore.search", status: "ok", ms: 2 }], console: [] },
   },
+  status: "completed" as const,
   replayed: false,
   ms: 0,
 }
@@ -464,6 +463,7 @@ const committed = {
     value: { kind: "commit", value: { deliver: ["x"] } },
     detail: { calls: [], console: [] },
   },
+  status: "completed" as const,
   replayed: false,
   ms: 1,
 }
@@ -541,6 +541,7 @@ test("runCodeDetail and stepOps project run_code script, host bridge calls, cons
             },
           },
         },
+        status: "completed" as const,
         replayed: false,
         ms: 130,
       },
@@ -570,6 +571,7 @@ test("runCodeDetail and stepOps project run_code script, host bridge calls, cons
         decideUsage: { input: 12, output: 3, cacheRead: 0, cacheWrite: 0 },
       },
     },
+    status: "failed" as const,
     replayed: false,
     ms: 10,
   }

@@ -1,4 +1,4 @@
-import type { StageStep, StageEvent, StageBudget } from "@effect-tavern/provider/src/stage.ts"
+import type { LoopStep, ToolLoopBudget } from "@effect-tavern/provider/src/tool-events.ts"
 // The Inspect projection: one turn as a chain of lines (`chain`), each naming what the detail beside it draws. `rows`
 // marks the last narrate of a stopped turn and groups record calls (settlement followed by theaters).
 // Tool steps sit below their call. The last record line is what the node keeps, so it stands without calls too (they go past the story's last 200 nodes). `drafted` reads a settlement's
@@ -49,7 +49,7 @@ export type Subject =
   | { kind: "notes" }
   | { kind: "record"; rows: Row[]; landed: boolean } // landed: its detail is what the node keeps
   | { kind: "call"; row: Row; ord?: number; role?: string } // role: a direct call's job (inspect-direct.ts)
-  | { kind: "step"; row: Row; step: StageStep }
+  | { kind: "step"; row: Row; step: LoopStep }
 export interface Line {
   id: string // stable as calls are filed: their place in the trace
   of: Subject
@@ -256,53 +256,37 @@ export const allHits = (l: Line, q: string): number =>
 export const defaultView = (r: Row, q: string): "result" | "prompt" =>
   q && requestHits(r, q) > 0 ? "prompt" : "result"
 
-/** Successful, exhausted and failed attempts carry steps; cancellation retains incremental events. */
+/** A native tool run's steps, whatever it came to: completed, exhausted, stopped, failed or cancelled. */
 export const nativeTrace = (
   out: unknown,
 ):
-  | { steps: readonly StageStep[]; status: string; reason?: string; degraded?: string; budget?: StageBudget }
+  | { steps: readonly LoopStep[]; status: string; reason?: string; degraded?: string; budget?: ToolLoopBudget }
   | undefined => {
   if (!out || typeof out !== "object" || !("status" in out)) return undefined
   const value = out as {
     status: string
     reason?: string
     degraded?: Degraded
-    budget?: StageBudget
-    trace?: StageStep[]
-    events?: StageEvent[]
+    budget?: ToolLoopBudget
+    trace?: LoopStep[]
   }
-  if (value.trace) return { ...value, steps: value.trace }
-  if (!value.events) return undefined
-  const steps = new Map<number, StageStep>()
-  for (const event of value.events) {
-    if (event.kind === "end") continue
-    const step = steps.get(event.step) ?? { index: event.step, messages: [], calls: [] }
-    if (event.kind === "request") step.messages = event.messages
-    if (event.kind === "response") {
-      step.response = event.messages
-      step.usage = event.usage
-      step.finishReason = event.finishReason
-    }
-    if (event.kind === "tool") step.calls.push(event.call)
-    steps.set(event.step, step)
-  }
-  return { ...value, steps: [...steps.values()] }
+  return value.trace ? { ...value, steps: value.trace } : undefined
 }
 
-const commitPayload = (c: StageStep["calls"][number]): { readonly value: unknown } | undefined =>
+const commitPayload = (c: LoopStep["calls"][number]): { readonly value: unknown } | undefined =>
   c.name === "commit" && c.result.ok && isObj(c.result.value) && c.result.value["kind"] === "commit"
     ? { value: c.result.value["value"] }
     : undefined
 
 /** A tool call's result as its step shows it: the refusal in full, a write's bare acknowledgement as nothing. */
-export const shownResult = (c: StageStep["calls"][number]): string => {
+export const shownResult = (c: LoopStep["calls"][number]): string => {
   if (!c.result.ok) return `${c.result.code}\n${c.result.message}`
   const committed = commitPayload(c)
   if (committed) return JSON.stringify(committed.value) === JSON.stringify(c.input) ? "" : shownValue(committed.value)
   const v = c.result.value as { changed?: unknown } | undefined
   return v?.changed === true ? "" : shownValue(c.result.value)
 }
-const partsOf = (step: StageStep, type: "reasoning" | "text"): string =>
+const partsOf = (step: LoopStep, type: "reasoning" | "text"): string =>
   (step.response ?? [])
     .filter((m) => m.role === "assistant")
     .flatMap((m) =>
@@ -315,13 +299,16 @@ const partsOf = (step: StageStep, type: "reasoning" | "text"): string =>
     .join("\n\n")
     .trim()
 /** What the model thought in a step, when the provider sent it back. */
-export const reasoning = (step: StageStep): string => partsOf(step, "reasoning")
+export const reasoning = (step: LoopStep): string => partsOf(step, "reasoning")
 /** What the model wrote in a step beside its tool calls. */
-export const said = (step: StageStep): string => partsOf(step, "text")
+export const said = (step: LoopStep): string => partsOf(step, "text")
 /** The refused tool calls a finished stage got past; a stage that failed is red itself. */
 export const recovered = (r: Row): number =>
   r.status === "ok"
-    ? (nativeTrace(r.call.out)?.steps.reduce((n, s) => n + s.calls.filter((c) => !c.result.ok).length, 0) ?? 0)
+    ? (nativeTrace(r.call.out)?.steps.reduce(
+        (n, s) => n + s.calls.filter((c) => !c.result.ok && c.status !== "aborted").length,
+        0,
+      ) ?? 0)
     : 0
 
 /** What a settlement returned (runtime scene.ts `record`): baked RFC 6902 patches (Code Mode) or a sparse state draft
@@ -637,7 +624,7 @@ const parseSandboxMeta = (
 }
 
 /** Extract structured sandbox script, bridge calls, console output, and decide usage from a `run_code` tool trace. */
-export const runCodeDetail = (c: StageStep["calls"][number]): RunCodeStepView | undefined => {
+export const runCodeDetail = (c: LoopStep["calls"][number]): RunCodeStepView | undefined => {
   if (c.name !== "run_code") return undefined
   const code = isObj(c.input) && typeof c.input["code"] === "string" ? c.input["code"] : ""
   if (!c.result.ok) return { code, ...parseSandboxMeta(c.result.detail), error: c.result.message }
@@ -662,7 +649,7 @@ export const runCodeDetail = (c: StageStep["calls"][number]): RunCodeStepView | 
 export type Op =
   | { kind: "code"; mode?: "inspect" | "commit"; calls: number; error?: string }
   | { kind: "op"; verb: string; error?: string }
-export const stepOps = (step: StageStep): Op[] =>
+export const stepOps = (step: LoopStep): Op[] =>
   step.calls.flatMap((c): Op[] => {
     const error = c.result.ok ? undefined : c.result.code
     const e = error === undefined ? {} : { error }

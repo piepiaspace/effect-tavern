@@ -5,8 +5,11 @@ import assert from "node:assert/strict"
 import { LLMock } from "@copilotkit/aimock"
 import { Effect, Schema } from "effect"
 import { bind, type Trace } from "../src/connection.ts"
-import { runStageTools, stageTool } from "../src/stage.ts"
+import { drainToolLoop, runToolLoop } from "../src/tool-loop.ts"
+import { loopTool } from "../src/tools.ts"
 import type { Format } from "../src/url.ts"
+
+const loop = (...run: Parameters<typeof runToolLoop>) => drainToolLoop(runToolLoop(...run))
 
 test("staged tools round-trip in every wire format", async () => {
   const mock = new LLMock({ port: 0 })
@@ -50,7 +53,7 @@ test("staged tools round-trip in every wire format", async () => {
       )
       const reads: string[] = []
       const out = await Effect.runPromise(
-        runStageTools(
+        loop(
           model,
           [
             { role: "system", content: "Use read, then finish. Tools return structured errors for invalid keys." },
@@ -58,7 +61,7 @@ test("staged tools round-trip in every wire format", async () => {
           ],
           {
             tools: {
-              read: stageTool(
+              read: loopTool(
                 Schema.Struct({ key: Schema.String, detail: Schema.optionalKey(Schema.Literals(["full", "brief"])) }),
                 "Read an entry",
                 async ({ key }) => {
@@ -68,7 +71,7 @@ test("staged tools round-trip in every wire format", async () => {
                     : { ok: false, code: "not_found", message: "Use entry" }
                 },
               ),
-              finish: stageTool(Schema.Struct({ summary: Schema.String }), "Complete", async ({ summary }) => ({
+              finish: loopTool(Schema.Struct({ summary: Schema.String }), "Complete", async ({ summary }) => ({
                 ok: true,
                 value: summary,
               })),

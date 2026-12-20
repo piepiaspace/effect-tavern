@@ -12,8 +12,11 @@ import { join } from "node:path"
 import { Effect, Schema, Stream } from "effect"
 import { CallCadenceRef, zoned } from "../src/cache.ts"
 import { object, stream, text, type Message, type Model } from "../src/call.ts"
-import { runStageTools, stageTool } from "../src/stage.ts"
+import { drainToolLoop, runToolLoop } from "../src/tool-loop.ts"
+import { loopTool } from "../src/tools.ts"
 import { capabilities, compile, listModels, type Connection, type Trace } from "../src/connection.ts"
+
+const loop = (...run: Parameters<typeof runToolLoop>) => drainToolLoop(runToolLoop(...run))
 
 const deckledKey = (): string | undefined => {
   try {
@@ -126,13 +129,13 @@ const program = Effect.gen(function* () {
   const fin = arr.find((p) => p.type === "finish")
   assert.ok(fin && fin.type === "finish" && (fin.totalUsage.outputTokens ?? 0) > 0)
   // 7. native multi-step tools: the model must obtain a host-only value before completing.
-  const stage = yield* runStageTools(
+  const stage = yield* loop(
     m,
     [user("Call read_secret first, then pass its returned secret to finish. Do not guess it.")],
     {
       tools: {
-        read_secret: stageTool(Schema.Struct({}), "Read the secret", async () => ({ ok: true, value: "river-729" })),
-        finish: stageTool(Schema.Struct({ secret: Schema.String }), "Finish with the secret", async ({ secret }) =>
+        read_secret: loopTool(Schema.Struct({}), "Read the secret", async () => ({ ok: true, value: "river-729" })),
+        finish: loopTool(Schema.Struct({ secret: Schema.String }), "Finish with the secret", async ({ secret }) =>
           secret === "river-729"
             ? { ok: true, value: secret }
             : { ok: false, code: "wrong_secret", message: "Read the secret first" },

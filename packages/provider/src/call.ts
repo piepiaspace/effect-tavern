@@ -1,5 +1,5 @@
 // Single model calls as Effects. Interrupting the fiber aborts the HTTP request.
-// Structured stages: `object`. Narrate: `text` or `stream`. Native tool stages live in stage.ts.
+// Structured stages: `object`. Narrate: `text` or `stream`. Multi-step native tool runs live in tool-loop.ts.
 import {
   NoObjectGeneratedError,
   Output,
@@ -19,9 +19,11 @@ import { cacheFor, GEMINI_CACHE_OFF_HEADER, type CacheMode, type SendOptions } f
 export type { CacheMode } from "./cache.ts" // the type of `Model.cache`
 import type { Capabilities } from "./capabilities.ts"
 import { compatStrictSchema } from "./compat-schema.ts"
+import { drain } from "./drain.ts"
 import type { Observer } from "./exchange.ts"
 import {
   NARRATIVE_PARAM_DESCRIPTION,
+  narrativeDecoder,
   resolveDeliverTool,
   toolNameProblem,
   type DeliverTool,
@@ -40,6 +42,7 @@ export {
   NARRATIVE_TOOL_DESCRIPTION,
   TOOL_NAME_RE,
   isToolName,
+  narrativeDecoder,
   resolveDeliverTool,
   toolNameProblem,
   type DeliverTool,
@@ -61,6 +64,13 @@ export interface CallOptions extends SendOptions {
   deliverTool?: DeliverTool
   /** Merged under the model's own provider key. */
   providerOptions?: Record<string, Record<string, unknown>>
+  /** Sampling knobs exactly as a caller set them (free chat's run settings); an unset knob is never sent. */
+  sampling?: Sampling
+}
+export interface Sampling {
+  temperature?: number
+  topP?: number
+  stopSequences?: readonly string[]
 }
 
 const GEMINI_BUDGET: Record<Effort, number> = { off: 0, low: 2048, medium: 8192, high: 24576, max: 32768 }
@@ -161,8 +171,11 @@ export const settings = (format: Format, o: CallOptions, modelId?: string, off?:
   maxOutputTokens: o.maxOutputTokens,
   maxRetries: o.maxRetries,
   ...(format === "gemini" && off ? { headers: { [GEMINI_CACHE_OFF_HEADER]: "off" } } : {}),
-  // No sampling parameters: the harness holds no opinion on them. Claude rejects temperature, Kimi K2.5+ accepts
-  // one fixed value only, and an unset field is never sent.
+  // Sampling only as the caller set it: the harness holds no opinion (Claude rejects temperature, Kimi K2.5+ accepts one
+  // fixed value only), and an unset knob is never sent. protocol.ts names the combinations a vendor refuses.
+  ...(o.sampling?.temperature !== undefined && { temperature: o.sampling.temperature }),
+  ...(o.sampling?.topP !== undefined && { topP: o.sampling.topP }),
+  ...(o.sampling?.stopSequences?.length && { stopSequences: [...o.sampling.stopSequences] }),
   providerOptions: mergeProviderOptions(
     format === "gemini" ? { google: { threshold: geminiThreshold(modelId) } } : undefined,
     o.effort ? effortOptions(format, o.effort, modelId) : undefined,
@@ -284,144 +297,6 @@ const narrativeCall = (tool: ResolvedDeliverTool, choice: CallOptions["toolChoic
   },
   toolChoice: choice === "force" ? ({ type: "tool", toolName: tool.name } as const) : ("auto" as const),
 })
-
-const SIMPLE_ESCAPES: Record<string, string> = {
-  '"': '"',
-  "\\": "\\",
-  "/": "/",
-  b: "\b",
-  f: "\f",
-  n: "\n",
-  r: "\r",
-  t: "\t",
-}
-
-const parseJsonKey = (raw: string): string => {
-  try {
-    return JSON.parse(raw)
-  } catch {
-    return raw.slice(1, -1)
-  }
-}
-
-/** Pure incremental JSON prefix decoder for `{ "text": "..." }` tool arguments.
- *  Handles arbitrary chunk boundaries (including split `\n`, `\"`, `\\`, and `\uXXXX` + UTF-16 surrogate pairs),
- *  preceding keys/whitespace, sloppy raw control characters, and truncated/unclosed JSON on stop or `MAX_TOKENS`. */
-export const narrativeDecoder = (): ((delta: string) => string) => {
-  let depth = 0
-  let inStr = false
-  let strEsc = false
-  let expect: "key" | "colon" | "val" = "key"
-  let keyRaw = ""
-  let wantText = false
-  let inText = false
-  let textEsc: false | true | string = false
-  let high: number | null = null
-  let done = false
-
-  return (delta: string): string => {
-    if (done || delta.length === 0) return ""
-    let out = ""
-    const flush = () => {
-      if (high !== null) {
-        out += String.fromCharCode(high)
-        high = null
-      }
-    }
-    const emit = (code: number) => {
-      if (high !== null) {
-        if (code >= 0xdc00 && code <= 0xdfff) {
-          out += String.fromCharCode(high, code)
-          high = null
-          return
-        }
-        flush()
-      }
-      if (code >= 0xd800 && code <= 0xdbff) high = code
-      else out += String.fromCharCode(code)
-    }
-
-    for (let i = 0; i < delta.length; i++) {
-      const ch = delta[i]
-      if (inText) {
-        if (typeof textEsc === "string") {
-          if (/[0-9a-fA-F]/.test(ch)) {
-            textEsc += ch
-            if (textEsc.length === 4) {
-              emit(Number.parseInt(textEsc, 16))
-              textEsc = false
-            }
-          } else {
-            flush()
-            out += `\\u${textEsc}`
-            textEsc = false
-            i--
-          }
-        } else if (textEsc) {
-          if (ch === "u") textEsc = ""
-          else {
-            flush()
-            emit((SIMPLE_ESCAPES[ch] ?? ch).charCodeAt(0))
-            textEsc = false
-          }
-        } else if (ch === '"') {
-          flush()
-          done = true
-          break
-        } else if (ch === "\\") {
-          textEsc = true
-        } else {
-          emit(ch.charCodeAt(0))
-        }
-        continue
-      }
-      if (inStr) {
-        if (depth === 1 && expect === "key") keyRaw += ch
-        if (strEsc) strEsc = false
-        else if (ch === "\\") strEsc = true
-        else if (ch === '"') {
-          inStr = false
-          if (depth === 1 && expect === "key") {
-            wantText = parseJsonKey(keyRaw) === "text"
-            expect = "colon"
-          } else if (depth === 1 && expect === "val") expect = "key"
-        }
-        continue
-      }
-      if (depth === 0) {
-        if (ch === "{") {
-          depth = 1
-          expect = "key"
-        }
-        continue
-      }
-      if (depth === 1 && expect === "val") {
-        if (ch === '"' && wantText) {
-          inText = true
-          continue
-        }
-        if (!/\s/.test(ch)) wantText = false
-      }
-      if (ch === '"') {
-        inStr = true
-        if (depth === 1 && expect === "key") keyRaw = '"'
-      } else if (ch === "{" || ch === "[") {
-        depth++
-      } else if (ch === "}" || ch === "]") {
-        depth--
-        if (depth === 0) {
-          done = true
-          break
-        }
-        if (depth === 1) expect = "key"
-      } else if (depth === 1) {
-        if (ch === ":" && expect === "colon") expect = "val"
-        else if (ch === ",") expect = "key"
-      }
-    }
-    return out
-  }
-}
 
 export const upstreamOutputError = (
   message: string,
@@ -841,10 +716,8 @@ export const text = (m: Model, messages: readonly Message[], o: CallOptions = {}
   )
 
 /** One streaming request with two faces: `parts` as ai-sdk emits them (the finish part carries usage), and `reply`,
- *  what `text` would have returned, resolved once `parts` is drained. Interrupting `parts` aborts the request.
- *  Cancelling ai-sdk's iterator early leaves a promise rejecting with `undefined` (ai 7.0.62, verified live), which
- *  would crash the process. So the iterator is never cancelled: interruption aborts the signal and the drain runs on
- *  to the `abort` part ai-sdk then emits, which is dropped. */
+ *  what `text` would have returned, resolved once `parts` is drained. Interrupting `parts` aborts the request, and the
+ *  drain runs on to the `abort` part (drain.ts), which is dropped. */
 export const streamed = (m: Model, messages: readonly Message[], o: CallOptions = {}) =>
   cacheFor(m, messages, o).pipe(
     Effect.flatMap((cache) =>
@@ -872,83 +745,76 @@ export const streamed = (m: Model, messages: readonly Message[], o: CallOptions 
             const emit = (part: Part) => Queue.offerUnsafe(queue, part)
             yield* Effect.addFinalizer(() => Effect.sync(() => (m.exchange?.finish(partial), ac.abort())))
             yield* Effect.promise(async () => {
-              let lastRaw: unknown
               try {
-                for await (const p of r.fullStream as AsyncIterable<Part>) {
-                  if (p.type === "raw") {
-                    // Drivers emit the wire chunk immediately before its decoded part. Only an
-                    // error envelope belongs to the following error; a broken socket has no such chunk.
-                    const raw = p.rawValue
-                    lastRaw =
-                      raw && typeof raw === "object" && ("error" in raw || ("type" in raw && raw.type === "error"))
-                        ? raw
-                        : undefined
-                    continue
-                  }
-                  if (p.type === "error") {
-                    if (tool && ToolChoiceViolationError.isInstance(p.error)) {
-                      violationFinishReason = p.error.finishReason
-                      lastRaw = undefined
-                      continue
+                const failed = await drain(r.fullStream as AsyncIterable<Part>, {
+                  error: (error, raw) => {
+                    if (tool && ToolChoiceViolationError.isInstance(error)) {
+                      violationFinishReason = error.finishReason
+                      return false
                     }
-                    Queue.failCauseUnsafe(queue, Cause.fail(observedError(p.error, m.exchange, partial, lastRaw)))
-                    return
-                  }
-                  lastRaw = undefined
-                  if (tool) {
-                    if (p.type === "tool-input-start") {
-                      if (p.toolName === tool.name) {
-                        decoders.set(p.id, narrativeDecoder())
-                        decodedByCall.set(p.id, "")
-                        emit({ type: "text-start", id: p.id })
-                      }
-                      continue
-                    }
-                    if (p.type === "tool-input-delta") {
-                      const chunk = decoders.get(p.id)?.(p.delta) ?? ""
-                      if (chunk.length > 0) {
-                        decodedByCall.set(p.id, (decodedByCall.get(p.id) ?? "") + chunk)
-                        if (m.exchange) partial += chunk
-                        emit({ type: "text-delta", id: p.id, text: chunk })
-                      }
-                      continue
-                    }
-                    if (p.type === "tool-input-end") {
-                      if (decodedByCall.has(p.id)) emit({ type: "text-end", id: p.id })
-                      continue
-                    }
-                    if (p.type === "tool-call") {
-                      if (p.toolName === tool.name && !decodedByCall.has(p.toolCallId)) {
-                        const chunk = extractNarrativeInputText(p.input)
-                        decodedByCall.set(p.toolCallId, chunk)
-                        if (chunk.length > 0) {
-                          if (m.exchange) partial += chunk
-                          emit({ type: "text-start", id: p.toolCallId })
-                          emit({ type: "text-delta", id: p.toolCallId, text: chunk })
-                          emit({ type: "text-end", id: p.toolCallId })
+                    Queue.failCauseUnsafe(queue, Cause.fail(observedError(error, m.exchange, partial, raw)))
+                    return true
+                  },
+                  part: (p) => {
+                    if (tool) {
+                      if (p.type === "tool-input-start") {
+                        if (p.toolName === tool.name) {
+                          decoders.set(p.id, narrativeDecoder())
+                          decodedByCall.set(p.id, "")
+                          emit({ type: "text-start", id: p.id })
                         }
+                        return
                       }
-                      continue
+                      if (p.type === "tool-input-delta") {
+                        const chunk = decoders.get(p.id)?.(p.delta) ?? ""
+                        if (chunk.length > 0) {
+                          decodedByCall.set(p.id, (decodedByCall.get(p.id) ?? "") + chunk)
+                          if (m.exchange) partial += chunk
+                          emit({ type: "text-delta", id: p.id, text: chunk })
+                        }
+                        return
+                      }
+                      if (p.type === "tool-input-end") {
+                        if (decodedByCall.has(p.id)) emit({ type: "text-end", id: p.id })
+                        return
+                      }
+                      if (p.type === "tool-call") {
+                        if (p.toolName === tool.name && !decodedByCall.has(p.toolCallId)) {
+                          const chunk = extractNarrativeInputText(p.input)
+                          decodedByCall.set(p.toolCallId, chunk)
+                          if (chunk.length > 0) {
+                            if (m.exchange) partial += chunk
+                            emit({ type: "text-start", id: p.toolCallId })
+                            emit({ type: "text-delta", id: p.toolCallId, text: chunk })
+                            emit({ type: "text-end", id: p.toolCallId })
+                          }
+                        }
+                        return
+                      }
+                      if (p.type === "tool-error") return
+                      if (
+                        (p.type === "text-start" || p.type === "text-delta" || p.type === "text-end") &&
+                        decodedByCall.size > 0
+                      )
+                        return
                     }
-                    if (p.type === "tool-error") continue
-                    if (
-                      (p.type === "text-start" || p.type === "text-delta" || p.type === "text-end") &&
-                      decodedByCall.size > 0
-                    )
-                      continue
-                  }
-                  if (m.exchange && (p.type === "text-delta" || p.type === "reasoning-delta")) partial += p.text
-                  if (p.type === "finish" || p.type === "abort") m.exchange?.finish(partial)
-                  if (p.type === "finish" || p.type === "finish-step") {
-                    emit({
-                      ...p,
-                      finishReason: remapNarrativeFinish(p.finishReason, decodedByCall.size > 0, violationFinishReason),
-                    })
-                    continue
-                  }
-                  if (p.type !== "abort") emit(p)
-                }
-                Queue.endUnsafe(queue)
+                    if (m.exchange && (p.type === "text-delta" || p.type === "reasoning-delta")) partial += p.text
+                    if (p.type === "finish" || p.type === "abort") m.exchange?.finish(partial)
+                    if (p.type === "finish" || p.type === "finish-step") {
+                      emit({
+                        ...p,
+                        finishReason: remapNarrativeFinish(
+                          p.finishReason,
+                          decodedByCall.size > 0,
+                          violationFinishReason,
+                        ),
+                      })
+                      return
+                    }
+                    if (p.type !== "abort") emit(p)
+                  },
+                })
+                if (!failed) Queue.endUnsafe(queue)
               } catch (e) {
                 Queue.failCauseUnsafe(queue, Cause.fail(observedError(e, m.exchange, partial)))
               }

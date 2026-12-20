@@ -4,7 +4,8 @@ import { object, parseJsonText, text, type Message, type Model } from "@effect-t
 import { blocked, type BoundDecision, type Question } from "@effect-tavern/provider/src/decide.ts"
 import type { OnExchange } from "@effect-tavern/provider/src/exchange.ts"
 import { ModelError, modelError, readFault, type Fault, type Usage } from "@effect-tavern/provider/src/fault.ts"
-import { runStageTools, type StageEvent, type StageOptions } from "@effect-tavern/provider/src/stage.ts"
+import { traceEvent, traceUsage, type LoopStep, type ToolLoopOptions } from "@effect-tavern/provider/src/tool-events.ts"
+import { drainToolLoop, runToolLoop } from "@effect-tavern/provider/src/tool-loop.ts"
 import { Effect, Result, Schema } from "effect"
 import type { Hat } from "../fragment.ts"
 import type { NodeId } from "../ids.ts"
@@ -331,7 +332,7 @@ export const callsFor = ({ model: modelFor, decision: decisionFor, hat }: ModelS
     emit: CallEmit,
     phase: "lookup" | "direct" | "record",
     messages: (model: Model) => Message[],
-    options: StageOptions,
+    options: ToolLoopOptions,
     about?: CallAbout & {
       readonly extraUsage?: () => Usage
       readonly resolved?: Model
@@ -340,7 +341,7 @@ export const callsFor = ({ model: modelFor, decision: decisionFor, hat }: ModelS
     Effect.gen(function* () {
       yield* emit({ kind: "stage", phase })
       const started = Date.now()
-      const events: StageEvent[] = []
+      const trace: LoopStep[] = []
       let reported = false
       const { extraUsage, resolved, ...askAbout } = about ?? {}
       const M = resolved ?? (yield* resolveModel(phase, emit, askAbout))
@@ -375,16 +376,12 @@ export const callsFor = ({ model: modelFor, decision: decisionFor, hat }: ModelS
           })
         })
       const call = { ...options.call, onSend: sending.onSend }
-      return yield* runStageTools(M, messages(M), { ...options, call, onEvent: (e) => events.push(e) }).pipe(
+      return yield* drainToolLoop(runToolLoop(M, messages(M), { ...options, call }), (e) => traceEvent(trace, e)).pipe(
         Effect.tap((r) => report(r, r.usage)),
         Effect.tapError((e) => report({ status: "failed", message: e.message, trace: e.trace }, e.usage, readFault(e))),
         Effect.mapError((e) => new ModelError({ message: e.message, cause: e })),
         Effect.ensuring(
-          Effect.suspend(() =>
-            reported
-              ? Effect.void
-              : report({ status: "cancelled", events }, events.findLast((e) => e.kind === "end")?.usage ?? NO_USAGE),
-          ),
+          Effect.suspend(() => (reported ? Effect.void : report({ status: "cancelled", trace }, traceUsage(trace)))),
         ),
       )
     })

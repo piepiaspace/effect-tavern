@@ -1,6 +1,6 @@
 import { laid } from "../support/perform.ts"
 import assert from "node:assert/strict"
-import { fake, type BoundDecision, type FakeCall, type FakeReply } from "@effect-tavern/provider"
+import { fake, type BoundDecision, type FakeCall, type FakeReply, type ToolResult } from "@effect-tavern/provider"
 import { Effect, Stream } from "effect"
 import { test } from "vite-plus/test"
 import type { Card } from "../src/card.ts"
@@ -84,7 +84,7 @@ test("run_code forwards the live TurnSignal and cancels a pending host call", as
   )
   await entered.promise
   stop.send({ kind: "stop" })
-  const result = await pending
+  const result = await (pending as Promise<ToolResult>)
   await aborted.promise
   assert.equal(result.ok, false)
   if (!result.ok) assert.match(result.message, /cancelled/)
