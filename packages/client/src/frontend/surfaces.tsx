@@ -154,13 +154,12 @@ export const FrontendSandbox = (props: FrontendSandboxProps) => {
   )
 
   // the snapshot and the run in flight go as one: a turn that lands and the draft that wrote it reach the view in the
-  // same frame, the turn first
+  // same frame, the turn first. The reason is the move's that brought the snapshot, told with it and never alone.
   createEffect(
     () => ({ snap: props.snapshot, reason: props.snapshotReason ?? "update", draft: props.draft }),
     (next, prev) => {
       if (!session) return
-      if (next.snap !== prev?.snap || next.reason !== prev.reason)
-        session.pushSnapshot(next.reason, withDraft(next.snap))
+      if (next.snap !== prev?.snap) session.pushSnapshot(next.reason, withDraft(next.snap))
       if (next.draft !== prev?.draft) session.pushDraft(draftNow())
     },
     { defer: true },

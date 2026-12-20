@@ -32,7 +32,7 @@ import {
   storyPlan,
   working,
 } from "../turn-state.ts"
-import { childrenByParent, path } from "../reading-line.ts"
+import { childrenByParent, path, sameLine } from "../reading-line.ts"
 import { registry } from "../atom.ts"
 import { turn } from "../turn.ts"
 import { runInFlight } from "../run-id.ts"
@@ -54,29 +54,46 @@ export const toAbsoluteMediaUrl = (url: string | undefined): string | undefined 
   return new URL(url, window.location.href).href
 }
 
+/** Where a story's head views stand: the committed line, and how the last move of it came about. */
+export interface Settled {
+  readonly story: string
+  readonly nodes: readonly Node[]
+  /** The line stands as it stood while a checkout's guess waits for the server's word. */
+  readonly held: boolean
+  /** `checkout`: this move is a held checkout landing, the head on another version; anything else `update`. */
+  readonly reason: "update" | "checkout"
+}
+
 /**
- * Holds the previous committed branch line while an optimistic checkout is in flight. Views receive its
- * authoritative snapshot only after the server confirms the move.
+ * The line a story's head views stand on, one value per move. A node written pending is its run's, still in flight,
+ * and a checkout's guess (turn.ts) is the client's alone: the views keep the line as it stood until the node lands or
+ * the server's log replaces the guess. The move that releases a held checkout onto another head is the checkout, said
+ * in the same value as the line it lands on, so no reader ever sees the one without the other.
  */
-export const createSettledNodes = (nodes: () => readonly Node[], storyId: () => string): (() => readonly Node[]) => {
-  let lastStory = ""
-  let committed: readonly Node[] = []
-  return createMemo(() => {
-    const sid = storyId()
-    const line = nodes()
-    // a node written pending is its run's, still in flight: views read the line as it stood before it, until it lands
-    const pending = line.at(-1)?.proseStatus === "pending"
-    const next = pending ? line.slice(0, -1) : line
-    if (sid !== lastStory) {
-      lastStory = sid
-      committed = next
-      return next
-    }
-    if (pending) return committed
-    if (isOptimisticCheckout(registry.get(log)) && committed.length > 0) return committed
-    committed = next
-    return next
-  })
+export const createSettled = (nodes: () => readonly Node[], storyId: () => string): (() => Settled) => {
+  const l = read(log)
+  return createMemo<Settled>(
+    (prev) => {
+      const story = storyId()
+      const line = nodes()
+      const pending = line.at(-1)?.proseStatus === "pending"
+      const next = pending ? line.slice(0, -1) : line
+      if (prev?.story !== story) return { story, nodes: next, held: false, reason: "update" }
+      // the same value when nothing moved, the same line when its turns are the same: a log written for anything else
+      // wakes no reader of it
+      const at = (nodes: readonly Node[], held: boolean, reason: Settled["reason"]): Settled => {
+        const kept = sameLine(prev.nodes, nodes) ? prev.nodes : nodes
+        return kept === prev.nodes && held === prev.held && reason === prev.reason
+          ? prev
+          : { story, nodes: kept, held, reason }
+      }
+      if (pending) return at(prev.nodes, prev.held, "update")
+      if (isOptimisticCheckout(l()) && prev.nodes.length > 0) return at(prev.nodes, true, "update")
+      const moved = prev.held && next.at(-1)?.id !== prev.nodes.at(-1)?.id
+      return at(next, false, moved ? "checkout" : "update")
+    },
+    { name: "createSettled" },
+  )
 }
 
 /** The card's pictures as its views' turns and snapshots carry them: one per card, so a turn's entry stays the same. */

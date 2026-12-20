@@ -24,20 +24,17 @@ import { storyCard } from "../card-view.ts"
 import { composition } from "../composition.ts"
 import { stories } from "../library.ts"
 import { path } from "../reading-line.ts"
-import { checkoutTarget, emptyStory, working } from "../turn-state.ts"
+import { emptyStory, working } from "../turn-state.ts"
 import {
   buildNodeSnapshot,
   createReaderDraft,
   createReaderDraftText,
   createReaderLine,
   createReaderStatus,
-  createSettledNodes,
+  createSettled,
   runReaderRpc,
 } from "./snapshot.ts"
 import { FrontendSandbox, sameViews } from "./surfaces.tsx"
-
-const isCheckoutTransition = (prev: Node | undefined, next: Node | undefined): boolean =>
-  Boolean(prev && next && next.id !== prev.id && checkoutTarget() === next.id)
 
 /** Where the reader's story stands as its head views read it, one for the reader. */
 interface ReaderHead {
@@ -49,7 +46,7 @@ interface ReaderHead {
   readonly draft: () => InFlightDraftView | null
   readonly draftText: () => string
   readonly composer: () => { readonly text: string; readonly note: string }
-  /** `checkout` the moment the head moved to the node a checkout asked for, else `update`. */
+  /** `checkout` the move a checkout landed, else `update` (`Settled.reason`). */
   readonly reason: () => "update" | "checkout"
   readonly empty: () => EmptyStory
 }
@@ -61,22 +58,14 @@ const createReaderHead = (nodes: () => readonly Node[]): ReaderHead => {
   const composer = createMemo(() => ({ text: comp().text, note: comp().note }), {
     equals: (a, b) => a.text === b.text && a.note === b.note,
   })
-  const settled = createSettledNodes(nodes, storyId)
-  const node = () => settled().at(-1)
-  let story = ""
-  let prev: Node | undefined
-  const reason = createMemo<"update" | "checkout">(() => {
-    const id = storyId()
-    const next = node()
-    const moved = id === story && isCheckoutTransition(prev, next)
-    story = id
-    prev = next
-    return moved ? "checkout" : "update"
-  })
+  const settled = createSettled(nodes, storyId)
+  const line = createMemo(() => settled().nodes)
+  const node = () => line().at(-1)
+  const reason = createMemo(() => settled().reason)
   return {
     storyId,
     node,
-    line: createReaderLine(settled),
+    line: createReaderLine(line),
     status: createReaderStatus(),
     draft: createReaderDraft(),
     draftText: createReaderDraftText(),

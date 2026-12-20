@@ -85,13 +85,8 @@ export const runPlan = Atom.make<ExecutionPlan | null>(null)
 /** The plan the open story runs: the turn in flight's, frozen, once it has one; else the plan a line sent at the head
  *  would run, as the story's view carries it (runtime library.ts `CardView.plan`). Resolved on the server either way. */
 export const storyPlan = (): StandingPlan | undefined => runPlan() ?? storyCard.current?.plan
-/** Marks an optimistic checkout Log reference so persistent views wait for the server's authoritative state. */
+/** The logs a checkout put up as its guess (turn.ts `checkout`): head views hold their line while one stands, until a
+ *  log the server sent replaces it (frontend snapshot.ts `createSettled`). */
 const optimisticCheckouts = new WeakSet<L.Log<Node>>()
-const checkedOutTo = Atom.make<Id | null>(null)
-export const checkoutTarget = (): Id | null => checkedOutTo()
-export const clearCheckoutTarget = (): void => checkedOutTo.set(() => null)
-export const markOptimisticCheckout = (l: L.Log<Node>): void => {
-  optimisticCheckouts.add(l)
-  checkedOutTo.set(() => l.head)
-}
+export const markOptimisticCheckout = (l: L.Log<Node>): void => void optimisticCheckouts.add(l)
 export const isOptimisticCheckout = (l: L.Log<Node>): boolean => optimisticCheckouts.has(l)
