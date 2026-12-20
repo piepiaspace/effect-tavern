@@ -260,8 +260,8 @@ export const ChatPage = () => {
                   role="img"
                   aria-label={modeLabel()}
                 >
-                  <Show when={m() === "agent"} fallback={<Write aria-hidden="true" />}>
-                    <Tool aria-hidden="true" />
+                  <Show when={m() === "agent"} fallback={<Write trigger="none" aria-hidden="true" />}>
+                    <Tool trigger="none" aria-hidden="true" />
                   </Show>
                 </span>
               )}

@@ -324,7 +324,6 @@ main.chat-flow {
     }
     &[data-mode="agent"] {
       color: var(--brand);
-      background: var(--alpha-1);
     }
   }
 }
