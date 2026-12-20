@@ -122,6 +122,7 @@ export const putAt = (
   value: Schema.Json | undefined,
   pointer: string,
   next: Schema.Json | undefined,
+  resolved?: (string | number)[],
 ): Schema.Json | undefined => {
   const go = (at: Schema.Json | undefined, segs: readonly string[], done: string): Schema.Json | undefined => {
     if (!segs.length) return next
@@ -132,6 +133,7 @@ export const putAt = (
       if (i < 0) throw new RangeError(`${here}: no entry has the id ${seg}; append with ${done}/-`)
       if (i > at.length || (i === at.length && rest.length))
         throw new RangeError(`${here}: not an index of an array of ${at.length}`)
+      resolved?.push(i)
       const inner = go(at[i], rest, here)
       const copy = [...at]
       if (inner === undefined) copy.splice(i, 1)
@@ -140,6 +142,7 @@ export const putAt = (
     }
     if (at !== undefined && !isObject(at)) throw new RangeError(`${done || "/"}: holds no fields`)
     const obj: Record<string, Schema.Json> = Object.fromEntries(Object.entries(at ?? {}))
+    resolved?.push(seg)
     const inner = go(obj[seg], rest, here)
     if (inner === undefined) delete obj[seg]
     else obj[seg] = inner

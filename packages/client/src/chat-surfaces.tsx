@@ -2,14 +2,14 @@ import type { ReceiptStanding, ReceiptView } from "@effect-tavern/runtime/src/ca
 import type { PlannedWrite } from "@effect-tavern/runtime/src/catalog/writes.ts"
 import type { ChatLiveToolCall } from "@effect-tavern/runtime/src/chat-protocol.ts"
 import { Button } from "@ui-sdk/solid/button"
-import { createEffect, createMemo, createSignal, Match, Show, Switch } from "solid-js"
+import { createContext, useContext, createEffect, createMemo, createSignal, Match, Show, Switch } from "solid-js"
 import { registry } from "./atom.ts"
 import { editCard } from "./pages.ts"
 import { activeOf, tabs } from "./tab-state.ts"
 import { fetchCards, undoReceipt } from "./wire.ts"
 import { readReceipt, readDraft, applyDraft } from "./chat-wire.ts"
 import { answer, type Ask } from "./chat-state.ts"
-import { describe } from "./chat-activity.ts"
+import { describe, type retiredDrafts } from "./chat-activity.ts"
 import { Changes, changesOf, type Change } from "./chat-diff.tsx"
 import { named, ToolIcon, useNames } from "./chat-trace.tsx"
 import { Code } from "./code.tsx"
@@ -223,24 +223,29 @@ export const ReceiptCard = (props: Artifact) => {
 }
 
 type Preview = { changes: readonly Change[]; card: unknown }
+export const DraftHistory = createContext<() => ReturnType<typeof retiredDrafts>>(() => new Map())
 export const DraftCard = (props: Artifact) => {
+  const history = useContext(DraftHistory)
+  const [missing, setMissing] = createSignal(false)
+  const retired = () => history().get(props.id) ?? (missing() ? "withdrawn" : undefined)
+  const gone = (error: unknown) => {
+    if (!(error instanceof Error && "code" in error && error.code === "not-found")) return false
+    setMissing(true)
+    return true
+  }
   const [preview, setPreview] = createSignal<Preview>()
   const load = async () => {
     try {
       const view = await readDraft(props.id)
       setPreview({ changes: changesOf(view.changes), card: view.card })
-    } catch {
-      notify.error(t("common.loadFailed"))
+    } catch (error) {
+      if (!gone(error)) notify.error(t("common.loadFailed"))
     }
   }
   // The draft body can be stored apart, but even then the validated input is on the call.
   const names = useNames()
-  const input = () =>
-    props.call.input as { summary: string; card?: { title?: string; id: string }; edit?: { card: string } }
-  const title = () => {
-    const { card, edit } = input()
-    return card?.title || card?.id || (edit && (names("card", edit.card) ?? edit.card)) || t("chain.draft")
-  }
+  const input = () => props.call.input as { summary: string; edit?: unknown }
+  const title = () => describe(props.call, names).object ?? t("chain.draft")
   return (
     <div class="chat-draft">
       <div class="row title">
@@ -248,33 +253,41 @@ export const DraftCard = (props: Artifact) => {
           <ToolIcon name="cards_draft" />
         </span>
         <strong data-selectable>{title()}</strong>
-        <span class="state">{t(input().edit ? "trace.editCard" : "trace.newCard")}</span>
+        <span class="state">
+          {retired() === "replaced"
+            ? t("chain.replaced")
+            : retired() === "withdrawn"
+              ? t("chain.withdrawn")
+              : t(input().edit ? "trace.editCard" : "trace.newCard")}
+        </span>
       </div>
-      <p data-selectable>{input().summary}</p>
-      <div class="row choices">
-        <Button class="btn sm ghost preview" pendingAnnouncement={t("common.loading")} onClick={load}>
-          {t("chain.preview")}
-        </Button>
-        <OpenDraft id={props.id} />
-      </div>
-      <Drawer open={preview() !== undefined} onClose={() => setPreview(undefined)} label={title()}>
-        <div class="drawer-head">
-          <h3>{title()}</h3>
-          <span class="spacer" />
-          <Button class="icon sm" aria-label={t("common.close")} onClick={() => setPreview(undefined)}>
-            <Close />
+      <Show when={!retired()}>
+        <p data-selectable>{input().summary}</p>
+        <div class="row choices">
+          <Button class="btn sm ghost preview" pendingAnnouncement={t("common.loading")} onClick={load}>
+            {t("chain.preview")}
           </Button>
+          <OpenDraft id={props.id} gone={gone} />
         </div>
-        <div class="drawer-body scroller draft-preview">
-          <Show when={preview()}>
-            {(p) => (
-              <Show when={p().changes.length} fallback={<Code chrome={false} lang="yaml" text={outline(p().card)} />}>
-                <Changes changes={p().changes} />
-              </Show>
-            )}
-          </Show>
-        </div>
-      </Drawer>
+        <Drawer open={preview() !== undefined} onClose={() => setPreview(undefined)} label={title()}>
+          <div class="drawer-head">
+            <h3>{title()}</h3>
+            <span class="spacer" />
+            <Button class="icon sm" aria-label={t("common.close")} onClick={() => setPreview(undefined)}>
+              <Close />
+            </Button>
+          </div>
+          <div class="drawer-body scroller draft-preview">
+            <Show when={preview()}>
+              {(p) => (
+                <Show when={p().changes.length} fallback={<Code chrome={false} lang="yaml" text={outline(p().card)} />}>
+                  <Changes changes={p().changes} />
+                </Show>
+              )}
+            </Show>
+          </div>
+        </Drawer>
+      </Show>
     </div>
   )
 }
@@ -287,7 +300,7 @@ const report = (error: unknown) =>
         : "common.actionFailed",
     ),
   )
-const openDraft = async (id: string) => {
+const openDraft = async (id: string, failed: (error: unknown) => void) => {
   const tab = activeOf(registry.get(tabs))
   const current = () => tab.id === registry.get(tabs).active
   const { draft, stale } = await readDraft(id)
@@ -305,15 +318,20 @@ const openDraft = async (id: string) => {
     await show(card, receipt?.receipt.id)
   }
   if (!draft.base) return apply()
-  ask(t("chat.applyDraft", { card: draft.base.card }), () => void apply().catch(report), "chat.openDraft", "primary")
+  ask(t("chat.applyDraft", { card: draft.base.card }), () => void apply().catch(failed), "chat.openDraft", "primary")
 }
 
-export const OpenDraft = (props: { id: string }) => (
-  <Button
-    class="btn sm self-start"
-    pendingAnnouncement={t("common.loading")}
-    onClick={() => openDraft(props.id).catch(report)}
-  >
-    {t("chat.openDraft")}
-  </Button>
-)
+export const OpenDraft = (props: { id: string; gone?: (error: unknown) => boolean }) => {
+  const failed = (error: unknown) => {
+    if (!props.gone?.(error)) report(error)
+  }
+  return (
+    <Button
+      class="btn sm self-start"
+      pendingAnnouncement={t("common.loading")}
+      onClick={() => openDraft(props.id, failed).catch(failed)}
+    >
+      {t("chat.openDraft")}
+    </Button>
+  )
+}

@@ -33,6 +33,8 @@ import { TurnView } from "./chat-turn.tsx"
 import { ChatFault } from "./chat-fault.tsx"
 import { chatFollow } from "./chat-follow.ts"
 import { ChatWaiting } from "./chat-thought-chain.tsx"
+import { DraftHistory } from "./chat-surfaces.tsx"
+import { retiredDrafts } from "./chat-activity.ts"
 import { openRename } from "./dialogs.tsx"
 import { openStory, reached } from "./pages.ts"
 import { select } from "./tabs.ts"
@@ -230,6 +232,7 @@ export const ChatPage = () => {
   }
   const liveTurn = () => lv()?.view.turn ?? null
   const liveId = createMemo(() => liveTurn()?.id)
+  const retired = createMemo(() => retiredDrafts(turns().map((n) => (liveId() === n.id ? liveTurn()! : n))))
   const versions = (n: ChatTurn): readonly ChatTurn[] => {
     const c = h()
     return c ? L.children(c.log, n.parent).filter((s) => s.status !== "pending" || s.id === n.id) : [n]
@@ -342,29 +345,31 @@ export const ChatPage = () => {
                 </Show>
               }
             >
-              <For each={turns()} keyed={(n) => `${h()?.id}/${n.id}`}>
-                {(n) => {
-                  const mine = () => (liveId() === n().id ? liveTurn()! : n())
-                  return (
-                    <TurnView
-                      turn={mine()}
-                      comparing={comparing(n())}
-                      toggleCompare={() => compare(n())}
-                      onExpand={scroll.pause}
-                      follow={() => {
-                        setCompared(undefined)
-                        scroll.follow()
-                      }}
-                      conv={h()!.id}
-                      agent={h()!.settings.mode === "agent"}
-                      versions={versions(n())}
-                      live={liveId() === n().id}
-                      busy={going()}
-                      asks={asks()}
-                    />
-                  )
-                }}
-              </For>
+              <DraftHistory value={retired}>
+                <For each={turns()} keyed={(n) => `${h()?.id}/${n.id}`}>
+                  {(n) => {
+                    const mine = () => (liveId() === n().id ? liveTurn()! : n())
+                    return (
+                      <TurnView
+                        turn={mine()}
+                        comparing={comparing(n())}
+                        toggleCompare={() => compare(n())}
+                        onExpand={scroll.pause}
+                        follow={() => {
+                          setCompared(undefined)
+                          scroll.follow()
+                        }}
+                        conv={h()!.id}
+                        agent={h()!.settings.mode === "agent"}
+                        versions={versions(n())}
+                        live={liveId() === n().id}
+                        busy={going()}
+                        asks={asks()}
+                      />
+                    )
+                  }}
+                </For>
+              </DraftHistory>
               <Show when={out()}>
                 {(o) => (
                   <section class="chat-turn outgoing">

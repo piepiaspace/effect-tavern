@@ -304,7 +304,7 @@ export type PlannedWrite = typeof PlannedWrite.Type
 
 /** A write that names one place twice, or a place and another inside it, would have its later change stand silently
  *  over the earlier: refused, naming the pair. */
-const overlapping = (op: OpPath, paths: readonly string[]) => {
+export const overlapping = (op: OpPath, paths: readonly string[]) => {
   for (const [i, b] of paths.entries())
     for (const a of paths.slice(0, i)) {
       const [outer, inner] = b.startsWith(`${a}/`) ? [a, b] : [b, a]

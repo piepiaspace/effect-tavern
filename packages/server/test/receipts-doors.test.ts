@@ -87,6 +87,7 @@ test("receipts listed and undone over HTTP and on the command line; a draft open
     )
     const opened = await call("POST", `/drafts/${draft.id}/open`)
     assert.equal(opened.body.card, "lantern")
+    assert.equal((await call("DELETE", `/drafts/${draft.id}`)).status, 409)
     assert.equal((await call("POST", `/drafts/${draft.id}/open`)).status, 409)
     assert.equal((await call("GET", "/drafts/d-nothing")).status, 404)
 
@@ -112,7 +113,8 @@ test("receipts listed and undone over HTTP and on the command line; a draft open
     }
     assert.ok((await drafts("list")).some((d: CardDraft) => d.id === second.id))
     assert.equal((await drafts("view", second.id)).card.id, "harbour")
-    assert.equal((await drafts("open", second.id)).card, "harbour")
+    assert.notEqual((await cli(["drafts", "drop", draft.id, "--json"], dir)).code, 0)
+    assert.equal((await drafts("view", draft.id)).draft.openedCard, "lantern")
     assert.deepEqual(await drafts("drop", second.id), { ok: true })
     assert.ok(!(await drafts("list")).some((d: CardDraft) => d.id === second.id))
     const list = await cli(["receipts", "--target", "routing"], dir)

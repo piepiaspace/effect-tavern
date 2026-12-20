@@ -82,6 +82,7 @@ runBrowserFixture(async ({ check }) => {
       return Response.json({ code: "no-model", message: "missing" }, { status: 409 })
     }
     if (input === "/api/chats/1") return new Response(null, { status: 404 })
+    if (input === "/api/drafts/d2") return Response.json({ code: "not-found", message: "gone" }, { status: 404 })
     return Response.json([])
   })
   registry.set(tabs, { list: [{ id: 0, chat: id, story: null, card: null, page: "chat", under: [] }], active: 0 })
@@ -225,6 +226,37 @@ runBrowserFixture(async ({ check }) => {
     check(gap() < 2, `seed ${seed} returns to the live edge`)
   }
   check(answers.length === 52, "each question answered once")
+  const save = (id: string, prior?: string) => ({
+    type: "tool-call" as const,
+    call: {
+      name: tool.name,
+      toolCallId: id,
+      status: "completed" as const,
+      draftId: id,
+      input: { summary: "Saved", ...(prior ? { edit: { draft: prior } } : { card: { id: "lamp" } }) },
+      output: {
+        storage: "inline" as const,
+        value: { draft: { title: "Lamp", card: "lamp" }, ...(prior && { replaced: prior }) },
+      },
+    },
+  })
+  registry.set(live, {
+    runId,
+    asks: [],
+    view: { turn: { ...pending, steps: [{ parts: [save("d1"), save("d2", "d1")] }] } },
+  })
+  await frame()
+  check(
+    element(".chat-draft .state")?.textContent === t("chain.replaced") &&
+      document.querySelectorAll(".chat-draft .preview").length === 1,
+    "only the latest revision offers a preview",
+  )
+  check(element(".chat-draft:last-child strong")?.textContent === "Lamp", "the revision names its card")
+  element(".chat-draft .preview").click()
+  check(
+    await until(() => element(".chat-draft:last-child .state")?.textContent === t("chain.withdrawn")),
+    "a missing draft retires on preview",
+  )
   registry.set(live, null)
   const grant = {
     conversationId: StoryId.make(10),

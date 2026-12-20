@@ -33,6 +33,7 @@ import {
   Sliders,
   Tool,
   Tree,
+  Trash,
   Write,
 } from "./icons.tsx"
 import { cards, cardTitle, hats, packs, personas, providers } from "./library.ts"
@@ -69,6 +70,7 @@ const ICONS: Record<string, (p: JSX.SvgSVGAttributes<SVGSVGElement>) => JSX.Elem
   cards_read: Card,
   cards_validate: Scales,
   cards_draft: Write,
+  cards_discard: Trash,
   prompt_preview: Tree,
   world_act: Cube,
   world_holds: Cube,

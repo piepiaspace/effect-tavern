@@ -109,7 +109,7 @@ export const draftsCommand = <R>(world: World, hosted: Hosted<R>) => {
           const result = await host.discardDraft(id)
           out(c.json ? JSON.stringify(result) : id)
         }),
-      ).pipe(Command.withDescription("Discard a draft")),
+      ).pipe(Command.withDescription("Discard an unopened draft")),
     ]),
   )
 }

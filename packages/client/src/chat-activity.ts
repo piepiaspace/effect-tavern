@@ -2,7 +2,7 @@
 // from the call's own input and output. The trace's rows, the live status beside the orb and an approval's title all
 // say a call through `describe`, so one call reads the same wherever it shows. No DOM and no words here: verbs and
 // results are dictionary keys, objects are the model's own text or a name the library gives for an id (`Names`).
-import type { ChatLivePart, ChatLiveToolCall } from "@effect-tavern/runtime/src/chat-protocol.ts"
+import type { ChatLivePart, ChatLiveToolCall, ChatLiveStep } from "@effect-tavern/runtime/src/chat-protocol.ts"
 import type { OrbState } from "thinking-orbs/engine"
 import type { Key } from "./i18n.ts"
 
@@ -60,6 +60,27 @@ const card = (v: unknown, names: Names): string | undefined => {
   if (typeof v === "string") return names("card", v) ?? str(v)
   const c = rec(v)
   return str(c["title"]) ?? (str(c["id"]) && (names("card", c["id"] as string) ?? (c["id"] as string)))
+}
+
+export const retiredDrafts = (turns: readonly { steps: readonly ChatLiveStep[] }[]) => {
+  const retired = new Map<string, "replaced" | "withdrawn">()
+  for (const { steps } of turns)
+    for (const { parts } of steps)
+      for (const part of parts) {
+        if (part.type !== "tool-call") continue
+        const c = part.call
+        if (c.status !== "completed") continue
+        const output = c.output?.storage === "inline" ? rec(c.output.value) : {}
+        if (c.name === "cards_draft") {
+          // A large diff can put the output in a blob. A new draft id confirms the edit succeeded.
+          const id = str(output["replaced"]) ?? (c.draftId && str(rec(rec(c.input)["edit"])["draft"]))
+          if (id) retired.set(id, "replaced")
+        } else if (c.name === "cards_discard") {
+          const id = str(output["withdrawn"])
+          if (id) retired.set(id, "withdrawn")
+        }
+      }
+  return retired
 }
 
 const validated = (out: Rec): Pick<Line, "result" | "amiss"> => {
@@ -159,12 +180,18 @@ export const describe = (call: Pick<ChatLiveToolCall, "name" | "input" | "output
       return { orb: "searching", verb: "trace.cardsRead", object: card(i["card"], names) }
     case "cards_validate":
       return { orb: "solving", verb: "trace.cardsValidate", object: card(i["card"], names), ...validated(o) }
+    case "cards_discard":
+      return { orb: "shaping", verb: "trace.cardsDiscard", object: str(i["draft"]) }
     case "cards_draft":
       return {
         orb: "shaping",
         verb: "trace.cardsDraft",
         writing: "trace.cardsDraftWriting",
-        object: card(i["card"] ?? rec(i["edit"])["card"], names),
+        object:
+          str(rec(o["draft"])["title"]) ??
+          str(rec(o["draft"])["card"]) ??
+          card(i["card"] ?? rec(i["edit"])["card"], names) ??
+          str(rec(i["edit"])["draft"]),
         ...(o["ok"] === false && validated(o)),
       }
     case "prompt_preview":

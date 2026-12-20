@@ -1,12 +1,36 @@
 import assert from "node:assert/strict"
+import type { ChatLiveToolCall } from "@effect-tavern/runtime/src/chat-protocol.ts"
 import { test } from "vite-plus/test"
-import { describe, now, type Names } from "../src/chat-activity.ts"
+import { describe, now, retiredDrafts, type Names } from "../src/chat-activity.ts"
 
 const table: Record<string, string> = { "card:ferry": "渡口", "pack:pack-1": "默认写作包" }
 const names: Names = (kind, id) => table[`${kind}:${id}`]
 const inline = (value: unknown) => ({ storage: "inline", value }) as never
 const call = (name: string, input: unknown, output?: unknown, status = "completed") =>
   ({ toolCallId: name, name, input, status, ...(output !== undefined && { output: inline(output) }) }) as never
+
+test("draft history follows successful changes across turns on the chosen branch", () => {
+  const edit = call(
+    "cards_draft",
+    { edit: { draft: "old" } },
+    { draft: { title: "灯铺", card: "lamp" }, replaced: "old" },
+  )
+  assert.equal(describe(edit, names).object, "灯铺")
+  const drop = call("cards_discard", { draft: "new" }, { withdrawn: "new" })
+  assert.equal(describe(drop, names).verb, "trace.cardsDiscard")
+  const turn = (...calls: ChatLiveToolCall[]) => ({
+    steps: [{ parts: calls.map((call) => ({ type: "tool-call" as const, call })) }],
+  })
+  const first = turn(edit, call("cards_draft", { edit: { draft: "new" } }, { ok: false }))
+  assert.deepEqual(
+    [...retiredDrafts([first, turn(drop)])],
+    [
+      ["old", "replaced"],
+      ["new", "withdrawn"],
+    ],
+  )
+  assert.deepEqual([...retiredDrafts([first])], [["old", "replaced"]])
+})
 
 test("a call names what it touches by the library's name, and what came of it", () => {
   assert.deepEqual(describe(call("cards_read", { card: "ferry" }), names), {

@@ -21,12 +21,13 @@ import {
   Change,
   diffValues,
   JsonPointer,
+  pointerOf,
   putAt,
   snapshotHash,
   type ReceiptView,
 } from "./receipt.ts"
 import { DraftId, readDraft } from "./shelved-world.ts"
-import { CardDraft, receiptView, replaceTarget, writePorts } from "./writes.ts"
+import { CardDraft, overlapping, receiptView, replaceTarget, writePorts } from "./writes.ts"
 
 const refused = (op: "cards.list" | "cards.read" | "cards.draft" | "cards.discard", message: string) =>
   Effect.fail(new CapabilityError({ capability: "cards", code: "rejected", message: `${op}: ${message}` }))
@@ -215,14 +216,18 @@ export const cardsDraftOp = /* @__PURE__ */ defineOp({
       let raw: Json
       if (edit) {
         let patched = from
+        const paths: string[] = []
         edit.set.forEach(({ path, value }, i) => {
           try {
-            patched = putAt(patched, path, value)
+            const resolved: (string | number)[] = []
+            patched = putAt(patched, path, value, resolved)
+            paths.push(pointerOf(resolved))
           } catch (e) {
             refuse(`edit.set.${i}`, e instanceof Error ? e.message : String(e))
           }
         })
         if (problems.length) return answer()
+        yield* overlapping("cards.draft", paths)
         if (!isCard(patched)) {
           refuse("edit.set", "the edit leaves no card: a card is an object")
           return answer()

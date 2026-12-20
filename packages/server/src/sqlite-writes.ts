@@ -316,9 +316,12 @@ export const writeStore = (db: Database) => {
         void q("update card_draft set opened_at=?, opened_card=? where id=? and opened_at is null").run(at, card, id),
       /** A draft thrown away, its card with it when nothing else names it. */
       del: (id: string): boolean => {
-        const r = one("select hash from card_draft where id = ?", id)
+        const r = one("select hash from card_draft where id = ? and opened_at is null", id)
         if (!r) return false
-        batch(db, [run("delete from card_draft where id=?", id), ...gcHashesSteps([r["hash"] as string], 0)])
+        batch(db, [
+          run("delete from card_draft where id=? and opened_at is null", id),
+          ...gcHashesSteps([r["hash"] as string], 0),
+        ])
         return true
       },
     },

@@ -106,7 +106,22 @@ const ownerWrites = (lib: Pick<Library, "ports" | "cards" | "sandbox" | "outside
           Effect.tap(({ card }) => lib.outside.live.announce([{ kind: "card", id: card }])),
         ),
       ),
-    discard: (id: string) => run(Effect.flatMap(ports(), (p) => p.drafts.discard(id))),
+    discard: (id: string) =>
+      run(
+        Effect.gen(function* () {
+          const { drafts } = yield* ports()
+          if (yield* drafts.discard(id)) return true
+          if (yield* drafts.get(id))
+            return yield* Effect.fail(
+              new CapabilityError({
+                capability: "cards",
+                code: "conflict",
+                message: "The draft has already been opened.",
+              }),
+            )
+          return false
+        }),
+      ),
   }
 }
 

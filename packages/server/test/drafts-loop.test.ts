@@ -63,6 +63,20 @@ test("a draft is listed, read, previewed and played by its id, revised in place 
     assert.match(both.body.message, /a card or a draft, not both/)
 
     // a fix is an edit of the draft, pointing into it as drafted: the new draft takes its place
+    for (const path of ["/fiction/0/text", "/fiction/0"]) {
+      const clash = await call("cards.draft", {
+        summary: "duplicate",
+        edit: {
+          draft: id,
+          set: [
+            { path: "/fiction/keeper/text", value: "a" },
+            { path, value: "b" },
+          ],
+        },
+      })
+      assert.equal(clash.status, 400)
+      assert.match(clash.body.message, /named twice|lies inside/)
+    }
     const revised = await call("cards.draft", {
       edit: { draft: id, set: [{ path: "/fiction/keeper/text", value: "掌柜在擦第二盏铜灯。" }] },
       summary: "掌柜擦第二盏灯",
