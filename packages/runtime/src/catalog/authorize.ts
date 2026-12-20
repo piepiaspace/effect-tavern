@@ -11,15 +11,17 @@ import { Surface, type CatalogOp, type OpContext, type SideEffectProfile } from 
 export const Verdict = Schema.Literals(["allow", "ask", "deny"])
 export type Verdict = typeof Verdict.Type
 
-/** The side effects a scope weighs (`idempotent` describes a write, it adds no risk). */
-export type Risk = Exclude<keyof SideEffectProfile, "idempotent">
-const RISKS: readonly Risk[] = [
+/** The side effects a scope weighs (`idempotent` describes a write, it adds no risk): what a person asked is told the
+ *  call would do, by its code (a client words it). */
+export const Risk = Schema.Literals([
   "readsPrivateTranscript",
   "spendsModel",
   "externalNetwork",
   "mutatesAsset",
   "destructive",
-]
+])
+export type Risk = typeof Risk.Type
+const RISKS: readonly Exclude<keyof SideEffectProfile, "idempotent">[] = Risk.literals
 const RANK: Readonly<Record<Verdict, number>> = { allow: 0, ask: 1, deny: 2 }
 
 /** The three scopes a player picks (只读探索 / 创作与试跑 / 系统管理), each a verdict per side effect. An operation with no
@@ -77,10 +79,13 @@ export type Authority =
   | { readonly kind: "owner" }
   | { readonly kind: "scope"; readonly scope: Effect.Effect<ChatScopePreset> }
 
-/** A call as the guard reads it: the operation's context, the caller's authority, the surface's own id for the call. */
+/** A call as the guard reads it: the operation's context, the caller's authority, the surface's own id for the call,
+ *  and who is asked when the scope says ask: a surface with a person behind it lends one (a conversation's run puts
+ *  the question on its run gate, run-gate.ts); none, and nobody can say yes: fail closed. */
 export interface CallContext extends OpContext {
   readonly authority: Authority
   readonly callId?: string
+  readonly approvals?: Approvals
 }
 
 /** What a person is asked to approve. */
@@ -96,16 +101,13 @@ export interface ApprovalRequest {
 }
 export type ApprovalDecision = { readonly approved: true } | { readonly approved: false; readonly reason?: string }
 
-/** The approval seam: a surface with a person behind it provides one (a conversation's run parks the request where its
- *  view shows it, and resolves on the player's answer or the run's stop). With none, nobody can say yes: fail closed. */
+/** The approval seam (`CallContext.approvals`): the person's answer, or a refusal with its reason. */
 export interface Approvals {
   readonly request: (request: ApprovalRequest) => Effect.Effect<ApprovalDecision>
 }
-export const ApprovalsRef: Context.Reference<Approvals> = Context.Reference("tavern/catalog/Approvals", {
-  defaultValue: (): Approvals => ({
-    request: () => Effect.succeed({ approved: false, reason: "no one is there to approve it" }),
-  }),
-})
+const NOBODY: Approvals = {
+  request: () => Effect.succeed({ approved: false, reason: "no one is there to approve it" }),
+}
 
 /** One call as the audit keeps it; `status` in the words a conversation's tool call keeps (chat.ts). */
 export const AuditEntry = Schema.Struct({
@@ -186,7 +188,7 @@ export const authorizeAndAudit = <A, R>(
       )
     let approved: boolean | undefined
     if (first.verdict === "ask") {
-      const decision = yield* (yield* ApprovalsRef).request({
+      const decision = yield* (call.approvals ?? NOBODY).request({
         op: op.name,
         title: op.title,
         effects: op.effects,

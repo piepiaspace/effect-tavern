@@ -1,6 +1,6 @@
 // What a tool loop calls (tool-loop.ts): a description, an input schema the SDK checks a call against, and the code
-// that answers. The tavern's own tools declare an Effect Schema (`loopTool`, later generated from the capability
-// catalog); a foreign tool, an MCP server's, arrives with its JSON Schema in hand (`jsonTool`).
+// that answers. A tool declares an Effect Schema the SDK checks (`loopTool`), or JSON Schema checked by whoever answers
+// (`jsonTool`): a foreign tool, an MCP server's, and a catalog operation of the runtime, which decodes exactly itself.
 import { jsonSchema, type FlexibleSchema, type JSONSchema7 } from "ai"
 import { Effect, Option, type Schema } from "effect"
 import { standard } from "./call.ts"
@@ -62,22 +62,27 @@ export const toolResultOutput = (result: ToolResult): { type: "text" | "error-te
 
 const message = (e: unknown) => (e instanceof Error ? e.message : String(e))
 
-/** A tool that is not ours: its schema is the server's JSON Schema, checked by the server, and its failures are the
- *  server's. A throw (a refused connection, a dead server) is a `tool_failed` result the model reads, never a failed run;
- *  `timeoutMs` holds a slow one to a deadline. */
+/** A tool whose schema is JSON Schema, checked by whoever answers it: a foreign server's (MCP), or the tavern's own
+ *  catalog operation (runtime catalog/surfaces.ts), which decodes its input exactly itself. A promise that rejects (a
+ *  refused connection, a dead server) is a `tool_failed` result the model reads, never a failed run; `timeoutMs`
+ *  holds a slow one to a deadline. An Effect answers as it is. */
 export const jsonTool = (spec: {
   readonly description: string
   readonly inputSchema: JSONSchema7
   readonly timeoutMs?: number
   readonly probe?: boolean
-  readonly execute: (input: unknown, context: ToolContext) => Promise<ToolResult>
+  readonly execute: (input: unknown, context: ToolContext) => Promise<ToolResult> | Effect.Effect<ToolResult>
 }): LoopTool => ({
   description: spec.description,
   inputSchema: jsonSchema(spec.inputSchema),
   ...(spec.timeoutMs !== undefined && { timeoutMs: spec.timeoutMs }),
   ...(spec.probe !== undefined && { probe: spec.probe }),
-  execute: (input, context) =>
-    spec.execute(input, context).catch((e): ToolResult => ({ ok: false, code: "tool_failed", message: message(e) })),
+  execute: (input, context) => {
+    const out = spec.execute(input, context)
+    return Effect.isEffect(out)
+      ? out
+      : out.catch((e): ToolResult => ({ ok: false, code: "tool_failed", message: message(e) }))
+  },
 })
 
 const link = (from: AbortSignal, to: AbortController) => {

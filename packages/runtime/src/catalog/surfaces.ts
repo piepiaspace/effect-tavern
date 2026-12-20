@@ -2,6 +2,7 @@
 // tool and its call result, a tool for the conversation's tool loop, Code Mode's `host.*` declarations and the bridge
 // calls behind them, a WebMCP descriptor. A surface frames; the call itself is execute.ts, the same guard and the same
 // schemas everywhere.
+import { jsonTool, type LoopTool, type ToolResult } from "@effect-tavern/provider/src/tools.ts"
 import { Effect, Schema, SchemaRepresentation } from "effect"
 import type { ChatToolGroup } from "../chat.ts"
 import { CapabilityError } from "../capabilities/env.ts"
@@ -117,52 +118,42 @@ export const mcpCallResult = (outcome: Executed | CapabilityError): McpCallToolR
 
 // ── The conversation's tool loop ────────────────────────────────────────────────────────────────────────────────────
 
-/** A tool's result as the loop hands it back to the model (provider stage-tool.ts `ToolResult`'s shape), with the
- *  receipt a write left for the call's fact. */
-export type LoopToolResult =
-  | { readonly ok: true; readonly value: Schema.Json; readonly receiptId?: string }
-  | { readonly ok: false; readonly code: string; readonly message: string }
-
-/** A catalog operation as the provider's tool loop takes it: a provider-safe name, what to tell the model, the JSON
- *  Schema of its parameters, and an execute that decodes, authorizes, runs and encodes. It never fails: a refusal or an
- *  error is a result the model reads (its message masked and defanged), an interruption interrupts. */
-export interface LoopTool {
-  readonly name: string
-  /** The catalog operation it calls (`docs.search` for `docs_search`). */
-  readonly op: string
-  readonly description: string
-  readonly inputSchema: JsonSchema
-  readonly execute: (input: unknown, call: { readonly toolCallId: string }) => Effect.Effect<LoopToolResult>
-}
-
-/** The loop's tools over `ops`, bound to the context they are made in (the models, the sandbox, the approval seam and
- *  the audit the conversation provides): each call is `execute` under `call` with the tool call's id, its scope read
- *  at that moment. */
+/** The loop's tools over `ops`, by their provider-safe names (provider tools.ts `LoopTool`), bound to the context they
+ *  are made in (the models, the sandbox, the audit the conversation provides) and to `call`: each call is `execute`
+ *  under it with the tool call's id, its scope read at that moment and a person asked through `call.approvals`. A
+ *  tool never fails: a refusal or an error is a result the model reads (its message masked and defanged; a refusal
+ *  coded `denied`, which the loop keeps as a denied call), the receipt a write left rides the result's `detail`. */
 export const loopTools = <R>(
   ops: readonly AnyOp[],
   call: Omit<CallContext, "callId" | "surface">,
-): Effect.Effect<readonly LoopTool[], never, R> =>
+): Effect.Effect<Readonly<Record<string, LoopTool>>, never, R> =>
   Effect.map(Effect.context<R>(), (context) =>
-    ops.map((op): LoopTool => ({
-      name: wireToolName(op.name),
-      op: op.name,
-      description: op.description,
-      inputSchema: toolInputSchema(op),
-      execute: (input, { toolCallId }) =>
-        Effect.provideContext(
-          execute<R>(op, input, { ...call, surface: "chat", callId: toolCallId }).pipe(
-            Effect.map(({ output, receiptId }): LoopToolResult => ({
-              ok: true,
-              value: output,
-              ...(receiptId !== undefined && { receiptId }),
-            })),
-            Effect.catch((e): Effect.Effect<LoopToolResult> =>
-              Effect.succeed({ ok: false, code: e.code, message: untrustedForModel(e.message) }),
+    Object.fromEntries(
+      ops.map((op): [string, LoopTool] => [
+        wireToolName(op.name),
+        jsonTool({
+          description: op.description,
+          inputSchema: toolInputSchema(op) as never,
+          execute: (input, { toolCallId }) =>
+            Effect.provideContext(
+              execute<R>(op, input, { ...call, surface: "chat", callId: toolCallId }).pipe(
+                Effect.map(
+                  ({ output, receiptId }): ToolResult => ({
+                    ok: true,
+                    value: output,
+                    ...(receiptId !== undefined && { detail: { receiptId } }),
+                  }),
+                ),
+                Effect.catch(
+                  (e): Effect.Effect<ToolResult> =>
+                    Effect.succeed({ ok: false, code: e.code, message: untrustedForModel(e.message) }),
+                ),
+              ),
+              context,
             ),
-          ),
-          context,
-        ),
-    })),
+        }),
+      ]),
+    ),
   )
 
 // ── Code Mode ───────────────────────────────────────────────────────────────────────────────────────────────────────

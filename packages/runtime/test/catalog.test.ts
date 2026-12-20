@@ -1,10 +1,10 @@
 // The catalog (catalog/): one list of operations, every surface derived from it, every call through one guard.
 import { describe, expect, it } from "@effect/vitest"
+import { runTool } from "@effect-tavern/provider/src/tools.ts"
 import { Effect, Exit, Fiber, Ref, Schema } from "effect"
 import { CapabilityError } from "../src/capabilities/env.ts"
 import type { ChatScopePreset } from "../src/chat.ts"
 import {
-  ApprovalsRef,
   AuditRef,
   SCOPES,
   verdictFor,
@@ -146,15 +146,19 @@ describe("the surfaces", () => {
     Effect.gen(function* () {
       const runs = { n: 0 }
       const op = probe({}, runs)
-      const [tool] = yield* loopTools<never>([op], {
+      const tools = yield* loopTools<never>([op, { ...probe({ mutatesAsset: true }, runs), name: "cards.write" }], {
         authority: { kind: "scope", scope: Effect.succeed("readonly") },
         ports: {},
       })
-      expect(tool).toMatchObject({ name: "cards_probe", op: "cards.probe" })
-      const good = yield* tool.execute({ n: 2 }, { toolCallId: "t1" })
+      expect(Object.keys(tools)).toEqual(["cards_probe", "cards_write"])
+      const context = { step: 0, maxSteps: 1, signal: new AbortController().signal }
+      const good = yield* runTool(tools["cards_probe"], { n: 2 }, { ...context, toolCallId: "t1" })
       expect(good).toEqual({ ok: true, value: { doubled: 4 } })
-      const bad = yield* tool.execute({ n: "x" }, { toolCallId: "t2" })
+      const bad = yield* runTool(tools["cards_probe"], { n: "x" }, { ...context, toolCallId: "t2" })
       expect(bad).toMatchObject({ ok: false, code: "rejected" })
+      // the scope refuses a write: a result coded denied, which the loop keeps as a denied call
+      const refused = yield* runTool(tools["cards_write"], { n: 1 }, { ...context, toolCallId: "t3" })
+      expect(refused).toMatchObject({ ok: false, code: "denied" })
       expect(runs.n).toBe(1)
     }),
   )
@@ -229,10 +233,14 @@ describe("the guard", () => {
       expect(closed.log).toMatchObject([{ verdict: "ask", approved: false, status: "denied" }])
       const asked: ApprovalRequest[] = []
       const approved = yield* audited(
-        execute(op, { n: 3 }, { ...scoped(Effect.succeed("readonly")), callId: "c1" }).pipe(
-          Effect.provideService(ApprovalsRef, {
-            request: (r) => Effect.sync(() => (asked.push(r), { approved: true as const })),
-          }),
+        execute(
+          op,
+          { n: 3 },
+          {
+            ...scoped(Effect.succeed("readonly")),
+            callId: "c1",
+            approvals: { request: (r) => Effect.sync(() => (asked.push(r), { approved: true as const })) },
+          },
         ),
       )
       expect(Exit.isSuccess(approved.exit)).toBe(true)
@@ -255,15 +263,13 @@ describe("the guard", () => {
         yield* Ref.set(scope, "readonly")
         // now it asks; the player answers yes: it runs
         const yes = { request: () => Effect.succeed({ approved: true as const }) }
-        const asked = yield* Effect.exit(execute(op, { n: 1 }, call).pipe(Effect.provideService(ApprovalsRef, yes)))
+        const asked = yield* Effect.exit(execute(op, { n: 1 }, { ...call, approvals: yes }))
         expect(Exit.isSuccess(asked)).toBe(true)
         // a write: workspace asks; while the person is asked the scope drops to readonly, which denies writes
         const write = probe({ mutatesAsset: true }, runs)
         yield* Ref.set(scope, "workspace")
         const lowering = { request: () => Effect.as(Ref.set(scope, "readonly"), { approved: true as const }) }
-        const late = yield* Effect.exit(
-          execute(write, { n: 1 }, call).pipe(Effect.provideService(ApprovalsRef, lowering)),
-        )
+        const late = yield* Effect.exit(execute(write, { n: 1 }, { ...call, approvals: lowering }))
         expect(String(late)).toContain("which the readonly scope no longer allows")
         expect(runs.n).toBe(2)
       }),
