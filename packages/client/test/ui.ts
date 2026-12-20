@@ -11,6 +11,8 @@ import { availableParallelism, tmpdir } from "node:os"
 import { join, resolve } from "node:path"
 import { deflateSync } from "node:zlib"
 import { fake, type FakeCall } from "@effect-tavern/provider"
+import { snapshotHash } from "@effect-tavern/runtime/src/catalog/receipt.ts"
+import { PersonaId } from "@effect-tavern/runtime/src/ids.ts"
 import { defaultAnswer, readStage } from "@effect-tavern/runtime/support/script.ts"
 import { bunPreparePure } from "@effect-tavern/runtime/support/sandbox.ts"
 import { parseCard } from "@effect-tavern/runtime/support/author.ts"
@@ -324,6 +326,7 @@ export const FINE =
 export const hosts: Partial<Record<string, FixtureSetup>> = {}
 
 const fixtures: FixtureEntry[] = [
+  ["test/outside.tsx", () => "MCP permissions, approvals, focus, live changes and chat actions"],
   ["test/controls.tsx", (s) => `the controls and dialogs answer the agent bridge, ${s.length} still on the page`],
   [
     "test/checkpoint-editors.tsx",
@@ -396,6 +399,53 @@ const fixtures: FixtureEntry[] = [
     (s) => `the system's back steps out of layers, pages, a settings detail and an edit, in ${s.length} pushed entries`,
   ],
   ["test/swipe.tsx", () => "a swipe steps back, opens the drawer and leaves a workspace, and yields where it should"],
+  [
+    "test/chat.tsx",
+    () => "free chat opens from home, asks before writing and compares branches against SQLite",
+    [FINE],
+    () => {
+      const data = openData(":memory:")
+      const persona = { id: PersonaId.make("keeper"), name: "Keeper", text: "At the harbor." }
+      const write = {
+        target: { kind: "persona", id: persona.id },
+        revision: snapshotHash(persona),
+        changes: [{ path: "/name", from: persona.name, to: "Harbor keeper" }],
+        summary: "Rename the keeper",
+      }
+      const draft = {
+        card: {
+          id: "lantern",
+          title: "Lantern keeper",
+          fiction: [{ id: "keeper", text: "She keeps the lamp." }],
+          greetings: [],
+          lore: [],
+          guard: [],
+        },
+        summary: "A lantern keeper",
+      }
+      let step = 0
+      const model = fake(() => {
+        switch (step++) {
+          case 0:
+            return { text: "", toolCalls: [{ name: "receipts_undo", input: { id: "demo" }, id: "undo" }] }
+          case 1:
+            return { text: "First answer" }
+          case 2:
+            return { text: "", toolCalls: [{ name: "config_apply", input: write, id: "rename" }] }
+          case 3:
+            return { text: "", toolCalls: [{ name: "cards_draft", input: draft, id: "draft" }] }
+          default:
+            return { text: "Second answer" }
+        }
+      })
+      const { lib, handler } = tavern({ data, model: () => model })
+      lib.personas.put(persona)
+      return {
+        api: app(handler, { bind: "127.0.0.1", hosts: [], lang: "en" }),
+        close: () => data.close(),
+      }
+    },
+  ],
   // the composer takes the focus on entry only where a mouse is (viewport.ts `hovers`), which headless Chrome has
   // only when told
   ["test/home.tsx", (s) => `home stage, drafts and visibility rules pass, in ${s.length} requests`, [FINE]],

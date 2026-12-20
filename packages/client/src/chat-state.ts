@@ -166,7 +166,13 @@ const applyFrame = (frame: ChatFrame, gen: number, opened?: (id: StoryId) => voi
         }
         return { ...h, log, revision: frame.revision }
       })
-      if (frame.node?.status === "pending") registry.set(outgoing, null)
+      if (frame.node?.status === "pending") {
+        // Keep a refused line editable. A new edit made while the request was in flight wins.
+        const id = registry.get(held)?.id
+        const sent = registry.get(outgoing)
+        if (id !== undefined && sent && registry.get(lines)[id] === sent.input.text) setLine(id, "")
+        registry.set(outgoing, null)
+      }
       registry.update(live, (l) => l && { ...l, view: foldChatRun(l.view, frame) })
       return
     }
@@ -191,14 +197,16 @@ const follow = async (
     ended = await start((f) => applyFrame(f, gen, opened), ctl.signal)
   } catch (e) {
     if (ctl.signal.aborted || !mine(gen)) return
-    registry.set(outgoing, null)
-    registry.set(failure, failureOf(e))
-    ended = true
+    // A read that throws after the run began needs the same reattach as a premature EOF.
+    if (!registry.get(held) || !registry.get(live)) {
+      registry.set(failure, failureOf(e))
+      ended = true
+    }
   } finally {
     if (reading === ctl) reading = null
   }
   if (ctl.signal.aborted || !mine(gen)) return
-  if (!ended && registry.get(live)) {
+  if (!ended && registry.get(held) && registry.get(live)) {
     registry.set(lost, true)
     return
   }
@@ -233,7 +241,7 @@ const reread = async (id: StoryId, gen: number): Promise<void> => {
  *  a run may be on it, attached to. What was on the stage before lets go of its stream (its run goes on). */
 export const activate = async (to: StoryId | "draft" | null, valid: () => boolean = () => true): Promise<void> => {
   const was = registry.get(held)
-  if (to !== "draft" && to !== null && was?.id === to && mine(generation)) return
+  if (to !== "draft" && to !== null && was?.id === to) return
   generation++
   const gen = generation
   reading?.abort()
@@ -247,8 +255,8 @@ export const activate = async (to: StoryId | "draft" | null, valid: () => boolea
   const tl = await wire.readChat(to)
   if (!mine(gen) || !valid()) return
   registry.set(held, fromTimeline(to, tl))
-  const row = registry.get(chatRows).find((r) => r.id === to)
-  if (row?.busy || tl.nodes.some((n) => n.status === "pending"))
+  busy(to, tl.chat.busy)
+  if (tl.chat.busy || tl.nodes.some((n) => n.status === "pending"))
     void follow((emit, signal) => wire.attach(to, emit, signal))
 }
 
@@ -316,6 +324,5 @@ export const change = async (id: StoryId, c: wire.ChatChange): Promise<void> => 
 }
 
 export const remove = async (ids: readonly StoryId[]): Promise<void> => {
-  await wire.deleteChats(ids)
-  registry.update(chatRows, (rows) => rows.filter((r) => !ids.includes(r.id)))
+  registry.set(chatRows, await wire.deleteChats(ids))
 }

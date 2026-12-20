@@ -34,7 +34,7 @@ export const LoopbackPrefs = () => {
   const [busy, setBusy] = createSignal(false)
   const [copied, setCopied] = createSignal(false)
   // the port as typed, till Enter or leaving the field moves the listener there
-  const [typed, setTyped] = createSignal<number | null>(null)
+  const [typed, setTyped] = createSignal<number | null | undefined>(undefined)
   let copyTimer: ReturnType<typeof setTimeout> | undefined
   onSettled(() => {
     void loopback?.state().then(setState, () => {})
@@ -53,7 +53,7 @@ export const LoopbackPrefs = () => {
       .finally(() => setBusy(false))
   }
   const movePort = (s: LoopbackState, port: number | null) => {
-    setTyped(null)
+    setTyped(undefined)
     if (port !== null && port !== s.port) apply(loopback!.setPort(port))
   }
   const copy = (s: LoopbackState) => {
@@ -97,7 +97,7 @@ export const LoopbackPrefs = () => {
                   max={65535}
                   step={1}
                   format={{ useGrouping: false, maximumFractionDigits: 0 }}
-                  value={typed() ?? s().port ?? null}
+                  value={typed() === undefined ? (s().port ?? null) : (typed() ?? null)}
                   disabled={busy()}
                   // a value set whole (an agent's, a script's) moves at once; typing moves once it is done
                   onValueChange={(port, { reason }) => (reason === "imperative" ? movePort(s(), port) : setTyped(port))}

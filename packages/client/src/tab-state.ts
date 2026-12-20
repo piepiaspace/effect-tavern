@@ -69,7 +69,7 @@ export type SidebarFocus =
   | { readonly kind: "chat" }
 const SHELF: SidebarFocus = { kind: "shelf" }
 const CHAT: SidebarFocus = { kind: "chat" }
-export const focusOf = (t: Pick<Tab, "card" | "chat">): SidebarFocus =>
+const focusOf = (t: Pick<Tab, "card" | "chat">): SidebarFocus =>
   t.card !== null ? { kind: "card", id: t.card } : t.chat !== null ? CHAT : SHELF
 export const focus = Atom.make((get) => focusOf(activeOf(get(tabs))), {
   equals: (a, b) => a.kind === b.kind && (a.kind !== "card" || (b.kind === "card" && a.id === b.id)),

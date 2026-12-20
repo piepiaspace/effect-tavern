@@ -1,0 +1,125 @@
+import type { LiveFrame, OutsideAnswer, UiFocus } from "@effect-tavern/runtime/src/outside.ts"
+import { render } from "@solidjs/web"
+import { registry } from "../src/atom.ts"
+import { Undo, OpenDraft } from "../src/chat-actions.tsx"
+import { t } from "../src/i18n.ts"
+import { OutsideLive, OutsidePrefs } from "../src/outside.tsx"
+import { page, tabs } from "../src/tab-state.ts"
+import { runBrowserFixture } from "./fixture-runner.ts"
+import { quiet, tracked, until } from "./settle.ts"
+import "../src/app.css"
+
+runBrowserFixture(async ({ check }) => {
+  const answers: OutsideAnswer[] = []
+  const focus: UiFocus[] = []
+  let push: (frame: LiveFrame) => void = () => {}
+  let cancelled = false
+  let refreshes = 0
+  let scope = "readonly"
+  let undos = 0
+  let opens = 0
+  globalThis.fetch = tracked(async (input, init) => {
+    const path = (typeof input === "string" ? input : input instanceof URL ? input.href : input.url).slice(4)
+    const payload = () => JSON.parse(typeof init?.body === "string" ? init.body : "null")
+    switch (path) {
+      case "/live":
+        return new Response(
+          new ReadableStream<Uint8Array>({
+            start(controller) {
+              push = (frame) => controller.enqueue(new TextEncoder().encode(`data: ${JSON.stringify(frame)}\n\n`))
+            },
+            cancel() {
+              cancelled = true
+            },
+          }),
+          { headers: { "content-type": "text/event-stream" } },
+        )
+      case "/live/answers":
+        answers.push(payload())
+        break
+      case "/live/focus":
+        focus.push(payload())
+        break
+      case "/outside":
+        if (init?.method === "PUT") scope = payload().scope
+        return Response.json({ scope })
+      case "/routing":
+        refreshes++
+        return Response.json({})
+      case "/receipts/r1/undo":
+        undos++
+        return Response.json({})
+      case "/drafts/d1":
+        return Response.json({ draft: { id: "d1" } })
+      case "/drafts/d1/open":
+        opens++
+        return Response.json({ card: "c" })
+      case "/cards":
+        return Response.json([{ id: "c" }])
+      case "/cards/c":
+        return Response.json({ id: "c" })
+      default:
+        return new Response(null, { status: 404 })
+    }
+    return new Response(null, { status: 204 })
+  })
+  const dispose = render(
+    () => (
+      <>
+        <OutsideLive />
+        <OutsidePrefs />
+        <Undo id="r1" />
+        <OpenDraft id="d1" />
+      </>
+    ),
+    document.getElementById("root")!,
+  )
+  await quiet()
+  const button = (label: string) =>
+    Array.from(document.querySelectorAll<HTMLButtonElement>('button,[role="radio"]')).find(
+      (e) => e.textContent === label,
+    )
+  check(focus[0]?.page === "home", "publishes initial focus")
+  registry.update(tabs, (state) => ({
+    ...state,
+    list: state.list.map((tab) => ({ ...tab, page: "settings" as const })),
+  }))
+  check(await until(() => focus.at(-1)?.page === "settings"), "publishes changes of focus")
+  button(t("chat.scope.workspace"))!.click()
+  check(await until(() => scope === "workspace"), "scope change reaches the host")
+  push({ kind: "changed", changes: [{ kind: "routing", id: "routing" }] })
+  check(await until(() => refreshes === 1), "live changes refresh routing")
+  const ask = (id: string) =>
+    push({
+      kind: "ask",
+      ask: { id, title: "test", client: "client", op: "config.apply", because: "mutatesAsset", input: { id } },
+    })
+  ask("first")
+  ask("second")
+  check(await until(() => button(t("chat.deny"))), "first approval appears")
+  button(t("chat.deny"))!.click()
+  check(await until(() => document.querySelector("pre")?.textContent?.includes("second")), "second approval appears")
+  button(t("chat.approve"))!.click()
+  check(await until(() => answers.length === 2), "both answers reach host")
+  check(
+    JSON.stringify(answers) ===
+      JSON.stringify([
+        { id: "first", approved: false },
+        { id: "second", approved: true },
+      ]),
+    "approval ids cannot cross",
+  )
+  ask("withdrawn")
+  push({ kind: "settled", id: "withdrawn" })
+  await quiet()
+  check(!button(t("chat.approve")) && answers.length === 2, "withdrawal dismisses without answering")
+  button(t("chat.undo"))!.click()
+  check(await until(() => undos === 1 && button(t("chat.undone"))?.disabled), "undo is single use")
+  button(t("chat.openDraft"))!.click()
+  check(
+    await until(() => opens === 1 && registry.get(page) === "manuscript"),
+    "open uses the bound draft id and enters Workshop",
+  )
+  dispose()
+  check(await until(() => cancelled), "stream detached")
+})

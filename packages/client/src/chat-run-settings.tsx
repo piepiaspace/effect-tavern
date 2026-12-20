@@ -13,6 +13,7 @@ import type {
   EffortLevel,
 } from "@effect-tavern/runtime/src/chat.ts"
 import type { ChatInherited } from "@effect-tavern/runtime/src/chat-protocol.ts"
+import { NumberInput, NumberInputControl, NumberInputGroup } from "@ui-sdk/solid/number-input"
 import type { JSX } from "@solidjs/web"
 import { createMemo, createSignal, For, Show } from "solid-js"
 import { autosize } from "./autosize.ts"
@@ -28,7 +29,6 @@ import { notify } from "./toast.ts"
 import { t } from "./i18n.ts"
 
 const EFFORTS: readonly EffortLevel[] = ["off", "low", "medium", "high", "max"]
-const num = (s: string): number | undefined => (s.trim() === "" || !Number.isFinite(Number(s)) ? undefined : Number(s))
 
 /** A number a setting holds or not: typed freely, kept on change; empty is unsent. */
 const NumberField = (props: {
@@ -40,38 +40,47 @@ const NumberField = (props: {
   min?: number
   max?: number
   onSet: (v: number | undefined) => void
-}) => (
-  <div class="chat-setting">
-    <label class="lbl">
-      <span>{props.label}</span>
-      <Show when={props.value !== undefined} fallback={<span class="falls">{props.falls}</span>}>
-        <button
-          type="button"
-          class="icon sm"
-          aria-label={`${props.label} · ${t("chat.set.reset")}`}
-          onClick={() => props.onSet(undefined)}
-        >
-          <Restore aria-hidden="true" />
-        </button>
-      </Show>
-    </label>
-    <div class="input-box sm">
-      <input
-        type="number"
-        inputmode="decimal"
-        aria-label={props.label}
-        value={props.value ?? ""}
+}) => {
+  const [typed, setTyped] = createSignal<number | null | undefined>(undefined)
+  const shown = () => {
+    const current = typed()
+    return current === undefined ? (props.value ?? null) : current
+  }
+  const commit = (value: number | null) => {
+    setTyped(undefined)
+    if ((value ?? undefined) !== props.value) props.onSet(value ?? undefined)
+  }
+  return (
+    <div class="chat-setting">
+      <div class="lbl">
+        <span>{props.label}</span>
+        <Show when={props.value !== undefined} fallback={<span class="falls">{props.falls}</span>}>
+          <button
+            type="button"
+            class="icon sm"
+            aria-label={`${props.label} · ${t("chat.set.reset")}`}
+            onClick={() => props.onSet(undefined)}
+          >
+            <Restore aria-hidden="true" />
+          </button>
+        </Show>
+      </div>
+      <NumberInput
+        value={shown()}
         step={props.step ?? 1}
         min={props.min}
         max={props.max}
-        onChange={(e) => {
-          const v = num(e.currentTarget.value)
-          if (v !== props.value) props.onSet(v)
-        }}
-      />
+        format={{ useGrouping: false, maximumFractionDigits: (props.step ?? 1) < 1 ? 10 : 0 }}
+        onValueChange={(v, { reason }) => (reason === "imperative" ? commit(v) : setTyped(v))}
+        onValueCommit={commit}
+      >
+        <NumberInputGroup class="input-box sm">
+          <NumberInputControl aria-label={props.label} enterkeyhint="done" class="tabular-nums" />
+        </NumberInputGroup>
+      </NumberInput>
     </div>
-  </div>
-)
+  )
+}
 
 const Row = (props: { label: string; falls?: string; children: JSX.Element }) => (
   <div class="chat-setting">

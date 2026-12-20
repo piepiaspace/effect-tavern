@@ -11,7 +11,7 @@ import * as chat from "./chat-state.ts"
 import { incident } from "./chat-wire.ts"
 import { open } from "./pages.ts"
 import { reading } from "./reading.ts"
-import { activeOf, clearHomeDraft, tabs, type Tab } from "./tab-state.ts"
+import { activeOf, clearHomeDraft, homeDrafts, tabs, type Tab } from "./tab-state.ts"
 import { add, edit, forgetChats, navigate, opened } from "./tabs.ts"
 
 const tab = () => activeOf(registry.get(tabs))
@@ -50,11 +50,13 @@ export const openChat = (id: StoryId): Promise<void> =>
 export const sendFirst = (input: ChatInput): Promise<void> => {
   const t = tab()
   const settings = registry.get(chat.draftSettings)[t.id] ?? {}
-  clearHomeDraft(t.id)
   if (t.chat !== "draft" || t.page !== "chat") edit({ story: null, card: null, chat: "draft", page: "chat", under: [] })
   return navigate(async () => {
     await reading.activate(null)
     void chat.begin(input, settings, (id) => {
+      const draft = registry.get(homeDrafts)[t.id]
+      if (draft && draft !== input.text) chat.setLine(id, draft)
+      clearHomeDraft(t.id)
       chat.dropDraft(t.id)
       opened(t.id, id)
       void chat.fetchChats().catch(() => {})

@@ -5,8 +5,9 @@
 // sent yet) is the same page with an empty, quiet flow: its settings can be chosen, then its first line opens the
 // conversation in one step.
 import type { ChatTurn } from "@effect-tavern/runtime/src/chat.ts"
+import type { StoryId } from "@effect-tavern/runtime/src/ids.ts"
 import * as L from "@effect-tavern/runtime/src/log.ts"
-import { createEffect, createMemo, createSignal, For, Show } from "solid-js"
+import { createEffect, createSignal, For, Show } from "solid-js"
 import { autosize } from "./autosize.ts"
 import { read } from "./bridge.ts"
 import { sendFirst } from "./chat-pages.ts"
@@ -27,6 +28,7 @@ import {
   stop,
 } from "./chat-state.ts"
 import { TurnView } from "./chat-turn.tsx"
+import { chatFailure } from "./chat-view.ts"
 import { chatName } from "./chat-workspace.tsx"
 import { registry } from "./atom.ts"
 import { imeController } from "./ime.ts"
@@ -56,7 +58,6 @@ const Composer = () => {
   const submit = (): boolean => {
     const v = text()
     if (!v.trim() || registry.get(running)) return false
-    setText("")
     if (registry.get(held)) void run({ kind: "send", input: { text: v } })
     else void sendFirst({ text: v })
     return true
@@ -112,7 +113,7 @@ const Trouble = () => {
           <div class="error" role="alert">
             <Warning aria-hidden="true" />
             <div class="body">
-              <span>{f().message}</span>
+              <span>{chatFailure(f())}</span>
             </div>
             <button
               type="button"
@@ -162,17 +163,16 @@ export const ChatPage = () => {
   const asks = () => lv()?.asks ?? []
   let scroller: HTMLDivElement | undefined
   let stick = true
-  // the flow follows what is written at its foot while the reader is there; scrolled up, it stays where it was
-  const grown = createMemo(() => {
-    const live = liveTurn()
-    const size = live
-      ? live.steps.reduce((n, s) => n + s.parts.length, 0) + JSON.stringify(live.steps.at(-1) ?? "").length
-      : 0
-    return `${turns().length}:${out() ? 1 : 0}:${size}:${asks().length}`
-  })
-  createEffect(grown, () => {
-    if (stick && scroller) scroller.scrollTop = scroller.scrollHeight
-  })
+  let conversation: StoryId | undefined
+  // The fold replaces a turn on each frame. Track its identity, without serializing long replies on every token.
+  createEffect(
+    () => ({ id: h()?.id, turns: turns(), live: lv(), outgoing: out() }),
+    ({ id }) => {
+      if (conversation !== id) stick = true
+      conversation = id
+      if (stick && scroller) scroller.scrollTop = scroller.scrollHeight
+    },
+  )
   return (
     <div class="chat-page" data-panel={panel() && wide() ? "open" : undefined}>
       <div class="chat-main">

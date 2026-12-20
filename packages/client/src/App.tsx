@@ -83,6 +83,7 @@ import { Tip } from "./tooltip.tsx"
 import { turn } from "./turn.ts"
 import { fetchStories } from "./wire.ts"
 import { leadKind, settleKind, TurnStatus } from "./turn-status.tsx"
+import { OutsideLive } from "./outside.tsx"
 import { mountBack } from "./back.ts"
 import { close, onKey } from "./pages.ts"
 import { scroll } from "./tabs.ts"
@@ -910,6 +911,7 @@ export const App = () => {
   })
   return (
     <Swipe enabled={!wide() && !bare()} aria-label={t("side.swipe")}>
+      <OutsideLive />
       <Shell loading={isPending(() => pg())}>
         <Reader covered={covered()} />
         {/* the pages fill the stage card over the reader (shell.css), each with its own head and Back; home has none */}

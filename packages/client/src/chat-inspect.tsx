@@ -7,7 +7,7 @@ import { createMemo, For, Show } from "solid-js"
 import { read } from "./bridge.ts"
 import { held } from "./chat-state.ts"
 import { calls } from "./chat-wire.ts"
-import { shown } from "./chat-view.ts"
+import { chatFailure, shown } from "./chat-view.ts"
 import { Back, Next, Prev } from "./icons.tsx"
 import { close, open } from "./pages.ts"
 import { RequestView } from "./request-view.tsx"
@@ -71,10 +71,29 @@ export const ChatCalls = (props: { node: NodeId }) => {
               <h2>
                 {t("chat.step", { n: c.step + 1 })}
                 <span class="meta">
-                  {[c.model, `${Math.round(c.ms)} ms`, c.finishReason].filter(Boolean).join(" · ")}
+                  {[c.model, t("chat.elapsed", { ms: Math.round(c.ms) }), c.finishReason].filter(Boolean).join(" · ")}
                 </span>
               </h2>
-              <Show when={c.fault}>{(f) => <p class="error-line">{f().message}</p>}</Show>
+              <div class="flex flex-wrap gap-x-3 text-caption text-ink-2 tabular-nums">
+                <span>
+                  {t("inspector.in")} {c.usage.input}
+                </span>
+                <span>
+                  {t("inspector.out")} {c.usage.output}
+                </span>
+                <Show when={c.usage.reasoning !== undefined}>
+                  <span>
+                    {t("inspector.reasoning")} {c.usage.reasoning}
+                  </span>
+                </Show>
+                <span>
+                  {t("inspector.cacheRead")} {c.usage.cacheRead}
+                </span>
+                <span>
+                  {t("inspector.cacheWrite")} {c.usage.cacheWrite}
+                </span>
+              </div>
+              <Show when={c.fault}>{(f) => <p class="error-line">{chatFailure(f())}</p>}</Show>
               <RequestView messages={c.msgs} compact />
               <details class="chat-call-out">
                 <summary>{t("chat.callOut")}</summary>

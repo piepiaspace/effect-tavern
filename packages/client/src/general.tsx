@@ -6,6 +6,7 @@ import { Segment, Switch as ToggleSwitch } from "./controls.tsx"
 import { copyText, host } from "./host.ts"
 import { chooseLocale, locale, localePick, t, type LocalePick } from "./i18n.ts"
 import { Check, Copy, GitHub, History, Issue, Jump, Read, Refresh } from "./icons.tsx"
+import { OutsidePrefs } from "./outside.tsx"
 import { LoopbackPrefs } from "./loopback.tsx"
 import { SavedProxy } from "./providers.tsx"
 import { req } from "./route.ts"
@@ -178,6 +179,7 @@ export const General = () => {
                 <ModelNames />
               </div>
               <LoopbackPrefs />
+              <OutsidePrefs />
               <Show when={host() && up().status !== "disabled"}>
                 <div class="general-pref-row">
                   <div class="general-pref-line">

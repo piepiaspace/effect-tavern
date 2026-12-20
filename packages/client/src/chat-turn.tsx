@@ -11,9 +11,10 @@ import { createMemo, createSignal, For, Match, Show, Switch, untrack } from "sol
 import { autosize } from "./autosize.ts"
 import { openCalls } from "./chat-pages.ts"
 import { answer, run, type Ask } from "./chat-state.ts"
+import { Undo, OpenDraft } from "./chat-actions.tsx"
 import { Compare } from "./chat-compare.tsx"
 import { blob } from "./chat-wire.ts"
-import { bytes, excerpt, replyText, runLine, shown } from "./chat-view.ts"
+import { bytes, chatFailure, excerpt, replyText, runLine, shown } from "./chat-view.ts"
 import { copyText } from "./host.ts"
 import { Caret, Check, Close, Compare as CompareIcon, Copy, Edit, Next, Prev, Probe, Restore, Tool } from "./icons.tsx"
 import { Prose } from "./prose.tsx"
@@ -69,9 +70,10 @@ const Question = (props: { ask: Ask }) => {
     })
   }
   return (
-    <div class="chat-ask" role="group" aria-label={props.ask.question.title}>
-      <p class="what">{props.ask.question.title}</p>
+    <div class="chat-ask" role="group" aria-label={props.ask.question.op}>
+      <p class="what">{props.ask.question.op}</p>
       <p class="why">{t(`chat.risk.${props.ask.question.because}`)}</p>
+      <pre class="io">{shown(props.ask.question.input)}</pre>
       <div class="row">
         <button type="button" class="btn sm" disabled={sent()} onClick={() => reply(false)}>
           {t("chat.deny")}
@@ -90,7 +92,9 @@ const ToolCall = (props: { call: Call; conv: StoryId; ask: Ask | undefined }) =>
   const [open, setOpen] = createSignal(false)
   const [whole, setWhole] = createSignal<string | null>(null)
   const [fetching, setFetching] = createSignal(false)
-  const out = createMemo(() => (props.call.output ? excerpt(props.call.output) : null))
+  const out = createMemo(() => (props.call.output ? excerpt(props.call.output) : null), {
+    equals: (a, b) => a?.text === b?.text && a?.apart === b?.apart,
+  })
   const loadWhole = () => {
     const o = props.call.output
     if (o?.storage !== "blob") return
@@ -105,9 +109,13 @@ const ToolCall = (props: { call: Call; conv: StoryId; ask: Ask | undefined }) =>
         <Tool aria-hidden="true" />
         <span class="name">{props.call.name}</span>
         <span class="state">{t(`chat.call.${props.call.status}`)}</span>
-        <Show when={props.call.ms}>{(ms) => <span class="ms">{Math.round(ms())} ms</span>}</Show>
+        <Show when={props.call.ms}>
+          {(ms) => <span class="ms">{t("chat.elapsed", { ms: Math.round(ms()) })}</span>}
+        </Show>
         <Caret class="caret" aria-hidden="true" />
       </button>
+      <Show when={props.call.receiptId}>{(id) => <Undo id={id()} />}</Show>
+      <Show when={props.call.draftId}>{(id) => <OpenDraft id={id()} />}</Show>
       <Show when={props.ask}>{(a) => <Question ask={a()} />}</Show>
       <Show when={open()}>
         <div class="body">
@@ -115,7 +123,7 @@ const ToolCall = (props: { call: Call; conv: StoryId; ask: Ask | undefined }) =>
             <p class="label">{t("chat.toolInput")}</p>
             <pre class="io">{shown(props.call.input)}</pre>
           </Show>
-          <Show when={props.call.error}>{(e) => <p class="error">{e().message}</p>}</Show>
+          <Show when={props.call.error}>{(e) => <p class="error">{t("chat.toolFailed", { code: e().code })}</p>}</Show>
           <Show when={out()}>
             {(o) => (
               <>
@@ -259,7 +267,9 @@ export const TurnView = (props: {
         <p class="chat-fault" role={props.turn.status === "failed" ? "alert" : undefined}>
           {props.turn.status === "stopped"
             ? t("chat.stopped")
-            : (props.turn.fault?.message ?? t(props.turn.status === "failed" ? "chat.failed" : "chat.truncated"))}
+            : props.turn.fault
+              ? chatFailure(props.turn.fault)
+              : t(props.turn.status === "failed" ? "chat.failed" : "chat.truncated")}
         </p>
       </Show>
       <Show when={props.turn.status !== "pending"}>

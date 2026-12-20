@@ -53,7 +53,11 @@
   max-height: none;
   > li {
     position: relative;
-    &:hover .acts,
+    @media (hover: hover) and (pointer: fine) {
+      &:hover .acts {
+        opacity: 1;
+      }
+    }
     &:focus-within .acts {
       opacity: 1;
     }
@@ -283,7 +287,7 @@ main.chat-flow {
     }
   }
 }
-:is(.chat-tool, .chat-calls) .io {
+:is(.chat-tool, .chat-ask, .chat-calls) .io {
   margin: 0;
   max-height: 24rem;
   overflow: auto;

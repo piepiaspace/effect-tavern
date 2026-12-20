@@ -1733,6 +1733,14 @@ const run = async () => {
       ]),
     `each format copies whole, the renewed token after a renewal, as a secret: ${lbActs.join("; ")} ${JSON.stringify(lbCopies)}`,
   )
+  const portInput = lbHost.querySelector<HTMLInputElement>(".loopback-port input")!
+  portInput.focus()
+  portInput.value = ""
+  portInput.dispatchEvent(new Event("input", { bubbles: true }))
+  await quiet()
+  check(portInput.value === "", "the port can be cleared before entering its replacement")
+  portInput.blur()
+  await quiet()
   const lbPort = await agent.act({ steps: [{ ref: t("loopback.port"), action: "setValue", args: [5000] }] })
   await quiet()
   check(

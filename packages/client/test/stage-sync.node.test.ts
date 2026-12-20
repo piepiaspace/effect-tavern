@@ -92,12 +92,13 @@ const drain = async () => {
 
 test("every page kind has a tier, inspect included", () => {
   assert.equal(tierOf({ inspect: 7 } as Page), 2)
+  assert.equal(tierOf({ calls: 7 } as Page), 0)
   assert.deepEqual(
     Object.entries(PAGE_TIER)
       .filter(([, t]) => t === 0)
       .map(([k]) => k)
       .sort(),
-    ["home", "manuscript", "prompt-tree", "settings", "workshop"],
+    ["calls", "chat", "home", "manuscript", "prompt-tree", "settings", "workshop"],
   )
   assert.deepEqual(
     Object.entries(PAGE_TIER)

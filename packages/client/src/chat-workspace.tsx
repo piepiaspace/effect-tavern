@@ -5,13 +5,13 @@
 // clean draft and keeps the sidebar here. Its entry stands at the top of the shelf, always (with no conversation yet
 // too), outside the card search and its #tags: a dot while a conversation runs, else how many there are.
 import type { StoryId } from "@effect-tavern/runtime/src/ids.ts"
-import { createMemo, createSignal, For, latest, Show } from "solid-js"
+import { createMemo, createSignal, For, latest, onCleanup, Show } from "solid-js"
 import { read } from "./bridge.ts"
 import { deleteChats, newChat, openChat, toChats } from "./chat-pages.ts"
 import { change, chatRows } from "./chat-state.ts"
 import { searchChats, type ChatRow } from "./chat-wire.ts"
-import { ask, Name } from "./controls.tsx"
-import { Chats, Check, Clue, Edit, Plus, Star, StarFill, Trash } from "./icons.tsx"
+import { ask, Name, SearchField } from "./controls.tsx"
+import { Chats, Check, Edit, Plus, Star, StarFill, Trash } from "./icons.tsx"
 import { Mark } from "./mark.tsx"
 import { arranged, kindLabel, matches, preview, turnLabel, type Hit } from "./stories.ts"
 import { activeOf, page, tabs } from "./tab-state.ts"
@@ -63,6 +63,10 @@ export const ChatSpace = (props: {
   const [renaming, setRenaming] = createSignal<StoryId | null>(null)
   let timer: ReturnType<typeof setTimeout> | undefined
   let seq = 0
+  onCleanup(() => {
+    clearTimeout(timer)
+    seq++
+  })
   const search = (text: string) => {
     setQ(text)
     setHits(new Map())
@@ -112,17 +116,13 @@ export const ChatSpace = (props: {
         </Show>
       </div>
       <Show when={rows().length}>
-        <div class="input-box sm">
-          <Clue aria-hidden="true" />
-          <input
-            type="search"
-            enterkeyhint="search"
-            value={q()}
-            placeholder={t("chat.search")}
-            aria-label={t("chat.search")}
-            onInput={(e) => search(e.currentTarget.value)}
-          />
-        </div>
+        <SearchField
+          class="input-box sm"
+          value={q()}
+          placeholder={t("chat.search")}
+          label={t("chat.search")}
+          onInput={search}
+        />
       </Show>
       <ul class="story-list chat-list scroller">
         <For each={shown()} keyed={(r) => r.id}>
