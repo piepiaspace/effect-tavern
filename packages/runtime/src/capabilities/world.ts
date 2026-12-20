@@ -27,7 +27,8 @@ import {
   startKnots,
   StorybookSpec,
 } from "../storybook.ts"
-import { CapabilityError, door, sandboxedLogic, tryCapability } from "./env.ts"
+import { CapabilityError, sandboxedLogic, tryCapability } from "./env.ts"
+import { defineOp } from "../catalog/op.ts"
 
 /** A player's action through the card's `act` under `seed` (turn-fold.ts `actSeed`): the patch that takes the
  *  state there (normalized as a turn's would be), the events the act emitted, and what it tells of itself for the
@@ -291,34 +292,50 @@ const named =
   (input: I): Effect.Effect<A, CapabilityError> =>
     Effect.flatMap(compileWorld(input), (world) => op(world, input))
 
-export const worldActDoor = /* @__PURE__ */ door({
-  name: "world/act",
-  about: "a player's action through the card's code: the patch, the events, the state after",
+export const worldActOp = /* @__PURE__ */ defineOp({
+  name: "world.act",
+  title: "Act in a world",
+  description: "a player's action through the card's code: the patch, the events, the state after",
   input: WorldActInput,
   output: WorldActOutput,
+  effects: {},
+  tier: "deferred",
+  group: "story",
   run: named(actIn),
 })
 
-export const worldPatchDoor = /* @__PURE__ */ door({
-  name: "world/patch",
-  about: "a player's own edit, checked against the state's shape",
+export const worldPatchOp = /* @__PURE__ */ defineOp({
+  name: "world.patch",
+  title: "Edit a world's state",
+  description: "a player's own edit, checked against the state's shape",
   input: WorldPatchInput,
   output: WorldStateOutput,
+  effects: {},
+  tier: "deferred",
+  group: "story",
   run: named(patchIn),
 })
 
-export const worldHoldsDoor = /* @__PURE__ */ door({
-  name: "world/holds",
-  about: "whether a condition holds at a state",
+export const worldHoldsOp = /* @__PURE__ */ defineOp({
+  name: "world.holds",
+  title: "Test a condition",
+  description: "whether a condition holds at a state",
   input: WorldHoldsInput,
   output: WorldHoldsOutput,
+  effects: {},
+  tier: "deferred",
+  group: "story",
   run: named(holdsIn),
 })
 
-export const worldStoryDoor = /* @__PURE__ */ door({
-  name: "world/story",
-  about: "where a storybook stands at a state: its active knots, their stage switches, the cues ahead",
+export const worldStoryOp = /* @__PURE__ */ defineOp({
+  name: "world.story",
+  title: "Where a storybook stands",
+  description: "where a storybook stands at a state: its active knots, their stage switches, the cues ahead",
   input: WorldStoryInput,
   output: WorldStoryOutput,
+  effects: {},
+  tier: "deferred",
+  group: "story",
   run: named(storyIn),
 })

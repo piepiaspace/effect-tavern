@@ -3,12 +3,13 @@
 // whose action walks onto that pier recalls it too; the decision model is shown the scene only when a judge or a note
 // reads it, and whatever leaves its pass unsettled (a refusal, a cooldown, a plain error) is handed to the lookup model.
 import { laid } from "../support/perform.ts"
+import { IN_PROCESS } from "../src/catalog/op.ts"
 import { it } from "@effect/vitest"
 import { fake, fakeDecision, fakeText, ModelError, type BoundDecision, type FakeCall } from "@effect-tavern/provider"
 import { Effect, Exit, Schema, Stream } from "effect"
 import assert from "node:assert/strict"
 import type { Card } from "../src/card.ts"
-import { compileLookup, lookupDocument, lookupDoor, LookupInput } from "../src/capabilities/lookup.ts"
+import { compileLookup, lookupDocument, lookupOp, LookupInput } from "../src/capabilities/lookup.ts"
 import { routed } from "../src/capabilities/router.ts"
 import type { NodeId } from "../src/ids.ts"
 import { makeSession, outcome, type Event } from "../src/session.ts"
@@ -73,12 +74,15 @@ it.effect("a reunion on the old dock recalls the promise made there when the pla
     const { sent, decision } = sceneReader("旧码头", PROMISE.key)
     const llm = silent()
     const out = yield* routed(
-      lookupDoor.run({
-        card: bare,
-        turns: [{ id: 7, input: "我回到港口。", prose: DOCK }],
-        notes: [PROMISE],
-        input: { text: "继续" },
-      }),
+      lookupOp.run(
+        {
+          card: bare,
+          turns: [{ id: 7, input: "我回到港口。", prose: DOCK }],
+          notes: [PROMISE],
+          input: { text: "继续" },
+        },
+        IN_PROCESS,
+      ),
       { model: llm.model, decision },
     )
     assert.deepEqual(out.recalledNotes, [{ key: PROMISE.key, summary: PROMISE.summary, text: PROMISE.text }])
@@ -98,12 +102,15 @@ it.effect("with no decision model the lookup model reads the dock scene and is t
       return { text: JSON.stringify({ deliver: [], recallNotes: [PROMISE.key] }) }
     })
     const out = yield* routed(
-      lookupDoor.run({
-        card: bare,
-        turns: [{ id: 7, input: "我回到港口。", prose: DOCK }],
-        notes: [PROMISE],
-        input: { text: "继续" },
-      }),
+      lookupOp.run(
+        {
+          card: bare,
+          turns: [{ id: 7, input: "我回到港口。", prose: DOCK }],
+          notes: [PROMISE],
+          input: { text: "继续" },
+        },
+        IN_PROCESS,
+      ),
       { model },
     )
     assert.deepEqual(
@@ -121,7 +128,7 @@ it.effect("a turn with no line whose own step walks onto the old pier recalls wh
     const llm = silent()
     const turns = [{ id: 7, input: "我们在旅馆歇下。", prose: "旅馆的灯昏黄。" }]
     const out = yield* routed(
-      lookupDoor.run({ card: bare, turns, notes: [SLEEVE], input: { text: "" }, turnNarrative: [PIER] }),
+      lookupOp.run({ card: bare, turns, notes: [SLEEVE], input: { text: "" }, turnNarrative: [PIER] }, IN_PROCESS),
       { model: llm.model, decision },
     )
     assert.deepEqual(
@@ -138,13 +145,16 @@ it.effect("a turn with no line whose own step walks onto the old pier recalls wh
     sent.length = 0
     yield* Effect.forEach([undefined, ["  "]], (turnNarrative) =>
       routed(
-        lookupDoor.run({
-          card: bare,
-          turns,
-          notes: [SLEEVE],
-          input: { text: "" },
-          ...(turnNarrative && { turnNarrative }),
-        }),
+        lookupOp.run(
+          {
+            card: bare,
+            turns,
+            notes: [SLEEVE],
+            input: { text: "" },
+            ...(turnNarrative && { turnNarrative }),
+          },
+          IN_PROCESS,
+        ),
         { model: llm.model, decision },
       ).pipe(Effect.map((none) => assert.deepEqual(none.recalledNotes, []))),
     )
@@ -158,12 +168,15 @@ it.effect("with no line, what the turn told wakes a judged entry or a note, neve
     const llm = silent()
     const run = (card: Card) =>
       routed(
-        lookupDoor.run({
-          card,
-          turns: [{ id: 7, input: "我们在旅馆歇下。", prose: "旅馆的灯昏黄。" }],
-          input: { text: "" },
-          turnNarrative: [PIER],
-        }),
+        lookupOp.run(
+          {
+            card,
+            turns: [{ id: 7, input: "我们在旅馆歇下。", prose: "旅馆的灯昏黄。" }],
+            input: { text: "" },
+            turnNarrative: [PIER],
+          },
+          IN_PROCESS,
+        ),
         { model: llm.model, decision },
       )
     // plain entries alone are asked whether the line names them, and there is no line: nothing is asked
@@ -368,7 +381,10 @@ it.effect(
       ]
       const run = (budget?: { ceiling: number | null }) =>
         routed(
-          lookupDoor.run({ card: bare, turns, notes: [PROMISE], input: { text: "继续" }, ...(budget && { budget }) }),
+          lookupOp.run(
+            { card: bare, turns, notes: [PROMISE], input: { text: "继续" }, ...(budget && { budget }) },
+            IN_PROCESS,
+          ),
           { model: llm.model, decision },
         )
       // no budget, or no ceiling: the whole history is the window, and the note's turn is in it

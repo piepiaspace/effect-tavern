@@ -125,8 +125,9 @@ export default defineConfig({
       "site/**",
       "packages/server/src/names.json",
       "packages/runtime/test/polish-corpus.json",
+      "packages/runtime/src/catalog/docs-corpus.ts",
       "tools/oxlint/**",
-    ], // standalone Astro docs site, generated name table and polish corpus, and vendored lint rules stay verbatim
+    ], // standalone Astro docs site, generated name table, polish corpus and docs corpus, and vendored lint rules stay verbatim
   },
   lint: {
     ignorePatterns: ["**/dist/**", "site/**", "tools/oxlint/**"],

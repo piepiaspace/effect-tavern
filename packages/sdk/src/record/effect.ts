@@ -32,11 +32,11 @@ const handle = (key: string, value: unknown) =>
   (key === "stateSpec" && typeof value === "object" && value !== null && "bakePatch" in value) ||
   (key === "logic" && typeof value === "object" && value !== null)
 
-export const record = asking(Record.recordDoor, handle) as (
+export const record = asking(Record.recordOp, handle) as (
   call: RecordInput & ModelCall,
 ) => Effect.Effect<RecordOutput, CapabilityError>
-export const theater = asking(Theater.theaterDoor)
+export const theater = asking(Theater.theaterGenerateOp)
 /** The products a decision model reads as clearly unrelated to the scene: none without a decision model. */
-export const judgeTheaters = asking(Theater.theaterJudgeDoor)
+export const judgeTheaters = asking(Theater.theaterJudgeOp)
 /** The storybook's cue diverts a decision model reads as taken by the scene. */
-export const divert = asking(Divert.divertDoor)
+export const divert = asking(Divert.divertOp)

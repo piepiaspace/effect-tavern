@@ -27,7 +27,8 @@ import {
 } from "../polish.ts"
 import { Layer, packPolish } from "../layer.ts"
 import type { Hat } from "../fragment.ts"
-import { door, ModelRouter, TraceSinkRef, type ModelFailure } from "./env.ts"
+import { ModelRouter, TraceSinkRef, type ModelFailure } from "./env.ts"
+import { defineOp } from "../catalog/op.ts"
 import { OffstageContext, offstageFor } from "./prompt.ts"
 
 export const PolishInput = Schema.Struct({
@@ -233,10 +234,14 @@ export const executePolish = (
     return { ...result, callsMade }
   })
 
-export const polishDoor = /* @__PURE__ */ door({
+export const polishOp = /* @__PURE__ */ defineOp({
   name: "polish",
-  about: "prose revised where it trips the lexicon, echoes the last scenes or breaks a guard",
+  title: "Polish prose",
+  description: "prose revised where it trips the lexicon, echoes the last scenes or breaks a guard",
   input: PolishInput,
   output: PolishOutput,
-  run: executePolish,
+  effects: { spendsModel: true },
+  tier: "deferred",
+  group: "workshop",
+  run: (input) => executePolish(input),
 })

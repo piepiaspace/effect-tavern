@@ -1,5 +1,6 @@
 // src/polish.ts: the sentence splitter, the wildcard, the dialogue skip, the floor, density ceiling, switch, and splice.
 import { laid } from "../support/perform.ts"
+import { IN_PROCESS } from "../src/catalog/op.ts"
 import { test } from "vite-plus/test"
 import { Effect, Schema, Stream } from "effect"
 import assert from "node:assert/strict"
@@ -38,7 +39,7 @@ import {
   polishTailTargets,
 } from "../src/decision.ts"
 import { readCard } from "../support/author.ts"
-import { planPolish, polishDoor } from "../src/capabilities/polish.ts"
+import { planPolish, polishOp } from "../src/capabilities/polish.ts"
 import { routed } from "../src/capabilities/router.ts"
 import { cardNames, loadCard } from "./cards/index.ts"
 
@@ -612,7 +613,7 @@ test("polish short-circuits full-text paragraph judge after gate block and marks
   assert.equal((polishDecisions[2].out as { error?: string }).error, "backoff:blocked")
 })
 
-test("planPolish and polishDoor thread minLength across lexicon, capped, echo, judges and motifs while keeping guard independent", async () => {
+test("planPolish and polishOp thread minLength across lexicon, capped, echo, judges and motifs while keeping guard independent", async () => {
   const shortProse = "青石板湿冷如铁。他的指节攥得发白。然而风还是停了。"
   assert.ok(shortProse.length < FLOOR)
   const history = ["第一回，青石板湿冷如铁。", "第二回，青石板湿冷如铁。", "第三回，青石板湿冷如铁。"]
@@ -664,20 +665,25 @@ test("planPolish and polishDoor thread minLength across lexicon, capped, echo, j
     ["hook", "recent-motifs"],
   )
 
-  // polishDoor: 0 calls at default floor, 1 call with minLength: 0
+  // polishOp: 0 calls at default floor, 1 call with minLength: 0
   const model = fake(() => ({ text: JSON.stringify({ "hit-1": "石阶冰凉。他握住了刀柄。风停了。" }) }))
   const skipped = await Effect.runPromise(
-    routed(polishDoor.run({ prose: shortProse, lexicon: [{ id: "zero", pattern: "指节.{0,18}?白" }] }), { model }),
+    routed(polishOp.run({ prose: shortProse, lexicon: [{ id: "zero", pattern: "指节.{0,18}?白" }] }, IN_PROCESS), {
+      model,
+    }),
   )
   assert.deepEqual(skipped, { prose: shortProse, changed: false, callsMade: 0 })
 
   const rewritten = await Effect.runPromise(
     routed(
-      polishDoor.run({
-        prose: shortProse,
-        minLength: 0,
-        lexicon: [{ id: "zero", pattern: "指节.{0,18}?白" }],
-      }),
+      polishOp.run(
+        {
+          prose: shortProse,
+          minLength: 0,
+          lexicon: [{ id: "zero", pattern: "指节.{0,18}?白" }],
+        },
+        IN_PROCESS,
+      ),
       { model },
     ),
   )

@@ -17,7 +17,8 @@ import type { Turn } from "../journal.ts"
 import { Rejected } from "../rejected.ts"
 import { compileState, StateSpec } from "../state.ts"
 import { engineFor, historyPort } from "./engine.ts"
-import { door, ModelRouter } from "./env.ts"
+import { ModelRouter } from "./env.ts"
+import { defineOp } from "../catalog/op.ts"
 import { OffstageContext, offstageFor } from "./prompt.ts"
 import { branchOf, NoteJson, NoteOpJson, notesOf, TranscriptTurn } from "./transcript.ts"
 
@@ -126,10 +127,14 @@ export const consolidateDream = (input: DreamInput) =>
     } satisfies DreamResult
   })
 
-export const dreamDoor = /* @__PURE__ */ door({
+export const dreamOp = /* @__PURE__ */ defineOp({
   name: "dream",
-  about: "the notes the turns since the last kept ones teach",
+  title: "Dream new notes",
+  description: "the notes the turns since the last kept ones teach",
   input: DreamInput,
   output: DreamResult,
+  effects: { spendsModel: true },
+  tier: "deferred",
+  group: "story",
   run: consolidateDream,
 })

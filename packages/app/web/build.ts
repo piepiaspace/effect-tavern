@@ -3,7 +3,7 @@
 // watch for a start that fails inlined ahead of both (failure.ts).
 import { fileURLToPath } from "node:url"
 import { $, file, write } from "bun"
-import { bundleGuard, bundleSandbox, bundleServer, withServer } from "./bundle.ts"
+import { bundleGuard, bundleLazy, bundleServer, withServer } from "./bundle.ts"
 
 const at = (p: string) => fileURLToPath(new URL(p, import.meta.url))
 const dist = at("../dist")
@@ -13,7 +13,7 @@ const { version } = await file(at("../mygo.json")).json()
 await $`bun --bun vp build`.cwd(client)
 await $`rm -rf ${dist} && cp -R ${client}/dist ${dist}`
 await write(`${dist}/.gitkeep`, "")
-const builds = await Promise.all([bundleServer({ outdir: dist, version }), bundleSandbox(dist)])
+const builds = await Promise.all([bundleServer({ outdir: dist, version }), bundleLazy(dist)])
 for (const out of builds) if (!out.success) throw new AggregateError(out.logs, "page bundle failed")
 const index = `${dist}/index.html`
 const html = await file(index).text()

@@ -38,21 +38,19 @@ export const narrate = (input: NarrateInput & ModelCall): Effect.Effect<NarrateO
               ),
         ),
       )
-    : asking(Narrate.narrateDoor)(input)
+    : asking(Narrate.narrateOp)(input)
 
 export const narrateStream = (input: NarrateInput & ModelCall): Stream.Stream<NarrateFrame, CapabilityError> => {
   const { model } = input
   if (isTavern(model))
-    return doorStream<NarrateOutput, NarrateFrame>(model, Narrate.narrateDoor.name, inputOf(input), input.cadence)
+    return doorStream<NarrateOutput, NarrateFrame>(model, Narrate.narrateOp.name, inputOf(input), input.cadence)
   return Stream.callback<NarrateFrame, CapabilityError>((queue) =>
     Effect.gen(function* () {
       const sink = {
         emit: (e: CapabilityTraceEvent) =>
           e.kind === "delta" ? Queue.offer(queue, e).pipe(Effect.asVoid) : Effect.void,
       }
-      const output = yield* run(Narrate.narrateDoor, { ...input, model }).pipe(
-        Effect.provideService(TraceSinkRef, sink),
-      )
+      const output = yield* run(Narrate.narrateOp, { ...input, model }).pipe(Effect.provideService(TraceSinkRef, sink))
       yield* Queue.offer(queue, { kind: "output", output })
       yield* Queue.end(queue)
     }),

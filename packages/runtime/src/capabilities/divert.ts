@@ -13,7 +13,8 @@ import {
   settlePureDiverts,
   StorybookSpec,
 } from "../storybook.ts"
-import { door, ModelRouter, type ModelFailure } from "./env.ts"
+import { ModelRouter, type ModelFailure } from "./env.ts"
+import { defineOp } from "../catalog/op.ts"
 import { EstablishedScene, sceneOf } from "./record.ts"
 
 export const DivertInput = Schema.Struct({
@@ -69,10 +70,14 @@ export const executeDivert = (input: DivertInput): Effect.Effect<DivertOutput, M
     return { activeKnots: [...activeKnots], fired: [...fired] }
   })
 
-export const divertDoor = /* @__PURE__ */ door({
+export const divertOp = /* @__PURE__ */ defineOp({
   name: "divert",
-  about: "where a storybook goes after a scene: pure diverts, and cues the decision model reads",
+  title: "Divert a storybook",
+  description: "where a storybook goes after a scene: pure diverts, and cues the decision model reads",
   input: DivertInput,
   output: DivertOutput,
+  effects: { spendsModel: true },
+  tier: "deferred",
+  group: "story",
   run: executeDivert,
 })

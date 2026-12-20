@@ -5,7 +5,7 @@ import { mkdtemp, mkdir, rm } from "node:fs/promises"
 import { tmpdir } from "node:os"
 import { basename, join } from "node:path"
 import { fileURLToPath } from "node:url"
-import { bundleSandbox } from "../web/bundle.ts"
+import { bundleLazy } from "../web/bundle.ts"
 
 const chrome =
   process.env.CHROME ??
@@ -46,7 +46,7 @@ async function binary(root: string) {
 
 async function page(root: string) {
   const [assets, smoke] = await Promise.all([
-    bundleSandbox(root),
+    bundleLazy(root),
     Bun.build({ entrypoints: [at("./sandbox-page.ts")], target: "browser", format: "esm" }),
   ])
   for (const build of [assets, smoke]) assert.ok(build.success, build.logs.map(String).join("\n"))

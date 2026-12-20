@@ -1,0 +1,27 @@
+// The manual the catalog's docs.search reads (tools/docs-index.ts): the shipped module is what the docs compile to now,
+// and it stays a size a phone's WebView fetches on first search without noticing.
+import { test } from "vite-plus/test"
+import assert from "node:assert/strict"
+import { readFile } from "node:fs/promises"
+import { fileURLToPath } from "node:url"
+import { buildCorpus, CORPUS_MODULE, renderCorpus } from "../../tools/docs-index.ts"
+
+const root = fileURLToPath(new URL("../../", import.meta.url))
+
+test("the shipped corpus is the docs as they stand: `bun run docs:index` after a docs change", async () => {
+  const pages = await buildCorpus(root)
+  const shipped = await readFile(`${root}${CORPUS_MODULE}`, "utf8")
+  assert.ok(shipped === renderCorpus(pages), `${CORPUS_MODULE} is stale: run \`bun run docs:index\``)
+  const ids = pages.map((p) => p.id)
+  assert.equal(new Set(ids).size, ids.length)
+  for (const lang of ["en", "zh"] as const) assert.ok(pages.some((p) => p.lang === lang && p.id.includes("play/")))
+  assert.ok(ids.includes("skill/card-author/schema"))
+  assert.ok(!ids.some((id) => id.includes("/dev/") || id.endsWith("reference/sdk")), "developer pages stay out")
+  for (const p of pages)
+    assert.ok(
+      p.sections.some((s) => s.text.trim()),
+      `${p.id} has no text`,
+    )
+  // a lazy entry beside server.js in the app; past this it wants its own index format
+  assert.ok(shipped.length < 320 * 1024, `${(shipped.length / 1024).toFixed(0)} kB`)
+})

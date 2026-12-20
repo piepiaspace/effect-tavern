@@ -8,6 +8,7 @@ import { Schema } from "effect"
 import { HatId, ModelId, NodeId, ObjectId, ProviderId, StoryId } from "./ids.ts"
 import { WindowSetting } from "./budget.ts"
 import { Fault } from "@effect-tavern/provider/src/fault.ts"
+import { IncidentEvidence } from "./catalog/evidence.ts"
 
 export const EffortLevel = Schema.Literals(["off", "low", "medium", "high", "max"])
 export type EffortLevel = typeof EffortLevel.Type
@@ -39,6 +40,14 @@ export type ChatSampling = typeof ChatSampling.Type
 export const ChatScopePreset = Schema.Literals(["readonly", "workspace", "admin"])
 export type ChatScopePreset = typeof ChatScopePreset.Type
 
+/** 能力目录（catalog/registry.ts）的工具组：每个 `CatalogOp` 恰属一组。`docs` 内置说明书；`diagnostics` 只读事件单冻结的现场；
+ *  `workshop` 制卡与单次试跑（校验、提示词预览、polish）；`story` #348 的原子叙事能力。 */
+export const ToolGroup = Schema.Literals(["docs", "diagnostics", "workshop", "story"])
+export type ToolGroup = typeof ToolGroup.Type
+/** 会话可启用的组：目录工具组，外加 `codeMode`（QuickJS 沙箱内以 `host.*` 调用整份目录）。 */
+export const ChatToolGroup = Schema.Literals([...ToolGroup.literals, "codeMode"])
+export type ChatToolGroup = typeof ChatToolGroup.Type
+
 /** 宿主持有的排障事件单授权与冻结现场（M2）：绝不放入用户/Agent 可 PATCH 的 ChatSettings（防伪造 conversationId 越权读其他故事），
  *  且在点击「在自由对话中分析」建局瞬间即固化失败调用 seq 与脱敏 requestShape 快照，不受后续重试或 sqlite-calls 200 节点淘汰影响。 */
 export const ChatIncidentGrant = Schema.Struct({
@@ -47,8 +56,8 @@ export const ChatIncidentGrant = Schema.Struct({
   callSeq: Schema.optionalKey(Schema.Int),
   phase: Schema.optionalKey(Schema.String),
   boundAt: Schema.Int,
-  /** 建局瞬间拍下的脱敏失败骨架（requestShape + wireError + 当时路由/Hat 摘要）。 */
-  frozenEvidence: Schema.Json,
+  /** 建局瞬间拍下的脱敏失败骨架（requestShape + 上游错误 + 当时路由/Hat 摘要；catalog/incident.ts `freezeIncident`）。 */
+  frozenEvidence: IncidentEvidence,
 })
 export type ChatIncidentGrant = typeof ChatIncidentGrant.Type
 
@@ -64,8 +73,8 @@ export const ChatSettings = Schema.Struct({
   hat: Schema.optionalKey(Schema.NullOr(HatId)),
   /** 可选：用户主动为该会话设定的近期原文 token 软上限；默认缺省（不裁切完整历史）。 */
   window: Schema.optionalKey(WindowSetting),
-  /** 启用的内置能力组（如 "docs" | "diagnostics" | "workshop" | "codeMode"）及外部 HTTP MCP ID（M2/M5）。 */
-  enabledToolGroups: Schema.optionalKey(Schema.Array(Schema.String)),
+  /** 启用的内置能力组（`ChatToolGroup`）及外部 HTTP MCP ID（M2/M5）。 */
+  enabledToolGroups: Schema.optionalKey(Schema.Array(ChatToolGroup)),
   externalMcpIds: Schema.optionalKey(Schema.Array(Schema.String)),
   scope: Schema.optionalKey(ChatScopePreset),
 })
