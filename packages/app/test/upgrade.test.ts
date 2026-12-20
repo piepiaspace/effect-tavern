@@ -43,6 +43,7 @@ test("the step to v35 crosses the bridge a fixed number of times, none of them a
       const db = new Database(file)
       db.exec("pragma foreign_keys = on")
       const modes: string[] = []
+      let throughV35 = 0
       const page = globalThis as { XMLHttpRequest?: unknown }
       const saved = page.XMLHttpRequest
       page.XMLHttpRequest = class {
@@ -53,6 +54,7 @@ test("the step to v35 crosses the bridge a fixed number of times, none of them a
         send(body: string) {
           const c = JSON.parse(body) as { mode: string; sql: string; params?: never[] }
           modes.push(c.mode)
+          if (c.sql === "pragma foreign_keys = on") throughV35 = modes.length
           try {
             if (c.mode === "exec") {
               db.exec(c.sql)
@@ -86,7 +88,10 @@ test("the step to v35 crosses the bridge a fixed number of times, none of them a
       ])
       db.close()
       assert.ok(!modes.includes("batch"), modes.join(","))
-      return modes.length
+      // Restoring foreign keys ends the v35 rebuild. The v36 repair needs only begin, DDL and commit.
+      assert.ok(throughV35 > 0)
+      assert.ok(modes.length - throughV35 <= 3)
+      return throughV35
     })
     assert.equal(counts[0], counts[1])
     assert.ok(counts[0] <= 12, `crossed ${counts[0]} times`)
