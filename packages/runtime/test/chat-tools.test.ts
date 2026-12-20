@@ -1,7 +1,7 @@
 // A conversation's tools end to end on the store held in memory (support/chat-tools.ts; the server runs the same on
 // SQLite), and the incident's operations, offered only on a chat the host bound to one, reading what it froze.
 import { it } from "@effect/vitest"
-import { fake } from "@effect-tavern/provider"
+import { fake, fakeText, type FakeCall } from "@effect-tavern/provider"
 import { Effect, Stream } from "effect"
 import assert from "node:assert/strict"
 import type { ChatIncidentGrant } from "../src/chat.ts"
@@ -10,7 +10,8 @@ import { makeChatSession } from "../src/chat-session.ts"
 import { createChatStore } from "../src/chat-store.ts"
 import { chatOps } from "../src/chat-tools.ts"
 import { catalog } from "../src/catalog/registry.ts"
-import { ModelId, NodeId, ProviderId, StoryId } from "../src/ids.ts"
+import { ModelId, NodeId, PackId, ProviderId, StoryId } from "../src/ids.ts"
+import type { Layer } from "../src/layer.ts"
 import * as Log from "../src/log.ts"
 import { makeRunSignal } from "../src/run-signal.ts"
 import { chatToolScenarios } from "../support/chat-tools.ts"
@@ -40,12 +41,98 @@ const grant: ChatIncidentGrant = {
   },
 }
 
+it.effect("switching modes keeps the visible conversation and each mode's own instructions", () =>
+  Effect.gen(function* () {
+    const pack: Layer = {
+      id: PackId.make("voice"),
+      name: "Voice",
+      names: { narrator: "Iris" },
+      entries: [
+        { id: "frame", activation: "always", title: "A & B", text: "Narrated by {{narrator}}" },
+        { id: "tail", activation: "always", at: "tail", text: "Keep {{narrator}} in scene." },
+        { id: "ignored", activation: "always", enabled: false, text: "DISABLED" },
+        { id: "lookup", activation: "on_demand", text: "LOOKUP" },
+        { id: "player", activation: "always", access: { player: true, model: false }, text: "PRIVATE" },
+      ],
+    }
+    const settings = {
+      pack: pack.id,
+      systemPrompt: "PLAY",
+      agentPrompt: "AGENT",
+      sampling: { stopSequences: ["END"], maxOutputTokens: 512 },
+    }
+    const store = createChatStore({ log: { nodes: [], head: null }, bodies: {}, grant, settings })
+    const asked: FakeCall[] = []
+    const model = {
+      ...fake((o) => {
+        const n = asked.push(o)
+        if (n === 2) return { text: "", toolCalls: [{ name: "diagnostics_incident", input: {}, id: "i" }] }
+        return { text: "Answer " + n, reasoning: "Hidden " + n }
+      }),
+      reasoningBack: true,
+    }
+    const S = makeChatSession({
+      store,
+      models: { resolve: () => ({ pair: { provider: ProviderId.make("p"), model: ModelId.make("m") }, model }) },
+      catalog: { ops: catalog, ports: {} },
+      pack: (id) => (id === pack.id ? pack : undefined),
+    })
+    const send = (text: string) => Stream.runDrain(S.perform({ kind: "send", input: { text } }))
+    yield* send("First")
+    const head = '<standing_context>\n<item title="A &amp; B">\nNarrated by Iris\n</item>\n</standing_context>'
+    const tail = "<writing_tail>\n<item>\nKeep Iris in scene.\n</item>\n</writing_tail>"
+    assert.deepEqual(asked[0].prompt.map(fakeText), [head, "PLAY", "First", tail])
+    assert.equal(asked[0].tools?.length ?? 0, 0)
+    assert.deepEqual(asked[0].stopSequences, ["END"])
+    S.patchSettings({ mode: "agent" })
+    yield* send("Second")
+    assert.ok(fakeText(asked[1].prompt[0]).endsWith("AGENT"))
+    assert.doesNotMatch(JSON.stringify(asked[1].prompt), /PLAY|Iris|Hidden/)
+    assert.equal(asked[1].stopSequences, undefined)
+    assert.equal(asked[1].maxOutputTokens, 512)
+    const agent = Log.get(S.log, NodeId.make(1))
+    assert.equal(agent.run?.mode, "agent")
+    assert.equal(agent.run?.pack, undefined)
+    assert.deepEqual(agent.run?.sampling, { maxOutputTokens: 512 })
+    assert.ok(agent.steps[0].parts.some((p) => p.type === "tool-call"))
+    S.patchSettings({ mode: "playground" })
+    yield* send("Third")
+    assert.deepEqual(asked[3].prompt.map(fakeText), [
+      head,
+      "PLAY",
+      "First",
+      "Answer 1",
+      "Second",
+      "Answer 3",
+      "Third",
+      tail,
+    ])
+    assert.equal(asked[3].tools?.length ?? 0, 0)
+    assert.doesNotMatch(JSON.stringify(asked[3].prompt), /AGENT|diagnostics_incident|tool-result|Hidden/)
+    assert.deepEqual(S.settings, settings)
+    assert.equal(Log.get(S.log, NodeId.make(2)).run?.pack, pack.id)
+    S.patchSettings({ pack: PackId.make("gone") })
+    assert.match((yield* Effect.flip(send("Missing"))).message, /no pack gone/)
+    assert.equal(S.log.nodes.size, 3)
+  }),
+)
+
 it.effect("the incident's operations are a bound chat's alone, and read what the grant froze", () =>
   Effect.gen(function* () {
-    const settings = { enabledToolGroups: ["diagnostics" as const] }
-    assert.deepEqual(chatOps({ ops: catalog, ports: {} }, settings, undefined), [])
+    const settings = { mode: "agent" as const }
+    const available = { ops: catalog, ports: {} }
+    assert.deepEqual(chatOps(available, {}, grant), [])
+    const plain = chatOps(available, settings, undefined)
+    assert.ok(!plain.some((op) => op.effects.spendsModel || op.name.startsWith("diagnostics.")))
+    for (const name of ["config.read", "receipts.undo", "cards.validate", "code.run", "docs.read", "world.act"])
+      assert.ok(
+        plain.some((op) => op.name === name),
+        name,
+      )
     assert.deepEqual(
-      chatOps({ ops: catalog, ports: {} }, settings, grant).map((op) => op.name),
+      chatOps(available, settings, grant)
+        .filter((op) => op.name.startsWith("diagnostics."))
+        .map((op) => op.name),
       ["diagnostics.incident", "diagnostics.messages"],
     )
     const store = createChatStore({ log: { nodes: [], head: null }, bodies: {}, settings, grant })

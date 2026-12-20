@@ -66,7 +66,7 @@ const tagman = dialogHandle()
 type Row = StoryRow | ChatRow
 const [renaming, setRenaming] = createSignal<Row | null>(null)
 const [managingChats, setManagingChats] = createSignal(false)
-const [exporting, setExporting] = createSignal<StoryRow | null>(null)
+const [exporting, setExporting] = createSignal<Row | null>(null)
 /** This card's stories: every one with its star, the search, the cleanup and the exports. */
 export const openManager = (kind: Row["kind"] = "story"): void => {
   setManagingChats(kind === "chat")
@@ -74,7 +74,7 @@ export const openManager = (kind: Row["kind"] = "story"): void => {
 }
 /** The persona in force (the open story's, else the card's default), picked from the player's. */
 export const openPicker = (): void => void picker.open()
-const openRename = (s: Row): void => (setRenaming(s), void rename.open())
+export const openRename = (s: Row): void => (setRenaming(s), void rename.open())
 /** The one story a trash names, or the manager's checked set; its own list, so a cancel leaves the checks as they were. */
 const openDelete = (rows: readonly Row[]): void => {
   if (!rows.length) return
@@ -94,7 +94,7 @@ const openDelete = (rows: readonly Row[]): void => {
     void req.catch(() => notify.error(t("common.deleteFailed")))
   })
 }
-export const openExport = (s: StoryRow): void => (setExporting(s), void exportDialog.open())
+export const openExport = (s: Row): void => (setExporting(s), void exportDialog.open())
 /** Every word the player files cards under: its count, a rename, a delete. */
 export const openTagManager = (): void => void tagman.open()
 
@@ -218,7 +218,7 @@ export const StoryDialogs = (props: { onLeave?: () => void }) => {
   }
   return (
     <>
-      <Prompt controller={rename} title={managingChats() ? t("chat.rename") : t("side.renameStory")}>
+      <Prompt controller={rename} title={renaming()?.kind === "chat" ? t("chat.rename") : t("side.renameStory")}>
         <form method="dialog" onSubmit={commitRename}>
           <input
             class="field"
@@ -228,8 +228,8 @@ export const StoryDialogs = (props: { onLeave?: () => void }) => {
               name = el
               queueMicrotask(() => el.select())
             }}
-            aria-label={managingChats() ? t("chat.rename") : t("side.storyName")}
-            placeholder={managingChats() ? undefined : t("stories.newStory")}
+            aria-label={renaming()?.kind === "chat" ? t("chat.rename") : t("side.storyName")}
+            placeholder={renaming()?.kind === "chat" ? undefined : t("stories.newStory")}
           />
           <div class="row">
             <button type="button" class="btn" onClick={() => rename.close()}>
@@ -243,7 +243,9 @@ export const StoryDialogs = (props: { onLeave?: () => void }) => {
       </Prompt>
       <Prompt
         controller={exportDialog}
-        title={t("side.exportTitle", { title: exporting()?.title ?? t("stories.newStory") })}
+        title={t("side.exportTitle", {
+          title: exporting()?.title ?? t(exporting()?.kind === "chat" ? "chat.untitled" : "stories.newStory"),
+        })}
       >
         <div class="row">
           <button type="button" class="btn" onClick={() => exportDialog.close()}>
@@ -251,7 +253,7 @@ export const StoryDialogs = (props: { onLeave?: () => void }) => {
           </button>
           <a
             class="btn"
-            href={exporting() ? exportUrl(exporting()!.id, "json") : undefined}
+            href={exporting() ? exportUrl(exporting()!.id, "json", exporting()!.kind) : undefined}
             data-tip={t("side.exportJsonHint")}
             download
             onClick={saveExport}
@@ -260,7 +262,7 @@ export const StoryDialogs = (props: { onLeave?: () => void }) => {
           </a>
           <a
             class="btn primary"
-            href={exporting() ? exportUrl(exporting()!.id, "md") : undefined}
+            href={exporting() ? exportUrl(exporting()!.id, "md", exporting()!.kind) : undefined}
             data-tip={t("side.exportMdHint")}
             download
             onClick={saveExport}

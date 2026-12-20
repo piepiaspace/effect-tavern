@@ -214,6 +214,28 @@ const standingBlock = (items: readonly Slotted[], c: Common, note?: string) => {
   )
   return w
 }
+const writingTail = (items: readonly Slotted[]) => {
+  const w = writer()
+  block(
+    w,
+    "writing_tail",
+    items.map((m) => ({
+      text: m.text,
+      element: "item",
+      title: itemTitle(m),
+      kind: "tail",
+      source: m.source ?? { kind: "local", label: "tail", rawText: m.text },
+    })),
+  )
+  return w
+}
+
+/** Narrate and Playground share the same standing entries, titles and placement. */
+export const writingBlocks = (c: Common) => ({
+  head: c.frame.length ? standingBlock(c.frame, c) : undefined,
+  tail: c.tail?.length ? writingTail(c.tail) : undefined,
+})
+
 /** What the world's own steps told, in their creator's words: between two exchanges, or before this turn's prose. */
 const INTERLUDE = "world_interlude"
 export const worldInterlude = (ls: readonly string[]) => tag(INTERLUDE, ls.join("\n"))
@@ -741,10 +763,8 @@ export const requestDetailed = (c: Common, a: Ask, w: Wire = {}): DetailedReques
         const source = builtIn("narrate.deliver")
         pushHead("lead", "system", lead, [{ start: 0, end: lead.length, kind: "lead", source }], source)
       }
-      if (standing.length) {
-        const fw = standingBlock(standing, c)
-        pushHead("standing_context", "system", fw.text(), fw.spans)
-      }
+      const writing = writingBlocks(c)
+      if (writing.head) pushHead("standing_context", "system", writing.head.text(), writing.head.spans)
       let run: Slotted[] = []
       const flushFiction = () => {
         if (!run.length) return
@@ -889,21 +909,7 @@ export const requestDetailed = (c: Common, a: Ask, w: Wire = {}): DetailedReques
       }
 
       // 5. Tail: the player's tail fragments as one `<writing_tail>`, then the hat's tail
-      if (c.tail?.length) {
-        const tw = writer()
-        block(
-          tw,
-          "writing_tail",
-          c.tail.map((m) => ({
-            text: m.text,
-            element: "item",
-            title: itemTitle(m),
-            kind: "tail",
-            source: m.source ?? { kind: "local", label: "tail", rawText: m.text },
-          })),
-        )
-        pushMsg("tail", "tail", sys(tw.text()), tw.spans)
-      }
+      if (writing.tail) pushMsg("tail", "tail", sys(writing.tail.text()), writing.tail.spans)
       for (const item of compileHatSlot(w.hat?.narrate?.tail, w.hatSources?.tail, w, "narrate", "tail", omitted)) {
         for (const hm of item.messages) pushHatMsg("tail", "hat-tail", hm)
       }
@@ -913,23 +919,7 @@ export const requestDetailed = (c: Common, a: Ask, w: Wire = {}): DetailedReques
     }
     case "polish": {
       // deduplicated `<guide>` strategies and optional `<writing_tail>` after the shared head (its static zone), `<draft>` with `<target>` marks below
-      const tailBlock = c.tail?.length
-        ? (() => {
-            const tw = writer()
-            block(
-              tw,
-              "writing_tail",
-              c.tail.map((m) => ({
-                text: m.text,
-                element: "item",
-                title: itemTitle(m),
-                kind: "tail",
-                source: m.source ?? { kind: "local", label: "tail", rawText: m.text },
-              })),
-            )
-            return [tw.text()]
-          })()
-        : []
+      const tailBlock = c.tail?.length ? [writingTail(c.tail).text()] : []
       return {
         messages: [
           ...offstage(true),

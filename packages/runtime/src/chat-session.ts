@@ -1,8 +1,6 @@
 // Free chat's runtime (#352): one conversation, its log of `ChatTurn`s and its Run settings, run by the protocol in
-// chat-protocol.ts. A chat is naked by default: the main model unless the conversation names one, no system message
-// unless the player wrote one, no persona, pack, card, policy or RP pipeline, no hat unless one is chosen, no tools
-// unless it enables a group, no window but a ceiling the conversation set, no dream, motifs or polish, and a sampling
-// knob nobody set is never sent. Nothing here builds a ContextEngine, a WorldEngine or an ExecutionPlan.
+// chat-protocol.ts. Playground goes straight to the model with an optional hat, writing pack and system prompt.
+// Agent uses the tavern's catalog and its own instructions. Neither mode runs a story pipeline.
 // A run refuses what cannot go before anything is written (no model, a broken connection, a missing hat, a protocol
 // conflict: provider protocol.ts), freezes its `ChatRunSnapshot` (what the request actually ran with, resolved) onto a
 // node written `pending` before any model is asked, and settles that node on every way out: `generated`, `truncated`
@@ -18,13 +16,19 @@ import { CallCadenceRef } from "@effect-tavern/provider/src/cache.ts"
 import type { Model } from "@effect-tavern/provider/src/call.ts"
 import type { Exchange, OnExchange } from "@effect-tavern/provider/src/exchange.ts"
 import { ModelError, readFault, type Fault } from "@effect-tavern/provider/src/fault.ts"
-import { checkProtocolCompatibility, ProtocolConflict } from "@effect-tavern/provider/src/protocol.ts"
+import {
+  chatSamplingDefaults,
+  checkProtocolCompatibility,
+  ProtocolConflict,
+} from "@effect-tavern/provider/src/protocol.ts"
 import type { ConnectionError, NoModel } from "@effect-tavern/provider/src/providers.ts"
 import type { ToolLoopError, ToolLoopEvent, ToolLoopOutcome } from "@effect-tavern/provider/src/tool-events.ts"
 import { runToolLoop } from "@effect-tavern/provider/src/tool-loop.ts"
 import { Cause, Effect, Exit, Queue, Stream, type Schema } from "effect"
 import {
+  CHAT_MAX_STEPS,
   chatTurnProse,
+  effectiveChatSettings,
   type ChatInput,
   type ChatModelPair,
   type ChatSettingsPatch,
@@ -32,6 +36,8 @@ import {
   type ChatTurnStatus,
 } from "./chat.ts"
 import { chatRunStart, foldChatRun, settleSteps } from "./chat-fold.ts"
+import { trackChatCalls } from "./chat-calls.ts"
+import { chatInstructions } from "./chat-instructions.ts"
 import {
   chatCommandAt,
   chatFailure,
@@ -46,7 +52,6 @@ import { chatCallOptions, chatRequest, inheritedOf, runSnapshot, userText } from
 import { hatProtocol } from "./hat-messages.ts"
 import { createChatStore, type ChatFiled, type ChatStore } from "./chat-store.ts"
 import {
-  CHAT_MAX_STEPS,
   chatOps,
   chatResult,
   chatToolNames,
@@ -56,7 +61,8 @@ import {
   type ChatSignal,
 } from "./chat-tools.ts"
 import type { Hat } from "./fragment.ts"
-import type { NodeId } from "./ids.ts"
+import type { NodeId, PackId } from "./ids.ts"
+import type { Layer } from "./layer.ts"
 import * as Log from "./log.ts"
 import { Rejected } from "./rejected.ts"
 import { checkRevision, revisionClock, type Revision, type RevisionClock, type StaleRevision } from "./revision.ts"
@@ -96,12 +102,11 @@ export type ChatEvent =
   | ChatCall
 type SessionSignal = ChatSignal & { readonly aborted?: () => boolean }
 type RunCommand = Extract<ChatCommand, { kind: "send" | "retry" | "edit" }>
-const NO_USAGE = { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 }
 
 /** A run nobody attends: no Stop comes, and a question is answered none. */
 const unattended: ChatSignal = { stopped: () => false, onStop: Effect.never, ask: () => Effect.succeedNone }
 
-/** A failed or cut turn's fault as the node keeps it: no stack. */
+/** A failed turn's fault as the node keeps it: no stack. */
 const kept = ({ stack: _stack, ...f }: Fault): Fault => f
 /** Whether a turn holds anything the model or the player wrote. */
 const wrote = (t: ChatTurn) =>
@@ -111,6 +116,7 @@ export const makeChatSession = ({
   store = createChatStore(),
   models,
   hat: hatOf = () => undefined,
+  pack: packOf = () => undefined,
   catalog,
   revision: clock = revisionClock(),
 }: {
@@ -119,6 +125,7 @@ export const makeChatSession = ({
   models: ChatModels
   /** A hat of the player's by id, read per request (the library's `/hats`). */
   hat?: (id: string) => Hat | undefined
+  pack?: (id: PackId) => Layer | undefined
   /** The operations a conversation's settings may enable, and what they run against; none: no tools. */
   catalog?: ChatCatalog
   revision?: RevisionClock
@@ -170,12 +177,20 @@ export const makeChatSession = ({
     if (parent !== null && get(parent).status === "pending")
       throw new Rejected({ message: `node ${parent}: its own turn is still running` })
     const { pair, model } = models.resolve(settings.model ?? undefined, onExchange)
-    const s = model.chatSampling ? { ...settings, sampling: { ...model.chatSampling, ...settings.sampling } } : settings
-    const hat = s.hat ? hatOf(s.hat) : undefined
-    if (s.hat && !hat) throw new Rejected({ message: `no hat ${s.hat}` })
-    const grant = store.grant()
-    const ops = chatOps(catalog, s, grant)
+    const active = effectiveChatSettings(settings)
+    const hat = active.hat ? hatOf(active.hat) : undefined
+    if (active.hat && !hat) throw new Rejected({ message: `no hat ${active.hat}` })
+    const pack = active.pack ? packOf(active.pack) : undefined
+    if (active.pack && !pack) throw new Rejected({ message: `no pack ${active.pack}` })
+    const grant = active.mode === "agent" ? store.grant() : undefined
+    const ops = chatOps(catalog, active, grant)
     const names = chatToolNames(ops)
+    const defaults = chatSamplingDefaults(model.format, active.effort ?? model.effort, model.chatSampling)
+    const s = {
+      ...active,
+      ...(defaults && { sampling: { ...defaults, ...active.sampling } }),
+      ...(active.mode === "agent" && { systemPrompt: chatInstructions(!!grant, active.agentPrompt) }),
+    }
     const conflicts = checkProtocolCompatibility(model, hatProtocol(hat), names, {
       effort: s.effort,
       sampling: s.sampling,
@@ -185,9 +200,12 @@ export const makeChatSession = ({
     const run = runSnapshot(s, pair, model, hat, names, blobs)
     const request = chatRequest({
       path: Log.chain(inner.log, parent),
+      run,
       input,
       systemPrompt: s.systemPrompt,
       hat,
+      pack,
+      format: model.format,
       reasoningBack: model.reasoningBack,
       ceiling: s.window?.ceiling ?? null,
     })
@@ -199,7 +217,7 @@ export const makeChatSession = ({
       input,
       status: "pending",
       ...(sibling && { sibling }),
-      run,
+      run: request.thinkingPrefix ? { ...run, thinkingPrefix: request.thinkingPrefix } : run,
       steps: [],
     }
     return { node, inPlace, model, ops, grant, request, options: chatCallOptions(s, hat), blobs }
@@ -248,21 +266,12 @@ export const makeChatSession = ({
       const id = (at.node = pending.id)
       const sdk = p.model.model
       const model = typeof sdk === "string" ? sdk : sdk.modelId
-      /** The step whose request is in flight, and the last request's finish. */
-      let open: { step: number; at: number } | undefined
-      let finish: { reason: string; raw?: string } | undefined
-      let outcome: ToolLoopOutcome | undefined
-      const call = (rest: Partial<ChatCall> & Pick<ChatCall, "step" | "at">): ChatCall => ({
-        kind: "call",
-        phase: "chat",
-        msgs: [],
-        out: undefined,
-        usage: NO_USAGE,
-        ms: Date.now() - rest.at,
-        ...(model && { model }),
-        ...(rest.step === 0 && { window: p.request.window }),
-        ...rest,
+      const tracker = trackChatCalls(model, p.request.window, (call) => {
+        calls.push(call)
+        emit(call)
       })
+      let finish: string | undefined
+      let outcome: ToolLoopOutcome | undefined
       const now = (): ChatTurn => ({ ...pending, steps: settleSteps(view.turn?.steps ?? []) })
       const onLoop = (e: ToolLoopEvent) => {
         if (signal.aborted?.()) return
@@ -271,7 +280,7 @@ export const makeChatSession = ({
             // the step before ended with its tools settled: what it did is kept before the next is asked
             if (e.step > 0 && now().steps.some((s) => s.parts.some((q) => q.type === "tool-call")))
               say(file(Log.replace(inner.log, now())))
-            open = { step: e.step, at: Date.now() }
+            tracker.start(e)
             return say({ kind: "step", node: id, step: e.step })
           case "text":
           case "tool-input":
@@ -282,22 +291,9 @@ export const makeChatSession = ({
           }
           case "tool-call":
             return say({ ...e, node: id, input: e.input as Schema.Json })
-          case "step-end": {
-            const { messages, response, usage, finishReason, rawFinishReason, ms } = e.call
-            const filed = call({
-              step: e.step,
-              at: open?.at ?? Date.now(),
-              msgs: messages,
-              out: response,
-              usage,
-              ms,
-              finishReason,
-            })
-            open = undefined
-            finish = { reason: finishReason, ...(rawFinishReason && { raw: rawFinishReason }) }
-            calls.push(filed)
-            return emit(filed)
-          }
+          case "step-end":
+            finish = e.call.finishReason
+            return tracker.end(e)
           case "tool-start":
             return say({ kind: "tool-start", node: id, step: e.step, toolCallId: e.toolCallId })
           case "tool-end":
@@ -307,29 +303,28 @@ export const makeChatSession = ({
         }
       }
       // Stop keeps partial output. Abort leaves recovery to the next open because the store may be gone.
-      const settle = (status: ChatTurnStatus, o: { fault?: Fault; error?: ModelError } = {}) => {
+      const settle = (
+        status: ChatTurnStatus,
+        o: { fault?: Fault; error?: ModelError; truncation?: ChatTurn["truncation"] } = {},
+      ) => {
         if (signal.aborted?.()) return
-        if (open) {
-          const partial = chatTurnProse(now()) || undefined
-          const cut = call({
-            step: open.step,
-            at: open.at,
-            out: o.error ? o.error.partial : partial ? { text: partial, status: "cancelled" } : { status: "cancelled" },
-            ...(o.error?.usage && { usage: o.error.usage }),
-            ...(o.error && { fault: readFault(o.error) }),
-          })
-          open = undefined
-          calls.push(cut)
-          emit(cut)
-        }
-        const change = file(Log.replace(inner.log, { ...now(), status, ...(o.fault && { fault: kept(o.fault) }) }))
+        const stats = tracker.settle(o.error, () => chatTurnProse(now()))
+        const change = file(
+          Log.replace(inner.log, {
+            ...now(),
+            status,
+            stats,
+            ...(o.truncation && { truncation: o.truncation }),
+            ...(o.fault && { fault: kept(o.fault) }),
+          }),
+        )
         say(change)
       }
       const tools = yield* chatTools({
         catalog,
         ops: p.ops,
         changes: { announce: (changes) => Effect.sync(() => emit({ kind: "changed", changes })) },
-        scope: () => settings.scope,
+        scope: () => (settings.mode !== "agent" ? "readonly" : settings.autoApply ? "admin" : "workspace"),
         grant: p.grant,
         signal,
         read: (hash) => blobs.get(hash) ?? store.readBlobs([hash]).get(hash),
@@ -346,20 +341,10 @@ export const makeChatSession = ({
           Effect.provideService(CallCadenceRef, "session"),
         ),
       )
-      /** What an upstream that cut the reply short (for length, or a filter) said, kept on the node. */
-      const cutOff = (): Fault => ({
-        code: "upstream",
-        status: 200,
-        message: `output cut off upstream (finishReason: ${finish?.reason}${finish?.raw ? `, ${finish.raw}` : ""})`,
-        ...(model && { model }),
-      })
       if (Exit.isSuccess(exit)) {
         if (signal.stopped() || !outcome || outcome.status === "stopped") return settle("stopped")
         if (outcome.status === "completed") return settle("generated")
-        if (outcome.status === "budget_exhausted" && outcome.reason === "output_tokens")
-          return settle("truncated", { fault: cutOff() })
-        // every step it may take, taken: it stands where it stopped, nothing upstream to quote
-        return settle("truncated")
+        return settle("truncated", { truncation: outcome.reason })
       }
       // a failure after a Stop is the Stop's
       if (signal.stopped()) return settle("stopped")
@@ -371,7 +356,7 @@ export const makeChatSession = ({
       }
       const error = found.value.cause instanceof ModelError ? found.value.cause : undefined
       // a filter that cut the reply short keeps what it wrote: truncated
-      if (error && finish?.reason === "content-filter") return settle("truncated", { fault: cutOff() })
+      if (error && finish === "content-filter") return settle("truncated", { truncation: "content-filter" })
       settle("failed", { fault: readFault(error ?? found.value), ...(error && { error }) })
       return yield* Effect.fail(error ?? found.value)
     })

@@ -4,13 +4,12 @@
 // schemas everywhere.
 import type { ToolResult } from "@effect-tavern/provider/src/tool-result.ts"
 import { jsonTool, type LoopTool } from "@effect-tavern/provider/src/tools.ts"
-import { Effect, Schema, SchemaRepresentation } from "effect"
-import type { ChatToolGroup } from "../chat.ts"
+import { Effect, Schema, SchemaAST, SchemaRepresentation } from "effect"
 import { CapabilityError } from "../capabilities/env.ts"
 import type { HostTools } from "../sandbox/policy.ts"
 import { renderTsType } from "../state-schema.ts"
 import type { CallContext } from "./authorize.ts"
-import { execute, type Executed } from "./execute.ts"
+import { execute, type Executed, type GuardedOp } from "./execute.ts"
 import { wireToolName, type AnyOp, type Surface } from "./op.ts"
 import { untrustedForModel } from "./untrusted.ts"
 
@@ -40,15 +39,14 @@ export const toolOutputSchema = (op: Pick<AnyOp, "output">): JsonSchema => objec
 
 const objectRooted = (s: JsonSchema): JsonSchema => (s["type"] === "object" ? s : { type: "object", ...s })
 
-/** The operations a surface offers. A conversation's loop sees the direct ones of the groups it enabled; MCP every one
+/** The operations a surface offers. A conversation's loop sees the direct ones; MCP every one
  *  but Code Mode's own; Code Mode all of them; an incident operation only where an incident is bound. */
-export const opsFor = <O extends Pick<AnyOp, "tier" | "group" | "binding">>(
+export const opsFor = <O extends Pick<AnyOp, "tier" | "binding">>(
   ops: readonly O[],
-  where: { readonly surface: Surface; readonly groups?: readonly ChatToolGroup[]; readonly incident?: boolean },
+  where: { readonly surface: Surface; readonly incident?: boolean },
 ): O[] =>
   ops.filter((op) => {
     if (op.binding === "incident" && !where.incident) return false
-    if (where.groups && !where.groups.includes(op.group)) return false
     switch (where.surface) {
       case "codemode":
         return true
@@ -82,13 +80,13 @@ export interface McpTool {
  *  that writes nothing is read-only, and so idempotent; a model call is open world, its answer the model's. */
 export const mcpAnnotations = (op: Pick<AnyOp, "title" | "effects">): McpToolAnnotations => {
   const e = op.effects
-  const readOnly = !e.mutatesAsset && !e.destructive
+  const readOnly = !e.mutatesAsset
   return {
     title: op.title,
     readOnlyHint: readOnly,
-    destructiveHint: Boolean(e.destructive),
+    destructiveHint: false,
     idempotentHint: readOnly || Boolean(e.idempotent),
-    openWorldHint: Boolean(e.externalNetwork || e.spendsModel),
+    openWorldHint: Boolean(e.spendsModel),
   }
 }
 
@@ -127,7 +125,7 @@ export const mcpCallResult = (outcome: Executed | CapabilityError): McpCallToolR
  *  tool never fails: a refusal or an error is a result the model reads (its message masked and defanged; a refusal
  *  coded `denied`, which the loop keeps as a denied call), the receipt a write left rides the result's `detail`. */
 export const loopTools = <R>(
-  ops: readonly AnyOp[],
+  ops: readonly GuardedOp<R>[],
   call: Omit<CallContext, "callId" | "surface">,
 ): Effect.Effect<Readonly<Record<string, LoopTool>>, never, R> =>
   Effect.map(Effect.context<R>(), (context) =>
@@ -163,15 +161,9 @@ export const loopTools = <R>(
 
 // ── Code Mode ───────────────────────────────────────────────────────────────────────────────────────────────────────
 
-const tsOf = (schema: JsonSchema, indent: number): string => {
-  const { $defs, ...root } = schema
-  const doc = SchemaRepresentation.toRepresentation(
-    SchemaRepresentation.fromJsonSchemaDocument({
-      dialect: "draft-2020-12",
-      schema: root,
-      definitions: ($defs ?? {}) as never,
-    }).ast,
-  )
+// Use the codec's wire side directly. Reimporting JSON Schema loses Effect constraints such as branded id patterns.
+const tsOf = (schema: Schema.Top, indent: number): string => {
+  const doc = SchemaRepresentation.toRepresentation(SchemaAST.toEncoded(schema.ast))
   return renderTsType(doc.representation, doc.references, indent)
 }
 
@@ -200,9 +192,7 @@ export const codeModeDeclarations = (ops: readonly AnyOp[], namespace = "host"):
     for (const op of tree.fns) {
       lines.push(comment(op.description, inner))
       const fn = op.name.split(".").at(-1)
-      lines.push(
-        `${inner}function ${fn}(input: ${tsOf(toolInputSchema(op), depth + 1)}): Promise<${tsOf(jsonSchemaOf(op.output), depth + 1)}>;`,
-      )
+      lines.push(`${inner}function ${fn}(input: ${tsOf(op.input, depth + 1)}): Promise<${tsOf(op.output, depth + 1)}>;`)
     }
     for (const [seg, sub] of tree.spaces) lines.push(render(seg, sub, depth + 1))
     lines.push(`${pad}}`)

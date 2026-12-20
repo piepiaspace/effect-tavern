@@ -1,13 +1,13 @@
 // Compiles the tavern's own docs into the module the catalog's `docs.search` / `docs.read` read
 // (packages/runtime/src/catalog/docs-corpus.ts), for a player on a phone with no repository: how to play, set up models
 // and hats, and write cards (the site's start, play, cards and reference pages, in both languages, and the card-author
-// skill with its references and its smallest example). Developer pages (dev/, the SDK) and contributor standards stay
+// skill with all its references, templates and scenarios). Developer pages (dev/, the SDK) and contributor standards stay
 // out. MDX components are reduced to their text, each page split at its `##` / `###` headings. The words are not
 // tokenized here: the host segments them with its own Intl.Segmenter at first search, so the index and the query are
 // always cut by the same ICU. `bun run docs:index` rewrites the module; test/tools/docs-index.test.ts fails while it is
 // stale.
 import { readdir, readFile } from "node:fs/promises"
-import { join, relative } from "node:path"
+import { join, posix, relative } from "node:path"
 
 export interface CorpusSection {
   readonly anchor: string
@@ -25,8 +25,6 @@ export interface CorpusPage {
 const SITE_GROUPS = new Set(["start", "play", "cards", "reference"])
 const SITE_SKIP = new Set(["reference/sdk.mdx"])
 const SKILL = "skills/card-author"
-const SKILL_REFERENCES = ["schema.md", "views.md", "pitfalls.md", "prose-craft.md"]
-const SKILL_EXAMPLES = ["starter.yaml"]
 
 const frontmatter = (src: string): { body: string; title?: string; description?: string } => {
   const m = /^---\n([\s\S]*?)\n---\n/.exec(src)
@@ -124,27 +122,40 @@ export const buildCorpus = async (root: string): Promise<CorpusPage[]> => {
       })
     }
   }
-  const skill = async (file: string, id: string) => {
+  // Resolve relative links to docs.read ids so the model can follow them without a filesystem.
+  const skillId = (file: string) =>
+    file === "SKILL.md"
+      ? "skill/card-author"
+      : "skill/card-author/" + file.replace(/^references\//, "").replace(/\.(md|yaml)$/, "")
+  const skill = async (file: string) => {
+    const id = skillId(file)
     const { body, title, description } = frontmatter(await readFile(join(root, SKILL, file), "utf8"))
+    const linked = body.replace(/\]\(([^)#]+\.(?:md|yaml))(?:#[^)]*)?\)/g, (link, path: string) => {
+      const target = posix.join(posix.dirname(file), path)
+      return target.startsWith("references/") || target.startsWith("examples/") ? `](${skillId(target)})` : link
+    })
     const pageTitle = title ?? /^#\s+(.+)$/m.exec(body)?.[1]?.trim() ?? id
     pages.push({
       id,
       lang: "en",
       title: pageTitle,
       ...(description && { description }),
-      sections: sections(plain(body), pageTitle),
+      sections: sections(linked, pageTitle),
     })
   }
-  await skill("SKILL.md", "skill/card-author")
-  for (const f of SKILL_REFERENCES) await skill(`references/${f}`, `skill/card-author/${f.replace(/\.md$/, "")}`)
-  for (const f of SKILL_EXAMPLES) {
+  await skill("SKILL.md")
+  const files = async (dir: string, ext: string) =>
+    (await readdir(join(root, SKILL, dir))).filter((f) => f.endsWith(ext)).sort()
+  for (const f of await files("references", ".md")) await skill(`references/${f}`)
+  for (const f of await files("examples", ".yaml")) {
     const text = await readFile(join(root, SKILL, "examples", f), "utf8")
-    const id = `skill/card-author/examples/${f.replace(/\.yaml$/, "")}`
+    const id = skillId(`examples/${f}`)
+    const title = `${f.endsWith(".scenario.yaml") ? "Test scenario" : "Example card"}: ${f}`
     pages.push({
       id,
       lang: "en",
-      title: `Example card: ${f}`,
-      sections: [{ anchor: "", heading: `Example card: ${f}`, text: `\`\`\`yaml\n${text.trim()}\n\`\`\`` }],
+      title,
+      sections: [{ anchor: "", heading: title, text: `\`\`\`yaml\n${text.trim()}\n\`\`\`` }],
     })
   }
   return pages

@@ -284,6 +284,10 @@
 }
 
 /* ── Trace chain & detail ── */
+.trace .kids,
+.chat-chain > .kids {
+  border-inline-start: var(--hairline) solid var(--line-strong);
+}
 .trace {
   .pane.pipeline {
     padding: var(--space-4) var(--space-3);
@@ -362,7 +366,6 @@
   .kids {
     margin-inline-start: calc(var(--space-2) + var(--icon-sm) / 2);
     padding-inline-start: var(--space-2);
-    border-inline-start: var(--hairline) solid var(--line-strong);
   }
 
   .pane.node {

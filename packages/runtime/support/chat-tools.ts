@@ -148,10 +148,40 @@ export const chatToolScenarios = (where: string, open: (settings: ChatSettings) 
   }
   const asked = (seen: readonly ChatFrame[]) => seen.find((e) => e.kind === "ask")
 
+  it.effect(`${where}: replay only reasoning signed under the current prefix and history window`, () =>
+    Effect.gen(function* () {
+      const m = scripted((_, n) => ({
+        text: "OK",
+        reasoning: `thought ${n}`,
+        reasoningMetadata: { compat: { signature: `sig-${n}` } },
+      }))
+      const { S } = session({}, { ...m.model, reasoningBack: true })
+      const signatures = (n: number) => JSON.stringify(m.asked[n].prompt).match(/sig-\d+/g) ?? []
+      yield* send(S, "字".repeat(5000))
+      S.patchSettings({ mode: "agent", agentPrompt: "Keep it short." })
+      yield* send(S, "Two")
+      assert.deepEqual(signatures(1), [])
+      assert.ok(fakeText(m.asked[1].prompt[0]).endsWith("Keep it short."))
+      S.patchSettings({ autoApply: true })
+      yield* send(S, "Three")
+      assert.deepEqual(signatures(2), ["sig-1"])
+      S.patchSettings({ window: { ceiling: 1000 } })
+      yield* send(S, "Four")
+      assert.deepEqual(signatures(3), [])
+      assert.ok(m.asked[3].prompt.some((p) => fakeText(p) === "Three"))
+      yield* send(S, "Five")
+      assert.deepEqual(signatures(4), ["sig-3"])
+      S.patchSettings({ agentPrompt: "Keep it long." })
+      yield* send(S, "Six")
+      assert.deepEqual(signatures(5), [])
+      assert.match(JSON.stringify(node(S, 0).steps), /sig-0/)
+    }),
+  )
+
   it.effect(`${where}: a tool defect settles the node and permits the next turn`, () =>
     Effect.gen(function* () {
       const m = scripted((_, n) => (n === 0 ? call("docs_broken", {}, "bad") : { text: "OK" }))
-      const { S } = session({ enabledToolGroups: ["docs"] }, m.model)
+      const { S } = session({ mode: "agent" }, m.model)
       const result = yield* Effect.exit(send(S, "Test"))
       assert.equal(result._tag, "Failure")
       assert.equal(node(S, 0).status, "failed")
@@ -162,10 +192,11 @@ export const chatToolScenarios = (where: string, open: (settings: ChatSettings) 
 
   it.effect(`${where}: the manual searched, then the answer; each step's request filed as a call of the node`, () =>
     Effect.gen(function* () {
-      const m = scripted((_, n) =>
-        n === 0 ? call("docs_search", { query: "hat", limit: 2 }, "s1") : { text: "A hat wears its slots." },
-      )
-      const { S, calls } = session({ enabledToolGroups: ["docs"] }, m.model)
+      const m = scripted((_, n) => ({
+        ...(n === 0 ? call("docs_search", { query: "hat", limit: 2 }, "s1") : { text: "A hat wears its slots." }),
+        usage: { input: 10, output: 4, reasoning: 1, cacheRead: 2, cacheWrite: 3 },
+      }))
+      const { S, calls } = session({ mode: "agent" }, m.model)
       yield* send(S, "What is a hat?")
       const t = node(S, 0)
       const [searched] = facts(t)
@@ -186,6 +217,13 @@ export const chatToolScenarios = (where: string, open: (settings: ChatSettings) 
         ],
       )
       assert.ok(calls()[0].window)
+      assert.deepEqual(t.stats, {
+        steps: 2,
+        ms: calls()[0].ms + calls()[1].ms,
+        usage: { input: 30, output: 8, reasoning: 2, cacheRead: 4, cacheWrite: 6 },
+      })
+      assert.match(fakeText(m.asked[0].prompt[0]), /docs_search/)
+      assert.match(fakeText(m.asked[0].prompt[0]), /card-author/)
     }),
   )
 
@@ -197,7 +235,7 @@ export const chatToolScenarios = (where: string, open: (settings: ChatSettings) 
           ? call("cards_stamp", { mark: `m${n}` }, `c${n}`)
           : { text: `said ${resultText(o, `c${n - 1}`)}` },
       )
-      const { S, stamped } = session({ enabledToolGroups: ["workshop"], scope: "workspace" }, m.model)
+      const { S, stamped } = session({ mode: "agent" }, m.model)
       const { gate, read } = gated(S)
 
       // approved: the question carries the op, why, and the input
@@ -259,14 +297,14 @@ export const chatToolScenarios = (where: string, open: (settings: ChatSettings) 
     Effect.gen(function* () {
       const held: { S?: ChatSession } = {}
       const m = scripted((_, n) => {
-        if (n === 1) held.S!.patchSettings({ scope: "readonly" })
+        if (n === 1) held.S!.patchSettings({ mode: "playground" })
         return n === 0
           ? call("cards_stamp", { mark: "a" }, "a")
           : n === 1
             ? call("cards_stamp", { mark: "b" }, "b")
             : { text: "Done." }
       })
-      const opened = session({ enabledToolGroups: ["workshop"], scope: "admin" }, m.model)
+      const opened = session({ mode: "agent", autoApply: true }, m.model)
       const S = (held.S = opened.S)
       yield* send(S, "Stamp twice.")
       assert.deepEqual(
@@ -278,6 +316,13 @@ export const chatToolScenarios = (where: string, open: (settings: ChatSettings) 
       )
       assert.deepEqual(opened.stamped, ["a"])
       assert.match(resultText(m.asked[2], "b"), /readonly scope does not allow/)
+      const prefix = (o: FakeCall) => JSON.stringify([o.tools, o.prompt.filter((p) => p.role === "system")])
+      assert.equal(prefix(m.asked[0]), prefix(m.asked[2]))
+      const instructions = fakeText(m.asked[0].prompt[0])
+      assert.match(instructions, /skill\/card-author/)
+      assert.match(instructions, /code_run/)
+      assert.doesNotMatch(instructions, /admin|readonly|workspace/)
+      assert.equal(node(S, 0).run?.systemPromptPreview, instructions)
     }),
   )
 
@@ -300,7 +345,7 @@ export const chatToolScenarios = (where: string, open: (settings: ChatSettings) 
           if (n === 4) return call("read_output", { hash, offset: 0 }, "p3")
           return { text: "Still there." }
         })
-        const { S, store } = session({ enabledToolGroups: ["docs"] }, m.model)
+        const { S, store } = session({ mode: "agent" }, m.model)
         yield* send(S, "Dump and read.")
         const [dumped, p1, p2] = facts(node(S, 0))
         assert.ok(dumped.output?.storage === "blob")
@@ -332,7 +377,7 @@ export const chatToolScenarios = (where: string, open: (settings: ChatSettings) 
   it.live(`${where}: a Stop while a tool runs ends the turn stopped, the call aborted, nothing asked after`, () =>
     Effect.gen(function* () {
       const m = scripted(() => call("docs_hold", {}, "h"))
-      const { S, started } = session({ enabledToolGroups: ["docs"] }, m.model)
+      const { S, started } = session({ mode: "agent" }, m.model)
       const { signal, stop } = makeRunSignal<ChatQuestion, boolean>()
       const fiber = yield* Effect.forkChild(send(S, "Wait.", signal))
       yield* Deferred.await(started)
@@ -349,7 +394,7 @@ export const chatToolScenarios = (where: string, open: (settings: ChatSettings) 
   it.effect(`${where}: a branch switch runs no tool again; the past goes back in the bytes the loop sent`, () =>
     Effect.gen(function* () {
       const m = scripted((o, n) => (n === 0 ? call("cards_stamp", { mark: "once" }, "s") : { text: `turn ${n}` }))
-      const { S, stamped } = session({ enabledToolGroups: ["workshop"], scope: "admin" }, m.model)
+      const { S, stamped } = session({ mode: "agent", autoApply: true }, m.model)
       const perform = (command: Parameters<ChatSession["perform"]>[0]) =>
         Stream.runDrain(S.perform(command, makeRunSignal<ChatQuestion, boolean>().signal))
       yield* send(S, "Stamp.")

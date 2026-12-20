@@ -27,16 +27,10 @@ import type { WritePorts } from "./writes.ts"
  *  ask or deny before every call. A flag is present only when true; an operation with none only reads what the tavern
  *  ships or what the call hands in. */
 export interface SideEffectProfile {
-  /** Reads a story's own prose (a node's text, a whole transcript): an incident's frozen request shape is not this. */
-  readonly readsPrivateTranscript?: true
   /** Asks a model, spending the player's credit. */
   readonly spendsModel?: true
-  /** Reaches the network beyond the player's models (a provider probe, an outside MCP server). */
-  readonly externalNetwork?: true
   /** Writes a persistent asset or setting (a card, a pack, a persona, the routing); each write leaves a receipt. */
   readonly mutatesAsset?: true
-  /** Removes something a receipt cannot bring back. */
-  readonly destructive?: true
   /** A write that, repeated with the same input, changes nothing more (MCP's idempotentHint). */
   readonly idempotent?: true
 }

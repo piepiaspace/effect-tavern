@@ -13,13 +13,12 @@ import { defaultAnswer, readStage } from "@effect-tavern/runtime/support/script.
 import { Effect, Stream } from "effect"
 import { open } from "../src/data.ts"
 import { library } from "../src/library.ts"
+import { call, post, sse } from "./chat-driver.ts"
 import { parseSse, withServer } from "./helpers.ts"
 
 const KEY = "mock-relay-key-7f3a"
 const SECRET_LINE = "她把信藏在第三块砖后面"
 
-const post = (url: string, body: unknown, method = "POST") =>
-  fetch(url, { method, headers: { "content-type": "application/json" }, body: JSON.stringify(body) })
 const frames = async (res: Response) => parseSse<ChatFrame>(await res.text()).map((f) => f.data)
 /** Every text a request carries, as the model reads it. */
 const readable = (o: FakeCall) => JSON.stringify(o.prompt)
@@ -39,9 +38,25 @@ test("an incident from a story's failed call opens a chat bound to it, reading i
     const env = fake((o): FakeReply => {
       if (!chatting) return defaultAnswer(readStage(o), { notes: "", options: [] })
       asked.push(o)
-      return asked.length === 1
-        ? { text: "", toolCalls: [{ name: "diagnostics_incident", input: {}, id: "i1" }] }
-        : { text: "角色没有交替。" }
+      if (asked.length === 1) return call("diagnostics_incident", {}, "incident")
+      if (asked.length === 2) return call("config_read", { kinds: ["routing"] }, "read")
+      if (asked.length === 3)
+        return call(
+          "config_propose",
+          {
+            target: { kind: "routing", id: "routing" },
+            set: [{ path: "/stages/narrate" }],
+            summary: "让叙述阶段恢复默认连接",
+          },
+          "propose",
+        )
+      if (asked.length === 4) {
+        const tool = o.prompt.at(-1)
+        const part = tool?.role === "tool" && tool.content[0]
+        assert.ok(part && part.type === "tool-result" && part.output.type === "text")
+        return call("config_apply", JSON.parse(part.output.value).value.proposal, "apply")
+      }
+      return { text: "已恢复默认连接。" }
     })
     const lib = library({ data: open(":memory:"), model: () => env })
     const secret = lib.secrets.add({ name: "relay", value: KEY })
@@ -76,22 +91,39 @@ test("an incident from a story's failed call opens a chat bound to it, reading i
       }
       assert.equal(again.chat.id, chat.id)
       const view = (await (await fetch(`${base}/chats/${chat.id}`)).json()) as ChatView
-      assert.deepEqual(view.settings.enabledToolGroups, ["diagnostics", "docs"])
+      assert.deepEqual(view.settings, { mode: "agent" })
       assert.equal(view.grant?.conversationId, story)
       assert.equal(view.grant?.frozenEvidence.route?.provider, "relay")
       const evidence = JSON.stringify(view.grant)
       assert.ok(evidence.includes("400"))
       assert.ok(!evidence.includes(SECRET_LINE) && !evidence.includes(KEY))
       // the bound chat reads the incident through its tool
-      const run = await frames(
-        await post(`${base}/chats/${chat.id}/commands`, { kind: "send", input: { text: "为什么失败？" } }),
+      const run = sse(
+        await post(`${base}/chats/${chat.id}/commands?answers=1`, { kind: "send", input: { text: "为什么失败？" } }),
       )
-      assert.ok(
-        run.some(
-          (f) => f.kind === "tool-end" && f.call.name === "diagnostics_incident" && f.call.status === "completed",
-        ),
+      const before = lib.routing.read()
+      const { ask, runId, question } = await run.until("ask")
+      assert.equal(question.op, "config.apply")
+      assert.deepEqual(lib.routing.read(), before)
+      assert.deepEqual(await (await post(`${base}/chats/${chat.id}/answers`, { ask, runId, approve: true })).json(), {
+        answered: true,
+      })
+      const facts = (await run.rest()).flatMap((f) => (f.kind === "tool-end" ? [f.call] : []))
+      assert.deepEqual(
+        facts.map((f) => f.name),
+        ["diagnostics_incident", "config_read", "config_propose", "config_apply"],
       )
-      assert.equal(asked.length, 2)
+      assert.ok(facts.every((f) => f.status === "completed"))
+      assert.notDeepEqual(lib.routing.read(), before)
+      const receipt = `${base}/receipts/${facts[3].receiptId}`
+      const standing = async () => await (await fetch(receipt)).json()
+      const issued = await standing()
+      assert.equal(issued.receipt.conversation, chat.id)
+      assert.equal(issued.standing, "undoable")
+      assert.equal((await post(`${receipt}/undo`, {})).status, 200)
+      assert.equal((await standing()).standing, "undone")
+      assert.deepEqual(lib.routing.read(), before)
+      assert.equal(asked.length, 5)
       const read = readable(asked[1])
       assert.ok(read.includes("bad_turn") || read.includes("alternate"), "the upstream's error reaches the model")
       for (const o of asked) {

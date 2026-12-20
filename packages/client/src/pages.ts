@@ -68,7 +68,7 @@ const captureReturnFocus = (tabId: number): void => {
 const restoreReturnFocus = (saved: HTMLElement | null): void => {
   if (typeof document === "undefined") return
   const run = () => {
-    if (canFocus(saved)) return saved.focus()
+    if (canFocus(saved)) return saved.focus({ preventScroll: tab().page === "chat" })
     if (tab().page !== "reader" || typeof window === "undefined") return
     if (window.matchMedia?.("(hover: none), (pointer: coarse)").matches) return
     const input = document.querySelector<HTMLElement>(".composer textarea:not(.note)")

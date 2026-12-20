@@ -183,15 +183,33 @@ test("Run settings keep one shape: a setting set whole, taken off by null or by 
   const model = { provider: ProviderId.make("p"), model: ModelId.make("m") }
   const s: ChatSettings = applyChatSettingsPatch(
     {},
-    { model, systemPrompt: "  ", sampling: { temperature: 0.7, stopSequences: [] }, enabledToolGroups: [] },
+    {
+      model,
+      systemPrompt: "  ",
+      sampling: { temperature: 0.7, stopSequences: [] },
+      mode: "playground",
+      autoApply: false,
+      agentPrompt: "  ",
+    },
   )
   assert.deepEqual(s, { model, sampling: { temperature: 0.7 } })
-  // what every store applies: a blank prompt and an empty list are taken off, as null is
-  assert.deepEqual(normalizeChatSettingsPatch({ systemPrompt: " ", enabledToolGroups: [], effort: "low" }), {
-    systemPrompt: null,
-    enabledToolGroups: null,
-    effort: "low",
-  })
+  // what every store applies: blank prompts and default switches are taken off, as null is
+  assert.deepEqual(
+    normalizeChatSettingsPatch({
+      systemPrompt: " ",
+      mode: "playground",
+      autoApply: false,
+      agentPrompt: "  ",
+      effort: "low",
+    }),
+    {
+      systemPrompt: null,
+      mode: null,
+      autoApply: null,
+      agentPrompt: null,
+      effort: "low",
+    },
+  )
   assert.deepEqual(applyChatSettingsPatch(s, { sampling: { topP: 0.9 } }).sampling, { topP: 0.9 })
   assert.deepEqual(applyChatSettingsPatch(s, { sampling: null, model: null }), {})
   assert.deepEqual(applyChatSettingsPatch(s, { window: { ceiling: null } }), s)

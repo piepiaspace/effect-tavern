@@ -134,9 +134,10 @@ test("every door is a call of the SDK on a tavern, which sends the call's input 
   await judgeTheaters(on<Parameters<typeof judgeTheaters>[0]>())
   await divert(on<Parameters<typeof divert>[0]>())
   await consolidateDream(on<Parameters<typeof consolidateDream>[0]>())
-  // the SDK faces every operation of #348's capabilities, polish among them; the catalog's own (docs, workshop checks,
-  // diagnostics) are a conversation's and an agent's
-  const faced = catalog.filter((op) => op.group === "story" || op.name === "polish").map((op) => op.name)
+  // The SDK still exposes the complete world engine and polish, which chat groups with the workshop.
+  const faced = catalog
+    .filter((op) => op.group === "story" || op.name === "polish" || op.name.startsWith("world."))
+    .map((op) => op.name)
   assert.deepEqual(
     [...new Set(sent.map((s) => s.door))].sort((a, b) => a.localeCompare(b)),
     faced.sort((a, b) => a.localeCompare(b)),

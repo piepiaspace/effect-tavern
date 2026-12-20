@@ -1,21 +1,16 @@
-import { EFFORTS } from "./effort.ts"
 // A new conversation keeps its choices on the tab. Later changes apply to the next turn or retry.
-import type {
-  ChatScopePreset,
-  ChatSettings,
-  ChatSettingsPatch,
-  ChatToolGroup,
-} from "@effect-tavern/runtime/src/chat.ts"
+import type { ChatSettings, ChatSettingsPatch } from "@effect-tavern/runtime/src/chat.ts"
 import type { ChatInherited } from "@effect-tavern/runtime/src/chat-protocol.ts"
 import { createMemo, createSignal, For, Show } from "solid-js"
-import { Radio, RadioGroup } from "@ui-sdk/solid/radio"
 import { read } from "./bridge.ts"
-import { entryOf, chatConflicts, inheritedHere, offeredGroups } from "./chat-settings-view.ts"
+import { entryOf, chatConflicts, inheritedHere } from "./chat-settings-view.ts"
 import { change, draftSettings, held, setDraftSettings } from "./chat-state.ts"
-import { modelOptions, pairKey, pairLabel, pairOf, hatOptions } from "./connections.ts"
+import { modelOptions, pairKey, pairLabel, pairOf, hatOptions, staleHatOption } from "./connections.ts"
 import { dialogHandle, Drawer, Menu, Modal, Switch } from "./controls.tsx"
-import { Close, Edit, Eye, Write, Key } from "./icons.tsx"
-import { hats, nameTable, providers, routing } from "./library.ts"
+import { ModePicker } from "./chat-mode.tsx"
+import { EFFORTS } from "./effort.ts"
+import { Close, Edit } from "./icons.tsx"
+import { hats, nameTable, packs, providers, routing } from "./library.ts"
 import { activeOf, tabs } from "./tab-state.ts"
 import { notify } from "./toast.ts"
 import { t } from "./i18n.ts"
@@ -96,18 +91,13 @@ const TextSetting = (props: {
   )
 }
 
-const Body = (props: { retry: (() => void) | undefined }) => {
+const conversationSettings = () => {
   const [saving, setSaving] = createSignal(false)
   const strip = read(tabs)
   const h = read(held)
   const drafts = read(draftSettings)
-  const ps = read(providers)
-  const route = read(routing)
-  const names = read(nameTable)
-  const hatList = read(hats)
   const tab = () => activeOf(strip())
   const settings = (): ChatSettings => (tab().chat === "draft" ? (drafts()[tab().id] ?? {}) : (h()?.settings ?? {}))
-  const inherited = createMemo((): ChatInherited => h()?.inherited ?? inheritedHere(route(), ps()))
   const save = async (p: ChatSettingsPatch) => {
     const on = h()
     if (tab().chat === "draft") setDraftSettings(tab().id, p)
@@ -121,6 +111,18 @@ const Body = (props: { retry: (() => void) | undefined }) => {
     }
   }
   const patch = (p: ChatSettingsPatch) => void save(p).catch(() => notify.error(t("chat.changeFailed")))
+  return { settings, save, patch, saving }
+}
+
+const Body = (props: { retry: (() => void) | undefined }) => {
+  const { settings, save, patch, saving } = conversationSettings()
+  const h = read(held)
+  const packList = read(packs)
+  const ps = read(providers)
+  const route = read(routing)
+  const names = read(nameTable)
+  const hatList = read(hats)
+  const inherited = createMemo((): ChatInherited => h()?.inherited ?? inheritedHere(route(), ps()))
   const followLabel = () =>
     t("chat.set.follow", {
       model: pairLabel(ps(), inherited().model ?? undefined, names().names) ?? t("settings.unset"),
@@ -130,20 +132,21 @@ const Body = (props: { retry: (() => void) | undefined }) => {
     const match = EFFORTS.find(([v]) => v === level)
     return match ? t("chat.effectiveEffort", { level: t(match[1]) }) : t("chat.inheritEffort")
   }
+  const stalePack = () => {
+    const id = settings().pack
+    return id ? { value: id, label: id, reason: "removed" as const } : undefined
+  }
   const pairs = createMemo(() => modelOptions(ps(), names().names))
-  const granted = createMemo(() => h()?.grant !== undefined)
-  const groups = createMemo(() => offeredGroups(granted()))
-  const conflicts = createMemo(() => chatConflicts(settings(), inherited(), ps(), hatList(), granted()))
-  const scope = () => settings().scope ?? "readonly"
-  const tools = () => settings().enabledToolGroups ?? []
-  const flipGroup = (g: ChatToolGroup) =>
-    patch({ enabledToolGroups: tools().includes(g) ? tools().filter((x) => x !== g) : [...tools(), g] })
+  const conflicts = createMemo(() => chatConflicts(settings(), inherited(), ps(), hatList()).map((c) => c.code), {
+    equals: (a, b) => a.length === b.length && a.every((code, i) => code === b[i]),
+  })
   return (
     <>
       <div inert={saving()} class="drawer-body scroller chat-settings-body">
+        <ModePicker mode={settings().mode} pick={(mode) => patch({ mode })} />
         <Show when={conflicts().length}>
           <ul class="chat-conflicts" role="alert">
-            <For each={conflicts()}>{(c) => <li>{t(`chat.conflict.${c.code}`)}</li>}</For>
+            <For each={conflicts()}>{(c) => <li>{t(`chat.conflict.${c}`)}</li>}</For>
           </ul>
         </Show>
         <div class="chat-setting">
@@ -169,68 +172,65 @@ const Body = (props: { retry: (() => void) | undefined }) => {
             onPick={(v) => patch({ effort: v || null })}
           />
         </div>
-        <div class="chat-setting">
-          <span>{t("chat.set.hat")}</span>
-          <Menu
-            small
-            label={t("chat.set.hat")}
-            value={settings().hat ?? ""}
-            options={[{ value: "", label: t("chat.set.noHat") }, ...hatOptions(hatList())]}
-            onPick={(v) => patch({ hat: v || null })}
-          />
-        </div>
-        <TextSetting
-          label={t("chat.set.system")}
-          value={settings().systemPrompt ?? ""}
-          save={(v) => save({ systemPrompt: v || null })}
-        />
-        <TextSetting
-          label={t("chat.set.stop")}
-          lines
-          value={settings().sampling?.stopSequences?.join("\n") ?? ""}
-          save={(v) => save({ sampling: { ...settings().sampling, stopSequences: v.split("\n").filter(Boolean) } })}
-        />
-        <h4>{t("chat.toolAccess")}</h4>
-        <RadioGroup<ChatScopePreset>
-          class="chat-access"
-          aria-label={t("chat.set.scope")}
-          value={scope()}
-          loop={false}
-          onValueChange={(v) => patch({ scope: v === "readonly" ? null : v })}
-        >
-          <Radio value="readonly">
-            <span>
-              <Eye aria-hidden="true" />
-            </span>
-            {t("chat.scope.readonly")}
-          </Radio>
-          <Radio value="workspace">
-            <span>
-              <Write aria-hidden="true" />
-            </span>
-            {t("chat.createAccess")}
-          </Radio>
-          <Radio value="admin">
-            <span>
-              <Key aria-hidden="true" />
-            </span>
-            {t("chat.scope.admin")}
-          </Radio>
-        </RadioGroup>
-        <p class="chat-access-note" aria-live="polite">
-          {t(`chat.access.${scope()}`)}
-        </p>
-        <h4>{t("chat.set.tools")}</h4>
-        <div class="chat-groups">
-          <For each={groups()}>
-            {(g) => (
+        <Show
+          when={settings().mode === "agent"}
+          fallback={
+            <>
               <div class="chat-setting">
-                <span>{t(`chat.group.${g}`)}</span>
-                <Switch label={t(`chat.group.${g}`)} on={tools().includes(g)} onFlip={() => flipGroup(g)} />
+                <span>{t("chat.set.hat")}</span>
+                <Menu
+                  small
+                  label={t("chat.set.hat")}
+                  value={settings().hat ?? ""}
+                  stale={staleHatOption(hatList(), settings().hat)}
+                  options={[{ value: "", label: t("chat.set.noHat") }, ...hatOptions(hatList())]}
+                  onPick={(v) => patch({ hat: v || null })}
+                />
               </div>
-            )}
-          </For>
-        </div>
+              <div class="chat-setting">
+                <span>{t("chat.set.pack")}</span>
+                <Menu
+                  small
+                  label={t("chat.set.pack")}
+                  value={settings().pack ?? ""}
+                  stale={stalePack()}
+                  options={[
+                    { value: "", label: t("chat.set.noHat") },
+                    ...packList().map((p) => ({ value: p.id, label: p.name })),
+                  ]}
+                  onPick={(v) => patch({ pack: v || null })}
+                />
+              </div>
+              <TextSetting
+                label={t("chat.set.system")}
+                value={settings().systemPrompt ?? ""}
+                save={(v) => save({ systemPrompt: v || null })}
+              />
+              <TextSetting
+                label={t("chat.set.stop")}
+                lines
+                value={settings().sampling?.stopSequences?.join("\n") ?? ""}
+                save={(v) =>
+                  save({ sampling: { ...settings().sampling, stopSequences: v.split("\n").filter(Boolean) } })
+                }
+              />
+            </>
+          }
+        >
+          <TextSetting
+            label={t("chat.set.agentPrompt")}
+            value={settings().agentPrompt ?? ""}
+            save={(v) => save({ agentPrompt: v || null })}
+          />
+          <div class="chat-setting">
+            <span>{t("chat.set.autoApply")}</span>
+            <Switch
+              label={t("chat.set.autoApply")}
+              on={!!settings().autoApply}
+              onFlip={() => patch({ autoApply: !settings().autoApply })}
+            />
+          </div>
+        </Show>
       </div>
       <Show when={props.retry}>
         <div class="drawer-foot">

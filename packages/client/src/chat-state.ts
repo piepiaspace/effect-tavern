@@ -68,6 +68,8 @@ export const lost = Atom.make(false).pipe(Atom.keepAlive)
 export const outgoing = Atom.make<string | null>(null).pipe(Atom.keepAlive)
 /** Every conversation, as the listing last said. */
 export const chatRows = Atom.make<readonly ChatRow[]>([]).pipe(Atom.keepAlive)
+/** An incident opens before its first line. Only conversations with a turn belong in history. */
+export const historyRows = Atom.make((get) => get(chatRows).filter((row) => row.turns > 0))
 /** A run is going on the open conversation, as far as this reader knows. */
 export const running = Atom.make((get) => get(live) !== null || get(outgoing) !== null)
 
@@ -157,7 +159,9 @@ const applyFrame = (frame: ChatFrame, gen: number, opened?: (id: StoryId) => voi
       return
     case "error": {
       const { kind: _, ...f } = frame
-      registry.set(failure, f)
+      // The node already carries this run's fault. Reserve the page alert for errors without a turn.
+      const turn = registry.get(live)?.view.turn
+      if (turn?.status !== "failed" || !turn.fault) registry.set(failure, f)
       return
     }
     case "settings":

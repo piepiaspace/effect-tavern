@@ -76,6 +76,14 @@ const ownerWrites = (lib: Pick<Library, "ports" | "cards">) => {
           return { receipts: yield* Effect.forEach(found, (r) => receiptView(p, r)) }
         }),
       ),
+    receipt: (id: string) =>
+      run(
+        Effect.gen(function* () {
+          const p = yield* ports()
+          const found = yield* p.receipts.get(id)
+          return found && (yield* receiptView(p, found))
+        }),
+      ),
     undo: (id: string) => run(undoReceipt("receipts.undo", ctx, id)),
     drafts: (query: { conversation?: string }) =>
       run(
@@ -96,6 +104,9 @@ export const writesDoors = (lib: Library, reply: Reply) => {
   return HttpApiBuilder.group(TavernApi, "writes", (h) =>
     h
       .handle("receipts", ({ query }) => reply(() => w.receipts(query)))
+      .handle("receipt", ({ params }) =>
+        reply(async () => (await w.receipt(params.id)) ?? notFound(`no receipt ${params.id}`)),
+      )
       .handle("undo", ({ params }) => reply(() => w.undo(params.id)))
       .handle("drafts", ({ query }) => reply(() => w.drafts(query)))
       .handle("draft", ({ params }) =>

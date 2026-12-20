@@ -87,11 +87,12 @@ describe("the registry", () => {
 })
 
 describe("the surfaces", () => {
-  it("offers a conversation the direct operations of its groups, MCP all but Code Mode's own, incidents only bound", () => {
-    const chat = opsFor(catalog, { surface: "chat", groups: ["docs", "diagnostics"] }).map((op) => op.name)
-    expect(chat).toEqual(["docs.search", "docs.read", "docs.list"])
-    const bound = opsFor(catalog, { surface: "chat", groups: ["diagnostics"], incident: true }).map((op) => op.name)
-    expect(bound).toEqual(["diagnostics.incident", "diagnostics.messages"])
+  it("offers a conversation the direct operations, MCP all but Code Mode's own, incidents only bound", () => {
+    const chat = opsFor(catalog, { surface: "chat" }).map((op) => op.name)
+    expect(chat).toEqual(expect.arrayContaining(["docs.search", "docs.read", "docs.list"]))
+    expect(chat).not.toContain("diagnostics.incident")
+    const bound = opsFor(catalog, { surface: "chat", incident: true }).map((op) => op.name)
+    expect(bound.filter((name) => !chat.includes(name))).toEqual(["diagnostics.incident", "diagnostics.messages"])
     expect(opsFor(catalog, { surface: "mcp" }).map((op) => op.name)).toContain("narrate")
     expect(opsFor(catalog, { surface: "http" }).some((op) => op.binding === "incident")).toBe(false)
   })
@@ -110,8 +111,8 @@ describe("the surfaces", () => {
       destructiveHint: false,
       idempotentHint: true,
     })
-    expect(mcpAnnotations({ title: "t", effects: { mutatesAsset: true, destructive: true } })).toMatchObject({
-      destructiveHint: true,
+    expect(mcpAnnotations({ title: "t", effects: { mutatesAsset: true } })).toMatchObject({
+      destructiveHint: false,
       idempotentHint: false,
     })
     const tool = mcpTool(ops["docs.search"])
@@ -199,13 +200,13 @@ describe("the guard", () => {
       because: "mutatesAsset",
     })
     expect(verdictFor({ mutatesAsset: true }, "admin")).toEqual({ verdict: "allow" })
-    expect(verdictFor({ destructive: true }, "admin")).toEqual({ verdict: "ask", because: "destructive" })
+    expect(verdictFor({ mutatesAsset: true }, "workspace")).toEqual({ verdict: "ask", because: "mutatesAsset" })
     for (const scope of Object.keys(SCOPES) as ChatScopePreset[]) expect(verdictFor({}, scope).verdict).toBe("allow")
   })
 
   it.effect("lets the owner through, audited", () =>
     Effect.gen(function* () {
-      const { exit, log } = yield* audited(execute(probe({ destructive: true }, { n: 0 }), { n: 1 }, owner))
+      const { exit, log } = yield* audited(execute(probe({ mutatesAsset: true }, { n: 0 }), { n: 1 }, owner))
       expect(Exit.isSuccess(exit) && exit.value).toEqual({ output: { doubled: 2 } })
       expect(log).toMatchObject([{ op: "cards.probe", surface: "http", verdict: "allow", status: "completed" }])
     }),
@@ -218,7 +219,7 @@ describe("the guard", () => {
         execute(probe({ mutatesAsset: true }, runs), { n: 1 }, scoped(Effect.succeed("readonly"))),
       )
       expect(exit).toMatchObject({ _tag: "Failure" })
-      expect(String(exit)).toContain("it writes an asset or a setting, which the readonly scope does not allow")
+      expect(String(exit)).toContain("it changes settings, which the readonly scope does not allow")
       expect(runs.n).toBe(0)
       expect(log).toMatchObject([{ verdict: "deny", scope: "readonly", status: "denied", code: "denied" }])
     }),

@@ -50,6 +50,9 @@ export const OutsidePrefs = () => {
               />
             </div>
           </div>
+          <p class="mt-1 text-footnote text-ink-2" aria-live="polite">
+            {t(`outside.access.${scope()}`)}
+          </p>
         </div>
       )}
     </Show>
@@ -143,7 +146,7 @@ const Approval = (props: { ask: OutsideAsk; dismiss: () => void }) => {
         <p>
           {props.ask.op} · {t(`chat.risk.${props.ask.because}`)}
         </p>
-        <pre class="whitespace-pre-wrap break-all max-h-[40dvh] overflow-auto">
+        <pre data-selectable class="whitespace-pre-wrap break-all max-h-[40dvh] overflow-auto">
           {JSON.stringify(props.ask.input, null, 2)}
         </pre>
         <div class="row">

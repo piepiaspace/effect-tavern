@@ -299,8 +299,8 @@ export const worldActOp = /* @__PURE__ */ defineOp({
   input: WorldActInput,
   output: WorldActOutput,
   effects: {},
-  tier: "deferred",
-  group: "story",
+  tier: "direct",
+  group: "workshop",
   run: named(actIn),
 })
 
@@ -311,8 +311,8 @@ export const worldPatchOp = /* @__PURE__ */ defineOp({
   input: WorldPatchInput,
   output: WorldStateOutput,
   effects: {},
-  tier: "deferred",
-  group: "story",
+  tier: "direct",
+  group: "workshop",
   run: named(patchIn),
 })
 
@@ -323,8 +323,8 @@ export const worldHoldsOp = /* @__PURE__ */ defineOp({
   input: WorldHoldsInput,
   output: WorldHoldsOutput,
   effects: {},
-  tier: "deferred",
-  group: "story",
+  tier: "direct",
+  group: "workshop",
   run: named(holdsIn),
 })
 
@@ -335,7 +335,7 @@ export const worldStoryOp = /* @__PURE__ */ defineOp({
   input: WorldStoryInput,
   output: WorldStoryOutput,
   effects: {},
-  tier: "deferred",
-  group: "story",
+  tier: "direct",
+  group: "workshop",
   run: named(storyIn),
 })

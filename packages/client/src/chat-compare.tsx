@@ -3,6 +3,8 @@ import type { ChatTurn, ChatTurnStatus } from "@effect-tavern/runtime/src/chat.t
 import type { NodeId } from "@effect-tavern/runtime/src/ids.ts"
 import { createMemo, For, Show, onSettled } from "solid-js"
 import { comparisonRows, replyText } from "./chat-view.ts"
+import { ChatArtifacts } from "./chat-thought-chain.tsx"
+import { statusText } from "./chat-fault.tsx"
 import { Prose } from "./prose.tsx"
 import { t } from "./i18n.ts"
 
@@ -38,7 +40,7 @@ export const Compare = (props: {
               <p class="unrun">{unrecorded(v().status)}</p>
             </Show>
             <Show when={columns()[i()].length}>
-              <dl class="snap">
+              <dl class="snap" data-selectable>
                 <For each={columns()[i()]} keyed={false}>
                   {(r) => (
                     <div class={{ differs: r().differs }}>
@@ -51,6 +53,20 @@ export const Compare = (props: {
                 </For>
               </dl>
             </Show>
+            <div class="flex flex-wrap gap-2 text-caption text-ink-3" data-selectable>
+              <Show when={v().steps.some((s) => s.parts.some((p) => p.type === "tool-call"))}>
+                <span>
+                  {t("chat.toolCount", {
+                    n: v().steps.reduce(
+                      (count, step) => count + step.parts.filter((p) => p.type === "tool-call").length,
+                      0,
+                    ),
+                  })}
+                </span>
+              </Show>
+              {statusText(v())}
+            </div>
+            <ChatArtifacts turn={v()} />
             <div class="reply">
               <Prose text={replyText(v())} />
             </div>

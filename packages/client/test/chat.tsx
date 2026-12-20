@@ -5,13 +5,14 @@ import { registry } from "../src/atom.ts"
 import { read } from "../src/bridge.ts"
 import { deleteChats, newChat, openChat } from "../src/chat-pages.ts"
 import { ChatPage } from "../src/chat-reader.tsx"
-import { failure, held, lost, reattach, running, setDraftSettings } from "../src/chat-state.ts"
+import { failure, held, lost, reattach, running } from "../src/chat-state.ts"
 import { calls, listChats, searchChats } from "../src/chat-wire.ts"
 import { Shell } from "../src/shell.tsx"
 import { Home } from "../src/home.tsx"
 import { t } from "../src/i18n.ts"
 import { personas } from "../src/library.ts"
 import { req } from "../src/route.ts"
+import { putPersona } from "../src/wire.ts"
 import { homeDrafts, page, tabs } from "../src/tab-state.ts"
 import { runBrowserFixture } from "./fixture-runner.ts"
 import { quiet, tracked, until } from "./settle.ts"
@@ -45,17 +46,28 @@ runBrowserFixture(async ({ check, post }) => {
     document.getElementById("root")!,
   )
   await quiet()
-  setDraftSettings(registry.get(tabs).active, { scope: "workspace", enabledToolGroups: ["settings", "workshop"] })
+  const modes = () => document.querySelectorAll<HTMLButtonElement>('.chat-mode [role="radio"]')
+  const homeMode = document.querySelector<HTMLButtonElement>(".home-mode")!
+  check(homeMode.getAttribute("aria-pressed") === "false", "Home starts in playground")
+  homeMode.click()
+  await quiet()
   const box = document.querySelector<HTMLTextAreaElement>(".home-composer textarea")!
   box.value = "chatneedle"
   box.dispatchEvent(new Event("input", { bubbles: true }))
   await quiet()
   box.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", ctrlKey: true, bubbles: true, cancelable: true }))
-  const deny = () => document.querySelector<HTMLButtonElement>(".chat-ask button")
+  const deny = () => document.querySelector<HTMLButtonElement>(".chat-ask .deny")
   if (!(await until(deny))) throw new Error(`missing approval: ${document.body.innerText} ${requests.join(", ")}`)
   const id = registry.get(held)!.id
   check(registry.get(page) === "chat", "Home opened the chat page")
-  deny()!.click()
+  const approval = () => document.querySelector<HTMLElement>(".chat-ask")
+  approval()!.querySelector<HTMLButtonElement>(".icon")!.click()
+  await quiet()
+  check(!deny() && approval()?.matches(".gate-stub"), "the pending request can be set aside")
+  approval()!.querySelector<HTMLButtonElement>("button")!.click()
+  await quiet()
+  deny()!.focus()
+  deny()!.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true }))
   check(
     await until(() => !registry.get(running) && document.body.innerText.includes("First answer")),
     "denial lets the run finish",
@@ -84,13 +96,35 @@ runBrowserFixture(async ({ check, post }) => {
   await quiet()
   const archive = () => document.querySelector(".manager [role=listitem]")
   check(archive()?.textContent?.includes("chatneedle"), "chat archive shows the same row as the sidebar")
+  archive()!
+    .querySelector<HTMLButtonElement>(`button[aria-label="${t("common.export")}"]`)!
+    .click()
+  await quiet()
+  for (const ext of ["md", "json"])
+    check(document.querySelector(`a[href="/api/chats/${id}/export.${ext}"]`), "chat archive exports " + ext)
+  document.querySelector<HTMLAnchorElement>(`a[href$="export.md"]`)!.parentElement!.querySelector("button")!.click()
+  await quiet()
   const star = () => archive()?.querySelector<HTMLButtonElement>("button[aria-pressed]")
   star()!.click()
   await quiet()
   check((await listChats()).find((c) => c.id === id)?.starred, "the shared manager stars chats")
   archive()!.dispatchEvent(new MouseEvent("click", { bubbles: true }))
   await quiet()
+  document.querySelector<HTMLButtonElement>(".chat-head .title button")!.click()
+  await quiet()
+  const rename = document.querySelector<HTMLInputElement>(`input[aria-label="${t("chat.rename")}"]`)!
+  rename.value = "Night watch"
+  rename.form!.requestSubmit()
+  await quiet()
+  check(
+    document.querySelector(".chat-head h1")?.textContent === "Night watch",
+    "renaming from the header updates the conversation",
+  )
   const width = () => document.querySelector(".chat-main")!.getBoundingClientRect().width
+  check(
+    button(t("chat.runSettings"))?.textContent?.includes(t("chat.mode.agent")),
+    "header shows the active mode after sending",
+  )
   const before = width()
   check(!document.querySelector(".chat-settings-body"), "the conversation starts without settings")
   button(t("chat.runSettings"))!.click()
@@ -107,8 +141,19 @@ runBrowserFixture(async ({ check, post }) => {
     document.querySelector<HTMLButtonElement>(".modal .modal-foot .primary")!.click()
     await quiet()
   }
-  await editText(t("chat.set.system"), "Try another voice")
-  check(registry.get(held)?.settings.systemPrompt === "Try another voice", "system instructions saved")
+  const auto = () => document.querySelector<HTMLElement>(`[aria-label="${t("chat.set.autoApply")}"]`)
+  check(
+    modes()[1].getAttribute("aria-checked") === "true" && !button(t("chat.set.stop")) && !button(t("chat.set.system")),
+    "assistant isolates literary controls",
+  )
+  await editText(t("chat.set.agentPrompt"), "Try another voice")
+  modes()[0].click()
+  await quiet()
+  check(
+    button(t("chat.set.pack")) && button(t("chat.set.hat")) && !auto() && !button(t("chat.set.agentPrompt")),
+    "playground has writing tools only",
+  )
+  await editText(t("chat.set.system"), "Literary voice")
   await editText(t("chat.set.stop"), "<|im_end|>\n<|eot_id|>")
   check(
     registry.get(held)?.settings.sampling?.stopSequences?.join("\n") === "<|im_end|>\n<|eot_id|>",
@@ -123,22 +168,23 @@ runBrowserFixture(async ({ check, post }) => {
   )
   button(t("chat.runSettings"))!.click()
   await quiet()
-  const levels = document.querySelectorAll<HTMLButtonElement>('.chat-access [role="radio"]')
-  check(levels.length === 3 && levels[1].getAttribute("aria-checked") === "true", "creative scope selected")
-  const groups = registry.get(held)?.settings.enabledToolGroups
-  levels[0].click()
+  modes()[1].click()
   await quiet()
+  const settings = registry.get(held)?.settings
   check(
-    !registry.get(held)?.settings.scope && levels[0].getAttribute("aria-checked") === "true",
-    "read only restores default",
+    settings?.mode === "agent" &&
+      settings.agentPrompt === "Try another voice" &&
+      settings.systemPrompt === "Literary voice" &&
+      !settings.autoApply &&
+      !button(t("chat.set.pack")),
+    "separate prompts survive a mode switch",
   )
-  levels[1].click()
+  auto()!.click()
   await quiet()
-  check(
-    registry.get(held)?.settings.scope === "workspace" &&
-      registry.get(held)?.settings.enabledToolGroups?.join() === groups?.join(),
-    "scope preserves selected tools",
-  )
+  check(registry.get(held)?.settings.autoApply, "automatic settings changes enabled")
+  auto()!.click()
+  await quiet()
+  check(!registry.get(held)?.settings.autoApply, "approval restored")
   const drawer = document.querySelector(".chat-settings-body")
   check(drawer && drawer.scrollWidth <= drawer.clientWidth, "settings fit a phone")
   await resize(1280)
@@ -146,8 +192,13 @@ runBrowserFixture(async ({ check, post }) => {
   await quiet()
   check(
     document.querySelectorAll(".chat-list > li").length === 1 &&
-      document.querySelector(".chat-list .story-row")?.textContent?.includes("chatneedle"),
+      document.querySelector(".chat-list .story-row")?.textContent?.includes("Night watch"),
     "new chat keeps only saved history in the list",
+  )
+  check(
+    button(t("chat.runSettings"))?.textContent?.includes(t("chat.mode.playground")) &&
+      !document.querySelector(".chat-flow .chat-mode"),
+    "draft mode is shown in the header only",
   )
   check(newKey()?.offsetWidth, "new chat remains accessible on a draft")
   newKey()!.click()
@@ -177,6 +228,7 @@ runBrowserFixture(async ({ check, post }) => {
     Array.from(document.querySelectorAll("button")).find((b) => b.textContent?.trim() === label)
   if (!(await until(() => action(t("chat.approve")))))
     throw new Error(`missing write approval: ${document.body.innerText}`)
+  check(approval()?.querySelector(".plan")?.textContent?.includes("Harbor keeper"), "approval shows the proposed edit")
   action(t("chat.approve"))!.click()
   check(await until(() => button(t("chat.compare")) && !registry.get(running)), "retry creates a sibling")
   check((await req("GET /personas"))[0]?.name === "Harbor keeper", "approved write changed the persona")
@@ -184,6 +236,15 @@ runBrowserFixture(async ({ check, post }) => {
     await until(() => registry.get(personas)[0]?.name === "Harbor keeper"),
     "the chat stream refreshes the approved write without MCP",
   )
+  check(await until(() => action(t("chat.undo"))), "the receipt can be undone")
+  const approved = registry.get(personas)[0]
+  await putPersona(approved.id, (p) => ({ ...p, name: "New keeper" }))
+  check(
+    await until(() => !action(t("chat.undo")) && document.body.innerText.includes(t("chain.changed"))),
+    "a later edit prevents undo",
+  )
+  await putPersona(approved.id, () => approved)
+  check(await until(() => action(t("chat.undo"))), "restoring the target re-enables undo")
   action(t("chat.undo"))!.click()
   check(await until(() => registry.get(personas)[0]?.name === "Keeper"), "undo restores and reloads the persona")
   check(await until(() => document.querySelector(".chat-compare")), "retry from settings opens comparison")
@@ -201,7 +262,49 @@ runBrowserFixture(async ({ check, post }) => {
     "no duplicate reply above comparison",
   )
   check(comparison?.querySelector(".differs"), "changed settings are marked")
+  check(
+    comparison?.querySelector(".differs") && comparison.textContent?.includes("Try another voice"),
+    "the custom instruction is visible beyond the shared host prompt",
+  )
+  for (const n of [1, 2]) {
+    button(t("chat.showVersion", { n }))!.click()
+    await quiet()
+    check(
+      document.querySelector(`.chat-compare article:nth-child(${n})[aria-current]`),
+      "checkout keeps comparison open on version " + n,
+    )
+    check(
+      !document.querySelector(".chat-turn > .chat-chain, .chat-turn > .chat-draft"),
+      "no detached work above comparison",
+    )
+  }
   button(t("chat.compare"))!.click()
+  await quiet()
+  check(
+    await until(() => document.querySelector(".chat-receipt")?.textContent?.includes(t("chat.undone"))),
+    "a remounted receipt remembers undo",
+  )
+  button(t("app.prevVersion"))!.click()
+  await quiet()
+  button(t("chat.drop"))!.click()
+  await quiet()
+  document.querySelector<HTMLButtonElement>(".confirm .danger")!.click()
+  await quiet()
+  check(
+    !button(t("chat.compare")) && registry.get(held)?.log.nodes.size === 1,
+    "dropping the previous branch keeps the draft version",
+  )
+  await resize(390)
+  await quiet()
+  const viewport = document.querySelector(".chat-main .scroll")!
+  check(viewport.scrollWidth <= viewport.clientWidth, "the draft and turn actions fit the phone")
+  await resize(1280)
+  await quiet()
+  const shelf = await req("GET /cards")
+  action(t("chain.preview"))!.click()
+  check(await until(() => document.querySelector(".draft-preview pre")?.textContent), "preview reads the draft")
+  check(JSON.stringify(await req("GET /cards")) === JSON.stringify(shelf), "preview leaves the shelf intact")
+  document.querySelector<HTMLButtonElement>(".chat-draft .drawer-head button")!.click()
   await quiet()
   action(t("chat.openDraft"))!.click()
   check(await until(() => registry.get(page) === "manuscript"), "the draft opens in the workshop")

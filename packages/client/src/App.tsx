@@ -61,7 +61,7 @@ import {
   type Id,
   working,
 } from "./turn-state.ts"
-import { page } from "./tab-state.ts"
+import { activeOf, page, tabs } from "./tab-state.ts"
 import { chatRows, fetchChats } from "./chat-state.ts"
 import {
   CardPage,
@@ -893,6 +893,7 @@ const LazyPage = (props: { settings?: boolean; children: JSX.Element }) => (
 export const App = () => {
   onSettled(loadHost)
   const pg = drawnPage(read(page))
+  const strip = read(tabs)
   const covered = createMemo(() => pg() !== "reader")
   // Refresh the shelf while any foreground turn, motifs pass or dream is running.
   onSettled(() => {
@@ -944,7 +945,11 @@ export const App = () => {
           <Show when={pg() === "prompt-tree"}>
             <PromptTreePage />
           </Show>
-          <Show when={pg() === "chat"}>
+          <Show
+            when={
+              pg() === "chat" || (activeOf(strip()).chat !== null && (pg() === "settings" || typeof pg() === "object"))
+            }
+          >
             <ChatPage />
           </Show>
           <Show
@@ -958,10 +963,10 @@ export const App = () => {
           <Show
             when={(() => {
               const p = pg()
-              return typeof p === "object" && "calls" in p ? p.calls : undefined
+              return typeof p === "object" && "calls" in p ? p : undefined
             })()}
           >
-            {(node) => <ChatCalls node={node()} />}
+            {(p) => <ChatCalls node={p().calls} />}
           </Show>
         </LazyPage>
       </Shell>

@@ -1,10 +1,6 @@
-// A chat's request, assembled (#352): the conversation as it stands and nothing else. No persona, pack, card, policy,
-// standing context or harness wording: the system message is the player's own instructions or none, then the path's
-// turns as they were (each step's text, its reasoning when the connection takes it back, its tool calls with their
-// results in the bounded form they were kept in), then the new line. A hat the conversation chose wears its narrate
-// slots around them (lead and head before the conversation, turn before the new line, tail after it) and its delivery
-// tool; its wrap has no story context to wrap here and does nothing. The recent past is cut only under the ceiling the
-// conversation set (budget.ts, by the same window law as a story's), never by any default. Pure.
+// Playground can wear a hat and the standing entries of a writing pack. Agent instead carries the host's
+// instructions and the player's Agent prompt. Both share the visible conversation and apply the same optional
+// window as a story. Only Agent replays tool results, and signed reasoning travels with an unchanged prefix.
 import { zoned } from "@effect-tavern/provider/src/cache.ts"
 import type { CallOptions, Message, Model } from "@effect-tavern/provider/src/call.ts"
 import { toolResultOutput } from "@effect-tavern/provider/src/tool-result.ts"
@@ -20,11 +16,13 @@ import {
   type ChatTurn,
 } from "./chat.ts"
 import { head, resultOfFact, wellFormed } from "./chat-fold.ts"
-import { hatToolName, type Hat } from "./fragment.ts"
+import { hatToolName, staged, type Hat } from "./fragment.ts"
 import { DELIVER, hatSlotMessages } from "./hat-messages.ts"
+import { resolveWithTrace, type Layer } from "./layer.ts"
 import { expand } from "./names.ts"
 import { resolveDeterministicWindow, type TranscriptEntry } from "./projection.ts"
-import { hashUtf8, type ObjectId } from "./storage.ts"
+import { writingBlocks } from "./request.ts"
+import { canonicalJson, hashUtf8, type ObjectId } from "./storage.ts"
 import { tokens } from "./tokens.ts"
 
 /** What a chat request is assembled from. */
@@ -32,14 +30,18 @@ export interface ChatRequestSpec {
   /** The turns before this one, root first. */
   readonly path: readonly ChatTurn[]
   readonly input: ChatInput
+  readonly run: ChatRunSnapshot
   readonly systemPrompt?: string | undefined
   readonly hat?: Hat | undefined
+  readonly pack?: Layer | undefined
+  readonly format: Model["format"]
   /** The connection's say: past reasoning parts go back (provider capabilities `reasoningBack`). */
   readonly reasoningBack?: boolean | undefined
   /** The conversation's own ceiling on the past, in tokens; null: the whole path goes. */
   readonly ceiling: number | null
 }
 export interface ChatRequest {
+  readonly thinkingPrefix?: ObjectId
   readonly messages: Message[]
   /** Where the past was cut, a story's window in the same shape (its budget the conversation's own ceiling). */
   readonly window: WindowView
@@ -131,28 +133,73 @@ const windowed = (path: readonly ChatTurn[], ceiling: number | null) => {
   return { kept, window }
 }
 
+/** The log is immutable along a branch. For reasoning to travel with a message, every turn from there
+ * to here must share the same static prefix and the same first visible ancestor. Once either changes,
+ * a later switch back cannot restore a block that intervening messages were generated without. */
+const thinkingBoundary = (kept: readonly ChatTurn[], prefix: ObjectId | undefined) => {
+  let start = kept.length
+  while (prefix && start && kept[start - 1].run?.thinkingPrefix === prefix) start--
+  return start
+}
+
+/** A change of mode preserves the visible conversation. Tool inputs, results and reasoning belong to
+ * the mode that produced them. Project before budgeting so an omitted result can't evict prose. */
+const historyFor = (path: readonly ChatTurn[], run: ChatRunSnapshot) =>
+  path.map((t) => {
+    const agent = t.run?.mode === "agent" || !!t.run?.activeTools?.length
+    if (agent === (run.mode === "agent")) return t
+    return { ...t, steps: t.steps.map((step) => ({ parts: step.parts.filter((p) => p.type === "text") })) }
+  })
+
 /** The request: the hat's lead, its delivery line, the player's system message, the hat's head (the head ends there,
  *  cached as `static`); the past (cached as `prefix` to its last message); the hat's turn, the new line, the hat's tail. */
 export const chatRequest = (spec: ChatRequestSpec): ChatRequest => {
   const { hat } = spec
   const tool = hatToolName(hat)
+  const writing = spec.pack
+    ? writingBlocks({ ...staged(resolveWithTrace(undefined, { pack: spec.pack }).resolved, {}), input: spec.input })
+    : undefined
+  const standing = writing?.head?.text()
+  const tail = writing?.tail?.text()
   const head: Message[] = [
     ...hatSlotMessages(hat?.narrate?.lead, "lead"),
     ...(tool ? [{ role: "system" as const, content: expand(DELIVER, { tool }) }] : []),
+    ...(standing ? [{ role: "system" as const, content: standing }] : []),
     ...(spec.systemPrompt?.trim() ? [{ role: "system" as const, content: spec.systemPrompt }] : []),
     ...hatSlotMessages(hat?.narrate?.head, "head"),
   ]
-  const { kept, window } = windowed(spec.path, spec.ceiling)
-  const past = kept.flatMap((t) => turnMessages(t, spec.reasoningBack ?? false))
+  const { kept, window } = windowed(historyFor(spec.path, spec.run), spec.ceiling)
+  const { provider, model, activeTools, systemPromptHash, systemPromptPreview } = spec.run
+  const thinkingPrefix = spec.reasoningBack
+    ? hashUtf8(
+        canonicalJson({
+          provider,
+          model,
+          format: spec.format,
+          mode: spec.run.mode,
+          hat,
+          standing,
+          tail,
+          activeTools,
+          systemPromptHash,
+          systemPromptPreview,
+          cutAfter: window.cut.cutAfter,
+        }),
+      )
+    : undefined
+  const boundary = thinkingBoundary(kept, thinkingPrefix)
+  const past = kept.flatMap((t, i) => turnMessages(t, i >= boundary))
   const line = userText(spec.input)
   const mark = (ms: Message[], zone: "static" | "prefix") =>
     ms.map((m, i) => (i === ms.length - 1 ? zoned(m, zone) : m))
   return {
+    ...(thinkingPrefix && { thinkingPrefix }),
     messages: [
       ...mark(head, "static"),
       ...mark(past, "prefix"),
       ...hatSlotMessages(hat?.narrate?.turn, "turn"),
       ...(line ? [{ role: "user" as const, content: line }] : []),
+      ...(tail ? [{ role: "system" as const, content: tail }] : []),
       ...hatSlotMessages(hat?.narrate?.tail, "tail"),
     ],
     window,
@@ -206,6 +253,8 @@ export const runSnapshot = (
   return {
     provider: pair.provider,
     model: pair.model,
+    mode: s.mode ?? "playground",
+    ...(s.pack && { pack: s.pack }),
     ...(hat && { hat: hat.id }),
     hasSystemPrompt: prompt !== undefined,
     ...(prompt !== undefined && { systemPromptPreview: long ? head(prompt, EXCERPT_HEAD_CHARS) : prompt }),

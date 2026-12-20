@@ -7,7 +7,7 @@
 // not be what the settings say). No guessing by model name: a combination only some models refuse is left to the
 // upstream's own error. Browser-safe: no ai-sdk here.
 import { Schema } from "effect"
-import type { Effort } from "./call.ts"
+import type { Effort, Sampling } from "./call.ts"
 import type { Format } from "./url.ts"
 
 /** The connection as bound (call.ts `Model` is one). */
@@ -64,6 +64,16 @@ export class ProtocolConflict extends Schema.TaggedError<ProtocolConflict>()("ta
   }
 }
 
+// A connection's defaults yield to thinking. Explicit knobs still go through the same compatibility check.
+const excludesSampling = (format: Format, effort: Effort | undefined) =>
+  format === "anthropic" && effort !== undefined && effort !== "off"
+
+export const chatSamplingDefaults = (
+  format: Format,
+  effort: Effort | undefined,
+  defaults: Pick<Sampling, "temperature" | "topP"> | undefined,
+) => (excludesSampling(format, effort) ? undefined : defaults)
+
 /** Every conflict between what the request asks and what its connection's protocol holds; none: it can leave. */
 export const checkProtocolCompatibility = (
   model: ProtocolModel,
@@ -103,7 +113,7 @@ export const checkProtocolCompatibility = (
   if (model.format === "anthropic") {
     const effort = call.effort ?? model.effort
     const knobs = (["temperature", "topP"] as const).filter((k) => call.sampling?.[k] !== undefined)
-    if (effort !== undefined && effort !== "off" && knobs.length)
+    if (excludesSampling(model.format, effort) && knobs.length)
       add(
         "sampling-with-thinking",
         `${knobs.join(" and ")} cannot be sent with thinking on (effort ${effort}): turn the effort off or leave them unset`,

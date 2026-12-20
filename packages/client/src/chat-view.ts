@@ -15,10 +15,11 @@ interface SnapRow {
 
 const n = (v: number | undefined) => (v === undefined ? "" : String(v))
 /** A turn's run as rows, in a fixed order, every row present so two snapshots line up. None for a turn with no run. */
-const snapshotRows = (run: ChatRunSnapshot | undefined): readonly SnapRow[] =>
+export const snapshotRows = (run: ChatRunSnapshot | undefined): readonly SnapRow[] =>
   run
     ? [
-        { key: "model", label: "chat.set.model", value: `${run.model} · ${run.provider}` },
+        { key: "model", label: "chat.set.model", value: `${run.model} / ${run.provider}` },
+        { key: "mode", label: "chat.mode.label", value: run.mode ? t(`chat.mode.${run.mode}`) : "" },
         { key: "effort", label: "chat.set.effort", value: run.effort ?? "" },
         { key: "maxOutputTokens", label: "chat.set.maxOutput", value: n(run.sampling?.maxOutputTokens) },
         { key: "temperature", label: "chat.set.temperature", value: n(run.sampling?.temperature) },
@@ -34,6 +35,7 @@ const snapshotRows = (run: ChatRunSnapshot | undefined): readonly SnapRow[] =>
           value: run.hasSystemPrompt ? (run.systemPromptPreview ?? run.systemPromptHash ?? "✓") : "",
         },
         { key: "hat", label: "chat.set.hat", value: run.hat ?? "" },
+        { key: "pack", label: "chat.set.pack", value: run.pack ?? "" },
         { key: "window", label: "chat.set.window", value: n(run.windowCeiling ?? undefined) },
         { key: "tools", label: "chat.set.tools", value: run.activeTools?.join(", ") ?? "" },
       ]
@@ -57,13 +59,27 @@ export const comparisonRows = (versions: readonly Pick<ChatTurn, "input" | "run"
     }
     return rows
   })
-  return columns.map((rows) =>
-    rows.filter((r) => r.key === "model" || changed.has(r.key)).map((r) => ({ ...r, differs: changed.has(r.key) })),
+  // A shared host prompt can fill all three visible lines. Start near the first edit.
+  const prompts = versions.flatMap(({ run }) => (run ? [run.systemPromptPreview ?? ""] : []))
+  const first = prompts[0] ?? ""
+  let common = 0
+  if (changed.has("system")) {
+    while (common < first.length && prompts.every((p) => p[common] === first[common])) common++
+  }
+  const start = common > 48 ? Math.max(common - 20, first.lastIndexOf("\n", common - 1) + 1) : 0
+  return columns.map((rows, i) =>
+    rows
+      .filter((r) => r.key === "model" || changed.has(r.key))
+      .map((r) => {
+        let value = r.value
+        if (r.key === "system" && start) {
+          const hash = versions[i].run?.systemPromptHash
+          value = hash && common === value.length ? `… ${hash.slice(0, 10)}` : `…${value.slice(start)}`
+        }
+        return { ...r, value, differs: changed.has(r.key) }
+      }),
   )
 }
-
-/** The line a turn's footer says of its run: its model, and its effort when one was set. */
-export const runLine = (run: ChatRunSnapshot): string => (run.effort ? `${run.model} · ${run.effort}` : run.model)
 
 /** A JSON value as a person reads it: a string as itself, anything else indented. */
 export const shown = (v: unknown): string => (typeof v === "string" ? v : (JSON.stringify(v, null, 2) ?? ""))
@@ -86,8 +102,11 @@ export const bytes = (b: number): string =>
 
 export const chatFailure = (fault: Fault | ChatFailure): string => {
   if (fault.code === "internal") return t("app.stageInternalFailure")
-  if (fault.code === "upstream")
-    return fault.status === undefined ? t("app.noResponse") : t("chat.httpFailed", { status: fault.status })
+  if (fault.code === "upstream") {
+    const status = fault.status === undefined ? t("app.noResponse") : fault.status >= 400 ? `HTTP ${fault.status}` : ""
+    return [status, fault.requestId, fault.body || fault.message].filter(Boolean).join("\n")
+  }
+  if (fault.code === "protocol-conflict" || fault.code === "rejected") return fault.message
   if (fault.code === "no-model") return t("chat.noModel")
   if (fault.code && Object.hasOwn(connectionCodes, fault.code)) return t("chat.connectionFailed", { code: fault.code })
   return t("chat.failed")

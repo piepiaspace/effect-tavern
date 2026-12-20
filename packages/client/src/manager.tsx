@@ -8,7 +8,7 @@ import { Sheet } from "./sheet.tsx"
 import { ago, kindLabel, matches, pieces, preview, ranked, turnLabel, type Hit } from "./stories.ts"
 import { activeOf, tabs, focusCard } from "./tab-state.ts"
 import { stories } from "./library.ts"
-import { change, chatRows } from "./chat-state.ts"
+import { change, historyRows } from "./chat-state.ts"
 import { searchChats } from "./chat-wire.ts"
 import { chatName } from "./chat-workspace.tsx"
 import type { ChatRow, StoryRow } from "@effect-tavern/runtime/src/library.ts"
@@ -47,12 +47,12 @@ export const Manager = (props: {
   onOpen: (s: Row) => void
   onRename: (s: Row) => void
   onDelete: (rows: readonly Row[]) => void
-  onExport: (s: StoryRow) => void
+  onExport: (s: Row) => void
 }) => {
   const lib = read(stories)
   const workingNow = read(working)
   const strip = read(tabs)
-  const chats = read(chatRows)
+  const chats = read(historyRows)
   const current = () => (props.chats ? activeOf(strip()).chat : lib()?.current)
   const busy = () => !props.chats && workingNow()
   const title = (s: Row) => (s.kind === "chat" ? chatName(s) : (s.title ?? t("stories.newStory")))
@@ -204,10 +204,6 @@ export const Manager = (props: {
             {(s) => {
               const hit = () => hits().get(s().id)
               const line = () => (props.chats && !s().title ? null : preview(s()))
-              const story = () => {
-                const row = s()
-                return row.kind === "story" ? row : null
-              }
               const checked = () => picked().has(s().id)
               return (
                 <div
@@ -334,18 +330,14 @@ export const Manager = (props: {
                       >
                         <Edit />
                       </button>
-                      <Show when={story()}>
-                        {(row) => (
-                          <button
-                            type="button"
-                            class={[...ACT_ICON]}
-                            aria-label={t("common.export")}
-                            onClick={() => props.onExport(row())}
-                          >
-                            <Export />
-                          </button>
-                        )}
-                      </Show>
+                      <button
+                        type="button"
+                        class={[...ACT_ICON]}
+                        aria-label={t("common.export")}
+                        onClick={() => props.onExport(s())}
+                      >
+                        <Export />
+                      </button>
                       <button
                         type="button"
                         class={[...ACT_ICON, "danger", "hover:enabled:bg-danger-soft", "hover:enabled:text-danger"]}

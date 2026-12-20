@@ -89,6 +89,6 @@ export const deleteChats = async (ids: readonly StoryId[]): Promise<void> => {
 export const analyze = async (story: StoryId, node: NodeId): Promise<void> => {
   const id = await incident(story, node)
   await chat.fetchChats().catch(() => {})
-  await add()
+  await add("chat")
   await onChat(id)
 }

@@ -1,5 +1,5 @@
-// A conversation's tools (#352): the catalog operations its settings enable (catalog/registry.ts, chosen by
-// `enabledToolGroups`, the diagnostics ones only on a chat the host bound to an incident), each call passing the one guard
+// Agent's tools (#352): the catalog's direct operations that spend no additional model calls, with diagnostics
+// only on a chat the host bound to an incident. Each call passes the one guard
 // (catalog/authorize.ts) with the scope read at that moment and a person asked through the run's gate; the
 // conversation's own paging tool, which reads a kept-apart output back by its hash; and the trimmer every result passes
 // before anything keeps it, so the trace, the events, the node and the model's next request all hold one form.
@@ -10,7 +10,8 @@ import { Context, Effect, Option, Schema } from "effect"
 import type { ChatIncidentGrant, ChatScopePreset, ChatSettings, ChatToolCallFact, ToolOutputPayload } from "./chat.ts"
 import { outputForModel, READ_OUTPUT, trimToolOutput, type BlobSink } from "./chat-fold.ts"
 import type { ChatQuestion } from "./chat-protocol.ts"
-import { ChangesRef, type ChangeSink } from "./catalog/execute.ts"
+import { ChangesRef, type ChangeSink, type GuardedOp } from "./catalog/execute.ts"
+import { catalogDoors } from "./catalog/codemode.ts"
 import type { Approvals } from "./catalog/authorize.ts"
 import { wireToolName, type AnyOp, type OpPorts } from "./catalog/op.ts"
 import { loopTools, opsFor } from "./catalog/surfaces.ts"
@@ -18,8 +19,6 @@ import { utf8End } from "./context-engine/evidence.ts"
 import { ObjectId, type StoryId } from "./ids.ts"
 import type { RunSignal } from "./run-signal.ts"
 
-/** The steps one turn may take: each a model request and the calls it made. */
-export const CHAT_MAX_STEPS = 24
 /** A page of a kept-apart output, at most this many UTF-8 bytes: small enough to stay inline itself. */
 const PAGE_BYTES = 8 * 1024
 
@@ -34,23 +33,25 @@ export interface ChatCatalog {
   readonly ports: OpPorts
   readonly services?: Context.Context<unknown>
   /** The conversation these tools are lent to, by the host: a receipt or a draft a call leaves names it. */
-  readonly conversation?: StoryId
+  readonly conversation?: StoryId | undefined
 }
 
-/** The operations a conversation is offered on `settings`: the direct ones of the groups it enables (Code Mode is no
- *  group of operations here: it is not offered in a conversation yet), the incident's only under its grant. */
+/** A single catalog for Agent and its sandbox. Playground has neither, even on a bound incident. */
 export const chatOps = (
   catalog: ChatCatalog | undefined,
   settings: ChatSettings,
   grant: ChatIncidentGrant | undefined,
-): AnyOp[] =>
-  catalog && settings.enabledToolGroups?.length
-    ? opsFor(catalog.ops, { surface: "chat", groups: settings.enabledToolGroups, incident: !!grant })
-    : []
+): GuardedOp<unknown>[] => {
+  if (!catalog || settings.mode !== "agent") return []
+  const ops = opsFor(catalog.ops, { surface: "chat", incident: !!grant }).filter(
+    (op) => op.group !== "story" && !op.effects.spendsModel,
+  )
+  return [...ops, ...catalogDoors(ops, "chat")]
+}
 
 /** The tool names a run offers for `ops`, as the snapshot and the protocol check read them: the operations' wire names,
  *  and the paging tool beside any of them. */
-export const chatToolNames = (ops: readonly AnyOp[]): string[] =>
+export const chatToolNames = (ops: readonly GuardedOp<unknown>[]): string[] =>
   ops.length ? [...ops.map((op) => wireToolName(op.name)), READ_OUTPUT] : []
 
 /** `text` from character `offset`, as much as fits in `maxBytes` of UTF-8, a surrogate pair never split; `nextOffset`
@@ -153,13 +154,13 @@ const approvalsOf = (ask: ChatSignal["ask"]): Approvals => ({
     ),
 })
 
-/** A run's tools: `ops` guarded under the scope `scope` reads at each call (absent: read-only) and the grant, asking
+/** A run's tools: `ops` guarded under the scope `scope` reads at each call and the grant, asking
  *  through `signal`; and the paging tool over `read`. */
 export const chatTools = (spec: {
   readonly changes: ChangeSink
   readonly catalog: ChatCatalog | undefined
-  readonly ops: readonly AnyOp[]
-  readonly scope: () => ChatScopePreset | undefined
+  readonly ops: readonly GuardedOp<unknown>[]
+  readonly scope: () => ChatScopePreset
   readonly grant: ChatIncidentGrant | undefined
   readonly signal: ChatSignal
   readonly read: (hash: ObjectId) => string | undefined
@@ -167,7 +168,7 @@ export const chatTools = (spec: {
   !spec.catalog || !spec.ops.length
     ? Effect.succeed({})
     : loopTools<unknown>(spec.ops, {
-        authority: { kind: "scope", scope: Effect.sync(() => spec.scope() ?? "readonly") },
+        authority: { kind: "scope", scope: Effect.sync(spec.scope) },
         approvals: approvalsOf(spec.signal.ask),
         ports: spec.catalog.ports,
         ...(spec.grant && { incident: spec.grant }),

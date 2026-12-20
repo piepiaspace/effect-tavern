@@ -55,17 +55,21 @@ export const logStore = <T extends Noded, M extends Filing>(
     closed,
     decode,
     edges,
+    hashes,
     lost,
   }: {
     kind: "story" | "chat"
     closed: () => boolean
     decode: (json: string) => T
     edges: (story: StoryId, landed: readonly T[], bodies?: ReadonlyMap<ObjectId, string>) => Step[]
+    /** A chat checkpoints the same node at each tool step. Its previous edges are known after the first write. */
+    hashes?: (node: T) => readonly ObjectId[]
     lost?: (cause: unknown) => void
   },
 ): Store<T, M> => {
   // Track existing node IDs in SQLite for this story so brand-new appends can skip releasedHashes().
   let existingIds: Set<NodeId> | undefined
+  let last: { id: NodeId; refs: Set<ObjectId> } | undefined
   return {
     read: (): Snapshot<T> => {
       const [storyRes, nodeRes] = batch(db, [
@@ -75,6 +79,7 @@ export const logStore = <T extends Noded, M extends Filing>(
       const [[head, next]] = (storyRes as { rows: [number | null, number][] }).rows
       const nodes = (nodeRes as { rows: [string][] }).rows.map(([json]) => decode(json))
       existingIds = new Set(nodes.map((n) => n.id))
+      last = undefined
       return {
         nodes,
         head: head === null ? null : NodeId.make(Number(head)),
@@ -99,7 +104,13 @@ export const logStore = <T extends Noded, M extends Filing>(
           ),
           upsertNodeTextStep(story, node.id, node),
         )
-      steps.push(...edges(story, landed, filed?.bodies))
+      const single = hashes && !dropped.length && landed.length === 1 ? landed[0] : undefined
+      const prior = single && last?.id === single.id ? last.refs : undefined
+      const next = single && hashes && { id: single.id, refs: new Set(hashes(single)) }
+      const bodies = filed?.bodies
+      steps.push(
+        ...edges(story, landed, prior && bodies ? new Map([...bodies].filter(([id]) => !prior.has(id))) : bodies),
+      )
       const { turns, lastInput } = storySummary(log)
       steps.push(
         run(
@@ -113,7 +124,14 @@ export const logStore = <T extends Noded, M extends Filing>(
         ),
       )
       const allNew = existingIds !== undefined && dropped.length === 0 && landed.every((n) => !existingIds!.has(n.id))
-      const gc = gcHashesSteps(allNew ? [] : releasedHashes(db, story, dropped, landed))
+      // Replacing a node preserves its calls. Only the tool refs it ceased to name can become garbage.
+      const gc = gcHashesSteps(
+        prior && next
+          ? [...prior].filter((id) => !next.refs.has(id))
+          : allNew
+            ? []
+            : releasedHashes(db, story, dropped, landed),
+      )
       let trace: Step[] = []
       if (filed?.calls.length)
         try {
@@ -123,6 +141,7 @@ export const logStore = <T extends Noded, M extends Filing>(
         }
       const commit = (batchSteps: Step[]) => {
         batch(db, batchSteps)
+        last = next
         if (existingIds !== undefined) {
           for (const id of dropped) existingIds.delete(id)
           for (const n of landed) existingIds.add(n.id)

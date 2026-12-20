@@ -1,10 +1,10 @@
 // The doors a surface opens over the catalog itself, for an agent that should not read every operation up front: a
 // search over what the catalog offers, the typed declarations and schemas of the operations it picked, and Code Mode,
 // a script run in the QuickJS sandbox against those declarations (`host.docs.search(...)`), many calls in one turn.
-// MCP offers all three to an outside agent.
+// MCP offers all three to an outside agent. A chat opens them over its enabled operations only.
 //
 // Code Mode reads, computes, validates and produces drafts: its `host` holds every operation that writes nothing (no
-// `mutatesAsset`, no `destructive`), so a write is always a call of its own, made with an explicit target and
+// `mutatesAsset`), so a write is always a call of its own, made with an explicit target and
 // revision, where the guard can ask a person. Each call a script makes passes the guard on the Code Mode surface, where
 // an ask is a deny: the VM never waits on a person. Browser-safe.
 import { Effect, Option, Schema } from "effect"
@@ -17,7 +17,7 @@ import { untrustedForModel } from "./untrusted.ts"
 
 /** What a script's `host` holds of `ops`: those that write nothing. */
 export const scriptable = <O extends Pick<AnyOp, "effects">>(ops: readonly O[]): O[] =>
-  ops.filter((op) => !op.effects.mutatesAsset && !op.effects.destructive)
+  ops.filter((op) => !op.effects.mutatesAsset)
 
 const risksOf = (effects: SideEffectProfile): Risk[] => Risk.literals.filter((r) => effects[r])
 
@@ -39,9 +39,10 @@ const MAX_SCRIPT_BYTES = 64 * 1024
 
 /** The three doors over `ops`: every operation an agent may find (the tools it lists, and those reached only from a
  *  script). */
-export const catalogDoors = (ops: readonly AnyOp[]): GuardedOp<CodeSandbox>[] => {
+export const catalogDoors = (ops: readonly AnyOp[], surface: "mcp" | "chat" = "mcp"): GuardedOp<CodeSandbox>[] => {
   const byName = new Map(ops.map((op) => [op.name, op]))
-  const inScripts = scriptable(ops)
+  // A chat draft is delivered by its tool call's draftId. A script could create one and discard the handle.
+  const inScripts = scriptable(ops).filter((op) => surface !== "chat" || !op.draft)
   const found = (op: AnyOp) => ({
     name: op.name,
     title: op.title,
@@ -124,7 +125,7 @@ export const catalogDoors = (ops: readonly AnyOp[]): GuardedOp<CodeSandbox>[] =>
             inputSchema: toolInputSchema(op),
             outputSchema: jsonSchemaOf(op.output),
           })),
-          declarations: codeModeDeclarations(scriptable(picked)),
+          declarations: codeModeDeclarations(picked.filter((op) => inScripts.includes(op))),
         }
       }),
   }
@@ -133,7 +134,7 @@ export const catalogDoors = (ops: readonly AnyOp[]): GuardedOp<CodeSandbox>[] =>
     name: "code.run",
     title: "Run a script against the tavern",
     description:
-      "Run a JavaScript script (an async function body; `return` its answer) in the tavern's QuickJS sandbox, where `await host.<operation>(input)` calls an operation that writes nothing (`host.cards.validate({ card })`, `host.docs.search({ query })`), so many reads, previews and validations take one call. Read the declarations first (catalog.inspect). The script has no network, files or clock of its own, at most 32 host calls and 30 seconds; a call the scope would ask about is refused inside a script. Writes are never here: make them as calls of their own. Returns the script's value, its console lines and each host call it made.",
+      "Run an async JavaScript function body in QuickJS. Use `await host.<operation>(input)` to combine reads, previews and validations, then `return` the result. See catalog.inspect for the available host functions. The sandbox has no network, files or clock of its own and allows up to 32 host calls in 30 seconds. Use a direct tool for writes or calls that need approval. Returns the value, console lines and host calls.",
     input: Schema.Struct({ script: Schema.String.check(Schema.isMaxLength(MAX_SCRIPT_BYTES)) }),
     output: Schema.Struct({
       value: Schema.optionalKey(Schema.Json),

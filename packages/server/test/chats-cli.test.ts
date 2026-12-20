@@ -25,8 +25,20 @@ test("chat CLI opens, continues and removes one conversation and validates answe
         .split("\n")
         .map((line) => JSON.parse(line))
     }
-    const opened = await ok("new", "hello")
+    const opened = await ok("new", "--mode", "agent", "--agent-prompt", "brief", "--auto-apply", "hello")
     const id = opened.find((frame) => frame.kind === "created").conversation
+    assert.deepEqual((await ok("settings", String(id)))[0].settings, {
+      mode: "agent",
+      agentPrompt: "brief",
+      autoApply: true,
+    })
+    assert.deepEqual(
+      (await ok("settings", String(id), "mode=playground", "system=short", "auto-apply=false"))[0].settings,
+      {
+        systemPrompt: "short",
+        agentPrompt: "brief",
+      },
+    )
     await ok("send", String(id), "again")
     const [rows] = await ok("list")
     assert.equal(rows[0].id, id)

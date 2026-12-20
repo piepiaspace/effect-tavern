@@ -146,19 +146,4 @@ export const traceEvent = (trace: LoopStep[], event: ToolLoopEvent): void => {
   if (event.kind === "tool-end") step.calls.push(event.trace)
 }
 
-/** What a trace's requests were billed, summed: the usage of a run that was interrupted before it said. */
-export const traceUsage = (trace: readonly LoopStep[]): Usage =>
-  trace.reduce<Usage>(
-    (u, { usage: s }) => {
-      if (!s) return u
-      const reasoning = (u.reasoning ?? 0) + (s.reasoning ?? 0)
-      return {
-        input: u.input + s.input,
-        output: u.output + s.output,
-        cacheRead: u.cacheRead + s.cacheRead,
-        cacheWrite: u.cacheWrite + s.cacheWrite,
-        ...(reasoning ? { reasoning } : {}),
-      }
-    },
-    { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
-  )
+export { traceUsage } from "./fault.ts"

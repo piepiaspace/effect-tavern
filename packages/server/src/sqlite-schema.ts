@@ -75,6 +75,21 @@ const steps: readonly UpgradeStep[] = [
   { run: migrateConversations, rebuilds: true },
   // Early v35 libraries already had conversations but predated receipts, drafts and outside permissions.
   { run: (db) => db.exec(`${WRITES_SQL}; ${OUTSIDE_TABLE_SQL};`) },
+  // v36 -> v37: move tool chats (including bound incidents) to Agent. Preserve unattended writes only
+  // where the player already enabled both the settings group and admin access. Frozen turns stay intact.
+  {
+    run: (db) =>
+      db.exec(`
+      update story set chat = json_patch(
+        json_remove(chat, '$.scope', '$.enabledToolGroups', '$.externalMcpIds'),
+        case when chat_grant is not null or json_array_length(chat, '$.enabledToolGroups') > 0 then
+          json_object('mode', 'agent', 'systemPrompt', null, 'agentPrompt', json_extract(chat, '$.systemPrompt'),
+            'autoApply', case when json_extract(chat, '$.scope') = 'admin' and exists (
+              select 1 from json_each(story.chat, '$.enabledToolGroups') where value = 'settings'
+            ) then json('true') end)
+        else '{}' end)
+      where kind = 'chat'`),
+  },
 ]
 
 export const latest = baseline + steps.length

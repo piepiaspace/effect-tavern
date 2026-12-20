@@ -50,6 +50,7 @@
   --line: var(--alpha-2);
   --line-strong: var(--alpha-3);
   --fill: var(--alpha-2); /* secondary button, chip */
+  --seg-selected: light-dark(var(--surface-3), var(--alpha-2));
   --fill-hover: light-dark(rgb(20 20 20 / 0.14), rgb(255 255 255 / 0.14));
   --ghost-hover: var(--alpha-1); /* borderless button */
   --ghost-active: var(--alpha-2);

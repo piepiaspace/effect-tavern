@@ -1,0 +1,210 @@
+import { test } from "vite-plus/test"
+import assert from "node:assert/strict"
+import { fake, type FakeCall } from "@effect-tavern/provider"
+import type { ChatView } from "@effect-tavern/runtime/src/api-chats.ts"
+import type { ChatCall } from "@effect-tavern/runtime/src/session.ts"
+import { open } from "../src/data.ts"
+import { library } from "../src/library.ts"
+import { prepareBunSandbox } from "../src/sandbox-host.ts"
+import { call, post, sse } from "./chat-driver.ts"
+import { withServer } from "./helpers.ts"
+
+const card = {
+  id: "light",
+  title: "灯塔",
+  fiction: [{ id: "keeper", text: "他替来船掌灯。" }],
+  greetings: [],
+  lore: [],
+  guard: [],
+  state: { schema: { type: "object", properties: { n: { type: "integer" } }, required: ["n"] }, initial: { n: 0 } },
+  logic: "export function act(s) { return { state: { n: s.n + 1 } } }",
+}
+const script = `
+  const {state: stateSpec, logic} = ${JSON.stringify(card)}
+  const {state} = await host.world.act({stateSpec,logic,state:stateSpec.initial,action:{type:"light"},node:0})
+  const {holds} = await host.world.holds({stateSpec,state,when:{path:"n",is:1}})
+  return {holds, settings:"config" in host, apply:"apply" in host.config, incident:"diagnostics" in host, draft:"draft" in host.cards}
+`
+
+test("workshop reads skills, repairs a card and tests its world in QuickJS before the player previews and opens it", async () => {
+  const sandbox = await prepareBunSandbox()
+  const asked: FakeCall[] = []
+  const replies = [
+    call("docs_read", { id: "skill/card-author" }, "skill"),
+    call("docs_read", { id: "skill/card-author/examples/interlude.scenario" }, "example"),
+    call("cards_validate", { card: { ...card, fiction: "oops" } }, "invalid"),
+    call("cards_validate", { card }, "valid"),
+    call("catalog_inspect", { names: ["world.act", "world.holds", "cards.draft"] }, "inspect"),
+    call("code_run", { script }, "test"),
+    call("cards_draft", { card, summary: "灯塔里住着一位守灯人。" }, "draft"),
+    { text: "试过点灯了。" },
+  ]
+  const model = fake((o) => replies[asked.push(o) - 1])
+  const lib = library({
+    data: open(":memory:"),
+    model: () => model,
+    preparePure: sandbox.preparePure,
+    runCodeModeEffect: sandbox.runCodeModeEffect,
+  })
+  await withServer(lib, async (base) => {
+    const run = sse(
+      await post(`${base}/chats`, {
+        input: { text: "帮我写一张灯塔卡。" },
+        settings: { mode: "agent" },
+      }),
+    )
+    const { conversation } = await run.until("created")
+    const facts = (await run.rest()).flatMap((f) => (f.kind === "tool-end" ? [f.call] : []))
+    assert.match(JSON.stringify(asked[0].prompt), /skill\/card-author/)
+    assert.match(JSON.stringify(facts[0].output), /skill\/card-author\/examples\/interlude.scenario/)
+    assert.match(JSON.stringify(facts[1].output), /yaml/)
+    const values = facts.map((f) => (f.output?.storage === "inline" ? f.output.value : undefined))
+    assert.deepEqual(
+      values.slice(2, 4).map((v) => (v as { ok: boolean }).ok),
+      [false, true],
+    )
+    const inspected = facts[4].output
+    assert.ok(inspected, JSON.stringify(facts[4].error))
+    const { declarations } =
+      inspected.storage === "inline"
+        ? (inspected.value as { declarations: string })
+        : await (await fetch(`${base}/chats/${conversation}/blobs/${inspected.hash}`)).json()
+    assert.match(declarations, /function act\(/)
+    assert.doesNotMatch(declarations, /function draft\(/)
+    assert.equal(facts[5].status, "completed", JSON.stringify(facts[5].error))
+    assert.deepEqual((values[5] as { value: unknown }).value, {
+      holds: true,
+      settings: true,
+      apply: false,
+      incident: false,
+      draft: false,
+    })
+    const url = `${base}/drafts/${facts[6].draftId}`
+    const view = await (await fetch(url)).json()
+    assert.equal(view.draft.conversation, conversation)
+    assert.equal(view.card.title, card.title)
+    assert.deepEqual(lib.cards.list(), [])
+    assert.equal((await post(`${url}/open`, {})).status, 200)
+    assert.deepEqual(
+      lib.cards.list().map((c) => c.id),
+      [card.id],
+    )
+  })
+})
+
+test("after a prefix change only fresh reasoning travels, while the archived turn keeps its signature", async () => {
+  const asked: FakeCall[] = []
+  const model = {
+    ...fake((o) => {
+      const n = asked.push(o)
+      return {
+        text: "Answer " + n,
+        reasoning: "Thinking " + n,
+        reasoningMetadata: { compat: { signature: "sig-" + n } },
+      }
+    }),
+    reasoningBack: true,
+  }
+  await withServer(library({ data: open(":memory:"), model: () => model }), async (base) => {
+    const input = { text: "continue" }
+    const run = sse(await post(`${base}/chats`, { input }))
+    const { conversation } = await run.until("created")
+    await run.rest()
+    const url = `${base}/chats/${conversation}`
+    assert.equal((await post(url, { settings: { mode: "agent" } }, "PATCH")).status, 200)
+    for (let n = 0; n < 2; n++) await sse(await post(`${url}/commands`, { kind: "send", input })).rest()
+    assert.doesNotMatch(JSON.stringify(asked[1].prompt), /sig-1|Thinking 1/)
+    assert.doesNotMatch(JSON.stringify(asked[2].prompt), /sig-1|Thinking 1/)
+    assert.match(JSON.stringify(asked[2].prompt), /sig-2/)
+    const view = (await (await fetch(url)).json()) as ChatView
+    assert.match(JSON.stringify(view.nodes[0].steps), /sig-1/)
+  })
+})
+
+test("a mid-run downgrade binds the next tool without changing the prefix, length and HTTP errors survive the wire", async () => {
+  const asked: FakeCall[] = []
+  const paused = Promise.withResolvers<void>()
+  const model = fake(async (o) => {
+    switch (asked.push(o)) {
+      case 1:
+        return call("config_read", {}, "read")
+      case 2:
+        await paused.promise
+        return call("receipts_undo", { id: "not-applied" }, "write")
+      case 3:
+        return { text: "cut", cut: true }
+      default:
+        throw Object.assign(new Error("invalid request"), {
+          name: "AI_APICallError",
+          statusCode: 400,
+          responseHeaders: { "x-request-id": "trace-4" },
+          responseBody: "context limit reached",
+        })
+    }
+  })
+  await withServer(library({ data: open(":memory:"), model: () => model }), async (base) => {
+    const input = { text: "go" }
+    const run = sse(await post(`${base}/chats`, { input, settings: { mode: "agent", autoApply: true } }))
+    const { conversation } = await run.until("created")
+    const url = `${base}/chats/${conversation}`
+    await run.until("tool-end")
+    try {
+      assert.equal((await post(url, { settings: { autoApply: false } }, "PATCH")).status, 200)
+    } finally {
+      paused.resolve()
+    }
+    const write = await run.until("tool-end")
+    assert.equal(write.call.status, "denied")
+    await run.rest()
+    for (const o of asked.slice(1)) {
+      assert.deepEqual(o.tools, asked[0].tools)
+      assert.deepEqual(
+        o.prompt.filter((m) => m.role === "system"),
+        asked[0].prompt.filter((m) => m.role === "system"),
+      )
+    }
+    await sse(await post(`${url}/commands`, { kind: "send", input })).rest()
+    const { nodes } = (await (await fetch(url)).json()) as ChatView
+    assert.deepEqual([nodes[0].status, nodes[0].truncation, nodes[0].fault], ["truncated", "output_tokens", undefined])
+    const [call] = (await (await fetch(`${url}/nodes/1/calls`)).json()) as ChatCall[]
+    for (const fault of [nodes[1].fault, call.fault])
+      assert.deepEqual([fault?.status, fault?.body, fault?.requestId], [400, "context limit reached", "trace-4"])
+    assert.match(JSON.stringify(call.msgs), /go/)
+  })
+})
+
+test("switching modes keeps each prompt and resolves only the pack selected in Playground", async () => {
+  const asked: FakeCall[] = []
+  const model = fake((o) => {
+    asked.push(o)
+    return { text: "ok" }
+  })
+  const lib = library({ data: open(":memory:"), model: () => model })
+  lib.packs.put({ id: "poems", name: "诗", entries: [{ id: "light", activation: "always", text: "pack-only" }] })
+  await withServer(lib, async (base) => {
+    const input = { text: "continue" }
+    const settings = { systemPrompt: "play-only", agentPrompt: "agent-only", pack: "poems" }
+    const run = sse(await post(`${base}/chats`, { input, settings }))
+    const { conversation } = await run.until("created")
+    await run.rest()
+    const url = `${base}/chats/${conversation}`
+    for (const mode of ["agent", "playground"]) {
+      assert.equal((await post(url, { settings: { mode } }, "PATCH")).status, 200)
+      await sse(await post(`${url}/commands`, { kind: "send", input })).rest()
+    }
+    for (const request of [asked[0], asked[2]]) {
+      const prompt = JSON.stringify(request.prompt)
+      assert.match(prompt, /play-only/)
+      assert.match(prompt, /pack-only/)
+      assert.doesNotMatch(prompt, /agent-only/)
+    }
+    assert.match(JSON.stringify(asked[1].prompt), /agent-only/)
+    assert.doesNotMatch(JSON.stringify(asked[1].prompt), /play-only|pack-only/)
+    const view = (await (await fetch(url)).json()) as ChatView
+    assert.deepEqual(view.settings, settings)
+    assert.deepEqual(
+      view.nodes.map((n) => n.run?.pack),
+      ["poems", undefined, "poems"],
+    )
+  })
+})

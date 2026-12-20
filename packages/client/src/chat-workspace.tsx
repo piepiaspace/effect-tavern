@@ -2,7 +2,7 @@
 import { createMemo, createSignal, For, latest, onCleanup, Show } from "solid-js"
 import { read } from "./bridge.ts"
 import { focusComposer, newChat, openChat, toChats } from "./chat-pages.ts"
-import { chatRows } from "./chat-state.ts"
+import { historyRows } from "./chat-state.ts"
 import { searchChats, type ChatRow } from "./chat-wire.ts"
 import { SearchField } from "./controls.tsx"
 import { Chats, Plus } from "./icons.tsx"
@@ -15,7 +15,7 @@ import { t } from "./i18n.ts"
 export const chatName = (r: Pick<ChatRow, "title" | "last">): string => r.title ?? preview(r) ?? t("chat.untitled")
 
 export const ChatEntry = (props: { onPick: (go: () => unknown) => void }) => {
-  const rows = read(chatRows)
+  const rows = read(historyRows)
   const space = read(tabs)
   return (
     <button
@@ -45,7 +45,7 @@ export const ChatSpace = (props: {
   inert: boolean
   leaveFor: (go: () => unknown) => Promise<void>
 }) => {
-  const rows = read(chatRows)
+  const rows = read(historyRows)
   const strip = read(tabs)
   const pg = read(page)
   const on = () => activeOf(strip()).chat

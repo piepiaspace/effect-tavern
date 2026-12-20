@@ -282,7 +282,8 @@ export const setStoryPolicy = (id: StoryId, policy: PipelinePolicy | null): Prom
 /** The manager's search: the stories whose turns hold `q`, as hits by story (stories.ts `Hit`). */
 export const searchStories = (q: string): Promise<Hit[]> => req("GET /stories/search", { query: { q } })
 /** Where a story's export is: a link the browser downloads (the server names the file by the title). */
-export const exportUrl = (id: StoryId, ext: "md" | "json"): string => `${base}/stories/${id}/export.${ext}`
+export const exportUrl = (id: StoryId, ext: "md" | "json", kind: "story" | "chat" = "story"): string =>
+  `${base}/${kind === "chat" ? "chats" : "stories"}/${id}/export.${ext}`
 function serialWrites() {
   let last = Promise.resolve()
   let owner: string | undefined

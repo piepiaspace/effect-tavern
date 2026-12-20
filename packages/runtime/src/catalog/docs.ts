@@ -54,7 +54,6 @@ interface Entry {
   readonly length: number
 }
 interface Index {
-  readonly pages: readonly DocPage[]
   readonly entries: readonly Entry[]
   readonly df: ReadonlyMap<string, number>
   readonly avgLength: number
@@ -83,7 +82,7 @@ const indexOf = (pages: readonly DocPage[]): Index => {
       entries.push({ id, page, section, tf, length: words.length })
     }
   const avgLength = entries.reduce((n, e) => n + e.length, 0) / Math.max(1, entries.length)
-  return { pages, entries, df, avgLength }
+  return { entries, df, avgLength }
 }
 
 /** The ranked sections for a query, best first. */
@@ -122,13 +121,9 @@ const snippet = (text: string, query: string, width = 160): string => {
   return snippetAt(flat, match, match, before, width - before)
 }
 
+// Following a known skill link needs only the module. Segment and rank the manual on the first search.
+const corpus = Effect.promise(async () => (await import("./docs-corpus.ts")).PAGES)
 let loaded: Index | undefined
-/** The corpus, loaded and indexed once per process. */
-const corpus = Effect.suspend(() =>
-  loaded
-    ? Effect.succeed(loaded)
-    : Effect.promise(() => import("./docs-corpus.ts")).pipe(Effect.map(({ PAGES }) => (loaded ??= indexOf(PAGES)))),
-)
 
 const Lang = Schema.Literals(["en", "zh"])
 const READ_CHARS = 12_000
@@ -160,8 +155,8 @@ export const docsSearchOp = /* @__PURE__ */ defineOp({
   tier: "direct",
   group: "docs",
   run: ({ query, lang, limit = 5 }) =>
-    Effect.map(corpus, (index) => ({
-      hits: rank(index, query, lang)
+    Effect.map(corpus, (pages) => ({
+      hits: rank((loaded ??= indexOf(pages)), query, lang)
         .slice(0, limit)
         .map(({ entry, score }) => ({
           id: entry.id,
@@ -193,9 +188,9 @@ export const docsReadOp = /* @__PURE__ */ defineOp({
   tier: "direct",
   group: "docs",
   run: ({ id, offset = 0 }) =>
-    Effect.flatMap(corpus, (index) => {
+    Effect.flatMap(corpus, (pages) => {
       const [pageId, anchor] = id.split("#")
-      const page = index.pages.find((p) => p.id === pageId)
+      const page = pages.find((p) => p.id === pageId)
       const section = anchor === undefined ? undefined : page?.sections.find((s) => s.anchor === anchor)
       if (!page || (anchor !== undefined && !section))
         return Effect.fail(
@@ -233,8 +228,8 @@ export const docsListOp = /* @__PURE__ */ defineOp({
   tier: "direct",
   group: "docs",
   run: ({ lang }) =>
-    Effect.map(corpus, (index) => ({
-      pages: index.pages
+    Effect.map(corpus, (pages) => ({
+      pages: pages
         .filter((p) => !lang || p.lang === lang)
         .map((p) => ({
           id: p.id,

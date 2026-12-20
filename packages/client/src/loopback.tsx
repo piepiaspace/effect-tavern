@@ -143,7 +143,7 @@ export const LoopbackPrefs = () => {
                         </Tip>
                       </div>
                     </div>
-                    <pre class="loopback-config scroller">
+                    <pre data-selectable class="loopback-config scroller">
                       <code>{clientConfig(format(), url(), HIDDEN)}</code>
                     </pre>
                   </>

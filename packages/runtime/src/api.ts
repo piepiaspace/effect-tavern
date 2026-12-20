@@ -367,6 +367,7 @@ const WritesGroup = HttpApiGroup.make("writes")
       query: { ...Conversation, target: Schema.optionalKey(Schema.String) },
     }),
   )
+  .add(get("receipt", "/receipts/:id", ok<ReceiptView>()))
   .add(post("undo", "/receipts/:id/undo", ok<ReceiptView>()))
   .add(get("drafts", "/drafts", ok<{ readonly drafts: readonly CardDraft[] }>(), { query: Conversation }))
   .add(get("draft", "/drafts/:id", ok<DraftView>()))

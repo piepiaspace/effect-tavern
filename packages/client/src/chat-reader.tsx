@@ -14,6 +14,7 @@ import { SidebarKey } from "./shell.tsx"
 import { ChatRunSettings } from "./chat-run-settings.tsx"
 import {
   chatRows,
+  draftSettings,
   failure,
   held,
   line,
@@ -28,11 +29,16 @@ import {
   stop,
 } from "./chat-state.ts"
 import { TurnView } from "./chat-turn.tsx"
-import { chatFailure } from "./chat-view.ts"
+import { ChatFault } from "./chat-fault.tsx"
+import { chatFollow } from "./chat-follow.ts"
+import { ChatWaiting } from "./chat-thought-chain.tsx"
+import { openRename } from "./dialogs.tsx"
+import { openStory, reached } from "./pages.ts"
+import { select } from "./tabs.ts"
 import { chatName } from "./chat-workspace.tsx"
 import { registry } from "./atom.ts"
 import { imeController } from "./ime.ts"
-import { Close, Send, Sliders, Stop, Warning } from "./icons.tsx"
+import { Close, Down, Send, Sliders, Stop, Warning } from "./icons.tsx"
 import { activeOf, homeDrafts, setHomeDraft, tabs } from "./tab-state.ts"
 import { Tip } from "./tooltip.tsx"
 import { wide } from "./viewport.ts"
@@ -77,8 +83,8 @@ const Composer = () => {
           <textarea
             ref={autosize(text)}
             value={text()}
-            placeholder={t("composer.yourLine")}
-            aria-label={t("composer.yourLine")}
+            placeholder={t("chat.message")}
+            aria-label={t("chat.message")}
             enterkeyhint="enter"
             onInput={(e) => setText(e.currentTarget.value)}
             onCompositionStart={ime.compositionStart}
@@ -114,7 +120,7 @@ const Trouble = () => {
           <div class="error" role="alert">
             <Warning aria-hidden="true" />
             <div class="body">
-              <span>{chatFailure(f())}</span>
+              <ChatFault fault={f()} />
             </div>
             <button
               type="button"
@@ -147,6 +153,12 @@ export const ChatPage = () => {
   const target = () => activeOf(strip()).chat
   const failed = read(failure)
   const h = read(held)
+  const drafts = read(draftSettings)
+  const modeLabel = () => {
+    if (!ready()) return ""
+    const settings = target() === "draft" ? drafts()[activeOf(strip()).id] : h()?.settings
+    return t(settings?.mode === "agent" ? "chat.mode.agent" : "chat.mode.playground")
+  }
   const lv = read(live)
   const out = read(outgoing)
   const turns = read(line)
@@ -157,18 +169,29 @@ export const ChatPage = () => {
     wide() // Dismiss the drawer on a layout change.
     return false
   })
+  const row = () => rows().find((r) => r.id === target())
   const title = () => {
     const id = target()
     if (id === "draft") return t("chat.new")
-    const row = rows().find((r) => r.id === id)
-    return row ? chatName(row) : t("chat.untitled")
+    const current = row()
+    return current ? chatName(current) : t("chat.untitled")
   }
-  const [compared, setCompared] = createSignal<{ chat: StoryId; node: ChatTurn["id"] }>()
+  const scroll = chatFollow()
+  const typed = read(lines)
+  const [compared, setCompared] = createSignal<{ chat: StoryId; parent: ChatTurn["parent"] }>()
+  const comparing = (turn: ChatTurn) =>
+    turn.status !== "pending" && compared()?.chat === h()?.id && compared()?.parent === turn.parent
+  const compare = (turn: ChatTurn) => {
+    scroll.pause()
+    setCompared(comparing(turn) ? undefined : { chat: h()!.id, parent: turn.parent })
+  }
   const retryCompare = async () => {
     const chat = registry.get(held)?.id
     const before = registry.get(line).at(-1)
     if (!chat || !before || registry.get(running)) return
     setPanel(false)
+    setCompared(undefined)
+    scroll.follow()
     await run({ kind: "retry", node: before.id })
     const after = registry.get(line).at(-1)
     if (
@@ -178,8 +201,10 @@ export const ChatPage = () => {
       after.parent === before.parent &&
       after.status !== "failed" &&
       after.status !== "pending"
-    )
-      setCompared({ chat, node: after.id })
+    ) {
+      scroll.pause()
+      setCompared({ chat, parent: after.parent })
+    }
   }
   const liveTurn = () => lv()?.view.turn ?? null
   const versions = (n: ChatTurn): readonly ChatTurn[] => {
@@ -187,45 +212,77 @@ export const ChatPage = () => {
     return c ? L.children(c.log, n.parent).filter((s) => s.status !== "pending" || s.id === n.id) : [n]
   }
   const asks = () => lv()?.asks ?? []
-  let scroller: HTMLDivElement | undefined
-  let stick = true
-  let conversation: StoryId | undefined
-  // The fold replaces a turn on each frame. Track its identity, without serializing long replies on every token.
   createEffect(
-    () => ({ id: h()?.id, turns: turns(), live: lv(), outgoing: out() }),
-    ({ id }) => {
-      if (conversation !== id) stick = true
-      conversation = id
-      if (stick && scroller) scroller.scrollTop = scroller.scrollHeight
-    },
+    () => h()?.id,
+    () => scroll.follow(),
   )
+  createEffect(out, (line) => {
+    if (line) scroll.follow()
+  })
+  const back = (id: StoryId) => {
+    const tab = registry.get(tabs).list.find((t) => t.story === id)
+    void reached(() => (tab ? select(tab.id) : openStory(id)))
+  }
   return (
-    <div class="chat-page">
+    <div class="chat-page" inert={activeOf(strip()).page !== "chat"}>
       <div class="chat-main">
         <header class="chat-head">
           <Show when={!wide()}>
             <SidebarKey />
           </Show>
-          <h1 class="title">{title()}</h1>
+          <h1 class="title">
+            <Show when={row()} fallback={title()}>
+              {(item) => (
+                <button
+                  class="truncate max-w-full"
+                  type="button"
+                  aria-label={t("chat.rename")}
+                  onClick={() => openRename(item())}
+                >
+                  {title()}
+                </button>
+              )}
+            </Show>
+          </h1>
           <Tip
             label={t("chat.runSettings")}
-            class="icon sm"
+            aria-description={modeLabel()}
+            class="btn sm ghost chat-settings-key"
             disabled={!ready()}
             aria-haspopup="dialog"
             aria-expanded={panel() ? "true" : "false"}
             onClick={() => setPanel(!panel())}
           >
-            <Sliders />
+            {modeLabel()}
+            <Sliders aria-hidden="true" />
           </Tip>
         </header>
-        <div
-          class="scroll"
-          ref={(el) => (scroller = el)}
-          onScroll={(e) => {
-            const el = e.currentTarget
-            stick = el.scrollHeight - el.scrollTop - el.clientHeight < 64
-          }}
-        >
+        <Show when={ready() && h()?.grant}>
+          {(grant) => (
+            <div class="chat-incident">
+              <span data-selectable>
+                {t("chat.incidentSource", { story: grant().conversationId, node: grant().nodeId })}
+              </span>
+              <Show when={grant().phase}>{(phase) => <span>{phase()}</span>}</Show>
+              <button type="button" class="btn sm ghost" onClick={() => back(grant().conversationId)}>
+                {t("chat.backStory")}
+              </button>
+              <Show when={h()?.settings.mode === "agent" && !turns().length && !going() && !typed()[h()!.id]}>
+                <button
+                  type="button"
+                  class="btn sm primary"
+                  onClick={() => {
+                    scroll.follow()
+                    void run({ kind: "send", input: { text: t("chat.analyzeLine") } })
+                  }}
+                >
+                  {t("chat.analyzeNow")}
+                </button>
+              </Show>
+            </div>
+          )}
+        </Show>
+        <div class="scroll" {...scroll.events}>
           <main class="chat-flow" aria-busy={!ready() && !failed() ? "true" : undefined}>
             <Show
               when={ready()}
@@ -247,13 +304,19 @@ export const ChatPage = () => {
                 </Show>
               }
             >
-              <For each={turns()} keyed={(n) => n.id}>
+              <For each={turns()} keyed={(n) => `${h()?.id}/${n.id}`}>
                 {(n) => {
                   const mine = () => (liveTurn()?.id === n().id ? liveTurn()! : n())
                   return (
                     <TurnView
                       turn={mine()}
-                      autoCompare={compared()?.chat === h()?.id && compared()?.node === n().id}
+                      comparing={comparing(n())}
+                      toggleCompare={() => compare(n())}
+                      onExpand={scroll.pause}
+                      follow={() => {
+                        setCompared(undefined)
+                        scroll.follow()
+                      }}
                       conv={h()!.id}
                       versions={versions(n())}
                       live={liveTurn()?.id === n().id}
@@ -267,8 +330,11 @@ export const ChatPage = () => {
                 {(o) => (
                   <section class="chat-turn outgoing">
                     <div class="spoke">
-                      <div class="said">{o()}</div>
+                      <div class="said" data-selectable>
+                        {o()}
+                      </div>
                     </div>
+                    <ChatWaiting />
                   </section>
                 )}
               </Show>
@@ -277,6 +343,17 @@ export const ChatPage = () => {
           </main>
         </div>
         <Show when={ready()}>
+          <Show when={scroll.away()}>
+            <button
+              type="button"
+              class={{ latest: true, btn: !!asks().length, icon: !asks().length }}
+              onClick={scroll.jump}
+              aria-label={t(asks().length ? "chat.pendingAction" : "app.jumpToLatest")}
+            >
+              <Down />
+              <Show when={asks().length}>{t("chat.pendingAction")}</Show>
+            </button>
+          </Show>
           <Composer />
         </Show>
       </div>

@@ -11,7 +11,7 @@ import { Database } from "bun:sqlite"
 import { fake, type FakeCall, type FakeReply } from "@effect-tavern/provider"
 import type { ChatView } from "@effect-tavern/runtime/src/api-chats.ts"
 import type { ChatTurn } from "@effect-tavern/runtime/src/chat.ts"
-import type { ChatFrame } from "@effect-tavern/runtime/src/chat-protocol.ts"
+import { call, post, sse } from "./chat-driver.ts"
 import { defineOp, type AnyOp } from "@effect-tavern/runtime/src/catalog/op.ts"
 import { catalog } from "@effect-tavern/runtime/src/catalog/registry.ts"
 import type { ChatRow } from "@effect-tavern/runtime/src/library.ts"
@@ -68,54 +68,6 @@ const opened = (dir: string, script: (o: FakeCall, n: number) => FakeReply | Pro
   const lib = library({ data, chatOps: ops, ...(model && { model: () => m }) })
   return { lib, data, asked, raw: () => new Database(file, { readonly: true }) }
 }
-const call = (name: string, input: unknown, id: string): FakeReply => ({ text: "", toolCalls: [{ name, input, id }] })
-
-/** An SSE body read frame by frame as it arrives. */
-const sse = (res: Response) => {
-  assert.equal(res.headers.get("content-type")?.split(";")[0], "text/event-stream")
-  const reader = res.body!.getReader()
-  const decoder = new TextDecoder()
-  let buf = ""
-  const seen: ChatFrame[] = []
-  const next = async (): Promise<ChatFrame | undefined> => {
-    for (;;) {
-      const at = buf.indexOf("\n\n")
-      if (at >= 0) {
-        const block = buf.slice(0, at)
-        buf = buf.slice(at + 2)
-        const data = block.split("\n").find((l) => l.startsWith("data: "))
-        if (!data) continue // a keepalive, the end frame
-        const frame = JSON.parse(data.slice(6)) as ChatFrame
-        seen.push(frame)
-        return frame
-      }
-      const { done, value } = await reader.read()
-      if (done) return undefined
-      buf += decoder.decode(value, { stream: true })
-    }
-  }
-  return {
-    seen,
-    next,
-    /** Frames up to and with the first of `kind`. */
-    until: async <K extends ChatFrame["kind"]>(kind: K): Promise<Extract<ChatFrame, { kind: K }>> => {
-      for (;;) {
-        const f = await next()
-        if (!f) assert.fail(`the stream ended before ${kind}: ${seen.map((s) => s.kind).join(" ")}`)
-        if (f.kind === kind) return f as Extract<ChatFrame, { kind: K }>
-      }
-    },
-    /** The reader goes away (a tab closed). */
-    close: () => reader.cancel(),
-    rest: async () => {
-      while (await next());
-      return seen
-    },
-  }
-}
-
-const post = (url: string, body: unknown, method = "POST") =>
-  fetch(url, { method, headers: { "content-type": "application/json" }, body: JSON.stringify(body) })
 const prose = (t: ChatTurn) =>
   t.steps
     .flatMap((s) => s.parts)
@@ -173,7 +125,7 @@ test("a tool turn's write the scope asks about is asked over SSE, answered by it
           : { text: "盖好了。" },
     )
     await withServer(lib, async (base) => {
-      const settings = { scope: "workspace", enabledToolGroups: ["docs", "workshop"] }
+      const settings = { mode: "agent" }
       // a reader that does not answer is never asked: the question is refused at once
       const unheard = sse(await post(`${base}/chats`, { input: { text: "盖个章" }, settings }))
       const { conversation: quiet } = await unheard.until("created")
@@ -236,7 +188,7 @@ test("a late reader attaches mid-run with the snapshot and the question open, an
       return { text: "写了一半", cut: true }
     })
     await withServer(lib, async (base) => {
-      const settings = { scope: "workspace", enabledToolGroups: ["workshop"] }
+      const settings = { mode: "agent" }
       const s = sse(await post(`${base}/chats?answers=1`, { input: { text: "盖章" }, settings }))
       const { runId } = await s.until("run")
       const { conversation: id } = await s.until("created")
@@ -339,7 +291,7 @@ test("a chat's blob is read only through its own nodes, and goes with it", () =>
   withTempDir("chats-wire-", async (dir) => {
     const { lib, raw } = opened(dir, (_o, n) => (n % 2 === 0 ? call("docs_dump", {}, `d${n}`) : { text: "看完了" }))
     await withServer(lib, async (base) => {
-      const settings = { enabledToolGroups: ["docs"] }
+      const settings = { mode: "agent" }
       const opens = async () => {
         const s = sse(await post(`${base}/chats`, { input: { text: "全部日志" }, settings }))
         const { conversation } = await s.until("created")

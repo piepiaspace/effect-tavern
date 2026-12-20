@@ -24,6 +24,7 @@
 @import "./shell.css" layer(components);
 @import "./home.css" layer(components);
 @import "./chat.css" layer(components);
+@import "./chat-chain.css" layer(components);
 @import "./workshop.css" layer(components);
 @import "./prompt-tree.css" layer(components);
 @import "./lightbox.css" layer(components);

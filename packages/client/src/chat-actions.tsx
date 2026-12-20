@@ -18,7 +18,7 @@ const report = (error: unknown) =>
         : "common.actionFailed",
     ),
   )
-export const Undo = (props: { id: string }) => {
+export const Undo = (props: { id: string; onConflict?: () => void }) => {
   const [undone, setUndone] = createSignal<string>()
   return (
     <Button
@@ -31,7 +31,11 @@ export const Undo = (props: { id: string }) => {
           .then(() => {
             setUndone(id)
           })
-          .catch(report)
+          .catch((error: unknown) => {
+            if (props.onConflict && error instanceof Error && "code" in error && error.code === "conflict")
+              props.onConflict()
+            else report(error)
+          })
       }}
     >
       {undone() === props.id ? t("chat.undone") : t("chat.undo")}
@@ -41,7 +45,7 @@ export const Undo = (props: { id: string }) => {
 
 const openDraft = async (id: string) => {
   const tab = activeOf(registry.get(tabs))
-  const current = () => tab === activeOf(registry.get(tabs))
+  const current = () => tab.id === registry.get(tabs).active
   const { draft, stale } = await req("GET /drafts/:id", { params: { id } })
   if (!current()) return
   const show = async (card: string, receiptId?: string) => {

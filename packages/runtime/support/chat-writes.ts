@@ -167,11 +167,7 @@ export const chatWriteScenarios = (where: string, open: (settings: ChatSettings,
           }
           return { text: `Done: ${result(o, "a").value.receipt.id}` }
         })
-        const { S, ports, manual, ...opened } = session(
-          { enabledToolGroups: ["diagnostics", "settings"], scope: "workspace" },
-          true,
-          m.model,
-        )
+        const { S, ports, manual, ...opened } = session({ mode: "agent" }, true, m.model)
         const gate = makeRunGate(S.adapter)
         const { seen, fiber } = read(
           gate.begin(S.command({ kind: "send", input: { text: "Why did narrate fail?" } }), { answers: true }),
@@ -241,7 +237,7 @@ export const chatWriteScenarios = (where: string, open: (settings: ChatSettings,
         if (n === 2) return call("cards_draft", { card: VALID, summary: "A lantern keeper on a cliff" }, "d2")
         return { text: "Open it in the workshop." }
       })
-      const { S, ports, install, conversation } = session({ enabledToolGroups: ["workshop"] }, false, m.model)
+      const { S, ports, install, conversation } = session({ mode: "agent" }, false, m.model)
       yield* Stream.runDrain(S.perform({ kind: "send", input: { text: "Make me a lantern keeper." } }))
       const first = result(m.asked[1], "d1").value
       assert.deepEqual([first.ok, first.draft], [false, undefined])

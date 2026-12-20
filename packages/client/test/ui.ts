@@ -326,6 +326,11 @@ export const FINE =
 export const hosts: Partial<Record<string, FixtureSetup>> = {}
 
 const fixtures: FixtureEntry[] = [
+  [
+    "test/chat-stream-walk.tsx",
+    () => "seeded chat streams preserve scroll, approvals, inspection and comparison",
+    [FINE],
+  ],
   ["test/outside.tsx", () => "MCP permissions, approvals, focus, live changes and chat actions"],
   ["test/controls.tsx", (s) => `the controls and dialogs answer the agent bridge, ${s.length} still on the page`],
   [

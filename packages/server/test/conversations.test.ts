@@ -292,3 +292,37 @@ it.prop(
     )
   },
 )
+
+test("v36 tool chats keep their instructions and only existing settings admins retain unattended writes", () =>
+  withTempDir("tavern-v37-", (dir) => {
+    const file = join(dir, "t.db")
+    open(file).close()
+    const db = new Database(file)
+    const insert = db.query("insert into story(kind, updated, chat, chat_grant) values ('chat', 1, ?, ?)")
+    const add = (settings: unknown, grant: string | null = null) => insert.run(JSON.stringify(settings), grant)
+    add({ systemPrompt: "plain", scope: "admin", externalMcpIds: ["unused"] })
+    add({ systemPrompt: "guide", enabledToolGroups: ["settings"], scope: "readonly", effort: "high" })
+    add({ enabledToolGroups: ["docs"], scope: "admin" })
+    add({ enabledToolGroups: ["settings"], scope: "admin" })
+    add({}, '{"conversationId":4,"nodeId":1}')
+    db.exec("pragma user_version = 36")
+    db.close()
+    const data = open(file)
+    try {
+      assert.deepEqual(
+        data.chats
+          .list()
+          .reverse()
+          .map((row) => row.settings),
+        [
+          { systemPrompt: "plain" },
+          { mode: "agent", agentPrompt: "guide", effort: "high" },
+          { mode: "agent" },
+          { mode: "agent", autoApply: true },
+          { mode: "agent" },
+        ],
+      )
+    } finally {
+      data.close()
+    }
+  }))

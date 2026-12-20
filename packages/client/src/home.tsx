@@ -13,7 +13,8 @@ import { FIGURE_COUNT, FIGURE_ENTRIES, loadFigure, loadFigureIndex, peekFigure, 
 import type { HomeFigure } from "./home-figure.tsx"
 import { HomeMechanism } from "./home-mechanism.tsx"
 import { createMechanicalSound } from "./home-sound.ts"
-import { Change, Import, Next, Prev, Send, Workshop } from "./icons.tsx"
+import { Change, Import, Next, Prev, Send, Tool, Workshop, Write } from "./icons.tsx"
+import { draftSettings, setDraftSettings } from "./chat-state.ts"
 import { sendFirst } from "./chat-pages.ts"
 import { imeController } from "./ime.ts"
 import { Tip } from "./tooltip.tsx"
@@ -39,9 +40,11 @@ export const Home = () => {
   const shelf = read(cards)
   const strip = read(tabs)
   const drafts = read(homeDrafts)
+  const settings = read(draftSettings)
   const providerList = read(providers)
   const route = read(routing)
   const tabId = () => strip().active
+  const assistant = () => settings()[tabId()]?.mode === "agent"
   const text = () => drafts()[tabId()] ?? ""
   const setupNeeded = (): "providers" | "routing" | null =>
     providerList().length === 0 ? "providers" : !route().default ? "routing" : null
@@ -245,6 +248,17 @@ export const Home = () => {
             )}
           </Show>
           <div class="home-row">
+            <Tip
+              class="icon home-mode"
+              label={t(assistant() ? "chat.mode.toPlayground" : "chat.mode.toAgent")}
+              aria-label={t("chat.mode.agent")}
+              aria-pressed={assistant() ? "true" : "false"}
+              onClick={() => setDraftSettings(tabId(), { mode: assistant() ? "playground" : "agent" })}
+            >
+              <Show when={assistant()} fallback={<Write />}>
+                <Tool />
+              </Show>
+            </Tip>
             <textarea
               ref={[(el) => (box = el), autosize(text)]}
               value={text()}

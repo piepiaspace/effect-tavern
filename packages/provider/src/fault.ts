@@ -127,6 +127,23 @@ export const Usage = Schema.Struct({
 })
 export type Usage = typeof Usage.Type
 
+/** What a trace's requests were billed, summed: the usage of a run that was interrupted before it said. */
+export const traceUsage = (trace: readonly { readonly usage?: Usage | undefined }[]): Usage =>
+  trace.reduce<Usage>(
+    (u, { usage: s }) => {
+      if (!s) return u
+      const reasoning = (u.reasoning ?? 0) + (s.reasoning ?? 0)
+      return {
+        input: u.input + s.input,
+        output: u.output + s.output,
+        cacheRead: u.cacheRead + s.cacheRead,
+        cacheWrite: u.cacheWrite + s.cacheWrite,
+        ...(reasoning ? { reasoning } : {}),
+      }
+    },
+    { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
+  )
+
 /** A model call's failure: its message, what caused it, the masked fault the exchange observer read, what it spent, and
  *  the prose it had written when it broke. */
 export class ModelError extends Schema.TaggedError<ModelError>()("tavern/ModelError", {

@@ -6,6 +6,7 @@
 // app's /__db bridge.
 import {
   CHAT_SETTING_KEYS,
+  chatTurnBlobHashes,
   normalizeChatSettings,
   normalizeChatSettingsPatch,
   type ChatIncidentGrant,
@@ -211,6 +212,7 @@ export const chatStore = (db: Database, closed: () => boolean) => {
         closed,
         decode: (json) => JSON.parse(json) as ChatTurn,
         edges: toolRefSteps,
+        hashes: chatTurnBlobHashes,
         ...(lost && { lost }),
       }),
       readBlobs: (hashes) => readToolBlobs(db, story, hashes),

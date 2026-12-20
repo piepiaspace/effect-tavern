@@ -1,29 +1,28 @@
-// One turn of a free chat as the reader draws it (#352): the player's line, then the reply's steps with their parts in
-// the order they happened (reasoning folded, text as prose, each tool call a compact row that opens on what went in and
-// came out; a question the run asks about one is answered right on it), then the turn's foot: its versions, the run it
-// was made with (what a migrated turn never recorded, it says so), and the keys over it (ask again, write the reply
-// yourself, copy, its requests, the versions side by side). A turn in flight draws from the frames as they arrive,
-// folded by the runtime's own fold, so it reads the same after a reload.
-import type { ChatToolCallFact, ChatTurn } from "@effect-tavern/runtime/src/chat.ts"
-import type { ChatLiveToolCall, ChatLiveTurn } from "@effect-tavern/runtime/src/chat-protocol.ts"
+import type { ChatTurn } from "@effect-tavern/runtime/src/chat.ts"
+import type { ChatLiveTurn } from "@effect-tavern/runtime/src/chat-protocol.ts"
 import type { StoryId } from "@effect-tavern/runtime/src/ids.ts"
-import { createMemo, createSignal, For, Match, Show, Switch, untrack } from "solid-js"
+import { createMemo, createSignal, For, Show, untrack } from "solid-js"
 import { autosize } from "./autosize.ts"
 import { openCalls } from "./chat-pages.ts"
-import { answer, run, type Ask } from "./chat-state.ts"
-import { Undo, OpenDraft } from "./chat-actions.tsx"
+import { registry } from "./atom.ts"
+import { held, running, run, type Ask } from "./chat-state.ts"
+import { ThoughtChain } from "./chat-thought-chain.tsx"
+import { ChatFault, statusText } from "./chat-fault.tsx"
+import { ask } from "./controls.tsx"
+import { identify } from "@effect-tavern/provider/src/names.ts"
+import { nameTable } from "./library.ts"
+import { read } from "./bridge.ts"
+import { AsyncView } from "./async-view.tsx"
 import { Compare } from "./chat-compare.tsx"
 import { blob } from "./chat-wire.ts"
-import { bytes, chatFailure, excerpt, replyText, runLine, shown } from "./chat-view.ts"
+import { replyText, snapshotRows } from "./chat-view.ts"
 import { copyText } from "./host.ts"
-import { Caret, Check, Close, Compare as CompareIcon, Copy, Edit, Next, Prev, Probe, Restore, Tool } from "./icons.tsx"
-import { Prose } from "./prose.tsx"
-import { notify } from "./toast.ts"
+import { Check, Close, Compare as CompareIcon, Copy, Edit, Next, Prev, Probe, Restore, Trash } from "./icons.tsx"
+
 import { Tip } from "./tooltip.tsx"
 import { t } from "./i18n.ts"
 
 type Turn = ChatTurn | ChatLiveTurn
-type Call = ChatToolCallFact | ChatLiveToolCall
 
 /** A text box over a line or a reply, kept or let go (the story reader's `.editor`). */
 const Editor = (props: { value: string; label: string; onKeep: (text: string) => void; onCancel: () => void }) => {
@@ -60,96 +59,33 @@ const Editor = (props: { value: string; label: string; onKeep: (text: string) =>
   )
 }
 
-/** A question the run asks before a tool goes on, answered here; it leaves when the run says it was answered. */
-const Question = (props: { ask: Ask }) => {
-  const [sent, setSent] = createSignal(false)
-  const reply = (approve: boolean) => {
-    setSent(true)
-    void answer(props.ask, approve).catch(() => {
-      setSent(false)
-      notify.error(t("chat.answerFailed"))
-    })
-  }
-  return (
-    <div class="chat-ask" role="group" aria-label={props.ask.question.op}>
-      <p class="what">{props.ask.question.op}</p>
-      <p class="why">{t(`chat.risk.${props.ask.question.because}`)}</p>
-      <pre class="io">{shown(props.ask.question.input)}</pre>
-      <div class="row">
-        <button type="button" class="btn sm" disabled={sent()} onClick={() => reply(false)}>
-          {t("chat.deny")}
-        </button>
-        <button type="button" class="btn sm primary" disabled={sent()} onClick={() => reply(true)}>
-          {t("chat.approve")}
-        </button>
-      </div>
-    </div>
-  )
-}
-
-/** A tool call: a row (its name, how it stands, how long it took), opened on what it was given and what it gave back. An
- *  output kept apart shows its head and tail until asked for whole, then is read by its hash. */
-const ToolCall = (props: { call: Call; conv: StoryId; ask: Ask | undefined }) => {
-  const [open, setOpen] = createSignal(false)
-  const [whole, setWhole] = createSignal<string | null>(null)
-  const [fetching, setFetching] = createSignal(false)
-  const out = createMemo(() => (props.call.output ? excerpt(props.call.output) : null), {
-    equals: (a, b) => a?.text === b?.text && a?.apart === b?.apart,
+const Snapshot = (props: { turn: Turn; conv: StoryId }) => {
+  const rows = createMemo(() => snapshotRows(props.turn.run))
+  const prompt = createMemo(() => {
+    const hash = props.turn.run?.systemPromptHash
+    return hash ? blob(props.conv, hash) : undefined
   })
-  const loadWhole = () => {
-    const o = props.call.output
-    if (o?.storage !== "blob") return
-    setFetching(true)
-    void blob(props.conv, o.hash)
-      .then(setWhole, () => notify.error(t("common.loadFailed")))
-      .finally(() => setFetching(false))
-  }
   return (
-    <div class="chat-tool" data-status={props.call.status}>
-      <button type="button" class="head" aria-expanded={open() ? "true" : "false"} onClick={() => setOpen(!open())}>
-        <Tool aria-hidden="true" />
-        <span class="name">{props.call.name}</span>
-        <span class="state">{t(`chat.call.${props.call.status}`)}</span>
-        <Show when={props.call.ms}>
-          {(ms) => <span class="ms">{t("chat.elapsed", { ms: Math.round(ms()) })}</span>}
-        </Show>
-        <Caret class="caret" aria-hidden="true" />
-      </button>
-      <Show when={props.call.receiptId}>{(id) => <Undo id={id()} />}</Show>
-      <Show when={props.call.draftId}>{(id) => <OpenDraft id={id()} />}</Show>
-      <Show when={props.ask}>{(a) => <Question ask={a()} />}</Show>
-      <Show when={open()}>
-        <div class="body">
-          <Show when={props.call.status !== "input"}>
-            <p class="label">{t("chat.toolInput")}</p>
-            <pre class="io">{shown(props.call.input)}</pre>
-          </Show>
-          <Show when={props.call.error}>{(e) => <p class="error">{t("chat.toolFailed", { code: e().code })}</p>}</Show>
-          <Show when={out()}>
-            {(o) => (
-              <>
-                <p class="label">{t("chat.toolOutput")}</p>
-                <pre class="io">{whole() ?? o().text}</pre>
-                <Show
-                  when={o().apart && whole() === null && props.call.output?.storage === "blob" && props.call.output}
-                >
-                  {(b) => (
-                    <button type="button" class="btn sm ghost" disabled={fetching()} onClick={loadWhole}>
-                      {t("chat.showWhole", { lines: b().totalLines, size: bytes(b().byteLength) })}
-                    </button>
-                  )}
-                </Show>
-              </>
-            )}
-          </Show>
-        </div>
-      </Show>
+    <div class="chat-snapshot" data-selectable>
+      <dl class="snap">
+        <For each={rows().filter((row) => row.value)}>
+          {(row) => (
+            <div>
+              <dt>{t(row.label)}</dt>
+              <dd>{row.key === "system" ? (prompt() ?? row.value) : row.value}</dd>
+            </div>
+          )}
+        </For>
+      </dl>
     </div>
   )
 }
 
 export const TurnView = (props: {
-  autoCompare: boolean
+  comparing: boolean
+  toggleCompare: () => void
+  onExpand: () => void
+  follow: () => void
   turn: Turn
   conv: StoryId
   /** The turn's versions (the siblings under its parent, itself among them), oldest first. */
@@ -162,23 +98,15 @@ export const TurnView = (props: {
 }) => {
   const [editing, setEditing] = createSignal(false)
   const [supplying, setSupplying] = createSignal(false)
-  const [expanded, setComparing] = createSignal(() => props.autoCompare)
-  const comparing = () => expanded() && props.versions.length > 1
+  const [snapshot, setSnapshot] = createSignal(false)
+  const names = read(nameTable)
+  const comparing = () => props.comparing && props.versions.length > 1
   const id = () => props.turn.id
   const index = () => props.versions.findIndex((v) => v.id === id())
   const go = (i: number) => {
     const to = props.versions[i]
     if (to) void run({ kind: "checkout", node: to.id })
   }
-  const calls = createMemo(
-    () =>
-      new Set(
-        props.turn.steps.flatMap((s) => s.parts.flatMap((p) => (p.type === "tool-call" ? [p.call.toolCallId] : []))),
-      ),
-  )
-  const stray = () => (props.live ? props.asks.filter((a) => !calls().has(a.question.toolCallId)) : [])
-  const lastPart = (si: number, pi: number) =>
-    props.live && si === props.turn.steps.length - 1 && pi === props.turn.steps[si].parts.length - 1
   return (
     <section class="chat-turn" id={`chat-node-${id()}`} data-node-id={id()} data-status={props.turn.status}>
       <div class="spoke">
@@ -191,12 +119,23 @@ export const TurnView = (props: {
               onCancel={() => setEditing(false)}
               onKeep={(text) => {
                 setEditing(false)
-                void run({ kind: "edit", node: id(), input: { text } })
+                props.follow()
+                void run({ kind: "edit", node: id(), input: { ...props.turn.input, text } })
               }}
             />
           }
         >
-          <div class="said">{props.turn.input.text}</div>
+          <div class="said" data-selectable>
+            {props.turn.input.text}
+            <Show when={props.turn.input.note}>
+              {(note) => (
+                <div class="chat-note">
+                  <span>{t("composer.noteTag")}</span>
+                  {note()}
+                </div>
+              )}
+            </Show>
+          </div>
           <span class="acts">
             <button
               type="button"
@@ -211,48 +150,22 @@ export const TurnView = (props: {
               type="button"
               class="icon"
               aria-label={t("chat.copyLine")}
-              onClick={() => void copyText(props.turn.input.text)}
+              onClick={() => void copyText([props.turn.input.text, props.turn.input.note].filter(Boolean).join("\n"))}
             >
               <Copy />
             </button>
           </span>
         </Show>
       </div>
-      <For each={props.turn.steps} keyed={false}>
-        {(step, si) => (
-          <For each={step().parts} keyed={false}>
-            {(part, pi) => (
-              <Switch>
-                <Match when={part().type === "reasoning" && (part() as { text: string })}>
-                  {(p) => (
-                    <details class="chat-think" open={lastPart(si, pi) || undefined}>
-                      <summary>{t("chat.thinking")}</summary>
-                      <div class="text">{p().text}</div>
-                    </details>
-                  )}
-                </Match>
-                <Match when={!comparing() && part().type === "text" && (part() as { text: string })}>
-                  {(p) => (
-                    <Show when={props.live} fallback={<Prose text={p().text} />}>
-                      <Prose text={p().text} open={lastPart(si, pi)} />
-                    </Show>
-                  )}
-                </Match>
-                <Match when={part().type === "tool-call" && (part() as { call: Call }).call}>
-                  {(c) => (
-                    <ToolCall
-                      call={c()}
-                      conv={props.conv}
-                      ask={props.live ? props.asks.find((a) => a.question.toolCallId === c().toolCallId) : undefined}
-                    />
-                  )}
-                </Match>
-              </Switch>
-            )}
-          </For>
-        )}
-      </For>
-      <For each={stray()}>{(a) => <Question ask={a} />}</For>
+      <Show when={!comparing()}>
+        <ThoughtChain
+          turn={props.turn}
+          conv={props.conv}
+          live={props.live}
+          asks={props.asks}
+          onExpand={props.onExpand}
+        />
+      </Show>
       <Show when={supplying()}>
         <Editor
           value={replyText(props.turn)}
@@ -264,16 +177,12 @@ export const TurnView = (props: {
           }}
         />
       </Show>
-      <Show
-        when={props.turn.status === "failed" || props.turn.status === "truncated" || props.turn.status === "stopped"}
-      >
-        <p class="chat-fault" role={props.turn.status === "failed" ? "alert" : undefined}>
-          {props.turn.status === "stopped"
-            ? t("chat.stopped")
-            : props.turn.fault
-              ? chatFailure(props.turn.fault)
-              : t(props.turn.status === "failed" ? "chat.failed" : "chat.truncated")}
-        </p>
+      <Show when={!comparing() && statusText(props.turn)}>
+        <div class="chat-fault" data-selectable role={props.turn.status === "failed" ? "alert" : undefined}>
+          <Show when={props.turn.status === "failed" && props.turn.fault} fallback={statusText(props.turn)}>
+            {(fault) => <ChatFault fault={fault()} />}
+          </Show>
+        </div>
       </Show>
       <Show when={props.turn.status !== "pending"}>
         <div class="actions">
@@ -304,25 +213,42 @@ export const TurnView = (props: {
                 class="icon"
                 label={t("chat.compare")}
                 aria-expanded={comparing() ? "true" : "false"}
-                onClick={() => setComparing(!comparing())}
+                onClick={() => props.toggleCompare()}
               >
                 <CompareIcon />
               </Tip>
             </span>
           </Show>
-          <span class="run-line">
-            {props.turn.run
-              ? runLine(props.turn.run)
-              : props.turn.status === "supplied"
-                ? t("chat.supplied")
-                : t("chat.notRecorded")}
-          </span>
+          <Show
+            when={props.turn.run}
+            fallback={
+              <span class="run-line">{t(props.turn.status === "supplied" ? "chat.supplied" : "chat.notRecorded")}</span>
+            }
+          >
+            {(r) => (
+              <button
+                type="button"
+                class="run-line"
+                aria-label={t("chat.snapshot")}
+                aria-expanded={snapshot() ? "true" : "false"}
+                onClick={() => {
+                  if (!snapshot()) props.onExpand()
+                  setSnapshot(!snapshot())
+                }}
+              >
+                {identify(names().names, r().model).displayName}
+              </button>
+            )}
+          </Show>
           <span class="acts">
             <Tip
               class="icon"
               label={t("chat.retry")}
               disabled={props.busy}
-              onClick={() => void run({ kind: "retry", node: id() })}
+              onClick={() => {
+                props.follow()
+                void run({ kind: "retry", node: id() })
+              }}
             >
               <Restore />
             </Tip>
@@ -352,8 +278,28 @@ export const TurnView = (props: {
             >
               <Probe />
             </button>
+            <Tip
+              label={t("chat.drop")}
+              class="icon"
+              disabled={props.busy}
+              onClick={() => {
+                const node = id()
+                const conversation = props.conv
+                ask(t("chat.dropAsk"), () => {
+                  if (registry.get(held)?.id === conversation && !registry.get(running))
+                    void run({ kind: "drop", node })
+                })
+              }}
+            >
+              <Trash />
+            </Tip>
           </span>
         </div>
+      </Show>
+      <Show when={snapshot()}>
+        <AsyncView>
+          <Snapshot turn={props.turn} conv={props.conv} />
+        </AsyncView>
       </Show>
       <Show when={comparing()}>
         <Compare versions={props.versions} current={id()} busy={props.busy} onPick={(i) => go(i)} />

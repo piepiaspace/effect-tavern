@@ -1,0 +1,244 @@
+// Replay stream frames through the real fold while the user browses an older turn.
+import { render } from "@solidjs/web"
+import { Show, flush } from "solid-js"
+import type { ChatTurn } from "@effect-tavern/runtime/src/chat.ts"
+import type { ChatStreamEvent, ChatRunView } from "@effect-tavern/runtime/src/chat-protocol.ts"
+import { foldChatRun } from "@effect-tavern/runtime/src/chat-fold.ts"
+import { ModelId, NodeId, ProviderId, RunId, StoryId } from "@effect-tavern/runtime/src/ids.ts"
+import * as L from "@effect-tavern/runtime/src/log.ts"
+import { registry } from "../src/atom.ts"
+import { read } from "../src/bridge.ts"
+import { ChatCalls } from "../src/chat-inspect.tsx"
+import { ChatPage } from "../src/chat-reader.tsx"
+import { held, live, type Ask } from "../src/chat-state.ts"
+import { t } from "../src/i18n.ts"
+import { Shell } from "../src/shell.tsx"
+import { page, tabs } from "../src/tab-state.ts"
+import { runBrowserFixture } from "./fixture-runner.ts"
+import { tracked, until } from "./settle.ts"
+import "../src/app.css"
+
+const mulberry32 = (seed: number) => () => {
+  let n = (seed += 0x6d2b79f5)
+  n = Math.imul(n ^ (n >>> 15), n | 1)
+  n ^= n + Math.imul(n ^ (n >>> 7), n | 61)
+  return ((n ^ (n >>> 14)) >>> 0) / 4294967296
+}
+const id = StoryId.make(1)
+const runId = RunId.make("walk")
+const node = NodeId.make(2)
+const old: ChatTurn = {
+  id: NodeId.make(0),
+  parent: null,
+  input: { text: "", note: "Saved note" },
+  status: "failed",
+  run: {
+    provider: ProviderId.make("fixture"),
+    model: ModelId.make("test"),
+    windowCeiling: null,
+    hasSystemPrompt: false,
+    activeTools: ["docs_read"],
+  },
+  stats: { steps: 2, ms: 400, usage: { input: 12345, output: 100, cacheRead: 123, cacheWrite: 0 } },
+  fault: { code: "upstream", message: "bad request", requestId: "sample-id", body: "context limit", status: 400 },
+  steps: [
+    {
+      parts: [
+        { type: "reasoning", text: "Look up the rule" },
+        {
+          type: "tool-call",
+          call: {
+            toolCallId: "history",
+            name: "docs_read",
+            input: { id: "test" },
+            status: "completed",
+            output: { storage: "inline", value: "result" },
+          },
+        },
+        { type: "text", text: "A paragraph of the earlier reply.\n\n".repeat(42) },
+      ],
+    },
+  ],
+}
+const pending: ChatTurn = { id: node, parent: old.id, input: { text: "Try it" }, status: "pending", steps: [] }
+const ask: Ask = {
+  ask: "review",
+  runId,
+  question: { toolCallId: "tool", op: "cards.draft", title: "Save draft", because: "mutatesAsset", input: {} },
+}
+const at = { node, step: 0 }
+const tool = { ...at, part: 1, toolCallId: "tool", name: "cards_draft" }
+const frame = () => new Promise(requestAnimationFrame)
+const element = (selector: string) => document.querySelector<HTMLElement>(selector)!
+const key = (label: string) => element(`button[aria-label="${label}"]`)
+runBrowserFixture(async ({ check }) => {
+  const answers: boolean[] = []
+  let firstLine: string | undefined
+  globalThis.fetch = tracked(async (input, init) => {
+    if (typeof input === "string" && input.endsWith("/answers") && typeof init?.body === "string")
+      answers.push(JSON.parse(init.body).approve)
+    if (typeof input === "string" && input.includes("/commands?") && typeof init?.body === "string") {
+      firstLine = JSON.parse(init.body).input.text
+      return Response.json({ code: "no-model", message: "missing" }, { status: 409 })
+    }
+    if (input === "/api/chats/1") return new Response(null, { status: 404 })
+    return Response.json([])
+  })
+  registry.set(tabs, { list: [{ id: 0, chat: id, story: null, card: null, page: "chat", under: [] }], active: 0 })
+  registry.set(held, {
+    id,
+    log: L.of({ nodes: [old, { ...old, id: NodeId.make(1) }, pending], head: node }),
+    settings: {},
+    revision: null,
+    inherited: null,
+  })
+  const pg = read(page)
+  const calls = () => {
+    const p = pg()
+    return typeof p === "object" && "calls" in p && p
+  }
+  const dispose = render(
+    () => (
+      <Shell>
+        <ChatPage />
+        <Show when={calls()}>{(p) => <ChatCalls node={p().calls} />}</Show>
+      </Shell>
+    ),
+    document.getElementById("root")!,
+  )
+  await frame()
+  const viewport = element(".chat-main .scroll")
+  const history = "#chat-node-0"
+  const head = () => element(history + " .chat-chain > .head")
+  const gap = () => viewport.scrollHeight - viewport.clientHeight - viewport.scrollTop
+  await frame()
+  check(
+    gap() < 2 && viewport.scrollTop > 120,
+    `a long conversation starts at its live edge ${viewport.scrollTop}/${gap()}`,
+  )
+  const raise = () => {
+    viewport.dispatchEvent(new WheelEvent("wheel", { deltaY: -200, bubbles: true }))
+    viewport.scrollTop = 80
+    viewport.dispatchEvent(new Event("scroll"))
+    flush()
+  }
+  raise()
+  head().click()
+  await frame()
+  element(history + " .chat-tool > .head").click()
+  await frame()
+  for (const selector of [".said", ".chat-think", ".io", ".chat-failure"]) {
+    const target = element(history + " " + selector)
+    check(target && getComputedStyle(target).userSelect === "text", selector + " is selectable")
+  }
+  check(
+    element(history).innerText.includes("Saved note") && element(history).innerText.includes("context limit"),
+    "note-only input and upstream body survive",
+  )
+  key(t("chat.snapshot")).click()
+  await frame()
+  check(element(".chat-snapshot")?.innerText.includes("docs_read"), "snapshot shows actual tools")
+  key(t("chat.snapshot")).click()
+  await frame()
+  const top = viewport.scrollTop
+  key(t("chat.calls")).click()
+  check(
+    await until(() => element(".chat-calls .sums")?.textContent?.includes("12,345")),
+    "usage survives call eviction",
+  )
+  element(".chat-calls .siblings button:last-child").click()
+  await frame()
+  element(".chat-calls header button").click()
+  await frame()
+  check(
+    viewport.scrollTop === top && head().ariaExpanded === "true",
+    `back preserves position and expanded work ${top}->${viewport.scrollTop} ${head().ariaExpanded}`,
+  )
+  head().click()
+  await frame()
+  for (let seed = 1; seed <= 52; seed++) {
+    const random = mulberry32(seed)
+    let view: ChatRunView = { turn: pending }
+    const push = (e: ChatStreamEvent, asks: Ask[] = []) => {
+      view = foldChatRun(view, e)
+      registry.set(live, { runId, view, asks })
+      flush()
+      check(
+        document.querySelectorAll(".chat-turn .turn-status-text").length <= 1,
+        `seed ${seed} has only one live label`,
+      )
+    }
+    const browse = () => {
+      const r = random()
+      if (r < 0.3) raise()
+      else if (r < 0.6) head().click()
+      else if (r < 0.8) element(".latest")?.click()
+      else viewport.scrollTop = viewport.scrollHeight
+      flush()
+    }
+    for (let i = 0; i < 1 + random() * 4; i++) {
+      push({ ...at, kind: "reasoning", part: 0, text: "Read " })
+      browse()
+    }
+    push({ ...tool, kind: "tool-input" })
+    browse()
+    push({ ...tool, kind: "tool-call", input: {} })
+    push({ ...at, kind: "tool-start", toolCallId: "tool" }, [ask])
+    await frame()
+    check(!element(".turn-status-text") && element(".chat-ask"), `seed ${seed} waits quietly`)
+    if (random() < 0.65) {
+      element(".chat-ask .icon").click()
+      flush()
+      element(".gate-stub button").click()
+      flush()
+    }
+    const approve = random() < 0.5
+    element(approve ? ".chat-ask .primary" : ".chat-ask .deny").click()
+    await frame()
+    check(answers.at(-1) === approve, `seed ${seed} sends the chosen decision`)
+    push({
+      ...at,
+      kind: "tool-end",
+      call: { name: tool.name, toolCallId: "tool", input: {}, status: approve ? "completed" : "denied" },
+    })
+    raise()
+    const original = viewport.scrollTop
+    push({ node, step: 1, kind: "text", part: 0, text: "Reply\n\n".repeat(12) })
+    await frame()
+    check(
+      !element(".chat-ask, .chat-status") && viewport.scrollTop === original,
+      `seed ${seed} leaves the reader in place`,
+    )
+    element(".latest").click()
+    check(gap() < 2, `seed ${seed} returns to the live edge`)
+  }
+  check(answers.length === 52, "each question answered once")
+  registry.set(live, null)
+  const grant = {
+    conversationId: StoryId.make(10),
+    nodeId: old.id,
+    boundAt: 0,
+    phase: "narrate",
+    frozenEvidence: {
+      request: {
+        phase: "narrate",
+        wrap: false,
+        messageCount: 0,
+        roleCounts: {},
+        totalChars: 0,
+        messages: [],
+        toolNames: [],
+      },
+    },
+  }
+  registry.set(held, { ...registry.get(held)!, settings: { mode: "agent" }, log: L.of<ChatTurn>(), grant })
+  await frame()
+  check(element(".chat-incident").innerText.includes("narrate"), "the story failure stays in view before analysis")
+  element(".chat-incident .primary").click()
+  check(
+    await until(() => element(".chat-failure button")?.textContent === t("app.goDefaultModel")),
+    "a refused incident offers model settings",
+  )
+  check(firstLine === t("chat.analyzeLine"), "one click starts the incident investigation")
+  dispose()
+})

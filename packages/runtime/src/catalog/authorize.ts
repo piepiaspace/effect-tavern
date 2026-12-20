@@ -13,41 +13,26 @@ export type Verdict = typeof Verdict.Type
 
 /** The side effects a scope weighs (`idempotent` describes a write, it adds no risk): what a person asked is told the
  *  call would do, by its code (a client words it). */
-export const Risk = Schema.Literals([
-  "readsPrivateTranscript",
-  "spendsModel",
-  "externalNetwork",
-  "mutatesAsset",
-  "destructive",
-])
+export const Risk = Schema.Literals(["spendsModel", "mutatesAsset"])
 export type Risk = typeof Risk.Type
 const RISKS: readonly Exclude<keyof SideEffectProfile, "idempotent">[] = Risk.literals
 const RANK: Readonly<Record<Verdict, number>> = { allow: 0, ask: 1, deny: 2 }
 
-/** The three scopes a player picks (只读探索 / 创作与试跑 / 系统管理), each a verdict per side effect. An operation with no
+/** The three scopes for external clients, each a verdict per side effect. An operation with no
  *  side effect is allowed under all three; one with several takes the strictest of its verdicts. */
 export const SCOPES: { readonly [P in ChatScopePreset]: { readonly [K in Risk]: Verdict } } = {
   readonly: {
-    readsPrivateTranscript: "ask",
     spendsModel: "ask",
-    externalNetwork: "ask",
     mutatesAsset: "deny",
-    destructive: "deny",
   },
   workspace: {
-    readsPrivateTranscript: "ask",
     spendsModel: "allow",
-    externalNetwork: "ask",
     mutatesAsset: "ask",
-    destructive: "deny",
   },
   admin: {
-    readsPrivateTranscript: "allow",
     spendsModel: "allow",
-    externalNetwork: "allow",
     // every write leaves a receipt that undoes it
     mutatesAsset: "allow",
-    destructive: "ask",
   },
 }
 
@@ -66,11 +51,8 @@ export const verdictFor = (
 
 /** What a call would do, by the side effect the scope asks about: the words a person asked reads. */
 export const SAYS: Readonly<Record<Risk, string>> = {
-  readsPrivateTranscript: "reads a story's own prose",
   spendsModel: "asks a model",
-  externalNetwork: "reaches the network",
-  mutatesAsset: "writes an asset or a setting",
-  destructive: "removes what no receipt brings back",
+  mutatesAsset: "changes settings",
 }
 
 /** Who is calling, with what right. `owner`: the player's own hands (the host's doors behind its request gate, the

@@ -42,8 +42,8 @@ import { SESSIONS, sessionCache } from "./session-cache.ts"
 
 /** How long a `requestId` names the open it began, once that open's run is over. */
 const OPEN_REMEMBERED_MS = 10 * 60_000
-/** The groups a chat opened on an incident starts with: the frozen call, and the manual to read it by. */
-const INCIDENT_GROUPS: ChatSettings = { enabledToolGroups: ["diagnostics", "docs"] }
+/** Start with evidence and the manual. A repair may be proposed immediately, then applied with approval. */
+const INCIDENT_SETTINGS: ChatSettings = { mode: "agent" }
 
 const decodeOpen = Schema.decodeUnknownSync(ChatOpen)
 /** A frame of the host's beside the session's events: the conversation exists now. */
@@ -105,7 +105,15 @@ export const chatLibrary = ({
       }),
     )
     if (sandbox) services = Context.add(services, CodeSandbox, sandbox)
-    return { ops, ports, services: services as Context.Context<unknown> }
+    // A chat opened by its first line acquires its id when the pending node lands, before its tools are bound.
+    return {
+      ops,
+      ports,
+      services: services as Context.Context<unknown>,
+      get conversation() {
+        return chat()
+      },
+    }
   }
 
   /** A store for a chat with no row yet: its settings in memory until its first write, the first node, creates the row
@@ -169,6 +177,7 @@ export const chatLibrary = ({
       }),
       models: { resolve: (pair, onExchange) => conn.chatModel(pair, onExchange, `${epoch}-${h.id ?? "new"}`) },
       hat: conn.hat,
+      pack: data.packs.get,
       catalog: catalogOf(() => h.id),
       revision: clock,
     })
@@ -338,7 +347,7 @@ export const chatLibrary = ({
         boundAt: Date.now(),
         frozenEvidence: freezeIncident({ call, ...(route && { route }), ...(hat && { hat }) }),
       }
-      return { chat: row(data.chats.bound(INCIDENT_GROUPS, grant)) }
+      return { chat: row(data.chats.bound(INCIDENT_SETTINGS, grant)) }
     },
     markdown: chatMarkdown,
     backup: chatBackup,

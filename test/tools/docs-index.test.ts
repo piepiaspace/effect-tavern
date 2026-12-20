@@ -15,7 +15,12 @@ test("the shipped corpus is the docs as they stand: `bun run docs:index` after a
   const ids = pages.map((p) => p.id)
   assert.equal(new Set(ids).size, ids.length)
   for (const lang of ["en", "zh"] as const) assert.ok(pages.some((p) => p.lang === lang && p.id.includes("play/")))
-  assert.ok(ids.includes("skill/card-author/schema"))
+  const author = pages.find((p) => p.id === "skill/card-author")!
+  const links = author.sections.flatMap((s) => Array.from(s.text.matchAll(/\]\((skill\/[^)]+)\)/g), (m) => m[1]))
+  assert.ok(links.includes("skill/card-author/schema"))
+  assert.ok(links.includes("skill/card-author/workshop-and-testing"))
+  assert.ok(links.includes("skill/card-author/examples/interlude.scenario"))
+  for (const link of links) assert.ok(ids.includes(link), link)
   assert.ok(!ids.some((id) => id.includes("/dev/") || id.endsWith("reference/sdk")), "developer pages stay out")
   for (const p of pages)
     assert.ok(

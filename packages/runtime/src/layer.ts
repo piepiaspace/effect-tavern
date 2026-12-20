@@ -231,16 +231,16 @@ export const packPolish = (
   }
 }
 
-/** The one place a layer is merged, with full source & omission traces for Prompt Tree. */
+/** The one place a layer is merged. Playground can wear a writing pack without a card. */
 export const resolveWithTrace = (
-  card: Card,
+  card: Card | undefined,
   rows: Rows,
   meta: { cardId?: CardId; personaId?: string } = {},
 ): ResolvedTrace => {
   const dropped: Resolved["dropped"] = []
   const omitted: OmittedItem[] = []
   const pack = rows.pack
-  const cardId = meta.cardId ?? card.id
+  const cardId = meta.cardId ?? card?.id
   const personaId = rows.persona?.id ?? meta.personaId
   const sourceOf = (kind: SourceRef["kind"], from: From, path: string, extra: Partial<SourceRef> = {}): SourceRef => {
     return {
@@ -248,14 +248,14 @@ export const resolveWithTrace = (
       from,
       ...(path && { path }),
       ...(kind === "pack" && { packId: from, packName: pack?.name }),
-      ...(kind === "card" && { cardId }),
+      ...(kind === "card" && cardId && { cardId }),
       ...extra,
     }
   }
   // ───────── names ─────────
   const worn = rows.persona
-  const useCard = (!worn || worn.yields) && hasCardPersona(card)
-  const persona = card.hasPlayerCharacter === false || worn === null ? undefined : useCard ? card.persona : worn
+  const useCard = card && (!worn || worn.yields) && hasCardPersona(card)
+  const persona = card?.hasPlayerCharacter === false || worn === null ? undefined : useCard ? card.persona : worn
   const personaFrom = useCard ? "card" : "local"
   const pairs: [string, string][] = []
   const rejectName = (kind: SourceRef["kind"], from: From, key: string, raw: string, why: string, path: string) => {
@@ -277,7 +277,7 @@ export const resolveWithTrace = (
       else rejectName(kind, from, key, raw, why, `names.${key}`)
     }
   }
-  bindNames("card", "card", card.names)
+  bindNames("card", "card", card?.names)
   if (pack) bindNames("pack", pack.id, pack.names)
   bindNames("local", "local", rows.local?.names)
   const rawName = persona?.name
@@ -311,9 +311,9 @@ export const resolveWithTrace = (
       }),
     })
   }
-  const cardIds = new Set(card.theaters?.map((t) => t.id))
+  const cardIds = new Set(card?.theaters?.map((t) => t.id))
   const raw = [
-    ...(card.theaters ?? []).map((t) => ({ ...validateTheater(t, card.catalogs), from: "card" })),
+    ...(card?.theaters ?? []).map((t) => ({ ...validateTheater(t, card?.catalogs), from: "card" })),
     ...(pack?.theaters?.filter((t) => !cardIds.has(t.id)).map((t) => ({ ...validateTheater(t), from: pack.id })) ?? []),
   ]
   const asked = raw.map((t) => {
@@ -423,7 +423,7 @@ export const resolveWithTrace = (
   // every text that goes out, or that a client fills and sends: what a player may be asked to name
   const out = [
     profile,
-    ...cardTextSlots(card, { includePersona: false }).map(([, text]) => text),
+    ...(card ? cardTextSlots(card, { includePersona: false }).map(([, text]) => text) : []),
     ...written.flatMap(entryTexts),
     ...raw.filter((t) => t.from !== "card").flatMap((t) => [t.text, t.judge ?? ""]),
     ...allSnippets.flatMap((s) => [s.text, s.after ?? ""]),
@@ -443,7 +443,7 @@ export const resolveWithTrace = (
     if (at === "tail") tailEntries.push({ item: { id, text, label, at, from }, source })
     else standing.push({ role: "system", text, label, source })
   }
-  for (const raw of card.lore) {
+  for (const raw of card?.lore ?? []) {
     const e = normalizeLore(raw)
     const source = sourceOf("card", "card", "lore." + e.id, {
       entryId: e.id,
@@ -462,11 +462,11 @@ export const resolveWithTrace = (
       tail: tailEntries.map((x) => x.item),
       theaters: asked,
       entries,
-      ...packPolish(card.lexicon ?? [], pack, names),
+      ...packPolish(card?.lexicon ?? [], pack, names),
       snippets: quick,
       format: pack?.format?.map((item) => ({ ...item, from: pack.id })) ?? [],
       names,
-      holes: unfilled(out.join("\n"), names).filter((k) => k !== "user" || card.hasPlayerCharacter !== false),
+      holes: unfilled(out.join("\n"), names).filter((k) => k !== "user" || card?.hasPlayerCharacter !== false),
       dropped,
     },
     omitted,

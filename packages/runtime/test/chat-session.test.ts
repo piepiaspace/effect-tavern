@@ -80,7 +80,13 @@ it.effect("a naked chat sends the line alone: no system message, no RP material,
       [undefined, undefined, undefined, undefined, undefined],
     )
     const t = node(S, 0)
-    assert.deepEqual(t.run, { provider: MAIN.provider, model: MAIN.model, hasSystemPrompt: false, windowCeiling: null })
+    assert.deepEqual(t.run, {
+      mode: "playground",
+      provider: MAIN.provider,
+      model: MAIN.model,
+      hasSystemPrompt: false,
+      windowCeiling: null,
+    })
     assert.deepEqual([t.status, prose(t), t.parent, S.log.head], ["generated", "Hello.", null, NodeId.make(0)])
     assert.deepEqual(store.read()?.nodes, [t])
   }),
@@ -98,6 +104,21 @@ it.effect("chat sampling follows the chosen connection without pinning its defau
     yield* send(S, "Two.")
     assert.deepEqual([main.asked[1].temperature, main.asked[1].topP], [1, 0.8])
     assert.deepEqual(node(S, 1).run?.sampling, { temperature: 1, topP: 0.8 })
+  }),
+)
+
+it.effect("thinking suppresses inherited sampling only on protocols that cannot send it", () =>
+  Effect.gen(function* () {
+    const main = recording(undefined, { format: "anthropic", chatSampling: { temperature: 0.8 }, effort: "high" })
+    const S = makeChatSession({ models: models({ [key(MAIN)]: main.model }) })
+    yield* send(S, "Think.")
+    assert.equal(main.asked[0].temperature, undefined)
+    assert.equal(node(S, 0).run?.sampling, undefined)
+    S.patchSettings({ effort: "off" })
+    yield* send(S, "Again.")
+    assert.equal(main.asked[1].temperature, 0.8)
+    S.patchSettings({ effort: "low", sampling: { topP: 0.4 } })
+    assert.equal((yield* Effect.flip(send(S, "Conflict.")))._tag, "tavern/ProtocolConflict")
   }),
 )
 
@@ -135,6 +156,7 @@ it.effect("the connection's own effort and cap are inherited, and the conversati
       [0.3, undefined, 512, ["END"], { reasoningEffort: "low" }],
     )
     assert.deepEqual(node(S, 1).run, {
+      mode: "playground",
       provider: OTHER.provider,
       model: OTHER.model,
       hasSystemPrompt: true,
@@ -314,14 +336,15 @@ it.effect("an upstream length or filter cut is truncated with what it wrote; a f
         isRetryable: false,
       })
     })
-    const S = makeChatSession({ models: models({ [key(MAIN)]: main.model }) })
+    const store = createChatStore()
+    const S = makeChatSession({ store, models: models({ [key(MAIN)]: main.model }) })
     yield* send(S, "a")
     yield* send(S, "b")
     assert.deepEqual(
-      [0, 1].map((i) => [node(S, i).status, prose(node(S, i)), node(S, i).fault?.message.includes("cut off")]),
+      [0, 1].map((i) => [node(S, i).status, prose(node(S, i)), node(S, i).truncation, node(S, i).fault]),
       [
-        ["truncated", "Cut off mid", true],
-        ["truncated", "Blocked", true],
+        ["truncated", "Cut off mid", "output_tokens", undefined],
+        ["truncated", "Blocked", "content-filter", undefined],
       ],
     )
     const exit = yield* Effect.exit(send(S, "c"))
@@ -329,6 +352,8 @@ it.effect("an upstream length or filter cut is truncated with what it wrote; a f
     const failed = node(S, 2)
     assert.deepEqual([failed.status, failed.fault?.status], ["failed", 400])
     assert.match(failed.fault?.body ?? "", /prompt is too long/)
+    assert.equal(store.calls.at(-1)?.msgs.at(-1)?.content, "c")
+    assert.equal(failed.stats?.steps, 1)
     // asked again with nothing written and nothing after it: in place
     replies.push({ text: "Now it fits." })
     yield* run(S, { kind: "retry", node: NodeId.make(2) })
@@ -357,7 +382,7 @@ it.effect("what cannot go is refused before anything is written: a protocol conf
   }),
 )
 
-it.effect("a chosen hat wears its slots around the conversation; a hat delivering through its tool refuses tools", () =>
+it.effect("a chosen hat wears its slots in Playground and stays inactive in Agent", () =>
   Effect.gen(function* () {
     const hat: Hat = {
       id: HatId.make("h"),
@@ -379,14 +404,16 @@ it.effect("a chosen hat wears its slots around the conversation; a hat deliverin
     assert.deepEqual(main.asked[0].prompt.map(fakeText), ["LEAD", "SYS", "HEAD", "TURN", "LINE", "TAIL"])
     assert.equal(node(S, 0).run?.hat, hat.id)
     const tooled = makeChatSession({
-      store: seeded({ hat: hat.id, enabledToolGroups: ["docs"] }),
+      store: seeded({ hat: hat.id, mode: "agent" }),
       models: models({ [key(MAIN)]: main.model }),
       hat: () => ({ ...hat, deliver: "tool" }),
       catalog: { ops: catalog, ports: {} },
     })
-    const refused = yield* Effect.flip(send(tooled, "Hi."))
-    assert.match(refused.message, /delivers the whole reply through its own tool/)
-    assert.deepEqual([tooled.log.nodes.size, main.asked.length], [0, 1])
+    yield* send(tooled, "Hi.")
+    assert.equal(node(tooled, 0).run?.hat, undefined)
+    assert.equal(tooled.settings.hat, hat.id)
+    assert.ok(node(tooled, 0).run?.activeTools?.includes("docs_read"))
+    assert.doesNotMatch(JSON.stringify(main.asked[1].prompt), /LEAD|TAIL/)
   }),
 )
 

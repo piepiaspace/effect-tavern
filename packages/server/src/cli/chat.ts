@@ -21,6 +21,8 @@ const chatId = Argument.Int("id").pipe(Argument.withDescription("numeric chat id
 const words = (name: string, what: string) =>
   Argument.String(name).pipe(Argument.withDescription(what), Argument.variadic({ min: 1 }))
 
+const settingKeys = "model, system, effort, mode, hat, pack, agent-prompt, auto-apply"
+
 /** A `key=value` of `settings` as the patch it is; `default` (or an empty value) takes the setting off. */
 const settingOf = (kv: string): ChatSettingsPatch => {
   const at = kv.indexOf("=")
@@ -33,17 +35,30 @@ const settingOf = (kv: string): ChatSettingsPatch => {
     if (!provider || !model.length) throw new InvalidRequest({ message: `model=${s} is not provider/model` })
     return { provider, model: model.join("/") }
   }
-  const raw =
-    key === "model"
-      ? { model: off ? null : pair(v) }
-      : key === "system"
-        ? { systemPrompt: off ? null : v }
-        : key === "effort" || key === "scope" || key === "hat"
-          ? { [key]: off ? null : v }
-          : key === "tools"
-            ? { enabledToolGroups: off ? null : v.split(",").map((s) => s.trim()) }
-            : undefined
-  if (!raw) throw new InvalidRequest({ message: `no setting ${key} (model, system, effort, scope, hat, tools)` })
+  const value = off ? null : v
+  let raw: unknown
+  switch (key) {
+    case "model":
+      raw = { model: off ? null : pair(v) }
+      break
+    case "system":
+      raw = { systemPrompt: value }
+      break
+    case "agent-prompt":
+      raw = { agentPrompt: value }
+      break
+    case "auto-apply":
+      raw = { autoApply: v === "true" ? true : v === "false" ? false : value }
+      break
+    case "effort":
+    case "mode":
+    case "hat":
+    case "pack":
+      raw = { [key]: value }
+      break
+    default:
+      throw new InvalidRequest({ message: `no setting ${key} (${settingKeys})` })
+  }
   try {
     return decodePatch(raw)
   } catch {
@@ -55,9 +70,11 @@ const settingLines = (s: ChatSettings) => [
   `model\t${s.model ? `${s.model.provider}/${s.model.model}` : "default"}`,
   `system\t${s.systemPrompt ? JSON.stringify(s.systemPrompt) : "none"}`,
   `effort\t${s.effort ?? "default"}`,
-  `scope\t${s.scope ?? "readonly"}`,
+  `mode\t${s.mode ?? "playground"}`,
   `hat\t${s.hat ?? "none"}`,
-  `tools\t${s.enabledToolGroups?.join(",") || "none"}`,
+  `pack\t${s.pack ?? "none"}`,
+  `agent-prompt\t${s.agentPrompt ? JSON.stringify(s.agentPrompt) : "none"}`,
+  `auto-apply\t${s.autoApply ?? false}`,
 ]
 const prose = (t: ChatTurn) =>
   t.steps
@@ -139,18 +156,20 @@ export const chatCommand = <R>(world: World, hosted: Hosted<R>) => {
     )
 
   const settingsFlags = {
-    system: Flag.String("system").pipe(Flag.withDescription("the chat's system instructions"), Flag.optional),
+    system: Flag.String("system").pipe(Flag.withDescription("playground system instructions"), Flag.optional),
     model: Flag.String("model").pipe(
       Flag.withDescription("provider/model, as the tavern's settings name it"),
       Flag.optional,
     ),
-    tools: Flag.String("tools").pipe(
-      Flag.withDescription("tool groups to enable, comma-separated (docs, workshop, ...)"),
+    mode: Flag.Literals("mode", ["playground", "agent"]).pipe(
+      Flag.withDescription("playground (default) or agent with built-in tools"),
       Flag.optional,
     ),
-    scope: Flag.Literals("scope", ["readonly", "workspace", "admin"]).pipe(
-      Flag.withDescription("what the chat's tools may do without asking"),
-      Flag.optional,
+    pack: Flag.String("pack").pipe(Flag.withDescription("playground pack id"), Flag.optional),
+    agentPrompt: Flag.String("agent-prompt").pipe(Flag.withDescription("agent instructions"), Flag.optional),
+    autoApply: Flag.Boolean("auto-apply").pipe(
+      Flag.withDescription("allow agent settings changes without confirmation"),
+      Flag.withDefault(false),
     ),
   }
 
@@ -162,13 +181,15 @@ export const chatCommand = <R>(world: World, hosted: Hosted<R>) => {
       Command.make(
         "new",
         { text: words("text", "the first line"), ...settingsFlags },
-        ({ text, system, model, tools, scope }) =>
+        ({ text, system, model, mode, pack, agentPrompt, autoApply }) =>
           hosted(async (host, c) => {
             const patch = {
               ...(Option.isSome(system) && settingOf(`system=${system.value}`)),
               ...(Option.isSome(model) && settingOf(`model=${model.value}`)),
-              ...(Option.isSome(tools) && settingOf(`tools=${tools.value}`)),
-              ...(Option.isSome(scope) && { scope: scope.value }),
+              ...(Option.isSome(mode) && { mode: mode.value }),
+              ...(Option.isSome(pack) && settingOf(`pack=${pack.value}`)),
+              ...(Option.isSome(agentPrompt) && { agentPrompt: agentPrompt.value }),
+              ...(autoApply && { autoApply }),
             }
             const settings = Object.fromEntries(Object.entries(patch).filter(([, v]) => v !== null)) as ChatSettings
             let id: StoryId | undefined
@@ -287,7 +308,7 @@ export const chatCommand = <R>(world: World, hosted: Hosted<R>) => {
         {
           id: chatId,
           set: Argument.String("key=value").pipe(
-            Argument.withDescription("model, system, effort, scope, hat, tools; =default takes one off"),
+            Argument.withDescription(`${settingKeys}; =default takes one off`),
             Argument.variadic(),
           ),
         },

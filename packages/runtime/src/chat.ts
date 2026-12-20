@@ -6,9 +6,9 @@
 // Browser-safe: the client reads these schemas without the AI SDK.
 import { ChatSamplingDefaults } from "@effect-tavern/provider/src/sampling.ts"
 import { Schema } from "effect"
-import { HatId, ModelId, NodeId, ObjectId, ProviderId, StoryId } from "./ids.ts"
+import { HatId, ModelId, NodeId, ObjectId, PackId, ProviderId, StoryId } from "./ids.ts"
 import { WindowSetting } from "./budget.ts"
-import { Fault } from "@effect-tavern/provider/src/fault.ts"
+import { Fault, Usage, traceUsage } from "@effect-tavern/provider/src/fault.ts"
 import { IncidentEvidence } from "./catalog/evidence.ts"
 
 export const EffortLevel = Schema.Literals(["off", "low", "medium", "high", "max"])
@@ -28,7 +28,7 @@ export const ChatSampling = Schema.Struct({
 })
 export type ChatSampling = typeof ChatSampling.Type
 
-/** 面向用户的三档权限预设（M2 启用工具后生效，M1 预留槽位零迁移返工）。 */
+/** Catalog authority shared with external MCP clients. */
 export const ChatScopePreset = Schema.Literals(["readonly", "workspace", "admin"])
 export type ChatScopePreset = typeof ChatScopePreset.Type
 
@@ -37,7 +37,7 @@ export type ChatScopePreset = typeof ChatScopePreset.Type
  *  polish）；`story` #348 的原子叙事能力。 */
 export const ToolGroup = Schema.Literals(["docs", "diagnostics", "settings", "workshop", "story"])
 export type ToolGroup = typeof ToolGroup.Type
-/** 会话可启用的组：目录工具组，外加 `codeMode`（QuickJS 沙箱内以 `host.*` 调用整份目录）。 */
+/** 目录操作的分类，含 QuickJS 的工具入口。 */
 export const ChatToolGroup = Schema.Literals([...ToolGroup.literals, "codeMode"])
 export type ChatToolGroup = typeof ChatToolGroup.Type
 
@@ -54,24 +54,39 @@ export const ChatIncidentGrant = Schema.Struct({
 })
 export type ChatIncidentGrant = typeof ChatIncidentGrant.Type
 
+export const ChatMode = Schema.Literals(["playground", "agent"])
+export type ChatMode = typeof ChatMode.Type
+
 /** 持久化在 story.chat 列上的会话当前可编辑 Run Settings（默认全空 `{}` 即裸主模型直通）。 */
 export const ChatSettings = Schema.Struct({
+  mode: Schema.optionalKey(ChatMode),
   /** 缺省或 null 表示跟随全局主模型（routing.default）；指定则单会话覆盖。 */
   model: Schema.optionalKey(Schema.NullOr(ChatModelPair)),
-  /** 单会话自由编写的 System Instructions；空串或缺省时不发 system 消息。 */
+  /** Playground instructions and writing pack. */
   systemPrompt: Schema.optionalKey(Schema.String),
+  pack: Schema.optionalKey(PackId),
+  /** Instructions appended to Agent's built-in prompt. Writes normally ask the player first. */
+  agentPrompt: Schema.optionalKey(Schema.String),
+  autoApply: Schema.optionalKey(Schema.Boolean),
   effort: Schema.optionalKey(EffortLevel),
   sampling: Schema.optionalKey(ChatSampling),
   /** 默认关闭（缺省/null 即不挂载任何全局 RP Hat）；仅在用户显式选择某顶 Hat 测试时挂载。 */
   hat: Schema.optionalKey(Schema.NullOr(HatId)),
   /** 可选：用户主动为该会话设定的近期原文 token 软上限；默认缺省（不裁切完整历史）。 */
   window: Schema.optionalKey(WindowSetting),
-  /** 启用的内置能力组（`ChatToolGroup`）及外部 HTTP MCP ID（M2/M5）。 */
-  enabledToolGroups: Schema.optionalKey(Schema.Array(ChatToolGroup)),
-  externalMcpIds: Schema.optionalKey(Schema.Array(Schema.String)),
-  scope: Schema.optionalKey(ChatScopePreset),
 })
 export type ChatSettings = typeof ChatSettings.Type
+
+/** Keep both modes' preferences on disk. Only the active mode can contribute to the next request. */
+export const effectiveChatSettings = (s: ChatSettings): ChatSettings => {
+  if (s.mode === "agent") {
+    const { hat: _hat, pack: _pack, systemPrompt: _prompt, sampling, ...active } = s
+    const { stopSequences: _stop, ...shared } = sampling ?? {}
+    return Object.keys(shared).length ? { ...active, sampling: shared } : active
+  }
+  const { agentPrompt: _prompt, autoApply: _apply, ...active } = s
+  return active
+}
 
 /** A change to a conversation's settings, a setting at a time (server sqlite-chats.ts): a key absent stays as it is, a
  *  key with a value replaces that setting whole (`sampling` and `window` included, as the panel shows them), a key set
@@ -79,15 +94,16 @@ export type ChatSettings = typeof ChatSettings.Type
  *  Each value is checked as its setting, so whatever a patch leaves is a `ChatSettings`; the incident grant is no
  *  setting and no patch reaches it. */
 export const ChatSettingsPatch = Schema.Struct({
+  mode: Schema.optionalKey(Schema.NullOr(ChatMode)),
   model: Schema.optionalKey(Schema.NullOr(ChatModelPair)),
   systemPrompt: Schema.optionalKey(Schema.NullOr(Schema.String)),
   effort: Schema.optionalKey(Schema.NullOr(EffortLevel)),
   sampling: Schema.optionalKey(Schema.NullOr(ChatSampling)),
   hat: Schema.optionalKey(Schema.NullOr(HatId)),
   window: Schema.optionalKey(Schema.NullOr(WindowSetting)),
-  enabledToolGroups: Schema.optionalKey(Schema.NullOr(Schema.Array(ChatToolGroup))),
-  externalMcpIds: Schema.optionalKey(Schema.NullOr(Schema.Array(Schema.String))),
-  scope: Schema.optionalKey(Schema.NullOr(ChatScopePreset)),
+  pack: Schema.optionalKey(Schema.NullOr(PackId)),
+  agentPrompt: Schema.optionalKey(Schema.NullOr(Schema.String)),
+  autoApply: Schema.optionalKey(Schema.NullOr(Schema.Boolean)),
 })
 export type ChatSettingsPatch = typeof ChatSettingsPatch.Type
 /** The settings a patch names, in a fixed order. */
@@ -98,14 +114,15 @@ export const CHAT_SETTING_KEYS = [
   "sampling",
   "hat",
   "window",
-  "enabledToolGroups",
-  "externalMcpIds",
-  "scope",
+  "mode",
+  "pack",
+  "agentPrompt",
+  "autoApply",
 ] as const satisfies readonly (keyof ChatSettings & keyof ChatSettingsPatch)[]
 
 type Mutable<T> = { -readonly [K in keyof T]: T[K] }
 /** Settings in their one stored shape: nothing that means "inherit" or "unsent" is kept (a null pair or hat, a blank
- *  system prompt, an empty sampling or tool list, no ceiling), so `{}` is the naked default and equal settings are
+ *  prompt, empty sampling, no ceiling), so `{}` is the Playground default and equal settings are
  *  equal JSON. Each setting is read alone, so a patch normalizes key by key (`normalizeChatSettingsPatch`). */
 export const normalizeChatSettings = (s: ChatSettings): ChatSettings => {
   const out: Mutable<ChatSettings> = {}
@@ -119,9 +136,10 @@ export const normalizeChatSettings = (s: ChatSettings): ChatSettings => {
   if (Object.keys(sampling).length) out.sampling = sampling
   if (s.hat) out.hat = s.hat
   if (s.window && s.window.ceiling !== null) out.window = s.window
-  if (s.enabledToolGroups?.length) out.enabledToolGroups = s.enabledToolGroups
-  if (s.externalMcpIds?.length) out.externalMcpIds = s.externalMcpIds
-  if (s.scope !== undefined) out.scope = s.scope
+  if (s.mode === "agent") out.mode = s.mode
+  if (s.pack) out.pack = s.pack
+  if (s.agentPrompt?.trim()) out.agentPrompt = s.agentPrompt
+  if (s.autoApply) out.autoApply = true
   return out
 }
 
@@ -149,6 +167,8 @@ export const applyChatSettingsPatch = (s: ChatSettings, patch: ChatSettingsPatch
 /** 冻结在每个新生成 ChatTurn 节点上的【解析后实际生效】运行配置快照，支撑同父节点改参分叉 A/B 实验。
  *  注：v35 迁移来的旧历史节点允许缺省 `run`（UI 如实显示历史运行配置未记录，绝不伪造回填）。 */
 export const ChatRunSnapshot = Schema.Struct({
+  mode: Schema.optionalKey(ChatMode),
+  pack: Schema.optionalKey(PackId),
   provider: ProviderId,
   model: ModelId,
   /** 仅当会话显式挂载了 Hat 时记录。 */
@@ -162,9 +182,12 @@ export const ChatRunSnapshot = Schema.Struct({
   sampling: Schema.optionalKey(ChatSampling),
   windowCeiling: Schema.NullOr(Schema.Int.check(Schema.isGreaterThan(0))),
   activeTools: Schema.optionalKey(Schema.Array(Schema.String)),
+  /** Prefix under which signed reasoning may be replayed. Absent on connections that omit it. */
+  thinkingPrefix: Schema.optionalKey(ObjectId),
 })
 export type ChatRunSnapshot = typeof ChatRunSnapshot.Type
 
+export const CHAT_MAX_STEPS = 24
 export const INLINE_TOOL_RESULT_BYTES = 16 * 1024 // 16 KiB UTF-8 内联阈值
 export const EXCERPT_HEAD_CHARS = 1_500
 export const EXCERPT_TAIL_CHARS = 1_000
@@ -255,11 +278,20 @@ export const ChatTurn = Schema.Struct({
   run: Schema.optionalKey(ChatRunSnapshot),
   /** 有序执行步：M1 纯对话即单元素 `[{ parts: [...] }]`；M2 开启工具后自然扩展多步，零迁移成本！ */
   steps: Schema.Array(ChatStepFact),
-  /** Why a `failed` turn failed, or what cut a `truncated` one short, as the upstream said it (masked, no stack): a fact
-   *  of the node, still read after the call log has let the call go. */
+  truncation: Schema.optionalKey(Schema.Literals(["output_tokens", "steps", "content-filter", "timeout"])),
+  /** Time and usage of all model requests, retained even after their call records expire. */
+  stats: Schema.optionalKey(Schema.Struct({ steps: Schema.Int, ms: Schema.Finite, usage: Usage })),
+  /** The upstream failure (masked, no stack). */
   fault: Schema.optionalKey(Fault),
 })
 export type ChatTurn = typeof ChatTurn.Type
+
+/** Sum model time only, so waiting on a tool or player approval never counts as generation time. */
+export const chatStats = (calls: readonly { readonly ms: number; readonly usage: Usage }[]) => ({
+  steps: calls.length,
+  ms: calls.reduce((sum, c) => sum + c.ms, 0),
+  usage: traceUsage(calls),
+})
 
 /** 提取节点全部可见文本（供列表预览与 `sqlite-search.ts` `node_text.prose` 全文索引提取）。 */
 export const chatTurnProse = (turn: Pick<ChatTurn, "steps">): string =>

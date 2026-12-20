@@ -522,12 +522,12 @@
   position: relative;
   z-index: 2;
   flex: none;
-  height: calc(var(--control) + 2 * var(--space-2) + var(--composer-foot));
+  padding: 0 var(--composer-side) var(--composer-foot);
   .home-box {
     display: flex;
     flex-direction: column;
-    position: absolute;
-    inset: auto var(--composer-side) var(--composer-foot);
+    position: relative;
+    width: 100%;
     max-width: var(--measure);
     margin: 0 auto;
     background: var(--surface-3);
@@ -541,6 +541,10 @@
       box-shadow: var(--shadow-composer-focus);
       translate: 0 -1px;
     }
+  }
+  .home-mode[aria-pressed="true"] {
+    color: var(--brand);
+    background: var(--alpha-1);
   }
   .home-row {
     display: flex;
