@@ -33,10 +33,12 @@ export const jsonSchemaOf = (schema: Schema.Top): JsonSchema => {
 
 /** An input's JSON Schema with an object at its root, as MCP and every provider require of a tool's parameters (a union
  *  of structs comes out as a bare `anyOf`). */
-export const toolInputSchema = (op: Pick<AnyOp, "input">): JsonSchema => {
-  const s = jsonSchemaOf(op.input)
-  return s["type"] === "object" ? s : { type: "object", ...s }
-}
+export const toolInputSchema = (op: Pick<AnyOp, "input">): JsonSchema => objectRooted(jsonSchemaOf(op.input))
+
+/** An output's JSON Schema with an object at its root, as MCP requires of `outputSchema` (narrate's is a union). */
+export const toolOutputSchema = (op: Pick<AnyOp, "output">): JsonSchema => objectRooted(jsonSchemaOf(op.output))
+
+const objectRooted = (s: JsonSchema): JsonSchema => (s["type"] === "object" ? s : { type: "object", ...s })
 
 /** The operations a surface offers. A conversation's loop sees the direct ones of the groups it enabled; MCP every one
  *  but Code Mode's own; Code Mode all of them; an incident operation only where an incident is bound. */
@@ -96,7 +98,7 @@ export const mcpTool = (op: AnyOp): McpTool => ({
   title: op.title,
   description: op.description,
   inputSchema: toolInputSchema(op),
-  outputSchema: jsonSchemaOf(op.output),
+  outputSchema: toolOutputSchema(op),
   annotations: mcpAnnotations(op),
 })
 

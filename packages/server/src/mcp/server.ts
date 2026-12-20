@@ -16,12 +16,7 @@ import { SAYS, type ApprovalDecision, type Approvals } from "@effect-tavern/runt
 import { PAGES } from "@effect-tavern/runtime/src/catalog/docs-corpus.ts"
 import { execute, type GuardedOp } from "@effect-tavern/runtime/src/catalog/execute.ts"
 import type { OpPorts } from "@effect-tavern/runtime/src/catalog/op.ts"
-import {
-  jsonSchemaOf,
-  mcpAnnotations,
-  mcpCallResult,
-  toolInputSchema,
-} from "@effect-tavern/runtime/src/catalog/surfaces.ts"
+import { mcpCallResult, mcpTool } from "@effect-tavern/runtime/src/catalog/surfaces.ts"
 import type { ChatScopePreset } from "@effect-tavern/runtime/src/chat.ts"
 import { canonicalJson } from "@effect-tavern/runtime/src/storage.ts"
 import { Cause, Effect, Exit, Option, Queue, Schema, Stream } from "effect"
@@ -127,14 +122,7 @@ const cardIdOf = (uri: string): CardId | undefined => {
 
 export const mcpServer = (deps: McpDeps) => {
   const byName = new Map(deps.tools.map((t) => [t.name, t]))
-  const tools = deps.tools.map((op) => ({
-    name: op.name,
-    title: op.title,
-    description: op.description,
-    inputSchema: toolInputSchema(op),
-    outputSchema: jsonSchemaOf(op.output),
-    annotations: mcpAnnotations(op),
-  }))
+  const tools = deps.tools.map((op) => mcpTool(op as never))
 
   const capabilities = (modern: boolean) => ({
     tools: { listChanged: false },
