@@ -99,6 +99,7 @@ const en: Dict = {
     filter: "Filter chats",
     noStarred: "No starred chats yet",
     empty: "No chats yet",
+    firstLine: "Write the first line",
     deleteAsk: "Delete {n} {n|chat|chats}? This cannot be undone.",
     delete: "Delete chat",
     rename: "Rename chat",

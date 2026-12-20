@@ -1,12 +1,10 @@
 // The free chat sidebar switches conversations. All management belongs to the same sheet as a card's stories.
 import { createMemo, createSignal, For, latest, onCleanup, Show } from "solid-js"
 import { read } from "./bridge.ts"
-import { newChat, openChat, toChats } from "./chat-pages.ts"
-import { draftSettings, chatRows } from "./chat-state.ts"
+import { focusComposer, newChat, openChat, toChats } from "./chat-pages.ts"
+import { chatRows } from "./chat-state.ts"
 import { searchChats, type ChatRow } from "./chat-wire.ts"
 import { SearchField } from "./controls.tsx"
-import { hats, nameTable, providers, routing } from "./library.ts"
-import { pairLabel, hatLabel } from "./connections.ts"
 import { Chats, Plus } from "./icons.tsx"
 import { Mark } from "./mark.tsx"
 import { arranged, kindLabel, matches, preview, turnLabel, type Hit } from "./stories.ts"
@@ -50,21 +48,6 @@ export const ChatSpace = (props: {
   const rows = read(chatRows)
   const strip = read(tabs)
   const pg = read(page)
-  const drafts = read(draftSettings),
-    ps = read(providers),
-    route = read(routing),
-    names = read(nameTable),
-    templates = read(hats)
-  const summary = () => {
-    const d = drafts()[activeOf(strip()).id]
-    return [
-      pairLabel(ps(), d?.model ?? route().default ?? undefined, names().names) ?? t("settings.unset"),
-      hatLabel(templates(), d?.hat),
-    ]
-      .filter(Boolean)
-      .join(" · ")
-  }
-  const draft = () => pg() === "chat" && on() === "draft"
   const on = () => activeOf(strip()).chat
   const [q, setQ] = createSignal("")
   const [hits, setHits] = createSignal<ReadonlyMap<number, Hit>>(new Map())
@@ -103,14 +86,19 @@ export const ChatSpace = (props: {
         />
       </Show>
       <ul class="story-list chat-list scroller">
-        <Show when={draft() && !q()}>
-          <li>
-            <div class="story-row" aria-current="true">
-              <span class="line">
-                <span class="name">{t("common.draft")}</span>
+        <Show when={!rows().length}>
+          <li class="shelf-empty chat-empty">
+            <button type="button" class="card-stack-entry is-shelf" onClick={() => void props.leaveFor(focusComposer)}>
+              <span class="chat-bubbles" aria-hidden="true">
+                <span />
+                <span>
+                  <i />
+                  <i />
+                  <i />
+                </span>
               </span>
-              <span class="chat-draft-label">{summary()}</span>
-            </div>
+              <span class="card-stack-action">{t("chat.firstLine")}</span>
+            </button>
           </li>
         </Show>
         <For each={shown()} keyed={(r) => r.id}>
@@ -157,12 +145,7 @@ export const ChatSpace = (props: {
           <li class="none">{t("chat.noMatch")}</li>
         </Show>
       </ul>
-      <button
-        type="button"
-        class="new-story"
-        aria-current={draft() ? "page" : undefined}
-        onClick={() => void props.leaveFor(newChat)}
-      >
+      <button type="button" class="new-story" onClick={() => void props.leaveFor(newChat)}>
         <Plus aria-hidden="true" />
         <span>{t("chat.new")}</span>
       </button>

@@ -34,13 +34,15 @@ export const toChats = (): Promise<void> => {
   }
   return onChat("draft")
 }
+export const focusComposer = (): void => document.querySelector<HTMLTextAreaElement>(".chat-composer textarea")?.focus()
+
 /** Keep an unfinished draft in its own tab. An empty draft is already ready to type into. */
 export const newChat = (): Promise<void> => {
   const t = tab()
   if (t.chat !== "draft" || t.page !== "chat") return onChat("draft")
   if (registry.get(homeDrafts)[t.id] || Object.keys(registry.get(chat.draftSettings)[t.id] ?? {}).length)
     return add("chat")
-  document.querySelector<HTMLTextAreaElement>(".chat-composer textarea")?.focus()
+  focusComposer()
   return Promise.resolve()
 }
 export const openChat = (id: StoryId): Promise<void> =>

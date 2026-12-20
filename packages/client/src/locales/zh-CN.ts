@@ -98,6 +98,7 @@ const zh = {
     filter: "筛选对话",
     noStarred: "还没有收藏的对话",
     empty: "还没有对话",
+    firstLine: "写下第一句",
     deleteAsk: "删除这 {n} 个对话？删除后无法恢复。",
     delete: "删除对话",
     rename: "重命名对话",

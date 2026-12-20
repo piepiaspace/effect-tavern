@@ -143,7 +143,12 @@ runBrowserFixture(async ({ check, post }) => {
   check(drawer && drawer.scrollWidth <= drawer.clientWidth, "settings fit a phone")
   await resize(1280)
   await newChat()
-  check(await until(() => document.querySelector(".chat-draft-label")), "active draft in sidebar")
+  await quiet()
+  check(
+    document.querySelectorAll(".chat-list > li").length === 1 &&
+      document.querySelector(".chat-list .story-row")?.textContent?.includes("chatneedle"),
+    "new chat keeps only saved history in the list",
+  )
   check(newKey()?.offsetWidth, "new chat remains accessible on a draft")
   newKey()!.click()
   await quiet()
@@ -206,6 +211,10 @@ runBrowserFixture(async ({ check, post }) => {
   check((await listChats()).length === 0 && !registry.get(held), "batch delete empties the library and reader")
   await quiet()
   const draft = document.querySelector<HTMLTextAreaElement>(".chat-composer textarea")!
+  const firstLine = document.querySelector<HTMLButtonElement>(".chat-empty button")!
+  firstLine.click()
+  await quiet()
+  check(document.activeElement === draft, "empty history points to the composer")
   draft.value = "keep this draft"
   draft.dispatchEvent(new Event("input", { bubbles: true }))
   await quiet()
