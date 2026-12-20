@@ -21,6 +21,7 @@ import type { ChatStore } from "@effect-tavern/runtime/src/chat-store.ts"
 import type { ChatCatalog } from "@effect-tavern/runtime/src/chat-tools.ts"
 import type { ChatPatchPayload, ChatPatched, ChatView } from "@effect-tavern/runtime/src/api-chats.ts"
 import { AuditRef } from "@effect-tavern/runtime/src/catalog/authorize.ts"
+import type { ChangeSink } from "@effect-tavern/runtime/src/catalog/execute.ts"
 import { freezeIncident } from "@effect-tavern/runtime/src/catalog/incident.ts"
 import type { AnyOp, OpPorts } from "@effect-tavern/runtime/src/catalog/op.ts"
 import { catalog } from "@effect-tavern/runtime/src/catalog/registry.ts"
@@ -58,6 +59,7 @@ export const chatLibrary = ({
   ports,
   sandbox,
   logbook,
+  changes,
   capacity = SESSIONS,
   ops = catalog,
 }: {
@@ -66,6 +68,7 @@ export const chatLibrary = ({
   ports: OpPorts
   sandbox?: CodeSandbox["Service"] | undefined
   logbook: Logbook
+  changes: ChangeSink
   capacity?: number
   /** The operations its tools are drawn from: the catalog's. */
   ops?: readonly AnyOp[] | undefined
@@ -147,13 +150,16 @@ export const chatLibrary = ({
       {
         ...session.adapter,
         run: (command, signal) =>
-          session.adapter.run(command, signal).pipe(
-            Stream.map((e): HostEvent[] => {
-              const id = announced()
-              return id === undefined ? [e] : [{ kind: "created", conversation: id }, e]
-            }),
-            Stream.flattenIterable,
-          ),
+          logbook
+            .chat(() => h.id, session.adapter.run(command, signal))
+            .pipe(
+              Stream.tap((e) => (e.kind === "changed" ? changes.announce(e.changes) : Effect.void)),
+              Stream.map((e): HostEvent[] => {
+                const id = announced()
+                return id === undefined ? [e] : [{ kind: "created", conversation: id }, e]
+              }),
+              Stream.flattenIterable,
+            ),
         reduce: (view, e) => (e.kind === "created" ? view : session.adapter.reduce(view, e)),
       },
       () => {
@@ -207,11 +213,14 @@ export const chatLibrary = ({
       (e): e is ChatFrame => e.kind !== "exchange" && e.kind !== "call",
     )
   /** A late reader's frames: the run's snapshot and open questions, then its live events; none when nothing runs. */
-  const attachTo = (h: Holder, answers: boolean): Stream.Stream<ChatFrame> | undefined => {
+  const attachTo = (h: Holder, answers: boolean, prefix?: Created): Stream.Stream<ChatFrame> | undefined => {
     const at = h.gate.attach({ answers })
-    if (!at) return undefined
-    const { events, snapshot, ...rest } = at
-    return Stream.concat(Stream.succeed<ChatFrame>({ kind: "attach", ...rest, ...snapshot }), frames(events))
+    if (!at) return prefix && Stream.succeed(prefix)
+    const { events, snapshot, detach, ...rest } = at
+    const attached: ChatFrame = { kind: "attach", ...rest, ...snapshot }
+    return Stream.concat(Stream.fromIterable<ChatFrame>(prefix ? [prefix, attached] : [attached]), frames(events)).pipe(
+      Stream.ensuring(Effect.sync(detach)),
+    )
   }
   const row = (r: StoredChat): ChatRow => ({ ...r, busy: held.peek(r.id)?.gate.current !== undefined })
   const forget = () => {
@@ -239,9 +248,9 @@ export const chatLibrary = ({
       const again = o.requestId === undefined ? undefined : opening.get(o.requestId)
       if (again) {
         const h = again.holder
-        const named =
-          h.id === undefined ? Stream.empty : Stream.succeed<ChatFrame>({ kind: "created", conversation: h.id })
-        return Stream.concat(named, attachTo(h, answers) ?? Stream.empty)
+        return (
+          attachTo(h, answers, h.id === undefined ? undefined : { kind: "created", conversation: h.id }) ?? Stream.empty
+        )
       }
       const h = holder(undefined, (_h, announce) => unwritten(o.settings ?? {}, announce))
       const events = h.gate.begin(h.session.command({ kind: "send", input: o.input }), { answers })

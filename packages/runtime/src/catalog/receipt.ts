@@ -64,8 +64,9 @@ export const assertNoCredentialOverlap = (
   op: OpPath,
   write: Schema.Json,
   before: Schema.Json | undefined,
+  fields = true,
 ): Effect.Effect<void, CapabilityError> => {
-  const overlap = credentialOverlap(write, before)
+  const overlap = credentialOverlap(write, before, fields)
   return overlap.length
     ? Effect.fail(
         new CapabilityError({

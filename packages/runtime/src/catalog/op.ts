@@ -8,7 +8,7 @@
 // conversation is bound to, and narrow ports onto the host's stores. Secrets are not in it at all: no port reads one.
 // Browser-safe: no value import from @effect-tavern/provider.
 import { Cause, Effect, Schema } from "effect"
-import type { ChatIncidentGrant, ToolGroup } from "../chat.ts"
+import type { ChatIncidentGrant } from "../chat.ts"
 import type { Card } from "../card.ts"
 import type { CardId, StoryId } from "../ids.ts"
 import type { Rows } from "../layer.ts"
@@ -36,8 +36,8 @@ export interface SideEffectProfile {
 }
 
 /** Where an operation is offered: as a flat tool a conversation's model sees (`direct`), only when asked for by name
- *  (`deferred`: MCP lists it, a conversation finds it through discovery), or only inside Code Mode's sandbox. */
-export const OpTier = Schema.Literals(["direct", "deferred", "codemode-only"])
+ *  (`deferred`: MCP lists it, a conversation finds it through discovery). */
+export const OpTier = Schema.Literals(["direct", "deferred"])
 export type OpTier = typeof OpTier.Type
 
 /** The surface a call came through. The host's own HTTP doors and command line are `http`. */
@@ -94,8 +94,6 @@ export interface CatalogOp<
   readonly output: Out
   readonly effects: SideEffectProfile
   readonly tier: OpTier
-  /** The tool group a conversation enables it with (chat.ts `ToolGroup`). */
-  readonly group: ToolGroup
   /** Exists only where the context holds that binding: `incident` operations read what the bound incident froze. */
   readonly binding?: "incident"
   /** Streams its prose as it is written (a `delta` frame on the HTTP door before its output). */

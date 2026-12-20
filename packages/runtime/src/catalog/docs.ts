@@ -153,7 +153,6 @@ export const docsSearchOp = /* @__PURE__ */ defineOp({
   }),
   effects: {},
   tier: "direct",
-  group: "docs",
   run: ({ query, lang, limit = 5 }) =>
     Effect.map(corpus, (pages) => ({
       hits: rank((loaded ??= indexOf(pages)), query, lang)
@@ -186,7 +185,6 @@ export const docsReadOp = /* @__PURE__ */ defineOp({
   }),
   effects: {},
   tier: "direct",
-  group: "docs",
   run: ({ id, offset = 0 }) =>
     Effect.flatMap(corpus, (pages) => {
       const [pageId, anchor] = id.split("#")
@@ -226,7 +224,6 @@ export const docsListOp = /* @__PURE__ */ defineOp({
   }),
   effects: {},
   tier: "direct",
-  group: "docs",
   run: ({ lang }) =>
     Effect.map(corpus, (pages) => ({
       pages: pages

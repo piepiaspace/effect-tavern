@@ -4,9 +4,12 @@
 // when the scope says ask; and every outcome audited. A scope lowered while a run goes on binds its next call, because
 // nothing here is read before then. Browser-safe: no value import from @effect-tavern/provider.
 import { Cause, Clock, Context, Effect, Exit, Schema } from "effect"
-import { ChatScopePreset, ChatToolCallStatus } from "../chat.ts"
+import { ChatToolCallStatus } from "../chat.ts"
 import { CapabilityError, capabilityOf } from "../capabilities/env.ts"
 import { Surface, type CatalogOp, type OpContext, type SideEffectProfile } from "./op.ts"
+
+export const ScopePreset = Schema.Literals(["readonly", "workspace", "admin"])
+export type ScopePreset = typeof ScopePreset.Type
 
 export const Verdict = Schema.Literals(["allow", "ask", "deny"])
 export type Verdict = typeof Verdict.Type
@@ -20,7 +23,7 @@ const RANK: Readonly<Record<Verdict, number>> = { allow: 0, ask: 1, deny: 2 }
 
 /** The three scopes for external clients, each a verdict per side effect. An operation with no
  *  side effect is allowed under all three; one with several takes the strictest of its verdicts. */
-export const SCOPES: { readonly [P in ChatScopePreset]: { readonly [K in Risk]: Verdict } } = {
+export const SCOPES: { readonly [P in ScopePreset]: { readonly [K in Risk]: Verdict } } = {
   readonly: {
     spendsModel: "ask",
     mutatesAsset: "deny",
@@ -39,7 +42,7 @@ export const SCOPES: { readonly [P in ChatScopePreset]: { readonly [K in Risk]: 
 /** What a scope says of a profile, and the side effect that decided it (none when every one allows). */
 export const verdictFor = (
   effects: SideEffectProfile,
-  scope: ChatScopePreset,
+  scope: ScopePreset,
 ): { readonly verdict: Verdict; readonly because?: Risk } => {
   let out: { verdict: Verdict; because?: Risk } = { verdict: "allow" }
   for (const risk of RISKS) {
@@ -60,7 +63,7 @@ export const SAYS: Readonly<Record<Risk, string>> = {
  *  every call (a conversation's settings, an MCP client's grant). */
 export type Authority =
   | { readonly kind: "owner" }
-  | { readonly kind: "scope"; readonly scope: Effect.Effect<ChatScopePreset> }
+  | { readonly kind: "scope"; readonly scope: Effect.Effect<ScopePreset> }
 
 /** A call as the guard reads it: the operation's context, the caller's authority, the surface's own id for the call,
  *  and who is asked when the scope says ask: a surface with a person behind it lends one (a conversation's run puts
@@ -101,7 +104,7 @@ export const AuditEntry = Schema.Struct({
   surface: Surface,
   verdict: Verdict,
   /** The scope in force at the call; none for the owner. */
-  scope: Schema.optionalKey(ChatScopePreset),
+  scope: Schema.optionalKey(ScopePreset),
   /** A person's answer, when the scope asked. */
   approved: Schema.optionalKey(Schema.Boolean),
   status: ChatToolCallStatus,
@@ -164,7 +167,7 @@ export const authorizeAndAudit = <A, R>(
           ms: now - at,
         }),
       ).pipe(Effect.andThen(Effect.fail(denied(op, message))))
-    const why = (because: Risk | undefined, scope: ChatScopePreset | undefined) =>
+    const why = (because: Risk | undefined, scope: ScopePreset | undefined) =>
       `it ${because ? SAYS[because] : "acts"}, which the ${scope} scope `
 
     if (first.verdict === "deny")

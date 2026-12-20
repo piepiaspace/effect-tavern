@@ -23,7 +23,7 @@ const script = `
   const {state: stateSpec, logic} = ${JSON.stringify(card)}
   const {state} = await host.world.act({stateSpec,logic,state:stateSpec.initial,action:{type:"light"},node:0})
   const {holds} = await host.world.holds({stateSpec,state,when:{path:"n",is:1}})
-  return {holds, settings:"config" in host, apply:"apply" in host.config, incident:"diagnostics" in host, draft:"draft" in host.cards}
+  return {holds, compilers: typeof host.prompt.narrate === "function" && typeof host.prompt.offstage === "function", paid:"narrate" in host, settings:"config" in host, apply:"apply" in host.config, incident:"diagnostics" in host, draft:"draft" in host.cards}
 `
 
 test("workshop reads skills, repairs a card and tests its world in QuickJS before the player previews and opens it", async () => {
@@ -74,6 +74,8 @@ test("workshop reads skills, repairs a card and tests its world in QuickJS befor
     assert.equal(facts[5].status, "completed", JSON.stringify(facts[5].error))
     assert.deepEqual((values[5] as { value: unknown }).value, {
       holds: true,
+      compilers: true,
+      paid: false,
       settings: true,
       apply: false,
       incident: false,
@@ -84,7 +86,11 @@ test("workshop reads skills, repairs a card and tests its world in QuickJS befor
     assert.equal(view.draft.conversation, conversation)
     assert.equal(view.card.title, card.title)
     assert.deepEqual(lib.cards.list(), [])
+    const changes: unknown[] = []
+    const unwatch = lib.outside.live.watch((event) => changes.push(event))
     assert.equal((await post(`${url}/open`, {})).status, 200)
+    unwatch()
+    assert.deepEqual(changes, [{ kind: "changed", changes: [{ kind: "card", id: card.id }] }])
     assert.deepEqual(
       lib.cards.list().map((c) => c.id),
       [card.id],
@@ -206,5 +212,32 @@ test("switching modes keeps each prompt and resolves only the pack selected in P
       view.nodes.map((n) => n.run?.pack),
       ["poems", undefined, "poems"],
     )
+  })
+})
+
+test("opening and undoing an edit of a card with logic use the host sandbox", async () => {
+  const sandbox = await prepareBunSandbox()
+  const lib = library({
+    data: open(":memory:"),
+    preparePure: sandbox.preparePure,
+    runCodeModeEffect: sandbox.runCodeModeEffect,
+  })
+  const { id } = lib.cards.install(card, { via: "workshop" })
+  await withServer(lib, async (base) => {
+    const { revision } = await (await post(`${base}/capabilities/cards.read`, { card: id })).json()
+    const drafted = await post(`${base}/capabilities/cards.draft`, {
+      card: { ...card, title: "港湾" },
+      base: { revision },
+      summary: "改名",
+    })
+    const result = await drafted.json()
+    assert.ok(result.draft, JSON.stringify(result))
+    const opened = await post(`${base}/drafts/${result.draft.id}/open`, {})
+    const body = await opened.json()
+    assert.equal(opened.status, 200, JSON.stringify(body))
+    assert.equal(lib.cards.get(id).title, "港湾")
+    const undo = await post(`${base}/receipts/${body.receipt.receipt.id}/undo`, {})
+    assert.equal(undo.status, 200, await undo.text())
+    assert.equal(lib.cards.get(id).title, card.title)
   })
 })

@@ -26,7 +26,6 @@ const renameOp = defineOp({
   output: Schema.Struct({ id: Schema.String, title: Schema.String }),
   effects: { mutatesAsset: true },
   tier: "direct",
-  group: "workshop",
   changes: (o) => [{ kind: "card", id: o.id }],
   run: ({ id, title }) => Effect.succeed({ id, title }),
 })
@@ -45,6 +44,7 @@ const served = async (scope: "readonly" | "workspace" | "admin" = "readonly") =>
   const url = `http://127.0.0.1:${server.port}`
   return {
     lib,
+    handler,
     url,
     [Symbol.asyncDispose]: async () => {
       await server.stop(true)
@@ -335,4 +335,52 @@ test("closing a call's stream cancels it: the question it waits on is taken back
   while (!seen.includes('"kind":"settled"')) seen += new TextDecoder().decode((await reader.read()).value)
   await reader.cancel()
   await client.close()
+})
+
+test("aborting a subscription request releases its watcher even when the body is never cancelled", async () => {
+  await using t = await served()
+  const watched = Promise.withResolvers<void>()
+  const stopped = Promise.withResolvers<void>()
+  const live = t.lib.outside.live
+  const watch = live.watch
+  live.watch = (on) => {
+    const end = watch(on)
+    watched.resolve()
+    return () => {
+      end()
+      stopped.resolve()
+    }
+  }
+  const abort = new AbortController()
+  const res = await t.handler(
+    new Request(t.url + "/mcp", {
+      method: "POST",
+      signal: abort.signal,
+      headers: {
+        authorization: `Bearer ${TOKEN}`,
+        accept: "text/event-stream",
+        "mcp-method": "subscriptions/listen",
+        "mcp-protocol-version": "2026-07-28",
+      },
+      body: JSON.stringify({
+        jsonrpc: "2.0",
+        id: 1,
+        method: "subscriptions/listen",
+        params: {
+          _meta: {
+            "io.modelcontextprotocol/protocolVersion": "2026-07-28",
+            "io.modelcontextprotocol/clientCapabilities": {},
+          },
+          notifications: { resourceSubscriptions: ["tavern://ui/active"] },
+        },
+      }),
+    }),
+  )
+  assert.equal(res.status, 200)
+  const reader = res.body!.getReader()
+  assert.equal((await reader.read()).done, false)
+  await watched.promise
+  abort.abort()
+  assert.equal((await reader.read()).done, true)
+  await stopped.promise
 })

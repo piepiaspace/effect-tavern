@@ -31,7 +31,6 @@ const stamp = defineOp({
   output: Schema.Struct({ stamped: Schema.String }),
   effects: { mutatesAsset: true },
   tier: "direct",
-  group: "workshop",
   run: ({ mark }) => Effect.sync(() => (stamped.push(mark), { stamped: mark })),
 })
 const dump = defineOp({
@@ -42,7 +41,6 @@ const dump = defineOp({
   output: Schema.String,
   effects: {},
   tier: "direct",
-  group: "docs",
   run: () => Effect.succeed(BIG),
 })
 const ops: readonly AnyOp[] = [...catalog, ...([stamp, dump] as readonly AnyOp[])]
@@ -174,6 +172,36 @@ test("a tool turn's write the scope asks about is asked over SSE, answered by it
       )
       // no exchange or call of the logbook's reaches a reader
       assert.ok(!s.seen.some((f) => (f.kind as string) === "exchange" || (f.kind as string) === "call"))
+    })
+  }))
+
+test("reading just an attach or retried open prefix does not leave a phantom approver", () =>
+  withTempDir("chats-wire-", async (dir) => {
+    const held = gate()
+    const { lib } = opened(dir, async (_o, n) => {
+      if (n) return { text: "done" }
+      held.enter()
+      await held.wait
+      return call("cards_stamp", { mark: "x" }, "write")
+    })
+    await withServer(lib, async (base) => {
+      const input = { input: { text: "go" }, settings: { mode: "agent" }, requestId: "short-read" }
+      const first = sse(await post(`${base}/chats`, input))
+      const { conversation } = await first.until("created")
+      await held.entered
+      try {
+        await Effect.runPromise(Stream.runHead(lib.chats.open(input, true)))
+        await Effect.runPromise(Stream.runHead(lib.chats.attach(conversation, true)!))
+      } finally {
+        held.open()
+      }
+      for (let f = await first.next(); f; f = await first.next()) {
+        if (f.kind === "ask") {
+          lib.chats.stop(conversation)
+          assert.fail("a reader that left was counted as an approver")
+        }
+      }
+      assert.ok(first.seen.some((f) => f.kind === "tool-end" && f.call.status === "denied"))
     })
   }))
 

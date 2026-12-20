@@ -242,6 +242,5 @@ export const polishOp = /* @__PURE__ */ defineOp({
   output: PolishOutput,
   effects: { spendsModel: true },
   tier: "deferred",
-  group: "workshop",
   run: (input) => executePolish(input),
 })

@@ -41,22 +41,14 @@ export const toolOutputSchema = (op: Pick<AnyOp, "output">): JsonSchema => objec
 
 const objectRooted = (s: JsonSchema): JsonSchema => (s["type"] === "object" ? s : { type: "object", ...s })
 
-/** The operations a surface offers. A conversation's loop sees the direct ones; MCP every one
- *  but Code Mode's own; Code Mode all of them; an incident operation only where an incident is bound. */
+/** Chat exposes direct tools. Other surfaces also see deferred operations. All require a grant for incidents. */
 export const opsFor = <O extends Pick<AnyOp, "tier" | "binding">>(
   ops: readonly O[],
   where: { readonly surface: Surface; readonly incident?: boolean },
 ): O[] =>
   ops.filter((op) => {
     if (op.binding === "incident" && !where.incident) return false
-    switch (where.surface) {
-      case "codemode":
-        return true
-      case "chat":
-        return op.tier === "direct"
-      default:
-        return op.tier !== "codemode-only"
-    }
+    return where.surface !== "chat" || op.tier === "direct"
   })
 
 // ── MCP (2026-07-28) ────────────────────────────────────────────────────────────────────────────────────────────────
@@ -138,7 +130,7 @@ export const loopTools = <R>(
         jsonTool({
           description: op.description,
           inputSchema:
-            format === "openai-compatible" ? (inlineToolRefs(toolInputSchema(op)) as JsonSchema) : toolInputSchema(op),
+            format === "anthropic" ? toolInputSchema(op) : (inlineToolRefs(toolInputSchema(op)) as JsonSchema),
           execute: (input, { toolCallId }) =>
             Effect.provideContext(
               execute<R>(op, input, { ...call, surface: "chat", callId: toolCallId }).pipe(

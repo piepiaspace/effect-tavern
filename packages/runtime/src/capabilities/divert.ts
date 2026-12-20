@@ -78,6 +78,5 @@ export const divertOp = /* @__PURE__ */ defineOp({
   output: DivertOutput,
   effects: { spendsModel: true },
   tier: "deferred",
-  group: "story",
   run: executeDivert,
 })

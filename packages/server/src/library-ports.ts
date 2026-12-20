@@ -5,7 +5,7 @@
 import type { OpPorts } from "@effect-tavern/runtime/src/catalog/op.ts"
 import { snapshotHash } from "@effect-tavern/runtime/src/catalog/receipt.ts"
 import { TargetRefused, type WritePorts } from "@effect-tavern/runtime/src/catalog/writes.ts"
-import type { CardId } from "@effect-tavern/runtime/src/ids.ts"
+import { CardId } from "@effect-tavern/runtime/src/ids.ts"
 import type { Card } from "@effect-tavern/runtime/src/card.ts"
 import type { Rows } from "@effect-tavern/runtime/src/layer.ts"
 import { Effect } from "effect"
@@ -13,12 +13,13 @@ import { InvalidRequest } from "./errors.ts"
 import { Refused, type Shelf } from "./shelf.ts"
 import { TARGET_MOVED, type WriteStore } from "./sqlite-writes.ts"
 
-const writePorts = (store: WriteStore, cards: Pick<Shelf, "catalogWrite">): WritePorts => {
+const writePorts = (store: WriteStore, cards: Pick<Shelf, "catalogWrite" | "media">): WritePorts => {
   const refused = (target: Parameters<WriteStore["read"]>[0]) => {
     const now = store.read(target)
     return Effect.fail(new TargetRefused(now ? { revision: snapshotHash(now.state.value) } : {}))
   }
   return {
+    mediaPaths: (id) => Effect.sync(() => cards.media(CardId.make(id)).map((m) => m.path)),
     targets: {
       read: (t) => Effect.sync(() => store.read(t)?.state),
       list: (kind) => Effect.sync(() => store.list(kind)),
@@ -54,7 +55,7 @@ const writePorts = (store: WriteStore, cards: Pick<Shelf, "catalogWrite">): Writ
 }
 
 export const catalogPorts = (
-  cards: Pick<Shelf, "prepared" | "catalogWrite">,
+  cards: Pick<Shelf, "prepared" | "catalogWrite" | "media">,
   resolveRows: (card: Card, id: CardId) => { readonly rows: Rows },
   writes: WriteStore,
 ): OpPorts => ({

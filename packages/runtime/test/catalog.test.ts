@@ -3,7 +3,7 @@ import { describe, expect, it } from "@effect/vitest"
 import { runTool } from "@effect-tavern/provider/src/tools.ts"
 import { Effect, Exit, Fiber, Ref, Schema } from "effect"
 import { CapabilityError } from "../src/capabilities/env.ts"
-import type { ChatScopePreset } from "../src/chat.ts"
+import type { ScopePreset } from "../src/catalog/authorize.ts"
 import {
   AuditRef,
   SCOPES,
@@ -30,7 +30,7 @@ import {
 import { bunRunCodeModeEffect } from "../support/sandbox.ts"
 
 const owner: CallContext = { surface: "http", authority: { kind: "owner" }, ports: {} }
-const scoped = (scope: Effect.Effect<ChatScopePreset>, surface: CallContext["surface"] = "chat"): CallContext => ({
+const scoped = (scope: Effect.Effect<ScopePreset>, surface: CallContext["surface"] = "chat"): CallContext => ({
   surface,
   authority: { kind: "scope", scope },
   ports: {},
@@ -46,7 +46,6 @@ const probe = (effects: SideEffectProfile, runs: { n: number }) =>
     output: Schema.Struct({ doubled: Schema.Int }),
     effects,
     tier: "direct",
-    group: "workshop",
     run: ({ n }) => Effect.sync(() => ((runs.n += 1), { doubled: n * 2 })),
   })
 
@@ -143,16 +142,21 @@ describe("the surfaces", () => {
     expect(d).toContain("/** Search Effect Tavern's own manual")
   })
 
-  it.effect("keeps recursive world tools callable on Chat Completions without weakening their decoder", () =>
+  it.effect("keeps recursive world tools callable on Chat Completions and Gemini without weakening their decoder", () =>
     Effect.gen(function* () {
       const world = [ops["world.act"], ops["world.holds"], ops["world.story"]]
       const context = { authority: owner.authority, ports: {} }
       const tools = yield* loopTools(world, context, "openai-compatible")
+      const gemini = yield* loopTools(world, context, "gemini")
       const native = yield* loopTools(world, context, "anthropic")
       for (const op of world) {
         const name = wireToolName(op.name)
         const schema = (tool: (typeof tools)[string]) => (tool.inputSchema as { jsonSchema: unknown }).jsonSchema
         expect(JSON.stringify(schema(tools[name]))).not.toContain("$ref")
+        expect(schema(gemini[name])).toEqual(schema(tools[name]))
+        expect(JSON.stringify(schema(gemini[name]))).toContain(
+          '"type":"object","description":"Repeat the enclosing schema here.',
+        )
         expect(schema(native[name])).toEqual(mcpTool(op).inputSchema)
         expect(JSON.stringify(schema(native[name]))).toContain("$ref")
       }
@@ -249,7 +253,7 @@ describe("the guard", () => {
     })
     expect(verdictFor({ mutatesAsset: true }, "admin")).toEqual({ verdict: "allow" })
     expect(verdictFor({ mutatesAsset: true }, "workspace")).toEqual({ verdict: "ask", because: "mutatesAsset" })
-    for (const scope of Object.keys(SCOPES) as ChatScopePreset[]) expect(verdictFor({}, scope).verdict).toBe("allow")
+    for (const scope of Object.keys(SCOPES) as ScopePreset[]) expect(verdictFor({}, scope).verdict).toBe("allow")
   })
 
   it.effect("lets the owner through, audited", () =>
@@ -303,7 +307,7 @@ describe("the guard", () => {
     "reads the scope at every call: one lowered mid-run binds the next call, and one lowered while asking",
     () =>
       Effect.gen(function* () {
-        const scope = yield* Ref.make<ChatScopePreset>("workspace")
+        const scope = yield* Ref.make<ScopePreset>("workspace")
         const runs = { n: 0 }
         const op = probe({ spendsModel: true }, runs)
         const call = scoped(Ref.get(scope))
@@ -335,7 +339,6 @@ describe("the guard", () => {
         output: Schema.Struct({}),
         effects: {},
         tier: "direct",
-        group: "workshop",
         run: () => Effect.never,
       })
       const fiber = yield* execute(slow, {}, owner).pipe(

@@ -15,7 +15,8 @@ import type { NodeId, StoryId } from "@effect-tavern/runtime/src/ids.ts"
 // modes give the path to the full failed request.
 // An owned TTY with colour can redraw one live row (screen.ts `screenOn`: no escapes without colour). Redirected output has dated summaries and a one-minute wait notice
 // in full and turn modes. A guest on Vite's terminal writes permanent lines immediately, without the banner.
-import type { Event, Events, Phase } from "@effect-tavern/runtime/src/session.ts"
+import type { ChatEvent } from "@effect-tavern/runtime/src/chat-session.ts"
+import type { Event, Events } from "@effect-tavern/runtime/src/session.ts"
 import type { ObservedAction } from "@effect-tavern/runtime/src/story-turn.ts"
 import type { AuditEntry } from "@effect-tavern/runtime/src/catalog/authorize.ts"
 import { Cause, Effect, Exit, Stream } from "effect"
@@ -34,6 +35,7 @@ import {
   raw,
   spoken,
   questionRows,
+  type Phase,
   type Call,
   type Entry,
   type Title,
@@ -42,7 +44,8 @@ import { turnsFile } from "./logbook/file.ts"
 import { words, type Doing } from "./logbook/words.ts"
 import type { StageMap } from "@effect-tavern/runtime/src/stage-state.ts"
 /** The action as a turn's line names it: a theater product asked for on a node is "theater". */
-const doing = (a: ObservedAction): Doing => (a.kind === "runStage" && a.stage === "theater" ? "theater" : a.kind)
+const doing = (a: ObservedAction | { kind: "chat" }): Doing =>
+  a.kind === "runStage" && a.stage === "theater" ? "theater" : a.kind
 import { terminalText } from "./term/screen.ts"
 import {
   block,
@@ -72,6 +75,7 @@ export interface Logbook {
   /** One story's turns: wraps a turn's event stream, unchanged, observed from start to exit. `title` is read as each
    *  turn starts, so a renamed story or card is named anew. */
   turn(story: StoryId, title: () => Title): (action: ObservedAction, events: Events) => Events
+  chat<E>(id: () => StoryId | undefined, events: Stream.Stream<ChatEvent, E>): Stream.Stream<ChatEvent, E>
   /** One catalog call a free chat's model made (runtime catalog/authorize.ts `AuditEntry`): a line of its facts in full
    *  mode, any refusal in turn mode too. Nothing of its input or output. */
   audit(chat: StoryId, entry: AuditEntry): void
@@ -293,6 +297,166 @@ export const openLogbook = (
       say([...(level === "full" ? [""] : []), ...finished(e, cells(screen), paint())])
   }
 
+  const observe = (story: StoryId, titleOf: () => Title, action: ObservedAction | { kind: "chat" }) => {
+    let title: Title = { card: "?" }
+    safe(() => {
+      const t = titleOf()
+      title = { card: terminalText(t.card), ...(t.story && { story: terminalText(t.story) }) }
+    })
+    const run: Run = {
+      story,
+      title,
+      action: doing(action),
+      at: clock(),
+      stageAt: clock(),
+      written: 0,
+      waited: false,
+    }
+    const calls: Call[] = []
+    const callFaults = new Map<Call, ReturnType<typeof filedFault>>()
+    const requests = new Map<number, { url: string; requestBody?: string }>()
+    const failedAttempts: FailedAttempt[] = []
+    const sent: Partial<Record<Phase, number>> = {}
+    const decisionRequests: Partial<Record<Phase, number>> = {}
+    const exchange = ({
+      phase,
+      model,
+      attempt,
+      exchange: x,
+      via,
+    }: Omit<Extract<Event, { kind: "exchange" }>, "phase"> & { phase: Phase }) => {
+      const p = paint()
+      const n = cells(screen)
+      const head = (arrow: "→" | "←", facts: string[], status?: string, failed?: boolean) =>
+        callHead({ arrow, title, story, stage: phase, attempt, facts, failed, status }, n, p)
+      if (x.kind === "request") {
+        requests.set(attempt, { url: x.url, ...(x.body !== undefined && { requestBody: x.body }) })
+        sent[phase] = (sent[phase] ?? 0) + 1
+        if (via === "decision") decisionRequests[phase] = (decisionRequests[phase] ?? 0) + 1
+        if (level === "full") {
+          // narrate's one tool is its delivery tool: its description is what the model reads (all of it under wrap)
+          const body = x.body === undefined ? [] : content(x.body, n, p, phase === "narrate")
+          say(["", ...head("→", [model, hostOf(x.url)]), ...body])
+        }
+        return
+      }
+      const request = requests.get(attempt)
+      requests.delete(attempt)
+      const status = x.status === undefined ? w.noResponse : `HTTP ${x.status}`
+      const failed = x.error !== undefined
+      const facts = [secs(x.ms), ...(x.requestId ? [x.requestId] : [])]
+      if (x.error !== undefined && request) {
+        const { kind: _, ...response } = x
+        failedAttempts.push({ phase, model, attempt, ...request, ...response, error: x.error })
+      }
+      if (level === "full")
+        say([
+          "",
+          ...head("←", facts, status, failed),
+          ...(x.body ? spoken([{ who: "assistant", texts: [x.body] }], n, p) : []),
+          ...(x.error !== undefined ? ["", terminalText(x.error)] : []),
+          ...(x.error !== undefined && request?.requestBody !== undefined ? raw(w.json, request.requestBody, p) : []),
+        ])
+      else if (x.error !== undefined)
+        say([...head("←", facts, status, true), terminalText(x.error), ...(record ? [record] : [])])
+    }
+    let node: NodeId | undefined
+    let stopped = false
+    let stages: StageMap | undefined
+    let failedAt: Phase | undefined
+    safe(() => {
+      running.push(run)
+      timing()
+    })
+    const see = (e: Event | ChatEvent) => {
+      if (e.kind === "exchange") exchange("phase" in e ? e : { ...e, phase: "chat" })
+      else if (e.kind === "stage") {
+        run.phase = e.phase
+        run.stageAt = clock()
+        run.waited = false
+        safe(draw)
+      } else if (e.kind === "step") {
+        run.phase = "chat"
+        run.stageAt = clock()
+        run.waited = false
+      } else if (e.kind === "text") {
+        run.written += e.text.length
+        if (clock() - painted >= 100) safe(draw)
+      } else if (e.kind === "delta") {
+        if (e.part.type === "text-delta") run.written += e.part.text.length
+        if (clock() - painted >= 100) safe(draw)
+      } else if (e.kind === "call") {
+        if (e.fault) callFaults.set(e, filedFault(e.fault, e.phase, failedAttempts))
+        calls.push(e)
+        if (e.fault && (!("via" in e) || !e.via)) failedAt = e.phase
+      } else if (e.kind === "change" && e.node) {
+        node = e.node.id
+        if (!("turn" in e.node)) {
+          stopped = e.node.status === "stopped"
+          return
+        }
+        stopped = e.node.turn.proseStatus === "stopped"
+        stages = e.node.turn.stages
+      }
+    }
+    const done = (exit: Exit.Exit<unknown, unknown>) => {
+      const i = running.indexOf(run)
+      if (i >= 0) running.splice(i, 1)
+      timing()
+      // the entry's node: the last one the stream reported, or the one a stage action is about
+      const named =
+        action.kind === "runStage" || action.kind === "skipStage" || action.kind === "motifs" || action.kind === "dream"
+          ? action.node
+          : undefined
+      const at = node ?? named
+      const interrupted = Exit.isFailure(exit) && Cause.hasInterruptsOnly(exit.cause)
+      const failed = Exit.isFailure(exit) && !interrupted
+      const entry: Entry = {
+        story,
+        title,
+        action: doing(action),
+        at: run.at,
+        ms: clock() - run.at,
+        end: failed
+          ? "failed"
+          : interrupted
+            ? node === undefined
+              ? "withdrawn"
+              : "stopped"
+            : stopped
+              ? "stopped"
+              : "landed",
+        ...(at !== undefined && { node: at }),
+        calls,
+        requests: sent,
+        decisionRequests,
+        ...(failed && {
+          ...((failedAt ?? run.phase) && { phase: failedAt ?? run.phase }),
+          fault: factsOf(exit.cause),
+        }),
+        ...(stages && { stages }),
+      }
+      // a refused action (session.ts `Rejected`) that called no model is the request's answer, not a turn to report
+      const refused = failed && !calls.length && isRejected(Cause.squash(exit.cause))
+      if (!refused && (calls.length || entry.end !== "landed")) keep(entry, failedAttempts, callFaults)
+      else safe(draw)
+    }
+
+    return { see, done }
+  }
+  // A first send receives its id with the pending node. Observe upstream events once at the gate,
+  // independent of readers attaching or leaving, and skip a withdrawn open that never wrote a row.
+  const observing = <A extends Event | ChatEvent, E>(
+    events: Stream.Stream<A, E>,
+    start: () => ReturnType<typeof observe> | undefined,
+  ) =>
+    Stream.suspend(() => {
+      let observer = start()
+      return events.pipe(
+        Stream.tap((e) => Effect.sync(() => safe(() => (observer ??= start())?.see(e)))),
+        Stream.onExit((exit) => Effect.sync(() => safe(() => observer?.done(exit)))),
+      )
+    })
   return {
     defect: (detail) => safe(() => say(detail.split("\n").map((line) => terminalText(line)))),
     audit: (chat, e) =>
@@ -320,143 +484,13 @@ export const openLogbook = (
         }
         say(held.splice(0))
       }),
-    turn: (story, titleOf) => (action, events) =>
-      Stream.suspend(() => {
-        let title: Title = { card: "?" }
-        safe(() => {
-          const t = titleOf()
-          title = { card: terminalText(t.card), ...(t.story && { story: terminalText(t.story) }) }
-        })
-        const run: Run = {
-          story,
-          title,
-          action: doing(action),
-          at: clock(),
-          stageAt: clock(),
-          written: 0,
-          waited: false,
-        }
-        const calls: Call[] = []
-        const callFaults = new Map<Call, ReturnType<typeof filedFault>>()
-        const requests = new Map<number, { url: string; requestBody?: string }>()
-        const failedAttempts: FailedAttempt[] = []
-        const sent: Partial<Record<Phase, number>> = {}
-        const decisionRequests: Partial<Record<Phase, number>> = {}
-        const exchange = ({ phase, model, attempt, exchange: x, via }: Extract<Event, { kind: "exchange" }>) => {
-          const p = paint()
-          const n = cells(screen)
-          const head = (arrow: "→" | "←", facts: string[], status?: string, failed?: boolean) =>
-            callHead({ arrow, title, story, stage: phase, attempt, facts, failed, status }, n, p)
-          if (x.kind === "request") {
-            requests.set(attempt, { url: x.url, ...(x.body !== undefined && { requestBody: x.body }) })
-            sent[phase] = (sent[phase] ?? 0) + 1
-            if (via === "decision") decisionRequests[phase] = (decisionRequests[phase] ?? 0) + 1
-            if (level === "full") {
-              // narrate's one tool is its delivery tool: its description is what the model reads (all of it under wrap)
-              const body = x.body === undefined ? [] : content(x.body, n, p, phase === "narrate")
-              say(["", ...head("→", [model, hostOf(x.url)]), ...body])
-            }
-            return
-          }
-          const request = requests.get(attempt)
-          requests.delete(attempt)
-          const status = x.status === undefined ? w.noResponse : `HTTP ${x.status}`
-          const failed = x.error !== undefined
-          const facts = [secs(x.ms), ...(x.requestId ? [x.requestId] : [])]
-          if (x.error !== undefined && request) {
-            const { kind: _, ...response } = x
-            failedAttempts.push({ phase, model, attempt, ...request, ...response, error: x.error })
-          }
-          if (level === "full")
-            say([
-              "",
-              ...head("←", facts, status, failed),
-              ...(x.body ? spoken([{ who: "assistant", texts: [x.body] }], n, p) : []),
-              ...(x.error !== undefined ? ["", terminalText(x.error)] : []),
-              ...(x.error !== undefined && request?.requestBody !== undefined
-                ? raw(w.json, request.requestBody, p)
-                : []),
-            ])
-          else if (x.error !== undefined)
-            say([...head("←", facts, status, true), terminalText(x.error), ...(record ? [record] : [])])
-        }
-        let node: NodeId | undefined
-        let stopped = false
-        let stages: StageMap | undefined
-        let failedAt: Phase | undefined
-        safe(() => {
-          running.push(run)
-          timing()
-        })
-        const see = (e: Event) => {
-          if (e.kind === "exchange") exchange(e)
-          else if (e.kind === "stage") {
-            run.phase = e.phase
-            run.stageAt = clock()
-            run.waited = false
-            safe(draw)
-          } else if (e.kind === "delta") {
-            if (e.part.type === "text-delta") run.written += e.part.text.length
-            if (clock() - painted >= 100) safe(draw)
-          } else if (e.kind === "call") {
-            if (e.fault) callFaults.set(e, filedFault(e.fault, e.phase, failedAttempts))
-            calls.push(e)
-            if (e.fault && !e.via) failedAt = e.phase
-          } else if (e.kind === "change" && e.node) {
-            node = e.node.id
-            stopped = e.node.turn.proseStatus === "stopped"
-            stages = e.node.turn.stages
-          }
-        }
-        const done = (exit: Exit.Exit<unknown, unknown>) => {
-          const i = running.indexOf(run)
-          if (i >= 0) running.splice(i, 1)
-          timing()
-          // the entry's node: the last one the stream reported, or the one a stage action is about
-          const named =
-            action.kind === "runStage" ||
-            action.kind === "skipStage" ||
-            action.kind === "motifs" ||
-            action.kind === "dream"
-              ? action.node
-              : undefined
-          const at = node ?? named
-          const interrupted = Exit.isFailure(exit) && Cause.hasInterruptsOnly(exit.cause)
-          const failed = Exit.isFailure(exit) && !interrupted
-          const entry: Entry = {
-            story,
-            title,
-            action: doing(action),
-            at: run.at,
-            ms: clock() - run.at,
-            end: failed
-              ? "failed"
-              : interrupted
-                ? node === undefined
-                  ? "withdrawn"
-                  : "stopped"
-                : stopped
-                  ? "stopped"
-                  : "landed",
-            ...(at !== undefined && { node: at }),
-            calls,
-            requests: sent,
-            decisionRequests,
-            ...(failed && {
-              ...((failedAt ?? run.phase) && { phase: failedAt ?? run.phase }),
-              fault: factsOf(exit.cause),
-            }),
-            ...(stages && { stages }),
-          }
-          // a refused action (session.ts `Rejected`) that called no model is the request's answer, not a turn to report
-          const refused = failed && !calls.length && isRejected(Cause.squash(exit.cause))
-          if (!refused && (calls.length || entry.end !== "landed")) keep(entry, failedAttempts, callFaults)
-          else safe(draw)
-        }
-        return events.pipe(
-          Stream.tap((e) => Effect.sync(() => safe(() => see(e)))),
-          Stream.onExit((exit) => Effect.sync(() => safe(() => done(exit)))),
-        )
+    turn: (story, titleOf) => (action, events) => observing(events, () => observe(story, titleOf, action)),
+    chat: (id, events) =>
+      observing(events, () => {
+        const story = id()
+        return story === undefined
+          ? undefined
+          : observe(story, () => ({ card: lang === "zh" ? "自由对话" : "Chat" }), { kind: "chat" })
       }),
   }
 }

@@ -377,13 +377,27 @@ export const makeTurn = (
     /** The snapshot and the live events while a turn runs; a failure nobody heard, once (no run, its draft); none when
      *  idle. */
     attach: ():
-      | { runId: RunId | null; phase: Phase | null; node?: NodeId; draft: Draft | null; events: Stream.Stream<Out> }
+      | {
+          runId: RunId | null
+          phase: Phase | null
+          node?: NodeId
+          draft: Draft | null
+          detach: () => void
+          events: Stream.Stream<Out>
+        }
       | undefined => {
       const at = gate.attach()
       if (!at) return undefined
       const { phase, node, draft } = at.snapshot
-      if (at.runId === null) return { runId: null, phase: null, draft, events: at.events }
-      return { runId: at.runId, phase, ...(node !== undefined && { node }), draft, events: at.events }
+      if (at.runId === null) return { runId: null, phase: null, draft, detach: at.detach, events: at.events }
+      return {
+        runId: at.runId,
+        phase,
+        ...(node !== undefined && { node }),
+        draft,
+        detach: at.detach,
+        events: at.events,
+      }
     },
   }
 }

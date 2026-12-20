@@ -151,7 +151,6 @@ export const diagnosticsIncidentOp = /* @__PURE__ */ defineOp({
   output: IncidentSummary,
   effects: {},
   tier: "direct",
-  group: "diagnostics",
   binding: "incident",
   run: (_input, ctx) =>
     Effect.map(frozen(ctx), ({ request, route, hat }) => {
@@ -176,7 +175,6 @@ export const diagnosticsMessagesOp = /* @__PURE__ */ defineOp({
   }),
   effects: {},
   tier: "direct",
-  group: "diagnostics",
   binding: "incident",
   run: ({ offset = 0, limit = 200 }, ctx) =>
     Effect.map(frozen(ctx), ({ request }) => ({

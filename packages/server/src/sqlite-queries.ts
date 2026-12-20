@@ -38,8 +38,9 @@ export const unreachableBeforeNotes =
   "not exists (select 1 from checkpoint where hash = blob.hash) and not exists (select 1 from call_ref where hash = blob.hash)"
 /** What kept a blob before v35 gave a chat's large tool outputs and system prompts their edge (`tool_ref`). */
 export const unreachableBeforeToolRefs = `${unreachableBeforeNotes} and not exists (select 1 from note_ref where hash = blob.hash)`
+export const unreachableBeforeWrites = `${unreachableBeforeToolRefs} and not exists (select 1 from tool_ref where hash = blob.hash)`
 /** What keeps a blob: a checkpoint, a call, a note, a chat node, a receipt's before or after, a card draft (sqlite-writes.ts). */
-export const unreachable = `${unreachableBeforeToolRefs} and not exists (select 1 from tool_ref where hash = blob.hash)
+export const unreachable = `${unreachableBeforeWrites}
   and not exists (select 1 from mutation_receipt where before_hash = blob.hash)
   and not exists (select 1 from mutation_receipt where after_hash = blob.hash)
   and not exists (select 1 from card_draft where hash = blob.hash)`

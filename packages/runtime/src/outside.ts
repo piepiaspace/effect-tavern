@@ -6,7 +6,7 @@
 // The scope an outside agent holds is the library's one setting (`OutsideSettings`), read at every call.
 // Browser-safe: the client reads this module.
 import { Schema } from "effect"
-import { ChatScopePreset } from "./chat.ts"
+import { ScopePreset } from "./catalog/authorize.ts"
 import { Risk } from "./catalog/authorize.ts"
 import { TargetKind } from "./catalog/receipt.ts"
 import { CardId, StoryId } from "./ids.ts"
@@ -14,6 +14,7 @@ import { CardId, StoryId } from "./ids.ts"
 /** What the player has in front of them, as the client last said: the page (the client's own name for it), and the
  *  card and story it is about, when it is about one. Nothing more: what is on the page is read by its own ids. */
 export const UiFocus = Schema.Struct({
+  chat: Schema.optionalKey(StoryId),
   page: Schema.String,
   card: Schema.optionalKey(CardId),
   story: Schema.optionalKey(StoryId),
@@ -62,7 +63,7 @@ export type OutsideAnswer = typeof OutsideAnswer.Type
 
 /** What an outside agent may do, one setting for the library (`GET`/`PUT /outside`): the scope every MCP call is
  *  judged under, read at the call, so one lowered binds a connected agent's next call. */
-export const OutsideSettings = Schema.Struct({ scope: ChatScopePreset })
+export const OutsideSettings = Schema.Struct({ scope: ScopePreset })
 export type OutsideSettings = typeof OutsideSettings.Type
 /** A library that never set it: read only. */
 export const OUTSIDE_DEFAULTS: OutsideSettings = { scope: "readonly" }

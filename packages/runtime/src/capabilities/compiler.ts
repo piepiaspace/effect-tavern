@@ -119,7 +119,6 @@ export const promptNarrateOp = /* @__PURE__ */ defineOp({
   output: CompiledPromptJson,
   effects: {},
   tier: "deferred",
-  group: "story",
   run: narrateDocument,
 })
 
@@ -131,6 +130,5 @@ export const promptOffstageOp = /* @__PURE__ */ defineOp({
   output: CompiledOffstage,
   effects: {},
   tier: "deferred",
-  group: "story",
   run: compileOffstageStage,
 })

@@ -123,21 +123,36 @@ const SSE_HEADERS = {
 }
 
 /** An SSE response whose frames `run` writes; closing it interrupts `run`. */
-const sse = (run: (send: (message: unknown) => void) => Effect.Effect<void>, keepalive = false) => {
+const sse = (
+  signal: AbortSignal,
+  run: (send: (message: unknown) => void) => Effect.Effect<void>,
+  keepalive = false,
+) => {
   let fiber: Fiber.Fiber<void> | undefined
   let timer: ReturnType<typeof setInterval> | undefined
+  let open = true
   const stop = () => {
+    open = false
+    signal.removeEventListener("abort", abort)
     if (timer) clearInterval(timer)
     if (fiber) Effect.runFork(Fiber.interrupt(fiber))
   }
+  let abort: () => void
   const body = new ReadableStream<Uint8Array>({
     start(controller) {
-      let open = true
+      abort = () => {
+        if (!open) return
+        stop()
+        controller.close()
+      }
+      if (signal.aborted) return abort()
+      signal.addEventListener("abort", abort, { once: true })
       const send = (message: unknown) => open && controller.enqueue(frame(message))
       if (keepalive)
         timer = setInterval(() => open && controller.enqueue(encoder.encode(": keep-alive\n\n")), KEEPALIVE_MS)
       fiber = Effect.runFork(run(send))
       fiber.addObserver(() => {
+        signal.removeEventListener("abort", abort)
         if (timer) clearInterval(timer)
         if (!open) return
         open = false
@@ -245,6 +260,7 @@ export const mcpHttp = (server: McpServer, admit: Admit, via: (request: Request)
         const { acknowledged, updates } = server.listen(params)
         const meta = { [META.subscription]: id }
         return sse(
+          request.signal,
           (send) =>
             Effect.sync(() =>
               send(
@@ -311,7 +327,7 @@ export const mcpHttp = (server: McpServer, admit: Admit, via: (request: Request)
     }
     if (method !== "tools/call" || !caller.elicits || !accepts)
       return answered(id, server.answer(String(id), method, params, { ...caller, principal }), request.signal)
-    return sse((send) =>
+    return sse(request.signal, (send) =>
       server.answer(String(id), method, params, { ...caller, principal, request: asker(send) }).pipe(
         Effect.match({
           onSuccess: (result) => send(responseOf(id, result)),

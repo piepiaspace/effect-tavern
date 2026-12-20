@@ -563,6 +563,7 @@ test("start, status, stop, update and doctor, as a terminal shows them", () =>
       store.close()
       // Older installs can still have an unreferenced blob for doctor to report.
       const db = new Database(file)
+      db.exec("drop table mutation_receipt; drop table card_draft; drop table outside; pragma user_version=35")
       const orphan = checkpointObject("Old snapshot")
       db.query("insert into blob(hash,encoding,body,byte_len,created_at) values(?,'utf8',?,?,0)").run(
         orphan.hash,

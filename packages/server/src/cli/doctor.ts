@@ -10,7 +10,12 @@ import { Database } from "bun:sqlite"
 import { accessSync, constants, existsSync, readdirSync, realpathSync, statSync } from "node:fs"
 import { dirname, join } from "node:path"
 import { announced, holder } from "../announce.ts"
-import { STORY_ROW, unreachable, unreachableBeforeNotes, unreachableBeforeToolRefs } from "../sqlite-queries.ts"
+import {
+  unreachableBeforeWrites,
+  unreachable,
+  unreachableBeforeNotes,
+  unreachableBeforeToolRefs,
+} from "../sqlite-queries.ts"
 import { titled } from "../logbook/lines.ts"
 import { cells, troubleOf, wrap, width, type Facts, type Lang } from "../term/index.ts"
 import { mb } from "../term/codes.ts"
@@ -115,7 +120,7 @@ const lastFailure = async (
 }
 
 /** A story as the logbook names its turns (`伴星 · 初遇`, `伴星 #3`), read from the library without writing to it, by
- *  the row data.ts `stories.get` reads (`STORY_ROW`, shared so a schema change updates both); a story no longer there
+ *  its title and card, including free chats which have no card. A story no longer there
  *  (or no library) by its number alone. */
 export const storyName = (data: string, story: number, lang: Lang): string => {
   const file = join(data, "tavern.db")
@@ -123,12 +128,22 @@ export const storyName = (data: string, story: number, lang: Lang): string => {
     try {
       const db = new Database(file, { readonly: true })
       try {
-        const r = db.query(STORY_ROW).get(story) as {
+        const r = db
+          .query(
+            "select s.title, s.card, c.title as cardTitle from story s left join card c on c.id=s.card where s.id=?",
+          )
+          .get(story) as {
           title: string | null
-          card: string
+          card: string | null
           cardTitle: string | null
         } | null
-        if (r) return terminalText(titled({ card: r.cardTitle ?? r.card, story: r.title }, StoryId.make(story)))
+        if (r)
+          return terminalText(
+            titled(
+              { card: r.cardTitle ?? r.card ?? (lang === "zh" ? "自由对话" : "Chat"), story: r.title },
+              StoryId.make(story),
+            ),
+          )
       } finally {
         db.close()
       }
@@ -158,16 +173,18 @@ function storageFacts(file: string) {
       const tables = new Set(
         db
           .query<{ name: string }, []>(
-            "select name from sqlite_schema where type='table' and name in ('blob','call','note_ref','tool_ref')",
+            "select name from sqlite_schema where type='table' and name in ('blob','call','note_ref','tool_ref','mutation_receipt')",
           )
           .all()
           .map((r) => r.name),
       )
-      const orphan = tables.has("tool_ref")
+      const orphan = tables.has("mutation_receipt")
         ? unreachable
-        : tables.has("note_ref")
-          ? unreachableBeforeToolRefs
-          : unreachableBeforeNotes
+        : tables.has("tool_ref")
+          ? unreachableBeforeWrites
+          : tables.has("note_ref")
+            ? unreachableBeforeToolRefs
+            : unreachableBeforeNotes
       const blobs = tables.has("blob")
         ? db
             .query<{ blob_count: number; blob_bytes: number; orphan_blobs: number; orphan_bytes: number }, []>(

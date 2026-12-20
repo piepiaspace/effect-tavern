@@ -73,14 +73,17 @@ export const untrustedForModel = (text: string, maxBytes: number = WIRE_ERROR_BY
   excerpt(defang(maskBody(text)), maxBytes)
 
 /** Where a JSON value holds credential material: a credential-named field with a value, or a string shaped like one.
+ *  Only providers have credential fields. Creative assets use names like door_key as ordinary identifiers.
  *  Paths are dotted (`headers.authorization`, `keys[1]`), the root `$`. */
-const credentialPaths = (value: Schema.Json | undefined, at = "$"): string[] => {
+const credentialPaths = (value: Schema.Json | undefined, fields: boolean, at = "$"): string[] => {
   if (value === undefined || value === null || typeof value === "boolean" || typeof value === "number") return []
   if (typeof value === "string") return hasCredential(value) ? [at] : []
-  if (Array.isArray(value)) return value.flatMap((v, i) => credentialPaths(v, `${at}[${i}]`))
+  if (Array.isArray(value)) return value.flatMap((v, i) => credentialPaths(v, fields, `${at}[${i}]`))
   return Object.entries(value).flatMap(([k, v]) => {
     const path = at === "$" ? k : `${at}.${k}`
-    return isCredentialKey(k) && v !== null && v !== "" && typeof v !== "boolean" ? [path] : credentialPaths(v, path)
+    return fields && isCredentialKey(k) && v !== null && v !== "" && typeof v !== "boolean"
+      ? [path]
+      : credentialPaths(v, fields, path)
   })
 }
 
@@ -88,7 +91,7 @@ const credentialPaths = (value: Schema.Json | undefined, at = "$"): string[] => 
  *  clobber it (the value it replaces at the same target). Empty: the write touches no credential. A write tool refuses
  *  any non-empty answer, so a receipt's before/after snapshots never hold a key and an undo never writes a masked one
  *  over the player's real one. */
-export const credentialOverlap = (write: Schema.Json, before: Schema.Json | undefined): string[] => [
-  ...credentialPaths(write).map((p) => `write ${p}`),
-  ...credentialPaths(before).map((p) => `before ${p}`),
+export const credentialOverlap = (write: Schema.Json, before: Schema.Json | undefined, fields = true): string[] => [
+  ...credentialPaths(write, fields).map((p) => `write ${p}`),
+  ...credentialPaths(before, fields).map((p) => `before ${p}`),
 ]

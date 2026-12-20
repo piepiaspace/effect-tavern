@@ -199,6 +199,5 @@ export const lookupOp = /* @__PURE__ */ defineOp({
   output: LookupOutput,
   effects: { spendsModel: true },
   tier: "deferred",
-  group: "story",
   run: executeLookup,
 })

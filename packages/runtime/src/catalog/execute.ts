@@ -4,7 +4,6 @@
 import { Context, Effect, Schema } from "effect"
 import { CapabilityError, capabilityOf, stripUndefined } from "../capabilities/env.ts"
 import { authorizeAndAudit, type CallContext } from "./authorize.ts"
-import type { ChatToolGroup } from "../chat.ts"
 import type { LibraryChange } from "../outside.ts"
 import type { CatalogOp } from "./op.ts"
 
@@ -26,8 +25,7 @@ export const ChangesRef: Context.Reference<ChangeSink> = Context.Reference("tave
 
 /** An operation as a call runs it: a catalog operation, or a door a surface opens over the catalog (codemode.ts), whose
  *  run reads the whole call (the caller's authority among it). */
-export type GuardedOp<R = never> = Omit<CatalogOp, "run" | "draft" | "receipt" | "changes" | "group"> & {
-  readonly group: ChatToolGroup
+export type GuardedOp<R = never> = Omit<CatalogOp, "run" | "draft" | "receipt" | "changes"> & {
   readonly run: (input: never, ctx: CallContext) => Effect.Effect<unknown, CapabilityError, R>
   readonly draft?: (output: never) => string | undefined
   readonly receipt?: (output: never) => string | undefined

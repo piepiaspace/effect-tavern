@@ -43,7 +43,6 @@ const fixtures = () => {
     output: Schema.Struct({ stamped: Schema.String }),
     effects: { mutatesAsset: true },
     tier: "direct",
-    group: "workshop",
     run: ({ mark }) => Effect.sync(() => (stamped.push(mark), { stamped: mark })),
   })
   const broken = defineOp({
@@ -54,7 +53,6 @@ const fixtures = () => {
     output: Schema.String,
     effects: {},
     tier: "direct",
-    group: "docs",
     run: () =>
       Effect.sync(() => {
         throw new Error("missing table")
@@ -68,7 +66,6 @@ const fixtures = () => {
     output: Schema.String,
     effects: {},
     tier: "direct",
-    group: "docs",
     run: () => Effect.succeed(BIG),
   })
   const hold = defineOp({
@@ -79,7 +76,6 @@ const fixtures = () => {
     output: Schema.String,
     effects: {},
     tier: "direct",
-    group: "docs",
     run: () => Deferred.succeed(started, undefined).pipe(Effect.andThen(Effect.never)),
   })
   const tools: ChatCatalog = { ops: [...catalog, ...([stamp, dump, hold, broken] as readonly AnyOp[])], ports: {} }
@@ -162,6 +158,8 @@ export const chatToolScenarios = (where: string, open: (settings: ChatSettings) 
       yield* send(S, "Two")
       assert.deepEqual(signatures(1), [])
       assert.ok(fakeText(m.asked[1].prompt[0]).endsWith("Keep it short."))
+      assert.equal(node(S, 1).run?.systemPromptPreview, "Keep it short.")
+      assert.equal(node(S, 1).run?.autoApply, false)
       S.patchSettings({ autoApply: true })
       yield* send(S, "Three")
       assert.deepEqual(signatures(2), ["sig-1"])
@@ -322,7 +320,8 @@ export const chatToolScenarios = (where: string, open: (settings: ChatSettings) 
       assert.match(instructions, /skill\/card-author/)
       assert.match(instructions, /code_run/)
       assert.doesNotMatch(instructions, /admin|readonly|workspace/)
-      assert.equal(node(S, 0).run?.systemPromptPreview, instructions)
+      assert.equal(node(S, 0).run?.systemPromptPreview, undefined)
+      assert.equal(node(S, 0).run?.autoApply, true)
     }),
   )
 

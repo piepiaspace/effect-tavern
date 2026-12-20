@@ -36,7 +36,6 @@ test("24 requests on one chat node retain one copy of long text and a bounded nu
       title: "Read",
       description: "Read a large page.",
       effects: {},
-      group: "docs",
       tier: "direct",
       input: Schema.Struct({ n: Schema.Int }),
       output: Schema.String,

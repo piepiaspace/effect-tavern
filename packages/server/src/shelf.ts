@@ -239,6 +239,23 @@ export const shelf = (
     while (row(id))
     return checkedCard(blank(id, title?.trim()))
   }
+  const checkFiles = (card: Card, mediaPaths: readonly string[]) => {
+    // the workshop edits words, not files: a save may name only files the card already has (from the same snapshot read)
+    const files = bundleAssetPaths(card.catalogs)
+    if (files.length) {
+      const have = new Set(mediaPaths)
+      const missing = files.filter((f) => !have.has(f))
+      if (missing.length)
+        throw invalidCard(
+          missing.map((f) => ({
+            level: "error" as const,
+            rule: "bundle-missing-asset",
+            path: "catalogs",
+            message: `${f} is not among the card's files: install the card again from its folder or a .zip to add it`,
+          })),
+        )
+    }
+  }
   const saveCard = (id: CardId, value: unknown, was?: string, withList = false) => {
     const saved = data.cards.snapshot(id)
     if (!saved) throw noCard(id)
@@ -252,21 +269,7 @@ export const shelf = (
     const card = checkedCard(value, preparePure)
     if (card.id !== id)
       throw invalidCard([{ level: "error", rule: "schema", path: "id", message: `the card is ${card.id}, not ${id}` }])
-    // the workshop edits words, not files: a save may name only files the card already has (from the same snapshot read)
-    const files = bundleAssetPaths(card.catalogs)
-    if (files.length) {
-      const have = new Set(saved.mediaPaths)
-      const missing = files.filter((f) => !have.has(f))
-      if (missing.length)
-        throw invalidCard(
-          missing.map((f) => ({
-            level: "error" as const,
-            rule: "bundle-missing-asset",
-            path: "catalogs",
-            message: `${f} is not among the card's files: install the card again from its folder or a .zip to add it`,
-          })),
-        )
-    }
+    checkFiles(card, saved.mediaPaths)
     const { id: _id, ...body } = card
     const nextJson = JSON.stringify(body)
     const prev = cache.get(id) ?? stored(id, saved.json, raw)
@@ -317,6 +320,7 @@ export const shelf = (
       const card = checkedCard(value, preparePure)
       const saved = data.cards.snapshot(card.id)
       if (!saved) throw noCard(card.id)
+      checkFiles(card, saved.mediaPaths)
       const origin: Origin = saved.origin ? JSON.parse(saved.origin) : { via: "file" }
       const next = origin.via === "workshop" ? origin : { ...origin, edited: true }
       return write(card, (f) => data.cards.replaceIn(card, f, next, steps))!

@@ -69,9 +69,7 @@ const steps: readonly UpgradeStep[] = [
   },
   // v33 -> v34 (#350): install-wide recent transcript ceiling, drop story.budget and node.handoff
   { run: migrateRecentWindow },
-  // v34 -> v35 (#352): conversations by kind, the built-in free-chat card's stories become free chats, tool_ref, and the
-  // catalog's write receipts and card drafts, and
-  // what outside agents may do
+  // v34 -> v35 (#352): conversations by kind, the built-in free-chat card's stories become free chats, tool_ref
   { run: migrateConversations, rebuilds: true },
   // Early v35 libraries already had conversations but predated receipts, drafts and outside permissions.
   { run: (db) => db.exec(`${WRITES_SQL}; ${OUTSIDE_TABLE_SQL};`) },

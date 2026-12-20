@@ -76,6 +76,8 @@ test("an incident from a story's failed call opens a chat bound to it, reading i
       Stream.runCollect(lib.turn(StoryId.make(story)).start({ kind: "advance", input: { text: SECRET_LINE } })),
     )
     const node = lib.session(StoryId.make(story)).log.head!
+    const changes: unknown[] = []
+    const unwatch = lib.outside.live.watch((event) => changes.push(event))
     chatting = true
     await withServer(lib, async (base) => {
       // a node with no failed call traced opens nothing
@@ -122,6 +124,9 @@ test("an incident from a story's failed call opens a chat bound to it, reading i
       assert.equal(issued.standing, "undoable")
       assert.equal((await post(`${receipt}/undo`, {})).status, 200)
       assert.equal((await standing()).standing, "undone")
+      unwatch()
+      const changed = { kind: "changed", changes: [{ kind: "routing", id: "routing" }] }
+      assert.deepEqual(changes, [changed, changed])
       assert.deepEqual(lib.routing.read(), before)
       assert.equal(asked.length, 5)
       const read = readable(asked[1])

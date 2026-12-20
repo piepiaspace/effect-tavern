@@ -255,7 +255,6 @@ export const narrateOp = /* @__PURE__ */ defineOp({
   output: NarrateOutput,
   effects: { spendsModel: true },
   tier: "deferred",
-  group: "story",
   run: executeNarrate,
   streams: true,
 })

@@ -30,7 +30,6 @@ export const cardsValidateOp = /* @__PURE__ */ defineOp({
   }),
   effects: {},
   tier: "direct",
-  group: "workshop",
   run: ({ card }) =>
     Effect.map(Effect.serviceOption(CodeSandbox), (sandbox) => {
       const { diagnostics } = validateCard(
@@ -56,7 +55,6 @@ export const promptPreviewOp = /* @__PURE__ */ defineOp({
   }),
   effects: {},
   tier: "direct",
-  group: "workshop",
   run: ({ card: id, input }, ctx) =>
     Effect.gen(function* () {
       const cards = ctx.ports.cards

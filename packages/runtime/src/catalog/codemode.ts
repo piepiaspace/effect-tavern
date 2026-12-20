@@ -49,7 +49,7 @@ export const catalogDoors = (ops: readonly AnyOp[], surface: "mcp" | "chat" = "m
     description: op.description,
     effects: risksOf(op.effects),
     script: inScripts.includes(op),
-    tool: op.tier !== "codemode-only",
+    tool: surface !== "chat" || op.tier === "direct",
   })
 
   const search: GuardedOp<CodeSandbox> = {
@@ -64,7 +64,6 @@ export const catalogDoors = (ops: readonly AnyOp[], surface: "mcp" | "chat" = "m
     output: Schema.Struct({ results: Schema.Array(Found), total: Schema.Int }),
     effects: {},
     tier: "direct",
-    group: "codeMode",
     run: (input: { readonly query: string; readonly limit?: number }) =>
       Effect.sync(() => {
         const asked = words(input.query)
@@ -108,7 +107,6 @@ export const catalogDoors = (ops: readonly AnyOp[], surface: "mcp" | "chat" = "m
     }),
     effects: {},
     tier: "direct",
-    group: "codeMode",
     run: (input: { readonly names: readonly string[] }) =>
       Effect.gen(function* () {
         const unknown = input.names.filter((n) => !byName.has(n))
@@ -149,7 +147,6 @@ export const catalogDoors = (ops: readonly AnyOp[], surface: "mcp" | "chat" = "m
     }),
     effects: {},
     tier: "direct",
-    group: "codeMode",
     run: (input: { readonly script: string }, call) =>
       Effect.gen(function* () {
         const sandbox = yield* Effect.serviceOption(CodeSandbox)

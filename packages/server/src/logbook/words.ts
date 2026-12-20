@@ -7,7 +7,7 @@ import type { ObservedAction } from "@effect-tavern/runtime/src/story-turn.ts"
 import type { Lang } from "../term/index.ts"
 
 /** What a turn's line calls the action: its kind, or "theater" for a theater product asked for on a node. */
-export type Doing = ObservedAction["kind"] | "theater"
+export type Doing = ObservedAction["kind"] | "theater" | "chat"
 
 export interface Words {
   /** An action that is not an ordinary new turn, by the client's word for it. */

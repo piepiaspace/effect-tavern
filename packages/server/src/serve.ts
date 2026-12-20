@@ -161,12 +161,10 @@ export const sseFrames = <E extends { readonly kind: string }>(
   keepaliveMs = KEEPALIVE_MS,
 ): Stream.Stream<Uint8Array> => {
   const frame = (name: string, v: unknown) => encoder.encode(`event: ${name}\ndata: ${JSON.stringify(v)}\n\n`)
+  const render = (e: E) => frame(e.kind, e)
   const main = Stream.concat(
     first ? Stream.make(frame(...first)) : Stream.empty,
-    Stream.concat(
-      Stream.map(events, (e) => frame(e.kind, e)),
-      Stream.make(END_FRAME),
-    ),
+    Stream.concat(Stream.map(events, render), Stream.make(END_FRAME)),
   )
   if (keepaliveMs <= 0) return main
   const heartbeats = Stream.fromSchedule(Schedule.spaced(Duration.millis(keepaliveMs))).pipe(
@@ -181,6 +179,7 @@ const streamResponse = <E extends { readonly kind: string } = PublicEvent>(
   events: Stream.Stream<E>,
   first?: [string, unknown],
   keepaliveMs = KEEPALIVE_MS,
+  detach?: () => void,
 ): HttpServerResponse.HttpServerResponse => {
   let closed = false
   let fiber: Fiber.Fiber<void, unknown> | undefined
@@ -205,6 +204,7 @@ const streamResponse = <E extends { readonly kind: string } = PublicEvent>(
     cancel() {
       if (closed) return
       closed = true
+      detach?.()
       if (fiber) Effect.runFork(Fiber.interrupt(fiber))
     },
   })
@@ -629,8 +629,8 @@ export const handle = (
         }
         const at = lib.attach(story)
         if (!at) return HttpServerResponse.empty({ status: 204 })
-        const { events, ...snapshot } = at // the run's id, its phase, its node once on one, its draft
-        return streamResponse(events, ["attach", snapshot], keepaliveMs)
+        const { events, detach, ...snapshot } = at // the run's id, its phase, its node once on one, its draft
+        return streamResponse(events, ["attach", snapshot], keepaliveMs, detach)
       }),
     ),
     exportStoryRoute("md", "text/markdown; charset=utf-8", markdown),

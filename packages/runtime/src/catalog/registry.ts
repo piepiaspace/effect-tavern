@@ -64,7 +64,7 @@ export const isOpName = (name: string): name is OpName => Object.hasOwn(ops, nam
 /** The operations the host's HTTP doors open (`POST /capabilities/<name>`): every one but Code Mode's own and those a
  *  bound incident gives, which only a conversation has. */
 export type DoorName = {
-  [K in OpName]: Ops[K] extends { readonly binding: "incident" } | { readonly tier: "codemode-only" } ? never : K
+  [K in OpName]: Ops[K] extends { readonly binding: "incident" } ? never : K
 }[OpName]
 /** The doors that answer once, in JSON. */
 export type AnsweredDoor = { [K in DoorName]: Ops[K] extends { readonly streams: true } ? never : K }[DoorName]

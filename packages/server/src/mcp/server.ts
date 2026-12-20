@@ -17,7 +17,7 @@ import { PAGES } from "@effect-tavern/runtime/src/catalog/docs-corpus.ts"
 import { execute, type GuardedOp } from "@effect-tavern/runtime/src/catalog/execute.ts"
 import type { OpPorts } from "@effect-tavern/runtime/src/catalog/op.ts"
 import { mcpCallResult, mcpTool } from "@effect-tavern/runtime/src/catalog/surfaces.ts"
-import type { ChatScopePreset } from "@effect-tavern/runtime/src/chat.ts"
+import type { ScopePreset } from "@effect-tavern/runtime/src/catalog/authorize.ts"
 import { canonicalJson } from "@effect-tavern/runtime/src/storage.ts"
 import { Cause, Effect, Exit, Option, Queue, Schema, Stream } from "effect"
 import type { Live } from "../outside-live.ts"
@@ -32,7 +32,7 @@ export interface McpDeps {
   /** The host's services for a call (its models, its sandbox, its change sink). */
   readonly run: <A, E>(effect: Effect.Effect<A, E, any>) => Effect.Effect<A, E>
   /** The scope outside agents hold, read at each call. */
-  readonly scope: Effect.Effect<ChatScopePreset>
+  readonly scope: Effect.Effect<ScopePreset>
   readonly ports: OpPorts
   readonly live: Live
   /** The shelf as a list of resources. */

@@ -135,6 +135,5 @@ export const dreamOp = /* @__PURE__ */ defineOp({
   output: DreamResult,
   effects: { spendsModel: true },
   tier: "deferred",
-  group: "story",
   run: consolidateDream,
 })

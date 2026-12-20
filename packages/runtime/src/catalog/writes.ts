@@ -1,7 +1,7 @@
 // The write mechanism (M3): every write through the catalog lands here, the same from every surface. A target (receipt.ts
 // `TargetRef`) is read as its value (its face: for a provider, everything but its key, its headers and its proxy, which
 // no port lends); its revision on the catalog is that value's hash. A write names the revision it was decided on and,
-// change by change, what it found and what it leaves; the credential guard reads both sides of every changed place;
+// change by change, what it found and what it leaves; the credential guard reads both full snapshots;
 // the value it would leave is checked as its kind (a routing pair names a model a provider lists, a hat's name is its
 // own, a card passes the shelf's gate); then the host lands it, the receipt and both values in its blob store in one
 // transaction, refusing it when the target moved meanwhile (`WritePorts.targets.write`). An undo is the same write
@@ -83,6 +83,7 @@ export type ListedKind = Exclude<TargetKind, "routing" | "card">
 
 /** The host's writable stores, lent to the catalog per call (op.ts `OpPorts.writes`). No port reads a secret. */
 export interface WritePorts {
+  readonly mediaPaths?: (id: string) => Effect.Effect<readonly string[]>
   readonly targets: {
     readonly read: (target: TargetRef) => Effect.Effect<TargetState | undefined>
     readonly list: (kind: ListedKind) => Effect.Effect<readonly (TargetState & { readonly id: string })[]>
@@ -299,18 +300,6 @@ export const PlannedWrite = Schema.Struct({
 })
 export type PlannedWrite = typeof PlannedWrite.Type
 
-const credentialSides = (current: Schema.Json, changes: readonly { path: string; to?: Schema.Json }[]) => {
-  let write: Schema.Json | undefined = {}
-  let before: Schema.Json | undefined = {}
-  for (const c of changes) {
-    // each side as a tree of the changed places, so a field's own name is read (`/headers/authorization`)
-    if (c.to !== undefined) write = putAt(write, c.path, c.to)
-    const was = valueAt(current, c.path)
-    if (was !== undefined) before = putAt(before, c.path, was)
-  }
-  return { write: write ?? {}, before }
-}
-
 /** `changes` put on `current`; a path that cannot be walked is a rejection naming it. */
 const applied = (op: OpPath, current: Schema.Json, changes: readonly { path: string; to?: Schema.Json }[]) =>
   Effect.try({
@@ -330,8 +319,7 @@ export const plan = (
     const { value: current } = yield* readTarget(op, ports, target)
     const changes = set.map((s) => ({ path: s.path, to: s.value }))
     const after = yield* applied(op, current, changes)
-    const sides = credentialSides(current, changes)
-    yield* assertNoCredentialOverlap(op, sides.write, sides.before)
+    yield* assertNoCredentialOverlap(op, after, current, target.kind === "provider")
     const checked = yield* checkTarget(ports, target, after)
     const planned: PlannedChange[] = set.map((s) => {
       const from = valueAt(current, s.path)
@@ -368,6 +356,7 @@ export const applyWrite = (
   Effect.gen(function* () {
     const ports = yield* writePorts(op, ctx)
     const { target, revision, changes, summary } = write
+    yield* assertNoCredentialOverlap(op, summary, undefined)
     const { value: current } = yield* readTarget(op, ports, target)
     const now = snapshotHash(current)
     if (now !== revision)
@@ -381,8 +370,7 @@ export const applyWrite = (
     })
     if (moved) return yield* fail(op, "rejected", `${moved.path || "/"} holds something else than its from says`)
     const after = yield* applied(op, current, changes)
-    const sides = credentialSides(current, changes)
-    yield* assertNoCredentialOverlap(op, sides.write, sides.before)
+    yield* assertNoCredentialOverlap(op, after, current, target.kind === "provider")
     const checked = yield* checkTarget(ports, target, after)
     if (checked.problems.length || checked.value === undefined)
       return yield* fail(op, "rejected", checked.problems.join("; "))
@@ -408,8 +396,7 @@ export const applyWrite = (
     return { receipt, changes: diffValues(current, value), revision: afterHash }
   })
 
-/** A value whole over a target (the player opening a card draft over the card it edits): the same write, every field
- *  that differs one change. */
+/** A draft replaces the whole card. The display diff is not a patch: deleting adjacent array entries shifts indices. */
 export const replaceTarget = (
   op: OpPath,
   ctx: OpContext,
@@ -421,13 +408,7 @@ export const replaceTarget = (
   Effect.gen(function* () {
     const ports = yield* writePorts(op, ctx)
     const { value: current } = yield* readTarget(op, ports, target)
-    const changes: PlannedChange[] = diffValues(current, value).map((c) => ({
-      path: c.path,
-      ...(c.before !== undefined && { from: c.before }),
-      ...(c.after !== undefined && { to: c.after }),
-    }))
-    if (!changes.length) return yield* fail(op, "rejected", "the write changes nothing")
-    return yield* applyWrite(op, ctx, { target, revision, changes, summary })
+    return yield* applyWrite(op, ctx, { target, revision, changes: [{ path: "", from: current, to: value }], summary })
   })
 
 /** A receipt as a client draws it: what it changed (off the two values it keeps) and whether it can be undone now. */

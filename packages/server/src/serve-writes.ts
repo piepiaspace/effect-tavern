@@ -5,7 +5,7 @@
 // but the player puts a draft on the shelf. A new card opens under its own id, or a fresh one when the shelf now holds
 // a card of that id; an edit opens over the card it was drafted from under a receipt, refused when that card moved.
 import { TavernApi } from "@effect-tavern/runtime/src/api.ts"
-import { CapabilityError } from "@effect-tavern/runtime/src/capabilities/env.ts"
+import { CapabilityError, CodeSandbox } from "@effect-tavern/runtime/src/capabilities/env.ts"
 import { draftView, openDraft } from "@effect-tavern/runtime/src/catalog/drafts.ts"
 import type { OpContext } from "@effect-tavern/runtime/src/catalog/op.ts"
 import { ROUTING_ID, TargetKind, type TargetRef } from "@effect-tavern/runtime/src/catalog/receipt.ts"
@@ -37,9 +37,10 @@ const conversationOf = (raw: string | undefined) => {
 const notFound = (message: string) => HttpServerResponse.jsonUnsafe({ code: "not-found", message }, { status: 404 })
 
 /** The writes as the library's owner works them, each a promise (the doors here, the command line in-process). */
-const ownerWrites = (lib: Pick<Library, "ports" | "cards">) => {
+const ownerWrites = (lib: Pick<Library, "ports" | "cards" | "sandbox" | "outside">) => {
   const ctx: OpContext = { surface: "http", ports: lib.ports }
-  const run = <A>(e: Effect.Effect<A, CapabilityError>) => Effect.runPromise(e)
+  const run = <A>(e: Effect.Effect<A, CapabilityError>) =>
+    Effect.runPromise(lib.sandbox ? Effect.provideService(e, CodeSandbox, lib.sandbox) : e)
   const ports = () => writePorts("receipts.list", ctx)
   /** A new card onto the shelf as the workshop's: under a fresh id when its own is taken now. */
   const install = (card: Schema.Json) =>
@@ -84,7 +85,12 @@ const ownerWrites = (lib: Pick<Library, "ports" | "cards">) => {
           return found && (yield* receiptView(p, found))
         }),
       ),
-    undo: (id: string) => run(undoReceipt("receipts.undo", ctx, id)),
+    undo: (id: string) =>
+      run(
+        undoReceipt("receipts.undo", ctx, id).pipe(
+          Effect.tap(({ receipt }) => lib.outside.live.announce([{ kind: receipt.targetKind, id: receipt.targetId }])),
+        ),
+      ),
     drafts: (query: { conversation?: string }) =>
       run(
         Effect.gen(function* () {
@@ -94,7 +100,12 @@ const ownerWrites = (lib: Pick<Library, "ports" | "cards">) => {
         }),
       ),
     draft: (id: string) => run(draftView(ctx, id)),
-    open: (id: string) => run(openDraft(ctx, id, install)),
+    open: (id: string) =>
+      run(
+        openDraft(ctx, id, install).pipe(
+          Effect.tap(({ card }) => lib.outside.live.announce([{ kind: "card", id: card }])),
+        ),
+      ),
     discard: (id: string) => run(Effect.flatMap(ports(), (p) => p.drafts.discard(id))),
   }
 }

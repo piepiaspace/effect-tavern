@@ -118,7 +118,11 @@ const until = (what: string, ok: () => boolean, left = 1000): Effect.Effect<void
 const VALID = {
   id: "lantern",
   title: "Lantern keeper",
-  fiction: [{ id: "keeper", text: "She keeps the lamp." }],
+  fiction: [
+    { id: "keeper", text: "She keeps the lamp." },
+    { id: "wind", text: "The wind rises." },
+    { id: "sea", text: "The sea is dark." },
+  ],
   greetings: [],
   lore: [],
   guard: [],
@@ -267,11 +271,49 @@ export const chatWriteScenarios = (where: string, open: (settings: ChatSettings,
       assert.ok(shelved)
       const twice = yield* Effect.flip(openDraft(owner(ports), drafted.draft.id, install))
       assert.equal(twice.code, "conflict")
-      // Editing a shelved card goes through the receipt guard, unlike installing a new one.
+      const base = { revision: snapshotHash(shelved.value) }
+      yield* Effect.forEach([undefined, base], (from) =>
+        Effect.gen(function* () {
+          const denied = yield* Effect.flip(
+            cardsDraftOp.run(
+              {
+                card: { ...VALID, id: from ? VALID.id : "new-card", title: "sk-proj-abcdefghij" },
+                ...(from && { base: from }),
+                summary: "Unsafe title",
+              },
+              owner(ports),
+            ),
+          )
+          assert.equal(denied.code, "denied")
+          const missing = yield* cardsDraftOp.run(
+            {
+              card: {
+                ...VALID,
+                id: from ? VALID.id : "new-card",
+                catalogs: [{ id: "faces", baseUrl: "faces", items: [{ id: "a", variants: ["a.png"] }] }],
+              },
+              ...(from && { base: from }),
+              summary: "Missing image",
+            },
+            owner(ports),
+          )
+          assert.ok(missing.diagnostics.some((d) => d.message.includes("missing media file")))
+        }),
+      )
+      const saved = yield* ports.drafts.list({})
+      assert.equal(saved.length, 1)
+      // A state field named door_key is ordinary creative content.
       const text = "A torch bearer learns basic instructions. Key-concepts: key-moments, cookie: sweet."
       const edit = yield* cardsDraftOp.run(
         {
-          card: { ...VALID, fiction: [{ id: "keeper", text }] },
+          card: {
+            ...VALID,
+            fiction: [{ id: "keeper", text }],
+            state: {
+              schema: { type: "object", properties: { door_key: { type: "string" } }, required: ["door_key"] },
+              initial: { door_key: "brass" },
+            },
+          },
           base: { revision: snapshotHash(shelved.value) },
           summary: "Change the keeper's duties",
         },

@@ -48,7 +48,7 @@ export const mapSchemaChildren = (
   return out
 }
 
-/** Some Chat Completions gateways reject recursive tool parameters. Describe the first
+/** Gemini and some Chat Completions gateways reject recursive tool parameters. Describe the first
  * occurrence in full and leave recursive children to the operation's original decoder. */
 export const inlineToolRefs = (schema: Record<string, unknown>): Record<string, unknown> => {
   if (!schema.$defs) return schema
@@ -59,7 +59,12 @@ export const inlineToolRefs = (schema: Record<string, unknown>): Record<string, 
     if (typeof $ref !== "string") return siblings
     const target = resolveJsonRef(schema, $ref)?.target
     if (!isRecord(target)) return { ...siblings, $ref }
-    if (path.has($ref)) return { description: "Repeat the enclosing schema here.", ...siblings }
+    if (path.has($ref)) {
+      // Cond is a union of objects. Gemini requires a concrete type even at this recursive edge.
+      const objects =
+        Array.isArray(target.anyOf) && target.anyOf.every((branch) => isRecord(branch) && branch.type === "object")
+      return { type: objects ? "object" : target.type, description: "Repeat the enclosing schema here.", ...siblings }
+    }
     return { ...(visit(target, new Set([...path, $ref])) as Record<string, unknown>), ...siblings }
   }
   return visit(schema, new Set()) as Record<string, unknown>

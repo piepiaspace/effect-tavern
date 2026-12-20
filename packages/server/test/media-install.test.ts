@@ -80,6 +80,12 @@ test("install, save, revert, pin and remove keep a card's files and the pool in 
       e.code === "card-invalid" && e.diagnostics?.[0]?.rule === "bundle-missing-asset",
   )
 
+  assert.throws(
+    () => lib.cards.catalogWrite(card({ calm: "calm.png", gale: "gale.png" }), []),
+    (e: { code?: string; diagnostics?: { rule: string }[] }) =>
+      e.code === "card-invalid" && e.diagnostics?.[0]?.rule === "bundle-missing-asset",
+  )
+
   // a revert brings the anchor's card and its files back
   mutate("revert")
   assert.deepEqual(

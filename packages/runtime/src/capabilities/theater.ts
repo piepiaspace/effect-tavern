@@ -109,7 +109,6 @@ export const theaterGenerateOp = /* @__PURE__ */ defineOp({
   output: TheaterOutput,
   effects: { spendsModel: true },
   tier: "deferred",
-  group: "story",
   run: executeTheater,
 })
 
@@ -121,6 +120,5 @@ export const theaterJudgeOp = /* @__PURE__ */ defineOp({
   output: TheaterJudgeOutput,
   effects: { spendsModel: true },
   tier: "deferred",
-  group: "story",
   run: judgeTheaters,
 })

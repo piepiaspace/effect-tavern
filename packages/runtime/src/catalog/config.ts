@@ -50,7 +50,6 @@ export const configReadOp = /* @__PURE__ */ defineOp({
   output: Schema.Struct({ targets: Schema.Array(Target) }),
   effects: {},
   tier: "direct",
-  group: "settings",
   run: ({ kinds = DIAGNOSIS, id }, ctx) =>
     Effect.gen(function* () {
       const ports = yield* writePorts("config.read", ctx)
@@ -98,7 +97,6 @@ export const configProposeOp = /* @__PURE__ */ defineOp({
   }),
   effects: {},
   tier: "direct",
-  group: "settings",
   run: ({ target, revision, set, summary }, ctx) =>
     Effect.gen(function* () {
       const ports = yield* writePorts("config.propose", ctx)
@@ -128,7 +126,6 @@ export const configApplyOp = /* @__PURE__ */ defineOp({
   output: Schema.Struct({ receipt: MutationReceipt, changes: Schema.Array(Change), revision: ObjectId }),
   effects: { mutatesAsset: true },
   tier: "direct",
-  group: "settings",
   receipt: (o) => o.receipt.id,
   changes: ({ receipt }) => [{ kind: receipt.targetKind, id: receipt.targetId }],
   run: (write, ctx) => applyWrite("config.apply", ctx, write),
@@ -146,7 +143,6 @@ export const receiptsListOp = /* @__PURE__ */ defineOp({
   output: Schema.Struct({ receipts: Schema.Array(ReceiptView) }),
   effects: {},
   tier: "direct",
-  group: "settings",
   run: ({ target, limit = 20 }, ctx) =>
     Effect.gen(function* () {
       const ports = yield* writePorts("receipts.list", ctx)
@@ -168,7 +164,6 @@ export const receiptsUndoOp = /* @__PURE__ */ defineOp({
   output: ReceiptView,
   effects: { mutatesAsset: true },
   tier: "direct",
-  group: "settings",
   receipt: (o) => o.receipt.id,
   changes: ({ receipt }) => [{ kind: receipt.targetKind, id: receipt.targetId }],
   run: ({ id }, ctx) => undoReceipt("receipts.undo", ctx, id),

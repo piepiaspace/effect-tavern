@@ -8,7 +8,8 @@ import type { ToolCallRequest, ToolTrace } from "@effect-tavern/provider/src/too
 import type { ToolResult } from "@effect-tavern/provider/src/tool-result.ts"
 import { loopTool, type LoopTool } from "@effect-tavern/provider/src/tools.ts"
 import { Context, Effect, Option, Schema } from "effect"
-import type { ChatIncidentGrant, ChatScopePreset, ChatSettings, ChatToolCallFact, ToolOutputPayload } from "./chat.ts"
+import type { ScopePreset } from "./catalog/authorize.ts"
+import type { ChatIncidentGrant, ChatSettings, ChatToolCallFact, ToolOutputPayload } from "./chat.ts"
 import { outputForModel, READ_OUTPUT, trimToolOutput, type BlobSink } from "./chat-fold.ts"
 import type { ChatQuestion } from "./chat-protocol.ts"
 import { ChangesRef, type ChangeSink, type GuardedOp } from "./catalog/execute.ts"
@@ -44,10 +45,8 @@ export const chatOps = (
   grant: ChatIncidentGrant | undefined,
 ): GuardedOp<unknown>[] => {
   if (!catalog || settings.mode !== "agent") return []
-  const ops = opsFor(catalog.ops, { surface: "chat", incident: !!grant }).filter(
-    (op) => op.group !== "story" && !op.effects.spendsModel,
-  )
-  return [...ops, ...catalogDoors(ops, "chat")]
+  const ops = opsFor(catalog.ops, { surface: "codemode", incident: !!grant }).filter((op) => !op.effects.spendsModel)
+  return [...opsFor(ops, { surface: "chat", incident: !!grant }), ...catalogDoors(ops, "chat")]
 }
 
 /** The tool names a run offers for `ops`, as the snapshot and the protocol check read them: the operations' wire names,
@@ -162,7 +161,7 @@ export const chatTools = (spec: {
   readonly changes: ChangeSink
   readonly catalog: ChatCatalog | undefined
   readonly ops: readonly GuardedOp<unknown>[]
-  readonly scope: () => ChatScopePreset
+  readonly scope: () => ScopePreset
   readonly grant: ChatIncidentGrant | undefined
   readonly signal: ChatSignal
   readonly read: (hash: ObjectId) => string | undefined

@@ -2,7 +2,7 @@ import { afterAll, beforeAll, test } from "vite-plus/test"
 import { NodeId, ProductId, StoryId } from "@effect-tavern/runtime/src/ids.ts"
 // Exercise logging through the same observed stream that runs each story.
 process.env.TZ = "UTC"
-import { readFault, ModelError, type Usage } from "@effect-tavern/provider"
+import { fake, readFault, ModelError, type Usage } from "@effect-tavern/provider"
 import {
   Rejected,
   type SessionCommand,
@@ -1015,4 +1015,48 @@ test("sum aggregates optional Usage.reasoning tokens when present and omits when
     ]),
     { input: 35, output: 25, cacheRead: 2, cacheWrite: 1, reasoning: 100 },
   )
+})
+
+test("a free chat records the first run under its assigned id and doctor names it", async () => {
+  const d = join(dir, "chat-log")
+  mkdirSync(d)
+  const data = open(join(d, "tavern.db"))
+  const logbook = openLogbook({ dir: d, level: "quiet" })
+  const lib = library({
+    data,
+    logbook,
+    model: (_, exchange) =>
+      fake(() => {
+        exchange?.({ kind: "request", url: "https://example.test", body: "attempt one" }, "m")
+        exchange?.({ kind: "response", status: 429, error: "busy", ms: 10 }, "m")
+        exchange?.({ kind: "request", url: "https://example.test", body: "attempt two" }, "m")
+        exchange?.({ kind: "response", status: 200, ms: 12 }, "m")
+        return { text: "done" }
+      }),
+  })
+  try {
+    await Effect.runPromise(Stream.runDrain(lib.chats.open({ input: { text: "go" } })))
+    const [row] = lib.chats.list()
+    lib.chats.patch(row.id, { title: "问候" })
+    assert.equal(storyName(d, row.id, "zh"), "自由对话 · 问候")
+    const entry = JSON.parse(readFileSync(join(d, "turns.jsonl"), "utf8"))
+    assert.deepEqual(
+      [entry.story, entry.node, entry.action, entry.end, entry.calls[0].phase],
+      [row.id, 0, "chat", "landed", "chat"],
+    )
+    assert.deepEqual(entry.failedAttempts, [
+      {
+        phase: "chat",
+        model: "m",
+        attempt: 1,
+        url: "https://example.test",
+        requestBody: "attempt one",
+        status: 429,
+        error: "busy",
+        ms: 10,
+      },
+    ])
+  } finally {
+    data.close()
+  }
 })

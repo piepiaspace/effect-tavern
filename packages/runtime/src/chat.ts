@@ -28,19 +28,6 @@ export const ChatSampling = Schema.Struct({
 })
 export type ChatSampling = typeof ChatSampling.Type
 
-/** Catalog authority shared with external MCP clients. */
-export const ChatScopePreset = Schema.Literals(["readonly", "workspace", "admin"])
-export type ChatScopePreset = typeof ChatScopePreset.Type
-
-/** 能力目录（catalog/registry.ts）的工具组：每个 `CatalogOp` 恰属一组。`docs` 内置说明书；`diagnostics` 只读事件单冻结的现场；
- *  `settings` 读玩家配置（路由、帽子、服务商，密钥结构性缺席）并以回执可撤销地修复；`workshop` 制卡、草稿与单次试跑（校验、提示词预览、
- *  polish）；`story` #348 的原子叙事能力。 */
-export const ToolGroup = Schema.Literals(["docs", "diagnostics", "settings", "workshop", "story"])
-export type ToolGroup = typeof ToolGroup.Type
-/** 目录操作的分类，含 QuickJS 的工具入口。 */
-export const ChatToolGroup = Schema.Literals([...ToolGroup.literals, "codeMode"])
-export type ChatToolGroup = typeof ChatToolGroup.Type
-
 /** 宿主持有的排障事件单授权与冻结现场（M2）：绝不放入用户/Agent 可 PATCH 的 ChatSettings（防伪造 conversationId 越权读其他故事），
  *  且在点击「在自由对话中分析」建局瞬间即固化失败调用 seq 与脱敏 requestShape 快照，不受后续重试或 sqlite-calls 200 节点淘汰影响。 */
 export const ChatIncidentGrant = Schema.Struct({
@@ -167,6 +154,7 @@ export const applyChatSettingsPatch = (s: ChatSettings, patch: ChatSettingsPatch
 /** 冻结在每个新生成 ChatTurn 节点上的【解析后实际生效】运行配置快照，支撑同父节点改参分叉 A/B 实验。
  *  注：v35 迁移来的旧历史节点允许缺省 `run`（UI 如实显示历史运行配置未记录，绝不伪造回填）。 */
 export const ChatRunSnapshot = Schema.Struct({
+  autoApply: Schema.optionalKey(Schema.Boolean),
   mode: Schema.optionalKey(ChatMode),
   pack: Schema.optionalKey(PackId),
   provider: ProviderId,
@@ -294,7 +282,9 @@ export const chatStats = (calls: readonly { readonly ms: number; readonly usage:
 })
 
 /** 提取节点全部可见文本（供列表预览与 `sqlite-search.ts` `node_text.prose` 全文索引提取）。 */
-export const chatTurnProse = (turn: Pick<ChatTurn, "steps">): string =>
+export const chatTurnProse = (turn: {
+  readonly steps: readonly { readonly parts: readonly (ChatTextPart | { readonly type: "tool-call" })[] }[]
+}): string =>
   turn.steps
     .flatMap((s) => s.parts)
     .filter((p): p is Extract<ChatTextPart, { type: "text" }> => p.type === "text")

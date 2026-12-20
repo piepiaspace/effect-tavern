@@ -227,6 +227,5 @@ export const recordOp = /* @__PURE__ */ defineOp({
   output: RecordOutput,
   effects: { spendsModel: true },
   tier: "deferred",
-  group: "story",
   run: executeRecord,
 })

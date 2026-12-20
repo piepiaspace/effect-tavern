@@ -13,14 +13,15 @@ import type { NodeId, StoryId } from "@effect-tavern/runtime/src/ids.ts"
 // upstream error is never clipped. Every row is laid out plain and coloured after, so a cut never splits an escape.
 // Meaning never rests on colour: without it the same rows, the same glyphs, no escapes.
 import type { Usage } from "@effect-tavern/provider"
-import type { Event, Phase } from "@effect-tavern/runtime/src/session.ts"
+import type { Event, Phase as StoryPhase } from "@effect-tavern/runtime/src/session.ts"
 import type { Degraded, StageMap } from "@effect-tavern/runtime/src/stage-state.ts"
 import { clip, width, wrap, wrapKept, type Facts, type Lang } from "../term/index.ts"
 import { terminalText } from "../term/screen.ts"
 import type { Reading, Said } from "./body.ts"
 import { words, type Doing } from "./words.ts"
 
-export type Call = Extract<Event, { kind: "call" }>
+export type Phase = StoryPhase | "chat"
+export type Call = Omit<Extract<Event, { kind: "call" }>, "phase"> & { readonly phase: Phase }
 export type End = "landed" | "stopped" | "withdrawn" | "failed"
 /** What a turn is called: its card's title and its story's (the player's, when given). */
 export interface Title {
@@ -140,7 +141,7 @@ const rule = (head: string, groups: readonly (readonly string[])[], cells: numbe
   )
 }
 
-const PIPELINE: readonly Phase[] = ["lookup", "direct", "narrate", "polish", "record"]
+const PIPELINE: readonly Phase[] = ["lookup", "direct", "narrate", "polish", "record", "chat"]
 /** The stages that ran, in pipeline order, by phase id: `narrate record`, `record ×2` when a stage made more than one
  *  call. A call is a request sent (each step of a tool stage is one, each `#n` of the call heads); where no request was
  *  observed, a stage's own call. A pre-check on the decision model is its pill's, not a stage's call. */

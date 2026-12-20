@@ -14,10 +14,9 @@ import {
 import { NodeId } from "@effect-tavern/runtime/src/ids.ts"
 import type { Database } from "bun:sqlite"
 import { Schema } from "effect"
-import { gcSteps } from "./sqlite-queries.ts"
+import { gcSteps, unreachableBeforeWrites } from "./sqlite-queries.ts"
 import { extractNodeText } from "./sqlite-search.ts"
 import { TOOL_REF_SQL } from "./sqlite-tool-refs.ts"
-import { WRITES_SQL } from "./sqlite-writes.ts"
 
 /** The `story` table under `name` (the schema's, and the step's rebuild before it takes the name). */
 export const storyTableSql = (name: string) => `create table if not exists ${name} (
@@ -174,8 +173,6 @@ export function migrateConversations(db: Database) {
     alter table story_v35 rename to story;
     ${STORY_INDEXES_SQL};
     ${TOOL_REF_SQL};
-    ${WRITES_SQL};
-    ${OUTSIDE_TABLE_SQL};
     delete from note_ref where story in (select id from story where kind = 'chat');
     delete from local where card in (${BUILTIN});
     delete from card_media where card in (${BUILTIN});
@@ -184,7 +181,7 @@ export function migrateConversations(db: Database) {
     delete from card where id in (${BUILTIN});
     delete from sqlite_sequence where name = 'story';
     insert into sqlite_sequence (name, seq) select 'story', max(coalesce(max(id), 0), ${mark}) from story;
-    ${gcSteps(64)
+    ${gcSteps(64, unreachableBeforeWrites)
       .map((s) => s.sql)
       .join(";\n")}`)
 }

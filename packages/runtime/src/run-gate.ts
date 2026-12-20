@@ -75,6 +75,7 @@ export interface Attached<Snap, Out, Q> {
   readonly runId: RunId | null
   readonly snapshot: Snap
   readonly asks: readonly OpenAsk<Q>[]
+  readonly detach: () => void
   readonly events: Stream.Stream<Out>
 }
 
@@ -138,11 +139,13 @@ export const makeRunGate = <Cmd, Ev, Snap, Fault, S, Q = never, A = never>(
     Queue.endUnsafe(q)
     if (answers) r.answerers--
   }
-  const subscribe = (r: R, { answers = false }: Subscribing): Stream.Stream<Out> => {
+  const subscribe = (r: R, { answers = false }: Subscribing, first?: Out) => {
     const q = Effect.runSync(Queue.unbounded<Out, Cause.Done>())
     r.subs.set(q, answers)
     if (answers) r.answerers++
-    return Stream.fromQueue(q).pipe(Stream.ensuring(Effect.sync(() => leave(r, q))))
+    if (first) Queue.offerUnsafe(q, first)
+    const detach = () => leave(r, q)
+    return { events: Stream.fromQueue(q).pipe(Stream.ensuring(Effect.sync(detach))), detach }
   }
   const ask = (r: R, question: Q): Effect.Effect<Option.Option<A>> =>
     Effect.suspend(() => {
@@ -214,7 +217,7 @@ export const makeRunGate = <Cmd, Ev, Snap, Fault, S, Q = never, A = never>(
         over: false,
       }
       run = r
-      const events = Stream.concat(Stream.succeed<Out>({ kind: "run", runId: id }), subscribe(r, subscribing))
+      const events = subscribe(r, subscribing, { kind: "run", runId: id }).events
       FiberHandle.setUnsafe(
         handle,
         Effect.runFork(
@@ -262,7 +265,8 @@ export const makeRunGate = <Cmd, Ev, Snap, Fault, S, Q = never, A = never>(
      *  is closed already. Throws `RunOver` when that run is not in flight. */
     answer: (ask: string, answer: A, runId?: RunId): boolean => settle(named(runId), ask, Option.some(answer)),
     /** The live events of the run named (unnamed: the one in flight), from now. Throws `RunOver` when it is not. */
-    follow: (runId?: RunId, subscribing: Subscribing = {}): Stream.Stream<Out> => subscribe(named(runId), subscribing),
+    follow: (runId?: RunId, subscribing: Subscribing = {}): Stream.Stream<Out> =>
+      subscribe(named(runId), subscribing).events,
     /** The snapshot and the open questions, then live events, while a run is in flight; a failure nobody heard, once;
      *  none when idle. */
     attach: (subscribing: Subscribing = {}): Attached<Snap, Out, Q> | undefined => {
@@ -272,13 +276,13 @@ export const makeRunGate = <Cmd, Ev, Snap, Fault, S, Q = never, A = never>(
           runId: r.id,
           snapshot: r.snapshot,
           asks: [...r.asks].map(([ask, { question }]) => ({ ask, question })),
-          events: subscribe(r, subscribing),
+          ...subscribe(r, subscribing),
         }
       const f = failed
       if (!f) return undefined
       failed = undefined
       settled()
-      return { runId: null, snapshot: f.snapshot, asks: [], events: Stream.make(f.fault) }
+      return { runId: null, snapshot: f.snapshot, asks: [], detach: () => {}, events: Stream.make(f.fault) }
     },
     /** Ends any run in flight at once, unwritten as far as it got, when the conversation is being removed. */
     abort: (): void => {

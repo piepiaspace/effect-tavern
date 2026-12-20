@@ -330,7 +330,8 @@ it.effect("fail closed: asked with no one who answers, or stopped while open, an
   Effect.gen(function* () {
     // nobody who answers: a subscriber that only reads (a log, an MCP caller that cannot be asked)
     const t = toy()
-    const reader = t.read(t.gate.begin({ parts: [], ask: "may I?" }))
+    yield* Stream.runHead(t.gate.begin({ parts: [], ask: "may I?" }, { answers: true }))
+    const reader = t.read(t.gate.follow())
     t.release(2)
     const read = yield* reader.done
     assert.deepEqual(read.at(-2), { kind: "asked", answer: null })

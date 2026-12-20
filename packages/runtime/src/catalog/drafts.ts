@@ -8,8 +8,9 @@ import { Clock, Effect, Option, Schema } from "effect"
 import { validateCard } from "../author.ts"
 import { CapabilityError, CodeSandbox } from "../capabilities/env.ts"
 import { CardId, ObjectId } from "../ids.ts"
+import { bundleAssetPaths } from "../media.ts"
 import { defineOp, type OpContext } from "./op.ts"
-import { Change, diffValues, snapshotHash, type ReceiptView } from "./receipt.ts"
+import { assertNoCredentialOverlap, Change, diffValues, snapshotHash, type ReceiptView } from "./receipt.ts"
 import { CardDraft, readTarget, receiptView, replaceTarget, writePorts } from "./writes.ts"
 
 const Diagnostic = Schema.Struct({
@@ -29,7 +30,6 @@ export const cardsReadOp = /* @__PURE__ */ defineOp({
   output: Schema.Struct({ card: Schema.Record(Schema.String, Schema.Json), revision: ObjectId }),
   effects: {},
   tier: "direct",
-  group: "workshop",
   run: ({ card }, ctx) =>
     Effect.gen(function* () {
       const ports = yield* writePorts("cards.read", ctx)
@@ -61,7 +61,6 @@ export const cardsDraftOp = /* @__PURE__ */ defineOp({
   }),
   effects: {},
   tier: "direct",
-  group: "workshop",
   draft: (o) => o.draft?.id,
   run: ({ card: raw, base, summary }, ctx) =>
     Effect.gen(function* () {
@@ -75,6 +74,12 @@ export const cardsDraftOp = /* @__PURE__ */ defineOp({
       const refuse = (path: string, message: string) => problems.push({ rule: "draft", level: "error", path, message })
       const id = card?.id ?? (typeof raw["id"] === "string" ? raw["id"] : undefined)
       const shelved = id === undefined ? undefined : yield* ports.targets.read({ kind: "card", id })
+      yield* assertNoCredentialOverlap("cards.draft", { card: raw, summary }, shelved?.value, false)
+      if (card) {
+        const paths = bundleAssetPaths(card.catalogs)
+        const saved = paths.length && base && shelved && ports.mediaPaths ? yield* ports.mediaPaths(card.id) : []
+        for (const path of paths) if (!saved.includes(path)) refuse("catalogs", `missing media file: ${path}`)
+      }
       if (base && !shelved) refuse("id", `no card ${id} is on the shelf to edit; leave base out to draft a new card`)
       if (base && shelved && snapshotHash(shelved.value) !== base.revision)
         refuse("base.revision", `card ${id} stands at ${snapshotHash(shelved.value)} now: read it again`)
@@ -161,7 +166,10 @@ export const openDraft = (
       const done = yield* replaceTarget(OPEN, ctx, target, draft.base.revision, card, draft.summary)
       receipt = yield* receiptView(ports, done.receipt)
       opened = draft.base.card
-    } else opened = yield* install(card)
+    } else {
+      yield* assertNoCredentialOverlap(OPEN, card, undefined, false)
+      opened = yield* install(card)
+    }
     const at = yield* Clock.currentTimeMillis
     yield* ports.drafts.opened(id, opened, at)
     return { draft: { ...draft, openedAt: at, openedCard: opened }, card: opened, ...(receipt && { receipt }) }

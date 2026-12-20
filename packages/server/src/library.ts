@@ -281,7 +281,7 @@ export const library = ({
   const sandbox = preparePure && runCodeModeEffect ? { preparePure, runCodeMode: runCodeModeEffect } : undefined
   const outside = outsideOf(data)
   const shared = { data, conn, ports, sandbox, logbook }
-  const chats = chatLibrary({ ...shared, ops: chatOps, capacity: sessionCap })
+  const chats = chatLibrary({ ...shared, changes: outside.live, ops: chatOps, capacity: sessionCap })
   const eachTurn = (f: (t: Turn) => Effect.Effect<void>) =>
     Effect.suspend(() =>
       Effect.forEach([...sessions.values()], ({ turn }) => f(turn), { concurrency: "unbounded", discard: true }),
