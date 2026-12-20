@@ -79,6 +79,18 @@ export const validateSetFieldPatches = (
   return { patches: kept, state: compiledState.validate(landed) }
 }
 
+// An unconstrained JSON schema ({}) is treated as a string by some tool adapters.
+const CurrentState = Schema.Union([
+  Schema.JsonObject,
+  Schema.Array(Schema.Json),
+  Schema.String,
+  Schema.Finite,
+  Schema.Boolean,
+  Schema.Null,
+]).annotate({
+  description:
+    'Current state matching stateSpec.schema. Pass the JSON value directly, e.g. {"n":2}, not serialized text.',
+})
 const WorldSource = {
   stateSpec: Schema.optionalKey(StateSpec),
   /** The card's code (`card.logic`): run in the code sandbox the caller provides. */
@@ -90,7 +102,7 @@ const Action = Schema.Struct({ type: Schema.String, payload: Schema.optionalKey(
 
 export const WorldActInput = Schema.Struct({
   ...WorldSource,
-  state: Schema.Json,
+  state: CurrentState,
   action: Action,
   /** The node the act lands on, and how many acts drew a seed there already: the seed is the next one's. */
   node: Schema.Int,
@@ -119,7 +131,11 @@ export const WorldActOutput = Schema.Struct({
 })
 export type WorldActOutput = typeof WorldActOutput.Type
 
-export const WorldPatchInput = Schema.Struct({ ...WorldSource, state: Schema.Json, patches: Schema.Array(JsonPatchOp) })
+export const WorldPatchInput = Schema.Struct({
+  ...WorldSource,
+  state: CurrentState,
+  patches: Schema.Array(JsonPatchOp),
+})
 export type WorldPatchInput = typeof WorldPatchInput.Type
 export const WorldStateOutput = Schema.Struct({
   state: Schema.Json,
@@ -129,7 +145,7 @@ export type WorldStateOutput = typeof WorldStateOutput.Type
 
 export const WorldHoldsInput = Schema.Struct({
   ...WorldSource,
-  state: Schema.Json,
+  state: CurrentState,
   when: Cond,
   events: Schema.optionalKey(Schema.Array(Schema.String)),
 })
@@ -142,7 +158,7 @@ export const WorldStoryInput = Schema.Struct({
   storybook: StorybookSpec,
   /** The knots active so far; the storybook's start knots when absent. */
   activeKnots: Schema.optionalKey(Schema.Array(KnotId)),
-  state: Schema.Json,
+  state: CurrentState,
   events: Schema.optionalKey(Schema.Array(Schema.String)),
 })
 export type WorldStoryInput = typeof WorldStoryInput.Type
@@ -286,11 +302,22 @@ export const storyIn = (
 
 /** An operation over the world its request names. */
 const named =
-  <I extends { readonly stateSpec?: StateSpec; readonly logic?: string }, A>(
+  <I extends { readonly stateSpec?: StateSpec; readonly logic?: string; readonly state: Schema.Json }, A>(
     op: (world: CompiledWorld, input: Over<I>) => Effect.Effect<A, CapabilityError>,
   ) =>
   (input: I): Effect.Effect<A, CapabilityError> =>
-    Effect.flatMap(compileWorld(input), (world) => op(world, input))
+    Effect.gen(function* () {
+      const world = yield* compileWorld(input)
+      if (input.stateSpec)
+        yield* world.compiled
+          .validateEffect(input.state)
+          .pipe(
+            Effect.mapError(
+              (e) => new CapabilityError({ capability: "world", code: "rejected", message: `state: ${e.message}` }),
+            ),
+          )
+      return yield* op(world, input)
+    })
 
 export const worldActOp = /* @__PURE__ */ defineOp({
   name: "world.act",

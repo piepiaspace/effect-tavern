@@ -89,8 +89,11 @@ test("a door takes a card-sized body, and its calls come at the cadence the call
   const { handler } = tavern({ data: open(":memory:") })
   // a state over the 1 MiB other routes take: a card's world is as large as a card
   const big = await post(handler, "world.holds", {
-    stateSpec,
-    state: { hp: 0, lore: "x".repeat(2 << 20) },
+    stateSpec: {
+      ...stateSpec,
+      schema: { ...stateSpec.schema, properties: { ...stateSpec.schema.properties, notes: { type: "string" } } },
+    },
+    state: { hp: 0, notes: "x".repeat(2 << 20) },
     when: { path: "state.hp", op: "lte", value: 0 },
   })
   assert.equal(big.status, 200, await big.clone().text())

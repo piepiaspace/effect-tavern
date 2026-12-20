@@ -48,6 +48,23 @@ export const mapSchemaChildren = (
   return out
 }
 
+/** Some Chat Completions gateways reject recursive tool parameters. Describe the first
+ * occurrence in full and leave recursive children to the operation's original decoder. */
+export const inlineToolRefs = (schema: Record<string, unknown>): Record<string, unknown> => {
+  if (!schema.$defs) return schema
+  const visit = (node: unknown, path: Set<string>): unknown => {
+    if (!isRecord(node)) return node
+    const { $ref, $defs: _defs, ...rest } = node
+    const siblings = mapSchemaChildren(rest, (child) => visit(child, path))
+    if (typeof $ref !== "string") return siblings
+    const target = resolveJsonRef(schema, $ref)?.target
+    if (!isRecord(target)) return { ...siblings, $ref }
+    if (path.has($ref)) return { description: "Repeat the enclosing schema here.", ...siblings }
+    return { ...(visit(target, new Set([...path, $ref])) as Record<string, unknown>), ...siblings }
+  }
+  return visit(schema, new Set()) as Record<string, unknown>
+}
+
 const eachSchemaChild = (
   node: Record<string, unknown>,
   visit: (child: unknown, key: string, subKey?: string | number) => void,

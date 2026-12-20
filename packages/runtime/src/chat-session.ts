@@ -321,6 +321,7 @@ export const makeChatSession = ({
         say(change)
       }
       const tools = yield* chatTools({
+        format: p.model.format,
         catalog,
         ops: p.ops,
         changes: { announce: (changes) => Effect.sync(() => emit({ kind: "changed", changes })) },

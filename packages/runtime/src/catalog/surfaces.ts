@@ -2,11 +2,13 @@
 // tool and its call result, a tool for the conversation's tool loop, Code Mode's `host.*` declarations and the bridge
 // calls behind them, a WebMCP descriptor. A surface frames; the call itself is execute.ts, the same guard and the same
 // schemas everywhere.
+import type { Format } from "@effect-tavern/provider/src/url.ts"
 import type { ToolResult } from "@effect-tavern/provider/src/tool-result.ts"
 import { jsonTool, type LoopTool } from "@effect-tavern/provider/src/tools.ts"
 import { Effect, Schema, SchemaAST, SchemaRepresentation } from "effect"
 import { CapabilityError } from "../capabilities/env.ts"
 import type { HostTools } from "../sandbox/policy.ts"
+import { inlineToolRefs } from "../partial-json-schema.ts"
 import { renderTsType } from "../state-schema.ts"
 import type { CallContext } from "./authorize.ts"
 import { execute, type Executed, type GuardedOp } from "./execute.ts"
@@ -127,6 +129,7 @@ export const mcpCallResult = (outcome: Executed | CapabilityError): McpCallToolR
 export const loopTools = <R>(
   ops: readonly GuardedOp<R>[],
   call: Omit<CallContext, "callId" | "surface">,
+  format: Format,
 ): Effect.Effect<Readonly<Record<string, LoopTool>>, never, R> =>
   Effect.map(Effect.context<R>(), (context) =>
     Object.fromEntries(
@@ -134,7 +137,8 @@ export const loopTools = <R>(
         wireToolName(op.name),
         jsonTool({
           description: op.description,
-          inputSchema: toolInputSchema(op),
+          inputSchema:
+            format === "openai-compatible" ? (inlineToolRefs(toolInputSchema(op)) as JsonSchema) : toolInputSchema(op),
           execute: (input, { toolCallId }) =>
             Effect.provideContext(
               execute<R>(op, input, { ...call, surface: "chat", callId: toolCallId }).pipe(

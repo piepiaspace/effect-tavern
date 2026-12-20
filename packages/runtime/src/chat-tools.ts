@@ -3,6 +3,7 @@
 // (catalog/authorize.ts) with the scope read at that moment and a person asked through the run's gate; the
 // conversation's own paging tool, which reads a kept-apart output back by its hash; and the trimmer every result passes
 // before anything keeps it, so the trace, the events, the node and the model's next request all hold one form.
+import type { Format } from "@effect-tavern/provider/src/url.ts"
 import type { ToolCallRequest, ToolTrace } from "@effect-tavern/provider/src/tool-events.ts"
 import type { ToolResult } from "@effect-tavern/provider/src/tool-result.ts"
 import { loopTool, type LoopTool } from "@effect-tavern/provider/src/tools.ts"
@@ -157,6 +158,7 @@ const approvalsOf = (ask: ChatSignal["ask"]): Approvals => ({
 /** A run's tools: `ops` guarded under the scope `scope` reads at each call and the grant, asking
  *  through `signal`; and the paging tool over `read`. */
 export const chatTools = (spec: {
+  readonly format: Format
   readonly changes: ChangeSink
   readonly catalog: ChatCatalog | undefined
   readonly ops: readonly GuardedOp<unknown>[]
@@ -167,13 +169,17 @@ export const chatTools = (spec: {
 }): Effect.Effect<Readonly<Record<string, LoopTool>>> =>
   !spec.catalog || !spec.ops.length
     ? Effect.succeed({})
-    : loopTools<unknown>(spec.ops, {
-        authority: { kind: "scope", scope: Effect.sync(spec.scope) },
-        approvals: approvalsOf(spec.signal.ask),
-        ports: spec.catalog.ports,
-        ...(spec.grant && { incident: spec.grant }),
-        ...(spec.catalog.conversation !== undefined && { conversation: spec.catalog.conversation }),
-      }).pipe(
+    : loopTools<unknown>(
+        spec.ops,
+        {
+          authority: { kind: "scope", scope: Effect.sync(spec.scope) },
+          approvals: approvalsOf(spec.signal.ask),
+          ports: spec.catalog.ports,
+          ...(spec.grant && { incident: spec.grant }),
+          ...(spec.catalog.conversation !== undefined && { conversation: spec.catalog.conversation }),
+        },
+        spec.format,
+      ).pipe(
         Effect.map((tools) => ({ ...tools, [READ_OUTPUT]: readOutputTool(spec.read) })),
         Effect.provideService(ChangesRef, spec.changes),
         Effect.provideContext(spec.catalog.services ?? (Context.empty() as Context.Context<unknown>)),

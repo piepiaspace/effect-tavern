@@ -143,14 +143,62 @@ describe("the surfaces", () => {
     expect(d).toContain("/** Search Effect Tavern's own manual")
   })
 
+  it.effect("keeps recursive world tools callable on Chat Completions without weakening their decoder", () =>
+    Effect.gen(function* () {
+      const world = [ops["world.act"], ops["world.holds"], ops["world.story"]]
+      const context = { authority: owner.authority, ports: {} }
+      const tools = yield* loopTools(world, context, "openai-compatible")
+      const native = yield* loopTools(world, context, "anthropic")
+      for (const op of world) {
+        const name = wireToolName(op.name)
+        const schema = (tool: (typeof tools)[string]) => (tool.inputSchema as { jsonSchema: unknown }).jsonSchema
+        expect(JSON.stringify(schema(tools[name]))).not.toContain("$ref")
+        expect(schema(native[name])).toEqual(mcpTool(op).inputSchema)
+        expect(JSON.stringify(schema(native[name]))).toContain("$ref")
+      }
+      const result = yield* runTool(
+        tools.world_holds,
+        { state: {}, when: { all: [{ not: 42 }] } },
+        {
+          step: 0,
+          maxSteps: 2,
+          signal: new AbortController().signal,
+          toolCallId: "invalid",
+        },
+      )
+      expect(result).toMatchObject({ ok: false, code: "rejected" })
+      const checkState = (state: Schema.Json) =>
+        runTool(
+          tools.world_holds,
+          {
+            stateSpec: {
+              schema: { type: "object", properties: { n: { type: "integer" } }, required: ["n"] },
+              initial: { n: 2 },
+            },
+            state,
+            when: { all: [{ path: "n", is: 2 }, { not: { path: "n", is: 3 } }] },
+          },
+          { step: 0, maxSteps: 2, signal: new AbortController().signal, toolCallId: "state" },
+        )
+      const serialized = yield* checkState('{"n":2}')
+      const direct = yield* checkState({ n: 2 })
+      expect(serialized).toMatchObject({ ok: false, code: "rejected" })
+      expect(direct).toMatchObject({ ok: true, value: { holds: true } })
+    }),
+  )
+
   it.effect("hands the tool loop provider-safe tools that decode, guard, run and encode, and never fail", () =>
     Effect.gen(function* () {
       const runs = { n: 0 }
       const op = probe({}, runs)
-      const tools = yield* loopTools<never>([op, { ...probe({ mutatesAsset: true }, runs), name: "cards.write" }], {
-        authority: { kind: "scope", scope: Effect.succeed("readonly") },
-        ports: {},
-      })
+      const tools = yield* loopTools<never>(
+        [op, { ...probe({ mutatesAsset: true }, runs), name: "cards.write" }],
+        {
+          authority: { kind: "scope", scope: Effect.succeed("readonly") },
+          ports: {},
+        },
+        "openai-compatible",
+      )
       expect(Object.keys(tools)).toEqual(["cards_probe", "cards_write"])
       const context = { step: 0, maxSteps: 1, signal: new AbortController().signal }
       const good = yield* runTool(tools["cards_probe"], { n: 2 }, { ...context, toolCallId: "t1" })
