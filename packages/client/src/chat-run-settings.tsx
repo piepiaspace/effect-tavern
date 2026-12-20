@@ -1,14 +1,20 @@
 import { EFFORTS } from "./effort.ts"
 // A new conversation keeps its choices on the tab. Later changes apply to the next turn or retry.
-import type { ChatSettings, ChatSettingsPatch, ChatToolGroup } from "@effect-tavern/runtime/src/chat.ts"
+import type {
+  ChatScopePreset,
+  ChatSettings,
+  ChatSettingsPatch,
+  ChatToolGroup,
+} from "@effect-tavern/runtime/src/chat.ts"
 import type { ChatInherited } from "@effect-tavern/runtime/src/chat-protocol.ts"
 import { createMemo, createSignal, For, Show } from "solid-js"
+import { Radio, RadioGroup } from "@ui-sdk/solid/radio"
 import { read } from "./bridge.ts"
 import { entryOf, chatConflicts, inheritedHere, offeredGroups } from "./chat-settings-view.ts"
 import { change, draftSettings, held, setDraftSettings } from "./chat-state.ts"
 import { modelOptions, pairKey, pairLabel, pairOf, hatOptions } from "./connections.ts"
-import { dialogHandle, Drawer, Menu, Modal, Segment, Switch } from "./controls.tsx"
-import { Close, Edit } from "./icons.tsx"
+import { dialogHandle, Drawer, Menu, Modal, Switch } from "./controls.tsx"
+import { Close, Edit, Eye, Write, Key } from "./icons.tsx"
 import { hats, nameTable, providers, routing } from "./library.ts"
 import { activeOf, tabs } from "./tab-state.ts"
 import { notify } from "./toast.ts"
@@ -125,8 +131,10 @@ const Body = (props: { retry: (() => void) | undefined }) => {
     return match ? t("chat.effectiveEffort", { level: t(match[1]) }) : t("chat.inheritEffort")
   }
   const pairs = createMemo(() => modelOptions(ps(), names().names))
-  const groups = createMemo(() => offeredGroups(h()?.grant !== undefined))
-  const conflicts = createMemo(() => chatConflicts(settings(), inherited(), ps(), hatList(), h()?.grant !== undefined))
+  const granted = createMemo(() => h()?.grant !== undefined)
+  const groups = createMemo(() => offeredGroups(granted()))
+  const conflicts = createMemo(() => chatConflicts(settings(), inherited(), ps(), hatList(), granted()))
+  const scope = () => settings().scope ?? "readonly"
   const tools = () => settings().enabledToolGroups ?? []
   const flipGroup = (g: ChatToolGroup) =>
     patch({ enabledToolGroups: tools().includes(g) ? tools().filter((x) => x !== g) : [...tools(), g] })
@@ -182,20 +190,37 @@ const Body = (props: { retry: (() => void) | undefined }) => {
           value={settings().sampling?.stopSequences?.join("\n") ?? ""}
           save={(v) => save({ sampling: { ...settings().sampling, stopSequences: v.split("\n").filter(Boolean) } })}
         />
-        <div class="chat-setting flex-wrap">
-          <h4>{t("chat.set.tools")}</h4>
-          <Segment
-            small
-            label={t("chat.set.scope")}
-            value={settings().scope ?? "readonly"}
-            options={[
-              { value: "readonly", label: t("chat.scope.readonly") },
-              { value: "workspace", label: t("chat.scope.workspace") },
-              { value: "admin", label: t("chat.scope.admin") },
-            ]}
-            onPick={(v) => patch({ scope: v === "readonly" ? null : v })}
-          />
-        </div>
+        <h4>{t("chat.toolAccess")}</h4>
+        <RadioGroup<ChatScopePreset>
+          class="chat-access"
+          aria-label={t("chat.set.scope")}
+          value={scope()}
+          loop={false}
+          onValueChange={(v) => patch({ scope: v === "readonly" ? null : v })}
+        >
+          <Radio value="readonly">
+            <span>
+              <Eye aria-hidden="true" />
+            </span>
+            {t("chat.scope.readonly")}
+          </Radio>
+          <Radio value="workspace">
+            <span>
+              <Write aria-hidden="true" />
+            </span>
+            {t("chat.createAccess")}
+          </Radio>
+          <Radio value="admin">
+            <span>
+              <Key aria-hidden="true" />
+            </span>
+            {t("chat.scope.admin")}
+          </Radio>
+        </RadioGroup>
+        <p class="chat-access-note" aria-live="polite">
+          {t(`chat.access.${scope()}`)}
+        </p>
+        <h4>{t("chat.set.tools")}</h4>
         <div class="chat-groups">
           <For each={groups()}>
             {(g) => (

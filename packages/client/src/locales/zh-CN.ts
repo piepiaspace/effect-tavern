@@ -182,6 +182,13 @@ const zh = {
       story: "叙事能力",
       codeMode: "代码模式",
     },
+    toolAccess: "工具权限",
+    createAccess: "创作",
+    access: {
+      readonly: "可查阅，不能修改。调用模型或联网前询问。",
+      workspace: "可试跑模型，修改前询问，不能删除。",
+      admin: "可直接修改、联网和读取私密对话，删除前询问。",
+    },
     scope: {
       readonly: "只读",
       workspace: "工作区",

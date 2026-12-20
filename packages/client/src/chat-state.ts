@@ -72,9 +72,10 @@ export const chatRows = Atom.make<readonly ChatRow[]>([]).pipe(Atom.keepAlive)
 export const running = Atom.make((get) => get(live) !== null || get(outgoing) !== null)
 
 /** The tree as the reader draws it: root to head. */
+const activeLog = Atom.make((get) => get(held)?.log)
 export const line = Atom.make((get) => {
-  const h = get(held)
-  return h ? L.path(h.log) : []
+  const log = get(activeLog)
+  return log ? L.path(log) : []
 })
 
 // ───────── Drafts ─────────

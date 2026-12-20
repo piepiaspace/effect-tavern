@@ -183,6 +183,13 @@ const en: Dict = {
       story: "Narrate",
       codeMode: "Code mode",
     },
+    toolAccess: "Tool access",
+    createAccess: "Create",
+    access: {
+      readonly: "No edits. Ask before using a model or the network.",
+      workspace: "Run models freely. Ask before edits. No deletions.",
+      admin: "Edit, go online and read private chats directly. Ask before deleting.",
+    },
     scope: {
       readonly: "Read only",
       workspace: "Workspace",

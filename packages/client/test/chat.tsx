@@ -110,6 +110,22 @@ runBrowserFixture(async ({ check, post }) => {
   )
   button(t("chat.runSettings"))!.click()
   await quiet()
+  const levels = document.querySelectorAll<HTMLButtonElement>('.chat-access [role="radio"]')
+  check(levels.length === 3 && levels[1].getAttribute("aria-checked") === "true", "creative scope selected")
+  const groups = registry.get(held)?.settings.enabledToolGroups
+  levels[0].click()
+  await quiet()
+  check(
+    !registry.get(held)?.settings.scope && levels[0].getAttribute("aria-checked") === "true",
+    "read only restores default",
+  )
+  levels[1].click()
+  await quiet()
+  check(
+    registry.get(held)?.settings.scope === "workspace" &&
+      registry.get(held)?.settings.enabledToolGroups?.join() === groups?.join(),
+    "scope preserves selected tools",
+  )
   const drawer = document.querySelector(".chat-settings-body")
   check(drawer && drawer.scrollWidth <= drawer.clientWidth, "settings fit a phone")
   await resize(1280)

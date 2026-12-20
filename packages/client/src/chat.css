@@ -458,6 +458,60 @@ main.chat-flow {
   font-size: var(--text-footnote);
   color: var(--ink-3);
 }
+.chat-access {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  [role="radio"] {
+    position: relative;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: var(--space-1);
+    font-size: var(--text-footnote);
+    color: var(--ink-2);
+    border-radius: var(--radius);
+    & ~ [role="radio"]::before {
+      content: "";
+      position: absolute;
+      top: calc(var(--control) / 2);
+      height: 2px;
+      left: calc(-50% + var(--control) / 2 + var(--space-1));
+      width: calc(100% - var(--control) - var(--space-2));
+      background: var(--alpha-2);
+    }
+    > span {
+      display: grid;
+      place-items: center;
+      width: var(--control);
+      height: var(--control);
+      border-radius: 50%;
+      background: var(--alpha-1);
+      svg {
+        width: var(--icon);
+        height: var(--icon);
+      }
+    }
+    &[aria-checked="true"] {
+      font-weight: 600;
+      color: var(--ink);
+      > span {
+        background: var(--primary);
+        color: var(--primary-ink);
+      }
+    }
+    &[aria-checked="true"]::before,
+    &:has(~ [aria-checked="true"])::before {
+      background: var(--ink);
+    }
+  }
+}
+.chat-access-note {
+  font-size: var(--text-footnote);
+  color: var(--ink-2);
+  text-align: center;
+  margin: 0;
+  min-height: 2lh;
+}
 .chat-groups {
   background: var(--alpha-1);
   border-radius: var(--radius);
