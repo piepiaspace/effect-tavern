@@ -84,6 +84,7 @@ test("a chat is created with its first node, lives beside the stories, and keeps
         updated: chat.updated,
         turns: 1,
         last: { text: "你好" },
+        first: { text: "你好" },
       })
       assert.deepEqual(node, { ...first, id: 0, parent: null })
       // apart: a chat is no story, a story no chat
@@ -137,6 +138,11 @@ test("a chat is created with its first node, lives beside the stories, and keeps
       assert.deepEqual(L.snapshot(L.hold(data.chatStore(chat.id)).log), L.snapshot(h.log))
       assert.deepEqual(Object.keys(data.calls(chat.id).list()), ["0"])
       assert.deepEqual(data.chats.get(chat.id)?.turns, 2)
+      // its last line follows the head; its first is the line it opened on, the name it keeps as it grows
+      assert.deepEqual(
+        [data.chats.get(chat.id)?.first, data.chats.get(chat.id)?.last],
+        [{ text: "你好" }, { text: "读一下日志" }],
+      )
       const bogus = ObjectId.make("0".repeat(64))
       for (const read of [
         (hs: ObjectId[]) => data.chats.blobs(chat.id, hs),

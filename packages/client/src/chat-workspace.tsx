@@ -12,8 +12,10 @@ import { arranged, kindLabel, matches, preview, turnLabel, type Hit } from "./st
 import { activeOf, page, tabs } from "./tab-state.ts"
 import { t } from "./i18n.ts"
 
-/** What a conversation is called in a list: its title, else its last line, else that it has none yet. */
-export const chatName = (r: Pick<ChatRow, "title" | "last">): string => r.title ?? preview(r) ?? t("chat.untitled")
+/** What a conversation is called: the player's title, else the first line of what opened it (the same name however
+ *  long it grows), else that it has none yet. */
+export const chatName = (r: Pick<ChatRow, "title" | "first">): string =>
+  r.title ?? preview({ last: r.first })?.split("\n", 1)[0] ?? t("chat.untitled")
 
 export const ChatEntry = (props: { onPick: (go: () => unknown) => void }) => {
   const rows = read(chatRows)

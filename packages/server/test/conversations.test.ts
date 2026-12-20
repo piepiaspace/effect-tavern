@@ -145,6 +145,7 @@ test("v34 -> v35: the built-in card's stories become free chats node for node; a
         updated: 2,
         turns: 3,
         last: { text: "继续讲" },
+        first: { text: "你好", note: "轻声地说" },
       })
       assert.equal(data.stories.get(StoryId.make(2)), undefined) // a chat never opens as a story
       const log = data.chatStore(StoryId.make(2)).read()!

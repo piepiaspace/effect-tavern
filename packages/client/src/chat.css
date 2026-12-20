@@ -162,6 +162,10 @@
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
+    /* a name is a handle, not the line it came from: a long one is cut well short of the keys */
+    button {
+      max-width: min(100%, 28rem);
+    }
   }
   .icon[aria-pressed="true"] {
     color: var(--ink);

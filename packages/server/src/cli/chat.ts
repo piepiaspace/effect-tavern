@@ -268,7 +268,7 @@ export const chatCommand = <R>(world: World, hosted: Hosted<R>) => {
                 : rows
                     .map(
                       (r) =>
-                        `${r.id}\t${r.starred ? "★" : ""}\t${r.title ?? r.last?.text.slice(0, 40) ?? ""}\t${r.turns} turns${r.busy ? "\tbusy" : ""}\n`,
+                        `${r.id}\t${r.starred ? "★" : ""}\t${r.title ?? r.first?.text.slice(0, 40) ?? ""}\t${r.turns} turns${r.busy ? "\tbusy" : ""}\n`,
                     )
                     .join(""),
             )

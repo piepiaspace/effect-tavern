@@ -19,7 +19,7 @@ export const STORY_LIST_BY_ID = `${STORY_LIST_COLS} and s.id = ?`
 /** One story row constrained to a card (uses `story` PK). */
 export const STORY_LIST_BY_CARD_AND_ID = `${STORY_LIST_COLS} and s.id = ? and s.card = ?`
 const CHAT_LIST_COLS =
-  "select s.id, s.title, s.starred, s.chat, s.updated, s.turns, s.last_input as last, json_extract(s.chat_grant, '$.conversationId') as grantStory, json_extract(s.chat_grant, '$.nodeId') as grantNode from story s where s.kind = 'chat'"
+  "select s.id, s.title, s.starred, s.chat, s.updated, s.turns, s.last_input as last, (select json_extract(n.json, '$.input') from node n join node_text x on x.story = n.story and x.node = n.id where n.story = s.id and x.is_turn = 1 order by n.id limit 1) as first, json_extract(s.chat_grant, '$.conversationId') as grantStory, json_extract(s.chat_grant, '$.nodeId') as grantNode from story s where s.kind = 'chat'"
 /** All free chats in display order (uses `story_kind_updated`). */
 export const CHAT_LIST = `${CHAT_LIST_COLS} order by s.updated desc, s.id desc`
 /** One free chat's row by primary key. */

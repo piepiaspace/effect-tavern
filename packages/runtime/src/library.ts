@@ -122,7 +122,8 @@ export interface StoredStory {
   last: Input | null
 }
 /** A free chat's row: its run settings as the panel edits them now (chat.ts `ChatSettings`), never a card, a pack, a
- *  persona or a stage policy. `turns` and `last` are its head line's, as a story's. */
+ *  persona or a stage policy. `turns` and `last` are its head line's, as a story's; `first` is the earliest line it
+ *  still holds, on whatever branch: what it is called until the player names it, so the name holds as it grows. */
 export interface StoredChat {
   kind: "chat"
   id: StoryId
@@ -133,6 +134,7 @@ export interface StoredChat {
   updated: number
   turns: number
   last: ChatInput | null
+  first: ChatInput | null
   /** The failed story call it was opened on (chat.ts `ChatIncidentGrant`), by the conversation and the node; null when
    *  it was opened by a line. What the grant froze is the timeline's, never the list's. */
   incident: { conversation: StoryId; node: NodeId } | null

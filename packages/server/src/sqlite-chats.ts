@@ -46,6 +46,7 @@ const chatRow = (r: Row): StoredChat => ({
   updated: r["updated"] as number,
   turns: r["turns"] as number,
   last: r["last"] ? (JSON.parse(r["last"] as string) as ChatInput) : null,
+  first: r["first"] ? (JSON.parse(r["first"] as string) as ChatInput) : null,
   incident:
     r["grantStory"] == null
       ? null
