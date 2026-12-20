@@ -46,6 +46,20 @@ const fixtures = () => {
     group: "workshop",
     run: ({ mark }) => Effect.sync(() => (stamped.push(mark), { stamped: mark })),
   })
+  const broken = defineOp({
+    name: "docs.broken",
+    title: "Unavailable",
+    description: "Storage defect",
+    input: Schema.Struct({}),
+    output: Schema.String,
+    effects: {},
+    tier: "direct",
+    group: "docs",
+    run: () =>
+      Effect.sync(() => {
+        throw new Error("missing table")
+      }),
+  })
   const dump = defineOp({
     name: "docs.dump",
     title: "Dump the log",
@@ -68,7 +82,7 @@ const fixtures = () => {
     group: "docs",
     run: () => Deferred.succeed(started, undefined).pipe(Effect.andThen(Effect.never)),
   })
-  const tools: ChatCatalog = { ops: [...catalog, ...([stamp, dump, hold] as readonly AnyOp[])], ports: {} }
+  const tools: ChatCatalog = { ops: [...catalog, ...([stamp, dump, hold, broken] as readonly AnyOp[])], ports: {} }
   return { tools, stamped, started }
 }
 
@@ -133,6 +147,18 @@ export const chatToolScenarios = (where: string, open: (settings: ChatSettings) 
     return { gate, read }
   }
   const asked = (seen: readonly ChatFrame[]) => seen.find((e) => e.kind === "ask")
+
+  it.effect(`${where}: a tool defect settles the node and permits the next turn`, () =>
+    Effect.gen(function* () {
+      const m = scripted((_, n) => (n === 0 ? call("docs_broken", {}, "bad") : { text: "OK" }))
+      const { S } = session({ enabledToolGroups: ["docs"] }, m.model)
+      const result = yield* Effect.exit(send(S, "Test"))
+      assert.equal(result._tag, "Failure")
+      assert.equal(node(S, 0).status, "failed")
+      yield* send(S, "Next")
+      assert.equal(node(S, 1).status, "generated")
+    }),
+  )
 
   it.effect(`${where}: the manual searched, then the answer; each step's request filed as a call of the node`, () =>
     Effect.gen(function* () {

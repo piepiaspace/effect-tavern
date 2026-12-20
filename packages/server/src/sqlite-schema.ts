@@ -73,6 +73,8 @@ const steps: readonly UpgradeStep[] = [
   // catalog's write receipts and card drafts, and
   // what outside agents may do
   { run: migrateConversations, rebuilds: true },
+  // Early v35 libraries already had conversations but predated receipts, drafts and outside permissions.
+  { run: (db) => db.exec(`${WRITES_SQL}; ${OUTSIDE_TABLE_SQL};`) },
 ]
 
 export const latest = baseline + steps.length

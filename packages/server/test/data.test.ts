@@ -342,6 +342,32 @@ test("Hot open reads only user_version and refuses newer libraries", () => {
   }
 })
 
+test("an early v35 library gains receipts, drafts and outside permissions without rebuilding conversations", () => {
+  const dir = mkdtempSync(join(tmpdir(), "tavern-v35-"))
+  const file = join(dir, "tavern.db")
+  try {
+    const seed = open(file)
+    const card = library({ data: seed }).cards.create("Kept").id
+    const story = seed.stories.create(card)
+    seed.close()
+    const db = new Database(file)
+    db.exec("drop table mutation_receipt; drop table card_draft; drop table outside; pragma user_version=35")
+    db.close()
+    open(file).close()
+    const check = new Database(file)
+    try {
+      for (const table of ["mutation_receipt", "card_draft", "outside"])
+        assert.deepEqual(check.query("select * from " + table).all(), [])
+      assert.deepEqual(check.query("select card from story where id=?").get(story), { card })
+      assert.deepEqual(check.query("pragma foreign_key_check").all(), [])
+    } finally {
+      check.close()
+    }
+  } finally {
+    rmSync(dir, { recursive: true, force: true })
+  }
+})
+
 test("v0.35.0 (user_version 32) library upgrades cleanly to latest", () => {
   const dir = mkdtempSync(join(tmpdir(), "tavern-v32-upgrade-"))
   const file = join(dir, "tavern.db")

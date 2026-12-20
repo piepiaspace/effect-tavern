@@ -306,8 +306,7 @@ export const makeChatSession = ({
             outcome = e.outcome
         }
       }
-      // A user Stop keeps the partial turn. On removal or shutdown the store may already be gone.
-      // Surviving pending nodes are recovered on open, including after a hard fiber interruption.
+      // Stop keeps partial output. Abort leaves recovery to the next open because the store may be gone.
       const settle = (status: ChatTurnStatus, o: { fault?: Fault; error?: ModelError } = {}) => {
         if (signal.aborted?.()) return
         if (open) {
@@ -365,7 +364,11 @@ export const makeChatSession = ({
       // a failure after a Stop is the Stop's
       if (signal.stopped()) return settle("stopped")
       const found = Cause.findErrorOption(exit.cause)
-      if (found._tag === "None") return yield* Effect.failCause(exit.cause)
+      if (found._tag === "None") {
+        // A defective tool still ends this turn. An interrupted owner may already have lost its store.
+        if (!Cause.hasInterruptsOnly(exit.cause)) settle("failed", { fault: readFault(Cause.squash(exit.cause)) })
+        return yield* Effect.failCause(exit.cause)
+      }
       const error = found.value.cause instanceof ModelError ? found.value.cause : undefined
       // a filter that cut the reply short keeps what it wrote: truncated
       if (error && finish?.reason === "content-filter") return settle("truncated", { fault: cutOff() })
