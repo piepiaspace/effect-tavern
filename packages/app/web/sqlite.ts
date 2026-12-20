@@ -3,17 +3,10 @@
 // no request body, and MyGo's own patch leaves synchronous requests alone, so the body goes ahead through its bridge
 // (putBody, as that patch does) and the request names it in X-MyGo-Body.
 import { InvalidRequest } from "../../server/src/errors.ts"
+import { toBase64 } from "./base64.ts"
 
 type Param = string | number | bigint | null | boolean
 const android = (globalThis as { mygoAndroid?: { putBody(id: string, base64: string): void } }).mygoAndroid
-
-const base64 = (bytes: Uint8Array): string => {
-  const native = (bytes as { toBase64?: () => string }).toBase64
-  if (native) return native.call(bytes)
-  let s = ""
-  for (let i = 0; i < bytes.length; i += 0x8000) s += String.fromCharCode(...bytes.subarray(i, i + 0x8000))
-  return btoa(s)
-}
 
 type Step = { sql: string; required?: string; params?: Param[]; mode: "exec" | "run" | "rows" }
 const call = (body: Step | { mode: "batch"; steps: Step[] }): any => {
@@ -24,7 +17,7 @@ const call = (body: Step | { mode: "batch"; steps: Step[] }): any => {
   )
   if (android) {
     const id = Date.now().toString(36) + Math.random().toString(36).slice(2)
-    android.putBody(id, base64(new TextEncoder().encode(text)))
+    android.putBody(id, toBase64(new TextEncoder().encode(text)))
     x.setRequestHeader("X-MyGo-Body", id)
     x.send()
   } else x.send(text)

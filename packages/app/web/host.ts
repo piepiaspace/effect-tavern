@@ -5,7 +5,7 @@
 import { fetch as go } from "@mygo-plugins/fetch"
 import YAML from "yaml"
 // the seam's shape is the client's to declare: this side only has to fit it
-import type { Appearance, Host, LocalePick, UpdatePrefs, UpdateState } from "../../client/src/host.ts"
+import type { Appearance, Host, LocalePick, LoopbackState, UpdatePrefs, UpdateState } from "../../client/src/host.ts"
 
 const g = globalThis as Record<string, unknown>
 g["process"] ??= {
@@ -149,5 +149,12 @@ const tavernHost: Host = {
   },
   recovered,
   insetsHandled,
+  // the desktop's loopback for outside agents (loopback.go); the page's side of its requests is loopback.ts
+  loopback: {
+    state: () => ask<LoopbackState>("Host.LoopbackState"),
+    setEnabled: (on) => ask<LoopbackState>("Host.SetLoopbackEnabled", on),
+    setPort: (port) => ask<LoopbackState>("Host.SetLoopbackPort", port),
+    renewToken: () => ask<LoopbackState>("Host.RenewLoopbackToken"),
+  },
 }
 g["tavernHost"] = tavernHost

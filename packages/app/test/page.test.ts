@@ -78,6 +78,12 @@ type PageHost = {
   active: { now(): boolean; on(listener: (active: boolean) => void): () => void }
   recovered: boolean
   insetsHandled?: boolean
+  loopback?: {
+    state(): Promise<unknown>
+    setEnabled(on: boolean): Promise<unknown>
+    setPort(port: number): Promise<unknown>
+    renewToken(): Promise<unknown>
+  }
 }
 /** An element of the stand-in document: what failure.ts builds its notice from. */
 type Shown = { id: string; role?: string; text: string }
@@ -92,12 +98,21 @@ class WebKitRequest extends Request {
   }
 }
 
+/** The desktop loopback as the page meets it (loopback_bridge.go): the inbox each load opens, and the answers it gives. */
+type Loopback = {
+  inboxes: { push(m: unknown): void }[]
+  answers: { id: string; head: { status: number }; body: { sent: string[]; closed: boolean } }[]
+  /** settles as an answer's body is closed whole */
+  answered: ReturnType<typeof Promise.withResolvers<void>>
+}
 /** MyGo's runtime in the page: its fetch plugin (`plugin:fetch.Fetch`) in-memory, streaming chunks through `Channel`
- *  as Go's `net/http` does; Go's bound `Host` methods, recorded; and the window's active state with its event. */
+ *  as Go's `net/http` does; Go's bound `Host` methods, recorded; the window's active state with its event; and the
+ *  loopback's inbox and answers. */
 const makeMyGo = (
   outbound: OutboundCall[],
   asked: HostCall[],
   window: { active: boolean; told: Set<(a: boolean) => void> },
+  loopback: Loopback,
 ) => ({
   get windowActive() {
     return window.active
@@ -116,13 +131,14 @@ const makeMyGo = (
     assert.equal(event, "mygo:locale")
     return () => {}
   },
-  channel() {
+  channel(onmessage?: (v: unknown) => void) {
     const items: unknown[] = []
     const waiters: Array<(r: IteratorResult<unknown>) => void> = []
     let closed = false
     return {
       push(v: unknown) {
         if (closed) return
+        if (onmessage) return onmessage(v)
         const w = waiters.shift()
         if (w) w({ value: v, done: false })
         else items.push(v)
@@ -146,7 +162,25 @@ const makeMyGo = (
       },
     }
   },
+  source() {
+    const body = { sent: [] as string[], closed: false }
+    return Object.assign(body, {
+      send: async (v: string) => void body.sent.push(v),
+      close: () => {
+        body.closed = true
+        loopback.answered.resolve()
+      },
+    })
+  },
+  async callWith(method: string, [id, head, body]: [string, { status: number }, Loopback["answers"][0]["body"]]) {
+    assert.equal(method, "Host.AnswerLoopback")
+    loopback.answers.push({ id, head, body })
+  },
   async call(method: string, req: OutboundCall, parts: { push(v: unknown): void; end(): void }, ...rest: unknown[]) {
+    if (method === "Host.ServeLoopback") {
+      loopback.inboxes.push(req as unknown as Loopback["inboxes"][0])
+      return new Promise(() => {}) // open for as long as the page is
+    }
     if (method.startsWith("Host.")) {
       asked.push([method, ...[req, parts, ...rest].filter((a) => a !== undefined)])
       if (method === "Host.Appearance") return "dark"
@@ -275,6 +309,7 @@ const verifyOrigin = async (schemeOrigin: string, locationOrigin = new URL(`${sc
 
   const outbound: OutboundCall[] = []
   const asked: HostCall[] = []
+  const loopback: Loopback = { inboxes: [], answers: [], answered: Promise.withResolvers() }
   const window = { active: true, told: new Set<(a: boolean) => void>() }
   /** What Go's /__save answers the next export with (save.go), and what the page posted to it. */
   let saveAnswer: () => Response = () => Response.json({ saved: true })
@@ -338,7 +373,7 @@ const verifyOrigin = async (schemeOrigin: string, locationOrigin = new URL(`${sc
       location: { href: `${schemeOrigin}/${o.search ?? ""}`, origin: locationOrigin },
       navigator: { userAgent: "Mozilla/5.0 AppleWebKit/605.1.15", languages: o.languages },
       XMLHttpRequest: o.xhr ?? XMLHttpRequest,
-      mygo: makeMyGo(outbound, asked, window),
+      mygo: makeMyGo(outbound, asked, window, loopback),
       document: {
         getElementById: (id: string) => shown.find((s) => s.id === id) ?? null,
         createElement: element,
@@ -996,7 +1031,31 @@ const verifyOrigin = async (schemeOrigin: string, locationOrigin = new URL(`${sc
 
   // a plain load is no recovery; the load Go makes after the page's process ended is marked in its address
   assert.equal(tavernHost.recovered, false)
+  const opened = loopback.inboxes.length
   assert.equal(load({ search: "?recovered=1" }).host.recovered, true)
+
+  // The desktop loopback: every load opens its inbox once, the reloaded page too, and a request on it runs through
+  // that page's own server. Go's door lets /mcp alone in; here the inbox is driven directly, to a route there is.
+  assert.equal(loopback.inboxes.length, opened + 1)
+  loopback.inboxes.at(-1)!.push({ kind: "request", id: "7", method: "GET", target: "/host", headers: [] })
+  await loopback.answered.promise
+  const [hosted] = loopback.answers.splice(0)
+  const hostedBody = hosted.body.sent.map((s) => Buffer.from(s, "base64").toString()).join("")
+  assert.deepEqual([hosted.id, hosted.head.status, JSON.parse(hostedBody).page], ["7", 200, true])
+  // the settings' loopback is Go's, by name
+  for (const call of [
+    () => tavernHost.loopback!.state(),
+    () => tavernHost.loopback!.setEnabled(true),
+    () => tavernHost.loopback!.setPort(0),
+    () => tavernHost.loopback!.renewToken(),
+  ])
+    await call()
+  assert.deepEqual(asked.splice(0), [
+    ["Host.LoopbackState"],
+    ["Host.SetLoopbackEnabled", true],
+    ["Host.SetLoopbackPort", 0],
+    ["Host.RenewLoopbackToken"],
+  ])
 
   // A library that cannot be opened: the player is told in the page, in the interface's language, with the error as
   // it came, and every /api request fails with it. Nothing of this shows on a load that started.
