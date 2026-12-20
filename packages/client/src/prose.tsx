@@ -140,6 +140,18 @@ const inline = (n: PhrasingContent): JSX.Element => {
 /** Blocks in a row. */
 const run = (ns: readonly RootContent[]): JSX.Element => (ns.length ? ns.map((c) => block(c)) : undefined)
 
+/** Blocks in a row, their text counted from the reveal's start. */
+const runAll = (ns: readonly RootContent[], reveal?: RevealState): JSX.Element => {
+  if (!reveal) return run(ns)
+  const prev = activeWalk
+  activeWalk = { offset: 0, reveal }
+  try {
+    return run(ns)
+  } finally {
+    activeWalk = prev
+  }
+}
+
 /** One block whose text starts at the `at`th character of the reveal's count. */
 const runAt = (n: RootContent, at: number, reveal?: RevealState): JSX.Element => {
   if (!reveal) return block(n)
@@ -299,12 +311,21 @@ const LiveBlock = (props: { text: string; open?: boolean; last: boolean }) => {
     },
     { equals: (a, b) => a.length === b.length && a.every((x, i) => x === b[i]) },
   )
+  // Prose alone is one expression, one source for whatever draws the page: a long story is hundreds of these blocks.
+  // Only a block that holds a fence draws node by node.
+  const fenced = createMemo(() => nodes().some((n) => n.type === "code"))
   return (
-    <Show when={nodes().length} fallback={block({ type: "paragraph", children: [] })}>
-      <For each={nodes()} keyed={false}>
-        {(n, i) => <LiveNode node={n()} at={offsets()[i] ?? 0} reveal={reveal()} live={!!props.open && props.last} />}
-      </For>
-    </Show>
+    <>
+      {fenced() ? (
+        <For each={nodes()} keyed={false}>
+          {(n, i) => <LiveNode node={n()} at={offsets()[i] ?? 0} reveal={reveal()} live={!!props.open && props.last} />}
+        </For>
+      ) : nodes().length ? (
+        runAll(nodes(), reveal())
+      ) : (
+        block({ type: "paragraph", children: [] })
+      )}
+    </>
   )
 }
 
