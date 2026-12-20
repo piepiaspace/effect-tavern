@@ -14,6 +14,7 @@
 @import "./tailwind.css";
 @import "./tokens.css" layer(tokens);
 @import "./reader.css" layer(components);
+@import "./code.css" layer(components);
 @import "./chrome.css" layer(components);
 @import "./inspector.css" layer(components);
 @import "./timeline.css" layer(components);

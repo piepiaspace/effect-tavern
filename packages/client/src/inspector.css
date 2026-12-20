@@ -284,8 +284,7 @@
 }
 
 /* ── Trace chain & detail ── */
-.trace .kids,
-.chat-chain > .kids {
+.trace .kids {
   border-inline-start: var(--hairline) solid var(--line-strong);
 }
 .trace {

@@ -2,14 +2,18 @@ import type { ReceiptStanding } from "@effect-tavern/runtime/src/catalog/receipt
 import type { PlannedWrite } from "@effect-tavern/runtime/src/catalog/writes.ts"
 import type { ChatLiveToolCall } from "@effect-tavern/runtime/src/chat-protocol.ts"
 import { Button } from "@ui-sdk/solid/button"
-import { createEffect, createMemo, createSignal, For, Show } from "solid-js"
+import { createEffect, createMemo, createSignal, Match, Show, Switch } from "solid-js"
 import { registry } from "./atom.ts"
 import { editCard } from "./pages.ts"
 import { activeOf, tabs } from "./tab-state.ts"
 import { fetchCards, undoReceipt } from "./wire.ts"
 import { readReceipt, readDraft, applyDraft } from "./chat-wire.ts"
 import { answer, type Ask } from "./chat-state.ts"
-import { shown } from "./chat-view.ts"
+import { describe } from "./chat-activity.ts"
+import { Changes, changesOf, type Change } from "./chat-diff.tsx"
+import { named, ToolIcon, useNames } from "./chat-trace.tsx"
+import { Code } from "./code.tsx"
+import { outline } from "./outline.ts"
 import { ask, Drawer } from "./controls.tsx"
 import { t } from "./i18n.ts"
 import { Caret, Close } from "./icons.tsx"
@@ -17,57 +21,28 @@ import { cards, hats, packs, personas, providers, routing } from "./library.ts"
 
 import { notify } from "./toast.ts"
 
-const targetLabel = (kind: PlannedWrite["target"]["kind"]) => {
-  switch (kind) {
-    case "persona":
-      return t("settings.personas")
-    case "provider":
-      return t("settings.providers")
-    case "routing":
-      return t("settings.routing")
-    case "pack":
-      return t("settings.packs")
-    case "hat":
-      return t("settings.templates")
-    case "card":
-      return t("settings.cards")
-  }
-}
-
+/** A planned write: what it is for, and each value it changes. */
 export const Write = (props: { plan: PlannedWrite }) => (
-  <div class="plan" data-selectable>
-    <strong>{props.plan.summary}</strong>
-    <dl>
-      <For each={props.plan.changes}>
-        {(change) => (
-          <div>
-            <dt>
-              {targetLabel(props.plan.target.kind)} {props.plan.target.id}
-              {change.path}
-            </dt>
-            <dd>
-              <Show when={change.from !== undefined}>
-                <del>{JSON.stringify(change.from)}</del>
-              </Show>
-              <Show when={change.to !== undefined}>
-                <ins>{JSON.stringify(change.to)}</ins>
-              </Show>
-            </dd>
-          </div>
-        )}
-      </For>
-    </dl>
+  <div class="plan">
+    <p data-selectable>{props.plan.summary}</p>
+    <Changes changes={changesOf(props.plan.changes)} />
   </div>
 )
 
-export const ApprovalCard = (props: { ask: Ask }) => {
+/** A call held for the player's word. It says the call as its row in the trace does, why the conversation asks, and
+ *  what would change; set aside, it is one key that brings it back. Escape on the card declines. */
+export const ApprovalCard = (props: { ask: Ask; call?: ChatLiveToolCall }) => {
   const [sent, setSent] = createSignal(false)
   const [folded, setFolded] = createSignal(false)
+  const names = useNames()
   const question = () => props.ask.question
   // The catalog validates the input before asking. Only config.apply carries a PlannedWrite.
   const plan = () => question().op === "config.apply" && (question().input as PlannedWrite)
-  const title = () =>
-    plan() ? t("chain.approveSettings") : question().op === "receipts.undo" ? t("chat.undo") : question().title
+  const line = createMemo(() =>
+    describe({ name: props.call?.name ?? question().op.replace(".", "_"), input: question().input }, names),
+  )
+  const known = () => line().verb !== "trace.tool"
+  const title = () => (known() ? t(line().verb) : question().title)
   const reply = (approve: boolean) => {
     if (sent()) return
     setSent(true)
@@ -97,8 +72,13 @@ export const ApprovalCard = (props: { ask: Ask }) => {
           </Button>
         }
       >
-        <div class="row">
+        <div class="row title">
+          <span class="glyph">
+            <ToolIcon name={props.call?.name ?? question().op.replace(".", "_")} />
+          </span>
           <strong>{title()}</strong>
+          <Show when={known() && named(line())}>{(what) => <span class="what">{what()}</span>}</Show>
+          <span class="spacer" />
           <Button class="icon sm" aria-label={t("chain.minimize")} onClick={() => setFolded(true)}>
             <Caret />
           </Button>
@@ -109,22 +89,12 @@ export const ApprovalCard = (props: { ask: Ask }) => {
         <Show
           when={plan()}
           fallback={
-            <pre class="io" data-selectable>
-              {shown(question().input)}
-            </pre>
+            <Show when={question().input !== null && Object.keys(question().input as object).length}>
+              <Code class="io" chrome={false} lang="yaml" text={outline(question().input)} />
+            </Show>
           }
         >
-          {(p) => (
-            <>
-              <Write plan={p()} />
-              <details>
-                <summary>{t("chat.toolInput")}</summary>
-                <pre class="io" data-selectable>
-                  {shown(question().input)}
-                </pre>
-              </details>
-            </>
-          )}
+          {(p) => <Write plan={p()} />}
         </Show>
         <div class="row choices">
           <Button class="btn sm deny" disabled={sent()} onClick={() => reply(false)}>
@@ -184,50 +154,70 @@ export const ReceiptCard = (props: Artifact) => {
       return () => ctl.abort()
     },
   )
+  const plan = () => props.call.input as Partial<PlannedWrite>
+  const names = useNames()
+  const line = createMemo(() => describe({ name: "config_apply", input: props.call.input }, names))
   return (
-    <div class="chat-receipt">
-      <span data-selectable>{summary() ?? (props.call.input as Partial<PlannedWrite>).summary}</span>
-      <Show when={state() === "undoable"}>
-        <Button class="btn sm ghost self-start" pendingAnnouncement={t("common.loading")} onClick={undo}>
-          {t("chat.undo")}
-        </Button>
-      </Show>
-      <Show when={state() === "failed"}>
-        <Button class="btn sm ghost" onClick={reload}>
-          {t("common.retry")}
-        </Button>
-      </Show>
-      <Show when={state() === "conflict"}>
-        <span>{t("chain.changed")}</span>
-      </Show>
-      <Show when={state() === "undone"}>
-        <span>{t("chat.undone")}</span>
-      </Show>
-      <Show when={state() === "missing"}>
-        <span>{t("chain.unavailable")}</span>
-      </Show>
+    <div class="chat-receipt" data-standing={state()}>
+      <div class="row title">
+        <span class="glyph">
+          <ToolIcon name="config_apply" />
+        </span>
+        <strong data-selectable>{named(line()) ?? t(line().verb)}</strong>
+        <span class="spacer" />
+        <Switch>
+          <Match when={state() === "undoable"}>
+            <Button class="btn sm ghost" pendingAnnouncement={t("common.loading")} onClick={undo}>
+              {t("chat.undo")}
+            </Button>
+          </Match>
+          <Match when={state() === "failed"}>
+            <Button class="btn sm ghost" onClick={reload}>
+              {t("common.retry")}
+            </Button>
+          </Match>
+          <Match when={state() === "conflict"}>
+            <span class="state">{t("chain.changed")}</span>
+          </Match>
+          <Match when={state() === "undone"}>
+            <span class="state">{t("chat.undone")}</span>
+          </Match>
+          <Match when={state() === "missing"}>
+            <span class="state">{t("chain.unavailable")}</span>
+          </Match>
+        </Switch>
+      </div>
+      <p data-selectable>{summary() ?? plan().summary}</p>
+      <Changes changes={changesOf(plan().changes)} />
     </div>
   )
 }
 
+type Preview = { changes: readonly Change[]; card: unknown }
 export const DraftCard = (props: Artifact) => {
-  const [preview, setPreview] = createSignal<string>()
+  const [preview, setPreview] = createSignal<Preview>()
   const load = async () => {
     try {
       const view = await readDraft(props.id)
-      setPreview(shown(view.changes?.length ? view.changes : view.card))
+      setPreview({ changes: changesOf(view.changes), card: view.card })
     } catch {
       notify.error(t("common.loadFailed"))
     }
   }
   // The draft body can be stored apart, but even then the validated input is on the call.
-  const input = () => props.call.input as { summary: string; card: { title?: string; id: string } }
+  const input = () => props.call.input as { summary: string; card: { title?: string; id: string }; base?: unknown }
   const title = () => input().card.title || input().card.id || t("chain.draft")
   return (
     <div class="chat-draft">
-      <strong data-selectable>{title()}</strong>
+      <div class="row title">
+        <span class="glyph">
+          <ToolIcon name="cards_draft" />
+        </span>
+        <strong data-selectable>{title()}</strong>
+        <span class="state">{t(input().base ? "trace.editCard" : "trace.newCard")}</span>
+      </div>
       <p data-selectable>{input().summary}</p>
-      <div class="row">
+      <div class="row choices">
         <Button class="btn sm ghost preview" pendingAnnouncement={t("common.loading")} onClick={load}>
           {t("chain.preview")}
         </Button>
@@ -242,7 +232,13 @@ export const DraftCard = (props: Artifact) => {
           </Button>
         </div>
         <div class="drawer-body scroller draft-preview">
-          <pre data-selectable>{preview()}</pre>
+          <Show when={preview()}>
+            {(p) => (
+              <Show when={p().changes.length} fallback={<Code chrome={false} lang="yaml" text={outline(p().card)} />}>
+                <Changes changes={p().changes} />
+              </Show>
+            )}
+          </Show>
         </div>
       </Drawer>
     </div>

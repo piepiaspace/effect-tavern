@@ -217,7 +217,7 @@ main.chat-flow {
     white-space: nowrap;
   }
 }
-:is(.chat-tool, .chat-ask, .chat-calls) .io {
+.chat-calls .io {
   margin: 0;
   max-height: 24rem;
   overflow: auto;
@@ -505,20 +505,22 @@ main.chat-flow {
   }
 }
 
-.chat-chain,
-.chat-tool {
+/* The agent's work (#352). One line stands for it: the run's status while it runs, its summary after. Opened, it is
+   the trace: a row a call, said as a sentence, its state in the row's own look; a row opens onto what the call read
+   or wrote. Tonal steps and whitespace only; the one rule is the rail the trace hangs from. */
+.chat-chain {
   min-width: 0;
   font-size: var(--text-footnote);
   > .head {
     display: inline-flex;
     align-items: center;
     gap: var(--space-2);
+    max-width: 100%;
     min-height: var(--control-sm);
+    color: var(--ink-3);
     @media (pointer: coarse) {
       min-height: var(--control);
     }
-    max-width: 100%;
-    color: var(--ink-3);
     @media (hover: hover) {
       &:hover {
         color: var(--ink);
@@ -527,150 +529,434 @@ main.chat-flow {
     &:focus-visible {
       color: var(--ink);
     }
-    .caret {
+    > .caret {
       flex: none;
       width: 12px;
       height: 12px;
       transition: rotate var(--dur-2) var(--ease);
     }
-    &[aria-expanded="true"] .caret {
+    &[aria-expanded="true"] > .caret {
       rotate: 180deg;
     }
+    .summary {
+      font-variant-numeric: tabular-nums;
+    }
+  }
+  > .kids {
+    position: relative;
+    display: flex;
+    flex-direction: column;
+    margin-block: var(--space-1) var(--space-3);
   }
 }
 .chat-status {
+  min-width: 0;
   min-height: var(--control-sm);
   font-size: var(--text-footnote);
   color: var(--ink-2);
-}
-.chat-chain > .kids {
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-2);
-  margin-block-start: var(--space-1);
-  margin-inline-start: var(--space-2);
-  padding-inline-start: var(--space-3);
-  color: var(--ink-2);
-}
-.chat-think,
-.draft-preview pre,
-.chat-tool .error {
-  white-space: pre-wrap;
-  overflow-wrap: anywhere;
+  .what {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    color: var(--ink-3);
+  }
 }
 .chat-tool {
+  min-width: 0;
+  > .head {
+    display: flex;
+    align-items: center;
+    gap: var(--space-2);
+    width: calc(100% + var(--space-3));
+    min-height: 28px;
+    margin-inline-start: calc(var(--space-2) * -1);
+    padding-inline: var(--space-2) var(--space-1);
+    border-radius: var(--radius);
+    text-align: start;
+    color: var(--ink-3);
+    @media (pointer: coarse) {
+      min-height: var(--control);
+    }
+    @media (hover: hover) {
+      &:hover {
+        background: var(--alpha-1);
+      }
+    }
+  }
+  .glyph {
+    position: relative;
+    flex: none;
+    display: grid;
+    place-items: center;
+    width: var(--icon-sm);
+    height: var(--icon-sm);
+    svg {
+      grid-area: 1 / 1;
+      width: 14px;
+      height: 14px;
+      transition:
+        opacity var(--dur-2) var(--ease),
+        rotate var(--dur-2) var(--ease);
+    }
+    .caret {
+      width: 12px;
+      height: 12px;
+      opacity: 0;
+      rotate: -90deg;
+    }
+  }
+  > .head:is(:focus-visible, [aria-expanded="true"]) .glyph {
+    svg:not(.caret) {
+      opacity: 0;
+    }
+    .caret {
+      opacity: 1;
+    }
+  }
+  @media (hover: hover) {
+    > .head:hover .glyph {
+      svg:not(.caret) {
+        opacity: 0;
+      }
+      .caret {
+        opacity: 1;
+      }
+    }
+  }
+  > .head[aria-expanded="true"] .caret {
+    rotate: 0deg;
+  }
   .name {
+    flex: none;
     color: var(--ink-2);
-    text-overflow: ellipsis;
+    font-weight: 500;
+  }
+  .what {
+    flex: 0 1 auto;
+    min-width: 0;
     overflow: hidden;
+    text-overflow: ellipsis;
     white-space: nowrap;
   }
-  .state {
+  .state,
+  .took {
     flex: none;
+    max-width: 45%;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    font-size: var(--text-caption);
+    font-variant-numeric: tabular-nums;
   }
-  .body {
-    strong {
-      font-weight: 500;
-      color: var(--ink-2);
-      overflow-wrap: anywhere;
-    }
+  .state {
+    margin-inline-start: auto;
+  }
+  .state + .took {
+    margin-inline-start: 0;
+  }
+  .took:not(.state + .took) {
+    margin-inline-start: auto;
+  }
+  &:is([data-status="failed"], [data-amiss]) .state {
+    color: var(--warn);
+  }
+  &:is([data-status="denied"], [data-status="aborted"]) :is(.name, .what) {
+    color: var(--ink-3);
+    text-decoration: line-through;
+  }
+  &.chat-thought .what {
+    color: var(--ink-3);
+  }
+  > .body {
     display: flex;
     flex-direction: column;
-    align-items: flex-start;
-    gap: var(--space-1);
-    color: var(--ink-3);
-    font-size: var(--text-caption);
+    align-items: stretch;
+    gap: var(--space-2);
+    padding: var(--space-1) 0 var(--space-3) calc(var(--icon-sm) + var(--space-2));
+    color: var(--ink-2);
+    font-size: var(--text-footnote);
+    &:empty {
+      display: none;
+    }
     p {
       margin: 0;
     }
-    .io {
-      align-self: stretch;
-      color: var(--ink-2);
+    > .btn {
+      align-self: flex-start;
     }
   }
   .error {
     color: var(--warn);
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
   }
 }
+:is(.chat-tool, .chat-ask) .io {
+  --code-cap: 24rem;
+  font-size: var(--text-caption);
+}
+.chat-think {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  color: var(--ink-2);
+  line-height: 1.6;
+}
+/* What the model said along the way, and a manual page a call read: prose at the trace's size. */
+.chat-aside,
+.chat-tool .doc {
+  --text-prose: var(--text-footnote);
+  --leading-prose: 1.6;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  color: var(--ink-2);
+}
+:is(.chat-aside, .chat-tool .doc) table {
+  font-size: inherit;
+}
+/* an aside sits in the rows' text column, under their words and not their icons, at a reading measure */
+.chat-aside {
+  max-width: 64ch;
+  padding-block: var(--space-2);
+  padding-inline-start: calc(var(--icon-sm) + var(--space-2));
+}
+.chat-tool .doc {
+  max-height: 24rem;
+  overflow: auto;
+  overscroll-behavior: contain;
+  padding: var(--space-3) var(--space-4);
+  border-radius: var(--radius);
+  background: var(--alpha-1);
+}
+.chat-tool :is(.hits, .findings) {
+  margin: 0;
+  padding: 0;
+  list-style: "";
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  max-height: 24rem;
+  overflow: auto;
+  overscroll-behavior: contain;
+  li {
+    min-width: 0;
+    overflow-wrap: anywhere;
+  }
+  strong {
+    font-weight: 500;
+    color: var(--ink);
+  }
+  .where {
+    margin-inline-start: var(--space-2);
+    color: var(--ink-3);
+  }
+  p {
+    display: -webkit-box;
+    -webkit-line-clamp: 2;
+    -webkit-box-orient: vertical;
+    overflow: hidden;
+    color: var(--ink-3);
+  }
+}
+.chat-tool .findings li {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: var(--space-half) var(--space-2);
+  &[data-level="error"] > span {
+    color: var(--warn);
+  }
+  p {
+    flex-basis: 100%;
+  }
+}
+
+/* A write's changes: the path, then the value it had and the value it gets. */
+.changes {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  font-size: var(--text-footnote);
+  &:empty {
+    display: none;
+  }
+  .change {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    gap: var(--space-1) var(--space-3);
+    min-width: 0;
+  }
+  .path {
+    color: var(--ink-3);
+    overflow-wrap: anywhere;
+    span + span::before {
+      content: "›";
+      margin-inline: var(--space-1);
+      opacity: 0.6;
+    }
+  }
+  .values {
+    display: inline-flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    gap: var(--space-1) var(--space-2);
+    min-width: 0;
+    overflow-wrap: anywhere;
+  }
+  :is(ins, del) {
+    padding: 0 var(--space-1);
+    border-radius: var(--radius-sm);
+    text-decoration: none;
+    font-variant-numeric: tabular-nums;
+  }
+  del {
+    color: var(--ink-3);
+    background: var(--danger-soft);
+    text-decoration: line-through;
+  }
+  ins {
+    color: var(--ink);
+    background: var(--ok-wash);
+  }
+  .tally {
+    display: inline-flex;
+    gap: var(--space-2);
+    font-size: var(--text-caption);
+    :is(ins, del) {
+      padding: 0;
+      background: none;
+      text-decoration: none;
+    }
+    ins {
+      color: var(--ok);
+    }
+    del {
+      color: var(--danger);
+    }
+  }
+  .lines {
+    flex-basis: 100%;
+    margin: 0;
+    max-height: 20rem;
+    overflow: auto;
+    overscroll-behavior: contain;
+    padding-block: var(--space-2);
+    border-radius: var(--radius);
+    background: var(--alpha-1);
+    font-size: var(--text-caption);
+    line-height: 1.6;
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+    span {
+      display: block;
+      padding-inline: var(--space-3);
+    }
+    .add {
+      background: var(--ok-wash);
+    }
+    .del {
+      color: var(--ink-2);
+      background: var(--danger-soft);
+    }
+    .gap {
+      color: var(--ink-3);
+    }
+  }
+}
+
+/* What the work asks of the player and what it left behind: a question, a change, a draft. */
 .chat-ask,
-.chat-draft {
+.chat-draft,
+.chat-receipt {
   padding: var(--space-3) var(--space-4);
   background: var(--alpha-1);
   border-radius: var(--radius-card);
   display: flex;
   flex-direction: column;
-  gap: var(--space-1);
+  gap: var(--space-2);
+  min-width: 0;
   overflow-wrap: anywhere;
-  &.gate-stub {
-    align-self: flex-start;
-    background: none;
-    padding: 0;
-  }
-  strong {
-    font-weight: 600;
-  }
-  p,
-  summary {
+  font-size: var(--text-body);
+  p {
     margin: 0;
     font-size: var(--text-footnote);
     color: var(--ink-2);
   }
+  .row {
+    display: flex;
+    align-items: center;
+    gap: var(--space-2);
+    min-width: 0;
+  }
+  .title {
+    min-height: var(--control-sm);
+    strong {
+      font-weight: 600;
+      min-width: 0;
+    }
+    .glyph {
+      flex: none;
+      display: grid;
+      place-items: center;
+      color: var(--ink-2);
+      svg {
+        width: var(--icon-sm);
+        height: var(--icon-sm);
+      }
+    }
+    .what {
+      min-width: 0;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+      color: var(--ink-2);
+    }
+    .spacer {
+      flex: 1;
+    }
+  }
+  .state {
+    flex: none;
+    font-size: var(--text-footnote);
+    color: var(--ink-3);
+  }
+  .choices {
+    justify-content: flex-end;
+    flex-wrap: wrap;
+  }
+  .plan {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-2);
+  }
   @media (pointer: coarse) {
-    button {
+    .btn {
       min-height: var(--control);
       padding-inline: var(--space-3);
     }
   }
-  .row {
-    display: flex;
-    gap: var(--space-2);
-    align-items: center;
-    justify-content: space-between;
-    flex-wrap: wrap;
-  }
-  .choices,
-  &.chat-draft > .row {
-    margin-top: var(--space-2);
-    justify-content: flex-end;
-  }
-  .plan {
-    font-size: var(--text-footnote);
-    margin-block: var(--space-2);
-    dl {
-      margin: var(--space-2) 0 0;
-      max-height: 40dvh;
-      overflow: auto;
-    }
-    dt {
-      color: var(--ink-2);
-    }
-    dd {
-      margin: 0;
-      display: flex;
-      flex-wrap: wrap;
-      gap: var(--space-2);
-    }
-    del {
-      color: var(--ink-3);
-    }
-    ins {
-      text-decoration: none;
-    }
+}
+.chat-ask {
+  background: var(--surface-2);
+  box-shadow:
+    var(--shadow-1),
+    inset 0 0 0 1px var(--line);
+  &.gate-stub {
+    align-self: flex-start;
+    background: none;
+    box-shadow: none;
+    padding: 0;
   }
 }
-.chat-receipt {
-  display: flex;
-  align-items: baseline;
-  flex-wrap: wrap;
-  column-gap: var(--space-2);
-  font-size: var(--text-footnote);
-  color: var(--ink-3);
-  > span:first-child {
+.chat-receipt:is([data-standing="undone"], [data-standing="missing"]) {
+  strong {
     color: var(--ink-2);
-    overflow-wrap: anywhere;
+  }
+  .changes {
+    opacity: 0.55;
   }
 }
-.draft-preview pre {
-  margin: 0;
+.draft-preview {
   font-size: var(--text-footnote);
 }

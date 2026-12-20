@@ -89,6 +89,7 @@ test("An anchored box names an anchor that exists: without one it falls to the v
 const DIVIDER_EXEMPT_CSS = new Set(["reader.css", "inspector.css"])
 const MONO_EXEMPT_CSS = new Set([
   "appearance.css", // hex color code input & token swatches
+  "code.css", // fenced code blocks (code.tsx)
   "controls.css", // .mono utility for <code>/<pre>/diagnostic views
   "inspector.css", // developer trace & JSON viewer
   "prompt-tree.css", // developer prompt tree inspector

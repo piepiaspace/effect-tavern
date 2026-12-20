@@ -125,9 +125,9 @@ runBrowserFixture(async ({ check }) => {
   raise()
   head().click()
   await frame()
-  element(history + " .chat-tool > .head").click()
+  for (const row of document.querySelectorAll<HTMLElement>(history + " .chat-tool > .head")) row.click()
   await frame()
-  for (const selector of [".said", ".chat-think", ".io", ".chat-failure"]) {
+  for (const selector of [".said", ".chat-think", ".io pre", ".chat-failure"]) {
     const target = element(history + " " + selector)
     check(target && getComputedStyle(target).userSelect === "text", selector + " is selectable")
   }

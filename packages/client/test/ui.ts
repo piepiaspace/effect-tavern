@@ -334,6 +334,10 @@ const fixtures: FixtureEntry[] = [
   ["test/outside.tsx", () => "MCP permissions, approvals, focus, live changes and chat actions"],
   ["test/controls.tsx", (s) => `the controls and dialogs answer the agent bridge, ${s.length} still on the page`],
   [
+    "test/code.tsx",
+    () => "fenced code highlights, scrolls in its block, copies by its name and holds while it streams",
+  ],
+  [
     "test/checkpoint-editors.tsx",
     () => "editor saves, conflicts and checkpoint recovery agree with SQLite",
     [],

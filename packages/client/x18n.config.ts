@@ -2,7 +2,8 @@
 // no code reads, a key en.ts lacks, a `{hole}` the English drops, a glossary term rendered another way. Our own
 // `t()` has no preset, so the `{name}` placeholder syntax is declared here (without it placeholder-mismatch is a
 // no-op; a counted hole `{n|node|nodes}` is the placeholder `n`), and hard-string detection is told what is not a word: selectors, icon paths, HTTP verbs, storage keys,
-// the shader in dust.ts, the rule DSL of phrase.ts (and / or / not are the card's grammar, not the chrome's).
+// the shader in dust.ts, the rule DSL of phrase.ts (and / or / not are the card's grammar, not the chrome's), the
+// language names and keyword tables of highlight.ts (the code's words, not the chrome's).
 const braces = {
   id: "braces",
   example: "{name}",
@@ -26,7 +27,7 @@ export default {
     // phases, the card page's spec rows, the shelf query's facet words, the refused rows' and URLs' sentences by code,
     // what the shelf or a card library refused by code and a library card's key by its state, the workshop's notice
     // by why a save did not go through, a failed turn's words by its fault code, the theme key's name by
-    // its pick):
+    // its pick, what a tool call did and came back with by its tool):
     // used, though no call names them
     keysInUse: [
       "writing.kind*",
@@ -73,6 +74,7 @@ export default {
       "updater.disabled*",
       "updater.error*",
       "updater.installAnyway",
+      "trace.*",
     ],
   },
   plugins: [{ name: "tavern", placeholders: [braces] }],
@@ -163,6 +165,7 @@ export default {
     ignoreByFile: {
       "src/dust.ts": ["/.*/"],
       "src/phrase.ts": ["/.*/"],
+      "src/highlight.ts": ["/.*/"],
       "src/probe.ts": ["no probe"],
       // transport failures, not words of the chrome: a body that is not JSON, a response with no stream
       "src/response.ts": ["/invalid JSON/"],

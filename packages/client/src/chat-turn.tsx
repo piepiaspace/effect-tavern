@@ -279,15 +279,18 @@ export const TurnView = (props: {
             >
               <Copy />
             </button>
-            <button
-              type="button"
-              class="icon"
-              aria-label={t("chat.calls")}
-              disabled={!props.turn.run}
-              onClick={() => openCalls(id())}
-            >
-              <Probe />
-            </button>
+            {/* An agent turn is read through its trace; the requests as sent are the playground's instrument. */}
+            <Show when={props.turn.run?.mode !== "agent"}>
+              <button
+                type="button"
+                class="icon"
+                aria-label={t("chat.calls")}
+                disabled={!props.turn.run}
+                onClick={() => openCalls(id())}
+              >
+                <Probe />
+              </button>
+            </Show>
             <Tip
               label={t("chat.drop")}
               class="icon"

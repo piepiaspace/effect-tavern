@@ -1,12 +1,7 @@
 // What the free chat's reader shows of a turn, as plain data (#352): the run snapshot as rows a person compares (two
 // versions of one turn side by side, the rows that differ marked), a tool's payload as text, a question's risk in
 // words. No DOM here: chat-turn.tsx and chat-compare.tsx draw it, and the tests read it.
-import {
-  chatTurnProse,
-  type ChatRunSnapshot,
-  type ChatTurn,
-  type ToolOutputPayload,
-} from "@effect-tavern/runtime/src/chat.ts"
+import { chatTurnProse, type ChatRunSnapshot, type ChatTurn } from "@effect-tavern/runtime/src/chat.ts"
 import type { ChatLiveTurn, ChatFailure } from "@effect-tavern/runtime/src/chat-protocol.ts"
 import { connectionCodes, type Fault } from "@effect-tavern/provider/src/fault.ts"
 import { t, type Key } from "./i18n.ts"
@@ -93,10 +88,6 @@ export const comparisonRows = (versions: readonly Pick<ChatTurn, "input" | "run"
 
 /** A JSON value as a person reads it: a string as itself, anything else indented. */
 export const shown = (v: unknown): string => (typeof v === "string" ? v : (JSON.stringify(v, null, 2) ?? ""))
-
-/** What is kept of a tool's output, as text: the whole of an inline one; a blob's head and tail around what was left out. */
-export const excerpt = (o: ToolOutputPayload): { text: string; apart: boolean } =>
-  o.storage === "inline" ? { text: shown(o.value), apart: false } : { text: `${o.head}\n…\n${o.tail}`, apart: true }
 
 /** The whole text of a turn's reply, for a copy. */
 export const replyText = (t: Pick<ChatTurn | ChatLiveTurn, "steps">): string => chatTurnProse(t).trim()

@@ -72,6 +72,22 @@
   ); /* a setting that will fail as set (the settings' prefill conflict); never a brand */
   --warn-soft: light-dark(rgb(217 119 6 / 0.12), rgb(251 191 36 / 0.14));
   --mark: light-dark(#fde047, #a16207); /* search match highlight */
+  /* fenced code (code.css), on its alpha-1 block over any surface, every pair at 4.5:1 or more in both schemes: names
+     (keys, anchors, tags, sections) on the brand's hue and the language's words and constants on the danger hue, each
+     an eighth of the way to the ink (the bare hues fall under 4.5:1 on the tinted block in light); strings on the ok
+     hue, toward the ink in light and toward the surface in dark, where the bare green glares; comments half a step
+     between ink-3 and ink-2 (ink-3 alone falls under 4.5:1 there). A diff's lines keep their ink on a wash */
+  --code-name: color-mix(in oklab, var(--brand) 85%, var(--ink));
+  --code-word: color-mix(in oklab, var(--danger) 85%, var(--ink));
+  --code-text: light-dark(
+    color-mix(in oklab, var(--ok) 90%, var(--ink)),
+    color-mix(in oklab, var(--ok) 80%, var(--surface-1))
+  );
+  --code-comment: color-mix(in oklab, var(--ink-3) 50%, var(--ink-2));
+  --code-punct: var(--ink-2);
+  --code-add: color-mix(in oklab, var(--ok) 14%, transparent);
+  --code-del: color-mix(in oklab, var(--danger) 12%, transparent);
+  --code-cap: none; /* a fenced block's height cap: none in prose; a caller that wants one sets a length */
   /* categorical role tints for inspector polish tags (density / tone), paired with ok / warn / danger */
   --info: light-dark(#1d4ed8, #93c5fd);
   --info-soft: light-dark(rgb(37 99 235 / 0.12), rgb(96 165 250 / 0.16));

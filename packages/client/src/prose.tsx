@@ -5,7 +5,9 @@
 import type { TimelineNode as Node } from "@effect-tavern/runtime/src/projection.ts"
 import { type JSX } from "@solidjs/web"
 import { createMemo, For, Show } from "solid-js"
+import { bornIn, grow, type BirthBatch, type RevealState } from "./blur-in.tsx"
 import { read } from "./bridge.ts"
+import { Code } from "./code.tsx"
 import { t } from "./i18n.ts"
 import { Die } from "./icons.tsx"
 import { MediaFrame } from "./lightbox.tsx"
@@ -19,13 +21,7 @@ import { turn } from "./turn.ts"
 export { plain } from "./markdown.ts"
 
 const SAFE = /^(https?:|mailto:)/i
-const BLUR_IN_MS = 340
-const BATCH_BUCKET_MS = 50
-const MAX_BLUR_JUMP = 64
-const MAX_INITIAL_BLUR = 32
 
-type BirthBatch = { start: number; end: number; born: number }
-type RevealState = { batches: readonly BirthBatch[]; now: number }
 type WalkState = { offset: number; reveal: RevealState }
 
 let activeWalk: WalkState | undefined
@@ -93,7 +89,7 @@ const marked = (s: string): JSX.Element => {
   return parts.length === 1 ? s : parts.map((p, i) => (i % 2 ? <mark class="hole">{p}</mark> : p))
 }
 
-/** Render a text leaf, wrapping only characters born within `BLUR_IN_MS` in `.prose-in` spans keyed by birth time. */
+/** Render a text leaf at the walk's offset, its freshly streamed characters blurring in (blur-in.tsx). */
 const revealedText = (value: string): JSX.Element => {
   const w = activeWalk
   if (!w || !w.reveal.batches.length || value.length === 0) {
@@ -101,35 +97,8 @@ const revealedText = (value: string): JSX.Element => {
     return marked(value)
   }
   const start = w.offset
-  const end = start + value.length
-  w.offset = end
-  const firstLive = w.reveal.batches[0].start
-  if (end <= firstLive) return marked(value)
-
-  const out: JSX.Element[] = []
-  let pos = start
-  if (pos < firstLive) {
-    out.push(marked(value.slice(0, firstLive - start)))
-    pos = firstLive
-  }
-  for (const b of w.reveal.batches) {
-    if (b.end <= pos) continue
-    if (b.start >= end) break
-    if (b.start > pos) {
-      out.push(marked(value.slice(pos - start, b.start - start)))
-      pos = b.start
-    }
-    const segEnd = Math.min(end, b.end)
-    const age = Math.max(0, Math.round(w.reveal.now - b.born))
-    out.push(
-      <span class="prose-in" style={{ "animation-delay": `-${age}ms` }}>
-        {marked(value.slice(pos - start, segEnd - start))}
-      </span>,
-    )
-    pos = segEnd
-  }
-  if (pos < end) out.push(marked(value.slice(pos - start)))
-  return out
+  w.offset += value.length
+  return bornIn(value, start, w.reveal, marked)
 }
 
 const inline = (n: PhrasingContent): JSX.Element => {
@@ -169,12 +138,15 @@ const inline = (n: PhrasingContent): JSX.Element => {
 }
 
 /** Blocks in a row. */
-const run = (ns: readonly RootContent[], reveal?: RevealState): JSX.Element => {
-  if (!reveal) return ns.length ? ns.map((c) => block(c)) : undefined
+const run = (ns: readonly RootContent[]): JSX.Element => (ns.length ? ns.map((c) => block(c)) : undefined)
+
+/** One block whose text starts at the `at`th character of the reveal's count. */
+const runAt = (n: RootContent, at: number, reveal?: RevealState): JSX.Element => {
+  if (!reveal) return block(n)
   const prev = activeWalk
-  activeWalk = { offset: 0, reveal }
+  activeWalk = { offset: at, reveal }
   try {
-    return ns.length ? ns.map((c) => block(c)) : undefined
+    return block(n)
   } finally {
     activeWalk = prev
   }
@@ -215,11 +187,9 @@ const block = (n: RootContent): JSX.Element => {
         </li>
       )
     case "code":
-      return (
-        <pre>
-          <code data-lang={n.lang ?? undefined}>{revealedText(n.value)}</code>
-        </pre>
-      )
+      // a fence inside a list or a quote is drawn again with its parent each frame: highlighted, never blurred
+      if (activeWalk) activeWalk.offset += n.value.length
+      return <Code text={n.value} lang={n.lang ?? undefined} />
     case "table": {
       const [head, ...rows] = n.children
       const cells = (r: (typeof n.children)[number], th: boolean) =>
@@ -311,27 +281,46 @@ const LiveBlock = (props: { text: string; open?: boolean; last: boolean }) => {
     }
     const len = blockLength(ns)
     const now = performance.now()
-    const active = prevBatches.filter((b) => now - b.born < BLUR_IN_MS)
-    if (len > prevLen) {
-      const delta = len - prevLen
-      const snapshot = prevLen === 0 && delta > MAX_INITIAL_BLUR
-      if (!snapshot && delta <= MAX_BLUR_JUMP) {
-        const latest = active[active.length - 1]
-        if (latest && now - latest.born < BATCH_BUCKET_MS && latest.end === prevLen) {
-          active[active.length - 1] = { start: latest.start, end: len, born: latest.born }
-        } else {
-          active.push({ start: prevLen, end: len, born: now })
-        }
-      }
-    } else if (len < prevLen) {
-      active.length = 0
-    }
+    const active = grow(prevBatches, prevLen, len, now)
     prevNodes = ns
     prevLen = len
     prevBatches = active
     return active.length ? { batches: active, now } : undefined
   })
-  return <>{nodes().length ? run(nodes(), reveal()) : block({ type: "paragraph", children: [] })}</>
+  // each node at its offset in the block's count; a fence keeps its Code while it streams (LiveNode)
+  const offsets = createMemo(
+    () => {
+      let at = 0
+      return nodes().map((n) => {
+        const here = at
+        at += blockLength([n])
+        return here
+      })
+    },
+    { equals: (a, b) => a.length === b.length && a.every((x, i) => x === b[i]) },
+  )
+  return (
+    <Show when={nodes().length} fallback={block({ type: "paragraph", children: [] })}>
+      <For each={nodes()} keyed={false}>
+        {(n, i) => <LiveNode node={n()} at={offsets()[i] ?? 0} reveal={reveal()} live={!!props.open && props.last} />}
+      </For>
+    </Show>
+  )
+}
+
+/** A node of the block being drawn. Prose re-renders with each frame's parse, as the block always has; a fence is the
+ *  same Code from its first line to its last, its text and language passed in, so its copy key and the reader's
+ *  selection in it outlive the frame, and its own characters blur in under `live`. */
+const LiveNode = (props: { node: RootContent; at: number; reveal?: RevealState; live: boolean }) => {
+  // the same fence parsed again on a frame that grew another node is the same fence
+  const fence = createMemo(() => (props.node.type === "code" ? props.node : undefined), {
+    equals: (a, b) => a === b || (!!a && !!b && a.value === b.value && a.lang === b.lang),
+  })
+  return (
+    <Show when={fence()} fallback={<>{runAt(props.node, props.at, props.reveal)}</>}>
+      {(c) => <Code text={c().value} lang={c().lang ?? undefined} live={props.live} />}
+    </Show>
+  )
 }
 
 /** The prose as blocks. `open`: the last block is still being written (its marks are mended for display and fresh

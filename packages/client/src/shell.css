@@ -1510,7 +1510,7 @@
   }
   [data-slot="swipe"][data-enabled]
     :is(
-      .md pre,
+      .code pre,
       .inspect .dtabs,
       .timeline .pane.graph,
       input,
@@ -1520,7 +1520,7 @@
     ),
   [data-slot="swipe"][data-enabled]
     :is(
-      .md pre,
+      .code pre,
       .inspect .dtabs,
       .timeline .pane.graph,
       input,
@@ -1540,7 +1540,7 @@
   :root[data-host="app"]
     [data-slot="swipe"][data-enabled]
     :is(
-      .md pre,
+      .code pre,
       .inspect .dtabs,
       .timeline .pane.graph,
       input,
@@ -1551,7 +1551,7 @@
   :root[data-host="app"]
     [data-slot="swipe"][data-enabled]
     :is(
-      .md pre,
+      .code pre,
       .inspect .dtabs,
       .timeline .pane.graph,
       input,
