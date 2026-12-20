@@ -18,8 +18,8 @@ export interface RunSignal<Q = never, A = never> extends StopSignal {
   /** Completes when the player cuts `address` (an RP turn's one stage of one node). Listen only while that piece runs:
    *  leaving removes its address from the run, so a cut sent then is refused. */
   readonly listen: (address: string) => Effect.Effect<void>
-  /** The answer to `question`, or none when nobody answers it: the run is stopped or over, or no one who answers is
-   *  there to hear it. The asker turns none into its own refusal (a tool call denied). */
+  /** The answer to `question`, or none when nobody answers it: the run is stopped or over, or no one who answers was
+   *  there to hear it when it was asked. The asker turns none into its own refusal (a tool call denied). */
   readonly ask: (question: Q) => Effect.Effect<Option.Option<A>>
 }
 

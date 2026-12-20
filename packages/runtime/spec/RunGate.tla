@@ -8,8 +8,10 @@ EXTENDS Naturals, FiniteSets
   run id, a failure nobody heard) is TurnLifecycle.tla's. Two promises:
   - a withdrawn run left nothing written: the stop decides from the store, read in the stop's own step, never from the
     events, which reach the gate's snapshot a step after the write that they report;
-  - no question waits with nobody to answer it: it is open only on the run in flight, unstopped, while one who answers
-    is subscribed to it; a stop, the run's end and the last answerer leaving answer it none (fail closed).
+  - no question waits that nobody could answer: it opens only while one who answers is subscribed (asked with none, it
+    is answered none at once: fail closed), and it is open only on the run in flight, unstopped; a stop and the run's
+    end answer it none. Its answerer leaving does not close it: a phone's stream dropping denies nothing, the next
+    attach carries the question.
 
   Run:
     timeout 90 everystate -workers 2 packages/runtime/spec/RunGate.tla
@@ -28,12 +30,13 @@ EXTENDS Naturals, FiniteSets
   Constants (TRUE is the design rule; the Broken cfg turns both off and is caught at NoQuestionUnheard; StoreAtStop
   off alone is caught at WithdrawnWroteNothing: a stop between Write and Report withdraws a run that wrote):
   - StoreAtStop : a stop reads the store (FALSE: the snapshot, what the events reported so far)
-  - CloseUnheard : a stop or the last answerer leaving answers the open question none (FALSE: it waits on)
+  - RefuseUnheard : a question asked with no answerer subscribed is answered none at once, and a stop answers the open
+    one none (FALSE: it opens anyway and waits on)
 
   Bounds: MaxRuns = 2, Subs = {s1, s2} (one who answers and one who reads, or two who answer and the last to leave).
 *)
 
-CONSTANTS MaxRuns, Subs, StoreAtStop, CloseUnheard
+CONSTANTS MaxRuns, Subs, StoreAtStop, RefuseUnheard
 
 VARIABLES
   runs,      \* runs begun; run ids are 1..runs
@@ -43,10 +46,11 @@ VARIABLES
   stopped,   \* the run's signal is stopped
   withdrawn, \* a stop withdrew the run
   asking,    \* the run waits on an open question
+  heard,     \* one who answers was subscribed when the open question was asked
   sub,       \* the run whose stream each subscriber reads, 0 when none
   answers    \* the subscriber answers questions
 
-vars == <<runs, cur, wrote, reported, stopped, withdrawn, asking, sub, answers>>
+vars == <<runs, cur, wrote, reported, stopped, withdrawn, asking, heard, sub, answers>>
 Runs == 1..MaxRuns
 
 Init ==
@@ -57,6 +61,7 @@ Init ==
   /\ stopped = [r \in Runs |-> FALSE]
   /\ withdrawn = [r \in Runs |-> FALSE]
   /\ asking = [r \in Runs |-> FALSE]
+  /\ heard = [r \in Runs |-> FALSE]
   /\ sub = [s \in Subs |-> 0]
   /\ answers = [s \in Subs |-> FALSE]
 
@@ -72,64 +77,63 @@ Begin ==
   /\ runs < MaxRuns
   /\ runs' = runs + 1
   /\ cur' = runs + 1
-  /\ UNCHANGED <<wrote, reported, stopped, withdrawn, asking, sub, answers>>
+  /\ UNCHANGED <<wrote, reported, stopped, withdrawn, asking, sub, answers, heard>>
 
 Write(r) ==
   /\ cur = r /\ ~wrote[r] /\ ~stopped[r]
   /\ wrote' = [wrote EXCEPT ![r] = TRUE]
-  /\ UNCHANGED <<runs, cur, reported, stopped, withdrawn, asking, sub, answers>>
+  /\ UNCHANGED <<runs, cur, reported, stopped, withdrawn, asking, sub, answers, heard>>
 
 Report(r) ==
   /\ cur = r /\ wrote[r] /\ ~reported[r]
   /\ reported' = [reported EXCEPT ![r] = TRUE]
-  /\ UNCHANGED <<runs, cur, wrote, stopped, withdrawn, asking, sub, answers>>
+  /\ UNCHANGED <<runs, cur, wrote, stopped, withdrawn, asking, sub, answers, heard>>
 
 \* Asked with nobody who answers, or once stopped: none at once, nothing opens.
 Ask(r) ==
   /\ cur = r /\ wrote[r] /\ ~asking[r] /\ ~stopped[r]
-  /\ asking' = [asking EXCEPT ![r] = CloseUnheard => Answerer(r, sub)]
+  /\ asking' = [asking EXCEPT ![r] = RefuseUnheard => Answerer(r, sub)]
+  /\ heard' = [heard EXCEPT ![r] = Answerer(r, sub)]
   /\ UNCHANGED <<runs, cur, wrote, reported, stopped, withdrawn, sub, answers>>
 
 Answer(r) ==
   /\ cur = r /\ asking[r]
   /\ asking' = [asking EXCEPT ![r] = FALSE]
-  /\ UNCHANGED <<runs, cur, wrote, reported, stopped, withdrawn, sub, answers>>
+  /\ UNCHANGED <<runs, cur, wrote, reported, stopped, withdrawn, sub, answers, heard>>
 
 Subscribe(s, a) ==
   /\ cur # 0 /\ sub[s] = 0
   /\ sub' = [sub EXCEPT ![s] = cur]
   /\ answers' = [answers EXCEPT ![s] = a]
-  /\ UNCHANGED <<runs, cur, wrote, reported, stopped, withdrawn, asking>>
+  /\ UNCHANGED <<runs, cur, wrote, reported, stopped, withdrawn, asking, heard>>
 
+\* A stream ending (a phone's dropped): the question it could answer stays open for the next attach.
 Leave(s) ==
   /\ sub[s] # 0
-  /\ LET r == sub[s]
-         left == [sub EXCEPT ![s] = 0]
-     IN /\ sub' = left
-        /\ asking' = IF CloseUnheard /\ ~Answerer(r, left) THEN [asking EXCEPT ![r] = FALSE] ELSE asking
-  /\ UNCHANGED <<runs, cur, wrote, reported, stopped, withdrawn, answers>>
+  /\ sub' = [sub EXCEPT ![s] = 0]
+  /\ UNCHANGED <<runs, cur, wrote, reported, stopped, withdrawn, asking, answers, heard>>
 
 Stop(r) ==
   /\ cur = r /\ ~stopped[r]
   /\ stopped' = [stopped EXCEPT ![r] = TRUE]
   /\ IF (IF StoreAtStop THEN wrote[r] ELSE reported[r])
-     THEN /\ asking' = IF CloseUnheard THEN [asking EXCEPT ![r] = FALSE] ELSE asking
+     THEN /\ asking' = IF RefuseUnheard THEN [asking EXCEPT ![r] = FALSE] ELSE asking
           /\ UNCHANGED <<cur, sub, withdrawn>>
      ELSE /\ withdrawn' = [withdrawn EXCEPT ![r] = TRUE]
           /\ Over(r)
-  /\ UNCHANGED <<runs, wrote, reported, answers>>
+  /\ UNCHANGED <<runs, wrote, reported, answers, heard>>
 
 Abort(r) ==
   /\ cur = r
   /\ stopped' = [stopped EXCEPT ![r] = TRUE]
   /\ Over(r)
-  /\ UNCHANGED <<runs, wrote, reported, withdrawn, answers>>
+  /\ UNCHANGED <<runs, wrote, reported, withdrawn, answers, heard>>
 
 \* The run's fiber ends, its events all reported: done, halted or failed.
 Finish(r) ==
   /\ cur = r /\ ~asking[r] /\ (wrote[r] => reported[r])
   /\ Over(r)
-  /\ UNCHANGED <<runs, wrote, reported, stopped, withdrawn, answers>>
+  /\ UNCHANGED <<runs, wrote, reported, stopped, withdrawn, answers, heard>>
 
 Next ==
   \/ Begin
@@ -151,7 +155,7 @@ OneRun == \A s \in Subs : sub[s] \in {0, cur}
 \* A withdrawn run left nothing in the store.
 WithdrawnWroteNothing == \A r \in Runs : withdrawn[r] => ~wrote[r]
 
-\* An open question is the run in flight's, unstopped, with one who answers subscribed to it.
-NoQuestionUnheard == \A r \in Runs : asking[r] => cur = r /\ ~stopped[r] /\ Answerer(r, sub)
+\* An open question is the run in flight's, unstopped, and was asked of one who answers.
+NoQuestionUnheard == \A r \in Runs : asking[r] => cur = r /\ ~stopped[r] /\ heard[r]
 
 ====

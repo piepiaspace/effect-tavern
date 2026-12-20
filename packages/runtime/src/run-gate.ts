@@ -13,9 +13,10 @@ import { Cause, Deferred, Effect, Exit, FiberHandle, Option, Queue, Schema, Scop
 // interrupted and leaves nothing ("withdrawn"); after, the signal stops it ("halted") and the run, still holding the
 // conversation until its fiber ends, writes its own end. `attach` is the late subscriber's: the snapshot and the
 // questions open, then live events. A failure nobody heard reaches the next attach (its snapshot, then the fault); a
-// new run clears it. A question the run asks (run-signal.ts `ask`) goes to the subscribers that answer: it is open,
-// carried by every attach, until one answers it, the run stops or ends, or the last who answers leaves, and none is
-// the answer then (fail closed). What a conversation keeps doing between runs (an RP story's dream and motifs) is its
+// new run clears it. A question the run asks (run-signal.ts `ask`) goes to the subscribers that answer. Asked when
+// none is subscribed (headless, a log, an MCP caller that cannot be asked), it is answered none at once: fail closed.
+// Asked while one is, it stays open, carried by every attach, until one answers it or the run stops or ends (none is
+// the answer then): a phone's stream dropping mid-question denies nothing, and the next attach carries the question. What a conversation keeps doing between runs (an RP story's dream and motifs) is its
 // adapter's, beside the gate (`ended` tells it how each run ended).
 
 /** A second run while one holds the conversation: one run at a time. */
@@ -135,7 +136,7 @@ export const makeRunGate = <Cmd, Ev, Snap, Fault, S, Q = never, A = never>(
     if (answers === undefined) return
     r.subs.delete(q)
     Queue.endUnsafe(q)
-    if (answers && --r.answerers === 0) unanswered(r)
+    if (answers) r.answerers--
   }
   const subscribe = (r: R, { answers = false }: Subscribing): Stream.Stream<Out> => {
     const q = Effect.runSync(Queue.unbounded<Out, Cause.Done>())
