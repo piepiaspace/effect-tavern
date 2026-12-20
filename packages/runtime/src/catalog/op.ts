@@ -12,6 +12,7 @@ import type { ChatIncidentGrant, ToolGroup } from "../chat.ts"
 import type { Card } from "../card.ts"
 import type { CardId, StoryId } from "../ids.ts"
 import type { Rows } from "../layer.ts"
+import type { LibraryChange } from "../outside.ts"
 import {
   asCapabilityError,
   CapabilityError,
@@ -107,6 +108,9 @@ export interface CatalogOp<
   readonly streams?: true
   /** The receipt a write left (M3 `MutationReceipt.id`), read off its output for the audit and the tool call's fact. */
   readonly receipt?: (output: O) => string | undefined
+  /** What a write changed, read off its output: every running client hears it and reads those assets again
+   *  (execute.ts `ChangesRef`). Every operation that `mutatesAsset` says (registry test). */
+  readonly changes?: (output: O) => readonly LibraryChange[]
   readonly run: (input: I, ctx: OpContext) => Effect.Effect<O, CapabilityError, R>
 }
 

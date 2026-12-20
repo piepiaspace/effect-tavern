@@ -136,6 +136,9 @@ export const CapabilityName = Schema.Literals([
   "diagnostics",
   "config",
   "receipts",
+  // the doors a surface opens over the catalog itself (catalog/codemode.ts)
+  "catalog",
+  "code",
 ])
 export type CapabilityName = typeof CapabilityName.Type
 

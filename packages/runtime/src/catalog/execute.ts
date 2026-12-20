@@ -1,21 +1,38 @@
 // One catalog call, the same from every surface: the binding it needs, the caller's JSON decoded with the operation's
 // input schema (exactly its fields), the guard (authorize.ts), the operation, and its answer encoded with its own output
 // schema back to JSON. What a surface adds is only its framing (an MCP result, a tool result, a sandbox reply).
-import { Effect, Schema } from "effect"
+import { Context, Effect, Schema } from "effect"
 import { CapabilityError, capabilityOf, stripUndefined } from "../capabilities/env.ts"
 import { authorizeAndAudit, type CallContext } from "./authorize.ts"
+import type { ChatToolGroup } from "../chat.ts"
+import type { LibraryChange } from "../outside.ts"
 import type { CatalogOp } from "./op.ts"
 
-/** A call's answer: the output as JSON, and the receipt a write left. */
+/** A call's answer: the output as JSON, the receipt a write left, and what it changed. */
 export interface Executed {
   readonly output: Schema.Json
   readonly receiptId?: string
+  readonly changes?: readonly LibraryChange[]
 }
 
-type Op<R> = Omit<CatalogOp, "run" | "receipt"> & {
+/** Where what a write changed is told, whichever surface the call came through (a conversation's loop, MCP, the
+ *  host's doors): the host tells every running client (server outside-live.ts); by default nobody hears. */
+export interface ChangeSink {
+  readonly announce: (changes: readonly LibraryChange[]) => Effect.Effect<void>
+}
+export const ChangesRef: Context.Reference<ChangeSink> = Context.Reference("tavern/catalog/Changes", {
+  defaultValue: (): ChangeSink => ({ announce: () => Effect.void }),
+})
+
+/** An operation as a call runs it: a catalog operation, or a door a surface opens over the catalog (codemode.ts), whose
+ *  run reads the whole call (the caller's authority among it). */
+export type GuardedOp<R = never> = Omit<CatalogOp, "run" | "receipt" | "changes" | "group"> & {
+  readonly group: ChatToolGroup
   readonly run: (input: never, ctx: CallContext) => Effect.Effect<unknown, CapabilityError, R>
   readonly receipt?: (output: never) => string | undefined
+  readonly changes?: (output: never) => readonly LibraryChange[]
 }
+type Op<R> = GuardedOp<R>
 
 /** The operation's input read from a caller's JSON: exactly its schema's fields, a key it does not name refused. */
 export const decodeInput = (op: Pick<CatalogOp, "name" | "input">, raw: unknown) =>
@@ -50,14 +67,23 @@ export const executeDecoded = <R>(
       encode(stripUndefined(value)).pipe(
         Effect.map((output): { value: unknown; executed: Executed } => {
           const receiptId = op.receipt?.(value as never)
+          const changes = op.changes?.(value as never)
           // the output schema encodes to JSON: the catalog's schemas are JSON on the wire (registry test)
-          return { value, executed: { output: output as Schema.Json, ...(receiptId !== undefined && { receiptId }) } }
+          return {
+            value,
+            executed: {
+              output: output as Schema.Json,
+              ...(receiptId !== undefined && { receiptId }),
+              ...(changes?.length && { changes }),
+            },
+          }
         }),
         // oxlint-disable-next-line tavern/no-effect-or-die -- an operation answering outside its own output schema is its bug, not the caller's
         Effect.orDie,
       ),
     )
     const done = yield* authorizeAndAudit(op, call, input, work, (d) => d.executed.receiptId)
+    if (done.executed.changes) yield* (yield* ChangesRef).announce(done.executed.changes)
     return done.executed
   })
 

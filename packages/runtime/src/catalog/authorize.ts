@@ -64,7 +64,8 @@ export const verdictFor = (
   return out
 }
 
-const SAYS: Readonly<Record<Risk, string>> = {
+/** What a call would do, by the side effect the scope asks about: the words a person asked reads. */
+export const SAYS: Readonly<Record<Risk, string>> = {
   readsPrivateTranscript: "reads a story's own prose",
   spendsModel: "asks a model",
   externalNetwork: "reaches the network",
@@ -98,7 +99,11 @@ export interface ApprovalRequest {
   readonly surface: Surface
   readonly callId?: string
 }
-export type ApprovalDecision = { readonly approved: true } | { readonly approved: false; readonly reason?: string }
+/** A person's answer. `pending`: nobody answered yet, the question went out with the refusal for the caller to bring
+ *  the answer back on a call of its own (an MCP client's multi round-trip request): the audit keeps no answer then. */
+export type ApprovalDecision =
+  | { readonly approved: true }
+  | { readonly approved: false; readonly reason?: string; readonly pending?: true }
 
 /** The approval seam (`CallContext.approvals`): the person's answer, or a refusal with its reason. */
 export interface Approvals {
@@ -197,7 +202,11 @@ export const authorizeAndAudit = <A, R>(
         ...(call.callId !== undefined && { callId: call.callId }),
       })
       if (!decision.approved)
-        return yield* refuse("ask", `declined${decision.reason ? `: ${decision.reason}` : ""}`, false)
+        return yield* refuse(
+          "ask",
+          `declined${decision.reason ? `: ${decision.reason}` : ""}`,
+          decision.pending ? undefined : false,
+        )
       approved = true
       const again = yield* judge
       if (again.verdict === "deny")
