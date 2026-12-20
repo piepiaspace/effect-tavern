@@ -56,6 +56,7 @@ import { connections } from "./library-connections.ts"
 import { previewer } from "./library-preview.ts"
 import { fetchedPicks, picks } from "./library-picks.ts"
 import { checkpointsWire } from "./library-checkpoints.ts"
+import { chatLibrary } from "./library-chats.ts"
 
 type StoryPatch = typeof StoryPatchPayload.Type
 export type PublicError = Failure & { kind: "error"; code: Code; phase: Phase }
@@ -180,10 +181,6 @@ export const library = ({
       return { write: changed === pack ? [] : [changed], result: { ok: true as const, pack: changed } }
     })
   }
-  /** What a client draws a card by (session.ts `cardView`, the meta at the top) under the player's rows and the story's
-   *  persona, with no story the one the card is on (`personaFor`, answered as `persona`): the local row as it stands,
-   *  the mounted packs by name, the one merge, and with a story the plan and the window at its head (`standing`). A
-   *  client merges nothing. All of it from one view read (`r`). */
   /** A story's plan and window at its head (session.ts `standing`), its budget off the view's routing row. */
   const standing = (story: StoryHead, rows: Rows, r: ViewRows): Pick<CardView, "plan" | "window"> =>
     session(story.id, story).standing(
@@ -284,6 +281,9 @@ export const library = ({
         return { kind: "change", ...timelineChange(s, e) }
       }),
     )
+  const ports = catalogPorts(cards, resolveRows)
+  const sandbox = preparePure && runCodeModeEffect ? { preparePure, runCodeMode: runCodeModeEffect } : undefined
+  const chats = chatLibrary({ data, conn, ports, ...(sandbox && { sandbox }), logbook, capacity: sessionCap })
   const eachTurn = (f: (t: Turn) => Effect.Effect<void>) =>
     Effect.suspend(() =>
       Effect.forEach([...sessions.values()], ({ turn }) => f(turn), { concurrency: "unbounded", discard: true }),
@@ -291,9 +291,9 @@ export const library = ({
   return {
     reportDefect: logbook.defect,
     capabilityModels: conn.capabilityModels,
-    /** The code sandbox card code runs in (QuickJS, with its limits), when the host has one. */
-    sandbox: preparePure && runCodeModeEffect ? { preparePure, runCodeMode: runCodeModeEffect } : undefined,
-    ports: catalogPorts(cards, resolveRows),
+    sandbox, // the code sandbox card code runs in (QuickJS, with its limits), when the host has one
+    ports,
+    chats, // the free chats (library-chats.ts), a holder each beside the stories'
     /** The model a stage runs on, as every session reads it on its next request. */
     model: conn.model,
     defaultModel: conn.defaultModel,
@@ -302,8 +302,9 @@ export const library = ({
     session,
     abort: () => {
       for (const { turn } of sessions.values()) turn.abort()
+      chats.abort()
     },
-    close: eachTurn((t) => t.close),
+    close: eachTurn((t) => t.close).pipe(Effect.andThen(chats.close)),
     drain: eachTurn((t) => t.drain),
     /** A story's turn in flight (runtime story-turn.ts), beside its session. */
     turn: (id: StoryId): Turn => open(id).turn,

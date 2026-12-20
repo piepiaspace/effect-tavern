@@ -95,13 +95,17 @@ const attachment = (name: string): string => {
 /** A download's file name from the story's title (or its id): the characters a file system refuses taken out, cut
  *  to a sensible length by grapheme (a cut inside a surrogate pair would be no UTF-8 at all, and half an emoji is
  *  no better); `filename*` carries it UTF-8 encoded, `filename` an ASCII fallback. */
-export const disposition = (story: StoryRow, ext: "md" | "json"): string => {
-  const clean = (story.title ?? `story-${story.id}`).replace(/[\\/:*?"<>|\p{Cc}]+/gu, " ").trim()
+export const disposition = (
+  story: Pick<StoryRow, "id" | "title">,
+  ext: "md" | "json",
+  kind: "story" | "chat" = "story",
+): string => {
+  const clean = (story.title ?? `${kind}-${story.id}`).replace(/[\\/:*?"<>|\p{Cc}]+/gu, " ").trim()
   const base = Array.from(graphemes.segment(clean), (g) => g.segment)
     .slice(0, 60)
     .join("")
     .trimEnd()
-  return attachment(`${base || `story-${story.id}`}.${ext}`)
+  return attachment(`${base || `${kind}-${story.id}`}.${ext}`)
 }
 /** A card file's download name from the card's title (or its id when unnamed), sanitized and bounded by grapheme. */
 export const cardDisposition = (card: { id: string; title?: string }, ext: "yaml" | "zip" = "yaml"): string => {

@@ -55,6 +55,11 @@ export const en: Table = {
     why: "Another window, the CLI or a view wrote to it first.",
     next: "Read the story again, then send.",
   }),
+  "protocol-conflict": (f) => ({
+    what: "This model cannot take the request as it is set up",
+    why: f.message,
+    next: "Change the conversation's Run settings (its tools, hat or sampling), or pick another model.",
+  }),
   "port-in-use": (f) => ({
     what: f.port ? `Port ${f.port} is already in use` : "The port is already in use",
     why: "Another program, or a tavern on another data directory, is using it.",

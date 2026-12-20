@@ -426,6 +426,9 @@ export const makeChatSession = ({
     /** The revision the conversation stands at (revision.ts). */
     revision: clock.now,
     perform,
+    /** A write that asks no model (`checkout`, `drop`, `supply`), now, as the change a reader receives; a door
+     *  holding the conversation's gate calls it only while no run holds it. Throws `Rejected` naming a missing node. */
+    write,
     /** The Run settings edited a setting at a time (chat.ts `ChatSettingsPatch`), outside any run or between a run's
      *  steps: a run's frozen snapshot stays its own, but its next tool call reads the scope as it stands now; the next
      *  run reads the rest. Answers the event a reader receives. */

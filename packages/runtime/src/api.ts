@@ -40,7 +40,6 @@ import { type Call, Routing, type Routing as RoutingType } from "./session.ts"
 import { CheckpointMutation, type CheckpointStanding } from "./storage.ts"
 import type { SortOutput } from "./workshop.ts"
 
-
 export interface HostFacts {
   pid: number
   version: string

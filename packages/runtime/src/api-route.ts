@@ -7,13 +7,13 @@ import { HttpApiEndpoint } from "effect/http-api"
 /** Zero-overhead type carrier for complex domain responses already validated by the library. */
 export const ok = <T>() => Schema.declare<T>((_u): _u is T => true)
 
-type PathParamNames<P extends string> = P extends `${string}/:${infer Param}/${infer Rest}`
+export type PathParamNames<P extends string> = P extends `${string}/:${infer Param}/${infer Rest}`
   ? Param | PathParamNames<`/${Rest}`>
   : P extends `${string}/:${infer Param}`
     ? Param
     : never
 
-type PathParams<P extends string> = [PathParamNames<P>] extends [never]
+export type PathParams<P extends string> = [PathParamNames<P>] extends [never]
   ? never
   : { readonly [K in PathParamNames<P>]: typeof Schema.String }
 

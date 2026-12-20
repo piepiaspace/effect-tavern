@@ -18,6 +18,7 @@ import {
 } from "@effect-tavern/runtime/src/ids.ts"
 import { makeThemesLive } from "./serve-themes.ts"
 import { capabilityDoors } from "./serve-capabilities.ts"
+import { chatDoors } from "./serve-chats.ts"
 import { storybookParseRoute } from "./serve-storybook.ts"
 import { cardFileRoutes } from "./serve-cards.ts"
 import { BUNDLE_UPLOAD_BYTES, CARD_BYTES } from "@effect-tavern/runtime/src/library.ts"
@@ -74,7 +75,9 @@ const readLimitedBytes = async (request: Request, limit = 1 << 20): Promise<Uint
 
 const isCardBodyRoute = (method: string, pathname: string): boolean =>
   (method === "POST" &&
-    /^\/(cards|storybook\/parse|preview|author\/(compile|sort|review)|capabilities\/.+)$/.test(pathname)) ||
+    /^\/(cards|storybook\/parse|preview|author\/(compile|sort|review)|capabilities\/.+|chats(\/\d+\/commands)?)$/.test(
+      pathname,
+    )) ||
   (method === "PUT" && /^\/cards\/[^/]+\/whole$/.test(pathname))
 
 const defaultsEmptyJsonObject = (method: string, pathname: string): boolean =>
@@ -177,8 +180,8 @@ export const sseFrames = <E extends { readonly kind: string }>(
 
 /** `events` as SSE, after `first` when given, one `event:` per kind. The subscription starts now, whoever reads; the
  *  body's cancel (the reader went away) unsubscribes, nothing more: the turn is the story's. */
-const streamResponse = (
-  events: Stream.Stream<PublicEvent>,
+const streamResponse = <E extends { readonly kind: string } = PublicEvent>(
+  events: Stream.Stream<E>,
   first?: [string, unknown],
   keepaliveMs = KEEPALIVE_MS,
 ): HttpServerResponse.HttpServerResponse => {
@@ -575,6 +578,7 @@ export const handle = (
   )
 
   const Capabilities = capabilityDoors(lib, { scripted, keepaliveMs, badHttp, sse: sseFrames })
+  const Chats = chatDoors(lib, { reply, stream: (frames) => streamResponse(frames, undefined, keepaliveMs) })
 
   const exportStoryRoute = (
     ext: "md" | "json",
@@ -635,6 +639,7 @@ export const handle = (
     storybookParseRoute(reply),
     ...cardFileRoutes(lib, reply, (raw) => routeId(CardId, raw)),
     ...Capabilities.routes,
+    ...Chats.routes,
   ])
 
   const ApiLayer = HttpApiBuilder.layer(TavernApi).pipe(
@@ -655,6 +660,7 @@ export const handle = (
         AuthorLive,
         StoryLive,
         Capabilities.live,
+        Chats.live,
       ),
     ),
   )

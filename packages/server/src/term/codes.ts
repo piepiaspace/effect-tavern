@@ -7,6 +7,7 @@ export const ServerCode = Schema.Literals([
   "no-model",
   "busy",
   "stale-revision",
+  "protocol-conflict",
   "port-in-use",
   "library-held",
   "library-newer",

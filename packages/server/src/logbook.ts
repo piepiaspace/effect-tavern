@@ -17,6 +17,7 @@ import type { NodeId, StoryId } from "@effect-tavern/runtime/src/ids.ts"
 // in full and turn modes. A guest on Vite's terminal writes permanent lines immediately, without the banner.
 import type { Event, Events, Phase } from "@effect-tavern/runtime/src/session.ts"
 import type { ObservedAction } from "@effect-tavern/runtime/src/story-turn.ts"
+import type { AuditEntry } from "@effect-tavern/runtime/src/catalog/authorize.ts"
 import { Cause, Effect, Exit, Stream } from "effect"
 import { join } from "node:path"
 import { homedir } from "node:os"
@@ -71,6 +72,9 @@ export interface Logbook {
   /** One story's turns: wraps a turn's event stream, unchanged, observed from start to exit. `title` is read as each
    *  turn starts, so a renamed story or card is named anew. */
   turn(story: StoryId, title: () => Title): (action: ObservedAction, events: Events) => Events
+  /** One catalog call a free chat's model made (runtime catalog/authorize.ts `AuditEntry`): a line of its facts in full
+   *  mode, any refusal in turn mode too. Nothing of its input or output. */
+  audit(chat: StoryId, entry: AuditEntry): void
 }
 
 /** A step that must never reach the turn: whatever it throws stays here. */
@@ -291,6 +295,14 @@ export const openLogbook = (
 
   return {
     defect: (detail) => safe(() => say(detail.split("\n").map((line) => terminalText(line)))),
+    audit: (chat, e) =>
+      safe(() => {
+        if (level === "quiet" || (level === "turn" && e.verdict === "allow" && e.status === "completed")) return
+        const asked = e.approved === undefined ? "" : e.approved ? " ✓" : " ✗"
+        say([
+          `#${chat} ${terminalText(e.op)} ${e.verdict}${asked} ${e.status}${e.code ? ` ${terminalText(e.code)}` : ""} ${secs(e.ms)}`,
+        ])
+      }),
     traceLost: (cause) =>
       safe(() => {
         const why = terminalText(String((cause as Error | null)?.message ?? cause).split("\n")[0] ?? "")

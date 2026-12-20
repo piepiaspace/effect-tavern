@@ -44,6 +44,11 @@ export const zh: Table = {
     why: "另一个窗口、命令行或视图先写了它。",
     next: "重新读一遍故事，再发送。",
   }),
+  "protocol-conflict": (f) => ({
+    what: "这个模型接不了按现在设置发出的请求",
+    why: f.message,
+    next: "改一下这个对话的运行设置（工具、帽子或采样），或换一个模型。",
+  }),
   "port-in-use": (f) => ({
     what: f.port ? `端口 ${f.port} 已被占用` : "端口已被占用",
     why: "可能是别的程序，或另一个数据目录的酒馆。",

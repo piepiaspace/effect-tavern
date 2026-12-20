@@ -47,6 +47,11 @@ export class PreviewError extends Schema.TaggedError<PreviewError>()("tavern/Pre
   code: OptStr,
 }) {}
 
+/** A free chat, or a node of one, the request names that the library does not hold: a 404 on the wire. */
+export class NoChat extends Schema.TaggedError<NoChat>()("tavern/NoChat", { message: Schema.String }) {
+  readonly code = "not-found" as const
+}
+
 /** A story the request names that the library does not hold: a 404 on the wire. */
 export class NoStory extends Schema.TaggedError<NoStory>()("tavern/NoStory", { id: Num }) {
   readonly code = "not-found" as const

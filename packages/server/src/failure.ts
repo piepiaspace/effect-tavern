@@ -1,6 +1,7 @@
 import { Cause } from "effect"
 import { isFaultCode, mask, readFault, type Fault } from "@effect-tavern/provider/src/fault.ts"
 import { ConnectionError, NoModel } from "@effect-tavern/provider/src/providers.ts"
+import { ProtocolConflict } from "@effect-tavern/provider/src/protocol.ts"
 import { UrlError } from "@effect-tavern/provider/src/url.ts"
 import { Rejected } from "@effect-tavern/runtime/src/session.ts"
 import { PackPaletteError } from "@effect-tavern/runtime/src/layer.ts"
@@ -26,6 +27,7 @@ const domains = [
   Busy,
   RunOver,
   StaleRevision,
+  ProtocolConflict,
   ...Object.values(Host),
 ]
 type Domain = InstanceType<(typeof domains)[number]>
@@ -54,7 +56,14 @@ function domain(error: Domain, routeStatus: number): Diagnosis {
         httpStatus: 409,
         detail: { revision: error.revision },
       }
+    case "tavern/ProtocolConflict": // refused before anything was written: every conflict, as the check found it
+      return {
+        facts: { code: error.code, message },
+        httpStatus: 409,
+        detail: { conflicts: error.conflicts },
+      }
     case "tavern/NoStory":
+    case "tavern/NoChat":
       return { facts: { code: error.code, message }, httpStatus: 404 }
     case "tavern/Refused": {
       const detail = {

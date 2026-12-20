@@ -8,7 +8,7 @@ import { HttpApiGroup } from "effect/http-api"
 import { del, get, ok, patch, post, strictStruct } from "./api-route.ts"
 import { ChatSettingsPatch } from "./chat.ts"
 import { ChatAnswer, ChatStop, type ChatStopped, type ChatTimeline } from "./chat-protocol.ts"
-import { StoryId } from "./ids.ts"
+import { RunId, StoryId } from "./ids.ts"
 import type { ChatRow, Hit } from "./library.ts"
 import { Revision } from "./revision.ts"
 import type { ChatCall } from "./session.ts"
@@ -45,6 +45,8 @@ export const ChatsGroup = HttpApiGroup.make("chats")
   .add(patch("patch", "/chats/:id", ok<ChatPatched>(), { payload: ChatPatchPayload }))
   .add(del("remove", "/chats/:id", ok<readonly ChatRow[]>()))
   .add(post("stop", "/chats/:id/stop", ok<ChatStopped>(), { payload: ChatStop }))
+  // an open stopped before its first write has no conversation to name: its run is named alone
+  .add(post("stopOpen", "/chats/stop", ok<ChatStopped>(), { payload: Schema.Struct({ runId: RunId }) }))
   .add(post("answer", "/chats/:id/answers", ok<{ answered: boolean }>(), { payload: ChatAnswer }))
   .add(get("calls", "/chats/:id/nodes/:node/calls", ok<readonly ChatCall[]>()))
   .add(post("incident", "/stories/:id/nodes/:node/incident", ok<{ chat: ChatRow }>()))
