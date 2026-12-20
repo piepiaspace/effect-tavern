@@ -124,6 +124,24 @@ export const cardStore = (db: Database, released: (result: unknown) => void) => 
       ).changes
       return written ? cardWritten(card, json, projected, origin) : undefined // none when the row moved under it
     },
+    /** A card written over its row after `steps`, in their batch (a catalog write: the held row's check, the receipt). */
+    replaceIn: (card: Card, projected: Facets, origin: Origin, steps: Step[]): CardWritten => {
+      const json = cardBody(card)
+      batch(db, [
+        ...steps,
+        run(
+          "update card set json=?,title=?,summary=?,facets=?,origin=?,updated=? where id=?",
+          json,
+          card.title ?? card.id,
+          card.summary ?? null,
+          JSON.stringify(projected),
+          JSON.stringify(origin),
+          Date.now(),
+          card.id,
+        ),
+      ])
+      return cardWritten(card, json, projected, origin)
+    },
     /** The install's cards by id and title, with the summary, facets and origin `put` stored beside the json, the Card
      *  in the json column left unread. */
     list: (): CardRow[] => (q(cardListSql).all() as Row[]).map(cardRow),

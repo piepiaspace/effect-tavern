@@ -19,6 +19,7 @@ import {
 import { makeThemesLive } from "./serve-themes.ts"
 import { capabilityDoors } from "./serve-capabilities.ts"
 import { chatDoors } from "./serve-chats.ts"
+import { writesDoors } from "./serve-writes.ts"
 import { storybookParseRoute } from "./serve-storybook.ts"
 import { cardFileRoutes } from "./serve-cards.ts"
 import { BUNDLE_UPLOAD_BYTES, CARD_BYTES } from "@effect-tavern/runtime/src/library.ts"
@@ -661,6 +662,7 @@ export const handle = (
         StoryLive,
         Capabilities.live,
         Chats.live,
+        writesDoors(lib, reply),
       ),
     ),
   )

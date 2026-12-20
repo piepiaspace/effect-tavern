@@ -66,7 +66,10 @@ export const cardsDraftOp = /* @__PURE__ */ defineOp({
     Effect.gen(function* () {
       const ports = yield* writePorts("cards.draft", ctx)
       const sandbox = yield* Effect.serviceOption(CodeSandbox)
-      const { card, diagnostics } = validateCard(raw, Option.isSome(sandbox) ? { preparePure: sandbox.value.preparePure } : undefined)
+      const { card, diagnostics } = validateCard(
+        raw,
+        Option.isSome(sandbox) ? { preparePure: sandbox.value.preparePure } : undefined,
+      )
       const problems = [...diagnostics]
       const refuse = (path: string, message: string) => problems.push({ rule: "draft", level: "error", path, message })
       const id = card?.id ?? (typeof raw["id"] === "string" ? raw["id"] : undefined)
@@ -98,8 +101,22 @@ export const cardsDraftOp = /* @__PURE__ */ defineOp({
 })
 
 /** A draft as the workshop reads it before opening it: the draft, the card whole, and for an edit what it changes on
- *  the card as the shelf holds it now (and whether that card still stands where the draft was made). */
-export const draftView = (ctx: OpContext, id: string) =>
+ *  the card as the shelf holds it now and whether that card still stands where the draft was made (`stale`: opening it
+ *  is refused). Everything a client draws, in one answer. */
+export interface DraftView {
+  readonly draft: CardDraft
+  readonly card: Schema.Json
+  readonly changes?: readonly Change[]
+  readonly stale?: boolean
+}
+/** A draft opened: the card it became on the shelf, and for an edit the receipt that undoes it. */
+export interface OpenedDraft {
+  readonly draft: CardDraft
+  readonly card: string
+  readonly receipt?: ReceiptView
+}
+
+export const draftView = (ctx: OpContext, id: string): Effect.Effect<DraftView | undefined, CapabilityError> =>
   Effect.gen(function* () {
     const ports = yield* writePorts("cards.draft", ctx)
     const draft = yield* ports.drafts.get(id)
@@ -125,14 +142,15 @@ export const openDraft = (
   ctx: OpContext,
   id: string,
   install: (card: Schema.Json) => Effect.Effect<string, CapabilityError>,
-): Effect.Effect<{ draft: CardDraft; card: string; receipt?: ReceiptView }, CapabilityError> =>
+): Effect.Effect<OpenedDraft, CapabilityError> =>
   Effect.gen(function* () {
     const ports = yield* writePorts(OPEN, ctx)
     const draft = yield* ports.drafts.get(id)
     const fail = (code: CapabilityError["code"], message: string) =>
       new CapabilityError({ capability: "cards", code, message: `${OPEN}: ${message}` })
     if (!draft) return yield* fail("rejected", `no draft ${id}`)
-    if (draft.openedAt !== undefined) return yield* fail("conflict", `draft ${id} was opened already, as card ${draft.openedCard}`)
+    if (draft.openedAt !== undefined)
+      return yield* fail("conflict", `draft ${id} was opened already, as card ${draft.openedCard}`)
     const card = yield* ports.blob(draft.hash)
     if (card === undefined) return yield* fail("unavailable", `the card of draft ${id} is not kept`)
     let receipt: ReceiptView | undefined
@@ -147,4 +165,3 @@ export const openDraft = (
     yield* ports.drafts.opened(id, opened, at)
     return { draft: { ...draft, openedAt: at, openedCard: opened }, card: opened, ...(receipt && { receipt }) }
   })
-

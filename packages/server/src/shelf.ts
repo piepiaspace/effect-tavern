@@ -34,6 +34,7 @@ import { hashBytes, ObjectId } from "@effect-tavern/runtime/src/storage.ts"
 import { leasedMediaCas, memoryMediaCas, sliceBytes, type LeasedMediaCas, type MediaCas } from "./media-cas.ts"
 import type { MediaRow } from "./sqlite-media.ts"
 import type { CardWritten } from "./sqlite-cards.ts"
+import type { Step } from "./sqlite-batch.ts"
 import type { ViewRows } from "./sqlite-view.ts"
 import { preparedCache } from "./prepared-cache.ts"
 
@@ -308,6 +309,17 @@ export const shelf = (
         const written = write(checked, (f) => data.cards.replace(id, saved, checked, f, { ...origin, edited: true }))
         if (written) return written
       }
+    },
+    /** A card written whole over its row in the batch of a catalog write (#352 M3, library-ports.ts): `steps` first (the
+     *  check that the row still holds what was read, the receipt), through the gate, its prepared form kept. A card that
+     *  arrived from elsewhere is marked `edited`, as a workshop save marks it. */
+    catalogWrite: (value: unknown, steps: Step[]): CardRow => {
+      const card = checkedCard(value, preparePure)
+      const saved = data.cards.snapshot(card.id)
+      if (!saved) throw noCard(card.id)
+      const origin: Origin = saved.origin ? JSON.parse(saved.origin) : { via: "file" }
+      const next = origin.via === "workshop" ? origin : { ...origin, edited: true }
+      return write(card, (f) => data.cards.replaceIn(card, f, next, steps))!
     },
     /** Every card of the install as a row, by title. */
     list: (): CardRow[] => data.cards.list(),

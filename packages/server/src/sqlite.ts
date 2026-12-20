@@ -12,7 +12,7 @@ import type { ChatCall } from "@effect-tavern/runtime/src/session.ts"
 import { Database } from "bun:sqlite"
 import { LibraryNewer, LibraryOlder } from "./errors.ts"
 import { assetStores, named } from "./sqlite-assets.ts"
-import { batch } from "./sqlite-batch.ts"
+import { batch, run } from "./sqlite-batch.ts"
 import { storyCalls } from "./sqlite-calls.ts"
 import { cardStore } from "./sqlite-cards.ts"
 import { chatStore } from "./sqlite-chats.ts"
@@ -24,6 +24,7 @@ import { gcSteps, parse, type Row } from "./sqlite-queries.ts"
 import { baseline, isFlattenedV100, latest, upgrade, V100_SCHEMA_VERSION } from "./sqlite-schema.ts"
 import { storyStore } from "./sqlite-stories.ts"
 import { themesStore } from "./sqlite-themes.ts"
+import { targetGoneSteps, writeStore } from "./sqlite-writes.ts"
 import { pickRows, viewRows, type PickRows, type ViewRows } from "./sqlite-view.ts"
 
 /** Open the SQLite store after its host has claimed the file. A library stamped by a newer program (`user_version` past
@@ -60,7 +61,18 @@ export const openSqlite = (file: string, onClose?: () => void) => {
     ...assetStores(db),
     themes: themesStore(db),
     secrets: named<Secret>(db, "secret", SecretId),
-    providers: named<Provider>(db, "provider", ProviderId),
+    providers: {
+      ...named<Provider>(db, "provider", ProviderId),
+      /** Gone with its write receipts. */
+      del: (id: string) =>
+        void batch(db, [
+          run("delete from provider where id = ?", id),
+          ...targetGoneSteps("provider", id),
+          ...gcSteps(),
+        ]),
+    },
+    /** The catalog's writes: targets, receipts, card drafts (sqlite-writes.ts). */
+    writes: writeStore(db),
     /** Which (provider, model) runs each stage, one row; what it holds is decoded by the caller. */
     routing: {
       read: (): unknown => parse<unknown>(q("select json from routing where id = 1").get() as Row | null),

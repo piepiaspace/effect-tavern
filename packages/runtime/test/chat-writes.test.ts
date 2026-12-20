@@ -7,7 +7,7 @@ import { settingsHost } from "../support/settings-host.ts"
 let next = 1
 chatWriteScenarios("in memory", (settings, grant) => {
   const conversation = StoryId.make(next++)
-  const host = settingsHost({ routing: ROUTING, providers: [VENDOR], hats: [TOOL_HAT as never] })
+  const host = settingsHost({ routing: ROUTING, providers: [VENDOR], hats: [TOOL_HAT] })
   return {
     store: createChatStore({
       log: { nodes: [], head: null },

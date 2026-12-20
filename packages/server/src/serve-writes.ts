@@ -1,0 +1,109 @@
+// The catalog's writes for the player's own hands (#352 M3): the receipts a write left, listed by conversation or by
+// target and undone without a model, and the card drafts a model or an outside agent made, read whole, opened in the
+// workshop or thrown away. Every door runs the catalog's own mechanism (runtime catalog/writes.ts, drafts.ts) with the
+// owner's hands on the host's ports: "open in workshop" is this host action, never a catalog operation, so no caller
+// but the player puts a draft on the shelf. A new card opens under its own id, or a fresh one when the shelf now holds
+// a card of that id; an edit opens over the card it was drafted from under a receipt, refused when that card moved.
+import { TavernApi } from "@effect-tavern/runtime/src/api.ts"
+import { CapabilityError } from "@effect-tavern/runtime/src/capabilities/env.ts"
+import { draftView, openDraft } from "@effect-tavern/runtime/src/catalog/drafts.ts"
+import type { OpContext } from "@effect-tavern/runtime/src/catalog/op.ts"
+import { ROUTING_ID, TargetKind, type TargetRef } from "@effect-tavern/runtime/src/catalog/receipt.ts"
+import { receiptView, undoReceipt, writePorts } from "@effect-tavern/runtime/src/catalog/writes.ts"
+import { StoryId } from "@effect-tavern/runtime/src/ids.ts"
+import { Effect, Schema } from "effect"
+import { HttpServerResponse } from "effect/http"
+import { HttpApiBuilder } from "effect/http-api"
+import { InvalidRequest, Refused } from "./errors.ts"
+import type { Library } from "./library.ts"
+
+type Reply = <A>(f: () => A | Promise<A>, status?: number) => Effect.Effect<A | HttpServerResponse.HttpServerResponse>
+
+/** `kind/id`, or `routing` alone, as a query names a target. */
+export const targetOf = (raw: string): TargetRef => {
+  const at = raw.indexOf("/")
+  const kind = at < 0 ? raw : raw.slice(0, at)
+  const id = at < 0 ? ROUTING_ID : raw.slice(at + 1)
+  if (!Schema.is(TargetKind)(kind) || (kind === "routing") !== (id === ROUTING_ID) || !id)
+    throw new InvalidRequest({ message: `target ${raw}: kind/id (${TargetKind.literals.join(", ")}), or routing` })
+  return { kind, id }
+}
+const conversationOf = (raw: string | undefined) => {
+  if (raw === undefined) return undefined
+  const n = Number(raw)
+  if (!Schema.is(StoryId)(n)) throw new InvalidRequest({ message: `conversation ${raw}: not a conversation id` })
+  return n
+}
+const notFound = (message: string) => HttpServerResponse.jsonUnsafe({ code: "not-found", message }, { status: 404 })
+
+/** The writes as the library's owner works them, each a promise (the doors here, the command line in-process). */
+export const ownerWrites = (lib: Pick<Library, "ports" | "cards">) => {
+  const ctx: OpContext = { surface: "http", ports: lib.ports }
+  const run = <A>(e: Effect.Effect<A, CapabilityError>) => Effect.runPromise(e)
+  const ports = () => writePorts("receipts.list", ctx)
+  /** A new card onto the shelf as the workshop's: under a fresh id when its own is taken now. */
+  const install = (card: Schema.Json) =>
+    Effect.try({
+      try: () => {
+        try {
+          return lib.cards.install(card, { via: "workshop" }).id
+        } catch (e) {
+          if (!(e instanceof Refused && e.code === "card-exists")) throw e
+          let id: string
+          do id = `card-${crypto.randomUUID().slice(0, 8)}`
+          while (lib.cards.list().some((c) => c.id === id))
+          return lib.cards.install({ ...(card as object), id }, { via: "workshop" }).id
+        }
+      },
+      catch: (e) =>
+        new CapabilityError({
+          capability: "cards",
+          code: "rejected",
+          message: e instanceof Error ? e.message : String(e),
+        }),
+    })
+  return {
+    receipts: (query: { conversation?: string; target?: string }) =>
+      run(
+        Effect.gen(function* () {
+          const p = yield* ports()
+          const conversation = conversationOf(query.conversation)
+          const found = yield* p.receipts.list({
+            ...(conversation !== undefined && { conversation }),
+            ...(query.target !== undefined && { target: targetOf(query.target) }),
+            limit: 100,
+          })
+          return { receipts: yield* Effect.forEach(found, (r) => receiptView(p, r)) }
+        }),
+      ),
+    undo: (id: string) => run(undoReceipt("receipts.undo", ctx, id)),
+    drafts: (query: { conversation?: string }) =>
+      run(
+        Effect.gen(function* () {
+          const conversation = conversationOf(query.conversation)
+          const p = yield* ports()
+          return { drafts: yield* p.drafts.list({ ...(conversation !== undefined && { conversation }), limit: 100 }) }
+        }),
+      ),
+    draft: (id: string) => run(draftView(ctx, id)),
+    open: (id: string) => run(openDraft(ctx, id, install)),
+    discard: (id: string) => run(Effect.flatMap(ports(), (p) => p.drafts.discard(id))),
+  }
+}
+
+export const writesDoors = (lib: Library, reply: Reply) => {
+  const w = ownerWrites(lib)
+  return HttpApiBuilder.group(TavernApi, "writes", (h) =>
+    h
+      .handle("receipts", ({ query }) => reply(() => w.receipts(query)))
+      .handle("undo", ({ params }) => reply(() => w.undo(params.id)))
+      .handle("drafts", ({ query }) => reply(() => w.drafts(query)))
+      .handle("draft", ({ params }) =>
+        reply(async () => (await w.draft(params.id)) ?? notFound(`no draft ${params.id}`)),
+      )
+      .handle("openDraft", ({ params }) => reply(() => w.open(params.id)))
+      .handle("discardDraft", ({ params }) =>
+        reply(async () => ((await w.discard(params.id)) ? { ok: true as const } : notFound(`no draft ${params.id}`))),
+      ),
+  )
+}

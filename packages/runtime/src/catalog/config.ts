@@ -5,6 +5,7 @@
 // diff off the call's own input); an outside agent applies with the explicit target and revision it read; Code Mode only
 // reads and proposes (its asks are refusals), the write left to a direct call. The mechanism is writes.ts.
 import { Effect, Schema } from "effect"
+import type { CapabilityError } from "../capabilities/env.ts"
 import { ObjectId } from "../ids.ts"
 import { defineOp } from "./op.ts"
 import {
@@ -18,16 +19,7 @@ import {
   TargetKind,
   TargetRef,
 } from "./receipt.ts"
-import {
-  applyWrite,
-  plan,
-  PlannedWrite,
-  readTarget,
-  receiptView,
-  undoReceipt,
-  writePorts,
-  type ListedKind,
-} from "./writes.ts"
+import { applyWrite, plan, PlannedWrite, readTarget, receiptView, undoReceipt, writePorts } from "./writes.ts"
 
 const SettingKind = Schema.Literals(["routing", "provider", "hat", "pack", "persona"])
 const SettingRef = Schema.Struct({ kind: SettingKind, id: TargetRef.fields.id })
@@ -62,19 +54,26 @@ export const configReadOp = /* @__PURE__ */ defineOp({
   run: ({ kinds = DIAGNOSIS, id }, ctx) =>
     Effect.gen(function* () {
       const ports = yield* writePorts("config.read", ctx)
-      const out: (typeof Target.Type)[] = []
-      for (const kind of kinds) {
-        if (kind === "routing") {
-          if (id !== undefined && id !== ROUTING_ID) continue
-          const { value } = yield* readTarget("config.read", ports, { kind, id: ROUTING_ID })
-          out.push({ kind, id: ROUTING_ID, revision: snapshot(value), value })
-          continue
-        }
-        for (const t of yield* ports.targets.list(kind as ListedKind))
-          if (id === undefined || t.id === id)
-            out.push({ kind, id: t.id, revision: snapshot(t.value), value: t.value, ...(t.facts && { facts: t.facts }) })
-      }
-      return { targets: out }
+      const read = (kind: typeof SettingKind.Type): Effect.Effect<(typeof Target.Type)[], CapabilityError> =>
+        kind === "routing"
+          ? id !== undefined && id !== ROUTING_ID
+            ? Effect.succeed([])
+            : Effect.map(readTarget("config.read", ports, { kind, id: ROUTING_ID }), ({ value }) => [
+                { kind, id: ROUTING_ID, revision: snapshot(value), value },
+              ])
+          : Effect.map(ports.targets.list(kind), (listed) =>
+              listed
+                .filter((t) => id === undefined || t.id === id)
+                .map((t) => ({
+                  kind,
+                  id: t.id,
+                  revision: snapshot(t.value),
+                  value: t.value,
+                  ...(t.facts && { facts: t.facts }),
+                })),
+            )
+      const found = yield* Effect.forEach(kinds, (kind) => read(kind))
+      return { targets: found.flat() }
     }),
 })
 

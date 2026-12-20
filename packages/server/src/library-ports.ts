@@ -1,16 +1,62 @@
-// What the catalog's operations may read on this host, lent per call (runtime catalog/op.ts `OpPorts`): a shelved card
-// with the player's rows on it, as a new story of it would read them. No port reads a secret.
+// What the catalog's operations may read and write on this host, lent per call (runtime catalog/op.ts `OpPorts`): a
+// shelved card with the player's rows on it, as a new story of it would read them; the settings and assets as the
+// targets of a write, their receipts and the card drafts (sqlite-writes.ts), a card's write through the shelf so its
+// prepared form follows. No port reads a secret.
 import type { OpPorts } from "@effect-tavern/runtime/src/catalog/op.ts"
+import { snapshotHash } from "@effect-tavern/runtime/src/catalog/receipt.ts"
+import { TargetRefused, type WritePorts } from "@effect-tavern/runtime/src/catalog/writes.ts"
 import type { CardId } from "@effect-tavern/runtime/src/ids.ts"
 import type { Card } from "@effect-tavern/runtime/src/card.ts"
 import type { Rows } from "@effect-tavern/runtime/src/layer.ts"
-import type { PreparedCard } from "@effect-tavern/runtime/src/assembly.ts"
 import { Effect } from "effect"
-import { Refused } from "./shelf.ts"
+import { InvalidRequest } from "./errors.ts"
+import { Refused, type Shelf } from "./shelf.ts"
+import { TARGET_MOVED, type WriteStore } from "./sqlite-writes.ts"
+
+const writePorts = (store: WriteStore, cards: Pick<Shelf, "catalogWrite">): WritePorts => {
+  const refused = (target: Parameters<WriteStore["read"]>[0]) => {
+    const now = store.read(target)
+    return Effect.fail(new TargetRefused(now ? { revision: snapshotHash(now.state.value) } : {}))
+  }
+  return {
+    targets: {
+      read: (t) => Effect.sync(() => store.read(t)?.state),
+      list: (kind) => Effect.sync(() => store.list(kind)),
+      write: (w) =>
+        Effect.suspend(() => {
+          const stored = store.read(w.target)
+          if (!stored || snapshotHash(stored.state.value) !== w.expect) return refused(w.target)
+          try {
+            if (w.target.kind === "card") cards.catalogWrite(w.value, [stored.held, ...store.markSteps(w)])
+            else store.land(w, stored)
+            return Effect.void
+          } catch (e) {
+            if (e instanceof InvalidRequest && e.message === TARGET_MOVED) return refused(w.target)
+            if (e instanceof Refused || e instanceof InvalidRequest)
+              return Effect.fail(new TargetRefused({ problem: e.message }))
+            throw e
+          }
+        }),
+    },
+    blob: (hash) => Effect.sync(() => store.blob(hash)),
+    receipts: {
+      get: (id) => Effect.sync(() => store.receipts.get(id)),
+      list: (query) => Effect.sync(() => store.receipts.list(query)),
+    },
+    drafts: {
+      put: (draft, card) => Effect.sync(() => store.drafts.put(draft, card)),
+      get: (id) => Effect.sync(() => store.drafts.get(id)),
+      list: (query) => Effect.sync(() => store.drafts.list(query)),
+      opened: (id, card, at) => Effect.sync(() => store.drafts.opened(id, card, at)),
+      discard: (id) => Effect.sync(() => store.drafts.del(id)),
+    },
+  }
+}
 
 export const catalogPorts = (
-  cards: { readonly prepared: (id: CardId) => PreparedCard },
+  cards: Pick<Shelf, "prepared" | "catalogWrite">,
   resolveRows: (card: Card, id: CardId) => { readonly rows: Rows },
+  writes: WriteStore,
 ): OpPorts => ({
   cards: {
     read: (id) =>
@@ -24,4 +70,5 @@ export const catalogPorts = (
         }
       }),
   },
+  writes: writePorts(writes, cards),
 })

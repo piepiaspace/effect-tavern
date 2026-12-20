@@ -159,6 +159,7 @@ function capability(error: CapabilityError, message: string): Diagnosis {
       }
     }
     case "policy-conflict":
+    case "conflict":
       return { facts: { code: "rejected", message }, publicCode: error.code, httpStatus: 409, detail }
     default:
       return { facts: { code: "rejected", message }, publicCode: error.code, httpStatus: 400, detail }

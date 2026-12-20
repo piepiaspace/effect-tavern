@@ -17,7 +17,10 @@ import { HttpApi, type HttpApiEndpoint, HttpApiGroup } from "effect/http-api"
 import { del, get, ok, patch, post, put, strictStruct, type PathParamNames } from "./api-route.ts"
 import { ChatsGroup } from "./api-chats.ts"
 import type { Diagnostic } from "./lint.ts"
+import type { DraftView, OpenedDraft } from "./catalog/drafts.ts"
+import type { ReceiptView } from "./catalog/receipt.ts"
 import { catalog, type AnsweredDoor, type Ops } from "./catalog/registry.ts"
+import type { CardDraft } from "./catalog/writes.ts"
 import { opsFor } from "./catalog/surfaces.ts"
 import { Card, type Card as CardType } from "./card.ts"
 import { Hat, type Hat as HatType } from "./fragment.ts"
@@ -350,6 +353,21 @@ const CapabilitiesGroup = HttpApiGroup.make("capabilities").add(
   ]),
 )
 
+/** The catalog's writes for the player's own hands (#352 M3): receipts (`target` as `kind/id`, `routing` alone) and
+ *  undo, card drafts and the workshop's "open". */
+const Conversation = { conversation: Schema.optionalKey(Schema.String) }
+const WritesGroup = HttpApiGroup.make("writes")
+  .add(
+    get("receipts", "/receipts", ok<{ readonly receipts: readonly ReceiptView[] }>(), {
+      query: { ...Conversation, target: Schema.optionalKey(Schema.String) },
+    }),
+  )
+  .add(post("undo", "/receipts/:id/undo", ok<ReceiptView>()))
+  .add(get("drafts", "/drafts", ok<{ readonly drafts: readonly CardDraft[] }>(), { query: Conversation }))
+  .add(get("draft", "/drafts/:id", ok<DraftView>()))
+  .add(post("openDraft", "/drafts/:id/open", ok<OpenedDraft>()))
+  .add(del("discardDraft", "/drafts/:id", ok<{ readonly ok: true }>()))
+
 export const TavernApi = HttpApi.make("tavern")
   .add(HostGroup)
   .add(StoriesGroup)
@@ -367,6 +385,7 @@ export const TavernApi = HttpApi.make("tavern")
   .add(StoryGroup)
   .add(CapabilitiesGroup)
   .add(ChatsGroup)
+  .add(WritesGroup)
 
 // ── Type-only views of the contract ──────────────────────────────────────────────────────────────────────────────────
 

@@ -283,7 +283,7 @@ export const library = ({
         return { kind: "change", ...timelineChange(s, e) }
       }),
     )
-  const ports = catalogPorts(cards, resolveRows)
+  const ports = catalogPorts(cards, resolveRows, data.writes)
   const sandbox = preparePure && runCodeModeEffect ? { preparePure, runCodeMode: runCodeModeEffect } : undefined
   const chats = chatLibrary({ data, conn, ports, sandbox, ops: chatOps, logbook, capacity: sessionCap })
   const eachTurn = (f: (t: Turn) => Effect.Effect<void>) =>

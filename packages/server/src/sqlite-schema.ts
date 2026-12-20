@@ -16,6 +16,7 @@ import { migrateToldSearch, SEARCH_TABLES_SQL } from "./sqlite-search.ts"
 import { migrateRecentWindow, migrateStoryPolicy, migrateWindowBudget } from "./sqlite-story-policy.ts"
 import { THEME_TABLES_SQL } from "./sqlite-themes.ts"
 import { TOOL_REF_SQL } from "./sqlite-tool-refs.ts"
+import { WRITES_SQL } from "./sqlite-writes.ts"
 
 const schema = `
 create table if not exists persona (id text primary key, name text not null, json text not null);
@@ -41,6 +42,7 @@ create index if not exists call_node on call (story, node);
 ${CHECKPOINT_TABLES_SQL}
 ${NOTE_REF_SQL};
 ${TOOL_REF_SQL};
+${WRITES_SQL};
 ${SEARCH_TABLES_SQL}
 ${THEME_TABLES_SQL};
 ${MEDIA_TABLES_SQL}
@@ -66,7 +68,8 @@ const steps: readonly UpgradeStep[] = [
   },
   // v33 -> v34 (#350): install-wide recent transcript ceiling, drop story.budget and node.handoff
   { run: migrateRecentWindow },
-  // v34 -> v35 (#352): conversations by kind, the built-in free-chat card's stories become free chats, and tool_ref
+  // v34 -> v35 (#352): conversations by kind, the built-in free-chat card's stories become free chats, tool_ref, and the
+  // catalog's write receipts and card drafts
   { run: migrateConversations, rebuilds: true },
 ]
 

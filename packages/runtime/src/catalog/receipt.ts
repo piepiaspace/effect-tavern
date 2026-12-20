@@ -87,7 +87,12 @@ export const JsonPointer = Schema.String.check(
 export const pointerOf = (segments: readonly (string | number)[]): string =>
   segments.map((s) => `/${String(s).replaceAll("~", "~0").replaceAll("/", "~1")}`).join("")
 export const segmentsOf = (pointer: string): string[] =>
-  pointer === "" ? [] : pointer.slice(1).split("/").map((s) => s.replaceAll("~1", "/").replaceAll("~0", "~"))
+  pointer === ""
+    ? []
+    : pointer
+        .slice(1)
+        .split("/")
+        .map((s) => s.replaceAll("~1", "/").replaceAll("~0", "~"))
 
 type JsonObject = { readonly [k: string]: Schema.Json }
 const isObject = (v: Schema.Json | undefined): v is JsonObject =>
@@ -108,7 +113,11 @@ export const valueAt = (value: Schema.Json | undefined, pointer: string): Schema
 /** `value` with `next` put at `pointer` (undefined: what is there taken out), copied along the path; missing objects on
  *  the way are made. An array index may be its length (or `-`) to append; anything else past an array's end, or a
  *  path through a string or a number, throws, naming the path. */
-export const putAt = (value: Schema.Json | undefined, pointer: string, next: Schema.Json | undefined): Schema.Json | undefined => {
+export const putAt = (
+  value: Schema.Json | undefined,
+  pointer: string,
+  next: Schema.Json | undefined,
+): Schema.Json | undefined => {
   const go = (at: Schema.Json | undefined, segs: readonly string[], done: string): Schema.Json | undefined => {
     if (!segs.length) return next
     const [seg, ...rest] = segs
@@ -124,7 +133,7 @@ export const putAt = (value: Schema.Json | undefined, pointer: string, next: Sch
       return copy
     }
     if (at !== undefined && !isObject(at)) throw new RangeError(`${done || "/"}: holds no fields`)
-    const obj: Record<string, Schema.Json> = { ...at }
+    const obj: Record<string, Schema.Json> = Object.fromEntries(Object.entries(at ?? {}))
     const inner = go(obj[seg], rest, here)
     if (inner === undefined) delete obj[seg]
     else obj[seg] = inner
@@ -146,7 +155,11 @@ const same = (a: Schema.Json | undefined, b: Schema.Json | undefined) =>
 
 /** What changed from `before` to `after`, leaf by leaf: fields by name, arrays by index (an append is its new
  *  indexes), anything else whole. A person reads a write off this, with nothing else fetched. */
-export const diffValues = (before: Schema.Json | undefined, after: Schema.Json | undefined, at: (string | number)[] = []): Change[] => {
+export const diffValues = (
+  before: Schema.Json | undefined,
+  after: Schema.Json | undefined,
+  at: (string | number)[] = [],
+): Change[] => {
   if (same(before, after)) return []
   if (isObject(before) && isObject(after))
     return [...new Set([...Object.keys(before), ...Object.keys(after)])].flatMap((k) =>

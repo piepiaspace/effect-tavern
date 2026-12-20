@@ -103,9 +103,14 @@ export interface WritePorts {
     /** Kept with the card's body (stored under `draft.hash`). */
     readonly put: (draft: CardDraft, card: Schema.Json) => Effect.Effect<void>
     readonly get: (id: string) => Effect.Effect<CardDraft | undefined>
-    readonly list: (query: { readonly conversation?: StoryId; readonly limit?: number }) => Effect.Effect<readonly CardDraft[]>
+    readonly list: (query: {
+      readonly conversation?: StoryId
+      readonly limit?: number
+    }) => Effect.Effect<readonly CardDraft[]>
     /** Marked opened as `card` at `at`. */
     readonly opened: (id: string, card: string, at: number) => Effect.Effect<void>
+    /** Thrown away by the player; false when there was none. */
+    readonly discard: (id: string) => Effect.Effect<boolean>
   }
 }
 
@@ -119,7 +124,9 @@ const fail = (op: OpPath, code: CapabilityError["code"], message: string) =>
 
 /** The ports, or the call is unavailable on this host. */
 export const writePorts = (op: OpPath, ctx: OpContext): Effect.Effect<WritePorts, CapabilityError> =>
-  ctx.ports.writes ? Effect.succeed(ctx.ports.writes) : Effect.fail(fail(op, "unavailable", "this host lends no settings"))
+  ctx.ports.writes
+    ? Effect.succeed(ctx.ports.writes)
+    : Effect.fail(fail(op, "unavailable", "this host lends no settings"))
 
 const nameOf = (t: TargetRef) => (t.kind === "routing" ? "the routing" : `${t.kind} ${t.id}`)
 
@@ -138,7 +145,7 @@ export const ProviderFace = Provider.mapFields(Struct.omit(HIDDEN))
 type StoredProvider = typeof Provider.Encoded
 export const providerFace = (p: StoredProvider): Schema.Json => {
   const { secret: _s, headers: _h, proxy: _p, ...face } = p
-  return face as unknown as Schema.Json
+  return face
 }
 /** What the face leaves out, as facts with no value in them. */
 export const providerFacts = (p: StoredProvider): { readonly [k: string]: Schema.Json } => ({
@@ -155,7 +162,9 @@ export const mergeProviderFace = (stored: StoredProvider, face: Schema.Json): St
 // ── The check of a value as its kind ────────────────────────────────────────────────────────────────────────────────
 
 const decodeWith =
-  <S extends Schema.Top & Schema.Constraint & Schema.ConstraintDecoder<unknown> & Schema.ConstraintEncoder<unknown>>(schema: S) =>
+  <S extends Schema.Top & Schema.Constraint & Schema.ConstraintDecoder<unknown> & Schema.ConstraintEncoder<unknown>>(
+    schema: S,
+  ) =>
   (value: Schema.Json): Schema.Json =>
     Schema.encodeSync(schema)(Schema.decodeUnknownSync(schema, { onExcessProperty: "error" })(value)) as Schema.Json
 const decodeRouting = decodeWith(Routing)
@@ -197,20 +206,29 @@ export const checkTarget = (
       const id = (v as { id?: unknown } | undefined)?.id
       if (v !== undefined && id !== target.id) problems.push(`its id is ${String(id)}, not ${target.id}`)
     }
-    const routing = () => Effect.map(ports.targets.read({ kind: "routing", id: ROUTING_ID }), (s) => (s?.value ?? {}) as RoutingValue)
+    const routing = () =>
+      Effect.map(ports.targets.read({ kind: "routing", id: ROUTING_ID }), (s) => (s?.value ?? {}) as RoutingValue)
     switch (target.kind) {
       case "routing": {
         const v = decoded(decodeRouting)
         if (!v) break
         const r = v as RoutingValue
-        for (const pair of pairsOf(r)) {
-          const p = yield* ports.targets.read({ kind: "provider", id: pair.provider })
+        const pairs = pairsOf(r)
+        const providers = yield* Effect.forEach(pairs, (pair) =>
+          ports.targets.read({ kind: "provider", id: pair.provider }),
+        )
+        pairs.forEach((pair, i) => {
+          const p = providers[i]
           const models = (p?.value as { models?: readonly { id: string }[] } | undefined)?.models
           if (!p) problems.push(`no provider ${pair.provider}`)
-          else if (!models?.some((m) => m.id === pair.model)) problems.push(`provider ${pair.provider} lists no model ${pair.model}`)
-        }
-        for (const hat of new Set(hatsOf(r)))
-          if (!(yield* ports.targets.read({ kind: "hat", id: hat }))) problems.push(`no hat ${hat}`)
+          else if (!models?.some((m) => m.id === pair.model))
+            problems.push(`provider ${pair.provider} lists no model ${pair.model}`)
+        })
+        const hats = [...new Set(hatsOf(r))]
+        const worn = yield* Effect.forEach(hats, (hat) => ports.targets.read({ kind: "hat", id: hat }))
+        hats.forEach((hat, i) => {
+          if (!worn[i]) problems.push(`no hat ${hat}`)
+        })
         return { value: v, problems }
       }
       case "hat": {
@@ -333,7 +351,11 @@ const newId = (prefix: string) => `${prefix}${crypto.randomUUID().replaceAll("-"
 const refusedAs = (op: OpPath, target: TargetRef) => (e: TargetRefused) =>
   e.problem !== undefined
     ? fail(op, "rejected", e.problem)
-    : fail(op, "conflict", `${nameOf(target)} changed meanwhile${e.revision ? ` (it stands at ${e.revision})` : " (it is gone)"}; read it again`)
+    : fail(
+        op,
+        "conflict",
+        `${nameOf(target)} changed meanwhile${e.revision ? ` (it stands at ${e.revision})` : " (it is gone)"}; read it again`,
+      )
 
 /** A planned write landed: the revision it names still the target's, each change finding what it says it finds, the
  *  credential guard, the kind's check, then the host's one transaction with the receipt. The receipt, what changed, and
@@ -350,11 +372,14 @@ export const applyWrite = (
     const now = snapshotHash(current)
     if (now !== revision)
       return yield* fail(op, "conflict", `${nameOf(target)} stands at ${now}, not ${revision}: read it again`)
-    for (const c of changes) {
+    const moved = changes.find((c) => {
       const found = valueAt(current, c.path)
-      if ((found === undefined) !== (c.from === undefined) || (found !== undefined && snapshotHash(found) !== snapshotHash(c.from!)))
-        return yield* fail(op, "rejected", `${c.path || "/"} holds something else than its from says`)
-    }
+      return (
+        (found === undefined) !== (c.from === undefined) ||
+        (found !== undefined && snapshotHash(found) !== snapshotHash(c.from!))
+      )
+    })
+    if (moved) return yield* fail(op, "rejected", `${moved.path || "/"} holds something else than its from says`)
     const after = yield* applied(op, current, changes)
     const sides = credentialSides(current, changes)
     yield* assertNoCredentialOverlap(op, sides.write, sides.before)
@@ -385,7 +410,14 @@ export const applyWrite = (
 
 /** A value whole over a target (the player opening a card draft over the card it edits): the same write, every field
  *  that differs one change. */
-export const replaceTarget = (op: OpPath, ctx: OpContext, target: TargetRef, revision: ObjectId, value: Schema.Json, summary: string) =>
+export const replaceTarget = (
+  op: OpPath,
+  ctx: OpContext,
+  target: TargetRef,
+  revision: ObjectId,
+  value: Schema.Json,
+  summary: string,
+) =>
   Effect.gen(function* () {
     const ports = yield* writePorts(op, ctx)
     const { value: current } = yield* readTarget(op, ports, target)
@@ -432,7 +464,12 @@ export const undoReceipt = (op: OpPath, ctx: OpContext, id: string): Effect.Effe
     const before = yield* ports.blob(receipt.beforeHash)
     if (before === undefined) return yield* fail(op, "unavailable", `the value before receipt ${id} is not kept`)
     const checked = yield* checkTarget(ports, target, before)
-    if (checked.problems.length) return yield* fail(op, "rejected", `undoing it would leave ${nameOf(target)} broken: ${checked.problems.join("; ")}`)
+    if (checked.problems.length)
+      return yield* fail(
+        op,
+        "rejected",
+        `undoing it would leave ${nameOf(target)} broken: ${checked.problems.join("; ")}`,
+      )
     const at = yield* Clock.currentTimeMillis
     yield* ports.targets
       .write({ target, expect: receipt.afterHash, value: before, mark: { undo: id, at } })

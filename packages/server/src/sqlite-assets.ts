@@ -13,6 +13,7 @@ import { initialAnchor } from "./sqlite-checkpoints.ts"
 import { editPacks, packSteps, writeLocal } from "./sqlite-pack-edits.ts"
 import { gcSteps, parse, type Row } from "./sqlite-queries.ts"
 import { objects, packRow, personaRow } from "./sqlite-view.ts"
+import { targetGoneSteps } from "./sqlite-writes.ts"
 
 const packListMarkedSql =
   "select p.id, p.name, p.json, case when d.pack = p.id then 1 else 0 end as is_default from pack p left join pack_default d on d.id = 1 order by p.name, p.id"
@@ -61,7 +62,8 @@ export const named = <T extends { id: string; name: string }>(
     del: (id: T["id"]) => void q(`delete from ${table} where id = ?`).run(id),
   }
 }
-/** An asset's row gone, with its checkpoint and what `related` takes along, and the objects nothing holds now. */
+/** An asset's row gone, with its checkpoint, its write receipts and what `related` takes along, and the objects nothing
+ *  holds now. */
 export const removeAssetSteps = (
   kind: "card" | "hat" | "pack" | "persona",
   id: string,
@@ -70,6 +72,7 @@ export const removeAssetSteps = (
   ...related,
   run(`delete from ${kind} where id=?`, id),
   run("delete from checkpoint where entity_id=? and kind=?", id, kind),
+  ...targetGoneSteps(kind, id),
   ...gcSteps(),
 ]
 const removeEmptyLocals = () =>

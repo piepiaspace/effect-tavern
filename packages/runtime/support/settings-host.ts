@@ -55,7 +55,8 @@ export const settingsHost = (seed: SettingsSeed = {}) => {
   }
   const put = (t: TargetRef, value: Json) => {
     if (t.kind === "routing") routing = value
-    else if (t.kind === "provider") tables.provider.set(t.id, mergeProviderFace(tables.provider.get(t.id) as Provider, value))
+    else if (t.kind === "provider")
+      tables.provider.set(t.id, mergeProviderFace(tables.provider.get(t.id) as Provider, value))
     else tables[t.kind].set(t.id, value as Stored)
   }
   const keep = (value: Json) => blobs.set(snapshotHash(value), value)
@@ -63,9 +64,7 @@ export const settingsHost = (seed: SettingsSeed = {}) => {
     targets: {
       read: (t) => Effect.sync(() => state(t)),
       list: (kind: ListedKind) =>
-        Effect.sync(() =>
-          [...tables[kind].keys()].sort().map((id) => ({ id, ...state({ kind, id })! })),
-        ),
+        Effect.sync(() => [...tables[kind].keys()].sort().map((id) => ({ id, ...state({ kind, id })! }))),
       write: (w) =>
         Effect.suspend(() => {
           const now = state(w.target)
@@ -106,12 +105,20 @@ export const settingsHost = (seed: SettingsSeed = {}) => {
         Effect.sync(() => {
           keep(card)
           drafts = [draft, ...drafts]
-          const loose = drafts.filter((d) => d.conversation === undefined).slice(LOOSE_DRAFTS)
-          drafts = drafts.filter((d) => !loose.includes(d))
+          const loose = new Set(drafts.filter((d) => d.conversation === undefined).slice(LOOSE_DRAFTS))
+          drafts = drafts.filter((d) => !loose.has(d))
         }),
       get: (id) => Effect.sync(() => drafts.find((d) => d.id === id)),
       list: ({ conversation, limit = 50 }) =>
-        Effect.sync(() => drafts.filter((d) => conversation === undefined || d.conversation === conversation).slice(0, limit)),
+        Effect.sync(() =>
+          drafts.filter((d) => conversation === undefined || d.conversation === conversation).slice(0, limit),
+        ),
+      discard: (id) =>
+        Effect.sync(() => {
+          const had = drafts.length
+          drafts = drafts.filter((d) => d.id !== id)
+          return drafts.length < had
+        }),
       opened: (id, card, at) =>
         Effect.sync(() => {
           drafts = drafts.map((d) => (d.id === id ? { ...d, openedAt: at, openedCard: card } : d))
@@ -129,7 +136,7 @@ export const settingsHost = (seed: SettingsSeed = {}) => {
       Effect.sync(() => {
         let id = (card as { id: string }).id
         while (tables.card.has(id)) id = `card-${crypto.randomUUID().slice(0, 8)}`
-        tables.card.set(id, { ...(card as object), id } as Stored)
+        tables.card.set(id, { ...(card as object), id })
         return id
       }),
   }

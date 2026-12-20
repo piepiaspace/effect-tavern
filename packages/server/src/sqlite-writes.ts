@@ -1,0 +1,327 @@
+// The catalog's writes on SQLite (#352 M3, runtime catalog/writes.ts): the player's settings and assets read as the
+// targets a write names, a write landed in one batch with the receipt it issues (or the undo it marks) and both values in
+// the blob store, the receipts and the card drafts. A batch holds to the row as it was read (`held`: the stored text, not
+// a hash of it), so a write that lost to another one in between fails whole and nothing lands. Retention: a target keeps
+// its newest receipts (`RECEIPTS_PER_TARGET`), and they go with it when it is deleted (`targetGoneSteps`); a conversation's
+// deletion leaves its receipts, unnamed; a draft goes with its conversation, and the drafts made outside one are the
+// newest few (`LOOSE_DRAFTS`). The hashes a receipt or a draft names are kept from GC (sqlite-queries.ts `unreachable`).
+import type { Provider } from "@effect-tavern/provider/src/providers.ts"
+import { ObjectId, StoryId } from "@effect-tavern/runtime/src/ids.ts"
+import { ROUTING_ID, type MutationReceipt, type TargetRef } from "@effect-tavern/runtime/src/catalog/receipt.ts"
+import {
+  LOOSE_DRAFTS,
+  mergeProviderFace,
+  providerFace,
+  providerFacts,
+  RECEIPTS_PER_TARGET,
+  type CardDraft,
+  type ListedKind,
+  type TargetState,
+  type TargetWrite,
+} from "@effect-tavern/runtime/src/catalog/writes.ts"
+import type { Schema } from "effect"
+import type { Database } from "bun:sqlite"
+import { checkpointObject } from "./checkpoint.ts"
+import { batch, requireRow, run, type Step } from "./sqlite-batch.ts"
+import { gcHashesSteps, type Row } from "./sqlite-queries.ts"
+
+type Json = Schema.Json
+
+/** v35 */
+export const WRITES_SQL = `create table if not exists mutation_receipt(id text primary key, op text not null,
+  summary text not null, target_kind text not null, target_id text not null,
+  before_hash text not null references blob(hash) on delete restrict,
+  after_hash text not null references blob(hash) on delete restrict,
+  surface text not null, conversation integer references story(id) on delete set null, call_id text,
+  created_at integer not null, undone_at integer);
+  create index if not exists mutation_receipt_target on mutation_receipt(target_kind, target_id, created_at desc);
+  create index if not exists mutation_receipt_conversation on mutation_receipt(conversation, created_at desc);
+  create index if not exists mutation_receipt_before on mutation_receipt(before_hash);
+  create index if not exists mutation_receipt_after on mutation_receipt(after_hash);
+  create table if not exists card_draft(id text primary key, hash text not null references blob(hash) on delete restrict,
+  card text not null, title text, base_card text, base_revision text, summary text not null, surface text not null,
+  conversation integer references story(id) on delete cascade, call_id text, created_at integer not null,
+  opened_at integer, opened_card text);
+  create index if not exists card_draft_conversation on card_draft(conversation, created_at desc);
+  create index if not exists card_draft_hash on card_draft(hash);
+  create index if not exists card_draft_base on card_draft(base_card)`
+
+/** The receipts (and, for a card, the drafts of edits to it) that go with a deleted target, before the batch's GC. */
+export const targetGoneSteps = (kind: TargetRef["kind"], id: string): Step[] => [
+  run("delete from mutation_receipt where target_kind=? and target_id=?", kind, id),
+  ...(kind === "card" ? [run("delete from card_draft where base_card=?", id)] : []),
+]
+
+/** The message a held row's check fails with: the target moved after it was read. */
+export const TARGET_MOVED = "the target changed meanwhile"
+
+/** A target as stored: what a port lends of it, the check that holds a batch to the row as read, and the row itself. */
+export interface StoredTarget {
+  readonly state: TargetState
+  readonly held: Step
+  readonly row: Row
+}
+
+const blobSteps = (values: readonly Json[], at: number) =>
+  values.map((v) => {
+    const o = checkpointObject(v)
+    return run(
+      "insert or ignore into blob(hash,encoding,body,byte_len,created_at) values(?,'utf8',?,?,?)",
+      o.hash,
+      o.body,
+      o.size,
+      at,
+    )
+  })
+
+const receiptOf = (r: Row): MutationReceipt => ({
+  id: r["id"] as string,
+  op: r["op"] as string,
+  summary: r["summary"] as string,
+  targetKind: r["target_kind"] as MutationReceipt["targetKind"],
+  targetId: r["target_id"] as string,
+  beforeHash: ObjectId.make(r["before_hash"] as string),
+  afterHash: ObjectId.make(r["after_hash"] as string),
+  surface: r["surface"] as MutationReceipt["surface"],
+  ...(r["conversation"] != null && { conversation: StoryId.make(r["conversation"] as number) }),
+  ...(r["call_id"] != null && { callId: r["call_id"] as string }),
+  createdAt: r["created_at"] as number,
+  ...(r["undone_at"] != null && { undoneAt: r["undone_at"] as number }),
+})
+
+const draftOf = (r: Row): CardDraft => ({
+  id: r["id"] as string,
+  summary: r["summary"] as string,
+  card: r["card"] as string,
+  ...(r["title"] != null && { title: r["title"] as string }),
+  hash: ObjectId.make(r["hash"] as string),
+  ...(r["base_card"] != null && {
+    base: { card: r["base_card"] as string, revision: ObjectId.make(r["base_revision"] as string) },
+  }),
+  surface: r["surface"] as CardDraft["surface"],
+  ...(r["conversation"] != null && { conversation: StoryId.make(r["conversation"] as number) }),
+  ...(r["call_id"] != null && { callId: r["call_id"] as string }),
+  createdAt: r["created_at"] as number,
+  ...(r["opened_at"] != null && { openedAt: r["opened_at"] as number }),
+  ...(r["opened_card"] != null && { openedCard: r["opened_card"] as string }),
+})
+
+const NAMED = new Set<TargetRef["kind"]>(["hat", "pack", "persona", "provider"])
+
+export const writeStore = (db: Database) => {
+  const q = (sql: string) => db.query(sql)
+  const one = (sql: string, ...params: (string | number | null)[]) => q(sql).get(...params) as Row | null
+  const all = (sql: string, ...params: (string | number | null)[]) => q(sql).all(...params) as Row[]
+
+  const faceOf = (kind: TargetRef["kind"], r: Row): TargetState => {
+    const json = JSON.parse(r["json"] as string)
+    const id = r["id"] as string
+    switch (kind) {
+      case "persona":
+        return { value: { id, name: r["name"] as string, text: json } }
+      case "provider": {
+        const p = { ...json, id, name: r["name"] } as Provider
+        return { value: providerFace(p), facts: providerFacts(p) }
+      }
+      case "card":
+        return { value: { ...json, id } }
+      default:
+        return { value: { ...json, id, name: r["name"] } }
+    }
+  }
+
+  const read = (t: TargetRef): StoredTarget | undefined => {
+    if (t.kind === "routing") {
+      if (t.id !== ROUTING_ID) return undefined
+      const r = one("select json from routing where id = 1")
+      const json = (r?.["json"] as string | undefined) ?? null
+      return {
+        state: { value: json === null ? {} : JSON.parse(json) },
+        held: requireRow(TARGET_MOVED, "select 1 where (select json from routing where id = 1) is ?", json),
+        row: r ?? {},
+      }
+    }
+    if (t.kind === "card") {
+      const r = one("select id, json from card where id = ?", t.id)
+      return r
+        ? {
+            state: faceOf("card", r),
+            held: requireRow(TARGET_MOVED, "select 1 from card where id=? and json=?", t.id, r["json"] as string),
+            row: r,
+          }
+        : undefined
+    }
+    const r = one(`select id, name, json from ${t.kind} where id = ?`, t.id)
+    return r
+      ? {
+          state: faceOf(t.kind, r),
+          held: requireRow(
+            TARGET_MOVED,
+            `select 1 from ${t.kind} where id=? and name=? and json=?`,
+            t.id,
+            r["name"] as string,
+            r["json"] as string,
+          ),
+          row: r,
+        }
+      : undefined
+  }
+
+  const list = (kind: ListedKind) =>
+    all(`select id, name, json from ${kind} order by name, id`).map((r) => ({
+      id: r["id"] as string,
+      ...faceOf(kind, r),
+    }))
+
+  /** The receipt issued with its two values (and the oldest past what the target keeps let go), or the undo marked. */
+  const markSteps = (w: TargetWrite): Step[] => {
+    if ("undo" in w.mark)
+      return [
+        requireRow(TARGET_MOVED, "select 1 from mutation_receipt where id=? and undone_at is null", w.mark.undo),
+        run("update mutation_receipt set undone_at=? where id=?", w.mark.at, w.mark.undo),
+      ]
+    const r = w.mark.issue
+    const past = all(
+      "select before_hash, after_hash from mutation_receipt where target_kind=? and target_id=? order by created_at desc, rowid desc limit -1 offset ?",
+      r.targetKind,
+      r.targetId,
+      RECEIPTS_PER_TARGET - 1,
+    )
+    return [
+      ...blobSteps([w.mark.before, w.value], r.createdAt),
+      run(
+        "insert into mutation_receipt(id,op,summary,target_kind,target_id,before_hash,after_hash,surface,conversation,call_id,created_at) values(?,?,?,?,?,?,?,?,?,?,?)",
+        r.id,
+        r.op,
+        r.summary,
+        r.targetKind,
+        r.targetId,
+        r.beforeHash,
+        r.afterHash,
+        r.surface,
+        r.conversation ?? null,
+        r.callId ?? null,
+        r.createdAt,
+      ),
+      ...(past.length
+        ? [
+            run(
+              "delete from mutation_receipt where target_kind=?1 and target_id=?2 and id not in (select id from mutation_receipt where target_kind=?1 and target_id=?2 order by created_at desc, rowid desc limit ?3)",
+              r.targetKind,
+              r.targetId,
+              RECEIPTS_PER_TARGET,
+            ),
+            ...gcHashesSteps(
+              past.flatMap((p) => [p["before_hash"] as string, p["after_hash"] as string]),
+              0,
+            ),
+          ]
+        : []),
+    ]
+  }
+
+  /** The value over the stored row (a provider's hidden fields kept as stored); a card is the shelf's to write. */
+  const valueSteps = (t: TargetRef, value: Json, stored: StoredTarget): Step[] => {
+    if (t.kind === "routing")
+      return [run("insert or replace into routing (id, json) values (1, ?)", JSON.stringify(value))]
+    if (!NAMED.has(t.kind)) throw new Error(`${t.kind} is not written here`)
+    const whole =
+      t.kind === "provider"
+        ? (mergeProviderFace(
+            { ...JSON.parse(stored.row["json"] as string), id: t.id, name: stored.row["name"] } as Provider,
+            value,
+          ) as unknown as Record<string, unknown>)
+        : (value as Record<string, unknown>)
+    const { id: _id, name, ...rest } = whole
+    const json = t.kind === "persona" ? JSON.stringify(rest["text"]) : JSON.stringify(rest)
+    return [run(`update ${t.kind} set name=?, json=? where id=?`, name as string, json, t.id)]
+  }
+
+  return {
+    read,
+    list,
+    markSteps,
+    /** A write of anything but a card, in one batch held to the row as read. Throws `TARGET_MOVED` when it moved. */
+    land: (w: TargetWrite, stored: StoredTarget) =>
+      void batch(db, [stored.held, ...markSteps(w), ...valueSteps(w.target, w.value, stored)]),
+    blob: (hash: string): Json | undefined => {
+      const r = one("select body from blob where hash = ?", hash)
+      return r ? (JSON.parse(r["body"] as string) as Json) : undefined
+    },
+    receipts: {
+      get: (id: string) => {
+        const r = one("select * from mutation_receipt where id = ?", id)
+        return r ? receiptOf(r) : undefined
+      },
+      list: ({ conversation, target, limit = 50 }: { conversation?: StoryId; target?: TargetRef; limit?: number }) =>
+        all(
+          `select * from mutation_receipt where (?1 is null or conversation = ?1) and (?2 is null or (target_kind = ?2 and target_id = ?3))
+           order by created_at desc, rowid desc limit ?4`,
+          conversation ?? null,
+          target?.kind ?? null,
+          target?.id ?? null,
+          limit,
+        ).map(receiptOf),
+    },
+    drafts: {
+      put: (d: CardDraft, card: Json) => {
+        const loose =
+          d.conversation === undefined
+            ? all(
+                "select id, hash from card_draft where conversation is null order by created_at desc, rowid desc limit -1 offset ?",
+                LOOSE_DRAFTS - 1,
+              )
+            : []
+        batch(db, [
+          ...blobSteps([card], d.createdAt),
+          run(
+            "insert into card_draft(id,hash,card,title,base_card,base_revision,summary,surface,conversation,call_id,created_at) values(?,?,?,?,?,?,?,?,?,?,?)",
+            d.id,
+            d.hash,
+            d.card,
+            d.title ?? null,
+            d.base?.card ?? null,
+            d.base?.revision ?? null,
+            d.summary,
+            d.surface,
+            d.conversation ?? null,
+            d.callId ?? null,
+            d.createdAt,
+          ),
+          ...(loose.length
+            ? [
+                run(
+                  "delete from card_draft where id in (select value from json_each(?))",
+                  JSON.stringify(loose.map((l) => l["id"])),
+                ),
+                ...gcHashesSteps(
+                  loose.map((l) => l["hash"] as string),
+                  0,
+                ),
+              ]
+            : []),
+        ])
+      },
+      get: (id: string) => {
+        const r = one("select * from card_draft where id = ?", id)
+        return r ? draftOf(r) : undefined
+      },
+      list: ({ conversation, limit = 50 }: { conversation?: StoryId; limit?: number }) =>
+        all(
+          "select * from card_draft where (?1 is null or conversation = ?1) order by created_at desc, rowid desc limit ?2",
+          conversation ?? null,
+          limit,
+        ).map(draftOf),
+      opened: (id: string, card: string, at: number) =>
+        void q("update card_draft set opened_at=?, opened_card=? where id=? and opened_at is null").run(at, card, id),
+      /** A draft thrown away, its card with it when nothing else names it. */
+      del: (id: string): boolean => {
+        const r = one("select hash from card_draft where id = ?", id)
+        if (!r) return false
+        batch(db, [run("delete from card_draft where id=?", id), ...gcHashesSteps([r["hash"] as string], 0)])
+        return true
+      },
+    },
+  }
+}
+export type WriteStore = ReturnType<typeof writeStore>

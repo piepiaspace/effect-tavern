@@ -96,16 +96,33 @@ const result = (o: FakeCall, id: string): { ok: boolean; value?: any; code?: str
     if (m.role === "tool")
       for (const p of m.content)
         if (p.type === "tool-result" && p.toolCallId === id && "value" in p.output)
-          return JSON.parse(String(p.output.value))
+          return JSON.parse(p.output.value as string)
   return assert.fail(`no result ${id}`)
 }
 const facts = (t: ChatTurn): ChatToolCallFact[] =>
   t.steps.flatMap((s) => s.parts.flatMap((p) => (p.type === "tool-call" ? [p.call] : [])))
+/** A gated run's frames as they come, on the default runtime as a host runs it. */
+const read = (events: Stream.Stream<unknown>) => {
+  const seen: ChatFrame[] = []
+  const fiber = Effect.runFork(Stream.runForEach(events, (e) => Effect.sync(() => void seen.push(e as ChatFrame))))
+  return { seen, fiber }
+}
 const tick = Effect.promise(() => new Promise<void>((resolve) => setTimeout(resolve, 0)))
 const until = (what: string, ok: () => boolean, left = 1000): Effect.Effect<void> =>
-  ok() ? Effect.void : left === 0 ? Effect.sync(() => assert.fail(`never: ${what}`)) : tick.pipe(Effect.andThen(Effect.suspend(() => until(what, ok, left - 1))))
+  ok()
+    ? Effect.void
+    : left === 0
+      ? Effect.sync(() => assert.fail(`never: ${what}`))
+      : tick.pipe(Effect.andThen(Effect.suspend(() => until(what, ok, left - 1))))
 
-const VALID = { id: "lantern", title: "Lantern keeper", fiction: [{ id: "keeper", text: "She keeps the lamp." }], greetings: [], lore: [], guard: [] }
+const VALID = {
+  id: "lantern",
+  title: "Lantern keeper",
+  fiction: [{ id: "keeper", text: "She keeps the lamp." }],
+  greetings: [],
+  lore: [],
+  guard: [],
+}
 const BROKEN = { ...VALID, fiction: "She keeps the lamp." }
 
 export const chatWriteScenarios = (where: string, open: (settings: ChatSettings, grant: boolean) => OpenedWrites) => {
@@ -122,94 +139,98 @@ export const chatWriteScenarios = (where: string, open: (settings: ChatSettings,
   /** The player's own hands (the host's doors, the command line). */
   const owner = (ports: WritePorts): OpContext => ({ surface: "http", ports: { writes: ports } })
 
-  it.live(`${where}: an incident chat reads, proposes, is approved, leaves a receipt; undo restores it, a later hand stands`, () =>
-    Effect.gen(function* () {
-      let proposal: unknown
-      const m = scripted((o, n) => {
-        if (n === 0) return call("diagnostics_incident", {}, "i")
-        if (n === 1) return call("config_read", {}, "r")
-        if (n === 2) {
-          const read = result(o, "r").value as { targets: { kind: string; revision: string }[] }
-          const routing = read.targets.find((t) => t.kind === "routing")!
-          return call(
-            "config_propose",
-            {
-              target: { kind: "routing", id: ROUTING_ID },
-              revision: routing.revision,
-              set: [{ path: "/hat" }],
-              summary: "Take the tool-delivery hat off: this relay refuses tool_choice",
-            },
-            "p",
-          )
-        }
-        if (n === 3) {
-          proposal = result(o, "p").value.proposal
-          return call("config_apply", proposal, "a")
-        }
-        return { text: `Done: ${result(o, "a").value.receipt.id}` }
-      })
-      const { S, ports, manual, ...opened } = session(
-        { enabledToolGroups: ["diagnostics", "settings"], scope: "workspace" },
-        true,
-        m.model,
-      )
-      const gate = makeRunGate(S.adapter)
-      const seen: ChatFrame[] = []
-      const fiber = Effect.runFork(
-        Stream.runForEach(gate.begin(S.command({ kind: "send", input: { text: "Why did narrate fail?" } }), { answers: true }), (e) =>
-          Effect.sync(() => void seen.push(e as ChatFrame)),
-        ),
-      )
-      yield* until("asked", () => seen.some((e) => e.kind === "ask"))
-      const q = seen.find((e) => e.kind === "ask")!
-      assert.ok(q.kind === "ask")
-      // the approval card reads the write off the question alone: which setting, what it holds, what goes, why
-      assert.deepEqual(q.question.op, "config.apply")
-      assert.deepEqual((q.question.input as { changes: unknown }).changes, [{ path: "/hat", from: "relay-hat" }])
-      gate.answer(q.ask, true, q.runId)
-      yield* Fiber.join(fiber)
-      yield* gate.close
+  it.live(
+    `${where}: an incident chat reads, proposes, is approved, leaves a receipt; undo restores it, a later hand stands`,
+    () =>
+      Effect.gen(function* () {
+        let proposal: unknown
+        const m = scripted((o, n) => {
+          if (n === 0) return call("diagnostics_incident", {}, "i")
+          if (n === 1) return call("config_read", {}, "r")
+          if (n === 2) {
+            const read = result(o, "r").value as { targets: { kind: string; revision: string }[] }
+            const routing = read.targets.find((t) => t.kind === "routing")!
+            return call(
+              "config_propose",
+              {
+                target: { kind: "routing", id: ROUTING_ID },
+                revision: routing.revision,
+                set: [{ path: "/hat" }],
+                summary: "Take the tool-delivery hat off: this relay refuses tool_choice",
+              },
+              "p",
+            )
+          }
+          if (n === 3) {
+            proposal = result(o, "p").value.proposal
+            return call("config_apply", proposal, "a")
+          }
+          return { text: `Done: ${result(o, "a").value.receipt.id}` }
+        })
+        const { S, ports, manual, ...opened } = session(
+          { enabledToolGroups: ["diagnostics", "settings"], scope: "workspace" },
+          true,
+          m.model,
+        )
+        const gate = makeRunGate(S.adapter)
+        const { seen, fiber } = read(
+          gate.begin(S.command({ kind: "send", input: { text: "Why did narrate fail?" } }), { answers: true }),
+        )
+        yield* until("asked", () => seen.some((e) => e.kind === "ask"))
+        const q = seen.find((e) => e.kind === "ask")!
+        assert.ok(q.kind === "ask")
+        // the approval card reads the write off the question alone: which setting, what it holds, what goes, why
+        assert.deepEqual(q.question.op, "config.apply")
+        assert.deepEqual((q.question.input as { changes: unknown }).changes, [{ path: "/hat", from: "relay-hat" }])
+        gate.answer(q.ask, true, q.runId)
+        yield* Fiber.join(fiber)
+        yield* gate.close
 
-      // nothing of a key reached the model: not the incident, not the settings it read
-      const read = JSON.stringify(m.asked.map((o) => o.prompt))
-      assert.doesNotMatch(read, KEY_SHAPES)
-      assert.doesNotMatch(read, /THE STORY'S OWN TEXT/)
-      assert.match(JSON.stringify(result(m.asked[2], "r").value), /"hasKey":true/)
+        // nothing of a key reached the model: not the incident, not the settings it read
+        const prompts = JSON.stringify(m.asked.map((o) => o.prompt))
+        assert.doesNotMatch(prompts, KEY_SHAPES)
+        assert.doesNotMatch(prompts, /THE STORY'S OWN TEXT/)
+        assert.match(JSON.stringify(result(m.asked[2], "r").value), /"hasKey":true/)
 
-      const t = node(S, 0)
-      const applied = facts(t).find((f) => f.name === "config_apply")!
-      assert.equal(applied.status, "completed")
-      assert.ok(applied.receiptId)
-      const [receipt] = yield* ports.receipts.list({ conversation: opened.conversation })
-      assert.deepEqual(
-        [receipt.id, receipt.op, receipt.surface, receipt.callId, receipt.targetKind],
-        [applied.receiptId, "config.apply", "chat", "a", "routing"],
-      )
-      // the fact's own output renders the diff with nothing fetched
-      assert.deepEqual((applied.output as { value: { changes: unknown } }).value.changes, [{ path: "/hat", before: "relay-hat" }])
-      const routing = () => Effect.map(ports.targets.read({ kind: "routing", id: ROUTING_ID }), (s) => s?.value)
-      assert.deepEqual(yield* routing(), { default: { provider: "vendor", model: "main" } })
+        const t = node(S, 0)
+        const applied = facts(t).find((f) => f.name === "config_apply")!
+        assert.equal(applied.status, "completed")
+        assert.ok(applied.receiptId)
+        const [receipt] = yield* ports.receipts.list({ conversation: opened.conversation })
+        assert.deepEqual(
+          [receipt.id, receipt.op, receipt.surface, receipt.callId, receipt.targetKind],
+          [applied.receiptId, "config.apply", "chat", "a", "routing"],
+        )
+        // the fact's own output renders the diff with nothing fetched
+        assert.deepEqual((applied.output as unknown as { value: { changes: unknown } }).value.changes, [
+          { path: "/hat", before: "relay-hat" },
+        ])
+        const routing = () => Effect.map(ports.targets.read({ kind: "routing", id: ROUTING_ID }), (s) => s?.value)
+        const repaired = yield* routing()
+        assert.deepEqual(repaired, { default: { provider: "vendor", model: "main" } })
 
-      // the player's own undo, no model needed
-      const undone = yield* undoReceipt("receipts.undo", owner(ports), receipt.id)
-      assert.equal(undone.standing, "undone")
-      assert.deepEqual(yield* routing(), ROUTING)
-      const again = yield* Effect.flip(undoReceipt("receipts.undo", owner(ports), receipt.id))
-      assert.equal(again.code, "conflict")
+        // the player's own undo, no model needed
+        const undone = yield* undoReceipt("receipts.undo", owner(ports), receipt.id)
+        assert.equal(undone.standing, "undone")
+        const restored = yield* routing()
+        assert.deepEqual(restored, ROUTING)
+        const again = yield* Effect.flip(undoReceipt("receipts.undo", owner(ports), receipt.id))
+        assert.equal(again.code, "conflict")
 
-      // the same repair applied again, then the player changes the routing by hand: the undo would overwrite that
-      const ctx = owner(ports)
-      const fresh = yield* ports.targets.read({ kind: "routing", id: ROUTING_ID })
-      const second = yield* applyWrite("config.apply", ctx, {
-        ...(proposal as { target: TargetRef; summary: string; changes: never }),
-        revision: snapshotHash(fresh!.value),
-      })
-      manual({ kind: "routing", id: ROUTING_ID }, { default: { provider: "vendor", model: "spare" } })
-      const refused = yield* Effect.flip(undoReceipt("receipts.undo", ctx, second.receipt.id))
-      assert.equal(refused.code, "conflict")
-      assert.match(refused.message, /changed since this write/)
-      assert.deepEqual(yield* routing(), { default: { provider: "vendor", model: "spare" } })
-    }),
+        // the same repair applied again, then the player changes the routing by hand: the undo would overwrite that
+        const ctx = owner(ports)
+        const fresh = yield* ports.targets.read({ kind: "routing", id: ROUTING_ID })
+        const second = yield* applyWrite("config.apply", ctx, {
+          ...(proposal as { target: TargetRef; summary: string; changes: never }),
+          revision: snapshotHash(fresh!.value),
+        })
+        manual({ kind: "routing", id: ROUTING_ID }, { default: { provider: "vendor", model: "spare" } })
+        const refused = yield* Effect.flip(undoReceipt("receipts.undo", ctx, second.receipt.id))
+        assert.equal(refused.code, "conflict")
+        assert.match(refused.message, /changed since this write/)
+        const kept = yield* routing()
+        assert.deepEqual(kept, { default: { provider: "vendor", model: "spare" } })
+      }),
   )
 
   it.effect(`${where}: a card drafted with an error is refused, repaired, validated and drafted, ready to open`, () =>
@@ -224,19 +245,30 @@ export const chatWriteScenarios = (where: string, open: (settings: ChatSettings,
       yield* Stream.runDrain(S.perform({ kind: "send", input: { text: "Make me a lantern keeper." } }))
       const first = result(m.asked[1], "d1").value
       assert.deepEqual([first.ok, first.draft], [false, undefined])
-      assert.ok(first.diagnostics.some((d: { path: string; level: string }) => d.level === "error" && d.path.startsWith("fiction")))
+      assert.ok(
+        first.diagnostics.some(
+          (d: { path: string; level: string }) => d.level === "error" && d.path.startsWith("fiction"),
+        ),
+      )
       assert.equal(result(m.asked[2], "v").value.ok, true)
       const [d1, v, d2] = facts(node(S, 0))
       assert.deepEqual([d1.status, v.status, d2.status], ["completed", "completed", "completed"])
-      const drafted = (d2.output as { value: { ok: boolean; draft: { id: string; card: string; conversation?: number } } }).value
+      const drafted = (
+        d2.output as unknown as { value: { ok: boolean; draft: { id: string; card: string; conversation?: number } } }
+      ).value
       assert.deepEqual([drafted.ok, drafted.draft.card, drafted.draft.conversation], [true, "lantern", conversation])
       const kept = yield* ports.drafts.list({ conversation })
-      assert.deepEqual(kept.map((d) => d.id), [drafted.draft.id])
+      assert.deepEqual(
+        kept.map((d) => d.id),
+        [drafted.draft.id],
+      )
       // nothing on the shelf until the player opens it; opened, it is a card, and a draft opens once
-      assert.equal(yield* ports.targets.read({ kind: "card", id: "lantern" }), undefined)
+      const before = yield* ports.targets.read({ kind: "card", id: "lantern" })
+      assert.equal(before, undefined)
       const opened = yield* openDraft(owner(ports), drafted.draft.id, install)
       assert.equal(opened.card, "lantern")
-      assert.ok(yield* ports.targets.read({ kind: "card", id: "lantern" }))
+      const shelved = yield* ports.targets.read({ kind: "card", id: "lantern" })
+      assert.ok(shelved)
       const twice = yield* Effect.flip(openDraft(owner(ports), drafted.draft.id, install))
       assert.equal(twice.code, "conflict")
     }),
