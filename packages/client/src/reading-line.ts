@@ -12,12 +12,18 @@ import { t } from "./i18n.ts"
 import { page } from "./tab-state.ts"
 import { type Draft, draftParent, editing, type Id, log } from "./turn-state.ts"
 
-/** The reading line: root → head. */
+/** Two lines of the same turns, each the same node. */
+export const sameLine = (a: readonly Node[], b: readonly Node[]): boolean =>
+  a === b || (a.length === b.length && a.every((n, i) => n === b[i]))
+/** The reading line: root → head; the same line while its turns are the same, whatever else the log was written for. */
 const emptyPath: Node[] = []
-export const path = Atom.make((get) => {
-  const l = get(log)
-  return l.head === null ? emptyPath : L.path(l)
-})
+export const path = Atom.make(
+  (get) => {
+    const l = get(log)
+    return l.head === null ? emptyPath : L.path(l)
+  },
+  { equals: sameLine },
+)
 /** Every parent's children indexed in one O(N) pass, sorted by id: `Section` reads siblings in O(1) instead of scanning the log. */
 export const childrenByParent = Atom.make((get): ReadonlyMap<Id | null, readonly Node[]> => {
   const map = new Map<Id | null, Node[]>()
