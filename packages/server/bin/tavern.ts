@@ -55,7 +55,7 @@ import { doctor } from "../src/cli/doctor.ts"
 import { Failed } from "../src/cli/failed.ts"
 import { already, showStatus, stop } from "../src/cli/lifecycle.ts"
 import { capabilityCommand } from "../src/cli/capability.ts"
-import { receiptsCommand } from "../src/cli/receipts.ts"
+import { draftsCommand, receiptsCommand } from "../src/cli/receipts.ts"
 import { openHost } from "../src/host.ts"
 import { mcpOf } from "../src/outside-door.ts"
 import { mcpStdio } from "../src/mcp/stdio.ts"
@@ -874,6 +874,7 @@ const tree = (world: World) => {
       playing,
       capabilityCommand(world, hosted, at),
       receiptsCommand(world, hosted),
+      draftsCommand(world, hosted),
     ]),
     Command.withGlobalFlags([Json, Data, Server]),
   )

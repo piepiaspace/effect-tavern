@@ -1,16 +1,8 @@
 // Free chat's runtime (#352): one conversation, its log of `ChatTurn`s and its Run settings, run by the protocol in
 // chat-protocol.ts. Playground goes straight to the model with an optional hat, writing pack and system prompt.
 // Agent uses the tavern's catalog and its own instructions. Neither mode runs a story pipeline.
-// A run refuses what cannot go before anything is written (no model, a broken connection, a missing hat, a protocol
-// conflict: provider protocol.ts), freezes its `ChatRunSnapshot` (what the request actually ran with, resolved) onto a
-// node written `pending` before any model is asked, and settles that node on every way out: `generated`, `truncated`
-// (the upstream cut it for length or a filter, or it used every step it may take; what it wrote stays), `stopped` (the
-// player's Stop; what it wrote stays), `failed` (the error passes through as the upstream said it). The model is the
-// provider's tool loop (tool-loop.ts), whose events the session passes on under the node and folds with the one pure
-// reducer (chat-fold.ts) into the turn in flight and, settled, the node's steps; each step's request is filed as a call
-// of the node (the Inspector's), each step's settled tool calls written onto the node before the next step is asked.
-// The run is a plain `(command, signal) => Stream` beside a pure reducer, so the run gate (one run per conversation,
-// late attach, stop, questions) holds it as it holds a story's turn.
+// Resolve the request before claiming the gate. Write the pending turn before calling the provider and file each
+// step before asking for the next one. The session and any attached readers fold the same events via chat-fold.ts.
 import type { LibraryChanged } from "./outside.ts"
 import { CallCadenceRef } from "@effect-tavern/provider/src/cache.ts"
 import type { Model } from "@effect-tavern/provider/src/call.ts"
@@ -185,11 +177,13 @@ export const makeChatSession = ({
     const grant = active.mode === "agent" ? store.grant() : undefined
     const ops = chatOps(catalog, active, grant)
     const names = chatToolNames(ops)
-    const defaults = chatSamplingDefaults(model.format, active.effort ?? model.effort, model.chatSampling)
+    const defaults =
+      active.mode === "agent"
+        ? undefined
+        : chatSamplingDefaults(model.format, active.effort ?? model.effort, model.chatSampling)
     const s = {
       ...active,
       ...(defaults && { sampling: { ...defaults, ...active.sampling } }),
-      ...(active.mode === "agent" && { systemPrompt: chatInstructions(!!grant, active.agentPrompt) }),
     }
     const conflicts = checkProtocolCompatibility(model, hatProtocol(hat), names, {
       effort: s.effort,
@@ -202,7 +196,7 @@ export const makeChatSession = ({
       path: Log.chain(inner.log, parent),
       run,
       input,
-      systemPrompt: s.systemPrompt,
+      systemPrompt: s.mode === "agent" ? chatInstructions(!!grant, s.agentPrompt) : s.systemPrompt,
       hat,
       pack,
       format: model.format,
@@ -223,6 +217,8 @@ export const makeChatSession = ({
     return { node, inPlace, model, ops, grant, request, options: chatCallOptions(s, hat), blobs }
   }
 
+  // A preflight belongs to this decoded command alone. Bind the stream observer only once the gate starts it.
+  const prepared = new WeakMap<RunCommand, (observe: OnExchange) => ReturnType<typeof prepare>>()
   /** A run: the turn prepared, its node written pending (nothing once the run was stopped first), the tool loop run
    *  over it, the node settled however the run ends. */
   const run = (
@@ -237,7 +233,12 @@ export const makeChatSession = ({
         if (exchange.kind === "request") serial++
         emit({ kind: "exchange", ...(at.node !== undefined && { node: at.node }), attempt: serial, model, exchange })
       }
-      const p = yield* Effect.try({ try: () => prepare(command, onExchange), catch: (e) => e as ChatError })
+      const ready = prepared.get(command)
+      prepared.delete(command)
+      const p = yield* Effect.try({
+        try: () => (ready ? ready(onExchange) : prepare(command, onExchange)),
+        catch: (e) => e as ChatError,
+      })
       const calls: ChatCall[] = []
       const { blobs } = p
       /** A write of the run's node, with the calls and the kept texts gathered since the last one. */
@@ -357,7 +358,8 @@ export const makeChatSession = ({
       }
       const error = found.value.cause instanceof ModelError ? found.value.cause : undefined
       // a filter that cut the reply short keeps what it wrote: truncated
-      if (error && finish === "content-filter") return settle("truncated", { truncation: "content-filter" })
+      if (error && finish === "content-filter" && chatTurnProse(now()).trim())
+        return settle("truncated", { truncation: "content-filter" })
       settle("failed", { fault: readFault(error ?? found.value), ...(error && { error }) })
       return yield* Effect.fail(error ?? found.value)
     })
@@ -425,14 +427,11 @@ export const makeChatSession = ({
     write,
     /** The Run settings edited a setting at a time (chat.ts `ChatSettingsPatch`), outside any run or between a run's
      *  steps: a run's frozen snapshot stays its own, but its next tool call reads the scope as it stands now; the next
-     *  run reads the rest. Answers the event a reader receives. */
-    patchSettings: (
-      patch: ChatSettingsPatch,
-      expectedRevision?: Revision,
-    ): Extract<ChatStreamEvent, { kind: "settings" }> => {
+     *  run reads the rest. */
+    patchSettings: (patch: ChatSettingsPatch, expectedRevision?: Revision) => {
       checkRevision(clock.now(), expectedRevision)
       settings = store.settings.patch(patch)
-      return { kind: "settings", settings, revision: clock.tick() }
+      return { settings, revision: clock.tick() }
     },
     inherited,
     /** The conversation read whole, with the incident grant the host bound it to. */
@@ -456,7 +455,16 @@ export const makeChatSession = ({
       const c = decodeChatCommand(raw)
       checkRevision(clock.now(), c.expectedRevision)
       const command = chatCommandAt(c, inner.log.head)
-      if (command.kind === "send" || command.kind === "retry" || command.kind === "edit") prepare(command, () => {})
+      if (command.kind === "send" || command.kind === "retry" || command.kind === "edit") {
+        const revision = clock.now()
+        let observer: OnExchange | undefined
+        const plan = prepare(command, (...args) => observer?.(...args))
+        prepared.set(command, (observe) => {
+          checkRevision(clock.now(), revision)
+          observer = observe
+          return plan
+        })
+      }
       return command
     },
     /** The conversation as the run gate holds it (run-gate.ts `RunAdapter<ChatCommand, ChatEvent, ChatRunView,

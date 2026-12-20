@@ -22,6 +22,7 @@ import {
   EffortLevel,
   ProviderOptionsRecord,
 } from "./chat.ts"
+import { ProtocolConflict, ProtocolConflictItem } from "@effect-tavern/provider/src/protocol.ts"
 import { Risk } from "./catalog/authorize.ts"
 import { NodeId, RunId, StoryId } from "./ids.ts"
 import { Rejected } from "./rejected.ts"
@@ -159,8 +160,7 @@ const part = { ...at, part: Schema.Int.check(Schema.isGreaterThanOrEqualTo(0)) }
 /** What a command's stream says, as every reader decodes it. A `change` is the log's move (a node written or amended,
  *  nodes dropped, where head is, the revision it left); the rest are the run's, the provider tool loop's own events
  *  (tool-events.ts) under the node: a step opening, its text and reasoning growing at their part, a tool call opened and
- *  whole, run, and settled (its output already in the form it is kept and sent back in). `settings` is a settings
- *  write. */
+ *  whole, run, and settled (its output already in the form it is kept and sent back in). */
 export const ChatStreamEvent = Schema.Union([
   Schema.Struct({
     kind: Schema.Literal("change"),
@@ -188,12 +188,12 @@ export const ChatStreamEvent = Schema.Union([
   }),
   Schema.Struct({ kind: Schema.Literal("tool-start"), ...at, toolCallId: Schema.String }),
   Schema.Struct({ kind: Schema.Literal("tool-end"), ...at, call: ChatToolCallFact }),
-  Schema.Struct({ kind: Schema.Literal("settings"), settings: ChatSettings, revision: Revision }),
 ])
 export type ChatStreamEvent = typeof ChatStreamEvent.Type
 
 /** A failure as a reader reads it: the message, the code a client words it by, and what the upstream said. */
 export const ChatFailure = Schema.Struct({
+  conflicts: Schema.optionalKey(Schema.Array(ProtocolConflictItem)),
   message: Schema.String,
   code: Schema.optionalKey(Schema.String),
   status: Schema.optionalKey(Schema.Number),
@@ -208,6 +208,7 @@ export type ChatFailure = typeof ChatFailure.Type
  *  words, anything else by its words alone. */
 export const chatFailure = (cause: Cause.Cause<unknown>): ChatFailure => {
   const e: unknown = Cause.squash(cause)
+  if (e instanceof ProtocolConflict) return { code: e.code, conflicts: e.conflicts, message: e.message }
   if (e instanceof ModelError) {
     const { code, message, status, requestId, body } = readFault(e)
     return {

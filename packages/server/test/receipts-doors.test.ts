@@ -90,6 +90,12 @@ test("receipts listed and undone over HTTP and on the command line; a draft open
     assert.equal((await call("POST", `/drafts/${draft.id}/open`)).status, 409)
     assert.equal((await call("GET", "/drafts/d-nothing")).status, 404)
 
+    const other = await call("POST", "/capabilities/cards.draft", {
+      card: { ...card, id: "harbour" },
+      summary: "By the sea",
+    })
+    const second = other.body.draft as CardDraft
+
     // a second write, then the command line on the same library: listed, undone
     const again = await call("POST", "/capabilities/config.apply", {
       target: { kind: "routing", id: ROUTING_ID },
@@ -99,6 +105,16 @@ test("receipts listed and undone over HTTP and on the command line; a draft open
     })
     assert.equal(again.status, 200, JSON.stringify(again.body))
     data.close()
+    const drafts = async (...args: string[]) => {
+      const result = await cli(["drafts", ...args, "--json"], dir)
+      assert.equal(result.code, 0, result.err)
+      return JSON.parse(result.out)
+    }
+    assert.ok((await drafts("list")).some((d: CardDraft) => d.id === second.id))
+    assert.equal((await drafts("view", second.id)).card.id, "harbour")
+    assert.equal((await drafts("open", second.id)).card, "harbour")
+    assert.deepEqual(await drafts("drop", second.id), { ok: true })
+    assert.ok(!(await drafts("list")).some((d: CardDraft) => d.id === second.id))
     const list = await cli(["receipts", "--target", "routing"], dir)
     assert.equal(list.code, 0, list.err)
     assert.match(list.out, new RegExp(`${again.body.receipt.id}.*routing.*undoable.*Narrate on the spare model`))

@@ -164,9 +164,6 @@ const applyFrame = (frame: ChatFrame, gen: number, opened?: (id: StoryId) => voi
       if (turn?.status !== "failed" || !turn.fault) registry.set(failure, f)
       return
     }
-    case "settings":
-      registry.update(held, (h) => h && { ...h, settings: frame.settings, revision: frame.revision })
-      return
     case "change": {
       registry.update(held, (h) => {
         if (!h) return h

@@ -347,7 +347,11 @@ it.effect("an upstream length or filter cut is truncated with what it wrote; a f
         ["truncated", "Blocked", "content-filter", undefined],
       ],
     )
-    const exit = yield* Effect.exit(send(S, "c"))
+    replies.push({ text: "", finishReason: "content-filter" })
+    const blocked = yield* Effect.exit(send(S, "c"))
+    assert.ok(Exit.isFailure(blocked))
+    assert.equal(node(S, 2).status, "failed")
+    const exit = yield* Effect.exit(run(S, { kind: "retry", node: NodeId.make(2) }))
     assert.ok(Exit.isFailure(exit))
     const failed = node(S, 2)
     assert.deepEqual([failed.status, failed.fault?.status], ["failed", 400])
@@ -453,7 +457,15 @@ it.live(
   () =>
     Effect.gen(function* () {
       const main = recording()
-      const S = makeChatSession({ models: models({ [key(MAIN)]: main.model }) })
+      let resolutions = 0
+      const S = makeChatSession({
+        models: {
+          resolve: () => {
+            resolutions++
+            return { pair: MAIN, model: main.model }
+          },
+        },
+      })
       const command = S.command({ kind: "send", input: { text: "Hi." } })
       const written = S.adapter.written(command)
       assert.equal(written(), false)
@@ -463,6 +475,7 @@ it.live(
           if (e.kind === "change") seen.push(written())
         }),
       )
+      assert.equal(resolutions, 1)
       assert.deepEqual([seen[0], written(), command], [true, true, { kind: "send", input: { text: "Hi." } }])
       // the door names the head for a command that leaves its node out, and refuses a revision moved past
       assert.deepEqual(S.command({ kind: "retry", expectedRevision: S.revision() }), {

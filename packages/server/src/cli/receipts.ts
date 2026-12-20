@@ -62,3 +62,54 @@ export const receiptsCommand = <R>(world: World, hosted: Hosted<R>) => {
     Command.withSubcommands([undo]),
   )
 }
+
+export const draftsCommand = <R>(world: World, hosted: Hosted<R>) => {
+  const out = (s: string) => world.out.write(`${s}\n`)
+  const draft = { id: Argument.String("id").pipe(Argument.withDescription("draft id")) }
+  return Command.make("drafts").pipe(
+    Command.withDescription("View card drafts, open one in the workshop or discard it"),
+    Command.withSubcommands([
+      Command.make("list", { chat: Flag.Int("chat").pipe(Flag.optional) }, ({ chat }) =>
+        hosted(async (host, c) => {
+          const { drafts } = await host.drafts(Option.isSome(chat) ? { conversation: String(chat.value) } : {})
+          out(
+            c.json
+              ? JSON.stringify(drafts)
+              : drafts
+                  .map(
+                    (d) =>
+                      `${d.id}  ${when(d.createdAt)}  ${d.title ?? d.card}  ${d.summary}${d.openedCard ? " → " + d.openedCard : ""}`,
+                  )
+                  .join("\n") || "No drafts",
+          )
+        }),
+      ).pipe(Command.withDescription("List drafts, optionally for one chat")),
+      Command.make("view", draft, ({ id }) =>
+        hosted(async (host, c) => {
+          const v = await host.draft(id)
+          out(
+            c.json
+              ? JSON.stringify(v)
+              : [
+                  v.draft.summary,
+                  ...(v.stale ? ["The original card has changed."] : []),
+                  JSON.stringify(v.card, null, 2),
+                ].join("\n"),
+          )
+        }),
+      ).pipe(Command.withDescription("Show the draft and its card")),
+      Command.make("open", draft, ({ id }) =>
+        hosted(async (host, c) => {
+          const v = await host.openDraft(id)
+          out(c.json ? JSON.stringify(v) : [v.card, ...(v.receipt ? receiptLines(v.receipt) : [])].join("\n"))
+        }),
+      ).pipe(Command.withDescription("Install the draft or apply its edit to the original card")),
+      Command.make("drop", draft, ({ id }) =>
+        hosted(async (host, c) => {
+          const result = await host.discardDraft(id)
+          out(c.json ? JSON.stringify(result) : id)
+        }),
+      ).pipe(Command.withDescription("Discard a draft")),
+    ]),
+  )
+}

@@ -18,6 +18,8 @@ import type { WindowBudget, WindowSetting } from "@effect-tavern/runtime/src/bud
 import type { CardRow, CardView, DepotRow, DepotView, Listing, StoryRow } from "@effect-tavern/runtime/src/library.ts"
 import type { ActiveContextView, Attach, NoteText, TurnDetail } from "@effect-tavern/runtime/src/projection.ts"
 import type { WireCommand } from "@effect-tavern/runtime/src/session-command.ts"
+import type { DraftView, OpenedDraft } from "@effect-tavern/runtime/src/catalog/drafts.ts"
+import type { CardDraft } from "@effect-tavern/runtime/src/catalog/writes.ts"
 import type { ReceiptView } from "@effect-tavern/runtime/src/catalog/receipt.ts"
 import { readTurnEvents } from "@effect-tavern/runtime/src/sse.ts"
 import { Cause, Effect } from "effect"
@@ -93,6 +95,10 @@ export interface CliHost {
   receipts(query: { conversation?: string; target?: string }): Promise<{ readonly receipts: readonly ReceiptView[] }>
   /** A write undone by its receipt (`POST /receipts/:id/undo`). */
   undo(id: string): Promise<ReceiptView>
+  drafts(query: { conversation?: string }): Promise<{ readonly drafts: readonly CardDraft[] }>
+  draft(id: string): Promise<DraftView>
+  openDraft(id: string): Promise<OpenedDraft>
+  discardDraft(id: string): Promise<{ readonly ok: true }>
   /** The free chats (cli-host-chats.ts). */
   chats: ChatsHost
   /** Awaits in-process background motifs/dream tasks before exiting a CLI play run. */
@@ -285,6 +291,10 @@ export const host = (wire: Wire): CliHost => {
       if (!response.ok) throw await answered(response)
       return response
     },
+    drafts: (query) => runApi(api.writes.drafts({ query })),
+    draft: (id) => runApi(api.writes.draft({ params: { id } })),
+    openDraft: (id) => runApi(api.writes.openDraft({ params: { id } })),
+    discardDraft: (id) => runApi(api.writes.discardDraft({ params: { id } })),
     receipts: (query) => runApi(api.writes.receipts({ query })),
     undo: (id) => runApi(api.writes.undo({ params: { id } })),
     submit: async (id, action, emit) => readEvents(await rawRequest("/", "POST", action, id), emit),

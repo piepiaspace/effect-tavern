@@ -21,10 +21,11 @@ const chatId = Argument.Int("id").pipe(Argument.withDescription("numeric chat id
 const words = (name: string, what: string) =>
   Argument.String(name).pipe(Argument.withDescription(what), Argument.variadic({ min: 1 }))
 
-const settingKeys = "model, system, effort, mode, hat, pack, agent-prompt, auto-apply"
+const settingKeys =
+  "model, system, effort, mode, hat, pack, agent-prompt, auto-apply, temperature, top-p, max-output-tokens, window"
 
 /** A `key=value` of `settings` as the patch it is; `default` (or an empty value) takes the setting off. */
-const settingOf = (kv: string): ChatSettingsPatch => {
+const settingOf = (kv: string, sampling?: ChatSettings["sampling"]): ChatSettingsPatch => {
   const at = kv.indexOf("=")
   if (at < 1) throw new InvalidRequest({ message: `${kv} is not key=value` })
   const key = kv.slice(0, at)
@@ -50,6 +51,19 @@ const settingOf = (kv: string): ChatSettingsPatch => {
     case "auto-apply":
       raw = { autoApply: v === "true" ? true : v === "false" ? false : value }
       break
+    case "window":
+      raw = { window: off ? null : { ceiling: Number(v) } }
+      break
+    case "temperature":
+    case "top-p":
+    case "max-output-tokens": {
+      const field = key === "top-p" ? "topP" : key === "temperature" ? "temperature" : "maxOutputTokens"
+      const next = { ...sampling }
+      if (off) delete next[field]
+      else next[field] = Number(v)
+      raw = { sampling: next }
+      break
+    }
     case "effort":
     case "mode":
     case "hat":
@@ -66,10 +80,24 @@ const settingOf = (kv: string): ChatSettingsPatch => {
   }
 }
 
+/** Sampling is replaced as a whole on the wire. Merge the controls named here against one revision. */
+const patchOf = (settings: ChatSettings, values: readonly string[]): ChatSettingsPatch =>
+  values.reduce<ChatSettingsPatch>(
+    (patch, kv) => ({
+      ...patch,
+      ...settingOf(kv, patch.sampling ?? settings.sampling),
+    }),
+    {},
+  )
+
 const settingLines = (s: ChatSettings) => [
   `model\t${s.model ? `${s.model.provider}/${s.model.model}` : "default"}`,
   `system\t${s.systemPrompt ? JSON.stringify(s.systemPrompt) : "none"}`,
   `effort\t${s.effort ?? "default"}`,
+  `temperature\t${s.sampling?.temperature ?? "default"}`,
+  `top-p\t${s.sampling?.topP ?? "default"}`,
+  `max-output-tokens\t${s.sampling?.maxOutputTokens ?? "default"}`,
+  `window\t${s.window?.ceiling ?? "default"}`,
   `mode\t${s.mode ?? "playground"}`,
   `hat\t${s.hat ?? "none"}`,
   `pack\t${s.pack ?? "none"}`,
@@ -165,6 +193,12 @@ export const chatCommand = <R>(world: World, hosted: Hosted<R>) => {
       Flag.withDescription("playground (default) or agent with built-in tools"),
       Flag.optional,
     ),
+    temperature: Flag.String("temperature").pipe(Flag.withDescription("sampling temperature"), Flag.optional),
+    topP: Flag.String("top-p").pipe(Flag.withDescription("nucleus sampling probability"), Flag.optional),
+    maxOutputTokens: Flag.Int("max-output-tokens").pipe(Flag.withDescription("maximum response tokens"), Flag.optional),
+    window: Flag.Int("window").pipe(Flag.withDescription("recent conversation token ceiling"), Flag.optional),
+    effort: Flag.String("effort").pipe(Flag.withDescription("reasoning effort"), Flag.optional),
+    hat: Flag.String("hat").pipe(Flag.withDescription("playground hat id"), Flag.optional),
     pack: Flag.String("pack").pipe(Flag.withDescription("playground pack id"), Flag.optional),
     agentPrompt: Flag.String("agent-prompt").pipe(Flag.withDescription("agent instructions"), Flag.optional),
     autoApply: Flag.Boolean("auto-apply").pipe(
@@ -181,14 +215,14 @@ export const chatCommand = <R>(world: World, hosted: Hosted<R>) => {
       Command.make(
         "new",
         { text: words("text", "the first line"), ...settingsFlags },
-        ({ text, system, model, mode, pack, agentPrompt, autoApply }) =>
+        ({ text, autoApply, agentPrompt, topP, maxOutputTokens, ...flags }) =>
           hosted(async (host, c) => {
+            const args = { ...flags, "agent-prompt": agentPrompt, "top-p": topP, "max-output-tokens": maxOutputTokens }
             const patch = {
-              ...(Option.isSome(system) && settingOf(`system=${system.value}`)),
-              ...(Option.isSome(model) && settingOf(`model=${model.value}`)),
-              ...(Option.isSome(mode) && { mode: mode.value }),
-              ...(Option.isSome(pack) && settingOf(`pack=${pack.value}`)),
-              ...(Option.isSome(agentPrompt) && { agentPrompt: agentPrompt.value }),
+              ...patchOf(
+                {},
+                Object.entries(args).flatMap(([name, opt]) => (opt._tag === "Some" ? [`${name}=${opt.value}`] : [])),
+              ),
               ...(autoApply && { autoApply }),
             }
             const settings = Object.fromEntries(Object.entries(patch).filter(([, v]) => v !== null)) as ChatSettings
@@ -315,8 +349,11 @@ export const chatCommand = <R>(world: World, hosted: Hosted<R>) => {
         ({ id, set }) =>
           hosted(async (host, c) => {
             const chat = StoryId.make(id)
-            if (set.length) await host.chats.patch(chat, { settings: Object.assign({}, ...set.map(settingOf)) })
-            const v = await host.chats.get(chat)
+            let v = await host.chats.get(chat)
+            if (set.length) {
+              await host.chats.patch(chat, { settings: patchOf(v.settings, set), expectedRevision: v.revision })
+              v = await host.chats.get(chat)
+            }
             out(
               c.json
                 ? `${JSON.stringify({ settings: v.settings, inherited: v.inherited, revision: v.revision })}\n`

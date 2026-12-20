@@ -50,7 +50,6 @@ const grown = (was: Live | undefined, type: Text["type"], text: string): Text =>
  *  settled); a dropped run's node leaves it; every other event moves the turn in flight. */
 export const foldChatRun = (run: ChatRunView, e: ChatStreamEvent): ChatRunView => {
   const turn = run.turn
-  if (e.kind === "settings") return run
   if (e.kind === "change") {
     if (turn && e.dropped?.includes(turn.id)) return chatRunStart
     return e.node && (e.node.status === "pending" || e.node.id === turn?.id) ? { ...run, turn: e.node } : run

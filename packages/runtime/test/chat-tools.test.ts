@@ -1,5 +1,6 @@
 // A conversation's tools end to end on the store held in memory (support/chat-tools.ts; the server runs the same on
 // SQLite), and the incident's operations, offered only on a chat the host bound to one, reading what it froze.
+import type { OnExchange } from "@effect-tavern/provider/src/exchange.ts"
 import { it } from "@effect/vitest"
 import { fake, fakeText, type FakeCall } from "@effect-tavern/provider"
 import { Effect, Stream } from "effect"
@@ -70,6 +71,7 @@ it.effect("switching modes keeps the visible conversation and each mode's own in
         return { text: "Answer " + n, reasoning: "Hidden " + n }
       }),
       reasoningBack: true,
+      chatSampling: { temperature: 0.6, topP: 0.8 },
     }
     const S = makeChatSession({
       store,
@@ -84,11 +86,13 @@ it.effect("switching modes keeps the visible conversation and each mode's own in
     assert.deepEqual(asked[0].prompt.map(fakeText), [head, "PLAY", "First", tail])
     assert.equal(asked[0].tools?.length ?? 0, 0)
     assert.deepEqual(asked[0].stopSequences, ["END"])
+    assert.deepEqual([asked[0].temperature, asked[0].topP], [0.6, 0.8])
     S.patchSettings({ mode: "agent" })
     yield* send("Second")
     assert.ok(fakeText(asked[1].prompt[0]).endsWith("AGENT"))
     assert.doesNotMatch(JSON.stringify(asked[1].prompt), /PLAY|Iris|Hidden/)
     assert.equal(asked[1].stopSequences, undefined)
+    assert.deepEqual([asked[1].temperature, asked[1].topP], [undefined, undefined])
     assert.equal(asked[1].maxOutputTokens, 512)
     const agent = Log.get(S.log, NodeId.make(1))
     assert.equal(agent.run?.mode, "agent")
@@ -158,5 +162,30 @@ it.effect("the incident's operations are a bound chat's alone, and read what the
       ["completed", 2],
     )
     assert.deepEqual(S.timeline().grant, grant)
+  }),
+)
+
+it.effect("a prepared run forwards exchanges to its own stream and rejects a plan after a settings edit", () =>
+  Effect.gen(function* () {
+    const S = makeChatSession({
+      models: {
+        resolve: (_, observe?: OnExchange) => ({
+          pair: { provider: ProviderId.make("p"), model: ModelId.make("m") },
+          model: fake(() => {
+            observe?.({ kind: "request", url: "https://example.invalid" }, "m")
+            return { text: "OK" }
+          }),
+        }),
+      },
+    })
+    const command = () => S.command({ kind: "send", input: { text: "Hi" } })
+    const events = yield* Stream.runCollect(S.perform(command()))
+    assert.ok(events.some((e) => e.kind === "exchange" && e.node === 0 && e.attempt === 1))
+    const stale = command()
+    S.patchSettings({ mode: "agent", sampling: { temperature: 0, topP: 0.6 } })
+    const error = yield* Effect.flip(Stream.runDrain(S.perform(stale)))
+    assert.equal(error._tag, "tavern/StaleRevision")
+    yield* Stream.runDrain(S.perform(command()))
+    assert.deepEqual(Log.get(S.log, NodeId.make(1)).run?.sampling, { temperature: 0, topP: 0.6 })
   }),
 )

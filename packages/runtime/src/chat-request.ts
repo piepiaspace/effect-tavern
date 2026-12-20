@@ -169,7 +169,7 @@ export const chatRequest = (spec: ChatRequestSpec): ChatRequest => {
     ...hatSlotMessages(hat?.narrate?.head, "head"),
   ]
   const { kept, window } = windowed(historyFor(spec.path, spec.run), spec.ceiling)
-  const { provider, model, activeTools, systemPromptHash, systemPromptPreview } = spec.run
+  const { provider, model, activeTools } = spec.run
   const thinkingPrefix = spec.reasoningBack
     ? hashUtf8(
         canonicalJson({
@@ -181,8 +181,7 @@ export const chatRequest = (spec: ChatRequestSpec): ChatRequest => {
           standing,
           tail,
           activeTools,
-          systemPromptHash,
-          systemPromptPreview,
+          systemPrompt: spec.systemPrompt,
           cutAfter: window.cut.cutAfter,
         }),
       )
@@ -243,7 +242,8 @@ export const runSnapshot = (
   tools: readonly string[],
   blobs: Map<ObjectId, string>,
 ): ChatRunSnapshot => {
-  const prompt = s.systemPrompt?.trim() ? s.systemPrompt : undefined
+  const userPrompt = s.mode === "agent" ? s.agentPrompt : s.systemPrompt
+  const prompt = userPrompt?.trim() ? userPrompt : undefined
   const long = prompt !== undefined && utf8ToBytes(prompt).length > SYSTEM_PROMPT_INLINE_BYTES
   const hash = long ? hashUtf8(wellFormed(prompt)) : undefined
   if (hash) blobs.set(hash, wellFormed(prompt!))
@@ -254,6 +254,7 @@ export const runSnapshot = (
     provider: pair.provider,
     model: pair.model,
     mode: s.mode ?? "playground",
+    ...(s.mode === "agent" && { autoApply: !!s.autoApply }),
     ...(s.pack && { pack: s.pack }),
     ...(hat && { hat: hat.id }),
     hasSystemPrompt: prompt !== undefined,

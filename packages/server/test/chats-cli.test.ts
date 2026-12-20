@@ -25,20 +25,51 @@ test("chat CLI opens, continues and removes one conversation and validates answe
         .split("\n")
         .map((line) => JSON.parse(line))
     }
-    const opened = await ok("new", "--mode", "agent", "--agent-prompt", "brief", "--auto-apply", "hello")
+    const opened = await ok(
+      "new",
+      "--mode",
+      "agent",
+      "--agent-prompt",
+      "brief",
+      "--auto-apply",
+      "--temperature",
+      "0",
+      "--top-p",
+      "0.5",
+      "--max-output-tokens",
+      "1024",
+      "--window",
+      "8192",
+      "hello",
+    )
     const id = opened.find((frame) => frame.kind === "created").conversation
     assert.deepEqual((await ok("settings", String(id)))[0].settings, {
       mode: "agent",
       agentPrompt: "brief",
       autoApply: true,
+      sampling: { temperature: 0, topP: 0.5, maxOutputTokens: 1024 },
+      window: { ceiling: 8192 },
     })
     assert.deepEqual(
-      (await ok("settings", String(id), "mode=playground", "system=short", "auto-apply=false"))[0].settings,
+      (
+        await ok(
+          "settings",
+          String(id),
+          "mode=playground",
+          "system=short",
+          "auto-apply=false",
+          "temperature=0.4",
+          "max-output-tokens=default",
+          "window=default",
+        )
+      )[0].settings,
       {
         systemPrompt: "short",
+        sampling: { temperature: 0.4, topP: 0.5 },
         agentPrompt: "brief",
       },
     )
+    assert.notEqual((await chat("settings", String(id), "top-p=2")).code, 0)
     await ok("send", String(id), "again")
     const [rows] = await ok("list")
     assert.equal(rows[0].id, id)
