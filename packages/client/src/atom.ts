@@ -27,14 +27,21 @@ const pipe = function <T, B>(this: T, f: (self: T) => B): B {
   return f(this)
 }
 
-export function make<A>(derive: (get: <B>(a: Atom<B>) => B) => A): Atom<A>
+/** `equals`: when a derived value is the one before it, kept as it was, so a write it does not depend on wakes nothing. */
+export function make<A>(
+  derive: (get: <B>(a: Atom<B>) => B) => A,
+  options?: { readonly equals: (a: A, b: A) => boolean },
+): Atom<A>
 export function make<A>(value: A): Writable<A>
-export function make<A>(arg: A | ((get: <B>(a: Atom<B>) => B) => A)): Atom<A> {
+export function make<A>(
+  arg: A | ((get: <B>(a: Atom<B>) => B) => A),
+  options?: { readonly equals: (a: A, b: A) => boolean },
+): Atom<A> {
   return runWithOwner(root, () => {
     if (typeof arg === "function") {
       const derive = arg as (get: <B>(a: Atom<B>) => B) => A
       return Object.assign(
-        createMemo(() => derive((a) => a())),
+        createMemo(() => derive((a) => a()), options),
         { pipe },
       )
     }

@@ -56,7 +56,6 @@ VARIABLES
   pendingCheckout,   \* BOOLEAN
   baseHead,          \* "N1" | "N2"
   targetHead,        \* "N1" | "N2"
-  checkoutTarget,    \* "NONE" | "N1" | "N2" (turn-state.ts:90)
 
   \* --- Reconnect & stream transport state (turn.ts:77-141, wire.ts:703-778) ---
   pageActive,        \* host.ts:124 shown() && focused()
@@ -86,7 +85,7 @@ VARIABLES
 vars == <<
   logHead, logN3, logDemandDone, logOptimistic, draft, stage, runNode, written,
   error, lost, demanded, openStreams, composerWithdrawn,
-  pendingCheckout, baseHead, targetHead, checkoutTarget,
+  pendingCheckout, baseHead, targetHead,
   pageActive, waitingFlag, waitingQueued, reconnecting, reconnState,
   streamState, streamKind, streamAction, heard, asked,
   beforeHead, beforeN3, beforeDemandDone,
@@ -130,7 +129,6 @@ Init ==
   /\ pendingCheckout = FALSE
   /\ baseHead = "N1"
   /\ targetHead = "N1"
-  /\ checkoutTarget = "NONE"
   /\ pageActive = TRUE
   /\ waitingFlag = FALSE
   /\ waitingQueued = FALSE
@@ -160,7 +158,7 @@ PageGoBackground ==
   /\ UNCHANGED <<
        logHead, logN3, logDemandDone, logOptimistic, draft, stage, runNode, written,
        error, lost, demanded, openStreams, composerWithdrawn,
-       pendingCheckout, baseHead, targetHead, checkoutTarget,
+       pendingCheckout, baseHead, targetHead,
        waitingFlag, waitingQueued, reconnecting, reconnState,
        streamState, streamKind, streamAction, heard, asked,
        beforeHead, beforeN3, beforeDemandDone,
@@ -193,7 +191,7 @@ PageBecomeActive ==
   /\ UNCHANGED <<
        logHead, logN3, logDemandDone, logOptimistic, draft, stage, runNode, written,
        error, demanded, composerWithdrawn,
-       pendingCheckout, baseHead, targetHead, checkoutTarget,
+       pendingCheckout, baseHead, targetHead,
        asked, beforeHead, beforeN3, beforeDemandDone,
        serverHead, serverN3, serverRunning, serverDemandDone,
        actionsUsed, dropsUsed
@@ -216,7 +214,6 @@ StartAct ==
   /\ draft' = "fresh"
   /\ composerWithdrawn' = FALSE
   /\ pendingCheckout' = FALSE
-  /\ checkoutTarget' = "NONE"
   /\ waitingFlag' = FALSE
   /\ waitingQueued' = FALSE
   /\ reconnecting' = FALSE
@@ -247,7 +244,6 @@ StartDemand ==
   /\ actionsUsed' = actionsUsed + 1
   /\ error' = "none"
   /\ pendingCheckout' = FALSE
-  /\ checkoutTarget' = "NONE"
   /\ waitingFlag' = FALSE
   /\ waitingQueued' = FALSE
   /\ reconnecting' = FALSE
@@ -284,7 +280,6 @@ StartCheckout ==
   /\ error' = "none"
   /\ baseHead' = IF pendingCheckout THEN baseHead ELSE logHead
   /\ targetHead' = "N2"
-  /\ checkoutTarget' = "N2"
   /\ logHead' = "N2"
   /\ logOptimistic' = TRUE
   /\ pendingCheckout' = TRUE
@@ -323,7 +318,7 @@ StreamOpen ==
   /\ UNCHANGED <<
        logHead, logN3, logDemandDone, logOptimistic, draft, stage, runNode, written,
        error, lost, demanded, composerWithdrawn,
-       pendingCheckout, baseHead, targetHead, checkoutTarget,
+       pendingCheckout, baseHead, targetHead,
        pageActive, waitingFlag, waitingQueued, reconnecting, reconnState,
        streamKind, streamAction, heard, asked,
        beforeHead, beforeN3, beforeDemandDone,
@@ -353,8 +348,7 @@ StreamRefuseStaleRevision ==
      THEN /\ pendingCheckout' = FALSE
           /\ logOptimistic' = FALSE
           /\ logHead' = IF pendingCheckout /\ logHead = targetHead THEN baseHead ELSE logHead
-          /\ checkoutTarget' = "NONE"
-     ELSE UNCHANGED <<pendingCheckout, logOptimistic, logHead, checkoutTarget>>
+     ELSE UNCHANGED <<pendingCheckout, logOptimistic, logHead>>
   /\ UNCHANGED <<
        logN3, logDemandDone, error, openStreams, composerWithdrawn,
        baseHead, targetHead,
@@ -375,7 +369,7 @@ EventStage ==
   /\ UNCHANGED <<
        logHead, logN3, logDemandDone, logOptimistic, draft, runNode, written,
        error, lost, demanded, openStreams, composerWithdrawn,
-       pendingCheckout, baseHead, targetHead, checkoutTarget,
+       pendingCheckout, baseHead, targetHead,
        pageActive, waitingFlag, waitingQueued, reconnecting, reconnState,
        streamState, streamKind, streamAction, asked,
        beforeHead, beforeN3, beforeDemandDone,
@@ -405,7 +399,7 @@ EventAttach ==
   /\ UNCHANGED <<
        logHead, logN3, logDemandDone, logOptimistic,
        error, lost, demanded, openStreams, composerWithdrawn,
-       baseHead, targetHead, checkoutTarget,
+       baseHead, targetHead,
        pageActive, waitingFlag, waitingQueued, reconnState,
        streamState, streamKind, streamAction, asked,
        beforeHead, beforeN3, beforeDemandDone,
@@ -431,7 +425,7 @@ EventChangePending ==
   /\ IF ~reconnecting THEN pendingCheckout' = FALSE ELSE UNCHANGED pendingCheckout
   /\ UNCHANGED <<
        logDemandDone, draft, stage, error, lost, demanded, openStreams, composerWithdrawn,
-       baseHead, targetHead, checkoutTarget,
+       baseHead, targetHead,
        pageActive, waitingFlag, waitingQueued, reconnecting, reconnState,
        streamState, streamKind, streamAction, asked,
        beforeHead, beforeN3, beforeDemandDone,
@@ -478,7 +472,7 @@ EventChangeLand ==
   /\ IF ~reconnecting THEN pendingCheckout' = FALSE ELSE UNCHANGED pendingCheckout
   /\ UNCHANGED <<
        stage, demanded, openStreams, composerWithdrawn,
-       baseHead, targetHead, checkoutTarget,
+       baseHead, targetHead,
        pageActive, waitingFlag, waitingQueued, reconnecting, reconnState,
        streamState, streamKind, streamAction, asked,
        beforeHead, beforeN3, beforeDemandDone,
@@ -510,7 +504,7 @@ EventErrorAndClose ==
        /\ UNCHANGED <<pendingCheckout, logHead, logOptimistic>>
   /\ UNCHANGED <<
        logN3, logDemandDone, draft, written, lost, demanded,
-       baseHead, targetHead, checkoutTarget,
+       baseHead, targetHead,
        pageActive, waitingFlag, waitingQueued, reconnecting, reconnState,
        asked, beforeHead, beforeN3, beforeDemandDone,
        serverHead, serverN3, serverDemandDone, actionsUsed, dropsUsed
@@ -542,7 +536,7 @@ StreamEndClean ==
      ELSE UNCHANGED <<demanded, composerWithdrawn, draft, lost>>
   /\ UNCHANGED <<
        logHead, logN3, logDemandDone, logOptimistic, written, error,
-       pendingCheckout, baseHead, targetHead, checkoutTarget,
+       pendingCheckout, baseHead, targetHead,
        pageActive, waitingFlag, waitingQueued, reconnecting, reconnState,
        asked, beforeHead, beforeN3, beforeDemandDone,
        serverHead, serverN3, serverDemandDone, actionsUsed, dropsUsed
@@ -611,7 +605,7 @@ StreamDrop ==
             /\ UNCHANGED <<reconnecting, reconnState, lost, error, stage, runNode, pendingCheckout, logHead, logOptimistic, composerWithdrawn>>
   /\ UNCHANGED <<
        logN3, logDemandDone, draft, written, demanded,
-       baseHead, targetHead, checkoutTarget, pageActive,
+       baseHead, targetHead, pageActive,
        asked, beforeHead, beforeN3, beforeDemandDone,
        serverHead, serverN3, serverRunning, serverDemandDone, actionsUsed
      >>
@@ -629,7 +623,7 @@ ServerFinishBackground ==
   /\ UNCHANGED <<
        logHead, logN3, logDemandDone, logOptimistic, draft, stage, runNode, written,
        error, lost, demanded, openStreams, composerWithdrawn,
-       pendingCheckout, baseHead, targetHead, checkoutTarget,
+       pendingCheckout, baseHead, targetHead,
        pageActive, waitingFlag, waitingQueued, reconnecting, reconnState,
        streamState, streamKind, streamAction, heard, asked,
        beforeHead, beforeN3, beforeDemandDone, actionsUsed, dropsUsed
@@ -649,7 +643,7 @@ ReconnectNodesOk ==
   /\ heard' = FALSE
   /\ UNCHANGED <<
        draft, stage, runNode, written, error, lost, demanded, openStreams, composerWithdrawn,
-       pendingCheckout, baseHead, targetHead, checkoutTarget,
+       pendingCheckout, baseHead, targetHead,
        pageActive, waitingFlag, waitingQueued, reconnecting,
        asked, beforeHead, beforeN3, beforeDemandDone,
        serverHead, serverN3, serverRunning, serverDemandDone, actionsUsed, dropsUsed
@@ -677,7 +671,7 @@ ReconnectNodesFail ==
           /\ UNCHANGED <<lost, pendingCheckout, logHead, logOptimistic, composerWithdrawn>>
   /\ UNCHANGED <<
        logN3, logDemandDone, draft, written, demanded, openStreams,
-       baseHead, targetHead, checkoutTarget,
+       baseHead, targetHead,
        pageActive, waitingFlag, waitingQueued,
        streamState, streamKind, streamAction, heard, asked,
        beforeHead, beforeN3, beforeDemandDone,
@@ -697,7 +691,7 @@ AttachIdle ==
   /\ UNCHANGED <<
        logHead, logN3, logDemandDone, logOptimistic, draft, stage, runNode, written,
        error, lost, demanded, openStreams, composerWithdrawn,
-       pendingCheckout, baseHead, targetHead, checkoutTarget,
+       pendingCheckout, baseHead, targetHead,
        pageActive, waitingFlag, waitingQueued, reconnecting,
        asked, beforeHead, beforeN3, beforeDemandDone,
        serverHead, serverN3, serverRunning, serverDemandDone, actionsUsed, dropsUsed
@@ -741,7 +735,7 @@ ReconnectOverOk ==
           /\ runNode' = "NONE"
           /\ UNCHANGED <<written, demanded, draft, lost>>
   /\ UNCHANGED <<
-       openStreams, baseHead, targetHead, checkoutTarget,
+       openStreams, baseHead, targetHead,
        pageActive, waitingFlag, waitingQueued,
        streamState, streamKind, streamAction, heard,
        beforeHead, beforeN3, beforeDemandDone,
@@ -770,7 +764,7 @@ ReconnectOverFail ==
           /\ UNCHANGED <<lost, pendingCheckout, logHead, logOptimistic, composerWithdrawn>>
   /\ UNCHANGED <<
        logN3, logDemandDone, draft, written, demanded, openStreams,
-       baseHead, targetHead, checkoutTarget,
+       baseHead, targetHead,
        pageActive, waitingFlag, waitingQueued,
        streamState, streamKind, streamAction, heard, asked,
        beforeHead, beforeN3, beforeDemandDone,
@@ -790,7 +784,7 @@ UserRetryLost ==
   /\ UNCHANGED <<
        logHead, logN3, logDemandDone, logOptimistic, draft, stage, runNode, written,
        error, demanded, openStreams, composerWithdrawn,
-       pendingCheckout, baseHead, targetHead, checkoutTarget,
+       pendingCheckout, baseHead, targetHead,
        pageActive, streamState, streamKind, streamAction, heard, asked,
        beforeHead, beforeN3, beforeDemandDone,
        serverHead, serverN3, serverRunning, serverDemandDone, actionsUsed, dropsUsed
@@ -807,7 +801,7 @@ UserDismiss ==
   /\ UNCHANGED <<
        logHead, logN3, logDemandDone, logOptimistic, stage, runNode, written,
        lost, openStreams, composerWithdrawn,
-       pendingCheckout, baseHead, targetHead, checkoutTarget,
+       pendingCheckout, baseHead, targetHead,
        pageActive, waitingFlag, waitingQueued, reconnecting, reconnState,
        streamState, streamKind, streamAction, heard, asked,
        beforeHead, beforeN3, beforeDemandDone,
@@ -863,7 +857,6 @@ TypeOK ==
   /\ pendingCheckout \in BOOLEAN
   /\ baseHead \in {"N1", "N2"}
   /\ targetHead \in {"N1", "N2"}
-  /\ checkoutTarget \in {"NONE", "N1", "N2"}
   /\ pageActive \in BOOLEAN
   /\ waitingFlag \in BOOLEAN
   /\ waitingQueued \in BOOLEAN

@@ -4,7 +4,7 @@ import { makeCardView, timelineNode as node, token } from "./fixtures.ts"
 import { composition, updateComposition, cancelRevise, revise, revising } from "../src/composition.ts"
 import { apply, dismiss } from "../src/story-events.ts"
 import { card } from "../src/card-view.ts"
-import { checkoutTarget, draft, draftText, error, log, stage, working, type Wire } from "../src/turn-state.ts"
+import { draft, draftText, error, log, stage, working, type Wire } from "../src/turn-state.ts"
 import { registry } from "../src/atom.ts"
 import { stories } from "../src/library.ts"
 import type { StoryRow } from "@effect-tavern/runtime/src/library.ts"
@@ -34,13 +34,23 @@ const playOut = () => {
 }
 const delta = (text: string): Wire => ({ kind: "delta", part: { type: "text-delta", id: "0", text } })
 
-// the scripted wire: each send or attach is a stream the test feeds; an aborted one applies nothing more. A stop
-// answers what the server would decide (`stopping`).
+// the scripted wire: each send or attach is a stream the test feeds; an aborted one applies nothing more. A failure
+// the server sends ends its stream failed, as wire.ts `listen` ends it. A stop answers what the server would decide
+// (`stopping`).
 type Stream = { action?: SessionCommand; aborted: boolean; emit: (...es: Wire[]) => void }
 const streams: Stream[] = []
 const last = () => streams.at(-1)!
 const open = (action?: SessionCommand, ends?: Ends) => {
-  const s: Stream = { action, aborted: false, emit: (...es) => es.forEach((e) => !s.aborted && apply(e)) }
+  const s: Stream = {
+    action,
+    aborted: false,
+    emit: (...es) =>
+      es.forEach((e) => {
+        if (s.aborted) return
+        apply(e)
+        if (e.kind === "error") ends?.fail?.(e.message, e.code)
+      }),
+  }
   streams.push(s)
   if (action) ends?.run?.(RunId.make(`run-${streams.length}`)) // the run's id, its server's first event
   return () => void (s.aborted = true)
@@ -349,7 +359,7 @@ test("checkout updates head optimistically and rolls back on failure", () => {
   turn.abandon()
 })
 
-test("abandoning a story clears its checkout target before another story reuses the node id", () => {
+test("a checkout left with its story is no base for the next story's, which reuses its node ids", () => {
   turn.abandon()
   registry.set(opening, false)
   const root = node(41, null, "old story")
@@ -357,11 +367,20 @@ test("abandoning a story clears its checkout target before another story reuses 
   const current = node(43, null, "current story root")
   registry.set(log, L.of({ nodes: [root, child, current], head: current.id }))
   turn.checkout(root.id)
-  assert.equal(checkoutTarget(), child.id)
+  assert.equal(registry.get(log).head, child.id)
   turn.abandon()
-  registry.set(log, L.of({ nodes: [node(42, null, "new story")], head: NodeId.make(42) }))
-  registry.get(log)
-  assert.equal(checkoutTarget(), null)
+  const next = node(42, null, "new story")
+  const branch = node(44, next.id, "new branch")
+  registry.set(log, L.of({ nodes: [next, branch], head: next.id }))
+  turn.checkout(branch.id)
+  assert.equal(registry.get(log).head, branch.id)
+  // refused: the head goes back to where this story stood, not where the one left stood
+  notices.length = 0
+  last().emit({ kind: "error", message: "db locked" })
+  assert.equal(registry.get(log).head, next.id)
+  assert.equal(notices.length, 1)
+  dismiss()
+  turn.abandon()
 })
 
 test("a node written pending keeps the act's draft streaming over it until it lands, the revision with it", () => {

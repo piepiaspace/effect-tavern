@@ -17,7 +17,6 @@ import { notify } from "./toast.ts"
 import { card } from "./card-view.ts"
 import { clear, dismiss, apply, running, settle } from "./story-events.ts"
 import {
-  clearCheckoutTarget,
   demanded,
   draft,
   draftText,
@@ -74,23 +73,27 @@ export const createTurn = ({
   // read again only once the stop is answered and did not withdraw the turn.
   let stopping: object | undefined
   let missed = false
-  let pendingCheckout: { baseHead: Id | null; targetHead: Id | null; failedMsg: string; unsub: () => void } | undefined
-  const clearCheckout = () => {
-    pendingCheckout?.unsub()
-    pendingCheckout = undefined
+  // The checkout in flight whose guess the client may still show: `shown` is the log that stands for the guess, `baseHead`
+  // the head it left. A log read since (the server's change, a reconnect's read) is the server's word, and nothing is
+  // withdrawn from it, so nothing has to watch the log to know the guess is over.
+  let pendingCheckout: { readonly baseHead: Id | null; readonly shown: L.Log<Node> } | undefined
+  const clearCheckout = () => void (pendingCheckout = undefined)
+  /** The checkout in flight while the client still shows its guess, else none. */
+  const standing = () => {
+    if (pendingCheckout && registry.get(log) !== pendingCheckout.shown) pendingCheckout = undefined
+    return pendingCheckout
   }
+  /** The checkout in flight failed: its guess withdrawn while the client still shows it, and (`notify`) its failure a
+   *  notice rather than a failed turn. Called where the failure is heard, never by watching for it. */
   const rollbackCheckout = (notify: boolean) => {
-    const pc = pendingCheckout
+    const pc = standing()
+    pendingCheckout = undefined
     if (!pc) return
-    clearCheckout()
-    clearCheckoutTarget()
     const cur = registry.get(log)
-    if (cur.head === pc.targetHead && (pc.baseHead === null || cur.nodes.has(pc.baseHead))) {
-      registry.set(log, L.apply(cur, { head: pc.baseHead }))
-    }
+    if (pc.baseHead === null || cur.nodes.has(pc.baseHead)) registry.set(log, L.apply(cur, { head: pc.baseHead }))
     if (notify) {
       registry.set(error, null)
-      notifyError?.(pc.failedMsg)
+      notifyError?.(t("common.actionFailed"))
     }
   }
   const quiet = () => {
@@ -124,8 +127,9 @@ export const createTurn = ({
     before ??= registry.get(log) // none taken (a retry with no turn begun here): the timeline as it stands
     const failed = () => {
       if (mine !== era) return
-      if (registry.get(draft)) registry.set(lost, true)
-      else apply({ kind: "error", code: "connectionLost", message: "" })
+      if (registry.get(draft)) return registry.set(lost, true)
+      apply({ kind: "error", code: "connectionLost", message: "" })
+      rollbackCheckout(true) // a checkout's guess, if the story could not be read since: withdrawn, the failure told
     }
     registry.set(lost, false)
     try {
@@ -156,7 +160,6 @@ export const createTurn = ({
   const go = (action: WireCommand, snap: L.Log<Node> = registry.get(log), onDone?: Done) => {
     if (registry.get(opening)) return onDone?.("aborted")
     if (action.kind !== "checkout") clearCheckout()
-    if (action.kind !== "checkout") clearCheckoutTarget()
     quiet() // this stream is the story's now: a reconnect for an older one would attach to it a second time
     registry.set(run, null)
     before = snap
@@ -191,15 +194,12 @@ export const createTurn = ({
           ;[before, asked] = [null, undefined]
           if (action.kind === "checkout") rollbackCheckout(false)
           clear()
-        }
+        } else if (action.kind === "checkout" && code !== "aborted") rollbackCheckout(true) // the server's failure
         onDone?.(message, code)
       },
       done: () => {
         baseEnds.done?.()
-        if (action.kind === "checkout") {
-          clearCheckout()
-          clearCheckoutTarget()
-        }
+        if (action.kind === "checkout") clearCheckout()
         const err = registry.get(error)
         onDone?.(err ? err.message : undefined)
       },
@@ -210,10 +210,10 @@ export const createTurn = ({
    *  with the revision that command was decided on. */
   const checkout = (id: Id | null, done?: Done, expectedRevision?: WireCommand["expectedRevision"]): void => {
     if (registry.get(opening)) return done?.("aborted")
-    clearCheckoutTarget()
     const prev = registry.get(log)
-    const baseHead = pendingCheckout ? pendingCheckout.baseHead : prev.head
-    if (pendingCheckout) {
+    const earlier = standing()
+    const baseHead = earlier ? earlier.baseHead : prev.head
+    if (earlier) {
       clearCheckout()
       streams.splice(0).forEach((s) => s())
     }
@@ -226,25 +226,9 @@ export const createTurn = ({
       markOptimisticCheckout(optimistic)
       registry.set(log, optimistic)
     }
+    // a guess to withdraw on failure: this one, or (none taken: the head is already where it asks) an earlier one's
+    if (optimistic || baseHead !== prev.head) pendingCheckout = { baseHead, shown: optimistic ?? prev }
     go({ kind: "checkout", node: id, ...(expectedRevision !== undefined && { expectedRevision }) }, prev, done)
-    if (!optimistic && baseHead === prev.head) return
-    const targetHead = optimistic ? optimistic.head : prev.head
-    const failedMsg = t("common.actionFailed")
-    const unsubErr = registry.subscribe(error, (err) => {
-      if (!err || !pendingCheckout) return
-      rollbackCheckout(true)
-    })
-    const unsubLog = registry.subscribe(log, (cur) => {
-      if (cur !== optimistic) {
-        clearCheckout()
-        clearCheckoutTarget()
-      }
-    })
-    const unsub = () => {
-      unsubErr()
-      unsubLog()
-    }
-    pendingCheckout = { baseHead, targetHead, failedMsg, unsub }
   }
   const awaitAction = (run: (done: Done) => void, signal?: AbortSignal): Promise<void> =>
     new Promise<void>((resolve, reject) => {
@@ -466,7 +450,6 @@ export const createTurn = ({
       for (const close of streams) close()
       streams = []
       settle() // the revision and the error were the old story's too
-      clearCheckoutTarget()
     },
   }
 }

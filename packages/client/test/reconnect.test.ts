@@ -12,7 +12,6 @@ import assert from "node:assert/strict"
 import { card } from "../src/card-view.ts"
 import { composition, updateComposition } from "../src/composition.ts"
 import {
-  checkoutTarget,
   demanded,
   draft,
   draftText,
@@ -582,7 +581,7 @@ test("(l) synchronous whenActive never leaves waiting stuck across consecutive s
   reset()
 })
 
-test("(m) stale-revision refusal on optimistic checkout rolls back log and clears checkoutTarget", async () => {
+test("(m) stale-revision refusal on optimistic checkout rolls back log and its guess", async () => {
   reset()
   const root = node(0, null, "root")
   const branchA = node(1, 0, "a", "go a")
@@ -593,14 +592,12 @@ test("(m) stale-revision refusal on optimistic checkout rolls back log and clear
   const p = turn.perform({ kind: "checkout", node: branchA.id, expectedRevision: "r.0" })
   assert.equal(registry.get(log).head, branchA.id)
   assert.equal(isOptimisticCheckout(registry.get(log)), true)
-  assert.equal(checkoutTarget(), branchA.id)
 
   // wire.ts skips emitting error on 409 stale-revision and calls ends.fail directly
   last().ends.fail?.("stale", "stale-revision")
   await assert.rejects(p, /stale/)
   assert.equal(registry.get(log).head, branchB.id)
   assert.equal(isOptimisticCheckout(registry.get(log)), false)
-  assert.equal(checkoutTarget(), null)
   reset()
 })
 

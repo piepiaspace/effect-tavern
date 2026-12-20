@@ -5,7 +5,8 @@ export interface Ends {
   lost?: (heard: boolean) => void
   idle?: () => void
   done?: () => void
-  /** `code`: the refusal's; `stale-revision` (nothing ran) is not told to the reader, its sender reads again. */
+  /** `code`: the refusal's; `stale-revision` (nothing ran) is not told to the reader, its sender reads again;
+   *  `aborted`: the stream was closed here (a story left, a reconnect, a checkout after it), and nothing failed. */
   fail?: (message: string, code?: string) => void
   /** The run the stream reads, named by the server: an action's first event, an attach's snapshot. */
   run?: (id: RunId) => void

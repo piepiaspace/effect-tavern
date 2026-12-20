@@ -712,7 +712,7 @@ export const listen = (
       closed()
       if (!finished) {
         finished = true
-        ends.fail?.("aborted")
+        ends.fail?.("aborted", "aborted")
       }
     },
     { once: true },
