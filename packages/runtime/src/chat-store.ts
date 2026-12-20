@@ -26,10 +26,11 @@ export type ChatFiled = Filed<ChatCall>
 export interface ChatStore extends Log.Store<ChatTurn, ChatFiled> {
   /** The bodies of the hashes this chat's nodes name now; a hash it does not name is left out. */
   readonly readBlobs: (hashes: readonly ObjectId[]) => ReadonlyMap<ObjectId, string>
-  /** The Run settings as stored (normalized: chat.ts `normalizeChatSettings`), and a patch of them a setting at a time. */
+  /** The Run settings as stored (normalized: chat.ts `normalizeChatSettings`), and a patch of them a setting at a time,
+   *  answering the settings it left (in the same write: no read after it). */
   readonly settings: {
     readonly read: () => ChatSettings
-    readonly patch: (patch: ChatSettingsPatch) => void
+    readonly patch: (patch: ChatSettingsPatch) => ChatSettings
   }
   /** The incident the host bound this chat to, read at each call; none when it is bound to none. No patch reaches it. */
   readonly grant: () => ChatIncidentGrant | undefined
@@ -70,9 +71,7 @@ export const createChatStore = (
     },
     settings: {
       read: () => settings,
-      patch: (patch) => {
-        settings = applyChatSettingsPatch(settings, patch)
-      },
+      patch: (patch) => (settings = applyChatSettingsPatch(settings, patch)),
     },
     grant: () => grant,
     calls,

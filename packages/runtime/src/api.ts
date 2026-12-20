@@ -13,7 +13,9 @@ import type { ListedModel, Probe, Provider as ProviderType, SecretView } from "@
 import { Provider, Secret } from "@effect-tavern/provider/src/providers.ts"
 import { ProxySetting } from "@effect-tavern/provider/src/proxy.ts"
 import { Schema, Struct } from "effect"
-import { HttpApi, HttpApiEndpoint, HttpApiGroup } from "effect/http-api"
+import { HttpApi, type HttpApiEndpoint, HttpApiGroup } from "effect/http-api"
+import { del, get, ok, patch, post, put, strictStruct, type PathParamNames } from "./api-route.ts"
+import { ChatsGroup } from "./api-chats.ts"
 import type { Diagnostic } from "./lint.ts"
 import { catalog, type AnsweredDoor, type Ops } from "./catalog/registry.ts"
 import { opsFor } from "./catalog/surfaces.ts"
@@ -38,67 +40,6 @@ import { type Call, Routing, type Routing as RoutingType } from "./session.ts"
 import { CheckpointMutation, type CheckpointStanding } from "./storage.ts"
 import type { SortOutput } from "./workshop.ts"
 
-/** Zero-overhead type carrier for complex domain responses already validated by the library. */
-const ok = <T>() => Schema.declare<T>((_u): _u is T => true)
-
-type PathParamNames<P extends string> = P extends `${string}/:${infer Param}/${infer Rest}`
-  ? Param | PathParamNames<`/${Rest}`>
-  : P extends `${string}/:${infer Param}`
-    ? Param
-    : never
-
-type PathParams<P extends string> = [PathParamNames<P>] extends [never]
-  ? never
-  : { readonly [K in PathParamNames<P>]: typeof Schema.String }
-
-const pathParams = (path: string) => {
-  const names = [...path.matchAll(/\/:([^/]+)/g)].map((m) => m[1])
-  return names.length ? Object.fromEntries(names.map((k) => [k, Schema.String])) : undefined
-}
-
-/** The browser sends and reads a route's values as they are (no encoder: client route.ts), so each schema here decodes
- *  to its own wire form: an id's brand is erased on the wire, a transformation is not; a query value is a string. */
-type AsSent<S> = S extends Schema.Top ? (S["Type"] extends S["Encoded"] ? unknown : never) : unknown
-type QueryAsSent<Q> = Q extends Schema.Struct.Fields ? StringValued<Schema.Struct<Q>> : StringValued<Q>
-type StringValued<S> = S extends Schema.Top
-  ? S["Type"] extends S["Encoded"] & { readonly [k: string]: string | undefined }
-    ? unknown
-    : never
-  : unknown
-
-const route =
-  <M extends "GET" | "POST" | "PUT" | "PATCH" | "DELETE">(method: M) =>
-  <
-    const Id extends string,
-    const Path extends `/${string}`,
-    Success extends Schema.Top,
-    Query extends HttpApiEndpoint.QueryConstraint = never,
-    Payload extends HttpApiEndpoint.PayloadConstraint<M> = never,
-    Headers extends HttpApiEndpoint.HeadersConstraint = never,
-  >(
-    id: Id,
-    path: Path,
-    success: Success & AsSent<Success>,
-    opts?: {
-      readonly query?: Query & QueryAsSent<Query>
-      readonly headers?: Headers
-      readonly payload?: Payload & AsSent<Payload>
-    },
-  ) => {
-    const params = pathParams(path)
-    return HttpApiEndpoint.make(method)<Id, Path, PathParams<Path>, Query, Payload, Headers, Success>(id, path, {
-      disableCodecs: true,
-      ...(params && { params }),
-      ...opts,
-      success,
-    } as never)
-  }
-
-const get = route("GET")
-const post = route("POST")
-const put = route("PUT")
-const patch = route("PATCH")
-const del = route("DELETE")
 
 export interface HostFacts {
   pid: number
@@ -236,19 +177,6 @@ export const TogglePayload = Schema.Struct({
   id: Schema.String,
   enabled: Schema.Boolean,
 })
-/** A body of exactly these fields: one it does not name is refused, not dropped (the endpoint decodes with the
- *  default options, which drop excess keys silently). */
-const strictStruct = <F extends Schema.Struct.Fields>(fields: F) => {
-  const keys = new Set(Object.keys(fields))
-  return Schema.Record(Schema.String, Schema.Unknown)
-    .check(
-      Schema.makeFilter((body: { readonly [k: string]: unknown }) => {
-        const extra = Object.keys(body).filter((k) => !keys.has(k))
-        return extra.length === 0 || `unknown field ${extra.join(", ")}`
-      }),
-    )
-    .pipe(Schema.decodeTo(Schema.Struct(fields)))
-}
 /** A session action on one story, requested alone: open it, or have an empty one take its card's pack again. */
 export const StoryUpdatePayload = Schema.Union([
   strictStruct({ open: Schema.Literal(true) }),
@@ -439,6 +367,7 @@ export const TavernApi = HttpApi.make("tavern")
   .add(AuthorGroup)
   .add(StoryGroup)
   .add(CapabilitiesGroup)
+  .add(ChatsGroup)
 
 // ── Type-only views of the contract ──────────────────────────────────────────────────────────────────────────────────
 

@@ -19,11 +19,17 @@ export const STORY_LIST_BY_ID = `${STORY_LIST_COLS} and s.id = ?`
 /** One story row constrained to a card (uses `story` PK). */
 export const STORY_LIST_BY_CARD_AND_ID = `${STORY_LIST_COLS} and s.id = ? and s.card = ?`
 const CHAT_LIST_COLS =
-  "select s.id, s.title, s.starred, s.chat, s.updated, s.turns, s.last_input as last from story s where s.kind = 'chat'"
+  "select s.id, s.title, s.starred, s.chat, s.updated, s.turns, s.last_input as last, json_extract(s.chat_grant, '$.conversationId') as grantStory, json_extract(s.chat_grant, '$.nodeId') as grantNode from story s where s.kind = 'chat'"
 /** All free chats in display order (uses `story_kind_updated`). */
 export const CHAT_LIST = `${CHAT_LIST_COLS} order by s.updated desc, s.id desc`
 /** One free chat's row by primary key. */
 export const CHAT_LIST_BY_ID = `${CHAT_LIST_COLS} and s.id = ?`
+/** Whether a row is the free chat bound to one failed call: the conversation (?1), the node (?2), the call's sequence
+ *  number (?3, -1 for none). */
+export const BOUND_TO = `kind = 'chat' and json_extract(chat_grant, '$.conversationId') = ?1
+  and json_extract(chat_grant, '$.nodeId') = ?2 and coalesce(json_extract(chat_grant, '$.callSeq'), -1) = ?3`
+/** The newest free chat bound to one failed call (`BOUND_TO`). */
+export const CHAT_LIST_BOUND = `${CHAT_LIST_COLS} and s.id = (select max(id) from story where ${BOUND_TO})`
 /** The free chat a batch has just created (sqlite-tool-refs.ts `NEW_CHAT`). */
 export const CHAT_LIST_NEWEST = `${CHAT_LIST_COLS} and s.id = (select max(id) from story)`
 

@@ -8,6 +8,7 @@
 import { DepotId, ProviderId, SecretId, type StoryId } from "@effect-tavern/runtime/src/ids.ts"
 import type { DepotRow } from "@effect-tavern/runtime/src/library.ts"
 import type { Provider, Secret } from "@effect-tavern/provider/src/providers.ts"
+import type { ChatCall } from "@effect-tavern/runtime/src/session.ts"
 import { Database } from "bun:sqlite"
 import { LibraryNewer, LibraryOlder } from "./errors.ts"
 import { assetStores, named } from "./sqlite-assets.ts"
@@ -81,6 +82,8 @@ export const openSqlite = (file: string, onClose?: () => void) => {
     ...storyStore(db, () => closed),
     ...chatStore(db, () => closed),
     calls: (story: StoryId) => storyCalls(db, story),
+    /** A free chat's calls, read as `ChatCall`s (sqlite-calls.ts). */
+    chatCalls: (story: StoryId) => storyCalls<ChatCall>(db, story),
     evidence: (story: StoryId) => createSqliteContextPort(db, story),
     /** What a card's view stands on, in one batch (sqlite-view.ts): at a top-level read boundary, never inside a
      *  transaction. */

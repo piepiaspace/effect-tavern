@@ -38,7 +38,8 @@ import { NoModel } from "@effect-tavern/provider/src/providers.ts"
 import { APP_DEFAULT_RECENT_TOKENS, windowBudget, type WindowBudget } from "@effect-tavern/runtime/src/budget.ts"
 import type { RouteModels } from "@effect-tavern/runtime/src/capabilities/router.ts"
 import { Hat, hatToolProblem, normalizeHatDelivery } from "@effect-tavern/runtime/src/fragment.ts"
-import { HatId, ModelId, SecretId, type ProviderId } from "@effect-tavern/runtime/src/ids.ts"
+import { HatId, ModelId, ProviderId, SecretId } from "@effect-tavern/runtime/src/ids.ts"
+import type { RouteFacts } from "@effect-tavern/runtime/src/catalog/evidence.ts"
 import { uniqueAssetName } from "@effect-tavern/runtime/src/library.ts"
 import type { Pair, Phase, Routing } from "@effect-tavern/runtime/src/session.ts"
 import { Effect, Schema } from "effect"
@@ -131,6 +132,50 @@ export const connections = ({ data, env, pinned }: { data: Data; env: EnvModel |
       model: (phase) => (pair ? resolve(pair, hatFor(activeRouting(), route ?? phase)) : model(route ?? phase)),
       ...(decided && { decision: decided }),
       hat,
+    }
+  }
+  /** The model a free chat runs on (runtime chat-session.ts `ChatModels`): the pair the conversation names, else the
+   *  main model (the routing's default, never a stage's); the environment's model where nothing is routed, and over
+   *  everything under MODEL=fake (`pinned`), named `env` and its own id. A chat wears no routing hat. `session`: the
+   *  conversation its calls name upstream. Throws `NoModel`, or `ConnectionError` naming a pair that does not resolve. */
+  const chatModel = (
+    asked: Pair | undefined,
+    onExchange?: CompileOptions["onExchange"],
+    session?: string,
+  ): { pair: Pair; model: Model } => {
+    const pair = pinned ? undefined : (asked ?? routing().default)
+    if (pair) return { pair, model: resolve(pair, undefined, onExchange, session) }
+    if (!env) throw new NoModel()
+    const model = env("direct", onExchange)
+    const id = typeof model.model === "string" ? model.model : model.model.modelId
+    return { pair: { provider: ProviderId.make("env"), model: ModelId.make(id || "env") }, model }
+  }
+  /** The route a stage ran on, as an incident freezes it (runtime catalog/evidence.ts `RouteFacts`): the provider and
+   *  model, the protocol, the endpoint's host, the connection's switches; never a key or a header. What the routing
+   *  says now, so read the moment the incident is opened. */
+  const routeFacts = (phase: Phase): RouteFacts | undefined => {
+    const r = activeRouting()
+    const pair = r.stages?.[phase] ?? r.default
+    if (!pair) return undefined
+    try {
+      const { p, m } = routedEntry(pair)
+      const c = connection(p, m, secretOf(p.secret))
+      let host: string | undefined
+      try {
+        host = new URL(c.endpoint.url).host
+      } catch {}
+      return {
+        provider: pair.provider,
+        model: pair.model,
+        format: c.format,
+        ...(host && { host }),
+        ...(c.capabilities?.prefill !== undefined && { prefill: c.capabilities.prefill }),
+        ...(c.capabilities?.tools !== undefined && { tools: c.capabilities.tools }),
+        ...(c.capabilities?.reasoningBack !== undefined && { reasoningBack: c.capabilities.reasoningBack }),
+        ...(c.effort !== undefined && { effort: c.effort }),
+      }
+    } catch {
+      return { provider: pair.provider, model: pair.model } // the connection is broken: what the routing names
     }
   }
   const model = (phase: Phase | "author", onExchange?: CompileOptions["onExchange"], session?: string): Model => {
@@ -254,6 +299,8 @@ export const connections = ({ data, env, pinned }: { data: Data; env: EnvModel |
     hat,
     checkedHat,
     model,
+    chatModel,
+    routeFacts,
     boundDecision,
     capabilityModels,
     budgetIn,

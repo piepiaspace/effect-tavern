@@ -21,7 +21,15 @@ import type { Hit, StoredChat } from "@effect-tavern/runtime/src/library.ts"
 import type { Database } from "bun:sqlite"
 import { batch, rows, run, type Step } from "./sqlite-batch.ts"
 import { logStore, nextStoryUpdate } from "./sqlite-log.ts"
-import { CHAT_LIST, CHAT_LIST_BY_ID, CHAT_LIST_NEWEST, gcSteps, type Row } from "./sqlite-queries.ts"
+import {
+  BOUND_TO,
+  CHAT_LIST,
+  CHAT_LIST_BOUND,
+  CHAT_LIST_BY_ID,
+  CHAT_LIST_NEWEST,
+  gcSteps,
+  type Row,
+} from "./sqlite-queries.ts"
 import { extractNodeText, searchStories } from "./sqlite-search.ts"
 import { NEW_CHAT, readToolBlobs, toolRefSteps } from "./sqlite-tool-refs.ts"
 import { objects } from "./sqlite-view.ts"
@@ -37,6 +45,10 @@ const chatRow = (r: Row): StoredChat => ({
   updated: r["updated"] as number,
   turns: r["turns"] as number,
   last: r["last"] ? (JSON.parse(r["last"] as string) as ChatInput) : null,
+  incident:
+    r["grantStory"] == null
+      ? null
+      : { conversation: StoryId.make(Number(r["grantStory"])), node: NodeId.make(Number(r["grantNode"])) },
 })
 
 /** A chat's own metadata as one change: a title (null: none), a star, and its settings a setting at a time
@@ -105,6 +117,27 @@ export const chatStore = (db: Database, closed: () => boolean) => {
         ]).at(-1),
       )
       return { chat: chatRow(row), node }
+    },
+    /** A chat opened on a failed story call: no line yet, its incident grant bound by the host and its `settings`, in
+     *  one batch with the row read back. The one chat already bound to the same call (the conversation, the node, the
+     *  call's sequence number) is answered instead, as it stands: a second click opens the first. */
+    bound: (settings: ChatSettings, grant: ChatIncidentGrant): StoredChat => {
+      const key = [grant.conversationId, grant.nodeId, grant.callSeq ?? -1] as const
+      const [row] = objects(
+        batch(db, [
+          run(
+            `insert into story (kind, card, updated, chat, chat_grant, head, next)
+               select 'chat', null, ${nextStoryUpdate.replace("?", "?4")}, ?5, ?6, null, 0
+               where not exists (select 1 from story where ${BOUND_TO})`,
+            ...key,
+            Date.now(),
+            JSON.stringify(normalizeChatSettings(settings)),
+            JSON.stringify(grant),
+          ),
+          rows(CHAT_LIST_BOUND, ...key),
+        ]).at(-1),
+      )
+      return chatRow(row)
     },
     /** One chat's title, star and settings in one batch with the row read back; none when the id is no chat. A
      *  rename or a star leaves `updated` alone, so neither reorders the list; a settings change is a change of the
@@ -183,7 +216,7 @@ export const chatStore = (db: Database, closed: () => boolean) => {
       readBlobs: (hashes) => readToolBlobs(db, story, hashes),
       settings: {
         read: () => chats.get(story)?.settings ?? {},
-        patch: (patch) => void chats.patch(story, { settings: patch }),
+        patch: (patch) => chats.patch(story, { settings: patch })?.settings ?? {},
       },
       grant: () => chats.grant(story) ?? undefined,
     }),

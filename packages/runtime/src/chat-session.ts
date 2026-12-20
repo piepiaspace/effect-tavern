@@ -434,8 +434,7 @@ export const makeChatSession = ({
       expectedRevision?: Revision,
     ): Extract<ChatStreamEvent, { kind: "settings" }> => {
       checkRevision(clock.now(), expectedRevision)
-      store.settings.patch(patch)
-      settings = store.settings.read()
+      settings = store.settings.patch(patch)
       return { kind: "settings", settings, revision: clock.tick() }
     },
     inherited,
@@ -453,11 +452,15 @@ export const makeChatSession = ({
       }
     },
     /** A caller's command as the door takes it, before the gate: decoded, its revision checked, the node it leaves
-     *  out named (the head). Throws what the wire answers (a bad shape, `StaleRevision`, `Rejected`). */
+     *  out named (the head), and a run refused here when it could not go (no line, no model, a broken connection, a
+     *  missing hat, a protocol conflict), so a door answers that before any stream or write. Throws what the wire
+     *  answers (a bad shape, `StaleRevision`, `Rejected`, `NoModel`, `ConnectionError`, `ProtocolConflict`). */
     command: (raw: unknown): ChatCommand => {
       const c = decodeChatCommand(raw)
       checkRevision(clock.now(), c.expectedRevision)
-      return chatCommandAt(c, inner.log.head)
+      const command = chatCommandAt(c, inner.log.head)
+      if (command.kind === "send" || command.kind === "retry" || command.kind === "edit") prepare(command, () => {})
+      return command
     },
     /** The conversation as the run gate holds it (run-gate.ts `RunAdapter<ChatCommand, ChatEvent, ChatRunView,
      *  ChatFailure & { kind: "error" }, ChatSignal, ChatQuestion, boolean>`): the gate's signal as the run hears it, the

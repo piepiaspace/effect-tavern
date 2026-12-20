@@ -133,6 +133,13 @@ export interface StoredChat {
   updated: number
   turns: number
   last: ChatInput | null
+  /** The failed story call it was opened on (chat.ts `ChatIncidentGrant`), by the conversation and the node; null when
+   *  it was opened by a line. What the grant froze is the timeline's, never the list's. */
+  incident: { conversation: StoryId; node: NodeId } | null
+}
+/** A free chat as a list draws it: whether a run is in flight on it now. */
+export interface ChatRow extends StoredChat {
+  busy: boolean
 }
 /** What a story is doing now: the running turn's phase, and the background work under it, by the node it stands on. */
 export interface Activity {

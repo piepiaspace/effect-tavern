@@ -10,33 +10,49 @@ import type { Call, FiledCall } from "@effect-tavern/runtime/src/session.ts"
 
 export const traced = 200
 
-export function storyCalls(db: BatchDatabase, story: StoryId) {
-  function read(node?: NodeId) {
+/** A conversation's calls, read as the kind of its row files them: a story's `Call`s (the default), a free chat's
+ *  `ChatCall`s (one per step of its tool loop, each its step's request as sent). */
+export function storyCalls<C extends FiledCall = Call>(db: BatchDatabase, story: StoryId) {
+  /** Each call under its node with the sequence number it was filed at. */
+  function entries(node?: NodeId): { node: NodeId; seq: number; call: C }[] {
     const scope = node === undefined ? "story=?" : "story=? and node=?"
     const params = node === undefined ? [story] : [story, node]
     const [calls, dictionary] = batch(db, [
-      rows(`select node,json from call where ${scope} order by seq`, ...params),
+      rows(`select node,seq,json from call where ${scope} order by seq`, ...params),
       rows(
         `select hash,encoding,body from blob where hash in
            (select r.hash from call c join call_ref r on r.seq=c.seq where ${scope})`,
         ...params,
       ),
-    ]) as [{ rows: [number, string][] }, { rows: [ObjectId, string, string][] }]
+    ]) as [{ rows: [number, number, string][] }, { rows: [ObjectId, string, string][] }]
     const objects = new Map<ObjectId, string>()
     for (const [hash, encoding, body] of dictionary.rows) {
       if (encoding !== "utf8") throw new Error(`Unsupported stored text encoding: ${encoding}`)
       objects.set(hash, body)
     }
-    const by: Record<NodeId, Call[]> = {}
     // Stored calls contain the JSON projection of the runtime event. The codec checks its envelope and root.
-    for (const [id, json] of calls.rows)
-      (by[NodeId.make(id)] ??= []).push(hydrateCall(JSON.parse(json), objects) as unknown as Call)
+    return calls.rows.map(([id, seq, json]) => ({
+      node: NodeId.make(id),
+      seq,
+      call: hydrateCall(JSON.parse(json), objects) as unknown as C,
+    }))
+  }
+  function read(node?: NodeId) {
+    const by: Record<NodeId, C[]> = {}
+    for (const e of entries(node)) (by[e.node] ??= []).push(e.call)
     return by
   }
 
   return {
     list: () => read(),
-    get: (node: NodeId) => read(node)[node] ?? [],
+    get: (node: NodeId): C[] => read(node)[node] ?? [],
+    /** The last call of `node` that failed (an upstream's refusal, or a request refused before it left), with the
+     *  sequence number it was filed at; none when none of its calls is still traced, or none failed. */
+    failed: (node: NodeId): { seq: number; call: C } | undefined =>
+      entries(node).findLast((e) => {
+        const c = e.call as { fault?: unknown; wireError?: unknown }
+        return c.fault !== undefined || c.wireError !== undefined
+      }),
     /** The steps that file `calls` under `node`, for the caller's one write batch, after the node's own row: missing
      *  blobs, the calls with their refs, and the eviction past `traced` (filing makes this node newest, including on an
      *  amend; the newest traced - 1 other nodes keep theirs). One read batch first: which blobs are new, which nodes

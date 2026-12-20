@@ -1,0 +1,50 @@
+// The free chats' JSON routes in the shared HTTP contract (api.ts `TavernApi`, #352): the list and its search, one
+// conversation read whole, its own metadata and Run settings patched, removed one or many, a question of its run
+// answered, its run stopped, a node's model requests for the Inspector, and a chat opened on a failed story call. What
+// streams (opening a chat by its first line, a command, attaching to the run) and what is a file (a kept blob, an
+// export) sits beside the contract on native routes (server serve-chats.ts).
+import { Schema } from "effect"
+import { HttpApiGroup } from "effect/http-api"
+import { del, get, ok, patch, post, strictStruct } from "./api-route.ts"
+import { ChatSettingsPatch } from "./chat.ts"
+import { ChatAnswer, ChatStop, type ChatStopped, type ChatTimeline } from "./chat-protocol.ts"
+import { StoryId } from "./ids.ts"
+import type { ChatRow, Hit } from "./library.ts"
+import { Revision } from "./revision.ts"
+import type { ChatCall } from "./session.ts"
+
+/** A conversation as its reader opens it (`GET /chats/:id`): its row and its timeline. */
+export interface ChatView extends ChatTimeline {
+  readonly chat: ChatRow
+}
+
+/** A chat's own metadata and Run settings (`PATCH /chats/:id`), exactly these fields: a title (blank or null: none), the
+ *  star, the settings a setting at a time (chat.ts `ChatSettingsPatch`), decided on `expectedRevision` when given.
+ *  The incident grant is none of them, so a body naming it is refused. */
+export const ChatPatchPayload = strictStruct({
+  title: Schema.optionalKey(Schema.NullOr(Schema.String)),
+  starred: Schema.optionalKey(Schema.Boolean),
+  settings: Schema.optionalKey(strictStruct(ChatSettingsPatch.fields)),
+  expectedRevision: Schema.optionalKey(Revision),
+})
+export type ChatPatchPayload = typeof ChatPatchPayload.Type
+
+/** A patch's answer: the row as it stands and the revision the conversation stands at. */
+export interface ChatPatched {
+  readonly chat: ChatRow
+  readonly revision: Revision
+}
+
+export const ChatIdsPayload = Schema.Struct({ ids: Schema.Array(StoryId) })
+
+export const ChatsGroup = HttpApiGroup.make("chats")
+  .add(get("list", "/chats", ok<readonly ChatRow[]>()))
+  .add(get("search", "/chats/search", ok<readonly Hit[]>(), { query: { q: Schema.optionalKey(Schema.String) } }))
+  .add(del("deleteMany", "/chats", ok<readonly ChatRow[]>(), { payload: ChatIdsPayload }))
+  .add(get("get", "/chats/:id", ok<ChatView>()))
+  .add(patch("patch", "/chats/:id", ok<ChatPatched>(), { payload: ChatPatchPayload }))
+  .add(del("remove", "/chats/:id", ok<readonly ChatRow[]>()))
+  .add(post("stop", "/chats/:id/stop", ok<ChatStopped>(), { payload: ChatStop }))
+  .add(post("answer", "/chats/:id/answers", ok<{ answered: boolean }>(), { payload: ChatAnswer }))
+  .add(get("calls", "/chats/:id/nodes/:node/calls", ok<readonly ChatCall[]>()))
+  .add(post("incident", "/stories/:id/nodes/:node/incident", ok<{ chat: ChatRow }>()))
