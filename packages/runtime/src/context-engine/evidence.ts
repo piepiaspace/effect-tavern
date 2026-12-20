@@ -92,31 +92,29 @@ const jsonCost = (cp: number): number => {
   return cp < 0x20 || (cp >= 0xd800 && cp <= 0xdfff) ? 6 : utf8Cost(cp)
 }
 
+/** End offset for a page starting on a character boundary. Scan only the bytes the page can hold. */
+export const utf8End = (text: string, from: number, maxBytes: number, as: "utf8" | "json" = "utf8") => {
+  const cost = as === "utf8" ? utf8Cost : jsonCost
+  let end = from
+  let bytes = 0
+  while (end < text.length) {
+    const cp = text.codePointAt(end)!
+    bytes += cost(cp)
+    if (bytes > maxBytes) break
+    end += cp > 0xffff ? 2 : 1
+  }
+  return end
+}
+
 /** Truncate `text` to fit within `maxBytes` without splitting surrogate pairs, counted as UTF-8 or as a JSON string. */
 export const truncateUtf8 = (
   text: string,
   maxBytes: number,
   as: "utf8" | "json" = "utf8",
 ): { readonly text: string; readonly truncated: boolean } => {
-  if (maxBytes <= 0) return { text: "", truncated: text.length > 0 }
-  if ((as === "utf8" ? utf8Bytes(text) : jsonBytes(text) - 2) <= maxBytes) return { text, truncated: false }
-  const cost = as === "utf8" ? utf8Cost : jsonCost
-  const ellipsis = "…"
-  const ellipsisBytes = utf8Bytes(ellipsis)
-  if (maxBytes < ellipsisBytes) return { text: "", truncated: true }
-  const target = Math.max(0, maxBytes - ellipsisBytes)
-  let bytes = 0
-  let end = 0
-  for (let i = 0; i < text.length;) {
-    const cp = text.codePointAt(i)!
-    const step = cp > 0xffff ? 2 : 1
-    const cpBytes = cost(cp)
-    if (bytes + cpBytes > target) break
-    bytes += cpBytes
-    end = i + step
-    i += step
-  }
-  return { text: `${text.slice(0, end)}${ellipsis}`, truncated: true }
+  if (utf8End(text, 0, maxBytes, as) === text.length) return { text, truncated: false }
+  const end = utf8End(text, 0, maxBytes - 3, as)
+  return { text: maxBytes < 3 ? "" : text.slice(0, end) + "…", truncated: true }
 }
 
 /** ASCII case folded, exactly what SQLite's lower() does: the query and the text fold the same way on both sides,
@@ -128,11 +126,18 @@ export const foldAscii = (s: string): string => s.replace(/[A-Z]+/g, (m) => m.to
  *  points, as SQLite's substr does, so neither side splits a surrogate pair. */
 export const extractSnippet = (text: string, needle: string, before = 40, after = 120): string => {
   const at = Math.max(0, foldAscii(text).indexOf(needle))
-  const end = Math.min(text.length, at + needle.length)
+  return snippetAt(text, at, Math.min(text.length, at + needle.length), before, after)
+}
+
+/** The match [at, end) with up to `before` and `after` code points of context. */
+export const snippetAt = (text: string, at: number, end: number, before: number, after: number) => {
   // one unit past the widest window: a pair cut at that edge is never among the code points kept
-  const head = Array.from(text.slice(Math.max(0, at - 2 * before - 1), at))
-    .slice(-before)
-    .join("")
+  const head =
+    before === 0
+      ? ""
+      : Array.from(text.slice(Math.max(0, at - 2 * before - 1), at))
+          .slice(-before)
+          .join("")
   const tail = Array.from(text.slice(end, end + 2 * after + 1))
     .slice(0, after)
     .join("")

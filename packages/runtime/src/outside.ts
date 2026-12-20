@@ -8,7 +8,7 @@
 import { Schema } from "effect"
 import { ChatScopePreset } from "./chat.ts"
 import { Risk } from "./catalog/authorize.ts"
-import { ReceiptTarget } from "./catalog/receipt.ts"
+import { TargetKind } from "./catalog/receipt.ts"
 import { CardId, StoryId } from "./ids.ts"
 
 /** What the player has in front of them, as the client last said: the page (the client's own name for it), and the
@@ -29,7 +29,7 @@ export type HeldFocus = typeof HeldFocus.Type
 
 /** One thing a write changed, by the receipt's own words for its target (catalog/receipt.ts): a client reads that
  *  asset (or its list) again. */
-export const LibraryChange = Schema.Struct({ kind: ReceiptTarget, id: Schema.String })
+export const LibraryChange = Schema.Struct({ kind: TargetKind, id: Schema.String })
 export type LibraryChange = typeof LibraryChange.Type
 
 /** A question for the player about an outside call: the operation, what the scope asks about, the input as the agent
@@ -57,7 +57,7 @@ export type LiveFrame = typeof LiveFrame.Type
 export const OutsideAnswer = Schema.Struct({ id: Schema.String, approved: Schema.Boolean })
 export type OutsideAnswer = typeof OutsideAnswer.Type
 
-/** What an outside agent may do, one setting for the library (`GET`/`PATCH /outside`): the scope every MCP call is
+/** What an outside agent may do, one setting for the library (`GET`/`PUT /outside`): the scope every MCP call is
  *  judged under, read at the call, so one lowered binds a connected agent's next call. */
 export const OutsideSettings = Schema.Struct({ scope: ChatScopePreset })
 export type OutsideSettings = typeof OutsideSettings.Type

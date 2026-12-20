@@ -216,6 +216,15 @@ const loop = (
           ]
         : []
       const cache = new Map<string, { signature: string; result: ToolResult; status: ToolCallStatus }>()
+      // Count distinct steps, not calls within a single response. A gap resets the streak.
+      const streaks = new Map<string, { first: number; last: number }>()
+      const repeated = (signature: string, index: number) => {
+        if (budget.maxConsecutiveStepsPerCall === undefined) return false
+        const prior = streaks.get(signature)
+        const first = prior && prior.last >= index - 1 ? prior.first : index
+        streaks.set(signature, { first, last: index })
+        return index - first >= budget.maxConsecutiveStepsPerCall
+      }
       const ceiling = budget.maxTotalOutputTokens ?? Infinity
       let visible = 0
 
@@ -281,6 +290,14 @@ const loop = (
               }
             } else if (previous && Object.hasOwn(options.tools, call.toolName)) {
               answered = { result: copy(previous.result), status: previous.status, replayed: true }
+            } else if (repeated(signature, index)) {
+              answered = {
+                result: error(
+                  "doom_loop",
+                  "This call keeps repeating. Change the input or answer from the results already available.",
+                ),
+                status: "failed",
+              }
             } else if (call.invalid) {
               answered = {
                 result: error(

@@ -1038,13 +1038,41 @@ const verifyOrigin = async (schemeOrigin: string, locationOrigin = new URL(`${sc
   assert.equal(load({ search: "?recovered=1" }).host.recovered, true)
 
   // The desktop loopback: every load opens its inbox once, the reloaded page too, and a request on it runs through
-  // that page's own server. Go's door lets /mcp alone in; here the inbox is driven directly, to a route there is.
+  // that page's own server. Drive the inbox directly, then exercise the route Go admits.
   assert.equal(loopback.inboxes.length, opened + 1)
   loopback.inboxes.at(-1)!.push({ kind: "request", id: "7", method: "GET", target: "/host", headers: [] })
   await loopback.answered.promise
   const [hosted] = loopback.answers.splice(0)
   const hostedBody = hosted.body.sent.map((s) => Buffer.from(s, "base64").toString()).join("")
   assert.deepEqual([hosted.id, hosted.head.status, JSON.parse(hostedBody).page], ["7", 200, true])
+  loopback.answered = Promise.withResolvers()
+  const version = "2026-07-28"
+  const request = {
+    jsonrpc: "2.0",
+    id: 8,
+    method: "tools/list",
+    params: {
+      _meta: { "io.modelcontextprotocol/protocolVersion": version, "io.modelcontextprotocol/clientCapabilities": {} },
+    },
+  }
+  loopback.inboxes.at(-1)!.push({
+    kind: "request",
+    id: "8",
+    method: "POST",
+    target: "/mcp",
+    headers: [
+      ["content-type", "application/json"],
+      ["accept", "application/json, text/event-stream"],
+      ["mcp-method", request.method],
+      ["mcp-protocol-version", version],
+    ],
+    body: Buffer.from(JSON.stringify(request)).toString("base64"),
+  })
+  await loopback.answered.promise
+  const [responseTools] = loopback.answers.splice(0)
+  assert.equal(responseTools.head.status, 200)
+  const payload = Buffer.concat(responseTools.body.sent.map((s) => Buffer.from(s, "base64")))
+  assert.ok(JSON.parse(payload.toString()).result.tools.some((t: { name: string }) => t.name === "code.run"))
   // the settings' loopback is Go's, by name
   for (const call of [
     () => tavernHost.loopback!.state(),

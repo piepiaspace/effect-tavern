@@ -4,7 +4,11 @@
 // diagnosing model's context), and an upstream's body is cut to a bounded excerpt. The write guard of M3 reads the same
 // detection: a write whose new or replaced value holds credential material is refused, so neither a receipt's snapshot
 // nor an undo ever carries or clobbers a key. Browser-safe.
-import { Schema } from "effect"
+import { mask as maskText } from "@effect-tavern/provider/src/fault.ts"
+import type { Schema } from "effect"
+import { truncateUtf8, utf8Bytes, utf8End } from "../context-engine/evidence.ts"
+
+export { maskText }
 
 const MASK = "****"
 
@@ -13,29 +17,6 @@ const CREDENTIAL_KEY =
   /^(?:.*[-_.])?(?:authorization|auth|api[-_]?key|apikey|key|access[-_]?key|secret[-_]?key|token|access[-_]?token|refresh[-_]?token|id[-_]?token|secret|client[-_]?secret|password|passwd|pwd|cookie|set[-_]?cookie|session|credentials?|bearer|private[-_]?key)$/i
 
 export const isCredentialKey = (key: string): boolean => CREDENTIAL_KEY.test(key)
-
-/** Values shaped like credentials, wherever they sit (each keeps its first characters so a reader sees which kind). */
-const PATTERNS: readonly [RegExp, string][] = [
-  // provider key prefixes: OpenAI, Anthropic, Google, Groq, xAI, GitHub, Slack, generic `key-`
-  [
-    /\b(sk-ant-|sk-proj-|sk-|sk_|rk_|AIza|gsk_|xai-|ghp_|gho_|ghs_|github_pat_|xox[abpr]-|key-)[A-Za-z0-9_\-*]{6,}/g,
-    `$1${MASK}`,
-  ],
-  [/\b(bearer|basic)(\s+)[A-Za-z0-9._~+/=-]{6,}/gi, `$1$2${MASK}`],
-  // a header line or a JSON-ish pair whose name is a credential's
-  [
-    /((?:authorization|proxy-authorization|x-api-key|api-key|x-goog-api-key|cookie|set-cookie)"?\s*[:=]\s*"?)[^\s",;}]{4,}/gi,
-    `$1${MASK}`,
-  ],
-  [/([?&](?:key|api_key|apikey|token|access_token|sig|signature)=)[^&\s"'#]+/gi, `$1${MASK}`],
-  // a URL's user:password@
-  [/(\b[a-z][a-z0-9+.-]*:\/\/)[^/\s:@]+:[^/\s@]+@/gi, `$1${MASK}@`],
-  // a JSON Web Token
-  [/\beyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}/g, MASK],
-]
-
-/** The pattern layer over free text. */
-export const maskText = (text: string): string => PATTERNS.reduce((s, [re, to]) => s.replace(re, to), text)
 
 /** Both layers over a JSON value: a credential-named field's value masked whole, every other string by pattern. */
 export const maskJson = (value: Schema.Json): Schema.Json => {
@@ -74,23 +55,14 @@ export const defang = (text: string): string =>
     .replace(/<<(\/?SYS)>>/gi, "‹‹$1››")
     .replace(/\[(\/?INST)\]/gi, "⟦$1⟧")
 
-const encoder = new TextEncoder()
-
 /** At most `maxBytes` of UTF-8: the head kept whole to a character, and a marker saying how much was cut. */
 const excerpt = (text: string, maxBytes: number): string => {
-  const total = encoder.encode(text).byteLength
+  const total = utf8Bytes(text)
   if (total <= maxBytes) return text
   const marker = ` …[cut, ${total} bytes in all]`
-  const budget = maxBytes - encoder.encode(marker).byteLength
-  let used = 0
-  let end = 0
-  for (const ch of text) {
-    const n = encoder.encode(ch).byteLength
-    if (used + n > budget) break
-    used += n
-    end += ch.length
-  }
-  return text.slice(0, end) + marker
+  const budget = maxBytes - utf8Bytes(marker)
+  if (budget < 0) return truncateUtf8(text, maxBytes).text
+  return text.slice(0, utf8End(text, 0, budget)) + marker
 }
 
 /** The excerpt an upstream's error body is kept to (4 KiB, the incident's wire error). */

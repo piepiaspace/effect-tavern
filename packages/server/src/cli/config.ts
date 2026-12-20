@@ -137,6 +137,7 @@ export interface Config {
   /** A mirror of the release's download directory. */
   readonly mirror?: string
   readonly json: boolean
+  readonly mcpToken?: string
   /** The scripted zero-token model (MODEL=fake). */
   readonly fake: boolean
   /** How much the running server's log says (`--log`, TAVERN_LOG): full (the default), turn or quiet. */
@@ -203,6 +204,7 @@ export const config = (
     lang: world.env["TAVERN_LANG"] === "en" ? "en" : "zh",
     ...(mirror && { mirror }),
     json: flags.json ?? false,
+    mcpToken: env("TAVERN_MCP_TOKEN")?.value.trim() || undefined,
     fake: flags.fake || world.env["MODEL"] === "fake",
     log: flags.log ?? level(env("TAVERN_LOG")?.value ?? "full"),
     open: flags.open ?? true,

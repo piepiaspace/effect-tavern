@@ -4,6 +4,7 @@
 // at the first call (the app ships it as a lazy file beside its server, web/bundle.ts); its index is built once, here,
 // by the host's own segmenter, so a query and the text it searches are always cut alike.
 import { Effect, Schema } from "effect"
+import { foldAscii, snippetAt } from "../context-engine/evidence.ts"
 import { Rejected } from "../rejected.ts"
 import { defineOp } from "./op.ts"
 
@@ -109,16 +110,16 @@ const rank = (index: Index, query: string, lang?: "en" | "zh") => {
 /** A window of the text around the query's first word found in it. */
 const snippet = (text: string, query: string, width = 160): string => {
   const flat = text.replace(/\s+/g, " ")
-  const lower = flat.toLowerCase()
+  const lower = foldAscii(flat)
   const at = Math.min(
     ...tokens(query)
       .map((w) => lower.indexOf(w))
       .filter((i) => i >= 0),
     flat.length,
   )
-  const start = at >= flat.length ? 0 : Math.max(0, at - width / 3)
-  const cut = flat.slice(start, start + width)
-  return `${start > 0 ? "…" : ""}${cut}${start + width < flat.length ? "…" : ""}`
+  const match = at < flat.length ? at : 0
+  const before = Math.min(match, Math.floor(width / 3))
+  return snippetAt(flat, match, match, before, width - before)
 }
 
 let loaded: Index | undefined

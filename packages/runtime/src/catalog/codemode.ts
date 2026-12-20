@@ -1,7 +1,7 @@
 // The doors a surface opens over the catalog itself, for an agent that should not read every operation up front: a
 // search over what the catalog offers, the typed declarations and schemas of the operations it picked, and Code Mode,
 // a script run in the QuickJS sandbox against those declarations (`host.docs.search(...)`), many calls in one turn.
-// MCP offers all three to an outside agent; a conversation's `codeMode` group is the same three.
+// MCP offers all three to an outside agent.
 //
 // Code Mode reads, computes, validates and produces drafts: its `host` holds every operation that writes nothing (no
 // `mutatesAsset`, no `destructive`), so a write is always a call of its own, made with an explicit target and

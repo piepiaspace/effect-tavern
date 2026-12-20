@@ -140,10 +140,15 @@ export const loopTools = <R>(
           execute: (input, { toolCallId }) =>
             Effect.provideContext(
               execute<R>(op, input, { ...call, surface: "chat", callId: toolCallId }).pipe(
-                Effect.map(({ output, receiptId }): ToolResult => ({
+                Effect.map(({ output, receiptId, draftId }): ToolResult => ({
                   ok: true,
                   value: output,
-                  ...(receiptId !== undefined && { detail: { receiptId } }),
+                  ...((receiptId !== undefined || draftId !== undefined) && {
+                    detail: {
+                      ...(receiptId !== undefined && { receiptId }),
+                      ...(draftId !== undefined && { draftId }),
+                    },
+                  }),
                 })),
                 Effect.catch((e): Effect.Effect<ToolResult> =>
                   Effect.succeed({ ok: false, code: e.code, message: untrustedForModel(e.message) }),

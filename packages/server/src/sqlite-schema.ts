@@ -10,17 +10,13 @@ import { migrateCausalNodes } from "./sqlite-causal-nodes.ts"
 import { CHECKPOINT_TABLES_SQL, initialPackAnchor } from "./sqlite-checkpoints.ts"
 import { MEDIA_TABLES_SQL } from "./sqlite-media.ts"
 import { NAMES_TABLE_SQL } from "./sqlite-names.ts"
-import { migrateConversations, STORY_INDEXES_SQL, storyTableSql } from "./sqlite-conversations.ts"
+import { OUTSIDE_TABLE_SQL, migrateConversations, STORY_INDEXES_SQL, storyTableSql } from "./sqlite-conversations.ts"
 import { NOTE_REF_SQL } from "./sqlite-notes.ts"
 import { migrateToldSearch, SEARCH_TABLES_SQL } from "./sqlite-search.ts"
 import { migrateRecentWindow, migrateStoryPolicy, migrateWindowBudget } from "./sqlite-story-policy.ts"
 import { THEME_TABLES_SQL } from "./sqlite-themes.ts"
 import { TOOL_REF_SQL } from "./sqlite-tool-refs.ts"
 import { WRITES_SQL } from "./sqlite-writes.ts"
-
-/** What outside agents may do (runtime outside.ts), one row (#352). */
-const OUTSIDE_TABLE_SQL =
-  "create table if not exists outside (id integer primary key check (id = 1), json text not null)"
 
 const schema = `
 create table if not exists persona (id text primary key, name text not null, json text not null);
@@ -76,7 +72,7 @@ const steps: readonly UpgradeStep[] = [
   // v34 -> v35 (#352): conversations by kind, the built-in free-chat card's stories become free chats, tool_ref, and the
   // catalog's write receipts and card drafts, and
   // what outside agents may do
-  { run: (db) => (migrateConversations(db), db.exec(OUTSIDE_TABLE_SQL)), rebuilds: true },
+  { run: migrateConversations, rebuilds: true },
 ]
 
 export const latest = baseline + steps.length

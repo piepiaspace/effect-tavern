@@ -92,6 +92,7 @@ export type ChatEvent =
       readonly exchange: Exchange
     }
   | ChatCall
+type SessionSignal = ChatSignal & { readonly aborted?: () => boolean }
 type RunCommand = Extract<ChatCommand, { kind: "send" | "retry" | "edit" }>
 const NO_USAGE = { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 }
 
@@ -204,7 +205,11 @@ export const makeChatSession = ({
 
   /** A run: the turn prepared, its node written pending (nothing once the run was stopped first), the tool loop run
    *  over it, the node settled however the run ends. */
-  const run = (command: RunCommand, signal: ChatSignal, emit: (e: ChatEvent) => void): Effect.Effect<void, ChatError> =>
+  const run = (
+    command: RunCommand,
+    signal: SessionSignal,
+    emit: (e: ChatEvent) => void,
+  ): Effect.Effect<void, ChatError> =>
     Effect.gen(function* () {
       const at: { node?: NodeId } = {}
       let serial = 0
@@ -258,6 +263,7 @@ export const makeChatSession = ({
       })
       const now = (): ChatTurn => ({ ...pending, steps: settleSteps(view.turn?.steps ?? []) })
       const onLoop = (e: ToolLoopEvent) => {
+        if (signal.aborted?.()) return
         switch (e.kind) {
           case "step-start":
             // the step before ended with its tools settled: what it did is kept before the next is asked
@@ -298,9 +304,10 @@ export const makeChatSession = ({
             outcome = e.outcome
         }
       }
-      /** The node settled, a request still open filed as it ended (failed with what it wrote). Nothing goes on the
-       *  stream once nobody reads it (`quiet`: the run was interrupted). */
-      const settle = (status: ChatTurnStatus, o: { fault?: Fault; error?: ModelError; quiet?: boolean } = {}) => {
+      // A user Stop keeps the partial turn. On removal or shutdown the store may already be gone.
+      // Surviving pending nodes are recovered on open, including after a hard fiber interruption.
+      const settle = (status: ChatTurnStatus, o: { fault?: Fault; error?: ModelError } = {}) => {
+        if (signal.aborted?.()) return
         if (open) {
           const partial = chatTurnProse(now()) || undefined
           const cut = call({
@@ -312,10 +319,10 @@ export const makeChatSession = ({
           })
           open = undefined
           calls.push(cut)
-          if (!o.quiet) emit(cut)
+          emit(cut)
         }
         const change = file(Log.replace(inner.log, { ...now(), status, ...(o.fault && { fault: kept(o.fault) }) }))
-        if (!o.quiet) say(change)
+        say(change)
       }
       const tools = yield* chatTools({
         catalog,
@@ -327,7 +334,7 @@ export const makeChatSession = ({
       })
       const events = runToolLoop(p.model, p.request.messages, {
         tools,
-        budget: { maxSteps: CHAT_MAX_STEPS },
+        budget: { maxSteps: CHAT_MAX_STEPS, maxConsecutiveStepsPerCall: 2 },
         call: p.options,
         stop: signal,
         rewriteResult: chatResult({ put: (hash, text) => void blobs.set(hash, text) }),
@@ -335,12 +342,6 @@ export const makeChatSession = ({
       const exit = yield* Effect.exit(
         Stream.runForEach(events, (e) => Effect.sync(() => onLoop(e))).pipe(
           Effect.provideService(CallCadenceRef, "session"),
-          Effect.onInterrupt(() =>
-            Effect.sync(() => {
-              if (inner.log.nodes.get(id)?.status === "pending")
-                settle(signal.stopped() ? "stopped" : "failed", { quiet: true })
-            }),
-          ),
         ),
       )
       /** What an upstream that cut the reply short (for length, or a filter) said, kept on the node. */
@@ -395,7 +396,7 @@ export const makeChatSession = ({
   }
 
   /** The conversation's one write: a command, as its stream (a run's under the gate: `adapter`). */
-  const perform = (command: ChatCommand, signal: ChatSignal = unattended): Stream.Stream<ChatEvent, ChatError> =>
+  const perform = (command: ChatCommand, signal: SessionSignal = unattended): Stream.Stream<ChatEvent, ChatError> =>
     Stream.callback<ChatEvent, ChatError>((q) => {
       const emit = (e: ChatEvent) => void Queue.offerUnsafe(q, e)
       const body =
@@ -471,7 +472,7 @@ export const makeChatSession = ({
      *  run, its first snapshot and pure fold, whether it has written yet (its node pending, read from the log itself:
      *  a stop before that withdraws the run, after it halts it), and a failure as its readers read it. */
     adapter: {
-      signal: (signal: ChatSignal): ChatSignal => signal,
+      signal: (signal: ChatSignal, aborted: () => boolean): SessionSignal => ({ ...signal, aborted }),
       run: perform,
       initial: (): ChatRunView => chatRunStart,
       reduce: (view: ChatRunView, e: ChatEvent): ChatRunView =>

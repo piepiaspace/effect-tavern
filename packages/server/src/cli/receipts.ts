@@ -15,7 +15,7 @@ const when = (ms: number) => new Date(ms).toISOString().replace("T", " ").slice(
 const target = (v: ReceiptView) =>
   v.receipt.targetKind === "routing" ? "routing" : `${v.receipt.targetKind}/${v.receipt.targetId}`
 /** One receipt as a person reads it: its id, when, what, its standing, then each change on its own line. */
-export const receiptLines = (v: ReceiptView): string[] => [
+const receiptLines = (v: ReceiptView): string[] => [
   `${v.receipt.id}  ${when(v.receipt.createdAt)}  ${target(v)}  ${v.standing}  ${v.receipt.summary}`,
   ...v.changes.map(
     (c) =>

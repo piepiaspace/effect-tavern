@@ -13,6 +13,7 @@ import type { ChatQuestion } from "./chat-protocol.ts"
 import type { Approvals } from "./catalog/authorize.ts"
 import { wireToolName, type AnyOp, type OpPorts } from "./catalog/op.ts"
 import { loopTools, opsFor } from "./catalog/surfaces.ts"
+import { utf8End } from "./context-engine/evidence.ts"
 import { ObjectId, type StoryId } from "./ids.ts"
 import type { RunSignal } from "./run-signal.ts"
 
@@ -55,15 +56,7 @@ export const chatToolNames = (ops: readonly AnyOp[]): string[] =>
  *  where the next page starts, absent on the last. */
 export const pageOf = (text: string, offset: number, maxBytes = PAGE_BYTES) => {
   const from = Math.max(0, Math.min(Math.floor(offset), text.length))
-  let end = from
-  let bytes = 0
-  while (end < text.length) {
-    const c = text.codePointAt(end)!
-    const width = c < 0x80 ? 1 : c < 0x800 ? 2 : c < 0x10000 ? 3 : 4
-    if (bytes + width > maxBytes) break
-    bytes += width
-    end += c > 0xffff ? 2 : 1
-  }
+  const end = utf8End(text, from, maxBytes)
   return {
     text: text.slice(from, end),
     offset: from,
@@ -97,6 +90,7 @@ const readOutputTool = (read: (hash: ObjectId) => string | undefined): LoopTool 
 interface Kept {
   readonly output: ToolOutputPayload
   readonly receiptId?: string
+  readonly draftId?: string
 }
 
 /** Every ran call's result before anything keeps it (the loop's `rewriteResult`): a value as its kept form
@@ -111,8 +105,12 @@ export const chatResult =
       const value = result.value as Schema.Json
       const output: ToolOutputPayload =
         call.name === READ_OUTPUT ? { storage: "inline", value } : trimToolOutput(value, sink)
-      const receiptId = (result.detail as { receiptId?: unknown } | undefined)?.receiptId
-      const detail: Kept = { output, ...(typeof receiptId === "string" && { receiptId }) }
+      const { receiptId, draftId } = (result.detail as Partial<Kept> | undefined) ?? {}
+      const detail: Kept = {
+        output,
+        ...(typeof draftId === "string" && { draftId }),
+        ...(typeof receiptId === "string" && { receiptId }),
+      }
       return { ok: true, value: outputForModel(output), detail }
     })
 
@@ -128,6 +126,7 @@ export const toolFact = (t: ToolTrace): ChatToolCallFact => {
       ? { output: kept?.output ?? { storage: "inline", value: t.result.value as Schema.Json } }
       : { error: { code: t.result.code, message: t.result.message } }),
     ...(kept?.receiptId !== undefined && { receiptId: kept.receiptId }),
+    ...(kept?.draftId !== undefined && { draftId: kept.draftId }),
     ms: t.ms,
   }
 }

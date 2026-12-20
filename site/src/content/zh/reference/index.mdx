@@ -129,6 +129,16 @@ tavern play 1
 | `/tree`、`/context`、`/detail [节点]`、`/inspect [节点]` | 查看故事树、当前状态、回合详情或模型调用 |
 | `/attach`、`/stop [run]`、`/quit` | 重新连接进行中的回合、停止生成（`[run …]` 行所示的那次运行，或当前正在运行的）或退出 |
 
+## 自由对话与 MCP
+
+用 `tavern chat new "你好"` 开始对话。运行 `tavern chat list` 查看编号。假设编号为 1，用 `tavern chat send 1 "继续"` 续聊，`tavern chat show 1` 查看对话，`tavern chat settings 1` 查看设置。分支、重试和导出命令见 `tavern chat --help`。加上 `--json` 后，生成期间每行输出一个事件。
+
+外部 MCP 客户端默认只读。用 `catalog.search` 查找操作，用 `code.run` 在沙箱中批量执行。
+
+- 运行 `tavern start` 前，把 `TAVERN_MCP_TOKEN` 设为随机生成的私密令牌。客户端用该令牌以 Bearer 方式连接服务器的 `/mcp`。未设置时此入口关闭。
+- 桌面端在设置中开启本地 MCP，使用那里显示的回环地址和令牌。
+- 如果没有其他进程打开这个故事库，让客户端通过 stdio 启动 `tavern mcp --data <目录>`。
+
 ## 调用一项能力
 
 不开故事，用酒馆的模型单独运行一项[能力](/zh/reference/capabilities/)。

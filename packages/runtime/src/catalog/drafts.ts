@@ -62,6 +62,7 @@ export const cardsDraftOp = /* @__PURE__ */ defineOp({
   effects: {},
   tier: "direct",
   group: "workshop",
+  draft: (o) => o.draft?.id,
   run: ({ card: raw, base, summary }, ctx) =>
     Effect.gen(function* () {
       const ports = yield* writePorts("cards.draft", ctx)

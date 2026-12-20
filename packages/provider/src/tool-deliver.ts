@@ -28,6 +28,8 @@ export const deliveredStep = (
       },
     })
     begin(wireForModel(model, sent?.messages ?? messages))
+    if (halt.aborted)
+      return { stopped: true, response: [], toolCalls: [], finishReason: "stopped", usage: ZERO, text: "" }
     const parts: Live[] = []
     const at = new Map<string, number>()
     let text = ""

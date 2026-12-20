@@ -1,11 +1,4 @@
-// The library behind the wire: stories, personas, packs, cards, and turns over `data.ts`.
-// Each request names its story (`x-tavern-story`); `session(id)` opens that story's session on first use from the
-// cache and keeps it, so two clients on two stories never move each other. What every story shares is the install's:
-// the player's rows and personas, and the connections (library-connections.ts: hats, providers, routing). The player's
-// rows are read on every request (`rowsOf`), so a session holds none of them; deleting a pack takes it off every card
-// it hung on. Every turn's stream passes through the `logbook` (logbook.ts), which only reads it: the story's store
-// files the turn's calls with the nodes they belong to (sqlite-stories.ts `store`). A library given none has a silent
-// one (nothing is printed before a host says it is up).
+// Story and chat sessions share one library. Sessions read current rows and connections on each request.
 import { CardId, NodeId, PackId, PersonaId, type RunId, StoryId } from "@effect-tavern/runtime/src/ids.ts"
 import { turnNoteHashes } from "@effect-tavern/runtime/src/context-engine/notes.ts"
 import { readInput } from "./request-input.ts"
@@ -286,7 +279,9 @@ export const library = ({
     )
   const ports = catalogPorts(cards, resolveRows, data.writes)
   const sandbox = preparePure && runCodeModeEffect ? { preparePure, runCodeMode: runCodeModeEffect } : undefined
-  const chats = chatLibrary({ data, conn, ports, sandbox, ops: chatOps, logbook, capacity: sessionCap })
+  const outside = outsideOf(data)
+  const shared = { data, conn, ports, sandbox, logbook, changes: outside.live }
+  const chats = chatLibrary({ ...shared, ops: chatOps, capacity: sessionCap })
   const eachTurn = (f: (t: Turn) => Effect.Effect<void>) =>
     Effect.suspend(() =>
       Effect.forEach([...sessions.values()], ({ turn }) => f(turn), { concurrency: "unbounded", discard: true }),
@@ -297,7 +292,7 @@ export const library = ({
     sandbox, // the code sandbox card code runs in (QuickJS, with its limits), when the host has one
     ports,
     chats, // the free chats (library-chats.ts), a holder each beside the stories'
-    outside: outsideOf(data),
+    outside,
     /** The model a stage runs on, as every session reads it on its next request. */
     model: conn.model,
     defaultModel: conn.defaultModel,

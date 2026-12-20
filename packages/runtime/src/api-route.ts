@@ -17,7 +17,7 @@ export type PathParams<P extends string> = [PathParamNames<P>] extends [never]
   ? never
   : { readonly [K in PathParamNames<P>]: typeof Schema.String }
 
-export const pathParams = (path: string) => {
+const pathParams = (path: string) => {
   const names = [...path.matchAll(/\/:([^/]+)/g)].map((m) => m[1])
   return names.length ? Object.fromEntries(names.map((k) => [k, Schema.String])) : undefined
 }
@@ -32,7 +32,7 @@ type StringValued<S> = S extends Schema.Top
     : never
   : unknown
 
-export const route =
+const route =
   <M extends "GET" | "POST" | "PUT" | "PATCH" | "DELETE">(method: M) =>
   <
     const Id extends string,

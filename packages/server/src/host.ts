@@ -16,7 +16,7 @@ import { prepareBunSandbox } from "./sandbox-host.ts"
 import { tavern } from "./tavern.ts"
 
 export const openHost = async (
-  { data: dir, fake: scripted, page }: Pick<Config, "data" | "fake"> & { page?: boolean },
+  { data: dir, fake: scripted, page, mcpToken }: Pick<Config, "data" | "fake" | "mcpToken"> & { page?: boolean },
   logbook?: Logbook, // the running server's (start.ts); a command's library keeps a silent one
 ) => {
   mkdirSync(dir, { recursive: true })
@@ -30,7 +30,15 @@ export const openHost = async (
   const media = fsMediaCas(join(dir, "cas"))
   return standalone(
     open(libraryFile(dir)),
-    { scripted, page, preparePure, runCodeModeEffect, media, localDepot: fsLocalDepot },
+    {
+      scripted,
+      page,
+      ...(mcpToken && { outside: { kind: "token", token: mcpToken } }),
+      preparePure,
+      runCodeModeEffect,
+      media,
+      localDepot: fsLocalDepot,
+    },
     logbook,
   )
 }
@@ -40,12 +48,14 @@ export const standalone = (
   data: ReturnType<typeof open>,
   {
     scripted,
+    outside,
     page,
     preparePure,
     runCodeModeEffect,
     media,
     localDepot,
   }: {
+    outside?: Parameters<typeof tavern>[0]["outside"]
     media?: MediaCas
     localDepot?: LocalDepotProvider
     scripted?: boolean
@@ -59,6 +69,7 @@ export const standalone = (
   return tavern({
     data,
     scripted,
+    outside,
     page,
     ...(preparePure && { preparePure }),
     ...(runCodeModeEffect && { runCodeModeEffect }),

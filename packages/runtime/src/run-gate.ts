@@ -52,8 +52,8 @@ export type GateOut<Ev, Fault, Q = never> = Ev | RunStarted | Fault | AskEvent<Q
 export type RunEnd = "done" | "halted" | "failed" | "withdrawn" | "aborted"
 
 export interface RunAdapter<Cmd, Ev, Snap, Fault, S, Q = never, A = never> {
-  /** The signal as the run hears it, made from the gate's (an RP turn's adds its stages' skips). */
-  readonly signal: (signal: RunSignal<Q, A>) => S
+  /** The signal as the run hears it. On removal or shutdown, aborted() is true before Stop wakes any writer. */
+  readonly signal: (signal: RunSignal<Q, A>, aborted: () => boolean) => S
   /** The run: the command's events, hearing the player through `signal`. */
   readonly run: (command: Cmd, signal: S) => Stream.Stream<Ev, unknown>
   /** The snapshot a run begins from, read as it begins. */
@@ -218,12 +218,17 @@ export const makeRunGate = <Cmd, Ev, Snap, Fault, S, Q = never, A = never>(
       FiberHandle.setUnsafe(
         handle,
         Effect.runFork(
-          Stream.runForEach(adapter.run(command, adapter.signal(control.signal)), (e) =>
-            Effect.sync(() => {
-              if (r.over) return
-              r.snapshot = adapter.reduce(r.snapshot, e)
-              broadcast(r, e)
-            }),
+          Stream.runForEach(
+            adapter.run(
+              command,
+              adapter.signal(control.signal, () => r.ending === "aborted"),
+            ),
+            (e) =>
+              Effect.sync(() => {
+                if (r.over) return
+                r.snapshot = adapter.reduce(r.snapshot, e)
+                broadcast(r, e)
+              }),
           ).pipe(
             Effect.onExit((exit) =>
               Effect.sync(() => {

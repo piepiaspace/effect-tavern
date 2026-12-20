@@ -41,11 +41,25 @@ export type Fault = typeof Fault.Type
 export const isFaultCode = (code: unknown): code is FaultCode =>
   code === "upstream" || code === "internal" || (typeof code === "string" && Object.hasOwn(connectionCodes, code))
 
-export const mask = (s: string): string =>
-  s
-    .replace(/\b(sk-ant-|sk-|sk_|AIza|gsk_|xai-|ghp_|key-)[A-Za-z0-9_\-*]{6,}/g, "$1****")
-    .replace(/(bearer\s+)[^\s"',]+/gi, "$1****")
-    .replace(/([?&](?:key|api_key|apikey|token)=)[^&\s"']+/gi, "$1****")
+const MASK = "****"
+
+/** Values shaped like credentials, wherever they sit (each keeps its first characters so a reader sees which kind). */
+const PATTERNS: readonly [RegExp, string][] = [
+  // provider key prefixes: OpenAI, Anthropic, Google, Groq, xAI, GitHub, Slack, generic `key-`
+  [/\b(sk-ant-|sk-proj-|sk-|sk_|rk_|AIza|gsk_|xai-|gh[pos]_|github_pat_|xox[abpr]-|key-)[\w*-]{6,}/g, `$1${MASK}`],
+  [/\b(bearer\s+)[^\s"',]+/gi, `$1${MASK}`],
+  [/\b(basic\s+)[A-Za-z0-9+/]{6,}={0,2}/gi, `$1${MASK}`],
+  // a header line or a JSON-ish pair whose name is a credential's
+  [/((?:authorization|api-key|cookie)"?\s*[:=]\s*"?)[^\s",;}]{4,}/gi, `$1${MASK}`],
+  [/([?&](?:key|api_?key|token|access_token|sig(?:nature)?)=)[^&\s"'#]+/gi, `$1${MASK}`],
+  // a URL's user:password@
+  [/(\b[a-z][a-z0-9+.-]*:\/\/)[^/\s:@]+:[^/\s@]+@/gi, `$1${MASK}@`],
+  // a JSON Web Token
+  [/\beyJ[\w-]{8,}(?:\.[\w-]{8,}){2}/g, MASK],
+]
+
+/** The pattern layer over free text. */
+export const mask = (text: string): string => PATTERNS.reduce((s, [re, to]) => s.replace(re, to), text)
 
 type Fields = Record<string, unknown>
 const fields = (v: unknown): v is Fields => typeof v === "object" && v !== null

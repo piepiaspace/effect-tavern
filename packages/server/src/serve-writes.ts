@@ -20,7 +20,7 @@ import type { Library } from "./library.ts"
 type Reply = <A>(f: () => A | Promise<A>, status?: number) => Effect.Effect<A | HttpServerResponse.HttpServerResponse>
 
 /** `kind/id`, or `routing` alone, as a query names a target. */
-export const targetOf = (raw: string): TargetRef => {
+const targetOf = (raw: string): TargetRef => {
   const at = raw.indexOf("/")
   const kind = at < 0 ? raw : raw.slice(0, at)
   const id = at < 0 ? ROUTING_ID : raw.slice(at + 1)
@@ -37,7 +37,7 @@ const conversationOf = (raw: string | undefined) => {
 const notFound = (message: string) => HttpServerResponse.jsonUnsafe({ code: "not-found", message }, { status: 404 })
 
 /** The writes as the library's owner works them, each a promise (the doors here, the command line in-process). */
-export const ownerWrites = (lib: Pick<Library, "ports" | "cards">) => {
+const ownerWrites = (lib: Pick<Library, "ports" | "cards" | "outside">) => {
   const ctx: OpContext = { surface: "http", ports: lib.ports }
   const run = <A>(e: Effect.Effect<A, CapabilityError>) => Effect.runPromise(e)
   const ports = () => writePorts("receipts.list", ctx)
@@ -76,7 +76,12 @@ export const ownerWrites = (lib: Pick<Library, "ports" | "cards">) => {
           return { receipts: yield* Effect.forEach(found, (r) => receiptView(p, r)) }
         }),
       ),
-    undo: (id: string) => run(undoReceipt("receipts.undo", ctx, id)),
+    undo: (id: string) =>
+      run(
+        undoReceipt("receipts.undo", ctx, id).pipe(
+          Effect.tap(({ receipt }) => lib.outside.live.announce([{ kind: receipt.targetKind, id: receipt.targetId }])),
+        ),
+      ),
     drafts: (query: { conversation?: string }) =>
       run(
         Effect.gen(function* () {
@@ -86,7 +91,12 @@ export const ownerWrites = (lib: Pick<Library, "ports" | "cards">) => {
         }),
       ),
     draft: (id: string) => run(draftView(ctx, id)),
-    open: (id: string) => run(openDraft(ctx, id, install)),
+    open: (id: string) =>
+      run(
+        openDraft(ctx, id, install).pipe(
+          Effect.tap(({ card }) => lib.outside.live.announce([{ kind: "card", id: card }])),
+        ),
+      ),
     discard: (id: string) => run(Effect.flatMap(ports(), (p) => p.drafts.discard(id))),
   }
 }

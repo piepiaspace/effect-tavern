@@ -12,6 +12,7 @@ import type { CatalogOp } from "./op.ts"
 export interface Executed {
   readonly output: Schema.Json
   readonly receiptId?: string
+  readonly draftId?: string
   readonly changes?: readonly LibraryChange[]
 }
 
@@ -26,9 +27,10 @@ export const ChangesRef: Context.Reference<ChangeSink> = Context.Reference("tave
 
 /** An operation as a call runs it: a catalog operation, or a door a surface opens over the catalog (codemode.ts), whose
  *  run reads the whole call (the caller's authority among it). */
-export type GuardedOp<R = never> = Omit<CatalogOp, "run" | "receipt" | "changes" | "group"> & {
+export type GuardedOp<R = never> = Omit<CatalogOp, "run" | "draft" | "receipt" | "changes" | "group"> & {
   readonly group: ChatToolGroup
   readonly run: (input: never, ctx: CallContext) => Effect.Effect<unknown, CapabilityError, R>
+  readonly draft?: (output: never) => string | undefined
   readonly receipt?: (output: never) => string | undefined
   readonly changes?: (output: never) => readonly LibraryChange[]
 }
@@ -67,6 +69,7 @@ export const executeDecoded = <R>(
       encode(stripUndefined(value)).pipe(
         Effect.map((output): { value: unknown; executed: Executed } => {
           const receiptId = op.receipt?.(value as never)
+          const draftId = op.draft?.(value as never)
           const changes = op.changes?.(value as never)
           // the output schema encodes to JSON: the catalog's schemas are JSON on the wire (registry test)
           return {
@@ -74,6 +77,7 @@ export const executeDecoded = <R>(
             executed: {
               output: output as Schema.Json,
               ...(receiptId !== undefined && { receiptId }),
+              ...(draftId !== undefined && { draftId }),
               ...(changes?.length && { changes }),
             },
           }

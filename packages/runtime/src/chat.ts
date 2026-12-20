@@ -212,6 +212,7 @@ export const ChatToolCallFact = Schema.Struct({
   error: Schema.optionalKey(Schema.Struct({ code: Schema.String, message: Schema.String })),
   /** 若该工具产生了可一键撤销的资产/配置修改回执（M3），绑定回执 ID 以便在对话流直接渲染 Diff 与「撤销」按钮。 */
   receiptId: Schema.optionalKey(Schema.String),
+  draftId: Schema.optionalKey(Schema.String),
   ms: Schema.optionalKey(Schema.Finite),
 })
 export type ChatToolCallFact = typeof ChatToolCallFact.Type

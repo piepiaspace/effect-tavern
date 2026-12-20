@@ -106,6 +106,7 @@ export interface CatalogOp<
   readonly binding?: "incident"
   /** Streams its prose as it is written (a `delta` frame on the HTTP door before its output). */
   readonly streams?: true
+  readonly draft?: (output: O) => string | undefined
   /** The receipt a write left (M3 `MutationReceipt.id`), read off its output for the audit and the tool call's fact. */
   readonly receipt?: (output: O) => string | undefined
   /** What a write changed, read off its output: every running client hears it and reads those assets again

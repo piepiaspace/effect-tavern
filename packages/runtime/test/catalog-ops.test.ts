@@ -53,6 +53,11 @@ describe("what a model may read of the outside", () => {
     )
   })
 
+  it("honors a byte cap even when the truncation marker alone would exceed it", () => {
+    expect(untrustedForModel("🌊".repeat(16), 7)).toBe("🌊…")
+    expect(untrustedForModel("🌊", 2)).toBe("")
+  })
+
   it.prop("cuts what it hands a model to the wire error's bound, on a character boundary", [Schema.String], ([s]) => {
     const out = untrustedForModel(s.repeat(50) + "雨".repeat(3000))
     expect(new TextEncoder().encode(out).length).toBeLessThanOrEqual(WIRE_ERROR_BYTES)

@@ -18,6 +18,7 @@ import type { Hat } from "../src/fragment.ts"
 import { HatId, ModelId, NodeId, ProviderId } from "../src/ids.ts"
 import * as Log from "../src/log.ts"
 import { Rejected } from "../src/rejected.ts"
+import { makeRunGate } from "../src/run-gate.ts"
 import { makeRunSignal } from "../src/run-signal.ts"
 import { hashUtf8 } from "../src/storage.ts"
 
@@ -233,6 +234,32 @@ it.effect("a 70k-token first line goes out whole, and a long past is cut only un
     assert.deepEqual(cut, ["two", "Hello.", "three", "Hello.", "four"])
     assert.equal(node(S, 3).run?.windowCeiling, 1000)
   }),
+)
+
+it.live("removal and shutdown leave no late writes; a surviving pending turn recovers as failed", () =>
+  Effect.forEach(
+    ["remove", "shutdown"],
+    (action) =>
+      Effect.gen(function* () {
+        const store = createChatStore()
+        const main = recording(() => ({ text: "This answer is still streaming.", delay: 5 }))
+        const options = { store, models: models({ [key(MAIN)]: main.model }) }
+        const session = makeChatSession(options)
+        const gate = makeRunGate(session.adapter)
+        const events = gate.begin(session.command({ kind: "send", input: { text: "Hi." } }))
+        yield* Stream.runForEach(events, (event) => {
+          if (event.kind !== "text") return Effect.void
+          if (action === "shutdown") return gate.close
+          gate.abort()
+          return Effect.void
+        })
+        yield* gate.close
+        assert.equal(node(session, 0).status, "pending")
+        assert.equal(store.calls.length, 0)
+        if (action === "shutdown") assert.equal(node(makeChatSession(options), 0).status, "failed")
+      }),
+    { discard: true },
+  ),
 )
 
 it.live("a Stop keeps what was written as stopped; a Stop before the node leaves nothing", () =>

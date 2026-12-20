@@ -307,7 +307,13 @@ test("the focus is a resource a client reads and hears change; a write is heard 
   while (!seen.includes('"kind":"changed"')) seen += new TextDecoder().decode((await reader.read()).value)
   const frame = seen.split("\n\n").find((f) => f.includes('"kind":"changed"'))!
   assert.deepEqual(JSON.parse(frame.slice(6)), { kind: "changed", changes: [{ kind: "card", id: chat.id }] })
+  const detached = Promise.withResolvers<void>()
+  const unwatch = t.lib.outside.live.watch((event) => {
+    if (event.kind === "focus" && !t.lib.outside.live.focus().focus) detached.resolve()
+  })
   await reader.cancel()
+  await detached.promise
+  unwatch()
   await subscription.close()
   await client.close()
 })

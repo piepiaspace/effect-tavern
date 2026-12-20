@@ -10,7 +10,7 @@
 import { Schema } from "effect"
 
 export const MODERN = "2026-07-28"
-export const LEGACY = ["2025-11-25", "2025-06-18", "2025-03-26"] as const
+const LEGACY = ["2025-11-25", "2025-06-18", "2025-03-26"] as const
 export const SUPPORTED: readonly string[] = [MODERN, ...LEGACY]
 export const isLegacy = (v: string): boolean => (LEGACY as readonly string[]).includes(v)
 
@@ -45,7 +45,7 @@ export class McpError extends Schema.TaggedError<McpError>()("tavern/McpError", 
   status: Schema.optionalKey(Schema.Int),
 }) {}
 
-export const unsupported = (requested: unknown) =>
+const unsupported = (requested: unknown) =>
   new McpError({
     code: CODE.unsupportedVersion,
     message: "Unsupported protocol version",
@@ -100,7 +100,7 @@ export interface Caller {
 }
 
 /** Whether capabilities declare form elicitation (an empty `elicitation` is form mode). */
-export const formElicitation = (capabilities: unknown): boolean => {
+const formElicitation = (capabilities: unknown): boolean => {
   const e = isObject(capabilities) ? capabilities["elicitation"] : undefined
   return isObject(e) && (Object.keys(e).length === 0 || "form" in e)
 }
@@ -138,7 +138,7 @@ export const legacyCaller = (params: Params): Caller => {
   return { version, modern: false, elicits: formElicitation(params["capabilities"]), ...(client && { client }) }
 }
 
-export const SERVER_INFO = { name: "effect-tavern", title: "Effect Tavern" } as const
+const SERVER_INFO = { name: "effect-tavern", title: "Effect Tavern" } as const
 
 /** A result as the caller's revision frames it: a modern one carries `resultType` and the server's name in `_meta`
  *  (an `input_required` one keeps its own); a legacy one knows neither, nor the caching hints. */

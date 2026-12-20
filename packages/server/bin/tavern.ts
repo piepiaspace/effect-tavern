@@ -56,6 +56,10 @@ import { Failed } from "../src/cli/failed.ts"
 import { already, showStatus, stop } from "../src/cli/lifecycle.ts"
 import { capabilityCommand } from "../src/cli/capability.ts"
 import { receiptsCommand } from "../src/cli/receipts.ts"
+import { openHost } from "../src/host.ts"
+import { mcpOf } from "../src/outside-door.ts"
+import { mcpStdio } from "../src/mcp/stdio.ts"
+import { chatCommand } from "../src/cli/chat.ts"
 import { fail, screenOf } from "../src/cli/say.ts"
 import { update } from "../src/cli/update.ts"
 import type { CliHost } from "../src/cli-host.ts"
@@ -847,6 +851,25 @@ const tree = (world: World) => {
       pack,
       depot,
       story,
+      chatCommand(world, hosted),
+      Command.make("mcp", {}, () =>
+        task(async (c) => {
+          if (c.server) throw new InvalidRequest({ message: "Use the running server's /mcp endpoint directly" })
+          const { data, lib } = await openHost(c)
+          try {
+            await mcpStdio(mcpOf(lib, world.self?.version ?? version), Bun.stdin.stream(), (line) =>
+              world.out.write(line),
+            )
+          } finally {
+            await Effect.runPromise(
+              Effect.ensuring(
+                lib.close,
+                Effect.sync(() => data.close()),
+              ),
+            )
+          }
+        }),
+      ).pipe(Command.withDescription("Serve MCP on stdin and stdout over a local library")),
       budgeting,
       playing,
       capabilityCommand(world, hosted, at),

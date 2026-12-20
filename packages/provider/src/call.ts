@@ -36,18 +36,7 @@ import type { Format } from "./url.ts"
 export type Message = ModelMessage
 export type Part = TextStreamPart<Record<string, never>>
 
-export {
-  NARRATIVE_PARAM_DESCRIPTION,
-  NARRATIVE_TOOL,
-  NARRATIVE_TOOL_DESCRIPTION,
-  TOOL_NAME_RE,
-  isToolName,
-  narrativeDecoder,
-  resolveDeliverTool,
-  toolNameProblem,
-  type DeliverTool,
-  type ResolvedDeliverTool,
-} from "./deliver.ts"
+export * from "./deliver.ts"
 export type DeliverMode = "text" | "tool"
 
 export type Effort = "off" | "low" | "medium" | "high" | "max"
@@ -725,15 +714,18 @@ export const streamed = (m: Model, messages: readonly Message[], o: CallOptions 
     ),
     Effect.map(({ modelId, tool, call }) => {
       const ac = new AbortController()
-      const r = streamText({
-        model: m.model,
-        abortSignal: ac.signal,
-        // the failure reaches the caller as the stream's error part; ai-sdk's default here prints the whole error
-        // object, stack and all, to the console
-        onError: () => {},
-        includeRawChunks: !!m.exchange,
-        ...call,
-      })
+      // Start only after parts owns the abort finalizer. An interruption can win before the stream opens.
+      const start = () =>
+        streamText({
+          model: m.model,
+          abortSignal: ac.signal,
+          // the failure reaches the caller as the stream's error part; ai-sdk's default here prints the whole error
+          // object, stack and all, to the console
+          onError: () => {},
+          includeRawChunks: !!m.exchange,
+          ...call,
+        })
+      let request: ReturnType<typeof start> | undefined
       const decodedByCall = new Map<string, string>()
       let violationFinishReason: FinishReason | undefined
 
@@ -746,6 +738,7 @@ export const streamed = (m: Model, messages: readonly Message[], o: CallOptions 
             yield* Effect.addFinalizer(() => Effect.sync(() => (m.exchange?.finish(partial), ac.abort())))
             yield* Effect.promise(async () => {
               try {
+                const r = (request ??= start())
                 const failed = await drain(r.fullStream as AsyncIterable<Part>, {
                   error: (error, raw) => {
                     if (tool && ToolChoiceViolationError.isInstance(error)) {
@@ -824,6 +817,8 @@ export const streamed = (m: Model, messages: readonly Message[], o: CallOptions 
       )
       const reply: Effect.Effect<Reply, ModelError> = Effect.tryPromise({
         try: async () => {
+          const r = request
+          if (!r) throw new Error("Drain the stream before reading its reply")
           const [messages, rawUsage, finishReason, rawFinishReason, toolCalls, fallbackText] = await Promise.all([
             r.responseMessages,
             r.usage,

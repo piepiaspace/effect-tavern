@@ -47,7 +47,7 @@ export interface Exchange extends Caller {
   readonly request?: (method: string, params: Params) => Effect.Effect<unknown, McpError>
 }
 
-export const FOCUS_URI = "tavern://ui/active"
+const FOCUS_URI = "tavern://ui/active"
 const CARD = "tavern://cards/"
 const DOC = "tavern://docs/"
 const HOUR = 3_600_000

@@ -130,6 +130,7 @@ export const configApplyOp = /* @__PURE__ */ defineOp({
   tier: "direct",
   group: "settings",
   receipt: (o) => o.receipt.id,
+  changes: ({ receipt }) => [{ kind: receipt.targetKind, id: receipt.targetId }],
   run: (write, ctx) => applyWrite("config.apply", ctx, write),
 })
 
@@ -169,5 +170,6 @@ export const receiptsUndoOp = /* @__PURE__ */ defineOp({
   tier: "direct",
   group: "settings",
   receipt: (o) => o.receipt.id,
+  changes: ({ receipt }) => [{ kind: receipt.targetKind, id: receipt.targetId }],
   run: ({ id }, ctx) => undoReceipt("receipts.undo", ctx, id),
 })

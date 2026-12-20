@@ -25,6 +25,7 @@ import { HttpClient, HttpClientError, HttpClientResponse } from "effect/http"
 import { HttpApiClient } from "effect/http-api"
 import { Answered } from "./errors.ts"
 import type { Library, PublicEvent } from "./library.ts"
+import { chatsHost, type ChatsHost } from "./cli-host-chats.ts"
 import type { Wire } from "./wire.ts"
 export { Answered } from "./errors.ts"
 
@@ -92,6 +93,8 @@ export interface CliHost {
   receipts(query: { conversation?: string; target?: string }): Promise<{ readonly receipts: readonly ReceiptView[] }>
   /** A write undone by its receipt (`POST /receipts/:id/undo`). */
   undo(id: string): Promise<ReceiptView>
+  /** The free chats (cli-host-chats.ts). */
+  chats: ChatsHost
   /** Awaits in-process background motifs/dream tasks before exiting a CLI play run. */
   drain?(timeoutMs?: number): Promise<void>
   close(): void | Promise<void>
@@ -288,6 +291,7 @@ export const host = (wire: Wire): CliHost => {
     attach: async (id, emit) => readEvents(await rawRequest("/turn", "GET", undefined, id), emit),
     stop: (id, runId) =>
       runApi(api.story.stop({ headers: storyHeader(id), query: runId === undefined ? {} : { runId } })),
+    chats: chatsHost({ api, run: runApi, raw: (path, method, body) => rawRequest(path, method, body) }),
     close: () => {},
   }
 }

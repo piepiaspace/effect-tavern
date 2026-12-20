@@ -175,6 +175,7 @@ export function migrateConversations(db: Database) {
     ${STORY_INDEXES_SQL};
     ${TOOL_REF_SQL};
     ${WRITES_SQL};
+    ${OUTSIDE_TABLE_SQL};
     delete from note_ref where story in (select id from story where kind = 'chat');
     delete from local where card in (${BUILTIN});
     delete from card_media where card in (${BUILTIN});
@@ -187,3 +188,7 @@ export function migrateConversations(db: Database) {
       .map((s) => s.sql)
       .join(";\n")}`)
 }
+
+/** What outside agents may do (runtime outside.ts), one row (#352). */
+export const OUTSIDE_TABLE_SQL =
+  "create table if not exists outside (id integer primary key check (id = 1), json text not null)"

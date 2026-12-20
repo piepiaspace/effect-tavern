@@ -25,7 +25,7 @@ export type Watched =
   | { readonly kind: "focus" }
   | { readonly kind: "changed"; readonly changes: readonly LibraryChange[] }
 
-export const makeLive = () => {
+const makeLive = () => {
   let held: HeldFocus = { focus: null, at: null }
   const clients = new Set<(frame: LiveFrame) => void>()
   const watchers = new Set<(e: Watched) => void>()
@@ -89,7 +89,14 @@ export const makeLive = () => {
             clients.add(push)
             return push
           }),
-          (push) => Effect.sync(() => void clients.delete(push)),
+          (push) =>
+            Effect.sync(() => {
+              clients.delete(push)
+              if (!clients.size && held.focus) {
+                held = { focus: null, at: null }
+                watched({ kind: "focus" })
+              }
+            }),
         ),
       ),
     /** An agent's watch, until the returned call ends it. */

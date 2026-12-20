@@ -129,6 +129,16 @@ Add `--model fake` to try it without spending tokens. `--input` runs one line an
 | `/tree`, `/context`, `/detail [node]`, `/inspect [node]` | Shows the story tree, current state, turn details or model calls |
 | `/attach`, `/stop [run]`, `/quit` | Reconnects to a running turn, stops generation (the run named by its `[run …]` line, or whatever runs now) or exits |
 
+## Free chat and MCP
+
+Start with `tavern chat new "Hello"`. Find the ID with `tavern chat list`. For conversation 1, use `tavern chat send 1 "Continue"`, `tavern chat show 1` or `tavern chat settings 1`. See `tavern chat --help` for branches, retries and exports. With `--json`, a run prints one event per line.
+
+External MCP clients start with read-only access. Use `catalog.search` to find operations and `code.run` for sandboxed batches.
+
+- Before `tavern start`, set `TAVERN_MCP_TOKEN` to a private random token. Connect to the server's `/mcp` endpoint with that Bearer token. Without the variable the endpoint stays closed.
+- On desktop, enable local MCP in settings and use the loopback address and token shown there.
+- For a library no other process has open, configure the client to launch `tavern mcp --data <directory>` over stdio.
+
 ## Call a capability
 
 Runs one [capability](/reference/capabilities/) alone on the tavern's models, with no story.

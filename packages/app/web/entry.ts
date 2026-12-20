@@ -16,7 +16,15 @@ try {
   const data = openSqlite("tavern.db")
   void preparePageSandbox().then(
     ({ preparePure, runCodeModeEffect }) => {
-      served.resolve(standalone(data, { page: true, preparePure, runCodeModeEffect, media: hostMediaCas() }).handler)
+      served.resolve(
+        standalone(data, {
+          outside: { kind: "loopback" },
+          page: true,
+          preparePure,
+          runCodeModeEffect,
+          media: hostMediaCas(),
+        }).handler,
+      )
       void refresh(data)
     },
     (e) => {

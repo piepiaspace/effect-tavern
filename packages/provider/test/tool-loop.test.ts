@@ -8,6 +8,7 @@ import { CallCadenceRef } from "../src/cache.ts"
 import type { Message } from "../src/call.ts"
 import { fake, type FakeCall, type FakeReply } from "../src/fake.ts"
 import type { ToolLoopEvent, ToolLoopOptions } from "../src/tool-events.ts"
+import { deliveredStep } from "../src/tool-deliver.ts"
 import { drainToolLoop, runToolLoop } from "../src/tool-loop.ts"
 import { jsonTool, loopTool } from "../src/tools.ts"
 import type { Format } from "../src/url.ts"
@@ -165,6 +166,34 @@ it.effect("the step budget ends a run whose model never stops calling", () =>
   }),
 )
 
+it.effect("repeating identical input across steps asks for a correction; a different step breaks the streak", () =>
+  Effect.gen(function* () {
+    const seen: string[] = []
+    const validate = loopTool(Schema.Struct({ key: Schema.String, n: Schema.Number }), "Validate", async ({ key }) => {
+      seen.push(key)
+      return { ok: true, value: key }
+    })
+    const a = call("validate", { key: "a", n: 1 })
+    const b = call("validate", { key: "b", n: 1 })
+    const { model, requests } = scripted([
+      { text: "", toolCalls: [a, a] },
+      { text: "", toolCalls: [call("validate", { n: 1, key: "a" })] },
+      { text: "", toolCalls: [a] },
+      { text: "", toolCalls: [b] },
+      { text: "", toolCalls: [a] },
+      { text: "Done." },
+    ])
+    const { outcome } = yield* run(model, {
+      tools: { validate },
+      budget: { maxSteps: 6, maxConsecutiveStepsPerCall: 2 },
+    })
+    assert.deepEqual(seen, ["a", "a", "a", "b", "a"])
+    assert.equal(outcome.trace[2].calls[0].status, "failed")
+    assert.match(wireText(requests[3]), /doom_loop/)
+    assert.equal(outcome.status, "completed")
+  }),
+)
+
 it.effect("a stop mid-stream aborts the request and ends the run stopped with what had streamed", () =>
   Effect.gen(function* () {
     const { model, requests } = scripted([
@@ -278,6 +307,24 @@ it.effect("a stop while a tool waits (on a person, say) cuts it, aborted, and en
       stopped.events.flatMap((e) => (e.kind === "tool-end" ? [[e.trace.toolCallId, e.trace.status]] : [])),
       [["w9", "aborted"]],
     )
+  }),
+)
+
+it.effect("stopping delivery before its parts open leaves no upstream request running", () =>
+  Effect.gen(function* () {
+    const { model, requests } = scripted([{ text: "", toolCalls: [call("narrative", { text: "Too late." })] }])
+    const halt = new AbortController()
+    const step = yield* deliveredStep(
+      model,
+      0,
+      input,
+      { deliver: "tool" },
+      () => halt.abort(),
+      () => assert.fail(),
+      halt.signal,
+    )
+    assert.equal(step.stopped, true)
+    assert.equal(requests.length, 0)
   }),
 )
 
