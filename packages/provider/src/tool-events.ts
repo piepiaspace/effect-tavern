@@ -3,7 +3,6 @@
 // reads off a call's record).
 import { modelMessageSchema } from "ai"
 import { Schema, type Effect } from "effect"
-import type { PendingApproval, ToolAuthorization, ToolCallRequest } from "./approval.ts"
 import type { CallOptions, Message } from "./call.ts"
 import { Usage } from "./fault.ts"
 import type { StepEvent } from "./tool-step.ts"
@@ -27,6 +26,13 @@ export interface StopSignal {
   readonly stopped: () => boolean
   readonly onStop: Effect.Effect<void>
 }
+/** The call a loop is about to run, as `rewriteResult` sees it. */
+export interface ToolCallRequest {
+  readonly step: number
+  readonly toolCallId: string
+  readonly name: string
+  readonly input: unknown
+}
 export interface ToolLoopOptions {
   /** The same definitions go out on every step: they open every vendor's cached prefix. Empty: one plain request. */
   tools: Readonly<Record<string, LoopTool>>
@@ -36,8 +42,6 @@ export interface ToolLoopOptions {
   budget: ToolLoopBudget
   call?: CallOptions
   stop?: StopSignal
-  /** Asked before each call runs, every call, so it reads the permission as it stands now (approval.ts). Absent: allow. */
-  authorize?: (call: ToolCallRequest) => Effect.Effect<ToolAuthorization>
   /** What a ran call's result becomes before anything keeps it: the trace, the events, the model's next request, a
    *  replay all see the rewritten form (free chat trims a large result into a blob envelope here). A failure fails the run. */
   rewriteResult?: (result: ToolResult, call: ToolCallRequest) => Effect.Effect<ToolResult, unknown>
@@ -60,7 +64,8 @@ const ToolResultSchema = Schema.Union([
   }),
 ])
 /** How a call ended: it ran and succeeded, it ran or was refused and answered an error, a person or the policy declined
- *  it, or it never finished (the run stopped, ran out, or closed before it). The same four as runtime chat.ts. */
+ *  it (a result coded `denied`: tools.ts `toolCallStatus`), or it never finished (the run stopped, ran out, or closed
+ *  before it). The same four as runtime chat.ts. */
 export const ToolCallStatus = Schema.Literals(["completed", "failed", "denied", "aborted"])
 export type ToolCallStatus = typeof ToolCallStatus.Type
 const ToolTrace = Schema.Struct({
@@ -105,21 +110,14 @@ export type ToolLoopOutcome = {
   | { status: "stopped" }
 )
 /** What a run tells, in order. Per step: `step-start`, its parts as they stream (tool-step.ts `StepEvent`), `step-end`
- *  with the request's record; then per call, `approval` and `approval-resolved` when a person is asked, `tool-start`
- *  when it runs, `tool-end` with its trace. Every call a `tool-input` opened is closed by exactly one `tool-end`, an
+ *  with the request's record; then per call, `tool-start` when it runs (a person asked about it is the tool's own
+ *  business, under it), `tool-end` with its trace. Every call a `tool-input` opened is closed by exactly one `tool-end`, an
  *  unrun one as `aborted`, before `done`; a failed run ends the stream with its error instead. Events are shared, not
  *  copied: read them, never change them. */
 export type ToolLoopEvent =
   | { readonly kind: "step-start"; readonly step: number; readonly messages: readonly Message[] }
   | StepEvent
   | { readonly kind: "step-end"; readonly step: number; readonly call: StepCall }
-  | { readonly kind: "approval"; readonly step: number; readonly approval: PendingApproval }
-  | {
-      readonly kind: "approval-resolved"
-      readonly step: number
-      readonly approvalId: string
-      readonly outcome: "approved" | "denied" | "stopped"
-    }
   | { readonly kind: "tool-start"; readonly step: number; readonly toolCallId: string }
   | { readonly kind: "tool-end"; readonly step: number; readonly trace: ToolTrace }
   | { readonly kind: "done"; readonly outcome: ToolLoopOutcome }

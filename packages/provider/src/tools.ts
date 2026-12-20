@@ -44,6 +44,22 @@ export const loopTool = <S extends Schema.Top & Schema.Constraint & Schema.Const
   execute: (input, context) => execute(input, context), // SDK has decoded input through inputSchema
 })
 
+/** How a call ended, read off its result: a refusal is coded `denied` (a person or a policy declined it; the runtime's
+ *  catalog guard answers so), any other failure `failed`. */
+export const toolCallStatus = (result: ToolResult): "completed" | "failed" | "denied" =>
+  result.ok ? "completed" : result.code === "denied" ? "denied" : "failed"
+
+/** A result as the model reads it back, the same bytes every time it is sent: the loop's next step and a later
+ *  request rebuilt from what a conversation kept (runtime chat-request.ts) send one form, so a cached prefix holds. */
+export const toolResultOutput = (result: ToolResult): { type: "text" | "error-text"; value: string } => ({
+  type: result.ok ? "text" : "error-text",
+  value: JSON.stringify(
+    result.ok
+      ? { ok: true, value: result.value, hint: result.hint }
+      : { ok: false, code: result.code, message: result.message, hint: result.hint },
+  ),
+})
+
 const message = (e: unknown) => (e instanceof Error ? e.message : String(e))
 
 /** A tool that is not ours: its schema is the server's JSON Schema, checked by the server, and its failures are the

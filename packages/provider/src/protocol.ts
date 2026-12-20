@@ -91,7 +91,10 @@ export const checkProtocolCompatibility = (
     if (noTools)
       add("hat-deliver-unsupported", "the hat delivers through a tool, and this connection has no native tool calling")
     if (hat.prefill)
-      add("hat-deliver-prefill", "the hat delivers through a tool, and a tool delivery cannot end in an assistant prefill")
+      add(
+        "hat-deliver-prefill",
+        "the hat delivers through a tool, and a tool delivery cannot end in an assistant prefill",
+      )
   }
   if (hat?.handshake && noTools)
     add("hat-handshake-unsupported", "the hat writes tool handshakes, and this connection has no native tool calling")

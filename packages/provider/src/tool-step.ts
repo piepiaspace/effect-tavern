@@ -64,16 +64,16 @@ export interface Streamed {
   readonly text: string
 }
 
-type Live =
+export type Live =
   | { type: "text"; text: string }
   | { type: "reasoning"; text: string; providerOptions?: ProviderOptions }
   | { type: "tool-call"; toolCallId: string; toolName: string; input?: unknown }
 
 type AssistantPart = Exclude<AssistantModelMessage["content"], string>[number]
-const ZERO: Usage = { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 }
+export const ZERO: Usage = { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 }
 
 /** The assistant message of what streamed before a stop: empty text, and a call whose arguments never closed, left out. */
-const cut = (parts: readonly Live[]): Message[] => {
+export const cut = (parts: readonly Live[]): Message[] => {
   const content: AssistantPart[] = []
   for (const p of parts) {
     if (p.type === "tool-call") {
