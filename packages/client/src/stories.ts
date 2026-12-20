@@ -24,7 +24,7 @@ export const ago = (at: number, now = Date.now()): string => {
 export const ranked = (rows: readonly StoryRow[]): StoryRow[] =>
   [...rows].sort((a, b) => Number(b.starred) - Number(a.starred))
 /** The sidebar's rows (#117): starred first, then the most recently touched first, whatever order the listing came in. */
-export const arranged = (rows: readonly StoryRow[]): StoryRow[] =>
+export const arranged = <R extends Pick<StoryRow, "starred" | "updated">>(rows: readonly R[]): R[] =>
   [...rows].sort((a, b) => Number(b.starred) - Number(a.starred) || b.updated - a.updated)
 /** The story most recently touched among `rows`: what a card picked on the shelf opens on. */
 export const latestOf = (rows: readonly StoryRow[]): StoryRow | undefined =>
@@ -52,7 +52,7 @@ export const personaLine = (people: readonly Persona[], view: CardView | null, c
 
 export const busyOn = (rows: readonly StoryRow[], card: string): boolean =>
   rows.some((s) => s.card === card && s.busy !== null)
-export const busyElsewhere = (rows: readonly StoryRow[], card: string): boolean =>
+export const busyElsewhere = (rows: readonly StoryRow[], card: string | null): boolean =>
   rows.some((s) => s.card !== card && s.busy !== null)
 /** The left card's rows: the first `n` of the ranked list, and the open story among them whatever its rank (it takes
  *  the last place), so the row on the tint is never below the cut. */
@@ -67,7 +67,7 @@ export const shown = (rows: readonly StoryRow[], current: number | null | undefi
 }
 
 /** What a row previews: the last turn's line, or its note marked as one, or nothing (an opening alone). */
-export const preview = (row: StoryRow): string | null => {
+export const preview = (row: Pick<StoryRow, "last">): string | null => {
   if (!row.last) return null
   const text = row.last.text.trim()
   if (text) return text
@@ -79,7 +79,7 @@ export const preview = (row: StoryRow): string | null => {
       : null
 }
 /** Whether a row stays under the search: no search, its title holds the query, or the server's hits name it. */
-export const matches = (row: StoryRow, q: string, hits: ReadonlyMap<number, Hit>): boolean => {
+export const matches = (row: Pick<StoryRow, "id" | "title">, q: string, hits: ReadonlyMap<number, Hit>): boolean => {
   const t = fold(q.trim())
   return !t || fold(row.title ?? "").includes(t) || hits.has(row.id)
 }

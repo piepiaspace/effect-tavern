@@ -1,7 +1,8 @@
 import type { CardId } from "@effect-tavern/runtime/src/ids.ts"
 // The sidebar (#117): the install's navigation, cards → stories, and nothing of one story's
-// (that is the reader's strip, shell.tsx). Two layers, one shown at a time, sliding sideways: the shelf (every card,
-// with a search; a card's row has a dot while a turn runs on any of its stories) and the workspace (one card: its
+// (that is the reader's strip, shell.tsx). Three spaces (tab-state.ts `focus`), one shown at a time, sliding sideways
+// from the shelf to the one it opens: the shelf (the free chat's entry over every card, with a search; a card's row has
+// a dot while a turn runs on any of its stories), the free-chat space (#352, chat-workspace.tsx), and the workspace (one card: its
 // head, which opens its page; the player's filing words on it (`Local.tags`, #133) as wrapping chips right under the
 // head (click a word to filter the shelf by `#word`, × to remove, + to add or open the tag manager); two rows under it,
 // the selected persona and writing pack (the open story's when it belongs to this card, else the new-story preferences);
@@ -9,12 +10,12 @@ import type { CardId } from "@effect-tavern/runtime/src/ids.ts"
 // first then newest, the open one on a tint, a dot on one with a turn in flight; "新建故事" at the foot, which opens
 // the card's page and makes no story: a story begins at Begin). The top strip (the way back to the shelf, with a dot
 // when another card is busy; this card's story manager at the right end) and, in the phone's drawer, the foot are one
-// DOM for both layers: only the middle moves. Settings, theme and language are the install's (`InstallKeys`): the
+// DOM for every space: only the middle moves. Settings, theme and language are the install's (`InstallKeys`): the
 // canvas's top strip holds them, the drawer's foot under either layer. On the desktop it stands in the canvas's left
 // space; under 72rem the same component is the phone's drawer. A row only switches the story: the rename, star,
 // export and delete live in the manager (manager.tsx, dialogs.tsx).
 import { createPopoverController, Popover, PopoverContent, PopoverTrigger } from "@ui-sdk/solid/popover"
-import { createMemo, createSignal, For, latest, Match, onSettled, Show, Switch } from "solid-js"
+import { createMemo, createSignal, For, latest, onSettled, Show } from "solid-js"
 import { read } from "./bridge.ts"
 import { askRemoveCard, openImportCard } from "./cards.tsx"
 import { openManager, openPicker, openTagManager } from "./dialogs.tsx"
@@ -25,21 +26,16 @@ import {
   Close,
   Export,
   Import,
-  Moon,
   Next,
   Prev,
-  Settings,
-  Shade,
   Plus,
   Stack,
-  Sun,
   Tag,
   Trash,
   User,
   Write,
 } from "./icons.tsx"
 import { openPromptTree } from "./prompt-tree-state.ts"
-import { openSettings } from "./settings-navigation.ts"
 import { notify } from "./toast.ts"
 import { Tip } from "./tooltip.tsx"
 import { browse, editCard, open, openStory, reached, requestCardTab, showCard, toHome } from "./pages.ts"
@@ -65,64 +61,18 @@ import {
   matches,
   canPickPersona,
   personaLine,
-  pieces,
   turnLabel,
 } from "./stories.ts"
 import { card as cardAtom } from "./card-view.ts"
 import { cards, cardTitle, packs, locals, personas, stories } from "./library.ts"
-import { focus, layer, page } from "./tab-state.ts"
+import { focus, focusCard, page } from "./tab-state.ts"
+import { InstallKeys } from "./install-keys.tsx"
+import { Mark } from "./mark.tsx"
+import { ChatEntry, ChatSpace } from "./chat-workspace.tsx"
 import type { StoryRow } from "@effect-tavern/runtime/src/library.ts"
 import { writingLine } from "./pack.ts"
-import { cycle, pick } from "./theme.ts"
-import { hasAvailableUpdate } from "./updater.ts"
 import { cardFile, onDownload, putLocalMetadata, searchStories } from "./wire.ts"
 import { t } from "./i18n.ts"
-
-/** What the theme key is called on each pick: its name says the state it is in, as the language key's does. */
-const THEME_NAME = { system: "side.themeSystem", light: "side.themeLight", dark: "side.themeDark" } as const
-/** The install's keys: settings (a door, not a toggle: the open settings are the page, its tab and the strip's Back;
- *  the key there does nothing, so it never resets the section the player is on), the theme (one key round three picks, the system's side, light, dark: theme.ts) and
- *  the interface's language (a flip). `onLeave` is the drawer's, closed before settings opens. */
-export const InstallKeys = (props: { onLeave?: () => void; leaveFor?: (go: () => unknown) => Promise<void> }) => {
-  const pg = read(page)
-  const toSettings = () =>
-    latest(pg) === "settings"
-      ? props.onLeave?.()
-      : props.leaveFor
-        ? void props.leaveFor(() => openSettings())
-        : (props.onLeave?.(), openSettings())
-  return (
-    <>
-      <Tip label={t("common.settings")} shortcut="mod+," class="icon sm settings-entry-btn" onClick={toSettings}>
-        <Settings />
-        <Show when={hasAvailableUpdate()}>
-          <span class="update-dot" aria-hidden="true" />
-        </Show>
-      </Tip>
-      <Tip label={t(THEME_NAME[pick()])} class="icon sm" onClick={cycle}>
-        <Switch fallback={<Shade />}>
-          <Match when={pick() === "light"}>
-            <Sun />
-          </Match>
-          <Match when={pick() === "dark"}>
-            <Moon />
-          </Match>
-        </Switch>
-      </Tip>
-    </>
-  )
-}
-
-/** `text` with every `q` in a `<mark>`. */
-const Mark = (props: { text: string; q: string | readonly string[] }) => (
-  <For each={pieces(props.text, props.q)} keyed={false}>
-    {(p) => (
-      <Show when={p().hit} fallback={p().text}>
-        <mark>{p().text}</mark>
-      </Show>
-    )}
-  </For>
-)
 
 export const Sidebar = (props: {
   /** The sidebar is leaving the eye: a pick was made (the phone's drawer closes, the desktop's peek folds). */
@@ -132,12 +82,15 @@ export const Sidebar = (props: {
 }) => {
   const shelf = read(cards)
   const lib = read(stories)
-  const at = read(focus)
-  const depth = read(layer)
-  // the layer under the hand when a pick leaves the drawer: the pick moves the tab's card, and the track must not slide
-  // under a drawer on its way out (which unmounts this)
-  const [kept, setKept] = createSignal<"shelf" | "workspace" | null>(null)
-  const which = () => kept() ?? depth()
+  const at = read(focusCard)
+  const space = read(focus)
+  // the space under the hand when a pick leaves the drawer: the pick moves the tab, and the track must not slide under
+  // a drawer on its way out (which unmounts this)
+  type Space = "shelf" | "workspace" | "chat"
+  const [kept, setKept] = createSignal<Space | null>(null)
+  const which = (): Space => kept() ?? (space().kind === "card" ? "workspace" : space().kind === "chat" ? "chat" : "shelf")
+  // the space past the shelf the track's second place holds: the last one open, kept while the track slides home
+  const deep = createMemo<"workspace" | "chat">((prev) => (which() === "shelf" ? (prev ?? "workspace") : (which() as "workspace" | "chat")))
   const pg = read(page)
   const rows = () => lib()?.stories ?? []
   const card = createMemo(() => shelf().find((c) => c.id === at()))
@@ -322,11 +275,11 @@ export const Sidebar = (props: {
   return (
     <div class="sidebar" data-layer={which()}>
       <div class="side-top">
-        <Show when={which() === "workspace"} fallback={<span class="layer-label">{t("side.allCards")}</span>}>
+        <Show when={which() !== "shelf"} fallback={<span class="layer-label">{t("side.allCards")}</span>}>
           <button type="button" class="back-shelf" onClick={toShelf}>
             <Prev aria-hidden="true" />
             <span>{t("side.allCards")}</span>
-            <Show when={at() !== null && busyElsewhere(rows(), at()!)}>
+            <Show when={busyElsewhere(rows(), at())}>
               <i class="busy-dot" role="status" aria-label={t("side.otherBusy")} />
             </Show>
           </button>
@@ -378,6 +331,7 @@ export const Sidebar = (props: {
         <div class="side-track">
           {/* layer A, the shelf: every card of the install */}
           <section class="pane shelf" aria-label={t("side.allCards")} inert={which() !== "shelf"}>
+            <ChatEntry onPick={(go) => void leaveFor(go)} />
             <Show when={shelf().length}>
               <div
                 class="shelf-filter"
@@ -521,7 +475,13 @@ export const Sidebar = (props: {
             </ul>
           </section>
           {/* layer B, the workspace: one card's stories */}
-          <section class="pane workspace" aria-label={t("side.workspace")} inert={which() !== "workspace"}>
+          <ChatSpace hidden={deep() !== "chat"} inert={which() !== "chat"} leaveFor={leaveFor} />
+          <section
+            class="pane workspace"
+            aria-label={t("side.workspace")}
+            hidden={deep() !== "workspace"}
+            inert={which() !== "workspace"}
+          >
             <button type="button" class="cardhead" disabled={!card()} onClick={toEditor}>
               <h1>{cardTitle(card() ?? at())}</h1>
               <span class="enter" aria-hidden="true">

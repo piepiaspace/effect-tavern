@@ -18,6 +18,7 @@ import * as Atom from "./atom.ts"
 import { reading } from "./reading.ts"
 import { kindOf, PAGE_TIER, tierOf } from "./stage-sync.ts"
 import { activeOf, clearHomeDraft, isHome, type Page, type Tab, tabs, type Tabs } from "./tab-state.ts"
+import { activate as activateChat, chatRows, dropDraft, held } from "./chat-state.ts"
 import { card } from "./card-view.ts"
 import { cards, stories } from "./library.ts"
 import { log } from "./turn-state.ts"
@@ -36,6 +37,7 @@ export const edit = (patch: Partial<Omit<Tab, "id">>): void => {
   const s = now()
   registry.set(tabs, { ...s, list: s.list.map((t) => (t.id === s.active ? { ...t, ...patch } : t)) })
   if (patch.story !== undefined) seen(patch.story)
+  if (typeof patch.chat === "number") seen(patch.chat)
 }
 
 /** On the tab now active, once the switch before it is done: its story in the slots and its card in the view; a story
@@ -45,7 +47,10 @@ const show = async (id: number, current: () => boolean): Promise<void> => {
   const t = now().list.find((x) => x.id === id)
   if (!t) return
   seen(t.story)
+  if (typeof t.chat === "number") seen(t.chat)
   await reading.activate(t.story) // none: the slots empty, no story named
+  if (!current()) return
+  await activateChat(t.chat, current).catch(() => {}) // a conversation gone meanwhile is the listing's to drop
   if (!current()) return
   if (
     t.story !== null &&
@@ -53,8 +58,10 @@ const show = async (id: number, current: () => boolean): Promise<void> => {
     (t.page === "reader" || t.page === "timeline" || t.page === "status" || typeof t.page === "object")
   )
     edit({ page: "card", under: [] })
-  else if (typeof t.page === "object" && !registry.get(log).nodes.has(t.page.inspect))
+  else if (typeof t.page === "object" && "inspect" in t.page && !registry.get(log).nodes.has(t.page.inspect))
     edit({ page: "reader", under: [] })
+  else if (typeof t.page === "object" && "calls" in t.page && !registry.get(held)?.log.nodes.has(t.page.calls))
+    edit({ page: "chat", under: [] })
   const dest = activeOf(now())
   if (registry.get(card)?.id !== dest.card || wire.onCardPage(dest)) await wire.fetchTabCard(dest, current)
   if (!current()) return
@@ -92,7 +99,7 @@ export const select = (id: number): Promise<void> => {
   const s = now()
   return id === s.active || !s.list.some((t) => t.id === id) ? last : go(s.list, id)
 }
-const homeTab = (): Tab => ({ id: next++, story: null, card: null, page: "home", under: [] })
+const homeTab = (): Tab => ({ id: next++, story: null, card: null, chat: null, page: "home", under: [] })
 /** "+": a home tab at the end, made active; on a full strip the oldest tab but the active one goes. Never a copy of
  *  the one before it. */
 export const add = (): Promise<void> => {
@@ -115,11 +122,13 @@ export const remove = (id: number): Promise<void> => {
     const only = s.list[0]
     if (isHome(only) && only.page === "home") return last
     clearHomeDraft(only.id)
+    dropDraft(only.id)
     const fresh = homeTab()
     registry.set(tabs, { list: [fresh], active: fresh.id })
     return navigate((current) => show(fresh.id, current))
   }
   clearHomeDraft(id)
+  dropDraft(id)
   const list = s.list.filter((t) => t.id !== id)
   if (id !== s.active) {
     registry.set(tabs, { ...s, list })
@@ -136,7 +145,27 @@ export const forget = (ids: readonly StoryId[]): void => {
     ...s,
     list: s.list.map((t): Tab =>
       t.story !== null && ids.includes(t.story)
-        ? { id: t.id, story: null, card: t.card, page: "card", under: ["home"] }
+        ? { id: t.id, story: null, card: t.card, chat: null, page: "card", under: ["home"] }
+        : t,
+    ),
+  })
+}
+/** A draft's first line opened its conversation (#352): the tab that sent it is on it now, wherever the strip stands,
+ *  unless it left the draft meanwhile. */
+export const opened = (tabId: number, chat: StoryId): void => {
+  const s = now()
+  if (!s.list.some((t) => t.id === tabId && t.chat === "draft")) return
+  registry.set(tabs, { ...s, list: s.list.map((t) => (t.id === tabId ? { ...t, chat } : t)) })
+  seen(chat)
+}
+/** Deleted conversations: a tab on one stays in the chat space, on a fresh draft. */
+export const forgetChats = (ids: readonly StoryId[]): void => {
+  const s = now()
+  registry.set(tabs, {
+    ...s,
+    list: s.list.map((t): Tab =>
+      typeof t.chat === "number" && ids.includes(t.chat)
+        ? { id: t.id, story: null, card: null, chat: "draft", page: "chat", under: [] }
         : t,
     ),
   })
@@ -156,7 +185,7 @@ export const shed = (card: CardId, deletedStories: readonly StoryId[] = []): voi
       if (t.story === null || storyGone) {
         const page: Page =
           t.page === "settings" ? "settings" : t.page === "workshop" || t.page === "manuscript" ? "workshop" : "home"
-        return { id: t.id, story: null, card: null, page, under: page === "home" ? [] : ["home"] }
+        return { id: t.id, story: null, card: null, chat: null, page, under: page === "home" ? [] : ["home"] }
       }
       const own = rows.find((x) => x.id === t.story)?.card ?? null
       return t.page === "card" || t.page === "manuscript"
@@ -168,8 +197,10 @@ export const shed = (card: CardId, deletedStories: readonly StoryId[] = []): voi
 
 // PAGE_TIER names every string page; "inspect" is its kind for the object page.
 const isPage = (p: unknown): p is Page =>
-  (typeof p === "string" && p !== "inspect" && Object.hasOwn(PAGE_TIER, p)) ||
-  (typeof p === "object" && p !== null && typeof (p as { inspect?: unknown }).inspect === "number")
+  (typeof p === "string" && p !== "inspect" && p !== "calls" && Object.hasOwn(PAGE_TIER, p)) ||
+  (typeof p === "object" &&
+    p !== null &&
+    (typeof (p as { inspect?: unknown }).inspect === "number" || typeof (p as { calls?: unknown }).calls === "number"))
 const stackOf = (u: unknown, allowHome: boolean): Tab["under"] => {
   if (!Array.isArray(u)) return []
   const stack: Tab["under"] = u.filter((p) => {
@@ -188,11 +219,14 @@ const stackOf = (u: unknown, allowHome: boolean): Tab["under"] => {
 
 /** The list as the device hands it back: a story the listing does not name, or a story-less tab on a card the shelf
  *  does not have, is dropped; eight at most; the active one by index, the first when it was dropped. Each tab keeps
- *  its page and return stack (`page`, `under`), falling back to `reader`, `card` (over `home`) or `home` when absent. */
+ *  its page and return stack (`page`, `under`), falling back to `reader`, `card` (over `home`) or `home` when absent.
+ *  A tab in the free-chat space comes back on its conversation's reader when the listing still names it, on its draft
+ *  when it had nothing sent (the draft's words and settings are the page's life only), and is dropped otherwise. */
 export const restore = (
   raw: unknown,
   lib: { stories: readonly { id: StoryId; card: CardId }[] } | null,
   shelf: readonly { id: CardId }[],
+  chats: readonly { id: StoryId }[] = [],
 ): Tabs | null => {
   let v: { tabs?: unknown; active?: unknown }
   try {
@@ -205,19 +239,24 @@ export const restore = (
   let active: number | undefined
   v.tabs
     .slice(0, CAP)
-    .forEach((x: { story?: unknown; card?: unknown; page?: unknown; under?: unknown } | null, i: number) => {
+    .forEach(
+      (x: { story?: unknown; card?: unknown; chat?: unknown; page?: unknown; under?: unknown } | null, i: number) => {
       const row = typeof x?.story === "number" ? lib?.stories.find((s) => s.id === x.story) : undefined
       const id = next++
       const savedCard = shelf.find((c) => c.id === x?.card)
-      if (row) {
+      const conversation = typeof x?.chat === "number" ? chats.find((c) => c.id === x.chat) : undefined
+      if (conversation || x?.chat === "draft") {
+        list.push({ id, story: null, card: null, chat: conversation?.id ?? "draft", page: "chat", under: [] })
+      } else if (x?.chat != null) return
+      else if (row) {
         const cardId = savedCard?.id ?? row.card
-        const page: Page = isPage(x?.page) && x.page !== "home" ? x.page : "reader"
+        const page: Page = isPage(x?.page) && x.page !== "home" && x.page !== "chat" ? x.page : "reader"
         const under = stackOf(x?.under, false)
-        list.push({ id, story: row.id, card: cardId, page, under })
+        list.push({ id, story: row.id, card: cardId, chat: null, page, under })
       } else if (x?.story === null && x.card === null) {
         // the two pages that need no card: the settings and the workshop's list
         const page: Page = x.page === "settings" || x.page === "workshop" ? x.page : "home"
-        list.push({ id, story: null, card: null, page, under: page === "home" ? [] : ["home"] })
+        list.push({ id, story: null, card: null, chat: null, page, under: page === "home" ? [] : ["home"] })
       } else if (x?.story === null && savedCard) {
         const page: Page =
           x.page === "workshop" ||
@@ -229,16 +268,17 @@ export const restore = (
             : "card"
         const rawUnder = stackOf(x.under, true)
         const under: Tab["under"] = rawUnder[0] === "home" ? rawUnder : page === "card" ? ["home"] : ["home", "card"]
-        list.push({ id, story: null, card: savedCard.id, page, under })
+        list.push({ id, story: null, card: savedCard.id, chat: null, page, under })
       } else return
       if (i === v.active) active = id
-    })
+      },
+    )
   return list.length ? { list, active: active ?? list[0].id } : null
 }
 /** The remembered list, when there is one the device still holds and the library still names. */
 export const remembered = (): Tabs | null => {
   try {
-    return restore(localStorage.getItem(KEY), registry.get(stories), registry.get(cards))
+    return restore(localStorage.getItem(KEY), registry.get(stories), registry.get(cards), registry.get(chatRows))
   } catch {
     return null // no storage: one tab, as boot lands
   }
@@ -267,6 +307,7 @@ registry.subscribe(tabs, (s) => {
     const list = s.list.map((t) => ({
       story: t.story,
       card: t.card,
+      ...(t.chat !== null && { chat: t.chat }),
       page: t.page,
       ...(t.under.length ? { under: t.under } : {}),
     }))
@@ -304,5 +345,14 @@ registry.subscribe(stories, (lib) => {
   const on = activeOf(untrack(tabs)).story // read in place: a registry get would flush inside this effect's flush
   const done = [...running].filter((id) => !now.has(id) && id !== on)
   running = now
+  if (done.length) registry.set(unread, new Set([...untrack(unread), ...done]))
+})
+// the same for the free chats (#352): one id space with the stories (one table), so one set of marks
+let chatting = new Set<StoryId>()
+registry.subscribe(chatRows, (rows) => {
+  const now = new Set(rows.flatMap((r) => (r.busy ? [r.id] : [])))
+  const on = activeOf(untrack(tabs)).chat
+  const done = [...chatting].filter((id) => !now.has(id) && id !== on)
+  chatting = now
   if (done.length) registry.set(unread, new Set([...untrack(unread), ...done]))
 })

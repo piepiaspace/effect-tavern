@@ -1,0 +1,77 @@
+// The free-chat space's ways on the stage (#352), beside pages.ts: into the space (its draft, or the conversation the tab
+// is on), a new conversation (the sidebar stays in the space, the stage a clean draft whose Run settings can be chosen
+// before the first line), a conversation picked from the list, and the first line itself, from the draft or from Home:
+// the conversation opened in one step and the tab on its reader at once, named the moment the server has (nothing is
+// written before the line, so no empty conversation exists). Conversations deleted leave their tabs on a draft; a
+// story's failed node opens as a conversation bound to it, in a tab of its own so the story stays where it was.
+import type { ChatInput } from "@effect-tavern/runtime/src/chat.ts"
+import type { NodeId, StoryId } from "@effect-tavern/runtime/src/ids.ts"
+import { registry } from "./atom.ts"
+import * as chat from "./chat-state.ts"
+import { incident } from "./chat-wire.ts"
+import { open } from "./pages.ts"
+import { reading } from "./reading.ts"
+import { activeOf, clearHomeDraft, tabs, type Tab } from "./tab-state.ts"
+import { add, edit, forgetChats, navigate, opened } from "./tabs.ts"
+
+const tab = () => activeOf(registry.get(tabs))
+
+/** The tab onto a conversation (or a draft), the reading slots emptied under it and the conversation on the stage. */
+const onChat = (to: Exclude<Tab["chat"], null>): Promise<void> => {
+  edit({ story: null, card: null, chat: to, page: "chat", under: [], scroll: undefined })
+  return navigate(async (valid) => {
+    await reading.activate(null)
+    if (valid()) await chat.activate(to, valid)
+  })
+}
+
+/** The shelf's free-chat entry: the space, on the conversation the tab is already in, else a draft. */
+export const toChats = (): Promise<void> => {
+  const t = tab()
+  if (t.chat !== null) {
+    if (t.page !== "chat" || t.card !== null) edit({ page: "chat", under: [], card: null })
+    return Promise.resolve()
+  }
+  return onChat("draft")
+}
+/** "+ New chat": a clean draft in this tab; the sidebar stays in the space. */
+export const newChat = (): Promise<void> => (tab().chat === "draft" && tab().page === "chat" ? Promise.resolve() : onChat("draft"))
+export const openChat = (id: StoryId): Promise<void> =>
+  tab().chat === id ? (tab().page === "chat" ? Promise.resolve() : (edit({ page: "chat", under: [], card: null }), Promise.resolve())) : onChat(id)
+
+/** The first line, from a draft or from Home: the tab is on the conversation's reader at once, the line drawn as sent;
+ *  the conversation is opened on the draft's Run settings and the tab named onto it once the server has. A tab that
+ *  went elsewhere meanwhile is left where it went (the conversation is in the list). */
+export const sendFirst = (input: ChatInput): Promise<void> => {
+  const t = tab()
+  const settings = registry.get(chat.draftSettings)[t.id] ?? {}
+  clearHomeDraft(t.id)
+  if (t.chat !== "draft" || t.page !== "chat") edit({ story: null, card: null, chat: "draft", page: "chat", under: [] })
+  return navigate(async () => {
+    await reading.activate(null)
+    void chat.begin(input, settings, (id) => {
+      chat.dropDraft(t.id)
+      opened(t.id, id)
+      void chat.fetchChats().catch(() => {})
+    })
+  })
+}
+
+/** One of the open conversation's turns, its model requests as sent (chat-inspect.tsx). */
+export const openCalls = (node: NodeId): void => open({ calls: node })
+
+export const deleteChats = async (ids: readonly StoryId[]): Promise<void> => {
+  const on = tab().chat
+  await chat.remove(ids)
+  forgetChats(ids)
+  if (typeof on === "number" && ids.includes(on)) await navigate((valid) => chat.activate("draft", valid))
+}
+
+/** "Analyze in free chat" on a story's failed node: its evidence frozen into a conversation bound to it, opened in a
+ *  new tab so the story stays where it was. */
+export const analyze = async (story: StoryId, node: NodeId): Promise<void> => {
+  const id = await incident(story, node)
+  await chat.fetchChats().catch(() => {})
+  await add()
+  await onChat(id)
+}

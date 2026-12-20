@@ -15,6 +15,7 @@ import { cards, stories } from "./library.ts"
 import { error, log } from "./turn-state.ts"
 import { registry } from "./atom.ts"
 import { acceptListing } from "./story-wire.ts"
+import { activate as activateChat, fetchChats } from "./chat-state.ts"
 import { edit, forget, home, load, navigate, remembered, select, shed, unmoved } from "./tabs.ts"
 import { turn } from "./turn.ts"
 import * as wire from "./wire.ts"
@@ -85,7 +86,7 @@ export const open = (p: Page): void => {
   const { page: at, under } = tab()
   if (kindOf(at) === kindOf(p)) return edit({ page: p })
   captureReturnFocus(tab().id)
-  edit({ page: p, under: at === "reader" ? under : [...under, at] })
+  edit({ page: p, under: at === "reader" || at === "chat" ? under : [...under, at] })
   void loads[kindOf(p)]?.()
 }
 /** A source link back into the page the preview covers reuses that entry in the tab's history: the two trade places. */
@@ -136,16 +137,16 @@ export const backOf = (t: Tab): "story" | "home" | "workshop" | null => {
   const to = t.under.at(-1)
   if (to === "home") return "home"
   if (to === "workshop" || to === "manuscript") return "workshop"
-  return t.under.length || t.story !== null ? "story" : null
+  return t.under.length || t.story !== null || t.chat !== null ? "story" : null
 }
 /** How many `close`s take this tab to the bottom of its stack (the reader, or home): what the system's back holds
  *  history entries for (back.ts). Every page under counts, down to the first home; with none under, one more close
  *  reaches the story's reader, and a tab with no story is at its bottom already (`backOf` is null: no Back is drawn). */
-export const stepsOf = (t: Pick<Tab, "page" | "under" | "story">): number => {
-  if (t.page === "reader" || t.page === "home") return 0
+export const stepsOf = (t: Pick<Tab, "page" | "under" | "story" | "chat">): number => {
+  if (t.page === "reader" || t.page === "home" || t.page === "chat") return 0
   const home = t.under.lastIndexOf("home")
   if (home !== -1) return t.under.length - home
-  return t.under.length + (t.story === null ? 0 : 1)
+  return t.under.length + (t.story === null && t.chat === null ? 0 : 1)
 }
 /** The open story's row, when the listing names one. */
 const current = () => {
@@ -161,7 +162,7 @@ const arrive = async (valid: () => boolean): Promise<void> => {
   if (!valid()) return
   const id = cur?.card ?? registry.get(cards)[0]?.id ?? null
   const at: Page = cur ? (registry.get(log).nodes.size ? "reader" : "card") : id === null ? "home" : "card"
-  edit({ story: cur?.id ?? null, card: id, page: at, under: cur || id === null ? [] : ["home"] })
+  edit({ story: cur?.id ?? null, card: id, chat: null, page: at, under: cur || id === null ? [] : ["home"] })
   if (at === "card" && id !== null) await wire.fetchCardOf(id, valid)
 }
 /** Back to the reader from any page: what covered it is dropped, and the card view is the tab's story's again (a card
@@ -171,6 +172,7 @@ export const toReader = (): void => {
   returnFocus.delete(tab().id)
   const t = tab()
   if (isHome(t)) return edit({ page: "home", under: [] })
+  if (t.chat !== null) return edit({ page: "chat", under: [], card: null }) // a card opened over the conversation let go
   const cur = registry.get(stories)?.stories.find((s) => s.id === t.story) // the tab can change before its reads finish
   if (t.story === null || !cur) return
   // its view was the card's default's (showCard), or the card was written under it (the workshop's manuscript)
@@ -257,8 +259,11 @@ export const pick = (id: number): void => {
  *  and the card is let go (`layer` derives `"shelf"` from `focus === null`). */
 export const toHome = async (): Promise<void> => {
   returnFocus.delete(tab().id)
-  edit({ story: null, card: null, page: "home", under: [], scroll: undefined })
-  await navigate(() => reading.activate(null))
+  edit({ story: null, card: null, chat: null, page: "home", under: [], scroll: undefined })
+  await navigate(async () => {
+    await reading.activate(null)
+    await activateChat(null)
+  })
 }
 /** A card picked on the shelf: its workspace, and the stage on its latest story (the open one when it is this card's,
  *  else the newest), or on its page when it has none. */
@@ -294,6 +299,7 @@ export const boot = async (): Promise<void> => {
     wire.fetchProviders(),
     wire.fetchHats(),
     wire.fetchNames(),
+    fetchChats(),
   ])
   const kept = remembered()
   const resumed = kept && reloaded() ? kept : null
@@ -340,6 +346,7 @@ export const openStoryPage = async (id: StoryId, page: "timeline" | { inspect: N
     edit({
       story: id,
       card: dest.card,
+      chat: null,
       page: typeof page === "object" && !registry.get(log).nodes.has(page.inspect) ? "timeline" : page,
       under: [...origin.under, { page: "prompt-tree", story: origin.story, card: origin.card }],
     })
@@ -358,7 +365,7 @@ const newStory = async (card: CardId): Promise<StoryId | null> => {
     acceptListing(listing)
     await reading.activate(listing.current)
     if (!valid()) return
-    edit({ story: listing.current, card, under: [] })
+    edit({ story: listing.current, card, chat: null, under: [] })
     made.id = listing.current
   })
   return made.id
@@ -437,7 +444,7 @@ export const escaping = (
 /** The App's one keydown listener: Escape over any page but the bottoms of a stack (the reader, home). */
 export const onKey = (e: KeyboardEvent): void => {
   const at = registry.get(page)
-  if (e.key !== "Escape" || at === "reader" || at === "home") return
+  if (e.key !== "Escape" || at === "reader" || at === "home" || at === "chat") return
   const what = escaping(e, !!document.querySelector(":popover-open:not([data-slot=toast-region]), dialog[open]"))
   if (what === "blur") (e.target as HTMLElement).blur()
   else if (what === "close") {
@@ -449,7 +456,7 @@ export const onKey = (e: KeyboardEvent): void => {
  *  (the workshop saves first), else `close`. */
 const leave = (): void => {
   const at = registry.get(page)
-  if (at === "reader" || at === "home") return
+  if (at === "reader" || at === "home" || at === "chat") return
   ;(closeGuard?.page === kindOf(at) ? closeGuard.run : close)()
 }
 const offPages = closable({ steps: () => stepsOf(activeOf(tabs())), close: leave })

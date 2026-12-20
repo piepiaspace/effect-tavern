@@ -21,6 +21,7 @@ import chevronLeft from "kubai-icons/line/icons/chevron-left"
 import chevronRight from "kubai-icons/line/icons/chevron-right"
 import chevronUp from "kubai-icons/line/icons/chevron-up"
 import chevronsUpDown from "kubai-icons/line/icons/chevrons-up-down"
+import columns2 from "kubai-icons/line/icons/columns-2"
 import cloudDownload from "kubai-icons/line/icons/cloud-download"
 import copy from "kubai-icons/line/icons/copy"
 import cornerDownLeft from "kubai-icons/line/icons/corner-down-left"
@@ -39,6 +40,7 @@ import mail from "kubai-icons/line/icons/mail"
 import maximize from "kubai-icons/line/icons/maximize"
 import menu from "kubai-icons/line/icons/menu"
 import messageCircle from "kubai-icons/line/icons/message-circle"
+import messagesSquare from "kubai-icons/line/icons/messages-square"
 import minus from "kubai-icons/line/icons/minus"
 import moon from "kubai-icons/line/icons/moon"
 import moreHorizontal from "kubai-icons/line/icons/more-horizontal"
@@ -206,6 +208,8 @@ export const Expand = /* @__PURE__ */ make(maximize) // a text well opened full 
 export const Archive = /* @__PURE__ */ make(archive) // a card's story manager (side.tsx)
 export const Card = /* @__PURE__ */ make(tavernCard) // custom: a card page's tab icon (shell.tsx)
 export const Chat = /* @__PURE__ */ make(messageCircle) // the reader's tab icon (shell.tsx)
+export const Chats = /* @__PURE__ */ make(messagesSquare) // the free-chat space (#352): its shelf entry, its tabs
+export const Compare = /* @__PURE__ */ make(columns2) // a free chat's versions side by side (chat-compare.tsx)
 export const Template = /* @__PURE__ */ make(braces)
 export const Package = /* @__PURE__ */ make(pkg)
 export const User = /* @__PURE__ */ make(user)
