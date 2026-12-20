@@ -166,6 +166,8 @@
   --gap-item: calc(var(--line-prose) * 0.5);
   --measure: 42rem; /* the prose column at its narrowest; on the canvas it widens with the stage card (shell.css) */
   --measure-max: 54rem; /* and no wider than this */
+  --measure-agent: 62rem; /* wide column cap for Agent mode (Markdown, code blocks, diffs) */
+  --chat-measure: var(--measure); /* active free-chat column width (chat.css overrides per mode & viewport) */
   --topbar: 48px; /* a page's own head on a phone (inspector.css), under the safe area */
   --bar-p: 0; /* a pre-check bar's probability and its two thresholds (inspector.tsx sets them on the bar) */
   --bar-lo: 0;

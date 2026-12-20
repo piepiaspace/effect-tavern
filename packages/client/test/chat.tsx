@@ -7,7 +7,18 @@ import { registry } from "../src/atom.ts"
 import { read } from "../src/bridge.ts"
 import { deleteChats, newChat, openChat } from "../src/chat-pages.ts"
 import { ChatPage } from "../src/chat-reader.tsx"
-import { failure, held, lines, lost, outgoing, reattach, run, running, setLine } from "../src/chat-state.ts"
+import {
+  draftSettings,
+  failure,
+  held,
+  lines,
+  lost,
+  outgoing,
+  reattach,
+  run,
+  running,
+  setLine,
+} from "../src/chat-state.ts"
 import { calls, listChats, patchChat } from "../src/chat-wire.ts"
 import { Shell } from "../src/shell.tsx"
 import { Home } from "../src/home.tsx"
@@ -16,7 +27,7 @@ import { close } from "../src/pages.ts"
 import { personas } from "../src/library.ts"
 import { req } from "../src/route.ts"
 import { putPersona } from "../src/wire.ts"
-import { homeDrafts, page, tabs } from "../src/tab-state.ts"
+import { activeOf, homeDrafts, page, tabs } from "../src/tab-state.ts"
 import { runBrowserFixture } from "./fixture-runner.ts"
 import { due, quiet, tracked, until } from "./settle.ts"
 import "../src/app.css"
@@ -170,9 +181,14 @@ runBrowserFixture(async ({ check, post }) => {
   registry.set(failure, null)
   await quiet()
   const width = () => document.querySelector(".chat-main")!.getBoundingClientRect().width
+  const modeBadge = () => document.querySelector<HTMLElement>(".chat-head .chat-mode-badge")
   check(
-    button(t("chat.runSettings"))?.textContent?.includes(t("chat.mode.agent")),
-    "header shows the active mode after sending",
+    modeBadge()?.tagName === "SPAN" &&
+      modeBadge()?.getAttribute("data-mode") === "agent" &&
+      modeBadge()?.getAttribute("aria-label") === t("chat.mode.agent") &&
+      !modeBadge()?.textContent?.trim() &&
+      !button(t("chat.runSettings"))?.textContent?.trim(),
+    "header shows active mode as a read-only icon badge beside run settings after sending",
   )
   const before = width()
   check(!document.querySelector(".chat-settings-body"), "the conversation starts without settings")
@@ -192,22 +208,14 @@ runBrowserFixture(async ({ check, post }) => {
   }
   const auto = () => document.querySelector<HTMLElement>(`[aria-label="${t("chat.set.autoApply")}"]`)
   check(
-    modes()[1].getAttribute("aria-checked") === "true" && !button(t("chat.set.stop")) && !button(t("chat.set.system")),
-    "assistant isolates literary controls",
+    modes()[1].getAttribute("aria-checked") === "true" &&
+      modes()[0].disabled &&
+      !modes()[1].disabled &&
+      !button(t("chat.set.stop")) &&
+      !button(t("chat.set.system")),
+    "assistant isolates literary controls and locks the inactive mode tab",
   )
   await editText(t("chat.set.agentPrompt"), "Try another voice")
-  modes()[0].click()
-  await quiet()
-  check(
-    button(t("chat.set.pack")) && button(t("chat.set.hat")) && !auto() && !button(t("chat.set.agentPrompt")),
-    "playground has writing tools only",
-  )
-  await editText(t("chat.set.system"), "Literary voice")
-  await editText(t("chat.set.stop"), "<|im_end|>\n<|eot_id|>")
-  check(
-    registry.get(held)?.settings.sampling?.stopSequences?.join("\n") === "<|im_end|>\n<|eot_id|>",
-    "model delimiters stay literal",
-  )
   await resize(390)
   await quiet()
   check(
@@ -217,16 +225,13 @@ runBrowserFixture(async ({ check, post }) => {
   )
   button(t("chat.runSettings"))!.click()
   await quiet()
-  modes()[1].click()
-  await quiet()
   const settings = registry.get(held)?.settings
   check(
     settings?.mode === "agent" &&
       settings.agentPrompt === "Try another voice" &&
-      settings.systemPrompt === "Literary voice" &&
       !settings.autoApply &&
       !button(t("chat.set.pack")),
-    "separate prompts survive a mode switch",
+    "agent prompt persists and mode stays locked",
   )
   auto()!.click()
   await quiet()
@@ -245,14 +250,38 @@ runBrowserFixture(async ({ check, post }) => {
     "new chat keeps only saved history in the list",
   )
   check(
-    button(t("chat.runSettings"))?.textContent?.includes(t("chat.mode.playground")) &&
+    modeBadge()?.getAttribute("data-mode") === "playground" &&
+      modeBadge()?.getAttribute("aria-label") === t("chat.mode.playground") &&
+      !modeBadge()?.textContent?.trim() &&
+      !button(t("chat.runSettings"))?.textContent?.trim() &&
       !document.querySelector(".chat-flow .chat-mode"),
-    "draft mode is shown in the header only",
+    "draft mode is shown in the header as a read-only icon badge only",
   )
   check(newKey()?.offsetWidth, "new chat remains accessible on a draft")
   newKey()!.click()
   await quiet()
   check(document.activeElement === document.querySelector(".chat-composer textarea"), "new chat focuses an empty draft")
+  button(t("chat.runSettings"))!.click()
+  await quiet()
+  check(
+    !modes()[0].disabled &&
+      !modes()[1].disabled &&
+      button(t("chat.set.pack")) &&
+      button(t("chat.set.hat")) &&
+      !auto() &&
+      !button(t("chat.set.agentPrompt")),
+    "draft allows choosing mode and shows playground controls",
+  )
+  await editText(t("chat.set.system"), "Literary voice")
+  await editText(t("chat.set.stop"), "<|im_end|>\n<|eot_id|>")
+  check(
+    registry.get(draftSettings)[activeOf(registry.get(tabs)).id]?.sampling?.stopSequences?.join("\n") ===
+      "<|im_end|>\n<|eot_id|>",
+    "model delimiters stay literal",
+  )
+  document.querySelector<HTMLButtonElement>(`.side-drawer [aria-label="${t("common.close")}"]`)!.click()
+  await until(() => !document.querySelector(".side-drawer"))
+  await quiet()
   holdRead = `/api/chats/${id}`
   const pending = openChat(id)
   check(await until(() => document.querySelector(".chat-flow[aria-busy=true]")), "loading an existing chat")

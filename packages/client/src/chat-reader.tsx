@@ -38,7 +38,7 @@ import { select } from "./tabs.ts"
 import { chatName } from "./chat-workspace.tsx"
 import { registry } from "./atom.ts"
 import { imeController } from "./ime.ts"
-import { Close, Down, Send, Sliders, Stop, Warning } from "./icons.tsx"
+import { Close, Down, Send, Sliders, Stop, Tool, Warning, Write } from "./icons.tsx"
 import { activeOf, homeDrafts, setHomeDraft, tabs } from "./tab-state.ts"
 import { Tip } from "./tooltip.tsx"
 import { wide } from "./viewport.ts"
@@ -155,10 +155,14 @@ export const ChatPage = () => {
   const failed = read(failure)
   const h = read(held)
   const drafts = read(draftSettings)
-  const modeLabel = () => {
-    if (!ready()) return ""
+  const mode = () => {
+    if (!ready()) return undefined
     const settings = target() === "draft" ? drafts()[activeOf(strip()).id] : h()?.settings
-    return t(settings?.mode === "agent" ? "chat.mode.agent" : "chat.mode.playground")
+    return settings?.mode === "agent" ? "agent" : "playground"
+  }
+  const modeLabel = () => {
+    const m = mode()
+    return m ? t(m === "agent" ? "chat.mode.agent" : "chat.mode.playground") : ""
   }
   const lv = read(live)
   const out = read(outgoing)
@@ -226,7 +230,7 @@ export const ChatPage = () => {
     void reached(() => (tab ? select(tab.id) : openStory(id)))
   }
   return (
-    <div class="chat-page" inert={activeOf(strip()).page !== "chat"}>
+    <div class="chat-page" data-mode={mode()} inert={activeOf(strip()).page !== "chat"}>
       <div class="chat-main">
         <header class="chat-head">
           <Show when={!wide()}>
@@ -246,18 +250,33 @@ export const ChatPage = () => {
               )}
             </Show>
           </h1>
-          <Tip
-            label={t("chat.runSettings")}
-            aria-description={modeLabel()}
-            class="btn sm ghost chat-settings-key"
-            disabled={!ready()}
-            aria-haspopup="dialog"
-            aria-expanded={panel() ? "true" : "false"}
-            onClick={() => setPanel(!panel())}
-          >
-            {modeLabel()}
-            <Sliders aria-hidden="true" />
-          </Tip>
+          <div class="chat-head-keys">
+            <Show when={mode()}>
+              {(m) => (
+                <span
+                  class="chat-mode-badge"
+                  data-mode={m()}
+                  data-tip={modeLabel()}
+                  role="img"
+                  aria-label={modeLabel()}
+                >
+                  <Show when={m() === "agent"} fallback={<Write aria-hidden="true" />}>
+                    <Tool aria-hidden="true" />
+                  </Show>
+                </span>
+              )}
+            </Show>
+            <Tip
+              label={t("chat.runSettings")}
+              class="icon sm chat-settings-key"
+              disabled={!ready()}
+              aria-haspopup="dialog"
+              aria-expanded={panel() ? "true" : "false"}
+              onClick={() => setPanel(!panel())}
+            >
+              <Sliders aria-hidden="true" />
+            </Tip>
+          </div>
         </header>
         <Show when={ready() && h()?.grant}>
           {(grant) => (
