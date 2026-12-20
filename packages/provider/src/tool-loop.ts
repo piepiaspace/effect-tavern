@@ -1,0 +1,463 @@
+// The tool loop (#352): the one execution core of every multi-step native tool run, RP's offstage stages and free chat
+// alike. Each step is one streamed request (tool-step.ts); the loop tells what streams, runs the calls the model made in
+// order under the caller's authorization, and reads every result back to the model in the next request. Tools operate
+// on caller-owned staging; completion validates that staging but never commits it: persistence belongs to the runtime.
+import type { ToolSet } from "ai"
+import { Effect, Option, Queue, Stream } from "effect"
+import {
+  ApprovalHandlerRef,
+  approvalId,
+  type PendingApproval,
+  type ToolAuthorization,
+  type ToolCallRequest,
+} from "./approval.ts"
+import { cacheFor, zoned, zoneOf } from "./cache.ts"
+import {
+  contentFilterMessage,
+  effectiveOptions,
+  settings,
+  upstreamOutputError,
+  wireForModel,
+  type Message,
+  type Model,
+} from "./call.ts"
+import type { Usage } from "./fault.ts"
+import { checkProtocolCompatibility } from "./protocol.ts"
+import {
+  ToolLoopError,
+  type LoopStep,
+  type ToolLoopOptions,
+  type StepCall,
+  type ToolCallStatus,
+  type ToolLoopEvent,
+  type ToolLoopOutcome,
+  type ToolTrace,
+} from "./tool-events.ts"
+import { streamStep, type StepToolCall } from "./tool-step.ts"
+import { runTool, type ToolResult } from "./tools.ts"
+
+const zero = (): Usage => ({ input: 0, output: 0, cacheRead: 0, cacheWrite: 0 })
+const error = (code: string, message: string): ToolResult => ({ ok: false, code, message })
+// Canonical keys make retries insensitive to JSON object member order.
+const canonical = (value: unknown): string =>
+  JSON.stringify(value, (_, v) =>
+    v && typeof v === "object" && !Array.isArray(v)
+      ? Object.fromEntries(
+          Object.keys(v)
+            .sort()
+            .map((k) => [k, v[k]]),
+        )
+      : v,
+  )
+const copy = <T>(value: T): T => structuredClone(value)
+const ALLOW: ToolAuthorization = { kind: "allow" }
+
+/** The run as a stream of its events, ending on `done`. Interrupting it aborts the request in flight; it never stalls on
+ *  a tool, an approval or a stopped stream. Each run gets a fresh result cache. */
+export const runToolLoop = (
+  model: Model,
+  initial: readonly Message[],
+  options: ToolLoopOptions,
+): Stream.Stream<ToolLoopEvent, ToolLoopError> =>
+  Stream.callback<ToolLoopEvent, ToolLoopError>(
+    (queue) =>
+      loop(model, initial, options, (event) => void Queue.offerUnsafe(queue, event)).pipe(
+        Effect.matchCause({
+          onSuccess: (outcome) => {
+            Queue.offerUnsafe(queue, { kind: "done", outcome })
+            Queue.endUnsafe(queue)
+          },
+          onFailure: (cause) => void Queue.failCauseUnsafe(queue, cause),
+        }),
+      ),
+    { bufferSize: Infinity },
+  )
+
+/** The outcome a run's stream ends on, each event handed to `onEvent` on the way. */
+export const drainToolLoop = (
+  events: Stream.Stream<ToolLoopEvent, ToolLoopError>,
+  onEvent?: (event: ToolLoopEvent) => void,
+): Effect.Effect<ToolLoopOutcome, ToolLoopError> =>
+  Effect.suspend(() => {
+    let outcome: ToolLoopOutcome | undefined
+    return events.pipe(
+      Stream.runForEach((event) =>
+        Effect.sync(() => {
+          onEvent?.(event)
+          if (event.kind === "done") outcome = event.outcome
+        }),
+      ),
+      // a run's stream ends on its done or fails: a stream that just ends is not one
+      Effect.flatMap(() =>
+        outcome
+          ? Effect.succeed(outcome)
+          : Effect.fail(
+              new ToolLoopError({
+                message: "not a tool loop: its events ended without an outcome",
+                trace: [],
+                usage: zero(),
+              }),
+            ),
+      ),
+    )
+  })
+
+const loop = (
+  model: Model,
+  initial: readonly Message[],
+  options: ToolLoopOptions,
+  emit: (event: ToolLoopEvent) => void,
+): Effect.Effect<ToolLoopOutcome, ToolLoopError> =>
+  Effect.suspend(() => {
+    const trace: LoopStep[] = []
+    const total = zero()
+    const { budget, stop } = options
+    const completion = options.completion ?? { text: true }
+    const names = Object.keys(options.tools)
+    const exhausted = (reason: "steps" | "output_tokens" | "timeout"): ToolLoopOutcome => ({
+      status: "budget_exhausted",
+      reason,
+      trace,
+      usage: total,
+    })
+    const completed = (value: unknown): ToolLoopOutcome => ({ status: "completed", value, trace, usage: total })
+    const stopped = (): ToolLoopOutcome => ({ status: "stopped", trace, usage: total })
+    const fail = (cause: unknown) =>
+      new ToolLoopError({
+        message: cause instanceof Error ? cause.message : String(cause),
+        trace,
+        usage: total,
+        cause,
+      })
+    // Calls the model opened that no tool-end closed yet: whatever ends the run closes them, unrun.
+    const open = new Map<string, { step: LoopStep; name: string; input?: unknown }>()
+    const close = (step: LoopStep, t: ToolTrace) => {
+      open.delete(t.toolCallId)
+      step.calls.push(t)
+      emit({ kind: "tool-end", step: step.index, trace: t })
+    }
+    const settle = (o: ToolLoopOutcome): ToolLoopOutcome => {
+      const why = o.status === "stopped" ? "the run was stopped" : "the run ended before this call ran"
+      for (const [toolCallId, c] of open)
+        close(c.step, {
+          toolCallId,
+          name: c.name,
+          input: c.input,
+          result: error("aborted", why),
+          status: "aborted",
+          replayed: false,
+          ms: 0,
+        })
+      return o
+    }
+    // The run's stop as an abort signal for the request in flight and every tool's signal.
+    const halt = new AbortController()
+    const untilStop = <A, E>(effect: Effect.Effect<A, E>): Effect.Effect<Option.Option<A>, E> =>
+      stop
+        ? Effect.raceFirst(effect.pipe(Effect.map(Option.some)), stop.onStop.pipe(Effect.as(Option.none<A>())))
+        : effect.pipe(Effect.map(Option.some))
+    const timed = <T>(effect: Effect.Effect<T, ToolLoopError>, ms?: number) =>
+      ms !== undefined && Number.isSafeInteger(ms) && ms > 0
+        ? effect.pipe(Effect.timeoutOption(ms), Effect.map(Option.getOrElse(() => exhausted("timeout"))))
+        : effect
+    const attempt = Effect.gen(function* () {
+      const { eff, tools } = yield* Effect.try({
+        try: () => {
+          const eff = effectiveOptions(model, options.call ?? {})
+          const conflict = checkProtocolCompatibility(model, undefined, names, eff)[0]
+          if (conflict) throw new Error(conflict.message)
+          for (const [key, value] of Object.entries(budget))
+            if (value !== undefined && (!Number.isSafeInteger(value) || value <= 0))
+              throw new Error(`${key} must be a positive safe integer`)
+          if (!Number.isSafeInteger(budget.maxSteps) || budget.maxSteps <= 0) throw new Error("maxSteps is required")
+          if ("tool" in completion && !Object.hasOwn(options.tools, completion.tool))
+            throw new Error(`completion tool ${completion.tool} is not declared`)
+          const tools: ToolSet | undefined = names.length
+            ? Object.fromEntries(
+                names.map((name) => [
+                  name,
+                  { description: options.tools[name].description, inputSchema: options.tools[name].inputSchema },
+                ]),
+              )
+            : undefined
+          return { eff, tools }
+        },
+        catch: fail,
+      })
+      const modelId = (typeof model.model === "string" ? model.model : model.model.modelId) || undefined
+      // The loop's document: the caller's, then each step's reply and tool results. A step's request marks the end of
+      // the one before it (what that step wrote, read back now) and its own end (what the next step reads), so a
+      // vendor that caches by breakpoint reads the whole prefix every step; the caller's own marks stand before them.
+      // The last step marks only the first: no request follows it, so a write at its end would be paid for, never read.
+      const history: Message[] = [...initial]
+      const last = budget.maxSteps - 1
+      let sentEnd = -1
+      const marked = (index: number) =>
+        history.map((m, i) =>
+          i === sentEnd || (index < last && i === history.length - 1) ? zoned(m, zoneOf(m) ?? "prefix") : m,
+        )
+      // Every step sends the same tools and the same automatic tool choice. The tool definitions open every vendor's
+      // cached prefix (and Anthropic keys the messages' cache on tool_choice too), so a last step that dropped its
+      // probes or forced its choice would read nothing back, though it carries the whole grown history. A probe's result
+      // needs a later request to read it, and the last step has none: there a probe is refused, not run, and the step's
+      // own trailing message, after its last breakpoint, says so.
+      const probes = names.filter(
+        (name) => options.tools[name].probe && !("tool" in completion && name === completion.tool),
+      )
+      const closing: Message[] = probes.length
+        ? [
+            {
+              role: "user",
+              content: `This is the last step: ${probes.join(", ")} will not run, since nothing reads a result after it. ${
+                "tool" in completion ? `Call ${completion.tool} with your final result.` : "Answer in text."
+              }`,
+            },
+          ]
+        : []
+      const cache = new Map<string, { signature: string; result: ToolResult; status: ToolCallStatus }>()
+      const ceiling = budget.maxTotalOutputTokens ?? Infinity
+      let visible = 0
+
+      type Answered = { result: ToolResult; status: ToolCallStatus; replayed?: boolean }
+      /** A call the policy lets run, run: asked first when it says so, and cut by a stop. None: the run stopped. */
+      const permitted = (request: ToolCallRequest, index: number) =>
+        Effect.gen(function* () {
+          const verdict = options.authorize ? yield* options.authorize(request) : ALLOW
+          if (verdict.kind === "deny")
+            return Option.some<Answered>({ result: error("denied", verdict.reason), status: "denied" })
+          if (verdict.kind === "ask") {
+            const approval: PendingApproval = {
+              approvalId: approvalId(),
+              toolCallId: request.toolCallId,
+              toolName: request.name,
+              summary: verdict.summary,
+              input: copy(request.input),
+            }
+            emit({ kind: "approval", step: index, approval })
+            const handler = yield* ApprovalHandlerRef
+            const decided = yield* untilStop(handler.requestApproval(approval))
+            const said = Option.isNone(decided) ? "stopped" : decided.value.approved ? "approved" : "denied"
+            emit({ kind: "approval-resolved", step: index, approvalId: approval.approvalId, outcome: said })
+            if (Option.isNone(decided)) return Option.none<Answered>()
+            if (!decided.value.approved)
+              return Option.some<Answered>({
+                result: error("denied", decided.value.reason ?? "the user declined this call"),
+                status: "denied",
+              })
+          }
+          emit({ kind: "tool-start", step: index, toolCallId: request.toolCallId })
+          const ran = yield* untilStop(
+            runTool(options.tools[request.name], request.input, {
+              step: index,
+              maxSteps: budget.maxSteps,
+              toolCallId: request.toolCallId,
+              signal: halt.signal,
+            }).pipe(Effect.mapError(fail)),
+          )
+          if (Option.isNone(ran)) return Option.none<Answered>()
+          const result = options.rewriteResult
+            ? yield* options.rewriteResult(ran.value, request).pipe(Effect.mapError(fail))
+            : ran.value
+          return Option.some<Answered>({ result, status: result.ok ? "completed" : "failed" })
+        })
+
+      /** The calls of one step, in order, until one ends the run. */
+      const runCalls = (step: LoopStep, calls: readonly StepToolCall[]) => {
+        const index = step.index
+        let failedThisStep = false
+        let refusedProbe = false
+        const runCall = (call: StepToolCall, position: number) =>
+          Effect.gen(function* () {
+            if (stop?.stopped()) return stopped()
+            if (call.providerExecuted)
+              return yield* fail(new Error("provider-executed tools are not supported in a tool loop"))
+            const t0 = Date.now()
+            const signature = canonical([call.toolName, call.input])
+            const previous = cache.get(call.toolCallId)
+            const isFinish = "tool" in completion && completion.tool === call.toolName
+            const isTerminalOnly = isFinish && !completion.when
+            if (previous && previous.signature !== signature)
+              return yield* fail(new Error(`toolCallId ${call.toolCallId} was reused with different input`))
+            const request: ToolCallRequest = {
+              step: index,
+              toolCallId: call.toolCallId,
+              name: call.toolName,
+              input: call.input,
+            }
+            let answered: Answered
+            if (isFinish && (failedThisStep || (isTerminalOnly && position !== calls.length - 1))) {
+              answered = {
+                result: error(
+                  "completion_blocked",
+                  "Completion must be last, after successful preceding calls. Correct the errors and try again.",
+                ),
+                status: "failed",
+              }
+            } else if (index === last && probes.includes(call.toolName)) {
+              // a probe only reads: refused, it leaves the work whole, so it does not block a completion after it
+              refusedProbe = true
+              answered = {
+                result: error("last_step", `${call.toolName} does not run on the last step: nothing reads its result.`),
+                status: "failed",
+              }
+            } else if (previous && Object.hasOwn(options.tools, call.toolName)) {
+              answered = { result: copy(previous.result), status: previous.status, replayed: true }
+            } else if (call.invalid) {
+              answered = {
+                result: error(
+                  "invalid_tool_call",
+                  call.error instanceof Error ? call.error.message : String(call.error),
+                ),
+                status: "failed",
+              }
+            } else if (!Object.hasOwn(options.tools, call.toolName)) {
+              answered = { result: error("unknown_tool", `Unknown tool: ${call.toolName}`), status: "failed" }
+            } else {
+              const ran = yield* permitted(request, index)
+              if (Option.isNone(ran)) return stopped()
+              answered = ran.value
+            }
+            // Require JSON data and detach from mutable staging before caching or retaining a trace.
+            const result = JSON.parse(JSON.stringify(answered.result)) as ToolResult
+            if (!result || typeof result.ok !== "boolean")
+              return yield* fail(new Error("tool returned an invalid result"))
+            if (!previous) cache.set(call.toolCallId, { signature, result: copy(result), status: answered.status })
+            failedThisStep ||= !result.ok && !refusedProbe
+            refusedProbe = false
+            close(step, {
+              toolCallId: call.toolCallId,
+              name: call.toolName,
+              input: copy(call.input),
+              result,
+              status: answered.status,
+              replayed: answered.replayed ?? false,
+              ms: Date.now() - t0,
+            })
+            const wire = result.ok
+              ? { ok: true, value: result.value }
+              : { ok: false, code: result.code, message: result.message }
+            history.push({
+              role: "tool",
+              content: [
+                {
+                  type: "tool-result",
+                  toolCallId: call.toolCallId,
+                  toolName: call.toolName,
+                  output: {
+                    type: result.ok ? "text" : "error-text",
+                    value: JSON.stringify({ ...wire, hint: result.hint }),
+                  },
+                },
+              ],
+            })
+            return isFinish && result.ok && (!completion.when || completion.when(result.value))
+              ? completed(result.value)
+              : undefined
+          })
+        let position = 0
+        let ended: ToolLoopOutcome | undefined
+        return Effect.whileLoop({
+          while: () => ended === undefined && position < calls.length,
+          body: () => runCall(calls[position], position),
+          step: (o) => {
+            ended = o
+            position++
+          },
+        }).pipe(Effect.map(() => ended))
+      }
+
+      const runStep = (index: number) =>
+        Effect.gen(function* () {
+          const sent = yield* cacheFor(model, [...marked(index), ...(index === last ? closing : [])], options.call)
+          const messages = yield* Effect.try({ try: () => wireForModel(model, sent.messages), catch: fail })
+          sentEnd = history.length - 1
+          const step: LoopStep = { index, messages, calls: [] }
+          trace.push(step)
+          emit({ kind: "step-start", step: index, messages })
+          const started = Date.now()
+          const streamed = yield* streamStep(
+            model,
+            index,
+            {
+              messages,
+              tools,
+              settings: {
+                ...settings(model.format, eff, modelId, sent.off),
+                maxOutputTokens: budget.maxOutputTokens ?? eff.maxOutputTokens,
+              },
+            },
+            (e) => {
+              if (e.kind === "tool-input") open.set(e.toolCallId, { step, name: e.name })
+              if (e.kind === "tool-call") open.set(e.toolCallId, { step, name: e.name, input: e.input })
+              emit(e)
+            },
+            halt.signal,
+          ).pipe(Effect.mapError(fail))
+          const used = streamed.usage
+          total.input += used.input
+          total.output += used.output
+          visible += Math.max(0, used.output - (used.reasoning ?? 0))
+          total.cacheRead += used.cacheRead
+          total.cacheWrite += used.cacheWrite
+          if (used.reasoning) total.reasoning = (total.reasoning ?? 0) + used.reasoning
+          const call: StepCall = {
+            messages,
+            response: streamed.response,
+            usage: used,
+            finishReason: streamed.finishReason,
+            ...(streamed.rawFinishReason !== undefined && { rawFinishReason: streamed.rawFinishReason }),
+            ms: Date.now() - started,
+          }
+          step.response = streamed.response
+          step.usage = used
+          step.finishReason = streamed.finishReason
+          step.ms = call.ms
+          emit({ kind: "step-end", step: index, call })
+          if (streamed.stopped) return stopped()
+          // The SDK answers invalid calls with tool messages of its own; ours replace them, one result per call. The
+          // assistant's text, reasoning, signatures and tool-call parts go back untouched.
+          history.push(...streamed.response.filter((m) => m.role !== "tool"))
+          const reason = streamed.finishReason
+          if (reason === "length" || visible > ceiling) return exhausted("output_tokens")
+          if (reason !== "stop" && reason !== "tool-calls")
+            return yield* fail(
+              upstreamOutputError(
+                reason === "content-filter"
+                  ? contentFilterMessage("reply", streamed.rawFinishReason)
+                  : `generation ended with ${reason}`,
+                modelId,
+                undefined,
+                used,
+                streamed.text || undefined,
+              ),
+            )
+          if (!streamed.toolCalls.length) {
+            if ("text" in completion) return completed(streamed.text)
+            history.push({
+              role: "user",
+              content: `The stage is incomplete. Call ${completion.tool} to finish after validating all required work.`,
+            })
+            return undefined
+          }
+          return yield* runCalls(step, streamed.toolCalls)
+        })
+
+      let ended: ToolLoopOutcome | undefined
+      yield* Effect.whileLoop({
+        while: () => ended === undefined && trace.length < budget.maxSteps && visible < ceiling,
+        body: () => (stop?.stopped() ? Effect.succeed(stopped()) : timed(runStep(trace.length), budget.stepTimeoutMs)),
+        step: (o) => {
+          ended = o
+        },
+      })
+      return ended ?? exhausted(trace.length === budget.maxSteps ? "steps" : "output_tokens")
+    })
+    const run = timed(attempt, budget.timeoutMs).pipe(Effect.map(settle))
+    // a stop aborts what is in flight; the run itself notices and ends stopped, so the watch never wins the race
+    return stop
+      ? Effect.raceFirst(
+          run,
+          stop.onStop.pipe(Effect.andThen(Effect.sync(() => halt.abort())), Effect.andThen(Effect.never)),
+        )
+      : run
+  })

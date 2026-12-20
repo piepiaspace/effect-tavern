@@ -6,7 +6,7 @@ import type { Message, Model } from "@effect-tavern/provider/src/call.ts"
 import { ModelError, type Usage } from "@effect-tavern/provider/src/fault.ts"
 import type { BoundDecision, Question } from "@effect-tavern/provider/src/decide.ts"
 import type { OnExchange } from "@effect-tavern/provider/src/exchange.ts"
-import type { StageOptions } from "@effect-tavern/provider/src/stage.ts"
+import type { ToolLoopOptions } from "@effect-tavern/provider/src/tool-events.ts"
 import { readFault } from "@effect-tavern/provider/src/fault.ts"
 import type { ConnectionError, NoModel } from "@effect-tavern/provider/src/providers.ts"
 import { Cause, Context, Effect, Option, Schema } from "effect"
@@ -105,7 +105,7 @@ export class ModelRouter extends Context.Service<
     readonly native: (
       slot: "lookup" | "direct" | "record",
       messages: (model: Model) => Message[],
-      options: StageOptions,
+      options: ToolLoopOptions,
       about?: CallAbout & { readonly extraUsage?: () => Usage; readonly resolved?: Model },
     ) => ReturnType<Calls["native"]>
   }

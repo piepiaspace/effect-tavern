@@ -10,8 +10,11 @@ import { Effect, Schema } from "effect"
 import { CallCadenceRef, zoned, type CacheMode, type CallCadence } from "../src/cache.ts"
 import type { Message } from "../src/call.ts"
 import { bind } from "../src/connection.ts"
-import { runStageTools, stageTool } from "../src/stage.ts"
+import { drainToolLoop, runToolLoop } from "../src/tool-loop.ts"
+import { loopTool } from "../src/tools.ts"
 import { anthropicCacheDouble, blocksOf, breakpointsOf } from "./anthropic-cache-double.ts"
+
+const settle = (...run: Parameters<typeof runToolLoop>) => drainToolLoop(runToolLoop(...run))
 
 const STEPS = 8
 const reference = Array.from(
@@ -45,16 +48,16 @@ const loop = (cadence: CallCadence, cache?: CacheMode) => {
     { fetch: wire.fetch },
   )
   return Effect.runPromise(
-    runStageTools(model, document, {
+    settle(model, document, {
       tools: {
         probe: {
-          ...stageTool(Schema.Struct({ key: Schema.String }), "Probe a key", async ({ key }) => ({
+          ...loopTool(Schema.Struct({ key: Schema.String }), "Probe a key", async ({ key }) => ({
             ok: true,
             value: `${key}: ${"the lamp by the door is lit; ".repeat(12)}`,
           })),
           probe: true,
         },
-        finish: stageTool(Schema.Struct({ summary: Schema.String }), "Finish", async ({ summary }) => ({
+        finish: loopTool(Schema.Struct({ summary: Schema.String }), "Finish", async ({ summary }) => ({
           ok: true,
           value: summary,
         })),

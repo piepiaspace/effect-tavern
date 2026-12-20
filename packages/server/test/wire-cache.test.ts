@@ -249,7 +249,7 @@ const kindOf = (c: { phase: string; body: string }) => {
 // What each call sends, per vendor and the connection's setting: the turn's stages are a session (the head takes the
 // connection's TTL, the history the short one), a dream's tool loop a burst, the background one-shots write nothing; a
 // wrapped narrate writes nothing; the connection's "off" beats everything; OpenAI-compatible caches on its own. A Code
-// Mode loop's step marks its own end, and after the first the end of the step before (provider stage.ts).
+// Mode loop's step marks its own end, and after the first the end of the step before (provider tool-loop.ts).
 const expected = (
   format: Format,
   setting: CacheMode | undefined,

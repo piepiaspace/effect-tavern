@@ -1,0 +1,223 @@
+// One model request of a tool loop (tool-loop.ts), streamed: its text and reasoning told as they arrive, each tool call
+// told when it opens and again when its arguments are whole, and what the request came to once it ends. A stop aborts
+// the request and the drain runs on to ai-sdk's `abort` part (drain.ts); what had streamed by then is the step's reply.
+import { streamText, type AssistantModelMessage, type ToolSet } from "ai"
+import { Effect } from "effect"
+import { observedError, replyText, usage, type Message, type Model, type Part } from "./call.ts"
+import { drain } from "./drain.ts"
+import type { Usage } from "./fault.ts"
+
+export type ProviderOptions = Record<string, Record<string, unknown>>
+/** What a step tells while it streams. `part`: the part's place in the step's reply, counted over text, reasoning and
+ *  tool calls in the order they open; a part is told only once it has something to show. */
+export type StepEvent =
+  | { readonly kind: "text"; readonly step: number; readonly part: number; readonly text: string }
+  /** `providerOptions`: the part's whole metadata so far (a signature, a Gemini thoughtSignature), whenever it changes. */
+  | {
+      readonly kind: "reasoning"
+      readonly step: number
+      readonly part: number
+      readonly text: string
+      readonly providerOptions?: ProviderOptions
+    }
+  /** The model opened a call; its arguments are still streaming. */
+  | {
+      readonly kind: "tool-input"
+      readonly step: number
+      readonly part: number
+      readonly toolCallId: string
+      readonly name: string
+    }
+  /** The call's arguments are whole (as parsed; an invalid call is answered by the loop, not run). */
+  | {
+      readonly kind: "tool-call"
+      readonly step: number
+      readonly part: number
+      readonly toolCallId: string
+      readonly name: string
+      readonly input: unknown
+    }
+
+export interface StepRequest {
+  readonly messages: Message[]
+  readonly tools: ToolSet | undefined
+  /** call.ts `settings`, with this step's output cap. */
+  readonly settings: Record<string, unknown>
+}
+
+export type StepToolCall = {
+  readonly toolCallId: string
+  readonly toolName: string
+  readonly input: unknown
+  readonly invalid?: boolean | undefined
+  readonly error?: unknown
+  readonly providerExecuted?: boolean | undefined
+}
+export interface Streamed {
+  /** The run's stop cut the request: `response` is what had streamed, `toolCalls` is empty, and the usage, which the provider never reported, counts zero. */
+  readonly stopped: boolean
+  readonly response: Message[]
+  readonly toolCalls: readonly StepToolCall[]
+  readonly finishReason: string
+  readonly rawFinishReason?: string | undefined
+  readonly usage: Usage
+  readonly text: string
+}
+
+type Live =
+  | { type: "text"; text: string }
+  | { type: "reasoning"; text: string; providerOptions?: ProviderOptions }
+  | { type: "tool-call"; toolCallId: string; toolName: string; input?: unknown }
+
+type AssistantPart = Exclude<AssistantModelMessage["content"], string>[number]
+const ZERO: Usage = { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 }
+
+/** The assistant message of what streamed before a stop: empty text, and a call whose arguments never closed, left out. */
+const cut = (parts: readonly Live[]): Message[] => {
+  const content: AssistantPart[] = []
+  for (const p of parts) {
+    if (p.type === "tool-call") {
+      if (p.input !== undefined)
+        content.push({ type: "tool-call", toolCallId: p.toolCallId, toolName: p.toolName, input: p.input })
+    } else if (p.type === "text") {
+      if (p.text !== "") content.push({ type: "text", text: p.text })
+    } else if (p.text !== "" || p.providerOptions)
+      content.push({
+        type: "reasoning",
+        text: p.text,
+        ...(p.providerOptions && { providerOptions: p.providerOptions as never }),
+      })
+  }
+  return content.length ? [{ role: "assistant", content }] : []
+}
+
+/** One request, streamed under `halt` (the run's stop) and the effect's own interruption, either of which aborts it. */
+export const streamStep = (
+  model: Model,
+  step: number,
+  request: StepRequest,
+  emit: (event: StepEvent) => void,
+  halt: AbortSignal,
+): Effect.Effect<Streamed, unknown> =>
+  Effect.tryPromise({
+    try: async (interrupt): Promise<Streamed> => {
+      const ac = new AbortController()
+      const abort = () => ac.abort()
+      interrupt.addEventListener("abort", abort, { once: true })
+      halt.addEventListener("abort", abort, { once: true })
+      if (halt.aborted) ac.abort()
+      const parts: Live[] = []
+      const at = new Map<string, number>() // stream block id → part
+      let partial = ""
+      let aborted = false
+      const stopped = (): Streamed => {
+        model.exchange?.finish(partial)
+        return {
+          stopped: true,
+          response: cut(parts),
+          toolCalls: [],
+          finishReason: "stopped",
+          usage: ZERO,
+          text: partial,
+        }
+      }
+      const open = (id: string, part: Live): number => {
+        const i = parts.push(part) - 1
+        at.set(id, i)
+        return i
+      }
+      const reasoning = (id: string, text: string, meta: ProviderOptions | undefined) => {
+        if (text === "" && !meta) return
+        const i = at.get(id) ?? open(id, { type: "reasoning", text: "" })
+        const p = parts[i] as Extract<Live, { type: "reasoning" }>
+        p.text += text
+        if (meta) p.providerOptions = { ...p.providerOptions, ...meta }
+        emit({ kind: "reasoning", step, part: i, text, ...(meta && { providerOptions: p.providerOptions }) })
+      }
+      const r = streamText({
+        model: model.model,
+        abortSignal: ac.signal,
+        // the failure reaches the drain as an error part; ai-sdk's default prints the whole error to the console
+        onError: () => {},
+        includeRawChunks: !!model.exchange,
+        maxRetries: 0, // a retry is an explicit new attempt, never hidden from the budget or the trace
+        messages: request.messages,
+        ...(request.tools && { tools: request.tools }),
+        ...request.settings,
+      })
+      let failure: unknown
+      try {
+        const failed = await drain(r.fullStream as AsyncIterable<Part>, {
+          error: (error, raw) => {
+            failure = observedError(error, model.exchange, partial, raw)
+            return true
+          },
+          part: (p) => {
+            switch (p.type) {
+              case "text-delta": {
+                if (p.text === "") return
+                const i = at.get(p.id) ?? open(p.id, { type: "text", text: "" })
+                ;(parts[i] as Extract<Live, { type: "text" }>).text += p.text
+                partial += p.text
+                return emit({ kind: "text", step, part: i, text: p.text })
+              }
+              case "reasoning-start":
+              case "reasoning-end":
+                return reasoning(p.id, "", p.providerMetadata)
+              case "reasoning-delta":
+                return reasoning(p.id, p.text, p.providerMetadata)
+              case "tool-input-start": {
+                const i = open(p.id, { type: "tool-call", toolCallId: p.id, toolName: p.toolName })
+                return emit({ kind: "tool-input", step, part: i, toolCallId: p.id, name: p.toolName })
+              }
+              case "tool-call": {
+                const known = at.get(p.toolCallId)
+                const i =
+                  known ?? open(p.toolCallId, { type: "tool-call", toolCallId: p.toolCallId, toolName: p.toolName })
+                if (known === undefined)
+                  emit({ kind: "tool-input", step, part: i, toolCallId: p.toolCallId, name: p.toolName })
+                ;(parts[i] as Extract<Live, { type: "tool-call" }>).input = p.input
+                return emit({
+                  kind: "tool-call",
+                  step,
+                  part: i,
+                  toolCallId: p.toolCallId,
+                  name: p.toolName,
+                  input: p.input,
+                })
+              }
+              case "abort":
+                aborted = true
+                return
+              default:
+                return
+            }
+          },
+        })
+        if (failed) throw failure
+        if (aborted) return stopped()
+        const [messages, toolCalls, finishReason, rawFinishReason, used] = await Promise.all([
+          r.responseMessages,
+          r.toolCalls,
+          r.finishReason,
+          r.rawFinishReason,
+          r.usage,
+        ])
+        model.exchange?.finish(replyText(messages))
+        return {
+          stopped: false,
+          response: messages,
+          toolCalls,
+          finishReason,
+          rawFinishReason,
+          usage: usage(used),
+          text: partial,
+        }
+      } catch (e) {
+        // a stop wins over whatever the abort it caused surfaced as
+        if (halt.aborted) return stopped()
+        throw failure ?? observedError(e, model.exchange, partial)
+      }
+    },
+    catch: (e) => e,
+  })

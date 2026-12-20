@@ -5,7 +5,10 @@ import { TestClock } from "effect/testing"
 import { MockLanguageModelV4 } from "ai/test"
 import { Cause, Effect, Exit, Fiber, Schema } from "effect"
 import type { Message, Model } from "../src/call.ts"
-import { runStageTools, stageTool, StageError, type StageOptions, type StageEvent } from "../src/stage.ts"
+import { streamOf } from "../src/fake.ts"
+import { ToolLoopError, type ToolLoopEvent, type ToolLoopOptions } from "../src/tool-events.ts"
+import { drainToolLoop, runToolLoop } from "../src/tool-loop.ts"
+import { loopTool } from "../src/tools.ts"
 
 const input: Message[] = [{ role: "user", content: "Do the work." }]
 const call = (id: string, name: string, args: unknown = {}) => ({
@@ -27,12 +30,12 @@ const script = (steps: Array<Response["content"] | ((r: Request) => Promise<Resp
     format: "openai-compatible",
     prefill: false,
     model: new MockLanguageModelV4({
-      doGenerate: async (r) => {
+      doStream: async (r) => {
         requests.push(r)
         const content = steps[n++]
         assert.ok(content, "unexpected extra generation")
-        if (typeof content === "function") return content(r)
-        return {
+        if (typeof content === "function") return streamOf(await content(r))
+        return streamOf({
           content,
           usage: tokens,
           warnings: [],
@@ -40,31 +43,34 @@ const script = (steps: Array<Response["content"] | ((r: Request) => Promise<Resp
             unified: content.some((p) => p.type === "tool-call") ? "tool-calls" : "stop",
             raw: undefined,
           },
-        }
+        })
       },
     }),
   }
   return { model, requests }
 }
 const empty = Schema.Struct({})
-const options = (): StageOptions => ({
-  tools: { finish: stageTool(empty, "Finish", async () => ({ ok: true, value: "done" })) },
+/** RP's stage shape over the loop: a named completion tool. */
+const loop = (m: Model, messages: Message[], o: ToolLoopOptions, onEvent?: (e: ToolLoopEvent) => void) =>
+  drainToolLoop(runToolLoop(m, messages, o), onEvent)
+const options = (): ToolLoopOptions => ({
+  tools: { finish: loopTool(empty, "Finish", async () => ({ ok: true, value: "done" })) },
   completion: { tool: "finish" },
   budget: { maxSteps: 4 },
 })
-const run = (m: Model, o: StageOptions) => Effect.runPromise(runStageTools(m, input, o))
+const run = (m: Model, o: ToolLoopOptions) => Effect.runPromise(loop(m, input, o))
 
 test("Ordered execution, explicit completion in the same step, and immutable results", async () => {
   const { model, requests } = script([[call("a", "add", { n: 1 }), call("b", "add", { n: 2 }), call("f", "finish")]])
   const order: number[] = []
   const o = options()
   o.tools = {
-    add: stageTool(Schema.Struct({ n: Schema.Int }), "Add", async ({ n }) => {
+    add: loopTool(Schema.Struct({ n: Schema.Int }), "Add", async ({ n }) => {
       await new Promise((resolve) => setTimeout(resolve, n === 1 ? 5 : 0))
       order.push(n)
       return { ok: true, value: order }
     }),
-    finish: stageTool(empty, "Finish", async () => ({ ok: true, value: [...order] })),
+    finish: loopTool(empty, "Finish", async () => ({ ok: true, value: [...order] })),
   }
   const out = await run(model, o)
   assert.equal(out.status, "completed")
@@ -80,7 +86,7 @@ test("Tool diagnostics stay in the trace while subsequent model requests receive
   const o = options()
   o.tools = {
     ...o.tools,
-    inspect: stageTool(empty, "Inspect", async () => ({ ok: true, value: "public-result", detail })),
+    inspect: loopTool(empty, "Inspect", async () => ({ ok: true, value: "public-result", detail })),
   }
   const out = await run(model, o)
   assert.equal(out.status, "completed")
@@ -99,8 +105,8 @@ test("Duplicate IDs replay only within this attempt", async () => {
   ])
   let count = 0
   const o = options()
-  o.tools = { ...o.tools, add: stageTool(empty, "Add", async () => ({ ok: true, value: ++count })) }
-  const effect = runStageTools(model, input, o)
+  o.tools = { ...o.tools, add: loopTool(empty, "Add", async () => ({ ok: true, value: ++count })) }
+  const effect = loop(model, input, o)
   const first = await Effect.runPromise(effect)
   assert.equal(first.trace[1].calls[0].replayed, true)
   assert.equal(count, 1)
@@ -118,7 +124,7 @@ test("Schema and domain errors become native tool results; a failed batch cannot
   const o = options()
   o.tools = {
     ...o.tools,
-    write: stageTool(Schema.Struct({ n: Schema.Int }), "Write", async ({ n }) => {
+    write: loopTool(Schema.Struct({ n: Schema.Int }), "Write", async ({ n }) => {
       count++
       return n < 0 ? { ok: false, code: "negative", message: "Must be positive" } : { ok: true, value: n }
     }),
@@ -136,8 +142,8 @@ test("Completion must be last; wrong ordering never invokes its validator", asyn
   const { model } = script([[call("f", "finish"), call("a", "read")], [call("f2", "finish")]])
   const o = options()
   o.tools = {
-    finish: stageTool(empty, "Finish", async () => ({ ok: true, value: ++finished })),
-    read: stageTool(empty, "Read", async () => ({ ok: true, value: "x" })),
+    finish: loopTool(empty, "Finish", async () => ({ ok: true, value: ++finished })),
+    read: loopTool(empty, "Read", async () => ({ ok: true, value: "x" })),
   }
   const out = await run(model, o)
   assert.equal(out.status, "completed")
@@ -149,17 +155,17 @@ test("Unexpected tool failures abort before subsequent effects and expose the tr
   const { model } = script([[call("read", "read")], [call("boom", "write"), call("f", "finish")]])
   const o = options()
   o.tools = {
-    read: stageTool(empty, "Read", async () => ({ ok: true, value: "evidence" })),
-    write: stageTool(empty, "Write", async () => {
+    read: loopTool(empty, "Read", async () => ({ ok: true, value: "evidence" })),
+    write: loopTool(empty, "Write", async () => {
       throw new Error("storage unavailable")
     }),
-    finish: stageTool(empty, "Finish", async () => {
+    finish: loopTool(empty, "Finish", async () => {
       finished = true
       return { ok: true, value: "done" }
     }),
   }
-  const err = await Effect.runPromise(Effect.flip(runStageTools(model, input, o)))
-  assert.ok(err instanceof StageError)
+  const err = await Effect.runPromise(Effect.flip(loop(model, input, o)))
+  assert.ok(err instanceof ToolLoopError)
   assert.match(err.message, /storage unavailable/)
   assert.deepEqual(err.trace[0].calls[0].result, { ok: true, value: "evidence" })
   assert.equal(finished, false)
@@ -170,7 +176,7 @@ test("A repeated ID with changed arguments is a protocol failure, never a second
   const o = options()
   o.tools = {
     ...o.tools,
-    read: stageTool(Schema.Struct({ n: Schema.Int }), "Read", async () => ({ ok: true, value: 0 })),
+    read: loopTool(Schema.Struct({ n: Schema.Int }), "Read", async () => ({ ok: true, value: 0 })),
   }
   await assert.rejects(run(model, o), /reused with different input/)
 })
@@ -186,7 +192,7 @@ test("Natural text completes read-only stages, never an explicit-finish stage", 
 test("Stage cumulative output budget stops execution without clamping requests; no hidden model retries", async () => {
   const { model, requests } = script([[call("a", "read")], [call("b", "read")]])
   const o = options()
-  o.tools = { ...o.tools, read: stageTool(empty, "Read", async () => ({ ok: true, value: 0 })) }
+  o.tools = { ...o.tools, read: loopTool(empty, "Read", async () => ({ ok: true, value: 0 })) }
   o.budget = { maxSteps: 5, maxOutputTokens: 8, maxTotalOutputTokens: 3 }
   const out = await run(model, o)
   assert.equal(out.status, "budget_exhausted")
@@ -210,7 +216,7 @@ test("Truncated generations never execute even an otherwise parseable mutation",
   const o = options()
   o.tools = {
     ...o.tools,
-    write: stageTool(empty, "Write", async () => {
+    write: loopTool(empty, "Write", async () => {
       executed = true
       return { ok: true, value: 0 }
     }),
@@ -247,8 +253,8 @@ it.effect.each([
       )
       const o = options()
       o.budget = { maxSteps: 3, timeoutMs, stepTimeoutMs }
-      o.tools = { ...o.tools, slow: stageTool(empty, "Slow", async (_, c) => slow(c.signal)) }
-      const fiber = yield* runStageTools(model, input, o).pipe(Effect.forkChild)
+      o.tools = { ...o.tools, slow: loopTool(empty, "Slow", async (_, c) => slow(c.signal)) }
+      const fiber = yield* loop(model, input, o).pipe(Effect.forkChild)
       yield* Effect.promise(() => entered.promise)
       yield* TestClock.adjust(59_999)
       assert.equal(aborted, false)
@@ -265,19 +271,18 @@ it.effect("a tool that ignores abort and returns late changes nothing", () =>
   Effect.gen(function* () {
     const entered = Promise.withResolvers<void>()
     const release = Promise.withResolvers<void>()
-    const events: StageEvent[] = []
+    const events: ToolLoopEvent[] = []
     const { model } = script([[call("f", "finish")]])
     const o = options()
-    o.onEvent = (event) => events.push(event)
     o.budget.timeoutMs = 1000
     o.tools = {
-      finish: stageTool(empty, "Finish", async () => {
+      finish: loopTool(empty, "Finish", async () => {
         entered.resolve()
         await release.promise
         return { ok: true, value: "late" }
       }),
     }
-    const fiber = yield* runStageTools(model, input, o).pipe(Effect.forkChild)
+    const fiber = yield* loop(model, input, o, (event) => events.push(event)).pipe(Effect.forkChild)
     yield* Effect.promise(() => entered.promise)
     yield* TestClock.adjust(1000)
     const out = yield* Fiber.join(fiber)
@@ -285,20 +290,24 @@ it.effect("a tool that ignores abort and returns late changes nothing", () =>
     yield* Effect.promise(() => Bun.sleep(0))
     assert.equal(out.status, "budget_exhausted")
     if (out.status === "budget_exhausted") assert.equal(out.reason, "timeout")
-    assert.deepEqual(out.trace[0].calls, [])
+    // the call it cut is closed unrun, and nothing after the deadline is told
     assert.deepEqual(
-      events.map((e) => (e.kind === "end" ? e.status : e.kind)),
-      ["request", "response", "budget_exhausted"],
+      out.trace[0].calls.map((c) => [c.status, c.result.ok]),
+      [["aborted", false]],
+    )
+    assert.deepEqual(
+      events.map((e) => (e.kind === "done" ? e.outcome.status : e.kind)),
+      ["step-start", "tool-input", "tool-call", "step-end", "tool-start", "tool-end", "budget_exhausted"],
     )
   }),
 )
 
-test("Effect interruption remains interruption; it aborts fetch and emits a cancellation trace", async () => {
+test("Effect interruption remains interruption: it aborts fetch and tells no outcome", async () => {
   let entered!: () => void
   const ready = new Promise<void>((resolve) => {
     entered = resolve
   })
-  const events: StageEvent[] = []
+  const events: ToolLoopEvent[] = []
   let aborted = false
   const { model } = script([
     async (r) =>
@@ -314,22 +323,21 @@ test("Effect interruption remains interruption; it aborts fetch and emits a canc
         entered()
       }),
   ])
-  const fiber = Effect.runFork(runStageTools(model, input, { ...options(), onEvent: (e) => events.push(e) }))
+  const fiber = Effect.runFork(loop(model, input, options(), (e) => events.push(e)))
   await ready
   await Effect.runPromise(Fiber.interrupt(fiber))
   const exit = await Effect.runPromise(Fiber.await(fiber))
   assert.ok(Exit.isFailure(exit) && exit.cause.reasons.some(Cause.isInterruptReason))
   await new Promise((resolve) => setTimeout(resolve, 0))
   assert.equal(aborted, true)
-  assert.ok(events.some((e) => e.kind === "end" && e.status === "cancelled"))
+  assert.ok(events.some((e) => e.kind === "step-start"))
+  assert.ok(!events.some((e) => e.kind === "done"))
 })
 
 test("Configuration errors carry a typed stage error before making a request", async () => {
   const { model, requests } = script([])
-  const err = await Effect.runPromise(
-    Effect.flip(runStageTools(model, input, { ...options(), budget: { maxSteps: 0 } })),
-  )
-  assert.ok(err instanceof StageError)
+  const err = await Effect.runPromise(Effect.flip(loop(model, input, { ...options(), budget: { maxSteps: 0 } })))
+  assert.ok(err instanceof ToolLoopError)
   assert.match(err.message, /maxSteps/)
   assert.equal(requests.length, 0)
 })
@@ -361,7 +369,7 @@ test("Preserve signed reasoning metadata across tool steps even when historical 
     [call("f", "finish")],
   ])
   const o = options()
-  o.tools = { ...o.tools, read: stageTool(empty, "Read", async () => ({ ok: true, value: "evidence" })) }
+  o.tools = { ...o.tools, read: loopTool(empty, "Read", async () => ({ ok: true, value: "evidence" })) }
   await run({ ...model, reasoningBack: false }, o)
   const assistant = requests[1].prompt.find((m) => m.role === "assistant")
   assert.ok(assistant && assistant.role === "assistant")
@@ -371,9 +379,9 @@ test("Preserve signed reasoning metadata across tool steps even when historical 
 })
 
 test("a successful probe continues and a valid commit closes on the same tool call", async () => {
-  const o: StageOptions = {
+  const o: ToolLoopOptions = {
     tools: {
-      run_code: stageTool(Schema.Struct({ kind: Schema.String }), "Inspect or commit", async ({ kind }) => ({
+      run_code: loopTool(Schema.Struct({ kind: Schema.String }), "Inspect or commit", async ({ kind }) => ({
         ok: true,
         value: kind,
       })),
@@ -403,9 +411,13 @@ test("a successful probe continues and a valid commit closes on the same tool ca
   const closed = await run(committed.model, o)
   assert.equal(closed.status, "completed")
   assert.equal(committed.requests.length, 1)
+  // the call after the commit never runs: it closes unrun
   assert.deepEqual(
-    closed.trace[0].calls.map((c) => c.toolCallId),
-    ["commit-first"],
+    closed.trace[0].calls.map((c) => [c.toolCallId, c.status]),
+    [
+      ["commit-first", "completed"],
+      ["ignored", "aborted"],
+    ],
   )
 })
 
@@ -422,7 +434,7 @@ test("reasoning is reported in full but consumes no visible budget or implicit r
   ])
   const o = options()
   const seen: number[][] = []
-  const tool = stageTool(empty, "Read", async (_, ctx) => {
+  const tool = loopTool(empty, "Read", async (_, ctx) => {
     seen.push([ctx.step, ctx.maxSteps])
     return { ok: true, value: "ok" }
   })
@@ -448,8 +460,8 @@ test("the last request keeps every tool and the automatic choice, says its probe
     const { model, requests } = script([[call("p", "inspect")], [call("last", finish ? "settle" : "inspect")]])
     const out = await run(model, {
       tools: {
-        inspect: { ...stageTool(empty, "read", async () => ({ ok: true, value: ++probes })), probe: true },
-        settle: stageTool(empty, "settle", async () => ({ ok: true, value: "done" })),
+        inspect: { ...loopTool(empty, "read", async () => ({ ok: true, value: ++probes })), probe: true },
+        settle: loopTool(empty, "settle", async () => ({ ok: true, value: "done" })),
       },
       completion: { tool: "settle" },
       budget: { maxSteps: 2 },
@@ -479,7 +491,7 @@ test("the last request keeps every tool and the automatic choice, says its probe
   let probes = 0
   const { model, requests } = script([[call("only", "inspect")]])
   const out = await run(model, {
-    tools: { inspect: { ...stageTool(empty, "read", async () => ({ ok: true, value: ++probes })), probe: true } },
+    tools: { inspect: { ...loopTool(empty, "read", async () => ({ ok: true, value: ++probes })), probe: true } },
     completion: { text: true },
     budget: { maxSteps: 1 },
   })
@@ -492,8 +504,8 @@ test("a probe refused on the last step does not block the completion called afte
   const { model } = script([[call("p", "inspect")], [call("late", "inspect"), call("last", "settle")]])
   const out = await run(model, {
     tools: {
-      inspect: { ...stageTool(empty, "read", async () => ({ ok: true, value: 1 })), probe: true },
-      settle: stageTool(empty, "settle", async () => ({ ok: true, value: "done" })),
+      inspect: { ...loopTool(empty, "read", async () => ({ ok: true, value: 1 })), probe: true },
+      settle: loopTool(empty, "settle", async () => ({ ok: true, value: "done" })),
     },
     completion: { tool: "settle" },
     budget: { maxSteps: 2 },
@@ -507,13 +519,13 @@ it.effect("a new step gets a fresh timeout without resetting the whole deadline"
   Effect.gen(function* () {
     const waits = [0, 1].map(() => ({ entered: Promise.withResolvers<void>(), release: Promise.withResolvers<void>() }))
     const { model } = script([[call("a", "read")], [call("b", "finish")]])
-    const tool = stageTool(empty, "read", async (_, ctx) => {
+    const tool = loopTool(empty, "read", async (_, ctx) => {
       const w = waits[ctx.step]
       w.entered.resolve()
       await w.release.promise
       return { ok: true, value: ctx.step }
     })
-    const fiber = yield* runStageTools(model, input, {
+    const fiber = yield* loop(model, input, {
       tools: { read: tool, finish: tool },
       completion: { tool: "finish" },
       budget: { maxSteps: 2, stepTimeoutMs: 60000, timeoutMs: 90000 },
