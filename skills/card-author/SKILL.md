@@ -63,6 +63,8 @@ When editing an existing card or running Workshop tools (`compile` / `sort` / `r
 
 Copy the closest working template. In chat, use `cards.validate` for diagnostics, then pass the draft ID to `prompt.preview` and the `world.*` operations. Chat never runs views. The offline checks below run in the player's CLI.
 
+For a later turn, pass the `state`, `events` and (when present) `activeKnots` from `world.act` in `prompt.preview`'s `scene`. Add `scene.history` as turns with increasing `id`, optional `input` and required `prose`. The transcript replaces the opening. No previous action or lookup is replayed.
+
 - **[examples/starter.yaml](examples/starter.yaml)** — Zero-state, zero-view character card: `persona`, `fiction` character + voice samples, one standing `lore` premise, and a vivid opening.
 - **[examples/interlude.yaml](examples/interlude.yaml)** + **[interlude.scenario.yaml](examples/interlude.scenario.yaml)** — Off-camera world progression (zero views): observable `tide` (`x-authority: logic`) vs hidden `ink_case` (`x-hidden: true`), silent `wait` turns (`narrate: false`, `proseStatus: omitted`), selective `logic.act` `narrative` folded into `<world_interlude>`, and two-phase plan freeze across a `storybook` `when` divert.
 - **[examples/inline-strip.yaml](examples/inline-strip.yaml)** — `inline` status strip (`residency: latest`, `frame: { height: 112 }`) reading `state`, `x-bands` `meta.*`, and `logic.derive` alongside a `surface: composer` options theater.

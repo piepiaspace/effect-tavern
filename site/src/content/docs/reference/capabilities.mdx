@@ -22,17 +22,25 @@ Each step a turn runs can be called alone: compile a prompt, polish some prose, 
 | `dream` | Notes kept from new turns | Direct |
 | `divert` | Where a storybook goes after a scene | Decision model, for cues only |
 | `docs.search`, `docs.read`, `docs.list` | This manual and the card-author guide, searched in English or Chinese and read by section | None |
-| `cards.validate` | Check a whole card's schema, rules, initial world, code and lint findings. Views never run during validation | None |
-| `prompt.preview` | Preview the first narrate request by `card` or `draft` ID under the player's routing, hat and wire format. The result includes the source of each `pack` and `persona` selection and the estimated request `size` in tokens. The transcript ceiling applies only to recent history | None |
+| `cards.validate` | Check a whole card's schema, rules, initial world, code and lint findings. When logic compiles, `exports` lists its functions. Views never run during validation | None |
+| `prompt.preview` | Preview the narrate request at the opening or a given `scene` by `card` or `draft` ID under the player's routing, hat and wire format. The result includes the source of each `pack` and `persona` selection and the estimated request `size` in tokens. The transcript ceiling applies only to recent history | None |
 | `config.read` | Pass `{}` for the full routing and an index of providers, hats, packs and personas with revisions. Pass a nonempty `ids` array for just those settings in full, including a provider's models. Keys, header values and proxy addresses stay private | None |
 | `config.propose`, `config.apply` | A change of the routing, a hat, a provider (never its key), a pack or a persona: worked out as a diff with one line on why, then made under a receipt | None |
 | `receipts.list`, `receipts.undo` | The writes left with a receipt, each with what it changed; one put back | None |
-| `cards.list`, `cards.read` | List the shelf and recent drafts (in chat, this conversation's drafts). Read a shelved card with its revision by `card` ID or a draft as written by `draft` ID | None |
+| `cards.list`, `cards.read` | List the shelf and recent drafts (in chat, this conversation's drafts). Shelf entries list logic functions in `exports`. Older entries may omit it. Check the full card with `cards.validate` to find out. Read a shelved card with its revision by `card` ID or a draft as written by `draft` ID | None |
 | `cards.draft`, `cards.discard` | Check and save a new card or an edit as a draft for the workshop. Its author can revise or withdraw an unopened draft in the same conversation | None |
 
 `tavern capability --list` prints the same list from the program you run.
 
 In Agent chat, `catalog_inspect` gives a call's signature, declares its argument types under `types` and lists larger documents under `documents`. To see their fields, ask by name with `catalog_inspect({ names: ["Card", "Storybook"] })`.
+
+## Preview a later turn
+
+A card's `logic.act` returns the full `state` and optionally `events` and `narrative`. The host computes the patches. To inspect the next narrate request, copy the relevant fields from `world.act` into `prompt.preview`.
+
+Choose either `scene` or `opening`. Supply the full `scene.state` and optionally `events` and `activeKnots`. Supplied knots are used directly. Without them, pure diverts run from the start knots.
+
+`scene.history` replaces the greeting and defaults to an empty transcript. Give turns oldest first, for example `[{"id":7,"input":"Open the door","prose":"Outside, the snow had stopped."}]`. Each turn needs prose and a strictly increasing nonnegative integer ID. Preview skips past actions and does not reconstruct past lore deliveries, memories or model decisions.
 
 ## Over HTTP
 
@@ -62,9 +70,11 @@ A write names the revision it read the setting at, and each place it changes wit
 
 `GET /api/receipts` lists them, newest first, each with its changes and whether it can still be undone: a conversation's with `?conversation=<id>`, one setting's with `?target=hat/<id>` (or `provider/`, `pack/`, `persona/`, `card/`) or `?target=routing`. `POST /api/receipts/<id>/undo` puts the setting back as it was before the write, unless it has changed since: a later edit of yours stands. A setting keeps its newest 32 receipts, and they go when the setting is deleted. A deleted conversation leaves its receipts.
 
+Settings and draft edits address the same snapshot throughout a batch. Select array entries by ID or index and append in order with `/-`. The host rejects duplicate locations and overlapping parent and child paths.
+
 A draft leaves the shelf untouched. Give `cards.draft` a one-line `summary` and either the whole new `card` or an `edit` with `card`, `revision` and `set` (changes at JSON Pointers). Use the returned `draft.id` as `draft` in `prompt.preview` and the world calls. To revise it, pass `edit` with `draft` and `set` to `cards.draft`. The new ID replaces the old one. To withdraw it, pass `draft` to `cards.discard`.
 
-`GET /api/drafts` lists drafts. `GET /api/drafts/<id>` gives one whole, including any changes to a shelved card. `DELETE /api/drafts/<id>` drops an unopened draft. `POST /api/drafts/<id>/open` installs a new card under its own ID (or a fresh one if taken) or applies an edit under a receipt if the original card is unchanged. A conversation's drafts go with it. Outside conversations the tavern keeps the newest 32.
+`GET /api/drafts` lists drafts. `GET /api/drafts/<id>` gives one whole, including any changes to a shelved card. `DELETE /api/drafts/<id>` drops an unopened draft. `POST /api/drafts/<id>/open` installs a new card without a receipt under its own ID (or a fresh one if taken) or applies an edit under a receipt if the original card is unchanged. A conversation's drafts go with it. Outside conversations the tavern keeps the newest 32.
 
 ## On the command line
 
@@ -75,4 +85,4 @@ echo '{"prose":"His knuckles turned white on the latch as he pushed the door ope
 tavern capability narrate --file scene.json
 ```
 
-`polish` skips prose shorter than 200 characters by default; pass `"minLength": 0` when testing a single short sentence.
+`polish` skips prose shorter than 200 characters by default; pass `"minLength": 0` when testing a single short sentence. Echo detection requires at least three scenes in `recentProse`.
