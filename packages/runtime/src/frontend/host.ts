@@ -259,7 +259,8 @@ export const mountFrontendHost = (iframe: FrontendFrame, handlers: FrontendHostH
   const enqueueSnapshotTransition = (reason: SnapshotReason, snapshot: FrontendSnapshot) => {
     desiredDraft = snapshot.draft
     desiredStatus = snapshot.status
-    if (snapshot.composer !== undefined) desiredComposer = snapshot.composer
+    // A snapshot may predate the edit still waiting for this frame.
+    if (!dirtyComposer && snapshot.composer !== undefined) desiredComposer = snapshot.composer
     dirtyText = false
     const prev = pendingSnapshot?.snapshot ?? sentSnapshot
     // a snapshot sent afresh and not yet delivered stays afresh: the view has nothing a delta could be taken from

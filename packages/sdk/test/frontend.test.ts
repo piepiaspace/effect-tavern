@@ -315,6 +315,8 @@ test("randomized interleavings of snapshot, draft, draftText, status, composer, 
   // Explicit composer + resync check first
   wantComposer = { text: "new", note: "n" }
   host.pushComposer(wantComposer.text, wantComposer.note)
+  // A story snapshot captured before the edit can arrive in the same animation frame.
+  host.pushSnapshot("update", initial)
   await waitForState(
     { phase: wantPhase, draft: { runId: wantDraft.runId, text: wantDraft.text }, composer: wantComposer },
     "composer update",
