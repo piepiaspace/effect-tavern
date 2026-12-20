@@ -177,14 +177,9 @@ main.chat-flow {
   flex-direction: column;
   gap: var(--gap-turn);
 }
-.chat-composer {
-  .box {
-    max-width: var(--chat-measure);
-  }
-  .chat-draft-mode[aria-pressed="true"] {
-    color: var(--brand);
-    background: var(--alpha-1);
-  }
+.chat-composer .chat-draft-mode[aria-pressed="true"] {
+  color: var(--brand);
+  background: var(--alpha-1);
 }
 .chat-turn {
   display: flex;
