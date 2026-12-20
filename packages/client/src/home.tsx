@@ -2,7 +2,8 @@
 // mechanism, direct Workshop and Card management hairline cards, and a self-contained bottom input whose words the
 // mechanism answers as they are typed. Empty-shelf onboarding ("Add cards · Card workshop") stays visible until the
 // player has a card. Drafts are stored per home tab so opening "+" starts blank and switching back preserves unfinished
-// words. What a line sent from here opens is a free chat (#352), on the chat API that lands after this one.
+// words. A line sent from here (Send, ⌘↵) opens a free chat in one step (#352, chat-pages.ts `sendFirst`): the tab
+// lands on the chat's reader with the line drawn as sent, and the conversation exists once the server names it.
 import { createEffect, createSignal, onSettled, Show } from "solid-js"
 import { autosize } from "./autosize.ts"
 import { BrandLockup } from "./brand-lockup.tsx"
@@ -12,7 +13,10 @@ import { FIGURE_COUNT, FIGURE_ENTRIES, loadFigure, loadFigureIndex, peekFigure, 
 import type { HomeFigure } from "./home-figure.tsx"
 import { HomeMechanism } from "./home-mechanism.tsx"
 import { createMechanicalSound } from "./home-sound.ts"
-import { Change, Import, Next, Prev, Workshop } from "./icons.tsx"
+import { Change, Import, Next, Prev, Send, Workshop } from "./icons.tsx"
+import { sendFirst } from "./chat-pages.ts"
+import { imeController } from "./ime.ts"
+import { Tip } from "./tooltip.tsx"
 import { open, showCard } from "./pages.ts"
 import { openSettings } from "./settings-navigation.ts"
 import { cards, providers, routing } from "./library.ts"
@@ -48,6 +52,13 @@ export const Home = () => {
   const [figDir, setFigDir] = createSignal<"next" | "prev" | "none">("none")
   const [figure, setFigure] = createSignal<HomeFigure | null>(peekFigure(initialIndex) ?? null)
   const sound = createMechanicalSound()
+  const submit = (): boolean => {
+    const v = text()
+    if (!v.trim()) return false
+    void sendFirst({ text: v })
+    return true
+  }
+  const ime = imeController(submit)
   let box: HTMLTextAreaElement | undefined
   let loadSeq = 0
 
@@ -246,7 +257,19 @@ export const Home = () => {
                 setHomeDraft(tabId(), e.currentTarget.value)
                 setPulse((n) => n + 1)
               }}
+              onCompositionStart={ime.compositionStart}
+              onCompositionEnd={ime.compositionEnd}
+              onKeyDown={(e) => ime.keyDown(e)}
             />
+            <Tip
+              label={t("composer.send")}
+              shortcut="mod+enter"
+              class="send"
+              disabled={!text().trim()}
+              onClick={submit}
+            >
+              <Send />
+            </Tip>
           </div>
         </div>
       </div>

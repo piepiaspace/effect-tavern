@@ -11,11 +11,29 @@ import { childrenByParent } from "./reading-line.ts"
 import { openSettings, type Section } from "./settings-navigation.ts"
 import { turn } from "./turn.ts"
 import { isSettlingNode, stageNames, working } from "./turn-state.ts"
+import { analyze } from "./chat-pages.ts"
+import { stories } from "./library.ts"
+import { notify } from "./toast.ts"
+import { registry } from "./atom.ts"
+import type { NodeId } from "@effect-tavern/runtime/src/ids.ts"
 
 /** The button into the Settings section a failure's next step is in. */
 const Go = (props: { to: Section }) => (
   <button type="button" class="go" onClick={() => openSettings(props.to)}>
     {t(props.to === "routing" ? "app.goDefaultModel" : "app.goProviders")}
+  </button>
+)
+/** "Analyze in free chat" (#352): the failed node's evidence frozen into a conversation bound to it, opened beside. */
+export const Analyze = (props: { node: NodeId }) => (
+  <button
+    type="button"
+    class="btn sm ghost"
+    onClick={() => {
+      const story = registry.get(stories)?.current
+      if (story != null) void analyze(story, props.node).catch(() => notify.error(t("chat.incidentFailed")))
+    }}
+  >
+    {t("chat.incident")}
   </button>
 )
 export const Failed = (props: { error: Failure }) => (
@@ -67,8 +85,11 @@ export const Settlement = (props: { node: Node }) => {
               </Show>
             </p>
           </div>
-          <Show when={!byParent().get(props.node.id)?.length}>
-            <div class="btns">
+          <div class="btns">
+            <Show when={props.node.proseStatus === "failed"}>
+              <Analyze node={props.node.id} />
+            </Show>
+            <Show when={!byParent().get(props.node.id)?.length}>
               <button
                 type="button"
                 class="btn sm"
@@ -78,8 +99,8 @@ export const Settlement = (props: { node: Node }) => {
               >
                 {t("common.retry")}
               </button>
-            </div>
-          </Show>
+            </Show>
+          </div>
         </aside>
       </Show>
       <For each={postStages}>
@@ -99,6 +120,7 @@ export const Settlement = (props: { node: Node }) => {
                 </p>
               </div>
               <div class="btns">
+                <Analyze node={props.node.id} />
                 <button
                   type="button"
                   class="btn sm"

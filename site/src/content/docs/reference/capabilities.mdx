@@ -6,7 +6,7 @@ sidebar:
   label: Capabilities
 ---
 
-Each step a turn runs can be called alone: compile a prompt, polish some prose, settle an action in a card's world, keep notes over a history. So can the tavern's manual and its card checks. Another program sends the capability's input as JSON and gets its output back, the same shapes [the SDK](/reference/sdk/) takes and returns. Nothing is saved: no story, node or session is created or read.
+Each step a turn runs can be called alone: compile a prompt, polish some prose, settle an action in a card's world, keep notes over a history. So can the tavern's manual and its card checks. Another program sends the capability's input as JSON and gets its output back, the same shapes [the SDK](/reference/sdk/) takes and returns. Only a settings write or a card draft saves anything, and a write leaves a receipt ([below](#writes-and-receipts)); no story, node or session is created or read.
 
 ## What there is
 
@@ -24,6 +24,10 @@ Each step a turn runs can be called alone: compile a prompt, polish some prose, 
 | `docs.search`, `docs.read`, `docs.list` | This manual and the card-author guide, searched in English or Chinese and read by section | None |
 | `cards.validate` | A card checked whole as the shelf checks it before installing: schema, rules, initial world, its code, lint | None |
 | `prompt.preview` | The first narrate request an installed card would send, by the card's id | None |
+| `config.read` | The settings a diagnosis needs, each with its revision: the routing, the hats, the providers and their models. Keys, request headers and proxies are not in it | None |
+| `config.propose`, `config.apply` | A change of the routing, a hat, a provider (never its key), a pack or a persona: worked out as a diff with one line on why, then made under a receipt | None |
+| `receipts.list`, `receipts.undo` | The writes left with a receipt, each with what it changed; one put back | None |
+| `cards.read`, `cards.draft` | A shelved card with its revision; a new card or an edit of one, checked whole, kept as a draft for you to open in the workshop | None |
 
 `tavern capability --list` prints the same list from the program you run.
 
@@ -31,7 +35,7 @@ Each step a turn runs can be called alone: compile a prompt, polish some prose, 
 
 Send the input to `POST /api/capabilities/<name>` on a running tavern. The answer is the output as JSON. `narrate` answers with server-sent events instead: `delta` events as the prose is written, then one `output` (or `error`), then `end`.
 
-A call runs on the tavern's own models, through the routing set in the app. Add `?route=<stage>` to run every call on that stage's model, `?provider=<id>&model=<id>` to name a model the tavern lists, or `?cadence=oneshot|burst|session` to control prefix cache placement. API keys stay in the tavern: they are never sent or accepted. `world`, `prompt`, `docs` and `cards` need no model and work on a tavern with no connection at all. Card code in an input (`logic`) runs in the tavern's sandbox, under its limits.
+A call runs on the tavern's own models, through the routing set in the app. Add `?route=<stage>` to run every call on that stage's model, `?provider=<id>&model=<id>` to name a model the tavern lists, or `?cadence=oneshot|burst|session` to control prefix cache placement. API keys stay in the tavern: they are never sent or accepted. `world`, `prompt`, `docs`, `cards`, `config` and `receipts` need no model and work on a tavern with no connection at all. Card code in an input (`logic`) runs in the tavern's sandbox, under its limits.
 
 Closing the connection stops the call, along with its model request.
 
@@ -44,8 +48,18 @@ A failure is `{ code, message, capability }`:
 | `model-fault` | The model call failed; `fault` names how |
 | `sandbox-fault` | The card's code failed or ran past its limits |
 | `policy-conflict`, `missing-established-facts` | The input asks for something the capability will not do |
+| `denied` | A write would touch a key or a credential header: keys change in Settings only |
+| `conflict` | The setting changed since it was read, or since the write a receipt undoes (status `409`) |
 
 Any program can call, as long as it is not a web page. In a browser, only the tavern's own page may call, opened by a name the tavern answers to (see [Run and maintain](/reference/#run-and-maintain)). A page from any other site gets `403`, so it cannot spend your model credit.
+
+## Writes and receipts
+
+A write names the revision it read the setting at, and each place it changes with what it found there. A setting that has changed since is a `conflict`; nothing is overwritten. The tavern keeps the setting as it was and as it became, and leaves a receipt.
+
+`GET /api/receipts` lists them, newest first, each with its changes and whether it can still be undone: a conversation's with `?conversation=<id>`, one setting's with `?target=hat/<id>` (or `provider/`, `pack/`, `persona/`, `card/`) or `?target=routing`. `POST /api/receipts/<id>/undo` puts the setting back as it was before the write, unless it has changed since: a later edit of yours stands. A setting keeps its newest 32 receipts, and they go when the setting is deleted. A deleted conversation leaves its receipts.
+
+A card draft changes nothing on the shelf. `GET /api/drafts` lists them, and `GET /api/drafts/<id>` gives one whole, with what an edit changes on the shelved card. `POST /api/drafts/<id>/open` puts it on the shelf: a new card under its own id (or a fresh one if that id is taken by then), an edit over the card it was drafted from under a receipt, refused when that card has changed since. `DELETE /api/drafts/<id>` throws one away. A conversation's drafts go with it; of the drafts made outside a conversation, the newest 32 are kept.
 
 ## On the command line
 

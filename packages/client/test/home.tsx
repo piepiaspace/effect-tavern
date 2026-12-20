@@ -2,8 +2,8 @@ import { CardId } from "@effect-tavern/runtime/src/ids.ts"
 // Home page in a real browser (#209, #352): finalized rosette-04 emblem with no dev picker, empty-shelf onboarding
 // until a card exists, home input decoupled from Reader's .composer, mobile surfaces Workshop & Manage cards on the
 // home stage instead of inside the drawer, per-tab drafts stay isolated across home tabs and survive switching away and
-// back, desktop "+" auto-focuses the composer, the composer sends nothing (no card is built in; free chat lands on its
-// own API), and a player's card whose id is `_free-chat` shows in the Workshop and Settings -> Cards like any other.
+// back, desktop "+" auto-focuses the composer, the composer's Send waits for a line (what a line opens is test/chat.tsx's),
+// and a player's card whose id is `_free-chat` shows in the Workshop and Settings -> Cards like any other.
 import { render } from "@solidjs/web"
 import { Show } from "solid-js"
 import { read } from "../src/bridge.ts"
@@ -207,19 +207,20 @@ fixture.run(
     closeBtn.click()
     await until(() => document.querySelector(".import-card") === null)
 
-    // 5. The composer sends nothing: no send button, and ⌘↵ / Ctrl↵ leaves the line in place on home.
+    // 5. Send waits for a line: an empty box sends nothing, by the key or ⌘↵ (a line sent is test/chat.tsx's).
     registry.set(cards, [])
-    await quiet()
-    check(document.querySelector(".home-row button") === null, "home composer has no send button")
-    const asked = requests.length
-    box().value = "你好，测试一下"
+    box().value = ""
     box().dispatchEvent(new Event("input", { bubbles: true }))
+    await quiet()
+    const send = document.querySelector<HTMLButtonElement>(".home-row .send")
+    check(send?.disabled === true, "home's Send waits for a line")
+    const asked = requests.length
     for (const mod of [{ metaKey: true }, { ctrlKey: true }])
       box().dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true, ...mod }))
     await quiet()
     check(
-      registry.get(page) === "home" && box().value === "你好，测试一下" && requests.length === asked,
-      `the line stays in the home composer and nothing is requested (got ${requests.slice(asked).join(", ")})`,
+      registry.get(page) === "home" && requests.length === asked,
+      `an empty line stays home and asks nothing (got ${requests.slice(asked).join(", ")})`,
     )
     disposeShell()
 

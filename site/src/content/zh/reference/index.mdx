@@ -137,6 +137,8 @@ tavern play 1
 | --- | --- |
 | `tavern capability <名称>` | 从标准输入或 `--file` 读取 JSON 输入，打印 JSON 输出 |
 | `tavern capability --list` | 列出所有能力 |
+| `tavern receipts [--chat <id>] [--target <kind/id>]` | 按时间倒序列出[留下回执的修改](/zh/reference/capabilities/#修改与回执)，各带改动 |
+| `tavern receipts undo <id>` | 把设置恢复到那次修改之前，除非它之后又变过 |
 
 `narrate` 会边写边打印正文；加 `--jsonl` 每个事件输出一行 JSON，加 `--json` 只输出结果。`--route <阶段>` 让所有调用都用该阶段的模型，`--provider <id> --model <id>` 则用酒馆里已列出的某个模型。单独运行的能力不写提示缓存；`--cadence burst` 表示它的调用几分钟内还会再来，`--cadence session` 表示一轮接一轮地来，像应用自己的对话那样。
 

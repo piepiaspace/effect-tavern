@@ -1,0 +1,514 @@
+/* Free chat (#352): the sidebar's chat space and its entry on the shelf, the chat reader (turns, steps, tool calls, an
+   approval in place, versions side by side) and its Run settings beside it or in a drawer. Quiet by default: no boxes
+   around turns, tool calls as one line until opened, empty states airy. */
+
+/* The sidebar's third space shares the track's second place with a card's workspace. */
+.sidebar[data-layer="chat"] .side-track {
+  transform: translateX(-50%);
+}
+.side-track > :is(.pane.workspace, .pane.chat-space) {
+  grid-column: 2;
+  grid-row: 1;
+  &[hidden] {
+    display: none;
+  }
+}
+.chat-entry {
+  flex: none;
+  width: 100%;
+  min-height: var(--control);
+  padding: var(--space-1) var(--space-3);
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  text-align: left;
+  font-weight: 600;
+  svg {
+    width: var(--icon-sm);
+    height: var(--icon-sm);
+    color: var(--ink-2);
+  }
+  .title {
+    flex: 1;
+    min-width: 0;
+  }
+  .count {
+    font-size: var(--text-caption);
+    font-weight: 400;
+    font-variant-numeric: tabular-nums;
+    color: var(--ink-3);
+  }
+}
+.chat-space-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2);
+  padding: var(--space-1) var(--space-2) 0;
+  h1 {
+    margin: 0;
+  }
+}
+.story-list.chat-list {
+  max-height: none;
+  > li {
+    position: relative;
+    &:hover .acts,
+    &:focus-within .acts {
+      opacity: 1;
+    }
+  }
+  .story-row {
+    padding-right: calc(3 * var(--control-key) + var(--space-2));
+  }
+  .acts {
+    position: absolute;
+    top: var(--space-1);
+    right: var(--space-1);
+    display: flex;
+    gap: 0;
+    opacity: 0;
+    transition: opacity var(--dur-2) var(--ease);
+    @media (hover: none), (pointer: coarse) {
+      opacity: 1;
+    }
+    .icon {
+      width: var(--control-key);
+      height: var(--control-key);
+      color: var(--ink-3);
+    }
+  }
+  .tickbox {
+    flex: none;
+    width: 14px;
+    height: 14px;
+    border-radius: var(--radius-sm);
+    display: inline-grid;
+    place-items: center;
+    background: var(--surface-3);
+    box-shadow: inset 0 0 0 1.5px var(--line-strong);
+    color: var(--primary-ink);
+    svg {
+      width: 10px;
+      height: 10px;
+      opacity: 0;
+    }
+  }
+  [data-checked] .tickbox {
+    background: var(--primary);
+    box-shadow: none;
+    svg {
+      opacity: 1;
+    }
+  }
+}
+.chat-space.selecting .story-row {
+  padding-right: var(--space-2);
+}
+.chat-select-foot {
+  flex: none;
+  display: flex;
+  justify-content: space-between;
+  gap: var(--space-2);
+  margin-top: var(--space-1);
+}
+
+/* The page */
+.chat-page {
+  position: absolute;
+  inset: calc(var(--strip) + var(--safe-top)) 0 0;
+  z-index: 2;
+  display: flex;
+  background: var(--surface-1);
+  color: var(--ink);
+  @media (width >= 72rem) {
+    inset: 0;
+  }
+}
+.chat-main {
+  position: relative;
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  > .scroll {
+    flex: 1;
+    min-height: 0;
+    overflow: hidden auto;
+    overscroll-behavior: contain;
+  }
+}
+.chat-head {
+  flex: none;
+  height: var(--topbar);
+  padding: 0 max(var(--space-3), var(--safe-right)) 0 max(var(--space-5), var(--safe-left));
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  .title {
+    flex: 1;
+    min-width: 0;
+    margin: 0;
+    font-size: var(--text-body);
+    font-weight: 600;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .icon[aria-pressed="true"] {
+    color: var(--ink);
+    background: var(--ghost-hover);
+  }
+}
+main.chat-flow {
+  max-width: var(--measure);
+  width: 100%;
+  margin: 0 auto;
+  padding: var(--space-4) max(var(--space-5), var(--safe-right)) var(--space-6) max(var(--space-5), var(--safe-left));
+  display: flex;
+  flex-direction: column;
+  gap: var(--gap-turn);
+}
+.chat-turn {
+  display: flex;
+  flex-direction: column;
+  gap: var(--gap-item);
+  &.outgoing .said {
+    opacity: 0.72;
+  }
+  > .chat-fault {
+    margin: 0;
+    color: var(--ink-3);
+    font-size: var(--text-footnote);
+    &[role="alert"] {
+      color: var(--warn);
+    }
+  }
+  > .actions {
+    &:not(:hover, :focus-within) .acts {
+      opacity: 0;
+    }
+    @media (hover: none), (pointer: coarse) {
+      .acts {
+        opacity: 1;
+      }
+    }
+  }
+  .run-line {
+    flex: 1;
+    min-width: 0;
+    font-size: var(--text-caption);
+    color: var(--ink-3);
+    font-variant-numeric: tabular-nums;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+}
+.chat-think {
+  color: var(--ink-3);
+  font-size: var(--text-footnote);
+  > summary {
+    cursor: default;
+    width: fit-content;
+  }
+  .text {
+    margin-top: var(--space-1);
+    padding-left: var(--space-3);
+    white-space: pre-wrap;
+  }
+}
+.chat-tool {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  font-size: var(--text-footnote);
+  > .head {
+    align-self: flex-start;
+    max-width: 100%;
+    min-height: var(--control-sm);
+    padding: 0 var(--space-2);
+    border-radius: var(--radius-pill);
+    background: var(--alpha-1);
+    color: var(--ink-2);
+    display: inline-flex;
+    align-items: center;
+    gap: var(--space-1);
+    svg {
+      flex: none;
+      width: 12px;
+      height: 12px;
+    }
+    .name {
+      min-width: 0;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+      font-weight: 600;
+    }
+    .state,
+    .ms {
+      color: var(--ink-3);
+      font-variant-numeric: tabular-nums;
+    }
+    .caret {
+      transition: rotate var(--dur-2) var(--ease);
+    }
+    &[aria-expanded="true"] .caret {
+      rotate: 180deg;
+    }
+  }
+  &:is([data-status="failed"], [data-status="denied"]) > .head .state {
+    color: var(--warn);
+  }
+  &:is([data-status="input"], [data-status="called"], [data-status="running"]) > .head .state {
+    animation: pulse-dot 1.4s var(--ease-pulse) infinite;
+  }
+  > .body {
+    padding-left: var(--space-3);
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-1);
+    .label {
+      margin: 0;
+      color: var(--ink-3);
+      font-size: var(--text-caption);
+    }
+    .error {
+      margin: 0;
+      color: var(--warn);
+    }
+    .btn {
+      align-self: flex-start;
+    }
+  }
+}
+:is(.chat-tool, .chat-calls) .io {
+  margin: 0;
+  max-height: 24rem;
+  overflow: auto;
+  overscroll-behavior: contain;
+  padding: var(--space-2);
+  border-radius: var(--radius);
+  background: var(--alpha-1);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  font-size: var(--text-caption);
+  font-variant-numeric: tabular-nums;
+}
+.chat-ask {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  padding: var(--space-2) var(--space-3);
+  border-radius: var(--radius-card);
+  background: var(--warn-soft);
+  p {
+    margin: 0;
+  }
+  .what {
+    font-weight: 600;
+  }
+  .why {
+    color: var(--ink-2);
+    font-size: var(--text-footnote);
+  }
+  .row {
+    display: flex;
+    justify-content: flex-end;
+    gap: var(--space-1);
+  }
+}
+.chat-turn .editor-wrap {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  align-self: stretch;
+}
+
+/* Versions side by side: columns of their runs, then their replies; sideways one at a time on a narrow stage. */
+.chat-compare {
+  display: grid;
+  grid-auto-flow: column;
+  grid-auto-columns: minmax(16rem, 1fr);
+  gap: var(--space-5);
+  overflow-x: auto;
+  overscroll-behavior-x: contain;
+  scroll-snap-type: x mandatory;
+  padding-bottom: var(--space-2);
+  @container stage (width < 40rem) {
+    grid-auto-columns: 85%;
+  }
+}
+.version-col {
+  min-width: 0;
+  scroll-snap-align: start;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  &[aria-current] .pick {
+    color: var(--ink);
+    font-weight: 600;
+  }
+  .pick {
+    align-self: flex-start;
+    font-variant-numeric: tabular-nums;
+  }
+  .unrun {
+    margin: 0;
+    color: var(--ink-3);
+    font-size: var(--text-footnote);
+  }
+  .snap {
+    margin: 0;
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr);
+    gap: var(--space-half) var(--space-3);
+    font-size: var(--text-caption);
+    > div {
+      display: contents;
+    }
+    dt {
+      color: var(--ink-3);
+    }
+    dd {
+      margin: 0;
+      color: var(--ink-2);
+      overflow-wrap: anywhere;
+      font-variant-numeric: tabular-nums;
+      &.unsent {
+        color: var(--ink-3);
+      }
+    }
+    .differs :is(dt, dd) {
+      color: var(--ink);
+      font-weight: 600;
+    }
+  }
+  .reply {
+    font-size: var(--text-body);
+  }
+}
+
+/* Run settings: beside the conversation on a wide stage, the drawer's body on a narrow one. */
+.chat-settings {
+  flex: none;
+  width: 20rem;
+  overflow: hidden auto;
+  overscroll-behavior: contain;
+  background: var(--surface-2);
+}
+.chat-settings-body {
+  padding: 0 var(--space-4) var(--space-5);
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+  font-size: var(--text-footnote);
+}
+.chat-settings-head {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  height: var(--topbar);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  background: inherit;
+  h2 {
+    margin: 0;
+    font-size: var(--text-body);
+    font-weight: 600;
+  }
+}
+.chat-setting {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  > .lbl {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--space-2);
+    min-height: var(--control-sm);
+    color: var(--ink-2);
+    .falls {
+      color: var(--ink-3);
+      font-size: var(--text-caption);
+    }
+  }
+  .select {
+    width: 100%;
+  }
+}
+.chat-system {
+  width: 100%;
+  min-height: calc(3lh + 2 * var(--space-2));
+  padding: var(--space-2);
+  border-radius: var(--radius);
+  background: var(--surface-1);
+  box-shadow: inset 0 0 0 var(--hairline) var(--line);
+  &:focus {
+    box-shadow: inset 0 0 0 1px var(--ink-2);
+    outline: none;
+  }
+}
+.chat-groups {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-1) var(--space-3);
+  .tick {
+    display: inline-flex;
+    align-items: center;
+    gap: var(--space-1);
+  }
+}
+.chat-conflicts {
+  margin: 0;
+  padding: var(--space-2) var(--space-3);
+  list-style: "";
+  border-radius: var(--radius);
+  background: var(--warn-soft);
+  color: var(--warn);
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+}
+
+/* A turn's requests */
+.chat-calls .status-body {
+  overflow: hidden auto;
+  padding: var(--space-3) max(var(--space-5), var(--safe-right)) var(--space-6) max(var(--space-5), var(--safe-left));
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-5);
+  > .none {
+    margin: auto;
+    color: var(--ink-3);
+  }
+}
+.chat-call {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  h2 {
+    margin: 0;
+    display: flex;
+    align-items: baseline;
+    gap: var(--space-2);
+    font-size: var(--text-body);
+    .meta {
+      font-size: var(--text-caption);
+      font-weight: 400;
+      color: var(--ink-3);
+      font-variant-numeric: tabular-nums;
+    }
+  }
+  .error-line {
+    margin: 0;
+    color: var(--warn);
+  }
+  > details > summary {
+    color: var(--ink-2);
+    cursor: default;
+  }
+}

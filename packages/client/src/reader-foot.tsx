@@ -10,43 +10,55 @@ import { t } from "./i18n.ts"
 import { Close, Insert, Warning } from "./icons.tsx"
 import { dismiss } from "./story-events.ts"
 import { suggestions } from "./record.ts"
-import { Failed } from "./stage-failures.tsx"
+import { Analyze, Failed } from "./stage-failures.tsx"
 import { claimedNodeTheaters } from "./theater-blocks.tsx"
 import { turn } from "./turn.ts"
-import { draft, drafting, error, lost, stageNames, working } from "./turn-state.ts"
+import { draft, drafting, error, log, lost, stageNames, working } from "./turn-state.ts"
 
 /** A run that failed (its stage and why, dismissed by the player) or whose stream was lost (read again on retry). */
-export const RunFailure = (props: { readonly error: Failure | null; readonly lost?: boolean }) => (
-  <>
-    <Show when={props.error}>
-      {(e) => (
+export const RunFailure = (props: { readonly error: Failure | null; readonly lost?: boolean }) => {
+  const tree = read(log)
+  // the turn the run failed on, when it wrote one: what "analyze in free chat" binds the conversation to
+  const failedHead = () => {
+    const head = tree().head
+    const n = head === null ? undefined : tree().nodes.get(head)
+    return n && (n.proseStatus === "failed" || Object.values(n.stages ?? {}).some((s) => s?.status === "failed"))
+      ? n.id
+      : undefined
+  }
+  return (
+    <>
+      <Show when={props.error}>
+        {(e) => (
+          <div class="error" role="alert">
+            <Warning aria-hidden="true" />
+            <div class="body">
+              <Show when={e().phase}>{(p) => <span class="phase">{t(stageNames[p()])}</span>}</Show>
+              <span>
+                <Failed error={e()} />
+              </span>
+            </div>
+            <Show when={failedHead()}>{(n) => <Analyze node={n()} />}</Show>
+            <button type="button" class="icon" aria-label={t("common.dismiss")} onClick={dismiss}>
+              <Close />
+            </button>
+          </div>
+        )}
+      </Show>
+      <Show when={props.lost}>
         <div class="error" role="alert">
           <Warning aria-hidden="true" />
           <div class="body">
-            <Show when={e().phase}>{(p) => <span class="phase">{t(stageNames[p()])}</span>}</Show>
-            <span>
-              <Failed error={e()} />
-            </span>
+            <span>{t("app.connectionLost")}</span>
           </div>
-          <button type="button" class="icon" aria-label={t("common.dismiss")} onClick={dismiss}>
-            <Close />
+          <button type="button" class="btn sm" onClick={() => void turn.reconnect()}>
+            {t("common.retry")}
           </button>
         </div>
-      )}
-    </Show>
-    <Show when={props.lost}>
-      <div class="error" role="alert">
-        <Warning aria-hidden="true" />
-        <div class="body">
-          <span>{t("app.connectionLost")}</span>
-        </div>
-        <button type="button" class="btn sm" onClick={() => void turn.reconnect()}>
-          {t("common.retry")}
-        </button>
-      </div>
-    </Show>
-  </>
-)
+      </Show>
+    </>
+  )
+}
 
 /** The raised container of this turn's options: a row fills the composer, never sends. No head: the one raised card
  *  at the flow's end, numbered rows with the insert glyph, says what it is; the name is for the screen reader. */
