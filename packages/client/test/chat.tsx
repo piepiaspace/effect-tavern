@@ -405,6 +405,20 @@ runBrowserFixture(async ({ check, post }) => {
   firstLine.click()
   await quiet()
   check(document.activeElement === draft, "empty history points to the composer")
+  const draftModeKey = () => document.querySelector<HTMLButtonElement>(".chat-composer .chat-draft-mode")
+  check(draftModeKey()?.getAttribute("aria-pressed") === "false", "empty draft composer offers one-click mode toggle")
+  draftModeKey()!.click()
+  await quiet()
+  check(
+    draftModeKey()?.getAttribute("aria-pressed") === "true" && modeBadge()?.getAttribute("data-mode") === "agent",
+    "draft composer mode toggle switches to agent immediately",
+  )
+  button(t("chat.runSettings"))!.click()
+  await quiet()
+  check(
+    modes()[1].getAttribute("aria-checked") === "true" && !modes()[0].disabled && !modes()[1].disabled,
+    "draft run settings mirror agent mode and remain unlocked before first send",
+  )
   draft.value = "keep this draft"
   draft.dispatchEvent(new Event("input", { bubbles: true }))
   await quiet()
@@ -413,9 +427,26 @@ runBrowserFixture(async ({ check, post }) => {
     await until(() => document.querySelector(".outgoing .said")?.textContent === "keep this draft" && !draft.value),
     "send moves the line out of the editor immediately",
   )
+  check(
+    !draftModeKey() && modes()[0].disabled && document.querySelector<HTMLElement>(".chat-settings-body")?.inert,
+    "first-send flight locks draft mode toggle and settings drawer",
+  )
   send.resolve(Response.json({ code: "no-model", message: "No model" }, { status: 409 }))
   check(await until(() => registry.get(failure)?.code === "no-model"), "first send is refused")
-  check(draft.value === "keep this draft", "a refused first line is still editable")
+  check(
+    draft.value === "keep this draft" &&
+      modeBadge()?.getAttribute("data-mode") === "agent" &&
+      draftModeKey()?.getAttribute("aria-pressed") === "true" &&
+      !modes()[0].disabled &&
+      !document.querySelector<HTMLElement>(".chat-settings-body")?.inert,
+    "a preflight-refused agent draft restores text, preserves mode and unlocks switching",
+  )
+  modes()[0].click()
+  await quiet()
+  check(modeBadge()?.getAttribute("data-mode") === "playground", "refused draft can switch back to playground")
+  document.querySelector<HTMLButtonElement>(`.side-drawer [aria-label="${t("common.close")}"]`)!.click()
+  await until(() => !document.querySelector(".side-drawer"))
+  await quiet()
   const original = registry.get(tabs).active
   newKey()!.click()
   await quiet()

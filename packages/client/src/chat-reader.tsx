@@ -25,6 +25,7 @@ import {
   reattach,
   run,
   running,
+  setDraftSettings,
   setLine,
   stop,
 } from "./chat-state.ts"
@@ -49,7 +50,10 @@ const Composer = () => {
   const going = read(running)
   const typed = read(lines)
   const drafts = read(homeDrafts)
+  const settings = read(draftSettings)
   const tab = () => activeOf(strip())
+  const isDraft = () => tab().chat === "draft"
+  const assistant = () => settings()[tab().id]?.mode === "agent"
   // a conversation's unsent line is its own; a draft's is the tab's, the one Home keeps (a line typed there carries in)
   const text = () => {
     const { id, chat } = tab()
@@ -81,6 +85,18 @@ const Composer = () => {
     >
       <div class="box">
         <div class="row compose-input">
+          <Show when={isDraft() && !going()}>
+            <Tip
+              class="icon chat-draft-mode"
+              label={t(assistant() ? "chat.mode.toPlayground" : "chat.mode.toAgent")}
+              aria-pressed={assistant() ? "true" : "false"}
+              onClick={() => setDraftSettings(tab().id, { mode: assistant() ? "playground" : "agent" })}
+            >
+              <Show when={assistant()} fallback={<Write />}>
+                <Tool />
+              </Show>
+            </Tip>
+          </Show>
           <textarea
             ref={autosize(text)}
             value={text()}

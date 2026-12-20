@@ -7,7 +7,7 @@
 import {
   applyChatSettingsPatch,
   chatTurnBlobHashes,
-  normalizeChatSettings,
+  storedChatSettings,
   type ChatIncidentGrant,
   type ChatSettings,
   type ChatSettingsPatch,
@@ -53,7 +53,7 @@ export const createChatStore = (
 ): ChatStore & { readonly toJSON: () => ChatStoreJson; readonly calls: readonly ChatCall[] } => {
   let log: Log.Log<ChatTurn> | undefined = saved && Log.of(saved.log)
   let bodies = new Map(Object.entries(saved?.bodies ?? {}).map(([hash, body]) => [ObjectId.make(hash), body] as const))
-  let settings = normalizeChatSettings(saved?.settings ?? {})
+  let settings = storedChatSettings(saved?.settings ?? {})
   const grant = saved?.grant
   const calls: ChatCall[] = []
   return {

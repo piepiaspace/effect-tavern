@@ -21,6 +21,7 @@ import {
   CHAT_MAX_STEPS,
   chatTurnProse,
   effectiveChatSettings,
+  filterChatSettingsPatch,
   type ChatInput,
   type ChatModelPair,
   type ChatSettingsPatch,
@@ -430,7 +431,7 @@ export const makeChatSession = ({
      *  run reads the rest. */
     patchSettings: (patch: ChatSettingsPatch, expectedRevision?: Revision) => {
       checkRevision(clock.now(), expectedRevision)
-      settings = store.settings.patch(patch)
+      settings = store.settings.patch(filterChatSettingsPatch(settings.mode, patch))
       return { settings, revision: clock.tick() }
     },
     inherited,

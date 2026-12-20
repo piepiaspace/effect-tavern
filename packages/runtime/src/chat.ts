@@ -140,13 +140,28 @@ export const normalizeChatSettingsPatch = (patch: ChatSettingsPatch): ChatSettin
   return out
 }
 
-/** The settings after a patch, normalized. */
+/** Persistable settings for a fixed-mode conversation: normalized with inactive-mode keys stripped. */
+export const storedChatSettings = (s: ChatSettings): ChatSettings => normalizeChatSettings(effectiveChatSettings(s))
+
+/** Drop patch keys that cannot take effect under the conversation's fixed mode. */
+export const filterChatSettingsPatch = (mode: ChatMode | undefined, patch: ChatSettingsPatch): ChatSettingsPatch => {
+  if (mode === "agent") {
+    const { hat: _hat, pack: _pack, systemPrompt: _prompt, sampling, ...rest } = patch
+    if (!sampling) return sampling === null ? { ...rest, sampling: null } : rest
+    const { stopSequences: _stop, ...shared } = sampling
+    return { ...rest, sampling: Object.keys(shared).length ? shared : null }
+  }
+  const { agentPrompt: _prompt, autoApply: _apply, ...rest } = patch
+  return rest
+}
+
+/** The settings after a patch, normalized (inactive-mode keys stripped for persisted conversations). */
 export const applyChatSettingsPatch = (s: ChatSettings, patch: ChatSettingsPatch): ChatSettings => {
   const next: Record<string, unknown> = { ...s }
-  for (const [key, value] of Object.entries(normalizeChatSettingsPatch(patch)))
+  for (const [key, value] of Object.entries(normalizeChatSettingsPatch(filterChatSettingsPatch(s.mode, patch))))
     if (value === null) delete next[key]
     else next[key] = value
-  return normalizeChatSettings(next)
+  return storedChatSettings(next)
 }
 
 /** 冻结在每个新生成 ChatTurn 节点上的【解析后实际生效】运行配置快照，支撑同父节点改参分叉 A/B 实验。

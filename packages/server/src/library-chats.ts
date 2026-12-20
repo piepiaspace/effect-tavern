@@ -11,7 +11,7 @@
 import {
   applyChatSettingsPatch,
   chatTurnBlobHashes,
-  normalizeChatSettings,
+  storedChatSettings,
   type ChatIncidentGrant,
   type ChatSettings,
 } from "@effect-tavern/runtime/src/chat.ts"
@@ -123,7 +123,7 @@ export const chatLibrary = ({
    *  with that node in one batch (and the blobs it names); from then on the row's own store. */
   const unwritten = (settings: ChatSettings, created: (id: StoryId) => void): ChatStore => {
     let real: ChatStore | undefined
-    let own = normalizeChatSettings(settings)
+    let own = storedChatSettings(settings)
     return {
       read: () => undefined,
       write: (change, log, filed) => {

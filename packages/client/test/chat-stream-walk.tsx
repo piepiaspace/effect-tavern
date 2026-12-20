@@ -246,6 +246,20 @@ runBrowserFixture(async ({ check }) => {
   registry.set(held, { ...registry.get(held)!, settings: { mode: "agent" }, log: L.of<ChatTurn>(), grant })
   await frame()
   check(element(".chat-incident").innerText.includes("narrate"), "the story failure stays in view before analysis")
+  check(
+    !document.querySelector(".chat-draft-mode") &&
+      element(".chat-head .chat-mode-badge").getAttribute("data-mode") === "agent",
+    "0-turn incident chat has no draft mode toggle and shows agent badge",
+  )
+  element(".chat-settings-key").click()
+  await frame()
+  const incidentModes = document.querySelectorAll<HTMLButtonElement>('.chat-mode [role="radio"]')
+  check(
+    incidentModes[1]?.getAttribute("aria-checked") === "true" && incidentModes[0]?.disabled === true,
+    "0-turn incident chat is born locked in agent mode",
+  )
+  element(`.side-drawer [aria-label="${t("common.close")}"]`).click()
+  await until(() => !document.querySelector(".side-drawer"))
   element(".chat-incident .primary").click()
   check(
     await until(() => element(".chat-failure button")?.textContent === t("app.goDefaultModel")),

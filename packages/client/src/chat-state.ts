@@ -14,7 +14,7 @@ import type {
   ChatSettingsPatch,
   ChatTurn,
 } from "@effect-tavern/runtime/src/chat.ts"
-import { applyChatSettingsPatch, normalizeChatSettings } from "@effect-tavern/runtime/src/chat.ts"
+import { normalizeChatSettings, normalizeChatSettingsPatch } from "@effect-tavern/runtime/src/chat.ts"
 import { chatRunStart, foldChatRun } from "@effect-tavern/runtime/src/chat-fold.ts"
 import type {
   ChatFailure,
@@ -86,12 +86,16 @@ export const draftSettings = Atom.make<Readonly<Record<number, ChatSettings>>>({
 export type DraftSettingsPatch = ChatSettingsPatch & { readonly mode?: ChatMode | null }
 export const setDraftSettings = (tab: number, patch: DraftSettingsPatch): void =>
   registry.update(draftSettings, (m) => {
-    const cur = m[tab] ?? {}
+    const next: Record<string, unknown> = { ...m[tab] }
     const { mode, ...rest } = patch
-    const next = applyChatSettingsPatch(cur, rest)
-    if (mode === undefined) return { ...m, [tab]: next }
-    const withMode: ChatSettings = mode === "agent" ? { ...next, mode } : { ...next, mode: "playground" }
-    return { ...m, [tab]: normalizeChatSettings(withMode) }
+    for (const [key, value] of Object.entries(normalizeChatSettingsPatch(rest)))
+      if (value === null) delete next[key]
+      else next[key] = value
+    if (mode !== undefined) {
+      if (mode === "agent") next["mode"] = mode
+      else delete next["mode"]
+    }
+    return { ...m, [tab]: normalizeChatSettings(next) }
   })
 const without = <A>(m: Readonly<Record<number, A>>, tab: number) => {
   if (!(tab in m)) return m

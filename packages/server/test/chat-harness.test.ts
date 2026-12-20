@@ -213,6 +213,41 @@ test("mode is locked after creation, and Playground and Agent isolate their prom
     const agentView = (await (await fetch(`${base}/chats/${agentId}`)).json()) as ChatView
     assert.equal(playView.nodes[0].run?.pack, "poems")
     assert.equal(agentView.nodes[0].run?.pack, undefined)
+    // Persisted settings strip opposite-mode dead fields at creation and on patch
+    assert.deepEqual(playView.settings, { systemPrompt: "play-only", pack: "poems" })
+    assert.deepEqual(agentView.settings, { mode: "agent", agentPrompt: "agent-only" })
+    assert.equal(
+      (await post(`${base}/chats/${agentId}`, { settings: { systemPrompt: "dead", pack: "poems" } }, "PATCH")).status,
+      200,
+    )
+    assert.deepEqual(((await (await fetch(`${base}/chats/${agentId}`)).json()) as ChatView).settings, {
+      mode: "agent",
+      agentPrompt: "agent-only",
+    })
+  })
+})
+
+test("first-turn upstream failure keeps mode locked and retries node 0 in place", async () => {
+  let calls = 0
+  const model = fake(() => {
+    if (++calls === 1) throw Object.assign(new Error("upstream 500"), { name: "AI_APICallError", statusCode: 500 })
+    return { text: "recovered" }
+  })
+  await withServer(library({ data: open(":memory:"), model: () => model }), async (base) => {
+    const input = { text: "first line" }
+    const run = sse(await post(`${base}/chats`, { input, settings: { mode: "agent" } }))
+    const { conversation } = await run.until("created")
+    await run.rest()
+    const url = `${base}/chats/${conversation}`
+    const failed = (await (await fetch(url)).json()) as ChatView
+    assert.equal(failed.nodes.length, 1)
+    assert.equal(failed.nodes[0].status, "failed")
+    assert.equal((await post(url, { settings: { mode: "playground" } }, "PATCH")).status, 400)
+    await sse(await post(`${url}/commands`, { kind: "retry", node: 0 })).rest()
+    const retried = (await (await fetch(url)).json()) as ChatView
+    assert.equal(retried.nodes.length, 1)
+    assert.equal(retried.nodes[0].status, "generated")
+    assert.equal(retried.settings.mode, "agent")
   })
 })
 

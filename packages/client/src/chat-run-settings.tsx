@@ -19,7 +19,7 @@ import type { Routing } from "@effect-tavern/runtime/src/session.ts"
 import type { ChatInherited } from "@effect-tavern/runtime/src/chat-protocol.ts"
 import { createMemo, createSignal, For, Show } from "solid-js"
 import { read } from "./bridge.ts"
-import { change, draftSettings, held, setDraftSettings } from "./chat-state.ts"
+import { change, draftSettings, held, running, setDraftSettings } from "./chat-state.ts"
 import {
   modelOptions,
   pairKey,
@@ -188,13 +188,15 @@ const conversationSettings = () => {
   const [saving, setSaving] = createSignal(false)
   const strip = read(tabs)
   const h = read(held)
+  const going = read(running)
   const drafts = read(draftSettings)
   const tab = () => activeOf(strip())
   const settings = (): ChatSettings => (tab().chat === "draft" ? (drafts()[tab().id] ?? {}) : (h()?.settings ?? {}))
   const save = async (p: ChatSettingsPatch) => {
     const on = h()
-    if (tab().chat === "draft") setDraftSettings(tab().id, p)
-    else if (on && tab().chat === on.id) {
+    if (tab().chat === "draft") {
+      if (!going()) setDraftSettings(tab().id, p)
+    } else if (on && tab().chat === on.id) {
       setSaving(true)
       try {
         await change(on.id, { settings: p })
@@ -204,15 +206,16 @@ const conversationSettings = () => {
     }
   }
   const patch = (p: ChatSettingsPatch) => void save(p).catch(() => notify.error(t("chat.changeFailed")))
-  const locked = () => tab().chat !== "draft"
+  const draftBusy = () => tab().chat === "draft" && going()
+  const locked = () => tab().chat !== "draft" || going()
   const pickMode = (mode: Mode) => {
     if (!locked()) setDraftSettings(tab().id, { mode })
   }
-  return { settings, save, patch, saving, locked, pickMode }
+  return { settings, save, patch, saving, draftBusy, locked, pickMode }
 }
 
 const Body = (props: { retry: (() => void) | undefined }) => {
-  const { settings, save, patch, saving, locked, pickMode } = conversationSettings()
+  const { settings, save, patch, saving, draftBusy, locked, pickMode } = conversationSettings()
   const h = read(held)
   const packList = read(packs)
   const ps = read(providers)
@@ -239,7 +242,7 @@ const Body = (props: { retry: (() => void) | undefined }) => {
   })
   return (
     <>
-      <div inert={saving()} class="drawer-body scroller chat-settings-body">
+      <div inert={saving() || draftBusy()} class="drawer-body scroller chat-settings-body">
         <ModePicker mode={settings().mode} locked={locked()} pick={pickMode} />
         <Show when={conflicts().length}>
           <ul class="chat-conflicts" role="alert">

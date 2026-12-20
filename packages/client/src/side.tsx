@@ -193,10 +193,7 @@ export const Sidebar = (props: {
       a.length === b.length &&
       a.every((x, i) => x.id === b[i]?.id && x.title === b[i]?.title && x.summary === b[i]?.summary),
   })
-  createEffect(
-    () => shown().length,
-    () => queueMicrotask(syncShelfFade),
-  )
+  createEffect(shown, () => queueMicrotask(syncShelfFade))
   // the facet panel (#130): a popover under the filter block while the box holds the focus and the query is only `#`
   // terms or ends in a `#…` being typed (query.ts `facetsWanted`; a plain word closes it, freeing the list under it).
   // System facets (squircle badges) and the player's tags (round pills) sit in separate groups, each with its hit count

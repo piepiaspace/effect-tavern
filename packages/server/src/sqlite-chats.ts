@@ -7,8 +7,8 @@
 import {
   CHAT_SETTING_KEYS,
   chatTurnBlobHashes,
-  normalizeChatSettings,
   normalizeChatSettingsPatch,
+  storedChatSettings,
   type ChatIncidentGrant,
   type ChatInput,
   type ChatSettings,
@@ -101,7 +101,7 @@ export const chatStore = (db: Database, closed: () => boolean) => {
             `insert into story (kind, card, updated, chat, head, next, turns, last_input)
                values ('chat', null, ${nextStoryUpdate}, ?, 0, 1, ?, ?)`,
             Date.now(),
-            JSON.stringify(normalizeChatSettings(settings)),
+            JSON.stringify(storedChatSettings(settings)),
             isTurnInput(node.input) ? 1 : 0,
             isTurnInput(node.input) ? JSON.stringify(node.input) : null,
           ),
@@ -132,7 +132,7 @@ export const chatStore = (db: Database, closed: () => boolean) => {
                where not exists (select 1 from story where ${BOUND_TO})`,
             ...key,
             Date.now(),
-            JSON.stringify(normalizeChatSettings(settings)),
+            JSON.stringify(storedChatSettings(settings)),
             JSON.stringify(grant),
           ),
           rows(CHAT_LIST_BOUND, ...key),

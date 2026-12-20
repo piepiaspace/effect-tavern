@@ -415,7 +415,7 @@ it.effect("a chosen hat wears its slots in Playground and stays inactive in Agen
     })
     yield* send(tooled, "Hi.")
     assert.equal(node(tooled, 0).run?.hat, undefined)
-    assert.equal(tooled.settings.hat, hat.id)
+    assert.equal(tooled.settings.hat, undefined)
     assert.ok(node(tooled, 0).run?.activeTools?.includes("docs_read"))
     assert.doesNotMatch(JSON.stringify(main.asked[1].prompt), /LEAD|TAIL/)
   }),

@@ -1,6 +1,6 @@
 // Playground can wear a hat and the standing entries of a writing pack. Agent instead carries the host's
-// instructions and the player's Agent prompt. Both share the visible conversation and apply the same optional
-// window as a story. Only Agent replays tool results, and signed reasoning travels with an unchanged prefix.
+// instructions, built-in tools and the player's Agent prompt. Both apply the same optional window as a story,
+// and signed reasoning travels with an unchanged prefix.
 import { zoned } from "@effect-tavern/provider/src/cache.ts"
 import type { CallOptions, Message, Model } from "@effect-tavern/provider/src/call.ts"
 import { toolResultOutput } from "@effect-tavern/provider/src/tool-result.ts"
