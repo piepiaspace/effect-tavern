@@ -435,7 +435,7 @@ test("reasoning is reported in full but consumes no visible budget or implicit r
   const o = options()
   const seen: number[][] = []
   const tool = loopTool(empty, "Read", async (_, ctx) => {
-    seen.push([ctx.step, ctx.maxSteps])
+    seen.push([ctx.step, ctx.maxSteps!])
     return { ok: true, value: "ok" }
   })
   o.tools = { read: tool, finish: tool }

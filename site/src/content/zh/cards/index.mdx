@@ -65,6 +65,8 @@ sidebar:
 | 语义润色依据的约束、正文里需要润色的套话 | `guard`、`lexicon` |
 | 图片、音频，以及正文里的面板 | `catalogs`、`media`、`views` |
 
+每张卡都有 `id`，以及 `fiction`、`greetings`、`lore`、`guard` 四个列表；用不到的列表写 `[]`。其余字段都可以省略。
+
 ## 关键机制
 
 **状态分段。** 在数值字段里用 `x-bands` 给各段命名，条件和视图就能共用这些名字，不必到处重复阈值。
@@ -80,6 +82,8 @@ sidebar:
 | `state` 与 `lore` 已解锁层数（`unlock` 水位） | 保留，继续沿完整路径折叠 |
 | `permanent` 驻留的设定 | 保留 |
 | 分支笔记（`notes`） | 已写下的笔记仍可按需召回；若同时设 `pipeline: { dream: false }` 则停止后续自动做梦整理 |
+
+**剧本。** 节点只能经由跳转进入（`start` 节点从开场起就是活跃的），进入后一轮接一轮保持活跃，直到它自己的某条跳转成立。跳转的 `when` 读每一轮的状态和事件，而事件只在发出它的那一轮成立，所以等待事件的跳转只会从那一轮已经活跃的节点出发。结局节点也一样，只能由跳转到达。节点自己的 `when` 从不推动剧本，只决定活跃节点的提要这一轮是否交给主笔。
 
 **管线。** `pipeline` 可在卡上或剧本节点上开关一回合的阶段（`lookup`、`narrate`、`polish`、`record`、`theater`、`offstage`、`dream`）。计划在玩家的行动改变状态、章节随之切换之后才定下，所以在不写正文的章节里踏上首领格，这一回合就会写出首领的场面。同时生效的节点必须意见一致，否则这一回合会被拒绝。没有正文的回合照样落地，可以撤回，也能推动章节。玩家给故事定的策略压在这一切之上：故事关闭的阶段一定不跑。像 `interlude.yaml` 这类由结构化 `action` 推动的静默步进，在游玩时由卡片视图按钮、`tavern story do <id> '{"kind":"advance","action":{"type":"wait"}}'` 或 SDK 触发（系统不会从聊天文字里猜测指令），可直接用 `tavern card test skills/card-author/examples/interlude.yaml skills/card-author/examples/interlude.scenario.yaml` 离线体验完整流程。
 

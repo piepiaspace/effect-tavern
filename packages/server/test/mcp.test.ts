@@ -273,7 +273,10 @@ test("Code Mode runs one script that validates a batch of cards and previews a s
   const search = await client.callTool({ name: "catalog.search", arguments: { query: "validate card" } })
   assert.equal((search.structuredContent as { results: { name: string }[] }).results[0].name, "cards.validate")
   const inspect = await client.callTool({ name: "catalog.inspect", arguments: { names: ["cards.validate"] } })
-  assert.match((inspect.structuredContent as { declarations: string }).declarations, /validate/)
+  const [validate] = (inspect.structuredContent as { operations: { tool?: string; script?: string; input: string }[] })
+    .operations
+  assert.deepEqual([validate.tool, validate.script], ["cards.validate", "host.cards.validate"])
+  assert.match(validate.input, /card:/)
   await client.close()
 })
 

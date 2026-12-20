@@ -170,7 +170,6 @@ const loop = (
           for (const [key, value] of Object.entries(budget))
             if (value !== undefined && (!Number.isSafeInteger(value) || value <= 0))
               throw new Error(`${key} must be a positive safe integer`)
-          if (!Number.isSafeInteger(budget.maxSteps) || budget.maxSteps <= 0) throw new Error("maxSteps is required")
           if ("tool" in completion && !Object.hasOwn(options.tools, completion.tool))
             throw new Error(`completion tool ${completion.tool} is not declared`)
           const tools: ToolSet | undefined = names.length
@@ -191,7 +190,8 @@ const loop = (
       // vendor that caches by breakpoint reads the whole prefix every step; the caller's own marks stand before them.
       // The last step marks only the first: no request follows it, so a write at its end would be paid for, never read.
       const history: Message[] = [...initial]
-      const last = budget.maxSteps - 1
+      const maxSteps = budget.maxSteps ?? Infinity
+      const last = maxSteps - 1
       let sentEnd = -1
       const marked = (index: number) =>
         history.map((m, i) =>
@@ -230,7 +230,7 @@ const loop = (
           const ran = yield* untilStop(
             runTool(options.tools[request.name], request.input, {
               step: index,
-              maxSteps: budget.maxSteps,
+              ...(budget.maxSteps !== undefined && { maxSteps: budget.maxSteps }),
               toolCallId: request.toolCallId,
               signal: halt.signal,
             }).pipe(Effect.mapError(fail)),
@@ -447,13 +447,13 @@ const loop = (
 
       let ended: ToolLoopOutcome | undefined
       yield* Effect.whileLoop({
-        while: () => ended === undefined && trace.length < budget.maxSteps && visible < ceiling,
+        while: () => ended === undefined && trace.length < maxSteps && visible < ceiling,
         body: () => (stop?.stopped() ? Effect.succeed(stopped()) : timed(runStep(trace.length), budget.stepTimeoutMs)),
         step: (o) => {
           ended = o
         },
       })
-      return ended ?? exhausted(trace.length === budget.maxSteps ? "steps" : "output_tokens")
+      return ended ?? exhausted(trace.length === maxSteps ? "steps" : "output_tokens")
     })
     const run = timed(attempt, budget.timeoutMs).pipe(Effect.map(settle))
     // a stop aborts what is in flight; the run itself notices and ends stopped, so the watch never wins the race

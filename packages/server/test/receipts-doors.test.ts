@@ -46,7 +46,7 @@ test("receipts listed and undone over HTTP and on the command line; a draft open
       )
       return { status: r.status, body: await r.json() }
     }
-    const read = await call("POST", "/capabilities/config.read", { kinds: ["routing"] })
+    const read = await call("POST", "/capabilities/config.read", { ids: ["routing"] })
     assert.equal(read.status, 200, JSON.stringify(read.body))
     const applied = await call("POST", "/capabilities/config.apply", {
       target: { kind: "routing", id: ROUTING_ID },

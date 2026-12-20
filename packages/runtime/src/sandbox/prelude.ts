@@ -179,7 +179,7 @@ export const bootstrap = String.raw`(function(bridge, namesJson, snapshotJson) {
     console: {value:Object.freeze({log, info:log, warn:log, error:log, debug:log})}
   });
   function fail(e) {
-    let message = String(e);
+    let message = e instanceof Error && typeof e.code === "string" ? e.name + ": " + e.code + ": " + e.message : String(e);
     if (e instanceof Error && e.stack) message += "\n" + e.stack.split("\n").filter(line => !line.includes("bridge.js")).join("\n");
     const binding = /\b(host|console) is not initialized\b|redeclaration of '(host|console)'/.exec(message);
     const hidden = binding && (binding[1] || binding[2]);
@@ -204,7 +204,11 @@ export const bootstrap = String.raw`(function(bridge, namesJson, snapshotJson) {
       const r = JSON.parse(json), job = pending.get(r.id);
       if (!job) return;
       pending.delete(r.id);
-      if (r.ok) job.resolve(r.value); else job.reject(new Error(r.message));
+      if (r.ok) return job.resolve(r.value);
+      const error = new Error(r.message);
+      if (r.code !== undefined) error.code = r.code;
+      if (r.fault !== undefined) error.fault = r.fault;
+      job.reject(error);
     }
   };
 })

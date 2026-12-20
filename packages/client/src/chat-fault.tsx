@@ -1,5 +1,5 @@
 import { connectionCodes, type Fault } from "@effect-tavern/provider/src/fault.ts"
-import { CHAT_MAX_STEPS, type ChatTurn } from "@effect-tavern/runtime/src/chat.ts"
+import type { ChatTurn } from "@effect-tavern/runtime/src/chat.ts"
 import type { ChatFailure } from "@effect-tavern/runtime/src/chat-protocol.ts"
 import { Show } from "solid-js"
 import { chatFailure } from "./chat-view.ts"
@@ -15,7 +15,7 @@ export const statusText = (turn: Pick<ChatTurn, "status" | "truncation">) => {
   if (turn.status !== "truncated") return ""
   switch (turn.truncation) {
     case "steps":
-      return t("chat.limitSteps", { n: CHAT_MAX_STEPS })
+      return t("chat.limitSteps")
     case "output_tokens":
       return t("chat.limitOutput")
     case "content-filter":

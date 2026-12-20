@@ -356,6 +356,7 @@ export const ChatPage = () => {
                         scroll.follow()
                       }}
                       conv={h()!.id}
+                      agent={h()!.settings.mode === "agent"}
                       versions={versions(n())}
                       live={liveId() === n().id}
                       busy={going()}

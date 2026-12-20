@@ -8,14 +8,12 @@ import { searchChats, type ChatRow } from "./chat-wire.ts"
 import { SearchField } from "./controls.tsx"
 import { Chats, Plus } from "./icons.tsx"
 import { Mark } from "./mark.tsx"
-import { arranged, kindLabel, matches, preview, turnLabel, type Hit } from "./stories.ts"
+import { arranged, called, kindLabel, matches, turnLabel, type Hit } from "./stories.ts"
 import { activeOf, page, tabs } from "./tab-state.ts"
 import { t } from "./i18n.ts"
 
-/** What a conversation is called: the player's title, else the first line of what opened it (the same name however
- *  long it grows), else that it has none yet. */
-export const chatName = (r: Pick<ChatRow, "title" | "first">): string =>
-  r.title ?? preview({ last: r.first })?.split("\n", 1)[0] ?? t("chat.untitled")
+/** What a conversation is called (stories.ts `called`), else that it has no name yet. */
+export const chatName = (r: Pick<ChatRow, "title" | "first">): string => called(r) ?? t("chat.untitled")
 
 export const ChatEntry = (props: { onPick: (go: () => unknown) => void }) => {
   const rows = read(chatRows)

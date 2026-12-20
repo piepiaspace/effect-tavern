@@ -363,15 +363,9 @@ runBrowserFixture(async ({ check, post }) => {
     await until(() => document.querySelector(".chat-receipt")?.textContent?.includes(t("chat.undone"))),
     "a remounted receipt remembers undo",
   )
-  button(t("app.prevVersion"))!.click()
-  await quiet()
-  button(t("chat.drop"))!.click()
-  await quiet()
-  document.querySelector<HTMLButtonElement>(".confirm .danger")!.click()
-  await quiet()
   check(
-    !button(t("chat.compare")) && registry.get(held)?.log.nodes.size === 1,
-    "dropping the previous branch keeps the draft version",
+    button(t("chat.retry")) && button(t("chat.copyReply")) && !button(t("chat.drop")) && !button(t("chat.supply")),
+    "an Agent turn is retried and copied: what it did stands, so it is neither rewritten by hand nor dropped",
   )
   await resize(390)
   await quiet()

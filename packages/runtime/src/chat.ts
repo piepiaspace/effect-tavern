@@ -188,7 +188,6 @@ export const ChatRunSnapshot = Schema.Struct({
 })
 export type ChatRunSnapshot = typeof ChatRunSnapshot.Type
 
-export const CHAT_MAX_STEPS = 24
 export const INLINE_TOOL_RESULT_BYTES = 16 * 1024 // 16 KiB UTF-8 内联阈值
 export const EXCERPT_HEAD_CHARS = 1_500
 export const EXCERPT_TAIL_CHARS = 1_000
@@ -279,6 +278,7 @@ export const ChatTurn = Schema.Struct({
   run: Schema.optionalKey(ChatRunSnapshot),
   /** 有序执行步：M1 纯对话即单元素 `[{ parts: [...] }]`；M2 开启工具后自然扩展多步，零迁移成本！ */
   steps: Schema.Array(ChatStepFact),
+  /** `steps` is only on turns kept from when a run had a limit of steps: a run has none now. */
   truncation: Schema.optionalKey(Schema.Literals(["output_tokens", "steps", "content-filter", "timeout"])),
   /** Time and usage of all model requests, retained even after their call records expire. */
   stats: Schema.optionalKey(Schema.Struct({ steps: Schema.Int, ms: Schema.Finite, usage: Usage })),
@@ -294,15 +294,17 @@ export const chatStats = (calls: readonly { readonly ms: number; readonly usage:
   usage: traceUsage(calls),
 })
 
-/** 提取节点全部可见文本（供列表预览与 `sqlite-search.ts` `node_text.prose` 全文索引提取）。 */
+/** 提取节点全部可见文本（供列表预览与 `sqlite-search.ts` `node_text.prose` 全文索引提取）。 One text part is one passage
+ *  (a step's streamed text is already one part): two parts stand a tool call or a step apart, so they join as paragraphs. */
 export const chatTurnProse = (turn: {
   readonly steps: readonly { readonly parts: readonly (ChatTextPart | { readonly type: "tool-call" })[] }[]
 }): string =>
   turn.steps
     .flatMap((s) => s.parts)
     .filter((p): p is Extract<ChatTextPart, { type: "text" }> => p.type === "text")
-    .map((p) => p.text)
-    .join("")
+    .map((p) => p.text.trim())
+    .filter(Boolean)
+    .join("\n\n")
 
 /** 提取节点上引用的全部超大工具输出与长系统提示词 CAS 哈希（供 `sqlite-tool-refs.ts` 维护 `tool_ref` 引用边与 GC）。 */
 export const chatTurnBlobHashes = (turn: Pick<ChatTurn, "steps" | "run">): ObjectId[] => {

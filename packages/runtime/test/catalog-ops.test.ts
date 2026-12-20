@@ -2,7 +2,10 @@
 // projection and what a model may read of an upstream's answer, and the write side's receipt and credential guard.
 import { describe, expect, it } from "@effect/vitest"
 import { Effect, Schema } from "effect"
+import { Card } from "../src/card.ts"
 import type { Hat } from "../src/fragment.ts"
+import type { OpPorts } from "../src/catalog/op.ts"
+import { previewNarrate } from "../src/preview.ts"
 import { CardId, HatId } from "../src/ids.ts"
 import type { ChatIncidentGrant } from "../src/chat.ts"
 import type { Call } from "../src/session.ts"
@@ -12,7 +15,14 @@ import { freezeIncident, projectRequestShape } from "../src/catalog/incident.ts"
 import { IncidentEvidence } from "../src/catalog/evidence.ts"
 import { tokens } from "../src/catalog/docs.ts"
 import { ops } from "../src/catalog/registry.ts"
-import { assertNoCredentialOverlap, snapshotHash, undoStanding, type MutationReceipt } from "../src/catalog/receipt.ts"
+import {
+  assertNoCredentialOverlap,
+  putAt,
+  snapshotHash,
+  undoStanding,
+  valueAt,
+  type MutationReceipt,
+} from "../src/catalog/receipt.ts"
 import {
   credentialOverlap,
   defang,
@@ -66,6 +76,24 @@ describe("what a model may read of the outside", () => {
 })
 
 describe("the write side's pure parts", () => {
+  it("points into an array by index or by an entry's id, and names what it cannot find", () => {
+    const lore: Schema.Json[] = [{ id: "tide", text: "Low." }, { id: "7", text: "Seven." }, { text: "No id." }]
+    const card: Schema.Json = { lore }
+    expect(valueAt(card, "/lore/tide/text")).toBe("Low.")
+    expect(valueAt(card, "/lore/1/text")).toBe("Seven.")
+    expect(putAt(card, "/lore/tide/text", "High.")).toEqual({
+      lore: [{ id: "tide", text: "High." }, lore[1], lore[2]],
+    })
+    expect(putAt(card, "/lore/tide", undefined)).toEqual({ lore: [lore[1], lore[2]] })
+    expect(putAt(card, "/lore/-", { id: "moon", text: "Full." })).toEqual({
+      lore: [...lore, { id: "moon", text: "Full." }],
+    })
+    expect(() => putAt(card, "/lore/storm/text", "Wild.")).toThrow(
+      "/lore/storm: no entry has the id storm; append with /lore/-",
+    )
+    expect(() => putAt(card, "/lore/9/text", "Far.")).toThrow("not an index")
+  })
+
   it("hashes a snapshot by its content, never its key order, and stands an undo on it", () => {
     expect(snapshotHash({ a: 1, b: [1, 2] })).toBe(snapshotHash({ b: [1, 2], a: 1 }))
     const receipt: MutationReceipt = {
@@ -228,22 +256,180 @@ describe("the workshop", () => {
     }),
   )
 
-  it.effect("previews a shelved card's first request through the host's shelf, asking no model", () =>
+  const shelved = (cards: readonly Card[], preview?: NonNullable<OpPorts["cards"]>["preview"]): CallContext => ({
+    ...owner,
+    ports: {
+      cards: {
+        read: (id) =>
+          Effect.succeed(cards.find((c) => c.id === id) && { card: cards.find((c) => c.id === id)!, rows: plain }),
+        list: () =>
+          Effect.succeed(
+            cards.map((c) => ({
+              id: c.id,
+              title: c.title ?? c.id,
+              bytes: 1,
+              world: c.state ? ["state" as const] : [],
+            })),
+          ),
+        preview: preview ?? (() => Effect.succeed(undefined)),
+      },
+    },
+  })
+
+  it.effect("lists the shelf through the host's port", () =>
+    Effect.gen(function* () {
+      const listed = yield* run<{ cards: { id: string; world: string[] }[] }>("cards.list", {}, shelved([chat]))
+      expect(listed.cards).toEqual([{ id: chat.id, title: chat.title, bytes: 1, world: ["state"] }])
+      const unlent = yield* refusal("cards.list", {})
+      expect(unlent).toMatchObject({ code: "unavailable" })
+    }),
+  )
+
+  it.effect("previews a shelved card's first request as the routing sends it: its model, its hat, its wire", () =>
     Effect.gen(function* () {
       const id = CardId.make("shelved")
-      const call: CallContext = {
-        ...owner,
-        ports: { cards: { read: (c) => Effect.succeed(c === id ? { card: chat, rows: plain } : undefined) } },
-      }
+      const hat: Hat = { id: HatId.make("relay"), name: "Relay", deliver: "tool", toolChoice: "force", wrap: true }
+      const asked: unknown[] = []
+      const call = shelved([], (request) => {
+        asked.push(request)
+        return Effect.succeed(
+          request.card === id
+            ? previewNarrate({
+                facet: "card",
+                card: chat,
+                rows: plain,
+                hat,
+                connection: {
+                  format: "anthropic",
+                  prefill: false,
+                  reasoningBack: false,
+                  deliver: "tool",
+                  providerId: "vendor",
+                  modelId: "main",
+                  hatId: hat.id,
+                  hatName: hat.name,
+                  routingSource: "stage",
+                },
+                input: { text: request.input },
+              })
+            : undefined,
+        )
+      })
       const preview = yield* run<{
-        messages: { role: string }[]
-      }>("prompt.preview", { card: id, input: "Knock." }, call)
-      expect(preview.messages.length).toBeGreaterThan(0)
-      expect(JSON.stringify(preview.messages)).toContain("Knock.")
+        narrator: Record<string, unknown>
+        messages: { role: string; content: unknown }[]
+        tool?: { name: string; description: string }
+      }>("prompt.preview", { card: id, input: "Knock.", opening: 0 }, call)
+      expect(asked).toEqual([{ card: id, input: "Knock.", opening: 0 }])
+      expect(preview.narrator).toEqual({
+        routing: "stage",
+        provider: "vendor",
+        model: "main",
+        format: "anthropic",
+        hat: { id: "relay", name: "Relay" },
+        deliver: "tool",
+        toolChoice: "force",
+      })
+      // under the hat's wrap the request is the hat's one line, and the scene is the delivery tool's description
+      expect(preview.messages).toHaveLength(1)
+      expect(preview.tool?.description).toContain("Knock.")
       const missing = yield* refusal("prompt.preview", { card: "other" }, call)
-      expect(missing).toMatchObject({ code: "rejected" })
-      const noShelf = yield* refusal("prompt.preview", { card: id }, owner)
-      expect(noShelf).toMatchObject({ code: "unavailable" })
+      expect(missing.message).toContain("cards.list")
+      const unlent = yield* refusal("prompt.preview", { card: id }, owner)
+      expect(unlent).toMatchObject({ code: "unavailable" })
+    }),
+  )
+
+  it.effect("says when no model is routed for narrate, and still shows the document", () =>
+    Effect.gen(function* () {
+      const call = shelved([], (request) =>
+        Effect.succeed(
+          previewNarrate({
+            facet: "card",
+            card: chat,
+            rows: plain,
+            connection: { prefill: true, reasoningBack: true, routingSource: "none" },
+            input: { text: request.input },
+          }),
+        ),
+      )
+      const preview = yield* run<{
+        narrator: { routing: string }
+        diagnostics: { code: string }[]
+        messages: unknown[]
+      }>("prompt.preview", { card: chat.id, input: "Knock." }, call)
+      expect(preview.narrator.routing).toBe("none")
+      expect(preview.diagnostics[0]?.code).toBe("no_model")
+      expect(JSON.stringify(preview.messages)).toContain("Knock.")
+    }),
+  )
+})
+
+describe("a world off the shelf", () => {
+  const book: Card = Schema.decodeUnknownSync(Card)({
+    id: "book",
+    title: "Book",
+    fiction: [],
+    greetings: [],
+    lore: [],
+    guard: [],
+    state: {
+      schema: { type: "object", properties: { step: { type: "integer", minimum: 0, maximum: 9 } }, required: ["step"] },
+      initial: { step: 0 },
+    },
+    storybook: {
+      knots: [
+        {
+          id: "start",
+          kind: "start",
+          title: "Start",
+          brief: "Opening",
+          diverts: [{ to: "beat", when: { path: "step", op: "gte", value: 2 } }],
+        },
+        { id: "beat", kind: "beat", title: "Beat", brief: "Second act" },
+      ],
+    },
+  })
+  const call: CallContext = {
+    ...owner,
+    ports: {
+      cards: {
+        read: (id) => Effect.succeed(id === book.id ? { card: book, rows: plain } : undefined),
+        list: () => Effect.succeed([]),
+        preview: () => Effect.succeed(undefined),
+      },
+    },
+  }
+
+  it.effect("reads a shelved card's state and storybook by its id, the state its initial one when left out", () =>
+    Effect.gen(function* () {
+      const opening = yield* run<{ activeKnots: string[] }>("world.story", { card: "book" }, call)
+      expect(opening.activeKnots).toEqual(["start"])
+      const later = yield* run<{ activeKnots: string[] }>("world.story", { card: "book", state: { step: 2 } }, call)
+      expect(later.activeKnots).toEqual(["beat"])
+      const patched = yield* run<{ state: unknown }>(
+        "world.patch",
+        { card: "book", patches: [{ op: "replace", path: "/step", value: 3 }] },
+        call,
+      )
+      expect(patched.state).toEqual({ step: 3 })
+      const holds = yield* run<{ holds: boolean }>(
+        "world.holds",
+        { card: "book", state: { step: 3 }, when: { path: "step", op: "gte", value: 3 } },
+        call,
+      )
+      expect(holds.holds).toBe(true)
+      // what the call names stands over the card's
+      const own = yield* run<{ activeKnots: string[] }>(
+        "world.story",
+        { card: "book", storybook: { knots: [{ id: "solo", kind: "start", title: "Solo", brief: "Alone" }] } },
+        call,
+      )
+      expect(own.activeKnots).toEqual(["solo"])
+      const missing = yield* refusal("world.story", { card: "nowhere" }, call)
+      expect(missing.message).toContain("cards.list")
+      const bookless = yield* refusal("world.story", { state: 1 })
+      expect(bookless.message).toContain("storybook")
     }),
   )
 })

@@ -14,10 +14,21 @@ test("a call names what it touches by the library's name, and what came of it", 
     verb: "trace.cardsRead",
     object: "渡口",
   })
-  assert.deepEqual(describe(call("config_read", { kinds: ["routing", "pack"] }), names).kinds, [
-    "settings.routing",
-    "settings.packs",
-  ])
+  const read = describe(
+    call(
+      "config_read",
+      { ids: ["routing", "pack-1", "hat-9"] },
+      {
+        targets: [
+          { kind: "routing", id: "routing" },
+          { kind: "pack", id: "pack-1" },
+          { kind: "hat", id: "hat-9", name: "旧帽" },
+        ],
+      },
+    ),
+    names,
+  )
+  assert.deepEqual([read.object, read.kinds], ["默认写作包 · 旧帽", ["settings.routing"]])
   const applied = describe(
     call("config_apply", { target: { kind: "pack", id: "pack-1" }, changes: [{ path: "/a", from: 1, to: 2 }] }),
     names,
@@ -49,7 +60,7 @@ test("a script is said by the operations it called", () => {
 })
 
 test("input the model left out or wrote wrong still reads as a line", () => {
-  for (const input of [null, "text", [], { card: 3, target: "x", kinds: "routing", names: [1] }])
+  for (const input of [null, "text", [], { card: 3, target: "x", ids: "routing", names: [1] }])
     for (const name of ["cards_read", "config_apply", "config_read", "catalog_inspect", "code_run", "mcp_unknown"])
       assert.ok(describe(call(name, input), names).verb)
   assert.equal(describe(call("mcp_unknown", {}), names).object, "mcp_unknown")

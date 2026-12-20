@@ -21,7 +21,7 @@ export interface Line {
   readonly writing?: Key
   /** What the call touches: a name, a query, a path. The model's or the library's own text, never translated. */
   readonly object?: string
-  /** A kind of thing in the interface's words, where the call names a kind and no row (config.read's `kinds`). */
+  /** A kind of thing in the interface's words, where the call names a kind and no row (the routing). */
   readonly kinds?: readonly Key[]
   readonly result?: Phrase
   /** The result is a finding that went against the model (a card that does not validate): drawn as a caution. */
@@ -105,13 +105,21 @@ export const describe = (call: Pick<ChatLiveToolCall, "name" | "input" | "output
         object: few(list(i["names"]).filter((n) => typeof n === "string")),
       }
     case "config_read": {
-      const one = str(i["id"])
-      const kinds = [...list(i["kinds"]), i["kind"]].filter(isKind)
+      // the settings it names, by the names its answer gives them; with none named it reads them all
+      const ids = list(i["ids"]).filter((v): v is string => typeof v === "string")
+      const read = list(o["targets"]).map(rec)
+      const named = ids
+        .filter((id) => id !== "routing")
+        .map((id) => {
+          const t = read.find((r) => r["id"] === id)
+          const kind = t?.["kind"]
+          return str(t?.["name"]) ?? (isKind(kind) ? names(kind, id) : undefined) ?? id
+        })
       return {
         orb: "searching",
         verb: "trace.configRead",
-        ...(one && kinds.length === 1 && { object: names(kinds[0], one) ?? one }),
-        ...(kinds.length && { kinds: kinds.map((k) => KIND[k]) }),
+        ...(named.length && { object: few(named) }),
+        ...(ids.includes("routing") && { kinds: [KIND.routing] }),
       }
     }
     case "config_propose": {
@@ -156,7 +164,7 @@ export const describe = (call: Pick<ChatLiveToolCall, "name" | "input" | "output
         orb: "shaping",
         verb: "trace.cardsDraft",
         writing: "trace.cardsDraftWriting",
-        object: card(i["card"], names),
+        object: card(i["card"] ?? rec(i["edit"])["card"], names),
         ...(o["ok"] === false && validated(o)),
       }
     case "prompt_preview":

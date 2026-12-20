@@ -39,7 +39,7 @@ test("an incident from a story's failed call opens a chat bound to it, reading i
       if (!chatting) return defaultAnswer(readStage(o), { notes: "", options: [] })
       asked.push(o)
       if (asked.length === 1) return call("diagnostics_incident", {}, "incident")
-      if (asked.length === 2) return call("config_read", { kinds: ["routing"] }, "read")
+      if (asked.length === 2) return call("config_read", { ids: ["routing"] }, "read")
       if (asked.length === 3)
         return call(
           "config_propose",

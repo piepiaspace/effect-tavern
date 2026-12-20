@@ -12,6 +12,7 @@ import {
   limits,
   messageOf,
   OFFSTAGE,
+  refusalOf,
   PURE,
   SandboxError,
   type CallTrace,
@@ -249,7 +250,12 @@ function makeSandbox(wasm: WebAssembly.Module, options: { worker?: () => Worker 
                   if (controller.signal.aborted) return
                   trace.status = "error"
                   const message = messageOf(cause)
-                  port?.reply({ id, ok: false, message: message.slice(0, Math.min(4096, budget.maxBytes)) })
+                  port?.reply({
+                    id,
+                    ok: false,
+                    message: message.slice(0, Math.min(4096, budget.maxBytes)),
+                    ...refusalOf(cause, budget.maxBytes),
+                  })
                 })
                 .finally(() => {
                   if (pending.delete(id)) trace.ms = performance.now() - start

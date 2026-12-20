@@ -277,7 +277,8 @@ export const library = ({
         return { kind: "change", ...timelineChange(s, e) }
       }),
     )
-  const ports = catalogPorts(cards, resolveRows, data.writes)
+  const preview = previewer({ cards, conn, env, pureOpt, resolveRows, row, session })
+  const ports = catalogPorts(cards, resolveRows, data.writes, preview)
   const sandbox = preparePure && runCodeModeEffect ? { preparePure, runCodeMode: runCodeModeEffect } : undefined
   const outside = outsideOf(data)
   const shared = { data, conn, ports, sandbox, logbook }
@@ -484,7 +485,7 @@ export const library = ({
       return cards.installFrom(bytesSource(bytes, at), { via: "link", url: at }, { replace })
     },
     /** Read-only Stage 1 (`narrate`) Prompt Tree preview of a hat, card or story; no writes, no calls (library-preview.ts). */
-    preview: previewer({ cards, conn, env, pureOpt, resolveRows, row, session }),
+    preview,
     personas: {
       list: data.personas.listMarked,
       put: data.personas.putAndList,

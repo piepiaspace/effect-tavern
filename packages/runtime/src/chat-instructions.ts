@@ -5,7 +5,11 @@ For questions about the tavern, find the relevant section with docs_search and o
 
 When writing or adapting a card, start with docs_read({"id":"skill/card-author"}). Follow the references you need as you work. Keep the author's voice. For a card on the shelf, cards_read gives you the source and prompt_preview shows what the model would see on the first turn.
 
-Try out tricky game logic in the QuickJS sandbox. Use catalog_inspect for the signatures, then code_run to play through actions with host.world.act and check conditions with host.world.holds. Validate the card with cards_validate and offer it as a draft with cards_draft.`
+Try out tricky game logic in the QuickJS sandbox. Use catalog_inspect for the signatures, then code_run to play through actions with host.world.act, check conditions with host.world.holds and see where the storybook stands, and why, with host.world.story. When a stage did something you cannot explain, host.prompt.narrate and host.prompt.offstage (lookup, record, polish, theater, dream) compile the request it sends, with no model asked. Validate the card with cards_validate and offer it as a draft with cards_draft.
+
+A draft stays yours to work on until the player opens it: cards_list lists it, and cards_read, prompt_preview and the world operations take its id as draft. Fix it with a cards_draft edit of the draft, or withdraw it with cards_discard. These are all the checks you have: nothing here runs a view's page or script, and the tavern card commands in the manual are the player's command line, not yours.
+
+Reading, previewing, validating and code_run change nothing. config_apply and receipts_undo take effect at once and leave a receipt that undoes them; the player approves each call first unless they let settings changes apply automatically. cards_draft puts nothing on the shelf until the player opens the draft in the workshop.`
 
 const incident = `This chat is linked to a failed story request. Start with diagnostics_incident and use diagnostics_messages to check how the request was assembled. Distinguish what happened then from the current settings.`
 

@@ -78,10 +78,19 @@ export const preview = (row: Pick<StoryRow, "last">): string | null => {
       ? t("stories.invocationPreview", { n: row.last.invoke.length })
       : null
 }
-/** Whether a row stays under the search: no search, its title holds the query, or the server's hits name it. */
-export const matches = (row: Pick<StoryRow, "id" | "title">, q: string, hits: ReadonlyMap<number, Hit>): boolean => {
+/** What a row is called before any wording for "it has no name": the player's title, else, for a conversation, the
+ *  first line of what opened it (the same name however long it grows). */
+export const called = (row: Pick<StoryRow, "title"> & { readonly first?: StoryRow["last"] }): string | null =>
+  row.title ?? (row.first ? (preview({ last: row.first })?.split("\n", 1)[0] ?? null) : null)
+/** Whether a row stays under the search: no search, the name it is listed by holds the query, or the server's hits
+ *  name it. */
+export const matches = (
+  row: Pick<StoryRow, "id" | "title"> & { readonly first?: StoryRow["last"] },
+  q: string,
+  hits: ReadonlyMap<number, Hit>,
+): boolean => {
   const t = fold(q.trim())
-  return !t || fold(row.title ?? "").includes(t) || hits.has(row.id)
+  return !t || fold(called(row) ?? "").includes(t) || hits.has(row.id)
 }
 /** `text` cut at every `q` (ASCII folded), or at every one of several words (the shelf's plain terms, query.ts), each
  *  cut marked as a hit, for a `<mark>`; no query, the text whole. Of hits at one place the longest word wins. */

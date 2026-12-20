@@ -1,15 +1,14 @@
 import { withLoreOffers } from "./lore-delivery.ts"
 import { compileNarrate } from "./capabilities/prompt.ts"
-import { evaluateCondition, traceSource } from "./capabilities/prompt-parts.ts"
+import { traceSource } from "./capabilities/prompt-parts.ts"
 import { CardId, NodeId, type ResourceId, type StoryId, entryResourceId } from "./ids.ts"
-import { activeLore } from "./card.ts"
 // The design-time Prompt Tree preview (facets: hat, card, story). Real play and `previewNarrate` assemble the narrate
 // document through PromptCompiler's `compileNarrate` (capabilities/prompt.ts), so head (<standing_context>,
 // <fiction>), hat, history, turn and tail are identical.
 import type { CacheMode, Message } from "@effect-tavern/provider/src/call.ts"
 import { signedOnly } from "@effect-tavern/provider/src/messages.ts"
 import type { Format } from "@effect-tavern/provider/src/url.ts"
-import { shownGreeting, type Card } from "./card.ts"
+import { activeLore, shownGreeting, type Card } from "./card.ts"
 import { cardConds } from "./card-slots.ts"
 import { type Cond, type State as Paths } from "./cond.ts"
 import {
@@ -35,7 +34,8 @@ import { expand, expandInput, unfilled, type Names } from "./names.ts"
 import { conditionChildren, unlockPath, unlocks } from "./paths.ts"
 import { boundaryIndex } from "./projection.ts"
 import { windowBudget, type WindowBudget, type WindowView } from "./budget.ts"
-import { labels } from "./phrase.ts"
+import { evaluateCondition, labels } from "./phrase.ts"
+import { packUnder, personaUnder, type PackUnder, type PersonaUnder } from "./preview-under.ts"
 import { echoEnabled } from "./pipeline/motifs.ts"
 import { applyPatch, fieldLabel, getAtPointer, type FieldKind } from "./state.ts"
 import { projectedStorybook } from "./storybook.ts"
@@ -224,10 +224,12 @@ export type PreviewNarrateResult = PreviewCut &
     | { facet: "hat" }
     | (PreviewCardPart & {
         facet: "card"
+        under: { pack: PackUnder; persona: PersonaUnder } // what a new story of the card takes, or none and why
         opening: {
           greetings: readonly { index: number; label: string; noteOnly: boolean }[]
           greetingIndex: number | null
           eventOptions: readonly string[]
+          window: WindowView // the recent transcript's window the first turn is narrated over: the opening alone
         }
       })
     | (PreviewCardPart & {
@@ -855,11 +857,8 @@ export const previewNarrate = (opts: PreviewNarrateInput): PreviewNarrateResult 
     ...cut,
     ...part,
     facet: "card",
-    opening: {
-      greetings: greetingsMeta,
-      greetingIndex,
-      eventOptions: eventOptions(card),
-    },
+    under: { pack: packUnder(rows), persona: personaUnder(card, rows) },
+    opening: { greetings: greetingsMeta, greetingIndex, eventOptions: eventOptions(card), window: view },
   }
 }
 

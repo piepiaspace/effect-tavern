@@ -16,7 +16,6 @@ import { execute } from "../src/catalog/execute.ts"
 import { defineOp, opNameOfWire, wireToolName, type SideEffectProfile } from "../src/catalog/op.ts"
 import { catalog, ops } from "../src/catalog/registry.ts"
 import {
-  codeModeDeclarations,
   codeModeTools,
   jsonSchemaOf,
   loopTools,
@@ -133,15 +132,6 @@ describe("the surfaces", () => {
     expect(failed.content[0].text).toBe("model-fault: 401 for sk-****")
   })
 
-  it("declares Code Mode's host namespace as compact TypeScript", () => {
-    const d = codeModeDeclarations([ops["docs.search"], ops["docs.read"], ops["world.holds"]])
-    expect(d).toMatch(/^declare namespace host \{/)
-    expect(d).toContain("namespace docs {")
-    expect(d).toMatch(/function search\(input: \{[\s\S]*query: string[\s\S]*\}\): Promise<\{[\s\S]*hits:/)
-    expect(d).toContain("namespace world {")
-    expect(d).toContain("/** Search Effect Tavern's own manual")
-  })
-
   it.effect("keeps recursive world tools callable on Chat Completions and Gemini without weakening their decoder", () =>
     Effect.gen(function* () {
       const world = [ops["world.act"], ops["world.holds"], ops["world.story"]]
@@ -227,7 +217,7 @@ describe("the surfaces", () => {
         },
       )
       const ran = yield* bunRunCodeModeEffect(
-        `const a = await host.cards.probe({ n: 21 }); let b; try { await host.polish.x({ n: 1 }) } catch (e) { b = e.message } return { a, b }`,
+        `const a = await host.cards.probe({ n: 21 }); let b; try { await host.polish.x({ n: 1 }) } catch (e) { b = { code: e.code, message: e.message } } return { a, b }`,
         tools,
         new AbortController().signal,
         { launcher: "inline" },
@@ -235,7 +225,7 @@ describe("the surfaces", () => {
       // an ask in the sandbox is a deny: the VM never waits on a person
       expect(ran.value).toMatchObject({
         a: { doubled: 42 },
-        b: expect.stringMatching(/^denied: polish\.x: it asks a model/),
+        b: { code: "denied", message: expect.stringMatching(/^polish\.x: it asks a model/) },
       })
       expect(runs.n).toBe(1)
     }),

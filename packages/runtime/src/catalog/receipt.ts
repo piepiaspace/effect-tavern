@@ -81,7 +81,8 @@ export const assertNoCredentialOverlap = (
 // ── Paths and the diff ──────────────────────────────────────────────────────────────────────────────────────────────
 
 /** A place in a JSON value as an RFC 6901 JSON Pointer (`/stages/narrate/model`, `/models/0/effort`); `""` is the
- *  whole value. */
+ *  whole value. In an array, a segment of digits is an index and any other names the one entry whose `id` it is
+ *  (`/lore/harbour/text`), so a change lands on the entry it means however the entries before it are counted. */
 export const JsonPointer = Schema.String.check(
   Schema.makeFilter((s: string) => s === "" || s.startsWith("/") || "a JSON Pointer: empty, or starting with /"),
 )
@@ -99,12 +100,15 @@ type JsonObject = { readonly [k: string]: Schema.Json }
 const isObject = (v: Schema.Json | undefined): v is JsonObject =>
   v !== null && typeof v === "object" && !Array.isArray(v)
 const isIndex = (s: string) => /^(?:0|[1-9]\d*)$/.test(s)
+/** The entry `seg` names in an array: its index, or the one entry whose `id` is `seg` (-1: none). */
+const entryOf = (at: readonly Schema.Json[], seg: string): number =>
+  isIndex(seg) ? Number(seg) : at.findIndex((e) => isObject(e) && e["id"] === seg)
 
 /** The value at `pointer`; undefined when nothing is there. */
 export const valueAt = (value: Schema.Json | undefined, pointer: string): Schema.Json | undefined => {
   let at = value
   for (const seg of segmentsOf(pointer)) {
-    if (Array.isArray(at)) at = isIndex(seg) ? at[Number(seg)] : undefined
+    if (Array.isArray(at)) at = at[entryOf(at, seg)]
     else if (isObject(at)) at = Object.hasOwn(at, seg) ? at[seg] : undefined
     else return undefined
   }
@@ -124,8 +128,9 @@ export const putAt = (
     const [seg, ...rest] = segs
     const here = `${done}/${seg}`
     if (Array.isArray(at)) {
-      const i = seg === "-" ? at.length : isIndex(seg) ? Number(seg) : -1
-      if (i < 0 || i > at.length || (i === at.length && rest.length))
+      const i = seg === "-" ? at.length : entryOf(at, seg)
+      if (i < 0) throw new RangeError(`${here}: no entry has the id ${seg}; append with ${done}/-`)
+      if (i > at.length || (i === at.length && rest.length))
         throw new RangeError(`${here}: not an index of an array of ${at.length}`)
       const inner = go(at[i], rest, here)
       const copy = [...at]

@@ -244,7 +244,7 @@ export const checkCondAgainstState = (
             rule: "state-type",
             level: "error",
             path: at,
-            message: `value ${JSON.stringify(leaf.is)} is invalid for "${node.pointer}": ${cause instanceof Error ? cause.message : String(cause)}`,
+            message: `value ${JSON.stringify(leaf.is)} does not fit ${cause instanceof Error ? cause.message : String(cause)}`,
           })
         }
       }
@@ -293,7 +293,7 @@ export const checkPatchAgainstState = (
           rule: "state-type",
           level: "error",
           path: opAt,
-          message: `patch value at "${op.path}" failed schema check: ${cause instanceof Error ? cause.message : String(cause)}`,
+          message: `patch value does not fit ${cause instanceof Error ? cause.message : String(cause)}`,
         })
       }
     }

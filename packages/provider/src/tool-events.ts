@@ -10,7 +10,8 @@ import type { ToolResult } from "./tool-result.ts"
 import type { LoopTool } from "./tools.ts"
 
 export interface ToolLoopBudget {
-  maxSteps: number
+  /** Model requests the run may make. Absent: the run goes on until the model answers or the player stops it. */
+  maxSteps?: number
   /** Consecutive steps allowed to repeat the same ordered calls and inputs before asking for a correction. */
   maxIdenticalToolSteps?: number
   /** Per model request, including the final request. */

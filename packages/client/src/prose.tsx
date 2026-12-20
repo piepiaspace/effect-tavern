@@ -90,16 +90,18 @@ const marked = (s: string): JSX.Element => {
 }
 
 /** Render a text leaf at the walk's offset, its freshly streamed characters blurring in (blur-in.tsx). */
-const revealedText = (value: string): JSX.Element => {
+const revealedText = (value: string, leaf: (s: string) => JSX.Element = marked): JSX.Element => {
   const w = activeWalk
   if (!w || !w.reveal.batches.length || value.length === 0) {
     if (w) w.offset += value.length
-    return marked(value)
+    return leaf(value)
   }
   const start = w.offset
   w.offset += value.length
-  return bornIn(value, start, w.reveal, marked)
+  return bornIn(value, start, w.reveal, leaf)
 }
+/** Code is quoted as written: a `{{name}}` in it is the syntax being shown, not a hole left open. */
+const verbatim = (s: string): JSX.Element => s
 
 const inline = (n: PhrasingContent): JSX.Element => {
   switch (n.type) {
@@ -112,7 +114,7 @@ const inline = (n: PhrasingContent): JSX.Element => {
     case "delete":
       return <del>{n.children.map(inline)}</del>
     case "inlineCode":
-      return <code>{revealedText(n.value)}</code>
+      return <code>{revealedText(n.value, verbatim)}</code>
     case "break":
       return <br />
     case "link":
@@ -212,14 +214,16 @@ const block = (n: RootContent): JSX.Element => {
         })
       const body = rows.map((r) => <tr>{cells(r, false)}</tr>) // the tree is static: parsed once per text
       return (
-        <table>
-          {head && (
-            <thead>
-              <tr>{cells(head, true)}</tr>
-            </thead>
-          )}
-          <tbody>{body}</tbody>
-        </table>
+        <div class="table-scroll">
+          <table>
+            {head && (
+              <thead>
+                <tr>{cells(head, true)}</tr>
+              </thead>
+            )}
+            <tbody>{body}</tbody>
+          </table>
+        </div>
       )
     }
     case "html":

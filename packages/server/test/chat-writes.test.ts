@@ -34,7 +34,14 @@ afterAll(() => {
   rmSync(dir, { recursive: true, force: true })
 })
 const cards = shelf(data)
-const ports = catalogPorts(cards, () => ({ rows: {} }), data.writes).writes!
+const ports = catalogPorts(
+  cards,
+  () => ({ rows: {} }),
+  data.writes,
+  () => {
+    throw new Error("these scenarios preview nothing")
+  },
+).writes!
 const seed = () => {
   data.providers.put(VENDOR)
   data.hats.put(TOOL_HAT)

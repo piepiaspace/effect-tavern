@@ -160,7 +160,7 @@ const en: Dict = {
     copyRequest: "Copy messages for step {n}",
     message: "Message…",
     limitOutput: "The reply reached the output limit.",
-    limitSteps: "This turn reached the limit of {n} steps.",
+    limitSteps: "This turn reached a step limit.",
     filtered: "The provider’s content filter stopped the reply.",
     timeout: "The model timed out.",
     snapshot: "Summary of this turn",

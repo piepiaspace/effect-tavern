@@ -1,10 +1,12 @@
 // The world: a card's world with no model and no story. Its state shape and starting state, what its code derives
 // and does on a player's action (in the code sandbox), whether a condition holds at a state, a player's own edit
 // checked against the shape and against what card.logic alone writes, and where its storybook stands: the active knots
-// once pure diverts settle, their stage switches and any conflict between them. Cue diverts need a model and are the
-// divert capability's (divert.ts). A story settles its turns through the same parts (derived.ts, session.ts).
+// once pure diverts settle, each knot with why it stands there, their stage switches and any conflict between them. Cue diverts need a model and are the
+// divert capability's (divert.ts). A story settles its turns through the same parts (derived.ts, session.ts). The
+// catalog's operations over them are world-ops.ts.
 import { Effect, JsonPatch, Schema } from "effect"
 import { Cond, holds, type State as Paths } from "../cond.ts"
+import { evaluateCondition, labels } from "../phrase.ts"
 import { mergeKnotPolicies, PIPELINE_STAGES, PipelinePolicy } from "../plan.ts"
 import {
   applyPatch,
@@ -23,12 +25,12 @@ import {
   KnotKind,
   planDiverts,
   projectedKnots,
+  settleDiverts,
   settlePureDiverts,
   startKnots,
   StorybookSpec,
 } from "../storybook.ts"
 import { CapabilityError, sandboxedLogic, tryCapability } from "./env.ts"
-import { defineOp } from "../catalog/op.ts"
 
 /** A player's action through the card's `act` under `seed` (turn-fold.ts `actSeed`): the patch that takes the
  *  state there (normalized as a turn's would be), the events the act emitted, and what it tells of itself for the
@@ -45,7 +47,16 @@ export const computeLogicAct = (
   readonly narrative?: readonly string[]
 } => {
   const result = logic.act(currentState, action, seed)
-  const patches = compiledState.bakePatch(currentState, result.state, (next, prev) => logic.normalize(next, prev, seed))
+  let patches: JsonPatch.JsonPatch
+  try {
+    patches = compiledState.bakePatch(currentState, result.state, (next, prev) => logic.normalize(next, prev, seed))
+  } catch (e) {
+    if (!(e instanceof StateError)) throw e
+    throw new StateError({
+      message: `card.logic.act left a state its shape refuses: ${e.message}`,
+      ...(e.path !== undefined && { path: e.path }),
+    })
+  }
   return {
     patches,
     events: result.events ?? [],
@@ -89,7 +100,7 @@ const CurrentState = Schema.Union([
   Schema.Null,
 ]).annotate({
   description:
-    'Current state matching stateSpec.schema. Pass the JSON value directly, e.g. {"n":2}, not serialized text.',
+    'Current state matching stateSpec.schema. Pass the JSON value directly, e.g. {"n":2}, not serialized text. Leave it out for the initial state.',
 })
 const WorldSource = {
   stateSpec: Schema.optionalKey(StateSpec),
@@ -99,10 +110,16 @@ const WorldSource = {
 /** A world as an operation names it: its state's shape and its code, compiled once by `compileWorld`. */
 export const WorldSourceInput = Schema.Struct(WorldSource)
 const Action = Schema.Struct({ type: Schema.String, payload: Schema.optionalKey(Schema.Json) })
+/** The knots active before the call. A storybook always has one active (an end knot stays), so the list is never
+ *  empty: leave it out to start from the start knots. */
+const ActiveKnots = Schema.Array(KnotId).annotate({
+  description:
+    "The knots active before this call, as the last call returned them. Leave it out to start from the start knots; never empty, since a storybook always has a knot active.",
+})
 
 export const WorldActInput = Schema.Struct({
   ...WorldSource,
-  state: CurrentState,
+  state: Schema.optionalKey(CurrentState),
   action: Action,
   /** The node the act lands on, and how many acts drew a seed there already: the seed is the next one's. */
   node: Schema.Int,
@@ -111,9 +128,9 @@ export const WorldActInput = Schema.Struct({
   seed: Schema.optionalKey(Schema.Int),
   /** The node's events so far: the storybook's pure diverts read them with the act's. */
   events: Schema.optionalKey(Schema.Array(Schema.String)),
-  /** The storybook and the knots active before the act: its pure diverts settle on the state the act leaves. */
+  /** The storybook: its pure diverts settle on the state the act leaves. */
   storybook: Schema.optionalKey(StorybookSpec),
-  activeKnots: Schema.optionalKey(Schema.Array(KnotId)),
+  activeKnots: Schema.optionalKey(ActiveKnots),
 })
 export type WorldActInput = typeof WorldActInput.Type
 export const WorldActOutput = Schema.Struct({
@@ -133,7 +150,7 @@ export type WorldActOutput = typeof WorldActOutput.Type
 
 export const WorldPatchInput = Schema.Struct({
   ...WorldSource,
-  state: CurrentState,
+  state: Schema.optionalKey(CurrentState),
   patches: Schema.Array(JsonPatchOp),
 })
 export type WorldPatchInput = typeof WorldPatchInput.Type
@@ -145,7 +162,7 @@ export type WorldStateOutput = typeof WorldStateOutput.Type
 
 export const WorldHoldsInput = Schema.Struct({
   ...WorldSource,
-  state: CurrentState,
+  state: Schema.optionalKey(CurrentState),
   when: Cond,
   events: Schema.optionalKey(Schema.Array(Schema.String)),
 })
@@ -156,9 +173,8 @@ export type WorldHoldsOutput = typeof WorldHoldsOutput.Type
 export const WorldStoryInput = Schema.Struct({
   ...WorldSource,
   storybook: StorybookSpec,
-  /** The knots active so far; the storybook's start knots when absent. */
-  activeKnots: Schema.optionalKey(Schema.Array(KnotId)),
-  state: CurrentState,
+  activeKnots: Schema.optionalKey(ActiveKnots),
+  state: Schema.optionalKey(CurrentState),
   events: Schema.optionalKey(Schema.Array(Schema.String)),
 })
 export type WorldStoryInput = typeof WorldStoryInput.Type
@@ -169,11 +185,60 @@ const CueProbe = Schema.Struct({
   label: Schema.String,
   cue: Schema.String,
 })
+/** A condition as it reads here: in words, whether it holds, and each part with the value it read (a part never reached
+ *  is `skipped`); prompt.narrate's `omitted` explains a left-out fragment the same way. */
+const Reading = {
+  whenText: Schema.String,
+  whenResult: Schema.Boolean,
+  whenDetails: Schema.Array(
+    Schema.Struct({
+      path: Schema.String,
+      label: Schema.String,
+      expr: Schema.String,
+      passed: Schema.Boolean,
+      actual: Schema.optionalKey(Schema.Json),
+      skipped: Schema.optionalKey(Schema.Boolean),
+    }),
+  ),
+}
+type Reading = { readonly [K in keyof typeof Reading]: (typeof Reading)[K]["Type"] }
+/** How a knot stands after this call. */
+const Standing = Schema.Literals(["start", "kept", "entered", "left", "unreached"]).annotate({
+  description:
+    "start: a start knot, no activeKnots given; kept: given active, none of its diverts fired, so it stays; entered: a divert brought it here; left: one of its own diverts fired; unreached: not active in this call, so its diverts were not read",
+})
+const KnotReading = Schema.Struct({
+  id: KnotId,
+  kind: KnotKind,
+  title: Schema.String,
+  brief: Schema.String,
+  standing: Standing,
+  /** The knots whose diverts brought it here. */
+  from: Schema.optionalKey(Schema.Array(KnotId)),
+  /** Whether the narrator reads its brief: it is active and its own `when`, if any, holds. */
+  read: Schema.Boolean,
+  /** Its own `when` as it reads here: it gates the reading only and never moves the story. */
+  when: Schema.optionalKey(Schema.Struct(Reading)),
+  /** Each divert: its `when` in words, or the cue a model reads after the scene; on a knot that stood active in this
+   *  call, also how its `when` read and whether it fired. */
+  diverts: Schema.Array(
+    Schema.Struct({
+      to: KnotId,
+      fired: Schema.optionalKey(Schema.Boolean),
+      cue: Schema.optionalKey(Schema.String),
+      ...Schema.Struct(Reading).mapFields((f) => ({
+        whenText: Schema.optionalKey(f.whenText),
+        whenResult: Schema.optionalKey(f.whenResult),
+        whenDetails: Schema.optionalKey(f.whenDetails),
+      })).fields,
+    }),
+  ),
+})
 export const WorldStoryOutput = Schema.Struct({
-  /** The active knots once every pure `when` divert has settled. */
+  /** The active knots once every pure `when` divert has settled: pass them as the next call's activeKnots. */
   activeKnots: Schema.Array(KnotId),
-  /** The active knots whose own `when` holds: what the narrator would read. */
-  knots: Schema.Array(Schema.Struct({ id: KnotId, kind: KnotKind, title: Schema.String, brief: Schema.String })),
+  /** Every knot of the storybook, with how it stands and why. */
+  knots: Schema.Array(KnotReading),
   /** The stage switches the active knots declare together, and the stages where two of them disagree. */
   pipeline: PipelinePolicy,
   conflicts: Schema.Array(Schema.Struct({ stage: Schema.Literals(PIPELINE_STAGES), off: KnotId, on: KnotId })),
@@ -202,7 +267,7 @@ export const compileWorld = (source: {
   })
 
 /** An operation's input with its world given apart. */
-export type Over<I> = Omit<I, "stateSpec" | "logic">
+export type Over<I> = Omit<I, "stateSpec" | "logic" | "card">
 
 /** The world's scope at a state: the state and what its code derives from it. */
 export const settledIn = ({ logic }: CompiledWorld, state: Schema.Json): WorldStateOutput => ({
@@ -215,27 +280,92 @@ const scopeAt = (world: CompiledWorld, state: Schema.Json): Paths => ({
   meta: fieldMeta(world.compiled, state),
 })
 
-/** Where a storybook stands at a state: pure diverts settled, the knots read, their switches and the cues ahead. */
-export const storyAt = (
+/** The knots a call starts from: those it names, each a knot of the storybook, or the start knots when it names none.
+ *  A storybook always has a knot active (applyDiverts keeps a knot until a divert of its own fires, and an end knot has
+ *  none), so an empty list is no place a story can be: refused, never read as a storybook that has stopped. */
+const startingFrom = (
   spec: StorybookSpec,
-  active: readonly KnotId[] | undefined,
-  scope: Paths,
+  given: readonly KnotId[] | undefined,
+): Effect.Effect<readonly KnotId[], CapabilityError> => {
+  const refused = (message: string) =>
+    Effect.fail(new CapabilityError({ capability: "world", code: "rejected", message: `activeKnots ${message}` }))
+  if (given === undefined) return Effect.succeed(startKnots(spec))
+  if (!given.length)
+    return refused(
+      "is empty, but a storybook always has a knot active: pass the activeKnots the last call returned, or leave it out to start from the start knots",
+    )
+  const known = spec.knots.map((k) => k.id)
+  const unknown = given.filter((id) => !known.includes(id))
+  return unknown.length
+    ? refused(`names ${unknown.join(", ")}, not a knot of this storybook: its knots are ${known.join(", ")}`)
+    : Effect.succeed(given)
+}
+
+/** Where a storybook stands at a state, and why: pure diverts settled from the knots given (the start knots when none
+ *  are), every knot with how it stands, its own `when` and each divert's as they read here, the active knots' switches
+ *  and the cues ahead. */
+export const storyAt = (
+  world: CompiledWorld,
+  spec: StorybookSpec,
+  given: readonly KnotId[] | undefined,
+  state: Schema.Json,
   events: readonly string[],
 ): WorldStoryOutput => {
-  const activeKnots = settlePureDiverts(spec, active ?? startKnots(spec), scope, events)
+  const scope = scopeAt(world, state)
+  const { active, fired } = settleDiverts(spec, given ?? startKnots(spec), scope, events)
   const byId = new Map(spec.knots.map((k) => [k.id, k]))
-  const { policy, conflicts } = mergeKnotPolicies(activeKnots.flatMap((id) => byId.get(id) ?? []))
+  const { policy, conflicts } = mergeKnotPolicies(active.flatMap((id) => byId.get(id) ?? []))
+  const read = new Set(projectedKnots(spec, active, scope, events).map((k) => k.id))
+  const by = labels(world.compiled)
+  const reading = (when: Cond): Reading => {
+    const { expr, passed, details } = evaluateCondition(when, scope, by, events)
+    return {
+      whenText: expr,
+      whenResult: passed,
+      whenDetails: details.map(({ path, label, expr, passed, actual, skipped }) => ({
+        path,
+        label,
+        expr,
+        passed,
+        ...(actual !== undefined && { actual: actual as Schema.Json }),
+        ...(skipped && { skipped }),
+      })),
+    }
+  }
   return {
-    activeKnots: [...activeKnots],
-    knots: projectedKnots(spec, activeKnots, scope, events).map((k) => ({
-      id: k.id,
-      kind: k.kind,
-      title: k.title,
-      brief: k.brief,
-    })),
+    activeKnots: [...active],
+    knots: spec.knots.map((k) => {
+      const from = [...new Set(fired.filter((f) => f.to === k.id).map((f) => f.from))]
+      const standing = active.includes(k.id)
+        ? from.length
+          ? "entered"
+          : given
+            ? "kept"
+            : "start"
+        : fired.some((f) => f.from === k.id)
+          ? "left"
+          : "unreached"
+      return {
+        id: k.id,
+        kind: k.kind,
+        title: k.title,
+        brief: k.brief,
+        standing,
+        ...(from.length && { from }),
+        read: read.has(k.id),
+        ...(k.when && { when: reading(k.when) }),
+        // a knot never active here moved nothing: its diverts say where they lead, not how they read
+        diverts: (k.diverts ?? []).map((d) => ({
+          to: d.to,
+          ...(standing !== "unreached" && { fired: fired.some((f) => f.from === k.id && f.to === d.to) }),
+          ...(d.cue !== undefined && { cue: d.cue }),
+          ...(d.when && (standing === "unreached" ? { whenText: reading(d.when).whenText } : reading(d.when))),
+        })),
+      }
+    }),
     pipeline: policy,
     conflicts: [...conflicts],
-    cues: [...planDiverts(spec, activeKnots, scope, events).cueProbes],
+    cues: [...planDiverts(spec, active, scope, events).cueProbes],
   }
 }
 
@@ -249,30 +379,33 @@ export const actIn = (
       return Effect.fail(
         new CapabilityError({ capability: "world", code: "rejected", message: "card.logic.act is not declared" }),
       )
-    return tryCapability(
-      "world",
-      (e) => (e instanceof StateError ? "rejected" : "sandbox-fault"),
-      () => {
-        const actCount = (input.actCount ?? 0) + 1
-        const seed = input.seed ?? actSeed(input.node, actCount)
-        const out = computeLogicAct(logic, compiled, input.state, seed, input.action)
-        const state = applyPatch(input.state, out.patches)
-        const events = [...out.events]
-        return {
-          patches: out.patches,
-          events,
-          seed,
-          actCount,
-          ...(out.narrative && { narrative: [...out.narrative] }),
-          ...settledIn(world, state),
-          ...(input.storybook && {
-            activeKnots: storyAt(input.storybook, input.activeKnots, scopeAt(world, state), [
-              ...(input.events ?? []),
-              ...events,
-            ]).activeKnots,
-          }),
-        }
-      },
+    const book = input.storybook
+    return Effect.flatMap(book ? startingFrom(book, input.activeKnots) : Effect.succeed([]), (knots) =>
+      tryCapability(
+        "world",
+        (e) => (e instanceof StateError ? "rejected" : "sandbox-fault"),
+        () => {
+          const actCount = (input.actCount ?? 0) + 1
+          const seed = input.seed ?? actSeed(input.node, actCount)
+          const before = input.state ?? compiled.initial
+          const out = computeLogicAct(logic, compiled, before, seed, input.action)
+          const state = applyPatch(before, out.patches)
+          const events = [...out.events]
+          return {
+            patches: out.patches,
+            events,
+            seed,
+            actCount,
+            ...(out.narrative && { narrative: [...out.narrative] }),
+            ...settledIn(world, state),
+            ...(book && {
+              activeKnots: [
+                ...settlePureDiverts(book, knots, scopeAt(world, state), [...(input.events ?? []), ...events]),
+              ],
+            }),
+          }
+        },
+      ),
     )
   })
 
@@ -281,7 +414,10 @@ export const patchIn = (
   input: Over<WorldPatchInput>,
 ): Effect.Effect<WorldStateOutput, CapabilityError> =>
   tryCapability("world", "rejected", () =>
-    settledIn(world, validateSetFieldPatches(world.compiled, input.state, input.patches).state),
+    settledIn(
+      world,
+      validateSetFieldPatches(world.compiled, input.state ?? world.compiled.initial, input.patches).state,
+    ),
   )
 
 export const holdsIn = (
@@ -289,76 +425,15 @@ export const holdsIn = (
   input: Over<WorldHoldsInput>,
 ): Effect.Effect<WorldHoldsOutput, CapabilityError> =>
   tryCapability("world", "sandbox-fault", () => ({
-    holds: holds(input.when, scopeAt(world, input.state), input.events ?? []),
+    holds: holds(input.when, scopeAt(world, input.state ?? world.compiled.initial), input.events ?? []),
   }))
 
 export const storyIn = (
   world: CompiledWorld,
   input: Over<WorldStoryInput>,
 ): Effect.Effect<WorldStoryOutput, CapabilityError> =>
-  tryCapability("world", "sandbox-fault", () =>
-    storyAt(input.storybook, input.activeKnots, scopeAt(world, input.state), input.events ?? []),
+  Effect.flatMap(startingFrom(input.storybook, input.activeKnots), () =>
+    tryCapability("world", "sandbox-fault", () =>
+      storyAt(world, input.storybook, input.activeKnots, input.state ?? world.compiled.initial, input.events ?? []),
+    ),
   )
-
-/** An operation over the world its request names. */
-const named =
-  <I extends { readonly stateSpec?: StateSpec; readonly logic?: string; readonly state: Schema.Json }, A>(
-    op: (world: CompiledWorld, input: Over<I>) => Effect.Effect<A, CapabilityError>,
-  ) =>
-  (input: I): Effect.Effect<A, CapabilityError> =>
-    Effect.gen(function* () {
-      const world = yield* compileWorld(input)
-      if (input.stateSpec)
-        yield* world.compiled
-          .validateEffect(input.state)
-          .pipe(
-            Effect.mapError(
-              (e) => new CapabilityError({ capability: "world", code: "rejected", message: `state: ${e.message}` }),
-            ),
-          )
-      return yield* op(world, input)
-    })
-
-export const worldActOp = /* @__PURE__ */ defineOp({
-  name: "world.act",
-  title: "Act in a world",
-  description: "a player's action through the card's code: the patch, the events, the state after",
-  input: WorldActInput,
-  output: WorldActOutput,
-  effects: {},
-  tier: "direct",
-  run: named(actIn),
-})
-
-export const worldPatchOp = /* @__PURE__ */ defineOp({
-  name: "world.patch",
-  title: "Edit a world's state",
-  description: "a player's own edit, checked against the state's shape",
-  input: WorldPatchInput,
-  output: WorldStateOutput,
-  effects: {},
-  tier: "direct",
-  run: named(patchIn),
-})
-
-export const worldHoldsOp = /* @__PURE__ */ defineOp({
-  name: "world.holds",
-  title: "Test a condition",
-  description: "whether a condition holds at a state",
-  input: WorldHoldsInput,
-  output: WorldHoldsOutput,
-  effects: {},
-  tier: "direct",
-  run: named(holdsIn),
-})
-
-export const worldStoryOp = /* @__PURE__ */ defineOp({
-  name: "world.story",
-  title: "Where a storybook stands",
-  description: "where a storybook stands at a state: its active knots, their stage switches, the cues ahead",
-  input: WorldStoryInput,
-  output: WorldStoryOutput,
-  effects: {},
-  tier: "direct",
-  run: named(storyIn),
-})

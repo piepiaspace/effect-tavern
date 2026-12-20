@@ -57,6 +57,7 @@ When editing an existing card or running Workshop tools (`compile` / `sort` / `r
 - **Preserve author prose verbatim** (`persona`, `fiction`, `lore`, `greetings`, `passages`, `x-prompt`, theater `text`, `judge`) unless explicitly asked to rewrite.
 - **Leave newly compiled prose or rubric slots empty** (`empty-text` blocks install until authored).
 - **Move whole paragraphs in source order** during `sort` without paraphrasing.
+- **Edit a shelved card as changes, never as a rewrite.** Through the catalog, `cards.draft` with `edit` names the revision `cards.read` gave and sets each place it changes by JSON Pointer, an entry of a list by its `id` (`/lore/harbour/text`); everything it does not name stays as the author wrote it.
 
 ## 4. Runnable Templates & Verification
 

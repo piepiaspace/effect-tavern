@@ -4,7 +4,8 @@
 // frozen evidence and the settings (no key anywhere in what it read), proposes taking the hat off, the player approves on
 // the approval card (which shows the diff off the call's own input), the receipt lands on the tool call's fact, an undo
 // by the player's hand puts the hat back, and an undo after a manual edit is refused. Task 3: a card drafted with an
-// error is refused with its diagnostics, repaired, validated, drafted, and the draft stands ready to open.
+// error is refused with its diagnostics, repaired, validated, drafted, and the draft stands ready to open; an edit of a
+// shelved card is drafted as changes at pointers into the card as read, entries named by their ids.
 import { it } from "@effect/vitest"
 import { fake, type FakeCall, type FakeReply, type Model, type Provider } from "@effect-tavern/provider"
 import { Effect, Fiber, Schema, Stream } from "effect"
@@ -20,7 +21,7 @@ import { catalog } from "../src/catalog/registry.ts"
 import { cardsDraftOp, openDraft } from "../src/catalog/drafts.ts"
 import { applyWrite, undoReceipt, type WritePorts } from "../src/catalog/writes.ts"
 import type { Hat } from "../src/fragment.ts"
-import { HatId, ModelId, NodeId, ProviderId, StoryId } from "../src/ids.ts"
+import { CardId, HatId, ModelId, NodeId, ProviderId, StoryId } from "../src/ids.ts"
 import * as Log from "../src/log.ts"
 import { makeRunGate } from "../src/run-gate.ts"
 import type { Call } from "../src/session.ts"
@@ -150,7 +151,7 @@ export const chatWriteScenarios = (where: string, open: (settings: ChatSettings,
         let proposal: unknown
         const m = scripted((o, n) => {
           if (n === 0) return call("diagnostics_incident", {}, "i")
-          if (n === 1) return call("config_read", {}, "r")
+          if (n === 1) return call("config_read", { ids: ["routing", "vendor"] }, "r")
           if (n === 2) {
             const read = result(o, "r").value as { targets: { kind: string; revision: string }[] }
             const routing = read.targets.find((t) => t.kind === "routing")!
@@ -271,58 +272,91 @@ export const chatWriteScenarios = (where: string, open: (settings: ChatSettings,
       assert.ok(shelved)
       const twice = yield* Effect.flip(openDraft(owner(ports), drafted.draft.id, install))
       assert.equal(twice.code, "conflict")
-      const base = { revision: snapshotHash(shelved.value) }
-      yield* Effect.forEach([undefined, base], (from) =>
-        Effect.gen(function* () {
-          const denied = yield* Effect.flip(
-            cardsDraftOp.run(
-              {
-                card: { ...VALID, id: from ? VALID.id : "new-card", title: "sk-proj-abcdefghij" },
-                ...(from && { base: from }),
-                summary: "Unsafe title",
-              },
-              owner(ports),
-            ),
-          )
-          assert.equal(denied.code, "denied")
-          const missing = yield* cardsDraftOp.run(
-            {
-              card: {
-                ...VALID,
-                id: from ? VALID.id : "new-card",
-                catalogs: [{ id: "faces", baseUrl: "faces", items: [{ id: "a", variants: ["a.png"] }] }],
-              },
-              ...(from && { base: from }),
-              summary: "Missing image",
-            },
-            owner(ports),
-          )
-          assert.ok(missing.diagnostics.some((d) => d.message.includes("missing media file")))
-        }),
+      const revision = snapshotHash(shelved.value)
+      const asNew = { ...VALID, id: "new-card" }
+      const editOf = (...set: { path: string; value?: Schema.Json }[]) => ({
+        edit: { card: CardId.make(VALID.id), revision, set },
+      })
+      const denials = [
+        { card: { ...asNew, title: "sk-proj-abcdefghij" } },
+        editOf({ path: "/title", value: "sk-proj-abcdefghij" }),
+      ]
+      const denied = yield* Effect.forEach(denials, (call) =>
+        Effect.flip(cardsDraftOp.run({ ...call, summary: "Unsafe title" }, owner(ports))),
       )
+      assert.deepEqual(
+        denied.map((e) => e.code),
+        ["denied", "denied"],
+      )
+      const catalogs = [{ id: "faces", baseUrl: "faces", items: [{ id: "a", variants: ["a.png"] }] }]
+      const missing = yield* Effect.forEach(
+        [{ card: { ...asNew, catalogs } }, editOf({ path: "/catalogs", value: catalogs })],
+        (call) => cardsDraftOp.run({ ...call, summary: "Missing image" }, owner(ports)),
+      )
+      for (const m of missing) assert.ok(m.diagnostics.some((d) => d.message.includes("missing media file")))
+      // an edit points into the card as read: an entry by its id, at the revision it was read at, keeping the id
+      const refusals = yield* Effect.forEach(
+        [
+          {
+            edit: { card: CardId.make(VALID.id), revision: snapshotHash({}), set: [{ path: "/title", value: "Old" }] },
+          },
+          editOf({ path: "/fiction/storm/text", value: "Thunder." }),
+          editOf({ path: "/id", value: "harbour" }),
+          editOf({ path: "/title", value: VALID.title }),
+          { edit: { card: CardId.make("nowhere"), revision, set: [{ path: "/title", value: "X" }] } },
+        ],
+        (call) => cardsDraftOp.run({ ...call, summary: "Refused" }, owner(ports)),
+      )
+      assert.deepEqual(
+        refusals.map((r) => [r.ok, r.draft, r.diagnostics.map((d) => d.path)]),
+        [
+          [false, undefined, ["edit.revision"]],
+          [false, undefined, ["edit.set.0"]],
+          [false, undefined, ["edit.set"]],
+          [false, undefined, ["edit.set"]],
+          [false, undefined, ["edit.card"]],
+        ],
+      )
+      assert.match(refusals[1].diagnostics[0].message, /\/fiction\/storm: no entry has the id storm/)
+      assert.match(refusals[4].diagnostics[0].message, /cards\.list/)
+      const both = yield* Effect.flip(
+        cardsDraftOp.run({ card: asNew, ...editOf({ path: "/title", value: "X" }), summary: "Both" }, owner(ports)),
+      )
+      assert.equal(both.code, "rejected")
       const saved = yield* ports.drafts.list({})
       assert.equal(saved.length, 1)
       // A state field named door_key is ordinary creative content.
       const text = "A torch bearer learns basic instructions. Key-concepts: key-moments, cookie: sweet."
       const edit = yield* cardsDraftOp.run(
         {
-          card: {
-            ...VALID,
-            fiction: [{ id: "keeper", text }],
-            state: {
-              schema: { type: "object", properties: { door_key: { type: "string" } }, required: ["door_key"] },
-              initial: { door_key: "brass" },
+          ...editOf(
+            { path: "/fiction/wind/text", value: text },
+            { path: "/fiction/sea" },
+            {
+              path: "/state",
+              value: {
+                schema: { type: "object", properties: { door_key: { type: "string" } }, required: ["door_key"] },
+                initial: { door_key: "brass" },
+              },
             },
-          },
-          base: { revision: snapshotHash(shelved.value) },
+          ),
           summary: "Change the keeper's duties",
         },
         owner(ports),
       )
-      assert.ok(edit.draft)
+      assert.ok(edit.draft, JSON.stringify(edit.diagnostics))
+      assert.deepEqual(
+        edit.changes?.filter((c) => c.path.startsWith("/fiction")),
+        [
+          { path: "/fiction/1/text", before: "The wind rises.", after: text },
+          { path: "/fiction/2", before: VALID.fiction[2] },
+        ],
+      )
       const edited = yield* openDraft(owner(ports), edit.draft.id, install)
       assert.ok(edited.receipt)
       assert.match(JSON.stringify(edited.receipt.changes), /torch bearer learns basic instructions/)
+      const after = yield* ports.targets.read({ kind: "card", id: VALID.id })
+      assert.deepEqual((after!.value as { fiction: unknown[] }).fiction, [VALID.fiction[0], { id: "wind", text }])
     }),
   )
 }

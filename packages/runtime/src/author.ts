@@ -2,7 +2,7 @@ import { Effect } from "effect"
 import { decodeCard, drawn, type Card } from "./card.ts"
 import type { Rows } from "./layer.ts"
 import { lint, schemaDiagnostics, type Diagnostic } from "./lint.ts"
-import { cardLogicSource, compileState, fieldLabel } from "./state.ts"
+import { cardLogicSource, compileState, fieldLabel, StateError, type CompiledState } from "./state.ts"
 import { checkCardLogicEffect, compileCardLogic, type PureInvoker } from "./state-check.ts"
 import { fields, openings, view } from "./view.ts"
 
@@ -13,6 +13,9 @@ export const cardIdError = (id: string): string | undefined =>
     ? "card id must contain only letters, digits, _, - and ., and cannot be . or .."
     : undefined
 
+/** The shelf's gate: `card` decoded (every schema issue at once), its state compiled, its code checked in the sandbox
+ *  over the initial state and sampled ones, and the lint. A start that does not fit the state's shape is one diagnostic
+ *  and the lint still reads the rest; the code's checks, which start from it, wait until it fits. */
 export const validateCard = (
   value: unknown,
   options?: { readonly preparePure?: (source: string) => PureInvoker },
@@ -39,9 +42,24 @@ export const validateCard = (
         logic = compileCardLogic(cardLogicSource(card.logic), options.preparePure)
       }
     }
-    const compiled = compileState(card.state)
+    let compiled: CompiledState
+    let started = true
+    try {
+      compiled = compileState(card.state)
+    } catch (e) {
+      // the shape alone (a fault in it throws again, below); the start is the one diagnostic
+      compiled = compileState(card.state, false)
+      started = false
+      const at = e instanceof StateError && e.path ? e.path.split("/").slice(1).join(".") : ""
+      diagnostics.push({
+        rule: "state-initial",
+        level: "error",
+        path: at ? `state.initial.${at}` : "state.initial",
+        message: e instanceof Error ? e.message : String(e),
+      })
+    }
     let derivedKeys: ReadonlySet<string> | undefined
-    if (logic) {
+    if (logic && started) {
       if (logic.hasDerive) {
         const initDerived = logic.derive(compiled.initial)
         derivedKeys = new Set(Object.keys(initDerived))
@@ -56,7 +74,9 @@ export const validateCard = (
         })
       }
     }
-    diagnostics.push(...lint(card, { derivedKeys, ...(logic && { logicWrites: logic.hasAct || logic.hasNormalize }) }))
+    diagnostics.push(
+      ...lint(card, { compiled, derivedKeys, ...(logic && { logicWrites: logic.hasAct || logic.hasNormalize }) }),
+    )
   } catch (e) {
     diagnostics.push(...schemaDiagnostics(e))
   }
@@ -83,7 +103,14 @@ export const checkValue = (
   } catch (e) {
     diagnostics.push({ rule: "schema", level: "error", path: "$", message: e instanceof Error ? e.message : String(e) })
   }
-  const compiled = card ? compileState(card.state) : undefined
+  // the fields are the shape's: a start that does not fit is the gate's diagnostic, not a reason to list none
+  const compiled = (() => {
+    try {
+      return card ? compileState(card.state, false) : undefined
+    } catch {
+      return undefined // the gate has said why
+    }
+  })()
   return {
     diagnostics,
     fields:
@@ -104,7 +131,7 @@ export const checkValue = (
             ),
           }))
         : [],
-    fieldLines: card ? fields(card) : [],
+    fieldLines: card && preview ? fields(card) : [],
     greetings,
     sections: preview?.sections ?? [],
     total: preview?.total ?? 0,

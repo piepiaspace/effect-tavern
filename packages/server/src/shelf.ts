@@ -327,6 +327,8 @@ export const shelf = (
     },
     /** Every card of the install as a row, by title. */
     list: (): CardRow[] => data.cards.list(),
+    /** The shelf as the catalog lists it: each card's size and the parts of a world it declares beside its title. */
+    index: () => data.cards.index(),
     /** One card whole; `no-card` when it is not here. */
     get,
     prepared,

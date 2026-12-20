@@ -133,7 +133,7 @@ Add `--model fake` to try it without spending tokens. `--input` runs one line an
 
 Start with `tavern chat new "Hello"`. Find the ID with `tavern chat list`. For conversation 1, use `tavern chat send 1 "Continue"`, `tavern chat show 1` or `tavern chat settings 1`. See `tavern chat --help` for branches, retries and exports. With `--json`, a run prints one event per line.
 
-External MCP clients start with read-only access. Use `catalog.search` to find operations and `code.run` for sandboxed batches.
+External MCP clients start with read-only access. Use `catalog.search` to find operations, `catalog.inspect` to read an operation's input before calling it, and `code.run` for sandboxed batches.
 
 - Before `tavern start`, set `TAVERN_MCP_TOKEN` to a private random token. Connect to the server's `/mcp` endpoint with that Bearer token. Without the variable the endpoint stays closed.
 - On desktop, enable local MCP in settings and use the loopback address and token shown there.

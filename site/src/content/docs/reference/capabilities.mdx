@@ -12,7 +12,7 @@ Each step a turn runs can be called alone: compile a prompt, polish some prose, 
 
 | Name | What it does | Model |
 | --- | --- | --- |
-| `world.act`, `world.patch`, `world.holds`, `world.story` | An action through the card's code, a hand edit checked against the state, a condition at a state, where a storybook stands | None |
+| `world.act`, `world.patch`, `world.holds`, `world.story` | An action through the card's code, a hand edit checked against the state as given (`normalize` does not run on it), a condition at a state, where a storybook stands and why each knot stands there; each reads a shelved card's world by its id, or the parts it is given | None |
 | `prompt.narrate`, `prompt.offstage` | The document narrate, or another stage, would send | None |
 | `lookup` | What the next turn reads: invoked lore, gate offers, recalled notes | Only when there is something to pick |
 | `narrate` | The scene's prose, streamed | Narrate |
@@ -23,11 +23,11 @@ Each step a turn runs can be called alone: compile a prompt, polish some prose, 
 | `divert` | Where a storybook goes after a scene | Decision model, for cues only |
 | `docs.search`, `docs.read`, `docs.list` | This manual and the card-author guide, searched in English or Chinese and read by section | None |
 | `cards.validate` | A card checked whole as the shelf checks it before installing: schema, rules, initial world, its code, lint | None |
-| `prompt.preview` | The first narrate request an installed card would send, by the card's id | None |
+| `prompt.preview` | The first narrate request a new story of an installed card would send, by the card's id, as the Prompt Tree shows it: on the narrate model the routing names, in the hat it wears, over its wire | None |
 | `config.read` | The settings a diagnosis needs, each with its revision: the routing, the hats, the providers and their models. Keys, request headers and proxies are not in it | None |
 | `config.propose`, `config.apply` | A change of the routing, a hat, a provider (never its key), a pack or a persona: worked out as a diff with one line on why, then made under a receipt | None |
 | `receipts.list`, `receipts.undo` | The writes left with a receipt, each with what it changed; one put back | None |
-| `cards.read`, `cards.draft` | A shelved card with its revision; a new card or an edit of one, checked whole, kept as a draft for you to open in the workshop | None |
+| `cards.list`, `cards.read`, `cards.draft` | The shelf, each card with its size and the parts of a world it declares; a shelved card with its revision; a new card whole, or an edit of one as changes at JSON Pointers into it, checked whole and kept as a draft for you to open in the workshop | None |
 
 `tavern capability --list` prints the same list from the program you run.
 

@@ -159,7 +159,7 @@ const zh = {
     copyRequest: "复制第 {n} 步的请求消息",
     message: "发消息…",
     limitOutput: "已达到模型的输出长度上限。",
-    limitSteps: "已达到单轮 {n} 步的上限。",
+    limitSteps: "这一轮曾被步数上限截断。",
     filtered: "服务商的内容过滤中断了回复。",
     timeout: "等待模型回复超时。",
     snapshot: "本轮摘要",

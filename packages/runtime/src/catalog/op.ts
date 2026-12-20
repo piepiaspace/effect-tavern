@@ -13,6 +13,7 @@ import type { Card } from "../card.ts"
 import type { CardId, StoryId } from "../ids.ts"
 import type { Rows } from "../layer.ts"
 import type { LibraryChange } from "../outside.ts"
+import type { PreviewNarrateResult } from "../preview.ts"
 import {
   asCapabilityError,
   CapabilityError,
@@ -51,13 +52,50 @@ export interface ShelvedCard {
   readonly rows: Rows
 }
 
+/** A card as the shelf lists it: enough to choose it before reading it whole. */
+export interface ShelfEntry {
+  readonly id: CardId
+  readonly title: string
+  readonly summary?: string
+  /** The size of the card's JSON in bytes. */
+  readonly bytes: number
+  /** The parts of a world it declares. */
+  readonly world: readonly ("state" | "logic" | "storybook")[]
+}
+
 /** The host's stores, lent as narrow ports: each reads one thing, and none reads a secret. A port the host does not lend
  *  leaves the operation that needs it unavailable there. */
 export interface OpPorts {
-  readonly cards?: { readonly read: (id: CardId) => Effect.Effect<ShelvedCard | undefined> }
+  readonly cards?: {
+    readonly read: (id: CardId) => Effect.Effect<ShelvedCard | undefined>
+    readonly list: () => Effect.Effect<readonly ShelfEntry[]>
+    /** The narrate request a new story of the card would send first, as the host's Prompt Tree previews it: at an
+     *  opening (the first unless named), under the routing's narrate model, the hat it wears and its wire. None when
+     *  the shelf holds no such card. */
+    readonly preview: (request: {
+      readonly card: CardId
+      /** A card previewed in place of the shelved one (a draft's, checked when drafted), under the player's rows on
+       *  `card`'s id. */
+      readonly candidate?: Schema.Json
+      readonly input: string
+      readonly opening?: number
+    }) => Effect.Effect<PreviewNarrateResult | undefined>
+  }
   /** The player's settings and assets as targets of a write, their receipts and the card drafts (writes.ts). */
   readonly writes?: WritePorts
 }
+
+/** The host's shelf, or the call is unavailable on this host. */
+export const shelfPort = (op: OpPath, ctx: OpContext): Effect.Effect<NonNullable<OpPorts["cards"]>, CapabilityError> =>
+  ctx.ports.cards
+    ? Effect.succeed(ctx.ports.cards)
+    : Effect.fail(
+        new CapabilityError({
+          capability: capabilityOf(op),
+          code: "unavailable",
+          message: `${op}: this host lends no shelf`,
+        }),
+      )
 
 /** What one call runs against, lent by the host per call. */
 export interface OpContext {
@@ -94,6 +132,9 @@ export interface CatalogOp<
   readonly output: Out
   readonly effects: SideEffectProfile
   readonly tier: OpTier
+  /** An input that runs, shown beside the operation's declaration where its type alone leaves the shape unclear
+   *  (catalog.inspect). Each decodes with `input` (registry test). */
+  readonly example?: In["Encoded"]
   /** Exists only where the context holds that binding: `incident` operations read what the bound incident froze. */
   readonly binding?: "incident"
   /** Streams its prose as it is written (a `delta` frame on the HTTP door before its output). */

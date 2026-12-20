@@ -9,7 +9,8 @@ import type { ToolResult } from "./tool-result.ts"
 export interface ToolContext {
   /** Zero-based model request index, shared by every call in that response. */
   step: number
-  maxSteps: number
+  /** The run's limit of steps; absent on a run that has none. */
+  maxSteps?: number
   toolCallId: string
   /** Aborted when the run stops, times out or is interrupted: a promise tool must honor it. */
   signal: AbortSignal

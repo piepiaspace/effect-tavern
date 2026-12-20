@@ -274,7 +274,9 @@ export const Body = (props: { call: ChatLiveToolCall; conv: StoryId }) => {
         </Match>
         <Match when={props.call.name === "cards_validate" || props.call.name === "cards_draft"}>
           <Findings items={rows(o()["diagnostics"])} />
-          <Data value={input()["card"]} />
+          <Show when={input()["edit"]} fallback={<Data value={input()["card"]} />}>
+            {(edit) => <Changes changes={changesOf(o()["changes"] ?? rec(edit())["set"])} />}
+          </Show>
         </Match>
       </Switch>
       <Whole call={props.call} conv={props.conv} />

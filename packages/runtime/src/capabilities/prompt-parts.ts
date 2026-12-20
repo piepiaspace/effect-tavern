@@ -1,88 +1,14 @@
 // The parts of a compiled prompt: condition explanations, trace sources and breakpoints, and a hat prepared for the names
 // it fills.
 import type { CacheTtl } from "@effect-tavern/provider/src/cache.ts"
-import { holds, lookup, type Cond, type State as Paths } from "../cond.ts"
+import type { Cond, State as Paths } from "../cond.ts"
 import type { DeliverySnapshot } from "../context.ts"
 import { Hat, hatToolName, type HatEntry, type HatNarrateSlot } from "../fragment.ts"
 import { type CardId, parseResourceId } from "../ids.ts"
 import { expand, keepHoles, Names } from "../names.ts"
-import { conditionChildren } from "../paths.ts"
-import { cond } from "../phrase.ts"
+import { evaluateCondition } from "../phrase.ts"
 import { type HatSource } from "../request.ts"
-import type { ConditionDetail, MessageTrace, OmittedItem, SourceRef } from "../trace.ts"
-
-export const evaluateCondition = (
-  c: Cond,
-  state: Paths,
-  by: (path: string) => string,
-  events: readonly string[] = [],
-): { expr: string; passed: boolean; details: ConditionDetail[] } => {
-  const details: ConditionDetail[] = []
-  const markSkipped = (path: string, node: Cond) => {
-    const expr = cond(node, by)
-    if ("path" in node) {
-      details.push({ path: node.path, label: by(node.path), expr, passed: false, actual: undefined, skipped: true })
-      return
-    }
-    if ("event" in node) {
-      details.push({ path, label: node.event, expr, passed: false, actual: undefined, skipped: true })
-      return
-    }
-    const children = conditionChildren(path, node)
-    if (!children.length) {
-      details.push({ path, label: expr, expr, passed: false, actual: undefined, skipped: true })
-      return
-    }
-    for (const [childPath, child] of children) markSkipped(childPath, child)
-  }
-  const evalNode = (path: string, node: Cond): boolean => {
-    const expr = cond(node, by)
-    if ("path" in node) {
-      const passed = holds(node, state, events)
-      details.push({
-        path: node.path,
-        label: by(node.path),
-        expr,
-        passed,
-        actual: lookup(state, node.path),
-      })
-      return passed
-    }
-    if ("event" in node) {
-      const passed = events.includes(node.event)
-      details.push({
-        path,
-        label: node.event,
-        expr,
-        passed,
-        actual: passed,
-      })
-      return passed
-    }
-    if ("not" in node) {
-      return !evalNode(`${path}.not`, node.not)
-    }
-    const isAll = "all" in node
-    const items = isAll ? node.all : node.any
-    const key = isAll ? "all" : "any"
-    if (!items.length) {
-      details.push({ path, label: expr, expr, passed: isAll, actual: isAll })
-      return isAll
-    }
-    let ok = isAll
-    for (let i = 0; i < items.length; i++) {
-      const childPath = `${path}.${key}[${i}]`
-      if (ok !== isAll) {
-        markSkipped(childPath, items[i])
-        continue
-      }
-      if (evalNode(childPath, items[i]) !== isAll) ok = !isAll
-    }
-    return ok
-  }
-  const passed = evalNode("when", c)
-  return { expr: cond(c, by), passed, details }
-}
+import type { MessageTrace, OmittedItem, SourceRef } from "../trace.ts"
 
 /** A source without its raw template: what a call log keeps (the body lives in `msgs`). */
 export const traceSource = (source: SourceRef): SourceRef => {

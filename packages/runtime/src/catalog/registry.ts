@@ -10,10 +10,10 @@ import { narrateOp } from "../capabilities/narrate.ts"
 import { polishOp } from "../capabilities/polish.ts"
 import { recordOp } from "../capabilities/record.ts"
 import { theaterGenerateOp, theaterJudgeOp } from "../capabilities/theater.ts"
-import { worldActOp, worldHoldsOp, worldPatchOp, worldStoryOp } from "../capabilities/world.ts"
+import { worldActOp, worldHoldsOp, worldPatchOp, worldStoryOp } from "../capabilities/world-ops.ts"
 import { cardsValidateOp, promptPreviewOp } from "./cards.ts"
 import { configApplyOp, configProposeOp, configReadOp, receiptsListOp, receiptsUndoOp } from "./config.ts"
-import { cardsDraftOp, cardsReadOp } from "./drafts.ts"
+import { cardsDiscardOp, cardsDraftOp, cardsListOp, cardsReadOp } from "./drafts.ts"
 import { docsListOp, docsReadOp, docsSearchOp } from "./docs.ts"
 import { diagnosticsIncidentOp, diagnosticsMessagesOp } from "./incident.ts"
 import type { AnyOp, CatalogOp } from "./op.ts"
@@ -28,8 +28,10 @@ export const ops = byName(
   docsReadOp,
   docsListOp,
   cardsValidateOp,
+  cardsListOp,
   cardsReadOp,
   cardsDraftOp,
+  cardsDiscardOp,
   promptPreviewOp,
   diagnosticsIncidentOp,
   diagnosticsMessagesOp,

@@ -1,15 +1,14 @@
 // The catalog's surfaces, each derived purely from the one list of operations (registry.ts) and nothing else: an MCP
-// tool and its call result, a tool for the conversation's tool loop, Code Mode's `host.*` declarations and the bridge
-// calls behind them, a WebMCP descriptor. A surface frames; the call itself is execute.ts, the same guard and the same
-// schemas everywhere.
+// tool and its call result, a tool for the conversation's tool loop, the bridge calls behind Code Mode's `host.*`, a
+// WebMCP descriptor. What a model reads of an operation before calling it is declarations.ts. A surface frames; the call
+// itself is execute.ts, the same guard and the same schemas everywhere.
 import type { Format } from "@effect-tavern/provider/src/url.ts"
 import type { ToolResult } from "@effect-tavern/provider/src/tool-result.ts"
 import { jsonTool, type LoopTool } from "@effect-tavern/provider/src/tools.ts"
-import { Effect, Schema, SchemaAST, SchemaRepresentation } from "effect"
+import { Effect, Schema } from "effect"
 import { CapabilityError } from "../capabilities/env.ts"
 import type { HostTools } from "../sandbox/policy.ts"
 import { inlineToolRefs } from "../partial-json-schema.ts"
-import { renderTsType } from "../state-schema.ts"
 import type { CallContext } from "./authorize.ts"
 import { execute, type Executed, type GuardedOp } from "./execute.ts"
 import { wireToolName, type AnyOp, type Surface } from "./op.ts"
@@ -157,49 +156,10 @@ export const loopTools = <R>(
 
 // ── Code Mode ───────────────────────────────────────────────────────────────────────────────────────────────────────
 
-// Use the codec's wire side directly. Reimporting JSON Schema loses Effect constraints such as branded id patterns.
-const tsOf = (schema: Schema.Top, indent: number): string => {
-  const doc = SchemaRepresentation.toRepresentation(SchemaAST.toEncoded(schema.ast))
-  return renderTsType(doc.representation, doc.references, indent)
-}
-
-const comment = (text: string, pad: string) => `${pad}/** ${text.replace(/\*\//g, "*\\/").replace(/\s*\n\s*/g, " ")} */`
-
-/** Compact TypeScript declarations of `ops` under one namespace (`host.docs.search(input)`), each a function of its
- *  input's wire form to a promise of its output's, its description above it: what a Code Mode script is written
- *  against, and what a search over the catalog shows. */
-export const codeModeDeclarations = (ops: readonly AnyOp[], namespace = "host"): string => {
-  type Tree = { fns: AnyOp[]; spaces: Map<string, Tree> }
-  const root: Tree = { fns: [], spaces: new Map() }
-  for (const op of ops) {
-    let at = root
-    const path = op.name.split(".")
-    for (const seg of path.slice(0, -1)) {
-      let next = at.spaces.get(seg)
-      if (!next) at.spaces.set(seg, (next = { fns: [], spaces: new Map() }))
-      at = next
-    }
-    at.fns.push(op)
-  }
-  const render = (name: string, tree: Tree, depth: number): string => {
-    const pad = "  ".repeat(depth)
-    const inner = "  ".repeat(depth + 1)
-    const lines = [`${pad}${depth === 0 ? "declare " : ""}namespace ${name} {`]
-    for (const op of tree.fns) {
-      lines.push(comment(op.description, inner))
-      const fn = op.name.split(".").at(-1)
-      lines.push(`${inner}function ${fn}(input: ${tsOf(op.input, depth + 1)}): Promise<${tsOf(op.output, depth + 1)}>;`)
-    }
-    for (const [seg, sub] of tree.spaces) lines.push(render(seg, sub, depth + 1))
-    lines.push(`${pad}}`)
-    return lines.join("\n")
-  }
-  return render(namespace, root, 0)
-}
-
 /** The sandbox's bridge over `ops`: each `host.<name>(input)` a call through execute under `call` on the Code Mode
  *  surface (where an ask is a deny: the VM never waits on a person), cancelled with the script. A failure reaches the
- *  script as an error with the code and the masked message. */
+ *  script as an Error with the masked message, its `code` (and a model call's `fault`) as properties, as a direct
+ *  call's error has them (sandbox policy.ts `refusalOf`). */
 export const codeModeTools = <R>(
   ops: readonly AnyOp[],
   call: Omit<CallContext, "surface">,
@@ -213,13 +173,14 @@ export const codeModeTools = <R>(
             Effect.provideContext(
               execute<R>(op, args[0] ?? {}, { ...call, surface: "codemode" }).pipe(
                 Effect.map((d) => d.output),
-                // the script reads the error's message: the code first, the message as a model may read it
+                // the script reads the message as a model may read it
                 Effect.mapError(
                   (e) =>
                     new CapabilityError({
                       capability: e.capability,
                       code: e.code,
-                      message: `${e.code}: ${untrustedForModel(e.message)}`,
+                      message: untrustedForModel(e.message),
+                      ...(e.fault !== undefined && { fault: e.fault }),
                     }),
                 ),
               ),

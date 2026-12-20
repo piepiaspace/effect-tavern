@@ -5,7 +5,7 @@
 // diff off the call's own input); an outside agent applies with the explicit target and revision it read; Code Mode only
 // reads and proposes (its asks are refusals), the write left to a direct call. The mechanism is writes.ts.
 import { Effect, Schema } from "effect"
-import type { CapabilityError } from "../capabilities/env.ts"
+import { CapabilityError } from "../capabilities/env.ts"
 import { ObjectId } from "../ids.ts"
 import { defineOp } from "./op.ts"
 import {
@@ -27,52 +27,72 @@ const SettingRef = Schema.Struct({ kind: SettingKind, id: TargetRef.fields.id })
 /** A write of a setting (a card is written only by the player opening a draft, drafts.ts). */
 const SettingWrite = PlannedWrite.mapFields((f) => ({ ...f, target: SettingRef }))
 
-const DIAGNOSIS: readonly (typeof SettingKind.Type)[] = ["routing", "provider", "hat"]
+const LISTED = ["provider", "hat", "pack", "persona"] as const
 
 const Target = Schema.Struct({
   kind: TargetKind,
   id: Schema.String,
+  name: Schema.optionalKey(Schema.String),
   /** The target's revision: name it when proposing or applying a change of it. */
   revision: ObjectId,
-  value: Schema.Json,
+  /** The setting whole: the routing always, any other when named by id. */
+  value: Schema.optionalKey(Schema.Json),
   facts: Schema.optionalKey(Schema.Record(Schema.String, Schema.Json)),
 })
+type Target = typeof Target.Type
+
+const nameIn = (value: Schema.Json): { name?: string } => {
+  const name =
+    value !== null && typeof value === "object" && !Array.isArray(value)
+      ? (value as Schema.JsonObject)["name"]
+      : undefined
+  return typeof name === "string" ? { name } : {}
+}
 
 export const configReadOp = /* @__PURE__ */ defineOp({
   name: "config.read",
   title: "Read the settings",
   description:
-    "The player's settings a diagnosis needs, each with its revision: the routing (which provider and model each stage runs on, and the hat it wears), the hats, and the providers with their models (format, effort, output ceiling, capabilities). Keys, request headers and proxies are not there at all: a provider's facts say only whether it has a key, its headers' names and where its proxy comes from. Name kinds to read packs or personas too, or an id to read one.",
-  input: Schema.Struct({
-    kinds: Schema.optionalKey(Schema.Array(SettingKind)),
-    id: Schema.optionalKey(Schema.String),
-  }),
+    "The player's settings, each with its revision. With no ids: the routing whole (which provider and model each stage runs on, the hat it wears, the budget) and every provider, hat, pack and persona by kind, id and name. Name ids to read those settings whole: a provider with its models (format, effort, output ceiling, capabilities), a hat, a pack, a persona. Keys, request headers and proxies are not there at all: a provider's facts say only whether it has a key, its headers' names and where its proxy comes from.",
+  input: Schema.Struct({ ids: Schema.optionalKey(Schema.Array(Schema.String).check(Schema.isMinLength(1))) }),
   output: Schema.Struct({ targets: Schema.Array(Target) }),
   effects: {},
   tier: "direct",
-  run: ({ kinds = DIAGNOSIS, id }, ctx) =>
+  run: ({ ids }, ctx) =>
     Effect.gen(function* () {
       const ports = yield* writePorts("config.read", ctx)
-      const read = (kind: typeof SettingKind.Type): Effect.Effect<(typeof Target.Type)[], CapabilityError> =>
-        kind === "routing"
-          ? id !== undefined && id !== ROUTING_ID
-            ? Effect.succeed([])
-            : Effect.map(readTarget("config.read", ports, { kind, id: ROUTING_ID }), ({ value }) => [
-                { kind, id: ROUTING_ID, revision: snapshot(value), value },
-              ])
-          : Effect.map(ports.targets.list(kind), (listed) =>
-              listed
-                .filter((t) => id === undefined || t.id === id)
-                .map((t) => ({
-                  kind,
-                  id: t.id,
-                  revision: snapshot(t.value),
-                  value: t.value,
-                  ...(t.facts && { facts: t.facts }),
-                })),
-            )
-      const found = yield* Effect.forEach(kinds, (kind) => read(kind))
-      return { targets: found.flat() }
+      const { value: routing } = yield* readTarget("config.read", ports, { kind: "routing", id: ROUTING_ID })
+      const listed = (yield* Effect.forEach(LISTED, (kind) =>
+        Effect.map(ports.targets.list(kind), (all) => all.map((t) => ({ kind, ...t }))),
+      )).flat()
+      const whole = ({ kind, id, value, facts }: (typeof listed)[number]): Target => ({
+        kind,
+        id,
+        ...nameIn(value),
+        revision: snapshot(value),
+        value,
+        ...(facts && { facts }),
+      })
+      const routed: Target = { kind: "routing", id: ROUTING_ID, revision: snapshot(routing), value: routing }
+      if (ids === undefined)
+        return {
+          targets: [
+            routed,
+            ...listed.map((t) => ({ kind: t.kind, id: t.id, ...nameIn(t.value), revision: snapshot(t.value) })),
+          ],
+        }
+      const unknown = ids.filter((id) => id !== ROUTING_ID && !listed.some((t) => t.id === id))
+      if (unknown.length)
+        return yield* new CapabilityError({
+          capability: "config",
+          code: "rejected",
+          message: `config.read: no setting ${unknown.join(", ")}: config.read with no ids lists them all`,
+        })
+      return {
+        targets: [...new Set(ids)].flatMap((id) =>
+          id === ROUTING_ID ? [routed] : listed.filter((t) => t.id === id).map(whole),
+        ),
+      }
     }),
 })
 
@@ -80,7 +100,7 @@ export const configProposeOp = /* @__PURE__ */ defineOp({
   name: "config.propose",
   title: "Propose a settings change",
   description:
-    "Work out a change of one setting (the routing, a provider's fields other than its key, headers and proxy, a hat, a pack, a persona) without making it: each place to change as a JSON Pointer into the value config.read gave (/stages/narrate/model, /models/0/effort, /deliver) and the value to put there (leave value out to take the field out), with one line saying why for the player. Answers whether it would pass the setting's checks, what it changes, and the proposal to hand to config.apply as it is.",
+    "Work out a change of one setting (the routing, a provider's fields other than its key, headers and proxy, a hat, a pack, a persona) without making it: each place to change as a JSON Pointer into the setting's value as config.read gives it by id (/stages/narrate/model, /models/0/effort, /deliver) and the value to put there (leave value out to take the field out), with one line saying why for the player. Answers whether it would pass the setting's checks, what it changes, and the proposal to hand to config.apply as it is.",
   input: Schema.Struct({
     target: SettingRef,
     revision: Schema.optionalKey(ObjectId),
@@ -121,7 +141,7 @@ export const configApplyOp = /* @__PURE__ */ defineOp({
   name: "config.apply",
   title: "Change a setting",
   description:
-    "Make a change config.propose worked out (pass its proposal as it is), or one written by hand: the target, the revision it was read at, each place with what it holds now (from) and what to put there (to), and one line saying why for the player. Refused when the setting moved since it was read, or when a change touches a key. Leaves a receipt the player can undo.",
+    "Make a change config.propose worked out (pass its proposal as it is), or one written by hand: the target, the revision it was read at, each place with what it holds now (from; leave from out where nothing is there yet, since null is a value) and what to put there (to; leave to out to take the field out), and one line saying why for the player. Refused when the setting moved since it was read, when a from is not what its place holds (the refusal says what it holds), or when a change touches a key. Leaves a receipt the player can undo.",
   input: SettingWrite,
   output: Schema.Struct({ receipt: MutationReceipt, changes: Schema.Array(Change), revision: ObjectId }),
   effects: { mutatesAsset: true },

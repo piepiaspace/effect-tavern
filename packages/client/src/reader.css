@@ -357,6 +357,11 @@ p {
     border-radius: var(--radius-sm);
     background: var(--alpha-1);
   }
+  /* a wide table scrolls in its own box, as a code block does, and never widens the column it sits in */
+  .table-scroll {
+    overflow-x: auto;
+    overscroll-behavior-x: contain;
+  }
   table {
     border-collapse: collapse;
     width: 100%;

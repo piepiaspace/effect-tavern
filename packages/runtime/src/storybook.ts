@@ -311,14 +311,19 @@ export const planDiverts = (
 
 const EMPTY_SET: ReadonlySet<string> = new Set()
 
-/** Repeatedly applies pure `when` diverts (`cue === undefined`) until fixpoint, guarded against cycles. */
-export const settlePureDiverts = (
+/** Repeatedly applies pure `when` diverts (`cue === undefined`) until fixpoint, guarded against cycles: the knots
+ *  active then, and every divert that moved one on the way, in order. */
+export const settleDiverts = (
   spec: StorybookSpec,
   activeIds: readonly KnotId[],
   state: Paths,
   events: readonly string[],
-): readonly KnotId[] => {
-  if (!activeIds.length) return activeIds
+): {
+  readonly active: readonly KnotId[]
+  readonly fired: readonly { readonly from: KnotId; readonly to: KnotId }[]
+} => {
+  const fired: { from: KnotId; to: KnotId }[] = []
+  if (!activeIds.length) return { active: activeIds, fired }
   let cur = activeIds
   const seen = new Set<string>([cur.join("\0")])
   const limit = spec.knots.length + 1
@@ -329,10 +334,19 @@ export const settlePureDiverts = (
     const sig = next.join("\0")
     if (seen.has(sig)) break
     seen.add(sig)
+    for (const [from, targets] of pureFired) for (const to of targets) fired.push({ from, to })
     cur = next
   }
-  return cur
+  return { active: cur, fired }
 }
+
+/** The knots active once pure `when` diverts settle (`settleDiverts`). */
+export const settlePureDiverts = (
+  spec: StorybookSpec,
+  activeIds: readonly KnotId[],
+  state: Paths,
+  events: readonly string[],
+): readonly KnotId[] => settleDiverts(spec, activeIds, state, events).active
 
 /** Computes the next active knot ids from fired pure diverts and fired cue probes; any knot with no fired divert stays active. */
 /** A condition that reads what no opening holds before code runs or the story is played. */

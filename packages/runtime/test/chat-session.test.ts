@@ -418,6 +418,16 @@ it.effect("a chosen hat wears its slots in Playground and stays inactive in Agen
     assert.equal(tooled.settings.hat, undefined)
     assert.ok(node(tooled, 0).run?.activeTools?.includes("docs_read"))
     assert.doesNotMatch(JSON.stringify(main.asked[1].prompt), /LEAD|TAIL/)
+    // what an Agent turn's calls did stands: its record is neither written over by hand nor dropped
+    const refused = yield* Effect.forEach(
+      [
+        { kind: "supply", node: NodeId.make(0), text: "Mine." },
+        { kind: "drop", node: NodeId.make(0) },
+      ] as const,
+      (command) => Effect.flip(run(tooled, command)),
+    )
+    for (const e of refused) assert.match(String((e as { message?: string }).message), /Agent conversation/)
+    assert.deepEqual([...tooled.log.nodes.keys()], [NodeId.make(0)])
   }),
 )
 

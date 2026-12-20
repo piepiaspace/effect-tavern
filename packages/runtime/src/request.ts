@@ -512,6 +512,10 @@ const sectionOf = (m: Message): { attrs: string; body?: string; dropped: boolean
   return { attrs: `role="${m.role}"`, ...(texts.length > 0 && { body: texts.join("") }), dropped }
 }
 
+/** A section's body with every `<message` and `</message` tag in it begun by a look-alike bracket, so text a card, a pack
+ *  or a turn carries cannot close its section or open another; it still reads as written, and is as long. */
+const sealed = (body: string): string => body.replace(/<(\/?message)(?![\w-])/gi, "‹$1")
+
 /** The narrate document under the hat's wrap: the hat's lead and tail stay the messages, in order; every other
  *  message goes into the delivery tool's description, one `<message role="…">` section each, in document order. */
 const wrapNarrate = (
@@ -572,7 +576,7 @@ const wrapNarrate = (
     const start = ctx.length
     ctx += `<message ${attrs}>\n`
     const bodyStart = ctx.length
-    ctx += `${body}\n</message>`
+    ctx += `${sealed(body)}\n</message>`
     sections.push({ trace: i, start, end: ctx.length, body: { start: bodyStart, end: bodyStart + body.length } })
   })
   const tpl = draft.template

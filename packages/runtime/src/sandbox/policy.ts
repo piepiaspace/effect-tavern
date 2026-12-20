@@ -125,7 +125,11 @@ export type GuestEvent =
   | { kind: "log"; text: string }
   | { kind: "done"; value?: Json }
   | { kind: "error"; message: string }
-export type Reply = { id: number; ok: true; value?: Json } | { id: number; ok: false; message: string }
+/** A host call's answer. A refusal carries what a direct call's error carries beside its message: its `code`, and the
+ *  `fault` a model call names. */
+export type Reply =
+  | { id: number; ok: true; value?: Json }
+  | { id: number; ok: false; message: string; code?: string; fault?: Json }
 const CallTrace = Schema.Struct({
   name: Schema.String,
   status: Schema.mutableKey(Schema.Literals(["ok", "error", "cancelled"])),
@@ -143,6 +147,20 @@ export class SandboxError extends Schema.TaggedError<SandboxError>()("tavern/San
   calls: Schema.Array(CallTrace),
   console: Schema.Array(Schema.String),
 }) {}
+
+/** What a refused host call carries beside its message, as a direct call's error does: its `code` (a CapabilityError's),
+ *  and the `fault` a model call names when it is JSON within the budget. */
+export function refusalOf(error: unknown, maxBytes: number): { code?: string; fault?: Json } {
+  if (error === null || typeof error !== "object") return {}
+  const { code, fault } = error as { readonly code?: unknown; readonly fault?: unknown }
+  let json: Json | undefined
+  try {
+    json = fault === undefined ? undefined : (JSON.parse(encode(fault, maxBytes)) as Json)
+  } catch {
+    json = undefined
+  }
+  return { ...(typeof code === "string" && { code }), ...(json !== undefined && { fault: json }) }
+}
 
 export function messageOf(error: unknown) {
   return error instanceof Error ? error.message : String(error)

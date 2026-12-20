@@ -5,6 +5,7 @@ import type { Facets } from "@effect-tavern/runtime/src/assembly.ts"
 import type { Card } from "@effect-tavern/runtime/src/card.ts"
 import { CardId } from "@effect-tavern/runtime/src/ids.ts"
 import type { CardRow, Origin } from "@effect-tavern/runtime/src/library.ts"
+import type { ShelfEntry } from "@effect-tavern/runtime/src/catalog/op.ts"
 import type { Database } from "bun:sqlite"
 import { checkpointObject, checkpointValue } from "./checkpoint.ts"
 import { removeAssetSteps } from "./sqlite-assets.ts"
@@ -47,6 +48,10 @@ function cardWrite({ id, ...card }: Card, json: string, projected: Facets, origi
 }
 const cardColumns = "id, title, summary, facets, origin"
 const cardListSql = `select ${cardColumns} from card order by title`
+const WORLD_PARTS = ["state", "logic", "storybook"] as const
+const cardIndexSql = `select id, title, summary, length(cast(json as blob)) as bytes, ${WORLD_PARTS.map(
+  (part) => `json_type(json, '$.${part}') is not null as ${part}`,
+).join(", ")} from card order by title`
 const cardRow = (r: Row): CardRow => ({
   id: CardId.make(r["id"] as string, { disableChecks: true }),
   title: r["title"] as string,
@@ -145,6 +150,16 @@ export const cardStore = (db: Database, released: (result: unknown) => void) => 
     /** The install's cards by id and title, with the summary, facets and origin `put` stored beside the json, the Card
      *  in the json column left unread. */
     list: (): CardRow[] => (q(cardListSql).all() as Row[]).map(cardRow),
+    /** The shelf as the catalog lists it (runtime catalog/op.ts `ShelfEntry`): each card's id, title and summary, its
+     *  json's size in bytes and the parts of a world it declares, read off the json in the one query. */
+    index: (): ShelfEntry[] =>
+      (q(cardIndexSql).all() as Row[]).map((r) => ({
+        id: CardId.make(r["id"] as string, { disableChecks: true }),
+        title: r["title"] as string,
+        ...(r["summary"] ? { summary: r["summary"] as string } : {}),
+        bytes: r["bytes"] as number,
+        world: WORLD_PARTS.filter((part) => r[part]),
+      })),
     row: (id: string): CardRow | undefined => {
       const r = q(`select ${cardColumns} from card where id = ?`).get(id) as Row | null
       return r ? cardRow(r) : undefined

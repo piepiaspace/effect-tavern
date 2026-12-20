@@ -89,6 +89,7 @@ export const schemaDiagnostics = (error: unknown): Diagnostic[] => {
 export interface LintOptions {
   readonly derivedKeys?: ReadonlySet<string> // what card.logic.derive returned on the initial state
   readonly logicWrites?: boolean // card.logic declares an `act` or a `normalize` (unknown when it was not compiled)
+  readonly compiled?: CompiledState // the card's state as the caller compiled it (its initial value perhaps unchecked)
 }
 type Rule = (card: Card, compiled: CompiledState, options: LintOptions) => Diagnostic[]
 
@@ -1149,16 +1150,10 @@ const rules: Rule[] = [
 export const lint = (card: Card, options: LintOptions = {}): Diagnostic[] => {
   let compiled: CompiledState
   try {
-    compiled = compileState(card.state)
+    compiled = options.compiled ?? compileState(card.state)
   } catch (cause) {
-    return [
-      {
-        rule: "state-schema",
-        level: "error",
-        path: "state",
-        message: cause instanceof Error ? cause.message : String(cause),
-      },
-    ]
+    const message = cause instanceof Error ? cause.message : String(cause)
+    return [{ rule: "state-schema", level: "error", path: "state", message }]
   }
   return rules.flatMap((r) => r(card, compiled, options))
 }

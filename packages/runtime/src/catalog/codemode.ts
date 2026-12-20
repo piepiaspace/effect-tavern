@@ -1,7 +1,9 @@
 // The doors a surface opens over the catalog itself, for an agent that should not read every operation up front: a
-// search over what the catalog offers, the typed declarations and schemas of the operations it picked, and Code Mode,
-// a script run in the QuickJS sandbox against those declarations (`host.docs.search(...)`), many calls in one turn.
-// MCP offers all three to an outside agent. A chat opens them over its enabled operations only.
+// search over what the catalog offers, the declarations of the operations it picked (TypeScript, the tavern's nouns
+// declared once; JSON Schema when asked), and Code Mode, a script run in the QuickJS sandbox against them
+// (`host.docs.search(...)`), many calls in one turn. MCP offers all three to an outside agent. A chat opens them over its
+// enabled operations only. Every answer names an operation the way the caller reaches it: the tool to call on this
+// surface (`docs_search` in a chat, `docs.search` on MCP), its path in a script, or both.
 //
 // Code Mode reads, computes, validates and produces drafts: its `host` holds every operation that writes nothing (no
 // `mutatesAsset`), so a write is always a call of its own, made with an explicit target and
@@ -9,10 +11,12 @@
 // an ask is a deny: the VM never waits on a person. Browser-safe.
 import { Effect, Option, Schema } from "effect"
 import { CapabilityError, CodeSandbox } from "../capabilities/env.ts"
+import type { CallTrace } from "../sandbox/policy.ts"
 import { Risk } from "./authorize.ts"
+import { declare, jsonSchemas } from "./declarations.ts"
 import type { GuardedOp } from "./execute.ts"
-import { codeModeDeclarations, codeModeTools, jsonSchemaOf, toolInputSchema } from "./surfaces.ts"
-import type { AnyOp, SideEffectProfile } from "./op.ts"
+import { codeModeTools } from "./surfaces.ts"
+import { opNameOfWire, wireToolName, type AnyOp, type SideEffectProfile } from "./op.ts"
 import { untrustedForModel } from "./untrusted.ts"
 
 /** What a script's `host` holds of `ops`: those that write nothing. */
@@ -23,40 +27,97 @@ const risksOf = (effects: SideEffectProfile): Risk[] => Risk.literals.filter((r)
 
 const words = (s: string) => s.toLowerCase().match(/[\p{L}\p{N}]+/gu) ?? []
 
+/** How an operation is called: the tool, the script path, or both. */
+const Reach = {
+  /** The tool to call, by the name this surface lists it under; absent when only a script reaches it. */
+  tool: Schema.optionalKey(Schema.String),
+  /** Its path in a code.run script (`host.docs.search`); absent when no script reaches it. */
+  script: Schema.optionalKey(Schema.String),
+}
+
 const Found = Schema.Struct({
   name: Schema.String,
+  ...Reach,
   title: Schema.String,
   description: Schema.String,
   /** The side effects the guard weighs; none for an operation that only reads or computes. */
   effects: Schema.Array(Risk),
-  /** Callable from a Code Mode script (it writes nothing). */
-  script: Schema.Boolean,
-  /** Offered as a tool of its own; false for one reached only from a script. */
-  tool: Schema.Boolean,
+})
+
+const Declared = Schema.Struct({
+  name: Schema.String,
+  ...Reach,
+  description: Schema.String,
+  effects: Schema.Array(Risk),
+  /** The input as a TypeScript type; a capitalised name is one of `types`. */
+  input: Schema.String,
+  output: Schema.String,
+  example: Schema.optionalKey(Schema.Json),
+  inputSchema: Schema.optionalKey(Schema.Json),
+  outputSchema: Schema.optionalKey(Schema.Json),
 })
 
 const MAX_SCRIPT_BYTES = 64 * 1024
 
+const spell = (name: string) => name.toLowerCase().replace(/[^a-z0-9]/g, "")
+const distance = (a: string, b: string) => {
+  let row = Array.from({ length: b.length + 1 }, (_, i) => i)
+  for (let i = 0; i < a.length; i++) {
+    const next = [i + 1]
+    for (let j = 0; j < b.length; j++) next.push(Math.min(next[j] + 1, row[j + 1] + 1, row[j] + Number(a[i] !== b[j])))
+    row = next
+  }
+  return row[b.length]
+}
+
+/** How far a name asked for is from a real one: the closer of the whole name and its last segment (`narrate` is
+ *  nearest `prompt.narrate`). */
+const nearness = (asked: string, name: string) =>
+  Math.min(distance(spell(asked), spell(name)), distance(spell(asked), spell(name.slice(name.lastIndexOf(".") + 1))))
+
+/** A code.run fault as the caller reads it: what threw, the host calls made before it with how each ended, and the
+ *  script's last console lines. */
+const faultOf = (e: {
+  readonly message: string
+  readonly calls: readonly CallTrace[]
+  readonly console: readonly string[]
+}) => {
+  const failed = e.calls.some((c) => c.status === "error")
+  return [
+    `code.run: ${e.message.trimEnd()}`,
+    ...(e.calls.length ? [`calls: ${e.calls.map((c, i) => `${i + 1} ${c.name} ${c.status}`).join(", ")}`] : []),
+    ...(failed
+      ? [
+          "A rejected host call ends the script unless it is caught: wrap the calls that may fail in try/catch to keep the others' results.",
+        ]
+      : []),
+    ...e.console.slice(-20).map((l) => `console: ${l}`),
+  ].join("\n")
+}
+
 /** The three doors over `ops`: every operation an agent may find (the tools it lists, and those reached only from a
  *  script). */
 export const catalogDoors = (ops: readonly AnyOp[], surface: "mcp" | "chat" = "mcp"): GuardedOp<CodeSandbox>[] => {
-  const byName = new Map(ops.map((op) => [op.name, op]))
+  const tool = (name: string) => (surface === "chat" ? wireToolName(name) : name)
   // A chat draft is delivered by its tool call's draftId. A script could create one and discard the handle.
   const inScripts = scriptable(ops).filter((op) => surface !== "chat" || !op.draft)
+  const reach = (op: Pick<AnyOp, "name" | "tier">) => ({
+    ...((surface !== "chat" || op.tier === "direct") && { tool: tool(op.name) }),
+    ...(inScripts.some((s) => s.name === op.name) && { script: `host.${op.name}` }),
+  })
+  const reachable = ops.filter((op) => Object.keys(reach(op)).length)
   const found = (op: AnyOp) => ({
     name: op.name,
+    ...reach(op),
     title: op.title,
     description: op.description,
     effects: risksOf(op.effects),
-    script: inScripts.includes(op),
-    tool: surface !== "chat" || op.tier === "direct",
   })
 
   const search: GuardedOp<CodeSandbox> = {
     name: "catalog.search",
     title: "Search the tavern's operations",
-    description:
-      "Find the tavern's operations by what they do: words of the query are matched against each operation's name, title and description, best first. An empty query lists them in the catalog's order. Read one's whole declaration with catalog.inspect before calling it, or calling it from code.run.",
+    description: `Find the tavern's operations by what they do, best first; an empty query lists them all. Each result says how it is called: \`tool\`, the tool to call; \`script\`, its path inside a ${tool("code.run")} script. Before the first call of one, read its input with ${tool("catalog.inspect")}.`,
     input: Schema.Struct({
       query: Schema.String,
       limit: Schema.optionalKey(Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 50 }))),
@@ -67,7 +128,7 @@ export const catalogDoors = (ops: readonly AnyOp[], surface: "mcp" | "chat" = "m
     run: (input: { readonly query: string; readonly limit?: number }) =>
       Effect.sync(() => {
         const asked = words(input.query)
-        const scored = ops.map((op, i) => {
+        const scored = reachable.map((op, i) => {
           const name = words(op.name.replaceAll(".", " "))
           const title = words(op.title)
           const body = words(op.description)
@@ -87,43 +148,64 @@ export const catalogDoors = (ops: readonly AnyOp[], surface: "mcp" | "chat" = "m
       }),
   }
 
+  // every name inspect answers for: the operations, and these doors themselves (they are tools too)
+  const declarable = (): ReadonlyMap<string, GuardedOp<CodeSandbox> | AnyOp> =>
+    new Map<string, GuardedOp<CodeSandbox> | AnyOp>([...reachable, search, inspect, run].map((op) => [op.name, op]))
+  const nameOf = (asked: string) => {
+    const bare = asked.trim().replace(/^host\./, "")
+    return bare.includes("_") ? opNameOfWire(bare) : bare
+  }
+
   const inspect: GuardedOp<CodeSandbox> = {
     name: "catalog.inspect",
-    title: "Read operations' declarations",
-    description:
-      "The whole declaration of the operations named: input and output JSON Schemas, side effects, and, for those a script can call, their TypeScript declarations under the `host` namespace that code.run scripts are written against.",
+    title: "Declare operations",
+    description: `Declare operations by name (\`docs.search\`, or the tool name, or the \`host.\` path): how each is called (\`tool\`, \`script\`), its input and output as TypeScript types, and an example input where the type alone is not enough. The tavern's types they share (Card, Cond, ...) are declared once, under \`types\`. A name it does not know comes back under \`unknown\` with the nearest real names. Set schemas to true only when you need JSON Schema as well.`,
     input: Schema.Struct({
       names: Schema.Array(Schema.String).check(Schema.isMinLength(1), Schema.isMaxLength(24)),
+      schemas: Schema.optionalKey(Schema.Boolean),
     }),
     output: Schema.Struct({
-      operations: Schema.Array(
-        Schema.Struct({
-          ...Found.fields,
-          inputSchema: Schema.Json,
-          outputSchema: Schema.Json,
-        }),
+      operations: Schema.Array(Declared),
+      /** The named types the operations' declarations use, each declared once. */
+      types: Schema.optionalKey(Schema.String),
+      /** With schemas: the definitions their JSON Schemas' `$ref`s point to. */
+      $defs: Schema.optionalKey(Schema.Record(Schema.String, Schema.Json)),
+      unknown: Schema.optionalKey(
+        Schema.Array(Schema.Struct({ name: Schema.String, nearest: Schema.Array(Schema.String) })),
       ),
-      declarations: Schema.String,
     }),
     effects: {},
     tier: "direct",
-    run: (input: { readonly names: readonly string[] }) =>
-      Effect.gen(function* () {
-        const unknown = input.names.filter((n) => !byName.has(n))
-        if (unknown.length)
-          return yield* new CapabilityError({
-            capability: "catalog",
-            code: "rejected",
-            message: `catalog.inspect: no operation ${unknown.join(", ")}; catalog.search finds them`,
-          })
-        const picked = [...new Set(input.names)].map((n) => byName.get(n)!)
+    run: (input: { readonly names: readonly string[]; readonly schemas?: boolean }) =>
+      Effect.sync(() => {
+        const known = declarable()
+        const picked = [...new Set(input.names.map(nameOf))].flatMap((n) => known.get(n) ?? [])
+        const unknown = input.names
+          .filter((n) => !known.has(nameOf(n)))
+          .map((name) => ({
+            name,
+            nearest: [...known.keys()]
+              .map((k, i) => ({ k, i, d: nearness(nameOf(name), k) }))
+              .sort((a, b) => a.d - b.d || a.i - b.i)
+              .slice(0, 3)
+              .map(({ k }) => k),
+          }))
+        const { signatures, types } = declare(picked)
+        const json = input.schemas && picked.length ? jsonSchemas(picked) : undefined
         return {
-          operations: picked.map((op) => ({
-            ...found(op),
-            inputSchema: toolInputSchema(op),
-            outputSchema: jsonSchemaOf(op.output),
+          operations: picked.map((op, i) => ({
+            name: op.name,
+            ...reach(op),
+            description: op.description,
+            effects: risksOf(op.effects),
+            input: signatures[i].input,
+            output: signatures[i].output,
+            ...(op.example !== undefined && { example: op.example as Schema.Json }),
+            ...(json && { inputSchema: json.schemas[i].input, outputSchema: json.schemas[i].output }),
           })),
-          declarations: codeModeDeclarations(picked.filter((op) => inScripts.includes(op))),
+          ...(types && { types }),
+          ...(json && Object.keys(json.$defs).length && { $defs: json.$defs }),
+          ...(unknown.length && { unknown }),
         }
       }),
   }
@@ -131,8 +213,7 @@ export const catalogDoors = (ops: readonly AnyOp[], surface: "mcp" | "chat" = "m
   const run: GuardedOp<CodeSandbox> = {
     name: "code.run",
     title: "Run a script against the tavern",
-    description:
-      "Run an async JavaScript function body in QuickJS. Use `await host.<operation>(input)` to combine reads, previews and validations, then `return` the result. See catalog.inspect for the available host functions. The sandbox has no network, files or clock of its own and allows up to 32 host calls in 30 seconds. Use a direct tool for writes or calls that need approval. Returns the value, console lines and host calls.",
+    description: `Run an async JavaScript function body in QuickJS and \`return\` its result. \`host\` holds the operations whose ${tool("catalog.search")} or ${tool("catalog.inspect")} entry has a \`script\` path: \`await host.docs.search({ query: "hat" })\`, many calls in one run. A refused call rejects with an Error whose \`code\` says why (\`rejected\`, \`conflict\`, \`denied\`, ... as a direct call's error) and whose \`message\` says what to do; catch it with try/catch, or the script stops there and the error lists the calls made so far. No network, files or clock; up to 32 host calls in 30 seconds. Writes and calls that need the player's approval are tools of their own, outside \`host\`. Returns the value, console lines and host calls.`,
     input: Schema.Struct({ script: Schema.String.check(Schema.isMaxLength(MAX_SCRIPT_BYTES)) }),
     output: Schema.Struct({
       value: Schema.optionalKey(Schema.Json),
@@ -166,9 +247,7 @@ export const catalogDoors = (ops: readonly AnyOp[], surface: "mcp" | "chat" = "m
               new CapabilityError({
                 capability: "code",
                 code: "sandbox-fault",
-                message: untrustedForModel(
-                  [`code.run: ${e.message}`, ...e.console.slice(-20).map((l) => `console: ${l}`)].join("\n"),
-                ),
+                message: untrustedForModel(faultOf(e)),
               }),
           ),
         )

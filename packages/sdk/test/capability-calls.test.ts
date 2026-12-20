@@ -203,8 +203,13 @@ test("the world settles a storybook with no model: pure diverts, the knots' swit
   const at = story({ stateSpec, storybook: book, state: { hp: 3 } })
   assert.deepEqual(at.activeKnots, ["duel", "crowd"])
   assert.deepEqual(
-    at.knots.map((k) => k.id),
-    ["duel", "crowd"],
+    at.knots.map((k) => [k.id, k.standing, k.read]),
+    [
+      ["duel", "start", true],
+      ["crowd", "start", true],
+      ["fallen", "unreached", false],
+      ["flight", "unreached", false],
+    ],
   )
   assert.deepEqual(at.conflicts, [{ stage: "theater", off: "duel", on: "crowd" }])
   assert.deepEqual(

@@ -65,12 +65,15 @@ test("workshop reads skills, repairs a card and tests its world in QuickJS befor
     )
     const inspected = facts[4].output
     assert.ok(inspected, JSON.stringify(facts[4].error))
-    const { declarations } =
+    type Declared = { name: string; tool?: string; script?: string; input: string }
+    const { operations } =
       inspected.storage === "inline"
-        ? (inspected.value as { declarations: string })
+        ? (inspected.value as { operations: Declared[] })
         : await (await fetch(`${base}/chats/${conversation}/blobs/${inspected.hash}`)).json()
-    assert.match(declarations, /function act\(/)
-    assert.doesNotMatch(declarations, /function draft\(/)
+    const [act, , draft] = operations as Declared[]
+    assert.deepEqual([act.tool, act.script], ["world_act", "host.world.act"])
+    assert.match(act.input, /action: /)
+    assert.deepEqual([draft.tool, draft.script], ["cards_draft", undefined])
     assert.equal(facts[5].status, "completed", JSON.stringify(facts[5].error))
     assert.deepEqual((values[5] as { value: unknown }).value, {
       holds: true,
@@ -262,8 +265,7 @@ test("opening and undoing an edit of a card with logic use the host sandbox", as
   await withServer(lib, async (base) => {
     const { revision } = await (await post(`${base}/capabilities/cards.read`, { card: id })).json()
     const drafted = await post(`${base}/capabilities/cards.draft`, {
-      card: { ...card, title: "港湾" },
-      base: { revision },
+      edit: { card: id, revision, set: [{ path: "/title", value: "港湾" }] },
       summary: "改名",
     })
     const result = await drafted.json()

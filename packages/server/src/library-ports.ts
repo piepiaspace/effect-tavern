@@ -1,5 +1,6 @@
-// What the catalog's operations may read and write on this host, lent per call (runtime catalog/op.ts `OpPorts`): a
-// shelved card with the player's rows on it, as a new story of it would read them; the settings and assets as the
+// What the catalog's operations may read and write on this host, lent per call (runtime catalog/op.ts `OpPorts`): the
+// shelf as listed, a shelved card with the player's rows on it, as a new story of it would read them, and the request
+// its first turn would send as the Prompt Tree previews it (library-preview.ts); the settings and assets as the
 // targets of a write, their receipts and the card drafts (sqlite-writes.ts), a card's write through the shelf so its
 // prepared form follows. No port reads a secret.
 import type { OpPorts } from "@effect-tavern/runtime/src/catalog/op.ts"
@@ -9,7 +10,8 @@ import { CardId } from "@effect-tavern/runtime/src/ids.ts"
 import type { Card } from "@effect-tavern/runtime/src/card.ts"
 import type { Rows } from "@effect-tavern/runtime/src/layer.ts"
 import { Effect } from "effect"
-import { InvalidRequest } from "./errors.ts"
+import type { PreviewNarrateResult } from "@effect-tavern/runtime/src/preview.ts"
+import { InvalidRequest, PreviewError } from "./errors.ts"
 import { Refused, type Shelf } from "./shelf.ts"
 import { TARGET_MOVED, type WriteStore } from "./sqlite-writes.ts"
 
@@ -55,11 +57,28 @@ const writePorts = (store: WriteStore, cards: Pick<Shelf, "catalogWrite" | "medi
 }
 
 export const catalogPorts = (
-  cards: Pick<Shelf, "prepared" | "catalogWrite" | "media">,
+  cards: Pick<Shelf, "prepared" | "catalogWrite" | "media" | "index">,
   resolveRows: (card: Card, id: CardId) => { readonly rows: Rows },
   writes: WriteStore,
+  preview: (request: unknown) => PreviewNarrateResult,
 ): OpPorts => ({
   cards: {
+    list: () => Effect.sync(() => cards.index()),
+    preview: ({ card, candidate, input, opening }) =>
+      Effect.sync(() => {
+        try {
+          return preview({
+            facet: "card",
+            cardId: card,
+            ...(candidate !== undefined && { candidateCard: candidate }),
+            input: { text: input },
+            ...(opening !== undefined && { greetingIndex: opening }),
+          })
+        } catch (e) {
+          if (e instanceof PreviewError && e.code === "no-card") return undefined
+          throw e
+        }
+      }),
     read: (id) =>
       Effect.sync(() => {
         try {

@@ -101,6 +101,18 @@ export const hasCardPersona = (card: { persona?: CardPersona }) =>
   Boolean(card.persona?.name?.trim() || card.persona?.text?.trim())
 export const personaLabel = (p?: CardPersona): string =>
   p?.name?.trim() || (p?.text?.trim() ?? "").split(/(?<=[。！？!?])\s*|(?<=\.)(?:\s+|$)/)[0]
+/** The persona a card is drawn under (layer.ts): none when the card has no player character or the player set none
+ *  (`worn` null), the card's own when the player's yields to it or there is none, else the player's. */
+export const wornPersona = <W extends { readonly yields?: boolean | undefined }>(
+  card: { persona?: CardPersona; hasPlayerCharacter?: boolean } | undefined,
+  worn: W | null | undefined,
+) => {
+  const useCard = !!card && (!worn || !!worn.yields) && hasCardPersona(card)
+  return {
+    persona: card?.hasPlayerCharacter === false || worn === null ? undefined : useCard ? card.persona : worn,
+    useCard,
+  }
+}
 
 // ───────── Greetings, Passages, Card ─────────
 
@@ -155,8 +167,8 @@ export const Card = Schema.Struct({
 export type Card = typeof Card.Type
 
 /** Strict: a key the card schema does not name is an error, never silently dropped (a view's top-level `height`, a
- *  misspelt `frame` key, the removed top-level `weight`). */
-const decodeCardSchema = Schema.decodeUnknownSync(Card, { onExcessProperty: "error" })
+ *  misspelt `frame` key, the removed top-level `weight`). Every issue at once: a card missing four keys hears of four. */
+const decodeCardSchema = Schema.decodeUnknownSync(Card, { onExcessProperty: "error", errors: "all" })
 export const decodeCard = (value: unknown): Card => {
   if (value && typeof value === "object" && "lore" in value) checkContextPolicies(value.lore)
   const card = decodeCardSchema(value)

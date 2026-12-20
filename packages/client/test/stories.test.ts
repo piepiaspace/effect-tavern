@@ -70,6 +70,9 @@ test("starred stories come first, each group newest first", () => {
     [false, false, false, false, true, false],
   ) // the title, trimmed (the hits are the query's own: none here)
   assert.equal(matches(row(9, { title: "Rainy Night" }), "rainy", new Map()), true)
+  // a conversation nobody named is listed by the line it opened on, and found by it
+  const opened = { id: StoryId.make(9), title: null, first: { text: "看看当前工作环境\n第二行" } }
+  assert.deepEqual([matches(opened, "工作环境", new Map()), matches(opened, "第二行", new Map())], [true, false])
   assert.deepEqual(pieces("the rain in Spain", "ain"), [
     { text: "the r", hit: false },
     { text: "ain", hit: true },

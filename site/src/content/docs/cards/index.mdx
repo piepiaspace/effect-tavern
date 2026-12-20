@@ -65,6 +65,8 @@ See the [CLI page](/reference/) for how to use each command.
 | Constraints for semantic polish and stock phrases to polish | `guard`, `lexicon` |
 | Images, audio and panels in the story | `catalogs`, `media`, `views` |
 
+Every card has an `id` and the lists `fiction`, `greetings`, `lore` and `guard`; a list the card does not use is `[]`. Every other field can be left out.
+
 ## Key mechanisms
 
 **State bands.** Use `x-bands` to name the ranges of a numeric field. Conditions and views can then share those names instead of repeating thresholds.
@@ -80,6 +82,8 @@ See the [CLI page](/reference/) for how to use each command.
 | `state` and `lore` unlock floors | Kept across the full branch path |
 | `permanent` lore residency | Kept |
 | Branch `notes` | Already-written notes remain recallable; `pipeline: { dream: false }` stops new automatic dreams |
+
+**Storybook.** A knot is entered only through a divert (start knots are active from the opening) and stays active, turn after turn, until one of its own diverts fires. A divert's `when` reads each turn's state and events, and an event holds only on the turn that emits it, so a divert waiting on an event fires only from a knot already active on that turn. An end knot is reached the same way, through a divert. A knot's own `when` never moves the story: it only decides whether an active knot's brief reaches the narrator this turn.
 
 **Pipeline.** `pipeline` switches a turn's stages (`lookup`, `narrate`, `polish`, `record`, `theater`, `offstage`, `dream`) on or off for the card or for a storybook knot. The plan is fixed after the player's action has moved the state and the chapter has changed, so stepping onto a boss tile in a chapter that writes no prose already writes the boss scene. Knots active together must agree, or the turn is refused. A turn without prose still lands, can be taken back and can change the chapter. The player's own policy for a story stands over all of it: a stage the story closes never runs. Structured `action` moves (such as `wait` in `interlude.yaml`) are triggered by a card view, `tavern story do <id> '{"kind":"advance","action":{"type":"wait"}}'`, or the SDK rather than guessed from free-text chat; run `tavern card test skills/card-author/examples/interlude.yaml skills/card-author/examples/interlude.scenario.yaml` to step through it offline.
 

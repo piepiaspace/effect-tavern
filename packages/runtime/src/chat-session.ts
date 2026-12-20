@@ -18,7 +18,6 @@ import type { ToolLoopError, ToolLoopEvent, ToolLoopOutcome } from "@effect-tave
 import { runToolLoop } from "@effect-tavern/provider/src/tool-loop.ts"
 import { Cause, Effect, Exit, Queue, Stream, type Schema } from "effect"
 import {
-  CHAT_MAX_STEPS,
   chatTurnProse,
   effectiveChatSettings,
   filterChatSettingsPatch,
@@ -35,6 +34,7 @@ import {
   chatCommandAt,
   chatFailure,
   decodeChatCommand,
+  recordStands,
   type ChatCommand,
   type ChatInherited,
   type ChatRunView,
@@ -334,7 +334,7 @@ export const makeChatSession = ({
       })
       const events = runToolLoop(p.model, p.request.messages, {
         tools,
-        budget: { maxSteps: CHAT_MAX_STEPS, maxIdenticalToolSteps: 2 },
+        budget: { maxIdenticalToolSteps: 2 },
         call: p.options,
         stop: signal,
         rewriteResult: chatResult({ put: (hash, text) => void blobs.set(hash, text) }),
@@ -372,10 +372,12 @@ export const makeChatSession = ({
         if (command.node !== null) get(command.node)
         return commit(Log.checkout(inner.log, command.node))
       case "drop":
+        recordStands("drop", settings)
         get(command.node)
         return commit(Log.drop(inner.log, command.node))
       case "supply": {
         const base = get(command.node)
+        recordStands("supply", settings)
         if (!command.text.trim()) throw new Rejected({ message: "a written reply needs text" })
         return commit(
           Log.add(inner.log, {

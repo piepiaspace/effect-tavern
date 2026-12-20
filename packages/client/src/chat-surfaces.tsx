@@ -1,4 +1,4 @@
-import type { ReceiptStanding } from "@effect-tavern/runtime/src/catalog/receipt.ts"
+import type { ReceiptStanding, ReceiptView } from "@effect-tavern/runtime/src/catalog/receipt.ts"
 import type { PlannedWrite } from "@effect-tavern/runtime/src/catalog/writes.ts"
 import type { ChatLiveToolCall } from "@effect-tavern/runtime/src/chat-protocol.ts"
 import { Button } from "@ui-sdk/solid/button"
@@ -43,6 +43,28 @@ export const ApprovalCard = (props: { ask: Ask; call?: ChatLiveToolCall }) => {
   )
   const known = () => line().verb !== "trace.tool"
   const title = () => (known() ? t(line().verb) : question().title)
+  // An undo names only a receipt: what it would take back is read off the receipt, as its own card reads it.
+  const [undone, setUndone] = createSignal<ReceiptView>()
+  createEffect(
+    () => (question().op === "receipts.undo" ? (question().input as { id?: unknown } | null)?.id : undefined),
+    (id) => {
+      if (typeof id !== "string") return
+      const ctl = new AbortController()
+      void readReceipt(id, ctl.signal).then(setUndone, () => {})
+      return () => ctl.abort()
+    },
+  )
+  const back = createMemo(() => {
+    const view = undone()
+    if (!view) return undefined
+    const { targetKind: kind, targetId: id, summary } = view.receipt
+    return {
+      what: named(describe({ name: "config_apply", input: { target: { kind, id } } }, names)),
+      summary,
+      // an undo is the same write backwards
+      changes: changesOf(view.changes.map((c) => ({ path: c.path, before: c.after, after: c.before }))),
+    }
+  })
   const reply = (approve: boolean) => {
     if (sent()) return
     setSent(true)
@@ -77,7 +99,7 @@ export const ApprovalCard = (props: { ask: Ask; call?: ChatLiveToolCall }) => {
             <ToolIcon name={props.call?.name ?? question().op.replace(".", "_")} />
           </span>
           <strong>{title()}</strong>
-          <Show when={known() && named(line())}>{(what) => <span class="what">{what()}</span>}</Show>
+          <Show when={known() && (back()?.what ?? named(line()))}>{(what) => <span class="what">{what()}</span>}</Show>
           <span class="spacer" />
           <Button class="icon sm" aria-label={t("chain.minimize")} onClick={() => setFolded(true)}>
             <Caret />
@@ -86,16 +108,23 @@ export const ApprovalCard = (props: { ask: Ask; call?: ChatLiveToolCall }) => {
         <p class="why" data-selectable>
           {t(`chat.risk.${question().because}`)}
         </p>
-        <Show
-          when={plan()}
+        <Switch
           fallback={
-            <Show when={question().input !== null && Object.keys(question().input as object).length}>
+            <Show when={!undone() && question().input !== null && Object.keys(question().input as object).length}>
               <Code class="io" chrome={false} lang="yaml" text={outline(question().input)} />
             </Show>
           }
         >
-          {(p) => <Write plan={p()} />}
-        </Show>
+          <Match when={plan()}>{(p) => <Write plan={p()} />}</Match>
+          <Match when={back()}>
+            {(b) => (
+              <div class="plan">
+                <p data-selectable>{b().summary}</p>
+                <Changes changes={b().changes} />
+              </div>
+            )}
+          </Match>
+        </Switch>
         <div class="row choices">
           <Button class="btn sm deny" disabled={sent()} onClick={() => reply(false)}>
             {t("chat.deny")}
@@ -205,8 +234,13 @@ export const DraftCard = (props: Artifact) => {
     }
   }
   // The draft body can be stored apart, but even then the validated input is on the call.
-  const input = () => props.call.input as { summary: string; card: { title?: string; id: string }; base?: unknown }
-  const title = () => input().card.title || input().card.id || t("chain.draft")
+  const names = useNames()
+  const input = () =>
+    props.call.input as { summary: string; card?: { title?: string; id: string }; edit?: { card: string } }
+  const title = () => {
+    const { card, edit } = input()
+    return card?.title || card?.id || (edit && (names("card", edit.card) ?? edit.card)) || t("chain.draft")
+  }
   return (
     <div class="chat-draft">
       <div class="row title">
@@ -214,7 +248,7 @@ export const DraftCard = (props: Artifact) => {
           <ToolIcon name="cards_draft" />
         </span>
         <strong data-selectable>{title()}</strong>
-        <span class="state">{t(input().base ? "trace.editCard" : "trace.newCard")}</span>
+        <span class="state">{t(input().edit ? "trace.editCard" : "trace.newCard")}</span>
       </div>
       <p data-selectable>{input().summary}</p>
       <div class="row choices">

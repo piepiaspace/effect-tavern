@@ -4,6 +4,7 @@
 import { CapabilityError, CodeSandbox } from "@effect-tavern/runtime/src/capabilities/env.ts"
 import type { CatalogOp } from "@effect-tavern/runtime/src/catalog/op.ts"
 import * as World from "@effect-tavern/runtime/src/capabilities/world.ts"
+import * as WorldOps from "@effect-tavern/runtime/src/capabilities/world-ops.ts"
 import type { CompiledState } from "@effect-tavern/runtime/src/state.ts"
 import { cardLogicSource, type CardLogic } from "@effect-tavern/runtime/src/state.ts"
 import type { CompiledLogic } from "@effect-tavern/runtime/src/state-check.ts"
@@ -24,10 +25,10 @@ export type WorldHoldsOutput = World.WorldHoldsOutput
 export type WorldStoryInput = typeof World.WorldStoryInput.Encoded
 export type WorldStoryOutput = World.WorldStoryOutput
 
-export const act = pure(World.worldActOp)
-export const patch = pure(World.worldPatchOp)
-export const holds = pure(World.worldHoldsOp)
-export const story = pure(World.worldStoryOp)
+export const act = pure(WorldOps.worldActOp)
+export const patch = pure(WorldOps.worldPatchOp)
+export const holds = pure(WorldOps.worldHoldsOp)
+export const story = pure(WorldOps.worldStoryOp)
 
 /** A world as a card declares it: its state's shape, its code, its storybook. */
 export interface WorldSource {

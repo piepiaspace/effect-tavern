@@ -341,7 +341,7 @@ export const createRunCodeTool = <T>({
 }): LoopTool => {
   const description = validateCommit ? RECORD_DESCRIPTION : PROBE_DESCRIPTION
   const tool = loopTool(Schema.Struct({ code: Schema.String }), description, async ({ code }, ctx) => {
-    const penultimate = ctx.step === ctx.maxSteps - 2
+    const penultimate = ctx.maxSteps !== undefined && ctx.step === ctx.maxSteps - 2
     const beforeDecide = { ...decideUsage }
     const abort = new AbortController()
     const onAbort = () => abort.abort()

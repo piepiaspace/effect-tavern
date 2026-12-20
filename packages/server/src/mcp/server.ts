@@ -53,7 +53,7 @@ const DOC = "tavern://docs/"
 const HOUR = 3_600_000
 
 const INSTRUCTIONS =
-  "Effect Tavern, live: its capability catalog as tools (read the manual with docs.search and docs.read, check a card with cards.validate, preview what a shelved card sends with prompt.preview). catalog.search and catalog.inspect find and declare operations without reading them all; code.run runs a script that makes many read, preview and validate calls in one turn. The resource tavern://ui/active says what the player has in front of them; it is never a write's target: a write names its target id and revision itself. A call the player's scope asks about is put to the player; one it denies is refused."
+  "Effect Tavern, live: its capability catalog as tools (read the manual with docs.search and docs.read, list the shelf with cards.list, check a card with cards.validate, preview what a shelved card sends with prompt.preview). catalog.search and catalog.inspect find and declare operations without reading them all; code.run runs a script that makes many read, preview and validate calls in one turn. The resource tavern://ui/active says what the player has in front of them; it is never a write's target: a write names its target id and revision itself. A call the player's scope asks about is put to the player; one it denies is refused."
 
 const invalid = (message: string, data?: unknown) =>
   new McpError({ code: CODE.invalidParams, message, ...(data !== undefined && { data }) })

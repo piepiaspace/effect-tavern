@@ -75,6 +75,14 @@ export const chatCommandAt = (c: ChatWireCommand, head: NodeId | null): ChatComm
   return { ...c, node: head }
 }
 
+/** A conversation Agent works in is two states: its log, and what its calls did to the tavern (a setting applied, a
+ *  draft left), which is never taken back with the log. So its turns stay as the record of it: none is written over
+ *  by hand, none dropped. A retry runs one again beside it. */
+export const recordStands = (kind: "supply" | "drop", settings: Pick<ChatSettings, "mode">) => {
+  if (settings.mode === "agent")
+    throw new Rejected({ message: `${kind}: an Agent conversation keeps its turns; retry the turn instead` })
+}
+
 /** A stop as a caller sends it (`POST /chats/:id/stop`): naming a run stops that run or nothing. */
 export const ChatStop = Schema.Struct({ runId: Schema.optionalKey(RunId) })
 /** What a stop did: withdrew the run before its node was written, halted it after (what it wrote stays, `stopped`), or

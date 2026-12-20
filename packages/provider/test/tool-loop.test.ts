@@ -166,6 +166,21 @@ it.effect("the step budget ends a run whose model never stops calling", () =>
   }),
 )
 
+it.effect("a run given no step budget goes on until the model answers", () =>
+  Effect.gen(function* () {
+    const keys = Array.from({ length: 40 }, (_, i) => "k" + i)
+    const { model, requests } = scripted([
+      ...keys.map((key) => ({ text: "", toolCalls: [call("lookup", { key })] })),
+      { text: "done" },
+    ])
+    const seen: unknown[] = []
+    const { outcome } = yield* run(model, { tools: { lookup: lookup(seen) }, budget: {} })
+    assert.deepEqual(outcome.status === "completed" && outcome.value, "done")
+    assert.equal(requests.length, 41)
+    assert.deepEqual(seen, keys)
+  }),
+)
+
 it.effect("repeating identical input across steps asks for a correction; a different step breaks the streak", () =>
   Effect.gen(function* () {
     const seen: string[] = []

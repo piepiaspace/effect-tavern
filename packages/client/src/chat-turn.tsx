@@ -99,6 +99,8 @@ export const TurnView = (props: {
   follow: () => void
   turn: Turn
   conv: StoryId
+  /** The conversation is Agent's (its mode is fixed when it opens): its turns are retried and copied, no more. */
+  agent: boolean
   /** The turn's versions (the siblings under its parent, itself among them), oldest first. */
   versions: readonly ChatTurn[]
   /** The run in flight is this turn's. */
@@ -265,15 +267,17 @@ export const TurnView = (props: {
             >
               <Restore />
             </Tip>
-            <button
-              type="button"
-              class="icon"
-              aria-label={t("chat.supply")}
-              disabled={props.busy}
-              onClick={() => setSupplying(true)}
-            >
-              <Edit />
-            </button>
+            <Show when={!props.agent}>
+              <button
+                type="button"
+                class="icon"
+                aria-label={t("chat.supply")}
+                disabled={props.busy}
+                onClick={() => setSupplying(true)}
+              >
+                <Edit />
+              </button>
+            </Show>
             <button
               type="button"
               class="icon"
@@ -282,8 +286,9 @@ export const TurnView = (props: {
             >
               <Copy />
             </button>
-            {/* An agent turn is read through its trace; the requests as sent are the playground's instrument. */}
-            <Show when={props.turn.run?.mode !== "agent"}>
+            {/* An agent turn is read through its trace, and what its calls did stands: it is retried and copied; the
+                requests as sent, a reply written by hand and a turn dropped are the playground's. */}
+            <Show when={!props.agent}>
               <button
                 type="button"
                 class="icon"
@@ -293,22 +298,22 @@ export const TurnView = (props: {
               >
                 <Probe />
               </button>
+              <Tip
+                label={t("chat.drop")}
+                class="icon"
+                disabled={props.busy}
+                onClick={() => {
+                  const node = id()
+                  const conversation = props.conv
+                  ask(t("chat.dropAsk"), () => {
+                    if (registry.get(held)?.id === conversation && !registry.get(running))
+                      void run({ kind: "drop", node })
+                  })
+                }}
+              >
+                <Trash />
+              </Tip>
             </Show>
-            <Tip
-              label={t("chat.drop")}
-              class="icon"
-              disabled={props.busy}
-              onClick={() => {
-                const node = id()
-                const conversation = props.conv
-                ask(t("chat.dropAsk"), () => {
-                  if (registry.get(held)?.id === conversation && !registry.get(running))
-                    void run({ kind: "drop", node })
-                })
-              }}
-            >
-              <Trash />
-            </Tip>
           </span>
         </div>
       </Show>

@@ -282,8 +282,10 @@ export const checkTarget = (
 
 // ── A write ─────────────────────────────────────────────────────────────────────────────────────────────────────────
 
-/** One place a write changes, as a caller names it: the value it found there (`from`; absent: nothing) and the value it
- *  leaves (`to`; absent: taken out). A person asked to approve reads the write off these alone. */
+/** One place a write changes, as a caller names it: the value it found there (`from`; absent: nothing there, which
+ *  `null` is not: null is a value a setting may hold) and the value it leaves (`to`; absent: taken out). The receipt
+ *  keeps both whole values, so an undo puts back exactly what was there, absence included. A person asked to approve reads
+ *  the write off these alone. */
 export const PlannedChange = Schema.Struct({
   path: JsonPointer,
   from: Schema.optionalKey(Schema.Json),
@@ -299,6 +301,26 @@ export const PlannedWrite = Schema.Struct({
   summary: Schema.String.check(Schema.isTrimmed(), Schema.isMinLength(1), Schema.isMaxLength(200)),
 })
 export type PlannedWrite = typeof PlannedWrite.Type
+
+/** A write that names one place twice, or a place and another inside it, would have its later change stand silently
+ *  over the earlier: refused, naming the pair. */
+const overlapping = (op: OpPath, paths: readonly string[]) => {
+  for (const [i, b] of paths.entries())
+    for (const a of paths.slice(0, i)) {
+      const [outer, inner] = b.startsWith(`${a}/`) ? [a, b] : [b, a]
+      if (a === b)
+        return Effect.fail(fail(op, "rejected", `${a || "the whole value"} is named twice: name each place once`))
+      if (inner.startsWith(`${outer}/`))
+        return Effect.fail(
+          fail(
+            op,
+            "rejected",
+            `${inner} lies inside ${outer || "the whole value"}, which this write also sets: set one of them`,
+          ),
+        )
+    }
+  return Effect.void
+}
 
 /** `changes` put on `current`; a path that cannot be walked is a rejection naming it. */
 const applied = (op: OpPath, current: Schema.Json, changes: readonly { path: string; to?: Schema.Json }[]) =>
@@ -316,6 +338,10 @@ export const plan = (
   set: readonly { readonly path: string; readonly value?: Schema.Json }[],
 ) =>
   Effect.gen(function* () {
+    yield* overlapping(
+      op,
+      set.map((s) => s.path),
+    )
     const { value: current } = yield* readTarget(op, ports, target)
     const changes = set.map((s) => ({ path: s.path, to: s.value }))
     const after = yield* applied(op, current, changes)
@@ -356,19 +382,25 @@ export const applyWrite = (
   Effect.gen(function* () {
     const ports = yield* writePorts(op, ctx)
     const { target, revision, changes, summary } = write
+    yield* overlapping(
+      op,
+      changes.map((c) => c.path),
+    )
     yield* assertNoCredentialOverlap(op, summary, undefined)
     const { value: current } = yield* readTarget(op, ports, target)
     const now = snapshotHash(current)
     if (now !== revision)
       return yield* fail(op, "conflict", `${nameOf(target)} stands at ${now}, not ${revision}: read it again`)
-    const moved = changes.find((c) => {
+    const moved = changes.flatMap((c) => {
       const found = valueAt(current, c.path)
-      return (
-        (found === undefined) !== (c.from === undefined) ||
-        (found !== undefined && snapshotHash(found) !== snapshotHash(c.from!))
-      )
+      const at = c.path || "the whole value"
+      if (found === undefined) return c.from === undefined ? [] : [`${at} holds nothing: leave its from out`]
+      if (c.from !== undefined && snapshotHash(found) === snapshotHash(c.from)) return []
+      return [
+        `${at} holds ${JSON.stringify(found)}${c.from === undefined ? "" : ", not what its from says"}: give that as its from`,
+      ]
     })
-    if (moved) return yield* fail(op, "rejected", `${moved.path || "/"} holds something else than its from says`)
+    if (moved.length) return yield* fail(op, "rejected", moved.join("; "))
     const after = yield* applied(op, current, changes)
     yield* assertNoCredentialOverlap(op, after, current, target.kind === "provider")
     const checked = yield* checkTarget(ports, target, after)

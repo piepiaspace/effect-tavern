@@ -1,4 +1,4 @@
-import { Effect, JsonPatch, JsonSchema, Schema, SchemaRepresentation } from "effect"
+import { Effect, JsonPatch, JsonSchema, Schema, SchemaIssue, SchemaRepresentation } from "effect"
 import { withoutLogicOwned } from "./partial-json-schema.ts"
 import { isComplexRepresentation } from "./state-complexity.ts"
 import { renderTsSignature, schemaOf } from "./state-representation.ts"
@@ -80,6 +80,23 @@ export class StateError extends Schema.TaggedError<StateError>()("tavern/StateEr
   path: Schema.optionalKey(Schema.String),
 }) {}
 
+/** A value the state's shape refuses, as the place it is about: a JSON Pointer under `at` leading the message
+ *  (`/coins: Expected a value less than or equal to 9`), in `path` too. A decode stops at its first issue. */
+const misfit = (cause: unknown, at = ""): StateError => {
+  const issue = Schema.isSchemaError(cause)
+    ? SchemaIssue.makeFormatterStandardSchemaV1()(cause.issue).issues[0]
+    : undefined
+  const path = at + tokensToPointer((issue?.path ?? []).map(String))
+  const said = !issue
+    ? cause instanceof Error
+      ? cause.message
+      : String(cause)
+    : issue.message === "Expected no excess property"
+      ? "not a field of the state's shape"
+      : issue.message
+  return new StateError({ message: path ? `${path}: ${said}` : said, ...(path && { path }) })
+}
+
 export interface ResolvedNode {
   readonly pointer: string
   readonly rep: SchemaRepresentation.Representation
@@ -128,7 +145,9 @@ export const EMPTY_STATE_SPEC: StateSpec = {
   initial: {},
 }
 
-export const compileState = (spec: StateSpec = EMPTY_STATE_SPEC): CompiledState => {
+/** The state's shape compiled, its initial value checked against it (a misfit throws); `initialChecked` false takes
+ *  the initial value as given, so the card gate can go on reading a card whose start does not fit (author.ts). */
+export const compileState = (spec: StateSpec = EMPTY_STATE_SPEC, initialChecked = true): CompiledState => {
   // a Cond or a view reads these heads as their own namespaces (cond.ts `lookup`): a state key there would be shadowed
   const props = (spec.schema as { properties?: Record<string, unknown> }).properties ?? {}
   for (const key of ["state", "derived", "lore", "meta"])
@@ -147,7 +166,7 @@ export const compileState = (spec: StateSpec = EMPTY_STATE_SPEC): CompiledState 
     try {
       return decodeSync(value, { onExcessProperty: "error" })
     } catch (cause) {
-      throw new StateError({ message: cause instanceof Error ? cause.message : String(cause) })
+      throw misfit(cause)
     }
   }
   const validateEffect = (value: unknown): Effect.Effect<Schema.Json, StateError> =>
@@ -157,7 +176,16 @@ export const compileState = (spec: StateSpec = EMPTY_STATE_SPEC): CompiledState 
         e instanceof StateError ? e : new StateError({ message: e instanceof Error ? e.message : String(e) }),
     })
 
-  const initial = validate(spec.initial)
+  const initial = !initialChecked
+    ? spec.initial
+    : (() => {
+        try {
+          return validate(spec.initial)
+        } catch (e) {
+          const { message, path } = e as StateError
+          throw new StateError({ message: path ? `initial ${message}` : `initial: ${message}`, ...(path && { path }) })
+        }
+      })()
   const tsSignature = renderTsSignature(representation.representation, representation.references)
 
   const rootRep = deref(representation.representation, representation.references)
@@ -221,7 +249,7 @@ export const compileState = (spec: StateSpec = EMPTY_STATE_SPEC): CompiledState 
             onExcessProperty: "error",
           })
         } catch (cause) {
-          throw new StateError({ message: cause instanceof Error ? cause.message : String(cause), path: pointer })
+          throw misfit(cause, pointer)
         }
       },
       jsonSchema: () =>

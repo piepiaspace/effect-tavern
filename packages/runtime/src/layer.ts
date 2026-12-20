@@ -11,7 +11,7 @@ import {
   judgeMisplaced,
 } from "./lore.ts"
 import { Schema } from "effect"
-import { hasCardPersona, normalizeLore, type CardPersona, type Card } from "./card.ts"
+import { normalizeLore, wornPersona, type CardPersona, type Card } from "./card.ts"
 import { cardTextSlots } from "./card-slots.ts"
 import { Format, Fragment, Snippet, type Slotted } from "./fragment.ts"
 import { expand, nameOk, Names, unfilled } from "./names.ts"
@@ -253,9 +253,7 @@ export const resolveWithTrace = (
     }
   }
   // ───────── names ─────────
-  const worn = rows.persona
-  const useCard = card && (!worn || worn.yields) && hasCardPersona(card)
-  const persona = card?.hasPlayerCharacter === false || worn === null ? undefined : useCard ? card.persona : worn
+  const { persona, useCard } = wornPersona(card, rows.persona)
   const personaFrom = useCard ? "card" : "local"
   const pairs: [string, string][] = []
   const rejectName = (kind: SourceRef["kind"], from: From, key: string, raw: string, why: string, path: string) => {

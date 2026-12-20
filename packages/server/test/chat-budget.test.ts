@@ -12,7 +12,7 @@ import { chatStore } from "../src/sqlite-chats.ts"
 import { call } from "./chat-driver.ts"
 import { withTempDir } from "./helpers.ts"
 
-test("24 requests on one chat node retain one copy of long text and a bounded number of /__db crossings", () =>
+test("a run past two dozen steps ends on the model's own answer; its requests on one chat node retain one copy of long text and a bounded number of /__db crossings", () =>
   withTempDir("chat-budget-", async (dir) => {
     const data = open(dir + "/library.db")
     const db = new Database(data.file)
@@ -42,7 +42,7 @@ test("24 requests on one chat node retain one copy of long text and a bounded nu
       run: () => Effect.succeed(text),
     })
     let n = 0
-    const model = fake(() => call("docs_page", { n: ++n }, "call" + n))
+    const model = fake(() => (++n > 24 ? { text: "done" } : call("docs_page", { n }, "call" + n)))
     const lib = library({ data: { ...data, ...chatStore(bridge, () => false) }, chatOps: [op], model: () => model })
     try {
       await Effect.runPromise(
@@ -51,11 +51,10 @@ test("24 requests on one chat node retain one copy of long text and a bounded nu
       const runs = crossings
       const [row] = data.chats.list()
       const node = data.chatStore(row.id).read()!.nodes[0]
-      assert.equal(node.stats?.steps, 24)
-      assert.equal(node.truncation, "steps")
+      assert.deepEqual([node.status, node.truncation, node.stats?.steps], ["generated", undefined, 25])
       const calls = data.chatCalls(row.id).get(NodeId.make(0))
-      assert.equal(calls.length, 24)
-      assert.equal(calls.at(-1)?.msgs.length, 48)
+      assert.equal(calls.length, 25)
+      assert.equal(calls.at(-1)?.msgs.length, 50)
       const sizes = db
         .query(`select (select sum(byte_len) from blob) + (select sum(length(cast(json as blob))) from call) +
         (select sum(length(cast(json as blob))) from node) as size, (select count(*) from blob where body=?) as copies`)

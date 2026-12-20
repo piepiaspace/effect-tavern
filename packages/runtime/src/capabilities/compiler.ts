@@ -114,21 +114,47 @@ export const compileOffstageStage = (input: OffstageCompileInput): Effect.Effect
 export const promptNarrateOp = /* @__PURE__ */ defineOp({
   name: "prompt.narrate",
   title: "Compile a narrate document",
-  description: "the narrate document for a card and a history, compiled with no model",
+  description:
+    "The narrate document a card would send for a turn, compiled with no model: the card whole (cards.read gives one), the player's line as input.text, and the history, state text and player's rows when they matter. By a card's id, under the player's own settings: prompt.preview.",
   input: NarratePromptRequest,
   output: CompiledPromptJson,
   effects: {},
   tier: "deferred",
+  example: {
+    card: {
+      id: "gate",
+      fiction: [{ id: "keeper", text: "A keeper guards the gate." }],
+      greetings: [],
+      lore: [],
+      guard: [],
+    },
+    history: [{ role: "assistant", text: "The gate is shut." }],
+    input: { text: "I knock." },
+  },
   run: narrateDocument,
 })
 
 export const promptOffstageOp = /* @__PURE__ */ defineOp({
   name: "prompt.offstage",
   title: "Compile an off-stage document",
-  description: "the document an off-stage stage would send for its own input, with no model asked",
+  description:
+    "The document an off-stage stage (lookup, polish, record, theater, dream) would send, compiled with no model: name the stage and give that stage's own input.",
   input: OffstageCompileInput,
   output: CompiledOffstage,
   effects: {},
   tier: "deferred",
+  example: {
+    stage: "lookup",
+    input: {
+      card: {
+        id: "gate",
+        fiction: [{ id: "keeper", text: "A keeper guards the gate." }],
+        greetings: [],
+        lore: [],
+        guard: [],
+      },
+      input: { text: "Where is the well?" },
+    },
+  },
   run: compileOffstageStage,
 })
