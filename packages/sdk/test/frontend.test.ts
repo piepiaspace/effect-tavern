@@ -381,3 +381,84 @@ test("randomized interleavings of snapshot, draft, draftText, status, composer, 
   }
   host.close()
 })
+
+test("earlier() prepends fetched turns even when an update delta flushes before its ack", async () => {
+  const histView = Schema.decodeUnknownSync(ViewSpec)({
+    id: "hist",
+    surface: "stream",
+    history: 1,
+    html: "<div></div>",
+    script: `
+      window.__earlier = () => tavern.earlier(1).then((entries) => ({
+        returned: entries.map((e) => e.id),
+        history: (tavern.current.history || []).map((e) => e.id),
+      }))
+    `,
+  })
+  const turn = (id: number) => ({
+    id,
+    parentId: id === 1 ? null : id - 1,
+    number: id,
+    siblings: [id],
+    input: { text: `in-${id}` },
+    prose: `prose-${id}`,
+    proseStatus: "generated" as const,
+    theaters: {},
+    told: [],
+    events: [],
+    sources: [],
+    illustrations: [],
+  })
+  const mkSnap = (ids: number[], rev: string): FrontendSnapshot =>
+    projectFrontendSnapshot({
+      view: histView,
+      latest: true,
+      interactive: true,
+      status: { phase: "idle", busy: false, streaming: false, runId: null },
+      revision: rev,
+      state: {},
+      turn: null,
+      history: ids.map(turn),
+    })
+
+  const initial = mkSnap([1, 2], "r.1")
+  const listeners: Record<string, ((e: unknown) => void)[]> = {}
+  const on = (type: string, fn: (e: unknown) => void) => void (listeners[type] ??= []).push(fn)
+  const page: Record<string, unknown> = {
+    console,
+    setTimeout,
+    queueMicrotask,
+    addEventListener: on,
+    document: { addEventListener: on },
+  }
+  page.window = page
+  let loaded: (() => void) | undefined
+  const element: FrontendFrame = {
+    contentWindow: {
+      postMessage: (data, _origin, ports) => {
+        for (const fn of listeners.message ?? []) fn({ data, ports })
+      },
+    },
+    addEventListener: (_type, fn) => void (loaded = fn),
+    removeEventListener: () => {},
+  }
+  const host = mountFrontendHost(element, {
+    viewId: histView.id,
+    history: 1,
+    initialSnapshot: initial,
+  })
+  for (const [, body] of buildFrontendDocument({ view: histView, snapshot: initial }).matchAll(
+    /<script[^>]*>([\s\S]*?)<\/script>/g,
+  )) {
+    runInNewContext(body, page)
+  }
+  loaded?.()
+  const runEarlier = page.__earlier as () => Promise<{ returned: number[]; history: number[] }>
+
+  // Queue an update snapshot (1,2 -> 1,2,3) before earlier() runs so drainToPort flushes the delta
+  // right ahead of earlier()'s ack.
+  host.pushSnapshot("update", mkSnap([1, 2, 3], "r.2"))
+  const res = await runEarlier()
+  assert.deepEqual(JSON.parse(JSON.stringify(res)), { returned: [1], history: [1, 2, 3] })
+  host.close()
+})

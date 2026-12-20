@@ -297,9 +297,10 @@ const buildPreludeScript = (initialSnapshot: FrontendSnapshot, singleConsumed: s
     earlier: function(count) {
       var held = snap.history;
       if (!held || !held.length) return Promise.resolve([]);
-      return rpc({ method: "earlier", before: held[0].id, count: count }).then(function(entries) {
-        if (entries.length && snap.history === held) {
-          with_({ history: entries.concat(held) });
+      var before = held[0].id;
+      return rpc({ method: "earlier", before: before, count: count }).then(function(entries) {
+        if (entries.length && snap.history && snap.history.length && snap.history[0].id === before) {
+          with_({ history: entries.concat(snap.history) });
           notifySubs();
         }
         return entries;
