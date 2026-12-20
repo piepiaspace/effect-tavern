@@ -50,13 +50,13 @@ test("chat CLI opens, continues and removes one conversation and validates answe
       sampling: { temperature: 0, topP: 0.5, maxOutputTokens: 1024 },
       window: { ceiling: 8192 },
     })
+    assert.notEqual((await chat("settings", String(id), "mode=playground")).code, 0)
     assert.deepEqual(
       (
         await ok(
           "settings",
           String(id),
-          "mode=playground",
-          "system=short",
+          "agent-prompt=shorter",
           "auto-apply=false",
           "temperature=0.4",
           "max-output-tokens=default",
@@ -64,9 +64,9 @@ test("chat CLI opens, continues and removes one conversation and validates answe
         )
       )[0].settings,
       {
-        systemPrompt: "short",
+        mode: "agent",
         sampling: { temperature: 0.4, topP: 0.5 },
-        agentPrompt: "brief",
+        agentPrompt: "shorter",
       },
     )
     assert.notEqual((await chat("settings", String(id), "top-p=2")).code, 0)

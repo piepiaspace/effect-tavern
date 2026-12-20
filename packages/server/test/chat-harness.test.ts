@@ -117,7 +117,7 @@ test("after a prefix change only fresh reasoning travels, while the archived tur
     const { conversation } = await run.until("created")
     await run.rest()
     const url = `${base}/chats/${conversation}`
-    assert.equal((await post(url, { settings: { mode: "agent" } }, "PATCH")).status, 200)
+    assert.equal((await post(url, { settings: { systemPrompt: "Changed" } }, "PATCH")).status, 200)
     for (let n = 0; n < 2; n++) await sse(await post(`${url}/commands`, { kind: "send", input })).rest()
     assert.doesNotMatch(JSON.stringify(asked[1].prompt), /sig-1|Thinking 1/)
     assert.doesNotMatch(JSON.stringify(asked[2].prompt), /sig-1|Thinking 1/)
@@ -179,7 +179,7 @@ test("a mid-run downgrade binds the next tool without changing the prefix, lengt
   })
 })
 
-test("switching modes keeps each prompt and resolves only the pack selected in Playground", async () => {
+test("mode is locked after creation, and Playground and Agent isolate their prompts and packs", async () => {
   const asked: FakeCall[] = []
   const model = fake((o) => {
     asked.push(o)
@@ -190,28 +190,29 @@ test("switching modes keeps each prompt and resolves only the pack selected in P
   await withServer(lib, async (base) => {
     const input = { text: "continue" }
     const settings = { systemPrompt: "play-only", agentPrompt: "agent-only", pack: "poems" }
-    const run = sse(await post(`${base}/chats`, { input, settings }))
-    const { conversation } = await run.until("created")
-    await run.rest()
-    const url = `${base}/chats/${conversation}`
-    for (const mode of ["agent", "playground"]) {
-      assert.equal((await post(url, { settings: { mode } }, "PATCH")).status, 200)
-      await sse(await post(`${url}/commands`, { kind: "send", input })).rest()
-    }
-    for (const request of [asked[0], asked[2]]) {
-      const prompt = JSON.stringify(request.prompt)
-      assert.match(prompt, /play-only/)
-      assert.match(prompt, /pack-only/)
-      assert.doesNotMatch(prompt, /agent-only/)
-    }
-    assert.match(JSON.stringify(asked[1].prompt), /agent-only/)
-    assert.doesNotMatch(JSON.stringify(asked[1].prompt), /play-only|pack-only/)
-    const view = (await (await fetch(url)).json()) as ChatView
-    assert.deepEqual(view.settings, settings)
-    assert.deepEqual(
-      view.nodes.map((n) => n.run?.pack),
-      ["poems", undefined, "poems"],
-    )
+    const playRun = sse(await post(`${base}/chats`, { input, settings }))
+    const { conversation: playId } = await playRun.until("created")
+    await playRun.rest()
+    assert.equal((await post(`${base}/chats/${playId}`, { settings: { mode: "agent" } }, "PATCH")).status, 400)
+
+    const agentRun = sse(await post(`${base}/chats`, { input, settings: { ...settings, mode: "agent" } }))
+    const { conversation: agentId } = await agentRun.until("created")
+    await agentRun.rest()
+    assert.equal((await post(`${base}/chats/${agentId}`, { settings: { mode: "playground" } }, "PATCH")).status, 400)
+
+    const playPrompt = JSON.stringify(asked[0].prompt)
+    assert.match(playPrompt, /play-only/)
+    assert.match(playPrompt, /pack-only/)
+    assert.doesNotMatch(playPrompt, /agent-only/)
+
+    const agentPrompt = JSON.stringify(asked[1].prompt)
+    assert.match(agentPrompt, /agent-only/)
+    assert.doesNotMatch(agentPrompt, /play-only|pack-only/)
+
+    const playView = (await (await fetch(`${base}/chats/${playId}`)).json()) as ChatView
+    const agentView = (await (await fetch(`${base}/chats/${agentId}`)).json()) as ChatView
+    assert.equal(playView.nodes[0].run?.pack, "poems")
+    assert.equal(agentView.nodes[0].run?.pack, undefined)
   })
 })
 

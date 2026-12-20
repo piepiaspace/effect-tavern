@@ -22,7 +22,7 @@ const words = (name: string, what: string) =>
   Argument.String(name).pipe(Argument.withDescription(what), Argument.variadic({ min: 1 }))
 
 const settingKeys =
-  "model, system, effort, mode, hat, pack, agent-prompt, auto-apply, temperature, top-p, max-output-tokens, window"
+  "model, system, effort, hat, pack, agent-prompt, auto-apply, temperature, top-p, max-output-tokens, window"
 
 /** A `key=value` of `settings` as the patch it is; `default` (or an empty value) takes the setting off. */
 const settingOf = (kv: string, sampling?: ChatSettings["sampling"]): ChatSettingsPatch => {
@@ -65,7 +65,6 @@ const settingOf = (kv: string, sampling?: ChatSettings["sampling"]): ChatSetting
       break
     }
     case "effort":
-    case "mode":
     case "hat":
     case "pack":
       raw = { [key]: value }
@@ -215,7 +214,7 @@ export const chatCommand = <R>(world: World, hosted: Hosted<R>) => {
       Command.make(
         "new",
         { text: words("text", "the first line"), ...settingsFlags },
-        ({ text, autoApply, agentPrompt, topP, maxOutputTokens, ...flags }) =>
+        ({ text, mode, autoApply, agentPrompt, topP, maxOutputTokens, ...flags }) =>
           hosted(async (host, c) => {
             const args = { ...flags, "agent-prompt": agentPrompt, "top-p": topP, "max-output-tokens": maxOutputTokens }
             const patch = {
@@ -223,6 +222,7 @@ export const chatCommand = <R>(world: World, hosted: Hosted<R>) => {
                 {},
                 Object.entries(args).flatMap(([name, opt]) => (opt._tag === "Some" ? [`${name}=${opt.value}`] : [])),
               ),
+              ...(Option.isSome(mode) && { mode: mode.value }),
               ...(autoApply && { autoApply }),
             }
             const settings = Object.fromEntries(Object.entries(patch).filter(([, v]) => v !== null)) as ChatSettings

@@ -142,15 +142,6 @@ const thinkingBoundary = (kept: readonly ChatTurn[], prefix: ObjectId | undefine
   return start
 }
 
-/** A change of mode preserves the visible conversation. Tool inputs, results and reasoning belong to
- * the mode that produced them. Project before budgeting so an omitted result can't evict prose. */
-const historyFor = (path: readonly ChatTurn[], run: ChatRunSnapshot) =>
-  path.map((t) => {
-    const agent = t.run?.mode === "agent" || !!t.run?.activeTools?.length
-    if (agent === (run.mode === "agent")) return t
-    return { ...t, steps: t.steps.map((step) => ({ parts: step.parts.filter((p) => p.type === "text") })) }
-  })
-
 /** The request: the hat's lead, its delivery line, the player's system message, the hat's head (the head ends there,
  *  cached as `static`); the past (cached as `prefix` to its last message); the hat's turn, the new line, the hat's tail. */
 export const chatRequest = (spec: ChatRequestSpec): ChatRequest => {
@@ -168,7 +159,7 @@ export const chatRequest = (spec: ChatRequestSpec): ChatRequest => {
     ...(spec.systemPrompt?.trim() ? [{ role: "system" as const, content: spec.systemPrompt }] : []),
     ...hatSlotMessages(hat?.narrate?.head, "head"),
   ]
-  const { kept, window } = windowed(historyFor(spec.path, spec.run), spec.ceiling)
+  const { kept, window } = windowed(spec.path, spec.ceiling)
   const { provider, model, activeTools } = spec.run
   const thinkingPrefix = spec.reasoningBack
     ? hashUtf8(

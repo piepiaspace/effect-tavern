@@ -151,10 +151,10 @@ export const chatToolScenarios = (where: string, open: (settings: ChatSettings) 
         reasoning: `thought ${n}`,
         reasoningMetadata: { compat: { signature: `sig-${n}` } },
       }))
-      const { S } = session({}, { ...m.model, reasoningBack: true })
+      const { S } = session({ mode: "agent" }, { ...m.model, reasoningBack: true })
       const signatures = (n: number) => JSON.stringify(m.asked[n].prompt).match(/sig-\d+/g) ?? []
       yield* send(S, "字".repeat(5000))
-      S.patchSettings({ mode: "agent", agentPrompt: "Keep it short." })
+      S.patchSettings({ agentPrompt: "Keep it short." })
       yield* send(S, "Two")
       assert.deepEqual(signatures(1), [])
       assert.ok(fakeText(m.asked[1].prompt[0]).endsWith("Keep it short."))
@@ -295,7 +295,7 @@ export const chatToolScenarios = (where: string, open: (settings: ChatSettings) 
     Effect.gen(function* () {
       const held: { S?: ChatSession } = {}
       const m = scripted((_, n) => {
-        if (n === 1) held.S!.patchSettings({ mode: "playground" })
+        if (n === 1) held.S!.patchSettings({ autoApply: false })
         return n === 0
           ? call("cards_stamp", { mark: "a" }, "a")
           : n === 1
@@ -304,7 +304,13 @@ export const chatToolScenarios = (where: string, open: (settings: ChatSettings) 
       })
       const opened = session({ mode: "agent", autoApply: true }, m.model)
       const S = (held.S = opened.S)
-      yield* send(S, "Stamp twice.")
+      const { gate, read } = gated(S)
+      const run = read(gate.begin(S.command({ kind: "send", input: { text: "Stamp twice." } }), { answers: true }))
+      yield* until("second stamp asks after autoApply is lowered", () => !!asked(run.seen))
+      const q = asked(run.seen)
+      assert.ok(q && q.kind === "ask")
+      gate.answer(q.ask, false, q.runId)
+      yield* run.done
       assert.deepEqual(
         facts(node(S, 0)).map((f) => [f.input, f.status]),
         [
@@ -313,11 +319,12 @@ export const chatToolScenarios = (where: string, open: (settings: ChatSettings) 
         ],
       )
       assert.deepEqual(opened.stamped, ["a"])
-      assert.match(resultText(m.asked[2], "b"), /readonly scope does not allow/)
+      assert.match(resultText(m.asked[2], "b"), /declined|denied|confirm|approval/i)
       const prefix = (o: FakeCall) => JSON.stringify([o.tools, o.prompt.filter((p) => p.role === "system")])
       assert.equal(prefix(m.asked[0]), prefix(m.asked[2]))
       const instructions = fakeText(m.asked[0].prompt[0])
       assert.match(instructions, /skill\/card-author/)
+      yield* gate.close
       assert.match(instructions, /code_run/)
       assert.doesNotMatch(instructions, /admin|readonly|workspace/)
       assert.equal(node(S, 0).run?.systemPromptPreview, undefined)

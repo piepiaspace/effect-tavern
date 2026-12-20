@@ -78,10 +78,9 @@ export const effectiveChatSettings = (s: ChatSettings): ChatSettings => {
 /** A change to a conversation's settings, a setting at a time (server sqlite-chats.ts): a key absent stays as it is, a
  *  key with a value replaces that setting whole (`sampling` and `window` included, as the panel shows them), a key set
  *  to null takes the setting off, back to the default it stands for (`model` and `hat` read the same either way).
- *  Each value is checked as its setting, so whatever a patch leaves is a `ChatSettings`; the incident grant is no
- *  setting and no patch reaches it. */
+ *  Each value is checked as its setting, so whatever a patch leaves is a `ChatSettings`; `mode` is fixed at creation
+ *  and the incident grant is no setting, so no patch reaches either. */
 export const ChatSettingsPatch = Schema.Struct({
-  mode: Schema.optionalKey(Schema.NullOr(ChatMode)),
   model: Schema.optionalKey(Schema.NullOr(ChatModelPair)),
   systemPrompt: Schema.optionalKey(Schema.NullOr(Schema.String)),
   effort: Schema.optionalKey(Schema.NullOr(EffortLevel)),
@@ -101,7 +100,6 @@ export const CHAT_SETTING_KEYS = [
   "sampling",
   "hat",
   "window",
-  "mode",
   "pack",
   "agentPrompt",
   "autoApply",

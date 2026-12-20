@@ -408,7 +408,7 @@ it.effect("a chosen hat wears its slots in Playground and stays inactive in Agen
     assert.deepEqual(main.asked[0].prompt.map(fakeText), ["LEAD", "SYS", "HEAD", "TURN", "LINE", "TAIL"])
     assert.equal(node(S, 0).run?.hat, hat.id)
     const tooled = makeChatSession({
-      store: seeded({ hat: hat.id, mode: "agent" }),
+      store: createChatStore({ log: { nodes: [], head: null }, bodies: {}, settings: { hat: hat.id, mode: "agent" } }),
       models: models({ [key(MAIN)]: main.model }),
       hat: () => ({ ...hat, deliver: "tool" }),
       catalog: { ops: catalog, ports: {} },

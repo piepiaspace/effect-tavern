@@ -84,20 +84,29 @@ const chatConflicts = (
   )
 }
 
-const ModePicker = (props: { mode: Mode | undefined; pick: (mode: Mode) => void }) => (
-  <div class="chat-mode">
-    <Segment<Mode>
-      full
-      label={t("chat.mode.label")}
-      value={props.mode ?? "playground"}
-      options={[
-        { value: "playground", label: t("chat.mode.playground") },
-        { value: "agent", label: t("chat.mode.agent") },
-      ]}
-      onPick={props.pick}
-    />
-  </div>
-)
+const ModePicker = (props: { mode: Mode | undefined; locked: boolean; pick: (mode: Mode) => void }) => {
+  const active = (): Mode => props.mode ?? "playground"
+  return (
+    <div class="chat-mode">
+      <Segment<Mode>
+        full
+        label={t("chat.mode.label")}
+        value={active()}
+        options={[
+          {
+            value: "playground",
+            label: t("chat.mode.playground"),
+            disabled: props.locked && active() !== "playground",
+          },
+          { value: "agent", label: t("chat.mode.agent"), disabled: props.locked && active() !== "agent" },
+        ]}
+        onPick={(mode) => {
+          if (!props.locked) props.pick(mode)
+        }}
+      />
+    </div>
+  )
+}
 
 const TextSetting = (props: {
   label: string
@@ -195,11 +204,15 @@ const conversationSettings = () => {
     }
   }
   const patch = (p: ChatSettingsPatch) => void save(p).catch(() => notify.error(t("chat.changeFailed")))
-  return { settings, save, patch, saving }
+  const locked = () => tab().chat !== "draft"
+  const pickMode = (mode: Mode) => {
+    if (!locked()) setDraftSettings(tab().id, { mode })
+  }
+  return { settings, save, patch, saving, locked, pickMode }
 }
 
 const Body = (props: { retry: (() => void) | undefined }) => {
-  const { settings, save, patch, saving } = conversationSettings()
+  const { settings, save, patch, saving, locked, pickMode } = conversationSettings()
   const h = read(held)
   const packList = read(packs)
   const ps = read(providers)
@@ -227,7 +240,7 @@ const Body = (props: { retry: (() => void) | undefined }) => {
   return (
     <>
       <div inert={saving()} class="drawer-body scroller chat-settings-body">
-        <ModePicker mode={settings().mode} pick={(mode) => patch({ mode })} />
+        <ModePicker mode={settings().mode} locked={locked()} pick={pickMode} />
         <Show when={conflicts().length}>
           <ul class="chat-conflicts" role="alert">
             <For each={conflicts()}>{(c) => <li>{t(`chat.conflict.${c}`)}</li>}</For>

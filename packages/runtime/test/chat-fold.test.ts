@@ -187,7 +187,6 @@ test("Run settings keep one shape: a setting set whole, taken off by null or by 
       model,
       systemPrompt: "  ",
       sampling: { temperature: 0.7, stopSequences: [] },
-      mode: "playground",
       autoApply: false,
       agentPrompt: "  ",
     },
@@ -197,14 +196,12 @@ test("Run settings keep one shape: a setting set whole, taken off by null or by 
   assert.deepEqual(
     normalizeChatSettingsPatch({
       systemPrompt: " ",
-      mode: "playground",
       autoApply: false,
       agentPrompt: "  ",
       effort: "low",
     }),
     {
       systemPrompt: null,
-      mode: null,
       autoApply: null,
       agentPrompt: null,
       effort: "low",

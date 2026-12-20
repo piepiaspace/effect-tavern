@@ -9,6 +9,7 @@
 import type {
   ChatIncidentGrant,
   ChatInput,
+  ChatMode,
   ChatSettings,
   ChatSettingsPatch,
   ChatTurn,
@@ -82,8 +83,16 @@ export const line = Atom.make((get) => {
 
 /** A draft's Run settings, by tab: chosen before the first line, sent with it. */
 export const draftSettings = Atom.make<Readonly<Record<number, ChatSettings>>>({}).pipe(Atom.keepAlive)
-export const setDraftSettings = (tab: number, patch: ChatSettingsPatch): void =>
-  registry.update(draftSettings, (m) => ({ ...m, [tab]: applyChatSettingsPatch(m[tab] ?? {}, patch) }))
+export type DraftSettingsPatch = ChatSettingsPatch & { readonly mode?: ChatMode | null }
+export const setDraftSettings = (tab: number, patch: DraftSettingsPatch): void =>
+  registry.update(draftSettings, (m) => {
+    const cur = m[tab] ?? {}
+    const { mode, ...rest } = patch
+    const next = applyChatSettingsPatch(cur, rest)
+    if (mode === undefined) return { ...m, [tab]: next }
+    const withMode: ChatSettings = mode === "agent" ? { ...next, mode } : { ...next, mode: "playground" }
+    return { ...m, [tab]: normalizeChatSettings(withMode) }
+  })
 const without = <A>(m: Readonly<Record<number, A>>, tab: number) => {
   if (!(tab in m)) return m
   const { [tab]: _, ...rest } = m
