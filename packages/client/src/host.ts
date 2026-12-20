@@ -32,6 +32,19 @@ export interface UpdatePrefs {
   autoCheck?: boolean
   autoDownload?: boolean
 }
+/** The desktop app's loopback for outside agents (packages/app loopback.go), as its settings show it. */
+export interface LoopbackState {
+  /** false where the app has none (phones) */
+  available: boolean
+  enabled: boolean
+  listening: boolean
+  /** kept from the first turning on; `url` and `token` are what a client is given */
+  port?: number
+  url?: string
+  token?: string
+  /** why a loopback turned on is not listening */
+  problem?: "port-busy" | "failed"
+}
 export interface Host {
   /** The user picks where the file goes: false when they cancelled, a throw when it failed. */
   save(file: Blob, name: string): Promise<boolean>
@@ -63,6 +76,14 @@ export interface Host {
   recovered: boolean
   /** True when the native window already margins the web view clear of system bars and cutouts (Android). */
   insetsHandled?: boolean
+  /** The app's loopback for outside agents: absent in a browser. Each change answers the state it leaves. */
+  loopback?: {
+    state(): Promise<LoopbackState>
+    setEnabled(on: boolean): Promise<LoopbackState>
+    /** 0 asks the system for a free port */
+    setPort(port: number): Promise<LoopbackState>
+    renewToken(): Promise<LoopbackState>
+  }
 }
 
 /** The app's host, when the page runs in one. */

@@ -1,7 +1,8 @@
 // The standalone app (#212): the client and the whole server run in the system web view (web/entry.ts); Go holds
 // the library's SQLite (db.go), saves exports where the user picks (save.go), keeps the appearance the player picked
 // and writes to the clipboard for the page (host.go), brings the page back when the system ends its process
-// (recovery.go), and reaches other origins for the page (MyGo's fetch plugin: no CORS, streams).
+// (recovery.go), reaches other origins for the page (MyGo's fetch plugin: no CORS, streams), and on a desktop lets an
+// outside agent reach the server in the page, when the player turns that on (loopback.go).
 package main
 
 import (
@@ -141,7 +142,9 @@ func main() {
 		}
 		openDB()
 		getUpdater().Start()
+		getLoopback().start()
 		mygo.App.OnQuit(func() {
+			getLoopback().stop()
 			getUpdater().Stop()
 			closeDB()
 		})

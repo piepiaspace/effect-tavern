@@ -28,7 +28,8 @@ import { ModelDialog } from "../src/models.tsx"
 import { DeliveryTool, DeliveryToolBadge } from "../src/delivery-tool.tsx"
 import { Appearance } from "../src/appearance.tsx"
 import { InstallKeys, Sidebar } from "../src/side.tsx"
-import type { Host, UpdateState } from "../src/host.ts"
+import type { Host, LoopbackState, UpdateState } from "../src/host.ts"
+import { LoopbackPrefs } from "../src/loopback.tsx"
 import { CommandPalette } from "../src/command-palette.tsx"
 import { UpdateDialog } from "../src/update-dialog.tsx"
 import { AppToasts, notify } from "../src/toast.tsx"
@@ -1641,6 +1642,117 @@ const run = async () => {
   await quiet()
   closeUpd()
   updHost.remove()
+
+  // LoopbackPrefs: the desktop's loopback over a stand-in app host. Off, it is a switch alone; on, its port and the
+  // configuration a client pastes, the token hidden on screen and whole in the concealed copy, in each format; a
+  // renewed token, a port taken, a port moved; and on a phone nothing at all.
+  const lbCalls: unknown[][] = []
+  const lbCopies: unknown[][] = []
+  let lbNow: LoopbackState = { available: true, enabled: false, listening: false }
+  const lbAnswer = (next: Partial<LoopbackState>, ...call: unknown[]) => {
+    lbCalls.push(call)
+    lbNow = { ...lbNow, ...next }
+    return Promise.resolve(lbNow)
+  }
+  const on: Partial<LoopbackState> = { enabled: true, listening: true, port: 47321, url: "http://127.0.0.1:47321/mcp" }
+  ;(globalThis as { tavernHost?: Host }).tavernHost = {
+    save: async () => true,
+    copy: async (text: string, options?: { concealed?: boolean }) => void lbCopies.push([text, options]),
+    appearance: { get: async () => "system", set: async () => {} },
+    locale: { get: async () => "system", set: async () => {}, resolved: () => undefined, onResolved: () => () => {} },
+    updater: (globalThis as { tavernHost?: Host }).tavernHost!.updater,
+    active: { now: () => true, on: () => () => {} },
+    recovered: false,
+    loopback: {
+      state: async () => lbNow,
+      setEnabled: (enabled) =>
+        lbAnswer(enabled ? { ...on, token: "tok-first" } : { enabled, listening: false }, "on", enabled),
+      setPort: (port) =>
+        lbAnswer(
+          port === 5000 ? { port, listening: false, problem: "port-busy" } : { port, problem: undefined },
+          "port",
+          port,
+        ),
+      renewToken: () => lbAnswer({ token: "tok-second" }, "renew"),
+    },
+  }
+  const lbHost = document.body.appendChild(document.createElement("div"))
+  const endLoopback = render(() => <LoopbackPrefs />, lbHost)
+  await quiet()
+  check(
+    agent.snapshot().some((e) => e.label === t("loopback.title")) && !lbHost.querySelector(".loopback-config"),
+    "the loopback is a switch alone while off",
+  )
+  const lbOn = await agent.act({ steps: [{ ref: t("loopback.title"), action: "setChecked", args: [true] }] })
+  await quiet()
+  checkAllNamed()
+  const shownConfig = () => lbHost.querySelector(".loopback-config")?.textContent ?? ""
+  check(
+    lbOn.ok &&
+      shownConfig().includes('"url": "http://127.0.0.1:47321/mcp"') &&
+      shownConfig().includes("Bearer ••••") &&
+      !shownConfig().includes("tok-first"),
+    `on, the configuration shows with its token hidden: ${lbOn.error?.message} ${shownConfig()}`,
+  )
+  const lbActs: string[] = []
+  const lbAct = async (ref: string, action: string, args?: unknown[]) => {
+    const r = await agent.act({ steps: [{ ref, action, ...(args && { args }) }] })
+    await quiet()
+    if (!r.ok) lbActs.push(`${ref} ${action}: ${r.error?.message}`)
+  }
+  // its two buttons are plain ones (Tip), pressed as a pointer would
+  const lbPress = async (label: string) => {
+    const button = lbHost.querySelector<HTMLButtonElement>(`button[aria-label="${label}"]`)
+    if (!button) lbActs.push(`no button ${label}`)
+    button?.click()
+    await quiet()
+  }
+  const lbCopy = () => lbPress(t("loopback.copy"))
+  await lbCopy()
+  await lbAct(t("loopback.format"), "setValue", ["Codex"])
+  await lbCopy()
+  await lbAct(t("loopback.format"), "setValue", ["Claude Code"])
+  await lbPress(t("loopback.renew"))
+  await lbCopy()
+  check(
+    JSON.stringify(lbCopies) ===
+      JSON.stringify([
+        [
+          '{\n  "mcpServers": {\n    "effect-tavern": {\n      "type": "http",\n      "url": "http://127.0.0.1:47321/mcp",\n      "headers": {\n        "Authorization": "Bearer tok-first"\n      }\n    }\n  }\n}',
+          { concealed: true },
+        ],
+        [
+          '[mcp_servers.effect-tavern]\nurl = "http://127.0.0.1:47321/mcp"\nhttp_headers = { "Authorization" = "Bearer tok-first" }',
+          { concealed: true },
+        ],
+        [
+          'claude mcp add --transport http effect-tavern http://127.0.0.1:47321/mcp --header "Authorization: Bearer tok-second"',
+          { concealed: true },
+        ],
+      ]),
+    `each format copies whole, the renewed token after a renewal, as a secret: ${lbActs.join("; ")} ${JSON.stringify(lbCopies)}`,
+  )
+  const lbPort = await agent.act({ steps: [{ ref: t("loopback.port"), action: "setValue", args: [5000] }] })
+  await quiet()
+  check(
+    lbPort.ok &&
+      JSON.stringify(lbCalls.at(-1)) === '["port",5000]' &&
+      lbHost.querySelector('[role="alert"]')?.textContent === t("loopback.portBusy", { port: "5000" }),
+    `a port taken is said under the switch: ${lbPort.error?.message} ${JSON.stringify(lbCalls)}`,
+  )
+  await agent.act({ steps: [{ ref: t("loopback.title"), action: "setChecked", args: [false] }] })
+  await quiet()
+  check(
+    !lbHost.querySelector(".loopback-config") && JSON.stringify(lbCalls.at(-1)) === '["on",false]',
+    "turned off, the configuration goes",
+  )
+  endLoopback()
+  lbNow = { available: false, enabled: false, listening: false }
+  const closePhone = render(() => <LoopbackPrefs />, lbHost)
+  await quiet()
+  check(lbHost.childElementCount === 0, "a phone shows no loopback")
+  closePhone()
+  lbHost.remove()
   ;(globalThis as { tavernHost?: Host }).tavernHost = prevHost
 
   // Appearance + SHUTTER-02 optical color picker: unique accessible names, preset application, and clean reset.

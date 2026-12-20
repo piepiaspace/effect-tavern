@@ -1243,6 +1243,31 @@
   gap: var(--space-2) var(--space-3);
   min-height: 32px;
 }
+/* the loopback's settings, under its switch (loopback.tsx) */
+.loopback-body {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  margin-top: var(--space-2);
+}
+.loopback-port {
+  flex: none;
+  width: 7rem;
+}
+.loopback-config {
+  margin: 0;
+  padding: var(--space-3);
+  overflow-x: auto;
+  border-radius: var(--radius);
+  background: var(--alpha-1);
+  color: var(--ink-2);
+  font-size: var(--text-caption);
+  line-height: 1.5;
+  white-space: pre;
+  code {
+    font-family: var(--font-mono);
+  }
+}
 .general-icon {
   width: 17px;
   height: 17px;
