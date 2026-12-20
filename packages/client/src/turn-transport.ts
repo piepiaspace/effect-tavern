@@ -16,7 +16,7 @@ export interface Transport {
   attach: (ends: Ends) => () => void // the turn in flight, if any; returns what closes the stream
   stop: (runId?: RunId) => Promise<"withdrawn" | "halted" | null> // the run named, or whatever runs now
   nodes?: () => Promise<void> // the story's timeline read again (wire.ts `fetchNodes`)
-  whenActive?: (go: () => void) => () => void // `go` once the page is watched (host.ts); returns what calls it off
+  whenActive?: (go: () => void) => (() => void) | void // `go` once the page is watched (host.ts); returns what calls it off when queued
   notifyError?: (msg: string) => void
   notifyInfo?: (msg: string) => void
 }

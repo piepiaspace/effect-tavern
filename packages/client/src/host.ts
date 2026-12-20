@@ -128,10 +128,10 @@ export { active }
 const waiting = new Set<() => void>()
 /** `go` once the page is the active one: at once when it is now, else when it next becomes so. Returns what calls it
  *  off. Read from the page itself, not the signal: a write to it lands a microtask later. */
-export const whenActive = (go: () => void): (() => void) => {
+export const whenActive = (go: () => void): (() => void) | undefined => {
   if (shown() && focused()) {
     go()
-    return () => {}
+    return undefined
   }
   waiting.add(go)
   return () => void waiting.delete(go)

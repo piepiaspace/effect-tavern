@@ -12,9 +12,11 @@ import assert from "node:assert/strict"
 import { card } from "../src/card-view.ts"
 import { composition, updateComposition } from "../src/composition.ts"
 import {
+  checkoutTarget,
   demanded,
   draft,
   draftText,
+  isOptimisticCheckout,
   latestViewsReady,
   error,
   log,
@@ -553,5 +555,76 @@ test("(k) a stop that cannot be delivered (offline, or refused) never rejects at
   assert.deepEqual([reads, attaches(), registry.get(lost), registry.get(error)], [1, 1, false, null])
   assert.equal(sends(), 1)
   stopWith = async () => null
+  reset()
+})
+
+test("(l) synchronous whenActive never leaves waiting stuck across consecutive stream drops", async () => {
+  // Active page: first drop runs whenActive synchronously (returning a dummy cancel fn);
+  // after re-attaching and hearing an event, a second drop must still trigger a reconnect
+  // rather than being swallowed by a stale `waiting` handle.
+  reset()
+  active = true
+  act("two-drops")
+  last().cut()
+  await settled()
+  assert.deepEqual([reads, attaches()], [1, 1])
+
+  // Re-attached stream hears an event, then drops a second time
+  last().emit({
+    kind: "attach",
+    runId: RunId.make("run-1"),
+    phase: "narrate",
+    draft: { parent: NodeId.make(0), input: { text: "two-drops" }, text: "so far", fresh: true },
+  })
+  last().cut()
+  await settled()
+  assert.deepEqual([reads, attaches()], [2, 2])
+  reset()
+})
+
+test("(m) stale-revision refusal on optimistic checkout rolls back log and clears checkoutTarget", async () => {
+  reset()
+  const root = node(0, null, "root")
+  const branchA = node(1, 0, "a", "go a")
+  const branchB = node(2, 0, "b", "go b")
+  server = L.of({ nodes: [root, branchA, branchB], head: branchB.id })
+  registry.set(log, server)
+
+  const p = turn.perform({ kind: "checkout", node: branchA.id, expectedRevision: "r.0" })
+  assert.equal(registry.get(log).head, branchA.id)
+  assert.equal(isOptimisticCheckout(registry.get(log)), true)
+  assert.equal(checkoutTarget(), branchA.id)
+
+  // wire.ts skips emitting error on 409 stale-revision and calls ends.fail directly
+  last().ends.fail?.("stale", "stale-revision")
+  await assert.rejects(p, /stale/)
+  assert.equal(registry.get(log).head, branchB.id)
+  assert.equal(isOptimisticCheckout(registry.get(log)), false)
+  assert.equal(checkoutTarget(), null)
+  reset()
+})
+
+test("(n) optimistic checkout cleared by authoritative nodes() during reconnect does not leak past 200 SSE attach", async () => {
+  reset()
+  const root = node(0, null, "root")
+  const branchA = node(1, 0, "a", "go a")
+  const branchB = node(2, 0, "b", "go b")
+  server = L.of({ nodes: [root, branchA, branchB], head: branchA.id })
+  registry.set(log, L.of({ nodes: [root, branchA, branchB], head: branchB.id }))
+
+  turn.checkout(branchA.id)
+  assert.equal(isOptimisticCheckout(registry.get(log)), true)
+
+  // Stream drops -> reconnect fetches authoritative server log (head = branchA) and attaches to an active 200 SSE run
+  last().cut()
+  await settled()
+  assert.equal(registry.get(log).head, branchA.id)
+  assert.equal(isOptimisticCheckout(registry.get(log)), false)
+  last().emit({ kind: "attach", runId: RunId.make("run-1"), phase: "record", draft: null }, { kind: "streamEnd" })
+
+  // A subsequent unrelated error must NOT trigger a stale rollback to branchB
+  apply({ kind: "error", message: "unrelated" })
+  assert.equal(registry.get(log).head, branchA.id)
+  assert.equal(registry.get(error)?.message, "unrelated")
   reset()
 })

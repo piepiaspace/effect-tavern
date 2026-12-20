@@ -74,15 +74,27 @@ export const createTurn = ({
   // read again only once the stop is answered and did not withdraw the turn.
   let stopping: object | undefined
   let missed = false
-  let reconnecting = false
-  let pendingCheckout: { baseHead: Id | null; targetHead: Id | null; unsub: () => void } | undefined
+  let pendingCheckout: { baseHead: Id | null; targetHead: Id | null; failedMsg: string; unsub: () => void } | undefined
   const clearCheckout = () => {
     pendingCheckout?.unsub()
     pendingCheckout = undefined
   }
+  const rollbackCheckout = (notify: boolean) => {
+    const pc = pendingCheckout
+    if (!pc) return
+    clearCheckout()
+    clearCheckoutTarget()
+    const cur = registry.get(log)
+    if (cur.head === pc.targetHead && (pc.baseHead === null || cur.nodes.has(pc.baseHead))) {
+      registry.set(log, L.apply(cur, { head: pc.baseHead }))
+    }
+    if (notify) {
+      registry.set(error, null)
+      notifyError?.(pc.failedMsg)
+    }
+  }
   const quiet = () => {
     era++
-    reconnecting = false
     waiting?.()
     waiting = undefined
   }
@@ -91,10 +103,13 @@ export const createTurn = ({
     if (stopping) return void (missed = true)
     if (waiting) return
     const mine = era
-    waiting = whenActive(() => {
+    let ran = false
+    const cancel = whenActive(() => {
+      ran = true
       waiting = undefined
       if (mine === era) void reconnect()
     })
+    if (!ran && cancel) waiting = cancel
   }
   const learn = (id: RunId) => registry.set(run, id)
   const ends: wire.Ends = { lost: cut, run: learn }
@@ -106,11 +121,9 @@ export const createTurn = ({
     // story's)
     for (const close of streams.splice(0)) close()
     const mine = era
-    reconnecting = true
     before ??= registry.get(log) // none taken (a retry with no turn begun here): the timeline as it stands
     const failed = () => {
       if (mine !== era) return
-      reconnecting = false
       if (registry.get(draft)) registry.set(lost, true)
       else apply({ kind: "error", code: "connectionLost", message: "" })
     }
@@ -128,7 +141,6 @@ export const createTurn = ({
         return failed()
       }
       if (mine !== era) return
-      reconnecting = false
       const [was, a, d] = [before!, asked, registry.get(draft)]
       ;[before, asked] = [null, undefined] // the turn is over either way
       // a draft's turn: its node under the draft's parent (a narration again in place: that node's prose); none: what
@@ -166,29 +178,32 @@ export const createTurn = ({
             },
           }
         : ends
-    const streamEnds: wire.Ends = onDone
-      ? {
-          run: learn,
-          lost: (heard) => {
-            baseEnds.lost?.(heard)
-            onDone("connection-lost")
-          },
-          fail: (message, code) => {
-            baseEnds.fail?.(message, code)
-            // refused as stale, nothing ran: what this action put up comes down with it
-            if (code === "stale-revision") {
-              ;[before, asked] = [null, undefined]
-              clear()
-            }
-            onDone(message, code)
-          },
-          done: () => {
-            baseEnds.done?.()
-            const err = registry.get(error)
-            onDone(err ? err.message : undefined)
-          },
+    const streamEnds: wire.Ends = {
+      run: learn,
+      lost: (heard) => {
+        baseEnds.lost?.(heard)
+        onDone?.("connection-lost")
+      },
+      fail: (message, code) => {
+        baseEnds.fail?.(message, code)
+        // refused as stale, nothing ran: what this action put up comes down with it
+        if (code === "stale-revision") {
+          ;[before, asked] = [null, undefined]
+          if (action.kind === "checkout") rollbackCheckout(false)
+          clear()
         }
-      : baseEnds
+        onDone?.(message, code)
+      },
+      done: () => {
+        baseEnds.done?.()
+        if (action.kind === "checkout") {
+          clearCheckout()
+          clearCheckoutTarget()
+        }
+        const err = registry.get(error)
+        onDone?.(err ? err.message : undefined)
+      },
+    }
     streams.push(send(action, streamEnds))
   }
   /** Head to a version's newest leaf (the server moves it), or an empty line: the reader's key or a view's command,
@@ -217,22 +232,19 @@ export const createTurn = ({
     const failedMsg = t("common.actionFailed")
     const unsubErr = registry.subscribe(error, (err) => {
       if (!err || !pendingCheckout) return
-      clearCheckout()
-      const cur = registry.get(log)
-      if (cur.head === targetHead && (baseHead === null || cur.nodes.has(baseHead))) {
-        registry.set(log, L.apply(cur, { head: baseHead }))
-      }
-      registry.set(error, null)
-      notifyError?.(failedMsg)
+      rollbackCheckout(true)
     })
     const unsubLog = registry.subscribe(log, (cur) => {
-      if (!reconnecting && cur !== optimistic) clearCheckout()
+      if (cur !== optimistic) {
+        clearCheckout()
+        clearCheckoutTarget()
+      }
     })
     const unsub = () => {
       unsubErr()
       unsubLog()
     }
-    pendingCheckout = { baseHead, targetHead, unsub }
+    pendingCheckout = { baseHead, targetHead, failedMsg, unsub }
   }
   const awaitAction = (run: (done: Done) => void, signal?: AbortSignal): Promise<void> =>
     new Promise<void>((resolve, reject) => {
