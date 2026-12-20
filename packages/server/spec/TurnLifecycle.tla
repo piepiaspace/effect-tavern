@@ -14,9 +14,12 @@ EXTENDS Naturals
     # or: vp run verify:spec
 
   Code mapping:
-  - packages/runtime/src/story-turn.ts                 : start, stop (the log's next id moved: halted), skip, track,
-                                                         catchCause (failed kept when no subscriber heard), attach, end
-  - packages/runtime/src/pipeline/signal.ts            : makeSignal (stopped, onSkip)
+  - packages/runtime/src/run-gate.ts                   : begin, stop/halt (the adapter's `written`: halted), named
+                                                         (RunOver), onExit (the fault kept when no subscriber heard
+                                                         it), attach, end
+  - packages/runtime/src/story-turn.ts                 : the RP adapter: `written` (the log's next id moved), start's
+                                                         skip (a cut at the stage's address)
+  - packages/runtime/src/run-signal.ts                 : makeRunSignal (stopped, listen); pipeline/signal.ts turnSignal
   - packages/runtime/src/pipeline/stages/narration.ts  : pend (the node's write reads signal.stopped() in the same step)
 
   Bounds:
@@ -34,7 +37,7 @@ CONSTANTS
 Runs == 1..MaxRuns
 
 VARIABLES
-  runId,             \* 0 (idle) or the run in flight (story-turn.ts run)
+  runId,             \* 0 (idle) or the run in flight (run-gate.ts run)
   nextRun,           \* next run id to allocate (1..MaxRuns+1)
   pc,                \* [Runs -> {"idle","open","written","done","failed"}]: "open" before its node is written
   stopped,           \* [Runs -> BOOLEAN] (signal.stopped())
@@ -42,7 +45,7 @@ VARIABLES
   skipped,           \* [Runs -> BOOLEAN] a stage of the run was skipped through its signal
   subState,          \* [Runs -> {"open","closing","none"}]: the starter's subscriber
   errDelivered,      \* [Runs -> BOOLEAN] (a live subscriber received the error)
-  failedStored,      \* 0 or run id stored in story-turn.ts failed
+  failedStored,      \* 0 or run id stored in run-gate.ts failed
   errHeardByAttach,  \* [Runs -> BOOLEAN] (attach() consumed failedStored)
   stopSent,          \* [Runs -> BOOLEAN] a stop naming the run is on its way (POST /stop?runId, the control channel)
   stopAsked,         \* [Runs -> BOOLEAN] some stop named the run (history)
@@ -69,7 +72,7 @@ Init ==
   /\ skipSent = [r \in Runs |-> FALSE]
   /\ skipAsked = [r \in Runs |-> FALSE]
 
-\* story-turn.ts start: a new run when idle; any unheard failure before it is cleared.
+\* run-gate.ts begin: a new run when idle; any unheard failure before it is cleared.
 Start(r) ==
   /\ runId = 0
   /\ r = nextRun
@@ -89,7 +92,7 @@ Write(r) ==
   /\ pc' = [pc EXCEPT ![r] = "written"]
   /\ UNCHANGED <<runId, nextRun, stopped, stopKind, skipped, subState, errDelivered, failedStored, errHeardByAttach>>
 
-\* story-turn.ts stop: halted once the log's next id moved (the run's node is written; the run holds the story until its
+\* run-gate.ts stop: halted once the log's next id moved (story-turn.ts `written`: the run's node is written; the run holds the story until its
 \* fiber ends and writes the node's status itself); withdrawn before (the story free at once, the fiber interrupted).
 Stop(r) ==
   /\ runId = r
@@ -104,14 +107,14 @@ Stop(r) ==
           /\ subState' = [subState EXCEPT ![r] = "none"]
           /\ UNCHANGED <<nextRun, pc, skipped, errDelivered, failedStored, errHeardByAttach>>
 
-\* FiberHandle.clear(runHandle): the interrupt reaches a withdrawn run's fiber, some time later.
+\* FiberHandle.clear(handle): the interrupt reaches a withdrawn run's fiber, some time later.
 InterruptWithdrawn(r) ==
   /\ stopKind[r] = "withdrawn"
   /\ pc[r] = "open"
   /\ pc' = [pc EXCEPT ![r] = "done"]
   /\ UNCHANGED <<runId, nextRun, stopped, stopKind, skipped, subState, errDelivered, failedStored, errHeardByAttach>>
 
-\* story-turn.ts end: the run's fiber ends (its node's status written, a halted run's too); the story is free.
+\* run-gate.ts end: the run's fiber ends (its node's status written, a halted run's too); the story is free.
 End(r) ==
   /\ pc[r] = "written"
   /\ pc' = [pc EXCEPT ![r] = "done"]
@@ -131,7 +134,7 @@ SubRemoved(r) ==
   /\ subState' = [subState EXCEPT ![r] = "none"]
   /\ UNCHANGED <<runId, nextRun, pc, stopped, stopKind, skipped, errDelivered, failedStored, errHeardByAttach>>
 
-\* story-turn.ts catchCause: the run fails (before its node, or after: a narration that failed leaves the node failed).
+\* run-gate.ts onExit: the run fails (before its node, or after: a narration that failed leaves the node failed).
 Fail(r) ==
   /\ runId = r
   /\ pc[r] \in {"open", "written"}
@@ -149,7 +152,7 @@ Fail(r) ==
           /\ failedStored' = r
   /\ UNCHANGED <<nextRun, stopped, stopKind, skipped, errHeardByAttach>>
 
-\* story-turn.ts attach: a late subscriber reads the unheard failure when idle.
+\* run-gate.ts attach: a late subscriber reads the unheard failure when idle.
 Attach ==
   /\ runId = 0
   /\ failedStored /= 0
@@ -157,7 +160,7 @@ Attach ==
   /\ failedStored' = 0
   /\ UNCHANGED <<runId, nextRun, pc, stopped, stopKind, skipped, subState, errDelivered>>
 
-\* The run a message naming m reaches: m itself (story-turn.ts compares the id), or, without ids, whatever runs on arrival.
+\* The run a message naming m reaches: m itself (run-gate.ts compares the id), or, without ids, whatever runs on arrival.
 Target(m) == IF FixedGuards THEN m ELSE runId
 
 \* A client learns a run's id only while it runs (its first event, an attach) and sends a stop naming it.
@@ -168,7 +171,7 @@ AskStop(r) ==
   /\ stopAsked' = [stopAsked EXCEPT ![r] = TRUE]
   /\ UNCHANGED <<coreVars, skipSent, skipAsked>>
 
-\* story-turn.ts stop(runId): arrives any time; the run it names, if still in flight, decides; anything else: nothing.
+\* run-gate.ts stop(runId): arrives any time; the run it names, if still in flight, decides; anything else: nothing.
 DeliverStop(m) ==
   /\ stopSent[m]
   /\ stopSent' = [stopSent EXCEPT ![m] = FALSE]
@@ -176,7 +179,7 @@ DeliverStop(m) ==
   /\ LET t == Target(m) IN
        IF t # 0 /\ runId = t /\ stopKind[t] = "none" THEN Stop(t) ELSE UNCHANGED coreVars
 
-\* story-turn.ts stop() unnamed: a person's stop of whatever runs now, at once (the CLI's /stop with no run).
+\* run-gate.ts stop() unnamed: a person's stop of whatever runs now, at once (the CLI's /stop with no run).
 StopNow ==
   /\ runId # 0
   /\ stopKind[runId] = "none"
@@ -191,7 +194,7 @@ AskSkip(r) ==
   /\ skipAsked' = [skipAsked EXCEPT ![r] = TRUE]
   /\ UNCHANGED <<coreVars, stopSent, stopAsked>>
 
-\* story-turn.ts start(skipStage with runId): the run it names takes it on its node while a stage there listens; else nothing.
+\* story-turn.ts start(skipStage with runId), run-gate.ts send: the run it names takes it on its node while a stage there listens; else nothing.
 DeliverSkip(m) ==
   /\ skipSent[m]
   /\ skipSent' = [skipSent EXCEPT ![m] = FALSE]
