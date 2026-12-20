@@ -84,7 +84,6 @@ export type Authority =
  *  the question on its run gate, run-gate.ts); none, and nobody can say yes: fail closed. */
 export interface CallContext extends OpContext {
   readonly authority: Authority
-  readonly callId?: string
   readonly approvals?: Approvals
 }
 

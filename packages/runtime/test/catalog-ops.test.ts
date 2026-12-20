@@ -71,6 +71,7 @@ describe("the write side's pure parts", () => {
       targetId: "c",
       beforeHash: snapshotHash({ v: 1 }),
       afterHash: snapshotHash({ v: 2 }),
+      surface: "chat",
       createdAt: 1,
     }
     expect(undoStanding(receipt, { v: 2 })).toBe("undoable")

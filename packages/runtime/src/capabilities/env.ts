@@ -134,6 +134,8 @@ export const CapabilityName = Schema.Literals([
   "docs",
   "cards",
   "diagnostics",
+  "config",
+  "receipts",
 ])
 export type CapabilityName = typeof CapabilityName.Type
 
@@ -154,6 +156,8 @@ export class CapabilityError extends Schema.TaggedError<CapabilityError>()("tave
     "denied",
     // what the operation reads is not here: no incident bound, no port lent by this host
     "unavailable",
+    // what a write names moved under it: a revision read before another write, a receipt whose target changed since
+    "conflict",
   ]),
   message: Schema.String,
   fault: Schema.optionalKey(Schema.Unknown),

@@ -10,7 +10,7 @@
 import { Cause, Effect, Schema } from "effect"
 import type { ChatIncidentGrant, ToolGroup } from "../chat.ts"
 import type { Card } from "../card.ts"
-import type { CardId } from "../ids.ts"
+import type { CardId, StoryId } from "../ids.ts"
 import type { Rows } from "../layer.ts"
 import {
   asCapabilityError,
@@ -20,6 +20,7 @@ import {
   type OpPath,
 } from "../capabilities/env.ts"
 import { Rejected } from "../rejected.ts"
+import type { WritePorts } from "./writes.ts"
 
 /** What an operation does beyond answering, declared statically: the guard maps it, under the caller's scope, to allow,
  *  ask or deny before every call. A flag is present only when true; an operation with none only reads what the tavern
@@ -59,6 +60,8 @@ export interface ShelvedCard {
  *  leaves the operation that needs it unavailable there. */
 export interface OpPorts {
   readonly cards?: { readonly read: (id: CardId) => Effect.Effect<ShelvedCard | undefined> }
+  /** The player's settings and assets as targets of a write, their receipts and the card drafts (writes.ts). */
+  readonly writes?: WritePorts
 }
 
 /** What one call runs against, lent by the host per call. */
@@ -66,6 +69,10 @@ export interface OpContext {
   readonly surface: Surface
   /** The incident a conversation is bound to, held by the host (never read from the caller's input or settings). */
   readonly incident?: ChatIncidentGrant
+  /** The conversation the call is made in, held by the host: a receipt or a draft it leaves names it. */
+  readonly conversation?: StoryId
+  /** The surface's own id for the call (a tool call's id). */
+  readonly callId?: string
   readonly ports: OpPorts
 }
 

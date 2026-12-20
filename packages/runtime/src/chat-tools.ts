@@ -13,7 +13,7 @@ import type { ChatQuestion } from "./chat-protocol.ts"
 import type { Approvals } from "./catalog/authorize.ts"
 import { wireToolName, type AnyOp, type OpPorts } from "./catalog/op.ts"
 import { loopTools, opsFor } from "./catalog/surfaces.ts"
-import { ObjectId } from "./ids.ts"
+import { ObjectId, type StoryId } from "./ids.ts"
 import type { RunSignal } from "./run-signal.ts"
 
 /** The steps one turn may take: each a model request and the calls it made. */
@@ -31,6 +31,8 @@ export interface ChatCatalog {
   readonly ops: readonly AnyOp[]
   readonly ports: OpPorts
   readonly services?: Context.Context<unknown>
+  /** The conversation these tools are lent to, by the host: a receipt or a draft a call leaves names it. */
+  readonly conversation?: StoryId
 }
 
 /** The operations a conversation is offered on `settings`: the direct ones of the groups it enables (Code Mode is no
@@ -168,6 +170,7 @@ export const chatTools = (spec: {
         approvals: approvalsOf(spec.signal.ask),
         ports: spec.catalog.ports,
         ...(spec.grant && { incident: spec.grant }),
+        ...(spec.catalog.conversation !== undefined && { conversation: spec.catalog.conversation }),
       }).pipe(
         Effect.map((tools) => ({ ...tools, [READ_OUTPUT]: readOutputTool(spec.read) })),
         Effect.provideContext(spec.catalog.services ?? (Context.empty() as Context.Context<unknown>)),

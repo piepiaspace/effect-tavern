@@ -33,8 +33,9 @@ export const ChatScopePreset = Schema.Literals(["readonly", "workspace", "admin"
 export type ChatScopePreset = typeof ChatScopePreset.Type
 
 /** 能力目录（catalog/registry.ts）的工具组：每个 `CatalogOp` 恰属一组。`docs` 内置说明书；`diagnostics` 只读事件单冻结的现场；
- *  `workshop` 制卡与单次试跑（校验、提示词预览、polish）；`story` #348 的原子叙事能力。 */
-export const ToolGroup = Schema.Literals(["docs", "diagnostics", "workshop", "story"])
+ *  `settings` 读玩家配置（路由、帽子、服务商，密钥结构性缺席）并以回执可撤销地修复；`workshop` 制卡、草稿与单次试跑（校验、提示词预览、
+ *  polish）；`story` #348 的原子叙事能力。 */
+export const ToolGroup = Schema.Literals(["docs", "diagnostics", "settings", "workshop", "story"])
 export type ToolGroup = typeof ToolGroup.Type
 /** 会话可启用的组：目录工具组，外加 `codeMode`（QuickJS 沙箱内以 `host.*` 调用整份目录）。 */
 export const ChatToolGroup = Schema.Literals([...ToolGroup.literals, "codeMode"])

@@ -12,6 +12,8 @@ import { recordOp } from "../capabilities/record.ts"
 import { theaterGenerateOp, theaterJudgeOp } from "../capabilities/theater.ts"
 import { worldActOp, worldHoldsOp, worldPatchOp, worldStoryOp } from "../capabilities/world.ts"
 import { cardsValidateOp, promptPreviewOp } from "./cards.ts"
+import { configApplyOp, configProposeOp, configReadOp, receiptsListOp, receiptsUndoOp } from "./config.ts"
+import { cardsDraftOp, cardsReadOp } from "./drafts.ts"
 import { docsListOp, docsReadOp, docsSearchOp } from "./docs.ts"
 import { diagnosticsIncidentOp, diagnosticsMessagesOp } from "./incident.ts"
 import type { AnyOp, CatalogOp } from "./op.ts"
@@ -26,9 +28,16 @@ export const ops = byName(
   docsReadOp,
   docsListOp,
   cardsValidateOp,
+  cardsReadOp,
+  cardsDraftOp,
   promptPreviewOp,
   diagnosticsIncidentOp,
   diagnosticsMessagesOp,
+  configReadOp,
+  configProposeOp,
+  configApplyOp,
+  receiptsListOp,
+  receiptsUndoOp,
   worldActOp,
   worldPatchOp,
   worldHoldsOp,
