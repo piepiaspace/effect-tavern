@@ -269,11 +269,10 @@ jobs:
         with:
           name: sdk
           path: sdk
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v7
         with:
-          node-version: "22"
-      - name: Upgrade npm for Trusted Publishing (OIDC >= 11.5.1)
-        run: npm install -g npm@latest
+          node-version: "26" # Bundles npm >= 11.5.1 for trusted publishing.
+          package-manager-cache: false
       - name: Publish @effect-tavern/sdk to npm
         run: npm publish ./sdk/*.tgz --provenance --access public
 
