@@ -22,7 +22,7 @@ import {
   type Model,
 } from "./call.ts"
 import type { Usage } from "./fault.ts"
-import { checkProtocolCompatibility } from "./protocol.ts"
+import { checkProtocolCompatibility, ProtocolConflict } from "./protocol.ts"
 import {
   ToolLoopError,
   type LoopStep,
@@ -164,8 +164,8 @@ const loop = (
       const { eff, tools } = yield* Effect.try({
         try: () => {
           const eff = effectiveOptions(model, options.call ?? {})
-          const conflict = checkProtocolCompatibility(model, undefined, names, eff)[0]
-          if (conflict) throw new Error(conflict.message)
+          const conflicts = checkProtocolCompatibility(model, undefined, names, eff)
+          if (conflicts.length) throw new ProtocolConflict({ conflicts })
           for (const [key, value] of Object.entries(budget))
             if (value !== undefined && (!Number.isSafeInteger(value) || value <= 0))
               throw new Error(`${key} must be a positive safe integer`)

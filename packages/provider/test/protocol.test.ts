@@ -1,7 +1,8 @@
-// The protocol check: each conflict a request's hat, tools and sampling can have on a connection, and none for the rest.
-import { test } from "vite-plus/test"
+// The protocol check (#352): each conflict a request's hat, tools and sampling can have on a connection, none for the
+// rest, and the refusal that names them all.
 import assert from "node:assert/strict"
-import { checkProtocolCompatibility, type ProtocolModel } from "../src/protocol.ts"
+import { test } from "vite-plus/test"
+import { checkProtocolCompatibility, ProtocolConflict, type ProtocolModel } from "../src/protocol.ts"
 
 const claude: ProtocolModel = { format: "anthropic", prefill: false }
 const compat: ProtocolModel = { format: "openai-compatible", prefill: true }
@@ -12,30 +13,38 @@ test("a bare run, a plain hat and tools on a tool-calling connection go together
   assert.deepEqual(codes(claude, undefined, []), [])
   assert.deepEqual(codes(claude, undefined, ["docs_search"]), [])
   assert.deepEqual(codes(compat, { deliver: "text", prefill: true }, []), [])
-  assert.deepEqual(codes(claude, { deliver: "tool" }, []), [])
+  assert.deepEqual(codes(claude, { deliver: "tool", handshake: true }, []), [])
 })
 
-test("a hat's prefill or tool delivery against a native multi-step tool run", () => {
-  assert.deepEqual(codes(compat, { prefill: true }, ["docs_search"]), ["hat-prefill-with-tools"])
-  assert.deepEqual(codes(compat, { deliver: "tool" }, ["docs_search"]), ["hat-deliver-tool-with-tools"])
-  assert.deepEqual(codes(claude, { prefill: true }, []), ["hat-prefill-unsupported"])
-  assert.deepEqual(codes(compat, { deliver: "tool", prefill: true }, []), ["hat-deliver-tool-with-prefill"])
+test("a hat's prefill or tool delivery against tools that run in steps", () => {
+  assert.deepEqual(codes(compat, { prefill: true }, ["docs_search"]), ["hat-prefill-tools"])
+  assert.deepEqual(codes(compat, { deliver: "tool" }, ["docs_search"]), ["hat-deliver-tools"])
+  assert.deepEqual(codes(claude, { prefill: true }, []), ["prefill-unsupported"])
+  // call.ts refuses a tool delivery that ends in a prefill: the reply goes in the tool, not after it
+  assert.deepEqual(codes(compat, { deliver: "tool", prefill: true }, []), ["hat-deliver-prefill"])
 })
 
-test("tools, or a tool delivery, on a connection without native tool calling", () => {
-  const plain = { ...compat, tools: false }
-  assert.deepEqual(codes(plain, undefined, ["docs_search"]), ["tools-unsupported"])
-  assert.deepEqual(codes(plain, { deliver: "tool" }, []), ["hat-deliver-tool-unsupported"])
-  assert.deepEqual(codes(plain, undefined, []), [])
+test("what a connection says it lacks: native tools, for tools, a tool delivery or a handshake", () => {
+  const bare = { ...compat, tools: false, prefill: false }
+  assert.deepEqual(codes(bare, undefined, []), [])
+  assert.deepEqual(codes(bare, { deliver: "tool", handshake: true, prefill: true }, ["search"]), [
+    "tools-unsupported",
+    "prefill-unsupported",
+    "hat-prefill-tools",
+    "hat-deliver-tools",
+    "hat-deliver-unsupported",
+    "hat-deliver-prefill",
+    "hat-handshake-unsupported",
+  ])
 })
 
-test("sampling against thinking where the driver drops it: Claude with effort on", () => {
+test("sampling the Anthropic driver would drop: under thinking, or top P beside a temperature", () => {
   const [conflict] = checkProtocolCompatibility(claude, undefined, [], {
     effort: "high",
     sampling: { temperature: 0.7, topP: 0.9 },
   })
   assert.equal(conflict?.code, "sampling-with-thinking")
-  if (conflict?.code === "sampling-with-thinking") assert.deepEqual(conflict.knobs, ["temperature", "topP"])
+  assert.deepEqual(conflict?.knobs, ["temperature", "topP"])
   // the connection's own effort counts when the call names none
   assert.deepEqual(codes({ ...claude, effort: "low" }, undefined, [], { sampling: { topP: 0.9 } }), [
     "sampling-with-thinking",
@@ -43,7 +52,6 @@ test("sampling against thinking where the driver drops it: Claude with effort on
   // thinking off, or no effort set at all: the knob goes out
   assert.deepEqual(codes(claude, undefined, [], { effort: "off", sampling: { temperature: 0.7 } }), [])
   assert.deepEqual(codes(claude, undefined, [], { sampling: { temperature: 0.7 } }), [])
-  // both knobs without thinking: Claude keeps the temperature and drops topP
   assert.deepEqual(codes(claude, undefined, [], { sampling: { temperature: 0.7, topP: 0.9 } }), [
     "temperature-with-top-p",
   ])
@@ -53,4 +61,11 @@ test("sampling against thinking where the driver drops it: Claude with effort on
     codes({ format: "gemini", prefill: false }, undefined, [], { effort: "high", sampling: { temperature: 1 } }),
     [],
   )
+})
+
+test("the refusal names every conflict in plain words", () => {
+  const conflicts = checkProtocolCompatibility({ ...compat, prefill: false }, { prefill: true }, ["a", "b"])
+  const e = new ProtocolConflict({ conflicts })
+  assert.deepEqual([e._tag, e.code, conflicts.length], ["tavern/ProtocolConflict", "protocol-conflict", 2])
+  assert.match(e.message, /does not take a prefill; .*the tools a, b/)
 })

@@ -7,6 +7,7 @@
 import { Schema } from "effect"
 import { HatId, ModelId, NodeId, ObjectId, ProviderId, StoryId } from "./ids.ts"
 import { WindowSetting } from "./budget.ts"
+import { Fault } from "@effect-tavern/provider/src/fault.ts"
 
 export const EffortLevel = Schema.Literals(["off", "low", "medium", "high", "max"])
 export type EffortLevel = typeof EffortLevel.Type
@@ -15,13 +16,22 @@ export const ChatModelPair = Schema.Struct({
   provider: ProviderId,
   model: ModelId,
 })
+export type ChatModelPair = typeof ChatModelPair.Type
+
+/** One sampling knob each: what `ChatSampling` holds and a settings patch sets or clears (chat-protocol.ts). */
+export const SamplingKnobs = {
+  temperature: Schema.Finite.check(Schema.isBetween({ minimum: 0, maximum: 2 })),
+  topP: Schema.Finite.check(Schema.isBetween({ minimum: 0, maximum: 1 })),
+  maxOutputTokens: Schema.Int.check(Schema.isGreaterThan(0)),
+  stopSequences: Schema.Array(Schema.String),
+}
 
 /** 显式采样覆盖：未调整的旋钮必须保持 undefined（JSON 省略），绝不塞 0.7/1.0 默认值。 */
 export const ChatSampling = Schema.Struct({
-  temperature: Schema.optionalKey(Schema.Finite.check(Schema.isBetween({ minimum: 0, maximum: 2 }))),
-  topP: Schema.optionalKey(Schema.Finite.check(Schema.isBetween({ minimum: 0, maximum: 1 }))),
-  maxOutputTokens: Schema.optionalKey(Schema.Int.check(Schema.isGreaterThan(0))),
-  stopSequences: Schema.optionalKey(Schema.Array(Schema.String)),
+  temperature: Schema.optionalKey(SamplingKnobs.temperature),
+  topP: Schema.optionalKey(SamplingKnobs.topP),
+  maxOutputTokens: Schema.optionalKey(SamplingKnobs.maxOutputTokens),
+  stopSequences: Schema.optionalKey(SamplingKnobs.stopSequences),
 })
 export type ChatSampling = typeof ChatSampling.Type
 
@@ -178,6 +188,7 @@ export type ChatStepFact = typeof ChatStepFact.Type
 
 /** 包含 `truncated`（上游输出长度/过滤截断但保留已生成部分），兼顾实时运行与旧 RP 节点无损迁移。 */
 export const ChatTurnStatus = Schema.Literals(["pending", "generated", "supplied", "stopped", "failed", "truncated"])
+export type ChatTurnStatus = typeof ChatTurnStatus.Type
 
 export const ChatInput = Schema.Struct({
   text: Schema.String,
@@ -198,6 +209,9 @@ export const ChatTurn = Schema.Struct({
   run: Schema.optionalKey(ChatRunSnapshot),
   /** 有序执行步：M1 纯对话即单元素 `[{ parts: [...] }]`；M2 开启工具后自然扩展多步，零迁移成本！ */
   steps: Schema.Array(ChatStepFact),
+  /** Why a `failed` turn failed, or what cut a `truncated` one short, as the upstream said it (masked, no stack): a fact
+   *  of the node, still read after the call log has let the call go. */
+  fault: Schema.optionalKey(Fault),
 })
 export type ChatTurn = typeof ChatTurn.Type
 
