@@ -924,6 +924,9 @@ export const App = () => {
           <Home />
         </Show>
         <LazyPage>
+          <Show when={activeOf(strip()).chat !== null}>
+            <ChatPage />
+          </Show>
           <Show when={pg() === "card"}>
             <CardPage />
           </Show>
@@ -944,13 +947,6 @@ export const App = () => {
           </Show>
           <Show when={pg() === "prompt-tree"}>
             <PromptTreePage />
-          </Show>
-          <Show
-            when={
-              pg() === "chat" || (activeOf(strip()).chat !== null && (pg() === "settings" || typeof pg() === "object"))
-            }
-          >
-            <ChatPage />
           </Show>
           <Show
             when={(() => {

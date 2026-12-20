@@ -52,3 +52,7 @@ export const blob = async (id: StoryId, hash: ObjectId, signal?: AbortSignal): P
   if (!r.ok) throw await responseError(r)
   return r.text()
 }
+
+export const readReceipt = (id: string, signal: AbortSignal) => req("GET /receipts/:id", { params: { id }, signal })
+export const readDraft = (id: string) => req("GET /drafts/:id", { params: { id } })
+export const applyDraft = (id: string) => req("POST /drafts/:id/open", { params: { id } })

@@ -1,3 +1,4 @@
+import { turnSearch } from "./turn-search.ts"
 import type { CardId } from "@effect-tavern/runtime/src/ids.ts"
 // The sidebar (#117): the install's navigation, cards → stories, and nothing of one story's
 // (that is the reader's strip, shell.tsx). Three spaces (tab-state.ts `focus`), one shown at a time, sliding sideways
@@ -221,23 +222,10 @@ export const Sidebar = (props: {
   })
   const sq = () => (search().card === at() ? search().q : "")
   const hits = (): ReadonlyMap<number, Hit> => (search().card === at() ? search().hits : new Map())
-  let timer: ReturnType<typeof setTimeout> | undefined
-  let seq = 0
+  const turns = turnSearch()
   const ask = (text: string) => {
     setSearch({ card: at(), q: text, hits: new Map() })
-    clearTimeout(timer)
-    const n = ++seq
-    const q = text.trim()
-    if (!q) return
-    timer = setTimeout(() => {
-      void searchStories(q).then((found) => {
-        if (n === seq)
-          setSearch((s) => ({
-            ...s,
-            hits: new Map(found.filter((h) => rows().some((r) => r.id === h.id)).map((h) => [h.id, h])),
-          }))
-      })
-    }, 200)
+    turns.run(text, searchStories, (hits) => setSearch((s) => ({ ...s, hits })))
   }
   const mine = createMemo(
     () => arranged(rows().filter((s) => s.card === at())).filter((s) => matches(s, sq(), hits())),

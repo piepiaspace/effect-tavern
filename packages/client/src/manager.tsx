@@ -1,5 +1,6 @@
+import { turnSearch } from "./turn-search.ts"
 // One archive for a card’s stories or free chats. The two share selection, search, favorites and actions.
-import { createMemo, createSignal, For, Show } from "solid-js"
+import { createMemo, createSignal, For, onCleanup, Show } from "solid-js"
 import { Segment } from "./controls.tsx"
 import { read } from "./bridge.ts"
 import type { DialogHandle } from "./controls.tsx"
@@ -8,7 +9,7 @@ import { Sheet } from "./sheet.tsx"
 import { ago, kindLabel, matches, pieces, preview, ranked, turnLabel, type Hit } from "./stories.ts"
 import { activeOf, tabs, focusCard } from "./tab-state.ts"
 import { stories } from "./library.ts"
-import { change, historyRows } from "./chat-state.ts"
+import { change, chatRows } from "./chat-state.ts"
 import { searchChats } from "./chat-wire.ts"
 import { chatName } from "./chat-workspace.tsx"
 import type { ChatRow, StoryRow } from "@effect-tavern/runtime/src/library.ts"
@@ -52,9 +53,9 @@ export const Manager = (props: {
   const lib = read(stories)
   const workingNow = read(working)
   const strip = read(tabs)
-  const chats = read(historyRows)
+  const chats = read(chatRows)
   const current = () => (props.chats ? activeOf(strip()).chat : lib()?.current)
-  const busy = () => !props.chats && workingNow()
+  const busy = (row: Row) => (row.kind === "chat" ? row.busy : workingNow())
   const title = (s: Row) => (s.kind === "chat" ? chatName(s) : (s.title ?? t("stories.newStory")))
   const at = read(focusCard)
   const rows = (): readonly Row[] => (props.chats ? chats() : (lib()?.stories ?? []).filter((s) => s.card === at()))
@@ -80,21 +81,11 @@ export const Manager = (props: {
   let search!: HTMLInputElement
   // the search: the title at once, the turns from the server after a pause in the typing; an answer to an older
   // query than the one typed is dropped
-  let timer: ReturnType<typeof setTimeout> | undefined
-  let seq = 0
+  const { run, cancel: cancelSearch } = turnSearch(() => notify.error(t("common.loadFailed")))
   const ask = (text: string) => {
     setQ(text)
-    setHits(new Map()) // the last query's hits go with it: a stale one would keep its row and its snippet under the new marks
-    clearTimeout(timer)
-    const n = ++seq
-    const t = text.trim()
-    if (!t) return
-    const searchRows = props.chats ? searchChats : searchStories
-    timer = setTimeout(() => {
-      void searchRows(t).then((found) => {
-        if (n === seq) setHits(new Map(found.map((h) => [h.id, h])))
-      })
-    }, 200)
+    setHits(new Map())
+    run(text, props.chats ? searchChats : searchStories, setHits)
   }
   const list = createMemo(
     () =>
@@ -131,6 +122,7 @@ export const Manager = (props: {
   let startX = 0
   let startY = 0
   const clearHold = () => clearTimeout(holdTimer)
+  onCleanup(clearHold)
   /** Shown: the search and selection start over (the field is drawn anew and takes the focus, but on a touch screen). */
   const reset = () => {
     ask("")
@@ -150,7 +142,7 @@ export const Manager = (props: {
           details.cancel()
           setPicked(new Set<number>())
           setAnchor(null)
-        }
+        } else cancelSearch()
       }}
       heading={props.chats ? t("chat.allChats") : t("manager.allStories")}
       tools={
@@ -161,7 +153,7 @@ export const Manager = (props: {
               type="button"
               class="icon danger"
               aria-label={t("common.delete")}
-              disabled={busy()}
+              disabled={chosen().some(busy)}
               onClick={() => props.onDelete(chosen())}
             >
               <Trash />
@@ -342,7 +334,7 @@ export const Manager = (props: {
                         type="button"
                         class={[...ACT_ICON, "danger", "hover:enabled:bg-danger-soft", "hover:enabled:text-danger"]}
                         aria-label={props.chats ? `${t("chat.delete")} · ${title(s())}` : t("common.delete")}
-                        disabled={busy()}
+                        disabled={busy(s())}
                         onClick={() => props.onDelete([s()])}
                       >
                         <Trash />

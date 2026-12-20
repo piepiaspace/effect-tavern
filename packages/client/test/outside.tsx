@@ -3,7 +3,7 @@ import { Show } from "solid-js"
 import { listenerChanged, outsideEnabled, loadHost } from "../src/host-facts.ts"
 import { render } from "@solidjs/web"
 import { registry } from "../src/atom.ts"
-import { Undo, OpenDraft } from "../src/chat-actions.tsx"
+import { ReceiptCard, OpenDraft } from "../src/chat-surfaces.tsx"
 import { t } from "../src/i18n.ts"
 import { OutsideLive, OutsidePrefs } from "../src/outside.tsx"
 import { page, tabs } from "../src/tab-state.ts"
@@ -52,6 +52,8 @@ runBrowserFixture(async ({ check }) => {
       case "/routing":
         refreshes++
         return Response.json({})
+      case "/receipts/r1":
+        return Response.json({ receipt: { summary: "update" }, standing: undos ? "undone" : "undoable" })
       case "/receipts/r1/undo":
         undos++
         return Response.json({ receipt: { targetKind: "routing", targetId: "routing" } })
@@ -76,7 +78,15 @@ runBrowserFixture(async ({ check }) => {
           <OutsideLive />
           <OutsidePrefs />
         </Show>
-        <Undo id="r1" />
+        <ReceiptCard
+          id="r1"
+          call={{
+            name: "config_apply",
+            toolCallId: "tool",
+            status: "completed",
+            input: { target: { kind: "routing" } },
+          }}
+        />
         <OpenDraft id="d1" />
       </>
     ),
@@ -89,29 +99,44 @@ runBrowserFixture(async ({ check }) => {
     )
   loadHost()
   await quiet()
-  check(!streams && !focus.length && !button(t("chat.scope.workspace")), "no MCP means no stream, focus or permissions")
+  check(
+    !streams && !focus.length && !button(t("outside.scope.workspace")),
+    "no MCP means no stream, focus or permissions",
+  )
   listenerChanged({ available: true, enabled: true, listening: true })
-  await until(() => focus.length && button(t("chat.scope.workspace")))
+  await until(() => focus.length && button(t("outside.scope.workspace")))
   check(focus[0]?.page === "home", "publishes initial focus")
   registry.update(tabs, (state) => ({
     ...state,
     list: state.list.map((tab) => ({ ...tab, page: "settings" as const })),
   }))
   check(await until(() => focus.at(-1)?.page === "settings"), "publishes changes of focus")
-  button(t("chat.scope.workspace"))!.click()
+  button(t("outside.scope.workspace"))!.click()
   check(await until(() => scope === "workspace"), "scope change reaches the host")
   push({ kind: "changed", changes: [{ kind: "routing", id: "routing" }] })
   check(await until(() => refreshes === 1), "live changes refresh routing")
   const ask = (id: string) =>
     push({
       kind: "ask",
-      ask: { id, title: "test", client: "client", op: "config.apply", because: "mutatesAsset", input: { id } },
+      ask: {
+        id,
+        title: "test",
+        client: "client",
+        op: "config.apply",
+        because: "mutatesAsset",
+        input: {
+          target: { kind: "routing", id: "routing" },
+          revision: "a".repeat(64),
+          summary: id,
+          changes: [{ path: "/default", from: "old", to: "new" }],
+        },
+      },
     })
   ask("first")
   ask("second")
   check(await until(() => button(t("chat.deny"))), "first approval appears")
   button(t("chat.deny"))!.click()
-  check(await until(() => document.querySelector("pre")?.textContent?.includes("second")), "second approval appears")
+  check(await until(() => document.querySelector(".plan")?.textContent?.includes("second")), "second approval appears")
   button(t("chat.approve"))!.click()
   check(await until(() => answers.length === 2), "both answers reach host")
   check(
@@ -128,11 +153,20 @@ runBrowserFixture(async ({ check }) => {
   check(!button(t("chat.approve")) && answers.length === 2, "withdrawal dismisses without answering")
   listenerChanged({ available: true, enabled: false, listening: false })
   check(
-    await until(() => cancelled && !button(t("chat.scope.workspace"))),
+    await until(() => cancelled && !button(t("outside.scope.workspace"))),
     "switching off detaches and hides permissions",
   )
   button(t("chat.undo"))!.click()
-  check(await until(() => undos === 1 && refreshes === 2 && button(t("chat.undone"))?.disabled), "undo is single use")
+  check(
+    await until(
+      () =>
+        undos === 1 &&
+        refreshes === 2 &&
+        !button(t("chat.undo")) &&
+        document.querySelector(".chat-receipt")?.textContent?.includes(t("chat.undone")),
+    ),
+    "undo is single use",
+  )
   button(t("chat.openDraft"))!.click()
   check(
     await until(() => opens === 1 && registry.get(page) === "manuscript"),

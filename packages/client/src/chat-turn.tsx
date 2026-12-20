@@ -1,7 +1,8 @@
 import type { ChatTurn } from "@effect-tavern/runtime/src/chat.ts"
 import type { ChatLiveTurn } from "@effect-tavern/runtime/src/chat-protocol.ts"
 import type { StoryId } from "@effect-tavern/runtime/src/ids.ts"
-import { createMemo, createSignal, For, Show, untrack } from "solid-js"
+import { createMemo, createSignal, For, onCleanup, Show, untrack } from "solid-js"
+import { imeController } from "./ime.ts"
 import { autosize } from "./autosize.ts"
 import { openCalls } from "./chat-pages.ts"
 import { registry } from "./atom.ts"
@@ -27,6 +28,14 @@ type Turn = ChatTurn | ChatLiveTurn
 /** A text box over a line or a reply, kept or let go (the story reader's `.editor`). */
 const Editor = (props: { value: string; label: string; onKeep: (text: string) => void; onCancel: () => void }) => {
   const [text, setText] = createSignal(untrack(() => props.value)) // the box starts from it, then is the player's
+  const submit = () => {
+    const value = text()
+    if (!value.trim()) return false
+    props.onKeep(value)
+    return true
+  }
+  const ime = imeController(() => untrack(submit))
+  onCleanup(ime.dispose)
   return (
     <div class="editor-wrap">
       <textarea
@@ -35,10 +44,11 @@ const Editor = (props: { value: string; label: string; onKeep: (text: string) =>
         value={text()}
         aria-label={props.label}
         onInput={(e) => setText(e.currentTarget.value)}
+        onCompositionStart={ime.compositionStart}
+        onCompositionEnd={ime.compositionEnd}
         onKeyDown={(e) => {
-          if (e.key === "Escape") props.onCancel()
-          else if (e.key === "Enter" && (e.metaKey || e.ctrlKey) && !e.isComposing && text().trim())
-            props.onKeep(text())
+          if (e.key === "Escape" && !e.isComposing && !ime.compositionActive()) props.onCancel()
+          else ime.keyDown(e)
         }}
       />
       <div class="editkeys">

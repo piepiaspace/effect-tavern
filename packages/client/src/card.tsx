@@ -301,7 +301,9 @@ export const CardPage = () => {
                           ? t("common.backToHome")
                           : to() === "workshop"
                             ? t("common.back")
-                            : t("common.backToStory")
+                            : to() === "chat"
+                              ? t("common.backToChat")
+                              : t("common.backToStory")
                       }
                       onClick={close}
                     >

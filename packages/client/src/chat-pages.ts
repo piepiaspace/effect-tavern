@@ -11,7 +11,7 @@ import * as chat from "./chat-state.ts"
 import { incident } from "./chat-wire.ts"
 import { open } from "./pages.ts"
 import { reading } from "./reading.ts"
-import { activeOf, clearHomeDraft, homeDrafts, tabs, type Tab } from "./tab-state.ts"
+import { activeOf, homeDrafts, tabs, type Tab } from "./tab-state.ts"
 import { add, edit, forgetChats, navigate, opened } from "./tabs.ts"
 
 const tab = () => activeOf(registry.get(tabs))
@@ -40,7 +40,11 @@ export const focusComposer = (): void => document.querySelector<HTMLTextAreaElem
 export const newChat = (): Promise<void> => {
   const t = tab()
   if (t.chat !== "draft" || t.page !== "chat") return onChat("draft")
-  if (registry.get(homeDrafts)[t.id] || Object.keys(registry.get(chat.draftSettings)[t.id] ?? {}).length)
+  if (
+    registry.get(chat.running) ||
+    registry.get(homeDrafts)[t.id] ||
+    Object.keys(registry.get(chat.draftSettings)[t.id] ?? {}).length
+  )
     return add("chat")
   focusComposer()
   return Promise.resolve()
@@ -59,29 +63,21 @@ export const sendFirst = (input: ChatInput): Promise<void> => {
   const t = tab()
   const settings = registry.get(chat.draftSettings)[t.id] ?? {}
   if (t.chat !== "draft" || t.page !== "chat") edit({ story: null, card: null, chat: "draft", page: "chat", under: [] })
-  return navigate(async (current) => {
-    await reading.activate(null)
-    if (!current()) return
-    clearHomeDraft(t.id)
-    void chat.begin(input, settings, (id) => {
-      const draft = registry.get(homeDrafts)[t.id]
-      if (draft) chat.setLine(id, draft)
-      clearHomeDraft(t.id)
-      chat.dropDraft(t.id)
-      opened(t.id, id)
-      void chat.fetchChats().catch(() => {})
-    })
+  void chat.begin(input, settings, (id) => {
+    void chat.fetchChats().catch(() => {})
+    return opened(t.id, id)
   })
+  return navigate(() => reading.activate(null))
 }
 
 /** One of the open conversation's turns, its model requests as sent (chat-inspect.tsx). */
 export const openCalls = (node: NodeId): void => open({ calls: node })
 
 export const deleteChats = async (ids: readonly StoryId[]): Promise<void> => {
+  const deleted = await chat.remove(ids)
   const on = tab().chat
-  await chat.remove(ids)
-  forgetChats(ids)
-  if (typeof on === "number" && ids.includes(on)) await navigate((valid) => chat.activate("draft", valid))
+  forgetChats(deleted)
+  if (typeof on === "number" && deleted.includes(on)) await navigate((valid) => chat.activate("draft", valid))
 }
 
 /** "Analyze in free chat" on a story's failed node: its evidence frozen into a conversation bound to it, opened in a

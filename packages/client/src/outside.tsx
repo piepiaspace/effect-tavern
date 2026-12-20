@@ -1,3 +1,5 @@
+import type { PlannedWrite } from "@effect-tavern/runtime/src/catalog/writes.ts"
+import { Write } from "./chat-surfaces.tsx"
 import type {
   LiveFrame,
   OutsideAnswer,
@@ -35,16 +37,16 @@ export const OutsidePrefs = () => {
       {(scope) => (
         <div class="general-pref-row">
           <div class="general-pref-line">
-            <span class="text-body font-medium text-ink">{t("outside.scope")}</span>
+            <span class="text-body font-medium text-ink">{t("outside.scopeLabel")}</span>
             <div inert={saving()}>
               <Segment
                 small
-                label={t("outside.scope")}
+                label={t("outside.scopeLabel")}
                 value={scope()}
                 options={[
-                  { value: "readonly", label: t("chat.scope.readonly") },
-                  { value: "workspace", label: t("chat.scope.workspace") },
-                  { value: "admin", label: t("chat.scope.admin") },
+                  { value: "readonly", label: t("outside.scope.readonly") },
+                  { value: "workspace", label: t("outside.scope.workspace") },
+                  { value: "admin", label: t("outside.scope.admin") },
                 ]}
                 onPick={save}
               />
@@ -66,9 +68,10 @@ const connect = (receive: (frame: LiveFrame) => void, reset: () => void) => {
   let sending = Promise.resolve()
   let last = ""
   const publish = () => {
-    const { page, card, story } = activeOf(registry.get(tabs))
+    const { page, card, story, chat } = activeOf(registry.get(tabs))
     const body = JSON.stringify({
       page: kindOf(page),
+      ...(typeof chat === "number" && { chat }),
       ...(card !== null && { card }),
       ...(story !== null && { story }),
     } satisfies UiFocus)
@@ -114,6 +117,7 @@ const connect = (receive: (frame: LiveFrame) => void, reset: () => void) => {
 }
 
 const Approval = (props: { ask: OutsideAsk; dismiss: () => void }) => {
+  const plan = () => props.ask.op === "config.apply" && (props.ask.input as PlannedWrite)
   const [busy, setBusy] = createSignal(false)
   const answer = async (approved: boolean) => {
     if (busy()) return
@@ -146,9 +150,18 @@ const Approval = (props: { ask: OutsideAsk; dismiss: () => void }) => {
         <p>
           {props.ask.op} · {t(`chat.risk.${props.ask.because}`)}
         </p>
-        <pre data-selectable class="whitespace-pre-wrap break-all max-h-[40dvh] overflow-auto">
-          {JSON.stringify(props.ask.input, null, 2)}
-        </pre>
+        <div class="max-h-[40dvh] overflow-auto">
+          <Show
+            when={plan()}
+            fallback={
+              <pre data-selectable class="whitespace-pre-wrap break-all">
+                {JSON.stringify(props.ask.input, null, 2)}
+              </pre>
+            }
+          >
+            {(p) => <Write plan={p()} />}
+          </Show>
+        </div>
         <div class="row">
           <button type="button" class="btn" disabled={busy()} onClick={() => void answer(false)}>
             {t("chat.deny")}

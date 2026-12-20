@@ -6,7 +6,7 @@
 import type { ChatTurn } from "@effect-tavern/runtime/src/chat.ts"
 import type { StoryId } from "@effect-tavern/runtime/src/ids.ts"
 import * as L from "@effect-tavern/runtime/src/log.ts"
-import { createEffect, createSignal, For, Show } from "solid-js"
+import { createEffect, createMemo, createSignal, For, onCleanup, Show } from "solid-js"
 import { autosize } from "./autosize.ts"
 import { read } from "./bridge.ts"
 import { openChat, sendFirst } from "./chat-pages.ts"
@@ -70,6 +70,7 @@ const Composer = () => {
     return true
   }
   const ime = imeController(submit)
+  onCleanup(ime.dispose)
   return (
     <form
       class="composer chat-composer"
@@ -207,11 +208,12 @@ export const ChatPage = () => {
     }
   }
   const liveTurn = () => lv()?.view.turn ?? null
+  const liveId = createMemo(() => liveTurn()?.id)
   const versions = (n: ChatTurn): readonly ChatTurn[] => {
     const c = h()
     return c ? L.children(c.log, n.parent).filter((s) => s.status !== "pending" || s.id === n.id) : [n]
   }
-  const asks = () => lv()?.asks ?? []
+  const asks = createMemo(() => lv()?.asks ?? [], { equals: (a, b) => a === b || (!a.length && !b.length) })
   createEffect(
     () => h()?.id,
     () => scroll.follow(),
@@ -306,7 +308,7 @@ export const ChatPage = () => {
             >
               <For each={turns()} keyed={(n) => `${h()?.id}/${n.id}`}>
                 {(n) => {
-                  const mine = () => (liveTurn()?.id === n().id ? liveTurn()! : n())
+                  const mine = () => (liveId() === n().id ? liveTurn()! : n())
                   return (
                     <TurnView
                       turn={mine()}
@@ -319,7 +321,7 @@ export const ChatPage = () => {
                       }}
                       conv={h()!.id}
                       versions={versions(n())}
-                      live={liveTurn()?.id === n().id}
+                      live={liveId() === n().id}
                       busy={going()}
                       asks={asks()}
                     />

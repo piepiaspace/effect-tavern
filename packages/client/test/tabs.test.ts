@@ -3,6 +3,8 @@ import { CardId, NodeId, StoryId } from "@effect-tavern/runtime/src/ids.ts"
 import { composition, updateComposition } from "../src/composition.ts"
 import { activeOf, focus, homeDrafts, isHome, page, setHomeDraft, tabs, focusCard } from "../src/tab-state.ts"
 import { apply, settle } from "../src/story-events.ts"
+import { sendFirst } from "../src/chat-pages.ts"
+import { draftSettings, setDraftSettings, lines, setLine, held, failure } from "../src/chat-state.ts"
 import { card } from "../src/card-view.ts"
 import type { CardView, StoryRow } from "@effect-tavern/runtime/src/library.ts"
 import { log, working } from "../src/turn-state.ts"
@@ -380,4 +382,95 @@ test("closing a home tab drops its per-tab draft", async () => {
   assert.equal(registry.get(homeDrafts)[draftedTab], "未发完的草稿")
   await remove(draftedTab)
   assert.equal(registry.get(homeDrafts)[draftedTab], undefined)
+})
+
+test("chat stays beneath the workshop on Back, reload and removal of the edited card", async () => {
+  const card = CardId.make("b")
+  await add("chat")
+  await editCard(card)
+  assert.equal(backOf(tab()), "chat")
+  close()
+  assert.deepEqual([tab().page, tab().card, layerOf()], ["chat", null, "chat"])
+  open("workshop")
+  await editCard(card)
+  const saved = JSON.stringify({ tabs: [tab()], active: 0 })
+  const restored = restore(saved, null, [{ id: card }])!.list[0]
+  assert.deepEqual(
+    [restored.page, restored.card, restored.chat, restored.under],
+    ["manuscript", card, "draft", ["workshop"]],
+  )
+  close()
+  assert.deepEqual([tab().page, tab().card, layerOf()], ["workshop", null, "chat"])
+  await editCard(card)
+  shed(card)
+  assert.deepEqual([tab().page, tab().card, layerOf()], ["workshop", null, "chat"])
+  close()
+  assert.deepEqual([tab().page, tab().chat, layerOf()], ["chat", "draft", "chat"])
+  const chat = StoryId.make(80)
+  const calls = { calls: NodeId.make(0) }
+  const inspected = restore(
+    JSON.stringify({ tabs: [{ ...tab(), chat, page: calls }], active: 0 }),
+    null,
+    [],
+    [{ id: chat }],
+  )!.list[0]
+  assert.deepEqual([inspected.chat, inspected.page, inspected.under], [chat, calls, []])
+})
+
+test("first send survives a tab switch and never takes over the new tab", async () => {
+  const serve = globalThis.fetch
+  const first = Promise.withResolvers<Response>()
+  const second = Promise.withResolvers<Response>()
+  const created = StoryId.make(70)
+  const waits = [first, second]
+  const sent = Promise.withResolvers<void>()
+  globalThis.fetch = (async (url: string) => {
+    if (url === "/api/chats?answers=1") return waits.shift()!.promise
+    if (url === "/api/chats") {
+      sent.resolve()
+      return Response.json([])
+    }
+    return serve(url)
+  }) as typeof fetch
+  try {
+    await add("chat")
+    const a = tab().id
+    setDraftSettings(a, { mode: "agent" })
+    void sendFirst({ text: "first" })
+    await add("chat")
+    const b = tab().id
+    setDraftSettings(b, { mode: "agent" })
+    void sendFirst({ text: "second" })
+    await add()
+    const current = tab()
+    const restored = Promise.withResolvers<void>()
+    const off = registry.subscribe(homeDrafts, (drafts) => {
+      if (drafts[b]) restored.resolve()
+    })
+    second.resolve(Response.json({ code: "no-model", message: "No model" }, { status: 409 }))
+    first.resolve(
+      new Response(
+        'event: run\ndata: {"runId":"first"}\n\nevent: created\ndata: {"conversation":70}\n\nevent: end\n\n',
+      ),
+    )
+    await Promise.all([sent.promise, restored.promise])
+    off()
+    assert.equal(tab(), current)
+    assert.equal(registry.get(tabs).list.find((t) => t.id === a)?.chat, created)
+    assert.equal(registry.get(draftSettings)[a], undefined)
+    assert.equal(registry.get(homeDrafts)[b], "second")
+    assert.equal(registry.get(draftSettings)[b]?.mode, "agent")
+    assert.equal(registry.get(held), null)
+    assert.equal(registry.get(failure), null)
+    setLine(created, "unsent")
+    registry.set(unread, new Set([created]))
+    await remove(a)
+    assert.equal(registry.get(lines)[created], undefined)
+    assert.equal(registry.get(unread).has(created), false)
+    for (let i = 0; i < CAP; i++) await add()
+    assert.equal(registry.get(homeDrafts)[b], undefined)
+    assert.equal(registry.get(draftSettings)[b], undefined)
+  } finally {
+    globalThis.fetch = serve
+  }
 })

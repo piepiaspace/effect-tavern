@@ -35,7 +35,7 @@ import { t } from "./i18n.ts"
 import * as wire from "./chat-wire.ts"
 import type { ChatRow } from "./chat-wire.ts"
 import { newId } from "./id.ts"
-import { homeDrafts, setHomeDraft, tabs } from "./tab-state.ts"
+import { clearHomeDraft, homeDrafts, setHomeDraft, tabs } from "./tab-state.ts"
 
 /** The conversation as last read: its tree, where it stands, its settings now and what `{}` resolves to. */
 export interface Held {
@@ -68,8 +68,6 @@ export const lost = Atom.make(false).pipe(Atom.keepAlive)
 export const outgoing = Atom.make<string | null>(null).pipe(Atom.keepAlive)
 /** Every conversation, as the listing last said. */
 export const chatRows = Atom.make<readonly ChatRow[]>([]).pipe(Atom.keepAlive)
-/** An incident opens before its first line. Only conversations with a turn belong in history. */
-export const historyRows = Atom.make((get) => get(chatRows).filter((row) => row.turns > 0))
 /** A run is going on the open conversation, as far as this reader knows. */
 export const running = Atom.make((get) => get(live) !== null || get(outgoing) !== null)
 
@@ -86,16 +84,19 @@ export const line = Atom.make((get) => {
 export const draftSettings = Atom.make<Readonly<Record<number, ChatSettings>>>({}).pipe(Atom.keepAlive)
 export const setDraftSettings = (tab: number, patch: ChatSettingsPatch): void =>
   registry.update(draftSettings, (m) => ({ ...m, [tab]: applyChatSettingsPatch(m[tab] ?? {}, patch) }))
-export const dropDraft = (tab: number): void =>
-  registry.update(draftSettings, (m) => {
-    if (!(tab in m)) return m
-    const { [tab]: _, ...rest } = m
-    return rest
-  })
+const without = <A>(m: Readonly<Record<number, A>>, tab: number) => {
+  if (!(tab in m)) return m
+  const { [tab]: _, ...rest } = m
+  return rest
+}
+export const dropDraft = (tab: number): void => {
+  clearHomeDraft(tab)
+  registry.update(draftSettings, (m) => without(m, tab))
+}
 /** The line typed into a conversation and not sent, by conversation (for the page's life). */
 export const lines = Atom.make<Readonly<Record<number, string>>>({}).pipe(Atom.keepAlive)
 export const setLine = (id: StoryId, text: string): void =>
-  registry.update(lines, (m) => (m[id] === text ? m : { ...m, [id]: text }))
+  registry.update(lines, (m) => (!text ? without(m, id) : m[id] === text ? m : { ...m, [id]: text }))
 
 // ───────── The listing ─────────
 
@@ -108,34 +109,30 @@ const busy = (id: StoryId, on: boolean): void => rowWith(id, (r) => (r.busy === 
 
 let reading: AbortController | null = null
 let generation = 0
-/** The settings a first line opens its conversation on, until the server names it. */
-let openingSettings: ChatSettings | null = null
+/** Before creation the request belongs to its draft tab. Switching readers must not cancel it. */
+type Opening = {
+  tab: number
+  text: string
+  settings: ChatSettings
+  opened: (id: StoryId) => boolean
+}
+const opening = new Map<number, Opening>()
 /** Who the next frames are for: the conversation on the stage, unless the stage moved on meanwhile. */
 const mine = (gen: number) => gen === generation
 
-const applyFrame = (frame: ChatFrame, gen: number, opened?: (id: StoryId) => void): void => {
-  if (!mine(gen)) return
+const applyFrame = (frame: ChatFrame): void => {
   switch (frame.kind) {
     case "changed":
       for (const change of frame.changes) void refreshChange(change).catch(() => notify.error(t("common.loadFailed")))
       return
-    case "created": {
-      registry.set(held, {
-        id: frame.conversation,
-        log: L.of<ChatTurn>(),
-        revision: null,
-        settings: openingSettings ?? {},
-        inherited: null,
-      })
-      openingSettings = null
-      opened?.(frame.conversation)
-      return
-    }
+    case "created":
+      return // handled by follow, even after the reader leaves
     case "run":
       registry.set(live, { runId: frame.runId, view: chatRunStart, asks: [] })
       if (registry.get(held)) busy(registry.get(held)!.id, true)
       return
     case "attach":
+      if (frame.turn) registry.set(outgoing, null)
       registry.set(
         live,
         frame.runId === null && frame.turn === null
@@ -188,26 +185,59 @@ const applyFrame = (frame: ChatFrame, gen: number, opened?: (id: StoryId) => voi
  *  the listing read again. Lost when it ended before the server said so. */
 const follow = async (
   start: (emit: (f: ChatFrame) => void, signal: AbortSignal) => Promise<boolean>,
-  opened?: (id: StoryId) => void,
+  first?: Opening,
 ): Promise<void> => {
   reading?.abort()
   const ctl = new AbortController()
-  reading = ctl
+  reading = first ? null : ctl
   const gen = generation
-  const tab = registry.get(tabs).active
   registry.set(lost, false)
   let ended = false
+  let refusedOpening: ChatFailure | undefined
+  const emit = (frame: ChatFrame) => {
+    if (ctl.signal.aborted) return
+    if (first) {
+      if (frame.kind === "error") refusedOpening = frame
+      if (frame.kind === "created") {
+        const { tab, settings, opened } = first
+        opening.delete(tab)
+        first = undefined
+        const active = opened(frame.conversation)
+        if (!active || !mine(gen)) {
+          ctl.abort()
+          // Switching away and back while awaiting creation lost the initial run frame.
+          if (active) void activate(frame.conversation)
+          return
+        }
+        reading = ctl
+        registry.set(held, { id: frame.conversation, log: L.of<ChatTurn>(), revision: null, settings, inherited: null })
+      }
+    }
+    if (mine(gen)) applyFrame(frame)
+  }
   try {
-    ended = await start((f) => applyFrame(f, gen, opened), ctl.signal)
+    ended = await start(emit, ctl.signal)
   } catch (e) {
-    if (ctl.signal.aborted || !mine(gen)) return
-    // A read that throws after the run began needs the same reattach as a premature EOF.
-    if (!registry.get(held) || !registry.get(live)) {
+    if (first) refusedOpening = failureOf(e)
+    else if (!ctl.signal.aborted && mine(gen) && !registry.get(live)) {
       registry.set(failure, failureOf(e))
       ended = true
     }
   } finally {
     if (reading === ctl) reading = null
+  }
+  if (first) {
+    const { tab, text } = first
+    opening.delete(tab)
+    const strip = registry.get(tabs)
+    const origin = strip.list.find((t) => t.id === tab)
+    if (origin && !registry.get(homeDrafts)[tab]) setHomeDraft(tab, text)
+    if (strip.active === tab && origin?.chat === "draft") {
+      registry.set(failure, refusedOpening ?? { message: t("app.connectionLost") })
+      registry.set(live, null)
+      registry.set(outgoing, null)
+    }
+    return
   }
   if (ctl.signal.aborted || !mine(gen)) return
   if (!ended && registry.get(held) && registry.get(live)) {
@@ -216,11 +246,7 @@ const follow = async (
   }
   const h = registry.get(held)
   const refused = registry.get(outgoing)
-  if (refused) {
-    if (h) {
-      if (!registry.get(lines)[h.id]) setLine(h.id, refused)
-    } else if (!registry.get(homeDrafts)[tab]) setHomeDraft(tab, refused)
-  }
+  if (refused && h && !registry.get(lines)[h.id]) setLine(h.id, refused)
   registry.set(live, null)
   registry.set(outgoing, null)
   if (h) busy(h.id, false)
@@ -228,8 +254,12 @@ const follow = async (
 }
 
 const failureOf = (e: unknown): ChatFailure => {
-  const code = (e as { code?: unknown } | null)?.code
-  return { message: e instanceof Error ? e.message : String(e), ...(typeof code === "string" && { code }) }
+  const { code, conflicts } = (e as Partial<ChatFailure> | null) ?? {}
+  return {
+    message: e instanceof Error ? e.message : String(e),
+    ...(typeof code === "string" && { code }),
+    ...(conflicts && { conflicts }),
+  }
 }
 
 const fromTimeline = (id: StoryId, tl: ChatTimeline): Held => ({
@@ -261,7 +291,12 @@ export const activate = async (to: StoryId | "draft" | null, valid: () => boolea
   registry.set(lost, false)
   registry.set(outgoing, null)
   registry.set(held, null)
-  if (to === null || to === "draft") return
+  if (to === "draft") {
+    const pending = opening.get(registry.get(tabs).active)
+    if (pending) registry.set(outgoing, pending.text)
+    return
+  }
+  if (to === null) return
   const tl = await wire.readChat(to).catch((e) => {
     if (mine(gen) && valid()) registry.set(failure, failureOf(e))
     return null
@@ -276,22 +311,33 @@ export const activate = async (to: StoryId | "draft" | null, valid: () => boolea
 /** The run in flight picked up again after a stream was lost. */
 export const reattach = (): Promise<void> => {
   const h = registry.get(held)
-  return h ? follow((emit, signal) => wire.attach(h.id, emit, signal)) : Promise.resolve()
+  if (!h) return Promise.resolve()
+  return follow(async (emit, signal) => {
+    // A lost stream may have missed the change that added the pending node.
+    const tl = await wire.readChat(h.id, signal)
+    if (signal.aborted) return false
+    registry.set(held, fromTimeline(h.id, tl))
+    registry.set(outgoing, null)
+    return wire.attach(h.id, emit, signal)
+  })
 }
 
 /** The first line: the conversation opened in one step on the draft's settings; `opened` names it the moment the
  *  server has (the tab moves onto it then), before its turn has answered. */
-export const begin = (input: ChatInput, settings: ChatSettings, opened: (id: StoryId) => void): Promise<void> => {
+export const begin = (input: ChatInput, settings: ChatSettings, opened: (id: StoryId) => boolean): Promise<void> => {
+  const tab = registry.get(tabs).active
+  if (opening.has(tab)) return Promise.resolve()
+  clearHomeDraft(tab)
   generation++
-  reading?.abort()
   registry.set(failure, null)
   registry.set(live, null)
   registry.set(held, null)
   const s = normalizeChatSettings(settings)
-  openingSettings = s
+  const first = { tab, text: input.text, settings: s, opened }
+  opening.set(tab, first)
   registry.set(outgoing, input.text)
   const body = { input, ...(Object.keys(s).length && { settings: s }), requestId: newId("chat") }
-  return follow((emit, signal) => wire.openChat(body, emit, signal), opened)
+  return follow((emit, signal) => wire.openChat(body, emit, signal), first)
 }
 
 /** A command on the open conversation: a run it starts is followed here like any other. */
@@ -304,9 +350,7 @@ export const run = (cmd: ChatWireCommand): Promise<void> => {
     registry.set(outgoing, cmd.input.text)
   }
   const guarded: ChatWireCommand =
-    cmd.kind === "send" || h.revision === null || cmd.expectedRevision !== undefined
-      ? cmd
-      : { ...cmd, expectedRevision: h.revision }
+    h.revision === null || cmd.expectedRevision !== undefined ? cmd : { ...cmd, expectedRevision: h.revision }
   return follow((emit, signal) => wire.command(h.id, guarded, emit, signal))
 }
 
@@ -339,6 +383,9 @@ export const change = async (id: StoryId, c: wire.ChatChange): Promise<void> => 
   }
 }
 
-export const remove = async (ids: readonly StoryId[]): Promise<void> => {
-  registry.set(chatRows, await wire.deleteChats(ids))
+export const remove = async (ids: readonly StoryId[]): Promise<readonly StoryId[]> => {
+  const rows = await wire.deleteChats(ids)
+  registry.set(chatRows, rows)
+  const kept = new Set(rows.map((row) => row.id))
+  return ids.filter((id) => !kept.has(id))
 }

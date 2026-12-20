@@ -1,21 +1,24 @@
 // A browser over a real library and a scripted model (test/ui.ts), with two injected transport failures.
+import type { ChatTurn } from "@effect-tavern/runtime/src/chat.ts"
+import * as L from "@effect-tavern/runtime/src/log.ts"
 import { render } from "@solidjs/web"
 import { Show } from "solid-js"
 import { registry } from "../src/atom.ts"
 import { read } from "../src/bridge.ts"
 import { deleteChats, newChat, openChat } from "../src/chat-pages.ts"
 import { ChatPage } from "../src/chat-reader.tsx"
-import { failure, held, lost, reattach, running } from "../src/chat-state.ts"
-import { calls, listChats, searchChats } from "../src/chat-wire.ts"
+import { failure, held, lines, lost, outgoing, reattach, run, running, setLine } from "../src/chat-state.ts"
+import { calls, listChats, patchChat } from "../src/chat-wire.ts"
 import { Shell } from "../src/shell.tsx"
 import { Home } from "../src/home.tsx"
 import { t } from "../src/i18n.ts"
+import { close } from "../src/pages.ts"
 import { personas } from "../src/library.ts"
 import { req } from "../src/route.ts"
 import { putPersona } from "../src/wire.ts"
 import { homeDrafts, page, tabs } from "../src/tab-state.ts"
 import { runBrowserFixture } from "./fixture-runner.ts"
-import { quiet, tracked, until } from "./settle.ts"
+import { due, quiet, tracked, until } from "./settle.ts"
 import "../src/app.css"
 
 runBrowserFixture(async ({ check, post }) => {
@@ -60,6 +63,33 @@ runBrowserFixture(async ({ check, post }) => {
   if (!(await until(deny))) throw new Error(`missing approval: ${document.body.innerText} ${requests.join(", ")}`)
   const id = registry.get(held)!.id
   check(registry.get(page) === "chat", "Home opened the chat page")
+  // Simulate a dropped connection after "run", before the node's pending change.
+  registry.update(held, (h) => h && { ...h, log: L.of<ChatTurn>() })
+  registry.set(outgoing, "chatneedle")
+  const reconnect = reattach()
+  check(await until(() => deny() && !registry.get(outgoing)), "reattach restores the missed turn and its approval")
+  check(document.querySelectorAll(".chat-turn").length === 1, "the pending line appears only once")
+  const resize = (width: number) =>
+    post("/__input", { method: "POST", body: JSON.stringify({ kind: "size", width, height: 800 }) })
+  await resize(1280)
+  await quiet()
+  const button = (label: string) => document.querySelector<HTMLButtonElement>(`button[aria-label="${label}"]`)
+  button(t("chat.manager"))!.click()
+  await quiet()
+  const busyRow = document.querySelector<HTMLElement>(".manager [role=listitem]")!
+  check(busyRow.querySelector<HTMLButtonElement>("button.danger")?.disabled, "a running chat cannot be deleted")
+  busyRow.dispatchEvent(new MouseEvent("click", { bubbles: true, ctrlKey: true }))
+  await quiet()
+  check(document.querySelector<HTMLButtonElement>(".picked-bar button")?.disabled, "bulk delete honors busy chats")
+  busyRow.dispatchEvent(new MouseEvent("click", { bubbles: true, ctrlKey: true }))
+  await quiet()
+  busyRow.click()
+  await quiet()
+  await deleteChats([id])
+  check(
+    registry.get(held)?.id === id && deny(),
+    "a deletion refused by the server leaves the chat and approval in place",
+  )
   const approval = () => document.querySelector<HTMLElement>(".chat-ask")
   approval()!.querySelector<HTMLButtonElement>(".icon")!.click()
   await quiet()
@@ -73,27 +103,34 @@ runBrowserFixture(async ({ check, post }) => {
     "denial lets the run finish",
   )
   await quiet()
+  await reconnect
   const head = registry.get(held)!.log.head!
   check((await calls(id, head)).length === 2, "Inspector sees both model calls")
-  check(
-    (await searchChats("chatneedle")).some((hit) => hit.id === id),
-    "chat search finds the original input",
-  )
   interrupt = `/api/chats/${id}/run?answers=1`
   await reattach()
   check(registry.get(lost), "truncated SSE after a run starts offers reattachment")
   await reattach()
   check(!registry.get(lost) && !registry.get(running), "an idle reattachment clears the interrupted run")
-  const button = (label: string) => document.querySelector<HTMLButtonElement>(`button[aria-label="${label}"]`)
-  const resize = (width: number) =>
-    post("/__input", { method: "POST", body: JSON.stringify({ kind: "size", width, height: 800 }) })
-  await resize(1280)
-  await quiet()
   check(document.querySelector(".chat-main .scroll")?.scrollTop === 0, "short turns stay fully in view")
   const newKey = () => document.querySelector<HTMLButtonElement>(".chat-space .new-story")
   check(newKey()?.offsetWidth, "new chat remains accessible from the conversation")
   button(t("chat.manager"))!.click()
   await quiet()
+  const search = document.querySelector<HTMLInputElement>(".manager input[type=search]")!
+  const searchNow = due(200)
+  const query = (text: string) => {
+    search.value = text
+    search.dispatchEvent(new Event("input", { bubbles: true }))
+  }
+  query("chatneed")
+  query("chatneedle")
+  searchNow()
+  await quiet()
+  check(
+    !requests.includes("/api/chats/search?q=chatneed") &&
+      requests.filter((url) => url === "/api/chats/search?q=chatneedle").length === 1,
+    "only the last manager search reaches full-text search",
+  )
   const archive = () => document.querySelector(".manager [role=listitem]")
   check(archive()?.textContent?.includes("chatneedle"), "chat archive shows the same row as the sidebar")
   archive()!
@@ -120,6 +157,18 @@ runBrowserFixture(async ({ check, post }) => {
     document.querySelector(".chat-head h1")?.textContent === "Night watch",
     "renaming from the header updates the conversation",
   )
+  // Another client changes settings between the reader's last snapshot and Send.
+  await patchChat(id, { settings: { agentPrompt: "New instruction" } })
+  await run({ kind: "send", input: { text: "Review before sending" } })
+  check(
+    registry.get(failure)?.code === "stale-revision" &&
+      registry.get(lines)[id] === "Review before sending" &&
+      registry.get(held)?.settings.agentPrompt === "New instruction",
+    "a stale send restores the line and reloads the other client's changes",
+  )
+  setLine(id, "")
+  registry.set(failure, null)
+  await quiet()
   const width = () => document.querySelector(".chat-main")!.getBoundingClientRect().width
   check(
     button(t("chat.runSettings"))?.textContent?.includes(t("chat.mode.agent")),
@@ -254,7 +303,8 @@ runBrowserFixture(async ({ check, post }) => {
     "both replies are visible together",
   )
   check(
-    comparison?.textContent?.includes(t("chat.set.system")) && !comparison.textContent.includes(t("chat.set.topP")),
+    comparison?.textContent?.includes(t("chat.set.agentPrompt")) &&
+      !comparison.textContent.includes(t("chat.set.topP")),
     "only changed settings shown",
   )
   check(
@@ -310,6 +360,14 @@ runBrowserFixture(async ({ check, post }) => {
   check(await until(() => registry.get(page) === "manuscript"), "the draft opens in the workshop")
   for (const path of ["", `/${id}/commands`, `/${id}/run`])
     check(requests.includes(`/api/chats${path}?answers=1`), `the browser answers approvals on ${path}`)
+  close()
+  await run({ kind: "checkout", node: null })
+  await quiet()
+  check(
+    (await listChats())[0]?.turns === 0 &&
+      document.querySelector(".chat-list .story-row")?.textContent?.includes("Night watch"),
+    "a saved conversation at its empty root remains in history",
+  )
   await deleteChats([id])
   check((await listChats()).length === 0 && !registry.get(held), "batch delete empties the library and reader")
   await quiet()

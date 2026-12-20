@@ -1,4 +1,4 @@
-import { createSignal, onCleanup, onSettled } from "solid-js"
+import { createSignal, onSettled } from "solid-js"
 
 /** Watch layout, including late prose layout and composer growth, independently of token arrival. */
 export const chatFollow = () => {
@@ -27,6 +27,7 @@ export const chatFollow = () => {
     layout()
   }
   const pause = () => {
+    clearTimeout(timer)
     following = false
   }
   const gesture = () => {
@@ -36,17 +37,21 @@ export const chatFollow = () => {
     const observer = new ResizeObserver(layout)
     observer.observe(viewport)
     observer.observe(viewport.firstElementChild!)
-    return () => observer.disconnect()
+    return () => {
+      observer.disconnect()
+      clearTimeout(timer)
+    }
   })
-  onCleanup(() => clearTimeout(timer))
   return {
     away,
     follow,
     pause,
     jump: () => {
       const ask = viewport.querySelector(".chat-ask")
-      if (ask) ask.scrollIntoView({ block: "center" })
-      else follow()
+      if (ask) {
+        pause()
+        ask.scrollIntoView({ block: "center" })
+      } else follow()
     },
     events: {
       ref: (el: HTMLDivElement) => {

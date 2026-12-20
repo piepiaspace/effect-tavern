@@ -3,14 +3,18 @@ import type { PlannedWrite } from "@effect-tavern/runtime/src/catalog/writes.ts"
 import type { ChatLiveToolCall } from "@effect-tavern/runtime/src/chat-protocol.ts"
 import { Button } from "@ui-sdk/solid/button"
 import { createEffect, createMemo, createSignal, For, Show } from "solid-js"
-import { OpenDraft, Undo } from "./chat-actions.tsx"
+import { registry } from "./atom.ts"
+import { editCard } from "./pages.ts"
+import { activeOf, tabs } from "./tab-state.ts"
+import { fetchCards, undoReceipt } from "./wire.ts"
+import { readReceipt, readDraft, applyDraft } from "./chat-wire.ts"
 import { answer, type Ask } from "./chat-state.ts"
 import { shown } from "./chat-view.ts"
-import { Drawer } from "./controls.tsx"
+import { ask, Drawer } from "./controls.tsx"
 import { t } from "./i18n.ts"
 import { Caret, Close } from "./icons.tsx"
 import { cards, hats, packs, personas, providers, routing } from "./library.ts"
-import { req } from "./route.ts"
+
 import { notify } from "./toast.ts"
 
 const targetLabel = (kind: PlannedWrite["target"]["kind"]) => {
@@ -30,7 +34,7 @@ const targetLabel = (kind: PlannedWrite["target"]["kind"]) => {
   }
 }
 
-const Write = (props: { plan: PlannedWrite }) => (
+export const Write = (props: { plan: PlannedWrite }) => (
   <div class="plan" data-selectable>
     <strong>{props.plan.summary}</strong>
     <dl>
@@ -142,6 +146,16 @@ export const ReceiptCard = (props: Artifact) => {
   const [state, setState] = createSignal<ReceiptStanding | "missing" | "failed">()
   const [retry, setRetry] = createSignal(0)
   const [summary, setSummary] = createSignal<string>()
+  const undo = async () => {
+    const id = props.id
+    try {
+      await undoReceipt(id)
+      if (id === props.id) setState("undone")
+    } catch (error) {
+      if (error instanceof Error && "code" in error && error.code === "conflict") reload()
+      else report(error)
+    }
+  }
   const reload = () => setRetry((n) => n + 1)
   // A later tool, an outside client or another tab can move the target. Its library refresh invalidates the standing.
   const target = createMemo(() =>
@@ -156,7 +170,7 @@ export const ReceiptCard = (props: Artifact) => {
     },
     (id) => {
       const ctl = new AbortController()
-      void req("GET /receipts/:id", { params: { id }, signal: ctl.signal }).then(
+      void readReceipt(id, ctl.signal).then(
         (view) => {
           if (ctl.signal.aborted) return
           setSummary(view.receipt.summary)
@@ -174,7 +188,9 @@ export const ReceiptCard = (props: Artifact) => {
     <div class="chat-receipt">
       <span data-selectable>{summary() ?? (props.call.input as Partial<PlannedWrite>).summary}</span>
       <Show when={state() === "undoable"}>
-        <Undo id={props.id} onConflict={reload} />
+        <Button class="btn sm ghost self-start" pendingAnnouncement={t("common.loading")} onClick={undo}>
+          {t("chat.undo")}
+        </Button>
       </Show>
       <Show when={state() === "failed"}>
         <Button class="btn sm ghost" onClick={reload}>
@@ -198,7 +214,7 @@ export const DraftCard = (props: Artifact) => {
   const [preview, setPreview] = createSignal<string>()
   const load = async () => {
     try {
-      const view = await req("GET /drafts/:id", { params: { id: props.id } })
+      const view = await readDraft(props.id)
       setPreview(shown(view.changes?.length ? view.changes : view.card))
     } catch {
       notify.error(t("common.loadFailed"))
@@ -232,3 +248,42 @@ export const DraftCard = (props: Artifact) => {
     </div>
   )
 }
+
+const report = (error: unknown) =>
+  notify.error(
+    t(
+      error instanceof Error && "code" in error && error.code === "conflict"
+        ? "chat.conflictWrite"
+        : "common.actionFailed",
+    ),
+  )
+const openDraft = async (id: string) => {
+  const tab = activeOf(registry.get(tabs))
+  const current = () => tab.id === registry.get(tabs).active
+  const { draft, stale } = await readDraft(id)
+  if (!current()) return
+  const show = async (card: string, receiptId?: string) => {
+    await fetchCards()
+    const row = registry.get(cards).find((c) => c.id === card)
+    if (!row) return notify.error(t("common.loadFailed"))
+    if (current()) await editCard(row.id, "card", receiptId ? { summary: draft.summary, id: receiptId } : undefined)
+  }
+  if (draft.openedCard) return show(draft.openedCard)
+  if (stale) return notify.error(t("chat.conflictWrite"))
+  const apply = async () => {
+    const { card, receipt } = await applyDraft(id)
+    await show(card, receipt?.receipt.id)
+  }
+  if (!draft.base) return apply()
+  ask(t("chat.applyDraft", { card: draft.base.card }), () => void apply().catch(report), "chat.openDraft", "primary")
+}
+
+export const OpenDraft = (props: { id: string }) => (
+  <Button
+    class="btn sm self-start"
+    pendingAnnouncement={t("common.loading")}
+    onClick={() => openDraft(props.id).catch(report)}
+  >
+    {t("chat.openDraft")}
+  </Button>
+)

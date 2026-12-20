@@ -1,3 +1,7 @@
+import type { ChatSettingsPatch } from "@effect-tavern/runtime/src/chat.ts"
+import { registry } from "./atom.ts"
+import { activeOf, tabs } from "./tab-state.ts"
+import * as chat from "./chat-state.ts"
 import type { Provider } from "@effect-tavern/provider/src/providers.ts"
 import type { Hat } from "@effect-tavern/runtime/src/fragment.ts"
 import type { CardId, HatId } from "@effect-tavern/runtime/src/ids.ts"
@@ -124,12 +128,33 @@ export const buildCommandItems = (input: BuildInput) => {
     meta.set(value, m),
     { value, ...item }
   )
+  const tab = input.page === "chat" ? activeOf(registry.get(tabs)) : undefined
+  const held = registry.get(chat.held)
+  const local =
+    tab?.chat === "draft"
+      ? registry.get(chat.draftSettings)[tab.id]
+      : tab && held?.id === tab.chat
+        ? held.settings
+        : undefined
+  const patch = (settings: ChatSettingsPatch) => {
+    if (tab?.chat === "draft") chat.setDraftSettings(tab.id, settings)
+    else if (tab && held && held.id === tab.chat)
+      void chat.change(held.id, { settings }).catch(() => notify.error(t("chat.changeFailed")))
+  }
   const byStage = !!input.route.stages
   const models = modelOptions(input.providers, nameTable().names)
   const hats = hatOptions(input.hats)
-  const curPair = byStage ? (input.route.stages?.narrate ?? input.route.default) : input.route.default
+  const curPair = tab
+    ? (local?.model ?? input.route.default)
+    : byStage
+      ? (input.route.stages?.narrate ?? input.route.default)
+      : input.route.default
   const curModelKey = curPair ? pairKey(curPair) : ""
-  const curHat = byStage ? (stageHatValue(input.route, "narrate") ?? "") : (input.route.hat ?? "")
+  const curHat = tab
+    ? (local?.hat ?? "")
+    : byStage
+      ? (stageHatValue(input.route, "narrate") ?? "")
+      : (input.route.hat ?? "")
   const applyRoute = (edit: (r: BuildInput["route"]) => BuildInput["route"]) => {
     const before = byStage
       ? stageNotes(input.providers, input.hats, input.route, "narrate")
@@ -146,9 +171,13 @@ export const buildCommandItems = (input: BuildInput) => {
   }
 
   const pickModel = (key: string) => () =>
-    applyRoute(byStage ? withStagePair("narrate", pairOf(key)) : withDefaultPair(pairOf(key)))
+    tab
+      ? patch({ model: pairOf(key) })
+      : applyRoute(byStage ? withStagePair("narrate", pairOf(key)) : withDefaultPair(pairOf(key)))
   const pickHat = (id: HatId | "") => () =>
-    applyRoute(byStage ? withStageHat("narrate", id || HAT_NONE) : withMainHat(id || undefined))
+    tab
+      ? patch({ hat: id || null })
+      : applyRoute(byStage ? withStageHat("narrate", id || HAT_NONE) : withMainHat(id || undefined))
 
   const kwRouting = words(t("command.kwRouting"))
   const kwTemplates = words(t("command.kwTemplates"))
@@ -219,16 +248,20 @@ export const buildCommandItems = (input: BuildInput) => {
         items: modelSubItems,
       },
     ),
-    put(
-      "ctx:hat",
-      { icon: Template, sub: true, meta: hats.find((o) => o.value === curHat)?.label },
-      {
-        label: t("command.switchTemplate"),
-        keywords: kwTemplates,
-        disabled: input.busy,
-        items: hatSubItems,
-      },
-    ),
+    ...(local?.mode === "agent"
+      ? []
+      : [
+          put(
+            "ctx:hat",
+            { icon: Template, sub: true, meta: hats.find((o) => o.value === curHat)?.label },
+            {
+              label: t("command.switchTemplate"),
+              keywords: kwTemplates,
+              disabled: input.busy,
+              items: hatSubItems,
+            },
+          ),
+        ]),
   ]
   if (inPlayContext) {
     if (canPickPersona(input.cardView, input.cid)) {
@@ -411,9 +444,10 @@ export const buildCommandItems = (input: BuildInput) => {
   const directModels: CommandData = modelSubItems.length
     ? [{ type: "group", label: t("settings.mainModel"), items: modelSubItems }]
     : []
-  const directHats: CommandData = hats.length
-    ? [{ type: "group", label: t("settings.templates"), items: hatSubItems.slice(1) }]
-    : []
+  const directHats: CommandData =
+    local?.mode !== "agent" && hats.length
+      ? [{ type: "group", label: t("settings.templates"), items: hatSubItems.slice(1) }]
+      : []
   const fullData: CommandData =
     input.scope !== "all"
       ? groups[input.scope]

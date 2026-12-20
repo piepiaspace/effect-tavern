@@ -1,3 +1,4 @@
+import { checkProtocolCompatibility } from "@effect-tavern/provider/src/protocol.ts"
 import { EFFORTS } from "./effort.ts"
 import type { ModelId } from "@effect-tavern/runtime/src/ids.ts"
 // A provider's models (the settings page's 模型服务 section, providers.tsx): the writes to its list, and the dialogs
@@ -136,6 +137,13 @@ export const ModelDialog = (props: { id: string; opener: Opener<ModelEntry> }) =
                     )}
                   </For>
                 </div>
+                <Show
+                  when={checkProtocolCompatibility({ format: formatOf(c().x, c().m), prefill: false }, undefined, [], {
+                    sampling: c().m.chatSampling,
+                  }).some((issue) => issue.code === "temperature-with-top-p")}
+                >
+                  <span class="text-caption text-danger">{t("chat.conflict.temperature-with-top-p")}</span>
+                </Show>
               </details>
 
               <details class="model-compat">

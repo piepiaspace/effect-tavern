@@ -1,7 +1,12 @@
 // What the free chat's reader shows of a turn, as plain data (#352): the run snapshot as rows a person compares (two
 // versions of one turn side by side, the rows that differ marked), a tool's payload as text, a question's risk in
 // words. No DOM here: chat-turn.tsx and chat-compare.tsx draw it, and the tests read it.
-import type { ChatRunSnapshot, ChatTurn, ToolOutputPayload } from "@effect-tavern/runtime/src/chat.ts"
+import {
+  chatTurnProse,
+  type ChatRunSnapshot,
+  type ChatTurn,
+  type ToolOutputPayload,
+} from "@effect-tavern/runtime/src/chat.ts"
 import type { ChatLiveTurn, ChatFailure } from "@effect-tavern/runtime/src/chat-protocol.ts"
 import { connectionCodes, type Fault } from "@effect-tavern/provider/src/fault.ts"
 import { t, type Key } from "./i18n.ts"
@@ -20,6 +25,11 @@ export const snapshotRows = (run: ChatRunSnapshot | undefined): readonly SnapRow
     ? [
         { key: "model", label: "chat.set.model", value: `${run.model} / ${run.provider}` },
         { key: "mode", label: "chat.mode.label", value: run.mode ? t(`chat.mode.${run.mode}`) : "" },
+        {
+          key: "autoApply",
+          label: "chat.set.autoApply",
+          value: run.autoApply === undefined ? "" : t(run.autoApply ? "policy.on" : "policy.off"),
+        },
         { key: "effort", label: "chat.set.effort", value: run.effort ?? "" },
         { key: "maxOutputTokens", label: "chat.set.maxOutput", value: n(run.sampling?.maxOutputTokens) },
         { key: "temperature", label: "chat.set.temperature", value: n(run.sampling?.temperature) },
@@ -31,7 +41,7 @@ export const snapshotRows = (run: ChatRunSnapshot | undefined): readonly SnapRow
         },
         {
           key: "system",
-          label: "chat.set.system",
+          label: run.mode === "agent" ? "chat.set.agentPrompt" : "chat.set.system",
           value: run.hasSystemPrompt ? (run.systemPromptPreview ?? run.systemPromptHash ?? "✓") : "",
         },
         { key: "hat", label: "chat.set.hat", value: run.hat ?? "" },
@@ -60,10 +70,10 @@ export const comparisonRows = (versions: readonly Pick<ChatTurn, "input" | "run"
     return rows
   })
   // A shared host prompt can fill all three visible lines. Start near the first edit.
-  const prompts = versions.flatMap(({ run }) => (run ? [run.systemPromptPreview ?? ""] : []))
+  const prompts = versions.flatMap(({ run }) => (run?.systemPromptPreview ? [run.systemPromptPreview] : []))
   const first = prompts[0] ?? ""
   let common = 0
-  if (changed.has("system")) {
+  if (changed.has("system") && prompts.length > 1) {
     while (common < first.length && prompts.every((p) => p[common] === first[common])) common++
   }
   const start = common > 48 ? Math.max(common - 20, first.lastIndexOf("\n", common - 1) + 1) : 0
@@ -72,7 +82,7 @@ export const comparisonRows = (versions: readonly Pick<ChatTurn, "input" | "run"
       .filter((r) => r.key === "model" || changed.has(r.key))
       .map((r) => {
         let value = r.value
-        if (r.key === "system" && start) {
+        if (r.key === "system" && start && versions[i].run?.systemPromptPreview) {
           const hash = versions[i].run?.systemPromptHash
           value = hash && common === value.length ? `… ${hash.slice(0, 10)}` : `…${value.slice(start)}`
         }
@@ -89,12 +99,7 @@ export const excerpt = (o: ToolOutputPayload): { text: string; apart: boolean } 
   o.storage === "inline" ? { text: shown(o.value), apart: false } : { text: `${o.head}\n…\n${o.tail}`, apart: true }
 
 /** The whole text of a turn's reply, for a copy. */
-export const replyText = (t: Pick<ChatTurn | ChatLiveTurn, "steps">): string =>
-  t.steps
-    .flatMap((s) => s.parts)
-    .flatMap((p) => (p.type === "text" ? [p.text] : []))
-    .join("")
-    .trim()
+export const replyText = (t: Pick<ChatTurn | ChatLiveTurn, "steps">): string => chatTurnProse(t).trim()
 
 /** A byte count as a person reads it. */
 export const bytes = (b: number): string =>
@@ -106,7 +111,10 @@ export const chatFailure = (fault: Fault | ChatFailure): string => {
     const status = fault.status === undefined ? t("app.noResponse") : fault.status >= 400 ? `HTTP ${fault.status}` : ""
     return [status, fault.requestId, fault.body || fault.message].filter(Boolean).join("\n")
   }
-  if (fault.code === "protocol-conflict" || fault.code === "rejected") return fault.message
+  if (fault.code === "protocol-conflict" && "conflicts" in fault && fault.conflicts?.length)
+    return fault.conflicts.map((item) => t(`chat.conflict.${item.code}`)).join("\n")
+  if (fault.code === "protocol-conflict" || fault.code === "rejected") return t("chat.rejected")
+  if (fault.code === "stale-revision") return t("chat.stale")
   if (fault.code === "no-model") return t("chat.noModel")
   if (fault.code && Object.hasOwn(connectionCodes, fault.code)) return t("chat.connectionFailed", { code: fault.code })
   return t("chat.failed")

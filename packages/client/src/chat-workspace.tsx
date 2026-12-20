@@ -1,8 +1,9 @@
+import { turnSearch } from "./turn-search.ts"
 // The free chat sidebar switches conversations. All management belongs to the same sheet as a card's stories.
-import { createMemo, createSignal, For, latest, onCleanup, Show } from "solid-js"
+import { createMemo, createSignal, For, latest, Show } from "solid-js"
 import { read } from "./bridge.ts"
 import { focusComposer, newChat, openChat, toChats } from "./chat-pages.ts"
-import { historyRows } from "./chat-state.ts"
+import { chatRows } from "./chat-state.ts"
 import { searchChats, type ChatRow } from "./chat-wire.ts"
 import { SearchField } from "./controls.tsx"
 import { Chats, Plus } from "./icons.tsx"
@@ -15,7 +16,7 @@ import { t } from "./i18n.ts"
 export const chatName = (r: Pick<ChatRow, "title" | "last">): string => r.title ?? preview(r) ?? t("chat.untitled")
 
 export const ChatEntry = (props: { onPick: (go: () => unknown) => void }) => {
-  const rows = read(historyRows)
+  const rows = read(chatRows)
   const space = read(tabs)
   return (
     <button
@@ -45,30 +46,17 @@ export const ChatSpace = (props: {
   inert: boolean
   leaveFor: (go: () => unknown) => Promise<void>
 }) => {
-  const rows = read(historyRows)
+  const rows = read(chatRows)
   const strip = read(tabs)
   const pg = read(page)
   const on = () => activeOf(strip()).chat
   const [q, setQ] = createSignal("")
   const [hits, setHits] = createSignal<ReadonlyMap<number, Hit>>(new Map())
-  let timer: ReturnType<typeof setTimeout> | undefined
-  let seq = 0
-  onCleanup(() => {
-    clearTimeout(timer)
-    seq++
-  })
+  const turns = turnSearch()
   const search = (text: string) => {
     setQ(text)
     setHits(new Map())
-    clearTimeout(timer)
-    const n = ++seq
-    const words = text.trim()
-    if (!words) return
-    timer = setTimeout(() => {
-      void searchChats(words)
-        .then((found) => n === seq && setHits(new Map(found.map((h) => [h.id, h]))))
-        .catch(() => {})
-    }, 200)
+    turns.run(text, searchChats, setHits)
   }
   const shown = createMemo(() => arranged(rows()).filter((r) => matches(r, q(), hits())))
   return (

@@ -1,19 +1,103 @@
-// A new conversation keeps its choices on the tab. Later changes apply to the next turn or retry.
-import type { ChatSettings, ChatSettingsPatch } from "@effect-tavern/runtime/src/chat.ts"
+// A draft resolves its model locally. The drawer checks the active mode against the same protocol rules as the server.
+import { capabilities } from "@effect-tavern/provider/src/capabilities.ts"
+import {
+  chatSamplingDefaults,
+  checkProtocolCompatibility,
+  type ProtocolConflictItem,
+} from "@effect-tavern/provider/src/protocol.ts"
+import type { Provider } from "@effect-tavern/provider/src/providers.ts"
+import {
+  effectiveChatSettings,
+  type ChatModelPair,
+  type ChatSettings,
+  type ChatSettingsPatch,
+  type ChatMode as Mode,
+} from "@effect-tavern/runtime/src/chat.ts"
+import type { Hat } from "@effect-tavern/runtime/src/fragment.ts"
+import { hatProtocol } from "@effect-tavern/runtime/src/hat-messages.ts"
+import type { Routing } from "@effect-tavern/runtime/src/session.ts"
 import type { ChatInherited } from "@effect-tavern/runtime/src/chat-protocol.ts"
 import { createMemo, createSignal, For, Show } from "solid-js"
 import { read } from "./bridge.ts"
-import { entryOf, chatConflicts, inheritedHere } from "./chat-settings-view.ts"
 import { change, draftSettings, held, setDraftSettings } from "./chat-state.ts"
-import { modelOptions, pairKey, pairLabel, pairOf, hatOptions, staleHatOption } from "./connections.ts"
-import { dialogHandle, Drawer, Menu, Modal, Switch } from "./controls.tsx"
-import { ModePicker } from "./chat-mode.tsx"
+import {
+  modelOptions,
+  pairKey,
+  pairLabel,
+  pairOf,
+  hatOptions,
+  staleHatOption,
+  staleModelOption,
+} from "./connections.ts"
+import { dialogHandle, Drawer, Menu, Modal, Switch, Segment } from "./controls.tsx"
 import { EFFORTS } from "./effort.ts"
 import { Close, Edit } from "./icons.tsx"
 import { hats, nameTable, packs, providers, routing } from "./library.ts"
 import { activeOf, tabs } from "./tab-state.ts"
 import { notify } from "./toast.ts"
 import { t } from "./i18n.ts"
+
+const entryOf = (ps: readonly Provider[], pair: ChatModelPair | null | undefined) => {
+  if (!pair) return undefined
+  const provider = ps.find((p) => p.id === pair.provider)
+  const model = provider?.models.find((m) => m.id === pair.model)
+  return provider && model ? { provider, model } : undefined
+}
+
+/** The main model and its connection's own effort and output cap: what `{}` runs on (the server's ChatInherited). */
+const inheritedHere = (route: Routing, ps: readonly Provider[]): ChatInherited => {
+  const pair = route.default ?? null
+  const m = entryOf(ps, pair)?.model
+  return {
+    model: pair,
+    ...(m?.effort && { effort: m.effort }),
+    ...(m?.maxOutputTokens !== undefined &&
+      Number.isInteger(m.maxOutputTokens) &&
+      m.maxOutputTokens > 0 && {
+        maxOutputTokens: m.maxOutputTokens,
+      }),
+  }
+}
+
+const chatConflicts = (
+  settings: ChatSettings,
+  inherited: ChatInherited,
+  ps: readonly Provider[],
+  hatList: readonly Hat[],
+): ProtocolConflictItem[] => {
+  const s = effectiveChatSettings(settings)
+  const e = entryOf(ps, s.model ?? inherited.model)
+  if (!e) return []
+  const format = e.model.format ?? e.provider.defaultFormat
+  const caps = capabilities({ format, ...(e.model.capabilities && { capabilities: e.model.capabilities }) })
+  return checkProtocolCompatibility(
+    { format, tools: caps.tools, prefill: caps.prefill, ...(e.model.effort && { effort: e.model.effort }) },
+    hatProtocol(s.hat ? hatList.find((h) => h.id === s.hat) : undefined),
+    s.mode === "agent" ? ["agent"] : [],
+    {
+      effort: s.effort,
+      sampling: {
+        ...(s.mode !== "agent" && chatSamplingDefaults(format, s.effort ?? e.model.effort, e.model.chatSampling)),
+        ...s.sampling,
+      },
+    },
+  )
+}
+
+const ModePicker = (props: { mode: Mode | undefined; pick: (mode: Mode) => void }) => (
+  <div class="chat-mode">
+    <Segment<Mode>
+      full
+      label={t("chat.mode.label")}
+      value={props.mode ?? "playground"}
+      options={[
+        { value: "playground", label: t("chat.mode.playground") },
+        { value: "agent", label: t("chat.mode.agent") },
+      ]}
+      onPick={props.pick}
+    />
+  </div>
+)
 
 const TextSetting = (props: {
   label: string
@@ -154,6 +238,7 @@ const Body = (props: { retry: (() => void) | undefined }) => {
           <Menu
             small
             label={t("chat.set.model")}
+            stale={staleModelOption(ps(), settings().model ?? undefined, names().names)}
             value={settings().model ? pairKey(settings().model!) : ""}
             options={[{ value: "", label: followLabel() }, ...pairs()]}
             onPick={(v) => patch({ model: v ? pairOf(v) : null })}
@@ -183,7 +268,7 @@ const Body = (props: { retry: (() => void) | undefined }) => {
                   label={t("chat.set.hat")}
                   value={settings().hat ?? ""}
                   stale={staleHatOption(hatList(), settings().hat)}
-                  options={[{ value: "", label: t("chat.set.noHat") }, ...hatOptions(hatList())]}
+                  options={[{ value: "", label: t("chat.set.none") }, ...hatOptions(hatList())]}
                   onPick={(v) => patch({ hat: v || null })}
                 />
               </div>
@@ -195,7 +280,7 @@ const Body = (props: { retry: (() => void) | undefined }) => {
                   value={settings().pack ?? ""}
                   stale={stalePack()}
                   options={[
-                    { value: "", label: t("chat.set.noHat") },
+                    { value: "", label: t("chat.set.none") },
                     ...packList().map((p) => ({ value: p.id, label: p.name })),
                   ]}
                   onPick={(v) => patch({ pack: v || null })}

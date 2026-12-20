@@ -15,7 +15,7 @@ import { cards, stories } from "./library.ts"
 import { error, log } from "./turn-state.ts"
 import { registry } from "./atom.ts"
 import { acceptListing } from "./story-wire.ts"
-import { activate as activateChat, fetchChats } from "./chat-state.ts"
+import { fetchChats } from "./chat-state.ts"
 import { edit, forget, home, load, navigate, remembered, select, shed, unmoved } from "./tabs.ts"
 import { turn } from "./turn.ts"
 import * as wire from "./wire.ts"
@@ -126,18 +126,21 @@ export const close = (): void => {
       return
     }
     if (to === "home") return void toHome()
-    edit({ page: to, under: under.slice(0, -1) })
+    const rest = under.slice(0, -1)
+    const releaseCard = tab().chat !== null && (to === "workshop" || (typeof to === "object" && "calls" in to))
+    edit({ page: to, under: rest, ...(releaseCard && { card: null }) })
   } finally {
     restoreReturnFocus(saved)
   }
 }
 /** Where a page's Back goes from this tab: the story (or a page over it), home, or nowhere (the bottom of the stack:
  *  the key is not drawn); the workshop when the page was opened from it (a card's page from its manuscript). */
-export const backOf = (t: Tab): "story" | "home" | "workshop" | null => {
+export const backOf = (t: Tab): "story" | "home" | "workshop" | "chat" | null => {
   const to = t.under.at(-1)
   if (to === "home") return "home"
   if (to === "workshop" || to === "manuscript") return "workshop"
-  return t.under.length || t.story !== null || t.chat !== null ? "story" : null
+  if (t.chat !== null) return "chat"
+  return t.under.length || t.story !== null ? "story" : null
 }
 /** How many `close`s take this tab to the bottom of its stack (the reader, or home): what the system's back holds
  *  history entries for (back.ts). Every page under counts, down to the first home; with none under, one more close
@@ -262,10 +265,7 @@ export const pick = (id: number): void => {
 export const toHome = async (): Promise<void> => {
   returnFocus.delete(tab().id)
   edit({ story: null, card: null, chat: null, page: "home", under: [], scroll: undefined })
-  await navigate(async () => {
-    await reading.activate(null)
-    await activateChat(null)
-  })
+  await navigate(() => reading.activate(null))
 }
 /** A card picked on the shelf: its workspace, and the stage on its latest story (the open one when it is this card's,
  *  else the newest), or on its page when it has none. */
